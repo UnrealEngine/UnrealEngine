@@ -101,8 +101,7 @@ ActorFactory.cpp:
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Engine/Polys.h"
 #include "StaticMeshResources.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "BSPOps.h"
 #include "InteractiveFoliageActor.h"
 #include "VT/RuntimeVirtualTextureVolume.h"
@@ -1525,7 +1524,8 @@ bool UActorFactoryBlueprint::PreSpawnActor( UObject* Asset, FTransform& InOutLoc
 	UBlueprint* Blueprint = CastChecked<UBlueprint>(Asset);
 
 	// Invalid if there is no generated class, or this is not actor based
-	if (Blueprint == nullptr || Blueprint->GeneratedClass == nullptr || !FBlueprintEditorUtils::IsActorBased(Blueprint))
+	check(GEditorBlueprintUtilsProvider);
+	if (Blueprint == nullptr || Blueprint->GeneratedClass == nullptr || !GEditorBlueprintUtilsProvider->IsActorBased(Blueprint))
 	{
 		return false;
 	}

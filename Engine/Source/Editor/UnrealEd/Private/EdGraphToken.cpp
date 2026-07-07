@@ -9,7 +9,7 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Misc/UObjectToken.h"
 #include "Templates/Casts.h"
@@ -72,7 +72,7 @@ FEdGraphToken::FEdGraphToken(const UObject* InObject, const UEdGraphPin* InPin)
 		else if(const UClass* Class = Cast<UClass>(InObject))
 		{
 			// Remove the trailing C if that is the users preference:
-			CachedText = FBlueprintEditorUtils::GetFriendlyClassDisplayName(Class);
+			CachedText = GetBlueprintGraphBridge().GetFriendlyClassDisplayName(Class);
 		}
 		else if(const UField* Field = Cast<UField>(InObject))
 		{

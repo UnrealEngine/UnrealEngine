@@ -6,15 +6,15 @@
 
 #include "ComponentAssetBroker.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
-#include "K2Node_ComponentBoundEvent.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/ComponentEditorUtils.h"
-#include "Kismet2/KismetNameValidators.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "Logging/MessageLog.h"
 #include "SourceCodeNavigation.h"
 
@@ -105,64 +105,66 @@ public:
 
 	virtual FText GetFriendlyClassDisplayName(const UClass* Class) override
 	{
-		return FBlueprintEditorUtils::GetFriendlyClassDisplayName(Class);
+		return GetBlueprintGraphBridge().GetFriendlyClassDisplayName(Class);
 	}
 
 	virtual void ValidateBlueprintChildVariables(UBlueprint* InBlueprint, FName InVariableName) override
 	{
-		FBlueprintEditorUtils::ValidateBlueprintChildVariables(InBlueprint, InVariableName);
+		GetBlueprintGraphBridge().ValidateBlueprintChildVariables(InBlueprint, InVariableName);
 	}
 
 	virtual void MarkBlueprintAsStructurallyModified(UBlueprint* Blueprint) override
 	{
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+		GetBlueprintGraphBridge().MarkBlueprintAsStructurallyModified(Blueprint);
 	}
 
 	virtual void MarkBlueprintAsModified(UBlueprint* Blueprint) override
 	{
-		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		GetBlueprintGraphBridge().MarkBlueprintAsModified(Blueprint);
 	}
 
 	virtual void RemoveVariableNodes(UBlueprint* Blueprint, FName VarName) override
 	{
-		FBlueprintEditorUtils::RemoveVariableNodes(Blueprint, VarName);
+		GetBlueprintGraphBridge().RemoveVariableNodes(Blueprint, VarName);
 	}
 
 	virtual void RenameComponentMemberVariable(UBlueprint* Blueprint, USCS_Node* Node, FName NewName) override
 	{
-		FBlueprintEditorUtils::RenameComponentMemberVariable(Blueprint, Node, NewName);
+		GetBlueprintGraphBridge().RenameComponentMemberVariable(Blueprint, Node, NewName);
 	}
 
 	virtual void PostEditChangeBlueprintActors(UBlueprint* Blueprint, bool bComponentEditChange) override
 	{
-		FBlueprintEditorUtils::PostEditChangeBlueprintActors(Blueprint, bComponentEditChange);
+		GetBlueprintGraphBridge().PostEditChangeBlueprintActors(Blueprint, bComponentEditChange);
 	}
 
 	virtual FName FindUniqueKismetName(const UBlueprint* InBlueprint, const FString& InBaseName) override
 	{
-		return FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, InBaseName);
+		check(GEditorBlueprintUtilsProvider);
+		return GEditorBlueprintUtilsProvider->FindUniqueKismetName(InBlueprint, InBaseName);
 	}
 
 	virtual FString ReplaceInvalidBlueprintNameCharacters(FString InName) override
 	{
-		return FBlueprintEditorUtils::ReplaceInvalidBlueprintNameCharactersInline(MoveTemp(InName));
+		return GetBlueprintGraphBridge().ReplaceInvalidBlueprintNameCharactersInline(MoveTemp(InName));
 	}
 
 	virtual bool CanCreateBlueprintOfClass(const UClass* Class) override
 	{
-		return FKismetEditorUtilities::CanCreateBlueprintOfClass(Class);
+		return GetBlueprintGraphBridge().CanCreateBlueprintOfClass(Class);
 	}
 
 	virtual UBlueprint* CreateComponentBlueprint(UClass* ComponentClass, UObject* Outer, FName NewBPName) override
 	{
-		return FKismetEditorUtilities::CreateBlueprint(ComponentClass, Outer, NewBPName, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+		check(GEditorKismetUtilsProvider);
+		return GEditorKismetUtilsProvider->CreateBlueprint(ComponentClass, Outer, NewBPName, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 	}
 
 	virtual void NotifyComponentBoundEventsRemoved(UBlueprint* Blueprint, FName VariableName) override
 	{
 		// If there are any Bound Component events for this property then give them compiler errors
-		TArray<UK2Node_ComponentBoundEvent*> EventNodes;
-		FKismetEditorUtilities::FindAllBoundEventsForComponent(Blueprint, VariableName, EventNodes);
+		TArray<UEdGraphNode*> EventNodes;
+		GetBlueprintGraphBridge().FindAllBoundEventsForComponent(Blueprint, VariableName, EventNodes);
 		if (EventNodes.Num() > 0)
 		{
 			// Find any dynamic delegate nodes and give a compiler error for each that is problematic
@@ -170,7 +172,7 @@ public:
 			FMessageLog MessageLog("BlueprintLog");
 
 			// Add a compiler error for each bound event node
-			for (UK2Node_ComponentBoundEvent* Node : EventNodes)
+			for (UEdGraphNode* Node : EventNodes)
 			{
 				LogResults.Error(*LOCTEXT("RemoveBoundEvent_Error", "The component that @@ was bound to has been deleted! This node is no longer valid").ToString(), Node);
 			}
@@ -181,7 +183,7 @@ public:
 			MessageLog.Notify(LOCTEXT("RemoveBoundEvent_Error_Msg", "Removed Owner of Component Bound Event"));
 
 			// Focus on the first node that we found
-			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(EventNodes[0]);
+			GetBlueprintGraphBridge().BringKismetToFocusAttentionOnObject(EventNodes[0]);
 		}
 	}
 
@@ -202,7 +204,8 @@ public:
 
 	virtual TSharedPtr<INameValidatorInterface> CreateKismetNameValidator(const UBlueprint* Blueprint, FName ExistingName) override
 	{
-		return MakeShareable(new FKismetNameValidator(Blueprint, ExistingName));
+		check(GetEditorMiscProvider());
+		return GetEditorMiscProvider()->CreateBlueprintNameValidator(Blueprint, ExistingName, nullptr);
 	}
 
 	virtual TSharedPtr<INameValidatorInterface> CreateStringSetNameValidator(const FString& ExistingName) override
@@ -212,8 +215,7 @@ public:
 
 	virtual bool ShouldHideConstructionScriptComponentsInDetailsView() override
 	{
-		check(GEditorBlueprintUtilsProvider);
-		return GEditorBlueprintUtilsProvider->GetHideConstructionScriptComponentsInDetailsView();
+		return GetBlueprintGraphBridge().GetHideConstructionScriptComponentsInDetailsView();
 	}
 
 	virtual const TSet<FString>& GetDisallowedHeaderNames() override

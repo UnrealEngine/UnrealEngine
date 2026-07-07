@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/BlueprintThumbnailRenderer.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "ShowFlags.h"
 #include "SceneView.h"
 #include "Misc/App.h"
@@ -13,7 +13,7 @@
 UBlueprintThumbnailRenderer::UBlueprintThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	FKismetEditorUtilities::OnBlueprintUnloaded.AddUObject(this, &UBlueprintThumbnailRenderer::OnBlueprintUnloaded);
+	GetBlueprintGraphBridge().OnBlueprintUnloaded().AddUObject(this, &UBlueprintThumbnailRenderer::OnBlueprintUnloaded);
 }
 
 bool UBlueprintThumbnailRenderer::CanVisualizeAsset(UObject* Object)
@@ -67,7 +67,7 @@ void UBlueprintThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32
 
 void UBlueprintThumbnailRenderer::BeginDestroy()
 {
-	FKismetEditorUtilities::OnBlueprintUnloaded.RemoveAll(this);
+	GetBlueprintGraphBridge().OnBlueprintUnloaded().RemoveAll(this);
 	ThumbnailScene.Reset();
 
 	Super::BeginDestroy();

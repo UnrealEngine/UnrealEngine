@@ -71,10 +71,6 @@ public:
 	virtual void UpdateOutOfDateAnimBlueprints(UBlueprint* Blueprint) = 0;
 	virtual void UpdateRootComponentReference(UBlueprint* Blueprint) = 0;
 	virtual void UpdateStalePinWatches(UBlueprint* Blueprint) = 0;
-
-	// UBlueprintEditorSettings reads (the settings class lives in BlueprintGraph).
-	virtual bool GetShowShortTooltips() = 0;
-	virtual bool GetHideConstructionScriptComponentsInDetailsView() = 0;
 };
 
 extern ENGINE_API IEditorBlueprintUtilsProvider* GEditorBlueprintUtilsProvider;

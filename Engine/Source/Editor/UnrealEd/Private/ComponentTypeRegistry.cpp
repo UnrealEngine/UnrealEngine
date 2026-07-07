@@ -14,8 +14,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ClassIconFinder.h"
-#include "EdGraphSchema_K2.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "SComponentClassCombo.h"
 #include "Settings/ClassViewerSettings.h"
 #include "ClassViewerFilter.h"
@@ -499,8 +498,6 @@ void FComponentTypeRegistryData::ForceRefreshComponentList()
 		}
 	};
 
-	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
-
 	{
 		FString NewComponentsHeading = LOCTEXT("NewComponentsHeading", "Scripting").ToString();
 		// Add new C++ component class
@@ -535,12 +532,12 @@ void FComponentTypeRegistryData::ForceRefreshComponentList()
 			InMemoryClassPaths.Add(Class->GetClassPathName());
 
 			const bool bOutOfDateClass = Class->HasAnyClassFlags(CLASS_NewerVersionExists);
-			const bool bBlueprintSkeletonClass = FKismetEditorUtilities::IsClassABlueprintSkeleton(Class);
+			const bool bBlueprintSkeletonClass = GetBlueprintGraphBridge().IsClassABlueprintSkeleton(Class);
 			const bool bPackageForDiffing = Class->GetPackage()->HasAnyPackageFlags(PKG_ForDiffing);
 
 			if (!bOutOfDateClass &&	!bBlueprintSkeletonClass && !bPackageForDiffing)
 			{
-				if (FKismetEditorUtilities::IsClassABlueprintSpawnableComponent(Class))
+				if (GetBlueprintGraphBridge().IsClassABlueprintSpawnableComponent(Class))
 				{
 					TArray<FString> ClassGroupNames;
 					Class->GetClassGroupNames(ClassGroupNames);
@@ -779,13 +776,13 @@ FComponentTypeRegistry::FComponentTypeRegistry()
 	FCoreUObjectDelegates::ReloadCompleteDelegate.AddRaw(this, &FComponentTypeRegistry::OnReloadComplete);
 
 	// Clear references when unloaded otherwise unload will fail and leak the object
-	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.AddRaw(this, &FComponentTypeRegistry::OnBlueprintGeneratedClassUnloaded);
+	GetBlueprintGraphBridge().OnBlueprintGeneratedClassUnloaded().AddRaw(this, &FComponentTypeRegistry::OnBlueprintGeneratedClassUnloaded);
 }
 
 FComponentTypeRegistry::~FComponentTypeRegistry()
 {
 	FCoreUObjectDelegates::ReloadCompleteDelegate.RemoveAll(this);
-	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.RemoveAll(this);
+	GetBlueprintGraphBridge().OnBlueprintGeneratedClassUnloaded().RemoveAll(this);
 }
 
 void FComponentTypeRegistry::OnReloadComplete(EReloadCompleteReason Reason)

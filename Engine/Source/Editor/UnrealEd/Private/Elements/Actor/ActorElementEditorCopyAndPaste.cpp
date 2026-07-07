@@ -8,8 +8,9 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/World.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "LevelUtils.h"
 #include "Misc/Parse.h"
 #include "Misc/FeedbackContext.h"
@@ -268,7 +269,7 @@ void FActorElementEditorPasteImporter::PostImportProcess()
 			}
 
 			// Might not be needed need to validate if we can copy the level blueprint via the selection code
-			if (FBlueprintEditorUtils::IsAnonymousBlueprintClass(ImportedActor.Class))
+			if (GetBlueprintGraphBridge().IsAnonymousBlueprintClass(ImportedActor.Class))
 			{
 				UBlueprint* NewBP = DuplicateObject(CastChecked<UBlueprint>(ImportedActor.Class->ClassGeneratedBy),
 				                                    World->GetCurrentLevel(),
@@ -277,7 +278,8 @@ void FActorElementEditorPasteImporter::PostImportProcess()
 				{
 					NewBP->ClearFlags(RF_Standalone);
 
-					FKismetEditorUtilities::CompileBlueprint(NewBP, EBlueprintCompileOptions::SkipGarbageCollection);
+				check(GEditorKismetUtilsProvider);
+				GEditorKismetUtilsProvider->CompileBlueprint(NewBP, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 
 					ImportedActor.Class = NewBP->GeneratedClass;
 

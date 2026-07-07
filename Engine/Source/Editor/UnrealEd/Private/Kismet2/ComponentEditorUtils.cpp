@@ -15,9 +15,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "Components/DecalComponent.h"
 #include "ScopedTransaction.h"
-#include "EdGraphSchema_K2.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Factories.h"
 #include "UnrealExporter.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -111,12 +109,12 @@ protected:
 		if (!bCanCreate)
 		{
 			// Also allow Blueprint-able actor types to pass, in order to enable proper creation of actor component types as subobjects. The actor instance will be discarded after processing.
-			bCanCreate = ObjectClass && ObjectClass->IsChildOf(AActor::StaticClass()) && FKismetEditorUtilities::CanCreateBlueprintOfClass(ObjectClass);
+			bCanCreate = ObjectClass && ObjectClass->IsChildOf(AActor::StaticClass()) && GetBlueprintGraphBridge().CanCreateBlueprintOfClass(ObjectClass);
 		}
 		else
 		{
 			// Actor component classes should not be abstract and must also be tagged as BlueprintSpawnable
-			bCanCreate = FKismetEditorUtilities::IsClassABlueprintSpawnableComponent(ObjectClass);
+			bCanCreate = GetBlueprintGraphBridge().IsClassABlueprintSpawnableComponent(ObjectClass);
 		}
 
 		return bCanCreate;
@@ -293,7 +291,7 @@ bool FComponentEditorUtils::IsValidVariableNameString(const UActorComponent* InC
 	if(bIsValid && InComponent != NULL)
 	{
 		// Next test to make sure the string doesn't conflict with the format that MakeUniqueObjectName() generates
-		const FString ClassNameThatWillBeUsedInGenerator = FBlueprintEditorUtils::GetClassNameWithoutSuffix(InComponent->GetClass());
+		const FString ClassNameThatWillBeUsedInGenerator = GetBlueprintGraphBridge().GetClassNameWithoutSuffix(InComponent->GetClass());
 		const FString MakeUniqueObjectNamePrefix = FString::Printf(TEXT("%s_"), *ClassNameThatWillBeUsedInGenerator);
 		if(InString.StartsWith(MakeUniqueObjectNamePrefix))
 		{
@@ -317,7 +315,7 @@ FString FComponentEditorUtils::GenerateValidVariableName(TSubclassOf<UActorCompo
 {
 	check(ComponentOwner);
 
-	FString ComponentTypeName = FBlueprintEditorUtils::GetClassNameWithoutSuffix(ComponentClass);
+	FString ComponentTypeName = GetBlueprintGraphBridge().GetClassNameWithoutSuffix(ComponentClass);
 
 	// Strip off 'Component' if the class ends with that.  It just looks better in the UI.
 	FString SuffixToStrip( TEXT( "Component" ) );
@@ -426,7 +424,7 @@ bool FComponentEditorUtils::CanCopyComponent(const UActorComponent* ComponentToC
 		check(ComponentClass != nullptr);
 
 		// Component class cannot be abstract and must also be tagged as BlueprintSpawnable
-		return FKismetEditorUtilities::IsClassABlueprintSpawnableComponent(ComponentClass);
+		return GetBlueprintGraphBridge().IsClassABlueprintSpawnableComponent(ComponentClass);
 	}
 
 	return false;

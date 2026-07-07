@@ -28,7 +28,7 @@
 #include "GameFramework/Actor.h"
 #include "InteractiveFoliageActor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Layers/LayersSubsystem.h"
 #include "LevelEditorViewport.h"
 #include "Logging/MessageLog.h"
@@ -2545,7 +2545,7 @@ void UEditorActorSubsystem::ReplaceActors(
 			if (LSB)
 			{
 				// Only if the level script blueprint exists would there be references.
-				FBlueprintEditorUtils::ReplaceAllActorRefrences(LSB, OldActor, NewActor);
+				GetBlueprintGraphBridge().ReplaceAllActorRefrences(LSB, OldActor, NewActor);
 			}
 
 			LayersSubsystem->DisassociateActorFromLayers(OldActor);

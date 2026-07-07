@@ -22,8 +22,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "PropertyCustomizationHelpers.h"
 #include "IDocumentation.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "EditorClassUtils.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -254,7 +253,7 @@ public:
 			if (Blueprint)
 			{
 				// Indicate that the BP has changed and would need to be saved.
-				FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+				GetBlueprintGraphBridge().MarkBlueprintAsModified(Blueprint);
 			}
 		}
 	}
@@ -273,7 +272,7 @@ public:
 	{
 		FClassProperty* ClassProp = FindFieldChecked<FClassProperty>(AGameModeBase::StaticClass(), ClassPropertyName);
 
-		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprintFromClass(LOCTEXT("CreateNewBlueprint", "Create New Blueprint"), ClassProp->MetaClass, FString::Printf(TEXT("New%s"),*ClassProp->MetaClass->GetName()));
+		UBlueprint* Blueprint = GetBlueprintGraphBridge().CreateBlueprintFromClass(LOCTEXT("CreateNewBlueprint", "Create New Blueprint"), ClassProp->MetaClass, FString::Printf(TEXT("New%s"),*ClassProp->MetaClass->GetName()));
 
 		if(Blueprint != NULL && Blueprint->GeneratedClass)
 		{
@@ -338,7 +337,7 @@ public:
 	void OnClickNewGameMode()
 	{
 		// Create a new GameMode BP
-		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprintFromClass(LOCTEXT("CreateNewGameMode", "Create New GameMode"), AGameModeBase::StaticClass(), TEXT("NewGameMode"));
+		UBlueprint* Blueprint = GetBlueprintGraphBridge().CreateBlueprintFromClass(LOCTEXT("CreateNewGameMode", "Create New GameMode"), AGameModeBase::StaticClass(), TEXT("NewGameMode"));
 		// if that worked, assign it
 		if(Blueprint != NULL && Blueprint->GeneratedClass)
 		{

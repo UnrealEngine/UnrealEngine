@@ -10,6 +10,7 @@
 #include "Misc/Paths.h"
 #include "Engine/Engine.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompileAllBlueprintsCommandlet)
 
@@ -314,7 +315,7 @@ void UCompileAllBlueprintsCommandlet::CompileBlueprint(UBlueprint* Blueprint)
 		MessageLog.SetSourcePath(Blueprint->GetPathName());
 		MessageLog.BeginEvent(TEXT("Compile"));
 
-		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection, &MessageLog);
+		GetBlueprintGraphBridge().CompileBlueprint(Blueprint, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection), &MessageLog);
 
 		MessageLog.EndEvent();
 

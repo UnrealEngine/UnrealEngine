@@ -13,7 +13,7 @@
 #include "UObject/Linker.h"
 #include "Internationalization/InternationalizationManifest.h"
 #include "Internationalization/InternationalizationArchive.h"
-#include "UserDefinedStructure/UserDefinedStructEditorData.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Serialization/JsonInternationalizationManifestSerializer.h"
 #include "Serialization/JsonInternationalizationArchiveSerializer.h"
@@ -96,21 +96,14 @@ public:
 		// User Defined Structs need some special handling as they store their default data in a way that serialize doesn't pick up
 		if (UUserDefinedStruct* const UserDefinedStruct = Cast<UUserDefinedStruct>(Obj))
 		{
-			if (UUserDefinedStructEditorData* UDSEditorData = Cast<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData))
+			GetBlueprintGraphBridge().VisitUserDefinedStructTextDefaultValues(UserDefinedStruct, [this](FString& InOutDefaultValue)
 			{
-				for (FStructVariableDescription& StructVariableDesc : UDSEditorData->VariablesDescriptions)
+				FText StructVariableValue;
+				if (FTextStringHelper::ReadFromBuffer(*InOutDefaultValue, StructVariableValue) && KeyText(StructVariableValue))
 				{
-					static const FName TextCategory = TEXT("text"); // Must match UEdGraphSchema_K2::PC_Text
-					if (StructVariableDesc.Category == TextCategory)
-					{
-						FText StructVariableValue;
-						if (FTextStringHelper::ReadFromBuffer(*StructVariableDesc.DefaultValue, StructVariableValue) && KeyText(StructVariableValue))
-						{
-							FTextStringHelper::WriteToBuffer(StructVariableDesc.DefaultValue, StructVariableValue);
-						}
-					}
+					FTextStringHelper::WriteToBuffer(InOutDefaultValue, StructVariableValue);
 				}
-			}
+			});
 		}
 
 		Obj->Serialize(*this);

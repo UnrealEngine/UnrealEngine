@@ -26,8 +26,15 @@
 #include "Kismet2/EnumEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetDebugUtilities.h"
+#include "Kismet2/KismetReinstanceUtilities.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "K2Node_AddComponent.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
+#include "UserDefinedStructure/UserDefinedStructEditorData.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "EditorLevelUtils.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
@@ -66,6 +73,7 @@
 #include "Editor/IEditorAssetFactoryProvider.h"
 #include "Editor/IEditorMiscProvider.h"
 #include "Editor/IEditorEngineProvider.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 
 #include "UnrealEdGlobals.h"
 #include "WorldPartition/StaticLightingData/StaticLightingDescriptors.h"
@@ -525,9 +533,6 @@ public:
 	virtual void UpdateOutOfDateAnimBlueprints(UBlueprint* Blueprint) override { FBlueprintEditorUtils::UpdateOutOfDateAnimBlueprints(Blueprint); }
 	virtual void UpdateRootComponentReference(UBlueprint* Blueprint) override { FBlueprintEditorUtils::UpdateRootComponentReference(Blueprint); }
 	virtual void UpdateStalePinWatches(UBlueprint* Blueprint) override { FBlueprintEditorUtils::UpdateStalePinWatches(Blueprint); }
-
-	virtual bool GetShowShortTooltips() override { return GetDefault<UBlueprintEditorSettings>()->bShowShortTooltips; }
-	virtual bool GetHideConstructionScriptComponentsInDetailsView() override { return GetDefault<UBlueprintEditorSettings>()->bHideConstructionScriptComponentsInDetailsView; }
 };
 
 // ---------------------------------------------------------------------------
@@ -1220,6 +1225,128 @@ public:
 	}
 };
 
+// ---------------------------------------------------------------------------
+// BlueprintGraph bridge (UnrealEd-owned IBlueprintGraphBridge; this impl and its
+// registration relocate into BlueprintGraph in the cut CL)
+// ---------------------------------------------------------------------------
+class FBlueprintGraphBridgeImpl final : public IBlueprintGraphBridge
+{
+public:
+	// --- FBlueprintEditorUtils ---
+	virtual void EnsureCachedDependenciesUpToDate(UBlueprint* Blueprint) override { FBlueprintEditorUtils::EnsureCachedDependenciesUpToDate(Blueprint); }
+	virtual void FindAndSetDebuggableBlueprintInstances() override { FBlueprintEditorUtils::FindAndSetDebuggableBlueprintInstances(); }
+	virtual TNotNull<UBlueprint*> FindBlueprintForGraphChecked(const UEdGraph* Graph) override { return FBlueprintEditorUtils::FindBlueprintForGraphChecked(Graph); }
+	virtual void FindDependentBlueprints(UBlueprint* Blueprint, TArray<UBlueprint*>& DependentBlueprints) override { FBlueprintEditorUtils::FindDependentBlueprints(Blueprint, DependentBlueprints); }
+	virtual bool FindReferencesToActorFromLevelScript(ULevelScriptBlueprint* LevelScriptBlueprint, AActor* InActor, TArray<UEdGraphNode*>& ReferencedToActors) override
+	{
+		TArray<UK2Node*> Nodes;
+		const bool bResult = FBlueprintEditorUtils::FindReferencesToActorFromLevelScript(LevelScriptBlueprint, InActor, Nodes);
+		ReferencedToActors.Append(Nodes);
+		return bResult;
+	}
+	virtual FGuid FindUCSAddComponentNodeGuidForTemplate(const UBlueprint* Blueprint, const UActorComponent* ComponentTemplate) override
+	{
+		if (UEdGraph* UCSGraph = FBlueprintEditorUtils::FindUserConstructionScript(Blueprint))
+		{
+			TArray<UK2Node_AddComponent*> ComponentNodes;
+			UCSGraph->GetNodesOfClass<UK2Node_AddComponent>(ComponentNodes);
+			for (UK2Node_AddComponent* UCSNode : ComponentNodes)
+			{
+				if (ComponentTemplate == UCSNode->GetTemplateFromNode())
+				{
+					return UCSNode->NodeGuid;
+				}
+			}
+		}
+		return FGuid();
+	}
+	virtual void GetActorReferenceMap(UWorld* InWorld, TArray<UClass*>& InClassesToIgnore, TMap<AActor*, TArray<AActor*>>& OutReferencingActors) override { FBlueprintEditorUtils::GetActorReferenceMap(InWorld, InClassesToIgnore, OutReferencingActors); }
+	virtual FString GetClassNameWithoutSuffix(const UClass* Class) override { return FBlueprintEditorUtils::GetClassNameWithoutSuffix(Class); }
+	virtual FText GetFriendlyClassDisplayName(const UClass* Class) override { return FBlueprintEditorUtils::GetFriendlyClassDisplayName(Class); }
+	virtual void HandleDisableEditableWhenInherited(UObject* ModifiedObject, TArray<UObject*>& ArchetypeInstances) override { FBlueprintEditorUtils::HandleDisableEditableWhenInherited(ModifiedObject, ArchetypeInstances); }
+	virtual bool ImplementNewInterface(UBlueprint* Blueprint, FTopLevelAssetPath InterfaceClassPathName) override { return FBlueprintEditorUtils::ImplementNewInterface(Blueprint, InterfaceClassPathName); }
+	virtual bool IsAnonymousBlueprintClass(const UClass* Class) override { return FBlueprintEditorUtils::IsAnonymousBlueprintClass(Class); }
+	virtual bool IsEditorUtilityBlueprint(const UBlueprint* Blueprint) override { return FBlueprintEditorUtils::IsEditorUtilityBlueprint(Blueprint); }
+	virtual bool IsLevelScriptBlueprint(const UBlueprint* Blueprint) override { return FBlueprintEditorUtils::IsLevelScriptBlueprint(Blueprint); }
+	virtual bool KismetDiagnosticExec(const TCHAR* Stream, FOutputDevice& Ar) override { return FBlueprintEditorUtils::KismetDiagnosticExec(Stream, Ar); }
+	virtual void MarkBlueprintAsModified(UBlueprint* Blueprint) override { FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint); }
+	virtual void MarkBlueprintAsStructurallyModified(UBlueprint* Blueprint) override { FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint); }
+	virtual void ModifyActorReferencedGraphNodes(ULevelScriptBlueprint* LevelScriptBlueprint, const AActor* InActor) override { FBlueprintEditorUtils::ModifyActorReferencedGraphNodes(LevelScriptBlueprint, InActor); }
+	virtual void PostEditChangeBlueprintActors(UBlueprint* Blueprint, bool bComponentEditChange) override { FBlueprintEditorUtils::PostEditChangeBlueprintActors(Blueprint, bComponentEditChange); }
+	virtual void RefreshAllNodes(UBlueprint* Blueprint) override { FBlueprintEditorUtils::RefreshAllNodes(Blueprint); }
+	virtual void RemoveVariableNodes(UBlueprint* Blueprint, const FName VarName, bool const bForSelfOnly, UEdGraph* LocalGraphScope) override { FBlueprintEditorUtils::RemoveVariableNodes(Blueprint, VarName, bForSelfOnly, LocalGraphScope); }
+	virtual void RenameComponentMemberVariable(UBlueprint* Blueprint, USCS_Node* Node, const FName NewName) override { FBlueprintEditorUtils::RenameComponentMemberVariable(Blueprint, Node, NewName); }
+	virtual void ReplaceAllActorRefrences(ULevelScriptBlueprint* InLevelScriptBlueprint, AActor* InOldActor, AActor* InNewActor) override { FBlueprintEditorUtils::ReplaceAllActorRefrences(InLevelScriptBlueprint, InOldActor, InNewActor); }
+	virtual FString ReplaceInvalidBlueprintNameCharactersInline(FString InBaseName) override { return FBlueprintEditorUtils::ReplaceInvalidBlueprintNameCharactersInline(MoveTemp(InBaseName)); }
+	virtual void ValidateBlueprintChildVariables(UBlueprint* InBlueprint, const FName InVariableName) override { FBlueprintEditorUtils::ValidateBlueprintChildVariables(InBlueprint, InVariableName); }
+
+	// --- UBlueprintEditorSettings ---
+	virtual bool GetShowShortTooltips() override { return GetDefault<UBlueprintEditorSettings>()->bShowShortTooltips; }
+	virtual bool GetHideConstructionScriptComponentsInDetailsView() override { return GetDefault<UBlueprintEditorSettings>()->bHideConstructionScriptComponentsInDetailsView; }
+
+	// --- FKismetEditorUtilities ---
+	virtual void BringKismetToFocusAttentionOnObject(const UObject* ObjectToFocusOn, bool bRequestRename) override { FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(ObjectToFocusOn, bRequestRename); }
+	virtual bool CanBlueprintImplementInterface(UBlueprint const* Blueprint, UClass const* Class) override { return FKismetEditorUtilities::CanBlueprintImplementInterface(Blueprint, Class); }
+	virtual bool CanCreateBlueprintOfClass(const UClass* Class) override { return FKismetEditorUtilities::CanCreateBlueprintOfClass(Class); }
+	virtual void CompileBlueprint(UBlueprint* BlueprintObj, int32 CompileOptions, FCompilerResultsLog* pResults) override { FKismetEditorUtilities::CompileBlueprint(BlueprintObj, static_cast<EBlueprintCompileOptions>(CompileOptions), pResults); }
+	virtual UBlueprint* CreateBlueprintFromActor(const FString& Path, AActor* Actor, bool bReplaceActor, bool bKeepMobility) override
+	{
+		FKismetEditorUtilities::FCreateBlueprintFromActorParams Params;
+		Params.bReplaceActor = bReplaceActor;
+		Params.bKeepMobility = bKeepMobility;
+		return FKismetEditorUtilities::CreateBlueprintFromActor(Path, Actor, Params);
+	}
+	virtual UBlueprint* CreateBlueprintFromClass(FText InWindowTitle, UClass* InParentClass, FString NewNameSuggestion) override { return FKismetEditorUtilities::CreateBlueprintFromClass(MoveTemp(InWindowTitle), InParentClass, MoveTemp(NewNameSuggestion)); }
+	virtual void FindAllBoundEventsForComponent(const UBlueprint* Blueprint, FName PropertyName, TArray<UEdGraphNode*>& OutNodes) override
+	{
+		TArray<UK2Node_ComponentBoundEvent*> EventNodes;
+		FKismetEditorUtilities::FindAllBoundEventsForComponent(Blueprint, PropertyName, EventNodes);
+		OutNodes.Append(EventNodes);
+	}
+	virtual bool IsClassABlueprintSkeleton(const UClass* Class) override { return FKismetEditorUtilities::IsClassABlueprintSkeleton(Class); }
+	virtual bool IsClassABlueprintSpawnableComponent(const UClass* Class) override { return FKismetEditorUtilities::IsClassABlueprintSpawnableComponent(Class); }
+	virtual void ShowActorReferencesInLevelScript(const AActor* Actor) override { FKismetEditorUtilities::ShowActorReferencesInLevelScript(Actor); }
+	virtual TMulticastDelegate<void(UBlueprint*)>& OnBlueprintUnloaded() override { return FKismetEditorUtilities::OnBlueprintUnloaded; }
+	virtual TMulticastDelegate<void(UBlueprintGeneratedClass*)>& OnBlueprintGeneratedClassUnloaded() override { return FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded; }
+
+	// --- FKismetDebugUtilities ---
+	virtual void EndOfScriptExecution(const FBlueprintContextTracker& BlueprintContext) override { FKismetDebugUtilities::EndOfScriptExecution(BlueprintContext); }
+	virtual UWorld* GetCurrentDebuggingWorld() override { return FKismetDebugUtilities::GetCurrentDebuggingWorld(); }
+	virtual UEdGraphNode* GetCurrentInstruction() override { return FKismetDebugUtilities::GetCurrentInstruction(); }
+	virtual bool IsSingleStepping() override { return FKismetDebugUtilities::IsSingleStepping(); }
+	virtual void NotifyDebuggerOfStartOfGameFrame(UWorld* CurrentWorld) override { FKismetDebugUtilities::NotifyDebuggerOfStartOfGameFrame(CurrentWorld); }
+	virtual void NotifyDebuggerOfEndOfGameFrame(UWorld* CurrentWorld) override { FKismetDebugUtilities::NotifyDebuggerOfEndOfGameFrame(CurrentWorld); }
+	virtual void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info) override { FKismetDebugUtilities::OnScriptException(ActiveObject, StackFrame, Info); }
+	virtual void RequestAbortingExecution() override { FKismetDebugUtilities::RequestAbortingExecution(); }
+	virtual void RequestSingleStepIn() override { FKismetDebugUtilities::RequestSingleStepIn(); }
+	virtual void RequestStepOver() override { FKismetDebugUtilities::RequestStepOver(); }
+	virtual void RequestStepOut() override { FKismetDebugUtilities::RequestStepOut(); }
+
+	// --- FEnumEditorUtils ---
+	virtual UEnum* CreateUserDefinedEnum(UObject* InParent, FName EnumName, EObjectFlags Flags) override { return FEnumEditorUtils::CreateUserDefinedEnum(InParent, EnumName, Flags); }
+
+	// --- FStructureEditorUtils ---
+	virtual bool UserDefinedStructEnabled() override { return FStructureEditorUtils::UserDefinedStructEnabled(); }
+	virtual UUserDefinedStruct* CreateUserDefinedStruct(UObject* InParent, FName Name, EObjectFlags Flags) override { return FStructureEditorUtils::CreateUserDefinedStruct(InParent, Name, Flags); }
+	virtual void VisitUserDefinedStructTextDefaultValues(UUserDefinedStruct* Struct, TFunctionRef<void(FString& InOutDefaultValue)> Visitor) override
+	{
+		if (UUserDefinedStructEditorData* EditorData = Cast<UUserDefinedStructEditorData>(Struct->EditorData))
+		{
+			for (FStructVariableDescription& VariableDesc : EditorData->VariablesDescriptions)
+			{
+				if (VariableDesc.Category == UEdGraphSchema_K2::PC_Text)
+				{
+					Visitor(VariableDesc.DefaultValue);
+				}
+			}
+		}
+	}
+
+	// --- FBlueprintCompileReinstancer ---
+	virtual void ReplaceInstancesOfClass(UClass* OldClass, UClass* NewClass, const FReplaceInstancesOfClassParameters& Params) override { FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldClass, NewClass, Params); }
+	virtual void BatchReplaceInstancesOfClass(const TMap<UClass*, UClass*>& InOldToNewClassMap, const FReplaceInstancesOfClassParameters& Params) override { FBlueprintCompileReinstancer::BatchReplaceInstancesOfClass(InOldToNewClassMap, Params); }
+};
+
 class FEditorEngineProviderImpl final : public IEditorEngineProvider
 {
 public:
@@ -1335,6 +1462,15 @@ static struct FEditorKismetDebugProviderRegistrar
 	FEditorKismetDebugProviderRegistrar() { ::GEditorKismetDebugProvider = &GKismetDebugProviderImpl; }
 	~FEditorKismetDebugProviderRegistrar() { ::GEditorKismetDebugProvider = nullptr; }
 } GKismetDebugProviderRegistrar_Instance;
+
+static FBlueprintGraphBridgeImpl GBlueprintGraphBridgeImpl;
+static struct FBlueprintGraphBridgeRegistrar
+{
+	FBlueprintGraphBridgeRegistrar() { SetBlueprintGraphBridge(&GBlueprintGraphBridgeImpl); }
+	// Intentionally never unregistered: the impl is a stateless static forwarder, and callers
+	// (e.g. the FComponentTypeRegistry singleton destructor) may run after this TU's static
+	// destructors. Nulling here would turn an ordinary shutdown into a check() failure.
+} GBlueprintGraphBridgeRegistrar_Instance;
 
 static FEditorComponentUtilsProviderImpl GComponentUtilsProviderImpl;
 static struct FEditorComponentUtilsProviderRegistrar

@@ -28,7 +28,7 @@
 #include "GameFramework/Volume.h"
 #include "Editor.h"
 #include "BSPOps.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 
 #include "FoliageType.h"
 #include "InstancedFoliageActor.h"
@@ -599,7 +599,7 @@ static const TCHAR* ImportProperties(
 
 				// Since we are changing the class we can't use the Archetype,
 				// however that is fine since we will have been editing the CDO anyways
-				if (!FBlueprintEditorUtils::IsAnonymousBlueprintClass(SubobjectOuter->GetClass()))
+				if (!GetBlueprintGraphBridge().IsAnonymousBlueprintClass(SubobjectOuter->GetClass()))
 				{
 					// if an archetype was specified in the Begin Object block, use that as the template for the ConstructObject call.
 					FString ArchetypeName;
@@ -1342,7 +1342,7 @@ static const TCHAR* ImportCreateSubObjectsStep(
 
 				// Since we are changing the class we can't use the Archetype,
 				// however that is fine since we will have been editing the CDO anyways
-				if (!FBlueprintEditorUtils::IsAnonymousBlueprintClass(SubobjectOuter->GetClass()))
+				if (!GetBlueprintGraphBridge().IsAnonymousBlueprintClass(SubobjectOuter->GetClass()))
 				{
 					// if an archetype was specified in the Begin Object block, use that as the template for the ConstructObject call.
 					FString ArchetypeName;

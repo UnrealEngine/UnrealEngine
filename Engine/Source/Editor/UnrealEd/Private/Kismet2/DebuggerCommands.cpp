@@ -2,12 +2,14 @@
 
 
 #include "Kismet2/DebuggerCommands.h"
+#include "EdGraph/EdGraphNode.h"
 #include "Misc/Paths.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Null/NullPlatformApplicationMisc.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Selection.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -23,8 +25,7 @@
 #include "LevelEditorViewport.h"
 #include "UnrealEdGlobals.h"
 #include "EditorAnalytics.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/KismetDebugUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 
 #include "Interfaces/TargetDeviceId.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -256,7 +257,7 @@ static void LeaveDebuggingMode()
 	GUnrealEd->SetPIEWorldsPaused(false);
 
 	// Determine whether or not we are resuming play.
-	const bool bIsResumingPlay = !FKismetDebugUtilities::IsSingleStepping() && !GEditor->ShouldEndPlayMap();
+	const bool bIsResumingPlay = !GetBlueprintGraphBridge().IsSingleStepping() && !GEditor->ShouldEndPlayMap();
 
 	if (FSlateApplication::Get().InKismetDebuggingMode() && bIsResumingPlay)
 	{
@@ -1731,7 +1732,7 @@ void FInternalPlayWorldCommandCallbacks::SingleFrameAdvance_Clicked()
 	}
 
 	// We want to function just like Single stepping where we will stop at a breakpoint if one is encountered but we also want to stop after 1 tick if a breakpoint is not encountered.
-	FKismetDebugUtilities::RequestSingleStepIn();
+	GetBlueprintGraphBridge().RequestSingleStepIn();
 	if (HasPlayWorld())
 	{
 		GUnrealEd->PlayWorld->bDebugFrameStepExecution = true;
@@ -1765,48 +1766,48 @@ void FInternalPlayWorldCommandCallbacks::LateJoinSession_Clicked()
 
 void FInternalPlayWorldCommandCallbacks::ShowCurrentStatement_Clicked()
 {
-	UEdGraphNode* CurrentInstruction = FKismetDebugUtilities::GetCurrentInstruction();
+	UEdGraphNode* CurrentInstruction = GetBlueprintGraphBridge().GetCurrentInstruction();
 	if (CurrentInstruction != NULL)
 	{
-		FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(CurrentInstruction);
+		GetBlueprintGraphBridge().BringKismetToFocusAttentionOnObject(CurrentInstruction);
 	}
 }
 
 void FInternalPlayWorldCommandCallbacks::ContinueExecution_Clicked()
 {
-	if (FKismetDebugUtilities::GetCurrentDebuggingWorld())
+	if (GetBlueprintGraphBridge().GetCurrentDebuggingWorld())
 	{
 		LeaveDebuggingMode();
 		GUnrealEd->PlaySessionSingleStepped();
 	}
 	else
 	{
-		const bool bIsResumingPlay = !FKismetDebugUtilities::IsSingleStepping();
+		const bool bIsResumingPlay = !GetBlueprintGraphBridge().IsSingleStepping();
 		FSlateApplication::Get().LeaveDebuggingMode(!bIsResumingPlay);
 	}
 }
 
 void FInternalPlayWorldCommandCallbacks::AbortExecution_Clicked()
 {
-	FKismetDebugUtilities::RequestAbortingExecution();
+	GetBlueprintGraphBridge().RequestAbortingExecution();
 	ContinueExecution_Clicked();
 }
 
 void FInternalPlayWorldCommandCallbacks::StepInto_Clicked()
 {
-	FKismetDebugUtilities::RequestSingleStepIn();
+	GetBlueprintGraphBridge().RequestSingleStepIn();
 	ContinueExecution_Clicked();
 }
 
 void FInternalPlayWorldCommandCallbacks::StepOver_Clicked()
 {
-	FKismetDebugUtilities::RequestStepOver();
+	GetBlueprintGraphBridge().RequestStepOver();
 	ContinueExecution_Clicked();
 }
 
 void FInternalPlayWorldCommandCallbacks::StepOut_Clicked()
 {
-	FKismetDebugUtilities::RequestStepOut();
+	GetBlueprintGraphBridge().RequestStepOut();
 	ContinueExecution_Clicked();
 }
 
@@ -1900,7 +1901,7 @@ bool FInternalPlayWorldCommandCallbacks::IsStoppedAtBreakpoint()
 
 bool FInternalPlayWorldCommandCallbacks::IsStoppedAtBreakpoint_InEngineMode()
 {
-	return GIntraFrameDebuggingGameThread && FKismetDebugUtilities::GetCurrentDebuggingWorld() == nullptr;
+	return GIntraFrameDebuggingGameThread && GetBlueprintGraphBridge().GetCurrentDebuggingWorld() == nullptr;
 }
 
 void FInternalPlayWorldCommandCallbacks::PossessEjectPlayer_Clicked()

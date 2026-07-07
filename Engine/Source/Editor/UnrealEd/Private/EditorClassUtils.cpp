@@ -16,7 +16,7 @@
 #include "SourceCodeNavigation.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "Widgets/Input/SHyperlink.h"
-#include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 
 FString FEditorClassUtils::GetDocumentationPage(const UClass* Class)
 {
@@ -33,8 +33,7 @@ TSharedRef<SToolTip> FEditorClassUtils::GetTooltip(const UClass* Class)
 	FText ToolTipText;
 	if (Class)
 	{
-		check(GEditorBlueprintUtilsProvider);
-		const bool bShowShortTooltips = GEditorBlueprintUtilsProvider->GetShowShortTooltips();
+		const bool bShowShortTooltips = GetBlueprintGraphBridge().GetShowShortTooltips();
 		if (const UVerseClass* VerseClass = Cast<const UVerseClass>(Class))
 		{
 			static const FName NAME_Tooltip("Tooltip");

@@ -5,6 +5,7 @@
 #include "Algo/RemoveIf.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "UObject/Linker.h"
 #include "UObject/UnrealType.h"
 #include "CollectionManagerModule.h"
 #include "Components/ActorComponent.h"
@@ -90,6 +91,8 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Kismet2/BlueprintEditorBridge.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "PackageHelperFunctions.h"
 #include "EditorLevelUtils.h"
 #include "DesktopPlatformModule.h"
@@ -105,7 +108,6 @@
 #include "Templates/UniquePtr.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/ReferencerFinder.h"
@@ -1685,7 +1687,8 @@ namespace ObjectTools
 					if (OldParent != NewParent)
 					{
 						BlueprintObject->ParentClass = NewParent;
-						FKismetEditorUtilities::CompileBlueprint(BlueprintObject, EBlueprintCompileOptions::SkipGarbageCollection);
+						check(GEditorKismetUtilsProvider);
+						GEditorKismetUtilsProvider->CompileBlueprint(BlueprintObject, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 					}
 				}
 			
@@ -1718,7 +1721,8 @@ namespace ObjectTools
 										}
 
 										ChildBlueprint->ParentClass = NewParent;
-										FKismetEditorUtilities::CompileBlueprint(ChildBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+										check(GEditorKismetUtilsProvider);
+										GEditorKismetUtilsProvider->CompileBlueprint(ChildBlueprint, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 
 										// Defer garbage collection until after we're done processing the list of objects
 										bNeedsGarbageCollection = true;
@@ -1778,7 +1782,7 @@ namespace ObjectTools
 
 					// Find and cache all Blueprints that have a new dependency on the consolidation target after reference replacement.
 					TArray<UBlueprint*> DependentBPs;
-					FBlueprintEditorUtils::FindDependentBlueprints(ObjectToConsolidateTo_BP, DependentBPs);
+					GetBlueprintGraphBridge().FindDependentBlueprints(ObjectToConsolidateTo_BP, DependentBPs);
 					for (UBlueprint* DependentBP : DependentBPs)
 					{
 						ObjectToConsolidateTo_BP->CachedDependents.Add(DependentBP);
@@ -1811,7 +1815,7 @@ namespace ObjectTools
 						ReplaceInstanceParams.bPreserveRootComponent = true;
 						ReplaceInstanceParams.InstancesThatShouldUseOldClass = &ObjectsToNotConsolidateWithin;
 
-						FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldClass, BlueprintToConsolidateTo->GeneratedClass, ReplaceInstanceParams);
+						GetBlueprintGraphBridge().ReplaceInstancesOfClass(OldClass, BlueprintToConsolidateTo->GeneratedClass, ReplaceInstanceParams);
 						BlueprintToConsolidate->GeneratedClass = OldClass;
 						BlueprintToConsolidate->SkeletonGeneratedClass = OldSkeletonClass;
 					}
@@ -2066,7 +2070,8 @@ namespace ObjectTools
 				UBlueprint* BPObjectToUpdate = Cast<UBlueprint>(CurObject);
 				if (BPObjectToUpdate)
 				{
-					FKismetEditorUtilities::CompileBlueprint(BPObjectToUpdate);
+					check(GEditorKismetUtilsProvider);
+					GEditorKismetUtilsProvider->CompileBlueprint(BPObjectToUpdate, static_cast<int32>(EBlueprintCompileOptions::None));
 				}
 			}
 		}
@@ -3928,7 +3933,8 @@ namespace ObjectTools
 												ChildBlueprint->ParentClass = BlueprintObject->ParentClass;
 
 												// Recompile the child blueprint to fix up the generated class
-												FKismetEditorUtilities::CompileBlueprint(ChildBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+												check(GEditorKismetUtilsProvider);
+												GEditorKismetUtilsProvider->CompileBlueprint(ChildBlueprint, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 
 												// Defer garbage collection until after we're done processing the list of objects
 												bNeedsGarbageCollection = true;
@@ -5167,7 +5173,7 @@ namespace ObjectTools
 
 		const bool bIsPlaceable = !InClass->HasAllClassFlags(CLASS_NotPlaceable);
 		const bool bIsAbstractOrDeprecated = InClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists);
-		const bool bIsSkeletonClass = FKismetEditorUtilities::IsClassABlueprintSkeleton(InClass);
+		const bool bIsSkeletonClass = GetBlueprintGraphBridge().IsClassABlueprintSkeleton(InClass);
 
 		return bIsPlaceable && !bIsAbstractOrDeprecated && !bIsSkeletonClass;
 	}

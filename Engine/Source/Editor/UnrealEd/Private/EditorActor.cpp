@@ -49,7 +49,7 @@
 #include "Engine/BrushBuilder.h"
 #include "BSPOps.h"
 #include "EditorLevelUtils.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "LevelEditorViewport.h"
 #include "Layers/LayersSubsystem.h"
 #include "ActorEditorUtils.h"
@@ -1174,7 +1174,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 		// the world first and build a map of actors referenced by other actors. We can then quickly look this up later on in the loop.
 		if (bWarnAboutReferences)
 		{
-			FBlueprintEditorUtils::GetActorReferenceMap(InWorld,MutableView(ClassesToIgnoreDeleteReferenceWarning), ReferencingActorsMap);
+			GetBlueprintGraphBridge().GetActorReferenceMap(InWorld,MutableView(ClassesToIgnoreDeleteReferenceWarning), ReferencingActorsMap);
 
 			if (bWarnAboutSoftReferences)
 			{
@@ -1220,8 +1220,8 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 			ReferencingActors = ReferencingActorsMap.Find(Actor);
 		}
 
-		TArray<UK2Node*> ReferencedToActorsFromLevelScriptArray;
-		FBlueprintEditorUtils::FindReferencesToActorFromLevelScript(LSB, Actor, ReferencedToActorsFromLevelScriptArray);
+		TArray<UEdGraphNode*> ReferencedToActorsFromLevelScriptArray;
+		GetBlueprintGraphBridge().FindReferencesToActorFromLevelScript(LSB, Actor, ReferencedToActorsFromLevelScriptArray);
 
 		bool bReferencedByLevelScript = bWarnAboutReferences && (nullptr != LSB && ReferencedToActorsFromLevelScriptArray.Num() > 0);
 		bool bReferencedByActor = false;
@@ -1413,7 +1413,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 
 			if (bReferencedByLevelScript)
 			{
-				FBlueprintEditorUtils::ModifyActorReferencedGraphNodes(LSB, Actor);
+				GetBlueprintGraphBridge().ModifyActorReferencedGraphNodes(LSB, Actor);
 			}
 
 			if (bReferencedByActor || bReferencedByLODActor || bReferencedByGroupActor)

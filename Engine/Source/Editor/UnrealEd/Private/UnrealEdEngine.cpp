@@ -82,8 +82,7 @@
 #include "BSPOps.h"
 #include "SourceCodeNavigation.h"
 #include "PropertyEditorEditorHooks.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Settings/BlueprintEditorProjectSettings.h"
 #include "Factories/Factory.h"
 #include "AssetToolsModule.h"
@@ -403,14 +402,14 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		Hooks.GetDisallowEditorUtilityBlueprintFunctionsInDetailsView.BindLambda([]() { return GetDefault<UBlueprintEditorProjectSettings>()->bDisallowEditorUtilityBlueprintFunctionsInDetailsView != 0; });
 
 		// kismet
-		Hooks.CreateBlueprintFromClass.BindLambda([](const FText& InWindowTitle, UClass* InParentClass, const FString& NewNameSuggestion) -> UBlueprint* { return FKismetEditorUtilities::CreateBlueprintFromClass(InWindowTitle, InParentClass, NewNameSuggestion); });
-		Hooks.CanBlueprintImplementInterface.BindStatic(&FKismetEditorUtilities::CanBlueprintImplementInterface);
-		Hooks.CanCreateBlueprintOfClass.BindStatic(&FKismetEditorUtilities::CanCreateBlueprintOfClass);
+		Hooks.CreateBlueprintFromClass.BindLambda([](const FText& InWindowTitle, UClass* InParentClass, const FString& NewNameSuggestion) -> UBlueprint* { return GetBlueprintGraphBridge().CreateBlueprintFromClass(InWindowTitle, InParentClass, NewNameSuggestion); });
+		Hooks.CanBlueprintImplementInterface.BindLambda([](UBlueprint const* Blueprint, UClass const* Class) -> bool { return GetBlueprintGraphBridge().CanBlueprintImplementInterface(Blueprint, Class); });
+		Hooks.CanCreateBlueprintOfClass.BindLambda([](const UClass* Class) -> bool { return GetBlueprintGraphBridge().CanCreateBlueprintOfClass(Class); });
 
 		// blueprinteditorutils
-		Hooks.ImplementNewInterface.BindLambda([](UBlueprint* Blueprint, FTopLevelAssetPath InterfaceClassPathName) -> bool { return FBlueprintEditorUtils::ImplementNewInterface(Blueprint, InterfaceClassPathName); });
-		Hooks.HandleDisableEditableWhenInherited.BindLambda([](UObject* ModifiedObject, TArray<UObject*>& ArchetypeInstances) { FBlueprintEditorUtils::HandleDisableEditableWhenInherited(ModifiedObject, ArchetypeInstances); });
-		Hooks.IsEditorUtilityBlueprint.BindLambda([](const UBlueprint* Blueprint) -> bool { return FBlueprintEditorUtils::IsEditorUtilityBlueprint(Blueprint); });
+		Hooks.ImplementNewInterface.BindLambda([](UBlueprint* Blueprint, FTopLevelAssetPath InterfaceClassPathName) -> bool { return GetBlueprintGraphBridge().ImplementNewInterface(Blueprint, InterfaceClassPathName); });
+		Hooks.HandleDisableEditableWhenInherited.BindLambda([](UObject* ModifiedObject, TArray<UObject*>& ArchetypeInstances) { GetBlueprintGraphBridge().HandleDisableEditableWhenInherited(ModifiedObject, ArchetypeInstances); });
+		Hooks.IsEditorUtilityBlueprint.BindLambda([](const UBlueprint* Blueprint) -> bool { return GetBlueprintGraphBridge().IsEditorUtilityBlueprint(Blueprint); });
 
 		// sourcecodenav
 		Hooks.CanNavigateToClass.BindStatic(&FSourceCodeNavigation::CanNavigateToClass);

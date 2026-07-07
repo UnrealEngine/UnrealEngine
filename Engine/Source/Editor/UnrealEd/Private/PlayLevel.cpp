@@ -75,7 +75,9 @@
 #include "PackageTools.h"
 #include "Slate/SceneViewport.h"
 #include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 
@@ -1242,7 +1244,7 @@ int32 FInternalPlayLevelUtils::ResolveDirtyBlueprints(const bool bPromptForCompi
 				const TSharedRef<FUObjectToken> UObjectToken = StaticCastSharedRef<FUObjectToken>(Token);
 				if (UObjectToken->GetObject().IsValid())
 				{
-					FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(UObjectToken->GetObject().Get());
+					GetBlueprintGraphBridge().BringKismetToFocusAttentionOnObject(UObjectToken->GetObject().Get());
 				}
 			}
 		}
@@ -1289,8 +1291,9 @@ int32 FInternalPlayLevelUtils::ResolveDirtyBlueprints(const bool bPromptForCompi
 
 		// do not try to recompile BPs that have not changed since they last failed to compile, so don't check Blueprint->IsUpToDate()
 		const bool bIsDirtyAndShouldBeRecompiled = Blueprint->IsPossiblyDirty();
-		if (!FBlueprintEditorUtils::IsDataOnlyBlueprint(Blueprint)
-			&& (bIsDirtyAndShouldBeRecompiled || (FBlueprintEditorUtils::IsLevelScriptBlueprint(Blueprint) && bForceLevelScriptRecompile))
+		check(GEditorBlueprintUtilsProvider);
+		if (!GEditorBlueprintUtilsProvider->IsDataOnlyBlueprint(Blueprint)
+			&& (bIsDirtyAndShouldBeRecompiled || (GetBlueprintGraphBridge().IsLevelScriptBlueprint(Blueprint) && bForceLevelScriptRecompile))
 			&& (Blueprint->Status != BS_Unknown))
 		{
 			InNeedOfRecompile.Add(Blueprint);
@@ -1353,7 +1356,8 @@ int32 FInternalPlayLevelUtils::ResolveDirtyBlueprints(const bool bPromptForCompi
 			int32 CurrItIndex = BlueprintIt.GetIndex();
 
 			// Compile the Blueprint (note: re-instancing may trigger additional compiles for child/dependent Blueprints; see callback above)
-			FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+			check(GEditorKismetUtilsProvider);
+			GEditorKismetUtilsProvider->CompileBlueprint(Blueprint, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 
 			// Check for errors after compiling
 			for (UBlueprint* CompiledBlueprint : CompiledBlueprints)
@@ -2641,7 +2645,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 	IAssetRegistry::GetChecked().WaitForCompletion();
 
 	// Update the Blueprint Debugger 
-	FBlueprintEditorUtils::FindAndSetDebuggableBlueprintInstances();
+	GetBlueprintGraphBridge().FindAndSetDebuggableBlueprintInstances();
 
 	// Broadcast BeginPIE after checks that might block PIE above (PreBeginPIE is broadcast above before the checks)
 	// ToDo: Shouldn't this move below the early-out for Error'd Blueprints?

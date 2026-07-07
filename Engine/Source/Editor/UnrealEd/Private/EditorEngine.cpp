@@ -13,6 +13,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/ConstructorHelpers.h"
@@ -131,9 +132,7 @@
 #include "PropertyEditorModule.h"
 #include "AssetSelection.h"
 
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/KismetDebugUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "IContentBrowserSingleton.h"
@@ -2003,10 +2002,10 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		// Note: Still allowing the FX system to tick so particle systems dont restart after entering/leaving responsive mode
 		if( FSlateThrottleManager::Get().IsAllowingExpensiveTasks() )
 		{
-			FKismetDebugUtilities::NotifyDebuggerOfStartOfGameFrame(EditorContext.World());
+			GetBlueprintGraphBridge().NotifyDebuggerOfStartOfGameFrame(EditorContext.World());
 			EditorContext.World()->Tick(TickType, DeltaSeconds);
 			bAWorldTicked = true;
-			FKismetDebugUtilities::NotifyDebuggerOfEndOfGameFrame(EditorContext.World());
+			GetBlueprintGraphBridge().NotifyDebuggerOfEndOfGameFrame(EditorContext.World());
 
 			// Track if the editor context has an active movie sequence tick associated -> if so it will have executed the MediaModule pre-engine tick already
 			bMediaModulePreEngineTickDone = (MediaModule != nullptr) && EditorContext.World()->IsMovieSceneSequenceTickHandlerBound();
@@ -2203,7 +2202,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 					// So that hierarchical stats work in PIE
 					SCOPE_CYCLE_COUNTER(STAT_FrameTime);
 
-					FKismetDebugUtilities::NotifyDebuggerOfStartOfGameFrame(PieContext.World());
+					GetBlueprintGraphBridge().NotifyDebuggerOfStartOfGameFrame(PieContext.World());
 
 					// tick the level
 					PieContext.World()->Tick( LEVELTICK_All, TickDeltaSeconds );
@@ -2227,7 +2226,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 						UReflectionCaptureComponent::UpdateReflectionCaptureContents(PlayWorld, nullptr, false, false, bInsideTick);
 					}
 
-					FKismetDebugUtilities::NotifyDebuggerOfEndOfGameFrame(PieContext.World());
+					GetBlueprintGraphBridge().NotifyDebuggerOfEndOfGameFrame(PieContext.World());
 				}
 
 				// Tick the viewports.
@@ -3933,7 +3932,7 @@ void UEditorEngine::FindSelectedActorsInLevelScript()
 			}
 		}
 
-		FKismetEditorUtilities::ShowActorReferencesInLevelScript(Actor);
+		GetBlueprintGraphBridge().ShowActorReferencesInLevelScript(Actor);
 	}
 }
 
@@ -3945,8 +3944,8 @@ bool UEditorEngine::AreAnySelectedActorsInLevelScript()
 		ULevelScriptBlueprint* LSB = Actor->GetLevel()->GetLevelScriptBlueprint(true);
 		if( LSB != NULL )
 		{
-			TArray<UK2Node*> ReferencedToActors;
-			if(FBlueprintEditorUtils::FindReferencesToActorFromLevelScript(LSB, Actor, ReferencedToActors))
+			TArray<UEdGraphNode*> ReferencedToActors;
+			if(GetBlueprintGraphBridge().FindReferencesToActorFromLevelScript(LSB, Actor, ReferencedToActors))
 			{
 				return true;
 			}

@@ -13,7 +13,8 @@
 #include "HAL/PlatformFileManager.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "UObject/Linker.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
@@ -1189,7 +1190,8 @@ EAssetCommandResult MergeUtils::Merge(const FAssetManualMergeArgs& MergeArgs)
                 	|	EBlueprintCompileOptions::SkipNewVariableDefaultsDetection
                 };
 
-                FKismetEditorUtilities::CompileBlueprint(AsBlueprint, CompileOptions);
+                check(GEditorKismetUtilsProvider);
+                GEditorKismetUtilsProvider->CompileBlueprint(AsBlueprint, static_cast<int32>(CompileOptions));
 			}
 
 			NotifyResolution(EAssetMergeResult::Completed);
@@ -1216,7 +1218,8 @@ namespace UE::MergeUtilsTests
 		for (const FAssetData& Asset : Assets)
 		{
 			UBlueprint* BP = CastChecked<UBlueprint>(Asset.GetAsset());
-			if (FBlueprintEditorUtils::IsDataOnlyBlueprint(BP))
+			check(GEditorBlueprintUtilsProvider);
+			if (GEditorBlueprintUtilsProvider->IsDataOnlyBlueprint(BP))
 			{
 				OutBeautifiedNames.Add(Asset.AssetName.ToString());
 				OutTestCommands.Add(Asset.PackageName.ToString());

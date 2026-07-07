@@ -12,6 +12,8 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/Linker.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "UObject/Object.h"
@@ -114,7 +116,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "PackageTools.h"
 #include "LevelEditor.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "LandscapeProxy.h"
 #include "Lightmass/PrecomputedVisibilityOverrideVolume.h"
 #include "Animation/AnimSet.h"
@@ -126,7 +128,6 @@
 #include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationMapCheckErrorHandler.h"
 
-#include "Kismet2/KismetEditorUtilities.h"
 #include "PropertyEditorModule.h"
 #include "IPropertyTable.h"
 #include "IDetailsView.h"
@@ -1295,7 +1296,7 @@ void UEditorEngine::PostUndo(bool)
 			});
 
 		// Re-instance any actors that need it
-		FBlueprintCompileReinstancer::BatchReplaceInstancesOfClass(OldToNewClassMapToReinstance, FReplaceInstancesOfClassParameters());
+		GetBlueprintGraphBridge().BatchReplaceInstancesOfClass(OldToNewClassMapToReinstance, FReplaceInstancesOfClassParameters());
 	}
 
 	RedrawLevelEditingViewports();
@@ -6163,7 +6164,7 @@ bool UEditorEngine::Exec_Editor( UWorld* InWorld, const TCHAR* Stream, FOutputDe
 	}
 	else
 	{
-		bProcessed = FBlueprintEditorUtils::KismetDiagnosticExec(Stream, Ar);
+		bProcessed = GetBlueprintGraphBridge().KismetDiagnosticExec(Stream, Ar);
 	}
 
 	return bProcessed;

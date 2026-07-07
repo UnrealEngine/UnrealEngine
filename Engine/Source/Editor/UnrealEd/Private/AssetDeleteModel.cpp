@@ -28,7 +28,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AutoReimport/AutoReimportUtilities.h"
 #include "AutoReimport/AutoReimportManager.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "UObject/ReferencerFinder.h"
 
 #define LOCTEXT_NAMESPACE "FAssetDeleteModel"
@@ -368,7 +368,8 @@ bool FAssetDeleteModel::CanReplaceReferencesWith( const FAssetData& InAssetData 
 		if (!NativeClassName.IsEmpty())
 		{
 			UClass* NativeParentClassToTest = UClass::TryFindTypeSlow<UClass>(NativeClassName);
-			UClass* NativeParentClassToReplace = FBlueprintEditorUtils::FindFirstNativeClass(OriginalBPParentClass);
+			check(GEditorBlueprintUtilsProvider);
+			UClass* NativeParentClassToReplace = GEditorBlueprintUtilsProvider->FindFirstNativeClass(OriginalBPParentClass);
 
 			if (!NativeParentClassToTest || !NativeParentClassToTest->IsChildOf(NativeParentClassToReplace))
 			{

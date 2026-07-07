@@ -15,7 +15,7 @@
 #include "ClassViewerModule.h"
 #include "ClassViewerFilter.h"
 #include "Kismet2/SClassPickerDialog.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
@@ -67,7 +67,7 @@ public:
 
 		if (bAllowed && bDisallowBlueprintBase)
 		{
-			if (FKismetEditorUtilities::CanCreateBlueprintOfClass(InClass))
+			if (GetBlueprintGraphBridge().CanCreateBlueprintOfClass(InClass))
 			{
 				return false;
 			}

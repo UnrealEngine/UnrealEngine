@@ -14,7 +14,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Styling/AppStyle.h"
 #include "Input/Reply.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
+#include "Engine/Blueprint.h"
 #include "Kismet2/SClassPickerDialog.h"
 #include "Modules/ModuleManager.h"
 
@@ -102,7 +103,8 @@ UObject* UDEPRECATED_LightWeightInstanceFactory::FactoryCreateNew(UClass* Class,
 		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
 		KismetCompilerModule.GetBlueprintTypesForClass(ParentClass, BlueprintClass, BlueprintGeneratedClass);
 
-		LWIManager = FKismetEditorUtilities::CreateBlueprint(ParentClass, InParent, Name, BPTYPE_Normal, BlueprintClass, BlueprintGeneratedClass);
+		check(GEditorKismetUtilsProvider);
+		LWIManager = GEditorKismetUtilsProvider->CreateBlueprint(ParentClass, InParent, Name, BPTYPE_Normal, BlueprintClass, BlueprintGeneratedClass);
 	}
 	return LWIManager;
 }

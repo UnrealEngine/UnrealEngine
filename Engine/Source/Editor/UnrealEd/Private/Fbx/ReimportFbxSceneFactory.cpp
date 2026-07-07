@@ -45,9 +45,10 @@
 #include "Interfaces/IMainFrameModule.h"
 
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "EngineGlobals.h"
 #include "Engine/Engine.h"
 
@@ -1041,12 +1042,11 @@ UBlueprint *UReimportFbxSceneFactory::UpdateOriginalBluePrint(FString &BluePrint
 			RemoveChildNodeRecursively(BluePrint->SimpleConstructionScript, RootNode);
 		}
 		//We want to avoid name reservation so we compile the blueprint after removing all node
-		FKismetEditorUtilities::CompileBlueprint(BluePrint);
+		check(GEditorKismetUtilsProvider);
+		GEditorKismetUtilsProvider->CompileBlueprint(BluePrint, static_cast<int32>(EBlueprintCompileOptions::None));
 
 		//Create the new nodes from the hierarchy actor
-		FKismetEditorUtilities::FAddComponentsToBlueprintParams Params;
-		Params.bKeepMobility = true;
-		FKismetEditorUtilities::AddComponentsToBlueprint(BluePrint, HierarchyActor->GetInstanceComponents(), Params);
+		GEditorKismetUtilsProvider->AddComponentsToBlueprint(BluePrint, HierarchyActor->GetInstanceComponents(), static_cast<int32>(FKismetEditorUtilities::EAddComponentToBPHarvestMode::None), /*bKeepMobility*/ true);
 		
 		UWorld* World = HierarchyActor->GetWorld();
 		World->DestroyActor(HierarchyActor);
@@ -1056,8 +1056,8 @@ UBlueprint *UReimportFbxSceneFactory::UpdateOriginalBluePrint(FString &BluePrint
 
 		GEngine->BroadcastLevelActorListChanged();
 
-		FBlueprintEditorUtils::MarkBlueprintAsModified(BluePrint);
-		FKismetEditorUtilities::CompileBlueprint(BluePrint);
+		GetBlueprintGraphBridge().MarkBlueprintAsModified(BluePrint);
+		GEditorKismetUtilsProvider->CompileBlueprint(BluePrint, static_cast<int32>(EBlueprintCompileOptions::None));
 		BluePrint->Modify();
 		BluePrint->PostEditChange();
 		AssetToSyncContentBrowser.Add(BluePrint);

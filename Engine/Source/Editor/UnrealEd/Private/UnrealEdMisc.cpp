@@ -52,7 +52,7 @@
 #include "ScopedTransactionProvider.h"
 #include "EditorFileSaveProvider.h"
 #include "EditorUndoClientRegistrar.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Dialogs/Dialogs.h"
 #include "UnrealEdGlobals.h"
 #include "EditorSupportDelegates.h"
@@ -64,7 +64,6 @@
 #include "Logging/MessageLog.h"
 #include "MessageLogInitializationOptions.h"
 #include "MessageLogModule.h"
-#include "Kismet2/KismetDebugUtilities.h"
 #include "FbxLibs.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -455,7 +454,7 @@ void FUnrealEdMisc::OnInit()
 	// Invert the AnimationBlueprintLibrary -> UnrealEd dependency: the library raises this delegate to mark the blueprint modified.
 	GetMarkBlueprintModifiedDelegate().BindLambda([](UBlueprint* Blueprint)
 	{
-		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		GetBlueprintGraphBridge().MarkBlueprintAsModified(Blueprint);
 	});
 
 	// FScopedTransaction now lives in CoreUObject; register the GEditor-backed transaction backend.
@@ -485,8 +484,14 @@ void FUnrealEdMisc::OnInit()
 #endif // USE_UNIT_TESTS
 
 	/** Delegate that gets called when a script exception occurs */
-	FBlueprintCoreDelegates::OnScriptException.AddStatic(&FKismetDebugUtilities::OnScriptException);
-	FBlueprintContextTracker::OnExitScriptContext.AddStatic(&FKismetDebugUtilities::EndOfScriptExecution);
+	FBlueprintCoreDelegates::OnScriptException.AddLambda([](const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
+	{
+		GetBlueprintGraphBridge().OnScriptException(ActiveObject, StackFrame, Info);
+	});
+	FBlueprintContextTracker::OnExitScriptContext.AddLambda([](const FBlueprintContextTracker& BlueprintContext)
+	{
+		GetBlueprintGraphBridge().EndOfScriptExecution(BlueprintContext);
+	});
 	
 	FEditorDelegates::ChangeEditorMode.AddRaw(this, &FUnrealEdMisc::OnEditorChangeMode);
 	FCoreDelegates::PreModal.AddRaw(this, &FUnrealEdMisc::OnEditorPreModal);

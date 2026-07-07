@@ -185,6 +185,9 @@
 #include "NormalMapIdentification.h"
 #include "AudioDeviceManager.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
+#include "Editor/IEditorEnumUtilsProvider.h"
 #include "ScopedTransaction.h"
 #include "BSPOps.h"
 #include "LevelUtils.h"
@@ -214,8 +217,6 @@
 #include "ClassViewerFilter.h"
 #include "Kismet2/SClassPickerDialog.h"
 #include "Logging/MessageLog.h"
-#include "Kismet2/EnumEditorUtils.h"
-#include "Kismet2/StructureEditorUtils.h"
 
 #include "InstancedFoliageActor.h"
 
@@ -242,7 +243,6 @@
 #include "Haptics/HapticFeedbackEffect_SoundWave.h"
 #include "DataTableEditorUtils.h"
 #include "KismetCompilerModule.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Factories/CanvasRenderTarget2DFactoryNew.h"
 #include "ImageUtils.h"
 #include "Engine/PreviewMeshCollection.h"
@@ -381,7 +381,7 @@ public:
 
 		if (bAllowed && bDisallowBlueprintBase)
 		{
-			if (FKismetEditorUtilities::CanCreateBlueprintOfClass(InClass))
+			if (GetBlueprintGraphBridge().CanCreateBlueprintOfClass(InClass))
 			{
 				return false;
 			}
@@ -1024,14 +1024,15 @@ UObject* ULevelFactory::LevelFactoryCreateText
 				FScopedOverrideSpawningLevelMountPointObject ScopeOverrideLevelMountPoint(ExternalDataLayerAsset);
 
 				// If we're pasting from a class that belongs to a map we need to duplicate the class and use that instead
-				if (FBlueprintEditorUtils::IsAnonymousBlueprintClass(TempClass))
+				if (GetBlueprintGraphBridge().IsAnonymousBlueprintClass(TempClass))
 				{
 					UBlueprint* NewBP = DuplicateObject(CastChecked<UBlueprint>(TempClass->ClassGeneratedBy), World->GetCurrentLevel(), *FString::Printf(TEXT("%s_BPClass"), *ActorUniqueName.ToString()));
 					if (NewBP)
 					{
 						NewBP->ClearFlags(RF_Standalone);
 
-						FKismetEditorUtilities::CompileBlueprint(NewBP, EBlueprintCompileOptions::SkipGarbageCollection);
+						check(GEditorKismetUtilsProvider);
+						GEditorKismetUtilsProvider->CompileBlueprint(NewBP, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 
 						TempClass = NewBP->GeneratedClass;
 
@@ -6627,7 +6628,7 @@ UBlueprintFactory::UBlueprintFactory(const FObjectInitializer& ObjectInitializer
 		? LoadClass<UObject>(nullptr, *ClassPath, nullptr, LOAD_None, nullptr) 
 		: nullptr;
 	
-	if( !DefaultParentClass || !FKismetEditorUtilities::CanCreateBlueprintOfClass(DefaultParentClass) )
+	if( !DefaultParentClass || !GetBlueprintGraphBridge().CanCreateBlueprintOfClass(DefaultParentClass) )
 	{
 		DefaultParentClass = AActor::StaticClass();
 	}
@@ -6700,7 +6701,7 @@ UObject* UBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InParent, F
 	// Make sure we are trying to factory a blueprint, then create and init one
 	check(Class->IsChildOf(UBlueprint::StaticClass()));
 
-	if ((ParentClass == nullptr) || !FKismetEditorUtilities::CanCreateBlueprintOfClass(ParentClass))
+	if ((ParentClass == nullptr) || !GetBlueprintGraphBridge().CanCreateBlueprintOfClass(ParentClass))
 	{
 		FFormatNamedArguments Args;
 		Args.Add( TEXT("ClassName"), (ParentClass != nullptr) ? FText::FromString( ParentClass->GetName() ) : LOCTEXT("Null", "(null)") );
@@ -6715,7 +6716,8 @@ UObject* UBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InParent, F
 		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
 		KismetCompilerModule.GetBlueprintTypesForClass(ParentClass, BlueprintClass, BlueprintGeneratedClass);
 
-		return FKismetEditorUtilities::CreateBlueprint(ParentClass, InParent, Name, BlueprintType, BlueprintClass, BlueprintGeneratedClass, CallingContext);
+		check(GEditorKismetUtilsProvider);
+		return GEditorKismetUtilsProvider->CreateBlueprint(ParentClass, InParent, Name, BlueprintType, BlueprintClass, BlueprintGeneratedClass, CallingContext);
 	}
 }
 
@@ -6768,7 +6770,7 @@ UObject* UBlueprintMacroFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 	// Make sure we are trying to factory a blueprint, then create and init one
 	check(Class->IsChildOf(UBlueprint::StaticClass()));
 
-	if ((ParentClass == nullptr) || !FKismetEditorUtilities::CanCreateBlueprintOfClass(ParentClass))
+	if ((ParentClass == nullptr) || !GetBlueprintGraphBridge().CanCreateBlueprintOfClass(ParentClass))
 	{
 		FFormatNamedArguments Args;
 		Args.Add( TEXT("ClassName"), (ParentClass != nullptr) ? FText::FromString( ParentClass->GetName() ) : LOCTEXT("Null", "(null)") );
@@ -6777,7 +6779,8 @@ UObject* UBlueprintMacroFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 	}
 	else
 	{
-		return FKismetEditorUtilities::CreateBlueprint(ParentClass, InParent, Name, BlueprintType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), CallingContext);
+		check(GEditorKismetUtilsProvider);
+		return GEditorKismetUtilsProvider->CreateBlueprint(ParentClass, InParent, Name, BlueprintType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), CallingContext);
 	}
 }
 
@@ -6840,7 +6843,8 @@ UObject* UBlueprintFunctionLibraryFactory::FactoryCreateNew(UClass* Class, UObje
 	}
 	else
 	{
-		return FKismetEditorUtilities::CreateBlueprint(ParentClass, InParent, Name, BlueprintType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), CallingContext);
+		check(GEditorKismetUtilsProvider);
+		return GEditorKismetUtilsProvider->CreateBlueprint(ParentClass, InParent, Name, BlueprintType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), CallingContext);
 	}
 }
 
@@ -6897,7 +6901,7 @@ UObject* UBlueprintInterfaceFactory::FactoryCreateNew(UClass* Class, UObject* In
 	// Make sure we are trying to factory a blueprint, then create and init one
 	check(Class->IsChildOf(UBlueprint::StaticClass()));
 
-	if ((ParentClass == nullptr) || !FKismetEditorUtilities::CanCreateBlueprintOfClass(ParentClass))
+	if ((ParentClass == nullptr) || !GetBlueprintGraphBridge().CanCreateBlueprintOfClass(ParentClass))
 	{
 		FFormatNamedArguments Args;
 		Args.Add( TEXT("ClassName"), (ParentClass != nullptr) ? FText::FromString( ParentClass->GetName() ) : LOCTEXT("Null", "(null)") );
@@ -6906,7 +6910,8 @@ UObject* UBlueprintInterfaceFactory::FactoryCreateNew(UClass* Class, UObject* In
 	}
 	else
 	{
-		return FKismetEditorUtilities::CreateBlueprint(ParentClass, InParent, Name, BlueprintType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), CallingContext);
+		check(GEditorKismetUtilsProvider);
+		return GEditorKismetUtilsProvider->CreateBlueprint(ParentClass, InParent, Name, BlueprintType, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), CallingContext);
 	}
 }
 
@@ -7423,7 +7428,8 @@ UObject* UEnumFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName 
 {
 	ensure(UUserDefinedEnum::StaticClass() == Class);
 
-	if(!FEnumEditorUtils::IsNameAvailebleForUserDefinedEnum(Name))
+	check(GEditorEnumUtilsProvider);
+	if(!GEditorEnumUtilsProvider->IsNameAvailebleForUserDefinedEnum(Name))
 	{
 		const FText Message = FText::Format( LOCTEXT("EnumWithNameAlreadyExists", "Enum '{0}' already exists. The name must be unique."), FText::FromName( Name ) );
 		if(Warn)
@@ -7434,7 +7440,7 @@ UObject* UEnumFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName 
 		return nullptr;
 	}
 
-	return FEnumEditorUtils::CreateUserDefinedEnum(InParent, Name, Flags);
+	return GetBlueprintGraphBridge().CreateUserDefinedEnum(InParent, Name, Flags);
 }
 
 /*------------------------------------------------------------------------------
@@ -7444,14 +7450,14 @@ UStructureFactory::UStructureFactory(const FObjectInitializer& ObjectInitializer
 	: Super(ObjectInitializer)
 {
 	SupportedClass = UUserDefinedStruct::StaticClass();
-	bCreateNew = FStructureEditorUtils::UserDefinedStructEnabled();
+	bCreateNew = GetBlueprintGraphBridge().UserDefinedStructEnabled();
 	bEditAfterNew = true;
 }
 
 UObject* UStructureFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	ensure(UUserDefinedStruct::StaticClass() == Class);
-	return FStructureEditorUtils::CreateUserDefinedStruct(InParent, Name, Flags);
+	return GetBlueprintGraphBridge().CreateUserDefinedStruct(InParent, Name, Flags);
 }
 
 /*-----------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 #include "PackageTools_Private.h"
 #include "Algo/Transform.h"
 #include "Kismet2/BlueprintEditorBridge.h"
+#include "UObject/Linker.h"
 #include "UObject/PackageReload.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
@@ -33,9 +34,10 @@
 #include "Dialogs/Dialogs.h"
 
 #include "ObjectTools.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "BusyCursor.h"
 
 #include "FileHelpers.h"
@@ -600,7 +602,8 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 					}
 					else if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(Obj))
 					{
-						FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.Broadcast(BPGC);
+						check(GEditorKismetUtilsProvider);
+						GEditorKismetUtilsProvider->BroadcastBlueprintGeneratedClassUnloaded(BPGC);
 					}
 					else if (UWorld* World = Cast<UWorld>(Obj))
 					{
@@ -1220,7 +1223,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 							TSet<UObject*> InstancesToLeaveAlone(OldInstances);
 							FReplaceInstancesOfClassParameters ReplaceInstancesParameters;
 							ReplaceInstancesParameters.InstancesThatShouldUseOldClass = &InstancesToLeaveAlone;
-							FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldBlueprint->GeneratedClass, CastChecked<UBlueprint>(NewObject)->GeneratedClass, ReplaceInstancesParameters);
+							GetBlueprintGraphBridge().ReplaceInstancesOfClass(OldBlueprint->GeneratedClass, CastChecked<UBlueprint>(NewObject)->GeneratedClass, ReplaceInstancesParameters);
 						}
 						else
 						{
@@ -1340,7 +1343,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 					{
 						// Rebuild the dependency cache for the this BP.
 						AsBP->bCachedDependenciesUpToDate = false;
-						FBlueprintEditorUtils::EnsureCachedDependenciesUpToDate(AsBP);
+						GetBlueprintGraphBridge().EnsureCachedDependenciesUpToDate(AsBP);
 					}
 
 					// For each cached dependency, add this BP into its dependent cache set. Note that replaced
@@ -1388,7 +1391,8 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				{
 					CompilingBlueprintsSlowTask.EnterProgressFrame(1.0f);
 
-					FKismetEditorUtilities::CompileBlueprint(BlueprintToRecompile, EBlueprintCompileOptions::SkipGarbageCollection);
+					check(GEditorKismetUtilsProvider);
+					GEditorKismetUtilsProvider->CompileBlueprint(BlueprintToRecompile, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 				}
 			}
 			BlueprintsToRecompileThisBatch.Reset();

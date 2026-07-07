@@ -59,7 +59,8 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "PackageTools.h"
 
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "Engine/Blueprint.h"
 #include "Math/UnitConversion.h"
 
 #include "HAL/FileManager.h"
@@ -1217,10 +1218,7 @@ FFeedbackContext*	Warn
 				UPackage *Pkg = CreatePackageForNode(FullnameBP, AssetName);
 
 				//Create the blueprint from the actor and replace the actor with an instance of the created blueprint
-				FKismetEditorUtilities::FCreateBlueprintFromActorParams Params;
-				Params.bReplaceActor = true;
-				Params.bKeepMobility = true;
-				UBlueprint* SceneBlueprint = FKismetEditorUtilities::CreateBlueprintFromActor(Pkg->GetName(), HierarchyActor, Params);
+				UBlueprint* SceneBlueprint = GetBlueprintGraphBridge().CreateBlueprintFromActor(Pkg->GetName(), HierarchyActor, /*bReplaceActor*/ true, /*bKeepMobility*/ true);
 
 				if (SceneBlueprint != nullptr && ReimportData != nullptr)
 				{

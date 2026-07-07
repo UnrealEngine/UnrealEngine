@@ -64,7 +64,7 @@
 #include "LevelViewportActions.h"
 #include "SLevelViewport.h"
 #include "AssetSelection.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "IPlacementModeModule.h"
@@ -2925,7 +2925,7 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 				// 4. No components are already selected and the click was a double click
 				// 5. OR, a component is already selected and the click was NOT a double click
 				const bool bActorAlreadySelectedExclusively = GEditor->GetSelectedActors()->IsSelected(ConsideredActor) && (GEditor->GetSelectedActorCount() == 1);
-				const bool bActorIsBlueprintable = FKismetEditorUtilities::CanCreateBlueprintOfClass(ConsideredActor->GetClass());
+				const bool bActorIsBlueprintable = GetBlueprintGraphBridge().CanCreateBlueprintOfClass(ConsideredActor->GetClass());
 				const bool bComponentAlreadySelected = GEditor->GetSelectedComponentCount() > 0;
 				const bool bWasDoubleClick = (Click.GetEvent() == IE_DoubleClick);
 

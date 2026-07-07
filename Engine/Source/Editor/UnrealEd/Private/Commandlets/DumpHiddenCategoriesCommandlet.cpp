@@ -8,7 +8,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Misc/Paths.h"
 //#include "DumpHiddenCategoriesCommandlet.h"
 #include "ObjectEditorUtils.h"
@@ -124,7 +124,7 @@ static int32 GetHiddenFunctions(uint32 Indent, UClass* Class, bool bShowFunLibs,
 		{
 			UClass* TestClass = *ClassIt;
 			// if this is a skeleton class, don't bother
-			if (FKismetEditorUtilities::IsClassABlueprintSkeleton(TestClass))
+			if (GetBlueprintGraphBridge().IsClassABlueprintSkeleton(TestClass))
 			{
 				continue;
 			}

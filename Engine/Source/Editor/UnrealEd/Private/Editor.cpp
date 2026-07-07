@@ -31,7 +31,7 @@
 
 
 #include "Engine/SimpleConstructionScript.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Engine/InheritableComponentHandler.h"
 
 
@@ -67,7 +67,6 @@
 #include "AssetDefinitionRegistry.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "K2Node_AddComponent.h"
 
 #include "AutoReimport/AutoReimportUtilities.h"
 #include "AssetToolsModule.h"
@@ -85,13 +84,6 @@
 #include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEd.Editor"
-
-// FUCSComponentId is declared without an API macro in Engine/InheritableComponentHandler.h; this
-// blueprint-node constructor must be defined in the module of its only caller (below) to link.
-FUCSComponentId::FUCSComponentId(const UK2Node_AddComponent* UCSNode)
-	: GraphNodeGuid(UCSNode->NodeGuid)
-{
-}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -1460,19 +1452,10 @@ namespace EditorUtilities
 										{
 											if (ComponentTemplate->GetFName() == SourceComponentName)
 											{
-												if (UEdGraph* UCSGraph = FBlueprintEditorUtils::FindUserConstructionScript(SuperBlueprint))
+												const FGuid UCSNodeGuid = GetBlueprintGraphBridge().FindUCSAddComponentNodeGuidForTemplate(SuperBlueprint, ComponentTemplate);
+												if (UCSNodeGuid.IsValid())
 												{
-													TArray<UK2Node_AddComponent*> ComponentNodes;
-													UCSGraph->GetNodesOfClass<UK2Node_AddComponent>(ComponentNodes);
-
-													for (UK2Node_AddComponent* UCSNode : ComponentNodes)
-													{
-														if (ComponentTemplate == UCSNode->GetTemplateFromNode())
-														{
-															Key = FComponentKey(SuperBlueprint, FUCSComponentId(UCSNode));
-															break;
-														}
-													}
+													Key = FComponentKey(SuperBlueprint, FUCSComponentId(UCSNodeGuid));
 												}
 												break;
 											}
@@ -2025,7 +2008,7 @@ namespace EditorUtilities
 		{
 			if (bTargetActorIsCDO)
 			{
-				FBlueprintEditorUtils::PostEditChangeBlueprintActors(CastChecked<UBlueprint>(TargetActor->GetClass()->ClassGeneratedBy));
+				GetBlueprintGraphBridge().PostEditChangeBlueprintActors(CastChecked<UBlueprint>(TargetActor->GetClass()->ClassGeneratedBy));
 			}
 			else
 			{

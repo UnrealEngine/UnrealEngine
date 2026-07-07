@@ -16,7 +16,8 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Math/IntRect.h"
 #include "Misc/AssertionMacros.h"
@@ -374,7 +375,8 @@ void FEdGraphUtilities::CloneAndMergeGraphIn(UEdGraph* MergeTarget, UEdGraph* So
 	}
 
 	// Determine if we are regenerating a blueprint on load
-	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(MergeTarget);
+	check(GEditorBlueprintUtilsProvider);
+	UBlueprint* Blueprint = GEditorBlueprintUtilsProvider->FindBlueprintForGraph(MergeTarget);
 	const bool bIsLoading = Blueprint ? Blueprint->bIsRegeneratingOnLoad : false;
 
 	// Move them all to the destination
@@ -385,7 +387,8 @@ void FEdGraphUtilities::CloneAndMergeGraphIn(UEdGraph* MergeTarget, UEdGraph* So
 void FEdGraphUtilities::MergeChildrenGraphsIn(UEdGraph* MergeTarget, UEdGraph* ParentGraph, bool bRequireSchemaMatch, bool bInIsCompiling/* = false*/, FCompilerResultsLog* MessageLog/* = nullptr*/)
 {
 	// Determine if we are regenerating a blueprint on load
-	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(MergeTarget);
+	check(GEditorBlueprintUtilsProvider);
+	UBlueprint* Blueprint = GEditorBlueprintUtilsProvider->FindBlueprintForGraph(MergeTarget);
 	const bool bIsLoading = Blueprint ? Blueprint->bIsRegeneratingOnLoad : false;
 
 	// Merge all children nodes in too
@@ -429,7 +432,7 @@ void FEdGraphUtilities::RenameGraphCloseToName(UEdGraph* Graph, const FString& B
 	{
 		if (Graph->Rename(*NewName, Graph->GetOuter(), REN_Test))
 		{
-			UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForGraphChecked(Graph);
+			UBlueprint* BP = GetBlueprintGraphBridge().FindBlueprintForGraphChecked(Graph);
 			Graph->Rename(*NewName, Graph->GetOuter(), (BP->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : 0) | REN_DontCreateRedirectors);
 			return;
 		}
@@ -443,7 +446,7 @@ void FEdGraphUtilities::RenameGraphToNameOrCloseToName(UEdGraph* Graph, const FS
 {
 	if (Graph->Rename(*DesiredName, Graph->GetOuter(), REN_Test))
 	{
-		UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForGraphChecked(Graph);
+		UBlueprint* BP = GetBlueprintGraphBridge().FindBlueprintForGraphChecked(Graph);
 		Graph->Rename(*DesiredName, Graph->GetOuter(), (BP->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : 0) | REN_DontCreateRedirectors);
 	}
 	else

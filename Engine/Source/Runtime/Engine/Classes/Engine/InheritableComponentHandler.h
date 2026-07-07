@@ -13,12 +13,14 @@
 class UActorComponent;
 class UBlueprint;
 class USCS_Node;
-class UK2Node_AddComponent;
 
 struct FUCSComponentId
 {
 public:
-	FUCSComponentId(const class UK2Node_AddComponent* UCSNode);
+	explicit FUCSComponentId(const FGuid& InGraphNodeGuid)
+		: GraphNodeGuid(InGraphNodeGuid)
+	{
+	}
 	FGuid GetAssociatedGuid() const { return GraphNodeGuid; }
 
 private:

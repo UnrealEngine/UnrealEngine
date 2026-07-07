@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorAnimUtils.h"
+#include "EdGraph/EdGraph.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
 #include "Animation/AnimationAsset.h"
@@ -8,8 +9,9 @@
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Engine/SkeletalMesh.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -340,8 +342,9 @@ namespace EditorAnimUtils
 				ReplaceReferredAnimationsInBlueprint(AnimBlueprint, RemappedAnimAssets);
 			}
 
-			FBlueprintEditorUtils::RefreshAllNodes(AnimBlueprint);
-			FKismetEditorUtilities::CompileBlueprint(AnimBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+			GetBlueprintGraphBridge().RefreshAllNodes(AnimBlueprint);
+			check(GEditorKismetUtilsProvider);
+			GEditorKismetUtilsProvider->CompileBlueprint(AnimBlueprint, static_cast<int32>(EBlueprintCompileOptions::SkipGarbageCollection));
 			AnimBlueprint->PostEditChange();
 			AnimBlueprint->MarkPackageDirty();
 		}
