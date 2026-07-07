@@ -17,7 +17,8 @@ public class BlueprintGraph : ModuleRules
 				"Engine",
                 "InputCore",
 				"Slate",
-				"DeveloperSettings"
+				"DeveloperSettings",
+				"EditorFramework", // FListenerManager base for public StructureEditorUtils.h/EnumEditorUtils.h
 			}
 		);
 
@@ -25,7 +26,6 @@ public class BlueprintGraph : ModuleRules
 			new string[] {
 				
                 "KismetCompiler",
-				"EditorFramework",
 				"EditorStyle",
 				"UnrealEd",
 				"DeveloperToolSettings",

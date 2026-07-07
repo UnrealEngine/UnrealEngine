@@ -6,6 +6,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "SPinTypeSelector.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
@@ -15,7 +16,7 @@ void SDataflowVariablePaletteItem::Construct(const FArguments& InArgs, FCreateWi
 {
 	if (InCreateData)
 	{
-		if (InCreateData->Action || InCreateData->Action->GetTypeId() == FEdGraphSchemaAction_DataflowVariable::StaticGetTypeId())
+		if (InCreateData->Action && InCreateData->Action->GetTypeId() == FEdGraphSchemaAction_DataflowVariable::StaticGetTypeId())
 		{
 			VariableAction = StaticCastSharedPtr<FEdGraphSchemaAction_DataflowVariable>(InCreateData->Action);
 		}

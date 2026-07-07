@@ -29,7 +29,6 @@
 #include "UserInterface/PropertyEditor/SPropertyEditorMap.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorOptional.h"
 
-#include "Kismet2/KismetEditorUtilities.h"
 #include "EditorClassUtils.h"
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "DataStorage/Features.h"

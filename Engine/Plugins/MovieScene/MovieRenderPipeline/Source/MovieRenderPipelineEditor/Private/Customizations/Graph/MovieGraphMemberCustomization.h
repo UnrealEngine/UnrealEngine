@@ -10,6 +10,7 @@
 #include "Graph/MovieEdGraphNode.h"
 #include "Graph/MovieGraphConfig.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "SPinTypeSelector.h"

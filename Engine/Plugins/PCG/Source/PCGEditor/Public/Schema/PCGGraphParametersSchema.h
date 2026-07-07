@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 
 #include "PCGGraphParametersSchema.generated.h"

@@ -5,6 +5,7 @@
 #include "IDetailTreeNode.h"
 #include "IPropertyUtilities.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "PropertyHandle.h"
 #include "PropertyPath.h"
 #include "StructUtilsEditorUtilsPrivate.h"

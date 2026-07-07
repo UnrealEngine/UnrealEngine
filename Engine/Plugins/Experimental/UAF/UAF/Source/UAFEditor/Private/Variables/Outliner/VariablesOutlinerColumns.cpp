@@ -11,6 +11,7 @@
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "ISinglePropertyView.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "ScopedTransaction.h"
 #include "SPinTypeSelector.h"
 #include "UncookedOnlyUtils.h"
@@ -147,7 +148,7 @@ const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FScen
 				.TargetPinType_Lambda([WeakItem = TWeakPtr<ISceneOutlinerTreeItem>(Item)]()
 				{
 					TSharedPtr<ISceneOutlinerTreeItem> PinnedItem = WeakItem.Pin();
-					if (!PinnedItem->IsValid())
+					if (!PinnedItem || !PinnedItem->IsValid())
 					{
 						return FEdGraphPinType();
 					}

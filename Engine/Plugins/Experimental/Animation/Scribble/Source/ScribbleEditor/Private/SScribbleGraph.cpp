@@ -2,7 +2,6 @@
 
 #include "SScribbleGraph.h"
 
-#include "EdGraphSchema_K2_Actions.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Editor/UnrealEdEngine.h"

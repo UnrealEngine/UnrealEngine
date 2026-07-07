@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
-#include "Kismet2/ListenerManager.h"
+#include "ListenerManager.h"
 #include "Widgets/SWidget.h"
 #include "Framework/Commands/UIAction.h"
 #include "AssetRegistry/AssetData.h"

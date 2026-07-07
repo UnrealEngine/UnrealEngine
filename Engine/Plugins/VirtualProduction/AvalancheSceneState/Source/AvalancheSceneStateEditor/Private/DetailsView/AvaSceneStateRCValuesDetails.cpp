@@ -9,6 +9,7 @@
 #include "IPropertyUtilities.h"
 #include "IStructureDataProvider.h"
 #include "Misc/EnumerateRange.h"
+#include "PropertyBagSchema.h"
 #include "RemoteControl/AvaSceneStateRCTask.h"
 #include "SPinTypeSelector.h"
 #include "SceneStateBlueprintEditorUtils.h"

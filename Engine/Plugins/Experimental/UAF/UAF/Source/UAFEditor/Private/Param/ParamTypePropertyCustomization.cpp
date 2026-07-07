@@ -5,6 +5,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "EdGraphSchema_K2.h"
 #include "EditorUtils.h"
 #include "UncookedOnlyUtils.h"

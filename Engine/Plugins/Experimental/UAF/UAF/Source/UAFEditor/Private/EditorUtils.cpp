@@ -12,6 +12,7 @@
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Module/AnimNextModule.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "UncookedOnlyUtils.h"
 #include "Modules/ModuleManager.h"

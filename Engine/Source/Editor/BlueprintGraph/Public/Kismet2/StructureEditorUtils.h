@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 #include "StructUtils/UserDefinedStruct.h"
-#include "Kismet2/ListenerManager.h"
+#include "ListenerManager.h"
 
 struct FEdGraphPinType;
 struct FStructVariableDescription;

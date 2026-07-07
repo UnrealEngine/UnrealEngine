@@ -2,6 +2,8 @@
 
 #include "PropertyBagDetails.h"
 
+#include "PropertyBagSchema.h"
+
 #include "DataHierarchyViewModelBase.h"
 #include "StructUtilsEditorUtilsPrivate.h"
 

@@ -11,6 +11,7 @@
 #include "IDetailCustomization.h"
 #include "IPropertyUtilities.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "PropertyHandle.h"
 #include "SPinTypeSelector.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -82,7 +83,7 @@ protected:
 					TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo> Child = PinType->Children[ChildIndex];
 					if (Child.IsValid())
 					{
-						if (!IsTypeAllowed(PinType->GetPinType(bForceLoadSubCategoryObject)))
+						if (!IsTypeAllowed(Child->GetPinType(bForceLoadSubCategoryObject)))
 						{
 							PinType->Children.RemoveAt(ChildIndex);
 							continue;

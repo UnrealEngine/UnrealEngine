@@ -13,14 +13,14 @@ public class NiagaraBlueprintNodes : ModuleRules
 			new string[]
 			{
 				"Core",
+				"BlueprintGraph", // Internal/K2Node_DataChannelBase.h exposes UK2Node to dependents
 			}
 		);
-			
-		
+
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"BlueprintGraph",
 				"CoreUObject",
 				"UnrealEd",
 				"Engine",

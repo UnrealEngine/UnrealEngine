@@ -8,7 +8,7 @@
 #include "CoreMinimal.h"
 #include "Engine/UserDefinedEnum.h"
 #include "HAL/Platform.h"
-#include "Kismet2/ListenerManager.h"
+#include "ListenerManager.h"
 #include "UObject/NameTypes.h"
 
 class FArchive;

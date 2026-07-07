@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/CurveTable.h"
-#include "Kismet2/ListenerManager.h"
+#include "ListenerManager.h"
 #include "UObject/NameTypes.h"
 
 class UCurveTable;

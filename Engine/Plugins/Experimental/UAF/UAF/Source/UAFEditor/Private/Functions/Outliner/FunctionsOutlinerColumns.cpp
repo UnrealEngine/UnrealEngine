@@ -6,6 +6,7 @@
 #include "FunctionOutlinerEntry.h"
 #include "ISceneOutliner.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "SPinTypeSelector.h"
 #include "UncookedOnlyUtils.h"
 #include "Common/Outliner/OutlinerAssetItem.h"

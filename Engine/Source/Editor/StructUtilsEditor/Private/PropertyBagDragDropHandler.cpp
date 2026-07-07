@@ -5,6 +5,7 @@
 #include "DataHierarchyViewModelBase.h"
 #include "IPropertyBagEditorGraph.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "StructUtilsMetadata.h"
 #include "EdGraph/EdGraph.h"
 #include "Input/Reply.h"

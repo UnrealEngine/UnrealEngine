@@ -2,12 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Set.h"
 
 template<typename TType, typename TChangeInfo>
 class INotifyOnChanged
 {
 public:
+	virtual ~INotifyOnChanged() = default;
+
 	virtual void PreChange(const TType* Changed, TChangeInfo ChangedType) = 0;
 	virtual void PostChange(const TType* Changed, TChangeInfo ChangedType) = 0;
 };
@@ -51,19 +53,19 @@ public:
 
 	void PreChange(const TType* Changed, TChangeInfo Info)
 	{
-		// Note: Not using range-based iteration here in case the listener mutates the list via add/remove.
-		for (auto ListenerIt = Listeners.CreateConstIterator(); ListenerIt; ++ListenerIt)
+		// Iterate over a copy so listeners can add/remove listeners during the callback.
+		for (BaseNotifyOnChanged* Listener : Listeners.Array())
 		{
-			(*ListenerIt)->PreChange(Changed, Info);
+			Listener->PreChange(Changed, Info);
 		}
 	}
 
 	void PostChange(const TType* Changed, TChangeInfo Info)
 	{
-		// Note: Not using range-based iteration here in case the listener mutates the list via add/remove.
-		for (auto ListenerIt = Listeners.CreateConstIterator(); ListenerIt; ++ListenerIt)
+		// Iterate over a copy so listeners can add/remove listeners during the callback.
+		for (BaseNotifyOnChanged* Listener : Listeners.Array())
 		{
-			(*ListenerIt)->PostChange(Changed, Info);
+			Listener->PostChange(Changed, Info);
 		}
 	}
 	
