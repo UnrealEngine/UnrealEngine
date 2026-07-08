@@ -16,6 +16,14 @@ class FWorkspaceItem;
 class SBox;
 class SButton;
 
+class SPopoutTabInlineContent;
+
+template <>
+struct TWidgetTypeTraits<SPopoutTabInlineContent>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Inline content that can be popped out to a tab window. Manages the registration of the tab window.
  */

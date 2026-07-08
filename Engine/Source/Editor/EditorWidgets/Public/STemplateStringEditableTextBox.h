@@ -14,6 +14,14 @@ class FString;
 class FText;
 class ITextLayoutMarshaller;
 
+class STemplateStringEditableTextBox;
+
+template <>
+struct TWidgetTypeTraits<STemplateStringEditableTextBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class STemplateStringEditableTextBox : public SCompoundWidget
 {
 public:

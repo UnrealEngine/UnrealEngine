@@ -10,6 +10,14 @@
 
 #define UE_API EDITORWIDGETS_API
 
+class SInputChord;
+
+template <>
+struct TWidgetTypeTraits<SInputChord>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Displays a given input chord in a user-friendly way.
  * ie. "[Keyboard Icon] Ctrl + C | Copy"

@@ -17,6 +17,14 @@ class ITableRow;
 class STableViewBase;
 struct FMetaDataLine;
 
+class SMetaDataView;
+
+template <>
+struct TWidgetTypeTraits<SMetaDataView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * The widget to display metadata as a table of tag/value rows
  */

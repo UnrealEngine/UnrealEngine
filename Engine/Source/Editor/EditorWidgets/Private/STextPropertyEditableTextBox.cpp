@@ -596,6 +596,14 @@ FReply STextPropertyEditableStringTableReference::OnUnlinkClicked()
 	return FReply::Handled();
 }
 
+class STextPropertyEditableOptionRow;
+
+template <>
+struct TWidgetTypeTraits<STextPropertyEditableOptionRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Single row in the advanced text settings/localization menu. Has a similar appearance to a details row in the property editor. */
 class STextPropertyEditableOptionRow : public SCompoundWidget
 {

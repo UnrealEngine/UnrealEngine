@@ -48,6 +48,14 @@ struct FMetaDataLine
 	FString Value;
 };
 
+class SMetaDataViewRow;
+
+template <>
+struct TWidgetTypeTraits<SMetaDataViewRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * The widget that represents a row in the MetaDataView's list view widget.  Generates a widget for each column, on-demand.
  */

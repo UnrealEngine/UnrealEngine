@@ -16,6 +16,14 @@ class FActiveTimerHandle;
 class SButton;
 struct FSlateBrush;
 
+class STransportControl;
+
+template <>
+struct TWidgetTypeTraits<STransportControl>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class STransportControl : public ITransportControl, public FTickableEditorObject
 {
 public:
