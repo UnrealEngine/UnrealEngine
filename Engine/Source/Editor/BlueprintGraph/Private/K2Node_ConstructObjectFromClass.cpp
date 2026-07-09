@@ -10,7 +10,7 @@
 #include "EdGraphSchema_K2.h"
 #include "EditorCategoryUtils.h"
 #include "Engine/Blueprint.h"
-#include "FindInBlueprintManager.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet2/BlueprintEditorUtils.h"

@@ -11,7 +11,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Internationalization.h"
 #include "KismetCompilerMisc.h"
@@ -71,7 +71,7 @@ void UK2Node_ClassDynamicCast::AllocateDefaultPins()
 
 FLinearColor UK2Node_ClassDynamicCast::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->ClassPinTypeColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::ClassPinType);
 }
 
 FText UK2Node_ClassDynamicCast::GetNodeTitle(ENodeTitleType::Type TitleType) const

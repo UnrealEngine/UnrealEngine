@@ -13,6 +13,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "FindInBlueprintManager.h"
+#include "FindInBlueprintsHelpers.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Input/Reply.h"
@@ -35,7 +36,6 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
-#include "FindInBlueprints.generated.h"
 
 #define UE_API KISMET_API
 
@@ -78,11 +78,6 @@ namespace FindInBlueprintsHelpers
 		}
 	};
 
-	/** Utility function to find the ancestor class or interface from which a function is inherited. */
-	KISMET_API UClass* GetFunctionOriginClass(const UFunction* Function);
-
-	/** Constructs a search term for a function using Find-in-Blueprints search syntax */
-	KISMET_API bool ConstructSearchTermFromFunction(const UFunction* Function, FString& SearchTerm);
 
 	static uint32 GetTypeHash(const FindInBlueprintsHelpers::FSimpleFTextKeyStorage& InObject)
 	{
@@ -264,17 +259,6 @@ enum class EFiBSearchBarWidget
 	ProgressBar,
 };
 
-// Whether the Find-in-Blueprints window allows the user to load and resave all assets with out-of-date Blueprint search metadata
-UENUM()
-enum class EFiBIndexAllPermission
-{
-	// Users may not automatically load all Blueprints with out-of-date search metadata
-	None,
-	// Users may automatically load all Blueprints with out-of-date search metadata, but not resave
-	LoadOnly,
-	// Users may automatically checkout, load and resave all Blueprints with out-of-date search metadata
-	CheckoutAndResave
-};
 
 /*Widget for searching for (functions/events) across all blueprints or just a single blueprint */
 class SFindInBlueprints: public SCompoundWidget

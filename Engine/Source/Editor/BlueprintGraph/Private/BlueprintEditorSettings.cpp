@@ -6,13 +6,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "BlueprintActionDatabase.h"
-#include "BlueprintEditorModule.h"
-#include "BlueprintNamespaceHelper.h"
-#include "BlueprintNamespaceUtilities.h"
 #include "CoreGlobals.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Engine/Blueprint.h"
+#include "K2EditorServices.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ConfigCacheIni.h"
@@ -137,8 +135,12 @@ void UBlueprintEditorSettings::PostInitProperties()
 	bEnableNamespaceFilteringFeatures = bEnableNamespaceEditorFeatures;
 	bEnableNamespaceImportingFeatures = bEnableNamespaceEditorFeatures;
 
-	// Update console flags to match the current configuration.
-	FBlueprintNamespaceHelper::RefreshEditorFeatureConsoleFlags();
+	// Update console flags to match the current configuration. The flags are registered by Kismet;
+	// before Kismet loads they do not exist yet, and Kismet re-syncs them on startup.
+	if (const IK2EditorServices* EditorServices = GetK2EditorServices())
+	{
+		EditorServices->RefreshEditorFeatureConsoleFlags();
+	}
 }
 
 void UBlueprintEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -171,19 +173,21 @@ void UBlueprintEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		bEnableNamespaceFilteringFeatures = bEnableNamespaceEditorFeatures;
 		bEnableNamespaceImportingFeatures = bEnableNamespaceEditorFeatures;
 
-		// Update console flags to match the current configuration.
-		FBlueprintNamespaceHelper::RefreshEditorFeatureConsoleFlags();
+		if (const IK2EditorServices* EditorServices = GetK2EditorServices())
+		{
+			// Update console flags to match the current configuration.
+			EditorServices->RefreshEditorFeatureConsoleFlags();
 
-		// Refresh the Blueprint editor UI environment to match current settings.
-		FBlueprintNamespaceUtilities::RefreshBlueprintEditorFeatures();
+			// Refresh the Blueprint editor UI environment to match current settings.
+			EditorServices->RefreshBlueprintEditorFeatures();
+		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UBlueprintEditorSettings, NamespacesToAlwaysInclude))
 	{
 		// Close any open Blueprint editor windows so that we have a chance to reload them with the updated import set.
-		FBlueprintEditorModule& BlueprintEditorModule = FModuleManager::LoadModuleChecked<FBlueprintEditorModule>("Kismet");
-		for (const TSharedRef<IBlueprintEditor>& BlueprintEditor : BlueprintEditorModule.GetBlueprintEditors())
+		if (const IK2EditorServices* EditorServices = GetK2EditorServices())
 		{
-			BlueprintEditor->CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
+			EditorServices->CloseBlueprintEditorsForRefresh();
 		}
 	}
 

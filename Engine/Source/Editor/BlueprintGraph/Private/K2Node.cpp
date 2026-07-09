@@ -3,7 +3,6 @@
 
 #include "K2Node.h"
 #include "Kismet2/BlueprintImpl.h"
-#include "BlueprintCompilationManager.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UnrealType.h"
 #include "UObject/CoreRedirects.h"
@@ -11,7 +10,8 @@
 #include "UObject/Interface.h"
 #include "Engine/Blueprint.h"
 #include "Engine/MemberReference.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
@@ -1677,10 +1677,10 @@ FLinearColor UK2Node::GetNodeTitleColor() const
 	// Different color for pure operations
 	if (IsNodePure())
 	{
-		return GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
+		return GetK2NodeColorProvider().GetColor(EK2NodeColor::PureFunctionCallNodeTitle);
 	}
 
-	return GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::FunctionCallNodeTitle);
 }
 
 ERenamePinResult UK2Node::RenameUserDefinedPin(const FName OldName, const FName NewName, bool bTest)

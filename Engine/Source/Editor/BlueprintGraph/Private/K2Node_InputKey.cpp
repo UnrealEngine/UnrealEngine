@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "K2Node_InputKey.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "K2Node_AssignmentStatement.h"
@@ -70,7 +70,7 @@ void UK2Node_InputKey::AllocateDefaultPins()
 
 FLinearColor UK2Node_InputKey::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->EventNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::EventNodeTitle);
 }
 
 FName UK2Node_InputKey::GetModifierName() const

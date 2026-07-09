@@ -35,7 +35,7 @@ class UClass;
 class UFunction;
 class UObject;
 class IAssetReferenceFilter;
-class IBlueprintEditor;
+class IK2BlueprintEditorContext;
 class UBlueprint;
 class UBlueprintNodeSpawner;
 class UEdGraph;
@@ -53,7 +53,7 @@ struct FBlueprintActionContext
 	 * being filtered. Note that this may be NULL or invalid if we're filtering
 	 * actions outside of an editor context (e.g. commandlet).
 	 */
-	TWeakPtr<IBlueprintEditor> EditorPtr;
+	TWeakPtr<IK2BlueprintEditorContext> EditorPtr;
 
 	/** 
 	 * A list of all blueprints you want actions for. Generally, this will

@@ -2,7 +2,7 @@
 
 #include "K2Node_CallFunction.h"
 #include "Kismet2/BlueprintImpl.h"
-#include "BlueprintCompilationManager.h"
+#include "K2EditorServices.h"
 #include "BlueprintEditorSettings.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UObjectHash.h"
@@ -13,10 +13,11 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
-#include "FindInBlueprints.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
+#include "FindInBlueprintsHelpers.h"
 #include "K2Node_Event.h"
 #include "K2Node_AssignmentStatement.h"
 #include "K2Node_CallArrayFunction.h"
@@ -42,7 +43,6 @@
 #include "Kismet2/KismetDebugUtilities.h"
 #include "K2Node_PureAssignmentStatement.h"
 #include "BlueprintActionFilter.h"
-#include "FindInBlueprintManager.h"
 #include "ScopedTransaction.h"
 #include "ObjectEditorUtils.h"
 #include "SourceCodeNavigation.h"
@@ -1376,7 +1376,8 @@ void UK2Node_CallFunction::PinDefaultValueChanged(UEdGraphPin* Pin)
 
 UFunction* UK2Node_CallFunction::GetTargetFunction() const
 {
-	if(!FBlueprintCompilationManager::IsGeneratedClassLayoutReady())
+	const IK2EditorServices* EditorServices = GetK2EditorServices();
+	if(EditorServices && !EditorServices->IsGeneratedClassLayoutReady())
 	{
 		// first look in the skeleton class:
 		if(UFunction* SkeletonFn = GetTargetFunctionFromSkeletonClass())
@@ -1553,9 +1554,9 @@ static FLinearColor GetPalletteIconColor(UFunction const* Function)
 	bool const bIsPure = (Function != nullptr) && Function->HasAnyFunctionFlags(FUNC_BlueprintPure);
 	if (bIsPure)
 	{
-		return GetDefault<UGraphEditorSettings>()->PureFunctionCallNodeTitleColor;
+		return GetK2NodeColorProvider().GetColor(EK2NodeColor::PureFunctionCallNodeTitle);
 	}
-	return GetDefault<UGraphEditorSettings>()->FunctionCallNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::FunctionCallNodeTitle);
 }
 
 FSlateIcon UK2Node_CallFunction::GetPaletteIconForFunction(UFunction const* Function, FLinearColor& OutColor)

@@ -12,7 +12,7 @@
 #include "Delegates/Delegate.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DeveloperSettings.h"
-#include "FindInBlueprints.h"
+#include "FindInBlueprintsHelpers.h"
 #include "Internationalization/Text.h"
 #include "Kismet2/Breakpoint.h"
 #include "Kismet2/KismetDebugUtilities.h"

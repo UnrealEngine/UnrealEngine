@@ -7,9 +7,9 @@
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/MemberReference.h"
-#include "GraphEditorSettings.h"
-#include "FindInBlueprintManager.h"
-#include "FindInBlueprints.h"
+#include "K2NodeColorProvider.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
+#include "FindInBlueprintsHelpers.h"
 #include "HAL/PlatformMath.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node.h"
@@ -51,7 +51,7 @@ FText UK2Node_CallParentFunction::GetNodeTitle(ENodeTitleType::Type TitleType) c
 
 FLinearColor UK2Node_CallParentFunction::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->ParentFunctionCallNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::ParentFunctionCallNodeTitle);
 }
 
 void UK2Node_CallParentFunction::AllocateDefaultPins()

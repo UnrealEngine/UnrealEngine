@@ -52,7 +52,7 @@ public:
 	/**
 	 * Retrieve the singleton instance of this class
 	 */
-	KISMET_API static FBlueprintAssetHandler& Get();
+	BLUEPRINTGRAPH_API static FBlueprintAssetHandler& Get();
 
 
 	/**
@@ -84,7 +84,7 @@ public:
 	 * @param ClassPathName  The path name of the class this handler relates to.
 	 * @param InHandler      The implementation of the handler to use
 	 */
-	KISMET_API void RegisterHandler(FTopLevelAssetPath ClassPathName, TUniquePtr<IBlueprintAssetHandler>&& InHandler);
+	BLUEPRINTGRAPH_API void RegisterHandler(FTopLevelAssetPath ClassPathName, TUniquePtr<IBlueprintAssetHandler>&& InHandler);
 
 
 	/**
@@ -93,7 +93,7 @@ public:
 	 * @param InClass        The class to find a handler for
 	 * @return A valid asset handler, or nullptr if none exists for this class
 	 */
-	KISMET_API const IBlueprintAssetHandler* FindHandler(const UClass* InClass) const;
+	BLUEPRINTGRAPH_API const IBlueprintAssetHandler* FindHandler(const UClass* InClass) const;
 
 
 private:

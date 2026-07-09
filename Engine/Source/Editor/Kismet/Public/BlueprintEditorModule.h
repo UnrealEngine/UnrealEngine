@@ -11,6 +11,7 @@
 #include "Delegates/Delegate.h"
 #include "Engine/Blueprint.h"
 #include "Framework/Commands/UICommandList.h"
+#include "K2BlueprintEditorContext.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
@@ -128,7 +129,7 @@ class IUserDefinedStructureEditor : public FAssetEditorToolkit
 /**
  * Blueprint editor public interface
  */
-class IBlueprintEditor : public FWorkflowCentricApplication
+class IBlueprintEditor : public FWorkflowCentricApplication, public IK2BlueprintEditorContext
 {
 public:
 	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) = 0;
@@ -185,6 +186,11 @@ public:
 
 	/** Return whether the given object (referenced by path) falls outside the scope of the current set of imported namespaces within this editor context. Default is FALSE (imported). */
 	virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const { return false; }
+
+	//~ Begin IK2BlueprintEditorContext interface: toolkit forwarders for the BlueprintGraph-facing abstraction
+	virtual void FocusBlueprintEditorWindow() override { FocusWindow(); }
+	virtual void RefreshBlueprintEditor() override { RefreshEditors(); }
+	//~ End IK2BlueprintEditorContext interface
 };
 
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<class ISCSEditorCustomization>, FSCSEditorCustomizationBuilder, TSharedRef< IBlueprintEditor > /* InBlueprintEditor */);

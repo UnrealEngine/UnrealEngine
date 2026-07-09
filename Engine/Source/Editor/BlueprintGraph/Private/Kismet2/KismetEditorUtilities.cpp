@@ -60,7 +60,8 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 
-#include "BlueprintEditorModule.h"
+#include "K2BlueprintEditorContext.h"
+#include "K2EditorServices.h"
 #include "Toolkits/ToolkitManager.h"
 #include "KismetCompilerModule.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -2312,9 +2313,55 @@ UBlueprint* FKismetEditorUtilities::CreateBlueprintUsingAsset(UObject* Asset, bo
 	return NULL;
 }
 
+namespace UE::BlueprintGraph::Private
+{
+	/** Finds the blueprint associated with an object (walking its outer chain). */
+	static UBlueprint* FindBlueprintForEditorLookup(const UObject* ObjectToFocusOn)
+	{
+		UBlueprint* TargetBP = nullptr;
+		for (UObject* TestObject = const_cast<UObject*>(ObjectToFocusOn); (TestObject != nullptr) && (TargetBP == nullptr); TestObject = TestObject->GetOuter())
+		{
+			if (UBlueprintGeneratedClass* BPGeneratedClass = Cast<UBlueprintGeneratedClass>(TestObject))
+			{
+				TargetBP = Cast<UBlueprint>(BPGeneratedClass->ClassGeneratedBy);
+			}
+			else
+			{
+				TargetBP = Cast<UBlueprint>(TestObject);
+			}
+		}
+		return TargetBP;
+	}
+
+	/** As FKismetEditorUtilities::GetIBlueprintEditorForObject, but returning the BlueprintGraph-facing editor abstraction. */
+	static TSharedPtr<IK2BlueprintEditorContext> GetBlueprintEditorContextForObject(const UObject* ObjectToFocusOn, bool bOpenEditor)
+	{
+		check(ObjectToFocusOn);
+
+		TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor;
+		if (UBlueprint* TargetBP = FindBlueprintForEditorLookup(ObjectToFocusOn))
+		{
+			if (bOpenEditor)
+			{
+				// @todo toolkit major: Needs world-centric support
+				 GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TargetBP);
+			}
+
+			TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(TargetBP);
+			// If we found a BlueprintEditor
+			if (FoundAssetEditor.IsValid() && FoundAssetEditor->IsBlueprintEditor())
+			{
+				const IK2EditorServices* EditorServices = GetK2EditorServices();
+				BlueprintEditor = EditorServices ? EditorServices->GetBlueprintEditorContextForToolkit(FoundAssetEditor) : nullptr;
+			}
+		}
+		return BlueprintEditor;
+	}
+}
+
 void FKismetEditorUtilities::AddToSelection(const class UEdGraph* Graph, UEdGraphNode* InNode)
 {
-	TSharedPtr<class IBlueprintEditor> BlueprintEditor = GetIBlueprintEditorForObject(Graph, false);
+	TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(Graph, false);
 	if (BlueprintEditor.IsValid())
 	{
 		BlueprintEditor->AddToSelection(InNode);
@@ -2325,22 +2372,8 @@ TSharedPtr<class IBlueprintEditor> FKismetEditorUtilities::GetIBlueprintEditorFo
 {
 	check(ObjectToFocusOn);
 
-	// Find the associated blueprint
-	UBlueprint* TargetBP = nullptr;
-	for (UObject* TestObject = const_cast<UObject*>(ObjectToFocusOn); (TestObject != nullptr) && (TargetBP == nullptr); TestObject = TestObject->GetOuter())
-	{
-		if (UBlueprintGeneratedClass* BPGeneratedClass = Cast<UBlueprintGeneratedClass>(TestObject))
-		{
-			TargetBP = Cast<UBlueprint>(BPGeneratedClass->ClassGeneratedBy);
-		}
-		else
-		{
-			TargetBP = Cast<UBlueprint>(TestObject);
-		}
-	}
-
 	TSharedPtr<IBlueprintEditor> BlueprintEditor;
-	if (TargetBP != nullptr)
+	if (UBlueprint* TargetBP = UE::BlueprintGraph::Private::FindBlueprintForEditorLookup(ObjectToFocusOn))
 	{
 		if (bOpenEditor)
 		{
@@ -2352,7 +2385,8 @@ TSharedPtr<class IBlueprintEditor> FKismetEditorUtilities::GetIBlueprintEditorFo
 		// If we found a BlueprintEditor
 		if (FoundAssetEditor.IsValid() && FoundAssetEditor->IsBlueprintEditor())
 		{
-			BlueprintEditor = StaticCastSharedPtr<IBlueprintEditor>(FoundAssetEditor);
+			const IK2EditorServices* EditorServices = GetK2EditorServices();
+			BlueprintEditor = EditorServices ? EditorServices->GetBlueprintEditorForToolkit(FoundAssetEditor) : nullptr;
 		}
 	}
 	return BlueprintEditor;
@@ -2360,7 +2394,7 @@ TSharedPtr<class IBlueprintEditor> FKismetEditorUtilities::GetIBlueprintEditorFo
 
 void FKismetEditorUtilities::PasteNodesHere( class UEdGraph* Graph, const UE::Slate::FDeprecateVector2DParameter& Location )
 {
-	TSharedPtr<class IBlueprintEditor> Kismet = GetIBlueprintEditorForObject(Graph,false);
+	TSharedPtr<IK2BlueprintEditorContext> Kismet = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(Graph, false);
 	if(Kismet.IsValid())
 	{
 		Kismet->PasteNodesHere(Graph,Location);
@@ -2370,7 +2404,7 @@ void FKismetEditorUtilities::PasteNodesHere( class UEdGraph* Graph, const UE::Sl
 bool FKismetEditorUtilities::CanPasteNodes( const class UEdGraph* Graph )
 {
 	bool bCanPaste = false;
-	TSharedPtr<class IBlueprintEditor> Kismet = GetIBlueprintEditorForObject(Graph,false);
+	TSharedPtr<IK2BlueprintEditorContext> Kismet = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(Graph, false);
 	if (Kismet.IsValid())
 	{
 		bCanPaste = Kismet->CanPasteNodes();
@@ -2381,7 +2415,7 @@ bool FKismetEditorUtilities::CanPasteNodes( const class UEdGraph* Graph )
 bool FKismetEditorUtilities::GetBoundsForSelectedNodes(const class UBlueprint* Blueprint,  class FSlateRect& Rect, float Padding)
 {
 	bool bCanPaste = false;
-	TSharedPtr<class IBlueprintEditor> Kismet = GetIBlueprintEditorForObject(Blueprint, false);
+	TSharedPtr<IK2BlueprintEditorContext> Kismet = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(Blueprint, false);
 	if (Kismet.IsValid())
 	{
 		bCanPaste = Kismet->GetBoundsForSelectedNodes(Rect, Padding);
@@ -2392,7 +2426,7 @@ bool FKismetEditorUtilities::GetBoundsForSelectedNodes(const class UBlueprint* B
 int32 FKismetEditorUtilities::GetNumberOfSelectedNodes(const class UBlueprint* Blueprint)
 {
 	int32 NumberNodesSelected = 0;
-	TSharedPtr<class IBlueprintEditor> Kismet = GetIBlueprintEditorForObject(Blueprint, false);
+	TSharedPtr<IK2BlueprintEditorContext> Kismet = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(Blueprint, false);
 	if (Kismet.IsValid())
 	{
 		NumberNodesSelected = Kismet->GetNumberOfSelectedNodes();
@@ -2403,20 +2437,20 @@ int32 FKismetEditorUtilities::GetNumberOfSelectedNodes(const class UBlueprint* B
 /** Open a Kismet window, focusing on the specified object (either a pin, a node, or a graph).  Prefers existing windows, but will open a new application if required. */
 void FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(const UObject* ObjectToFocusOn, bool bRequestRename)
 {
-	TSharedPtr<IBlueprintEditor> BlueprintEditor = GetIBlueprintEditorForObject(ObjectToFocusOn, true);
+	TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(ObjectToFocusOn, true);
 	if (BlueprintEditor.IsValid())
 	{
-		BlueprintEditor->FocusWindow();
+		BlueprintEditor->FocusBlueprintEditorWindow();
 		BlueprintEditor->JumpToHyperlink(ObjectToFocusOn, bRequestRename);
 	}
 }
 
 void FKismetEditorUtilities::BringKismetToFocusAttentionOnPin(const UEdGraphPin* PinToFocusOn )
 {
-	TSharedPtr<IBlueprintEditor> BlueprintEditor = GetIBlueprintEditorForObject(PinToFocusOn->GetOwningNode(), true);
+	TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = UE::BlueprintGraph::Private::GetBlueprintEditorContextForObject(PinToFocusOn->GetOwningNode(), true);
 	if (BlueprintEditor.IsValid())
 	{
-		BlueprintEditor->FocusWindow();
+		BlueprintEditor->FocusBlueprintEditorWindow();
 		BlueprintEditor->JumpToPin(PinToFocusOn);
 	}
 }
@@ -2433,8 +2467,9 @@ void FKismetEditorUtilities::ShowActorReferencesInLevelScript(const AActor* Acto
 			TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(LSB);
 			if (FoundAssetEditor.IsValid())
 			{
-				TSharedRef<IBlueprintEditor> BlueprintEditor = StaticCastSharedRef<IBlueprintEditor>(FoundAssetEditor.ToSharedRef());
-				BlueprintEditor->FocusWindow();
+				const IK2EditorServices* EditorServices = GetK2EditorServices();
+				TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = EditorServices ? EditorServices->GetBlueprintEditorContextForToolkit(FoundAssetEditor) : nullptr;
+				BlueprintEditor->FocusBlueprintEditorWindow();
 
 				const bool bSetFindWithinBlueprint = true;
 				const bool bSelectFirstResult = true;

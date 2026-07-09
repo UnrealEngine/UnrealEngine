@@ -9,8 +9,8 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
-#include "FindInBlueprints.h"
-#include "GraphEditorSettings.h"
+#include "FindInBlueprintsHelpers.h"
+#include "K2NodeColorProvider.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
@@ -53,7 +53,7 @@ void UK2Node_FunctionTerminator::Serialize(FArchive& Ar)
 
 FLinearColor UK2Node_FunctionTerminator::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->FunctionTerminatorNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::FunctionTerminatorNodeTitle);
 }
 
 FString UK2Node_FunctionTerminator::GetFindReferenceSearchString_Impl(EGetFindReferenceSearchStringFlags InFlags) const

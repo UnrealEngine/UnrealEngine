@@ -6,7 +6,7 @@
 
 #include "BlueprintActionFilter.h"
 #include "BlueprintCompiledStatement.h"
-#include "BlueprintEditorModule.h"
+#include "K2BlueprintEditorContext.h"
 #include "BlueprintEditorSettings.h"
 #include "Containers/EnumAsByte.h"
 #include "Containers/UnrealString.h"
@@ -602,7 +602,7 @@ bool UK2Node_DynamicCast::IsActionFilteredOut(const FBlueprintActionFilter& Filt
 
 	if (Filter.HasAnyFlags(FBlueprintActionFilter::BPFILTER_RejectNonImportedFields))
 	{
-		TSharedPtr<IBlueprintEditor> BlueprintEditor = Filter.Context.EditorPtr.Pin();
+		TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = Filter.Context.EditorPtr.Pin();
 		if (BlueprintEditor.IsValid() && TargetType)
 		{
 			bIsFilteredOut = BlueprintEditor->IsNonImportedObject(TargetType);

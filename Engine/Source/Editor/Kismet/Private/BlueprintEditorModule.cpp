@@ -8,6 +8,7 @@
 #include "BlueprintEditor.h"
 #include "BlueprintEditorSCSEditorUICustomization.h"
 #include "BlueprintGraphPanelPinFactory.h"
+#include "BlueprintNamespaceHelper.h"
 #include "BlueprintNamespaceRegistry.h"
 #include "K2Node_EditablePinBase.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -224,6 +225,11 @@ void FBlueprintEditorModule::StartupModule()
 	BlueprintDebugger = MakeUnique<FBlueprintDebugger>();
 
 	FBlueprintNamespaceRegistry::Get().Initialize();
+
+	// The namespace-feature console flags are registered by this module, so the sync that
+	// UBlueprintEditorSettings::PostInitProperties requested through the (then-null)
+	// IK2EditorServices seam could not happen yet - do it now that the flags exist.
+	FBlueprintNamespaceHelper::RefreshEditorFeatureConsoleFlags();
 
 	// Have to check GIsEditor because right now editor modules can be loaded by the game
 	// Once LoadModule is guaranteed to return NULL for editor modules in game, this can be removed

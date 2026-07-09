@@ -16,7 +16,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/MemberReference.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_AssignmentStatement.h"
@@ -85,7 +85,7 @@ void UK2Node_InputTouch::AllocateDefaultPins()
 
 FLinearColor UK2Node_InputTouch::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->EventNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::EventNodeTitle);
 }
 
 FText UK2Node_InputTouch::GetNodeTitle(ENodeTitleType::Type TitleType) const

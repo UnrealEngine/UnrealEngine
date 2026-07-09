@@ -9,7 +9,7 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "EdGraphSchema_K2.h"
-#include "FindInBlueprintManager.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet/KismetMathLibrary.h"

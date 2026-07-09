@@ -2,7 +2,7 @@
 
 #include "BlueprintComponentNodeSpawner.h"
 
-#include "BlueprintEditorModule.h"
+#include "K2BlueprintEditorContext.h"
 #include "BlueprintNodeTemplateCache.h"
 #include "ComponentAssetBroker.h"
 #include "ComponentTypeRegistry.h"
@@ -327,7 +327,7 @@ bool UBlueprintComponentNodeSpawner::IsTemplateNodeFilteredOut(const FBlueprintA
 
 	if (Filter.HasAnyFlags(FBlueprintActionFilter::BPFILTER_RejectNonImportedFields))
 	{
-		TSharedPtr<IBlueprintEditor> BlueprintEditor = Filter.Context.EditorPtr.Pin();
+		TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = Filter.Context.EditorPtr.Pin();
 		if (BlueprintEditor.IsValid())
 		{
 			if (ComponentClass)

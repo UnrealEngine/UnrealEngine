@@ -4,7 +4,7 @@
 #include "K2Node_Variable.h"
 #include "Kismet2/BlueprintImpl.h"
 
-#include "BlueprintCompilationManager.h"
+#include "K2EditorServices.h"
 #include "BlueprintEditorSettings.h"
 #include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -470,7 +470,8 @@ FProperty* UK2Node_Variable::GetPropertyForVariable_Internal(UClass* OwningClass
 
 FProperty* UK2Node_Variable::GetPropertyForVariable() const
 {
-	if (!FBlueprintCompilationManager::IsGeneratedClassLayoutReady())
+	const IK2EditorServices* EditorServices = GetK2EditorServices();
+	if (EditorServices && !EditorServices->IsGeneratedClassLayoutReady())
 	{
 		// first look in the skeleton class:
 		if (FProperty* SkeletonProperty = GetPropertyForVariableFromSkeleton())

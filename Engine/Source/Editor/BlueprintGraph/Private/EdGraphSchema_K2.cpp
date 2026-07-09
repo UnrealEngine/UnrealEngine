@@ -3,7 +3,7 @@
 #include "EdGraphSchema_K2.h"
 #include "Kismet2/BlueprintImpl.h"
 #include "AssetBlueprintGraphActions.h"
-#include "BlueprintCompilationManager.h"
+#include "K2EditorServices.h"
 #include "Kismet2/Breakpoint.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Interface.h"
@@ -35,7 +35,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "K2Node.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "K2Node_EditablePinBase.h"
@@ -76,7 +76,7 @@
 #include "Kismet/BlueprintTypeConversions.h"
 #include "Kismet/KismetArrayLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
-#include "GraphEditorActions.h"
+#include "K2GraphContextCommands.h"
 #include "ScopedTransaction.h"
 #include "ComponentAssetBroker.h"
 #include "BlueprintEditorSettings.h"
@@ -103,7 +103,6 @@
 #include "BlueprintTypePromotion.h"
 #include "K2Node_PromotableOperator.h"
 
-#include "BlueprintPaletteFavorites.h"
 #include "ObjectTools.h"
 
 //////////////////////////////////////////////////////////////////////////
@@ -1510,6 +1509,7 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 	const bool bIsDebugging = Context->bIsDebugging;
 	check(CurrentGraph);
 	UBlueprint* OwnerBlueprint = FBlueprintEditorUtils::FindBlueprintForGraphChecked(CurrentGraph);
+	const IK2GraphContextCommands& GraphEditorCommands = GetK2GraphContextCommands();
 
 	if (InGraphPin)
 	{
@@ -1520,17 +1520,17 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 				// Add the change pin type action, if this is a select node
 				if (InGraphNode->IsA(UK2Node_Select::StaticClass()))
 				{
-					Section.AddMenuEntry(FGraphEditorCommands::Get().ChangePinType);
+					Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::ChangePinType));
 				}
 	
 				// Conditionally add the var promotion pin if this is an output pin and it's not an exec pin
 				if (InGraphPin->PinType.PinCategory != PC_Exec)
 				{
-					Section.AddMenuEntry( FGraphEditorCommands::Get().PromoteToVariable );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::PromoteToVariable) );
 
 					if (FBlueprintEditorUtils::DoesSupportLocalVariables(CurrentGraph))
 					{
-						Section.AddMenuEntry( FGraphEditorCommands::Get().PromoteToLocalVariable );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::PromoteToLocalVariable) );
 					}
 				}
 	
@@ -1540,18 +1540,18 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 					FText Tooltip;
 					if (PinHasSplittableStructType(InGraphPin))
 					{
-						Tooltip = FGraphEditorCommands::Get().SplitStructPin->GetDescription();
+						Tooltip = GraphEditorCommands.GetCommand(EK2GraphContextCommand::SplitStructPin)->GetDescription();
 					}
 					else
 					{
 						Tooltip = LOCTEXT("SplitStructPin_Error", "Cannot split the struct pin, it may be missing Blueprint exposed properties!");
 					}
-					Section.AddMenuEntry( FGraphEditorCommands::Get().SplitStructPin, FGraphEditorCommands::Get().SplitStructPin->GetLabel(), Tooltip );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::SplitStructPin), GraphEditorCommands.GetCommand(EK2GraphContextCommand::SplitStructPin)->GetLabel(), Tooltip );
 				}
 
 				if (InGraphPin->ParentPin != NULL)
 				{
-					Section.AddMenuEntry( FGraphEditorCommands::Get().RecombineStructPin );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::RecombineStructPin) );
 				}
 	
 				// Conditionally add the execution path pin options if this is an execution branching node
@@ -1559,25 +1559,25 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 				{
 					if (CastChecked<UK2Node>(InGraphPin->GetOwningNode())->CanEverInsertExecutionPin())
 					{
-						Section.AddMenuEntry(FGraphEditorCommands::Get().InsertExecutionPinBefore);
-						Section.AddMenuEntry(FGraphEditorCommands::Get().InsertExecutionPinAfter);
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::InsertExecutionPinBefore));
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::InsertExecutionPinAfter));
 					}
 
 					if (CastChecked<UK2Node>(InGraphPin->GetOwningNode())->CanEverRemoveExecutionPin())
 					{
-						Section.AddMenuEntry( FGraphEditorCommands::Get().RemoveExecutionPin );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::RemoveExecutionPin) );
 					}
 				}
 
 				if (UK2Node_SetFieldsInStruct::ShowCustomPinActions(InGraphPin, true))
 				{
-					Section.AddMenuEntry(FGraphEditorCommands::Get().RemoveThisStructVarPin);
-					Section.AddMenuEntry(FGraphEditorCommands::Get().RemoveOtherStructVarPins);
+					Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::RemoveThisStructVarPin));
+					Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::RemoveOtherStructVarPins));
 				}
 
 				if (InGraphPin->PinType.PinCategory != PC_Exec && InGraphPin->Direction == EGPD_Input && InGraphPin->LinkedTo.Num() == 0 && !ShouldHidePinDefaultValue(const_cast<UEdGraphPin*>(InGraphPin)))
 				{
-					Section.AddMenuEntry(FGraphEditorCommands::Get().ResetPinToDefaultValue);
+					Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::ResetPinToDefaultValue));
 				}
 			}
 		}
@@ -1590,11 +1590,11 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 				const UEdGraphPin* WatchedPin = ((InGraphPin->Direction == EGPD_Input) && (InGraphPin->LinkedTo.Num() > 0)) ? InGraphPin->LinkedTo[0] : InGraphPin;
 				if (FKismetDebugUtilities::IsPinBeingWatched(OwnerBlueprint, WatchedPin))
 				{
-					Section.AddMenuEntry( FGraphEditorCommands::Get().StopWatchingPin );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::StopWatchingPin) );
 				}
 				else
 				{
-					Section.AddMenuEntry( FGraphEditorCommands::Get().StartWatchingPin );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::StartWatchingPin) );
 				}
 			}
 		}
@@ -1622,32 +1622,32 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 					Section.AddMenuEntry( FGenericCommands::Get().Cut );
 					Section.AddMenuEntry( FGenericCommands::Get().Copy );
 					Section.AddMenuEntry( FGenericCommands::Get().Duplicate );
-					Section.AddMenuEntry( FGraphEditorCommands::Get().ReconstructNodes );
-					Section.AddMenuEntry( FGraphEditorCommands::Get().BreakNodeLinks );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::ReconstructNodes) );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::BreakNodeLinks) );
 
 					// Conditionally add the action to add an execution pin, if this is an execution node
 					if( InGraphNode->IsA(UK2Node_ExecutionSequence::StaticClass()) || InGraphNode->IsA(UK2Node_Switch::StaticClass()) )
 					{
-						Section.AddMenuEntry( FGraphEditorCommands::Get().AddExecutionPin );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::AddExecutionPin) );
 					}
 
 					// Conditionally add the action to create a super function call node, if this is an event or function entry
 					if( InGraphNode->IsA(UK2Node_Event::StaticClass()) || InGraphNode->IsA(UK2Node_FunctionEntry::StaticClass()) )
 					{
-						Section.AddMenuEntry( FGraphEditorCommands::Get().AddParentNode );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::AddParentNode) );
 					}
 
 					// Conditionally add the actions to add or remove an option pin, if this is a select node
 					if (InGraphNode->IsA(UK2Node_Select::StaticClass()))
 					{
-						Section.AddMenuEntry(FGraphEditorCommands::Get().AddOptionPin);
-						Section.AddMenuEntry(FGraphEditorCommands::Get().RemoveOptionPin);
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AddOptionPin));
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::RemoveOptionPin));
 					}
 
 					// Don't show the "Assign selected Actor" option if more than one actor is selected
 					if (InGraphNode->IsA(UK2Node_ActorBoundEvent::StaticClass()) && GEditor->GetSelectedActorCount() == 1)
 					{
-						Section.AddMenuEntry(FGraphEditorCommands::Get().AssignReferencedActor);
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AssignReferencedActor));
 					}
 
 					// Conditionally show the "Create Matching Function" option if it is an unresolved CallFunction node
@@ -1655,7 +1655,7 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 					{
 						if (!FuncNode->GetTargetFunction())
 						{
-							Section.AddMenuEntry(FGraphEditorCommands::Get().CreateMatchingFunction);
+							Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::CreateMatchingFunction));
 						}
 					}
 				}
@@ -1663,7 +1663,7 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 				// If the node has an associated definition (for some loose sense of the word), allow going to it (same action as double-clicking on a node)
 				if (InGraphNode->CanJumpToDefinition())
 				{
-					Section.AddMenuEntry(FGraphEditorCommands::Get().GoToDefinition);
+					Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::GoToDefinition));
 				}
 
 				// Show search for references for everyone. Depending on context, it's an action or a submenu.
@@ -1671,7 +1671,7 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 				const bool bExpandFindReferences = bIsFuncOrVarNode;
 				if (!bExpandFindReferences)
 				{
-					Section.AddMenuEntry(FGraphEditorCommands::Get().FindReferences);
+					Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::FindReferences));
 				}
 				else
 				{
@@ -1680,7 +1680,7 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 						FName("FindReferenceSubMenu"),
 						LOCTEXT("FindReferences_Label", "Find References"),
 						LOCTEXT("FindReferences_Tooltip", "Options for finding references to class members"),
-						FNewToolMenuChoice(FNewMenuDelegate::CreateStatic(&FGraphEditorCommands::BuildFindReferencesMenu))
+						FNewToolMenuChoice(FNewMenuDelegate::CreateLambda([](FMenuBuilder& MenuBuilder) { GetK2GraphContextCommands().BuildFindReferencesMenu(MenuBuilder); }))
 					);
 				}
 
@@ -1693,20 +1693,20 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 
 					if (InGraphNode->IsA(UK2Node_SetFieldsInStruct::StaticClass()))
 					{
-						Section.AddMenuEntry(FGraphEditorCommands::Get().RestoreAllStructVarPins);
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::RestoreAllStructVarPins));
 					}
 
 					Section.AddMenuEntry(FGenericCommands::Get().Rename, LOCTEXT("Rename", "Rename"), LOCTEXT("Rename_Tooltip", "Renames selected function or variable in blueprint.") );
 				}
 
 				// Select referenced actors in the level
-				Section.AddMenuEntry(FGraphEditorCommands::Get().SelectReferenceInLevel);
+				Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::SelectReferenceInLevel));
 			}
 
 			{
 				FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaNodeNavigation", LOCTEXT("NodeNavigationMenuHeader", "Navigation"));
 				// Opens a function, macro or collapsed graph in a new tab
-				Section.AddMenuEntry(FGraphEditorCommands::Get().OpenInNewTab);
+				Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::OpenInNewTab));
 			}
 
 			if (!bIsDebugging)
@@ -1714,50 +1714,51 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 				// Collapse/expand nodes
 				{
 					FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaOrganization", LOCTEXT("OrganizationHeader", "Organization"));
-					Section.AddMenuEntry( FGraphEditorCommands::Get().CollapseNodes );
-					Section.AddMenuEntry( FGraphEditorCommands::Get().CollapseSelectionToFunction );
-					Section.AddMenuEntry( FGraphEditorCommands::Get().CollapseSelectionToMacro );
-					Section.AddMenuEntry( FGraphEditorCommands::Get().ExpandNodes );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::CollapseNodes) );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::CollapseSelectionToFunction) );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::CollapseSelectionToMacro) );
+					Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::ExpandNodes) );
 
 					if (InGraphNode->IsA(UK2Node_FunctionEntry::StaticClass()))
 					{
-						Section.AddMenuEntry(FGraphEditorCommands::Get().ConvertFunctionToEvent);
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::ConvertFunctionToEvent));
 					}
 
 					if (InGraphNode->IsA(UK2Node_Event::StaticClass()))
 					{
-						Section.AddMenuEntry(FGraphEditorCommands::Get().ConvertEventToFunction);
+						Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::ConvertEventToFunction));
 					}
 
 					if(InGraphNode->IsA(UK2Node_Composite::StaticClass()))
 					{
-						Section.AddMenuEntry( FGraphEditorCommands::Get().PromoteSelectionToFunction );
-						Section.AddMenuEntry( FGraphEditorCommands::Get().PromoteSelectionToMacro );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::PromoteSelectionToFunction) );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::PromoteSelectionToMacro) );
 					}
 
 					Section.AddSubMenu("Alignment", LOCTEXT("AlignmentHeader", "Alignment"), FText(), FNewToolMenuDelegate::CreateLambda([](UToolMenu* AlignmentMenu)
 					{
+						const IK2GraphContextCommands& GraphEditorCommands = GetK2GraphContextCommands();
 						{
 							FToolMenuSection& InSection = AlignmentMenu->AddSection("EdGraphSchemaAlignment", LOCTEXT("AlignHeader", "Align"));
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().AlignNodesTop);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().AlignNodesMiddle);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().AlignNodesBottom);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().AlignNodesLeft);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().AlignNodesCenter);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().AlignNodesRight);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().StraightenConnections);
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AlignNodesTop));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AlignNodesMiddle));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AlignNodesBottom));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AlignNodesLeft));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AlignNodesCenter));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::AlignNodesRight));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::StraightenConnections));
 						}
 
 						{
 							FToolMenuSection& InSection = AlignmentMenu->AddSection("EdGraphSchemaDistribution", LOCTEXT("DistributionHeader", "Distribution"));
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().DistributeNodesHorizontally);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().DistributeNodesVertically);
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::DistributeNodesHorizontally));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::DistributeNodesVertically));
 						}
 
 						{
 							FToolMenuSection& InSection = AlignmentMenu->AddSection("EdGraphSchemaStack", LOCTEXT("StackHeader", "Stack"));
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().StackNodesHorizontally);
-							InSection.AddMenuEntry(FGraphEditorCommands::Get().StackNodesVertically);						
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::StackNodesHorizontally));
+							InSection.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::StackNodesVertically));						
 						}
 					}));
 				}
@@ -1776,12 +1777,12 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 							{
 								FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaCompileOptions", LOCTEXT("CompileOptionsHeader", "Compile Options"));
 								Section.AddMenuEntry(
-									FGraphEditorCommands::Get().DisableNodes,
+									GraphEditorCommands.GetCommand(EK2GraphContextCommand::DisableNodes),
 									LOCTEXT("DisableCompile", "Disable (Do Not Compile)"),
 									LOCTEXT("DisableCompileToolTip", "Selected node(s) will not be compiled."));
 
 								{
-									const FUIAction* SubMenuUIAction = Menu->Context.GetActionForCommand(FGraphEditorCommands::Get().EnableNodes);
+									const FUIAction* SubMenuUIAction = Menu->Context.GetActionForCommand(GraphEditorCommands.GetCommand(EK2GraphContextCommand::EnableNodes));
 									if(ensure(SubMenuUIAction))
 									{
 										Section.AddSubMenu(
@@ -1790,18 +1791,19 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 											LOCTEXT("EnableCompileSubMenuToolTip", "Options to enable selected node(s) for compile."),
 											FNewToolMenuDelegate::CreateLambda([](UToolMenu* SubMenu)
 											{
+												const IK2GraphContextCommands& GraphEditorCommands = GetK2GraphContextCommands();
 												FToolMenuSection& SubMenuSection = SubMenu->AddSection("Section");
 												SubMenuSection.AddMenuEntry(
-													FGraphEditorCommands::Get().EnableNodes_Always,
+													GraphEditorCommands.GetCommand(EK2GraphContextCommand::EnableNodes_Always),
 													LOCTEXT("EnableCompileAlways", "Always"),
 													LOCTEXT("EnableCompileAlwaysToolTip", "Always compile selected node(s)."));
 												SubMenuSection.AddMenuEntry(
-													FGraphEditorCommands::Get().EnableNodes_DevelopmentOnly,
+													GraphEditorCommands.GetCommand(EK2GraphContextCommand::EnableNodes_DevelopmentOnly),
 													LOCTEXT("EnableCompileDevelopmentOnly", "Development Only"),
 													LOCTEXT("EnableCompileDevelopmentOnlyToolTip", "Compile selected node(s) for development only."));
 											}),
 											*SubMenuUIAction,
-											FGraphEditorCommands::Get().EnableNodes->GetUserInterfaceType());
+											GraphEditorCommands.GetCommand(EK2GraphContextCommand::EnableNodes)->GetUserInterfaceType());
 									}
 								}
 							}
@@ -1812,11 +1814,11 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 					if (K2Node->CanPlaceBreakpoints())
 					{
 						FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaBreakpoints", LOCTEXT("BreakpointsHeader", "Breakpoints"));
-						Section.AddMenuEntry( FGraphEditorCommands::Get().ToggleBreakpoint );
-						Section.AddMenuEntry( FGraphEditorCommands::Get().AddBreakpoint );
-						Section.AddMenuEntry( FGraphEditorCommands::Get().RemoveBreakpoint );
-						Section.AddMenuEntry( FGraphEditorCommands::Get().EnableBreakpoint );
-						Section.AddMenuEntry( FGraphEditorCommands::Get().DisableBreakpoint );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::ToggleBreakpoint) );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::AddBreakpoint) );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::RemoveBreakpoint) );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::EnableBreakpoint) );
+						Section.AddMenuEntry( GraphEditorCommands.GetCommand(EK2GraphContextCommand::DisableBreakpoint) );
 					}
 				}
 			}
@@ -1824,7 +1826,7 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 	}
 
 	FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaDocumentation", LOCTEXT("DocumentationHeader", "Documentation"));
-	Section.AddMenuEntry(FGraphEditorCommands::Get().GoToDocumentation);
+	Section.AddMenuEntry(GraphEditorCommands.GetCommand(EK2GraphContextCommand::GoToDocumentation));
 
 	Super::GetContextMenuActions(Menu, Context);
 }
@@ -3025,104 +3027,104 @@ void UEdGraphSchema_K2::ClearPinWatch(UEdGraphPin const* Pin) const
 FLinearColor UEdGraphSchema_K2::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
 	const FName TypeName = PinType.PinCategory;
-	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
+	const IK2NodeColorProvider& NodeColors = GetK2NodeColorProvider();
 
 	if (TypeName == PC_Exec)
 	{
-		return Settings->ExecutionPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::ExecutionPinType);
 	}
 	else if (TypeName == PC_Object || TypeName == PC_FieldPath)
 	{
-		return Settings->ObjectPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::ObjectPinType);
 	}
 	else if (TypeName == PC_Interface)
 	{
-		return Settings->InterfacePinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::InterfacePinType);
 	}
 	else if (TypeName == PC_Real)
 	{
-		return Settings->RealPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::RealPinType);
 	}
 	else if (TypeName == PC_Boolean)
 	{
-		return Settings->BooleanPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::BooleanPinType);
 	}
 	else if (TypeName == PC_Byte || TypeName == PC_Enum)
 	{
-		return Settings->BytePinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::BytePinType);
 	}
 	else if (TypeName == PC_Int)
 	{
-		return Settings->IntPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::IntPinType);
 	}
 	else if (TypeName == PC_Int64)
 	{
-		return Settings->Int64PinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::Int64PinType);
 	}
 	else if (TypeName == PC_Struct)
 	{
 		if ((PinType.PinSubCategoryObject == VectorStruct) || (PinType.PinSubCategoryObject == Vector3fStruct))
 		{
 			// vector
-			return Settings->VectorPinTypeColor;
+			return NodeColors.GetColor(EK2NodeColor::VectorPinType);
 		}
 		else if (PinType.PinSubCategoryObject == RotatorStruct)
 		{
 			// rotator
-			return Settings->RotatorPinTypeColor;
+			return NodeColors.GetColor(EK2NodeColor::RotatorPinType);
 		}
 		else if (PinType.PinSubCategoryObject == TransformStruct)
 		{
 			// transform
-			return Settings->TransformPinTypeColor;
+			return NodeColors.GetColor(EK2NodeColor::TransformPinType);
 		}
 		else
 		{
-			return Settings->StructPinTypeColor;
+			return NodeColors.GetColor(EK2NodeColor::StructPinType);
 		}
 	}
 	else if (TypeName == PC_String)
 	{
-		return Settings->StringPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::StringPinType);
 	}
 	else if (TypeName == PC_Text)
 	{
-		return Settings->TextPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::TextPinType);
 	}
 	else if (TypeName == PC_Wildcard)
 	{
 		if (PinType.PinSubCategory == PSC_Index)
 		{
-			return Settings->IndexPinTypeColor;
+			return NodeColors.GetColor(EK2NodeColor::IndexPinType);
 		}
 		else
 		{
-			return Settings->WildcardPinTypeColor;
+			return NodeColors.GetColor(EK2NodeColor::WildcardPinType);
 		}
 	}
 	else if (TypeName == PC_Name)
 	{
-		return Settings->NamePinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::NamePinType);
 	}
 	else if (TypeName == PC_SoftObject)
 	{
-		return Settings->SoftObjectPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::SoftObjectPinType);
 	}
 	else if (TypeName == PC_SoftClass)
 	{
-		return Settings->SoftClassPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::SoftClassPinType);
 	}
 	else if (TypeName == PC_Delegate)
 	{
-		return Settings->DelegatePinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::DelegatePinType);
 	}
 	else if (TypeName == PC_Class)
 	{
-		return Settings->ClassPinTypeColor;
+		return NodeColors.GetColor(EK2NodeColor::ClassPinType);
 	}
 
 	// Type does not have a defined color!
-	return Settings->DefaultPinTypeColor;
+	return NodeColors.GetColor(EK2NodeColor::DefaultPinType);
 }
 
 FLinearColor UEdGraphSchema_K2::GetSecondaryPinTypeColor(const FEdGraphPinType& PinType) const
@@ -3138,8 +3140,8 @@ FLinearColor UEdGraphSchema_K2::GetSecondaryPinTypeColor(const FEdGraphPinType& 
 	}
 	else
 	{
-		const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
-		return Settings->WildcardPinTypeColor;
+		const IK2NodeColorProvider& NodeColors = GetK2NodeColorProvider();
+		return NodeColors.GetColor(EK2NodeColor::WildcardPinType);
 	}
 }
 
@@ -8141,13 +8143,11 @@ float UEdGraphSchema_K2::GetActionFilteredWeight(const FEdGraphSchemaAction& InC
 	}
 
 	// If the user has favorite this action, then give it a hefty bonus
-	if (UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get())
+	const IK2EditorServices* EditorServices = GetK2EditorServices();
+	if (EditorServices && EditorServices->IsFavoritedBlueprintPaletteAction(InCurrentAction))
 	{
-		if (BlueprintFavorites->IsFavorited(InCurrentAction))
-		{
-			TotalWeight += BPContextMenuConsoleVariables::FavoriteBonus;
-			OutDebugInfo.FavoriteBonusWeight += BPContextMenuConsoleVariables::FavoriteBonus;
-		}
+		TotalWeight += BPContextMenuConsoleVariables::FavoriteBonus;
+		OutDebugInfo.FavoriteBonusWeight += BPContextMenuConsoleVariables::FavoriteBonus;
 	}
 
 	// Now iterate through all the filter terms and calculate a 'weight' using the values and multipliers

@@ -21,7 +21,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/MemberReference.h"
 #include "GameFramework/InputSettings.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "HAL/PlatformCrt.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
@@ -74,7 +74,7 @@ void UK2Node_InputAction::AllocateDefaultPins()
 
 FLinearColor UK2Node_InputAction::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->EventNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::EventNodeTitle);
 }
 
 FText UK2Node_InputAction::GetNodeTitle(ENodeTitleType::Type TitleType) const

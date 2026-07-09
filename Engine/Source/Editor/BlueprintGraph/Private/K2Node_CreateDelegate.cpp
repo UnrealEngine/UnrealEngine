@@ -12,7 +12,7 @@
 #include "EditorCategoryUtils.h"
 #include "Engine/Blueprint.h"
 #include "Engine/MemberReference.h"
-#include "FindInBlueprintManager.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_BaseMCDelegate.h"

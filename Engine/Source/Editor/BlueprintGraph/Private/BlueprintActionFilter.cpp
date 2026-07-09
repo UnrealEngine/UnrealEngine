@@ -38,7 +38,7 @@
 #include "K2Node_Message.h"
 #include "K2Node_PromotableOperator.h"
 #include "EditorCategoryUtils.h"
-#include "BlueprintEditorModule.h"
+#include "K2BlueprintEditorContext.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Editor/EditorEngine.h"
 #include "BlueprintEditorSettings.h"
@@ -994,7 +994,7 @@ static bool BlueprintActionFilterImpl::IsNonImportedObject(FBlueprintActionFilte
 
 	if (InObject)
 	{
-		TSharedPtr<IBlueprintEditor> BlueprintEditor = Filter.Context.EditorPtr.Pin();
+		TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = Filter.Context.EditorPtr.Pin();
 		if (BlueprintEditor.IsValid())
 		{
 			bIsFilteredOut = BlueprintEditor->IsNonImportedObject(InObject);

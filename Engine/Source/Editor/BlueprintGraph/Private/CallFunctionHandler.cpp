@@ -2,7 +2,7 @@
 
 #include "CallFunctionHandler.h"
 
-#include "BlueprintCompilationManager.h"
+#include "K2EditorServices.h"
 #include "UObject/MetaData.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_Event.h"
@@ -805,11 +805,14 @@ UFunction* FKCHandler_CallFunction::FindFunction(FKismetFunctionContext& Context
 	{
 		const UBlueprint* BlueprintContext = UBlueprint::GetBlueprintFromClass(CallingContext);
 
+		const IK2EditorServices* EditorServices = GetK2EditorServices();
+		const bool bGeneratedClassLayoutReady = !EditorServices || EditorServices->IsGeneratedClassLayoutReady();
+
 		// Redirect the calling context to the most up-to-date class (when not up-to-date,
 		// this will redirect to the Blueprint's skeleton class)
 		// It may be advisable to always do this branch in GetMostUpToDateClass, but
 		// being conservative:
-		if (!BlueprintContext || (BlueprintContext->bBeingCompiled && !FBlueprintCompilationManager::IsGeneratedClassLayoutReady()) || (!BlueprintContext->bBeingCompiled && !BlueprintContext->IsUpToDate()))
+		if (!BlueprintContext || (BlueprintContext->bBeingCompiled && !bGeneratedClassLayoutReady) || (!BlueprintContext->bBeingCompiled && !BlueprintContext->IsUpToDate()))
 		{
 			CallingContext = FBlueprintEditorUtils::GetMostUpToDateClass(CallingContext);
 		}

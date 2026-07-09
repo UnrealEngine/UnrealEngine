@@ -12,7 +12,7 @@
 #include "EdGraphSchema_K2.h"
 #include "EdGraphUtilities.h"
 #include "EditorCategoryUtils.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "HAL/PlatformMath.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -129,7 +129,7 @@ FText UK2Node_IfThenElse::GetNodeTitle(ENodeTitleType::Type TitleType) const
 
 FLinearColor UK2Node_IfThenElse::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->ExecBranchNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::ExecBranchNodeTitle);
 }
 
 FSlateIcon UK2Node_IfThenElse::GetIconAndTint(FLinearColor& OutColor) const

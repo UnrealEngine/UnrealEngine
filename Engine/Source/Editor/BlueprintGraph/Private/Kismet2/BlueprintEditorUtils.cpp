@@ -90,7 +90,8 @@
 #include "ClassViewerFilter.h"
 #include "NodeDependingOnEnumInterface.h"
 
-#include "BlueprintEditorModule.h"
+#include "K2BlueprintEditorContext.h"
+#include "K2EditorServices.h"
 #include "Kismet2/KismetNameValidators.h"
 
 #include "Misc/DefaultValueHelper.h"
@@ -134,6 +135,14 @@ DEFINE_LOG_CATEGORY(LogBlueprintDebug);
 DEFINE_STAT(EKismetCompilerStats_NotifyBlueprintChanged);
 DECLARE_CYCLE_STAT(TEXT("Mark Blueprint as Structurally Modified"), EKismetCompilerStats_MarkBlueprintasStructurallyModified, STATGROUP_KismetCompiler);
 DECLARE_CYCLE_STAT(TEXT("Refresh External DependencyNodes"), EKismetCompilerStats_RefreshExternalDependencyNodes, STATGROUP_KismetCompiler);
+
+// The BlueprintGraph-facing editor context for a toolkit already verified to be a Blueprint
+// editor; null when Kismet is not loaded (the legacy no-editor path).
+static TSharedPtr<IK2BlueprintEditorContext> GetBlueprintEditorContextForToolkit(const TSharedPtr<IToolkit>& Toolkit)
+{
+	const IK2EditorServices* EditorServices = GetK2EditorServices();
+	return EditorServices ? EditorServices->GetBlueprintEditorContextForToolkit(Toolkit) : nullptr;
+}
 
 static void SortNodes(TArray<UK2Node*>& AllNodes, bool bSortByPriorityOnly = false)
 {
@@ -5291,7 +5300,7 @@ void FBlueprintEditorUtils::ChangeMemberVariableType(UBlueprint* Blueprint, cons
 						TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(Blueprint);
 						if (FoundAssetEditor.IsValid())
 						{
-							TSharedRef<IBlueprintEditor> BlueprintEditor = StaticCastSharedRef<IBlueprintEditor>(FoundAssetEditor.ToSharedRef());
+							TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = GetBlueprintEditorContextForToolkit(FoundAssetEditor);
 
 							UK2Node* FirstVariableNode = nullptr;
 							for (UK2Node* VariableNode : AllVariableNodes)
@@ -5805,7 +5814,7 @@ void FBlueprintEditorUtils::ChangeLocalVariableType(UBlueprint* InBlueprint, con
 				// No need to submit a search query if there are no nodes.
 				if (FoundAssetEditor.IsValid() && VariableNodes.Num())
 				{
-					TSharedRef<IBlueprintEditor> BlueprintEditor = StaticCastSharedRef<IBlueprintEditor>(FoundAssetEditor.ToSharedRef());
+					TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = GetBlueprintEditorContextForToolkit(FoundAssetEditor);
 
 					UK2Node* FirstVariableNode = nullptr;
 					for (UK2Node* VariableNode : VariableNodes)
@@ -8844,7 +8853,7 @@ static void BuildReparentBlueprintClassViewerOptions( const TArray< UBlueprint* 
 		TSharedPtr<IToolkit> AssetEditor = FToolkitManager::Get().FindEditorForAsset(Blueprint);
 		if (AssetEditor.IsValid() && AssetEditor->IsBlueprintEditor())
 		{
-			TSharedPtr<IBlueprintEditor> BlueprintEditor = StaticCastSharedPtr<IBlueprintEditor>(AssetEditor);
+			TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = GetBlueprintEditorContextForToolkit(AssetEditor);
 			TSharedPtr<IClassViewerFilter> ImportedClassViewerFilter = BlueprintEditor->GetImportedClassViewerFilter();
 			if (ImportedClassViewerFilter.IsValid())
 			{
@@ -9087,7 +9096,7 @@ TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintInterfaceClassPicke
 		TSharedPtr<IToolkit> AssetEditor = FToolkitManager::Get().FindEditorForAsset(Blueprint);
 		if (AssetEditor.IsValid() && AssetEditor->IsBlueprintEditor())
 		{
-			TSharedPtr<IBlueprintEditor> BlueprintEditor = StaticCastSharedPtr<IBlueprintEditor>(AssetEditor);
+			TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = GetBlueprintEditorContextForToolkit(AssetEditor);
 			TSharedPtr<IClassViewerFilter> ImportedClassViewerFilter = BlueprintEditor->GetImportedClassViewerFilter();
 			if (ImportedClassViewerFilter.IsValid())
 			{
@@ -9267,8 +9276,8 @@ void FBlueprintEditorUtils::FindAndSetDebuggableBlueprintInstances()
 			TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(BlueprintsToRefresh[ iRefresh]);
 			if (FoundAssetEditor.IsValid() && FoundAssetEditor->IsBlueprintEditor())
 			{
-				TSharedPtr<IBlueprintEditor> BlueprintEditor = StaticCastSharedPtr<IBlueprintEditor>(FoundAssetEditor);
-				BlueprintEditor->RefreshEditors();
+				TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = GetBlueprintEditorContextForToolkit(FoundAssetEditor);
+				BlueprintEditor->RefreshBlueprintEditor();
 			}
 		}
 	}
@@ -9280,7 +9289,7 @@ void FBlueprintEditorUtils::AnalyticsTrackNewNode( UEdGraphNode *NewNode )
 	TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(Blueprint);
 	if (FoundAssetEditor.IsValid() && FoundAssetEditor->IsBlueprintEditor()) 
 	{ 
-		TSharedPtr<IBlueprintEditor> BlueprintEditor = StaticCastSharedPtr<IBlueprintEditor>(FoundAssetEditor);
+		TSharedPtr<IK2BlueprintEditorContext> BlueprintEditor = GetBlueprintEditorContextForToolkit(FoundAssetEditor);
 		BlueprintEditor->AnalyticsTrackNodeEvent(Blueprint, NewNode, false);
 	}
 }

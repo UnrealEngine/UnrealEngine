@@ -13,9 +13,10 @@
 #include "Engine/Blueprint.h"
 #include "EngineLogs.h"
 #include "EventEntryHandler.h"
-#include "FindInBlueprints.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
+#include "FindInBlueprintsHelpers.h"
 #include "GameFramework/Actor.h"
-#include "GraphEditorSettings.h"
+#include "K2NodeColorProvider.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_CallFunction.h"
@@ -127,7 +128,7 @@ FNodeHandlingFunctor* UK2Node_Event::CreateNodeHandler(FKismetCompilerContext& C
 
 FLinearColor UK2Node_Event::GetNodeTitleColor() const
 {
-	return GetDefault<UGraphEditorSettings>()->EventNodeTitleColor;
+	return GetK2NodeColorProvider().GetColor(EK2NodeColor::EventNodeTitle);
 }
 
 FText UK2Node_Event::GetNodeTitle(ENodeTitleType::Type TitleType) const

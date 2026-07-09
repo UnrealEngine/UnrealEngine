@@ -3,7 +3,6 @@
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Algo/ForEach.h"
 #include "Algo/RemoveIf.h"
-#include "BlueprintCompilationManager.h"
 #include "ComponentInstanceDataCache.h"
 #include "Engine/Blueprint.h"
 #include "JsonObjectGraph/Stringify.h"
@@ -41,7 +40,8 @@
 #include "Serialization/ArchiveReplaceObjectAndStructPropertyRef.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
-#include "BlueprintEditor.h"
+#include "K2BlueprintEditorContext.h"
+#include "K2EditorServices.h"
 #include "Engine/Selection.h"
 #include "BlueprintEditorSettings.h"
 #include "Engine/NetDriver.h"
@@ -3264,13 +3264,15 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 
 	if (GEditor)
 	{
+		const IK2EditorServices* EditorServices = GetK2EditorServices();
+
 		// Refresh any editors for objects that we've updated components for
 		for (UObject* BlueprintAsset : PotentialEditorsForRefreshing)
 		{
-			FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(BlueprintAsset, /*bFocusIfOpen =*/false));
+			IK2BlueprintEditorContext* BlueprintEditor = EditorServices ? EditorServices->GetBlueprintEditorContextForAssetEditor(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(BlueprintAsset, /*bFocusIfOpen =*/false)) : nullptr;
 			if (BlueprintEditor)
 			{
-				BlueprintEditor->RefreshEditors();
+				BlueprintEditor->RefreshBlueprintEditor();
 			}
 		}
 	}

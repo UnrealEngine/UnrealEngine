@@ -29,9 +29,7 @@ public class BlueprintGraph : ModuleRules
 				"EditorStyle",
 				"UnrealEd",
 				"DeveloperToolSettings",
-                "GraphEditor",
 				"SlateCore",
-                "Kismet",
                 "PropertyEditor",
 				"ToolMenus",
 				"EditorSubsystem",
@@ -71,7 +69,6 @@ public class BlueprintGraph : ModuleRules
 
 		CircularlyReferencedDependentModules.AddRange([
             "KismetCompiler",
-            "GraphEditor",
 		]);
 	}
 }

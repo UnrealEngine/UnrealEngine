@@ -11,7 +11,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "EditorCategoryUtils.h"
-#include "FindInBlueprintManager.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_CallFunction.h"
