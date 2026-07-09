@@ -14,5 +14,5 @@ class UClass;
  */
 using FGetBlueprintCompilationManagerDefaultValueHook = bool (*)(const UClass* ForClass, const FProperty* Property, FString& OutDefaultValueAsString);
 
-KISMETCOMPILER_API void SetBlueprintCompilationManagerDefaultValueHook(FGetBlueprintCompilationManagerDefaultValueHook Hook);
-KISMETCOMPILER_API FGetBlueprintCompilationManagerDefaultValueHook GetBlueprintCompilationManagerDefaultValueHook();
+BLUEPRINTGRAPH_API void SetBlueprintCompilationManagerDefaultValueHook(FGetBlueprintCompilationManagerDefaultValueHook Hook);
+BLUEPRINTGRAPH_API FGetBlueprintCompilationManagerDefaultValueHook GetBlueprintCompilationManagerDefaultValueHook();

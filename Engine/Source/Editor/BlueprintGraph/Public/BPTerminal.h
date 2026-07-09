@@ -61,7 +61,7 @@ struct FBPTerminal
 	{
 	}
 
-	KISMETCOMPILER_API void CopyFromPin(UEdGraphPin* Net, FString NewName);
+	BLUEPRINTGRAPH_API void CopyFromPin(UEdGraphPin* Net, FString NewName);
 	void CopyFromPin(UEdGraphPin* Net, const FName NewName) { CopyFromPin(Net, NewName.ToString()); }
 
 	bool IsTermWritable() const

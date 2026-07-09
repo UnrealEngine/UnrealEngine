@@ -64,9 +64,11 @@
 #include "UObject/UnrealTypePrivate.h"
 #include "KismetCompilerModule.h"
 
+DEFINE_LOG_CATEGORY(LogK2Compiler);
+
 namespace UE::Private
 {
-	KISMETCOMPILER_API bool (*GCanSaveFunctionsForPackage)(const UPackage*) = nullptr;
+	BLUEPRINTGRAPH_API bool (*GCanSaveFunctionsForPackage)(const UPackage*) = nullptr;
 }
 
 static bool bDebugPropertyPropagation = false;

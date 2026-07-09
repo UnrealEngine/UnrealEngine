@@ -7,7 +7,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 
-#define UE_API KISMETCOMPILER_API
+#define UE_API BLUEPRINTGRAPH_API
 
 class FCompilerResultsLog;
 class UEdGraph;

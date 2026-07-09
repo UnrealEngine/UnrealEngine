@@ -28,8 +28,6 @@
 #include "IMessageLogListing.h"
 #include "Engine/Engine.h"
 
-DEFINE_LOG_CATEGORY(LogK2Compiler);
-
 #define LOCTEXT_NAMESPACE "KismetCompiler"
 
 //////////////////////////////////////////////////////////////////////////

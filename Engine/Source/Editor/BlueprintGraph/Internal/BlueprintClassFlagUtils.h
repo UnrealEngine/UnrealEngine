@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#define UE_API KISMETCOMPILER_API
+#define UE_API BLUEPRINTGRAPH_API
 
 class UClass;
 

@@ -28,10 +28,10 @@ namespace UE::ProjectUtilities
 		 *					callee does not - useful for detecting a caller that may exist on some target (e.g. client) 
 		 *					using a function that will not exist on said target.
 		 */
-		static KISMETCOMPILER_API FBuildTargetSet GetCallerTargetsUnsupportedByCallee(const UClass* Caller, const UFunction* Callee);
+		static BLUEPRINTGRAPH_API FBuildTargetSet GetCallerTargetsUnsupportedByCallee(const UClass* Caller, const UFunction* Callee);
 
 		/** @return			A String representation of this, useful for messaging to a user */
-		KISMETCOMPILER_API FString LexToString() const;
+		BLUEPRINTGRAPH_API FString LexToString() const;
 
 		/** Consistent compiler generated default comparison operations */
 		friend auto operator<=>(const FBuildTargetSet&, const FBuildTargetSet&) = default;
@@ -47,7 +47,7 @@ namespace UE::ProjectUtilities
 			Editor = 1 << 2,
 		};
 		FRIEND_ENUM_CLASS_FLAGS(EBuildTargetFlags)
-		static KISMETCOMPILER_API FString LexToStringImpl(EBuildTargetFlags Flags);
+		static BLUEPRINTGRAPH_API FString LexToStringImpl(EBuildTargetFlags Flags);
 		static EBuildTargetFlags GetSupportedTargetsForNativeClass(const UClass* NativeClass);
 		static EBuildTargetFlags GetCallerTargetsUnsupportedByCalleeImpl(EBuildTargetFlags CallerTargets, EBuildTargetFlags CalleeTargets);
 
@@ -59,5 +59,5 @@ namespace UE::ProjectUtilities
 	 * Given a native UPackage attempts to find the module descriptor host type, returning EHostType::Max 
 	 * if it cannot be determined.
 	 */
-	KISMETCOMPILER_API const EHostType::Type FindModuleDescriptorHostType(const UPackage* ForNativePackage);
+	BLUEPRINTGRAPH_API const EHostType::Type FindModuleDescriptorHostType(const UPackage* ForNativePackage);
 } 

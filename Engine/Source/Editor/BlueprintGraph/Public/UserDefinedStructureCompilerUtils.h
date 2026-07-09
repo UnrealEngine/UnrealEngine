@@ -10,13 +10,13 @@ class FUserDefinedStructureCompilerUtils
 {
 public:
 	// ASSUMPTION, structure doesn't need to be renamed or removed
-	static void CompileStruct(class UUserDefinedStruct* Struct, class FCompilerResultsLog& MessageLog, bool bForceRecompile);
+	static BLUEPRINTGRAPH_API void CompileStruct(class UUserDefinedStruct* Struct, class FCompilerResultsLog& MessageLog, bool bForceRecompile);
 
-	KISMETCOMPILER_API static void ReplaceStructWithTempDuplicateByPredicate(
+	BLUEPRINTGRAPH_API static void ReplaceStructWithTempDuplicateByPredicate(
 		UUserDefinedStruct* StructureToReinstance,
 		TFunctionRef<bool(FStructProperty* InStructProperty)> ShouldReplaceStructInStructProperty,
 		TFunctionRef<void(UStruct* InStruct)> PostReplace);
 
-	KISMETCOMPILER_API static void ReplaceStructWithTempDuplicateSafe(UUserDefinedStruct* Struct);
+	BLUEPRINTGRAPH_API static void ReplaceStructWithTempDuplicateSafe(UUserDefinedStruct* Struct);
 };
 

@@ -46,7 +46,7 @@ namespace UE::KismetCompiler::CastingUtils
 	 * @param SourceNode - The source node for the terminal. This is usually the Net's owner, but it can be different if necessary.
 	 * @return A new FBPTerminal for the temporary variable that holds the casted result.
 	 */
-	KISMETCOMPILER_API FBPTerminal* MakeImplicitCastTerminal(FKismetFunctionContext& Context, UEdGraphPin* Net, UEdGraphNode* SourceNode = nullptr);
+	BLUEPRINTGRAPH_API FBPTerminal* MakeImplicitCastTerminal(FKismetFunctionContext& Context, UEdGraphPin* Net, UEdGraphNode* SourceNode = nullptr);
 
 	/**
 	 * Analyzes the NetMap of the current function context for potential implicit casts.
@@ -56,7 +56,7 @@ namespace UE::KismetCompiler::CastingUtils
 	 * 
 	 * @param Context - Current function context to analyze. Assumes the NetMap has been populated.
 	 */
-	KISMETCOMPILER_API void RegisterImplicitCasts(FKismetFunctionContext& Context);
+	BLUEPRINTGRAPH_API void RegisterImplicitCasts(FKismetFunctionContext& Context);
 
 	/**
 	 * Utility function used by nodes for inserting implicit cast statements.
@@ -66,7 +66,7 @@ namespace UE::KismetCompiler::CastingUtils
 	 * @param CastParams - Parameters for the cast operation.
 	 * @param RHSTerm - The current terminal that should have its data read from.
 	 */
-	KISMETCOMPILER_API void InsertImplicitCastStatement(FKismetFunctionContext& Context,
+	BLUEPRINTGRAPH_API void InsertImplicitCastStatement(FKismetFunctionContext& Context,
 														const FImplicitCastParams& CastParams,
 														FBPTerminal* RHSTerm);
 
@@ -80,7 +80,7 @@ namespace UE::KismetCompiler::CastingUtils
 	 * @param RHSTerm - The current terminal that should have its data read from.
 	 * @return A new FBPTerminal for the temporary variable that holds the casted result (if one exists).
 	 */
-	KISMETCOMPILER_API FBPTerminal* InsertImplicitCastStatement(FKismetFunctionContext& Context,
+	BLUEPRINTGRAPH_API FBPTerminal* InsertImplicitCastStatement(FKismetFunctionContext& Context,
 																UEdGraphPin* DestinationPin,
 																FBPTerminal* RHSTerm);
 
@@ -93,7 +93,7 @@ namespace UE::KismetCompiler::CastingUtils
 	 * @param DestinationPin - Used as a key in the ImplicitCastMap. These pins are always inputs.
 	 * @return True if DestinationPin was found in the ImplicitCastMap.
 	 */
-	KISMETCOMPILER_API bool RemoveRegisteredImplicitCast(FKismetFunctionContext& Context, const UEdGraphPin* DestinationPin);
+	BLUEPRINTGRAPH_API bool RemoveRegisteredImplicitCast(FKismetFunctionContext& Context, const UEdGraphPin* DestinationPin);
 
 	/**
 	 * Retrieves the conversion type needed between two arbitrary pins (if necessary). Specifically, this indicates if either
@@ -105,7 +105,7 @@ namespace UE::KismetCompiler::CastingUtils
 	 * @param DestinationPin - The destination pin to compare.
 	 * @return A new FConversion containing the cast information.
 	 */
-	KISMETCOMPILER_API FConversion GetFloatingPointConversion(const UEdGraphPin& SourcePin, const UEdGraphPin& DestinationPin);
+	BLUEPRINTGRAPH_API FConversion GetFloatingPointConversion(const UEdGraphPin& SourcePin, const UEdGraphPin& DestinationPin);
 
 } // UE::KismetCompiler::CastingUtils
 

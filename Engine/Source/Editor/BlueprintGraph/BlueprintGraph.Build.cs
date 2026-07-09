@@ -22,10 +22,9 @@ public class BlueprintGraph : ModuleRules
 			}
 		);
 
-		PrivateDependencyModuleNames.AddRange( 
+		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				
-                "KismetCompiler",
+
 				"EditorStyle",
 				"UnrealEd",
 				"DeveloperToolSettings",
@@ -40,8 +39,19 @@ public class BlueprintGraph : ModuleRules
 				"FieldNotification",
 				"TypedElementFramework",
 				"TypedElementRuntime",
+				"HotReload",
+				"Projects",
+				"ScriptDisassembler",
 			}
 		);
+
+		// we only 'need' live coding so that we can clear cached
+		// native visibility information when a live coding event
+		// occurs:
+		if (Target.bWithLiveCoding)
+		{
+			PrivateDependencyModuleNames.Add("LiveCoding");
+		}
 
 		PublicIncludePathModuleNames.AddRange(
 			[
@@ -66,9 +76,5 @@ public class BlueprintGraph : ModuleRules
 				"LevelEditor",
 			]
 		);
-
-		CircularlyReferencedDependentModules.AddRange([
-            "KismetCompiler",
-		]);
 	}
 }

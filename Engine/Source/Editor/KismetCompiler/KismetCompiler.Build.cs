@@ -7,28 +7,19 @@ public class KismetCompiler : ModuleRules
 {
 	public KismetCompiler(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.AddRange([
+		// Thin shim module: the compiler implementation lives in BlueprintGraph. This module
+		// remains so that FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler")
+		// keeps resolving to a live module hosting FKismet2CompilerModule.
+		PublicDependencyModuleNames.AddRange([
 			"BlueprintGraph",
+		]);
+
+		PrivateDependencyModuleNames.AddRange([
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"FieldNotification",
-			"InputCore",
-			"EditorFramework",
-			"UnrealEd",
-			"MovieScene",
 			"MessageLog",
-			"Projects",
-			"HotReload",
-			"ScriptDisassembler",
+			"UnrealEd",
 		]);
-
-		// we only 'need' live coding so that we can clear cached
-		// native visibility information when a live coding event
-		// occurs:
-		if (Target.bWithLiveCoding)
-		{
-			PrivateDependencyModuleNames.Add("LiveCoding");
-		}
 	}
 }

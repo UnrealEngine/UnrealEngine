@@ -34,7 +34,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealNames.h"
 
-#define UE_API KISMETCOMPILER_API
+#define UE_API BLUEPRINTGRAPH_API
 
 class FField;
 class FKismetCompilerContext;
@@ -58,7 +58,7 @@ struct FBPTerminal;
 struct FKismetFunctionContext;
 struct FUserPinInfo;
 
-KISMETCOMPILER_API DECLARE_LOG_CATEGORY_EXTERN(LogK2Compiler, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogK2Compiler, Log, All);
 
 //////////////////////////////////////////////////////////////////////////
 // FKismetCompilerContext

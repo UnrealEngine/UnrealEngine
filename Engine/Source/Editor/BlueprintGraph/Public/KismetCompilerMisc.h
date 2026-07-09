@@ -16,7 +16,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
-#define UE_API KISMETCOMPILER_API
+#define UE_API BLUEPRINTGRAPH_API
 
 class FCompilerResultsLog;
 class FKismetCompilerContext;
@@ -256,9 +256,9 @@ public:
 	FString MakeValidName(const UObject* Net, const FString& Context = TEXT("")) { return MakeValidNameImpl(Net, Context); }
 
 private:
-	KISMETCOMPILER_API static FString MakeBaseName(const UEdGraphNode* Net);
-	KISMETCOMPILER_API static FString MakeBaseName(const UEdGraphPin* Net);
-	KISMETCOMPILER_API static FString MakeBaseName(const UObject* Net);
+	UE_API static FString MakeBaseName(const UEdGraphNode* Net);
+	UE_API static FString MakeBaseName(const UEdGraphPin* Net);
+	UE_API static FString MakeBaseName(const UObject* Net);
 
 	template< typename NetType >
 	FString MakeValidNameImpl(NetType Net, const FString& Context)
