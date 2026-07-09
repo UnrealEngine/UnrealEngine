@@ -159,7 +159,7 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 		FDisplayClusterConfiguratorBlueprintEditor::UnregisterPanelExtensionFactory();
 	}
 
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::GetModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::GetModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	KismetCompilerModule.GetCompilers().Remove(&BlueprintCompiler);
 
 	if (FilesLoadedHandle.IsValid() && FModuleManager::Get().IsModuleLoaded("AssetRegistry"))

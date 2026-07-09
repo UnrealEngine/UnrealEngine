@@ -474,7 +474,7 @@ void FEntityEditorModule::StartupModule()
 
 	FEntityActorDetailsCustomization::Startup();
 
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	KismetCompilerModule.OverrideBPTypeForClass(verse::entity::StaticClass(), UEntityPrefab::StaticClass());
 	KismetCompilerModule.OverrideBPTypeForClass(verse::simulation_entity::StaticClass(), UEntityPrefab::StaticClass());
 

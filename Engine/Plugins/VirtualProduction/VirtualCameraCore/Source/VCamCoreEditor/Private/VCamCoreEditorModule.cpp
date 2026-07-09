@@ -68,7 +68,7 @@ namespace UE::VCamCoreEditor
 		CompilationExtensionManager->Init();
 
 		// Use a custom UBlueprint, so we can get the editor to show editor-only functions in it.
-		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 		KismetCompilerModule.OverrideBPTypeForClass(UEditorOnlyVCamModifier::StaticClass(), UEditorOnlyVCamModifierBlueprint::StaticClass());
 		
 		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FVCamCoreEditorModule::RegisterMultiUserFilters);

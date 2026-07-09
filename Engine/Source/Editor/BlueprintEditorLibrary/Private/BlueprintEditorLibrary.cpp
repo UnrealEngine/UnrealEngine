@@ -1572,7 +1572,7 @@ UBlueprint* UBlueprintEditorLibrary::CreateBlueprintAssetWithParent(const FStrin
 	
 	UClass* BlueprintClass = nullptr;
 	UClass* BlueprintGeneratedClass = nullptr;
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	KismetCompilerModule.GetBlueprintTypesForClass(ParentClass, BlueprintClass, BlueprintGeneratedClass);
 	
 	UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(

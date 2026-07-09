@@ -100,7 +100,7 @@ UObject* UDEPRECATED_LightWeightInstanceFactory::FactoryCreateNew(UClass* Class,
 		UClass* BlueprintClass = nullptr;
 		UClass* BlueprintGeneratedClass = nullptr;
 
-		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 		KismetCompilerModule.GetBlueprintTypesForClass(ParentClass, BlueprintClass, BlueprintGeneratedClass);
 
 		check(GEditorKismetUtilsProvider);

@@ -49,7 +49,7 @@ void FActorModifierCoreEditorModule::UnregisterDetailCustomizations()
 
 void FActorModifierCoreEditorModule::RegisterBlueprintCustomizations()
 {
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	KismetCompilerModule.OverrideBPTypeForClass(UActorModifierCoreBlueprintBase::StaticClass(), UActorModifierCoreBlueprint::StaticClass());
 }
 

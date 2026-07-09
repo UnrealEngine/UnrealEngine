@@ -93,7 +93,7 @@ public:
 
 		// Register widget blueprint compiler we do this no matter what - @todo: can i remove this? we're double registering..
 		IUMGEditorModule& UMGEditorModule = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
-		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 		KismetCompilerModule.GetCompilers().Add(UMGEditorModule.GetRegisteredCompiler());
 		KismetCompilerModule.OverrideBPTypeForClass(AEditorUtilityActor::StaticClass(), UEditorUtilityBlueprint::StaticClass());
 		KismetCompilerModule.OverrideBPTypeForClass(AEditorUtilityCamera::StaticClass(), UEditorUtilityBlueprint::StaticClass());
@@ -205,7 +205,7 @@ public:
 
 		// Unregister widget blueprint compiler we do this no matter what.
 		IUMGEditorModule& UMGEditorModule = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
-		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 		KismetCompilerModule.GetCompilers().Remove(UMGEditorModule.GetRegisteredCompiler());
 
 		FBlutilityLevelEditorExtensions::RemoveHooks();

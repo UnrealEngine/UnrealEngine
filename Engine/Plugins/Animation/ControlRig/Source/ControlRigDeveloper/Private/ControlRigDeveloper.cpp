@@ -37,7 +37,7 @@ void FControlRigDeveloperModule::StartupModule()
 {
 	// Register blueprint compiler
 	FKismetCompilerContext::RegisterCompilerForBP(UControlRigBlueprint::StaticClass(), &FControlRigDeveloperModule::GetControlRigCompiler);
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	KismetCompilerModule.GetCompilers().Add(&ControlRigBlueprintCompiler);
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
@@ -50,7 +50,7 @@ void FControlRigDeveloperModule::StartupModule()
 
 void FControlRigDeveloperModule::ShutdownModule()
 {
-	IKismetCompilerInterface* KismetCompilerModule = FModuleManager::GetModulePtr<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface* KismetCompilerModule = FModuleManager::GetModulePtr<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	if (KismetCompilerModule)
 	{
 		KismetCompilerModule->GetCompilers().Remove(&ControlRigBlueprintCompiler);

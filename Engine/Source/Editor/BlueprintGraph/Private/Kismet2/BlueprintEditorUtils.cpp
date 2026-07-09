@@ -8926,7 +8926,7 @@ static void BuildReparentBlueprintClassViewerOptions( const TArray< UBlueprint* 
 		// Disallow reparenting to any sub-class that has a different blueprint type.
 		// for example, reparenting AActor to AEditorUtilityActor is illegal because AActor uses UBlueprint while
 		// AEditorUtilityActor uses UEditorUtilityBlueprint
-		const IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+		const IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 		if (Blueprint->ParentClass) // ParentClass is rarely null. Allow all children in that case.
 		{
 			KismetCompilerModule.GetSubclassesWithDifferingBlueprintTypes(Blueprint->ParentClass, Filter->DisallowedChildrenOfClasses);

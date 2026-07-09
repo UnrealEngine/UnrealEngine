@@ -28,14 +28,14 @@ void FRigVMDeveloperModule::StartupModule()
 {
 	// Register blueprint compiler
 	FKismetCompilerContext::RegisterCompilerForBP(URigVMBlueprint::StaticClass(), &FRigVMDeveloperModule::GetRigVMCompiler);
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	KismetCompilerModule.GetCompilers().Add(&RigVMBlueprintCompiler);
 	URigVMBuildData::Get()->SetupRigVMGraphFunctionPointers();
 }
 
 void FRigVMDeveloperModule::ShutdownModule()
 {
-	IKismetCompilerInterface* KismetCompilerModule = FModuleManager::GetModulePtr<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface* KismetCompilerModule = FModuleManager::GetModulePtr<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	if (KismetCompilerModule)
 	{
 		KismetCompilerModule->GetCompilers().Remove(&RigVMBlueprintCompiler);

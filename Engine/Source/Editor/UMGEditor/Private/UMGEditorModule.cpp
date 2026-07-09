@@ -115,7 +115,7 @@ public:
 		AddWidgetCustomizationExtender(UIComponentCustomizationExtender.ToSharedRef());
 
 		// Register widget blueprint compiler we do this no matter what.
-		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+		IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 		KismetCompilerModule.GetCompilers().Add(&WidgetBlueprintCompiler);
 		KismetCompilerModule.OverrideBPTypeForClass(UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass());
 
@@ -175,7 +175,7 @@ public:
 		ToolBarExtensibilityManager.Reset();
 		FBlueprintEditorUtils::OnRenameVariableReferencesEvent.RemoveAll(this);
 
-		if (IKismetCompilerInterface* KismetCompilerModule = FModuleManager::GetModulePtr<IKismetCompilerInterface>("KismetCompiler"))
+		if (IKismetCompilerInterface* KismetCompilerModule = FModuleManager::GetModulePtr<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME))
 		{
 			KismetCompilerModule->GetCompilers().Remove(&WidgetBlueprintCompiler);
 		}
