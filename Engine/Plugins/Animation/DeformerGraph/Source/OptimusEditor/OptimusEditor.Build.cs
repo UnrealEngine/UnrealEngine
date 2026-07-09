@@ -31,7 +31,6 @@ namespace UnrealBuildTool.Rules
 					"Persona",
 					"MessageLog",
 					"PropertyEditor",
-					"KismetCompiler",
 					"SourceCodeAccess", 
 					"StructUtilsEditor"
                 }

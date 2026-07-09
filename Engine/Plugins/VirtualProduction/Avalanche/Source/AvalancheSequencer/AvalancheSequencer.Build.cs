@@ -43,7 +43,6 @@ public class AvalancheSequencer : ModuleRules
 				"InputCore",
 				"Json",
 				"JsonUtilities",
-				"KismetCompiler",
 				"LevelSequence",
 				"MediaCompositing",
 				"MediaCompositingEditor",

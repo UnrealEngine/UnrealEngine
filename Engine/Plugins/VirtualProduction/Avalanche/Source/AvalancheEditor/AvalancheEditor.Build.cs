@@ -72,7 +72,6 @@ public class AvalancheEditor : ModuleRules
 				"InputCore",
 				"InteractiveToolsFramework",
 				"Kismet",
-				"KismetCompiler",
 				"Landscape",
 				"LevelEditor",
 				"LevelSequence",

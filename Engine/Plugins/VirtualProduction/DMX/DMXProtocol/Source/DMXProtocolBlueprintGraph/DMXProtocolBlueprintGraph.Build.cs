@@ -24,11 +24,8 @@ public class DMXProtocolBlueprintGraph : ModuleRules
                 "AssetTools",
                 "CoreUObject",
 				"Kismet",
-                "KismetCompiler",
-                "UnrealEd",
-                
+				"UnrealEd",
                 "PropertyEditor",
-                
                 "KismetWidgets",
                 "Engine",
                 "Slate",

@@ -23,7 +23,6 @@ public class CurveExpressionEditor : ModuleRules
 			"CurveExpression",
 			"Engine", 
 			"Kismet",
-			"KismetCompiler",
 			"Slate",
 			"SlateCore",
 			"UnrealEd"

@@ -61,7 +61,6 @@ namespace UnrealBuildTool.Rules
 				"DetailCustomizations",
 				"AppFramework",
 				"Kismet",
-				"KismetCompiler",
 				"EditorInteractiveToolsFramework",
 				"EditorWidgets",
 				"InteractiveToolsFramework",

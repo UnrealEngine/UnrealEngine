@@ -19,7 +19,6 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
-					"KismetCompiler",
 					"LiveLink",
 					"LiveLinkAnimationCore",
 					"LiveLinkInterface",

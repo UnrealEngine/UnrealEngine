@@ -37,7 +37,6 @@ public class UMGEditor : ModuleRules
 				"UnrealEd", // for Asset Editor Subsystem
 				"KismetWidgets",
 				"EditorWidgets",
-				"KismetCompiler",
 				"BlueprintGraph",
 				"GraphEditor",
 				"Kismet",  // for FWorkflowCentricApplication

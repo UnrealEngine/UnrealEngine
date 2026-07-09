@@ -11,13 +11,13 @@ public class RigVMDeveloper : ModuleRules
 
         PublicDependencyModuleNames.AddRange(
             new string[] {
+                "BlueprintGraph",
                 "Core",
                 "CoreUObject",
                 "Engine",
                 "RigVM",
                 "VisualGraphUtils",
-                "KismetCompiler",
-                "Projects",
+				"Projects",
                 "Json",
                 "Scribble",
                 "AssetTools",
@@ -35,7 +35,6 @@ public class RigVMDeveloper : ModuleRules
 					"Slate",
 					"SlateCore",
 					"MessageLog",
-					"BlueprintGraph",
 					"GraphEditor",
 					"ApplicationCore",
                 }

@@ -18,7 +18,6 @@ public class ModelViewViewModelEditor : ModuleRules
 				"CoreUObject",
 				"EditorSubsystem",
 				"FieldNotification",
-				"KismetCompiler",
 				"ModelViewViewModel",
 				"ModelViewViewModelBlueprint",
 				"PropertyPath",

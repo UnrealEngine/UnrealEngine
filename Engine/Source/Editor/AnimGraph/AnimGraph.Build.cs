@@ -34,7 +34,6 @@ public class AnimGraph : ModuleRules
 				"PropertyEditor",
 				"KismetWidgets",
 				"ToolMenus",
-				"KismetCompiler",
 				"Kismet",
 				"EditorWidgets",
 				"ToolWidgets",

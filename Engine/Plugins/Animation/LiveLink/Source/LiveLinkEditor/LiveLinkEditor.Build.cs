@@ -41,7 +41,6 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"EngineAssetDefinitions",
 					"InputCore",
-					"KismetCompiler",
 					"GraphEditor",
 					"LiveLinkComponents",
 					"LiveLinkDevice",

@@ -215,7 +215,6 @@ public class UnrealEd : ModuleRules
 				"LandscapeEditor",
 				"Kismet", // resident from FUnrealEdModule::StartupModule on; bridge + provider bind at DLL static-init
 				"BlueprintGraph", // resident from FUnrealEdModule::StartupModule on; bridge + Kismet2 providers bind at DLL static-init
-				"KismetCompiler",
 				"DetailCustomizations",
 				"ComponentVisualizers",
 				"MainFrame",
@@ -286,7 +285,6 @@ public class UnrealEd : ModuleRules
 				"CollectionManager",
 				"ContentBrowser",
 				"MeshUtilities",
-				"KismetCompiler",
 				"GameplayTasks",
 				"PropertyEditor",
 				"ClassViewer",

@@ -13,18 +13,17 @@ public class RenderGridDeveloper : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"BlueprintGraph",
 				"Blutility",
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"KismetCompiler", 
 			}
 		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"BlueprintGraph",
 				"Engine",
 				"GraphEditor",
 				"RenderGrid",

@@ -18,7 +18,6 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"GameplayTags",
 					"BlueprintGraph",
-					"KismetCompiler",
 					"AnimGraph",
 					"AnimGraphRuntime",
 					"BlendStackEditor",

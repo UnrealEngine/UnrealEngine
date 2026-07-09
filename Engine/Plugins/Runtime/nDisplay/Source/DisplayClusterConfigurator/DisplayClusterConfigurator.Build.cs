@@ -39,7 +39,6 @@ public class DisplayClusterConfigurator : ModuleRules
 				"ImageWrapper",
 				"InputCore",
 				"Kismet",
-				"KismetCompiler",
 				"MainFrame",
 				"MediaAssets",
 				"MediaIOCore",

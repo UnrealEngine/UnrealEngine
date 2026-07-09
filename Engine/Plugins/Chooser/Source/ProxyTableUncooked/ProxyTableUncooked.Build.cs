@@ -18,9 +18,7 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 					"AssetDefinition",
 					"GameplayTags",
-					"BlueprintGraph",
-					"KismetCompiler"
-					// ... add private dependencies that you statically link with here ...
+					"BlueprintGraph",					// ... add private dependencies that you statically link with here ...
 				}
 			);
 		}

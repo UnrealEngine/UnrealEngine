@@ -18,7 +18,6 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"GameplayTasks",
 					"BlueprintGraph",
-					"KismetCompiler",
 					"UnrealEd",
 				}
 			);

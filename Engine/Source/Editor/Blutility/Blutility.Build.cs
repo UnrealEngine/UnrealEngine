@@ -47,7 +47,6 @@ public class Blutility : ModuleRules
                 "JsonUtilities",
 				"UMG",
                 "UMGEditor",
-                "KismetCompiler",
 				"ToolMenus",
 				"ToolWidgets",
 				"RHI",

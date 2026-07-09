@@ -18,7 +18,6 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"ScriptPlugin",
 					"ClassViewer",
-					"KismetCompiler",
 					"Kismet",
 					"BlueprintGraph"
 					// ... add other public dependencies that you statically link with here ...

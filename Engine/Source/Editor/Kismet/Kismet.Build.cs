@@ -50,7 +50,6 @@ public class Kismet : ModuleRules
 				"DeveloperToolSettings",
 				"GraphEditor",
 				"KismetWidgets",
-				"KismetCompiler",
 				"PropertyEditor",
 				"SourceControl",
 				"SharedSettingsWidgets",

@@ -32,8 +32,7 @@ public class DataLinkEdGraph : ModuleRules
                 new string[]
                 {
                     "UnrealEd",
-                    "KismetCompiler",
-                }
+				}
             );
         }
     }

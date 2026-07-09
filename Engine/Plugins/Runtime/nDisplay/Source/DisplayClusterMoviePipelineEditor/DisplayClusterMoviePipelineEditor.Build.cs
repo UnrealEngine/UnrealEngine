@@ -32,7 +32,6 @@ public class DisplayClusterMoviePipelineEditor : ModuleRules
 				"ImageWrapper",
 				"InputCore",
 				"Kismet",
-				"KismetCompiler",
 				"MainFrame",
 				"MediaAssets",
 				"MessageLog",

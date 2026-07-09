@@ -25,7 +25,6 @@ public class ModelViewViewModelBlueprint : ModuleRules
 				"BlueprintGraph",
 				"EnhancedInput",
 				"Kismet",
-				"KismetCompiler",
 				"PropertyEditor",
 				"PropertyPath",
 				"SlateCore",

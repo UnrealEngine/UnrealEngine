@@ -33,7 +33,6 @@ public class GraphEditor : ModuleRules
 				"UnrealEd",
 				"DeveloperToolSettings",
 				"AssetRegistry",
-				"KismetCompiler",
 				"KismetWidgets",
 				"BlueprintGraph",
 				"Documentation",

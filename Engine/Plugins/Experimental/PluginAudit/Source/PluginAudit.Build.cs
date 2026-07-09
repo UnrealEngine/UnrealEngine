@@ -40,7 +40,6 @@ public class PluginAudit : ModuleRules
 				"PropertyEditor",
 				"GraphEditor",
 				"BlueprintGraph",
-				"KismetCompiler",
 				"MessageLog",
 				"LevelEditor",
 				"SandboxFile",

@@ -42,7 +42,6 @@ public class AssetManagerEditor : ModuleRules
 				"PropertyEditor",
 				"GraphEditor",
 				"BlueprintGraph",
-				"KismetCompiler",
 				"LevelEditor",
 				"SandboxFile",
 				"EditorWidgets",

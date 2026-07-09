@@ -702,7 +702,7 @@ UClass* UBlueprintGeneratedClass::GetAuthoritativeClass()
 // module never starts), so mirror UBlueprint::LoadModulesRequiredForCompilation before dereferencing.
 static void EnsureBlueprintCompilationProviderResident()
 {
-	static IModuleInterface* Dummy = FModuleManager::Get().LoadModule(FName("KismetCompiler"));
+	static IModuleInterface* Dummy = FModuleManager::Get().LoadModule(FName("BlueprintGraph"));
 	check(Dummy);
 }
 

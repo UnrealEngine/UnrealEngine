@@ -36,7 +36,6 @@ public class ModelContextProtocolEditor : ModuleRules
 				"BlueprintGraph",
 				"DeveloperSettings",
 				"JsonUtilitiesEditor",
-				"KismetCompiler",
 				"SourceControl",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor"

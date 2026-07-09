@@ -38,7 +38,6 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"EditorStyle",
 					"BlueprintGraph",
-					"KismetCompiler",
 					"GraphEditor",
 					"ContentBrowser",
 					"ContentBrowserData",

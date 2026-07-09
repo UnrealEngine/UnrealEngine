@@ -17,7 +17,6 @@ namespace UnrealBuildTool.Rules
 					"EnhancedInput",
 					"GraphEditor",
                     "InputCore",
-					"KismetCompiler",
 					"PropertyEditor",
                     "Slate",
                     "SlateCore",

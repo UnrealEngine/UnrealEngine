@@ -23,7 +23,6 @@ public class HttpBlueprintGraph : ModuleRules
 				"InputCore",
 				"JsonBlueprintUtilities",
 				"Kismet",
-				"KismetCompiler",
 				"KismetWidgets",
 				"Slate",
 				"SlateCore", 

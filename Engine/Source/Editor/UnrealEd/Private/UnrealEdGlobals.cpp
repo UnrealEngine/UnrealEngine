@@ -435,11 +435,6 @@ public:
 		// unguarded during Blueprint serialization, so the DLL must be resident before any Blueprint
 		// asset can load.
 		FModuleManager::Get().LoadModule(TEXT("BlueprintGraph"));
-
-		// UnrealEd does not link Kismet: IBlueprintEditorBridge and the Engine blueprint-compilation
-		// provider bind during Kismet DLL static-init. KismetCompiler links Kismet, so loading it makes
-		// the DLL resident for the whole editor/commandlet session without running Kismet's StartupModule.
-		FModuleManager::Get().LoadModule(TEXT("KismetCompiler"));
 	}
 };
 

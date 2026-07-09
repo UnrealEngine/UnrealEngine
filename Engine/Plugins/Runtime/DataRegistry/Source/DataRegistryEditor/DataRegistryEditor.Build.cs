@@ -26,7 +26,6 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",					
 					"BlueprintGraph",
 					"Kismet",
-					"KismetCompiler",
 					"GraphEditor",
 					"UnrealEd",
 					"WorkspaceMenuStructure",

@@ -45,7 +45,6 @@ public class LevelSequenceEditor : ModuleRules
 				"Engine",
                 "InputCore",
                 "Kismet",
-                "KismetCompiler",
 				"LevelEditor",
 				"MovieScene",
                 "MovieSceneTools",

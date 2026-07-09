@@ -13,7 +13,6 @@ public class GameplayMessagesEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"KismetCompiler",
 				"PropertyEditor",
 				"GameplayMessages",
 				"GameplayTagsEditor",

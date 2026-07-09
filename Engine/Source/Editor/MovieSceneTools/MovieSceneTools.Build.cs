@@ -52,7 +52,6 @@ public class MovieSceneTools : ModuleRules
 				"MovieSceneTracks",
 				"BlueprintGraph",
 				"Kismet",
-				"KismetCompiler",
                 "GraphEditor",
                 "ContentBrowser",
 				"Slate",

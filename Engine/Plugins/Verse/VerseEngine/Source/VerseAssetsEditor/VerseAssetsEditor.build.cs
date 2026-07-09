@@ -22,7 +22,6 @@ public class VerseAssetsEditor : ModuleRules
 				"EnhancedInput",
 				"EditorWidgets",
 				"Kismet",
-				"KismetCompiler",
 				"KismetWidgets",
 				"InputCore",
 				"LocalizableMessage",

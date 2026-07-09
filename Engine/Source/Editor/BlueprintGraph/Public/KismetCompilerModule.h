@@ -18,7 +18,8 @@ class UUserDefinedEnum;
 class UUserDefinedStruct;
 struct FKismetCompilerOptions;
 
-#define KISMET_COMPILER_MODULENAME "KismetCompiler"
+// The blueprint compiler implementation now lives in the BlueprintGraph module; macro name kept for existing call sites.
+#define KISMET_COMPILER_MODULENAME "BlueprintGraph"
 
 //////////////////////////////////////////////////////////////////////////
 // IKismetCompilerInterface

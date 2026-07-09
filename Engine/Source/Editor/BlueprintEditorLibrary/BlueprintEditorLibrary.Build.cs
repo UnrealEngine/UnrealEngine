@@ -24,7 +24,6 @@ public class BlueprintEditorLibrary : ModuleRules
 				"Engine",
 				"Json",
 				"JsonUtilities",
-				"KismetCompiler",
 				"UnrealEd",
 			}
 		);

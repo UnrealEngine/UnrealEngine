@@ -31,7 +31,6 @@ namespace UnrealBuildTool.Rules
 					"GraphEditor",
 					"GameplayTags",
 					"GameplayTagsEditor",
-					"KismetCompiler",
 					"BlendStack",
 					"TraceAnalysis",
 					"TraceLog",

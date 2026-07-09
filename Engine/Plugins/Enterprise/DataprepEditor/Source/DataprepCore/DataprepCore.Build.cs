@@ -24,7 +24,6 @@ namespace UnrealBuildTool.Rules
 					"InterchangeCore",
 					"InterchangeEngine",
 					"InterchangeFactoryNodes",
-					"KismetCompiler",
 					"LevelSequence",
 					"MeshDescription",
 					"MessageLog",

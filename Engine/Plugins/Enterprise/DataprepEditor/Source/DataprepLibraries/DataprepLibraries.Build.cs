@@ -21,7 +21,6 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"GraphEditor",
 					"InputCore",
-					"KismetCompiler",
 					"LevelSequence",
 					"MeshDescription",
 					"Slate",

@@ -23,7 +23,6 @@ namespace UnrealBuildTool.Rules
                     "Engine",
                     "GraphEditor",
                     "InputCore",
-					"KismetCompiler",
 					"PropertyEditor",
                     "SharedSettingsWidgets",
                     "Slate",

@@ -24,8 +24,7 @@ public class SceneStateEventGraph : ModuleRules
             PrivateDependencyModuleNames.AddRange(
                 new string[]
                 {
-                    "KismetCompiler",
-                    "UnrealEd",
+					"UnrealEd",
                 });
         }
     }

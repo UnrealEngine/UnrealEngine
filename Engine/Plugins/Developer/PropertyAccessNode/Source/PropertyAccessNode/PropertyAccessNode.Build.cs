@@ -19,7 +19,6 @@ public class PropertyAccessNode : ModuleRules
 				"SlateCore",
 				"InputCore",
 				"KismetWidgets",
-				"KismetCompiler",
 				"PropertyAccessEditor",
 				"AnimGraph",
 			}

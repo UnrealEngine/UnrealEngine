@@ -31,7 +31,6 @@ public class SubsonicEditor : ModuleRules
 				"Engine",
 				"GraphEditor",
 				"InputCore",
-				"KismetCompiler",
 				"MetasoundEditor",
 				"MetasoundFrontend",
 				"MetasoundGraphCore",

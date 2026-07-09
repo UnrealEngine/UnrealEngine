@@ -22,7 +22,6 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"BlueprintGraph",
 					"Kismet",
-					"KismetCompiler",
 					"SlateCore",
 					"UnrealEd",
 				}

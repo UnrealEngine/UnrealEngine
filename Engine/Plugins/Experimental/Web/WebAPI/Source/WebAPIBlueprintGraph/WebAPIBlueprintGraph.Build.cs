@@ -32,7 +32,6 @@ public class WebAPIBlueprintGraph : ModuleRules
 					"EditorStyle",
 					"GraphEditor",
 					"Kismet",
-					"KismetCompiler",
 					"KismetWidgets",
 					"Projects",
 					"PropertyEditor",

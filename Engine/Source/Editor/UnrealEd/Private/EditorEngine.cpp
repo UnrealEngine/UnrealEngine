@@ -1531,7 +1531,6 @@ void UEditorEngine::LoadDefaultEditorModules()
 			TEXT("ContentBrowser"),
 			TEXT("AssetTools"),
 			TEXT("GraphEditor"),
-			TEXT("KismetCompiler"),
 			TEXT("Kismet"),
 			TEXT("Persona"),
 			TEXT("AnimationBlueprintEditor"),

@@ -23,9 +23,7 @@ public class DMXPixelMappingBlueprintGraph : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
-				"KismetCompiler",
 				"BlueprintGraph",
-				
 				"Engine",
 				"Slate",
 				"SlateCore",

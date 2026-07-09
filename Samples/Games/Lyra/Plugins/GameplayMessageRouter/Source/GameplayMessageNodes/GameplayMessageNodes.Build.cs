@@ -14,7 +14,6 @@ public class GameplayMessageNodes : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"KismetCompiler",
 				"PropertyEditor",
 				"GameplayMessageRuntime",
 				"UnrealEd"

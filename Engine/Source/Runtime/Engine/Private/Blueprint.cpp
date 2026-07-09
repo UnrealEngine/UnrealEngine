@@ -2409,7 +2409,7 @@ void UBlueprint::GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSav
 #if WITH_EDITORONLY_DATA
 void UBlueprint::LoadModulesRequiredForCompilation()
 {
-	static const FName KismetCompilerModuleName("KismetCompiler");
+	static const FName KismetCompilerModuleName("BlueprintGraph");
 	static const FName MovieSceneToolsModuleName("MovieSceneTools");
 
 	FModuleManager::Get().LoadModule(KismetCompilerModuleName);

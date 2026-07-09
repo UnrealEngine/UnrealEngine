@@ -16,7 +16,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCompileAllBlueprintsCommandlet, Log, All);
 
-#define KISMET_COMPILER_MODULENAME "KismetCompiler"
+#define KISMET_COMPILER_MODULENAME "BlueprintGraph"
 
 UCompileAllBlueprintsCommandlet::UCompileAllBlueprintsCommandlet(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)

@@ -30,7 +30,6 @@ namespace UnrealBuildTool.Rules
 					"GraphEditor",
 					"InputCore",
 					"Kismet",
-					"KismetCompiler",
 					"KismetWidgets",
 					"Landscape",
 					"MainFrame",

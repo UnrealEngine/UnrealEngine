@@ -39,7 +39,6 @@ public class DataValidation : ModuleRules
 				"GraphEditor",
 				"LevelEditor",
 				"BlueprintGraph",
-				"KismetCompiler",
 				"SandboxFile",
 				"Blutility",
 				"ToolMenus",

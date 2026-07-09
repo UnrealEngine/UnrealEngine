@@ -22,7 +22,6 @@ public class JsonBlueprintGraph : ModuleRules
 				"Json",
 				"JsonBlueprintUtilities",
 				"Kismet",
-				"KismetCompiler",
 				"KismetWidgets",
 				"Slate",
 				"SlateCore",
