@@ -14,6 +14,14 @@ class STabDrawer;
 struct FTabId;
 enum class ESidebarLocation : uint8;
 
+class STabSidebar;
+
+template <>
+struct TWidgetTypeTraits<STabSidebar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A Sidebar is a widget that contains STabDrawers which can be opened and closed from the drawer to allow temporary access to the tab
  * A drawer is automatically dismissed when it or any of its children loses focus
@@ -151,12 +159,12 @@ private:
 	TSharedPtr<SVerticalBox> TabBox;
 	TArray<TPair<TSharedRef<SDockTab>, TSharedRef<STabDrawerButton>>> Tabs;
 	TSharedPtr<FActiveTimerHandle> OpenPendingDrawerTimerHandle;
-	ESidebarLocation Location;
 	TSharedPtr<SOverlay> DrawersOverlay;
 	/** Generally speaking one drawer is only ever open at once but we animate any previous drawer closing so there could be more than one while an animation is playing */
 	TArray<TSharedRef<STabDrawer>> OpenedDrawers;
 	/** Any pending drawer tab to open */
 	TWeakPtr<SDockTab> PendingTabToOpen;
+	ESidebarLocation Location;
 	/** Whether to animate the pending tab open */
 	bool bAnimatePendingTabOpen = false;
 }; 

@@ -11,6 +11,14 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SDockingCross;
+
+template <>
+struct TWidgetTypeTraits<SDockingCross>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Targets used by docking code. When re-arranging layout, hovering over targets
  * gives the user a preview of what will happen if they drop on that target.

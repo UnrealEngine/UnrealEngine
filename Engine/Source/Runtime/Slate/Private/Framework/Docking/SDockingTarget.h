@@ -8,6 +8,14 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Framework/Docking/SDockingNode.h"
 
+class SDockingTarget;
+
+template <>
+struct TWidgetTypeTraits<SDockingTarget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Targets used by docking code. When re-arranging layout, hovering over targets
  * gives the user a preview of what will happen if they drop on that target.

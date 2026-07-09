@@ -7,6 +7,14 @@
 
 #include "Templates/SharedPointer.h"
 
+namespace UE::Slate::Private { class STabPanelDrawer; }
+
+template <>
+struct TWidgetTypeTraits<UE::Slate::Private::STabPanelDrawer>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 namespace UE::Slate::Private
 {
 

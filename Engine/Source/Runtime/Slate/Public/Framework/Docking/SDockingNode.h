@@ -11,6 +11,14 @@
 class SDockingArea;
 class SDockingSplitter;
 
+class SDockingNode;
+
+template <>
+struct TWidgetTypeTraits<SDockingNode>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A node in the Docking/Tabbing hierarchy.
  * Any SDockingNode can be either a stack of tabs or a splitter.

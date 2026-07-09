@@ -14,6 +14,14 @@ class SDockingArea;
 
 struct FFocusEvent;
 
+namespace UE::Slate::Private { class SPanelDrawerArea; }
+
+template <>
+struct TWidgetTypeTraits<UE::Slate::Private::SPanelDrawerArea>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 namespace UE::Slate::Private
 {
 

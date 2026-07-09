@@ -9,6 +9,14 @@
 
 class SDockingTabStack;
 
+class SDockingSplitter;
+
+template <>
+struct TWidgetTypeTraits<SDockingSplitter>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Dynamic N-way splitter that provides the resizing functionality in the docking framework. */
 class SDockingSplitter : public SDockingNode
 {

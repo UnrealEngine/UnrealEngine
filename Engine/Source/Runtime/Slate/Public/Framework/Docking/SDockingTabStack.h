@@ -41,6 +41,14 @@ struct FDockingStackOptionalContent
 };
 
 
+class SDockingTabStack;
+
+template <>
+struct TWidgetTypeTraits<SDockingTabStack>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A node in the Docking/Tabbing hierarchy.
  * A DockTabStack shows a row of tabs and the content of one selected tab.

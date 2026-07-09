@@ -27,6 +27,14 @@ struct FSidebarTabLists
 	TArray<TSharedRef<SDockTab>> RightSidebarTabs;
 };
 
+class SDockingArea;
+
+template <>
+struct TWidgetTypeTraits<SDockingArea>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Represents the root node in a hierarchy of DockNodes.
  */
@@ -251,11 +259,11 @@ private:
 	 */
 	SOverlay::FOverlaySlot* WindowControlsArea;
 
-	/** True if this docking area should close the parent window when the last tab in this docking area goes away */
-	bool bManageParentWindow;
-
 	/** The tab manager that controls this DockArea */
 	TWeakPtr<FTabManager> MyTabManager;
+
+	/** True if this docking area should close the parent window when the last tab in this docking area goes away */
+	bool bManageParentWindow;
 
 	/** The overlay is visible when the user is dragging a tab over the dock area */
 	bool bIsOverlayVisible;
