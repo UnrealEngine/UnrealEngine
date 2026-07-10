@@ -9,6 +9,14 @@
 #include "Framework/SlateDelegates.h"
 #include "Widgets/Layout/SBorder.h"
 
+class SExpandableButton;
+
+template <>
+struct TWidgetTypeTraits<SExpandableButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A button that can either be collapsed or expanded, containing different content in each state.
  */

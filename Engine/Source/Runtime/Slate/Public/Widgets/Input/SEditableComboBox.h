@@ -29,6 +29,15 @@
 DECLARE_DELEGATE_RetVal(FString, FOnGetEditableComboBoxText)
 
 
+template<typename OptionType>
+class SEditableComboBox;
+
+template<typename OptionType>
+struct TWidgetTypeTraits<SEditableComboBox<OptionType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements an editable combo box.
  */

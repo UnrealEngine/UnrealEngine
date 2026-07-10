@@ -19,6 +19,15 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SComboButton.h"
 
+template<typename NumericType>
+class SNumericDropDown;
+
+template<typename NumericType>
+struct TWidgetTypeTraits<SNumericDropDown<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A widget which allows the user to enter a digit or choose a number from a drop down menu. */
 template<typename NumericType>
 class SNumericDropDown : public SCompoundWidget
@@ -137,7 +146,7 @@ public:
 						.RevertTextOnEscape(true)
 						.SelectAllTextWhenFocused(true)
 						.Text( this, &SNumericDropDown<NumericType>::GetValueText )
-						.OnTextCommitted( this, &SNumericDropDown<NumericType>::ValueTextComitted )
+						.OnTextCommitted( this, &SNumericDropDown<NumericType>::ValueTextCommitted )
 					]
 				]
 			]
@@ -167,7 +176,7 @@ private:
 		return FText::AsNumber( Value.Get() );
 	}
 
-	void ValueTextComitted( const FText& InNewText, ETextCommit::Type InTextCommit )
+	void ValueTextCommitted( const FText& InNewText, ETextCommit::Type InTextCommit )
 	{
 		if ( InNewText.IsNumeric() )
 		{

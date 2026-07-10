@@ -16,6 +16,14 @@ enum class ETextShapingMethod : uint8;
 
 #if WITH_FANCY_TEXT
 
+class SRichTextHyperlink;
+
+template <>
+struct TWidgetTypeTraits<SRichTextHyperlink>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SRichTextHyperlink : public SHyperlink
 {
 public:
