@@ -248,7 +248,12 @@ namespace uba
 				if (pair.second.memoryHandle.IsValid())
 					m_session.m_sharedMemory.CloseHandle(m_session.m_logger, pair.second.memoryHandle, pair.second.name.c_str());
 			for (auto& pair : m_shared.activeFiles)
-				m_session.m_logger.Warning(TC("Process %s still has active file %s that was never closed (refcount %u)"), m_startInfo.GetDescription(), pair.second.name.c_str(), pair.second.refCount);
+			{
+				if (!m_cancelled && m_gotExitMessage && m_exitCode == 0)
+					m_session.m_logger.Warning(TC("Process %s still has active file %s that was never closed (refcount %u)"), m_startInfo.GetDescription(), pair.second.name.c_str(), pair.second.refCount);
+				else
+					DeleteFileW(pair.second.name.c_str());
+			}
 			delete &m_shared;
 		}
 	}
@@ -3366,11 +3371,31 @@ namespace uba
 		for (auto& child : m_childProcesses)
 			((ProcessImpl*)child.m_process)->m_waitForParent.Set();
 
+		#if !PLATFORM_WINDOWS
+		bool parentDiedAbnormally = !m_gotExitMessage && !IsCancelled();
+		#endif
+
 		for (auto& child : m_childProcesses)
 		{
 			auto& childProcess = *(ProcessImpl*)child.m_process;
+			#if !PLATFORM_WINDOWS
+			bool triedRecovery = false;
+			#endif
 			while (!childProcess.m_messageThreadDone.IsSet(10000))
 			{
+				#if !PLATFORM_WINDOWS
+				bool childAlive = childProcess.m_nativeProcessId && ::kill((pid_t)childProcess.m_nativeProcessId, 0) == 0;
+				if ((!childAlive || parentDiedAbnormally) && !triedRecovery)
+				{
+					triedRecovery = true;
+					m_session.m_logger.Info(TC("Process %u (%s) child %u (%s) orphaned by abnormal parent exit; cancelling and reaping its subtree"), m_id, m_startInfo.GetDescription(), childProcess.m_id, childProcess.m_startInfo.GetDescription());
+					child.Cancel();
+					if (childProcess.m_nativeProcessId)
+						CancelProcessTree((int)childProcess.m_nativeProcessId);
+					continue;
+				}
+				#endif
+
 				m_session.m_logger.Error(TC("Process %u (pid %i) timed out waiting for its child process %u (pid %i) to finish (%s), INVESTIGATE WHAT IS STUCK!!!"), m_id, m_nativeProcessId, childProcess.m_id, childProcess.m_nativeProcessId, m_startInfo.GetDescription());
 				#if !UBA_DEBUG
 				UBA_SHIPPING_ASSERTF(false, TC("Have to hard exit, this might crash the build if not"));
