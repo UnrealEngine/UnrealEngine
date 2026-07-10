@@ -15,6 +15,14 @@
 #include "Framework/SlateDelegates.h"
 #include "Widgets/Input/SComboBox.h"
 
+class STextComboBox;
+
+template <>
+struct TWidgetTypeTraits<STextComboBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A combo box that shows text content.
  */

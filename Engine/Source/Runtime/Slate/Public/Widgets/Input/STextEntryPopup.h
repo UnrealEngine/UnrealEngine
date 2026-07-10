@@ -9,6 +9,14 @@
 
 class SVerticalBox;
 
+class STextEntryPopup;
+
+template <>
+struct TWidgetTypeTraits<STextEntryPopup>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Simple text entry popup, usually used within a MenuStack */
 class STextEntryPopup : public SCompoundWidget
 {

@@ -13,6 +13,14 @@ class SButton;
 
 DECLARE_DELEGATE_OneParam( FOnTextChosen, const FString& );
 
+class STextComboPopup;
+
+template <>
+struct TWidgetTypeTraits<STextComboPopup>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Simple box containing a combobox of strings to pick from, usually used within a MenuStack */
 class STextComboPopup : public SCompoundWidget
 {

@@ -16,6 +16,14 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SSlider;
+
+template <>
+struct TWidgetTypeTraits<SSlider>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A Slate slider control is a linear scale and draggable handle.
  */

@@ -9,6 +9,14 @@
 
 class FActiveTimerHandle;
 
+class SSubMenuHandler;
+
+template <>
+struct TWidgetTypeTraits<SSubMenuHandler>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Wrapper for any widget that is used in a table view that wants to handle sub-menus with the same functionality as a normal multibox menu
  */

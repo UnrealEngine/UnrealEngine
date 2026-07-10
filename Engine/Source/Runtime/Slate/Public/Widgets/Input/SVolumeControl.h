@@ -14,6 +14,14 @@
 
 class SSlider;
 
+class SVolumeControl;
+
+template <>
+struct TWidgetTypeTraits<SVolumeControl>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A Slate VolumeControl is a mute icon/button and volume slider.
  */
