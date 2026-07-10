@@ -27,6 +27,14 @@
 /////////////////////////////////////////////////
 // SNotificationExtendable
 
+class SNotificationExtendable;
+
+template <>
+struct TWidgetTypeTraits<SNotificationExtendable>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Contains the standard functionality for a notification to inherit from*/
 class SNotificationExtendable : public SNotificationItem
 {
@@ -360,6 +368,14 @@ protected:
 
 /////////////////////////////////////////////////
 // SNotificationItemImpl
+
+class SNotificationItemImpl;
+
+template <>
+struct TWidgetTypeTraits<SNotificationItemImpl>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /** A single line in the event message list with additional buttons*/
 class SNotificationItemImpl : public SNotificationExtendable
@@ -730,6 +746,14 @@ protected:
 
 /////////////////////////////////////////////////
 // SNotificationItemExternalImpl
+
+class SNotificationItemExternalImpl;
+
+template <>
+struct TWidgetTypeTraits<SNotificationItemExternalImpl>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /** A single line in the event message list with the actual content provided by the client */
 class SNotificationItemExternalImpl : public SNotificationItemImpl

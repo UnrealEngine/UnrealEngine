@@ -6,6 +6,14 @@
 
 struct FSlateBrush;
 
+class SNotificationBackground;
+
+template <>
+struct TWidgetTypeTraits<SNotificationBackground>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SNotificationBackground : public SBorder
 {
 public:

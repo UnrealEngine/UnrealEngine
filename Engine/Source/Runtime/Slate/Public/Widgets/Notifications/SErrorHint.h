@@ -11,6 +11,14 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Notifications/SErrorText.h"
 
+class SErrorHint;
+
+template <>
+struct TWidgetTypeTraits<SErrorHint>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SErrorHint
 	: public SCompoundWidget
 	, public IErrorReportingWidget

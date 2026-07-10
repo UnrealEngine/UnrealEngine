@@ -15,6 +15,14 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SCanvas;
+
+template <>
+struct TWidgetTypeTraits<SCanvas>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Canvas is a layout widget that allows you to arbitrary position and size child widgets in a relative coordinate space
  */

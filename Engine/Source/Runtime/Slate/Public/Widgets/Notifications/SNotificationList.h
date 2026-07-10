@@ -16,6 +16,14 @@ class INotificationWidget;
 class SVerticalBox;
 class SWindow;
 
+class SNotificationItem;
+
+template <>
+struct TWidgetTypeTraits<SNotificationItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Interface class for an item in the event message list.
  * Real implementation is found in SEventMessageItemImpl
@@ -258,6 +266,14 @@ struct FNotificationInfo
 	bool bAllowThrottleWhenFrameRateIsLow;
 };
 
+
+class SNotificationList;
+
+template <>
+struct TWidgetTypeTraits<SNotificationList>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * A list of non-intrusive messages about the status of currently active work.

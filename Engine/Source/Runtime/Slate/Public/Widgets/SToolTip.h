@@ -13,6 +13,14 @@
 #include "Styling/CoreStyle.h"
 #include "Widgets/IToolTip.h"
 
+class SToolTip;
+
+template <>
+struct TWidgetTypeTraits<SToolTip>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Slate tool tip widget
  */
