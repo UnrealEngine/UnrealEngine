@@ -1645,8 +1645,12 @@ namespace uba
 		ProcessHandle h = GetProcess(file.processId);
 		if (!h.IsValid())
 		{
-			m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message for %s"), file.processId, file.destination.c_str());
+			// Race lost: OnRaceLost tore the process down while its agent kept streaming files. Discard the file (winner owns the outputs) and ack, rather than returning false and disconnecting the helper.
 			success = false;
+			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lostLock);
+			if (m_raceLostProcessIds.find(file.processId) != m_raceLostProcessIds.end())
+				return true;
+			m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message for %s"), file.processId, file.destination.c_str());
 			return false;
 		}
 
@@ -2057,6 +2061,9 @@ namespace uba
 		ProcessHandle h = ProcessRemoved(processId);
 		if (!h.m_process)
 		{
+			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lostLock);
+			if (m_raceLostProcessIds.erase(processId))
+				return true;
 			m_logger.Info(TC("Client finished process with id %u that is not found on server"), processId);
 			return false;
 		}
@@ -2164,6 +2171,10 @@ namespace uba
 		RemoteProcess* process = (RemoteProcess*)h.m_process;
 		if (!process)
 		{
+			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lostLock);
+			if (m_raceLostProcessIds.erase(processId)) // If this is a race-lost process being killed/returned by the client, ack quietly and drop the id.
+				return true;
+			lostLock.Leave();
 			m_logger.Warning(TC("Client %s returned process %u that is not found on server (%s)"), GuidToString(connectionInfo.GetUid()).str, processId, reason.data);
 			return true;
 		}
@@ -2683,14 +2694,43 @@ namespace uba
 
 	void SessionServer::OnRaceLost(RemoteProcess& process)
 	{
-		// We want to tell client to remove this process
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
-		if (process.m_sessionId == 0) // Was disconnected
+
+		// If the process is no longer the active remote (disconnected and re-queued, returned, or already finished) we must not tear it down here - that other path owns it (and may have re-queued it for another helper). Leaving it alone guarantees the edge is never lost.
+		if (!m_activeRemoteProcesses.erase(&process))
 			return;
+
+		u32 processId = process.m_processId;
 		u32 sessionIndex = process.m_sessionId - 1;
 		UBA_ASSERT(sessionIndex < m_clientSessions.size());
 		ClientSession& session = *m_clientSessions[sessionIndex];
-		session.processesLostRace.push_back(process.GetId());
+
+		session.processesLostRace.push_back(processId);
+
+		--session.usedSlotCount;
+		if (session.enabled)
+			++m_availableRemoteSlotCount;
+
+		m_raceLostProcessIds.insert(processId);
+
+		SCOPED_FUTEX(m_processesLock, lock);
+		m_processes.erase(processId);
+		lock.Leave();
+
+		process.m_clientId = ~0u;
+		process.m_sessionId = 0;
+		process.m_server = nullptr;
+
+		m_trace.ProcessReturned(processId, TCV("race lost"));
+
+		Vector<ReceivedFile> receivedFiles;
+		SCOPED_FUTEX(process.m_receivedFilesLock, filesLock);
+		receivedFiles = std::move(process.m_receivedFiles);
+		filesLock.Leave();
+
+		queueLock.Leave();
+
+		ReleaseReceivedFiles(receivedFiles);
 	}
 
 	ProcessHandle SessionServer::ProcessRemoved(u32 processId)

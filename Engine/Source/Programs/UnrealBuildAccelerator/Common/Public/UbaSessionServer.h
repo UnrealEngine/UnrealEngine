@@ -163,6 +163,7 @@ namespace uba
 		CriticalSection m_remoteProcessAndSessionLock; // Can be re-entrant.
 		List<ProcessHandle> m_queuedRemoteProcesses;
 		UnorderedSet<ProcessHandle> m_activeRemoteProcesses;
+		UnorderedSet<u32> m_raceLostProcessIds;
 		u32 m_finishedRemoteProcessCount = 0;
 		u32 m_returnedRemoteProcessCount = 0;
 		u32 m_availableRemoteSlotCount = 0;
