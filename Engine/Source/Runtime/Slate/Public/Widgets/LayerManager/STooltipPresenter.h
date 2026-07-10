@@ -11,6 +11,14 @@
 
 class FArrangedChildren;
 
+class STooltipPresenter;
+
+template <>
+struct TWidgetTypeTraits<STooltipPresenter>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Presents its content at the cursor's position. Tooltip avoids widget edges. */
 class STooltipPresenter : public SPanel
 {

@@ -20,6 +20,23 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 
+class SBreadcrumbTrailBase;
+
+template <typename ItemType>
+class SBreadcrumbTrail;
+
+template <>
+struct TWidgetTypeTraits<SBreadcrumbTrailBase>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template <typename ItemType>
+struct TWidgetTypeTraits<SBreadcrumbTrail<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 // Base class for breadcrumb trail holding methods which are not dependent on the crumb data type.
 class SBreadcrumbTrailBase : public SCompoundWidget
 {

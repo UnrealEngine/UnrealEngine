@@ -10,6 +10,14 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SComplexGradient;
+
+template <>
+struct TWidgetTypeTraits<SComplexGradient>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements a Slate widget that renders a color gradient consisting of multiple stops.
  */

@@ -10,6 +10,14 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SSimpleGradient;
+
+template <>
+struct TWidgetTypeTraits<SSimpleGradient>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements a Slate widget that renders a simple color gradient.
  */

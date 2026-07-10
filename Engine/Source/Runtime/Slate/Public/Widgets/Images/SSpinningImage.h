@@ -12,6 +12,14 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SSpinningImage;
+
+template <>
+struct TWidgetTypeTraits<SSpinningImage>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A widget that displays a spinning image.*/
 class SSpinningImage : public SImage
 {
