@@ -1318,9 +1318,10 @@ namespace uba
 			}, TC("UbaScheRemFin"));
 	}
 
-	u32 Scheduler::PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, ProcessLink*& outSkipFirstDependent)
+	u32 Scheduler::PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent)
 	{
 		outShouldSleep = false;
+		outMemoryBlocked = false;
 		outSkipFirstDependent = nullptr;
 
 		u32 skipEntry = PopFromQueue(m_readyToSkip);
@@ -1391,8 +1392,6 @@ namespace uba
 						if (entry->info->weight > weightLeft)
 							return false;
 
-						UpdatePredictedMemoryUsage(*entry->info);
-
 						u64 predictedMemoryUsage = entry->info->predictedMemoryUsage;
 						if (IsWindows && m_memWatchdog && entry->info->memoryGroupId)
 						{
@@ -1459,12 +1458,12 @@ namespace uba
 			return ~0u;
 		}
 
-		bool memoryBlocked = false;
-		u32 entry = getEntry(maxWeight - activeWeight, applyThrottle, memoryBlocked);
+		u32 entry = getEntry(maxWeight - activeWeight, applyThrottle, outMemoryBlocked);
 
 		// Update the spawn-delay throttle once, after all queues were considered. We only delay if a candidate could have
 		// run but was held back by memory, and we didn't end up picking anything else.
-		SetMemDelaySpawning(entry == ~0u && memoryBlocked);
+		outMemoryBlocked = entry == ~0u && outMemoryBlocked;
+		SetMemDelaySpawning(outMemoryBlocked);
 
 		if (entry != ~0u)
 			m_activeLocalProcessWeight += m_processEntries[entry].info->weight;
@@ -1715,8 +1714,9 @@ namespace uba
 					m_hadMatchingSystemRequest = true;
 			}
 			bool shouldSleep;
+			bool memoryBlocked;
 			ProcessLink* skipFirstDependent = nullptr;
-			u32 indexToRun = PopProcessNoLock(isLocal, isCrossArchitecture, isCrossPlatform, prevStatus, false, shouldSleep, skipFirstDependent);
+			u32 indexToRun = PopProcessNoLock(isLocal, isCrossArchitecture, isCrossPlatform, prevStatus, false, shouldSleep, memoryBlocked, skipFirstDependent);
 			if (indexToRun == ~0u)
 			{
 				lock.Leave();
@@ -1726,6 +1726,10 @@ namespace uba
 
 				if (!isLocal)
 					return false;
+
+				if (memoryBlocked) // Ready processes exist but are memory-throttled. Racing a remote process costs the same memory as running one of them, so starting a race here would starve the actual queue.
+					return false;
+
 				return RaceRemoteProcess();
 			}
 
@@ -1771,7 +1775,10 @@ namespace uba
 			}
 
 			if (isLocal)
+			{
+				UpdatePredictedMemoryUsage(*info); // Outside m_processEntriesLock — the callback can be expensive
 				LocalProcessStart(*info);
+			}
 
 			auto exitInfo = new ExitProcessInfo();
 			exitInfo->scheduler = this;
@@ -1912,10 +1919,11 @@ namespace uba
 		while (true)
 		{
 			bool shouldSleep;
+			bool memoryBlocked;
 			RunStatus prevStatus;
 			ProcessLink* skipFirstDependent = nullptr;
 			SCOPED_FUTEX(m_processEntriesLock, lock);
-			u32 indexToRun = PopProcessNoLock(isLocal, false, false, prevStatus, forReuse, shouldSleep, skipFirstDependent);
+			u32 indexToRun = PopProcessNoLock(isLocal, false, false, prevStatus, forReuse, shouldSleep, memoryBlocked, skipFirstDependent);
 			if (indexToRun == ~0u)
 			{
 				u64 usedTimeMs = TimeToMs(GetTime() - startTime);
