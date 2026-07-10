@@ -3666,15 +3666,15 @@ bool FSolarisEditorModule::CheckVSCodePrerequisitesAndPrompt(FString& OutVSCodeI
 			}
 		}
 
-		bool bSkeinExtensionInstalled = false;
+		bool bLoreExtensionInstalled = false;
 		{
-			// (re-)install Skein extension
-			FString SkeinExtensionVsixPath = FPaths::Combine(Info.VSCodeInstallerDir, TEXT("URC.vsix"));
+			// (re-)install Lore extension
+			FString LoreExtensionVsixPath = FPaths::Combine(Info.VSCodeInstallerDir, TEXT("URC.vsix"));
 			int32 ReturnCode = -1;
 			FString StdOut, StdErr;
-			bSkeinExtensionInstalled = FPlatformProcess::ExecProcess(*OutVSCodeInstalledPath, *FString::Format(TEXT("--force --install-extension \"{0}\""), { SkeinExtensionVsixPath }), &ReturnCode, &StdOut, &StdErr);
+			bLoreExtensionInstalled = FPlatformProcess::ExecProcess(*OutVSCodeInstalledPath, *FString::Format(TEXT("--force --install-extension \"{0}\""), { LoreExtensionVsixPath }), &ReturnCode, &StdOut, &StdErr);
 
-			if (!bSkeinExtensionInstalled)
+			if (!bLoreExtensionInstalled)
 			{
 				UE_LOGF(LogSolarisEditor, Warning, "ExecProcess returns %d for URC.vsix install", ReturnCode);
 				UE_LOGF(LogSolarisEditor, Warning, "  StdOut: %ls", *StdOut);
@@ -3682,7 +3682,7 @@ bool FSolarisEditorModule::CheckVSCodePrerequisitesAndPrompt(FString& OutVSCodeI
 			}
 		}
 
-		return bVerseExtensionInstalled && bSkeinExtensionInstalled;
+		return bVerseExtensionInstalled && bLoreExtensionInstalled;
 	}
 	// This branch is executed if VS Code's installed location could not be determined.
 	return false;

@@ -26,7 +26,7 @@ namespace UE::Editor::RevisionControl
 	 * Write NewState to Row, always add FSCCStatusUpdateEndedTag, and activate
 	 * UpdateSCCForActors so the viewport overlay refreshes. Callers build NewState
 	 * from their provider-specific state (FPerforceSourceControlState /
-	 * FSkeinSourceControlState) and hand it off.
+	 * FLoreSourceControlState) and hand it off.
 	 */
 	TYPEDELEMENTFRAMEWORK_API void ApplySccStateUpdate(
 		UE::Editor::DataStorage::ICoreProvider& DataStorage,

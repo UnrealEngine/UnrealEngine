@@ -13,7 +13,7 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SSeparator.h"
 
-#define LOCTEXT_NAMESPACE "SSkeinSourceControlWidgets"
+#define LOCTEXT_NAMESPACE "SLoreSourceControlWidgets"
 
 FNumConflicts SSourceControlControls::NumConflictsRemaining;
 FNumConflicts SSourceControlControls::NumConflictsUpcoming;
