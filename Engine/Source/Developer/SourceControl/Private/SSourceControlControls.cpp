@@ -331,7 +331,7 @@ FReply SSourceControlControls::OnSourceControlSyncClicked()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
 		{
 			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 		}
@@ -467,7 +467,7 @@ FReply SSourceControlControls::OnSourceControlCheckInChangesClicked()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
 		{
 			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 		}
@@ -544,7 +544,7 @@ FReply SSourceControlControls::OnSourceControlRestoreAsLatestClicked()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
 		{
 			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 		}
