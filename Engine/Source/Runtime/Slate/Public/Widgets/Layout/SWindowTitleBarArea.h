@@ -20,6 +20,14 @@ class SWindow;
 
 template< typename ObjectType > class TAttribute;
 
+class SWindowTitleBarArea;
+
+template <>
+struct TWidgetTypeTraits<SWindowTitleBarArea>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SWindowTitleBarArea
 	: public SPanel
 {

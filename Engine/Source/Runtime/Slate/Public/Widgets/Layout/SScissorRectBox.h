@@ -13,6 +13,14 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SScissorRectBox;
+
+template <>
+struct TWidgetTypeTraits<SScissorRectBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A ScissorRectBox is a widget that clips all its children using a scissor rect that matches it clipping rect
  * in LAYOUT SPACE (the way it is provided in OnPaint).

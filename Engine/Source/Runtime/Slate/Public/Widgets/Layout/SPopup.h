@@ -9,6 +9,14 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SPopup;
+
+template <>
+struct TWidgetTypeTraits<SPopup>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A popup's contents show up on top of other things. */
 class SPopup : public SCompoundWidget
 {
