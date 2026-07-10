@@ -42,6 +42,14 @@ private:
 
 
 
+class SHeadingBlock;
+
+template <>
+struct TWidgetTypeTraits<SHeadingBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Heading MultiBlock widget
  */

@@ -9,6 +9,14 @@
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/MultiBox/MultiBox.h"
 
+class SCustomToolbarPreviewWidget;
+
+template <>
+struct TWidgetTypeTraits<SCustomToolbarPreviewWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SCustomToolbarPreviewWidget : public SMultiBlockBaseWidget
 {
 public:

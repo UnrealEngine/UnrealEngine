@@ -41,6 +41,14 @@ private:
 	virtual TSharedRef< class IMultiBlockBaseWidget > ConstructWidget() const override;
 };
 
+class SGroupMarkerBlock;
+
+template <>
+struct TWidgetTypeTraits<SGroupMarkerBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Group Marker MultiBlock widget
  */

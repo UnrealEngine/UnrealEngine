@@ -78,6 +78,14 @@ private:
 
 
 
+class SButtonRowBlock;
+
+template <>
+struct TWidgetTypeTraits<SButtonRowBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Tool bar button MultiBlock widget
  */

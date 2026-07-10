@@ -28,6 +28,14 @@ FAutoConsoleVariable CVarSlateDismissMenuStacksOnFocusLost(
 );
 #endif
 
+class SMenuPanel;
+
+template <>
+struct TWidgetTypeTraits<SMenuPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Overlay widget class used to hold menu contents and display them on top of the current window */
 class SMenuPanel : public SOverlay
 {
@@ -76,6 +84,17 @@ public:
 	}
 };
 
+
+namespace MenuStackInternal
+{
+	class SMenuContentWrapper;
+}
+
+template <>
+struct TWidgetTypeTraits<MenuStackInternal::SMenuContentWrapper>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 namespace MenuStackInternal
 {

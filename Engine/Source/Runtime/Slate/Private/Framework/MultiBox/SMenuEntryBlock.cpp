@@ -359,6 +359,14 @@ EVisibility SMenuEntryBlock::GetVisibility() const
 	return DirectActions.IsVisible();
 }
 
+class SMenuEntryButton;
+
+template <>
+struct TWidgetTypeTraits<SMenuEntryButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
 * A button for a menu entry that has special mouse up handling
 */
@@ -675,6 +683,14 @@ TSharedRef< SWidget > SMenuEntryBlock::BuildMenuEntryWidget( const FMenuEntryBui
 
 
 
+
+class SSubMenuButton;
+
+template <>
+struct TWidgetTypeTraits<SSubMenuButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * A button for a sub-menu entry that shows its hovered state when the sub-menu is open

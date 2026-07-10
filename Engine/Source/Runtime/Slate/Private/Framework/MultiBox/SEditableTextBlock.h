@@ -73,6 +73,14 @@ private:
 };
 
 
+class SEditableTextBlock;
+
+template <>
+struct TWidgetTypeTraits<SEditableTextBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Editable text block widget
  */

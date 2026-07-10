@@ -31,6 +31,14 @@ public:
 
 };
 
+class SUniformToolbarButtonBlock;
+
+template <>
+struct TWidgetTypeTraits<SUniformToolbarButtonBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SUniformToolbarButtonBlock
 	: public SToolBarButtonBlock
 {
