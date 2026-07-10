@@ -12,6 +12,14 @@
 
 class FArrangedChildren;
 
+class SDPIScaler;
+
+template <>
+struct TWidgetTypeTraits<SDPIScaler>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Controls the DPI scale of its content. Can be used for zooming or shrinking arbitrary widget content.
  */

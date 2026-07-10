@@ -6,6 +6,14 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SBoxPanel.h"
 
+class SHeader;
+
+template <>
+struct TWidgetTypeTraits<SHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A heading for a section of content.
  * Looks like this: ------- Content --------

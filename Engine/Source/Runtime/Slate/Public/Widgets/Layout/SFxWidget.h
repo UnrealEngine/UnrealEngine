@@ -11,6 +11,14 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SFxWidget;
+
+template <>
+struct TWidgetTypeTraits<SFxWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Enables visual effects (zooming, sliding, fading, etc.) to be applied to arbitrary widget content.
  * 

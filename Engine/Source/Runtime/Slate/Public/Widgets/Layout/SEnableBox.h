@@ -9,6 +9,14 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SEnableBox;
+
+template <>
+struct TWidgetTypeTraits<SEnableBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A SEnableBox contains a widget that is lied to about whether the parent hierarchy is enabled or not, being told the parent is always enabled
  */
