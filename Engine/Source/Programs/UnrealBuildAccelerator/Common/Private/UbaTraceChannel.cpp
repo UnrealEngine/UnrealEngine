@@ -18,6 +18,39 @@ namespace uba
 	{
 	}
 
+#if !UBA_USE_TRACE_CHANNEL_FILE
+	static constexpr u32 TraceChannelMagic = 0x32435455; // 'UTC2'
+	static constexpr u32 TraceChannelVersion = 1;
+
+	static u64 HashTraceName(const tchar* name)
+	{
+		u64 hash = 0xcbf29ce484222325ull;
+		for (const tchar* it = name; *it; ++it)
+		{
+			hash ^= u64(*it);
+			hash *= 0x100000001b3ull;
+		}
+		return hash ? hash : 1;
+	}
+
+	static u64 GetProcessCreateTime(HANDLE process)
+	{
+		FILETIME createTime, exitTime, kernelTime, userTime;
+		if (!GetProcessTimes(process, &createTime, &exitTime, &kernelTime, &userTime))
+			return 0;
+		return u64(ToLargeInteger(createTime.dwHighDateTime, createTime.dwLowDateTime).QuadPart);
+	}
+
+	static bool IsTraceOwnerAlive(u64 pid, u64 createTime)
+	{
+		HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, u32(pid));
+		if (p == NULL)
+			return false;
+		auto g = MakeGuard([p]() { CloseHandle(p); });
+		return GetProcessCreateTime(p) == createTime;
+	}
+#endif
+
 	bool TraceChannel::Init(const tchar* channelName)
 	{
 	#if UBA_USE_TRACE_CHANNEL_FILE
@@ -39,32 +72,42 @@ namespace uba
 		m_channelName = channelName;
 		StringBuffer<245> channelMutex;
 		channelMutex.Append(TCV("Uba")).Append(channelName).Append(TCV("Channel"));
-		m_memHandle = FileMapping_Create(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
+
+		// Note, section name must be prefixed; the old code used the raw channel name ("Default")
+		// which collides with unrelated applications' mappings in the session namespace.
+		StringBuffer<256> sectionName;
+		sectionName.Append(TCV("UbaTraceChannel_")).Append(channelName);
+		m_memHandle = FileMapping_Create(m_logger, PAGE_READWRITE, MemSize, sectionName.data, TC("TraceChannel"));
 		if (!m_memHandle.IsValid())
 		{
-			m_logger.Error(TC("Failed to create file mapping %s for trace channel (%s)"), channelName, LastErrorToText().data);
+			m_logger.Error(TC("Failed to create file mapping %s for trace channel (%s)"), sectionName.data, LastErrorToText().data);
 			return false;
 		}
-		bool isCreator = GetLastError() != ERROR_ALREADY_EXISTS;
 
 		auto mhg = MakeGuard([&]() { FileMapping_Close(m_logger, m_memHandle, TC("TraceChannel")); m_memHandle = {}; });
 
-		m_mem = FileMapping_Map(m_logger, m_memHandle, FILE_MAP_WRITE, 0, 256);
+		m_mem = FileMapping_Map(m_logger, m_memHandle, FILE_MAP_WRITE, 0, MemSize);
 		if (!m_mem)
 		{
 			m_logger.Error(TC("Failed to map file mapping for uba trace channel"));
 			return false;
 		}
 
-		if (isCreator)
-			*(tchar*)m_mem = 0;
-
-		auto mg = MakeGuard([&]() { FileMapping_Unmap(m_logger, m_mem, 256, channelMutex.data); m_mem = nullptr; });
+		auto mg = MakeGuard([&]() { FileMapping_Unmap(m_logger, m_mem, MemSize, channelMutex.data); m_mem = nullptr; });
 
 		channelMutex.Append(channelName).Append(TCV("Mutex"));
 		m_mutex = CreateMutexW(false, channelMutex.data);
 		if (m_mutex == InvalidMutexHandle)
 			return false;
+
+		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
+		ChannelHeader& header = GetHeader();
+		if (header.magic != TraceChannelMagic)
+		{
+			memset(m_mem, 0, MemSize);
+			header = { TraceChannelMagic, TraceChannelVersion, SlotCount, 0 };
+		}
+		ReleaseMutex(m_mutex);
 
 		mg.Cancel();
 		mhg.Cancel();
@@ -77,7 +120,7 @@ namespace uba
 		#if UBA_USE_TRACE_CHANNEL_FILE
 		#else
 		if (m_mem)
-			FileMapping_Unmap(m_logger, m_mem, 256, TC("TraceChannel"));
+			FileMapping_Unmap(m_logger, m_mem, MemSize, TC("TraceChannel"));
 		if (m_memHandle.IsValid())
 			FileMapping_Close(m_logger, m_memHandle, TC("TraceChannel"));
 		if (m_mutex != InvalidMutexHandle)
@@ -109,14 +152,7 @@ namespace uba
 		FILETIME createTime, exitTime, kernelTime, userTime;
 		if (!GetProcessTimes(GetCurrentProcess(), &createTime, &exitTime, &kernelTime, &userTime))
 			return logger.Error(TC("Failed to get current process process times"));
-		u64 currentProcessCreateTime = ToLargeInteger(createTime.dwHighDateTime, createTime.dwLowDateTime).QuadPart
-		if (*traceName)
-		{
-			writer.Write7BitEncoded(currentProcessId);
-			writer.Write7BitEncoded(ToLargeInteger(createTime.dwHighDateTime, createTime.dwLowDateTime).QuadPart);
-			writer.WriteString(traceName);
-			modified = true;
-		}
+		u64 currentProcessCreateTime = ToLargeInteger(createTime.dwHighDateTime, createTime.dwLowDateTime).QuadPart;
 #else
 		pid_t currentProcessId = getpid();
 		u64 currentProcessCreateTime = 0;
@@ -233,6 +269,56 @@ namespace uba
 	}
 #endif
 
+#if !UBA_USE_TRACE_CHANNEL_FILE
+	bool TraceChannel::ReadLegacy(StringBufferBase& outTraceName)
+	{
+		HANDLE handle = OpenFileMappingW(FILE_MAP_READ, FALSE, m_channelName.c_str());
+		if (!handle)
+			return false;
+		auto hg = MakeGuard([handle]() { CloseHandle(handle); });
+		void* mem = MapViewOfFile(handle, FILE_MAP_READ, 0, 0, 256);
+		if (!mem)
+			return false;
+		auto mg = MakeGuard([mem]() { UnmapViewOfFile(mem); });
+
+		// Old sections are 256 bytes; require a terminated string inside that window since
+		// the raw name can collide with an unrelated application's mapping.
+		const tchar* str = (const tchar*)mem;
+		constexpr u32 maxChars = 256 / sizeof(tchar);
+		u32 len = 0;
+		while (len < maxChars && str[len])
+			++len;
+		if (!len || len == maxChars)
+			return false;
+		outTraceName.Append(StringView(str, len));
+		return true;
+	}
+
+	u32 TraceChannel::PruneAndCompact()
+	{
+		u32 writeIndex = 0;
+		for (u32 i = 0; i != SlotCount; ++i)
+		{
+			tchar* name = GetSlot(i);
+			if (!*name)
+				continue;
+			ChannelEntryMeta meta = GetMetas()[i];
+			if (meta.nameHash != HashTraceName(name) || !IsTraceOwnerAlive(meta.pid, meta.createTime))
+				continue;
+			if (writeIndex != i)
+				TStrcpy_s(GetSlot(writeIndex), SlotTchars, name);
+			GetMetas()[writeIndex] = meta;
+			++writeIndex;
+		}
+		for (u32 i = writeIndex; i != SlotCount; ++i)
+		{
+			*GetSlot(i) = 0;
+			GetMetas()[i] = {};
+		}
+		return writeIndex;
+	}
+#endif
+
 	bool TraceChannel::Write(const tchar* traceName, const tchar* ifMatching)
 	{
 		#if UBA_USE_TRACE_CHANNEL_FILE
@@ -240,10 +326,56 @@ namespace uba
 		#else
 		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
 		auto g = MakeGuard([this]() { ReleaseMutex(m_mutex); });
+
+		u32 count = PruneAndCompact();
+
 		if (ifMatching)
-			if (!Equals((tchar*)m_mem, ifMatching))
-				return true;
-		TStrcpy_s((tchar*)m_mem, 256, traceName);
+		{
+			for (u32 i = 0; i != count; ++i)
+			{
+				if (!Equals(GetSlot(i), ifMatching))
+					continue;
+				if (*traceName)
+				{
+					TStrcpy_s(GetSlot(i), SlotTchars, traceName);
+					GetMetas()[i].nameHash = HashTraceName(traceName);
+				}
+				else // Empty name means remove; compact the tail up
+				{
+					for (u32 j = i + 1; j != count; ++j)
+					{
+						TStrcpy_s(GetSlot(j - 1), SlotTchars, GetSlot(j));
+						GetMetas()[j - 1] = GetMetas()[j];
+					}
+					*GetSlot(count - 1) = 0;
+					GetMetas()[count - 1] = {};
+				}
+				break;
+			}
+			return true;
+		}
+
+		if (!*traceName)
+			return true;
+
+		// Push existing entries down and write self first. A previous entry with the same
+		// name is overwritten by the shift; when full the oldest entry falls off.
+		u32 shiftEnd = count;
+		for (u32 i = 0; i != count; ++i)
+			if (Equals(GetSlot(i), traceName))
+			{
+				shiftEnd = i;
+				break;
+			}
+		if (shiftEnd == SlotCount)
+			shiftEnd = SlotCount - 1;
+		for (u32 i = shiftEnd; i != 0; --i)
+		{
+			TStrcpy_s(GetSlot(i), SlotTchars, GetSlot(i - 1));
+			GetMetas()[i] = GetMetas()[i - 1];
+		}
+		TStrcpy_s(GetSlot(0), SlotTchars, traceName);
+		GetMetas()[0] = { GetCurrentProcessId(), GetProcessCreateTime(GetCurrentProcess()), HashTraceName(traceName) };
 		return true;
 		#endif
 	}
@@ -265,10 +397,44 @@ namespace uba
 			});
 		#else
 		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
-		outTraceName.Append((tchar*)m_mem);
-		ReleaseMutex(m_mutex);
+		auto g = MakeGuard([this]() { ReleaseMutex(m_mutex); });
+		PruneAndCompact();
+		outTraceName.Append(GetSlot(0));
+		if (!outTraceName.count)
+			ReadLegacy(outTraceName);
 		return true;
-#endif
+		#endif
+	}
+
+	bool TraceChannel::ReadAll(Vector<TString>& outTraceNames)
+	{
+		#if UBA_USE_TRACE_CHANNEL_FILE
+		return UpdateTraceFile(m_logger, m_channelFile, TC(""), TC(""), [&](StringView trace)
+			{
+				outTraceNames.push_back(TString(trace.data, trace.count));
+			});
+		#else
+		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
+		auto g = MakeGuard([this]() { ReleaseMutex(m_mutex); });
+		u32 count = PruneAndCompact();
+		for (u32 i = 0; i != count; ++i)
+			outTraceNames.push_back(TString(GetSlot(i)));
+
+		StringBuffer<256> legacy;
+		if (ReadLegacy(legacy))
+		{
+			bool duplicate = false;
+			for (auto& trace : outTraceNames)
+				if (legacy.Equals(trace.c_str()))
+				{
+					duplicate = true;
+					break;
+				}
+			if (!duplicate)
+				outTraceNames.push_back(TString(legacy.data));
+		}
+		return true;
+		#endif
 	}
 
 	bool TraceChannel::IsInitialized()

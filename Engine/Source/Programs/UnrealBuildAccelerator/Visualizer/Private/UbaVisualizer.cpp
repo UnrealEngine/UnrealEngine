@@ -218,6 +218,8 @@ namespace uba
 			m_separatorPen = m_backend.CreatePen(RGB(50, 50, 50));
 			m_tooltipBackgroundBrush = CreateBrush(64, 64, 64);
 			m_checkboxPen = m_backend.CreatePen(RGB(130, 130, 130));
+			m_traceButtonBrush = CreateBrush(58, 58, 58);
+			m_traceButtonSelectedBrush = CreateBrush(105, 105, 105);
 
 			m_sendColor = RGB(0, 170, 0);
 			m_recvColor = RGB(0, 170, 255);
@@ -273,6 +275,8 @@ namespace uba
 			m_backgroundBrush = m_backend.CreateSolidBrush(backgroundColor);
 			m_tooltipBackgroundBrush = m_backend.CreateSolidBrush(tooltipBackgroundColor);
 			m_checkboxPen = m_backend.CreatePen(RGB(130, 130, 130));
+			m_traceButtonBrush = CreateBrush(195, 195, 195);
+			m_traceButtonSelectedBrush = CreateBrush(250, 250, 250);
 
 			m_sendColor = RGB(0, 170, 0); // Green
 			m_recvColor = RGB(63, 72, 204); // Blue
@@ -398,6 +402,16 @@ namespace uba
 				}
 				left -= boxStride;
 				right -= boxStride;
+			}
+		}
+
+		for (u32 i = 0, n = u32(m_traceButtons.size()); i != n; ++i)
+		{
+			const RECT& r = m_traceButtons[i].rect;
+			if (pos.x >= r.left && pos.x <= r.right && pos.y >= r.top && pos.y <= r.bottom)
+			{
+				outResult.traceButtonSelected = i;
+				return;
 			}
 		}
 
@@ -1810,6 +1824,42 @@ namespace uba
 				drawText(TCV("MEM"), m_memColor);
 			}
 
+			// One button per live trace on the listen channel, left of the stats legend.
+			// The trace currently shown gets the brighter box; clicking a button switches.
+			m_traceButtons.clear();
+			if (m_listenChannel.count)
+			{
+				Vector<TString> traces;
+				{
+					SCOPED_FUTEX(m_activeTracesLock, lock);
+					traces = m_activeTraces;
+				}
+				bool onlyCurrent = traces.size() == 1 && m_namedTrace.Equals(traces[0].c_str());
+				if (!traces.empty() && !onlyCurrent)
+				{
+					context.SetFont(m_defaultFont);
+					context.SetTextColor(m_textColor);
+					int buttonHeight = m_defaultFont.height + 4;
+					left -= 10;
+					for (auto& trace : traces)
+					{
+						StringView name(trace.c_str(), u32(trace.size()));
+						int textWidth = Min(int(context.GetTextSize(name).cx), 200);
+						left -= textWidth + 14;
+						RECT r{ left, 2, left + textWidth + 8, 2 + buttonHeight };
+						bool isCurrent = m_namedTrace.Equals(trace.c_str());
+						context.FillRect(r, isCurrent ? m_traceButtonSelectedBrush : m_traceButtonBrush);
+						context.SetPen(m_traceButtonSelected == u32(m_traceButtons.size()) ? m_textPen : m_checkboxPen);
+						context.Rectangle(r.left, r.top, r.right, r.bottom);
+						RECT clip = r;
+						clip.left += 4;
+						clip.right -= 4;
+						context.Text(clip.left, r.top + 2, name, &clip);
+						m_traceButtons.push_back({ r, trace });
+					}
+				}
+			}
+
 			context.SetTextColor(m_textColor);
 		}
 
@@ -2163,6 +2213,13 @@ namespace uba
 			context.SetFont(m_popupFont);
 			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
 			logger.Info(TC("%s %s"), TC("Show"), tooltip[m_buttonSelected]);
+			logger.DrawAtCursor();
+		}
+		else if (m_traceButtonSelected != ~0u && m_traceButtonSelected < m_traceButtons.size())
+		{
+			context.SetFont(m_popupFont);
+			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
+			logger.Info(TC("%s"), m_traceButtons[m_traceButtonSelected].trace.c_str());
 			logger.DrawAtCursor();
 		}
 		else if (m_fetchedFilesSelected != ~0u)
@@ -2989,13 +3046,14 @@ namespace uba
 
 	bool Visualizer::Unselect()
 	{
-		if (m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty())
+		if (m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u)
 		{
 			m_processSelected = false;
 			m_sessionSelectedIndex = ~0u;
 			m_statsSelected = false;
 			m_activeProcessGraphSelected = false;
 			m_buttonSelected = ~0u;
+			m_traceButtonSelected = ~0u;
 			m_timelineSelected = 0;
 			m_fetchedFilesSelected = ~0u;
 			m_workSelected = false;
@@ -3076,7 +3134,8 @@ namespace uba
 		if (res.processSelected == m_processSelected && res.processLocation == m_processSelectedLocation &&
 			res.sessionSelectedIndex == m_sessionSelectedIndex &&
 			res.statsSelected == m_statsSelected && res.stats == m_stats &&
-			res.buttonSelected == m_buttonSelected && res.timelineSelected == m_timelineSelected &&
+			res.buttonSelected == m_buttonSelected && res.traceButtonSelected == m_traceButtonSelected &&
+			res.timelineSelected == m_timelineSelected &&
 			res.activeProcessGraphSelected == m_activeProcessGraphSelected && 
 			res.activeProcessCount == m_activeProcessCount && 
 			res.fetchedFilesSelected == m_fetchedFilesSelected &&
@@ -3091,6 +3150,7 @@ namespace uba
 		m_activeProcessGraphSelected = res.activeProcessGraphSelected;
 		m_activeProcessCount = res.activeProcessCount;
 		m_buttonSelected = res.buttonSelected;
+		m_traceButtonSelected = res.traceButtonSelected;
 		m_timelineSelected = res.timelineSelected;
 		m_fetchedFilesSelected = res.fetchedFilesSelected;
 		m_workSelected = res.workSelected;

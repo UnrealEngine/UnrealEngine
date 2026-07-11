@@ -107,6 +107,7 @@ namespace uba
 			bool statsSelected = false;
 			Stats stats;
 			u32 buttonSelected = ~0u;
+			u32 traceButtonSelected = ~0u;
 			float timelineSelected = 0;
 			u32 fetchedFilesSelected = ~0u;
 			bool workSelected = false;
@@ -148,6 +149,13 @@ namespace uba
 		StringBuffer<256> m_newTraceName;
 		bool m_usingNamed = false;
 
+		Futex m_activeTracesLock;
+		Vector<TString> m_activeTraces; // Live traces on the listen channel, newest first
+
+		struct TraceButton { RECT rect; TString trace; };
+		Vector<TraceButton> m_traceButtons; // Rebuilt each paint; hwnd thread only
+		u32 m_traceButtonSelected = ~0u;
+
 
 		int m_clientWidth;
 		int m_clientHeight;
@@ -167,6 +175,8 @@ namespace uba
 		COLORREF m_activeProcColor = {};
 		BrushHandle m_backgroundBrush = 0;
 		BrushHandle m_tooltipBackgroundBrush = 0;
+		BrushHandle m_traceButtonBrush = 0;
+		BrushHandle m_traceButtonSelectedBrush = 0;
 		PenHandle m_textPen = 0;
 		PenHandle m_separatorPen = 0;
 		PenHandle m_sendPen = 0;

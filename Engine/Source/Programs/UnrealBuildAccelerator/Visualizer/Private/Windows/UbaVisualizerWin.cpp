@@ -123,7 +123,6 @@ namespace uba
 			PostNewTitle(GetTitlePrefix(title).Appendf(L"Listening for new sessions on channel '%s'", m_listenChannel.data));
 		}
 
-		StringBuffer<256> traceName;
 		while (m_hwnd)
 		{
 			if (m_locked)
@@ -135,32 +134,50 @@ namespace uba
 			if (m_parentHwnd && !IsWindow(m_parentHwnd))
 				PostQuit();
 
-			traceName.Clear();
-			if (!channel.Read(traceName))
+			Vector<TString> traces;
+			if (!channel.ReadAll(traces))
 			{
 				m_logger.Error(L"TODO2");
 				return false;
 			}
 
-			if (traceName.count)
 			{
-				StringBuffer<128> filter;
-				if (!m_config.ShowAllTraces)
-				{
-					OwnerInfo ownerInfo = GetOwnerInfo();
-					if (ownerInfo.pid)
-						filter.Appendf(L"_%s%u", ownerInfo.id, ownerInfo.pid);
-				}
+				SCOPED_FUTEX(m_activeTracesLock, lock);
+				m_activeTraces = std::move(traces);
 
-				if (!traceName.Equals(m_newTraceName.data) && traceName.EndsWith(filter))
+				bool currentAlive = false;
+				for (auto& trace : m_activeTraces)
+					if (m_newTraceName.Equals(trace.c_str()))
+					{
+						currentAlive = true;
+						break;
+					}
+
+				// Stay on the current trace while its session is alive. When it finishes
+				// (removes itself from the channel) attach to the newest active one; if
+				// none is active the finished view stays up for post-mortem.
+				if (!currentAlive)
 				{
-					m_newTraceName.Clear().Append(traceName);
-					m_usingNamed = true;
-					PostNewTrace(0, false);
+					m_newTraceName.Clear();
+
+					StringBuffer<128> filter;
+					if (!m_config.ShowAllTraces)
+					{
+						OwnerInfo ownerInfo = GetOwnerInfo();
+						if (ownerInfo.pid)
+							filter.Appendf(L"_%s%u", ownerInfo.id, ownerInfo.pid);
+					}
+
+					for (auto& trace : m_activeTraces)
+						if (StringView(trace.c_str(), u32(trace.size())).EndsWith(filter.data))
+						{
+							m_newTraceName.Append(trace.c_str());
+							m_usingNamed = true;
+							PostNewTrace(0, false);
+							break;
+						}
 				}
 			}
-			else
-				m_newTraceName.Clear();
 
 			m_listenTimeout.IsSet(1000);
 		}
@@ -498,6 +515,7 @@ namespace uba
 			m_statsSelected = false;
 			m_activeProcessGraphSelected = false;
 			m_buttonSelected = ~0u;
+			m_traceButtonSelected = ~0u;
 			m_timelineSelected = 0;
 			m_fetchedFilesSelected = ~0u;
 			m_workSelected = false;
@@ -1131,6 +1149,19 @@ namespace uba
 				UpdateScrollbars(true);
 				Redraw(false);
 			}
+			else if (m_traceButtonSelected != ~0u && m_traceButtonSelected < m_traceButtons.size())
+			{
+				auto& trace = m_traceButtons[m_traceButtonSelected].trace;
+				if (!m_namedTrace.Equals(trace.c_str()))
+				{
+					{
+						SCOPED_FUTEX(m_activeTracesLock, lock);
+						m_newTraceName.Clear().Append(trace.c_str());
+						m_usingNamed = true;
+					}
+					PostNewTrace(0, false);
+				}
+			}
 			else if (m_timelineSelected != 0)
 			{
 				if (!m_client) // Does not work for network streams
@@ -1226,7 +1257,7 @@ namespace uba
 				ScreenToClient(hWnd, &pt);
 				useHand = PtInRect(&r, { pt.x, pt.y });
 			}
-			else if (!m_hyperLinkSelected.empty())
+			else if (!m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u)
 			{
 				useHand = true;
 			}
