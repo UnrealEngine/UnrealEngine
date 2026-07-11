@@ -1962,7 +1962,6 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateInternalApi = ModuleCompileEnvironment.bValidateInternalApi;
 			CompileEnvironment.bValidateExperimentalApi = ModuleCompileEnvironment.bValidateExperimentalApi;
 			CompileEnvironment.bRequiresPlatformSDK = ModuleCompileEnvironment.bRequiresPlatformSDK;
-			CompileEnvironment.bUseUnity = ModuleCompileEnvironment.bUseUnity; // Used by cache bucket. We want shared pch in same bucket
 			CompileEnvironment.bStaticAnalyzerExtensions = ModuleCompileEnvironment.bStaticAnalyzerExtensions;
 		}
 
@@ -2832,6 +2831,9 @@ namespace UnrealBuildTool
 			// Override compile environment
 			CompileEnvironment.bIsBuildingDLL = !Target.ShouldCompileMonolithic();
 			CompileEnvironment.bIsBuildingLibrary = false;
+
+			// Use the target-level unity setting. It feeds the cache bucket hash so it must be deterministic -> per-module value depends on which module wins the race to create the shared pch instance.
+			CompileEnvironment.bUseUnity = Target.Rules.bUseUnityBuild || Target.Rules.bForceUnityBuild;
 
 			// Add a macro for when we're compiling an engine module, to enable additional compiler diagnostics through code.
 			CompileEnvironment.Definitions.Add($"UE_IS_ENGINE_MODULE={(Rules.bTreatAsEngineModule || Rules.Target.bWarnAboutMonolithicHeadersIncluded ? "1" : "0")}");
