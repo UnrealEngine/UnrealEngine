@@ -3145,7 +3145,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	StringBuffer<> workingDir(lpCurrentDirectory ? lpCurrentDirectory : g_virtualWorkingDir.data);
 	DevirtualizePath(workingDir);
 
-	if (testName.Contains(TC("UbaCli.exe")))
+	if (application.EndsWith(TCV("UbaCli.exe"))) // must test spawned application, not command line - mt.exe /out:"...UbaCli.exe.manifest.manifest.merged" is not a special program
 	{
 		{
 			RPC_MESSAGE(RunSpecialProgram, createProcess)
