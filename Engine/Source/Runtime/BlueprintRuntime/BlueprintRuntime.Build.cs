@@ -4,15 +4,12 @@ namespace UnrealBuildTool.Rules
 {
 	public class BlueprintRuntime : ModuleRules
 	{
-        public BlueprintRuntime(ReadOnlyTargetRules Target) : base(Target)
+		public BlueprintRuntime(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Core",
-				    "CoreUObject",
-				}
-			);
+			PrivateDependencyModuleNames.AddRange([
+				"Core",
+				"CoreUObject",
+			]);
 		}
 	}
 }
