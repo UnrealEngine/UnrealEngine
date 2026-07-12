@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <signal.h>
+#include <sys/statvfs.h>
 #include <dirent.h>
 #include <string.h>
 #ifndef __NR_pidfd_open
@@ -285,6 +286,20 @@ namespace uba
 		return maxPageSize;
 	}
 #endif
+
+	u64 GetDiskFreeBytes(const tchar* dir)
+	{
+#if PLATFORM_WINDOWS
+		ULARGE_INTEGER available;
+		if (GetDiskFreeSpaceExW(dir, &available, nullptr, nullptr))
+			return available.QuadPart;
+#else
+		struct statvfs vfsStat;
+		if (statvfs(dir, &vfsStat) == 0)
+			return u64(vfsStat.f_bsize) * vfsStat.f_bavail;
+#endif
+		return 0;
+	}
 
 	void GetMachineId(StringBufferBase& out)
 	{

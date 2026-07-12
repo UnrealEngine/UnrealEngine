@@ -3,6 +3,7 @@
 #include "UbaApplication.h"
 #include "UbaBinaryParser.h"
 #include "UbaCacheClient.h"
+#include "UbaCacheHttpProxy.h"
 #include "UbaDirectoryTable.h"
 #include "UbaFile.h"
 #include "UbaCacheServer.h"
@@ -84,6 +85,7 @@ namespace uba
 		logger.Info(TC("   remote                  Will wait for available agent and then run executable remotely"));
 		logger.Info(TC("   agent                   Will run executable against agent spawned in process"));
 		logger.Info(TC("   native                  Will run executable in a normal way"));
+		logger.Info(TC("   cacheproxy              Will connect to cache server (-cache) and host a web page (-httpport) showing live stats"));
 		logger.Info(TC(""));
 		logger.Info(TC("  Options:"));
 		#if PLATFORM_MAC
@@ -119,6 +121,7 @@ namespace uba
 		logger.Info(TC("   -populatecache          Populate cache server if connected to one"));
 		logger.Info(TC("   -cachecommand=<cmd>     Send command to cache server. Will output result in log"));
 		logger.Info(TC("   -writecachesummary      Write cache summary file about connected cache server"));
+		logger.Info(TC("   -httpport=<port>        Port the cacheproxy web server listens on (default: 8080)"));
 		logger.Info(TC("   -decompress=<file>      Decompress a compressed file in-place"));
 		logger.Info(TC(""));
 		logger.Info(TC("  CoordinatorOptions (if coordinator set):"));
@@ -135,9 +138,16 @@ namespace uba
 	}
 
 	StorageServer* g_storageServer;
-	
+	Atomic<bool> g_cacheProxyMode;
+	Event g_cacheProxyExit(EventResetType_Manual);
+
 	void CtrlBreakPressed()
 	{
+		if (g_cacheProxyMode)
+		{
+			g_cacheProxyExit.Set();
+			return;
+		}
 		if (g_storageServer)
 		{
 			g_storageServer->SaveCasTable(true);
@@ -307,6 +317,8 @@ namespace uba
 		u32 coordinatorMaxCoreCount = 400;
 		u16 port = DefaultPort;
 		u16 cachePort = DefaultCachePort;
+		u16 httpPort = 8080;
+		bool cacheProxy = false;
 		u32 maxProcessCount = DefaultProcessorCount;
 		u32 agentCount = 1;
 		bool launchVisualizer = false;
@@ -333,6 +345,7 @@ namespace uba
 		bool useScheduler = false;
 		bool useMemsock = false;
 		bool decompressInPlace = false;
+		bool cacheRequested = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
@@ -620,15 +633,22 @@ namespace uba
 				}
 				else if (name.Equals(TCV("-cache")))
 				{
-					if (value.IsEmpty())
-						return PrintHelp(TC("-cache needs a value"));
-					if (const tchar* colon = value.First(':'))
+					cacheRequested = true;
+					if (!value.IsEmpty())
 					{
-						value.Parse(cachePort, colon - value.data + 1);
-						cacheHost.Append(value.data, colon - value.data);
+						if (const tchar* colon = value.First(':'))
+						{
+							value.Parse(cachePort, colon - value.data + 1);
+							cacheHost.Append(value.data, colon - value.data);
+						}
+						else
+							cacheHost.Append(value);
 					}
-					else
-						cacheHost.Append(value);
+				}
+				else if (name.Equals(TCV("-httpport")))
+				{
+					if (!value.Parse(httpPort))
+						return PrintHelp(TC("-httpport needs a port number"));
 				}
 				else if (name.Equals(TCV("-populatecache")))
 				{
@@ -750,6 +770,11 @@ namespace uba
 				commandType = CommandType_Local;
 				useScheduler = true;
 			}
+			else if (name.Equals(TCV("cacheproxy")))
+			{
+				commandType = CommandType_None;
+				cacheProxy = true;
+			}
 			else
 			{
 				return parseOption(name, value);
@@ -760,6 +785,10 @@ namespace uba
 		for (int i=1; i!=argc; ++i)
 			if (!parseArg(argv[i]))
 				return false;
+
+		if (cacheRequested && cacheHost.IsEmpty() && coordinatorName.empty())
+			return PrintHelp(TC("-cache needs a value"));
+
 
 		auto addOption = [&](const tchar* name, const tchar* value) { StringBuffer<512> v(value); return parseOption(ToView(name), v); };(void)addOption;
 
@@ -1345,6 +1374,43 @@ namespace uba
 		NetworkBackendMemory networkBackendMemory(logWriter);
 
 		NetworkBackend& networkBackend = useMemsock ? (NetworkBackend&)networkBackendMemory : (NetworkBackend&)networkBackendTcp;
+
+		if (cacheProxy)
+		{
+			CoordinatorWrapper coordinator;
+			if (!coordinatorName.empty())
+			{
+				StringBuffer<512> coordinatorWorkDir(g_rootDir);
+				coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
+				StringBuffer<512> binariesDir;
+				if (!GetDirectoryOfCurrentModule(logger, binariesDir))
+					return false;
+
+				CoordinatorCreateInfo cinfo;
+				cinfo.workDir = coordinatorWorkDir.data;
+				cinfo.binariesDir = binariesDir.data;
+
+				cinfo.logging = false;
+				bool b;
+				NetworkServer ns(b);
+				Trace t(logWriter);
+
+				if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, ns, t))
+					return false;
+				bool wa;
+				coordinator.RequestCacheServer(cacheHost, *(Guid*)crypto128Data, wa);
+				if (const tchar* colon = cacheHost.First(':'))
+				{
+					cacheHost.Parse(cachePort, colon - cacheHost.data + 1);
+					cacheHost.Resize(colon - cacheHost.data);
+				}
+			}
+
+			if (cacheHost.IsEmpty() && coordinatorName.empty())
+				return PrintHelp(TC("cacheproxy requires -cache=<host>[:<port>]"));
+			g_cacheProxyMode = true;
+			return RunCacheProxy(logWriter, networkBackend, g_cacheProxyExit, cacheHost, cachePort, httpPort, useCrypto ? crypto128Data : nullptr);
+		}
 
 		RootsHandle rootsHandle = 0;
 		CacheClient* cacheClient = nullptr;

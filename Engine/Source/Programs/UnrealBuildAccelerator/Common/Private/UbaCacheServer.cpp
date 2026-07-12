@@ -39,6 +39,48 @@ namespace uba
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
 
+	void AppendJson(Vector<char>& out, const char* format, ...)
+	{
+		char buffer[1024];
+		va_list args;
+		va_start(args, format);
+		int len = vsnprintf(buffer, sizeof(buffer), format, args);
+		va_end(args);
+		if (len <= 0)
+			return;
+		if (len >= int(sizeof(buffer)))
+			len = int(sizeof(buffer)) - 1;
+		out.reserve(out.size() + len);
+		for (int i = 0; i != len; ++i)
+			out.push_back(buffer[i]);
+	}
+
+	u64 GetProcessMemoryUsage(Logger& logger)
+	{
+		u64 available;
+		u64 total;
+		GetMemoryInfo(logger, available, total);
+		return total - available;
+	}
+
+	void AppendJsonEscaped(Vector<char>& out, const char* str)
+	{
+		for (const char* it = str; *it; ++it)
+		{
+			char c = *it;
+			if (c == '"' || c == '\\')
+			{
+				out.push_back('\\');
+				out.push_back(c);
+			}
+			else if (u8(c) < 0x20)
+				AppendJson(out, "\\u%04x", u32(u8(c)));
+			else
+				out.push_back(c);
+		}
+	}
+
+
 	struct BitArray
 	{
 		void Init(MemoryBlock& memoryBlock, u32 bitCount, const tchar* hint)
@@ -164,6 +206,9 @@ namespace uba
 		u64 fetchEntryCount = 0;
 		u64 fetchEntryHitCount = 0;
 		u64 connectTime = 0;
+		TString hint;
+		bool readonly = false;
+		bool observer = false; // Observers (cacheproxy web) don't block maintenance and are not kicked by it
 	};
 
 	void CacheServerCreateInfo::Apply(Config& config)
@@ -644,18 +689,30 @@ namespace uba
 		while (true)
 		{
 			SCOPED_FUTEX(m_connectionsLock, lock2);
-			if (!force && !m_connections.empty())
+			auto blockingConnectionCount = [&]()
+				{
+					u64 count = 0;
+					for (auto& kv : m_connections)
+						count += kv.second.observer ? 0 : 1;
+					return count;
+				};
+			if (!force && blockingConnectionCount())
 				return true;
 			m_isRunningMaintenance = true;
 
 			bool firstLoop = true;
-			while (!m_connections.empty())
+			while (u64 blocking = blockingConnectionCount())
 			{
 				if (firstLoop)
-					m_logger.Info(TC("Waiting for %llu client(s) to disconnect before starting maintenance"), m_connections.size());
+					m_logger.Info(TC("Waiting for %llu client(s) to disconnect before starting maintenance"), blocking);
 				firstLoop = false;
+				Vector<u32> toDisconnect;
+				for (auto& kv : m_connections)
+					if (!kv.second.observer)
+						toDisconnect.push_back(kv.first);
 				lock2.Leave();
-				m_server.ShutdownActiveConnections();
+				for (u32 clientId : toDisconnect)
+					m_server.DisconnectClient(clientId);
 				Sleep(200);
 				lock2.Enter();
 			}
@@ -756,6 +813,50 @@ namespace uba
 		else
 		{
 			m_logger.Info(TC("Maintenance starting after %u added cache entries"), addsSinceMaintenance);
+		}
+
+		{
+			SCOPED_FUTEX(m_pendingBucketDeletesLock, deleteLock);
+			UnorderedSet<u64> pendingDeletes;
+			pendingDeletes.swap(m_pendingBucketDeletes);
+			deleteLock.Leave();
+
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
+			for (u64 id : pendingDeletes)
+			{
+				auto findIt = m_buckets.find(id);
+				if (findIt == m_buckets.end())
+					continue;
+				StringBuffer<MaxPath> bucketsFile(m_rootDir);
+				bucketsFile.EnsureEndsWithSlash().Append(TCV("buckets")).EnsureEndsWithSlash().AppendValue(id);
+				DeleteFileW(bucketsFile.data);
+				m_logger.Info(TC("  Bucket %u (%llu) deleted on request"), findIt->second.index, id);
+				m_buckets.erase(findIt);
+			}
+		}
+
+		if (m_validateCasRequested)
+		{
+			m_validateCasRequested = false;
+			u64 validateStart = GetTime();
+			Vector<TString> badFiles;
+			m_storage.CheckCasContent(&badFiles); // logs each mismatch and a summary. Normalized cas entries are skipped
+			SCOPED_READ_LOCK(m_storage.m_casLookupLock, lookupLock);
+			u64 totalCasCount = m_storage.m_casLookup.size();
+			lookupLock.Leave();
+			m_lastCasValidationDurationMs = TimeToMs(GetTime() - validateStart);
+			m_lastCasValidationBad = badFiles.size();
+			m_lastCasValidationTotal = totalCasCount;
+			m_lastCasValidationTime = GetTime();
+
+			SCOPED_FUTEX(m_maintenanceHistoryLock, historyLock);
+			m_lastCasValidationBadFiles.clear();
+			for (auto& file : badFiles)
+			{
+				if (m_lastCasValidationBadFiles.size() == 1000)
+					break;
+				m_lastCasValidationBadFiles.push_back(file);
+			}
 		}
 
 		m_lastMaintenance = startTime;
@@ -1411,6 +1512,26 @@ namespace uba
 		
 		m_longestMaintenance = Max(m_longestMaintenance, duration);
 
+		{
+			MaintenanceEntry entry;
+			entry.startTime = startTime;
+			entry.durationMs = TimeToMs(duration);
+			entry.entriesAdded = addsSinceMaintenance;
+			entry.deletedCasCount = deletedCasCount;
+			entry.deletedEntryCount = deleteEntryCount.load();
+			entry.expiredEntryCount = expiredEntryCount.load();
+			entry.casCount = existingCas.Size();
+			entry.casTotalBytes = totalCasSize;
+			entry.bucketCount = m_buckets.size();
+			entry.totalEntryCount = totalEntryCount.load();
+			entry.oldestEntryMs = TimeToMs(oldestTime);
+			entry.longestUnusedMs = TimeToMs(longestUnused);
+			SCOPED_FUTEX(m_maintenanceHistoryLock, historyLock);
+			m_maintenanceHistory.insert(m_maintenanceHistory.begin(), entry);
+			if (m_maintenanceHistory.size() > MaxMaintenanceHistory)
+				m_maintenanceHistory.resize(MaxMaintenanceHistory);
+		}
+
 		return true;
 	}
 
@@ -1440,6 +1561,28 @@ namespace uba
 				log.Appendf(TC(" Fetched %llu (%llu hits) entries from bucket "), c.fetchEntryCount, c.fetchEntryHitCount).Join(c.fetchBuckets, [&](auto bucketIndex) { log.AppendValue(bucketIndex); }).Append('.');
 			if (!c.storeBuckets.empty())
 				log.Appendf(TC(" Stored %llu entries to bucket "), c.storeEntryCount).Join(c.storeBuckets, [&](auto& kv) { log.AppendValue(kv.second.index); });
+
+			if (!c.observer)
+			{
+				NetworkServer::ClientStats clientStats;
+				m_server.GetClientStats(clientStats, clientId);
+				ClientHistory history;
+				history.id = clientId;
+				history.clientVersion = c.clientVersion;
+				history.readonly = c.readonly;
+				history.connectDurationMs = TimeToMs(GetTime() - c.connectTime);
+				history.disconnectTime = GetTime();
+				history.storeEntryCount = c.storeEntryCount;
+				history.fetchEntryCount = c.fetchEntryCount;
+				history.fetchEntryHitCount = c.fetchEntryHitCount;
+				history.sendBytes = clientStats.send;
+				history.recvBytes = clientStats.recv;
+				history.hint = c.hint;
+				m_clientHistory.insert(m_clientHistory.begin(), history);
+				if (m_clientHistory.size() > MaxClientHistory)
+					m_clientHistory.resize(MaxClientHistory);
+			}
+
 			m_connections.erase(it);
 		}
 		lock.Leave();
@@ -1497,7 +1640,7 @@ namespace uba
 
 	UBA_NOINLINE bool CacheServer::HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
 	{
-		if (messageType != CacheMessageType_Connect && m_isRunningMaintenance)
+		if (messageType != CacheMessageType_Connect && messageType != CacheMessageType_HttpRequest && m_isRunningMaintenance)
 			return m_logger.Debug(TC("Can't handle network message %s while running maintenance mode"), ToString(CacheMessageType(messageType)).data).ToFalse();
 
 		switch (messageType)
@@ -1506,11 +1649,17 @@ namespace uba
 		{
 			u32 clientVersion = reader.ReadU32();
 			if (clientVersion < 3 || clientVersion > CacheNetworkVersion)
+			{
+				++m_versionMismatchCount;
 				return m_logger.Error(TC("Different network versions. Client: %u, Server: %u. Disconnecting"), clientVersion, CacheNetworkVersion);
+			}
 
 			TString hint;
 			if (reader.GetLeft())
 				hint = reader.ReadString();
+			if (hint.size() > 256) // stored per connection and in client history; wire-controlled, keep bounded
+				hint.resize(256);
+			bool observer = reader.GetLeft() && reader.ReadBool();
 
 			u64 startTime = GetTime();
 			SCOPED_FUTEX(m_connectionsLock, lock);
@@ -1518,13 +1667,18 @@ namespace uba
 			{
 				writer.WriteBool(false);
 				writer.WriteString(TCV("Running maintenance..."));
+				return true;
 			}
 			writer.WriteBool(true);
 			auto insres = m_connections.try_emplace(connectionInfo.GetId());
 			auto& connection = insres.first->second;
 			connection.clientVersion = clientVersion;
 			connection.connectTime = GetTime();
+			connection.hint = hint;
+			connection.readonly = IsReadOnly(connectionInfo);
+			connection.observer = observer;
 			m_peakConnectionCount = Max(m_peakConnectionCount, u32(m_connections.size()));
+			m_peakConnectionCountSinceBoot = Max(m_peakConnectionCountSinceBoot.load(), u32(m_connections.size()));
 			lock.Leave();
 
 			u64 endTime = GetTime();
@@ -1601,9 +1755,325 @@ namespace uba
 			return true;
 		}
 
+		case CacheMessageType_HttpRequest:
+			return HandleHttpRequest(reader, writer);
+
 		default:
 			return false;
 		}
+	}
+
+	bool CacheServer::HandleHttpRequest(BinaryReader& reader, BinaryWriter& writer)
+	{
+		char path[512];
+		u64 pathLen = reader.Read7BitEncoded();
+		if (pathLen >= sizeof(path))
+			return false;
+		reader.ReadBytes(path, pathLen);
+		path[pathLen] = 0;
+
+		char query[8*1024 + 1]; // can carry hundreds of comma-separated bucket ids
+		u64 queryLen = reader.Read7BitEncoded();
+		if (queryLen >= sizeof(query))
+			return false;
+		reader.ReadBytes(query, queryLen);
+		query[queryLen] = 0;
+
+		HttpServer::Response response;
+		if (m_webRequestHandler)
+			m_webRequestHandler(path, query, response);
+		else
+		{
+			response.statusCode = 404;
+			response.SetBody("No web handler registered");
+		}
+
+		u64 contentTypeLen = strlen(response.contentType);
+		if (writer.GetCapacityLeft() < 16 + contentTypeLen + 16 + response.body.size())
+		{
+			response.statusCode = 500;
+			response.body.clear();
+		}
+		writer.WriteU32(response.statusCode);
+		writer.Write7BitEncoded(contentTypeLen);
+		writer.WriteBytes(response.contentType, contentTypeLen);
+		writer.Write7BitEncoded(response.body.size());
+		if (!response.body.empty())
+			writer.WriteBytes(response.body.data(), response.body.size());
+		return true;
+	}
+
+	void CacheServer::SetWebRequestHandler(const HttpServer::RequestHandler& handler)
+	{
+		m_webRequestHandler = handler;
+	}
+
+	void CacheServer::DisconnectClient(u32 clientId)
+	{
+		m_logger.Info(TC("Disconnect of client %u requested from web"), clientId);
+		m_server.DisconnectClient(clientId);
+	}
+
+	void CacheServer::RemoveClientHistory(u32 clientId)
+	{
+		SCOPED_FUTEX(m_connectionsLock, lock);
+		for (auto it = m_clientHistory.begin(); it != m_clientHistory.end(); ++it)
+		{
+			if (it->id != clientId)
+				continue;
+			m_clientHistory.erase(it);
+			return;
+		}
+	}
+
+	void CacheServer::RequestBucketDelete(u64 bucketId)
+	{
+		SCOPED_FUTEX(m_pendingBucketDeletesLock, lock);
+		if (m_pendingBucketDeletes.size() >= 1024) // server can run for months; queue must not grow unbounded if maintenance is disabled
+		{
+			lock.Leave();
+			m_logger.Warning(TC("Delete of bucket %llu ignored. Too many pending bucket deletes (is maintenance disabled?)"), bucketId);
+			return;
+		}
+		m_pendingBucketDeletes.insert(bucketId);
+		lock.Leave();
+		m_logger.Info(TC("Delete of bucket %llu requested from web. Will be deleted by next maintenance"), bucketId);
+		m_forceMaintenance = true;
+	}
+
+	void CacheServer::RequestMaintenance()
+	{
+		m_logger.Info(TC("Maintenance requested from web"));
+		m_forceMaintenance = true;
+	}
+
+	void CacheServer::RequestCasValidation()
+	{
+		m_logger.Info(TC("Cas validation requested from web. Will run in next maintenance"));
+		m_validateCasRequested = true;
+		m_forceMaintenance = true;
+	}
+
+	void CacheServer::RequestBadCasDelete()
+	{
+		Vector<TString> badFiles;
+		SCOPED_FUTEX(m_maintenanceHistoryLock, lock);
+		badFiles.swap(m_lastCasValidationBadFiles);
+		lock.Leave();
+		for (auto& file : badFiles)
+			DeleteFileW(file.c_str());
+		m_logger.Info(TC("Deleted %llu bad cas files requested from web"), u64(badFiles.size()));
+		m_lastCasValidationBad = 0;
+		if (!badFiles.empty())
+			m_forceMaintenance = true; // clean up entries referencing the deleted cas
+	}
+
+	void CacheServer::WriteStatusJson(Vector<char>& out)
+	{
+		bool isRunningMaintenance = m_isRunningMaintenance;
+		u64 now = GetTime();
+
+		AppendJson(out, "{\"available\":true,\"statusVersion\":1,\"maintenance\":%s", isRunningMaintenance ? "true" : "false");
+		AppendJson(out, ",\"serverTimeMs\":%llu,\"uptimeMs\":%llu", (unsigned long long)TimeToMs(now), (unsigned long long)TimeToMs(now - m_bootTime));
+		AppendJson(out, ",\"fetchCount\":%llu,\"hitCount\":%llu,\"entryCount\":%llu", (unsigned long long)m_cacheKeyFetchCount.load(), (unsigned long long)m_cacheKeyHitCount.load(), (unsigned long long)m_totalEntryCount.load());
+		AppendJson(out, ",\"bucketOverflow\":%s,\"shutdownRequested\":%s", m_bucketIsOverflowing ? "true" : "false", m_shutdownRequested ? "true" : "false");
+		AppendJson(out, ",\"msSinceLastMaintenance\":%llu,\"longestMaintenanceMs\":%llu,\"expirationTimeSeconds\":%llu",
+			(unsigned long long)(m_lastMaintenance ? TimeToMs(now - m_lastMaintenance) : 0), (unsigned long long)TimeToMs(m_longestMaintenance), (unsigned long long)m_expirationTimeSeconds);
+		AppendJson(out, ",\"peakConnectionCount\":%u,\"totalSentBytes\":%llu,\"totalRecvBytes\":%llu", m_peakConnectionCountSinceBoot.load(), (unsigned long long)m_server.GetTotalSentBytes(), (unsigned long long)m_server.GetTotalRecvBytes());
+		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount());
+
+		if (u64 validationTime = m_lastCasValidationTime)
+			AppendJson(out, ",\"casValidation\":{\"agoMs\":%llu,\"durationMs\":%llu,\"bad\":%llu,\"total\":%llu}",
+				(unsigned long long)TimeToMs(now - validationTime), (unsigned long long)m_lastCasValidationDurationMs.load(), (unsigned long long)m_lastCasValidationBad.load(), (unsigned long long)m_lastCasValidationTotal.load());
+
+		AppendJson(out, ",\"errors\":{\"messages\":%llu,\"timeouts\":%llu,\"corruptStores\":%llu,\"versionMismatches\":%llu,\"fetchFails\":%llu}",
+			(unsigned long long)m_server.GetMessageErrorCount(), (unsigned long long)m_server.GetTimeoutCount(), (unsigned long long)m_corruptStoreRejects.load(), (unsigned long long)m_versionMismatchCount.load(), (unsigned long long)m_storage.m_fetchFailCount.load());
+		AppendJson(out, ",\"memoryBytes\":%llu,\"diskFreeBytes\":%llu", (unsigned long long)GetProcessMemoryUsage(m_logger), (unsigned long long)GetDiskFreeBytes(m_rootDir.data));
+
+		if (!isRunningMaintenance) // maintenance holds storage/bucket locks for long times; skip details
+		{
+			SCOPED_READ_LOCK(m_storage.m_casLookupLock, lookupLock);
+			u64 casCount = m_storage.m_casLookup.size();
+			lookupLock.Leave();
+
+			SCOPED_FUTEX(m_storage.m_accessLock, accessLock);
+			u64 casTotalBytes = m_storage.m_casTotalBytes;
+			u64 trackedDeleteCount = m_storage.m_trackedDeletes->size();
+			accessLock.Leave();
+
+			SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
+			u64 bucketCount = m_buckets.size();
+			u32 maxPathTable = 0;
+			u32 maxKeyTable = 0;
+			for (auto& kv : m_buckets)
+			{
+				maxPathTable = Max(maxPathTable, kv.second.m_pathTable.GetSize());
+				maxKeyTable = Max(maxKeyTable, kv.second.m_casKeyTable.GetSize());
+			}
+			bucketsLock.Leave();
+
+			AppendJson(out, ",\"details\":{\"casTotalBytes\":%llu,\"casCapacityBytes\":%llu,\"casCount\":%llu,\"trackedDeleteCount\":%llu", (unsigned long long)casTotalBytes, (unsigned long long)m_storage.GetStorageCapacity(), (unsigned long long)casCount, (unsigned long long)trackedDeleteCount);
+			AppendJson(out, ",\"bucketCount\":%llu,\"maxPathTableSize\":%u,\"maxKeyTableSize\":%u}", (unsigned long long)bucketCount, maxPathTable, maxKeyTable);
+		}
+
+		AppendJson(out, "}");
+	}
+
+	void CacheServer::WriteClientsJson(Vector<char>& out)
+	{
+		if (m_isRunningMaintenance)
+		{
+			AppendJson(out, "{\"maintenance\":true,\"clients\":[]}");
+			return;
+		}
+
+		u64 now = GetTime();
+		AppendJson(out, "{\"maintenance\":false,\"clients\":[");
+
+		SCOPED_FUTEX(m_connectionsLock, connectionsLock);
+		bool isFirst = true;
+		for (auto& kv : m_connections)
+		{
+			auto& connection = kv.second;
+			NetworkServer::ClientStats clientStats;
+			m_server.GetClientStats(clientStats, kv.first);
+
+			char hintUtf8[512];
+			StringBuffer<256> hintBuf;
+			hintBuf.Append(connection.hint.c_str(), connection.hint.size());
+			if (!hintBuf.Parse(hintUtf8, sizeof(hintUtf8)))
+				hintUtf8[0] = 0;
+
+			AppendJson(out, "%s{\"id\":%u,\"active\":true,\"version\":%u,\"connectedMs\":%llu", isFirst ? "" : ",", kv.first, connection.clientVersion, (unsigned long long)TimeToMs(now - connection.connectTime));
+			AppendJson(out, ",\"storeCount\":%llu,\"fetchCount\":%llu,\"hitCount\":%llu,\"readonly\":%s",
+				(unsigned long long)connection.storeEntryCount, (unsigned long long)connection.fetchEntryCount, (unsigned long long)connection.fetchEntryHitCount, connection.readonly ? "true" : "false");
+			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"hint\":\"", (unsigned long long)clientStats.send, (unsigned long long)clientStats.recv, clientStats.connectionCount);
+			AppendJsonEscaped(out, hintUtf8);
+			AppendJson(out, "\"}");
+			isFirst = false;
+		}
+
+		for (auto& history : m_clientHistory)
+		{
+			char hintUtf8[512];
+			StringBuffer<256> hintBuf;
+			hintBuf.Append(history.hint.c_str(), history.hint.size());
+			if (!hintBuf.Parse(hintUtf8, sizeof(hintUtf8)))
+				hintUtf8[0] = 0;
+
+			AppendJson(out, "%s{\"id\":%u,\"active\":false,\"version\":%u,\"connectedMs\":%llu,\"disconnectedMs\":%llu", isFirst ? "" : ",", history.id, history.clientVersion, (unsigned long long)history.connectDurationMs, (unsigned long long)TimeToMs(now - history.disconnectTime));
+			AppendJson(out, ",\"storeCount\":%llu,\"fetchCount\":%llu,\"hitCount\":%llu,\"readonly\":%s",
+				(unsigned long long)history.storeEntryCount, (unsigned long long)history.fetchEntryCount, (unsigned long long)history.fetchEntryHitCount, history.readonly ? "true" : "false");
+			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":0,\"hint\":\"", (unsigned long long)history.sendBytes, (unsigned long long)history.recvBytes);
+			AppendJsonEscaped(out, hintUtf8);
+			AppendJson(out, "\"}");
+			isFirst = false;
+		}
+		connectionsLock.Leave();
+
+		AppendJson(out, "]}");
+	}
+
+	void CacheServer::WriteBucketsJson(Vector<char>& out)
+	{
+		if (m_isRunningMaintenance)
+		{
+			AppendJson(out, "{\"maintenance\":true,\"buckets\":[]}");
+			return;
+		}
+
+		struct BucketSnap
+		{
+			u64 id;
+			u32 index;
+			u32 version;
+			u64 keys;
+			u64 entries;
+			u64 entrySize;
+			u64 pathCount;
+			u64 pathSize;
+			u64 keyCount;
+			u64 keySize;
+			u64 lastUsedAgoMs;
+			u32 used = 0;
+		};
+		Vector<BucketSnap> bucketSnaps;
+		u64 nowFileTime = GetSystemTimeAsFileTime();
+
+		SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
+		bucketSnaps.reserve(m_buckets.size());
+		for (auto& kv : m_buckets)
+		{
+			Bucket& bucket = kv.second;
+			BucketSnap& snap = bucketSnaps.emplace_back();
+			snap.id = kv.first;
+			snap.index = bucket.index;
+			snap.version = bucket.m_pathTable.GetVersion();
+			snap.entries = bucket.totalEntryCount;
+			snap.entrySize = bucket.totalEntrySize;
+			snap.pathCount = bucket.m_pathTable.GetPathCount();
+			snap.pathSize = bucket.m_pathTable.GetSize();
+			snap.keyCount = bucket.m_casKeyTable.GetKeyCount();
+			snap.keySize = bucket.m_casKeyTable.GetSize();
+			u64 lastUsed = bucket.lastUsedTime; // file time relative db creation
+			if (!lastUsed)
+				lastUsed = bucket.lastSavedTime; // loaded but untouched this session; fall back to last save, then db age
+			if (lastUsed && m_creationTime + lastUsed < nowFileTime)
+				snap.lastUsedAgoMs = TimeToMs(GetFileTimeAsTime(nowFileTime - (m_creationTime + lastUsed)));
+			else
+				snap.lastUsedAgoMs = m_creationTime < nowFileTime ? TimeToMs(GetFileTimeAsTime(nowFileTime - m_creationTime)) : 1;
+			SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, entryLock);
+			snap.keys = bucket.m_cacheEntryLookup.size();
+		}
+		bucketsLock.Leave();
+
+		SCOPED_FUTEX(m_connectionsLock, connectionsLock);
+		for (auto& kv : m_connections)
+		{
+			auto& connection = kv.second;
+			for (auto& sb : connection.storeBuckets)
+				for (auto& snap : bucketSnaps)
+					if (snap.id == sb.first)
+						{ ++snap.used; break; }
+			for (u32 bucketIndex : connection.fetchBuckets)
+				for (auto& snap : bucketSnaps)
+					if (snap.index == bucketIndex && connection.storeBuckets.find(snap.id) == connection.storeBuckets.end())
+						{ ++snap.used; break; }
+		}
+		connectionsLock.Leave();
+
+		AppendJson(out, "{\"maintenance\":false,\"buckets\":[");
+		bool isFirst = true;
+		for (auto& snap : bucketSnaps)
+		{
+			AppendJson(out, "%s{\"id\":\"%llu\",\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
+			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u}",
+				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
+			isFirst = false;
+		}
+		AppendJson(out, "]}");
+	}
+
+	void CacheServer::WriteMaintenanceJson(Vector<char>& out, u32 maxCount)
+	{
+		u64 now = GetTime();
+		AppendJson(out, "{\"maintenance\":[");
+
+		SCOPED_FUTEX(m_maintenanceHistoryLock, lock);
+		u32 count = 0;
+		for (auto& entry : m_maintenanceHistory)
+		{
+			if (count == maxCount)
+				break;
+			AppendJson(out, "%s{\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u", count ? "," : "", (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded);
+			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"buckets\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",
+				(unsigned long long)entry.deletedCasCount, (unsigned long long)entry.deletedEntryCount, (unsigned long long)entry.expiredEntryCount, (unsigned long long)entry.casCount, (unsigned long long)entry.casTotalBytes, (unsigned long long)entry.bucketCount, (unsigned long long)entry.totalEntryCount, (unsigned long long)entry.oldestEntryMs, (unsigned long long)entry.longestUnusedMs);
+			++count;
+		}
+		u64 total = m_maintenanceHistory.size();
+		lock.Leave();
+
+		AppendJson(out, "],\"total\":%llu}", (unsigned long long)total);
 	}
 
 	bool CacheServer::HandleStoreEntry(ConnectionBucket& connectionBucket, BinaryReader& reader, BinaryWriter& writer, u32 clientVersion, u32 clientId)
@@ -1626,6 +2096,8 @@ namespace uba
 		Bucket& bucket = GetBucket(id, TC("StoreEntry"));
 		connectionBucket.index = bucket.index;
 
+		auto corrupt = [&]() -> Logger& { ++m_corruptStoreRejects; return m_logger; };
+
 		auto CreateCasKeyOffset = [&](u32& outCasKeyOffset, CasKey& outCasKey, u32 casKeyOffset, Set<u32>& entries, const tchar* direction)
 			{
 				u32 casKeyTableSize = connectionBucket.casKeyTable.GetSize();
@@ -1633,24 +2105,24 @@ namespace uba
 
 				u64 pathOffset;
 				if (!casKeyReader.TryRead7BitEncoded(pathOffset))
-					return m_logger.Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
+					return corrupt().Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
 
 				if (casKeyReader.GetLeft() < sizeof(CasKey))
-					return m_logger.Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
+					return corrupt().Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
 				CasKey casKey = casKeyReader.ReadCasKey();
 				if (casKey == CasKeyZero)
-					return m_logger.Error(TC("Client %u has provided %s cas key that is zero. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
+					return corrupt().Error(TC("Client %u has provided %s cas key that is zero. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
 
 				StringBuffer<> path;
 				if (!connectionBucket.pathTable.TryGetString(m_logger, path, pathOffset))
-					return m_logger.Error(TC("Client %u has provided corrupt %s key or path table (CasKey: %s Offset: %u TableSize: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, CasKeyString(casKey).str, casKeyOffset, casKeyTableSize, pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+					return corrupt().Error(TC("Client %u has provided corrupt %s key or path table (CasKey: %s Offset: %u TableSize: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, CasKeyString(casKey).str, casKeyOffset, casKeyTableSize, pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
 			
 				if (path.count <= 2)
-					return m_logger.Error(TC("Client %u has provided corrupt %s path %s. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
+					return corrupt().Error(TC("Client %u has provided corrupt %s path %s. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
 
 				for (u32 ci = 0, ce = path.count; ci != ce; ++ci)
 					if (path.data[ci] < 0x20)
-						return m_logger.Error(TC("Client %u provided corrupt %s path with control char 0x%02x at index %u - rejecting entry (path table desynced). Bucket: %llu CasKey: %s CasKeyOffset: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u"), clientId, direction, u32(path.data[ci]), ci, bucket.m_id, CasKeyString(casKey).str, casKeyOffset, pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+						return corrupt().Error(TC("Client %u provided corrupt %s path with control char 0x%02x at index %u - rejecting entry (path table desynced). Bucket: %llu CasKey: %s CasKeyOffset: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u"), clientId, direction, u32(path.data[ci]), ci, bucket.m_id, CasKeyString(casKey).str, casKeyOffset, pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
 
 				pathOffset = bucket.m_pathTable.Add(path.data, path.count);
 				if (pathOffset == ~0u)

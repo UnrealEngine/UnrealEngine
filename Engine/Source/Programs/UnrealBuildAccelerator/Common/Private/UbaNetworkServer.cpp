@@ -131,6 +131,7 @@ namespace uba
 			if (auto c = conn.m_client)
 				clientId = c->id;
 			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, timeoutMs/1000, recvHint, hint);
+			++conn.m_server.m_timeoutCount;
 			return false;
 		}
 
@@ -356,6 +357,7 @@ namespace uba
 			if (auto c = conn.m_client)
 				clientId = c->id;
 			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, totalTimeoutSeconds, recvHint, hint);
+			++conn.m_server.m_timeoutCount;
 			return false;
 		}
 
@@ -697,6 +699,7 @@ namespace uba
 			Guid iv = connection.m_cryptoIV;
 			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize, iv))
 			{
+				++server.m_messageErrorCount;
 				connection.SetShouldDisconnect();
 				connection.Release();
 				return;
@@ -722,6 +725,7 @@ namespace uba
 			if (!rec.func)
 			{
 				server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+				++server.m_messageErrorCount;
 				connection.SetShouldDisconnect();
 				size = MessageErrorSize;
 			}
@@ -733,6 +737,7 @@ namespace uba
 					server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
 					#endif
 				}
+				++server.m_messageErrorCount;
 				size = MessageErrorSize;
 			}
 			else
@@ -754,6 +759,7 @@ namespace uba
 				Guid iv = connection.m_cryptoIV;
 				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize, iv))
 				{
+					++server.m_messageErrorCount;
 					connection.SetShouldDisconnect();
 					size = MessageErrorSize;
 					bodySize = u32(size - HeaderSize);
@@ -1196,6 +1202,16 @@ namespace uba
 		return u32(m_clients.size());
 	}
 
+	u32 NetworkServer::GetActiveClientCount()
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock) // m_clients keeps disconnected clients for stats; count only ones with live connections
+		u32 count = 0;
+		for (auto& kv : m_clients)
+			if (kv.second.connectionCount)
+				++count;
+		return count;
+	}
+
 	u32 NetworkServer::GetConnectionCount()
 	{
 		SCOPED_READ_LOCK(m_connectionsLock, lock);
@@ -1238,6 +1254,21 @@ namespace uba
 				return true;
 		}
 		return false;
+	}
+
+	void NetworkServer::DisconnectClient(u32 clientId)
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock);
+		auto findIt = m_clients.find(clientId);
+		if (findIt == m_clients.end())
+			return;
+		Client& c = findIt->second;
+		lock.Leave();
+
+		SCOPED_READ_LOCK(m_connectionsLock, lock2);
+		for (auto& con : m_connections)
+			if (con.m_client == &c && !con.m_disconnected)
+				con.m_backend.Shutdown(con.m_backendConnection);
 	}
 
 	void NetworkServer::ResetTotalStats()

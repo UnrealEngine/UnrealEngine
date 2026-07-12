@@ -684,6 +684,7 @@ namespace uba
 							if (!CalculateCasKey(checkedCasKey, fileNameKey, hint.data))
 							{
 								m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. Can't calculate cas key for file"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId());
+								++m_fetchFailCount;
 								writer.WriteU16(0);
 								return false;
 							}
@@ -692,6 +693,7 @@ namespace uba
 						if (AsCompressed(checkedCasKey, m_storeCompressed) != casKey)
 						{
 							m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. File on disk has different cas %s"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId(), CasKeyString(checkedCasKey).str);
+							++m_fetchFailCount;
 							writer.WriteU16(0);
 							return false;
 						}
@@ -701,6 +703,7 @@ namespace uba
 						if (!AddCasFile(fileNameKey, hint.data, casKey, deferCreation, InvalidValue, 0, nullptr, dropCasAfterUse))
 						{
 							m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. Can't add cas file to database"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId());
+							++m_fetchFailCount;
 							writer.WriteU16(0);
 							return true;
 						}
@@ -1116,6 +1119,7 @@ namespace uba
 						free((void*)filename);
 
 						m_logger.Error(TC("Failed to create cas file %s (%s)"), casKeyName.data, hint.data);
+						++m_fetchFailCount;
 						casEntry.verified = false;
 						return false;
 					}

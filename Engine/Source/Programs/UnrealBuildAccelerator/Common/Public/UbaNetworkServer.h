@@ -114,9 +114,14 @@ namespace uba
 		u64 GetTotalRecvBytes();
 		Timer& GetTotalSentTimer();
 		u32 GetClientCount();
+		u32 GetActiveClientCount();
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId);
 		bool IsConnectedSlow(u32 clientId);
+		void DisconnectClient(u32 clientId);
+		u64 GetMessageErrorCount() { return m_messageErrorCount; }
+		u64 GetTimeoutCount() { return m_timeoutCount; }
+		u32 GetPeakConnectionCount() { return m_maxActiveConnections; }
 		void ResetTotalStats();
 
 		bool DoAdditionalWork();
@@ -213,6 +218,8 @@ namespace uba
 		Timer m_decryptTimer;
 		Atomic<u64> m_sendBytes = 0;
 		Atomic<u64> m_recvBytes = 0;
+		Atomic<u64> m_messageErrorCount = 0; // failed/refused message handling incl crypto failures
+		Atomic<u64> m_timeoutCount = 0; // connections dropped by recv/keepalive timeout
 		Atomic<u32> m_recvCount = 0;
 
 		Trace* m_trace = nullptr;

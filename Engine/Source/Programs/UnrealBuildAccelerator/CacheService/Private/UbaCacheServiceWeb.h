@@ -1,0 +1,568 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+namespace uba
+{
+	// Self-contained dashboard served at '/'. Polls /api/stats once a second.
+	static constexpr char g_cacheServiceWebPage[] = R"UBAHTML(<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UBA Cache Server</title>
+<style>
+:root {
+  --page: #0d0d0d;
+  --surface: #1a1a19;
+  --ink: #ffffff;
+  --ink2: #c3c2b7;
+  --muted: #898781;
+  --grid: #2c2c2a;
+  --baseline: #383835;
+  --border: rgba(255,255,255,0.10);
+  --sent: #3987e5;
+  --recv: #199e70;
+  --warning: #fab219;
+  --critical: #d03b3b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px 24px; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 13px; font-weight: 600; color: var(--ink2); margin: 24px 0 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+#sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+.banner { display: none; margin: 0 0 16px; padding: 10px 14px; border-radius: 6px; font-weight: 600; }
+.banner.show { display: block; }
+#errbanner { background: rgba(208,59,59,0.15); color: var(--critical); border: 1px solid var(--critical); }
+#mntbanner { background: rgba(250,178,25,0.12); color: var(--warning); border: 1px solid var(--warning); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.tile .label { color: var(--muted); font-size: 12px; }
+.tile .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
+.tile .sub { color: var(--ink2); font-size: 12px; margin-top: 2px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-top: 12px; position: relative; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--ink2); margin-bottom: 8px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.legend .sent::before { background: var(--sent); }
+.legend .recv::before { background: var(--recv); }
+canvas { display: block; width: 100%; height: 160px; }
+#tooltip { display: none; position: absolute; pointer-events: none; background: #242423; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
+table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+th, td { text-align: left; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--grid); }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr:last-child td { border-bottom: none; }
+.stale { opacity: 0.45; }
+#empty, #bucketsempty, #maintempty { color: var(--muted); padding: 10px 12px; }
+h2 button.act { margin-left: 8px; text-transform: none; letter-spacing: normal; }
+tr.old td { opacity: 0.45; }
+tr.old td:last-child { opacity: 1; }
+button.act { background: transparent; border: 1px solid var(--sent); color: var(--sent); border-radius: 5px; padding: 2px 10px; font: 12px system-ui, sans-serif; cursor: pointer; }
+button.act:hover { border-color: var(--critical); color: var(--critical); }
+td a { color: var(--sent); text-decoration: none; }
+td a:hover { text-decoration: underline; }
+th.sort { cursor: pointer; user-select: none; }
+th.chk, td.chk { width: 24px; }
+input[type=checkbox] { accent-color: var(--sent); }
+</style>
+</head>
+<body>
+<h1>UBA Cache Server</h1>
+<div id="sub">live status &mdash; updates every second</div>
+<div id="errbanner" class="banner">&#9888; No data</div>
+<div id="mntbanner" class="banner">&#9881; Cache server is running maintenance &mdash; detailed stats unavailable</div>
+
+<div class="tiles" id="tiles">
+  <div class="tile"><div class="label">Hit rate</div><div class="value" id="hitrate">&mdash;</div><div class="sub" id="hitmiss"></div></div>
+  <div class="tile"><div class="label">Cache entries</div><div class="value" id="entries">&mdash;</div><div class="sub" id="buckets"></div></div>
+  <div class="tile"><div class="label">CAS storage</div><div class="value" id="cassize">&mdash;</div><div class="sub" id="cascount"></div><div class="sub" id="casvalid"></div></div>
+  <div class="tile"><div class="label">Clients</div><div class="value" id="clients">&mdash;</div><div class="sub" id="tcps"></div><div class="sub" id="peak"></div></div>
+  <div class="tile"><div class="label">Uptime</div><div class="value" id="uptime">&mdash;</div><div class="sub" id="lastmnt"></div></div>
+  <div class="tile"><div class="label">Total sent</div><div class="value" id="sent">&mdash;</div><div class="sub" id="sentrate"></div></div>
+  <div class="tile"><div class="label">Total received</div><div class="value" id="recv">&mdash;</div><div class="sub" id="recvrate"></div></div>
+  <div class="tile"><div class="label">Errors</div><div class="value" id="errors">&mdash;</div><div class="sub" id="errordetail"></div></div>
+  <div class="tile"><div class="label">Memory</div><div class="value" id="memory">&mdash;</div><div class="sub"></div></div>
+  <div class="tile"><div class="label">Disk free</div><div class="value" id="diskfree">&mdash;</div><div class="sub" id="diskdir"></div></div>
+</div>
+
+<h2>Throughput</h2>
+<div class="card">
+  <div class="legend"><span class="sent">Sent /s</span><span class="recv">Received /s</span></div>
+  <canvas id="chart"></canvas>
+  <div id="tooltip"></div>
+</div>
+
+<h2>Clients <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
+<table id="clientstable">
+  <thead><tr>
+    <th class="chk"><input type="checkbox" id="clientsall"></th>
+    <th class="num">Id</th><th>Hint</th><th class="num">Ver</th><th>Mode</th><th class="num">Session</th><th class="num">Disconnected</th><th class="num">Connections</th>
+    <th class="num">Fetches</th><th class="num">Hits</th><th class="num">Stores</th><th class="num">Sent</th><th class="num">Received</th><th></th>
+  </tr></thead>
+  <tbody></tbody>
+</table>
+<div id="empty">No clients</div>
+
+<h2>Maintenance history <button id="maintmore" class="act">Show more</button> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button></h2>
+<table id="mainttable">
+  <thead><tr>
+    <th class="num">When</th><th class="num">Duration</th><th class="num">Entries added</th><th class="num">Deleted cas</th><th class="num">Deleted entries</th><th class="num">Expired</th>
+    <th class="num">Cas files</th><th class="num">Buckets</th><th class="num">Entries</th><th class="num">Oldest</th><th class="num">Unused</th>
+  </tr></thead>
+  <tbody></tbody>
+</table>
+<div id="maintempty">No maintenance yet</div>
+
+<h2>Buckets <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
+<table id="bucketstable">
+  <thead><tr>
+    <th class="chk"><input type="checkbox" id="bucketsall"></th>
+    <th class="num sort" data-key="id">Id</th><th class="num sort" data-key="version">Version</th><th class="num sort" data-key="keys">Keys</th><th class="num sort" data-key="entries">Entries</th><th class="num sort" data-key="entrySize">Entry size</th>
+    <th class="num sort" data-key="pathCount">Paths</th><th class="num sort" data-key="pathSize">Path table</th><th class="num sort" data-key="keyCount">Cas keys</th><th class="num sort" data-key="keySize">Key table</th><th class="num sort" data-key="lastUsedMs">Last used</th><th class="num sort" data-key="used">Active clients</th><th></th><th></th>
+  </tr></thead>
+  <tbody></tbody>
+</table>
+<div id="bucketsempty">No buckets</div>
+
+<script>
+)UBAHTML" // MSVC C2026: single string literal max ~16kb; adjacent literals concatenate
+R"UBAHTML('use strict';
+const $ = id => document.getElementById(id);
+
+function fmtBytes(b) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let i = 0;
+  while (b >= 1024 && i < units.length - 1) { b /= 1024; i++; }
+  return (i && b < 10 ? b.toFixed(1) : Math.round(b)) + ' ' + units[i];
+}
+function fmtCount(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + 'b';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'm';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(n);
+}
+function fmtDur(ms) {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+  return Math.floor(s / 86400) + 'd ' + Math.floor((s % 86400) / 3600) + 'h';
+}
+
+const MAX_SAMPLES = 120;
+let prev = null;
+const history = []; // {t, sentRate, recvRate}
+
+function render(s) {
+  $('errbanner').classList.remove('show');
+  $('mntbanner').classList.toggle('show', !!s.maintenance);
+  document.body.classList.remove('stale');
+
+  const miss = s.fetchCount - s.hitCount;
+  $('hitrate').textContent = s.fetchCount ? (100 * s.hitCount / s.fetchCount).toFixed(1) + '%' : '—';
+  $('hitmiss').textContent = fmtCount(s.hitCount) + ' hits, ' + fmtCount(miss) + ' misses';
+  $('entries').textContent = fmtCount(s.entryCount);
+  $('clients').textContent = s.clientCount;
+  $('tcps').textContent = 'using ' + s.tcpConnectionCount + ' tcp';
+  $('peak').textContent = 'peak ' + s.peakConnectionCount + ' clients, ' + s.tcpPeakConnectionCount + ' tcp';
+  $('uptime').textContent = fmtDur(s.uptimeMs);
+  $('lastmnt').textContent = s.msSinceLastMaintenance ? 'maintenance ' + fmtDur(s.msSinceLastMaintenance) + ' ago' : 'no maintenance yet';
+  $('sent').textContent = fmtBytes(s.totalSentBytes);
+  $('recv').textContent = fmtBytes(s.totalRecvBytes);
+  if (s.casValidation) {
+    const v = s.casValidation;
+    $('casvalid').textContent = 'validated ' + fmtDur(v.agoMs) + ' ago: ' + (v.bad ? v.bad + ' bad' : 'all ok') + ' of ' + fmtCount(v.total) + ' (' + fmtDur(v.durationMs) + ')';
+    $('casvalid').style.color = v.bad ? 'var(--critical)' : '';
+    $('deletebadcas').style.display = v.bad ? '' : 'none';
+  }
+
+  if (s.errors) {
+    const e = s.errors;
+    const total = e.messages + e.timeouts + e.corruptStores + e.versionMismatches + e.fetchFails;
+    $('errors').textContent = fmtCount(total);
+    $('errors').style.color = total ? 'var(--critical)' : '';
+    $('errordetail').textContent = total
+      ? e.messages + ' msg, ' + e.timeouts + ' timeout, ' + e.corruptStores + ' corrupt, ' + e.fetchFails + ' fetch, ' + e.versionMismatches + ' version'
+      : 'no failures since boot';
+  }
+  $('memory').textContent = s.memoryBytes ? fmtBytes(s.memoryBytes) : '—';
+  $('diskfree').textContent = s.diskFreeBytes ? fmtBytes(s.diskFreeBytes) : '—';
+  $('diskfree').style.color = (s.diskFreeBytes && s.diskFreeBytes < 10 * 1024 * 1024 * 1024) ? 'var(--critical)' : '';
+
+  if (s.details) {
+    $('cassize').textContent = fmtBytes(s.details.casTotalBytes);
+    const fill = s.details.casCapacityBytes ? Math.round(100 * s.details.casTotalBytes / s.details.casCapacityBytes) : 0;
+    $('cascount').textContent = fmtCount(s.details.casCount) + ' files, ' + fill + '% of ' + fmtBytes(s.details.casCapacityBytes);
+    $('cassize').style.color = fill >= 90 ? 'var(--critical)' : '';
+    $('buckets').textContent = s.details.bucketCount + ' buckets';
+  } else {
+    $('cassize').textContent = '—';
+    $('cascount').textContent = '';
+  }
+
+  let sentRate = 0, recvRate = 0;
+  if (prev) {
+    const dt = (s.serverTimeMs - prev.serverTimeMs) / 1000;
+    if (dt > 0) {
+      sentRate = Math.max(0, (s.totalSentBytes - prev.totalSentBytes) / dt); // counters reset at maintenance; clamp
+      recvRate = Math.max(0, (s.totalRecvBytes - prev.totalRecvBytes) / dt);
+    }
+    history.push({ t: Date.now(), sentRate, recvRate });
+    if (history.length > MAX_SAMPLES) history.shift();
+  }
+  prev = s;
+  $('sentrate').textContent = fmtBytes(sentRate) + '/s';
+  $('recvrate').textContent = fmtBytes(recvRate) + '/s';
+  drawChart();
+}
+
+function action(url, confirmMsg) {
+  if (confirmMsg && !confirm(confirmMsg)) return;
+  fetch(url).then(() => { pollClients(); pollBuckets(); pollMaintenance(); });
+}
+
+function appendCells(tr, cells) {
+  for (const [cls, val] of cells) {
+    const td = document.createElement('td');
+    if (cls) td.className = cls;
+    td.textContent = val;
+    tr.appendChild(td);
+  }
+}
+
+function appendButton(tr, label, onclick) {
+  const td = document.createElement('td');
+  td.className = 'num';
+  const btn = document.createElement('button');
+  btn.className = 'act';
+  btn.textContent = label;
+  btn.onclick = onclick;
+  td.appendChild(btn);
+  tr.appendChild(td);
+}
+
+const selClients = new Set();
+const selBuckets = new Set();
+let lastClients = [];
+let lastBuckets = [];
+
+function appendCheckbox(tr, set, key, updateFn) {
+  const td = document.createElement('td');
+  td.className = 'chk';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = set.has(key);
+  cb.onchange = () => { if (cb.checked) set.add(key); else set.delete(key); updateFn(); };
+  td.appendChild(cb);
+  tr.appendChild(td);
+}
+
+function updateClientsBulk() {
+  $('clientsbulk').style.display = lastClients.some(c => selClients.has(c.id)) ? '' : 'none';
+  $('clientsall').checked = lastClients.length > 0 && lastClients.every(c => selClients.has(c.id));
+}
+
+function updateBucketsBulk() {
+  $('bucketsbulk').style.display = lastBuckets.some(b => selBuckets.has(b.id)) ? '' : 'none';
+  $('bucketsall').checked = lastBuckets.length > 0 && lastBuckets.every(b => selBuckets.has(b.id));
+}
+
+function renderClients(clients) {
+  lastClients = clients;
+  for (const key of [...selClients])
+    if (!clients.some(c => c.id === key))
+      selClients.delete(key);
+  const tbody = $('clientstable').querySelector('tbody');
+  tbody.innerHTML = '';
+  $('empty').style.display = clients.length ? 'none' : 'block';
+  for (const c of clients) {
+    const tr = document.createElement('tr');
+    if (!c.active) tr.className = 'old';
+    appendCheckbox(tr, selClients, c.id, updateClientsBulk);
+    appendCells(tr, [['num', c.id]]);
+
+    const hintTd = document.createElement('td');
+    const url = (c.hint || '').match(/https?:\/\/\S+/);
+    if (url) {
+      const a = document.createElement('a');
+      a.href = url[0];
+      a.target = '_blank';
+      const rest = c.hint.replace(url[0], '').trim();
+      a.textContent = rest || new URL(url[0]).hostname;
+      hintTd.appendChild(a);
+    } else {
+      hintTd.textContent = c.hint || '—';
+    }
+    tr.appendChild(hintTd);
+
+    appendCells(tr, [
+      ['num', c.version], ['', c.readonly ? 'readonly' : 'read/write'],
+      ['num', fmtDur(c.connectedMs)],
+      ['num', c.active ? '—' : fmtDur(c.disconnectedMs) + ' ago'],
+      ['num', c.active ? c.tcpConnections : '—'],
+      ['num', fmtCount(c.fetchCount)], ['num', fmtCount(c.hitCount)],
+      ['num', fmtCount(c.storeCount)], ['num', fmtBytes(c.sentBytes)], ['num', fmtBytes(c.recvBytes)]
+    ]);
+    if (c.active)
+      appendButton(tr, 'Disconnect', () => action('/api/client/disconnect?' + c.id, 'Disconnect client ' + c.id + ' (' + (c.hint || 'no hint') + ')?'));
+    else
+      appendButton(tr, 'Remove', () => action('/api/client/remove?' + c.id));
+    tbody.appendChild(tr);
+  }
+  updateClientsBulk();
+}
+
+let bucketSortKey = 'id';
+let bucketSortDir = 1;
+
+function renderBuckets(buckets) {
+  lastBuckets = buckets;
+  for (const key of [...selBuckets])
+    if (!buckets.some(b => b.id === key))
+      selBuckets.delete(key);
+  const sorted = buckets.slice().sort((a, b) => {
+    const av = bucketSortKey === 'id' ? Number(a.id) : a[bucketSortKey];
+    const bv = bucketSortKey === 'id' ? Number(b.id) : b[bucketSortKey];
+    return (av - bv) * bucketSortDir;
+  });
+  const UP = String.fromCharCode(9650), DOWN = String.fromCharCode(9660);
+  document.querySelectorAll('#bucketstable th.sort').forEach(th => {
+    const base = th.textContent.replace(new RegExp(' [' + UP + DOWN + ']$'), '');
+    th.textContent = base + (th.dataset.key === bucketSortKey ? (bucketSortDir === 1 ? ' ' + UP : ' ' + DOWN) : '');
+  });
+  const tbody = $('bucketstable').querySelector('tbody');
+  tbody.innerHTML = '';
+  $('bucketsempty').style.display = buckets.length ? 'none' : 'block';
+  for (const b of sorted) {
+    const tr = document.createElement('tr');
+    appendCheckbox(tr, selBuckets, b.id, updateBucketsBulk);
+    appendCells(tr, [
+      ['num', b.id], ['num', b.version], ['num', fmtCount(b.keys)], ['num', fmtCount(b.entries)], ['num', fmtBytes(b.entrySize)],
+      ['num', fmtCount(b.pathCount)], ['num', fmtBytes(b.pathSize)], ['num', fmtCount(b.keyCount)], ['num', fmtBytes(b.keySize)],
+      ['num', fmtDur(b.lastUsedMs) + ' ago'], ['num', b.used]
+    ]);
+    appendButton(tr, 'Download', () => {
+      const a = document.createElement('a');
+      a.href = '/api/bucket/download?' + b.id;
+      a.download = 'bucket_' + b.id;
+      a.click();
+    });
+    appendButton(tr, 'Delete', () => action('/api/bucket/delete?' + b.id, 'Delete bucket ' + b.id + '? This forces maintenance, which disconnects all clients.'));
+    tbody.appendChild(tr);
+  }
+  updateBucketsBulk();
+}
+
+$('clientsall').onchange = () => {
+  if ($('clientsall').checked) lastClients.forEach(c => selClients.add(c.id));
+  else selClients.clear();
+  renderClients(lastClients);
+};
+
+document.querySelectorAll('#bucketstable th.sort').forEach(th => {
+  th.onclick = () => {
+    if (bucketSortKey === th.dataset.key) {
+      bucketSortDir = -bucketSortDir;
+    } else {
+      bucketSortKey = th.dataset.key;
+      bucketSortDir = 1;
+    }
+    renderBuckets(lastBuckets);
+  };
+});
+
+$('bucketsall').onchange = () => {
+  if ($('bucketsall').checked) lastBuckets.forEach(b => selBuckets.add(b.id));
+  else selBuckets.clear();
+  renderBuckets(lastBuckets);
+};
+
+$('clientsbulk').onclick = async () => {
+  const selected = lastClients.filter(c => selClients.has(c.id));
+  const actives = selected.filter(c => c.active);
+  const olds = selected.filter(c => !c.active);
+  if (!confirm('Disconnect ' + actives.length + ' active and remove ' + olds.length + ' old client(s)?')) return;
+  for (const c of actives) await fetch('/api/client/disconnect?' + c.id);
+  for (const c of olds) await fetch('/api/client/remove?' + c.id);
+  selClients.clear();
+  pollClients();
+};
+
+$('bucketsbulk').onclick = async () => {
+  const selected = lastBuckets.filter(b => selBuckets.has(b.id));
+  if (!confirm('Delete ' + selected.length + ' bucket(s)? This forces maintenance, which disconnects all clients.')) return;
+  await fetch('/api/bucket/delete?' + selected.map(b => b.id).join(','));
+  selBuckets.clear();
+  pollBuckets();
+  pollMaintenance();
+};
+
+)UBAHTML"
+R"UBAHTML(const canvas = $('chart');
+const ctx = canvas.getContext('2d');
+let hoverIndex = -1;
+
+function chartGeometry() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { w, h, padL: 54, padR: 8, padT: 6, padB: 6 };
+}
+
+function drawChart() {
+  const g = chartGeometry();
+  ctx.clearRect(0, 0, g.w, g.h);
+  const plotW = g.w - g.padL - g.padR, plotH = g.h - g.padT - g.padB;
+  const style = getComputedStyle(document.documentElement);
+
+  let maxRate = 1024; // floor of 1 KB/s so an idle chart still has a scale
+  for (const p of history) maxRate = Math.max(maxRate, p.sentRate, p.recvRate);
+
+  ctx.strokeStyle = style.getPropertyValue('--grid').trim();
+  ctx.fillStyle = style.getPropertyValue('--muted').trim();
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 2; ++i) {
+    const y = g.padT + plotH - (plotH * i / 2);
+    ctx.beginPath();
+    ctx.moveTo(g.padL, y + 0.5);
+    ctx.lineTo(g.w - g.padR, y + 0.5);
+    ctx.stroke();
+    ctx.fillText(fmtBytes(maxRate * i / 2) + '/s', 4, y + (i ? 10 : -2));
+  }
+
+  const x = i => g.padL + (history.length < 2 ? 0 : plotW * i / (MAX_SAMPLES - 1));
+  const y = v => g.padT + plotH - plotH * (v / maxRate);
+  const drawSeries = (key, color) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    history.forEach((p, i) => i ? ctx.lineTo(x(i), y(p[key])) : ctx.moveTo(x(i), y(p[key])));
+    ctx.stroke();
+  };
+  drawSeries('sentRate', style.getPropertyValue('--sent').trim());
+  drawSeries('recvRate', style.getPropertyValue('--recv').trim());
+
+  if (hoverIndex >= 0 && hoverIndex < history.length) {
+    const p = history[hoverIndex];
+    ctx.strokeStyle = style.getPropertyValue('--baseline').trim();
+    ctx.beginPath();
+    ctx.moveTo(x(hoverIndex) + 0.5, g.padT);
+    ctx.lineTo(x(hoverIndex) + 0.5, g.padT + plotH);
+    ctx.stroke();
+    for (const [key, color] of [['sentRate', '--sent'], ['recvRate', '--recv']]) {
+      ctx.fillStyle = style.getPropertyValue(color).trim();
+      ctx.beginPath();
+      ctx.arc(x(hoverIndex), y(p[key]), 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = style.getPropertyValue('--surface').trim();
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+}
+
+canvas.addEventListener('mousemove', e => {
+  if (history.length < 2) return;
+  const rect = canvas.getBoundingClientRect();
+  const g = chartGeometry();
+  const plotW = g.w - g.padL - g.padR;
+  hoverIndex = Math.round((e.clientX - rect.left - g.padL) / plotW * (MAX_SAMPLES - 1));
+  hoverIndex = Math.max(0, Math.min(history.length - 1, hoverIndex));
+  const p = history[hoverIndex];
+  const tip = $('tooltip');
+  tip.style.display = 'block';
+  tip.textContent = fmtBytes(p.sentRate) + '/s sent, ' + fmtBytes(p.recvRate) + '/s received';
+  tip.style.left = Math.min(e.clientX - rect.left + 14, rect.width - 200) + 'px';
+  tip.style.top = '30px';
+  drawChart();
+});
+canvas.addEventListener('mouseleave', () => {
+  hoverIndex = -1;
+  $('tooltip').style.display = 'none';
+  drawChart();
+});
+
+function showError(message) {
+  const banner = $('errbanner');
+  banner.textContent = '⚠ ' + message;
+  banner.classList.add('show');
+  document.body.classList.add('stale');
+}
+
+async function poll() {
+  try {
+    const response = await fetch('/api/stats');
+    const stats = await response.json();
+    if (!stats.available)
+      return showError(stats.error || 'Cache server unavailable');
+    render(stats);
+  } catch (e) {
+    showError('No response from proxy');
+  }
+}
+
+function renderMaintenance(rows) {
+  const tbody = $('mainttable').querySelector('tbody');
+  tbody.innerHTML = '';
+  $('maintempty').style.display = rows.length ? 'none' : 'block';
+  for (const m of rows) {
+    const tr = document.createElement('tr');
+    appendCells(tr, [
+      ['num', fmtDur(m.agoMs) + ' ago'], ['num', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs)],
+      ['num', fmtCount(m.entriesAdded)], ['num', fmtCount(m.deletedCas)], ['num', fmtCount(m.deletedEntries)], ['num', fmtCount(m.expired)],
+      ['num', fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')'], ['num', m.buckets], ['num', fmtCount(m.entries)],
+      ['num', m.oldestMs ? fmtDur(m.oldestMs) : '—'], ['num', m.unusedMs ? fmtDur(m.unusedMs) : '—']
+    ]);
+    tbody.appendChild(tr);
+  }
+}
+
+// Tables poll on their own slower cadences to keep network traffic down
+async function pollClients() {
+  try {
+    const j = await (await fetch('/api/clients')).json();
+    if (!j.maintenance) renderClients(j.clients);
+  } catch (e) {}
+}
+async function pollBuckets() {
+  try {
+    const j = await (await fetch('/api/buckets')).json();
+    if (!j.maintenance) renderBuckets(j.buckets);
+  } catch (e) {}
+}
+let maintLimit = 10;
+async function pollMaintenance() {
+  try {
+    const j = await (await fetch('/api/maintenance?' + maintLimit)).json();
+    renderMaintenance(j.maintenance);
+    $('maintmore').style.display = (j.total > 10 || maintLimit > 10) ? '' : 'none';
+  } catch (e) {}
+}
+$('maintmore').onclick = () => {
+  maintLimit = maintLimit === 10 ? 100 : 10;
+  $('maintmore').textContent = maintLimit === 10 ? 'Show more' : 'Show less';
+  pollMaintenance();
+};
+$('runmaint').onclick = () => action('/api/maintenance/run', 'Run maintenance now? This disconnects all clients (proxies stay connected).');
+$('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? This forces maintenance (disconnects all clients) and can take a while on a big cas db. Normalized entries are skipped.');
+$('deletebadcas').onclick = () => action('/api/cas/deletebad', 'Delete the bad cas files found by the last validation? Cache entries referencing them are cleaned up by a forced maintenance.');
+
+setInterval(poll, 1000);
+setInterval(pollClients, 2000);
+setInterval(pollBuckets, 5000);
+setInterval(pollMaintenance, 10000);
+poll();
+pollClients();
+pollBuckets();
+pollMaintenance();
+window.addEventListener('resize', drawChart);
+</script>
+</body>
+</html>
+)UBAHTML";
+}

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaHash.h"
+#include "UbaHttpServer.h"
 #include "UbaLogger.h"
 #include "UbaMap.h"
 #include "UbaStringBuffer.h"
@@ -66,6 +67,21 @@ namespace uba
 
 		bool ShouldShutdown();
 
+		// Web handler serving CacheMessageType_HttpRequest (UbaCli cacheproxy tunnel).
+		// UbaCacheService registers its router here and also uses it for -http directly.
+		void SetWebRequestHandler(const HttpServer::RequestHandler& handler);
+
+		void WriteStatusJson(Vector<char>& out);
+		void WriteClientsJson(Vector<char>& out);
+		void WriteBucketsJson(Vector<char>& out);
+		void WriteMaintenanceJson(Vector<char>& out, u32 maxCount);
+		void DisconnectClient(u32 clientId);
+		void RemoveClientHistory(u32 clientId);
+		void RequestBucketDelete(u64 bucketId); // Queued; performed by next maintenance (which is forced)
+		void RequestMaintenance(); // Forces a maintenance run on the next poll
+		void RequestCasValidation(); // Performed by next maintenance (which is forced). Normalized cas entries are skipped
+		void RequestBadCasDelete(); // Deletes the bad cas files found by the last validation
+
 	private:
 		using Bucket = CacheBucket;
 
@@ -94,6 +110,7 @@ namespace uba
 		bool HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer);
+		bool HandleHttpRequest(BinaryReader& reader, BinaryWriter& writer);
 
 		MutableLogger m_logger;
 		NetworkServer& m_server;
@@ -114,6 +131,57 @@ namespace uba
 		Futex m_connectionsLock;
 		Map<u32, Connection> m_connections;
 
+		struct ClientHistory
+		{
+			u32 id = 0;
+			u32 clientVersion = 0;
+			bool readonly = false;
+			u64 connectDurationMs = 0;
+			u64 disconnectTime = 0;
+			u64 storeEntryCount = 0;
+			u64 fetchEntryCount = 0;
+			u64 fetchEntryHitCount = 0;
+			u64 sendBytes = 0;
+			u64 recvBytes = 0;
+			TString hint;
+		};
+		static constexpr u32 MaxClientHistory = 10;
+		Vector<ClientHistory> m_clientHistory; // newest first, guarded by m_connectionsLock
+
+		Futex m_pendingBucketDeletesLock;
+		UnorderedSet<u64> m_pendingBucketDeletes;
+
+		struct MaintenanceEntry
+		{
+			u64 startTime = 0;
+			u64 durationMs = 0;
+			u32 entriesAdded = 0;
+			u64 deletedCasCount = 0;
+			u64 deletedEntryCount = 0;
+			u64 expiredEntryCount = 0;
+			u64 casCount = 0;
+			u64 casTotalBytes = 0;
+			u64 bucketCount = 0;
+			u64 totalEntryCount = 0;
+			u64 oldestEntryMs = 0;
+			u64 longestUnusedMs = 0;
+		};
+		static constexpr u32 MaxMaintenanceHistory = 100;
+		Futex m_maintenanceHistoryLock;
+		Vector<MaintenanceEntry> m_maintenanceHistory; // newest first
+
+		Atomic<bool> m_validateCasRequested;
+		Atomic<u64> m_lastCasValidationTime; // 0 = never ran
+		Atomic<u64> m_lastCasValidationDurationMs;
+		Atomic<u64> m_lastCasValidationBad;
+		Atomic<u64> m_lastCasValidationTotal;
+		Vector<TString> m_lastCasValidationBadFiles; // guarded by m_maintenanceHistoryLock, capped
+
+		Atomic<u64> m_corruptStoreRejects; // store messages rejected due to corrupt/out-of-bounds data
+		Atomic<u64> m_versionMismatchCount; // connects refused due to network version mismatch
+
+		HttpServer::RequestHandler m_webRequestHandler;
+
 		UnorderedSet<CasKey> m_trackedDeletes;
 
 		Atomic<bool> m_shutdownRequested = false;
@@ -126,7 +194,8 @@ namespace uba
 		u64 m_lastMaintenance = 0;
 		u64 m_longestMaintenance = 0;
 		u64 m_expirationTimeSeconds = 0;
-		u32 m_peakConnectionCount = 0;
+		u32 m_peakConnectionCount = 0; // reset by every maintenance stats report
+		Atomic<u32> m_peakConnectionCountSinceBoot;
 		bool m_dbfileDirty = false;
 
 		bool m_checkInputsForDeletedCas = true;

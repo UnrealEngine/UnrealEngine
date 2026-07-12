@@ -98,6 +98,7 @@ namespace uba
 		UBA_CACHE_MESSAGE(ReportUsedEntry) \
 		UBA_CACHE_MESSAGE(FetchPathTable2) \
 		UBA_CACHE_MESSAGE(FetchCasTable2) \
+		UBA_CACHE_MESSAGE(HttpRequest) \
 
 	enum SystemMessageType : u8
 	{

@@ -6,7 +6,9 @@
 #include "UbaCrypto.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaFile.h"
+#include "UbaFileAccessor.h"
 #include "UbaHttpServer.h"
+#include "UbaCacheServiceWeb.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkServer.h"
 #include "UbaPlatform.h"
@@ -58,8 +60,8 @@ namespace uba
 		logger.Info(TC("  -capacity=<gigaby>      Capacity of local store. Defaults to %u gigabytes"), DefaultCapacityGb);
 		logger.Info(TC("  -expiration=<seconds>   Time until unused cache entries get deleted. Defaults to %s (%u seconds)"), TimeToText(MsToTime(DefaultExpiration*1000)).str, DefaultExpiration);
 		logger.Info(TC("  -config=<file>          Config file that contains options for various systems"));
-		logger.Info(TC("  -http=<port>            If set, a http server will be started and listen on <port>"));
-		logger.Info(TC("  -httpcrypto=<crypto>    If set, all provided keys will be decrypted using this key."));
+		logger.Info(TC("  -http=<port>            If set, a http server will be started and listen on <port>. Serves the status web page and addcrypto/addsession"));
+		logger.Info(TC("  -httpcrypto=<crypto>    If set, all provided keys will be decrypted using this key. Also forces crypto on cache connections"));
 		logger.Info(TC("  -fullmaintenance        Force a full maintenance"));
 		logger.Info(TC("  -nomaintenance          Skip all maintenance"));
 		logger.Info(TC("  -crash                  Force a crash (for testing)"));
@@ -198,10 +200,10 @@ namespace uba
 			{
 				if (!value.Parse(httpPort))
 					httpPort = 80;
-				requiresCrypto = true; // We force crypto connections when enabling http since http is only used to add crypto keys right now
 			}
 			else if (name.Equals(TCV("-httpcrypto")))
 			{
+				requiresCrypto = true; // http is used to add crypto keys, so connections must present them
 				if (value.count != 32)
 					return PrintHelp(TC("Invalid number of characters in crypto string. Should be 32"));
 				u8 crypto[16];
@@ -219,11 +221,14 @@ namespace uba
 			}
 			else if (name.Equals(TCV("-crypto")))
 			{
-				if (value.count != 32)
-					return PrintHelp(TC("Invalid number of characters in crypto string. Should be 32"));
-				((u64*)permanentCrypto)[0] = StringToValue(value.data, 16);
-				((u64*)permanentCrypto)[1] = StringToValue(value.data + 16, 16);
-				hasPermanentCrypto = true;
+				if (value.count)
+				{
+					if (value.count != 32)
+						return PrintHelp(TC("Invalid number of characters in crypto string. Should be 32"));
+					((u64*)permanentCrypto)[0] = StringToValue(value.data, 16);
+					((u64*)permanentCrypto)[1] = StringToValue(value.data + 16, 16);
+					hasPermanentCrypto = true;
+				}
 				requiresCrypto = true;
 			}
 			else if (name.Equals(TCV("-crash")))
@@ -585,11 +590,118 @@ namespace uba
 			networkServer.RegisterCryptoKey(permanentCrypto, ~0llu, 0);
 		}
 
+		auto webRequestHandler = [&cacheServer, &logger](const char* path, const char* query, HttpServer::Response& response)
+			{
+				if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)
+				{
+					response.SetContentType("text/html");
+					response.SetBody(g_cacheServiceWebPage);
+					return;
+				}
+				if (strcmp(path, "/api/stats") == 0)
+				{
+					response.SetContentType("application/json");
+					cacheServer.WriteStatusJson(response.body);
+					return;
+				}
+				if (strcmp(path, "/api/clients") == 0)
+				{
+					response.SetContentType("application/json");
+					cacheServer.WriteClientsJson(response.body);
+					return;
+				}
+				if (strcmp(path, "/api/buckets") == 0)
+				{
+					response.SetContentType("application/json");
+					cacheServer.WriteBucketsJson(response.body);
+					return;
+				}
+				if (strcmp(path, "/api/maintenance") == 0)
+				{
+					u32 maxCount = 10;
+					if (*query)
+						maxCount = Max(1u, Min(100u, u32(strtoul(query, nullptr, 10))));
+					response.SetContentType("application/json");
+					cacheServer.WriteMaintenanceJson(response.body, maxCount);
+					return;
+				}
+				if (strcmp(path, "/api/client/disconnect") == 0)
+				{
+					cacheServer.DisconnectClient(u32(strtoul(query, nullptr, 10)));
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				if (strcmp(path, "/api/client/remove") == 0)
+				{
+					cacheServer.RemoveClientHistory(u32(strtoul(query, nullptr, 10)));
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				if (strcmp(path, "/api/maintenance/run") == 0)
+				{
+					cacheServer.RequestMaintenance();
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				if (strcmp(path, "/api/cas/validate") == 0)
+				{
+					cacheServer.RequestCasValidation();
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				if (strcmp(path, "/api/cas/deletebad") == 0)
+				{
+					cacheServer.RequestBadCasDelete();
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				if (strcmp(path, "/api/bucket/download") == 0)
+				{
+					u64 id = strtoull(query, nullptr, 10);
+					StringBuffer<MaxPath> file(g_rootDir);
+					file.EnsureEndsWithSlash().Append(TCV("buckets")).EnsureEndsWithSlash().AppendValue(id);
+					FileAccessor bucketFile(logger, file.data);
+					if (!id || !bucketFile.OpenMemoryRead(0, false))
+					{
+						response.statusCode = 404;
+						response.SetBody("Bucket file not found (not saved yet or deleted)");
+						return;
+					}
+					response.SetContentType("application/octet-stream");
+					response.AppendBody((const char*)bucketFile.GetData(), bucketFile.GetSize());
+					return;
+				}
+				if (strcmp(path, "/api/bucket/delete") == 0)
+				{
+					const char* it = query; // comma-separated bucket ids
+					while (*it)
+					{
+						char* end;
+						if (u64 id = strtoull(it, &end, 10))
+							cacheServer.RequestBucketDelete(id);
+						if (end == it)
+							break;
+						it = (*end == ',') ? end + 1 : end;
+					}
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				response.statusCode = 404;
+				response.SetBody("Not found");
+			};
+		cacheServer.SetWebRequestHandler(webRequestHandler); // Serves UbaCli cacheproxy regardless of -http
+
 		HttpServer httpServer(logWriter, networkBackend);
 
 		if (httpPort)
 		{
-			httpServer.AddCommandHandler([&](StringView command, StringBufferBase& arguments)
+			auto commandHandler = [&](StringView command, StringBufferBase& arguments) -> const char*
 				{
 					u8 crypto128Data[16];
 					u64 expirationSeconds = 60;
@@ -669,6 +781,24 @@ namespace uba
 					}
 	
 					return "Unknown command (existing commands: addcrypto, addsession)";
+				};
+
+			httpServer.SetRequestHandler([commandHandler, webRequestHandler](const char* path, const char* query, HttpServer::Response& response)
+				{
+					StringBuffer<128> command;
+					command.Append(path + 1);
+					if (command.Equals(TCV("addcrypto")) || command.Equals(TCV("addsession")))
+					{
+						StringBuffer<512> arguments;
+						arguments.Append(query);
+						if (const char* error = commandHandler(command, arguments))
+						{
+							response.statusCode = 404;
+							response.SetBody(error);
+						}
+						return;
+					}
+					webRequestHandler(path, query, response);
 				});
 			httpServer.StartListen(httpPort);
 		}

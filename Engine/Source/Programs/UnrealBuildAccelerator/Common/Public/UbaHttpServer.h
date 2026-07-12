@@ -12,8 +12,19 @@ namespace uba
 	public:
 		HttpServer(LogWriter& logWriter, NetworkBackend& backend, const tchar* name = TC("UbaHttpServer"));
 
-		using CommandHandler = Function<const char*(StringView command, StringBufferBase& arguments)>;
-		void AddCommandHandler(const CommandHandler& handler);
+		struct Response
+		{
+			u32 statusCode = 200;
+			char contentType[64] = "text/plain";
+			Vector<char> body;
+
+			void SetContentType(const char* type);
+			void AppendBody(const char* data, u64 size);
+			void SetBody(const char* text);
+		};
+
+		using RequestHandler = Function<void(const char* path, const char* query, Response& outResponse)>;
+		void SetRequestHandler(const RequestHandler& handler);
 
 		bool StartListen(u16 port);
 
@@ -24,6 +35,6 @@ namespace uba
 		struct Connection;
 		MutableLogger m_logger;
 		NetworkBackend& m_backend;
-		CommandHandler m_handler;
+		RequestHandler m_handler;
 	};
 }
