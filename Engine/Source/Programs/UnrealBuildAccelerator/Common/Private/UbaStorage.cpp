@@ -1625,7 +1625,7 @@ namespace uba
 						}
 						m_logger.Error(TC("Cas key and content mismatch for key %s (expected %s) (%s ago)"), CasKeyString(casKey).str, CasKeyString(checkedKey).str, timeStr.data);
 
-					}, 1, TC("CheckCasContent"));
+					}, 1, TC("CheckCasContent"), ColorWork, WorkPriority_Low);
 			});
 		m_logger.Info(TC("Validating %u entries..."), entryCount);
 

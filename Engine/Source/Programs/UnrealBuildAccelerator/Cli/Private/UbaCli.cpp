@@ -1092,7 +1092,7 @@ namespace uba
 		}
 
 
-		u8 crypto128Data[16];
+		u8 crypto128Data[16] = { 0 };
 		bool useCrypto = !crypto.empty() || !testEncrypt.empty() || !testDecrypt.empty();
 		if (useCrypto)
 		{
@@ -1398,7 +1398,9 @@ namespace uba
 				if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, ns, t))
 					return false;
 				bool wa;
-				coordinator.RequestCacheServer(cacheHost, *(Guid*)crypto128Data, wa);
+				if (!coordinator.RequestCacheServer(cacheHost, *(Guid*)crypto128Data, wa))
+					return false;
+				useCrypto = *(Guid*)crypto128Data != Guid();
 				if (const tchar* colon = cacheHost.First(':'))
 				{
 					cacheHost.Parse(cachePort, colon - cacheHost.data + 1);

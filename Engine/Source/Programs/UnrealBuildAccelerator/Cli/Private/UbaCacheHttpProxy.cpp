@@ -50,7 +50,7 @@ namespace uba
 			});
 
 		if (!client.Connect(backend, cacheHost.CheckTerminated(), cachePort))
-			return logger.Error(TC("Failed to connect to cache server %s:%u"), cacheHost, cachePort);
+			return logger.Error(TC("Failed to connect to cache server %s:%u"), cacheHost.data, cachePort);
 
 		HttpServer http(logWriter, backend);
 		Futex rpcLock;
@@ -112,7 +112,7 @@ namespace uba
 		if (!http.StartListen(httpPort))
 			return logger.Error(TC("Failed to start http server on port %u"), httpPort);
 
-		logger.Info(TC("Cache proxy connected to %s:%u. Browse to http://localhost:%u/ (ctrl-c to exit)"), cacheHost, cachePort, httpPort);
+		logger.Info(TC("Cache proxy connected to %s:%u. Browse to http://localhost:%u/ (ctrl-c to exit)"), cacheHost.data, cachePort, httpPort);
 
 		while (!exitEvent.IsSet(5 * 1000) || !client.IsConnected())
 			if (!client.SendKeepAlive())
