@@ -32,6 +32,7 @@
 #include <mach/mach.h>
 #include <sys/sysctl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <fcntl.h>
 #include <unistd.h>
