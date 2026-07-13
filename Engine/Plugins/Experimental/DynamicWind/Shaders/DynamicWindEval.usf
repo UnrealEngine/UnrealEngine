@@ -79,6 +79,54 @@ uint   TrackHeaderBaseIndex;
 #define DYNAMIC_WIND_GUST_SPEED_MIN 0.05f
 #define DYNAMIC_WIND_GUST_SPEED_MAX 0.1f
 
+// === FORCE-MODE WIND FIELD TUNING ==========================================
+//
+// SpeedTurbulence: 3-octave WindWave drive on the wind speed (multiplicative).
+//   *_RATE   = how fast each octave evolves (larger = faster)
+//   *_AMP    = octave's contribution before the overall amplitude
+//   _AMP_OVERALL scales the summed octaves; output multiplies into wind speed
+//               as (1 + SpeedTurbulence)
+#define DYNAMIC_WIND_TURB_LOW_RATE       0.04f
+#define DYNAMIC_WIND_TURB_MID_RATE       0.1f
+#define DYNAMIC_WIND_TURB_HIGH_RATE      0.3f
+#define DYNAMIC_WIND_TURB_MID_AMP        0.7f
+#define DYNAMIC_WIND_TURB_HIGH_AMP       0.4f
+#define DYNAMIC_WIND_TURB_AMP_OVERALL    0.4f
+
+// GustEnvelope: slow weather pulse multiplier on wind speed.
+// Envelope = lerp(FLOOR, CEILING, 0.5 + 0.5 * WindWave(Time * RATE)), so the
+// wind speed swings between FLOOR× and CEILING× of authored WindSpeed.
+// All wind-driven physics (turbulence, drag, shedding, flutter ramp) gates
+// automatically because they all derive from this scaled wind speed; force
+// impulses and push capsules are not affected (they use their own authored
+// magnitudes).
+//   _RATE     = larger = shorter/more-frequent lulls.
+//               WindWave's dominant beat period is 2/RATE seconds, so a value
+//               of 0.1 gives ~20 s peak-to-peak (~10 s lull, ~10 s swell).
+//   _FLOOR    = wind multiplier at deepest lull (0 = dead calm, 1 = nominal).
+//   _CEILING  = wind multiplier at peak gust.
+#define DYNAMIC_WIND_ENV_RATE            0.02f
+#define DYNAMIC_WIND_ENV_FLOOR           0.5f
+#define DYNAMIC_WIND_ENV_CEILING         1.6f
+
+// ReynoldsTurb: per-bone additive XY jitter from the noise texture.
+//   _SPATIAL_SCALE = 1/world-cm; larger = bones meters apart sample differently
+//   _TIME_RATE     = texture drift rate (along wind direction)
+//   _AMP           = ±this × BaseWindSpeed of XY jitter per axis
+#define DYNAMIC_WIND_REYNOLDS_SPATIAL_SCALE  0.001f
+#define DYNAMIC_WIND_REYNOLDS_TIME_RATE      0.05f
+#define DYNAMIC_WIND_REYNOLDS_AMP            0.2f
+
+// Mode-H flutter attenuation for trunk bones at LOW wind.
+// Trunk flutter is scaled by lerp(this, 1.0, WindRampT) — so this is the
+// floor at WindRampStart, ramping up to full strength at WindRampEnd. Lets
+// trunks stay quiet in a breeze but shake hard in a storm.
+//   1.0  = no attenuation (full flutter on trunks at all wind speeds).
+//   0.0  = trunks never flutter at low wind, ramp to full at high wind.
+//   0.25 = trunks shed at quarter strength at low wind — alive but not buzzy.
+#define DYNAMIC_WIND_FLUTTER_TRUNK_SCALE     0.0f
+// ===========================================================================
+
 uint GetBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
 {
 	return (BoneDataOffset + BoneIndex) * uint(sizeof(FDynamicWindBoneData));
@@ -507,17 +555,17 @@ FWindTorque ComputeWindFieldTorque(
 
 	const float BoneSeed = float(SkeletonBoneIndex) * 1.7193f;
 	const float Seed     = PhaseSeed + BoneSeed;
-	const float Octave1  = WindWave(Time * 0.2f + Seed * 0.5f);
-	const float Octave2  = WindWave(Time * 0.6f + Seed * 1.3f) * 0.5f;
-	const float Octave3  = WindWave(Time * 1.8f + Seed * 2.7f) * 0.25f;
-	const float SpeedTurbulence = (Octave1 + Octave2 + Octave3) * 0.4f;
-	const float GustEnvelope = 1.0f + WindWave(Time * 0.02f + PhaseSeed * 0.13f) * 0.5f;
+	const float Octave1  = WindWave(Time * DYNAMIC_WIND_TURB_LOW_RATE  + Seed * 0.5f);
+	const float Octave2  = WindWave(Time * DYNAMIC_WIND_TURB_MID_RATE  + Seed * 1.3f) * DYNAMIC_WIND_TURB_MID_AMP;
+	const float Octave3  = WindWave(Time * DYNAMIC_WIND_TURB_HIGH_RATE + Seed * 2.7f) * DYNAMIC_WIND_TURB_HIGH_AMP;
+	const float SpeedTurbulence = (Octave1 + Octave2 + Octave3) * DYNAMIC_WIND_TURB_AMP_OVERALL;
+	const float EnvT01      = 0.5f + 0.5f * WindWave(Time * DYNAMIC_WIND_ENV_RATE + PhaseSeed * 0.13f);
+	const float GustEnvelope = lerp(DYNAMIC_WIND_ENV_FLOOR, DYNAMIC_WIND_ENV_CEILING, EnvT01);
 
-	const float TextureScale = 0.001f;
-	const float2 TexCoord = BoneData.BindPosePosition.xy * TextureScale + BaseWindDir.xy * (Time * 0.1f + PhaseSeed * 0.05f);
+	const float2 TexCoord = BoneData.BindPosePosition.xy * DYNAMIC_WIND_REYNOLDS_SPATIAL_SCALE + BaseWindDir.xy * (Time * DYNAMIC_WIND_REYNOLDS_TIME_RATE + PhaseSeed * 0.05f);
 	const float TurbR = WindTexture.SampleLevel(WindSampler, TexCoord, 0).r * 2.0f - 1.0f;
 	const float TurbG = WindTexture.SampleLevel(WindSampler, TexCoord + 0.13f, 0).g * 2.0f - 1.0f;
-	const float3 ReynoldsTurb = float3(TurbR, TurbG, 0) * (BaseWindSpeed * 0.2f);
+	const float3 ReynoldsTurb = float3(TurbR, TurbG, 0) * (BaseWindSpeed * DYNAMIC_WIND_REYNOLDS_AMP * GustEnvelope);
 
 	const float3 BaseWind = BaseWindDir * (BaseWindSpeed * (1.0f + SpeedTurbulence) * GustEnvelope);
 	const float3 WindVel  = BaseWind + ReynoldsTurb;
@@ -867,8 +915,18 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		// magnitude (direction-agnostic, so opposing sources still buffet).
 		const float3 ShedTorque = ShedMag * Torque.ShedAmp * Torque.ShedEnergy;
 
+		// Trunk bones attenuate flutter at low wind. At typical breeze speeds trunks
+		// don't visibly shed vortices and full-strength flutter reads as buzz. The
+		// attenuation lerps from DYNAMIC_WIND_FLUTTER_TRUNK_SCALE at WindRampStart up
+		// to full strength (1.0) at WindRampEnd, so high winds shake trunks fully but
+		// calm winds keep them quiet. Non-trunks pass through unchanged.
+		const bool bIsTrunkBone = GetBoneIsTrunkBone(BoneData) != 0u;
+		const float TrunkFlutterScale = bIsTrunkBone
+			? lerp(DYNAMIC_WIND_FLUTTER_TRUNK_SCALE, 1.0f, WindRampT)
+			: 1.0f;
+
 		const FOscillatorParams FlutterParams = MakeFlutterOscillator(SwayParams, SheddingFreq / max(BoneData.NaturalFreqHz, 1e-4f));
-		IntegrateOscillatorCritical(BendDirH, BendVelH, ShedTorque * WindAmplitudeScale, FlutterParams, DeltaTime);
+		IntegrateOscillatorCritical(BendDirH, BendVelH, ShedTorque * WindAmplitudeScale * TrunkFlutterScale, FlutterParams, DeltaTime);
 
 		// Only write the integrator-owned fields. PrevGlobalDelta, PrevGlobalRot, BoneVelocity
 		// are written exclusively by the FK pass, so leaving them untouched here means
