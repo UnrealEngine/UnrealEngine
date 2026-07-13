@@ -1679,7 +1679,14 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API const CTypeBase* Substitute(const CTypeBase&, ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& InstTypeVariables);
 
+    VERSECOMPILER_API const CFunctionType* Instantiate(
+        const CFunctionType* FunctionType,
+        const uint32_t UploadedAtFnVersion,
+        TArray<STypeVariableSubstitution>&);
+
     VERSECOMPILER_API const CFunctionType* Instantiate(const CFunctionType* FunctionType, const uint32_t UploadedAtFnVersion);
+
+    VERSECOMPILER_API TArray<SInstantiatedTypeVariable> AsInstantiatedTypeVariables(const TArray<STypeVariableSubstitution>&);
 
     /// Replace all types with equivalent representations with a single
     /// canonical type - the type used when emitting code.  In particular,
@@ -1697,11 +1704,15 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CTupleType& Canonicalize(const CTupleType&, ETypePolarity);
 
     VERSECOMPILER_API const CTypeBase& AsPolarity(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&, ETypePolarity);
+
     VERSECOMPILER_API const CTypeBase& AsPositive(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
+
     VERSECOMPILER_API const CTypeBase& AsNegative(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
 
     /// Constrain `PositiveType1` to be a subtype of `NegativeType2`
     VERSECOMPILER_API bool Constrain(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
+
+    VERSECOMPILER_API bool ConstrainCanonicalized(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
 
     /// Determine if `PositiveType1` is a subtype of `PositiveType2`
     VERSECOMPILER_API bool IsSubtype(const CTypeBase* PositiveType1, const CTypeBase* PositiveType2, const uint32_t UploadedAtFnVersion);

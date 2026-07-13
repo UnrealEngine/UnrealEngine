@@ -1024,7 +1024,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitExpression_Internal(
 	case uLang::EAstNodeType::Ir_ArrayUnsafeCall:            return EmitExpressionToLocal(&FCodeGenerator::EmitIrArrayUnsafeCall, Expr, ResultDestination);
 	case uLang::EAstNodeType::Ir_ConvertToDynamic:           return EmitExpressionToLocal(&FCodeGenerator::EmitIrConvertToDynamic, Expr, ResultDestination);
 	case uLang::EAstNodeType::Ir_ConvertFromDynamic:         return EmitExpressionToLocal(&FCodeGenerator::EmitIrConvertFromDynamic, Expr, ResultDestination);
-	case uLang::EAstNodeType::Ir_DataOfDynamic:              return EmitIrDataOfDynamic(static_cast<const uLang::CIrDataOfDynamic*>(Expr), ResultDestination);
+	case uLang::EAstNodeType::Ir_DataOfDynamic:              return EmitExpressionToStack(&FCodeGenerator::EmitIrDataOfDynamic, Expr, ResultDestination);
 
 	case uLang::EAstNodeType::Literal_Type:
 	case uLang::EAstNodeType::Identifier_Enum:
@@ -5410,13 +5410,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIrConvertFromDynamic(const uLang
 	}
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitIrDataOfDynamic(const uLang::CIrDataOfDynamic* Expr, FProperty* ResultDestination)
+FCodeGenerator::EEmitResult FCodeGenerator::EmitIrDataOfDynamic(const uLang::CIrDataOfDynamic* Expr, EResultDestination ResultDestination)
 {
-	if (!ResultDestination)
+	if (ResultDestination == EResultDestination::None)
 	{
 		return EmitExpression_Internal(Expr->Operand(), nullptr);
 	}
-	ULANG_ASSERT(ResultDestination == (FProperty*)EResultDestination::Stack);
 	UFunction* Function = UVerseDynamicallyTypedValueLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UVerseDynamicallyTypedValueLibrary, DataOfDynamicallyTypedValue));
 	ULANG_ASSERT(Function);
 	const uLang::CTypeBase* PositiveValueType = Expr->IrGetResultType()->GetNormalType().AsChecked<uLang::CReferenceType>().PositiveValueType();

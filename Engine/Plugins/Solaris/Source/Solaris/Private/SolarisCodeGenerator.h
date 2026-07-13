@@ -1071,7 +1071,7 @@ private:
 	EEmitResult EmitIrArrayUnsafeCall(const uLang::CIrArrayUnsafeCall* Expr, FProperty* ResultDestination);
 	EEmitResult EmitIrConvertToDynamic(const uLang::CIrConvertToDynamic* Expr, FProperty* ResultDestination);
 	EEmitResult EmitIrConvertFromDynamic(const uLang::CIrConvertFromDynamic* Expr, FProperty* ResultDestination);
-	EEmitResult EmitIrDataOfDynamic(const uLang::CIrDataOfDynamic*, FProperty* ResultDestination);
+	EEmitResult EmitIrDataOfDynamic(const uLang::CIrDataOfDynamic*, EResultDestination ResultDestination);
 
 	void EmitTypeLiteral(const uLang::CTypeBase&, EResultDestination, const uLang::CAstNode* Locus);
 	void EmitNonClassLiteral();

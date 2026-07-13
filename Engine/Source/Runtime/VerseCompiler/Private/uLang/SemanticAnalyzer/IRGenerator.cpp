@@ -590,7 +590,10 @@ private:
         TSRef<CExpressionBase> IrNode = MakeIrNode(AstNode);
         if (!IrNode->IrGetResultType())
         {
-            IrNode->IrSetResultType(AstNode.GetResultType(*_SemanticProgram));
+            if (const CTypeBase* AstResultType = AstNode.GetResultType(*_SemanticProgram))
+            {
+                IrNode->IrSetResultType(&SemanticTypeUtils::Canonicalize(*AstResultType));
+            }
         }
         IrNode->_Attributes = AstNode._Attributes;
 		IrNode->Effects = AstNode.Effects;
@@ -994,12 +997,12 @@ private:
             {
                 return Move(Value);
             }
-            else if (ResultNormalType.GetKind() == ETypeKind::Comparable)
+            else if (ResultNormalType.GetKind() == ETypeKind::Any)
             {
                 // CIrConvertToDynamic can convert any type to a dynamically typed value.
                 return NewIrNode<CIrConvertToDynamic>(ResultType, Move(Value));
             }
-            else if (SourceNormalType.GetKind() == ETypeKind::Comparable)
+            else if (SourceNormalType.GetKind() == ETypeKind::Any)
             {
                 return NewIrNode<CIrConvertFromDynamic>(ResultType, Move(Value));
             }
@@ -1566,8 +1569,8 @@ private:
         }
         else
         {
-            const bool bResultIsDynamicallyTyped = ResultType.GetKind() == ETypeKind::Comparable;
-            const bool bSourceIsDynamicallyTyped = SourceType.GetKind() == ETypeKind::Comparable;
+            const bool bResultIsDynamicallyTyped = ResultType.GetKind() == ETypeKind::Any;
+            const bool bSourceIsDynamicallyTyped = SourceType.GetKind() == ETypeKind::Any;
             return bResultIsDynamicallyTyped != bSourceIsDynamicallyTyped;
         }
 
@@ -1728,7 +1731,6 @@ private:
     TSRef<CExpressionBase> GenIdentifierData(CExprIdentifierData& AstNode)
     {
         // If a data definition is instantiated as part of a parametric type, lower it to its prototype definition+generic type.
-        const CTypeBase* ResultType = AstNode.GetResultType(_Program);
         const CDataDefinition& OverriddenPrototypeDefinition = *AstNode._DataDefinition.GetBaseOverriddenDefinition().GetPrototypeDefinition();
         TSPtr<CExpressionBase> IrContext;
         if (TSPtr<CExpressionBase> Context = AstNode.Context())
@@ -1740,30 +1742,31 @@ private:
             OverriddenPrototypeDefinition,
             Move(IrContext),
             GenNode(AstNode.Qualifier()));
-        if (const CReferenceType* ResultReferenceType = ResultType->GetNormalType().AsNullable<CReferenceType>())
+        const CTypeBase& ResultType = SemanticTypeUtils::Canonicalize(*AstNode.GetResultType(_Program));
+        const CTypeBase& PositiveSourceType = SemanticTypeUtils::Canonicalize(*OverriddenPrototypeDefinition.GetType());
+        if (const CReferenceType* ResultReferenceType = ResultType.GetNormalType().AsNullable<CReferenceType>())
         {
+            const CTypeBase& NegativeSourceType = SemanticTypeUtils::Canonicalize(*OverriddenPrototypeDefinition._NegativeType);
             IrNode->IrSetResultType(&_Program.GetOrCreateReferenceType(
-                OverriddenPrototypeDefinition._NegativeType,
-                OverriddenPrototypeDefinition.GetType()));
+                &NegativeSourceType,
+                &PositiveSourceType));
             if (_TargetVM == SBuildParams::EWhichVM::BPVM)
             {
-                // Type used by `ApplyTypeToExpression` when analyzing data
-                // definitions and used as the underlying representation.
-                const CNormalType& PositiveSourceType = SemanticTypeUtils::Canonicalize(*OverriddenPrototypeDefinition.GetType()).GetNormalType();
                 // Type possible given all writes.
-                const CNormalType& PositiveResultType = SemanticTypeUtils::Canonicalize(*ResultReferenceType->PositiveValueType()).GetNormalType();
+                const CTypeBase* PositiveResultType = ResultReferenceType->PositiveValueType();
                 // If the representation boxes but the use does not, unbox to a
                 // pointer into the boxed value.
-                if (PositiveSourceType.GetKind() == ETypeKind::Comparable && PositiveResultType.GetKind() != ETypeKind::Comparable)
+                if (PositiveSourceType.GetNormalType().GetKind() == ETypeKind::Any &&
+                    PositiveResultType->GetNormalType().GetKind() != ETypeKind::Any)
                 {
                     IrNode = NewIrNode<CIrDataOfDynamic>(Move(IrNode));
-                    IrNode->IrSetResultType(ResultType);
+                    IrNode->IrSetResultType(&ResultType);
                 }
             }
             return IrNode;
         }
-        IrNode->IrSetResultType(OverriddenPrototypeDefinition.GetType());
-        return CoerceToType(Move(IrNode), ResultType);
+        IrNode->IrSetResultType(&PositiveSourceType);
+        return CoerceToType(Move(IrNode), &ResultType);
     }
 
     TSRef<CExprIdentifierTypeAlias>GenIdentifierTypeAlias(CExprIdentifierTypeAlias& AstNode)
@@ -1891,14 +1894,9 @@ private:
             GetInstantiatedTypeVariables(AstIdentifierFunction));
         IrArgument = CoerceToType(Move(IrArgument), &InstParamsType);
         const CTypeBase* AstResultType = AstNode.GetResultType(_Program);
-        const CTypeBase* IrResultType;
         if (InstCalleeType.ImplicitlySpecialized())
         {
-            if (_TargetVM == SBuildParams::EWhichVM::VerseVM)
-            {
-                IrResultType = AstResultType;
-            }
-            else
+            if (_TargetVM == SBuildParams::EWhichVM::BPVM)
             {
                 // Just because this function implicitly specializes, i.e. does
                 // not require boxing of arguments or unboxing of results, does
@@ -1909,12 +1907,29 @@ private:
                 // produces an unboxed value, but when provided an array of
                 // boxed values produces a boxed value.
                 uint32_t UploadedAtFNVersion = PrototypeCalleeFunction.GetPackage()->_UploadedAtFNVersion;
-                const CFunctionType* IrInstCalleeType = SemanticTypeUtils::Instantiate(PrototypeCalleeType, UploadedAtFNVersion);
-                bool bConstrained = SemanticTypeUtils::Constrain(IrArgument->IrGetResultType(), &IrInstCalleeType->GetParamsType(), UploadedAtFNVersion);
+                TArray<STypeVariableSubstitution> TypeVariablesSubst;
+                const CFunctionType* IrInstCalleeType = SemanticTypeUtils::Instantiate(
+                    PrototypeCalleeType,
+                    UploadedAtFNVersion,
+                    TypeVariablesSubst);
+                bool bConstrained = SemanticTypeUtils::ConstrainCanonicalized(
+                    IrArgument->IrGetResultType(),
+                    &IrInstCalleeType->GetParamsType(),
+                    UploadedAtFNVersion);
                 ULANG_ASSERTF(
                     bConstrained,
                     "`IrArgument->IrGetResultType()` must be a subtype of `IrInstCalleeType->GetParamsType()`");
-                IrResultType = &IrInstCalleeType->GetReturnType();
+                const CTypeBase& IrInstParamsType = SemanticTypeUtils::AsPositive(
+                    IrInstCalleeType->GetParamsType(),
+                    SemanticTypeUtils::AsInstantiatedTypeVariables(TypeVariablesSubst));
+                TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
+                    AstNode._CallsiteBracketStyle,
+                    Move(IrCallee),
+                    CoerceToType(Move(IrArgument.AsRef()), &IrInstParamsType));
+                IrNode->bResultUsed = AstNode.bResultUsed;
+                IrNode->SetResolvedCalleeType(IrInstCalleeType);
+                IrNode->IrSetResultType(&IrInstCalleeType->GetReturnType());
+                return CoerceToType(Move(IrNode), AstResultType);
             }
         }
         else
@@ -1949,7 +1964,6 @@ private:
             }
             // Coercion of the argument and return types failed.  Attempt coercion of the callee.
             IrCallee = CoerceToType(Move(IrCallee), &InstCalleeType);
-            IrResultType = AstResultType;
         }
         TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
             AstNode._CallsiteBracketStyle,
@@ -1957,8 +1971,8 @@ private:
             Move(IrArgument.AsRef()));
 		IrNode->bResultUsed = AstNode.bResultUsed;
         IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
-        IrNode->IrSetResultType(IrResultType);
-        return CoerceToType(Move(IrNode), AstResultType);
+        IrNode->IrSetResultType(AstResultType);
+        return IrNode;
     }
 
     TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode)
@@ -2152,30 +2166,28 @@ private:
     {
         TSRef<CExpressionBase> IrNodeOperand = GenNode(*AstNode.Operand());
         const CPointerType& SourcePointerType = IrNodeOperand->IrGetResultType()->GetNormalType().AsChecked<CPointerType>();
-
         TSRef<CExpressionBase> IrNode = NewIrNode<CExprPointerToReference>(Move(IrNodeOperand));
         IrNode->IrSetResultType(&_Program.GetOrCreateReferenceType(
             SourcePointerType.NegativeValueType(),
             SourcePointerType.PositiveValueType()));
-
         if (_TargetVM == SBuildParams::EWhichVM::BPVM)
         {
-            const CTypeBase* ResultType = AstNode.GetResultType(_Program);
-            const CReferenceType& ResultReferenceType = ResultType->GetNormalType().AsChecked<CReferenceType>();
+            const CTypeBase& ResultType = SemanticTypeUtils::Canonicalize(*AstNode.GetResultType(_Program));
+            const CReferenceType& ResultReferenceType = ResultType.GetNormalType().AsChecked<CReferenceType>();
             // Type used by `ApplyTypeToExpression` when analyzing data
             // definitions and used as the underlying representation.
-            const CNormalType& PositiveSourceType = SemanticTypeUtils::Canonicalize(*SourcePointerType.PositiveValueType()).GetNormalType();
+            const CTypeBase* PositiveSourceType = SourcePointerType.PositiveValueType();
             // Type possible given all writes, i.e. the instantiated type.
-            const CNormalType& PositiveResultType = SemanticTypeUtils::Canonicalize(*ResultReferenceType.PositiveValueType()).GetNormalType();
+            const CTypeBase* PositiveResultType = ResultReferenceType.PositiveValueType();
             // If the representation boxes but the use does not, unbox to a
             // pointer into the boxed value.
-            if (PositiveSourceType.GetKind() == ETypeKind::Comparable && PositiveResultType.GetKind() != ETypeKind::Comparable)
+            if (PositiveSourceType->GetNormalType().GetKind() == ETypeKind::Any &&
+                PositiveResultType->GetNormalType().GetKind() != ETypeKind::Any)
             {
                 IrNode = NewIrNode<CIrDataOfDynamic>(Move(IrNode));
-                IrNode->IrSetResultType(ResultType);
+                IrNode->IrSetResultType(&ResultType);
             }
         }
-
         return IrNode;
     }
 
@@ -2218,6 +2230,7 @@ private:
             AstNode.Op(),
             Move(Lhs),
             CoerceToType(Move(Rhs), LhsType.PositiveValueType()));
+        IrNode->IrSetResultType(LhsType.PositiveValueType());
         return IrNode;
     }
 
