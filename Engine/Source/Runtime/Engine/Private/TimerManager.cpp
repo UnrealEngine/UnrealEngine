@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "TimerManager.h"
+#include "TimerManagerMigration.h"
 #include "AutoRTFM.h"
 #include "Containers/StringConv.h"
 #include "Engine/GameInstance.h"
@@ -310,33 +311,13 @@ namespace
 	#endif
 }
 
-struct FTimerHeapOrder
-{
-	explicit FTimerHeapOrder(const TSparseArray<FTimerData>& InTimers)
-		: Timers(InTimers)
-		, NumTimers(InTimers.Num())
-	{
-	}
-
-	bool operator()(FTimerHandle LhsHandle, FTimerHandle RhsHandle) const
-	{
-		int32 LhsIndex = LhsHandle.GetIndex();
-		int32 RhsIndex = RhsHandle.GetIndex();
-
-		const FTimerData& LhsData = Timers[LhsIndex];
-		const FTimerData& RhsData = Timers[RhsIndex];
-
-		return LhsData.ExpireTime < RhsData.ExpireTime;
-	}
-
-	const TSparseArray<FTimerData>& Timers;
-	int32 NumTimers;
-};
-
 FTimerManager::FTimerManager(UGameInstance* GameInstance)
 	: InternalTime(0.0)
 	, LastTickedFrame(static_cast<uint64>(-1))
 	, OwningGameInstance(nullptr)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	, Migration(this)
+#endif
 {
 	if (IsRunningDedicatedServer())
 	{
@@ -657,6 +638,15 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 	ensureAlwaysMsgf(!InDelegate.VariantDelegate.IsType<FTimerFunction>(), TEXT("Non-UObject Delegates (TFunctions) are not safe with DSTM. Use FTimerDelegate::CreateUObject and don't capture raw pointers."));
 #endif
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const void* MigrationOwnerFromDelegate = InDelegate.GetBoundObject();
+	if (Migration.BorrowedSetTimer(MigrationOwnerFromDelegate, InOutHandle, InRate, InTimerParameters))
+	{
+		return;
+	}
+#endif
+
+
 	if (FindTimer(InOutHandle))
 	{
 		// if the timer is already set, just clear it and we'll re-add it, since 
@@ -804,6 +794,13 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 	// not currently threadsafe
 	check(IsInGameThread());
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Migration.BorrowedClearTimer(InHandle))
+	{
+		return;
+	}
+#endif
+
 #if UE_AUTORTFM
 	if (AutoRTFM::IsClosed())
 	{
@@ -875,6 +872,11 @@ void FTimerManager::InternalClearAllTimers(void const* Object)
 	{
 		return;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const void* ConstObject = static_cast<const void*>(Object);
+	Migration.BorrowedClearAllTimers(ConstObject);
+#endif
 
 #if UE_AUTORTFM
 	if (AutoRTFM::IsClosed())
@@ -964,6 +966,13 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 
 	// not currently threadsafe
 	check(IsInGameThread());
+	
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Migration.BorrowedPauseTimer(InHandle))
+	{
+		return;
+	}
+#endif
 
 #if UE_AUTORTFM
 	if (AutoRTFM::IsClosed())
@@ -1047,6 +1056,13 @@ void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 
 	// not currently threadsafe
 	check(IsInGameThread());
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Migration.BorrowedUnPauseTimer(InHandle))
+	{
+		return;
+	}
+#endif
 
 #if UE_AUTORTFM
 	if (AutoRTFM::IsClosed())
@@ -1244,6 +1260,8 @@ void FTimerManager::Tick(float DeltaTime)
 			}
 #endif
 
+			bool bShouldSkipCurrentTimerExecution = false;
+
 			// Now call the function
 			for (int32 CallIdx=0; CallIdx<CallCount; ++CallIdx)
 			{ 
@@ -1278,15 +1296,31 @@ void FTimerManager::Tick(float DeltaTime)
 				if (bExecuteTransactionally)
 				{
 					UE_TIMER_MANAGER_DEBUG_SCOPE("ExecuteTransactional(%s, %s)", *CurrentlyExecutingTimer.ToString(), *Top->TimerDelegate.ToString());
-					UE::RemoteExecutor::ExecuteTransactional(WorkName, [this, Handle = CurrentlyExecutingTimer]
+					UE::RemoteExecutor::ExecuteTransactional(WorkName, [this, &bShouldSkipCurrentTimerExecution, Handle = CurrentlyExecutingTimer]
 					{
-						checkf(Handle == CurrentlyExecutingTimer,
-							TEXT("CurrentlyExecutingTimer changed between retries: Was=%s, Now=%s"),
-							*Handle.ToString(), *CurrentlyExecutingTimer.ToString());
-						FTimerData* Top = FindTimer(CurrentlyExecutingTimer);
-						checkf(Top && !WillRemoveTimerAssert(CurrentlyExecutingTimer), TEXT("RemoveTimer(CurrentlyExecutingTimer) - due to fail before Execute()"));
-						Top->TimerDelegate.Execute();
+						UE_CLOGF(Handle != CurrentlyExecutingTimer, LogEngine, Warning,
+								 "CurrentlyExecutingTimer changed between retries: Was=%ls, Now=%ls",
+								 *Handle.ToString(), *CurrentlyExecutingTimer.ToString());
+						FTimerData* Top = FindTimer(CurrentlyExecutingTimer); 
+
+						// Check if the timer was cleared or paused while loaned to another server. In this case we need to skip executing 
+						// this timer and move on to the next available timer.
+						if (!Top || Top->Status != ETimerStatus::Executing)
+						{
+							bShouldSkipCurrentTimerExecution = true;
+						}
+						else
+						{
+							checkf(Top && !WillRemoveTimerAssert(CurrentlyExecutingTimer), TEXT("RemoveTimer(CurrentlyExecutingTimer) - due to fail before Execute()"));
+							Top->TimerDelegate.Execute();
+						}
 					});
+					
+					if (bShouldSkipCurrentTimerExecution)
+					{
+						UE_LOGF(LogEngine, Log, "Executing timer %ls changed state, skip and try again", Top ? *Top->Handle.ToString() : TEXT("NULL"));
+						break;
+					}
 				}
 				else
 #endif
@@ -1307,6 +1341,11 @@ void FTimerManager::Tick(float DeltaTime)
 				{
 					break;
 				}
+			}
+
+			if (bShouldSkipCurrentTimerExecution)
+			{
+				continue;
 			}
 
 			if (DumpTimerLogsThreshold > 0.f && !bDumpTimerLogsThresholdExceeded)

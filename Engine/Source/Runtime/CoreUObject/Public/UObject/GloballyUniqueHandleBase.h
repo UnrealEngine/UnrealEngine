@@ -146,6 +146,6 @@ private:
 	static_assert(TIsDerivedFrom<HandleType, FGloballyUniqueHandleBase>::Value,                  \
 		#HandleType " must derive from FGloballyUniqueHandleBase");                              \
 	bool UEOpEquals(const HandleType& Other) const                                               \
-	{ return GetHandleValue() == Other.GetHandleValue() && GetGeneratedByServerId() == Other.GetGeneratedByServerId(); } \
+	{ return GetHandleValue() == Other.GetHandleValue() && GetGeneratedByServerId() == Other.GetGeneratedByServerId() && IsValid() == Other.IsValid(); } \
 	[[nodiscard]] friend uint32 GetTypeHash(const HandleType& H)                                 \
-	{ return HashCombine(::GetTypeHash(H.GetHandleValue()), H.GetGeneratedByServerId().GetTypeHash()); }   \
+	{ return HashCombine(::GetTypeHash(H.GetHandleValue()), H.GetGeneratedByServerId().GetTypeHash(), H.IsValid()); }   \

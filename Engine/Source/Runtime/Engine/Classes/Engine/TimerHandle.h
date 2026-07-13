@@ -2,50 +2,22 @@
 
 #pragma once
 
+#include "UObject/GloballyUniqueHandleBase.h"
 #include "TimerHandle.generated.h"
 
 DECLARE_DYNAMIC_DELEGATE(FTimerDynamicDelegate);
 
 /** Unique handle that can be used to distinguish timers that have identical delegates. */
 USTRUCT(BlueprintType)
-struct FTimerHandle
+struct FTimerHandle : public FGloballyUniqueHandleBase
 {
 	GENERATED_BODY()
 
+	UE_DECLARE_GLOBALLY_UNIQUE_HANDLE(FTimerHandle)
+
 	friend class FTimerManager;
+	friend class FTimerManagerMigration;
 	friend struct FTimerHeapOrder;
-
-	FTimerHandle()
-	: Handle(0)
-	{
-	}
-
-	/** True if this handle was ever initialized by the timer manager */
-	bool IsValid() const
-	{
-		return Handle != 0;
-	}
-
-	/** Explicitly clear handle */
-	void Invalidate()
-	{
-		Handle = 0;
-	}
-
-	bool operator==(const FTimerHandle& Other) const
-	{
-		return Handle == Other.Handle;
-	}
-
-	bool operator!=(const FTimerHandle& Other) const
-	{
-		return Handle != Other.Handle;
-	}
-
-	FString ToString() const
-	{
-		return FString::Printf(TEXT("%llx"), Handle);
-	}
 
 private:
 	static constexpr uint32 IndexBits        = 24;
@@ -60,24 +32,17 @@ private:
 	{
 		check(Index >= 0 && Index < MaxIndex);
 		check(SerialNumber < MaxSerialNumber);
-		Handle = (SerialNumber << IndexBits) | (uint64)(uint32)Index;
+		SetHandleValue((SerialNumber << IndexBits) | (uint64)(uint32)Index);
+		SetGeneratedByServerId(FRemoteServerId::GetLocalServerId());
 	}
 
 	inline int32 GetIndex() const
 	{
-		return (int32)(Handle & (uint64)(MaxIndex - 1));
+		return (int32)(GetHandleValue() & (uint64)(MaxIndex - 1));
 	}
 
 	inline uint64 GetSerialNumber() const
 	{
-		return Handle >> IndexBits;
-	}
-
-	UPROPERTY(Transient)
-	uint64 Handle;
-
-	friend uint32 GetTypeHash(const FTimerHandle& InHandle)
-	{
-		return GetTypeHash(InHandle.Handle);
+		return GetHandleValue() >> IndexBits;
 	}
 };

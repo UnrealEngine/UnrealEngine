@@ -13,6 +13,7 @@
 #include "Engine/TimerHandle.h"
 #include "Misc/TVariant.h"
 #include "Templates/Function.h"
+#include "TimerManagerMigration.h"
 
 class UGameInstance;
 enum class ELevelCollectionType : uint8;
@@ -116,6 +117,29 @@ struct FTimerData
 	FTimerData(const FTimerData&) = delete;
 	FTimerData& operator=(FTimerData&&) = default;
 	FTimerData& operator=(const FTimerData&) = delete;
+};
+
+struct FTimerHeapOrder
+{
+	explicit FTimerHeapOrder(const TSparseArray<FTimerData>& InTimers)
+		: Timers(InTimers)
+		, NumTimers(InTimers.Num())
+	{
+	}
+
+	bool operator()(FTimerHandle LhsHandle, FTimerHandle RhsHandle) const
+	{
+		int32 LhsIndex = LhsHandle.GetIndex();
+		int32 RhsIndex = RhsHandle.GetIndex();
+
+		const FTimerData& LhsData = Timers[LhsIndex];
+		const FTimerData& RhsData = Timers[RhsIndex];
+
+		return LhsData.ExpireTime < RhsData.ExpireTime;
+	}
+
+	const TSparseArray<FTimerData>& Timers;
+	int32 NumTimers;
 };
 
 /**
@@ -481,6 +505,10 @@ public:
 	/** Debug command to output info on all timers currently set to the log. */
 	ENGINE_API void ListTimers() const;
 
+	friend class FTimerManagerMigration;
+	friend class FTimerManagerMigrationAccessor;
+	friend class FTimerManagerMigrationStats;
+
 private:
 	ENGINE_API void SetGameInstance(UGameInstance* InGameInstance);
 
@@ -499,6 +527,7 @@ protected:
 	ENGINE_API FTimerData* FindTimer( FTimerHandle const& InHandle );
 
 private:
+
 	ENGINE_API void InternalSetTimer( FTimerHandle& InOutHandle, FTimerUnifiedDelegate&& InDelegate, float InRate, bool bInLoop, float InFirstDelay );
 	ENGINE_API void InternalSetTimer( FTimerHandle& InOutHandle, FTimerUnifiedDelegate&& InDelegate, float InRate, const FTimerManagerTimerParameters& InTimerParameters );
 	ENGINE_API FTimerHandle InternalSetTimerForNextTick( FTimerUnifiedDelegate&& InDelegate );
@@ -606,6 +635,10 @@ private:
 #if UE_ENABLE_TRACKING_TIMER_SOURCES
 	/** Debugging/tracking information used when TimerManager.BuildTimerSourceList is set */
 	TUniquePtr<FTimerSourceList> TimerSourceList;
+#endif
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FTimerManagerMigration Migration;
 #endif
 };
 

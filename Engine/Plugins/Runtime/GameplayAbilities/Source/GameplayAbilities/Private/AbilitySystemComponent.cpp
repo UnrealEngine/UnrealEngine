@@ -17,6 +17,7 @@
 #include "Engine/ActorChannel.h"
 #include "GameplayEffectCustomApplicationRequirement.h"
 #include "TimerManager.h"
+#include "TimerManagerMigration.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "HAL/IConsoleManager.h"
 #include "Iris/IrisConfig.h"
@@ -324,9 +325,79 @@ void UAbilitySystemComponent::Serialize(FArchive& Ar)
 			LoadTagToGASpecMap(GameplayEventTriggeredAbilities);
 			LoadTagToGASpecMap(OwnedTagTriggeredAbilities);
 		}
+		
+		MigratedActiveGameplayEffectHandles.Empty();
+
+		if (Ar.IsSaving())
+		{
+			for (FActiveGameplayEffect& GameplayEffect : &ActiveGameplayEffects)
+			{
+				MigratedActiveGameplayEffectHandles.Add(GameplayEffect.Handle);
+			}
+
+			int32 NumActiveGameplayEffectHandles = MigratedActiveGameplayEffectHandles.Num();
+			Ar << NumActiveGameplayEffectHandles;
+
+			for (FActiveGameplayEffectHandle& GameplayEffectHandle : MigratedActiveGameplayEffectHandles)
+			{
+				FActiveGameplayEffectHandle DefaultStruct;
+				FActiveGameplayEffectHandle::StaticStruct()->SerializeItem(Ar, &GameplayEffectHandle, &DefaultStruct);
+			}
+		}
+		else
+		{
+			int32 NumActiveGameplayEffectHandles = 0;
+			Ar << NumActiveGameplayEffectHandles;
+
+			for (int32 Index = 0; Index < NumActiveGameplayEffectHandles; Index++)
+			{
+				FActiveGameplayEffectHandle GameplayEffectHandle;
+
+				FActiveGameplayEffectHandle DefaultStruct;
+				FActiveGameplayEffectHandle::StaticStruct()->SerializeItem(Ar, &GameplayEffectHandle, &DefaultStruct);
+
+				MigratedActiveGameplayEffectHandles.Add(GameplayEffectHandle);
+			}
+		}
+
+		if (UWorld* World = GetWorld())
+		{
+			FTimerManager& TimerManager = World->GetTimerManager();
+			for (FActiveGameplayEffectHandle& Handle : MigratedActiveGameplayEffectHandles)
+			{
+				if (FActiveGameplayEffect* GameplayEffect = ActiveGameplayEffects.GetActiveGameplayEffect(Handle))
+				{
+					FTimerManagerMigrationAccessor::Serialize(TimerManager, Ar, this, GameplayEffect->PeriodHandle);
+					FTimerManagerMigrationAccessor::Serialize(TimerManager, Ar, this, GameplayEffect->DurationHandle);
+				}
+			}
+		}
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UAbilitySystemComponent::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (UWorld* World = GetWorld())
+	{
+		FTimerManager& TimerManager = World->GetTimerManager();
+		for (FActiveGameplayEffectHandle& Handle : MigratedActiveGameplayEffectHandles)
+		{
+			FActiveGameplayEffect* GameplayEffect = ActiveGameplayEffects.GetActiveGameplayEffect(Handle);
+			if (ensure(GameplayEffect))
+			{
+				FTimerManagerMigrationAccessor::PostMigrate(TimerManager, MigrationContext, this, GameplayEffect->PeriodHandle, FTimerDelegate::CreateUObject(this, &UAbilitySystemComponent::ExecutePeriodicEffect, GameplayEffect->Handle));
+				FTimerManagerMigrationAccessor::PostMigrate(TimerManager, MigrationContext, this, GameplayEffect->DurationHandle, FTimerDelegate::CreateUObject(this, &UAbilitySystemComponent::CheckDurationExpired, GameplayEffect->Handle));
+			}
+		}
+	}
+
+	MigratedActiveGameplayEffectHandles.Empty();
+}
+#endif
 
 void UAbilitySystemComponent::ReadyForReplication()
 {

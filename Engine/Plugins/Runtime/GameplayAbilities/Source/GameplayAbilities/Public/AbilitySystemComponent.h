@@ -1647,6 +1647,10 @@ public:
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_API virtual void PostMigrate(const FUObjectMigrationContext& Context) override;
+#endif
+
 protected:
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UE_API virtual void GetReplicatedCustomConditionState(FCustomPropertyConditionState& OutActiveState) const override;
@@ -1853,6 +1857,10 @@ protected:
 	/** Contains all of the gameplay effects that are currently active on this component */
 	UPROPERTY(Replicated)
 	FActiveGameplayEffectsContainer ActiveGameplayEffects;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TArray<FActiveGameplayEffectHandle> MigratedActiveGameplayEffectHandles;
+#endif
 
 	/** List of all active gameplay cues (executed outside of Gameplay Effects) */
 	UPROPERTY(Replicated)
