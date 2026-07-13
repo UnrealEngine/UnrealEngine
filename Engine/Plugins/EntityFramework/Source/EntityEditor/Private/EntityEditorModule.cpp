@@ -39,6 +39,8 @@
 #include "EntityTypedElementInterfaces.h"
 #include "EntityTypedElementSupport.h"
 #include "EntityTypeRegistry.h"
+#include "EntityVerseInstancePathProvider.h"
+#include "VerseMessageCustomizations.h"
 #include "IAssetTypeActions.h"
 #include "ILevelEditor.h"
 #include "Input/DragAndDrop.h"
@@ -685,6 +687,9 @@ void FEntityEditorModule::StartupModule()
 	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(MakeShared<EntityEditorModuleLocals::FVerseEntityObjectNameEditSink>());
 
 	UE::Editor::SEntityLevelViewport::RegisterViewportType();
+
+	VerseInstancePathProvider = UE::EntityEditor::MakeVerseInstancePathProvider();
+	FVerseMessageCustomization::RegisterInstancePathProvider(VerseInstancePathProvider.ToSharedRef());
 }
 
 void FEntityEditorModule::PlugIntoPlacementMode()
@@ -1021,6 +1026,12 @@ void FEntityEditorModule::PreUnloadCallback()
 void FEntityEditorModule::ShutdownModule()
 {
 	using namespace EntityEditorModuleLocals;
+
+	if (VerseInstancePathProvider.IsValid())
+	{
+		FVerseMessageCustomization::UnregisterInstancePathProvider(VerseInstancePathProvider.ToSharedRef());
+		VerseInstancePathProvider.Reset();
+	}
 
 	FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
 	EditorWidgetsModule.GetDetailNameAreaObjectFilterRegistry()->UnregisterDetailNameAreaObjectFilter(EntityEditorModuleLocals::FVerseComponentNameAreaObjectFilter::FilterName);

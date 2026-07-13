@@ -18,6 +18,7 @@ class FEntitySubobjectContextMenu;
 typedef TSharedPtr<class FVerseClassComboEntry> FVerseClassComboEntryPtr;
 class FPropertyStateChangeMonitor;
 class FAssetComponentHelpers;
+class IVerseInstanceMessagePathProvider;
 class AActor;
 struct FOnGenerateGlobalRowExtensionArgs;
 struct FPropertyRowExtensionButton;
@@ -104,6 +105,8 @@ private:
 	TUniquePtr<FEntitySubobjectContextMenu> EntitySubobjectContextMenu;
 	TUniquePtr<FPropertyStateChangeMonitor> PropertyStateChangeWatcher;
 	TSharedPtr<FAssetComponentHelpers> AssetComponentHelpers;
+
+	TSharedPtr<IVerseInstanceMessagePathProvider> VerseInstancePathProvider;
 
 	TArray<FName> CustomizedProperties;
 	TArray<FName> CustomizedClasses;

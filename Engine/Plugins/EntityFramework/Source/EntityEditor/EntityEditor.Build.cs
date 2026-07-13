@@ -99,7 +99,8 @@ namespace UnrealBuildTool.Rules
 				"TedsEditorCompatibility",
 				"uLangCore",
 				"TedsVerseEntityFields",
-				"TedsVersePathRegistry"
+				"TedsVersePathRegistry",
+				"VerseEditor"
 			}
 			);
 

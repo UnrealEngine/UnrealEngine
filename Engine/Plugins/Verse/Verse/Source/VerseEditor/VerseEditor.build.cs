@@ -21,6 +21,7 @@ public class VerseEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"InputCore",
 				"PropertyEditor",
 				"Slate",
 				"SlateCore",
