@@ -1977,8 +1977,7 @@ void FHttpDispatcher::Exit()
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
 
-	FConsoleVariableDelegate NullCallback;
-	CVar_DLBWBandwidthOverride->SetOnChangedCallback(NullCallback);
+	CVar_DLBWBandwidthOverride->ClearOnChangedCallback();
 }
 
 void FHttpDispatcher::Tick()
