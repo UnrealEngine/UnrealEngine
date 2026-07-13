@@ -59,7 +59,7 @@ class SCompositeMeshVisualizationToolBarButton : public SCompoundWidget
 public:
 	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetMenuContent)
 
-	SLATE_BEGIN_ARGS(SCompositeMeshVisualizationToolBarButton) {}
+	SLATE_BEGIN_ARGS(SCompositeMeshVisualizationToolBarButton) : _IconBrush(nullptr) {}
 		SLATE_ARGUMENT(FText, ToolTipText)
 		SLATE_ARGUMENT(const FSlateBrush*, IconBrush)
 		SLATE_ATTRIBUTE(FSlateColor, IconColor)
