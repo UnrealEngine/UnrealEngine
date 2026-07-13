@@ -13,6 +13,7 @@
 #include "Editor/RigCurveContainerCommands.h"
 #include "Editor/RigVMEdGraphNodeRegistry.h"
 #include "Editor/ControlRigEditor.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "ControlRigBlueprintLegacy.h"
@@ -42,7 +43,10 @@ void SRigCurveListRow::Construct( const FArguments& InArgs, const TSharedRef<STa
 
 	check( Item.IsValid() );
 
-	SMultiColumnTableRow< FDisplayedRigCurveInfoPtr >::Construct( FSuperRowType::FArguments(), InOwnerTableView );
+	SMultiColumnTableRow<FDisplayedRigCurveInfoPtr>::Construct(
+		FSuperRowType::FArguments()
+		.OnDragDetected(InArgs._OnDragDetected),
+		InOwnerTableView);
 }
 
 TSharedRef< SWidget > SRigCurveListRow::GenerateWidgetForColumn( const FName& ColumnName )
@@ -296,7 +300,8 @@ TSharedRef<ITableRow> SRigCurveContainer::GenerateRigCurveRow(FDisplayedRigCurve
 		.OnTextCommitted(this, &SRigCurveContainer::OnNameCommitted, InInfo)
 		.OnSetRigCurveValue(this, &SRigCurveContainer::SetCurveValue)
 		.OnGetRigCurveValue(this, &SRigCurveContainer::GetCurveValue)
-		.OnGetFilterText(this, &SRigCurveContainer::GetFilterText);
+		.OnGetFilterText(this, &SRigCurveContainer::GetFilterText)
+		.OnDragDetected(this, &SRigCurveContainer::OnCurveDragDetected);
 }
 
 TSharedPtr<SWidget> SRigCurveContainer::OnGetContextMenuContent() const
@@ -666,6 +671,39 @@ void SRigCurveContainer::OnSelectionChanged(FDisplayedRigCurveInfoPtr Selection,
 			Controller->SelectElement(NewlySelected);
 		}
 	}
+}
+
+FReply SRigCurveContainer::OnCurveDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (!MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedPtr<IControlRigBaseEditor> Editor = ControlRigEditor.Pin();
+	if (!Editor.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// The row is selected before the drag fires, so the selection holds the curves to drag
+	TArray<FRigHierarchyKey> DraggedKeys;
+	const TArray<FDisplayedRigCurveInfoPtr> SelectedItems = RigCurveListView->GetSelectedItems();
+	for (const FDisplayedRigCurveInfoPtr& SelectedItem : SelectedItems)
+	{
+		DraggedKeys.Add(FRigHierarchyKey(FRigElementKey(SelectedItem->CurveName, ERigElementType::Curve)));
+	}
+
+	if (DraggedKeys.IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedRef<FRigHierarchyElementDragDropOp> DragDropOp = FRigHierarchyElementDragDropOp::New(MoveTemp(DraggedKeys));
+
+	DragDropOp->OnPerformDropToGraphAtLocation.BindSP(Editor.ToSharedRef(), &FControlRigBaseEditor::OnGraphNodeDropToPerform);
+
+	return FReply::Handled().BeginDragDrop(DragDropOp);
 }
 
 void SRigCurveContainer::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)

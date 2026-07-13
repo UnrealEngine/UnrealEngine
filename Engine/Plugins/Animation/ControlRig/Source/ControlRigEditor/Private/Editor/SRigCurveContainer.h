@@ -78,6 +78,9 @@ public:
 		/** get filter text */
 		SLATE_EVENT(FGetFilterText, OnGetFilterText)
 
+		/** drag detected on the row */
+		SLATE_EVENT(FOnDragDetected, OnDragDetected)
+
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
@@ -248,6 +251,9 @@ private:
 	void ChangeCurveName(const FName& OldName, const FName& NewName);
 
 	void OnSelectionChanged(FDisplayedRigCurveInfoPtr Selection, ESelectInfo::Type SelectInfo);
+
+	// Drags the selected curves so they can be dropped onto the graph as getter/setter nodes
+	FReply OnCurveDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	bool bIsChangingRigHierarchy;
 	void OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
