@@ -133,6 +133,15 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 	static const FString ChannelsSpinBoxTag = TEXT("SubInterface.Channels");
 	static const FString TypeComboBoxTag = TEXT("Variant.Type");
 
+	
+#if USING_ADDRESS_SANITISER || USING_THREAD_SANITISER || USING_INSTRUMENTATION
+	// Adjust Timeout for scenarios when debug instrumentation drastically slows
+	// down the engine. 
+	static constexpr double UIWidgetWaitTimeoutSeconds = 60.0;
+#else
+	static constexpr double UIWidgetWaitTimeoutSeconds = 10.0;
+#endif
+
 	// -----------------------------------------------------------------------
 	// Test context: creates a MetaSound patch, adds the test node,
 	// and opens the MetaSound editor.
@@ -431,10 +440,10 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 				ASSERT_THAT(IsNotNull(GraphNode));
 				Context.Editor->SetSelection({ GraphNode });
 			})
-			.Until(TEXT("Wait for sub-interface spinbox to appear"), [this]()
+			.Until(TEXT("Wait for sub-interface spinbox to become visible"), [this]()
 			{
-				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->Exists();
-			}, FTimespan::FromSeconds(10))
+				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->IsVisible();
+			}, FTimespan::FromSeconds(UIWidgetWaitTimeoutSeconds))
 			.Then(TEXT("Verify spinbox is visible"), [this]()
 			{
 				ASSERT_THAT(IsTrue(
@@ -465,10 +474,10 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 				ASSERT_THAT(IsNotNull(GraphNode));
 				Context.Editor->SetSelection({ GraphNode });
 			})
-			.Until(TEXT("Wait for variant combo box to appear"), [this]()
+			.Until(TEXT("Wait for variant combo box to become visible"), [this]()
 			{
-				return Driver->FindElement(By::Path(TypeComboBoxTag))->Exists();
-			}, FTimespan::FromSeconds(10))
+				return Driver->FindElement(By::Path(TypeComboBoxTag))->IsVisible();
+			}, FTimespan::FromSeconds(UIWidgetWaitTimeoutSeconds))
 			.Then(TEXT("Verify combo box is visible"), [this]()
 			{
 				ASSERT_THAT(IsTrue(
@@ -499,11 +508,11 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 				ASSERT_THAT(IsNotNull(GraphNode));
 				Context.Editor->SetSelection({ GraphNode });
 			})
-			.Until(TEXT("Wait for both widgets to appear"), [this]()
+			.Until(TEXT("Wait for both widgets to become visible"), [this]()
 			{
-				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->Exists()
-					&& Driver->FindElement(By::Path(TypeComboBoxTag))->Exists();
-			}, FTimespan::FromSeconds(10))
+				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->IsVisible()
+					&& Driver->FindElement(By::Path(TypeComboBoxTag))->IsVisible();
+			}, FTimespan::FromSeconds(UIWidgetWaitTimeoutSeconds))
 			.Then(TEXT("Verify both are visible"), [this]()
 			{
 				ASSERT_THAT(IsTrue(
@@ -537,10 +546,11 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 				ASSERT_THAT(IsNotNull(GraphNode));
 				Context.Editor->SetSelection({ GraphNode });
 			})
-			.Until(TEXT("Wait for spinbox to appear"), [this]()
+			.Until(TEXT("Wait for spinbox to become visible"), [this]()
 			{
-				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->Exists();
-			}, FTimespan::FromSeconds(10))
+				// GetText below needs the widget laid out, so wait on IsVisible
+				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->IsVisible();
+			}, FTimespan::FromSeconds(UIWidgetWaitTimeoutSeconds))
 			.Then(TEXT("Verify spinbox shows default value of 2"), [this]()
 			{
 				FText SpinBoxText = Driver->FindElement(By::Path(ChannelsSpinBoxTag))->GetText();
@@ -709,8 +719,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 			})
 			.Until(TEXT("Wait for spinbox to be visible"), [this]()
 			{
-				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->Exists();
-			}, FTimespan::FromSeconds(10))
+				return Driver->FindElement(By::Path(ChannelsSpinBoxTag))->IsVisible();
+			}, FTimespan::FromSeconds(UIWidgetWaitTimeoutSeconds))
 			.Then(TEXT("Change sub-interface count to 4 via configuration API"), [this]()
 			{
 				// Rather than simulating spinbox keyboard interaction (which hangs
