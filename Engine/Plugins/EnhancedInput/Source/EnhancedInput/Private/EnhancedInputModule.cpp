@@ -347,17 +347,18 @@ void FEnhancedInputModule::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDe
 			bool bFoundValidDebugTarget = false;
 			// Checking if the debug target actor is a valid local player, if so then show their debug info
 			// If target actor is not a local player then don't display anything
-			if (APawn* TargetPawn = Cast<APawn>(HUD->GetCurrentDebugTargetActor()))
+
+			const APawn* TargetPawn = Cast<APawn>(HUD->GetCurrentDebugTargetActor());
+			const APlayerController* PlayerController = TargetPawn ? Cast<APlayerController>(TargetPawn->GetController()) : HUD->GetOwningPlayerController();
+
+			if (PlayerController)
 			{
-				if (APlayerController* PlayerController = Cast<APlayerController>(TargetPawn->GetController()))
+				if (const ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(PlayerController->Player))
 				{
-					if (const ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(PlayerController->Player))
+					if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 					{
-						if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
-						{
-							EnhancedInputSubsystem->ShowDebugInfo(Canvas);
-							bFoundValidDebugTarget = true;
-						}
+						EnhancedInputSubsystem->ShowDebugInfo(Canvas);
+						bFoundValidDebugTarget = true;
 					}
 				}
 			}
