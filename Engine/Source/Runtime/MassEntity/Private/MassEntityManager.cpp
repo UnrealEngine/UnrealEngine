@@ -2494,7 +2494,7 @@ void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& 
 			continue;
 		}
 
-		if (Requirements.DoesArchetypeMatchRequirements(Archetype.GetCompositionDescriptor()))
+		if (Requirements.DoesArchetypeMatchRequirements(Archetype.GetCompositionBitSet()))
 		{
 			OutValidArchetypes.Add(AllArchetypes[ArchetypeIndex]);
 		}
@@ -2502,7 +2502,7 @@ void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& 
 		else
 		{
 			UE_VLOG_UELOG(GetOwner(), LogMass, VeryVerbose, TEXT("%s")
-				, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, Archetype.GetCompositionDescriptor()));
+				, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, Archetype.GetCompositionBitSet()));
 		}
 #endif // WITH_MASSENTITY_DEBUG
 	}
