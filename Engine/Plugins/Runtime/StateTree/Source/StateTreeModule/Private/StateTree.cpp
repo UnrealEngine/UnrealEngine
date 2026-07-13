@@ -300,6 +300,9 @@ namespace UE::StateTree::Compiler
 		ObjectToRename->SetFlags(RF_Transient);
 		ObjectToRename->ClearFlags(RF_Public | RF_Standalone | RF_ArchetypeObject);
 
+		// Retire the discarded object from the remaining load phases so the async loader's deferred PostLoad skips it.
+		ObjectToRename->ClearFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+
 		const FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), ObjectToRename->GetClass(), FName(Name));
 
 		// Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
