@@ -135,7 +135,7 @@ namespace verse
 		}
 		else
 		{
-			VerseContact.ContactPosition = VerseSpatialMath::FromFVector(-Hit.Location);
+			VerseContact.ContactPosition = VerseSpatialMath::FromFVector(Hit.Location);
 			VerseContact.ContactNormal = VerseSpatialMath::FromFVector(-Hit.Normal);
 			VerseContact.ContactImpulse = VerseSpatialMath::FromFVector(-Hit.AccumulatedImpulse);
 		}
