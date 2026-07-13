@@ -131,7 +131,9 @@ namespace uba
 			u32 clientId = ~0u;
 			if (auto c = conn.m_client)
 				clientId = c->id;
-			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, timeoutMs/1000, recvHint, hint);
+			StringBuffer<64> addr;
+			conn.AppendRemoteAddr(addr);
+			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, timeoutMs/1000, recvHint, hint);
 			++conn.m_server.m_timeoutCount;
 			return false;
 		}
@@ -256,6 +258,12 @@ namespace uba
 			return m_backend.Send(m_server.m_logger, m_backendConnection, data, dataSize, context, TC("UidResponse"));
 		}
 
+		StringBufferBase& AppendRemoteAddr(StringBufferBase& out)
+		{
+			m_backend.AppendRemoteAddr(out, m_remoteSockAddr);
+			return out;
+		}
+
 		static bool ReceiveHandshakeHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
 		{
 			u8* handshakeData = new u8[sizeof(EncryptionHandshakeString)];
@@ -271,9 +279,13 @@ namespace uba
 			auto g = MakeGuard([handshakeData]() { delete[] handshakeData; });
 
 			auto& logger = conn.m_server.m_logger;
+			StringBuffer<64> addr;
+			conn.AppendRemoteAddr(addr);
+
+			auto cryptoMismatch = [&]() -> Logger& { ++conn.m_server.m_cryptoMismatchCount; return logger; };
 
 			if (bodySize != sizeof(EncryptionHandshakeString))
-				return logger.Warning(TC("Connection %u Crypto mismatch... (body size was %u, expected %u)"), conn.m_id, bodySize, sizeof(EncryptionHandshakeString));
+				return cryptoMismatch().Warning(TC("Connection %u from %s Crypto mismatch... (body size was %u, expected %u)"), conn.m_id, addr.data, bodySize, sizeof(EncryptionHandshakeString));
 
 			auto TestHandshake = [&](CryptoKey key)
 			{
@@ -288,7 +300,7 @@ namespace uba
 			if (conn.m_cryptoKey != InvalidCryptoKey)
 			{
 				if (!TestHandshake(conn.m_cryptoKey))
-					return logger.Warning(TC("Connection %u Crypto mismatch... (Handshake string is encrypted with different key)"), conn.m_id);
+					return cryptoMismatch().Warning(TC("Connection %u from %s Crypto mismatch... (Handshake string is encrypted with different key)"), conn.m_id, addr.data);
 			}
 			else
 			{
@@ -315,7 +327,7 @@ namespace uba
 					break;
 				}
 				if (conn.m_cryptoKey == InvalidCryptoKey)
-					return logger.Warning(TC("Connection %u Crypto mismatch... (Handshake string is encrypted with different key than any registered keys)"), conn.m_id);
+					return cryptoMismatch().Warning(TC("Connection %u from %s Crypto mismatch... (Handshake string is encrypted with different key than any registered key)"), conn.m_id, addr.data);
 			}
 
 			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, 4, ReceiveVersion, nullptr, TC("ReceiveVersion"));
@@ -330,6 +342,9 @@ namespace uba
 
 			if (clientVersion < SystemNetworkVersionMin || clientVersion > SystemNetworkVersionRoute)
 			{
+				StringBuffer<64> addr;
+				conn.AppendRemoteAddr(addr);
+				conn.m_server.m_logger.Warning(TC("Connection %u from %s rejected (network version %u, supported %u-%u)"), conn.m_id, addr.data, clientVersion, SystemNetworkVersionMin, SystemNetworkVersionRoute);
 				conn.SendInitialResponse(1);
 				return false;
 			}
@@ -357,7 +372,9 @@ namespace uba
 			u32 clientId = ~0u;
 			if (auto c = conn.m_client)
 				clientId = c->id;
-			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, totalTimeoutSeconds, recvHint, hint);
+			StringBuffer<64> addr;
+			conn.AppendRemoteAddr(addr);
+			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, totalTimeoutSeconds, recvHint, hint);
 			++conn.m_server.m_timeoutCount;
 			return false;
 		}
@@ -384,6 +401,9 @@ namespace uba
 					found |= kv.second.uid == clientUid;
 				if (!found)
 				{
+					StringBuffer<64> addr;
+					conn.AppendRemoteAddr(addr);
+					server.m_logger.Info(TC("Connection %u from %s rejected (client %s unknown and new clients not allowed)"), conn.m_id, addr.data, GuidToString(clientUid).str);
 					conn.SendInitialResponse(3);
 					return false;
 				}
@@ -642,16 +662,8 @@ namespace uba
 
 	bool ConnectionInfo::GetName(StringBufferBase& out) const
 	{
-		#if PLATFORM_WINDOWS
-		auto& remoteSockAddr = ((NetworkServer::Connection*)internalData)->m_remoteSockAddr;
-		if (!InetNtopW(AF_INET, &remoteSockAddr, out.data, out.capacity))
-			return false;
-		out.count = u32(wcslen(out.data));
+		((NetworkServer::Connection*)internalData)->AppendRemoteAddr(out);
 		return true;
-		#else
-		UBA_ASSERT(false);
-		return false;
-		#endif
 	}
 
 	u64 ConnectionInfo::GetCryptoUserData() const

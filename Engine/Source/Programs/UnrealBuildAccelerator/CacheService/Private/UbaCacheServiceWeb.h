@@ -193,11 +193,11 @@ function render(s) {
 
   if (s.errors) {
     const e = s.errors;
-    const total = e.messages + e.timeouts + e.corruptStores + e.versionMismatches + e.fetchFails;
+    const total = e.messages + e.timeouts + e.corruptStores + e.versionMismatches + e.fetchFails + (e.cryptoMismatches || 0);
     $('errors').textContent = fmtCount(total);
     $('errors').style.color = total ? 'var(--critical)' : '';
     $('errordetail').textContent = total
-      ? e.messages + ' msg, ' + e.timeouts + ' timeout, ' + e.corruptStores + ' corrupt, ' + e.fetchFails + ' fetch, ' + e.versionMismatches + ' version'
+      ? e.messages + ' msg, ' + e.timeouts + ' timeout, ' + e.corruptStores + ' corrupt, ' + e.fetchFails + ' fetch, ' + e.versionMismatches + ' version, ' + (e.cryptoMismatches || 0) + ' crypto'
       : 'no failures since boot';
   }
   $('memory').textContent = s.memoryBytes ? fmtBytes(s.memoryBytes) : '—';

@@ -122,6 +122,7 @@ namespace uba
 		void DisconnectClient(u32 clientId);
 		u64 GetMessageErrorCount() { return m_messageErrorCount; }
 		u64 GetTimeoutCount() { return m_timeoutCount; }
+		u64 GetCryptoMismatchCount() { return m_cryptoMismatchCount; }
 		u32 GetPeakConnectionCount() { return m_maxActiveConnections; }
 		void ResetTotalStats();
 
@@ -221,6 +222,7 @@ namespace uba
 		Atomic<u64> m_recvBytes = 0;
 		Atomic<u64> m_messageErrorCount = 0; // failed/refused message handling incl crypto failures
 		Atomic<u64> m_timeoutCount = 0; // connections dropped by recv/keepalive timeout
+		Atomic<u64> m_cryptoMismatchCount = 0; // connections refused at handshake due to wrong/unregistered crypto key
 		Atomic<u32> m_recvCount = 0;
 
 		Trace* m_trace = nullptr;

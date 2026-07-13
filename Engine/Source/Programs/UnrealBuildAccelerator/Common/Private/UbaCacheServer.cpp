@@ -1912,8 +1912,8 @@ namespace uba
 			AppendJson(out, ",\"casValidation\":{\"agoMs\":%llu,\"durationMs\":%llu,\"bad\":%llu,\"total\":%llu}",
 				(unsigned long long)TimeToMs(now - validationTime), (unsigned long long)m_lastCasValidationDurationMs.load(), (unsigned long long)m_lastCasValidationBad.load(), (unsigned long long)m_lastCasValidationTotal.load());
 
-		AppendJson(out, ",\"errors\":{\"messages\":%llu,\"timeouts\":%llu,\"corruptStores\":%llu,\"versionMismatches\":%llu,\"fetchFails\":%llu}",
-			(unsigned long long)m_server.GetMessageErrorCount(), (unsigned long long)m_server.GetTimeoutCount(), (unsigned long long)m_corruptStoreRejects.load(), (unsigned long long)m_versionMismatchCount.load(), (unsigned long long)m_storage.m_fetchFailCount.load());
+		AppendJson(out, ",\"errors\":{\"messages\":%llu,\"timeouts\":%llu,\"corruptStores\":%llu,\"versionMismatches\":%llu,\"fetchFails\":%llu,\"cryptoMismatches\":%llu}",
+			(unsigned long long)m_server.GetMessageErrorCount(), (unsigned long long)m_server.GetTimeoutCount(), (unsigned long long)m_corruptStoreRejects.load(), (unsigned long long)m_versionMismatchCount.load(), (unsigned long long)m_storage.m_fetchFailCount.load(), (unsigned long long)m_server.GetCryptoMismatchCount());
 		AppendJson(out, ",\"memoryBytes\":%llu,\"diskFreeBytes\":%llu", (unsigned long long)GetProcessMemoryUsage(m_logger), (unsigned long long)GetDiskFreeBytes(m_rootDir.data));
 
 		if (!isRunningMaintenance) // maintenance holds storage/bucket locks for long times; skip details

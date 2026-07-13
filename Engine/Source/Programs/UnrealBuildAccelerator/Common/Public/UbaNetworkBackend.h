@@ -85,6 +85,9 @@ namespace uba
 
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) = 0;
 		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) = 0;
+
+		// Append readable name of remote address (ip:port for tcp) to out
+		virtual void AppendRemoteAddr(StringBufferBase& out, const sockaddr& remoteSocketAddr) {}
 	};
 
 	struct NetworkBackend::SendContext

@@ -973,6 +973,26 @@ namespace uba
 		outRecv = m_totalRecv;
 	}
 
+	void NetworkBackendTcp::AppendRemoteAddr(StringBufferBase& out, const sockaddr& remoteSocketAddr)
+	{
+		auto& addr = (sockaddr_in&)remoteSocketAddr;
+		if (addr.sin_family != AF_INET)
+		{
+			out.Append(TCV("<non-ipv4>"));
+			return;
+		}
+		#if PLATFORM_WINDOWS
+		tchar ip[INET_ADDRSTRLEN];
+		if (InetNtopW(AF_INET, &addr.sin_addr, ip, sizeof_array(ip)))
+			out.Append(ip);
+		#else
+		char ip[INET_ADDRSTRLEN];
+		if (inet_ntop(AF_INET, &addr.sin_addr, ip, sizeof(ip)))
+			out.Append(ip);
+		#endif
+		out.Append(TC(':')).AppendValue(ntohs(addr.sin_port));
+	}
+
 	void NetworkBackendTcp::Validate(Logger& logger, const Vector<void*>& connections, bool full)
 	{
 		logger.Info(TC("  NetworkBackendTcp"));
