@@ -228,6 +228,12 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	{
 		return;
 	}
+	
+	const UInteractiveToolsContext* ToolsContext = ModeTools->GetModeManagerToolsContext();
+	if (!ToolsContext)
+	{
+		return;
+	}
 
 	// get viewports pointing at ModeTools
 	const TArray<FEditorViewportClientBase*> ViewportClients = InViewportClients.FilterByPredicate([this](const FEditorViewportClientBase* ViewportClient)
@@ -238,11 +244,7 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	// remove useless gizmo
 	if (ViewportClients.IsEmpty())
 	{
-		const UInteractiveToolsContext* ToolsContext = ModeTools->GetModeManagerToolsContext();
-		if (ensure(ToolsContext))
-		{
-			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolsContext->ToolManager);
-		}
+		UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolsContext->ToolManager);
 		return;
 	}
 
@@ -261,11 +263,6 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 		}
 	}
 
-	const UInteractiveToolsContext* ToolsContext = ModeTools->GetModeManagerToolsContext();
-	if (!ensure(ToolsContext))
-	{
-		return;
-	}
 	const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
 
 	if (UE::EditorTransformGizmoUtil::FindDefaultTransformGizmo(ToolManager))
