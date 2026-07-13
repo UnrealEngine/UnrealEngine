@@ -733,7 +733,8 @@ namespace LumenScreenProbeGatherRadianceCache
 		Parameters.ClipmapWorldExtent = GLumenRadianceCacheClipmapWorldExtent;
 		Parameters.ClipmapDistributionBase = GLumenRadianceCacheClipmapDistributionBase;
 		Parameters.RadianceProbeClipmapResolution = GetClipmapGridResolution();
-		Parameters.ProbeAtlasResolutionInProbes = LumenRadianceCache::GetProbeAtlasResolutionInProbes(CVarRadianceCacheProbeAtlasResolutionInProbes.GetValueOnRenderThread());;
+		Parameters.ProbeAtlasResolutionInProbes = LumenRadianceCache::GetProbeAtlasResolutionInProbes(CVarRadianceCacheProbeAtlasResolutionInProbes.GetValueOnRenderThread());
+		Parameters.InvProbeAtlasResolutionInProbes = FVector2f(1.0f / Parameters.ProbeAtlasResolutionInProbes.X, 1.0f / Parameters.ProbeAtlasResolutionInProbes.Y);
 		Parameters.NumRadianceProbeClipmaps = GetNumClipmaps();
 		Parameters.RadianceProbeResolution = FMath::Max(GetProbeResolution(), LumenRadianceCache::MinRadianceProbeResolution);
 		Parameters.FinalProbeResolution = GetFinalProbeResolution();

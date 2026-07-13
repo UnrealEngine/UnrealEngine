@@ -165,10 +165,13 @@ namespace LumenRadianceCache
 		OutParameters.InvProbeFinalRadianceAtlasResolution = FVector2f::UnitVector / (RadianceCacheInputs.FinalProbeResolution * ProbeAtlasResolutionInProbesAsFloat);	// LWC_TODO: Fix! Used to be FVector2D(RadianceCacheInputs.FinalProbeResolution * RadianceCacheInputs.ProbeAtlasResolutionInProbes). No auto conversion of ProbeAtlastResolutionInProbes to FVector2D. ADL thing?
 		OutParameters.FinalIrradianceProbeResolution = RadianceCacheInputs.IrradianceProbeResolution + 2;
 		OutParameters.FinalIrradianceAtlasTexelSize = FVector2f::UnitVector / (OutParameters.FinalIrradianceProbeResolution * ProbeAtlasResolutionInProbesAsFloat);
+		OutParameters.IrradianceProbeUVToFinalUVScaleBias = FVector2f(RadianceCacheInputs.IrradianceProbeResolution, 1.0f) / float(OutParameters.FinalIrradianceProbeResolution);
 		OutParameters.InvProbeDepthAtlasResolution = FVector2f::UnitVector / (RadianceCacheInputs.RadianceProbeResolution * ProbeAtlasResolutionInProbesAsFloat);
 
+		OutParameters.RadianceProbeUVToFinalUVScaleBias = FVector2f(RadianceCacheInputs.RadianceProbeResolution, 1u << RadianceCacheInputs.FinalRadianceAtlasMaxMip) / float(RadianceCacheInputs.FinalProbeResolution);
 		OutParameters.FinalOcclusionProbeResolution = RadianceCacheInputs.OcclusionProbeResolution + 2;
 		OutParameters.FinalOcclusionAtlasTexelSize = FVector2f::UnitVector / (OutParameters.FinalOcclusionProbeResolution * ProbeAtlasResolutionInProbesAsFloat);
+		OutParameters.OcclusionProbeUVToFinalUVScaleBias = FVector2f(RadianceCacheInputs.OcclusionProbeResolution, 1.0f) / float(OutParameters.FinalOcclusionProbeResolution);
 	}
 
 	void GetInterpolationParameters(
