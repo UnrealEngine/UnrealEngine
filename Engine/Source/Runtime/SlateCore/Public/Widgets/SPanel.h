@@ -28,6 +28,8 @@ struct TWidgetTypeTraits<class SPanel>
 class SPanel
 	: public SWidget
 {
+	SLATE_DECLARE_WIDGET_API(SPanel, SWidget, SLATECORE_API)
+
 public:	
 
 	/**

@@ -4,6 +4,12 @@
 #include "Types/PaintArgs.h"
 #include "Layout/ArrangedChildren.h"
 
+SLATE_IMPLEMENT_WIDGET(SPanel)
+void SPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	AttributeInitializer.OverrideInvalidationReason("EnabledState", FSlateAttributeDescriptor::FInvalidateWidgetReasonAttribute{EInvalidateWidgetReason::Paint});
+}
+
 SPanel::SPanel() = default;
 SPanel::~SPanel() = default;
 
