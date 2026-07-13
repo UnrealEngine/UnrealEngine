@@ -233,6 +233,9 @@ void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<IRi
 		Editor->OnRefresh().AddSP(this, &SRigVMEditorGraphExplorer::Refresh);
 		Editor->GetKeyDownDelegate().BindSP(this, &SRigVMEditorGraphExplorer::OnKeyDown);
 
+		// Enter rename mode on the new row whenever a pin is promoted to a variable in this asset.
+		FRigVMEdGraphSchemaAction_PromoteToVariable::OnPinPromotedToVariable.AddSP(this, &SRigVMEditorGraphExplorer::HandlePinPromotedToVariable);
+
 		// Acquire a registry for function and variable nodes
 		if (const TScriptInterface<IRigVMEditorAssetInterface> AssetInterface = Editor->GetRigVMAssetInterface())
 		{
@@ -255,6 +258,28 @@ void SRigVMEditorGraphExplorer::Tick(const FGeometry& InAllottedGeometry, const 
 	{
 		TreeView->RefreshTreeView(true);
 		bNeedsRefresh = false;
+	}
+
+	if (PendingRenameKey.IsSet())
+	{
+		const FRigVMExplorerElementKey RenameKey = PendingRenameKey.GetValue();
+		PendingRenameKey.Reset();
+
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis = AsWeak(), this, RenameKey]()
+			{
+				if (WeakThis.IsValid())
+				{
+					const TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Element = TreeView->FindElement(RenameKey);
+					if (Element.IsValid())
+					{
+						TreeView->SetItemSelection(Element, true, ESelectInfo::Direct);
+						TreeView->RequestScrollIntoView(Element);
+
+						Element->RequestRename();
+					}
+				}
+			}
+		));
 	}
 }
 
@@ -324,6 +349,28 @@ void SRigVMEditorGraphExplorer::HandleGraphModifiedEvent(ERigVMGraphNotifType In
 				break;
 			}
 	}
+}
+
+void SRigVMEditorGraphExplorer::HandlePinPromotedToVariable(UObject* InAsset, const FName& InVariableName, bool bInIsLocal)
+{
+	const TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
+	// Only handle variables within this asset
+	if (Editor->GetRigVMAssetInterface().GetObject() != InAsset)
+	{
+		return;
+	}
+
+	const ERigVMExplorerElementType::Type ElementType = bInIsLocal
+		? ERigVMExplorerElementType::LocalVariable
+		: ERigVMExplorerElementType::Variable;
+	PendingRenameKey = FRigVMExplorerElementKey(ElementType, InVariableName.ToString());
+
+	Refresh();
 }
 
 FReply SRigVMEditorGraphExplorer::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

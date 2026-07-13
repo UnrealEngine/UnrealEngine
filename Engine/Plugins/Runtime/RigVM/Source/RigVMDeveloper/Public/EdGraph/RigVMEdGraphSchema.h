@@ -182,6 +182,12 @@ public:
 
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode) override;
 
+	/** Delegate raised after a pin is interactively promoted to a variable */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigVMOnPinPromotedToVariable, UObject* /** OwningAsset */, const FName& /** VariableName */, bool /** bIsLocalVariable */);
+
+	/** Broadcasts once each time a pin is interactively promoted to a member or local variable. */
+	static UE_API FRigVMOnPinPromotedToVariable OnPinPromotedToVariable;
+
 private:
 
 	UEdGraphPin* EdGraphPin;

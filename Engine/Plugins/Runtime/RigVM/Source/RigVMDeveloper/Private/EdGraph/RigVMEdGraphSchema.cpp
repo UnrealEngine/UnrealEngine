@@ -21,6 +21,7 @@
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMCore/RigVMVariableDescription.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Algo/Count.h"
@@ -305,6 +306,8 @@ bool FRigVMEdGraphSchemaAction_LocalVar::IsVariableUsed()
 	return false;
 }
 
+FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMOnPinPromotedToVariable FRigVMEdGraphSchemaAction_PromoteToVariable::OnPinPromotedToVariable;
+
 FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable)
 : FEdGraphSchemaAction(	FText(), 
 						InLocalVariable ? LOCTEXT("PromoteToLocalVariable", "Promote to local variable") : LOCTEXT("PromoteToVariable", "Promote to variable"),
@@ -335,6 +338,10 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 	}
 	
 	URigVMPin* ModelPin = Model->FindPin(FromPin->GetName());
+	if (!ModelPin)
+	{
+		return nullptr;
+	}
 
 	FName VariableName(NAME_None);
 
@@ -356,13 +363,35 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 
 	if(bSuccess)
 	{
-		TArray<URigVMPin*> SourcePins = ModelPin->GetLinkedSourcePins();
+		const TArray<URigVMPin*> SourcePins = ModelPin->GetLinkedSourcePins();
+
+		const FName NewVariableName = [SourcePins, ModelPin]() -> FName
+			{
+				TArray<URigVMPin*> LinkedPins = SourcePins;
+				LinkedPins.Append(ModelPin->GetLinkedTargetPins());
+
+				for (const URigVMPin* LinkedPin : LinkedPins)
+				{
+					if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(LinkedPin->GetNode()))
+					{
+						return VariableNode->GetVariableName();
+					}
+				}
+
+				return NAME_None;
+			}();
+
+		if (!NewVariableName.IsNone())
+		{
+			OnPinPromotedToVariable.Broadcast(Blueprint.GetObject(), NewVariableName, bLocalVariable);
+		}
+
 		if (!SourcePins.IsEmpty())
 		{
 			return RigGraph->FindNodeForModelNodeName(SourcePins[0]->GetNode()->GetFName());
 		}
 	}
-	
+
 	return nullptr;
 }
 
