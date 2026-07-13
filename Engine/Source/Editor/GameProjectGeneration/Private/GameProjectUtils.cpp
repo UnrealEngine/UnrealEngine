@@ -1369,7 +1369,7 @@ UTemplateCategories* GameProjectUtils::LoadTemplateCategories(const FString& Roo
 {
 	UTemplateCategories* TemplateCategories = nullptr;
 
-	FString TemplateCategoriesIniFilename = RootDir / TEXT("TemplateCategories.ini");
+	FString TemplateCategoriesIniFilename = FConfigCacheIni::NormalizeConfigIniPath(RootDir / TEXT("TemplateCategories.ini"));
 	if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*TemplateCategoriesIniFilename))
 	{
 		TemplateCategories = NewObject<UTemplateCategories>();
