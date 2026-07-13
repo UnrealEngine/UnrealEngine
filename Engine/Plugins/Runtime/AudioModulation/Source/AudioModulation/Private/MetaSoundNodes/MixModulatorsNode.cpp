@@ -53,7 +53,10 @@ namespace AudioModulation
 					AudioModulation::PluginNodeMissingPrompt,
 					GetDefaultInterface(),
 					{ AudioModulation::PluginNodeCategory },
-					{ },
+					{
+						LOCTEXT("MixModulatorsNode_ControlBusKeyword", "Control Bus"),
+						LOCTEXT("MixModulatorsNode_ModulationKeyword", "Modulation")
+					},
 					{ }
 				};
 
