@@ -211,6 +211,7 @@ private:
 		ECacheStoreFlags CacheFlags{};
 		ECacheStoreNodeFlags NodeFlags{};
 		TArray<FCacheStoreStats*> CacheStats;
+		mutable std::atomic<int32> AsyncTaskCounter = 0;
 	};
 
 	mutable FSharedRecursiveMutex NodesMutex;
@@ -446,18 +447,9 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 	WaitForIdle();
 
 	// Delete nodes separately before Nodes is destroyed because destroying stats depends on it.
-	while (!Nodes.IsEmpty())
+	for (FCacheStoreNode& Node : ReverseIterate(Nodes))
 	{
-		const int32 NodeIndex = Nodes.Num() - 1;
-		FCacheStoreNode& Node = Nodes[NodeIndex];
-
 		delete Node.Cache;
-
-		if (Nodes.Num() <= NodeIndex)
-		{
-			// The node removed itself in its destructor.
-			continue;
-		}
 
 		if (UNLIKELY(!Node.CacheStats.IsEmpty()))
 		{
@@ -466,8 +458,6 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 				"Leaked stats for {Type} cache store '{Name}' with path '{Path}'.",
 				Stats->Type, Stats->Name, Stats->Path);
 		}
-
-		Nodes.Pop(EAllowShrinking::No);
 	}
 }
 
@@ -626,17 +616,55 @@ void FCacheStoreHierarchy::WaitForIdle()
 {
 	const double StartTime = FPlatformTime::Seconds();
 	double LastPrint = StartTime;
-	while (const int32 Counter = AsyncTaskCounter.load(std::memory_order_relaxed))
+	for (;;)
 	{
-		check(Counter > 0);
-		FPlatformProcess::Sleep(0.1f);
+		const int32 OtherTaskCount = AsyncTaskCounter.load(std::memory_order_relaxed);
+		int32 TotalTaskCount = OtherTaskCount;
+
 		const double CurrentTime = FPlatformTime::Seconds();
-		if (CurrentTime - LastPrint > 5.0)
+		const bool bShouldPrint = CurrentTime - LastPrint > 5.0;
+
+		TUtf8StringBuilder<256> ActiveStores;
 		{
-			UE_LOGFMT(LogDerivedDataCache, Log, "Waited {WaitTime}s for Derived Data Dache to finish {TaskCount} tasks...",
-				int32(CurrentTime - StartTime), Counter);
+			TSharedLock Lock(NodesMutex);
+			for (const FCacheStoreNode& Node : Nodes)
+			{
+				const int32 NodeTaskCount = Node.AsyncTaskCounter.load(std::memory_order_relaxed);
+				TotalTaskCount += NodeTaskCount;
+				if (bShouldPrint && NodeTaskCount > 0)
+				{
+					if (ActiveStores.Len() > 0)
+					{
+						ActiveStores << ANSITEXTVIEW(", ");
+					}
+					ActiveStores << Node.Name << ANSITEXTVIEW(" (") << NodeTaskCount << ')';
+				}
+			}
+		}
+
+		if (TotalTaskCount == 0)
+		{
+			break;
+		}
+
+		if (bShouldPrint)
+		{
+			if (OtherTaskCount > 0)
+			{
+				if (ActiveStores.Len() > 0)
+				{
+					ActiveStores << ANSITEXTVIEW(", ");
+				}
+				ActiveStores << ANSITEXTVIEW("Other (") << OtherTaskCount << ')';
+			}
+
+			UE_LOGFMT(LogDerivedDataCache, Log,
+				"Waited {WaitTime}s for Derived Data Cache to finish {TaskCount} task(s) in {Stores}...",
+				int32(CurrentTime - StartTime), TotalTaskCount, ActiveStores.ToView());
 			LastPrint = CurrentTime;
 		}
+
+		FPlatformProcess::Sleep(0.1f);
 	}
 
 	TSharedLock Lock(NodesMutex);
@@ -896,13 +924,13 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchGetRequests()
 
 	if (const int32 NodeRequestsCount = NodeRequests.Num())
 	{
-		Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
+		Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 		RemainingRequestCount.Reset(NodeRequestsCount + 1);
 		Invoke(Get(), Node.Cache, NodeRequests, BatchOwner,
-			[State = TRefCountPtr(this)](FGetResponse&& Response)
+			[State = TRefCountPtr(this), NodeIndex = NodeGetIndex](FGetResponse&& Response)
 			{
 				State->CompleteGetRequest(MoveTemp(Response));
-				State->Hierarchy.AddToAsyncTaskCounter(-1);
+				State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 			});
 		return !RemainingRequestCount.Signal();
 	}
@@ -961,22 +989,22 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchPutRequests()
 	if (const int32 AsyncNodeRequestsCount = AsyncNodeRequests.Num())
 	{
 		FRequestBarrier Barrier(AsyncOwner);
-		Hierarchy.AddToAsyncTaskCounter(AsyncNodeRequestsCount);
-		Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this)](auto&&)
+		Node.AsyncTaskCounter.fetch_add(AsyncNodeRequestsCount, std::memory_order_relaxed);
+		Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this), NodeIndex = NodePutIndex](auto&&)
 		{
-			State->Hierarchy.AddToAsyncTaskCounter(-1);
+			State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 		});
 	}
 
 	if (const int32 NodeRequestsCount = NodeRequests.Num())
 	{
-		Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
+		Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 		RemainingRequestCount.Reset(NodeRequestsCount + 1);
 		Invoke(Put(), Node.Cache, NodeRequests, BatchOwner,
-			[State = TRefCountPtr(this)](FPutResponse&& Response)
+			[State = TRefCountPtr(this), NodeIndex = NodePutIndex](FPutResponse&& Response)
 			{
 				State->CompletePutRequest(MoveTemp(Response));
-				State->Hierarchy.AddToAsyncTaskCounter(-1);
+				State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 			});
 		return !RemainingRequestCount.Signal();
 	}
@@ -1427,23 +1455,23 @@ void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 		if (const int32 AsyncNodeRequestsCount = AsyncNodeRequests.Num())
 		{
 			FRequestBarrier AsyncBarrier(AsyncOwner);
-			Hierarchy.AddToAsyncTaskCounter(AsyncNodeRequestsCount);
-			Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this)](auto&&)
+			Node.AsyncTaskCounter.fetch_add(AsyncNodeRequestsCount, std::memory_order_relaxed);
+			Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this), NodeIndex](auto&&)
 			{
-				State->Hierarchy.AddToAsyncTaskCounter(-1);
+				State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 			});
 			AsyncNodeRequests.Reset();
 		}
 
 		if (const int32 NodeRequestsCount = NodeRequests.Num())
 		{
-			Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
+			Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 			RemainingRequestCount.Reset(NodeRequestsCount + 1);
 			Invoke(Get(), Node.Cache, NodeRequests, Owner,
-				[State = TRefCountPtr(this)](FGetResponse&& Response)
+				[State = TRefCountPtr(this), NodeIndex](FGetResponse&& Response)
 				{
 					State->CompleteRequest(MoveTemp(Response));
-					State->Hierarchy.AddToAsyncTaskCounter(-1);
+					State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 				});
 			NodeRequests.Reset();
 			if (!RemainingRequestCount.Signal())
@@ -2209,13 +2237,13 @@ void FCacheStoreHierarchy::FGetChunksBatch::DispatchRequests()
 
 		if (const int32 NodeRequestsCount = NodeRequests.Num())
 		{
-			Hierarchy.AddToAsyncTaskCounter(NodeRequestsCount);
+			Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 			RemainingRequestCount.Reset(NodeRequestsCount + 1);
 			Node.Cache->GetChunks(NodeRequests, Owner,
-				[State = TRefCountPtr(this)](FCacheGetChunkResponse&& Response)
+				[State = TRefCountPtr(this), NodeIndex = NodeIndex](FCacheGetChunkResponse&& Response)
 				{
 					State->CompleteRequest(MoveTemp(Response));
-					State->Hierarchy.AddToAsyncTaskCounter(-1);
+					State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 				});
 			NodeRequests.Reset();
 			if (!RemainingRequestCount.Signal())
