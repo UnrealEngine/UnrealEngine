@@ -1639,9 +1639,6 @@ void UEditorEngine::LoadDefaultEditorModules()
 
 void UEditorEngine::PreExit()
 {
-	// Tear down the editor-provider implementations registered in Init()/InitEditor().
-	UnregisterUnrealEdEditorProviders();
-
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		// Cleanup GWorld before final GC Purge
@@ -1676,6 +1673,9 @@ void UEditorEngine::PreExit()
 	{
 		ShutdownShaderCompilers(TPM->GetActiveTargetPlatforms());
 	}
+
+	// Tear down the editor-provider implementations registered in Init()/InitEditor().
+	UnregisterUnrealEdEditorProviders();
 
 	Super::PreExit();
 }
