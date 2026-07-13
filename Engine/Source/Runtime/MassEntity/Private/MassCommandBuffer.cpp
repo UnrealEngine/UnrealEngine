@@ -238,7 +238,7 @@ void FMassCommandBuffer::MoveAppend(FMassCommandBuffer& Other)
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandBuffer_MoveAppend);
 
 	// @todo optimize, there's surely a way to do this faster than this.
-	UE_MT_SCOPED_READ_ACCESS(Other.PendingBatchCommandsDetector);
+	UE_MT_SCOPED_WRITE_ACCESS(Other.PendingBatchCommandsDetector);
 	if (Other.HasPendingCommands())
 	{
 		UE::TScopeLock Lock(AppendingCommandsCS);
