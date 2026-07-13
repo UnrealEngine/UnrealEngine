@@ -84,6 +84,17 @@ namespace ImgMedia
 				OutFormat = EMediaTextureSampleFormat::BC4;
 				bOutIsBlockCompressed = true;
 				break;
+			case UE::DDS::EDXGIFormat::BC6H_TYPELESS:
+			case UE::DDS::EDXGIFormat::BC6H_UF16:
+				OutFormat = EMediaTextureSampleFormat::BC6H;
+				bOutIsBlockCompressed = true;
+				break;
+			case UE::DDS::EDXGIFormat::BC6H_SF16:
+				/** Signed BC6H has no engine pixel format: PF_BC6H is DXGI_FORMAT_BC6H_UF16 (unsigned), so signed data would be sampled incorrectly. */
+				UE_LOGFMT(LogImgMedia, Error, "Signed BC6H (BC6H_SF16) is not supported; PF_BC6H is unsigned (UF16). Re-encode as unsigned BC6H (BC6H_UF16).");
+				OutFormat = EMediaTextureSampleFormat::Undefined;
+				bOutIsBlockCompressed = false;
+				return false;
 			case UE::DDS::EDXGIFormat::B8G8R8A8_TYPELESS:
 			case UE::DDS::EDXGIFormat::B8G8R8A8_UNORM:
 			case UE::DDS::EDXGIFormat::R8G8B8A8_SNORM:
@@ -103,7 +114,7 @@ namespace ImgMedia
 				break;
 
 			default:
-				UE_LOGF(LogImgMedia, Error, "Unsupported compression format, only BC1/DXT1, BC3/DXT5, BC4 & FloatRGBA are currently supported.");
+				UE_LOGF(LogImgMedia, Error, "Unsupported compression format, only BC1/DXT1, BC3/DXT5, BC4, BC6H & FloatRGBA are currently supported.");
 				OutFormat = EMediaTextureSampleFormat::Undefined;
 				bOutIsBlockCompressed = false;
 				return false;
@@ -188,6 +199,13 @@ namespace ImgMedia
 		/* Returns whether the DDS file is sRGB-encoded. */
 		bool DDSPayloadIsSRGB(const TUniquePtr<UE::DDS::FDDSFile>& DDS)
 		{
+			/** BC6H is always linear HDR; it has no sRGB form. */
+			if (DDS->DXGIFormat == UE::DDS::EDXGIFormat::BC6H_UF16 ||
+				DDS->DXGIFormat == UE::DDS::EDXGIFormat::BC6H_TYPELESS)
+			{
+				return false;
+			}
+
 			// Float formats are considered linear.
 			if (IsFloatFormat(DDS->DXGIFormat))
 			{
