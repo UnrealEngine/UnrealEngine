@@ -330,6 +330,7 @@ const FFunctionInfo& FDefinitionInfoCache::GetInfo(const uLang::CFunction& Funct
 	}
 
 	const CFunction* BaseOverriddenFunction = Function.GetBaseOverriddenDefinition().GetPrototypeDefinition();
+	const CDefinition* PrototypeFunction = Function.GetPrototypeDefinition();
 
 	Pair._Value.SetNew();
 	FFunctionInfo& Info = *Pair._Value;
@@ -340,8 +341,10 @@ const FFunctionInfo& FDefinitionInfoCache::GetInfo(const uLang::CFunction& Funct
 	Info.bResultIsIncompleteType = IsIncompleteType(*Info.ResultType);
 	Info.bDecides = Info.Signature->GetEffects()[EEffect::decides];
 	Info.bSuspends = Info.Signature->GetEffects()[EEffect::suspends];
-
-	const CDefinition* PrototypeFunction = Function.GetPrototypeDefinition();
+	Info.bEffectful = Info.Signature->GetEffects().HasAny(~EffectSets::Converges) && !PrototypeFunction->HasAttributeClass(SemProgram->_vmNoEffectToken, *SemProgram);
+	Info.bWrites = Info.Signature->GetEffects()[EEffect::writes];
+	Info.bNoRollback = Info.Signature->GetEffects()[EEffect::no_rollback];
+	Info.bAlwaysOpen = PrototypeFunction->HasAttributeClass(SemProgram->_rtfmAlwaysOpen, *SemProgram);
 	Info.bNative = PrototypeFunction->HasAttributeClass(SemProgram->_nativeClass, *SemProgram);
 	Info.bNativeCall = PrototypeFunction->HasAttributeClass(SemProgram->_nativeCallClass, *SemProgram);
 

@@ -83,6 +83,10 @@ struct FFunctionInfo
 	bool bSuspends; // Also known as bCoroutine
 	bool bNative;
 	bool bNativeCall;
+	bool bEffectful;
+	bool bWrites;
+	bool bNoRollback;
+	bool bAlwaysOpen;
 };
 
 /**

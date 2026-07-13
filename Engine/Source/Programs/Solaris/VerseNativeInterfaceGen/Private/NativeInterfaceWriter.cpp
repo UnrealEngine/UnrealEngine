@@ -1699,16 +1699,28 @@ void FNativeInterfaceWriter::WriteFunctionUhtDecl(
 {
 	using namespace uLang;
 
-	// Always use the base override function
-	const FFunctionInfo& BaseOverrideFunctionInfo = *FunctionInfo.BaseOverriddenInfo;
-	bool bDecides = BaseOverrideFunctionInfo.bDecides;
-
 	WriteUhtFunctionName(UhtFunctionBlock, FunctionInfo);
 	FUhtSpecifiers Specifiers;
 	Specifiers.VerseSpecifiers.Insert("verse_callable", {});
-	if (bDecides)
+	if (FunctionInfo.bDecides)
 	{
 		Specifiers.VerseSpecifiers.Insert("decides", {});
+	}
+	if (FunctionInfo.bNoRollback)
+	{
+		Specifiers.VerseSpecifiers.Insert("no_rollback", {});
+	}
+	if (FunctionInfo.bAlwaysOpen)
+	{
+		Specifiers.VerseSpecifiers.Insert("rtfm_always_open", {});
+	}
+	if (!FunctionInfo.bEffectful)
+	{
+		Specifiers.VerseSpecifiers.Insert("no_effect", {});
+	}
+	if (!FunctionInfo.bWrites)
+	{
+		Specifiers.VerseSpecifiers.Insert("read_only", {});
 	}
 	Specifiers.Write("UFUNCTION", true, UhtFunctionBlock);
 	UhtFunctionBlock << FVniBlockWriter::Indent;
@@ -1992,18 +2004,20 @@ void FNativeInterfaceWriter::WriteFunctionThunk(
 	const char* MangledVerseName = BaseOverrideFunctionInfo.MangledVerseName.AsCString();
 	const char* CppName = BaseOverrideFunctionInfo.CppName.AsCString();
 	const uLang::SSignature& Signature = *BaseOverrideFunctionInfo.Signature;
-	const bool bCoroutine = BaseOverrideFunctionInfo.bSuspends;
-	const bool bDecides = BaseOverrideFunctionInfo.bDecides;
-	const bool bEffectful = Signature.GetEffects().HasAny(~EffectSets::Converges) &&
-		!FunctionInfo.Function->HasAttributeClass(SemProgram->_vmNoEffectToken, *SemProgram);
-	const bool bWrites = Signature.GetEffects()[EEffect::writes];
-	const bool bNoRollback = Signature.GetEffects()[EEffect::no_rollback];
+
+	// These flags already take into account the base override function
+	const bool bCoroutine = FunctionInfo.bSuspends;
+	const bool bDecides = FunctionInfo.bDecides;
+	const bool bEffectful = FunctionInfo.bEffectful;
+	const bool bWrites = FunctionInfo.bWrites;
+	const bool bNoRollback = FunctionInfo.bNoRollback;
+	const bool bAlwaysOpen = FunctionInfo.bAlwaysOpen;
+
 	const uLang::CTypeBase& ResultType = bUseVerseBPVM
 		? *BaseOverrideFunctionInfo.ResultType
 		: (bCoroutine ? SemProgram->_voidType : *Signature.GetReturnType());
 	const bool bResultIsIncompleteType = IsIncompleteType(ResultType);
 	const bool bResultIsVoidType = ResultType.GetNormalType().IsA<CVoidType>();
-	const bool bAlwaysOpen = FunctionInfo.Function->HasAttributeClass(SemProgram->_rtfmAlwaysOpen, *SemProgram);
 
 	// Write _exec_ wrapper that checks for native method implementation
 	{
