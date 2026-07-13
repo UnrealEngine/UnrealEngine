@@ -960,6 +960,11 @@ FName URigVMSchema::GetUniqueName(const FName& InName, TFunction<bool(const FNam
 	return Name;
 }
 
+TOptional<FName> URigVMSchema::GetVariableNameForPromotedPin(URigVMController* InController, const URigVMPin* InPin) const
+{
+	return TOptional<FName>();
+}
+
 void URigVMSchema::SetExecuteContextStruct(UScriptStruct* InExecuteContextStruct)
 {
 	if(InExecuteContextStruct != ExecuteContextStruct)
