@@ -11,6 +11,9 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/StrongObjectPtr.h"
 
+// Dead Zone
+#define XRINPUT_TRIGGER_THRESHOLD 0.01f
+
 class IOpenXRHMD;
 class IXRTrackingSystem;
 class UInputAction;

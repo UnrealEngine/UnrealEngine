@@ -1071,7 +1071,7 @@ void FOpenXRInputPlugin::FOpenXRInput::SendControllerEvents()
 						Delegate->Execute(State.currentState ? 1.0 : 0.0f, ToFTimespan(State.lastChangeTime));
 					}
 				}
-				else if (State.currentState && OpenXRHMD->GetDisplayTime() >= Action.NextRepeatTime)
+				else if (State.currentState > XRINPUT_TRIGGER_THRESHOLD && OpenXRHMD->GetDisplayTime() >= Action.NextRepeatTime)
 				{
 					// TODO: We should retrieve the current time rather than the display time
 					MessageHandler->OnControllerButtonPressed(Action.Name, DeviceMapper.GetPrimaryPlatformUser(), DeviceMapper.GetDefaultInputDevice(), /*IsRepeat =*/true);
@@ -1085,18 +1085,10 @@ void FOpenXRInputPlugin::FOpenXRInput::SendControllerEvents()
 				State.type = XR_TYPE_ACTION_STATE_FLOAT;
 				State.next = nullptr;
 				XrResult Result = xrGetActionStateFloat(Session, &GetInfo, &State);
-				if (XR_SUCCEEDED(Result) && State.changedSinceLastSync)
+				if (XR_SUCCEEDED(Result) && (State.changedSinceLastSync || State.currentState > XRINPUT_TRIGGER_THRESHOLD))
 				{
-					if (State.isActive)
-					{
-						// TODO: Map input devices here if OpenXR would like to
-						MessageHandler->OnControllerAnalog(Action.Name, DeviceMapper.GetPrimaryPlatformUser(), DeviceMapper.GetDefaultInputDevice(), State.currentState);
-					}
-					else
-					{
-						// TODO: Map input devices here if OpenXR would like to
-						MessageHandler->OnControllerAnalog(Action.Name, DeviceMapper.GetPrimaryPlatformUser(), DeviceMapper.GetDefaultInputDevice(), 0.0f);
-					}
+					// TODO: Map input devices here if OpenXR would like to
+					MessageHandler->OnControllerAnalog(Action.Name, DeviceMapper.GetPrimaryPlatformUser(), DeviceMapper.GetDefaultInputDevice(), State.isActive ? State.currentState : 0.f);
 
 					FXRTimedInputActionDelegate* const Delegate = OpenXRInputNamespace::GetTimedInputActionDelegate(Action.Name);
 					if (Delegate)
