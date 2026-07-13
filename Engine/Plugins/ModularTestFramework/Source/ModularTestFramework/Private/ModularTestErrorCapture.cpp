@@ -4,7 +4,33 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+#include "Misc/CoreDelegates.h"
+#include "Misc/ConfigCacheIni.h"
+
 std::atomic<FErrorLogCapture*> FErrorLogCapture::GActive{nullptr};
+
+FErrorLogCapture::FErrorLogCapture()
+{
+	TArray<FString> Configured;
+	GConfig->GetArray(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("ErrorLogCategoriesToIgnore"), Configured, GEngineIni);
+	for (const FString& Category : Configured)
+	{
+		IgnoredCategories.Add(FName(*Category));
+	}
+
+	// The ensure floor is the sole sink for ensures: drop the ensure's own LogOutputDevice line so it is not double-counted.
+	// Owned here, not the project ignore-list, so editing that list cannot break the de-dup.
+	IgnoredCategories.Add(FName(TEXT("LogOutputDevice")));
+
+	EnsureFailedHandle = FCoreDelegates::OnEnsureFailed.AddRaw(this, &FErrorLogCapture::HandleEnsureFailed);
+}
+
+FErrorLogCapture::~FErrorLogCapture()
+{
+	FCoreDelegates::OnEnsureFailed.Remove(EnsureFailedHandle);
+	UnregisterActive(this);
+	GLog->RemoveOutputDevice(this);
+}
 
 void FErrorLogCapture::RegisterActive(FErrorLogCapture* Capture)
 {

@@ -26,6 +26,11 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/ConfigCacheIni.h"
+#include "ModularTestSuite.h"
+#include "ModularTestErrorCapture.h"
+#include "E2E/ModularTestE2ESuite.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSelfTests)
 
@@ -913,6 +918,102 @@ void USelfTest_ErrorLogCapture::RunTest_Implementation(UModularTestSuite* Suite)
 
 	int32 ErrorsAfter = GetExecutionInfo().GetErrorTotal();
 	TEST_REQUIRE_TRUE(TEXT("UE_LOG(Error) captured by FErrorLogCapture"), ErrorsAfter > ErrorsBefore);
+}
+
+bool USelfTest_IgnoreListedErrorsDroppedWhenTolerant::ShouldFailOnIgnoreListedErrors_Implementation() const
+{
+	return false;
+}
+
+void USelfTest_IgnoreListedErrorsDroppedWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const int32 ErrorsBeforeReal = GetExecutionInfo().GetErrorTotal();
+
+	UE_LOGF(LogErrorCaptureTest, Error, "Non-ignored category: a tolerant test must still fail on this");
+
+	const bool bNonIgnoredCaptured = GetExecutionInfo().GetErrorTotal() > ErrorsBeforeReal;
+
+	// Drop the deliberate error so this test's own result reflects only the assertions below.
+	ClearDiagnostics();
+
+	AssertTrue(TEXT("Non-ignored Error still fails a tolerant test"), bNonIgnoredCaptured);
+
+	const int32 ErrorsBeforeIgnored = GetExecutionInfo().GetErrorTotal();
+
+	UE_LOGF(LogOutputDevice, Error, "Ignored category: dropped for a tolerant test");
+
+	AssertTrue(TEXT("Ignored-category Error is dropped for a tolerant test"), GetExecutionInfo().GetErrorTotal() == ErrorsBeforeIgnored);
+
+	AssertFalse(TEXT("E2E suite is tolerant by default"), GetDefault<UE2EModularTestSuite>()->ShouldFailOnIgnoreListedErrors());
+	AssertTrue(TEXT("Default suite stays strict"), GetDefault<UDefaultModularTestSuite>()->ShouldFailOnIgnoreListedErrors());
+}
+
+bool USelfTest_EnsureFailsWhenTolerant::ShouldFailOnIgnoreListedErrors_Implementation() const
+{
+	return false;
+}
+
+void USelfTest_EnsureFailsWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const int32 ErrorsBefore = GetExecutionInfo().GetErrorTotal();
+
+	// A real ensure emits its own LogOutputDevice Error line and broadcasts OnEnsureFailed; simulate both to prove the
+	// floor counts the failure exactly once - the log line is dropped, the floor adds one.
+	UE_LOGF(LogOutputDevice, Error, "Simulated ensure log line");
+	FCoreDelegates::OnEnsureFailed.Broadcast("self-test ensure", "ModularTestSelfTests.cpp", 0, TEXT("self-test ensure"), TEXT("self-test ensure"));
+
+	const int32 ErrorsAdded = GetExecutionInfo().GetErrorTotal() - ErrorsBefore;
+
+	// Drop the injected errors so this test's own result reflects only the assertion below.
+	ClearDiagnostics();
+
+	AssertEqual_Int(TEXT("A tolerant test counts an ensure exactly once"), ErrorsAdded, 1);
+}
+
+void USelfTest_ConfigCategoryDroppedOnlyWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	const FString Section = TEXT("/Script/Engine.AutomationTestSettings");
+	const FString Key = TEXT("ErrorLogCategoriesToIgnore");
+
+	// SetArray dirties the Engine branch on inject AND restore; put the bit back so shutdown flush behavior is unchanged.
+	FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni);
+	const bool bEngineConfigWasDirty = EngineConfig && EngineConfig->Dirty;
+
+	TArray<FString> SavedCategories;
+	GConfig->GetArray(*Section, *Key, SavedCategories, GEngineIni);
+
+	TArray<FString> InjectedCategories = SavedCategories;
+	InjectedCategories.Add(TEXT("LogMTFSelfTestSynthetic"));
+	GConfig->SetArray(*Section, *Key, InjectedCategories, GEngineIni);
+
+	FErrorLogCapture Capture;
+
+	GConfig->SetArray(*Section, *Key, SavedCategories, GEngineIni);
+
+	if (EngineConfig)
+	{
+		EngineConfig->Dirty = bEngineConfigWasDirty;
+	}
+
+	UModularTest* TolerantInner = NewObject<USelfTest_IgnoreListedErrorsDroppedWhenTolerant>(GetTransientPackage());
+	UModularTest* StrictInner = NewObject<USelfTest_ErrorLogCapture>(GetTransientPackage());
+
+	Capture.SetCurrentTest(TolerantInner);
+	Capture.Serialize(TEXT("Config-listed category fired against a tolerant test"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSynthetic")));
+	AssertEqual_Int(TEXT("Config-listed category is dropped for a tolerant test"), TolerantInner->GetExecutionInfo().GetErrorTotal(), 0);
+
+	Capture.Serialize(TEXT("Unlisted category fired against a tolerant test"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUnlisted")));
+	AssertEqual_Int(TEXT("Unlisted category still fails a tolerant test"), TolerantInner->GetExecutionInfo().GetErrorTotal(), 1);
+
+	Capture.SetCurrentTest(StrictInner);
+	Capture.Serialize(TEXT("Config-listed category fired against a strict test"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSynthetic")));
+	AssertEqual_Int(TEXT("Config-listed category still fails a strict test"), StrictInner->GetExecutionInfo().GetErrorTotal(), 1);
+
+	Capture.SetCurrentTest(nullptr);
+#else
+	AddError(TEXT("Error-capture config test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
 }
 
 void USelfTest_RequireEqualName::RunTest_Implementation(UModularTestSuite* Suite)

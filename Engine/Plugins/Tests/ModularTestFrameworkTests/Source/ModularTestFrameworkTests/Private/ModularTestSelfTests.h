@@ -380,6 +380,38 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// With ShouldFailOnIgnoreListedErrors false, ignore-listed Error logs no longer fail the test while unlisted
+// ones still do, and the suite-level default reads false for E2E suites and true for the default suite.
+UCLASS()
+class USelfTest_IgnoreListedErrorsDroppedWhenTolerant : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldFailOnIgnoreListedErrors_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// A failed ensure still fails a test that tolerates ignore-listed errors. The injected error is cleared so a
+// working floor leaves the test green while a broken floor leaves the assertion red.
+UCLASS()
+class USelfTest_EnsureFailsWhenTolerant : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldFailOnIgnoreListedErrors_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// A category injected into the project ignore-list config is dropped for a tolerant test and kept for a strict
+// one. Drives a stack-local FErrorLogCapture directly so the executor's GLog/GActive registration is untouched.
+UCLASS()
+class USelfTest_ConfigCategoryDroppedOnlyWhenTolerant : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 UCLASS()
 class USelfTest_RequireEqualName : public UModularTest
 {

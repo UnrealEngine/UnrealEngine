@@ -21,11 +21,8 @@
 class FErrorLogCapture : public FOutputDevice
 {
 public:
-	virtual ~FErrorLogCapture()
-	{
-		UnregisterActive(this);
-		GLog->RemoveOutputDevice(this);
-	}
+	MODULARTESTFRAMEWORK_API FErrorLogCapture();
+	MODULARTESTFRAMEWORK_API virtual ~FErrorLogCapture();
 
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
@@ -41,6 +38,12 @@ public:
 
 		UModularTest* Test = CurrentTest.load(std::memory_order_relaxed);
 		if (!Test)
+		{
+			return;
+		}
+
+		// Tolerant tests (E2E) drop only the project's benign bring-up categories; everything else still fails.
+		if (!bFailOnIgnoreListedErrors.load(std::memory_order_relaxed) && IgnoredCategories.Contains(Category))
 		{
 			return;
 		}
@@ -65,6 +68,7 @@ public:
 	{
 		CurrentTest.store(Test, std::memory_order_relaxed);
 		CapturedCount.store(0, std::memory_order_relaxed);
+		bFailOnIgnoreListedErrors.store(Test ? Test->ShouldFailOnIgnoreListedErrors() : true, std::memory_order_relaxed);
 	}
 
 	void SuspendCapture()
@@ -77,6 +81,28 @@ public:
 		SuspendCount.fetch_sub(1, std::memory_order_relaxed);
 	}
 
+	// A test that tolerates ignore-listed errors must still fail on ensures; no-ops for strict tests so Serialize stays the sole sink.
+	void HandleEnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Msg, const TCHAR* CombinedErrorMsg)
+	{
+		if (SuspendCount.load(std::memory_order_relaxed) > 0)
+		{
+			return;
+		}
+
+		if (bFailOnIgnoreListedErrors.load(std::memory_order_relaxed))
+		{
+			return;
+		}
+
+		UModularTest* Test = CurrentTest.load(std::memory_order_relaxed);
+		if (!Test)
+		{
+			return;
+		}
+
+		Test->AddError(FString::Printf(TEXT("Ensure failed: %hs [%hs:%d] %s"), Expr, File, Line, Msg ? Msg : TEXT("")));
+	}
+
 	static MODULARTESTFRAMEWORK_API void RegisterActive(FErrorLogCapture* Capture);
 	static MODULARTESTFRAMEWORK_API void UnregisterActive(FErrorLogCapture* Capture);
 	static MODULARTESTFRAMEWORK_API void SuspendActive();
@@ -87,6 +113,11 @@ private:
 	std::atomic<UModularTest*> CurrentTest{nullptr};
 	std::atomic<int32> CapturedCount{0};
 	std::atomic<int32> SuspendCount{0};
+	std::atomic<bool> bFailOnIgnoreListedErrors{true};
+	FDelegateHandle EnsureFailedHandle;
+
+	// Built once in the constructor from project config; immutable after, so Serialize reads it lock-free.
+	TSet<FName> IgnoredCategories;
 
 	// Out-of-line definition (in ModularTestErrorCapture.cpp) so framework + runner DLLs share one slot;
 	// inline static would give each DLL its own copy and the suspend/register sites would never meet.

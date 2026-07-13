@@ -171,6 +171,18 @@ TSubclassOf<UModularTestSuite> UModularTest::GetTestSuite_Implementation() const
 	return UDefaultModularTestSuite::StaticClass();
 }
 
+bool UModularTest::ShouldFailOnIgnoreListedErrors_Implementation() const
+{
+	const TSubclassOf<UModularTestSuite> SuiteClass = GetTestSuite();
+	if (!SuiteClass)
+	{
+		return true;
+	}
+
+	const UModularTestSuite* SuiteDefault = SuiteClass.GetDefaultObject();
+	return SuiteDefault ? SuiteDefault->ShouldFailOnIgnoreListedErrors() : true;
+}
+
 bool UModularTest::ShouldSkip_Implementation(FString& OutReason) const
 {
 	return false;

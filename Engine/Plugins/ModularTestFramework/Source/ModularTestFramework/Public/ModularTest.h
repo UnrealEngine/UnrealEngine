@@ -65,6 +65,10 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API bool ShouldRunByDefault() const;
 
+	/** When false, Error logs in the project's automation ignore-list no longer fail this test (other categories and ensures/checks still do). */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test")
+	MODULARTESTFRAMEWORK_API bool ShouldFailOnIgnoreListedErrors() const;
+
 	/** Names to instantiate one test per. Each yields "DisplayName/ParamName". Default: empty. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API TArray<FName> GetParameterNames() const;

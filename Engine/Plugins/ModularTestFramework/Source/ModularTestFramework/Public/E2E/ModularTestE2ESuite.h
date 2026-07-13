@@ -36,6 +36,7 @@ public:
 	MODULARTESTFRAMEWORK_API virtual bool IsTeardownTestSuiteComplete_Implementation() override;
 	MODULARTESTFRAMEWORK_API virtual UWorld* GetTestWorld_Implementation() const override;
 	MODULARTESTFRAMEWORK_API virtual EMTFTestContext GetSupportedContexts_Implementation() const override;
+	MODULARTESTFRAMEWORK_API virtual bool ShouldFailOnIgnoreListedErrors_Implementation() const override;
 
 	MODULARTESTFRAMEWORK_API virtual void OnBeforeTest(UModularTest* Test) override;
 

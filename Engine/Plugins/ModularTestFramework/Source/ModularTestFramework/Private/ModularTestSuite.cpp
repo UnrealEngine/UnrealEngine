@@ -48,6 +48,11 @@ bool UModularTestSuite::ShouldRunByDefault_Implementation() const
 	return true;
 }
 
+bool UModularTestSuite::ShouldFailOnIgnoreListedErrors_Implementation() const
+{
+	return true;
+}
+
 EMTFTestContext UModularTestSuite::GetSupportedContexts_Implementation() const
 {
 	return UE::MTF::All;

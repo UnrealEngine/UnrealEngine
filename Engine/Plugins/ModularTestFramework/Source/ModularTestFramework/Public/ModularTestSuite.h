@@ -45,6 +45,11 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API bool ShouldRunByDefault() const;
 
+	/** Suite-level default read by UModularTest::ShouldFailOnIgnoreListedErrors. When false, Error logs in the
+	 *  project's automation ignore-list no longer fail a test (other categories and ensures/checks still do). */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
+	MODULARTESTFRAMEWORK_API bool ShouldFailOnIgnoreListedErrors() const;
+
 	/** Bitflags this suite is designed for. Default: UE::MTF::All (process-agnostic).
 	 *  Override with a specific subset to restrict. Framework intersects with the running
 	 *  process's contexts at dispatch; empty intersection skips with context-mismatch. */

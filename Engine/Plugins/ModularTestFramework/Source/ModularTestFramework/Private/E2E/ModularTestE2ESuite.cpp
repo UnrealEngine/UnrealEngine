@@ -242,6 +242,12 @@ EMTFTestContext UE2EModularTestSuite::GetSupportedContexts_Implementation() cons
 	return EMTFTestContext::Editor;
 }
 
+bool UE2EModularTestSuite::ShouldFailOnIgnoreListedErrors_Implementation() const
+{
+	// E2E suites boot real game content whose ambient Error spew is not the test's failure; ensures/checks still fail.
+	return false;
+}
+
 float UE2EModularTestSuite::GetPhaseTimeout_Implementation() const
 {
 	// Suite phase (setup / teardown) has to cover backend init in the worst case; pull from the same setting that bounds init so they stay in sync.
