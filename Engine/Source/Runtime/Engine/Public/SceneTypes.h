@@ -167,7 +167,7 @@ enum EMaterialProperty : int
 	MP_ShadingModel UMETA(Hidden),
 	MP_FrontMaterial UMETA(DisplayName = "Front Material"),
 	MP_SurfaceThickness UMETA(Hidden),
-	MP_Displacement UMETA(Hidden),
+	MP_Displacement UMETA(DisplayName = "Displacement"),
 
 	//^^^ New material properties go above here ^^^^
 	MP_MaterialAttributes,

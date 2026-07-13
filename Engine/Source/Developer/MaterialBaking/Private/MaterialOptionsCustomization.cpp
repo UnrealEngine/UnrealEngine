@@ -95,6 +95,7 @@ void FPropertyEntryCustomization::UpdateRestrictions(const int32 EntryIndex)
 	}
 
 	PropertyRestriction->AddHiddenValue(GET_ENUMERATOR_NAME_CHECKED(EMaterialProperty, MP_WorldPositionOffset).ToString());
+	PropertyRestriction->AddHiddenValue(GET_ENUMERATOR_NAME_CHECKED(EMaterialProperty, MP_Displacement).ToString());
 }
 
 TSharedRef<IDetailCustomization> FMaterialOptionsCustomization::MakeInstance(int32 InNumLODs)
