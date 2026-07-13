@@ -24,6 +24,14 @@ struct FToolMenuContext;
 class SDepthBar;
 class SEditorViewportGridPanel;
 
+class SEditorViewport;
+
+template <>
+struct TWidgetTypeTraits<SEditorViewport>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SEditorViewport
 	: public SCompoundWidget
 {

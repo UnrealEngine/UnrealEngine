@@ -11,6 +11,14 @@ class FViewportTabContent;
 class FMenuBuilder;
 struct FAssetEditorViewportConstructionArgs;
 
+class SAssetEditorViewport;
+
+template <>
+struct TWidgetTypeTraits<SAssetEditorViewport>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SAssetEditorViewport : public SEditorViewport
 {
 public:
