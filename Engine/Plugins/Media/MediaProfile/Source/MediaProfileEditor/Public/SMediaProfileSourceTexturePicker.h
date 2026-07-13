@@ -19,6 +19,7 @@ public:
 public:
 	SLATE_BEGIN_ARGS(SMediaProfileSourceTexturePicker)
 		: _AllowedClass(nullptr)
+		, _AdditionalContentBeforeMediaButton(false)
 		{ }
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, TexturePropertyHandle)
 		SLATE_ARGUMENT(TSharedPtr<FAssetThumbnailPool>, ThumbnailPool)

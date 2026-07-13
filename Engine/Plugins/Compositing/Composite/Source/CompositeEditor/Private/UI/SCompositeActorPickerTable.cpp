@@ -311,7 +311,7 @@ class SCompositeActorListItemRow : public SMultiColumnTableRow<SCompositeActorPi
 	using FOnGenerateColumnWidget = SCompositeActorPickerTable::FOnGenerateColumnWidget;
 
 public:
-	SLATE_BEGIN_ARGS(SCompositeActorListItemRow) { }
+	SLATE_BEGIN_ARGS(SCompositeActorListItemRow) : _SpawnableBindings(nullptr) { }
 		SLATE_EVENT(FOnGenerateColumnWidget, OnGenerateColumnWidget)
 		SLATE_ARGUMENT(const FCompositeSpawnableBindings*, SpawnableBindings)
 		SLATE_ARGUMENT(TWeakObjectPtr<UObject>, BindingsOwner)
