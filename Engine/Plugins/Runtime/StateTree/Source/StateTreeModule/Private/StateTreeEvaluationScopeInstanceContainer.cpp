@@ -2,6 +2,7 @@
 
 #include "StateTreeEvaluationScopeInstanceContainer.h"
 
+#include "StateTreeInstanceDataHelpers.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include <type_traits>
@@ -98,7 +99,7 @@ void FEvaluationScopeInstanceContainer::Add(FStateTreeDataHandle DataHandle, FCo
 		FStateTreeInstanceObjectWrapper NewWrapperInstance;
 		if (Wrapper.InstanceObject)
 		{
-			NewWrapperInstance.InstanceObject = ::DuplicateObject(Wrapper.InstanceObject, GetTransientPackage());
+			NewWrapperInstance.InstanceObject = Private::DuplicateNodeInstance(Wrapper.InstanceObject, GetTransientPackage());
 		}
 		Struct->CopyScriptStruct(MemoryForNewItem, &NewWrapperInstance, ArrayDim);
 	}

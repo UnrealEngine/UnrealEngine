@@ -30,6 +30,9 @@ namespace UE::StateTree::InstanceData::Private
 	/** Returns number of bytes allocated for the array  */
 	[[nodiscard]] int32 GetAllocatedMemory(const FInstancedStructContainer& InstanceStructs);
 
+	/** Duplicates a node instance, skipping PostLoad when required for off-game-thread ticking. */
+	[[nodiscard]] TNotNull<UObject*> DuplicateNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner);
+
 	/** Duplicates object, and tries to covert old BP classes (REINST_*) to their newer version. */
 	[[nodiscard]] TNotNull<UObject*> CopyNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner, bool bDuplicate);
 

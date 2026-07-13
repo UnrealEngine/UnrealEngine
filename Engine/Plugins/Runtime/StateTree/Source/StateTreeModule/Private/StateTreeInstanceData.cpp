@@ -12,6 +12,7 @@
 #include "Serialization/CustomVersion.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "StateTreeDelegate.h"
+#include "Async/Async.h"
 #include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeInstanceData)
@@ -21,6 +22,15 @@ FCustomVersionRegistration GRegisterStateTreeInstanceStorageCustomVersion(FState
 
 namespace UE::StateTree::InstanceData::Private
 {
+	// PostLoad is only allowed on the game thread.
+	// When ticking from a worker thread (e.g. FSimulationExecution), UObject duplication via StaticDuplicateObjectEx must skip PostLoad to avoid threading issues.
+	// Each duplicated class is expected to be fully usable after duplication without requiring a PostLoad call.
+	// Disable this CVar to diagnose whether skipping PostLoad is masking a real problem (the execution will crash, but it helps narrow down which class is at fault).
+	static TAutoConsoleVariable<bool> CVarStateTreeSkipPostLoadOnNonGameThread(
+		TEXT("StateTree.SkipPostLoadOnNonGameThread"),
+		true,
+		TEXT("Skip PostLoad on duplicated UObjects when FStateTreeInstanceData is copied off the game thread. Required when the State Tree is ticked from a worker thread (e.g. editor simulation)."));
+
 	bool AreAllInstancesValid(const FInstancedStructContainer& InstanceStructs)
 	{
 		for (FConstStructView Instance : InstanceStructs)
@@ -56,6 +66,81 @@ namespace UE::StateTree::InstanceData::Private
 		return Size;
 	}
 
+	TNotNull<UObject*> DuplicateNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner)
+	{
+		const bool bSkipPostLoad = CVarStateTreeSkipPostLoadOnNonGameThread.GetValueOnAnyThread() && !IsInGameThread();
+		if (bSkipPostLoad)
+		{
+			// Source objects must not need PostLoad before duplication; incomplete data would be copied into the duplicate.
+			checkf(!Instance->HasAnyFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects),
+				TEXT("Instance UObject '%s' of class '%s' requires PostLoad before duplication. Data may be incomplete."),
+				*GetNameSafe(Instance), *GetNameSafe(Instance->GetClass()));
+			checkf(!InOwner->HasAnyFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects),
+				TEXT("Owner UObject '%s' of class '%s' requires PostLoad. Duplicating into an incompletely-loaded outer may produce a malformed object hierarchy."),
+				*GetNameSafe(InOwner), *GetNameSafe(InOwner->GetClass()));
+
+			FObjectDuplicationParameters Parameters = FObjectDuplicationParameters(&(*Instance), &(*InOwner));
+			Parameters.bSkipPostLoad = true;
+			Parameters.ApplyFlags = RF_Transient;
+			// Remove loading and transacted flag as those object should only be created for runtime and should already be loaded in memory.
+			Parameters.FlagMask &= ~(RF_WasLoaded | RF_LoadCompleted | RF_Transactional);
+
+			TMap<UObject*, UObject*> CreatedObjects;
+			Parameters.CreatedObjects = &CreatedObjects;
+
+			UObject* Result = nullptr;
+			{
+				FGCScopeGuard Scope;
+				Result = ::StaticDuplicateObjectEx(Parameters);
+			}
+
+			// Objects must not need PostLoad after duplication.
+			// We could do a PostLoad in the AsyncTask below but this function would need to be an async function.
+			TSet<UObject*> AsyncObjects;
+			for (const TPair<UObject*, UObject*>& Pair : CreatedObjects)
+			{
+				if (Pair.Value == nullptr)
+				{
+					continue;
+				}
+
+				ensureAlwaysMsgf(!Pair.Value->HasAnyFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects),
+					TEXT("Duplicated UObject '%s' of class '%s' requires PostLoad but was created off the game thread. The class must not require PostLoad after duplication."),
+					*GetNameSafe(Pair.Value), *GetNameSafe(Pair.Value->GetClass()));
+
+				AsyncObjects.Add(Pair.Value);
+			}
+
+			// The GC won't track these objects until the Async flag is cleared.
+			if (AsyncObjects.Num() > 0)
+			{
+				AsyncTask(ENamedThreads::GameThread, [AsyncObjects = MoveTemp(AsyncObjects)]()
+				{
+					for (UObject* AsyncObject : AsyncObjects)
+					{
+						if (ensure(AsyncObject) && AsyncObject->HasAnyInternalFlags(EInternalObjectFlags::Async))
+						{
+							AsyncObject->ClearInternalFlags(EInternalObjectFlags::Async);
+							ForEachObjectWithOuter(AsyncObject, [&AsyncObjects](UObject* SubObject)
+							{
+								if (!AsyncObjects.Contains(SubObject))
+								{
+									SubObject->ClearInternalFlags(EInternalObjectFlags::Async);
+								}
+							}, EGetObjectsFlags::IncludeNestedObjects);
+						}
+					}
+				});
+			}
+
+			return Result;
+		}
+		else
+		{
+			return ::DuplicateObject(&(*Instance), &(*InOwner));
+		}
+	}
+
 	TNotNull<UObject*> CopyNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner, bool bDuplicate)
 	{
 		const UClass* InstanceClass = Instance->GetClass();
@@ -84,7 +169,7 @@ namespace UE::StateTree::InstanceData::Private
 
 		if (bDuplicate)
 		{
-			return ::DuplicateObject(&(*Instance), &(*InOwner));
+			return DuplicateNodeInstance(Instance, InOwner);
 		}
 
 		return Instance;
