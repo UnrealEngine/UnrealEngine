@@ -1492,6 +1492,30 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 			}, PackageRefColumns);
 		})));
 
+	// Add a filter for items that are newly added
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"NewlyAdded",
+		LOCTEXT("NewlyAddedFilterName", "Newly Added"),
+		LOCTEXT("NewlyAddedFilterTooltip", "Only show items that are newly added."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsAdded = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsAdded = SccState->Modification == ESCCModification::Added;
+					}
+				}
+				Result.Add(Row, bIsAdded);
+			}, PackageRefColumns);
+		})));
+
 	// Add a filter for items that have merged changes
 	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
 		"IsMerged",
