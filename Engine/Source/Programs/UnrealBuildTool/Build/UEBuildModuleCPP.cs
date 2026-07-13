@@ -244,12 +244,9 @@ namespace UnrealBuildTool
 			{
 				foreach (string CircularlyReferencedModuleName in Rules.CircularlyReferencedDependentModules)
 				{
-					if (CircularlyReferencedModuleName != "BlueprintContext")
-					{
-						logger.LogWarning(
-							"Found reference between '{Source}' and '{Target}'. Support for circular references is being phased out; please do not introduce new ones.",
-							Name, CircularlyReferencedModuleName);
-					}
+					logger.LogWarning(
+						"Found reference between '{Source}' and '{Target}'. Support for circular references is being phased out; please do not introduce new ones.",
+						Name, CircularlyReferencedModuleName);
 				}
 			}
 
