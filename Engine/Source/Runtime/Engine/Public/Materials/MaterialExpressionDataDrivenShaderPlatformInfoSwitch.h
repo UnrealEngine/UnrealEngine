@@ -32,7 +32,7 @@ struct FDataDrivenShaderPlatformInfoInput
 		TEnumAsByte<EDataDrivenShaderPlatformInfoCondition> PropertyCondition = EDataDrivenShaderPlatformInfoCondition::COND_True;
 };
 
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionDataDrivenShaderPlatformInfoSwitch : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -63,6 +63,7 @@ class UMaterialExpressionDataDrivenShaderPlatformInfoSwitch : public UMaterialEx
 
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override;

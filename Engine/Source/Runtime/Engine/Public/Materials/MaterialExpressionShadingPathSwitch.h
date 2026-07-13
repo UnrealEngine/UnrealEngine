@@ -13,7 +13,7 @@
 
 enum EShaderPlatform : uint16;
 
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionShadingPathSwitch : public UMaterialExpression
 {
 	GENERATED_BODY()
@@ -30,6 +30,7 @@ public:
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 

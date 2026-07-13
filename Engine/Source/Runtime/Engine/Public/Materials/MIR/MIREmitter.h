@@ -373,8 +373,8 @@ public:
 
 	// Retrieves the value from the given input, if present. A null reference otherwise.
 	// Note: it does not report an error if the value is missing.
-	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
-	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
+	// If the expression opts into on-demand input resolution (see UMaterialExpression::GetBuildParams)
+	// and the dependency hasn't been built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
 	// It is safe to pass returned value to other Emitter functions as argument even if null.
 	// For instance, the following is safe and idiomatic
 	//     
@@ -506,14 +506,14 @@ public:
 
 	// Retrieves the value from the subgraph expression's input pin at the given index, if present.
 	// A null reference otherwise. Does not report an error if the value is missing.
-	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
-	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
+	// If the expression opts into on-demand input resolution (see UMaterialExpression::GetBuildParams)
+	// and the dependency hasn't been built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
 	UE_API FValueRef TrySubgraphInput(int32 InputIndex);
 
 	// Retrieves the value from the subgraph expression's input pin at the given index.
 	// If the value is missing, it reports an error and returns poison.
-	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
-	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
+	// If the expression opts into on-demand input resolution (see UMaterialExpression::GetBuildParams)
+	// and the dependency hasn't been built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
 	UE_API FValueRef SubgraphInput(int32 InputIndex);
 
 	// Returns the expression that declared the current subgraph scope, or null if at root level.
@@ -1129,7 +1129,7 @@ private:
 	// Current emitter state for the expression being built.
 	EState State = EState::None;
 
-	// Whether the current expression opts into on-demand input resolution via MIR_OnDemandInputRequest metadata.
+	// Whether the current expression opts into on-demand input resolution via UMaterialExpression::GetBuildParams.
 	bool bExpressionRequestsInputsOnDemand = false;
 
 	// Bit set per MaterialAttributes aggregate slot that received a non-null custom-output assignment in any Aggregate() call.

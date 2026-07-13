@@ -285,6 +285,24 @@ class UMaterialExpression : public UObject
 
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
 
+	/** Parameters that control how the MIR builder drives this expression's Build(). */
+	struct FBuildParams
+	{
+		/**
+		 * When true, the MIR builder does not pre-build the expression's inputs before calling Build().
+		 * The expression instead requests only the inputs it actually needs on demand from within Build(),
+		 * deferring via UE_MIR_CHECKPOINT until they are ready. Expressions that conditionally consume their
+		 * inputs (switches, function calls) set this to avoid building inputs that would go unused.
+		 */
+		bool bOnDemandInputRequest = false;
+
+		/** Opt this expression into on-demand input resolution. */
+		FBuildParams& EnableOnDemandInputRequest() { bOnDemandInputRequest = true; return *this; }
+	};
+
+	/** Returns the parameters that control how the MIR builder builds this expression. */
+	ENGINE_API virtual FBuildParams GetBuildParams() const;
+
 	/**
 	 * Builds this expression's material IR.
 	 * 

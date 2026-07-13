@@ -355,8 +355,10 @@ static void BuildMaterialExpressionExternalCodeBase(MIR::FEmitter& Em, UMaterial
 	}
 }
 
-
-static FName NAME_CameraVector("CameraVector");
+UMaterialExpression::FBuildParams UMaterialExpression::GetBuildParams() const
+{
+	return {};
+}
 
 void UMaterialExpression::Build(MIR::FEmitter& Em)
 {

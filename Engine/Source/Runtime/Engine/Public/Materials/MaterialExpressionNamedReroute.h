@@ -93,7 +93,7 @@ private:
 	void MakeNameUnique();
 };
 
-UCLASS(collapsecategories, hidecategories=Object, DisplayName = "Named Reroute Usage", MinimalAPI, meta=(MIR_OnDemandInputRequest))
+UCLASS(collapsecategories, hidecategories=Object, DisplayName = "Named Reroute Usage", MinimalAPI)
 class UMaterialExpressionNamedRerouteUsage : public UMaterialExpressionNamedRerouteBase
 {
 	GENERATED_BODY()
@@ -113,6 +113,7 @@ public:
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual int32 CompilePreview(FMaterialCompiler* Compiler, int32 OutputIndex) override;
 

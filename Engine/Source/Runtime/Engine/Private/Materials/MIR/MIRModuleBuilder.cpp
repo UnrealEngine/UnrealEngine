@@ -425,8 +425,6 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Builds one expression from the top of the stack, or defers if its dependencies aren't ready.
 	void BuildTopMaterialExpression()
 	{
-		static const FName OnDemandInputRequestName(TEXT("MIR_OnDemandInputRequest"));
-
 		const auto& Top = ExpressionStack.Last();
 		Emitter.Expression = Top.Key;
 		CurrentContext = Top.Value;
@@ -451,9 +449,9 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		// Set the current expression to the emitter
 		Emitter.State = MIR::FEmitter::EState::None;
-		Emitter.bExpressionRequestsInputsOnDemand = Emitter.Expression->GetClass()->HasMetaData(OnDemandInputRequestName);
+		Emitter.bExpressionRequestsInputsOnDemand = Emitter.Expression->GetBuildParams().bOnDemandInputRequest;
 
-		// Auto-request all inputs unless the expression opts out via MIR_OnDemandInputRequest meta flag.
+		// Auto-request all inputs unless the expression opts into on-demand input resolution.
 		if (!Emitter.bExpressionRequestsInputsOnDemand)
 		{
 			for (FExpressionInputIterator It { Emitter.Expression }; It; ++It)

@@ -10,7 +10,7 @@
 #include "MaterialExpressionVirtualTextureFeatureSwitch.generated.h"
 
 /** Material output expression to switch logic according to whether virtual texturing is supported on this project, platform and feature level. */
-UCLASS(collapsecategories, hidecategories = Object, meta=(MIR_OnDemandInputRequest))
+UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionVirtualTextureFeatureSwitch : public UMaterialExpression
 {
 	GENERATED_BODY()
@@ -28,6 +28,7 @@ public:
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override { return MCT_Unknown; }
