@@ -249,29 +249,29 @@ void CocFlattenMainCS(
 			TileSample.BgdMaxCoc = WaveActiveMax(TileSample.BgdMaxCoc);
 			TileSample.BgdMinIntersectableCoc = WaveActiveMin(TileSample.BgdMinIntersectableCoc);
 
-			if (WaveGetLaneCount() == DEFAULT_GROUP_BORDER_SIZE * DEFAULT_GROUP_BORDER_SIZE)
-			{
-				// NOP: because no need to gather the result of all waves of the group, because there is
-				// only one wave per group.
-			}
-			else if (WaveIsFirstLane())
+			BRANCH
+			if (WaveGetLaneCount() != DEFAULT_GROUP_BORDER_SIZE * DEFAULT_GROUP_BORDER_SIZE)
 		#endif
-		
+
 		// Atomic LDS reduce by reinterpret casting float as uint.
 		{
-			const uint RangeId = 0;
+		#if CONFIG_FLATTEN_METHOD == FLATTEN_METHOD_WAVE_MINMAX
+			BRANCH
+			if (WaveIsFirstLane())
+		#endif
+			{
+				uint Unused;
 
-			uint Unused;
-			
-			// Foreground CoCRadius <= 0.0.
-			InterlockedMax(SharedForegroundMinCocRadius, asuint(TileSample.FgdMinCoc), Unused);
-			InterlockedMin(SharedForegroundMaxCocRadius, asuint(TileSample.FgdMaxCoc), Unused);
+				// Foreground CoCRadius <= 0.0.
+				InterlockedMax(SharedForegroundMinCocRadius, asuint(TileSample.FgdMinCoc), Unused);
+				InterlockedMin(SharedForegroundMaxCocRadius, asuint(TileSample.FgdMaxCoc), Unused);
 
-			// Background CoCRadius >= 0.0.
-			InterlockedMin(SharedBackgroundMinCocRadius, asuint(TileSample.BgdMinCoc), Unused);
-			InterlockedMax(SharedBackgroundMaxCocRadius, asuint(TileSample.BgdMaxCoc), Unused);
-			InterlockedMin(SharedBackgroundMinIntersectableCocRadius, asuint(TileSample.BgdMinIntersectableCoc), Unused);
-			
+				// Background CoCRadius >= 0.0.
+				InterlockedMin(SharedBackgroundMinCocRadius, asuint(TileSample.BgdMinCoc), Unused);
+				InterlockedMax(SharedBackgroundMaxCocRadius, asuint(TileSample.BgdMaxCoc), Unused);
+				InterlockedMin(SharedBackgroundMinIntersectableCocRadius, asuint(TileSample.BgdMinIntersectableCoc), Unused);
+			}
+
 			GroupMemoryBarrierWithGroupSync();
 		}
 
