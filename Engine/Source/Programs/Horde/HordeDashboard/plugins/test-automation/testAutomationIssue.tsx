@@ -41,11 +41,26 @@ const issueStyles = {
         backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
         padding: '2px 5px',
         borderRadius: 3,
+        selectors: {
+            '.text' : { display: 'none' },
+            '&:hover .text' : { display: 'inline-block' }
+        }
+    },
+    linkTagSmallBottom: {
+        borderBottom: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
+        padding: '2px 5px',
+        borderRadius: 3
     },
     phaseTag: {
         backgroundColor: "#67676748",
         padding: '3px 5px',
         borderRadius: 5
+    },
+    selectGutter: {
+        paddingLeft: 2,
+        borderRadius: '4px 0px 0px 4px',
+        borderLeft: `8px solid ${dashboard.darktheme ? '#ffffff44' : '#0000004c'}`
     }
 }
 
@@ -177,20 +192,20 @@ class TestIssueContext {
         if (!phaseIds.size || !this.phases) return [];
 
         const fingerprints = new Set(issue.errorFingerprints);
-        const streamId = this._dataHandler.stream;
 
-        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(Array.from(phaseIds), streamId);
+        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(Array.from(phaseIds));
 
         const testDataIds = new Set<string>();
-        outcomes.forEach(chains => {
-            chains.forEach(chain => {
-                    const entry = chain.chain.find(e => e.isCurrent) ?? chain.chain.find(e => e.streamId === streamId);
+        outcomes.forEach(phaseMeta => {
+            phaseMeta.forEach(phase => {
+                phase.chain.forEach(entry => {
                     if (!entry?.errorFingerprint || !fingerprints.has(entry.errorFingerprint)) return;
                     const testDataId = entry.testDataId
-                        ?? this.testStatus.sessions.get(chain.meta)?.history.find(s => s.commitId === entry.commitId)?.testDataId;
+                        ?? this.testStatus.sessions.get(phase.meta)?.history.find(s => s.commitId === entry.commitId)?.testDataId;
                     if (testDataId) {
                         testDataIds.add(testDataId);
                     }
+                });
             });
         });
 
@@ -321,13 +336,14 @@ class TestIssueContext {
     }
 
     getAllProjectsWithResult() {
+        const streams = this.getAllStreamsWithResult();
         const projects = new Set(
-            this.getAllStreamsWithResult()
+            streams
                 .map(s => projectStore.projectByStreamId(s))
                 .filter(p => !!p)
         );
         const asArray = Array.from(projects);
-        this._projectStreamColors.setDomain(asArray.map(p => p.name))
+        this._projectStreamColors.setDomain(asArray.map(p => p.name).concat(streams.map(s => projectStore.streamById(s)?.name ?? s)));
         return asArray;
     }
 
@@ -498,8 +514,8 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
         state.message = undefined;
         state.type = undefined;
 
-        if (items.length < 2) {
-            state.message = "Not enough issues selected";
+        if (items.length < 1) {
+            state.message = "No issues selected";
             state.type = MessageBarType.warning;
             state.submitting = false;
             setState({ ...state });
@@ -521,7 +537,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
             const newPhaseIds = new Set(items.flatMap(i => i.phases?.map(p => p.phaseId)));
             const diffPhaseIds = newPhaseIds.difference(phaseIds);
 
-            if (newFingerprints.difference(fingerprints).size === 0 && diffPhaseIds.size === 0) {
+            if (items.length > 0 && newFingerprints.difference(fingerprints).size === 0 && diffPhaseIds.size === 0) {
                 state.submitting = false;
                 state.message = `Already part of Test Issue ${target.displayName}`;
                 state.type = MessageBarType.warning;
@@ -606,7 +622,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     className={customClasses.actionBar}
                     styles={{ root: { padding: "10px 8px 10px 8px" } }}
                     iconProps={{ iconName: "Link" }}
-                    disabled={selectionCount < 2 || state.submitting}
+                    disabled={selectionCount < 1 || state.submitting}
                     onClick={() => {
                         onSetFingerprintLink(selection.getSelection())
                             .then((target) => {
@@ -616,7 +632,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                                 }
                             })
                     }}
-                    text={selectionCount < 2? "Link Issues": `Link ${selectionCount} Issues`}
+                    text={selectionCount < 1? "Link Issues": `Link ${selectionCount} Issue(s)`}
                 />
                 <CommandBarButton
                     className={customClasses.actionBar}
@@ -1033,10 +1049,13 @@ const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                 <HoverCard key={`p-${p}`}
                     plainCardProps={DetailsCardProps({streams: streams?.get(p), project: p})}
                     type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
-                    <Stack style={{...issueStyles.linkTagSmall, paddingTop: 4, paddingBottom: 4, borderColor: statusContext.projectStreamColors.get(p)}}>
+                    <Stack style={{...issueStyles.linkTagSmall, paddingTop: 3, paddingBottom: 3, paddingLeft: 1, borderColor: statusContext.projectStreamColors.get(p)}}>
                         <Text style={{fontSize: 11, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'default'}}>
                             {projects.length > 1 && !!p && `${p}: `}
-                            {Array.from(streams?.get(p).values().map(s => s.name) ?? []).join(', ')}
+                                {Array.from(streams?.get(p).values().map(s => s.name) ?? []).map(s => 
+                                        <span key={`s-${s}`} style={{...issueStyles.linkTagSmall, borderColor: statusContext.projectStreamColors.get(s)}}>{s}</span>
+                                    )
+                                }
                         </Text>
                     </Stack>
                 </HoverCard>
@@ -1293,6 +1312,51 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
             </Stack>
 });
 
+const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatus, phases: TestPhaseStatus[], isSelectedStream?: boolean, context: TestIssueContext, onSelectPhase?: (phase: TestPhaseStatus) => void }> = ({streamId, selected, phases, isSelectedStream, context, onSelectPhase}) => {
+    const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(phases.map(p => p.testMetadata).filter(m => !!m)), [phases]);
+    const isSamePlatform = useMemo(() => !!commonKeys?.includes('Platform'), [commonKeys]);
+    const byStreamId = useMemo(() => phases.reduce((map, phase) => {
+        const streamId = phase.testSession?.streamId;
+        if (!streamId) return map;
+        const list = map.get(streamId) ?? [];
+        list.push(phase);
+        map.set(streamId, list);
+        return map;
+    }, new Map<string, TestPhaseStatus[]>()), [phases]);
+
+    const theme = getHordeTheme();
+    const streamName = projectStore.streamById(streamId)?.name ?? streamId;
+
+    if (!streamId) return null;
+
+    return <Stack horizontal verticalAlign="center" style={isSelectedStream? issueStyles.selectGutter : {}} tokens={{childrenGap: 8}}>
+            <Stack style={{...issueStyles.linkTagSmall, marginTop: 2, marginBottom: 2, paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(projectStore.streamById(streamId)?.project?.name ?? "")}}>
+                <Text style={{fontSize: 12, userSelect: 'none', color: isSelectedStream? theme.palette.neutralDark : theme.palette.neutralTertiary}}>
+                    {projectStore.projectByStreamId(streamId)?.name ?? ""}
+                    {<span style={{...issueStyles.linkTagSmall, marginLeft: 6, padding: 0, paddingLeft: 3, paddingRight: 3, fontSize:11, borderColor: context.projectStreamColors.get(streamName)}}>{streamName}</span>}
+                </Text>
+            </Stack>
+            {
+                (byStreamId.get(streamId) ?? []).map((phase, index) => {
+                    const isSelected = selected === phase;
+                    const color = isSelected? "#035ca1" : (dashboard.darktheme? "#6d6d6d":"#cfcfcf");
+                    const meta = phase.testMetadata!;
+                    const metaValues = meta.getValuesExcept(commonKeys);
+                    const metaValue = !isSamePlatform ?
+                            [meta.getValue('Platform'), metaValues.at(-1) !== meta.getValue('Platform')? metaValues.at(-1) : undefined].filter(m => !!m).join(' / ')
+                            : metaValues.at(0) || meta.getValues().at(-1);
+                    return <Stack key={`m-${index}-${phase.testMetadata!.id}`}
+                            onClick={() => onSelectPhase?.(phase)}
+                            title={metaValues.join(' / ')}
+                            styles={{root: !isSelected? { selectors: { ':hover': { filter: dashboard.darktheme? 'brightness(1.8)' : 'brightness(0.3)' } } } : {}}}
+                            style={{...issueStyles.linkTagSmallBottom, cursor: 'pointer', borderLeftColor: color, backgroundColor: isSelected? color: issueStyles.linkTagSmall.backgroundColor}}
+                            ><Text style={{whiteSpace: 'nowrap', fontSize: 12, color: isSelected? 'white' : theme.palette.neutralTertiary}}>{metaValue}</Text></Stack>
+                })
+            }
+            <Stack grow></Stack>
+        </Stack>
+}
+
 const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, context: TestIssueContext, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = ({phases, issue, context, expanded, onClick, onFork}) => {
     const [eventExpanded, setEventExpanded] = useState<boolean>(!!expanded);
     const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.at(0)!);
@@ -1304,12 +1368,19 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
         } : undefined
     ), [selectedMeta]);
 
+    const plainCardProps: IPlainCardProps = {
+        onRenderPlainCard: () => streams.length > 1? (
+        <Stack tokens={{childrenGap: 3}} style={{padding: 6, paddingLeft: 15}}>
+            {streams.map(stream => (
+                <StreamPhaseSelector key={`s-${stream}`} streamId={stream} selected={selectedMeta} phases={phases} isSelectedStream={selectedMeta.testSession?.streamId === stream} context={context} onSelectPhase={(phase) => setSelectedMeta(phase)}/>
+            ))}
+        </Stack>
+        ) : null,
+    };
     const metas = useMemo(() => phases.map(p => p.testMetadata!), [phases]);
-    const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(phases.map(p => p.testMetadata).filter(m => !!m)), [phases]);
-    const isSamePlatform = useMemo(() => !!commonKeys?.includes('Platform'), [commonKeys]);
     const metaValues = useMemo(() => Array.from(new Set(metas.map(m =>  m.getValue('Platform') || m.getValues().at(0)))), [metas]);
     const fingerprints = useMemo(() => Array.from(new Set(phases.map(p => p.errorFingerprint!))), [phases]);
-
+    const streams = useMemo(() => Array.from(new Set(phases.map(p => p.testSession?.streamId))).filter(s => !!s) as string[], [phases]);
     const customClasses = getCustomClasses();
     const theme = getHordeTheme();
     const iconColor = getPhaseOutcomeColor(selectedMeta.outcome);
@@ -1328,79 +1399,69 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 <Text
                     style={{maxWidth: 'calc(100vw - 500px)', fontSize: 12, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
                     title={selectedMeta.name}>{selectedMeta.name}</Text>
-                {!!metaValues &&
-                    <Stack horizontal grow horizontalAlign="end" style={{ overflow: 'hidden' }}><Text
-                        style={{ userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 200 }}
-                        title={metaValues.join(', ')}>{metaValues.join(', ')}</Text></Stack>
-                }
+                    <Stack horizontal grow horizontalAlign="end" style={{ overflow: 'hidden' }} tokens={{childrenGap: 3}}>
+                        {streams.length > 1 &&
+                            streams.map(streamId => {
+                                const streamName = projectStore.streamById(streamId)?.name ?? streamId;
+                                return <Stack key={`s-${streamId}`} className={mergeStyles(issueStyles.linkTagSmall)}
+                                        style={{paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(streamName)}}>
+                                            <span style={{fontSize: 11, whiteSpace: 'nowrap'}} className="text">{projectStore.streamById(streamId)?.fullname ?? streamId}</span>
+                                    </Stack>
+                            })
+                        }
+                        {!!metaValues &&
+                            <Text style={{ userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 200 }}
+                                title={metaValues.join(', ')}>{metaValues.join(', ')}</Text>
+                        }
+                    </Stack>
             </Stack>
             {eventExpanded && 
-                <Stack style={{maxHeight: 338, paddingTop: 10, paddingLeft: 10, paddingRight: 10}}>
-                    <Stack horizontal tokens={{childrenGap: 6}}>
-                        <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
-                            {!!selectedMeta.testSession &&
-                                <Stack style={{...issueStyles.linkTagSmall, marginTop: 2, marginBottom: 2, paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(projectStore.streamById(selectedMeta.testSession.streamId)?.project?.name ?? "")}}>
-                                    <Text style={{fontSize: 12, fontWeight: 600}}>
-                                        {projectStore.streamById(selectedMeta.testSession.streamId)?.fullname ?? selectedMeta.testSession.streamId}
-                                    </Text>
+                <Stack style={{maxHeight: 338, paddingTop: 5, paddingLeft: 10, paddingRight: 10}}>
+                    <Stack style={{paddingBottom: 10}}>
+                        <HoverCard plainCardProps={plainCardProps} type={HoverCardType.plain}>
+                            <StreamPhaseSelector streamId={selectedMeta.testSession?.streamId} selected={selectedMeta} phases={phases} isSelectedStream context={context} onSelectPhase={(phase) => setSelectedMeta(phase)}/>
+                        </HoverCard>
+                    </Stack>
+                    <Stack style={{marginLeft: 8}}>
+                        <Stack horizontal tokens={{childrenGap: 6}}>
+                            <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
+                                <ChangeButton job={jobContext?.job} />
+                                {!!jobContext &&
+                                    <CommandBarButton
+                                        className={customClasses.actionBar}
+                                        styles={{ root: { padding: "2px 6px 2px 6px" } }}
+                                        iconProps={{ iconName: "Assign" }}
+                                        onClick={() => { open(`/job/${jobContext.job?.id}?step=${jobContext.step?.id}`, "_blank") }}
+                                        text="View Job"
+                                    />
+                                }
+                                {!!onClick &&
+                                    <CommandBarButton
+                                        className={customClasses.actionBar}
+                                        styles={{ root: { padding: "2px 6px 2px 6px" } }}
+                                        iconProps={{ iconName: "Timeline" }}
+                                        onClick={() => { onClick(selectedMeta) }}
+                                        text="History"
+                                    />
+                                }
+                                {!!onFork &&
+                                    <CommandBarButton
+                                        className={customClasses.actionBar}
+                                        styles={{ root: { padding: "2px 6px 2px 6px" } }}
+                                        iconProps={{ iconName: "BranchFork" }}
+                                        onClick={() => { onFork(selectedMeta) }}
+                                        text="Fork Issue"
+                                    />
+                                }
+                                <Stack style={{...issueStyles.linkTagSmall}} title="Fingerprint">
+                                    <Text style={{fontSize: 9, fontWeight: 600, color: theme.palette.neutralTertiary, cursor: 'default', whiteSpace: 'nowrap', paddingTop: 1}}>!{selectedMeta.errorFingerprint!}</Text>
                                 </Stack>
-                            }
-                            <ChangeButton job={jobContext?.job} />
-                            {!!jobContext &&
-                                <CommandBarButton
-                                    className={customClasses.actionBar}
-                                    styles={{ root: { padding: "2px 6px 2px 6px" } }}
-                                    iconProps={{ iconName: "Assign" }}
-                                    onClick={() => { open(`/job/${jobContext.job?.id}?step=${jobContext.step?.id}`, "_blank") }}
-                                    text="View Job"
-                                />
-                            }
-                            {!!onClick &&
-                                <CommandBarButton
-                                    className={customClasses.actionBar}
-                                    styles={{ root: { padding: "2px 6px 2px 6px" } }}
-                                    iconProps={{ iconName: "Timeline" }}
-                                    onClick={() => { onClick(selectedMeta) }}
-                                    text="History"
-                                />
-                            }
-                            {!!onFork &&
-                                <CommandBarButton
-                                    className={customClasses.actionBar}
-                                    styles={{ root: { padding: "2px 6px 2px 6px" } }}
-                                    iconProps={{ iconName: "BranchFork" }}
-                                    onClick={() => { onFork(selectedMeta) }}
-                                    text="Fork Issue"
-                                />
-                            }
-                            <Stack style={{...issueStyles.linkTagSmall}} title="Fingerprint">
-                                <Text style={{fontSize: 9, fontWeight: 600, color: theme.palette.neutralTertiary, cursor: 'default', whiteSpace: 'nowrap', paddingTop: 1}}>!{selectedMeta.errorFingerprint!}</Text>
+                            </Stack>
+                            <Stack horizontal horizontalAlign="end" tokens={{childrenGap: 6}} style={{overflow: 'hidden'}} grow>
                             </Stack>
                         </Stack>
-                        <Stack horizontal horizontalAlign="end" tokens={{childrenGap: 6}} style={{overflow: 'hidden'}} grow>
-                            {phases.slice(0, 8).map(phase => {
-                                const isSelected = selectedMeta === phase;
-                                const color = isSelected? "#035ca1" : (dashboard.darktheme? "#ffffff4d":"#0000004d")
-                                const meta = phase.testMetadata!;
-                                const metaValues = meta.getValuesExcept(commonKeys);
-                                const metaValue = !isSamePlatform ?
-                                        [meta.getValue('Platform'), metaValues.at(-1) !== meta.getValue('Platform')? metaValues.at(-1) : undefined].filter(m => !!m).join(' / ')
-                                        : metaValues.at(0) || meta.getValues().at(-1);
-                                return <Stack key={`m-${phase.testMetadata!.id}`}
-                                        onClick={() => setSelectedMeta(phase)}
-                                        title={metaValues.join(' / ')}
-                                        styles={{root: { selectors: { ':hover': { filter: 'brightness(1.8)' } } }}}
-                                        style={{padding: '2px 8px', backgroundColor: color, borderRadius: '5px 5px 0 0', cursor: 'pointer'}}
-                                        ><Text style={{whiteSpace: 'nowrap', fontSize: 12, color: isSelected? 'white' : undefined}}>{metaValue}</Text></Stack>
-                                })}
-                            {phases.length > 8 &&
-                                <Stack
-                                title={`${phases.slice(8).length} more environments`}
-                                style={{padding: '2px 8px', backgroundColor: dashboard.darktheme? "#ffffff4d":"#0000004d", borderRadius: '5px 5px 0 0', cursor: 'default'}}>
-                                    <Text>...</Text></Stack>}
-                        </Stack>
+                        <PhaseEventsPane phase={selectedMeta} onEventsLoaded={() => { }}/>
                     </Stack>
-                    <PhaseEventsPane phase={selectedMeta} onEventsLoaded={() => { }}/>
                 </Stack>
             }
         </Stack>
@@ -1677,8 +1738,8 @@ const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: Tes
         }
     }, [issue, issue.updated, onDismiss]);
 
-    return <Stack tokens={{childrenGap: 2}} style={{backgroundColor: dashboard.darktheme ? "#0000002d" : "#00000012", height: '100%', padding: 4, borderRadius: 5, borderTop: `2px solid ${borderColor}`}}>
-                <Stack horizontal>
+    return <Stack tokens={{childrenGap: 2}} style={{backgroundColor: dashboard.darktheme ? "#0000002d" : "#00000012", height: '100%', borderRadius: 5, borderTop: `2px solid ${borderColor}`}}>
+                <Stack horizontal style={{backgroundColor: dashboard.darktheme? "#ffffff1b" : "#0000002d", padding: 4}}>
                     <Stack grow={1}><TestIssueDetails issue={issue} statusContext={statusContext} onIssueChange={onIssueChange} /></Stack>
                     <Stack grow={0}>
                         <FontIcon
@@ -1688,7 +1749,7 @@ const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: Tes
                             onClick={onDismiss}/>
                     </Stack>
                 </Stack>
-                <Stack style={{marginTop: 2, overflow: 'hidden'}}>
+                <Stack style={{overflow: 'hidden', padding: 4}}>
                     <TestIssuePhaseResults issue={issue} statusContext={statusContext} key={`i=${issue.key}`}/>
                 </Stack>
             </Stack>
