@@ -9347,13 +9347,7 @@ ERHIFeatureLevel::Type UMaterialExpressionFeatureLevelSwitch::GetFeatureLevelToC
 
 int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
-	if (GetMaterialSimulateMobileForLowQuality() &&
-		(Compiler->GetQualityLevel() == EMaterialQualityLevel::Low) &&
-		(FeatureLevelToCompile > ERHIFeatureLevel::ES3_1))
-	{
-		FeatureLevelToCompile = ERHIFeatureLevel::ES3_1;
-	}
+	const ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
 	FExpressionInput& FeatureInput = Inputs[FeatureLevelToCompile];
 
 	if (!Default.GetTracedInput().Expression)
@@ -9980,13 +9974,7 @@ ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToComp
 	}
 	else
 	{
-		if (GetMaterialSimulateMobileForLowQuality() &&
-			(MaterialQualityLevel == EMaterialQualityLevel::Low) &&
-			(FeatureLevel > ERHIFeatureLevel::ES3_1))
-		{
-			ShadingPathToCompile = ERHIShadingPath::Mobile;
-		}
-		else if (IsForwardShadingEnabled(ShaderPlatform))
+		if (IsForwardShadingEnabled(ShaderPlatform))
 		{
 			ShadingPathToCompile = ERHIShadingPath::Forward;
 		}

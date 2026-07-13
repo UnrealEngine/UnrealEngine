@@ -649,38 +649,6 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 				}
 			}
 		}
-		else if (UMaterialExpressionFeatureLevelSwitch* FeatureLevelSwitchNode = Cast<UMaterialExpressionFeatureLevelSwitch>(Expression))
-		{
-			if (GetMaterialSimulateMobileForLowQuality())
-			{
-				const FExpressionInput DefaultInput = FeatureLevelSwitchNode->Default.GetTracedInput();
-				const FExpressionInput& ES31Input = FeatureLevelSwitchNode->Inputs[ERHIFeatureLevel::ES3_1];
-				if (ES31Input.IsConnected())
-				{
-					const FExpressionInput TracedInput = ES31Input.GetTracedInput();
-					if ((TracedInput.Expression != DefaultInput.Expression) || (TracedInput.OutputIndex != DefaultInput.OutputIndex))
-					{
-						QualityLevelsUsed[EMaterialQualityLevel::Low] = true;
-					}
-				}
-			}
-		}
-		else if (UMaterialExpressionShadingPathSwitch* ShadingPathSwitchNode = Cast<UMaterialExpressionShadingPathSwitch>(Expression))
-		{
-			if (GetMaterialSimulateMobileForLowQuality())
-			{
-				const FExpressionInput DefaultInput = ShadingPathSwitchNode->Default.GetTracedInput();
-				const FExpressionInput& MobileInput = ShadingPathSwitchNode->Inputs[ERHIShadingPath::Mobile];
-				if (MobileInput.IsConnected())
-				{
-					const FExpressionInput TracedInput = MobileInput.GetTracedInput();
-					if ((TracedInput.Expression != DefaultInput.Expression) || (TracedInput.OutputIndex != DefaultInput.OutputIndex))
-					{
-						QualityLevelsUsed[EMaterialQualityLevel::Low] = true;
-					}
-				}
-			}
-		}
 		else if (Expression->IsA(UMaterialExpressionRuntimeVirtualTextureOutput::StaticClass()))
 		{
 			bHasRuntimeVirtualTextureOutput = true;

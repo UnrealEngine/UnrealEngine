@@ -2641,12 +2641,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 					break;
 			}
 		}
-
-		if (GetMaterialSimulateMobileForLowQuality())
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("MATMOBSIM"));
-		}
 	}
 
 	{
