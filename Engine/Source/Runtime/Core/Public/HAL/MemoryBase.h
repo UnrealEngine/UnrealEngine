@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformCrt.h"
@@ -93,7 +94,7 @@ public:
 };
 
 /** The global memory allocator's interface. */
-class FMalloc  : 
+class AUTORTFM_OVERRIDE_MAY_DISABLE FMalloc  : 
 	public FUseSystemMallocForNew,
 	public FExec
 {
