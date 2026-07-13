@@ -130,6 +130,9 @@ public:
 	/** Sets the item width */
 	SLATE_API void SetItemWidth(TAttribute<float> Width);
 
+	/** Sets the item alignment */
+	SLATE_API void SetItemAlignment(TAttribute<EListItemAlignment> ItemAlignment);
+
 	/**
 	 * Invoked by the scrollbar when the user scrolls.
 	 *

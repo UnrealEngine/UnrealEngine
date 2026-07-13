@@ -65,6 +65,15 @@ void UTileView::SetEntryWidth(float NewWidth)
 	}
 }
 
+void UTileView::BP_SetTileAlignment(EListItemAlignment NewAlignment)
+{
+	TileAlignment = NewAlignment;
+	if (MyTileView.IsValid())
+	{
+		MyTileView->SetItemAlignment(NewAlignment);
+	}
+}
+
 bool UTileView::IsAligned() const
 {
 	return TileAlignment == EListItemAlignment::LeftAligned

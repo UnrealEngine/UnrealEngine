@@ -1264,6 +1264,11 @@ void STableViewBase::SetItemWidth(TAttribute<float> Width)
 	ItemsPanel->SetItemWidth(Width);
 }
 
+void STableViewBase::SetItemAlignment(TAttribute<EListItemAlignment> ItemAlignment)
+{
+	ItemsPanel->SetItemAlignment(ItemAlignment);
+}
+
 float STableViewBase::GetNumLiveWidgets() const
 {
 	return ItemsPanel->GetChildren()->Num();

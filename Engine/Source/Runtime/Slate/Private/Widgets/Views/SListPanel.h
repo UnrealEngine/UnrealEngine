@@ -125,6 +125,9 @@ public:
 	/** See ItemWidth attribute */
 	SLATE_API void SetItemWidth(TAttribute<float> Width);
 
+	/** See ItemAlignment attribute */
+	SLATE_API void SetItemAlignment(TAttribute<EListItemAlignment> Alignment);
+
 protected:
 
 	/** @return true if this panel should arrange items as tiles placed alongside one another in each line */

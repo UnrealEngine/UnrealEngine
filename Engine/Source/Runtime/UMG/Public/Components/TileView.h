@@ -37,6 +37,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = TileView)
 	float GetEntryWidth() const { return EntryWidth; }
 
+	/** Sets the alignment of tile entries */
+	UFUNCTION(BlueprintCallable, Category = TileView, meta = (DisplayName = "Set Tile Alignment"))
+	UMG_API void BP_SetTileAlignment(EListItemAlignment NewAlignment);
+
 protected:
 	UMG_API virtual TSharedRef<STableViewBase> RebuildListWidget() override;
 	UMG_API virtual FMargin GetDesiredEntryPadding(UObject* Item) const override;

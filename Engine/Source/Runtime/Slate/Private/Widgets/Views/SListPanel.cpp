@@ -356,3 +356,8 @@ void SListPanel::SetItemWidth(TAttribute<float> Width)
 {
 	ItemWidthAttribute.Assign(*this, MoveTemp(Width));
 }
+
+void SListPanel::SetItemAlignment(TAttribute<EListItemAlignment> Alignment)
+{
+	ItemAlignmentAttribute.Assign(*this, MoveTemp(Alignment));
+}
