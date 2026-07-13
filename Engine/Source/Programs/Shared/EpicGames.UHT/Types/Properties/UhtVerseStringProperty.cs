@@ -51,7 +51,7 @@ namespace EpicGames.UHT.Types
 			UhtPropertySettings charTypePropertySettings = new();
 			charTypePropertySettings.Reset(this, 0, PropertyCategory, 0);
 			charTypePropertySettings.SourceName = propertySettings.SourceName;
-			CharTypeProperty = new UhtByteProperty(propertySettings);
+			CharTypeProperty = new UhtByteProperty(charTypePropertySettings);
 			CharTypeProperty.PropertyCaps |= UhtPropertyCaps.SupportsVerse; // needed so we don't generate errors
 		}
 

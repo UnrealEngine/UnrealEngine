@@ -172,7 +172,7 @@ namespace EpicGames.UHT.Types
 				case UhtEngineType.Enum: return "Enum";
 				case UhtEngineType.Function: return "Function";
 				case UhtEngineType.Delegate: return "Delegate";
-				case UhtEngineType.SparseDelegate: return "SparseDelegate";
+				case UhtEngineType.SparseDelegate: return "Sparse delegate";
 				case UhtEngineType.Property: return "Property";
 				default:
 					throw new UhtIceException("Invalid engine extended type");

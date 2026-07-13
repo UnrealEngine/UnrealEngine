@@ -1940,7 +1940,7 @@ namespace EpicGames.UHT.Types
 				throw new UhtException("Property had an outer which was not a UhtObject and no outerFunc was passed");
 			}
 			// Only properties inside UhtStruct have a next property - properties inside other properties do not 
-			if (property.NextProperty is not null)
+			if (property.NextProperty is not null && context.IsLegacy)
 			{
 				builder.Append(".NextProperty = ");
 				if (property.NextProperty.Next.Count > 1)
