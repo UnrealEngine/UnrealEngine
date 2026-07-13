@@ -176,7 +176,7 @@ namespace UE::Tasks
 			{
 				return Pimpl != Other.Pimpl;
 			}
-			
+
 		private:
 			// friends to get access to `Pimpl`
 			friend FTaskBase;
@@ -199,6 +199,12 @@ namespace UE::Tasks
 			template<typename TaskType>
 			friend void UE::Tasks::AddNested(const TaskType& Nested);
 
+			// Old-TaskGraph (FGraphEventRef) reconciliation bridges, kept in UE::Tasks::Private (off the public API).
+			// Declared as friends so they can convert between the two handle spellings via `Pimpl` / the protected
+			// constructor WITHOUT exposing any public conversion accessor on FTask / TTask<> / FTaskEvent.
+			friend FTaskHandle AsTask(const FGraphEventRef& Event);
+			friend FGraphEventRef AsGraphEvent(const FTaskHandle& Task);
+
 		protected:
 			explicit FTaskHandle(FTaskBase* Other)
 				: Pimpl(Other, /*bAddRef = */false)
@@ -210,6 +216,34 @@ namespace UE::Tasks
 
 	/** Generic task type, can be either a real task or event */
 	using FTask = Private::FTaskHandle;
+
+	namespace Private
+	{
+		// Old-TaskGraph (FGraphEventRef) <-> new-API (FTask) reconciliation bridges.
+		//
+		// Both handles refer to the SAME underlying FBaseGraphTask/FTaskBase object (every task derives through
+		// FBaseGraphTask), so these are zero-allocation rewraps that just share ownership. They exist ONLY to let
+		// in-flight migration code cross the old/new boundary without cascading a type change through every neighbor.
+		//
+		// They live in UE::Tasks::Private ON PURPOSE: this is throwaway migration glue that will be deleted together
+		// with FGraphEventRef, so it is intentionally NOT part of the public UE::Tasks API. Do not build new code on
+		// it — reach for UE::Tasks::FTask / UE::Tasks::Launch directly.
+		inline FTaskHandle AsTask(const FGraphEventRef& Event)
+		{
+			FBaseGraphTask* Base = Event.GetReference();
+			if (Base != nullptr)
+			{
+				Base->AddRef(); // the protected FTaskHandle(FTaskBase*) constructor does not add a reference
+			}
+			return FTaskHandle(Base);
+		}
+
+		inline FGraphEventRef AsGraphEvent(const FTaskHandle& Task)
+		{
+			// Every task object derives through FBaseGraphTask, so this is a pointer reinterpret of the same object.
+			return Task.IsValid() ? FGraphEventRef(static_cast<FBaseGraphTask*>(Task.Pimpl.GetReference())) : FGraphEventRef();
+		}
+	}
 
 	/** A templated asynchronous task that returns a result payload when complete */
 	template<typename ResultType>

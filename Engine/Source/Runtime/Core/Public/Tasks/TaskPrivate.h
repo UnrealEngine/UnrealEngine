@@ -105,6 +105,16 @@ namespace UE::Tasks
 
 	template<typename TaskType> void AddNested(const TaskType& Nested);
 
+	namespace Private
+	{
+		class FTaskHandle;
+
+		// Old-TaskGraph (FGraphEventRef) reconciliation bridges — intentionally in Private (throwaway migration glue
+		// that will be removed with FGraphEventRef, NOT public UE::Tasks API). Defined in Tasks/Task.h.
+		FTaskHandle AsTask(const FGraphEventRef& Event);
+		FGraphEventRef AsGraphEvent(const FTaskHandle& Task);
+	}
+
 	/** Namespace for internals of task system, do not use these from general engine code */
 	namespace Private
 	{
@@ -847,14 +857,147 @@ protected:
 			}
 		};
 
+	} // namespace Private
+} // namespace UE::Tasks
+
+// FBaseGraphTask: the shared base for BOTH the old TaskGraph (TGraphTask / FGraphEventImpl) and the new
+// UE::Tasks task implementations (TTaskWithResult / TExecutableTaskBase / FTaskEventBase below). It was
+// relocated here from Async/TaskGraphInterfaces.h so the UE::Tasks task classes can derive *through* it,
+// making every task object an FBaseGraphTask. That lets FGraphEventRef (= TRefCountPtr<FBaseGraphTask>) and
+// UE::Tasks::FTask refer to the same object and convert for free in both directions, and turns the
+// `static_cast<FBaseGraphTask*>(this)` in FTaskBase::ScheduleImpl into a legal upcast (previously UB for
+// new-API named-thread tasks). It declares no data members and no new virtuals: sizeof and the vtable are
+// unchanged. Methods that depend on FTaskGraphInterface / FGraphEventImpl (Wait, CreateGraphEvent) are
+// declared here and defined out-of-line in Async/TaskGraphInterfaces.h.
+class FBaseGraphTask : public UE::Tasks::Private::FTaskBase
+{
+public:
+	// These functions handle integration with FTaskBase and the named thread executor and should not be called directly
+	explicit FBaseGraphTask(const FGraphEventArray* InPrerequisites)
+		: FTaskBase(/*InitRefCount=*/ 1, false /* bUnlockPrerequisites */)
+	{
+		if (InPrerequisites != nullptr)
+		{
+			AddPrerequisites(*InPrerequisites, false /* bLockPrerequisite */);
+		}
+
+		UnlockPrerequisites();
+	}
+
+	void Init(const TCHAR* InDebugName, UE::Tasks::ETaskPriority InPriority, UE::Tasks::EExtendedTaskPriority InExtendedPriority, UE::Tasks::ETaskFlags InTaskFlags = UE::Tasks::ETaskFlags::None)
+	{
+		FTaskBase::Init(InDebugName, InPriority, InExtendedPriority, InTaskFlags);
+	}
+
+	inline void Execute(TArray<FBaseGraphTask*>& NewTasks, ENamedThreads::Type CurrentThread, bool bDeleteOnCompletion)
+	{	// only called for named thread tasks, normal tasks are executed using `FTaskBase` API directly (see `TGraphTask`)
+		checkSlow(NewTasks.Num() == 0);
+		checkSlow(bDeleteOnCompletion);
+		checkSlow(IsNamedThreadTask());
+		TryExecuteTask(); // It's possible retraction already executed this task
+		ReleaseInternalReference(); // named tasks are executed by named threads, outside of the scheduler
+	}
+
+
+	/** Returns a reference to this task that can be used as a prerequisite for new tasks or passed to DontCompleteUntil */
+	FGraphEventRef GetCompletionEvent()
+	{
+		return this;
+	}
+
+	/**
+	 * Call on a currently active task to add a nested task, which will delay any subsequent tasks until the nested task completes.
+	 * AddPrerequisites should be used instead if the task has not yet been launched.
+	 */
+	void DontCompleteUntil(FGraphEventRef NestedTask)
+	{
+		if (!NestedTask)
+		{
+			return;
+		}
+
+		if (IsTaskEvent())
+		{	// TaskEvent can't have nested tasks, add it as a prerequisite instead to retain backward compatibility
+			AddPrerequisites(*NestedTask);
+		}
+		else
+		{
+			checkSlow(UE::Tasks::Private::GetCurrentTask() == this); // a nested task can be added only from inside of parent's execution
+			AddNested(*NestedTask);
+		}
+	}
+
+	/** Return true if this task has finished executing, this wrapper exists for backward compatibility */
+	bool IsComplete() const
+	{
+		return IsCompleted();
+	}
+
+	/** Create a simple task event that can be used as a prerequisite for other tasks, and then manually triggered with DispatchSubsequents */
+	static FGraphEventRef CreateGraphEvent();
+
+	/** Returns true if this is a simple task event, which cannot execute code and must be manually dispatched */
+	bool IsTaskEvent() const
+	{
+		return GetExtendedPriority() == UE::Tasks::EExtendedTaskPriority::TaskEvent;
+	}
+
+	/**
+	 * Unlocks a task that was returned from ConstructAndHold or CreateGraphEvent, which may execute immediately if prerequisites are already completed.
+	 * This can only be safely called exactly once and the caller is responsible for tracking that.
+	 */
+	void Unlock(ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
+	{
+		if (IsTaskEvent())
+		{
+			// An event is not "in the system" until it's triggered, and should be kept alive only by external references. Once it's triggered it's in the system
+			// and can outlive external references, so we need to keep it alive by holding an internal reference. It will be released when the event is signaled
+			AddRef();
+		}
+		TryLaunch(0);
+	}
+
+	/** Backward compatibility wrapper for Unlock */
+	void DispatchSubsequents(ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
+	{
+		Unlock(CurrentThreadIfKnown);
+	}
+
+	void SetDebugName(const TCHAR* InDebugName)
+	{	// incompatible with the new API that requires debug name during task construction and doesn't allow to set it later. "debug name" feature was added
+		// to the old API recently, is used only in a couple of places and will be fixed manually by switching to the new API
+	}
+
+	/** Blocks the current thread and waits for the completion of this task */
+	void Wait(ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread);
+
+	/** Returns the old-style named thread this task will be executed on */
+	ENamedThreads::Type GetThreadToExecuteOn() const
+	{
+		return UE::Tasks::Private::TranslatePriority(GetPriority(), GetExtendedPriority());
+	}
+
+protected:
+	// Used by the UE::Tasks task implementations (and FTaskEventBase) that derive through FBaseGraphTask and
+	// manage their own initial reference count, mirroring the FTaskBase(InitRefCount) constructor.
+	explicit FBaseGraphTask(uint32 InitRefCount, bool bUnlockPrerequisites = true)
+		: FTaskBase(InitRefCount, bUnlockPrerequisites)
+	{
+	}
+};
+
+namespace UE::Tasks
+{
+	namespace Private
+	{
 		// an extension of FTaskBase for tasks that return a result.
 		// Stores task execution result and provides an access to it.
 		template<typename ResultType>
-		class TTaskWithResult : public FTaskBase
+		class TTaskWithResult : public ::FBaseGraphTask
 		{
 		protected:
 			explicit TTaskWithResult(const TCHAR* InDebugName, ETaskPriority InPriority, EExtendedTaskPriority InExtendedPriority, uint32 InitRefCount, ETaskFlags Flags)
-				: FTaskBase(InitRefCount)
+				: ::FBaseGraphTask(InitRefCount)
 			{
 				Init(InDebugName, InPriority, InExtendedPriority, Flags);
 			}
@@ -907,7 +1050,7 @@ protected:
 
 		// a specialization for tasks that don't return results
 		template<typename TaskBodyType>
-		class TExecutableTaskBase<TaskBodyType, typename TEnableIf<std::is_same_v<TInvokeResult_T<TaskBodyType>, void>>::Type> : public FTaskBase
+		class TExecutableTaskBase<TaskBodyType, typename TEnableIf<std::is_same_v<TInvokeResult_T<TaskBodyType>, void>>::Type> : public ::FBaseGraphTask
 		{
 			UE_NONCOPYABLE(TExecutableTaskBase);
 
@@ -922,7 +1065,7 @@ protected:
 
 		protected:
 			TExecutableTaskBase(const TCHAR* InDebugName, TaskBodyType&& TaskBody, ETaskPriority InPriority, EExtendedTaskPriority InExtendedPriority, ETaskFlags Flags) :
-				FTaskBase(2) // 2 init refs: one for the initial reference (we don't increment it on passing to `TRefCountPtr`), and one for the internal 
+				::FBaseGraphTask(2) // 2 init refs: one for the initial reference (we don't increment it on passing to `TRefCountPtr`), and one for the internal
 				// reference that keeps the task alive while it's in the system. is released either on task completion or by the scheduler after
 				// trying to execute the task
 			{
@@ -979,7 +1122,7 @@ protected:
 
 		// a special kind of task that is used for signalling or dependency management. It can have prerequisites or be used as a prerequisite for other tasks. 
 		// It's optimized for the fact that it doesn't have a task body and so doesn't need to be scheduled and executed
-		class FTaskEventBase : public FTaskBase
+		class FTaskEventBase : public ::FBaseGraphTask
 		{
 		public:
 			static FTaskEventBase* Create(const TCHAR* DebugName)
@@ -992,7 +1135,7 @@ protected:
 
 		private:
 			FTaskEventBase(const TCHAR* InDebugName)
-				: FTaskBase(/*InitRefCount=*/ 1) // for the initial reference (we don't increment it on passing to `TRefCountPtr`)
+				: ::FBaseGraphTask(/*InitRefCount=*/ 1) // for the initial reference (we don't increment it on passing to `TRefCountPtr`)
 			{
 				TaskTrace::Created(GetTraceId(), sizeof(*this));
 				Init(InDebugName, ETaskPriority::Normal, EExtendedTaskPriority::TaskEvent, ETaskFlags::None);

@@ -53,60 +53,6 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("ParallelForTask"), STAT_ParallelForTask, STATGRO
 
 namespace ENamedThreads
 {
-	enum Type : int32
-	{
-		UnusedAnchor = -1,
-		/** The always-present, named threads are listed next **/
-		RHIThread,
-		GameThread,
-		// The render thread is sometimes the game thread and is sometimes the actual rendering thread
-		ActualRenderingThread = GameThread + 1,
-		// CAUTION ThreadedRenderingThread must be the last named thread, insert new named threads before it
-
-		/** not actually a thread index. Means "Unknown Thread" or "Any Unnamed Thread" **/
-		AnyThread = 0xff, 
-
-		/** High bits are used for a queue index and priority**/
-
-		MainQueue =			0x000,
-		LocalQueue =		0x100,
-
-		NumQueues =			2,
-		ThreadIndexMask =	0xff,
-		QueueIndexMask =	0x100,
-		QueueIndexShift =	8,
-
-		/** High bits are used for a queue index task priority and thread priority**/
-
-		NormalTaskPriority =	0x000,
-		HighTaskPriority =		0x200,
-
-		NumTaskPriorities =		2,
-		TaskPriorityMask =		0x200,
-		TaskPriorityShift =		9,
-
-		NormalThreadPriority = 0x000,
-		HighThreadPriority = 0x400,
-		BackgroundThreadPriority = 0x800,
-
-		NumThreadPriorities = 3,
-		ThreadPriorityMask = 0xC00,
-		ThreadPriorityShift = 10,
-
-		/** Combinations **/
-		GameThread_Local = GameThread | LocalQueue,
-		ActualRenderingThread_Local = ActualRenderingThread | LocalQueue,
-
-		AnyHiPriThreadNormalTask = AnyThread | HighThreadPriority | NormalTaskPriority,
-		AnyHiPriThreadHiPriTask = AnyThread | HighThreadPriority | HighTaskPriority,
-
-		AnyNormalThreadNormalTask = AnyThread | NormalThreadPriority | NormalTaskPriority,
-		AnyNormalThreadHiPriTask = AnyThread | NormalThreadPriority | HighTaskPriority,
-
-		AnyBackgroundThreadNormalTask = AnyThread | BackgroundThreadPriority | NormalTaskPriority,
-		AnyBackgroundHiPriTask = AnyThread | BackgroundThreadPriority | HighTaskPriority,
-	};
-
 	struct FRenderThreadStatics
 	{
 	private:
@@ -253,9 +199,6 @@ namespace ESubsequentsMode
 		FireAndForget
 	};
 }
-
-/** Convenience typedef for a an array a graph events **/
-typedef TArray<FGraphEventRef, TInlineAllocator<4> > FGraphEventArray;
 
 /** returns trace IDs of given tasks **/
 CORE_API TArray<TaskTrace::FId> GetTraceIds(const FGraphEventArray& Tasks);
@@ -464,124 +407,16 @@ struct FTaskGraphBlockAllocationTag : FDefaultBlockAllocationTag
 	using Allocator = TBlockAllocationCache<BlockSize, FAlignedAllocator>;
 };
 
-/** Base class for all graph tasks, used for both TGraphTask and simple graph events. This is a wrapper around the `Tasks::Private::FTaskBase` functionality */
-class FBaseGraphTask : public UE::Tasks::Private::FTaskBase
+inline void FBaseGraphTask::Wait(ENamedThreads::Type CurrentThreadIfKnown)
 {
-public:
-	// These functions handle integration with FTaskBase and the named thread executor and should not be called directly
-	explicit FBaseGraphTask(const FGraphEventArray* InPrerequisites)
-		: FTaskBase(/*InitRefCount=*/ 1, false /* bUnlockPrerequisites */)
+	// local queue have to be handled by the original TaskGraph implementation. Tasks System doesn't support local queues
+	if (ENamedThreads::GetQueueIndex(CurrentThreadIfKnown) != ENamedThreads::MainQueue)
 	{
-		if (InPrerequisites != nullptr)
-		{
-			AddPrerequisites(*InPrerequisites, false /* bLockPrerequisite */);
-		}
-
-		UnlockPrerequisites();
+		return FTaskGraphInterface::Get().WaitUntilTaskCompletes(this, CurrentThreadIfKnown);
 	}
 
-	void Init(const TCHAR* InDebugName, UE::Tasks::ETaskPriority InPriority, UE::Tasks::EExtendedTaskPriority InExtendedPriority, UE::Tasks::ETaskFlags InTaskFlags = UE::Tasks::ETaskFlags::None)
-	{
-		FTaskBase::Init(InDebugName, InPriority, InExtendedPriority, InTaskFlags);
-	}
-
-	inline void Execute(TArray<FBaseGraphTask*>& NewTasks, ENamedThreads::Type CurrentThread, bool bDeleteOnCompletion)
-	{	// only called for named thread tasks, normal tasks are executed using `FTaskBase` API directly (see `TGraphTask`)
-		checkSlow(NewTasks.Num() == 0);
-		checkSlow(bDeleteOnCompletion);
-		checkSlow(IsNamedThreadTask());
-		TryExecuteTask(); // It's possible retraction already executed this task
-		ReleaseInternalReference(); // named tasks are executed by named threads, outside of the scheduler
-	}
-
-
-	/** Returns a reference to this task that can be used as a prerequisite for new tasks or passed to DontCompleteUntil */
-	FGraphEventRef GetCompletionEvent()
-	{
-		return this;
-	}
-
-	/** 
-	 * Call on a currently active task to add a nested task, which will delay any subsequent tasks until the nested task completes.
-	 * AddPrerequisites should be used instead if the task has not yet been launched.
-	 */
-	void DontCompleteUntil(FGraphEventRef NestedTask)
-	{
-		if (!NestedTask)
-		{
-			return;
-		}
-
-		if (IsTaskEvent())
-		{	// TaskEvent can't have nested tasks, add it as a prerequisite instead to retain backward compatibility
-			AddPrerequisites(*NestedTask);
-		}
-		else
-		{
-			checkSlow(UE::Tasks::Private::GetCurrentTask() == this); // a nested task can be added only from inside of parent's execution
-			AddNested(*NestedTask);
-		}
-	}
-
-	/** Return true if this task has finished executing, this wrapper exists for backward compatibility */
-	bool IsComplete() const
-	{
-		return IsCompleted();
-	}
-
-	/** Create a simple task event that can be used as a prerequisite for other tasks, and then manually triggered with DispatchSubsequents */
-	static FGraphEventRef CreateGraphEvent();
-
-	/** Returns true if this is a simple task event, which cannot execute code and must be manually dispatched */
-	bool IsTaskEvent() const
-	{
-		return GetExtendedPriority() == UE::Tasks::EExtendedTaskPriority::TaskEvent;
-	}
-
-	/** 
-	 * Unlocks a task that was returned from ConstructAndHold or CreateGraphEvent, which may execute immediately if prerequisites are already completed.
-	 * This can only be safely called exactly once and the caller is responsible for tracking that.
-	 */
-	void Unlock(ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
-	{
-		if (IsTaskEvent())
-		{
-			// An event is not "in the system" until it's triggered, and should be kept alive only by external references. Once it's triggered it's in the system 
-			// and can outlive external references, so we need to keep it alive by holding an internal reference. It will be released when the event is signaled
-			AddRef();
-		}
-		TryLaunch(0);
-	}
-
-	/** Backward compatibility wrapper for Unlock */
-	void DispatchSubsequents(ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
-	{
-		Unlock(CurrentThreadIfKnown);
-	}
-
-	void SetDebugName(const TCHAR* InDebugName)
-	{	// incompatible with the new API that requires debug name during task construction and doesn't allow to set it later. "debug name" feature was added
-		// to the old API recently, is used only in a couple of places and will be fixed manually by switching to the new API
-	}
-
-	/** Blocks the current thread and waits for the completion of this task */
-	void Wait(ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
-	{
-		// local queue have to be handled by the original TaskGraph implementation. Tasks System doesn't support local queues
-		if (ENamedThreads::GetQueueIndex(CurrentThreadIfKnown) != ENamedThreads::MainQueue)
-		{
-			return FTaskGraphInterface::Get().WaitUntilTaskCompletes(this, CurrentThreadIfKnown);
-		}
-
-		FTaskBase::WaitWithNamedThreadsSupport();
-	}
-
-	/** Returns the old-style named thread this task will be executed on */
-	ENamedThreads::Type GetThreadToExecuteOn() const
-	{
-		return UE::Tasks::Private::TranslatePriority(GetPriority(), GetExtendedPriority());
-	}
-};
+	FTaskBase::WaitWithNamedThreadsSupport();
+}
 
 /** Templated graph task that is created to execute a specific function */
 template<typename TTask>
