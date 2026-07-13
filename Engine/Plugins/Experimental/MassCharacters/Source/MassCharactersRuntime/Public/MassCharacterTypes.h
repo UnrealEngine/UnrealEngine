@@ -9,6 +9,7 @@
 
 #include "MassCharacterTypes.generated.h"
 
+class UMaterialInterface;
 class UTransformProviderData;
 class USkinnedAsset;
 
@@ -18,8 +19,8 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassCharacters, Log, All);
 
 namespace UE::Mass::ProcessorGroupNames
 {
-	const FName CharacterInterpolation = FName(TEXT("CharacterInterpolation"));
-	const FName CharacterVisualization = FName(TEXT("CharacterVisualization"));
+	inline const FName CharacterInterpolation = FName(TEXT("CharacterInterpolation"));
+	inline const FName CharacterVisualization = FName(TEXT("CharacterVisualization"));
 }
 
 USTRUCT(BlueprintType)
@@ -55,7 +56,46 @@ struct FMassCharacterVisualizationKey
 
 private:
 	UPROPERTY(Transient)
-	TObjectPtr <const UObject> KeyData;
+	TObjectPtr<const UObject> KeyData;
+};
+
+// @todo Embed FMassSkinnedMeshInstanceVisualizationMeshDesc directly to eliminate hand-copied fields
+// in MakeSkinnedMeshVisualizationDescFromDataAsset and prevent drift.
+/** Single mesh entry within a MassCharacter ISKM data asset. */
+USTRUCT(BlueprintType)
+struct FMassCharacterISKMMeshEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	TObjectPtr<USkinnedAsset> SkinnedAsset;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	TObjectPtr<UTransformProviderData> TransformProvider;
+
+	// Defaults true here (characters should cast shadows). Note that
+	// FMassSkinnedMeshInstanceVisualizationMeshDesc::bCastShadows defaults false.
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bCastShadows = true;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	TArray<TObjectPtr<UMaterialInterface>> MaterialOverrides;
+
+	/** Per-mesh local transform offset applied to each instance. */
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	FTransform LocalTransform = FTransform::Identity;
+
+	/** Socket or bone name on the parent mesh to attach this mesh to. Leave None for no attachment. */
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	FName AttachSocketName;
+
+	/** Index into this data asset's Meshes array identifying the parent mesh. Must be a different entry. */
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	int32 AttachParentMeshIndex = INDEX_NONE;
+
+	/** Bone on this (child) mesh to align with the parent socket. Leave None to attach at the mesh root. */
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	FName AttachChildBoneName;
 };
 
 UCLASS()
@@ -65,20 +105,48 @@ class UMassCharacterISKMDataAsset : public UPrimaryDataAsset
 
 public:
 
-	USkinnedAsset* GetSkinnedAsset() const { return SkinnedAsset; }
-	UTransformProviderData* GetTransformProvider() const { return TransformProvider; }
-	const FTransform& GetLocalVisualizationTransform() const { return LocalVisualizationTransform; }
+	const TArray<FMassCharacterISKMMeshEntry>& GetMeshEntries() const
+	{
+		return Meshes;
+	}
+
+	const FTransform& GetLocalVisualizationTransform() const
+	{
+		return LocalVisualizationTransform;
+	}
+
+	UE_DEPRECATED(5.9, "Use GetMeshEntries() instead.")
+	USkinnedAsset* GetSkinnedAsset() const
+	{
+		return Meshes.Num() > 0 ? Meshes[0].SkinnedAsset.Get() : nullptr;
+	}
+
+	UE_DEPRECATED(5.9, "Use GetMeshEntries() instead.")
+	UTransformProviderData* GetTransformProvider() const
+	{
+		return Meshes.Num() > 0 ? Meshes[0].TransformProvider.Get() : nullptr;
+	}
+
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
+#if WITH_EDITOR
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
 
 private:
 
-	UPROPERTY(EditAnywhere, Category = Visualization)
-	TObjectPtr<UTransformProviderData> TransformProvider;
-
-	UPROPERTY(EditAnywhere, Category = Visualization)
-	TObjectPtr<USkinnedAsset> SkinnedAsset;
+	UPROPERTY(EditAnywhere, Category = Visualization, meta = (TitleProperty = "{SkinnedAsset}"))
+	TArray<FMassCharacterISKMMeshEntry> Meshes;
 
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	FTransform LocalVisualizationTransform = FTransform(FRotator(0, -90, 0));
+
+	// Deprecated single-mesh properties, migrated to Meshes[0] in PostLoad/Serialize.
+	UPROPERTY()
+	TObjectPtr<UTransformProviderData> TransformProvider_DEPRECATED;
+
+	UPROPERTY()
+	TObjectPtr<USkinnedAsset> SkinnedAsset_DEPRECATED;
 };
 
 #undef UE_API

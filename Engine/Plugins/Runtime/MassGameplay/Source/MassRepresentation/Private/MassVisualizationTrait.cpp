@@ -270,6 +270,11 @@ bool UMassVisualizationTrait::ValidateParams() const
 				}
 			}
 		}
+
+		// Validate skinned mesh attachment configuration
+		bIssuesFound |= ValidateSkinnedMeshAttachmentConfig(
+			SkinnedMeshInstanceDesc.Meshes,
+			*FString::Printf(TEXT("Trait %s"), *GetPathName()));
 	}
 
 	return !bIssuesFound;
@@ -279,13 +284,14 @@ void UMassVisualizationTrait::PostEditChangeProperty(FPropertyChangedEvent& Prop
 {
 	static const FName ParamsName = GET_MEMBER_NAME_CHECKED(UMassVisualizationTrait, Params);
 	static const FName StaticMeshDescriptionName = GET_MEMBER_NAME_CHECKED(UMassVisualizationTrait, StaticMeshInstanceDesc);
+	static const FName SkinnedMeshDescriptionName = GET_MEMBER_NAME_CHECKED(UMassVisualizationTrait, SkinnedMeshInstanceDesc);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (PropertyChangedEvent.MemberProperty)
 	{
 		const FName PropName = PropertyChangedEvent.MemberProperty->GetFName();
-		if (PropName == ParamsName || PropName == StaticMeshDescriptionName)
+		if (PropName == ParamsName || PropName == StaticMeshDescriptionName || PropName == SkinnedMeshDescriptionName)
 		{
 			ValidateParams();
 		}

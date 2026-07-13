@@ -2,6 +2,8 @@
 
 #include "MassCharacterSubsystem.h"
 
+#include "MassCharacterTypes.h"
+#include "Misc/DataValidation.h"
 #include "Animation/Skeleton.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -452,7 +454,7 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 	check(SimulationSystem);
 	check(SimulationSystem->IsDuringMassProcessing() == false);
 	
-	for (TPair<FMassEntityTemplateID, TArray<UMassCharacterComponent*>> EntitiesPerTemplateID : PendingCharacterEntities)
+	for (TPair<FMassEntityTemplateID, TArray<UMassCharacterComponent*>>& EntitiesPerTemplateID : PendingCharacterEntities)
 	{
 		const FMassEntityTemplateID EntityTemplateID = EntitiesPerTemplateID.Key;
 		const TSharedRef<FMassEntityTemplate>* EntityTemplatePtr = SpawnerSystem->GetTemplateRegistryInstance().FindTemplateFromTemplateID(EntityTemplateID);
@@ -478,7 +480,7 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 			{
 				const TConstArrayView<FMassEntityTemplateData::FObjectFragmentInitializerFunction> ObjectFragmentInitializers = EntityTemplate.GetObjectFragmentInitializers();
 
-				for (int CharacterIndex = 0; CharacterIndex < Entities.Num(); ++CharacterIndex)
+				for (int32 CharacterIndex = 0; CharacterIndex < Entities.Num(); ++CharacterIndex)
 				{
 					FMassEntityView EntityView(EntityTemplate.GetArchetype(), Entities[CharacterIndex]);
 				
@@ -492,7 +494,7 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 			}
 			
 			// Initialize fragment data
-			for (int AgentIndex = 0; AgentIndex < Entities.Num(); ++AgentIndex)
+			for (int32 AgentIndex = 0; AgentIndex < Entities.Num(); ++AgentIndex)
 			{
 				AActor* Owner = CharacterComponents[AgentIndex]->GetOwner();
 				
@@ -515,7 +517,7 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 		}
 		
 		// Call this outside the CreationContext to make sure NetID is properly set in the NetworkIDFragment before we read it
-		for (int AgentIndex = 0; AgentIndex < Entities.Num(); ++AgentIndex)
+		for (int32 AgentIndex = 0; AgentIndex < Entities.Num(); ++AgentIndex)
 		{
 			CharacterComponents[AgentIndex]->SetEntityHandle(Entities[AgentIndex]);
 		}
@@ -552,6 +554,85 @@ void UMassCharacterSubsystem::ClearFullResetPending()
 	bFullResetPending = false;
 }
 
+// ---- UMassCharacterISKMDataAsset deprecated-property migration ----
+
+void UMassCharacterISKMDataAsset::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading() && SkinnedAsset_DEPRECATED && Meshes.IsEmpty())
+	{
+		FMassCharacterISKMMeshEntry& Entry = Meshes.AddDefaulted_GetRef();
+		Entry.SkinnedAsset = SkinnedAsset_DEPRECATED;
+		Entry.TransformProvider = TransformProvider_DEPRECATED;
+
+		SkinnedAsset_DEPRECATED = nullptr;
+		TransformProvider_DEPRECATED = nullptr;
+	}
+}
+
+// ---- end migration ----
+
+#if WITH_EDITOR
+EDataValidationResult UMassCharacterISKMDataAsset::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	for (int32 Idx = 0; Idx < Meshes.Num(); ++Idx)
+	{
+		const FMassCharacterISKMMeshEntry& Entry = Meshes[Idx];
+
+		if (Entry.SkinnedAsset == nullptr)
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("Meshes[%d]: SkinnedAsset is null."), Idx)));
+			Result = EDataValidationResult::Invalid;
+		}
+
+		if (Entry.AttachParentMeshIndex != INDEX_NONE)
+		{
+			if (!Meshes.IsValidIndex(Entry.AttachParentMeshIndex))
+			{
+				Context.AddError(FText::FromString(FString::Printf(TEXT("Meshes[%d]: AttachParentMeshIndex %d is out of range (Meshes has %d entries)."),
+					Idx, Entry.AttachParentMeshIndex, Meshes.Num())));
+				Result = EDataValidationResult::Invalid;
+			}
+			else if (Entry.AttachParentMeshIndex == Idx)
+			{
+				Context.AddError(FText::FromString(FString::Printf(TEXT("Meshes[%d]: AttachParentMeshIndex references itself."), Idx)));
+				Result = EDataValidationResult::Invalid;
+			}
+			else
+			{
+				// Walk the parent chain to detect cycles (A->B->C->A)
+				int32 Current = Entry.AttachParentMeshIndex;
+				for (int32 Step = 0; Step < Meshes.Num(); ++Step)
+				{
+					if (Current == INDEX_NONE || !Meshes.IsValidIndex(Current))
+					{
+						break;
+					}
+					Current = Meshes[Current].AttachParentMeshIndex;
+					if (Current == Idx)
+					{
+						Context.AddError(FText::FromString(FString::Printf(TEXT("Meshes[%d]: Circular attachment chain detected."), Idx)));
+						Result = EDataValidationResult::Invalid;
+						break;
+					}
+				}
+			}
+
+			if (Entry.AttachSocketName == NAME_None)
+			{
+				Context.AddError(FText::FromString(FString::Printf(TEXT("Meshes[%d]: AttachParentMeshIndex is set but AttachSocketName is None."), Idx)));
+				Result = EDataValidationResult::Invalid;
+			}
+		}
+	}
+
+	return Result;
+}
+#endif // WITH_EDITOR
+
 bool UMassCharacterSubsystem::MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc)
 {
 	if (!IsValid(InDataAsset))
@@ -560,18 +641,61 @@ bool UMassCharacterSubsystem::MakeSkinnedMeshVisualizationDescFromDataAsset(cons
 		return false;
 	}
 
-	if (InDataAsset->GetSkinnedAsset() == nullptr)
+	const TArray<FMassCharacterISKMMeshEntry>& MeshEntries = InDataAsset->GetMeshEntries();
+	if (MeshEntries.IsEmpty())
 	{
-		UE_LOGF(LogMassCharacters, Warning, "MakeSkinnedMeshVisualizationDescFromDataAsset: Invalid Skinned Asset in %ls", *GetNameSafe(InDataAsset));
+		UE_LOGF(LogMassCharacters, Warning, "MakeSkinnedMeshVisualizationDescFromDataAsset: No mesh entries in %ls", *GetNameSafe(InDataAsset));
 		return false;
 	}
 
-	FMassSkinnedMeshInstanceVisualizationMeshDesc MeshDescription;
-	MeshDescription.bCastShadows = true;
-	MeshDescription.Asset = InDataAsset->GetSkinnedAsset();
-	MeshDescription.TransformProvider = InDataAsset->GetTransformProvider();
+	// AttachParentMeshIndex values reference positions in the MeshEntries array. Skipping
+	// invalid entries would compact the output and corrupt those indices. Basic validation
+	// here (null, range, self-ref); full cycle detection is done by IsDataValid at save time.
+	for (int32 Idx = 0; Idx < MeshEntries.Num(); ++Idx)
+	{
+		const FMassCharacterISKMMeshEntry& Entry = MeshEntries[Idx];
 
-	OutDesc.Meshes.Add(MeshDescription);
+		if (Entry.SkinnedAsset == nullptr)
+		{
+			UE_LOGF(LogMassCharacters, Error, "MakeSkinnedMeshVisualizationDescFromDataAsset: Null SkinnedAsset at Meshes[%d] in %ls, rejecting asset",
+				Idx, *GetNameSafe(InDataAsset));
+			return false;
+		}
+
+		if (Entry.AttachParentMeshIndex != INDEX_NONE)
+		{
+			if (!MeshEntries.IsValidIndex(Entry.AttachParentMeshIndex))
+			{
+				UE_LOGF(LogMassCharacters, Error, "MakeSkinnedMeshVisualizationDescFromDataAsset: Meshes[%d] AttachParentMeshIndex %d is out of range in %ls, rejecting asset",
+					Idx, Entry.AttachParentMeshIndex, *GetNameSafe(InDataAsset));
+				return false;
+			}
+			if (Entry.AttachParentMeshIndex == Idx)
+			{
+				UE_LOGF(LogMassCharacters, Error, "MakeSkinnedMeshVisualizationDescFromDataAsset: Meshes[%d] AttachParentMeshIndex references itself in %ls, rejecting asset",
+					Idx, *GetNameSafe(InDataAsset));
+				return false;
+			}
+		}
+	}
+
+	for (int32 Idx = 0; Idx < MeshEntries.Num(); ++Idx)
+	{
+		const FMassCharacterISKMMeshEntry& Entry = MeshEntries[Idx];
+
+		FMassSkinnedMeshInstanceVisualizationMeshDesc MeshDescription;
+		MeshDescription.Asset = Entry.SkinnedAsset;
+		MeshDescription.TransformProvider = Entry.TransformProvider;
+		MeshDescription.bCastShadows = Entry.bCastShadows;
+		MeshDescription.LocalTransform = Entry.LocalTransform;
+		MeshDescription.AttachSocketName = Entry.AttachSocketName;
+		MeshDescription.AttachParentMeshIndex = Entry.AttachParentMeshIndex;
+		MeshDescription.AttachChildBoneName = Entry.AttachChildBoneName;
+		MeshDescription.MaterialOverrides = Entry.MaterialOverrides;
+
+		OutDesc.Meshes.Add(MoveTemp(MeshDescription));
+	}
+
 	OutDesc.TransformOffset = InDataAsset->GetLocalVisualizationTransform();
 	OutDesc.bUseTransformOffset = true;
 

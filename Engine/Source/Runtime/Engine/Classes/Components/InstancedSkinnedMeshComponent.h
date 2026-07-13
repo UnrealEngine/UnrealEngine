@@ -373,6 +373,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void ClearInstanceBoneAttachment(FPrimitiveInstanceId InstanceId);
 
+	/** Set the local offset (translation and rotation) on a bone attachment socket. */
+	ENGINE_API void SetBoneAttachmentSocketLocalOffset(int32 SocketIndex, const FVector3f& Translation, const FQuat4f& Rotation);
+
+	/** Returns the bone attachment socket index for a given instance, or INDEX_NONE if not attached. */
+	ENGINE_API int32 GetInstanceBoneAttachmentSocketIndex(FPrimitiveInstanceId InstanceId) const;
+
 	/** Returns true if this component has any bone attachment sockets. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	bool HasBoneAttachmentParents() const { return BoneAttachmentSockets.Num() > 0; }

@@ -95,6 +95,7 @@ struct FMassSkinnedMeshResolvedAnimState
 
 using FInstancedSkinnedMeshComponentSharedDataKey = TObjectKey<UInstancedSkinnedMeshComponent>;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USTRUCT()
 struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 {
@@ -134,13 +135,9 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	bool bCastShadows = false;
 
-	/**
-	 * Determines the value of corresponding FMassISMCSharedData.bRequiresExternalInstanceIDTracking.
-	 * Recommended enabled for stationary meshes.
-	 * @see FMassISMCSharedData.bRequiresExternalInstanceIDTracking for details.
-	 */
+	UE_DEPRECATED(5.9, "External instance ID tracking is no longer supported.")
 	bool bRequiresExternalInstanceIDTracking = false;
-	
+
 	/** Controls the mobility of the ISM */
 	EComponentMobility::Type Mobility = EComponentMobility::Movable;
 
@@ -156,19 +153,33 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	float AnimationMinScreenSize = 0.0f;
 
+	/** Socket or bone name on the parent mesh to attach this instance to. NAME_None means no attachment. */
+	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
+	FName AttachSocketName;
+
+	/** Index into the owning FSkinnedMeshInstanceVisualizationDesc::Meshes identifying the parent mesh. */
+	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
+	int32 AttachParentMeshIndex = INDEX_NONE;
+
+	/** Bone on this (child) mesh to align with the parent socket. NAME_None attaches at the mesh root. */
+	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
+	FName AttachChildBoneName;
+
 	bool operator==(const FMassSkinnedMeshInstanceVisualizationMeshDesc& Other) const
 	{		
-		return Asset == Other.Asset && 
+		return Asset == Other.Asset &&
 			TransformProvider == Other.TransformProvider &&
 			InstancedSkinnedMeshComponentClass == Other.InstancedSkinnedMeshComponentClass &&
-			MaterialOverrides == Other.MaterialOverrides && 
+			MaterialOverrides == Other.MaterialOverrides &&
 			FMath::IsNearlyEqual(MinLODSignificance, Other.MinLODSignificance, KINDA_SMALL_NUMBER) &&
 			FMath::IsNearlyEqual(MaxLODSignificance, Other.MaxLODSignificance, KINDA_SMALL_NUMBER) &&
-			bCastShadows == Other.bCastShadows && 
+			bCastShadows == Other.bCastShadows &&
 			Mobility == Other.Mobility &&
-			bRequiresExternalInstanceIDTracking == Other.bRequiresExternalInstanceIDTracking &&
 			LocalTransform.Equals(Other.LocalTransform) &&
-			AnimationMinScreenSize == Other.AnimationMinScreenSize;
+			AnimationMinScreenSize == Other.AnimationMinScreenSize &&
+			AttachSocketName == Other.AttachSocketName &&
+			AttachParentMeshIndex == Other.AttachParentMeshIndex &&
+			AttachChildBoneName == Other.AttachChildBoneName;
 	}
 	
 	friend inline uint32 GetTypeHash(const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc)
@@ -180,12 +191,14 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 		Hash = HashCombine(GetTypeHash(MeshDesc.bCastShadows), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.Mobility), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.LocalTransform), Hash);
-		Hash = HashCombine(GetTypeHash(MeshDesc.bRequiresExternalInstanceIDTracking), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.AnimationMinScreenSize), Hash);
 		for (UMaterialInterface* MaterialOverride : MeshDesc.MaterialOverrides)
 		{
 			Hash = HashCombine(PointerHash(MaterialOverride), Hash);
 		}
+		Hash = HashCombine(GetTypeHash(MeshDesc.AttachSocketName), Hash);
+		Hash = HashCombine(GetTypeHash(MeshDesc.AttachParentMeshIndex), Hash);
+		Hash = HashCombine(GetTypeHash(MeshDesc.AttachChildBoneName), Hash);
 		return Hash;
 	}
 
@@ -197,6 +210,7 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 		MaxLODSignificance = float(MaxLOD);
 	}
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 USTRUCT()
 struct FSkinnedMeshInstanceVisualizationDesc : public FTableRowBase
@@ -238,6 +252,13 @@ struct FSkinnedMeshInstanceVisualizationDesc : public FTableRowBase
 	/** @return whether any of descriptions in Meshes is valid. This implies that empty Meshes will be treated as not valid.*/
 	UE_API bool IsValid() const;
 };
+
+/** Validates attachment configuration (range, self-ref, cycles, LOD containment) for a skinned mesh
+ * visualization desc's meshes array. Returns true if any issues were found. Issues are logged as errors
+ * under LogMassRepresentation with ContextName identifying the caller. */
+UE_API bool ValidateSkinnedMeshAttachmentConfig(
+	TConstArrayView<FMassSkinnedMeshInstanceVisualizationMeshDesc> Meshes,
+	const TCHAR* ContextName);
 
 /** Handle for FSkinnedMeshInstanceVisualizationDesc's registered with UMassRepresentationSubsystem */
 USTRUCT()
@@ -297,13 +318,16 @@ static_assert(sizeof(FSkinnedMeshInstanceVisualizationDescHandle) == sizeof(uint
 
 struct FMassInstancedSkinnedMeshComponentSharedData
 {
-	FMassInstancedSkinnedMeshComponentSharedData()
-	: bRequiresExternalInstanceIDTracking(false)
+	FMassInstancedSkinnedMeshComponentSharedData() = default;
+
+	explicit FMassInstancedSkinnedMeshComponentSharedData(UInstancedSkinnedMeshComponent* InInstancedSkinnedMeshComponent, const FTransform& InTransformOffset = FTransform::Identity)
+		: LocalTransform(InTransformOffset), InstancedSkinnedMeshComponent(InInstancedSkinnedMeshComponent)
 	{
 	}
 
-	explicit FMassInstancedSkinnedMeshComponentSharedData(UInstancedSkinnedMeshComponent* InInstancedSkinnedMeshComponent, bool bInRequiresExternalInstanceIDTracking = false, const FTransform& InTransformOffset = FTransform::Identity)
-		: LocalTransform(InTransformOffset), InstancedSkinnedMeshComponent(InInstancedSkinnedMeshComponent), bRequiresExternalInstanceIDTracking(bInRequiresExternalInstanceIDTracking)
+	UE_DEPRECATED(5.9, "bInRequiresExternalInstanceIDTracking is no longer supported. Use the two-argument constructor instead.")
+	explicit FMassInstancedSkinnedMeshComponentSharedData(UInstancedSkinnedMeshComponent* InInstancedSkinnedMeshComponent, bool bInRequiresExternalInstanceIDTracking, const FTransform& InTransformOffset = FTransform::Identity)
+		: LocalTransform(InTransformOffset), InstancedSkinnedMeshComponent(InInstancedSkinnedMeshComponent)
 	{
 	}
 
@@ -381,9 +405,11 @@ struct FMassInstancedSkinnedMeshComponentSharedData
 
 	TConstArrayView<FTransform> GetMeshInstancePrevTransforms() const { return MeshInstancePrevTransforms; }
 	TConstArrayView<FMassEntityHandle> GetEntitiesRequiringRemoval() const { return EntitiesRequiringRemoval; }
+	TConstArrayView<FMassEntityHandle> GetEntitiesRequiringAttachmentUpdate() const { return EntitiesRequiringAttachmentUpdate; }
 	TConstArrayView<float> GetMeshInstanceCustomFloats() const { return MeshInstanceCustomFloats; }
 
-	bool RequiresExternalInstanceIDTracking() const { return bRequiresExternalInstanceIDTracking; }
+	UE_DEPRECATED(5.9, "External instance ID tracking is no longer supported.")
+	bool RequiresExternalInstanceIDTracking() const { return false; }
 
 	void Reset()
 	{
@@ -421,6 +447,10 @@ protected:
 
 	TArray<FMassEntityHandle> EntitiesRequiringRemoval;
 
+	/** Entities added this frame that need bone attachment resolution.
+	 * Not cleared by ResetAccumulatedData since the post-pass runs after reset. */
+	TArray<FMassEntityHandle> EntitiesRequiringAttachmentUpdate;
+
 	/** Buffer holding current frame custom floats for the mesh instances, used to batch update the ISMs custom data */
 	TArray<float> MeshInstanceCustomFloats;
 
@@ -431,13 +461,9 @@ protected:
 
 	int32 InstancedSkinnedMeshComponentReferencesCount = 0;
 
-	/**
-	 * When set to true will result in MassVisualizationComponent manually perform Instance ID-related operations
-	 * instead of relying on ISMComponent's internal ID operations.
-	 * @note this mechanism has been added in preparation of changes to ISM component to change access to its internal
-	 *	instance ID logic. WIP as of Jun 17th 2023
-	 */
-	uint8 bRequiresExternalInstanceIDTracking : 1;
+	/** When true, newly added instances are tracked in EntitiesRequiringAttachmentUpdate
+	 * for bone attachment resolution. Only set for child meshes that specify AttachParentMeshIndex. */
+	bool bIsAttachmentChild = false;
 
 private:
 	/** Indicates that mutating changes, that can affect MassInstanceIdToComponentInstanceIdMap, have been performed.
