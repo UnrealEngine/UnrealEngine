@@ -18,6 +18,8 @@ struct FMTFOpReply;
 struct FMTFWorkerAdvertisement;
 struct FMTFWorkerLivenessPing;
 struct FAutomationWorkerFindWorkersResponse;
+struct FMTFWorkerCensusPong;
+struct FMTFDiscoveredWorker;
 
 class FMTFWireSession
 {
@@ -98,9 +100,9 @@ public:
 	// Broadcasts FMTFWorkerBootstrap (Network scope); workers named in InstanceRoles (keyed by instance id) wake under their assigned role, mount Companions, and advertise.
 	void BroadcastWorkerBootstrap(const FGuid& InSessionGuid, const TArray<FString>& Companions, const TMap<FGuid, FName>& InstanceRoles);
 
-	// Reuses FAutomation FindWorkers to census in-session workers; responders' instance ids land in GetDiscoveredInstanceIds for role assignment. Clears the prior census.
-	void RequestWorkerCensus();
-	TArray<FGuid> GetDiscoveredInstanceIds() const;
+	// Censuses in-session workers via FAutomation FindWorkers unioned with a doorbell ping; responders land in GetDiscoveredWorkers for role assignment. bResetDiscovered clears prior responders: true for the initial census, false to re-ping and accumulate.
+	void RequestWorkerCensus(bool bResetDiscovered);
+	TArray<FMTFDiscoveredWorker> GetDiscoveredWorkers() const;
 
 #if !UE_BUILD_SHIPPING
 	// Test seam: marks the role configured so a pure-pool recycle test can reach the Configure-time Reset path without a live worker advertisement.
@@ -113,6 +115,10 @@ private:
 	void HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleWorkerLivenessPing(const FMTFWorkerLivenessPing& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleFindWorkersResponse(const FAutomationWorkerFindWorkersResponse& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void HandleCensusPong(const FMTFWorkerCensusPong& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	// Dedups census responders by instance id under AdvertisedLock; a pong's role/server info upgrades an entry a FindWorkers response created.
+	void RecordDiscoveredWorker(const FGuid& InstanceId, FName WokenRoleTag, bool bDedicatedServer);
 
 	// Resends any pending op unacked past the resend interval (UDP is single-shot). Driven from bus-thread ping/advertisement handlers because the game thread blocks inside sync op waits; worker dedup makes re-delivery safe.
 	void ResendStalePendingOps();
@@ -164,8 +170,8 @@ private:
 	TMap<FName, FString> WorkerConnectErrors;
 	// Tracks the most-recently-advertised bConfigured per role. False until the worker processes FMTFWorkerConfigure (or boot, when -MTF.E2EWorker.WaitForConfig is absent).
 	TMap<FName, bool> WorkerConfigured;
-	// Instance ids of in-session workers that answered the last RequestWorkerCensus (FAutomation FindWorkers); the controller assigns roles from these.
-	TSet<FGuid> DiscoveredInstanceIds;
+	// In-session workers that answered the census (doorbell pong or FindWorkers response), arrival order, deduped by instance id; the controller assigns roles from these.
+	TArray<FMTFDiscoveredWorker> DiscoveredWorkers;
 	// Most-recently-advertised bSettled per role.
 	TMap<FName, bool> WorkerSettled;
 	// Server worker only: most-recently-advertised session-emptied flag + live world identity.

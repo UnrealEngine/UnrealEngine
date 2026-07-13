@@ -30,7 +30,8 @@ void FMTFWireSession::Start(const FGuid& InSessionGuid)
 		.Handling<FMTFOpReply>(this, &FMTFWireSession::HandleOpReply)
 		.Handling<FMTFWorkerAdvertisement>(this, &FMTFWireSession::HandleWorkerAdvertisement)
 		.Handling<FMTFWorkerLivenessPing>(this, &FMTFWireSession::HandleWorkerLivenessPing)
-		.Handling<FAutomationWorkerFindWorkersResponse>(this, &FMTFWireSession::HandleFindWorkersResponse);
+		.Handling<FAutomationWorkerFindWorkersResponse>(this, &FMTFWireSession::HandleFindWorkersResponse)
+		.Handling<FMTFWorkerCensusPong>(this, &FMTFWireSession::HandleCensusPong);
 
 	if (!Endpoint.IsValid())
 	{
@@ -41,6 +42,7 @@ void FMTFWireSession::Start(const FGuid& InSessionGuid)
 	Endpoint->Subscribe<FMTFWorkerAdvertisement>();
 	Endpoint->Subscribe<FMTFWorkerLivenessPing>();
 	Endpoint->Subscribe<FAutomationWorkerFindWorkersResponse>();
+	Endpoint->Subscribe<FMTFWorkerCensusPong>();
 
 	UE_LOGF(LogMTFE2EProc, Log, "WireSession started (guid=%ls)", *SessionGuid.ToString(EGuidFormats::Digits));
 }
@@ -91,7 +93,7 @@ void FMTFWireSession::Stop()
 		WorkerGameNetConnected.Reset();
 		WorkerConnectErrors.Reset();
 		WorkerConfigured.Reset();
-		DiscoveredInstanceIds.Reset();
+		DiscoveredWorkers.Reset();
 		WorkerSettled.Reset();
 		WorkerSessionEmptied.Reset();
 		WorkerContentUnavailable.Reset();
@@ -482,7 +484,7 @@ void FMTFWireSession::BroadcastWorkerBootstrap(const FGuid& InSessionGuid, const
 	LocalEndpoint->Publish(Msg, EMessageScope::Network);
 }
 
-void FMTFWireSession::RequestWorkerCensus()
+void FMTFWireSession::RequestWorkerCensus(bool bResetDiscovered)
 {
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> LocalEndpoint;
 	{
@@ -495,9 +497,10 @@ void FMTFWireSession::RequestWorkerCensus()
 		return;
 	}
 
+	if (bResetDiscovered)
 	{
 		FScopeLock Lock(&AdvertisedLock);
-		DiscoveredInstanceIds.Reset();
+		DiscoveredWorkers.Reset();
 	}
 
 	// AutomationWorker only answers FindWorkers when the request carries its discovery-gate changelist.
@@ -508,6 +511,12 @@ void FMTFWireSession::RequestWorkerCensus()
 	Msg->SessionId = SessionGuid;
 
 	LocalEndpoint->Publish(Msg, EMessageScope::Network);
+
+	// FindWorkers alone misses a heavy worker whose AutomationWorker defers its reply until the asset registry finishes loading; the doorbell census answers immediately.
+	FMTFWorkerCensusPing* CensusMsg = FMessageEndpoint::MakeMessage<FMTFWorkerCensusPing>();
+	CensusMsg->SessionGuid = SessionGuid;
+
+	LocalEndpoint->Publish(CensusMsg, EMessageScope::Network);
 }
 
 void FMTFWireSession::HandleFindWorkersResponse(const FAutomationWorkerFindWorkersResponse& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& /*Context*/)
@@ -518,14 +527,49 @@ void FMTFWireSession::HandleFindWorkersResponse(const FAutomationWorkerFindWorke
 		return;
 	}
 
-	FScopeLock Lock(&AdvertisedLock);
-	DiscoveredInstanceIds.Add(Msg.InstanceId);
+	RecordDiscoveredWorker(Msg.InstanceId, NAME_None, /*bDedicatedServer=*/false);
 }
 
-TArray<FGuid> FMTFWireSession::GetDiscoveredInstanceIds() const
+void FMTFWireSession::HandleCensusPong(const FMTFWorkerCensusPong& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& /*Context*/)
+{
+	if (Msg.SessionGuid != SessionGuid || Msg.InstanceId == FApp::GetInstanceId())
+	{
+		return;
+	}
+
+	RecordDiscoveredWorker(Msg.InstanceId, Msg.WokenRoleTag, Msg.bDedicatedServer);
+}
+
+void FMTFWireSession::RecordDiscoveredWorker(const FGuid& InstanceId, FName WokenRoleTag, bool bDedicatedServer)
 {
 	FScopeLock Lock(&AdvertisedLock);
-	return DiscoveredInstanceIds.Array();
+
+	for (FMTFDiscoveredWorker& Existing : DiscoveredWorkers)
+	{
+		if (Existing.InstanceId != InstanceId)
+		{
+			continue;
+		}
+
+		if (WokenRoleTag != NAME_None)
+		{
+			Existing.WokenRoleTag = WokenRoleTag;
+		}
+
+		Existing.bDedicatedServer |= bDedicatedServer;
+		return;
+	}
+
+	FMTFDiscoveredWorker& Added = DiscoveredWorkers.AddDefaulted_GetRef();
+	Added.InstanceId = InstanceId;
+	Added.WokenRoleTag = WokenRoleTag;
+	Added.bDedicatedServer = bDedicatedServer;
+}
+
+TArray<FMTFDiscoveredWorker> FMTFWireSession::GetDiscoveredWorkers() const
+{
+	FScopeLock Lock(&AdvertisedLock);
+	return DiscoveredWorkers;
 }
 
 void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker)

@@ -164,15 +164,53 @@ void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Po
 		Pool->ClearWorkerAdvertisement(GapRole);
 	}
 
-	Pool->RequestWorkerCensus();
+	Pool->RequestWorkerCensus(/*bResetDiscovered=*/true);
 
 	bFindClaimActive = true;
 	bFindClaimBootstrapSent = false;
 	FindClaimStartTime = FPlatformTime::Seconds();
+	FindClaimLastCensusTime = FindClaimStartTime;
 	FindClaimAssignedRoles.Reset();
 	FindClaimAdoptedRoles.Reset();
 
 	UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: census requested for %d gap role(s)", FindClaimGapRoles.Num());
+}
+
+void FMTFMultiProcessBackend::BuildFindClaimAssignment(const TArray<FMTFDiscoveredWorker>& Discovered, TMap<FGuid, FName>& OutInstanceRoles) const
+{
+	TArray<FName> UnassignedRoles = FindClaimGapRoles;
+	TArray<const FMTFDiscoveredWorker*> DormantWorkers;
+
+	// A worker a prior census already woke is pinned to that role; it cannot take another.
+	for (const FMTFDiscoveredWorker& Worker : Discovered)
+	{
+		if (Worker.WokenRoleTag != NAME_None)
+		{
+			if (UnassignedRoles.Remove(Worker.WokenRoleTag) > 0)
+			{
+				OutInstanceRoles.Add(Worker.InstanceId, Worker.WokenRoleTag);
+			}
+
+			continue;
+		}
+
+		DormantWorkers.Add(&Worker);
+	}
+
+	for (const FName& GapRole : UnassignedRoles)
+	{
+		const bool bServerRole = GapRole == UE::MTF::E2E::NAME_Server;
+
+		for (int32 WorkerIndex = 0; WorkerIndex < DormantWorkers.Num(); ++WorkerIndex)
+		{
+			if (DormantWorkers[WorkerIndex]->bDedicatedServer == bServerRole)
+			{
+				OutInstanceRoles.Add(DormantWorkers[WorkerIndex]->InstanceId, GapRole);
+				DormantWorkers.RemoveAt(WorkerIndex);
+				break;
+			}
+		}
+	}
 }
 
 void FMTFMultiProcessBackend::DriveFindClaim()
@@ -188,33 +226,45 @@ void FMTFMultiProcessBackend::DriveFindClaim()
 	Pool->ProgressAllSlots();
 
 	const bool bSuppressTimeouts = UE::MTF::AreTimeoutsSuppressed();
-	const double CensusBudget = bSuppressTimeouts ? 60.0 : 6.0;
+	const double EmptyCensusBudget = bSuppressTimeouts ? 60.0 : 6.0;
+	const double CensusBudget = bSuppressTimeouts ? 60.0 : 30.0;
+	const double CensusRebroadcastInterval = 2.0;
 	const double WakeBudget = bSuppressTimeouts ? 600.0 : 60.0;
 	const double Now = FPlatformTime::Seconds();
 
-	// Census phase: wait for enough responders or the census budget, then broadcast the wake once.
+	// Census phase: wait until every gap role has an assignable responder or the census budget expires, then broadcast the wake once.
 	if (!bFindClaimBootstrapSent)
 	{
-		const TArray<FGuid> Discovered = Pool->GetDiscoveredInstanceIds();
-		if (Discovered.Num() < FindClaimGapRoles.Num() && (Now - FindClaimStartTime) < CensusBudget)
+		const TArray<FMTFDiscoveredWorker> Discovered = Pool->GetDiscoveredWorkers();
+
+		TMap<FGuid, FName> InstanceRoles;
+		BuildFindClaimAssignment(Discovered, InstanceRoles);
+
+		// An empty mesh falls back to spawning fast; once anyone has answered, allow the full window for the rest.
+		const double Budget = Discovered.IsEmpty() ? EmptyCensusBudget : CensusBudget;
+		if (InstanceRoles.Num() < FindClaimGapRoles.Num() && (Now - FindClaimStartTime) < Budget)
 		{
+			// Re-ping without resetting: a worker can miss the kickoff broadcast, and accumulating keeps those that already answered.
+			if ((Now - FindClaimLastCensusTime) >= CensusRebroadcastInterval)
+			{
+				Pool->RequestWorkerCensus(/*bResetDiscovered=*/false);
+				FindClaimLastCensusTime = Now;
+			}
+
 			return;
 		}
 
-		if (Discovered.IsEmpty())
+		if (InstanceRoles.IsEmpty())
 		{
-			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: no co-session workers discovered in %.0fs; spawning the gap", CensusBudget);
+			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: no assignable co-session workers discovered in %.0fs (%d responder(s)); spawning the gap", Budget, Discovered.Num());
 			bFindClaimActive = false;
 			SpawnGapAndConfigure();
 			return;
 		}
 
-		TMap<FGuid, FName> InstanceRoles;
-		const int32 AssignCount = FMath::Min(Discovered.Num(), FindClaimGapRoles.Num());
-		for (int32 AssignIndex = 0; AssignIndex < AssignCount; ++AssignIndex)
+		for (const TPair<FGuid, FName>& Assignment : InstanceRoles)
 		{
-			InstanceRoles.Add(Discovered[AssignIndex], FindClaimGapRoles[AssignIndex]);
-			FindClaimAssignedRoles.Add(FindClaimGapRoles[AssignIndex]);
+			FindClaimAssignedRoles.Add(Assignment.Value);
 		}
 
 		UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: discovered %d worker(s); waking %d for the gap", Discovered.Num(), InstanceRoles.Num());

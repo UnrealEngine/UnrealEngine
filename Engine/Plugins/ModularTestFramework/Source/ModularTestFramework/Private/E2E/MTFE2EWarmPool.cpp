@@ -613,17 +613,17 @@ namespace UE::MTF::E2E
 		UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: broadcast worker bootstrap (session=%ls companions=%d roles=%d)", *SessionGuid.ToString(EGuidFormats::Digits), Companions.Num(), InstanceRoles.Num());
 	}
 
-	void FMTFE2EWarmPool::RequestWorkerCensus()
+	void FMTFE2EWarmPool::RequestWorkerCensus(bool bResetDiscovered)
 	{
 		if (WireSession.IsValid())
 		{
-			WireSession->RequestWorkerCensus();
+			WireSession->RequestWorkerCensus(bResetDiscovered);
 		}
 	}
 
-	TArray<FGuid> FMTFE2EWarmPool::GetDiscoveredInstanceIds() const
+	TArray<FMTFDiscoveredWorker> FMTFE2EWarmPool::GetDiscoveredWorkers() const
 	{
-		return WireSession.IsValid() ? WireSession->GetDiscoveredInstanceIds() : TArray<FGuid>();
+		return WireSession.IsValid() ? WireSession->GetDiscoveredWorkers() : TArray<FMTFDiscoveredWorker>();
 	}
 
 	bool FMTFE2EWarmPool::HasWorkerAdvertised(FName RoleTag) const

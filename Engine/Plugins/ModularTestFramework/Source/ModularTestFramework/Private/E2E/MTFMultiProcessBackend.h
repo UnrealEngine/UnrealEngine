@@ -63,6 +63,9 @@ private:
 
 	void DriveFindClaim();
 
+	// Pins already-woken responders to their role, then fills the rest by capability: Server needs a dedicated-server process, clients need a non-server. Unmatched roles fall through to the spawn block.
+	void BuildFindClaimAssignment(const TArray<FMTFDiscoveredWorker>& Discovered, TMap<FGuid, FName>& OutInstanceRoles) const;
+
 	void SpawnGapAndConfigure();
 
 	void RecordClaimedRole(FName RoleTag);
@@ -127,6 +130,7 @@ private:
 	bool bFindClaimBootstrapSent = false;
 	double FindClaimStartTime = 0.0;
 	double FindClaimBroadcastTime = 0.0;
+	double FindClaimLastCensusTime = 0.0;
 	TArray<FName> FindClaimGapRoles;
 	TArray<FName> FindClaimAssignedRoles;
 	TSet<FName> FindClaimAdoptedRoles;

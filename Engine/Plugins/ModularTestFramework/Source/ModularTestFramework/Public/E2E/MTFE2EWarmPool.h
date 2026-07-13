@@ -118,9 +118,9 @@ namespace UE::MTF::E2E
 		// Wakes the in-session workers named in InstanceRoles (keyed by instance id) so each takes its assigned role, mounts companions, and advertises into this pool's WireSession.
 		void BroadcastBootstrap(const TMap<FGuid, FName>& InstanceRoles);
 
-		// Censuses in-session workers via FAutomation FindWorkers (async); poll GetDiscoveredInstanceIds across ticks for the result.
-		void RequestWorkerCensus();
-		TArray<FGuid> GetDiscoveredInstanceIds() const;
+		// Censuses in-session workers via FAutomation FindWorkers unioned with a doorbell ping (async); poll GetDiscoveredWorkers across ticks for the result. bResetDiscovered clears prior responders: true for the initial census, false to re-ping and accumulate.
+		void RequestWorkerCensus(bool bResetDiscovered);
+		TArray<FMTFDiscoveredWorker> GetDiscoveredWorkers() const;
 
 		// True once the role has advertised into this pool's WireSession (a woken worker advertises after its endpoint starts).
 		bool HasWorkerAdvertised(FName RoleTag) const;

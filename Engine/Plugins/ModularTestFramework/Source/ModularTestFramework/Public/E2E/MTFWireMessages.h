@@ -207,6 +207,44 @@ struct FMTFWorkerBootstrap
 	TMap<FGuid, FName> InstanceRoles;
 };
 
+// Controller solicits dormant-worker presence over the doorbell instead of FAutomation FindWorkers, which a heavy worker defers until its asset registry finishes loading. A worker answers iff SessionGuid == FApp::GetSessionId(), reporting its FApp::GetInstanceId() for role assignment.
+USTRUCT()
+struct FMTFWorkerCensusPing
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid SessionGuid;
+};
+
+USTRUCT()
+struct FMTFWorkerCensusPong
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid SessionGuid;
+
+	UPROPERTY()
+	FGuid InstanceId;
+
+	// NAME_None until this doorbell accepts a bootstrap; the woken role afterwards, so a re-census pins the worker to it instead of positionally reassigning.
+	UPROPERTY()
+	FName WokenRoleTag;
+
+	// Mirrors the launch-path role derivation: only a dedicated-server process can take the Server role, and it cannot join as a client.
+	UPROPERTY()
+	bool bDedicatedServer = false;
+};
+
+// Controller-side census record accumulated from doorbell pongs and FindWorkers responses; not itself a wire message.
+struct FMTFDiscoveredWorker
+{
+	FGuid InstanceId;
+	FName WokenRoleTag;
+	bool bDedicatedServer = false;
+};
+
 // Sent after the server's listen address is known; client travels via UEngine::SetClientTravel.
 USTRUCT()
 struct FMTFConnectToServer

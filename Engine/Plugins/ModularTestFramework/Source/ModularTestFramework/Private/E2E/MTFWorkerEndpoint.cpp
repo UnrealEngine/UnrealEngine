@@ -188,15 +188,17 @@ namespace
 		{
 			Endpoint = FMessageEndpoint::Builder(TEXT("MTF.E2E.Bootstrap"))
 				.ReceivingOnAnyThread()
-				.Handling<FMTFWorkerBootstrap>(this, &FMTFWorkerBootstrapListener::HandleBootstrap);
+				.Handling<FMTFWorkerBootstrap>(this, &FMTFWorkerBootstrapListener::HandleBootstrap)
+				.Handling<FMTFWorkerCensusPing>(this, &FMTFWorkerBootstrapListener::HandleCensusPing);
 
 			if (!Endpoint.IsValid())
 			{
 				return false;
 			}
 
-			// The controller broadcasts FMTFWorkerBootstrap, so subscribe rather than rely on a directed send.
+			// The controller broadcasts FMTFWorkerBootstrap + FMTFWorkerCensusPing, so subscribe rather than rely on a directed send.
 			Endpoint->Subscribe<FMTFWorkerBootstrap>();
+			Endpoint->Subscribe<FMTFWorkerCensusPing>();
 			return true;
 		}
 
@@ -224,6 +226,12 @@ namespace
 			const FGuid SessionGuid = FApp::GetSessionId();
 			const FName RoleTag = *AssignedRole;
 			TArray<FString> Companions = Msg.Companions;
+
+			// A re-assignment cannot re-role a started endpoint (Start no-ops), so keep reporting the role this worker actually runs.
+			if (WokenRoleTag == NAME_None)
+			{
+				WokenRoleTag = RoleTag;
+			}
 
 			// FTSTicker not AsyncTask: Start mounts companions and runs ExecPython, which deadlocks against an in-progress GC if AsyncTask drains it inside LoadMap's pre-GC FlushRenderingCommands. The ticker fires at frame start, clear of that window.
 			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Companions, SessionGuid, RoleTag](float) -> bool
@@ -253,7 +261,26 @@ namespace
 			}));
 		}
 
+		void HandleCensusPing(const FMTFWorkerCensusPing& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+		{
+			if (Msg.SessionGuid != FApp::GetSessionId())
+			{
+				return;
+			}
+
+			FMTFWorkerCensusPong* Pong = FMessageEndpoint::MakeMessage<FMTFWorkerCensusPong>();
+			Pong->SessionGuid = FApp::GetSessionId();
+			Pong->InstanceId = FApp::GetInstanceId();
+			Pong->WokenRoleTag = WokenRoleTag;
+			Pong->bDedicatedServer = IsRunningDedicatedServer();
+
+			Endpoint->Send(Pong, Context->GetSender());
+		}
+
 		TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> Endpoint;
+
+		// Written by HandleBootstrap and read by HandleCensusPing, both serialized under the endpoint's handler lock.
+		FName WokenRoleTag;
 	};
 
 	TUniquePtr<FMTFWorkerBootstrapListener> GBootstrapListener;
@@ -1028,7 +1055,7 @@ void FMTFWorkerEndpoint::PublishAdvertisement()
 	Msg->bConfigured = bConfigured.load(std::memory_order_acquire);
 	Msg->bSettled = IsSettled();
 
-	// Re-read live NetDriver each publish (BindNextPort fallback). Loopback: workers are local-only.
+	// Re-read live NetDriver each publish (BindNextPort fallback).
 	if (RoleTag == UE::MTF::E2E::NAME_Server)
 	{
 		if (World != nullptr)
@@ -1056,7 +1083,18 @@ void FMTFWorkerEndpoint::PublishAdvertisement()
 					const int32 BoundPort = Addr->GetPort();
 					if (BoundPort != 0)
 					{
-						Msg->ListenAddress = FString::Printf(TEXT("127.0.0.1:%d"), BoundPort);
+						TSharedRef<FInternetAddr> AdvertisedAddr = Addr->Clone();
+
+						// A wildcard bind is unreachable as a connect target, so substitute the family's loopback for the same-box pool workers it implies; a concrete bind (e.g. -multihome) is advertised as-is because a multihomed client cannot reach loopback.
+						if (!AdvertisedAddr->IsValid())
+						{
+							AdvertisedAddr->SetLoopbackAddress();
+
+							// SetLoopbackAddress clears the port.
+							AdvertisedAddr->SetPort(BoundPort);
+						}
+
+						Msg->ListenAddress = AdvertisedAddr->ToString(/*bAppendPort=*/true);
 					}
 				}
 			}
