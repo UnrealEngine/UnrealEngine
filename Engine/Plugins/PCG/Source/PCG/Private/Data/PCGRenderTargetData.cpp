@@ -12,9 +12,16 @@ PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoRenderTarget2D, UPCGRenderTargetData)
 
 namespace PCGRenderTargetDataHelpers
 {
-	static bool SupportsDirectReadback(ETextureRenderTargetFormat InFormat)
+	// Multi-channel float formats: readable directly as FLinearColor (glReadPixels GL_FLOAT, valid for float surfaces).
+	static bool SupportsDirectFloatReadback(ETextureRenderTargetFormat InFormat)
 	{
-		return InFormat == RTF_RGBA16f || InFormat == RTF_RGBA32f || InFormat == RTF_RGBA8 || InFormat == RTF_RGB10A2;
+		return InFormat == RTF_RGBA16f || InFormat == RTF_RGBA32f;
+	}
+
+	// Multi-channel fixed-point (UNORM) formats: must be read as FColor (glReadPixels GL_UNSIGNED_BYTE); GL_FLOAT is rejected on OpenGL ES.
+	static bool SupportsDirectByteReadback(ETextureRenderTargetFormat InFormat)
+	{
+		return InFormat == RTF_RGBA8 || InFormat == RTF_RGB10A2;
 	}
 }
 
@@ -85,10 +92,13 @@ bool UPCGRenderTargetData::RequestCPUReadback()
 		return true;
 	}
 
-	if (!PCGRenderTargetDataHelpers::SupportsDirectReadback(RenderTarget->RenderTargetFormat))
+	const ETextureRenderTargetFormat RTFormat = RenderTarget->RenderTargetFormat;
+	const bool bFloatReadback = PCGRenderTargetDataHelpers::SupportsDirectFloatReadback(RTFormat);
+
+	if (!bFloatReadback && !PCGRenderTargetDataHelpers::SupportsDirectByteReadback(RTFormat))
 	{
-		// ReadLinearColorPixels cannot handle this format (e.g. single-channel PF_G8 asserts in the RHI). Fall back to the shared
-		// compute-sample readback, which samples into a readable RGBA/float staging texture and works for any samplable format.
+		// Anything else (e.g. single-channel PF_G8, which asserts in the RHI) goes through the shared compute-sample readback,
+		// which samples into a readable RGBA/float staging texture and works for any samplable format.
 		return DispatchReadbackFromGPU();
 	}
 
@@ -97,7 +107,23 @@ bool UPCGRenderTargetData::RequestCPUReadback()
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGRenderTargetData::RequestCPUReadback);
 		const FIntRect Rect = FIntRect(0, 0, RenderTarget->SizeX, RenderTarget->SizeY);
 		const FReadSurfaceDataFlags ReadPixelFlags(RCM_MinMax);
-		RTResource->ReadLinearColorPixels(ColorData, ReadPixelFlags, Rect);
+
+		if (bFloatReadback)
+		{
+			RTResource->ReadLinearColorPixels(ColorData, ReadPixelFlags, Rect);
+		}
+		else
+		{
+			// UNORM formats must be read as 8-bit; glReadPixels(GL_FLOAT) is rejected for fixed-point targets on OpenGL ES.
+			TArray<FColor> ByteData;
+			RTResource->ReadPixels(ByteData, ReadPixelFlags, Rect);
+
+			ColorData.SetNumUninitialized(ByteData.Num());
+			for (int32 PixelIndex = 0; PixelIndex < ByteData.Num(); ++PixelIndex)
+			{
+				ColorData[PixelIndex] = ByteData[PixelIndex].ReinterpretAsLinear();
+			}
+		}
 	}
 
 	bIsReadbackComplete = true;
