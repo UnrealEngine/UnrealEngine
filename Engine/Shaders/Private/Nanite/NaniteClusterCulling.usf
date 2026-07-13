@@ -120,8 +120,6 @@ void TransformNodeCullingBounds(
 	inout FNodeCullingBounds Bounds
 )
 {
-	// TODO: Nanite-Skinning
-
 #if USE_SPLINEDEFORM
 	// To reduce the cost of register pressure from loading the spline mesh parameters, we loop once for each spline
 	// mesh instance in the wave so the compiler can treat the parameters as uniform across the entire wave as an
@@ -172,11 +170,11 @@ void TransformNodeCullingBounds(
 		&& !bIsAssemblyPart // TODO: Nanite-Assemblies: Remove this when part bone transforms are accessible
 		&& GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming)
 	{
+		const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+		
 		BRANCH
 		if (bCompileTimeCluster)
 		{
-			const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
-
 			BRANCH
 			if (Cluster.bVoxel)
 			{
@@ -205,8 +203,6 @@ void TransformNodeCullingBounds(
 		#endif
 		)
 		{
-			const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
-
 			float3 BoundsMin =  1e20f;
 			float3 BoundsMax = -1e20f;
 
@@ -234,6 +230,21 @@ void TransformNodeCullingBounds(
 			Bounds.BoxExtent = InstanceData.LocalBoundsExtent;
 			Bounds.BoxCenter = InstanceData.LocalBoundsCenter;
 		}
+
+		// TODO: Implement LOD Bound deformation for skinning
+		// Uniformly apply the root transform to account for root motion while maintaining monotonicity.
+		const float4x3 RootBoneTransform = LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false));
+		const float3 ScaleSq = {
+			length2(RootBoneTransform[0]),
+			length2(RootBoneTransform[1]),
+			length2(RootBoneTransform[2])
+		};
+		const float MaxScale = sqrt(max3(ScaleSq.x, ScaleSq.y, ScaleSq.z));
+		const float MinScale = sqrt(min3(ScaleSq.x, ScaleSq.y, ScaleSq.z));
+		Bounds.Sphere.xyz = mul(float4(Bounds.Sphere.xyz, 1.0f), RootBoneTransform);
+		Bounds.Sphere.w *= MaxScale;
+		Bounds.MeshMinDeformScale = MinScale;
+		Bounds.NodeMaxDeformScale = MaxScale;
 	}
 
 #if SUPPORT_FIRST_PERSON_RENDERING
@@ -294,8 +305,8 @@ bool SmallEnoughToDraw(
 	inout bool bUseHWRaster
 )
 {
-	float ProjectedEdgeScale = GetProjectedEdgeScales( NaniteView, InstanceData, DynamicData, Bounds.Sphere ).x;
-	float UniformScale = Bounds.MeshMinDeformScale * min3( InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z );
+	float ProjectedEdgeScale = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, Bounds.Sphere).x;
+	float UniformScale = Bounds.MeshMinDeformScale * min3(InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z);
 	bool bVisible = ProjectedEdgeScale > UniformScale * LODError * NaniteView.LODScale;
 
 	if (RenderFlags & NANITE_RENDER_FLAG_FORCE_HW_RASTER)
@@ -304,8 +315,12 @@ bool SmallEnoughToDraw(
 	}
 	else
 	{
+		// Use the culling AABB for the HW/SW decision, as that most closely represents the actual bounds of the cluster
+		const float4 CullingSphere = float4(Bounds.BoxCenter, length(Bounds.BoxExtent));
+		float CullingProjectedEdgeScale = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, CullingSphere).x;
+
 		float HWEdgeScale = InstanceData.NonUniformScale.w * Bounds.NodeMaxDeformScale;
-		bUseHWRaster |= ProjectedEdgeScale < HWEdgeScale * abs( EdgeLength ) * NaniteView.LODScaleHW; // TODO: EdgeLength shouldn't have sign
+		bUseHWRaster |= CullingProjectedEdgeScale < HWEdgeScale * abs(EdgeLength) * NaniteView.LODScaleHW; // TODO: EdgeLength shouldn't have sign
 	}
 
 	return bVisible;
