@@ -75,9 +75,8 @@ void MarkProbesUsedByGBufferCS(
 
 			if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
 			{
-				float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 				float CellSize = GetRadianceProbeClipmapCellSizeForMark(ClipmapIndex);
-				float3 BiasOffset = GetIrradianceFieldSamplingOffset(WorldNormal, V, CellSize);
+				float3 BiasOffset = GetIrradianceFieldSamplingOffset(TranslatedWorldPosition, WorldNormal, CellSize);
 
 				TranslatedWorldPosition += BiasOffset;
 				MarkPositionUsedInIndirectionTexture(TranslatedWorldPosition, ClipmapIndex);
