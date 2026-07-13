@@ -1308,8 +1308,11 @@ namespace UnrealBuildTool
 
 		private void CheckSOInGradleFolderAre16KbCompatible(string GradlePath)
 		{
-			CheckSOInFolderAre16KbCompatible($"{GradlePath}/jniLibs/arm64-v8a");
-			CheckSOInFolderAre16KbCompatible($"{GradlePath}/libs/arm64-v8a");
+			foreach (string NDKArch in new[] { "arm64-v8a", "x86_64" })
+			{
+				CheckSOInFolderAre16KbCompatible($"{GradlePath}/jniLibs/{NDKArch}");
+				CheckSOInFolderAre16KbCompatible($"{GradlePath}/libs/{NDKArch}");
+			}
 		}
 
 		private static void CopySO(string FinalName, string SourceName)
