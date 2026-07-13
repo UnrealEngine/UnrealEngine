@@ -19,8 +19,8 @@ class FVerseFunctionProperty : public FVerseFunctionProperty_Super
 {
 	DECLARE_FIELD_API(FVerseFunctionProperty, FVerseFunctionProperty_Super, CASTCLASS_None, VERSENATIVE_API)
 
-		/** Points to the source delegate function (the function declared with the delegate keyword) used in the declaration of this delegate property. */
-		TObjectPtr<UFunction> SignatureFunction;
+	/** Points to the source delegate function (the function declared with the delegate keyword) used in the declaration of this delegate property. */
+	TObjectPtr<UFunction> SignatureFunction;
 public:
 
 	typedef FVerseFunctionProperty_Super::TTypeFundamentals TTypeFundamentals;
@@ -28,9 +28,17 @@ public:
 
 	FVerseFunctionProperty(FFieldVariant InOwner, const FName& InName)
 		: FVerseFunctionProperty_Super(InOwner, InName)
-		, SignatureFunction(nullptr)
 	{
 	}
+
+	VERSENATIVE_API FVerseFunctionProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FVerseFunctionProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
+		: Super(InBaseParams)
+		, SignatureFunction(InSignatureFunction)
+	{}
+#endif
 
 	// UObject interface
 	VERSENATIVE_API virtual void Serialize(FArchive& Ar) override;

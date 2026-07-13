@@ -2260,13 +2260,12 @@ bool FSolClassGenerator::ValidateFunction(const uLang::CFunction* SemanticFuncti
 		UVerseFunction* const* NativeFunction = UHTNativeFunctionMap.Find(MangledName);
 		if (NativeFunction == nullptr)
 		{
-			FString NewMangledString2 = Verse::Names::VerseFuncToUEName(
-				FULangConversionUtils::ULangStrToFString(
-					SemanticFunction->GetDecoratedName(static_cast<uint16_t>(uLang::EFunctionStringFlag::QualifiedVersion2))));
+			uLang::CUTF8String VerseName = SemanticFunction->GetDecoratedName(static_cast<uint16_t>(uLang::EFunctionStringFlag::QualifiedVersion2));
+			FString NewMangledString2 = Verse::Names::VerseFuncToUEName(FULangConversionUtils::ULangStrToFString(VerseName));
 			Diagnostics->AppendGlitch(
 				{ uLang::EDiagnostic::ErrAssembler_Internal,
-					uLang::CUTF8String("The native type: `%s(%s)` defines a function `%s` which isn't present in the native class", SemanticFunction->_EnclosingScope.GetScopeName().AsCString(),
-						FULangConversionUtils::FStringToULangStr(OwningClassBindingData->ImportName).AsCString(), SemanticFunction->AsNameCString()) },
+					uLang::CUTF8String("The native type: `%s(%s)` defines a function `%s(%s)` which isn't present in the native class", SemanticFunction->_EnclosingScope.GetScopeName().AsCString(),
+						FULangConversionUtils::FStringToULangStr(OwningClassBindingData->ImportName).AsCString(), SemanticFunction->AsNameCString(), VerseName.AsCString()) },
 				{ FunctionLocusExpr });
 			return false;
 		}

@@ -160,6 +160,10 @@ void FVerseFunctionProperty::ExportValueToText(FString& OutputString, const FVer
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FVerseFunctionProperty)
 
+FVerseFunctionProperty::FVerseFunctionProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop)
+	: FVerseFunctionProperty_Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
+{}
+
 void FVerseFunctionProperty::PostDuplicate(const FField& InField)
 {
 	const FVerseFunctionProperty& Source = static_cast<const FVerseFunctionProperty&>(InField);
