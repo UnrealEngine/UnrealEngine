@@ -1106,19 +1106,28 @@ inline bool FMassArchetypeData::ContainsSparseElement(TNotNull<const UScriptStru
 
 inline const FMassElementBitSet& FMassArchetypeData::GetSparseElementsBitSet() const
 {
-	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
-
-	if (bSparseElementsBitSetDirty)
 	{
-		CachedSparseElementsBitSet.Reset();
-		for (const FMassArchetypeChunk& Chunk : Chunks)
+		UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+		if (bSparseElementsBitSetDirty == false)
 		{
-			if (Chunk.HasSparseElements())
-			{
-				CachedSparseElementsBitSet += Chunk.GetSparseElementsUnsafe().GetSparseElementsPresent();
-			}
+			return CachedSparseElementsBitSet;
 		}
-		bSparseElementsBitSetDirty = false;
 	}
+
+	// The rebuild mutates the cache members despite the accessor being const, so it requires exclusive
+	// access. A read scope would not do: read-read never conflicts, so two threads rebuilding
+	// concurrently would corrupt the cache without tripping the detector.
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+
+	CachedSparseElementsBitSet.Reset();
+	for (const FMassArchetypeChunk& Chunk : Chunks)
+	{
+		if (Chunk.HasSparseElements())
+		{
+			CachedSparseElementsBitSet += Chunk.GetSparseElementsUnsafe().GetSparseElementsPresent();
+		}
+	}
+	bSparseElementsBitSetDirty = false;
+
 	return CachedSparseElementsBitSet;
 }
