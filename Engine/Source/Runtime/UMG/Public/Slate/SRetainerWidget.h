@@ -138,7 +138,6 @@ private:
 	FGeometry PreviousAllottedGeometry;
 	FIntPoint PreviousClipRectSize;
 	TOptional<FSlateClippingState> PreviousClippingState;
-	FColor PreviousColorAndOpacity;
 	int32 LastIncomingLayerId;
 
 	UMG_API void UpdateWidgetRenderer();

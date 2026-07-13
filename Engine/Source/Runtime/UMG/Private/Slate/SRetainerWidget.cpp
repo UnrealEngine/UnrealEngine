@@ -67,6 +67,11 @@ FAutoConsoleVariableRef DeferRetainedRenderingRT(
 	GDeferRetainedRenderingRenderThread,
 	TEXT("Whether or not to defer retained rendering to happen at the same time as the rest of slate render thread work"));
 
+bool GRetainerLegacyOpacity = false;
+FAutoConsoleVariableRef CVarRetainerLegacyOpacity(
+	TEXT("Slate.Retainer.LegacyInheritedColorAndOpacity"),
+	GRetainerLegacyOpacity,
+	TEXT("If true, restores the legacy behavior where a retainer bakes inherited color/opacity into its render target. Otherwise caches at native opacity."));
 
 class FRetainerWidgetRenderingResources : public FDeferredCleanupInterface, public FGCObject
 {
@@ -112,7 +117,6 @@ TFrameValue<int32> SRetainerWidget::Shared_RetainerWorkThisFrame(0);
 SRetainerWidget::SRetainerWidget()
 	: PreviousRenderSize(FIntPoint::NoneValue)
 	, PreviousClipRectSize(FIntPoint::NoneValue)
-	, PreviousColorAndOpacity(FColor::Transparent)
 	, LastIncomingLayerId(0)
 	, VirtualWindow(SNew(SVirtualWindow))
 	, HittestGrid(MakeShared<FHittestGrid>())
@@ -443,12 +447,9 @@ SRetainerWidget::EPaintRetainedContentResult SRetainerWidget::PaintRetainedConte
 		}
 
 		// Aggressively repaint when a base state changes.
-		if (LayerId != LastIncomingLayerId
-			|| ColorAndOpacityTint != PreviousColorAndOpacity)
+		if (LayerId != LastIncomingLayerId)
 		{
 			LastIncomingLayerId = LayerId;
-			PreviousColorAndOpacity = ColorAndOpacityTint;
-
 			GetRootWidget()->Invalidate(EInvalidateWidgetReason::Paint);
 		}
 	}
@@ -616,7 +617,10 @@ int32 SRetainerWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		// Copy the current user index into the new grid since nested hittest grids should inherit their parents user id
 		NewArgs.GetHittestGrid().SetUserIndex(Args.RootGrid.GetUserIndex());
 
-		FSlateInvalidationContext Context(OutDrawElements, InWidgetStyle);
+		const FWidgetStyle ContentWidgetStyle = GRetainerLegacyOpacity
+			? InWidgetStyle
+			: FWidgetStyle().SetForegroundColor(InWidgetStyle.GetForegroundColor());
+		FSlateInvalidationContext Context(OutDrawElements, ContentWidgetStyle);
 		Context.bParentEnabled = bParentEnabled;
 		Context.bAllowFastPathUpdate = true;
 		Context.LayoutScaleMultiplier = GetPrepassLayoutScaleMultiplier();
@@ -651,7 +655,8 @@ int32 SRetainerWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 
 			if (RenderTarget->GetSurfaceWidth() >= 1 && RenderTarget->GetSurfaceHeight() >= 1)
 			{
-				const FLinearColor ComputedColorAndOpacity(Context.WidgetStyle.GetColorAndOpacityTint() * GetColorAndOpacity() * SurfaceBrush.GetTint(Context.WidgetStyle));
+				const FWidgetStyle ActiveWidgetStyle = GRetainerLegacyOpacity ? Context.WidgetStyle : InWidgetStyle;
+				const FLinearColor ComputedColorAndOpacity(ActiveWidgetStyle.GetColorAndOpacityTint() * GetColorAndOpacity() * SurfaceBrush.GetTint(ActiveWidgetStyle));
 				// Retainer widget uses pre-multiplied alpha, so pre-multiply the color by the alpha to respect opacity.
 				const FLinearColor PremultipliedColorAndOpacity(ComputedColorAndOpacity * ComputedColorAndOpacity.A);
 
