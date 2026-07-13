@@ -40,6 +40,7 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectGlobalsInternal.h"
 #include "UObject/Package.h"
 #include "Templates/Casts.h"
 #include "UObject/PropertyPortFlags.h"
@@ -6213,31 +6214,18 @@ FString FAssetMsg::GetAssetLogString(const UObject* Object, const FString& Messa
 #if !UE_WITH_CONSTINIT_UOBJECT
 namespace UECodeGen_Private
 {
-	template <typename PropertyType, typename PropertyParamsType>
-	PropertyType* NewFProperty(FFieldVariant Outer, const FPropertyParamsBase& PropBase)
+	PropertyCreator PropertyCreators[int(PropertyTypeMask) + 1];
+	void RegisterPropertyCreator(EPropertyGenFlags Flags, PropertyCreator Creator)
 	{
-		const PropertyParamsType& Prop = (const PropertyParamsType&)PropBase;
-		PropertyType* NewProp = nullptr;
+		int Type = int(Flags & PropertyTypeMask);
+		check(PropertyCreators[Type] == nullptr);
+		PropertyCreators[Type] = Creator;
+	}
 
-		if (Prop.SetterFunc || Prop.GetterFunc)
-		{
-			NewProp = new TPropertyWithSetterAndGetter<PropertyType>(Outer, Prop);
-		}
-		else
-		{
-			NewProp = new PropertyType(Outer, Prop);
-		}
-
-#if WITH_METADATA
-		if (Prop.NumMetaData)
-		{
-			for (const FMetaDataPairParam* MetaDataData = Prop.MetaDataArray, *MetaDataEnd = MetaDataData + Prop.NumMetaData; MetaDataData != MetaDataEnd; ++MetaDataData)
-			{
-				NewProp->SetMetaData(UTF8_TO_TCHAR(MetaDataData->NameUTF8), UTF8_TO_TCHAR(MetaDataData->ValueUTF8));
-			}
-		}
-#endif
-		return NewProp;
+	void UnregisterPropertyCreator(EPropertyGenFlags Flags)
+	{
+		int Type = int(Flags & PropertyTypeMask);
+		PropertyCreators[Type] = nullptr;
 	}
 
 	FProperty* ConstructFProperty(FFieldVariant Outer, const FPropertyParamsBase* const*& PropertyArray, int32& NumProperties)
@@ -6251,9 +6239,11 @@ namespace UECodeGen_Private
 		{
 			default:
 			{
-				// Unsupported property type
-				check(false);
+				int Type = int(PropBase->Flags & PropertyTypeMask);
+				check(PropertyCreators[Type] != nullptr);
+				NewProp = PropertyCreators[Type](Outer, *PropBase, ReadMore);
 			}
+			break;
 
 			case EPropertyGenFlags::Byte:
 			{
@@ -6520,7 +6510,6 @@ namespace UECodeGen_Private
 			}
 			break;
 #endif
-
 		}
 
 		NewProp->ArrayDim = PropBase->ArrayDim;

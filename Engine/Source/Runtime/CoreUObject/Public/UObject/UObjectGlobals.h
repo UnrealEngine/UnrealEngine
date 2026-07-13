@@ -3788,11 +3788,11 @@ namespace UECodeGen_Private
 		VerseCell         = 0x26,
 		VerseType         = 0x27,
 		VerseLegacyValue  = 0x28, // FVRestValueProperty with a legacy property
+		VerseFunction     = 0x29,
 
 		// Property-specific flags
 		NativeBool        = 0x40,
 		ObjectPtr         = 0x40,
-
 	};
 
 	static_assert(std::is_same_v<int32,  int         >, "CoreUObject property system expects int32 to be an int");
@@ -3928,6 +3928,13 @@ namespace UECodeGen_Private
 	};
 
 	struct FDelegatePropertyParams // : FPropertyParamsBaseWithOffset
+	{
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UFunction*				(*SignatureFunctionFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
+	};
+
+	struct FVerseFunctionPropertyParams // : FPropertyParamsBaseWithOffset
 	{
 		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
 		UFunction*				(*SignatureFunctionFunc)(ETypeConstructPhase);
