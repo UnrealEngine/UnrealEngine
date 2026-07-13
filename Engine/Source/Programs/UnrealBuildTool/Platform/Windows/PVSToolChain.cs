@@ -602,8 +602,9 @@ namespace UnrealBuildTool
 		readonly UnrealTargetPlatform Platform;
 		readonly Version AnalyzerVersion;
 
-		static readonly Version _minAnalyzerVersion = new Version("7.30");
-		static readonly Version _analysisPathsSkipVersion = new Version("7.34");
+		static readonly Version _minAnalyzerVersion = new Version(7, 30);
+		static readonly Version _analysisPathsSkipVersion = new Version(7, 34);
+		static readonly Version _clangCommentNewlineFixVersion = new Version(7, 43, 108026, 459);
 
 		const string OutputFileExtension = ".PVS-Studio.log";
 
@@ -1006,7 +1007,7 @@ namespace UnrealBuildTool
 
 			// Clang preprocessor has an issue where it emits \r\r\n for multi-line block comments that causes line numbers to be miscounted
 			// so we need to fix up preprocessed source to fix those stray carriage returns
-			if (Target.WindowsPlatform.Compiler.IsClang())
+			if (Target.WindowsPlatform.Compiler.IsClang() && AnalyzerVersion < _clangCommentNewlineFixVersion)
 			{
 				FileItem fixedFileItem = FileItem.GetItemByFileReference(preprocessedFileItem.Location.ChangeExtension(".fixed.i"));
 				Action fixAction = graph.CreateRecursiveAction<PVSFixPreprocess>(ActionType.PostBuildStep, $"-Input=\"{preprocessedFileItem}\" -Output=\"{fixedFileItem}\"");
