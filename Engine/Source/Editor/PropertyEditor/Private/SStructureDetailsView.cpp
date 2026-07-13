@@ -37,6 +37,9 @@ void SStructureDetailsView::Construct(const FArguments& InArgs)
 {
 	DetailsViewArgs = InArgs._DetailsViewArgs;
 
+	// Honor bShowHeaders so structure details views can hide category headers, matching SDetailsView
+	CurrentFilter.bShowHeaders = DetailsViewArgs.bShowHeaders;
+
 	ColumnSizeData.SetValueColumnWidth(DetailsViewArgs.ColumnWidth);
 	ColumnSizeData.SetRightColumnMinWidth(DetailsViewArgs.RightColumnMinWidth);
 
