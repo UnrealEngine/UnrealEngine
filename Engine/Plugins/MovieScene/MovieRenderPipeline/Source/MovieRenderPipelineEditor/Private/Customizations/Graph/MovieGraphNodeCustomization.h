@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "Graph/MovieGraphNode.h"
@@ -30,6 +31,7 @@ protected:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
 		AddTokenAutocompleteWidgetToAllEligibleProperties(DetailBuilder);
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 
 		// Hide the "Properties" category, which houses the dynamic properties, if there are no dynamic properties
 		// on the node. An empty category in the details panel is messy/confusing.

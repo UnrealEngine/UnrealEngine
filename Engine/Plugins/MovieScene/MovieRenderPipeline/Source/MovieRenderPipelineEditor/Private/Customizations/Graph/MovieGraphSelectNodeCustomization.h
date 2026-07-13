@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -175,6 +176,8 @@ protected:
 				}
 			}
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

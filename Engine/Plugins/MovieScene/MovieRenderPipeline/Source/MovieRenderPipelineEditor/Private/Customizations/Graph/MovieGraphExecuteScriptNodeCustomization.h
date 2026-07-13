@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "Graph/Nodes/MovieGraphExecuteScriptNode.h"
 #include "IDetailCustomization.h"
@@ -68,6 +69,8 @@ protected:
 		{
 			EditorAndRuntimeRow->Visibility(EditorAndRuntimeVisibleAttr);
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

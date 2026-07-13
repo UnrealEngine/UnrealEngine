@@ -3,6 +3,7 @@
 
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IPropertyTypeCustomization.h"
@@ -34,6 +35,9 @@ protected:
 		const TSharedRef<IPropertyHandle> VersionNumberProp = InStructPropertyHandle->GetChildHandle(
 			GET_MEMBER_NAME_CHECKED(FMovieGraphVersioningSettings, VersionNumber)).ToSharedRef();
 
+		// While the VersioningSettings pin is connected, the value comes from the connection, so disable the editable widgets.
+		const TAttribute<bool> ValueEnabledAttr = UE::MovieRenderPipelineEditor::MakeConnectedPinEnabledAttribute(InStructPropertyHandle);
+
 		HeaderRow
 		.FilterString(VersionNumberProp->GetPropertyDisplayName())
 		.NameContent()
@@ -45,7 +49,8 @@ protected:
 		.HAlign(HAlign_Fill)
 		[
 			SNew(SHorizontalBox)
-			
+			.IsEnabled(ValueEnabledAttr)
+
 			+ SHorizontalBox::Slot()
 			.Padding(0, 2, 8, 2)
 			.HAlign(HAlign_Fill)

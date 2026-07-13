@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Customizations/ConsoleVariableCustomization.h"
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
@@ -85,6 +86,8 @@ protected:
 				})
 			];
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

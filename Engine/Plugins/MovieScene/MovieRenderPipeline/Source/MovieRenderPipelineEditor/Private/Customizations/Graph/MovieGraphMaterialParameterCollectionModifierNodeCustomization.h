@@ -4,6 +4,7 @@
 
 #include "Graph/Nodes/MovieGraphMaterialParameterCollectionModifierNode.h"
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailCustomization.h"
@@ -94,6 +95,8 @@ protected:
 				ParamGroup->AddPropertyRow(ChildHandle.ToSharedRef());
 			}
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

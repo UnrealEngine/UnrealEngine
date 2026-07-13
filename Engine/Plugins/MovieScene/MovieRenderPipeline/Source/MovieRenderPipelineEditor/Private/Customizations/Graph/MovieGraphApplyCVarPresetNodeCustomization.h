@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Customizations/ConsoleVariableSettingCustomization.h"
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Graph/MovieEdGraphNode.h"
@@ -176,6 +177,8 @@ protected:
 					FGetCVarMenu::CreateStatic(&CreateCVarOverrideMenu, ApplyPresetNode));
 			}
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailCustomization.h"
 #include "PropertyHandle.h"
@@ -54,6 +55,9 @@ protected:
 		{
 			CompressionLevelRow->Visibility(CompressionLevelVisibleAttr);
 		}
+
+		// Apply the connected-pin lock here (before the multi-layer-only early return below) so it runs for all EXR nodes.
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 
 		// These properties are only relevant to single-layer EXRs, not multi-layer.
 		const TSharedRef<IPropertyHandle> CompositeOntoFinalImageProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphImageSequenceOutputNode_EXR, bCompositeOntoFinalImage));

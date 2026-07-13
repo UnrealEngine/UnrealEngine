@@ -124,6 +124,12 @@ protected:
 	/** Weak ptr to the handle of the struct which owns this customization */
 	TWeakPtr<IPropertyHandle> StructPropertyHandle;
 
+	/** Disables the resolution widgets while the owning OutputResolution pin is connected (value comes from the connection). */
+	TAttribute<bool> ConnectedPinRowEnabledAttribute;
+
+	/** Collapses the resolution child rows while the owning OutputResolution pin is connected (value comes from the connection). */
+	TAttribute<EVisibility> ConnectedPinRowVisibilityAttribute;
+
 	/** Handle to the "Resolution.X" property on the edited object. */
 	TSharedPtr<IPropertyHandle> ResolutionXPropertyHandle;
 	/** Handle to the "Resolution.Y" property on the edited object. */

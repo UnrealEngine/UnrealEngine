@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailWidgetRow.h"
 #include "EditorShowFlags.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
@@ -69,6 +70,9 @@ protected:
 			}
 		}
 
+		// While the ShowFlags pin is connected, the value comes from the connection, so disable the show flag rows.
+		const TAttribute<bool> RowEnabledAttr = UE::MovieRenderPipelineEditor::MakeConnectedPinEnabledAttribute(PropertyHandle);
+
 		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyHandle->GetProperty());
 		UMovieGraphShowFlags* ShowFlagObject = Cast<UMovieGraphShowFlags>(
 			ObjectProperty->GetObjectPropertyValue(ObjectProperty->ContainerPtrToValuePtr<void>(OuterObjects[0])));
@@ -132,6 +136,7 @@ protected:
 				
 				FlagGroup.AddWidgetRow()
 				.PropertyHandleList({PropertyHandle})
+				.IsEnabled(RowEnabledAttr)
 				.OverrideResetToDefault(ResetOverride)
 				.EditCondition(
 					TAttribute<bool>::Create([ShowFlagObject, ShowFlagIndex]()
