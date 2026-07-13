@@ -2,6 +2,7 @@
 
 #include "AutomationControllerManager.h"
 #include "IAutomationControllerModule.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Misc/AutomationEvent.h"
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
@@ -511,6 +512,7 @@ void FAutomationControllerManager::RequestLoadAsset(const FString& InAssetName)
 
 void FAutomationControllerManager::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationController_Tick);
 	ProcessAvailableTasks();
 	ProcessComparisonQueue();
 }
@@ -559,6 +561,7 @@ void FAutomationControllerManager::ReportImageComparisonResult(const FAutomation
 
 void FAutomationControllerManager::ProcessComparisonQueue()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationController_ProcessComparisonQueue);
 	TSharedPtr<FComparisonEntry> Entry;
 	if ( ComparisonQueue.Peek(Entry) )
 	{
@@ -1450,6 +1453,7 @@ void FAutomationControllerManager::HandlePongMessage( const FAutomationWorkerPon
 
 void FAutomationControllerManager::HandleReceivedScreenShot(const FAutomationWorkerScreenImage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationController_ReceivedScreenShot);
 	UE_LOGF(LogAutomationController, Log, "ReceivedScreenShot for %ls (%dx%d) from %ls", *Message.Metadata.TestName, Message.Metadata.Width, Message.Metadata.Height, *Context->GetSender().ToString());
 	DeviceClusterManager.UpdateDeviceFromMessage(Context->GetSender(), Message);
 

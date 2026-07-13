@@ -10,11 +10,15 @@
 #include "Engine/Engine.h"
 #include "Misc/RuntimeErrors.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #if WITH_EDITOR
 #include "TickableEditorObject.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FunctionalTestingManager)
+
+// Defined in FunctionalTest.cpp. When 1, defer GC during functional tests instead of forcing it.
+extern TAutoConsoleVariable<int32> CVarSuppressForcedTestGC;
 
 namespace FFunctionalTesting
 {
@@ -104,7 +108,16 @@ bool UFunctionalTestingManager::RunAllFunctionalTests(UObject* WorldContextObjec
 	}
 	
 	UWorld* World = GEngine->GetWorldFromContextObjectChecked(WorldContextObject);
-	GEngine->ForceGarbageCollection(true);
+	// Same toggle as the per-test GC (FunctionalTest.SuppressForcedGC): skip the forced full purge
+	// when kicking off the batch and let GC batch instead.
+	if (CVarSuppressForcedTestGC.GetValueOnGameThread() != 0)
+	{
+		GEngine->SetTimeUntilNextGarbageCollection(300.0f);
+	}
+	else
+	{
+		GEngine->ForceGarbageCollection(true);
+	}
 
 	Manager->bFinished = false;
 	Manager->bLooped = bRunLooped;

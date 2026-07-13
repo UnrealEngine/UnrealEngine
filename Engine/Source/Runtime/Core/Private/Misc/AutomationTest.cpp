@@ -24,6 +24,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/MiscTrace.h"
 
 DEFINE_LOG_CATEGORY(LogLatentCommands);
 DEFINE_LOG_CATEGORY(LogAutomationTestFramework);
@@ -1429,6 +1430,11 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 		CurrentTest->SetTestContext(Parameters);
 		CurrentTestFullPath = InFullTestPath;
 
+		// Emit a trace region spanning the full test lifecycle (including latent/async work).
+		// This is the per-test span that shows a test crossing multiple frames in Unreal Insights.
+		CurrentTestRegionName = FString::Printf(TEXT("Test: %s"), *InFullTestPath);
+		TRACE_BEGIN_REGION(*CurrentTestRegionName);
+
 		// If not a smoke test, log the test has started.
 		EAutomationTestFlags NonSmokeTestFlags = (EAutomationTestFlags_FilterMask & (~EAutomationTestFlags::SmokeFilter));
 		if (!!(RequestedTestFilter & NonSmokeTestFlags))
@@ -1516,6 +1522,13 @@ bool FAutomationTestFramework::InternalStopTest(FAutomationTestExecutionInfo& Ou
 	CurrentTest->InternalSetSuccessState(bTestSuccessful);
 
 	OnTestEndEvent.Broadcast(CurrentTest);
+
+	// End the trace region started in InternalStartTest.
+	if (!CurrentTestRegionName.IsEmpty())
+	{
+		TRACE_END_REGION(*CurrentTestRegionName);
+		CurrentTestRegionName.Empty();
+	}
 
 	double EndTime = FPlatformTime::Seconds();
 	double TimeForTest = static_cast<float>(EndTime - StartTime);
