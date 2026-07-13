@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text;
-using System.Text.RegularExpressions;
 using EpicGames.Core;
 
 namespace UnrealBuildTool.XcodeProjectXcconfig
@@ -135,96 +134,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 		}
 
-		private static string? ActivePlistFile;
-
-		public static void SetActivePlistFile(string PlistFile)
-		{
-			ActivePlistFile = PlistFile;
-		}
-
 		public static string Plist(string Command, string PlistFile)
 		{
 			Command = Command.Replace("\"", "\\\"", StringComparison.Ordinal);
 			return Utils.RunLocalProcessAndReturnStdOut("/usr/libexec/PlistBuddy", $"-c \"{Command}\" \"{PlistFile}\"");
-		}
-
-		public static string Plist(string Command)
-		{
-			return Plist(Command, ActivePlistFile!);
-		}
-
-		public static void PlistSetAdd(string Entry, string Value, string Type = "string")
-		{
-			string AddOutput = Plist($"Add {Entry} {Type} {Value}");
-			// error will be non-empty string
-			if (!String.IsNullOrEmpty(AddOutput))
-			{
-				Plist($"Set {Entry} {Value}");
-			}
-		}
-
-		public static bool PlistSetUpdate(string Entry, string Value)
-		{
-			// see if the setting is already there
-			string ExistingSetting = Plist($"Print {Entry}");
-
-			// Print errors start with Print
-			if (!ExistingSetting.StartsWith("Print:", StringComparison.Ordinal) && ExistingSetting != Value)
-			{
-				Plist($"Set {Entry} {Value}");
-
-				return true;
-			}
-
-			return false;
-		}
-
-		public static IEnumerable<string> PlistArray(string Entry)
-		{
-			return Plist($"Print {Entry}")
-				.Replace("Array {", "", StringComparison.Ordinal)
-				.Replace("}", "", StringComparison.Ordinal)
-				.Trim()
-				.ReplaceLineEndings()
-				.Split(Environment.NewLine)
-				.Select(x => x.Trim());
-		}
-
-		public static List<string> PlistObjects()
-		{
-			List<string> Result = new();
-
-			IEnumerable<string> Lines = Plist("print :objects")
-				.ReplaceLineEndings()
-				.Split(Environment.NewLine);
-
-			Regex Regex = new Regex("^\\s*(\\S*) = Dict {$");
-			foreach (string Line in Lines)
-			{
-				Match Match = Regex.Match(Line);
-				if (Match.Success)
-				{
-					Result.Add(Match.Groups[1].Value);
-				}
-			}
-			return Result;
-		}
-
-		public static string? PlistFixPath(string Entry, string RelativeToProject)
-		{
-			string ExistingPath = Plist($"Print {Entry}");
-			// skip of errors, or it's an absolute path
-			if (!ExistingPath.StartsWith("Print:", StringComparison.Ordinal) && !ExistingPath.StartsWith('/'))
-			{
-				// fixup the path to be relative to new project instead of old
-				string FixedPath = Utils.CollapseRelativeDirectories(Path.Combine(RelativeToProject, ExistingPath));
-				// and set it back
-				Plist($"Set {Entry} {FixedPath}");
-
-				return FixedPath;
-			}
-
-			return null;
 		}
 
 		public static List<string> GetSupportedOrientations(ConfigHierarchy Ini)
