@@ -70,9 +70,10 @@ namespace uba
 		// Web handler serving CacheMessageType_HttpRequest (UbaCli cacheproxy tunnel).
 		// UbaCacheService registers its router here and also uses it for -http directly.
 		void SetWebRequestHandler(const HttpServer::RequestHandler& handler);
+		void SetVersionInfo(const tchar* version); // shown on the web page
 
 		void WriteStatusJson(Vector<char>& out);
-		void WriteClientsJson(Vector<char>& out);
+		void WriteClientsJson(Vector<char>& out, u32 maxHistory);
 		void WriteBucketsJson(Vector<char>& out);
 		void WriteMaintenanceJson(Vector<char>& out, u32 maxCount);
 		void DisconnectClient(u32 clientId);
@@ -143,9 +144,10 @@ namespace uba
 			u64 fetchEntryHitCount = 0;
 			u64 sendBytes = 0;
 			u64 recvBytes = 0;
+			u32 peakConnections = 0;
 			TString hint;
 		};
-		static constexpr u32 MaxClientHistory = 10;
+		static constexpr u32 MaxClientHistory = 200;
 		Vector<ClientHistory> m_clientHistory; // newest first, guarded by m_connectionsLock
 
 		Futex m_pendingBucketDeletesLock;
@@ -181,6 +183,7 @@ namespace uba
 		Atomic<u64> m_versionMismatchCount; // connects refused due to network version mismatch
 
 		HttpServer::RequestHandler m_webRequestHandler;
+		TString m_versionInfo;
 
 		UnorderedSet<CasKey> m_trackedDeletes;
 

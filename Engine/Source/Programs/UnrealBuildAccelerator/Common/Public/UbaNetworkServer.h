@@ -107,6 +107,7 @@ namespace uba
 			u64 send = 0;
 			u64 recv = 0;
 			u32 connectionCount = 0;
+			u32 peakConnectionCount = 0;
 		};
 
 		MutableLogger& GetLogger();

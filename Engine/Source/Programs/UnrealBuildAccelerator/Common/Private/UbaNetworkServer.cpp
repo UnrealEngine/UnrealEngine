@@ -38,6 +38,7 @@ namespace uba
 		u32 storageVersion = 0;
 		Atomic<u32> refCount = 0;
 		Atomic<u32> connectionCount = 0;
+		Atomic<u32> peakConnectionCount = 0;
 		Atomic<u64> sendBytes = 0;
 		Atomic<u64> recvBytes = 0;
 	};
@@ -426,6 +427,7 @@ namespace uba
 			conn.m_client = &client;
 
 			u32 oldCount = client.connectionCount.fetch_add(1);
+			client.peakConnectionCount = Max(client.peakConnectionCount.load(), oldCount + 1);
 			if (oldCount == 0)
 			{
 				if (server.m_onConnectionFunction)
@@ -1232,6 +1234,7 @@ namespace uba
 		out.send += c.sendBytes;
 		out.recv += c.recvBytes;
 		out.connectionCount += c.connectionCount;
+		out.peakConnectionCount += c.peakConnectionCount;
 	}
 
 	bool NetworkServer::IsConnectedSlow(u32 clientId)

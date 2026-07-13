@@ -53,11 +53,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
 .stale { opacity: 0.45; }
 #empty, #bucketsempty, #maintempty { color: var(--muted); padding: 10px 12px; }
-h2 button.act { margin-left: 8px; text-transform: none; letter-spacing: normal; }
+h2 button.act, h2 select.act { margin-left: 14px; text-transform: none; letter-spacing: normal; }
 tr.old td { opacity: 0.45; }
 tr.old td:last-child { opacity: 1; }
-button.act { background: transparent; border: 1px solid var(--sent); color: var(--sent); border-radius: 5px; padding: 2px 10px; font: 12px system-ui, sans-serif; cursor: pointer; }
-button.act:hover { border-color: var(--critical); color: var(--critical); }
+button.act, select.act { background: transparent; border: 1px solid var(--border); color: var(--ink2); border-radius: 5px; padding: 2px 10px; font: 12px system-ui, sans-serif; cursor: pointer; }
+button.act:hover, select.act:hover { border-color: var(--sent); color: var(--sent); }
+select.act option { background: var(--surface); color: var(--ink); }
+h1 span { color: var(--muted); font-size: 0.7em; font-weight: normal; }
 td a { color: var(--sent); text-decoration: none; }
 td a:hover { text-decoration: underline; }
 th.sort { cursor: pointer; user-select: none; }
@@ -66,7 +68,7 @@ input[type=checkbox] { accent-color: var(--sent); }
 </style>
 </head>
 <body>
-<h1>UBA Cache Server</h1>
+<h1>UBA Cache Server <span id="host"></span></h1>
 <div id="sub">live status &mdash; updates every second</div>
 <div id="errbanner" class="banner">&#9888; No data</div>
 <div id="mntbanner" class="banner">&#9881; Cache server is running maintenance &mdash; detailed stats unavailable</div>
@@ -91,22 +93,28 @@ input[type=checkbox] { accent-color: var(--sent); }
   <div id="tooltip"></div>
 </div>
 
-<h2>Clients <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
+<h2>Hit rate</h2>
+<div class="card">
+  <div class="legend"><span class="sent">Hits / fetches per interval</span></div>
+  <canvas id="hitchart"></canvas>
+</div>
+
+<h2>Clients <select id="histcount" class="act"><option value="10">Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
 <table id="clientstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
-    <th class="num">Id</th><th>Hint</th><th class="num">Ver</th><th>Mode</th><th class="num">Session</th><th class="num">Disconnected</th><th class="num">Connections</th>
-    <th class="num">Fetches</th><th class="num">Hits</th><th class="num">Stores</th><th class="num">Sent</th><th class="num">Received</th><th></th>
+    <th class="num sort" data-key="id">Id</th><th class="sort" data-key="hint">Hint</th><th class="num sort" data-key="version">Ver</th><th class="sort" data-key="readonly">Mode</th><th class="num sort" data-key="connectedMs">Session</th><th class="num sort" data-key="disconnectedMs">Disconnected</th><th class="num sort" data-key="tcpConnections">Connections</th>
+    <th class="num sort" data-key="fetchCount">Fetches</th><th class="num sort" data-key="hitCount">Hits</th><th class="num sort" data-key="hitRate">Hit %</th><th class="num sort" data-key="storeCount">Stores</th><th class="num sort" data-key="sentBytes">Sent</th><th class="num sort" data-key="recvBytes">Received</th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
 <div id="empty">No clients</div>
 
-<h2>Maintenance history <button id="maintmore" class="act">Show more</button> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button></h2>
+<h2>Maintenance history <button id="maintmore" class="act">Show more</button> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
-    <th class="num">When</th><th class="num">Duration</th><th class="num">Entries added</th><th class="num">Deleted cas</th><th class="num">Deleted entries</th><th class="num">Expired</th>
-    <th class="num">Cas files</th><th class="num">Buckets</th><th class="num">Entries</th><th class="num">Oldest</th><th class="num">Unused</th>
+    <th class="num sort" data-key="agoMs">When</th><th class="num sort" data-key="durationMs">Duration</th><th class="num sort" data-key="entriesAdded">Entries added</th><th class="num sort" data-key="deletedCas">Deleted cas</th><th class="num sort" data-key="deletedEntries">Deleted entries</th><th class="num sort" data-key="expired">Expired</th>
+    <th class="num sort" data-key="casCount">Cas files</th><th class="num sort" data-key="buckets">Buckets</th><th class="num sort" data-key="entries">Entries</th><th class="num sort" data-key="oldestMs">Oldest</th><th class="num sort" data-key="unusedMs">Unused</th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -161,6 +169,14 @@ function render(s) {
   $('hitrate').textContent = s.fetchCount ? (100 * s.hitCount / s.fetchCount).toFixed(1) + '%' : '—';
   $('hitmiss').textContent = fmtCount(s.hitCount) + ' hits, ' + fmtCount(miss) + ' misses';
   $('entries').textContent = fmtCount(s.entryCount);
+  if (s.hostname) {
+    const parts = [s.hostname];
+    if (s.version) parts.push('v' + s.version);
+    if (s.networkVersion) parts.push('cache v' + s.networkVersion);
+    $('host').textContent = '(' + parts.join(' · ') + ')';
+    document.title = 'UBA Cache Server (' + s.hostname + ')';
+  }
+  $('uptime').title = 'started ' + new Date(Date.now() - s.uptimeMs).toLocaleString();
   $('clients').textContent = s.clientCount;
   $('tcps').textContent = 'using ' + s.tcpConnectionCount + ' tcp';
   $('peak').textContent = 'peak ' + s.peakConnectionCount + ' clients, ' + s.tcpPeakConnectionCount + ' tcp';
@@ -193,7 +209,7 @@ function render(s) {
     const fill = s.details.casCapacityBytes ? Math.round(100 * s.details.casTotalBytes / s.details.casCapacityBytes) : 0;
     $('cascount').textContent = fmtCount(s.details.casCount) + ' files, ' + fill + '% of ' + fmtBytes(s.details.casCapacityBytes);
     $('cassize').style.color = fill >= 90 ? 'var(--critical)' : '';
-    $('buckets').textContent = s.details.bucketCount + ' buckets';
+    $('buckets').textContent = s.details.bucketCount + ' buckets · ' + (s.expirationTimeSeconds ? 'expire after ' + fmtDur(s.expirationTimeSeconds * 1000) : 'never expire');
   } else {
     $('cassize').textContent = '—';
     $('cascount').textContent = '';
@@ -206,13 +222,16 @@ function render(s) {
       sentRate = Math.max(0, (s.totalSentBytes - prev.totalSentBytes) / dt); // counters reset at maintenance; clamp
       recvRate = Math.max(0, (s.totalRecvBytes - prev.totalRecvBytes) / dt);
     }
-    history.push({ t: Date.now(), sentRate, recvRate });
+    const dFetch = Math.max(0, s.fetchCount - prev.fetchCount);
+    const dHit = Math.max(0, s.hitCount - prev.hitCount);
+    history.push({ t: Date.now(), sentRate, recvRate, hitPct: dFetch ? 100 * dHit / dFetch : null });
     if (history.length > MAX_SAMPLES) history.shift();
   }
   prev = s;
   $('sentrate').textContent = fmtBytes(sentRate) + '/s';
   $('recvrate').textContent = fmtBytes(recvRate) + '/s';
   drawChart();
+  drawHitChart();
 }
 
 function action(url, confirmMsg) {
@@ -268,13 +287,16 @@ function updateBucketsBulk() {
 
 function renderClients(clients) {
   lastClients = clients;
+  for (const c of clients)
+    c.hitRate = c.fetchCount ? c.hitCount / c.fetchCount : -1;
   for (const key of [...selClients])
     if (!clients.some(c => c.id === key))
       selClients.delete(key);
+  const sorted = sortRows('clientstable', clients);
   const tbody = $('clientstable').querySelector('tbody');
   tbody.innerHTML = '';
   $('empty').style.display = clients.length ? 'none' : 'block';
-  for (const c of clients) {
+  for (const c of sorted) {
     const tr = document.createElement('tr');
     if (!c.active) tr.className = 'old';
     appendCheckbox(tr, selClients, c.id, updateClientsBulk);
@@ -298,8 +320,9 @@ function renderClients(clients) {
       ['num', c.version], ['', c.readonly ? 'readonly' : 'read/write'],
       ['num', fmtDur(c.connectedMs)],
       ['num', c.active ? '—' : fmtDur(c.disconnectedMs) + ' ago'],
-      ['num', c.active ? c.tcpConnections : '—'],
+      ['num', c.tcpConnections],
       ['num', fmtCount(c.fetchCount)], ['num', fmtCount(c.hitCount)],
+      ['num', c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—'],
       ['num', fmtCount(c.storeCount)], ['num', fmtBytes(c.sentBytes)], ['num', fmtBytes(c.recvBytes)]
     ]);
     if (c.active)
@@ -311,24 +334,50 @@ function renderClients(clients) {
   updateClientsBulk();
 }
 
-let bucketSortKey = 'id';
-let bucketSortDir = 1;
+const sortState = {
+  bucketstable: { key: 'id', dir: 1 },
+  clientstable: { key: null, dir: 1 },
+  mainttable: { key: null, dir: 1 }
+};
+
+function sortRows(tableId, rows) {
+  const st = sortState[tableId];
+  const UP = String.fromCharCode(9650), DOWN = String.fromCharCode(9660);
+  document.querySelectorAll('#' + tableId + ' th.sort').forEach(th => {
+    const base = th.textContent.replace(new RegExp(' [' + UP + DOWN + ']$'), '');
+    th.textContent = base + (th.dataset.key === st.key ? (st.dir === 1 ? ' ' + UP : ' ' + DOWN) : '');
+  });
+  if (!st.key) return rows;
+  return rows.slice().sort((a, b) => {
+    let av = a[st.key], bv = b[st.key];
+    if (av === undefined || av === null) av = 0;
+    if (bv === undefined || bv === null) bv = 0;
+    if (typeof av === 'string' && isNaN(Number(av))) return String(av).localeCompare(String(bv)) * st.dir;
+    return (Number(av) - Number(bv)) * st.dir;
+  });
+}
+
+function initSort(tableId, rerender) {
+  document.querySelectorAll('#' + tableId + ' th.sort').forEach(th => {
+    th.onclick = () => {
+      const st = sortState[tableId];
+      if (st.key === th.dataset.key) {
+        st.dir = -st.dir;
+      } else {
+        st.key = th.dataset.key;
+        st.dir = 1;
+      }
+      rerender();
+    };
+  });
+}
 
 function renderBuckets(buckets) {
   lastBuckets = buckets;
   for (const key of [...selBuckets])
     if (!buckets.some(b => b.id === key))
       selBuckets.delete(key);
-  const sorted = buckets.slice().sort((a, b) => {
-    const av = bucketSortKey === 'id' ? Number(a.id) : a[bucketSortKey];
-    const bv = bucketSortKey === 'id' ? Number(b.id) : b[bucketSortKey];
-    return (av - bv) * bucketSortDir;
-  });
-  const UP = String.fromCharCode(9650), DOWN = String.fromCharCode(9660);
-  document.querySelectorAll('#bucketstable th.sort').forEach(th => {
-    const base = th.textContent.replace(new RegExp(' [' + UP + DOWN + ']$'), '');
-    th.textContent = base + (th.dataset.key === bucketSortKey ? (bucketSortDir === 1 ? ' ' + UP : ' ' + DOWN) : '');
-  });
+  const sorted = sortRows('bucketstable', buckets);
   const tbody = $('bucketstable').querySelector('tbody');
   tbody.innerHTML = '';
   $('bucketsempty').style.display = buckets.length ? 'none' : 'block';
@@ -358,17 +407,9 @@ $('clientsall').onchange = () => {
   renderClients(lastClients);
 };
 
-document.querySelectorAll('#bucketstable th.sort').forEach(th => {
-  th.onclick = () => {
-    if (bucketSortKey === th.dataset.key) {
-      bucketSortDir = -bucketSortDir;
-    } else {
-      bucketSortKey = th.dataset.key;
-      bucketSortDir = 1;
-    }
-    renderBuckets(lastBuckets);
-  };
-});
+initSort('bucketstable', () => renderBuckets(lastBuckets));
+initSort('clientstable', () => renderClients(lastClients));
+initSort('mainttable', () => renderMaintenance(lastMaintenance));
 
 $('bucketsall').onchange = () => {
   if ($('bucketsall').checked) lastBuckets.forEach(b => selBuckets.add(b.id));
@@ -466,6 +507,51 @@ function drawChart() {
   }
 }
 
+const hitCanvas = $('hitchart');
+const hitCtx = hitCanvas.getContext('2d');
+
+function drawHitChart() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = hitCanvas.clientWidth, h = hitCanvas.clientHeight;
+  if (hitCanvas.width !== w * dpr || hitCanvas.height !== h * dpr) {
+    hitCanvas.width = w * dpr;
+    hitCanvas.height = h * dpr;
+  }
+  hitCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const padL = 54, padR = 8, padT = 6, padB = 6;
+  hitCtx.clearRect(0, 0, w, h);
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const style = getComputedStyle(document.documentElement);
+
+  hitCtx.strokeStyle = style.getPropertyValue('--grid').trim();
+  hitCtx.fillStyle = style.getPropertyValue('--muted').trim();
+  hitCtx.font = '11px system-ui, sans-serif';
+  hitCtx.lineWidth = 1;
+  for (let i = 0; i <= 2; ++i) {
+    const gy = padT + plotH - (plotH * i / 2);
+    hitCtx.beginPath();
+    hitCtx.moveTo(padL, gy + 0.5);
+    hitCtx.lineTo(w - padR, gy + 0.5);
+    hitCtx.stroke();
+    hitCtx.fillText((50 * i) + '%', 4, gy + (i ? 10 : -2));
+  }
+
+  const x = i => padL + (history.length < 2 ? 0 : plotW * i / (MAX_SAMPLES - 1));
+  const y = v => padT + plotH - plotH * (v / 100);
+  hitCtx.strokeStyle = style.getPropertyValue('--sent').trim();
+  hitCtx.lineWidth = 2;
+  hitCtx.lineJoin = 'round';
+  hitCtx.beginPath();
+  let started = false;
+  history.forEach((p, i) => {
+    if (p.hitPct === null || p.hitPct === undefined) { started = false; return; } // gap when no fetches that interval
+    if (started) hitCtx.lineTo(x(i), y(p.hitPct));
+    else hitCtx.moveTo(x(i), y(p.hitPct));
+    started = true;
+  });
+  hitCtx.stroke();
+}
+
 canvas.addEventListener('mousemove', e => {
   if (history.length < 2) return;
   const rect = canvas.getBoundingClientRect();
@@ -506,11 +592,15 @@ async function poll() {
   }
 }
 
+let lastMaintenance = [];
+
 function renderMaintenance(rows) {
+  lastMaintenance = rows;
+  const sorted = sortRows('mainttable', rows);
   const tbody = $('mainttable').querySelector('tbody');
   tbody.innerHTML = '';
   $('maintempty').style.display = rows.length ? 'none' : 'block';
-  for (const m of rows) {
+  for (const m of sorted) {
     const tr = document.createElement('tr');
     appendCells(tr, [
       ['num', fmtDur(m.agoMs) + ' ago'], ['num', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs)],
@@ -525,10 +615,11 @@ function renderMaintenance(rows) {
 // Tables poll on their own slower cadences to keep network traffic down
 async function pollClients() {
   try {
-    const j = await (await fetch('/api/clients')).json();
+    const j = await (await fetch('/api/clients?' + $('histcount').value)).json();
     if (!j.maintenance) renderClients(j.clients);
   } catch (e) {}
 }
+$('histcount').onchange = () => pollClients();
 async function pollBuckets() {
   try {
     const j = await (await fetch('/api/buckets')).json();
@@ -551,6 +642,20 @@ $('maintmore').onclick = () => {
 $('runmaint').onclick = () => action('/api/maintenance/run', 'Run maintenance now? This disconnects all clients (proxies stay connected).');
 $('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? This forces maintenance (disconnects all clients) and can take a while on a big cas db. Normalized entries are skipped.');
 $('deletebadcas').onclick = () => action('/api/cas/deletebad', 'Delete the bad cas files found by the last validation? Cache entries referencing them are cleaned up by a forced maintenance.');
+$('downloadcas').onclick = () => {
+  const key = prompt('Cas key to download (40 hex chars, compression flag is tried both ways):');
+  if (!key) return;
+  const a = document.createElement('a');
+  a.href = '/api/cas/download?' + key.trim();
+  a.download = 'cas_' + key.trim();
+  a.click();
+};
+$('deletecas').onclick = async () => {
+  const key = prompt('Cas key to DELETE (40 hex chars, compression flag is tried both ways):');
+  if (!key) return;
+  const r = await fetch('/api/cas/delete?' + key.trim());
+  alert(await r.text());
+};
 
 setInterval(poll, 1000);
 setInterval(pollClients, 2000);
@@ -560,7 +665,7 @@ poll();
 pollClients();
 pollBuckets();
 pollMaintenance();
-window.addEventListener('resize', drawChart);
+window.addEventListener('resize', () => { drawChart(); drawHitChart(); });
 </script>
 </body>
 </html>

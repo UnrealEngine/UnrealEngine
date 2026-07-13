@@ -1577,6 +1577,7 @@ namespace uba
 				history.fetchEntryHitCount = c.fetchEntryHitCount;
 				history.sendBytes = clientStats.send;
 				history.recvBytes = clientStats.recv;
+				history.peakConnections = clientStats.peakConnectionCount;
 				history.hint = c.hint;
 				m_clientHistory.insert(m_clientHistory.begin(), history);
 				if (m_clientHistory.size() > MaxClientHistory)
@@ -1808,6 +1809,11 @@ namespace uba
 		m_webRequestHandler = handler;
 	}
 
+	void CacheServer::SetVersionInfo(const tchar* version)
+	{
+		m_versionInfo = version;
+	}
+
 	void CacheServer::DisconnectClient(u32 clientId)
 	{
 		m_logger.Info(TC("Disconnect of client %u requested from web"), clientId);
@@ -1874,6 +1880,26 @@ namespace uba
 		u64 now = GetTime();
 
 		AppendJson(out, "{\"available\":true,\"statusVersion\":1,\"maintenance\":%s", isRunningMaintenance ? "true" : "false");
+
+		char hostname[256] = { 0 };
+		StringBuffer<256> computerName;
+		if (GetComputerNameW(computerName))
+			if (!computerName.Parse(hostname, sizeof(hostname)))
+				hostname[0] = 0;
+		AppendJson(out, ",\"hostname\":\"");
+		AppendJsonEscaped(out, hostname);
+		AppendJson(out, "\",\"networkVersion\":%u", CacheNetworkVersion);
+		if (!m_versionInfo.empty())
+		{
+			char versionUtf8[128] = { 0 };
+			StringBuffer<128> versionBuf;
+			versionBuf.Append(m_versionInfo.c_str(), m_versionInfo.size());
+			if (!versionBuf.Parse(versionUtf8, sizeof(versionUtf8)))
+				versionUtf8[0] = 0;
+			AppendJson(out, ",\"version\":\"");
+			AppendJsonEscaped(out, versionUtf8);
+			AppendJson(out, "\"");
+		}
 		AppendJson(out, ",\"serverTimeMs\":%llu,\"uptimeMs\":%llu", (unsigned long long)TimeToMs(now), (unsigned long long)TimeToMs(now - m_bootTime));
 		AppendJson(out, ",\"fetchCount\":%llu,\"hitCount\":%llu,\"entryCount\":%llu", (unsigned long long)m_cacheKeyFetchCount.load(), (unsigned long long)m_cacheKeyHitCount.load(), (unsigned long long)m_totalEntryCount.load());
 		AppendJson(out, ",\"bucketOverflow\":%s,\"shutdownRequested\":%s", m_bucketIsOverflowing ? "true" : "false", m_shutdownRequested ? "true" : "false");
@@ -1919,7 +1945,7 @@ namespace uba
 		AppendJson(out, "}");
 	}
 
-	void CacheServer::WriteClientsJson(Vector<char>& out)
+	void CacheServer::WriteClientsJson(Vector<char>& out, u32 maxHistory)
 	{
 		if (m_isRunningMaintenance)
 		{
@@ -1953,8 +1979,12 @@ namespace uba
 			isFirst = false;
 		}
 
+		u32 historyCount = 0;
 		for (auto& history : m_clientHistory)
 		{
+			if (historyCount++ == maxHistory)
+				break;
+
 			char hintUtf8[512];
 			StringBuffer<256> hintBuf;
 			hintBuf.Append(history.hint.c_str(), history.hint.size());
@@ -1964,14 +1994,15 @@ namespace uba
 			AppendJson(out, "%s{\"id\":%u,\"active\":false,\"version\":%u,\"connectedMs\":%llu,\"disconnectedMs\":%llu", isFirst ? "" : ",", history.id, history.clientVersion, (unsigned long long)history.connectDurationMs, (unsigned long long)TimeToMs(now - history.disconnectTime));
 			AppendJson(out, ",\"storeCount\":%llu,\"fetchCount\":%llu,\"hitCount\":%llu,\"readonly\":%s",
 				(unsigned long long)history.storeEntryCount, (unsigned long long)history.fetchEntryCount, (unsigned long long)history.fetchEntryHitCount, history.readonly ? "true" : "false");
-			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":0,\"hint\":\"", (unsigned long long)history.sendBytes, (unsigned long long)history.recvBytes);
+			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"hint\":\"", (unsigned long long)history.sendBytes, (unsigned long long)history.recvBytes, history.peakConnections);
 			AppendJsonEscaped(out, hintUtf8);
 			AppendJson(out, "\"}");
 			isFirst = false;
 		}
+		u64 totalHistory = m_clientHistory.size();
 		connectionsLock.Leave();
 
-		AppendJson(out, "]}");
+		AppendJson(out, "],\"totalHistory\":%llu}", (unsigned long long)totalHistory);
 	}
 
 	void CacheServer::WriteBucketsJson(Vector<char>& out)

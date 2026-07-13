@@ -590,8 +590,22 @@ namespace uba
 			networkServer.RegisterCryptoKey(permanentCrypto, ~0llu, 0);
 		}
 
-		auto webRequestHandler = [&cacheServer, &logger](const char* path, const char* query, HttpServer::Response& response)
+		auto webRequestHandler = [&cacheServer, &storageServer, &logger](const char* path, const char* query, HttpServer::Response& response)
 			{
+				auto findCasFile = [&](StringBufferBase& outFile) // tries the key as pasted, then with flipped compression flag
+					{
+						StringBuffer<64> keyStr;
+						keyStr.Append(query);
+						if (keyStr.count != 40)
+							return false;
+						CasKey casKey = CasKeyFromString(keyStr.data);
+						storageServer.GetCasFileName(outFile, casKey);
+						if (FileExists(logger, outFile.data))
+							return true;
+						casKey = AsCompressed(casKey, !IsCompressed(casKey));
+						storageServer.GetCasFileName(outFile.Clear(), casKey);
+						return FileExists(logger, outFile.data);
+					};
 				if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)
 				{
 					response.SetContentType("text/html");
@@ -606,8 +620,11 @@ namespace uba
 				}
 				if (strcmp(path, "/api/clients") == 0)
 				{
+					u32 maxHistory = 10;
+					if (*query)
+						maxHistory = Max(1u, Min(200u, u32(strtoul(query, nullptr, 10))));
 					response.SetContentType("application/json");
-					cacheServer.WriteClientsJson(response.body);
+					cacheServer.WriteClientsJson(response.body, maxHistory);
 					return;
 				}
 				if (strcmp(path, "/api/buckets") == 0)
@@ -649,6 +666,47 @@ namespace uba
 				if (strcmp(path, "/api/cas/validate") == 0)
 				{
 					cacheServer.RequestCasValidation();
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				if (strcmp(path, "/api/cas/download") == 0)
+				{
+					StringBuffer<MaxPath> file;
+					if (!findCasFile(file))
+					{
+						response.statusCode = 404;
+						response.SetBody("Cas entry not found (tried both compression flags)");
+						return;
+					}
+					FileAccessor casFile(logger, file.data);
+					if (!casFile.OpenMemoryRead(0, false))
+					{
+						response.statusCode = 404;
+						response.SetBody("Failed to open cas file");
+						return;
+					}
+					response.SetContentType("application/octet-stream");
+					response.AppendBody((const char*)casFile.GetData(), casFile.GetSize());
+					return;
+				}
+				if (strcmp(path, "/api/cas/delete") == 0)
+				{
+					StringBuffer<MaxPath> file;
+					if (!findCasFile(file))
+					{
+						response.statusCode = 404;
+						response.SetBody("Cas entry not found (tried both compression flags)");
+						return;
+					}
+					if (!DeleteFileW(file.data))
+					{
+						response.statusCode = 500;
+						response.SetBody("Failed to delete cas file");
+						return;
+					}
+					logger.Info(TC("Deleted cas file %s requested from web"), file.data);
+					cacheServer.RequestMaintenance(); // clean up entries referencing the deleted cas
 					response.SetContentType("application/json");
 					response.SetBody("{\"ok\":true}");
 					return;
@@ -696,6 +754,7 @@ namespace uba
 				response.SetBody("Not found");
 			};
 		cacheServer.SetWebRequestHandler(webRequestHandler); // Serves UbaCli cacheproxy regardless of -http
+		cacheServer.SetVersionInfo(Version);
 
 		HttpServer httpServer(logWriter, networkBackend);
 
