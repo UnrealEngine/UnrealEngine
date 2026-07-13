@@ -1034,8 +1034,11 @@ bool FSequencerFilterBar::HasAnyCommonFilters() const
 
 bool FSequencerFilterBar::AddFilter(const TSharedRef<FSequencerTrackFilter>& InFilter)
 {
-	const bool bSuccess = CommonFilters->Add(InFilter) == 1;
+	const int32 PreviousFilterCount = CommonFilters->Num();
 
+	CommonFilters->Add(InFilter);
+
+	const bool bSuccess = CommonFilters->Num() > PreviousFilterCount;
 	return bSuccess;
 }
 
@@ -1116,10 +1119,12 @@ TArray<TSharedRef<FSequencerTrackFilter_CustomText>> FSequencerFilterBar::GetAll
 
 bool FSequencerFilterBar::AddCustomTextFilter(const TSharedRef<FSequencerTrackFilter_CustomText>& InFilter, const bool bInAddToConfig)
 {
-	if (CustomTextFilters.Add(InFilter) != 1)
+	if (CustomTextFilters.Contains(InFilter))
 	{
 		return false;
 	}
+
+	CustomTextFilters.Add(InFilter);
 
 	if (bInAddToConfig)
 	{
