@@ -10578,6 +10578,17 @@ FName UStaticMesh::AddMaterial(UMaterialInterface* Material)
 
 	// Create a unique slot name for the material
 	FName MaterialName = Material->GetFName();
+
+	// Transient materials (e.g. a UMaterialInstanceDynamic created via MakeUniqueObjectName by a procedural mesh
+	// builder such as the Water plugin's WaterInfoMesh/WaterBodyMesh) have a non-deterministic numeric suffix in
+	// their object name. Using that name as the material slot name bakes the volatile suffix into the cooked
+	// StaticMaterials array and makes the cooked package non-deterministic from run to run. When cooking, derive a
+	// stable slot name from the slot index instead; the slot is referenced by index at runtime, not by this name.
+	if (IsRunningCookCommandlet() && Material->HasAnyFlags(RF_Transient))
+	{
+		MaterialName = FName(*FString::Printf(TEXT("MaterialSlot_%d"), GetStaticMaterials().Num()));
+	}
+
 	for (const FStaticMaterial& StaticMaterial : GetStaticMaterials())
 	{
 		const FName ExistingName = StaticMaterial.MaterialSlotName;
