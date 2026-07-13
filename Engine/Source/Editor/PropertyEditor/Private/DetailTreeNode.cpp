@@ -33,7 +33,8 @@ FNodeWidgets FDetailTreeNode::CreateNodeWidgets() const
 
 		Widgets.EditConditionWidget = SNew(SEditConditionWidget)
 			.EditConditionValue(Row.EditConditionValue)
-			.OnEditConditionValueChanged(Row.OnEditConditionValueChanged);
+			.OnEditConditionValueChanged(Row.OnEditConditionValueChanged)
+			.Visibility(Row.EditConditionToggleVisibilityOverride);
 	}
 
 	Widgets.Actions.CopyMenuAction = Row.CopyMenuAction;
