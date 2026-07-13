@@ -7,6 +7,8 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 
+class FTimerManager;
+
 class FTimerManagerMigrationAccessor
 {
 public:
@@ -146,7 +148,7 @@ private:
 
 	friend FTimerManagerMigrationStats;
 
-	class FTimerManager* TimerManager;
+	FTimerManager* TimerManager;
 
 	/** All timers serialized in and out of the server. */
 	TMap<const void*, TArray<FSerializedRemoteTimer>> SerializedTimers;
