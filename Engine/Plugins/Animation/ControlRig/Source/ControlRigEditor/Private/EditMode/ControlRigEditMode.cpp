@@ -107,15 +107,6 @@
 
 TAutoConsoleVariable<bool> CVarClickSelectThroughGizmo(TEXT("ControlRig.Sequencer.ClickSelectThroughGizmo"), false, TEXT("When false you can't click through a gizmo and change selection if you will select the gizmo when in Animation Mode, default to false."));
 
-TAutoConsoleVariable<bool> CVarMarqueePivotSelect(
-	TEXT("ControlRig.Sequencer.MarqueePivotSelect"),
-	false,
-	TEXT("If true, marquee selection (BoxSelect/FrustumSelect) in Control Rig edit mode ")
-	TEXT("additionally picks any control whose pivot lies inside the marquee region, ")
-	TEXT("in addition to the existing bounds/hit-proxy tests. Catches controls whose ")
-	TEXT("gizmo mesh is asymmetric, sparse, or occluded. Set to false to restore the ")
-	TEXT("prior bounds-only behavior."));
-
 namespace UE::ControlRigEditMode::Private
 {
 	const TCHAR* FocusModeName = TEXT("AnimMode.PendingFocusMode");
@@ -2039,13 +2030,10 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 						continue;
 					}
 
-					const bool bPivotInBox = CVarMarqueePivotSelect.GetValueOnGameThread()
-						&& InBox.IsInsideOrOn(ShapeActor->GetActorLocation());
-
-					if (bPivotInBox || IntersectsBox(*ShapeActor, InBox, LevelViewportClient, bStrictDragSelection))
+					if (IntersectsBox(*ShapeActor, InBox, LevelViewportClient, bStrictDragSelection))
 					{
 						TArray<FRigElementKey>& Controls = ControlsToSelect.FindOrAdd(ControlRig.Get());
-						Controls.Add(ShapeActor->GetElementKey());
+						Controls.AddUnique(ShapeActor->GetElementKey());
 					}
 				}
 			}
@@ -2095,30 +2083,6 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 	}
 
 	TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>> ControlsToSelect;
-
-	if (CVarMarqueePivotSelect.GetValueOnGameThread())
-	{
-		for (const auto& [WeakControlRig, ShapeActors] : ControlRigShapeActors)
-		{
-			if (TStrongObjectPtr<UControlRig> ControlRig = WeakControlRig.Pin())
-			{
-				if (ControlRig && ControlRig->GetControlsVisible())
-				{
-					for (AControlRigShapeActor* ShapeActor : ShapeActors)
-					{
-						if (!ShapeActor || !ShapeActor->IsSelectable() || ShapeActor->IsTemporarilyHiddenInEditor())
-						{
-							continue;
-						}
-						if (InFrustum.IntersectPoint(ShapeActor->GetActorLocation()))
-						{
-							ControlsToSelect.FindOrAdd(ControlRig.Get()).AddUnique(ShapeActor->GetElementKey());
-						}
-					}
-				}
-			}
-		}
-	}
 
 	FSelectionHelper SelectionHelper(InViewportClient, ControlRigShapeActors, ControlsToSelect);
 	SelectionHelper.GetFromFrustum(InFrustum);
