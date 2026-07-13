@@ -1162,7 +1162,9 @@ TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> FAuthEOSGS::ConnectLoginReco
 			return;
 		}
 
-		if (AccountInfoEOS->LoginStatus != ELoginStatus::LoggedInReducedFunctionality)
+		// Allow recovery while still logged in so the pre-expiry refresh runs before the token expires.
+		if (AccountInfoEOS->LoginStatus != ELoginStatus::LoggedIn &&
+			AccountInfoEOS->LoginStatus != ELoginStatus::LoggedInReducedFunctionality)
 		{
 			InAsyncOp.SetError(Errors::Unknown());
 			return;
@@ -1231,8 +1233,13 @@ TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> FAuthEOSGS::ConnectLoginReco
 		const TSharedRef<FAccountInfoEOS>& AccountInfoEOS = GetOpDataChecked<TSharedRef<FAccountInfoEOS>>(InAsyncOp, AccountInfoKeyName);
 
 		UE_LOGF(LogOnlineServices, Log, "[FAuthEOSGS::ConnectLoginRecoveryImplOp] User has restored online capability [%ls]", *ToLogString(AccountInfoEOS->AccountId));
-		AccountInfoEOS->LoginStatus = ELoginStatus::LoggedIn;
-		OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
+
+		// Only notify when the status actually changed so a proactive refresh does not emit a redundant LoggedIn event.
+		if (AccountInfoEOS->LoginStatus != ELoginStatus::LoggedIn)
+		{
+			AccountInfoEOS->LoginStatus = ELoginStatus::LoggedIn;
+			OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
+		}
 
 		InAsyncOp.SetResult(FAuthConnectLoginRecoveryImpl::Result{});
 	})
