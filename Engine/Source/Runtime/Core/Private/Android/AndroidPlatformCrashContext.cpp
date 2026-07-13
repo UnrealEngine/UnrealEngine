@@ -23,6 +23,7 @@
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Android/AndroidJniGameActivity.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 static int64 GetAndroidLibraryBaseAddress();
 
@@ -39,12 +40,12 @@ static void SetCrashContextOnGameThread(const FString KeyIn, const FString Value
 	}
 	else if (FTaskGraphInterface::IsRunning())
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady(
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[Key = KeyIn, Value = ValueIn]()
 			{
 				FGenericCrashContext::SetGameData(Key, Value);
 			}
-		, TStatId(), NULL, ENamedThreads::GameThread);
+		, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	else
 	{

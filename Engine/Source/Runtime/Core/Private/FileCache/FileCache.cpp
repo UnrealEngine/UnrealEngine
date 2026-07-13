@@ -9,6 +9,7 @@
 #include "Misc/ScopeLock.h"
 #include "Async/AsyncFileHandle.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
@@ -139,7 +140,7 @@ public:
 		CompletedRequests.Push(Request);
 		if (((uint32)CompletedRequestsCounter.Increment() % 32u) == 0u)
 		{
-			FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 			{
 				while (IAsyncReadRequest* CompletedRequest = this->CompletedRequests.Pop())
 				{
@@ -148,7 +149,7 @@ public:
 					verify(CompletedRequest->WaitCompletion());
 					delete CompletedRequest;
 				}
-			}, TStatId());
+			});
 		}
 	}
 

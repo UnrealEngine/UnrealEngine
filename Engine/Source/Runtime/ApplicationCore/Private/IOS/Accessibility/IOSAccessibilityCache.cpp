@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Apple/AppleStringUtils.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 @implementation FIOSAccessibilityCache
 @synthesize RootWindowId;
@@ -97,7 +98,7 @@ static void DumpAccessibilityStatsForwarder()
 	if (Ids.Num() > 0)
 	{
 		// All IAccessibleWidget functions must be run on Game Thread
-		FFunctionGraphTask::CreateAndDispatchWhenReady([Ids]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [Ids]()
 		{
 			for (const AccessibleWidgetId Id : Ids)
 			{
@@ -140,7 +141,7 @@ static void DumpAccessibilityStatsForwarder()
 					});
 				}
 			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 

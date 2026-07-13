@@ -12,6 +12,7 @@
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "Misc/CString.h"
+#include "Tasks/Task.h"
 #include "Misc/Parse.h"
 #include "Misc/MessageDialog.h"
 #include "Containers/StringConv.h"
@@ -4743,11 +4744,11 @@ public:
 
 		if (FTaskGraphInterface::IsRunning())
 		{
-			FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [ConnectionType]()
 			{
 				FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
 				FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
-			}, TStatId(), nullptr, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 		else
 		{

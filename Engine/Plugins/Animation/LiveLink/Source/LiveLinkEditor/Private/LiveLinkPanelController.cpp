@@ -2,6 +2,7 @@
 
 #include "LiveLinkPanelController.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
@@ -233,19 +234,19 @@ void FLiveLinkPanelController::BindCommands()
 void FLiveLinkPanelController::OnSourcesChangedHandler()
 {
 	// Since this can be called from any thread, make sure we only update slate on the game thread.
-	FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 	{
 		RebuildSubjectList();
-	}, TStatId(), nullptr, ENamedThreads::GameThread);
+	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 void FLiveLinkPanelController::OnSubjectsChangedHandler()
 {
 	// Since this can be called from any thread, make sure we only update slate on the game thread.
-	FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 	{
 		RebuildSubjectList();
-	}, TStatId(), nullptr, ENamedThreads::GameThread);
+	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 void FLiveLinkPanelController::RebuildSubjectList()

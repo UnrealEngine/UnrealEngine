@@ -3,6 +3,7 @@
 #include "DirectoryWatcherProxy.h"
 #include "DirectoryWatcherPrivate.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 namespace DirectoryWatcherProxyUtil
 {
@@ -79,10 +80,10 @@ void FDirectoryWatcherProxy::RegisterExternalChanges(TArrayView<const FFileChang
 	}
 	else
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([this, FileChangesCopy = TArray<FFileChangeData>(FileChanges.GetData(), FileChanges.Num())]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FileChangesCopy = TArray<FFileChangeData>(FileChanges.GetData(), FileChanges.Num())]()
 		{
 			RegisterExternalChanges_GameThread(FileChangesCopy);
-		}, TStatId(), nullptr, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 

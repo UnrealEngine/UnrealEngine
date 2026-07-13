@@ -306,18 +306,18 @@ void FMemory::EnablePoisonTests()
 
 #if !UE_BUILD_SHIPPING
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 static void FMallocBinnedOverrunTest()
 {
 	const uint32 ArraySize = 64;
 	uint8* Pointer = new uint8[ArraySize];
 	delete[] Pointer;
-	FFunctionGraphTask::CreateAndDispatchWhenReady(
+	UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[Pointer, ArraySize]()
 	{
 		//FPlatformProcess::Sleep(.01f);
 		Pointer[ArraySize / 2] = 0xcc; //-V774
-	},
-		TStatId()
+	}
 		);
 }
 

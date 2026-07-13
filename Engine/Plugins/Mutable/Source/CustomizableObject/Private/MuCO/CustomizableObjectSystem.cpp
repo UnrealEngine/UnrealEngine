@@ -2,6 +2,7 @@
 
 #include "MuCO/CustomizableObjectSystem.h"
 
+#include "Tasks/Task.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
@@ -849,14 +850,14 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 	if (SystemPrivate && FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())	
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady( // Calling Benchmark in a task so we make sure we exited all scopes.
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, // Calling Benchmark in a task so we make sure we exited all scopes.
 		[Context]()
 		{
 			if (!UCustomizableObjectSystem::IsCreated()) // We are shutting down
 			{
-				return;	
+				return;
 			}
-			
+
 			UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 			if (!System)
 			{
@@ -865,9 +866,8 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 			System->GetPrivate()->LogBenchmarkUtil.FinishUpdateMesh(Context);
 		},
-		TStatId{},
-		nullptr,
-		ENamedThreads::GameThread);
+		UE::Tasks::ETaskPriority::Normal,
+		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	
 	if (Context->UpdateStarted)

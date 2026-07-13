@@ -2,6 +2,7 @@
 #include "GeometryCacheLevelSequenceBaker.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Tasks/Task.h"
 #include "AssetToolsModule.h"
 #include "EditorDirectories.h"
 #include "GeometryCache.h"
@@ -845,13 +846,13 @@ void FGeometryCacheLevelSequenceBaker::OnReadbackResultConfirmed(FComponentTask&
 	}
 	else
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 		{
 			if (Get().CurrentBakeTask)
 			{
 				Get().CurrentBakeTask->UpdateBakeProgress();
 			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 
 	if (--ComponentTask.NumSamplesPending == 0)

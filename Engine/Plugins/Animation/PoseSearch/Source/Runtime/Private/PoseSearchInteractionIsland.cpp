@@ -17,6 +17,7 @@
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "Tasks/Task.h"
 #include "VisualLogger/VisualLogger.h"
 
 namespace UE::PoseSearch
@@ -1653,11 +1654,11 @@ void FInteractionIsland::LogTickDependencies() const
 	{
 		TArray<UActorComponent*> TickActorComponentsCopy = TickActorComponents;
 		TArray<UActorComponent*> PostClosingTickActorComponentsCopy = PostClosingTickActorComponents;
-		FFunctionGraphTask::CreateAndDispatchWhenReady([TickActorComponentsCopy, PostClosingTickActorComponentsCopy, InteractionIslandIndex]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [TickActorComponentsCopy, PostClosingTickActorComponentsCopy, InteractionIslandIndex]()
 		{
 			LogTickDependencies(TickActorComponentsCopy, InteractionIslandIndex);
 			LogTickDependencies(PostClosingTickActorComponentsCopy, InteractionIslandIndex);
-		}, TStatId(), nullptr, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 #endif // ENABLE_ANIM_DEBUG

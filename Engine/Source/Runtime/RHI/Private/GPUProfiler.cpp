@@ -6,6 +6,7 @@
 
 #include "GPUProfiler.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "Misc/WildcardString.h"
 #include "Misc/CommandLine.h"
 #include "RHI.h"
@@ -1520,7 +1521,7 @@ namespace UE::RHI::GPUProfiler
 						};
 
 						// Launch the visualizer on the game thread
-						FFunctionGraphTask::CreateAndDispatchWhenReady([
+						UE::Tasks::Launch(UE_SOURCE_LOCATION, [
 							Title = PipelineString,
 							VisualizerData = BuildData(BuildData, First, nullptr)
 						]
@@ -1532,7 +1533,7 @@ namespace UE::RHI::GPUProfiler
 								// Display a warning if this is a GPU profile and the GPU was profiled with v-sync enabled (otherwise InVsyncEnabledWarningText is empty)
 								ProfileVisualizer.DisplayProfileVisualizer(VisualizerData, *Title);
 							}
-						}, TStatId(), nullptr, ENamedThreads::GameThread);
+						}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 					}
 				#endif
 				}

@@ -10,6 +10,7 @@
 #include "Android/AndroidPlatformCrashContext.h"
 #include "Android/AndroidStats.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Math/Vector.h"
@@ -838,10 +839,10 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardVisible(JNIEnv* jenv, 
 	{
 		if (FTaskGraphInterface::IsRunning())
 		{
-			FGraphEventRef VirtualKeyboardShown = FFunctionGraphTask::CreateAndDispatchWhenReady([&]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [&]()
 			{
 				FAndroidApplication::Get()->OnVirtualKeyboardHidden().Broadcast();
-        	}, TStatId(), NULL, ENamedThreads::GameThread);
+        	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
 }
@@ -1180,10 +1181,10 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardShown(JNIEnv* jenv, jo
 
 	if (FTaskGraphInterface::IsRunning())
 	{
-		FGraphEventRef VirtualKeyboardShown = FFunctionGraphTask::CreateAndDispatchWhenReady([ScreenRect]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [ScreenRect]()
 		{
 			FAndroidApplication::Get()->OnVirtualKeyboardShown().Broadcast(ScreenRect);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 
@@ -1234,7 +1235,7 @@ static void nativeVirtualKeyboardResult(JNIEnv* jenv, jobject thiz, jboolean upd
 			// call to set the widget text on game thread
 			if (FTaskGraphInterface::IsRunning())
 			{
-				FFunctionGraphTask::CreateAndDispatchWhenReady([Contents=Contents, textEntryType=textEntryType]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [Contents=Contents, textEntryType=textEntryType]()
 				{
 					TSharedPtr<IVirtualKeyboardEntry> LockedKeyboardWidget(VirtualKeyboardWidget.Pin());
 					if (LockedKeyboardWidget.IsValid())
@@ -1244,7 +1245,7 @@ static void nativeVirtualKeyboardResult(JNIEnv* jenv, jobject thiz, jboolean upd
 
 					// release reference
 					VirtualKeyboardWidget.Reset();
-				}, TStatId(), NULL, ENamedThreads::GameThread);
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 			else
 			{
@@ -1281,14 +1282,14 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardChanged(JNIEnv* jenv, 
 		// call to set the widget text on game thread
 		if (FTaskGraphInterface::IsRunning())
 		{
-			FFunctionGraphTask::CreateAndDispatchWhenReady([Contents=Contents]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [Contents=Contents]()
 			{
 				TSharedPtr<IVirtualKeyboardEntry> LockedKeyboardWidget(VirtualKeyboardWidget.Pin());
 				if (LockedKeyboardWidget.IsValid())
 				{
 					LockedKeyboardWidget->SetTextFromVirtualKeyboard(FText::FromString(Contents), ETextEntryType::TextEntryUpdated);
 				}
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
 }
@@ -1298,7 +1299,7 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendKey(JNIEnv* jenv, 
 	if (FTaskGraphInterface::IsRunning())
 	{
 		// Dispatch when ready to delay the submit when the text is being changed by another task (e.g UE::Jni::FGameActivity::nativeVirtualKeyboardChanged)
-		FFunctionGraphTask::CreateAndDispatchWhenReady([keyCode = keyCode, CurrentVirtualKeyboardWidget = VirtualKeyboardWidget]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [keyCode = keyCode, CurrentVirtualKeyboardWidget = VirtualKeyboardWidget]()
 		{
 			if (CurrentVirtualKeyboardWidget.IsValid() && CurrentVirtualKeyboardWidget == VirtualKeyboardWidget)
 			{
@@ -1308,7 +1309,7 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendKey(JNIEnv* jenv, 
 				Message.KeyEventData.keyId = keyCode;
 				FAndroidInputInterface::DeferMessage(Message);
 			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 
@@ -1319,14 +1320,14 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendSelection(JNIEnv* 
 	{
 		if (FTaskGraphInterface::IsRunning())
 		{
-			FGraphEventRef SetWidgetSelection = FFunctionGraphTask::CreateAndDispatchWhenReady([&, selStart, selEnd]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [&, selStart, selEnd]()
 			{
 				TSharedPtr<IVirtualKeyboardEntry> LockedKeyboardWidget(VirtualKeyboardWidget.Pin());
 				if (LockedKeyboardWidget.IsValid())
 				{
 					LockedKeyboardWidget->SetSelectionFromVirtualKeyboard(selStart, selEnd);
 				}
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
 }
@@ -2310,11 +2311,11 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnSafetyNetAttestat
 	// call to OnSafetyNetAttestationResultDelegate on game thread
 	if (FTaskGraphInterface::IsRunning())
 	{
-		FGraphEventRef SafetyNetAttestationSucceeded = FFunctionGraphTask::CreateAndDispatchWhenReady([&]()
+		UE::Tasks::FTask SafetyNetAttestationSucceeded = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&]()
 		{
 			FJavaWrapper::OnSafetyNetAttestationResultDelegate.Broadcast(true, JwsString, 0);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
-		FTaskGraphInterface::Get().WaitUntilTaskCompletes(SafetyNetAttestationSucceeded);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		SafetyNetAttestationSucceeded.Wait();
 	}
 }
 
@@ -2323,11 +2324,11 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnSafetyNetAttestat
 	// call to OnSafetyNetAttestationResultDelegate on game thread
 	if (FTaskGraphInterface::IsRunning())
 	{
-		FGraphEventRef SafetyNetAttestationFailed = FFunctionGraphTask::CreateAndDispatchWhenReady([&]()
+		UE::Tasks::FTask SafetyNetAttestationFailed = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&]()
 		{
 			FJavaWrapper::OnSafetyNetAttestationResultDelegate.Broadcast(false, FString(), jwsValue);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
-		FTaskGraphInterface::Get().WaitUntilTaskCompletes(SafetyNetAttestationFailed);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		SafetyNetAttestationFailed.Wait();
 	}
 }
 
@@ -2560,10 +2561,10 @@ void JNICALL UE::Jni::FNativeCalls::RouteServiceIntent(JNIEnv* jenv, jclass claz
 		FString Payload = FString(nativePayload);
 		jenv->ReleaseStringUTFChars(InPayload, nativePayload);
 
-		FGraphEventRef RouteServiceIntentTask = FFunctionGraphTask::CreateAndDispatchWhenReady([Action, Payload]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [Action, Payload]()
 		{
 			FJavaWrapper::OnRouteServiceIntentDelegate.Broadcast(Action, Payload);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 

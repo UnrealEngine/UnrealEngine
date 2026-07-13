@@ -2,6 +2,7 @@
 
 #include "Module/ModuleTickFunction.h"
 
+#include "Tasks/Task.h"
 #include "AnimNextDebugDraw.h"
 #include "AnimNextStats.h"
 #include "RigVMRuntimeDataRegistry.h"
@@ -339,7 +340,7 @@ void FModuleEventTickFunction::RunTaskOnGameThread(TUniqueFunction<void(void)>&&
 	}
 	else
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InFunction), TStatId(), nullptr, ENamedThreads::GameThread);
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(InFunction), UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 

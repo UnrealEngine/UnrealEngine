@@ -6,6 +6,7 @@
 
 #include "Apple/AppleStringUtils.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "IOS/Accessibility/IOSAccessibilityCache.h"
 #include "IOS/IOSApplication.h"
@@ -296,7 +297,7 @@ if (!_AccessibilityChildren)
 		self.Id = InId;
 		self.bIsVisible = true;
 		// All IAccessibleWidget functions must be run on Game Thread
-		FFunctionGraphTask::CreateAndDispatchWhenReady([InId]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [InId]()
 		{
 			TSharedPtr<IAccessibleWidget> Widget = [IOSAppDelegate GetDelegate].IOSApplication->GetAccessibleMessageHandler()->GetAccessibleWidgetFromId(InId);
 			if (Widget.IsValid())
@@ -348,7 +349,7 @@ if (!_AccessibilityChildren)
 					[Self SetParent:InitialParentId];
 				});
 			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	return self;
 }
@@ -518,7 +519,7 @@ if (!_AccessibilityChildren)
 {
 	const AccessibleWidgetId TempId = self.Id;
 	// All IAccessibleWidget functions must be run on Game Thread
-	FFunctionGraphTask::CreateAndDispatchWhenReady([TempId]()
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [TempId]()
 	{
 		TSharedPtr<IAccessibleWidget> Widget = [IOSAppDelegate GetDelegate].IOSApplication->GetAccessibleMessageHandler()->GetAccessibleWidgetFromId(TempId);
 		if (Widget.IsValid())
@@ -530,14 +531,14 @@ if (!_AccessibilityChildren)
 				Property->SetValue(FString::SanitizeFloat(CurrentValue + Property->GetStepSize()));
 			}
 		}
-	}, TStatId(), NULL, ENamedThreads::GameThread);
+	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 -(void)accessibilityDecrement
 {
 	const AccessibleWidgetId TempId = self.Id;
 	// All IAccessibleWidget functions must be run on Game Thread
-	FFunctionGraphTask::CreateAndDispatchWhenReady([TempId]()
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [TempId]()
 	{
 		TSharedPtr<IAccessibleWidget> Widget = [IOSAppDelegate GetDelegate].IOSApplication->GetAccessibleMessageHandler()->GetAccessibleWidgetFromId(TempId);
 		if (Widget.IsValid())
@@ -549,7 +550,7 @@ if (!_AccessibilityChildren)
 				Property->SetValue(FString::SanitizeFloat(CurrentValue - Property->GetStepSize()));
 			}
 		}
-	}, TStatId(), NULL, ENamedThreads::GameThread);
+	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 -(BOOL)accessibilityActivate

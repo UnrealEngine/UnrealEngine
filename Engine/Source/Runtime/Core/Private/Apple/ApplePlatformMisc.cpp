@@ -20,6 +20,7 @@
 #include "FramePro/FrameProProfiler.h"
 #include "CoreGlobals.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "Misc/CoreDelegates.h"
 
 #include <os/log.h>
@@ -575,20 +576,20 @@ void FApplePlatformMisc::PlatformInit()
 					if (ConnectionType != UE::FApplePlatformMisc::LastReportedNetworkType)
 					{
 						UE::FApplePlatformMisc::LastReportedNetworkType = ConnectionType;
-						FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]() {
+						UE::Tasks::Launch(UE_SOURCE_LOCATION, [ConnectionType]() {
 							FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
 							FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
-						}, TStatId(), nullptr, ENamedThreads::GameThread);
+						}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 					}
 
 					// Adding a reference, so path survives to the task body.
 					nw_retain(InPath);
-					FFunctionGraphTask::CreateAndDispatchWhenReady(
+					UE::Tasks::Launch(UE_SOURCE_LOCATION,
 					// nw_path_t is actually a pointer, so captured by value.
 					[InPath] ()
 					{
 						UE::FApplePlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
-					}, TStatId());
+					});
 				}
 				else
 				{

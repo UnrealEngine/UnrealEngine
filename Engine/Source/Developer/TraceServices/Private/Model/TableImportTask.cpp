@@ -35,14 +35,13 @@ void FTableImportTask::operator()()
 	Params->Table = Table;
 	Params->Messages = Messages;
 
-	FFunctionGraphTask::CreateAndDispatchWhenReady(
+	UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[Callback = this->Callback, Params]()
 		{
 			Callback(Params);
 		},
-		TStatId(),
-		nullptr,
-		ENamedThreads::GameThread);
+		UE::Tasks::ETaskPriority::Normal,
+		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 ETableImportResult FTableImportTask::ImportTable()

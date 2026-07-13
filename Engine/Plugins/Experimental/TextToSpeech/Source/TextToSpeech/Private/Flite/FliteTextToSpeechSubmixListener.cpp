@@ -4,6 +4,7 @@
 #include "Flite/FliteTextToSpeechSubmixListener.h"
 #include "AudioDevice.h"
 #include "Flite/FliteSynthesizedSpeechData.h"
+#include "Tasks/Task.h"
 #include "TextToSpeechLog.h"
 
 /** Defined in FTextToSpeechBase.cpp */
@@ -77,14 +78,14 @@ void FFliteTextToSpeechSubmixListener::OnNewSubmixBuffer(const USoundSubmix* Own
 		UE_LOGF(LogTextToSpeech, VeryVerbose, "Finishing playing last chunk of audio.");
 		TextToSpeechId IdCopy = OwningTTSId;
 		const TMap<TextToSpeechId, TWeakPtr<FTextToSpeechBase>>& ActiveTextToSpeechMapRef = ActiveTextToSpeechMap;
-		FFunctionGraphTask::CreateAndDispatchWhenReady([IdCopy, ActiveTextToSpeechMapRef]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [IdCopy, ActiveTextToSpeechMapRef]()
 			{
 				const TWeakPtr<FTextToSpeechBase>* TTSPtr = ActiveTextToSpeechMapRef.Find(IdCopy);
 				if (TTSPtr && TTSPtr->IsValid())
 				{
 					TTSPtr->Pin()->OnTextToSpeechFinishSpeaking_GameThread();
 				}
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		bAllowPlayback = false;
 	}
 }

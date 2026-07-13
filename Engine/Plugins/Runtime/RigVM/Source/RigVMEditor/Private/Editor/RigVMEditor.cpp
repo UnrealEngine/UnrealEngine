@@ -2,6 +2,7 @@
 
 #include "Editor/RigVMEditor.h"
 
+#include "Tasks/Task.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintCompilationManager.h"
 #include "EdGraphNode_Comment.h"
@@ -2932,12 +2933,12 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 				DockTab
 			);
 
-			FFunctionGraphTask::CreateAndDispatchWhenReady([DetailsView, InObjects]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [DetailsView, InObjects]()
 			{
-				
+
 				DetailsView->SetObject(InObjects[0]);
-				
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 			return;
 		}

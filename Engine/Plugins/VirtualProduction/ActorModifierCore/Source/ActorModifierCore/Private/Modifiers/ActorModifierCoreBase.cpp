@@ -4,6 +4,7 @@
 
 #include "ActorModifierCoreLog.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "Modifiers/ActorModifierCoreComponent.h"
 #include "Modifiers/ActorModifierCoreSharedObject.h"
 #include "Modifiers/ActorModifierCoreStack.h"
@@ -74,7 +75,7 @@ void UActorModifierCoreBase::Next()
 	if (!IsInGameThread())
 	{
 		TWeakObjectPtr<UActorModifierCoreBase> ThisWeak(this);
-		FFunctionGraphTask::CreateAndDispatchWhenReady([ThisWeak, ExecuteNext]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [ThisWeak, ExecuteNext]()
 		{
 			const UActorModifierCoreBase* This = ThisWeak.Get();
 
@@ -84,7 +85,7 @@ void UActorModifierCoreBase::Next()
 			}
 
 			ExecuteNext();
-		}, {}, nullptr, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	else
 	{
@@ -117,7 +118,7 @@ void UActorModifierCoreBase::Fail(const FText& InFailReason)
 	if (!IsInGameThread())
 	{
 		TWeakObjectPtr<UActorModifierCoreBase> ThisWeak(this);
-		FFunctionGraphTask::CreateAndDispatchWhenReady([ThisWeak, ExecuteFail]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [ThisWeak, ExecuteFail]()
 		{
 			const UActorModifierCoreBase* This = ThisWeak.Get();
 
@@ -127,7 +128,7 @@ void UActorModifierCoreBase::Fail(const FText& InFailReason)
 			}
 
 			ExecuteFail();
-		}, {}, nullptr, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	else
 	{

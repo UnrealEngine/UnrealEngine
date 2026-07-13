@@ -37,6 +37,7 @@ IMPLEMENT_MODULE(FFirebaseModule, Firebase);
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJNI.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 extern "C"
 {
@@ -46,10 +47,10 @@ extern "C"
 		{
 			FString PreviousToken = FJavaHelper::FStringFromParam(jenv, jPreviousToken);
 			FString NewToken = FJavaHelper::FStringFromParam(jenv, jNewToken);
-			FFunctionGraphTask::CreateAndDispatchWhenReady([PreviousToken, NewToken]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [PreviousToken, NewToken]()
 				{
 					IFirebaseModuleInterface::Get().OnTokenUpdate.Broadcast(PreviousToken, NewToken);
-				}, TStatId(), NULL, ENamedThreads::GameThread);
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
 }

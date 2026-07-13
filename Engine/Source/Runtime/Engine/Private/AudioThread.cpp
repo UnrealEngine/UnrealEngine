@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Tasks/Pipe.h"
+#include "Tasks/Task.h"
 
 //
 // Globals
@@ -597,7 +598,7 @@ void FAudioThread::RunCommandOnGameThread(TUniqueFunction<void()> InFunction, co
 		{
 			// This is the legacy behavior that will run game thread tasks anywhere on the game thread.
 			// This could be inside the GC, postload, etc... which might lead to problematic behavior.
-			FFunctionGraphTask::CreateAndDispatchWhenReady(
+			UE::Tasks::Launch(UE_SOURCE_LOCATION,
 				[Function = MoveTemp(InFunction), InStatId]()
 				{
 					CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Audio);
@@ -605,9 +606,8 @@ void FAudioThread::RunCommandOnGameThread(TUniqueFunction<void()> InFunction, co
 					FScopeCycleCounter ScopeCycleCounter(InStatId);
 					Function();
 				},
-				TStatId(),
-				nullptr,
-				ENamedThreads::GameThread);
+				UE::Tasks::ETaskPriority::Normal,
+				UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
 	else

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Engine/InstancedStaticMesh.h"
+#include "Tasks/Task.h"
 #include "Elements/SMInstance/SMInstanceElementId.h"
 #include "InstanceData/InstanceDataHelpers.h"
 #include "Engine/Level.h"
@@ -173,13 +174,13 @@ FAutoConsoleVariableSink CVarRayTracingInstancesEvaluateWPOSink(FConsoleCommandD
 
 			// NV-JIRA UE-668: Do this as a task on the game thread to break up a possible
 			// reentry call to USkeletalMeshComponent::PostAnimEvaluation if BP toggles this CVar
-			FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 				{
 					// Easiest way to update all static scene proxies is to recreate them
 					FlushRenderingCommands();
 					FGlobalComponentReregisterContext ReregisterContext;
 
-				}, TStatId(), nullptr, ENamedThreads::GameThread);
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}));
 

@@ -4,6 +4,7 @@
 
 #include "Async/AsyncWork.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
@@ -1087,7 +1088,7 @@ void FThreadStats::SendMessage_Async(FStatPacket* ToSend)
 	}
 	else
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([ToSend] { FStatsThread::Get().StatMessage(ToSend); }, TStatId{}, nullptr, ENamedThreads::GameThread);
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [ToSend] { FStatsThread::Get().StatMessage(ToSend); }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 

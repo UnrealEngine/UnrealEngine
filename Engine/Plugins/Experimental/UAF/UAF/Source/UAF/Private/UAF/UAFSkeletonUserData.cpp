@@ -3,6 +3,7 @@
 #include "UAF/UAFSkeletonUserData.h"
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
@@ -152,7 +153,7 @@ namespace UE::UAF::Private
 		}
 		else
 		{
-			FFunctionGraphTask::CreateAndDispatchWhenReady(InitializeGameThread, TStatId(), nullptr, ENamedThreads::GameThread);
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, InitializeGameThread, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 
 		// Even if we aren't on the game thread, it's fine to be considered as being initialized, the rest of the setup will occur there

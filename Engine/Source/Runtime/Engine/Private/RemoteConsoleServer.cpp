@@ -15,6 +15,7 @@
 #include "HAL/PlatformTime.h"
 #include "Serialization/JsonSerializer.h"
 #include "Dom/JsonObject.h"
+#include "Tasks/Task.h"
 
 #include <atomic>
 
@@ -589,7 +590,7 @@ void FRemoteConsoleServer::HandleExec(const FString& Command, FStringBuilderBase
 
 	TSharedRef<FExecControl> Control = MakeShared<FExecControl>(Command);
 
-	FFunctionGraphTask::CreateAndDispatchWhenReady([Control]
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Control]
 	{
 		if (Control->bAbandoned)
 		{
@@ -602,7 +603,7 @@ void FRemoteConsoleServer::HandleExec(const FString& Command, FStringBuilderBase
 				*Control->Cmd, *GLog);
 		}
 		Control->DoneEvent->Trigger();
-	}, TStatId(), nullptr, ENamedThreads::GameThread);
+	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 	if (!Control->DoneEvent->Wait(GExecTimeoutMs))
 	{
@@ -644,7 +645,7 @@ void FRemoteConsoleServer::HandleComplete(const FString& Prefix, int32 Offset, i
 
 		TSharedRef<FTrieWalkControl> TrieWalk = MakeShared<FTrieWalkControl>();
 
-		FFunctionGraphTask::CreateAndDispatchWhenReady(
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[LowerPrefix = Prefix.ToLower(), Offset, CollectEnd, TrieWalk]
 		{
 			// Find UConsole on the game thread where it's safe to access.
@@ -719,7 +720,7 @@ void FRemoteConsoleServer::HandleComplete(const FString& Prefix, int32 Offset, i
 			}
 
 			TrieWalk->DoneEvent->Trigger();
-		}, TStatId(), nullptr, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 		TrieWalk->DoneEvent->Wait(GTrieWalkTimeoutMs);
 
@@ -813,7 +814,7 @@ void FRemoteConsoleServer::HandleComplete(const FString& Prefix, int32 Offset, i
 		TSharedRef<FCompleteSharedState> State = MakeShared<FCompleteSharedState>();
 		State->Names = *NamesToUse; // Copy for game-thread lambda
 
-		FFunctionGraphTask::CreateAndDispatchWhenReady(
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[State]
 		{
 			State->JsonEntries.Reserve(State->Names.Num());
@@ -841,7 +842,7 @@ void FRemoteConsoleServer::HandleComplete(const FString& Prefix, int32 Offset, i
 				State->JsonEntries.Add(FString(Entry.ToView()));
 			}
 			State->DoneEvent->Trigger();
-		}, TStatId(), nullptr, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 		if (State->DoneEvent->Wait(GExecTimeoutMs))
 		{
@@ -885,7 +886,7 @@ void FRemoteConsoleServer::HandleGetVar(const FString& VarName, FStringBuilderBa
 
 	TSharedRef<FGetVarSharedState> State = MakeShared<FGetVarSharedState>(VarName);
 
-	FFunctionGraphTask::CreateAndDispatchWhenReady(
+	UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[State]
 	{
 		TStringBuilder<512> Builder;
@@ -902,7 +903,7 @@ void FRemoteConsoleServer::HandleGetVar(const FString& VarName, FStringBuilderBa
 		}
 		State->ResultJson = FString(Builder.ToView());
 		State->DoneEvent->Trigger();
-	}, TStatId(), nullptr, ENamedThreads::GameThread);
+	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 	if (State->DoneEvent->Wait(GExecTimeoutMs))
 	{

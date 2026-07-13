@@ -6,6 +6,7 @@
 #if !UE_BUILD_SHIPPING
 #include "CoreMinimal.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "AudioModulation.h"
 #include "AudioModulationLogging.h"
 #include "AudioModulationSystem.h"
@@ -632,7 +633,7 @@ namespace AudioModulation
 			DebugInfo.Categories = Proxy->GetDebugCategories();
 		}
 
-		FFunctionGraphTask::CreateAndDispatchWhenReady([DebuggerPtr = AsWeak(), RefreshedUnfilteredBuses, RefreshedUnfilteredMixes, RefreshedFilteredBuses, RefreshedFilteredMixes, RefreshedFilteredGenerators, DeviceId]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [DebuggerPtr = AsWeak(), RefreshedUnfilteredBuses, RefreshedUnfilteredMixes, RefreshedFilteredBuses, RefreshedFilteredMixes, RefreshedFilteredGenerators, DeviceId]()
 		{
 			TSharedPtr<FAudioModulationDebugger> ThisDebugger = DebuggerPtr.Pin();
 			if (!ThisDebugger.IsValid())
@@ -673,7 +674,7 @@ namespace AudioModulation
 			}
 
 			ThisDebugger->FilteredGeneratorsMap = MoveTemp(NewFilteredMap);
-		}, TStatId(), nullptr, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 
 	bool FAudioModulationDebugger::OnPostHelp(FCommonViewportClient& ViewportClient, const TCHAR* Stream)

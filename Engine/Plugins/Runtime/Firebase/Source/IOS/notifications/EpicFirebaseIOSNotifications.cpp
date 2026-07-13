@@ -16,6 +16,7 @@ THIRD_PARTY_INCLUDES_END
 
 #include "Misc/Paths.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 bool FFirebaseIOSNotifications::bIsInitialized = false;
 FString FFirebaseIOSNotifications::IOSFirebaseToken;
@@ -211,10 +212,10 @@ void FFirebaseIOSNotifications::SetFirebaseToken(FString Token)
     {
 		if (IFirebaseModuleInterface::Get().OnTokenUpdate.IsBound())
 		{
-			FFunctionGraphTask::CreateAndDispatchWhenReady([OldToken = IOSFirebaseToken, NewToken = Token]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [OldToken = IOSFirebaseToken, NewToken = Token]()
 				{
 					IFirebaseModuleInterface::Get().OnTokenUpdate.Broadcast(OldToken, NewToken);
-				}, TStatId(), NULL, ENamedThreads::GameThread);
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
         IOSFirebaseToken = Token;
     }

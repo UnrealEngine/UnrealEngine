@@ -9,6 +9,7 @@
 #include "OptimusDeformerInstance.h"
 #include "OptimusDeformerDynamicInstanceManager.h"
 #include "Dataflow/DataflowSimulationManager.h"
+#include "Tasks/Task.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AddSolverDeformerNode)
 
@@ -116,7 +117,7 @@ namespace UE::Groom::Private
 	{
 		if(DeformerGraph && DeformerInstance && DeformerInstance->GetOuter())
 		{
-			FFunctionGraphTask::CreateAndDispatchWhenReady([DeformerGraph, DeformerInstance, InstanceGuid, DataflowObject]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [DeformerGraph, DeformerInstance, InstanceGuid, DataflowObject]()
 			{
 				if (UMeshComponent* MeshComponent = Cast<UMeshComponent>(DeformerInstance->GetOuter()))
 				{
@@ -134,7 +135,7 @@ namespace UE::Groom::Private
 						}
 					}
 				}
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
 }

@@ -189,18 +189,18 @@ private:
 				HttpRequest->SetContent(MoveTemp(CompressedArray));
 
 				// Queue game thread task to issue HTTP request
-				FFunctionGraphTask::CreateAndDispatchWhenReady([this, RelativeFilePath, HttpRequest]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, RelativeFilePath, HttpRequest]()
 				{
 					this->ProcessHttpRequest(HttpRequest, RelativeFilePath);
-				}, TStatId(), nullptr, ENamedThreads::GameThread);
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 			else
 			{
 				// Queue game thread task to issue error
-				FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 				{
 					this->AbortDueToError();
-				}, TStatId(), nullptr, ENamedThreads::GameThread);
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 		}, UE::Tasks::ETaskPriority::BackgroundNormal);
 	}

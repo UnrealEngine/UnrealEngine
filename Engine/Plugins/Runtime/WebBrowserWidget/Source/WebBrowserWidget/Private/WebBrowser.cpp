@@ -5,6 +5,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "WebBrowserModule.h"
+#include "Tasks/Task.h"
 
 #if WITH_EDITOR
 #endif
@@ -134,13 +135,13 @@ bool UWebBrowser::HandleOnBeforePopup(FString URL, FString Frame)
 		{
 			// Retry on the GameThread.
 			TWeakObjectPtr<UWebBrowser> WeakThis = this;
-			FFunctionGraphTask::CreateAndDispatchWhenReady([WeakThis, URL, Frame]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [WeakThis, URL, Frame]()
 			{
 				if (WeakThis.IsValid())
 				{
 					WeakThis->HandleOnBeforePopup(URL, Frame);
 				}
-			}, TStatId(), nullptr, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 
 		return true;

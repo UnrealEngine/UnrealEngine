@@ -25,6 +25,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/EngineVersion.h"
+#include "Tasks/Task.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/OutputDeviceError.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -217,10 +218,10 @@ void FIOSPlatformMisc::PlatformHandleSplashScreen(bool ShowSplashScreen)
     if (GShowSplashScreen != ShowSplashScreen)
     {
         // put a render thread job to turn off the splash screen after the first render flip
-        FGraphEventRef SplashTask = FFunctionGraphTask::CreateAndDispatchWhenReady([ShowSplashScreen]()
+        UE::Tasks::Launch(UE_SOURCE_LOCATION, [ShowSplashScreen]()
         {
             GShowSplashScreen = ShowSplashScreen;
-        }, TStatId(), NULL, ENamedThreads::ActualRenderingThread);
+        }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::RenderThreadNormalPri);
     }
 }
 
@@ -1455,10 +1456,10 @@ void FIOSPlatformMisc::RegisterForRemoteNotifications()
 											  [Application registerForRemoteNotifications];  
 										  });
                                       }
-									  FFunctionGraphTask::CreateAndDispatchWhenReady([IsAllowed]()
+									  UE::Tasks::Launch(UE_SOURCE_LOCATION, [IsAllowed]()
 																					 {
 																						 FCoreDelegates::ApplicationRegisteredForUserNotificationsDelegate.Broadcast(IsAllowed);
-																					 }, TStatId(), NULL, ENamedThreads::GameThread);
+																					 }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 									  
 								  }
 							  }];

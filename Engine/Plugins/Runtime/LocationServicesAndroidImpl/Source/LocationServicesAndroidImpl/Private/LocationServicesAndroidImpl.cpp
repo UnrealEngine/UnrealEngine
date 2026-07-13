@@ -6,6 +6,7 @@
 #include "Android/AndroidApplication.h"
 #include "AndroidPermissionFunctionLibrary.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 DEFINE_LOG_CATEGORY(LogLocationServicesAndroid);
 
@@ -115,9 +116,9 @@ void JNICALL UE::Jni::FLocationServices::nativeHandleLocationChanged(JNIEnv* jen
 
 	if (FTaskGraphInterface::IsRunning())
 	{
-		FGraphEventRef BroadcastLocationTask = FFunctionGraphTask::CreateAndDispatchWhenReady([LocationData]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [LocationData]()
 		{
 			ULocationServices::GetLocationServicesImpl()->OnLocationChanged.Broadcast(LocationData);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }

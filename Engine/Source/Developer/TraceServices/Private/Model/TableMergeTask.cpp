@@ -27,14 +27,13 @@ void FTableMergeTask::operator()()
 	Params->Table = TableC;
 	Params->Messages = Messages;
 
-	FFunctionGraphTask::CreateAndDispatchWhenReady(
+	UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[Callback = this->Callback, Params]()
 		{
 			Callback(Params);
 		},
-		TStatId(),
-		nullptr,
-		ENamedThreads::GameThread);
+		UE::Tasks::ETaskPriority::Normal,
+		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 TraceServices::ETableDiffResult FTableMergeTask::MergeTables()

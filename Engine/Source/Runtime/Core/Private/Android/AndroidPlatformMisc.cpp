@@ -14,6 +14,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "BuildSettings.h"
+#include "Tasks/Task.h"
 #include <string.h>
 #include <dlfcn.h>
 #include <sys/statfs.h>
@@ -443,11 +444,11 @@ namespace UE::Jni
 			// When we cross the low power battery level threshold, inform the active application
 			if (bIsInLowPowerMode != bWasInLowPowerMode)
 			{
-				FGraphEventRef LowPowerTask = FFunctionGraphTask::CreateAndDispatchWhenReady([=]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [=]()
 				{
 					UE_LOGF(LogAndroid, Display, "Low Power Mode Changed: %d", bIsInLowPowerMode);
 					FCoreDelegates::OnLowPowerMode.Broadcast(bIsInLowPowerMode);
-				}, TStatId(), NULL, ENamedThreads::GameThread);	
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);	
 			}
 		}
 	};
@@ -1726,10 +1727,10 @@ void JNICALL UE::Jni::FGameActivity::nativeOnAudioFocusChanged(JNIEnv* jenv, job
 {
 	if (FTaskGraphInterface::IsRunning())
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([FocusChange]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [FocusChange]()
 		{
 			FCoreDelegates::AudioFocusChangedDelegate.Broadcast(static_cast<EAndroidAudioFocusChange>(FocusChange) == EAndroidAudioFocusChange::Gain);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 #endif
@@ -1779,10 +1780,10 @@ void FAndroidMisc::HandleNewIntentUri(const FString& IntentUri)
 	// TaskGraph may be null if app was resumed before it's fully initialized, in such cases regular start will pick up the intent and send it again
 	if (!PendingProtocolActivationUri.IsEmpty() && FTaskGraphInterface::IsRunning())
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 			{
 				HandleNewIntentUri_GameThread();
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 
@@ -3172,12 +3173,12 @@ void JNICALL UE::Jni::FGameActivity::nativeNetworkChanged(JNIEnv* jenv, jobject 
 	
 	if (FTaskGraphInterface::IsRunning())
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 		{
 			const ENetworkConnectionType ConnectionType = FAndroidMisc::GetNetworkConnectionType();
 			FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
 			FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	else
 	{

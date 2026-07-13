@@ -19,6 +19,7 @@
 #include "LocalNotification.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
+#include "Tasks/Task.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MoviePlayer.h"
@@ -84,7 +85,7 @@ void FAppEntry::Suspend(bool bIsInterrupt)
 			{
 				if (FTaskGraphInterface::IsRunning() && !IsEngineExitRequested())
 				{
-					FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 					{
 						FAudioThread::RunCommandOnAudioThread([]()
 						{
@@ -93,7 +94,7 @@ void FAppEntry::Suspend(bool bIsInterrupt)
 								GEngine->GetMainAudioDevice()->SetTransientPrimaryVolume(0.0f);
 							}
 						}, TStatId());
-					}, TStatId(), NULL, ENamedThreads::GameThread);
+					}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 				}
 				else
 				{
@@ -161,10 +162,10 @@ void FAppEntry::Suspend(bool bIsInterrupt)
 	
 	if (FTaskGraphInterface::IsRunning())
 	{
-		FGraphEventRef FlushRenderThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 		{
 			FlushRenderingCommands();
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 
@@ -189,7 +190,7 @@ void FAppEntry::Resume(bool bIsInterrupt)
 			{
 				if (FTaskGraphInterface::IsRunning())
 				{
-					FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 					{
 						FAudioThread::RunCommandOnAudioThread([]()
 						{
@@ -198,7 +199,7 @@ void FAppEntry::Resume(bool bIsInterrupt)
 								GEngine->GetMainAudioDevice()->SetTransientPrimaryVolume(1.0f);
 							}
 						}, TStatId());
-					}, TStatId(), NULL, ENamedThreads::GameThread);
+					}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 				}
 				else
 				{
@@ -237,7 +238,7 @@ void FAppEntry::ResumeAudioContext()
 		{
 			if (FTaskGraphInterface::IsRunning())
 			{
-				FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 				{
 					FAudioThread::RunCommandOnAudioThread([]()
 					{
@@ -246,7 +247,7 @@ void FAppEntry::ResumeAudioContext()
 							GEngine->GetMainAudioDevice()->ResumeContext();
 						}
 					}, TStatId());
-				}, TStatId(), NULL, ENamedThreads::GameThread);
+				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 			else
 			{
@@ -267,7 +268,7 @@ void FAppEntry::RestartAudio()
             //increment the counter, otherwise ResumeContext won't work
             IncrementAudioSuspendCounters();
 
-			FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 			{
 				FAudioThread::RunCommandOnAudioThread([]()
 				{
@@ -276,7 +277,7 @@ void FAppEntry::RestartAudio()
 						GEngine->GetMainAudioDevice()->ResumeContext();
 					}
 				}, TStatId());
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 		else
 		{

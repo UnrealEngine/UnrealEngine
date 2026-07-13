@@ -9,6 +9,7 @@
 #include "IOS/IOSView.h"
 #include "IOS/IOSWindow.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "IOS/IOSPlatformMisc.h"
 #include "BackgroundURLSessionHandler.h"
@@ -410,10 +411,10 @@ static IOSAppDelegate* CachedDelegate = nil;
 	// put a render thread job to turn off the splash screen after the first render flip
 	if (GShowSplashScreen)
 	{
-		FGraphEventRef SplashTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 		{
 			GShowSplashScreen = false;
-		}, TStatId(), NULL, ENamedThreads::ActualRenderingThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::RenderThreadNormalPri);
 	}
 
 	for (NSDictionary* openUrlParameter in self.savedOpenUrlParameters)
@@ -456,11 +457,11 @@ static IOSAppDelegate* CachedDelegate = nil;
 			bool bOtherAudioPlayingNow = [self IsBackgroundAudioPlaying];
 			if (bOtherAudioPlayingNow != self.bLastOtherAudioPlaying || self.bForceEmitOtherAudioPlaying)
 			{
-				FGraphEventRef UserMusicInterruptTask = FFunctionGraphTask::CreateAndDispatchWhenReady([bOtherAudioPlayingNow]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [bOtherAudioPlayingNow]()
 				   {
 					   //NSLog(@"UserMusicInterrupt Change: %s", bOtherAudioPlayingNow ? "playing" : "paused");
 					   FCoreDelegates::UserMusicInterruptDelegate.Broadcast(bOtherAudioPlayingNow);
-				   }, TStatId(), NULL, ENamedThreads::GameThread);
+				   }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 				
 				self.bLastOtherAudioPlaying = bOtherAudioPlayingNow;
 				self.bForceEmitOtherAudioPlaying = false;
@@ -474,11 +475,11 @@ static IOSAppDelegate* CachedDelegate = nil;
 			bMuted = MuteDetector.isMute;
 			if (bMuted != self.bLastMutedState || self.bForceEmitMutedState)
 			{
-				FGraphEventRef AudioMuteTask = FFunctionGraphTask::CreateAndDispatchWhenReady([bMuted, OutputVolume]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [bMuted, OutputVolume]()
 					{
 						//NSLog(@"Audio Session %s", bMuted ? "MUTED" : "UNMUTED");
 						FCoreDelegates::AudioMuteDelegate.Broadcast(bMuted, OutputVolume);
-					}, TStatId(), NULL, ENamedThreads::GameThread);
+					}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 				
 				self.bLastMutedState = bMuted;
 				self.bForceEmitMutedState = false;
@@ -487,11 +488,11 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 			if (static_cast<float>(OutputVolume) != self.LastVolume || self.bForceEmitVolume)
 			{
-				FGraphEventRef AudioMuteTask = FFunctionGraphTask::CreateAndDispatchWhenReady([bMuted, OutputVolume]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [bMuted, OutputVolume]()
 					{
 						//NSLog(@"Audio Volume: %d", OutputVolume);
 						FCoreDelegates::AudioMuteDelegate.Broadcast(bMuted, OutputVolume);
-					}, TStatId(), NULL, ENamedThreads::GameThread);
+					}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 				self.LastVolume = static_cast<float>(OutputVolume);
 				self.bForceEmitVolume = false;
@@ -1431,7 +1432,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		// accessibility element tree will probably not be 100% completed when the application
 		// opens for the first time. If this is a problem we can add separate branches for startup
 		// vs waking up.
-		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 		{
 			FIOSApplication* Application = [IOSAppDelegate GetDelegate].IOSApplication;
 			Application->GetAccessibleMessageHandler()->SetActive(true);
@@ -1446,7 +1447,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 					Delegate.AccessibilityCacheTimer = [NSTimer scheduledTimerWithTimeInterval:0.25f target:[FIOSAccessibilityCache AccessibilityElementCache] selector:@selector(UpdateAllCachedProperties) userInfo:nil repeats:YES];
 				}
 			});
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	else if (AccessibilityCacheTimer != nil)
 	{
@@ -1454,10 +1455,10 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		AccessibilityCacheTimer = nil;
 		[[IOSAppDelegate GetDelegate].IOSView SetAccessibilityWindow : IAccessibleWidget::InvalidAccessibleWidgetId];
 		[[FIOSAccessibilityCache AccessibilityElementCache] Clear];
-		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 		{
 			[IOSAppDelegate GetDelegate].IOSApplication->GetAccessibleMessageHandler()->SetActive(false);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 }
 #endif
@@ -1675,13 +1676,13 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		self.InterfaceOrientation = NewOrientation;
 		FIOSApplication* Application = self.IOSApplication;
 		
-		FFunctionGraphTask::CreateAndDispatchWhenReady([NewOrientation, Application, LocalCount]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [NewOrientation, Application, LocalCount]()
 		{
 #if IOS_ROTATION_DEBUG_LOGGING
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: calling OrientationChanged(%d) from GT, count %d"), (int32)NewOrientation, LocalCount);
 #endif
 			Application->OrientationChanged(NewOrientation);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 #endif
 }
@@ -2080,10 +2081,10 @@ extern double GCStartTime;
 
 	UE_LOGF(LogTemp, Display, "Device Token: %ls", *FString(token));
 
-    FFunctionGraphTask::CreateAndDispatchWhenReady([Token]()
+    UE::Tasks::Launch(UE_SOURCE_LOCATION, [Token]()
     {
 		FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.Broadcast(Token);
-    }, TStatId(), NULL, ENamedThreads::GameThread);
+    }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 -(void)application:(UIApplication *)application didFailToRegisterForRemoteNotificationsWithError:(NSError *)error
@@ -2091,10 +2092,10 @@ extern double GCStartTime;
 	FString errorDescription([error description]);
 	
 	UE_LOGF(LogTemp, Warning, "FAILED to register for remote notificaiton: %ls", *errorDescription);
-    FFunctionGraphTask::CreateAndDispatchWhenReady([errorDescription]()
+    UE::Tasks::Launch(UE_SOURCE_LOCATION, [errorDescription]()
     {
 		FCoreDelegates::ApplicationFailedToRegisterForRemoteNotificationsDelegate.Broadcast(errorDescription);
-    }, TStatId(), NULL, ENamedThreads::GameThread);
+    }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 #endif
@@ -2212,10 +2213,10 @@ static bool HandleReceivedNotification(UNNotification* notification)
 				FString	activationEventFString(activationEvent);
 				int32	fireDate = FMath::TruncToInt([notification.date timeIntervalSince1970]);
 				
-				FFunctionGraphTask::CreateAndDispatchWhenReady([activationEventFString, fireDate, AppState]()
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [activationEventFString, fireDate, AppState]()
 															   {
 																   FCoreDelegates::ApplicationReceivedLocalNotificationDelegate.Broadcast(activationEventFString, fireDate, AppState);
-															   }, TStatId(), NULL, ENamedThreads::GameThread);
+															   }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 		}
 		else
@@ -2233,10 +2234,10 @@ static bool HandleReceivedNotification(UNNotification* notification)
 			
 			FString	jsonFString(JsonString);
 			
-			FFunctionGraphTask::CreateAndDispatchWhenReady([jsonFString, AppState]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [jsonFString, AppState]()
 														   {
 															   FCoreDelegates::ApplicationReceivedRemoteNotificationDelegate.Broadcast(jsonFString, AppState);
-														   }, TStatId(), NULL, ENamedThreads::GameThread);
+														   }, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
 	return IsReadyToHandle;

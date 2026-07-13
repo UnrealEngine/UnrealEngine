@@ -12,6 +12,7 @@
 
 #if PLATFORM_IOS
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "IOS/IOSAppDelegate.h"
 #import <UIKit/UIKit.h>
 #endif
@@ -66,14 +67,14 @@ APPLE_PLATFORM_OBJECT_ALLOC_OVERRIDES(FSpeechSynthesizerDelegate)
 			}
 		}, false);
 #else // PLATFORM_IOS
-		FFunctionGraphTask::CreateAndDispatchWhenReady([IdCopy, ActiveTextToSpeechMapRef]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [IdCopy, ActiveTextToSpeechMapRef]()
 		{
 			const TWeakPtr<FTextToSpeechBase>* TTSPtr = ActiveTextToSpeechMapRef.Find(IdCopy);
 			if (TTSPtr && TTSPtr->IsValid())
 			{
 				TTSPtr->Pin()->OnTextToSpeechFinishSpeaking_GameThread();
 			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 #endif
 	}
 }
