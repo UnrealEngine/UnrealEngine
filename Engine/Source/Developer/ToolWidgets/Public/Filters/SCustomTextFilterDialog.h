@@ -10,6 +10,14 @@
 class SColorBlock;
 class SEditableTextBox;
 
+class SCustomTextFilterDialog;
+
+template <>
+struct TWidgetTypeTraits<SCustomTextFilterDialog>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SCustomTextFilterDialog : public SCompoundWidget
 {
 public:

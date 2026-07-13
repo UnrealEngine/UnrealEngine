@@ -16,6 +16,14 @@ enum class EActionButtonStyle
 	Error
 };
 
+class SNegativeActionButton;
+
+template <>
+struct TWidgetTypeTraits<SNegativeActionButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A Button that is used to call out/highlight a negative option (Warnings or Errors like Force Delete).
 *   It can also be used to open a menu.
 */

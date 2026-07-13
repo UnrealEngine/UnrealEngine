@@ -12,7 +12,18 @@ class SBox;
 
 namespace UE::ToolWidgets
 {
-	
+	class SDraggableBox;
+}
+
+template <>
+struct TWidgetTypeTraits<UE::ToolWidgets::SDraggableBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::ToolWidgets
+{
+
 /**
  * A widget for the draggable box itself, which requires its parent to handle its positioning in
  * response to the drag.

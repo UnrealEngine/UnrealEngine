@@ -10,6 +10,14 @@
 
 #define UE_API TOOLWIDGETS_API
 
+class SSimpleComboButton;
+
+template <>
+struct TWidgetTypeTraits<SSimpleComboButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSimpleComboButton
 	: public SComboButton
 	, public IActionButton

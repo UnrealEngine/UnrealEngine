@@ -7,6 +7,14 @@
 
 #define UE_API TOOLWIDGETS_API
 
+class SAvatar;
+
+template <>
+struct TWidgetTypeTraits<SAvatar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Widget for displaying a user avatar icon.
  * The avatar's background color is computed based on the Identifier.
  * The avatar's displayed letter is the initial letter of the Description if it's alpha numeric, or a question mark otherwise.

@@ -13,6 +13,14 @@ class ISidebarDrawerContent;
 class SVerticalBox;
 class SWrapBox;
 
+class SSidebarDrawerContent;
+
+template <>
+struct TWidgetTypeTraits<SSidebarDrawerContent>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Handles drawer multi-section display */
 class SSidebarDrawerContent : public SCompoundWidget
 {

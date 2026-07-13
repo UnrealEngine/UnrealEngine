@@ -12,6 +12,14 @@
 class SSidebar;
 class SSidebarDrawer;
 
+class SSidebarContainer;
+
+template <>
+struct TWidgetTypeTraits<SSidebarContainer>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A container for a sidebar widget that manages the slider drawer overlay widgets
  * and a default docking location for all drawers.
@@ -120,18 +128,19 @@ protected:
 	TArray<TSharedRef<SSidebarDrawer>> ClosingDrawerWidgets;
 
 	TWeakPtr<FSidebarDrawer> PendingTabToOpen;
-	bool bAnimatePendingTabOpen = false;
 	TSharedPtr<FActiveTimerHandle> OpenPendingDrawerTimerHandle;
-
-	float ContentSizePercent = 0.8f;
-	float SidebarSizePercent = 0.2f;
 
 	TAttribute<float> ContentSlotSize;
 	TAttribute<float> SidebarSlotSize;
 
-	bool bWantsToAutoDock = false;
+	float ContentSizePercent = 0.8f;
+	float SidebarSizePercent = 0.2f;
+
 	float ContentSizeBeforeResize = 0.f;
 	float SidebarSizeBeforeResize = 0.f;
+
+	bool bAnimatePendingTabOpen = false;
+	bool bWantsToAutoDock = false;
 };
 
 #undef UE_API

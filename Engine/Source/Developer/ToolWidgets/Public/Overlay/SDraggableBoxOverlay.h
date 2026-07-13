@@ -15,6 +15,17 @@ struct FToolWidget_DragBoxPosition;
 
 namespace UE::ToolWidgets
 {
+	class SDraggableBoxOverlay;
+}
+
+template <>
+struct TWidgetTypeTraits<UE::ToolWidgets::SDraggableBoxOverlay>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::ToolWidgets
+{
 
 /** Flags that specify which edges of an SDraggableBoxOverlay are user-resizable. */
 enum class EResizeEdges : uint8

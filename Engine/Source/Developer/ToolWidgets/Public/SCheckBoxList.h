@@ -26,6 +26,14 @@ namespace CheckBoxList
 
 DECLARE_DELEGATE_OneParam( FOnCheckListItemStateChanged, int );
 
+class SCheckBoxList;
+
+template <>
+struct TWidgetTypeTraits<SCheckBoxList>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A widget that can be used inside a CustomDialog to display a list of checkboxes */
 class SCheckBoxList: public SCompoundWidget
 {

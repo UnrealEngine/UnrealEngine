@@ -13,6 +13,14 @@ enum class EMessageStyle
 	Error
 };
 
+class SWarningOrErrorBox;
+
+template <>
+struct TWidgetTypeTraits<SWarningOrErrorBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SWarningOrErrorBox : public SBorder
 {
 public:

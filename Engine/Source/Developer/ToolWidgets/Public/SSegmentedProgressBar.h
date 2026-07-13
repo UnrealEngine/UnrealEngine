@@ -43,6 +43,14 @@ struct FSegmentedProgressBarStyle
 	FSegmentedProgressBarStyle& SetBadgeAllCompleteBrush(const FSlateBrush* InBrush) { BadgeAllCompleteBrush = InBrush; return *this; }
 };
 
+class SSegmentedProgressBar;
+
+template <>
+struct TWidgetTypeTraits<SSegmentedProgressBar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSegmentedProgressBar : public SCompoundWidget
 {
 public:

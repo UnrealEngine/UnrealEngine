@@ -9,6 +9,17 @@
 
 namespace CheckBoxList
 {
+	class SItemPair;
+}
+
+template <>
+struct TWidgetTypeTraits<CheckBoxList::SItemPair>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace CheckBoxList
+{
 	const FName ColumnID_CheckBox("CheckBox");
 	const FName ColumnID_Item("Item");
 

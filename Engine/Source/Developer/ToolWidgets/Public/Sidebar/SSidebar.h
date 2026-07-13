@@ -44,6 +44,14 @@ enum class ESidebarTabLocation : uint8
 
 DECLARE_DELEGATE_OneParam(FOnSidebarStateChanged, const FSidebarState& /*InNewState*/);
 
+class SSidebar;
+
+template <>
+struct TWidgetTypeTraits<SSidebar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Static sidebar tab widget that cannot be dragged or moved to a different location. Multiple drawers can be registered
  * to a single sidebar and each drawer can have its own sections, each of which can be displayed single, in combination,
@@ -271,8 +279,8 @@ private:
 
 	TWeakPtr<SSidebarContainer> ContainerWidgetWeak;
 
-	ESidebarTabLocation TabLocation = ESidebarTabLocation::Right;
 	FOnGetContent OnGetContent;
+	ESidebarTabLocation TabLocation = ESidebarTabLocation::Right;
 	bool bHideWhenAllDocked = false;
 	bool bAlwaysUseMaxButtonSize = false;
 	bool bDisablePin = false;

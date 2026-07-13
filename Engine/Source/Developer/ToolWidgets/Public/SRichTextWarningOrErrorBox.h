@@ -8,6 +8,14 @@
 
 #define UE_API TOOLWIDGETS_API
 
+class SRichTextWarningOrErrorBox;
+
+template <>
+struct TWidgetTypeTraits<SRichTextWarningOrErrorBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SRichTextWarningOrErrorBox : public SWarningOrErrorBox
 {
 public:
