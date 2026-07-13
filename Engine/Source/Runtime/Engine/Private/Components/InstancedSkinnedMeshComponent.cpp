@@ -799,6 +799,33 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 	MarkBoneAttachmentBindingDirty(ChildIndex);
 }
 
+void UInstancedSkinnedMeshComponent::SetBoneAttachmentSocketLocalOffset(int32 SocketIndex, const FVector3f& Translation, const FQuat4f& Rotation)
+{
+	if (BoneAttachmentSockets.IsValidIndex(SocketIndex) && BoneAttachmentSockets.IsAllocated(SocketIndex))
+	{
+		FBoneAttachmentSocketRef& Socket = BoneAttachmentSockets[SocketIndex];
+		Socket.Resolved.Translation = Translation;
+		Socket.Resolved.Rotation = Rotation;
+	}
+}
+
+int32 UInstancedSkinnedMeshComponent::GetInstanceBoneAttachmentSocketIndex(FPrimitiveInstanceId InstanceId) const
+{
+	if (!InstanceDataManager.IsValidId(InstanceId))
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 ChildIndex = InstanceDataManager.IdToIndex(InstanceId);
+	if (!BoneAttachmentBindings.IsValidIndex(ChildIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	const FBoneAttachmentBinding& Binding = BoneAttachmentBindings[ChildIndex];
+	return Binding.IsAttached() ? static_cast<int32>(Binding.GetSocketIndex()) : INDEX_NONE;
+}
+
 void UInstancedSkinnedMeshComponent::ClearInstanceBoneAttachment(FPrimitiveInstanceId InstanceId)
 {
 	if (!InstanceDataManager.IsValidId(InstanceId))
