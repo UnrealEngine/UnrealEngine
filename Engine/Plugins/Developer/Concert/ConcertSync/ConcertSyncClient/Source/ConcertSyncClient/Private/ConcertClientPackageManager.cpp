@@ -382,6 +382,16 @@ bool FConcertClientPackageManager::ApplyPackageFilters(const FConcertPackageInfo
 
 void FConcertClientPackageManager::ApplyPackageUpdate(const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream)
 {
+	// Validate the package name before it reaches the filesystem sinks in SavePackageFile/DeletePackageFile.
+	// The local send path guards on this in HandleLocalPackageEvent, but remotely-received package events are
+	// otherwise unchecked, so a malicious peer could supply a traversal path (e.g. "/Game/../../..") and drive
+	// an arbitrary file write or delete outside the project. IsValidLongPackageName rejects "." characters.
+	if (!FPackageName::IsValidLongPackageName(InPackageInfo.PackageName.ToString()))
+	{
+		UE_LOGF(LogConcert, Warning, "Ignored package update with invalid package name '%ls'.", *InPackageInfo.PackageName.ToString());
+		return;
+	}
+
 	switch (InPackageInfo.PackageUpdateType)
 	{
 	case EConcertPackageUpdateType::Dummy:
