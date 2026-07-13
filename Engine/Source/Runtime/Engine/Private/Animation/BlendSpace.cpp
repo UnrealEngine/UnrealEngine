@@ -23,6 +23,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Animation/MirrorDataTable.h"
+#include "Animation/BlendSpacePoseCache.h"
 
 #if WITH_EDITOR
 #endif
@@ -1189,18 +1190,18 @@ void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCach
 	GetAnimationPose(BlendSampleDataCache, DefaultBlendSpaceExtractionContext, AnimationPoseData);
 }
 
-void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData) const
+void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData, IBlendSpacePoseCache* InPoseCache) const
 {
-	GetAnimationPose_Internal(BlendSampleDataCache, TArrayView<FPoseLink>(), nullptr, false, ExtractionContext, OutAnimationPoseData);
+	GetAnimationPose_Internal(BlendSampleDataCache, TArrayView<FPoseLink>(), nullptr, false, ExtractionContext, OutAnimationPoseData, InPoseCache);
 }
 
-void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, const FAnimExtractContext& ExtractionContext, /*out*/ FPoseContext& Output) const
+void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, const FAnimExtractContext& ExtractionContext, /*out*/ FPoseContext& Output, IBlendSpacePoseCache* InPoseCache) const
 {
 	FAnimationPoseData AnimationPoseData(Output);
-	GetAnimationPose_Internal(BlendSampleDataCache, InPoseLinks, Output.AnimInstanceProxy, Output.ExpectsAdditivePose(), ExtractionContext, AnimationPoseData);
+	GetAnimationPose_Internal(BlendSampleDataCache, InPoseLinks, Output.AnimInstanceProxy, Output.ExpectsAdditivePose(), ExtractionContext, AnimationPoseData, InPoseCache);
 }
 
-void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, FAnimInstanceProxy* InProxy, bool bInExpectsAdditivePose, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData) const
+void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, FAnimInstanceProxy* InProxy, bool bInExpectsAdditivePose, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData, IBlendSpacePoseCache* InPoseCache) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_BlendSpace_GetAnimPose);
 	FScopeCycleCounterUObject BlendSpaceScope(this);
@@ -1278,10 +1279,21 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 					const float Time = FMath::Clamp<float>(BlendSampleDataCache[I].Time, 0.f, Sample.Animation->GetPlayLength());
 
 					FAnimationPoseData ChildAnimationPoseData = { Pose, ChildrenCurves[I], ChildrenAttributes[I] };
-					// first one always fills up the source one
-					ChildExtractionContext.CurrentTime = static_cast<double>(Time);
-					ChildExtractionContext.DeltaTimeRecord = BlendSampleDataCache[I].DeltaTimeRecord;
-					Sample.Animation->GetAnimationPose(ChildAnimationPoseData, ChildExtractionContext);
+
+					// Attempt cache lookup before evaluating the animation.
+					bool bUsedCache = InPoseCache && InPoseCache->GetCachedPose(Sample.Animation, Time, OutPose.GetBoneContainer(), Pose, ChildrenCurves[I], ChildrenAttributes[I]);
+
+					if (!bUsedCache)
+					{
+						ChildExtractionContext.CurrentTime = static_cast<double>(Time);
+						ChildExtractionContext.DeltaTimeRecord = BlendSampleDataCache[I].DeltaTimeRecord;
+						Sample.Animation->GetAnimationPose(ChildAnimationPoseData, ChildExtractionContext);
+
+						if (InPoseCache)
+						{
+							InPoseCache->StoreCachedPose(Sample.Animation, Time, OutPose.GetBoneContainer(), Pose, ChildrenCurves[I], ChildrenAttributes[I]);
+						}
+					}
 
 					if (Sample.bMirror && MirrorDataTable)
 					{
