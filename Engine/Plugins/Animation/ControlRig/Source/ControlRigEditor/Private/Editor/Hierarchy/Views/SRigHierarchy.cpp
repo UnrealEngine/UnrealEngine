@@ -652,6 +652,7 @@ void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Sele
 
 	// an element to use for the control rig editor's detail panel
 	FRigHierarchyKey LastSelectedElement;
+	TArray<FRigHierarchyKey> NewSelection;
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 	if (Hierarchy)
@@ -671,8 +672,8 @@ void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Sele
 		}
 
 		TGuardValue<bool> SuspendDetailsPanelRefreshGuard(*SuspensionFlagPtr, true);
-		
-		const TArray<FRigHierarchyKey> NewSelection = GetSelectedKeys();
+
+		NewSelection = GetSelectedKeys();
 		if(!Controller->SetHierarchySelection(NewSelection, true))
 		{
 			return;
@@ -696,7 +697,7 @@ void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Sele
 	{
 		if(LastSelectedElement.IsValid())
 		{
-			ControlRigEditor.Pin()->SetDetailViewForRigElements();
+			ControlRigEditor.Pin()->SetDetailViewForRigElements(NewSelection);
 		}
 		else
 		{
@@ -1267,7 +1268,7 @@ void SRigHierarchy::OnItemClicked(TSharedPtr<FRigHierarchyTreeElement> InItem)
 	{
 		if (ControlRigEditor.IsValid())
 		{
-			ControlRigEditor.Pin()->SetDetailViewForRigElements();
+			ControlRigEditor.Pin()->SetDetailViewForRigElements(GetSelectedKeys());
 		}
 
 		if(InItem->Key.IsElement())
