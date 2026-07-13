@@ -15,6 +15,14 @@ namespace UE::Editor
 class FViewportDropHandler;
 }
 
+class SEntityPrefabViewport;
+
+template <>
+struct TWidgetTypeTraits<SEntityPrefabViewport>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SEntityPrefabViewport : public SAssetEditorViewport, public ICommonEditorViewportToolbarInfoProvider
 {
 public:

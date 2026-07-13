@@ -13,6 +13,14 @@ typedef TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntryPtr;
 
 typedef TSharedPtr<FEntityPrefabTreeItem> FEntityPrefabTreeItemPtr;
 
+class SEntityPrefabPickerDialog;
+
+template <>
+struct TWidgetTypeTraits<SEntityPrefabPickerDialog>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Modal dialog for picking an entity or prefab class when creating a new Entity Prefab asset.
  */

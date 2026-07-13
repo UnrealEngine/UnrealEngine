@@ -14,6 +14,17 @@ class STableViewBase;
 
 namespace UE::VerseTagsEditorUIUtil
 {
+	class SVerseTagEditWidget;
+}
+
+template <>
+struct TWidgetTypeTraits<UE::VerseTagsEditorUIUtil::SVerseTagEditWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::VerseTagsEditorUIUtil
+{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	extern bool GVerseTagWidgetShowEpicInternalTags;
 #else
