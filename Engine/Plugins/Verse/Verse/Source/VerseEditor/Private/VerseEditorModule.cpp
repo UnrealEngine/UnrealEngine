@@ -13,17 +13,20 @@ class FVerseEditorModule : public IModuleInterface
 {
 private:
 	
+	FName VerseMessageTypeName;
+	
 public:
 	virtual void StartupModule() override
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.RegisterCustomPropertyTypeLayout(verse::message::StaticClass()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMessageCustomization::MakeInstance));
+		VerseMessageTypeName = verse::message::StaticClass()->GetFName();
+		PropertyModule.RegisterCustomPropertyTypeLayout(VerseMessageTypeName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMessageCustomization::MakeInstance));
 	}
 	
 	virtual void ShutdownModule() override
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomPropertyTypeLayout(verse::message::StaticClass()->GetFName());
+		PropertyModule.UnregisterCustomPropertyTypeLayout(VerseMessageTypeName);
 	}
 };
 
