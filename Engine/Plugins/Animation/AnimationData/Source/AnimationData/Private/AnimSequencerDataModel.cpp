@@ -1574,7 +1574,23 @@ void UAnimationSequencerDataModel::EvaluateTrack(UMovieSceneControlRigParameterT
 		// Reset to ref-pose
 		if (URigHierarchy* RigHierarchy = ControlRig->GetHierarchy())
 		{
-			RigHierarchy->ResetPoseToInitial(ERigElementType::Bone);
+			// Reset the entire hierarchy (controls, bones and nulls) to its initial state, and unset all curve
+			// values, before applying this section's parameters below. Previously only bones were reset, which left
+			// any control or curve that this section does not drive holding a stale value from a previous evaluation
+			// of this shared FK Control Rig. For an FK rig the controls drive both the bone and curve outputs, so a
+			// stale undriven control or curve leaks into the evaluated pose. That leftover value depends on what was
+			// evaluated before, which is non-deterministic across processes and cook order. When such an animation is
+			// used as an additive base, this leaks into the baked additive data (source minus base) as tiny
+			// non-deterministic deltas, causing AnimationSequence DDC verification mismatches.
+			//
+			// Curves must be unset rather than reset to zero: SetCurveValue early-outs when the new value is within
+			// a small tolerance of the stored one, so ResetCurveValues (which writes 0.0 through SetCurveValue)
+			// silently keeps any stale sub-tolerance residual, and the subsequent rig execution skips its write for
+			// the same reason. Unsetting the values bypasses the tolerance check: unset curves read as exactly 0.0
+			// and the first write to an unset curve always stores the new value exactly, making the evaluated pose
+			// a pure function of the sampled time.
+			RigHierarchy->ResetPoseToInitial(ERigElementType::All);
+			RigHierarchy->UnsetCurveValues();
 
 			const TArray<FScalarParameterNameAndCurve>& ScalarParameters = FKRigSection->GetScalarParameterNamesAndCurves();
 			for (const FScalarParameterNameAndCurve& TypedParameter : ScalarParameters)
