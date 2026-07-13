@@ -188,13 +188,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		/// <summary>
-		/// List of allowed circular dependencies. Please do NOT add new modules here; refactor to allow the modules to be decoupled instead.
-		/// </summary>
-		static readonly KeyValuePair<string, string>[] CircularDependenciesAllowList =
-		[
-		];
-
 		public UEBuildModuleCPP(ModuleRules Rules, DirectoryReference IntermediateDirectory, DirectoryReference IntermediateDirectoryNoArch, DirectoryReference? GeneratedCodeDirectory, ILogger Logger)
 			: base(Rules, IntermediateDirectory, IntermediateDirectoryNoArch, Logger)
 		{
@@ -251,9 +244,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string CircularlyReferencedModuleName in Rules.CircularlyReferencedDependentModules)
 				{
-					if (CircularlyReferencedModuleName != "BlueprintContext" &&
-						!CircularDependenciesAllowList.Any(x =>
-							x.Key == Name && x.Value == CircularlyReferencedModuleName))
+					if (CircularlyReferencedModuleName != "BlueprintContext")
 					{
 						logger.LogWarning(
 							"Found reference between '{Source}' and '{Target}'. Support for circular references is being phased out; please do not introduce new ones.",
