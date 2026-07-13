@@ -25,6 +25,7 @@ bool FMeshDescDefaultConstructor::RunTest(const FString& Parameters)
 	TestTrue(TEXT("MinLODSignificance should default to High"), Desc.MinLODSignificance == float(EMassLOD::High));
 	TestTrue(TEXT("MaxLODSignificance should default to Max"), Desc.MaxLODSignificance == float(EMassLOD::Max));
 	TestFalse(TEXT("bCastShadows should be false by default"), Desc.bCastShadows);
+	TestFalse(TEXT("bRequiresExternalInstanceIDTracking should be false by default"), Desc.bRequiresExternalInstanceIDTracking);
 	TestEqual(TEXT("Mobility should be Movable by default"), Desc.Mobility, EComponentMobility::Movable);
 	TestTrue(TEXT("ISKMComponentClass should default to UInstancedSkinnedMeshComponent"), Desc.InstancedSkinnedMeshComponentClass == UInstancedSkinnedMeshComponent::StaticClass());
 	TestTrue(TEXT("LocalTransform should be identity"), Desc.LocalTransform.Equals(FTransform::Identity));
@@ -211,6 +212,7 @@ bool FISKMCSharedDataDefault::RunTest(const FString& Parameters)
 
 	TestNull(TEXT("ISKMC should be null by default"), Data.GetMutableInstancedSkinnedMeshComponent());
 	TestFalse(TEXT("Should not have updates to apply by default"), Data.HasUpdatesToApply());
+	TestFalse(TEXT("RequiresExternalInstanceIDTracking should be false by default"), Data.RequiresExternalInstanceIDTracking());
 
 	return true;
 }

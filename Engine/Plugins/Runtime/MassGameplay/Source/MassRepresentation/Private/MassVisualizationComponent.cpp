@@ -13,7 +13,6 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "VisualLogger/VisualLogger.h"
 #include "AI/NavigationSystemBase.h"
-#include "Engine/SkeletalMeshSocket.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassVisualizationComponent)
 
@@ -515,7 +514,6 @@ void UMassVisualizationComponent::ClearAllVisualInstances()
 	InstancedSkinnedMeshComponentsRequiringConstructing.Reset();
 	InstancedSkinnedMeshInfos.Reset();
 	InstancedSkinnedMeshInfosFreeIndices.Reset();
-	ResolvedAnimStates.Empty();
 }
 
 void UMassVisualizationComponent::DirtyVisuals()
@@ -822,7 +820,6 @@ void UMassVisualizationComponent::EndVisualChanges()
 	}
 
 	// Batch update gathered instance transforms
-	int32 PendingAttachmentCount = 0;
 	for (FMassInstancedSkinnedMeshComponentSharedDataMap::FDirtyIterator It(InstancedSkinnedMeshComponentSharedData); It; ++It)
 	{
 		FMassInstancedSkinnedMeshComponentSharedData& SharedData = *It;
@@ -834,6 +831,12 @@ void UMassVisualizationComponent::EndVisualChanges()
 		// This is a temporary fix. 
 		if (IsValid(InstancedSkinnedMeshComponent))
 		{
+			if (SharedData.RequiresExternalInstanceIDTracking())
+			{
+				HandleChangesWithExternalIDTrackingForComponent(*InstancedSkinnedMeshComponent, SharedData);
+				It.ClearDirtyFlag();
+			}
+			else
 			{
 				UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent->GetTransformProvider());
 
@@ -957,12 +960,6 @@ void UMassVisualizationComponent::EndVisualChanges()
 						check(!SharedIdMap.GetByElementId(AddItem.ElementId).Value.IsValid());
 						SharedIdMap.GetByElementId(AddItem.ElementId).Value = Id;
 
-						if (SharedData.bIsAttachmentChild)
-						{
-							SharedData.EntitiesRequiringAttachmentUpdate.Add(SharedIdMap.GetByElementId(AddItem.ElementId).Key);
-							++PendingAttachmentCount;
-						}
-
 						if (!PrevInstanceTransforms.IsEmpty())
 						{
 							InstancedSkinnedMeshComponent->SetInstancePrevTransform(Id, PrevInstanceTransforms[AddItem.IDIndex]);
@@ -1005,28 +1002,6 @@ void UMassVisualizationComponent::EndVisualChanges()
 			++SharedData.ComponentInstanceIdTouchCounter;
 		}
 		SharedData.ResetAccumulatedData();
-	}
-
-	// Run attachment resolution if new attachment children were added this frame,
-	// or if any child SharedData still has re-queued entities from a previous frame
-	// (e.g. parent instance wasn't available yet).
-	bool bHasPendingAttachments = (PendingAttachmentCount > 0);
-	if (!bHasPendingAttachments)
-	{
-		for (int32 Idx = 0; Idx < InstancedSkinnedMeshComponentSharedData.Num(); ++Idx)
-		{
-			const FMassInstancedSkinnedMeshComponentSharedData* SharedDataPtr = InstancedSkinnedMeshComponentSharedData.GetDataForIndex(Idx);
-			if (SharedDataPtr && SharedDataPtr->bIsAttachmentChild && !SharedDataPtr->EntitiesRequiringAttachmentUpdate.IsEmpty())
-			{
-				bHasPendingAttachments = true;
-				break;
-			}
-		}
-	}
-
-	if (bHasPendingAttachments)
-	{
-		ResolveBoneAttachments();
 	}
 }
 
@@ -1135,8 +1110,6 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 	{
 		if (Desc.IsValid())
 		{
-			ValidateSkinnedMeshAttachmentConfig(Desc.Meshes, ANSI_TO_TCHAR(__FUNCTION__));
-
 			for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc : Desc.Meshes)
 			{
 				if (MeshDesc.Asset != nullptr && MeshDesc.InstancedSkinnedMeshComponentClass)
@@ -1168,21 +1141,58 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 	return VisualDescHandle;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::AddSkinnedMeshInstanceVisualDescWithComponent(const FSkinnedMeshInstanceVisualizationDesc& Desc, UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent)
 {
-	return FSkinnedMeshInstanceVisualizationDescHandle();
+
+	TObjectPtr<UInstancedSkinnedMeshComponent> AsObjectPtr = &InstancedSkinnedMeshComponent;
+	return AddSkinnedMeshInstanceVisualDescWithComponents(Desc, MakeArrayView(&AsObjectPtr, 1));
 }
 
 FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::AddSkinnedMeshInstanceVisualDescWithComponents(const FSkinnedMeshInstanceVisualizationDesc& Desc, TArrayView<TObjectPtr<UInstancedSkinnedMeshComponent>> InstancedSkinnedMeshComponents)
 {
-	return FSkinnedMeshInstanceVisualizationDescHandle();
-}
+	check(Desc.Meshes.Num() == InstancedSkinnedMeshComponents.Num());
 
-void UMassVisualizationComponent::HandleChangesWithExternalIDTrackingForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData)
-{
+	UE_MT_SCOPED_WRITE_ACCESS(InstancedSkinnedMeshInfosDetector);
+
+	// 0. Iterate over all meshes in the visualization desc. Each mesh is a descriptor.
+	FSkinnedMeshInstanceVisualizationDescHandle VisualHandle;
+
+	TArray<UInstancedSkinnedMeshComponent*> InstancedSkinnedMeshComponentsUsed;
+	for (int32 EntryIndex = 0; EntryIndex < Desc.Meshes.Num(); ++EntryIndex)
+	{
+		const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc = Desc.Meshes[EntryIndex];
+		if (MeshDesc.Asset == nullptr || InstancedSkinnedMeshComponents[EntryIndex] == nullptr)
+		{
+			// invalid description, log an continue.
+			UE_VLOG_UELOG(this, LogMassRepresentation, Error, TEXT("Empty mesh at index %d while registering FSkinnedMeshInstanceVisualizationDesc instance"), EntryIndex);
+			continue;
+		}
+
+		// 1. Creates a VisualHandle that will be used for all InstancedSkinnedMeshComponents
+		if (!VisualHandle.IsValid())
+		{
+			VisualHandle = AddInstancedSkinnedMeshInfo(Desc);
+			check(VisualHandle.IsValid());
+		}
+
+		// 2. Stores one FMassInstancedSkinnedMeshComponentSharedData for each InstancedSkinnedMeshComponent in FMassInstancedSkinnedMeshComponentSharedData
+		// NOTE: FMassISMCSharedData stores a reference to an ISMC and instance transform updates performed in the current frame.
+		FMassInstancedSkinnedMeshComponentSharedData& NewData = InstancedSkinnedMeshComponentSharedData.FindOrAdd(InstancedSkinnedMeshComponents[EntryIndex], FMassInstancedSkinnedMeshComponentSharedData(InstancedSkinnedMeshComponents[EntryIndex], /*bInRequiresExternalInstanceIDTracking=*/true, /*InTransformOffset=*/MeshDesc.LocalTransform));
+		// 3. Stores the newly created FMassInstancedSkinnedMeshComponentSharedData in a VisualHandle -> FMassInstancedSkinnedMeshComponentSharedData array
+		// NOTE: This means that one VisualHandle may reference multiple FMassInstancedSkinnedMeshComponentSharedData
+		InstancedSkinnedMeshInfos[VisualHandle.ToIndex()].AddInstancedSkinnedMeshComponent(NewData);
+		// 4. Stores an InstancedMeshComponent -> VisualHandle map, which allows us to later on use an InstancedMeshComponent to query for its FMassInstancedSkinnedMeshComponentSharedData
+		InstancedSkinnedMeshComponentMap.Add(InstancedSkinnedMeshComponents[EntryIndex], VisualHandle);
+
+		InstancedSkinnedMeshComponentsUsed.Add(InstancedSkinnedMeshComponents[EntryIndex]);
+	}
+	if (VisualHandle.IsValid())
+	{
+		BuildLODSignificanceForInstancedSkinnedMeshInfo(InstancedSkinnedMeshInfos[VisualHandle.ToIndex()], InstancedSkinnedMeshComponentsUsed);
+	}
+
+	return VisualHandle;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 const FMassInstancedSkinnedMeshComponentSharedData* UMassVisualizationComponent::GetSharedDataForDescriptionIndex(const int32 DescriptionIndex) const
 {
@@ -1237,161 +1247,6 @@ void UMassVisualizationComponent::RemoveSkinnedMeshInstanceVisualDesc(const FSki
 	InstancedSkinnedMeshInfosFreeIndices.Add(VisualizationHandle);
 }
 
-void UMassVisualizationComponent::ResolveBoneAttachments()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("MassVisualizationComponent ResolveBoneAttachments");
-
-	for (int32 InfoIdx = 0; InfoIdx < InstancedSkinnedMeshInfos.Num(); ++InfoIdx)
-	{
-		const FMassInstancedSkinnedMeshInfo& MeshInfo = InstancedSkinnedMeshInfos[InfoIdx];
-		if (!MeshInfo.IsValid())
-		{
-			continue;
-		}
-
-		for (int32 MeshIdx = 0; MeshIdx < MeshInfo.Desc.Meshes.Num(); ++MeshIdx)
-		{
-			const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc = MeshInfo.Desc.Meshes[MeshIdx];
-			if (MeshDesc.AttachParentMeshIndex == INDEX_NONE || MeshDesc.AttachSocketName == NAME_None)
-			{
-				continue;
-			}
-
-			if (!MeshInfo.InstancedSkinnedMeshComponents.IsValidIndex(MeshIdx) ||
-				!MeshInfo.InstancedSkinnedMeshComponents.IsValidIndex(MeshDesc.AttachParentMeshIndex))
-			{
-				continue;
-			}
-
-			// InstancedSkinnedMeshComponents[i] corresponds 1:1 with Desc.Meshes[i].
-			// This invariant is established in ConstructSkinnedMeshComponents.
-			UInstancedSkinnedMeshComponent* ChildComp = MeshInfo.InstancedSkinnedMeshComponents[MeshIdx].Get();
-			UInstancedSkinnedMeshComponent* ParentComp = MeshInfo.InstancedSkinnedMeshComponents[MeshDesc.AttachParentMeshIndex].Get();
-			if (!ChildComp || !ParentComp)
-			{
-				continue;
-			}
-
-			FMassInstancedSkinnedMeshComponentSharedData* ChildSharedData =
-				InstancedSkinnedMeshComponentSharedData.Find(FInstancedSkinnedMeshComponentSharedDataKey(ChildComp));
-			if (!ChildSharedData)
-			{
-				continue;
-			}
-
-			// Move pending entities to a local so we can iterate without aliasing issues.
-			TArray<FMassEntityHandle> EntitiesToAttach = MoveTemp(ChildSharedData->EntitiesRequiringAttachmentUpdate);
-			ChildSharedData->EntitiesRequiringAttachmentUpdate.Reset();
-			if (EntitiesToAttach.IsEmpty())
-			{
-				continue;
-			}
-
-			const FMassInstancedSkinnedMeshComponentSharedData* ParentSharedData =
-				InstancedSkinnedMeshComponentSharedData.GetDataForKey(FInstancedSkinnedMeshComponentSharedDataKey(ParentComp));
-			if (!ParentSharedData)
-			{
-				// Parent not available yet, re-queue all entities for next frame.
-				ChildSharedData->EntitiesRequiringAttachmentUpdate = MoveTemp(EntitiesToAttach);
-				continue;
-			}
-
-			const FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& ChildIdMap = ChildSharedData->GetEntityToPrimitiveIdMap();
-			const FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& ParentIdMap = ParentSharedData->GetEntityToPrimitiveIdMap();
-
-			// Compute the socket local offset once from asset data (per-asset, not per-entity).
-			// Composed order: child bone alignment -> user LocalTransform -> parent socket offset.
-			FTransform3f SocketLocalOffset = FTransform3f::Identity;
-			{
-				FTransform3f SocketOffset = FTransform3f::Identity;
-				if (const USkinnedAsset* ParentAsset = ParentComp->GetSkinnedAsset())
-				{
-					if (const USkeletalMeshSocket* MeshSocket = ParentAsset->FindSocket(MeshDesc.AttachSocketName))
-					{
-						SocketOffset = FTransform3f(
-							FQuat4f(MeshSocket->RelativeRotation.Quaternion()),
-							FVector3f(MeshSocket->RelativeLocation));
-					}
-				}
-
-				FTransform3f ChildBoneOffset = FTransform3f::Identity;
-				if (MeshDesc.AttachChildBoneName != NAME_None)
-				{
-					if (const USkinnedAsset* ChildAsset = ChildComp->GetSkinnedAsset())
-					{
-						const int32 ChildBoneIndex = ChildAsset->GetRefSkeleton().FindBoneIndex(MeshDesc.AttachChildBoneName);
-						if (ChildBoneIndex != INDEX_NONE)
-						{
-							TConstArrayView<FMatrix44f> ChildInvRefMatrices = ChildAsset->GetRefBasesInvMatrix();
-							if (ChildInvRefMatrices.IsValidIndex(ChildBoneIndex))
-							{
-								ChildBoneOffset = FTransform3f(ChildInvRefMatrices[ChildBoneIndex]);
-							}
-						}
-						else
-						{
-							UE_LOGF(LogMassRepresentation, Warning, "ResolveBoneAttachments: AttachChildBoneName '%ls' not found on '%ls'",
-								*MeshDesc.AttachChildBoneName.ToString(), *ChildAsset->GetPathName());
-						}
-					}
-				}
-
-				SocketLocalOffset = ChildBoneOffset;
-				if (!MeshDesc.LocalTransform.Equals(FTransform::Identity))
-				{
-					SocketLocalOffset = SocketLocalOffset * FTransform3f(MeshDesc.LocalTransform);
-				}
-				SocketLocalOffset = SocketLocalOffset * SocketOffset;
-			}
-
-			bool bLocalOffsetApplied = false;
-			for (const FMassEntityHandle& EntityHandle : EntitiesToAttach)
-			{
-				const FPrimitiveInstanceId* ChildIdPtr = ChildIdMap.Find(EntityHandle);
-				if (!ChildIdPtr || !ChildIdPtr->IsValid())
-				{
-					continue;
-				}
-
-				const FPrimitiveInstanceId ChildId = *ChildIdPtr;
-
-				// Skip if already attached
-				const int32 ExistingSocket = ChildComp->GetInstanceBoneAttachmentSocketIndex(ChildId);
-				if (ExistingSocket != INDEX_NONE)
-				{
-					continue;
-				}
-
-				// Find parent instance for same entity (can fail if parent has a narrower LOD range
-				// or hasn't been added yet this frame).
-				const FPrimitiveInstanceId* ParentId = ParentIdMap.Find(EntityHandle);
-				if (!ParentId || !ParentId->IsValid())
-				{
-					// Re-queue for next frame in case the parent instance appears later.
-					ChildSharedData->EntitiesRequiringAttachmentUpdate.Add(EntityHandle);
-					continue;
-				}
-
-				ChildComp->SetInstanceBoneAttachment(ChildId, *ParentId, ParentComp, MeshDesc.AttachSocketName);
-
-				// Apply the pre-computed local offset once (all entities share the same socket).
-				if (!bLocalOffsetApplied)
-				{
-					const int32 SocketIdx = ChildComp->GetInstanceBoneAttachmentSocketIndex(ChildId);
-					if (SocketIdx != INDEX_NONE)
-					{
-						ChildComp->SetBoneAttachmentSocketLocalOffset(
-							SocketIdx,
-							SocketLocalOffset.GetTranslation(),
-							SocketLocalOffset.GetRotation());
-						bLocalOffsetApplied = true;
-					}
-				}
-			}
-		}
-	}
-}
-
 void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData)
 {
 	if (!SharedData.GetEntitiesRequiringRemoval().IsEmpty())
@@ -1438,6 +1293,95 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 		}
 
 		InstancedSkinnedMeshComponent.RemoveInstances(InstancedSkinnedMeshInstanceIds);
+	}
+}
+
+void UMassVisualizationComponent::HandleChangesWithExternalIDTrackingForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData)
+{
+	if (SharedData.HasUpdatesToApply() == false)
+	{
+		// nothing to do here. We most probably were called as the part of the very first tick of this given SharedData
+		// since all the SharedData starts off as `dirty`.
+		return;
+	}
+
+	SCOPE_CYCLE_COUNTER(STAT_Mass_VisualizationComponent_HandleChangesWithExternalIDTracking);
+
+	// removing instances first, since this operation is more resilient to duplicates. Plus we make an arbitrary decision 
+	// that it's better to have redundant things visible than not seeing required things
+	ProcessRemovesForComponent(InstancedSkinnedMeshComponent, SharedData);
+
+	// NOTE: This code path is designed to only perform Adds, never updates so updates are filtered out along with duplicates.
+	TArray<FMassEntityHandle>& EntityHandles = SharedData.EntitiesRequiringUpdate;
+	if (!EntityHandles.IsEmpty())
+	{
+		INC_DWORD_STAT_BY(STAT_Mass_VisualizationComponent_InstancesAddedNum, EntityHandles.Num());
+
+		FMassISMCSharedData::FEntityToPrimitiveIdMap& SharedIdMap = SharedData.GetMutableEntityToPrimitiveIdMap();
+		TArray<Experimental::FHashElementId> ElementIds;
+		ElementIds.SetNumUninitialized(EntityHandles.Num());
+		// Filter out all updates & duplicate adds
+		for (int32 IDIndex = EntityHandles.Num() - 1; IDIndex >= 0; --IDIndex)
+		{
+			bool bWasAlreadyInMap = false;
+			Experimental::FHashElementId ElementId = SharedIdMap.FindOrAddId(EntityHandles[IDIndex], FPrimitiveInstanceId{ INDEX_NONE }, bWasAlreadyInMap);
+
+			if (bWasAlreadyInMap)
+			{
+				SharedData.RemoveUpdatedInstanceIdsAtSwap(IDIndex);
+				ElementIds.RemoveAtSwap(IDIndex);
+			}
+			else
+			{
+				ElementIds[IDIndex] = ElementId;
+			}
+		}
+
+		// it's possible the loop above removed all the data, so we do one last check
+		if (!EntityHandles.IsEmpty())
+		{
+			check(ElementIds.Num() == EntityHandles.Num());
+
+			const TArray<FTransform>& InstanceTransforms = SharedData.GetMeshInstanceTransformsArray();
+			
+			TArray<int32> InstanceAnimationIndices;
+			InstanceAnimationIndices.Init(0, InstanceTransforms.Num());
+
+			TConstArrayView<float> CustomFloatData = SharedData.GetMeshInstanceCustomFloats();
+			const int32 NumCustomDataFloatsPerInstance = CustomFloatData.Num() / EntityHandles.Num();
+
+			// if these are the first entities we're adding we need to set NumCustomDataFloats so that the PerInstanceSMCustomData
+			// gets populated properly by the AddInstancesById call below
+			const int32 StartingCount = InstancedSkinnedMeshComponent.GetInstanceCount();
+			const bool bInitiallyEmpty = (StartingCount == 0);
+			ensure(bInitiallyEmpty || InstancedSkinnedMeshComponent.GetNumCustomDataFloats() == NumCustomDataFloatsPerInstance);
+			if (bInitiallyEmpty && NumCustomDataFloatsPerInstance > 0 && InstancedSkinnedMeshComponent.Mobility != EComponentMobility::Static)
+			{
+				InstancedSkinnedMeshComponent.SetNumCustomDataFloats(NumCustomDataFloatsPerInstance);
+			}
+
+			check(EntityHandles.Num() == InstanceTransforms.Num());
+			TArray<FPrimitiveInstanceId> NewIds = InstancedSkinnedMeshComponent.AddInstances(InstanceTransforms, InstanceAnimationIndices, /*bShouldReturnIds=*/true, /*bWorldSpace=*/true);
+			check(EntityHandles.Num() == NewIds.Num());
+			int32 EntityHandleToUpdateIndex = StartingCount;
+			for (int32 EntityHandleIndex = 0; EntityHandleIndex < EntityHandles.Num(); ++EntityHandleIndex, ++EntityHandleToUpdateIndex)
+			{
+				SharedIdMap.GetByElementId(ElementIds[EntityHandleIndex]).Value = NewIds[EntityHandleIndex];	
+
+				ensureMsgf(SharedData.GetMeshInstanceBlendSpaceLayers()[EntityHandleIndex].Num() == 0, TEXT("Entity Requiring External Instance ID Tracking contains Unsupported BlendSpace Layer Data"));
+				ensureMsgf(SharedData.GetMeshInstanceManualLayers()[EntityHandleIndex].Num() == 0, TEXT("Entity Requiring External Instance ID Tracking contains Unsupported Manual Layer Data"));
+
+				if (!CustomFloatData.IsEmpty())
+				{
+					InstancedSkinnedMeshComponent.SetCustomData(NewIds[EntityHandleIndex], MakeArrayView(CustomFloatData.GetData() + EntityHandleIndex * NumCustomDataFloatsPerInstance, NumCustomDataFloatsPerInstance));
+				}
+			}
+		}
+	}
+
+	if (bNavigationRelevant && InstancedSkinnedMeshComponent.GetInstanceCount() == 0)
+	{
+		FNavigationSystem::UnregisterComponent(InstancedSkinnedMeshComponent);
 	}
 }
 
@@ -1527,7 +1471,7 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 
 				if (SharedData == nullptr)
 				{
-					SharedData = &InstancedSkinnedMeshComponentSharedData.Add(InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData(InstancedSkinnedMeshComponent, InstancedSkinnedMeshDesc.LocalTransform));
+					SharedData = &InstancedSkinnedMeshComponentSharedData.Add(InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData(InstancedSkinnedMeshComponent, InstancedSkinnedMeshDesc.bRequiresExternalInstanceIDTracking, InstancedSkinnedMeshDesc.LocalTransform));
 				}
 				else
 				{
@@ -1541,10 +1485,6 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 			TransientInstancedSkinnedMeshComponents.Add(InstancedSkinnedMeshComponent);
 
 			check(SharedData);
-			if (InstancedSkinnedMeshDesc.AttachParentMeshIndex != INDEX_NONE)
-			{
-				SharedData->bIsAttachmentChild = true;
-			}
 			Info.AddInstancedSkinnedMeshComponent(*SharedData);
 		}
 
@@ -1640,19 +1580,8 @@ void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedTransform(const FM
 		{
 			SharedData->EntitiesRequiringUpdate.Add(EntityHandle);
 
-			// Bone-attached children have their transform driven by the attachment socket,
-			// so skip the LocalTransform multiply. A valid transform is still needed for the
-			// initial AddInstance call, but the attachment will override it immediately.
-			if (SharedData->bIsAttachmentChild)
-			{
-				SharedData->MeshInstanceTransforms.Add(Transform);
-				SharedData->MeshInstancePrevTransforms.Add(PrevTransform);
-			}
-			else
-			{
-				SharedData->MeshInstanceTransforms.Add(SharedData->LocalTransform * Transform);
-				SharedData->MeshInstancePrevTransforms.Add(SharedData->LocalTransform * PrevTransform);
-			}
+			SharedData->MeshInstanceTransforms.Add(SharedData->LocalTransform * Transform);
+			SharedData->MeshInstancePrevTransforms.Add(SharedData->LocalTransform * PrevTransform);
 		}
 	}
 }

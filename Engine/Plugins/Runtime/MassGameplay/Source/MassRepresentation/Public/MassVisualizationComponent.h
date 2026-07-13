@@ -135,12 +135,19 @@ public:
 	 */
 	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle FindOrAddSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc);
 
-	UE_DEPRECATED(5.9, "No longer supported. Use FindOrAddSkinnedMeshInstanceVisualDesc instead.")
+	/**
+	 * Creates a dedicated visual type described by host Desc and ties InstancedSkinnedMeshComponent to it.
+	 * @note this is a helper function for a common "single ISMComponent" case. Calls AddVisualDescWithComponents under the hood.
+	 * @return The index of the visual type
+	 */
 	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle AddSkinnedMeshInstanceVisualDescWithComponent(const FSkinnedMeshInstanceVisualizationDesc& Desc, UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent);
 
-	UE_DEPRECATED(5.9, "No longer supported. Use FindOrAddSkinnedMeshInstanceVisualDesc instead.")
+	/**
+	 * Creates a dedicated visual type described by host Desc and ties given InstancedSkinnedMeshComponents to it.
+	 * @return The index of the visual type
+	 */
 	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle AddSkinnedMeshInstanceVisualDescWithComponents(const FSkinnedMeshInstanceVisualizationDesc& Desc, TArrayView<TObjectPtr<UInstancedSkinnedMeshComponent>> InstancedSkinnedMeshComponents);
-
+	
 	/**
 	 * Fetches FMassInstancedSkinnedMeshComponentSharedData indicated by DescriptionIndex, or nullptr if it's not a valid index
 	 */
@@ -175,11 +182,11 @@ protected:
 	 */
 	MASSREPRESENTATION_API void ProcessRemovesForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData);
 
-	UE_DEPRECATED(5.9, "External ID tracking is no longer supported.")
+	/**
+	 * Applies changes accumulated in SharedData while manually updating the Instance ID mapping. This approach is done in preparation
+	 * to upcoming Instanced Mesh changes to keep the mapping management more secure (by making mapping private and fully component-owned).
+	 */
 	MASSREPRESENTATION_API void HandleChangesWithExternalIDTrackingForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData);
-
-	/** Resolve bone attachments for all ISKM descs that specify AttachParentMeshIndex. */
-	MASSREPRESENTATION_API void ResolveBoneAttachments();
 
 	/** Recreate all the instanced skinned mesh components from the InstancedSkinnedMeshInfos */
 	MASSREPRESENTATION_API void ConstructSkinnedMeshComponents();
