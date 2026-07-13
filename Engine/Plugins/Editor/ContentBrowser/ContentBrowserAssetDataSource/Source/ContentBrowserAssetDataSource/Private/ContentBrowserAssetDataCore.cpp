@@ -19,6 +19,7 @@
 #include "Editor.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
@@ -331,6 +332,37 @@ bool CanPreviewAssetFileItem(IAssetTools* InAssetTools, const FContentBrowserAss
 	return true;
 }
 
+/**
+ * Pre-tags world packages as EWorldType::Editor for the duration of a load so that UWorld::PostLoad
+ * assigns the editor world type instead of the default EWorldType::Inactive. Loading a world as
+ * Inactive triggers UEditorEngine::InitializeNewlyCreatedInactiveWorld, a full world initialization
+ * that FEditorFileUtils::LoadMap subsequently has to tear down and redo. Tagging up front lets LoadMap
+ * reuse the freshly loaded world and initialize it exactly once. This mirrors the WorldTypePreLoadMap
+ * handling already used by UEditorEngine::Map_Load. Entries this guard adds are removed on destruction.
+ */
+struct FScopedEditorWorldTypePreLoad
+{
+	void TagWorldPackage(const FName WorldPackageName)
+	{
+		if (!WorldPackageName.IsNone() && !UWorld::WorldTypePreLoadMap.Contains(WorldPackageName))
+		{
+			UWorld::WorldTypePreLoadMap.Add(WorldPackageName, EWorldType::Editor);
+			TaggedWorldPackages.Add(WorldPackageName);
+		}
+	}
+
+	~FScopedEditorWorldTypePreLoad()
+	{
+		for (const FName WorldPackageName : TaggedWorldPackages)
+		{
+			UWorld::WorldTypePreLoadMap.Remove(WorldPackageName);
+		}
+	}
+
+private:
+	TArray<FName, TInlineAllocator<4>> TaggedWorldPackages;
+};
+
 bool EditOrPreviewAssetFileItems(TArrayView<const TSharedRef<const FContentBrowserAssetFileItemDataPayload>> InAssetPayloads, EAssetTypeActivationMethod::Type ActivationMethod, const EAssetTypeActivationOpenedMethod OpenedMethod)
 {
 	if (InAssetPayloads.Num() == 0)
@@ -378,11 +410,23 @@ bool EditOrPreviewAssetFileItems(TArrayView<const TSharedRef<const FContentBrows
 		TArray<UObject*> ObjList;
 		ObjList.Reserve(AssetsToLoad.Num());
 		
-		for (const FAssetData& AssetData : AssetsToLoad)
 		{
-			SlowTask.EnterProgressFrame(75.0f / InAssetPayloads.Num(), FText::Format(LOCTEXT("LoadingAssetName", "Loading {0}..."), FText::FromName(AssetData.AssetName)));
+			FScopedEditorWorldTypePreLoad WorldTypePreLoad;
+			for (const FAssetData& AssetData : AssetsToLoad)
+			{
+				SlowTask.EnterProgressFrame(75.0f / InAssetPayloads.Num(), FText::Format(LOCTEXT("LoadingAssetName", "Loading {0}..."), FText::FromName(AssetData.AssetName)));
 
-			ObjList.Add(AssetData.GetAsset());
+				// A world opened for edit is about to be loaded as a map, so let it load directly as an editor
+				// world. Without this it would load as Inactive and be initialized once here only to be torn
+				// down and reinitialized by FEditorFileUtils::LoadMap. View and preview loads are left as
+				// Inactive so world thumbnail rendering still has an initialized world.
+				if (OpenedMethod == EAssetTypeActivationOpenedMethod::Edit && AssetData.AssetClassPath == UWorld::StaticClass()->GetClassPathName())
+				{
+					WorldTypePreLoad.TagWorldPackage(AssetData.PackageName);
+				}
+
+				ObjList.Add(AssetData.GetAsset());
+			}
 		}
 
 		bool bOpenEditorForAssets = bHasOpenActivationMethod;
