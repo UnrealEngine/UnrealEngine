@@ -7,11 +7,13 @@
 	"CanContainContent": true,
 	"EnabledByDefault": false,
 	"ExplicitlyLoaded": true,
+	"TestPlugin": true,
 	"Modules": [
 		{
 			"Name": "ModularTestFrameworkTests",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		}
 	],
 	"Plugins": [

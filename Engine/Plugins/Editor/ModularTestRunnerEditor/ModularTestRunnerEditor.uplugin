@@ -12,19 +12,22 @@
 		{
 			"Name": "ModularTestRunnerUI",
 			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit"
+			"LoadingPhase": "PostEngineInit",
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		},
 		{
 			"Name": "ModularTestToolset",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
-			"TargetAllowList": ["Editor"]
+			"TargetAllowList": ["Editor"],
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		},
 		{
 			"Name": "ModularTestTemplate",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
-			"TargetAllowList": ["Editor"]
+			"TargetAllowList": ["Editor"],
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		}
 	],
 	"Plugins": [
