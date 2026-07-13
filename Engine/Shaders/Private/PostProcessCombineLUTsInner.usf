@@ -106,6 +106,8 @@ float3 ComputeInvOutputACES(float3 ODTColor, float3x3 LimitingRgbToXYZ, float3x3
 
 float4 MethodLUTsCommon(float3 LUTEncodedColor)
 {
+	const float3x3 AP1_2_Output = OutputGamutMappingMatrix(OutputGamut);
+
 	float3 GradedColor;
 	BRANCH
 	if (TonemappingMethod == TONEMAPPING_METHOD_ACES)
@@ -118,10 +120,10 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 		// "Automatic HDR" using ACES to remap filmic.
 		// Undo multiplication performed by outer LUT.
 		float3 FilmNits = ST2084ToLinear(LUTEncodedColor * .5080784215);
-		GradedColor = ComputeInvOutputACES(FilmNits, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
+		float3 OutputGamutNits = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmNits ) );
+		GradedColor = ComputeInvOutputACES(OutputGamutNits, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
 	}
 
-	const float3x3 AP1_2_Output = OutputGamutMappingMatrix(OutputGamut);
 	float3 OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output);
 
 	BRANCH

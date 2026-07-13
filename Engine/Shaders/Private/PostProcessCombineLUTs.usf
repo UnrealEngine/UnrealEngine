@@ -304,12 +304,7 @@ float3 ApplyToneCurve(float3 ColorAP1, float PeakLuminance, float3x3 AP1_2_Outpu
 	// Apply "gamma" curve adjustment.
 	float3 FilmColor = pow( max(0, FilmColorNoGamma), InverseGamma.y );
 
-	// FIXME: Workaround for UE-29935, pushing all colors with a 0 component to black output
-	// Default parameters seem to cancel out (sRGB->XYZ->AP1->XYZ->sRGB), so should be okay for a temp fix
-	float3 OutputGamutColor = WorkingColorSpace.bIsSRGB && (OutputGamut == TONEMAPPER_GAMUT_sRGB_D65) ?
-		FilmColor :
-		mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
-
+	float3 OutputGamutColor;
 #if !OUTPUT_DEVICE_SRGB
 	// "Automatic HDR" using ACES to remap filmic.
 	if (PeakLuminance > LinearToNitsScale)
@@ -320,18 +315,24 @@ float3 ApplyToneCurve(float3 ColorAP1, float PeakLuminance, float3x3 AP1_2_Outpu
 		if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_SRGB)
 		{
 			// Apply inverse of sRGB EOTF to generate nonlinear values that would get sent to an SDR display.
-			OutputGamutColor = LinearToSrgb(OutputGamutColor);
+			FilmColor = LinearToSrgb(FilmColor);
 			// Apply BT.1886 EOTF to linearize the values into "dim" linear space.
-			OutputGamutColor = pow(OutputGamutColor, Bt1886Gamma);
+			FilmColor = pow(FilmColor, Bt1886Gamma);
 		}
 
 		// Use PQ shaper to preserve shadow detail and normalize for SDR by using the reciprocal of ST2084 at 100 nits.
-		float3 LUTEncodedColor = LinearToST2084(clamp(OutputGamutColor * LinearToNitsScale, 0.0, 10000.0)) * 1.9682001;
+		float3 LUTEncodedColor = LinearToST2084(clamp(FilmColor * LinearToNitsScale, 0.0, 10000.0)) * 1.9682001;
 		OutputGamutColor = InnerLookupTable(LUTEncodedColor, InvEOTF);
 	}
 	else
 #endif
 	{
+		// FIXME: Workaround for UE-29935, pushing all colors with a 0 component to black output
+		// Default parameters seem to cancel out (sRGB->XYZ->AP1->XYZ->sRGB), so should be okay for a temp fix
+		OutputGamutColor = WorkingColorSpace.bIsSRGB && (OutputGamut == TONEMAPPER_GAMUT_sRGB_D65) ?
+			FilmColor :
+			mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
+
 		OutputGamutColor = ApplyInvEOTF(OutputGamutColor, InvEOTF);
 	}
 #else
