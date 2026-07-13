@@ -361,6 +361,12 @@ UBlueprint* UMVVMToolset::CreateViewModel(const FString& ViewModelName, const FS
 		return nullptr;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreateViewModel: Not supported during PIE.")));
+		return nullptr;
+	}
+
 	const FString FullPackageName = PackagePath / ViewModelName;
 	FText PackageNameError;
 	if(!FPackageName::IsValidLongPackageName(FullPackageName, false, &PackageNameError))
@@ -402,6 +408,12 @@ bool UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& Pr
 	if (!IsValid(ViewModel))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel property '%s'. Invalid ViewModel."), *PropertyName));
+		return false;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelProperty: Not supported during PIE."));
 		return false;
 	}
 
@@ -510,6 +522,12 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 		return;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelToWidget: Not supported during PIE."));
+		return;
+	}
+
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
@@ -547,6 +565,12 @@ TArray<FMVVMBlueprintViewBinding> UMVVMToolset::ListWidgetViewBindings(UWidgetBl
 
 bool UMVVMToolset::RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingId)
 {
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidgetViewBinding: Not supported during PIE."));
+		return false;
+	}
+
 	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 	if (!IsValid(MVVMEditorSubsystem))
 	{
@@ -580,6 +604,12 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 	if (!IsValid(WidgetBlueprint))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to create view binding. Invalid widget blueprint."));
+		return FGuid();
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateViewBinding: Not supported during PIE."));
 		return FGuid();
 	}
 
@@ -662,7 +692,13 @@ bool UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const 
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set View Config. Invalid widget blueprint."));
 		return false;
 	}
-	
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetViewConfig: Not supported during PIE."));
+		return false;
+	}
+
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{

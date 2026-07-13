@@ -528,6 +528,12 @@ UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(const FString& FolderPath, 
 		return nullptr;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateWidgetBlueprint: Not supported during PIE."));
+		return nullptr;
+	}
+
 	FString NormalizedPath = FolderPath;
 	if (!NormalizedPath.StartsWith(TEXT("/")))
 	{
@@ -572,6 +578,12 @@ UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(const FString& FolderPath, 
 
 bool UUMGToolSet::BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass)
 {
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("BindToEventProperty: Not supported during PIE."));
+		return false;
+	}
+
 	FText ErrorMessage;
 	const bool bResult = FWidgetBlueprintOperationUtils::BindToEventProperty(WidgetBlueprint, EventName, PropertyName, PropertyClass, false, ErrorMessage);
 
@@ -593,6 +605,12 @@ TArray<FUMGWidgetInfo> UUMGToolSet::WrapWidgets(UWidgetBlueprint* WidgetBlueprin
 		return Result;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("WrapWidgets: Not supported during PIE."));
+		return Result;
+	}
+
 	TArray<UWidget*> NewWrappers = FWidgetBlueprintOperationUtils::WrapWidgets(WidgetBlueprint, Widgets, WrapperClass.Get());
 
 	for (UWidget* Wrapper : NewWrappers)
@@ -611,6 +629,12 @@ FUMGWidgetInfo UUMGToolSet::AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubcla
 	if (!WidgetBlueprint || !WidgetClass.Get())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: WidgetBlueprint and WidgetClass is required."));
+		return EmptyInfo;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: Not supported during PIE."));
 		return EmptyInfo;
 	}
 
@@ -675,6 +699,12 @@ FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprin
 	if (!WidgetBlueprint)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("SetNamedSlotContent: WidgetBlueprint is required."));
+		return EmptyInfo;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetNamedSlotContent: Not supported during PIE."));
 		return EmptyInfo;
 	}
 
@@ -999,6 +1029,12 @@ FWidgetReplacementReport UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint
 		return Report;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ReplaceWidgetWithTemplate: Not supported during PIE."));
+		return Report;
+	}
+
 	// Enumerate the public members on the old class with no compatible counterpart on the new class, and intersect with what's actually referenced.
 	UClass* OldClass = WidgetToReplace->GetClass();
 	const FName OriginalName = WidgetToReplace->GetFName();
@@ -1072,6 +1108,12 @@ FWidgetReplacementReport UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint
 
 bool UUMGToolSet::ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot)
 {
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ReplaceWidgetWithNamedSlot: Not supported during PIE."));
+		return false;
+	}
+
 	FText OutErrorMessage;
 	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(WidgetBlueprint, WidgetToReplace, NamedSlot, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently, OutErrorMessage))
 	{
@@ -1083,6 +1125,12 @@ bool UUMGToolSet::ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, 
 
 bool UUMGToolSet::ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace)
 {
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ReplaceWidgetWithChild: Not supported during PIE."));
+		return false;
+	}
+
 	FText OutErrorMessage;
 	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(WidgetBlueprint, WidgetToReplace, OutErrorMessage))
 	{
@@ -1176,6 +1224,12 @@ FUMGWidgetInfo UUMGToolSet::MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidge
 		return EmptyInfo;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveWidget: Not supported during PIE."));
+		return EmptyInfo;
+	}
+
 	FText OutErrorMessage;
 	if (!FWidgetBlueprintOperationUtils::MoveWidget(WidgetBlueprint, Widget, NewParent, ChildIndex, OutErrorMessage))
 	{
@@ -1190,6 +1244,12 @@ FUMGWidgetInfo UUMGToolSet::MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidge
 
 bool UUMGToolSet::RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget)
 {
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidget: Not supported during PIE."));
+		return false;
+	}
+
 	FText OutErrorMessage;
 	if (!FWidgetBlueprintOperationUtils::RemoveWidget(WidgetBlueprint, Widget, OutErrorMessage))
 	{
@@ -1207,6 +1267,12 @@ FUMGWidgetInfo UUMGToolSet::RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWid
 	if (!WidgetBlueprint || !Widget)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("RenameWidget: WidgetBlueprint and Widget are required."));
+		return EmptyInfo;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RenameWidget: Not supported during PIE."));
 		return EmptyInfo;
 	}
 
@@ -1236,6 +1302,12 @@ void UUMGToolSet::ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWid
 		return;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ToggleWidgetAsVariable: Not supported during PIE."));
+		return;
+	}
+
 	FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(WidgetBlueprint, Widget, bIsVariable);
 }
 
@@ -1250,6 +1322,12 @@ FUMGWidgetInfo UUMGToolSet::AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FN
 	if (!WidgetBlueprint || WidgetName.IsNone() || !ComponentClass)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("AddUIComponent: WidgetBlueprint, WidgetName, and ComponentClass are required."));
+		return EmptyInfo;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddUIComponent: Not supported during PIE."));
 		return EmptyInfo;
 	}
 
@@ -1286,6 +1364,12 @@ bool UUMGToolSet::RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName Wid
 		return false;
 	}
 
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveUIComponent: Not supported during PIE."));
+		return false;
+	}
+
 	FText OutErrorMessage;
 	if (!FWidgetBlueprintOperationUtils::RemoveUIComponent(WidgetBlueprint, ComponentClass.Get(), WidgetName, OutErrorMessage))
 	{
@@ -1300,6 +1384,12 @@ bool UUMGToolSet::MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName Widge
 	if (!WidgetBlueprint || WidgetName.IsNone() || !ComponentClassToMove || !RelativeToComponentClass)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveUIComponent: WidgetBlueprint, WidgetName, ComponentClassToMove, and RelativeToComponentClass are required."));
+		return false;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveUIComponent: Not supported during PIE."));
 		return false;
 	}
 
@@ -1321,6 +1411,12 @@ bool UUMGToolSet::CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint)
 	if (!WidgetBlueprint)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: WidgetBlueprint is required."));
+		return false;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: Not supported during PIE."));
 		return false;
 	}
 
