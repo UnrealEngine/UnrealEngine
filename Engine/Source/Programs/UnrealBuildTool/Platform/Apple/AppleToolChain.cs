@@ -886,6 +886,11 @@ namespace UnrealBuildTool
 				
 				// Construct the strip command we want to execute
 				string Command = $"\"{StripProcessInfo.FileName}\" {StripCommandArguments}";
+
+				if (AppleTargetRules.bCreateStripFlagFile && AppleTargetRules.bStripSymbolsInCopy)
+				{
+					throw new BuildLogEventException($"Both {nameof(AppleTargetRules.bCreateStripFlagFile)} and {nameof(AppleTargetRules.bStripSymbolsInCopy)} cannot be set.");
+				}
 				
 				// Determine if we are creating a strip flag file.
 				// This will essentially be the same location & file name, but with a ".stripped" extension.
@@ -901,10 +906,23 @@ namespace UnrealBuildTool
 					StripAction.ProducedItems.Add(StripCompleteFile);
 					OutputFiles.Add(StripCompleteFile);
 				}
+				else if (AppleTargetRules.bStripSymbolsInCopy)
+				{
+					// Copy the binary to a .stripped sibling, then strip the copy. The original is left unstripped.
+					// This preserves an unstripped binary alongside the stripped distribution binary.
+					FileReference StrippedRef = new FileReference(Executable.Location.FullName + ".stripped");
+					FileItem StrippedFile = FileItem.GetItemByFileReference(StrippedRef);
+					ProcessStartInfo StrippedInfo = CreateStripSymbolsProcessInfo(StrippedRef, AppleToolChainSettings.ToolchainDir);
+					Command = $"cp -f \"{Executable.Location.FullName}\" \"{StrippedRef.FullName}\" && " +
+					          $"\"{StrippedInfo.FileName}\" {StrippedInfo.Arguments}{AddedArguments}";
+					StripAction.StatusDescription = $"Copying {Executable.Name} and stripping symbols from copy";
+					StripAction.ProducedItems.Add(StrippedFile);
+					OutputFiles.Add(StrippedFile);
+				}
 				else
 				{
-					// If we're not creating a stripped flag file, we're stripping the actual
-					// target file, so we need to add that as an output from this process
+					// If we're not creating a stripped flag file, nor creating a stripped copy
+					// we're stripping the actual target file, so we need to add that as an output from this process
 					OutputFiles.Add(Executable);
 				}
 				

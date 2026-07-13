@@ -20,11 +20,19 @@ namespace UnrealBuildTool
 		public bool bStripSymbols = false;
 		
 		/// <summary>
-		/// Whether to create a ".stripped" file when stripping symbols or not.
+		/// Whether to create a ".stripped" flag file when stripping symbols or not.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-createstripflagfile", Value = "true")]
 		public bool bCreateStripFlagFile = false;
+
+		/// <summary>
+		/// Whether to strip symbols into a copy of the binary (preserving the original unstripped)
+		/// rather than stripping in place. Produces ".stripped" alongside the original.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-stripSymbolsInCopy", Value = "true")]
+		public bool bStripSymbolsInCopy = false;
 
 		/// <summary>
 		/// Disables clang build verification checks on static libraries
@@ -112,6 +120,7 @@ namespace UnrealBuildTool
 #pragma warning disable CS1591
 		public bool bStripSymbols => Inner.bStripSymbols;
 		public bool bCreateStripFlagFile => Inner.bCreateStripFlagFile;
+		public bool bStripSymbolsInCopy => Inner.bStripSymbolsInCopy;
 		public bool bSkipClangValidation => Inner.bSkipClangValidation;
 		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
 		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
