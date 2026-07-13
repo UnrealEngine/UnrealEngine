@@ -27,6 +27,11 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
+#if WITH_EDITOR
+	/** Editor/test-only: set the subsection cell size. */
+	void SetSubSectionSize(const uint32 InSubSectionSize) { SubSectionSize = InSubSectionSize; }
+#endif // WITH_EDITOR
+
 private:
 	UPROPERTY(EditAnywhere, Category="Subsection")
 	uint32 SubSectionSize = 12800;
