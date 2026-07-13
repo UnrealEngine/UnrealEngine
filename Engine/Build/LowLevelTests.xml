@@ -80,6 +80,7 @@
 	<Option Name="Catch2CMakeGeneratorOverride" DefaultValue="" Description="CMake generator to specify as an override when building Catch2 libraries"/>
 
 	<Option Name="BuildProject" DefaultValue="" Description="Root relative path to Unreal Project used for build."/>
+	<Option Name="SelectModules" DefaultValue="" Description="Comma separated values list of modules to exclusively select tests from their Tests folder."/>
 
 	<Property Name="Catch2LatestVersion" Value="v3.11.0"/>
 	<Option Name="Catch2VersionBuild" DefaultValue="$(Catch2LatestVersion)" Description="Which version of Catch2 to build" />
@@ -174,6 +175,7 @@
 		<Do If="'$(StagesWithProjectFile)' != 'True'">
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -UBA" If="$(WithUBA)"/>
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Project=$(RootDir)/$(BuildProject)" If="'$(BuildProject)' != ''"/>
+			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -SelectModules=$(SelectModules)" If="'$(SelectModules)' != ''"/>
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Implicit" If="'$(Implicit)' == 'True'"/>
 			<Compile Target="$(TargetName)" Configuration="$(Configuration)" Platform="$(Platform)" Arguments="-Mode=Test $(ExtraCompilationArgsFinal)" If="!$(DryRun)"/>
 		</Do>

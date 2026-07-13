@@ -127,6 +127,24 @@ namespace UnrealBuildTool
 		private bool bWithOwnTestInitializationPrivate { get; set; }
 
 		/// <summary>
+		/// Automatically inject UE_MODULE_NAME as a tag on all test cases.
+		/// This allows filtering tests by module name (e.g., "UnrealEditorTests.exe [Core]").
+		/// Enabled by default. Set to false to disable automatic module tagging.
+		/// </summary>
+		public bool bWithModuleTags
+		{
+			get => bWithModuleTagsPrivate;
+			set
+			{
+				bWithModuleTagsPrivate = value;
+				GlobalDefinitions.Remove("UE_LLT_WITH_MODULE_TAGS=0");
+				GlobalDefinitions.Remove("UE_LLT_WITH_MODULE_TAGS=1");
+				GlobalDefinitions.Add($"UE_LLT_WITH_MODULE_TAGS={Convert.ToInt32(bWithModuleTagsPrivate)}");
+			}
+		}
+		private bool bWithModuleTagsPrivate { get; set; } = true;
+
+		/// <summary>
 		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
 		/// </summary>
 		protected static TestModuleRules.Metadata TestMetadata = new TestModuleRules.Metadata();
@@ -360,6 +378,7 @@ namespace UnrealBuildTool
 			// LLT Globals
 			GlobalDefinitions.Add("UE_LLT_WITH_MOCK_ENGINE_DEFAULTS=0");
 			GlobalDefinitions.Add("UE_LLT_WITH_OWN_TEST_INITIALIZATION=0");
+			GlobalDefinitions.Add("UE_LLT_WITH_MODULE_TAGS=1");
 
 			// Platform specific setup
 			if (target.Platform == UnrealTargetPlatform.Android)

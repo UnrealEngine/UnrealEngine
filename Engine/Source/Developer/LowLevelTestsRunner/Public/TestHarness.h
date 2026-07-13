@@ -89,6 +89,51 @@ THIRD_PARTY_INCLUDES_END
 #define LLT_CONCAT_(x, y) x##y
 #define LLT_CONCAT(x, y) LLT_CONCAT_(x,y)
 
+// Redefine test macros to append module tag if UE_MODULE_NAME is defined
+// For example, all Core tests will include the [Core] tag
+// Can be disabled by setting TestTargetRules.bWithModuleTags = false
+#if UE_LLT_WITH_MODULE_TAGS
+#if defined(UE_MODULE_NAME)
+	#define LLT_MODULE_TAG "[" UE_MODULE_NAME "]"
+#else
+	#define LLT_MODULE_TAG ""
+#endif
+
+// Override TEST_CASE to automatically inject module tags
+#undef TEST_CASE
+#undef TEST_CASE_METHOD
+#undef METHOD_AS_TEST_CASE
+#undef REGISTER_TEST_CASE
+
+// Macro overload dispatchers
+#define LLT_GET_MACRO_2(_1, _2, NAME, ...) NAME
+#define LLT_GET_MACRO_3(_1, _2, _3, NAME, ...) NAME
+
+// Two-argument TEST_CASE: name and tags
+#define TEST_CASE_2(TestName, Tags) INTERNAL_CATCH_TESTCASE(TestName, Tags LLT_MODULE_TAG)
+// One-argument TEST_CASE: name only
+#define TEST_CASE_1(TestName) INTERNAL_CATCH_TESTCASE(TestName, LLT_MODULE_TAG)
+#define TEST_CASE(...) LLT_GET_MACRO_2(__VA_ARGS__, TEST_CASE_2, TEST_CASE_1)(__VA_ARGS__)
+
+// Three-argument TEST_CASE_METHOD: className, name, and tags
+#define TEST_CASE_METHOD_3(ClassName, TestName, Tags) INTERNAL_CATCH_TEST_CASE_METHOD(ClassName, TestName, Tags LLT_MODULE_TAG)
+// Two-argument TEST_CASE_METHOD: className and name
+#define TEST_CASE_METHOD_2(ClassName, TestName) INTERNAL_CATCH_TEST_CASE_METHOD(ClassName, TestName, LLT_MODULE_TAG)
+#define TEST_CASE_METHOD(...) LLT_GET_MACRO_3(__VA_ARGS__, TEST_CASE_METHOD_3, TEST_CASE_METHOD_2)(__VA_ARGS__)
+
+// Three-argument METHOD_AS_TEST_CASE: method, name, and tags
+#define METHOD_AS_TEST_CASE_3(Method, TestName, Tags) INTERNAL_CATCH_METHOD_AS_TEST_CASE(Method, TestName, Tags LLT_MODULE_TAG)
+// Two-argument METHOD_AS_TEST_CASE: method and name
+#define METHOD_AS_TEST_CASE_2(Method, TestName) INTERNAL_CATCH_METHOD_AS_TEST_CASE(Method, TestName, LLT_MODULE_TAG)
+#define METHOD_AS_TEST_CASE(...) LLT_GET_MACRO_3(__VA_ARGS__, METHOD_AS_TEST_CASE_3, METHOD_AS_TEST_CASE_2)(__VA_ARGS__)
+
+// Three-argument REGISTER_TEST_CASE: function, name, and tags
+#define REGISTER_TEST_CASE_3(Function, TestName, Tags) INTERNAL_CATCH_REGISTER_TESTCASE(Function, TestName, Tags LLT_MODULE_TAG)
+// Two-argument REGISTER_TEST_CASE: function and name
+#define REGISTER_TEST_CASE_2(Function, TestName) INTERNAL_CATCH_REGISTER_TESTCASE(Function, TestName, LLT_MODULE_TAG)
+#define REGISTER_TEST_CASE(...) LLT_GET_MACRO_3(__VA_ARGS__, REGISTER_TEST_CASE_3, REGISTER_TEST_CASE_2)(__VA_ARGS__)
+#endif // UE_LLT_WITH_MODULE_TAGS
+
 #define DISABLED_TEST_CASE_METHOD_INTERNAL(TestName, ClassName, ...) \
 	CATCH_INTERNAL_START_WARNINGS_SUPPRESSION \
 	CATCH_INTERNAL_SUPPRESS_GLOBALS_WARNINGS \
