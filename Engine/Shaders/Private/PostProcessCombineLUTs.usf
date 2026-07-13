@@ -141,7 +141,7 @@ float3 ColorCorrectAll( float3 WorkingColor )
 
 uint OutputDevice;
 uint OutputGamut;
-float OutputMaxLuminance;
+uint bOutputDeviceIsHDR;
 uint LUTShaper;
 
 uint GetOutputDevice()
@@ -270,7 +270,7 @@ float3 InnerLookupTable(float3 LUTEncodedColor, int InvEOTF)
 
 	float3 Color = Texture3DSample(InnerLUT, InnerLUTSampler, UVW).rgb;
 
-	if (OutputMaxLuminance > LinearToNitsScale)
+	if (bOutputDeviceIsHDR)
 	{
 		if (InvEOTF != INVEOTF_PQ)
 		{
@@ -291,7 +291,7 @@ float3 InnerLookupTable(float3 LUTEncodedColor, int InvEOTF)
 #define TONEMAPPING_SDR_INVEOTF_BT1886 1
 uint TonemappingSDRInvEOTF;
 
-float3 ApplyToneCurve(float3 ColorAP1, float PeakLuminance, float3x3 AP1_2_Output, int InvEOTF)
+float3 ApplyToneCurve(float3 ColorAP1, float3x3 AP1_2_Output, int InvEOTF)
 {
 #if TONEMAPPING_METHOD == TONEMAPPING_METHOD_ACES
 	float3 GradedColor = ComputeGradedColor(ColorAP1);
@@ -307,7 +307,7 @@ float3 ApplyToneCurve(float3 ColorAP1, float PeakLuminance, float3x3 AP1_2_Outpu
 	float3 OutputGamutColor;
 #if !OUTPUT_DEVICE_SRGB
 	// "Automatic HDR" using ACES to remap filmic.
-	if (PeakLuminance > LinearToNitsScale)
+	if (bOutputDeviceIsHDR)
 	{
 		// Rec. 2100 specifies a dim environment similar to various viewing standards, e.g. BT.2035, for consuming Rec. 709 w/BT.1886.
 		// sRGB is meant to be viewed in a bright office, so its EOTF leaves values a bit inflated in comparison to BT.1886.
@@ -410,7 +410,7 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	// sRGB, user specified gamut
 	BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_sRGB)
 	{
-		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output, INVEOTF_LINEAR);
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, AP1_2_Output, INVEOTF_LINEAR);
 
 		BRANCH if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_SRGB)
 		{
@@ -425,7 +425,7 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	// Rec 709, user specified gamut
 	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_Rec709)
 	{
-		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output, INVEOTF_LINEAR);
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, AP1_2_Output, INVEOTF_LINEAR);
 
 		// Didn't profile yet if the branching version would be faster (different linear segment).
 		OutDeviceColor = LinearTo709Branchless(OutputGamutColor);
@@ -434,13 +434,13 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	// Transform with PQ/2084 encoding, user specified gamut
 	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
 	{
-		OutDeviceColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance, AP1_2_Output, INVEOTF_PQ);
+		OutDeviceColor = ApplyToneCurve(ColorAP1, AP1_2_Output, INVEOTF_PQ);
 	}
 
 	// Transform to linear ScRGB
 	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
 	{
-		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance, AP1_2_Output, INVEOTF_LINEAR);
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, AP1_2_Output, INVEOTF_LINEAR);
 		OutDeviceColor = (LinearToNitsScale / UE_SCRGB_WHITE_NITS) * OutputGamutColor;
 	}
 
@@ -459,14 +459,14 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	// "Linear" including all color correction and the tone curve, but no device gamma
 	else BRANCH if (GetOutputDevice() == TONEMAPPER_OUTPUT_WithToneCurve)
 	{
-		OutDeviceColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output, INVEOTF_LINEAR);
+		OutDeviceColor = ApplyToneCurve(ColorAP1, AP1_2_Output, INVEOTF_LINEAR);
 	}
 
 	// OutputDevice == TONEMAPPER_OUTPUT_ExplicitGammaMapping
 	// Gamma 2.2, user specified gamut
 	else
 	{
-		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output, INVEOTF_LINEAR);
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, AP1_2_Output, INVEOTF_LINEAR);
 
 		// This is different than the prior "gamma" curve adjustment (but reusing the variable).
 		// For displays set to a gamma colorspace.

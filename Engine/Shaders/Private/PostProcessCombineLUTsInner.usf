@@ -44,6 +44,7 @@ uint bScaleWhiteSDR;
 uint OutputDevice;
 uint OutputGamut;
 float OutputMaxLuminance;
+uint bOutputDeviceIsHDR;
 
 float TotalSceneColorMultiplier;
 
@@ -127,7 +128,7 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 	float3 OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output);
 
 	BRANCH
-	if (OutputMaxLuminance > LinearToNitsScale)
+	if (bOutputDeviceIsHDR)
 	{
 		OutputGamutColor = clamp(OutputGamutColor, 0., UE_PQ_WHITE_NITS);
 		OutputGamutColor = LinearToST2084(OutputGamutColor);
