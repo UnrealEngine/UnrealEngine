@@ -236,7 +236,8 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	{
 		check(BinIndices.Num() == Elements.Num());
 
-		const int32 BestBinSplitIndex = ComputeSplitPlaneWithSurfaceAreaHeuristic(Elements, BinCount, BinIndices);
+		TArrayView<const ElementType> ConstElements = MakeConstArrayView(Elements);
+		const int32 BestBinSplitIndex = ComputeSplitPlaneWithSurfaceAreaHeuristic(ConstElements, BinCount, BinIndices);
 		return PartitionElementsInPlace(Elements, BinIndices, BestBinSplitIndex);
 	}
 } // namespace Chaos::SpatialPartition::AabbTreeAlgorithm

@@ -304,7 +304,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 				Spacing[Axis] = 2;
 				BuildObjectList(Objects, 3, 3, 3, Spacing);
 
-				TArrayView<FTestObject> View(Objects);
+				TArrayView<const FTestObject> View(Objects);
 				AabbTreeAlgorithm::ComputeSplitPlaneWithSpatialMedianHeuristic(View, SplitAxis, SplitPosition);
 				CHECK(SplitAxis == Axis);
 				CHECK_THAT(SplitPosition, Catch::Matchers::WithinRel(3.5f));
@@ -327,7 +327,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 					Object.Aabb = BuildAabbCenterExtents(Object.Aabb.GetCenter(), AabbSize);
 				}
 
-				TArrayView<FTestObject> View(Objects);
+				TArrayView<const FTestObject> View(Objects);
 				AabbTreeAlgorithm::ComputeSplitPlaneWithSpatialMedianHeuristic(View, SplitAxis, SplitPosition);
 				CHECK(SplitAxis == Axis);
 				CHECK_THAT(SplitPosition, Catch::Matchers::WithinRel(3.5f));
@@ -360,7 +360,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 				// (5 + -5 + 4) / 7
 				const FReal ExpectedSplitPosition = 4.0 / 7.0;
 
-				TArrayView<FTestObject> View(Objects);
+				TArrayView<const FTestObject> View(Objects);
 				AabbTreeAlgorithm::ComputeSplitPlaneWithMedianVarianceHeuristic(View, SplitAxis, SplitPosition);
 
 				CHECK(SplitAxis == Axis);
