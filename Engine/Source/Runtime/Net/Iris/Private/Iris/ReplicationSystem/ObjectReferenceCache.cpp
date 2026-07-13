@@ -9,6 +9,7 @@
 
 #include "Iris/IrisConstants.h"
 
+#include "Iris/ReplicationSystem/IrisAsyncLoadHandler.h"
 #include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/PendingBatchData.h"
@@ -1051,8 +1052,22 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			}
 			else
 			{
-				// Async loading disabled
-				Object = LoadPackage(nullptr, *ObjectPath, LOAD_None);
+				// Async loading disabled: route the blocking load through the handler (Failed => don't load; marked broken below).
+				UPackage* HandlerPackage = nullptr;
+				const UE::Net::EIrisSyncLoadResult SyncLoadResult = TrySyncLoadViaHandler(ObjectPathName, HandlerPackage);
+				if (SyncLoadResult == UE::Net::EIrisSyncLoadResult::Loaded)
+				{
+					Object = HandlerPackage;
+				}
+				else if (SyncLoadResult == UE::Net::EIrisSyncLoadResult::Failed)
+				{
+					// Object null and let the shared "failed to resolve" handling below mark it broken.
+					UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Skipping blocking load; the registered handler cannot satisfy this package synchronously. Path: %ls, %ls", *ObjectPath, *RefHandle.ToString());
+				}
+				else
+				{
+					Object = LoadPackage(nullptr, *ObjectPath, LOAD_None);
+				}
 			}
 		}
 		else
@@ -1091,7 +1106,22 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 				}
 			}
 
-			Object = StaticLoadObject(UObject::StaticClass(), ObjOuter, *ObjectPath, nullptr, LOAD_NoWarn);
+			// Fail-fast guard for the sub-object load: if the handler owns the containing package and cannot satisfy
+			// it (Failed) skip the doomed StaticLoadObject; Loaded/Declined fall through (package resident, or not the handler's).
+			const UPackage* ContainingPackage = ObjOuter ? ObjOuter->GetPackage() : nullptr;
+			UPackage* HandlerPackage = nullptr;
+			const UE::Net::EIrisSyncLoadResult SyncLoadResult = ContainingPackage
+				? TrySyncLoadViaHandler(ContainingPackage->GetFName(), HandlerPackage)
+				: UE::Net::EIrisSyncLoadResult::Declined;
+
+			if (SyncLoadResult == UE::Net::EIrisSyncLoadResult::Failed)
+			{
+				UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Skipping blocking load of object whose package the handler cannot satisfy synchronously. Path: %ls, %ls", *ObjectPath, *RefHandle.ToString());
+			}
+			else
+			{
+				Object = StaticLoadObject(UObject::StaticClass(), ObjOuter, *ObjectPath, nullptr, LOAD_NoWarn);
+			}
 		}
 	}
 
@@ -1123,15 +1153,33 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		{
 			if (ShouldAsyncLoad() && !ResolveContext.bForceSyncLoad && Package->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
 			{
-				// Something else is already async loading this package, calling load again will add our callback to the existing load request
-				StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, true, ResolveContext.ReplicationSystem);
-				UE_LOGF(LogIrisReferences, Verbose, "GetObjectFromRefHandle: Listening to existing async load. Path: %ls, NetRefHandle: %ls", *ObjectPath, *RefHandle.ToString());
+					// Something else is already async loading this package, calling load again will add our callback to the existing load request.
+					StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, true, ResolveContext.ReplicationSystem);
+					UE_LOGF(LogIrisReferences, Verbose, "GetObjectFromRefHandle: Listening to existing async load. Path: %ls, NetRefHandle: %ls", *ObjectPath, *RefHandle.ToString());
 			}
 			else if (/*!GbNetCheckNoLoadPackages ||*/ !CacheObjectPtr->bNoLoad)
 			{
-				// If package isn't fully loaded, load it now
-				UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::GetObjectFromRefHandle Blocking load of %s, %s"), ToCStr(ObjectPath), *RefHandle.ToString());
-				Object = LoadPackage(nullptr, ToCStr(ObjectPath), LOAD_None);
+				// Finish the partially-loaded package via the handler (Failed => skip the doomed load; marked broken below).
+				UPackage* HandlerPackage = nullptr;
+				const UE::Net::EIrisSyncLoadResult SyncLoadResult = TrySyncLoadViaHandler(ObjectPathName, HandlerPackage);
+				if (SyncLoadResult == UE::Net::EIrisSyncLoadResult::Loaded)
+				{
+					Object = HandlerPackage;
+				}
+				else if (SyncLoadResult == UE::Net::EIrisSyncLoadResult::Failed)
+				{
+					// Null out the partially-loaded package so the shared "failed to resolve" handling below
+					// marks the reference broken (respecting bIgnoreWhenMissing) rather than treating the
+					// not-fully-loaded package as resolved.
+					UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Skipping blocking load of partially-loaded package the handler cannot satisfy synchronously. Path: %ls, %ls", ToCStr(ObjectPath), *RefHandle.ToString());
+					Object = nullptr;
+				}
+				else
+				{
+					// If package isn't fully loaded, load it now
+					UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::GetObjectFromRefHandle Blocking load of %s, %s"), ToCStr(ObjectPath), *RefHandle.ToString());
+					Object = LoadPackage(nullptr, ToCStr(ObjectPath), LOAD_None);
+				}
 			}
 			else
 			{
@@ -2270,6 +2318,19 @@ void FObjectReferenceCache::ValidateAsyncLoadingPackage(FCachedNetObjectReferenc
 //#endif
 }
 
+UE::Net::EIrisSyncLoadResult FObjectReferenceCache::TrySyncLoadViaHandler(FName PackagePath, UPackage*& OutPackage)
+{
+	// Synchronous counterpart to the StartAsyncLoadingPackage handler hand-off. When no handler is registered
+	// Iris owns the load, so report Declined and let the caller perform its normal synchronous load. Keeps all
+	// loader-specific knowledge inside the handler -- IrisCore only sees the three-state outcome.
+	if (UE::Net::IIrisAsyncLoadHandler* LoadHandler = UE::Net::FIrisAsyncLoadHandlerRegistry::GetHandler())
+	{
+		return LoadHandler->TrySyncLoad(PackagePath, OutPackage);
+	}
+
+	return UE::Net::EIrisSyncLoadResult::Declined;
+}
+
 void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& CacheObject, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading, UReplicationSystem* ReplicationSystem)
 {
 	LLM_SCOPE_BYTAG(Iris);
@@ -2287,7 +2348,7 @@ void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& 
 
 	// Need timer?
 	FPendingAsyncLoadRequest LoadRequest(RefHandle, ReplicationSystem->GetElapsedTime());
-	
+
 //#if CSV_PROFILER
 //	LoadRequest.bWasRequestedByOwnerOrPawn = IsTrackingOwnerOrPawn();
 //#endif
@@ -2316,15 +2377,29 @@ void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& 
 	else
 #endif
 	{
-		LoadPackageAsync(
-			PackagePath.ToString(), 
-			FLoadPackageAsyncDelegate::CreateWeakLambda(ReplicationSystem, 
-				[this](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
-				{
-					AsyncPackageCallback(PackageName, Package, Result);
-				}),
-			AsyncLoadingPriority
-		);
+		FLoadPackageAsyncDelegate CompletionDelegate = FLoadPackageAsyncDelegate::CreateWeakLambda(ReplicationSystem,
+			[this](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
+			{
+				AsyncPackageCallback(PackageName, Package, Result);
+			});
+
+		// Offer the load to a registered handler (e.g. a custom loader that fetches content first). Declined => Iris loads
+		// normally; Started => the handler drives CompletionDelegate; Failed => the handler owns the package but
+		// could not start the load, so do NOT fall back to a doomed LoadPackageAsync -- drive the failure path
+		// (same handling as a completion with a null package) so the reference is marked broken.
+		UE::Net::IIrisAsyncLoadHandler* LoadHandler = UE::Net::FIrisAsyncLoadHandlerRegistry::GetHandler();
+		const UE::Net::EIrisAsyncLoadResult AsyncResult = LoadHandler
+			? LoadHandler->RequestAsyncLoad(PackagePath, AsyncLoadingPriority, CompletionDelegate)
+			: UE::Net::EIrisAsyncLoadResult::Declined;
+
+		if (AsyncResult == UE::Net::EIrisAsyncLoadResult::Declined)
+		{
+			LoadPackageAsync(PackagePath.ToString(), MoveTemp(CompletionDelegate), AsyncLoadingPriority);
+		}
+		else if (AsyncResult == UE::Net::EIrisAsyncLoadResult::Failed)
+		{
+			AsyncPackageCallback(PackagePath, nullptr, EAsyncLoadingResult::Failed);
+		}
 	}
 }
 
@@ -2435,6 +2510,10 @@ void FObjectReferenceCache::AsyncPackageForcedFailCallback(const FName& PackageN
 void FObjectReferenceCache::StartAsyncLoadingObject(FCachedNetObjectReference& CacheObject, const FSoftObjectPath& ObjectPath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, UReplicationSystem* ReplicationSystem)
 {
 	LLM_SCOPE_BYTAG(Iris);
+
+	// Reached only with the containing package already resolved/resident (see GetObjectFromRefHandle), so its load
+	// already went through the handler and its content stays available while referenced -- only the sub-object needs
+	// reloading. Hence, unlike StartAsyncLoadingPackage, this path does not consult the handler.
 
 	const bool bIsPrioritySet = AsyncLoadingPriority != INDEX_NONE;
 	if (!bIsPrioritySet)

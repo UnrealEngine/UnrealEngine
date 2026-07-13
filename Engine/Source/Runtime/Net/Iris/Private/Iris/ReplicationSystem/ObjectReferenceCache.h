@@ -17,6 +17,8 @@ enum class EIrisAsyncLoadingPriority : uint8;
 
 namespace UE::Net
 {
+	enum class EIrisSyncLoadResult : uint8;
+
 	class FStringTokenStore;
 	class FNetTokenStore;
 	class FNetSerializationContext;
@@ -278,6 +280,11 @@ private:
 
 	void StartAsyncLoadingPackage(FCachedNetObjectReference& Object, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading, UReplicationSystem* ReplicationSystem);
 	void ValidateAsyncLoadingPackage(FCachedNetObjectReference& Object, FName PackagePath, const FNetRefHandle RefHandle);
+
+	// Consults the registered async-load handler (if any) on the synchronous blocking-load paths. Returns
+	// Declined when no handler is registered, so callers fall back to their normal synchronous load. Keeps
+	// IrisCore free of any loader-specific knowledge -- the handler owns that decision.
+	UE::Net::EIrisSyncLoadResult TrySyncLoadViaHandler(FName PackagePath, UPackage*& OutPackage);
 
 	void StartAsyncLoadingObject(FCachedNetObjectReference& CacheObject, const FSoftObjectPath& ObjectPath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, UReplicationSystem* ReplicationSystem);
 	void AsyncObjectCallback(const FSoftObjectPath& ObjectPath, UObject* LoadedObject);
