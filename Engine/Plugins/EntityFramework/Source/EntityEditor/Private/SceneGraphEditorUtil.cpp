@@ -55,6 +55,7 @@
 #include "Selection.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/PropertyVisitor.h"
 
 #define LOCTEXT_NAMESPACE "SceneGraphEditorUtil"
 
@@ -1284,7 +1285,7 @@ void UE::SceneGraphEditorUtil::LogOverrides(TNonNullPtr<UObject> InObject, EOver
 		if (Desc.Operation == EOverriddenPropertyOperation::Modified || 
 			Desc.Operation == EOverriddenPropertyOperation::Replace)
 		{
-			UE_LOGF(LogSceneGraph, Log, "Property %ls (%ls) overridden (%ls) in object %ls", *::Verse::NameToShortName(Desc.Property->GetName()).Get(Desc.Property->GetName()), *Desc.Property->GetCPPType(nullptr, 0), *GetOverriddenOperationString(Desc.Operation), *Desc.Object->GetFullName());
+			UE_LOGF(LogSceneGraph, Log, "Property %ls (%ls) overridden (%ls) in object %ls", *GetUserFacingPropertyDisplayName(Desc.Property), *Desc.Property->GetCPPType(nullptr, 0), *GetOverriddenOperationString(Desc.Operation), *Desc.Object->GetFullName());
 		}
 
 		if (Desc.Operation == EOverriddenPropertyOperation::Add)
@@ -1307,6 +1308,22 @@ EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull
 		});
 }
 
+namespace UE::SceneGraphEditorUtilLocals
+{
+	// True if this entity is a "root" for override-icon purposes (topmost world instance or prefab-editor CDO).
+	// For these, creation/placement noise (transform, auto-added components, cached bounds, back-refs) is suppressed.
+	bool IsUserFacingRoot(TNotNull<const verse::entity*> Entity)
+	{
+		if (verse::entity* Parent = Entity->GetParentNative())
+		{
+			return UE::SceneGraphUtil::IsTopRootEntityInWorld(Parent);
+		}
+		// No parent: prefab editor CDO case.
+		const UClass* Class = Entity->GetClass();
+		return Entity->HasAnyFlags(RF_ClassDefaultObject) && Class->ClassGeneratedBy && Class->ClassGeneratedBy->IsA<UEntityPrefab>();
+	}
+} // namespace UE::SceneGraphEditorUtilLocals
+
 EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity)
 {
 	auto PropertyPredicate = [](TNotNull<const FProperty*> Property)
@@ -1316,17 +1333,93 @@ EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull
 				Property->GetFName() == verse::entity::GetOwnedEntitiesPropertyFName();
 		};
 	
-	// If this is an entity at the top of the hierarchy, i.e. parented to the level-entity, we want to ignore its transform_component changes.
-	verse::entity* ParentEntity = Entity->GetParentNative();
-	bool bIsRooted = ParentEntity && UE::SceneGraphUtil::IsTopRootEntityInWorld(ParentEntity);
-	verse::transform_component* SubObjectToIgnore = bIsRooted ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	if (!UE::SceneGraphEditorUtilLocals::IsUserFacingRoot(Entity))
+	{
+		return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, false, {});
+	}
 	
-	auto SubObjectPredicate = [SubObjectToIgnore](TNotNull<const UObject*> SubObject)
+	// Rooted: same reliable whole-object evaluation as non-root, but (a) skip the "this object was added" state so
+	// placing a fresh prefab isn't an override, and (b) exclude this entity's OWN transform component so placement
+	// movement isn't either. Nested entities recurse with their own state, so a modified/moved child still counts.
+	const UObject* RootTransform = Entity->GetComponentByType<verse::transform_component>();
+	auto SubObjectPredicate = [RootTransform](TNotNull<const UObject*> SubObject)
 		{
-			return SubObjectToIgnore != SubObject;
+			return SubObject != RootTransform;
 		};
+	return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, /*bSkipAddedState*/ true, SubObjectPredicate);
+}
+
+void UE::SceneGraphEditorUtil::GetUserFacingOverrideDescriptors(TNotNull<verse::entity*> Entity, TArray<FOverrideDesc>& OutDescs, int32 MaxCount)
+{
+	TArray<FOverrideDesc> RawDescs;
+	GetOverrideDescriptorsForObject(Entity, EOverrideDescsOptions::IncludeOwnedSubObjects | EOverrideDescsOptions::MostDerivedOnly, RawDescs);
+
+	// For rooted entities the icon ignores the entity's own transform component.
+	const verse::transform_component* TransformToSkip = UE::SceneGraphEditorUtilLocals::IsUserFacingRoot(Entity)
+		? Entity->GetComponentByType<verse::transform_component>()
+		: nullptr;
+
+	// A transform_component re-stamps cached world-space fields (Translation/Rotation/Quaternion/Scale/...) whenever
+	// it OR a parent moves; only the relative LocalTransformInternal changing is a user-meaningful override of THIS
+	// entity. Restricting transform overrides to it both collapses to a single line and stops a moved parent from
+	// falsely flagging its children's transforms mirroring the icon, which doesn't light children of a moved parent.
+	static const FName LocalTransformName = ::Verse::Names::VersePropToUEFName(TEXT("LocalTransformInternal"));
+
+	for (FOverrideDesc& Desc : RawDescs)
+	{
+		const UObject* Owner = Desc.Object.Get();
+		// Keep only overrides recorded inside the inspected entity's OWN object tree. The descriptor walk also climbs
+		// the archetype chain and surfaces the prefab's own composition owned by a foreign CDO (Default__Prefab_entity_C);
+		// drop those. This works whether the inspected entity is a world instance or a prefab-editor CDO, unlike a blanket
+		// IsTemplate() check (in the prefab editor everything is a template, which would drop the whole list).
+		if (!Desc.Property || !Owner || Owner == TransformToSkip || !(Owner == Entity || Owner->IsIn(Entity)))
+		{
+			continue;
+		}
+
+		const FName PropName = Desc.Property->GetFName();
+		bool bKeep;
+		if (Cast<verse::transform_component>(Owner))
+		{
+			bKeep = PropName == LocalTransformName;
+		}
+		else if (PropName == verse::entity::GetComponentsPropertyFName() || PropName == verse::entity::GetOwnedEntitiesPropertyFName())
+		{
+			// A child/component add or remove. Confirm it was authored on this object, not prefab composition inherited
+			// from an archetype (the walk stamps that onto nested instances), else every nested entity lists its components.
+			FPropertyVisitorPath Path;
+			Path.Push(FPropertyVisitorInfo(Desc.Property));
+			bool bInherited = false;
+			bKeep = FOverridableManager::Get().GetOverriddenPropertyOperation(const_cast<UObject*>(Owner), Path, &bInherited) != EOverriddenPropertyOperation::None
+				&& !bInherited;
+		}
+		else
+		{
+			bKeep = Desc.Property->HasAllPropertyFlags(CPF_Edit) && !Desc.Property->HasAnyPropertyFlags(CPF_EditConst); // EditConst = cached/derived
+		}
+		if (!bKeep)
+		{
+			continue;
+		}
 	
-	return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, bIsRooted, SubObjectPredicate);
+		OutDescs.Add(MoveTemp(Desc));
+		if (OutDescs.Num() >= MaxCount)
+		{
+			return;
+		}
+	}
+}
+
+FString UE::SceneGraphEditorUtil::GetUserFacingPropertyDisplayName(TNotNull<const FProperty*> Property)
+{
+	// The transform override is recorded on the internal field; label it like the details panel does.
+	static const FName LocalTransformInternalName = ::Verse::Names::VersePropToUEFName(TEXT("LocalTransformInternal"));
+	if (Property->GetFName() == LocalTransformInternalName)
+	{
+		return TEXT("LocalTransform");
+	}
+	const FString Raw = Property->GetName();
+	return ::Verse::NameToShortName(Raw).Get(Raw);
 }
 
 bool UE::SceneGraphEditorUtil::ResetEntity(TNotNull<verse::entity*> Entity, bool bExcludeDescendants)

@@ -87,6 +87,14 @@ struct FComponentUserFacingOverrideColumn final : public FEditorDataStorageColum
 	EOverriddenState UserFacingOverriddenState;
 };
 
+// Dirties an entity row whose aggregated FEntityUserFacingOverrideColumn needs recomputing because a descendant
+// changed. Set by the sync-propagation observer + user-facing override processors in EntitySyncQueries.cpp.
+USTRUCT(meta = (DisplayName = "Entity Override Aggregate Dirty"))
+struct FEntityOverrideAggregateDirtyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 // Column on rows representing a component defined in an entity's prefab but explicitly removed on the instanced entity.
 USTRUCT(meta = (DisplayName = "Prefab Removed Component Class"))
 struct FPrefabRemovedComponentColumn final : public FEditorDataStorageColumn

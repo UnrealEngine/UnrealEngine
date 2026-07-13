@@ -321,6 +321,27 @@ namespace UE::SceneGraphEditorUtil
 	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity);
 
 	/**
+	 * Collects the user-facing override descriptors for an entity, approximating the filter that
+	 * GetUserFacingOverriddenState(verse::entity*) uses to decide whether the override icon appears:
+	 * instance-owned (non-archetype) overrides of user-editable or structural properties, with transform
+	 * components reduced to a single local-transform entry. Can diverge from the icon — an override
+	 * recorded at an outer prefab level lights the icon but yields no descriptor here. Intended for
+	 * diagnostic surfaces (the outliner icon tooltip, log dumps, etc.).
+	 *
+	 * @param Entity     The entity to inspect.
+	 * @param OutDescs   Receives the meaningful descriptors. Stops collecting once MaxCount is reached.
+	 * @param MaxCount   Hard cap on number of descriptors returned. Default 100 — pass a smaller value
+	 *                   when only the first N are needed (e.g. tooltip preview).
+	 */
+	ENTITYEDITOR_API void GetUserFacingOverrideDescriptors(TNotNull<verse::entity*> Entity, TArray<FOverrideDesc>& OutDescs, int32 MaxCount = 100);
+
+	/**
+	 * User-presentable name for an overridden property: undecorates Verse-mangled names to their authored
+	 * short form, and relabels the internal transform field the way the details panel shows it.
+	 */
+	ENTITYEDITOR_API FString GetUserFacingPropertyDisplayName(TNotNull<const FProperty*> Property);
+
+	/**
 	 * Resets the properties and components of the entity or whole entity tree to their (archetype) defaults.
 	 * Added and removed child entities or components will be removed and recreated respectively.
 	 * Supports transactions, but does not start a transaction scope on its own.
