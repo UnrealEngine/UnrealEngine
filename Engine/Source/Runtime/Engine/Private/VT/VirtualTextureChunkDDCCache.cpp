@@ -159,7 +159,13 @@ public:
 			// Failed to move file, was the final file somehow created by a different process?
 			PlatformFile.DeleteFile(*TempFilename);
 			Chunk->bFileAvailableInVTDDCDache = PlatformFile.FileExists(*FinalFilename);
-			check(Chunk->bFileAvailableInVTDDCDache);
+			// questionable. setting this to true skips validation of the existing FinalFilename that was done at the start of this function
+			// this path may be needed due to multi-process cook (?)
+			// if there are other processes doing deletes/creates/renames on the same file name, that can cause races
+			
+			UE_LOGF(LogVTDiskCache, Log, "Failed to rename temp DDC file %ls to %ls ; destination file exists : %s", 
+				*TempFilename, *FinalFilename,
+				Chunk->bFileAvailableInVTDDCDache ? "yes" : "no");
 		}
 	}
 
