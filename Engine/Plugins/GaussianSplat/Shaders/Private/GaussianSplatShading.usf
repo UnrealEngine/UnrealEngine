@@ -86,10 +86,11 @@ FGaussianSplatData UnpackQuantizedBufferData(int BufferIndex)
 
 	const uint ReadOffset = BufferIndex * BufferStride;
 	const uint4 QuantizedData = GaussianSplatBuffer.Load4(ReadOffset);
-	SplatData.Position = FGaussianSplatShared::Unpack_10_10_10(QuantizedData.x, PositionScale, PositionBias);
-	SplatData.Scale = FGaussianSplatShared::Unpack_10_10_10(QuantizedData.y, ScaleScale, ScaleBias);
-	SplatData.Rotation = FGaussianSplatShared::UnpackQuat(QuantizedData.z);
-	SplatData.Opacity = FGaussianSplatShared::Unpack_8_8_8_8(QuantizedData.w, ColorScale, ColorBias).w;
+	const uint QuantizedColor = GaussianSplatBuffer.Load(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset);
+	SplatData.Position = FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, PositionScale, PositionBias);
+	SplatData.Scale = FGaussianSplatShared::Unpack_11_11_10_Exp(QuantizedData.z, ScaleScale, ScaleBias);
+	SplatData.Rotation = FGaussianSplatShared::UnpackQuat(QuantizedData.w);
+	SplatData.Opacity = FGaussianSplatShared::Unpack_8_8_8_8(QuantizedColor, ColorScale, ColorBias).w;
 	return SplatData;
 }
 
