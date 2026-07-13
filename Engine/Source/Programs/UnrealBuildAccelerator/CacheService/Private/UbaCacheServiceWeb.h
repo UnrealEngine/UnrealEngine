@@ -95,7 +95,7 @@ input[type=checkbox] { accent-color: var(--sent); }
 
 <h2>Hit rate</h2>
 <div class="card">
-  <div class="legend"><span class="sent">Hits / fetches per interval</span></div>
+  <div class="legend"><span class="sent">Hits / fetches (30s window)</span></div>
   <canvas id="hitchart"></canvas>
 </div>
 
@@ -110,7 +110,7 @@ input[type=checkbox] { accent-color: var(--sent); }
 </table>
 <div id="empty">No clients</div>
 
-<h2>Maintenance history <button id="maintmore" class="act">Show more</button> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
+<h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
     <th class="num sort" data-key="agoMs">When</th><th class="num sort" data-key="durationMs">Duration</th><th class="num sort" data-key="entriesAdded">Entries added</th><th class="num sort" data-key="deletedCas">Deleted cas</th><th class="num sort" data-key="deletedEntries">Deleted entries</th><th class="num sort" data-key="expired">Expired</th>
@@ -224,7 +224,7 @@ function render(s) {
     }
     const dFetch = Math.max(0, s.fetchCount - prev.fetchCount);
     const dHit = Math.max(0, s.hitCount - prev.hitCount);
-    history.push({ t: Date.now(), sentRate, recvRate, hitPct: dFetch ? 100 * dHit / dFetch : null });
+    history.push({ t: Date.now(), sentRate, recvRate, dFetch, dHit });
     if (history.length > MAX_SAMPLES) history.shift();
   }
   prev = s;
@@ -536,6 +536,16 @@ function drawHitChart() {
     hitCtx.fillText((50 * i) + '%', 4, gy + (i ? 10 : -2));
   }
 
+  const WINDOW = 30; // rolling window so sparse fetch traffic still draws a readable line
+  const pts = history.map((p, i) => {
+    let fetches = 0, hits = 0;
+    for (let j = Math.max(0, i - WINDOW + 1); j <= i; ++j) {
+      fetches += history[j].dFetch || 0;
+      hits += history[j].dHit || 0;
+    }
+    return fetches ? 100 * hits / fetches : null;
+  });
+
   const x = i => padL + (history.length < 2 ? 0 : plotW * i / (MAX_SAMPLES - 1));
   const y = v => padT + plotH - plotH * (v / 100);
   hitCtx.strokeStyle = style.getPropertyValue('--sent').trim();
@@ -543,10 +553,10 @@ function drawHitChart() {
   hitCtx.lineJoin = 'round';
   hitCtx.beginPath();
   let started = false;
-  history.forEach((p, i) => {
-    if (p.hitPct === null || p.hitPct === undefined) { started = false; return; } // gap when no fetches that interval
-    if (started) hitCtx.lineTo(x(i), y(p.hitPct));
-    else hitCtx.moveTo(x(i), y(p.hitPct));
+  pts.forEach((pct, i) => {
+    if (pct === null) { started = false; return; } // gap only when no fetches in the whole window
+    if (started) hitCtx.lineTo(x(i), y(pct));
+    else hitCtx.moveTo(x(i), y(pct));
     started = true;
   });
   hitCtx.stroke();
@@ -626,19 +636,13 @@ async function pollBuckets() {
     if (!j.maintenance) renderBuckets(j.buckets);
   } catch (e) {}
 }
-let maintLimit = 10;
 async function pollMaintenance() {
   try {
-    const j = await (await fetch('/api/maintenance?' + maintLimit)).json();
+    const j = await (await fetch('/api/maintenance?' + $('maintcount').value)).json();
     renderMaintenance(j.maintenance);
-    $('maintmore').style.display = (j.total > 10 || maintLimit > 10) ? '' : 'none';
   } catch (e) {}
 }
-$('maintmore').onclick = () => {
-  maintLimit = maintLimit === 10 ? 100 : 10;
-  $('maintmore').textContent = maintLimit === 10 ? 'Show more' : 'Show less';
-  pollMaintenance();
-};
+$('maintcount').onchange = () => pollMaintenance();
 $('runmaint').onclick = () => action('/api/maintenance/run', 'Run maintenance now? This disconnects all clients (proxies stay connected).');
 $('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? This forces maintenance (disconnects all clients) and can take a while on a big cas db. Normalized entries are skipped.');
 $('deletebadcas').onclick = () => action('/api/cas/deletebad', 'Delete the bad cas files found by the last validation? Cache entries referencing them are cleaned up by a forced maintenance.');
