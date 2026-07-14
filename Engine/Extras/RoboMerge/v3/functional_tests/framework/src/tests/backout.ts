@@ -264,10 +264,7 @@ export class BackoutMultiFile extends FunctionalTest {
 	}
 
 	async verify() {
-		// Guards the multi-file 'p4 undo' fix: the backout reverts every file to v1
-		// on the source (Main). This is deterministic -- the backout CL is submitted
-		// before the request returns. (Forward-merge to Dev is covered by
-		// BackoutSimple; multi-file forward-merge is tracked separately.)
+		// Backout reverts every file to v1 on Main (deterministic).
 		const mainC = this.getClient('Main')
 		await mainC.sync()
 		for (const f of MULTI_FILES) {
@@ -276,5 +273,17 @@ export class BackoutMultiFile extends FunctionalTest {
 				throw new Error(`Expected Main/${f} = 'v1' after backout, got '${m}'`)
 			}
 		}
+		// ...and propagates forward to Dev (backout-restore enabled by default
+		// correctly classifies a plain backout as 'normal' and proceeds).
+		await this.waitForRobomergeIdle()
+		const devC = this.getClient('Dev')
+		await devC.sync()
+		for (const f of MULTI_FILES) {
+			const d = await P4Util.readFile(devC, f)
+			if (d !== 'v1') {
+				throw new Error(`Expected Dev/${f} = 'v1' after backout, got '${d}'`)
+			}
+		}
+		await this.ensureNotBlocked('Main', 'Dev')
 	}
 }
