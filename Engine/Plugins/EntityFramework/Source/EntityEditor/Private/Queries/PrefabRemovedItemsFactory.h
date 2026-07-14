@@ -30,7 +30,10 @@ private:
 	/** Lifecycle queries: reconciles ghosts on prefab init and cleans up orphans when a parent dies. */
 	void SetupQueries_PrefabInitReconcile(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
-	/** Per-tick processor that re-syncs each ghost row's world column from its parent prefab instance. */
+	/** Propagates the FTypedElementSyncFromWorldTag to all removed-item ghost children when the parent prefab syncs. */
+	void SetupQueries_PropagateSyncFromWorldTag(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
+	/** Mirrors the parent prefab instance's world column onto its ghost row children, or removes it when the parent has none. */
 	void SetupQueries_SyncGhostWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	
 	/** Table storing one row per explicitly-removed component on a prefab instance. */
@@ -42,4 +45,7 @@ private:
 	/** Read-only subquery on FPrefabColumn. Used inside observer callbacks to safely read the
 	 *  column from any row (parent entity, or the entity being removed). */
 	UE::Editor::DataStorage::QueryHandle PrefabColumnReadOnlyQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	/** Read-only subquery on FTypedElementWorldColumn. Used by the ghost world sync to read the parent prefab instance's world. */
+	UE::Editor::DataStorage::QueryHandle WorldColumnReadOnlyQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 };

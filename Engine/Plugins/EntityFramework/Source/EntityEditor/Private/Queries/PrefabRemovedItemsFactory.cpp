@@ -438,6 +438,7 @@ void UPrefabRemovedItemsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 	SetupQueries_RemovedComponentObservers(DataStorage);
 	SetupQueries_RemovedEntityObservers(DataStorage);
 	SetupQueries_PrefabInitReconcile(DataStorage);
+	SetupQueries_PropagateSyncFromWorldTag(DataStorage);
 	SetupQueries_SyncGhostWorldColumn(DataStorage);
 }
 
@@ -756,21 +757,21 @@ void UPrefabRemovedItemsFactory::SetupQueries_PrefabInitReconcile(UE::Editor::Da
 		.Compile());
 }
 
-void UPrefabRemovedItemsFactory::SetupQueries_SyncGhostWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+void UPrefabRemovedItemsFactory::SetupQueries_PropagateSyncFromWorldTag(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	// Propagate world changes from prefab instance entities to their removed-item ghost children
+	// When a prefab instance re-syncs, flag its removed-item ghost row children with the same FTypedElementSyncFromWorldTag.
+	// Ghost rows are not UObject based, so the sync tag needs to be manually propagated to all child ghost rows
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Sync ghost row world columns from prefab instance to children"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+			TEXT("Propagate FTypedElementSyncFromWorldTag to ghost rows when their parent prefab re-syncs"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
 				.SetExecutionMode(EExecutionMode::GameThread),
-			[&DataStorage](IQueryContext& Context, RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+			[&DataStorage](IQueryContext& Context, RowHandle Row)
 			{
-				// There is currently no way to iterate children from within a process so we defer using a command
-				Context.PushCommand([NewWorld = WorldColumn.World, ParentRow = Row, &DataStorage]()
+				Context.PushCommand([ParentRow = Row, &DataStorage]()
 				{
 					if (!DataStorage.IsRowAvailable(ParentRow))
 					{
@@ -782,6 +783,7 @@ void UPrefabRemovedItemsFactory::SetupQueries_SyncGhostWorldColumn(UE::Editor::D
 						return;
 					}
 
+					// Gather a list of ghost entity/component rows from the prefab being processed 
 					FRowHandleArray GhostRows;
 					DataStorage.IterateChildren(HierarchyHandle, ParentRow,
 						[&GhostRows](const ICoreProvider& Provider, RowHandle Child) -> bool
@@ -793,19 +795,69 @@ void UPrefabRemovedItemsFactory::SetupQueries_SyncGhostWorldColumn(UE::Editor::D
 							return true;
 						});
 
+					// Propagate the sync from world tag to all the child ghost rows
 					for (RowHandle GhostRow : GhostRows.GetRows())
 					{
-						if (FTypedElementWorldColumn* GhostWorldCol = DataStorage.GetColumn<FTypedElementWorldColumn>(GhostRow))
-						{
-							if (GhostWorldCol->World != NewWorld)
-							{
-								GhostWorldCol->World = NewWorld;
-							}
-						}
+						DataStorage.AddColumn<FTypedElementSyncFromWorldTag>(GhostRow);
 					}
 				});
 			})
 		.Where()
 			.All<FPrefabColumn, FTypedElementSyncFromWorldTag>()
+			.None<FPrefabRemovedComponentColumn, FPrefabRemovedEntityColumn>() // ignore ghost rows with sync tags since these are artificially added
+		.Compile());
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_SyncGhostWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// Read-only subquery so the consumer can read the parent prefab instance's world column by row handle.
+	WorldColumnReadOnlyQuery = DataStorage.RegisterQuery(
+		Select()
+		.ReadOnly<FTypedElementWorldColumn>()
+		.Compile());
+
+	// Mirror the parent prefab instance's world or drop the column when the parent has none. Runs at FrameEnd so this 
+	// frame's FTypedElementSyncFromWorldTag flag is still present (the engine strips it in the later FrameEnd postamble).
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Sync the world column from parent prefab entities to ghost entity/component rows"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				const RowHandle ParentRow = Context.GetParentRow(Row);
+				if (ParentRow == InvalidRowHandle)
+				{
+					return;
+				}
+
+				// The subquery callback only fires if the parent row actually has the world column.
+				bool bParentHasWorld = false;
+				TWeakObjectPtr<UWorld> ParentWorld;
+				Context.RunSubquery(0, ParentRow, CreateSubqueryCallbackBinding(
+					[&bParentHasWorld, &ParentWorld](ISubqueryContext&, RowHandle, const FTypedElementWorldColumn& WorldColumn)
+					{
+						bParentHasWorld = true;
+						ParentWorld = WorldColumn.World;
+					}));
+
+				if (bParentHasWorld)
+				{
+					Context.AddColumn(Row, FTypedElementWorldColumn{.World = ParentWorld});
+				}
+				else
+				{
+					Context.RemoveColumns<FTypedElementWorldColumn>(Row);
+				}
+			})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.Where()
+			.All<FTypedElementSyncFromWorldTag>()
+			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityColumn>()
+		.DependsOn()
+			.SubQuery(WorldColumnReadOnlyQuery)
 		.Compile());
 }
