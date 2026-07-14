@@ -422,12 +422,11 @@ namespace UnrealBuildTool
 		public bool bClangStandaloneDebug = true;
 
 		/// <summary>
-		/// True if we should use the Clang linker (LLD) when we are compiling with Clang or Intel oneAPI, otherwise we use the MSVC linker.
+		/// Obsolete, LLD is always used when compiling with Clang
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bAllowClangLinker")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
-		[CommandLine("-ClangLinker")]
-		[CommandLine("-NoClangLinker", Value = "false")]
+		[Obsolete("Deprecated in UE6.0. Clang-based compilers always use the Clang linker (LLD).")]
 		public bool bAllowClangLinker = true;
 
 		/// <summary>
@@ -1029,6 +1028,7 @@ namespace UnrealBuildTool
 
 		public bool bClangStandaloneDebug => Inner.bClangStandaloneDebug;
 
+		[Obsolete("Deprecated in UE6.0. Clang-based compilers always use the Clang linker (LLD).")]
 		public bool bAllowClangLinker => Inner.bAllowClangLinker;
 
 		public bool bAllowRadLinker => Inner.bAllowRadLinker;
@@ -1297,7 +1297,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		protected virtual VCEnvironment CreateVCEnvironment(TargetRules Target)
 		{
-			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowClangLinker, Target.WindowsPlatform.bAllowRadLinker, Logger);
+			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowRadLinker, Logger);
 		}
 
 		/// <summary>
@@ -1340,9 +1340,6 @@ namespace UnrealBuildTool
 					// All other analysis cases should use the EpicClang compiler as requested
 					default:
 						Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
-
-						// We always use clang linker with AutoRTFM.
-						Target.WindowsPlatform.bAllowClangLinker = true;
 						break;
 				}
 			}
@@ -1364,9 +1361,6 @@ namespace UnrealBuildTool
 			if (Target.WindowsPlatform.bEnableInstrumentation && Target.WindowsPlatform.Compiler != WindowsCompiler.EpicClang)
 			{
 				Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
-
-				// EpicClang provides instrumentation via -fepictsan and always uses the clang linker.
-				Target.WindowsPlatform.bAllowClangLinker = true;
 			}
 
 			// Set the compiler version if necessary

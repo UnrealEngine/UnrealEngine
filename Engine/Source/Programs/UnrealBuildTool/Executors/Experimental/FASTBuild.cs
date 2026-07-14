@@ -882,7 +882,6 @@ namespace UnrealBuildTool
 						WindowsSdkVersion: null,
 						SuppliedSdkDirectoryForVersion: null,
 						bUseCPPWinRT: false,
-						bAllowClangLinker: false,
 						bAllowRadLinker: false,
 						Logger);
 				}
