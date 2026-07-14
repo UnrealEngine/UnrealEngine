@@ -8,35 +8,23 @@ public class GameplayMessageNodes : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PrivateDependencyModuleNames.AddRange(
-			new string[]
-			{
-				"Core",
-				"CoreUObject",
-				"Engine",
-				"PropertyEditor",
-				"GameplayMessageRuntime",
-				"UnrealEd"
-			}
-		);
+		PrivateDependencyModuleNames.AddRange([
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"PropertyEditor",
+			"GameplayMessageRuntime",
+			"UnrealEd"
+		]);
 
-		PublicDependencyModuleNames.AddRange(
-			new string[]
-			{
-				"BlueprintGraph",
-			}
-		);
+		PublicDependencyModuleNames.AddRange([
+			"BlueprintGraph",
+		]);
 
-		PrivateIncludePaths.AddRange(
-			new string[]
-			{
-			}
-		);
+		PrivateIncludePaths.AddRange([
+		]);
 
-		PublicIncludePaths.AddRange(
-			new string[]
-			{
-			}
-		);
+		PublicIncludePaths.AddRange([
+		]);
 	}
 }
