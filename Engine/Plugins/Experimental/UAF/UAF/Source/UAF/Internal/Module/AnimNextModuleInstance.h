@@ -110,7 +110,6 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 #endif
 
 	// Run a simple task on the GT via FFunctionGraphTask::CreateAndDispatchWhenReady
-	// Fires as queued, which may be between pre / post physics depending on task dependencies
 	UE_API static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
 	// Find the tick function for the specified event
@@ -128,11 +127,6 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 
 	// Run the specified script event using a module context, using name lookup alone (slower)
 	UE_API void RunScriptEventByName(FName InEventName, float InDeltaTime);
-
-	// Runs the given task on the game thread as late as possible during end tick.
-	// If this is needed in a static RigVM context, try using a UAF Execute Context to get an instance
-	// See FRigUnit_HandleNotify_Execute as an example of doing this
-	UE_API void RunTaskOnGameThreadAfterTick(TUniqueFunction<void(void)>&& InFunction);
 
 	// Get the world type that this module was instantiated within
 	EWorldType::Type GetWorldType() const { return WorldType; }
@@ -186,9 +180,6 @@ private:
 	// Give the module components a chance to handle events and call their OnEndExecution extension point
 	void EndExecution(float InDeltaTime);
 
-	// Give the module components a chance to queue end of anim tick events.
-	void QueueAfterTickGameThreadTasks();
-
 	// Handles trait events at the module level.
 	// Called in the module end tick function before any events are dispatched.
 	void RaiseTraitEvents(const UE::UAF::FTraitEventList& EventList);
@@ -239,9 +230,6 @@ private:
 
 	// Pre-allocated graph of tick functions
 	TArray<UE::UAF::FModuleEventTickFunction> TickFunctions;
-
-	// List of tasks to queue onto RunTaskOnGameThread during EndTick
-	TArray<TUniqueFunction<void(void)>> AfterTickGameThreadTasks;
 
 	// Input event list to be processed on the next update
 	UE::UAF::FTraitEventList InputEventList;

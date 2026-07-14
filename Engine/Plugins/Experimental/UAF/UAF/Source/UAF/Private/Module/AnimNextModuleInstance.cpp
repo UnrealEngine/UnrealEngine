@@ -526,15 +526,6 @@ void FAnimNextModuleInstance::EndExecution(float InDeltaTime)
 	}
 }
 
-void FAnimNextModuleInstance::QueueAfterTickGameThreadTasks()
-{
-	for (TUniqueFunction<void(void)>& AfterTickGameThreadTask : AfterTickGameThreadTasks)
-	{
-		RunTaskOnGameThread(MoveTemp(AfterTickGameThreadTask));
-	}
-	AfterTickGameThreadTasks.Reset();
-}
-
 void FAnimNextModuleInstance::RaiseTraitEvents(const UE::UAF::FTraitEventList& EventList)
 {
 	for(TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
@@ -646,11 +637,6 @@ void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDe
 		FAnimNextModuleContextData ContextData(*this, InEventName, InDeltaTime);
 		ScriptComponent->CallEventByName(ContextData);
 	}
-}
-
-void FAnimNextModuleInstance::RunTaskOnGameThreadAfterTick(TUniqueFunction<void(void)>&& InFunction)
-{
-	AfterTickGameThreadTasks.Emplace(MoveTemp(InFunction));
 }
 
 TArrayView<UE::UAF::FModuleEventTickFunction> FAnimNextModuleInstance::GetTickFunctions()

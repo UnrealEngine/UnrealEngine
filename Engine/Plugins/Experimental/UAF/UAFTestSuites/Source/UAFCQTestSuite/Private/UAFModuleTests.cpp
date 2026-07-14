@@ -574,12 +574,12 @@ TEST_CLASS(FUAFSystemTests, "Animation.UAF.System")
 				ASSERT_THAT(IsNotNull(Actor));
 				UUAFComponent* OutputComponent = Actor->FindComponentByTag<UUAFComponent>(TEXT("Output"));
 				ASSERT_THAT(IsNotNull(OutputComponent));
-				uint32 WriteSerialNumber = 0;
+				uint32 SerialNumber = 0;
 				OutputComponent->GetSystemReference().ReadComponent<FUAFSystemOutputComponent>([&](TConstStructView<FUAFSystemOutputComponent> InSystemOutputComponent)
 				{
-					WriteSerialNumber = InSystemOutputComponent.Get().WriteSerialNumber;
+					SerialNumber = InSystemOutputComponent.Get().SerialNumber;
 				});
-				ASSERT_THAT(IsTrue(WriteSerialNumber != 0));
+				ASSERT_THAT(IsTrue(SerialNumber != 0));
 			});
 	}
 

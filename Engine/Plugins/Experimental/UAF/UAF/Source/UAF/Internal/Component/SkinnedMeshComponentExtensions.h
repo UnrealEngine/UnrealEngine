@@ -8,13 +8,6 @@
 
 class USkinnedMeshComponent;
 
-namespace UE::Anim::Private
-{
-	// When enabled, render data updates are deferred to the end of the frame (same as AnimBP)
-	// Useful to kick of renderer sooner, resulting in lower overall critical path frame times
-	extern bool GUseDeferredRenderDataUpdate;
-}
-
 namespace UE::Anim
 {
 

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -59,11 +59,8 @@ private:
 	// Consistency is validated with an ensure() in FUAFSystemOutputComponent prior to calling back via GenerateRenderData
 	virtual FInputData GetInputData() const = 0;
 
-	// Called back on a worker thread by FUAFSystemOutputComponent when an output is written, this may be one of many pose writes
+	// Called back on a worker thread by FUAFSystemOutputComponent when an output is written
 	virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext) = 0;
-
-	// Called back on a worker thread by FUAFSystemOutputComponent when an output was written and component is done executing (pose finalized).
-	virtual void SignalOutputFinalized(const UE::UAF::FModuleTaskContext& InContext) = 0;
 };
 
 }

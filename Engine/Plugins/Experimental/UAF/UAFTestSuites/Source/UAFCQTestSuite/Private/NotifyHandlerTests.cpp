@@ -351,7 +351,6 @@ namespace UE::UAF::Tests::NotifyHandler::Pipeline
 			return FInputData(SkeletalMesh, /*LOD=*/0);
 		}
 		virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& /*InContext*/) override {}
-		virtual void SignalOutputFinalized(const UE::UAF::FModuleTaskContext& /*InContext*/) override {}
 	};
 
 	// Loads the engine's stock SkeletalCube — has real LOD render data, so RefPose generation yields a
