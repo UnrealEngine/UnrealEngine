@@ -213,10 +213,8 @@ export interface PendingChange {
 	action: MergeAction
 	newCl: number
 
-	// Set once the backout-restore pass rewrote this CL to pre-stomp content, so
-	// a submit-retry doesn't re-run the rewrite against a changed depot head.
-	// See applyBackoutStompRestore in backout-restore.ts.
 	backoutRestoreApplied?: boolean
+	backoutRestoreFileCount?: number
 }
 
 export interface Failure {
