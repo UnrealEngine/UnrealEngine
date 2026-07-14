@@ -1455,14 +1455,42 @@ bool UE::SceneGraphEditorUtil::ResetEntity(TNotNull<verse::entity*> Entity, bool
 			return Property->HasAnyPropertyFlags(CPF_Edit);
 		};
 	
+	// Snapshot existing descendants before the reset so that we can properly identify and destroy
+	// any removed entities within the undo transaction.
+	TArray<TWeakObjectPtr<verse::entity>> DescendantsBeforeReset;
+	FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&DescendantsBeforeReset](TNotNull<verse::entity*> Descendant)
+	{
+		DescendantsBeforeReset.Add(Descendant);
+		return true;
+	});
+
 	bool bResult = OverrideOperations::ResetObjectTree(Entity, ObjectPredicate, PropertyPredicate);
+
 	if (bResult)
 	{
 		if (ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Entity))
 		{
-			LevelEntityActor->SyncEntityProxies(); // Removed descendants are not notified, so trigger the sync manually.
+			TSet<verse::entity*> OwnedAfterReset;
+			FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&OwnedAfterReset](TNotNull<verse::entity*> Descendant)
+			{
+				OwnedAfterReset.Add(Descendant);
+				return true;
+			});
+			// Destroy entities that the reset disconnected
+			for (const TWeakObjectPtr<verse::entity>& PotentiallyRemovedWeak : DescendantsBeforeReset)
+			{
+				// Need to check for validity because a parent may have already destroyed it
+				verse::entity* PotentiallyRemoved = PotentiallyRemovedWeak.Get();
+				if (PotentiallyRemoved && !OwnedAfterReset.Contains(PotentiallyRemoved))
+				{
+					LevelEntityActor->DestroyEntity(PotentiallyRemoved);
+				}
+			}
+
+			// Reconcile proxy actors for the surviving/restored entities.
+			LevelEntityActor->SyncEntityProxies(); 
 		}
-		
+
 		// Currently, we have to force a full refresh because of an issue in the outliner that happens when saving changes. See UE-193877.
 		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 		if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetLevelEditorInstance().Pin())
