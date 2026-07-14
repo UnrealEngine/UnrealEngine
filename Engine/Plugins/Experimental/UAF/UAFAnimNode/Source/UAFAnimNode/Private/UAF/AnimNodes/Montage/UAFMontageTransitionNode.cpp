@@ -124,10 +124,9 @@ namespace UE::UAF
 		if (BlendDataPtr)
 		{
 			const FMontageBlendData& BlendData = *BlendDataPtr;
+			MontageWeight = BlendData.NormalizedMontageWeight;
+			bIsMontageBlendingOut = BlendData.bIsBlendingOut;
 			UpdateBlendOp(BlendData);
-			UAF_TRACE_ANIMNODE_VALUE(Context, this, "MontageWeight", BlendData.MontageWeight);
-			UAF_TRACE_ANIMNODE_VALUE(Context, this, "IsBlendingOut", BlendData.bIsBlendingOut);
-			
 			// If actively blending, check if we are now done
 			if (TransitionState == EUAFMontageTransitionState::BlendActive)
 			{
@@ -147,8 +146,12 @@ namespace UE::UAF
 		{
 			ResetBlendOp();
 			CompleteToSource();
-			UAF_TRACE_ANIMNODE_VALUE(Context, this, "MontageWeight", 0.0f);
+			MontageWeight = 0.0f;
+			bIsMontageBlendingOut = false;
 		}
+		
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "NormalizedMontageWeight", MontageWeight);
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "IsBlendingOut", bIsMontageBlendingOut);
 	}
 	
 	void FUAFMontageTransitionNodeBase::CompleteToTarget()
@@ -165,12 +168,12 @@ namespace UE::UAF
 
 	bool FUAFMontageTransitionNodeBase::CanCompleteTransitionToTarget(const FMontageBlendData& BlendData) const
 	{
-		return BlendData.MontageWeight >= 1.0f - ZERO_ANIMWEIGHT_THRESH && !BlendData.bIsBlendingOut;
+		return BlendData.NormalizedMontageWeight >= 1.0f - ZERO_ANIMWEIGHT_THRESH && !BlendData.bIsBlendingOut;
 	}
 
 	bool FUAFMontageTransitionNodeBase::CanCompleteTransitionToSource(const FMontageBlendData& BlendData) const
 	{
-		return BlendData.MontageWeight <= ZERO_ANIMWEIGHT_THRESH && BlendData.bIsBlendingOut;
+		return BlendData.NormalizedMontageWeight <= ZERO_ANIMWEIGHT_THRESH && BlendData.bIsBlendingOut;
 	}
 
 	void FUAFMontageTransitionNodeBase::NotifyParentComplete() const
@@ -204,6 +207,32 @@ namespace UE::UAF
 		}
 
 		return FUAFTimedTransitionNode::GetInterface(Id, VisitorStack);
+	}
+
+	float FUAFMontageTransitionNodeBase::GetChildBlendWeight(int32 ChildIndex) const
+	{
+		if (ChildIndex == SourceChildIndex)
+		{
+			return 1.0f - MontageWeight;
+		}
+		
+		return MontageWeight;
+	}
+
+	bool FUAFMontageTransitionNodeBase::GetChildIsBlendingOut(int32 ChildIndex) const
+	{
+		if (TransitionState == EUAFMontageTransitionState::BlendActive)
+		{
+			if (ChildIndex == SourceChildIndex)
+			{
+				// if the montage is blending out, the source can't be blending out. 
+				return !bIsMontageBlendingOut;
+			}
+			
+			return bIsMontageBlendingOut;
+		}
+		
+		return false;
 	}
 
 	EUAFMontageTransitionState FUAFMontageTransitionNodeBase::GetMontageTransitionState() const
