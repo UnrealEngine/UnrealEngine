@@ -140,3 +140,9 @@ assert:
     spawn:
         Foo(C)
 }
+
+# Test Array.Last Extensions
+assert{array{ 0, 1, 2, 3, 4, 5 }.Last[] = 5}
+assert{array{ 0, 1, 2, 3, 4, 5 }.Last[5] = 0}
+assert{not array{0}.Last[-1]}
+assert{not array{}.Last[]}

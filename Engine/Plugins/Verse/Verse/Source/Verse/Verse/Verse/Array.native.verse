@@ -111,6 +111,18 @@ Concatenate<public>(Arrays:[][]t where t:type)<computes>:[]t=
     Results := for(Index->Element : Input; Element=ElementToFind) do Index
     Results[0]
 
+@available{MinUploadedAtFNVersion := 4400}
+@doc("Returns the last element in `Input` if one exists.\n{
+     }Fails if `Input.Length = 0`.")
+(Input:[]t where t:type).Last<public>()<computes><decides>:t=
+    Input[Input.Length-1]
+
+@available{MinUploadedAtFNVersion := 4400}
+@doc("Returns the element at the position `OffsetFromLast` before the last element of `Input`.\n{
+     }Fails if Input.Length <= OffsetFromLast, or if OffsetFromLast is negative.")
+(Input:[]t where t:type).Last<public>(OffsetFromLast : int)<computes><decides>:t=
+    Input[Input.Length-OffsetFromLast-1]
+
 <#>
     For future implementation:
     Replace<public>(Input:[]t, StartIndex:int, StopIndex:int, ElementsToReplaceWith:[]t where t:type)<computes><decides>:[]t
