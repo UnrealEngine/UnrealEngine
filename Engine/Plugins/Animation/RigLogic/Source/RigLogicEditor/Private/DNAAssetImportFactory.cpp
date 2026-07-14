@@ -203,11 +203,10 @@ namespace UE::RigLogicEditor::Private
 		return bConfirmed;
 	}
 
-	/** Build a DNAConfig in the same shape as AutoDetectDNAConfig's legacy branch. */
-	static FDNAConfig BuildLegacyCompatibleDNAConfig()
+	static FDNAConfig BuildMetaHumanAssemblyCompatibleDNAConfig()
 	{
 		FDNAConfig DNAConfig = GetDefault<UDNAImportSettings>()->DefaultDNAConfig;
-		const FDNAConfig LegacyConfig = FDNAConfig::Legacy();
+		const FDNAConfig LegacyConfig = FDNAConfig::Source();
 		DNAConfig.CoordinateSystem = LegacyConfig.CoordinateSystem;
 		DNAConfig.RotationSign = LegacyConfig.RotationSign;
 		DNAConfig.RotationSequence = LegacyConfig.RotationSequence;
@@ -302,6 +301,14 @@ EReimportResult::Type UDNAAssetImportFactory::Reimport(UObject* Obj)
 
 	if (Result)
 	{
+		const FDNAConfig LegacyConfig = FDNAConfig::Legacy();
+		if (DNAAsset->DNAConfig.CoordinateSystem == LegacyConfig.CoordinateSystem &&
+			DNAAsset->DNAConfig.RotationSign == LegacyConfig.RotationSign &&
+			DNAAsset->DNAConfig.RotationSequence == LegacyConfig.RotationSequence &&
+			DNAAsset->DNAConfig.FaceWindingOrder == LegacyConfig.FaceWindingOrder)
+		{
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
+		}
 		DNAAsset->MarkPackageDirty();
 		return EReimportResult::Succeeded;
 	}
@@ -319,16 +326,16 @@ UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 		bDNAConfigResolved = true;
 	}
 
+	using namespace UE::RigLogicEditor::Private;
 	// Interactive imports (e.g. drag-and-drop into the Content Browser) get a small prompt
 	// asking which coordinate system to use. Automated/scripted imports skip the prompt and
 	// fall through to AutoDetectDNAConfig exactly as before.
+	EDNAImportCoordinateSystemChoice Choice = EDNAImportCoordinateSystemChoice::Default;
 	if (!bDNAConfigResolved && !IsAutomatedImport())
 	{
-		using namespace UE::RigLogicEditor::Private;
-
 		// Pre-select the MetaHuman option if the source file's coordinate system already
 		// matches Legacy, otherwise default to the Unreal Engine option.
-		EDNAImportCoordinateSystemChoice Choice = DoesDNAFileMatchLegacyCoordinateSystem(Filename)
+		Choice = DoesDNAFileMatchLegacyCoordinateSystem(Filename)
 			? EDNAImportCoordinateSystemChoice::MetaHumanAssemblyCompatible
 			: EDNAImportCoordinateSystemChoice::Default;
 
@@ -343,7 +350,7 @@ UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 		switch (Choice)
 		{
 		case EDNAImportCoordinateSystemChoice::MetaHumanAssemblyCompatible:
-			DNAConfig = BuildLegacyCompatibleDNAConfig();
+			DNAConfig = BuildMetaHumanAssemblyCompatibleDNAConfig();
 			break;
 		case EDNAImportCoordinateSystemChoice::Default:
 		default:
@@ -374,6 +381,10 @@ UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 				
 		DNAAsset->AssetImportData->UpdateFilenameOnly(Filename);
 
+		if (Choice == EDNAImportCoordinateSystemChoice::MetaHumanAssemblyCompatible)
+		{
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
+		}
 		
 		FNotificationInfo Info(LOCTEXT("DNA_ImportSuccessMessage", "DNA file successfully imported!"));
 		Info.ExpireDuration = 3.0f;
