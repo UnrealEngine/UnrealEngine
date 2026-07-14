@@ -53,6 +53,8 @@ public:
 
 		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
+		void PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
+
 	private:
 		void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
 
@@ -240,8 +242,11 @@ private:
 	void PerformSkinning(
 		FSkinningSceneParameters& Parameters,
 		FRDGBuilder& GraphBuilder,
-		const FGameTime& CurrentTime
+		const FGameTime& CurrentTime,
+		ESkinningProviderPhase Phase
 	);
+
+	bool HasProvidersForPhase(ESkinningProviderPhase Phase);
 
 	void ResolveAttachments(FRDGBuilder& GraphBuilder);
 

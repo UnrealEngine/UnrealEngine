@@ -443,7 +443,13 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	}
 }
 
-void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime)
+bool FSkinningSceneExtension::HasProvidersForPhase(ESkinningProviderPhase Phase)
+{
+	const FSkinningTransformProvider* TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>();
+	return TransformProvider != nullptr && TransformProvider->HasProviders(Phase);
+}
+
+void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime, ESkinningProviderPhase Phase)
 {
 	FRDGScatterUploadBuilder& ScatterUploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
 
@@ -453,7 +459,10 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 		// technically be part of the updater but a command list task is expensive, so it's batched together with other skinning work.
 		if (!VertexFactoryUpdateList.IsEmpty() || bVertexFactoryFullUpload)
 		{
-			ScatterUploadBuilder.AddFunction([this, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
+			const bool bFullUpload = bVertexFactoryFullUpload;
+			bVertexFactoryFullUpload = false;
+
+			ScatterUploadBuilder.AddFunction([this, bFullUpload, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
 			{
 				const auto UpdateVertexFactory = [&](FHeaderData& Data)
 				{
@@ -461,7 +470,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 					Data.bVertexFactoryDirty = false;
 				};
 
-				if (bVertexFactoryFullUpload)
+				if (bFullUpload)
 				{
 					for (FHeaderData& Data : HeaderDatas)
 					{
@@ -475,9 +484,9 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 						UpdateVertexFactory(HeaderDatas[HeaderDataIndex]);
 					}
 				}
-
-				bVertexFactoryFullUpload = false;
 			});
+
+			VertexFactoryUpdateList.Reset();
 		}
 
 		RDG_EVENT_SCOPE(GraphBuilder, "ScatterUpload");
@@ -496,8 +505,15 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			return;
 		}
 
-		const TArray<FGuid> SkeletonProviderIds = TransformProvider->GetSkeletonProviderIds();
-		const TArray<FGuid> PrimitiveProviderIds = TransformProvider->GetPrimitiveProviderIds();
+		// Nothing to broadcast for this phase (e.g. Renderer phase when no dynamic-wind provider is registered).
+		// The ON_SCOPE_EXIT above still runs any pending vertex-factory header update for the SceneUpdate phase.
+		if (!TransformProvider->HasProviders(Phase))
+		{
+			return;
+		}
+
+		const TArray<FGuid> SkeletonProviderIds = TransformProvider->GetSkeletonProviderIds(Phase);
+		const TArray<FGuid> PrimitiveProviderIds = TransformProvider->GetPrimitiveProviderIds(Phase);
 
 		checkf((SkeletonProviderIds.Num() + PrimitiveProviderIds.Num()) < 256, TEXT("The number of provider ids exceeds storage capacity for PrimitivesToRangeIndex."));
 
@@ -542,6 +558,12 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			{
 				const FHeaderData& Header = BatchEntry.HeaderData;
 				const FGuid ProviderId = BatchEntry.HeaderData.ProviderId;
+
+				if (!SkeletonProviderIds.Contains(ProviderId))
+				{
+					continue;
+				}
+
 				for (FSkinningTransformProvider::FProviderRange& Range : SkeletonRanges)
 				{
 					if (ProviderId == Range.Id)
@@ -581,6 +603,12 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			for (auto& [HeaderDataCacheKey, BatchEntry] : BatchHeaderDatas)
 			{
 				const FGuid ProviderId = BatchEntry.HeaderData.ProviderId;
+
+				if (!SkeletonProviderIds.Contains(ProviderId))
+				{
+					continue;
+				}
+
 				BatchEntry.HeaderData.DirtyBoneTransforms = EDirtyBoneTransforms::None;
 
 				for (FSkinningTransformProvider::FProviderRange& Range : SkeletonRanges)
@@ -647,6 +675,11 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				int32 RangeIndex = 0;
 
 				if (!EnumHasAnyFlags(Header.DirtyBoneTransforms, EDirtyBoneTransforms::All))
+				{
+					continue;
+				}
+
+				if (!PrimitiveProviderIds.Contains(Header.ProviderId))
 				{
 					continue;
 				}
@@ -2102,6 +2135,20 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 	}
 }
 
+void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
+{
+	if (!SceneData->IsEnabled() || CurrentTime == nullptr)
+	{
+		return;
+	}
+
+	FSkinningSceneParameters Parameters;
+	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, /*bUpdateStats*/false);
+
+	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
+	SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime, ESkinningProviderPhase::SceneUpdate);
+}
+
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
 {
 	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FRenderer_UpdateSceneUniformBuffer, FColor::Silver);
@@ -2111,8 +2158,11 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	const bool bUpdateStats = false;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, bUpdateStats);
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Skinning"); // moved up from PerformSkinning to also cover ResolveAttachments
-		SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time);
+		RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
+		if (SceneData->HasProvidersForPhase(ESkinningProviderPhase::Renderer))
+		{
+			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, ESkinningProviderPhase::Renderer);
+		}
 		SceneData->ResolveAttachments(GraphBuilder);
 	}
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);

@@ -30,6 +30,16 @@ enum class EDirtyBoneTransforms : uint8
 };
 ENUM_CLASS_FLAGS(EDirtyBoneTransforms);
 
+enum class ESkinningProviderPhase : uint8
+{
+	// Runs early, during FScene::Update (FUpdater::PostGPUSceneUpdate). Default for all providers.
+	SceneUpdate,
+
+	// Runs later, in the renderer (FRenderer::UpdateSceneUniformBuffer), after visibility is known.
+	// For providers that depend on per-view visibility/culling state.
+	Renderer
+};
+
 class FSkinningSceneExtensionProxy;
 class FRDGScatterUploadBuilder;
 
@@ -108,7 +118,7 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches);
+	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate);
 	RENDERER_API void UnregisterProvider(const FProviderId& Id);
 
 	void Broadcast(const TConstArrayView<FProviderRange> Ranges, FProviderContext& Context);
@@ -129,13 +139,13 @@ public:
 		return Ids;
 	}
 
-	inline TArray<FProviderId> GetPrimitiveProviderIds() const
+	inline TArray<FProviderId> GetPrimitiveProviderIds(ESkinningProviderPhase Phase) const
 	{
 		TArray<FProviderId> Ids;
 		Ids.Reserve(Providers.Num());
 		for (const FTransformProvider& Provider : Providers)
 		{
-			if (!Provider.bUsesSkeletonBatches)
+			if (!Provider.bUsesSkeletonBatches && Provider.Phase == Phase)
 			{
 				Ids.Add(Provider.Id);
 			}
@@ -143,18 +153,30 @@ public:
 		return Ids;
 	}
 
-	inline TArray<FProviderId> GetSkeletonProviderIds() const
+	inline TArray<FProviderId> GetSkeletonProviderIds(ESkinningProviderPhase Phase) const
 	{
 		TArray<FProviderId> Ids;
 		Ids.Reserve(Providers.Num());
 		for (const FTransformProvider& Provider : Providers)
 		{
-			if (Provider.bUsesSkeletonBatches)
+			if (Provider.bUsesSkeletonBatches && Provider.Phase == Phase)
 			{
 				Ids.Add(Provider.Id);
 			}
 		}
 		return Ids;
+	}
+
+	inline bool HasProviders(ESkinningProviderPhase Phase) const
+	{
+		for (const FTransformProvider& Provider : Providers)
+		{
+			if (Provider.Phase == Phase)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 private:
@@ -163,6 +185,7 @@ private:
 		FProviderId Id;
 		FOnProvideTransforms Delegate;
 		uint8 bUsesSkeletonBatches : 1 = false;
+		ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate;
 	};
 
 	TArray<FTransformProvider> Providers;
