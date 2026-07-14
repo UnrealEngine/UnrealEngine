@@ -54,7 +54,7 @@ function isStompableNonBinary(filename: string) {
 }
 
 
-type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean }
+type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean, syntaxError?: boolean }
 
 // One record from `p4 -ztag -Mj filelog` (one file per record). All values are
 // strings in JSON output; some keys are dynamic (`rev0`, `change0`, `file0`,
@@ -660,14 +660,27 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// EdgeMergeResults.addIntegrationResult). So any error that does appear here
 		// is genuinely one that only this fallback can surface.
 		if (mergeResult.errors.length > 0 && change.isUserRequest) {
-			await this.sendErrorNotificationToUser(
-				fromQueue.who,
-				fromQueue.cl,
-				`Reconsider Request Failed -- No Matching Targets`,
-				`While processing manually queued change ${fromQueue.cl} on ${this.fullName}: no targets were found to integrate to.\n\n` +
-				`If you specified a #robomerge directive without a bot qualifier, try qualifying it explicitly: ` +
-				`#robomerge[${this.graphBotName}] <target>`
-			)
+			if (mergeResult.syntaxError) {
+				// handleSyntaxError already DM'd the owner the actual syntax errors. Don't
+				// follow it with a misleading "no targets found" message — the targets were
+				// dropped because the description didn't parse, not because none matched.
+				await this.sendErrorNotificationToUser(
+					fromQueue.who,
+					fromQueue.cl,
+					`Reconsider Request Failed -- Syntax Error`,
+					`Reconsider of change ${fromQueue.cl} on ${this.fullName} failed: the changelist description contains RoboMerge syntax errors (see the syntax error message above for details).`
+				)
+			}
+			else {
+				await this.sendErrorNotificationToUser(
+					fromQueue.who,
+					fromQueue.cl,
+					`Reconsider Request Failed -- No Matching Targets`,
+					`While processing manually queued change ${fromQueue.cl} on ${this.fullName}: no targets were found to integrate to.\n\n` +
+					`If you specified a #robomerge directive without a bot qualifier, try qualifying it explicitly: ` +
+					`#robomerge[${this.graphBotName}] <target>`
+				)
+			}
 		}
 		return
 	}
@@ -2067,6 +2080,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (!result.info) {
 			const emResult = new EdgeMergeResults()
 			emResult.errors = result.errors
+			emResult.syntaxError = result.syntaxError === true
 			return emResult
 		}
 
@@ -2244,7 +2258,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (info.errors) {
 			this.nodeBotLogger.debug(`Errors during createChangeInfo():\n${info.errors.join('\n')}`)
 			this.handleSyntaxError(change.desc!, info)
-			return { errors: info.errors }
+			return { errors: info.errors, syntaxError: true }
 		}
 
 		// Reparsed cleanly — if there was a prior syntax-error blockage for this source CL,
