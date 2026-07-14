@@ -422,12 +422,9 @@ void UChaosClothComponent::OnPreEndOfFrameSync()
 
 bool UChaosClothComponent::ShouldUseEndTickWait() const
 {
-	// Not cached as a function-local static: FindConsoleVariable can return null if it runs before the engine CVar registers (different module init order), and a static would lock that null in. Defaults to true so the end-tick path stays active when the CVar can't be located.
-	if (const IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics.UseEndTickWait")))
-	{
-		return CVar->GetBool();
-	}
-	return true;
+	// Defaults to true (the CVar default) when the CVar can't be located
+	static IConsoleVariable* const CVarClothPhysicsUseEndTickWait = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics.UseEndTickWait"));
+	return !CVarClothPhysicsUseEndTickWait || CVarClothPhysicsUseEndTickWait->GetBool();
 }
 
 void FChaosClothComponentEndTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
