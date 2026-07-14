@@ -306,6 +306,10 @@ TSharedPtr<FDNAIndexMapping> UDNA::GetDNAIndexMapping(const USkeleton* Skeleton,
 		// and the follow-up Convert/Initialize. Falls back to UDNA::DNAReader when the context
 		// isn't built yet (e.g. before the first Initialize).
 		const IDNAReader* ReaderForMapping = RuntimeReaderSnapshot.IsValid() ? RuntimeReaderSnapshot.Get() : DNAReader.Get();
+		if (ReaderForMapping == nullptr)
+		{
+			return nullptr;
+		}
 
 		DNAIndexMapping = MakeShared<FDNAIndexMapping>();
 		DNAIndexMapping->Init(ReaderForMapping, Skeleton, SkeletalMesh);
