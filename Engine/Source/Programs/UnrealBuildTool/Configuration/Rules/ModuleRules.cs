@@ -1676,6 +1676,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void SetupVerse()
 		{
+			FPSemantics = FPSemanticsMode.Precise;
 			bAllowUETypesInNamespaces = true;
 			if (Target.bUseVerseVM)
 			{
