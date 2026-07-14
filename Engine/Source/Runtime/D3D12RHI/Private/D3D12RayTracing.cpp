@@ -3473,7 +3473,7 @@ static bool AnySegmentUsesOpacityMicromaps(const FRayTracingGeometryInitializer&
 	{
 		for (const FRHIRayTracingGeometryOpacityMicromapLink& OmmLink : Initializer.SegmentsOpacityMicromaps)
 		{
-			if (OmmLink.MicromapArray != nullptr)
+			if (OmmLink.MicromapArray.IsValid() || OmmLink.IndexBuffer.IsValid())
 			{
 				return true;
 			}
@@ -3631,6 +3631,17 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 
 #if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
+static DXGI_FORMAT TranslateOpacityMicromapIndexFormat(ERHIOpacityMicromapIndexFormat IndexFormat)
+{
+	switch (IndexFormat)
+	{
+	case ERHIOpacityMicromapIndexFormat::Uint8:  return DXGI_FORMAT_R8_UINT;
+	case ERHIOpacityMicromapIndexFormat::Uint16: return DXGI_FORMAT_R16_UINT;
+	case ERHIOpacityMicromapIndexFormat::Uint32: return DXGI_FORMAT_R32_UINT;
+	default: checkNoEntry(); return DXGI_FORMAT_UNKNOWN;
+	}
+}
+
 static void TranslateRayTracingGeometryDescsOmm(
 	const FRayTracingGeometryInitializer& Initializer,
 	TArrayView<D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC> TriangleDescs,
@@ -3643,7 +3654,7 @@ static void TranslateRayTracingGeometryDescsOmm(
 
 		const FRHIRayTracingGeometryOpacityMicromapLink* OmmLink = Initializer.GetSegmentOpacityMicromap(Index);
 
-		if (GeometryDesc.Type == D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES && OmmLink && OmmLink->MicromapArray != nullptr)
+		if (GeometryDesc.Type == D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES && OmmLink && (OmmLink->MicromapArray.IsValid() || OmmLink->IndexBuffer.IsValid()))
 		{
 			// Since GeometryDesc.Triangles and GeometryDesc.OmmTriangles are in the same union their storage is aliased, 
 			// so we need to copy GeometryDesc.Triangles before writing to GeometryDesc.OmmTriangles below.
@@ -3658,16 +3669,15 @@ static void TranslateRayTracingGeometryDescsOmm(
 			if (OmmLink->IndexBuffer.IsValid())
 			{
 				OMMLinkageDesc.OpacityMicromapIndexBuffer.StartAddress = DummyAddress;
+				OMMLinkageDesc.OpacityMicromapIndexBuffer.StrideInBytes = GetOpacityMicromapIndexFormatStride(OmmLink->IndexFormat);
+				OMMLinkageDesc.OpacityMicromapIndexFormat = TranslateOpacityMicromapIndexFormat(OmmLink->IndexFormat);
 			}
 
 			if (OmmLink->MicromapArray.IsValid())
 			{
 				OMMLinkageDesc.OpacityMicromapArray = DummyAddress;
-				OMMLinkageDesc.OpacityMicromapBaseLocation = 0x0;
+				OMMLinkageDesc.OpacityMicromapBaseLocation = OmmLink->BaseLocation;
 			}
-
-			OMMLinkageDesc.OpacityMicromapIndexBuffer.StrideInBytes = sizeof(uint32);
-			OMMLinkageDesc.OpacityMicromapIndexFormat = DXGI_FORMAT_R32_UINT;
 
 			GeometryDesc.OmmTriangles.pOmmLinkage = &OMMLinkageDesc;
 			GeometryDesc.OmmTriangles.pTriangles = &TriangleDescs[Index];
@@ -4992,8 +5002,11 @@ void FD3D12RayTracingGeometry::CreateLocalGeometryDescOmm(
 
 			if (OmmLink->IndexBuffer.IsValid())
 			{
+				checkf(OmmLink->IndexBufferOffset % GetOpacityMicromapIndexFormatStride(OmmLink->IndexFormat) == 0,
+					TEXT("OMM IndexBufferOffset %u not aligned to stride %u"), OmmLink->IndexBufferOffset, GetOpacityMicromapIndexFormatStride(OmmLink->IndexFormat));
+
 				FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(OmmLink->IndexBuffer.GetReference(), GPUIndex);
-				OmmLinkageDesc.OpacityMicromapIndexBuffer.StartAddress = IndexBuffer->ResourceLocation.GetGPUVirtualAddress(); // TODO: + index buffer offset
+				OmmLinkageDesc.OpacityMicromapIndexBuffer.StartAddress = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + OmmLink->IndexBufferOffset;
 			}
 
 			GeometryDesc.OmmTriangles.pTriangles = &TriangleDescs[SegmentIndex];

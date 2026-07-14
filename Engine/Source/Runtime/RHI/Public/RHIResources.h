@@ -3523,16 +3523,46 @@ struct FRHIOpacityMicromapArraySize
 	uint64 BuildScratchSize = 0;
 };
 
+// Element format of the opacity-micromap link index buffer.
+// Special (predefined) indices such as "fully opaque" / "fully transparent" are also encoded in this format.
+enum class ERHIOpacityMicromapIndexFormat : uint8
+{
+	Uint8,
+	Uint16,
+	Uint32,
+};
+
+inline uint32 GetOpacityMicromapIndexFormatStride(ERHIOpacityMicromapIndexFormat IndexFormat)
+{
+	switch (IndexFormat)
+	{
+	case ERHIOpacityMicromapIndexFormat::Uint8:  return 1;
+	case ERHIOpacityMicromapIndexFormat::Uint16: return 2;
+	case ERHIOpacityMicromapIndexFormat::Uint32: return 4;
+	default: checkNoEntry(); return UINT32_MAX;
+	}
+}
+
 // Per-segment link from a ray tracing geometry to a shared micromap array resource.
 // The micromap array data itself is owned by the FRHIOpacityMicromapArray and the geometry only references it
 // (plus its own per-segment IndexBuffer mapping triangles to micromap array entries).
 struct FRHIRayTracingGeometryOpacityMicromapLink
 {
 	// Shared micromap array referenced by this segment. Kept alive by the owning geometry.
+	// May be null for an "index-only" link that uses only special (predefined) micromap indices.
 	FOpacityMicromapArrayRHIRef MicromapArray = nullptr;
 
-	// Per-segment buffer mapping each triangle to an entry in the micromap array.
+	// Per-segment buffer mapping each triangle to an entry in the micromap array (or to a special index).
 	FBufferRHIRef IndexBuffer = nullptr;
+
+	// Byte offset from the start of IndexBuffer to the first index used by this segment.
+	uint32 IndexBufferOffset = 0;
+
+	// Element format of IndexBuffer.
+	ERHIOpacityMicromapIndexFormat IndexFormat = ERHIOpacityMicromapIndexFormat::Uint32;
+
+	// First micromap-array entry that this segment's indices are relative to.
+	uint32 BaseLocation = 0;
 };
 
 struct FRayTracingGeometrySegment
