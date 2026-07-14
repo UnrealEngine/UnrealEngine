@@ -63,12 +63,15 @@ private:
 	FReply AddNew();
 
 	bool CanAddPlatformSpecificNew() const;
+	FText GetAddPlatformSpecificButtonTooltip() const;
 	FReply AddPlatformSpecificNew();
 
 	bool CanReplace() const;
+	FText GetReplaceButtonTooltip() const;
 	FReply Replace();
 
 	bool CanAddAsAlternative() const;
+	FText GetAddAsAlternativeButtonTooltip() const;
 	FReply AddAlternative();
 
 	FReply Remove();

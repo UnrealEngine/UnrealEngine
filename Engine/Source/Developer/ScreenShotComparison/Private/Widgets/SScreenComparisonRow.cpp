@@ -279,6 +279,7 @@ TSharedRef<SWidget> SScreenComparisonRow::GenerateWidgetForColumn(const FName& C
 						SNew(SButton)
 						.IsEnabled(this, &SScreenComparisonRow::CanAddPlatformSpecificNew)
 						.Text(LOCTEXT("AddPlatformSpecificNew", "Add Platform-Specific New"))
+						.ToolTipText(this, &SScreenComparisonRow::GetAddPlatformSpecificButtonTooltip)
 						.OnClicked(this, &SScreenComparisonRow::AddPlatformSpecificNew)
 					]
 				];
@@ -306,6 +307,7 @@ TSharedRef<SWidget> SScreenComparisonRow::GenerateWidgetForColumn(const FName& C
 						SNew(SButton)
 						.IsEnabled(this, &SScreenComparisonRow::CanReplace)
 						.Text(LOCTEXT("Replace", "Replace"))
+						.ToolTipText(this, &SScreenComparisonRow::GetReplaceButtonTooltip)
 						.OnClicked(this, &SScreenComparisonRow::Replace)
 					]
 
@@ -316,6 +318,7 @@ TSharedRef<SWidget> SScreenComparisonRow::GenerateWidgetForColumn(const FName& C
 						SNew(SButton)
 						.IsEnabled(this, &SScreenComparisonRow::CanAddAsAlternative)
 						.Text(LOCTEXT("AddAlternative", "Add As Alternative"))
+						.ToolTipText(this, &SScreenComparisonRow::GetAddAsAlternativeButtonTooltip)
 						.OnClicked(this, &SScreenComparisonRow::AddAlternative)
 					]
 
@@ -537,6 +540,22 @@ bool SScreenComparisonRow::CanAddPlatformSpecificNew() const
 	return CanUseSourceControl() && IsComparingAgainstPlatformFallback();
 }
 
+FText SScreenComparisonRow::GetAddPlatformSpecificButtonTooltip() const
+{
+	if (!CanUseSourceControl())
+	{
+		return LOCTEXT("AddPlatformSpecificToolTip_SourceControlDisabled", "Cannot add platform-specific ground truth image. Please connect to revision control.");
+	}
+
+	// We're only supposed to see this button if the platform is using a fallback (i.e. has no platform-specific ground truth yet) 
+	if (!IsComparingAgainstPlatformFallback())
+	{
+		return FText::GetEmpty();
+	}
+
+	return LOCTEXT("AddPlatformSpecificToolTip", "Add the newly rendered image as the current ground truth image specifically for this platform.");
+}
+
 FReply SScreenComparisonRow::AddPlatformSpecificNew()
 {
 	Model->AddNew();
@@ -547,6 +566,22 @@ FReply SScreenComparisonRow::AddPlatformSpecificNew()
 bool SScreenComparisonRow::CanReplace() const
 {
 	return CanUseSourceControl() && !IsComparingAgainstPlatformFallback();
+}
+
+FText SScreenComparisonRow::GetReplaceButtonTooltip() const
+{
+	if (!CanUseSourceControl())
+	{
+		return LOCTEXT("ReplaceToolTip_SourceControlDisabled", "Cannot replace the ground truth image. Please connect to revision control.");
+	}
+
+	// We're not supposed to see this button at all for the fallback platform :
+	if (IsComparingAgainstPlatformFallback())
+	{
+		return FText::GetEmpty();
+	}
+
+	return LOCTEXT("ReplaceToolTip", "Replace the current ground truth image by the newly rendered image.");
 }
 
 FReply SScreenComparisonRow::Replace()
@@ -562,6 +597,33 @@ bool SScreenComparisonRow::CanAddAsAlternative() const
 		&& !Comparison.AreSimilar()
 		&& (Comparison.IncomingFilePath != Comparison.ApprovedFilePath) 
 		&& !IsComparingAgainstPlatformFallback();
+}
+
+FText SScreenComparisonRow::GetAddAsAlternativeButtonTooltip() const
+{
+	if (!CanUseSourceControl())
+	{
+		return LOCTEXT("AddAsAlternative_SourceControlDisabled", "Cannot add alternative ground truth image. Please connect to revision control.");
+	}
+
+	const FImageComparisonResult& Comparison = Model->Report.GetComparisonResult();
+	if (Comparison.AreSimilar())
+	{
+		return LOCTEXT("AddAsAlternative_Similar", "The rendered image is similar to the ground truth image.");
+	}
+
+	if (Comparison.IncomingFilePath == Comparison.ApprovedFilePath)
+	{
+		return LOCTEXT("AddAsAlternative_IsApproved", "The current platform is already an alternative platform.");
+	}
+
+	// We're not supposed to see this button at all for the fallback platform :
+	if (IsComparingAgainstPlatformFallback())
+	{
+		return FText::GetEmpty();
+	}
+
+	return LOCTEXT("AddAsAlternative", "Add an alternative ground truth image for the current platform.");
 }
 
 FReply SScreenComparisonRow::AddAlternative()
