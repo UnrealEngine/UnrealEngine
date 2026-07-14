@@ -533,7 +533,11 @@ void FPCGContext::LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMess
 	{
 		const FPCGStack* StackPtr = GetStack();
 		FPCGStack StackWithNode = StackPtr ? FPCGStack(*StackPtr) : FPCGStack();
-		StackWithNode.PushFrame(Node);
+		if (Node)
+		{
+			StackWithNode.PushFrame(Node);
+		}
+		
 		PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);
 	}
 }
@@ -544,7 +548,11 @@ bool FPCGContext::HasVisualLogs() const
 	{
 		const FPCGStack* StackPtr = GetStack();
 		FPCGStack StackWithNode = StackPtr ? FPCGStack(*StackPtr) : FPCGStack();
-		StackWithNode.PushFrame(Node);
+		if (Node)
+		{
+			StackWithNode.PushFrame(Node);
+		}
+		
 		return PCGEditorModule->GetNodeVisualLogs().HasLogs(StackWithNode);
 	}
 
