@@ -434,7 +434,21 @@ private:
 	 */
 	UE::Mass::FSparseElementsStorage* SparseElementsStorage = nullptr;
 
+	/**
+	 * Guards the structure of the Chunks array: resizing (which can reallocate) vs iterating over it.
+	 * Every resize site claims write access; readers claim it where practical - query-execution hot paths
+	 * iterate Chunks unguarded since per-chunk detector traffic there is a perf trade-off left unmade.
+	 */
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(ChunkIterationDetector);
+
+	/**
+	 * Guards the sparse-elements presence state: bSparseElementsBitSetDirty, CachedSparseElementsBitSet
+	 * and the per-chunk FChunkSparseElements presence bitsets. Separate from ChunkIterationDetector since
+	 * this state is mutated independently of the Chunks array's structure. Mind the coverage limits: presence
+	 * bitsets are claimed on the mutation side only (query filtering reads them unguarded, same trade-off
+	 * as above), and the per-entity element bitsets are not covered at all.
+	 */
+	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(SparseElementsCacheDetector);
 
 	mutable bool bSparseElementsBitSetDirty = false;
 
@@ -1019,6 +1033,8 @@ inline FMassArchetypeCompositionDescriptor FMassArchetypeData::GetCompositionDes
 template<typename TStruct>
 void FMassArchetypeData::SetFragmentsData(const FMassEntityHandle Entity, TConstArrayView<TStruct> FragmentSources)
 {
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+
 	FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(Entity);
 
 	for (const TStruct& Instance : FragmentSources)
@@ -1034,6 +1050,7 @@ void FMassArchetypeData::SetFragmentsData(const FMassEntityHandle Entity, TConst
 		}
 		else
 		{
+			UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 			bSparseElementsBitSetDirty = true;
 			UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElements(NumEntitiesPerChunk);
 			SparseElements.Add(EntityInChunkHandle, FragmentType);
@@ -1048,6 +1065,8 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 	check(FragmentSource.IsValid());
 	const UScriptStruct* FragmentType = FragmentSource.GetScriptStruct();
 	check(FragmentType);
+
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
 
 	if (UE::Mass::IsSparse(FragmentType) == false)
 	{
@@ -1078,6 +1097,7 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 	}
 	else
 	{
+		UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 		bSparseElementsBitSetDirty = true;
 		for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 		{
@@ -1107,7 +1127,7 @@ inline bool FMassArchetypeData::ContainsSparseElement(TNotNull<const UScriptStru
 inline const FMassElementBitSet& FMassArchetypeData::GetSparseElementsBitSet() const
 {
 	{
-		UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+		UE_MT_SCOPED_READ_ACCESS(SparseElementsCacheDetector);
 		if (bSparseElementsBitSetDirty == false)
 		{
 			return CachedSparseElementsBitSet;
@@ -1115,9 +1135,13 @@ inline const FMassElementBitSet& FMassArchetypeData::GetSparseElementsBitSet() c
 	}
 
 	// The rebuild mutates the cache members despite the accessor being const, so it requires exclusive
-	// access. A read scope would not do: read-read never conflicts, so two threads rebuilding
-	// concurrently would corrupt the cache without tripping the detector.
-	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+	// access to the sparse presence state. A read scope would not do: read-read never conflicts, so two
+	// threads rebuilding concurrently would corrupt the cache without tripping the detector. Iterating
+	// Chunks only reads the array's structure, hence the read scope on ChunkIterationDetector.
+	// Note that the returned reference escapes both scopes - a caller holding it across a concurrent
+	// rebuild is a race the detectors cannot see.
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
 
 	CachedSparseElementsBitSet.Reset();
 	for (const FMassArchetypeChunk& Chunk : Chunks)

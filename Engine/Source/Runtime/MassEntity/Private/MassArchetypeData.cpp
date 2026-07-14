@@ -411,6 +411,9 @@ FStructView FMassArchetypeData::AddSparseElementToEntity(FMassEntityHandle Entit
 {
 	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element"), *ElementType->GetName());
 
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+
 	FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(EntityHandle.Index);
 	UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElements(NumEntitiesPerChunk);
 
@@ -428,6 +431,9 @@ FStructView FMassArchetypeData::AddSparseElementToEntity(FMassEntityHandle Entit
 
 void FMassArchetypeData::RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+
 	FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(EntityHandle.Index);
 	UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElementsUnsafe();
 
@@ -444,6 +450,9 @@ void FMassArchetypeData::RemoveSparseElementFromEntity(FMassEntityHandle EntityH
 
 void FMassArchetypeData::RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, const FMassElementBitSet& SparseElementsBitSet)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+
 	FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(EntityHandle.Index);
 	UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElementsUnsafe();
 
@@ -559,6 +568,7 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 
 	if (Chunk.HasSparseElements())
 	{
+		UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
 		const FMassElementBitSet& ElementsBitSet = SparseElements.GetElementsForEntityUnsafe(IndexWithinChunk);
 		SparseElementsStorage->RemoveEntity(Entity, ElementsBitSet);
@@ -570,6 +580,8 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 
 void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+
 	++EntityOrderVersion;
 	++ArchetypeVersion;
 
@@ -637,6 +649,7 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 
 		if (Chunk.HasSparseElements())
 		{
+			UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 			for (int32 RelativeIndex = 0; RelativeIndex < RangeLength; ++RelativeIndex)
 			{
 				UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
@@ -664,9 +677,13 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 
 	// If the chunk itself is empty now, see if we can remove it entirely
 	// Note: This is only possible for trailing chunks, to avoid messing up the absolute indices in the entities map
-	while ((Chunks.Num() > 0) && (Chunks.Last().GetNumInstances() == 0))
 	{
-		Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
+		// scoped separately since BatchRemoveEntitiesInternal called above claims the non-reentrant detector itself
+		UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+		while ((Chunks.Num() > 0) && (Chunks.Last().GetNumInstances() == 0))
+		{
+			Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
+		}
 	}
 }
 
@@ -762,6 +779,9 @@ void FMassArchetypeData::SetSharedFragmentsData(const FMassEntityHandle Entity, 
 
 		if (OldChunk.HasSparseElements())
 		{
+			// even though the cumulative bitset remains valid (see below) the per-chunk presence bitsets do change,
+			// and a concurrent cache rebuild could observe them in a torn state, so we still claim write access
+			UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 			UE::Mass::FChunkSparseElements& OldSparseElements = OldChunk.GetSparseElementsUnsafe();
 			UE::Mass::FChunkSparseElements& NewSparseElements = NewChunk.GetSparseElements(NumEntitiesPerChunk);
 			// note that we don't have to update bSparseElementsBitSetDirty since we're moving elements
@@ -1113,6 +1133,7 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 
 			if (ChunkToEmpty->HasSparseElements())
 			{
+				UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 				UE::Mass::FChunkSparseElements& OldSparseElements = ChunkToEmpty->GetSparseElementsUnsafe();
 				UE::Mass::FChunkSparseElements& NewSparseElements = ChunkToFill->GetSparseElements(NumEntitiesPerChunk);
 				const bool bElementsPresentDirty = NewSparseElements.MoveElementsFrom(OldSparseElements, FromIndex, ToIndex, NumberOfEntitiesToMove);
@@ -1775,6 +1796,8 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 	checkfSlow(SharedFragmentValues.DoesMatchComposition(CompositionBitSet)
 		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"));
 
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+
 	int32 StartIndexWithinChunk = INDEX_NONE;
 	int32 AbsoluteStartIndex = 0;
 
@@ -1837,6 +1860,8 @@ void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, con
 		return;
 	}
 
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+
 	++EntityOrderVersion;
 	++ArchetypeVersion;
 
@@ -1856,6 +1881,7 @@ void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, con
 
 		if (Chunk.HasSparseElements())
 		{
+			UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 			UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
 			const bool bElementsPresentDirty = SparseElements.MoveElementsFrom(SparseElements, SwapStartIndex, StartIndexWithinChunk, NumberToMove);
 			bSparseElementsBitSetDirty |= bElementsPresentDirty;
@@ -1927,6 +1953,11 @@ void FMassArchetypeData::MoveFragmentsToAnotherArchetypeInternal(FMassArchetypeD
 	// move sparse elements
 	if (SourceChunk.HasSparseElements())
 	{
+		// presence state of both archetypes gets mutated; the callers guarantee TargetArchetype != this
+		// (so no double-acquire) - see the checks at the top of MoveEntityToAnotherArchetype and
+		// BatchMoveEntitiesToAnotherArchetype
+		UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+		UE_MT_SCOPED_WRITE_ACCESS(TargetArchetype.SparseElementsCacheDetector);
 		UE::Mass::FChunkSparseElements& SourceSparseElements = SourceChunk.GetSparseElements(NumEntitiesPerChunk);
 		// calling GetSparseElements to make sure FChunkSparseElements gets created with the right size (FChunkSparseElements)
 		UE::Mass::FChunkSparseElements& TargetElements = TargetChunk.GetSparseElements(TargetArchetype.NumEntitiesPerChunk);
@@ -1949,6 +1980,8 @@ FORCEINLINE void FMassArchetypeData::MoveFragmentsToNewLocationInternal(FMassArc
 
 void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> EntityCollection, const FMassGenericPayloadViewSlice& Payload)
 {
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+
 	int32 EntitiesHandled = 0;
 
 	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection)
@@ -1977,6 +2010,7 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 			}
 			else
 			{
+				UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
 				UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElements(NumEntitiesPerChunk);
 				bSparseElementsBitSetDirty |= SparseElements.BatchAdd(FragmentType, EntityRange.SubchunkStart, RangeLength);
 
@@ -1994,6 +2028,9 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType)
 {
 	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element type"), *ElementType->GetName());
+
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
 
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
 
@@ -2022,6 +2059,9 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 	checkf(Payload.GetScriptStruct() == ElementType, TEXT("%hs: payload struct (%s) does not match ElementType (%s)"), __FUNCTION__
 		, *GetNameSafe(Payload.GetScriptStruct()), *ElementType->GetName());
 
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+
 	int32 EntitiesHandled = 0;
 	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection.GetRanges())
 	{
@@ -2046,6 +2086,9 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 void FMassArchetypeData::BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType)
 {
 	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element type"), *ElementType->GetName());
+
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
 
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
 
