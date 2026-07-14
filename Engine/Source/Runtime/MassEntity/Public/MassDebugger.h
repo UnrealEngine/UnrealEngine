@@ -110,8 +110,51 @@ namespace UE::Mass::Debug
 		const FMassTagBitSet& RequiredAnyTags;
 		const FMassTagBitSet& RequiredNoneTags;
 		const FMassTagBitSet& RequiredOptionalTags;
-		const FMassExternalSubsystemBitSet& RequiredConstSubsystems;
-		const FMassExternalSubsystemBitSet& RequiredMutableSubsystems;
+		const FMassSystemBitSet& RequiredConstSystems;
+		const FMassSystemBitSet& RequiredMutableSystems;
+
+		//--- DEPRECATED aliases (kept one release for source back-compat; bound by the constructor below) ---
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(5.8, "Renamed to RequiredConstSystems.")
+		const FMassSystemBitSet& RequiredConstSubsystems;
+		UE_DEPRECATED(5.8, "Renamed to RequiredMutableSystems.")
+		const FMassSystemBitSet& RequiredMutableSubsystems;
+
+		// Defined inside the suppressed region so binding the deprecated alias members produces no deprecation
+		// warning. Callers (e.g. FMassDebugger::GetQueryRequirements) construct through this and never name a
+		// deprecated member, so the deprecation surface stays contained to this one place.
+		FQueryRequirementsView(
+			TConstArrayView<FMassFragmentRequirementDescription> InFragmentRequirements,
+			TConstArrayView<FMassFragmentRequirementDescription> InChunkRequirements,
+			TConstArrayView<FMassFragmentRequirementDescription> InConstSharedRequirements,
+			TConstArrayView<FMassFragmentRequirementDescription> InSharedRequirements,
+			const FMassTagBitSet& InRequiredAllTags,
+			const FMassTagBitSet& InRequiredAnyTags,
+			const FMassTagBitSet& InRequiredNoneTags,
+			const FMassTagBitSet& InRequiredOptionalTags,
+			const FMassSystemBitSet& InRequiredConstSystems,
+			const FMassSystemBitSet& InRequiredMutableSystems)
+			: FragmentRequirements(InFragmentRequirements)
+			, ChunkRequirements(InChunkRequirements)
+			, ConstSharedRequirements(InConstSharedRequirements)
+			, SharedRequirements(InSharedRequirements)
+			, RequiredAllTags(InRequiredAllTags)
+			, RequiredAnyTags(InRequiredAnyTags)
+			, RequiredNoneTags(InRequiredNoneTags)
+			, RequiredOptionalTags(InRequiredOptionalTags)
+			, RequiredConstSystems(InRequiredConstSystems)
+			, RequiredMutableSystems(InRequiredMutableSystems)
+			, RequiredConstSubsystems(InRequiredConstSystems)
+			, RequiredMutableSubsystems(InRequiredMutableSystems)
+		{
+		}
+
+		// Defaulted here (inside the suppressed region) so the member-wise copy/move of the deprecated alias
+		// members - needed when the view is returned by value - is generated here rather than implicitly at the
+		// call site, where it would surface a deprecation warning.
+		FQueryRequirementsView(const FQueryRequirementsView&) = default;
+		FQueryRequirementsView(FQueryRequirementsView&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	FString DebugGetFragmentAccessString(EMassFragmentAccess Access);

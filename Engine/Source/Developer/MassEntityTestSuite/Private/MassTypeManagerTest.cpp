@@ -31,7 +31,7 @@ namespace UE::Mass::Test
 	{
 		virtual bool InstantTest() override
 		{
-			const FSubsystemTypeTraits TestSubsystemTraits = FSubsystemTypeTraits::Make<UMassTestWorldSubsystem>();
+			const FSystemTypeTraits TestSubsystemTraits = FSystemTypeTraits::Make<UMassTestWorldSubsystem>();
 
 			AITEST_EQUAL("Subsystem bGameThreadOnly value", TestSubsystemTraits.bGameThreadOnly, TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::GameThreadOnly)
 			AITEST_EQUAL("Subsystem ThreadSafeWrite value", TestSubsystemTraits.bThreadSafeWrite, TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::ThreadSafeWrite)
@@ -214,9 +214,17 @@ namespace UE::Mass::Test
 			StaticHandle = FTypeManager::RegisterStaticType<UMassTestWorldSubsystem>();
 			BuiltInTypesDelegateHandle = FTypeManager::OnRegisterBuiltInTypes.AddLambda([](FTypeManager& TypeMgr)
 			{
-				FSubsystemTypeTraits OverriddenTraits;
-				OverriddenTraits.bGameThreadOnly = false;
-				OverriddenTraits.bThreadSafeWrite = true;
+				const FTypeInfo* TypeInfo = TypeMgr.GetTypeInfo(UMassTestWorldSubsystem::StaticClass());
+				const FSystemTypeTraits* DefaultTraits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+				if (DefaultTraits == nullptr)
+				{
+					// leave the registration untouched; InstantTest's assertions will report the failure
+					return;
+				}
+				FSystemTypeTraits OverriddenTraits = *DefaultTraits;
+				// change the default values
+				OverriddenTraits.bGameThreadOnly = !TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::GameThreadOnly;
+				OverriddenTraits.bThreadSafeWrite = !TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::ThreadSafeWrite;
 				TypeMgr.RegisterType(UMassTestWorldSubsystem::StaticClass(), MoveTemp(OverriddenTraits));
 			});
 			return true;
@@ -237,13 +245,15 @@ namespace UE::Mass::Test
 			const FTypeInfo* TypeInfo = TestManager->GetTypeManager().GetTypeInfo(TypeHandle);
 			AITEST_NOT_NULL("Type is registered", TypeInfo);
 
-			const FSubsystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+			const FSystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
 			AITEST_NOT_NULL("Has subsystem traits", Traits);
 			if (Traits)
 			{
 				// Delegate runs AFTER static drain, so the delegate's traits should win
-				AITEST_FALSE("Delegate override: bGameThreadOnly should be false", Traits->bGameThreadOnly);
-				AITEST_TRUE("Delegate override: bThreadSafeWrite should be true", Traits->bThreadSafeWrite);
+				AITEST_NOT_EQUAL("Delegate override: bGameThreadOnly should be different than defaults", Traits->bGameThreadOnly
+					, static_cast<bool>(TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::GameThreadOnly));
+				AITEST_NOT_EQUAL("Delegate override: bThreadSafeWrite should be different than defaults", Traits->bThreadSafeWrite
+					, static_cast<bool>(TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::ThreadSafeWrite));
 			}
 
 			TestManager->Deinitialize();
@@ -259,8 +269,8 @@ namespace UE::Mass::Test
 	{
 		virtual bool InstantTest() override
 		{
-			// Register statically with specific traits
-			FSubsystemTypeTraits StaticTraits;
+			// Register statically with specific traits (use Make<> to get properly initialized traits, then override)
+			FSystemTypeTraits StaticTraits = FSystemTypeTraits::Make<UMassTestEngineSubsystem>();
 			StaticTraits.bGameThreadOnly = false;
 			StaticTraits.bThreadSafeWrite = true;
 			FTypeManager::FStaticTypeRegistrationHandle Handle = FTypeManager::RegisterStaticType(
@@ -270,7 +280,7 @@ namespace UE::Mass::Test
 			TSharedRef<FMassEntityManager> TestManager = MakeInitializedEntityManager(/*bCallPostInitialize=*/false);
 
 			// Simulate what a subsystem's Initialize() would do - register before PostInitialize
-			FSubsystemTypeTraits InstanceTraits;
+			FSystemTypeTraits InstanceTraits = FSystemTypeTraits::Make<UMassTestEngineSubsystem>();
 			InstanceTraits.bGameThreadOnly = true;
 			InstanceTraits.bThreadSafeWrite = false;
 			TestManager->GetTypeManager().RegisterType(UMassTestEngineSubsystem::StaticClass(), MoveTemp(InstanceTraits));
@@ -282,7 +292,7 @@ namespace UE::Mass::Test
 			const FTypeInfo* TypeInfo = TestManager->GetTypeManager().GetTypeInfo(TypeHandle);
 			AITEST_NOT_NULL("Type is registered", TypeInfo);
 
-			const FSubsystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+			const FSystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
 			AITEST_NOT_NULL("Has subsystem traits", Traits);
 			if (Traits)
 			{

@@ -7,16 +7,24 @@
 #include "MassEntityTypes.h"
 #include "MassEntityQuery.h"
 #include "MassArchetypeTypes.h"
-#include "MassSubsystemAccess.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "MassProcessor.h"
-#endif
 #include "MassEntityCollection.h"
 #include "MassEntityView.h"
 
+// MassSubsystemAccess.h is needed for subsystem accessor template definitions.
+// @todo MassCore migration: guard this behind UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+// once downstream modules explicitly include MassSubsystemAccess.h.
+#include "MassSubsystemAccess.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MassProcessor.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+// Forward declarations - Engine-dependent types are pimpl'd or pointer-only
+class UWorld;
 #if WITH_MASSENTITY_DEBUG
-#include "MassProcessor.h"  // full definition needed for TWeakObjectPtr<UMassProcessor> debug member
-#endif
+#include "MassProcessor.h"  // needed for TWeakObjectPtr<UMassProcessor> - debug-only
+#else
+class UMassProcessor;
+#endif // WITH_MASSENTITY_DEBUG
 
 #define MASS_CHECK_IF_VALID(View, Type) \
 	checkf(View \
@@ -31,8 +39,6 @@
 	checkf(RequestedSparseElementsAccess.Contains(ElementType) \
 			, TEXT("%hs: %s not requested as requirement by the query"), __FUNCTION__, *ElementType->GetName())
 
-class UWorld;
-class UMassProcessor;
 struct FMassEntityQuery;
 struct FMassEntityLinkFragment;
 struct FMassArchetypeChunk;
@@ -87,6 +93,13 @@ private:
 
 	TUniquePtr<FMassSubsystemAccess> SubsystemAccessPtr;
 
+	UE_DEPRECATED(5.8, "SubsystemAccess is now a TUniquePtr (SubsystemAccessPtr). "
+		"Use SubsystemAccessPtr-> or preferably the public GetMutableSubsystem<T>()/GetSubsystem<T>() API.")
+	FMassSubsystemAccess& SubsystemAccess()
+	{
+		return *SubsystemAccessPtr;
+	}
+
 	// mz@todo make this shared ptr thread-safe and never auto-flush in MT environment.
 	TSharedPtr<FMassCommandBuffer> DeferredCommandBuffer;
 	TArrayView<FMassEntityHandle> EntityListView;
@@ -108,8 +121,8 @@ private:
 	struct FQueryTransientRuntime
 	{
 		TNotNull<FMassEntityQuery*> Query;
-		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
-		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
+		FMassSystemBitSet ConstSubsystemsBitSet;
+		FMassSystemBitSet MutableSubsystemsBitSet;
 
 		/** used to restore creation requirements on query pop, storing the previous value to easily restore processor creation requirements */
 		const FMassEntityCreationRequirements* PreviousEntityCreationRequirements = nullptr;
@@ -177,15 +190,8 @@ private:
 		return SharedFragmentViews;
 	}
 
-	void GetSubsystemRequirementBits(FMassExternalSubsystemBitSet& OutConstSubsystemsBitSet, FMassExternalSubsystemBitSet& OutMutableSubsystemsBitSet)
-	{
-		SubsystemAccessPtr->GetSubsystemRequirementBits(OutConstSubsystemsBitSet, OutMutableSubsystemsBitSet);
-	}
-
-	void SetSubsystemRequirementBits(const FMassExternalSubsystemBitSet& InConstSubsystemsBitSet, const FMassExternalSubsystemBitSet& InMutableSubsystemsBitSet)
-	{
-		SubsystemAccessPtr->SetSubsystemRequirementBits(InConstSubsystemsBitSet, InMutableSubsystemsBitSet);
-	}
+	MASSENTITY_API void GetSubsystemRequirementBits(FMassSystemBitSet& OutConstSubsystemsBitSet, FMassSystemBitSet& OutMutableSubsystemsBitSet);
+	MASSENTITY_API void SetSubsystemRequirementBits(const FMassSystemBitSet& InConstSubsystemsBitSet, const FMassSystemBitSet& InMutableSubsystemsBitSet);
 
 	MASSENTITY_API FStructView GetSparseElementInternal(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
 
@@ -729,53 +735,16 @@ public:
 		return CachedIndirectEntityView.GetFragmentDataPtr<T>();
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	T* GetMutableSubsystem()
-	{
-		return SubsystemAccessPtr->GetMutableSubsystem<T>();
-	}
-
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	T& GetMutableSubsystemChecked()
-	{
-		return SubsystemAccessPtr->GetMutableSubsystemChecked<T>();
-	}
-
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	const T* GetSubsystem()
-	{
-		return SubsystemAccessPtr->GetSubsystem<T>();
-	}
-
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	const T& GetSubsystemChecked()
-	{
-		return SubsystemAccessPtr->GetSubsystemChecked<T>();
-	}
-
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccessPtr->GetMutableSubsystem<T>(SubsystemClass);
-	}
-
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	T& GetMutableSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccessPtr->GetMutableSubsystemChecked<T>(SubsystemClass);
-	}
-
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccessPtr->GetSubsystem<T>(SubsystemClass);
-	}
-
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
-	const T& GetSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccessPtr->GetSubsystemChecked<T>(SubsystemClass);
-	}
+	/** Subsystem accessors - template implementations are in MassSubsystemAccess.h.
+	 *  Include MassSubsystemAccess.h in your .cpp to use these methods. */
+	template<typename T> T* GetMutableSubsystem();
+	template<typename T> T& GetMutableSubsystemChecked();
+	template<typename T> const T* GetSubsystem();
+	template<typename T> const T& GetSubsystemChecked();
+	template<typename T> T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass);
+	template<typename T> T& GetMutableSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass);
+	template<typename T> const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass);
+	template<typename T> const T& GetSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass);
 
 	//-----------------------------------------------------------------------------
 	// Sparse elements querying
@@ -922,10 +891,7 @@ public:
 	bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 
 protected:
-	void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
-	{
-		SubsystemAccessPtr->SetSubsystemRequirements(SubsystemRequirements);
-	}
+	MASSENTITY_API void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 
 	void SetFragmentRequirements(const FMassFragmentRequirements& FragmentRequirements);
 
@@ -1090,3 +1056,16 @@ using FMassSparseEntityIterator = FMassExecutionContext::FSparseEntityIterator;
 #undef MASS_CHECK_IF_VALID
 #undef MASS_CHECK_IF_READWRITE
 #undef MASS_CHECK_IF_SPARSE_REQUIREMENT
+
+//-----------------------------------------------------------------------------
+// FMassExecutionContext subsystem accessor template implementations
+// Defined here (after the class and FMassSubsystemAccess include) to avoid circular includes.
+//-----------------------------------------------------------------------------
+template<typename T> T* FMassExecutionContext::GetMutableSubsystem() { return SubsystemAccessPtr->GetMutableSubsystem<T>(); }
+template<typename T> T& FMassExecutionContext::GetMutableSubsystemChecked() { return SubsystemAccessPtr->GetMutableSubsystemChecked<T>(); }
+template<typename T> const T* FMassExecutionContext::GetSubsystem() { return SubsystemAccessPtr->GetSubsystem<T>(); }
+template<typename T> const T& FMassExecutionContext::GetSubsystemChecked() { return SubsystemAccessPtr->GetSubsystemChecked<T>(); }
+template<typename T> T* FMassExecutionContext::GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass) { return SubsystemAccessPtr->GetMutableSubsystem<T>(SubsystemClass); }
+template<typename T> T& FMassExecutionContext::GetMutableSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass) { return SubsystemAccessPtr->GetMutableSubsystemChecked<T>(SubsystemClass); }
+template<typename T> const T* FMassExecutionContext::GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass) { return SubsystemAccessPtr->GetSubsystem<T>(SubsystemClass); }
+template<typename T> const T& FMassExecutionContext::GetSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass) { return SubsystemAccessPtr->GetSubsystemChecked<T>(SubsystemClass); }

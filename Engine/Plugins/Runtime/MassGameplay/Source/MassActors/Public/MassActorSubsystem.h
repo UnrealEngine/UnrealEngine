@@ -10,6 +10,7 @@
 #include "UObject/ObjectKey.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassSystem.h"
 #include "MassActorSubsystem.generated.h"
 
 #define UE_API MASSACTORS_API
@@ -221,15 +222,13 @@ protected:
 	TSharedPtr<FMassActorManager> ActorManager;
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassActorSubsystem> final
+USTRUCT()
+struct FMassSystem_MassActorSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassActorSubsystem, FMassSystem_MassActorSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 //----------------------------------------------------------------------//
 //  INLINES

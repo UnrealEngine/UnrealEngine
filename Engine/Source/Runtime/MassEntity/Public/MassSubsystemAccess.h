@@ -24,7 +24,8 @@ struct FMassSubsystemAccess
 {
 	MASSENTITY_API explicit FMassSubsystemAccess(FMassEntityManager* InEntityManager = nullptr);
 
-	UE_DEPRECATED(5.8, "Use FMassSubsystemAccess(FMassEntityManager*) constructor instead.")
+	UE_DEPRECATED(5.8, "Use FMassSubsystemAccess(FMassEntityManager*) constructor instead. "
+		"FMassSubsystemAccess no longer stores a UWorld* directly.")
 	MASSENTITY_API explicit FMassSubsystemAccess(UWorld* InWorld);
 
 	//-----------------------------------------------------------------------------
@@ -33,8 +34,8 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem()
 	{
-		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex<T>();
-		if (ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
+		const int32 SystemIndex = GetSystemIndexForSubsystem<T>();
+		if (SystemIndex != INDEX_NONE && ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
 			, TEXT("Undeclared read/write access to subsystem %s"), *GetNameSafe(T::StaticClass())))
 		{
 			return GetSubsystemInternal<T>(SystemIndex);
@@ -54,8 +55,8 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T* GetSubsystem()
 	{
-		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex<T>();
-		if (ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
+		const int32 SystemIndex = GetSystemIndexForSubsystem<T>();
+		if (SystemIndex != INDEX_NONE && ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
 			, TEXT("Undeclared read-only access to subsystem %s"), *GetNameSafe(T::StaticClass())))
 		{
 			return GetSubsystemInternal<T>(SystemIndex);
@@ -78,8 +79,8 @@ struct FMassSubsystemAccess
 	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		check(SubsystemClass);
-		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(*SubsystemClass);
-		if (ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
+		const int32 SystemIndex = FindSubsystemIndex(SubsystemClass);
+		if (SystemIndex != INDEX_NONE && ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
 			, TEXT("Undeclared read/write access to subsystem %s"), *GetNameSafe(SubsystemClass)))
 		{
 			return GetSubsystemInternal<T>(SystemIndex, SubsystemClass);
@@ -101,8 +102,8 @@ struct FMassSubsystemAccess
 	const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		check(SubsystemClass);
-		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(*SubsystemClass);
-		if (ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
+		const int32 SystemIndex = FindSubsystemIndex(SubsystemClass);
+		if (SystemIndex != INDEX_NONE && ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
 			, TEXT("Undeclared read-only access to subsystem %s"), *GetNameSafe(SubsystemClass)))
 		{
 			return GetSubsystemInternal<T>(SystemIndex, SubsystemClass);
@@ -125,13 +126,13 @@ struct FMassSubsystemAccess
 	MASSENTITY_API bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 	MASSENTITY_API void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 
-	void GetSubsystemRequirementBits(FMassExternalSubsystemBitSet& OutConstSubsystemsBitSet, FMassExternalSubsystemBitSet& OutMutableSubsystemsBitSet)
+	void GetSubsystemRequirementBits(FMassSystemBitSet& OutConstSubsystemsBitSet, FMassSystemBitSet& OutMutableSubsystemsBitSet)
 	{
 		OutConstSubsystemsBitSet = ConstSubsystemsBitSet;
 		OutMutableSubsystemsBitSet = MutableSubsystemsBitSet;
 	}
 
-	void SetSubsystemRequirementBits(const FMassExternalSubsystemBitSet& InConstSubsystemsBitSet, const FMassExternalSubsystemBitSet& InMutableSubsystemsBitSet)
+	void SetSubsystemRequirementBits(const FMassSystemBitSet& InConstSubsystemsBitSet, const FMassSystemBitSet& InMutableSubsystemsBitSet)
 	{
 		ConstSubsystemsBitSet = InConstSubsystemsBitSet;
 		MutableSubsystemsBitSet = InMutableSubsystemsBitSet;
@@ -238,13 +239,53 @@ protected:
 
 	MASSENTITY_API UWorld* GetWorld() const;
 	MASSENTITY_API bool CacheSubsystem(const uint32 SystemIndex);
+	MASSENTITY_API int32 FindSubsystemIndex(const TSubclassOf<USubsystem> SubsystemClass) const;
 
-	FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
-	FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
+	/** Helper: resolve the FMassSystemBitSet index for a USubsystem type.
+	 *  Uses TMassExternalSubsystemTraits<T>::FSystem if available, otherwise falls back
+	 *  to a dynamic lookup via FindSubsystemIndex (for old-style specializations). */
+	template<typename T>
+	int32 GetSystemIndexForSubsystem()
+	{
+		if constexpr (requires { typename TMassExternalSubsystemTraits<T>::FSystem; })
+		{
+			return FMassSystemBitSet::GetTypeIndex<typename TMassExternalSubsystemTraits<T>::FSystem>();
+		}
+		else
+		{
+			// Legacy specialization without FSystem - emit deprecation warning
+			NotifyLegacySubsystemTraits<T>();
+			return FindSubsystemIndex(T::StaticClass());
+		}
+	}
+
+	UE_DEPRECATED(5.8, "Static FindSystemIndex is deprecated.")
+	static int32 FindSystemIndex(const TSubclassOf<USubsystem>)
+	{
+		return INDEX_NONE;
+	}
+
+private:
+	// Templated on the (otherwise unused) subsystem type so the deprecated call is type-dependent: diagnosed only
+	// when the wrapper-less branch is actually instantiated for a concrete T, not at parse time in every FORGAME
+	// translation unit that includes this header.
+	template<typename T>
+	UE_DEPRECATED_FORGAME(5.8, "TMassExternalSubsystemTraits<T> must define 'using FSystem = ...'. "
+		"Use UE_DECLARE_MASS_SUBSYSTEM_WRAPPER() to declare the FMassSystem wrapper. See MassSystem.h.")
+	void NotifyLegacySubsystemTraits()
+	{
+	}
+
+protected:
+	FMassSystemBitSet ConstSubsystemsBitSet;
+	FMassSystemBitSet MutableSubsystemsBitSet;
 	TArray<USubsystem*> Subsystems;
 
 	/** Non-owning. Lifetime is guaranteed by the owning FMassExecutionContext which holds
-	 *  a TSharedRef<FMassEntityManager>. Raw pointer avoids atomic ref-count overhead on
-	 *  copy (FMassSubsystemAccess is deep-copied when FMassExecutionContext is copied). */
+	 *  a TSharedRef<FMassEntityManager>. We use a raw pointer to avoid unnecessary atomic
+	 *  ref-count overhead on construction and copy (FMassSubsystemAccess is deep-copied
+	 *  when FMassExecutionContext is copied). */
 	FMassEntityManager* EntityManager = nullptr;
+
 };
+

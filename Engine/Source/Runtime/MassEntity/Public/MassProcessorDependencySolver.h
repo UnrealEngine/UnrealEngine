@@ -83,7 +83,7 @@ struct FMassExecutionRequirements
 	TMassExecutionAccess<FMassChunkFragmentBitSet> ChunkFragments;
 	TMassExecutionAccess<FMassSharedFragmentBitSet> SharedFragments;
 	TMassExecutionAccess<FMassConstSharedFragmentBitSet> ConstSharedFragments;
-	TMassExecutionAccess<FMassExternalSubsystemBitSet> RequiredSubsystems;
+	TMassExecutionAccess<FMassSystemBitSet> RequiredSubsystems;
 	/** Sparse elements - treated like indirect fragments (archetype-agnostic access) */
 	TMassExecutionAccess<FMassElementBitSet> SparseElements;
 	FMassTagBitSet RequiredAllTags;
@@ -255,7 +255,7 @@ protected:
 	TMap<FName, int32> NodeIndexMap;
 
 	/** Stores the subsystems we know of that handle multithreaded access well - we filter those out, we don't need to consider them. */
-	FMassExternalSubsystemBitSet MultiThreadedSystemsBitSet;
+	FMassSystemBitSet MultiThreadedSystemsBitSet;
 };
 
 #undef UE_API

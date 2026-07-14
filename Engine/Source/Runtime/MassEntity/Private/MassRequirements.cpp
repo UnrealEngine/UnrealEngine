@@ -54,16 +54,119 @@ namespace UE::Mass::Private
 //-----------------------------------------------------------------------------
 // FMassSubsystemRequirements
 //-----------------------------------------------------------------------------
+FMassSubsystemRequirements& FMassSubsystemRequirements::AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
+	check(SubsystemClass);
+
+	UE::Mass::FTypeManager& TypeManager = EntityManager->GetTypeManager();
+	const UE::Mass::FTypeInfo* TypeInfo = TypeManager.GetTypeInfo(SubsystemClass);
+	const UE::Mass::FSystemTypeTraits* SystemTraits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+	if (SystemTraits == nullptr)
+	{
+		// The subsystem has neither a static FMassSystem wrapper nor an auto-registration (it doesn't derive from
+		// UMassSubsystemBase). Register it on demand: Make(UClass) leaves SystemStruct null, so the registration's
+		// FixUpAndRegisterTraits creates a generic FMassSystem wrapper for it. This keeps the legacy / deferred
+		// AddSubsystemRequirement<T>() path working at runtime for any subsystem type (just on the slower dynamic
+		// path) - declaring UE_DECLARE_MASS_SUBSYSTEM_WRAPPER for it is still preferred.
+		TypeManager.RegisterType(SubsystemClass, UE::Mass::FSystemTypeTraits::Make(SubsystemClass));
+		const UE::Mass::FTypeInfo* NewTypeInfo = TypeManager.GetTypeInfo(SubsystemClass);
+		SystemTraits = NewTypeInfo ? NewTypeInfo->GetAsSystemTraits() : nullptr;
+	}
+	checkf(SystemTraits, TEXT("Type information for %s doesn't represent subsystem traits"), *GetNameSafe(SubsystemClass));
+	checkf(SystemTraits->SystemStruct, TEXT("Type information for %s missing UE::Mass::FSystem type indication"), *GetNameSafe(SubsystemClass));
+
+	switch (AccessMode)
+	{
+	case EMassFragmentAccess::ReadOnly:
+		RequiredConstSystems.Add(TNotNull<const UScriptStruct*>(SystemTraits->SystemStruct));
+		bRequiresGameThreadExecution |= SystemTraits->bGameThreadOnly;
+		break;
+	case EMassFragmentAccess::ReadWrite:
+		RequiredMutableSystems.Add(TNotNull<const UScriptStruct*>(SystemTraits->SystemStruct));
+		bRequiresGameThreadExecution |= SystemTraits->bGameThreadOnly;
+		break;
+	default:
+		check(false);
+	}
+
+	return *this;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FMassSubsystemRequirements::FMassSubsystemRequirements(const FMassSubsystemRequirements& Other)
+	: RequiredConstSystems(Other.RequiredConstSystems)
+	, RequiredMutableSystems(Other.RequiredMutableSystems)
+	, PendingSubsystemRequirements(Other.PendingSubsystemRequirements)
+	, bRequiresGameThreadExecution(Other.bRequiresGameThreadExecution)
+{
+}
+
+FMassSubsystemRequirements::FMassSubsystemRequirements(FMassSubsystemRequirements&& Other)
+	: RequiredConstSystems(MoveTemp(Other.RequiredConstSystems))
+	, RequiredMutableSystems(MoveTemp(Other.RequiredMutableSystems))
+	, PendingSubsystemRequirements(MoveTemp(Other.PendingSubsystemRequirements))
+	, bRequiresGameThreadExecution(Other.bRequiresGameThreadExecution)
+{
+}
+
+FMassSubsystemRequirements& FMassSubsystemRequirements::operator=(const FMassSubsystemRequirements& Other)
+{
+	if (this != &Other)
+	{
+		RequiredConstSystems = Other.RequiredConstSystems;
+		RequiredMutableSystems = Other.RequiredMutableSystems;
+		PendingSubsystemRequirements = Other.PendingSubsystemRequirements;
+		bRequiresGameThreadExecution = Other.bRequiresGameThreadExecution;
+	}
+	return *this;
+}
+
+FMassSubsystemRequirements& FMassSubsystemRequirements::operator=(FMassSubsystemRequirements&& Other)
+{
+	if (this != &Other)
+	{
+		RequiredConstSystems = MoveTemp(Other.RequiredConstSystems);
+		RequiredMutableSystems = MoveTemp(Other.RequiredMutableSystems);
+		PendingSubsystemRequirements = MoveTemp(Other.PendingSubsystemRequirements);
+		bRequiresGameThreadExecution = Other.bRequiresGameThreadExecution;
+	}
+	return *this;
+}
+
+FMassSubsystemRequirements& FMassSubsystemRequirements::AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly)
+{
+	// Deprecated path without EntityManager - can't look up SystemStruct. Set thread flag only.
+	check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
+	bRequiresGameThreadExecution |= bGameThreadOnly;
+	return *this;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+// Back-compat bridge for the wrapper-less AddSubsystemRequirement<T>() path; scheduled for removal after UE 6.0.
+void FMassSubsystemRequirements::ResolveDeferredSystemRequirements(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	for (const FPendingSubsystemRequirement& Pending : PendingSubsystemRequirements)
+	{
+		if (Pending.SubsystemClass)
+		{
+			AddSubsystemRequirement(Pending.SubsystemClass, Pending.AccessMode, EntityManager);
+		}
+	}
+	PendingSubsystemRequirements.Reset();
+}
+
 void FMassSubsystemRequirements::ExportRequirements(FMassExecutionRequirements& OutRequirements) const
 {
-	OutRequirements.RequiredSubsystems.Read += RequiredConstSubsystems;
-	OutRequirements.RequiredSubsystems.Write += RequiredMutableSubsystems;
+	OutRequirements.RequiredSubsystems.Read += RequiredConstSystems;
+	OutRequirements.RequiredSubsystems.Write += RequiredMutableSystems;
 }
 
 void FMassSubsystemRequirements::Reset()
 {
-	RequiredConstSubsystems.Reset();
-	RequiredMutableSubsystems.Reset();
+	RequiredConstSystems.Reset();
+	RequiredMutableSystems.Reset();
+	PendingSubsystemRequirements.Reset();
 	bRequiresGameThreadExecution = false;
 }
 
@@ -72,7 +175,7 @@ bool FMassSubsystemRequirements::IsGameThreadOnlySubsystem(const TSubclassOf<USu
 	const UE::Mass::FTypeInfo* TypeInfo = EntityManager->GetTypeManager().GetTypeInfo(SubsystemClass);
 	if (ensureMsgf(TypeInfo, TEXT("Failed to find type information for %s"), *GetNameSafe(SubsystemClass)))
 	{
-		const UE::Mass::FSubsystemTypeTraits* SystemTraits = TypeInfo->GetAsSystemTraits();
+		const UE::Mass::FSystemTypeTraits* SystemTraits = TypeInfo->GetAsSystemTraits();
 		if (ensureMsgf(SystemTraits, TEXT("Type information for %s doesn't represent subsystem traits"), *GetNameSafe(SubsystemClass)))
 		{
 			return SystemTraits->bGameThreadOnly;

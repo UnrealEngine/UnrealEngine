@@ -788,8 +788,8 @@ namespace UE::Mass
 		FElementBitSet DirectWritesElements;
 		FElementBitSet IndirectReadsElements;
 		FElementBitSet IndirectWritesElements;
-		FMassExternalSubsystemBitSet ReadsSubsystems;
-		FMassExternalSubsystemBitSet WritesSubsystems;
+		FMassSystemBitSet ReadsSubsystems;
+		FMassSystemBitSet WritesSubsystems;
 
 		void Add(const FDataAccess& Other);
 		bool SubsystemsCollide(const FDataAccess& Other) const;

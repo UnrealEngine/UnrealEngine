@@ -18,6 +18,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphSubsystem)
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UZoneGraphSubsystem, FMassSystem_ZoneGraphSubsystem);
+
 UZoneGraphSubsystem::UZoneGraphSubsystem()
 	: bInitialized(false)
 {
@@ -34,7 +37,7 @@ void UZoneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
 	// Child class can always override the traits registered this way.
-	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UZoneGraphSubsystem>());
+	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSystemTypeTraits::Make<UZoneGraphSubsystem>());
 
 	bInitialized = true;
 }
