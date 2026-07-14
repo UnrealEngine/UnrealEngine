@@ -12355,11 +12355,13 @@ int32 FHLSLMaterialTranslator::SkyAtmosphereLightDirection(int32 LightIndex)
 	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionSkyAtmosphereLightDirection(Parameters, %d)"), LightIndex);
 }
 
-int32 FHLSLMaterialTranslator::SkyAtmosphereLightDiskLuminance(int32 LightIndex, int32 OverrideAtmosphereLightDiscCosHalfApexAngle)
+int32 FHLSLMaterialTranslator::SkyAtmosphereLightDiskLuminance(int32 LightIndex, int32 OverrideAtmosphereLightDiscCosHalfApexAngle, bool bEnergyConservationForOverridenDiscAngle)
 {
 	bUsesSkyAtmosphere = true;
-	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionSkyAtmosphereLightDiskLuminance(Parameters, %d, %s)"), LightIndex, 
-		OverrideAtmosphereLightDiscCosHalfApexAngle == INDEX_NONE ? *GetParameterCode(Constant(-1.0f)) : *GetParameterCode(OverrideAtmosphereLightDiscCosHalfApexAngle));
+	// Emit EnergyConservationForOverridenDiscAngle as a literal 'true'/'false', in order to benefit from compiler optimisation.
+	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionSkyAtmosphereLightDiskLuminance(Parameters, %d, %s, %s)"), LightIndex,
+		OverrideAtmosphereLightDiscCosHalfApexAngle == INDEX_NONE ? *GetParameterCode(Constant(-1.0f)) : *GetParameterCode(OverrideAtmosphereLightDiscCosHalfApexAngle),
+		bEnergyConservationForOverridenDiscAngle ? TEXT("true") : TEXT("false"));
 }
 
 int32 FHLSLMaterialTranslator::SkyAtmosphereViewLuminance(int32 WorldDirectionOverrideCodeChunk)

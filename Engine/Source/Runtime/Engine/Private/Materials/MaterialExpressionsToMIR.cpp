@@ -5632,7 +5632,8 @@ void UMaterialExpressionSkyAtmosphereLightDiskLuminance::Build(MIR::FEmitter& Em
 	{
 		CosHalfDiskRadius = Em.ConstantFloat(-1.0f);
 	}
-	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, Em.ConstantInt(LightIndex), CosHalfDiskRadius));
+	// Emit EnergyConservationForOverridenDiscAngle as an bool constant so that it lowers to a literal 'true'/'false', in order to benefit from compiler optimisation.
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, Em.ConstantInt(LightIndex), CosHalfDiskRadius, Em.ConstantBool(EnergyConservationForOverridenDiscAngle)));
 }
 
 void UMaterialExpressionSkyAtmosphereLightIlluminance::Build(MIR::FEmitter& Em)

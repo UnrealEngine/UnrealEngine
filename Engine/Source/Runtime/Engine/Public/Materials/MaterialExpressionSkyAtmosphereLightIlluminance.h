@@ -81,6 +81,10 @@ public:
 	UPROPERTY()
 	FExpressionInput DiskAngularDiameterOverride;
 
+	/** When DiskAngularDiameterOverride is plugged in, enabling this preserve the total energy emitted by the light disk as a function of the new overriden disc angle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate)
+	bool EnergyConservationForOverridenDiscAngle = false;
+
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual void Build(MIR::FEmitter& Emitter) override;

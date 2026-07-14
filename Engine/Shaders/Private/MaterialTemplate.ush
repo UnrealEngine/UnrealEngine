@@ -2300,7 +2300,10 @@ float3 MaterialExpressionSkyAtmosphereLightIlluminance(FMaterialPixelParameters 
 DEFINE_SKYATMLIGHTDIRECTION(FMaterialPixelParameters)
 DEFINE_SKYATMLIGHTDIRECTION(FMaterialVertexParameters)
 
-float3 MaterialExpressionSkyAtmosphereLightDiskLuminance(FMaterialPixelParameters Parameters, uint LightIndex, float OverrideAtmosphereLightDiscCosHalfApexAngle)
+float3 MaterialExpressionSkyAtmosphereLightDiskLuminance(
+	FMaterialPixelParameters Parameters, uint LightIndex, 
+	float OverrideAtmosphereLightDiscCosHalfApexAngle, 
+	bool bEnergyConservationForOverridenDiscAngle)
 {
 	float3 LightDiskLuminance = float3(0.0f, 0.0f, 0.0f);
 #if MATERIAL_SKY_ATMOSPHERE && PROJECT_SUPPORT_SKY_ATMOSPHERE
@@ -2314,12 +2317,20 @@ float3 MaterialExpressionSkyAtmosphereLightDiskLuminance(FMaterialPixelParameter
 		}
 		PlanetCenterToCameraTranslatedWorld *= CM_TO_SKY_UNIT;
 
+		float DiscLuminanceRatio = 1.0f;
+		if (bEnergyConservationForOverridenDiscAngle && OverrideAtmosphereLightDiscCosHalfApexAngle >= 0.0f)
+		{
+			const float LightSolidAngle    = max(0.0f,  (1.0f - ResolvedView.AtmosphereLightDiscCosHalfApexAngle_PPTrans[LightIndex].x));	// * 2.0 * PI
+			const float OverrideSolidAngle = max(1e-6f, (1.0f - OverrideAtmosphereLightDiscCosHalfApexAngle ));								// * 2.0 * PI => common multiplier is removed for the ratio
+			DiscLuminanceRatio = LightSolidAngle / OverrideSolidAngle;
+		}
+
 		// GetLightDiskLuminance does a test against the virtual planet but SkyCameraTranslatedWorldOrigin is always put safely setup above it (to never have the camera into the virtual planet with a black screen)
 		LightDiskLuminance =  GetLightDiskLuminance(PlanetCenterToCameraTranslatedWorld, ViewDir, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm,
 			View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler,
 			ResolvedView.AtmosphereLightDirection[LightIndex].xyz, 
 			OverrideAtmosphereLightDiscCosHalfApexAngle >= 0.0f ? OverrideAtmosphereLightDiscCosHalfApexAngle : ResolvedView.AtmosphereLightDiscCosHalfApexAngle_PPTrans[LightIndex].x,
-			ResolvedView.AtmosphereLightDiscLuminance[LightIndex].xyz);
+			ResolvedView.AtmosphereLightDiscLuminance[LightIndex].xyz * DiscLuminanceRatio);
 	}
 #endif
 	return LightDiskLuminance;

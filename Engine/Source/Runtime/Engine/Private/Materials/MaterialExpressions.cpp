@@ -20836,7 +20836,7 @@ int32 UMaterialExpressionSkyAtmosphereLightDiskLuminance::Compile(class FMateria
 		// Convert from apex angle (angular diameter) to cosine of the disk radius.
 		CosHalfDiskRadiusCodeChunk = Compiler->Cosine(Compiler->Mul(Compiler->Constant(0.5f * float(UE_PI) / 180.0f), DiskAngularDiameterOverride.Compile(Compiler)));
 	}
-	return Compiler->SkyAtmosphereLightDiskLuminance(LightIndex, CosHalfDiskRadiusCodeChunk);
+	return Compiler->SkyAtmosphereLightDiskLuminance(LightIndex, CosHalfDiskRadiusCodeChunk, EnergyConservationForOverridenDiscAngle);
 }
 
 void UMaterialExpressionSkyAtmosphereLightDiskLuminance::GetCaption(TArray<FString>& OutCaptions) const
