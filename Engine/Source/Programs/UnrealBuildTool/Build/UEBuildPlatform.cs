@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 using static UnrealBuildTool.DataDrivenPlatformInfo;
 
 namespace UnrealBuildTool
@@ -852,6 +853,201 @@ namespace UnrealBuildTool
 		{
 			return null;
 		}
+
+		#region Profile Guided Optimization (PGO)
+
+		/// <summary>
+		/// Whether enabling PGO on this platform also implies LTO/LTCG. False where PGO does not force enable LTO/LTCG.
+		/// </summary>
+		protected virtual bool PGOImpliesLTCG => true;
+
+		/// <summary>
+		/// True when this target uses MSVC-native PGO (.pgd/.pgc) rather than Clang .profdata.
+		/// </summary>
+		private static bool IsMsvcPGO(ReadOnlyTargetRules Target)
+			=> Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC();
+
+		/// <summary>
+		/// The PGO directory for a platform: (project|engine)/Platforms/(Platform)/Build/PGO.
+		/// Win64 data lives under the "Windows" folder.
+		/// </summary>
+		private static DirectoryReference GetPGODirectory(ReadOnlyTargetRules Target, UnrealTargetPlatform Platform)
+			=> DirectoryReference.Combine(Target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms",
+				Platform == UnrealTargetPlatform.Win64 ? "Windows" : Platform.ToString(), "Build", "PGO");
+
+		/// <summary>
+		/// The single usable PGO profile-data file for this target, or null if none resolves. Searches the platform's
+		/// own PGO folder (and the IOS folder for IOS-group platforms), trying {Name}-{Platform}-{Config},
+		/// {Name}-{Config}, {Name}-{Platform}, {Name}, "profile", then a lone profile in the folder.
+		/// </summary>
+		private static FileReference? FindPGOProfileData(ReadOnlyTargetRules Target, ILogger Logger)
+		{
+			static IEnumerable<UnrealTargetPlatform> SearchPlatforms(ReadOnlyTargetRules Target)
+			{
+				yield return Target.Platform;
+				// Platforms in the IOS group also need to check the IOS directory
+				if (Target.Platform != UnrealTargetPlatform.IOS && Target.Platform.IsInGroup(UnrealPlatformGroup.IOS))
+				{
+					yield return UnrealTargetPlatform.IOS;
+				}
+			}
+
+			static FileReference? ExistingFile(FileReference File)
+			{
+				FileItem Item = FileItem.GetItemByFileReference(File);
+				return Item.Exists ? File : null;
+			}
+
+			static List<FileReference> LooseProfiles(DirectoryReference Directory, string Extension)
+				=> DirectoryReference.Exists(Directory)
+					? [.. DirectoryReference.EnumerateFiles(Directory, $"*{Extension}")]
+					: [];
+
+			bool bMsvcPGO = IsMsvcPGO(Target);
+			string Ext = bMsvcPGO ? ".pgd" : ".profdata";
+
+			// A pre-merged MSVC .pgd needs no .pgc and resolves unambiguously.
+			if (bMsvcPGO && !String.IsNullOrEmpty(Target.WindowsPlatform.PreMergedPgdFilename))
+			{
+				string Merged = Path.HasExtension(Target.WindowsPlatform.PreMergedPgdFilename) ? Target.WindowsPlatform.PreMergedPgdFilename : $"{Target.WindowsPlatform.PreMergedPgdFilename}{Ext}";
+				return ExistingFile(FileReference.Combine(GetPGODirectory(Target, Target.Platform), Merged));
+			}
+
+			foreach (UnrealTargetPlatform Platform in SearchPlatforms(Target))
+			{
+				DirectoryReference Dir = GetPGODirectory(Target, Platform);
+				IEnumerable<string> Filenames = [
+					$"{Target.Name}-{Platform}-{Target.Configuration}",
+					$"{Target.Name}-{Target.Configuration}",
+					$"{Target.Name}-{Platform}",
+					Target.Name,
+					"profile"
+				];
+				if (Filenames.Select(Name => FileReference.Combine(Dir, $"{Name}{Ext}")).FirstOrDefault(File => ExistingFile(File) != null) is FileReference Found)
+				{
+					return Found;
+				}
+
+				// Also check for a single unmatched profile in this folder (e.g. a Test config reusing Shipping data).
+				List<FileReference> Loose = LooseProfiles(Dir, Ext);
+				if (Loose.Count == 1)
+				{
+					Logger.LogInformation("Using unmatched PGO profile data {ProfileFile} for {TargetName} {Platform} {Configuration}.", Loose.First(), Target.Name, Target.Platform, Target.Configuration);
+					return Loose.First();
+				}
+			}
+
+			return null;
+		}
+
+		/// <summary>
+		/// The resolved PGO input files for the given primary (the resolved profile, or null when unresolved): [0] is
+		/// the primary file (clang .profdata / MSVC .pgd, or the expected path when unresolved); MSVC adds its scoped
+		/// {pgdbase}!n.pgc count files unless the .pgd is pre-merged.
+		/// </summary>
+		private static List<FileReference> GetPGOProfileDataFiles(ReadOnlyTargetRules Target, FileReference? ResolvedFile)
+		{
+			FileReference Primary = ResolvedFile
+				?? FileReference.Combine(GetPGODirectory(Target, Target.Platform), $"{Target.Name}-{Target.Platform}-{Target.Configuration}{(IsMsvcPGO(Target) ? ".pgd" : ".profdata")}");
+			if (!IsMsvcPGO(Target) || !String.IsNullOrEmpty(Target.WindowsPlatform.PreMergedPgdFilename) || !DirectoryReference.Exists(Primary.Directory))
+			{
+				return [Primary];
+			}
+			return [Primary, .. DirectoryReference.EnumerateFiles(Primary.Directory, $"{Primary.GetFileNameWithoutExtension()}!*.pgc")];
+		}
+
+		/// <summary>
+		/// A reason string when the resolved profile data (PGOProfileDataFiles[0]) is stale/incompatible, or
+		/// null. Only called once the data is present. Default: no staleness detection.
+		/// </summary>
+		protected virtual string? GetStalePGOProfileDataReason(ReadOnlyTargetRules Target)
+		{
+			if (Target.PGOProfileDataFiles is { Count: > 0 } ProfileData)
+			{
+				FileItem Primary = FileItem.GetItemByFileReference(ProfileData.First());
+				if (!Primary.Exists)
+				{
+					return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but profile data {ProfileData.First()} does not exist.";
+				}
+				if (Primary.Length == 0)
+				{
+					return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but profile data {ProfileData.First()} is a zero byte file.";
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Resolves and records the PGO inputs as makefile dependencies, and downgrades PGO (per
+		/// <see cref="CppCompileWarnings.UnusablePGODataWarningLevel"/>) when an optimize build's profile data is
+		/// missing, ambiguous, or stale. Runs before module defines are created so PLATFORM_COMPILER_OPTIMIZATION_PG /
+		/// _LTCG reflect it.
+		/// </summary>
+		public void ValidatePGOProfileData(TargetRules Target)
+		{
+			if (!Target.bPGOOptimize && !Target.bPGOProfile)
+			{
+				return;
+			}
+
+			ReadOnlyTargetRules ReadOnlyTarget = new(Target);
+			FileReference? ResolvedFile = FindPGOProfileData(ReadOnlyTarget, Logger);
+			Target.PGOProfileDataFiles = GetPGOProfileDataFiles(ReadOnlyTarget, ResolvedFile);
+
+			// Profile (generate) builds produce the data; there is no presence policy to apply.
+			if (!Target.bPGOOptimize)
+			{
+				return;
+			}
+
+			if (ResolvedFile == null)
+			{
+				string Ext = IsMsvcPGO(ReadOnlyTarget) ? ".pgd" : ".profdata";
+				DirectoryReference Dir = GetPGODirectory(ReadOnlyTarget, ReadOnlyTarget.Platform);
+				int Count = DirectoryReference.Exists(Dir) ? DirectoryReference.EnumerateFiles(Dir, $"*{Ext}").Count() : 0;
+				string DowngradeReason = Count <= 1
+					? $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but no profile data was found in \"{Dir}\"."
+					: $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but {Count} {Ext} files were found in \"{Dir}\" with none matching \"{Target.Name}-{Target.Platform}-{Target.Configuration}{Ext}\"; name one to match or remove the extras.";
+
+				DowngradePGOToLTCG(Target, DowngradeReason);
+				return;
+			}
+
+			string? StaleReason = GetStalePGOProfileDataReason(ReadOnlyTarget);
+			if (StaleReason != null)
+			{
+				DowngradePGOToLTCG(Target, StaleReason);
+			}
+		}
+
+		/// <summary>
+		/// Disables PGO per <see cref="CppCompileWarnings.UnusablePGODataWarningLevel"/> (Error throws; Warning
+		/// warns; Off is quiet), enabling LTO/LTCG only where <see cref="PGOImpliesLTCG"/> or already requested.
+		/// </summary>
+		private void DowngradePGOToLTCG(TargetRules Target, string Reason)
+		{
+			bool bUseLTCG = Target.bAllowLTCG || PGOImpliesLTCG;
+			string Fallback = bUseLTCG ? "Downgrading to LTCG." : "Disabling Profile Guided Optimization.";
+
+			WarningLevel Level = Target.CppCompileWarningSettings.UnusablePGODataWarningLevel == WarningLevel.Default ? WarningLevel.Warning : Target.CppCompileWarningSettings.UnusablePGODataWarningLevel;
+			switch (Level)
+			{
+				case WarningLevel.Error:
+					throw new BuildException(Reason);
+				case WarningLevel.Off:
+					// Off: downgrade silently (verbose log only).
+					Logger.LogDebug("{Reason} {Fallback}", Reason, Fallback);
+					break;
+				default:
+					Logger.LogWarning("{Reason} {Fallback}", Reason, Fallback);
+					break;
+			}
+
+			Target.bPGOOptimize = false;
+			Target.bAllowLTCG = bUseLTCG;
+		}
+
+		#endregion
 
 		/// <summary>
 		/// Set all the platform-specific defaults for a new target

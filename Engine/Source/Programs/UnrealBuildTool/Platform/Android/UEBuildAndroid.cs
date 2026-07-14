@@ -2,7 +2,6 @@
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -168,6 +167,8 @@ namespace UnrealBuildTool
 	class AndroidPlatform : UEBuildPlatform
 	{
 		readonly UEBuildPlatformSDK SDK;
+
+		protected override bool PGOImpliesLTCG => false;
 
 		public AndroidPlatform(UnrealTargetPlatform InTargetPlatform, UEBuildPlatformSDK InSDK, ILogger InLogger)
 			: base(InTargetPlatform, InSDK, new AndroidArchitectureConfig(), InLogger)
@@ -547,22 +548,6 @@ namespace UnrealBuildTool
 
 				Logger.LogInformation("Compiling with USE_ANDROID_ALTERNATIVE_SUSPEND");
 				CompileEnvironment.Definitions.Add("USE_ANDROID_ALTERNATIVE_SUSPEND=1");
-			}
-
-			if (Target.bPGOOptimize || Target.bPGOProfile)
-			{
-				Logger.LogInformation("PGO {PgoType} build", Target.bPGOOptimize ? "optimize" : "profile");
-				if (Target.bPGOOptimize)
-				{
-					CompileEnvironment.PGODirectory = DirectoryReference.Combine(Target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms", "Android", "Build", "PGO").FullName;
-					CompileEnvironment.PGOFilenamePrefix = String.Format("{0}-Android.profdata", Target.Name);
-
-					LinkEnvironment.PGODirectory = CompileEnvironment.PGODirectory;
-					LinkEnvironment.PGOFilenamePrefix = CompileEnvironment.PGOFilenamePrefix;
-
-					Logger.LogInformation("PGO Dir: {PgoDir}", CompileEnvironment.PGODirectory);
-					Logger.LogInformation("PGO Prefix: {PgoPrefix}", CompileEnvironment.PGOFilenamePrefix);
-				}
 			}
 
 			CompileEnvironment.Definitions.Add("INT64_T_TYPES_NOT_LONG_LONG=1");

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -13,39 +12,15 @@ namespace UnrealBuildTool
 			bool bThinLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableThinLTO);
 			bool bSPGOEnabled = Options.HasFlag(ClangToolChainOptions.SampleBasedPGO);
 
-			// Profile Guided Optimization (PGO)
-			// Disable PGOOptimize when no profdata available
 			if (linkEnvironment.bPGOOptimize)
 			{
-				if (linkEnvironment.PGODirectory != null && linkEnvironment.PGOFilenamePrefix != null)
-				{
-					DirectoryReference PGODir = new(linkEnvironment.PGODirectory);
-					FileItem PGOFile = FileItem.GetItemByFileReference(FileReference.Combine(PGODir, linkEnvironment.PGOFilenamePrefix));
-
-					if (!PGOFile.Exists)
-					{
-						Log.TraceInformationOnce("Missing ProfileData, Profile Guided Optimization Disabled (PGO).");
-						linkEnvironment.bPGOOptimize = false;
-					}
-				}
-				else
-				{
-					Log.TraceInformationOnce("Missing ProfileData, Profile Guided Optimization Disabled (PGO).");
-					linkEnvironment.bPGOOptimize = false;
-				}
-			}
-
-			if (linkEnvironment.bPGOOptimize && linkEnvironment.PGODirectory != null && linkEnvironment.PGOFilenamePrefix != null)
-			{
-				DirectoryReference PGODir = new(linkEnvironment.PGODirectory);
-
 				if (bSPGOEnabled)
 				{
-					arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir, linkEnvironment.PGOFilenamePrefix), linkEnvironment.RootPaths)}\"");
+					arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(linkEnvironment.PGOProfileFile, linkEnvironment.RootPaths)}\"");
 				}
 				else
 				{
-					arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir, linkEnvironment.PGOFilenamePrefix), linkEnvironment.RootPaths)}\"");
+					arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(linkEnvironment.PGOProfileFile, linkEnvironment.RootPaths)}\"");
 				}
 
 				//

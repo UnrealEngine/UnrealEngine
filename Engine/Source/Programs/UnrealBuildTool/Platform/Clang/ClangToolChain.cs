@@ -258,30 +258,26 @@ namespace UnrealBuildTool
 
 			if (TargetRules?.bPGOOptimize == true)
 			{
-				if (Options.HasFlag(ClangToolChainOptions.SampleBasedPGO))
+				Lines.Add(Options.HasFlag(ClangToolChainOptions.SampleBasedPGO)
+					? "Using Sample-Based Profile Guided Optimization (PGO)"
+					: "Using Profile Guided Optimization (PGO)");
+				foreach (FileReference PGOInput in TargetRules?.PGOProfileDataFiles ?? [])
 				{
-					Lines.Add("Using Sample-Based PGO (profile guided optimization)");
-				}
-				else
-				{
-					Lines.Add("Using PGO (profile guided optimization)");
+					Lines.Add($"  {PGOInput}");
 				}
 			}
 			else if (TargetRules?.bPGOProfile == true)
 			{
-				Lines.Add("Using PGI (profile guided instrumentation)");
+				Lines.Add(Options.HasFlag(ClangToolChainOptions.SampleBasedPGO)
+					? "Using Sample-Based Profile Guided Instrumentation (PGI)"
+					: "Using Profile Guided Instrumentation (PGI)");
 			}
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization))
 			{
-				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
-				{
-					Logger.LogInformation("Using ThinLTO (link-time optimization)");
-				}
-				else
-				{
-					Logger.LogInformation("Using LTO (link-time optimization)");
-				}
+				Lines.Add(Options.HasFlag(ClangToolChainOptions.EnableThinLTO)
+					? "Using Thin Link Time Optimization (ThinLTO). Linking may take a while."
+					: "Using Full Link Time Optimization (LTO). Linking will take a long time.");
 			}
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ||
@@ -372,6 +368,13 @@ namespace UnrealBuildTool
 
 		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
+			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
+
+			if (Target.bPGOOptimize && Target.PGOProfileDataFiles is { Count: > 0 } ProfileData)
+			{
+				Target.PGOProfileDataFiles.ForEach(x => MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(x)));
+			}
+
 			if (Target.bPrintToolChainTimingInfo && Target.bParseTimingInfoForTracing)
 			{
 				TargetMakefile Makefile = MakefileBuilder.Makefile;
@@ -818,64 +821,25 @@ namespace UnrealBuildTool
 			// Link Time Optimization (LTO)
 			if (bLTOEnabled)
 			{
-				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
-				{
-					Log.TraceInformationOnce("Enabling Thin Link Time Optimization (ThinLTO). Linking may take a while.");
-				}
-				else
-				{
-					Log.TraceInformationOnce("Enabling Full Link Time Optimization (LTO). Linking will take a long time.");
-				}
-
 				Arguments.Add(Options.HasFlag(ClangToolChainOptions.EnableThinLTO) ? "-flto=thin" : "-flto");
 			}
 
-			// Profile Guided Optimization (PGO) and Link Time Optimization (LTO)
-			// Disable PGOOptimize when no profdata available
-			if (CompileEnvironment.bPGOOptimize)
-			{
-				CompileEnvironment.bPGOOptimize = false;
-
-				if (CompileEnvironment.PGODirectory != null && CompileEnvironment.PGOFilenamePrefix != null)
-				{
-					DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
-					if (PGODir != null)
-					{
-						FileItem PGOFile = FileItem.GetItemByFileReference(FileReference.Combine(PGODir, CompileEnvironment.PGOFilenamePrefix));
-
-						if (PGOFile.Exists)
-						{
-							CompileEnvironment.bPGOOptimize = true;
-						}
-					}
-				}
-				
-				if (!CompileEnvironment.bPGOOptimize)
-				{
-					Log.TraceInformationOnce("Missing ProfileData, Profile Guided Optimization Disabled (PGO).");
-				}
-			}
-
+			// Profile Guided Optimization (PGO)
 			if (CompileEnvironment.bPGOOptimize)
 			{
 				if (bSPGOEnabled)
 				{
-					Log.TraceInformationOnce("Enabling Sampling Based Profile Guided Optimization (SPGO). Linking will take a while.");
-					DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
-					Arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment.RootPaths)}\"");
+					Arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(CompileEnvironment.PGOProfileFile, CompileEnvironment.RootPaths)}\"");
 				}
 				else
 				{
-					Log.TraceInformationOnce("Enabling Profile Guided Optimization (PGO). Linking will take a while.");
-					DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
-					Arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment.RootPaths)}\"");
+					Arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(CompileEnvironment.PGOProfileFile, CompileEnvironment.RootPaths)}\"");
 				}
 			}
 			else if (CompileEnvironment.bPGOProfile)
 			{
 				if (bSPGOEnabled)
 				{
-					Log.TraceInformationOnce("Enabling Sample Based Profile Guided Instrumentation (SPGI). Linking will take a while.");
 					Arguments.Add("-gdwarf");
 					Arguments.Add("-gsplit-dwarf");
 					Arguments.Add("-gline-tables-only");
@@ -884,7 +848,6 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					Log.TraceInformationOnce("Enabling Profile Guided Instrumentation (PGI). Linking will take a while.");
 					Arguments.Add("-fprofile-generate");
 				}
 			}
@@ -1340,10 +1303,9 @@ namespace UnrealBuildTool
 			}
 
 			// Add profdata as a prerequisite for pgo optimize
-			if (CompileEnvironment.bPGOOptimize && CompileEnvironment.PGODirectory != null && CompileEnvironment.PGOFilenamePrefix != null)
+			if (CompileEnvironment.bPGOOptimize)
 			{
-				DirectoryReference PGODir = new(CompileEnvironment.PGODirectory);
-				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(PGODir, CompileEnvironment.PGOFilenamePrefix)));
+				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(CompileEnvironment.PGOProfileFile));
 			}
 
 			// FPassPlugin

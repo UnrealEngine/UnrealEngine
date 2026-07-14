@@ -6320,7 +6320,8 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.bWithAssembly = Rules.bWithAssembly;
 			GlobalCompileEnvironment.bUseIncrementalLinking = Rules.bUseIncrementalLinking;
 			GlobalCompileEnvironment.bAllowLTCG = Rules.bAllowLTCG;
-			GlobalCompileEnvironment.bPGOOptimize = Rules.bPGOOptimize;
+			GlobalCompileEnvironment.PGOProfileData = Rules.PGOProfileDataFiles;
+			GlobalCompileEnvironment.bPGOOptimize = Rules.bPGOOptimize && GlobalCompileEnvironment.PGOProfileData != null;
 			GlobalCompileEnvironment.bPGOProfile = Rules.bPGOProfile;
 			GlobalCompileEnvironment.bAllowRemotelyCompiledPCHs = Rules.bAllowRemotelyCompiledPCHs;
 			GlobalCompileEnvironment.bUseHeaderUnitsForPch = Rules.bUseHeaderUnitsForPch;
@@ -6359,7 +6360,8 @@ namespace UnrealBuildTool
 			GlobalLinkEnvironment.BundleDirectory = BuildPlatform.GetBundleDirectory(Rules, Binaries[0].OutputFilePaths);
 			GlobalLinkEnvironment.BundleVersion = Rules.BundleVersion;
 			GlobalLinkEnvironment.bAllowLTCG = Rules.bAllowLTCG;
-			GlobalLinkEnvironment.bPGOOptimize = Rules.bPGOOptimize;
+			GlobalLinkEnvironment.PGOProfileData = Rules.PGOProfileDataFiles;
+			GlobalLinkEnvironment.bPGOOptimize = Rules.bPGOOptimize && GlobalLinkEnvironment.PGOProfileData != null;
 			GlobalLinkEnvironment.bPGOProfile = Rules.bPGOProfile;
 			GlobalLinkEnvironment.bUseIncrementalLinking = Rules.bUseIncrementalLinking;
 			GlobalLinkEnvironment.bDeterministic = Rules.bDeterministic;

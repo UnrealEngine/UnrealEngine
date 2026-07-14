@@ -844,6 +844,9 @@ namespace UnrealBuildTool
 			{
 				UEBuildPlatform Platform = UEBuildPlatform.GetBuildPlatform(Rules.Platform);
 				Platform.ValidateTarget(Rules);
+
+				// Resolve PGO availability after ValidateTarget (so the compiler is finalized)
+				Platform.ValidatePGOProfileData(Rules);
 			}
 
 			// make sure any SDK overrides are valid

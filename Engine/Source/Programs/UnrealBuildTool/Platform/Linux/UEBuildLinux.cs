@@ -557,50 +557,6 @@ namespace UnrealBuildTool
 				);
 			}
 
-			if (CompileEnvironment.bPGOOptimize)
-			{
-				DirectoryReference BaseDir = Unreal.WritableEngineDirectory;
-				if (Target.ProjectFile != null)
-				{
-					BaseDir = DirectoryReference.FromFile(Target.ProjectFile);
-					// projects put PGO data in Platform/Linux/Build/PGO, even if Linux platform isn't a Platform Extension
-					CompileEnvironment.PGODirectory = Path.Combine(BaseDir.FullName, "Platforms", Target.Platform.ToString(), "Build", "PGO");
-				}
-				else
-				{
-					// project-less build put PGO data in Engine/Build/Linux/PGO, because Linux platform isn't a Platform Extension
-					CompileEnvironment.PGODirectory = Path.Combine(BaseDir.FullName, "Build", Target.Platform.ToString(), "PGO");
-				}
-				CompileEnvironment.PGODirectory = CompileEnvironment.PGODirectory.Replace('\\', '/') + "/";
-				CompileEnvironment.PGOFilenamePrefix = String.Format("{0}-{1}-{2}.profdata", Target.Name, Target.Platform, Target.Configuration);
-
-				// Check if the profdata file exists and disable if not.
-				// If the file exists but has zero length, this is a "soft" disabling. E.g. PGO data has become stale and we want to temporarily compile without PGO - do not complain about it.
-				string PGOFilePath = Path.Combine(CompileEnvironment.PGODirectory, CompileEnvironment.PGOFilenamePrefix);
-				FileInfo Info = new FileInfo(PGOFilePath);
-				if (!Info.Exists || Info.Length == 0)
-				{
-					if (!Info.Exists)
-					{
-						Logger.LogWarning("Warning: PGO file '{PGOFilePath}' does not exist, disabling optimization", PGOFilePath);
-					}
-					else
-					{
-						Logger.LogInformation("PGO file '{PGOFilePath}' exists but has 0 length. Assuming that PGO data is temporarily missing, disabling optimization without a warning.", PGOFilePath);
-					}
-					CompileEnvironment.bPGOOptimize = false;
-					LinkEnvironment.bPGOOptimize = false;
-
-					CompileEnvironment.PGODirectory = "";
-					CompileEnvironment.PGOFilenamePrefix = "";
-				}
-				else
-				{
-					LinkEnvironment.PGODirectory = CompileEnvironment.PGODirectory;
-					LinkEnvironment.PGOFilenamePrefix = CompileEnvironment.PGOFilenamePrefix;
-				}
-			}
-
 			LinkEnvironment.bCodeCoverage = CompileEnvironment.bCodeCoverage;
 
 			// For consistency with other platforms, also enable LTO whenever doing profile-guided optimizations.

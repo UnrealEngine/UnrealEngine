@@ -2146,44 +2146,66 @@ namespace UnrealBuildTool
 
 			LinkEnvironment.ModuleDefinitionFile = Target.WindowsPlatform.ModuleDefinitionFile;
 
-			if (Target.bPGOOptimize || Target.bPGOProfile)
-			{
-				// Win64 PGO folder is Windows, the rest match the platform name
-				string PGOPlatform = Target.Platform == UnrealTargetPlatform.Win64 ? "Windows" : Target.Platform.ToString();
-
-				CompileEnvironment.PGODirectory = DirectoryReference.Combine(Target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms", PGOPlatform, "Build", "PGO").FullName;
-				CompileEnvironment.PGOFilenamePrefix = String.Format("{0}-{1}-{2}", Target.Name, Target.Platform, Target.Configuration);
-
-				LinkEnvironment.PGODirectory = CompileEnvironment.PGODirectory;
-				LinkEnvironment.PGOFilenamePrefix = CompileEnvironment.PGOFilenamePrefix;
-				LinkEnvironment.PGOMergedFilenamePrefix = Target.Platform == UnrealTargetPlatform.Win64 ? Target.WindowsPlatform.PreMergedPgdFilename : null;
-			}
-
 			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumTlsSlots.ToString());
 			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumThreadsWithTlsSlots.ToString());
+		}
 
-			// Validate PGO data
-			if (CompileEnvironment.bPGOOptimize && CompileEnvironment.PGODirectory != null && Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bIgnoreStalePGOData)
+		/// <inheritdoc/>
+		protected override string? GetStalePGOProfileDataReason(ReadOnlyTargetRules Target)
+		{
+			if (base.GetStalePGOProfileDataReason(Target) is string BaseReason)
 			{
-				string CompilerVersionFilename = Path.Combine(CompileEnvironment.PGODirectory!, "PGOProfileCompilerInfo.txt");
-				if (File.Exists(CompilerVersionFilename) && Target.WindowsPlatform.Environment != null)
+				return BaseReason;
+			}
+
+			// A non-merged MSVC .pgd is unusable without .pgc files
+			if (Target.WindowsPlatform.Compiler.IsMSVC() && String.IsNullOrEmpty(Target.WindowsPlatform.PreMergedPgdFilename)
+				&& Target.PGOProfileDataFiles is { Count: > 0 } Deps
+				&& !DirectoryReference.EnumerateFiles(Deps.First().Directory, $"{Deps.First().GetFileNameWithoutExtension()}!*.pgc").Any())
+			{
+				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the .pgd \"{Deps.First()}\" has no matching .pgc count files; generate them or specify a pre-merged .pgd (-PGOMergedPGD).";
+			}
+
+			// -IgnoreStalePGOData opts into detecting stale data early instead of failing the link with LNK1268.
+			if (!Target.WindowsPlatform.bIgnoreStalePGOData || Target.WindowsPlatform.Environment == null || Target.PGOProfileDataFiles is not { Count: > 0 } ProfileData)
+			{
+				return null;
+			}
+
+			FileReference CompilerVersionFile = FileReference.Combine(ProfileData.First().Directory, "PGOProfileCompilerInfo.txt");
+			if (!FileReference.Exists(CompilerVersionFile))
+			{
+				return null;
+			}
+
+			string[] Lines = FileReference.ReadAllLines(CompilerVersionFile);
+			if (Lines.Length < 2
+				|| !Enum.TryParse(Lines[0].Trim(), false, out WindowsCompiler ProfileCompiler)
+				|| !VersionNumber.TryParse(Lines[1].Trim(), out VersionNumber? ProfileVersion))
+			{
+				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the profile toolchain record \"{CompilerVersionFile}\" is malformed; regenerate the profile data.";
+			}
+
+			VersionNumber CompilerVersion = Target.WindowsPlatform.Compiler.IsIntel()
+				? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(Target.WindowsPlatform.Environment.CompilerPath)
+				: Target.WindowsPlatform.Environment.CompilerVersion;
+
+			if (Target.WindowsPlatform.Compiler.IsClang())
+			{
+				if (ProfileCompiler.IsClang() && ProfileVersion.Components[0] > CompilerVersion.Components[0])
 				{
-					string[] ProfileCompilerVersionLines = File.ReadAllLines(CompilerVersionFilename);
-					if (ProfileCompilerVersionLines.Length >= 2 & Enum.TryParse(ProfileCompilerVersionLines[0].Trim(), false, out WindowsCompiler ProfileCompiler) && VersionNumber.TryParse(ProfileCompilerVersionLines[1].Trim(), out VersionNumber? ProfileVersion))
-					{
-						VersionNumber CompilerVersion = Target.WindowsPlatform.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(Target.WindowsPlatform.Environment.CompilerPath) : Target.WindowsPlatform.Environment.CompilerVersion;
-						if (ProfileCompiler.IsClang() && ProfileVersion.Components[0] > CompilerVersion.Components[0])
-						{
-							Logger.LogWarning("PGO Profile major LLVM version is newer than PGO Optimize LLVM major version. Profile Guided Optimization will be disabled for {Config} until new PGO Profile data is generated.", Target.Configuration.ToString());
-							Logger.LogInformation("Profile: {ProfileCompiler} ({ProfileVersion}) Optimize: {OptimizeCompiler} ({OptimizeVersion})", ProfileCompiler, ProfileVersion, Target.WindowsPlatform.Compiler, CompilerVersion);
-							CompileEnvironment.bPGOOptimize = false;
-							LinkEnvironment.bPGOOptimize = false;
-							CompileEnvironment.bAllowLTCG = true;
-							LinkEnvironment.bAllowLTCG = true;
-						}
-					}
+					return $"PGO Profile major LLVM version ({ProfileCompiler} {ProfileVersion}) is newer than the PGO Optimize LLVM major version ({Target.WindowsPlatform.Compiler} {CompilerVersion}) for {Target.Configuration}; new PGO Profile data must be generated.";
 				}
 			}
+			else if (Target.WindowsPlatform.Compiler.IsMSVC())
+			{
+				if (!ProfileCompiler.IsMSVC() || ProfileVersion != CompilerVersion)
+				{
+					return $"PGO Profile was generated with {ProfileCompiler} {ProfileVersion} but the PGO Optimize toolchain is {Target.WindowsPlatform.Compiler} {CompilerVersion} for {Target.Configuration}; new PGO Profile data must be generated.";
+				}
+			}
+
+			return null;
 		}
 
 		/// <summary>

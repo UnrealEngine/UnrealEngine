@@ -454,6 +454,8 @@ namespace UnrealBuildTool
 
 		public bool bPGOOptimize => Inner.bPGOOptimize;
 
+		internal List<FileReference>? PGOProfileDataFiles => Inner.PGOProfileDataFiles;
+
 		public bool bSupportEditAndContinue => Inner.bSupportEditAndContinue;
 
 		public bool bCodeCoverage => Inner.bCodeCoverage;

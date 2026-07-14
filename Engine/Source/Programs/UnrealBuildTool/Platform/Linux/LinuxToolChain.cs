@@ -1065,10 +1065,9 @@ namespace UnrealBuildTool
 			LinkAction.bProducesImportLibrary = LinkEnvironment.bIsBuildingDLL;
 
 			// Add profdata as a prerequisite for pgo optimize
-			if (LinkEnvironment.bPGOOptimize && LinkEnvironment.PGODirectory != null && LinkEnvironment.PGOFilenamePrefix != null)
+			if (LinkEnvironment.bPGOOptimize)
 			{
-				DirectoryReference PGODir = new(LinkEnvironment.PGODirectory);
-				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(PGODir, LinkEnvironment.PGOFilenamePrefix)));
+				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(LinkEnvironment.PGOProfileFile));
 			}
 
 			FileItem RealOutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);

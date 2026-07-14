@@ -155,6 +155,8 @@ namespace UnrealBuildTool
 
 		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target);
 
+		protected override bool PGOImpliesLTCG => false;
+
 		public override void GetExternalBuildMetadata(FileReference? ProjectFile, StringBuilder Metadata)
 		{
 			base.GetExternalBuildMetadata(ProjectFile, Metadata);

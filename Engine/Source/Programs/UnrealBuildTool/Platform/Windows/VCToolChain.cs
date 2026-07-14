@@ -142,6 +142,9 @@ namespace UnrealBuildTool
 			}
 			Environment.SetEnvironmentVariable("PGO_PATH_TRANSLATION", String.Join(';', pgoPathTranslations.Order()));
 
+			// Suppress pgomgr warning nothing to merge when /USEPROFILE uses a pre-merged .pgd.
+			Environment.SetEnvironmentVariable("PGOMGR", "/nowarn:188", EnvironmentVariableTarget.Process);
+
 			// Don't allow the INCLUDE environment variable to propagate. It's set by the IDE based on the IncludePath property in the project files which we
 			// add to improve Visual Studio memory usage, but we don't actually need it to set when invoking the compiler. Doing so results in it being converted
 			// into /I arguments by the CL driver, which results in errors due to the command line not fitting into the PDB debug record.
@@ -170,6 +173,32 @@ namespace UnrealBuildTool
 			else
 			{
 				Lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.CompilerVersion} compiler ({EnvVars.CompilerDir}) with {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} {EnvVars.ToolChainVersion} runtime ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
+			}
+
+			// Sample-based PGO only applies to the Clang compilers; MSVC always uses instrumented PGO.
+			bool bSampleBasedPGO = Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO;
+			if (Target.bPGOOptimize)
+			{
+				Lines.Add(bSampleBasedPGO
+					? "Using Sample-Based Profile Guided Optimization (PGO)"
+					: "Using Profile Guided Optimization (PGO)");
+				foreach (FileReference PGOInput in Target.PGOProfileDataFiles ?? [])
+				{
+					Lines.Add($"  {PGOInput}");
+				}
+			}
+			else if (Target.bPGOProfile)
+			{
+				Lines.Add(bSampleBasedPGO
+					? "Using Sample-Based Profile Guided Instrumentation (PGI)"
+					: "Using Profile Guided Instrumentation (PGI)");
+			}
+			
+			if (Target.bAllowLTCG)
+			{
+				Lines.Add(EnvVars.Compiler.IsClang() && EnvVars.bAllowClangLinker
+					? "Using Thin Link Time Optimization (ThinLTO). Linking may take a while."
+					: "Using Link Time Code Gen Optimization (LTGC). Linking will take a long time.");
 			}
 
 			DynamicDebuggingInfo(Lines);
@@ -385,46 +414,6 @@ namespace UnrealBuildTool
 		{
 			string SourceDependsFileString = NormalizeCommandLinePath(SourceDependsFile, RootPaths);
 			Arguments.Add($"/clang:-MD /clang:-MF\"{SourceDependsFileString}\"");
-		}
-
-		protected static FileReference GetClangCompileProfDataFilename(CppCompileEnvironment CompileEnvironment)
-		{
-			string ProfDataFilename = Path.Combine(CompileEnvironment.PGODirectory!, CompileEnvironment.PGOFilenamePrefix!);
-			if (File.Exists(ProfDataFilename)) 
-			{
-				return new FileReference(ProfDataFilename);
-			}
-			// If an exact match doesn't exist, fall back to an alternative. This is supported for building Test with Shipping PGO data for example
-			string[] ProfDataFiles = Directory.GetFiles(CompileEnvironment.PGODirectory!, "*.profdata");
-			if (ProfDataFiles.Length > 1)
-			{
-				throw new BuildException($"More than one .profdata file found in \"{CompileEnvironment.PGODirectory}\" and \"{ProfDataFilename}\" not found ");
-			}
-			if (ProfDataFiles.Length == 0)
-			{
-				throw new BuildException($"No .profdata files found in \"{CompileEnvironment.PGODirectory}\".");
-			}
-			return new FileReference(ProfDataFiles.First());
-		}
-
-		protected static FileReference GetClangLinkProfDataFilename(LinkEnvironment LinkEnvironment)
-		{
-			string ProfDataFilename = Path.Combine(LinkEnvironment.PGODirectory!, LinkEnvironment.PGOFilenamePrefix!);
-			if (File.Exists(ProfDataFilename))
-			{
-				return new FileReference(ProfDataFilename);
-			}
-			// If an exact match doesn't exist, fall back to an alternative. This is supported for building Test with Shipping PGO data for example
-			string[] ProfDataFiles = Directory.GetFiles(LinkEnvironment.PGODirectory!, "*.profdata");
-			if (ProfDataFiles.Length > 1)
-			{
-				throw new BuildException($"More than one .profdata file found in \"{LinkEnvironment.PGODirectory}\" and \"{ProfDataFilename}\" not found ");
-			}
-			if (ProfDataFiles.Length == 0)
-			{
-				throw new BuildException($"No .profdata files found in \"{LinkEnvironment.PGODirectory}\".");
-			}
-			return new FileReference(ProfDataFiles.First());
 		}
 
 		private static void AddExceptionArguments(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
@@ -1027,7 +1016,7 @@ namespace UnrealBuildTool
 						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
 							Arguments.Add("-fprofile-sample-generate");
-							Arguments.Add($"-fprofile-dwo-dir=\"{CompileEnvironment.PGODirectory!}\"");
+							Arguments.Add($"-fprofile-dwo-dir=\"{CompileEnvironment.PGOProfileFile.Directory}\"");
 							Arguments.Add("-gsplit-dwarf");
 						}
 						else
@@ -1050,25 +1039,21 @@ namespace UnrealBuildTool
 				else if (CompileEnvironment.bPGOOptimize)
 				{
 					// Use a merged profdata file.
-					if (Directory.Exists(CompileEnvironment.PGODirectory))
+					FileReference ProfDataFilename = CompileEnvironment.PGOProfileFile;
+					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
-						FileReference ProfDataFilename = GetClangCompileProfDataFilename(CompileEnvironment);
-						Log.TraceInformationOnce($"Using PGO profile data \"{ProfDataFilename}\"");
-						if (Target.WindowsPlatform.bSampleBasedPGO)
+						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
-							if (Target.WindowsPlatform.Compiler.IsIntel())
-							{
-								Arguments.Add($"-fprofile-sample-use=\"{ProfDataFilename}\"");
-							}
-							else
-							{
-								Arguments.Add($"/clang:-fprofile-sample-use=\"{ProfDataFilename}\"");
-							}
+							Arguments.Add($"-fprofile-sample-use=\"{ProfDataFilename}\"");
 						}
 						else
 						{
-							Arguments.Add($"-fprofile-use=\"{ProfDataFilename}\"");
+							Arguments.Add($"/clang:-fprofile-sample-use=\"{ProfDataFilename}\"");
 						}
+					}
+					else
+					{
+						Arguments.Add($"-fprofile-use=\"{ProfDataFilename}\"");
 					}
 				}
 			}
@@ -2134,10 +2119,7 @@ namespace UnrealBuildTool
 
 			if (EnvVars.Compiler.IsClang() && CompileEnvironment.bPGOOptimize)
 			{
-				if (Directory.Exists(CompileEnvironment.PGODirectory))
-				{
-					BaseCompileAction.AdditionalPrerequisiteItems.Add(FileItem.GetItemByFileReference(GetClangCompileProfDataFilename(CompileEnvironment)));
-				}
+				BaseCompileAction.AdditionalPrerequisiteItems.Add(FileItem.GetItemByFileReference(CompileEnvironment.PGOProfileFile));
 			}
 
 			// Generate the timing info
@@ -2588,12 +2570,12 @@ namespace UnrealBuildTool
 
 		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
-			if (Target.bPGOOptimize)
+			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
+
+			if (Target.bPGOOptimize && Target.PGOProfileDataFiles is { Count: > 0 } ProfileData)
 			{
-				// Win64 PGO folder is Windows, the rest match the platform name
-				string PGOPlatform = Target.Platform == UnrealTargetPlatform.Win64 ? "Windows" : Target.Platform.ToString();
-				DirectoryReference PGODirectory = DirectoryReference.Combine(Target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms", PGOPlatform, "Build", "PGO");
-				MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(FileReference.Combine(PGODirectory, "PGOProfileCompilerInfo.txt")));
+				ProfileData.ForEach(x => MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(x)));
+				MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(FileReference.Combine(ProfileData.First().Directory, "PGOProfileCompilerInfo.txt")));
 			}
 
 			if (Target.bPrintToolChainTimingInfo || Target.WindowsPlatform.bCompilerTrace)
@@ -3555,12 +3537,23 @@ namespace UnrealBuildTool
 			// Allow the toolchain to adjust/process the link arguments
 			ModifyFinalLinkArguments(LinkEnvironment, Arguments, bBuildImportLibraryOnly);
 
-			// Add training data as a prerequisite for pgo optimize
-			if (EnvVars.Compiler.IsMSVC() && LinkEnvironment.bPGOOptimize && LinkEnvironment.PGOFilenamePrefix != null && LinkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
+			// Stage the MSVC PGO training data (.pgd + .pgc) into the link output dir
+			if (EnvVars.Compiler.IsMSVC() && LinkEnvironment.bPGOOptimize && LinkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
 			{
-				// training data files are copied to the output directory in ModifyFinalLinkArguments() -> PreparePGOFilesMsvc()
-				PrerequisiteItems.AddRange(DirectoryReference.EnumerateFiles(LinkEnvironment.OutputDirectory!, $"{LinkEnvironment.PGOFilenamePrefix}*.pgd").Select(FileItem.GetItemByFileReference));
-				PrerequisiteItems.AddRange(DirectoryReference.EnumerateFiles(LinkEnvironment.OutputDirectory!, $"{LinkEnvironment.PGOFilenamePrefix}*.pgc").Select(FileItem.GetItemByFileReference));
+				string OutBase = LinkEnvironment.OutputFilePath.GetFileNameWithoutExtension();
+				int PgcIndex = 0;
+				foreach (FileReference Src in LinkEnvironment.PGOProfileData)
+				{
+					FileReference Dest = Src.HasExtension(".pgd")
+						? FileReference.Combine(LinkEnvironment.OutputDirectory!, $"{OutBase}.pgd")
+						: FileReference.Combine(LinkEnvironment.OutputDirectory!, $"{OutBase}!{++PgcIndex}.pgc");
+					PrerequisiteItems.Add(Graph.CreateCopyAction(Src, Dest));
+				}
+			}
+
+			if (EnvVars.Compiler.IsMSVC() && LinkEnvironment.bPGOProfile && LinkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
+			{
+				ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(LinkEnvironment.OutputDirectory!, $"{LinkEnvironment.OutputFilePath.GetFileNameWithoutExtension()}.pgd")));
 			}
 
 			if (IsDynamicDebuggingEnabled)
@@ -3641,7 +3634,7 @@ namespace UnrealBuildTool
 
 			if (EnvVars.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.bPGOOptimize)
 			{
-				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(GetClangLinkProfDataFilename(LinkEnvironment)));
+				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(LinkEnvironment.PGOProfileFile));
 			}
 
 			// Create link repro if requested, this argument is intentionally not added to the response file
@@ -3664,95 +3657,6 @@ namespace UnrealBuildTool
 			LinkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
 
 			return OutputFile;
-		}
-
-		protected bool PreparePGOFilesMsvc(LinkEnvironment LinkEnvironment)
-		{
-			if (LinkEnvironment.bPGOOptimize && LinkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
-			{
-				if (!Directory.Exists(LinkEnvironment.PGODirectory))
-				{
-					Logger.LogWarning("\"{PGODir}\" does not exist", LinkEnvironment.PGODirectory);
-					return false;
-				}
-
-				// The linker expects the .pgd and any .pgc files to be in the output directory.
-				// Copy the files there and make them writable...
-				Logger.LogInformation("...copying the profile guided optimization files to output directory...");
-
-				// prefer a PGD file that matches the output file
-				string PGDFile = Path.Combine(LinkEnvironment.PGODirectory!, LinkEnvironment.PGOFilenamePrefix + ".pgd");
-				string[] PGCFiles = Array.Empty<string>();
-
-				bool bUsingMergedPGD = false;
-
-				// check if we are using a pre-merged pgd file, if so use it instead
-				if (LinkEnvironment.PGOMergedFilenamePrefix != null)
-				{
-					string MergedPGDFile = Path.Combine(LinkEnvironment.PGODirectory!, LinkEnvironment.PGOMergedFilenamePrefix + ".pgd");
-					if (File.Exists(MergedPGDFile))
-					{
-						// Only use the merged pgd file if it actually exists, otherwise keep the default behavior
-						PGDFile = MergedPGDFile;
-						bUsingMergedPGD = true;
-						Environment.SetEnvironmentVariable("PGOMGR", "/nowarn:188", EnvironmentVariableTarget.Process);
-					}
-					else
-					{
-						Logger.LogWarning("The specified merged .pgd file \"{MergedPgdFile}\" was not found.", LinkEnvironment.PGOMergedFilenamePrefix);
-					}
-				}
-
-				if (!bUsingMergedPGD)
-				{
-					if (!File.Exists(PGDFile))
-					{
-						string[] PGDFiles = Directory.GetFiles(LinkEnvironment.PGODirectory!, "*.pgd");
-						if (PGDFiles.Length > 1)
-						{
-							throw new BuildException("More than one .pgd file found in \"{0}\" and \"{1}\" not found ", LinkEnvironment.PGODirectory,
-								PGDFile);
-						}
-						else if (PGDFiles.Length == 0)
-						{
-							Logger.LogWarning("No .pgd files found in \"{PgoDir}\".", LinkEnvironment.PGODirectory);
-							return false;
-						}
-
-						PGDFile = PGDFiles.First();
-					}
-
-					PGCFiles = Directory.GetFiles(LinkEnvironment.PGODirectory!, "*.pgc");
-					if (PGCFiles.Length == 0)
-					{
-						Logger.LogWarning("No .pgc files found in \"{PgoDir}\".", LinkEnvironment.PGODirectory);
-						return false;
-					}
-				}
-
-				// Make sure the destination directory exists!
-				Directory.CreateDirectory(LinkEnvironment.OutputDirectory!.FullName);
-
-				// Copy the .pgd to the linker output directory, renaming it to match the PGO filename prefix.
-				string DestPGDFile = Path.Combine(LinkEnvironment.OutputDirectory.FullName, LinkEnvironment.PGOFilenamePrefix + ".pgd");
-				Logger.LogInformation("{Source} -> {Target}", PGDFile, DestPGDFile);
-				File.Copy(PGDFile, DestPGDFile, true);
-				File.SetAttributes(DestPGDFile, FileAttributes.Normal);
-
-				// Copy the *!n.pgc files (where n is an integer), renaming them to match the PGO filename prefix and ensuring they are numbered sequentially
-				int PGCFileIndex = 0;
-				foreach (string SrcFilePath in PGCFiles)
-				{
-					string DestFileName = String.Format("{0}!{1}.pgc", LinkEnvironment.PGOFilenamePrefix, ++PGCFileIndex);
-					string DestFilePath = Path.Combine(LinkEnvironment.OutputDirectory.FullName, DestFileName);
-
-					Logger.LogInformation("{Source} -> {Target}", SrcFilePath, DestFilePath);
-					File.Copy(SrcFilePath, DestFilePath, true);
-					File.SetAttributes(DestFilePath, FileAttributes.Normal);
-				}
-			}
-
-			return true;
 		}
 
 		static readonly string[] PGOIgnoredLinkerSwitch =
@@ -3787,8 +3691,8 @@ namespace UnrealBuildTool
 			{
 				VersionNumber CompilerVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
 				string[] CompilerVersionLines = { EnvVars.Compiler.ToString(), CompilerVersion.ToString() };
-				string CompilerVersionFilename = Path.Combine(LinkEnvironment.PGODirectory!, "PGOProfileCompilerInfo.txt");
-				Utils.WriteFileIfChanged(new FileReference(CompilerVersionFilename), CompilerVersionLines, Logger);
+				FileReference CompilerVersionFile = FileReference.Combine(LinkEnvironment.PGOProfileFile.Directory, "PGOProfileCompilerInfo.txt");
+				Utils.WriteFileIfChanged(CompilerVersionFile, CompilerVersionLines, Logger);
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsMSVC())
@@ -3797,17 +3701,17 @@ namespace UnrealBuildTool
 				{
 					// serialize the linker arguments for comparing /USEPROFILE and /GENPROFILE
 					IEnumerable<string> PGOArguments = RemovePGOIgnoredSwitches(Arguments);
-					string PGOProfileLinkArgsFile = Path.Combine(LinkEnvironment.PGODirectory!, "PGOProfileLinkArgs.txt");
+					FileReference PGOProfileLinkArgsFile = FileReference.Combine(LinkEnvironment.PGOProfileFile.Directory, "PGOProfileLinkArgs.txt");
 
 					if (bPGOProfile)
 					{
 						// save the latest linker arguments for /GENPROFILE alongside the PGO data
-						Utils.WriteFileIfChanged(new FileReference(PGOProfileLinkArgsFile), PGOArguments, Logger);
+						Utils.WriteFileIfChanged(PGOProfileLinkArgsFile, PGOArguments, Logger);
 					}
-					else if (bPGOOptimize && Target.WindowsPlatform.bIgnoreStalePGOData && File.Exists(PGOProfileLinkArgsFile))
+					else if (bPGOOptimize && Target.WindowsPlatform.bIgnoreStalePGOData && FileReference.Exists(PGOProfileLinkArgsFile))
 					{
 						// compare latest linker arguments for /USEPROFILE to the last known /GENPROFILE and disable /USEPROFILE if they are different to avoid LNK1268
-						IEnumerable<string> PGOProfileLinkArgs = RemovePGOIgnoredSwitches(File.ReadAllLines(PGOProfileLinkArgsFile));
+						IEnumerable<string> PGOProfileLinkArgs = RemovePGOIgnoredSwitches(FileReference.ReadAllLines(PGOProfileLinkArgsFile));
 						IEnumerable<string> AddedPGOArgs = PGOArguments.Except(PGOProfileLinkArgs);
 						IEnumerable<string> RemovedPGOArgs = PGOProfileLinkArgs.Except(PGOArguments);
 
@@ -3843,38 +3747,26 @@ namespace UnrealBuildTool
 					{
 						Arguments.Add("/LTCG");
 					}
-					Log.TraceInformationOnce("Enabling Link-time code generation (LTCG) as Profile Guided Optimization (PGO) was requested. Linking will take a while.");
 				}
 
 				if (bPGOOptimize)
 				{
-					if (PreparePGOFilesMsvc(LinkEnvironment))
-					{
-						Arguments.Add("/USEPROFILE");
-						Log.TraceInformationOnce("Enabling using Profile Guided Optimization (PGO). Linking will take a while.");
-					}
-					else
-					{
-						Logger.LogWarning("Unable to prepare Profile Guided Optimization (PGO) files. Using PGO Optimize build will be disabled.");
-					}
+					Arguments.Add("/USEPROFILE");
 				}
 				else if (bPGOProfile)
 				{
 					if (Target.WindowsPlatform.bUseFastGenProfile)
 					{
-						Log.TraceInformationOnce("Enabling generating Fastgen Profile Guided Optimization (PGO). Linking will take a while.");
 						Arguments.Add("/FASTGENPROFILE");
 					}
 					else
 					{
 						if (Target.WindowsPlatform.bPGONoExtraCounters)
 						{
-							Log.TraceInformationOnce("Enabling generating Profile Guided Optimization No Extra Counters (PGO). Linking will take a while.");
 							Arguments.Add("/GENPROFILE:NOTRACKEH");
 						}
 						else
 						{
-							Log.TraceInformationOnce("Enabling generating Profile Guided Optimization (PGO). Linking will take a while.");
 							Arguments.Add("/GENPROFILE");
 						}
 					}
@@ -3886,15 +3778,6 @@ namespace UnrealBuildTool
 				{
 					if (Target.WindowsPlatform.bAllowClangLinker)
 					{
-						if (bPGOOptimize || bPGOProfile)
-						{
-							Log.TraceInformationOnce("Enabling Link-time optimization as Profile Guided Optimization (PGO) was requested. Linking will take a while.");
-						}
-						else
-						{
-							Log.TraceInformationOnce("Enabling Link-time optimization. Linking will take a while.");
-						}
-
 						// lld should consider logical cores when determining how many threads to use
 						Arguments.Add("/opt:lldltojobs=all");
 
@@ -3924,51 +3807,30 @@ namespace UnrealBuildTool
 				{
 					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
-						if (Directory.Exists(LinkEnvironment.PGODirectory))
+						Arguments.Add($"/dwodir:\"{LinkEnvironment.PGOProfileFile.Directory}\"");
+
+						if (LinkEnvironment.bAllowLTCG && Target.WindowsPlatform.bAllowClangLinker)
 						{
-							FileReference ProfDataFilename = GetClangLinkProfDataFilename(LinkEnvironment);
-
-							Log.TraceInformationOnce("Enabling using Sample-Based Profile Guided Optimization (SPGO). Linking will take a while.");
-
-							Arguments.Add($"/dwodir:\"{LinkEnvironment.PGODirectory!}\"");
-
-							if (LinkEnvironment.bAllowLTCG && Target.WindowsPlatform.bAllowClangLinker)
-							{
-								// Use a merged profdata file.
-								Arguments.Add($"/lto-sample-profile:\"{ProfDataFilename}\"");
-							}
-
-							if (Target.WindowsPlatform.Compiler.IsIntel())
-							{
-								Arguments.Add($"-fprofile-sample-use=\"{ProfDataFilename}\"");
-							}
+							// Use a merged profdata file.
+							Arguments.Add($"/lto-sample-profile:\"{LinkEnvironment.PGOProfileFile}\"");
 						}
-						else
+
+						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
-							Logger.LogWarning("\"{PGODir}\" does not exist. Using PGO Optimize build will be disabled.", LinkEnvironment.PGODirectory);
+							Arguments.Add($"-fprofile-sample-use=\"{LinkEnvironment.PGOProfileFile}\"");
 						}
-					}
-					else
-					{
-						Log.TraceInformationOnce("Enabling using Profile Guided Optimization (PGO). Linking will take a while.");
 					}
 				}
 				else if (bPGOProfile)
 				{
 					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
-						Log.TraceInformationOnce("Enabling generating Sample-based Profile Guided Optimization (SPGO). Linking will take a while.");
-
 						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
 							Arguments.Add("-profile-sample-generate");
 						}
 
-						Arguments.Add($"/dwodir:\"{LinkEnvironment.PGODirectory!}\"");
-					}
-					else
-					{
-						Log.TraceInformationOnce("Enabling generating Profile Guided Optimization (PGO). Linking will take a while.");
+						Arguments.Add($"/dwodir:\"{LinkEnvironment.PGOProfileFile.Directory}\"");
 					}
 				}
 			}
@@ -4092,27 +3954,6 @@ namespace UnrealBuildTool
 			if (!String.IsNullOrEmpty(Target.WindowsPlatform.DiaSdkDir))
 			{
 				EpicGames.UBA.Utils.RegisterPathHash(new(Target.WindowsPlatform.DiaSdkDir), EnvVars.ToolChainVersion.ToString());
-			}
-
-			// Validate PGO data
-			if (EnvVars.Compiler.IsClang() && GlobalLinkEnvironment.bPGOOptimize && Target.WindowsPlatform.bIgnoreStalePGOData)
-			{
-				string CompilerVersionFilename = Path.Combine(GlobalLinkEnvironment.PGODirectory!, "PGOProfileCompilerInfo.txt");
-				if (File.Exists(CompilerVersionFilename))
-				{
-					string[] ProfileCompilerVersionLines = File.ReadAllLines(CompilerVersionFilename);
-					if (ProfileCompilerVersionLines.Length >= 2 & Enum.TryParse(ProfileCompilerVersionLines[0].Trim(), false, out WindowsCompiler ProfileCompiler) && VersionNumber.TryParse(ProfileCompilerVersionLines[1].Trim(), out VersionNumber? ProfileVersion))
-					{
-						VersionNumber CompilerVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
-						if (ProfileCompiler.IsClang() && ProfileVersion.Components[0] > CompilerVersion.Components[0])
-						{
-							Logger.LogWarning("PGO Profile major LLVM version is newer than PGO Optimize LLVM major version. Profile Guided Optimization will be disabled for {Config} until new PGO Profile data is generated.", Target.Configuration.ToString());
-							Logger.LogInformation("Profile: {ProfileCompiler} ({ProfileVersion}) Optimize: {OptimizeCompiler} ({OptimizeVersion})", ProfileCompiler, ProfileVersion, EnvVars.Compiler, CompilerVersion);
-							GlobalCompileEnvironment.bPGOOptimize = false;
-							GlobalLinkEnvironment.bPGOOptimize = false;
-						}
-					}
-				}
 			}
 		}
 

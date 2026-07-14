@@ -153,6 +153,7 @@ namespace UnrealBuildTool
 		public WarningLevel ModuleIncludeSubdirectoryWarningLevel => _inner.ModuleIncludeSubdirectoryWarningLevel;
 		public WarningLevel DisablePluginsConflictWarningLevel => _inner.DisablePluginsConflictWarningLevel;
 		public WarningLevel NonInlinedGenCppWarningLevel => _inner.NonInlinedGenCppWarningLevel;
+		public WarningLevel UnusablePGODataWarningLevel => _inner.UnusablePGODataWarningLevel;
 
 		#endregion -- Rules Validation Warning Settings --
 #pragma warning restore C1591

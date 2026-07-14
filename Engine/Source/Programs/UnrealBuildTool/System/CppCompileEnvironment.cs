@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Enumeration;
 using EpicGames.Core;
 using UnrealBuildBase;
@@ -592,22 +593,25 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to enable Profile Guided Optimization (PGO) instrumentation in this build.
 		/// </summary>
-		public bool bPGOProfile;
+		[MemberNotNullWhen(true, nameof(PGOProfileData))]
+		public bool bPGOProfile { get; set; }
 
 		/// <summary>
 		/// Whether to optimize this build with Profile Guided Optimization (PGO).
 		/// </summary>
-		public bool bPGOOptimize;
+		[MemberNotNullWhen(true, nameof(PGOProfileData))]
+		public bool bPGOOptimize { get; set; }
 
 		/// <summary>
-		/// Platform specific directory where PGO profiling data is stored.
+		/// Platform specific PGO profiling data files. The first entry is the primary (clang .profdata / MSVC .pgd); any remainingentries are the MSVC .pgc count files.
 		/// </summary>
-		public string? PGODirectory;
+		public IReadOnlyList<FileReference>? PGOProfileData;
 
 		/// <summary>
-		/// Platform specific filename where PGO profiling data is saved.
+		/// The primary PGO profile-data file
 		/// </summary>
-		public string? PGOFilenamePrefix;
+		public FileReference PGOProfileFile => PGOProfileData?[0]
+			?? throw new BuildException("PGOProfileFile not set when bPGOProfile or bPGOOptimize is enabled. This should never happen.");
 
 		/// <summary>
 		/// Whether to log detailed timing info from the compiler
@@ -941,8 +945,7 @@ namespace UnrealBuildTool
 			bAllowLTCG = Other.bAllowLTCG;
 			bPGOOptimize = Other.bPGOOptimize;
 			bPGOProfile = Other.bPGOProfile;
-			PGOFilenamePrefix = Other.PGOFilenamePrefix;
-			PGODirectory = Other.PGODirectory;
+			PGOProfileData = Other.PGOProfileData;
 			bPrintTimingInfo = Other.bPrintTimingInfo;
 			bAllowRemotelyCompiledPCHs = Other.bAllowRemotelyCompiledPCHs;
 			bHasSharedResponseFile = Other.bHasSharedResponseFile;

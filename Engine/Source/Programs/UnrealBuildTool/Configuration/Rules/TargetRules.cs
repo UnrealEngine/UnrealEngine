@@ -2420,6 +2420,11 @@ namespace UnrealBuildTool
 		public bool bPGOOptimize { get; set; }
 
 		/// <summary>
+		/// PGO profile-data inputs.
+		/// </summary>
+		internal List<FileReference>? PGOProfileDataFiles;
+
+		/// <summary>
 		/// Whether the target requires code coverage compilation and linking.
 		/// </summary>
 		[CommandLine("-CodeCoverage", Value = "true")]

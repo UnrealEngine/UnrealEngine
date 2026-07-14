@@ -100,5 +100,19 @@ namespace UnrealBuildTool
 			set => _nonInlinedGenCppWarningLevel = value;
 		}
 		private WarningLevel _nonInlinedGenCppWarningLevel;
+
+		/// <summary>
+		/// What to do when PGO Optimize is requested but the profile data is missing, ambiguous, or stale.
+		/// If not an error PGO will be disabled, optionally force enabling LTCG based on platform settings.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[BasicWarningLevelDefault(WarningLevel.Warning)]
+		public WarningLevel UnusablePGODataWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.UnusablePGODataWarningLevel, _unusablePGODataWarningLevel);
+			set => _unusablePGODataWarningLevel = value;
+		}
+		private WarningLevel _unusablePGODataWarningLevel;
 	}
 }
