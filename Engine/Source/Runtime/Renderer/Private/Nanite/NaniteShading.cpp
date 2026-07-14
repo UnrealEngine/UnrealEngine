@@ -1102,10 +1102,14 @@ bool LoadBasePassPipeline(
 	auto LoadShadingMaterial = [&](const FMaterialRenderProxy* MaterialProxyPtr)
 	{
 		const FMaterial& ShadingMaterial = MaterialProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
-		checkf(Nanite::IsSupportedMaterialDomain(ShadingMaterial.GetMaterialDomain()), TEXT("Material '%s' uses unsupported material domain '%s'."),
-				*ShadingMaterial.GetFriendlyName(), *MaterialDomainString(ShadingMaterial.GetMaterialDomain()));
-		checkf(Nanite::IsSupportedBlendMode(ShadingMaterial), TEXT("Material '%s' uses unsupported blend mode '%s'."),
-				*ShadingMaterial.GetFriendlyName(), *GetBlendModeString(ShadingMaterial.GetBlendMode()));
+
+		// Unsupported materials (e.g. a translucent material while r.Nanite.AllowTranslucency is disabled) must not
+		// reach the base pass. Fail here so the caller retries with the default material rather than asserting; the
+		// material audit has already warned about the unsupported blend mode/domain.
+		if (!Nanite::IsSupportedMaterialDomain(ShadingMaterial.GetMaterialDomain()) || !Nanite::IsSupportedBlendMode(ShadingMaterial))
+		{
+			return false;
+		}
 
 		const FMaterialShadingModelField ShadingModels = ShadingMaterial.GetShadingModels();
 
