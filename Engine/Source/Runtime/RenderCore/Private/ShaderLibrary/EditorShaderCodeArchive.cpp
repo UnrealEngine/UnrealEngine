@@ -258,7 +258,7 @@ bool FEditorShaderCodeArchive::HasDataToCopy() const
 	return bHasCopiedAndCleared ? !ShaderMapsToCopy.IsEmpty() : !SerializedShaders.ShaderMapHashes.IsEmpty();
 }
 
-void FEditorShaderCodeArchive::CopyToCompactBinary(FCbWriter& Writer, FSerializedShaderArchive& TransferArchive, TArray<uint8>& TransferCode)
+void FEditorShaderCodeArchive::CopyToCompactBinary(FCbWriter& Writer, FSerializedShaderArchive& TransferArchive, TConstArrayView64<uint8> TransferCode)
 {
 	Writer.BeginObject();
 	Writer << "SerializedShaders" << TransferArchive;
@@ -280,7 +280,7 @@ bool FEditorShaderCodeArchive::AppendFromCompactBinary(FCbFieldView Field, ECook
 	return AppendFromArchive(TransferArchive, TransferCode, CookSource, OutCodeStats);
 }
 
-void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& TargetArchive, TArray<uint8>& TargetFlatShaderCode,
+void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& TargetArchive, TArray64<uint8>& TargetFlatShaderCode,
 	bool& bOutRanOutOfRoom, int64 MaxShaderSize, int64 MaxShaderCount, ECookShaderLibrarySource CookSource)
 {
 	bOutRanOutOfRoom = false;

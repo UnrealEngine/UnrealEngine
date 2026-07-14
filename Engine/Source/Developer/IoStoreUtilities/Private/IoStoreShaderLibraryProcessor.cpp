@@ -299,6 +299,9 @@ class FSerializedShaderArchiveBuffer : public FSerializedShaderArchive
 	int64 OffsetToShaderCode = 0;
 
 public:
+	// 8 GiB sanity ceiling on monolithic flat shader code; beyond this the build will LOG Error and drop shaders.
+	static constexpr int64 MaxFlatShaderCodeSize = 8ll * 1024 * 1024 * 1024;
+
 	bool LoadFromIoBuffer(FIoBuffer&& InBuffer)
 	{
 		LibraryBuffer = MoveTemp(InBuffer);
@@ -364,11 +367,10 @@ public:
 	bool LoadFromEditorArchive(FEditorShaderCodeArchive& ShaderCodeArchive)
 	{
 		// Copy editor archive to this archive
-		TArray<uint8> FlatShaderCode;
+		TArray64<uint8> FlatShaderCode;
 		bool bRanOutOfRoom = false;
-		constexpr int64 kShaderSizeLimit = MAX_int32; // Limited by max capacity of TArray<>::Num()
 		constexpr int64 kNoShaderCountLimit = -1;
-		ShaderCodeArchive.CopyToArchiveAndClear(*this, FlatShaderCode, bRanOutOfRoom, kShaderSizeLimit, kNoShaderCountLimit, ECookShaderLibrarySource::CurrentCook);
+		ShaderCodeArchive.CopyToArchiveAndClear(*this, FlatShaderCode, bRanOutOfRoom, MaxFlatShaderCodeSize, kNoShaderCountLimit, ECookShaderLibrarySource::CurrentCook);
 		if (bRanOutOfRoom)
 		{
 			return false;
@@ -2701,7 +2703,7 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 			}
 			else
 			{
-				UE_LOGF(LogIoStore, Error, "Could not serialize shaders from monolithic archive '%ls'", *LibraryNameInfo.GetLibraryName());
+				UE_LOGF(LogIoStore, Error, "Monolithic shader library '%ls' exceeds the %.1f GiB flat-code cap; shaders will be dropped and the library not built. Raise FSerializedShaderArchiveBuffer::MaxFlatShaderCodeSize or split the content.", *LibraryNameInfo.GetLibraryName(), (double)FSerializedShaderArchiveBuffer::MaxFlatShaderCodeSize / (1024.0 * 1024.0 * 1024.0));
 				return false;
 			}
 

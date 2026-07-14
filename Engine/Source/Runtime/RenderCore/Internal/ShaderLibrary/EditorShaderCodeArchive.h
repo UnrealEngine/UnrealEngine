@@ -117,7 +117,7 @@ public:
 
 	/** Writes the specified transfer archive and transfer code with the compact binary writer.
 	 * This is only a member function for consistency with FEditorShaderStableInfo. */
-	RENDERCORE_API void CopyToCompactBinary(FCbWriter& Writer, FSerializedShaderArchive& TransferArchive, TArray<uint8>& TransferCode);
+	RENDERCORE_API void CopyToCompactBinary(FCbWriter& Writer, FSerializedShaderArchive& TransferArchive, TConstArrayView64<uint8> TransferCode);
 
 	/** Loads (LoadFromCompactBinary) and appends (AppendFromArchive) all serialized shaders from the specified compact binary field to this archive. */
 	RENDERCORE_API bool AppendFromCompactBinary(FCbFieldView Field, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr);
@@ -125,7 +125,7 @@ public:
 	/** Copies all serialized shaders to the target archive and its flat shader code array.
 	 * This also flushes the shared buffer of all serialized shaders in this archive to release potentially large amounts of memory.
 	 * If output parameter bOutRanOutOfRoom is true after this call, additional serialized shaders should be copied into the next target archive. */
-	RENDERCORE_API void CopyToArchiveAndClear(FSerializedShaderArchive& TargetArchive, TArray<uint8>& TargetFlatShaderCode,
+	RENDERCORE_API void CopyToArchiveAndClear(FSerializedShaderArchive& TargetArchive, TArray64<uint8>& TargetFlatShaderCode,
 		bool& bOutRanOutOfRoom, int64 MaxShaderSize, int64 MaxShaderCount, ECookShaderLibrarySource CookSource);
 
 	/** Appends all entries of the source archive to the list of serialized shaders in this archive, including copies of the shader code. */

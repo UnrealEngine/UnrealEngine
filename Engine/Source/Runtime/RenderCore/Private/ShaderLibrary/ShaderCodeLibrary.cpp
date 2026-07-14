@@ -1597,7 +1597,7 @@ public:
 				if ((CodeArchive && CodeArchive->HasDataToCopy()))
 				{
 					FSerializedShaderArchive TransferArchive;
-					TArray<uint8> TransferCode;
+					TArray64<uint8> TransferCode;
 					int64 MaxShaderSizeThisCall = RemainingSize;
 					int64 MaxShaderCount = -1;
 					bool bRanOutOfRoom;
