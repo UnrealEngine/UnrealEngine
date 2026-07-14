@@ -42,15 +42,33 @@ const issueStyles = {
         padding: '2px 5px',
         borderRadius: 3,
         selectors: {
-            '.text' : { display: 'none' },
-            '&:hover .text' : { display: 'inline-block' }
+            '.text' : {
+                display: 'inline-block',
+                maxWidth: 90,
+                overflow: 'hidden' as const,
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                verticalAlign: 'bottom'
+            },
+            '&:hover .text' : { maxWidth: 'none' }
         }
     },
     linkTagSmallBottom: {
-        borderBottom: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        borderBottom: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#00000062"}`,
         backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
         padding: '2px 5px',
         borderRadius: 3
+    },
+    metaTag: {
+        backgroundColor: dashboard.darktheme ? "#00000048" : "#ffffff68",
+        padding: '4px 8px',
+        borderRadius: 10
+    },
+    mergeTag: {
+        border: `1px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        backgroundColor: dashboard.darktheme ? "#00000048" : "#ffffff48",
+        padding: '2px 5px',
+        borderRadius: 5
     },
     phaseTag: {
         backgroundColor: "#67676748",
@@ -1051,7 +1069,7 @@ const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                     type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
                     <Stack style={{...issueStyles.linkTagSmall, paddingTop: 3, paddingBottom: 3, paddingLeft: 1, borderColor: statusContext.projectStreamColors.get(p)}}>
                         <Text style={{fontSize: 11, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'default'}}>
-                            {projects.length > 1 && !!p && `${p}: `}
+                            {projects.length > 1 && !!p && `${p} `}
                                 {Array.from(streams?.get(p).values().map(s => s.name) ?? []).map(s => 
                                         <span key={`s-${s}`} style={{...issueStyles.linkTagSmall, borderColor: statusContext.projectStreamColors.get(s)}}>{s}</span>
                                     )
@@ -1329,9 +1347,9 @@ const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatu
 
     if (!streamId) return null;
 
-    return <Stack horizontal verticalAlign="center" style={isSelectedStream? issueStyles.selectGutter : {}} tokens={{childrenGap: 8}}>
+    return <Stack horizontal verticalAlign="center" style={isSelectedStream? issueStyles.selectGutter : {paddingLeft: 10}} tokens={{childrenGap: 8}}>
             <Stack style={{...issueStyles.linkTagSmall, marginTop: 2, marginBottom: 2, paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(projectStore.streamById(streamId)?.project?.name ?? "")}}>
-                <Text style={{fontSize: 12, userSelect: 'none', color: isSelectedStream? theme.palette.neutralDark : theme.palette.neutralTertiary}}>
+                <Text style={{fontSize: 12, userSelect: 'none', color: isSelectedStream? theme.palette.neutralDark : theme.palette.neutralSecondary}}>
                     {projectStore.projectByStreamId(streamId)?.name ?? ""}
                     {<span style={{...issueStyles.linkTagSmall, marginLeft: 6, padding: 0, paddingLeft: 3, paddingRight: 3, fontSize:11, borderColor: context.projectStreamColors.get(streamName)}}>{streamName}</span>}
                 </Text>
@@ -1350,40 +1368,47 @@ const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatu
                             title={metaValues.join(' / ')}
                             styles={{root: !isSelected? { selectors: { ':hover': { filter: dashboard.darktheme? 'brightness(1.8)' : 'brightness(0.3)' } } } : {}}}
                             style={{...issueStyles.linkTagSmallBottom, cursor: 'pointer', borderLeftColor: color, backgroundColor: isSelected? color: issueStyles.linkTagSmall.backgroundColor}}
-                            ><Text style={{whiteSpace: 'nowrap', fontSize: 12, color: isSelected? 'white' : theme.palette.neutralTertiary}}>{metaValue}</Text></Stack>
+                            ><Text style={{whiteSpace: 'nowrap', fontSize: 12, color: isSelected? 'white' : theme.palette.neutralSecondary}}>{metaValue}</Text></Stack>
                 })
             }
-            <Stack grow></Stack>
         </Stack>
 }
 
-const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, context: TestIssueContext, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = ({phases, issue, context, expanded, onClick, onFork}) => {
+const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, context: TestIssueContext, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = observer(({phases, issue, context, expanded, onClick, onFork}) => {
     const [eventExpanded, setEventExpanded] = useState<boolean>(!!expanded);
     const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.at(0)!);
 
-    const jobContext : JobContext | undefined = useMemo(() => (
-        !!selectedMeta.testSession? {
-            job: { id: selectedMeta.testSession.jobId, streamId: selectedMeta.testSession.streamId, change: selectedMeta.testSession.commitOrder },
-            step: { id: selectedMeta.testSession.stepId! }
-        } : undefined
-    ), [selectedMeta]);
+    const jobContext : JobContext | undefined = !!selectedMeta.testSession? {
+        job: { id: selectedMeta.testSession.jobId, streamId: selectedMeta.testSession.streamId, change: selectedMeta.testSession.commitOrder },
+        step: { id: selectedMeta.testSession.stepId! }
+    } : undefined;
 
-    const plainCardProps: IPlainCardProps = {
-        onRenderPlainCard: () => streams.length > 1? (
-        <Stack tokens={{childrenGap: 3}} style={{padding: 6, paddingLeft: 15}}>
-            {streams.map(stream => (
-                <StreamPhaseSelector key={`s-${stream}`} streamId={stream} selected={selectedMeta} phases={phases} isSelectedStream={selectedMeta.testSession?.streamId === stream} context={context} onSelectPhase={(phase) => setSelectedMeta(phase)}/>
-            ))}
-        </Stack>
-        ) : null,
-    };
     const metas = useMemo(() => phases.map(p => p.testMetadata!), [phases]);
     const metaValues = useMemo(() => Array.from(new Set(metas.map(m =>  m.getValue('Platform') || m.getValues().at(0)))), [metas]);
     const fingerprints = useMemo(() => Array.from(new Set(phases.map(p => p.errorFingerprint!))), [phases]);
-    const streams = useMemo(() => Array.from(new Set(phases.map(p => p.testSession?.streamId))).filter(s => !!s) as string[], [phases]);
+    // Sorted so streams of the same project are contiguous (project name, then stream name).
+    const streams = (Array.from(new Set(phases.map(p => p.testSession?.streamId))).filter(s => !!s) as string[])
+        .sort((a, b) =>
+            (projectStore.projectByStreamId(a)?.name ?? "").localeCompare(projectStore.projectByStreamId(b)?.name ?? "")
+            || (projectStore.streamById(a)?.name ?? a).localeCompare(projectStore.streamById(b)?.name ?? b));
+    // Grouped by project (relies on `streams` already being sorted by project) for the phase header tags.
+    const streamsByProject = Array.from(streams.reduce((map, streamId) => {
+        const projectName = projectStore.projectByStreamId(streamId)?.name ?? "";
+        const list = map.get(projectName) ?? [];
+        list.push(streamId);
+        map.set(projectName, list);
+        return map;
+    }, new Map<string, string[]>()));
     const customClasses = getCustomClasses();
     const theme = getHordeTheme();
     const iconColor = getPhaseOutcomeColor(selectedMeta.outcome);
+    const plainCardProps: IPlainCardProps = { onRenderPlainCard: () => streams.length > 1? (
+            <Stack tokens={{childrenGap: 5}} style={{padding: 13}}>
+                {streams.map(stream => (
+                    <StreamPhaseSelector key={`s-${stream}`} streamId={stream} selected={selectedMeta} phases={phases} isSelectedStream={selectedMeta.testSession?.streamId === stream} context={context} onSelectPhase={(phase) => setSelectedMeta(phase)}/>
+                ))}
+            </Stack>
+        ) : null };
 
     return <Stack>
             <Stack
@@ -1401,13 +1426,20 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                     title={selectedMeta.name}>{selectedMeta.name}</Text>
                     <Stack horizontal grow horizontalAlign="end" style={{ overflow: 'hidden' }} tokens={{childrenGap: 3}}>
                         {streams.length > 1 &&
-                            streams.map(streamId => {
-                                const streamName = projectStore.streamById(streamId)?.name ?? streamId;
-                                return <Stack key={`s-${streamId}`} className={mergeStyles(issueStyles.linkTagSmall)}
-                                        style={{paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(streamName)}}>
-                                            <span style={{fontSize: 11, whiteSpace: 'nowrap'}} className="text">{projectStore.streamById(streamId)?.fullname ?? streamId}</span>
+                            streamsByProject.map(([projectName, projectStreams]) => (
+                                <Stack key={`p-${projectName}`} className={mergeStyles(issueStyles.linkTagSmall)}
+                                        style={{padding: '2px 1px', borderColor: context.projectStreamColors.get(projectName)}}>
+                                            <span style={{fontSize: 11, whiteSpace: 'nowrap'}} className="text">
+                                                <span>{projectName}&nbsp;</span>
+                                                {projectStreams.map(streamId => {
+                                                    const streamName = projectStore.streamById(streamId)?.name ?? streamId;
+                                                    return <span key={`s-${streamId}`} style={{...issueStyles.linkTagSmall, padding: '1px 2px', marginLeft: 2, borderColor: context.projectStreamColors.get(streamName)}}>
+                                                        {streamName}
+                                                    </span>
+                                                })}
+                                            </span>
                                     </Stack>
-                            })
+                            ))
                         }
                         {!!metaValues &&
                             <Text style={{ userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 200 }}
@@ -1417,12 +1449,15 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
             </Stack>
             {eventExpanded && 
                 <Stack style={{maxHeight: 338, paddingTop: 5, paddingLeft: 10, paddingRight: 10}}>
-                    <Stack style={{paddingBottom: 10}}>
-                        <HoverCard plainCardProps={plainCardProps} type={HoverCardType.plain}>
-                            <StreamPhaseSelector streamId={selectedMeta.testSession?.streamId} selected={selectedMeta} phases={phases} isSelectedStream context={context} onSelectPhase={(phase) => setSelectedMeta(phase)}/>
-                        </HoverCard>
+                    <Stack horizontal tokens={{childrenGap:6}} style={{margin: '1px 0px'}} className={mergeStyles(issueStyles.metaTag)}>
+                        <StreamPhaseSelector streamId={selectedMeta.testSession?.streamId} selected={selectedMeta} phases={phases} context={context} onSelectPhase={(phase) => setSelectedMeta(phase)}/>
+                        {streams.length > 1 && 
+                            <HoverCard plainCardProps={plainCardProps} type={HoverCardType.plain} cardOpenDelay={100} instantOpenOnClick sticky>
+                                <FontIcon iconName="BranchMerge" style={{...issueStyles.mergeTag, cursor: 'pointer', userSelect: 'none', fontSize: 13, padding: 4}}/>
+                            </HoverCard>
+                        }
                     </Stack>
-                    <Stack style={{marginLeft: 8}}>
+                    <Stack style={{marginLeft: 8, marginTop: 10}}>
                         <Stack horizontal tokens={{childrenGap: 6}}>
                             <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
                                 <ChangeButton job={jobContext?.job} />
@@ -1465,7 +1500,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 </Stack>
             }
         </Stack>
-}
+});
 
 const TestIssueFingerprint: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, fingerprint: string, highlighted?: boolean, onClick?: (string) => void, onUnlink?: (string) => void }> = ({ issue, statusContext, fingerprint, highlighted, onClick, onUnlink }) => {
     const countOccurrences = useMemo(() => statusContext.errorFingerprints.has(fingerprint)
@@ -1790,7 +1825,7 @@ export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestM
                         />
                     </Stack>
                 </Stack>
-                <Stack tokens={{ childrenGap: 1 }} style={{ padding: 4, overflow: "auto", height: 'calc(100vh - 150px)'} }>
+                <Stack tokens={{ childrenGap: 1 }} style={{ padding: '4px 8px', overflow: "auto", height: 'calc(100vh - 150px)'} }>
                     <Stack grow>
                         <TestIssuesView status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
                             onSelect={(issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => {
