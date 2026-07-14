@@ -950,6 +950,7 @@ void FPhysicsReplication::PrepareAsyncData_External(const FRigidBodyErrorCorrect
 	AsyncInput->ErrorCorrection.AngleLerp = AngleLerp;
 	AsyncInput->ErrorCorrection.LinearVelocityCoefficient = LinearVelocityCoefficient;
 	AsyncInput->ErrorCorrection.AngularVelocityCoefficient = AngularVelocityCoefficient;
+	AsyncInput->InputIdentifier = ++AsyncInputIdentifier;
 }
 
 #pragma region FPhysicsReplicationAsync
@@ -1156,30 +1157,40 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 		return;
 	}
 
+	// Don't process the same AsyncInput multiple times in a row, can happen when game thread steps slower than the physics thread
 	if (AsyncInput)
 	{
+		const bool bDuplicateAsyncInput = LastAsyncInputIdentifier == AsyncInput->InputIdentifier;
+		LastAsyncInputIdentifier = AsyncInput->InputIdentifier;
+
 		for (const FPhysicsRepAsyncInputData& Input : AsyncInput->InputData)
 		{
 			if (Input.TargetState.Flags == ERigidBodyFlags::None)
 			{
-				RemoveObjectFromReplication(Input.PhysicsObject);
+				if (!bDuplicateAsyncInput)
+				{
+					RemoveObjectFromReplication(Input.PhysicsObject);
+				}
 				continue;
 			}
 
-			// Verify the received target is on the same quantization grid as used for per-frame physics quantization
-			if (Input.ServerFrame > 0)
+			if (!bDuplicateAsyncInput)
 			{
-				UE::PhysicsReplicationQuantization::VerifyTargetOnGrid_Internal(
-					GetSolver(), Input.PhysicsObject, Input.ServerFrame,
-					Input.TargetState.Position, Input.TargetState.Quaternion,
-					Input.TargetState.LinVel, Input.TargetState.AngVel);
-			}
+				// Verify the received target is on the same quantization grid as used for per-frame physics quantization
+				if (Input.ServerFrame > 0)
+				{
+					UE::PhysicsReplicationQuantization::VerifyTargetOnGrid_Internal(
+						GetSolver(), Input.PhysicsObject, Input.ServerFrame,
+						Input.TargetState.Position, Input.TargetState.Quaternion,
+						Input.TargetState.LinVel, Input.TargetState.AngVel);
+				}
 
-			// When Chaos::RewindBeforeAdvance != 0 these writes are done inside AddResimulationRequest_Internal()'s Pass 1 instead. Running them again here would clobber Target state established by Pass 2's LOD (TickCount, SimDecayTimeScale, the cached helpers). RewindCapture is lazy-enabled at the RequestResimulation call sites, so UpdateRewindDataTarget may no-op until the first resim trigger forces it on.
-			if (Chaos::RewindBeforeAdvance == 0)
-			{
-				UpdateRewindDataTarget(Input);
-				UpdateAsyncTarget(Input, RigidsSolver);
+				// When Chaos::RewindBeforeAdvance != 0 these writes are done inside AddResimulationRequest_Internal()'s Pass 1 instead. Running them again here would clobber Target state established by Pass 2's LOD (TickCount, SimDecayTimeScale, the cached helpers). RewindCapture is lazy-enabled at the RequestResimulation call sites, so UpdateRewindDataTarget may no-op until the first resim trigger forces it on.
+				if (Chaos::RewindBeforeAdvance == 0)
+				{
+					UpdateRewindDataTarget(Input);
+					UpdateAsyncTarget(Input, RigidsSolver);
+				}
 			}
 
 			// Deprecated, legacy BodyInstance flow for Default Replication

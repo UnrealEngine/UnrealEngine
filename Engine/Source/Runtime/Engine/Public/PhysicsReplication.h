@@ -88,14 +88,16 @@ struct FPhysicsReplicationAsyncInput : public Chaos::FSimCallbackInput
 {
 	FPhysicsRepErrorCorrectionData ErrorCorrection;
 	TArray<FPhysicsRepAsyncInputData> InputData;
-	bool NetworkPhysicsTickOffsetAssigned;
 	int32 NetworkPhysicsTickOffset;
+	uint8 InputIdentifier;
+	bool NetworkPhysicsTickOffsetAssigned;
 
 	void Reset()
 	{
 		InputData.Reset();
-		NetworkPhysicsTickOffsetAssigned = false;
 		NetworkPhysicsTickOffset = 0;
+		InputIdentifier = 0;
+		NetworkPhysicsTickOffsetAssigned = false;
 	}
 };
 
@@ -262,6 +264,8 @@ private:
 	bool NetworkPhysicsTickOffsetAssigned = false;
 	int32 NetworkPhysicsTickOffset = 0;
 
+	uint8 LastAsyncInputIdentifier = 0;
+
 private:
 	FReplicatedPhysicsTargetAsync* AddObjectToReplication(Chaos::FConstPhysicsObjectHandle PhysicsObject);
 	void RemoveObjectFromReplication(Chaos::FConstPhysicsObjectHandle PhysicsObject);
@@ -399,6 +403,8 @@ private:
 
 	bool NetworkPhysicsTickOffsetAssigned = false;
 	int32 NetworkPhysicsTickOffset = 0;
+	
+	uint8 AsyncInputIdentifier = 0;
 
 	ENGINE_API void PrepareAsyncData_External(const FRigidBodyErrorCorrection& ErrorCorrection);	//prepare async data for writing. Call on external thread (i.e. game thread)
 };
