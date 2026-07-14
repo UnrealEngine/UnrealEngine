@@ -796,8 +796,7 @@ namespace UnrealBuildTool
 			{
 				AddDefinition(Arguments, "USING_INSTRUMENTATION=1");
 
-				// When AutoRTFM is also active, EpicClang-cl handles instrumentation
-				// via -fepictsan instead of using instr-clang-cl.exe.
+				// EpicClang-cl provides instrumentation via -fepictsan.
 				if (Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
 				{
 					Arguments.Add("-fepictsan");

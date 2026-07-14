@@ -125,11 +125,6 @@ namespace UnrealBuildTool
 		EpicClang,
 
 		/// <summary>
-		/// Use the Clang variant for instrumentation.
-		/// </summary>
-		ClangInstrument,
-
-		/// <summary>
 		/// Use a custom version of Clang found using LLVM_CUSTOM_PATH environment variable.
 		/// </summary>
 		ClangCustom,
@@ -206,7 +201,7 @@ namespace UnrealBuildTool
 		/// <returns>true if Clang based</returns>
 		public static bool IsClang(this WindowsCompiler Compiler)
 		{
-			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.EpicClang || Compiler == WindowsCompiler.ClangInstrument || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
+			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.EpicClang || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
 		}
 
 		/// <summary>
@@ -929,7 +924,6 @@ namespace UnrealBuildTool
 			{
 				case WindowsCompiler.Clang:
 				case WindowsCompiler.EpicClang:
-				case WindowsCompiler.ClangInstrument:
 				case WindowsCompiler.ClangCustom:
 				case WindowsCompiler.Intel:
 				case WindowsCompiler.VisualStudio2022:
@@ -1369,9 +1363,9 @@ namespace UnrealBuildTool
 
 			if (Target.WindowsPlatform.bEnableInstrumentation && Target.WindowsPlatform.Compiler != WindowsCompiler.EpicClang)
 			{
-				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
+				Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
 
-				// We always use clang linker with ClangInstrument.
+				// EpicClang provides instrumentation via -fepictsan and always uses the clang linker.
 				Target.WindowsPlatform.bAllowClangLinker = true;
 			}
 

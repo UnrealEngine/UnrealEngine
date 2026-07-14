@@ -230,10 +230,6 @@ namespace UnrealBuildTool
 			{
 				return FileReference.Combine(GetClangToolPath(CompilerDir), "EpicClang-cl.exe");
 			}
-			else if (Compiler == WindowsCompiler.ClangInstrument) 
-			{
-				return FileReference.Combine(GetClangToolPath(CompilerDir), "instr-clang-cl.exe");
-			}
 			else if (Compiler == WindowsCompiler.ClangCustom)
 			{
 				return FileReference.Combine(CompilerDir, "bin", "clang-cl.exe");
@@ -254,7 +250,7 @@ namespace UnrealBuildTool
 			{
 				return FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "RadDebugger", Architecture.ToString(), "radlink.exe");
 			}
-			else if ((Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.EpicClang || Compiler == WindowsCompiler.ClangInstrument || Compiler == WindowsCompiler.ClangCustom) && bAllowClangLinker)
+			else if ((Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.EpicClang || Compiler == WindowsCompiler.ClangCustom) && bAllowClangLinker)
 			{
 				return FileReference.Combine(GetClangToolPath(CompilerDir), "lld-link.exe");
 			}

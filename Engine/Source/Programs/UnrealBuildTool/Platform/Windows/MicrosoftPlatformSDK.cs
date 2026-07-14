@@ -794,26 +794,6 @@ namespace UnrealBuildTool
 							}
 						}
 					}
-					else if (Compiler == WindowsCompiler.ClangInstrument)
-					{
-						// the UnrealInstrumentation Clang compiler is in-tree
-						DirectoryReference UnrealInstrumentationDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealInstrumentation");
-						AddClangToolChain(Compiler, UnrealInstrumentationDir, ToolChains, IsAutoSdk: false, Logger);
-
-						// Check for AutoSDK paths
-						DirectoryReference? AutoSdkDir;
-						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out AutoSdkDir))
-						{
-							DirectoryReference ClangBaseDir = DirectoryReference.Combine(AutoSdkDir, "Win64", "UnrealInstrumentation");
-							if (DirectoryReference.Exists(ClangBaseDir))
-							{
-								foreach (DirectoryReference ToolChainDir in DirectoryReference.EnumerateDirectories(ClangBaseDir))
-								{
-									AddClangToolChain(Compiler, ToolChainDir, ToolChains, IsAutoSdk: true, Logger);
-								}
-							}
-						}
-					}
 					else if (Compiler == WindowsCompiler.ClangCustom)
 					{
 						// Check for a manual installation to a custom directory
@@ -1226,7 +1206,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		static void AddClangToolChain(WindowsCompiler Compiler, DirectoryReference ToolChainDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
 		{
-			string CompilerFilename = Compiler == WindowsCompiler.EpicClang ? "EpicClang-cl.exe" : (Compiler == WindowsCompiler.ClangInstrument ? "instr-clang-cl.exe" : "clang-cl.exe");
+			string CompilerFilename = Compiler == WindowsCompiler.EpicClang ? "EpicClang-cl.exe" : "clang-cl.exe";
 			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", CompilerFilename), ToolChains, IsAutoSdk, Logger);
 			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", CompilerFilename), ToolChains, IsAutoSdk, Logger);
 		}
