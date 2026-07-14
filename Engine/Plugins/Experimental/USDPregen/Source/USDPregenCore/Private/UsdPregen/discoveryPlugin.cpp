@@ -144,6 +144,20 @@ _GetIdentifierFallback(
 		);
 
 		identifier = GetAssetFromFirstDirectReferenceOrPayload(prim);
+
+		// Handle cases where the asset layer has no default prim: Our initialPath
+		// will fall back to the pseudoroot path, and we'll fall in this branch,
+		// but our asset prim may not really have any reference or payload
+		if (identifier == pxr::SdfAssetPath{})
+		{
+			DEBUG_DISCOVERY(
+				"Asset prim <%s> has no direct reference or payload. Attempting "
+				"to extract from local layer stack.\n",
+				prim.GetPrimPath().GetText()
+			);
+
+			identifier = GetAssetFromFirstDefiningSpec(prim);
+		}
 	}
 
 	if (identifier == pxr::SdfAssetPath{})
