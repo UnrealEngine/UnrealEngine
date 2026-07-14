@@ -4875,6 +4875,18 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 			TArray< FDebugDisplayProperty > EmptyPropertyArray;
 			DrawStatsHUD( World, Viewport, DebugCanvas, NULL, EmptyPropertyArray, GetViewLocation(), GetViewRotation() );
 		}
+
+#if !UE_BUILD_SHIPPING
+		if (ShouldDrawHDRViewportDebugInfo())
+		{
+			TSharedPtr<SWindow> ViewportWindow;
+			if (TSharedPtr<SEditorViewport> ViewportWidget = GetEditorViewportWidget())
+			{
+				ViewportWindow = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.ToSharedRef());
+			}
+			DrawHDRViewportDebugInfo(*Viewport, *DebugCanvas, ViewportWindow);
+		}
+#endif
 	}
 
 	Viewport = ViewportBackup;

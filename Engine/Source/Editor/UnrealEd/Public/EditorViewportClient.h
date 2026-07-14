@@ -1506,7 +1506,7 @@ protected:
 
 	/** 
 	 * Apply the required cursor visibility states from the RequiredCursorVisibiltyAndAppearance struct 
-	 * @param	View				True - Set the position of the software cursor if being made visible. This defaults to FALSE.
+	 * @param	bUpdateSoftwareCursorPosition	True - Set the position of the software cursor if being made visible. This defaults to FALSE.
 	*/
 	UNREALED_API void ApplyRequiredCursorVisibility(  bool bUpdateSoftwareCursorPosition = false );
 

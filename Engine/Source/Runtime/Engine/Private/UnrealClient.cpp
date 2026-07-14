@@ -13,6 +13,11 @@
 #include "RenderingThread.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "DynamicRHI.h"
+#include "Engine/Font.h"
+#include "HAL/IConsoleManager.h"
+#include "HDRHelper.h"
+#include "Widgets/SWindow.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/ConfigCacheIni.h"
 #include "GameFramework/PlayerController.h"
@@ -2428,6 +2433,184 @@ ENGINE_API bool GetViewportScreenShotHDR(FViewport* Viewport, TArray<FLinearColo
 
 	return false;
 }
+
+#if !UE_BUILD_SHIPPING
+
+static TAutoConsoleVariable<bool> CVarHDRViewportInfo(
+	TEXT("r.HDR.Debug.ViewportInfo"),
+	false,
+	TEXT("Draws each viewport's HDR output information as onscreen debug text:\n")
+	TEXT("output format, color gamut with primaries, and luminance range in nits."),
+	ECVF_Default);
+
+static const TCHAR* GetDisplayOutputFormatDebugName(EDisplayOutputFormat OutputFormat)
+{
+	switch (OutputFormat)
+	{
+	case EDisplayOutputFormat::SDR_sRGB:					return TEXT("SDR_sRGB");
+	case EDisplayOutputFormat::SDR_Rec709:					return TEXT("SDR_Rec709");
+	case EDisplayOutputFormat::SDR_ExplicitGammaMapping:	return TEXT("SDR_ExplicitGammaMapping");
+	case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:		return TEXT("HDR_ACES_1000nit_ST2084");
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:		return TEXT("HDR_ACES_2000nit_ST2084");
+	case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:		return TEXT("HDR_ACES_1000nit_ScRGB");
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:		return TEXT("HDR_ACES_2000nit_ScRGB");
+	case EDisplayOutputFormat::HDR_LinearEXR:				return TEXT("HDR_LinearEXR");
+	case EDisplayOutputFormat::HDR_LinearNoToneCurve:		return TEXT("HDR_LinearNoToneCurve");
+	case EDisplayOutputFormat::HDR_LinearWithToneCurve:		return TEXT("HDR_LinearWithToneCurve");
+	default:												return TEXT("Unknown");
+	}
+}
+
+static const TCHAR* GetDisplayColorGamutDebugName(EDisplayColorGamut ColorGamut)
+{
+	switch (ColorGamut)
+	{
+	case EDisplayColorGamut::sRGB_D65:		return TEXT("sRGB_D65");
+	case EDisplayColorGamut::DCIP3_D65:		return TEXT("DCIP3_D65");
+	case EDisplayColorGamut::Rec2020_D65:	return TEXT("Rec2020_D65");
+	case EDisplayColorGamut::ACES_D60:		return TEXT("ACES_D60");
+	case EDisplayColorGamut::ACEScg_D60:	return TEXT("ACEScg_D60");
+	default:								return TEXT("Unknown");
+	}
+}
+
+static double GetChromaticityTriangleArea(const FVector2d& Red, const FVector2d& Green, const FVector2d& Blue)
+{
+	return 0.5 * FMath::Abs((Green - Red) ^ (Blue - Red));
+}
+
+static int64 GetWindowDisplayIntersectionArea(const FIntRect& WindowRect, const FIntRect& DisplayRect)
+{
+	const int64 Width = FMath::Min(WindowRect.Max.X, DisplayRect.Max.X) - FMath::Max(WindowRect.Min.X, DisplayRect.Min.X);
+	const int64 Height = FMath::Min(WindowRect.Max.Y, DisplayRect.Max.Y) - FMath::Max(WindowRect.Min.Y, DisplayRect.Min.Y);
+	return (Width > 0 && Height > 0) ? Width * Height : 0;
+}
+
+ENGINE_API bool ShouldDrawHDRViewportDebugInfo()
+{
+	return CVarHDRViewportInfo.GetValueOnGameThread();
+}
+
+ENGINE_API void DrawHDRViewportDebugInfo(const FViewport& InViewport, FCanvas& Canvas, const TSharedPtr<SWindow>& InWindow)
+{
+	const UFont* Font = GEngine->GetSmallFont();
+	const int32 YStep = FMath::CeilToInt(Font->GetMaxCharHeight()) + 2;
+	const float ColumnWidth = 170.0f;
+	const FLinearColor LabelColor(1.0f, 1.0f, 1.0f);
+	const FLinearColor ValueColor(1.0f, 0.85f, 0.2f);
+
+	float X = 64.0f;
+	float Y = 128.0f;
+
+	auto DrawLine = [&Canvas, Font, YStep, ColumnWidth, &LabelColor, &ValueColor, &X, &Y](const TCHAR* Label, const FString& Value)
+	{
+		Canvas.DrawShadowedString(X, Y, Label, Font, LabelColor);
+		Canvas.DrawShadowedString(X + ColumnWidth, Y, *Value, Font, ValueColor);
+		Y += YStep;
+	};
+
+	Canvas.DrawShadowedString(X, Y, TEXT("HDR Viewport Info"), Font, LabelColor);
+	Y += YStep * 2;
+
+	if (InWindow.IsValid())
+	{
+		FDisplayInformationArray DisplayList;
+		RHIGetDisplaysInformation(DisplayList);
+		if (DisplayList.Num() > 0)
+		{
+			const FVector2D WindowTopLeft = InWindow->GetPositionInScreen();
+			const FVector2D WindowBottomRight = WindowTopLeft + InWindow->GetSizeInScreen();
+			const FIntRect WindowRect((int32)WindowTopLeft.X, (int32)WindowTopLeft.Y, (int32)WindowBottomRight.X, (int32)WindowBottomRight.Y);
+
+			// Same winner selection as HDRGetMetaDataForWindow(): the display with the largest window overlap.
+			int32 BestDisplay = 0;
+			int64 BestArea = 0;
+			for (int32 DisplayIndex = 0; DisplayIndex < DisplayList.Num(); ++DisplayIndex)
+			{
+				const int64 CurrentArea = GetWindowDisplayIntersectionArea(WindowRect, DisplayList[DisplayIndex].DesktopCoordinates);
+				if (CurrentArea > BestArea)
+				{
+					BestDisplay = DisplayIndex;
+					BestArea = CurrentArea;
+				}
+			}
+			DrawLine(TEXT("Display:"), FString::Printf(TEXT("#%d of %d (%s)"), BestDisplay, DisplayList.Num(),
+				DisplayList[BestDisplay].bHDRSupported ? TEXT("HDR capable") : TEXT("SDR")));
+		}
+	}
+
+	DrawLine(TEXT("Scene HDR:"), InViewport.GetSceneHDREnabled() ? TEXT("Enabled") : TEXT("Disabled"));
+	DrawLine(TEXT("Output Format:"), GetDisplayOutputFormatDebugName(InViewport.GetDisplayOutputFormat()));
+	DrawLine(TEXT("Color Gamut:"), GetDisplayColorGamutDebugName(InViewport.GetDisplayColorGamut()));
+
+	FVector2d Red, Green, Blue, White;
+	InViewport.GetLimitingColorSpace().GetChromaticities(Red, Green, Blue, White);
+	DrawLine(TEXT("Primaries (xy):"), FString::Printf(TEXT("R(%.4f, %.4f)  G(%.4f, %.4f)  B(%.4f, %.4f)  W(%.4f, %.4f)"),
+		Red.X, Red.Y, Green.X, Green.Y, Blue.X, Blue.Y, White.X, White.Y));
+
+	struct FReferenceGamut
+	{
+		const TCHAR* Name;
+		UE::Color::EColorSpace ColorSpace;
+	};
+	static const FReferenceGamut ReferenceGamuts[] =
+	{
+		{ TEXT("Rec.709"),		UE::Color::EColorSpace::sRGB },
+		{ TEXT("Display P3"),	UE::Color::EColorSpace::P3D65 },
+		{ TEXT("Rec.2020"),		UE::Color::EColorSpace::Rec2020 },
+	};
+
+	const double GamutArea = GetChromaticityTriangleArea(Red, Green, Blue);
+	FString GamutAreaText;
+	const TCHAR* ClosestGamutName = TEXT("Unknown");
+	double ClosestRatioDistance = TNumericLimits<double>::Max();
+	for (const FReferenceGamut& Reference : ReferenceGamuts)
+	{
+		const TStaticArray<FVector2d, 4> ReferenceChromaticities = UE::Color::FColorSpace::MakeChromaticities(Reference.ColorSpace);
+		const double ReferenceArea = GetChromaticityTriangleArea(ReferenceChromaticities[0], ReferenceChromaticities[1], ReferenceChromaticities[2]);
+		const double Ratio = GamutArea / ReferenceArea;
+		GamutAreaText += FString::Printf(TEXT("%s%.1f%% %s"), GamutAreaText.IsEmpty() ? TEXT("") : TEXT(" / "), Ratio * 100.0, Reference.Name);
+
+		const double RatioDistance = FMath::Abs(Ratio - 1.0);
+		if (RatioDistance < ClosestRatioDistance)
+		{
+			ClosestRatioDistance = RatioDistance;
+			ClosestGamutName = Reference.Name;
+		}
+	}
+	DrawLine(TEXT("Gamut Area:"), FString::Printf(TEXT("%s  (closest: %s)"), *GamutAreaText, ClosestGamutName));
+
+	DrawLine(TEXT("Luminance (nits):"), FString::Printf(TEXT("Min %g / Max %g / Max Full-Frame %g / Paper White %g"),
+		InViewport.GetMinimumLuminanceInNits(), InViewport.GetMaximumLuminanceInNits(),
+		InViewport.GetMaximumFullFrameLuminanceInNits(), InViewport.GetHDRPaperWhiteInNits()));
+
+	// Must match the OutputMaxLuminance selection in GetTonemapperOutputDeviceParameters() so this reports what the tonemapper actually uses.
+	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+	const bool bOverrideOSMaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance != nullptr && CVarHDRDisplayOverrideOSMaxLuminance->GetBool();
+	const float ActiveMaxLuminance = bOverrideOSMaxLuminance
+		? (InViewport.GetSceneHDREnabled() ? HDRGetDisplayMaximumLuminance() : 100.0f)
+		: InViewport.GetMaximumLuminanceInNits();
+	DrawLine(TEXT("Active Max Lum:"), FString::Printf(TEXT("%g nits (%s)"), ActiveMaxLuminance,
+		bOverrideOSMaxLuminance ? TEXT("r.HDR.Display.MaxLuminance override") : TEXT("from OS/viewport")));
+
+	// The viewport paper white is already resolved per r.HDR.PaperWhite.Mode and is what the tonemapper consumes; only the source label needs recomputing here.
+	static const IConsoleVariable* const CVarHDRPaperWhiteMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.PaperWhite.Mode"));
+	const bool bPaperWhiteFromPlatform = PLATFORM_PROVIDES_HDR_PAPER_WHITE && CVarHDRPaperWhiteMode != nullptr && CVarHDRPaperWhiteMode->GetInt() == 0;
+	DrawLine(TEXT("Active Paper White:"), FString::Printf(TEXT("%g nits (%s)"), InViewport.GetHDRPaperWhiteInNits(),
+		bPaperWhiteFromPlatform ? TEXT("platform") : TEXT("r.HDR.PaperWhite")));
+
+	// Must match the Slate HDR composite in SlateRHIRenderer.cpp: base luminance per r.HDR.UI.Luminance.Mode, scaled by r.HDR.UI.Level.
+	static const IConsoleVariable* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Mode"));
+	static const IConsoleVariable* const CVarHDRUILuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
+	static const IConsoleVariable* const CVarHDRUILevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Level"));
+	const bool bUILuminanceFromCVar = CVarHDRUILuminanceMode != nullptr && CVarHDRUILuminanceMode->GetInt() != 0 && CVarHDRUILuminance != nullptr;
+	const float UILuminanceBase = bUILuminanceFromCVar ? CVarHDRUILuminance->GetFloat() : InViewport.GetHDRPaperWhiteInNits();
+	const float UILevel = CVarHDRUILevel != nullptr ? CVarHDRUILevel->GetFloat() : 1.0f;
+	DrawLine(TEXT("Active UI Lum:"), FString::Printf(TEXT("%g nits (%s x UI.Level %g)"), UILuminanceBase * UILevel,
+		bUILuminanceFromCVar ? TEXT("r.HDR.UI.Luminance") : TEXT("paper white"), UILevel));
+}
+
+#endif // !UE_BUILD_SHIPPING
 
 extern bool ParseResolution( const TCHAR* InResolution, uint32& OutX, uint32& OutY, int32& WindowMode );
 

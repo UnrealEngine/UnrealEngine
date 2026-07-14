@@ -18,6 +18,7 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "AI/NavigationSystemBase.h"
 #include "Engine/Canvas.h"
+#include "CanvasTypes.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "StateStreamManager.h"
 #include "StateStreamDebugRenderer.h"
@@ -2686,6 +2687,12 @@ void UGameViewportClient::PostRender(UCanvas* Canvas)
 {
 #if WITH_EDITOR
 	DrawTitleSafeArea(Canvas);
+#endif
+#if !UE_BUILD_SHIPPING
+	if (ShouldDrawHDRViewportDebugInfo() && Viewport != nullptr && Canvas != nullptr && Canvas->Canvas != nullptr)
+	{
+		DrawHDRViewportDebugInfo(*Viewport, *Canvas->Canvas, GetWindow());
+	}
 #endif
 	// Draw the transition screen.
 	DrawTransition(Canvas);

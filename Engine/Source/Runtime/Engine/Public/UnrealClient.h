@@ -923,6 +923,21 @@ extern ENGINE_API bool GetViewportScreenShot(FViewport* Viewport, TArray<FColor>
 extern ENGINE_API bool GetViewportScreenShotHDR(FViewport* Viewport, TArray<FLinearColor>& Bitmap, const FIntRect& ViewRect = FIntRect(), const FReadSurfaceDataFlags& ReadSurfaceFlags = FReadSurfaceDataFlags(RCM_MinMax));
 extern ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, uint32& OutXRes, uint32& OutYRes, float& OutResMult, FIntRect& OutCaptureRegion, bool& OutShouldEnableMask, bool& OutDumpBufferVisualizationTargets, bool& OutCaptureHDR, FString& OutFilenameOverride, bool& OutUseDateTimeAsFileName);
 
+#if !UE_BUILD_SHIPPING
+class SWindow;
+
+/** True when r.HDR.Debug.ViewportInfo requests the HDR viewport info debug overlay. */
+extern ENGINE_API bool ShouldDrawHDRViewportDebugInfo();
+
+/**
+ * Draws the viewport's HDR output information as onscreen debug text: output format, color gamut with
+ * primaries, luminance range, and the active max/paper-white/UI luminance values with their sources.
+ * @param InWindow Top-level window hosting the viewport; when valid, adds which display the window
+ *                 resolved to (largest overlap wins), so multi-monitor editor layouts are legible.
+ */
+extern ENGINE_API void DrawHDRViewportDebugInfo(const FViewport& InViewport, FCanvas& Canvas, const TSharedPtr<SWindow>& InWindow);
+#endif
+
 /** Informs a world (and the streaming manager) that a view has been rendered within it during the current frame.
  * Must be called for asset streaming, and any other features that need to know "where is the scene being drawn from?"
  */
