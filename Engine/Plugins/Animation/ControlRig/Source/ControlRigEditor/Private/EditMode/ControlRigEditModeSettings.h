@@ -37,6 +37,7 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 		, bShowControlsAsOverlay(false)
 		, bDisplayAxesOnSelection(false)
 		, AxisScale(10.f)
+		, AxisThickness(0.f)
 		, bCoordSystemPerWidgetMode(true)
 		, bOnlySelectRigControls(false)
 		, bLocalTransformsInEachLocalSpace(true)
@@ -89,6 +90,10 @@ public:
 	/** The scale for axes to draw on the selection */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	float AxisScale;
+
+	/** The thickness for axes to draw on the selection */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	float AxisThickness;
 
 	/** If true we restore the coordinate space when changing Widget Modes in the Viewport*/
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")

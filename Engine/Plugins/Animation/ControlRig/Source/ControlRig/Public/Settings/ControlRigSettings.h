@@ -229,6 +229,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	float AxisScale = 10.f;
 
+	/** The thickness for axes to draw on the selection */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	float AxisThickness = 0.f;
+
 	/** The mirror settings to use when mirroring rig elements */
 	UPROPERTY(config)
 	FRigVMMirrorSettings MirrorSettings;
