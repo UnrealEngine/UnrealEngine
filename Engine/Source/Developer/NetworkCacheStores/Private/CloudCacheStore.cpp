@@ -270,6 +270,9 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
+	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
+	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
+
 	static FCloudCacheStore* GetAny()
 	{
 		return AnyInstance;

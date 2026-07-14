@@ -203,6 +203,9 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
+	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
+	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
+
 	const Zen::FZenServiceInstance& GetServiceInstance() const { return ZenService.GetInstance(); }
 
 	class FPutOp;

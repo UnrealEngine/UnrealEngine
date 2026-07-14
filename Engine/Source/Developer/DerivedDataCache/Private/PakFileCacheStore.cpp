@@ -165,6 +165,9 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
+	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
+	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
+
 private:
 	/** Merge the contents of another pak (described by its data layer) into this one. Used during shutdown of a writable pak. */
 	void MergeCache(FPakFileCacheStoreData& OtherData);

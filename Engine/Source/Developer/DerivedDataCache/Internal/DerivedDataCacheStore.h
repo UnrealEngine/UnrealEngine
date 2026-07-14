@@ -123,6 +123,12 @@ public:
 	using ERequestType = ECacheStoreRequestType;
 	using FRequestStats = FCacheStoreRequestStats;
 	using FRequestTimer = FCacheStoreRequestTimer;
+
+	/** TEMP: Returns the owner that holds the requests that this store processes. */
+	virtual ICacheStoreOwner& GetOwner() const = 0;
+
+	/** TEMP: Returns the index that identifies this store within its owner. */
+	virtual FCacheStoreIndex GetIndex() const = 0;
 };
 
 /**

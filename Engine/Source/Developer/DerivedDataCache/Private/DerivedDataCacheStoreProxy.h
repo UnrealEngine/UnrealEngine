@@ -93,6 +93,16 @@ public:
 		InnerStore->PostOwnerWaitForIdle();
 	}
 
+	ICacheStoreOwner& GetOwner() const override
+	{
+		return GetInnerStore()->GetOwner();
+	}
+
+	FCacheStoreIndex GetIndex() const override
+	{
+		return GetInnerStore()->GetIndex();
+	}
+
 protected:
 	ICacheStore* GetInnerStore() const
 	{
