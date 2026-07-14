@@ -11,6 +11,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SScrollBox)
 
+bool GSlateScrollPanelCullToContentBounds = true;
+static FAutoConsoleVariableRef CVarSlateScrollPanelCullToContentBounds(TEXT("Slate.ScrollPanelCullToContentBounds"), GSlateScrollPanelCullToContentBounds, TEXT("When navigating an SScrollBox, cull its content against the expanded content geometry it is painted with (true, default) instead of the scroll box's own hit-test bounds. Set to false to restore the legacy behavior."), ECVF_Default);
+
 namespace ScrollBoxFocus
 {
 static void EmplaceArrangedWidget(const FGeometry& MyGeometry, TSharedRef<SWidget> InParentWidget, TSharedRef<SWidget> InChildWidget, TMap<TSharedRef<SWidget>, FArrangedWidget>& OutWidgetsToArranged)
@@ -194,7 +197,11 @@ int32 SScrollPanel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		// Use the content size of the scrollbox to navigate to offscreen rendered widgets
 		const FVector2D ScrollPanelSize = FVector2D::Max(AllottedGeometry.Size, GetArrangedSize());
 		const FGeometry ScrollBoxGeometry = AllottedGeometry.MakeChild(ScrollPanelSize, FSlateLayoutTransform());
-		const FSlateRect BoundingRect = OwningScrollBox.IsValid() ? OwningScrollBox.Pin()->GetHitTestBoundingRect() : GetHitTestBoundingRect();
+		// Cull against the geometry the content is actually painted with, otherwise content that overflows the scroll
+		// box on the cross axis (e.g. centered content wider than the box) is culled even though it is drawn.
+		const FSlateRect BoundingRect = GSlateScrollPanelCullToContentBounds
+			? ScrollBoxGeometry.GetRenderBoundingRect()
+			: (OwningScrollBox.IsValid() ? OwningScrollBox.Pin()->GetHitTestBoundingRect() : GetHitTestBoundingRect());
 
 		return SPanel::OnPaint(Args, ScrollBoxGeometry, BoundingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	}
