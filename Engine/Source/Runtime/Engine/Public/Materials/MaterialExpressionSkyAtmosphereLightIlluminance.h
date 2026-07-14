@@ -17,7 +17,7 @@ class UMaterialExpressionSkyAtmosphereLightIlluminance : public UMaterialExpress
 public:
 
 	/** Index of the atmosphere light to sample. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SkyAtmosphere, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
 	int32 LightIndex;
 
 	/** World position of the sample. If not specified, the pixel world position will be used. */
@@ -25,7 +25,7 @@ public:
 	FExpressionInput WorldPosition;
 
 	/** Defines the reference space for the WorldPosition input. */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionSkyAtmosphereLightIlluminance)
+	UPROPERTY(EditAnywhere, Category = SkyAtmosphere)
 	EPositionOrigin WorldPositionOriginType = EPositionOrigin::Absolute;
 
 	//~ Begin UMaterialExpression Interface
@@ -50,7 +50,7 @@ class UMaterialExpressionSkyAtmosphereLightIlluminanceOnGround : public UMateria
 public:
 
 	/** Index of the atmosphere light to sample. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SkyAtmosphere, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
 	int32 LightIndex;
 
 	//~ Begin UMaterialExpression Interface
@@ -74,7 +74,7 @@ class UMaterialExpressionSkyAtmosphereLightDiskLuminance : public UMaterialExpre
 public:
 
 	/** Index of the atmosphere light to sample. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SkyAtmosphere, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ShowAsInputPin = "Primary"))
 	int32 LightIndex;
 
 	/** Override the angular diameter of the disk in degree. If not specified, the radius specified on the directional light will be used. This can be used to decouple the directional light visual disk size used for the specular disk reflection on surfaces. However, be aware that screen space reflections will still catch the visual disk. */
@@ -82,7 +82,7 @@ public:
 	FExpressionInput DiskAngularDiameterOverride;
 
 	/** When DiskAngularDiameterOverride is plugged in, enabling this preserve the total energy emitted by the light disk as a function of the new overriden disc angle. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionTextureCoordinate)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SkyAtmosphere)
 	bool EnergyConservationForOverridenDiscAngle = false;
 
 	//~ Begin UMaterialExpression Interface
@@ -109,7 +109,7 @@ public:
 	FExpressionInput WorldPosition;
 
 	/** Defines the reference space for the WorldPosition input. */
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionSkyAtmosphereAerialPerspective)
+	UPROPERTY(EditAnywhere, Category = SkyAtmosphere)
 	EPositionOrigin WorldPositionOriginType = EPositionOrigin::Absolute;
 
 	//~ Begin UMaterialExpression Interface
