@@ -179,6 +179,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 20000
 	},
 
+	stompBackoutRestoreMaxFiles: {
+		match: /^-stompBackoutRestoreMaxFiles=([0-9]+)$/,
+		env: 'ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 20000
+	},
+
 	stompVerifyBatchSize: {
 		match: /^-stompVerifyBatchSize=([0-9]+)$/,
 		env: 'ROBO_STOMP_VERIFY_BATCH_SIZE',

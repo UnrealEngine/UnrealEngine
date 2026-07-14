@@ -1246,3 +1246,74 @@ export class StompBackoutRestoreReconsiderRevisit extends FunctionalTest {
 		])
 	}
 }
+
+// ============================================================================
+// Oversized original: the change a backout reverses is too large to analyze
+// (in production this was a stream populate the multi-hop walk landed on -- p4
+// describe of it built a >512MB string and crashed the node). The bounded
+// describe must instead BLOCK for human review, not crash. The functional
+// server runs with ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES set low (see
+// run-tests.sh), so a multi-file original trips the guard; the first edge to
+// process the backout (Main -> DevB) blocks.
+// ============================================================================
+
+export class StompBackoutRestoreOversized extends FunctionalTest {
+
+	private mainClient!: P4Client
+	private mainStompCl: number = 0
+
+	// More files than ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES (2 in the test env).
+	private static readonly FILES = ['over0.txt', 'over1.txt', 'over2.txt']
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams)
+		this.mainClient = this.getClient('Main')
+
+		for (const f of StompBackoutRestoreOversized.FILES) {
+			await P4Util.addFileAndSubmit(this.mainClient, f, 'v1')
+		}
+		await this.p4.populate(this.getStreamPath('DevB'), 'Branch from Main')
+		await this.p4.populate(this.getStreamPath('DevC'), 'Branch from DevB')
+	}
+
+	async run() {
+		// X_orig: edit all the files and force-flow down the chain.
+		for (const f of StompBackoutRestoreOversized.FILES) {
+			await P4Util.editFile(this.mainClient, f, 'X-content')
+		}
+		this.mainStompCl = await P4Util.submit(this.mainClient,
+			`Edit ${StompBackoutRestoreOversized.FILES.length} files to X-content\n#robomerge ${this.fullBranchName('DevB')}`)
+		await this.waitForRobomergeIdle()
+
+		// Backout of that multi-file edit. backout-restore on Main -> DevB
+		// describes the original (more files than the cap) and must block.
+		for (const f of StompBackoutRestoreOversized.FILES) {
+			await P4Util.editFile(this.mainClient, f, 'v1')
+		}
+		await P4Util.submit(this.mainClient,
+			`[Backout] of CL ${this.mainStompCl}\n#robomerge ${this.fullBranchName('DevB')}`)
+		await this.waitForRobomergeIdle()
+	}
+
+	getBranches(): RobomergeBranchSpec[] {
+		return buildChainBranches(this)
+	}
+
+	async verify() {
+		// Main -> DevB must block because the original is too large to analyze.
+		const edgeState = await this.getEdgeState('Main', 'DevB')
+		if (!edgeState.isBlocked()) {
+			throw new Error(`Main -> DevB should be blocked (oversized original) but isn't`)
+		}
+		const kind = edgeState.getBlockageKind()
+		if (kind !== 'Stomp backout restore needed') {
+			throw new Error(`Expected blockage kind 'Stomp backout restore needed', got '${kind}'`)
+		}
+		// Confirm it's specifically the oversized guard, not some other block.
+		const message = edgeState.getBlockageMessage() || ''
+		if (message.indexOf('too large') < 0) {
+			throw new Error(`Expected oversized blockage message to mention 'too large', got '${message}'`)
+		}
+	}
+}

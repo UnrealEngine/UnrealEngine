@@ -1185,6 +1185,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			tgtRoot: this.targetBranch.rootPath,
 			tgtName: this.targetBranch.name,
 			enabled: this.options.enableStompBackoutRestore !== false && !RoboArgs.stompBackoutRestoreGloballyDisabled,
+			maxFiles: RoboArgs.stompBackoutRestoreMaxFiles,
 			logger: this.edgeBotLogger,
 			knownStreamRoots: this.sourceNode.branchGraph.branches.map(b => b.rootPath).filter(r => !!r),
 		}

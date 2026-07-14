@@ -12,7 +12,7 @@
 // absent (deleted or never existed). Two states match iff both absent, or both
 // present with the same digest -- one rule for every p4 action.
 
-import { PerforceContext, IntegratedRecord } from '../common/perforce'
+import { PerforceContext, IntegratedRecord, DescribeResult } from '../common/perforce'
 import { ContextualLogger, sanitizeError } from '../common/logger'
 import { PendingChange, Failure } from './branch-interfaces'
 import { recordBackoutRestoreDecision } from './backout-restore-log'
@@ -49,6 +49,7 @@ export interface BackoutAnalysis {
 	abortReason: string | null    // non-null means do nothing (missing data, etc.)
 	originalTargetCl: number | null // Y, the prior CL on B that integrated X_orig
 	entries: BackoutFileEntry[]
+	oversized?: boolean           // abortReason set because a CL is populate-sized
 }
 
 // Source-stream root path -> target-stream root path translation. Both look
@@ -279,13 +280,39 @@ async function findOriginalTargetCl(
 // original on this stream. Reading actual revision history makes this independent
 // of how many intermediate streams the change cascaded through. Votes across files;
 // ties break to the most recent CL. Returns null if nothing resolves.
+// p4 describe of a stream populate (or any branch-wide CL) lists the entire
+// stream -- hundreds of thousands of files -- and assembling that into a JS
+// string overflows V8's String::kMaxLength (~512MB), throwing RangeError and
+// taking the node down. Bound every describe whose CL we don't control: -m caps
+// the file list at the server, so the output stays small no matter how big the
+// CL is. Requesting maxFiles+1 both detects "too big" and, when within bounds,
+// returns the complete untruncated list in a single call.
+async function describeBounded(
+	p4: PerforceContext,
+	cl: number,
+	maxFiles: number,
+	logger: ContextualLogger
+): Promise<DescribeResult | 'oversized'> {
+	const desc = await p4.describe(cl, maxFiles + 1)
+	if (desc && desc.entries && desc.entries.length > maxFiles) {
+		logger.warn(sanitizeError(`Backout restore: CL ${cl} touches more than ${maxFiles} files (likely a stream populate); skipping auto-restore`))
+		return 'oversized'
+	}
+	return desc
+}
+
 async function deriveSourceOriginalFromBackout(
 	p4Source: PerforceContext,
 	srcRootTrimmed: string,
 	xBack: number,
+	maxFiles: number,
 	logger: ContextualLogger
 ): Promise<number | null> {
-	const xBackDesc = await p4Source.describe(xBack)
+	const xBackDescResult = await describeBounded(p4Source, xBack, maxFiles, logger)
+	if (xBackDescResult === 'oversized') {
+		return null
+	}
+	const xBackDesc = xBackDescResult
 	if (!xBackDesc || !xBackDesc.entries || xBackDesc.entries.length === 0) {
 		return null
 	}
@@ -345,12 +372,13 @@ export async function analyzeBackout(args: {
 	tgtRoot: string
 	xOrig: number
 	xBack: number
+	maxFiles: number
 	logger: ContextualLogger
 	// The bot's known stream roots, used by multi-hop translation to look up which
 	// stream X_orig lives in instead of guessing it from the file paths.
 	knownStreamRoots?: string[]
 }): Promise<BackoutAnalysis> {
-	const { p4Target, p4Source, srcRoot, tgtRoot, xBack, logger } = args
+	const { p4Target, p4Source, srcRoot, tgtRoot, xBack, maxFiles, logger } = args
 	const knownStreamRoots = args.knownStreamRoots || []
 	let xOrig = args.xOrig
 
@@ -364,7 +392,11 @@ export async function analyzeBackout(args: {
 	// srcRoot-side CL that integrated it, then continue the analysis against
 	// the translated CL.
 	const srcRootTrimmed = srcRoot.replace(/\/\.\.\.$/, '')
-	let xOrigDesc = await p4Source.describe(xOrig)
+	const xOrigDescResult = await describeBounded(p4Source, xOrig, maxFiles, logger)
+	if (xOrigDescResult === 'oversized') {
+		return { abortReason: `original CL ${xOrig} touches more than ${maxFiles} files (likely a stream populate); too large to analyze for restore`, originalTargetCl: null, entries: [], oversized: true }
+	}
+	let xOrigDesc = xOrigDescResult
 	if (!xOrigDesc || !xOrigDesc.entries || xOrigDesc.entries.length === 0) {
 		return { abortReason: 'X_orig has no file entries', originalTargetCl: null, entries: [] }
 	}
@@ -376,7 +408,7 @@ export async function analyzeBackout(args: {
 		// stream. Primary: read those reverted revisions to get the source-side
 		// original directly -- robust no matter how many intermediate streams the
 		// change cascaded through (the cause of the live false-positive blocks).
-		let translated = await deriveSourceOriginalFromBackout(p4Source, srcRootTrimmed, xBack, logger)
+		let translated = await deriveSourceOriginalFromBackout(p4Source, srcRootTrimmed, xBack, maxFiles, logger)
 
 		// Fallback: older single-hop translation. Resolve xOrig's upstream stream
 		// root (from the bot's known roots, then the server's full registry, so it
@@ -409,7 +441,11 @@ export async function analyzeBackout(args: {
 			return { abortReason: `multi-hop: could not locate the ${srcRootTrimmed} revision backed out by CL ${xBack} (original CL ${xOrig})`, originalTargetCl: null, entries: [] }
 		}
 		xOrig = translated
-		xOrigDesc = await p4Source.describe(xOrig)
+		const translatedDescResult = await describeBounded(p4Source, xOrig, maxFiles, logger)
+		if (translatedDescResult === 'oversized') {
+			return { abortReason: `translated original CL ${xOrig} touches more than ${maxFiles} files (likely a stream populate); too large to analyze for restore`, originalTargetCl: null, entries: [], oversized: true }
+		}
+		xOrigDesc = translatedDescResult
 		if (!xOrigDesc || !xOrigDesc.entries || xOrigDesc.entries.length === 0) {
 			return { abortReason: `multi-hop: translated X_orig ${xOrig} has no file entries`, originalTargetCl: null, entries: [] }
 		}
@@ -779,6 +815,11 @@ export interface BackoutRestoreParams {
 	tgtRoot: string
 	tgtName: string
 	enabled: boolean
+	// Upper bound on how many files a describe()'d CL may touch before we treat it
+	// as a populate / branch-wide change and refuse to analyze it. Bounding the
+	// describe stops a single huge CL from building a >512MB result string and
+	// crashing the node with RangeError: Invalid string length.
+	maxFiles: number
 	logger: ContextualLogger
 	// The bot's known stream roots, for multi-hop upstream-stream lookup.
 	knownStreamRoots: string[]
@@ -833,7 +874,7 @@ async function probeDepotHead(
 export async function classifyBackoutRestore(
 	params: BackoutRestoreParams
 ): Promise<{ outcome: 'proceed' } | { outcome: 'blocked', failure: Failure, shortMessage: string } | { outcome: 'candidates', candidates: BackoutFileEntry[] } | { outcome: 'failed', error: Error }> {
-	const { pending, p4Source, p4Target, srcRoot, tgtRoot, tgtName, enabled, logger, knownStreamRoots } = params
+	const { pending, p4Source, p4Target, srcRoot, tgtRoot, tgtName, enabled, maxFiles, logger, knownStreamRoots } = params
 	const info = pending.change
 
 	if (!enabled) {
@@ -893,9 +934,32 @@ export async function classifyBackoutRestore(
 			tgtRoot,
 			xOrig,
 			xBack,
+			maxFiles,
 			logger,
 			knownStreamRoots,
 		})
+
+		if (analysis.oversized) {
+			// The original (or its translated form) touches more files than we will
+			// analyze -- almost always a stream populate or branch-wide CL. We can't
+			// safely compute a per-file restore against it (and describing it in full
+			// would overflow V8's string limit and crash the node), so block for a
+			// human rather than attempt the restore.
+			logger.info(sanitizeError(`Backout restore: original of backout CL ${xOrig} on ${tgtName} is too large to analyze (${analysis.abortReason}); blocking`))
+			const description = `Backout of CL ${xOrig} on ${tgtName}: the original change is too large to auto-restore (${analysis.abortReason}); blocking for human review`
+			const details =
+				`Backout of CL ${xOrig} (via ${xBack}) arrived on ${tgtName}, but the original change it backs out ` +
+				`touches more files than robomerge will analyze for a stomp restore (likely a stream populate or ` +
+				`branch-wide change). Auto-restore is skipped; resolve the backout manually.\n`
+			const failure: Failure = {
+				kind: 'Stomp backout restore needed',
+				description,
+				details,
+				additionalInfo: { xOrig, xBack, abortReason: analysis.abortReason },
+			}
+			const shortMessage = `Backout of CL ${xOrig} to ${tgtName}: original too large to auto-restore`
+			return { outcome: 'blocked', failure, shortMessage }
+		}
 
 		if (analysis.abortReason) {
 			// Confirmed [Backout] but we could not locate the original it backs out

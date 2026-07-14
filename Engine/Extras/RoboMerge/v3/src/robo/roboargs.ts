@@ -66,6 +66,10 @@ export class RoboArgs {
 		return this.effective('maxStompFileCount', this._args.maxStompFileCount)
 	}
 
+	static get stompBackoutRestoreMaxFiles() {
+		return this.effective('stompBackoutRestoreMaxFiles', this._args.stompBackoutRestoreMaxFiles)
+	}
+
 	static get stompVerifyBatchSize() {
 		// Guard against ROBO_STOMP_VERIFY_BATCH_SIZE=0 (which would make
 		// `i += batchSize` chunking loops never advance and hang stomp verify).
