@@ -205,21 +205,21 @@ namespace
 
 		const int64 AssetID = GetAssetIndexID(AssetData);
 
-		const TArray<FName> UserAssetTags = UE::UserAssetTags::GetUserAssetTagsForAssetData(AssetData);
-		FString UserTagsJoined;
+		// Read user tags from the Asset Registry snapshot (TagsAndValues) — same source the BM25 index
+		// uses — rather than loading the asset, so the tooltip shows exactly what was indexed.
+		TArray<FString> UserTagStrings;
+		for (const auto& Pair : AssetData.TagsAndValues)
 		{
-			TArray<FString> TagStrings;
-			TagStrings.Reserve(UserAssetTags.Num());
-			for (const FName& Tag : UserAssetTags)
+			const FString Key = Pair.Key.ToString();
+			if (Key.StartsWith(UE::UserAssetTags::UAT_METADATA_PREFIX))
 			{
-				TagStrings.Add(Tag.ToString());
+				UserTagStrings.Add(Key.RightChop(UE::UserAssetTags::UAT_METADATA_PREFIX.Len()));
 			}
-			UserTagsJoined = FString::Join(TagStrings, TEXT(" · "));
 		}
-		const EVisibility UserTagsVis = UserAssetTags.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+		const EVisibility UserTagsVis = UserTagStrings.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
 		const FText UserTagsText = FText::Format(
 			NSLOCTEXT("SemanticSearch", "UserTagsRow", "User tags:  {0}"),
-			FText::FromString(UserTagsJoined));
+			FText::FromString(FString::Join(UserTagStrings, TEXT(" · "))));
 
 		auto Vis = [AssetID]() -> EVisibility
 		{

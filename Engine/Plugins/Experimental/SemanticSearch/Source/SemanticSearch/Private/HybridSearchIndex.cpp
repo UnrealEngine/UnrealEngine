@@ -260,11 +260,13 @@ namespace
 {
 	void AppendUserAssetTags(const FAssetData& Asset, TArray<FString>& InOutKeywords)
 	{
-		const TArray<FName> UserAssetTags = UE::UserAssetTags::GetUserAssetTagsForAssetData(Asset);
-		InOutKeywords.Reserve(InOutKeywords.Num() + UserAssetTags.Num());
-		for (const FName& Tag : UserAssetTags)
+		for (const auto& Pair : Asset.TagsAndValues)
 		{
-			InOutKeywords.Add(Tag.ToString());
+			const FString Key = Pair.Key.ToString();
+			if (Key.StartsWith(UE::UserAssetTags::UAT_METADATA_PREFIX))
+			{
+				InOutKeywords.Add(Key.RightChop(UE::UserAssetTags::UAT_METADATA_PREFIX.Len()));
+			}
 		}
 	}
 }
