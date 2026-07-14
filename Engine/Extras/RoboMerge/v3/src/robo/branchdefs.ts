@@ -546,12 +546,19 @@ export class BranchDefs {
 					BranchDefs.checkValidIntegrationMethod(validationErrors, edge.integrationMethod, `${edge.from}->${edge.to}`)
 				}
 
-				if (edge.branchspec && !await PerforceContext.getServerContext(logger).branchExists(edge.branchspec)) {
-					if (isPreviewing) {
-						validationWarnings.push(`Branchspec ${edge.branchspec} does not exist.`)
-					} 
-					else {
-						validationErrors.push(`Branchspec ${edge.branchspec} does not exist.`)
+				if (edge.branchspec) {
+					// For a cross-server edge the branchspec lives on the target server, so
+					// validate it there. Resolves to 'default' for same-server edges.
+					const targetUpperName = names.get(edge.to.toUpperCase())
+					const targetDef = branchGraph.branches.find(b => b.name!.toUpperCase() === targetUpperName)
+					const branchspecServer = targetDef && targetDef.streamServer
+					if (!await PerforceContext.getServerContext(logger, branchspecServer).branchExists(edge.branchspec)) {
+						if (isPreviewing) {
+							validationWarnings.push(`Branchspec ${edge.branchspec} does not exist.`)
+						}
+						else {
+							validationErrors.push(`Branchspec ${edge.branchspec} does not exist.`)
+						}
 					}
 				}
 
@@ -655,10 +662,22 @@ export class BranchDefs {
 					validationErrors.push(`To-Branch ${spec.to} not found in branchspec ${spec.name}`)
 				}
 
-				if (spec.name && !await PerforceContext.getServerContext(logger).branchExists(spec.name)) {
+				// A top-level branchspec is bidirectional, so it can't be used for a
+				// cross-server pairing (one direction would need an unsupported reversed
+				// cross-server transfer). Cross-server branchspecs must be one-directional
+				// edge branchspecs instead.
+				const fromUpper = spec.from && names.get(spec.from.toUpperCase())
+				const toUpper = spec.to && names.get(spec.to.toUpperCase())
+				const fromDef = branchGraph.branches.find(b => b.name!.toUpperCase() === fromUpper)
+				const toDef = branchGraph.branches.find(b => b.name!.toUpperCase() === toUpper)
+
+				if (fromDef && toDef && fromDef.streamServer !== toDef.streamServer) {
+					validationErrors.push(`Branchspec ${spec.name} (${spec.from} -> ${spec.to}) crosses servers; cross-server branchspecs must be specified as one-directional edge branchspecs, not in the top-level branchspecs list.`)
+				}
+				else if (spec.name && !await PerforceContext.getServerContext(logger).branchExists(spec.name)) {
 					if (isPreviewing) {
 						validationWarnings.push(`Branchspec ${spec.name} does not exist.`)
-					} 
+					}
 					else {
 						validationErrors.push(`Branchspec ${spec.name} does not exist.`)
 					}

@@ -7,6 +7,7 @@ import { runTests as graph_runTests } from './graph';
 import { runTests as notifications_runTests } from './notifications';
 import { runTests as targets_runTests } from './targets';
 import { runTests as tweakables_runTests } from './tweakables-tests';
+import { runTests as viewMapper_runTests } from '../common/p4-view-mapper-tests';
 
 const unitTestsLogger = new ContextualLogger('Unit Tests')
 
@@ -16,7 +17,8 @@ const tests = [
 	notifications_runTests,
 	targets_runTests,
 	backout_restore_runTests,
-	tweakables_runTests
+	tweakables_runTests,
+	viewMapper_runTests
 ]
 
 async function run() {
