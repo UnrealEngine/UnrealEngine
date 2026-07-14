@@ -180,8 +180,6 @@ const edgeOptionFieldsPrototype = {
 		mode: '',
 		parameters: []
 	},
-
-	enableStompBackoutRestore: true
 }
 
 const edgeOptionFieldNames: ReadonlySet<string> = new Set(Object.keys(edgeOptionFieldsPrototype));
