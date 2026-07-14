@@ -283,6 +283,12 @@ void ULandscapePatchComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
 
+	// It could be that the priority was invalidated, make sure that the edit layer is made aware of this : 
+	if (EditLayer.IsValid())
+	{
+		EditLayer->NotifyOfPriorityChange(this);
+	}
+
 	// Keeps all of our guid-related variables consistent
 	BindToEditLayer(EditLayerGuid);
 
@@ -425,8 +431,9 @@ void ULandscapePatchComponent::PostEditChangeProperty(FPropertyChangedEvent& Pro
 }
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FLandscapePatchComponentInstanceData::FLandscapePatchComponentInstanceData(const ULandscapePatchComponent* Patch)
-: FSceneComponentInstanceData(Patch)
+	: FSceneComponentInstanceData(Patch)
 {
 #if WITH_EDITOR
 	using namespace LandscapePatchComponentLocals;
@@ -441,9 +448,11 @@ FLandscapePatchComponentInstanceData::FLandscapePatchComponentInstanceData(const
 	bGaveMissingEditLayerGuidWarning = Patch->bGaveMissingEditLayerGuidWarning;
 
 	EditLayerGuid = Patch->EditLayerGuid;
+	Landscape = Patch->Landscape;
 	Priority = Patch->Priority;
-#endif
+#endif // WITH_EDITOR
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 // Called before/after rerunning construction scripts (when patch is part of a blueprint) to carry over extra data.
@@ -468,6 +477,7 @@ void ULandscapePatchComponent::ApplyComponentInstanceData(FLandscapePatchCompone
 	bGaveMissingEditLayerGuidWarning = ComponentInstanceData->bGaveMissingEditLayerGuidWarning;
 
 	EditLayerGuid = ComponentInstanceData->EditLayerGuid;
+	Landscape = ComponentInstanceData->Landscape;
 	Priority = ComponentInstanceData->Priority;
 
 	BindToEditLayer(EditLayerGuid);
@@ -498,7 +508,8 @@ void ULandscapePatchComponent::SetLandscape(ALandscape* NewLandscape)
 
 	if (!BindToLandscape(NewLandscape))
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "Unable to bind to given landscape (does it have edit layers enabled?).");
+		UE_LOGF(LogLandscapePatch, Warning, "Unable to bind patch %ls (actor : %ls) to the given landscape %ls (%ls) (does it have a valid landscape patch edit layer?)", 
+			*GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *NewLandscape->GetActorNameOrLabel(), *NewLandscape->GetFullName());
 	}
 #endif // WITH_EDITOR
 }
@@ -561,9 +572,8 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 		// We have a guid, but weren't able to bind to it
 		if (!bGaveCouldNotBindToEditLayerWarning)
 		{
-			UE_LOGF(LogLandscapePatch, Warning, "Could not find an edit layer with the given guid for the patch. "
-				"(Package: %ls",
-				*GetNameSafe(GetPackage()));
+			UE_LOGF(LogLandscapePatch, Warning, "Could not find an edit layer with the given guid %ls for the patch %ls (actor : %ls)", 
+				*EditLayerGuid.ToString(), *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
 			bGaveCouldNotBindToEditLayerWarning = true;
 		}
 	}
@@ -572,9 +582,8 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 		// We didn't even have a guid
 		if (!bGaveMissingEditLayerGuidWarning)
 		{
-			UE_LOGF(LogLandscapePatch, Warning, "Patch is not bound to an edit layer. Set the landscape and edit layer guid or run LandscapePatch.FixPatchBindings."
-				"on the patch. (Package: %ls)",
-				*GetNameSafe(GetPackage()));
+			UE_LOGF(LogLandscapePatch, Warning, "Patch %ls (actor : %ls) is not bound to an edit layer. Set the landscape and edit layer guid or run LandscapePatch.FixPatchBindings on the patch",
+				*GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
 			bGaveMissingEditLayerGuidWarning = true;
 		}
 	}
@@ -595,6 +604,24 @@ void ULandscapePatchComponent::ResetWarnings()
 	bGaveMissingEditLayerGuidWarning = false;
 }
 
+namespace LandscapePatchComponentLocals
+{
+template <typename T>
+FString GetUObjectSoftPtrString(const TSoftObjectPtr<T>& InObj)
+{
+	T* ObjPtr = InObj.Get();
+	return FString::Printf(TEXT("ObjPtr = 0x%p, SoftObjectPath = %ls, ObjName = %ls"), ObjPtr, *InObj.ToString(), ObjPtr ? *ObjPtr->GetName() : TEXT("nullptr"));
+}
+
+template <typename T>
+FString GetUObjectWeakPtrString(const TWeakObjectPtr<T>& InObj)
+{
+	T* ObjPtr = InObj.Get();
+	TSoftObjectPtr<T> ObjSoftPtr(ObjPtr);
+	return FString::Printf(TEXT("ObjPtr = 0x%p, SoftObjectPath = %ls, ObjName = %ls"), ObjPtr, *ObjSoftPtr.ToString(), ObjPtr ? *ObjPtr->GetName().ToString() : TEXT("nullptr"));
+}
+}
+
 // Safe to do if already bound to the given layer, and safe to do for templates
 //  Changes the landscape pointer only if the guid points to a layer, even
 //  if the layer is of the wrong type. Changes all guid-related variables regardless of whether 
@@ -605,9 +632,18 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 {
 	using namespace LandscapePatchComponentLocals;
 
+	// VeryVerbose, for debugging purposes : 
+	UE_LOGF(LogLandscapePatch, VeryVerbose, "%s - Begin : Patch %ls (actor : %ls) (EditLayer = %ls, EditLayerGuid = %ls, DetailPanelLayerName = %ls, Landscape = %ls)",
+		__FUNCTION__, *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *GetUObjectWeakPtrString(EditLayer), *EditLayerGuid.ToString(), 
+		*DetailPanelLayerName, *GetUObjectSoftPtrString(Landscape));
+
 	if (!Guid.IsValid())
 	{
 		ResetEditLayer();
+
+		// VeryVerbose, for debugging purposes : 
+		UE_LOGF(LogLandscapePatch, VeryVerbose, "%s - End[%d] : Patch %ls (actor : %ls) (EditLayer = %ls, EditLayerGuid = %ls, DetailPanelLayerName = %ls)",
+			__FUNCTION__, __LINE__, *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *GetUObjectWeakPtrString(EditLayer), *EditLayerGuid.ToString(), *DetailPanelLayerName);
 		return true;
 	}
 
@@ -622,7 +658,8 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 		NewEditLayer = Landscape->GetEditLayer(Guid);
 		if (!NewEditLayer && !bGaveMismatchedLandscapeWarning)
 		{
-			UE_LOGF(LogLandscapePatch, Warning, "Mismatch between landscape and layer Guid in patch.");
+			UE_LOGF(LogLandscapePatch, Warning, "Patch %ls (actor : %ls) : Mismatch between landscape  %ls (%ls) and layer Guid %ls in patch.", 
+				*GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *Landscape->GetActorNameOrLabel(), *Landscape->GetFullName(), *Guid.ToString());
 			bGaveMismatchedLandscapeWarning = true;
 		}
 	}
@@ -642,6 +679,10 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 					// Note that the layer we found might be of an incorrect type, so it's arguable whether landscape
 					//  pointer should change yet. But probably should.
 					Landscape = *LandscapeIterator;
+
+					// VeryVerbose, for debugging purposes : 
+					UE_LOGF(LogLandscapePatch, VeryVerbose, "%s [%d] : Patch %ls (actor : %ls) : Change landscape (%ls)",
+						__FUNCTION__, __LINE__, *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *GetUObjectSoftPtrString(Landscape));
 					break;
 				}
 			}
@@ -661,6 +702,11 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 		? EditLayer->GetName().ToString()
 		: TEXT("-Layer Not Found-");
 
+	// VeryVerbose, for debugging purposes : 
+	UE_LOGF(LogLandscapePatch, VeryVerbose, "%s [%d] : Patch %ls (actor : %ls) : Assign EditLayer (EditLayer = %ls, EditLayerGuid = %ls, DetailPanelLayerName = %ls, Landscape = %ls)",
+		__FUNCTION__, __LINE__, *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *GetUObjectWeakPtrString(EditLayer), *EditLayerGuid.ToString(),
+		*DetailPanelLayerName, *GetUObjectSoftPtrString(Landscape));
+
 	if (PreviousEditLayer && EditLayer != PreviousEditLayer)
 	{
 		PreviousEditLayer->NotifyOfPatchRemoval(this);
@@ -673,6 +719,10 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 		EditLayer->RegisterPatchForEditLayer(this);
 	}
 
+	// VeryVerbose, for debugging purposes : 
+	UE_LOGF(LogLandscapePatch, VeryVerbose, "%s - End[%d] : Patch %ls (actor : %ls) (EditLayer = %ls, EditLayerGuid = %ls, DetailPanelLayerName = %ls)",
+		__FUNCTION__, __LINE__, *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *GetUObjectWeakPtrString(EditLayer), *EditLayerGuid.ToString(), *DetailPanelLayerName);
+
 	return EditLayer.IsValid();
 }
 
@@ -680,6 +730,10 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 void ULandscapePatchComponent::ResetEditLayer()
 {
 	using namespace LandscapePatchComponentLocals;
+
+	// VeryVerbose, for debugging purposes : 
+	UE_LOGF(LogLandscapePatch, VeryVerbose, "%s - Begin : Patch %ls (actor : %ls) (EditLayer = %ls, EditLayerGuid = %ls, DetailPanelLayerName = %ls)",
+		__FUNCTION__, *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *GetUObjectWeakPtrString(EditLayer), *EditLayerGuid.ToString(), *DetailPanelLayerName);
 
 	ULandscapePatchEditLayer* PreviousLayer = EditLayer.Get();
 
@@ -695,6 +749,11 @@ void ULandscapePatchComponent::ResetEditLayer()
 		PreviousLayer->NotifyOfPatchRemoval(this);
 		PreviousLayer->RequestLandscapeUpdate();
 	}
+
+	// VeryVerbose, for debugging purposes : 
+	UE_LOGF(LogLandscapePatch, VeryVerbose, "%s - End[%d] : Patch %ls (actor : %ls) (EditLayer = %ls, EditLayerGuid = %ls, DetailPanelLayerName = %ls)",
+		__FUNCTION__, __LINE__, *GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *GetUObjectWeakPtrString(EditLayer), *EditLayerGuid.ToString(), *DetailPanelLayerName);
+
 }
 
 // If we have an edit layer guid in the given landscape, binds to that edit layer. Otherwise,
@@ -814,7 +873,8 @@ void ULandscapePatchComponent::FixBindings()
 		}
 
 		// Otherwise, clear out the invalid guid
-		UE_LOGF(LogLandscapePatch, Warning, "Could not find patch edit layer with guid: %ls", *EditLayerGuid.ToString());
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls (actor : %ls) : could not find patch edit layer with guid: %ls", 
+			*GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *EditLayerGuid.ToString());
 		ResetEditLayer();
 	}
 
@@ -839,7 +899,8 @@ void ULandscapePatchComponent::FixBindings()
 	Landscape = nullptr;
 	if (IsEnabled() && !BindToAnyLandscape())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "Unable to find landscape with edit layers enabled.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls (actor : %ls) : unable to find landscape with edit layers enabled.", 
+			*GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
 	}
 }
 
@@ -904,12 +965,9 @@ bool ULandscapePatchComponent::AssignToLandscape(ALandscape* InLandscape, const 
 				}
 				else
 				{
-					UE_LOGF(LogLandscapePatch, Warning, "Edit layer with the given name (%ls) on landscape %ls is not a patch edit layer (%ls). "
-						"(Package: %ls",
-						*InEditLayerName.ToString(),
-						*InLandscape->GetActorLabel(),
-						*LocalEditLayer->GetClass()->GetName(),
-						*GetNameSafe(GetPackage()));
+					UE_LOGF(LogLandscapePatch, Warning, "Patch %ls (actor : %ls) : edit layer with the given name (%ls) on landscape %ls (%ls) is not a patch edit layer (%ls).",
+						*GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *InEditLayerName.ToString(), 
+						*InLandscape->GetActorNameOrLabel(), *InLandscape->GetFullName(), *LocalEditLayer->GetClass()->GetName());
 
 					// Un-assign the edit layer so that the function call effectively changes the edit layer according to the error :
 					BindToEditLayer(FGuid());
@@ -918,11 +976,9 @@ bool ULandscapePatchComponent::AssignToLandscape(ALandscape* InLandscape, const 
 			}
 			else
 			{
-				UE_LOGF(LogLandscapePatch, Warning, "Could not find an edit layer with the given name (%ls) on landscape %ls for the patch. "
-					"(Package: %ls",
-					*InEditLayerName.ToString(),
-					*InLandscape->GetActorLabel(),
-					*GetNameSafe(GetPackage()));
+				UE_LOGF(LogLandscapePatch, Warning, "Patch %ls (actor : %ls) : could not find an edit layer with the given name (%ls) on landscape %ls (%ls).",
+					*GetFullName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"), *InEditLayerName.ToString(),
+					*InLandscape->GetActorNameOrLabel(), *InLandscape->GetFullName());
 
 				// Un-assign the edit layer so that the function call effectively changes the edit layer according to the error :
 				BindToEditLayer(FGuid());

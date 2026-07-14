@@ -73,28 +73,16 @@ private:
 	//  TSoftObjectPtr is used because it is robust across blueprint actor construction script reruns.
 	UPROPERTY(Transient)
 	TArray<TSoftObjectPtr<ULandscapePatchComponent>> RegisteredPatches;
-
-	// A helper structure for quick containment queries and updates. This should always be kept consistent with
-	//  RegisteredPatches.
-	UPROPERTY(Transient)
-	TMap<TSoftObjectPtr<ULandscapePatchComponent>, int32> PatchToIndex;
-
-	// When true, the entire patch list needs filtering and sorting. This is not meant to happen but it
-	//  is used as a safety in case some lack of notifications puts us in a situation where our patches
-	//  are not all valid and sorted.
-	bool bPatchListDirty = false;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	void UpdatePatchList();
-	void UpdatePatchListIfDirty();
 	void UpdateHighestKnownPriority();
 
 	bool ShouldPatchBeIncludedInList(const ULandscapePatchComponent* Patch) const;
-	int32 GetInsertionIndex(ULandscapePatchComponent* Patch, bool& bFoundInvalidPatchOut) const;
+	int32 GetInsertionIndex(ULandscapePatchComponent* Patch) const;
 
-	// A tracker of the highest priority we've seen. When the patch list is not dirty, it will be the priority
-	//  of the last element, but this variable allows us to maintain the value past dirtying.
+	// A tracker of the highest priority we've seen
 	double HighestKnownPriority = PATCH_PRIORITY_BASE;
 #endif // WITH_EDITOR
 };

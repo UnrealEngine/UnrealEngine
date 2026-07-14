@@ -190,7 +190,7 @@ protected:
 	ELandscapePatchPriorityInitialization PriorityInitialization = ELandscapePatchPriorityInitialization::AcquireHighest;
 
 	// Value that determines the patch ordering relative to other patches. 
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, TextExportTransient, Category = Settings)
 	double Priority = ULandscapePatchEditLayer::PATCH_PRIORITY_BASE;
 
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -274,14 +274,14 @@ struct FLandscapePatchComponentInstanceData : public FSceneComponentInstanceData
 	FLandscapePatchComponentInstanceData(const ULandscapePatchComponent* SourceComponent);
 	
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// These are necessary to prevent deprecation warnings from UE_DEPRECATED(5.7, ...) on some compilers because of auto-generated code. Can be removed after the deprecated members are removed :
+	// These are necessary to prevent deprecation warnings from UE_DEPRECATED(...) on some compilers because of auto-generated code. Can be removed after the deprecated members are removed :
 	FLandscapePatchComponentInstanceData(const FLandscapePatchComponentInstanceData&) = default;
 	FLandscapePatchComponentInstanceData(FLandscapePatchComponentInstanceData&&) = default;
 	FLandscapePatchComponentInstanceData& operator=(const FLandscapePatchComponentInstanceData&) = default;
 	FLandscapePatchComponentInstanceData& operator=(FLandscapePatchComponentInstanceData&&) = default;
+	virtual ~FLandscapePatchComponentInstanceData() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual ~FLandscapePatchComponentInstanceData() = default;
 
 	virtual bool ContainsData() const override
 	{
@@ -300,10 +300,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// The UPROPERTY tags inside a FSceneComponentInstanceData might not be necessary, but might 
 	// potentially be used in some multiuser code paths.
 
-	UPROPERTY()
-	TSoftObjectPtr<ADEPRECATED_LandscapePatchManager> PatchManager_DEPRECATED = nullptr;
+	UE_DEPRECATED(5.9, "Unused - should have been deprecated in 5.8") // Remove PRAGMA_DISABLE_DEPRECATION_WARNINGS from constructors (including in the cpp) when this is removed)
+	TSoftObjectPtr<ADEPRECATED_LandscapePatchManager> PatchManager_DEPRECATED;
+
 	UPROPERTY()
 	FGuid EditLayerGuid;
+	// Carried over so that a reinstanced patch can rebind to its landscape (and thus re-register with the
+	//  edit layer) in ApplyComponentInstanceData. Otherwise it is lost across reconstruction, leaving the
+	//  patch unbound while a stale soft-path entry in RegisteredPatches resolves to it.
+	UPROPERTY()
+	TSoftObjectPtr<ALandscape> Landscape;
 	// Priority needs to be carried over becuse our tweaks to it in OnComponentCreated cause it to not be
 	//  captured automatically, as it is detected as "UCS altered".
 	UPROPERTY()
@@ -317,12 +323,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bGaveMismatchedLandscapeWarning = false;
 	UPROPERTY()
 	bool bGaveMissingEditLayerGuidWarning = false;
-
-	UE_DEPRECATED(5.7, "Not needed since the deprecation of PatchManager")
-	UPROPERTY()
-	bool bGaveNotInPatchManagerWarning = false;
-	UE_DEPRECATED(5.7, "Not needed since the deprecation of PatchManager")
-	UPROPERTY()
-	bool bGaveMissingLandscapeWarning = false;
 #endif
 };
