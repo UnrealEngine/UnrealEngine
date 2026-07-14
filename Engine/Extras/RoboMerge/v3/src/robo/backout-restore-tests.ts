@@ -349,7 +349,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			},
 		} as any as PerforceContext
 
-		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot, tgtRoot, xOrig: X_ORIG, xBack: X_BACK, logger })
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot, tgtRoot, xOrig: X_ORIG, xBack: X_BACK, maxFiles: 100000, logger })
 		return a.entries.length === 1 ? a.entries[0] : null
 	}
 
@@ -489,7 +489,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		} as any as PerforceContext
 
 		testName = 'analyzeBackout: cross-bot upstream stream resolved via p4 streams (not blocked on root)'
-		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/Main/...', tgtRoot: '//d/Tgt/...', xOrig: XO, xBack: XB, logger, knownStreamRoots: ['//d/Main/...', '//d/Tgt/...'] })
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/Main/...', tgtRoot: '//d/Tgt/...', xOrig: XO, xBack: XB, maxFiles: 100000, logger, knownStreamRoots: ['//d/Main/...', '//d/Tgt/...'] })
 		// The streams() fallback resolves //up/R30 and translates xOrig to M_ORIG on
 		// Main, so the multi-hop step must NOT abort. (Pre-fix it fell back to the
 		// '.../GameFeatures' subtree, rebased to the wrong paths, and aborted with a
@@ -535,7 +535,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		} as any as PerforceContext
 
 		testName = 'findOriginalTargetCl: late integration (target CL > xBack) is still found'
-		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/A/...', tgtRoot: '//d/B/...', xOrig: XO, xBack: XB, logger, knownStreamRoots: [] })
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/A/...', tgtRoot: '//d/B/...', xOrig: XO, xBack: XB, maxFiles: 100000, logger, knownStreamRoots: [] })
 		assert(a.abortReason === null, `expected no abort, got ${a.abortReason}`)
 		assert(a.originalTargetCl === Y_LATE, `expected Y=${Y_LATE} found despite > xBack, got ${a.originalTargetCl}`)
 	}
@@ -547,11 +547,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// upstream-root resolution above -- not from blocking per se.) The kill switch
 	// and non-backout cases still proceed.
 	{
-		const mkParams = (mock: any, opts: { enabled?: boolean, isBackout?: boolean } = {}): BackoutRestoreParams => ({
+		const mkParams = (mock: any, opts: { enabled?: boolean, isBackout?: boolean, maxFiles?: number } = {}): BackoutRestoreParams => ({
 			pending: { change: { isBackout: opts.isBackout ?? true, backoutSourceCl: 100, cl: 200, targetWorkspace: 'ws', source: '' }, newCl: 500 } as any,
 			p4Source: mock, p4Target: mock,
 			srcRoot: '//d/B/...', tgtRoot: '//d/C/...', tgtName: 'C',
-			enabled: opts.enabled ?? true, logger, knownStreamRoots: [],
+			enabled: opts.enabled ?? true, maxFiles: opts.maxFiles ?? 100000, logger, knownStreamRoots: [],
 		})
 		// X_orig describe returns no entries -> analyzeBackout aborts.
 		const abortMock = {
@@ -570,6 +570,26 @@ export async function runTests(parentLogger: ContextualLogger) {
 		testName = 'classify: non-backout -> proceed'
 		const notBackout = await classifyBackoutRestore(mkParams(abortMock, { isBackout: false }))
 		assert(notBackout.outcome === 'proceed', `expected proceed for non-backout, got ${notBackout.outcome}`)
+
+		// Oversized original (e.g. a stream populate) must BLOCK, not crash. The
+		// bounded describe (-m) caps the file list; when it comes back over the
+		// limit we treat the CL as un-analyzable and block for a human instead of
+		// building a >512MB describe string that would take the node down.
+		testName = 'classify: oversized original (populate-sized) blocks'
+		const oversizedMock = {
+			async opened() { return [] },
+			// Honor -m: return maxFiles entries so the bounded probe sees "oversized".
+			async describe(_cl: number, maxFiles?: number) {
+				const n = maxFiles ?? 1
+				const entries = []
+				for (let i = 0; i < n; i++) {
+					entries.push({ depotFile: `//d/B/f${i}`, rev: '2', action: 'branch' })
+				}
+				return { description: '', entries }
+			},
+		} as any as PerforceContext
+		const oversized = await classifyBackoutRestore(mkParams(oversizedMock, { maxFiles: 3 }))
+		assert(oversized.outcome === 'blocked', `expected blocked on oversized original, got ${oversized.outcome}`, [JSON.stringify(oversized)])
 	}
 
 	// ---------------- multi-hop via an intermediate stream --------------------
@@ -627,7 +647,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		} as any as PerforceContext
 
 		testName = 'analyzeBackout: multi-hop via intermediate stream resolves original from the backout revision'
-		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/Src/...', tgtRoot: '//d/Tgt/...', xOrig: XO, xBack: XB, logger, knownStreamRoots: ['//d/Src/...', '//d/Tgt/...'] })
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/Src/...', tgtRoot: '//d/Tgt/...', xOrig: XO, xBack: XB, maxFiles: 100000, logger, knownStreamRoots: ['//d/Src/...', '//d/Tgt/...'] })
 		assert(a.abortReason === null, `expected no abort (original derived from backout revision), got ${a.abortReason}`)
 		assert(a.originalTargetCl === Y_TGT, `expected Y=${Y_TGT}, got ${a.originalTargetCl}`)
 	}

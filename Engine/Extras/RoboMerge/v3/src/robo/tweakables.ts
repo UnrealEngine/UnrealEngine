@@ -119,6 +119,11 @@ export const TWEAKABLES: Tweakable[] = [
 		'Upper bound on the number of files a single stomp may touch. Lower it to contain a runaway stomp.',
 		'ROBO_MAX_STOMP_FILE_COUNT', 0, 1000000),
 	intTweakable(
+		'stompBackoutRestoreMaxFiles',
+		'Backout-restore max files',
+		'Upper bound on the original-CL file count backout-restore will analyze. A larger original (e.g. a stream populate) blocks for human review instead of crashing the node.',
+		'ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES', 0, 1000000),
+	intTweakable(
 		'stompVerifyBatchSize',
 		'Stomp verify batch size',
 		'Files probed per batch during stomp verification. Lower it to ease P4 load during a storm.',

@@ -41,6 +41,13 @@ export class EdgeState {
 		return colonIdx < 0 ? String(msg) : String(msg).slice(0, colonIdx)
 	}
 
+	// Full blockage message (`${failureKind}:\n${failureDescription}`), for
+	// asserting on the description and not just the kind.
+	getBlockageMessage(): string | null {
+		const msg = this.rawEdgeData.blockage && this.rawEdgeData.blockage.message
+		return msg ? String(msg) : null
+	}
+
 	getLastCL() {
 		return this.rawEdgeData.last_cl
 	}

@@ -72,7 +72,7 @@ import { CrossBotTest, CrossBotTest2, ComplexCrossBot, ComplexCrossBot2, Complex
 import { CrossServerTransfer } from './tests/cross-server-transfer'
 import { CrossServerTransferMove } from './tests/cross-server-transfer-move'
 import { CrossServerTransferViewExclusion } from './tests/cross-server-transfer-view-exclusion'
-import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete } from './tests/stomp-backout-restore'
+import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreOversized, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete } from './tests/stomp-backout-restore'
 
 const P4_USERS: [string, string][] = [
 	['testuser1', 'RoboMerge TestUser1'],
@@ -303,7 +303,8 @@ async function go() {
 
 		new StompBackoutRestoreReconsiderRevisit(p4),
 		new TestTemporaryGate(p4),
-		new TestTemporaryGatePrecedence(p4)
+		new TestTemporaryGatePrecedence(p4),
+		new StompBackoutRestoreOversized(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [
