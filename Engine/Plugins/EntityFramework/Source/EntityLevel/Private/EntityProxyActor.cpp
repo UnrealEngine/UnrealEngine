@@ -25,6 +25,7 @@
 #if WITH_EDITOR
 #include "CoreGlobals.h" // GIsTransacting
 #include "DataStorage/Features.h"
+#include "Editor.h" // GEditor
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -43,10 +44,29 @@ namespace UE::SceneGraph
 {
 namespace Private
 {
+	constexpr bool bProxyActorsEnabledDefault = true;
+
 	// Called when SceneGraph.EntityProxyActors.Enabled is toggled
 	void OnProxyActorsEnabledChanged(IConsoleVariable* InVariable)
 	{
 		const bool bNowEnabled = InVariable->GetBool();
+
+		// The cvar callback fires on every Set, even when the value is unchanged. Only react to a genuine
+		//  transition.
+		static bool bWasEnabled = bProxyActorsEnabledDefault;
+		if (bNowEnabled != bWasEnabled)
+		{
+			bWasEnabled = bNowEnabled;
+
+			if (GEditor)
+			{
+				GEditor->SelectNone(/*bNoteSelectionChange*/true, /*bDeselectBSPSurfs*/true);
+			}
+
+			// Let other modules (e.g. the prefab editor, which owns its own selection set) clear their selection too.
+			OnEntityProxyActorsToggled().Broadcast();
+		}
+
 		for (TObjectIterator<ALevelEntity> It; It; ++It)
 		{
 			ALevelEntity* LevelEntity = *It;
@@ -72,19 +92,24 @@ namespace Private
 		}//end for each level
 	}
 
-	bool bProxyActorsEnabled = true;
+	bool bProxyActorsEnabled = bProxyActorsEnabledDefault;
 	static FAutoConsoleVariableRef CVarProxyActorsEnabled(
 		TEXT("SceneGraph.EntityProxyActors.Enabled"),
 		bProxyActorsEnabled,
 		TEXT("When disabled, entity proxy actors are not used. Safe to toggle while editor is "
 			"running (will destroy/recreate proxies as necessary)."),
 		FConsoleVariableDelegate::CreateStatic(&UE::SceneGraph::Private::OnProxyActorsEnabledChanged));
-
 }//end UE::SceneGraph::Private
 
 bool AreEntityProxyActorsEnabled()
 {
 	return UE::SceneGraph::Private::bProxyActorsEnabled;
+}
+
+FOnEntityProxyActorsToggled& OnEntityProxyActorsToggled()
+{
+	static FOnEntityProxyActorsToggled Delegate;
+	return Delegate;
 }
 
 }//end UE::SceneGraph

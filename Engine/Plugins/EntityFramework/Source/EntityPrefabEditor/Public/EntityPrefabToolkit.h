@@ -195,6 +195,9 @@ private:
 	void SetupQueries();
 	void ShutdownQueries();
 	void ClearSelection();
+
+	void OnEntityProxyActorsToggled();
+
 	bool SelectionContainsRootEntity() const;
 	void UpdateGizmoPivotLocation(TConstArrayView<TWeakObjectPtr<verse::entity>> EntitySelection, TConstArrayView<TWeakObjectPtr<verse::component>> ComponentSelection);
 

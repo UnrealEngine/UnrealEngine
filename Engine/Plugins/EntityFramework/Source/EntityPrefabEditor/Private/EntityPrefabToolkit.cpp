@@ -997,6 +997,8 @@ FEntityPrefabToolkit::~FEntityPrefabToolkit()
 		AdvancedPreviewScene->GetWorld()->RemoveOnActorDestroyedHandler(OnActorDestroyedHandle);
 	}
 	
+	UE::SceneGraph::OnEntityProxyActorsToggled().RemoveAll(this);
+
 	ClearSelection(); // Make sure we deselect all entities belonging to us in TEDS
 	EditorModeManager->GetEditorSelectionSet()->OnChanged().RemoveAll(this);
 	EditorModeManager->GetEditorSelectionSet()->OnPreChange().RemoveAll(this);
@@ -1167,7 +1169,12 @@ void FEntityPrefabToolkit::ClearSelection()
 	UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet();
 	SelectionSet->ClearSelection(FTypedElementSelectionOptions());
 
-	bSelectionDirty = true;	
+	bSelectionDirty = true;
+}
+
+void FEntityPrefabToolkit::OnEntityProxyActorsToggled()
+{
+	ClearSelection();
 }
 
 TArray<TWeakObjectPtr<verse::entity>> FEntityPrefabToolkit::QuerySelectedEntities() const
@@ -1437,7 +1444,7 @@ void FEntityPrefabToolkit::CopySelectedEntities()
 		bool bHasActorProxy = false;
 		SelectionSet->ForEachSelectedElementHandle([&bHasActorProxy](const FTypedElementHandle& Handle)
 			{
-				if (Cast<AEntityProxyActor>(ActorElementDataUtil::GetActorFromHandle(Handle)))
+				if (Cast<AEntityProxyActor>(ActorElementDataUtil::GetActorFromHandle(Handle, /*bSilent*/ true)))
 				{
 					bHasActorProxy = true;
 					return false;
@@ -2371,6 +2378,8 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		EditorModeManager->GetEditorSelectionSet()->OnPreChange().AddSP(this, &FEntityPrefabToolkit::PreEditorModeManagerSelectionChanged);
 		OnEditorModeManagerSelectionChanged(EditorModeManager->GetEditorSelectionSet());
 	}
+
+	UE::SceneGraph::OnEntityProxyActorsToggled().AddSP(this, &FEntityPrefabToolkit::OnEntityProxyActorsToggled);
 
 	FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded();
 

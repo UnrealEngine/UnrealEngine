@@ -17,16 +17,17 @@ namespace PrefabEditorSelectionCustomization::Private
 	{
 		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 		{
-			if (AEntityProxyActor* EntityProxy = Cast<AEntityProxyActor>(ActorElementDataUtil::GetActorFromHandle(InElementSelectionHandle)))
+			if (AEntityProxyActor* EntityProxy = Cast<AEntityProxyActor>(ActorElementDataUtil::GetActorFromHandle(InElementSelectionHandle, /*bSilent*/ true)))
 			{
 				return EntityProxy->GetEntity();
 			}
 			return nullptr;
 		}
-		else
+		else if (UE::EntityTypedElementSupport::IsEntityHandle(InElementSelectionHandle))
 		{
 			return UE::EntityTypedElementSupport::GetEntity(InElementSelectionHandle);
 		}
+		return nullptr;
 	}
 
 	FTypedElementHandle GetEntityHandle(const verse::entity* Entity, bool bAllowCreate)

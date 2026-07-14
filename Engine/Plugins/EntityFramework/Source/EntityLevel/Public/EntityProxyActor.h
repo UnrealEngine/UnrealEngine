@@ -30,6 +30,14 @@ namespace UE::SceneGraph
 	 *   for other object types such as InstanceStaticMeshComponent instances, AActors, UPrimitiveComponents, etc.
 	 */
 	bool ENTITYLEVEL_API AreEntityProxyActorsEnabled();
+
+	DECLARE_MULTICAST_DELEGATE(FOnEntityProxyActorsToggled);
+
+	/**
+	 * Fired when the cvar controlling legacy proxy actor usage is toggled. Can be used to reset systems from other
+	 * modules (e.g. clear prefab editor selection if a user needs to flip the cvar).
+	 */
+	ENTITYLEVEL_API FOnEntityProxyActorsToggled& OnEntityProxyActorsToggled();
 }
 #endif
 
