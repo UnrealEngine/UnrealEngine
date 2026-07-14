@@ -604,7 +604,6 @@ void UModelComponent::CreateModelBodySetup()
 	{
 		ModelBodySetup = NewObject<UBodySetup>(this);
 		check(ModelBodySetup);
-		ModelBodySetup->BodySetupGuid = FGuid::NewGuid();
 	}
 
 	ModelBodySetup->CollisionTraceFlag = CTF_UseComplexAsSimple;
