@@ -62,6 +62,11 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogViewportMenu, Log, All);
 
+static TAutoConsoleVariable<bool> CVarShowCopyActorObjectPathToClipboardMenuEntry(
+	TEXT("LevelEditor.ShowCopyActorObjectPathToClipboardMenuEntry"),
+	false,
+	TEXT("When enabled, adds a 'Copy Selected Actor(s) Object Path' entry to the actor context menu."));
+
 class FLevelEditorContextMenuImpl
 {
 public:
@@ -230,6 +235,10 @@ void FLevelEditorContextMenu::RegisterComponentContextMenu()
 			Section.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
 			AddPlayFromHereSubMenu(Section);						
 			Section.AddMenuEntry(FLevelEditorCommands::Get().CopyActorFilePathtoClipboard);
+			if (CVarShowCopyActorObjectPathToClipboardMenuEntry.GetValueOnGameThread())
+			{
+				Section.AddMenuEntry(FLevelEditorCommands::Get().CopyActorObjectPathtoClipboard);
+			}
 
 			FLevelEditorContextMenuImpl::AddSourceControlMenu(Section);
 		}
@@ -356,6 +365,16 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 				TAttribute<FText>(), // use command's tooltip
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy")
 			);
+
+			if (CVarShowCopyActorObjectPathToClipboardMenuEntry.GetValueOnGameThread())
+			{
+				Section.AddMenuEntry(
+					FLevelEditorCommands::Get().CopyActorObjectPathtoClipboard,
+					TAttribute<FText>(), // use command's label
+					TAttribute<FText>(), // use command's tooltip
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy")
+				);
+			}
 
 			Section.AddMenuEntry(
 				FLevelEditorCommands::Get().OpenActorInReferenceViewer,

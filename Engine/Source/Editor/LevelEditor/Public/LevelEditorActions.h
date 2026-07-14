@@ -151,6 +151,9 @@ public:
 	/** Copy the file path where the actor is saved. */
 	TSharedPtr< FUICommandInfo > CopyActorFilePathtoClipboard;
 
+	/** Copy the object path of the selected actor. */
+	TSharedPtr< FUICommandInfo > CopyActorObjectPathtoClipboard;
+
 	/** Opens the reference viewer for the selected actor. */
 	TSharedPtr< FUICommandInfo > OpenActorInReferenceViewer;
 
@@ -1438,6 +1441,11 @@ public:
 	* Copy the file path where the actor is saved.
 	*/
 	static UE_API void CopyActorFilePathtoClipboard_Clicked();
+
+	/**
+	* Copy the object path of the selected actor.
+	*/
+	static UE_API void CopyActorObjectPathtoClipboard_Clicked();
 
 	/**
 	* Opens the reference viewer for the selected actor.

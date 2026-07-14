@@ -1205,6 +1205,11 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		);
 
 	ActionList.MapAction(
+		Commands.CopyActorObjectPathtoClipboard,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::CopyActorObjectPathtoClipboard_Clicked)
+		);
+
+	ActionList.MapAction(
 		Commands.OpenActorInReferenceViewer,
 		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ViewActorReferences_Clicked),
 		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ViewActorReferences_CanExecute)
