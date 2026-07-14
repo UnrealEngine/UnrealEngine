@@ -928,14 +928,25 @@ bool FSlateEditableTextLayout::HandleFocusReceived(const FFocusEvent& InFocusEve
 	// Store undo state to use for escape key reverts
 	MakeUndoState(OriginalText);
 
+	// A mouse-down on us places the cursor and lets HandleMouseButtonUp select. Mouse focus forwarded
+	// from a container (e.g. SEditableTextBox) does neither, so only skip the steps below for a direct hit.
+	const bool bFocusedByDirectMouseDown = InFocusEvent.GetCause() == EFocusCause::Mouse && bWasFocusedByLastMouseDown;
+
+	const bool bFocusedByOtherWidgetLosingFocus = InFocusEvent.GetCause() == EFocusCause::OtherWidgetLostFocus;
+
 	// Jump to the end of the document?
-	if (InFocusEvent.GetCause() != EFocusCause::Mouse && InFocusEvent.GetCause() != EFocusCause::OtherWidgetLostFocus && OwnerWidget->ShouldJumpCursorToEndWhenFocused())
+	const bool bShouldJumpCursorToEnd = 
+		!bFocusedByDirectMouseDown && 
+		!bFocusedByOtherWidgetLosingFocus &&
+		OwnerWidget->ShouldJumpCursorToEndWhenFocused();
+
+	if (bShouldJumpCursorToEnd)
 	{
 		GoTo(ETextLocation::EndOfDocument);
 	}
 
-	// Select All Text for non-mouse events (mouse events are handled by HandleMouseButtonUp)
-	if (InFocusEvent.GetCause() != EFocusCause::Mouse && OwnerWidget->ShouldSelectAllTextWhenFocused())
+	// Select all the text (a direct mouse-down selects via HandleMouseButtonUp instead)
+	if (!bFocusedByDirectMouseDown && OwnerWidget->ShouldSelectAllTextWhenFocused())
 	{
 		SelectAllText();
 	}
