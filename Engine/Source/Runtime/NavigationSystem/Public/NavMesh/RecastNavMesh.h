@@ -640,8 +640,8 @@ struct FAdaptiveNavMeshBuildStats
 	int32 PendingCount = 0;		// Tiles queued for a build worker (FRecastNavMeshGenerator::PendingDirtyTiles).
 	int32 BuildingCount = 0;	// Tiles with a build task submitted (RunningDirtyTiles; may include unreaped tasks).
 	int32 ActiveCount = 0;		// Tiles inside an invoker's GenerationRadius (ActiveTileSet).
-	int32 FrozenCount = 0;		// Preserved but not active (ExistingTileSet minus ActiveTileSet).
-	int32 DeferredDirtyCount = 0;	// Frozen tiles with a queued geometry change (DeferredDirtyTileSet).
+	int32 PassiveCount = 0;		// Preserved but not active (ExistingTileSet minus ActiveTileSet).
+	int32 DeferredDirtyCount = 0;	// Passive tiles with a queued geometry change (DeferredDirtyTileSet).
 	int32 InitialScanCursor = 0;	// Linear cursor into the grid extent for the cold-start frontier scan.
 	bool bInitialScanComplete = false;	// True once the cold-start frontier scan has walked the whole extent.
 	bool bPreserveTiles = false;	// True when the generator preserves tiles outside invoker radius.

@@ -6161,6 +6161,8 @@ void FRecastNavMeshGenerator::UpdateNavigationBounds()
 
 void FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent);
+
 	check(IsInGameThread());
 
 	if (!DestNavMesh)
@@ -6271,6 +6273,8 @@ void FRecastNavMeshGenerator::RunInitialFrontierScanSlice()
 
 void FRecastNavMeshGenerator::RunCoverageScan()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::RunCoverageScan);
+
 	check(IsInGameThread());
 
 	if (bCoverageScanInactiveUntilReset)
@@ -6321,7 +6325,7 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 	if (PoolMax <= 0
 		|| static_cast<float>(NumActiveTiles) >= static_cast<float>(PoolMax) * DestNavMesh->CoveragePoolMaxUsageFraction)
 	{
-		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, Verbose,
+		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, VeryVerbose,
 			"%ls: background coverage idle - tile pool headroom reached (%d/%d), %d frontier tile(s) waiting.",
 			*DestNavMesh->GetName(), NumActiveTiles, PoolMax, DestNavMesh->CoverageFrontier.Num());
 		return;
@@ -6330,7 +6334,7 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 	// Backlog gate: yield to invoker-driven work while the pending build list is deep.
 	if (PendingDirtyTiles.Num() >= DestNavMesh->CoveragePendingBacklogLimit)
 	{
-		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, Verbose,
+		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, VeryVerbose,
 			"%ls: background coverage yielding - pending build backlog deep (%d >= %d).",
 			*DestNavMesh->GetName(), PendingDirtyTiles.Num(), DestNavMesh->CoveragePendingBacklogLimit);
 		return;
@@ -6407,7 +6411,7 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 		DestNavMesh->RemoveFromCoverageFrontier(Coord, TEXT("injected"));
 		++Injected;
 
-		UE_LOGF(LogNavigation, Verbose, "%ls: background coverage injecting tile (%d,%d).",
+		UE_LOGF(LogNavigation, VeryVerbose, "%ls: background coverage injecting tile (%d,%d).",
 			*DestNavMesh->GetName(), Coord.X, Coord.Y);
 	}
 
@@ -6432,7 +6436,7 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 			bCoverageExpansionLogged = true;
 		}
 
-		UE_LOGF(LogNavigation, Verbose, "%ls: background coverage injected %d tile(s) - frontier=%d, queue=%d/%d, pool=%d/%d, pending=%d.",
+		UE_LOGF(LogNavigation, VeryVerbose, "%ls: background coverage injected %d tile(s) - frontier=%d, queue=%d/%d, pool=%d/%d, pending=%d.",
 			*DestNavMesh->GetName(), Batch.Num(), DestNavMesh->CoverageFrontier.Num(),
 			ReadIndexBeforeCompaction, QueueNumBeforeCompaction, NumActiveTiles, PoolMax, PendingDirtyTiles.Num());
 	}
@@ -7216,6 +7220,8 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 
 void FRecastNavMeshGenerator::MarkProgressiveTileProcessed(const FIntPoint& Coord)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::MarkProgressiveTileProcessed);
+
 	check(IsInGameThread());
 
 	// The tile was processed but produced no geometry. Under the "Built == processed" contract mark it Built so
@@ -7833,7 +7839,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 						const FIntPoint TileCoord(TileX, TileY);
 						if (IsInActiveSet(TileCoord) == false)
 						{
-							// Track frozen existing tiles that will need rebuilding when an invoker arrives.
+							// Track passive existing tiles that will need rebuilding when an invoker arrives.
 							if (bPreserveExistingTiles
 								&& ExistingTileSet.Contains(TileCoord)
 								&& (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry)

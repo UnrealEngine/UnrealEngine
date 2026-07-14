@@ -133,7 +133,7 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 		Ar << AdaptivePendingCount;
 		Ar << AdaptiveBuildingCount;
 		Ar << AdaptiveActiveCount;
-		Ar << AdaptiveFrozenCount;
+		Ar << AdaptivePassiveCount;
 		Ar << AdaptiveDeferredDirtyCount;
 		Ar << AdaptiveInitialScanCursor;
 	}
@@ -270,7 +270,7 @@ void FGameplayDebuggerCategory_Navmesh::CollectData(APlayerController* OwnerPC, 
 				DataPack.AdaptivePendingCount = AdaptiveStats.PendingCount;
 				DataPack.AdaptiveBuildingCount = AdaptiveStats.BuildingCount;
 				DataPack.AdaptiveActiveCount = AdaptiveStats.ActiveCount;
-				DataPack.AdaptiveFrozenCount = AdaptiveStats.FrozenCount;
+				DataPack.AdaptivePassiveCount = AdaptiveStats.PassiveCount;
 				DataPack.AdaptiveDeferredDirtyCount = AdaptiveStats.DeferredDirtyCount;
 				DataPack.AdaptiveInitialScanCursor = AdaptiveStats.InitialScanCursor;
 				DataPack.bAdaptivePreserveTiles = AdaptiveStats.bPreserveTiles;
@@ -413,12 +413,12 @@ void FGameplayDebuggerCategory_Navmesh::DrawAdaptiveBuildStats(FGameplayDebugger
 
 	if (DataPack.bAdaptivePreserveTiles)
 	{
-		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Frozen: {cyan}%d{white}   Deferred-dirty: {magenta}%d"),
-			DataPack.AdaptiveActiveCount, DataPack.AdaptiveFrozenCount, DataPack.AdaptiveDeferredDirtyCount);
+		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Passive: {cyan}%d{white}   Deferred-dirty: {magenta}%d"),
+			DataPack.AdaptiveActiveCount, DataPack.AdaptivePassiveCount, DataPack.AdaptiveDeferredDirtyCount);
 	}
 	else
 	{
-		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Preserve tiles: OFF (no frozen tiles)"), DataPack.AdaptiveActiveCount);
+		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Preserve tiles: OFF (no passive tiles)"), DataPack.AdaptiveActiveCount);
 	}
 
 	if (DataPack.bAdaptiveInitialScanComplete)

@@ -1130,13 +1130,13 @@ protected:
 	TNavStatArray<FTileTimestamp> RecentlyBuiltTiles;
 #endif// WITH_EDITOR
 	
-	/** Tiles within invoker GenerationRadius. Eligible for dynamic rebuilds on geometry changes. */
+	/** Tiles within invoker GenerationRadius. */
 	TSet<FIntPoint> ActiveTileSet;
 
 	/** Pre-existing tiles (built, loaded, streamed in) preserved when invokers depart. */
 	TSet<FIntPoint> ExistingTileSet;
 
-	/** ExistingTileSet tiles with pending dirty areas while frozen; rebuilt when an invoker re-activates them. */
+	/** ExistingTileSet tiles with pending dirty areas while passive; rebuilt when an invoker re-activates them. */
 	TSet<FIntPoint> DeferredDirtyTileSet;
 
 	/** */

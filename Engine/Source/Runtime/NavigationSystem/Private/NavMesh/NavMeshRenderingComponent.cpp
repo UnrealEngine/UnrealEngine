@@ -1067,8 +1067,8 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 			const FNavMeshTileGridExtent& GridExtent = NavMesh->GetTileGridExtent();
 			const TSet<FIntPoint>& Frontier = NavMesh->GetCoverageFrontier();
 
-			// Scan window (exclusive max): full grid for the editor (empty TileSet), else the coord bounds of the debugger's
-			// windowed TileSet. We walk coords not refs, so NotBuilt/frontier tiles (which have no ref) stay visible.
+			// Scan window (exclusive max), capped per axis so a large world doesn't add millions of debug lines the
+			// render path would just cull. Walk coords (not tile refs) so NotBuilt/frontier tiles stay visible.
 			int32 ScanMinX = GridExtent.Origin.X;
 			int32 ScanMinY = GridExtent.Origin.Y;
 			int32 ScanMaxX = GridExtent.Origin.X + GridExtent.Width;
@@ -1099,9 +1099,9 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 					ScanMaxY = FMath::Min(ScanMaxY, WindowMaxY + 2);
 
 					// Cap the windowed scan span so a large debugger window can't spike frame time on this coord walk.
-					static constexpr int32 MaxStateGridScanPerAxis = 256;
-					ScanMaxX = FMath::Min(ScanMaxX, ScanMinX + MaxStateGridScanPerAxis);
-					ScanMaxY = FMath::Min(ScanMaxY, ScanMinY + MaxStateGridScanPerAxis);
+					static constexpr int32 MaxWindowedStateGridScanPerAxis = 256;
+					ScanMaxX = FMath::Min(ScanMaxX, ScanMinX + MaxWindowedStateGridScanPerAxis);
+					ScanMaxY = FMath::Min(ScanMaxY, ScanMinY + MaxWindowedStateGridScanPerAxis);
 				}
 				else
 				{
@@ -1111,99 +1111,138 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 					ScanMaxY = ScanMinY;
 				}
 			}
+			else
+			{
+				// Editor path (no TileSet): center the capped window on last frame's first rendered view, so the grid
+				// tracks roughly where the camera is looking. Fall back to the grid center when no view was rendered yet.
+				FIntPoint Center(GridExtent.Origin.X + GridExtent.Width / 2, GridExtent.Origin.Y + GridExtent.Height / 2);
+				if (const UWorld* World = NavMesh->GetWorld())
+				{
+					int32 TileX, TileY;
+					if (World->ViewLocationsRenderedLastFrame.Num() > 0 &&
+						NavMesh->GetNavMeshTileXY(World->ViewLocationsRenderedLastFrame[0], TileX, TileY))
+					{
+						Center = FIntPoint(TileX, TileY);
+					}
+				}
+
+				// Cap the camera-centered editor scan span so this always-on overlay can't spike frame time.
+				static constexpr int32 MaxEditorStateGridScanPerAxis = 64;
+				const int32 HalfSpan = MaxEditorStateGridScanPerAxis / 2;
+				ScanMinX = FMath::Max(ScanMinX, Center.X - HalfSpan);
+				ScanMinY = FMath::Max(ScanMinY, Center.Y - HalfSpan);
+				ScanMaxX = FMath::Min(ScanMaxX, Center.X + HalfSpan + 1);
+				ScanMaxY = FMath::Min(ScanMaxY, Center.Y + HalfSpan + 1);
+			}
+
+			// Camera can sit outside the grid extent (or the grid can be momentarily empty), inverting the window.
+			// Clamp so spans stay non-negative before reserving and scanning.
+			ScanMaxX = FMath::Max(ScanMaxX, ScanMinX);
+			ScanMaxY = FMath::Max(ScanMaxY, ScanMinY);
 
 			TArray<FNavTileRef> TileRefs;
 
 			// Z fallback for geometry-less tiles: seed once from the first Built tile with valid bounds so they
 			// never render at the navmesh-origin height. One representative plane is good enough for a coverage view.
 			FVector::FReal FallbackDrawZ = NavMeshDrawOffset.Z;
-			for (int32 Y = ScanMinY; Y < ScanMaxY; ++Y)
-			{
-				bool bSeedFound = false;
-				for (int32 X = ScanMinX; X < ScanMaxX; ++X)
-				{
-					if (NavMesh->GetTileBuildState(FIntPoint(X, Y)) != ENavMeshTileBuildState::Built)
-					{
-						continue;
-					}
 
-					TileRefs.Reset();
-					NavMesh->GetNavMeshTilesAt(X, Y, TileRefs);
-					if (TileRefs.Num() > 0)
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_FindSeed);
+
+				for (int32 Y = ScanMinY; Y < ScanMaxY; ++Y)
+				{
+					bool bSeedFound = false;
+					for (int32 X = ScanMinX; X < ScanMaxX; ++X)
 					{
-						const FBox SeedBox = NavMesh->GetNavMeshTileBounds(TileRefs[0]);
-						if (SeedBox.IsValid)
+						if (NavMesh->GetTileBuildState(FIntPoint(X, Y)) != ENavMeshTileBuildState::Built)
 						{
-							FallbackDrawZ = SeedBox.GetCenter().Z + NavMeshDrawOffset.Z;
-							bSeedFound = true;
-							break;
+							continue;
+						}
+
+						TileRefs.Reset();
+						NavMesh->GetNavMeshTilesAt(X, Y, TileRefs);
+						if (TileRefs.Num() > 0)
+						{
+							const FBox SeedBox = NavMesh->GetNavMeshTileBounds(TileRefs[0]);
+							if (SeedBox.IsValid)
+							{
+								FallbackDrawZ = SeedBox.GetCenter().Z + NavMeshDrawOffset.Z;
+								bSeedFound = true;
+								break;
+							}
 						}
 					}
-				}
 
-				if (bSeedFound)
-				{
-					break;
+					if (bSeedFound)
+					{
+						break;
+					}
 				}
 			}
 
-			for (int32 Y = ScanMinY; Y < ScanMaxY; ++Y)
 			{
-				for (int32 X = ScanMinX; X < ScanMaxX; ++X)
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_AddLines);
+
+				TileStateGridLines.Reserve(4 * (ScanMaxY - ScanMinY) * (ScanMaxX - ScanMinX));
+
+				for (int32 Y = ScanMinY; Y < ScanMaxY; ++Y)
 				{
-					const FIntPoint Coord(X, Y);
-					const ENavMeshTileBuildState State = NavMesh->GetTileBuildState(Coord);
-
-					if (State != ENavMeshTileBuildState::Built && State != ENavMeshTileBuildState::NotBuilt)
+					for (int32 X = ScanMinX; X < ScanMaxX; ++X)
 					{
-						continue;
-					}
+						const FIntPoint Coord(X, Y);
+						const ENavMeshTileBuildState State = NavMesh->GetTileBuildState(Coord);
 
-					const FColor LineColor = (State == ENavMeshTileBuildState::Built)
-						? StateGridColorBuilt
-						: (Frontier.Contains(Coord) ? StateGridColorFrontier : StateGridColorNotBuilt);
-
-					FBox TileBox(ForceInit);
-					FVector::FReal DrawZ = FallbackDrawZ;
-
-					if (State == ENavMeshTileBuildState::Built)
-					{
-						TileRefs.Reset();
-						NavMesh->GetNavMeshTilesAt(Coord.X, Coord.Y, TileRefs);
-						if (TileRefs.Num() > 0)
+						if (State != ENavMeshTileBuildState::Built && State != ENavMeshTileBuildState::NotBuilt)
 						{
-							TileBox = NavMesh->GetNavMeshTileBounds(TileRefs[0]);
+							continue;
 						}
-						if (TileBox.IsValid)
+
+						const FColor LineColor = (State == ENavMeshTileBuildState::Built)
+							? StateGridColorBuilt
+							: (Frontier.Contains(Coord) ? StateGridColorFrontier : StateGridColorNotBuilt);
+
+						FBox TileBox(ForceInit);
+						FVector::FReal DrawZ = FallbackDrawZ;
+
+						if (State == ENavMeshTileBuildState::Built)
 						{
-							DrawZ = TileBox.GetCenter().Z + NavMeshDrawOffset.Z;
+							TileRefs.Reset();
+							NavMesh->GetNavMeshTilesAt(Coord.X, Coord.Y, TileRefs);
+							if (TileRefs.Num() > 0)
+							{
+								TileBox = NavMesh->GetNavMeshTileBounds(TileRefs[0]);
+							}
+							if (TileBox.IsValid)
+							{
+								DrawZ = TileBox.GetCenter().Z + NavMeshDrawOffset.Z;
+							}
+							else
+							{
+								TileBox = NavMesh->GetNavMeshTileBoundsFromCoord(Coord);
+								DrawZ = FallbackDrawZ;
+							}
 						}
 						else
 						{
 							TileBox = NavMesh->GetNavMeshTileBoundsFromCoord(Coord);
 							DrawZ = FallbackDrawZ;
 						}
-					}
-					else
-					{
-						TileBox = NavMesh->GetNavMeshTileBoundsFromCoord(Coord);
-						DrawZ = FallbackDrawZ;
-					}
 
-					if (!TileBox.IsValid)
-					{
-						continue;
+						if (!TileBox.IsValid)
+						{
+							continue;
+						}
+
+						const FVector LowerLeft (TileBox.Min.X + StateGridInsideOffset, TileBox.Min.Y + StateGridInsideOffset, DrawZ);
+						const FVector UpperRight(TileBox.Max.X - StateGridInsideOffset, TileBox.Max.Y - StateGridInsideOffset, DrawZ);
+						const FVector UpperLeft (LowerLeft.X,  UpperRight.Y, DrawZ);
+						const FVector LowerRight(UpperRight.X, LowerLeft.Y,  DrawZ);
+
+						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(LowerLeft,  UpperLeft,  LineColor, StateGridLineThickness));
+						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(UpperLeft,  UpperRight, LineColor, StateGridLineThickness));
+						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(UpperRight, LowerRight, LineColor, StateGridLineThickness));
+						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(LowerRight, LowerLeft,  LineColor, StateGridLineThickness));
 					}
-
-					const FVector LowerLeft (TileBox.Min.X + StateGridInsideOffset, TileBox.Min.Y + StateGridInsideOffset, DrawZ);
-					const FVector UpperRight(TileBox.Max.X - StateGridInsideOffset, TileBox.Max.Y - StateGridInsideOffset, DrawZ);
-					const FVector UpperLeft (LowerLeft.X,  UpperRight.Y, DrawZ);
-					const FVector LowerRight(UpperRight.X, LowerLeft.Y,  DrawZ);
-
-					TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(LowerLeft,  UpperLeft,  LineColor, StateGridLineThickness));
-					TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(UpperLeft,  UpperRight, LineColor, StateGridLineThickness));
-					TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(UpperRight, LowerRight, LineColor, StateGridLineThickness));
-					TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(LowerRight, LowerLeft,  LineColor, StateGridLineThickness));
 				}
 			}
 		}

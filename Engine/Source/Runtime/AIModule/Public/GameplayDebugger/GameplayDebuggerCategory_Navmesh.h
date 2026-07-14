@@ -60,7 +60,7 @@ protected:
 		int32 AdaptivePendingCount = 0;
 		int32 AdaptiveBuildingCount = 0;
 		int32 AdaptiveActiveCount = 0;
-		int32 AdaptiveFrozenCount = 0;
+		int32 AdaptivePassiveCount = 0;
 		int32 AdaptiveDeferredDirtyCount = 0;
 		int32 AdaptiveInitialScanCursor = 0;
 
