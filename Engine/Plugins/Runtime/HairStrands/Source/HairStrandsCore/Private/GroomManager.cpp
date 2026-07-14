@@ -1893,20 +1893,23 @@ static void RunHairStrandsInterpolation_Strands(
 	{
 		for (FInstanceData& InstanceData : InstanceDatas)
 		{
-			if (InstanceData.Instance->Guides.DeformedResource)
+			if (InstanceData.Instance->Guides.NeedsGuides())
 			{
-				// Disable culling when drawing only guides, as the culling output has been computed for the strands, not for the guides.
-				InstanceData.Instance->HairGroupPublicData->SetCullingResultAvailable(false);
+				if (InstanceData.Instance->Guides.DeformedResource)
+				{
+					// Disable culling when drawing only guides, as the culling output has been computed for the strands, not for the guides.
+					InstanceData.Instance->HairGroupPublicData->SetCullingResultAvailable(false);
 					
-				AddHairTangentPass(
-					GraphBuilder,
-					ShaderMap,
-					InstanceData.Instance->Guides.RestResource->GetPointCount(),
-					InstanceData.Instance->HairGroupPublicData,
-					RegisterAsSRV(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetBuffer(FHairStrandsDeformedResource::Current)),
-					RegisterAsUAV(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->TangentBuffer));
+					AddHairTangentPass(
+						GraphBuilder,
+						ShaderMap,
+						InstanceData.Instance->Guides.RestResource->GetPointCount(),
+						InstanceData.Instance->HairGroupPublicData,
+						RegisterAsSRV(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetBuffer(FHairStrandsDeformedResource::Current)),
+						RegisterAsUAV(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->TangentBuffer));
+				}
+				InstanceData.Instance->HairGroupPublicData->VFInput = InternalComputeHairStrandsVertexInputData(&GraphBuilder, InstanceData.Instance, ViewMode);
 			}
-			InstanceData.Instance->HairGroupPublicData->VFInput = InternalComputeHairStrandsVertexInputData(&GraphBuilder, InstanceData.Instance, ViewMode);
 		}
 	}
 
