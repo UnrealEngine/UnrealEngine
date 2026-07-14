@@ -881,6 +881,7 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 	}
 
 	IsInBlockTillLevelStreamingCompleted = 0;
+	IsInUpdateLevelStreaming = 0;
 	BlockTillLevelStreamingCompletedEpoch = 0;
 }
 
@@ -5040,6 +5041,8 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 	static bool bIsReentrant = false;
 	UE_CLOGF(bIsReentrant, LogWorld, Fatal, "Attempted to call UWorld::UpdateLevelStreaming while already inside UWorld::UpdateLevelStreaming.");
 	TGuardValue<bool> ReentrantGuard(bIsReentrant, true);
+
+	TScopeCounter<uint32> IsInUpdateLevelStreamingCounter(IsInUpdateLevelStreaming);
 
 	// Reset counters
 	GAddToWorldTimeCumul = 0.0;
