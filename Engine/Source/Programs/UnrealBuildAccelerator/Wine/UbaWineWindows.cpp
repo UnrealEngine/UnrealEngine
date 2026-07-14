@@ -191,6 +191,11 @@ extern "C" int WINAPI SocketWakeup(uba::Socket wakeupSocket)
 	return uba::SocketWakeup(wakeupSocket);
 }
 
+extern "C" int WINAPI SocketGetTcpInfo(uba::Socket s, uba::TcpSocketInfo& out)
+{
+	return uba::SocketGetTcpInfo(s, out);
+}
+
 using FileMappingHandle = uba::FileMappingHandle;
 using tchar = uba::tchar;
 using u8 = uba::u8;

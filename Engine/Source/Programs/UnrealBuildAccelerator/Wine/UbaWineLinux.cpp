@@ -114,8 +114,10 @@ int UnixKillTcpHogs(unsigned short port)
 #include <poll.h>
 #include <sys/uio.h>
 #include <sys/syscall.h>  // SYS_openat, SYS_mmap, etc.
+#include <cstddef> // offsetof
 #include "../Core/Public/UbaBase.h"
 #include "../Common/Public/UbaSocket.h"
+#include "../Common/Public/UbaTcpSocketInfo.h"
 
 #define UBA_ASSERT(...)
 #define UBA_ASSERTF(...)

@@ -3,8 +3,9 @@
 #pragma once
 
 #include "UbaBase.h"
+
 #if PLATFORM_WINDOWS
-#include "UbaPlatform.h" // HANDLE / uintptr_t for AsHANDLE
+typedef void* HANDLE;
 #endif
 
 namespace uba
@@ -29,7 +30,7 @@ namespace uba
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#if PLATFORM_WINDOWS
-	inline HANDLE AsHANDLE(FileMappingHandle h) { return (HANDLE)(uintptr_t)u32(h.internal); }
+	inline HANDLE AsHANDLE(FileMappingHandle h) { return (HANDLE)h.internal; }
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

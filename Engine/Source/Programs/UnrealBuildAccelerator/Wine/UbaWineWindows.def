@@ -35,6 +35,7 @@ EXPORTS
 	SocketPoll2
 	SocketCreateWakeupSocket
 	SocketWakeup
+	SocketGetTcpInfo
 	FileMapping_Create
 	FileMapping_CreateFromFile
 	FileMapping_Map
