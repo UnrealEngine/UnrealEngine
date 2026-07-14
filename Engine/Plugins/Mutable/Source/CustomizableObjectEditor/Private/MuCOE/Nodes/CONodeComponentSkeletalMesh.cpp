@@ -89,6 +89,7 @@ void UCONodeComponentSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRe
 	Super::AllocateDefaultPins(RemapPins);
 
 	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+	AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough);
 	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material"),
 		LOCTEXT("OverlayMaterial", "Overlay Material"));
 	
@@ -116,6 +117,28 @@ void UCONodeComponentSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRe
 			const UEdGraphPin* NewPin = CreateMaterialSlotPin(OldPinSubCategory, PinData);
 			MaterialSlotPins.Add(NewPin);
 		}
+	}
+}
+
+
+void UCONodeComponentSkeletalMesh::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshComponentAddAnimClassPin)
+	{
+		const int32 SkeletalMeshPinIndex = Pins.IndexOfByKey(SkeletalMeshPin.Get());
+		check(SkeletalMeshPinIndex != INDEX_NONE);
+
+		FCreatePinParams PinParams;
+		PinParams.Index = SkeletalMeshPinIndex + 1;
+		
+		const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough);
+		
+		UEdGraphPin* NewAnimClassPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough, NewPinName, PinParams);
+		NewAnimClassPin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough);
+
+		AnimClassPin = NewAnimClassPin;
 	}
 }
 

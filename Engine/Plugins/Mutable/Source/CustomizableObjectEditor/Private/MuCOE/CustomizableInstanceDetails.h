@@ -116,6 +116,9 @@ private:
 	// Skeletal Mesh FParameters Functions
 	void OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName);
 
+	// Anim Class FParameters Functions
+	void OnAnimClassParameterSelected(const UClass* SelectedClass, const FString ParamName);
+
 	// Material FParameters Functions
 	void OnMaterialParameterSelected(const FAssetData& AssetData, const FString ParamName);
 	

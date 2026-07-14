@@ -33,6 +33,9 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeColorArithmeticOp.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorFromFloats.h"
+#include "MuCOE/Nodes/CONodeAnimClassParameter.h"
+#include "MuCOE/Nodes/CONodeAnimClassLink.h"
+#include "MuCOE/Nodes/CONodeAnimClassVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorToSRGB.h"
@@ -98,6 +101,7 @@
 #include "Toolkits/ToolkitManager.h"
 #include "PropertyEditorModule.h"
 #include "Animation/PoseAsset.h"
+#include "Animation/AnimBlueprint.h"
 #include "MuCO/ICustomizableObjectModulePrivate.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
@@ -306,6 +310,7 @@ const FName UEdGraphSchema_CustomizableObject::PC_Mesh("mesh");
 const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh("skeletalMesh");
 const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough("passThroughSkeletalMesh");
 const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object("passThroughParameterSkeletalMesh");
+const FName UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough("passThroughAnimClass");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture("image");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough("passThroughImage");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture_Object("passThroughParameterImage");
@@ -593,8 +598,19 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshObjectBreak>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshObjectMake>(),
 		};
-			
+
 		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh_Object), GeneralGrouping, Filter);
+	}
+
+	{
+		UCustomizableObjectNode* AnimClassTemplateNodes[]
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCONodeAnimClassParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeAnimClassLink>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeAnimClassVariation>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(AnimClassTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_AnimClass_Passthrough), GeneralGrouping, Filter);
 	}
 	
 	{
@@ -784,7 +800,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	}
 	
 	{
-		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough });
+		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_AnimClass_Passthrough });
 		
 		// External Types
 		for (const TTuple<FName, TStrongObjectPtr<const UScriptStruct>>& Pair : ExternalPinTypes)
@@ -976,8 +992,15 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(USkeletalMesh::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_SkeletalMesh, Color);
-			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color); 	
+			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color);
 			PinCategoryColors.Add(PC_SkeletalMesh_Object, Color);
+		}
+
+		{
+			// Anim Class parameters carry a UAnimInstance subclass; use the Animation Blueprint asset color
+			// (the asset that produces such a class). Classes themselves have no asset color.
+			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UAnimBlueprint::StaticClass())->GetAssetColor();
+			PinCategoryColors.Add(PC_AnimClass_Passthrough, Color);
 		}
 		
 		{
@@ -1669,6 +1692,10 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Passthrough Skeletal Mesh");
 	}
+	else if (PinCategory == PC_AnimClass_Passthrough)
+	{
+		return TEXT("Anim Class");
+	}
 	else if (PinCategory == PC_Texture)
 	{
 		return TEXT("Texture");
@@ -1797,6 +1824,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCate
 	{
 		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_FriendlyName", "Skeletal Mesh");
 	}
+	else if (PinCategory == PC_AnimClass_Passthrough)
+	{
+		return LOCTEXT("AnimClass_Pin_FriendlyName", "Anim Class");
+	}
 	else if (PinCategory == PC_Texture_Passthrough)
 	{
 		return LOCTEXT("Texture_Pin_FriendlyName", "Texture");
@@ -1849,6 +1880,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	else if (PinCategory == PC_SkeletalMesh_Object)
 	{
 		return LOCTEXT("Passthrough_Parameter_Skeletal_Mesh_Pin_Category", "Skeletal Mesh Object");
+	}
+	else if (PinCategory == PC_AnimClass_Passthrough)
+	{
+		return LOCTEXT("AnimClass_Pin_Category", "Anim Class");
 	}
 	else if (PinCategory == PC_Texture)
 	{
@@ -1946,10 +1981,11 @@ FText UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(const FNa
 
 bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 {
-	return PinCategory == PC_Texture_Passthrough || 
+	return PinCategory == PC_Texture_Passthrough ||
 		PinCategory == PC_Texture_Object ||
 		PinCategory == PC_SkeletalMesh_Passthrough ||
-		PinCategory == PC_SkeletalMesh_Object;
+		PinCategory == PC_SkeletalMesh_Object ||
+		PinCategory == PC_AnimClass_Passthrough;
 }
 
 TSharedPtr<IAssetReferenceFilter> UEdGraphSchema_CustomizableObject::MakeAssetReferenceFilter(const UEdGraph* Graph)

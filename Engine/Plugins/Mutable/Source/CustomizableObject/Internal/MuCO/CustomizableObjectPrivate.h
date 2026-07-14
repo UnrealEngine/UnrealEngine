@@ -959,6 +959,9 @@ public:
 	TMap<FString, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
 
 	UPROPERTY()
+	TMap<FString, TSubclassOf<UAnimInstance>> AnimClassParameterDefaultValues;
+
+	UPROPERTY()
 	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 
 	UPROPERTY()
@@ -1364,6 +1367,8 @@ enum class ECustomizableObjectVersions : int32
 	FixAddedSKMMakeNodesInReshapeOps,
 
 	IM_CONFORM,
+	
+	AnimClass,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

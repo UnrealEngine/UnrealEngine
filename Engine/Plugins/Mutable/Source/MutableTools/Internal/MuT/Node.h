@@ -156,7 +156,13 @@ namespace UE::Mutable::Private
 			SkeletalMeshObjectConvert,
 			SkeletalMeshObjectParameter,
 			SkeletalMeshObjectSwitch,
-			
+
+			AnimClass,
+			AnimClassParameter,
+			AnimClassLink,
+			AnimClassSwitch,
+			AnimClassVariation,
+
 			Component,
 			ComponentNew,
 			ComponentSwitch,

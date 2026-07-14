@@ -37,6 +37,7 @@
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeAnimClass.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"

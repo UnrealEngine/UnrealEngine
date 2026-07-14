@@ -18,10 +18,11 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
-namespace UE::Mutable::Private 
+namespace UE::Mutable::Private
 {
 	class FPhysicsBody;
 	class FMesh;
+	class FAnimClass;
 }
 
 struct FMutableModelImageProperties;
@@ -82,6 +83,8 @@ struct FCustomizableInstanceComponentData
 	
 	UE::Mutable::Private::FSkeletalMeshId LastSkeletalMeshId;
 
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
+	
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 

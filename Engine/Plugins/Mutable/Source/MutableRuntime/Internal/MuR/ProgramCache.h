@@ -18,6 +18,7 @@ namespace UE::Mutable::Private
 	class FLOD;
 	class FMesh;
 	class FSkeletalMesh;
+	class FAnimClass;
 	class FMaterial;
 	class FLayout;
 	class FExtensionData;
@@ -78,7 +79,7 @@ namespace UE::Mutable::Private
 	class FProgramCache
 	{
 		static constexpr uint32 InternalsAlign = 8;
-		static constexpr uint32 InternalsSize  = 1088;
+		static constexpr uint32 InternalsSize  = 1144;
 
 		struct alignas(InternalsAlign) FInternalsStorage
 		{
@@ -146,6 +147,7 @@ namespace UE::Mutable::Private
 		[[nodiscard]] UE_API TManagedPtr<const FMesh> LoadMesh(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FLOD> LoadLOD(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(FCacheAddress Address);
+		[[nodiscard]] UE_API TManagedPtr<const FAnimClass> LoadAnimClass(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FMaterial> LoadMaterial(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FLayout> LoadLayout(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const String> LoadString(FCacheAddress Address);
@@ -166,6 +168,7 @@ namespace UE::Mutable::Private
 		UE_API void StoreMesh(FCacheAddress Address, const TManagedPtr<const FMesh>& Value);
 		UE_API void StoreLOD(FCacheAddress Address, const TManagedPtr<const FLOD>& Value);
 		UE_API void StoreSkeletalMesh(FCacheAddress Address, const TManagedPtr<const FSkeletalMesh>& Value);
+		UE_API void StoreAnimClass(FCacheAddress Address, const TManagedPtr<const FAnimClass>& Value);
 		UE_API void StoreLayout(FCacheAddress Address, const TManagedPtr<const FLayout>& Value);
 		UE_API void StoreString(FCacheAddress Address, const TManagedPtr<const String>& Value);
 		UE_API void StoreInstance(FCacheAddress Address, const TManagedPtr<const FInstance>& Value);

@@ -75,4 +75,27 @@ namespace UE::Mutable::Private
 	typedef TRegistry<FGeneratedSkeletalMeshKey, FGeneratedSkeletalMeshData> FSkeletalMeshIdRegistry;
 
 	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FSkeletalMeshId& Id);
+
+
+	// AnimClass
+	struct FGeneratedAnimClassKey
+	{
+		FOperation::ADDRESS Address = 0;
+
+		TMemoryTrackedArray<uint8> ParameterValuesBlob;
+
+		bool operator==(const FGeneratedAnimClassKey&) const = default;
+	};
+
+	struct FGeneratedAnimClassData
+	{
+	};
+
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedAnimClassKey& Key);
+
+	typedef TRegistry<FGeneratedAnimClassKey, FGeneratedAnimClassData>::FHandle FAnimClassId;
+
+	typedef TRegistry<FGeneratedAnimClassKey, FGeneratedAnimClassData> FAnimClassIdRegistry;
+
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FAnimClassId& Id);
 }

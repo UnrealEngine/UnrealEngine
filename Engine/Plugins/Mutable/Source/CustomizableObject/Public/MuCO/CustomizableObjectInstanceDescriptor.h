@@ -99,6 +99,10 @@ struct FCustomizableObjectInstanceDescriptor
 
 	UE_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
 
+	UE_API TSubclassOf<UAnimInstance> GetAnimClassParameterSelectedOption(const FString& AnimClassParamName, int32 RangeIndex = -1) const;
+
+	UE_API void SetAnimClassParameterSelectedOption(const FString& AnimClassParamName, TSubclassOf<UAnimInstance> AnimClassValue, int32 RangeIndex = -1);
+
 	UE_API UMaterialInterface* GetMaterialParameterSelectedOption(const FString& MaterialMeshParamName, int32 RangeIndex = -1) const;
 
 	UE_API FInstancedStruct GetExternalTypeParameterSelectedOption(const FString& ExternalTypeParamName, int32 RangeIndex = -1) const;
@@ -238,6 +242,9 @@ struct FCustomizableObjectInstanceDescriptor
 
 	UPROPERTY()
 	TArray<FCustomizableObjectSkeletalMeshParameterValue> SkeletalMeshParameters;
+
+	UPROPERTY()
+	TArray<FCustomizableObjectAnimClassParameterValue> AnimClassParameters;
 
 	UPROPERTY()
 	TArray<FCustomizableObjectMaterialParameterValue> MaterialParameters;

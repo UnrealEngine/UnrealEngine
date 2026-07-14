@@ -1466,6 +1466,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::MI_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::IS_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::SK_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::AC_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::LD_CONDITIONAL:
 			{
 				uint32 ChildIndex = 0;
@@ -1486,6 +1487,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::IN_SWITCH:
 		case UE::Mutable::Private::EOpType::ED_SWITCH:
 		case UE::Mutable::Private::EOpType::SK_SWITCH:
+		case UE::Mutable::Private::EOpType::AC_SWITCH:
 		case UE::Mutable::Private::EOpType::IS_SWITCH:
 		case UE::Mutable::Private::EOpType::MI_SWITCH:
 		case UE::Mutable::Private::EOpType::LD_SWITCH:
@@ -1819,6 +1821,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		}
 
 		case UE::Mutable::Private::EOpType::IN_ADDSKELETALMESH:
+		case UE::Mutable::Private::EOpType::IN_ADDANIMCLASS:
 			{
 				uint32 ChildIndex = 0;
 
@@ -1827,7 +1830,17 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				AddOpFunc(Address, Args.value, TEXT("value "), ChildIndex);
 				break;
 			}
-		
+
+		case UE::Mutable::Private::EOpType::AC_LINK:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::FAnimClassLinkArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FAnimClassLinkArgs>(Address);
+				AddOpFunc(Address, Args.BaseAnimClass, TEXT("Base "), ChildIndex);
+				AddOpFunc(Address, Args.AddedAnimClass, TEXT("Added "), ChildIndex);
+				break;
+			}
+
 		case UE::Mutable::Private::EOpType::IN_ADDCOMPONENT:
 			{
 				uint32 ChildIndex = 0;
@@ -3482,10 +3495,19 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::PR_PARAMETER:
 	case UE::Mutable::Private::EOpType::ST_PARAMETER:
 	case UE::Mutable::Private::EOpType::SK_PARAMETER:
+	case UE::Mutable::Private::EOpType::AC_PARAMETER:
 	{
 		UE::Mutable::Private::FOperation::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ParameterArgs>(MutableOperation);
 		OpName += TEXT(" ");
 		OpName += Program.Parameters[int32(Args.variable)].Name;
+		break;
+	}
+
+	case UE::Mutable::Private::EOpType::AC_LINK:
+	{
+		UE::Mutable::Private::FOperation::FAnimClassLinkArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::FAnimClassLinkArgs>(MutableOperation);
+		OpName += TEXT(" ");
+		OpName += Program.ConstantNames[Args.Tag].ToString();
 		break;
 	}
 

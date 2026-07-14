@@ -4,6 +4,7 @@
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceAnimClass.h"
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
@@ -81,7 +82,16 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 				
 				GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
 			}
-			
+
+			const UEdGraphPin* AnimClassPin = NodeComponentMesh->AnimClassPin.Get();
+			if (AnimClassPin)
+			{
+				if (const UEdGraphPin* ConnectedAnimClassPin = FollowInputPin(*AnimClassPin))
+				{
+					NodeComponentNew->AnimClass = GenerateMutableSourceAnimClass(ConnectedAnimClassPin, GenerationContext);
+				}
+			}
+
 			// Overlay material  (applied to the whole component)
 			const UEdGraphPin* MaterialAssetPin = NodeComponentMesh->GetOverlayMaterialAssetPin().Get();
 			check(MaterialAssetPin);

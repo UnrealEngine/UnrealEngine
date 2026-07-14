@@ -94,6 +94,7 @@ namespace UE::Mutable::Private
         case EOpType::PR_PARAMETER:
 		case EOpType::IM_PARAMETER:
 		case EOpType::SK_PARAMETER:
+		case EOpType::AC_PARAMETER:
 		case EOpType::MA_PARAMETER:
 		case EOpType::MI_PARAMETER:
 		case EOpType::IS_PARAMETER:
@@ -114,6 +115,7 @@ namespace UE::Mutable::Private
         case EOpType::CO_CONDITIONAL:
         case EOpType::IM_CONDITIONAL:
         case EOpType::SK_CONDITIONAL:
+        case EOpType::AC_CONDITIONAL:
         case EOpType::ME_CONDITIONAL:
         case EOpType::LA_CONDITIONAL:
         case EOpType::IN_CONDITIONAL:
@@ -138,6 +140,7 @@ namespace UE::Mutable::Private
 		case EOpType::MI_SWITCH:
 		case EOpType::IS_SWITCH:
 		case EOpType::SK_SWITCH:
+		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
@@ -851,9 +854,19 @@ namespace UE::Mutable::Private
 		case EOpType::SK_MATERIALMODIFY:
 		{
 			FOperation::FSkeletalMeshMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(at);
-			
+
 			f(Args.SkeletalMesh);
 			f(Args.NewMaterial);
+
+			break;
+		}
+
+		case EOpType::AC_LINK:
+		{
+			FOperation::FAnimClassLinkArgs Args = program.GetOpArgs<FOperation::FAnimClassLinkArgs>(at);
+
+			f(Args.BaseAnimClass);
+			f(Args.AddedAnimClass);
 
 			break;
 		}
@@ -926,6 +939,7 @@ namespace UE::Mutable::Private
         }
         
         case EOpType::IN_ADDSKELETALMESH:
+        case EOpType::IN_ADDANIMCLASS:
         {
         	const FOperation::InstanceAddArgs Args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);
 

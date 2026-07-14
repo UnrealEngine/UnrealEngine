@@ -1,0 +1,267 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceAnimClass.h"
+
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
+#include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeAnimClassParameter.h"
+#include "MuCOE/Nodes/CONodeAnimClassLink.h"
+#include "MuCOE/Nodes/CONodeAnimClassVariation.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuT/NodeAnimClassParameter.h"
+#include "MuT/NodeAnimClassLink.h"
+#include "MuT/NodeAnimClassSwitch.h"
+#include "MuT/NodeAnimClassVariation.h"
+#include "MuT/NodeScalarEnumParameter.h"
+
+
+#define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassSwitch> GenerateMutableSourceAnimClassSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	Ptr<NodeAnimClassSwitch> Result = new NodeAnimClassSwitch();
+
+	// Check Switch Parameter arity preconditions.
+	const UEdGraphPin* SwitchParameter = Node.SwitchParameterPinReference.Get();
+	check(SwitchParameter);
+	if (const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter))
+	{
+		const Ptr<NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
+
+		// Switch Param not generated
+		if (!SwitchParam)
+		{
+			const FText Message = LOCTEXT("FailedToGenerateSwitchParamAnimClass", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
+			GenerationContext.Log(Message, &Node);
+
+			return Result;
+		}
+
+		if (SwitchParam->GetType() != NodeScalarEnumParameter::GetStaticType())
+		{
+			const FText Message = LOCTEXT("WrongSwitchParamTypeAnimClass", "Switch parameter of incorrect type.");
+			GenerationContext.Log(Message, &Node);
+
+			return Result;
+		}
+
+		{
+			const NodeScalarEnumParameter* EnumParameter = static_cast<const NodeScalarEnumParameter*>(SwitchParam.get());
+			if (!DoOptionsMatchEnum(Node, *EnumParameter))
+			{
+				const FText Message = LOCTEXT("MismatchedSwitchAnimClass", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+				GenerationContext.Log(Message, &Node);
+				Node.SetRefreshNodeWarning();
+			}
+		}
+
+		const int32 NumSwitchOptions = Node.SwitchPins.Num();
+
+		Result->Parameter = SwitchParam;
+		Result->Options.SetNum(NumSwitchOptions);
+
+		for (int32 SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
+		{
+			const UEdGraphPin* SwitchPin = Node.SwitchPins[SelectorIndex].Get();
+			check(SwitchPin);
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchPin))
+			{
+				Result->Options[SelectorIndex] = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext);
+			}
+		}
+
+		return Result;
+	}
+	else
+	{
+		GenerationContext.Log(LOCTEXT("NoEnumParamInSwitchAnimClass", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), &Node);
+		return Result;
+	}
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassVariation> GenerateMutableSourceAnimClassVariation(const UCONodeAnimClassVariation& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	Ptr<NodeAnimClassVariation> Result = new NodeAnimClassVariation();
+
+	const UEdGraphPin* DefaultPin = Node.DefaultPin();
+	check(DefaultPin);
+	if (const UEdGraphPin* ConnectedPin = FollowInputPin(*DefaultPin))
+	{
+		if (Ptr<NodeAnimClass> ChildNode = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext))
+		{
+			Result->DefaultAnimClass = ChildNode;
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("AnimClassVariationDefaultFailed", "Anim class generation failed."), &Node);
+		}
+	}
+
+	const int32 NumVariations = Node.GetNumVariations();
+
+	Result->Variations.SetNum(NumVariations);
+
+	for (int32 VariationIndex = 0; VariationIndex < NumVariations; ++VariationIndex)
+	{
+		const UEdGraphPin* VariationPin = Node.VariationPin(VariationIndex);
+		if (!VariationPin)
+		{
+			continue;
+		}
+
+		const FString VariationTag = Node.GetVariationTag(VariationIndex, &GenerationContext.MacroNodesStack);
+		Result->Variations[VariationIndex].Tag = StringCast<ANSICHAR>(*VariationTag).Get();
+
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
+		{
+			Result->Variations[VariationIndex].AnimClass = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext);
+		}
+	}
+
+	return Result;
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter> GenerateMutableSourceAnimClassParameter(const UCONodeAnimClassParameter& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	const FString ParameterName = Node.GetParameterName(&GenerationContext.MacroNodesStack);
+	const FGeneratedParameterKey Key = { Node.NodeGuid, ParameterName };
+
+	if (const Ptr<NodeAnimClassParameter>* GeneratedAnimClassParameter = GenerationContext.GeneratedAnimClassParameters.Find(Key))
+	{
+		return GeneratedAnimClassParameter->get();
+	}
+
+	Ptr<NodeAnimClassParameter> Result = new NodeAnimClassParameter();
+	Result->Name = ParameterName;
+	Result->UID = GenerationContext.GetNodeIdUnique(&Node).ToString();
+
+	GenerationContext.AnimClassParameterDefaultValues.Add(ParameterName, Node.DefaultValue);
+
+	GenerationContext.ParameterUIDataMap.Add(ParameterName, FMutableParameterData(
+		Node.ParamUIMetadata,
+		EMutableParameterType::AnimClass));
+
+	GenerationContext.GeneratedAnimClassParameters.Add(Key, Result);
+
+	return Result;
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassLink> GenerateMutableSourceAnimClassLink(const UCONodeAnimClassLink& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	Ptr<NodeAnimClassLink> Result = new NodeAnimClassLink();
+
+	if (const UEdGraphPin* BasePin = Node.GetBasePin())
+	{
+		if (const UEdGraphPin* ConnectedBasePin = FollowInputPin(*BasePin))
+		{
+			Result->Base = GenerateMutableSourceAnimClass(ConnectedBasePin, GenerationContext);
+		}
+	}
+
+	for (const FEdGraphPinReference& AddedPinRef : Node.GetAddedPins())
+	{
+		const UEdGraphPin* AddedPin = AddedPinRef.Get();
+		if (!AddedPin)
+		{
+			continue;
+		}
+
+		const FName Tag = Node.GetPinData<UCONodeAnimClassLinkAddedPinData>(*AddedPin).Tag;
+		if (Tag.IsNone())
+		{
+			// Skip Added pins without a tag.
+			continue;
+		}
+
+		if (const UEdGraphPin* ConnectedAddedPin = FollowInputPin(*AddedPin))
+		{
+			if (Ptr<NodeAnimClass> AddedNode = GenerateMutableSourceAnimClass(ConnectedAddedPin, GenerationContext))
+			{
+				Result->LinkedAnimClasses.Add(Tag, AddedNode);
+			}
+		}
+	}
+
+	return Result;
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> GenerateMutableSourceAnimClass(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+{
+	check(Pin);
+	RETURN_ON_CYCLE(*Pin, GenerationContext)
+
+	CheckNode(*Pin, GenerationContext);
+
+	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
+
+	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceAnimClass), *Pin, *Node, GenerationContext);
+	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
+	{
+		return static_cast<UE::Mutable::Private::NodeAnimClass*>(Generated->Node.get());
+	}
+
+	if (Node->IsNodeOutDatedAndNeedsRefresh())
+	{
+		Node->SetRefreshNodeWarning();
+	}
+
+	bool bCacheNode = true;
+
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> Result;
+
+	if (const UCONodeAnimClassParameter* TypedNodeParam = Cast<UCONodeAnimClassParameter>(Node))
+	{
+		Result = GenerateMutableSourceAnimClassParameter(*TypedNodeParam, GenerationContext);
+	}
+
+	else if (const UCONodeAnimClassLink* TypedNodeLink = Cast<UCONodeAnimClassLink>(Node))
+	{
+		Result = GenerateMutableSourceAnimClassLink(*TypedNodeLink, GenerationContext);
+	}
+
+	else if (UCONodeSwitch* AnimClassSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough))
+	{
+		Result = GenerateMutableSourceAnimClassSwitch(*AnimClassSwitchNode, GenerationContext);
+	}
+
+	else if (const UCONodeAnimClassVariation* TypedNodeVar = Cast<UCONodeAnimClassVariation>(Node))
+	{
+		Result = GenerateMutableSourceAnimClassVariation(*TypedNodeVar, GenerationContext);
+	}
+
+	else
+	{
+		GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
+	}
+
+	if (bCacheNode)
+	{
+		FGeneratedData CacheData = FGeneratedData(Node, Result);
+		GenerationContext.Generated.Add(Key, CacheData);
+		GenerationContext.GeneratedNodes.Add(Node);
+	}
+
+	if (Result)
+	{
+		Result->SetMessageContext(Node);
+	}
+
+	return Result;
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -23,10 +23,12 @@
 #include "ContentStreaming.h"
 #include "SkinnedAssetCompiler.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimInstance.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
 #include "MuR/PassthroughObject.h"
+#include "MuR/AnimClass.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "MuR/LOD.h"
@@ -960,6 +962,35 @@ bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* NewSk
 }
 
 
+/** Recursively link the tagged sub-graphs described by an FAnimClass onto AnimInstance.
+ *  FAnimClass is a tree: each linked sub-graph may itself link further sub-graphs, so
+ *  we descend into the instance that was just linked in and apply its links too. */
+static void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass)
+{
+	for (const TPair<FName, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>>& Pair : AnimClass.LinkedAnimClass)
+	{
+		const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& LinkedAnimClass = Pair.Value;
+		if (!LinkedAnimClass)
+		{
+			continue;
+		}
+
+		UClass* Class = LinkedAnimClass->PassthroughObject.Get();
+		if (!Class)
+		{
+			continue;
+		}
+
+		AnimInstance.LinkAnimGraphByTag(Pair.Key, Class);
+
+		if (UAnimInstance* LinkedAnimInstance = AnimInstance.GetLinkedAnimGraphInstanceByTag(Pair.Key))
+		{
+			LinkAnimClassSubGraphs(*LinkedAnimInstance, *LinkedAnimClass);
+		}
+	}
+}
+
+
 /** Update the given Instance Skeletal Meshes */
 void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 {
@@ -1022,16 +1053,37 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 			bAttachedParentUpdated = true;
 		}
 
+		FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(InstanceUsage->GetComponentName());
+		
+		if (ComponentData)
+		{
+			if (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& AnimClass = ComponentData->AnimClass)
+			{
+				UClass* AnimInstanceClass = AnimClass->PassthroughObject.Get();
+				
+				UAnimInstance* ParentAnimInstance = Parent->GetAnimInstance();
+				UClass* ParentAnimClass = ParentAnimInstance ? ParentAnimInstance->GetClass() : nullptr;
+				
+				if (AnimInstanceClass != ParentAnimClass)
+				{
+					Parent->SetAnimInstanceClass(AnimInstanceClass);
+				}
+				
+				if (UAnimInstance* AnimInstance = Parent->GetAnimInstance())
+				{
+					LinkAnimClassSubGraphs(*AnimInstance, *AnimClass);
+				}
+			}
+		}
+
 		// Skip further checks since the instance did not change and the component has the correct SkeletalMesh.
 		if (!bAttachedParentUpdated && Context->bOptimizedUpdate)
 		{
 			continue;
 		}
-
+		
 		TArray<TObjectPtr<UMaterialInterface>> NewOverridenMaterials;
 
-		FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(InstanceUsage->GetComponentName());
-		
 		if (ComponentData)
 		{
 			NewOverridenMaterials = ComponentData->OverrideMaterials;
@@ -1997,6 +2049,24 @@ namespace impl
 			},
 			GetSkeletalMeshTask,
 			LowLevelTasks::ETaskPriority::Inherit));
+
+			// Anim Class (only present if the component has one connected).
+			Component->AnimClassId = Instance->GetAnimClassId(ComponentIndex);
+			if (Component->AnimClassId)
+			{
+				UE::Tasks::TTask<UE::Mutable::Private::FGetAnimClassResult> GetAnimClassTask = OperationData->MutableSystem->GetAnimClass(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->AnimClassId);
+				UE::Tasks::AddNested(GetAnimClassTask);
+				LastTask = GetAnimClassTask;
+
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetAnimClassResult"), [=]() mutable
+				{
+					const UE::Mutable::Private::FGetAnimClassResult Result = GetAnimClassTask.GetResult();
+					check(Result.MutableAnimClass);
+					Component->AnimClass = Result.MutableAnimClass;
+				},
+				GetAnimClassTask,
+				LowLevelTasks::ETaskPriority::Inherit));
+			}
 
 			if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverlayMaterialId(ComponentIndex))
 			{

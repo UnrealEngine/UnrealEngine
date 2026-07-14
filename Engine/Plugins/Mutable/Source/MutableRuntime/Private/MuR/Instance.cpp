@@ -52,6 +52,12 @@ namespace UE::Mutable::Private
     	return Components[ComponentIndex].SkeletalMeshId;
 	}
 
+
+	FAnimClassId FInstance::GetAnimClassId(int32 ComponentIndex) const
+	{
+    	return Components[ComponentIndex].AnimClassId;
+	}
+
 	
 	FMaterialId FInstance::GetOverlayMaterialId(int32 ComponentIndex) const
 	{
@@ -116,6 +122,17 @@ namespace UE::Mutable::Private
     	}
 
     	Components[ComponentIndex].SkeletalMeshId = SkeletalMeshId;
+    }
+
+
+	void FInstance::SetAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId)
+    {
+    	while (ComponentIndex >= Components.Num())
+    	{
+    		AddComponent();
+    	}
+
+    	Components[ComponentIndex].AnimClassId = AnimClassId;
     }
 
 

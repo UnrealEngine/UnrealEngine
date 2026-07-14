@@ -667,6 +667,73 @@ namespace UE::Mutable::Private
 	}
 
 
+	UClass* FParameters::GetAnimClassValue(int32 Index, const FRangeIndex* Pos) const
+	{
+		check(Index >= 0 && Index < (int32)Values.Num());
+		check(GetType(Index) == EParameterType::AnimClass);
+
+		// Early out in case of invalid parameters
+		if (Index < 0
+			||
+			Index >= (int32)Values.Num()
+			||
+			GetType(Index) != EParameterType::AnimClass)
+		{
+			return {};
+		}
+
+		// Single value case
+		if (!Pos)
+		{
+			return Values[Index].Get<FParamAnimClassType>().Get();
+		}
+
+		// Multivalue case
+		check(Pos->Parameter == Index);
+
+		if (Index < int32(MultiValues.Num()))
+		{
+			const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
+			const FParameterValue* it = m.Find(Pos->Values);
+			if (it)
+			{
+				return it->Get<FParamAnimClassType>().Get();
+			}
+		}
+
+		// Multivalue parameter, but no multivalue set. Return single value.
+		return Values[Index].Get<FParamAnimClassType>().Get();
+	}
+
+
+	void FParameters::SetAnimClassValue(int32 Index, UClass* Value, const FRangeIndex* Pos)
+	{
+		check(Index >= 0 && Index < (int32)Values.Num());
+		check(GetType(Index) == EParameterType::AnimClass);
+
+		// Single value case
+		if (!Pos)
+		{
+			Values[Index].Set<FParamAnimClassType>(TStrongObjectPtr(Value));
+		}
+
+		// Multivalue case
+		else
+		{
+			check(Pos->Parameter == Index);
+
+			if (Index >= int32(MultiValues.Num()))
+			{
+				MultiValues.SetNum(Index + 1);
+			}
+
+			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
+			FParameterValue& it = m.FindOrAdd(Pos->Values);
+			it.Set<FParamAnimClassType>(TStrongObjectPtr(Value));
+		}
+	}
+
+
 	UTexture* FParameters::GetTextureValue( int32 Index, const FRangeIndex* Pos ) const
     {
         check( Index >= 0 && Index < (int32)Values.Num() );

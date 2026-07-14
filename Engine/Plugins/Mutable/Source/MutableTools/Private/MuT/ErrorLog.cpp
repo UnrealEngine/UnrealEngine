@@ -324,6 +324,7 @@ namespace UE::Mutable::Private
 		TEXT("IN_ADDEXTENSIONDATA"),
 		TEXT("IN_ADDOVERLAYMATERIAL"),
 		TEXT("IN_ADDOVERRIDEMATERIAL"),
+		TEXT("IN_ADDANIMCLASS"),
 
 		TEXT("LA_CONSTANT"),
 		TEXT("LA_CONDITIONAL"),
@@ -354,6 +355,11 @@ namespace UE::Mutable::Private
 		TEXT("IS_EXTERNAL"),
 		TEXT("IS_CONDITIONAL"),
 		TEXT("IS_SWITCH"),
+
+		TEXT("AC_PARAMETER"),
+		TEXT("AC_LINK"),
+		TEXT("AC_CONDITIONAL"),
+		TEXT("AC_SWITCH"),
 	};
 
 	static_assert(UE_ARRAY_COUNT(s_opNames) == int32(EOpType::COUNT));

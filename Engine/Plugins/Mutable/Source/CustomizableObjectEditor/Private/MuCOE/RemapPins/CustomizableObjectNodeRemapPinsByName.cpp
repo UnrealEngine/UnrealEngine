@@ -2,6 +2,7 @@
 
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 
+#include "EdGraph/EdGraphPin.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
@@ -18,22 +19,33 @@ bool UCustomizableObjectNodeRemapPinsByName::Equal(const UCustomizableObjectNode
 
 void UCustomizableObjectNodeRemapPinsByName::RemapPins(const UCustomizableObjectNode& Node, const TArray<UEdGraphPin*>& OldPins, const TArray<UEdGraphPin*>& NewPins, TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap, TArray<UEdGraphPin*>& PinsToOrphan)
 {
-	for (UEdGraphPin* OldPin : OldPins)
+	for (UEdGraphPin* NewPin : NewPins)
 	{
-		bool bFound = false;
+		const bool bIsArray = NewPin->PinType.ContainerType == EPinContainerType::Array;
 
-		for (UEdGraphPin* NewPin : NewPins)
+		for (UEdGraphPin* OldPin : OldPins)
 		{
+			if (PinsToRemap.Contains(OldPin))
+			{
+				continue;
+			}
+
 			if (Equal(Node, *OldPin, *NewPin))
 			{
-				bFound = true;
-
 				PinsToRemap.Add(OldPin, NewPin);
-				break;
+
+				if (!bIsArray)
+				{
+					break;
+				}
 			}
 		}
+	}
 
-		if (!bFound && OldPin->LinkedTo.Num())
+	// Any old pin that could not be remapped keeps its connections by being orphaned.
+	for (UEdGraphPin* OldPin : OldPins)
+	{
+		if (OldPin->LinkedTo.Num() && !PinsToRemap.Contains(OldPin))
 		{
 			PinsToOrphan.Add(OldPin);
 		}

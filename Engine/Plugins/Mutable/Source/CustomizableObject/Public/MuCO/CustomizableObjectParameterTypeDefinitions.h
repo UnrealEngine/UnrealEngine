@@ -3,6 +3,8 @@
 #pragma once
 
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/SubclassOf.h"
+#include "Animation/AnimInstance.h"
 
 #include "CustomizableObjectParameterTypeDefinitions.generated.h"
 
@@ -25,6 +27,7 @@ enum class EMutableParameterType : uint8
 	SkeletalMesh	UMETA(DisplayName = "SkeletalMesh"),
 	Material		UMETA(DisplayName = "Material"),
 	InstancedStruct UMETA(DisplayName = "InstancedStruct"),
+	AnimClass		UMETA(DisplayName = "AnimClass"),
 };
 
 
@@ -221,6 +224,39 @@ inline uint32 GetTypeHash(const FCustomizableObjectSkeletalMeshParameterValue& K
 	for (const TObjectPtr<USkeletalMesh>& Value : Key.ParameterRangeValues)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Value.GetPathName()));
+	}
+
+	return Hash;
+}
+
+
+USTRUCT()
+struct FCustomizableObjectAnimClassParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	FString ParameterName;
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	TSubclassOf<UAnimInstance> ParameterValue;
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	FGuid Id;
+
+	UPROPERTY(Category = CustomizableObjectAnimClassParameterValue, VisibleAnywhere)
+	TArray<TSubclassOf<UAnimInstance>> ParameterRangeValues;
+};
+
+
+inline uint32 GetTypeHash(const FCustomizableObjectAnimClassParameterValue& Key)
+{
+	uint32 Hash = GetTypeHash(Key.ParameterName);
+	Hash = HashCombine(Hash, GetTypeHash(GetPathNameSafe(Key.ParameterValue.Get())));
+
+	for (const TSubclassOf<UAnimInstance>& Value : Key.ParameterRangeValues)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(GetPathNameSafe(Value.Get())));
 	}
 
 	return Hash;

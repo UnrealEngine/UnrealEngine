@@ -477,6 +477,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
 
+	/** Gets the value of an Anim Class parameter with name "AnimClassParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TSubclassOf<UAnimInstance> GetAnimClassParameterSelectedOption(const FString& AnimClassParamName, int32 RangeIndex = -1);
+
+	/** Sets the Anim Class value "AnimClassValue" of an Anim Class parameter with name "AnimClassParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API void SetAnimClassParameterSelectedOption(const FString& AnimClassParamName, TSubclassOf<UAnimInstance> AnimClassValue, int32 RangeIndex = -1);
+
 	/** Gets the value of a Material parameter with name "MaterialParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API UMaterialInterface* GetMaterialParameterSelectedOption(const FString& MaterialParamName, int32 RangeIndex = -1);
@@ -632,6 +640,10 @@ public:
 	/** Return true if the Skeletal Mesh Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsSkeletalMeshParameter(const FString& ParameterName) const;
+
+	/** Return true if the Anim Class Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ContainsAnimClassParameter(const FString& ParameterName) const;
 	
 	/** Return true if the Material Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)

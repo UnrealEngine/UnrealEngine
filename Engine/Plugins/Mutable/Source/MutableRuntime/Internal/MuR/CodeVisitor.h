@@ -232,6 +232,7 @@ namespace UE::Mutable::Private
             case EOpType::ED_CONDITIONAL:
             case EOpType::MI_CONDITIONAL:
             case EOpType::SK_CONDITIONAL:
+            case EOpType::AC_CONDITIONAL:
             case EOpType::LD_CONDITIONAL:
             case EOpType::IS_CONDITIONAL:
             	{
@@ -269,6 +270,7 @@ namespace UE::Mutable::Private
             case EOpType::IN_SWITCH:
             case EOpType::ED_SWITCH:
             case EOpType::SK_SWITCH:
+            case EOpType::AC_SWITCH:
             case EOpType::LD_SWITCH:
             case EOpType::MI_SWITCH:
             	{

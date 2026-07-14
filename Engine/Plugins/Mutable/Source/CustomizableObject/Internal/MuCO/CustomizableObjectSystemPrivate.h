@@ -191,6 +191,9 @@ struct FInstanceUpdateData
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
 
+		UE::Mutable::Private::FAnimClassId AnimClassId;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
+
 		TArray<FBone> BonePose;
 	};
 

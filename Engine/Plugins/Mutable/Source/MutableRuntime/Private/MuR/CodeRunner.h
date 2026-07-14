@@ -23,6 +23,7 @@ namespace  UE::Mutable::Private
 	class FModel;
 	class FParameters;
 	class FRangeIndex;
+	class FAnimClass;
 
     /** Code execution of the mutable virtual machine. */
     class CodeRunner : public TSharedFromThis<CodeRunner>
@@ -418,7 +419,12 @@ namespace  UE::Mutable::Private
 	    {
 			return LiveInstance->Cache->LoadSkeletalMesh(From);
 		}
-    	
+
+    	inline TManagedPtr<const FAnimClass> LoadAnimClass(const FCacheAddress& From) const
+	    {
+			return LiveInstance->Cache->LoadAnimClass(From);
+		}
+
 		inline TManagedPtr<const FImage> LoadImage(const FCacheAddress& From) const
 		{
 			return LiveInstance->Cache->LoadImage(From);
@@ -503,7 +509,12 @@ namespace  UE::Mutable::Private
 		{
 			LiveInstance->Cache->StoreSkeletalMesh(To, Resource);
 		}
-    	
+
+    	inline void StoreAnimClass(const FCacheAddress& To, TManagedPtr<const FAnimClass> Resource)
+		{
+			LiveInstance->Cache->StoreAnimClass(To, Resource);
+		}
+
 		inline void StoreImage(const FCacheAddress& To, const TManagedPtr<const FImage>& Resource)
 		{
 			LiveInstance->Cache->StoreImage(To, Resource);

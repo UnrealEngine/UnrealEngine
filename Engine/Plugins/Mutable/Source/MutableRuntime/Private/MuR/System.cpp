@@ -15,6 +15,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/CodeRunner.h"
 #include "MuR/CodeVisitor.h"
+#include "MuR/AnimClass.h"
 #include "MuR/Mesh.h"
 #include "MuR/Model.h"
 #include "MuR/MutableMath.h"
@@ -136,6 +137,7 @@ namespace UE::Mutable::Private
     	InstanceData->ImageIdRegistry = InImageIdRegistry;
     	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
     	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
+    	InstanceData->AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
     	InstanceData->PixelFormatOverride = PixelFormatOverride;
     	InstanceData->UpdateLogger = LiveInstanceLogger;
     	
@@ -176,6 +178,7 @@ namespace UE::Mutable::Private
     	InstanceData->ImageIdRegistry = MakeShared<FImageIdRegistry>();
     	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
     	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
+    	InstanceData->AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
     	InstanceData->UpdateLogger = MakeShared<FLiveInstanceLogger>();
 
     	return InstanceData;
@@ -596,7 +599,102 @@ namespace UE::Mutable::Private
 		UE::Tasks::EExtendedTaskPriority::Inline);
 	}
 
-	
+
+	UE::Tasks::TTask<FGetAnimClassResult> FSystem::GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId)
+    {
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetAnimClass);
+
+		if (!AnimClassId)
+		{
+			return UE::Tasks::Launch(TEXT("FSystem::GetAnimClassInvalid"),
+			[]() -> FGetAnimClassResult
+			{
+				FGetAnimClassResult Output;
+				Output.MutableAnimClass = MakeManaged<FAnimClass>();
+				Output.bWasOperationSuccessful = false;
+				return Output;
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+		FOperation::ADDRESS RootAddress = AnimClassId.GetKey()->Address;
+
+		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
+		if (GetOpDataType(OpType) != EDataType::AnimClass)
+		{
+			return UE::Tasks::Launch(TEXT("FSystem::GetAnimClassInvalid"),
+				[]() -> FGetAnimClassResult
+				{
+					FGetAnimClassResult Output;
+					Output.MutableAnimClass = MakeManaged<FAnimClass>();
+					Output.bWasOperationSuccessful = false;
+					return Output;
+				},
+				UE::Tasks::Prerequisites(Prerequisite),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+		struct FContext
+		{
+			TSharedPtr<CodeRunner> Runner;
+		};
+		TSharedRef<FContext> Context = MakeShared<FContext>();
+
+		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetAnimClass"),
+		[Context, System = this, RootAddress, LiveInstance]()
+		{
+			constexpr uint16 ExecutionOptions = 0;
+			Context->Runner = CodeRunner::Create(
+			LiveInstance,
+					System->Settings,
+					*System,
+					EExecutionStrategy::MinimizeMemory,
+					RootAddress,
+					ExecutionOptions,
+					FScheduledOp::EType::Full);
+
+			constexpr bool bForceInlineExecution = false;
+			Context->Runner->StartRun(bForceInlineExecution);
+		},
+		UE::Tasks::Prerequisites(Prerequisite),
+		UE::Tasks::ETaskPriority::Inherit);
+
+		return UE::Tasks::Launch(TEXT("FSystem::GetAnimClassResultTask"),
+		[Context, System = this, RootAddress, LiveInstance]() -> FGetAnimClassResult
+		{
+			TManagedPtr<const FAnimClass> Result;
+
+			constexpr uint16 ExecutionOptions = 0;
+			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, ExecutionOptions);
+
+			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
+			if (!bAborted)
+			{
+				check(LiveInstance->Cache->IsSet(RootCacheAddress));
+				Result = LiveInstance->Cache->LoadAnimClass(RootCacheAddress);
+			}
+
+			if (!Result)
+			{
+				Result = MakeManaged<FAnimClass>();
+			}
+
+			FGetAnimClassResult Output;
+			Output.MutableAnimClass = Result;
+			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
+
+			return Output;
+		},
+		UE::Tasks::Prerequisites(RunnerTask),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
+	}
+
+
 	UE::Tasks::TTask<FGetMaterialResult> FSystem::GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -752,6 +850,7 @@ namespace UE::Mutable::Private
             case EOpType::PR_PARAMETER:
 			case EOpType::IM_PARAMETER:
 			case EOpType::SK_PARAMETER:
+			case EOpType::AC_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::MI_PARAMETER:
 			case EOpType::IS_PARAMETER:
@@ -1480,6 +1579,27 @@ namespace UE::Mutable::Private
 				break;
 			}
 
+			case EParameterType::AnimClass:
+			{
+				TStrongObjectPtr<UClass> Object = Params.Values[ParamIndex].Get<FParamAnimClassType>();
+				FString Path = Object ? Object->GetPathName() : FString();
+				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
+
+				// Multi-values
+				if (Params.HasMultipleValues(ParamIndex))
+				{
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
+					AddMultiValueKeys(Blob, Multi);
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
+					{
+						Object = v.Value.Get<FParamAnimClassType>();
+						Path = Object ? Object->GetPathName() : FString();
+						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
+					}
+				}
+				break;
+			}
+
 			case EParameterType::Material:
 			{
 				TStrongObjectPtr<UMaterialInterface> Object = Params.Values[ParamIndex].Get<FParamMaterialType>();
@@ -1595,7 +1715,22 @@ namespace UE::Mutable::Private
     	NewKey.Address = RootAt;
 
     	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
-    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
+    	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
+
+    	return Registry->Add(NewKey, {});
+	}
+
+
+	FAnimClassId FSystem::GetAnimClassId(const TSharedPtr<FAnimClassIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	{
+		check(Registry);
+
+    	FGeneratedAnimClassKey NewKey;
+    	NewKey.Address = RootAt;
+
+    	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
     	return Registry->Add(NewKey, {});

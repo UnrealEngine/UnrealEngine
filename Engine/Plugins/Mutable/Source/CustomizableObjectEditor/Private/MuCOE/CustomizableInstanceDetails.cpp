@@ -2,6 +2,7 @@
 
 #include "MuCOE/CustomizableInstanceDetails.h"
 
+#include "Animation/AnimInstance.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CustomizableObjectInstanceEditor.h"
 #include "ContentBrowserModule.h"
@@ -888,6 +889,16 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected, ParamName)
 				.ObjectPath(ObjectPath);
 		}
+		case EMutableParameterType::AnimClass:
+		{
+			const TSubclassOf<UAnimInstance> AnimClass = CustomInstance->GetAnimClassParameterSelectedOption(ParamName);
+
+			return SNew(SClassPropertyEntryBox)
+				.MetaClass(UAnimInstance::StaticClass())
+				.AllowAbstract(false)
+				.SelectedClass(AnimClass.Get())
+				.OnSetClass(FOnSetClass::CreateSP(this, &FCustomizableInstanceDetails::OnAnimClassParameterSelected, ParamName));
+		}
 		case EMutableParameterType::Material:
 		{
 			UMaterialInterface* Material = CustomInstance->GetMaterialParameterSelectedOption(ParamName);
@@ -1279,6 +1290,15 @@ void FCustomizableInstanceDetails::OnTextureParameterSelected(const FAssetData& 
 void FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName)
 {
 	CustomInstance->SetSkeletalMeshParameterSelectedOption(ParamName, Cast<USkeletalMesh>(AssetData.GetAsset()));
+	UpdateInstance();
+}
+
+
+// ANIM CLASS PARAMETERS ---------------------------------------------------------------------------------------------------
+
+void FCustomizableInstanceDetails::OnAnimClassParameterSelected(const UClass* SelectedClass, const FString ParamName)
+{
+	CustomInstance->SetAnimClassParameterSelectedOption(ParamName, const_cast<UClass*>(SelectedClass));
 	UpdateInstance();
 }
 

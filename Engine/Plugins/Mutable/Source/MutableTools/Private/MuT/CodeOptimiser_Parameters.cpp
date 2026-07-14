@@ -151,6 +151,7 @@ namespace UE::Mutable::Private
                     case EOpType::PR_PARAMETER:
 					case EOpType::IM_PARAMETER:
 					case EOpType::SK_PARAMETER:
+					case EOpType::AC_PARAMETER:
 					case EOpType::MA_PARAMETER:
 					{
 						const ASTOpParameter* Typed = static_cast<const ASTOpParameter*>(Op.get());
@@ -1591,6 +1592,7 @@ namespace UE::Mutable::Private
     	case EOpType::PR_PARAMETER:
     	case EOpType::IM_PARAMETER:
     	case EOpType::SK_PARAMETER:
+    	case EOpType::AC_PARAMETER:
     	case EOpType::MA_PARAMETER:
     	case EOpType::IS_PARAMETER:
     		{

@@ -50,6 +50,11 @@ namespace UE::Mutable::Private
 	class NodeImageObject;
 	class NodeSkeletalMeshObjectConvert;
 	class NodeSkeletalMeshObjectSwitch;
+	class NodeAnimClass;
+	class NodeAnimClassParameter;
+	class NodeAnimClassLink;
+	class NodeAnimClassSwitch;
+	class NodeAnimClassVariation;
 	class NodeSkeletalMeshConvert;
 	class NodeExternalSwitch;
 	extern TAutoConsoleVariable<bool> CVarAllowMulticompose;
@@ -967,10 +972,34 @@ namespace UE::Mutable::Private
     		FGeneratedSkeletalMeshObjectsMap Map;
     	};
     	FGeneratedSkeletalMeshObjects GeneratedSkeletalMeshObjects;
+    	
     	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
     	void GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectSwitch*);
+
+    	//-----------------------------------------------------------------------------------------
+    	// Anim Class
+
+    	struct FAnimClassGenerationResult
+    	{
+    		Ptr<ASTOp> AnimClassOp;
+    	};
+
+    	typedef TMap<FGeneratedCacheKey, FAnimClassGenerationResult> FGeneratedAnimClassesMap;
+
+    	struct FGeneratedAnimClasses
+    	{
+    		UE::FMutex Mutex;
+    		FGeneratedAnimClassesMap Map;
+    	};
+    	FGeneratedAnimClasses GeneratedAnimClasses;
+    	
+    	void GenerateAnimClass(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const Ptr<const NodeAnimClass>&);
+    	void GenerateAnimClass_Parameter(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassParameter*);
+    	void GenerateAnimClass_Link(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassLink*);
+    	void GenerateAnimClass_Switch(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassSwitch*);
+    	void GenerateAnimClass_Variation(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassVariation*);
 
     	//-----------------------------------------------------------------------------------------
     	struct FExternalGenerationOptions 

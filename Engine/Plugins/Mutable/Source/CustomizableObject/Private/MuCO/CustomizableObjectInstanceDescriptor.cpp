@@ -13,6 +13,7 @@
 #include "MuR/Ptr.h"
 #include "Engine/Texture2D.h"
 #include "Engine/SkeletalMesh.h"
+#include "Animation/AnimInstance.h"
  
 #if WITH_EDITOR
 #include "Editor.h"
@@ -257,10 +258,37 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
  
 			Ar << Value;
 			Ar << RangeValues;
-				
+
 			break;
 		}
- 
+
+		case EMutableParameterType::AnimClass:
+		{
+			FString Value;
+			TArray<FString> RangeValues;
+
+			for (const FCustomizableObjectAnimClassParameterValue& P : AnimClassParameters)
+			{
+				if (P.ParameterName == Name)
+				{
+					Value = GetPathNameSafe(P.ParameterValue.Get());
+
+					RangeValues.Empty(P.ParameterRangeValues.Num());
+					Algo::Transform(P.ParameterRangeValues, RangeValues, [](const TSubclassOf<UAnimInstance>& Element)
+					{
+						return GetPathNameSafe(Element.Get());
+					});
+
+					break;
+				}
+			}
+
+			Ar << Value;
+			Ar << RangeValues;
+
+			break;
+		}
+
 		case EMutableParameterType::Material:
 		{
 			FString Value;
@@ -535,14 +563,40 @@ void FCustomizableObjectInstanceDescriptor::LoadDescriptor(FArchive& Ar)
 					{
 						return ToObject<USkeletalMesh>(Element);
 					});
-					
+
 					break;
 				}
 			}
- 
+
 			break;
 		}
- 
+
+		case EMutableParameterType::AnimClass:
+		{
+			FString Value;
+			TArray<FString> RangeValues;
+			Ar << Value;
+			Ar << RangeValues;
+
+			for (FCustomizableObjectAnimClassParameterValue& P : AnimClassParameters)
+			{
+				if (P.ParameterName == Name)
+				{
+					P.ParameterValue = ToObject<UClass>(Value);
+
+					P.ParameterRangeValues.Empty(RangeValues.Num());
+					Algo::Transform(RangeValues, P.ParameterRangeValues, [](const FString& Element)
+					{
+						return TSubclassOf<UAnimInstance>(ToObject<UClass>(Element));
+					});
+
+					break;
+				}
+			}
+
+			break;
+		}
+
 		case EMutableParameterType::Projector:
 		{
 			FCustomizableObjectProjector Value;
@@ -876,11 +930,37 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 					{
 						MutableParameters->SetSkeletalMeshValue(ParamIndex, MeshParameter.ParameterValue);
 					}
- 
+
 					break;
 				}
 			}
- 
+
+			break;
+		}
+
+		case UE::Mutable::Private::EParameterType::AnimClass:
+		{
+			for (const FCustomizableObjectAnimClassParameterValue& AnimClassParameter : AnimClassParameters)
+			{
+				if (AnimClassParameter.ParameterName == Name || (Uid.IsValid() && AnimClassParameter.Id == Uid))
+				{
+					if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+					{
+						for (int32 RangeIndex = 0; RangeIndex < AnimClassParameter.ParameterRangeValues.Num(); ++RangeIndex)
+						{
+							RangeIdxPtr->SetPosition(0, RangeIndex);
+							MutableParameters->SetAnimClassValue(ParamIndex, AnimClassParameter.ParameterRangeValues[RangeIndex].Get(), RangeIdxPtr.Get());
+						}
+					}
+					else
+					{
+						MutableParameters->SetAnimClassValue(ParamIndex, AnimClassParameter.ParameterValue.Get());
+					}
+
+					break;
+				}
+			}
+
 			break;
 		}
 
@@ -982,6 +1062,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	TArray<FCustomizableObjectFloatParameterValue> OldFloatParameters = FloatParameters;
 	TArray<FCustomizableObjectTextureParameterValue> OldTextureParameters = TextureParameters;
 	TArray<FCustomizableObjectSkeletalMeshParameterValue> OldSkeletalMeshParameters = SkeletalMeshParameters;
+	TArray<FCustomizableObjectAnimClassParameterValue> OldAnimClassParameters = AnimClassParameters;
 	TArray<FCustomizableObjectMaterialParameterValue> OldMaterialParameters = MaterialParameters;
 	TArray<FCustomizableObjectExternalTypeParameterValue> OldExternalTypeParameters = ExternalTypeParameters;
 	TArray<FCustomizableObjectVectorParameterValue> OldVectorParameters = VectorParameters;
@@ -993,6 +1074,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	FloatParameters.Reset();
 	TextureParameters.Reset();
 	SkeletalMeshParameters.Reset();
+	AnimClassParameters.Reset();
 	MaterialParameters.Reset();
 	ExternalTypeParameters.Reset();
 	VectorParameters.Reset();
@@ -1452,7 +1534,64 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			SkeletalMeshParameters.Add(Param);
 			break;
 		}
- 
+
+		case UE::Mutable::Private::EParameterType::AnimClass:
+		{
+			FCustomizableObjectAnimClassParameterValue Param;
+			Param.ParameterName = Name;
+			Param.Id = Uid;
+
+			auto FindByNameAndUid = [&](const FCustomizableObjectAnimClassParameterValue& P)
+				{
+					return P.ParameterName == Name || (Uid.IsValid() && P.Id == Uid);
+				};
+
+			if (FCustomizableObjectAnimClassParameterValue* Result = OldAnimClassParameters.FindByPredicate(FindByNameAndUid))
+			{
+				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				{
+					Param.ParameterRangeValues = Result->ParameterRangeValues;
+				}
+				else
+				{
+					Param.ParameterValue = Result->ParameterValue;
+				}
+			}
+			else // Not found in Instance Parameters. Use Mutable Parameters.
+			{
+				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				{
+					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
+
+					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
+					{
+						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
+						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
+
+						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
+						{
+							const int32 PreviousNum = Param.ParameterRangeValues.Num();
+							Param.ParameterRangeValues.AddDefaulted(RangeIndex + 1 - Param.ParameterRangeValues.Num());
+
+							for (int32 Index = PreviousNum; Index < Param.ParameterRangeValues.Num(); ++Index)
+							{
+								Param.ParameterRangeValues[Index] = nullptr;
+							}
+						}
+
+						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetAnimClassValue(ParamIndex, RangeValueIdxPtr.Get());
+					}
+				}
+				else
+				{
+					Param.ParameterValue = MutableParameters->GetAnimClassValue(ParamIndex);
+				}
+			}
+
+			AnimClassParameters.Add(Param);
+			break;
+		}
+
 		case UE::Mutable::Private::EParameterType::Material:
 		{
 			FCustomizableObjectMaterialParameterValue Param;
@@ -1963,6 +2102,83 @@ void FCustomizableObjectInstanceDescriptor::SetSkeletalMeshParameterSelectedOpti
  
 		check(SkeletalMeshParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex));
 		SkeletalMeshParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex] = SkeletalMeshValue;
+	}
+}
+
+
+TSubclassOf<UAnimInstance> FCustomizableObjectInstanceDescriptor::GetAnimClassParameterSelectedOption(const FString& AnimClassParamName, int32 RangeIndex) const
+{
+	if (!CustomizableObject)
+	{
+		CustomizableObjectNullErrorMessage();
+		return nullptr;
+	}
+
+	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(AnimClassParamName);
+	const int32 ParameterIndexInInstance = FindTypedParameterIndex(AnimClassParamName, EMutableParameterType::AnimClass);
+
+	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
+	{
+		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant).
+		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
+		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
+		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
+		{
+			return AnimClassParameters[ParameterIndexInInstance].ParameterValue;
+		}
+		else
+		{
+			if (AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex))
+			{
+				return AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex];
+			}
+		}
+	}
+
+	LogParameterNotFoundWarning(AnimClassParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
+
+	return nullptr;
+}
+
+
+void FCustomizableObjectInstanceDescriptor::SetAnimClassParameterSelectedOption(const FString& AnimClassParamName, TSubclassOf<UAnimInstance> AnimClassValue, int32 RangeIndex)
+{
+	if (!CustomizableObject)
+	{
+		CustomizableObjectNullErrorMessage();
+		return;
+	}
+
+	RETURN_ON_UNCOMPILED_CO(CustomizableObject, TEXT("Error: Cannot set Anim Class parameter "));
+
+	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(AnimClassParamName);
+	const int32 ParameterIndexInInstance = FindTypedParameterIndex(AnimClassParamName, EMutableParameterType::AnimClass);
+
+	if (ParameterIndexInObject < 0 || ParameterIndexInInstance < 0)
+	{
+		// Early out since we could not find the parameter to set.
+		LogParameterNotFoundWarning(AnimClassParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
+		return;
+	}
+
+	// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant).
+	// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
+	bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
+	if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
+	{
+		AnimClassParameters[ParameterIndexInInstance].ParameterValue = AnimClassValue;
+	}
+	else
+	{
+		if (!AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex))
+		{
+			const int32 InsertionIndex = AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues.Num();
+			const int32 NumInsertedElements = RangeIndex + 1 - AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues.Num();
+			AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues.InsertDefaulted(InsertionIndex, NumInsertedElements);
+		}
+
+		check(AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex));
+		AnimClassParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex] = AnimClassValue;
 	}
 }
 
@@ -2923,6 +3139,19 @@ void FCustomizableObjectInstanceDescriptor::SetDefaultValue(int32 ParamIndex)
 			FCustomizableObjectSkeletalMeshParameterValue& SkeletalMeshParameter = SkeletalMeshParameters[TypedIndex];
 			SkeletalMeshParameter.ParameterValue = DefaultValue;
 			SkeletalMeshParameter.ParameterRangeValues.Empty();
+		}
+		break;
+	}
+
+	case EMutableParameterType::AnimClass:
+	{
+		TSubclassOf<UAnimInstance> DefaultValue = CustomizableObject->GetAnimClassParameterDefaultValue(ParamName);
+
+		if (ensure(AnimClassParameters.IsValidIndex(TypedIndex)))
+		{
+			FCustomizableObjectAnimClassParameterValue& AnimClassParameter = AnimClassParameters[TypedIndex];
+			AnimClassParameter.ParameterValue = DefaultValue;
+			AnimClassParameter.ParameterRangeValues.Empty();
 		}
 		break;
 	}

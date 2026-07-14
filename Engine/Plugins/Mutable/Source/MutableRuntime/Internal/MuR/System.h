@@ -70,6 +70,7 @@ namespace UE::Mutable::Private
 	class FModelReader;
 	class FParameters;
     class FMesh;
+	class FAnimClass;
 	class FExtensionDataStreamer;
 	struct FLiveInstance;
 
@@ -188,6 +189,7 @@ namespace UE::Mutable::Private
 		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
 		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
 		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
+		TSharedPtr<FAnimClassIdRegistry> AnimClassIdRegistry;
 		
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
 		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
@@ -284,7 +286,15 @@ namespace UE::Mutable::Private
 	struct FGetSkeletalMeshResult
 	{
 		TManagedPtr<const FSkeletalMesh> MutableSkeletalMesh;
-		
+
+		bool bWasOperationSuccessful = true;
+	};
+
+
+	struct FGetAnimClassResult
+	{
+		TManagedPtr<const FAnimClass> MutableAnimClass;
+
 		bool bWasOperationSuccessful = true;
 	};
 		
@@ -362,6 +372,8 @@ namespace UE::Mutable::Private
 
 		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, uint16 ExecutionOptions);
 
+		UE_API UE::Tasks::TTask<FGetAnimClassResult> GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId);
+
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
 		UE_API FExtendedImageDesc GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
@@ -390,7 +402,9 @@ namespace UE::Mutable::Private
 		UE_API static FMaterialId GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
 		UE_API static FSkeletalMeshId GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
-		
+
+		UE_API static FAnimClassId GetAnimClassId(const TSharedPtr<FAnimClassIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+
         // Prevent copy, move and assignment.
         FSystem( const FSystem& ) = delete;
 		FSystem& operator=( const FSystem& ) = delete;

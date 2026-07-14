@@ -38,6 +38,7 @@
 #include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeAnimClassParameter.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
@@ -677,6 +678,9 @@ struct FMutableGraphGenerationContext
 
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;
+
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter>> GeneratedAnimClassParameters;
 	
 	struct FGeneratedCompositeDataTablesData
 	{
@@ -919,6 +923,7 @@ struct FMutableGraphGenerationContext
 	// TODO GMT Get Default Values from Core. We only need compiled ones
 	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;
 	TMap<FString, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
+	TMap<FString, TSubclassOf<UAnimInstance>> AnimClassParameterDefaultValues;
 	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
 

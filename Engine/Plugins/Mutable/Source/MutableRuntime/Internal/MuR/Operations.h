@@ -472,6 +472,9 @@ namespace UE::Mutable::Private
 		/** Add override material to an instance */
 		IN_ADDOVERRIDEMATERIAL,
 
+		/** Add an Anim Class to an instance. */
+		IN_ADDANIMCLASS,
+
         //-----------------------------------------------------------------------------------------
         // Layout operations
         //-----------------------------------------------------------------------------------------
@@ -582,15 +585,34 @@ namespace UE::Mutable::Private
     	IS_CONDITIONAL,
     	
     	IS_SWITCH,
-    
-        IS_RANGE_END,
+
+        //-----------------------------------------------------------------------------------------
+        // Anim Class operations
+        //-----------------------------------------------------------------------------------------
+
+        /** User parameter (passthrough anim class) */
+        AC_PARAMETER,
+
+        IS_RANGE_END   = AC_PARAMETER,
+        AC_RANGE_BEGIN = IS_RANGE_END,
+
+        /** Link an added Anim Class onto a base Anim Class by tag (UAnimInstance::LinkAnimGraphByTag). */
+        AC_LINK,
+
+        /** Select between two Anim Classes based on a boolean condition. */
+        AC_CONDITIONAL,
+
+        /** Select an Anim Class from a set of options based on an int parameter. */
+        AC_SWITCH,
+
+        AC_RANGE_END,
 
         //-----------------------------------------------------------------------------------------
         // Utility values
         //-----------------------------------------------------------------------------------------
 
         /** */
-        COUNT = IS_RANGE_END, 
+        COUNT = AC_RANGE_END,
     };
 
 	inline uint32 GetTypeHash(const EOpType& OpType)
@@ -618,6 +640,7 @@ namespace UE::Mutable::Private
 		InstancedStruct,
 		SkeletalMesh,
 		LOD,
+		AnimClass,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,
@@ -676,11 +699,14 @@ namespace UE::Mutable::Private
         uint8 OpSk = static_cast<uint8>(((OpType >= EOpType::SK_RANGE_BEGIN) & (OpType < EOpType::SK_RANGE_END)) 
                 ? EDataType::SkeletalMesh : EDataType::None);
     	
-    	uint8 OpLd = static_cast<uint8>(((OpType >= EOpType::LD_RANGE_BEGIN) & (OpType < EOpType::LD_RANGE_END)) 
+    	uint8 OpLd = static_cast<uint8>(((OpType >= EOpType::LD_RANGE_BEGIN) & (OpType < EOpType::LD_RANGE_END))
 			? EDataType::LOD : EDataType::None);
-    	
+
+    	uint8 OpAc = static_cast<uint8>(((OpType >= EOpType::AC_RANGE_BEGIN) & (OpType < EOpType::AC_RANGE_END))
+			? EDataType::AnimClass : EDataType::None);
+
         return static_cast<EDataType>(
-                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd);
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc);
     }
 
 	enum class EMeshBindShapeFlags : uint32
@@ -1512,6 +1538,13 @@ namespace UE::Mutable::Private
 			ADDRESS NewMaterial;
 		};
 
+		struct FAnimClassLinkArgs
+		{
+			CONSTANT_NAME Tag;
+			ADDRESS BaseAnimClass;
+			ADDRESS AddedAnimClass;
+		};
+
 		struct FSkeletalMeshClipMeshWithMeshArgs
 		{
 			ADDRESS Source;
@@ -1717,6 +1750,7 @@ namespace UE::Mutable::Private
 		case EDataType::ExtensionData: return EOpType::ED_SWITCH;
 		case EDataType::InstancedStruct: return EOpType::IS_SWITCH;
 		case EDataType::SkeletalMesh: return EOpType::SK_SWITCH;
+		case EDataType::AnimClass: return EOpType::AC_SWITCH;
 		case EDataType::LOD: return EOpType::LD_SWITCH;
 		case EDataType::Material: return EOpType::MI_SWITCH;
 
@@ -1741,6 +1775,7 @@ namespace UE::Mutable::Private
 		case EDataType::ExtensionData: return EOpType::ED_CONDITIONAL;
 		case EDataType::InstancedStruct: return EOpType::IS_CONDITIONAL;
 		case EDataType::SkeletalMesh: return EOpType::SK_CONDITIONAL;
+		case EDataType::AnimClass: return EOpType::AC_CONDITIONAL;
 		case EDataType::LOD: return EOpType::LD_CONDITIONAL;
 		case EDataType::Material: return EOpType::MI_CONDITIONAL;
 

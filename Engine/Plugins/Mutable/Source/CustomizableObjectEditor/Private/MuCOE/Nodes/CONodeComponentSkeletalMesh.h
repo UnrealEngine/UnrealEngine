@@ -60,6 +60,7 @@ public:
 	
 	// UEdGraphNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 
 	//UCustomizableObjectNode interface
@@ -104,6 +105,9 @@ public:
 	
 	UPROPERTY()
 	FEdGraphPinReference SkeletalMeshPin;
+
+	UPROPERTY()
+	FEdGraphPinReference AnimClassPin;
 
 	UPROPERTY()
 	FEdGraphPinReference OverlayMaterialPin;

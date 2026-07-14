@@ -39,6 +39,11 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 		Hash = HashCombine(Hash, GetTypeHash(Value));
 	}
 
+	for (const FCustomizableObjectAnimClassParameterValue& Value : Descriptor.AnimClassParameters)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Value));
+	}
+
 	for (const FCustomizableObjectVectorParameterValue& Value : Descriptor.VectorParameters)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Value));

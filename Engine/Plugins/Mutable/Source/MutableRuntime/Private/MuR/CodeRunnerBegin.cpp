@@ -275,8 +275,9 @@ namespace UE::Mutable::Private
 				case EDataType::Mesh:		
 				case EDataType::Image:		
 				case EDataType::Layout:		
-				case EDataType::InstancedStruct:		
-				case EDataType::SkeletalMesh:		
+				case EDataType::InstancedStruct:
+				case EDataType::SkeletalMesh:
+				case EDataType::AnimClass:
 				case EDataType::Instance:
 				case EDataType::String:
 				case EDataType::Material:
@@ -304,6 +305,7 @@ namespace UE::Mutable::Private
 			case EOpType::MA_PARAMETER:
 			case EOpType::PR_PARAMETER:
 			case EOpType::SK_PARAMETER:
+			case EOpType::AC_PARAMETER:
 			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
@@ -327,6 +329,7 @@ namespace UE::Mutable::Private
 			case EOpType::MI_CONDITIONAL:
 			case EOpType::NU_CONDITIONAL:
 			case EOpType::SK_CONDITIONAL:
+			case EOpType::AC_CONDITIONAL:
 			case EOpType::IS_CONDITIONAL:
 				{
 					FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
@@ -381,6 +384,7 @@ namespace UE::Mutable::Private
 								case EDataType::Instance:
 								case EDataType::Material:
 								case EDataType::SkeletalMesh:
+								case EDataType::AnimClass:
 									StoreNone(Item);
 									break;
 
@@ -417,6 +421,7 @@ namespace UE::Mutable::Private
 			case EOpType::MI_SWITCH:
 			case EOpType::IS_SWITCH:
 			case EOpType::SK_SWITCH:
+			case EOpType::AC_SWITCH:
 			case EOpType::LD_SWITCH:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
@@ -466,14 +471,15 @@ namespace UE::Mutable::Private
 									case EDataType::Mesh:			
 									case EDataType::Image:			
 									case EDataType::Layout:			
-									case EDataType::InstancedStruct:			
+									case EDataType::InstancedStruct:
 									case EDataType::Instance:
 									case EDataType::String:
 									case EDataType::Material:
 									case EDataType::SkeletalMesh:
+									case EDataType::AnimClass:
 										StoreNone(Item);
 										break;
-								
+
 									default:
 										unimplemented()
 									}
@@ -803,6 +809,18 @@ namespace UE::Mutable::Private
 				break;
 			}
 
+			case EOpType::AC_LINK:
+			{
+				check(!Item.bEvaluate);
+
+				FOperation::FAnimClassLinkArgs Args = Program.GetOpArgs<FOperation::FAnimClassLinkArgs>(Item.At);
+				PushOp(FScheduledOpInline(Args.BaseAnimClass, Item));
+				PushOp(FScheduledOpInline(Args.AddedAnimClass, Item));
+
+				StoreNone(Item);
+				break;
+			}
+
 			case EOpType::SK_CLIPMESHWITHMESH:
 				{
 					check(!Item.bEvaluate);
@@ -865,6 +883,7 @@ namespace UE::Mutable::Private
 				}
 				
 			case EOpType::IN_ADDSKELETALMESH:
+			case EOpType::IN_ADDANIMCLASS:
 				{
 					check(Item.bEvaluate);
 
@@ -875,7 +894,7 @@ namespace UE::Mutable::Private
 						{
 							PushOp(FScheduledOpInline(Args.instance, Item));
 							PushOp(FScheduledOpInline(Args.value, Item, false));
-							
+
 							break;
 						}
 

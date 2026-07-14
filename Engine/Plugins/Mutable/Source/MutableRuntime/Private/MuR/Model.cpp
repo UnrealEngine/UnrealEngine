@@ -850,7 +850,11 @@ namespace UE::Mutable::Private
                         case EParameterType::SkeletalMesh:
                         	pRes->SetSkeletalMeshValue(thisP, OldParameters->GetSkeletalMeshValue(p));
                         	break;
-                        	
+
+                        case EParameterType::AnimClass:
+                        	pRes->SetAnimClassValue(thisP, OldParameters->GetAnimClassValue(p));
+                        	break;
+
 	        			case EParameterType::Material:
 	        				pRes->SetMaterialValue(thisP, OldParameters->GetMaterialValue(p));
 	        				break;

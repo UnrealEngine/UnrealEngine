@@ -130,6 +130,11 @@
 #include "MuT/NodeSkeletalMeshObject.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeAnimClass.h"
+#include "MuT/NodeAnimClassParameter.h"
+#include "MuT/NodeAnimClassLink.h"
+#include "MuT/NodeAnimClassSwitch.h"
+#include "MuT/NodeAnimClassVariation.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
@@ -198,6 +203,12 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshObjectConvert::StaticType = FNodeType(Node::EType::SkeletalMeshObjectConvert, NodeSkeletalMeshObject::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectParameter::StaticType = FNodeType(Node::EType::SkeletalMeshObjectParameter, NodeSkeletalMeshObject::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectSwitch::StaticType = FNodeType(Node::EType::SkeletalMeshObjectSwitch, NodeSkeletalMeshObject::GetStaticType());
+
+	FNodeType NodeAnimClass::StaticType = FNodeType(Node::EType::AnimClass, Node::GetStaticType());
+	FNodeType NodeAnimClassParameter::StaticType = FNodeType(Node::EType::AnimClassParameter, NodeAnimClass::GetStaticType());
+	FNodeType NodeAnimClassLink::StaticType = FNodeType(Node::EType::AnimClassLink, NodeAnimClass::GetStaticType());
+	FNodeType NodeAnimClassSwitch::StaticType = FNodeType(Node::EType::AnimClassSwitch, NodeAnimClass::GetStaticType());
+	FNodeType NodeAnimClassVariation::StaticType = FNodeType(Node::EType::AnimClassVariation, NodeAnimClass::GetStaticType());
 
 	FNodeType NodeExtensionData::StaticType = FNodeType(Node::EType::ExtensionData, Node::GetStaticType());
 	FNodeType NodeExtensionDataConstant::StaticType = FNodeType(Node::EType::ExtensionDataConstant, NodeExtensionData::GetStaticType());

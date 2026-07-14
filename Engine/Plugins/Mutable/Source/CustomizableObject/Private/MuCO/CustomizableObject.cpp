@@ -1321,7 +1321,13 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 				Data.Type = EMutableParameterType::SkeletalMesh;
 				break;
 			}
-			
+
+			case UE::Mutable::Private::EParameterType::AnimClass:
+			{
+				Data.Type = EMutableParameterType::AnimClass;
+				break;
+			}
+
 			case UE::Mutable::Private::EParameterType::Material:
 			{
 				Data.Type = EMutableParameterType::Material;
@@ -1704,6 +1710,13 @@ UMaterialInterface* UCustomizableObject::GetMaterialParameterDefaultValue(const 
 USkeletalMesh* UCustomizableObject::GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const
 {
 	const TObjectPtr<USkeletalMesh>* Result = GetPrivate()->GetModelResources()->SkeletalMeshParameterDefaultValues.Find(ParameterName);
+	return Result ? *Result : nullptr;
+}
+
+
+TSubclassOf<UAnimInstance> UCustomizableObject::GetAnimClassParameterDefaultValue(const FString& ParameterName) const
+{
+	const TSubclassOf<UAnimInstance>* Result = GetPrivate()->GetModelResources()->AnimClassParameterDefaultValues.Find(ParameterName);
 	return Result ? *Result : nullptr;
 }
 
@@ -2103,7 +2116,11 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 			case UE::Mutable::Private::EParameterType::SkeletalMesh:
 				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSkeletalMeshType>(TStrongObjectPtr<USkeletalMesh>(LocalModelResources->SkeletalMeshParameterDefaultValues[Parameter.Name]));
 				break;
-				
+
+			case UE::Mutable::Private::EParameterType::AnimClass:
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamAnimClassType>(TStrongObjectPtr<UClass>(LocalModelResources->AnimClassParameterDefaultValues[Parameter.Name].Get()));
+				break;
+
 			case UE::Mutable::Private::EParameterType::Material:
 				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamMaterialType>(TStrongObjectPtr<UMaterialInterface>(LocalModelResources->MaterialParameterDefaultValues[Parameter.Name]));
 				break;

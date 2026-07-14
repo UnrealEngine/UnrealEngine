@@ -1,0 +1,251 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CodeGenerator.h"
+
+#include "MuT/ASTOpParameter.h"
+#include "MuT/ASTOpAnimClassLink.h"
+#include "MuT/ASTOpSwitch.h"
+#include "MuT/ASTOpConditional.h"
+#include "MuT/NodeAnimClass.h"
+#include "MuT/NodeAnimClassParameter.h"
+#include "MuT/NodeAnimClassLink.h"
+#include "MuT/NodeAnimClassSwitch.h"
+#include "MuT/NodeAnimClassVariation.h"
+
+
+namespace UE::Mutable::Private
+{
+	void CodeGenerator::GenerateAnimClass(FAnimClassGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeAnimClass>& Node)
+	{
+		if (!Node)
+		{
+			Result = FAnimClassGenerationResult();
+			return;
+		}
+
+		// See if it was already generated
+		FGeneratedCacheKey Key;
+		Key.Node = Node;
+		Key.Options = Options;
+		{
+			UE::TUniqueLock Lock(GeneratedAnimClasses.Mutex);
+			FGeneratedAnimClassesMap::ValueType* Found = GeneratedAnimClasses.Map.Find(Key);
+			if (Found)
+			{
+				Result = *Found;
+				return;
+			}
+		}
+
+		// Generate for each different type of node
+		switch (Node->GetType()->Type)
+		{
+		case Node::EType::AnimClassParameter:
+			GenerateAnimClass_Parameter(Result, Options, static_cast<const NodeAnimClassParameter*>(Node.get()));
+			break;
+
+		case Node::EType::AnimClassLink:
+			GenerateAnimClass_Link(Result, Options, static_cast<const NodeAnimClassLink*>(Node.get()));
+			break;
+
+		case Node::EType::AnimClassSwitch:
+			GenerateAnimClass_Switch(Result, Options, static_cast<const NodeAnimClassSwitch*>(Node.get()));
+			break;
+
+		case Node::EType::AnimClassVariation:
+			GenerateAnimClass_Variation(Result, Options, static_cast<const NodeAnimClassVariation*>(Node.get()));
+			break;
+
+		default:
+			unimplemented();
+		}
+
+		// Cache the result
+		{
+			UE::TUniqueLock Lock(GeneratedAnimClasses.Mutex);
+			GeneratedAnimClasses.Map.Add(Key, Result);
+		}
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_Parameter(FAnimClassGenerationResult& Result, const FGenericGenerationOptions& Options, const NodeAnimClassParameter* Node)
+	{
+		Ptr<ASTOpParameter> Op;
+
+		Ptr<ASTOpParameter>* Found = nullptr;
+		{
+			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
+			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Node);
+			if (!Found)
+			{
+				Op = new ASTOpParameter();
+				Op->Type = EOpType::AC_PARAMETER;
+
+				Op->Parameter.Name = Node->Name;
+				bool bParseOk = FGuid::Parse(Node->UID, Op->Parameter.UID);
+				check(bParseOk);
+				Op->Parameter.Type = EParameterType::AnimClass;
+				Op->Parameter.DefaultValue.Set<FParamAnimClassType>(nullptr);
+
+				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, Op);
+			}
+			else
+			{
+				Op = *Found;
+			}
+		}
+
+		if (!Found)
+		{
+			// Generate the code for the ranges
+			for (int32 RangeIndex = 0; RangeIndex < Node->Ranges.Num(); ++RangeIndex)
+			{
+				FRangeGenerationResult rangeResult;
+				GenerateRange(rangeResult, Options, Node->Ranges[RangeIndex]);
+				Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+			}
+		}
+
+		Result.AnimClassOp = Op;
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_Link(FAnimClassGenerationResult& Result, const FGenericGenerationOptions& Options, const NodeAnimClassLink* Node)
+	{
+		// Start from the base Anim Class.
+		GenerateAnimClass(Result, Options, Node->Base);
+
+		// Expand the (tag -> added) map into a chain of AC_LINK ops, each linking one more entry onto
+		// the running result.
+		for (const TPair<FName, Ptr<NodeAnimClass>>& Link : Node->LinkedAnimClasses)
+		{
+			Ptr<ASTOpAnimClassLink> Op = new ASTOpAnimClassLink();
+			Op->Tag = Link.Key;
+			Op->BaseAnimClass = Result.AnimClassOp;
+
+			FAnimClassGenerationResult AddedResult;
+			GenerateAnimClass(AddedResult, Options, Link.Value);
+			Op->AddedAnimClass = AddedResult.AnimClassOp;
+
+			Result.AnimClassOp = Op;
+		}
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_Switch(FAnimClassGenerationResult& OutResult, const FGenericGenerationOptions& Options, const NodeAnimClassSwitch* Node)
+	{
+		if (Node->Options.Num() == 0)
+		{
+			OutResult.AnimClassOp = nullptr;
+			return;
+		}
+
+		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+		SwitchOp->Type = EOpType::AC_SWITCH;
+
+		// Variable value
+		if (Node->Parameter)
+		{
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, Node->Parameter.get());
+			SwitchOp->Variable = ParamResult.op;
+		}
+		else
+		{
+			// This argument is required
+			SwitchOp->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext());
+		}
+
+		// Options
+		for (int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+		{
+			Ptr<ASTOp> Branch = nullptr;
+
+			if (Node->Options[OptionIndex])
+			{
+				FAnimClassGenerationResult BaseResult;
+				GenerateAnimClass(BaseResult, Options, Node->Options[OptionIndex]);
+				Branch = BaseResult.AnimClassOp;
+			}
+
+			SwitchOp->Cases.Emplace(OptionIndex, SwitchOp, Branch);
+		}
+
+		OutResult.AnimClassOp = SwitchOp;
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_Variation(FAnimClassGenerationResult& OutResult, const FGenericGenerationOptions& Options, const NodeAnimClassVariation* Node)
+	{
+		// Default case
+		FAnimClassGenerationResult DefaultResult;
+		if (Node->DefaultAnimClass)
+		{
+			GenerateAnimClass(DefaultResult, Options, Node->DefaultAnimClass);
+		}
+
+		// Process variations in reverse order, since conditionals are built bottom-up.
+		TArray<FAnimClassGenerationResult> ReverseVariations;
+		TArray<int32> ReverseVariationsIndices;
+		ReverseVariations.Reserve(Node->Variations.Num());
+		ReverseVariationsIndices.Reserve(Node->Variations.Num());
+
+		for (int32 VariationIndex = Node->Variations.Num() - 1; VariationIndex >= 0; --VariationIndex)
+		{
+			int32 TagIndex = -1;
+			const FString& Tag = Node->Variations[VariationIndex].Tag;
+			for (int32 i = 0; i < FirstPass.Tags.Num(); ++i)
+			{
+				if (FirstPass.Tags[i].Tag == Tag)
+				{
+					TagIndex = i;
+				}
+			}
+
+			if (TagIndex < 0)
+			{
+				ErrorLog->Add(
+					FString::Printf(TEXT("Unknown tag found in anim class variation [%s]."), *Tag),
+					ELMT_WARNING,
+					Node->GetMessageContext(),
+					ELMSB_UNKNOWN_TAG
+				);
+				continue;
+			}
+
+			FAnimClassGenerationResult VariationResult;
+			if (const Ptr<NodeAnimClass> VariationAnimClass = Node->Variations[VariationIndex].AnimClass)
+			{
+				GenerateAnimClass(VariationResult, Options, VariationAnimClass);
+			}
+
+			ReverseVariations.Add(VariationResult);
+			ReverseVariationsIndices.Add(TagIndex);
+		}
+
+		Ptr<ASTOp> CurrentOp;
+
+		// Default case
+		if (Node->DefaultAnimClass)
+		{
+			CurrentOp = DefaultResult.AnimClassOp;
+		}
+
+		// Variations
+		for (int32 ReverseVariationIndex = 0; ReverseVariationIndex < ReverseVariations.Num(); ++ReverseVariationIndex)
+		{
+			const int32 TagIndex = ReverseVariationsIndices[ReverseVariationIndex];
+			const FAnimClassGenerationResult& VariationResult = ReverseVariations[ReverseVariationIndex];
+
+			Ptr<ASTOpConditional> Conditional = new ASTOpConditional;
+			Conditional->type = EOpType::AC_CONDITIONAL;
+			Conditional->no = CurrentOp;
+			Conditional->yes = VariationResult.AnimClassOp;
+			Conditional->condition = FirstPass.Tags[TagIndex].GenericCondition;
+
+			CurrentOp = Conditional;
+		}
+
+		OutResult.AnimClassOp = CurrentOp;
+	}
+}

@@ -1679,6 +1679,9 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		Context->MeshChangedPerInstanceComponent[ComponentIndex] = Component->SkeletalMeshId != ComponentData.LastSkeletalMeshId;
 		ComponentData.LastSkeletalMeshId = Component->SkeletalMeshId;
 
+		// Store the Anim Class so it can be applied later in UpdateSkeletalMesh (where InstanceUpdateData may be empty).
+		ComponentData.AnimClass = Component->AnimClass;
+
 		if (Component->SkeletalMesh->PassthroughObject)
 		{
 			if (USkeletalMesh* SkeletalMesh = Component->SkeletalMesh->PassthroughObject.Get())
@@ -2054,6 +2057,18 @@ void UCustomizableObjectInstance::SetSkeletalMeshParameterSelectedOption(const F
 }
 
 
+TSubclassOf<UAnimInstance> UCustomizableObjectInstance::GetAnimClassParameterSelectedOption(const FString& AnimClassParamName, int32 RangeIndex)
+{
+	return Descriptor.GetAnimClassParameterSelectedOption(AnimClassParamName, RangeIndex);
+}
+
+
+void UCustomizableObjectInstance::SetAnimClassParameterSelectedOption(const FString& AnimClassParamName, TSubclassOf<UAnimInstance> AnimClassValue, int32 RangeIndex)
+{
+	Descriptor.SetAnimClassParameterSelectedOption(AnimClassParamName, AnimClassValue, RangeIndex);
+}
+
+
 UMaterialInterface* UCustomizableObjectInstance::GetMaterialParameterSelectedOption(const FString& MaterialParamName, int32 RangeIndex)
 {
 	return Descriptor.GetMaterialParameterSelectedOption(MaterialParamName, RangeIndex);
@@ -2263,6 +2278,12 @@ bool UCustomizableObjectInstance::ContainsTextureParameter(const FString& Parame
 bool UCustomizableObjectInstance::ContainsSkeletalMeshParameter(const FString& ParameterName) const
 {
 	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::SkeletalMesh) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsAnimClassParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::AnimClass) != INDEX_NONE;
 }
 
 

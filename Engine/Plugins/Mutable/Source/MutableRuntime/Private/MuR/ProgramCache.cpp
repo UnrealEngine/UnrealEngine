@@ -1053,6 +1053,7 @@ namespace ProgramCacheInternals
 		static inline const TManagedPtr<const FMaterial> NullMaterial = MakeManagedNull<const FMaterial>();
 		static inline const TManagedPtr<const FLOD> NullSkeletalMeshLOD = MakeManagedNull<const FLOD>();
 		static inline const TManagedPtr<const FSkeletalMesh> NullSkeletalMesh = MakeManagedNull<const FSkeletalMesh>();
+		static inline const TManagedPtr<const FAnimClass> NullAnimClass = MakeManagedNull<const FAnimClass>();
 
 		static inline const TManagedPtr<const FImage> NullImage = MakeManagedNull<const FImage>();
 		static inline const TManagedPtr<const FMesh> NullMesh = MakeManagedNull<const FMesh>();
@@ -1069,6 +1070,7 @@ namespace ProgramCacheInternals
 		TOpCacheData<TManagedPtr<const FMaterial>> MaterialCache;
 		TOpCacheData<TManagedPtr<const FLOD>> LODCache;
 		TOpCacheData<TManagedPtr<const FSkeletalMesh>> SkeletalMeshCache;
+		TOpCacheData<TManagedPtr<const FAnimClass>> AnimClassCache;
 
 		TOpCacheData<TManagedPtr<const FLayout>> LayoutCache;
 		TOpCacheData<TManagedPtr<const FImage>> ImageCache;
@@ -1138,6 +1140,10 @@ namespace ProgramCacheInternals
 			case EDataType::SkeletalMesh:
 			{
 				return FTypeErasedOpCacheDataRef(Internals->SkeletalMeshCache);
+			}
+			case EDataType::AnimClass:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->AnimClassCache);
 			}
 			case EDataType::Layout:
 			{
@@ -1367,6 +1373,14 @@ namespace ProgramCacheInternals
 		check(bSuccess);
 	}
 
+	void FProgramCache::StoreAnimClass(FCacheAddress Address, const TManagedPtr<const FAnimClass>& Value)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::AnimClass);
+
+		bool bSuccess = GetInternals()->AnimClassCache.SetValue(Address, Value.IsSet() ? Value : ProgramCacheInternals::FProgramCacheInternals::NullAnimClass);
+		check(bSuccess);
+	}
+
 	void FProgramCache::StoreLayout(FCacheAddress Address, const TManagedPtr<const FLayout>& Value)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Layout);
@@ -1556,6 +1570,16 @@ namespace ProgramCacheInternals
 		return Value;
 	}
 
+	TManagedPtr<const FAnimClass> FProgramCache::LoadAnimClass(FCacheAddress Address)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::AnimClass);
+
+		TManagedPtr<const FAnimClass> Value;
+		GetInternals()->AnimClassCache.MoveValueIfPossible(Address, Value);
+
+		return Value;
+	}
+
 	TManagedPtr<const FLayout> FProgramCache::LoadLayout(FCacheAddress Address)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Layout);
@@ -1629,6 +1653,7 @@ namespace ProgramCacheInternals
 		GetInternals()->MaterialCache.Clear(ClearFlags);
 		GetInternals()->LODCache.Clear(ClearFlags);
 		GetInternals()->SkeletalMeshCache.Clear(ClearFlags);
+		GetInternals()->AnimClassCache.Clear(ClearFlags);
 
 		GetInternals()->ImageCache.Clear(ClearFlags);
 		GetInternals()->MeshCache.Clear(ClearFlags);
@@ -1751,7 +1776,12 @@ namespace ProgramCacheInternals
 			TargetBytesToFree -= GetInternals()->SkeletalMeshCache.TryFreeWeakMemory(TargetBytesToFree);
 		}
 
-		return TargetBytesToFree - OriginalTarget; 
+		if (TargetBytesToFree > 0)
+		{
+			TargetBytesToFree -= GetInternals()->AnimClassCache.TryFreeWeakMemory(TargetBytesToFree);
+		}
+
+		return TargetBytesToFree - OriginalTarget;
 	}
 
 	SSIZE_T FProgramCache::CountBytes() const
@@ -1772,6 +1802,7 @@ namespace ProgramCacheInternals
 		Result += GetInternals()->InstancedStructCache.CountBytes();
 		Result += GetInternals()->MaterialCache.CountBytes();
 		Result += GetInternals()->SkeletalMeshCache.CountBytes();
+		Result += GetInternals()->AnimClassCache.CountBytes();
 
 		Result += GetInternals()->ImageCache.CountBytes();
 		Result += GetInternals()->MeshCache.CountBytes();
@@ -1800,6 +1831,7 @@ namespace ProgramCacheInternals
 		Result = Result && GetInternals()->InstancedStructCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->MaterialCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->SkeletalMeshCache.CheckHitCountsCleared();
+		Result = Result && GetInternals()->AnimClassCache.CheckHitCountsCleared();
 
 		Result = Result && GetInternals()->ImageCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->MeshCache.CheckHitCountsCleared();

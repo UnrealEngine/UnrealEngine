@@ -15,6 +15,7 @@
 #include "MuR/Material.h"
 #include "MuR/Mesh.h"
 #include "MuR/SkeletalMesh.h"
+#include "MuR/AnimClass.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Model.h"
 #include "MuR/MutableMath.h"
@@ -390,6 +391,7 @@ namespace UE::Mutable::Private
 			case EDataType::ExtensionData:	StoreExtensionData( cat, LoadExtensionData(rat) ); break;
 			case EDataType::Material:		StoreMaterial( cat, LoadMaterial(rat) ); break;
 			case EDataType::SkeletalMesh:	StoreSkeletalMesh( cat, LoadSkeletalMesh(rat) ); break;
+			case EDataType::AnimClass:		StoreAnimClass( cat, LoadAnimClass(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -449,6 +451,7 @@ namespace UE::Mutable::Private
 				case EDataType::Material:			StoreMaterial(Item, MakeManaged<FMaterial>()); break;
 				case EDataType::InstancedStruct:	StoreInstancedStruct(Item, MakeManaged<FInstancedStruct>()); break;
 				case EDataType::SkeletalMesh:		StoreSkeletalMesh(Item, MakeManaged<FSkeletalMesh>()); break;
+				case EDataType::AnimClass:			StoreAnimClass(Item, MakeManaged<FAnimClass>()); break;
 				default:
 					// Not implemented
 					check(false);
@@ -538,6 +541,7 @@ namespace UE::Mutable::Private
 			case EDataType::Material:			StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
 			case EDataType::InstancedStruct:	StoreInstancedStruct(ItemAddress, LoadInstancedStruct(ResultAddress)); break;
 			case EDataType::SkeletalMesh:		StoreSkeletalMesh(ItemAddress, LoadSkeletalMesh(ResultAddress)); break;
+			case EDataType::AnimClass:			StoreAnimClass(ItemAddress, LoadAnimClass(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -812,7 +816,56 @@ namespace UE::Mutable::Private
         					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, Model, Parameters, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
         				}
-						
+
+        				StoreInstance( Item, Instance);
+        				break;
+        			}
+
+        		default:
+        			unimplemented();
+        		}
+
+        		break;
+        	}
+
+		case EOpType::IN_ADDANIMCLASS:
+        	{
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDANIMCLASS);
+
+        		FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
+        		switch (Item.Stage)
+        		{
+        		case 0:
+        			{
+        				AddOp(FScheduledOp(Item.At, Item, 1),
+        					FScheduledOp(Args.instance, Item));
+        				break;
+        			}
+
+        		case 1:
+        			{
+        				TManagedPtr<const FInstance> InInstance;
+        				if (Args.instance)
+        				{
+        					InInstance = LoadInstance(FCacheAddress(Args.instance, Item));
+        				}
+
+        				TManagedPtr<FInstance> Instance;
+        				if (InInstance)
+        				{
+        					Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
+        				}
+        				else
+        				{
+        					Instance = MakeManaged<FInstance>();
+        				}
+
+        				if (Args.value)
+        				{
+        					FAnimClassId AnimClassId = FSystem::GetAnimClassId(LiveInstance->AnimClassIdRegistry, Model, Parameters, Args.value);
+        					Instance->SetAnimClassId(0, AnimClassId);
+        				}
+
         				StoreInstance( Item, Instance);
         				break;
         			}
@@ -7008,6 +7061,7 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
 		case EOpType::SK_CONDITIONAL:
+		case EOpType::AC_CONDITIONAL:
 		case EOpType::LD_CONDITIONAL:
 		case EOpType::IS_CONDITIONAL:
             RunCode_Conditional(Item);
@@ -7029,6 +7083,7 @@ namespace UE::Mutable::Private
 		case EOpType::MI_SWITCH:
 		case EOpType::IS_SWITCH:
 		case EOpType::SK_SWITCH:
+		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
             RunCode_Switch(Item);
             break;
@@ -7036,6 +7091,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_ADDOVERLAYMATERIAL:
         case EOpType::IN_ADDOVERRIDEMATERIAL:
     	case EOpType::IN_ADDSKELETALMESH:
+    	case EOpType::IN_ADDANIMCLASS:
             RunCode_InstanceAddResource(Item);
             break;
 
@@ -7258,8 +7314,63 @@ namespace UE::Mutable::Private
 
 				TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
 				Result->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(SkeletalMesh);
-        		
+
 				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+		case EOpType::AC_PARAMETER:
+			{
+				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+				UClass* AnimClass = Parameters.GetAnimClassValue(Args.variable, Index.Get());
+
+				TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+				Result->PassthroughObject = TPassthroughObjectPtr<UClass>(AnimClass);
+
+				StoreAnimClass(Item, Result);
+				break;
+			}
+
+		case EOpType::AC_LINK:
+			{
+				FOperation::FAnimClassLinkArgs Args = Program.GetOpArgs<FOperation::FAnimClassLinkArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.BaseAnimClass, Item),
+						FScheduledOp(Args.AddedAnimClass, Item));
+					break;
+				}
+
+				case 1:
+				{
+					// Base is required: without it the link produces nothing.
+					TManagedPtr<const FAnimClass> Base = LoadAnimClass(FCacheAddress(Args.BaseAnimClass, Item));
+					if (Base)
+					{
+						TManagedPtr<FAnimClass> Result = Base->Clone();
+
+						const FName Tag = Program.ConstantNames[Args.Tag];
+						TManagedPtr<const FAnimClass> Added = LoadAnimClass(FCacheAddress(Args.AddedAnimClass, Item));
+						Result->LinkedAnimClass.Add(Tag, Added);
+
+						StoreAnimClass(Item, Result);
+					}
+					else
+					{
+						StoreAnimClass(Item, nullptr);
+					}
+						
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
+
 				break;
 			}
 

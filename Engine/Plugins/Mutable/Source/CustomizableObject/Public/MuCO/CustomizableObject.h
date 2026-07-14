@@ -19,6 +19,7 @@ class ITargetPlatform;
 class UCustomizableObject;
 class UEdGraph;
 class USkeletalMesh;
+class UAnimInstance;
 class UCustomizableObjectPrivate;
 struct FFrame;
 struct FStreamableHandle;
@@ -366,7 +367,12 @@ public:
 	  * @param ParameterName The name of the Mesh parameter to get the default value of. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const;
-	
+
+	/** Get the default value of a parameter of type Anim Class.
+	  * @param ParameterName The name of the Anim Class parameter to get the default value of. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+	CUSTOMIZABLEOBJECT_API TSubclassOf<UAnimInstance> GetAnimClassParameterDefaultValue(const FString& ParameterName) const;
+
 	/** Get the default value of a parameter of type Material.
 	* @param ParameterName The name of the Material parameter to get the default value of. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)

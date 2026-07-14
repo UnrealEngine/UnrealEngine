@@ -3,6 +3,7 @@
 #include "MuT/CodeGenerator.h"
 
 #include "ASTOpAddOverlayMaterial.h"
+#include "ASTOpAddAnimClass.h"
 #include "ASTOpAddOverrideMaterial.h"
 #include "ASTOpAddSkeletalMesh.h"
 #include "ASTOpEntry.h"
@@ -597,6 +598,14 @@ namespace UE::Mutable::Private
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
 		GenerateSkeletalMeshObject(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMeshObject.get());
 
+		Ptr<ASTOp> AnimClassOp;
+		if (InNode->AnimClass)
+		{
+			FAnimClassGenerationResult AnimClassResult;
+			GenerateAnimClass(AnimClassResult, Options, InNode->AnimClass);
+			AnimClassOp = AnimClassResult.AnimClassOp;
+		}
+
 		Ptr<ASTOpAddSkeletalMesh> AddSkeletalMeshOp = new ASTOpAddSkeletalMesh();
 		AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
 
@@ -606,7 +615,7 @@ namespace UE::Mutable::Private
 		// There could be more concurrency here, but it doesn't look like it is relevant yet.
 		FComponentTask ComponentTask = LocalPipe.Launch(TEXT("MutableComponentNew"),
 			[
-				LastInstOp, InNode, Options,
+				LastInstOp, AnimClassOp, InNode, Options,
 				this
 			]
 			() mutable
@@ -654,6 +663,16 @@ namespace UE::Mutable::Private
 					AddOverlayMaterialOp->Material = MaterialResult.op;
 
 					LastInstOp = AddOverlayMaterialOp;
+				}
+
+				// Anim Class (applied to the component instance).
+				if (AnimClassOp)
+				{
+					Ptr<ASTOpAddAnimClass> AddAnimClassOp = new ASTOpAddAnimClass();
+					AddAnimClassOp->Instance = LastInstOp;
+					AddAnimClassOp->AnimClass = AnimClassOp;
+
+					LastInstOp = AddAnimClassOp;
 				}
 
 				Ptr<ASTOpComponentAdd> InstanceOp = new ASTOpComponentAdd();
