@@ -194,6 +194,7 @@ FUnsavedAssetsTracker::FUnsavedAssetsTracker()
 FUnsavedAssetsTracker::~FUnsavedAssetsTracker()
 {
 	FTSTicker::RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TedsFlushTickerHandle);
 
 	UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);
 	UPackage::PackageMarkedDirtyEvent.RemoveAll(this);
@@ -448,7 +449,7 @@ void FUnsavedAssetsTracker::StartTrackingDirtyPackage(const UPackage* Package)
 		AbsPackageFilePathname,
 		FSourceControlFileStatusMonitor::FOnSourceControlFileStatus::CreateSP(this, &FUnsavedAssetsTracker::OnSourceControlFileStatusUpdate));
 
-	UpdateTedsPackage(PackagePathname, true);
+	QueueTedsUpdate(PackagePathname, true);
 
 	FUnsavedAssetsTrackerModule::Get().OnUnsavedAssetAdded.Broadcast(AbsPackageFilePathname);
 
@@ -467,7 +468,7 @@ void FUnsavedAssetsTracker::StopTrackingDirtyPackage(const FString& PackagePathn
 		WarningPackagePathnames.Remove(PackagePathname);
 		UnsavedAbsFilePathames.Remove(AbsPackageFilePathname);
 
-		UpdateTedsPackage(PackagePathname, false);
+		QueueTedsUpdate(PackagePathname, false);
 
 		ISourceControlModule::Get().GetSourceControlFileStatusMonitor().StopMonitoringFile(reinterpret_cast<uintptr_t>(this), AbsPackageFilePathname);
 		FUnsavedAssetsTrackerModule::Get().OnUnsavedAssetRemoved.Broadcast(AbsPackageFilePathname);
@@ -581,6 +582,29 @@ void FUnsavedAssetsTracker::RemoveTedsPackage(const FString& PackagePathname)
 			}
 		}
 	}
+}
+
+void FUnsavedAssetsTracker::QueueTedsUpdate(const FString& PackagePathname, bool bIsDirty)
+{
+	PendingTedsUpdates.Add(PackagePathname, bIsDirty);
+
+	if (!TedsFlushTickerHandle.IsValid())
+	{
+		TedsFlushTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateSP(this, &FUnsavedAssetsTracker::FlushPendingTedsUpdates));
+	}
+}
+
+bool FUnsavedAssetsTracker::FlushPendingTedsUpdates(float DeltaTime)
+{
+	for (const TPair<FString, bool>& Update : PendingTedsUpdates)
+	{
+		UpdateTedsPackage(Update.Key, Update.Value);
+	}
+
+	PendingTedsUpdates.Empty();
+	TedsFlushTickerHandle.Reset();
+	return false;
 }
 
 void FUnsavedAssetsTracker::OnSourceControlFileStatusUpdate(const FString& AbsFilePathname, const ISourceControlState* State)

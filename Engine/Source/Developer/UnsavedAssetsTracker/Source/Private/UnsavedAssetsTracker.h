@@ -136,7 +136,13 @@ private:
 
 	/** Whether the specified package should be tracked. */
 	bool ShouldTrackDirtyPackage(const UPackage* Package);
-	
+
+	/** Queues a TEDS update to be flushed on next tick. */
+	void QueueTedsUpdate(const FString& PackagePathname, bool bIsDirty);
+
+	/** Flushes pending TEDS updates. Called by ticker. */
+	bool FlushPendingTedsUpdates(float DeltaTime);
+
 	/** Adds the Dirty tag to the Package and its contained object rows */
 	static void UpdateTedsPackage(const FString& PackagePathname, const bool bIsDirty);
 	
@@ -164,6 +170,12 @@ private:
 
 	/** Handle to unregister the tick delegate. */
 	FTSTicker::FDelegateHandle TickerHandle;
+
+	/** Handle to unregister the TEDS flush ticker. */
+	FTSTicker::FDelegateHandle TedsFlushTickerHandle;
+
+	/** Pending TEDS updates (package path -> is dirty). */
+	TMap<FString, bool> PendingTedsUpdates;
 
 	/** Whether toast notification should be shown when a warning is detected. */
 	bool bWarningNotificationEnabled = true;
