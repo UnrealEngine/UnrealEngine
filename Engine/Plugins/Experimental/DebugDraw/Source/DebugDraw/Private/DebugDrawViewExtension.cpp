@@ -2,6 +2,10 @@
 
 #include "DebugDrawViewExtension.h"
 
+// Macro comes from DebugDrawViewExtension.h. When off, nothing below compiles into the target - no render/shader
+// includes, no view extension, no shader types. (The shaders still cook: the cook commandlet runs WITH_EDITOR, where the macro is on.)
+#if UE_DEBUG_RENDERING_ENABLED
+
 #include "Algo/Sort.h"
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -1031,3 +1035,5 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	IssueLinePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 	IssueTextPass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 }
+
+#endif // UE_DEBUG_RENDERING_ENABLED

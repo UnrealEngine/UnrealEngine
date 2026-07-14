@@ -4,6 +4,12 @@
 
 #include "SceneViewExtension.h"
 #include "RenderGraphFwd.h"
+#include "VisualLogger/VisualLoggerDefines.h"
+
+// The view extension and its global shaders exist only to present the debug-draw pools.
+// When UE_DEBUG_RENDERING_ENABLED is off the pools are never allocated and nothing constructs this extension.
+// Guard it out to match the public API (DebugDraw.h) and the module lifecycle (DebugDrawModule.cpp).
+#if UE_DEBUG_RENDERING_ENABLED
 
 class FDebugDrawViewExtension : public FSceneViewExtensionBase
 {
@@ -63,3 +69,5 @@ private:
 	/** True if at least one entry of FrameAtlasPageTextures_RT is non-null; used as an early-exit sentinel for the text pass. */
 	bool bAnyAtlasPageValid_RT = false;
 };
+
+#endif // UE_DEBUG_RENDERING_ENABLED
