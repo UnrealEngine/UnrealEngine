@@ -10,10 +10,26 @@
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGGather.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
+#include "Graph/PCGGraphCompilerGPU.h"
+#include "Graph/PCGGraphTask.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
 #include "Misc/AutomationTest.h"
+
+// Grants the GPU compiler tests in this file access to FPCGGraphCompilerGPU's private helpers (friended in the header).
+struct FPCGGraphCompilerGPUTestAccessor
+{
+    static TArray<TSet<int32>> ComputeIslandDependencies(const TArray<FPCGGraphTask>& InCompiledTasks, const TArray<TSet<FPCGTaskId>>& InIslands)
+    {
+        return FPCGGraphCompilerGPU::ComputeIslandDependencies(InCompiledTasks, InIslands);
+    }
+
+    static void MakeGPUNodeIslandsAcyclic(const TArray<FPCGGraphTask>& InCompiledTasks, const TMap<FPCGTaskId, TArray<FPCGTaskId>>& InTaskSuccessors, TArray<TSet<FPCGTaskId>>& InOutNodeIslands)
+    {
+        FPCGGraphCompilerGPU::MakeGPUNodeIslandsAcyclic(InCompiledTasks, InTaskSuccessors, InOutNodeIslands);
+    }
+};
 
 /**
  * GPU Compiler ordering test: two PointGenerator GPU nodes (separate islands) feeding one CPU
@@ -232,6 +248,110 @@ bool FPCGGPUCompilerExternalBufferReuseHeaderTest::RunTest(const FString& Parame
         }
     }
     return bPassed;
+}
+
+/**
+ * MakeGPUNodeIslandsAcyclic must break island cycles. Here D is welded to W (in-graph edge) but also consumes G, while
+ * W feeds G - so D's island is both upstream and downstream of G's, a cycle that would schedule D before G.
+ *
+ * Task graph, annotated with the buggy island each task was welded into:
+ *
+ *   [Island 0]        [Island 1]      [Island 2]
+ *      W ---------------> M ------------> G
+ *       \                                 |
+ *        \-----------> D <----------------/
+ *          (weld)   [Island 0]
+ *
+ * Built directly as islands { W, D } / { M } / { G }; the fix must split D out.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGGPUCompilerMakeIslandsAcyclicTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.GraphCompilerGPU.MakeIslandsAcyclic",
+    PCGTestsCommon::TestFlags)
+
+bool FPCGGPUCompilerMakeIslandsAcyclicTest::RunTest(const FString& Parameters)
+{
+    // Returns true if the island dependency graph contains a cycle.
+    auto HasCyclicIslandPair = [](const TArray<TSet<int32>>& InIslandDependencies) -> bool
+    {
+        for (int32 IslandA = 0; IslandA < InIslandDependencies.Num(); ++IslandA)
+        {
+            for (int32 IslandB : InIslandDependencies[IslandA])
+            {
+                if (InIslandDependencies.IsValidIndex(IslandB) && InIslandDependencies[IslandB].Contains(IslandA))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    };
+
+    // Returns the index of the island that contains InTaskId, or INDEX_NONE.
+    auto IslandContainingTask = [](const TArray<TSet<FPCGTaskId>>& InIslands, FPCGTaskId InTaskId) -> int32
+    {
+        for (int32 IslandIndex = 0; IslandIndex < InIslands.Num(); ++IslandIndex)
+        {
+            if (InIslands[IslandIndex].Contains(InTaskId))
+            {
+                return IslandIndex;
+            }
+        }
+
+        return INDEX_NONE;
+    };
+
+    constexpr FPCGTaskId TaskW = 0;
+    constexpr FPCGTaskId TaskM = 1;
+    constexpr FPCGTaskId TaskG = 2;
+    constexpr FPCGTaskId TaskD = 3;
+
+    // Build the task graph (each task's Inputs reference its upstream producers).
+    TArray<FPCGGraphTask> Tasks;
+    Tasks.SetNum(4);
+    Tasks[TaskM].Inputs.Add(FPCGGraphTaskInput(TaskW));                 // M <- W
+    Tasks[TaskG].Inputs.Add(FPCGGraphTaskInput(TaskM));                 // G <- M
+    Tasks[TaskD].Inputs.Add(FPCGGraphTaskInput(TaskW));                 // D <- W (in-graph weld)
+    Tasks[TaskD].Inputs.Add(FPCGGraphTaskInput(TaskG));                 // D <- G (closes the cycle)
+
+    const TMap<FPCGTaskId, TArray<FPCGTaskId>> TaskSuccessors = {
+        { TaskW, { TaskM, TaskD } },
+        { TaskM, { TaskG } },
+        { TaskG, { TaskD } },
+    };
+
+    // The buggy islands: W and D welded together, M and G in their own islands.
+    TArray<TSet<FPCGTaskId>> Islands = {
+        { TaskW, TaskD },
+        { TaskM },
+        { TaskG },
+    };
+
+    // Precondition: these islands really are cyclic (otherwise the test proves nothing).
+    if (!TestTrue(TEXT("Constructed islands are cyclic before the fix"), HasCyclicIslandPair(FPCGGraphCompilerGPUTestAccessor::ComputeIslandDependencies(Tasks, Islands))))
+    {
+        return false;
+    }
+
+    FPCGGraphCompilerGPUTestAccessor::MakeGPUNodeIslandsAcyclic(Tasks, TaskSuccessors, Islands);
+
+    // The islands must now be acyclic.
+    TestFalse(TEXT("Islands are acyclic after MakeGPUNodeIslandsAcyclic"), HasCyclicIslandPair(FPCGGraphCompilerGPUTestAccessor::ComputeIslandDependencies(Tasks, Islands)));
+
+    // The consumer must have been split out of the feeder island it was welded into.
+    TestNotEqual(TEXT("Consumer D no longer shares an island with feeder W"), IslandContainingTask(Islands, TaskD), IslandContainingTask(Islands, TaskW));
+
+    // Every task must still belong to exactly one island (nothing dropped or duplicated).
+    int32 TotalTasksInIslands = 0;
+    for (const TSet<FPCGTaskId>& Island : Islands)
+    {
+        TotalTasksInIslands += Island.Num();
+    }
+    TestEqual(TEXT("All tasks preserved across the split"), TotalTasksInIslands, Tasks.Num());
+
+    return true;
 }
 
 #endif // WITH_EDITOR

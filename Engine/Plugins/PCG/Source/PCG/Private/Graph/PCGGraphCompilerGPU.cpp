@@ -145,6 +145,152 @@ void FPCGGraphCompilerGPU::LabelConnectedGPUNodeIslands(
 	}
 }
 
+TArray<TSet<int32>> FPCGGraphCompilerGPU::ComputeIslandDependencies(const TArray<FPCGGraphTask>& InCompiledTasks, const TArray<TSet<FPCGTaskId>>& InIslands)
+{
+	// Index every task by the island it belongs to.
+	TMap<FPCGTaskId, int32> TaskToIsland;
+	for (int32 IslandIndex = 0; IslandIndex < InIslands.Num(); ++IslandIndex)
+	{
+		for (FPCGTaskId TaskId : InIslands[IslandIndex])
+		{
+			TaskToIsland.Add(TaskId, IslandIndex);
+		}
+	}
+
+	// Gather every island reachable upstream of a task and recurse through CPU tasks, which belong to no island.
+	TMap<FPCGTaskId, TSet<int32>> AncestorIslandsCache;
+	auto ComputeAncestorIslands = [&InCompiledTasks, &TaskToIsland, &AncestorIslandsCache](FPCGTaskId InTaskId, auto&& RecursiveCall) -> TSet<int32>
+	{
+		if (const TSet<int32>* Cached = AncestorIslandsCache.Find(InTaskId))
+		{
+			return *Cached;
+		}
+
+		TSet<int32> Ancestors;
+		for (const FPCGGraphTaskInput& Input : InCompiledTasks[InTaskId].Inputs)
+		{
+			if (const int32* InputIsland = TaskToIsland.Find(Input.TaskId))
+			{
+				Ancestors.Add(*InputIsland);
+			}
+
+			Ancestors.Append(RecursiveCall(Input.TaskId, RecursiveCall));
+		}
+
+		AncestorIslandsCache.Add(InTaskId, Ancestors);
+		return Ancestors;
+	};
+
+	// Each island depends on the upstream islands reached from any of its tasks (excluding itself).
+	TArray<TSet<int32>> IslandDependencies;
+	IslandDependencies.SetNum(InIslands.Num());
+	for (int32 IslandIndex = 0; IslandIndex < InIslands.Num(); ++IslandIndex)
+	{
+		for (FPCGTaskId TaskId : InIslands[IslandIndex])
+		{
+			for (int32 UpstreamIsland : ComputeAncestorIslands(TaskId, ComputeAncestorIslands))
+			{
+				if (UpstreamIsland != IslandIndex)
+				{
+					IslandDependencies[IslandIndex].Add(UpstreamIsland);
+				}
+			}
+		}
+	}
+
+	return IslandDependencies;
+}
+
+void FPCGGraphCompilerGPU::MakeGPUNodeIslandsAcyclic(
+	const TArray<FPCGGraphTask>& InCompiledTasks,
+	const TMap<FPCGTaskId, TArray<FPCGTaskId>>& InTaskSuccessors,
+	TArray<TSet<FPCGTaskId>>& InOutNodeIslands)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompilerGPU::MakeGPUNodeIslandsAcyclic);
+
+	// Moves InStartTask and its descendants still in InOutSourceIsland into the returned set.
+	auto SplitOutNodeAndDescendants = [&InTaskSuccessors](TSet<FPCGTaskId>& InOutSourceIsland, FPCGTaskId InStartTask) -> TSet<FPCGTaskId>
+	{
+		TSet<FPCGTaskId> MovedTasks;
+		TArray<FPCGTaskId> Stack;
+		Stack.Push(InStartTask);
+
+		while (!Stack.IsEmpty())
+		{
+			const FPCGTaskId TaskId = Stack.Pop();
+			if (!InOutSourceIsland.Contains(TaskId) || MovedTasks.Contains(TaskId))
+			{
+				continue;
+			}
+
+			MovedTasks.Add(TaskId);
+			InOutSourceIsland.Remove(TaskId);
+
+			if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(TaskId))
+			{
+				for (FPCGTaskId Successor : *Successors)
+				{
+					if (InOutSourceIsland.Contains(Successor))
+					{
+						Stack.Push(Successor);
+					}
+				}
+			}
+		}
+
+		return MovedTasks;
+	};
+
+	const int32 MaxIterations = InCompiledTasks.Num();
+	for (int32 Iteration = 0; Iteration < MaxIterations; ++Iteration)
+	{
+		const TArray<TSet<int32>> IslandDependencies = ComputeIslandDependencies(InCompiledTasks, InOutNodeIslands);
+
+		// Map each task to its current island.
+		TMap<FPCGTaskId, int32> TaskToIsland;
+		for (int32 IslandIndex = 0; IslandIndex < InOutNodeIslands.Num(); ++IslandIndex)
+		{
+			for (FPCGTaskId TaskId : InOutNodeIslands[IslandIndex])
+			{
+				TaskToIsland.Add(TaskId, IslandIndex);
+			}
+		}
+
+		// Find a node that pulls from an island which depends back on this node's island (a cycle).
+		FPCGTaskId NodeToSplit = InvalidPCGTaskId;
+		int32 IslandToSplit = INDEX_NONE;
+		for (int32 IslandIndex = 0; IslandIndex < InOutNodeIslands.Num() && NodeToSplit == InvalidPCGTaskId; ++IslandIndex)
+		{
+			for (FPCGTaskId TaskId : InOutNodeIslands[IslandIndex])
+			{
+				for (const FPCGGraphTaskInput& Input : InCompiledTasks[TaskId].Inputs)
+				{
+					const int32* InputIsland = TaskToIsland.Find(Input.TaskId);
+					if (InputIsland && *InputIsland != IslandIndex && IslandDependencies[*InputIsland].Contains(IslandIndex))
+					{
+						NodeToSplit = TaskId;
+						IslandToSplit = IslandIndex;
+						break;
+					}
+				}
+
+				if (NodeToSplit != InvalidPCGTaskId)
+				{
+					break;
+				}
+			}
+		}
+
+		if (NodeToSplit == InvalidPCGTaskId)
+		{
+			break; // Acyclic.
+		}
+
+		TSet<FPCGTaskId> NewIsland = SplitOutNodeAndDescendants(InOutNodeIslands[IslandToSplit], NodeToSplit);
+		InOutNodeIslands.Add(MoveTemp(NewIsland));
+	}
+}
+
 void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 	const TArray<FPCGGraphTask>& InCompiledTasks,
 	const FTaskToSuccessors& InTaskSuccessors,
@@ -316,6 +462,10 @@ void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 			OutNodeSubsetsToConvertToCFGraph.Add(MoveTemp(GPUNodeSubset));
 		}
 	}
+
+	// The splits above can still leave a cyclic island graph, which would schedule a consumer before its producer. Break
+	// any such cycle by splitting the offending consumer into its own island.
+	MakeGPUNodeIslandsAcyclic(InCompiledTasks, InTaskSuccessors, OutNodeSubsetsToConvertToCFGraph);
 }
 
 void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(

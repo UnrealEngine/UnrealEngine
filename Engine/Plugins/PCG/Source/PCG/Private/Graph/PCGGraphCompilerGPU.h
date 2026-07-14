@@ -42,6 +42,12 @@ private:
 		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 		TArray<TSet<FPCGTaskId>>& OutNodeSubsetsToConvertToCFGraph);
 	
+	/** For each island, returns the islands it transitively depends on (tracing task inputs through any CPU tasks in between). */
+	static TArray<TSet<int32>> ComputeIslandDependencies(const TArray<FPCGGraphTask>& InCompiledTasks, const TArray<TSet<FPCGTaskId>>& InIslands);
+
+	/** Breaks cycles in the island dependency graph by splitting the offending consumer (and its in-island descendants) into a fresh island, so no island is scheduled before one producing its data. */
+	static void MakeGPUNodeIslandsAcyclic(const TArray<FPCGGraphTask>& InCompiledTasks, const TMap<FPCGTaskId, TArray<FPCGTaskId>>& InTaskSuccessors, TArray<TSet<FPCGTaskId>>& InOutNodeIslands);
+
 	/** Create a separate task for each GPU kernel emitted by each GPU node. */
 	static void ExpandGPUNodeKernelsToTasks(
 		FPCGGPUCompilationContext& InOutContext,
@@ -115,5 +121,7 @@ private:
 		const FPinToDataInterface& InOutputPinToDataInterface,
 		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 		UPCGComputeGraph* InOutComputeGraph);
+
+	friend struct FPCGGraphCompilerGPUTestAccessor;
 };
 #endif // WITH_EDITOR
