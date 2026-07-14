@@ -11,7 +11,7 @@ namespace UE::Anim::Private
 	// When enabled, we mark the component render data as being dirty on the main thread and we'll send the data
 	// to the render thread at the end of the frame, same as AnimBP
 	// When disabled, we do it inline here
-	static bool GUseDeferredRenderDataUpdate = true;
+	bool GUseDeferredRenderDataUpdate = true;
 	FAutoConsoleVariableRef CVar_UseDeferredRenderDataUpdate(TEXT("a.AnimNext.UseDeferredRenderDataUpdate"), GUseDeferredRenderDataUpdate, TEXT("Whether or not to defer the render data update to the end of frame"));
 }
 
