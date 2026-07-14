@@ -493,7 +493,8 @@ bool FDynamicWindTransformProvider::Register()
 		TransformProvider->RegisterProvider(
 			DynamicWindTransformProviderId,
 			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FDynamicWindTransformProvider::ProvideTransforms),
-			true /* Use skeleton batching */
+			true /* Use skeleton batching */,
+			ESkinningProviderPhase::Renderer /* Depends on per-view visibility/culling; must run post-visibility */
 		);
 
 		SceneProviderMap.Add(&Scene, this);
