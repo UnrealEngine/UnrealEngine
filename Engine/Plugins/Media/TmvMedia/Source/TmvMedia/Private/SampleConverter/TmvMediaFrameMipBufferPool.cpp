@@ -72,7 +72,7 @@ static FAutoConsoleVariableRef CVarTmvMaxPooledBuffersPerSize(
 	ECVF_Default);
 
 // Virtualized mip buffers (slice B+C of mip-buffer virtualization).
-// Master switch + budget formula. When VirtualizeMipBuffers != 0, mip buffers
+// Primary switch + budget formula. When VirtualizeMipBuffers != 0, mip buffers
 // are sized for a bounded slot count instead of full worst-case tile count.
 // budget(mip) = max(MipBudgetMin, MipBudgetBase >> mip), clamped to the
 // actual worst-case tile count of the mip (so high-mip behaviour is identical
@@ -84,7 +84,7 @@ static int32 GTmvVirtualizeMipBuffers = 1;
 static FAutoConsoleVariableRef CVarTmvVirtualizeMipBuffers(
 	TEXT("r.TmvMedia.VirtualizeMipBuffers"),
 	GTmvVirtualizeMipBuffers,
-	TEXT("Master switch for mip-buffer virtualization. When 1, mip buffers allocate at a ")
+	TEXT("Primary switch for mip-buffer virtualization. When 1, mip buffers allocate at a ")
 	TEXT("bounded slot budget (see r.TmvMedia.MipBudgetBase/Min) and the decode + sample paths ")
 	TEXT("use a logical-to-physical tile mapping table. Default 1; set 0 to fall back to ")
 	TEXT("full-worst-case allocation."),
@@ -160,7 +160,7 @@ static FAutoConsoleVariableRef CVarTmvMipBudgetMax(
 	TEXT("path. Default 0."),
 	ECVF_Default);
 
-// Master switch for the cross-clip shared tile pool. When 1, virtualized
+// Primary switch for the cross-clip shared tile pool. When 1, virtualized
 // (tiled) buffers route their slot storage through a global FTmvSharedTilePool
 // keyed by tile format, instead of each clip having its own GPU buffer.
 // Saves VRAM in multi-plate scenes where simultaneous worst-case visibility
@@ -189,7 +189,7 @@ static int32 GTmvSparseOutputMip = 1;
 static FAutoConsoleVariableRef CVarTmvSparseOutputMip(
 	TEXT("r.TmvMedia.SparseOutputMip"),
 	GTmvSparseOutputMip,
-	TEXT("Master switch for sparse output-media-texture residency. When 1 (default), the ")
+	TEXT("Primary switch for sparse output-media-texture residency. When 1 (default), the ")
 	TEXT("FMediaTextureResource intermediate target is created as a D3D12 reserved ")
 	TEXT("resource; FTmvSparseOutputManager commits physical heap tiles per-mip ")
 	TEXT("driven by the decoder's Viewports keys, and clamps the sampling SRV to the ")
