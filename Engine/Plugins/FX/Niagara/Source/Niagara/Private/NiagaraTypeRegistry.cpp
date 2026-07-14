@@ -396,25 +396,21 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 	}
 	else
 	{
-		// We may need to create a new entry for a registered type
-		// Between the read and the write it could have been added so we need to do an addition search to make sure we don't double register
-		{
-			UE::TWriteScopeLock Lock(RegisteredTypesLock);
-			NewType.RegisteredTypeDefIndex = RegisteredTypes.IndexOfByPredicate([NewType](const TUniquePtr<FNiagaraTypeDefinition>& InDef) {return *InDef.Get() == NewType; });
-			if (NewType.RegisteredTypeDefIndex == INDEX_NONE)
-			{
-				NewType.RegisteredTypeDefIndex = RegisteredTypes.Num();
-				RegisteredTypes.Add(MakeUnique<FNiagaraTypeDefinition>(NewType));
-			}
-		}
+		UE::TWriteScopeLock Lock(RegisteredTypesLock);
+		FRWScopeLock RegLock(RegistrationLock, SLT_Write);
 
+		if (const int32* Existing = RegisteredTypeIndexMap->PrivateIndexMap.Find(TypeHash))
 		{
-			FRWScopeLock Lock(RegistrationLock, SLT_Write);
-			if (!RegisteredTypeIndexMap->PrivateIndexMap.Contains(TypeHash))
-			{
-				RegisteredSoftObjectPaths.Emplace(NewType.ClassStructOrEnum);
-				RegisteredTypeIndexMap->PrivateIndexMap.Add(TypeHash, NewType.RegisteredTypeDefIndex);
-			}
+			NewType.RegisteredTypeDefIndex = *Existing;
+			// reloaded object: refresh the (possibly invalidated) slot in place
+			*RegisteredTypes[*Existing] = NewType;
+		}
+		else
+		{
+			NewType.RegisteredTypeDefIndex = RegisteredTypes.Num();
+			RegisteredTypes.Add(MakeUnique<FNiagaraTypeDefinition>(NewType));
+			RegisteredSoftObjectPaths.Emplace(NewType.ClassStructOrEnum);
+			RegisteredTypeIndexMap->PrivateIndexMap.Add(TypeHash, NewType.RegisteredTypeDefIndex);
 		}
 	}
 
