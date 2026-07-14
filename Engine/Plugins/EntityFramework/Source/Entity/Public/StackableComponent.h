@@ -78,8 +78,8 @@ namespace verse
 		TOptional<int64> PrevMaxStackSize = 0;
 
 	private:
-		void OnRep_StackSize();
-		void OnRep_MaxStackSize();
+		UE_API void OnRep_StackSize();
+		UE_API void OnRep_MaxStackSize();
 		void OnStackSizeChanged();
 		void OnMaxStackSizeChanged();
 		bool IsInGameWorld(const verse::entity* Owner) const;
