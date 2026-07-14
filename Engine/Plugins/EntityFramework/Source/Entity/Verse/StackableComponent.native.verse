@@ -3,18 +3,23 @@
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
+using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("A component that when attached to an entity allows for it to merge or 'stack' with other entities with compatible components.")
 @available{MinUploadedAtFNVersion := 4000}
 stackable_component<public><native> := class<abstract><final_super>(component):
     @doc("The current amount of this entity held in the stack.")
+    @replicated("RepNotify")
     @editable_number(int):
         MinValue := option{1}
     var<private> StackSize<public><native>:int = 1
+    OnRep_StackSize<private><native>():void
 
     @doc("The maximum amount this component can hold. If unset, it holds an unlimited amount.")
+    @replicated("RepNotify")
     @editable
     var<private> MaxStackSize<public><native>:?int = option{1}
+    OnRep_MaxStackSize<private><native>():void
 
     var<private> HasChangedFields<epic_internal><native>:logic = false
 

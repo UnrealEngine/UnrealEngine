@@ -393,6 +393,16 @@ TOptional<TNonNullPtr<entity>> stackable_component::Split(const int64 Amount)
 	return ReturnValue.GetValue();
 }
 
+void stackable_component::OnRep_StackSize()
+{
+	OnFieldsChangedCallback.ExecuteIfBound(this);
+}
+
+void stackable_component::OnRep_MaxStackSize()
+{
+	OnFieldsChangedCallback.ExecuteIfBound(this);
+}
+
 void stackable_component::OnStackSizeChanged()
 {
 	if (PrevStackSize != StackSize.Get())
