@@ -396,6 +396,7 @@ class TestIssueContext {
     get allIssues(): TestIssueType[] { return !this.knownIssues? [] : [...this.unAcknowlegeIssues, ...this.knownIssues] }
     get isKnownIssuesLoaded() { return !!this._knownIssues }
     get projectStreamColors() { return this._projectStreamColors }
+    get stream() { return this._dataHandler.stream }
 
     @observable
     updated: number = 0;
@@ -424,10 +425,6 @@ class TestIssueContext {
 
     private _cached_summary: Map<string, string>;
     private _projectStreamColors: DomainNameColors;
-}
-
-interface IObjectWithKey {
-    key?: string | number;
 }
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
@@ -1376,7 +1373,7 @@ const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatu
 
 const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, context: TestIssueContext, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = observer(({phases, issue, context, expanded, onClick, onFork}) => {
     const [eventExpanded, setEventExpanded] = useState<boolean>(!!expanded);
-    const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.at(0)!);
+    const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.find(p => p.testSession? p.testSession.streamId === context.stream : true) ?? phases.at(0)!);
 
     const jobContext : JobContext | undefined = !!selectedMeta.testSession? {
         job: { id: selectedMeta.testSession.jobId, streamId: selectedMeta.testSession.streamId, change: selectedMeta.testSession.commitOrder },
