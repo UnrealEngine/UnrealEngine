@@ -4,6 +4,7 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "Engine/Engine.h"
 #include "GameFramework/InputDeviceProperties.h"
+#include "GameFramework/InputSettings.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"			// For RegisterInputPreProcessor
 #include "GenericPlatform/InputDeviceRegistry.h"
@@ -54,7 +55,17 @@ class FInputDeviceSubsystemProcessor : public IInputProcessor
 			return;
 		}
 #endif
-		
+
+		// Honor the project's exclude list of keys. Very sensitive devices (guitar tilt, gyro, accelerometer, etc.)
+		// effectively always report a non-zero value; excluding their keys here prevents them from constantly marking
+		// their device as the most recently used one and spamming OnInputHardwareDeviceChanged / UI reactions.
+		// An empty exclude list (the default) is a no-op, so existing behavior is unchanged.
+		const UInputSettings* Settings = GetDefault<UInputSettings>();
+		if (Settings->IsKeyExcludedFromMostRecentlyUsedDevice(Key))
+		{
+			return;
+		}
+
 		if (UInputDeviceSubsystem* SubSystem = UInputDeviceSubsystem::Get())
 		{
 			if (const TOptional<FInputDeviceDescriptor> Desc = FInputDeviceRegistry::FindDescriptor(InDeviceId))

@@ -231,6 +231,30 @@ public:
 	UPROPERTY(config, EditAnywhere, Category="Console")
 	TArray<FKey> ConsoleKeys;
 
+	/**
+	 * Keys that should NOT cause the UInputDeviceSubsystem to consider their device the "most recently used"
+	 * hardware device, and therefore should not fire the OnInputHardwareDeviceChanged delegate.
+	 *
+	 * This is intended for very sensitive inputs (guitar tilt, gyro, accelerometer, etc.) that effectively always
+	 * report a non-zero value, which would otherwise constantly mark their device as the active one and spam the
+	 * device-changed delegates / UI reactions.
+	 *
+	 * Default is empty, which preserves the existing behavior of every key updating the most recently used device.
+	 *
+	 * @see UInputDeviceSubsystem::OnInputHardwareDeviceChanged
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Input Device Subsystem")
+	TArray<FKey> ExcludedKeysForMostRecentlyUsedDevice;
+
+	/**
+	 * Returns true if input from the given key should be ignored when determining the most recently used hardware
+	 * device (i.e. the key is present in ExcludedKeysForMostRecentlyUsedDevice).
+	 *
+	 * @param Key	The key from the input event being processed.
+	 * @return		True if this key should not update the most recently used device or fire the device-changed delegate.
+	 */
+	ENGINE_API bool IsKeyExcludedFromMostRecentlyUsedDevice(const FKey& Key) const;
+
 	// UObject interface
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;

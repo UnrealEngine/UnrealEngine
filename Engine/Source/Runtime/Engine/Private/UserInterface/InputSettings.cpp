@@ -260,6 +260,11 @@ UInputSettings* UInputSettings::GetInputSettings()
 	return GetMutableDefault<UInputSettings>();
 }
 
+bool UInputSettings::IsKeyExcludedFromMostRecentlyUsedDevice(const FKey& Key) const
+{
+	return !ExcludedKeysForMostRecentlyUsedDevice.IsEmpty() && ExcludedKeysForMostRecentlyUsedDevice.Contains(Key);
+}
+
 void UInputSettings::AddActionMapping(const FInputActionKeyMapping& KeyMapping, const bool bForceRebuildKeymaps)
 {
 	ActionMappings.AddUnique(KeyMapping);
