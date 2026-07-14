@@ -871,6 +871,14 @@ class BuildOptions {
 
       this.template = template;
 
+      // Switching to a different committed template: drop the job name carried over from the
+      // source job so the server names the job after the new template (Job.Name defaults to
+      // template.Name when omitted). Bump the render key so the uncontrolled Job Name field remounts.
+      if (notifyChanged) {
+         this.advJobName = undefined;
+         this.currentRenderKey++;
+      }
+
       // Reset change option when switching templates, then apply defaults
       this.changeOption = undefined;
       const queries = this.defaultPreflightQuery;
