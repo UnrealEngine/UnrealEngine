@@ -100,18 +100,22 @@ void Attributes::OverrideAttributes(const FStackAttributeContainer& SourceAttrib
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_OverrideAttributes_Weighted);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
-	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &SourceAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// An empty source overrides nothing, so there is no work to do regardless of the output container
+	if (SourceAttributes.Num())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+		TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
+		UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
+		UniqueStructs.Append(OutAttributes.GetUniqueTypes());
 
-		// Initialise blend data with uniform float weight
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, Weight, WeakScriptStruct.Get());
-		Operator->Override(AttributeBlendData, &OutAttributes);
+		const FStackAttributeContainer* Array[] = { &SourceAttributes };
+		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		{
+			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+
+			// Initialise blend data with uniform float weight
+			FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, Weight, WeakScriptStruct.Get());
+			Operator->Override(AttributeBlendData, &OutAttributes);
+		}
 	}
 }
 
@@ -119,34 +123,42 @@ void Attributes::AccumulateAttributes(const FStackAttributeContainer& SourceAttr
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AccumulateAttributes);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
-	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &SourceAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// An empty source accumulates nothing into the output, so there is no work to do
+	if (SourceAttributes.Num())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerUniformWeighted(Array, Weight, AdditiveType, WeakScriptStruct.Get());
-		Operator->Accumulate(AttributeBlendData, &OutAttributes);
-	}	
+		TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
+		UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
+		UniqueStructs.Append(OutAttributes.GetUniqueTypes());
+
+		const FStackAttributeContainer* Array[] = { &SourceAttributes };
+		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		{
+			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+			FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerUniformWeighted(Array, Weight, AdditiveType, WeakScriptStruct.Get());
+			Operator->Accumulate(AttributeBlendData, &OutAttributes);
+		}
+	}
 }
 	
 void Attributes::AccumulateAttributesWithOverrideWeights(const FStackAttributeContainer& SourceAttributes, FStackAttributeContainer& OutAttributes, const TMap<FAttributeId, float>& AttributeWeightOverrides, float Weight, EAdditiveAnimationType AdditiveType)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AccumulateAttributesWithOverrideWeights);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
-	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &SourceAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// An empty source accumulates nothing into the output, so there is no work to do
+	if (SourceAttributes.Num())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerWithOverrideWeights(Array, AttributeWeightOverrides, Weight, AdditiveType, WeakScriptStruct.Get());
-		Operator->AccumulateWithOverrideWeights(AttributeBlendData, &OutAttributes);
-	}	
+		TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
+		UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
+		UniqueStructs.Append(OutAttributes.GetUniqueTypes());
+
+		const FStackAttributeContainer* Array[] = { &SourceAttributes };
+		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		{
+			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+			FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerWithOverrideWeights(Array, AttributeWeightOverrides, Weight, AdditiveType, WeakScriptStruct.Get());
+			Operator->AccumulateWithOverrideWeights(AttributeBlendData, &OutAttributes);
+		}
+	}
 }
 
 
@@ -154,17 +166,21 @@ void Attributes::ConvertToAdditive(const FStackAttributeContainer& BaseAttribute
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SubtractAttributes);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(BaseAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &BaseAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// Nothing to convert when the base has no attributes
+	if (BaseAttributes.Num())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+		TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
+		UniqueStructs.Append(BaseAttributes.GetUniqueTypes());
 
-		// Subtract is simply an accumulate with -1.f blend weight
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, 1.f, WeakScriptStruct.Get());
-		Operator->ConvertToAdditive(AttributeBlendData, &OutAdditiveAttributes);
+		const FStackAttributeContainer* Array[] = { &BaseAttributes };
+		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		{
+			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+
+			// Subtract is simply an accumulate with -1.f blend weight
+			FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, 1.f, WeakScriptStruct.Get());
+			Operator->ConvertToAdditive(AttributeBlendData, &OutAdditiveAttributes);
+		}
 	}
 }
 
@@ -209,9 +225,9 @@ void Attributes::InterpolateAttributes(FMeshAttributeContainer& FromAttributes, 
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_InterpolateAttributes);
 
-	TSet<TWeakObjectPtr<UScriptStruct>> FromUniqueStructs;
-	TSet<TWeakObjectPtr<UScriptStruct>> ToUniqueStructs;
-	TSet<TWeakObjectPtr<UScriptStruct>> OverlappingStructs;
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> FromUniqueStructs;
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> ToUniqueStructs;
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> OverlappingStructs;
 	{
 		const TArray<TWeakObjectPtr<UScriptStruct>, FDefaultAllocator>& SourceUniqueTypes = FromAttributes.GetUniqueTypes();
 		const TArray<TWeakObjectPtr<UScriptStruct>, FDefaultAllocator>& OutUniqueTypes = ToAttributes.GetUniqueTypes();
@@ -496,8 +512,8 @@ void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, co
 		return true;
 	};
 
-	// @todo: initialize this array with a properly sized TInlineAllocator
-	TArray<int32> SortedBoneIndices;
+	// Attributes typically sit on only a handful of bones (root motion, custom attrs); keep them inline
+	TArray<int32, TInlineAllocator<32>> SortedBoneIndices;
 	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : CustomAttributes.GetUniqueTypes())
 	{
 		const int32 TypeIndex = CustomAttributes.FindTypeIndex(WeakScriptStruct.Get());

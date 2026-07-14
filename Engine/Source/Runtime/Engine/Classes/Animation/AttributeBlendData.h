@@ -173,8 +173,8 @@ namespace UE
 			TArrayView<const FBlendSampleData> BlendSampleDataCache;
 			inline const TArrayView<const int32>& GetBlendSampleDataCacheIndices() const { return WeightIndices; }
 			
-			/* Contains optional per attribute weight overrides */
-			TMap<UE::Anim::FAttributeId, float> AttributeWeightOverrides;
+			/* Points at the caller-owned per-attribute weight overrides, if any. Aliased (not copied) - the map outlives this transient blend data. */
+			const TMap<UE::Anim::FAttributeId, float>* AttributeWeightOverrides = nullptr;
 			
 		public:
 			template<typename AttributeType>
@@ -472,7 +472,7 @@ namespace UE
 				
 				const float GetWeightOverride(const FAttributeId& InAttribute) const
 				{
-					const float* FoundWeight = Data.AttributeWeightOverrides.Find(InAttribute);
+					const float* FoundWeight = Data.AttributeWeightOverrides ? Data.AttributeWeightOverrides->Find(InAttribute) : nullptr;
 					if (FoundWeight)
 					{
 						return *FoundWeight; 
@@ -555,7 +555,7 @@ namespace UE
 				
 				const float GetWeightOverride(const FAttributeId& InAttribute) const
 				{
-					const float* FoundWeight = Data.AttributeWeightOverrides.Find(InAttribute);
+					const float* FoundWeight = Data.AttributeWeightOverrides ? Data.AttributeWeightOverrides->Find(InAttribute) : nullptr;
 					if (FoundWeight)
 					{
 						return *FoundWeight; 

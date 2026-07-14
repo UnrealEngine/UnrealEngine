@@ -49,7 +49,7 @@ namespace UE { namespace Anim {
 	
 	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TMap<UE::Anim::FAttributeId, float>& InAttributeWeightOverrides,  const float InUniformWeight, EAdditiveAnimationType InAdditiveType, const UScriptStruct* AttributeScriptStruct) : UniformWeight(InUniformWeight), AdditiveType(InAdditiveType)
 	{
-		AttributeWeightOverrides = InAttributeWeightOverrides;
+		AttributeWeightOverrides = &InAttributeWeightOverrides;
 	
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
