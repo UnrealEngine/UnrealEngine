@@ -1454,6 +1454,117 @@ namespace Metasound
 	METASOUND_REGISTER_NODE(FPowerFloatNode)
 
 	METASOUND_REGISTER_NODE(FLogarithmFloatNode)
+
+	// One Minus (1 - X): float-only unary node. Out = 1 - In.
+	namespace OneMinusVertexNames
+	{
+		METASOUND_PARAM(OneMinusInput, "In", "Input value.");
+		METASOUND_PARAM(OneMinusOutput, "Out", "1 minus the input value.");
+	}
+
+	class FOneMinusOperator : public TExecutableOperator<FOneMinusOperator>
+	{
+	public:
+		static FNodeClassMetadata GetNodeInfo();
+		static const FVertexInterface& GetVertexInterface();
+		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults);
+
+		FOneMinusOperator(const FBuildOperatorParams& InParams, const FFloatReadRef& InValue);
+
+		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
+		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
+		void Reset(const IOperator::FResetParams& InParams);
+		void Execute();
+
+	private:
+		FFloatReadRef Input;
+
+		FFloatWriteRef OutputValue;
+	};
+
+	FOneMinusOperator::FOneMinusOperator(const FBuildOperatorParams& InParams, const FFloatReadRef& InValue)
+		: Input(InValue)
+		, OutputValue(FFloatWriteRef::CreateNew())
+	{
+		Reset(InParams);
+	}
+
+	void FOneMinusOperator::BindInputs(FInputVertexInterfaceData& InOutVertexData)
+	{
+		using namespace OneMinusVertexNames;
+		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OneMinusInput), Input);
+	}
+
+	void FOneMinusOperator::BindOutputs(FOutputVertexInterfaceData& InOutVertexData)
+	{
+		using namespace OneMinusVertexNames;
+		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OneMinusOutput), OutputValue);
+	}
+
+	void FOneMinusOperator::Reset(const IOperator::FResetParams& InParams)
+	{
+		Execute();
+	}
+
+	void FOneMinusOperator::Execute()
+	{
+		*OutputValue = 1.0f - *Input;
+	}
+
+	const FVertexInterface& FOneMinusOperator::GetVertexInterface()
+	{
+		using namespace OneMinusVertexNames;
+
+		static const FVertexInterface Interface(
+			FInputVertexInterface(
+				TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(OneMinusInput), 0.0f)
+			),
+			FOutputVertexInterface(
+				TOutputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(OneMinusOutput))
+			)
+		);
+
+		return Interface;
+	}
+
+	FNodeClassMetadata FOneMinusOperator::GetNodeInfo()
+	{
+		const FName DataTypeName = GetMetasoundDataTypeName<float>();
+		const FName OperatorName = TEXT("OneMinus");
+		const FText NodeDisplayName = METASOUND_LOCTEXT("Metasound_OneMinusName", "One Minus");
+		const FText NodeDescription = METASOUND_LOCTEXT("Metasound_OneMinusDescription", "Returns one minus the input value (1 - X); for a normalized [0,1] value this is its complement.");
+
+		FNodeClassMetadata Info;
+		Info.ClassName = { StandardNodes::Namespace, OperatorName, DataTypeName };
+		Info.MajorVersion = 1;
+		Info.MinorVersion = 0;
+		Info.DisplayName = NodeDisplayName;
+		Info.Description = NodeDescription;
+		Info.Author = PluginAuthor;
+		Info.PromptIfMissing = PluginNodeMissingPrompt;
+		Info.DefaultInterface = GetVertexInterface();
+		Info.CategoryHierarchy.Emplace(NodeCategories::Math);
+		Info.Keywords.Emplace(METASOUND_LOCTEXT("OneMinusKeyword_Expr", "1-x"));
+		Info.Keywords.Emplace(METASOUND_LOCTEXT("OneMinusKeyword_Invert", "invert"));
+		Info.Keywords.Emplace(METASOUND_LOCTEXT("OneMinusKeyword_Complement", "complement"));
+
+		return Info;
+	}
+
+	TUniquePtr<IOperator> FOneMinusOperator::CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
+	{
+		using namespace OneMinusVertexNames;
+
+		const FInputVertexInterfaceData& InputData = InParams.InputData;
+
+		FFloatReadRef InValue = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(OneMinusInput), InParams.OperatorSettings);
+
+		return MakeUnique<FOneMinusOperator>(InParams, InValue);
+	}
+
+	using FOneMinusNode = TNodeFacade<FOneMinusOperator>;
+
+	METASOUND_REGISTER_NODE(FOneMinusNode)
 }
 
 #undef LOCTEXT_NAMESPACE // MetasoundMathOpNode
