@@ -31,7 +31,7 @@ namespace UbaJobProcessorOptions
 	static FAutoConsoleVariableRef CVarMaxTimeWithoutTasks(
 		TEXT("r.UbaController.MaxTimeWithoutTasks"),
 		MaxTimeWithoutTasks,
-		TEXT("Time to wait for pending tasks (in seconds) when the queue is empty before shutting down the UBA/Horde session.\n"));
+		TEXT("Time to wait for pending tasks (in seconds) when the queue is empty before shutting down the UBA/Horde session."));
 
 	static float HeartBeatInterval = 180.0f;
 	static FAutoConsoleVariableRef CVarHeartBeatInterval(
@@ -39,11 +39,44 @@ namespace UbaJobProcessorOptions
 		HeartBeatInterval,
 		TEXT("Time between heart beat log messages"));
 
+	static int32 RemoteCoreCountLogThreshold = 32;
+	static FAutoConsoleVariableRef CVarRemoteCoreCountLogThreshold(
+		TEXT("r.UbaController.RemoteCoreCountLogThreshold"),
+		RemoteCoreCountLogThreshold,
+		TEXT("Only log the remote-core diagnostic when the requested, granted, or active core count changes by at least this many cores."));
+
+	static float RemoteCoreLogHeartbeat = 10.0f;
+	static FAutoConsoleVariableRef CVarRemoteCoreLogHeartbeat(
+		TEXT("r.UbaController.RemoteCoreLogHeartbeat"),
+		RemoteCoreLogHeartbeat,
+		TEXT("Log the remote-core diagnostic at least this often (seconds) while a session is active, even when nothing has changed."));
+
+	static float TargetUpdateInterval = 2.0f;
+	static FAutoConsoleVariableRef CVarTargetUpdateInterval(
+		TEXT("r.UbaController.TargetUpdateInterval"),
+		TargetUpdateInterval,
+		TEXT("Minimum seconds between recalculations of the remote core target. The request can still drop every loop when work drains."));
+
+	static int32 GrowthAllowance = 384;
+	static FAutoConsoleVariableRef CVarGrowthAllowance(
+		TEXT("r.UbaController.GrowthAllowance"),
+		GrowthAllowance,
+		TEXT("How many cores the request may exceed what Horde has delivered, limiting how far ahead of delivery we lease.\n")
+		TEXT("Higher values will cause leased agent pool to grow faster but risks leasing agents that only connect after a short-lived burst of jobs has already completed."));
+
+	static float IntakeActiveThreshold = 16.0f;
+	static FAutoConsoleVariableRef CVarIntakeActiveThreshold(
+		TEXT("r.UbaController.IntakeActiveThreshold"),
+		IntakeActiveThreshold,
+		TEXT("Job intake rate (jobs/sec) above which new work is still arriving, so r.UbaController.GrowthAllowance applies.\n")
+		TEXT("At or below it the queue is treated as a draining backlog and no new agents are leased."));
+
 	static float ProcessIdleTime = 15.0f;
 	static FAutoConsoleVariableRef CVarProcessIdleTime(
 		TEXT("r.UbaController.ProcessIdleTime"),
 		ProcessIdleTime,
-		TEXT("Time ShaderCompileWorker will wait for new tasks before exiting. Only used when process reuse is enabled. Set to 0 to only re-use processes if there are tasks in the queue pending assignment."));
+		TEXT("Time ShaderCompileWorker will wait for new tasks before exiting. Only used when process reuse is enabled.\n")
+		TEXT("Set to 0 to only re-use processes if there are tasks in the queue pending assignment."));
 
 	static bool bAutoLaunchVisualizer = false;
 	static FAutoConsoleVariableRef CVarAutoLaunchVisualizer(
@@ -55,7 +88,8 @@ namespace UbaJobProcessorOptions
 	static FAutoConsoleVariableRef CVarUseTraceChannel(
 		TEXT("r.UbaController.UseTraceChannel"),
 		bUseTraceChannel,
-		TEXT("If true, UBA sessions announce their trace on a per-MultiprocessId named channel (UbaController / UbaController_Worker<N>) and a single visualizer is reused across subsequent sessions using the same channel. If false, traces post to the default channel and each session spawns its own visualizer.\n"));
+		TEXT("If true, UBA sessions announce their trace on a per-MultiprocessId named channel (UbaController / UbaController_Worker<N>) and a single visualizer is reused across subsequent sessions using the same channel.\n")
+		TEXT("If false, traces post to the default channel and each session spawns its own visualizer."));
 
 	static bool bAllowProcessReuse = true;
 	static FAutoConsoleVariableRef CVarAllowProcessReuse(
@@ -67,7 +101,7 @@ namespace UbaJobProcessorOptions
 	static FAutoConsoleVariableRef CVarDetailedTrace(
 		TEXT("r.UbaController.DetailedTrace"),
 		bDetailedTrace,
-		TEXT("If true, a UBA will output detailed trace\n"));
+		TEXT("If true, a UBA will output detailed trace file containing additional diagnostic information."));
 
 	enum EUbaLogVerbosity
 	{
@@ -599,6 +633,31 @@ uint32 FUbaJobProcessor::Run()
 	double LastHeartBeat = CurrentTime;
 	double LastTraceSnapshot = CurrentTime;
 
+	// Tracks the remote core figures we last logged so we only report meaningful changes (see RemoteCoreCountLogThreshold).
+	// We track the request, the cores Horde has granted, and the number actually running remotely so a significant move
+	// in any of them emits a line (e.g. the request can hold steady while granted cores and active jobs ramp).
+	// INDEX_NONE forces the first iteration to always be logged.
+	int32 LastReportedRemoteCoreCount = INDEX_NONE;
+	int32 LastReportedGrantedCores = INDEX_NONE;
+	int32 LastReportedActiveRemote = INDEX_NONE;
+
+	// Remote-core targeting state.
+	const double InitialSpinupLatencySeconds = 10.0;    // seed until measured
+	const double EstimateSmoothing = 0.2;               // smoothing weight for new samples (0-1)
+
+	int32 CurrentCapacityTarget = 0;                    // cores worth requesting
+	double LastTargetUpdateTime = -1.0;                 // -1 until first evaluation
+	double CompletionRate = 0.0;                        // smoothed drain rate (jobs/sec)
+	uint32 LastFinishedJobCount = 0;                    // finished count at last sample
+	double IntakeRate = 0.0;                            // rate work is arriving (jobs/sec)
+	uint32 LastSubmittedJobCount = 0;                   // jobs-ever-seen at last sample
+	bool bIntakeMeasured = false;                       // false until first intake sample
+	double SpinupLatency = InitialSpinupLatencySeconds; // smoothed agent spin-up latency
+	int32 LastRequestedCores = 0;                       // previous loop's request
+	double SpinupMeasureStartTime = -1.0;               // -1 when no measurement in flight
+	int32 SpinupMeasureFromGranted = 0;                 // granted cores when measurement started
+	double LastDiagnosticLogTime = -1.0;                // last diagnostic emit (for heartbeat)
+
 	while (!bForceStop)
 	{
 		const double ElapsedSeconds = (FPlatformTime::Seconds() - LastTimeSinceHadJobs);
@@ -643,12 +702,113 @@ uint32 FUbaJobProcessor::Run()
 		{
 			Scheduler_SetMaxLocalProcessors(UbaScheduler, MaxLocalParallelJobs);
 
-			const int32 MaxRemoteCoresToRequest = FMath::Max(0, (int32)(NumUbaQueuedJobs + NumActiveJobs + ControllerModule.PendingRequestedCompilationCount) - MaxLocalParallelJobs);
+			// Remote work outstanding beyond local capacity (queued + active + not-yet-submitted). Upper bound on the request.
+			const int32 RemoteWorkDemand = FMath::Max(0, (int32)(NumUbaQueuedJobs + NumActiveJobs + ControllerModule.PendingRequestedCompilationCount) - MaxLocalParallelJobs);
+
+			// Cores on connected agents (delivered, not just leased), and the jobs running on them.
+			const int32 GrantedRemoteCores = HordeAgentManager ? (int32)HordeAgentManager->GetActiveCoreCount() : 0;
+			const int32 ActiveRemote = (int32)NumActiveRemoteJobs;
+
+			const double Now = FPlatformTime::Seconds();
+
+			// Recompute the capacity target on a fixed cadence, not every loop: agent spin-up is slow, so there's
+			// nothing to react to faster. The requested core count is still recomputed every loop below, so it can
+			// fall the moment work drains.
+			if (LastTargetUpdateTime < 0.0 || (Now - LastTargetUpdateTime) >= UbaJobProcessorOptions::TargetUpdateInterval)
+			{
+				// Jobs only move forward through these stages, so this sum is a monotonically increasing count of all jobs ever seen.
+				// The rate of change is how fast new work is arriving.
+				const uint32 TotalJobsSeen = 
+					(uint32)FMath::Max(0, (int32)ControllerModule.PendingRequestedCompilationCount) 
+					+ NumUbaQueuedJobs 
+					+ NumActiveJobs 
+					+ NumFinishedJobs;
+
+				// Throughput (jobs finished/sec) is smoothed for a stable drain rate; it starts at zero so a cold
+				// start ramps up quickly. Intake (jobs entering/sec) is left raw so it drops to zero as soon as
+				// work stops arriving.
+				if (LastTargetUpdateTime >= 0.0)
+				{
+					const double SampleSeconds = Now - LastTargetUpdateTime;
+					if (SampleSeconds > 0.0)
+					{
+						const uint32 JustFinished = NumFinishedJobs - LastFinishedJobCount;
+						CompletionRate = FMath::Lerp(CompletionRate, JustFinished / SampleSeconds, EstimateSmoothing);
+
+						const int64 JustSubmitted = FMath::Max<int64>(0, (int64)TotalJobsSeen - (int64)LastSubmittedJobCount);
+						IntakeRate = JustSubmitted / SampleSeconds;
+						bIntakeMeasured = true;
+					}
+				}
+				LastFinishedJobCount = NumFinishedJobs;
+				LastSubmittedJobCount = TotalJobsSeen;
+
+				// Measure spin-up latency: start timing when we ask for more agents than we hold, stop when delivered cores rise to meet the request.
+				if (SpinupMeasureStartTime < 0.0)
+				{
+					if (LastRequestedCores > GrantedRemoteCores)
+					{
+						SpinupMeasureStartTime = Now;
+						SpinupMeasureFromGranted = GrantedRemoteCores;
+					}
+				}
+				else if (GrantedRemoteCores > SpinupMeasureFromGranted)
+				{
+					SpinupLatency = FMath::Lerp(SpinupLatency, Now - SpinupMeasureStartTime, EstimateSmoothing);
+					SpinupMeasureStartTime = -1.0;
+				}
+				else if (LastRequestedCores <= GrantedRemoteCores)
+				{
+					SpinupMeasureStartTime = -1.0; // no longer short of cores - abandon the measurement
+				}
+
+				// Subtract our estimate of how much the leased agents we already hold will finish during spin-up:
+				// small when throughput is low (ramp up quickly), larger as it rises (taper off).
+				const int32 SpinupCompletion = FMath::CeilToInt(CompletionRate * SpinupLatency);
+				CurrentCapacityTarget = FMath::Max(0, RemoteWorkDemand - SpinupCompletion);
+				LastTargetUpdateTime = Now;
+			}
+
+			// Request the capacity target, floored at the cores actually running (never shed agents mid-job) and
+			// capped at GrowthAllowance beyond what Horde has delivered (never lease far ahead of delivery). Demand
+			// bounds it, so the requested core count drops as soon as work clears.
+			
+			// Once intake stalls the queue is a draining backlog, so drop the headroom and hold at the delivered
+			// cores instead of leasing agents that would arrive after the backlog empties. That hold only kicks in once
+			// we already hold a growth step's worth of leased agents; below that a stalled feed keeps the headroom, so
+			// a backlog with no leased agents (e.g. Horde delivered none despite our requests) can still acquire remote
+			// help once Horde starts delivering, instead of maintaining the requested core count at zero.
+			const bool bManagerStillFeeding = !bIntakeMeasured || IntakeRate > UbaJobProcessorOptions::IntakeActiveThreshold;
+			const bool bHaveWorkingAgents = ActiveRemote >= UbaJobProcessorOptions::GrowthAllowance;
+			const int32 GrowthHeadroom = (bManagerStillFeeding || !bHaveWorkingAgents) ? UbaJobProcessorOptions::GrowthAllowance : 0;
+			const int32 MaxRemoteCoresToRequest = FMath::Min3(RemoteWorkDemand, FMath::Max(CurrentCapacityTarget, ActiveRemote), GrantedRemoteCores + GrowthHeadroom);
+
+			LastRequestedCores = MaxRemoteCoresToRequest;
+
+			// Log on a significant change in request / granted / active-remote, or at least every
+			// RemoteCoreLogHeartbeat seconds so steady state stays visible.
+			const bool bLogHeartbeat = LastDiagnosticLogTime < 0.0 || (Now - LastDiagnosticLogTime) >= UbaJobProcessorOptions::RemoteCoreLogHeartbeat;
+			if (LastReportedRemoteCoreCount == INDEX_NONE
+				|| bLogHeartbeat
+				|| FMath::Abs(MaxRemoteCoresToRequest - LastReportedRemoteCoreCount) > UbaJobProcessorOptions::RemoteCoreCountLogThreshold
+				|| FMath::Abs(GrantedRemoteCores - LastReportedGrantedCores) > UbaJobProcessorOptions::RemoteCoreCountLogThreshold
+				|| FMath::Abs(ActiveRemote - LastReportedActiveRemote) > UbaJobProcessorOptions::RemoteCoreCountLogThreshold)
+			{
+				const int32 LeasedAgentCount = HordeAgentManager ? HordeAgentManager->GetAgentCount() : 0;
+
+				UE_LOGF(LogUbaController, Verbose, "Remote cores -- request: %d -> %d (demand %d, capacity %d), granted: %d across %d agents -- Active: %u local, %u remote -- Queued: %u submitted, %u pending -- rate: %.1f job/s, intake: %.1f job/s, spinup %.1fs",
+					LastReportedRemoteCoreCount, MaxRemoteCoresToRequest, RemoteWorkDemand, CurrentCapacityTarget, GrantedRemoteCores, LeasedAgentCount, NumActiveLocalJobs, NumActiveRemoteJobs, NumUbaQueuedJobs, ControllerModule.PendingRequestedCompilationCount.load(), CompletionRate, IntakeRate, SpinupLatency);
+				LastReportedRemoteCoreCount = MaxRemoteCoresToRequest;
+				LastReportedGrantedCores = GrantedRemoteCores;
+				LastReportedActiveRemote = ActiveRemote;
+				LastDiagnosticLogTime = Now;
+			}
+
 			if (HordeAgentManager)
 			{
 				HordeAgentManager->SetTargetCoreCount(MaxRemoteCoresToRequest);
 			}
-			
+
 			SessionServer_SetMaxRemoteProcessCount(UbaSessionServer, MaxRemoteCoresToRequest);
 
 
@@ -698,10 +858,13 @@ uint32 FUbaJobProcessor::Run()
 		
 		if (ControllerModule.PendingRequestedCompilationTasks.IsEmpty())
 		{
-			// wait for new tasks if there are none currently available; we only wait on the wake event as long as our shutdown timeout
-			// this will be triggered when we have new tasks to process or need to terminate the session (either due to a stop signal 
-			// from the controller module, or due to not receiving any new work within the timeout)
-			ControllerModule.ProcessorWakeEvent->Wait(UbaJobProcessorOptions::MaxTimeWithoutTasks * 1000);
+			// No tasks queued. While a UBA session is active, cap the wait at the controller tick / log heartbeat so
+			// it keeps re-evaluating the core target and logging while the scheduler drains; otherwise wait the full
+			// timeout. The wait also ends early when new tasks or a shutdown are signalled.
+			const float MaxWaitSeconds = UbaScheduler
+				? FMath::Min(UbaJobProcessorOptions::TargetUpdateInterval, UbaJobProcessorOptions::RemoteCoreLogHeartbeat)
+				: UbaJobProcessorOptions::MaxTimeWithoutTasks;
+			ControllerModule.ProcessorWakeEvent->Wait((uint32)(MaxWaitSeconds * 1000.0f));
 		}
 	}
 
