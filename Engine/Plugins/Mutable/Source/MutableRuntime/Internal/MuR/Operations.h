@@ -208,6 +208,10 @@ namespace UE::Mutable::Private
         /** Convert between pixel formats */
         IM_PIXELFORMAT,
 
+
+		/** Conform the image to a given image descriptor */
+		IM_CONFORM,
+
         /** Generate mipmaps up to a provided level */
         IM_MIPMAP,
 
@@ -974,6 +978,12 @@ namespace UE::Mutable::Private
 			EImageFormat format;
 			EImageFormat formatIfAlpha;
         };
+
+		struct ImageConformArgs
+		{
+			ADDRESS Source;
+			FImageDesc ConformDescriptor;
+		};
 
         struct ImageMipmapArgs
         {
