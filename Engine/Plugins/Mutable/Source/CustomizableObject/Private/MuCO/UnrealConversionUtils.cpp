@@ -1508,7 +1508,8 @@ namespace UnrealConversionUtils
 		const int32 LODIndex = Context->LODIndex;
 		USkeletalMesh *const SkeletalMesh = Context->SkeletalMesh.Get();
 
-		if (!Context->OriginalLOD->RenderSections.IsValidIndex(SectionIndex))
+		if (!Context->OriginalLOD->RenderSections.IsValidIndex(SectionIndex) ||
+			Context->OriginalLOD->RenderSections[SectionIndex].bDisabled)
 		{
 			return;
 		}
@@ -1930,8 +1931,15 @@ namespace UnrealConversionUtils
 			OutResult->EnsureSurfaceData();
 			if (OutResult->Surfaces.Num())
 			{
+				int32 MaterialIndex = Section.MaterialIndex;
+				const FSkeletalMeshLODInfo* SourceLODInfo = SkeletalMesh->GetLODInfo(Context->LODIndex);
+				if (SourceLODInfo && SourceLODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && SourceLODInfo->LODMaterialMap[SectionIndex] != INDEX_NONE)
+				{
+					MaterialIndex = SourceLODInfo->LODMaterialMap[SectionIndex];
+				}
+
 				check(OutResult->Surfaces.Num() == 1);
-				OutResult->Surfaces[0].Id = Section.MaterialIndex;
+				OutResult->Surfaces[0].Id = MaterialIndex;
 				OutResult->Surfaces[0].bCastShadow = Section.bCastShadow;
 				OutResult->Surfaces[0].bRecomputeTangent = Section.bRecomputeTangent;
 			}
@@ -1953,18 +1961,18 @@ namespace UnrealConversionUtils
 
 					const FClothBufferIndexMapping& SectionClothIndexMapping = ClothVertexBuffer.GetClothIndexMapping()[SectionIndex];
 					
-					const uint32 FirstClothVertex = SectionClothIndexMapping.BaseVertexIndex;
-					
 					uint32 FirstClothVertexNextSection = ClothVertexBuffer.GetNumVertices();
 					for (int32 MappingIndex = SectionIndex + 1; MappingIndex < SectionClothIndexMappings.Num(); ++MappingIndex)
 					{
-						const int32 BaseVertexIndex = SectionClothIndexMappings[MappingIndex].BaseVertexIndex;
-						if (BaseVertexIndex)
+						const int32 MappingOffset = SectionClothIndexMappings[MappingIndex].MappingOffset;
+						if (MappingOffset)
 						{
-							FirstClothVertexNextSection = BaseVertexIndex;
+							FirstClothVertexNextSection = MappingOffset;
+							break;
 						}
 					}
-					const uint32 NumClothVertex = FirstClothVertexNextSection - FirstClothVertex;
+
+					const uint32 NumClothVertex = FirstClothVertexNextSection - SectionClothIndexMapping.MappingOffset;
 					const uint32 NumInfluences = SectionClothIndexMapping.LODBiasStride / Section.NumVertices;
 
 					uint32 NumClothLOD = NumClothVertex / (NumInfluences * Section.NumVertices);
@@ -1979,7 +1987,7 @@ namespace UnrealConversionUtils
 						uint32 NumVertices = SectionClothIndexMapping.LODBiasStride * NumClothLOD;
 
 						OutResult->ClothSections[0].Data.SetNumUninitialized(NumVertices);
-						FMemory::Memcpy(OutResult->ClothSections[0].Data.GetData(), &Context->DataLOD->ClothVertexBuffer.MappingData(SectionClothIndexMapping.BaseVertexIndex), NumVertices * sizeof(FMeshToMeshVertData));
+						FMemory::Memcpy(OutResult->ClothSections[0].Data.GetData(), &Context->DataLOD->ClothVertexBuffer.MappingData(SectionClothIndexMapping.MappingOffset), NumVertices * sizeof(FMeshToMeshVertData));
 					}
 				}
 			}
