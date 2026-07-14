@@ -1012,6 +1012,8 @@ static bool SaveWorld(UWorld* World,
 	const FString NewWorldAssetName = FPackageName::GetLongPackageAssetName(NewPackageName);
 	const bool bNewPackageExists = FPackageName::DoesPackageExist(NewPackageName);
 	const bool bIsTempPackage = FPackageName::IsTempPackage(World->GetPackage()->GetName());
+	const UWorldPartition* const WorldPartition = World->GetWorldPartition();
+	const bool bHasTempExternalActors = bIsTempPackage && WorldPartition && WorldPartition->IsInitialized();
 	bool bValidWorldName = true;
 	bool bPackageNeedsRename = false;
 	bool bWorldNeedsRename = false;
@@ -1030,8 +1032,8 @@ static bool SaveWorld(UWorld* World,
 
 		if ( bValidWorldName )
 		{
-			// Rename the world if the package changed
-			if ( World->GetName() != NewWorldAssetName )
+			// Rename the world if the package changed, or if external actor paths need remapping
+			if ( World->GetName() != NewWorldAssetName || bHasTempExternalActors )
 			{
 				bValidWorldName = World->Rename( *NewWorldAssetName, NULL, REN_Test );
 				if ( bValidWorldName )
@@ -3831,8 +3833,22 @@ static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bo
 		if( bIsMapPackage )
 		{
 			FileTypes = FEditorFileUtils::GetFilterString(FI_Save);
-			FinalPackageFilename = FString::Printf( TEXT("Untitled%s"), *FPackageName::GetMapPackageExtension() );
 			SavePackageText = NSLOCTEXT("UnrealEd", "SaveMap", "Save Map");
+
+			// Use "NewMap" with a unique suffix, matching SaveAsImplementation.
+			const FString DefaultName = TEXT("NewMap");
+			FString DefaultLocation = *GetDefaultDirectory();
+			FString DefaultPackageName;
+			if (!FPackageName::TryConvertFilenameToLongPackageName(DefaultLocation / DefaultName, DefaultPackageName))
+			{
+				DefaultLocation = FPaths::ProjectContentDir() / TEXT("Maps");
+				ensure(FPackageName::TryConvertFilenameToLongPackageName(DefaultLocation / DefaultName, DefaultPackageName));
+			}
+			FString UniqueName;
+			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+			AssetToolsModule.Get().CreateUniqueAssetName(DefaultPackageName, TEXT(""), DefaultPackageName, UniqueName);
+
+			FinalPackageFilename = FPaths::GetCleanFilename(FPackageName::LongPackageNameToFilename(DefaultPackageName)) + FPackageName::GetMapPackageExtension();
 		}
 		else
 		{
