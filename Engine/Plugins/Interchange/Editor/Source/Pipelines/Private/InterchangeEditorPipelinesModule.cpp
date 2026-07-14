@@ -49,7 +49,7 @@ private:
 	virtual void ShutdownModule() override;
 
 	// Called when we start the module
-	void AcquireResources();
+	void RegisterItems();
 	
 	// Can be called multiple times
 	void ReleaseResources();
@@ -77,39 +77,12 @@ IMPLEMENT_MODULE(FInterchangeEditorPipelinesModule, InterchangeEditorPipelines)
 
 void FInterchangeEditorPipelinesModule::StartupModule()
 {
-	AcquireResources();
-}
-
-void FInterchangeEditorPipelinesModule::ShutdownModule()
-{
-	// Release resources in case the module is unloaded before OnPreExit fires, i.e. test tear-down or hot-reload
-	ReleaseResources();
-}
-
-void FInterchangeEditorPipelinesModule::AcquireResources()
-{
 	using namespace UE::Interchange::PresetAsset;
 
-	auto RegisterItems = [this]()
+	if (OnPostEngineInitHandle.IsValid())
 	{
-		RegisterPropertySectionMappings();
-		if (OnPostEngineInitHandle.IsValid())
-		{
-			FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
-		}
-
-		{
-			using namespace UE::Interchange;
-			IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-			AssetTools.GetFolderPermissionList()->AddDenyListItem(
-				Private::GetDenyListItemOwnerName(),
-				*FPresetAssetUtilities::GetPresetCacheDir()
-			);
-		}
-
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		OnScanEndedHandle = AssetRegistryModule.Get().OnScanEnded().AddLambda([]() { ConvertProjectStacksToPresets(); });
-	};
+		FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+	}
 
 	if (GEngine)
 	{
@@ -117,7 +90,7 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 	}
 	else
 	{
-		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FInterchangeEditorPipelinesModule::RegisterItems);
 	}
 
 	ClassesToUnregisterOnShutdown.Reset();
@@ -125,7 +98,7 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 
 	ClassesToUnregisterOnShutdown.Add(UInterchangeBaseNode::StaticClass()->GetFName());
 	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FInterchangeBaseNodeDetailsCustomization::MakeInstance));
-	
+
 	ClassesToUnregisterOnShutdown.Add(UInterchangePipelineBase::StaticClass()->GetFName());
 	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FInterchangePipelineBaseDetailsCustomization::MakeInstance));
 
@@ -153,12 +126,38 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 	IAssetTools& AssetTools = AssetToolsModule.Get();
 
 	InterchangeAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Interchange")), NSLOCTEXT("InterchangeEditorPipelineModule", "InterchangeAssetCategoryCategoryName", "Interchange"));
-	
+
 	PreExitHandle = FCoreDelegates::OnPreExit.AddLambda([this]()
 		{
-			//We must release the resources before the application start to unload modules
 			ReleaseResources();
 		});
+}
+
+void FInterchangeEditorPipelinesModule::ShutdownModule()
+{
+	// Release resources in case the module is unloaded before OnPreExit fires, i.e. test tear-down or hot-reload
+	ReleaseResources();
+}
+
+void FInterchangeEditorPipelinesModule::RegisterItems()
+{
+	RegisterPropertySectionMappings();
+
+	using namespace UE::Interchange;
+
+	{
+		IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+		AssetTools.GetFolderPermissionList()->AddDenyListItem(
+			Private::GetDenyListItemOwnerName(),
+			*FPresetAssetUtilities::GetPresetCacheDir()
+		);
+	}
+
+	if (!OnScanEndedHandle.IsValid())
+	{
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		OnScanEndedHandle = AssetRegistryModule.Get().OnScanEnded().AddLambda([]() { PresetAsset::ConvertProjectStacksToPresets(); });
+	}
 }
 
 void FInterchangeEditorPipelinesModule::ReleaseResources()
@@ -167,7 +166,18 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 	{
 		FCoreDelegates::OnPreExit.Remove(PreExitHandle);
 	}
-	
+
+	if (OnScanEndedHandle.IsValid())
+	{
+		if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+		{
+			if (IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet())
+			{
+				AssetRegistry->OnScanEnded().Remove(OnScanEndedHandle);
+			}
+		}
+	}
+
 	if(FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
 	{
 		using namespace UE::Interchange;
