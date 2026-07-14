@@ -8,6 +8,7 @@
 #include "Stats/StatsMisc.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInsights.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
@@ -24,6 +25,7 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "Misc/PathViews.h"
+#include "Misc/FileHelper.h"
 #include "SceneTexturesConfig.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCodeLibrary.h"
@@ -2565,11 +2567,33 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 
 	const TCHAR* DebugExtension = *DebugExtensionStr;
 	const TCHAR* DebugDescription = *DebugDescriptionStr;
-
 #else
 	const TCHAR* DebugExtension = nullptr;
 	const TCHAR* DebugDescription = nullptr;
-#endif
+#endif // ALLOW_SHADERMAP_DEBUG_DATA
+
+	// Dump translated Material.ush and Material IR (if it exists) to the shader debug directory for this material.
+	if (GShaderCompilingManager->GetDumpShaderDebugInfo() == FShaderCompilingManager::EDumpShaderDebugInfo::Always)
+	{
+		const FString MaterialDebugDir = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory() / FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString() / Material->GetDebugGroupName();
+		if (const FString* MaterialUsh = MaterialEnvironment->IncludeVirtualPathToContentsMap.Find(TEXT("/Engine/Generated/Material.ush")))
+		{
+			IFileManager::Get().MakeDirectory(*MaterialDebugDir, true);
+			FFileHelper::SaveStringToFile(*MaterialUsh, *(MaterialDebugDir / TEXT("Material.ush")));
+		}
+
+		if (const UMaterialInterface* MaterialInterface = Material->GetMaterialInterface())
+		{
+			if (const FMaterialInsights* Insights = MaterialInterface->MaterialInsight.Get())
+			{
+				if (!Insights->IRString.IsEmpty())
+				{
+					IFileManager::Get().MakeDirectory(*MaterialDebugDir, true);
+					FFileHelper::SaveStringToFile(Insights->IRString, *(MaterialDebugDir / TEXT("MaterialIR.txt")));
+				}
+			}
+		}
+	}
 
 	// Iterate over all vertex factory types.
 	for (const FMeshMaterialShaderMapLayout& MeshLayout : Layout.MeshShaderMaps)
