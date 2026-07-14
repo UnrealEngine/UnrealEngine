@@ -1703,8 +1703,9 @@ void FParallelMeshDrawCommandPass::DispatchDraw(FParallelCommandListSet* Paralle
 
 		// Distribute work evenly to the available task graph workers based on NumEstimatedDraws.
 		// Every task will then adjust it's working range based on FVisibleMeshDrawCommandProcessTask results.
+		// GetNumWorkerThreads() can transiently report 0 while the scheduler restarts its workers; floor at 1 to avoid dividing by zero.
 		const int32 NumThreads = FMath::Min<int32>(FTaskGraphInterface::Get().GetNumWorkerThreads(), ParallelCommandListSet->Width);
-		const int32 NumTasks = FMath::Min<int32>(NumThreads, FMath::DivideAndRoundUp(MaxNumDraws, ParallelCommandListSet->MinDrawsPerCommandList));
+		const int32 NumTasks = FMath::Max(1, FMath::Min<int32>(NumThreads, FMath::DivideAndRoundUp(MaxNumDraws, ParallelCommandListSet->MinDrawsPerCommandList)));
 		const int32 NumDrawsPerTask = FMath::DivideAndRoundUp(MaxNumDraws, NumTasks);
 
 		for (int32 TaskIndex = 0; TaskIndex < NumTasks; TaskIndex++)
@@ -1797,8 +1798,9 @@ void FParallelMeshDrawCommandPass::Dispatch(FRDGDispatchPassBuilder& DispatchPas
 
 	// Distribute work evenly to the available task graph workers based on NumEstimatedDraws.
 	// Every task will then adjust it's working range based on FVisibleMeshDrawCommandProcessTask results.
+	// GetNumWorkerThreads() can transiently report 0 while the scheduler restarts its workers; floor at 1 to avoid dividing by zero.
 	const int32 NumThreads = FMath::Min<int32>(FTaskGraphInterface::Get().GetNumWorkerThreads(), CVarRHICmdWidth.GetValueOnRenderThread());
-	const int32 NumTasks = FMath::Min<int32>(NumThreads, FMath::DivideAndRoundUp(MaxNumDraws, CVarRHICmdMinDrawsPerParallelCmdList.GetValueOnRenderThread()));
+	const int32 NumTasks = FMath::Max(1, FMath::Min<int32>(NumThreads, FMath::DivideAndRoundUp(MaxNumDraws, CVarRHICmdMinDrawsPerParallelCmdList.GetValueOnRenderThread())));
 	const int32 NumDrawsPerTask = FMath::DivideAndRoundUp(MaxNumDraws, NumTasks);
 
 	for (int32 TaskIndex = 0; TaskIndex < NumTasks; TaskIndex++)

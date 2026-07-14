@@ -154,8 +154,9 @@ FRDGBufferRef FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGrou
 		const uint32 TargetBindingsPerTask = 512;
 
 		// Distribute work evenly to the available task graph workers based on NumTotalShaderBindings.
+		// GetNumWorkerThreads() can transiently report 0 while the scheduler restarts its workers; floor at 1 to avoid dividing by zero.
 		const uint32 NumThreads = FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), CVarRHICmdWidth.GetValueOnRenderThread());
-		const uint32 NumTasks = FMath::Min(NumThreads, FMath::DivideAndRoundUp(NumTotalShaderBindings, TargetBindingsPerTask));
+		const uint32 NumTasks = FMath::Max(1u, FMath::Min(NumThreads, FMath::DivideAndRoundUp(NumTotalShaderBindings, TargetBindingsPerTask)));
 		const uint32 NumBindingsPerTask = FMath::DivideAndRoundUp(NumTotalShaderBindings, NumTasks);
 
 		for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
