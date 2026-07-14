@@ -4,21 +4,28 @@
 #include "MeshEntityComponent.h"
 
 //----------------------------------------------------------------------//
-// UMeshEntityComponentBaseImpl
+// FMeshEntityComponentBaseImpl
 //----------------------------------------------------------------------//
-verse::mesh_component* UMeshEntityComponentBaseImpl::GetMeshComponent() const
+FMeshEntityComponentBaseImpl::FMeshEntityComponentBaseImpl(verse::mesh_component& InOwner)
+	: Owner(&InOwner)
 {
-	return GetTypedOuter<verse::mesh_component>();
 }
 
-TNotNull<verse::mesh_component*> UMeshEntityComponentBaseImpl::GetMeshComponentChecked() const
+FMeshEntityComponentBaseImpl::~FMeshEntityComponentBaseImpl() = default;
+
+verse::mesh_component* FMeshEntityComponentBaseImpl::GetMeshComponent() const
+{
+	return Owner;
+}
+
+TNotNull<verse::mesh_component*> FMeshEntityComponentBaseImpl::GetMeshComponentChecked() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	checkf(MeshComponent, TEXT("Caller is expecting the mesh component to not be null"));
 	return MeshComponent;
 }
 
-void UMeshEntityComponentBaseImpl::GetMaterialsFromComponent(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const
+void FMeshEntityComponentBaseImpl::GetMaterialsFromComponent(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const
 {
 	if (verse::mesh_component* MeshComponent = GetMeshComponent())
 	{

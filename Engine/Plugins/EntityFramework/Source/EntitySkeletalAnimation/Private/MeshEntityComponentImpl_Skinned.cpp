@@ -34,9 +34,15 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "SpatialMath/Transform.h"
 
-FEntitySkinnedAssetImplFragment::FEntitySkinnedAssetImplFragment(TNotNull<UMeshEntityComponentImpl_Skinned*> InImplementation)
-	: Implementation(InImplementation)
+FEntitySkinnedAssetImplFragment::FEntitySkinnedAssetImplFragment(TNotNull<verse::mesh_component*> InOwner)
+	: OwnerComponent(InOwner)
 {
+}
+
+FMeshEntityComponentImpl_Skinned* FEntitySkinnedAssetImplFragment::GetImplementation() const
+{
+	verse::mesh_component* Owner = OwnerComponent.Get();
+	return Owner ? static_cast<FMeshEntityComponentImpl_Skinned*>(Owner->GetSkinnedMeshComponentInterface()) : nullptr;
 }
 
 FEntitySkinnedAssetFragment::FEntitySkinnedAssetFragment(TNotNull<const USkinnedAsset*> InAsset)
@@ -68,7 +74,7 @@ void UMeshEntityComponentImpl_SkinnedLODProcessor::Execute(FMassEntityManager& E
 			const TConstArrayView<FEntitySkinnedAssetImplFragment> ImplFragments = Context.GetFragmentView<FEntitySkinnedAssetImplFragment>();
 			for (const FEntitySkinnedAssetImplFragment& ImplFragment : ImplFragments)
 			{
-				UMeshEntityComponentImpl_Skinned* Impl = ImplFragment.Implementation.Get();
+				FMeshEntityComponentImpl_Skinned* Impl = ImplFragment.GetImplementation();
 				if (Impl == nullptr)
 				{
 					continue;
@@ -79,39 +85,45 @@ void UMeshEntityComponentImpl_SkinnedLODProcessor::Execute(FMassEntityManager& E
 		});
 }
 
-void UMeshEntityComponentImpl_Skinned::BeginDestroy()
+void FMeshEntityComponentImpl_Skinned::OnOwnerBeginDestroy()
 {
-	Super::BeginDestroy();
+	Super::OnOwnerBeginDestroy();
 
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifySkinnedMeshChanged_Concurrent(this);
 #endif
 }
 
+void FMeshEntityComponentImpl_Skinned::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(Collector);
+	Collector.AddReferencedObject(ModifierStackImpl);
+}
+
 #if WITH_EDITOR
-void UMeshEntityComponentImpl_Skinned::PostAssetCompilation()
+void FMeshEntityComponentImpl_Skinned::PostAssetCompilation()
 {
 	RecreateRenderState();
 }
 
-void UMeshEntityComponentImpl_Skinned::PostSkeletalHierarchyChange()
+void FMeshEntityComponentImpl_Skinned::PostSkeletalHierarchyChange()
 {
 	RecreateRenderState();
 }
 #endif
 
-USkinnedAsset* UMeshEntityComponentImpl_Skinned::GetSkinnedAsset() const
+USkinnedAsset* FMeshEntityComponentImpl_Skinned::GetSkinnedAsset() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	return MeshComponent ? Cast<USkinnedAsset>(MeshComponent->GetUEAsset()) : nullptr;
 }
 
-IPrimitiveComponent* UMeshEntityComponentImpl_Skinned::GetPrimitiveComponentInterface()
+IPrimitiveComponent* FMeshEntityComponentImpl_Skinned::GetPrimitiveComponentInterface()
 {
 	return this;
 }
 
-void UMeshEntityComponentImpl_Skinned::CreateRenderState(FRegisterComponentContext* Context)
+void FMeshEntityComponentImpl_Skinned::CreateRenderState(FRegisterComponentContext* Context)
 {
 	PrimitiveSceneDesc.PrimitiveComponentInterface = GetPrimitiveComponentInterface();
 
@@ -130,7 +142,7 @@ void UMeshEntityComponentImpl_Skinned::CreateRenderState(FRegisterComponentConte
 	Super::CreateRenderState(Context);
 }
 
-void UMeshEntityComponentImpl_Skinned::DestroyRenderState()
+void FMeshEntityComponentImpl_Skinned::DestroyRenderState()
 {
 	DestroyMeshObject();
 
@@ -141,9 +153,9 @@ void UMeshEntityComponentImpl_Skinned::DestroyRenderState()
 	Super::DestroyRenderState();
 }
 
-void UMeshEntityComponentImpl_Skinned::InitializeMass(TNotNull<verse::entity*> Entity)
+void FMeshEntityComponentImpl_Skinned::InitializeMass(TNotNull<verse::entity*> Entity)
 {
-	FEntitySkinnedAssetImplFragment ImplFragment(this);
+	FEntitySkinnedAssetImplFragment ImplFragment(GetMeshComponentChecked());
 	UE::SceneGraphAPI::Mass::AddInitializationFragment(Entity, TConstStructView<FMassFragment>(ImplFragment));
 	USkinnedAsset* SkinnedAsset = GetSkinnedAsset();
 	check(SkinnedAsset);
@@ -151,7 +163,7 @@ void UMeshEntityComponentImpl_Skinned::InitializeMass(TNotNull<verse::entity*> E
 	UE::SceneGraphAPI::Mass::AddInitializationSignal(Entity, UE::Mass::Signals::MeshChanged);
 }
 
-void UMeshEntityComponentImpl_Skinned::OnInitialized()
+void FMeshEntityComponentImpl_Skinned::OnInitialized()
 {
 	// Find a reference to our animation stack impl
 	verse::mesh_component* MeshComponent = GetMeshComponent();
@@ -169,7 +181,7 @@ void UMeshEntityComponentImpl_Skinned::OnInitialized()
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::BeginSimulation()
+void FMeshEntityComponentImpl_Skinned::BeginSimulation()
 {
 	Super::BeginSimulation();
 
@@ -179,7 +191,7 @@ void UMeshEntityComponentImpl_Skinned::BeginSimulation()
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::EndSimulation()
+void FMeshEntityComponentImpl_Skinned::EndSimulation()
 {
 	if (ensure(ModifierStackImpl))
 	{
@@ -189,7 +201,7 @@ void UMeshEntityComponentImpl_Skinned::EndSimulation()
 	Super::EndSimulation();
 }
 
-void UMeshEntityComponentImpl_Skinned::RegisterRenderProxyUpdate()
+void FMeshEntityComponentImpl_Skinned::RegisterRenderProxyUpdate()
 {
 	Super::RegisterRenderProxyUpdate();
 
@@ -221,12 +233,12 @@ void UMeshEntityComponentImpl_Skinned::RegisterRenderProxyUpdate()
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::AddToWorld()
+void FMeshEntityComponentImpl_Skinned::AddToWorld()
 {
 	Super::AddToWorld();
 }
 
-void UMeshEntityComponentImpl_Skinned::RemoveFromWorld()
+void FMeshEntityComponentImpl_Skinned::RemoveFromWorld()
 {
 	if (ensure(ModifierStackImpl))
 	{
@@ -237,17 +249,17 @@ void UMeshEntityComponentImpl_Skinned::RemoveFromWorld()
 	Super::RemoveFromWorld();
 }
 
-FBoxSphereBounds UMeshEntityComponentImpl_Skinned::ComputeBounds(const FTransform& LocalToWorld) const
+FBoxSphereBounds FMeshEntityComponentImpl_Skinned::ComputeBounds(const FTransform& LocalToWorld) const
 {
 	return WorldBounds;
 }
 
-FBoxSphereBounds UMeshEntityComponentImpl_Skinned::ComputeLocalBounds() const
+FBoxSphereBounds FMeshEntityComponentImpl_Skinned::ComputeLocalBounds() const
 {
 	return LocalBounds;
 }
 
-bool UMeshEntityComponentImpl_Skinned::ShouldCreateRenderState() const
+bool FMeshEntityComponentImpl_Skinned::ShouldCreateRenderState() const
 {
 	// It is especially important to avoid creating a render state for an invalid or compiling skinned asset.
 	// The shader compiler might try to replace materials on a component that has a render state but doesn't
@@ -269,7 +281,7 @@ bool UMeshEntityComponentImpl_Skinned::ShouldCreateRenderState() const
 	return true;
 }
 
-void UMeshEntityComponentImpl_Skinned::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
+void FMeshEntityComponentImpl_Skinned::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
 {
 	if (PredictedLODLevel < FirstLodIndex)
 	{
@@ -280,7 +292,7 @@ void UMeshEntityComponentImpl_Skinned::OnRenderAssetFirstLodChange(const UStream
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
+void FMeshEntityComponentImpl_Skinned::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	USkinnedAsset* SkinnedAsset = GetSkinnedAsset();
 
@@ -314,7 +326,7 @@ void UMeshEntityComponentImpl_Skinned::GetStreamingRenderAssetInfo(FStreamingTex
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::InitializeSceneProxyDescDynamicProperties()
+void FMeshEntityComponentImpl_Skinned::InitializeSceneProxyDescDynamicProperties()
 {
 	Super::InitializeSceneProxyDescDynamicProperties();
 
@@ -334,7 +346,7 @@ void UMeshEntityComponentImpl_Skinned::InitializeSceneProxyDescDynamicProperties
 	SceneProxyDesc.MeshObject = MeshObject;
 }
 
-FPrimitiveSceneProxy* UMeshEntityComponentImpl_Skinned::CreateSceneProxy()
+FPrimitiveSceneProxy* FMeshEntityComponentImpl_Skinned::CreateSceneProxy()
 {
 	FSceneInterface* Scene = GetWorldChecked()->Scene;
 	check(Scene);	// See if we need to support this case
@@ -394,7 +406,7 @@ FPrimitiveSceneProxy* UMeshEntityComponentImpl_Skinned::CreateSceneProxy()
 	return nullptr;
 }
 
-int32 UMeshEntityComponentImpl_Skinned::GetMaterialSlotIndex(FName InMaterialSlotName) const
+int32 FMeshEntityComponentImpl_Skinned::GetMaterialSlotIndex(FName InMaterialSlotName) const
 {
 	if (USkinnedAsset* SkinnedAsset = GetSkinnedAsset())
 	{
@@ -411,7 +423,7 @@ int32 UMeshEntityComponentImpl_Skinned::GetMaterialSlotIndex(FName InMaterialSlo
 	return INDEX_NONE;
 }
 
-void UMeshEntityComponentImpl_Skinned::SetParameterFromProperty(const FProperty* InProperty)
+void FMeshEntityComponentImpl_Skinned::SetParameterFromProperty(const FProperty* InProperty)
 {
 	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
 	{
@@ -426,19 +438,19 @@ void UMeshEntityComponentImpl_Skinned::SetParameterFromProperty(const FProperty*
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::UpdateRenderProxy(float DeltaTime)
+void FMeshEntityComponentImpl_Skinned::UpdateRenderProxy(float DeltaTime)
 {
 	UpdateSkinning();
 
 	Super::UpdateRenderProxy(DeltaTime);
 }
 
-UMaterialInterface* UMeshEntityComponentImpl_Skinned::GetMaterial(int32 MaterialIndex) const
+UMaterialInterface* FMeshEntityComponentImpl_Skinned::GetMaterial(int32 MaterialIndex) const
 {
 	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
 }
 
-int32 UMeshEntityComponentImpl_Skinned::GetNumMaterials() const
+int32 FMeshEntityComponentImpl_Skinned::GetNumMaterials() const
 {
 	if (USkinnedAsset* SkinnedAsset = GetSkinnedAsset())
 	{
@@ -447,37 +459,37 @@ int32 UMeshEntityComponentImpl_Skinned::GetNumMaterials() const
 	return 0;
 }
 
-void UMeshEntityComponentImpl_Skinned::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
+void FMeshEntityComponentImpl_Skinned::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
 {
 	FMeshComponentHelper::GetMaterialSlotsOverlayMaterial(*this, OutMaterialSlotOverlayMaterials);
 }
 
-FMaterialRelevance UMeshEntityComponentImpl_Skinned::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
+FMaterialRelevance FMeshEntityComponentImpl_Skinned::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
 {
 	return FMeshComponentHelper::GetMaterialRelevance(*this, InShaderPlatform);
 }
 
-UMaterialInterface* UMeshEntityComponentImpl_Skinned::GetOverlayMaterial() const
+UMaterialInterface* FMeshEntityComponentImpl_Skinned::GetOverlayMaterial() const
 {
 	return SceneProxyDesc.OverlayMaterial;
 }
 
-const TArray<TObjectPtr<UMaterialInterface>>& UMeshEntityComponentImpl_Skinned::GetComponentMaterialSlotsOverlayMaterial() const
+const TArray<TObjectPtr<UMaterialInterface>>& FMeshEntityComponentImpl_Skinned::GetComponentMaterialSlotsOverlayMaterial() const
 {
 	return SceneProxyDesc.MaterialSlotsOverlayMaterial;
 }
 
-void UMeshEntityComponentImpl_Skinned::GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& AssetMaterialSlotOverlayMaterials) const
+void FMeshEntityComponentImpl_Skinned::GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& AssetMaterialSlotOverlayMaterials) const
 {
 	FSkinnedMeshComponentHelper::GetDefaultMaterialSlotsOverlayMaterial(*this, AssetMaterialSlotOverlayMaterials);
 }
 
-void UMeshEntityComponentImpl_Skinned::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
+void FMeshEntityComponentImpl_Skinned::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
 	FSkinnedMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
 }
 
-UE::UAF::ISystemOutputAdapter::FInputData UMeshEntityComponentImpl_Skinned::GetInputData() const
+UE::UAF::ISystemOutputAdapter::FInputData FMeshEntityComponentImpl_Skinned::GetInputData() const
 {
 	// This function is called on a worker thread but we are good to access the properties because:
 	// - GetSkinnedAsset() accesses data that never changes after construction
@@ -485,21 +497,25 @@ UE::UAF::ISystemOutputAdapter::FInputData UMeshEntityComponentImpl_Skinned::GetI
 	return UE::UAF::ISystemOutputAdapter::FInputData(Cast<USkeletalMesh>(GetSkinnedAsset()), PredictedLODLevel);
 }
 
-void UMeshEntityComponentImpl_Skinned::SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext)
+void FMeshEntityComponentImpl_Skinned::SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext)
 {
 	// Signal on the GT that the pose was written (this function is called on a worker thread)
 	InContext.QueueOutputTraitEvent(
-		MakeTraitEvent<FAnimNextModule_ActionEvent>([WeakThis = TWeakObjectPtr<UMeshEntityComponentImpl_Skinned>(this)]()
+		MakeTraitEvent<FAnimNextModule_ActionEvent>([WeakOwner = TWeakObjectPtr<verse::mesh_component>(GetMeshComponent())]()
 		{
-			if (UMeshEntityComponentImpl_Skinned* This = WeakThis.Get())
+			// Resolve the current render impl from the owner; never touch a stale impl pointer (the impl can
+			// be reset/replaced while the owner stays alive).
+			verse::mesh_component* Owner = WeakOwner.Get();
+			IPrimitiveComponent* Prim = Owner ? Owner->GetPrimitiveComponentInterface() : nullptr;
+			if (Prim)
 			{
-				This->SignalRenderProxyUpdate();
+				static_cast<FMeshEntityComponentImpl*>(Prim)->SignalRenderProxyUpdate();
 			}
 		})
 	);
 }
 
-UPhysicsAsset* UMeshEntityComponentImpl_Skinned::GetPhysicsAsset() const
+UPhysicsAsset* FMeshEntityComponentImpl_Skinned::GetPhysicsAsset() const
 {
 	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GetSkinnedAsset()))
 	{
@@ -509,7 +525,7 @@ UPhysicsAsset* UMeshEntityComponentImpl_Skinned::GetPhysicsAsset() const
 	return nullptr;
 }
 
-UBodySetup* UMeshEntityComponentImpl_Skinned::GetBodySetup() const
+UBodySetup* FMeshEntityComponentImpl_Skinned::GetBodySetup() const
 {
 	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GetSkinnedAsset()))
 	{
@@ -519,12 +535,12 @@ UBodySetup* UMeshEntityComponentImpl_Skinned::GetBodySetup() const
 	return nullptr;
 }
 
-FSkeletalMeshObject* UMeshEntityComponentImpl_Skinned::CreateMeshObject() const
+FSkeletalMeshObject* FMeshEntityComponentImpl_Skinned::CreateMeshObject() const
 {
 	return FSkinnedMeshSceneProxyDesc::CreateMeshObject(SceneProxyDesc);
 }
 
-void UMeshEntityComponentImpl_Skinned::DestroyMeshObject()
+void FMeshEntityComponentImpl_Skinned::DestroyMeshObject()
 {
 	if (MeshObject)
 	{
@@ -534,13 +550,13 @@ void UMeshEntityComponentImpl_Skinned::DestroyMeshObject()
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::InitializeSkinning()
+void FMeshEntityComponentImpl_Skinned::InitializeSkinning()
 {
 	PoseSerialNumber = 0;
 	UpdateSkinning(true);
 }
 
-void UMeshEntityComponentImpl_Skinned::InitializeBounds()
+void FMeshEntityComponentImpl_Skinned::InitializeBounds()
 {
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GetSkinnedAsset());
 	check(SkeletalMesh);
@@ -550,7 +566,7 @@ void UMeshEntityComponentImpl_Skinned::InitializeBounds()
 	WorldBounds = LocalBounds.TransformBy(InLocalToWorld);
 }
 
-void UMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreating)
+void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreating)
 {
 	if(MeshObject)
 	{
@@ -777,14 +793,14 @@ void UMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 				}
 			};
 
-		// Cache component-space pose for Verse bone/socket transform queries.
-		CachedComponentSpacePose.Reset(ComponentSpacePose.Num());
-		CachedComponentSpacePose.Append(ComponentSpacePose.GetData(), ComponentSpacePose.Num());
+			// Cache component-space pose for Verse bone/socket transform queries.
+			CachedComponentSpacePose.Reset(ComponentSpacePose.Num());
+			CachedComponentSpacePose.Append(ComponentSpacePose.GetData(), ComponentSpacePose.Num());
 
-		CalcMeshBound(ComponentSpacePose, GetTransform(), WorldBounds, LocalBounds);
+			CalcMeshBound(ComponentSpacePose, GetTransform(), WorldBounds, LocalBounds);
 
 			FSkinnedMeshSceneProxyDynamicData DynamicData;
-			DynamicData.Name = GetFName();
+			DynamicData.Name = GetMeshComponent()->GetFName();
 			DynamicData.ComponentWorldTransform = GetTransform();
 			DynamicData.CurrentBoneTransformFrame = GFrameCounter;
 			DynamicData.CurrentBoneTransformRevisionNumber = PoseSerialNumber;
@@ -836,7 +852,7 @@ void UMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			CachedComponentSpacePose = ComponentSpaceRefPose;
 
 			FSkinnedMeshSceneProxyDynamicData DynamicData;
-			DynamicData.Name = GetFName();
+			DynamicData.Name = GetMeshComponent()->GetFName();
 			DynamicData.ComponentWorldTransform = GetTransform();
 			DynamicData.CurrentBoneTransformFrame = GFrameCounter;
 			DynamicData.CurrentBoneTransformRevisionNumber = PoseSerialNumber;
@@ -863,7 +879,7 @@ void UMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 	}
 }
 
-void UMeshEntityComponentImpl_Skinned::ComputePredictedLODLevel()
+void FMeshEntityComponentImpl_Skinned::ComputePredictedLODLevel()
 {
 	USkinnedAsset* SkinnedAsset = GetSkinnedAsset();
 	if (SkinnedAsset == nullptr)
@@ -914,12 +930,12 @@ void UMeshEntityComponentImpl_Skinned::ComputePredictedLODLevel()
 }
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-void UMeshEntityComponentImpl_Skinned::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+void FMeshEntityComponentImpl_Skinned::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
 	// TODO
 }
 
-void UMeshEntityComponentImpl_Skinned::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
+void FMeshEntityComponentImpl_Skinned::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
 {
 	Super::SetupPrecachePSOParams(Params);
 
@@ -927,7 +943,7 @@ void UMeshEntityComponentImpl_Skinned::SetupPrecachePSOParams(FPSOPrecacheParams
 }
 #endif
 
-bool UMeshEntityComponentImpl_Skinned::GetSocketTransform(
+bool FMeshEntityComponentImpl_Skinned::GetSocketTransform(
 	FName InSocketName,
 	FTransform& OutTransform,
 	bool bWorldSpace) const
@@ -979,7 +995,7 @@ bool UMeshEntityComponentImpl_Skinned::GetSocketTransform(
 	return bFound;
 }
 
-bool UMeshEntityComponentImpl_Skinned::HasSocket(FName InSocketName) const
+bool FMeshEntityComponentImpl_Skinned::HasSocket(FName InSocketName) const
 {
 	if (const USkinnedAsset* SkinnedAsset = GetSkinnedAsset())
 	{

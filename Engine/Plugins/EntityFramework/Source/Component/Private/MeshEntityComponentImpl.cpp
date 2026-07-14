@@ -15,8 +15,7 @@
 #include "PSOPrecacheMaterial.h"
 #include "ContentStreaming.h"
 #include "Engine/StaticMesh.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshEntityComponentImpl)
+#include "UObject/UObjectGlobals.h"
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 bool bGEnableMeshComponentPSOSupport = true;
@@ -81,22 +80,20 @@ struct HEntityComponentHitProxy : public HHitProxy
 IMPLEMENT_HIT_PROXY(HEntityComponentHitProxy, HHitProxy);
 
 //----------------------------------------------------------------------//
-// UMeshEntityComponentImpl
+// FMeshEntityComponentImpl
 //----------------------------------------------------------------------//
 
-bool UMeshEntityComponentImpl::IsAddedToWorld()
+bool FMeshEntityComponentImpl::IsAddedToWorld()
 {
 	return ProxyState != ProxyCreationState::None;
 }
 
-void UMeshEntityComponentImpl::BeginDestroy()
+void FMeshEntityComponentImpl::OnOwnerBeginDestroy()
 {
 	if (StreamingState.IsAttachedToStreamingManager())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}
-
-	Super::BeginDestroy();
 
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(this);
@@ -114,31 +111,34 @@ void UMeshEntityComponentImpl::BeginDestroy()
 	RenderCommandFence.BeginFence();
 }
 
-bool UMeshEntityComponentImpl::IsReadyForFinishDestroy()
+bool FMeshEntityComponentImpl::IsReadyForOwnerFinishDestroy() const
 {
-	const bool bSuperIsReady = Super::IsReadyForFinishDestroy();
-	// Don't allow the component to the purged until its pending scene detachments have completed.
-	return bSuperIsReady && RenderCommandFence.IsFenceComplete() && (PrimitiveSceneData.AttachmentCounter.GetValue() == 0);
+	// Don't allow the owner to be purged until our pending scene detachments have completed.
+	return RenderCommandFence.IsFenceComplete() && (PrimitiveSceneData.AttachmentCounter.GetValue() == 0);
 }
 
-void UMeshEntityComponentImpl::FinishDestroy()
+void FMeshEntityComponentImpl::OnOwnerFinishDestroy()
 {
 	// The detach fence has cleared so we better not be attached to the scene.
 	check(PrimitiveSceneData.AttachmentCounter.GetValue() == 0);
-	Super::FinishDestroy();
 }
 
-void UMeshEntityComponentImpl::RegisterRenderProxyUpdate()
+void FMeshEntityComponentImpl::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(OverrideMaterials);
+}
+
+void FMeshEntityComponentImpl::RegisterRenderProxyUpdate()
 {
 	UWorldExecutionSubsystem* ExecutionSubSystem = UWorld::GetSubsystem<UWorldExecutionSubsystem>(GetWorldChecked());
 	if (ensure(ExecutionSubSystem))
 	{
 		UpdateRenderProxySignal = ExecutionSubSystem->GetEndFrame()->RegisterSyncNode(FName("RenderProxyUpdate"), true);
-		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterObject(this, &UMeshEntityComponentImpl::UpdateRenderProxy, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
+		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxy(DeltaTime); }, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
 	}
 }
 
-void UMeshEntityComponentImpl::AddToWorld()
+void FMeshEntityComponentImpl::AddToWorld()
 {
 	RegisterRenderProxyUpdate();
 
@@ -155,7 +155,7 @@ void UMeshEntityComponentImpl::AddToWorld()
 	}
 }
 
-void UMeshEntityComponentImpl::RemoveFromWorld()
+void FMeshEntityComponentImpl::RemoveFromWorld()
 {
 	DestroyRenderState();
 
@@ -169,21 +169,21 @@ void UMeshEntityComponentImpl::RemoveFromWorld()
 	UnregisterRenderProxyUpdate();
 }
 
-void UMeshEntityComponentImpl::BeginSimulation()
+void FMeshEntityComponentImpl::BeginSimulation()
 {
 }
 
-void UMeshEntityComponentImpl::EndSimulation()
+void FMeshEntityComponentImpl::EndSimulation()
 {
 }
 
-void UMeshEntityComponentImpl::UnregisterRenderProxyUpdate()
+void FMeshEntityComponentImpl::UnregisterRenderProxyUpdate()
 {
 	FExecutionManager::Get().Unregister(RenderProxyUpdate);
 	FExecutionManager::Get().Unregister(UpdateRenderProxySignal);
 }
 
-void UMeshEntityComponentImpl::SignalRenderProxyUpdate()
+void FMeshEntityComponentImpl::SignalRenderProxyUpdate()
 {
 	if (IsAddedToWorld() && UpdateRenderProxySignal.IsConnected())
 	{
@@ -191,50 +191,50 @@ void UMeshEntityComponentImpl::SignalRenderProxyUpdate()
 	}
 }
 
-TNotNull<UWorld*> UMeshEntityComponentImpl::GetWorldChecked() const
+TNotNull<UWorld*> FMeshEntityComponentImpl::GetWorldChecked() const
 {
 	UWorld* WorldPtr = GetWorld();
 	check(WorldPtr);
 	return WorldPtr;
 }
 
-verse::entity* UMeshEntityComponentImpl::GetEntity() const
+verse::entity* FMeshEntityComponentImpl::GetEntity() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	return MeshComponent ? MeshComponent->GetEntity() : nullptr;
 }
 
-UObject* UMeshEntityComponentImpl::GetUEAsset() const
+UObject* FMeshEntityComponentImpl::GetUEAsset() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	return MeshComponent ? MeshComponent->GetUEAsset() : nullptr;
 }
 
-IInterface_AsyncCompilation* UMeshEntityComponentImpl::GetAsyncCompilationInterface() const
+IInterface_AsyncCompilation* FMeshEntityComponentImpl::GetAsyncCompilationInterface() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	return MeshComponent ? Cast<IInterface_AsyncCompilation>(MeshComponent->GetUEAsset()) : nullptr;
 }
 
-FMatrix UMeshEntityComponentImpl::GetRenderMatrix() const
+FMatrix FMeshEntityComponentImpl::GetRenderMatrix() const
 {
 	return GetRenderTransform().ToMatrixWithScale();
 }
 
-FTransform UMeshEntityComponentImpl::GetRenderTransform() const
+FTransform FMeshEntityComponentImpl::GetRenderTransform() const
 {
 	// Return RenderTransformOverride if set, otherwise return GetTransform().
 	return RenderTransformOverride.Get(GetTransform());
 }
 
-void UMeshEntityComponentImpl::SetRenderTransformOverride(const FTransform& InWorld)
+void FMeshEntityComponentImpl::SetRenderTransformOverride(const FTransform& InWorld)
 {
 	RenderTransformOverride = InWorld;
 	bRenderTransformDirty = true;
 	SignalRenderProxyUpdate();
 }
 
-void UMeshEntityComponentImpl::ClearRenderTransformOverride()
+void FMeshEntityComponentImpl::ClearRenderTransformOverride()
 {
 	if (RenderTransformOverride.IsSet())
 	{
@@ -244,7 +244,15 @@ void UMeshEntityComponentImpl::ClearRenderTransformOverride()
 	}
 }
 
-bool UMeshEntityComponentImpl::GetVisibleInGame() const
+void FMeshEntityComponentImpl::FlushCustomPrimitiveDataToScene()
+{
+	if (FSceneInterface* Scene = GetScene())
+	{
+		Scene->UpdateCustomPrimitiveData(&PrimitiveSceneDesc, CustomPrimitiveData);
+	}
+}
+
+bool FMeshEntityComponentImpl::GetVisibleInGame() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	if (IsValid(MeshComponent) == false)
@@ -260,7 +268,7 @@ bool UMeshEntityComponentImpl::GetVisibleInGame() const
 	return MeshComponent->IsVisible();
 }
 
-bool UMeshEntityComponentImpl::GetVisibleInEditor() const
+bool FMeshEntityComponentImpl::GetVisibleInEditor() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	if (IsValid(MeshComponent) == false)
@@ -278,7 +286,7 @@ bool UMeshEntityComponentImpl::GetVisibleInEditor() const
 	return MeshComponent->IsVisible();
 }
 
-void UMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
+void FMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
 {
 	if (bRenderStateDirty)
 	{
@@ -304,27 +312,19 @@ void UMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
 	}
 }
 
-FPrimitiveSceneProxyDesc& UMeshEntityComponentImpl::GetSceneProxyDesc()
+FPrimitiveSceneProxyDesc& FMeshEntityComponentImpl::GetSceneProxyDesc()
 {
 	static FPrimitiveSceneProxyDesc Dummy;
 	checkNoEntry();
 	return Dummy;
 }
 
-const FPrimitiveSceneProxyDesc& UMeshEntityComponentImpl::GetSceneProxyDesc() const
+const FPrimitiveSceneProxyDesc& FMeshEntityComponentImpl::GetSceneProxyDesc() const
 {
-	return const_cast<UMeshEntityComponentImpl*>(this)->GetSceneProxyDesc();
+	return const_cast<FMeshEntityComponentImpl*>(this)->GetSceneProxyDesc();
 }
 
-void UMeshEntityComponentImpl::FlushCustomPrimitiveDataToScene()
-{
-	if (FSceneInterface* Scene = GetScene())
-	{
-		Scene->UpdateCustomPrimitiveData(&PrimitiveSceneDesc, CustomPrimitiveData);
-	}
-}
-
-void UMeshEntityComponentImpl::ResetSceneProxyDescUnsupportedProperties()
+void FMeshEntityComponentImpl::ResetSceneProxyDescUnsupportedProperties()
 {
 	// Properties that will be initialized by InitializeSceneProxyDescDynamicProperties
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
@@ -344,7 +344,7 @@ void UMeshEntityComponentImpl::ResetSceneProxyDescUnsupportedProperties()
 #endif
 }
 
-void UMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
+void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 {
 	check(GetWorld());
 	check(GetScene());
@@ -357,7 +357,7 @@ void UMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.ComponentId = PrimitiveSceneData.PrimitiveSceneId;
 	UObject const* AdditionalStatObjectPtr = GetUEAsset();
 	SceneProxyDesc.StatId = AdditionalStatObjectPtr ? AdditionalStatObjectPtr->GetStatID(true) : TStatId();
-	SceneProxyDesc.Owner = this;
+	SceneProxyDesc.Owner = GetMeshComponent();
 #if !WITH_STATE_STREAM
 	SceneProxyDesc.World = GetWorld();
 #endif
@@ -411,18 +411,18 @@ void UMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 	/////////////////////////////////////////////////////////////////////////////////
 }
 
-void UMeshEntityComponentImpl::OnVisualPropertyChanged()
+void FMeshEntityComponentImpl::OnVisualPropertyChanged()
 {
 	MarkRenderStateDirty();
 }
 
-TConstArrayView<TObjectPtr<UMaterialInterface>> UMeshEntityComponentImpl::GetOverrideMaterials() const
+TConstArrayView<TObjectPtr<UMaterialInterface>> FMeshEntityComponentImpl::GetOverrideMaterials() const
 {
 	return OverrideMaterials;
 }
 
 #if MESH_DRAW_COMMAND_STATS
-void UMeshEntityComponentImpl::SetMeshDrawCommandStatsCategory(FName InCategory)
+void FMeshEntityComponentImpl::SetMeshDrawCommandStatsCategory(FName InCategory)
 {
 	if (MeshDrawCommandStatsCategory != InCategory)
 	{
@@ -431,22 +431,22 @@ void UMeshEntityComponentImpl::SetMeshDrawCommandStatsCategory(FName InCategory)
 	}
 }
 
-FName UMeshEntityComponentImpl::GetMeshDrawCommandStatsCategory() const
+FName FMeshEntityComponentImpl::GetMeshDrawCommandStatsCategory() const
 {
-	static const FName NAME_UMeshEntityComponentImpl("UMeshEntityComponentImpl");
-	return MeshDrawCommandStatsCategory.IsNone() ? NAME_UMeshEntityComponentImpl : MeshDrawCommandStatsCategory;
+	static const FName NAME_FMeshEntityComponentImpl("FMeshEntityComponentImpl");
+	return MeshDrawCommandStatsCategory.IsNone() ? NAME_FMeshEntityComponentImpl : MeshDrawCommandStatsCategory;
 }
 #endif // MESH_DRAW_COMMAND_STATS
 
-void UMeshEntityComponentImpl::BuildSceneDesc()
+void FMeshEntityComponentImpl::BuildSceneDesc()
 {
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	PrimitiveSceneDesc.ProxyDesc = &SceneProxyDesc;
 	PrimitiveSceneDesc.PrimitiveComponentInterface = this;
 	PrimitiveSceneDesc.PrimitiveSceneData = &PrimitiveSceneData;
 	PrimitiveSceneDesc.SceneProxy = nullptr;
-	PrimitiveSceneDesc.PrimitiveUObject = this;
-	const FTransform Transform = GetRenderTransform();
+	PrimitiveSceneDesc.PrimitiveUObject = GetMeshComponent();
+	const FTransform Transform = GetTransform();
 	PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 	PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetTranslation();
 	PrimitiveSceneDesc.Bounds = ComputeBounds(Transform);
@@ -454,7 +454,7 @@ void UMeshEntityComponentImpl::BuildSceneDesc()
 	PrimitiveSceneDesc.Mobility = SceneProxyDesc.Mobility;
 }
 
-void UMeshEntityComponentImpl::RecreateRenderState()
+void FMeshEntityComponentImpl::RecreateRenderState()
 {
 	if ((GetAsyncCompilationInterface() && GetAsyncCompilationInterface()->IsCompiling()) || (ProxyState == ProxyCreationState::Creating))
 	{
@@ -469,7 +469,7 @@ void UMeshEntityComponentImpl::RecreateRenderState()
 	}
 }
 
-void UMeshEntityComponentImpl::UpdateMeshTransform(float DeltaTime)
+void FMeshEntityComponentImpl::UpdateMeshTransform(float DeltaTime)
 {
 	bRenderTransformDirty = true;
 	SignalRenderProxyUpdate();
@@ -477,7 +477,7 @@ void UMeshEntityComponentImpl::UpdateMeshTransform(float DeltaTime)
 
 #if WITH_EDITOR
 
-void UMeshEntityComponentImpl::SetRenderAsSelected(bool bInSelected)
+void FMeshEntityComponentImpl::SetRenderAsSelected(bool bInSelected)
 {
 	if (bRenderAsSelected != bInSelected)
 	{
@@ -490,7 +490,7 @@ void UMeshEntityComponentImpl::SetRenderAsSelected(bool bInSelected)
 	}
 }
 
-void UMeshEntityComponentImpl::SetLevelInstanceEditingState(bool bInLevelInstanceEditingState)
+void FMeshEntityComponentImpl::SetLevelInstanceEditingState(bool bInLevelInstanceEditingState)
 {
 	if (bLevelInstanceEditingState != bInLevelInstanceEditingState)
 	{
@@ -503,14 +503,14 @@ void UMeshEntityComponentImpl::SetLevelInstanceEditingState(bool bInLevelInstanc
 	}
 }
 
-void UMeshEntityComponentImpl::SetHiddenInEditor(bool bHidden)
+void FMeshEntityComponentImpl::SetHiddenInEditor(bool bHidden)
 {
 	// The actual state is already set on the TEDS row for the component so we just have to mark the render state as dirty here
 	// This function should only be called by a TEDS processor when the state actually changes so we don't need to check
 	MarkRenderStateDirty();
 }
 
-bool UMeshEntityComponentImpl::IsHiddenInEditor() const
+bool FMeshEntityComponentImpl::IsHiddenInEditor() const
 {
 	using namespace UE::Editor::DataStorage;
 	
@@ -531,20 +531,20 @@ bool UMeshEntityComponentImpl::IsHiddenInEditor() const
 
 #endif // WITH_EDITOR
 
-FBoxSphereBounds UMeshEntityComponentImpl::GetLocalBounds() const
+FBoxSphereBounds FMeshEntityComponentImpl::GetLocalBounds() const
 {
 	// validate we don't call this while it's not initialized
 	check(ProxyState > ProxyCreationState::Creating);
 	return PrimitiveSceneDesc.LocalBounds;
 }
 
-bool UMeshEntityComponentImpl::IsFirstPersonRelevant() const
+bool FMeshEntityComponentImpl::IsFirstPersonRelevant() const
 {
 	return GetSceneProxyDesc().IsFirstPersonRelevant();
 }
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-void UMeshEntityComponentImpl::OnPrecacheFinished(int32 JobSetThatJustCompleted)
+void FMeshEntityComponentImpl::OnPrecacheFinished(int32 JobSetThatJustCompleted)
 {
 	check(bGEnableMeshComponentPSOSupport);
 
@@ -554,14 +554,15 @@ void UMeshEntityComponentImpl::OnPrecacheFinished(int32 JobSetThatJustCompleted)
 	MarkRenderStateDirty();
 }
 
-void UMeshEntityComponentImpl::RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents)
+void FMeshEntityComponentImpl::RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents)
 {
 	check(bGEnableMeshComponentPSOSupport);
 
 	struct FPSOPrecacheFinishedTask
 	{
-		explicit FPSOPrecacheFinishedTask(UMeshEntityComponentImpl* InImpl, int32 InJobSetThatJustCompleted)
-			: WeakImpl(InImpl)
+		explicit FPSOPrecacheFinishedTask(FMeshEntityComponentImpl* InImpl, int32 InJobSetThatJustCompleted)
+			: WeakOwner(InImpl->GetMeshComponent())
+			, Impl(InImpl)
 			, JobSetThatJustCompleted(InJobSetThatJustCompleted)
 		{
 		}
@@ -572,7 +573,7 @@ void UMeshEntityComponentImpl::RequestRecreateRenderStateWhenPSOPrecacheFinished
 
 		void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 		{
-			if (UMeshEntityComponentImpl* Impl = WeakImpl.Get())
+			if (WeakOwner.IsValid())
 			{
 				// Validate that the component is still part of a streamed-in level
 				if (Impl->GetWorld())
@@ -582,7 +583,8 @@ void UMeshEntityComponentImpl::RequestRecreateRenderStateWhenPSOPrecacheFinished
 			}
 		}
 
-		TWeakObjectPtr<UMeshEntityComponentImpl> WeakImpl;
+		TWeakObjectPtr<verse::mesh_component> WeakOwner;
+		FMeshEntityComponentImpl* Impl;
 		int32 JobSetThatJustCompleted;
 	};
 
@@ -597,7 +599,7 @@ void UMeshEntityComponentImpl::RequestRecreateRenderStateWhenPSOPrecacheFinished
 	bPSOPrecacheCalled = true;
 }
 
-void UMeshEntityComponentImpl::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
+void FMeshEntityComponentImpl::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
 {
 	check(bGEnableMeshComponentPSOSupport);
 
@@ -634,7 +636,7 @@ void UMeshEntityComponentImpl::SetupPrecachePSOParams(FPSOPrecacheParams& Params
 
 #endif
 
-bool UMeshEntityComponentImpl::IsPSOPrecaching() const
+bool FMeshEntityComponentImpl::IsPSOPrecaching() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	return bGEnableMeshComponentPSOSupport && (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet);
@@ -643,7 +645,7 @@ bool UMeshEntityComponentImpl::IsPSOPrecaching() const
 #endif
 }
 
-bool UMeshEntityComponentImpl::UsePSOPrecacheFallbackMaterial() const
+bool FMeshEntityComponentImpl::UsePSOPrecacheFallbackMaterial() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	return bGEnableMeshComponentPSOSupport && IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
@@ -652,7 +654,7 @@ bool UMeshEntityComponentImpl::UsePSOPrecacheFallbackMaterial() const
 #endif
 }
 
-bool UMeshEntityComponentImpl::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
+bool FMeshEntityComponentImpl::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	check(bGEnableMeshComponentPSOSupport);
@@ -677,43 +679,45 @@ bool UMeshEntityComponentImpl::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePr
 #endif
 }
 
-bool UMeshEntityComponentImpl::IsRenderStateCreated() const 
+bool FMeshEntityComponentImpl::IsRenderStateCreated() const 
 {
 	return ProxyState == ProxyCreationState::Created;
 }
 
-bool UMeshEntityComponentImpl::IsRenderStateDirty() const 
+bool FMeshEntityComponentImpl::IsRenderStateDirty() const 
 {
 	return bRenderStateDirty;
 }
 
-bool UMeshEntityComponentImpl::IsRegistered() const 
+bool FMeshEntityComponentImpl::IsRegistered() const 
 {
 	//@ec-todo: Should be synced with AddedToWorld, but not available yet as an API
 	return (ProxyState != ProxyCreationState::None);
 }
 
-bool UMeshEntityComponentImpl::IsUnreachable() const
+bool FMeshEntityComponentImpl::IsUnreachable() const
 {
-	return Super::IsUnreachable();
+	const verse::mesh_component* MeshComponent = GetMeshComponent();
+	return !MeshComponent || MeshComponent->IsUnreachable();
 }
 
-bool UMeshEntityComponentImpl::IsStaticMobility() const
-{
-	return false;
-}
-
-bool UMeshEntityComponentImpl::IsMipStreamingForced() const
+bool FMeshEntityComponentImpl::IsStaticMobility() const
 {
 	return false;
 }
 
-UWorld* UMeshEntityComponentImpl::GetWorld() const
+bool FMeshEntityComponentImpl::IsMipStreamingForced() const
 {
-	return Super::GetWorld();
+	return false;
 }
 
-FSceneInterface* UMeshEntityComponentImpl::GetScene() const 
+UWorld* FMeshEntityComponentImpl::GetWorld() const
+{
+	const verse::mesh_component* MeshComponent = GetMeshComponent();
+	return MeshComponent ? MeshComponent->GetWorld() : nullptr;
+}
+
+FSceneInterface* FMeshEntityComponentImpl::GetScene() const 
 {
 	if (UWorld* World = GetWorld())
 	{
@@ -722,38 +726,38 @@ FSceneInterface* UMeshEntityComponentImpl::GetScene() const
 	return nullptr;
 }
 
-FPrimitiveSceneProxy* UMeshEntityComponentImpl::GetSceneProxy() const 
+FPrimitiveSceneProxy* FMeshEntityComponentImpl::GetSceneProxy() const 
 {
 	return PrimitiveSceneData.SceneProxy;
 }
 
-void UMeshEntityComponentImpl::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const
+void FMeshEntityComponentImpl::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const
 {
 	//@todo-ec: implement
 }
 
-UObject* UMeshEntityComponentImpl::GetUObject()
+UObject* FMeshEntityComponentImpl::GetUObject()
 {
-	return this;
+	return GetMeshComponent();
 }
 
-const UObject* UMeshEntityComponentImpl::GetUObject() const
+const UObject* FMeshEntityComponentImpl::GetUObject() const
 {
-	return this;
+	return GetMeshComponent();
 }
 
-void UMeshEntityComponentImpl::MarkRenderStateDirty() 
+void FMeshEntityComponentImpl::MarkRenderStateDirty() 
 {
 	bRenderStateDirty = true;
 	SignalRenderProxyUpdate();
 }
 
-void UMeshEntityComponentImpl::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
+void FMeshEntityComponentImpl::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
 {
 	// Implementation not required.
 }
 
-void UMeshEntityComponentImpl::DestroyRenderState()
+void FMeshEntityComponentImpl::DestroyRenderState()
 {
 	if (ProxyState == ProxyCreationState::Created)
 	{
@@ -770,7 +774,7 @@ void UMeshEntityComponentImpl::DestroyRenderState()
 	}
 }
 
-void UMeshEntityComponentImpl::CreateRenderState(FRegisterComponentContext* Context) 
+void FMeshEntityComponentImpl::CreateRenderState(FRegisterComponentContext* Context) 
 {
 	//@todo-ec: Batch registration support
 	/*if (Context)
@@ -797,22 +801,24 @@ void UMeshEntityComponentImpl::CreateRenderState(FRegisterComponentContext* Cont
 	ConditionalNotifyStreamingPrimitiveUpdated_Concurrent();
 }
 
-FString UMeshEntityComponentImpl::GetName() const
+FString FMeshEntityComponentImpl::GetName() const
 {
-	return Super::GetName();
+	const verse::mesh_component* MeshComponent = GetMeshComponent();
+	return MeshComponent ? MeshComponent->GetName() : FString();
 }
 
-FString UMeshEntityComponentImpl::GetFullName() const
+FString FMeshEntityComponentImpl::GetFullName() const
 {
-	return Super::GetFullName();
+	const verse::mesh_component* MeshComponent = GetMeshComponent();
+	return MeshComponent ? MeshComponent->GetFullName() : FString();
 }
 
-void UMeshEntityComponentImpl::PrecachePSOs() 
+void FMeshEntityComponentImpl::PrecachePSOs() 
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	if (bGEnableMeshComponentPSOSupport)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UMeshEntityComponentImpl::PrecachePSOs);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FMeshEntityComponentImpl::PrecachePSOs);
 
 		// Clear the current request data
 		MaterialPSOPrecacheRequestIDs.Empty();
@@ -838,7 +844,7 @@ void UMeshEntityComponentImpl::PrecachePSOs()
 #endif
 }
 
-FTransform UMeshEntityComponentImpl::GetTransform() const 
+FTransform FMeshEntityComponentImpl::GetTransform() const 
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	check(MeshComponent);
@@ -846,80 +852,80 @@ FTransform UMeshEntityComponentImpl::GetTransform() const
 	return MeshComponent->GetTransform();
 }
 
-const FBoxSphereBounds& UMeshEntityComponentImpl::GetBounds() const
+const FBoxSphereBounds& FMeshEntityComponentImpl::GetBounds() const
 {
 	// validate we don't call this while it's not initialized
 	check(ProxyState != ProxyCreationState::None);
 	return PrimitiveSceneDesc.Bounds;
 }
 
-float UMeshEntityComponentImpl::GetLastRenderTimeOnScreen() const 
+float FMeshEntityComponentImpl::GetLastRenderTimeOnScreen() const 
 {
 	return PrimitiveSceneData.GetLastRenderTimeOnScreen();
 }
 
-UObject* UMeshEntityComponentImpl::GetOwner() const 
+UObject* FMeshEntityComponentImpl::GetOwner() const 
 {
 	return GetEntity();
 }
 
-FRenderAssetOwnerStreamingState& UMeshEntityComponentImpl::GetStreamingState() const
+FRenderAssetOwnerStreamingState& FMeshEntityComponentImpl::GetStreamingState() const
 {
 	return StreamingState;
 }
 
-ULevel* UMeshEntityComponentImpl::GetComponentLevel() const
+ULevel* FMeshEntityComponentImpl::GetComponentLevel() const
 {
 	verse::entity* VerseEntity = GetEntity();
 	return VerseEntity ? VerseEntity->GetLevel() : nullptr;
 }
 
-IPrimitiveComponent* UMeshEntityComponentImpl::GetLODParentPrimitive() const
+IPrimitiveComponent* FMeshEntityComponentImpl::GetLODParentPrimitive() const
 {
 	// No nested primitives
 	return nullptr;
 }
 
-float UMeshEntityComponentImpl::GetMinDrawDistance() const
+float FMeshEntityComponentImpl::GetMinDrawDistance() const
 {
 	return GetSceneProxyDesc().MinDrawDistance;
 }
 
-float UMeshEntityComponentImpl::GetStreamingScale() const
+float FMeshEntityComponentImpl::GetStreamingScale() const
 {
 	return 1.0f;
 }
 
-UStreamableRenderAsset* UMeshEntityComponentImpl::GetStreamableNaniteAsset() const
+UStreamableRenderAsset* FMeshEntityComponentImpl::GetStreamableNaniteAsset() const
 {
 	return nullptr;
 }
 
-void UMeshEntityComponentImpl::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
+void FMeshEntityComponentImpl::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 }
 
-FString UMeshEntityComponentImpl::GetOwnerName() const 
+FString FMeshEntityComponentImpl::GetOwnerName() const 
 {
 	verse::entity* Entity = GetEntity();
 	return Entity ? Entity->GetName() : FString();
 }
 
 #if WITH_EDITOR
-HHitProxy* UMeshEntityComponentImpl::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) 
+HHitProxy* FMeshEntityComponentImpl::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) 
 {
 	return new HEntityComponentHitProxy(GetMeshComponent(), SectionIndex, MaterialIndex);
 }
 #endif
 
-HHitProxy* UMeshEntityComponentImpl::CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) 
+HHitProxy* FMeshEntityComponentImpl::CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) 
 {
 	HHitProxy* MeshHitProxy = new HEntityComponentHitProxy(GetMeshComponent());
 	OutHitProxies.Add(MeshHitProxy);
 	return MeshHitProxy;
 }
 
-void UMeshEntityComponentImpl::ConditionalNotifyStreamingPrimitiveUpdated_Concurrent() const
+void FMeshEntityComponentImpl::ConditionalNotifyStreamingPrimitiveUpdated_Concurrent() const
 {
 	if (!StreamingState.IsIgnoreStreamingManagerUpdate())
 	{

@@ -10,7 +10,7 @@
 
 struct FVerseRational;
 class USkeletalMeshDefaultModifierStackUserData;
-class UMeshEntityComponentImpl_Skinned;
+struct FMeshEntityComponentImpl_Skinned;
 
 UCLASS(MinimalAPI)
 class UVerseModifierStackBaseInternal : public UObject
@@ -56,7 +56,7 @@ class modifier_stack : public UVerseModifierStackBaseInternal
 	friend FModifierStackTestUtils;
 
 	friend ::USkeletalMeshDefaultModifierStackUserData;
-	friend ::UMeshEntityComponentImpl_Skinned;
+	friend ::FMeshEntityComponentImpl_Skinned;
 
 public:
 #if WITH_EDITOR

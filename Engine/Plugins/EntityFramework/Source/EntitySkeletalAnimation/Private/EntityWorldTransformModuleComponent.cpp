@@ -9,17 +9,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityWorldTransformModuleComponent)
 
-void FEntityWorldTransformModuleComponent::SetMeshImpl(UMeshEntityComponentImpl_Skinned* InMeshImpl)
+void FEntityWorldTransformModuleComponent::SetMeshImpl(FMeshEntityComponentImpl_Skinned* InMeshImpl)
 {
-	MeshImpl = InMeshImpl;
+	OwnerComponent = InMeshImpl ? InMeshImpl->GetMeshComponent() : nullptr;
 }
 
 void FEntityWorldTransformModuleComponent::OnBeginExecution(float InDeltaTime)
 {
-	if (UMeshEntityComponentImpl_Skinned* Impl = MeshImpl.Get())
+	verse::mesh_component* Owner = OwnerComponent.Get();
+	const IPrimitiveComponent* Prim = Owner ? Owner->GetPrimitiveComponentInterface() : nullptr;
+	if (Prim)
 	{
-		// GetTransform is protected on the impl; reach it through the IPrimitiveComponent override.
-		const IPrimitiveComponent* AsPrimitive = static_cast<const IPrimitiveComponent*>(Impl);
-		GetModuleInstance().GetOrAddComponent<FUAFMeshTransformComponent>().SetMeshTransform(AsPrimitive->GetTransform());
+		GetModuleInstance().GetOrAddComponent<FUAFMeshTransformComponent>().SetMeshTransform(Prim->GetTransform());
 	}
 }

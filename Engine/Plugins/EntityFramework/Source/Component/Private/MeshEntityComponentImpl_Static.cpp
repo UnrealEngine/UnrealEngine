@@ -19,24 +19,22 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "ShadowMap.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshEntityComponentImpl_Static)
-
-void UMeshEntityComponentImpl_Static::BeginDestroy()
+void FMeshEntityComponentImpl_Static::OnOwnerBeginDestroy()
 {
-	Super::BeginDestroy();
+	Super::OnOwnerBeginDestroy();
 
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
 #endif
 }
 
-void UMeshEntityComponentImpl_Static::InitializeMass(TNotNull<verse::entity*> Entity)
+void FMeshEntityComponentImpl_Static::InitializeMass(TNotNull<verse::entity*> Entity)
 {
 	UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(FMassStaticMeshFragment(GetStaticMesh())));
 	UE::SceneGraphAPI::Mass::AddInitializationSignal(Entity, UE::Mass::Signals::MeshChanged);
 }
 
-void UMeshEntityComponentImpl_Static::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
+void FMeshEntityComponentImpl_Static::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
 	if (UStaticMesh* StaticMesh = GetStaticMesh())
 	{
@@ -53,33 +51,28 @@ void UMeshEntityComponentImpl_Static::GetUsedMaterials(TArray<UMaterialInterface
 }
 
 #if WITH_EDITOR
-void UMeshEntityComponentImpl_Static::OnMeshRebuild(bool bRenderDataChanged)
+void FMeshEntityComponentImpl_Static::OnMeshRebuild(bool bRenderDataChanged)
 {
 	// Invalidate vertex color + static lighting here (if any)
 }
 
-void UMeshEntityComponentImpl_Static::PreStaticMeshCompilation()
+void FMeshEntityComponentImpl_Static::PreStaticMeshCompilation()
 {
 }
 
-void UMeshEntityComponentImpl_Static::PostStaticMeshCompilation()
+void FMeshEntityComponentImpl_Static::PostStaticMeshCompilation()
 {
 	RecreateRenderState();
 }
 #endif
 
-UStaticMesh* UMeshEntityComponentImpl_Static::GetStaticMesh() const
+UStaticMesh* FMeshEntityComponentImpl_Static::GetStaticMesh() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	return MeshComponent ? Cast<UStaticMesh>(MeshComponent->GetUEAsset()) : nullptr;
 }
 
-IPrimitiveComponent* UMeshEntityComponentImpl_Static::GetPrimitiveComponentInterface()
-{
-	return this;
-}
-
-void UMeshEntityComponentImpl_Static::InitializeSceneProxyDescDynamicProperties()
+void FMeshEntityComponentImpl_Static::InitializeSceneProxyDescDynamicProperties()
 {
 	Super::InitializeSceneProxyDescDynamicProperties();
 
@@ -104,7 +97,7 @@ void UMeshEntityComponentImpl_Static::InitializeSceneProxyDescDynamicProperties(
 	}
 }
 
-FPrimitiveSceneProxy* UMeshEntityComponentImpl_Static::CreateSceneProxy()
+FPrimitiveSceneProxy* FMeshEntityComponentImpl_Static::CreateSceneProxy()
 {
 	if (UStaticMesh* StaticMesh = GetStaticMesh())
 	{
@@ -122,13 +115,13 @@ FPrimitiveSceneProxy* UMeshEntityComponentImpl_Static::CreateSceneProxy()
 		check(SceneProxyDesc.ComponentId == PrimitiveSceneData.PrimitiveSceneId);
 
 		FStaticMeshComponentHelper::ESceneProxyCreationError SceneProxyCreationError;
-		return FStaticMeshComponentHelper::CreateSceneProxy<UMeshEntityComponentImpl_Static, /*bRenderDataReady=*/false>(*this, &SceneProxyCreationError);
+		return FStaticMeshComponentHelper::CreateSceneProxy<FMeshEntityComponentImpl_Static, /*bRenderDataReady=*/false>(*this, &SceneProxyCreationError);
 	}
 
 	return nullptr;
 }
 
-FPrimitiveSceneProxy* UMeshEntityComponentImpl_Static::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
+FPrimitiveSceneProxy* FMeshEntityComponentImpl_Static::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
 {
 	check(GetWorld());
 	check(SceneProxyDesc.Scene);
@@ -144,7 +137,7 @@ FPrimitiveSceneProxy* UMeshEntityComponentImpl_Static::CreateStaticMeshSceneProx
 	return PrimitiveSceneData.SceneProxy;
 }
 
-FBoxSphereBounds UMeshEntityComponentImpl_Static::ComputeBounds(const FTransform& LocalToWorld) const
+FBoxSphereBounds FMeshEntityComponentImpl_Static::ComputeBounds(const FTransform& LocalToWorld) const
 {
 	if (UStaticMesh* StaticMesh = GetStaticMesh())
 	{
@@ -158,7 +151,7 @@ FBoxSphereBounds UMeshEntityComponentImpl_Static::ComputeBounds(const FTransform
 	}
 }
 
-void UMeshEntityComponentImpl_Static::CreateRenderState(FRegisterComponentContext* Context)
+void FMeshEntityComponentImpl_Static::CreateRenderState(FRegisterComponentContext* Context)
 {
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
@@ -167,7 +160,7 @@ void UMeshEntityComponentImpl_Static::CreateRenderState(FRegisterComponentContex
 	Super::CreateRenderState(Context);
 }
 
-void UMeshEntityComponentImpl_Static::DestroyRenderState()
+void FMeshEntityComponentImpl_Static::DestroyRenderState()
 {
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
@@ -176,7 +169,7 @@ void UMeshEntityComponentImpl_Static::DestroyRenderState()
 	Super::DestroyRenderState();
 }
 
-bool UMeshEntityComponentImpl_Static::ShouldCreateRenderState() const
+bool FMeshEntityComponentImpl_Static::ShouldCreateRenderState() const
 {
 	// It is especially important to avoid creating a render state for an invalid or compiling static mesh.
 	// The shader compiler might try to replace materials on a component that has a render state but doesn't
@@ -198,7 +191,7 @@ bool UMeshEntityComponentImpl_Static::ShouldCreateRenderState() const
 	return true;
 }
 
-UStreamableRenderAsset* UMeshEntityComponentImpl_Static::GetStreamableNaniteAsset() const
+UStreamableRenderAsset* FMeshEntityComponentImpl_Static::GetStreamableNaniteAsset() const
 {
 	UStaticMesh* StaticMesh = GetStaticMesh();
 
@@ -210,7 +203,7 @@ UStreamableRenderAsset* UMeshEntityComponentImpl_Static::GetStreamableNaniteAsse
 	return StaticMesh;
 }
 
-void UMeshEntityComponentImpl_Static::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
+void FMeshEntityComponentImpl_Static::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	UStaticMesh* StaticMesh = GetStaticMesh();
 
@@ -243,7 +236,7 @@ void UMeshEntityComponentImpl_Static::GetStreamingRenderAssetInfo(FStreamingText
 	}
 }
 
-int32 UMeshEntityComponentImpl_Static::GetMaterialSlotIndex(FName InMaterialSlotName) const
+int32 FMeshEntityComponentImpl_Static::GetMaterialSlotIndex(FName InMaterialSlotName) const
 {
 	if (UStaticMesh* StaticMesh = GetStaticMesh())
 	{
@@ -260,12 +253,12 @@ int32 UMeshEntityComponentImpl_Static::GetMaterialSlotIndex(FName InMaterialSlot
 	return INDEX_NONE;
 }
 
-float UMeshEntityComponentImpl_Static::GetStreamingScale() const
+float FMeshEntityComponentImpl_Static::GetStreamingScale() const
 {
 	return GetTransform().GetMaximumAxisScale();
 }
 
-void UMeshEntityComponentImpl_Static::SetParameterFromProperty(const FProperty* InProperty)
+void FMeshEntityComponentImpl_Static::SetParameterFromProperty(const FProperty* InProperty)
 {
 	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
 	{
@@ -280,7 +273,7 @@ void UMeshEntityComponentImpl_Static::SetParameterFromProperty(const FProperty* 
 	}
 }
 
-int32 UMeshEntityComponentImpl_Static::GetNumMaterials() const
+int32 FMeshEntityComponentImpl_Static::GetNumMaterials() const
 {
 	if (UStaticMesh* StaticMesh = GetStaticMesh())
 	{
@@ -289,32 +282,32 @@ int32 UMeshEntityComponentImpl_Static::GetNumMaterials() const
 	return 0;
 }
 
-UMaterialInterface* UMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex) const
+UMaterialInterface* FMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex) const
 {
 	return GetMaterial(MaterialIndex, false);
 }
 
-UMaterialInterface* UMeshEntityComponentImpl_Static::GetNaniteAuditMaterial(int32 MaterialIndex) const
+UMaterialInterface* FMeshEntityComponentImpl_Static::GetNaniteAuditMaterial(int32 MaterialIndex) const
 {
 	return GetMaterial(MaterialIndex, true);
 }
 
-bool UMeshEntityComponentImpl_Static::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
+bool FMeshEntityComponentImpl_Static::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
 {
 	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);
 }
 
-bool UMeshEntityComponentImpl_Static::ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const
+bool FMeshEntityComponentImpl_Static::ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const
 {
 	return Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(SceneProxyDesc, OutNaniteMaterials);
 }
 
-UMaterialInterface* UMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
+UMaterialInterface* FMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
 	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
 }
 
-const Nanite::FResources* UMeshEntityComponentImpl_Static::GetNaniteResources() const
+const Nanite::FResources* FMeshEntityComponentImpl_Static::GetNaniteResources() const
 {
 	if (GetStaticMesh() && GetStaticMesh()->GetRenderData())
 	{
@@ -323,7 +316,7 @@ const Nanite::FResources* UMeshEntityComponentImpl_Static::GetNaniteResources() 
 	return nullptr;
 }
 
-UBodySetup* UMeshEntityComponentImpl_Static::GetBodySetup() const
+UBodySetup* FMeshEntityComponentImpl_Static::GetBodySetup() const
 {
 	if (const UStaticMesh* StaticMesh = GetStaticMesh())
 	{
@@ -333,7 +326,7 @@ UBodySetup* UMeshEntityComponentImpl_Static::GetBodySetup() const
 	return nullptr;
 }
 
-bool UMeshEntityComponentImpl_Static::GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const
+bool FMeshEntityComponentImpl_Static::GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const
 {
 	const UStaticMesh* StaticMesh = GetStaticMesh();
 	if (!StaticMesh)
@@ -352,76 +345,76 @@ bool UMeshEntityComponentImpl_Static::GetSocketTransform(FName InSocketName, FTr
 	return true;
 }
 
-bool UMeshEntityComponentImpl_Static::HasSocket(FName InSocketName) const
+bool FMeshEntityComponentImpl_Static::HasSocket(FName InSocketName) const
 {
 	const UStaticMesh* StaticMesh = GetStaticMesh();
 	return StaticMesh != nullptr && StaticMesh->FindSocket(InSocketName) != nullptr;
 }
 
-bool UMeshEntityComponentImpl_Static::IsDisallowNanite() const
+bool FMeshEntityComponentImpl_Static::IsDisallowNanite() const
 {
 	return SceneProxyDesc.IsDisallowNanite();
 }
 
-bool UMeshEntityComponentImpl_Static::IsForceDisableNanite() const
+bool FMeshEntityComponentImpl_Static::IsForceDisableNanite() const
 {
 	return SceneProxyDesc.IsForceDisableNanite();
 }
 
-bool UMeshEntityComponentImpl_Static::IsForceNaniteForMasked() const
+bool FMeshEntityComponentImpl_Static::IsForceNaniteForMasked() const
 {
 	return SceneProxyDesc.IsForceNaniteForMasked();
 }
 
-int32 UMeshEntityComponentImpl_Static::GetForcedLodModel() const
+int32 FMeshEntityComponentImpl_Static::GetForcedLodModel() const
 {
 	return SceneProxyDesc.GetForcedLodModel();
 }
 
-int32 UMeshEntityComponentImpl_Static::GetWorldPositionOffsetDisableDistance() const
+int32 FMeshEntityComponentImpl_Static::GetWorldPositionOffsetDisableDistance() const
 {
 	return SceneProxyDesc.GetWorldPositionOffsetDisableDistance();
 }
 
-bool UMeshEntityComponentImpl_Static::EvaluateWorldPositionOffsetInRayTracing() const
+bool FMeshEntityComponentImpl_Static::EvaluateWorldPositionOffsetInRayTracing() const
 {
 	return SceneProxyDesc.EvaluateWorldPositionOffsetInRayTracing();
 }
 
-float UMeshEntityComponentImpl_Static::GetNanitePixelProgrammableDistance() const
+float FMeshEntityComponentImpl_Static::GetNanitePixelProgrammableDistance() const
 {
 	return SceneProxyDesc.GetNanitePixelProgrammableDistance();
 }
 
-bool UMeshEntityComponentImpl_Static::GetOverrideMinLOD() const
+bool FMeshEntityComponentImpl_Static::GetOverrideMinLOD() const
 {
 	return SceneProxyDesc.bOverrideMinLOD;
 }
 
-int32 UMeshEntityComponentImpl_Static::GetMinLOD() const
+int32 FMeshEntityComponentImpl_Static::GetMinLOD() const
 {
 	return SceneProxyDesc.MinLOD;
 }
 
-bool UMeshEntityComponentImpl_Static::GetForceNaniteForMasked() const
+bool FMeshEntityComponentImpl_Static::GetForceNaniteForMasked() const
 {
 	return SceneProxyDesc.bForceNaniteForMasked;
 }
 
 #if WITH_EDITORONLY_DATA
-bool UMeshEntityComponentImpl_Static::IsDisplayNaniteFallbackMesh() const
+bool FMeshEntityComponentImpl_Static::IsDisplayNaniteFallbackMesh() const
 {
 	return SceneProxyDesc.IsDisplayNaniteFallbackMesh();
 }
 #endif
 
-bool UMeshEntityComponentImpl_Static::HasValidNaniteData() const
+bool FMeshEntityComponentImpl_Static::HasValidNaniteData() const
 {
 	return Nanite::FNaniteResourcesHelper::HasValidNaniteData(*this);
 }
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-void UMeshEntityComponentImpl_Static::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+void FMeshEntityComponentImpl_Static::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
 	FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
 }

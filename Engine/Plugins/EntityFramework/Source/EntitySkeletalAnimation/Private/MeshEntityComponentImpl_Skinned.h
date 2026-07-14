@@ -24,7 +24,7 @@ class FSkinnedMeshComponentHelper;
 class FMeshComponentHelper;
 struct FSkinnedMeshSceneProxyDesc;
 class UPhysicsAsset;
-class UMeshEntityComponentImpl_Skinned;
+struct FMeshEntityComponentImpl_Skinned;
 class FEntitySkeletalAnimationModule;
 
 namespace verse
@@ -42,10 +42,10 @@ struct FEntitySkinnedAssetImplFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FEntitySkinnedAssetImplFragment() = default;
-	explicit FEntitySkinnedAssetImplFragment(TNotNull<UMeshEntityComponentImpl_Skinned*> InImplementation);
+	explicit FEntitySkinnedAssetImplFragment(TNotNull<verse::mesh_component*> InOwner);
 
-	UPROPERTY(Transient, VisibleAnywhere, Category=Debug)
-	TWeakObjectPtr<UMeshEntityComponentImpl_Skinned> Implementation;
+	FMeshEntityComponentImpl_Skinned* GetImplementation() const;
+	TWeakObjectPtr<verse::mesh_component> OwnerComponent;
 };
 
 /**
@@ -79,22 +79,27 @@ protected:
 	FMassEntityQuery EntityQuery;
 };
 
-/** Implementation for mesh_component supporting USkinnedAsset */
-UCLASS()
-class UMeshEntityComponentImpl_Skinned : public UMeshEntityComponentImpl, public ISkinnedMeshComponent, public UE::UAF::ISystemOutputAdapter
+// Implementation for mesh_component supporting USkinnedAsset
+struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, public ISkinnedMeshComponent, public UE::UAF::ISystemOutputAdapter
 {
-	GENERATED_BODY()
-	
+	using Super = FMeshEntityComponentImpl;
+
+	explicit FMeshEntityComponentImpl_Skinned(verse::mesh_component& InOwner)
+		: FMeshEntityComponentImpl(InOwner)
+	{
+	}
+
 	friend FEntitySkeletalAnimationModule;
 	friend FSkinnedMeshComponentHelper;
 	friend FMeshComponentHelper;
 	friend UMeshEntityComponentImpl_SkinnedLODProcessor;
-	using UMeshEntityComponentImpl::GetMaterial;
+	using FMeshEntityComponentImpl::GetMaterial;
 
-	// UObject interface
-	virtual void BeginDestroy() override;
+	// FMeshEntityComponentBaseImpl interface
+	virtual void OnOwnerBeginDestroy() override;
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
-	// UMeshEntityComponentImpl interface
+	// FMeshEntityComponentImpl interface
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) override;
 	virtual void OnInitialized() override;
 	virtual void BeginSimulation() override;
@@ -115,8 +120,6 @@ class UMeshEntityComponentImpl_Skinned : public UMeshEntityComponentImpl, public
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 	virtual void SetupPrecachePSOParams(FPSOPrecacheParams& Params) override;
 #endif
-	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
-	virtual bool HasSocket(FName InSocketName) const override;
 	virtual bool AreSocketTransformsFixed() const override { return false; }
 
 	// UE::UAF::ISystemOutputAdapter interface
@@ -139,6 +142,7 @@ class UMeshEntityComponentImpl_Skinned : public UMeshEntityComponentImpl, public
 #endif
 	virtual USkinnedAsset* GetSkinnedAsset() const override;
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
+	virtual ISkinnedMeshComponent* GetSkinnedMeshComponentInterface() override { return this; }
 
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
 	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
@@ -155,10 +159,13 @@ class UMeshEntityComponentImpl_Skinned : public UMeshEntityComponentImpl, public
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
 	void InitializeBounds();
 
+	// FMeshEntityComponentBaseImpl socket interface (skeletal bones + sockets).
+	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
+	virtual bool HasSocket(FName InSocketName) const override;
+
 	FSkinnedMeshSceneProxyDesc SceneProxyDesc{};
 	FSkeletalMeshObject* MeshObject = nullptr;
 
-	UPROPERTY(Transient)
 	TObjectPtr<UEntitySkeletonModifierStackImpl> ModifierStackImpl;
 
 	TArray<FTransform> CachedComponentSpacePose;

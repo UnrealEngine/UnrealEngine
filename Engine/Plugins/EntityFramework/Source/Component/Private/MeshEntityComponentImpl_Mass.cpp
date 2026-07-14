@@ -17,7 +17,7 @@ namespace UE::SceneGraphConfig
 	);
 } // UE::SceneGraphConfig
 
-void UMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Entity)
+void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Entity)
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
 
@@ -52,12 +52,12 @@ void UMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Enti
 	}
 }
 
-void UMeshEntityComponentImpl_Mass::AddToWorld()
+void FMeshEntityComponentImpl_Mass::AddToWorld()
 {
 	// Nothing to do
 }
 
-void UMeshEntityComponentImpl_Mass::RemoveFromWorld()
+void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
 
@@ -73,17 +73,17 @@ void UMeshEntityComponentImpl_Mass::RemoveFromWorld()
 		});
 }
 
-void UMeshEntityComponentImpl_Mass::BeginSimulation()
+void FMeshEntityComponentImpl_Mass::BeginSimulation()
 {
 	// Nothing to do
 }
 
-void UMeshEntityComponentImpl_Mass::EndSimulation()
+void FMeshEntityComponentImpl_Mass::EndSimulation()
 {
 	// Nothing to do
 }
 
-UBodySetup* UMeshEntityComponentImpl_Mass::GetBodySetup() const
+UBodySetup* FMeshEntityComponentImpl_Mass::GetBodySetup() const
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
 
@@ -94,17 +94,17 @@ UBodySetup* UMeshEntityComponentImpl_Mass::GetBodySetup() const
 	return nullptr;
 }
 
-void UMeshEntityComponentImpl_Mass::UpdateMeshTransform(float DeltaTime)
+void FMeshEntityComponentImpl_Mass::UpdateMeshTransform(float DeltaTime)
 {
 	// @Todo implement for mass
 }
 
-void UMeshEntityComponentImpl_Mass::SetParameterFromProperty(const FProperty* InProperty)
+void FMeshEntityComponentImpl_Mass::SetParameterFromProperty(const FProperty* InProperty)
 {
 	// @Todo implement for mass
 }
 
-void UMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
+void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
@@ -116,36 +116,36 @@ void UMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
 }
 
-bool UMeshEntityComponentImpl_Mass::IsAddedToWorld()
+bool FMeshEntityComponentImpl_Mass::IsAddedToWorld()
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	checkf(MeshComponent, TEXT("We should always have an MeshComponent as our outer"));
 	return MeshComponent->IsInScene() == TOptional<EVerseTrue>{EVerseTrue::Value};
 }
 
-const FBoxSphereBounds& UMeshEntityComponentImpl_Mass::GetBounds() const
+const FBoxSphereBounds& FMeshEntityComponentImpl_Mass::GetBounds() const
 {
 	static FBoxSphereBounds DefaultBounds;
 	return DefaultBounds;
 }
 
-FBoxSphereBounds UMeshEntityComponentImpl_Mass::GetLocalBounds() const
+FBoxSphereBounds FMeshEntityComponentImpl_Mass::GetLocalBounds() const
 {
 	return FBoxSphereBounds();
 }
 
-void UMeshEntityComponentImpl_Mass::PrecachePSOs()
+void FMeshEntityComponentImpl_Mass::PrecachePSOs()
 {
 	// @Todo implement for mass
 }
 
-int32 UMeshEntityComponentImpl_Mass::GetNumMaterials() const
+int32 FMeshEntityComponentImpl_Mass::GetNumMaterials() const
 {
 	// @Todo implement for mass
 	return 0;
 }
 
-int32 UMeshEntityComponentImpl_Mass::GetMaterialSlotIndex(FName InMaterialSlotName) const
+int32 FMeshEntityComponentImpl_Mass::GetMaterialSlotIndex(FName InMaterialSlotName) const
 {
 	// @Todo implement for mass
 	return INDEX_NONE;
@@ -153,7 +153,7 @@ int32 UMeshEntityComponentImpl_Mass::GetMaterialSlotIndex(FName InMaterialSlotNa
 
 
 #if WITH_EDITOR
-void UMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(TNotNull<verse::entity*> Entity) const
+void FMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(TNotNull<verse::entity*> Entity) const
 {
 	FMassEditorVisualizationMeshFragment EditorMeshFragment;
 	EditorMeshFragment.bShouldRenderSelected = bRenderAsSelected;
@@ -162,7 +162,7 @@ void UMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(TNotNul
 	UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(EditorMeshFragment));
 }
 
-void UMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const FName SignalName) const
+void FMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const FName SignalName) const
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
@@ -172,7 +172,7 @@ void UMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const 
 	UE::SceneGraphAPI::Mass::Signal(Entity, SignalName);
 }
 
-void UMeshEntityComponentImpl_Mass::SetRenderAsSelected(bool bSelected)
+void FMeshEntityComponentImpl_Mass::SetRenderAsSelected(bool bSelected)
 {
 	if (bRenderAsSelected != bSelected)
 	{
@@ -182,7 +182,7 @@ void UMeshEntityComponentImpl_Mass::SetRenderAsSelected(bool bSelected)
 	}
 }
 
-void UMeshEntityComponentImpl_Mass::SetLevelInstanceEditingState(bool bInLevelInstanceEditingState)
+void FMeshEntityComponentImpl_Mass::SetLevelInstanceEditingState(bool bInLevelInstanceEditingState)
 {
 	if (bLevelInstanceEditingState != bInLevelInstanceEditingState)
 	{
@@ -192,7 +192,7 @@ void UMeshEntityComponentImpl_Mass::SetLevelInstanceEditingState(bool bInLevelIn
 	}
 }
 
-void UMeshEntityComponentImpl_Mass::SetHiddenInEditor(bool bHidden)
+void FMeshEntityComponentImpl_Mass::SetHiddenInEditor(bool bHidden)
 {
 	if (bHiddenInEditor != bHidden)
 	{
@@ -202,14 +202,14 @@ void UMeshEntityComponentImpl_Mass::SetHiddenInEditor(bool bHidden)
 	}
 }
 
-bool UMeshEntityComponentImpl_Mass::IsHiddenInEditor() const
+bool FMeshEntityComponentImpl_Mass::IsHiddenInEditor() const
 {
 	return bHiddenInEditor;
 }
 #endif // WITH_EDITOR
 
 
-void UMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const
+void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const
 {
 	// Mesh parameters
 	FMassVisualizationMeshFragment MeshFragment;

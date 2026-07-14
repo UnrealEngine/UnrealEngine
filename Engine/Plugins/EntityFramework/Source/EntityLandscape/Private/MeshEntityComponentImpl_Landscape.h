@@ -7,8 +7,6 @@
 #include "Math/BoxSphereBounds.h"
 #include "PrimitiveSceneProxyDesc.h"
 
-#include "MeshEntityComponentImpl_Landscape.generated.h"
-
 class FLandscapeComponentHelper;
 class FMeshComponentHelper;
 class UPhysicsAsset;
@@ -17,13 +15,11 @@ class ULandscapeHeightfieldCollisionComponent;
 
 
 /** Implementation for mesh_component supporting ULandscapeHeightfieldCollisionComponent */
-UCLASS()
-class UMeshEntityComponentImpl_Landscape : public UMeshEntityComponentBaseImpl
+struct FMeshEntityComponentImpl_Landscape : public FMeshEntityComponentBaseImpl
 {
-	GENERATED_BODY()
+	using FMeshEntityComponentBaseImpl::FMeshEntityComponentBaseImpl;
 
-public:
-	// UMeshEntityComponentImpl interface
+	// FMeshEntityComponentBaseImpl interface
 	virtual void AddToWorld() override;
 	virtual void RemoveFromWorld() override;
 	virtual void BeginSimulation() override;
@@ -45,7 +41,7 @@ public:
 	virtual void SetHiddenInEditor(bool bHidden) override;
 	virtual bool IsHiddenInEditor() const override;
 #endif // WITH_EDITOR
-	
+
 private:
 
 	ULandscapeHeightfieldCollisionComponent* GetLandscapeCollisionComponent() const;

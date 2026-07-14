@@ -11,6 +11,8 @@
 #include "RenderCommandFence.h"
 #include "Collision/CollisionQuery.h"
 #include "SceneTypes.h"
+#include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "UpdateConnector.h"
 #include "VerseCollisionEventDispatcher.h"
 #include "VersePredictsTypes.h"
@@ -26,11 +28,12 @@ class FPrimitiveSceneProxy;
 class FStaticMeshEntityComponentInterface;
 class HHitProxy;
 class IStaticMeshComponent;
+class ISkinnedMeshComponent;
 class UMeshComponent;
 class UBodySetup;
 class UMaterialInterface;
 class UStaticMesh;
-class UMeshEntityComponentBaseImpl;
+struct FMeshEntityComponentBaseImpl;
 class rigid_body;
 struct FStaticMeshSceneProxyDesc;
 
@@ -71,6 +74,9 @@ namespace verse {
 		TVal<TNonNullPtr<verse::mesh>> Mesh{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 
 		UE_API mesh_component();
+		// Declared out-of-line (defined in the .cpp) so the TUniquePtr<FMeshEntityComponentBaseImpl> Impl
+		// member is destroyed where the impl type is complete, not at every include site.
+		UE_API virtual ~mesh_component();
 
 		UE_API virtual void OnBeginSimulation() override;
 		UE_API virtual void OnEndSimulation() override;
@@ -173,6 +179,12 @@ namespace verse {
 
 		UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+		//~Begin UObject interface
+		UE_API virtual void BeginDestroy() override;
+		UE_API virtual bool IsReadyForFinishDestroy() override;
+		UE_API virtual void FinishDestroy() override;
+		//~End UObject interface
+
 		UE_API void SetWantsImplementation(bool bWants);
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FMeshEntityComponentEvent, mesh_component&)
@@ -240,13 +252,17 @@ namespace verse {
 		// FN1 Internal Extensions END
 		/////////////////////////////////////////////////////////////////////////////////
 
-		// Register a default implementation class, used when no implementation class has been specified
-		UE_API static void RegisterDefaultImplementation(FName InAssetClassName, TSubclassOf<const UMeshEntityComponentBaseImpl> InImplementationClass);
+		using FImplementationFactory = TFunction<TUniquePtr<FMeshEntityComponentBaseImpl>(verse::mesh_component&)>;
 
-		// Unregister a default implementation class, previously registered via RegisterDefaultImplementation
+		// Register a default implementation factory, used when no implementation has been specified
+		UE_API static void RegisterDefaultImplementation(FName InAssetClassName, FImplementationFactory InFactory);
+
+		// Unregister a default implementation factory, previously registered via RegisterDefaultImplementation
 		UE_API static void UnregisterDefaultImplementation(FName InAssetClassName);
 
 		UE_API IPrimitiveComponent* GetPrimitiveComponentInterface();
+		IStaticMeshComponent* GetStaticMeshComponentInterface();
+		UE_API ISkinnedMeshComponent* GetSkinnedMeshComponentInterface();
 
 #if MESH_DRAW_COMMAND_STATS
 		UE_API void SetMeshDrawCommandStatsCategory(FName InCategory);
@@ -270,8 +286,8 @@ namespace verse {
 		 */
 		TPtr<bool> bWantsImplementation;
 		TPtr<bool> Enabled;
-		TSubclassOf<UMeshEntityComponentBaseImpl> ImplementationClass;
-		TObjectPtr<UMeshEntityComponentBaseImpl> Impl;
+		TUniquePtr<FMeshEntityComponentBaseImpl> Impl;
+		FName ImplFactoryKey;
 
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;
@@ -375,6 +391,10 @@ namespace verse {
 			Continue,
 			Stop,
 		};
+
+		// Synchronously and safely destroy the current Impl (drains render resources via the live, fully-typed
+		// impl before freeing it). Use this instead of Impl.Reset() wherever the impl may be in-world.
+		void DestroyImplSafely();
 
 		void RefreshMaterialCache();
 		bool HasMeshParts();

@@ -13,19 +13,19 @@
 #include "VerseVM/VVMNames.h"
 
 
-ULandscapeHeightfieldCollisionComponent* UMeshEntityComponentImpl_Landscape::GetLandscapeCollisionComponent() const
+ULandscapeHeightfieldCollisionComponent* FMeshEntityComponentImpl_Landscape::GetLandscapeCollisionComponent() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	return MeshComponent ? Cast<ULandscapeHeightfieldCollisionComponent>(MeshComponent->GetUEAsset()) : nullptr;
 }
 
-FTransform UMeshEntityComponentImpl_Landscape::GetTransform() const
+FTransform FMeshEntityComponentImpl_Landscape::GetTransform() const
 {
 	verse::mesh_component* MeshComponent = GetMeshComponent();
 	return MeshComponent ? MeshComponent->GetTransform() : FTransform();
 }
 
-FBoxSphereBounds UMeshEntityComponentImpl_Landscape::ComputeBounds(const FTransform& LocalToWorld) const
+FBoxSphereBounds FMeshEntityComponentImpl_Landscape::ComputeBounds(const FTransform& LocalToWorld) const
 {
 	if (ULandscapeHeightfieldCollisionComponent* LandscapeCollisionComponent = GetLandscapeCollisionComponent())
 	{
@@ -35,7 +35,7 @@ FBoxSphereBounds UMeshEntityComponentImpl_Landscape::ComputeBounds(const FTransf
 	return FBoxSphereBounds(LocalToWorld.GetLocation(), FVector::ZeroVector, 0.f);
 }
 
-void UMeshEntityComponentImpl_Landscape::AddToWorld()
+void FMeshEntityComponentImpl_Landscape::AddToWorld()
 {
 	if (GetLandscapeCollisionComponent() != nullptr)
 	{
@@ -45,32 +45,32 @@ void UMeshEntityComponentImpl_Landscape::AddToWorld()
 	}
 }
 
-void UMeshEntityComponentImpl_Landscape::RemoveFromWorld()
+void FMeshEntityComponentImpl_Landscape::RemoveFromWorld()
 {
 	bIsAddedToWorld = false;
 }
 
-void UMeshEntityComponentImpl_Landscape::BeginSimulation()
+void FMeshEntityComponentImpl_Landscape::BeginSimulation()
 {
 	//Do nothing
 }
 
-void UMeshEntityComponentImpl_Landscape::EndSimulation()
+void FMeshEntityComponentImpl_Landscape::EndSimulation()
 {
 	//Do nothing
 }
 
-UBodySetup* UMeshEntityComponentImpl_Landscape::GetBodySetup() const
+UBodySetup* FMeshEntityComponentImpl_Landscape::GetBodySetup() const
 {
 	return nullptr;  // ULandscapeHeightfieldCollisionComponent doesn't use a UBodySetup
 }
 
-void UMeshEntityComponentImpl_Landscape::UpdateMeshTransform(float DeltaTime)
+void FMeshEntityComponentImpl_Landscape::UpdateMeshTransform(float DeltaTime)
 {
 	//Do nothing
 }
 
-void UMeshEntityComponentImpl_Landscape::SetParameterFromProperty(const FProperty* InProperty)
+void FMeshEntityComponentImpl_Landscape::SetParameterFromProperty(const FProperty* InProperty)
 {
 	// No properties managed from verse, currently.
 	// if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
@@ -78,58 +78,58 @@ void UMeshEntityComponentImpl_Landscape::SetParameterFromProperty(const FPropert
 	// }
 }
 
-void UMeshEntityComponentImpl_Landscape::OnVisualPropertyChanged()
+void FMeshEntityComponentImpl_Landscape::OnVisualPropertyChanged()
 {
 }
 
-bool UMeshEntityComponentImpl_Landscape::IsAddedToWorld()
+bool FMeshEntityComponentImpl_Landscape::IsAddedToWorld()
 {
 	return bIsAddedToWorld;
 }
 
-const FBoxSphereBounds& UMeshEntityComponentImpl_Landscape::GetBounds() const
+const FBoxSphereBounds& FMeshEntityComponentImpl_Landscape::GetBounds() const
 {
 	return GlobalBounds;
 }
 
-FBoxSphereBounds UMeshEntityComponentImpl_Landscape::GetLocalBounds() const
+FBoxSphereBounds FMeshEntityComponentImpl_Landscape::GetLocalBounds() const
 {
 	return LocalBounds;
 }
 
-void UMeshEntityComponentImpl_Landscape::PrecachePSOs()
+void FMeshEntityComponentImpl_Landscape::PrecachePSOs()
 {
 	// Never renders.  Do nothing.
 }
 
-int32 UMeshEntityComponentImpl_Landscape::GetNumMaterials() const
+int32 FMeshEntityComponentImpl_Landscape::GetNumMaterials() const
 {
 	return 0;
 }
 
-int32 UMeshEntityComponentImpl_Landscape::GetMaterialSlotIndex(FName InMaterialSlotName) const
+int32 FMeshEntityComponentImpl_Landscape::GetMaterialSlotIndex(FName InMaterialSlotName) const
 {
 	return INDEX_NONE;
 }
 
 #if WITH_EDITOR
 
-void UMeshEntityComponentImpl_Landscape::SetRenderAsSelected(bool bInSelected)
+void FMeshEntityComponentImpl_Landscape::SetRenderAsSelected(bool bInSelected)
 {
 	//Do nothing
 }
 
-void UMeshEntityComponentImpl_Landscape::SetLevelInstanceEditingState(bool bInLevelInstanceEditingState)
+void FMeshEntityComponentImpl_Landscape::SetLevelInstanceEditingState(bool bInLevelInstanceEditingState)
 {
 	//Do nothing
 }
 
-void UMeshEntityComponentImpl_Landscape::SetHiddenInEditor(bool bHidden)
+void FMeshEntityComponentImpl_Landscape::SetHiddenInEditor(bool bHidden)
 {
 	//Do nothing
 }
 
-bool UMeshEntityComponentImpl_Landscape::IsHiddenInEditor() const
+bool FMeshEntityComponentImpl_Landscape::IsHiddenInEditor() const
 {
 	return false;
 }

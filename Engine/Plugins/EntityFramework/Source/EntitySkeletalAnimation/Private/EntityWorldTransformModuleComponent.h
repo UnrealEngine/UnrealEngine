@@ -7,7 +7,12 @@
 
 #include "EntityWorldTransformModuleComponent.generated.h"
 
-class UMeshEntityComponentImpl_Skinned;
+struct FMeshEntityComponentImpl_Skinned;
+
+namespace verse
+{
+class mesh_component;
+}
 
 // Pushes the bound entity's world transform into FUAFMeshTransformComponent each tick.
 USTRUCT()
@@ -16,10 +21,10 @@ struct FEntityWorldTransformModuleComponent : public FUAFModuleInstanceComponent
 	GENERATED_BODY()
 	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
-	void SetMeshImpl(UMeshEntityComponentImpl_Skinned* InMeshImpl);
+	void SetMeshImpl(FMeshEntityComponentImpl_Skinned* InMeshImpl);
 
 private:
 	virtual void OnBeginExecution(float InDeltaTime) override;
 
-	TWeakObjectPtr<UMeshEntityComponentImpl_Skinned> MeshImpl;
+	TWeakObjectPtr<verse::mesh_component> OwnerComponent;
 };

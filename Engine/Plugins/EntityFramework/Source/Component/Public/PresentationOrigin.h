@@ -11,7 +11,7 @@
 
 #define UE_API COMPONENT_API
 
-class UMeshEntityComponentImpl;
+struct FMeshEntityComponentImpl;
 
 namespace verse
 {
@@ -37,7 +37,7 @@ public:
 	UE_API void InitNative(const verse::string& InSocketName, verse::entity* InMeshEntity);
 
 private:
-	UMeshEntityComponentImpl* ResolveMeshImpl() const;
+	FMeshEntityComponentImpl* ResolveMeshImpl() const;
 
 	FString GetSocketNameNative() const;
 

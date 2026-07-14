@@ -26,7 +26,7 @@ class UUAFRigVMAsset;
 struct FMassUAFFragment;
 class UMassUAFProcessor;
 class UMassUAFInitializer;
-class UMeshEntityComponentImpl_Skinned;
+struct FMeshEntityComponentImpl_Skinned;
 class UEntitySkeletonModifierStackImpl;
 class UMassUAFDestructor;
 
@@ -71,7 +71,7 @@ private:
 	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend UEntitySkeletonModifierStackImpl;
-	friend UMeshEntityComponentImpl_Skinned;
+	friend FMeshEntityComponentImpl_Skinned;
 
 	// @TODO: Temporarily friending Mass types, so that Mass can act as a system host similar to UAnimNextComponent.
 	friend FMassUAFFragment;

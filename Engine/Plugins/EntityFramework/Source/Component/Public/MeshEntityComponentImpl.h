@@ -11,8 +11,6 @@
 #include "MeshEntityComponent.h"
 #include "MeshEntityComponentBaseImpl.h"
 
-#include "MeshEntityComponentImpl.generated.h"
-
 #define UE_API COMPONENT_API
 
 enum EShaderPlatform : uint16;
@@ -31,14 +29,9 @@ class URuntimeVirtualTexture;
 class FSceneInterface;
 enum class EPSOPrecachePriority : uint8;
 
-UCLASS(MinimalAPI, Abstract)
-class UMeshEntityComponentImpl : public UMeshEntityComponentBaseImpl, public IPrimitiveComponent
+struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IPrimitiveComponent
 {
-	GENERATED_BODY()
-
-public:
-	// Pushes the current custom primitive data to the renderer. Called after the per-player callback pass.
-	UE_API void FlushCustomPrimitiveDataToScene();
+	using FMeshEntityComponentBaseImpl::FMeshEntityComponentBaseImpl;
 
 	UE_API virtual void AddToWorld() override;
 	UE_API virtual void RemoveFromWorld() override;
@@ -47,13 +40,16 @@ public:
 	UE_API virtual void ResetSceneProxyDescUnsupportedProperties();
 	UE_API virtual void InitializeSceneProxyDescDynamicProperties();
 
-	virtual UMaterialInterface* GetMaterial(int32 InIndex) const PURE_VIRTUAL(UMeshEntityComponentImpl::GetMaterial, return nullptr; );
-	virtual FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const PURE_VIRTUAL(UMeshEntityComponentImpl::ComputeBounds, return FBoxSphereBounds(); );
+	virtual UMaterialInterface* GetMaterial(int32 InIndex) const PURE_VIRTUAL(FMeshEntityComponentImpl::GetMaterial, return nullptr; );
+	virtual FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const PURE_VIRTUAL(FMeshEntityComponentImpl::ComputeBounds, return FBoxSphereBounds(); );
 	virtual FBoxSphereBounds ComputeLocalBounds() const { return ComputeBounds(FTransform::Identity); }
 	UE_API virtual void UpdateRenderProxy(float DeltaTime);
 	UE_API virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc();
 
-	/** Visual override of the render transform. Does not affects Verse transform GetTransform(). Composed only into the render matrix / scene proxy.  */
+	// Pushes the current custom primitive data to the renderer. Called after the per-player callback pass.
+	UE_API void FlushCustomPrimitiveDataToScene();
+
+	/** Visual override of the render transform. Does not affect Verse transform GetTransform(). Composed only into the render matrix / scene proxy. */
 	UE_API void SetRenderTransformOverride(const FTransform& InWorld);
 	UE_API void ClearRenderTransformOverride();
 	const FUpdateConnector& GetRenderProxyUpdateConnector() const { return RenderProxyUpdate; }
@@ -106,15 +102,17 @@ protected:
 	UE_API bool UsePSOPrecacheFallbackMaterial() const;
 	UE_API bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 
-	// UObject interface
-	UE_API virtual void BeginDestroy() override;
-	UE_API virtual void FinishDestroy() override;
-	UE_API virtual bool IsReadyForFinishDestroy() override;
+	// FMeshEntityComponentBaseImpl interface
+	UE_API virtual void OnOwnerBeginDestroy() override;
+	UE_API virtual bool IsReadyForOwnerFinishDestroy() const override;
+	UE_API virtual void OnOwnerFinishDestroy() override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override { return this; }
 
 	// IPrimitiveComponent support
 	UE_API virtual bool IsRenderStateCreated() const override;
 	UE_API virtual bool IsRenderStateDirty() const override;
-	virtual bool ShouldCreateRenderState() const override PURE_VIRTUAL(UMeshEntityComponentImpl::ShouldCreateRenderState, return false; );
+	virtual bool ShouldCreateRenderState() const override PURE_VIRTUAL(FMeshEntityComponentImpl::ShouldCreateRenderState, return false; );
 	UE_API virtual bool IsRegistered() const override;
 	UE_API virtual bool IsUnreachable() const override;
 	UE_API virtual bool IsStaticMobility() const override;
@@ -122,7 +120,7 @@ protected:
 	UE_API virtual UWorld* GetWorld() const override;
 	UE_API virtual FSceneInterface* GetScene() const override;
 	UE_API virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override PURE_VIRTUAL(UMeshEntityComponentImpl::GetUsedMaterials, );
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override PURE_VIRTUAL(FMeshEntityComponentImpl::GetUsedMaterials, );
 	UE_API virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
 	UE_API virtual UObject* GetUObject() override;
 	UE_API virtual const UObject* GetUObject() const override;
@@ -137,7 +135,7 @@ protected:
 	UE_API virtual const FBoxSphereBounds& GetBounds() const override;
 	UE_API virtual float GetLastRenderTimeOnScreen() const override;
 	UE_API virtual UObject* GetOwner() const override;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override PURE_VIRTUAL(UMeshEntityComponentImpl::CreateSceneProxy, return nullptr; );
+	virtual FPrimitiveSceneProxy* CreateSceneProxy() override PURE_VIRTUAL(FMeshEntityComponentImpl::CreateSceneProxy, return nullptr; );
 	UE_API virtual FRenderAssetOwnerStreamingState& GetStreamingState() const override;
 	UE_API virtual ULevel* GetComponentLevel() const override;
 	UE_API virtual IPrimitiveComponent* GetLODParentPrimitive() const override;
@@ -182,7 +180,6 @@ protected:
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
 #endif
 
-	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 
 	enum class  ProxyCreationState : uint8

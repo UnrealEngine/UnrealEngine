@@ -39,9 +39,23 @@ public:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override
 	{
-		IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>{UMeshEntityComponentImpl_Skinned::StaticClass(),  [](UObject* Obj){return Cast<UMeshEntityComponentImpl_Skinned>(Obj);}});
-		ISkinnedMeshComponent::AddImplementer(TComponentInterfaceImplementation<ISkinnedMeshComponent>{UMeshEntityComponentImpl_Skinned::StaticClass(), [](UObject* Obj){return Cast<UMeshEntityComponentImpl_Skinned>(Obj);}});
-		verse::mesh_component::RegisterDefaultImplementation("SkeletalMesh", UMeshEntityComponentImpl_Skinned::StaticClass());
+		// Cache the UClass now: at shutdown the Verse script binding is gone, so calling StaticClass() there
+		// would trip the "Missing script class binding for mesh_component" ensure.
+		MeshComponentClass = verse::mesh_component::StaticClass();
+		ISkinnedMeshComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<ISkinnedMeshComponent*>
+		{
+			verse::mesh_component* component = Cast<verse::mesh_component>(Obj);
+			if (ISkinnedMeshComponent* Interface = component ? component->GetSkinnedMeshComponentInterface() : nullptr)
+			{
+				return { Interface };
+			}
+			return {};
+		}});
+		verse::mesh_component::RegisterDefaultImplementation("SkeletalMesh",
+			[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
+			{
+				return MakeUnique<FMeshEntityComponentImpl_Skinned>(Owner);
+			});
 
 		FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::EndOfEngineInit, []()
 		{
@@ -78,13 +92,13 @@ public:
 				FUAFSystemOutputComponent* OutputPoseComponent = AssetInstance.TryGetComponent<FUAFSystemOutputComponent>();
 				if (ensure(OutputPoseComponent))
 				{
-					OutputPoseComponent->BindSystemOutputAdapter(*StackImpl->MeshImpl.Get());
+					OutputPoseComponent->BindSystemOutputAdapter(*StackImpl->MeshImpl);
 				};
 
 				FEntityWorldTransformModuleComponent* TransformComponent = AssetInstance.TryGetComponent<FEntityWorldTransformModuleComponent>();
 				if (ensure(TransformComponent))
 				{
-					TransformComponent->SetMeshImpl(StackImpl->MeshImpl.Get());
+					TransformComponent->SetMeshImpl(StackImpl->MeshImpl);
 				}
 			});
 			UE::UAF::FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_EntitySkeletonModifierStack>(MoveTemp(Params));
@@ -263,8 +277,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		IPrimitiveComponent::RemoveImplementer(UMeshEntityComponentImpl_Skinned::StaticClass());
-		ISkinnedMeshComponent::RemoveImplementer(UMeshEntityComponentImpl_Skinned::StaticClass());
+		// Use the cached UClass (don't call mesh_component::StaticClass() during shutdown — see StartupModule).
+		ISkinnedMeshComponent::RemoveImplementer(MeshComponentClass);
 		verse::mesh_component::UnregisterDefaultImplementation("SkeletalMesh");
 
 		// Unregister skeletal_animation implementations
@@ -278,6 +292,10 @@ public:
 	FTopLevelAssetPath EntitySkeletonModifierStackImplClassName;
 	FTopLevelAssetPath EntitySkeletonAnimationBaseImplClassName;
 	FTopLevelAssetPath EntityEasingModifierClassName;
+
+	// Cached verse::mesh_component UClass, captured at StartupModule so ShutdownModule never has to call
+	// StaticClass() once the Verse script bindings are gone.
+	UClass* MeshComponentClass = nullptr;
 };
 
 IMPLEMENT_MODULE(FEntitySkeletalAnimationModule, EntitySkeletalAnimation);

@@ -4,12 +4,11 @@
 
 #include "MeshEntityComponentImpl.h"
 #include "StaticMeshSceneProxyDesc.h"
-#include "MeshEntityComponentImpl_Static.generated.h"
+#include "StaticMeshComponentLODInfo.h"
 
 class FStaticMeshEntityComponentInterface;
 class FComponentModule;
 class FStaticMeshComponentHelper;
-struct FStaticMeshComponentLODInfo;
 
 namespace Nanite
 {
@@ -32,24 +31,27 @@ class entity;
 }
 
 /** Implementation for mesh_component supporting UStaticMesh */
-UCLASS()
-class UMeshEntityComponentImpl_Static : public UMeshEntityComponentImpl, public IStaticMeshComponent
+struct FMeshEntityComponentImpl_Static : public FMeshEntityComponentImpl, public IStaticMeshComponent
 {
-	GENERATED_BODY()
+	using Super = FMeshEntityComponentImpl;
 
-public:
+	explicit FMeshEntityComponentImpl_Static(verse::mesh_component& InOwner)
+		: FMeshEntityComponentImpl(InOwner)
+	{
+	}
+
 	friend FStaticMeshEntityComponentInterface;
 	friend FComponentModule;
 	friend FStaticMeshComponentHelper;
 	friend Nanite::FNaniteResourcesHelper;
-	using UMeshEntityComponentImpl::GetMaterial;
+	using FMeshEntityComponentImpl::GetMaterial;
 	template<class T> friend TArray<Nanite::Private::FAuditMaterialSlotInfo, TInlineAllocator<32>> Nanite::Private::GetMaterialSlotInfos(const T& Object);
 	template<class T> friend FString Nanite::Private::GetMaterialMeshName(const T& Object);
 
-	// UObject interface
-	virtual void BeginDestroy() override;
+	// FMeshEntityComponentBaseImpl interface
+	virtual void OnOwnerBeginDestroy() override;
 
-	// UMeshEntityComponentImpl interface
+	// FMeshEntityComponentImpl interface
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) override;
 	virtual void InitializeSceneProxyDescDynamicProperties() override;
 	virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const override;
@@ -82,7 +84,8 @@ public:
 	virtual void PostStaticMeshCompilation() override;
 #endif
 	UStaticMesh* GetStaticMesh() const;
-	virtual IPrimitiveComponent* GetPrimitiveComponentInterface();
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override { return this; }
+	virtual IStaticMeshComponent* GetStaticMeshComponentInterface() override { return this; }
 
 	const Nanite::FResources* GetNaniteResources() const;
 	FPrimitiveSceneProxy* CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite);
@@ -112,6 +115,5 @@ public:
 	FStaticMeshSceneProxyDesc SceneProxyDesc;
 
 	/** Dummy LOD data, needed for now to allow FStaticMeshComponentHelper to function */
-	UPROPERTY(transient)
 	TArray<FStaticMeshComponentLODInfo> LODData;
 };

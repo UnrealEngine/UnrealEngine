@@ -15,7 +15,11 @@ void FEntityLandscapeModule::StartupModule()
 	// We cannot refer to ULandscapeHeightfieldCollisionComponent::StaticClass() in ShutdownModule, so we need our own copy of the classname, but assert that it is equal.
 	FName AssetName = FName(LandscapeHeightfieldCollisionComponentNameStr);
 	check(AssetName == ULandscapeHeightfieldCollisionComponent::StaticClass()->GetFName());
-	verse::mesh_component::RegisterDefaultImplementation(AssetName, UMeshEntityComponentImpl_Landscape::StaticClass());
+	verse::mesh_component::RegisterDefaultImplementation(AssetName,
+		[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
+		{
+			return MakeUnique<FMeshEntityComponentImpl_Landscape>(Owner);
+		});
 }
 
 void FEntityLandscapeModule::ShutdownModule()

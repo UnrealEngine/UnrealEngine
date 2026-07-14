@@ -24,7 +24,11 @@ namespace UE::SceneGraphConfig
 
 		if (bMassRenderingEnabled || FParse::Param(FCommandLine::Get(), TEXT("UseSceneGraphMassRendering")))
 		{
-			verse::mesh_component::RegisterDefaultImplementation("StaticMesh", UMeshEntityComponentImpl_Mass::StaticClass());
+			verse::mesh_component::RegisterDefaultImplementation("StaticMesh",
+				[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
+				{
+					return MakeUnique<FMeshEntityComponentImpl_Mass>(Owner);
+				});
 
 			if (CreateMassEntityOverrideCVar)
 			{
@@ -33,7 +37,11 @@ namespace UE::SceneGraphConfig
 		}
 		else
 		{
-			verse::mesh_component::RegisterDefaultImplementation("StaticMesh", UMeshEntityComponentImpl_Static::StaticClass());
+			verse::mesh_component::RegisterDefaultImplementation("StaticMesh",
+				[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
+				{
+					return MakeUnique<FMeshEntityComponentImpl_Static>(Owner);
+				});
 
 			if (CreateMassEntityOverrideCVar)
 			{
@@ -65,21 +73,32 @@ public:
 
 void FComponentModule::StartupModule()
 {
-	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>{UMeshEntityComponentImpl_Static::StaticClass(),  [](UObject* Obj){return Cast<UMeshEntityComponentImpl_Static>(Obj);}});
-	IStaticMeshComponent::AddImplementer(TComponentInterfaceImplementation<IStaticMeshComponent>{UMeshEntityComponentImpl_Static::StaticClass(), [](UObject* Obj){return Cast<UMeshEntityComponentImpl_Static>(Obj);}});
 	MeshComponentClass = verse::mesh_component::StaticClass();
-	IPrimitiveComponent::AddProvider({MeshComponentClass,  [](UObject* Obj)
+	IPrimitiveComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<IPrimitiveComponent*>
 	{
 		verse::mesh_component* component = Cast<verse::mesh_component>(Obj);
-		return component->GetPrimitiveComponentInterface();
+		if (IPrimitiveComponent* Interface = component ? component->GetPrimitiveComponentInterface() : nullptr)
+		{
+			return { Interface };
+		}
+		return {};
+	}});
+	IStaticMeshComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<IStaticMeshComponent*>
+	{
+		verse::mesh_component* component = Cast<verse::mesh_component>(Obj);
+		if (IStaticMeshComponent* Interface = component ? component->GetStaticMeshComponentInterface() : nullptr)
+		{
+			return { Interface };
+		}
+		return {};
 	}});
 
 	UE::SceneGraphConfig::RegisterMeshComponentDefaultImplementation();
 
-	// Register presentation_origin to handle transform's graph dependency
+	// Register presentation_origin to handle transform's graph dependency.
 	PresentationOriginClass = verse::presentation_origin::StaticClass();
 	FOriginConnectorRegistry::Register(
-		verse::presentation_origin::StaticClass(),
+		PresentationOriginClass,
 		[](UObject* Obj) -> const FUpdateConnector*
 		{
 			verse::presentation_origin* Origin = Cast<verse::presentation_origin>(Obj);
@@ -90,9 +109,8 @@ void FComponentModule::StartupModule()
 
 void FComponentModule::ShutdownModule()
 {
-	IPrimitiveComponent::RemoveImplementer(UMeshEntityComponentImpl_Static::StaticClass());
-	IStaticMeshComponent::RemoveImplementer(UMeshEntityComponentImpl_Static::StaticClass());
-	IPrimitiveComponent::RemoveProvider(MeshComponentClass);
+	IPrimitiveComponent::RemoveImplementer(MeshComponentClass);
+	IStaticMeshComponent::RemoveImplementer(MeshComponentClass);
 	verse::mesh_component::UnregisterDefaultImplementation("StaticMesh");
 
 	FOriginConnectorRegistry::Unregister(PresentationOriginClass);

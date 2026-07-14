@@ -33,12 +33,24 @@
 #include "Physics/VerseRigidBody.h"
 #include "Physics/VersePhysicsScene.h"
 #include "Scalability.h"
+#include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "StaticMeshResources.h"
 #include "TransformEntityComponent.h"
 #include "UObject/OverridableManager.h"
 #include "VerseEvent.h"
+#include "MeshEntityComponentBaseImpl.h"
+#include "MeshEntityComponentImpl.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/AggregateGeom.h"
+#include "PBDRigidsSolver.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Chaos/PhysicsObjectInterface.h"
+#include "Chaos/PhysicsObjectInternalInterface.h"
+#include "MeshPartPhysicsAssociation.h"
+#include "MeshPart.h"
 #include "Assets/MeshPartAssetUserData.h"
+#include "Assets/MeshPartValidator.h"
 #include "VersePredicts.h"
 #include "VerseVM/VVMNames.h"
 #include "GameFramework/PlayerState.h"
@@ -62,7 +74,7 @@ namespace verse {
 			ECVF_Default);
 	}
 
-	static TMap<FName, TSubclassOf<const UMeshEntityComponentBaseImpl>> GMeshEntityComponentImplementationsMap;
+	static TMap<FName, mesh_component::FImplementationFactory> GMeshEntityComponentImplementationsMap;
 
 	template<typename TFunc>
 	static void ForEachMaterialProperty(verse::mesh_component* InComponent, TFunc&& Visitor)
@@ -96,6 +108,10 @@ namespace verse {
 		_Verse_Private___::FInteropUtils::BindObjectToNativeInterface<mesh_component, IPhysicsBodyInstanceOwnerResolver>(this);
 	}
 
+	// Defined here (where FMeshEntityComponentBaseImpl is a complete type) so the TUniquePtr Impl member
+	// can be destroyed; see the declaration in MeshEntityComponent.h.
+	mesh_component::~mesh_component() = default;
+
 	void mesh_component::OnInitializedInternal()
 	{
 		Super::OnInitializedInternal();
@@ -114,31 +130,34 @@ namespace verse {
 		Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
 		UpdateMeshTransformConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
 
-		// If impl is not set, we need to determine it from our asset reference
-		if (ImplementationClass == nullptr)
+		// If impl is not set, we need to determine the factory from our asset reference
+		const FImplementationFactory* ImplFactory = nullptr;
+		FName SelectedImplKey;
+		if (UObject* MeshAsset = GetUEAsset())
 		{
-			if (UObject* MeshAsset = GetUEAsset())
-			{
-				ImplementationClass = GMeshEntityComponentImplementationsMap.FindRef(MeshAsset->GetClass()->GetFName());
-			}
+			SelectedImplKey = MeshAsset->GetClass()->GetFName();
+			ImplFactory = GMeshEntityComponentImplementationsMap.Find(SelectedImplKey);
 		}
 
-		if (ImplementationClass && bWantsImplementation.Get())
+		if (ImplFactory && bWantsImplementation.Get())
 		{
 			// When re-initializing in the editor Impl is preserved. Creating a new one
 			// would throw away editor state, such as highlighting while dragging a mesh around.
-			// Only initialize on first loadup or if the ImplementationClass type changes.
-			if (!Impl || Impl->GetClass() != ImplementationClass.Get())
+			// Only initialize on first loadup or if the selected implementation type changes.
+			if (!Impl || ImplFactoryKey != SelectedImplKey)
 			{
-				Impl = NewObject<UMeshEntityComponentBaseImpl>(this, ImplementationClass.Get(), NAME_None, RF_Transient);
-				Impl->AddToCluster(this);
+				// Tear down any previous impl (drains render resources) before replacing it synchronously.
+				DestroyImplSafely();
+				Impl = (*ImplFactory)(*this);
+				ImplFactoryKey = SelectedImplKey;
 			}
 		}
 		else
 		{
-			// Might be re-initialized with ImplementationClass or bWantsImplementation disabled now.
+			// Might be re-initialized with no factory or bWantsImplementation disabled now.
 			// Ensure that we clear the existing Impl if there was one before.
-			Impl = nullptr;
+			DestroyImplSafely();
+			ImplFactoryKey = NAME_None;
 		}
 
 		if (Impl)
@@ -670,8 +689,62 @@ namespace verse {
 
 		mesh_component* StaticMeshComponent = (mesh_component*)InThis;
 		check(StaticMeshComponent);
-		Collector.AddReferencedObject(StaticMeshComponent->Impl, StaticMeshComponent);
+		if (StaticMeshComponent->Impl)
+		{
+			StaticMeshComponent->Impl->AddReferencedObjects(Collector);
+		}
 		Collector.AddReferencedObject(StaticMeshComponent->RigidBodyImpl, StaticMeshComponent);
+	}
+
+	void mesh_component::BeginDestroy()
+	{
+		// Drain the impl's render resources before tearing down the owning component.
+		if (Impl)
+		{
+			Impl->OnOwnerBeginDestroy();
+		}
+		Super::BeginDestroy();
+	}
+
+	bool mesh_component::IsReadyForFinishDestroy()
+	{
+		const bool bSuperReady = Super::IsReadyForFinishDestroy();
+		const bool bImplReady = !Impl || Impl->IsReadyForOwnerFinishDestroy();
+		return bSuperReady && bImplReady;
+	}
+
+	void mesh_component::FinishDestroy()
+	{
+		if (Impl)
+		{
+			Impl->OnOwnerFinishDestroy();
+		}
+		Super::FinishDestroy();
+	}
+
+	void mesh_component::DestroyImplSafely()
+	{
+		if (!Impl)
+		{
+			return;
+		}
+
+		// The impl is a plain struct destroyed synchronously here (the old UObject deferred to GC). Tear it
+		// down while it is still fully-typed so the virtual RemoveFromWorld() dispatches to the derived
+		// override (skinned/static render-state + mesh-object teardown, modifier-stack back-pointer clear),
+		// then drain the rendering thread so the enqueued scene-proxy removal completes before the impl's
+		// inline scene data is freed. Without this drain, freeing the impl after RemovePrimitive() races the
+		// render thread (use-after-free).
+		if (Impl->IsAddedToWorld())
+		{
+			const bool bHasRenderProxy = Impl->GetPrimitiveComponentInterface() != nullptr;
+			Impl->RemoveFromWorld();
+			if (bHasRenderProxy)
+			{
+				FlushRenderingCommands();
+			}
+		}
+		Impl.Reset();
 	}
 
 	void mesh_component::SetWantsImplementation(bool bWants)
@@ -700,7 +773,7 @@ namespace verse {
 				this,
 				[this, Index, &SlotProperty](const FObjectProperty* MaterialProperty)
 				{
-					if (SlotProperty != nullptr || MaterialProperty == nullptr || !IsValid(Impl))
+					if (SlotProperty != nullptr || MaterialProperty == nullptr || !Impl)
 					{
 						return;
 					}
@@ -756,7 +829,7 @@ namespace verse {
 			this,
 			[this, &SlotProperties](const FObjectProperty* MaterialProperty)
 			{
-				if (MaterialProperty == nullptr || !IsValid(Impl))
+				if (MaterialProperty == nullptr || !Impl)
 				{
 					return;
 				}
@@ -915,21 +988,26 @@ namespace verse {
 	}
 
 	IPrimitiveComponent* mesh_component::GetPrimitiveComponentInterface()
-	{ 
-		if (UMeshEntityComponentImpl* MeshEntityComponentImpl = Cast<UMeshEntityComponentImpl>(Impl))
-		{
-			return static_cast<IPrimitiveComponent*>(MeshEntityComponentImpl);
-		}
+	{
+		return Impl ? Impl->GetPrimitiveComponentInterface() : nullptr;
+	}
 
-		return nullptr;
+	IStaticMeshComponent* mesh_component::GetStaticMeshComponentInterface()
+	{
+		return Impl ? Impl->GetStaticMeshComponentInterface() : nullptr;
+	}
+
+	ISkinnedMeshComponent* mesh_component::GetSkinnedMeshComponentInterface()
+	{
+		return Impl ? Impl->GetSkinnedMeshComponentInterface() : nullptr;
 	}
 
 #if MESH_DRAW_COMMAND_STATS
 	void mesh_component::SetMeshDrawCommandStatsCategory(FName InCategory)
 	{
-		if (UMeshEntityComponentImpl* MeshEntityComponentImpl = Cast<UMeshEntityComponentImpl>(Impl))
+		if (Impl)
 		{
-			return MeshEntityComponentImpl->SetMeshDrawCommandStatsCategory(InCategory);
+			Impl->SetMeshDrawCommandStatsCategory(InCategory);
 		}
 	}
 #endif // MESH_DRAW_COMMAND_STATS
@@ -965,7 +1043,7 @@ namespace verse {
 		}
 
 		// Custom primitive data lives on the mesh impl. Nothing to write to without one.
-		UMeshEntityComponentImpl* MeshImpl = Cast<UMeshEntityComponentImpl>(Impl);
+		FMeshEntityComponentImpl* MeshImpl = static_cast<FMeshEntityComponentImpl*>(Impl ? Impl->GetPrimitiveComponentInterface() : nullptr);
 		if (!MeshImpl)
 		{
 			return;
@@ -1199,7 +1277,7 @@ namespace verse {
 			ForEachMaterialProperty(this,
 				[this, &NewMaterials](const FObjectProperty* MaterialProperty)
 				{
-					if (MaterialProperty == nullptr || !IsValid(Impl))
+					if (MaterialProperty == nullptr || !Impl)
 					{
 						return;
 					}
@@ -1540,9 +1618,9 @@ namespace verse {
 	// FN1 Internal Extensions END
 	/////////////////////////////////////////////////////////////////////////////////
 
-	void mesh_component::RegisterDefaultImplementation(FName InAssetClassName, TSubclassOf<const UMeshEntityComponentBaseImpl> InImplementationClass)
+	void mesh_component::RegisterDefaultImplementation(FName InAssetClassName, FImplementationFactory InFactory)
 	{
-		GMeshEntityComponentImplementationsMap.Add(InAssetClassName, InImplementationClass);
+		GMeshEntityComponentImplementationsMap.Add(InAssetClassName, MoveTemp(InFactory));
 	}
 
 	void mesh_component::UnregisterDefaultImplementation(FName InAssetClassName)

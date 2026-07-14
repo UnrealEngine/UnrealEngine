@@ -25,10 +25,10 @@ PRESENTATION_ORIGIN_IMPL()
 namespace
 {
 	// mesh_component -> its render impl, or nullptr.
-	UMeshEntityComponentImpl* MeshImplFromComponent(mesh_component* Mesh)
+	FMeshEntityComponentImpl* MeshImplFromComponent(mesh_component* Mesh)
 	{
 		IPrimitiveComponent* Prim = Mesh ? Mesh->GetPrimitiveComponentInterface() : nullptr;
-		return Prim ? Cast<UMeshEntityComponentImpl>(Prim->GetUObject()) : nullptr;
+		return static_cast<FMeshEntityComponentImpl*>(Prim);
 	}
 }
 
@@ -84,7 +84,7 @@ verse::entity* presentation_origin::GetMeshEntity() const
 	return OptEntity.GetValue().Get();
 }
 
-UMeshEntityComponentImpl* presentation_origin::ResolveMeshImpl() const
+FMeshEntityComponentImpl* presentation_origin::ResolveMeshImpl() const
 {
 	verse::entity* EntityPtr = GetMeshEntity();
 	return EntityPtr ? MeshImplFromComponent(EntityPtr->GetComponentByType<verse::mesh_component>()) : nullptr;
@@ -103,7 +103,7 @@ void presentation_origin::GetTransform(FVTransform& OutTransform) const
 	OutTransform = FVTransform{};
 
 	// 1. If the socket value is fixed/deterministic (i.e., resolved without rendering data)
-	if (UMeshEntityComponentImpl* Impl = ResolveMeshImpl(); Impl && Impl->AreSocketTransformsFixed())
+	if (FMeshEntityComponentImpl* Impl = ResolveMeshImpl(); Impl && Impl->AreSocketTransformsFixed())
 	{
 		FTransform SocketWorld;
 		if (Impl->GetSocketTransform(FName(*GetSocketNameNative()), SocketWorld, /*bWorldSpace=*/true))
@@ -198,14 +198,15 @@ void presentation_origin::RegisterRenderUpdateConnector() const
 		return;
 	}
 
-	UMeshEntityComponentImpl* SrcMesh = ResolveMeshImpl();
+	FMeshEntityComponentImpl* SrcMesh = ResolveMeshImpl();
 	if (!SrcMesh)
 	{
 		return;
 	}
 
-	// No skinning / rendering on a dedicated server.
-	const UWorld* World = SrcMesh->UMeshEntityComponentBaseImpl::GetWorld();
+	// No skinning / rendering on a dedicated server. Reach the public UObject world through the owning
+	// mesh_component (the impl's IPrimitiveComponent::GetWorld() is protected and the impl isn't a UObject).
+	const UWorld* World = SrcMesh->GetMeshComponent()->GetWorld();
 	if (!World)
 	{
 		return;
@@ -249,7 +250,7 @@ void presentation_origin::UnregisterRenderUpdateConnector() const
 void presentation_origin::UpdateRenderTransform(float /*DeltaTime*/)
 {
 	// Fetch the bone/socket world transform from the source mesh (skinning data, client-only).
-	UMeshEntityComponentImpl* SrcMesh = ResolveMeshImpl();
+	FMeshEntityComponentImpl* SrcMesh = ResolveMeshImpl();
 	if (!SrcMesh)
 	{
 		return;
@@ -295,7 +296,7 @@ void presentation_origin::SetPropRenderTransformOverride(const FTransform* InTra
 		return;
 	}
 
-	UMeshEntityComponentImpl* PropImpl = MeshImplFromComponent(PropEntity->GetComponentByType<verse::mesh_component>());
+	FMeshEntityComponentImpl* PropImpl = MeshImplFromComponent(PropEntity->GetComponentByType<verse::mesh_component>());
 	if (!PropImpl)
 	{
 		return;
@@ -339,7 +340,7 @@ namespace SceneGraph
 {
 	TOptional<TNonNullPtr<presentation_origin>> FindPresentationOrigin(TNonNullPtr<mesh_component> Mesh, const verse::string& SocketName)
 	{
-		UMeshEntityComponentImpl* Impl = MeshImplFromComponent(Mesh);
+		FMeshEntityComponentImpl* Impl = MeshImplFromComponent(Mesh);
 		if (!Impl || !Impl->HasSocket(FName(*VerseStringToFString(SocketName))))
 		{
 			return {};

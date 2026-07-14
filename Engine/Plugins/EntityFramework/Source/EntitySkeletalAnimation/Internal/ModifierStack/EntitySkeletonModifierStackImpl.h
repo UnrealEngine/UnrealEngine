@@ -20,7 +20,7 @@ namespace UE::UAF
 struct FEntitySkeletalAnimationStackTrait;
 }
 
-class UMeshEntityComponentImpl_Skinned;
+struct FMeshEntityComponentImpl_Skinned;
 class FEntitySkeletalAnimationModule;
 struct FUAFGraphFactoryAsset;
 class UEntitySkeletalAnimationTimelineProcessor;
@@ -57,7 +57,7 @@ private:
 	// Perform a mock-evaluation to gather relevant UAF graphs
 	void EvaluateStackForUAF(bool bForce = false);
 
-	friend UMeshEntityComponentImpl_Skinned;
+	friend FMeshEntityComponentImpl_Skinned;
 	friend FEntitySkeletalAnimationModule;
 	friend UE::UAF::FEntitySkeletalAnimationStackTrait;
 	friend UEntitySkeletalAnimationTimelineProcessor;
@@ -65,8 +65,7 @@ private:
 	UE::UAF::FSystemReference SystemReference;
 
 	// Cached ptr to the mesh impl, injected while the modifier stack is added to world.
-	UPROPERTY(Transient)
-	TObjectPtr<UMeshEntityComponentImpl_Skinned> MeshImpl;
+	FMeshEntityComponentImpl_Skinned* MeshImpl = nullptr;
 
 	// Structure generation last applied to the UAF layer stack.
 	uint32 LastAppliedGeneration = 0;

@@ -10,7 +10,7 @@
 #define UE_API UAF_API
 
 struct FRigUnit_UAFWriteSystemOutput;
-class UMeshEntityComponentImpl_Skinned;
+struct FMeshEntityComponentImpl_Skinned;
 class FEntitySkeletalAnimationModule;
 struct FUAFSystemOutputComponent;
 class UUAFComponent;
@@ -109,7 +109,7 @@ private:
 
 private:
 	friend FRigUnit_UAFWriteSystemOutput;
-	friend UMeshEntityComponentImpl_Skinned;
+	friend FMeshEntityComponentImpl_Skinned;
 	friend FEntitySkeletalAnimationModule;
 	friend UE::UAF::FVirtualValueBundle_SystemOutput;
 	friend UUAFComponent;

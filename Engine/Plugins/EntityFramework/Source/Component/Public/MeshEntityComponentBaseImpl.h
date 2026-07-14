@@ -2,9 +2,14 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Math/BoxSphereBounds.h"
-
-#include "MeshEntityComponentBaseImpl.generated.h"
+#include "Math/Transform.h"
+#include "MeshDrawCommandStatsDefines.h"
+#include "Misc/CoreMiscDefines.h"
+#include "Misc/NotNull.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
 
 #define UE_API COMPONENT_API
 
@@ -16,39 +21,58 @@ class mesh_component;
 
 class UBodySetup;
 class UMaterialInterface;
+class FProperty;
+class FReferenceCollector;
+class IPrimitiveComponent;
+class IStaticMeshComponent;
+class ISkinnedMeshComponent;
 
 // Base implementation for a mesh_component
-UCLASS(MinimalAPI, Abstract)
-class UMeshEntityComponentBaseImpl : public UObject
+struct FMeshEntityComponentBaseImpl
 {
-	GENERATED_BODY()
+	UE_API explicit FMeshEntityComponentBaseImpl(verse::mesh_component& InOwner);
+	UE_API virtual ~FMeshEntityComponentBaseImpl();
 
-public:
 	virtual void OnConstructInternal() {}
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) {}
 	virtual void OnInitialized() {}
 	virtual void OnUninitializing() {}
-	virtual void AddToWorld() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::AddToWorld, );
-	virtual void RemoveFromWorld() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::RemoveFromWorld, );
-	virtual void BeginSimulation() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::BeginSimulation, );
-	virtual void EndSimulation() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::EndSimulation, );
-	virtual UBodySetup* GetBodySetup() const PURE_VIRTUAL(UMeshEntityComponentBaseImpl::GetBodySetup, return nullptr; );
-	virtual void UpdateMeshTransform(float DeltaTime) PURE_VIRTUAL(UMeshEntityComponentBaseImpl::UpdateMeshTransform, );
-	virtual void SetParameterFromProperty(const FProperty* InProperty) PURE_VIRTUAL(UMeshEntityComponentBaseImpl::SetParameterFromProperty, );
-	virtual void OnVisualPropertyChanged() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::OnVisualPropertyChanged, );
-	virtual bool IsAddedToWorld()  PURE_VIRTUAL(UMeshEntityComponentBaseImpl::IsAddedToWorld, return false; );
-	virtual const FBoxSphereBounds& GetBounds() const PURE_VIRTUAL(UMeshEntityComponentBaseImpl::GetBounds, static FBoxSphereBounds DefaultBounds; return DefaultBounds; );
-	virtual FBoxSphereBounds GetLocalBounds() const PURE_VIRTUAL(UMeshEntityComponentBaseImpl::GetLocalBounds, return FBoxSphereBounds(); );
-	virtual void PrecachePSOs() PURE_VIRTUAL(UMeshEntityComponentBaseImpl::PrecachePSOs, );
-	virtual int32 GetNumMaterials() const PURE_VIRTUAL(UMeshEntityComponentBaseImpl::GetNumMaterials, return 0; );
-	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const PURE_VIRTUAL(UMeshEntityComponentBaseImpl::GetMaterialSlotIndex, return INDEX_NONE; );
+	virtual void AddToWorld() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::AddToWorld, );
+	virtual void RemoveFromWorld() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::RemoveFromWorld, );
+	virtual void BeginSimulation() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::BeginSimulation, );
+	virtual void EndSimulation() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::EndSimulation, );
+	virtual UBodySetup* GetBodySetup() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetBodySetup, return nullptr; );
+	virtual void UpdateMeshTransform(float DeltaTime) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::UpdateMeshTransform, );
+	virtual void SetParameterFromProperty(const FProperty* InProperty) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::SetParameterFromProperty, );
+	virtual void OnVisualPropertyChanged() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::OnVisualPropertyChanged, );
+	virtual bool IsAddedToWorld()  PURE_VIRTUAL(FMeshEntityComponentBaseImpl::IsAddedToWorld, return false; );
+	virtual const FBoxSphereBounds& GetBounds() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetBounds, static FBoxSphereBounds DefaultBounds; return DefaultBounds; );
+	virtual FBoxSphereBounds GetLocalBounds() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetLocalBounds, return FBoxSphereBounds(); );
+	virtual void PrecachePSOs() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::PrecachePSOs, );
+	virtual int32 GetNumMaterials() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetNumMaterials, return 0; );
+	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetMaterialSlotIndex, return INDEX_NONE; );
 
 #if WITH_EDITOR
-	virtual  void SetRenderAsSelected(bool bSelected) PURE_VIRTUAL(UMeshEntityComponentBaseImpl::SetRenderAsSelected, );
-	virtual  void SetLevelInstanceEditingState(bool bInLevelInstanceEditingState) PURE_VIRTUAL(UMeshEntityComponentBaseImpl::SetLevelInstanceEditingState, );
-	virtual  void SetHiddenInEditor(bool bHidden) PURE_VIRTUAL(UMeshEntityComponentBaseImpl::SetHiddenInEditor, );
-	virtual  bool IsHiddenInEditor() const PURE_VIRTUAL(UMeshEntityComponentBaseImpl::IsHiddenInEditor, return false; );
+	virtual  void SetRenderAsSelected(bool bSelected) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::SetRenderAsSelected, );
+	virtual  void SetLevelInstanceEditingState(bool bInLevelInstanceEditingState) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::SetLevelInstanceEditingState, );
+	virtual  void SetHiddenInEditor(bool bHidden) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::SetHiddenInEditor, );
+	virtual  bool IsHiddenInEditor() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::IsHiddenInEditor, return false; );
 #endif // WITH_EDITOR
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) {}
+
+	virtual void OnOwnerBeginDestroy() {}
+	virtual bool IsReadyForOwnerFinishDestroy() const { return true; }
+	virtual void OnOwnerFinishDestroy() {}
+
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() { return nullptr; }
+	virtual IStaticMeshComponent* GetStaticMeshComponentInterface() { return nullptr; }
+	virtual ISkinnedMeshComponent* GetSkinnedMeshComponentInterface() { return nullptr; }
+
+#if MESH_DRAW_COMMAND_STATS
+	// Overridden by the render-aware impl; default no-op for impls without a primitive (e.g. mass).
+	virtual void SetMeshDrawCommandStatsCategory(FName InCategory) {}
+#endif // MESH_DRAW_COMMAND_STATS
 
 	UE_API verse::mesh_component* GetMeshComponent() const;
 	UE_API TNotNull<verse::mesh_component*> GetMeshComponentChecked() const;
@@ -62,6 +86,11 @@ public:
 
 	/** Return true if the socket's value is fixed/does not change over time. */
 	virtual bool AreSocketTransformsFixed() const { return true; }
+
+protected:
+	// The owning verse mesh_component. Stays valid for the whole lifetime of the impl because the
+	// component owns the impl through a TUniquePtr and outlives it.
+	verse::mesh_component* Owner = nullptr;
 };
 
 #undef UE_API

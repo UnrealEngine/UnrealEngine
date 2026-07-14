@@ -4,20 +4,16 @@
 
 #include "MeshEntityComponentBaseImpl.h"
 
-#include "MeshEntityComponentImpl_Mass.generated.h"
-
 #define UE_API COMPONENT_API
 
 class UBodySetup;
 class UMaterialInterface;
 
 // Mass implementation for a mesh_component
-UCLASS(MinimalAPI)
-class UMeshEntityComponentImpl_Mass : public UMeshEntityComponentBaseImpl
+struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 {
-	GENERATED_BODY()
+	using FMeshEntityComponentBaseImpl::FMeshEntityComponentBaseImpl;
 
-public:
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) override;
 	virtual void AddToWorld() override;
 	virtual void RemoveFromWorld() override;
@@ -44,7 +40,7 @@ public:
 private:
 	void SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const;
 
-#if WITH_EDITOR	
+#if WITH_EDITOR
 	bool bRenderAsSelected = false;
 	bool bHiddenInEditor = false;
 	bool bLevelInstanceEditingState = false;
