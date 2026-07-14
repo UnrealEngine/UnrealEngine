@@ -5755,7 +5755,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			}
 			else
 			{
-				const double WaitSeconds = double(-Allowance) * FPlatformTime::GetSecondsPerCycle();
+				const double WaitSeconds = double(-Allowance) * FPlatformTime::GetSecondsPerCycle64();
 
 				if (ShutdownEvent->Wait(FTimespan::FromSeconds(WaitSeconds)))
 				{
