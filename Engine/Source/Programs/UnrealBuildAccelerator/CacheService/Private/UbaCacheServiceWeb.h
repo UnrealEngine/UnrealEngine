@@ -66,6 +66,8 @@ td a:hover { text-decoration: underline; }
 th.sort { cursor: pointer; user-select: none; }
 th.chk, td.chk { width: 24px; }
 input[type=checkbox] { accent-color: var(--sent); }
+@keyframes valueflash { 0%, 60% { color: var(--sent); } 100% { } }
+.flash { animation: valueflash 1.4s ease-out; }
 </style>
 </head>
 <body>
@@ -301,6 +303,16 @@ function appendCells(tr, cells) {
   }
 }
 
+function flashChanged(tr, vals, prevVals, noFlashCols, firstCellIndex) {
+  if (!prevVals) return;
+  for (let i = 0; i < vals.length; ++i) {
+    if (noFlashCols && noFlashCols.has(i)) continue;
+    if (String(vals[i]) === String(prevVals[i])) continue;
+    const td = tr.children[firstCellIndex + i];
+    if (td) td.classList.add('flash'); // value changed since last poll
+  }
+}
+
 function appendButton(tr, label, onclick) {
   const td = document.createElement('td');
   td.className = 'num';
@@ -315,6 +327,9 @@ function appendButton(tr, label, onclick) {
 const selClients = new Set();
 const selBuckets = new Set();
 let lastClients = [];
+let prevClientVals = new Map();
+let prevBucketVals = new Map();
+let prevMaintVals = new Map();
 let lastBuckets = [];
 
 function appendCheckbox(tr, set, key, updateFn) {
@@ -352,11 +367,30 @@ function renderClients(clients) {
   const tbody = $('clientstable').querySelector('tbody');
   tbody.innerHTML = '';
   $('empty').style.display = clients.length ? 'none' : 'block';
+  const newPrev = new Map();
   for (const c of sorted) {
     const tr = document.createElement('tr');
     if (!c.active) tr.className = 'old';
     appendCheckbox(tr, selClients, c.id, updateClientsBulk);
-    appendCells(tr, [['num', c.id]]);
+
+    const vals = [
+      c.id, c.hint || '—', c.version, c.readonly ? 'readonly' : 'read/write',
+      fmtDur(c.connectedMs),
+      c.active ? '—' : fmtDur(c.disconnectedMs) + ' ago',
+      c.tcpConnections,
+      fmtCount(c.fetchCount), fmtCount(c.hitCount),
+      c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—',
+      fmtCount(c.storeCount), fmtBytes(c.sentBytes), fmtBytes(c.recvBytes),
+      c.rttUs === undefined ? '—' : (c.rttUs / 1000).toFixed(1) + ' ms',
+      c.mss === undefined ? '—' : c.mss,
+      c.wndLimPct < 0 ? '—' : Math.round(100 * c.wndLimPct) + '%',
+      c.bufLimPct < 0 ? '—' : Math.round(100 * c.bufLimPct) + '%',
+      c.timestamps === undefined ? '—' : (c.timestamps ? 'on' : 'OFF'),
+      c.retrans === undefined ? '—' : fmtCount(c.retrans),
+      c.message || ''
+    ];
+
+    appendCells(tr, [['num', vals[0]]]);
 
     const hintTd = document.createElement('td');
     const url = (c.hint || '').match(/https?:\/\/\S+/);
@@ -368,32 +402,27 @@ function renderClients(clients) {
       a.textContent = rest || new URL(url[0]).hostname;
       hintTd.appendChild(a);
     } else {
-      hintTd.textContent = c.hint || '—';
+      hintTd.textContent = vals[1];
     }
     tr.appendChild(hintTd);
 
     appendCells(tr, [
-      ['num', c.version], ['', c.readonly ? 'readonly' : 'read/write'],
-      ['num', fmtDur(c.connectedMs)],
-      ['num', c.active ? '—' : fmtDur(c.disconnectedMs) + ' ago'],
-      ['num', c.tcpConnections],
-      ['num', fmtCount(c.fetchCount)], ['num', fmtCount(c.hitCount)],
-      ['num', c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—'],
-      ['num', fmtCount(c.storeCount)], ['num', fmtBytes(c.sentBytes)], ['num', fmtBytes(c.recvBytes)],
-      ['num', c.rttUs === undefined ? '—' : (c.rttUs / 1000).toFixed(1) + ' ms'],
-      ['num', c.mss === undefined ? '—' : c.mss],
-      ['num', c.wndLimPct < 0 ? '—' : Math.round(100 * c.wndLimPct) + '%'],
-      ['num', c.bufLimPct < 0 ? '—' : Math.round(100 * c.bufLimPct) + '%'],
-      ['', c.timestamps === undefined ? '—' : (c.timestamps ? 'on' : 'OFF')],
-      ['num', c.retrans === undefined ? '—' : fmtCount(c.retrans)],
-      ['', c.message || '']
+      ['num', vals[2]], ['', vals[3]], ['num', vals[4]], ['num', vals[5]], ['num', vals[6]],
+      ['num', vals[7]], ['num', vals[8]], ['num', vals[9]], ['num', vals[10]], ['num', vals[11]], ['num', vals[12]],
+      ['num', vals[13]], ['num', vals[14]], ['num', vals[15]], ['num', vals[16]], ['', vals[17]], ['num', vals[18]],
+      ['', vals[19]]
     ]);
     if (c.active)
       appendButton(tr, 'Disconnect', () => action('/api/client/disconnect?' + c.id, 'Disconnect client ' + c.id + ' (' + (c.hint || 'no hint') + ')?'));
     else
       appendButton(tr, 'Remove', () => action('/api/client/remove?' + c.id));
     tbody.appendChild(tr);
+
+    const key = c.id + (c.active ? 'a' : 'o');
+    flashChanged(tr, vals, prevClientVals.get(key), new Set([4, 5, 13]), 1); // session/disconnected/rtt change every poll
+    newPrev.set(key, vals);
   }
+  prevClientVals = newPrev;
   updateClientsBulk();
 }
 
@@ -435,7 +464,8 @@ function initSort(tableId, rerender) {
   });
 }
 
-function renderBuckets(buckets) {
+)UBAHTML"
+R"UBAHTML(function renderBuckets(buckets) {
   lastBuckets = buckets;
   for (const key of [...selBuckets])
     if (!buckets.some(b => b.id === key))
@@ -444,13 +474,19 @@ function renderBuckets(buckets) {
   const tbody = $('bucketstable').querySelector('tbody');
   tbody.innerHTML = '';
   $('bucketsempty').style.display = buckets.length ? 'none' : 'block';
+  const newPrev = new Map();
   for (const b of sorted) {
     const tr = document.createElement('tr');
     appendCheckbox(tr, selBuckets, b.id, updateBucketsBulk);
+    const vals = [
+      b.id, b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
+      fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
+      fmtDur(b.lastUsedMs) + ' ago', b.used
+    ];
     appendCells(tr, [
-      ['num', b.id], ['num', b.version], ['num', fmtCount(b.keys)], ['num', fmtCount(b.entries)], ['num', fmtBytes(b.entrySize)],
-      ['num', fmtCount(b.pathCount)], ['num', fmtBytes(b.pathSize)], ['num', fmtCount(b.keyCount)], ['num', fmtBytes(b.keySize)],
-      ['num', fmtDur(b.lastUsedMs) + ' ago'], ['num', b.used]
+      ['num', vals[0]], ['num', vals[1]], ['num', vals[2]], ['num', vals[3]], ['num', vals[4]],
+      ['num', vals[5]], ['num', vals[6]], ['num', vals[7]], ['num', vals[8]],
+      ['num', vals[9]], ['num', vals[10]]
     ]);
     appendButton(tr, 'Download', () => {
       const a = document.createElement('a');
@@ -460,7 +496,11 @@ function renderBuckets(buckets) {
     });
     appendButton(tr, 'Delete', () => action('/api/bucket/delete?' + b.id, 'Delete bucket ' + b.id + '? This forces maintenance, which disconnects all clients.'));
     tbody.appendChild(tr);
+
+    flashChanged(tr, vals, prevBucketVals.get(b.id), new Set([9]), 1); // last used ticks every poll
+    newPrev.set(b.id, vals);
   }
+  prevBucketVals = newPrev;
   updateBucketsBulk();
 }
 
@@ -673,16 +713,24 @@ function renderMaintenance(rows) {
   const tbody = $('mainttable').querySelector('tbody');
   tbody.innerHTML = '';
   $('maintempty').style.display = rows.length ? 'none' : 'block';
+  const newPrev = new Map();
+  let rowIndex = 0;
   for (const m of sorted) {
     const tr = document.createElement('tr');
-    appendCells(tr, [
-      ['num', fmtDur(m.agoMs) + ' ago'], ['num', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs)],
-      ['num', fmtCount(m.entriesAdded)], ['num', fmtCount(m.deletedCas)], ['num', fmtCount(m.deletedEntries)], ['num', fmtCount(m.expired)],
-      ['num', fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')'], ['num', m.buckets], ['num', fmtCount(m.entries)],
-      ['num', m.oldestMs ? fmtDur(m.oldestMs) : '—'], ['num', m.unusedMs ? fmtDur(m.unusedMs) : '—']
-    ]);
+    const vals = [
+      fmtDur(m.agoMs) + ' ago', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
+      fmtCount(m.entriesAdded), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
+      fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')', m.buckets, fmtCount(m.entries),
+      m.oldestMs ? fmtDur(m.oldestMs) : '—', m.unusedMs ? fmtDur(m.unusedMs) : '—'
+    ];
+    appendCells(tr, vals.map((v, i) => ['num', v]));
     tbody.appendChild(tr);
+
+    flashChanged(tr, vals, prevMaintVals.get(rowIndex), new Set([0]), 0); // 'when' ticks every poll
+    newPrev.set(rowIndex, vals);
+    ++rowIndex;
   }
+  prevMaintVals = newPrev;
 }
 
 // Tables poll on their own slower cadences to keep network traffic down
@@ -737,6 +785,25 @@ async function loadSettings() { // static; fetched once
   } catch (e) {}
 }
 loadSettings();
+
+// flash tile values that actually changed; skip fields that tick every second
+const noFlashTiles = new Set(['uptime', 'lastmnt', 'casvalid']);
+const tileObserver = new MutationObserver(muts => {
+  for (const m of muts) {
+    const el = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+    let oldText = null;
+    if (m.type === 'characterData') oldText = m.oldValue;
+    else if (m.type === 'childList' && m.removedNodes.length === 1 && m.removedNodes[0].nodeType === 3) oldText = m.removedNodes[0].data;
+    else continue;
+    if (!el || oldText === null || oldText === el.textContent) continue;
+    if (!el.classList || (!el.classList.contains('value') && !el.classList.contains('sub'))) continue;
+    if (noFlashTiles.has(el.id)) continue;
+    el.classList.remove('flash');
+    void el.offsetWidth; // restart animation
+    el.classList.add('flash');
+  }
+});
+tileObserver.observe($('tiles'), { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
 
 setInterval(poll, 1000);
 setInterval(pollClients, 2000);
