@@ -2,6 +2,7 @@
 
 import { ContextualLogger } from '../common/logger';
 import { runTests as backout_restore_runTests } from './backout-restore-tests';
+import { runTests as backout_runTests } from './backout-tests';
 import { runTests as gate_runTests } from './gate';
 import { runTests as graph_runTests } from './graph';
 import { runTests as notifications_runTests } from './notifications';
@@ -17,6 +18,7 @@ const tests = [
 	notifications_runTests,
 	targets_runTests,
 	backout_restore_runTests,
+	backout_runTests,
 	tweakables_runTests,
 	viewMapper_runTests
 ]

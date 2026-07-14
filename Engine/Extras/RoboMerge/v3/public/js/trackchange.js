@@ -144,7 +144,7 @@ async function generateChangeList(dataObj) {
 		const changeDetails = dataObj.changes[clKey]
 		html += '<tr valign="middle">'
 		html += `<td><b>${changeDetails.streamDisplayName}</b></td>`
-		html += `<td style="overflow:visible">${makeClMenuButton(cl, swarmURL, {hideTrackChanges: true})}</td>`
+		html += `<td style="overflow:visible">${makeClMenuButton(cl, swarmURL, {hideTrackChanges: true, allowBackout: true, backoutDisabledReason: changeDetails.backoutDisabledReason || '', serverId: changeDetails.serverId || ''})}</td>`
 		html += formatReconsiderButton(cl, changeDetails.reconsiderInfo)
 		html += '</tr>'
 	}

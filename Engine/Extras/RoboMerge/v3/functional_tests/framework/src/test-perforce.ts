@@ -183,6 +183,12 @@ export class Perforce {
 		return result.entries as DescribeResult[];
 	}
 
+	// The owner (User field) of a submitted changelist.
+	async changeOwner(cl: number): Promise<string> {
+		const result = (await this.execAndParseArray(['describe', '-s', cl.toString()], undefined, this.describeHeaderExpectedShape, this.describeEntryExpectedShape))[0]
+		return result.user as string
+	}
+
 	private parseValue(key: string, value: any, parseOptions?: ParseOptions)
 	{
 		if (parseOptions) {

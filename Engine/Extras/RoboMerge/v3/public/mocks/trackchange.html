@@ -35,7 +35,9 @@
 							swarmLink: `${SWARM}/changes/53193335`,
 							mergeMethod: 'automerge',
 							sourceCL: 53193322,
-							reconsiderInfo: []
+							reconsiderInfo: [],
+							// backout disabled for this node -- menu item shows greyed out with this tooltip
+							backoutDisabledReason: 'Backout is disabled for //Test/Dev-Main.'
 						},
 						'53193340': {
 							streamDisplayName: '//Test2/Main',
@@ -122,8 +124,10 @@
 	<span>— preview of trackchange with a canned multi-bot fanout. Reconsider buttons are inert.</span>
 	<a href="/mocks/">dashboard</a>
 	<a href="/mocks/allbots.html">allbots</a>
-	<a href="/mocks/skip.html">skip</a>
 	<a href="/mocks/stomp.html">stomp</a>
+	<a href="/mocks/backout.html">backout</a>
+	<a href="/mocks/skip.html">skip</a>
+	<a href="/mocks/admin.html">admin</a>
 	<a href="/mocks/seasonal.html">seasonal</a>
 </div>
 

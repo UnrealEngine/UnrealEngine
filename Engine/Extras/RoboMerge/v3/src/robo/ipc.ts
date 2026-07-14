@@ -13,6 +13,8 @@ import { SlackInteractivePayload } from './slack';
 import { dispatchSlackInteractivePayload, SlackDispatchContext } from './slack-actions';
 import { Status } from './status';
 import { trackChange } from './trackchange';
+import { BackoutStreamPolicy, performBackout, toClientWarnings, verifyBackout } from './backout';
+import { backoutDisabledReason } from './backout-policy';
 import { getPreview } from './preview'
 import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
@@ -65,6 +67,8 @@ export class IPC {
 			case 'getPersistence': return this.getPersistence(msg.args![0] as string)
 			case 'traceRoute': return this.traceRoute(msg.args![0] as Query, msg.args![1])
 			case 'trackChange': return this.trackChange(msg.args![0], msg.args![1])
+			case 'verifyBackout': return this.verifyBackout(msg.args![0])
+			case 'executeBackout': return this.executeBackout(msg.args![0])
 			case 'dumpGraph': return this.dumpGraph(msg.args![0])
 			case 'getIsRunning': return this.isRunning(msg.args![0] as string)
 			case 'restartBot': return this.restartBot(msg.args![0] as string, msg.args![1] as string)
@@ -263,6 +267,68 @@ export class IPC {
 		else {
 			return {statusCode: 400, message: result.message!}
 		}
+	}
+
+	// Resolve the PerforceContext for a backout request, validating the optional
+	// serverId. Returns a 400 result instead of a context on bad input.
+	private backoutContext(queryObj: any): { cl: number, p4: PerforceContext } | OperationReturnType {
+		const cl = parseInt(queryObj.cl)
+		if (isNaN(cl)) {
+			return {statusCode: 400, message: `Invalid CL parameter: ${queryObj.cl}`}
+		}
+		const serverId = queryObj.serverId
+		if (serverId && !PerforceContext.getServerConfig(serverId)) {
+			return {statusCode: 400, message: `Invalid server parameter: ${serverId}`}
+		}
+		return { cl, p4: PerforceContext.getServerContext(this.ipcLogger, serverId) }
+	}
+
+	// Backout is permitted unless explicitly disabled, bot-wide or per-node, for
+	// the node that owns the CL's stream (see backout-policy.ts).
+	private backoutStreamPolicy(): BackoutStreamPolicy {
+		return (stream: string) => {
+			const reason = backoutDisabledReason(this.robo.graphBots.values(), stream)
+			return reason ? { allowed: false, reason } : { allowed: true }
+		}
+	}
+
+	private async verifyBackout(queryObj: any): Promise<OperationReturnType> {
+		const ctx = this.backoutContext(queryObj)
+		if (!('p4' in ctx)) {
+			return ctx
+		}
+		this.ipcLogger.info(`${queryObj.who} requested backout verification for CL# ${ctx.cl}${queryObj.serverId ? ` on ${queryObj.serverId}` : ''}`)
+
+		const result = await verifyBackout(ctx.p4, ctx.cl, this.ipcLogger, this.backoutStreamPolicy())
+		if (!result.success) {
+			return {statusCode: 400, message: result.message!}
+		}
+		// Trim for the client: never ship changelist details (the description, the
+		// file list, or per-file warning paths) -- size and leak vector. Only the
+		// file count and path-free, aggregated warnings are exposed.
+		const clientResult = {
+			...result,
+			description: undefined,
+			totalFileCount: result.files.length,
+			files: [],
+			openedElsewhere: [],
+			warnings: toClientWarnings(result.warnings)
+		}
+		return {...OPERATION_SUCCESS, data: clientResult}
+	}
+
+	private async executeBackout(queryObj: any): Promise<OperationReturnType> {
+		const ctx = this.backoutContext(queryObj)
+		if (!('p4' in ctx)) {
+			return ctx
+		}
+		this.ipcLogger.info(`${queryObj.who} initiated backout of CL# ${ctx.cl}${queryObj.serverId ? ` on ${queryObj.serverId}` : ''}`)
+
+		const result = await performBackout(ctx.p4, 'robomerge', ctx.cl, queryObj.who, this.ipcLogger, this.backoutStreamPolicy())
+		if (!result.success) {
+			return {statusCode: 400, message: result.message}
+		}
+		return {...OPERATION_SUCCESS, message: result.message, data: result}
 	}
 
 	private async traceRoute(query: Query, tagsObj?: any): Promise<OperationReturnType> {

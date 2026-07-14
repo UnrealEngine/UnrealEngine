@@ -291,6 +291,27 @@ class RoboWebApp implements AppInterface {
 		return Mustache.render(template, {cl, query, swarmURL})
 	}
 
+	@SecureHandler('GET', '/backout/*', {filetype: 'text/html'})
+	async backoutPage(clStr: string) {
+		if (!this.authData) {
+			throw new Error('Secure call but no auth data?')
+		}
+
+		const cl = parseInt(clStr)
+		if (isNaN(cl)) {
+			return {statusCode: 400, message: 'Invalid changelist number'}
+		}
+
+		const serverId = this.request.url.searchParams.get('serverId') || ''
+		if (serverId && !/^[\w\-\.]+$/.test(serverId)) {
+			return {statusCode: 400, message: 'Invalid server ID'}
+		}
+
+		const swarmURL = PerforceContext.getServerConfig(serverId || undefined)?.swarmURL
+		const template = await readUtf8File('public/backout.html')
+		return Mustache.render(template, {cl, serverId, swarmURL})
+	}
+
 	@SecureHandler('GET', '/trackchange')
 	getTrackedChanges() {
 		if (!this.authData) {
@@ -305,8 +326,18 @@ class RoboWebApp implements AppInterface {
 		return this.sendMessage('trackChange', [this.getQueryFromSecure(), tagsObj])
 	}
 
+	@SecureHandler('GET', '/api/backout/verify')
+	verifyBackout() {
+		return this.sendMessage('verifyBackout', [this.getQueryFromSecure()])
+	}
 
-	@Handler('GET', '/preview/*', {filetype: 'text/html'}) 
+	@SecureHandler('POST', '/api/backout/execute')
+	executeBackout() {
+		return this.sendMessage('executeBackout', [this.getQueryFromSecure()])
+	}
+
+
+	@Handler('GET', '/preview/*', {filetype: 'text/html'})
 	previewNoBot(clStr: string) {
 		return this.preview(clStr)
 	}

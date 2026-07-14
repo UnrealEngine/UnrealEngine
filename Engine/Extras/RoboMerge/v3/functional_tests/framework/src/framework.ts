@@ -175,6 +175,7 @@ type RobomergeBranchOptions = {
 	additionalSlackChannelForBlockages: string
 	postMessagesToAdditionalChannelOnly: boolean
 	ignoreBranchspecs: boolean
+	enableBackout: boolean
 	lastGoodCLPath: string
 
 	initialCL: number
@@ -722,6 +723,31 @@ export abstract class FunctionalTest {
 		return {
 			statusCode: response.statusCode,
 			body: response
+		}
+	}
+
+	async verifyBackoutRequest(cl: number, serverId?: string) {
+		let url = `${ROBOMERGE_DOMAIN}/api/backout/verify?cl=${cl}`
+		if (serverId) {
+			url += `&serverId=${encodeURIComponent(serverId)}`
+		}
+		const get = bent('GET', 'json', 200, 400, 500)
+		return await get(url) as any
+	}
+
+	async performBackoutRequest(cl: number, serverId?: string) {
+		let url = `${ROBOMERGE_DOMAIN}/api/backout/execute?cl=${cl}`
+		if (serverId) {
+			url += `&serverId=${encodeURIComponent(serverId)}`
+		}
+		const post = bent('POST', 200, 400, 500)
+		try {
+			const response = await post(url) as bent.BentResponse
+			return { statusCode: response.statusCode, body: response }
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing Backout with Url "${url}" returned an error.`)
 		}
 	}
 

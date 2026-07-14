@@ -1818,11 +1818,15 @@ export class PerforceContext {
 	}
 
 	// run p4 'opened' command: lists files in changelist with details of edit state (e.g. if a copy, provides source path)
-	opened(roboWorkspace: RoboWorkspace | null, arg: number | string, exclusive?: boolean) {
+	opened(roboWorkspace: RoboWorkspace | null, arg: number | string | string[], exclusive?: boolean) {
 		const args = ['opened']
 		if (typeof arg === 'number') {
 			// see what files are open in the given changelist
 			args.push('-c', arg.toString())
+		}
+		else if (Array.isArray(arg)) {
+			// which workspace (if any) has each of these files open -- one call for the batch
+			args.push('-a', ...arg)
 		}
 		else {
 			// see which workspace has a file checked out/added
@@ -2057,6 +2061,28 @@ export class PerforceContext {
 			...filePath
 		]
 		return this.execAndParse(roboWorkspace, args, {quiet});
+	}
+
+	// Reverse the given file revisions into a changelist (p4 undo). filespec
+	// entries are normally '//depot/path@=<cl>' to undo a specific change.
+	async undo(roboWorkspace: RoboWorkspace, cl: number, filespec: string|string[],
+			opts?: {okToFail?: boolean, edgeServerAddress?: string}) {
+		if (typeof filespec === "string") {
+			filespec = [filespec]
+		}
+		const args = ['undo', '-c', cl.toString(), ...filespec]
+		try {
+			return await this.execAndParse(roboWorkspace, args,
+				{quiet: true, serverAddress: opts && opts.edgeServerAddress})
+		}
+		catch (reason) {
+			if (opts && opts.okToFail && isExecP4Error(reason)) {
+				const [, output] = reason
+				this.logger.info(sanitizeError(`p4 undo on CL ${cl} reported: ${output}`))
+				return []
+			}
+			throw reason
+		}
 	}
 
 	async describe(cl: number, maxFiles?: number, includeShelved?: boolean) {
