@@ -733,6 +733,25 @@ void UDNA::PreSave(FObjectPreSaveContext SaveContext)
 #endif
 }
 
+void UDNA::PostLoad()
+{
+	Super::PostLoad();
+
+	if (!DNAReader.IsValid())
+	{
+		return;
+	}
+
+	const FDNAConfig LegacyConfig = FDNAConfig::Legacy();
+	if (DNAConfig.CoordinateSystem == LegacyConfig.CoordinateSystem &&
+		DNAConfig.RotationSign == LegacyConfig.RotationSign &&
+		DNAConfig.RotationSequence == LegacyConfig.RotationSequence &&
+		DNAConfig.FaceWindingOrder == LegacyConfig.FaceWindingOrder)
+	{
+		RestoreLegacyUEMHCCompatibility();
+	}
+}
+
 #if WITH_EDITOR
 void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
