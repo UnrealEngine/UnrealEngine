@@ -92,6 +92,13 @@ namespace
 					Segment.Split(":", &LeftStr, &RightStr);
 					OutError = FString::Printf(TEXT("Cannot find property '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Segment, *RightStr);
 				}
+				else if (Path.Contains(":"))
+				{
+					FString LeftStr;
+					FString RightStr;
+					Path.Split(":", &LeftStr, &RightStr);
+					OutError = FString::Printf(TEXT("Cannot parse path '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Path, *RightStr);
+				}
 				else
 				{
 					TArray<FString> Fields;
