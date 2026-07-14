@@ -62,6 +62,14 @@ public:
 	UNREALED_API UClass* LoadBlueprintClass(const FString& AssetPath);
 
 	/**
+	 * Follow any ObjectRedirector chain for the given asset, returning the real asset.
+	 * @param	LoadedAsset		The asset to follow the redirect chain from.
+	 * @return	The redirected asset, or null if the redirector chain is broken or LoadedAsset was null. If LoadedAsset isn't an ObjectRedirector then it's returned as-is.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
+	UNREALED_API UObject* FollowRedirects(UObject* LoadedAsset);
+
+	/**
 	 * Return a valid AssetPath for a loaded asset.
 	 * Similar to GetPathName(). The format will be: /Game/MyFolder/MyAsset.MyAsset
 	 * @param	LoadedAsset		The loaded asset to get the path of.

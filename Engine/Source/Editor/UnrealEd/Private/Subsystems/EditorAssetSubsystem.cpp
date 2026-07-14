@@ -470,6 +470,15 @@ UClass* UEditorAssetSubsystem::LoadBlueprintClass(const FString& AssetPath)
 	return Blueprint->GeneratedClass.Get();
 }
 
+UObject* UEditorAssetSubsystem::FollowRedirects(UObject* LoadedAsset)
+{
+	while (UObjectRedirector* Redirector = Cast<UObjectRedirector>(LoadedAsset))
+	{
+		LoadedAsset = Redirector->DestinationObject;
+	}
+	return LoadedAsset;
+}
+
 FString UEditorAssetSubsystem::GetPathNameForLoadedAsset(UObject* LoadedAsset)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
