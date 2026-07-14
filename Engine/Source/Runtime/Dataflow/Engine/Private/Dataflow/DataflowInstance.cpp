@@ -452,6 +452,21 @@ FInstancedPropertyBag& FDataflowVariableOverrides::GetOverridenVariables()
 	return Variables;
 }
 
+FInstancedPropertyBag* FDataflowInstance::FindOverriddenProperties(const FGuid& NodeGuid)
+{
+	return PerNodePropertyOverrides.Find(NodeGuid);
+}
+
+FInstancedPropertyBag& FDataflowInstance::GetOrAddOverriddenProperties(const FGuid& NodeGuid)
+{
+	return PerNodePropertyOverrides.FindOrAdd(NodeGuid);
+}
+
+void FDataflowInstance::ClearOverriddenProperties(const FGuid& NodeGuid)
+{
+	PerNodePropertyOverrides.Remove(NodeGuid);
+}
+
 void FDataflowVariableOverrides::RemoveAllVariables()
 {
 	Variables.Reset();
@@ -589,6 +604,7 @@ FDataflowInstance& FDataflowInstance::operator=(const FDataflowInstance& Other)
 	DataflowAsset = Other.DataflowAsset;
 	DataflowTerminal = Other.DataflowTerminal;
 	VariableOverrides = Other.VariableOverrides;
+	PerNodePropertyOverrides = Other.PerNodePropertyOverrides;
 #if WITH_EDITORONLY_DATA
 	PreviewBlueprintVariableOverrides = Other.PreviewBlueprintVariableOverrides;
 #endif
@@ -693,6 +709,24 @@ void FDataflowInstance::SetDataflowAsset(UDataflow* InDataflowAsset)
 	{
 		DataflowAsset = InDataflowAsset;
 		VariableOverrides.SyncVariables();
+
+		// remove the per node data that does not match the new dataflow asset
+		if (DataflowAsset)
+		{
+			for (auto Iter = PerNodePropertyOverrides.CreateIterator(); Iter; ++Iter)
+			{
+				const FGuid& NodeGuid = Iter->Key;
+				if (DataflowAsset->FindEdNodeByDataflowNodeGuid(NodeGuid) == nullptr)
+				{
+					Iter.RemoveCurrent();
+				}
+			}
+		}
+		else
+		{
+			PerNodePropertyOverrides.Empty();
+		}
+		
 	}
 }
 

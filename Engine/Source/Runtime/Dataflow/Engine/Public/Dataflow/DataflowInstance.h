@@ -247,6 +247,12 @@ public:
 
 	DATAFLOWENGINE_API FDataflowVariableOverrides& GetVariableOverrides();
 
+	DATAFLOWENGINE_API FInstancedPropertyBag* FindOverriddenProperties(const FGuid& NodeGuid);
+
+	DATAFLOWENGINE_API FInstancedPropertyBag& GetOrAddOverriddenProperties(const FGuid& NodeGuid);
+
+	DATAFLOWENGINE_API void ClearOverriddenProperties(const FGuid& NodeGuid);
+
 	DATAFLOWENGINE_API void SyncVariables();
 
 #if WITH_EDITORONLY_DATA
@@ -289,6 +295,10 @@ private:
 	/** Dataflow variables to override */
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta=(ShowOnlyInnerProperties))
 	FDataflowVariableOverrides VariableOverrides;
+
+	/** properties overrides stored per node ( up to the node to use them for now ) */
+	UPROPERTY()
+	TMap<FGuid, FInstancedPropertyBag> PerNodePropertyOverrides;
 
 #if WITH_EDITORONLY_DATA
 	/** Preview blueprint variables to override */
