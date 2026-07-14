@@ -7280,7 +7280,7 @@ namespace UE::Mutable::Private
 							}
 
 						}
-						else
+						else if(LODs.IsValidIndex(ItemLODIndex))
 						{
 							FScheduledOp LODOp(LODs[ItemLODIndex], Item);
 							LODOp.ExecutionOptions = static_cast<uint8>(EMeshContentFlags::AllFlags);
@@ -7333,7 +7333,7 @@ namespace UE::Mutable::Private
 								Result->LODs[LODIndex] = SkeletalMeshLOD;
 							}
 						}
-						else
+						else if (LODs.IsValidIndex(ItemLODIndex))
 						{
 							const FOperation::ADDRESS LODAddress = LODs[ItemLODIndex];
 

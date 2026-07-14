@@ -121,8 +121,9 @@ namespace UE::Mutable::Private
     	{
     		if (SkeletalMeshData.SkeletalMeshNode == Node)
     		{
-    			check(NumLODs <= SkeletalMeshData.SurfacesPerLOD.Num());
-    			for (uint8 LODIndex = Options.FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+				check(SkeletalMeshData.SurfacesPerLOD.Num() <= MAX_uint8);
+				const uint8 MinNumLODs = FMath::Min(NumLODs, static_cast<uint8>(SkeletalMeshData.SurfacesPerLOD.Num()));
+    			for (uint8 LODIndex = Options.FirstLODAvailable; LODIndex < MinNumLODs; ++LODIndex)
     			{
     				TArray<int32>& MeshDataSurfacesPerLOD = SkeletalMeshData.SurfacesPerLOD[LODIndex];
     				bHasSurfaces |= !MeshDataSurfacesPerLOD.IsEmpty();
