@@ -17,7 +17,9 @@ static_assert(sizeof(ispc::BoneTrackPair) == sizeof(BoneTrackPair), "sizeof(ispc
 #endif
 
 #if !defined(ANIM_PER_TRACK_COMPRESSION_ISPC_ENABLED_DEFAULT)
-#define ANIM_PER_TRACK_COMPRESSION_ISPC_ENABLED_DEFAULT 1
+// The ISPC code appears to have a bug which mostly surfaces with AVX512
+// Due to lack of hardware support for it internally, we are unable to debug this and thus disable ISPC for now
+#define ANIM_PER_TRACK_COMPRESSION_ISPC_ENABLED_DEFAULT 0
 #endif
 
 // Support run-time toggling on supported platforms in non-shipping configurations
