@@ -262,6 +262,12 @@ void SPCGManualEditPanel::RefreshNodeList()
 			return true;
 		}
 
+		// Do not surface disabled nodes for manual editing even if they're marked.
+		if (!Settings->bEnabled)
+		{
+			return true;
+		}
+
 		TSharedPtr<FPCGManualEditNodeEntry> Entry = MakeShared<FPCGManualEditNodeEntry>();
 		Entry->Node = Node;
 		Entry->bIsMarked = bIsMarked;
