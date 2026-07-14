@@ -38,6 +38,9 @@ struct FPhysScene_AsyncPhysicsStateJobQueue : public FGCObject
 		void OnPreExecute_GameThread() const;
 		void OnPostExecute_GameThread() const;
 
+		// Job identity is (Processor, Type). Owner is deliberately excluded: it is the same for
+		// every job in a given queue and is never part of identity. Lookups (AddJob / RemoveJob)
+		// construct temporaries with Owner unset and rely on this.
 		inline bool operator == (const FJob& Other) const
 		{
 			return (Processor == Other.Processor) && (Type == Other.Type);
@@ -116,4 +119,8 @@ private:
 	TMap<TObjectPtr<UObject>, int32> RootCounts;
 
 	friend struct FScopedDeferAsyncPhysicsStateJobs;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	friend struct FAsyncPhysicsStateJobQueueTestHelper;
+#endif
 };
