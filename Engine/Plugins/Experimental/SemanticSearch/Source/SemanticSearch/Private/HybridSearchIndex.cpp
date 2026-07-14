@@ -20,6 +20,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "TextIndex/BM25Index.h"
+#include "UserAssetTagEditorUtilities.h"
 #include "VectorIndex/VectorIndexFactory.h"
 
 #include "Containers/HashTable.h"
@@ -255,6 +256,19 @@ void FHybridSearchIndex::EnsureProcessingTask(UE::Tasks::ETaskPriority Priority)
 	}
 }
 
+namespace
+{
+	void AppendUserAssetTags(const FAssetData& Asset, TArray<FString>& InOutKeywords)
+	{
+		const TArray<FName> UserAssetTags = UE::UserAssetTags::GetUserAssetTagsForAssetData(Asset);
+		InOutKeywords.Reserve(InOutKeywords.Num() + UserAssetTags.Num());
+		for (const FName& Tag : UserAssetTags)
+		{
+			InOutKeywords.Add(Tag.ToString());
+		}
+	}
+}
+
 void FHybridSearchIndex::Add(FAssetData Asset, TArray<float> Embedding,
 	FString Caption, TArray<FString> Keywords, uint32 InIndexId)
 {
@@ -264,6 +278,7 @@ void FHybridSearchIndex::Add(FAssetData Asset, TArray<float> Embedding,
 	{
 		return;
 	}
+	AppendUserAssetTags(Asset, Keywords);
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationAdd>{},
 			MoveTemp(Asset), MoveTemp(Embedding), MoveTemp(Caption), MoveTemp(Keywords), InIndexId));
@@ -277,6 +292,7 @@ void FHybridSearchIndex::AddQuantized(FAssetData Asset, TArray<uint8> QuantizedC
 	{
 		return;
 	}
+	AppendUserAssetTags(Asset, Keywords);
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationAddQuantized>{},
 			MoveTemp(Asset), MoveTemp(QuantizedCodes), MoveTemp(Caption), MoveTemp(Keywords), InIndexId));

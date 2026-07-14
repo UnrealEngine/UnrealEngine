@@ -11,7 +11,6 @@
 #include "Memory/SharedBuffer.h"
 #include "Interfaces/IAssetProcessor.h"
 #include "Misc/Guid.h"
-#include "UserAssetTagEditorUtilities.h"
 #include "Misc/ScopeRWLock.h"
 #include "SemanticSearchModule.h"
 #include "Serialization/MemoryHasher.h"
@@ -492,12 +491,6 @@ void FSemanticSearchBuildCacheTask::DispatchBuildAttempt(ESlowPathMode Mode)
 							TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::CaptionResponseReceived");
 							if (Caption.ErrorMessage.IsEmpty())
 							{
-								const TArray<FName> UserAssetTags = UE::UserAssetTags::GetUserAssetTagsForAssetData(*Asset);
-								for (const FName& Tag : UserAssetTags)
-								{
-									Caption.Keywords.Add(Tag.ToString());
-								}
-
 								FString CaptionString = Caption.Caption;
 								EmbeddingProvider->GenerateEmbeddingAsync(CaptionString, [this, UsedCaption = MoveTemp(Caption), SelfKeepAlive = AsShared()](FEmbeddingResponse&& Embedding) mutable
 									{

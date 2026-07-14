@@ -25,6 +25,7 @@ public class SemanticSearchEditorIntegrations : ModuleRules
 				"SlateCore",
 				"ToolMenus",
 				"UnrealEd",
+				"UserAssetTagsEditor",
 			});
 
 		PublicDependencyModuleNames.AddRange(

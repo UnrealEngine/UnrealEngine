@@ -9,6 +9,8 @@
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
+#include "Styling/StyleColors.h"
+#include "UserAssetTagEditorUtilities.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -203,6 +205,22 @@ namespace
 
 		const int64 AssetID = GetAssetIndexID(AssetData);
 
+		const TArray<FName> UserAssetTags = UE::UserAssetTags::GetUserAssetTagsForAssetData(AssetData);
+		FString UserTagsJoined;
+		{
+			TArray<FString> TagStrings;
+			TagStrings.Reserve(UserAssetTags.Num());
+			for (const FName& Tag : UserAssetTags)
+			{
+				TagStrings.Add(Tag.ToString());
+			}
+			UserTagsJoined = FString::Join(TagStrings, TEXT(" · "));
+		}
+		const EVisibility UserTagsVis = UserAssetTags.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+		const FText UserTagsText = FText::Format(
+			NSLOCTEXT("SemanticSearch", "UserTagsRow", "User tags:  {0}"),
+			FText::FromString(UserTagsJoined));
+
 		auto Vis = [AssetID]() -> EVisibility
 		{
 			return FSearchResultScoreStore::Get().Find(AssetID) ? EVisibility::Visible : EVisibility::Collapsed;
@@ -293,6 +311,19 @@ namespace
 				.AutoWrapText(true)
 				.WrapTextAt(340.f)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(0.f, 6.f, 0.f, 0.f))
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "TinyText")
+				.Visibility(UserTagsVis)
+				.Text(UserTagsText)
+				.AutoWrapText(true)
+				.WrapTextAt(340.f)
+				.ColorAndOpacity(FStyleColors::AccentBlue)
 			];
 	}
 }
