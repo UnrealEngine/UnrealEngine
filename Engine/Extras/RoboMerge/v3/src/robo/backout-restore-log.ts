@@ -17,6 +17,7 @@ export interface BackoutRestoreLogEntry {
 	outcome: BackoutRestoreLogOutcome
 	fileCount: number       // files restored (for 'restored'), else 0
 	detail?: string         // short reason for 'blocked' / 'failed'
+	swarmURL?: string       // server's Swarm base, for the admin page CL links
 }
 
 const MAX_ENTRIES = 50

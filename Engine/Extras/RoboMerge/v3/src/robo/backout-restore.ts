@@ -1015,6 +1015,7 @@ export async function applyBackoutStompRestore(params: BackoutRestoreParams): Pr
 			detail: outcome.outcome === 'blocked' ? outcome.shortMessage
 				: outcome.outcome === 'failed' ? String(outcome.error.message || outcome.error)
 				: undefined,
+			swarmURL: params.p4Source.swarmURL,
 		})
 	}
 

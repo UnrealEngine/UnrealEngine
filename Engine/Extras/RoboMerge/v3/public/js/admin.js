@@ -129,6 +129,15 @@ function applyTweakable(key, value) {
 		.fail(xhr => showAdminMessage('Could not apply "' + key + '": ' + (xhr.responseText || xhr.statusText), true));
 }
 
+function backoutClCell(cl, swarmURL) {
+	const $td = $('<td>');
+	if (!cl) {
+		return $td;
+	}
+	$td.append($(makeClMenuButton(cl, swarmURL)));
+	return $td;
+}
+
 function renderBackoutLog(list) {
 	const $body = $('#backoutLogBody').empty();
 	if (!list || list.length === 0) {
@@ -139,8 +148,8 @@ function renderBackoutLog(list) {
 		const $row = $('<tr>');
 		$('<td>').text(new Date(e.time).toLocaleString()).appendTo($row);
 		$('<td>').text(e.target).appendTo($row);
-		$('<td>').text(e.sourceCl).appendTo($row);
-		$('<td>').text(e.newCl).appendTo($row);
+		backoutClCell(e.sourceCl, e.swarmURL).appendTo($row);
+		backoutClCell(e.newCl, e.swarmURL).appendTo($row);
 		$('<td>').text(e.outcome).appendTo($row);
 		$('<td>').text(e.fileCount).appendTo($row);
 		$('<td>').text(e.detail || '').appendTo($row);
