@@ -1262,8 +1262,8 @@ export class StompBackoutRestoreOversized extends FunctionalTest {
 	private mainClient!: P4Client
 	private mainStompCl: number = 0
 
-	// More files than ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES (2 in the test env).
-	private static readonly FILES = ['over0.txt', 'over1.txt', 'over2.txt']
+	// More files than ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES (5 in the test env).
+	private static readonly FILES = ['over0.txt', 'over1.txt', 'over2.txt', 'over3.txt', 'over4.txt', 'over5.txt']
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
