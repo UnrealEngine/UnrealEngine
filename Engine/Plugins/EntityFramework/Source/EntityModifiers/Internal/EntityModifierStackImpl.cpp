@@ -9,7 +9,7 @@
 void UEntityModifierStackImpl::AddReplicatedData(const FVerseModifierStackEntry& InEntry) const
 {
 	verse::entity* Entity = GetTypedOuter<verse::entity>();
-	if(ensure(Entity && Entity->IsInitialized()))
+	if(Entity && Entity->IsInitialized())
 	{
 		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(Entity, InEntry.GetCancelable().GetObject());
 	}
