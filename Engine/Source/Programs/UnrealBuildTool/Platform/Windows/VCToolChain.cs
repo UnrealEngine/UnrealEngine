@@ -1505,6 +1505,7 @@ namespace UnrealBuildTool
 						Arguments.Add("/std:c++latest");
 					}
 					break;
+				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
 					Arguments.Add("/std:c++latest");
 					break;

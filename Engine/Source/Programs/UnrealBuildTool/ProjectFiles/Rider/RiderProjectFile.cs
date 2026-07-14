@@ -679,6 +679,9 @@ namespace UnrealBuildTool
 					case CppStandardVersion.Cpp23:
 						Writer.WriteValue(Name, "Cpp23");
 						break;
+					case CppStandardVersion.Cpp26:
+						Writer.WriteValue(Name, "Cpp26");
+						break;
 					case CppStandardVersion.Latest:
 						Writer.WriteValue(Name, "Latest");
 						break;

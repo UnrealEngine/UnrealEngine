@@ -765,6 +765,7 @@ namespace UnrealBuildTool
 			{
 				CppStandardVersion.Cpp20 => CPP_20,
 				CppStandardVersion.Cpp23 => CPP_23,
+				CppStandardVersion.Cpp26 => CPP_23,
 				CppStandardVersion.Latest => CPP_23,
 				_ => CPP_20,
 			};

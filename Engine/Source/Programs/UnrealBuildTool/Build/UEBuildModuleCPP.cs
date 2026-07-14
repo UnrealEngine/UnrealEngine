@@ -1909,6 +1909,7 @@ namespace UnrealBuildTool
 			{
 				case CppStandardVersion.Cpp20: Variant += ".Cpp20"; break;
 				case CppStandardVersion.Cpp23: Variant += ".Cpp23"; break;
+				case CppStandardVersion.Cpp26: Variant += ".Cpp26"; break;
 				case CppStandardVersion.Latest: Variant += ".CppLatest"; break;
 			}
 

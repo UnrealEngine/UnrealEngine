@@ -44,9 +44,14 @@ namespace UnrealBuildTool
 		Cpp20,
 
 		/// <summary>
-		/// C++23 standard. Experimental, compiler support is currently limited.
+		/// C++23 standard
 		/// </summary>
 		Cpp23,
+
+		/// <summary>
+		/// C++26 standard. Experimental, compiler support is currently limited.
+		/// </summary>
+		Cpp26,
 
 		/// <summary>
 		/// Latest standard supported by the compiler

@@ -738,6 +738,7 @@ namespace UnrealBuildTool
 				case CppStandardVersion.Cpp23:
 					OutFile.AddField("cppStandard", "c++23");
 					break;
+				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
 					OutFile.AddField("cppStandard", "c++26");
 					break;

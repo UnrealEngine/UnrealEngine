@@ -587,6 +587,8 @@ namespace UnrealBuildTool
 				case CppStandardVersion.Cpp20:
 					return "/std:c++20";
 				case CppStandardVersion.Cpp23:
+					return "/std:c++23preview";
+				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
 					return "/std:c++latest";
 				default:

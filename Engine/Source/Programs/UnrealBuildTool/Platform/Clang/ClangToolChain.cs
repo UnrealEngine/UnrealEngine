@@ -495,6 +495,7 @@ namespace UnrealBuildTool
 				case CppStandardVersion.Cpp23:
 					Arguments.Add("-std=c++23");
 					break;
+				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
 					Arguments.Add("-std=c++2c");
 					break;
