@@ -490,15 +490,20 @@ void UWorldPartition::PrepareEditorGameWorld()
 
 void UWorldPartition::ShutdownEditorGameWorld()
 {
+	// ShutdownEditorGameWorld clears the bForceExternalActorLevelReferenceForPIE flags using the list RuntimeHash->EditorAlwaysLoadedActor, but
+	// FlushStreaming() will empty that list right below. So this step must be done before the flush.
+	if (bIsPIE)
+	{
+		RuntimeHash->ShutdownEditorGameWorld();
+	}
+
 	// Flush streaming for both PIE and Standalone (-game) teardown so that a
 	// subsequent Initialize (e.g. a Standalone LevelInstance being streamed out
 	// and back in) does not hit check(!StreamingPolicy) in GenerateContainerStreaming.
 	FlushStreaming();
 
-	// No check here since CancelPIE can be called after PrePIEEnded
 	if (bIsPIE)
 	{
-		RuntimeHash->ShutdownEditorGameWorld();
 		ExternalDataLayerManager->ShutdownEditorGameWorld();
 		OnShutdownEditorGameWorldForPIE.Broadcast(this);
 		bIsPIE = false;
