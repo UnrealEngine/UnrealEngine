@@ -1499,11 +1499,17 @@ void SAssetViewItem::UpdateSourceControlState(float InDeltaTime)
 
 	if (AssetItem && AssetItem->IsFile() && !AssetItem->IsTemporary() && !bSourceControlStateRequested && SourceControlStateDelay > 1.0f && ISourceControlModule::Get().IsEnabled())
 	{
-		FString AssetFilename;
-		if (AssetItem->GetItem().GetItemPhysicalPath(AssetFilename))
+		// In-memory-only packages have no file on disk for source control to track, so skip the status query.
+		FAssetData ItemAssetData;
+		const bool bIsInMemoryOnly = AssetItem->GetItem().Legacy_TryGetAssetData(ItemAssetData) && ItemAssetData.HasAnyPackageFlags(PKG_InMemoryOnly);
+		if (!bIsInMemoryOnly)
 		{
-			ISourceControlModule::Get().QueueStatusUpdate(AssetFilename);
-			bSourceControlStateRequested = true;
+			FString AssetFilename;
+			if (AssetItem->GetItem().GetItemPhysicalPath(AssetFilename))
+			{
+				ISourceControlModule::Get().QueueStatusUpdate(AssetFilename);
+				bSourceControlStateRequested = true;
+			}
 		}
 	}
 }
