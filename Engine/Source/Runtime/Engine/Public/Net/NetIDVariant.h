@@ -6,8 +6,13 @@
 #include "Misc/NetworkGuid.h"
 #include "Misc/TVariant.h"
 #include "Templates/TypeHash.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/StructOpsTypeTraits.h"
+
+#include "NetIDVariant.generated.h"
 
 class FArchive;
+class UPackageMap;
 
 namespace UE::Net
 {
@@ -71,3 +76,31 @@ inline uint32 GetTypeHash(const FNetIDVariant& NetID)
 }
 
 }
+
+/**
+* Wrapper structure around the NetIDVariant so that it can be used as a UPROPERTY and be replicated.
+*/
+USTRUCT()
+struct FNetIDVariantWrapper
+{
+	GENERATED_BODY()
+
+	FNetIDVariantWrapper() = default;
+
+	FNetIDVariantWrapper(const UE::Net::FNetIDVariant& NetIDVariant)
+		:NetID(NetIDVariant)
+	{}
+
+	UE::Net::FNetIDVariant NetID;
+
+	ENGINE_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+};
+
+template<>
+struct TStructOpsTypeTraits<FNetIDVariantWrapper> : public TStructOpsTypeTraitsBase2<FNetIDVariantWrapper>
+{
+	enum
+	{
+		WithNetSerializer = true
+	};
+};

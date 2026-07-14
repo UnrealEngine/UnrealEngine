@@ -1,7 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Net/NetIDVariant.h"
+
 #include "EngineLogs.h"
+#include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
+#include "UObject/CoreNet.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetIDVariant)
 
 namespace UE::Net
 {
@@ -116,4 +121,14 @@ FString FNetIDVariant::ToString() const
 	return FString("Invalid");
 }
 
+}
+
+// Required, otherwise FNetIDVariantWrapper::NetSerialize will not be called.
+UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetIDVariantWrapper)
+
+bool FNetIDVariantWrapper::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+{
+	Ar << NetID;
+	bOutSuccess = !Ar.IsError();
+	return bOutSuccess;
 }
