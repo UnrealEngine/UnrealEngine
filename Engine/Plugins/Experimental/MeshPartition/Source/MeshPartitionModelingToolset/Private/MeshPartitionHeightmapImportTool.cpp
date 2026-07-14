@@ -7,6 +7,7 @@
 #include "MeshPartitionHeightmapImporter.h"
 #include "PackageSourceControlHelper.h"
 #include "Engine/World.h"
+#include "Misc/PackageName.h"
 #include "PrimitiveDrawInterface.h"
 
 #define LOCTEXT_NAMESPACE "UHeightmapImportTool"
@@ -181,7 +182,7 @@ void UHeightmapImportTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 bool UHeightmapImportTool::IsConfigurationValid(FText* OutErrorMessage) const
 {
-	if (Properties->bSaveAndUnload && World->GetPackage()->GetLoadedPath().IsEmpty())
+	if (Properties->bSaveAndUnload && FPackageName::IsTempPackage(World->GetPackage()->GetName()))
 	{
 		if (OutErrorMessage)
 		{

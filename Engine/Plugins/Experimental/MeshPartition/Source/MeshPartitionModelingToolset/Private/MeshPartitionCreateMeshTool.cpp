@@ -3,6 +3,7 @@
 #include "MeshPartitionCreateMeshTool.h"
 
 #include "Engine/World.h"
+#include "Misc/PackageName.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "BaseGizmos/TransformProxy.h"
 #include "ToolBuilderUtil.h"
@@ -1083,7 +1084,7 @@ bool UCreateRectangleMeshTool::IsConfigurationValid(FText* OutErrorMessage) cons
 		}
 	}
 
-	if (CreateRectangleProperties->bSaveAndUnload && World && World->GetPackage()->GetLoadedPath().IsEmpty())
+	if (CreateRectangleProperties->bSaveAndUnload && World && FPackageName::IsTempPackage(World->GetPackage()->GetName()))
 	{
 		if (OutErrorMessage)
 		{
