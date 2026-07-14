@@ -9,7 +9,7 @@ member_info_interface<public><native> := interface{}
 
 @available{MinUploadedAtFNVersion := 4000}
 @doc("Interface that defines a class as providing an agent group.")
-agent_group_interface<public><native>(member_info:subtype(member_info_interface)) := interface:
+agent_group_interface<public><native>(member_info:subtype(member_info_interface)) := interface<unique>:
     
     @doc("Get the members of this agent group with their member info")
     GetMemberMap<public>()<reads> : [agent]member_info
