@@ -227,8 +227,7 @@ void ULearningAgentsRecorder::SetupRecorder(
 	}
 
 	FLearningAgentsSchema NewSchema = SaveSchemaConfig();
-
-	if (bReinitializeRecording)
+	if (!Recording->Schemas.Contains(Recording->NewSchemaName))
 	{
 		Recording->AddSchema(Recording->NewSchemaName, NewSchema);
 	}
