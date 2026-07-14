@@ -60,44 +60,44 @@ public:
 
 	// Adds the brush to the given landscape, removing it from any previous one. This differs from SetOwningLandscape
 	// in that SetOwningLandscape is called by the landscape itself from AddBrushToLayer to update the manager.
-	UE_DEPRECATED(5.7, "Patch manager is deprecated and replaced by Landscape Patch Edit Layer.")
+	UE_DEPRECATED(all, "Patch manager is deprecated and replaced by Landscape Patch Edit Layer.")
 	UFUNCTION(BlueprintCallable, Category = LandscapeManager, meta = (DeprecatedFunction, DeprecationMessage = "Patch manager is deprecated and replaced by Landscape Patch Edit Layer."))
 	virtual void SetTargetLandscape(ALandscape* InOwningLandscape);
 
 	// Deprecated
-	UE_DEPRECATED(5.7, "LandscapePatchManager is deprecated and replaced by Landscape Patch Edit Layer.")
+	UE_DEPRECATED(all, "LandscapePatchManager is deprecated and replaced by Landscape Patch Edit Layer.")
 	virtual FTransform GetHeightmapCoordsToWorld() 
 	{ 
 		return FTransform(); 
 	}
 
-	UE_DEPRECATED(5.7, "Patch manager is deprecated and replaced by Landscape Patch Edit Layer.")
+	UE_DEPRECATED(all, "Patch manager is deprecated and replaced by Landscape Patch Edit Layer.")
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch, meta = (DeprecatedFunction, DeprecationMessage = "Patch manager is deprecated and replaced by Landscape Patch Edit Layer."))
 	bool ContainsPatch(ULandscapePatchComponent* Patch) const
 	{
 		return false;
 	}
 
-	UE_DEPRECATED(5.7, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
+	UE_DEPRECATED(all, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch, meta = (DeprecatedFunction, DeprecationMessage = "Patch manager is deprecated and replaced by Landscape Patch Edit Layer."))
 	void AddPatch(ULandscapePatchComponent* Patch)
 	{}
 
-	UE_DEPRECATED(5.7, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
+	UE_DEPRECATED(all, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch, meta = (DeprecatedFunction, DeprecationMessage = "Patch manager is deprecated and replaced by Landscape Patch Edit Layer."))
 	bool RemovePatch(ULandscapePatchComponent* Patch)
 	{
 		return false;
 	}
 
-	UE_DEPRECATED(5.7, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
+	UE_DEPRECATED(all, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch, meta = (DeprecatedFunction, DeprecationMessage = "Patch manager is deprecated and replaced by Landscape Patch Edit Layer."))
 	int32 GetIndexOfPatch(const ULandscapePatchComponent* Patch) const
 	{
 		return INDEX_NONE;
 	}
 
-	UE_DEPRECATED(5.7, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
+	UE_DEPRECATED(all, "Patch manager is deprecated and replaces by Landscape Patch Edit Layer.")
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch, meta = (DeprecatedFunction, DeprecationMessage = "Patch manager use is deprecated and replaces by Landscape Patch Edit Layer."))
 	void MovePatchToIndex(ULandscapePatchComponent* Patch, int32 Index)
 	{}
