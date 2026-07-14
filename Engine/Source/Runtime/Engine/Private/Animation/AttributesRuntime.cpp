@@ -626,16 +626,7 @@ ECustomAttributeBlendType Attributes::GetAttributeBlendType(const FName& InName)
 
 ECustomAttributeBlendType Attributes::GetAttributeBlendType(const FAttributeId& Info)
 {
-	const UAnimationSettings* Settings = UAnimationSettings::Get();
-
-	TArray<FName> Names;
-	Settings->AttributeBlendModes.GenerateKeyArray(Names);
-	const FName* NamePtr = Names.FindByPredicate([Info](const FName& Name)
-	{
-		return Name == Info.GetName();
-	});
-
-	return NamePtr ? Settings->AttributeBlendModes.FindChecked(*NamePtr) : Settings->DefaultAttributeBlendMode;
+	return GetAttributeBlendType(Info.GetName());
 }
 
 }}
