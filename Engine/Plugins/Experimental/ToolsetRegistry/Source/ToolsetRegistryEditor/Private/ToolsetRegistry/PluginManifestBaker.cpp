@@ -11,7 +11,6 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
 #include "UObject/FieldIterator.h"
-#include "UObject/ICookInfo.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectIterator.h"
@@ -242,47 +241,6 @@ UToolsetRegistryManifest* SaveManifestForPlugin(FName PluginName)
 		"Saved toolset manifest for plugin %ls to %ls",
 		*PluginName.ToString(), *FilePath);
 	return Manifest;
-}
-
-namespace
-{
-	// Module-static map of plugins we've subscribed for to the delegate handle returned by
-	// AddLambda. Lets UnsubscribePluginFromCookBake remove the exact handle and lets repeat
-	// Subscribe calls (hot reload, redundant registration) collapse into a single entry.
-	TMap<FName, FDelegateHandle>& GetSubscribedPlugins()
-	{
-		static TMap<FName, FDelegateHandle> SubscribedPlugins;
-		return SubscribedPlugins;
-	}
-}
-
-void SubscribePluginToCookBake(FName PluginName)
-{
-	TMap<FName, FDelegateHandle>& Subscribed = GetSubscribedPlugins();
-	if (!ensureMsgf(!Subscribed.Contains(PluginName),
-		TEXT("SubscribePluginToCookBake('%s') called while a subscription is already live; "
-		     "did you forget a matching UnsubscribePluginFromCookBake at module shutdown?"),
-		*PluginName.ToString()))
-	{
-		return;
-	}
-
-	const FDelegateHandle Handle = UE::Cook::FDelegates::ConfigureCookSession.AddLambda(
-		[PluginName](UE::Cook::ICookInfo&)
-		{
-			SaveManifestForPlugin(PluginName);
-		});
-	Subscribed.Add(PluginName, Handle);
-}
-
-void UnsubscribePluginFromCookBake(FName PluginName)
-{
-	TMap<FName, FDelegateHandle>& Subscribed = GetSubscribedPlugins();
-	FDelegateHandle Handle;
-	if (Subscribed.RemoveAndCopyValue(PluginName, Handle))
-	{
-		UE::Cook::FDelegates::ConfigureCookSession.Remove(Handle);
-	}
 }
 
 namespace

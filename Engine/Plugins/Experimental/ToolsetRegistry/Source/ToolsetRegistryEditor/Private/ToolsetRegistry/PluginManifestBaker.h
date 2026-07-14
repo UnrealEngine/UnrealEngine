@@ -52,19 +52,6 @@ namespace UE::ToolsetRegistry
 	/// Walks every entry in Manifest, applies FilterEntryToRuntimeCallable, and drops entries
 	/// that end up with no surviving tools.
 	void FilterManifestToRuntimeCallable(TNotNull<UToolsetRegistryManifest*> Manifest);
-
-	/// Subscribes a SaveManifestForPlugin(PluginName) call to UE::Cook::FDelegates::ConfigureCookSession,
-	/// so the named plugin's manifest is automatically re-baked at the start of every cook
-	/// session. Each toolset plugin's editor module is expected to call this once in
-	/// StartupModule and pair it with UnsubscribePluginFromCookBake at ShutdownModule.
-	/// Calling Subscribe again for a PluginName that is already subscribed trips an ensure
-	/// (typically a missing Unsubscribe at module shutdown) and leaves the existing
-	/// subscription in place.
-	void SubscribePluginToCookBake(FName PluginName);
-
-	/// Symmetric counterpart to SubscribePluginToCookBake. Removes the cook-session lambda
-	/// previously installed for PluginName. No-op if no subscription is live for that name.
-	void UnsubscribePluginFromCookBake(FName PluginName);
 }
 
 #endif // WITH_EDITOR

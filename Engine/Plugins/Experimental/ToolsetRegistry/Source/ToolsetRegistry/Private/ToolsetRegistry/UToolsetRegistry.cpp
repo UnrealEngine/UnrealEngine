@@ -3,8 +3,11 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "Async/Future.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ManifestBaker.h"
@@ -29,7 +32,6 @@ bool UToolsetRegistry::IsAvailable()
 
 void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
-#if WITH_EDITOR
 	if (!InToolsetClass)
 	{
 		UE_LOGF(LogToolsetRegistry, Error, "Cannot register null toolset class");
@@ -43,8 +45,66 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		return;
 	}
 
-	FToolsetManifestEntry Entry = BakeEntryForToolsetClass(InToolsetClass);
 	const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+	FToolsetManifestEntry Entry;
+
+#if WITH_EDITOR
+	// Editor: bake the entry live from the class's UFunction metadata.
+	Entry = BakeEntryForToolsetClass(InToolsetClass);
+#else
+	// Cooked: UFunction metadata is stripped, so look up the pre-baked entry from the
+	// UToolsetRegistryManifest that ships under the owning plugin's content dir.
+	const FString PackageName = InToolsetClass->GetPackage()->GetName();
+	static const FString ScriptPrefix(TEXT("/Script/"));
+	if (!PackageName.StartsWith(ScriptPrefix))
+	{
+		UE_LOGF(LogToolsetRegistry, Warning,
+			"Cannot register Toolset %ls: class package %ls is not a /Script/ module",
+			*ToolsetName, *PackageName);
+		return;
+	}
+	const FName ModuleName(*PackageName.RightChop(ScriptPrefix.Len()));
+	TSharedPtr<IPlugin> Plugin;
+	for (const TSharedRef<IPlugin>& Candidate : IPluginManager::Get().GetEnabledPlugins())
+	{
+		if (Candidate->GetDescriptor().Modules.ContainsByPredicate(
+			[ModuleName](const FModuleDescriptor& Module) { return Module.Name == ModuleName; }))
+		{
+			Plugin = Candidate;
+			break;
+		}
+	}
+	if (!Plugin.IsValid())
+	{
+		UE_LOGF(LogToolsetRegistry, Warning,
+			"Cannot register Toolset %ls: module %ls is not owned by any plugin",
+			*ToolsetName, *ModuleName.ToString());
+		return;
+	}
+	const FString ManifestObjectPath = FString::Printf(
+		TEXT("/%s/Generated/ToolsetManifest.ToolsetManifest"), *Plugin->GetName());
+	UToolsetRegistryManifest* Manifest =
+		LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
+	if (!Manifest)
+	{
+		UE_LOGF(LogToolsetRegistry, Warning,
+			"Cannot register Toolset %ls: no baked manifest at %ls",
+			*ToolsetName, *ManifestObjectPath);
+		return;
+	}
+	const FToolsetManifestEntry* EntryPtr = Manifest->Toolsets.Find(FName(*ToolsetName));
+	if (!EntryPtr)
+	{
+		UE_LOGF(LogToolsetRegistry, Warning,
+			"Cannot register Toolset %ls: no entry in baked manifest at %ls "
+			"(is the toolset missing AIRuntimeCallable tools?)",
+			*ToolsetName, *ManifestObjectPath);
+		return;
+	}
+	// Copy: the manifest UAsset is shared and may be re-consulted (e.g. re-registration
+	// after unregister). Copies of FToolsetManifestEntry are cheap-ish and correct.
+	Entry = *EntryPtr;
+#endif
 
 	if (Entry.Tools.IsEmpty())
 	{
@@ -64,9 +124,6 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 	{
 		UE_LOGF(LogToolsetRegistry, Warning, "Unable to register Toolset %ls", *ToolsetName);
 	}
-#else
-	ensureMsgf(false, TEXT("RegisterToolsetClass at runtime is not yet implemented; the runtime path needs to look up the pre-baked entry from a loaded UToolsetRegistryManifest instead of baking from UFunction metadata."));
-#endif
 }
 
 void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
@@ -156,19 +213,25 @@ UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
 
 FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
-#if WITH_EDITOR
 	if (!InToolsetClass)
 	{
 		UE_LOGF(LogToolsetRegistry, Warning, "Attempting to get schema of null toolset class");
 		return FString();
 	}
-
-	const FToolsetManifestEntry Entry = BakeEntryForToolsetClass(InToolsetClass);
-	return Entry.JsonSchema;
-#else
-	ensureMsgf(false, TEXT("GetToolsetJsonSchema at runtime is not yet implemented; the runtime path needs to look up the schema from a loaded UToolsetRegistryManifest instead of baking from UFunction metadata."));
-	return FString();
-#endif
+	FToolsetRegistry* Registry = FToolsetRegistry::Get();
+	if (!Registry)
+	{
+		return FString();
+	}
+	const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+	TSharedPtr<FToolset> Toolset = Registry->Find(ToolsetName);
+	if (!Toolset)
+	{
+		UE_LOGF(LogToolsetRegistry, Warning,
+			"Cannot get schema for toolset %ls: not registered", *ToolsetName);
+		return FString();
+	}
+	return Toolset->GetJsonSchema();
 }
 
 FString UToolsetRegistry::GetAllToolsetJsonSchemas()
@@ -179,4 +242,31 @@ FString UToolsetRegistry::GetAllToolsetJsonSchemas()
 		return FString();
 	}
 	return Registry->GetToolsetJsonSchemas();
+}
+
+namespace UE::ToolsetRegistry
+{
+	namespace
+	{
+		// Installed by ToolsetRegistryEditor's StartupModule; empty in cooked builds where
+		// the editor module never loads. FinalizeToolsetsForPlugin fans through this.
+		TFunction<void(FName)>& GetFinalizeToolsetsForPluginCallback()
+		{
+			static TFunction<void(FName)> Callback;
+			return Callback;
+		}
+	}
+
+	void SetFinalizeToolsetsForPluginCallback(TFunction<void(FName)> Callback)
+	{
+		GetFinalizeToolsetsForPluginCallback() = MoveTemp(Callback);
+	}
+}
+
+void UToolsetRegistry::FinalizeToolsetsForPlugin(FName PluginName)
+{
+	if (const TFunction<void(FName)>& Callback = UE::ToolsetRegistry::GetFinalizeToolsetsForPluginCallback())
+	{
+		Callback(PluginName);
+	}
 }

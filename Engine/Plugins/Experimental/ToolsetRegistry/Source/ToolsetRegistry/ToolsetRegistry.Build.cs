@@ -36,6 +36,7 @@ public class ToolsetRegistry : ModuleRules
 				"ImageWrapper",
 				"Json",
 				"JsonUtilities",
+				"Projects",
 			}
 			);
 
