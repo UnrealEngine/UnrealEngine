@@ -103,3 +103,13 @@ void UUAFNotifyHandler::SetStateSwitchBehavior(EUAFNotifyStateSwitchBehavior InS
 {
 	StateSwitchBehavior = InStateSwitchBehavior;
 }
+
+bool UUAFNotifyHandler::GetShouldPredictNotify() const
+{
+	return bShouldPredictNotify;
+}
+
+void UUAFNotifyHandler::SetShouldPredictNotify(bool bInShouldPredictNotify)
+{
+	bShouldPredictNotify = bInShouldPredictNotify;
+}

@@ -1177,11 +1177,11 @@ namespace UE::UAF
 		ConvertAttributes(*BundleToConvert, OutputValues.Attributes);
 	}
 
-	TArray<FUAFNotifyDispatchEntry> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps)
+	void EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps, FUAFNotifyEvaluationResult& OutResult)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_EvaluateNotifies, FColor::Orange);
 
-		FUAFAnimOpNotifyEvaluator Evaluator(HostObject);
+		FUAFAnimOpNotifyEvaluator Evaluator(HostObject, OutResult);
 
 		for (FUAFAnimOp* AnimOp : AnimOps)
 		{
@@ -1193,8 +1193,6 @@ namespace UE::UAF
 
 			AnimOp->EvaluateNotifies(Evaluator);
 		}
-
-		return Evaluator.GetNotifies();
 	}
 
 	TArray<FUAFSyncContributor> EvaluateSyncContributors(const TArray<FUAFAnimOp*>& AnimOps)

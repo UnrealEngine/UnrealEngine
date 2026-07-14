@@ -10,6 +10,7 @@
 #include "UAFLogging.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "ObjectTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode_v1)
@@ -147,14 +148,16 @@ FRigUnit_RunAnimNode_v1_Execute()
 		
 		// Use AnimOps to evaluate our notifies
 		{
-			TArray<FUAFNotifyDispatchEntry> NotifyEntries = EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList);
-			if (!NotifyEntries.IsEmpty())
+			FUAFNotifyEvaluationResult NotifyResult;
+			EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList, NotifyResult);
+			if (!NotifyResult.Notifies.IsEmpty() || !NotifyResult.PredictedNotifies.IsEmpty())
 			{
 				// Ensure we have a handler component on the module
 				(void)ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-				NotifyDispatchEvent->Notifies = MoveTemp(NotifyEntries);
+				NotifyDispatchEvent->Notifies = MoveTemp(NotifyResult.Notifies);
+				NotifyDispatchEvent->PredictedNotifies = MoveTemp(NotifyResult.PredictedNotifies);
 
 				ModuleInstance.QueueOutputTraitEvent(NotifyDispatchEvent);
 			}

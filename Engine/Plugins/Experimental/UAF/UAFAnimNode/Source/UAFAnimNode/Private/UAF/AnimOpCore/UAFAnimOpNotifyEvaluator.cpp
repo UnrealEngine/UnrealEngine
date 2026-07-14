@@ -6,8 +6,9 @@
 
 namespace UE::UAF
 {
-	FUAFAnimOpNotifyEvaluator::FUAFAnimOpNotifyEvaluator(UObject* InHostObject)
+	FUAFAnimOpNotifyEvaluator::FUAFAnimOpNotifyEvaluator(UObject* InHostObject, FUAFNotifyEvaluationResult& InResult)
 		: FUAFAnimOpEvaluator(InHostObject)
+		, Result(InResult)
 	{
 	}
 

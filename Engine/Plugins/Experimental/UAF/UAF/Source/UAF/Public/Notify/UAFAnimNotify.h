@@ -10,6 +10,7 @@
 #define UE_API UAF_API
 
 class UUAFNotifyHandler;
+struct FAnimNotifyEvent;
 
 /** 
  * UAF point-notify. ABP UAnimNotify plus a UAF Notify Handler reference.
@@ -53,5 +54,13 @@ public:
 	// Timeline label is the handler asset's name (falls back to class name).
 	UE_API virtual FString GetNotifyName_Implementation() const override;
 };
+
+namespace UE::UAF::Notify
+{
+	// True if InEvent is a UAF notify-state whose handler opts into prediction (GetShouldPredictNotify).
+	// Use this to filter notify sampling at the source so we never build predicted spans the dispatcher
+	// would discard anyway.
+	UE_API bool ShouldPredictNotify(const FAnimNotifyEvent& InEvent);
+}
 
 #undef UE_API

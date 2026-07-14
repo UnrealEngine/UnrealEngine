@@ -10,6 +10,7 @@
 #include "UAFLogging.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "ObjectTrace.h"
 #include "Graph/VirtualValueBundle_ValueBundle.h"
 
@@ -172,11 +173,13 @@ FRigUnit_RunAnimNode_v2_Execute()
 		{
 			FUAFNotifyDispatcherComponent& Dispatcher = ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 
-			TArray<FUAFNotifyDispatchEntry> NotifyEntries = EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList);
-			if (!NotifyEntries.IsEmpty())
+			FUAFNotifyEvaluationResult NotifyResult;
+			EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList, NotifyResult);
+			if (!NotifyResult.Notifies.IsEmpty() || !NotifyResult.PredictedNotifies.IsEmpty())
 			{
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-				NotifyDispatchEvent->Notifies = MoveTemp(NotifyEntries);
+				NotifyDispatchEvent->Notifies = MoveTemp(NotifyResult.Notifies);
+				NotifyDispatchEvent->PredictedNotifies = MoveTemp(NotifyResult.PredictedNotifies);
 
 				// Populate PendingPointEntries & PendingSpanEntries now before we handle notifies within this anim node update
 				Dispatcher.OnTraitEvent(*NotifyDispatchEvent);

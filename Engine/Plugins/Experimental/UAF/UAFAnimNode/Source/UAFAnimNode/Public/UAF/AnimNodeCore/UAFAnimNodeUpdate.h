@@ -36,6 +36,7 @@ namespace UE::UAF
 	class FUAFAnimNodeReferenceCollector;
 	class FUAFAnimNotifyCollector;
 	struct FUAFAnimOp;
+	struct FUAFNotifyEvaluationResult;
 
 	template<class InterfaceType> InterfaceType* CastChecked(FUAFAnimNode* Node);
 }
@@ -402,8 +403,8 @@ namespace UE::UAF
 	// Evaluates the specified AnimOps to produce our value bundle (pose, curves, attributes, etc)
 	UE_API void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues);
 
-	// Evaluates the specified AnimOps to produce a list of notifies
-	UE_API TArray<FUAFNotifyDispatchEntry> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps);
+	// Evaluates the specified AnimOps to produce a list of notifies to fire & any other notify related data needed
+	UE_API void EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps, FUAFNotifyEvaluationResult& OutResult);
 
 	// Encapsulates a phase synchronization contributor
 	struct FUAFSyncContributor

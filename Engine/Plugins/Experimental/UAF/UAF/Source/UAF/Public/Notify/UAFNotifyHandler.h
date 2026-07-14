@@ -86,6 +86,12 @@ public:
 	// Sets the lifecycle dispatched on a mid-span winner switch.
 	UE_API void SetStateSwitchBehavior(EUAFNotifyStateSwitchBehavior InStateSwitchBehavior);
 
+	// Get whether this handler's notifies are speculatively sampled one frame ahead.
+	UE_API bool GetShouldPredictNotify() const;
+
+	// Sets whether this handler's notifies are speculatively sampled one frame ahead.
+	UE_API void SetShouldPredictNotify(bool bInShouldPredictNotify);
+
 	// Override true if this is native and should execute the C++ virtuals below (Not RigVM Scripts).
 	virtual bool IsNativeNotifyHandler() const { return false; }
 
@@ -119,6 +125,10 @@ private:
 	// On a mid-span winner switch, End the old plus Begin the new, or continue. Unused by FireAll (per-instance).
 	UPROPERTY(EditAnywhere, Category="Notify Filtering", meta=(EditCondition="FilterMode != EUAFNotifyFilterMode::FireAll", EditConditionHides, AllowPrivateAccess="true"))
 	EUAFNotifyStateSwitchBehavior StateSwitchBehavior = EUAFNotifyStateSwitchBehavior::EndThenBegin;
+
+	// True to enable notify prediction: records an additional, speculative frame ahead sample to facilitate same-frame transitions.
+	UPROPERTY(EditAnywhere, Category="Notify", meta=(AllowPrivateAccess="true"))
+	bool bShouldPredictNotify = false;
 
 	friend class UUAFNotifyHandlerFactory;
 	friend struct UE::UAF::UncookedOnly::FUtils;

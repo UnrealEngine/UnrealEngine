@@ -3,6 +3,8 @@
 #include "Notify/UAFAnimNotify.h"
 #include "Notify/UAFNotifyHandler.h"
 
+#include "Animation/AnimTypes.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAnimNotify)
 
 UUAFAnimNotify::UUAFAnimNotify(const FObjectInitializer& ObjectInitializer)
@@ -23,5 +25,12 @@ UUAFAnimNotifyState::UUAFAnimNotifyState(const FObjectInitializer& ObjectInitial
 FString UUAFAnimNotifyState::GetNotifyName_Implementation() const
 {
 	return Handler != nullptr ? Handler->GetName() : Super::GetNotifyName_Implementation();
+}
+
+bool UE::UAF::Notify::ShouldPredictNotify(const FAnimNotifyEvent& InEvent)
+{
+	// For now we only prdict notify states
+	const UUAFAnimNotifyState* UAFNotifyState = Cast<UUAFAnimNotifyState>(InEvent.NotifyStateClass);
+	return UAFNotifyState != nullptr && UAFNotifyState->Handler != nullptr && UAFNotifyState->Handler->GetShouldPredictNotify();
 }
 
