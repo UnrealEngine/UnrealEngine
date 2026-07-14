@@ -32,51 +32,6 @@
 
 #define LOCTEXT_NAMESPACE "TedsEntityEditorSceneOutlinerWidget"
 
-// Aggregator for the TEDS Scene-Graph Outliner bundle. Flipping this rewrites four sub-CVars
-// UEFN's Valkyrie editor module changes this CVar based on whatever gate they care about
-static bool bValkyrieUseTedsOutliner = true;
-static FAutoConsoleVariableRef CVarValkyrieUseTedsOutliner(
-	TEXT("Valkyrie.UseTedsOutliner"),
-	bValkyrieUseTedsOutliner,
-	TEXT("When 1, applies the TEDS Scene-Graph Outliner bundle: switches TEDS.UI.SetOutlinerPurpose to "
-		 "TedsSGOutliner and turns on TEDS.RevisionControl.AutoPopulateState and TEDS.UI.UseNewRevisionControlWidgets. "
-		 "When 0, it restores HybridOutliner and clears the three bools."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InCVar)
-	{
-		auto CvarSetByIni = [](IConsoleVariable* CVar)
-		{
-			const uint32 Flags = CVar->GetFlags();
-			const uint32 SetBy = Flags & ECVF_SetByMask;
-			return SetBy == ECVF_SetByProjectSetting
-				|| SetBy == ECVF_SetBySystemSettingsIni
-				|| SetBy == ECVF_SetByConsoleVariablesIni
-                || SetBy == ECVF_SetByDeviceProfile 
-                || (Flags & ECVF_CreatedFromIni) != 0;
-		};
-      
-		const bool bUseTedsOutliner = InCVar->GetBool();
-		IConsoleManager& ConsoleManager = IConsoleManager::Get();
-		if (IConsoleVariable* AutoPopulateCVar = ConsoleManager.FindConsoleVariable(TEXT("TEDS.RevisionControl.AutoPopulateState"));
-			AutoPopulateCVar && !CvarSetByIni(AutoPopulateCVar))
-		{
-			AutoPopulateCVar->Set(bUseTedsOutliner, ECVF_SetByCode);
-		}
-		if (IConsoleVariable* NewSCCWidgetsCVar = ConsoleManager.FindConsoleVariable(TEXT("TEDS.UI.UseNewRevisionControlWidgets"));
-			NewSCCWidgetsCVar && !CvarSetByIni(NewSCCWidgetsCVar))
-		{
-			NewSCCWidgetsCVar->Set(bUseTedsOutliner, ECVF_SetByCode);
-		}
-		if (IConsoleVariable* FolderTypedElementsCVar = ConsoleManager.FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
-			FolderTypedElementsCVar && !CvarSetByIni(FolderTypedElementsCVar))
-		{
-			FolderTypedElementsCVar->Set(bUseTedsOutliner, ECVF_SetByCode);
-		}
-		if (IConsoleVariable* PurposeCVar = ConsoleManager.FindConsoleVariable(TEXT("TEDS.UI.SetOutlinerPurpose")))
-		{
-			PurposeCVar->Set(bUseTedsOutliner ? TEXT("TedsSGOutliner") : TEXT("HybridOutliner"), ECVF_SetByCode);
-		}
-	}));
-
 namespace UE::Editor::DataStorage
 {
 	// If the Row is an Entity, strip the Guid from the label before returning
