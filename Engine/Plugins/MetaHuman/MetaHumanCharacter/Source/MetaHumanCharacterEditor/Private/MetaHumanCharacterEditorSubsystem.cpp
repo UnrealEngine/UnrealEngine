@@ -97,6 +97,8 @@ static const TCHAR* AutoriggingTransactionContext = TEXT("AutoriggingTransaction
 static const TCHAR* MeshImportTransactionContext = TEXT("MeshImportTransaction");
 static constexpr bool bOutfitResizingRequiresNormals = false;
 
+RIGLOGICMODULE_API TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, const FDNAConfig& DNAConfig);
+
 namespace UE::MetaHuman
 {
 	static TAutoConsoleVariable<bool> CVarMHCharacterSaveAutoRiggedDNA
@@ -6684,7 +6686,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(UMetaHuma
 		return EImportErrorCode::GeneralError;
 	}
 
-	TSharedPtr<IDNAReader> DNAReader = ReadDNAFromFile(InDNAFilePath);
+	FDNAConfig DNAConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+	TSharedPtr<IDNAReader> DNAReader = ReadDNAFromFile(InDNAFilePath, DNAConfig);
 
 	if (!DNAReader.IsValid())
 	{
@@ -7240,7 +7243,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFro
 		return EImportErrorCode::InvalidInputData;
 	}
 
-	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	FDNAConfig DNAConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, DNAConfig);
 	if (!BodyDNAReader.IsValid())
 	{
 		return EImportErrorCode::InvalidInputData;
@@ -7249,7 +7253,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFro
 	TSharedPtr<IDNAReader> HeadDNAReader;
 	if (!InHeadDnaFilePath.IsEmpty())
 	{
-		HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, EDNADataLayer::All);
+		HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, DNAConfig);
 		if (!HeadDNAReader.IsValid())
 		{
 			return EImportErrorCode::InvalidInputData;
@@ -7347,7 +7351,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConformingF
 {
 	OutJointWorldTranslations.Empty();
 	OutJointRotations.Empty();
-	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	FDNAConfig DNAConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, DNAConfig);
 	if (!BodyDNAReader.IsValid())
 	{
 		return EImportErrorCode::InvalidInputData;
@@ -7674,7 +7679,8 @@ bool UMetaHumanCharacterEditorSubsystem::FitFaceStateFromBodyWithEyesTeethDNA(UM
 		return false;
 	}
 
-	const TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromFile(InFaceDnaFilePath, EDNADataLayer::All);
+	FDNAConfig DNAConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+	const TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromFile(InFaceDnaFilePath, DNAConfig);
 	if (!FaceDnaReader.IsValid())
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitFaceStateFromBody: failed to read DNA from file '{Path}'", InFaceDnaFilePath);
@@ -8419,7 +8425,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(UMetaHum
 		return EImportErrorCode::InvalidInputData;
 	}
 
-	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	FDNAConfig DNAConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, DNAConfig);
 	EImportErrorCode ErrorCode = EImportErrorCode::Success;
 	if (!BodyDNAReader.IsValid())
 	{
@@ -8430,7 +8437,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(UMetaHum
 		TSharedPtr<IDNAReader> HeadDNAReader;
 		if (!InHeadDnaFilePath.IsEmpty())
 		{
-			HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, EDNADataLayer::All);
+			HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, DNAConfig);
 			if (!HeadDNAReader.IsValid())
 			{
 				return EImportErrorCode::InvalidInputData;
