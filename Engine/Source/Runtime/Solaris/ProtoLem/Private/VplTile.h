@@ -89,7 +89,6 @@ public:
 		, _bIsDivider(false)
 		, _bHasDot(false)
 	{
-		_VstNode->SetTile(this);
 	}
 
 	template<typename T>

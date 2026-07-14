@@ -495,7 +495,7 @@ namespace VplSnippetView_Impl
 	static bool DetermineIfTileHasDot(const Verse::Vst::TNodeRef<Verse::Vst::Node>& FromNode, const CSnippetView::FSemanticInfo& SemanticInfo);
 	static Verse::ETileSkin DetermineTileSkin(const Verse::Vst::TNodeRef<Verse::Vst::Node>& FromNode, const CSnippetView::FSemanticInfo& SemanticInfo, bool bIsFirstTile = false, bool bIsRoundedTile = false);
 	static Verse::ETileSkin DetermineTextTileSkin(const Verse::Vst::TNodeRef<Verse::Vst::Node>& FromNode, bool bIsFirstTile);
-	static void ApplyFormatter(const Formatter::FFormatter& Fmter, const Verse::Vst::TNodeRef<Verse::Vst::Node>& FromNode, FTileGenTarget& TargetStack, const int32 IndentLevel);
+	static void ApplyFormatter(const Formatter::FFormatter& Fmter, const Verse::Vst::TNodeRef<Verse::Vst::Node>& FromNode, const TSharedRef<Verse::FTileGroup>& FromNodeTileGroup, FTileGenTarget& TargetStack, const int32 IndentLevel);
 
 	static int32 IndexOfLastIdent(const Verse::Vst::Node* FromNode);
 
@@ -631,7 +631,7 @@ static FTileLoc VplSnippetView_Impl::BeginTile(const Verse::Vst::TNodeRef<Verse:
 		using namespace Formatter;
 		int32 NodeTypeAsInt = FromNode->GetElementTypeInt();
 		const FFormatter& NodeFormatter = NodeTypeAsInt < Formatters.Num() ? Formatters[NodeTypeAsInt] : Formatter::DefaultFormatter;
-		ApplyFormatter(NodeFormatter, FromNode, TargetStack, IndentLevel);
+		ApplyFormatter(NodeFormatter, FromNode, NewTileRef, TargetStack, IndentLevel);
 	}
 
 	return FirstTileLoc;
@@ -1066,7 +1066,8 @@ Verse::ETileSkin VplSnippetView_Impl::DetermineTextTileSkin(const Verse::Vst::TN
 	return TileSkin;
 }
 
-void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, const Verse::Vst::TNodeRef<Verse::Vst::Node>& FromNode, FTileGenTarget& TargetStack, const int32 IndentLevel)
+void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, const Verse::Vst::TNodeRef<Verse::Vst::Node>& FromNode,
+	const TSharedRef<Verse::FTileGroup>& FromNodeTileGroup, FTileGenTarget& TargetStack, const int32 IndentLevel)
 {
 	using namespace Formatter;
 
@@ -1288,10 +1289,7 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 							using Op = Verse::Vst::PrePostCall::Op;
 							bool bFirstIdentifier = true;
 
-							if (FromNode->GetTile())
-							{
-								FromNode->GetTile()->SetIsCosmeticOnly(true); //(jcotton) not necessary for mouse-clicks as tile should not be visible... but needed for direct cursor moves
-							}
+							FromNodeTileGroup->SetIsCosmeticOnly(true);  //(jcotton) not necessary for mouse-clicks as tile should not be visible... but needed for direct cursor moves
 
 							const auto& Children = FromNode->GetChildren();
 							const int32_t NumChildren = FromNode->GetChildCount();

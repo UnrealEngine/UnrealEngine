@@ -333,7 +333,6 @@ namespace Vst
             , _Tag(0)
             , _Type(static_cast<NodeType>(0))
             , _MappedAstNode(nullptr)
-            , _Tile(nullptr)
         {}
 
         Node(const Node&) = delete;
@@ -800,16 +799,6 @@ namespace Vst
 
         UE_API void EnsureAuxAllocated();
 
-        void SetTile(FTile* Tile)
-        {
-            _Tile = Tile;
-        }
-
-        FTile* GetTile()
-        {
-            return _Tile;
-        }
-
         VERSECOMPILER_API virtual TNodeRef<Node> CloneNode() const;
         void CloneNodeFields(Node* DestOther) const;
 
@@ -918,7 +907,6 @@ namespace Vst
         NodeType _Type;
         mutable uint32_t _RefCount = 0;
         mutable const uLang::CAstNode* _MappedAstNode;
-        FTile* _Tile;
 
     private:
         template<class OtherNodeType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType>
