@@ -3528,11 +3528,10 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 			{
 				// Some UFUNCTION has their default values declared as 'meta' invisible to C++ compiler, but Python generated glue will use that. Sometime, the next parameter(s) are
 				// not defaulted. This creates invalid Python declarations. In stub, this is legal to use "..." to indicate a default param value without specifying the exact value.
-				// That's a workaround for faulty method declarations and the C++ code should be fixed.
+				// PyGenUtil::ExtractFunctionParams is supposed to clear these invalid defaults, but this code still exists to detect any regressions in that logic
 				MethodArgsStr += PyGenUtil::PythonizeMethodParam(MethodParam, PythonizeMethodParamFlags | PyGenUtil::EPythonizeFlags::AddMissingDefaultValueEllipseWorkaround);
 
-				// Left as 'Verbose' until we fix known cases. Once fixed, we should turn this into a 'Warning'.
-				REPORT_PYTHON_GENERATION_ISSUE(Verbose, TEXT("The function '%s' is missing default values for param '%s'. All params after the first defaulted param '%s' (likely from meta data) should be defaulted. The Python stub defaulted missing default values."), 
+				REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("The function '%s' is missing default values for param '%s'. All params after the first defaulted param '%s' (likely from meta-data) should be defaulted. The Python stub defaulted missing default values."), 
 					InTypeMethod.MethodFunc.Func != nullptr ? *InTypeMethod.MethodFunc.Func->GetPathName() : TEXT("Unknown"),
 					MethodParam.ParamProp != nullptr ? *MethodParam.ParamProp->GetName() : TEXT("Unknown"),
 					*FirstDefaultedParamName);

@@ -995,15 +995,22 @@ void AddStructInitParam(const FProperty* InUnrealProp, const TCHAR* InPythonAttr
 
 void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMethodParameter>& OutInputParams, TArray<FGeneratedWrappedMethodParameter>& OutOutputParams)
 {
-	auto AddGeneratedWrappedMethodParameter = [InFunc](const FProperty* InParam, TArray<FGeneratedWrappedMethodParameter>& OutParams)
+	// bCalculateDefaultValue is false for output/return parameters: only input parameters can be given a default by Python
+	auto AddGeneratedWrappedMethodParameter = [InFunc](const FProperty* InParam, TArray<FGeneratedWrappedMethodParameter>& OutParams, const bool bCalculateDefaultValue)
 	{
 		const FString ParamName = InParam->GetName();
 		FString PythonParamName = PythonizePropertyName(ParamName, EPythonizeNameCase::Lower);
-		const FName DefaultValueMetaDataKey = *FString::Printf(TEXT("CPP_Default_%s"), *ParamName);
 
 		FGeneratedWrappedMethodParameter& GeneratedWrappedMethodParam = OutParams.AddDefaulted_GetRef();
 		GeneratedWrappedMethodParam.ParamName = TCHARToUTF8Buffer(*PythonParamName);
 		GeneratedWrappedMethodParam.ParamProp = InParam;
+
+		if (!bCalculateDefaultValue)
+		{
+			return;
+		}
+
+		const FName DefaultValueMetaDataKey = *FString::Printf(TEXT("CPP_Default_%s"), *ParamName);
 		if (InFunc->HasMetaData(DefaultValueMetaDataKey))
 		{
 			// This is a default specified in C++ that UHT was able to parse and set as meta-data
@@ -1041,21 +1048,44 @@ void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMeth
 
 	if (const FProperty* ReturnProp = InFunc->GetReturnProperty())
 	{
-		AddGeneratedWrappedMethodParameter(ReturnProp, OutOutputParams);
+		AddGeneratedWrappedMethodParameter(ReturnProp, OutOutputParams, /*bCalculateDefaultValue*/false);
 	}
 
+	// Python only allows a contiguous trailing run of optional input parameters, unlike a UFUNCTION which may have a 
+	// meta-data defined default on a parameter that is followed by a later parameter with no default at all.
+	// PendingDefaultRunStart tracks the start of the current unbroken run of defaulted input parameters as we go; 
+	// if a later parameter turns out to have no default, that run wasn't trailing after all, so clear it rather than 
+	// letting callers silently skip an argument they didn't intend to default.
+	int32 PendingDefaultRunStart = INDEX_NONE;
 	for (TFieldIterator<const FProperty> ParamIt(InFunc); ParamIt; ++ParamIt)
 	{
 		const FProperty* Param = *ParamIt;
 
 		if (PyUtil::IsInputParameter(Param))
 		{
-			AddGeneratedWrappedMethodParameter(Param, OutInputParams);
+			AddGeneratedWrappedMethodParameter(Param, OutInputParams, /*bCalculateDefaultValue*/true);
+
+			if (OutInputParams.Last().ParamDefaultValue.IsSet())
+			{
+				if (PendingDefaultRunStart == INDEX_NONE)
+				{
+					PendingDefaultRunStart = OutInputParams.Num() - 1;
+				}
+			}
+			else if (PendingDefaultRunStart != INDEX_NONE)
+			{
+				for (int32 ClearIndex = PendingDefaultRunStart; ClearIndex < OutInputParams.Num() - 1; ++ClearIndex)
+				{
+					UE_LOGF(LogPython, Verbose, "Discarding non-contiguous default value for '%ls' since '%ls' does not have a default value", *OutInputParams[ClearIndex].ParamProp->GetPathName(), *OutInputParams.Last().ParamProp->GetPathName());
+					OutInputParams[ClearIndex].ParamDefaultValue.Reset();
+				}
+				PendingDefaultRunStart = INDEX_NONE;
+			}
 		}
 
 		if (PyUtil::IsOutputParameter(Param))
 		{
-			AddGeneratedWrappedMethodParameter(Param, OutOutputParams);
+			AddGeneratedWrappedMethodParameter(Param, OutOutputParams, /*bCalculateDefaultValue*/false);
 		}
 	}
 }
