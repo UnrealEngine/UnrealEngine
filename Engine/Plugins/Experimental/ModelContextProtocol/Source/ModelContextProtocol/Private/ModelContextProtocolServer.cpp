@@ -848,7 +848,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	TWeakPtr<bool> WeakAlive = AliveGuard;
 	const double ToolCallStartTime = FPlatformTime::Seconds();
 	// Hop to the game thread only when needed; see `IModelContextProtocolTool::FResultCallback` for the contract. The synchronous game-thread path avoids a tick of latency.
-	auto HandleToolResult = [this, WeakAlive, RequestId, SessionId, ToolRequestId, ToolName, ToolCallStartTime, OnComplete](const FModelContextProtocolToolResult& Result)
+	auto HandleToolResult = [this, WeakAlive, RequestId, SessionId, ToolRequestId, ToolName, ToolArguments, ToolCallStartTime, OnComplete](const FModelContextProtocolToolResult& Result)
 	{
 		checkf(IsInGameThread(), TEXT("MCP tool result handler must run on the game thread; see IModelContextProtocolTool::FResultCallback."));
 
@@ -873,6 +873,28 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		const double ToolCallDuration = FPlatformTime::Seconds() - ToolCallStartTime;
 		const bool bSuccess = UE::ModelContextProtocol::Analytics::IsToolResultSuccess(Result.JsonObject);
 		UE::ModelContextProtocol::Analytics::RecordToolCallEvent(SessionId, ToolName, ToolCallDuration, bSuccess);
+
+		// Tool-search mode routes every actual toolset invocation through `call_tool`; without a second
+		// emission every routed call collapses onto the empty-prefix toolset hash and per-toolset
+		// analytics for the real targets stay invisible. Peek the call's arguments and emit one
+		// additional `ToolCall` event for the resolved inner tool. The outer `call_tool` event above
+		// remains so total dispatcher volume stays queryable. Self-dispatch (`call_tool` targeting
+		// itself top-level) is filtered out so the rejection does not double-count under `call_tool`.
+		if (ToolName.Equals(TEXT("call_tool"), ESearchCase::IgnoreCase) && ToolArguments.IsValid())
+		{
+			FString InnerToolsetName;
+			ToolArguments->TryGetStringField(TEXT("toolset_name"), InnerToolsetName);
+			FString InnerToolName;
+			ToolArguments->TryGetStringField(TEXT("tool_name"), InnerToolName);
+			const bool bIsSelfDispatch = InnerToolsetName.IsEmpty() && InnerToolName.Equals(TEXT("call_tool"), ESearchCase::IgnoreCase);
+			if (!InnerToolName.IsEmpty() && !bIsSelfDispatch)
+			{
+				const FString ResolvedFullName = InnerToolsetName.IsEmpty()
+					? InnerToolName
+					: (InnerToolsetName + TEXT(".") + InnerToolName);
+				UE::ModelContextProtocol::Analytics::RecordToolCallEvent(SessionId, ResolvedFullName, ToolCallDuration, bSuccess);
+			}
+		}
 
 		FString PrettyResultJson;
 		if (UE_LOG_ACTIVE(LogModelContextProtocol, VeryVerbose) && Result.JsonObject.IsValid()
