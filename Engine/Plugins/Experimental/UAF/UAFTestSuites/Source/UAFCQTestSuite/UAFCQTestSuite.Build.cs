@@ -56,7 +56,9 @@ public class UAFCQTestSuite : ModuleRules
 				"UAFAnimNode",
 				"UAFAnimNodeTestData",
 				"PropertyBindingUtils",
+				"UAFChooser",
 				"BlueprintGraph"
+
 				// ... add private dependencies that you statically link with here ...
 			}
 		);
