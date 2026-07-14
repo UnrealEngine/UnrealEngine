@@ -44,8 +44,7 @@ void UEntitySkeletonModifierStackImpl::OnModifierRemoved(const FVerseModifierSta
 void UEntitySkeletonModifierStackImpl::OnModifiersChanged()
 {
 	UWorld* World = GetWorld();
-	check(World);
-	if (World->IsNetMode(NM_DedicatedServer))
+	if (World && World->IsNetMode(NM_DedicatedServer))
 	{
 		// Call EvaluateStack on the server to ensure we get our stack properly updated
 		EvaluateStackForRelevancy();
@@ -189,6 +188,13 @@ void UEntitySkeletonModifierStackImpl::OnAddedToWorld()
 #if WITH_EDITOR
 		SystemReference.RunInitialTickInEditor();
 #endif
+	}
+
+	UWorld* World = GetWorld();
+	if (World && World->IsNetMode(NM_DedicatedServer))
+	{
+		// Call EvaluateStack on the server to ensure we get our stack properly updated
+		EvaluateStackForRelevancy();
 	}
 }
 
