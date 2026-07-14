@@ -146,6 +146,7 @@ namespace uba
 			u64 recvBytes = 0;
 			u32 peakConnections = 0;
 			TString hint;
+			const tchar* reason = nullptr; // static string; why the server dropped the client (empty = client closed normally)
 		};
 		static constexpr u32 MaxClientHistory = 200;
 		Vector<ClientHistory> m_clientHistory; // newest first, guarded by m_connectionsLock

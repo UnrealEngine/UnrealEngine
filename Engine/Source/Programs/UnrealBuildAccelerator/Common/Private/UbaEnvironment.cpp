@@ -491,10 +491,12 @@ namespace uba
 		#endif
 	}
 
-	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime)
+	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime, u64* outIoWait)
 	{
 		outTotalTime = 0;
 		outIdleTime = 0;
+		if (outIoWait)
+			*outIoWait = ~0ull;
 #if PLATFORM_WINDOWS
 
 		GROUP_AFFINITY originalAffinity {};
@@ -580,6 +582,8 @@ namespace uba
 		u64 work = values[0] + values[1] + values[2];
 		outIdleTime = values[3] + values[4] + values[5] + values[6] + values[7];
 		outTotalTime = work + outIdleTime;
+		if (outIoWait)
+			*outIoWait = values[4];
 
 #else // PLATFORM_MAC
 		mach_msg_type_number_t  CpuMsgCount = 0;

@@ -719,7 +719,7 @@ namespace uba
 						toDisconnect.push_back(kv.first);
 				lock2.Leave();
 				for (u32 clientId : toDisconnect)
-					m_server.DisconnectClient(clientId);
+					m_server.DisconnectClient(clientId, TC("Kicked by maintenance"));
 				Sleep(200);
 				lock2.Enter();
 			}
@@ -1591,6 +1591,7 @@ namespace uba
 				history.recvBytes = clientStats.recv;
 				history.peakConnections = clientStats.peakConnectionCount;
 				history.hint = c.hint;
+				history.reason = clientStats.disconnectReason;
 				m_clientHistory.insert(m_clientHistory.begin(), history);
 				if (m_clientHistory.size() > MaxClientHistory)
 					m_clientHistory.resize(MaxClientHistory);
@@ -1664,6 +1665,7 @@ namespace uba
 			if (clientVersion < 3 || clientVersion > CacheNetworkVersion)
 			{
 				++m_versionMismatchCount;
+				m_server.SetClientDisconnectReason(connectionInfo.GetId(), TC("Network version mismatch"));
 				return m_logger.Error(TC("Different network versions. Client: %u, Server: %u. Disconnecting"), clientVersion, CacheNetworkVersion);
 			}
 
@@ -1829,7 +1831,7 @@ namespace uba
 	void CacheServer::DisconnectClient(u32 clientId)
 	{
 		m_logger.Info(TC("Disconnect of client %u requested from web"), clientId);
-		m_server.DisconnectClient(clientId);
+		m_server.DisconnectClient(clientId, TC("Disconnected from web page"));
 	}
 
 	void CacheServer::RemoveClientHistory(u32 clientId)
@@ -1918,7 +1920,7 @@ namespace uba
 		AppendJson(out, ",\"msSinceLastMaintenance\":%llu,\"longestMaintenanceMs\":%llu,\"expirationTimeSeconds\":%llu",
 			(unsigned long long)(m_lastMaintenance ? TimeToMs(now - m_lastMaintenance) : 0), (unsigned long long)TimeToMs(m_longestMaintenance), (unsigned long long)m_expirationTimeSeconds);
 		AppendJson(out, ",\"peakConnectionCount\":%u,\"totalSentBytes\":%llu,\"totalRecvBytes\":%llu", m_peakConnectionCountSinceBoot.load(), (unsigned long long)m_server.GetTotalSentBytes(), (unsigned long long)m_server.GetTotalRecvBytes());
-		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount());
+		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u,\"rpcCount\":%llu,\"workerStalls\":%llu,\"workerStallDepth\":%u,\"workerStallDepthPeak\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount(), (unsigned long long)m_server.GetMessageCount(), (unsigned long long)m_server.GetWorkerStallCount(), m_server.GetWorkerStallDepth(), m_server.GetWorkerStallDepthPeak());
 
 		if (u64 validationTime = m_lastCasValidationTime)
 			AppendJson(out, ",\"casValidation\":{\"agoMs\":%llu,\"durationMs\":%llu,\"bad\":%llu,\"total\":%llu}",
@@ -1927,6 +1929,14 @@ namespace uba
 		AppendJson(out, ",\"errors\":{\"messages\":%llu,\"timeouts\":%llu,\"corruptStores\":%llu,\"versionMismatches\":%llu,\"fetchFails\":%llu,\"cryptoMismatches\":%llu}",
 			(unsigned long long)m_server.GetMessageErrorCount(), (unsigned long long)m_server.GetTimeoutCount(), (unsigned long long)m_corruptStoreRejects.load(), (unsigned long long)m_versionMismatchCount.load(), (unsigned long long)m_storage.m_fetchFailCount.load(), (unsigned long long)m_server.GetCryptoMismatchCount());
 		AppendJson(out, ",\"memoryBytes\":%llu,\"diskFreeBytes\":%llu", (unsigned long long)GetProcessMemoryUsage(m_logger), (unsigned long long)GetDiskFreeBytes(m_rootDir.data));
+
+		u64 cpuTotal = 0, cpuIdle = 0, cpuIoWait = ~0ull;
+		if (GetCpuTime(cpuTotal, cpuIdle, &cpuIoWait))
+		{
+			AppendJson(out, ",\"cpuTotal\":%llu,\"cpuIdle\":%llu,\"cpuCount\":%u", (unsigned long long)cpuTotal, (unsigned long long)cpuIdle, GetLogicalProcessorCount());
+			if (cpuIoWait != ~0ull)
+				AppendJson(out, ",\"cpuIoWait\":%llu", (unsigned long long)cpuIoWait);
+		}
 
 		if (!isRunningMaintenance) // maintenance holds storage/bucket locks for long times; skip details
 		{
@@ -1985,7 +1995,15 @@ namespace uba
 			AppendJson(out, "%s{\"id\":%u,\"active\":true,\"version\":%u,\"connectedMs\":%llu", isFirst ? "" : ",", kv.first, connection.clientVersion, (unsigned long long)TimeToMs(now - connection.connectTime));
 			AppendJson(out, ",\"storeCount\":%llu,\"fetchCount\":%llu,\"hitCount\":%llu,\"readonly\":%s",
 				(unsigned long long)connection.storeEntryCount, (unsigned long long)connection.fetchEntryCount, (unsigned long long)connection.fetchEntryHitCount, connection.readonly ? "true" : "false");
-			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"hint\":\"", (unsigned long long)clientStats.send, (unsigned long long)clientStats.recv, clientStats.connectionCount);
+			char reasonUtf8[128] = { 0 };
+			if (clientStats.disconnectReason)
+			{
+				StringBuffer<128> reasonBuf(clientStats.disconnectReason);
+				if (!reasonBuf.Parse(reasonUtf8, sizeof(reasonUtf8)))
+					reasonUtf8[0] = 0;
+			}
+
+			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)clientStats.send, (unsigned long long)clientStats.recv, clientStats.connectionCount, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
 			AppendJson(out, "\"}");
 			isFirst = false;
@@ -2006,7 +2024,15 @@ namespace uba
 			AppendJson(out, "%s{\"id\":%u,\"active\":false,\"version\":%u,\"connectedMs\":%llu,\"disconnectedMs\":%llu", isFirst ? "" : ",", history.id, history.clientVersion, (unsigned long long)history.connectDurationMs, (unsigned long long)TimeToMs(now - history.disconnectTime));
 			AppendJson(out, ",\"storeCount\":%llu,\"fetchCount\":%llu,\"hitCount\":%llu,\"readonly\":%s",
 				(unsigned long long)history.storeEntryCount, (unsigned long long)history.fetchEntryCount, (unsigned long long)history.fetchEntryHitCount, history.readonly ? "true" : "false");
-			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"hint\":\"", (unsigned long long)history.sendBytes, (unsigned long long)history.recvBytes, history.peakConnections);
+			char reasonUtf8[128] = { 0 };
+			if (history.reason)
+			{
+				StringBuffer<128> reasonBuf(history.reason);
+				if (!reasonBuf.Parse(reasonUtf8, sizeof(reasonUtf8)))
+					reasonUtf8[0] = 0;
+			}
+
+			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)history.sendBytes, (unsigned long long)history.recvBytes, history.peakConnections, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
 			AppendJson(out, "\"}");
 			isFirst = false;
@@ -2139,7 +2165,7 @@ namespace uba
 		Bucket& bucket = GetBucket(id, TC("StoreEntry"));
 		connectionBucket.index = bucket.index;
 
-		auto corrupt = [&]() -> Logger& { ++m_corruptStoreRejects; return m_logger; };
+		auto corrupt = [&]() -> Logger& { ++m_corruptStoreRejects; m_server.SetClientDisconnectReason(clientId, TC("Sent corrupt data")); return m_logger; };
 
 		auto CreateCasKeyOffset = [&](u32& outCasKeyOffset, CasKey& outCasKey, u32 casKeyOffset, Set<u32>& entries, const tchar* direction)
 			{

@@ -41,6 +41,8 @@ namespace uba
 		Atomic<u32> peakConnectionCount = 0;
 		Atomic<u64> sendBytes = 0;
 		Atomic<u64> recvBytes = 0;
+		Atomic<const tchar*> disconnectReason = nullptr;
+		void SetDisconnectReason(const tchar* reason) { const tchar* expected = nullptr; disconnectReason.compare_exchange_strong(expected, reason); }
 	};
 
 	struct NetworkServer::WorkerContext
@@ -135,6 +137,7 @@ namespace uba
 			conn.AppendRemoteAddr(addr);
 			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, timeoutMs/1000, recvHint, hint);
 			++conn.m_server.m_timeoutCount;
+			conn.SetDisconnectReason(TC("Recv timeout"));
 			return false;
 		}
 
@@ -182,6 +185,8 @@ namespace uba
 			if (m_cryptoKey)
 				Crypto::DestroyKey(m_cryptoKey);
 		}
+
+		void SetDisconnectReason(const tchar* reason) { if (auto c = m_client) c->SetDisconnectReason(reason); }
 
 		void Disconnect(const tchar* reason)
 		{
@@ -376,6 +381,7 @@ namespace uba
 			conn.AppendRemoteAddr(addr);
 			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, totalTimeoutSeconds, recvHint, hint);
 			++conn.m_server.m_timeoutCount;
+			conn.SetDisconnectReason(TC("Keepalive timeout"));
 			return false;
 		}
 
@@ -705,6 +711,8 @@ namespace uba
 		WorkerRec& rec = server.m_workerFunctions[context.serviceId];
 		TrackWorkScope tws(server, rec.toString(context.messageType), ColorWork);
 
+		++server.m_messageCount;
+
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
 		{
@@ -714,6 +722,7 @@ namespace uba
 			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize, iv))
 			{
 				++server.m_messageErrorCount;
+				connection.SetDisconnectReason(TC("Crypto decrypt failed"));
 				connection.SetShouldDisconnect();
 				connection.Release();
 				return;
@@ -740,6 +749,7 @@ namespace uba
 			{
 				server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
 				++server.m_messageErrorCount;
+				connection.SetDisconnectReason(TC("Unknown message type"));
 				connection.SetShouldDisconnect();
 				size = MessageErrorSize;
 			}
@@ -752,6 +762,7 @@ namespace uba
 					#endif
 				}
 				++server.m_messageErrorCount;
+				connection.SetDisconnectReason(TC("Message handling failed"));
 				size = MessageErrorSize;
 			}
 			else
@@ -774,6 +785,7 @@ namespace uba
 				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize, iv))
 				{
 					++server.m_messageErrorCount;
+					connection.SetDisconnectReason(TC("Crypto encrypt failed"));
 					connection.SetShouldDisconnect();
 					size = MessageErrorSize;
 					bodySize = u32(size - HeaderSize);
@@ -1247,6 +1259,7 @@ namespace uba
 		out.recv += c.recvBytes;
 		out.connectionCount += c.connectionCount;
 		out.peakConnectionCount += c.peakConnectionCount;
+		out.disconnectReason = c.disconnectReason;
 	}
 
 	bool NetworkServer::IsConnectedSlow(u32 clientId)
@@ -1271,7 +1284,7 @@ namespace uba
 		return false;
 	}
 
-	void NetworkServer::DisconnectClient(u32 clientId)
+	void NetworkServer::DisconnectClient(u32 clientId, const tchar* reason)
 	{
 		SCOPED_READ_LOCK(m_clientsLock, lock);
 		auto findIt = m_clients.find(clientId);
@@ -1280,10 +1293,20 @@ namespace uba
 		Client& c = findIt->second;
 		lock.Leave();
 
+		c.SetDisconnectReason(reason);
+
 		SCOPED_READ_LOCK(m_connectionsLock, lock2);
 		for (auto& con : m_connections)
 			if (con.m_client == &c && !con.m_disconnected)
 				con.m_backend.Shutdown(con.m_backendConnection);
+	}
+
+	void NetworkServer::SetClientDisconnectReason(u32 clientId, const tchar* reason)
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock);
+		auto findIt = m_clients.find(clientId);
+		if (findIt != m_clients.end())
+			findIt->second.SetDisconnectReason(reason);
 	}
 
 	void NetworkServer::ResetTotalStats()
@@ -1443,12 +1466,18 @@ namespace uba
 
 			lock.Leave();
 
+			++m_workerStallCount; // all workers busy; message has to wait - server is cpu/network/io bound
+			u32 depth = ++m_workerStallDepth;
+			m_workerStallDepthPeak = Max(m_workerStallDepthPeak.load(), depth);
+
 			// TODO: We should log something here
 			//if (!req.ev.IsSet(20*1000))
 			//{
 				//m_logger.Info(TC("Waited 20 seconds for available worker. This should not happen!"));
 				req.ev.IsSet();
 			//}
+
+			--m_workerStallDepth;
 
 			if (req.worker)
 				return req.worker;

@@ -82,8 +82,11 @@ input[type=checkbox] { accent-color: var(--sent); }
   <div class="tile"><div class="label">Uptime</div><div class="value" id="uptime">&mdash;</div><div class="sub" id="lastmnt"></div></div>
   <div class="tile" title="Bytes sent over the network since boot"><div class="label">Total sent</div><div class="value" id="sent">&mdash;</div><div class="sub" id="sentrate"></div></div>
   <div class="tile" title="Bytes received over the network since boot"><div class="label">Total received</div><div class="value" id="recv">&mdash;</div><div class="sub" id="recvrate"></div></div>
+  <div class="tile" title="Messages handled since boot, across all clients. Stalls = messages that had to wait for a free worker - the server is cpu/network/io bound when this grows"><div class="label">RPC</div><div class="value" id="rpc">&mdash;</div><div class="sub" id="rpcrate"></div><div class="sub" id="rpcstalls"></div></div>
   <div class="tile" title="Failures since boot: failed message handling (msg), connection timeouts, corrupt store rejects, failed cas fetches, network version mismatches and crypto handshake mismatches"><div class="label">Errors</div><div class="value" id="errors">&mdash;</div><div class="sub" id="errordetail"></div></div>
   <div class="tile" title="Process memory usage (working set)"><div class="label">Memory</div><div class="value" id="memory">&mdash;</div><div class="sub"></div></div>
+  <div class="tile" title="System-wide cpu usage. Combine with RPC stalls: stalls + high cpu = cpu bound"><div class="label">CPU</div><div class="value" id="cpu">&mdash;</div><div class="sub" id="cpucores"></div></div>
+  <div class="tile" title="Cpu time spent idle waiting for I/O (iowait, linux only). Combine with RPC stalls: stalls + high iowait = disk bound"><div class="label">I/O wait</div><div class="value" id="iowait">&mdash;</div><div class="sub">of total cpu time</div></div>
   <div class="tile" title="Free disk space on the volume holding the cache root directory"><div class="label">Disk free</div><div class="value" id="diskfree">&mdash;</div><div class="sub" id="diskdir"></div></div>
 </div>
 
@@ -100,12 +103,12 @@ input[type=checkbox] { accent-color: var(--sent); }
   <canvas id="hitchart"></canvas>
 </div>
 
-<h2>Clients <select id="histcount" class="act"><option value="10">Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
+<h2>Clients <select id="histcount" class="act" title="How many disconnected clients to show. Connected clients are always shown"><option value="0" selected>Active only</option><option value="10">Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
 <table id="clientstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
     <th class="num sort" data-key="id" title="Client id, unique per connect">Id</th><th class="sort" data-key="hint" title="Name/description the client sent when connecting">Hint</th><th class="num sort" data-key="version" title="Cache network protocol version of the client">Ver</th><th class="sort" data-key="readonly" title="readonly clients can fetch but not store">Mode</th><th class="num sort" data-key="connectedMs" title="How long the client has been connected (or was connected, for disconnected clients)">Session</th><th class="num sort" data-key="disconnectedMs" title="How long ago the client disconnected">Disconnected</th><th class="num sort" data-key="tcpConnections" title="Tcp connections the client holds right now (peak count for disconnected clients)">Connections</th>
-    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th></th>
+    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th class="sort" data-key="message" title="Why the server dropped the client. Empty when the client disconnected normally">Message</th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -222,12 +225,20 @@ function render(s) {
     $('cascount').textContent = '';
   }
 
-  let sentRate = 0, recvRate = 0;
+  let sentRate = 0, recvRate = 0, rpcRate = 0, stallRate = 0, cpuPct = -1, ioPct = -1;
   if (prev) {
     const dt = (s.serverTimeMs - prev.serverTimeMs) / 1000;
     if (dt > 0) {
       sentRate = Math.max(0, (s.totalSentBytes - prev.totalSentBytes) / dt); // counters reset at maintenance; clamp
       recvRate = Math.max(0, (s.totalRecvBytes - prev.totalRecvBytes) / dt);
+      rpcRate = Math.max(0, (s.rpcCount - prev.rpcCount) / dt);
+      stallRate = Math.max(0, ((s.workerStalls || 0) - (prev.workerStalls || 0)) / dt);
+    }
+    const dTotal = (s.cpuTotal || 0) - (prev.cpuTotal || 0);
+    if (dTotal > 0) {
+      cpuPct = Math.max(0, Math.min(100, 100 * (dTotal - ((s.cpuIdle || 0) - (prev.cpuIdle || 0))) / dTotal));
+      if (s.cpuIoWait !== undefined && prev.cpuIoWait !== undefined)
+        ioPct = Math.max(0, Math.min(100, 100 * (s.cpuIoWait - prev.cpuIoWait) / dTotal));
     }
     const dFetch = Math.max(0, s.fetchCount - prev.fetchCount);
     const dHit = Math.max(0, s.hitCount - prev.hitCount);
@@ -237,6 +248,16 @@ function render(s) {
   prev = s;
   $('sentrate').textContent = fmtBytes(sentRate) + '/s';
   $('recvrate').textContent = fmtBytes(recvRate) + '/s';
+  $('rpc').textContent = fmtCount(s.rpcCount || 0);
+  $('rpcrate').textContent = Math.round(rpcRate) + ' rpc/s';
+  const depth = s.workerStallDepth || 0;
+  $('rpcstalls').textContent = depth + ' waiting (peak ' + (s.workerStallDepthPeak || 0) + '), ' + Math.round(stallRate) + ' stalls/s';
+  $('rpcstalls').style.color = (depth || stallRate) ? 'var(--critical)' : (s.workerStalls ? 'var(--warning)' : '');
+  $('cpu').textContent = cpuPct >= 0 ? Math.round(cpuPct) + '%' : '—';
+  $('cpu').style.color = cpuPct > 90 ? 'var(--critical)' : (cpuPct > 75 ? 'var(--warning)' : '');
+  if (s.cpuCount) $('cpucores').textContent = s.cpuCount + ' cores';
+  $('iowait').textContent = s.cpuIoWait === undefined ? 'n/a' : (ioPct >= 0 ? Math.round(ioPct) + '%' : '—');
+  $('iowait').style.color = ioPct > 20 ? 'var(--critical)' : (ioPct > 10 ? 'var(--warning)' : '');
   drawChart();
   drawHitChart();
 }
@@ -330,7 +351,8 @@ function renderClients(clients) {
       ['num', c.tcpConnections],
       ['num', fmtCount(c.fetchCount)], ['num', fmtCount(c.hitCount)],
       ['num', c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—'],
-      ['num', fmtCount(c.storeCount)], ['num', fmtBytes(c.sentBytes)], ['num', fmtBytes(c.recvBytes)]
+      ['num', fmtCount(c.storeCount)], ['num', fmtBytes(c.sentBytes)], ['num', fmtBytes(c.recvBytes)],
+      ['', c.message || '']
     ]);
     if (c.active)
       appendButton(tr, 'Disconnect', () => action('/api/client/disconnect?' + c.id, 'Disconnect client ' + c.id + ' (' + (c.hint || 'no hint') + ')?'));
@@ -605,7 +627,7 @@ async function poll() {
       return showError(stats.error || 'Cache server unavailable');
     render(stats);
   } catch (e) {
-    showError('No response from proxy');
+    showError('No response (' + (e.message || e) + ')');
   }
 }
 

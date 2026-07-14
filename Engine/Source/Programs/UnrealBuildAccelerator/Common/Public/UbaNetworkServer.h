@@ -108,6 +108,7 @@ namespace uba
 			u64 recv = 0;
 			u32 connectionCount = 0;
 			u32 peakConnectionCount = 0;
+			const tchar* disconnectReason = nullptr; // static string; root cause if server dropped the client
 		};
 
 		MutableLogger& GetLogger();
@@ -119,7 +120,12 @@ namespace uba
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId);
 		bool IsConnectedSlow(u32 clientId);
-		void DisconnectClient(u32 clientId);
+		void DisconnectClient(u32 clientId, const tchar* reason = TC("Disconnected by server"));
+		void SetClientDisconnectReason(u32 clientId, const tchar* reason); // literals only; first set wins
+		u64 GetMessageCount() { return m_messageCount; }
+		u64 GetWorkerStallCount() { return m_workerStallCount; }
+		u32 GetWorkerStallDepth() { return m_workerStallDepth; }
+		u32 GetWorkerStallDepthPeak() { return m_workerStallDepthPeak; }
 		u64 GetMessageErrorCount() { return m_messageErrorCount; }
 		u64 GetTimeoutCount() { return m_timeoutCount; }
 		u64 GetCryptoMismatchCount() { return m_cryptoMismatchCount; }
@@ -220,6 +226,10 @@ namespace uba
 		Timer m_decryptTimer;
 		Atomic<u64> m_sendBytes = 0;
 		Atomic<u64> m_recvBytes = 0;
+		Atomic<u64> m_messageCount = 0; // all messages handled by workers
+		Atomic<u64> m_workerStallCount = 0; // times PopWorker had to wait for a free worker
+		Atomic<u32> m_workerStallDepth = 0; // messages currently waiting for a free worker; stays high if workers are hung
+		Atomic<u32> m_workerStallDepthPeak = 0;
 		Atomic<u64> m_messageErrorCount = 0; // failed/refused message handling incl crypto failures
 		Atomic<u64> m_timeoutCount = 0; // connections dropped by recv/keepalive timeout
 		Atomic<u64> m_cryptoMismatchCount = 0; // connections refused at handshake due to wrong/unregistered crypto key

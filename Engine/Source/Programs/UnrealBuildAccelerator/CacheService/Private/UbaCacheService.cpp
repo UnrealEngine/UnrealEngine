@@ -505,6 +505,7 @@ namespace uba
 		nsci.workerCount = maxWorkerCount;
 		nsci.logConnections = false; // Let the cache server report instead
 		nsci.receiveTimeoutSeconds = 2*60*60; // Two hours timeout
+		//nsci.useKeepAlive = true; // Probe idle clients; the inbound keepalives also keep clients' own recv timeouts from firing (cacheproxy died at exactly 10min without this)
 		nsci.useMessagePriority = true;
 		bool ctorSuccess = true;
 		NetworkServer networkServer(ctorSuccess, nsci);
@@ -656,7 +657,7 @@ namespace uba
 				{
 					u32 maxHistory = 10;
 					if (*query)
-						maxHistory = Max(1u, Min(200u, u32(strtoul(query, nullptr, 10))));
+						maxHistory = Min(200u, u32(strtoul(query, nullptr, 10))); // 0 = active clients only
 					response.SetContentType("application/json");
 					cacheServer.WriteClientsJson(response.body, maxHistory);
 					return;

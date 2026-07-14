@@ -28,7 +28,7 @@ namespace uba
 	void GetMachineId(StringBufferBase& out);
 	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal, u64* outMaxPageFileSize = nullptr);
 	void GetSystemInfo(Logger& logger, StringBufferBase& out);
-	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
+	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime, u64* outIoWait = nullptr); // outIoWait set to ~0 on platforms without iowait accounting (everything but linux)
 	u64 GetDiskFreeBytes(const tchar* dir);
 
 	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
