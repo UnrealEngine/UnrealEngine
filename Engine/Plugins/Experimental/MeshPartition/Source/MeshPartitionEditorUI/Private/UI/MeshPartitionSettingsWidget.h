@@ -132,6 +132,12 @@ private:
 	UE_API void UpdateDetailsViewFromOutliner();
 	UE_API void UpdateLevelSelectionFromOutliner();
 
+	UE_API void RenormalizeSelectedModifierPriorities();
+	UE_API void RenormalizeLayerPriorities();
+	UE_API bool CanRenormalizeSelectedModifierPriorities() const;
+
+	UE_API TSharedPtr<SWidget> BuildContextMenu();
+
 	UE_API void OnFilterSettingsModified(UObject*, FProperty*);
 	UE_API void OnLevelSelectionChanged(UObject* InObject);
 

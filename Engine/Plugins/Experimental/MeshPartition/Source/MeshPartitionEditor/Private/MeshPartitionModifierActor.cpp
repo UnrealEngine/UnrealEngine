@@ -2,7 +2,9 @@
 
 #include "MeshPartitionModifierActor.h"
 #include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionEditorComponent.h"
 
+#include "MeshPartition.h"
 #include "ModelingObjectsCreationAPI.h"
 
 #include "AssetRegistry/AssetData.h"
@@ -142,6 +144,27 @@ AActor* UModifierActorFactory::SpawnActor(UObject* InAsset, ULevel* InLevel, con
 					ModifierActorLocals::PostSpawnModifierActor(NewActor, ModifierComponent, ClosestActor);
 					if (MeshPartition::AMeshPartition* MeshPartition = ModifierComponent->GetAffectedMeshPartition())
 					{
+						if (const UMeshPartitionEditorComponent* const EditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent()))
+						{
+							// Assign an initial sub-priority so that drag-drop reordering works without needing to renormalize
+							const FName ModifierLayer = ModifierComponent->GetPriorityLayer();
+							TOptional<double> MaxPriority;
+							EditorComponent->ForAllCurrentModifiers([&](MeshPartition::UModifierComponent* Existing)
+							{
+								if (Existing != ModifierComponent
+									&& !Existing->IsBase()
+									&& Existing->GetPriorityLayer() == ModifierLayer)
+								{
+									if (!MaxPriority.IsSet() || Existing->GetPriority() > MaxPriority.GetValue())
+									{
+										MaxPriority = Existing->GetPriority();
+									}
+								}
+								return true;
+							});
+							ModifierComponent->SetPriority(MaxPriority.IsSet() ? MaxPriority.GetValue() + 1.0 : 0.0);
+						}
+
 						NewActor->AttachToActor(MeshPartition, FAttachmentTransformRules::KeepWorldTransform);
 					}
 				}

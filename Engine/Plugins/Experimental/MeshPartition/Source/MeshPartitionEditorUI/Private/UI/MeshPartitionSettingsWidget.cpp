@@ -62,12 +62,15 @@
 #include "PropertyEditorModule.h"
 
 #include "Editor/EditorEngine.h"
+#include "ScopedTransaction.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Styling/ToolBarStyle.h"
 
 #include "Selection.h"
 #include "Columns/TedsOutlinerColumns.h"
-#include "Columns/LayerOutlinerColumns.h"
-
+#include "MeshPartitionModifierReorderDropHandler.h"
+#include "Columns/SlateDelegateColumns.h"
 
 #define LOCTEXT_NAMESPACE "MegaMeshSettingsWidget"
 
@@ -274,7 +277,23 @@ void SMegaMeshSettingsWidget::Construct(const FArguments& InArgs)
 			}
 			else
 			{
-				OutlinerWidget = HierarchyViewer = CreateHierarchyWidget().ToSharedPtr();
+				HierarchyViewer = CreateHierarchyWidget().ToSharedPtr();
+
+				HierarchyViewer->SetDropHandler(
+					MakeUnique<FMeshPartitionModifierReorderDropHandler>(
+						HierarchyViewer, nullptr));
+
+				OutlinerWidget = HierarchyViewer.ToSharedRef();
+
+				if (ICoreProvider* ContextMenuDataStorage = GetDataStorage())
+				{
+					const RowHandle WidgetRow = HierarchyViewer->GetWidgetRowHandle();
+					if (FWidgetContextMenuColumn* ContextMenuColumn = ContextMenuDataStorage->GetColumn<FWidgetContextMenuColumn>(WidgetRow))
+					{
+						ContextMenuColumn->OnContextMenuOpening = MakeShared<FOnContextMenuOpening>();
+						ContextMenuColumn->OnContextMenuOpening->BindSP(this, &SMegaMeshSettingsWidget::BuildContextMenu);
+					}
+				}
 			}
 		}
 	}
@@ -701,11 +720,13 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 			.CellWidgetPurpose(CellWidgetPurpose)
 			.HeaderWidgetPurpose(HeaderWidgetPurpose)
 			.PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
+			.ListSelectionMode(ESelectionMode::Multi)
 			.OnSelectionChanged_Lambda([this](RowHandle Row, ESelectInfo::Type SelectInfo)
 				{
 					OnOutlinerSelectionChanged(SelectInfo);
 				})
-			.EmptyRowsMessage(LOCTEXT("MegaMeshSettings_NoRows", "No modifiers found for this Mesh Partition instance.")))
+			.EmptyRowsMessage(LOCTEXT("MegaMeshSettings_NoRows", "No modifiers found for this Mesh Partition instance."))
+			.ShowDropIndicator(true))
 			.Filters(Filters)
 		;
 
@@ -982,10 +1003,14 @@ void SMegaMeshSettingsWidget::UpdateLevelSelectionFromOutliner()
 		if (Modifiers.Num() > 0)
 		{
 			GEditor->SelectNone(true, true);
+			GEditor->GetSelectedComponents()->Modify();
+			GEditor->GetSelectedComponents()->BeginBatchSelectOperation();
 			for (UObject* Modifier : Modifiers)
 			{
-				GEditor->SelectComponent(Cast<UActorComponent>(Modifier), true, true);
+				GEditor->SelectComponent(Cast<UActorComponent>(Modifier), true, false);
 			}
+			GEditor->GetSelectedComponents()->EndBatchSelectOperation();
+			GEditor->NoteSelectionChange();
 		}
 
 	}
@@ -1175,5 +1200,267 @@ Editor::DataStorage::ICompatibilityProvider* SMegaMeshSettingsWidget::GetDataSto
 	using namespace Editor::DataStorage;
 	return GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 }
+
+void SMegaMeshSettingsWidget::RenormalizeSelectedModifierPriorities()
+{
+	using namespace Editor::DataStorage;
+
+	// Collect selected modifiers paired with their visual sort key and TEDS row
+	// so we can preserve table ordering and sync back to TEDS after mutation.
+	struct FModifierWithSortKey
+	{
+		UModifierComponent* Modifier;
+		RowHandle Row;
+		uint32 SortKey;
+	};
+	TArray<FModifierWithSortKey> SelectedModifiers;
+
+	ICoreProvider* DataStorage = GetDataStorage();
+
+	if (HierarchyViewer)
+	{
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		HierarchyViewer->ForEachSelectedRow([DataStorage, &SelectedModifiers](RowHandle SelectedRow)
+		{
+			const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(SelectedRow);
+			if (!ObjectColumn)
+			{
+				return;
+			}
+
+			UModifierComponent* Modifier = Cast<UModifierComponent>(ObjectColumn->Object);
+			if (!Modifier)
+			{
+				return;
+			}
+
+			uint32 SortKey = 0;
+			if (const FMegaMeshModifierSortColumn* SortColumn = DataStorage->GetColumn<FMegaMeshModifierSortColumn>(SelectedRow))
+			{
+				SortKey = SortColumn->SortKey;
+			}
+
+			SelectedModifiers.Add({ Modifier, SelectedRow, SortKey });
+		});
+	}
+
+	if (SelectedModifiers.Num() < 2)
+	{
+		FNotificationInfo Info(LOCTEXT("RenormNeedMultiple", "Select at least two modifiers to renormalize."));
+		Info.ExpireDuration = 4.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+		return;
+	}
+
+	// Group by priority layer, then renormalize each group independently
+	TMap<FName, TArray<FModifierWithSortKey>> ModifiersByLayer;
+	for (const FModifierWithSortKey& Entry : SelectedModifiers)
+	{
+		ModifiersByLayer.FindOrAdd(Entry.Modifier->GetPriorityLayer()).Add(Entry);
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RenormTransaction", "Renormalize Modifier Priorities"));
+
+	int32 TotalRenormalized = 0;
+	for (auto& LayerPair : ModifiersByLayer)
+	{
+		TArray<FModifierWithSortKey>& LayerModifiers = LayerPair.Value;
+		if (LayerModifiers.Num() < 2)
+		{
+			continue;
+		}
+
+		// Sort by visual table order (descending sort key = top of table = highest priority)
+		LayerModifiers.Sort([](const FModifierWithSortKey& A, const FModifierWithSortKey& B)
+		{
+			return A.SortKey > B.SortKey;
+		});
+
+		for (int32 Index = 0; Index < LayerModifiers.Num(); ++Index)
+		{
+			const double NormalizedPriority = static_cast<double>(LayerModifiers.Num() - 1 - Index);
+			LayerModifiers[Index].Modifier->Modify();
+			LayerModifiers[Index].Modifier->SetPriority(NormalizedPriority);
+			if (DataStorage && LayerModifiers[Index].Row != InvalidRowHandle)
+			{
+				DataStorage->AddColumns<FTypedElementSyncFromWorldTag>(LayerModifiers[Index].Row);
+			}
+			LayerModifiers[Index].Modifier->OnChanged(LayerModifiers[Index].Modifier->ComputeBounds(), EChangeType::StateChange);
+		}
+
+		TotalRenormalized += LayerModifiers.Num();
+	}
+
+	if (TotalRenormalized > 0)
+	{
+		FNotificationInfo Info(FText::Format(LOCTEXT("RenormDone", "Renormalized priorities for {0} modifiers."), TotalRenormalized));
+		Info.ExpireDuration = 3.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("RenormSkipped", "Each layer needs at least two selected modifiers to renormalize."));
+		Info.ExpireDuration = 4.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+}
+
+bool SMegaMeshSettingsWidget::CanRenormalizeSelectedModifierPriorities() const
+{
+	return ActiveMegaMesh.IsValid();
+}
+
+void SMegaMeshSettingsWidget::RenormalizeLayerPriorities()
+{
+	using namespace Editor::DataStorage;
+
+	ICoreProvider* DataStorage = GetDataStorage();
+	if (!DataStorage || !HierarchyViewer)
+	{
+		return;
+	}
+
+	struct FModifierWithSortKey
+	{
+		UModifierComponent* Modifier;
+		RowHandle Row;
+		uint32 SortKey;
+	};
+
+	// Collect all modifier children of selected layer rows.
+	TArray<FModifierWithSortKey> LayerModifiers;
+
+	HierarchyViewer->ForEachSelectedRow([DataStorage, &LayerModifiers](RowHandle SelectedRow)
+	{
+		if (!DataStorage->HasColumns<FIsMegaMeshDefinitionLayerTag>(SelectedRow))
+		{
+			return;
+		}
+
+		const FMegaMeshLayerNameColumn* LayerNameColumn = DataStorage->GetColumn<FMegaMeshLayerNameColumn>(SelectedRow);
+		if (!LayerNameColumn)
+		{
+			return;
+		}
+		const FName LayerName = LayerNameColumn->Name;
+
+		const FMegaMeshRowParentColumn* ParentColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(SelectedRow);
+		if (!ParentColumn)
+		{
+			return;
+		}
+
+		for (const TPair<RowHandle, int32>& Child : ParentColumn->ChildrenSet)
+		{
+			const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Child.Key);
+			if (!ObjectColumn)
+			{
+				continue;
+			}
+
+			UModifierComponent* Modifier = Cast<UModifierComponent>(ObjectColumn->Object);
+			if (!Modifier)
+			{
+				continue;
+			}
+
+			// Guard against stale ChildrenSet entries - verify the modifier actually
+			// belongs to this layer according to the authoritative UObject data.
+			if (Modifier->GetPriorityLayer() != LayerName)
+			{
+				continue;
+			}
+
+			uint32 SortKey = 0;
+			if (const FMegaMeshModifierSortColumn* SortColumn = DataStorage->GetColumn<FMegaMeshModifierSortColumn>(Child.Key))
+			{
+				SortKey = SortColumn->SortKey;
+			}
+
+			LayerModifiers.Add({ Modifier, Child.Key, SortKey });
+		}
+	});
+
+	if (LayerModifiers.Num() < 2)
+	{
+		FNotificationInfo Info(LOCTEXT("RenormLayerNeedMultiple", "Layer needs at least two modifiers to renormalize."));
+		Info.ExpireDuration = 4.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+		return;
+	}
+
+	// Sort by visual table order (descending sort key = top of table = highest priority).
+	LayerModifiers.Sort([](const FModifierWithSortKey& A, const FModifierWithSortKey& B)
+	{
+		return A.SortKey > B.SortKey;
+	});
+
+	FScopedTransaction Transaction(LOCTEXT("RenormLayerTransaction", "Renormalize Layer Priorities"));
+
+	for (int32 Index = 0; Index < LayerModifiers.Num(); ++Index)
+	{
+		const double NormalizedPriority = static_cast<double>(LayerModifiers.Num() - 1 - Index);
+		LayerModifiers[Index].Modifier->Modify();
+		LayerModifiers[Index].Modifier->SetPriority(NormalizedPriority);
+		DataStorage->AddColumns<FTypedElementSyncFromWorldTag>(LayerModifiers[Index].Row);
+		LayerModifiers[Index].Modifier->OnChanged(LayerModifiers[Index].Modifier->ComputeBounds(), EChangeType::StateChange);
+	}
+
+	FNotificationInfo Info(FText::Format(LOCTEXT("RenormLayerDone", "Renormalized priorities for {0} modifiers."), LayerModifiers.Num()));
+	Info.ExpireDuration = 3.0f;
+	FSlateNotificationManager::Get().AddNotification(Info);
+}
+
+TSharedPtr<SWidget> SMegaMeshSettingsWidget::BuildContextMenu()
+{
+	using namespace Editor::DataStorage;
+
+	FMenuBuilder MenuBuilder(true, nullptr);
+
+	// Check if any selected row is a layer.
+	bool bHasSelectedLayer = false;
+	if (const ICoreProvider* DataStorage = GetDataStorage(); DataStorage && HierarchyViewer)
+	{
+		HierarchyViewer->ForEachSelectedRow([DataStorage, &bHasSelectedLayer](RowHandle SelectedRow)
+		{
+			if (DataStorage->HasColumns<FIsMegaMeshDefinitionLayerTag>(SelectedRow))
+			{
+				bHasSelectedLayer = true;
+			}
+		});
+	}
+
+	if (bHasSelectedLayer)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RenormalizeLayerPriorities", "Renormalize Priorities for This Layer"),
+			LOCTEXT("RenormalizeLayerPrioritiesTooltip", "Reassign evenly spaced priority values to all modifiers in the selected layer."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMegaMeshSettingsWidget::RenormalizeLayerPriorities),
+				FCanExecuteAction::CreateSP(this, &SMegaMeshSettingsWidget::CanRenormalizeSelectedModifierPriorities)
+			)
+		);
+	}
+	else
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RenormalizePriorities", "Renormalize Priorities"),
+			LOCTEXT("RenormalizePrioritiesTooltip", "Reassign evenly spaced priority values to the selected modifiers so that drag-drop reordering works correctly."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMegaMeshSettingsWidget::RenormalizeSelectedModifierPriorities),
+				FCanExecuteAction::CreateSP(this, &SMegaMeshSettingsWidget::CanRenormalizeSelectedModifierPriorities)
+			)
+		);
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
 } // namespace UE::MeshPartition
 #undef LOCTEXT_NAMESPACE
