@@ -113,9 +113,12 @@ struct FMaterialInputInfo
 				return (Property - MP_CustomizedUVs0) < Material->NumCustomizedUVs;
 			}
 
-			if (bShowAsSubstrate)
+			// Make/Break MaterialAttributes nodes (bIgnoreMaterialAttributes) are general-purpose and
+			// not bound to this material's root shading path, so they keep all attribute pins; the
+			// Substrate allowlist below applies to the root node only.
+			if (bShowAsSubstrate && !bIgnoreMaterialAttributes)
 			{
-				// The only properties visible when Substrate is enable and FrontMaterial pin is plugged.
+				// The only properties visible when Substrate is enabled and FrontMaterial pin is plugged.
 				return Property == MP_Opacity
 					|| Property == MP_OpacityMask
 					|| Property == MP_WorldPositionOffset
