@@ -2605,13 +2605,6 @@ namespace UnrealBuildTool
 		public bool bPrintToolChainTimingInfo { get; set; }
 
 		/// <summary>
-		/// Whether to parse timing data into a tracing file compatible with chrome://tracing.
-		/// </summary>
-		[CommandLine("-Tracing")]
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bParseTimingInfoForTracing { get; set; }
-
-		/// <summary>
 		/// Whether to expose all symbols as public by default on POSIX platforms
 		/// </summary>
 		[CommandLine("-PublicSymbolsByDefault")]

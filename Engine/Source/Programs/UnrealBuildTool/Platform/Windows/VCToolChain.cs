@@ -2119,7 +2119,7 @@ namespace UnrealBuildTool
 			}
 
 			// Generate the timing info
-			if (CompileEnvironment.bPrintTimingInfo || Target.WindowsPlatform.bCompilerTrace)
+			if (CompileEnvironment.bPrintTimingInfo)
 			{
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
@@ -2322,7 +2322,7 @@ namespace UnrealBuildTool
 					}
 
 					// Experimental: support for JSON output of timing data
-					if (Target.WindowsPlatform.Compiler.IsClang() && (Target.bPrintToolChainTimingInfo || Target.WindowsPlatform.bClangTimeTrace))
+					if (Target.WindowsPlatform.Compiler.IsClang() && Target.bPrintToolChainTimingInfo)
 					{
 						CompileAction.Arguments.Add("-ftime-trace");
 						CompileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(ObjectFile.Location.ChangeExtension(".json")));
@@ -2467,7 +2467,7 @@ namespace UnrealBuildTool
 					CompileAction.CompiledModuleInterfaceFile = IfcFile;
 				}
 
-				if ((Target.bPrintToolChainTimingInfo || Target.WindowsPlatform.bCompilerTrace) && Target.WindowsPlatform.Compiler.IsMSVC())
+				if (Target.bPrintToolChainTimingInfo && Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					CompileAction.ForceClFilter = true;
 					CompileAction.TimingFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{FileName}.timing"));
@@ -2544,15 +2544,11 @@ namespace UnrealBuildTool
 		{
 		}
 
-		private Action GenerateParseTimingInfoAction(FileItem SourceFile, FileItem TimingFile, IActionGraphBuilder Graph)
+		private static Action GenerateParseTimingInfoAction(FileItem SourceFile, FileItem TimingFile, IActionGraphBuilder Graph)
 		{
 			FileItem TimingJsonFile = FileItem.GetItemByPath(Path.ChangeExtension(TimingFile.AbsolutePath, ".cta"));
 
-			string ParseTimingArguments = $"-TimingFile=\"{TimingFile}\"";
-			if (Target.bParseTimingInfoForTracing)
-			{
-				ParseTimingArguments += " -Tracing";
-			}
+			string ParseTimingArguments = $"-TimingFile=\"{TimingFile}\" -Tracing";
 
 			Action ParseTimingInfoAction = Graph.CreateRecursiveAction<ParseMsvcTimingInfoMode>(ActionType.ParseTimingInfo, ParseTimingArguments);
 			ParseTimingInfoAction.StatusDescription = Path.GetFileName(TimingFile.AbsolutePath);
@@ -2574,7 +2570,7 @@ namespace UnrealBuildTool
 				MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(FileReference.Combine(ProfileData.First().Directory, "PGOProfileCompilerInfo.txt")));
 			}
 
-			if (Target.bPrintToolChainTimingInfo || Target.WindowsPlatform.bCompilerTrace)
+			if (Target.bPrintToolChainTimingInfo)
 			{
 				TargetMakefile Makefile = MakefileBuilder.Makefile;
 

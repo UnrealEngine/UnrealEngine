@@ -478,9 +478,6 @@ namespace UnrealBuildTool
 
 		public bool bBreakBuildOnLicenseViolation => Inner.bBreakBuildOnLicenseViolation;
 
-		[Obsolete("Deprecated in UE5.7 - No longer recommended")]
-		public bool? bUseFastPDBLinking => Inner.bUseFastPDBLinking;
-
 		public bool bCreateMapFile => Inner.bCreateMapFile;
 
 		public bool bAllowRuntimeSymbolFiles => Inner.bAllowRuntimeSymbolFiles;
@@ -514,8 +511,6 @@ namespace UnrealBuildTool
 		public bool bFlushBuildDirOnRemoteMac => Inner.bFlushBuildDirOnRemoteMac;
 
 		public bool bPrintToolChainTimingInfo => Inner.bPrintToolChainTimingInfo;
-
-		public bool bParseTimingInfoForTracing => Inner.bParseTimingInfoForTracing;
 
 		public bool bPublicSymbolsByDefault => Inner.bPublicSymbolsByDefault;
 

@@ -828,12 +828,14 @@ namespace UnrealBuildTool
 		/// See http://aras-p.info/blog/2019/01/16/time-trace-timeline-flame-chart-profiler-for-Clang/ for more info.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
+		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
 		public bool bClangTimeTrace = false;
 
 		/// <summary>
 		/// Outputs compile timing information so that it can be analyzed.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
+		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
 		public bool bCompilerTrace = false;
 
 		/// <summary>
@@ -1114,8 +1116,10 @@ namespace UnrealBuildTool
 
 		public int ReducedOptimizeHugeFunctionsThreshold => Inner.ReducedOptimizeHugeFunctionsThreshold;
 
+		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
 		public bool bClangTimeTrace => Inner.bClangTimeTrace;
 
+		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
 		public bool bCompilerTrace => Inner.bCompilerTrace;
 
 		[Obsolete("Deprecated in UE5.5 - Use bShowIncludes on TargetRules instead.")]

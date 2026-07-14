@@ -375,7 +375,7 @@ namespace UnrealBuildTool
 				Target.PGOProfileDataFiles.ForEach(x => MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(x)));
 			}
 
-			if (Target.bPrintToolChainTimingInfo && Target.bParseTimingInfoForTracing)
+			if (Target.bPrintToolChainTimingInfo)
 			{
 				TargetMakefile Makefile = MakefileBuilder.Makefile;
 				List<IExternalAction> CompileActions = [.. Makefile.Actions.Where(x => x.ActionType == ActionType.Compile && x.ProducedItems.Any(i => i.HasExtension(".json")))];

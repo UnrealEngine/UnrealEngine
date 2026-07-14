@@ -218,5 +218,11 @@ namespace UnrealBuildTool
 			get => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel;
 			set => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel = value;
 		}
+
+		/// <summary>
+		/// Whether to parse timing data into a tracing file compatible with chrome://tracing.
+		/// </summary>
+		[Obsolete("Deprecated in UE6.0 - behaviour is controlled by bPrintToolchainTimingInfo")]
+		public bool bParseTimingInfoForTracing { get; set; }
 	}
 }

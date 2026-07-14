@@ -70,6 +70,12 @@ namespace UnrealBuildTool
 
 		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel")]
 		public WarningLevel ModuleIncludeSubdirectoryWarningLevel => Inner.CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel;
+
+		[Obsolete("Deprecated in UE5.7 - No longer recommended")]
+		public bool? bUseFastPDBLinking => Inner.bUseFastPDBLinking;
+
+		[Obsolete("Deprecated in UE6.0 - behaviour is controlled by bPrintToolchainTimingInfo")]
+		public bool bParseTimingInfoForTracing => Inner.bParseTimingInfoForTracing;
 #pragma warning restore CS1591
 	}
 }

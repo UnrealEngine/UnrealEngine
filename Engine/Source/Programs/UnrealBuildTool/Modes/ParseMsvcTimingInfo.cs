@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Parses an MSVC timing info file generated from cl-filter to turn it into a form that can be used by other tooling.
+	/// Parses an MSVC timing info file generated from parsing output to turn it into a form that can be used by other tooling.
 	/// This is implemented as a separate mode to allow it to be done as part of the action graph.
 	/// </summary>
 	internal sealed class ParseMsvcTimingInfoMode : IToolMode<ParseMsvcTimingInfoMode>
@@ -20,17 +20,16 @@ namespace UnrealBuildTool
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference InputFile = Arguments.GetFileReference("-TimingFile=");
+			string[] AllLines = await FileReference.ReadAllLinesAsync(InputFile);
 
 			// If the tracing argument was passed, hand off to the logic to generate a JSON file compatible with 
 			// chrome://tracing
 			if (Arguments.HasOption("-Tracing"))
 			{
-				ParseTimingDataToTracingFiles(InputFile);
-				return 0;
+				ParseTimingDataToTracingFiles(InputFile, AllLines);
 			}
 
 			// Break the input file into the various sections for processing.
-			string[] AllLines = await FileReference.ReadAllLinesAsync(InputFile);
 			List<string> Includes = new List<string>();
 			List<string> Classes = new List<string>();
 			List<string> Functions = new List<string>();
@@ -203,9 +202,8 @@ namespace UnrealBuildTool
 
 		#region "Chrome Tracing Parsing"
 
-		private static void ParseTimingDataToTracingFiles(FileReference InputFile)
+		private static void ParseTimingDataToTracingFiles(FileReference InputFile, string[] Lines)
 		{
-			string[] Lines = FileReference.ReadAllLines(InputFile);
 			for (int LineIdx = 0; LineIdx < Lines.Length;)
 			{
 				string Line = Lines[LineIdx];
