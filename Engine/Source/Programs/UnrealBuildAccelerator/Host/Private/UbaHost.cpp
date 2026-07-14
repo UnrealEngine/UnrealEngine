@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UbaExports.h"
+#include "UbaHost.h"
 #include "UbaAWS.h"
 #include "UbaBinaryParser.h"
 #include "UbaCacheClient.h"
@@ -14,6 +14,24 @@
 #include "UbaScheduler.h"
 #include "UbaStorageServer.h"
 #include "UbaSessionServer.h"
+
+// Several exported entry points cast 2-arg ProcessHandle_ExitCallback* to the 3-arg
+// ProcessStartInfo::ExitedCallback*. The trailing ProcessExitedResponse& is ignored at
+// the call site for these callers, but Clang's -Wcast-function-type-mismatch (and MSVC
+// C4191 under /Wall) flags it. Wrap each cast with the macros below.
+#if defined(__clang__)
+	#define UBA_PUSH_DISABLE_CAST_FN_WARNING \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wcast-function-type-mismatch\"")
+	#define UBA_POP_DISABLE_CAST_FN_WARNING _Pragma("clang diagnostic pop")
+#elif defined(_MSC_VER)
+	#define UBA_PUSH_DISABLE_CAST_FN_WARNING \
+		__pragma(warning(push)) __pragma(warning(disable:4191))
+	#define UBA_POP_DISABLE_CAST_FN_WARNING __pragma(warning(pop))
+#else
+	#define UBA_PUSH_DISABLE_CAST_FN_WARNING
+	#define UBA_POP_DISABLE_CAST_FN_WARNING
+#endif
 
 namespace uba
 {
@@ -153,6 +171,10 @@ extern "C"
 
 		LoggerWithWriter logger(*writer, TC(""));
 		SetMemoryWorkingSet(logger, DefaultMemoryWorkingSet);
+
+		#if !PLATFORM_WINDOWS
+		SetupOrphanReaper();
+		#endif
 
 		return writer;
 	}
@@ -365,7 +387,7 @@ extern "C"
 		using namespace uba;
 		StorageServerCreateInfo info(server, rootDir, writer);
 		info.Apply(GetConfig());
-		if (zone && !zone)
+		if (zone && !*zone)
 			info.zone = zone;
 		info.casCapacityBytes = casCapacityBytes;
 		info.storeCompressed = storeCompressed;
@@ -547,7 +569,7 @@ extern "C"
 	}
 	bool SessionServer_RegisterNewDirectory(uba::SessionServer* server, const uba::tchar* directoryPath)
 	{
-		return server->RegisterNewDirectory(directoryPath);
+		return server->RegisterNewDirectory(directoryPath, true);
 	}
 	bool SessionServer_RegisterVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const uba::tchar* sourceFile, uba::u64 sourceOffset, uba::u64 sourceSize)
 	{
@@ -749,13 +771,17 @@ extern "C"
 		info->logFile = info->logFileStr.c_str();
 		info->priorityClass = priorityClass;
 		info->trackInputs = trackInputs;
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		info->exitedFunc = (ProcessStartInfo::ExitedCallback*)exit;
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		return info;
 	}
 
 	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 rootsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback2* exit)
 	{
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		auto info = ProcessStartInfo_Create(application, arguments, workingDir, description, priorityClass, 0, trackInputs, logFile, (ProcessHandle_ExitCallback*)exit);
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		info->rootsHandle = rootsHandle;
 		return info;
 	}
@@ -769,7 +795,9 @@ extern "C"
 
 	void ProcessStartInfo_SetExitedCallback(uba::ProcessStartInfo& info, ProcessHandle_ExitCallback* exitedFunc, void* exitedUserData)
 	{
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		info.exitedFunc = (uba::ProcessStartInfo::ExitedCallback*)exitedFunc;
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		info.userData = exitedUserData;
 	}
 	
@@ -828,6 +856,11 @@ extern "C"
 
 	uba::u32 Scheduler_EnqueueProcess4(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage)
 	{
+		return Scheduler_EnqueueProcess5(scheduler, info, weight, canDetour, canExecuteRemotely, canCrossArchitecture, canCrossPlatform, dependencies, dependencyCount, knownInputs, knownInputsBytes, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+	}
+
+	uba::u32 Scheduler_EnqueueProcess5(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage)
+	{
 		uba::EnqueueProcessInfo epi(info);
 		epi.weight = weight;
 		epi.dependencies = dependencies;
@@ -880,6 +913,11 @@ extern "C"
 		scheduler->SetProcessFinishedCallback([](const uba::ProcessHandle&)
 			{
 			});
+	}
+
+	void Scheduler_SetPredictedMemoryCallback(uba::Scheduler* scheduler, ProcessHandle_PredictedMemoryCallback* predictedMemory)
+	{
+		scheduler->SetPredictedMemoryCallback(predictedMemory);
 	}
 
 	float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler)
@@ -1279,7 +1317,9 @@ extern "C"
 		info.workingDir = workDir;
 		info.description = desc;
 		info.userData = userData;
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		info.exitedFunc = (uba::ProcessStartInfo::ExitedCallback*)exit;
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		return Scheduler_EnqueueProcess(scheduler, info, 1.0f, nullptr, 0, 0);
 	}
 

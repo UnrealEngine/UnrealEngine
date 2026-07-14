@@ -3,6 +3,9 @@
 #pragma once
 
 #include "UbaBase.h"
+#if PLATFORM_WINDOWS
+#include "UbaPlatform.h" // HANDLE / uintptr_t for AsHANDLE
+#endif
 
 namespace uba
 {
