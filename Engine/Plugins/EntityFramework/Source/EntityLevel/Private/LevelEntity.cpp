@@ -886,13 +886,47 @@ void ALevelEntity::SyncEntityProxies()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALevelEntity::SyncEntityProxies);
 
+	// Prevent any synching during re-instantiation as the state is not good and half updated.
+	if (GIsReinstancing)
+	{
+		return;
+	}
+
 	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{
-		// Prevent any synching during re-instantiation as the state is not good and half updated
-		if (!GIsReinstancing)
+		SyncEntityProxiesInternal();
+	}
+	else
+	{
+		// No proxy actors to sync, but OwnedObjects must still mirror the entity hierarchy.
+		RefreshOwnedObjects();
+	}
+}
+
+void ALevelEntity::RefreshOwnedObjects()
+{
+	if (!UE::SceneGraphUtil::IsAuthoringEntityData(GetLevelEntity()))
+	{
+		return;
+	}
+
+	OwnedObjects.Reset();
+	OwnedObjects.Add(GetLevelEntity());
+
+	// GetEntities only returns the root entities this entity level handles;
+	// walk all descendants to gather the complete set of owned entities and their components.
+	for (verse::entity* RootEntity : GetEntities())
+	{
+		FForEachEntityHelper::ForEachEntityAndDescendants(RootEntity, [this](TNotNull<verse::entity*> Entity)
 		{
-			SyncEntityProxiesInternal();
-		}
+			OwnedObjects.Add(Entity);
+			FForEachEntityComponentHelper::ForEachComponent(Entity, [this](TNotNull<verse::component*> Component)
+			{
+				OwnedObjects.Add(Component);
+				return true;
+			});
+			return true;
+		}, /*bIncludeStartingEntity*/ true);
 	}
 }
 
@@ -909,30 +943,15 @@ void ALevelEntity::SyncEntityProxiesInternal()
 	}
 	TGuardValue<bool> ScopeGuard(bSynchingProxies, true);
 
-	OwnedObjects.Reset();
-	OwnedObjects.Add(GetLevelEntity());
-
 	// Even if we do not create proxy actors, we still need to populate the OwnedObjects list
 	if (GPreventTemporaryActorCreation)
 	{
-		// GetEntities only return the root entities this entity level handles,
-		// We still need to loop through all descendants to retrieve the hole list of owned objects
-		for (verse::entity* RootEntity : GetEntities())
-		{
-			FForEachEntityHelper::ForEachEntityAndDescendants(RootEntity, [this](TNotNull<verse::entity*> Entity)
-			{
-				OwnedObjects.Add(Entity);
-				FForEachEntityComponentHelper::ForEachComponent(Entity, [this](TNotNull<verse::component*> Component)
-				{
-					OwnedObjects.Add(Component);
-					return true;
-				});
-				return true;
-			}, true);
-		}
-
+		RefreshOwnedObjects();
 		return;
 	}
+
+	OwnedObjects.Reset();
+	OwnedObjects.Add(GetLevelEntity());
 
 	UWorld* World = GetWorld();
 	checkf(World, TEXT("Expecting the world to be valid at this point"));
@@ -1471,17 +1490,22 @@ void ALevelEntity::BeforeUndoRedo(const FTransactionContext& TransactionContext)
 
 void ALevelEntity::AfterUndoRedo(const FTransactionContext& TransactionContext, const bool bSucceeded)
 {
+	if (!GetLevelEntity()->GetWorld())
+	{
+		// This can happen if this LevelEntity is from a PrefabEditor that was closed and then undo/redo-ed.
+		// In that case we don't want to sync, since we are practically garbage.
+		return;
+	}
+
 	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{
-		if (!GetLevelEntity()->GetWorld())
-		{
-			// This can happen if this LevelEntity is from a PrefabEditor that was closed and then undo/redo-ed.
-			// In that case we don't want to sync, since we are practically garbage.
-			return;
-		}
-		
 		bSynchingProxies = false;
 		SyncEntityProxies();
+	}
+	else
+	{
+		// No proxies to resync, but keep the OwnedObjects snapshot consistent with the restored hierarchy.
+		RefreshOwnedObjects();
 	}
 }
 

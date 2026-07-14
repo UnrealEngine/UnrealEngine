@@ -272,6 +272,7 @@ protected:
 	UE_API void AddEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy);
 	UE_API void DestroyEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy, bool bKeepProxy, bool bForce = false);
 	UE_API void SyncEntityProxiesInternal();
+	UE_API void RefreshOwnedObjects();
 	UE_API void DestroyProxyActor(AEntityProxyActor* InProxyActor) const;
 
 public:
