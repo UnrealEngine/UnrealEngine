@@ -136,6 +136,55 @@ static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 
 namespace UE::Sequencer
 {
+	namespace Private
+	{
+		struct FCreateBindingParentOverrideKey
+		{
+			const ISequencer* Sequencer = nullptr;
+			const UObject* Object = nullptr;
+
+			FCreateBindingParentOverrideKey(const ISequencer& InSequencer, const UObject& InObject)
+				: Sequencer(&InSequencer)
+				, Object(&InObject)
+			{}
+
+			friend bool operator==(const FCreateBindingParentOverrideKey& InA, const FCreateBindingParentOverrideKey& InB)
+			{
+				return InA.Sequencer == InB.Sequencer && InA.Object == InB.Object;
+			}
+
+			friend uint32 GetTypeHash(const FCreateBindingParentOverrideKey& InKey)
+			{
+				return HashCombine(GetTypeHash(InKey.Sequencer), GetTypeHash(InKey.Object));
+			}
+		};
+
+		static TMap<FCreateBindingParentOverrideKey, FGuid>& GetCreateBindingParentOverrides()
+		{
+			static TMap<FCreateBindingParentOverrideKey, FGuid> ParentOverrides;
+			return ParentOverrides;
+		}
+
+		SEQUENCER_API void SetCreateBindingParentOverride(const ISequencer& InSequencer, const UObject& InObject, const FGuid& InParentBinding)
+		{
+			if (InParentBinding.IsValid())
+			{
+				GetCreateBindingParentOverrides().Add(FCreateBindingParentOverrideKey(InSequencer, InObject), InParentBinding);
+			}
+		}
+
+		FGuid TakeCreateBindingParentOverride(const ISequencer& InSequencer, const UObject& InObject)
+		{
+			const FCreateBindingParentOverrideKey Key(InSequencer, InObject);
+			FGuid OutParentBinding;
+			if (FGuid* ParentBinding = GetCreateBindingParentOverrides().Find(Key))
+			{
+				OutParentBinding = *ParentBinding;
+				GetCreateBindingParentOverrides().Remove(Key);
+			}
+			return OutParentBinding;
+		}
+	}
 
 	bool IteratePathToObject(UObject* CurrentObject, TFunctionRef<void(UObject*, const IObjectSchema&)> InCallback)
 	{
@@ -3365,6 +3414,8 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 	using namespace UE::Sequencer;
 
 	UMovieScene* OwnerMovieScene = OwnerSequence->GetMovieScene();
+	const FGuid ParentBindingOverride = (Sequencer && InObject)
+		? Private::TakeCreateBindingParentOverride(*Sequencer, *InObject) : FGuid();
 
 	ISequencerModule& Module = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	bool bSpawnable = InParams.bSpawnable && OwnerSequence->AllowsSpawnableObjects();
@@ -3493,14 +3544,33 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 	UObject* Context = Sequencer ? Sequencer->GetPlaybackContext() : nullptr;
 
 	FGuid ParentID;
+	int32 StartObjectIndex = 0;
+	bool bUsingParentBinding = false;
 
-	for (int32 Index = 0; Index < ObjectsToPossess.Num(); ++Index)
+	if (ParentBindingOverride.IsValid() && ObjectsToPossess.Num() > 0)
+	{
+		const bool bParentBindingExists = OwnerMovieScene->FindPossessable(ParentBindingOverride) != nullptr
+			|| OwnerMovieScene->FindSpawnable(ParentBindingOverride) != nullptr;
+		if (bParentBindingExists)
+		{
+			ParentID = ParentBindingOverride;
+			StartObjectIndex = ObjectsToPossess.Num() - 1;
+			bUsingParentBinding = true;
+
+			if (bParentContextsAreSignificant && StartObjectIndex > 0)
+			{
+				Context = ObjectsToPossess[StartObjectIndex - 1].Key;
+			}
+		}
+	}
+
+	for (int32 Index = StartObjectIndex; Index < ObjectsToPossess.Num(); ++Index)
 	{
 		UObject*             CurrentObject = ObjectsToPossess[Index].Key;
 		const IObjectSchema* Schema        = ObjectsToPossess[Index].Value;
 
 		// If we're not purposefully replacing a binding, then check to see if we already have one, and use that
-		if (Sequencer && !InParams.ReplacementGuid.IsValid() && CurrentObject)
+		if (Sequencer && !bUsingParentBinding && !InParams.ReplacementGuid.IsValid() && CurrentObject)
 		{
 			FGuid    ObjectGuid = Sequencer->FindCachedObjectId(*CurrentObject, Sequencer->GetFocusedTemplateID());
 
