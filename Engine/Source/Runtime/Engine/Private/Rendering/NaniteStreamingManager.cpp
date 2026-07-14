@@ -1995,6 +1995,16 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 				FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
 				if (RootPageInfo.RuntimeResourceID != INDEX_NONE && RootPageInfo.FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
 				{
+					if (RootPageInfo.bClasInstalled)
+					{
+						const uint32 LocalPageIndex = RootPageIndex - RootPageInfo.Resources->RootPageIndex;
+						ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, LocalPageIndex, RootPageInfo.VirtualPageRangeStart, true, true, false, true);
+
+						RootPageInfo.bClasInstalled = false;
+					}
+
+					RootPageInfo.bClasResident = false;
+
 					ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true, false);
 
 					FPageInfo PageInfo;
@@ -2009,11 +2019,8 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 
 					PageInfo.GPUPageIndex = MaxStreamingPages + RootPageIndex; // New GPUPageIndex
 					InstalledPages.Add(PageInfo);
-
-					RootPageInfo.bClasResident = false;
-					RootPageInfo.bClasInstalled = false;
-                    
-                    ModifiedRayTracingResources.Add(RootPageInfo.RuntimeResourceID);
+					
+					ModifiedRayTracingResources.Add(RootPageInfo.RuntimeResourceID);
 				}
 			}
 
@@ -2031,6 +2038,8 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 
 			ClusterScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer));
 			HierarchyScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer)));
+
+			PagesPendingClasInstallation.Reset();
 		}
 		
 		const uint32 RootPagesDataSize = NumRootPages * NANITE_ROOT_PAGE_GPU_SIZE;
