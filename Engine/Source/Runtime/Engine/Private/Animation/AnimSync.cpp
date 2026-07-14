@@ -277,12 +277,13 @@ void FAnimSync::TickAssetPlayerInstances(FAnimInstanceProxy& InProxy, float InDe
 				// Ensure group leader's markers are valid, otherwise invalidate marker-based syncing for followers.
 				if (TickContext.CanUseMarkerPosition())
 				{
-					const FMarkerSyncAnimPosition& MarkerStart = TickContext.MarkerTickContext.GetMarkerSyncStartPosition();
+#if DO_CHECK
 					FName SyncGroupName = SyncGroupPair.Key;
 					FAnimTickRecord& GroupLeader = SyncGroup.ActivePlayers[SyncGroup.GroupLeaderIndex];
 					FString LeaderAnimName = GroupLeader.SourceAsset->GetName();
-
+#endif
 					//  Updated logic in search for cause of UE-54705
+					const FMarkerSyncAnimPosition& MarkerStart = TickContext.MarkerTickContext.GetMarkerSyncStartPosition();
 					const bool bStartMarkerValid = (MarkerStart.PreviousMarkerName == NAME_None) || SyncGroup.ValidMarkers.Contains(MarkerStart.PreviousMarkerName);
 					const bool bEndMarkerValid = (MarkerStart.NextMarkerName == NAME_None) || SyncGroup.ValidMarkers.Contains(MarkerStart.NextMarkerName);
 
