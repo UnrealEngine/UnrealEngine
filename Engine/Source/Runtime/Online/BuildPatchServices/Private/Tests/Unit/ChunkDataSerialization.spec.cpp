@@ -210,6 +210,8 @@ void FChunkDataSerializationSpec::Define()
 			});
 		});
 
+
+#if BPS_WITH_OPENSSL
 		Describe("with encrypted chunk", [this]()
 		{
 			It("should decrypt and verify hash", [this]()
@@ -244,6 +246,7 @@ void FChunkDataSerializationSpec::Define()
 				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
 		});
+#endif
 
 		Describe("with sub-chunk (undersized) destination buffer", [this]()
 		{
@@ -284,6 +287,8 @@ void FChunkDataSerializationSpec::Define()
 				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
 
+
+#if BPS_WITH_OPENSSL
 			It("encrypted only: should populate destination with the first SubChunkSize bytes", [this, SubChunkSize]()
 			{
 				const TArray<uint8> SavedChunk = SaveChunkUncompressed(EncryptedSerializer.Get());
@@ -314,6 +319,7 @@ void FChunkDataSerializationSpec::Define()
 				TEST_TRUE(bDecompressResult);
 				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
+#endif
 		});
 
 		Describe("with corrupt data", [this]()
@@ -339,6 +345,7 @@ void FChunkDataSerializationSpec::Define()
 			});
 		});
 
+#if BPS_WITH_OPENSSL
 		Describe("with missing encryption key", [this]()
 		{
 			It("should fail decryption gracefully", [this]()
@@ -361,6 +368,7 @@ void FChunkDataSerializationSpec::Define()
 				TEST_FALSE(bDecompressResult); // Decryption should fail - no key
 			});
 		});
+#endif
 
 		Describe("with truncated archive", [this]()
 		{
@@ -433,6 +441,8 @@ void FChunkDataSerializationSpec::Define()
 			TEST_NULL(Loaded.Get());
 		});
 
+#if BPS_WITH_OPENSSL
+
 		It("should return MissingSecretKey with encrypted data when key is unavailable", [this]()
 		{
 			// Save a compressed+encrypted chunk (typical production scenario).
@@ -458,6 +468,7 @@ void FChunkDataSerializationSpec::Define()
 			TEST_TRUE(Header->DataSizeCompressed > 0u);
 			Loaded->ReleaseDataLock();
 		});
+#endif
 	});
 
 	Describe("LoadFromArchive", [this]()
