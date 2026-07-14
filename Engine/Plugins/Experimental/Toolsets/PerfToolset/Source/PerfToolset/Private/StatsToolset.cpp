@@ -5,7 +5,9 @@
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#if WITH_EDITOR
 #include "Editor.h"
+#endif
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
@@ -221,10 +223,12 @@ namespace
 		// ticks later). Both delegates are torn down in the destructor.
 		void OnEndFrame()
 		{
+#if WITH_EDITOR
 			if (GEditor)
 			{
 				GEditor->RedrawLevelEditingViewports(/*bInvalidateHitProxies=*/false);
 			}
+#endif
 
 			if (NewFrameHandle.IsValid())
 			{
