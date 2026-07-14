@@ -88,6 +88,7 @@ input[type=checkbox] { accent-color: var(--sent); }
   <div class="tile" title="System-wide cpu usage. Combine with RPC stalls: stalls + high cpu = cpu bound"><div class="label">CPU</div><div class="value" id="cpu">&mdash;</div><div class="sub" id="cpucores"></div></div>
   <div class="tile" title="Cpu time spent idle waiting for I/O (iowait, linux only). Combine with RPC stalls: stalls + high iowait = disk bound"><div class="label">I/O wait</div><div class="value" id="iowait">&mdash;</div><div class="sub">of total cpu time</div></div>
   <div class="tile" title="Free disk space on the volume holding the cache root directory"><div class="label">Disk free</div><div class="value" id="diskfree">&mdash;</div><div class="sub" id="diskdir"></div></div>
+  <div class="tile" id="nictile" style="display:none" title="AWS ENA hypervisor throttling (ethtool allowance-exceeded counters). pps = packet rate cap; this is what limits throughput when not using jumbo frames. bw in/out = bandwidth cap. Value is drops/s right now; sub shows totals since boot"><div class="label">NIC throttling</div><div class="value" id="nicthrottle">&mdash;</div><div class="sub" id="nicdetail"></div></div>
 </div>
 
 <h2>Throughput</h2>
@@ -108,7 +109,9 @@ input[type=checkbox] { accent-color: var(--sent); }
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
     <th class="num sort" data-key="id" title="Client id, unique per connect">Id</th><th class="sort" data-key="hint" title="Name/description the client sent when connecting">Hint</th><th class="num sort" data-key="version" title="Cache network protocol version of the client">Ver</th><th class="sort" data-key="readonly" title="readonly clients can fetch but not store">Mode</th><th class="num sort" data-key="connectedMs" title="How long the client has been connected (or was connected, for disconnected clients)">Session</th><th class="num sort" data-key="disconnectedMs" title="How long ago the client disconnected">Disconnected</th><th class="num sort" data-key="tcpConnections" title="Tcp connections the client holds right now (peak count for disconnected clients)">Connections</th>
-    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th class="sort" data-key="message" title="Why the server dropped the client. Empty when the client disconnected normally">Message</th><th></th>
+    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th>
+    <th class="num sort" data-key="rttUs" title="Smoothed round trip time to the client (worst connection)">RTT</th><th class="num sort" data-key="mss" title="Tcp max segment size. ~1448 on a normal path, ~8949 when jumbo frames are active end-to-end">MSS</th><th class="num sort" data-key="wndLimPct" title="Share of send time stalled on the client's receive window (tcpi_rwnd_limited / busy). High values mean throughput is window-limited, not bandwidth-limited">Wnd stall</th><th class="num sort" data-key="bufLimPct" title="Share of send time stalled on the local send buffer (tcpi_sndbuf_limited / busy). High values mean send buffer too small. On windows servers this also includes time the application had nothing to send, so ~100% on an idle client is normal there">Buf stall</th><th class="sort" data-key="timestamps" title="Tcp timestamps (PAWS). Required for safe high throughput; without them the 32-bit sequence space limits transfer rate">TS</th><th class="num sort" data-key="retrans" title="Retransmitted segments, summed over the client's connections">Retrans</th>
+    <th class="sort" data-key="message" title="Why the server dropped the client. Empty when the client disconnected normally">Message</th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -225,7 +228,7 @@ function render(s) {
     $('cascount').textContent = '';
   }
 
-  let sentRate = 0, recvRate = 0, rpcRate = 0, stallRate = 0, cpuPct = -1, ioPct = -1;
+  let sentRate = 0, recvRate = 0, rpcRate = 0, stallRate = 0, cpuPct = -1, ioPct = -1, nicRates = null;
   if (prev) {
     const dt = (s.serverTimeMs - prev.serverTimeMs) / 1000;
     if (dt > 0) {
@@ -233,6 +236,13 @@ function render(s) {
       recvRate = Math.max(0, (s.totalRecvBytes - prev.totalRecvBytes) / dt);
       rpcRate = Math.max(0, (s.rpcCount - prev.rpcCount) / dt);
       stallRate = Math.max(0, ((s.workerStalls || 0) - (prev.workerStalls || 0)) / dt);
+      if (s.nicThrottles && prev.nicThrottles) {
+        nicRates = {};
+        for (const c of s.nicThrottles) {
+          const p = prev.nicThrottles.find(x => x['if'] === c['if'] && x.name === c.name);
+          if (p) nicRates[c.name] = (nicRates[c.name] || 0) + Math.max(0, (c.value - p.value) / dt);
+        }
+      }
     }
     const dTotal = (s.cpuTotal || 0) - (prev.cpuTotal || 0);
     if (dTotal > 0) {
@@ -258,6 +268,21 @@ function render(s) {
   if (s.cpuCount) $('cpucores').textContent = s.cpuCount + ' cores';
   $('iowait').textContent = s.cpuIoWait === undefined ? 'n/a' : (ioPct >= 0 ? Math.round(ioPct) + '%' : '—');
   $('iowait').style.color = ioPct > 20 ? 'var(--critical)' : (ioPct > 10 ? 'var(--warning)' : '');
+  if (s.nicThrottles) {
+    $('nictile').style.display = '';
+    const totals = {};
+    for (const c of s.nicThrottles)
+      totals[c.name] = (totals[c.name] || 0) + c.value;
+    const worstNow = nicRates ? Math.max(0, ...Object.values(nicRates)) : 0;
+    $('nicthrottle').textContent = nicRates ? (worstNow ? fmtCount(Math.round(worstNow)) + ' drops/s' : 'none') : '—';
+    $('nicthrottle').style.color = worstNow ? 'var(--critical)' : '';
+    const short = n => n.replace('_allowance_exceeded', '');
+    const parts = [];
+    for (const k of Object.keys(totals))
+      if (totals[k] || (nicRates && nicRates[k]))
+        parts.push(short(k) + ' ' + (nicRates && nicRates[k] ? fmtCount(Math.round(nicRates[k])) + '/s, ' : '') + fmtCount(totals[k]) + ' total');
+    $('nicdetail').textContent = parts.length ? parts.join(' · ') : 'no drops since boot';
+  }
   drawChart();
   drawHitChart();
 }
@@ -315,8 +340,11 @@ function updateBucketsBulk() {
 
 function renderClients(clients) {
   lastClients = clients;
-  for (const c of clients)
+  for (const c of clients) {
     c.hitRate = c.fetchCount ? c.hitCount / c.fetchCount : -1;
+    c.wndLimPct = c.busyUs ? c.rwndLimitedUs / c.busyUs : -1;
+    c.bufLimPct = c.busyUs ? c.sndbufLimitedUs / c.busyUs : -1;
+  }
   for (const key of [...selClients])
     if (!clients.some(c => c.id === key))
       selClients.delete(key);
@@ -352,6 +380,12 @@ function renderClients(clients) {
       ['num', fmtCount(c.fetchCount)], ['num', fmtCount(c.hitCount)],
       ['num', c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—'],
       ['num', fmtCount(c.storeCount)], ['num', fmtBytes(c.sentBytes)], ['num', fmtBytes(c.recvBytes)],
+      ['num', c.rttUs === undefined ? '—' : (c.rttUs / 1000).toFixed(1) + ' ms'],
+      ['num', c.mss === undefined ? '—' : c.mss],
+      ['num', c.wndLimPct < 0 ? '—' : Math.round(100 * c.wndLimPct) + '%'],
+      ['num', c.bufLimPct < 0 ? '—' : Math.round(100 * c.bufLimPct) + '%'],
+      ['', c.timestamps === undefined ? '—' : (c.timestamps ? 'on' : 'OFF')],
+      ['num', c.retrans === undefined ? '—' : fmtCount(c.retrans)],
       ['', c.message || '']
     ]);
     if (c.active)

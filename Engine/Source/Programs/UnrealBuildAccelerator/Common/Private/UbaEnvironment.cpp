@@ -21,6 +21,11 @@
 #include <sys/statvfs.h>
 #include <dirent.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <linux/ethtool.h>
+#include <linux/sockios.h>
+#include <net/if.h>
 #ifndef __NR_pidfd_open
 #define __NR_pidfd_open 434
 #endif
@@ -300,6 +305,73 @@ namespace uba
 			return u64(vfsStat.f_bsize) * vfsStat.f_bavail;
 #endif
 		return 0;
+	}
+
+	u32 GetNicThrottleCounters(NicThrottleCounter* out, u32 capacity)
+	{
+#if PLATFORM_LINUX
+		u32 count = 0;
+		int fd = socket(AF_INET, SOCK_DGRAM, 0);
+		if (fd == -1)
+			return 0;
+		auto fdGuard = MakeGuard([&]() { close(fd); });
+		DIR* dir = opendir("/sys/class/net");
+		if (!dir)
+			return 0;
+		auto dirGuard = MakeGuard([&]() { closedir(dir); });
+		while (dirent* entry = readdir(dir))
+		{
+			if (count == capacity)
+				break;
+			const char* ifname = entry->d_name;
+			if (*ifname == '.' || strcmp(ifname, "lo") == 0)
+				continue;
+
+			ifreq ifr = {};
+			strncpy(ifr.ifr_name, ifname, IFNAMSIZ - 1);
+			ethtool_drvinfo drvinfo = {};
+			drvinfo.cmd = ETHTOOL_GDRVINFO;
+			ifr.ifr_data = (char*)&drvinfo;
+			if (ioctl(fd, SIOCETHTOOL, &ifr) != 0 || !drvinfo.n_stats || drvinfo.n_stats > 4096)
+				continue;
+			u32 statCount = drvinfo.n_stats;
+
+			Vector<u8> stringsMem(sizeof(ethtool_gstrings) + statCount * ETH_GSTRING_LEN);
+			auto& strings = *(ethtool_gstrings*)stringsMem.data();
+			strings.cmd = ETHTOOL_GSTRINGS;
+			strings.string_set = ETH_SS_STATS;
+			strings.len = statCount;
+			ifr.ifr_data = (char*)&strings;
+			if (ioctl(fd, SIOCETHTOOL, &ifr) != 0)
+				continue;
+
+			Vector<u8> statsMem(sizeof(ethtool_stats) + statCount * sizeof(u64));
+			auto& stats = *(ethtool_stats*)statsMem.data();
+			stats.cmd = ETHTOOL_GSTATS;
+			stats.n_stats = statCount;
+			ifr.ifr_data = (char*)&stats;
+			if (ioctl(fd, SIOCETHTOOL, &ifr) != 0)
+				continue;
+
+			for (u32 i = 0; i != statCount && count != capacity; ++i)
+			{
+				char statName[ETH_GSTRING_LEN + 1] = { 0 };
+				memcpy(statName, strings.data + i * ETH_GSTRING_LEN, ETH_GSTRING_LEN);
+				if (!strstr(statName, "allowance_exceeded")) // Throttle counters (aws ena). Extend the match list when other nic drivers grow equivalents
+					continue;
+				NicThrottleCounter& counter = out[count++];
+				strncpy(counter.interfaceName, ifname, sizeof(counter.interfaceName) - 1);
+				counter.interfaceName[sizeof(counter.interfaceName) - 1] = 0;
+				strncpy(counter.name, statName, sizeof(counter.name) - 1);
+				counter.name[sizeof(counter.name) - 1] = 0;
+				counter.value = ((u64*)stats.data)[i];
+			}
+		}
+		return count;
+#else
+		(void)out; (void)capacity;
+		return 0;
+#endif
 	}
 
 	void GetMachineId(StringBufferBase& out)

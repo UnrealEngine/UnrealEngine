@@ -31,6 +31,14 @@ namespace uba
 	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime, u64* outIoWait = nullptr); // outIoWait set to ~0 on platforms without iowait accounting (everything but linux)
 	u64 GetDiskFreeBytes(const tchar* dir);
 
+	struct NicThrottleCounter // A nic driver stat indicating the hypervisor/network is throttling traffic (packets queued/dropped)
+	{
+		char interfaceName[16];
+		char name[32]; // e.g. pps_allowance_exceeded - packet rate cap, the one jumbo frames help against (fewer packets per byte)
+		u64 value;
+	};
+	u32 GetNicThrottleCounters(NicThrottleCounter* out, u32 capacity); // Scans ethtool stats on all nics for throttle counters (*allowance_exceeded*). Linux only; aws ena exposes these, gcp/azure drivers currently have no equivalent
+
 	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
 	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);
 

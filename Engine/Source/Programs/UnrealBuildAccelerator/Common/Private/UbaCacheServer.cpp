@@ -1938,6 +1938,18 @@ namespace uba
 				AppendJson(out, ",\"cpuIoWait\":%llu", (unsigned long long)cpuIoWait);
 		}
 
+		NicThrottleCounter throttleCounters[32];
+		if (u32 throttleCount = GetNicThrottleCounters(throttleCounters, 32))
+		{
+			AppendJson(out, ",\"nicThrottles\":[");
+			for (u32 i = 0; i != throttleCount; ++i)
+			{
+				auto& c = throttleCounters[i];
+				AppendJson(out, "%s{\"if\":\"%s\",\"name\":\"%s\",\"value\":%llu}", i ? "," : "", c.interfaceName, c.name, (unsigned long long)c.value);
+			}
+			AppendJson(out, "]");
+		}
+
 		if (!isRunningMaintenance) // maintenance holds storage/bucket locks for long times; skip details
 		{
 			SCOPED_READ_LOCK(m_storage.m_casLookupLock, lookupLock);
@@ -1984,7 +1996,7 @@ namespace uba
 		{
 			auto& connection = kv.second;
 			NetworkServer::ClientStats clientStats;
-			m_server.GetClientStats(clientStats, kv.first);
+			m_server.GetClientStats(clientStats, kv.first, true);
 
 			char hintUtf8[512];
 			StringBuffer<256> hintBuf;
@@ -2002,6 +2014,11 @@ namespace uba
 				if (!reasonBuf.Parse(reasonUtf8, sizeof(reasonUtf8)))
 					reasonUtf8[0] = 0;
 			}
+
+			auto& ti = clientStats.tcpInfo;
+			if (ti.valid)
+				AppendJson(out, ",\"rttUs\":%u,\"mss\":%u,\"cwndBytes\":%llu,\"sndWndBytes\":%llu,\"busyUs\":%llu,\"rwndLimitedUs\":%llu,\"sndbufLimitedUs\":%llu,\"retrans\":%llu,\"timestamps\":%s",
+					ti.rttUs, ti.mss, (unsigned long long)ti.cwndBytes, (unsigned long long)ti.sndWndBytes, (unsigned long long)ti.busyTimeUs, (unsigned long long)ti.rwndLimitedUs, (unsigned long long)ti.sndbufLimitedUs, (unsigned long long)ti.totalRetrans, ti.timestampsEnabled ? "true" : "false");
 
 			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)clientStats.send, (unsigned long long)clientStats.recv, clientStats.connectionCount, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
