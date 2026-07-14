@@ -5,9 +5,9 @@
 #include "UbaCrypto.h"
 #include "UbaEvent.h"
 #include "UbaTimer.h"
-#include "UbaNetwork.h"
 #include "UbaNetworkBackend.h"
 #include "UbaLogger.h"
+#include "UbaTcpSocketInfo.h"
 #include "UbaThread.h"
 #include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
@@ -109,6 +109,7 @@ namespace uba
 			u32 connectionCount = 0;
 			u32 peakConnectionCount = 0;
 			const tchar* disconnectReason = nullptr; // static string; root cause if server dropped the client
+			TcpSocketInfo tcpInfo; // aggregated over the client's connections (stall times/retrans summed, rtt/windows worst-case)
 		};
 
 		MutableLogger& GetLogger();
@@ -118,7 +119,7 @@ namespace uba
 		u32 GetClientCount();
 		u32 GetActiveClientCount();
 		u32 GetConnectionCount();
-		void GetClientStats(ClientStats& out, u32 clientId);
+		void GetClientStats(ClientStats& out, u32 clientId, bool includeTcpInfo = false); // includeTcpInfo does one getsockopt per connection the client holds
 		bool IsConnectedSlow(u32 clientId);
 		void DisconnectClient(u32 clientId, const tchar* reason = TC("Disconnected by server"));
 		void SetClientDisconnectReason(u32 clientId, const tchar* reason); // literals only; first set wins

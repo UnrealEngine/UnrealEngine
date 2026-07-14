@@ -16,6 +16,7 @@ namespace uba
 {
 	class Logger;
 	class StringBufferBase;
+	struct TcpSocketInfo;
 
 	void TraverseNetworkAddresses(Logger& logger, const Function<bool(const StringBufferBase& addr)>& func);
 	bool TraverseRemoteAddresses(Logger& logger, const tchar* addr, u16 port, const Function<bool(const sockaddr& remoteSockaddr)>& func);
@@ -88,6 +89,9 @@ namespace uba
 
 		// Append readable name of remote address (ip:port for tcp) to out
 		virtual void AppendRemoteAddr(StringBufferBase& out, const sockaddr& remoteSocketAddr) {}
+
+		// Kernel-level transport info for a connection. Returns false when backend/platform has no info
+		virtual bool GetTcpSocketInfo(void* connection, TcpSocketInfo& out) { return false; }
 	};
 
 	struct NetworkBackend::SendContext

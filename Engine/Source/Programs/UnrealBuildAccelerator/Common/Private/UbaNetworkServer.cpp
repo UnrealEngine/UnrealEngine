@@ -1248,7 +1248,7 @@ namespace uba
 		return count;
 	}
 
-	void NetworkServer::GetClientStats(ClientStats& out, u32 clientId)
+	void NetworkServer::GetClientStats(ClientStats& out, u32 clientId, bool includeTcpInfo)
 	{
 		SCOPED_READ_LOCK(m_clientsLock, lock);
 		auto findIt = m_clients.find(clientId);
@@ -1260,6 +1260,30 @@ namespace uba
 		out.connectionCount += c.connectionCount;
 		out.peakConnectionCount += c.peakConnectionCount;
 		out.disconnectReason = c.disconnectReason;
+		if (!includeTcpInfo)
+			return;
+		lock.Leave();
+
+		TcpSocketInfo& agg = out.tcpInfo;
+		SCOPED_READ_LOCK(m_connectionsLock, lock2);
+		for (auto& con : m_connections)
+		{
+			if (con.m_client != &c || con.m_disconnectCalled)
+				continue;
+			TcpSocketInfo info;
+			if (!con.m_backend.GetTcpSocketInfo(con.m_backendConnection, info))
+				continue;
+			agg.rttUs = Max(agg.rttUs, info.rttUs);
+			agg.mss = agg.valid ? Min(agg.mss, info.mss) : info.mss;
+			agg.cwndBytes = Max(agg.cwndBytes, info.cwndBytes);
+			agg.sndWndBytes = Max(agg.sndWndBytes, info.sndWndBytes);
+			agg.busyTimeUs += info.busyTimeUs;
+			agg.rwndLimitedUs += info.rwndLimitedUs;
+			agg.sndbufLimitedUs += info.sndbufLimitedUs;
+			agg.totalRetrans += info.totalRetrans;
+			agg.timestampsEnabled = agg.valid ? (agg.timestampsEnabled && info.timestampsEnabled) : info.timestampsEnabled;
+			agg.valid = true;
+		}
 	}
 
 	bool NetworkServer::IsConnectedSlow(u32 clientId)

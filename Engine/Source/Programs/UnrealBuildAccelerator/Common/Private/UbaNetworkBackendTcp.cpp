@@ -42,6 +42,7 @@
 #endif
 
 #include "UbaSocket.h"
+#include "UbaTcpSocketInfo.h"
 
 #if PLATFORM_WINDOWS
 #include "UbaSocketWin.h"
@@ -937,6 +938,15 @@ namespace uba
 			logger.Detail(TC("Connected using sockaddr (%s)"), GuidToString(conn.uid).str);
 
 		return true;
+	}
+
+	bool NetworkBackendTcp::GetTcpSocketInfo(void* connection, TcpSocketInfo& out)
+	{
+		auto& conn = *(Connection*)connection;
+		Socket socket = conn.socket;
+		if (socket == InvalidSocket)
+			return false;
+		return SocketGetTcpInfo(socket, out) == 0;
 	}
 
 	void NetworkBackendTcp::DeleteConnection(void* connection)

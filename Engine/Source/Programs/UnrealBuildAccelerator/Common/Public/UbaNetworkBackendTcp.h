@@ -60,6 +60,7 @@ namespace uba
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) override;
 		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) override;
 		virtual void AppendRemoteAddr(StringBufferBase& out, const sockaddr& remoteSocketAddr) override;
+		virtual bool GetTcpSocketInfo(void* connection, TcpSocketInfo& out) override;
 
 		static bool CheckEnvironment(Logger& logger, bool printTips);
 		static bool KillTcpHogs(Logger& logger, u16 port);
