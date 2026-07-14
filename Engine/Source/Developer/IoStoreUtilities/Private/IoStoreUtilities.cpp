@@ -4952,6 +4952,19 @@ static FIoChunkId GetEffectiveTargetFileChunkId(const FContainerTargetFile& TF, 
 	}
 }
 
+static FIoChunkId GetStoredTargetFileChunkId(const FContainerTargetFile& TF, bool bIsOnDemand, bool* bOutGoesToOptionalWriter = nullptr)
+{
+	if (bIsOnDemand)
+	{
+		if (bOutGoesToOptionalWriter)
+		{
+			*bOutGoesToOptionalWriter = false;
+		}
+		return TF.ChunkId;
+	}
+	return GetEffectiveTargetFileChunkId(TF, bOutGoesToOptionalWriter);
+}
+
 static void DetectDuplicatesForContainer(
 	FContainerTargetSpec& ContainerTarget,
 	FCookedPackageStore& PackageStore,
@@ -4976,6 +4989,8 @@ static void DetectDuplicatesForContainer(
 			? &OutPerWriterStats.FindChecked(ContainerTarget.OptionalSegmentContainerId)
 			: &DiscardedOpt
 	};
+
+	const bool bIsOnDemand = EnumHasAnyFlags(ContainerTarget.ContainerFlags, EIoContainerFlags::OnDemand);
 
 	TMap<FIoHash, TArray<int32>> Groups[2]; // chunk hash -> targetfile[]
 	Groups[0].Reserve(ContainerTarget.TargetFiles.Num());
@@ -5005,7 +5020,7 @@ static void DetectDuplicatesForContainer(
 		}
 
 		bool bGoesToOptional = false;
-		GetEffectiveTargetFileChunkId(TF, &bGoesToOptional);
+		GetStoredTargetFileChunkId(TF, bIsOnDemand, &bGoesToOptional);
 		if (bGoesToOptional && !ContainerTarget.OptionalSegmentIoStoreWriter)
 		{
 			continue;
@@ -5084,7 +5099,7 @@ static void DetectDuplicatesForContainer(
 					}
 
 					const FContainerTargetFile& CandidateTargetFile = ContainerTarget.TargetFiles[Idx];
-					const FIoChunkId CandidateEffectiveId = GetEffectiveTargetFileChunkId(CandidateTargetFile);
+					const FIoChunkId CandidateEffectiveId = GetStoredTargetFileChunkId(CandidateTargetFile, bIsOnDemand);
 
 					int32 CandidateOutBlocks = 0;
 					if (ReferenceChunkDatabase->ChunkExists(WriterContainerId, CandidateTargetFile.ChunkHash, CandidateEffectiveId, CandidateOutBlocks))
@@ -5115,7 +5130,7 @@ static void DetectDuplicatesForContainer(
 				continue;
 			}
 
-			const FIoChunkId CanonicalEffectiveId = GetEffectiveTargetFileChunkId(ContainerTarget.TargetFiles[CanonicalIdx]);
+			const FIoChunkId CanonicalEffectiveId = GetStoredTargetFileChunkId(ContainerTarget.TargetFiles[CanonicalIdx], bIsOnDemand);
 
 			// memcmp every candidate against each other to ensure no hash collisions
 			FIoBuffer ReferenceBytes;
@@ -5610,7 +5625,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		WriteOptions.DuplicateOf = TargetFile.DuplicateOfChunkId;
 		bool bIsOptionalSegmentChunk = false;
 		const bool bIsOnDemand = EnumHasAnyFlags(ContainerTarget->ContainerFlags, EIoContainerFlags::OnDemand);
-		const FIoChunkId ChunkId = bIsOnDemand ? TargetFile.ChunkId : GetEffectiveTargetFileChunkId(TargetFile, &bIsOptionalSegmentChunk);
+		const FIoChunkId ChunkId = GetStoredTargetFileChunkId(TargetFile, bIsOnDemand, &bIsOptionalSegmentChunk);
 
 		if (bIsOptionalSegmentChunk)
 		{
