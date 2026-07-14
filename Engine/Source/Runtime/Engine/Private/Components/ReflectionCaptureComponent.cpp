@@ -65,6 +65,12 @@ TAutoConsoleVariable<int32> CVarReflectionCaptureUpdateEveryFrame(
 	TEXT("2:  Update selected every frame.\n")
 );
 
+TAutoConsoleVariable<int32> CVarReflectionCapturesEnabled(
+	TEXT("r.ReflectionCapture.Enabled"),
+	1,
+	TEXT("When 0, reflection capture components are never added to the scene.\n")
+	TEXT("Evaluated when a capture registers (boot/level load, e.g. via device profile); toggling at runtime does not affect already-registered captures."));
+
 // Refreshes the render state for captures when the runtime mode changes, either the CVar or the setting on the component.
 // Before the render state refresh, we release the capture's slot in the cubemap array, as active captures disabled by the mode
 // change are no longer going to be rendered.  Releasing the render state otherwise doesn't free up slots, as render state
@@ -785,7 +791,7 @@ void UReflectionCaptureComponent::CreateRenderState_Concurrent(FRegisterComponen
 
 	UpdatePreviewShape();
 
-	if (ShouldComponentAddToScene() && ShouldRender())
+	if (ShouldComponentAddToScene() && ShouldRender() && CVarReflectionCapturesEnabled.GetValueOnGameThread() != 0)
 	{
 		// Mutually-exclusive runtime/baked modes (r.ReflectionCapture.Runtime): only add a proxy when this capture's type
 		// matches the current mode.  Plane reflection captures are a separate system and are always added.
