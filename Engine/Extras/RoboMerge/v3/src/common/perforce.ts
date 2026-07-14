@@ -9,6 +9,7 @@ import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
 import { makeRegexFromPerforcePath } from './p4util';
+import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
 
 type Type = 'string' | 'integer' | 'boolean'
 
@@ -832,6 +833,12 @@ export class PerforceContext {
 		}
 	}
 
+	// View lines of a branch spec, e.g. ["//src/... //tgt/...", "-//src/x/... //tgt/x/..."]
+	async branchView(branchName: string): Promise<string[]> {
+		const result = (await this.execAndParseArray(null, ['branch', '-o', branchName]))[0]
+		return result.entries.filter((e: any) => e.View).map((e: any) => e.View)
+	}
+
 	async branchExists(branchName: string) {
 		try {
 			return (await this.execAndParse(null, ['branches','-e',branchName])).length == 1
@@ -1167,9 +1174,21 @@ export class PerforceContext {
 	async transfer(targetP4: PerforceContext, roboWorkspace: RoboWorkspace, source: IntegrationSource, dest_changelist: number, target: IntegrationTarget, printIfFailures: boolean)
 	: Promise<string[]> {
 
-		// TODO: support branchspecs
+		// The branchspec lives on the target server and maps source depot paths to
+		// target depot paths, honoring the view's inclusions/exclusions and remaps.
+		// Reverse branchspecs are not supported here.
+		let viewMapper: P4ViewMapper | null = null
 		if (source.branchspec) {
-			return ["Branchspecs not yet supported for transfers."]
+			if (source.branchspec.reverse) {
+				return [`Reversed branchspec '${source.branchspec.name}' is not supported for cross-server transfer.`]
+			}
+			try {
+				viewMapper = buildViewMapper(await targetP4.branchView(source.branchspec.name))
+			}
+			catch (reason) {
+				const msg = reason instanceof Error ? reason.message : `${reason}`
+				return [`Branchspec '${source.branchspec.name}' cannot be used for transfer: ${msg}`]
+			}
 		}
 
 		const files = await this.files(`${source.path_from}@=${source.changelist}`)
@@ -1209,6 +1228,28 @@ export class PerforceContext {
 			targetFilter = buildFilter([target.path_to])
 		}
 
+		// Map a source depot path to its target path, honoring (in order) the
+		// branchspec view then the target stream view as a safety net. Branchspec
+		// first so a file remapped INTO the target stream is judged on its remapped
+		// path. Returns null when the file is not in the view and should be skipped.
+		const mapToTarget = (sourceDepotFile: string): string | null => {
+			let targetDepotFile: string
+			if (viewMapper) {
+				const r = viewMapper.map(sourceDepotFile)
+				if (!r.included) {
+					return null
+				}
+				targetDepotFile = r.targetPath!
+			}
+			else {
+				targetDepotFile = target.stream! + sourceDepotFile.substring(sourceStreamLength)
+			}
+			if (targetFilter && evaluateFilter(targetFilter, targetDepotFile)) {
+				return null
+			}
+			return targetDepotFile
+		}
+
 		let sortedFiles = new Map<string, any[]>()
 		const addSortedFile = (key: string, file: any) => {
 			if (!sortedFiles.has(key)) {
@@ -1218,9 +1259,19 @@ export class PerforceContext {
 		}
 
 		files.forEach(file => {
-			const targetDepotFile = target.stream! + file.depotFile.substring(sourceStreamLength)
-			if (targetFilter && evaluateFilter(targetFilter, targetDepotFile)) {
-				// filter out files that don't match the target.path_to
+			// Moves are resolved as pairs in the 'move' handler: each half may map
+			// differently, so don't apply the per-file skip here.
+			if (file.action === 'move/delete') {
+				addSortedFile('move', [file])
+				return
+			}
+			if (file.action === 'move/add') {
+				return // handled from the move/delete half via the integrated record
+			}
+
+			const targetDepotFile = mapToTarget(file.depotFile)
+			if (targetDepotFile === null) {
+				// filter out files that aren't in the (branchspec and/or stream) view
 				return
 			}
 			switch(file.action) {
@@ -1238,12 +1289,6 @@ export class PerforceContext {
 					addSortedFile('delete', [file, targetDepotFile])
 					break
 				}
-				case 'move/delete': {
-					addSortedFile('move', [file, targetDepotFile])
-					break
-				}
-				case 'move/add': break // move/add is handled from the move/delete portion of the pair
-
 				default: {
 					failures.push(`Unhandled transfer action ${file.action} for ${file.depotFile} in CL# ${source.changelist}`)
 				}
@@ -1339,24 +1384,51 @@ export class PerforceContext {
 				}
 			}
 			else if (action === 'move') {
-				promises.push(...files.map(([file, targetDepotFile]) => {
-					return this.integrated(null, file.depotFile, {intoOnly: true, startCL: source.changelist, quiet: p4quiet})
-					.then(integrated => {
-						const integ = integrated.find(integ => integ.change == source.changelist)
-						if (integ) {
-							const targetMoveAddDepotFile = target.stream! + integ.fromFile.substring(sourceStreamLength)
-							return targetP4.sync(roboWorkspace, targetDepotFile, {quiet: p4quiet})
-							.then(() => { return targetP4.edit(roboWorkspace, dest_changelist, targetDepotFile, undefined, p4quiet) })
-							.then(() => { return targetP4.move(roboWorkspace, dest_changelist, targetDepotFile, targetMoveAddDepotFile, ['-f'], p4quiet) })
-							.then(move => printCommands.push([`${integ.fromFile}@${source.changelist}`, move[0].path]))
-							.catch(reason => HandleCaughtError(reason))
+				promises.push(...files.map(([file]) => (async () => {
+					const integrated = await this.integrated(null, file.depotFile, {intoOnly: true, startCL: source.changelist, quiet: p4quiet})
+					const integ = integrated.find(integ => integ.change == source.changelist)
+					if (!integ) {
+						failures.push(`Unable to look up integrated record for ${file.depotFile} in CL# ${source.changelist}`)
+						return
+					}
+
+					// A move may straddle the view boundary, so map both halves
+					// (old = move/delete = file.depotFile, new = move/add = integ.fromFile)
+					// and pick the operation. integ.fromFile is the move destination.
+					const oldTarget = mapToTarget(file.depotFile)
+					const newTarget = mapToTarget(integ.fromFile)
+
+					if (oldTarget !== null && newTarget !== null) {
+						// both sides in view: reconstruct the move
+						try {
+							await targetP4.sync(roboWorkspace, oldTarget, {quiet: p4quiet})
+							await targetP4.edit(roboWorkspace, dest_changelist, oldTarget, undefined, p4quiet)
+							const move = await targetP4.move(roboWorkspace, dest_changelist, oldTarget, newTarget, ['-f'], p4quiet)
+							printCommands.push([`${integ.fromFile}@${source.changelist}`, move[0].path])
 						}
-						else {
-							failures.push(`Unable to look up integrated record for ${file.depotFile} in CL# ${source.changelist}`)
-							return
+						catch (reason) { HandleCaughtError(reason) }
+					}
+					else if (newTarget !== null) {
+						// new side only: file enters the view via a move from outside; add it
+						try {
+							const adds = await targetP4.add(roboWorkspace, dest_changelist, [newTarget], file.type, p4quiet)
+							for (const r of adds) {
+								if (r.clientFile) {
+									printCommands.push([`${integ.fromFile}@${source.changelist}`, r.clientFile])
+								}
+							}
 						}
-					})
-				}))
+						catch (reason) { HandleCaughtError(reason) }
+					}
+					else if (oldTarget !== null) {
+						// old side only: file leaves the view; delete it on the target
+						try {
+							await targetP4.delete(roboWorkspace, dest_changelist, [oldTarget], p4quiet)
+						}
+						catch (reason) { HandleCaughtError(reason, s => s.endsWith("file(s) not on client.")) }
+					}
+					// neither side in view: nothing to transfer
+				})()))
 			}
 			else {
 				throw new Error(`Unexpected action ${action} in sortedFiles map`)
