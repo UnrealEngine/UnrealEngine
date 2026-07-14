@@ -626,7 +626,7 @@ void RenderFrontLayerTranslucencyGBuffer(
 
 bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const
 { 
-	return View.bTranslucentSurfaceLighting
+	return View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr
 		&& ((GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen
 		&& Lumen::UseFrontLayerTranslucencyReflections(View))
 		|| RayTracedTranslucency::IsEnabled(View));
@@ -634,7 +634,7 @@ bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const F
 
 bool FDeferredShadingSceneRenderer::IsMegaLightsFrontLayerTranslucencyEnabled(const FViewInfo& View) const
 {
-	return View.bTranslucentSurfaceLighting
+	return View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr
 		&& MegaLights::UseFrontLayerTranslucencyDirectLighting(View);
 }
 
@@ -670,15 +670,15 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			// * Render local front layer data here
 			bool bValidHistory = false;
 			bool bWillLumenOrMegaLightsRenderFrontLayer = false;
-			bool bAnyViewHasTranslucentSurfaceLighting = false;
+			bool bAnyViewHasFrontLayerDraws = false;
 			for (FViewInfo& View : InViews)
 			{
 				bValidHistory = bValidHistory || IsFrontLayerHistoryValid(View);
-				bWillLumenOrMegaLightsRenderFrontLayer = bWillLumenOrMegaLightsRenderFrontLayer || IsLumenFrontLayerTranslucencyEnabled(View) || IsMegaLightsFrontLayerTranslucencyEnabled(View);
-				bAnyViewHasTranslucentSurfaceLighting = bAnyViewHasTranslucentSurfaceLighting || View.bTranslucentSurfaceLighting;
+				bWillLumenOrMegaLightsRenderFrontLayer |= IsLumenFrontLayerTranslucencyEnabled(View) || IsMegaLightsFrontLayerTranslucencyEnabled(View);
+				bAnyViewHasFrontLayerDraws |= View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr;
 			}
 
-			if (bAnyViewHasTranslucentSurfaceLighting && !bValidHistory && !bWillLumenOrMegaLightsRenderFrontLayer)
+			if (bAnyViewHasFrontLayerDraws && !bValidHistory && !bWillLumenOrMegaLightsRenderFrontLayer)
 			{
 				bNeedFrontLayerData = 2;
 			}
@@ -855,9 +855,7 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries, 
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
 {
-	if (View.bTranslucentSurfaceLighting
-		&& Lumen::UseFrontLayerTranslucencyReflections(View)
-		&& !RayTracedTranslucency::IsEnabled(View))
+	if (!RayTracedTranslucency::IsEnabled(View))
 	{
 		check(FrontLayerTranslucencyData.IsValid());
 
