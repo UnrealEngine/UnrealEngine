@@ -377,7 +377,7 @@ void UShallowWaterRiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	// level reload) will recreate convex physics.
 	for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
 	{
-		if (!WaterBody.IsValid())
+		if (!WaterBody.IsLoaded())
 		{
 			continue;
 		}
@@ -464,7 +464,7 @@ bool UShallowWaterRiverComponent::ComputeSimTransform(FVector& OutOrigin, FVecto
 	FBoxSphereBounds::Builder CombinedWorldBoundsBuilder;
 	auto AccumulateBody = [&CombinedWorldBoundsBuilder](const TSoftObjectPtr<AWaterBody>& CurrWaterBody)
 	{
-		if (CurrWaterBody && CurrWaterBody->GetWaterBodyComponent() != nullptr)
+		if (CurrWaterBody.IsLoaded() && CurrWaterBody->GetWaterBodyComponent() != nullptr)
 		{
 			FBoxSphereBounds WorldBounds;
 			CurrWaterBody->GetActorBounds(true, WorldBounds.Origin, WorldBounds.BoxExtent);
@@ -1243,7 +1243,7 @@ void UShallowWaterRiverComponent::BuildCollision()
 		// which reads bExternalCollisionActive and disables collision via BodyInstance.
 		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
 		{			
-			if (!WaterBody.IsValid())
+			if (!WaterBody.IsLoaded())
 			{	
 				continue;
 			}
@@ -1272,7 +1272,7 @@ void UShallowWaterRiverComponent::BuildCollision()
 
 		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
 		{			
-			if (!WaterBody.IsValid())
+			if (!WaterBody.IsLoaded())
 			{	
 				continue;
 			}
@@ -1402,7 +1402,7 @@ void UShallowWaterRiverComponent::CreateHeightfieldPhysicsActor()
 	UWaterBodyRiverComponent* HitResolutionComponent = nullptr;
 	for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
 	{			
-		if (!WaterBody.IsValid())
+		if (!WaterBody.IsLoaded())
 		{	
 			continue;
 		}
@@ -1792,7 +1792,7 @@ void UShallowWaterRiverComponent::EnsureInputPaintCollision()
 		// don't dirty their packages (mirrors BuildCollision()).
 		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
 		{
-			if (!WaterBody.IsValid())
+			if (!WaterBody.IsLoaded())
 			{
 				continue;
 			}

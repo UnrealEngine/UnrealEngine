@@ -102,9 +102,9 @@ void FAnimNextControlRigEditorModule::StartupModule()
 			{
 				FUAFControlRigDesc ControlRigDesc;
 				ControlRigDesc.SetControlRigReference(ControlRig->GetControlRigAssetReference());
-				if (TSoftObjectPtr<UObject> Skeleton = ControlRig->GetSourceHierarchyImport())
+				if (UObject* Skeleton = ControlRig->GetSourceHierarchyImport().Get())
 				{
-					ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton.Get()));
+					ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton));
 				}
 				return ControlRigDesc;
 			});
@@ -114,9 +114,9 @@ void FAnimNextControlRigEditorModule::StartupModule()
 		{
 			FUAFControlRigDesc ControlRigDesc;
 			ControlRigDesc.SetControlRigReference(ControlRig->GetControlRigAssetReference());
-			if (TSoftObjectPtr<UObject> Skeleton = ControlRig->GetSourceHierarchyImport())
+			if (UObject* Skeleton = ControlRig->GetSourceHierarchyImport().Get())
 			{
-				ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton.Get()));
+				ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton));
 			}
 			return ControlRigDesc;
 		});

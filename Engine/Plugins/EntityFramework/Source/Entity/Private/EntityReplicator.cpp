@@ -308,7 +308,7 @@ void AEntityReplicator::PostNetInit()
 		{
 			EntityPtr = EntityPendingInitialization;
 		}
-		else if (verse::entity* EntityOwner = GetEntityOwner(); EntityOwner && !EntityPtr)
+		else if (verse::entity* EntityOwner = GetEntityOwner(); EntityOwner && !EntityPtr.IsLoaded())
 		{
 			// If EntityPendingInitialization is null then it means that the entity we're associated with has a stable name for networking (the same on the server and the client)
 			// It could be part of the level, or it could be a DSO of another object (like a prefab) - in either case we should fix-up our client entity pointer against our resolved owner and the fixed name
@@ -397,7 +397,7 @@ bool AEntityReplicator::ShouldClientDestroyWhenNotRelevant()
 void AEntityReplicator::OnLostRelevancy()
 {
 	// TODO: UE-223615 Save state for when this entity becomes relevant again without requiring too much additional replicated state.
-	UE_LOGF(LogEntityReplicator, Verbose, "AEntityReplicator::OnLostRelevancy %ls, EntityPtr=%ls, EntityPtr:State=%ls", *GetNameSafe(this), *EntityPtr.ToString(), (EntityPtr.IsPending() ? TEXT("PENDING") : (EntityPtr.IsValid() ? TEXT("VALID") : TEXT("INVALID"))));
+	UE_LOGF(LogEntityReplicator, Verbose, "AEntityReplicator::OnLostRelevancy %ls, EntityPtr=%ls, EntityPtr:State=%ls", *GetNameSafe(this), *EntityPtr.ToString(), (EntityPtr.IsPending() ? TEXT("PENDING") : (EntityPtr.IsLoaded() ? TEXT("VALID") : TEXT("INVALID"))));
 }
 
 // Used by the UNetDriver when determining which objects need to create destruction infos.

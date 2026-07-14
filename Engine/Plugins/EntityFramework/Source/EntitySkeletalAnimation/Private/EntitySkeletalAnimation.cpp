@@ -294,7 +294,7 @@ void skeletal_animation::OnTimerEvent(FName InEventName)
 void skeletal_animation::RequestAssetLoad()
 {
 	TNonNullPtr<verse::asset> VerseAsset = GetAsset();
-	if (VerseAsset->GetSoftObjectPtr().IsValid())
+	if (VerseAsset->GetSoftObjectPtr().IsLoaded())
 	{
 		// Already loaded, nothing to do
 		UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::RequestAssetLoad: Asset already loaded.", *Modifiers::NetModeToString(this));
