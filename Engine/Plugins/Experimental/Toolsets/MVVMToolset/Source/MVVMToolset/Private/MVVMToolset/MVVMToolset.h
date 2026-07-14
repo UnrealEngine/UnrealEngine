@@ -183,10 +183,23 @@ public:
 	Removes View Binding on the WidgetBlueprint
 
 	@param WidgetBlueprint - WidgetBlueprint to use
+	@param BindingID - The guid of the binding to remove
 	@return True if binding was removed.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static bool RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID);
+	
+	/* 
+	Changes the enabled and compile flag for an existing widget view binding.
+		
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param BindingID - The guid of the binding to change
+	@param bEnabled - Whether the binding is enabled or disabled by default. The instance may enable the binding at runtime.
+	@param bCompile - If false then the binding is visible in the editor, but is not compiled and cannot be used at runtime.
+	@return True if binding referenced by the guid exists and was updated.
+	*/ 
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	static bool SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, bool bEnabled = true, bool bCompile = true);
 
 	/*
 	Creates a View Binding from the SourceProperty to the Destination property.

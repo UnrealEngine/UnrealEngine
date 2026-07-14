@@ -406,6 +406,173 @@ void FMVVMTest_WorkingPath::Define()
 		}
 	});
 
+	// ---- SetWidgetViewBindingEnabled ----
+
+	It("SetWidgetViewBindingEnabled returns true and disables the targeted binding", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_EnableDisable_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
+			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			NAME_None);
+
+		bool bUpdated = UMVVMToolset::SetWidgetViewBindingEnabled(WidgetBlueprint, BindingId, /*bEnabled=*/false, /*bCompile=*/true);
+		TestTrue(TEXT("Set returned true"), bUpdated);
+
+		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
+		if (Bindings.Num() > 0)
+		{
+			TestFalse(TEXT("Binding disabled"), Bindings[0].bEnabled);
+			TestTrue(TEXT("Binding still compiles"), Bindings[0].bCompile);
+		}
+	});
+
+	It("SetWidgetViewBindingEnabled toggles the compile flag", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_Compile_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
+			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			NAME_None);
+
+		bool bUpdated = UMVVMToolset::SetWidgetViewBindingEnabled(WidgetBlueprint, BindingId, /*bEnabled=*/true, /*bCompile=*/false);
+		TestTrue(TEXT("Set returned true"), bUpdated);
+
+		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
+		if (Bindings.Num() > 0)
+		{
+			TestTrue(TEXT("Binding still enabled"), Bindings[0].bEnabled);
+			TestFalse(TEXT("Binding excluded from compilation"), Bindings[0].bCompile);
+		}
+	});
+
+	It("SetWidgetViewBindingEnabled can re-enable a previously disabled binding", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_ReEnable_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
+			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			NAME_None);
+
+		UMVVMToolset::SetWidgetViewBindingEnabled(WidgetBlueprint, BindingId, /*bEnabled=*/false, /*bCompile=*/false);
+		bool bReEnabled = UMVVMToolset::SetWidgetViewBindingEnabled(WidgetBlueprint, BindingId, /*bEnabled=*/true, /*bCompile=*/true);
+		TestTrue(TEXT("Re-enable returned true"), bReEnabled);
+
+		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
+		if (Bindings.Num() > 0)
+		{
+			TestTrue(TEXT("Binding enabled again"), Bindings[0].bEnabled);
+			TestTrue(TEXT("Binding compiles again"), Bindings[0].bCompile);
+		}
+	});
+
+	It("SetWidgetViewBindingEnabled only affects the targeted binding", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_EnableSelective_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid IdA = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
+			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			NAME_None);
+		FGuid IdB = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->SkeletonGeneratedClass,  TEXT("Health"),
+			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
+			NAME_None);
+
+		UMVVMToolset::SetWidgetViewBindingEnabled(WidgetBlueprint, IdA, /*bEnabled=*/false, /*bCompile=*/false);
+
+		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TestEqual(TEXT("Two bindings exist"), Bindings.Num(), 2);
+		for (const FMVVMBlueprintViewBinding& Binding : Bindings)
+		{
+			if (Binding.BindingId == IdA)
+			{
+				TestFalse(TEXT("Target binding disabled"), Binding.bEnabled);
+				TestFalse(TEXT("Target binding compile cleared"), Binding.bCompile);
+			}
+			else if (Binding.BindingId == IdB)
+			{
+				TestTrue(TEXT("Other binding still enabled"), Binding.bEnabled);
+				TestTrue(TEXT("Other binding still compiles"), Binding.bCompile);
+			}
+		}
+	});
+
 	// ---- GetWidgetViewConfig / SetWidgetViewConfig ----
 
 	It("GetWidgetViewConfig returns defaults on a fresh widget", [this]()
@@ -753,6 +920,28 @@ void FMVVMTest_Errors::Define()
 	{
 		bool bRemoved = UMVVMToolset::RemoveWidgetViewBinding(nullptr, FGuid::NewGuid());
 		TestFalse(TEXT("False on null widget"), bRemoved);
+	});
+
+	// ---- SetWidgetViewBindingEnabled errors ----
+
+	It("SetWidgetViewBindingEnabled with bogus binding ID returns false", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_SetEnabledErr_%d"), TestCounter++);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		if (!IsValid(LocalWidgetBlueprint))
+		{
+			return;
+		}
+
+		bool bUpdated = UMVVMToolset::SetWidgetViewBindingEnabled(LocalWidgetBlueprint, FGuid::NewGuid(), /*bEnabled=*/false, /*bCompile=*/false);
+		TestFalse(TEXT("False on bogus binding ID"), bUpdated);
+	});
+
+	It("SetWidgetViewBindingEnabled with null widget returns false", [this]()
+	{
+		bool bUpdated = UMVVMToolset::SetWidgetViewBindingEnabled(nullptr, FGuid::NewGuid(), /*bEnabled=*/false, /*bCompile=*/false);
+		TestFalse(TEXT("False on null widget"), bUpdated);
 	});
 
 	// ---- GetWidgetViewConfig / SetWidgetViewConfig errors ----
