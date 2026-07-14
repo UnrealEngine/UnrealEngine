@@ -216,6 +216,7 @@ namespace IPropertyReflection
 		bool							bRequiresAvailableAttributeDependencies = false;
 		bool							bAddUsesGetSettersOverride = false;
 		bool							bUseGetterSetterReflection = false;
+		uLang::CUTF8String				BaseClassOverride;		// Optional base class override, when empty uses the base asset class
 	};
 
 

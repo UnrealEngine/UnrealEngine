@@ -256,10 +256,6 @@ namespace IPropertyReflection
 		{
 			bUsesParent = OptionalParentRemapping(Input, ThisQualifier, ThisType, InheritedType);
 		}
-		else
-		{
-			InheritedType = uLang::CUTF8String("%s%s", *ThisQualifier, *ThisType);
-		}
 
 		const FPropertyGeneratorInput GeneratorInputs(
 			&Input.Asset.Data, 
@@ -273,6 +269,14 @@ namespace IPropertyReflection
 
 		FPropertyGeneratorOutput VerseProperties(Output.Manifest, Output.DigestNotes);
 		const bool bPropertiesGenerated = GetVersePropertiesFromObjectProperties(GeneratorInputs, VerseProperties) && Input.bDefsInClasses;
+
+		// A non-parented class derives the asset default or a reflection-supplied override
+		// Note: Must be called after GetVersePropertiesFromObjectProperties as that could adjust the BaseClassOverride
+		if (!bUsesParent)
+		{
+			const uLang::CUTF8String& BaseType = VerseProperties.BaseClassOverride.IsFilled() ? VerseProperties.BaseClassOverride : ThisType;
+			InheritedType = uLang::CUTF8String("%s%s", *ThisQualifier, *BaseType);
+		}
 
 		const Verse::FIndent ErrorMessageIndent = Input.Indent[1];
 		const Verse::FIndent ParameterIndent = Input.Indent[2];

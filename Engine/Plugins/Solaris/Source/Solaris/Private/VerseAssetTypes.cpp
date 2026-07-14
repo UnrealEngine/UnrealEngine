@@ -771,6 +771,12 @@ void FKnownAssetTypesImpl::Refresh(FSolarisRuntime& Runtime)
 	TArray<UClass*> VerseAssetClasses;
 	GetDerivedClasses(UVerseAsset::StaticClass(), VerseAssetClasses, true);
 
+	auto GetReflectedAssetClass =
+		[](const UClass* InClass) -> const UClass*
+		{
+			return (InClass && InClass->IsChildOf(UVerseAsset::StaticClass())) ? InClass->GetDefaultObject<UVerseAsset>()->GetAssetClass() : nullptr;
+		};
+
 	BaseAssetType.Reset();
 	TranslationMap.Reset();
 	TranslationMap.Reserve(VerseAssetClasses.Num() + AssetReflectionOverrides.Num());
@@ -795,12 +801,15 @@ void FKnownAssetTypesImpl::Refresh(FSolarisRuntime& Runtime)
 					}
 					else
 					{
-						// Pick only subtypes with a valid AssetClass
-						const UClass* UEAssetClass = VerseAssetClass->GetDefaultObject<UVerseAsset>()->GetAssetClass();
-						TOptional<FAssetType> AssetType = MakeAssetType(Runtime, NativeModule, VerseAssetClass, ClassDesc);
-						if (UEAssetClass && AssetType.IsSet())
+						// Pick only subtypes with a valid AssetClass that introduce it (not ones that merely inherit it from a parent).
+						const UClass* UEAssetClass = GetReflectedAssetClass(VerseAssetClass);
+						if (UEAssetClass && UEAssetClass != GetReflectedAssetClass(VerseAssetClass->GetSuperClass()))
 						{
-							TranslationMap.Add(UEAssetClass->GetClassPathName(), AssetType.GetValue());
+							TOptional<FAssetType> AssetType = MakeAssetType(Runtime, NativeModule, VerseAssetClass, ClassDesc);
+							if (AssetType.IsSet())
+							{
+								TranslationMap.Add(UEAssetClass->GetClassPathName(), AssetType.GetValue());
+							}
 						}
 					}
 				}
