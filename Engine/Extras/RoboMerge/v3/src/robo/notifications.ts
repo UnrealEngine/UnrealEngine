@@ -3,8 +3,8 @@
 import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
-import { ExclusiveFileDetails } from '../common/perforce';
-import { Blockage, Branch, BranchArg, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, TemporaryGateEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
+import { ExclusiveFileDetails, PerforceContext } from '../common/perforce';
+import { Blockage, Branch, BranchArg, BranchGraphInterface, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, TemporaryGateEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BlockageStatusChangedEvent, BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
@@ -497,14 +497,23 @@ export class SlackMessages {
 	}
 }
 
-export function makeSwarmLink(cl: number, alias?: string) {
-	return `<https://p4-swarm.companyname.net/changes/${cl}|${alias ? alias : cl}>`
+// swarmURL is required (always supplied at the call site so we never silently link
+// to the wrong server) but may be undefined when no Swarm is configured -- then it
+// falls back to the default server. alias is the rare case. Order matches the
+// frontend makeClLink(cl, swarmURL, alias) in boilerplate.js.
+export function makeSwarmLink(cl: number, swarmURL: string | undefined, alias?: string) {
+	const url = swarmURL ?? PerforceContext.getServerConfig()?.swarmURL
+	const text = alias ? alias : cl
+	return url ? `<${url}/changes/${cl}|${text}>` : `${text}`
 }
 
-export function makeClLink(cl: number, alias?: string) {
-	const swarmLink = makeSwarmLink(cl, alias)
+export function makeClLink(cl: number, swarmURL: string | undefined, alias?: string) {
+	const swarmLink = makeSwarmLink(cl, swarmURL, alias)
 	const trackUrl = RoboArgs.externalUrl ? `${RoboArgs.externalUrl}/trackchange/${cl}` : null
 	return trackUrl ? `${swarmLink} (<${trackUrl}|Track changes>)` : swarmLink
+}
+export function swarmURLForBranch(branch?: Branch): string | undefined {
+	return PerforceContext.getServerConfig(branch?.config?.streamServer)?.swarmURL
 }
 
 export class BotNotifications implements BotEventHandler {
@@ -513,9 +522,10 @@ export class BotNotifications implements BotEventHandler {
 	private readonly botNotificationsLogger : ContextualLogger
 	slackChannel: string;
 
-	constructor(private botname: string, slackChannel: string, externalUrl: string, 
+	constructor(private botname: string, slackChannel: string, externalUrl: string,
 		blockageUrlGenerator: NodeOpUrlGenerator, parentLogger: ContextualLogger,
-		slackMessages?: SlackMessages, slackChannelOverrides?: [Branch, Branch, string, boolean][]) {
+		slackMessages?: SlackMessages, slackChannelOverrides?: [Branch, Branch, string, boolean][],
+		private branchGraph?: BranchGraphInterface) {
 		this.botNotificationsLogger = parentLogger.createChild('Notifications')
 		// Hacky way to dynamically change the URL for notifications
 		this.externalRobomergeUrl = externalUrl
@@ -533,6 +543,11 @@ export class BotNotifications implements BotEventHandler {
 				)
 			)
 		}
+	}
+
+	private swarmURLForBranchName(name?: string): string | undefined {
+		const branch = name && this.branchGraph ? this.branchGraph.getBranch(name) : undefined
+		return swarmURLForBranch(branch)
 	}
 
 	getChannelsToPostTo(sourceBranch: Readonly<EditableBranch>|string, targetBranchName?: string) {
@@ -641,15 +656,15 @@ export class BotNotifications implements BotEventHandler {
 		let message = this.makeSlackChannelMessage(
 			`${sourceBranch.displayName} blocked! (${issue})`,
 			text,
-			SlackMessageStyles.DANGER, 
-			makeClLink(changeInfo.cl), 
-			sourceBranch, 
+			SlackMessageStyles.DANGER,
+			makeClLink(changeInfo.cl, swarmURLForBranch(sourceBranch)),
+			sourceBranch,
 			targetBranch, 
 			changeInfo.author
 		);
 
 		if (blockage.approval) {
-			message.fields?.push({title: 'Shelved Change', short: true, value: makeClLink(blockage.approval.shelfCl)})
+			message.fields?.push({title: 'Shelved Change', short: true, value: makeClLink(blockage.approval.shelfCl, swarmURLForBranch(targetBranch))})
 		}
 
 		let messagesToPost: { message: SlackMessage, reply?: boolean }[] = []
@@ -718,7 +733,7 @@ export class BotNotifications implements BotEventHandler {
 				if (blockage.approval) {
 					dm = {
 						title: 'Approval needed to commit to ' + targetBranch.displayName,
-						text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl)} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
+						text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl, swarmURLForBranch(targetBranch))} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
 								blockage.approval.settings.description,
 						channel: "",
 						mrkdwn: true
@@ -731,12 +746,12 @@ export class BotNotifications implements BotEventHandler {
 						throw error
 					}
 
-					const dmText = `Your change (${makeClLink(changeInfo.source_cl)}) ` +
+					const dmText = `Your change (${makeClLink(changeInfo.source_cl, swarmURLForBranch(sourceBranch))}) ` +
 						`hit '${issue}' while merging from *${sourceBranch.displayName}* to *${targetBranch.displayName}*.\n\n` +
 						'`' + blockage.change.description.substring(0, 80) + '`\n\n' +
 						"*_Resolving this blockage is time sensitive._*"
 				
-					dm = this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, blockageUrls, threadLinks.filter((l): l is string => !!l))
+					dm = this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, blockageUrls, threadLinks.filter((l): l is string => !!l), swarmURLForBranch(sourceBranch))
 				}
 
 				this.slackMessages.postDM(userEmail, changeInfo.cl, targetBranch, dm)
@@ -776,7 +791,7 @@ export class BotNotifications implements BotEventHandler {
 
 			// DM the owner with the error and an Acknowledge button
 			if (!isBotUser && userEmail) {
-				const dmText = `Your change (${makeClLink(changeInfo.source_cl)}) in *${sourceBranch.displayName}* ` +
+				const dmText = `Your change (${makeClLink(changeInfo.source_cl, swarmURLForBranch(sourceBranch))}) in *${sourceBranch.displayName}* ` +
 					`has a RoboMerge syntax error:\n\n` +
 					'`' + blockage.failure.description + '`\n\n' +
 					'*Please fix the syntax error and re-submit to unblock RoboMerge.*'
@@ -1023,7 +1038,7 @@ export class BotNotifications implements BotEventHandler {
 			let newClDesc: string | undefined, messageStyle: SlackMessageStyles
 			if (info.resolution === Resolution.RESOLVED) {
 				if (info.resolvingCl) {
-					newClDesc = `${makeSwarmLink(info.cl)} -> ${makeClLink(info.resolvingCl)}`
+					newClDesc = `${makeSwarmLink(info.cl, this.swarmURLForBranchName(info.blockedBranchName))} -> ${makeClLink(info.resolvingCl, this.swarmURLForBranchName(info.targetBranchName))}`
 				}
 				messageStyle = SlackMessageStyles.GOOD
 			}
@@ -1033,11 +1048,11 @@ export class BotNotifications implements BotEventHandler {
 
 			const messageText = formatResolution(info)
 			const targetKey = info.targetBranchName || info.kind
-			this.updateMessagesAfterUnblock(info.cl, targetKey, '', messageStyle, messageText, newClDesc)
+			this.updateMessagesAfterUnblock(info.cl, targetKey, '', messageStyle, messageText, newClDesc, this.swarmURLForBranchName(info.blockedBranchName))
 			.then(success => {
 				if (!success) {
 					this.botNotificationsLogger.error(`Conflict message not found to update (${info.blockedBranchName} -> ${targetKey} CL#${info.sourceCl})`)
-					const message = this.makeSlackChannelMessage('', messageText, messageStyle, makeClLink(info.cl), info.blockedBranchName, info.targetBranchName, info.author)
+					const message = this.makeSlackChannelMessage('', messageText, messageStyle, makeClLink(info.cl, this.swarmURLForBranchName(info.blockedBranchName)), info.blockedBranchName, info.targetBranchName, info.author)
 					this.slackMessages!.postOrUpdate(info.cl, targetKey, message)
 				}
 			})
@@ -1056,7 +1071,7 @@ export class BotNotifications implements BotEventHandler {
 					fields: [{
 						title: 'By', short: true, value: details.culprit
 					}, {
-						title: 'Changelists', short: true, value: `${makeClLink(details.previousCl)} -> ${makeClLink(details.forcedCl)}`
+						title: 'Changelists', short: true, value: `${makeClLink(details.previousCl, this.swarmURLForBranchName(details.sourceBranchUpperName))} -> ${makeClLink(details.forcedCl, this.swarmURLForBranchName(details.sourceBranchUpperName))}`
 					}],
 					title_link: this.externalRobomergeUrl + '#' + this.botname,
 					mrkdwn: true,
@@ -1116,10 +1131,10 @@ export class BotNotifications implements BotEventHandler {
 			const fields = [{title: 'By', short: true, value: details.owner}]
 			if (details.cl) {
 				if (details.previousCl) {
-					fields.push({title: 'Changelists', short: true, value: `${makeClLink(details.previousCl)} -> ${makeClLink(details.cl)}`})
+					fields.push({title: 'Changelists', short: true, value: `${makeClLink(details.previousCl, this.swarmURLForBranchName(details.sourceBranchUpperName))} -> ${makeClLink(details.cl, this.swarmURLForBranchName(details.sourceBranchUpperName))}`})
 				}
 				else {
-					fields.push({title: 'Changelist', short: true, value: makeClLink(details.cl)})
+					fields.push({title: 'Changelist', short: true, value: makeClLink(details.cl, this.swarmURLForBranchName(details.sourceBranchUpperName))})
 				}
 			}
 
@@ -1232,7 +1247,7 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	// This is an extremely opinionated function to send a stylized direct message to the end user.
-	private makeSlackDirectMessage(messageText: string, sourceCl: number, conflictCl: number, targetBranch: string, conflictUrls: BlockageNodeOpUrls, threadLinks?: string[]) : SlackMessage {
+	private makeSlackDirectMessage(messageText: string, sourceCl: number, conflictCl: number, targetBranch: string, conflictUrls: BlockageNodeOpUrls, threadLinks?: string[], swarmURL?: string) : SlackMessage {
 		// Start collecting our attachments
 		let attachCollection : SlackAttachment[] = []
 		
@@ -1265,7 +1280,7 @@ export class BotNotifications implements BotEventHandler {
 			mrkdwn_in: ["text"]
 		})
 
-		const conflictClLink = makeClLink(conflictCl, 'conflict CL #' + conflictCl)
+		const conflictClLink = makeClLink(conflictCl, swarmURL, 'conflict CL #' + conflictCl)
 		const params = conflictUrls.params
 		if (params) {
 			// Block Kit interactive buttons — actions performed directly in Slack
@@ -1320,7 +1335,7 @@ export class BotNotifications implements BotEventHandler {
 
 			if (conflictUrls.createShelfUrl) {
 				attachCollection.push(<SlackLinkButtonsAttachment>{
-					text: `"Please create a shelf with the conflicts encountered while merging ${makeClLink(sourceCl)} into *${targetBranch}*"`,
+					text: `"Please create a shelf with the conflicts encountered while merging ${makeClLink(sourceCl, swarmURL)} into *${targetBranch}*"`,
 					fallback: `You can create a shelf at ${this.externalRobomergeUrl}`,
 					mrkdwn_in: ["text"],
 					actions: [{ type: "button", text: `Create Shelf in ${targetBranch}`, url: conflictUrls.createShelfUrl, style: "primary" }]
@@ -1329,7 +1344,7 @@ export class BotNotifications implements BotEventHandler {
 
 			if (conflictUrls.skipUrl) {
 				attachCollection.push(<SlackLinkButtonsAttachment>{
-					text: `"${makeClLink(sourceCl)} should not be automatically merged to *${targetBranch}*."`,
+					text: `"${makeClLink(sourceCl, swarmURL)} should not be automatically merged to *${targetBranch}*."`,
 					fallback: `You can skip work at ${this.externalRobomergeUrl}`,
 					mrkdwn_in: ["text"],
 					actions: [{ type: "button", text: `Skip Merge to ${targetBranch}`, url: conflictUrls.skipUrl, style: "default" }]
@@ -1338,7 +1353,7 @@ export class BotNotifications implements BotEventHandler {
 
 			if (conflictUrls.stompUrl) {
 				attachCollection.push(<SlackLinkButtonsAttachment>{
-					text: `"The changes in ${makeClLink(sourceCl)} should stomp the work in *${targetBranch}*."`,
+					text: `"The changes in ${makeClLink(sourceCl, swarmURL)} should stomp the work in *${targetBranch}*."`,
 					fallback: `You can stomp work at ${this.externalRobomergeUrl}`,
 					mrkdwn_in: ["text"],
 					actions: [{ type: "button", text: `Stomp Changes in ${targetBranch}`, url: conflictUrls.stompUrl, style: "danger" }]
@@ -1371,7 +1386,7 @@ export class BotNotifications implements BotEventHandler {
 
 	/** Pre-condition: this.slackMessages must be valid */
 	private async updateMessagesAfterUnblock(cl: number, targetBranch: BranchArg, newTitle: string,
-										newStyle: SlackMessageStyles, newText: string, newClDesc?: string) {
+										newStyle: SlackMessageStyles, newText: string, newClDesc?: string, swarmURL?: string) {
 		// Find all messages relating to CL and branch
 		const messages = await this.slackMessages!.findAll(cl, targetBranch)
 
@@ -1418,7 +1433,7 @@ export class BotNotifications implements BotEventHandler {
 
 				// Hacky: If we remove attachments, we'll no longer have a link to the CL in the message.
 				// UE-72320 - Add in a link to the original changelist
-				message.text = newText.replace('change', `change (${makeClLink(cl)})`)
+				message.text = newText.replace('change', `change (${makeClLink(cl, swarmURL)})`)
 			}
 			else {
 				message.text = newText
@@ -1485,8 +1500,8 @@ export class BotNotifications implements BotEventHandler {
 	private readonly additionalBlockChannelIds = new Map<string, [string, boolean]>()
 }
 
-export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [Branch, Branch, string, boolean][], persistence: PersistedSlackMessages, blockageUrlGenerator: NodeOpUrlGenerator, 
-	externalUrl: string, logger: ContextualLogger) {
+export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [Branch, Branch, string, boolean][], persistence: PersistedSlackMessages, blockageUrlGenerator: NodeOpUrlGenerator,
+	externalUrl: string, logger: ContextualLogger, branchGraph?: BranchGraphInterface) {
 
 	let slackMessages
 
@@ -1497,7 +1512,7 @@ export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [
 		slackMessages = new SlackMessages(new Slack({id: events.botConfig.slackChannel, botToken, userToken}, RoboArgs.args.slackDomain, logger), persistence, logger)
 	}
 		
-	events.registerHandler(new BotNotifications(events.botname, events.botConfig.slackChannel, externalUrl, blockageUrlGenerator, logger, slackMessages, slackChannelOverrides))
+	events.registerHandler(new BotNotifications(events.botname, events.botConfig.slackChannel, externalUrl, blockageUrlGenerator, logger, slackMessages, slackChannelOverrides, branchGraph))
 
 	return slackMessages
 }
