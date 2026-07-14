@@ -44,7 +44,7 @@ namespace UE::SceneGraph
 {
 namespace Private
 {
-	constexpr bool bProxyActorsEnabledDefault = false;
+	constexpr bool bProxyActorsEnabledDefault = true;
 
 	// Called when SceneGraph.EntityProxyActors.Enabled is toggled
 	void OnProxyActorsEnabledChanged(IConsoleVariable* InVariable)
