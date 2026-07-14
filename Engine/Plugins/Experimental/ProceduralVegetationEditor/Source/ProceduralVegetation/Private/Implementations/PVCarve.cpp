@@ -402,6 +402,9 @@ void FPVCarve::CarveFromBottom(FManagedArrayCollection& OutCollection, const FMa
 		TArray<int32> UpdatedTrunkPoints = TArray(&TrunkPoints[EndIndex], NumOfPointsInTrunk - EndIndex);
 		BranchFacadeOut.SetPoints(TrunkIndex, UpdatedTrunkPoints);
 
+		// Re-grounding dropped the old trunk base point; keep branchSourceBudNumber on the new base.
+		BranchFacadeOut.SetBranchSourceBudNumber(TrunkIndex, PointFacadeSource.GetBudNumber(UpdatedTrunkPoints[0]));
+
 		// Adjust End point
 		const int32 CurrentPointIndex = TrunkPoints[EndIndex];
 		const int32 NextPointIndex = TrunkPoints[EndIndex + 1];
