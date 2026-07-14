@@ -1916,7 +1916,7 @@ bool FToolableTimeSliderController::HandleScrubReleaseKeySelection(const FMouseI
 			Timeline.KeySelection.SetSelectedKeys(KeysUnderMouse, /*bInSync=*/true);
 		}
 
-		const bool bEvaluate = !InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+		const bool bEvaluate = InMouseInput.PointerEvent.GetEffectingButton() != EKeys::MiddleMouseButton;
 		CommitScrubPosition(FirstKeyTime.GetValue(), /*bIsScrubbing=*/false, /*bEvaluate=*/bEvaluate);
 
 		return true;
