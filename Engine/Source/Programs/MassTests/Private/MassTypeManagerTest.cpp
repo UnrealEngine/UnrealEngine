@@ -35,7 +35,7 @@ static TSharedRef<FMassEntityManager> MakeInitializedEntityManager(const bool bC
 
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticSubsystem", "[Mass][TypeManager]")
 {
-	const FSubsystemTypeTraits TestSubsystemTraits = FSubsystemTypeTraits::Make<UMassLLTWorldSubsystem>();
+	const FSystemTypeTraits TestSubsystemTraits = FSystemTypeTraits::Make<UMassLLTWorldSubsystem>();
 
 	INFO("Subsystem bGameThreadOnly value");
 	CHECK(TestSubsystemTraits.bGameThreadOnly == TMassExternalSubsystemTraits<UMassLLTWorldSubsystem>::GameThreadOnly);
@@ -185,9 +185,17 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 	FTypeManager::FStaticTypeRegistrationHandle StaticHandle = FTypeManager::RegisterStaticType<UMassLLTWorldSubsystem>();
 	FDelegateHandle BuiltInTypesDelegateHandle = FTypeManager::OnRegisterBuiltInTypes.AddLambda([](FTypeManager& TypeMgr)
 	{
-		FSubsystemTypeTraits OverriddenTraits;
-		OverriddenTraits.bGameThreadOnly = false;
-		OverriddenTraits.bThreadSafeWrite = true;
+		const FTypeInfo* TypeInfo = TypeMgr.GetTypeInfo(UMassLLTWorldSubsystem::StaticClass());
+		const FSystemTypeTraits* DefaultTraits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+		if (DefaultTraits == nullptr)
+		{
+			// leave the registration untouched; the checks below will report the failure
+			return;
+		}
+		FSystemTypeTraits OverriddenTraits = *DefaultTraits;
+		// change the default values
+		OverriddenTraits.bGameThreadOnly = !TMassExternalSubsystemTraits<UMassLLTWorldSubsystem>::GameThreadOnly;
+		OverriddenTraits.bThreadSafeWrite = !TMassExternalSubsystemTraits<UMassLLTWorldSubsystem>::ThreadSafeWrite;
 		TypeMgr.RegisterType(UMassLLTWorldSubsystem::StaticClass(), MoveTemp(OverriddenTraits));
 	});
 
@@ -199,15 +207,15 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 		INFO("Type is registered");
 		REQUIRE(TypeInfo != nullptr);
 
-		const FSubsystemTypeTraits* Traits = TypeInfo->GetAsSystemTraits();
+		const FSystemTypeTraits* Traits = TypeInfo->GetAsSystemTraits();
 		INFO("Has subsystem traits");
 		REQUIRE(Traits != nullptr);
 
 		// Delegate runs AFTER static drain, so the delegate's traits should win
-		INFO("Delegate override: bGameThreadOnly should be false");
-		CHECK_FALSE(Traits->bGameThreadOnly);
-		INFO("Delegate override: bThreadSafeWrite should be true");
-		CHECK(Traits->bThreadSafeWrite);
+		INFO("Delegate override: bGameThreadOnly should be different than defaults");
+		CHECK(Traits->bGameThreadOnly != static_cast<bool>(TMassExternalSubsystemTraits<UMassLLTWorldSubsystem>::GameThreadOnly));
+		INFO("Delegate override: bThreadSafeWrite should be different than defaults");
+		CHECK(Traits->bThreadSafeWrite != static_cast<bool>(TMassExternalSubsystemTraits<UMassLLTWorldSubsystem>::ThreadSafeWrite));
 
 		TestManager->Deinitialize();
 	}
@@ -222,8 +230,8 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
  * Static drain overwrites the per-instance data (it runs in RegisterBuiltInTypes which is after Initialize). */
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::OverridePrecedence", "[Mass][TypeManager]")
 {
-	// Register statically with specific traits
-	FSubsystemTypeTraits StaticTraits;
+	// Register statically with specific traits (use Make<> to get properly initialized traits, then override)
+	FSystemTypeTraits StaticTraits = FSystemTypeTraits::Make<UMassLLTEngineSubsystem>();
 	StaticTraits.bGameThreadOnly = false;
 	StaticTraits.bThreadSafeWrite = true;
 	FTypeManager::FStaticTypeRegistrationHandle Handle = FTypeManager::RegisterStaticType(
@@ -233,7 +241,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 	TSharedRef<FMassEntityManager> TestManager = MakeInitializedEntityManager(/*bCallPostInitialize=*/false);
 
 	// Simulate what a subsystem's Initialize() would do — register before PostInitialize
-	FSubsystemTypeTraits InstanceTraits;
+	FSystemTypeTraits InstanceTraits = FSystemTypeTraits::Make<UMassLLTEngineSubsystem>();
 	InstanceTraits.bGameThreadOnly = true;
 	InstanceTraits.bThreadSafeWrite = false;
 	TestManager->GetTypeManager().RegisterType(UMassLLTEngineSubsystem::StaticClass(), MoveTemp(InstanceTraits));
@@ -246,7 +254,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 	INFO("Type is registered");
 	REQUIRE(TypeInfo != nullptr);
 
-	const FSubsystemTypeTraits* Traits = TypeInfo->GetAsSystemTraits();
+	const FSystemTypeTraits* Traits = TypeInfo->GetAsSystemTraits();
 	INFO("Has subsystem traits");
 	REQUIRE(Traits != nullptr);
 
