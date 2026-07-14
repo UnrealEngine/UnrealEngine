@@ -267,6 +267,13 @@ public:
 	 */
 	SLATE_API FVector2D GetDesiredRegionSize( const FIntPoint& StartCell, int32 Width, int32 Height ) const;
 
+	/**
+	 * A fill coefficient stored as a managed Slate attribute so a coefficient bound to a delegate stays
+	 * current. A plain TAttribute is only sampled when re-assigned, so a bound coefficient would go stale
+	 * under invalidation caching.
+	 */
+	using FFillCoefficient = TSlateManagedAttribute<float, EInvalidateWidgetReason::Paint>;
+
 	/** Specify a column to stretch instead of sizing to content. */
 	SLATE_API void SetColumnFill( int32 ColumnId, const TAttribute<float>& Coefficient );
 
@@ -343,8 +350,8 @@ private:
 
 protected:
 	/** Fill coefficients for the columns */
-	mutable TArray<TAttribute<float>> ColFillCoefficients;
+	mutable TArray<FFillCoefficient> ColFillCoefficients;
 
 	/** Fill coefficients for the rows */
-	mutable TArray<TAttribute<float>> RowFillCoefficients;
+	mutable TArray<FFillCoefficient> RowFillCoefficients;
 };

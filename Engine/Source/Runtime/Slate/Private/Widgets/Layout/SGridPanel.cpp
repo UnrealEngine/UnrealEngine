@@ -110,8 +110,14 @@ void SGridPanel::Construct( const FArguments& InArgs )
 		NotifySlotChanged(&NewSlot);
 	}
 
-	ColFillCoefficients = InArgs.ColFillCoefficients;
-	RowFillCoefficients = InArgs.RowFillCoefficients;
+	for (int32 ColumnId = 0; ColumnId < InArgs.ColFillCoefficients.Num(); ++ColumnId)
+	{
+		SetColumnFill(ColumnId, InArgs.ColFillCoefficients[ColumnId]);
+	}
+	for (int32 RowId = 0; RowId < InArgs.RowFillCoefficients.Num(); ++RowId)
+	{
+		SetRowFill(RowId, InArgs.RowFillCoefficients[RowId]);
+	}
 }
 
 
@@ -182,14 +188,14 @@ int32 SGridPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeom
 	return MaxLayerId;
 }
 
-void CalculateStretchedCellSizes(TArray<float>& OutSizes, float AllotedSize, const TArray<float>& InDesiredSizes, const TArray<TAttribute<float>>& Coefficients)
+void CalculateStretchedCellSizes(TArray<float>& OutSizes, float AllotedSize, const TArray<float>& InDesiredSizes, const TArray<SGridPanel::FFillCoefficient>& Coefficients)
 {
 	const int32 NumCoefficients = Coefficients.Num();
 	float CoefficientTotal = 0.f;
 
 	for(int32 Index=0; Index < InDesiredSizes.Num(); ++Index)
 	{
-		const float Coefficient = Index < NumCoefficients ? Coefficients[Index].Get(0) : 0;
+		const float Coefficient = Index < NumCoefficients ? Coefficients[Index].Get() : 0;
 
 		// Compute the total space available for stretchy columns.
 		if (Coefficient == 0)
@@ -205,7 +211,7 @@ void CalculateStretchedCellSizes(TArray<float>& OutSizes, float AllotedSize, con
 
 	for(int32 Index=0; Index < InDesiredSizes.Num(); ++Index)
 	{
-		const float Coefficient = Index < NumCoefficients ? Coefficients[Index].Get(0) : 0;
+		const float Coefficient = Index < NumCoefficients ? Coefficients[Index].Get() : 0;
 
 		// Figure out how big each column needs to be
 		OutSizes[Index] = Coefficient != 0
@@ -332,22 +338,18 @@ void SGridPanel::SetColumnFill( int32 ColumnId, const TAttribute<float>& Coeffic
 {
 	while (ColFillCoefficients.Num() <= ColumnId)
 	{
-		ColFillCoefficients.Emplace(0);
+		ColFillCoefficients.Emplace(SharedThis(this), 0.f);
 	}
-	ColFillCoefficients[ColumnId] = Coefficient;
-
-	Invalidate(EInvalidateWidgetReason::Layout);
+	ColFillCoefficients[ColumnId].Assign(Coefficient);
 }
 
 void SGridPanel::SetRowFill( int32 RowId, const TAttribute<float>& Coefficient )
 {
 	while (RowFillCoefficients.Num() <= RowId)
 	{
-		RowFillCoefficients.Emplace(0);
+		RowFillCoefficients.Emplace(SharedThis(this), 0.f);
 	}
-	RowFillCoefficients[RowId] = Coefficient;
-
-	Invalidate(EInvalidateWidgetReason::Layout);
+	RowFillCoefficients[RowId].Assign(Coefficient);
 }
 
 void SGridPanel::ClearFill()
@@ -355,7 +357,8 @@ void SGridPanel::ClearFill()
 	ColFillCoefficients.Reset();
 	RowFillCoefficients.Reset();
 
-	Invalidate(EInvalidateWidgetReason::Layout);
+	// Clearing fills changes only arrangement, not desired size, so Paint is enough.
+	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 void SGridPanel::ComputePartialSums( TArray<float>& TurnMeIntoPartialSums )
