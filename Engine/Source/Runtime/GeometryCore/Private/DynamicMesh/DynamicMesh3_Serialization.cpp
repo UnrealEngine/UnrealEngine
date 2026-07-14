@@ -3,6 +3,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "HAL/PlatformTime.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 using namespace UE::Geometry;
@@ -237,6 +239,11 @@ void FDynamicMesh3::Serialize(FArchive& Ar)
 {
 	const double TimeStart = FPlatformTime::Seconds();
 
+	// These are consumed downstream in FDynamicMeshAttributeSet::Serialize, but must be declared here for other passes like export-tagging.
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
 	// Skip serialization if the archive is only looking for UObject references.
 	if (Ar.IsObjectReferenceCollector())
 	{
@@ -248,7 +255,6 @@ void FDynamicMesh3::Serialize(FArchive& Ar)
 	// Check validity for debugging before saving data.
 	checkSlow(!bCheckValidityForDebugging || (Ar.IsLoading() || CheckValidity(FValidityOptions(), EValidityCheckFailMode::Ensure)));
 
-	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	if (Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::DynamicMeshCompactedSerialization)
 	{
 		SerializeInternal<InitialVersion>(Ar, nullptr);
