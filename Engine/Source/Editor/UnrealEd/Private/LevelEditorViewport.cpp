@@ -3255,7 +3255,7 @@ void FLevelEditorViewportClient::ProjectSelectedElementsIntoWorld(FViewport* InV
 
 			// Actors have a few snapping options set for them in their actor factory.
 			const UActorFactory* ActorFactory = nullptr;
-			AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElement);
+			AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElement, /*bSilent*/ true);
 			if (Actor)
 			{
 				ActorFactory = GEditor->FindActorFactoryForActorClass(Actor->GetClass());

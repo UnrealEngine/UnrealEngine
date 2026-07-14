@@ -267,7 +267,7 @@ void FEntityPrefabEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy
 			}
 			else if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 			{
-				if (AEntityProxyActor* EntityProxyActor = Cast<AEntityProxyActor>(ActorElementDataUtil::GetActorFromHandle(ElementToSelect)))
+				if (AEntityProxyActor* EntityProxyActor = Cast<AEntityProxyActor>(ActorElementDataUtil::GetActorFromHandle(ElementToSelect, /*bSilent*/ true)))
 				{
 					EntityToSelect = EntityProxyActor->GetEntity();
 				}

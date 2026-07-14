@@ -1801,7 +1801,7 @@ bool UUnrealEdEngine::Exec_Pivot( const TCHAR* Str, FOutputDevice& Ar )
 				[&Center, &Count](const TTypedElement<ITypedElementWorldInterface>& InElement)
 			{
 				// Special case legacy ABrush handling
-				if (ABrush* Brush = Cast<ABrush>(ActorElementDataUtil::GetActorFromHandle(InElement)))
+				if (ABrush* Brush = Cast<ABrush>(ActorElementDataUtil::GetActorFromHandle(InElement, /*bSilent*/ true)))
 				{
 					// Treat brushes as a special case; calculate an effective position from the center point of the vertices.
 					// This way, "Center on Selection" has a special meaning for brushes.

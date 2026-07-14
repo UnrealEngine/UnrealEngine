@@ -41,7 +41,7 @@ void ULevelEditorCommonActions::FixupFolderDataPostDuplicate(const TArray<FTyped
 {
 	for (const FTypedElementHandle& ElementHandle : DuplicatedElements)
 	{
-		if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(ElementHandle))
+		if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(ElementHandle, /*bSilent*/ true))
 		{
 			UE::Editor::DataStorage::ActorFolders::FixupActorPostDuplicate(Actor);
 		}

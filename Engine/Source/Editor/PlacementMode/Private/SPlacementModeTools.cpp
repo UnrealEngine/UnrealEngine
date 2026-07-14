@@ -561,7 +561,7 @@ bool SPlacementAssetMenuEntry::TryPlacingItemInLevel(TNotNull<ULevel*> DesiredLe
 			{
 				for (const FTypedElementHandle& Element : PlacedItemsHandles)
 				{
-					if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(Element))
+					if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(Element, /*bSilent*/ true))
 					{
 						OutPlacedActor = Actor; 
 						break;
