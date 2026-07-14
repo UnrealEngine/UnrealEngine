@@ -315,7 +315,7 @@ public:
 	void FlushProfilerStats()
 	{
 		// Flush accumulated draw stats (if breadcrumbs are available to attach them to)
-		if (StatEvent && bSupportsBreadcrumbs)
+		if (StatEvent)
 		{
 			GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FStats>() = StatEvent;
 			StatEvent = {};
@@ -405,7 +405,6 @@ public:
 	void FillDynamicRenderingInfo(const FRHIRenderPassInfo& RenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo);
 
 	const ERHIPipeline RHIPipeline;
-	const bool bSupportsBreadcrumbs;
 	const bool bImmediate;
 
 	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch, uint32 MultiViewCount);

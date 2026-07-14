@@ -275,7 +275,6 @@ void FVulkanContextCommon::HandleReservedResourceCommits(TArrayView<const FRHITr
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, bool bInImmediate)
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline), EVulkanCommandBufferType::Primary)
 	, RHIPipeline(InPipeline)
-	, bSupportsBreadcrumbs(GRHIGlobals.SupportsTimestampRenderQueries)
 	, bImmediate(bInImmediate)
 {
 	// Create Pending state, contains pipeline states such as current shader and etc..
@@ -293,7 +292,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ER
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(ERHIPipeline::Graphics), InDevice.GetOptionalExtensions().HasKHRDynamicRendering ? EVulkanCommandBufferType::Parallel : EVulkanCommandBufferType::Secondary)
 	, RHIPipeline(ERHIPipeline::Graphics)
-	, bSupportsBreadcrumbs(false)
 	, bImmediate(false)
 	, CurrentParallelRenderPassInfo(InParallelRenderPassInfo)
 {
