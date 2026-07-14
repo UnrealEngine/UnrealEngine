@@ -2132,7 +2132,7 @@ namespace UE::Mutable::Private
 	{
 	public:
 
-		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, int32 InLODIndex, int32 InSectionIndex, uint8 ConversionFlags, uint32 MeshID);
+		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, int32 InBaseLODIndex, int32 InBaseSectionIndex, int32 InLODBias, uint8 ConversionFlags, uint32 MeshID);
 
 		// FIssuedTask interface
 		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
@@ -2141,8 +2141,9 @@ namespace UE::Mutable::Private
 	private:
 		uint8 MipmapsToSkip;
 		CodeRunner::FExternalResourceId Id;
-		int32 LODIndex = 0;
-		int32 SectionIndex = 0;
+		int32 BaseLODIndex = 0;
+		int32 BaseSectionIndex = 0;
+		int32 LODBias = 0;
 		uint8 ConversionFlags = 0;
 		uint32 MeshID = 0;
 
@@ -2152,11 +2153,12 @@ namespace UE::Mutable::Private
 	};
 
 
-	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, int32 InLODIndex, int32 InSectionIndex, uint8 InConversionFlags, uint32 InMeshID)
+	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, int32 InBaseLODIndex, int32 InBaseSectionIndex, int32 InLODBias, uint8 InConversionFlags, uint32 InMeshID)
 		: FIssuedTask(InOp)
 		, Id(InId)
-		, LODIndex(InLODIndex)
-		, SectionIndex(InSectionIndex)
+		, BaseLODIndex(InBaseLODIndex)
+		, BaseSectionIndex(InBaseSectionIndex)
+		, LODBias(InLODBias)
 		, ConversionFlags(InConversionFlags)
 		, MeshID(InMeshID)
 	{
@@ -2180,7 +2182,7 @@ namespace UE::Mutable::Private
 				Result = InResult;
 			};
 
-		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, LODIndex, SectionIndex, ConversionFlags, ResultCallback);
+		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, BaseLODIndex, BaseSectionIndex, LODBias, ConversionFlags, ResultCallback);
 
 		// return false indicating there is no work to do so Event is not overriden by a DoWork task.
 		return false;
@@ -2478,12 +2480,9 @@ namespace UE::Mutable::Private
 
 				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshParameter, Item));
 
-				int32 LODIndex = Args.LOD;
-				int32 SectionIndex = Args.Section;
-
 				CodeRunner::FExternalResourceId FullId;
 				FullId.MeshParameter = SkeletalMesh->PassthroughObject.Get();
-				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, Args.Flags, Args.MeshID);
+				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, Args.BaseLOD, Args.BaseSection, Args.LODBias, Args.Flags, Args.MeshID);
 			}
 
 			break;

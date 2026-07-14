@@ -815,8 +815,9 @@ namespace UE::Mutable::Private
     	struct MeshSkeletalMeshBreakArgs
     	{
     		PARAMETER SkeletalMeshParameter;
-    		uint8 LOD = 0;
-			uint8 Section = 0;
+    		uint8 BaseLOD = 0;
+			uint8 BaseSection = 0;
+			uint8 LODBias = 0;
 			uint8 Flags = 0;
 			uint32 MeshID = 0;
 		};

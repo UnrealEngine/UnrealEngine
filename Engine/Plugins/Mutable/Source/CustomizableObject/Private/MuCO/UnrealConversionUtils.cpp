@@ -2109,7 +2109,57 @@ namespace UnrealConversionUtils
 		});
 	}
 
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result)
+	int32 FindSectionAtLOD(USkeletalMesh& SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias)
+	{
+		const int32 TargetLODIndex = BaseLODIndex + LODBias;
+		if (TargetLODIndex < 0 || TargetLODIndex >= SkeletalMesh.GetLODNum())
+		{
+			return INDEX_NONE;
+		}
+
+		const FSkeletalMeshRenderData* RenderData = SkeletalMesh.GetResourceForRendering();
+		if (!RenderData || !RenderData->LODRenderData.IsValidIndex(BaseLODIndex) ||
+			!RenderData->LODRenderData[BaseLODIndex].RenderSections.IsValidIndex(BaseSectionIndex))
+		{
+			return INDEX_NONE;
+		}
+
+		if (LODBias == 0)
+		{
+			return BaseSectionIndex;
+		}
+
+		const FSkeletalMeshLODInfo* SourceLODInfo = SkeletalMesh.GetLODInfo(BaseLODIndex);
+		const FSkeletalMeshLODInfo* TargetLODInfo = SkeletalMesh.GetLODInfo(BaseLODIndex + LODBias);
+		if (!SourceLODInfo || !TargetLODInfo)
+		{
+			return INDEX_NONE;
+		}
+
+		const int32 SourceMaterialIndex = SourceLODInfo->LODMaterialMap.IsValidIndex(BaseSectionIndex) && SourceLODInfo->LODMaterialMap[BaseSectionIndex] != INDEX_NONE ?
+			SourceLODInfo->LODMaterialMap[BaseSectionIndex] :
+			RenderData->LODRenderData[BaseLODIndex].RenderSections[BaseSectionIndex].MaterialIndex;
+
+		const FSkeletalMeshLODRenderData& TargetLODRenderData = RenderData->LODRenderData[TargetLODIndex];
+
+		const int32 NumSections = TargetLODRenderData.RenderSections.Num();
+		for (int32 Index = 0; Index < NumSections; ++Index)
+		{
+			const int32 MaterialIndex = TargetLODInfo->LODMaterialMap.IsValidIndex(Index) && TargetLODInfo->LODMaterialMap[Index] != INDEX_NONE ?
+				TargetLODInfo->LODMaterialMap[Index] :
+				TargetLODRenderData.RenderSections[Index].MaterialIndex;
+
+			// Note: This maps mesh sections across LODs by MaterialSlot. If two mesh sections within a LOD use the same MaterialSlot it will return the first one.
+			if (MaterialIndex == SourceMaterialIndex)
+			{
+				return Index;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
@@ -2118,7 +2168,9 @@ namespace UnrealConversionUtils
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 		
-		if (!SkeletalMesh->GetResourceForRendering()->LODRenderData.IsValidIndex(LODIndex))
+		const int32 LODIndex = BaseLODIndex + LODBias;
+		const int32 SectionIndex = FindSectionAtLOD(*SkeletalMesh, BaseLODIndex, BaseSectionIndex, LODBias);
+		if (SectionIndex == INDEX_NONE)
 		{
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
