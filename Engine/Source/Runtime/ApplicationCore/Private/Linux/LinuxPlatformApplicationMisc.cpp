@@ -497,6 +497,12 @@ bool FLinuxPlatformApplicationMisc::IsUsingX11()
 	return IsUsingX11;
 }
 
+bool FLinuxPlatformApplicationMisc::RequiresParentedNotifications()
+{
+	// Pure Wayland cannot position a top-level surface; parenting + the popup role lets Slate anchor toasts.
+	return IsUsingWayland();
+}
+
 struct FDeferredDestroyWindow
 {
 	SDL_Window* Window;

@@ -396,6 +396,18 @@ bool FVulkanLinuxPlatform::IsWindowValid(void* WindowHandle)
 		return false;
 	}
 
+	// On Wayland an xdg_popup's role is assigned lazily during Show(): SDL defers it until the popup's
+	// parent surface is ready, which can land after the window has left the hidden state above. Presenting
+	// in that gap commits a buffer to the still-roleless wl_surface, after which get_xdg_surface is rejected
+	// with xdg_wm_base error 4 and the compositor drops the display connection. Hold off until SDL has
+	// created the xdg_surface. Toplevels assign their role at creation, so they are never gated here.
+	if (FLinuxPlatformApplicationMisc::IsUsingWayland() &&
+		(SDL_GetWindowFlags(Window) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)) != 0 &&
+		SDL_GetPointerProperty(SDL_GetWindowProperties(Window), SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, nullptr) == nullptr)
+	{
+		return false;
+	}
+
 	// On Wayland, the compositor can kill the display connection (e.g. protocol error).
 	// When this happens SDL sends SDL_EVENT_QUIT. Check for it here to break out of
 	// present/acquire loops that would otherwise spin forever on the dead connection.
