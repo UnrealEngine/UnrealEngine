@@ -10,6 +10,8 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/App.h"
+#include "Misc/Paths.h"
+#include "PluginDescriptor.h"
 #include "PluginReferenceDescriptor.h"
 #include "SourceControlHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -721,33 +723,38 @@ void FPluginToolsetSpec::Define()
 
 		It(TEXT("Round-trips a descriptor field change"), [this]()
 		{
-			const TSharedPtr<IPlugin> PluginToolsetPlugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
-			if (PluginToolsetPlugin.IsValid())
+			if (FApp::IsEngineInstalled() || FApp::IsInstalled())
 			{
-				if (FApp::IsEngineInstalled() && PluginToolsetPlugin->GetLoadedFrom() == EPluginLoadedFrom::Engine)
-				{
-					AddInfo(TEXT("PluginToolset is an engine plugin in an installed engine build. Skipping test."));
-					ExceptionHandler.Reset();
-					return;
-				}
-				if (FApp::IsInstalled() && PluginToolsetPlugin->GetType() != EPluginType::Mod)
-				{
-					AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
-					ExceptionHandler.Reset();
-					return;
-				}
-				if (!CanModifyPluginDescriptor(PluginToolsetPlugin.ToSharedRef()))
-				{
-					AddInfo(TEXT("PluginToolset descriptor file is read-only and source control is not available. Skipping test."));
-					ExceptionHandler.Reset();
-					return;
-				}
+				AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			// Round-trip against a throwaway descriptor under Saved/ - mutating a
+			// real engine .uplugin fails on build machines where the sync is
+			// read-only.
+			const FString TestPluginName = TEXT("PluginToolsetDescriptorRoundTripTest");
+			const FString TestPluginDir = FPaths::ProjectSavedDir() / TEXT("Temp") / TEXT("PluginToolsetTest");
+			const FString TestDescriptorFileName = TestPluginDir / TestPluginName + TEXT(".uplugin");
+
+			FText FailReason;
+			const FPluginDescriptor TestDescriptor;
+			if (!TestTrue(TEXT("Test descriptor written"), TestDescriptor.Save(TestDescriptorFileName, FailReason)))
+			{
+				ExceptionHandler.Reset();
+				return;
+			}
+			if (!TestTrue(TEXT("Test plugin registered"), IPluginManager::Get().AddToPluginsList(TestDescriptorFileName, &FailReason)))
+			{
+				IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+				ExceptionHandler.Reset();
+				return;
 			}
 
 			FPluginDescriptorToolsetInfo Original;
-			ExceptionHandler->CaptureErrorsIn([this, &Original]()
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName, &Original]()
 			{
-				Original = UPluginToolset::GetPluginDescriptor(TEXT("PluginToolset"));
+				Original = UPluginToolset::GetPluginDescriptor(TestPluginName);
 			});
 			ExpectNoException();
 
@@ -755,36 +762,31 @@ void FPluginToolsetSpec::Define()
 			Modified.Description = TEXT("PluginToolsetTestDescriptionXYZ12345");
 
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-			ExceptionHandler->CaptureErrorsIn([this, &Modified]()
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName, &Modified]()
 			{
-				UPluginToolset::UpdatePluginDescriptor(TEXT("PluginToolset"), Modified);
+				UPluginToolset::UpdatePluginDescriptor(TestPluginName, Modified);
 			});
 			ExpectNoException();
 
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-			ExceptionHandler->CaptureErrorsIn([this]()
+			ExceptionHandler->CaptureErrorsIn([this, &TestPluginName]()
 			{
-				const FPluginDescriptorToolsetInfo Updated = UPluginToolset::GetPluginDescriptor(TEXT("PluginToolset"));
+				const FPluginDescriptorToolsetInfo Updated = UPluginToolset::GetPluginDescriptor(TestPluginName);
 				TestEqual(TEXT("Description updated"), Updated.Description, FString(TEXT("PluginToolsetTestDescriptionXYZ12345")));
 			});
 			ExpectNoException();
 
 			// Restore
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-			ExceptionHandler->CaptureErrorsIn([this, &Original]()
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName, &Original]()
 			{
-				UPluginToolset::UpdatePluginDescriptor(TEXT("PluginToolset"), Original);
+				UPluginToolset::UpdatePluginDescriptor(TestPluginName, Original);
 			});
 			ExpectNoException();
 
-			if (USourceControlHelpers::IsAvailable())
-			{
-				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
-				if (Plugin.IsValid())
-				{
-					USourceControlHelpers::RevertFiles({ Plugin->GetDescriptorFileName() });
-				}
-			}
+			// Unregister and delete the throwaway plugin
+			IPluginManager::Get().RemoveFromPluginsList(TestDescriptorFileName);
+			IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
 		});
 
 		It(TEXT("No-op when descriptor is unchanged"), [this]()
@@ -887,39 +889,44 @@ void FPluginToolsetSpec::Define()
 
 		It(TEXT("Add/remove dependency round-trip"), [this]()
 		{
-			const TSharedPtr<IPlugin> PluginToolsetPlugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
-			if (PluginToolsetPlugin.IsValid())
+			if (FApp::IsEngineInstalled() || FApp::IsInstalled())
 			{
-				if (FApp::IsEngineInstalled() && PluginToolsetPlugin->GetLoadedFrom() == EPluginLoadedFrom::Engine)
-				{
-					AddInfo(TEXT("PluginToolset is an engine plugin in an installed engine build. Skipping test."));
-					ExceptionHandler.Reset();
-					return;
-				}
-				if (FApp::IsInstalled() && PluginToolsetPlugin->GetType() != EPluginType::Mod)
-				{
-					AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
-					ExceptionHandler.Reset();
-					return;
-				}
-				if (!CanModifyPluginDescriptor(PluginToolsetPlugin.ToSharedRef()))
-				{
-					AddInfo(TEXT("PluginToolset descriptor file is read-only and source control is not available. Skipping test."));
-					ExceptionHandler.Reset();
-					return;
-				}
+				AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			// Round-trip against a throwaway descriptor under Saved/ - mutating a
+			// real engine .uplugin fails on build machines where the sync is
+			// read-only.
+			const FString TestPluginName = TEXT("PluginToolsetRoundTripTest");
+			const FString TestPluginDir = FPaths::ProjectSavedDir() / TEXT("Temp") / TEXT("PluginToolsetTest");
+			const FString TestDescriptorFileName = TestPluginDir / TestPluginName + TEXT(".uplugin");
+
+			FText FailReason;
+			const FPluginDescriptor TestDescriptor;
+			if (!TestTrue(TEXT("Test descriptor written"), TestDescriptor.Save(TestDescriptorFileName, FailReason)))
+			{
+				ExceptionHandler.Reset();
+				return;
+			}
+			if (!TestTrue(TEXT("Test plugin registered"), IPluginManager::Get().AddToPluginsList(TestDescriptorFileName, &FailReason)))
+			{
+				IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+				ExceptionHandler.Reset();
+				return;
 			}
 
 			// Add a dependency that is not already present
-			ExceptionHandler->CaptureErrorsIn([this]()
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
 			{
-				UPluginToolset::AddPluginDependency(TEXT("PluginToolset"), TEXT("DataflowCore"), true, false);
+				UPluginToolset::AddPluginDependency(TestPluginName, TEXT("DataflowCore"), true, false);
 			});
 			ExpectNoException();
 
 			// Verify the dependency appears in the in-memory descriptor
 			{
-				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TestPluginName);
 				if (TestTrue(TEXT("Plugin found"), Plugin.IsValid()))
 				{
 					const bool bFound = Plugin->GetDescriptor().Plugins.ContainsByPredicate(
@@ -930,15 +937,15 @@ void FPluginToolsetSpec::Define()
 
 			// Remove it
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-			ExceptionHandler->CaptureErrorsIn([this]()
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
 			{
-				UPluginToolset::RemovePluginDependency(TEXT("PluginToolset"), TEXT("DataflowCore"));
+				UPluginToolset::RemovePluginDependency(TestPluginName, TEXT("DataflowCore"));
 			});
 			ExpectNoException();
 
 			// Verify it is gone
 			{
-				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TestPluginName);
 				if (TestTrue(TEXT("Plugin found"), Plugin.IsValid()))
 				{
 					const bool bFound = Plugin->GetDescriptor().Plugins.ContainsByPredicate(
@@ -947,15 +954,9 @@ void FPluginToolsetSpec::Define()
 				}
 			}
 
-			// Revert SCC changes to avoid leaving a checkout open
-			if (USourceControlHelpers::IsAvailable())
-			{
-				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
-				if (Plugin.IsValid())
-				{
-					USourceControlHelpers::RevertFiles({ Plugin->GetDescriptorFileName() });
-				}
-			}
+			// Unregister and delete the throwaway plugin
+			IPluginManager::Get().RemoveFromPluginsList(TestDescriptorFileName);
+			IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
 		});
 	});
 
