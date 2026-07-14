@@ -878,7 +878,11 @@ UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::
 	CachedPose.RootMotionTransform = PoseResult.RootMotionTransform;
 	CachedPose.Pose = MoveTemp(PoseResult.Pose);
 
-	const int32 NumBones = CachedPose.Pose.GetNumBones();
+	// Bound by the pose's own transform buffer rather than GetNumBones(), which
+	// re-queries the reference pose. The data registry can release and regenerate
+	// that reference pose between evaluations (e.g. an LOD change), leaving its bone
+	// count out of step with the buffer the bake produced.
+	const int32 NumBones = CachedPose.Pose.LocalTransformsView.Num();
 	if (NumBones > 0)
 	{
 		// Use the bake result's root motion transform as the base for world-space
