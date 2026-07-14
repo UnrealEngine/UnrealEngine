@@ -1278,7 +1278,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 		PrepareMaterialSourceStringParameters();
 		GenerateMaterialCacheSource();
 
-		if (!bDisableTranslationDDC && DDCQueryCompleted)
+		if (!bDisableTranslationDDC)
 		{
 			if (bVerbose)
 			{
