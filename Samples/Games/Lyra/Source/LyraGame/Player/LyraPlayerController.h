@@ -19,6 +19,7 @@ class APlayerState;
 class FPrimitiveComponentId;
 class IInputInterface;
 class ULyraAbilitySystemComponent;
+class ULyraLatencyCalibrometerComponent;
 class ULyraSettingsShared;
 class UObject;
 class UPlayer;
@@ -111,6 +112,10 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<APlayerState> LastSeenPlayerState;
+
+	// Input-to-display latency calibrometer; only created in non-shipping builds (see the constructor).
+	UPROPERTY()
+	TObjectPtr<ULyraLatencyCalibrometerComponent> CalibrometerComponent;
 
 private:
 	UFUNCTION()

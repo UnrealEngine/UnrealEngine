@@ -24,6 +24,9 @@
 #include "ReplaySubsystem.h"
 #include "Development/LyraDeveloperSettings.h"
 #include "GameMapsSettings.h"
+#if !UE_BUILD_SHIPPING
+#include "Development/LyraLatencyCalibrometerComponent.h"
+#endif
 #if WITH_RPC_REGISTRY
 #include "Tests/LyraGameplayRpcRegistrationComponent.h"
 #include "HttpServerModule.h"
@@ -60,6 +63,11 @@ ALyraPlayerController::ALyraPlayerController(const FObjectInitializer& ObjectIni
 #if USING_CHEAT_MANAGER
 	CheatClass = ULyraCheatManager::StaticClass();
 #endif // #if USING_CHEAT_MANAGER
+
+#if !UE_BUILD_SHIPPING
+	// Development-only input-to-display latency calibrometer; never created in shipping builds.
+	CalibrometerComponent = CreateDefaultSubobject<ULyraLatencyCalibrometerComponent>(TEXT("LatencyCalibrometerComponent"));
+#endif
 }
 
 void ALyraPlayerController::PreInitializeComponents()
@@ -105,6 +113,14 @@ void ALyraPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 void ALyraPlayerController::ReceivedPlayer()
 {
 	Super::ReceivedPlayer();
+
+#if !UE_BUILD_SHIPPING
+	// The input system is initialized by this point, so let the latency calibrometer bind its test key.
+	if (CalibrometerComponent)
+	{
+		CalibrometerComponent->ReceivedPlayer();
+	}
+#endif
 }
 
 void ALyraPlayerController::PlayerTick(float DeltaTime)
