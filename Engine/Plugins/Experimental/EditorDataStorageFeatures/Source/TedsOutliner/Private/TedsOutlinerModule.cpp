@@ -48,14 +48,20 @@ namespace UE::Editor::Outliner
 
 	void RefreshLevelEditorTedsOutliner(bool bAlwaysInvoke)
 	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::GetModuleChecked<FTedsOutlinerModule>("TedsOutliner");
-		FName TabId = TedsOutlinerModule.GetTedsOutlinerTabName();
-
-		TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-		if(LevelEditorTabManager.IsValid() && (bAlwaysInvoke || LevelEditorTabManager->FindExistingLiveTab(TabId)))
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+		FTedsOutlinerModule* TedsOutlinerModule = FModuleManager::GetModulePtr<FTedsOutlinerModule>("TedsOutliner");
+		
+		// If the level editor doesn't exist because the module hasn't been loaded yet, there is no outliner to refresh. The correct outliner
+		// will be created when it is loaded by reading the new cvar value
+		if (LevelEditorModule && TedsOutlinerModule)
 		{
-			LevelEditorTabManager->TryInvokeTab(TabId);
+			FName TabId = TedsOutlinerModule->GetTedsOutlinerTabName();
+        
+			TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule->GetLevelEditorTabManager();
+			if(LevelEditorTabManager.IsValid() && (bAlwaysInvoke || LevelEditorTabManager->FindExistingLiveTab(TabId)))
+			{
+				LevelEditorTabManager->TryInvokeTab(TabId);
+			}
 		}
 	}
 	
