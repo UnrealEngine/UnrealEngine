@@ -2126,8 +2126,12 @@ namespace UnrealBuildTool
 					}
 				}
 
-				
-				if (Name != "Catch2")
+				// Inject Catch2 as a dependency into (almost) every module when compiling with tests on.
+				// But do not add it to modules that also inject themselves into every module including Catch2,
+				// Because that creates a circular reference.
+				if (Name != "Catch2" // Don't inject Catch2 into itself
+					&& Name != "Instrumentation" // Don't inject into Instrumentation; Instrumentation injects into Catch2
+				)
 				{
 					if (!PrivateDependencyModuleNames.Contains("Catch2"))
 					{
