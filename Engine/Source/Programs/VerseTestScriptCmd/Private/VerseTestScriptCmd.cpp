@@ -6517,12 +6517,14 @@ bool TestPrintScriptCallstack()
         /*
         Verse VM Call Stack:
             [native] (/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack
-            <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/PrintScriptCallstack.versetest (/Verse.org/VerseTests:)RunScriptCallstackTest:9
-            <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/PrintScriptCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:12
+            PrintScriptCallstack.versetest (/Verse.org/VerseTests:)RunScriptCallstackTest:9
+            PrintScriptCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:12
         */
+        // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
         bTestSucceeds = WarningContext.HasWarningSubstring(TEXT("Verse VM Call Stack:")) &&
-            WarningContext.HasWarningSubstring(TEXT("(/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack")) &&
-            WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)RunScriptCallstackTest"));
+            WarningContext.HasWarningSubstring(TEXT("[native] (/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack")) &&
+            WarningContext.HasWarningSubstring(TEXT("PrintScriptCallstack.versetest (/Verse.org/VerseTests:)RunScriptCallstackTest")) &&
+            WarningContext.HasWarningSubstring(TEXT("PrintScriptCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0"));
 #elif DO_BLUEPRINT_GUARD
         /*
         Script Stack (2 frames) :
@@ -6555,26 +6557,29 @@ TOptional<EVerseTrue> TestRuntimeErrorHasValidCallstack()
 
     Truncated callstack follows:
 	    (/Verse.org/Verse:)Err(:[]char)	(Source: Unknown source location.)
-	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/RuntimeErrorCallstack.versetest(7,1, 8,2))
-	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/RuntimeErrorCallstack.versetest(10,1, 11,2))
+	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: RuntimeErrorCallstack.versetest(7,1, 8,2))
+	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: RuntimeErrorCallstack.versetest(10,1, 11,2))
 
     ---------- BPVM ----------
 
     ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')
 
     Truncated callstack follows:
-	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/RuntimeErrorCallstack.versetest(7,8, 8,9))
+	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: RuntimeErrorCallstack.versetest(7,8, 8,9))
 	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
     */
 
     bool bIsValid = ErrorText.Contains(TEXT("ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')"));
     bIsValid &= ErrorText.Contains(TEXT("Truncated callstack follows:"));
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest"));
+
+    // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
 #if WITH_VERSE_VM
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/Verse:)Err(:[]char)"));
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests/_TestScript:)assert0"));
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/Verse:)Err(:[]char)\t(Source: Unknown source location.)"));
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests/_TestScript:)assert0\t(Source: RuntimeErrorCallstack.versetest("));
 #else
-    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0"));
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
+    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0, 0,0))"));
 #endif
 
     // clang-format on
@@ -6597,33 +6602,39 @@ bool TestRuntimeWarningCallstack()
 
     Truncated callstack follows:
 	    (/Verse.org/Tests/VerseTestScriptCmd:)TestRuntimeWarningCallstack	(Source: Unknown source location.)
-	    (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: <repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(7,1, 8,2))
-	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: <repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(10,1, 11,2))
+	    (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: RuntimeWarningCallstack.versetest(7,1, 8,2))
+	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: RuntimeWarningCallstack.versetest(10,1, 11,2))
 
     ---------- BPVM, with AutoRTFM ----------
 
     WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
 
     Truncated callstack follows:
-        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	<repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(7,32, 8,33))
-        (/Verse.org/VerseTests/_TestScript:)assert0	(Source: <repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(9,1, 10,2))
+        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: RuntimeWarningCallstack.versetest(7,32, 8,33))
+        (/Verse.org/VerseTests/_TestScript:)assert0	(Source: RuntimeWarningCallstack.versetest(9,1, 10,2))
 
     ---------- BPVM, without AutoRTFM ----------
 
     WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
 
     Truncated callstack follows:
-        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	<repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(7,32, 8,33))
+        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: RuntimeWarningCallstack.versetest(7,32, 8,33))
 	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
     */
 
     bool bIsValid = WarningContext.HasWarningSubstring(TEXT("WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)"));
     bIsValid &= WarningContext.HasWarningSubstring(TEXT("Truncated callstack follows:"));
+
+    // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
 #if WITH_VERSE_VM
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/Tests/VerseTestScriptCmd:)TestRuntimeWarningCallstack"));
-#endif
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack"));
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/Tests/VerseTestScriptCmd:)TestRuntimeWarningCallstack\t(Source: Unknown source location.)"));
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack\t(Source: RuntimeWarningCallstack.versetest("));
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests/_TestScript:)assert0\t(Source: RuntimeWarningCallstack.versetest("));
+#else
+    // The assert0 frame's source differs when AutoRTFM is off (real source vs Unknown), so only its function is checked.
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack\t(Source: RuntimeWarningCallstack.versetest("));
     bIsValid &= WarningContext.HasWarningSubstring(TEXT("TestScript:)assert0"));
+#endif
 
     // clang-format on
 

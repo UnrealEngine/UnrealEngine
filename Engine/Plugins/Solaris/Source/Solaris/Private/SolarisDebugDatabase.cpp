@@ -573,10 +573,19 @@ bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPa
 		{
 			const uLang::CUTF8String& SnippetPath = GetSnippetPath(Tracepoint->SnippetId);
 			FName VersePackageName = GetVersePackageName(Tracepoint->SnippetId);
-			const uLang::CUTF8String ClientPath =
-				EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::UseRelativeSourcePaths)
-				? SnippetPath
-				: MapPathToClient(VersePackageName, SnippetPath);
+			uLang::CUTF8String ClientPath;
+			if (EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::UseRelativeSourcePaths))
+			{
+				// SnippetPath should generally be relative to the package root, but FSolIdeDataSource has no
+				// package root and generally provides absolute paths.
+				ClientPath = uLang::FilePathUtils::IsPathRelative(SnippetPath)
+					? SnippetPath
+					: uLang::FilePathUtils::GetFileName(SnippetPath);
+			}
+			else
+			{
+				ClientPath = MapPathToClient(VersePackageName, SnippetPath);
+			}
 			DiagnosticEntry.Location.FilePath = (ClientPath.IsFilled() ? &ClientPath : &SnippetPath)->AsCString();
 			DiagnosticEntry.FunctionName = FULangConversionUtils::ULangStrToFString(FoundFunction.Name);
 			checkf(!DiagnosticEntry.FunctionName.IsEmpty(), TEXT("Encountered an empty function name!"));

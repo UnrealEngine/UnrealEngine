@@ -2,6 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMFrame.h"
+#include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
@@ -23,7 +24,18 @@ void VFrame::GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* P
 		StringBuilder << TEXT("\t");
 		if (const VUniqueString* FilePath = Procedure->FilePath.Get(); FilePath && !FilePath->AsStringView().IsEmpty())
 		{
-			StringBuilder << FilePath->AsStringView();
+			FString FilePathStr(FilePath->AsStringView());
+
+			// FilePath is generally relative to the package root, but FSolIdeDataSource has no package root and
+			// sets the FilePath to an absolute path.
+			if (FPaths::IsRelative(FilePathStr))
+			{
+				StringBuilder << FilePathStr;
+			}
+			else
+			{
+				StringBuilder << FPaths::GetCleanFilename(FilePathStr);
+			}
 		}
 		if (const VUniqueString* Name = Procedure->Name.Get(); Name && !Name->AsStringView().IsEmpty())
 		{

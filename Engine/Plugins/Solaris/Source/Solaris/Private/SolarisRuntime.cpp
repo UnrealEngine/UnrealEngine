@@ -1025,7 +1025,7 @@ bool FSolarisRuntime::GetVVMDebugCallstack(
 						? Verse::CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread()
 						: INT_MAX;
 
-	auto EmitFrame = [&Context, &AddDiagnosticEntry, &Depth, &MaxDepth](Verse::VUniqueString* Name, Verse::VUniqueString* FilePath, const Verse::FLocation* Location) {
+	auto EmitFrame = [&Context, &AddDiagnosticEntry, &Depth, &MaxDepth, Options](Verse::VUniqueString* Name, Verse::VUniqueString* FilePath, const Verse::FLocation* Location) {
 		if (Depth >= MaxDepth)
 		{
 			return;
@@ -1043,6 +1043,15 @@ bool FSolarisRuntime::GetVVMDebugCallstack(
 		if (FilePath && FilePath->Num() > 0)
 		{
 			Entry.Location.FilePath = FString(FilePath->AsStringView());
+			if (EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::UseRelativeSourcePaths))
+			{
+				// FilePath is generally relative to the package root, but FSolIdeDataSource has no package root and
+				// sets the FilePath to an absolute path.
+				if (!FPaths::IsRelative(Entry.Location.FilePath))
+				{
+					Entry.Location.FilePath = FPaths::GetCleanFilename(Entry.Location.FilePath);
+				}
+			}
 		}
 
 		if (Name && Name->Num() > 0)
