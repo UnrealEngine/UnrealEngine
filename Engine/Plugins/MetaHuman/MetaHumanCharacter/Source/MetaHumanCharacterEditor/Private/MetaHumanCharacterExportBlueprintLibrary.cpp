@@ -151,6 +151,31 @@ static bool WriteDNAFile(const FString& InDirectoryPath, const FString& InFileNa
 	return true;
 }
 
+// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig.
+// Mirror of the workaround in UDNAImporter::ExportDNA.
+TSharedPtr<IDNAReader> NormalizeReaderForLegacyUEMHCExport(const TSharedPtr<IDNAReader>& InReader, const FDNAConfig& TargetConfig)
+{
+	if (!InReader.IsValid())
+	{
+		return InReader;
+	}
+
+	const bool bIsSameCoordinateSystem =
+		InReader->GetCoordinateSystem() == TargetConfig.CoordinateSystem &&
+		InReader->GetRotationSequence() == TargetConfig.RotationSequence &&
+		InReader->GetRotationSign()     == TargetConfig.RotationSign     &&
+		InReader->GetFaceWindingOrder() == TargetConfig.FaceWindingOrder;
+
+	if (bIsSameCoordinateSystem)
+	{
+		return InReader;
+	}
+
+	TArray<uint8> DNABuffer;
+	SaveDNAToBuffer(InReader.Get(), EDNADataLayer::All, DNABuffer);
+	return LoadDNAFromBuffer(&DNABuffer, TargetConfig);
+}
+
 } // namespace UE::MetaHuman::DNAExportInternal
 
 void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* InCharacter, const FMetaHumanDNAExportParams& InParams)
@@ -210,7 +235,10 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 				}
 				if (bValidExternalPath)
 				{
-					bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s_Head.dna"), *CharacterName), FaceDNAReader.Get());
+					// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig
+					const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+					const TSharedPtr<IDNAReader> ExportReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(FaceDNAReader, TargetConfig);
+					bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s_Head.dna"), *CharacterName), ExportReader.Get());
 				}
 				UE::MetaHuman::Analytics::RecordSaveFaceDNAEvent(InCharacter);
 			}
@@ -247,7 +275,10 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 			}
 			if (bValidExternalPath)
 			{
-				bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s_Body.dna"), *CharacterName), &BodyDnaReader.Get());
+				// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig
+				const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+				const TSharedPtr<IDNAReader> ExportReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(BodyDnaReader.ToSharedPtr(), TargetConfig);
+				bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s_Body.dna"), *CharacterName), ExportReader.Get());
 			}
 
 			UE::MetaHuman::Analytics::RecordSaveBodyDNAEvent(InCharacter);
@@ -944,7 +975,10 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportPosedDNA(UMetaHumanCharact
 
 	if (bValidExternalPath)
 	{
-		bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s.dna"), *PosedAssetName), PosedDNA.Get());
+		// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig
+		const FDNAConfig TargetConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+		const TSharedPtr<IDNAReader> ExportReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(PosedDNA, TargetConfig);
+		bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s.dna"), *PosedAssetName), ExportReader.Get());
 	}
 
 	if (bHasErrors)
