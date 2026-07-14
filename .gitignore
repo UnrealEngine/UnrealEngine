@@ -131,8 +131,8 @@
 *~
 
 # Exceptions
-/*.sln
-/*.slnx
+*.sln
+*.slnx
 /*.xcodeproj
 /Makefile
 /CMakeLists.txt
