@@ -176,7 +176,11 @@ TSharedRef<SNotificationList> FSlateNotificationManager::CreateStackForArea(cons
 	// Prevent tying a notification to a window that is minimized because a minimized window isn't painted
 	// and therefore the notification wouldn't be either.
 
-	if (Window.IsValid() && Window->IsVisible() && !Window->IsWindowMinimized())
+	// Also guard against a parent window whose native OS handle has been destroyed (e.g. during a
+	// project switch). AddWindowAsNativeChild skips MakeWindow when GetOSWindowHandle() is null,
+	// leaving the notification SWindow without a NativeWindow and causing an ensure in ShowWindow().
+	if (Window.IsValid() && Window->IsVisible() && !Window->IsWindowMinimized()
+		&& Window->GetNativeWindow().IsValid() && Window->GetNativeWindow()->GetOSWindowHandle())
 	{
 		FSlateApplication::Get().AddWindowAsNativeChild(NotificationWindow, Window.ToSharedRef(), bShowNotificationImmediately);
 	}
