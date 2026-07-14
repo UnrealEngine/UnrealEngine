@@ -7,6 +7,7 @@
 #include "Hash/xxhash.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 
 
@@ -125,7 +126,8 @@ void FWorldPartitionStreamingTrace::EnsureContainerHierarchyDescribed(UWorldStre
 
 	const FName LevelPackageName = InCell->GetLevelPackageName();
 	const FString PackageNameString = LevelPackageName.IsNone() ? FString() : LevelPackageName.ToString();
-	InSubsystem->EnsureContainerDescribed(InCellId, ParentId, InCell->GetDebugName(), PackageNameString, InCell->GetCellBounds(), Tags);
+	const FBox CellWorldBounds = InCell->GetCellBounds().TransformBy(InCell->GetOuterWorld()->GetWorldPartition()->GetInstanceTransform());
+	InSubsystem->EnsureContainerDescribed(InCellId, ParentId, InCell->GetDebugName(), PackageNameString, CellWorldBounds, Tags);
 
 #if UE_TRACE_WORLD_STREAMING_DEPENDENCIES_ENABLED
 	InSubsystem->TraceDependenciesForPackage(InCellId, LevelPackageName);
