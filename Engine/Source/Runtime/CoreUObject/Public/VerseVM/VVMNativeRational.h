@@ -68,7 +68,7 @@ struct FNormalizedVerseRational
 	/** Construction from explicit numerator and denominator */
 	FNormalizedVerseRational(int64 InNumerator, int64 InDenominator = 1)
 	{
-		*this = FVerseRational{ InNumerator, InDenominator }
+		*this = FVerseRational{InNumerator, InDenominator}
 					.ReduceAndNormalizeSigns();
 	}
 
@@ -81,7 +81,7 @@ struct FNormalizedVerseRational
 	/** Implicit conversion to a non-normalized rational */
 	operator FVerseRational() const
 	{
-		return FVerseRational{ Numerator, Denominator };
+		return FVerseRational{Numerator, Denominator};
 	}
 
 	friend uint32 GetTypeHash(const FNormalizedVerseRational& R)
