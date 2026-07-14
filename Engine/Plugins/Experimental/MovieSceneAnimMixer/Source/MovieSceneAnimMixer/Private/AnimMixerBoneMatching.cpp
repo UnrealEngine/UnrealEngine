@@ -255,7 +255,15 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 
 	if (!UnderlyingResult.IsValid() || !SectionResult.IsValid())
 	{
-		return Result;
+		// The underlying or section pose evaluated to nothing - e.g. the mixer
+		// track is muted/deactivated or its bound object (a muted/destroyed
+		// spawnable) is gone, so the rematch was triggered against an empty
+		// evaluation. Don't clobber the previously-computed match with identity;
+		// preserve the last-good transform and mark it dirty so it recomputes
+		// once evaluation is live again (unmute / reactivate / respawn).
+		FMovieSceneBoneMatchData Preserved = Settings;
+		Preserved.bIsDirty = true;
+		return Preserved;
 	}
 
 	Result.MatchTransform = ComputeMatchOffset(UnderlyingBoneCS, SectionBoneCS, SectionRootCS, SectionBoneRelToRoot, Settings);
