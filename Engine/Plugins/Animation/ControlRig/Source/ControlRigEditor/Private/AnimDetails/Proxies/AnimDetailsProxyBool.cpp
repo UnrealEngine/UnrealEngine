@@ -103,7 +103,7 @@ namespace UE::ControlRigEditor::Private
 				ResolvedProperties.Add(ResolvedProperty);
 
 				const FStructProperty* const StructProperty = CastField<FStructProperty>(ResolvedProperty);
-				Struct = StructProperty ? StructProperty->Struct : nullptr;
+				Struct = StructProperty ? StructProperty->Struct.Get() : nullptr;
 			}
 
 			if (ResolvedProperties.Last() != &Property)
