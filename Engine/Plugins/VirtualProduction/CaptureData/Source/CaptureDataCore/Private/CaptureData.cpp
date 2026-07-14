@@ -278,6 +278,11 @@ TArray<UFootageCaptureData::FPathAssociation> UFootageCaptureData::CheckImageSeq
 
 UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(ECaptureDataInitializedCheck InInitializedCheck) const
 {
+	auto IsFrameRateValid = [](const FFrameRate& InFrameRate)
+		{
+			return InFrameRate.Numerator > 0 && InFrameRate.Denominator > 0;
+		};
+
 	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::ImageSequences))
 	{
 		CHECK_AND_PRINT_RET(!ImageSequences.IsEmpty(), TEXT("Capture Data doesn't contain image sequences"));
@@ -287,7 +292,7 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(E
 			UImgMediaSource* ImageSequence = ImageSequences[Index];
 
 			CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(ImageSequence), TEXT("Image Sequence asset is invalid"));
-			CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
+			CHECK_AND_PRINT_RET(IsFrameRateValid(ImageSequence->FrameRateOverride), TEXT("Image Sequence asset contains invalid frame rate"));
 		}
 	}
 
@@ -300,7 +305,7 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(E
 			UImgMediaSource* DepthSequence = DepthSequences[Index];
 
 			CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(DepthSequence), TEXT("Depth Sequence asset is invalid"));
-			CHECK_AND_PRINT_RET(DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
+			CHECK_AND_PRINT_RET(IsFrameRateValid(DepthSequence->FrameRateOverride), TEXT("Depth Sequence asset contains invalid frame rate"));
 		}
 	}
 
