@@ -13,6 +13,7 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "ISequencerModule.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "ParticleHelper.h"
 #include "ParticleModuleDetails.h"
@@ -62,12 +63,8 @@ public:
 
 		RegisterParticleModuleCustomizations();
 
-		if (GEditor)
-		{
-			ExecParticleInvokedHandle = GEditor->OnExecParticleInvoked().AddRaw(this, &FCascadeEditorModule::OnExecParticleInvoked);
-			SelectMatchingEmittersHandle = GEditor->OnSelectMatchingEmittersRequested().AddRaw(this, &FCascadeEditorModule::OnSelectMatchingEmittersRequested);
-			GEditor->GetActorFocusBoundsExtent.BindRaw(this, &FCascadeEditorModule::GetActorFocusBoundsExtent);
-		}
+		// GEditor isn't constructed yet at this loading phase; defer editor bindings to post-engine-init.
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCascadeEditorModule::OnPostEngineInit);
 
 		UThumbnailManager::Get().RegisterCustomRenderer(UParticleSystem::StaticClass(), UParticleSystemThumbnailRenderer::StaticClass());
 
@@ -96,6 +93,8 @@ public:
 			FComponentAssetBrokerage::UnregisterBroker(ParticleSystemComponentBroker);
 		}
 
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+
 		if (GEditor)
 		{
 			GEditor->OnExecParticleInvoked().Remove(ExecParticleInvokedHandle);
@@ -116,6 +115,16 @@ public:
 
 		MenuExtensibilityManager.Reset();
 		ToolBarExtensibilityManager.Reset();
+	}
+
+	void OnPostEngineInit()
+	{
+		if (GEditor)
+		{
+			ExecParticleInvokedHandle = GEditor->OnExecParticleInvoked().AddRaw(this, &FCascadeEditorModule::OnExecParticleInvoked);
+			SelectMatchingEmittersHandle = GEditor->OnSelectMatchingEmittersRequested().AddRaw(this, &FCascadeEditorModule::OnSelectMatchingEmittersRequested);
+			GEditor->GetActorFocusBoundsExtent.BindRaw(this, &FCascadeEditorModule::GetActorFocusBoundsExtent);
+		}
 	}
 
 	/** Handles PARTICLE RESET [SELECTED|ALL] exec commands broadcast from UEditorEngine::Exec_Particle. */
