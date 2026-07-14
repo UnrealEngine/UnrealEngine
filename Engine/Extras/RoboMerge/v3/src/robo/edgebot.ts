@@ -1130,6 +1130,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				newCl: finalCl,
 				outcome: 'restored',
 				fileCount: pending.backoutRestoreFileCount ?? 0,
+				swarmURL: this.p4.swarmURL,
 			})
 		}
 

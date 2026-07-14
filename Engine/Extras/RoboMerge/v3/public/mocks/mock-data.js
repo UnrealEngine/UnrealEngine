@@ -497,9 +497,9 @@
 	];
 
 	window.__mockBackoutLog = [
-		{ time: new Date(hoursAgo(1)).toISOString(),  target: 'Dev-Beta',   sourceCl: 53193001, newCl: 53193410, outcome: 'restored',  fileCount: 4, detail: '' },
-		{ time: new Date(hoursAgo(3)).toISOString(),  target: 'Dev-Perkin', sourceCl: 53180522, newCl: 53180644, outcome: 'blocked',   fileCount: 0, detail: 'Backout of CL 53180522 to Dev-Perkin needs manual stomp restore on 2 file(s)' },
-		{ time: new Date(hoursAgo(9)).toISOString(),  target: 'Dev-Pootle', sourceCl: 53120010, newCl: 53120311, outcome: 'redundant', fileCount: 0, detail: '' },
-		{ time: new Date(hoursAgo(26)).toISOString(), target: 'Dev-Beta',   sourceCl: 52990777, newCl: 52990801, outcome: 'restored',  fileCount: 1, detail: '' }
+		{ time: new Date(hoursAgo(1)).toISOString(),  target: 'Dev-Beta',   sourceCl: 53193001, newCl: 53193410, outcome: 'restored',  fileCount: 4, detail: '', swarmURL: SWARM },
+		{ time: new Date(hoursAgo(3)).toISOString(),  target: 'Dev-Perkin', sourceCl: 53180522, newCl: 0,        outcome: 'blocked',   fileCount: 0, detail: 'Backout of CL 53180522 to Dev-Perkin needs manual stomp restore on 2 file(s)', swarmURL: SWARM },
+		{ time: new Date(hoursAgo(9)).toISOString(),  target: 'Dev-Pootle', sourceCl: 53120010, newCl: 0,        outcome: 'redundant', fileCount: 0, detail: '', swarmURL: SWARM },
+		{ time: new Date(hoursAgo(26)).toISOString(), target: 'Dev-Beta',   sourceCl: 52990777, newCl: 52990801, outcome: 'restored',  fileCount: 1, detail: '', swarmURL: SWARM }
 	];
 })();
