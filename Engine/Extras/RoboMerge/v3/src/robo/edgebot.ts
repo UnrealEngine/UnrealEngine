@@ -76,6 +76,8 @@ export class EdgeMergeResults {
 	// accumulated errors for all edges
 	errors: string[] = []
 	deferred = false
+	// errors were RoboMerge syntax errors (handleSyntaxError already DM'd the user)
+	syntaxError = false
 }
 
 
