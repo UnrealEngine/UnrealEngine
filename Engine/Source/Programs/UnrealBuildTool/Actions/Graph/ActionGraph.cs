@@ -3,7 +3,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Hashing;
 using System.Runtime;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -481,8 +483,17 @@ namespace UnrealBuildTool
 				Action.IncrementDependentCount(new HashSet<LinkedAction>(), Action.bIsHighPriority);
 			});
 
-			// Sort actions by number of actions depending on them, descending. Secondary sort criteria is file size.
-			Actions.Sort(LinkedAction.Compare);
+			// Use the hostname to provide a stable value for the same machine across UBT runs, so users
+			// don't see the ordering of actions randomly change.
+			string Hostname = Unreal.MachineName;
+			long Seed;
+			unchecked
+			{
+				Seed = (long)XxHash3.HashToUInt64(MemoryMarshal.AsBytes(Hostname.AsSpan()));
+			}
+			LinkedActionComparer Comparer = new(Seed);
+
+			Actions.Sort(Comparer);
 
 			// Now when everything is sorted we want to move link actions and actions that can't run remotely to as early as possible
 			// Find the last prereq action and set the sort index to the same. since action has at least one more dependency it will end up after in the next sorting call
@@ -502,7 +513,7 @@ namespace UnrealBuildTool
 			}
 
 			// Sort again now when we have set sorting index and will put link actions earlier
-			Actions.Sort(LinkedAction.Compare);
+			Actions.Sort(Comparer);
 		}
 
 		/// <summary>

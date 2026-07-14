@@ -116,41 +116,4 @@ internal class LinkedAction : IExternalAction
 			}
 		}
 	}
-
-	/// <summary>
-	/// Compares two actions. See implementation for details.
-	/// </summary>
-	/// <param name="A">Action to compare</param>
-	/// <param name="B">Action to compare</param>
-	public static int Compare(LinkedAction A, LinkedAction B)
-	{
-		if (A.SortIndex != B.SortIndex)
-		{
-			return Math.Sign(A.SortIndex - B.SortIndex);
-		}
-
-		if (A.IsHighPriority != B.IsHighPriority)
-		{
-			return B.IsHighPriority - A.IsHighPriority;
-		}
-
-		// Primary sort criteria is total number of dependent files, up to max depth.
-		if (B.NumTotalDependentActions != A.NumTotalDependentActions)
-		{
-			return Math.Sign(B.NumTotalDependentActions - A.NumTotalDependentActions);
-		}
-
-		// Secondary sort criteria is directory name of first produced item.
-		// This will sort actions from same module closer to each other
-		// Also sort in alphabetic order since when building with unity files it is likely that the last unity file is the fastest to compile
-		// and we want longer actions to run earlier
-		int Result = String.Compare(A.ProducedItems.FirstOrDefault()?.FullName, B.ProducedItems.FirstOrDefault()?.FullName, StringComparison.Ordinal);
-		if (Result != 0)
-		{
-			return Math.Sign(Result);
-		}
-
-		// Third sort criteria is number of pre-requisites.
-		return Math.Sign(B.PrerequisiteItems.Count() - A.PrerequisiteItems.Count());
-	}
 }

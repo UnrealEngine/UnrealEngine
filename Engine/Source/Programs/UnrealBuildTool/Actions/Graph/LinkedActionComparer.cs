@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using System.IO.Hashing;
+using System.Runtime.InteropServices;
+
+namespace UnrealBuildTool;
+
+internal class LinkedActionComparer : Comparer<LinkedAction>
+{
+	public LinkedActionComparer(long seed)
+	{
+		_hasher = new(seed);
+	}
+
+	public override int Compare(LinkedAction? a, LinkedAction? b)
+	{
+		Debug.Assert(a is not null);
+		Debug.Assert(b is not null);
+
+		if (a.SortIndex != b.SortIndex)
+		{
+			return Math.Sign(a.SortIndex - b.SortIndex);
+		}
+
+		if (a.IsHighPriority != b.IsHighPriority)
+		{
+			return b.IsHighPriority - a.IsHighPriority;
+		}
+
+		// Primary sort criteria is total number of dependent actions, up to max depth.
+		if (b.NumTotalDependentActions != a.NumTotalDependentActions)
+		{
+			return Math.Sign(b.NumTotalDependentActions - a.NumTotalDependentActions);
+		}
+
+		// Secondary sort criteria is a hash of the inputs based on the given seed.
+		// This is to accommodate cache population, where different hosts can run different actions first
+		// and be more likely to get cache hits for later actions.
+		ulong aHash = GetSeededActionHash(a);
+		ulong bHash = GetSeededActionHash(b);
+		return Comparer<ulong>.Default.Compare(aHash, bHash);
+	}
+
+	private readonly XxHash3 _hasher;
+
+	/// <summary>
+	/// Deliberately separate from <see cref="Actions.ResultStore.ActionHasher"/>
+	/// as it introduces variance that is desired here but not there.
+	/// </summary>
+	private ulong GetSeededActionHash(LinkedAction action)
+	{
+		_hasher.Reset();
+		_hasher.Append(MemoryMarshal.AsBytes(action.CommandPath.FullName.AsSpan()));
+		_hasher.Append(MemoryMarshal.AsBytes(action.CommandArguments.AsSpan()));
+		_hasher.Append(MemoryMarshal.AsBytes(action.CommandVersion.AsSpan()));
+		return _hasher.GetCurrentHashAsUInt64();
+	}
+}
