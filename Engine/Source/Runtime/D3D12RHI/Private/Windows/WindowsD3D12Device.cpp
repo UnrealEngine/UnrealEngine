@@ -1277,12 +1277,11 @@ static void ClearPSODriverCache()
 			FString PSOPath = FPaths::Combine(*LocalAppDataFolder, TEXT(".."), TEXT("LocalLow"), TEXT("Intel"), TEXT("ShaderCache"));
 			ClearFolder(PSOPath, nullptr);
 		}
-		else if (IsRHIDeviceQualcomm())
-		{
-			// Qualcomm uses D3DSCache. The folder contains sub-folders for each application's cache entry so it needs recursive deletion.
-			FString PSOPath = FPaths::Combine(*LocalAppDataFolder, TEXT("D3DSCache"));
-			DeleteFolder(PSOPath);
-		}
+
+		// Qualcomm uses D3DSCache. The folder contains sub-folders for each application's cache entry so it needs recursive deletion.
+		// Delete for all vendors because this folder is also used for DXBC translation.
+		FString PSOPath = FPaths::Combine(*LocalAppDataFolder, TEXT("D3DSCache"));
+		DeleteFolder(PSOPath);
 	}
 	else
 	{
