@@ -210,6 +210,8 @@ private:
 #if WITH_EDITOR
 	void OnPrepareToCleanseEditorObject(UObject* InObject);
 
+	void OnPIEEnd(const bool bIsSimulating);
+
 	void PopulatePythonFileContextMenu(UToolMenu* InMenu);
 
 	TStrongObjectPtr<UContentBrowserFileDataSource> PythonFileDataSource;
