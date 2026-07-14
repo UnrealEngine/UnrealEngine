@@ -1800,6 +1800,8 @@ struct MIR::Internal::FModuleBuilderImpl
 		// NumUsedUVScalars
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;
 
+		CompilationOutput.NumUsedCustomInterpolatorScalars = Module->Statistics.NumUsedVertexInterpolatorFloatRegisters;
+
 		// Combined TexCoord array budget. CustomizedUVs/native interpolated TexCoords plus user vertex
 		// interpolators (packed two scalars per float2 entry) must fit in 16 float2 TexCoord entries.
 		// Mirrors the MaxNumScalars check in FHLSLMaterialTranslator::TranslateMaterial.
