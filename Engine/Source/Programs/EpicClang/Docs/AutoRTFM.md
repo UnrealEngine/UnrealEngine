@@ -7,6 +7,9 @@ compiler instrumentation. For a user-facing overview of AutoRTFM (open/closed co
 committing, aborting, hazards, etc.), see
 `Engine/Source/Runtime/AutoRTFM/Documentation/README.md`.
 
+EpicTSAN, a separate memory-instrumentation feature hosted by the same compiler
+toolchain, is documented in [EpicTSAN.md](EpicTSAN.md).
+
 ## Table of Contents
 
 - [Overview](#overview)
@@ -28,7 +31,6 @@ committing, aborting, hazards, etc.), see
 - [Out-of-Tree Sources](#out-of-tree-sources)
 - [Naming Conventions](#naming-conventions)
 - [Platform Differences](#platform-differences)
-- [EpicTSAN](#epictsan)
 
 ---
 
@@ -1166,42 +1168,3 @@ commit on top of the upstream LLVM tag.
 - To **add a new patch**: make your changes in the source checkout, commit them,
   then run `go run build.go` — the script exports the new commit as a patch file
   and reconciles it.
-
----
-
-## EpicTSAN
-
-EpicTSAN is a lightweight memory-access instrumentation pass built as part of the
-same compiler toolchain (`0004-EpicTSAN.patch`). It is separate from AutoRTFM and
-is enabled by the `-fepictsan` driver flag (independent of `-fautortfm`).
-
-**Purpose:** Inserts callbacks around every heap load, store, atomic operation, and
-function entry/exit so that a custom runtime can detect data races or other
-concurrency issues at a lower overhead than the upstream ThreadSanitizer.
-
-**Instrumented operations:**
-
-| Operation | Callback |
-| --------- | -------- |
-| Load from heap/captured pointer | `__Instrument_Load(i64 addr, i32 size)` |
-| Store to heap/captured pointer | `__Instrument_Store(i64 addr, i32 size)` |
-| Range load (memcpy/memmove source) | `__Instrument_LoadRange(i64 addr, i32 size)` |
-| Range store (memcpy/memmove/memset dest) | `__Instrument_StoreRange(i64 addr, i32 size)` |
-| VPtr load | `__Instrument_VPtr_Load(ptr)` |
-| VPtr store | `__Instrument_VPtr_Store(ptr, ptr val)` |
-| Atomic load | `__Instrument_AtomicLoad_<type>(ptr, i8 order)` |
-| Atomic store | `__Instrument_AtomicStore_<type>(ptr, <type> val, i8 order)` |
-| Atomic exchange | `__Instrument_AtomicExchange_<type>(ptr, <type> val, i8 order)` |
-| Atomic compare-exchange | `__Instrument_AtomicCompareExchange_<type>(ptr, ptr expected, <type> val, i8 succ_order, i8 fail_order)` |
-| Atomic fetch-add (and similar RMW) | `__Instrument_AtomicFetchAdd_<type>(ptr, <type> val, i8 order)` |
-| Function entry | `__Instrument_FuncEntry(ptr pc)` |
-| Function exit | `__Instrument_FuncExit()` |
-
-**Stack optimization:** loads and stores to non-captured local (stack) variables are
-not instrumented, matching the same escape-analysis heuristic used by the AutoRTFM
-closed instrumentation.
-
-**Platform:** Linux only (x86-64 and AArch64). The pass is not enabled on Windows.
-
-The EpicTSAN lit tests live alongside the AutoRTFM tests in
-`Engine/Source/Programs/EpicClang/Lit/EpicTSAN/`.

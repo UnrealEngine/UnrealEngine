@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h"
+#include "llvm/EpicTSAN/CustomMemoryInstrumentation.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"

@@ -512,9 +512,8 @@ const (
 // maps substDrive onto the project root. We map at the project root (not at
 // the per-LLVM intermediate dir) so that every source file fed into the build
 // sits under a path with the same drive letter on every developer's machine —
-// this includes rpmalloc, the EpicClang Compiler sources, and the
-// UnrealInstrumentation Compiler sources, all of which live under
-// {ProjectRoot} but outside the LLVM checkout. Without this, cmake mangles the
+// this includes rpmalloc and the EpicClang Compiler sources, both of which live
+// under {ProjectRoot} but outside the LLVM checkout. Without this, cmake mangles the
 // out-of-tree absolute source paths into per-drive output dirs, and the mangled
 // string is recorded in each .obj's COFF symbol table, defeating byte-identicality.
 //

@@ -3,12 +3,13 @@
   <Name>The LLVM Compiler Infrastructure</Name>
 <!-- Software Name: The LLVM Compiler Infrastructure
     Download Link: https://github.com/llvm/llvm-project
-    Version: V16.x, V17.x, V18.x, V19.x, V20.x
-    Notes: We use the software to compile UE with additional instrumentation that is then used to diagnose and perform additional validation of UE.
+    Version: V20.x
+    Notes: We use the software (the EpicClang toolchain, which hosts the AutoRTFM and EpicTSAN passes) to compile UE with additional instrumentation that is then used to diagnose and perform additional validation of UE.
  -->
 <Location>
-/Engine/Binaries/Win64/UnrealInstrumentation/bin/...
-/Engine/Programs/UnrealInstrumentation/...
+/Engine/Binaries/Win64/EpicClang/...
+/Engine/Binaries/Linux/EpicClang/...
+/Engine/Source/Programs/EpicClang/...
 </Location>
 <Function>C/C++ Compiler</Function>
 <Eula> https://github.com/llvm/llvm-project/blob/main/LICENSE.TXT</Eula>

@@ -11,10 +11,8 @@ Also enables TBAA unconditionally and hardens MSVC static init guards.
  clang/lib/CodeGen/CodeGenModule.cpp             |  6 ++++--
  clang/lib/CodeGen/MicrosoftCXXABI.cpp           | 17 +++++++++++++++--
  clang/lib/Driver/ToolChains/Clang.cpp           |  5 +++++
- .../CustomMemoryInstrumentation.h               |  8 ++++++++
  .../Transforms/Instrumentation/CMakeLists.txt   |  2 ++
- 8 files changed, 55 insertions(+), 4 deletions(-)
- create mode 100644 llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h
+ 7 files changed, 47 insertions(+), 4 deletions(-)
 
 diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Basic/LangOptions.def
 index d3329ec3445c..95ad486e6f29 100644
@@ -45,14 +43,14 @@ index d4b31cc81dea..22491b0ffa7b 100644
    LangOpts<"AutoRTFM">,
    Visibility<[CC1Option, ClangOption, CLOption]>,
 diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.cpp
-index b30ba6f752b2..08f371a3ae20 100644
+index b30ba6f752b2..c781e7275446 100644
 --- a/clang/lib/CodeGen/BackendUtil.cpp
 +++ b/clang/lib/CodeGen/BackendUtil.cpp
 @@ -65,6 +65,7 @@
  #include "llvm/Transforms/Instrumentation/AddressSanitizer.h"
  #include "llvm/Transforms/Instrumentation/AddressSanitizerOptions.h"
  #include "llvm/Transforms/Instrumentation/BoundsChecking.h"
-+#include "llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h"
++#include "llvm/EpicTSAN/CustomMemoryInstrumentation.h"
  #include "llvm/Transforms/Instrumentation/DataFlowSanitizer.h"
  #include "llvm/Transforms/Instrumentation/GCOVProfiler.h"
  #include "llvm/Transforms/Instrumentation/HWAddressSanitizer.h"
@@ -152,22 +150,8 @@ index 318fbe8ea4dd..bf68daa99411 100644
    // C++ "sane" operator new.
    Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,
                       options::OPT_fno_assume_sane_operator_new);
-diff --git a/llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h b/llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h
-new file mode 100644
-index 000000000000..0cc2dc3deb54
---- /dev/null
-+++ b/llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h
-@@ -0,0 +1,8 @@
-+// Copyright Epic Games, Inc. All Rights Reserved.
-+
-+// EpicTSAN: Redirect to the real CustomMemoryInstrumentation.h from
-+// Engine/Programs/UnrealInstrumentation/Compiler/.
-+// EPIC_TSAN_DIR is added to the include path by InjectIncludeDirectories.cmake.
-+// Angle brackets avoid finding ourselves (quoted includes search the current
-+// file's directory first, which would cause infinite recursion).
-+#include <CustomMemoryInstrumentation.h>
 diff --git a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
-index 89a52658de21..59d7dabd7d50 100644
+index 89a52658de21..84fb1a7b98b2 100644
 --- a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
 +++ b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
 @@ -26,6 +26,8 @@ add_llvm_component_library(LLVMInstrumentation
@@ -175,7 +159,7 @@ index 89a52658de21..59d7dabd7d50 100644
    HWAddressSanitizer.cpp
    RealtimeSanitizer.cpp
 +  # EpicTSAN: CustomMemoryInstrumentation.
-+  "${EPIC_TSAN_DIR}/CustomMemoryInstrumentation.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/EpicTSAN/CustomMemoryInstrumentation.cpp"
  
    PARTIAL_SOURCES_INTENDED
    "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/BasicTypes.cpp"
