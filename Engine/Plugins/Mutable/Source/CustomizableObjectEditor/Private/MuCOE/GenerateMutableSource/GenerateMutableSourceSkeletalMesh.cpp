@@ -538,6 +538,7 @@ namespace UE::Mutable::Private
 		FGeneratedSourceSkeletalMeshKey Key;
 		Key.Pin = Pin;
 		Key.Options = Options;
+		Key.MacroContext = GenerationContext.MacroNodesStack;
 
 		Ptr<NodeSkeletalMesh> Result;
 		

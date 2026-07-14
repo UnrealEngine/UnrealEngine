@@ -280,7 +280,10 @@ struct FGeneratedSourceSkeletalMeshKey
 	const UEdGraphPin* Pin = nullptr;
 	
 	FSourceSkeletalMeshOptions Options;
-	
+
+	/** Pointer to control if this is a node inside a Mutable Macro. */
+	TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
+
 	bool operator==(const FGeneratedSourceSkeletalMeshKey& Other) const = default;
 };
 
@@ -294,6 +297,9 @@ struct FGeneratedSourceSkeletalMeshObjectKey
 	
 	FSourceSkeletalMeshObjectOptions Options;
 	
+	/** Pointer to control if this is a node inside a Mutable Macro. */
+	TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
+
 	bool operator==(const FGeneratedSourceSkeletalMeshObjectKey& Other) const = default;
 };
 
