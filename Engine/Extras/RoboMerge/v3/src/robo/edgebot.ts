@@ -7,6 +7,8 @@ import { Recipients } from "../common/mailer";
 import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, ExclusiveFileDetails, EXCLUSIVE_CHECKOUT_REGEX } from "../common/perforce";
 import { getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, PerforceContext } from "../common/perforce";
 import { VersionReader } from "../common/version";
+import { applyBackoutStompRestore, BackoutRestoreParams } from "./backout-restore";
+import { recordBackoutRestoreDecision } from "./backout-restore-log";
 import { EdgeBotInterface, IPCControls, ReconsiderArgs } from "./bot-interfaces";
 import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, Failure, GetStompVerificationResult, MergeAction, MergeConflictAdditionalInformation, PendingChange, ResolveResultAdditionalInfo } from "./branch-interfaces";
 import { EdgeOptions, IntegrationMethod } from "./branchdefs";
@@ -22,7 +24,6 @@ import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
 import { BlockagePauseInfo, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner } from "./targets";
-import { applyBackoutStompRestore, BackoutRestoreParams } from "./backout-restore";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
@@ -1121,6 +1122,16 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		// log that this was done
 		this.edgeBotLogger.info(`Submitted CL ${finalCl} to ${this.targetBranch.name}`);
+
+		if (pending.backoutRestoreApplied) {
+			recordBackoutRestoreDecision({
+				target: this.targetBranch.name,
+				sourceCl: info.source_cl,
+				newCl: finalCl,
+				outcome: 'restored',
+				fileCount: pending.backoutRestoreFileCount ?? 0,
+			})
+		}
 
 		if (info.author != 'robomerge') {
 			// change owner, so users can edit change descriptions later for reconsideration

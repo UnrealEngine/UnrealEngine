@@ -1005,13 +1005,13 @@ export async function classifyBackoutRestore(
 export async function applyBackoutStompRestore(params: BackoutRestoreParams): Promise<BackoutRestoreOutcome> {
 	const outcome = await applyBackoutStompRestoreImpl(params)
 
-	if (outcome.outcome !== 'proceed') {
+	if (outcome.outcome === 'blocked' || outcome.outcome === 'failed' || outcome.outcome === 'redundant') {
 		recordBackoutRestoreDecision({
 			target: params.tgtName,
 			sourceCl: params.pending.change.source_cl,
-			newCl: params.pending.newCl,
+			newCl: 0,   // nothing submitted on these paths
 			outcome: outcome.outcome,
-			fileCount: outcome.outcome === 'restored' ? outcome.restored.length : 0,
+			fileCount: 0,
 			detail: outcome.outcome === 'blocked' ? outcome.shortMessage
 				: outcome.outcome === 'failed' ? String(outcome.error.message || outcome.error)
 				: undefined,
@@ -1259,6 +1259,7 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 		// Mark the CL rewritten so a submit-retry (concurrent change) does not
 		// re-run this pass and clobber a competing change with stale bytes.
 		pending.backoutRestoreApplied = true
+		pending.backoutRestoreFileCount = rewritePlan.length
 		return { outcome: 'restored', restored: rewritePlan.map(r => r.entry) }
 	}
 	catch (err) {
