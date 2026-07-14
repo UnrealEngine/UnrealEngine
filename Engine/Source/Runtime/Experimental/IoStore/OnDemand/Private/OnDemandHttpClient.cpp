@@ -831,9 +831,9 @@ void FMultiEndpointHttpClient::GetHttpStats(FOnDemandHttpStats& Out) const
 		Out.Internal = MakeUnique<FLoopHttpStats>();
 	}
 
-	auto* HttpStats = static_cast<FLoopHttpStats*>(Out.Internal.Get());
+	FLoopHttpStats* HttpStats = static_cast<FLoopHttpStats*>(Out.Internal.Get());
 	EventLoop.SamplePerf(HttpStats->Perf);
-	HttpStats->RateLimitKiBPerSecond = ::UE::IoStore::GetHttpRateLimitKiBPerSecond();
+	HttpStats->RateLimitKiBPerSecond = UE::IoStore::GetHttpRateLimitKiBPerSecond();
 }
 
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
