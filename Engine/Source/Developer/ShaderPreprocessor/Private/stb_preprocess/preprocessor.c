@@ -1477,9 +1477,10 @@ static int copy_to_action_point(parse_state* cs)
 	{
 		int prev_state;
 
-		// expand output so there's room to copy entire file unmodified, plus padding so SSE operations can write to the end of the buffer without special cases
+		// expand output so there's room to copy entire file unmodified, plus padding so SSE operations can write to the end of the buffer without special cases.
+		// +1 accounts for the NUL terminator byte that the inner loop writes before the exit condition is checked.
 		int out_len = arrlen(out);
-		arrsetcap(out, out_len + (cs->src_length - cs->src_offset) + SSE_READ_PADDING);
+		arrsetcap(out, out_len + (cs->src_length - cs->src_offset) + SSE_READ_PADDING + 1);
 		cs->dest = out;  // arrsetcap may realloc 'out' to a new address; keep cs->dest in sync so copy_and_filter_macro uses a valid pointer
 		q = out + out_len;
 
@@ -1660,9 +1661,10 @@ static int copy_to_action_point_macro_expansion(parse_state* cs)
 	STB_ASSUME(out != NULL);
 	char* q;
 
-	// expand output so copying entire file unmodified is possible
+	// expand output so copying entire file unmodified is possible.
+	// +1 accounts for the NUL terminator byte that the inner loop writes before the exit condition is checked.
 	int out_len = arrlen(out);
-	arrsetcap(out, out_len + (cs->src_length - cs->src_offset) + SSE_READ_PADDING);
+	arrsetcap(out, out_len + (cs->src_length - cs->src_offset) + SSE_READ_PADDING + 1);
 	cs->dest = out;  // arrsetcap may realloc 'out' to a new address; keep cs->dest in sync so copy_and_filter_macro uses a valid pointer
 	q = out + out_len;
 
@@ -3250,8 +3252,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					ncs.src_offset = 0;
 					ncs.src_length = arrlennonull(custom_macro_buffer) - 1;
 					ncs.dest = 0;
-					// Add some padding, preprocess_string is crashing on Mac, and until we figure root cause, this workaround is removing the known crashes
-					arrsetcap(ncs.dest, ncs.src_length + 512);
+					arrsetcap(ncs.dest, ncs.src_length);
 					// Create new dest string
 					preprocess_string(&ncs, IN_MACRO_yes, md->symbol_name, NULL);
 
