@@ -246,7 +246,11 @@ bool FImageUtils::ExportTextureSourceToDDS(TArray64<uint8> & OutData, UTexture *
 	}
 	else
 	{
-		checkf(false, TEXT("unexpected TextureClass"));
+		// this function only exports from Source
+		//	some TextureClass varieties that have no source (RT, 2dDynamic, etc.) cannot be exported here
+		UE_LOGF(LogImageUtils,Warning,"ExportTextureSourceToDDS: unsupported texture class (%ls) : %ls",*Texture->GetName(),
+			*(StaticEnum<ETextureClass>()->GetNameStringByValue((int64)TextureClass)));
+
 		return false;
 	}
 	
