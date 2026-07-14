@@ -396,6 +396,13 @@ namespace uba
 			auto& cacheEntries = insres.first->second;
 			cacheEntries.ReadFromDisk(logger, reader, databaseVersion, storage, m_casKeyTable);
 			totalEntryCount += cacheEntries.entries.size();
+
+			for (auto& entry : cacheEntries.entries) // lastUsedTime is not persisted per bucket; rebuild from entry times
+			{
+				u64 used = entry.lastUsedTime ? entry.lastUsedTime : entry.creationTime;
+				if (used > lastUsedTime)
+					lastUsedTime = used;
+			}
 		}
 		outStats.totalCacheEntryCount += totalEntryCount;
 		return true;
@@ -1085,6 +1092,7 @@ namespace uba
 					}
 
 					u64 entriesOldestUsed = 0;
+					u64 entriesNewestUsed = 0;
 					u64 entriesOldest = 0;
 
 					for (auto i=entries.entries.begin(), e=entries.entries.end(); i!=e;)
@@ -1196,6 +1204,8 @@ namespace uba
 							lastUsedTime = entry.creationTime;
 						if (!entriesOldestUsed || lastUsedTime < entriesOldestUsed)
 							entriesOldestUsed = lastUsedTime;
+						if (lastUsedTime > entriesNewestUsed)
+							entriesNewestUsed = lastUsedTime;
 						if (!entriesOldest || entry.creationTime < entriesOldest)
 							entriesOldest = entry.creationTime;
 
@@ -1210,6 +1220,8 @@ namespace uba
 						SCOPED_FUTEX(bucketLock, lock2);
 						if (!bucket.oldestUsedTime || entriesOldestUsed < bucket.oldestUsedTime)
 							bucket.oldestUsedTime = entriesOldestUsed;
+						if (entriesNewestUsed > bucket.lastUsedTime) // lastUsedTime is not persisted; self-heal from entry times so web page shows real last use after restart
+							bucket.lastUsedTime = entriesNewestUsed;
 						if (!bucketOldest || entriesOldest < bucketOldest)
 							bucketOldest = entriesOldest;
 

@@ -53,6 +53,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
 .stale { opacity: 0.45; }
 #empty, #bucketsempty, #maintempty { color: var(--muted); padding: 10px 12px; }
+#settingstable td:last-child { color: var(--muted); }
 h2 button.act, h2 select.act { margin-left: 14px; text-transform: none; letter-spacing: normal; }
 tr.old td { opacity: 0.45; }
 tr.old td:last-child { opacity: 1; }
@@ -74,16 +75,16 @@ input[type=checkbox] { accent-color: var(--sent); }
 <div id="mntbanner" class="banner">&#9881; Cache server is running maintenance &mdash; detailed stats unavailable</div>
 
 <div class="tiles" id="tiles">
-  <div class="tile"><div class="label">Hit rate</div><div class="value" id="hitrate">&mdash;</div><div class="sub" id="hitmiss"></div></div>
-  <div class="tile"><div class="label">Cache entries</div><div class="value" id="entries">&mdash;</div><div class="sub" id="buckets"></div></div>
-  <div class="tile"><div class="label">CAS storage</div><div class="value" id="cassize">&mdash;</div><div class="sub" id="cascount"></div><div class="sub" id="casvalid"></div></div>
-  <div class="tile"><div class="label">Clients</div><div class="value" id="clients">&mdash;</div><div class="sub" id="tcps"></div><div class="sub" id="peak"></div></div>
+  <div class="tile" title="Cache entry lookups that found a match, since boot"><div class="label">Hit rate</div><div class="value" id="hitrate">&mdash;</div><div class="sub" id="hitmiss"></div></div>
+  <div class="tile" title="Cached command results across all buckets"><div class="label">Cache entries</div><div class="value" id="entries">&mdash;</div><div class="sub" id="buckets"></div></div>
+  <div class="tile" title="Content-addressed storage holding the actual file payloads"><div class="label">CAS storage</div><div class="value" id="cassize">&mdash;</div><div class="sub" id="cascount"></div><div class="sub" id="casvalid"></div></div>
+  <div class="tile" title="Connected clients and their tcp connections. Peaks are since boot"><div class="label">Clients</div><div class="value" id="clients">&mdash;</div><div class="sub" id="tcps"></div><div class="sub" id="peak"></div></div>
   <div class="tile"><div class="label">Uptime</div><div class="value" id="uptime">&mdash;</div><div class="sub" id="lastmnt"></div></div>
-  <div class="tile"><div class="label">Total sent</div><div class="value" id="sent">&mdash;</div><div class="sub" id="sentrate"></div></div>
-  <div class="tile"><div class="label">Total received</div><div class="value" id="recv">&mdash;</div><div class="sub" id="recvrate"></div></div>
-  <div class="tile"><div class="label">Errors</div><div class="value" id="errors">&mdash;</div><div class="sub" id="errordetail"></div></div>
-  <div class="tile"><div class="label">Memory</div><div class="value" id="memory">&mdash;</div><div class="sub"></div></div>
-  <div class="tile"><div class="label">Disk free</div><div class="value" id="diskfree">&mdash;</div><div class="sub" id="diskdir"></div></div>
+  <div class="tile" title="Bytes sent over the network since boot"><div class="label">Total sent</div><div class="value" id="sent">&mdash;</div><div class="sub" id="sentrate"></div></div>
+  <div class="tile" title="Bytes received over the network since boot"><div class="label">Total received</div><div class="value" id="recv">&mdash;</div><div class="sub" id="recvrate"></div></div>
+  <div class="tile" title="Failures since boot: failed message handling (msg), connection timeouts, corrupt store rejects, failed cas fetches, network version mismatches and crypto handshake mismatches"><div class="label">Errors</div><div class="value" id="errors">&mdash;</div><div class="sub" id="errordetail"></div></div>
+  <div class="tile" title="Process memory usage (working set)"><div class="label">Memory</div><div class="value" id="memory">&mdash;</div><div class="sub"></div></div>
+  <div class="tile" title="Free disk space on the volume holding the cache root directory"><div class="label">Disk free</div><div class="value" id="diskfree">&mdash;</div><div class="sub" id="diskdir"></div></div>
 </div>
 
 <h2>Throughput</h2>
@@ -103,8 +104,8 @@ input[type=checkbox] { accent-color: var(--sent); }
 <table id="clientstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
-    <th class="num sort" data-key="id">Id</th><th class="sort" data-key="hint">Hint</th><th class="num sort" data-key="version">Ver</th><th class="sort" data-key="readonly">Mode</th><th class="num sort" data-key="connectedMs">Session</th><th class="num sort" data-key="disconnectedMs">Disconnected</th><th class="num sort" data-key="tcpConnections">Connections</th>
-    <th class="num sort" data-key="fetchCount">Fetches</th><th class="num sort" data-key="hitCount">Hits</th><th class="num sort" data-key="hitRate">Hit %</th><th class="num sort" data-key="storeCount">Stores</th><th class="num sort" data-key="sentBytes">Sent</th><th class="num sort" data-key="recvBytes">Received</th><th></th>
+    <th class="num sort" data-key="id" title="Client id, unique per connect">Id</th><th class="sort" data-key="hint" title="Name/description the client sent when connecting">Hint</th><th class="num sort" data-key="version" title="Cache network protocol version of the client">Ver</th><th class="sort" data-key="readonly" title="readonly clients can fetch but not store">Mode</th><th class="num sort" data-key="connectedMs" title="How long the client has been connected (or was connected, for disconnected clients)">Session</th><th class="num sort" data-key="disconnectedMs" title="How long ago the client disconnected">Disconnected</th><th class="num sort" data-key="tcpConnections" title="Tcp connections the client holds right now (peak count for disconnected clients)">Connections</th>
+    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -113,8 +114,8 @@ input[type=checkbox] { accent-color: var(--sent); }
 <h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
-    <th class="num sort" data-key="agoMs">When</th><th class="num sort" data-key="durationMs">Duration</th><th class="num sort" data-key="entriesAdded">Entries added</th><th class="num sort" data-key="deletedCas">Deleted cas</th><th class="num sort" data-key="deletedEntries">Deleted entries</th><th class="num sort" data-key="expired">Expired</th>
-    <th class="num sort" data-key="casCount">Cas files</th><th class="num sort" data-key="buckets">Buckets</th><th class="num sort" data-key="entries">Entries</th><th class="num sort" data-key="oldestMs">Oldest</th><th class="num sort" data-key="unusedMs">Unused</th>
+    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored since the previous maintenance">Entries added</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
+    <th class="num sort" data-key="casCount" title="Total cas files (and bytes) after the run">Cas files</th><th class="num sort" data-key="buckets" title="Total buckets after the run">Buckets</th><th class="num sort" data-key="entries" title="Total cache entries after the run">Entries</th><th class="num sort" data-key="oldestMs" title="Age of the oldest cache entry (creation time) across all buckets">Oldest</th><th class="num sort" data-key="unusedMs" title="Longest time a cache entry has been unused">Unused</th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -124,12 +125,18 @@ input[type=checkbox] { accent-color: var(--sent); }
 <table id="bucketstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
-    <th class="num sort" data-key="id">Id</th><th class="num sort" data-key="version">Version</th><th class="num sort" data-key="keys">Keys</th><th class="num sort" data-key="entries">Entries</th><th class="num sort" data-key="entrySize">Entry size</th>
-    <th class="num sort" data-key="pathCount">Paths</th><th class="num sort" data-key="pathSize">Path table</th><th class="num sort" data-key="keyCount">Cas keys</th><th class="num sort" data-key="keySize">Key table</th><th class="num sort" data-key="lastUsedMs">Last used</th><th class="num sort" data-key="used">Active clients</th><th></th><th></th>
+    <th class="num sort" data-key="id" title="Bucket id, derived from the client build environment (platform/branch/config)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="used" title="Connected clients that fetched from or stored to the bucket this session">Active clients</th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
 <div id="bucketsempty">No buckets</div>
+
+<h2>Settings</h2>
+<table id="settingstable">
+  <thead><tr><th>Setting</th><th>Value</th><th>Description</th></tr></thead>
+  <tbody></tbody>
+</table>
 
 <script>
 )UBAHTML" // MSVC C2026: single string literal max ~16kb; adjacent literals concatenate
@@ -660,6 +667,20 @@ $('deletecas').onclick = async () => {
   const r = await fetch('/api/cas/delete?' + key.trim());
   alert(await r.text());
 };
+
+async function loadSettings() { // static; fetched once
+  try {
+    const j = await (await fetch('/api/settings')).json();
+    const tbody = $('settingstable').querySelector('tbody');
+    tbody.innerHTML = '';
+    for (const s of j.settings) {
+      const tr = document.createElement('tr');
+      appendCells(tr, [['', s.name], ['', s.value], ['', s.desc]]);
+      tbody.appendChild(tr);
+    }
+  } catch (e) {}
+}
+loadSettings();
 
 setInterval(poll, 1000);
 setInterval(pollClients, 2000);

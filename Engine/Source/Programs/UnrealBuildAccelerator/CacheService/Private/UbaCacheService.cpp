@@ -590,7 +590,41 @@ namespace uba
 			networkServer.RegisterCryptoKey(permanentCrypto, ~0llu, 0);
 		}
 
-		auto webRequestHandler = [&cacheServer, &storageServer, &logger](const char* path, const char* query, HttpServer::Response& response)
+		char settingsUtf8[4096] = { 0 };
+		{
+			StringBuffer<4096> json;
+			json.Append(TCV("{\"settings\":["));
+			bool isFirst = true;
+			auto add = [&](const tchar* name, const tchar* value, const tchar* desc)
+				{
+					json.Appendf(TC("%s{\"name\":\"%s\",\"value\":\"%s\",\"desc\":\"%s\"}"), isFirst ? TC("") : TC(","), name, value, desc);
+					isFirst = false;
+				};
+			auto onOff = [](bool b) { return b ? TC("enabled") : TC("disabled"); };
+			StringBuffer<256> v;
+
+			StringBuffer<MaxPath> rootForward(g_rootDir);
+			rootForward.Replace('\\', '/'); // keep json escaping out of the picture
+			add(TC("Root dir"), rootForward.data, TC("Directory holding cachedb, buckets and cas storage"));
+			add(TC("Port"), v.Clear().Appendf(TC("%s%s%u"), listenIp.data, listenIp.count ? TC(":") : TC(""), port).data, TC("Address cache clients connect to"));
+			add(TC("Http port"), httpPort ? v.Clear().AppendValue(httpPort).data : TC("disabled"), TC("Port serving this web page and addcrypto/addsession"));
+			add(TC("Capacity"), v.Clear().Appendf(TC("%.1f gb"), storageCapacityGb).data, TC("Max cas storage size. Overflow is deleted by maintenance"));
+			add(TC("Expiration"), expirationTimeSeconds ? TimeToText(MsToTime(u64(expirationTimeSeconds)*1000), true).str : TC("never"), TC("Cache entries unused longer than this are deleted by maintenance"));
+			add(TC("Store compressed"), onOff(storeCompressed), TC("Cas files are stored compressed on disk"));
+			add(TC("Maintenance"), onOff(maintenanceEnabled), TC("Periodic maintenance: expiration, overflow handling and save"));
+			add(TC("Full maintenance"), onOff(fullMaintenance), TC("Force all maintenance steps every run"));
+			add(TC("Save"), onOff(allowSave), TC("Persist database to disk during maintenance and on shutdown"));
+			add(TC("Requires crypto"), onOff(requiresCrypto), TC("Clients must present a registered crypto key to connect"));
+			add(TC("Max workers"), v.Clear().AppendValue(maxWorkerCount).data, TC("Worker threads serving client messages"));
+			add(TC("Report interval"), v.Clear().Appendf(TC("%us"), reportIntervalSeconds).data, TC("How often status is written to the log"));
+			add(TC("Trace"), onOff(writeTrace), TC("Write a trace file when the service exits"));
+			json.Append(TCV("]}"));
+
+			if (!json.Parse(settingsUtf8, sizeof(settingsUtf8)))
+				settingsUtf8[0] = 0;
+		}
+
+		auto webRequestHandler = [&cacheServer, &storageServer, &logger, settingsUtf8](const char* path, const char* query, HttpServer::Response& response)
 			{
 				auto findCasFile = [&](StringBufferBase& outFile) // tries the key as pasted, then with flipped compression flag
 					{
@@ -654,6 +688,12 @@ namespace uba
 					cacheServer.RemoveClientHistory(u32(strtoul(query, nullptr, 10)));
 					response.SetContentType("application/json");
 					response.SetBody("{\"ok\":true}");
+					return;
+				}
+				if (strcmp(path, "/api/settings") == 0)
+				{
+					response.SetContentType("application/json");
+					response.SetBody(settingsUtf8);
 					return;
 				}
 				if (strcmp(path, "/api/maintenance/run") == 0)
