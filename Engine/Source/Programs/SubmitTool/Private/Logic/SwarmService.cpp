@@ -51,7 +51,7 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 				return;
 			}
 
-			UE_LOGF(LogSubmitToolDebug, Log, "Fetch review Response: %ls", *Response->GetContentAsString());
+			//UE_LOGF(LogSubmitToolDebug, Log, "Fetch review Response: %ls", *Response->GetContentAsString());
 
 			if(EHttpResponseCodes::IsOk(Response->GetResponseCode()))
 			{
