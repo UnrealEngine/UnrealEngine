@@ -8,6 +8,7 @@
 #include "AudioEditorModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "EditorReimportHandler.h"
+#include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Sound/SoundWave.h"
@@ -153,6 +154,13 @@ void FWaveformEditorInstantiator::DisplayErrorDialog(const FText& ErrorMessage) 
 
 void FWaveformEditorInstantiator::CreateWaveformEditor(TArray<USoundWave*> SoundWavesToEdit)
 {
+	// The Waveform Editor previews audio through a live transport that needs an audio device, so it cannot function when the editor was launched with "-nosound". Bail before creating any editor and tell the user why rather than opening a window whose transport setup would assert.
+	if (!GEngine || !GEngine->UseSound())
+	{
+		DisplayErrorDialog(LOCTEXT("WaveformEditorOpeningError_SoundDisabled", "Could not open the Waveform Editor because sound is disabled.\n\nThe Waveform Editor depends on audio being enabled. Restart the editor without the \"-nosound\" command line argument to use it."));
+		return;
+	}
+
 	for (USoundWave* SoundWavePtr : SoundWavesToEdit)
 	{
 		if (CanSoundWaveBeOpenedInEditor(SoundWavePtr))

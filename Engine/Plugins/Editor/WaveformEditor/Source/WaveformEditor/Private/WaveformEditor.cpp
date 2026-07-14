@@ -8,6 +8,7 @@
 #include "AssetDefinitionRegistry.h"
 #include "Components/AudioComponent.h"
 #include "EditorReimportHandler.h"
+#include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Containers/Ticker.h"
@@ -67,6 +68,13 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 	if (FMath::IsNearlyZero(SoundWave->GetDuration()) || FMath::IsNearlyZero(SoundWave->TotalSamples))
 	{
 		UE_LOGF(LogWaveformEditor, Warning, "Waveform Editor attempted to open Zero-Length SoundWave: %ls", *SoundWave->GetName());
+
+		bIsInitialized = false;
+	}
+	// The editor's transport needs a live audio device, so it cannot initialize with sound disabled ("-nosound"). FWaveformEditorInstantiator::CreateWaveformEditor already blocks this on the normal open route. This guard covers direct callers (e.g. automated testing) so init fails cleanly instead of asserting when binding transport commands.
+	else if (!GEngine || !GEngine->UseSound())
+	{
+		UE_LOGF(LogWaveformEditor, Warning, "Waveform Editor requires audio to be enabled but sound is disabled. Skipping initialization for SoundWave: %ls", *SoundWave->GetName());
 
 		bIsInitialized = false;
 	}
