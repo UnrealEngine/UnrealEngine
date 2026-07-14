@@ -857,11 +857,21 @@ void ALevelEntity::SyncProxyForEntity(TNotNull<verse::entity*> Entity, const AEn
 		}
 	}
 
-	if (OwnerProxy && Proxy)
+	if (Proxy)
 	{
 		if (UEntitySceneComponent* RootProxy = Cast<UEntitySceneComponent>(Proxy->GetRootComponent()))
 		{
-			if (RootProxy->GetAttachParentActor() != OwnerProxy)
+			if (!OwnerProxy)
+			{
+				// In this case we don't have an owner proxy, i.e. we're a top-level entity. We still need to detach
+				// from anything if we happen to be attached.
+				if (RootProxy->GetAttachParentActor() != nullptr)
+				{
+					RootProxy->Modify(/*bAlwaysMarkDirty*/false);
+					RootProxy->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+				}
+			}
+			else if (RootProxy->GetAttachParentActor() != OwnerProxy)
 			{
 				if (UEntitySceneComponent* RootOwnerProxy = Cast<UEntitySceneComponent>(OwnerProxy->GetRootComponent()))
 				{
