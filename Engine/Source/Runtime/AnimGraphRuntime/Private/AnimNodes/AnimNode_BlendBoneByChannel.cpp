@@ -120,7 +120,8 @@ void FAnimNode_BlendBoneByChannel::Evaluate_AnyThread(FPoseContext& Output)
 			FCSPose<FCompactPose> SourcePoseCmpntSpace;
 			SourcePoseCmpntSpace.InitPose(PoseB.Pose);
 
-			TArray<FBoneTransform> QueuedModifiedBoneTransforms;
+			TArray<FBoneTransform, FAnimStackAllocator> QueuedModifiedBoneTransforms;
+			QueuedModifiedBoneTransforms.Reserve(ValidBoneEntries.Num());
 
 			const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
 
