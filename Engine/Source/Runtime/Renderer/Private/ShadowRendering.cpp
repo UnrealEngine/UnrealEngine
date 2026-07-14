@@ -806,7 +806,8 @@ FRHIBlendState* FProjectedShadowInfo::GetBlendStateForProjection(
 	bool bIsWholeSceneDirectionalShadow,
 	bool bUseFadePlane,
 	bool bProjectingForForwardShading, 
-	bool bMobileModulatedProjections)
+	bool bMobileModulatedProjections,
+	bool bProjectForLightFunction)
 {
 	// With forward shading we are packing shadowing for all 4 possible stationary lights affecting each pixel into channels of the same texture, based on assigned shadowmap channels.
 	// With deferred shading we have 4 channels for each light.  
@@ -881,6 +882,11 @@ FRHIBlendState* FProjectedShadowInfo::GetBlendStateForProjection(
 			{
 				// alpha is used to fade between cascades, we don't don't need to do BO_Min as we leave B and A untouched which has translucency shadow
 				BlendState = TStaticBlendState<CW_RG, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
+			}
+			else if (bProjectForLightFunction)
+			{
+				// Light function projections for directional lights only write to the blue channel, because that is the only channel multiplied once with both SurfaceShadow and TransmissionShadow (check GetShadowTermsBase).
+				BlendState = TStaticBlendState<CW_BLUE, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI();
 			}
 			else
 			{

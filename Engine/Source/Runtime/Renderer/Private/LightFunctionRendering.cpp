@@ -434,12 +434,16 @@ bool FDeferredShadingSceneRenderer::RenderLightFunctionForMaterial(
 						}
 						else
 						{
+							const bool bProjectForLightFunction = true;
+							const bool bIsWholeSceneDirectionalShadow = LightSceneInfo->Type == LightType_Directional && LightSceneInfo->ShouldRenderViewIndependentWholeSceneShadows();
+
 							GraphicsPSOInit.BlendState = FProjectedShadowInfo::GetBlendStateForProjection(
 								LightSceneInfo->GetDynamicShadowMapChannel(),
-								false,
+								bIsWholeSceneDirectionalShadow,
 								false,
 								bProjectingForForwardShading,
-								false);
+								false,
+								bProjectForLightFunction);
 						}
 					}
 					else

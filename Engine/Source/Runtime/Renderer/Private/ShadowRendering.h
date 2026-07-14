@@ -635,7 +635,8 @@ public:
 		bool bIsWholeSceneDirectionalShadow,
 		bool bUseFadePlane,
 		bool bProjectingForForwardShading,
-		bool bMobileModulatedProjections);
+		bool bMobileModulatedProjections = false,
+		bool bProjectForLightFunction = false);
 
 	FRHIBlendState* GetBlendStateForProjection(bool bProjectingForForwardShading, bool bMobileModulatedProjections) const;
 
