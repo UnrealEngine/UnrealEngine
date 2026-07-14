@@ -6,7 +6,6 @@
 #include "MassCrowdTypes.h"
 #include "ZoneGraphTypes.h"
 #include "MassSubsystemBase.h"
-#include "MassSystem.h"
 #include "MassCrowdSubsystem.generated.h"
 
 class UZoneGraphAnnotationSubsystem;
@@ -249,10 +248,12 @@ protected:
 	FZoneGraphTagMask DensityMask;
 };
 
-USTRUCT()
-struct FMassSystem_MassCrowdSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassCrowdSubsystem> final
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassCrowdSubsystem, FMassSystem_MassCrowdSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);

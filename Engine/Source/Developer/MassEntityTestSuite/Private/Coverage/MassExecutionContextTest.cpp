@@ -18,11 +18,6 @@ namespace UE::Mass::Test::Coverage
 
 struct FExecutionContext_SubsystemAccessChecked : FEntityTestBase
 {
-	virtual bool SetUp() override
-	{
-		return FEntityTestBase::SetUp();
-	}
-
 	virtual bool InstantTest() override
 	{
 		CA_ASSUME(EntityManager);

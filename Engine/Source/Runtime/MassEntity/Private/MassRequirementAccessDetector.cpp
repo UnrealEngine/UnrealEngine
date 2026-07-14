@@ -17,7 +17,7 @@ namespace UE::Mass::Private
 void FMassRequirementAccessDetector::Initialize()
 {
 	check(IsInGameThread());
-	AddDetectors(FMassSystemBitSet::FStructTrackerWrapper::StructTracker);
+	AddDetectors(FMassExternalSubsystemBitSet::FStructTrackerWrapper::StructTracker);
 }
 
 void FMassRequirementAccessDetector::AddDetectors(const FStructTracker& StructTracker)
@@ -36,8 +36,8 @@ void FMassRequirementAccessDetector::RequireAccess(const FMassEntityQuery& Query
 {
 	if (UE::Mass::Private::bTrackRequirementsAccess)
 	{
-		Operation(Query.RequiredConstSystems, &FRWAccessDetector::AcquireReadAccess);
-		Operation(Query.RequiredMutableSystems, &FRWAccessDetector::AcquireWriteAccess);
+		Operation(Query.RequiredConstSubsystems, &FRWAccessDetector::AcquireReadAccess);
+		Operation(Query.RequiredMutableSubsystems, &FRWAccessDetector::AcquireWriteAccess);
 
 		Acquire(Query.FragmentRequirements);
 		Acquire(Query.ChunkFragmentRequirements);
@@ -50,8 +50,8 @@ void FMassRequirementAccessDetector::ReleaseAccess(const FMassEntityQuery& Query
 {
 	if (UE::Mass::Private::bTrackRequirementsAccess)
 	{
-		Operation(Query.RequiredConstSystems, &FRWAccessDetector::ReleaseReadAccess);
-		Operation(Query.RequiredMutableSystems, &FRWAccessDetector::ReleaseWriteAccess);
+		Operation(Query.RequiredConstSubsystems, &FRWAccessDetector::ReleaseReadAccess);
+		Operation(Query.RequiredMutableSubsystems, &FRWAccessDetector::ReleaseWriteAccess);
 
 		Release(Query.FragmentRequirements);
 		Release(Query.ChunkFragmentRequirements);

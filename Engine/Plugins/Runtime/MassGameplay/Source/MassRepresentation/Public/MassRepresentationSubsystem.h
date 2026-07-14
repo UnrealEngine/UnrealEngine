@@ -9,7 +9,6 @@
 #include "MassActorSpawnerSubsystem.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
-#include "MassSystem.h"
 #include "MassRepresentationSubsystem.generated.h"
 
 class UMassVisualizationComponent;
@@ -280,11 +279,3 @@ private:
 	/** Used for default return value from GetMutableInstancedSkinedMeshInfos */
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(InstancedSkinnedMeshInfosDetector);
 };
-
-USTRUCT()
-struct FMassSystem_MassRepresentationSubsystem : public FMassSystem
-{
-	GENERATED_BODY()
-};
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassRepresentationSubsystem, FMassSystem_MassRepresentationSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);

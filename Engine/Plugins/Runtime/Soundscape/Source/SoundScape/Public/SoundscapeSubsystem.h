@@ -7,7 +7,6 @@
 #include "GameplayTagContainer.h"
 #include "Audio.h"
 #include "SoundscapeColorPoint.h"
-#include "MassSystem.h"
 #include "SoundscapeSubsystem.generated.h"
 
 class USoundscapePalette;
@@ -348,11 +347,3 @@ private:
 	// Active Color Point Components
 	TArray<const USoundscapeColorPointComponent*> ActiveSoundscapeColorPointComponents;
 };
-
-USTRUCT()
-struct FMassSystem_SoundscapeSubsystem : public FMassSystem
-{
-	GENERATED_BODY()
-};
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(USoundscapeSubsystem, FMassSystem_SoundscapeSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);

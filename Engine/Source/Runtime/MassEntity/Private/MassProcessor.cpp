@@ -173,18 +173,6 @@ void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TShare
 
 		ConfigureQueries(EntityManager);
 
-		// Resolve any subsystem requirements deferred by AddSubsystemRequirement<T>() for subsystems that have no
-		// static FMassSystem wrapper (legacy/licensee path), now that the type manager is available - before the
-		// dependency solver and game-thread-execution checks read the requirement bitsets.
-		// This deferred path is a back-compat bridge scheduled for removal after UE 6.0, once all subsystems are
-		// expected to declare a wrapper (UE_DECLARE_MASS_SUBSYSTEM_WRAPPER); these calls go away with it.
-		ProcessorRequirements.ResolveDeferredSystemRequirements(EntityManager);
-		for (FMassEntityQuery* QueryPtr : OwnedQueries)
-		{
-			CA_ASSUME(QueryPtr);
-			QueryPtr->ResolveDeferredSystemRequirements(EntityManager);
-		}
-
 		ResolveRequestedArchetypes(EntityManager.Get());
 
 		bool bNeedsGameThread = ProcessorRequirements.DoesRequireGameThreadExecution();

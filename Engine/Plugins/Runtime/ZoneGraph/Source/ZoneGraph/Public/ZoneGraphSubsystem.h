@@ -9,8 +9,6 @@
 #if WITH_EDITOR
 #include "ZoneGraphBuilder.h"
 #endif
-#include "MassSystem.h"
-#include "MassTypeManager.h"
 #include "ZoneGraphSubsystem.generated.h"
 
 class UWorld;
@@ -166,10 +164,12 @@ protected:
 #endif
 };
 
-USTRUCT()
-struct FMassSystem_ZoneGraphSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UZoneGraphSubsystem> final
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UZoneGraphSubsystem, FMassSystem_ZoneGraphSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);

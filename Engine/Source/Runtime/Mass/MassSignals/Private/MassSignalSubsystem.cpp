@@ -11,9 +11,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassSignalSubsystem)
 
-// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
-UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassSignalSubsystem, FMassSystem_MassSignalSubsystem);
-
 CSV_DEFINE_CATEGORY(MassSignalsCounters, true);
 
 void UMassSignalSubsystem::Initialize(FSubsystemCollectionBase& Collection)

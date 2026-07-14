@@ -52,9 +52,6 @@
 #define UE_MT_SCOPED_INSTANCE_WRITE_LOCK()
 #endif // WITH_SMARTOBJECT_MT_INSTANCE_LOCK
 
-// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
-UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(USmartObjectSubsystem, FMassSystem_SmartObjectSubsystem);
-
 namespace UE::SmartObject
 {
 	// Indicates that runtime shouldn't be initialized.
@@ -337,7 +334,7 @@ void USmartObjectSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
 	// Child class can always override the traits registered this way.
-	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSystemTypeTraits::Make<USmartObjectSubsystem>());
+	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<USmartObjectSubsystem>());
 }
 
 void USmartObjectSubsystem::OnWorldComponentsUpdated(UWorld& World)

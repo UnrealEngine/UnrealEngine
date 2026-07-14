@@ -72,41 +72,25 @@ namespace UE::Mass
 	};
 
 	/** Traits of USubsystem-based types */
-	struct FSystemTypeTraits
+	struct FSubsystemTypeTraits
 	{
-		FSystemTypeTraits() = default;
+		FSubsystemTypeTraits() = default;
 
 		/** Factory function for creating traits specific to a given subsystem type */
 		template <typename T>
-		static FSystemTypeTraits Make()
+		static FSubsystemTypeTraits Make()
 		{
-			FSystemTypeTraits Traits;
+			FSubsystemTypeTraits Traits;
 			Traits.bGameThreadOnly = TMassExternalSubsystemTraits<T>::GameThreadOnly;
 			Traits.bThreadSafeWrite = TMassExternalSubsystemTraits<T>::ThreadSafeWrite;
-
-			Traits.SubsystemClass = T::StaticClass();
-			// Register the FMassSystem wrapper if TMassExternalSubsystemTraits<T> defines FSystem
-			if constexpr (requires { typename TMassExternalSubsystemTraits<T>::FSystem; })
-			{
-				Traits.SystemStruct = TMassExternalSubsystemTraits<T>::FSystem::StaticStruct();
-			}
-
-			return Traits;
+			return MoveTemp(Traits);
 		}
-
-		UE_API static FSystemTypeTraits Make(TNotNull<UClass*> SubsystemClass);
 
 		/** Whether the subsystem must  be run on the Game Thread */
 		bool bGameThreadOnly = true;
 		/** Whether the subsystem supports thread-safe write operations */
 		bool bThreadSafeWrite = false;
-		/** The FMassSystem-derived UScriptStruct representing this subsystem in FMassSystemBitSet */
-		const UScriptStruct* SystemStruct = nullptr;
-		/** The original USubsystem-derived UClass this wrapper represents */
-		const UClass* SubsystemClass = nullptr;
 	};
-
-	using FSubsystemTypeTraits UE_DEPRECATED(5.8, "Renamed to FSystemTypeTraits.") = FSystemTypeTraits;
 
 	/** Traits of Shared Fragment types */
 	struct FSharedFragmentTypeTraits
@@ -133,15 +117,15 @@ namespace UE::Mass
 	struct FTypeInfo
 	{
 		using FTypeTraits = TVariant<FEmptyTypeTraits
-			, FSystemTypeTraits
+			, FSubsystemTypeTraits
 			, FSharedFragmentTypeTraits
 			, FRelationTypeTraits>;
 
 		FName TypeName;
 		FTypeTraits Traits;
 
-		/** Fetches stored data as FSystemTypeTraits, if applicable, or null otherwise */
-		const FSystemTypeTraits* GetAsSystemTraits() const;
+		/** Fetches stored data as FSubsystemTypeTraits, if applicable, or null otherwise */
+		const FSubsystemTypeTraits* GetAsSystemTraits() const;
 
 		/** Fetches stored data as FSharedFragmentTypeTraits, if applicable, or null otherwise */
 		const FSharedFragmentTypeTraits* GetAsSharedFragmentTraits() const;
@@ -181,7 +165,6 @@ namespace UE::Mass
 		};
 
 		UE_API explicit FTypeManager(FMassEntityManager& InEntityManager);
-		UE_API ~FTypeManager();
 
 		void RegisterBuiltInTypes();
 
@@ -191,7 +174,7 @@ namespace UE::Mass
 		bool IsEmpty() const;
 
 		/** Register traits for given subsystem type */
-		UE_API FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSystemTypeTraits&&);
+		UE_API FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&&);
 		/** Register traits for given shared fragments type */
 		UE_API FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&&);
 		/** Register traits for given relation type */
@@ -254,7 +237,7 @@ namespace UE::Mass
 		 * Register a type statically with an RAII handle. Destroying the returned handle removes
 		 * the type from the static registry (future TypeManager instances won't see it).
 		 */
-		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSystemTypeTraits&& TypeTraits);
+		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&& TypeTraits);
 		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits);
 
 		/** RAII static registration for subsystem types. T must derive from USubsystem. */
@@ -265,27 +248,9 @@ namespace UE::Mass
 		template<CSharedFragment T>
 		static FStaticTypeRegistrationHandle RegisterStaticType();
 
-		//---------------------------------------------------------------------
-		// USystem <-> FMassSystem mapping
-		//---------------------------------------------------------------------
-		/**
-		 * Creates a dynamic UScriptStruct at runtime to serve as the FMassSystem wrapper
-		 * for a USubsystem class that doesn't have a static FMassSystem_Xxx companion USTRUCT.
-		 * The struct derives from FGenericSystemWrapper and is registered in FMassSystemBitSet.
-		 * Added to GC root set; cleaned up in ~FTypeManager.
-		 * Note: map registration (SystemToSubsystemMap) is handled by the caller (FixUpAndRegisterTraits).
-		 */
-		UE_API const UScriptStruct* GetOrCreateGenericSystemWrapper(TNotNull<const UClass*> SubsystemClass, FSystemTypeTraits& OutSystemTraits);
-
-		const TMap<const UScriptStruct*, const UClass*>& GetSystemToSubsystemMap() const;
-
-		/** Find the FMassSystem wrapper struct for a given USubsystem class. Returns nullptr if not found. */
-		const UScriptStruct* FindSystemStructForSubsystem(const UClass* SubsystemClass) const;
-
 	private:
 		/** Register traits for given type */
-		FTypeHandle RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&&);
-		void FixUpAndRegisterTraits(FTypeHandle TypeHandle, FTypeInfo& TypeInfo);
+		UE_API FTypeHandle RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&&);
 
 		FMassEntityManager& OuterEntityManager;
 
@@ -294,19 +259,6 @@ namespace UE::Mass
 
 		/** Contains all registered subsystem types. Can be used to filter access to TypeDataMap */
 		TSet<FTypeHandle> SubsystemTypes;
-
-		/**
-		 * Dynamically created UScriptStruct instances for subsystems without static FMassSystem wrappers.
-		 * Added to GC root set on creation, removed on destruction.
-		 * The contents are stored as TWeakObjectPtr since during engine shutdown even the root UObjects
-		 * might be removed before a given TypeManager instance.
-		 */
-		TArray<TWeakObjectPtr<UScriptStruct>> DynamicSystemWrappers;
-
-		TMap<const UScriptStruct*, const UClass*> SystemToSubsystemMap;
-
-		/** Reverse of SystemToSubsystemMap: UClass* -> UScriptStruct* for O(1) lookup by subsystem class. */
-		TMap<const UClass*, const UScriptStruct*> SubsystemToSystemMap;
 
 		bool bBuiltInTypesRegistered = false;
 	};
@@ -322,9 +274,9 @@ namespace UE::Mass
 		return TypeKey != TObjectKey<const UStruct>();
 	}
 
-	inline const FSystemTypeTraits* FTypeInfo::GetAsSystemTraits() const
+	inline const FSubsystemTypeTraits* FTypeInfo::GetAsSystemTraits() const
 	{
-		return Traits.TryGet<FSystemTypeTraits>();
+		return Traits.TryGet<FSubsystemTypeTraits>();
 	}
 
 	inline const FSharedFragmentTypeTraits* FTypeInfo::GetAsSharedFragmentTraits() const
@@ -367,7 +319,7 @@ namespace UE::Mass
 	requires TIsDerivedFrom<typename TRemoveReference<T>::Type, USubsystem>::Value
 	FTypeHandle FTypeManager::RegisterType()
 	{
-		return RegisterType(T::StaticClass(), FSystemTypeTraits::Make<T>());
+		return RegisterType(T::StaticClass(), FSubsystemTypeTraits::Make<T>());
 	}
 
 	inline const FTypeInfo* FTypeManager::GetTypeInfo(FTypeHandle TypeHandle) const
@@ -407,30 +359,19 @@ namespace UE::Mass
 		return FTypeHandle(InTypeKey);
 	}
 
+	//---------------------------------------------------------------------
+	// Static registration template inlines
+	//---------------------------------------------------------------------
 	template<CSubsystem T>
 	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType()
 	{
-		return RegisterStaticType(T::StaticClass(), FSystemTypeTraits::Make<T>());
+		return RegisterStaticType(T::StaticClass(), FSubsystemTypeTraits::Make<T>());
 	}
 
 	template<CSharedFragment T>
 	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType()
 	{
 		return RegisterStaticType(T::StaticStruct(), FSharedFragmentTypeTraits::Make<T>());
-	}
-
-	inline const TMap<const UScriptStruct*, const UClass*>& FTypeManager::GetSystemToSubsystemMap() const
-	{
-		return SystemToSubsystemMap;
-	}
-
-	inline const UScriptStruct* FTypeManager::FindSystemStructForSubsystem(const UClass* SubsystemClass) const
-	{
-		if (const UScriptStruct* const* Found = SubsystemToSystemMap.Find(SubsystemClass))
-		{
-			return *Found;
-		}
-		return nullptr;
 	}
 
 } // namespace UE::Mass

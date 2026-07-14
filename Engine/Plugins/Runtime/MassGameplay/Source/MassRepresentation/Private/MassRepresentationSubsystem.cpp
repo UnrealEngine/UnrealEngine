@@ -21,9 +21,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationSubsystem)
 
-// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
-UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassRepresentationSubsystem, FMassSystem_MassRepresentationSubsystem);
-
 
 FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrAddStaticMeshDesc(const FStaticMeshInstanceVisualizationDesc& Desc)
 {

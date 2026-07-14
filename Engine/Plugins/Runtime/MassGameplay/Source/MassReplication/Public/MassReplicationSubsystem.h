@@ -8,7 +8,6 @@
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassNetworkEntityProvider.h"
-#include "MassSystem.h"
 #include "MassReplicationSubsystem.generated.h"
 
 #define UE_API MASSREPLICATION_API
@@ -352,12 +351,14 @@ protected:
 	FReplicationHashGrid2D ReplicationGrid;
 };
 
-USTRUCT()
-struct FMassSystem_MassReplicationSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassReplicationSubsystem> final
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassReplicationSubsystem, FMassSystem_MassReplicationSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 #undef UE_API
