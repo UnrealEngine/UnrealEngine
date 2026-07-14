@@ -170,6 +170,10 @@ protected:
 		return TSlateAttributeRef<EMenuPlacement>{SharedThis(this), PlacementAttribute};
 	}
 
+private:
+	/** Reshapes the separately created popup window to match its current placement. */
+	void UpdateCreatedWindowMenuPlacement(const FGeometry& AllottedGeometry);
+
 protected:
 	struct FPopupPlacement
 	{

@@ -158,41 +158,50 @@ EVisibility SMenuAnchor::GetMenuContentVisibility(TAttribute<EVisibility> Origin
 	return OriginalVisibilityAttribute.Get(EVisibility::Collapsed);
 }
 
-void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+void SMenuAnchor::UpdateCreatedWindowMenuPlacement(const FGeometry& AllottedGeometry)
 {
 	TSharedPtr<SWindow> PopupWindow = PopupWindowPtr.Pin();
-	if ( PopupWindow.IsValid() && IsOpenViaCreatedWindow() )
+	if ( !PopupWindow.IsValid() || !IsOpenViaCreatedWindow() )
 	{
-		// Figure out where our attached pop-up window should be placed.
-		const FVector2D PopupContentDesiredSize = PopupWindow->GetContent()->GetDesiredSize();
-		FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, PopupContentDesiredSize, PlacementAttribute.Get() );
-		const FVector2D NewPosition = PopupGeometry.LocalToAbsolute(FVector2D::ZeroVector);
-		// NOTE: In order to get the right size of the window, we need to take whatever the incoming scale of the menu anchor,
-		// then divide out the popup window's DPI scale.  Finally, we need to divide that remainder to the draw size.
-		// The idea here is to divide out any "extra" scale that's not associated with the DPI scale, since ComputeNewWindowMenuPlacement
-		// makes a child transform for the new window, based on the geometry of it, which if the menu anchor is inside a zoom panel
-		// that would translate to a menu that had a smaller size window, if the scale was tiny, which we don't want - we only want
-		// the DPI scale if any, to be factored into the size.
-		// NOTE: We only do this for "New Window" popups.  Because games use "Current Window", we can't do this same trick, as they have
-		// to be concerned with the viewport scale as well, which Slate knows nothing about.  Perhaps DPI Scale of the viewports should be
-		// passed down in FGeometry, along with the window DPI Scale, as one extra value code can take into account if it needs to.
-		const FVector2D NewSize = PopupGeometry.GetDrawSize() / ( AllottedGeometry.GetAccumulatedLayoutTransform().GetScale() / PopupWindow->GetLocalToWindowTransform().GetScale() );
-
-		// When in a ComboBox, we want the submenu to be at minimum the size of the combo box, so we update the Popupwindow minimum size.
-		const EMenuPlacement PlacementMode = PlacementAttribute.Get();
-		if (PlacementMode == MenuPlacement_ComboBox)
-		{
-			// Set the new size limits
-			FWindowSizeLimits SizeLimits = PopupWindow->GetSizeLimits();
-			SizeLimits.SetMinWidth(NewSize.X);
-			PopupWindow->SetSizeLimits(SizeLimits);
-		}
-
-		// We made a window for showing the popup.
-		// Update the window's position!
-		PopupWindow->ReshapeWindow(NewPosition, NewSize);
+		return;
 	}
-	else if (PopupWindow.IsValid() && IsOpenAndReusingWindow())
+
+	// Figure out where our attached pop-up window should be placed.
+	const FVector2D PopupContentDesiredSize = PopupWindow->GetContent()->GetDesiredSize();
+	FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, PopupContentDesiredSize, PlacementAttribute.Get() );
+	const FVector2D NewPosition = PopupGeometry.LocalToAbsolute(FVector2D::ZeroVector);
+	// NOTE: In order to get the right size of the window, we need to take whatever the incoming scale of the menu anchor,
+	// then divide out the popup window's DPI scale.  Finally, we need to divide that remainder to the draw size.
+	// The idea here is to divide out any "extra" scale that's not associated with the DPI scale, since ComputeNewWindowMenuPlacement
+	// makes a child transform for the new window, based on the geometry of it, which if the menu anchor is inside a zoom panel
+	// that would translate to a menu that had a smaller size window, if the scale was tiny, which we don't want - we only want
+	// the DPI scale if any, to be factored into the size.
+	// NOTE: We only do this for "New Window" popups.  Because games use "Current Window", we can't do this same trick, as they have
+	// to be concerned with the viewport scale as well, which Slate knows nothing about.  Perhaps DPI Scale of the viewports should be
+	// passed down in FGeometry, along with the window DPI Scale, as one extra value code can take into account if it needs to.
+	const FVector2D NewSize = PopupGeometry.GetDrawSize() / ( AllottedGeometry.GetAccumulatedLayoutTransform().GetScale() / PopupWindow->GetLocalToWindowTransform().GetScale() );
+
+	// When in a ComboBox, we want the submenu to be at minimum the size of the combo box, so we update the Popupwindow minimum size.
+	const EMenuPlacement PlacementMode = PlacementAttribute.Get();
+	if (PlacementMode == MenuPlacement_ComboBox)
+	{
+		// Set the new size limits
+		FWindowSizeLimits SizeLimits = PopupWindow->GetSizeLimits();
+		SizeLimits.SetMinWidth(NewSize.X);
+		PopupWindow->SetSizeLimits(SizeLimits);
+	}
+
+	// We made a window for showing the popup.
+	// Update the window's position!
+	PopupWindow->ReshapeWindow(NewPosition, NewSize);
+}
+
+void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+{
+	UpdateCreatedWindowMenuPlacement(AllottedGeometry);
+
+	TSharedPtr<SWindow> PopupWindow = PopupWindowPtr.Pin();
+	if (PopupWindow.IsValid() && IsOpenAndReusingWindow())
 	{
 		// Ideally, do this in OnArrangeChildren(); currently not possible because OnArrangeChildren()
 		// can be called in DesktopSpace or WindowSpace, and we will not know which version of the Window
@@ -461,6 +470,10 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 									PopupMenuPtr = NewMenu;
 									NewMenu->GetOnMenuDismissed().AddSP(this, &SMenuAnchor::OnMenuClosed);
 									PopupWindowPtr = NewMenu->GetOwnedWindow();
+
+									// The menu stack computes the open position without the placement, so the menu lands below the anchor.
+									// Reshape to the real placement now, or it paints one frame below before snapping up on the next Tick.
+									UpdateCreatedWindowMenuPlacement(MyGeometry);
 								}
 								else
 								{
@@ -567,6 +580,10 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 							check(NewMenu.IsValid());
 							NewMenu->GetOnMenuDismissed().AddSP(this, &SMenuAnchor::OnMenuClosed);
 							PopupWindowPtr = NewMenuWindow;
+
+							// The open position is computed without the placement, so the menu lands below the anchor.
+							// Reshape to the real placement now, or it paints one frame below before snapping up on the next Tick.
+							UpdateCreatedWindowMenuPlacement(MyGeometry);
 						}
 						else
 						{
