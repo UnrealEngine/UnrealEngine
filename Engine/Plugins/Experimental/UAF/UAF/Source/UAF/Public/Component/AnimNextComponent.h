@@ -96,6 +96,7 @@ class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapt
 	// ISystemOutputAdapter interface
 	virtual FInputData GetInputData() const override;
 	virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext) override;
+	virtual void SignalOutputFinalized(const UE::UAF::FModuleTaskContext& InContext) override;
 	
 public:
 	// Sets a system variable's value.
@@ -358,7 +359,7 @@ private:
 	TMap<FAnimNextVariableReference, TWeakObjectPtr<UActorComponent>> InputToComponentMappings;
 
 	// Serial number, updated on worker threads when output is written
-	uint32 SerialNumber = 0;
+	uint32 WriteSerialNumber = 0;
 
 	// How to initialize the system
 	UPROPERTY(EditAnywhere, Category="Animation")

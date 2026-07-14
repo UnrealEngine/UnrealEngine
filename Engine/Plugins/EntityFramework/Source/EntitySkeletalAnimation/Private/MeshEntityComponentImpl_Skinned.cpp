@@ -499,7 +499,12 @@ UE::UAF::ISystemOutputAdapter::FInputData FMeshEntityComponentImpl_Skinned::GetI
 
 void FMeshEntityComponentImpl_Skinned::SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext)
 {
-	// Signal on the GT that the pose was written (this function is called on a worker thread)
+	// Nothing to do here. We signal the render thread in SignalOutputFinalized below.
+}
+
+void UMeshEntityComponentImpl_Skinned::SignalOutputFinalized(const UE::UAF::FModuleTaskContext& InContext)
+{
+	// Signal on the GT that the pose is complete (this function is called on a worker thread)
 	InContext.QueueOutputTraitEvent(
 		MakeTraitEvent<FAnimNextModule_ActionEvent>([WeakOwner = TWeakObjectPtr<verse::mesh_component>(GetMeshComponent())]()
 		{
@@ -552,7 +557,7 @@ void FMeshEntityComponentImpl_Skinned::DestroyMeshObject()
 
 void FMeshEntityComponentImpl_Skinned::InitializeSkinning()
 {
-	PoseSerialNumber = 0;
+	WriteSerialNumber = 0;
 	UpdateSkinning(true);
 }
 
@@ -584,11 +589,14 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 		// If no pose has been written, then we assume no buffer update needs to occur.
 
 		bool bPoseWasRead = false;
-		const uint32 PreviousSerialNumber = PoseSerialNumber;
 
-		auto ReadOutputPose = [this, &PreviousSerialNumber, bInRenderStateRecreating](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
+		// Motion-vector pose serial numnbers for this upload, advanced once per anim tick via FUAFSystemOutputComponent
+		uint32 CurrentPoseSerialNumber = 0;
+		uint32 PreviousPoseSerialNumber = 0;
+
+		auto ReadOutputPose = [this, bInRenderStateRecreating, &CurrentPoseSerialNumber, &PreviousPoseSerialNumber](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
 		{
-			PoseSerialNumber = InSerialNumber;
+			WriteSerialNumber = InSerialNumber;
 
 			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GetSkinnedAsset());
 			check(SkeletalMesh);
@@ -803,8 +811,8 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			DynamicData.Name = GetMeshComponent()->GetFName();
 			DynamicData.ComponentWorldTransform = GetTransform();
 			DynamicData.CurrentBoneTransformFrame = GFrameCounter;
-			DynamicData.CurrentBoneTransformRevisionNumber = PoseSerialNumber;
-			DynamicData.PreviousBoneTransformRevisionNumber = PreviousSerialNumber;
+			DynamicData.CurrentBoneTransformRevisionNumber = CurrentPoseSerialNumber;
+			DynamicData.PreviousBoneTransformRevisionNumber = PreviousPoseSerialNumber;
 			DynamicData.ReferenceToLocalMatrices = ReferenceToLocalMatrices;
 			DynamicData.NumLODs = FSkinnedMeshComponentHelper::GetNumLODs(*this);
 			DynamicData.bUseReferenceToLocalMatrices = true;
@@ -831,9 +839,12 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			}
 		};
 
-		auto ReadOutputPoseComponent = [PoseSerialNumber = PoseSerialNumber, &bPoseWasRead, &ReadOutputPose](TConstStructView<FUAFSystemOutputComponent> InComponent)
+		auto ReadOutputPoseComponent = [WriteSerialNumber = WriteSerialNumber, &bPoseWasRead, &CurrentPoseSerialNumber, &PreviousPoseSerialNumber, &ReadOutputPose](TConstStructView<FUAFSystemOutputComponent> InComponent)
 		{
-			bPoseWasRead = InComponent.Get<FUAFSystemOutputComponent>().GenerateRenderData(PoseSerialNumber, ReadOutputPose);
+			const FUAFSystemOutputComponent& OutputComponent = InComponent.Get<FUAFSystemOutputComponent>();
+			CurrentPoseSerialNumber = OutputComponent.GetCurrentPoseSerialNumber();
+			PreviousPoseSerialNumber = OutputComponent.GetPreviousPoseSerialNumber();
+			bPoseWasRead = OutputComponent.GenerateRenderData(WriteSerialNumber, ReadOutputPose);
 		};
 
 		// Skip any pose calculations for non-observable animation
@@ -855,8 +866,8 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			DynamicData.Name = GetMeshComponent()->GetFName();
 			DynamicData.ComponentWorldTransform = GetTransform();
 			DynamicData.CurrentBoneTransformFrame = GFrameCounter;
-			DynamicData.CurrentBoneTransformRevisionNumber = PoseSerialNumber;
-			DynamicData.PreviousBoneTransformRevisionNumber = PoseSerialNumber;
+			DynamicData.CurrentBoneTransformRevisionNumber = CurrentPoseSerialNumber;
+			DynamicData.PreviousBoneTransformRevisionNumber = PreviousPoseSerialNumber;
 			DynamicData.ComponentSpaceTransforms = ComponentSpaceRefPose;
 			DynamicData.PreviousComponentSpaceTransforms = ComponentSpaceRefPose;
 			DynamicData.NumLODs = FSkinnedMeshComponentHelper::GetNumLODs(*this);

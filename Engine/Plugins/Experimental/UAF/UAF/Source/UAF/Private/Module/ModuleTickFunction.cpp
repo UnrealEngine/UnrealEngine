@@ -103,6 +103,8 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 		}
 	}
 
+	ModuleInstance->QueueAfterTickGameThreadTasks();
+
 	if (!MainThreadActionEventList.IsEmpty())
 	{
 		RunTaskOnGameThread([MainThreadActionEventList = MoveTemp(MainThreadActionEventList)]()

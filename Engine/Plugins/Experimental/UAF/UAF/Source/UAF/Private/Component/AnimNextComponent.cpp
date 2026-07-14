@@ -4,6 +4,8 @@
 
 #include "Animation/Skeleton.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Component/SkinnedMeshComponentExtensions.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
@@ -17,6 +19,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Module/AnimNextModule.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "Module/SystemDependency.h"
 #include "Module/UAFSystemAssetData.h"
 #include "Module/UAFWeakSystemReference.h"
@@ -149,12 +152,62 @@ void UUAFComponent::SignalOutputWritten(const UE::UAF::FModuleTaskContext& InCon
 	{
 		InContext.AccessComponent<FUAFSystemOutputComponent>([this](FUAFSystemOutputComponent& InOutputPoseComponent)
 		{
-			InOutputPoseComponent.GenerateRenderData(SerialNumber, [this](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
+			const bool bHasWrittenThisFrame = InOutputPoseComponent.bHasWrittenThisFrame;
+			InOutputPoseComponent.GenerateRenderData(WriteSerialNumber, [this, &InOutputPoseComponent, bHasWrittenThisFrame](uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)
 			{
-				SerialNumber = InSerialNumber;
+				WriteSerialNumber = InSerialNumber;
+
+				USkeletalMeshComponent* MeshComponent = CachedSkeletalMeshComponent.Get();
+				if (MeshComponent == nullptr)
+				{
+					return;
+				}
+
+				// If we have multiple writes and haven't snapshotted the previous pose. Do that now so we can later present a single clean before / after pose for motion vectors to the renderer.
+				if (bHasWrittenThisFrame && InOutputPoseComponent.PreviousPoseSnapshot.Num() == 0)
+				{
+					InOutputPoseComponent.PreviousPoseSnapshot = MeshComponent->GetPreviousComponentTransformsArray();
+				}
 
 				// TODO: for now, hook the legacy output pose path. this needs a refactor of skel mesh component to work better
-				FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(CachedSkeletalMeshComponent.Get(), InPose);
+				FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(MeshComponent, InPose);
+			});
+		});
+	}
+}
+
+void UUAFComponent::SignalOutputFinalized(const UE::UAF::FModuleTaskContext& InContext)
+{
+	if (SkeletalMeshComponentOutputMode == EUAFSkeletalMeshComponentOutputMode::WriteToSkeletalMeshComponentPose)
+	{
+		if (!UE::Anim::Private::GUseDeferredRenderDataUpdate)
+		{
+			// Render data was sent inline per write, nothing to finalize.
+			return;
+		}
+
+		FAnimNextModuleInstance* ModuleInstance = InContext.GetModuleInstance();
+		InContext.AccessComponent<FUAFSystemOutputComponent>([this, ModuleInstance](FUAFSystemOutputComponent& InOutputPoseComponent)
+		{
+			ModuleInstance->RunTaskOnGameThreadAfterTick(
+				[WeakComponent = CachedSkeletalMeshComponent, &InOutputPoseComponent]()
+			{
+				USkeletalMeshComponent* MeshComponent = WeakComponent.Get();
+				if (MeshComponent == nullptr)
+				{
+					return;
+				}
+
+				// Re-inject the true previous-frame pose for motion vectors
+				TArray<FTransform>& PreviousPoseSnapshot = InOutputPoseComponent.PreviousPoseSnapshot;
+				TArray<FTransform>& PreviousTransforms = MeshComponent->GetEditableComponentSpaceTransforms();
+				if (PreviousPoseSnapshot.Num() > 0 && ensure(PreviousPoseSnapshot.Num() == PreviousTransforms.Num()))
+				{
+					PreviousTransforms = MoveTemp(PreviousPoseSnapshot);
+				}
+
+				// No render work needed here since GUseDeferredRenderDataUpdate already queued an end of frame update
+				// In particular via calls to MarkRenderTransformDirty / MarkRenderDynamicDataDirty.
 			});
 		});
 	}

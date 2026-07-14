@@ -125,6 +125,7 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	// UE::UAF::ISystemOutputAdapter interface
 	virtual UE::UAF::ISystemOutputAdapter::FInputData GetInputData() const override;
 	virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext) override;
+	virtual void SignalOutputFinalized(const UE::UAF::FModuleTaskContext& InContext) override;
 
 	// IPrimitiveComponent support overrides
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
@@ -172,7 +173,7 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 
 	FBoxSphereBounds WorldBounds = FBoxSphereBounds(ForceInit);
 	FBoxSphereBounds LocalBounds = FBoxSphereBounds(ForceInit);
-	uint32 PoseSerialNumber = 0;
+	uint32 WriteSerialNumber = 0;
 	int32 PredictedLODLevel = 0;
 	int32 MinLodModel = 0;
 	uint8 bOverrideMinLod : 1 = false;

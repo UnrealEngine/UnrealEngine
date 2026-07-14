@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/UAFSystemOutputComponent.h"
 
@@ -44,14 +44,35 @@ void FUAFSystemOutputComponent::OnBeginExecution(float InDeltaTime)
 	}
 }
 
+void FUAFSystemOutputComponent::OnEndExecution(float InDeltaTime)
+{
+	// @TODO: Now that this uses OnEndExecution, end execution order becoems relevant
+	// Consider adding in a system that guarantees we end after other compoments. 
+
+	if (bHasWrittenThisFrame)
+	{
+		// Advance the pose generation once per anim tick that produced output
+		// SceneGraph uses this number as a clean +1 motion-vector revision.
+		// Wrap-safe: read as delta (0 - 0xFFFFFFFF = 1), so no zero-skip needed.
+		PreviousPoseSerialNumber = CurrentPoseSerialNumber++;
+
+		if (SystemOutputAdapter != nullptr)
+		{
+			SystemOutputAdapter->SignalOutputFinalized(UE::UAF::FModuleTaskContext(GetModuleInstance()));
+		}
+	}
+
+	bHasWrittenThisFrame = false;
+}
+
 void FUAFSystemOutputComponent::WriteOutput(const FUAFValueBundle& InValue)
 {
-	SerialNumber++;
+	WriteSerialNumber++;
 
 	// If serial number wrapped, skip zero so client serials that have just been created will always mismatch
-	if (SerialNumber == 0)
+	if (WriteSerialNumber == 0)
 	{
-		SerialNumber++;
+		WriteSerialNumber++;
 	}
 	
 	if (InValue.IsRefPose())
@@ -69,22 +90,29 @@ void FUAFSystemOutputComponent::WriteOutput(const FUAFValueBundle& InValue)
 		}
 	}
 
+	if (!bHasWrittenThisFrame)
+	{
+		PreviousPoseSnapshot.Reset();
+	}
+
 	if (SystemOutputAdapter != nullptr)
 	{
 		SystemOutputAdapter->SignalOutputWritten(UE::UAF::FModuleTaskContext(GetModuleInstance()));
 	}
+
+	bHasWrittenThisFrame = true;
 }
 
 bool FUAFSystemOutputComponent::GenerateRenderData(uint32 InSerialNumber, FReadOutputFunc InFunction) const
 {
 	// Zero serial indicates no valid pose to output, so early out
-	if (SerialNumber == 0)
+	if (WriteSerialNumber == 0)
 	{
 		return false;
 	}
 
 	// Always call the read function when the supplied serial is zero, otherwise only call it on mismatched serial numbers
-	if (InSerialNumber != 0 && InSerialNumber == SerialNumber)
+	if (InSerialNumber != 0 && InSerialNumber == WriteSerialNumber)
 	{
 		return false;
 	}
@@ -107,7 +135,7 @@ bool FUAFSystemOutputComponent::GenerateRenderData(uint32 InSerialNumber, FReadO
 	UE::UAF::ISystemOutputAdapter::FInputData InputData = SystemOutputAdapter->GetInputData();
 	if (ensure(InputData.SkeletalMesh == Mesh))
 	{
-		InFunction(SerialNumber, Pose, RefPose);
+		InFunction(WriteSerialNumber, Pose, RefPose);
 		return true;
 	}
 
@@ -117,18 +145,18 @@ bool FUAFSystemOutputComponent::GenerateRenderData(uint32 InSerialNumber, FReadO
 bool FUAFSystemOutputComponent::ReadOutput(uint32 InSerialNumber, FReadOutputFunc InFunction) const
 {
 	// Zero serial indicates no valid pose to output, so early out
-	if (SerialNumber == 0)
+	if (WriteSerialNumber == 0)
 	{
 		return false;
 	}
 
 	// Always call the read function when the supplied serial is zero, otherwise only call it on mismatched serial numbers
-	if (InSerialNumber != 0 && InSerialNumber == SerialNumber)
+	if (InSerialNumber != 0 && InSerialNumber == WriteSerialNumber)
 	{
 		return false;
 	}
 
-	InFunction(SerialNumber, Pose, RefPose);
+	InFunction(WriteSerialNumber, Pose, RefPose);
 	return true;
 }
 
