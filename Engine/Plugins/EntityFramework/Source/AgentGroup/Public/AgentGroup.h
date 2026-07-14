@@ -19,15 +19,20 @@ namespace verse
 	{
 		AGENT_GROUP_DEF();
 
-		/**
-		 * Native implementation of the map. Note this is temporary until vars in parametric members exists. 
-		 */
-		TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>> MemberMap;
-
+	public:
+		
 		/**
 		 * @return A copy of the internal member map.
 		 */
-		TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>> GetMemberMap()
+		[[nodiscard]] TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>> GetMemberMap() const
+		{
+			return MemberMap;
+		}
+		
+		/**
+		 * @return An immutable reference to the internal member map.
+		 */
+		[[nodiscard]] const TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>>& GetMemberMapRef() const
 		{
 			return MemberMap;
 		}
@@ -35,6 +40,13 @@ namespace verse
 		/* Temporary native implementations. These will be pure verse once vars in parametric members exists. */
 		AGENTGROUP_API TInterfaceInstance<result> AddMemberInternal(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo);
 		AGENTGROUP_API TInterfaceInstance<result> RemoveMemberInternal(TNonNullPtr<agent> Agent);
+		
+	private:
+		
+		/**
+		 * Native implementation of the map. Note this is temporary until vars in parametric members exists. 
+		 */
+		TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>> MemberMap;
 		
 		/* VNI stubs for events */
 		TVal<TInterfaceInstance<listenable>> AddMemberEvent{EDefaultConstructNonNullPtr::UnsafeDoNotUse};
