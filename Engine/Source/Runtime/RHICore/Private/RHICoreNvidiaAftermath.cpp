@@ -165,6 +165,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 		TArray<FCrashDump> CrashDumps;
 
 		TMap<uint64, TArray<uint8>> ShaderDebugLookup;
+		TSet<FString>               ActiveShaderHashes;
 		std::atomic_uint32_t        Counter{0};
 	} static CrashIntermediates;
 
@@ -381,6 +382,31 @@ namespace UE::RHICore::Nvidia::Aftermath
 		}
 	}
 
+	static const TCHAR* GetShaderTypeMarker(GFSDK_Aftermath_ShaderType ShaderType)
+	{
+		switch (ShaderType)
+		{
+		case GFSDK_Aftermath_ShaderType_Vertex:                    return TEXT("VS");
+		case GFSDK_Aftermath_ShaderType_Tessellation_Control:      return TEXT("HS");
+		case GFSDK_Aftermath_ShaderType_Tessellation_Evaluation:   return TEXT("DS");
+		case GFSDK_Aftermath_ShaderType_Geometry:                  return TEXT("GS");
+		case GFSDK_Aftermath_ShaderType_Fragment:                  return TEXT("PS");
+		case GFSDK_Aftermath_ShaderType_Compute:                   return TEXT("CS");
+		case GFSDK_Aftermath_ShaderType_RayTracing_RayGeneration:  return TEXT("RG");
+		case GFSDK_Aftermath_ShaderType_RayTracing_Miss:           return TEXT("RM");
+		case GFSDK_Aftermath_ShaderType_RayTracing_Intersection:   return TEXT("RI");
+		case GFSDK_Aftermath_ShaderType_RayTracing_AnyHit:         return TEXT("AH");
+		case GFSDK_Aftermath_ShaderType_RayTracing_ClosestHit:     return TEXT("CH");
+		case GFSDK_Aftermath_ShaderType_RayTracing_Callable:       return TEXT("RC");
+		case GFSDK_Aftermath_ShaderType_RayTracing_Internal:       return TEXT("RX");
+		case GFSDK_Aftermath_ShaderType_Mesh:                      return TEXT("MS");
+		case GFSDK_Aftermath_ShaderType_Task:                      return TEXT("AS");
+		case GFSDK_Aftermath_ShaderType_Unknown:
+		default:
+			return TEXT("UN");
+		}
+	}
+
 	static void AppendGpuCrashShaderBinaryInfo(GFSDK_Aftermath_GpuCrashDump_Decoder Decoder, const GFSDK_Aftermath_GpuCrashDump_ShaderInfo& Shader, FCrashResult& CrashResult)
 	{
 		GFSDK_Aftermath_ShaderBinaryHash BinaryHash;
@@ -402,6 +428,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 			return;
 		}
 
+		FString ShaderHash;
+
 		if (!Candidate->DebugName.IsEmpty())
 		{
 			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tDebugName = '%s'"), *Candidate->DebugName);
@@ -415,11 +443,21 @@ namespace UE::RHICore::Nvidia::Aftermath
 		if (!Candidate->DebugData.PDBName.IsEmpty())
 		{
 			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tShader PDB = %s"), *Candidate->DebugData.PDBName);
+
+			// PDB name format is usually lowercase_hash.pdb
+			ShaderHash = Candidate->DebugData.PDBName.EndsWith(TEXT(".pdb")) ? Candidate->DebugData.PDBName.LeftChop(4) : Candidate->DebugData.PDBName;
+			ShaderHash.ToUpperInline();
 		}
 
 		if (!Candidate->DebugData.Hash.IsEmpty())
 		{
 			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tShader Hash = %s"), *Candidate->DebugData.Hash);
+			ShaderHash = Candidate->DebugData.Hash;
+		}
+		
+		if (!ShaderHash.IsEmpty())
+		{
+			CrashIntermediates.ActiveShaderHashes.Add(FString::Printf(TEXT("%s-%s"), GetShaderTypeMarker(Shader.shaderType), *ShaderHash));
 		}
 	}
 
@@ -1134,6 +1172,14 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 
 			ProcessCrashDump(OutResults, FinalDumpData.GetData(), FinalDumpData.Num());
+		}
+
+		if (!CrashIntermediates.ActiveShaderHashes.IsEmpty())
+		{
+			TArray<FString> SortedHashes = CrashIntermediates.ActiveShaderHashes.Array();
+			SortedHashes.Sort();
+			FGenericCrashContext::SetEngineData(TEXT("RHI.AftermathActiveShaderHashes"), FString::Join(SortedHashes, TEXT(" ")));
+			FGenericCrashContext::SetEngineData(TEXT("RHI.AftermathActiveShaderHashCount"), LexToString(SortedHashes.Num()));
 		}
 
 		// Any valid dump?
