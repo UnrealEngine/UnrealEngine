@@ -8,6 +8,7 @@
 #include "EngineStats.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Logging/LogCategory.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
@@ -31,6 +32,10 @@
 #endif
 
 DEFINE_LOG_CATEGORY(LogVisual);
+
+// Defined in VisualLoggerTypes.cpp.
+// Referenced here so the per-owner entry pool is attributed to the same LLM tag as the entries' array buffers.
+LLM_DECLARE_TAG(VisualLoggerEntry);
 
 #if UE_DEBUG_RENDERING_ENABLED
 
@@ -877,6 +882,8 @@ bool FVisualLogger::ExecuteOnLastEntryForObject(const UObject* Object, TFunction
 
 FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const double TimeStamp, ECreateIfNeeded ShouldCreate)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	const UObject* LogOwner = nullptr;
 	{
 		UE::TReadScopeLock Lock(RedirectRWLock);
@@ -953,6 +960,8 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 
 FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, const double TimeStamp, const ECreateIfNeeded ShouldCreate)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	using namespace UE::VisLog::Private;
 
 	// No redirection needed, it should have been done at the time of the thread entry was computed

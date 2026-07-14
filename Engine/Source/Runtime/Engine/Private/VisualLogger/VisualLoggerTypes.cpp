@@ -4,6 +4,7 @@
 
 #if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_VISUALIZER_TOOL_ENABLED
 
+#include "HAL/LowLevelMemTracker.h"
 #include "Math/Box.h"
 #include "Math/Quat.h"
 
@@ -27,6 +28,8 @@ namespace UE::VisualLogger
 {
 	const FName NAME_UnnamedCategory = "UnnamedCategory";
 }
+
+LLM_DEFINE_TAG(VisualLoggerEntry);
 
 #if UE_DEBUG_RECORDING_ENABLED
 namespace UE::VisualLogger::Private
@@ -154,6 +157,8 @@ bool FVisualLogStatusCategory::GetDesc(const int32 Index, FString& Key, FString&
 //----------------------------------------------------------------------//
 void FVisualLogEntry::InitializeEntry(const double InTimeStamp)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	Reset();
 	TimeStamp = InTimeStamp;
 	WorldTimeStamp = InTimeStamp;
@@ -167,16 +172,23 @@ void FVisualLogEntry::InitializeEntry(const double InTimeStamp)
 
 void FVisualLogEntry::Reset()
 {
-	// Entry can be reused so restore flags computed at creation
-	const bool bPrevPassedClassAllowList = bPassedClassAllowList;
-	const bool bPrevPassedObjectAllowList = bPassedObjectAllowList;
-	const bool bPrevIsAllowedToLog = bIsAllowedToLog;
+	// Data arrays: destroy the elements, keep the capacity.
+	Events.Reset();
+	LogLines.Reset();
+	Status.Reset();
+	ElementsToDraw.Reset();
+	HistogramSamples.Reset();
+	DataBlocks.Reset();
 
-	new(this)FVisualLogEntry();
+	// Scalars back to their default-constructed values.
+	TimeStamp = -1.0;
+	WorldTimeStamp = -1.0;
+	Location = FVector::ZeroVector;
+	bIsLocationValid = false;
+	bIsInitialized = false;
 
-	bPassedClassAllowList = bPrevPassedClassAllowList;
-	bPassedObjectAllowList = bPrevPassedObjectAllowList;
-	bIsAllowedToLog = bPrevIsAllowedToLog;
+	// bPassedClassAllowList / bPassedObjectAllowList / bIsAllowedToLog are computed at creation and
+	// deliberately preserved across a reuse, so they are left untouched (no save/restore needed).
 }
 
 void FVisualLogEntry::SetPassedObjectAllowList(const bool bPassed)
@@ -192,6 +204,8 @@ void FVisualLogEntry::UpdateAllowedToLog()
 
 int32 FVisualLogEntry::AddEvent(const FVisualLogEventBase& Event)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	return Events.Add(Event);
 }
 
@@ -212,6 +226,8 @@ FORCEINLINE void AppendMoveArray(TArray<T>& DestArray, TArray<T>& SourceArray)
 
 void FVisualLogEntry::MoveTo(FVisualLogEntry& Other)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	ensureMsgf(bIsInitialized && Other.bIsInitialized, TEXT("Both entries need to be initialized to move to the other"));
 	ensureMsgf(TimeStamp == Other.TimeStamp, TEXT("Can only move similar entries"));
 	ensureMsgf(bPassedClassAllowList == Other.bPassedClassAllowList, TEXT("Can only move similar entries"));
@@ -229,16 +245,22 @@ void FVisualLogEntry::MoveTo(FVisualLogEntry& Other)
 
 void FVisualLogEntry::AddText(const FString& TextLine, const FName& CategoryName, const ELogVerbosity::Type Verbosity)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	LogLines.Add(FVisualLogLine(CategoryName, Verbosity, TextLine));
 }
 
 void FVisualLogEntry::AddElement(const FVisualLogShapeElement& Element)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddPath(const TArray<FVector>& Points, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points = Points;
 	Element.Type = EVisualLoggerShapeElement::Path;
@@ -247,6 +269,8 @@ void FVisualLogEntry::AddPath(const TArray<FVector>& Points, const FName& Catego
 
 void FVisualLogEntry::AddLocation(const FVector& Point, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Add(Point);
 	Element.Type = EVisualLoggerShapeElement::SinglePoint;
@@ -255,6 +279,8 @@ void FVisualLogEntry::AddLocation(const FVector& Point, const FName& CategoryNam
 
 void FVisualLogEntry::AddWorldText(const FVector& WorldLocation, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	// Thickness is irrelevant for a label-only element; pass 0 so the FVisualLogShapeElement ctor leaves the union zeroed.
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, /*Thickness*/ 0, CategoryName);
 	Element.Points.Add(WorldLocation);
@@ -264,6 +290,8 @@ void FVisualLogEntry::AddWorldText(const FVector& WorldLocation, const FName& Ca
 
 void FVisualLogEntry::AddSphere(const FVector& Center, float Radius, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const bool bInUseWires)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Radius, CategoryName);
 	Element.Points.Add(Center);
 	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireSphere : EVisualLoggerShapeElement::Sphere;
@@ -272,6 +300,8 @@ void FVisualLogEntry::AddSphere(const FVector& Center, float Radius, const FName
 
 void FVisualLogEntry::AddSegment(const FVector& Start, const FVector& End, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(2);
 	Element.Points.Add(Start);
@@ -282,6 +312,8 @@ void FVisualLogEntry::AddSegment(const FVector& Start, const FVector& End, const
 
 void FVisualLogEntry::AddArrow(const FVector& Start, const FVector& End, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const uint16 Mag)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(EVisualLoggerShapeElement::Arrow);
 	Element.Category = CategoryName;
 	Element.SetColor(Color);
@@ -295,6 +327,8 @@ void FVisualLogEntry::AddArrow(const FVector& Start, const FVector& End, const F
 
 void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, const float Radius, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const uint16 Thickness, const bool bInUseWires)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(EVisualLoggerShapeElement::Circle);
 	Element.Category = CategoryName;
 	Element.SetColor(Color);
@@ -310,6 +344,8 @@ void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, co
 
 void FVisualLogEntry::AddBox(const FBox& Box, const FMatrix& Matrix, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, const bool bInUseWires)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(2);
 	Element.Points.Add(Box.Min);
@@ -321,6 +357,8 @@ void FVisualLogEntry::AddBox(const FBox& Box, const FMatrix& Matrix, const FName
 
 void FVisualLogEntry::AddBoxes(const TArray<FBox>& Boxes, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(EVisualLoggerShapeElement::Box);
 	Element.Category = CategoryName;
 	Element.Verbosity = Verbosity;
@@ -334,6 +372,8 @@ void FVisualLogEntry::AddBoxes(const TArray<FBox>& Boxes, const FName& CategoryN
 
 void FVisualLogEntry::AddCone(const FVector& Origin, const FVector& Direction, const float Length, const float AngleWidth, const float AngleHeight, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, const bool bInUseWires)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(3);
 	Element.Points.Add(Origin);
@@ -345,6 +385,8 @@ void FVisualLogEntry::AddCone(const FVector& Origin, const FVector& Direction, c
 
 void FVisualLogEntry::AddCylinder(const FVector& Start, const FVector& End, const float Radius, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, const bool bInUseWires)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(3);
 	Element.Points.Add(Start);
@@ -356,6 +398,8 @@ void FVisualLogEntry::AddCylinder(const FVector& Start, const FVector& End, cons
 
 void FVisualLogEntry::AddCapsule(const FVector& Base, const float HalfHeight, const float Radius, const FQuat& Rotation, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const bool bInUseWires)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
 	Element.Points.Reserve(3);
 	Element.Points.Add(Base);
@@ -367,6 +411,8 @@ void FVisualLogEntry::AddCapsule(const FVector& Base, const float HalfHeight, co
 
 void FVisualLogEntry::AddPulledConvex(const TArray<FVector>& ConvexPoints, const FVector::FReal MinZ, const FVector::FReal MaxZ, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
 	Element.Points.Reserve(1 + ConvexPoints.Num());
 	Element.Points.Add(FVector(MinZ, MaxZ, 0.));
@@ -377,6 +423,8 @@ void FVisualLogEntry::AddPulledConvex(const TArray<FVector>& ConvexPoints, const
 
 void FVisualLogEntry::AddMesh(const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
 	const uint32 FacesNum = Indices.Num() / 3;
 	Element.Points.Reserve(1 + Vertices.Num() + FacesNum);
@@ -393,6 +441,8 @@ void FVisualLogEntry::AddMesh(const TArray<FVector>& Vertices, const TArray<int3
 
 void FVisualLogEntry::AddConvexElement(const TArray<FVector>& Points, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
 	Element.Points = Points;
 	Element.Verbosity = Verbosity;
@@ -401,6 +451,8 @@ void FVisualLogEntry::AddConvexElement(const TArray<FVector>& Points, const FNam
 
 void FVisualLogEntry::AddHistogramData(const FVector2D& DataSample, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FName& GraphName, const FName& DataName)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogHistogramSample& Sample = HistogramSamples.Emplace_GetRef();
 	Sample.Category = CategoryName;
 	Sample.GraphName = GraphName;
@@ -411,6 +463,8 @@ void FVisualLogEntry::AddHistogramData(const FVector2D& DataSample, const FName&
 
 void FVisualLogEntry::AddCoordinateSystem(const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Type = EVisualLoggerShapeElement::CoordinateSystem;
 	Element.Verbosity = Verbosity;
@@ -422,6 +476,8 @@ void FVisualLogEntry::AddCoordinateSystem(const FVector& AxisLoc, const FRotator
 
 FVisualLogDataBlock& FVisualLogEntry::AddDataBlock(const FString& TagName, const TArray<uint8>& BlobDataArray, const FName& CategoryName, const ELogVerbosity::Type Verbosity)
 {
+	LLM_SCOPE_BYTAG(VisualLoggerEntry);
+
 	FVisualLogDataBlock& DataBlock = DataBlocks.Emplace_GetRef();
 	DataBlock.Category = CategoryName;
 	DataBlock.TagName = *TagName;
