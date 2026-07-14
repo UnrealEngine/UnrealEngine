@@ -10,6 +10,7 @@
 // Pull in the log category declarations for below overrides
 #include "SlateGlobals.h"
 #include "Styling/SlateWidgetStyleContainerBase.h"
+#include "Serialization/AsyncLoading2.h"
 
 #include "catch2/catch_tag_alias_autoregistrar.hpp"
 
@@ -25,6 +26,7 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	// Temporarily disable warnings during init
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSlate, ELogVerbosity::Error);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSlateStyle, ELogVerbosity::Error);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogStreamingMissing, ELogVerbosity::Error);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
 
 	InitAll(true, true);
