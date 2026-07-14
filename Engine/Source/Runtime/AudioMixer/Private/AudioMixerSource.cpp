@@ -1200,22 +1200,23 @@ namespace Audio
 
 		bIsStopping = false;
 
-		if (WaveInstance)
+		if (MixerSourceVoice && Playing)
 		{
-			if (MixerSourceVoice && Playing)
-			{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+			// Trace requires a valid WaveInstance; skip it when called with a stale/null pointer.
+			if (WaveInstance)
+			{
 				SendSoundWaveStopTraceMessage();
+			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-				MixerSourceVoice->Stop();
-			}
-
-			Paused = false;
-			Playing = false;
-
-			FreeResources();
+			MixerSourceVoice->Stop();
 		}
+
+		Paused = false;
+		Playing = false;
+
+		FreeResources();
 
 		FSoundSource::Stop();
 	}

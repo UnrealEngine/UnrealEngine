@@ -1856,6 +1856,9 @@ private:
 	/** Stops oldest sound source. */
 	void StopOldestStoppingSource();
 
+	/** Releases a source whose WaveInstance pointer is stale, nulling it and tearing down the voice safely. */
+	void ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveInstance);
+
 	/** Check whether we should use attenuation settings */
 	bool ShouldUseAttenuation(const UWorld* World) const;
 

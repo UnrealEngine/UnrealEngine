@@ -4478,6 +4478,15 @@ void FAudioDevice::StopOldestStoppingSource()
 	check(FreeSources.Num() > 0);
 }
 
+void FAudioDevice::ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveInstance)
+{
+	// Null before StopNow() so the profiler trace guard inside StopNow() skips the dangling pointer.
+	Source->WaveInstance = nullptr;
+	WaveInstanceSourceMap.Remove(WaveInstance);
+	Source->StopNow();
+	FreeSources.AddUnique(Source);
+}
+
 void FAudioDevice::StopSources(TArray<FWaveInstance*>& WaveInstances, int32 FirstActiveIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAudioDevice_StopSources);
@@ -4512,6 +4521,14 @@ void FAudioDevice::StopSources(TArray<FWaveInstance*>& WaveInstances, int32 Firs
 
 		if (FWaveInstance* WaveInstance = Source->WaveInstance)
 		{
+			// If an initialized source no longer maps back to itself, its owning sound was torn down and
+			// WaveInstance is dangling: tear it down without dereferencing it (pointer-keyed lookup).
+			if (Source->IsInitialized() && WaveInstanceSourceMap.FindRef(WaveInstance) != Source)
+			{
+				ReleaseStaleSource(Source, WaveInstance);
+				continue;
+			}
+
 			// If we need to stop this sound due to max concurrency (i.e. it was quietest in a concurrency group)
 			if (WaveInstance->ShouldStopDueToMaxConcurrency() || Source->LastUpdate != CurrentTick)
 			{
@@ -4901,10 +4918,20 @@ void FAudioDevice::Update(bool bGameTicking)
 		// Kill any sources that have finished
 		for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
 		{
-			// Source has finished playing (it's one shot)
-			if (Sources[ SourceIndex ]->IsFinished())
+			FSoundSource* Source = Sources[SourceIndex];
+			// Same stale-pointer guard as StopSources
+			if (FWaveInstance* WaveInstance = Source->WaveInstance)
 			{
-				Sources[ SourceIndex ]->Stop();
+				if (Source->IsInitialized() && WaveInstanceSourceMap.FindRef(WaveInstance) != Source)
+				{
+					ReleaseStaleSource(Source, WaveInstance);
+					continue;
+				}
+			}
+			// Source has finished playing (it's one shot)
+			if (Source->IsFinished())
+			{
+				Source->Stop();
 			}
 		}
 
@@ -6909,6 +6936,23 @@ void FAudioDevice::Flush(UWorld* WorldToFlush, bool bClearActivatedReverb)
 
 	if (WorldToFlush == nullptr)
 	{
+		// Abandon any source whose WaveInstance was already freed during teardown before the loops
+		// below dereference it (via ActiveSound, or WaveData inside FSoundSource::Stop). Same stale-
+		// pointer guard as StopSources; the pointer-keyed lookup never dereferences the dangling
+		// WaveInstance, and StopNow() with a null WaveInstance is safe (leaves source NotInitialized
+		// so Stop() below no-ops).
+		for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
+		{
+			FSoundSource* Source = Sources[SourceIndex];
+			if (FWaveInstance* WaveInstance = Source->WaveInstance)
+			{
+				if (Source->IsInitialized() && WaveInstanceSourceMap.FindRef(WaveInstance) != Source)
+				{
+					ReleaseStaleSource(Source, WaveInstance);
+				}
+			}
+		}
+
 		// Make sure sounds are fully stopped.
 		if (bFoundIgnoredComponent)
 		{
