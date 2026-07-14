@@ -5834,6 +5834,25 @@ namespace UnrealBuildTool
 			// Create the list of enabled plugins
 			EnabledPlugins = new List<UEBuildPlugin>(NameToInstance.Values);
 
+			// Test plugins: when -EnableAllTestPlugins is set, compile every plugin marked bTestPlugin without naming each in BuildPlugins
+			if (Rules.bEnableAllTestPlugins)
+			{
+				if (Rules.Type == TargetType.Program)
+				{
+					throw new BuildLogEventException("bEnableAllTestPlugins is set on Program target '{TargetName}', which never builds test plugins. Remove it from this target's rules.", TargetName);
+				}
+
+				foreach (PluginInfo Plugin in RulesAssembly.EnumeratePlugins().Select(x => x.ChoiceVersion).OfType<PluginInfo>().Where(x => x.Descriptor != null && x.Descriptor.bTestPlugin))
+				{
+					if (ReferencedNames.Add(Plugin.Name))
+					{
+						PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(Plugin.Name, null, true);
+						PluginReference.bOptional = true;
+						AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} bEnableAllTestPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
+					}
+				}
+			}
+
 			// Configure plugins explicitly built but not enabled via target settings
 			foreach (string PluginName in Rules.BuildPlugins)
 			{

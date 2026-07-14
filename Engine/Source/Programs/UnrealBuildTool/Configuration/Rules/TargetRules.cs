@@ -856,6 +856,13 @@ namespace UnrealBuildTool
 		public List<string> BuildPlugins = [];
 
 		/// <summary>
+		/// When true, UBT compiles every discovered plugin marked bTestPlugin in its .uplugin, without each
+		/// being named in BuildPlugins. Setting it on a Program target is an error; it runs in Shipping so test plugin content still cooks. Default false.
+		/// </summary>
+		[CommandLine("-EnableAllTestPlugins")]
+		public bool bEnableAllTestPlugins { get; set; } = false;
+
+		/// <summary>
 		/// If this is true, then the BuildPlugins list will be used to populate RuntimeDependencies, rather than EnablePlugins
 		/// </summary>
 		public bool bRuntimeDependenciesComeFromBuildPlugins { get; set; }

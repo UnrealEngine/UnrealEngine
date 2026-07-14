@@ -139,6 +139,61 @@ namespace UnrealBuildTool.Tests
 			Assert.AreEqual(saveContents, save2Contents);
 		}
 
+		[TestMethod]
+		public void TestPlugin_True_WhenFieldSet()
+		{
+			string json = CreateUpluginWithTestPlugin(true);
+			string filename = "TestPlugin-True.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+			Assert.IsTrue(descriptor.bTestPlugin);
+		}
+
+		[TestMethod]
+		public void TestPlugin_False_WhenAbsent()
+		{
+			string json = CreateUpluginWithTestPlugin(false);
+			string filename = "TestPlugin-Absent.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+			Assert.IsFalse(descriptor.bTestPlugin);
+		}
+
+		[TestMethod]
+		public void TestPlugin_RoundTrip_DoesNotInjectFields()
+		{
+			string json = CreateUpluginWithTestPlugin(true);
+			string filename = "TestPlugin-RoundTrip.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+
+			string fileToSave = GetAbsolutePathToTempFile("TestPlugin-RoundTripResults.uplugin");
+			descriptor.Save2(fileToSave);
+			string saveContents = File.ReadAllText(fileToSave);
+
+			// bTestPlugin must persist, and no EnabledByDefault should be injected that the source did not contain.
+			Assert.IsTrue(saveContents.Contains("TestPlugin", StringComparison.Ordinal));
+			Assert.IsFalse(saveContents.Contains("EnabledByDefault", StringComparison.Ordinal));
+		}
+
+		[TestMethod]
+		public void TestPlugin_RoundTrip_NoExplicitlyLoadedInjected()
+		{
+			string json = CreateUpluginWithTestPlugin(true, false);
+			string filename = "TestPlugin-NoExplicitlyLoaded.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+
+			string fileToSave = GetAbsolutePathToTempFile("TestPlugin-NoExplicitlyLoadedResults.uplugin");
+			descriptor.Save2(fileToSave);
+			string saveContents = File.ReadAllText(fileToSave);
+
+			// A pure test plugin must inject neither EnabledByDefault nor ExplicitlyLoaded.
+			Assert.IsTrue(saveContents.Contains("TestPlugin", StringComparison.Ordinal));
+			Assert.IsFalse(saveContents.Contains("EnabledByDefault", StringComparison.Ordinal));
+			Assert.IsFalse(saveContents.Contains("ExplicitlyLoaded", StringComparison.Ordinal));
+		}
+
 		private static string GetAbsolutePathToTempFile(string fileName)
 		{
 			return String.IsNullOrEmpty(fileName) || s_tempDirectory == null ? "" : Path.Join(s_tempDirectory.FullName, fileName);
@@ -319,6 +374,30 @@ namespace UnrealBuildTool.Tests
 						}
 					]
 				}";
+			return FixVerbatimStringIdentation(json);
+		}
+
+		private static string CreateUpluginWithTestPlugin(bool bIncludeTestPlugin, bool bIncludeExplicitlyLoaded = true)
+		{
+			string explicitlyLoadedField = bIncludeExplicitlyLoaded ? @"
+					""ExplicitlyLoaded"": true," : "";
+			string testPluginField = bIncludeTestPlugin ? @"
+					""TestPlugin"": true," : "";
+			string json = $@"
+				{{
+					""FileVersion"": 3,
+					""FriendlyName"": ""C"",
+					""Description"": ""c"",
+					""Category"": ""Testing"",
+					""CanContainContent"": false,{explicitlyLoadedField}{testPluginField}
+					""Modules"": [
+						{{
+							""Name"": ""C"",
+							""Type"": ""Runtime"",
+							""LoadingPhase"": ""Default""
+						}}
+					]
+				}}";
 			return FixVerbatimStringIdentation(json);
 		}
 

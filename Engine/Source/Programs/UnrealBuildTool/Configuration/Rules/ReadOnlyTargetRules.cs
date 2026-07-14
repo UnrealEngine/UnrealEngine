@@ -114,6 +114,8 @@ namespace UnrealBuildTool
 
 		public IReadOnlyList<string> BuildPlugins => Inner.BuildPlugins;
 
+		public bool bEnableAllTestPlugins => Inner.bEnableAllTestPlugins;
+
 		public IReadOnlyList<string> InternalPluginDependencies => Inner.InternalPluginDependencies;
 		public bool bRuntimeDependenciesComeFromBuildPlugins => Inner.bRuntimeDependenciesComeFromBuildPlugins;
 

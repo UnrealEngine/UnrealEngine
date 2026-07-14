@@ -241,6 +241,11 @@ namespace UnrealBuildTool
 		public bool bExplicitlyLoaded;
 
 		/// <summary>
+		/// Marks this plugin as a test plugin. Compiled by targets that set bEnableAllTestPlugins, except Program builds. Keeping its code out of Shipping is the plugin's own concern (module Type or a compile guard).
+		/// </summary>
+		public bool bTestPlugin;
+
+		/// <summary>
 		/// When true, an empty SupportedTargetPlatforms is interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions
 		/// </summary>
 		public bool bHasExplicitPlatforms;
@@ -438,6 +443,7 @@ namespace UnrealBuildTool
 			RawObject.TryGetBoolField("NoCode", out bNoCode);
 			RawObject.TryGetBoolField("NoGameFeatureContent", out bNoGameFeatureContent);
 			RawObject.TryGetBoolField("ExplicitlyLoaded", out bExplicitlyLoaded);
+			RawObject.TryGetBoolField("TestPlugin", out bTestPlugin);
 			RawObject.TryGetBoolField("HasExplicitPlatforms", out bHasExplicitPlatforms);
 
 			CustomBuildSteps.TryRead(RawObject, "PreCleanSteps", out PreCleanSteps);
@@ -594,6 +600,11 @@ namespace UnrealBuildTool
 				Writer.WriteValue("ExplicitlyLoaded", bExplicitlyLoaded);
 			}
 
+			if (bTestPlugin)
+			{
+				Writer.WriteValue("TestPlugin", bTestPlugin);
+			}
+
 			if (bHasExplicitPlatforms)
 			{
 				Writer.WriteValue("HasExplicitPlatforms", bHasExplicitPlatforms);
@@ -703,6 +714,11 @@ namespace UnrealBuildTool
 			if (bExplicitlyLoaded)
 			{
 				CachedJson.AddOrSetFieldValue("ExplicitlyLoaded", bExplicitlyLoaded);
+			}
+
+			if (bTestPlugin)
+			{
+				CachedJson.AddOrSetFieldValue("TestPlugin", bTestPlugin);
 			}
 
 			if (bHasExplicitPlatforms)
