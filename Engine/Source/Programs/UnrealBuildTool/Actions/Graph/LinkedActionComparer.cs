@@ -45,8 +45,7 @@ internal class LinkedActionComparer : Comparer<LinkedAction>
 	private readonly XxHash3 _hasher;
 
 	/// <summary>
-	/// Deliberately separate from <see cref="Actions.ResultStore.ActionHasher"/>
-	/// as it introduces variance that is desired here but not there.
+	/// Deliberately separate from ActionHasher as it introduces variance that is desired here but not there.
 	/// </summary>
 	private ulong GetSeededActionHash(LinkedAction action)
 	{
