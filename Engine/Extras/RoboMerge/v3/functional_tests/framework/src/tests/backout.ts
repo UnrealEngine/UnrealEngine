@@ -1,0 +1,280 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
+
+// Exercises the user-facing backout facility (server-side p4 undo + convert-to-edit,
+// submitted with the [Backout] marker). Main (A) -> Dev (B).
+
+const streams: Stream[] = [
+	{ name: 'Main', streamType: 'mainline' },
+	{ name: 'Dev',  streamType: 'development', parent: 'Main' }
+]
+
+const FILENAME = 'backout-target.txt'
+
+function buildBranches(test: FunctionalTest): RobomergeBranchSpec[] {
+	const main = test.fullBranchName('Main')
+	const dev = test.fullBranchName('Dev')
+	return [
+		{
+			streamDepot: test.testName,
+			name: main,
+			streamName: 'Main',
+			flowsTo: [dev],
+			forceFlowTo: [dev],
+			forceAll: false,
+			additionalSlackChannelForBlockages: test.testName
+		},
+		{
+			streamDepot: test.testName,
+			name: dev,
+			streamName: 'Dev',
+			flowsTo: [],
+			forceAll: false
+		}
+	]
+}
+
+// ============================================================================
+// Backout of an original submit: the reverse lands on Main with the [Backout]
+// marker and reverts the content, and robomerge merges it forward to Dev.
+// ============================================================================
+
+export class BackoutSimple extends FunctionalTest {
+
+	private mainClient!: P4Client
+	private authorClient!: P4Client
+	private devClient!: P4Client
+	private targetCl: number = 0
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams, undefined, ['testuser1', 'testuser2'])
+
+		this.mainClient = this.getClient('Main')                  // testuser1
+		this.authorClient = this.getClient('Main', 'testuser2')   // authors the change we back out
+		this.devClient = this.getClient('Dev')
+
+		await P4Util.addFileAndSubmit(this.mainClient, FILENAME, 'v1')
+		await this.p4.populate(this.getStreamPath('Dev'), 'Branch from Main')
+		await Promise.all([this.devClient.sync(), this.authorClient.sync()])
+	}
+
+	async run() {
+		// testuser2 authors the change; testuser1 (the dev-mode user) requests the
+		// backout. This lets verify() confirm attribution goes to the AUTHOR.
+		this.targetCl = await P4Util.editFileAndSubmit(this.authorClient, FILENAME, 'v2')
+		await this.waitForRobomergeIdle()
+
+		const result = await this.performBackoutRequest(this.targetCl)
+		if (result.statusCode !== 200) {
+			throw new Error(`Backout request failed with status ${result.statusCode}`)
+		}
+
+		await this.waitForRobomergeIdle()
+	}
+
+	getBranches(): RobomergeBranchSpec[] {
+		return buildBranches(this)
+	}
+
+	async verify() {
+		// Main head is the backout CL: content reverted, and tagged reconsider-style
+		// (owner = requester testuser1, author = testuser2, author #fyi'd).
+		await this.checkFileContent('Main', FILENAME, 'v1')
+		await this.checkDescriptionContainsEdit('Main',
+			['[Backout]', '#ROBOMERGE-OWNER: testuser1', '#ROBOMERGE-AUTHOR: testuser2', '#fyi testuser2'])
+
+		// ...and after submit the CL is re-owned to the original author.
+		const mainChanges = await this.getClient('Main').changes(1)
+		const owner = await this.p4.changeOwner(mainChanges[0].change)
+		if (owner !== 'testuser2') {
+			throw new Error(`Expected backout CL to be owned by the author (testuser2), got '${owner}'`)
+		}
+
+		// The backout merged forward to Dev.
+		await this.checkFileContent('Dev', FILENAME, 'v1')
+		await this.ensureNotBlocked('Main', 'Dev')
+	}
+
+	private async checkFileContent(stream: string, filename: string, expected: string) {
+		const client = this.getClient(stream)
+		await client.sync()
+		const got = await P4Util.readFile(client, filename)
+		if (got !== expected) {
+			throw new Error(`Expected ${stream}/${filename} = '${expected}', got '${got}'`)
+		}
+	}
+}
+
+// ============================================================================
+// Redirect detection: verifying a backout on the integrated copy (Dev) resolves
+// the original submit (Main) and reports it is not the original.
+// ============================================================================
+
+export class BackoutRedirectToOriginal extends FunctionalTest {
+
+	private mainClient!: P4Client
+	private devClient!: P4Client
+	private originalCl: number = 0
+	private verifyResult: any = null
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams)
+
+		this.mainClient = this.getClient('Main')
+		this.devClient = this.getClient('Dev')
+
+		await P4Util.addFileAndSubmit(this.mainClient, FILENAME, 'v1')
+		await this.p4.populate(this.getStreamPath('Dev'), 'Branch from Main')
+		await this.devClient.sync()
+	}
+
+	async run() {
+		this.originalCl = await P4Util.editFileAndSubmit(this.mainClient, FILENAME, 'v2')
+		await this.waitForRobomergeIdle()
+
+		// The integrated copy on Dev carries #ROBOMERGE-SOURCE pointing at the
+		// original on Main. Verifying it should resolve back to the original.
+		const devChanges = await this.devClient.changes(1)
+		const devCl = devChanges[0].change
+
+		this.verifyResult = await this.verifyBackoutRequest(devCl)
+	}
+
+	getBranches(): RobomergeBranchSpec[] {
+		return buildBranches(this)
+	}
+
+	async verify() {
+		const data = this.verifyResult && this.verifyResult.data
+		if (!data) {
+			throw new Error(`Backout verify returned no data: ${JSON.stringify(this.verifyResult)}`)
+		}
+		if (!data.original || data.original.isOriginal) {
+			throw new Error(`Expected the Dev copy to be flagged as not-original: ${JSON.stringify(data.original)}`)
+		}
+		if (data.original.originalCl !== this.originalCl) {
+			throw new Error(`Expected original CL ${this.originalCl}, got ${data.original.originalCl}`)
+		}
+	}
+}
+
+// ============================================================================
+// Disabled node: a node with enableBackout:false refuses backout. Verify reports
+// a 'disabled' block, execute is rejected, and the content is left untouched.
+// ============================================================================
+
+export class BackoutDisabledNode extends FunctionalTest {
+
+	private mainClient!: P4Client
+	private targetCl: number = 0
+	private verifyResult: any = null
+	private executeStatus: number = 0
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams)
+
+		this.mainClient = this.getClient('Main')
+
+		await P4Util.addFileAndSubmit(this.mainClient, FILENAME, 'v1')
+		await this.p4.populate(this.getStreamPath('Dev'), 'Branch from Main')
+	}
+
+	async run() {
+		this.targetCl = await P4Util.editFileAndSubmit(this.mainClient, FILENAME, 'v2')
+		await this.waitForRobomergeIdle()
+
+		this.verifyResult = await this.verifyBackoutRequest(this.targetCl)
+		const exec = await this.performBackoutRequest(this.targetCl)
+		this.executeStatus = exec.statusCode
+
+		await this.waitForRobomergeIdle()
+	}
+
+	getBranches(): RobomergeBranchSpec[] {
+		const branches = buildBranches(this)
+		branches[0].enableBackout = false // Main: backout disabled at the node level
+		return branches
+	}
+
+	async verify() {
+		// Verify surfaces a 'disabled' block...
+		const warnings = (this.verifyResult && this.verifyResult.data && this.verifyResult.data.warnings) || []
+		if (!warnings.some((w: any) => w.kind === 'disabled')) {
+			throw new Error(`Expected a 'disabled' block from verify, got ${JSON.stringify(warnings)}`)
+		}
+		// ...execute is refused...
+		if (this.executeStatus !== 400) {
+			throw new Error(`Expected execute to be refused (400), got ${this.executeStatus}`)
+		}
+		// ...and no backout CL landed: Main's head is still the original edit.
+		const mainChanges = await this.getClient('Main').changes(1)
+		if (mainChanges[0].change !== this.targetCl) {
+			throw new Error(`Expected Main head to remain CL ${this.targetCl} (backout refused), got ${mainChanges[0].change}`)
+		}
+	}
+}
+
+// ============================================================================
+// Multi-file backout: a changelist touching several files. Guards the 'p4 undo'
+// single-filespec behaviour (it takes one wildcard, not a list of files).
+// ============================================================================
+
+const MULTI_FILES = ['backout-a.txt', 'backout-b.txt', 'backout-c.txt']
+
+export class BackoutMultiFile extends FunctionalTest {
+
+	private mainClient!: P4Client
+	private devClient!: P4Client
+	private targetCl: number = 0
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams)
+
+		this.mainClient = this.getClient('Main')
+		this.devClient = this.getClient('Dev')
+
+		for (const f of MULTI_FILES) {
+			await P4Util.addFileAndSubmit(this.mainClient, f, 'v1')
+		}
+		await this.p4.populate(this.getStreamPath('Dev'), 'Branch from Main')
+		await this.devClient.sync()
+	}
+
+	async run() {
+		// Edit all files in one changelist, then back it out.
+		for (const f of MULTI_FILES) {
+			await P4Util.editFile(this.mainClient, f, 'v2')
+		}
+		this.targetCl = await P4Util.submit(this.mainClient, 'edit all files')
+		await this.waitForRobomergeIdle()
+
+		const result = await this.performBackoutRequest(this.targetCl)
+		if (result.statusCode !== 200) {
+			throw new Error(`Backout request failed with status ${result.statusCode}`)
+		}
+		await this.waitForRobomergeIdle()
+	}
+
+	getBranches(): RobomergeBranchSpec[] {
+		return buildBranches(this)
+	}
+
+	async verify() {
+		// Guards the multi-file 'p4 undo' fix: the backout reverts every file to v1
+		// on the source (Main). This is deterministic -- the backout CL is submitted
+		// before the request returns. (Forward-merge to Dev is covered by
+		// BackoutSimple; multi-file forward-merge is tracked separately.)
+		const mainC = this.getClient('Main')
+		await mainC.sync()
+		for (const f of MULTI_FILES) {
+			const m = await P4Util.readFile(mainC, f)
+			if (m !== 'v1') {
+				throw new Error(`Expected Main/${f} = 'v1' after backout, got '${m}'`)
+			}
+		}
+	}
+}

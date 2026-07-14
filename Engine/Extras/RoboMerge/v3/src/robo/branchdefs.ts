@@ -31,6 +31,7 @@ export interface BotConfig {
 	aliases: string[] // alternative names for the bot, first in list used for incognito mode
 	badgeUrlOverride: string
 	branchNamesToIgnore: string[]
+	enableBackout: boolean
 
 	macros: { [name: string]: string[] }
 }
@@ -119,6 +120,7 @@ const nodeOptionFieldsPrototype = {
 	blockAssetReconsider: [''],
 	graphFilteredEdges: [''],
 	disallowDeadend: false,
+	enableBackout: true,
 
 	streamServer: undefined as string | undefined,
 	streamDepot: '',
@@ -333,6 +335,7 @@ export class BranchDefs {
 			mirrorPath: [],
 			aliases: [],
 			branchNamesToIgnore: [],
+			enableBackout: true,
 			macros: {},
 			badgeUrlOverride: ''
 		}

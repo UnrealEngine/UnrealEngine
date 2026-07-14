@@ -8,6 +8,7 @@ import { Approval, ApprovalNonBlocking } from './tests/approval'
 import { BlockAssets } from './tests/block-assets'
 import { BlockIgnore } from './tests/block-ignore'
 import { BranchspecTest } from './tests/branchspec'
+import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile } from './tests/backout'
 import { ConfirmBinaryStomp } from './tests/confirm-binary-stomp'
 import { ConfirmTextResolve } from './tests/confirm-text-resolve'
 import { ConfirmTextResolveBinaryStomp } from './tests/confirm-text-resolve-binary-stomp'
@@ -306,7 +307,12 @@ async function go() {
 		new TestTemporaryGate(p4),
 		new TestTemporaryGatePrecedence(p4),
 		new StompBackoutRestoreOversized(p4),
-		new CrossServerTransferBranchspec(p4, p4b) // 85
+		new CrossServerTransferBranchspec(p4, p4b), // 85
+
+		new BackoutSimple(p4),
+		new BackoutRedirectToOriginal(p4),
+		new BackoutDisabledNode(p4),
+		new BackoutMultiFile(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

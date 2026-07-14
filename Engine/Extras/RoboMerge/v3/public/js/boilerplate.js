@@ -131,6 +131,9 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	const jobLink = options.jobLink || ''
 	const fileHistoryLink = options.fileHistoryLink || ''
 	const hideTrackChanges = options.hideTrackChanges || false
+	const allowBackout = options.allowBackout || false
+	const backoutDisabledReason = options.backoutDisabledReason || ''
+	const serverId = options.serverId || ''
 
 	// If no swarmURL, return plain text (no menu functionality)
 	if (!swarmURL) {
@@ -138,7 +141,7 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	}
 
 	// Build data attributes for button
-	let dataAttrs = `data-cl="${cl}" data-swarm-url="${swarmURL}" data-botname="${botname}" data-nodename="${nodename}" data-edgename="${edgename}"`
+	let dataAttrs = `data-cl="${cl}" data-swarm-url="${swarmURL}" data-botname="${botname}" data-nodename="${nodename}" data-edgename="${edgename}" data-server-id="${serverId}"`
 
 	if (jobLink) {
 		dataAttrs += ` data-job-link="${jobLink}"`
@@ -190,6 +193,21 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 		menuItems += `<a class="dropdown-item" href="#" data-action="track-changes">
 			<i class="fas fa-search"></i> Track Changes
 		</a>`
+	}
+
+	// Back out this CL (opens the backout confirmation page). When backout is
+	// disabled for this stream the item is shown greyed out with the reason.
+	if (allowBackout) {
+		if (backoutDisabledReason) {
+			menuItems += `<span class="dropdown-item disabled" style="opacity:0.5; cursor:not-allowed;" title="${escapeHtml(backoutDisabledReason)}">
+				<i class="fas fa-undo"></i> Backout this CL...
+			</span>`
+		}
+		else {
+			menuItems += `<a class="dropdown-item" href="#" data-action="backout-cl">
+				<i class="fas fa-undo"></i> Backout this CL...
+			</a>`
+		}
 	}
 
 	// If there's a file history link (for gate CLs from file paths), add it
@@ -2347,6 +2365,21 @@ $(document).on('click', '.cl-menu-button .dropdown-item[data-action="track-chang
 
 	// Open in new tab
 	window.open(trackUrl, '_blank');
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="backout-cl"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const cl = button.data('cl');
+	const serverId = button.data('server-id');
+
+	let backoutUrl = `/backout/${cl}`;
+	if (serverId) {
+		backoutUrl += `?serverId=${encodeURIComponent(serverId)}`;
+	}
+
+	// Open the confirmation page in a new tab
+	window.open(backoutUrl, '_blank');
 });
 
 $(document).on('click', '.cl-menu-button .dropdown-item[data-action="set-last-cl"]', function(e) {

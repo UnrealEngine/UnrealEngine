@@ -5,6 +5,7 @@ import { DescribeEntry, DescribeResult, IntegratedRecord, isExecP4Error, Perforc
 import { Graph, Node } from './graph';
 import { NodeBotInterface } from './bot-interfaces';
 import { RoboMerge } from './robo';
+import { backoutDisabledReason } from './backout-policy';
 import { Status } from './status';
 
 const RobomergeMethodStrings = ['initialSubmit','merge_with_conflict','automerge','transfer'] as const;
@@ -589,7 +590,10 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         if (includeInResults) {
             const swarmLink = p4.swarmURL ? `${p4.swarmURL}/changes/${clToConsider.cl}` : undefined
             const reconsiderInfo = changeToConsider.node ? buildReconsiderInfo(changeToConsider.node, graph, userTags, botFilter, logger) : undefined
-            data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl, ...(reconsiderInfo && {reconsiderInfo})}
+            const backoutReason = changeToConsider.node?.stream
+                ? backoutDisabledReason(robo.graphBots.values(), changeToConsider.node.stream)
+                : null
+            data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl, ...(reconsiderInfo && {reconsiderInfo}), ...(backoutReason && {backoutDisabledReason: backoutReason})}
         }
     }
 
