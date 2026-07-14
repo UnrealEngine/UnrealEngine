@@ -35,8 +35,8 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 	inline TAutoConsoleVariable<bool> CVarRecordScreen(
 		TEXT("Editor.ITF.Tests.RecordScreen"),
-		true,
-		TEXT("Whether to perform a screen recording or not (when available).")
+		false,
+		TEXT("Whether to perform a screen recording or not (when available). Off by default: requires a local OBS install.")
 	);
 
 	template <typename ActorType>
@@ -359,21 +359,21 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 			TEXT("Begin Screen Recording"),
 			[this]()
 			{
-				return TAsyncResult<bool>(
-					GetTestRecorder()->BeginOrResume()
-					.Next([](const bool bBeganOrResumed)
+				// Recording is best-effort: kick it off in the background so a missing or
+				// slow OBS connection can never time this step out and fail the test.
+				GetTestRecorder()->BeginOrResume()
+				.Next([](const bool bBeganOrResumed)
+				{
+					if (!bBeganOrResumed)
 					{
-						if (!bBeganOrResumed)
-						{
-							// This is expected if OBS isn't available
-							return false;
-						}
+						// This is expected if OBS isn't available
+						return;
+					}
 
-						GetTestRecorder()->CreateNamedChapter(TInteractionTest<Derived, AsserterType>::TestRunner->GetTestContext());
-						return true;
-					}),
-					nullptr,
-					nullptr);
+					GetTestRecorder()->CreateNamedChapter(TInteractionTest<Derived, AsserterType>::TestRunner->GetTestContext());
+				});
+
+				return TAsyncResult<bool>(true);
 			},
 			[](const bool)
 			{

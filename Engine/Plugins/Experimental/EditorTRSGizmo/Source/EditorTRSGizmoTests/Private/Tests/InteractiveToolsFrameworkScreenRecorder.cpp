@@ -25,6 +25,11 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 {
 	namespace Private
 	{
+		// The recorder is recreated per test, so cache OBS availability for the whole
+		// session; once a connect fails, don't re-race a websocket connect (and its
+		// timeout) on every subsequent test.
+		static std::atomic<bool> bScreenRecorderUnavailable = false;
+
 		TSharedPtr<SWindow> GetLevelEditorWindow()
 		{
 			const FName LevelEditorTabId("LevelEditor");
@@ -60,6 +65,12 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 	TFuture<bool> FTestRecorder::Begin()
 	{
+		if (Private::bScreenRecorderUnavailable.load())
+		{
+			SetState(ERecorderState::Unavailable);
+			return MakeFulfilledPromise<bool>(false).GetFuture();
+		}
+
 		// Update State
 		if (GetState() != ERecorderState::Connected)
 		{
@@ -86,6 +97,11 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 			TSharedPtr<FTestRecorder> StrongThis = WeakThis.Pin();
 			if (!bSuccess || !StrongThis.IsValid())
 			{
+				if (!bSuccess && !Private::bScreenRecorderUnavailable.exchange(true))
+				{
+					UE_LOGF(LogOBSClient, Warning, "Could not connect to OBS; screen recording is disabled for the rest of the session");
+				}
+
 				// Update State
 				if (StrongThis.IsValid())
 				{

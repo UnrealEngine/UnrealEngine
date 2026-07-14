@@ -1053,6 +1053,20 @@ private:
 		}
 	}
 
+	// The single cursor move preceding a press can be lost or dropped as a no-delta
+	// duplicate (window activation, widget invalidation, real-cursor readback between
+	// sequences), leaving the target element unhovered for the whole hover-wait; re-issue
+	// the move around the current position with an alternating 1px jitter so Slate routes
+	// a pointer event with a real delta and re-evaluates hover under the cursor.
+	void InternalReassertCursorPosition(int32 RetryCount)
+	{
+		const FVector2D CursorPosition = Application->Cursor->GetPosition();
+		const int32 Jitter = (RetryCount % 2 == 0) ? 1 : -1;
+
+		Application->Cursor->SetPosition(CursorPosition.X + Jitter, CursorPosition.Y + Jitter);
+		Application->GetRealMessageHandler()->OnMouseMove();
+	}
+
 	void InternalClick(const TSharedPtr<IElementLocator, ESPMode::ThreadSafe>& ElementLocator, EMouseButtons::Type MouseButton)
 	{
 		InternalPress(ElementLocator, MouseButton);
@@ -1064,7 +1078,7 @@ private:
 		InternalActivateWindow(ElementLocator);
 
 		// Send mouse down event
-		StepsExecutor->Add([this, ElementLocator, MouseButton](const FTimespan& TotalProcessTime) -> FStepResult {
+		StepsExecutor->Add([this, ElementLocator, MouseButton, RetryCount = 0](const FTimespan& TotalProcessTime) mutable -> FStepResult {
 			TSharedPtr<IApplicationElement> Element;
 			FStepResult Result = FActionSequenceExtensions::LocateVisibleInteractableElement(AsyncDriver, ElementLocator, TotalProcessTime, Element);
 
@@ -1080,6 +1094,8 @@ private:
 					FAutomationDriverLogging::CannotClickUnhoveredElement(ElementLocator);
 					return FStep::Failed();
 				}
+
+				InternalReassertCursorPosition(RetryCount++);
 
 				return FStep::Wait(1);
 			}
@@ -1221,7 +1237,7 @@ private:
 		InternalActivateWindow(ElementLocator);
 
 		// Send mouse down event
-		StepsExecutor->Add([this, ElementLocator, MouseButton](const FTimespan& TotalProcessTime) -> FStepResult {
+		StepsExecutor->Add([this, ElementLocator, MouseButton, RetryCount = 0](const FTimespan& TotalProcessTime) mutable -> FStepResult {
 			TSharedPtr<IApplicationElement> Element;
 			FStepResult Result = FActionSequenceExtensions::LocateVisibleInteractableElement(AsyncDriver, ElementLocator, TotalProcessTime, Element);
 
@@ -1237,6 +1253,8 @@ private:
 					FAutomationDriverLogging::CannotClickUnhoveredElement(ElementLocator);
 					return FStep::Failed();
 				}
+
+				InternalReassertCursorPosition(RetryCount++);
 
 				return FStep::Wait(1);
 			}
