@@ -562,7 +562,10 @@ void FPVEditor::ClearInspection()
 	NodeBeingInspected = nullptr;
 	CollectionBeingInspected = nullptr;
 
-	SetNodeInspected(PreviouslyInspectedNode, /*bValue=*/false);
+	if (PreviouslyInspectedNode && PreviouslyInspectedNode->GetPCGNode() && PreviouslyInspectedNode->GetPCGNode()->GetSettings())
+	{
+		SetNodeInspected(PreviouslyInspectedNode, /*bValue=*/false);
+	}
 
 	if (EditorViewport.IsValid())
 	{
