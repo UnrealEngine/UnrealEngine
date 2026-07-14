@@ -61,7 +61,7 @@ public class UEOgg : ModuleRules
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
         {
 			string LibName = (Target.Architecture == UnrealArch.IOSSimulator) ? "libogg.sim.a" : "libogg.a";
-            PublicAdditionalLibraries.Add(Path.Combine(OggLibPath, PlatformSubdirectoryName, LibName));        
+            PublicAdditionalLibraries.Add(Path.Combine(OggLibPath, "ios", LibName));        
         }
     }
 }
