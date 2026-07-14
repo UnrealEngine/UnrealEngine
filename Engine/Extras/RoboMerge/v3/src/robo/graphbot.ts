@@ -137,7 +137,7 @@ export class GraphBot implements BotEventHandler {
 			}
 		}
 
-		this.slackMessages = bindBotNotifications(this.eventTriggers, slackChannelOverrides, PersistedSlackMessages.get(this.settings, this.botLogger), blockageUrlGenerator, this.externalUrl, this.botLogger)
+		this.slackMessages = bindBotNotifications(this.eventTriggers, slackChannelOverrides, PersistedSlackMessages.get(this.settings, this.botLogger), blockageUrlGenerator, this.externalUrl, this.botLogger, this.branchGraph)
 		bindBadgeHandler(this.eventTriggers, this.branchGraph, this.externalUrl, this.botLogger)
 
 		let hasConflicts = false
@@ -453,7 +453,7 @@ export class GraphBot implements BotEventHandler {
 		}
 
 		let botNotify = new BotNotifications(this.branchGraph.botname, this.branchGraph.config.slackChannel,
-			this.externalUrl, fakeHelper, this.botLogger, this.slackMessages)
+			this.externalUrl, fakeHelper, this.botLogger, this.slackMessages, undefined, this.branchGraph)
 
 		return botNotify.sendTestMessage(username)
 	}

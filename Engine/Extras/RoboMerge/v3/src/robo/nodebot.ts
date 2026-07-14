@@ -16,7 +16,7 @@ import { Conflicts, normalizeForFingerprint } from './conflicts';
 import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
-import { makeClLink, postToRobomergeAlerts, SlackMessages } from './notifications';
+import { makeClLink, postToRobomergeAlerts, SlackMessages, swarmURLForBranch } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
@@ -2336,7 +2336,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const params : MailParams = { intro, message: emailPreformattedText, botname: this.graphBotName, 
 			robomergeRootUrl: { value: this.externalRobomergeUrl, noEscape: true } }
 
-		const conflictCLUrl = `<a href="https://p4-swarm.companyname.net/changes/${blockage.change.cl}">${blockage.failure.kind} CL #${blockage.change.cl}</a>`
+		// The conflict CL lives on this node's own server, so link to that server's Swarm.
+		const conflictSwarmURL = this.p4.swarmURL
+		const conflictCLLabel = `${blockage.failure.kind} CL #${blockage.change.cl}`
+		const conflictCLUrl = conflictSwarmURL
+			? `<a href="${conflictSwarmURL}/changes/${blockage.change.cl}">${conflictCLLabel}</a>`
+			: conflictCLLabel
 		// Should never actually see 'the target branch' string
 		const targetBranch = blockage.action ? blockage.action.branch.name : "the target branch"
 
@@ -2815,7 +2820,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (pending.change.userRequest) {
 			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${pending.change.owner}):\n${failure.description}.`)
 
-			const clLink = makeClLink(pending.change.cl, `Change ${pending.change.cl}`)
+			const clLink = makeClLink(pending.change.cl, swarmURLForBranch(pending.change.branch), `Change ${pending.change.cl}`)
 			let message = `While reconsidering ${clLink}`
 
 			if (!failure.details) {
@@ -2823,7 +2828,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 
 			if (postIntegrate && pending.change.targetWorkspaceForShelf) {
-				message += `\n\nShelved ${makeClLink(pending.newCl)} in workspace ${pending.change.targetWorkspaceForShelf}`
+				message += `\n\nShelved ${makeClLink(pending.newCl, swarmURLForBranch(pending.action.branch))} in workspace ${pending.change.targetWorkspaceForShelf}`
 
 				if (pending.change.targetWorkspaceIsPartialMatch) {
 					message += `\n\n*NOTE: The target workspace was not an exact match for the shelved files. `
@@ -2897,7 +2902,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const slackOwner = ownerEmail ?  await this.slackMessages.getSlackUser(ownerEmail) : null
 
 			const fields: SlackMessageField[] = [
-				{title: 'Shelved Change', short: true, value: makeClLink(pending.newCl)}
+				{title: 'Shelved Change', short: true, value: makeClLink(pending.newCl, swarmURLForBranch(pending.action.branch))}
 			]
 
 			let message = (slackAuthor ? `<@${slackAuthor}>` : `@${pending.change.author}`) +
