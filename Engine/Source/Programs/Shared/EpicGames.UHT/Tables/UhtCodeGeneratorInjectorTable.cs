@@ -20,7 +20,11 @@ namespace EpicGames.UHT.Tables
 		/// <summary>
 		/// Injection location within the macros for the type.
 		/// </summary>
-		GeneratedMacro
+		GeneratedMacro,
+		/// <summary>
+		/// Injection location will be in the gen.cpp after built-in code generation for the respective type
+		/// </summary>
+		Source
 	}
 
 	/// <summary>
@@ -79,6 +83,10 @@ namespace EpicGames.UHT.Tables
 				case UhtCodeGeneratorInjectionLocation.GeneratedMacro:
 					eolSequence = " \\\r\n";
 					leadingTabs = 1;
+					break;
+				case UhtCodeGeneratorInjectionLocation.Source:
+					eolSequence = "\r\n";
+					leadingTabs = 0;
 					break;
 				default:
 					throw new ArgumentOutOfRangeException(nameof(location), location, "Unhandled injection location");

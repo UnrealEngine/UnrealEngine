@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -246,6 +247,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						GetRegistrations(packageRegistrations, field).RigVMStructs.Add(scriptStruct);
 					}
 				}
+				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Source);
 			}
 			else if (field is UhtPartial partial)
 			{
@@ -288,6 +290,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
 						}
 					}
+
+					Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Source);
 				}
 			}
 		}
