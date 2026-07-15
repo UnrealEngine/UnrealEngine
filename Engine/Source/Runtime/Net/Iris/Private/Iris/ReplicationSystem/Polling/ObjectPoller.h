@@ -7,6 +7,7 @@
 
 // Forward declarations
 class UObjectReplicationBridge;
+template <typename T> struct TObjectPtr;
 
 namespace UE::Net
 {
