@@ -67,7 +67,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return RootGraph->AddInputVertex(Input);
 	}
 
-	FNodeHandle FNodeTestGraphBuilder::AddOutput(const FName& OutputName, const FName& TypeName)
+	FNodeHandle FNodeTestGraphBuilder::AddOutput(const FName& OutputName, const FName& TypeName, bool bIsAudioOutput)
 	{
 		check(RootGraph->IsValid());
 
@@ -77,8 +77,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Output.VertexID = FGuid::NewGuid();
 		FNodeHandle NodeHandle = RootGraph->AddOutputVertex(Output);
 
+		// Only FAudioBuffer outputs flagged as rendered audio channels contribute to the generator's
+		// channel count. Side-data FAudioBuffer outputs (bIsAudioOutput == false) are still readable via
+		// GetOutputReadReference but must not inflate NumChannels, which would desync the interleaved
+		// sample count the generator expects per OnGenerateAudio call.
 		static const FName AudioBufferTypeName = GetMetasoundDataTypeName<FAudioBuffer>();
-		if (TypeName == AudioBufferTypeName)
+		if (bIsAudioOutput && TypeName == AudioBufferTypeName)
 		{
 			AudioOutputNames.Add(OutputName);
 		}
@@ -255,10 +259,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return InputNode;
 	}
 
-	FNodeHandle FNodeTestGraphBuilder::AddAndConnectDataReferenceOutput(const FNodeHandle& NodeToConnect, const FName& OutputName, const FName& TypeName, const FName& NodeName)
+	FNodeHandle FNodeTestGraphBuilder::AddAndConnectDataReferenceOutput(const FNodeHandle& NodeToConnect, const FName& OutputName, const FName& TypeName, const FName& NodeName, bool bIsAudioOutput)
 	{
 		FName NameToUse = NodeName.IsNone() ? OutputName : NodeName;
-		FNodeHandle OutputNode = AddOutput(NameToUse, TypeName);
+		FNodeHandle OutputNode = AddOutput(NameToUse, TypeName, bIsAudioOutput);
 		ConnectNodes(NodeToConnect, OutputName, OutputNode, NameToUse);
 		return OutputNode;
 	}

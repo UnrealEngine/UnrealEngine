@@ -79,11 +79,17 @@ namespace Metasound::Test
 		/**
 		* Add a data reference output node from the graph by name and type
 		*
-		* @param InputName		The name of the output node to add
+		* @param OutputName		The name of the output node to add
 		* @param TypeName		The type for the node to reference
+		* @param bIsAudioOutput	Whether an FAudioBuffer output should be treated as a rendered audio channel.
+		*						When true (default), the output is added to the generator's interleaved audio
+		*						channels (so NumChannels increases). Set false for FAudioBuffer outputs that are
+		*						side data (e.g. a gain envelope) which the test only reads via
+		*						GetOutputReadReference and should not count as an audio channel. Ignored for
+		*						non-FAudioBuffer outputs.
 		* @return				NodeHandle of the added node, can be invalid if failed to add
 		*/
-		UE_API Frontend::FNodeHandle AddOutput(const FName& OutputName, const FName& TypeName);
+		UE_API Frontend::FNodeHandle AddOutput(const FName& OutputName, const FName& TypeName, bool bIsAudioOutput = true);
 
 		/** 
 		* Adds a constructor input node to the graph and connects it as an input to the NodeToConnect
@@ -162,12 +168,15 @@ namespace Metasound::Test
 		/** Adds a data reference output node with OutputName and connects it to the node's output with the same name
 		* 	
 		* @param NodeToConnect	The node to connect the newly added constructor input node to
-		* @param InputName		The name of the output pin to connect the node to, and the name to use for the new node.
+		* @param OutputName		The name of the output pin to connect the node to, and the name to use for the new node.
 		* @param TypeName		The type name of the data reference
-		* @param NodeName		Optoinal name to use for the created data reference output node
+		* @param NodeName		Optional name to use for the created data reference output node
+		* @param bIsAudioOutput	Whether an FAudioBuffer output should be treated as a rendered audio channel.
+		*						See AddOutput. Set false for side-data FAudioBuffer outputs that should not count
+		*						as an audio channel. Ignored for non-FAudioBuffer outputs.
 		* @return				NodeHandle of the added node, can be invalid if failed to add
 		*/
-		UE_API Frontend::FNodeHandle AddAndConnectDataReferenceOutput(const Frontend::FNodeHandle& NodeToConnect, const FName& OutputName, const FName& TypeName, const FName& NodeName = NAME_None);
+		UE_API Frontend::FNodeHandle AddAndConnectDataReferenceOutput(const Frontend::FNodeHandle& NodeToConnect, const FName& OutputName, const FName& TypeName, const FName& NodeName = NAME_None, bool bIsAudioOutput = true);
 
 		/** 
 		* Call last to create a generator from the graph constructed using the other method. 

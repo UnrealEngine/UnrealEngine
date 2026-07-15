@@ -24,10 +24,12 @@ namespace Metasound::Test::Nodes::Compressor
 			const Frontend::FNodeHandle Compressor = Builder.AddNode({ StandardNodes::Namespace, TEXT("Compressor"), StandardNodes::AudioVariant }, 1);
 			FNodeTestGraphBuilder::ConnectNodes(SineOscillator, "Audio", Compressor, "Audio");
 
-			// Expose the input bypass pin 
+			// Expose the input bypass pin
 			Builder.AddAndConnectDataReferenceInput(Compressor, "Bypass", GetMetasoundDataTypeName<bool>());
-			//output audio and output envelopes pin
-			Builder.AddAndConnectDataReferenceOutput(Compressor, "Gain Envelope", GetMetasoundDataTypeName<FAudioBuffer>());
+			// Output audio and output envelope pins. The gain envelope is an FAudioBuffer but is side data,
+			// not a rendered audio channel, so flag it bIsAudioOutput = false; otherwise the generator would
+			// treat the graph as stereo and expect twice the interleaved samples per OnGenerateAudio call.
+			Builder.AddAndConnectDataReferenceOutput(Compressor, "Gain Envelope", GetMetasoundDataTypeName<FAudioBuffer>(), NAME_None, /*bIsAudioOutput=*/false);
 			Builder.AddAndConnectDataReferenceOutput(Compressor, "Audio", GetMetasoundDataTypeName<FAudioBuffer>());
 
 			Generator = Builder.BuildGenerator();
