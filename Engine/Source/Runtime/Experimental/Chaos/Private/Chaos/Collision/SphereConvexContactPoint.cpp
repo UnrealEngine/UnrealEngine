@@ -7,9 +7,17 @@
 #include "Chaos/GJKShape.h"
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/Sphere.h"
+#include "HAL/IConsoleManager.h"
 
 namespace Chaos
 {
+	// When true, sphere-vs-convex contacts measure to the margin-shrunk core convex and add the
+	// margin back, rounding the convex corners/edges (the sphere-vs-box equivalent is gated by
+	// p.Chaos.Collision.SphereBoxMarginAware). Defaults off so the shipped sharp outer-hull behaviour
+	// is unchanged until a project opts in.
+	bool bChaos_Collision_SphereConvexMarginAware = false;
+	FAutoConsoleVariableRef CVarChaosCollisionSphereConvexMarginAware(TEXT("p.Chaos.Collision.SphereConvexMarginAware"), bChaos_Collision_SphereConvexMarginAware, TEXT("Set to true to round convex corners/edges using the convex margin in sphere-vs-convex collision. Default false preserves the legacy sharp-corner behaviour."));
+
 	// Calculate the shortest vector for the point to depenetrate the convex.
 	// Returns true unless there are no planes in the convex
 	// Note: this may be called with small positive separations of order epsilon passed to GJK,
@@ -52,24 +60,30 @@ namespace Chaos
 			FVec3 PosConvex, PosSphere, NormalConvex;
 			FReal Phi;
 
-			// Run GJK to find separating distance if available
-			// NOTE: Sphere is treated as a point (its core shape), Convex margin is ignored so we are using the outer non-shrunken hull.
-			// Sphere is also created in the space of the convex to eliminate the transform in the Support call (per GJK iteration).
+			// Run GJK to find separating distance if available. The sphere is treated as a point (its
+			// radius is applied below) and is created in the convex's space to eliminate the transform
+			// in the Support call (per GJK iteration).
 			const FVec3 SpherePosConvex = SphereToConvexTransform.TransformPositionNoScale(FVec3(Sphere.GetCenterf()));
 			const FReal SphereRadius = Sphere.GetRadiusf();
 
 			// A point in the Minkowski Sum (A-B) in a likely direction
-			// @todo(chaos): we could do better and return the correct direction separation vector most of the time by selecting the face 
-			// most opposing the vector we have here (assuming we usually collide with a face rather than an edge). If we do this, 
+			// @todo(chaos): we could do better and return the correct direction separation vector most of the time by selecting the face
+			// most opposing the vector we have here (assuming we usually collide with a face rather than an edge). If we do this,
 			// it should probably only be done when the convex is larger than the sphere or the convex has few planes.
 			const FVec3 InitialV = Convex.GetCenterOfMass() - SpherePosConvex;
 
-			const EGJKDistanceResult GjkResult = GJKDistance(
-				MakeGJKShape(Convex), 
-				FGJKSphere(SpherePosConvex, 0), 
-				InitialV, 
-				Phi, PosConvex, PosSphere, NormalConvex);
-				
+			// Margin-aware path uses the convex core shape so GJKDistance re-applies the margin and the
+			// convex corners are rounded; the legacy path uses the sharp outer hull (margin ignored).
+			EGJKDistanceResult GjkResult;
+			if (bChaos_Collision_SphereConvexMarginAware)
+			{
+				GjkResult = GJKDistance(TGJKCoreShape<ConvexType>(Convex, Convex.GetMarginf()), FGJKSphere(SpherePosConvex, 0), InitialV, Phi, PosConvex, PosSphere, NormalConvex);
+			}
+			else
+			{
+				GjkResult = GJKDistance(MakeGJKShape(Convex), FGJKSphere(SpherePosConvex, 0), InitialV, Phi, PosConvex, PosSphere, NormalConvex);
+			}
+
 			bool bHaveResult = (GjkResult != EGJKDistanceResult::DeepContact);
 
 			// If the sphere center is inside the convex, find the depenetration vector

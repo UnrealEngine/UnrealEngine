@@ -11,6 +11,7 @@
 #include "Chaos/HeightField.h"
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/Sphere.h"
+#include "HAL/IConsoleManager.h"
 
 DECLARE_CYCLE_STAT(TEXT("Collisions::CapsuleHeightFieldContactPoint"), STAT_Collisions_CapsuleHeightFieldContactPoint, STATGROUP_ChaosCollision);
 DECLARE_CYCLE_STAT(TEXT("Collisions::CapsuleTriangleMeshContactPoint"), STAT_Collisions_CapsuleTriangleMeshContactPoint, STATGROUP_ChaosCollision);
@@ -24,6 +25,11 @@ extern int32 ConstraintsDetailedStats;
 
 namespace Chaos
 {
+	// Opt-in: rounding box corners/edges changes contact behaviour, so it defaults off to keep the
+	// shipped sharp-corner behaviour unchanged until a project enables it.
+	bool bChaos_Collision_SphereBoxMarginAware = false;
+	FAutoConsoleVariableRef CVarChaosCollisionSphereBoxMarginAware(TEXT("p.Chaos.Collision.SphereBoxMarginAware"), bChaos_Collision_SphereBoxMarginAware, TEXT("Set to true to round box corners/edges using the box margin in sphere-vs-box collision. Default false preserves the legacy sharp-corner behaviour."));
+
 	template <typename GeometryB>
 	FContactPoint GJKImplicitSweptContactPoint(const FImplicitObject& A, const FRigidTransform3& AStartTransform, const GeometryB& B, const FRigidTransform3& BTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI)
 	{
@@ -328,8 +334,21 @@ namespace Chaos
 		const FVec3 SphereBox = BoxTransform.InverseTransformPosition(SphereWorld);			// Box-space sphere pos
 
 		FVec3 NormalBox;																	// Box-space normal
-		FReal PhiToSphereCenter = Box.PhiWithNormal(SphereBox, NormalBox);
-		FReal Phi = PhiToSphereCenter - Sphere.GetRadiusf();
+		FReal Phi;
+		if (bChaos_Collision_SphereBoxMarginAware)
+		{
+			// Use the margin to calculate Phi including rounded edges
+			const FReal BoxMargin = Box.GetMarginf();
+			const TAABB<FReal, 3> CoreBox(Box.Min() + FVec3(BoxMargin), Box.Max() - FVec3(BoxMargin));
+			const FReal PhiToCore = CoreBox.PhiWithNormal(SphereBox, NormalBox);
+			Phi = PhiToCore - BoxMargin - Sphere.GetRadiusf();
+		}
+		else
+		{
+			// Don't consider margin in Phi
+			const FReal PhiToSphereCenter = Box.PhiWithNormal(SphereBox, NormalBox);
+			Phi = PhiToSphereCenter - Sphere.GetRadiusf();
+		}
 
 		FVec3 NormalWorld = BoxTransform.TransformVectorNoScale(NormalBox);
 		FVec3 LocationWorld = SphereWorld - (Sphere.GetRadiusf()) * NormalWorld;

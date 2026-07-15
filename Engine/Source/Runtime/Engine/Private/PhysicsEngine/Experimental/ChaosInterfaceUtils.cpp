@@ -32,6 +32,8 @@ namespace ChaosInterface
 	float Chaos_Collision_MarginMax = -1.0f;
 	FAutoConsoleVariableRef CVarChaosCollisionMarginMax(TEXT("p.Chaos.Collision.MarginMax"), Chaos_Collision_MarginMax, TEXT("Override the max collision margin set in Physics Settings (if >= 0)"));
 
+	int32 Chaos_Collision_UserMargins = 0;
+	FAutoConsoleVariableRef CVarChaosCollisionUserMargins(TEXT("p.Chaos.Collision.UserMarginEnabled"), Chaos_Collision_UserMargins, TEXT("Whether to use the \"RestOffset\" parameter from the shape element to fill convex shape margins. Still obeys the max margin value above."));
 
 	template<class PHYSX_MESH>
 	TArray<Chaos::TVec3<int32>> GetMeshElements(const PHYSX_MESH* PhysXMesh)
@@ -153,7 +155,9 @@ namespace ChaosInterface
 				HalfExtents.Y = FMath::Max(HalfExtents.Y, UE_KINDA_SMALL_NUMBER);
 				HalfExtents.Z = FMath::Max(HalfExtents.Z, UE_KINDA_SMALL_NUMBER);
 
-				const Chaos::FReal CollisionMargin = FMath::Min(2.0f * HalfExtents.GetMin() * CollisionMarginFraction, CollisionMarginMax);
+				const Chaos::FReal CollisionMargin = Chaos_Collision_UserMargins != 0 ?
+					FMath::Min(FMath::Max(BoxElem.RestOffset, 0.0f), CollisionMarginMax) :
+					FMath::Min(2.0f * HalfExtents.GetMin() * CollisionMarginFraction, CollisionMarginMax);
 
 				// AABB can handle translations internally but if we have a rotation we need to wrap it in a transform
 				Chaos::FImplicitObjectPtr Implicit;
@@ -267,7 +271,9 @@ namespace ChaosInterface
 					if (const auto& ConvexImplicit = CollisionBody.GetChaosConvexMesh())
 					{
 						const FVector ScaledSize = (NetScaleAbs * CollisionBody.ElemBox.GetSize());	// Note: Scale can be negative
-						const Chaos::FReal CollisionMargin = FMath::Min<Chaos::FReal>(ScaledSize.GetMin() * CollisionMarginFraction, CollisionMarginMax);
+						const Chaos::FReal CollisionMargin = Chaos_Collision_UserMargins != 0 ?
+							FMath::Min<Chaos::FReal>(FMath::Max(CollisionBody.RestOffset, 0.0f), CollisionMarginMax) :
+							FMath::Min<Chaos::FReal>(ScaledSize.GetMin() * CollisionMarginFraction, CollisionMarginMax);
 
 						// Wrap the convex in a scaled or instanced wrapper depending on scale value, and add a margin
 						// NOTE: CollisionMargin is on the Instance/Scaled wrapper, not the inner convex (which is shared and should not have a margin).

@@ -121,7 +121,7 @@ struct FKShapeElem
 	/** Offset used when generating contact points. This allows you to smooth out
 		the Minkowski sum by radius R. Useful for making objects slide smoothly
 		on top of irregularities  */
-	UPROPERTY(Category = Shape, EditAnywhere)
+	UPROPERTY(Category = Shape, EditAnywhere, meta = (UIMin = 0, ClampMin = 0))
 	float RestOffset;
 
 #if WITH_EDITORONLY_DATA
