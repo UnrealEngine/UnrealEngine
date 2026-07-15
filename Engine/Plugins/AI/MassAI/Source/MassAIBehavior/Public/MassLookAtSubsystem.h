@@ -6,7 +6,6 @@
 #include "MassLookAtFragments.h"
 #include "MassSubsystemBase.h"
 #include "MassLookAtTypes.h"
-#include "MassSystem.h"
 #include "MassLookAtSubsystem.generated.h"
 
 #define UE_API MASSAIBEHAVIOR_API
@@ -258,12 +257,14 @@ private:
 	FMassArchetypeHandle RequestArchetype;
 };
 
-USTRUCT()
-struct FMassSystem_MassLookAtSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassLookAtSubsystem>
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false, // hash grid not safe
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLookAtSubsystem, FMassSystem_MassLookAtSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 #undef UE_API

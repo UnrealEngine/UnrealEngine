@@ -14,9 +14,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassStateTreeSubsystem)
 
-// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
-UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassStateTreeSubsystem, FMassSystem_MassStateTreeSubsystem);
-
 
 namespace UE::Mass::StateTree
 {

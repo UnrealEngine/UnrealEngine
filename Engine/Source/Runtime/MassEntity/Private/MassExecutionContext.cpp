@@ -129,21 +129,6 @@ bool FMassExecutionContext::CacheSubsystemRequirements(const FMassSubsystemRequi
 	return SubsystemAccessPtr->CacheSubsystemRequirements(SubsystemRequirements);
 }
 
-void FMassExecutionContext::GetSubsystemRequirementBits(FMassSystemBitSet& OutConstSubsystemsBitSet, FMassSystemBitSet& OutMutableSubsystemsBitSet)
-{
-	SubsystemAccessPtr->GetSubsystemRequirementBits(OutConstSubsystemsBitSet, OutMutableSubsystemsBitSet);
-}
-
-void FMassExecutionContext::SetSubsystemRequirementBits(const FMassSystemBitSet& InConstSubsystemsBitSet, const FMassSystemBitSet& InMutableSubsystemsBitSet)
-{
-	SubsystemAccessPtr->SetSubsystemRequirementBits(InConstSubsystemsBitSet, InMutableSubsystemsBitSet);
-}
-
-void FMassExecutionContext::SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
-{
-	SubsystemAccessPtr->SetSubsystemRequirements(SubsystemRequirements);
-}
-
 void FMassExecutionContext::SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection)
 {
 	check(EntityCollection.IsEmpty());

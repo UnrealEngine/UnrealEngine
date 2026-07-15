@@ -6,7 +6,6 @@
 #include "MassObserverProcessor.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
-#include "MassSystem.h"
 #include "MassExecutor.h"
 #include "MassProcessingContext.h"
 #include "MassProcessingPhaseManager.h"
@@ -221,13 +220,15 @@ private:
 	int32 Number = 0;
 };
 
-USTRUCT()
-struct FMassSystem_LLTWorldSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassLLTWorldSubsystem>
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLLTWorldSubsystem, FMassSystem_LLTWorldSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 UCLASS()
 class UMassLLTParallelSubsystem : public UMassSubsystemBase
@@ -235,13 +236,15 @@ class UMassLLTParallelSubsystem : public UMassSubsystemBase
 	GENERATED_BODY()
 };
 
-USTRUCT()
-struct FMassSystem_LLTParallelSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassLLTParallelSubsystem>
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = true,
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLLTParallelSubsystem, FMassSystem_LLTParallelSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/true);
 
 UCLASS()
 class UMassLLTEngineSubsystem : public UEngineSubsystem
@@ -249,13 +252,15 @@ class UMassLLTEngineSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 };
 
-USTRUCT()
-struct FMassSystem_LLTEngineSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassLLTEngineSubsystem>
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLLTEngineSubsystem, FMassSystem_LLTEngineSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 UCLASS()
 class UMassLLTLocalPlayerSubsystem : public ULocalPlayerSubsystem
@@ -263,13 +268,15 @@ class UMassLLTLocalPlayerSubsystem : public ULocalPlayerSubsystem
 	GENERATED_BODY()
 };
 
-USTRUCT()
-struct FMassSystem_LLTLocalPlayerSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassLLTLocalPlayerSubsystem>
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLLTLocalPlayerSubsystem, FMassSystem_LLTLocalPlayerSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 UCLASS()
 class UMassLLTGameInstanceSubsystem : public UGameInstanceSubsystem
@@ -277,13 +284,15 @@ class UMassLLTGameInstanceSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 };
 
-USTRUCT()
-struct FMassSystem_LLTGameInstanceSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassLLTGameInstanceSubsystem>
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLLTGameInstanceSubsystem, FMassSystem_LLTGameInstanceSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 //-----------------------------------------------------------------------------
 // Phase tick task - mirrors FMassTestPhaseTickTask for LLT

@@ -24,9 +24,6 @@
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
-// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
-UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassCharacterSubsystem, FMassSystem_MassCharacterSubsystem);
-
 DEFINE_LOG_CATEGORY(LogMassCharacters);
 
 const TArray<UMassCharacterSubsystem::FPawnReplicationUpdateInfo>& UMassCharacterSubsystem::GetPendingPawnReplicationUpdateInfos()

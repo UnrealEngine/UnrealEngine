@@ -43,10 +43,10 @@ namespace UE::Editor::DataStorage
 
 		// Walk every live FExtendedQuery looking for any relationship to a stale Match handle.
 		// Three symptoms are reported:
-		//   (1) Subquery adoption - a live processor query lists the stale handle in Description.Subqueries.
-		//   (2) Slot recycling   - a live entry occupies the same Idx at a different Gen. The Match override
+		//   (1) Subquery adoption — a live processor query lists the stale handle in Description.Subqueries.
+		//   (2) Slot recycling   — a live entry occupies the same Idx at a different Gen. The Match override
 		//                          is closed over a stale Gen; the slot itself has been reused.
-		//   (3) No live owner    - the override fires from a Mass query slot the store no longer knows about.
+		//   (3) No live owner    — the override fires from a Mass query slot the store no longer knows about.
 		static void LogStaleQueryDiagnosticScan(
 			FExtendedQueryStore& QueryStore,
 			FExtendedQueryStore::Handle StaleHandle)
@@ -1330,18 +1330,10 @@ namespace UE::Editor::DataStorage
 						*Type->GetStructPathName().ToString()))
 				{
 					EQueryDependencyFlags Flags = Query.DependencyFlags[DependencyIndex];
-					// Use FMassEntityQuery's EntityManager-aware overload (NativeQuery is already Initialize'd with
-					// the entity manager). It resolves the subsystem to its FMassSystem wrapper and records the
-					// requirement bit so the runtime Context.GetSubsystem<>() access in the query callback succeeds.
 					NativeQuery.AddSubsystemRequirement(
 						const_cast<UClass*>(Type.Get()),
-						EnumHasAllFlags(Flags, EQueryDependencyFlags::ReadOnly) ? EMassFragmentAccess::ReadOnly : EMassFragmentAccess::ReadWrite);
-					// The subsystem's registered Mass traits drive game-thread-only-ness, but a dependency the
-					// query author explicitly flagged GameThreadBound must pin the query to the game thread regardless.
-					if (EnumHasAllFlags(Flags, EQueryDependencyFlags::GameThreadBound))
-					{
-						NativeQuery.ForceGameThreadExecution();
-					}
+						EnumHasAllFlags(Flags, EQueryDependencyFlags::ReadOnly) ? EMassFragmentAccess::ReadOnly : EMassFragmentAccess::ReadWrite,
+						EnumHasAllFlags(Flags, EQueryDependencyFlags::GameThreadBound));
 				}
 				else
 				{

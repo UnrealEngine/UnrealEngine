@@ -62,13 +62,6 @@ bool FEntityTestBase::SetUp()
 	IntFrag.Value = FTestFragment_Int::TestIntValue;
 	InstanceInt = FInstancedStruct::Make(IntFrag);
 
-	TSharedRef<FMassEntityManager> EntityManagerRef = EntityManager->AsShared();
-	UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassTestParallelSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassTestParallelSubsystem>());
-	UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassTestWorldSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassTestWorldSubsystem>());
-	UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassTestEngineSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassTestEngineSubsystem>());
-	UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassTestLocalPlayerSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassTestLocalPlayerSubsystem>());
-	UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassTestGameInstanceSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassTestGameInstanceSubsystem>());
-	
 	return true;
 }
 
@@ -167,6 +160,7 @@ int32 UMassTestWorldSubsystem::Read() const
 	UE_MT_SCOPED_READ_ACCESS(AccessDetector);
 	return Number;
 }
+
 
 namespace UE::Mass::Testing
 {

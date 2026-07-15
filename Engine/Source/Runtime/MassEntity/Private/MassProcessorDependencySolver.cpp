@@ -206,7 +206,7 @@ FMassProcessorDependencySolver::FResourceUsage::FResourceUsage(const TArray<FNod
 		IndirectFragmentsAccess[i].Access.AddZeroed(FMassFragmentBitSet::GetMaxNum());
 		ChunkFragmentsAccess[i].Access.AddZeroed(FMassChunkFragmentBitSet::GetMaxNum());
 		SharedFragmentsAccess[i].Access.AddZeroed(FMassSharedFragmentBitSet::GetMaxNum());
-		RequiredSubsystemsAccess[i].Access.AddZeroed(FMassSystemBitSet::GetMaxNum());
+		RequiredSubsystemsAccess[i].Access.AddZeroed(FMassExternalSubsystemBitSet::GetMaxNum());
 		SparseElementsAccess[i].Access.AddZeroed(FMassElementBitSet::GetMaxNum());
 	}
 }
@@ -219,7 +219,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 
 	// when considering subsystem access we don't care about archetypes, so we cache the information whether
 	// we're dealing with subsystems and use that to potentially short-circuit the checks below.
-	constexpr bool bSubsystems = std::is_same_v<TBitSet, FMassSystemBitSet>;
+	constexpr bool bSubsystems = std::is_same_v<TBitSet, FMassExternalSubsystemBitSet>;
 	bSkipArchetypeOverlapTest = bSkipArchetypeOverlapTest || bSubsystems;
 
 	// for every bit set in TestedRequirements we do the following:
@@ -365,7 +365,7 @@ bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(
 			!HasArchetypeConflict(SharedFragmentsAccess, InArchetypes));
 
 	const bool bSubsystemsOK =
-		CanAccess<FMassSystemBitSet>(Requirements.RequiredSubsystems, Tested.RequiredSubsystems);
+		CanAccess<FMassExternalSubsystemBitSet>(Requirements.RequiredSubsystems, Tested.RequiredSubsystems);
 
 	const bool bSparseElementsOK =
 		CanAccess<FMassElementBitSet>(Requirements.SparseElements, Tested.SparseElements);
@@ -391,7 +391,7 @@ void FMassProcessorDependencySolver::FResourceUsage::SubmitNode(const int32 Node
 	// (Mutable) Shared Fragments:
 	HandleElementType<FMassSharedFragmentBitSet>(SharedFragmentsAccess, InOutNode.Requirements.SharedFragments, InOutNode, NodeIndex);
 	// Subsystems:
-	HandleElementType<FMassSystemBitSet>(RequiredSubsystemsAccess, InOutNode.Requirements.RequiredSubsystems, InOutNode, NodeIndex);
+	HandleElementType<FMassExternalSubsystemBitSet>(RequiredSubsystemsAccess, InOutNode.Requirements.RequiredSubsystems, InOutNode, NodeIndex);
 	// Sparse Elements (archetype-agnostic like indirect fragments):
 	HandleElementType<FMassElementBitSet>(SparseElementsAccess, InOutNode.Requirements.SparseElements, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
 
@@ -1073,11 +1073,13 @@ void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::
 	{
 		if (const FTypeInfo* TypeInfo = TypeManager.GetTypeInfo(*SubsystemTypeIterator))
 		{
-			const FSystemTypeTraits* SubsystemTraits = TypeInfo->GetAsSystemTraits();
+			const FSubsystemTypeTraits* SubsystemTraits = TypeInfo->GetAsSystemTraits();
 			check(SubsystemTraits);
-			if (SubsystemTraits->bThreadSafeWrite && SubsystemTraits->SystemStruct)
+			if (SubsystemTraits->bThreadSafeWrite)
 			{
-				MultiThreadedSystemsBitSet.Add(TNotNull<const UScriptStruct*>(SubsystemTraits->SystemStruct));
+				const UClass* SubsystemClass = SubsystemTypeIterator->GetClass();
+				check(SubsystemClass);
+				MultiThreadedSystemsBitSet.Add(SubsystemClass);
 			}
 		}
 	}

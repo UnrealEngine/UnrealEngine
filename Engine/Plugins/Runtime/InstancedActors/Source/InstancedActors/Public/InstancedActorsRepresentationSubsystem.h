@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MassRepresentationSubsystem.h"
-#include "MassSystem.h"
 #include "InstancedActorsRepresentationSubsystem.generated.h"
 
 
@@ -22,11 +21,3 @@ protected:
 
 	FDelegateHandle OnSettingsChangedHandle;
 };
-
-USTRUCT()
-struct FMassSystem_InstancedActorsRepresentationSubsystem : public FMassSystem
-{
-	GENERATED_BODY()
-};
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UInstancedActorsRepresentationSubsystem, FMassSystem_InstancedActorsRepresentationSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);

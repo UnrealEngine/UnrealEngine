@@ -17,7 +17,7 @@
 #include "MassRepresentationSubsystem.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "MassSystem.h"
+
 #include "MassCharacterSubsystem.generated.h"
 
 #define UE_API MASSCHARACTERSRUNTIME_API
@@ -165,12 +165,14 @@ private:
 	TMap<TWeakObjectPtr<APlayerController>, TSet<FName>> PendingReplicationInit;
 };
 
-USTRUCT()
-struct FMassSystem_MassCharacterSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassCharacterSubsystem>
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = true,
+		ThreadSafeWrite = false,
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassCharacterSubsystem, FMassSystem_MassCharacterSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);
 
 #undef UE_API

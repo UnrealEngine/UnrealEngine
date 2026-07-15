@@ -57,7 +57,7 @@ struct FGenericSubsystemAccessAPI : FSystemRequirementTestBase
 		EntityQuery.AddSubsystemRequirement<UMassTestWorldSubsystem>(EMassFragmentAccess::ReadWrite);
 		EntityQuery.AddSubsystemRequirement<UMassTestEngineSubsystem>(EMassFragmentAccess::ReadWrite);
 
-		SubsystemAccessBits.SetSubsystemRequirementBits(EntityQuery.GetRequiredConstSystems(), EntityQuery.GetRequiredMutableSystems());
+		SubsystemAccessBits.SetSubsystemRequirementBits(EntityQuery.GetRequiredConstSubsystems(), EntityQuery.GetRequiredMutableSubsystems());
 		SubsystemAccessClasses.SetSubsystemRequirements(EntityQuery);
 
 		UMassTestWorldSubsystem* TestWorldSubsystemActual = World->GetSubsystem<UMassTestWorldSubsystem>();
@@ -128,7 +128,7 @@ struct FGameSubsystemAccessAPI : FSystemRequirementTestBase
 		EntityQuery.AddSubsystemRequirement<UMassTestLocalPlayerSubsystem>(EMassFragmentAccess::ReadWrite);
 		EntityQuery.AddSubsystemRequirement<UMassTestGameInstanceSubsystem>(EMassFragmentAccess::ReadWrite);
 
-		SubsystemAccessBits.SetSubsystemRequirementBits(EntityQuery.GetRequiredConstSystems(), EntityQuery.GetRequiredMutableSystems());
+		SubsystemAccessBits.SetSubsystemRequirementBits(EntityQuery.GetRequiredConstSubsystems(), EntityQuery.GetRequiredMutableSubsystems());
 		SubsystemAccessClasses.SetSubsystemRequirements(EntityQuery);
 
 		UMassTestLocalPlayerSubsystem* AccessLocalPlayerSubsystem = nullptr;

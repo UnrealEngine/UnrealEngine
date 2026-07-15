@@ -6,7 +6,6 @@
 #include "IndexedHandle.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
-#include "MassSystem.h"
 #include "MassLODSubsystem.generated.h"
 
 class UMassLODSubsystem;
@@ -207,11 +206,3 @@ private:
 	FOnViewerAdded OnViewerAddedDelegate;
 	FOnViewerRemoved OnViewerRemovedDelegate;
 };
-
-USTRUCT()
-struct FMassSystem_MassLODSubsystem : public FMassSystem
-{
-	GENERATED_BODY()
-};
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLODSubsystem, FMassSystem_MassLODSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);

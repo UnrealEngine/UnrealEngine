@@ -6,7 +6,6 @@
 #include "MassSubsystemBase.h"
 #include "Misc/MTAccessDetector.h"
 #include "Mass/ExternalSubsystemTraits.h"
-#include "MassSystem.h"
 #include "MassSignalSubsystem.generated.h"
 
 struct FMassExecutionContext;
@@ -126,10 +125,14 @@ protected:
 	TObjectPtr<UWorld> CachedWorld;
 };
 
-USTRUCT()
-struct FMassSystem_MassSignalSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<UMassSignalSubsystem> final
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		// @todo this subsystem not being thread-safe when writing is an obstacle in
+		// parallelizing multiple processors
+		ThreadSafeWrite = false,
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassSignalSubsystem, FMassSystem_MassSignalSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);

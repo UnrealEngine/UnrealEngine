@@ -134,8 +134,8 @@ namespace UE::Mass
 			DataAccess.IndirectWritesElements += Composition;
 		}
 
-		DataAccess.WritesSubsystems = Processor->GetProcessorRequirements().GetRequiredMutableSystems();
-		DataAccess.ReadsSubsystems = Processor->GetProcessorRequirements().GetRequiredConstSystems() + DataAccess.WritesSubsystems;
+		DataAccess.WritesSubsystems = Processor->GetProcessorRequirements().GetRequiredMutableSubsystems();
+		DataAccess.ReadsSubsystems = Processor->GetProcessorRequirements().GetRequiredConstSubsystems() + DataAccess.WritesSubsystems;
 
 		QueryInfos.SetNum(QueryCount);
 
@@ -145,8 +145,8 @@ namespace UE::Mass
 			QueryInfos[QueryIndex].DataAccess.SetFragmentWriteRequirements(*Processor->OwnedQueries[QueryIndex]);
 			QueryInfos[QueryIndex].DataAccess.IndirectWritesElements = Processor->OwnedQueries[QueryIndex]->GetIndirectReadWriteFragments();
 			QueryInfos[QueryIndex].DataAccess.IndirectReadsElements = Processor->OwnedQueries[QueryIndex]->GetIndirectReadOnlyFragments() + QueryInfos[QueryIndex].DataAccess.IndirectWritesElements;
-			QueryInfos[QueryIndex].DataAccess.WritesSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredMutableSystems();
-			QueryInfos[QueryIndex].DataAccess.ReadsSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredConstSystems() + QueryInfos[QueryIndex].DataAccess.WritesSubsystems;
+			QueryInfos[QueryIndex].DataAccess.WritesSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredMutableSubsystems();
+			QueryInfos[QueryIndex].DataAccess.ReadsSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredConstSubsystems() + QueryInfos[QueryIndex].DataAccess.WritesSubsystems;
 
 			if (bAggregateRequirements)
 			{

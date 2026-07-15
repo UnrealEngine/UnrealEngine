@@ -7,7 +7,6 @@
 #include "StateTreeExecutionContext.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "UObject/ObjectKey.h"
-#include "MassSystem.h"
 #include "MassStateTreeSubsystem.generated.h"
 
 #define UE_API MASSAIBEHAVIOR_API
@@ -128,13 +127,5 @@ protected:
 	UPROPERTY(Transient)
 	TSubclassOf<UMassStateTreeProcessor> DynamicProcessorClass;
 };
-
-USTRUCT()
-struct FMassSystem_MassStateTreeSubsystem : public FMassSystem
-{
-	GENERATED_BODY()
-};
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassStateTreeSubsystem, FMassSystem_MassStateTreeSubsystem, /*GameThreadOnly=*/true, /*ThreadSafeWrite=*/false);
 
 #undef UE_API

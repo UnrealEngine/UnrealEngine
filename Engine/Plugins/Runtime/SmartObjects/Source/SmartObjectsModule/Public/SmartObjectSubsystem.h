@@ -20,8 +20,6 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #endif
 
-#include "MassSystem.h"
-#include "MassTypeManager.h"
 #include "SmartObjectSubsystem.generated.h"
 
 struct FSmartObjectRequest;
@@ -49,7 +47,7 @@ namespace UE::SmartObject
 }
 
 #if WITH_EDITOR
-/** Called when an event related to the main collection occurred. */
+/** Called when an event related to the main collection occured. */
 DECLARE_MULTICAST_DELEGATE(FOnMainCollectionEvent);
 #endif
 
@@ -1491,10 +1489,12 @@ public:
 	/** DEPRECATED BLOCK END */
 };
 
-USTRUCT()
-struct FMassSystem_SmartObjectSubsystem : public FMassSystem
+template<>
+struct TMassExternalSubsystemTraits<USmartObjectSubsystem> final
 {
-	GENERATED_BODY()
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = true
+	};
 };
-
-UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(USmartObjectSubsystem, FMassSystem_SmartObjectSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/true);

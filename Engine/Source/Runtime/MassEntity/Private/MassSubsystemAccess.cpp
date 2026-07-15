@@ -2,7 +2,6 @@
 
 #include "MassSubsystemAccess.h"
 #include "MassEntityManager.h"
-#include "MassTypeManager.h"
 
 
 namespace UE::Mass::Private
@@ -20,18 +19,16 @@ namespace UE::Mass::Private
 FMassSubsystemAccess::FMassSubsystemAccess(FMassEntityManager* InEntityManager)
 	: EntityManager(InEntityManager)
 {
-	Subsystems.AddZeroed(FMassSystemBitSet::GetMaxNum());
+	Subsystems.AddZeroed(FMassExternalSubsystemBitSet::GetMaxNum());
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FMassSubsystemAccess::FMassSubsystemAccess(UWorld* InWorld)
 	: EntityManager(nullptr)
 {
-	// Deprecated and non-functional: EntityManager is null, so subsystem caching will not work at runtime.
-	// Warn once here, where the deprecated path is actually chosen, rather than on every subsequent access.
-	ensureMsgf(InWorld == nullptr, TEXT("FMassSubsystemAccess(UWorld*) is deprecated and non-functional; "
-		"use FMassSubsystemAccess(FMassEntityManager*) instead. Subsystem caching is disabled."));
-	Subsystems.AddZeroed(FMassSystemBitSet::GetMaxNum());
+	ensureMsgf(InWorld == nullptr, TEXT("FMassSubsystemAccess(UWorld*) is deprecated and no longer functional. "
+		"Use FMassSubsystemAccess(FMassEntityManager*) instead. Subsystem caching will not work."));
+	Subsystems.AddZeroed(FMassExternalSubsystemBitSet::GetMaxNum());
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -83,12 +80,12 @@ bool FMassSubsystemAccess::CacheSubsystemRequirements(const FMassSubsystemRequir
 
 	if (SubsystemRequirements.IsEmpty() == false)
 	{
-		for (FMassSystemBitSet::FIndexIterator It = SubsystemRequirements.GetRequiredConstSystems().GetIndexIterator(); It && bResult; ++It)
+		for (FMassExternalSubsystemBitSet::FIndexIterator It = SubsystemRequirements.GetRequiredConstSubsystems().GetIndexIterator(); It && bResult; ++It)
 		{
 			bResult = bResult && CacheSubsystem(*It);
 		}
 
-		for (FMassSystemBitSet::FIndexIterator It = SubsystemRequirements.GetRequiredMutableSystems().GetIndexIterator(); It && bResult; ++It)
+		for (FMassExternalSubsystemBitSet::FIndexIterator It = SubsystemRequirements.GetRequiredMutableSubsystems().GetIndexIterator(); It && bResult; ++It)
 		{
 			bResult = bResult && CacheSubsystem(*It);
 		}
@@ -96,8 +93,8 @@ bool FMassSubsystemAccess::CacheSubsystemRequirements(const FMassSubsystemRequir
 
 	if (bResult)
 	{
-		ConstSubsystemsBitSet = SubsystemRequirements.GetRequiredConstSystems();
-		MutableSubsystemsBitSet = SubsystemRequirements.GetRequiredMutableSystems();
+		ConstSubsystemsBitSet = SubsystemRequirements.GetRequiredConstSubsystems();
+		MutableSubsystemsBitSet = SubsystemRequirements.GetRequiredMutableSubsystems();
 	}
 
 	return bResult;
@@ -115,28 +112,20 @@ bool FMassSubsystemAccess::CacheSubsystem(const uint32 SystemIndex)
 		return true;
 	}
 
-	if (!ensure(EntityManager))
-	{
-		return false;
-	}
+	const UClass* SubsystemClass = FMassExternalSubsystemBitSet::GetTypeAtIndex(SystemIndex);
+	checkSlow(SubsystemClass);
 
-	// FMassSystemBitSet stores FMassSystem-derived UScriptStruct* - need to look up the original USubsystem UClass*
-	const UScriptStruct* SystemStruct = FMassSystemBitSet::GetTypeAtIndex(SystemIndex);
-	checkSlow(SystemStruct);
-
-	const UClass* FoundClass = EntityManager->GetTypeManager().GetSystemToSubsystemMap().FindRef(SystemStruct);
-	checkf(FoundClass, TEXT("No USubsystem UClass registered for FMassSystem wrapper %s"), *GetNameSafe(SystemStruct));
-	TSubclassOf<USubsystem> SubsystemSubclass(const_cast<UClass*>(FoundClass));
+	TSubclassOf<USubsystem> SubsystemSubclass(const_cast<UClass*>(SubsystemClass));
 	checkSlow(*SubsystemSubclass);
 
 	if (SubsystemSubclass)
 	{
-		USubsystem* SystemInstance = FetchSubsystemInstance(EntityManager->GetWorld(), SubsystemSubclass);
+		USubsystem* SystemInstance = FetchSubsystemInstance(GetWorld(), SubsystemSubclass);
 		Subsystems[SystemIndex] = SystemInstance;
 
 		if (SystemInstance == nullptr)
 		{
-			UE::Mass::ErrorReporting::GetOutputDevice().Logf(TEXT("%s "), *FoundClass->GetName());
+			UE::Mass::ErrorReporting::GetOutputDevice().Logf(TEXT("%s "), *SubsystemClass->GetName());
 		}
 
 		return SystemInstance != nullptr;
@@ -145,22 +134,8 @@ bool FMassSubsystemAccess::CacheSubsystem(const uint32 SystemIndex)
 	return false;
 }
 
-int32 FMassSubsystemAccess::FindSubsystemIndex(const TSubclassOf<USubsystem> SubsystemClass) const
-{
-	if (!ensure(EntityManager))
-	{
-		return INDEX_NONE;
-	}
-
-	if (const UScriptStruct* SystemStruct = EntityManager->GetTypeManager().FindSystemStructForSubsystem(*SubsystemClass))
-	{
-		return FMassSystemBitSet::GetTypeIndex(TNotNull<const UScriptStruct*>(SystemStruct));
-	}
-	return INDEX_NONE;
-}
-
 void FMassSubsystemAccess::SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
 {
-	ConstSubsystemsBitSet = SubsystemRequirements.GetRequiredConstSystems();
-	MutableSubsystemsBitSet = SubsystemRequirements.GetRequiredMutableSystems();
+	ConstSubsystemsBitSet = SubsystemRequirements.GetRequiredConstSubsystems();
+	MutableSubsystemsBitSet = SubsystemRequirements.GetRequiredMutableSubsystems();
 }
