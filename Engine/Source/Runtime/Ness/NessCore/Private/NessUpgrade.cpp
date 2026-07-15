@@ -2417,10 +2417,10 @@ static bool	MatchEnum(const FEnumDeclaration& Decl, const FEnumSchema& Schema)
 {
 	// Flag mode can differ if constants happen to match (unlikely)
 	
-	if (Decl.Width != Schema.Width)
-	{
-		return false;
-	}
+	// The width of the declaration and the schema can differ based on
+	// how an enum member is stored (e.g., TEnumAsByte<EMyType>). For
+	// this reason don't compare those widths, instead check individual
+	// enumerators.
 
 	TConstArrayView<FEnumerator> Enumerators = Decl.GetEnumerators();
 	TConstArrayView<FNameId> SchemaNames(Schema.Footer, Schema.Num);
@@ -2441,8 +2441,7 @@ static bool	MatchEnum(const FEnumDeclaration& Decl, const FEnumSchema& Schema)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Check if a persisted struct schema matches latest declared schema
-static bool	MatchStruct(const FStructDeclaration& Decl, const FStructSchema& Schema, FInnerIds RuntimeIds)
+static bool	MatchDenseStruct(const FStructDeclaration& Decl, const FStructSchema& Schema, FInnerIds RuntimeIds)
 {
 	bool bSkipSuperSchema = SkipDeclaredSuperSchema(Schema.Inheritance);
 	uint16 NamedInnerSchemas = static_cast<uint16>(Schema.NumInnerSchemas - bSkipSuperSchema);
@@ -2480,8 +2479,7 @@ static bool	MatchStruct(const FStructDeclaration& Decl, const FStructSchema& Sch
 	if (NamedInnerSchemas > 0)
 	{
 		const FInnerId* DeclIdIt = Decl.GetInnerIds();
-		const FSchemaId* SchemaIdIt = Schema.GetInnerSchemas();
-		const FSchemaId* SchemaIdEnd = SchemaIdIt + NamedInnerSchemas;
+		const FSchemaId* SchemaIdIt = Schema.GetInnerSchemas() + bSkipSuperSchema;
 		TConstArrayView<FMemberType> RangeTypes = Schema.GetRangeTypes();
 		uint16 RangeTypeIdx = 0;
 		for (FMemberType Member : MakeArrayView(Schema.Footer + bSkipSuperSchema, Schema.NumMembers - bSkipSuperSchema))
@@ -2500,6 +2498,126 @@ static bool	MatchStruct(const FStructDeclaration& Decl, const FStructSchema& Sch
 	}
 
 	return true;
+}
+
+static bool	MatchSparseStruct(const FStructDeclaration& Decl, const FStructSchema& Schema, FInnerIds RuntimeIds)
+{
+	bool bSkipSuperSchema = SkipDeclaredSuperSchema(Schema.Inheritance);
+	uint16 NamedInnerSchemas = static_cast<uint16>(Schema.NumInnerSchemas - bSkipSuperSchema);
+
+	// Reduce the schema's counts/cursors to "named only" in order to have a like-for-like comparison with the declaration:
+	//  - member/name arrays drop the super member by UsesSuper (matching GetMemberNames()/NumNames())
+	//  - inner-schema arrays drop the declared super schema (SkipDeclaredSuperSchema) and a materialized
+	//    non-dynamic super member's own inner id.
+	bool bUsesSuper = UsesSuper(Schema.Inheritance);
+	bool bSuperMemberOwnsInnerId = bUsesSuper && !Schema.Footer[0].AsStruct().IsDynamic;
+
+	// A super-using schema always materializes the super as Footer[0], so it is counted here.
+	check(!bUsesSuper || Schema.NumMembers >= 1);
+
+	// Match header
+	// Compare named-only counts (super excluded on both sides).
+	if (Schema.Version != Decl.Version ||
+		Schema.NumMembers > Decl.NumMembers + bUsesSuper ||
+		NamedInnerSchemas > Decl.NumInnerIds + bSuperMemberOwnsInnerId ||
+		Schema.NumRangeTypes > Decl.NumInnerRanges)
+	{
+		return false;
+	}
+
+	// Match super
+	FOptionalDeclId SchemaSuper = Schema.GetSuper() ? ToOptional(RuntimeIds[Schema.GetSuper().Get()]) : NoId;
+	if (Schema.GetSuper() && Decl.Super != SchemaSuper)
+	{
+		return false;
+	}
+
+	TConstArrayView<FMemberId> SchemaNames = Schema.GetMemberNames();
+	TConstArrayView<FMemberId> DeclNames = Decl.GetMemberOrder();
+
+	// Named member types (super member dropped by UsesSuper; the super
+	// itself is reconciled separately above).
+	TConstArrayView<FMemberType> SchemaTypes = MakeArrayView(Schema.Footer + bUsesSuper, Schema.NumMembers - bUsesSuper);
+	TConstArrayView<FMemberType> DeclTypes = MakeArrayView(Decl.GetTypes(), Decl.NumMembers);
+	check(SchemaNames.Num() == SchemaTypes.Num());
+
+	TConstArrayView<FMemberType> SchemaRangeTypes = Schema.GetRangeTypes();
+	TConstArrayView<FMemberType> DeclRangeTypes = MakeArrayView(Decl.GetInnerRangeTypes(), Decl.NumInnerRanges);
+
+	// Inner-schema cursor reduced to named-only to match Decl.GetInnerIds(): skip
+	// the declared super schema and the super member's own inner id.
+	const FSchemaId* SchemaInnerIds = Schema.GetInnerSchemas() + bSkipSuperSchema + bSuperMemberOwnsInnerId;
+	const FInnerId* DeclInnerIds = Decl.GetInnerIds();
+
+	int32 DeclIdx = 0;
+	int32 SchemaRangeIdx = 0, DeclRangeIdx = 0;
+	int32 SchemaInnerIdx = 0, DeclInnerIdx = 0;
+
+	for (int32 SchemaIdx = 0; SchemaIdx < SchemaNames.Num(); ++SchemaIdx)
+	{
+		// Skip declared members the save omitted, stepping their range-type and inner-id cursors past them.
+		for (; DeclIdx < DeclNames.Num() && DeclNames[DeclIdx] != SchemaNames[SchemaIdx]; ++DeclIdx)
+		{
+			const FMemberType Skipped = DeclTypes[DeclIdx];
+			const FMemberType Innermost = Skipped.IsRange() ? GrabInnerRangeTypes(DeclRangeTypes, /* in-out */ DeclRangeIdx).Last() : Skipped;
+			DeclInnerIdx += IsStructOrEnum(Innermost);
+		}
+
+		if (DeclIdx == DeclNames.Num())
+		{
+			return false; // saved member is no longer declared (removed or renamed)
+		}
+
+		// Member type (and, for ranges, the nested range types) must match at the matched declaration slot.
+		const FMemberType SchemaType = SchemaTypes[SchemaIdx];
+		const FMemberType DeclType = DeclTypes[DeclIdx];
+		if (SchemaType != DeclType)
+		{
+			return false;
+		}
+
+		FMemberType SchemaInnermost = SchemaType;
+		FMemberType DeclInnermost = DeclType;
+		if (DeclType.IsRange())
+		{
+			TConstArrayView<FMemberType> SchemaNested = GrabInnerRangeTypes(SchemaRangeTypes, /* in-out */ SchemaRangeIdx);
+			TConstArrayView<FMemberType> DeclNested = GrabInnerRangeTypes(DeclRangeTypes,   /* in-out */ DeclRangeIdx);
+			if (!Algo::Compare(SchemaNested, DeclNested))
+			{
+				return false;
+			}
+			SchemaInnermost = SchemaNested.Last();
+			DeclInnermost = DeclNested.Last();
+		}
+
+		// Inner id for struct/enum members.
+		if (IsStructOrEnum(DeclInnermost))
+		{
+			if (RuntimeIds[SchemaInnerIds[SchemaInnerIdx++]] != DeclInnerIds[DeclInnerIdx++])
+			{
+				return false;
+			}
+		}
+
+		++DeclIdx;
+	}
+
+	return true;
+}
+
+// Check if a persisted struct schema matches latest declared schema
+static bool	MatchStruct(const FStructDeclaration& Decl, const FStructSchema& Schema, FInnerIds RuntimeIds)
+{
+	bool bAllowSparse = (Decl.Occupancy == EMemberPresence::AllowSparse);
+
+	// Dense: names and the contiguous [member types | range types] block must match exactly.
+	if (!bAllowSparse)
+	{
+		return MatchDenseStruct(Decl, Schema, RuntimeIds);
+	}
+
+	// Sparse
+	return MatchSparseStruct(Decl, Schema, RuntimeIds);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3757,7 +3875,7 @@ static bool UnmatchOuterSchemas(TBitArray<>& MatchingSchemas, TSchemaRange<const
 	return bUnmatched;
 }
 
-bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types)
+bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types, const TBitArray<>& ExclusionFilter)
 {
 	check(MatchingSchemas.IsEmpty());
 
@@ -3765,6 +3883,8 @@ bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types)
 	const int32 NumStructs = Batch.NumStructSchemas;
 	const int32 NumEnums = Num - NumStructs;
 	MatchingSchemas.SetNumUninitialized(Num);
+
+	check(ExclusionFilter.Num() == 0 || ExclusionFilter.Num() == NumStructs);
 
 	// Cache all struct declarations
 	Declarations.Reserve(NumStructs);
@@ -3779,7 +3899,7 @@ bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types)
 	for (const FStructSchema& Schema : StructSchemas)
 	{
 		const FStructDeclaration* Decl = Declarations[Idx];
-		MatchingSchemas[Idx] = Decl && MatchStruct(*Decl, Schema, {RuntimeIds});
+		MatchingSchemas[Idx] = Decl ? MatchStruct(*Decl, Schema, {RuntimeIds}) : (ExclusionFilter.IsValidIndex(Idx) && ExclusionFilter[Idx]);
 		++Idx;
 	}
 
@@ -3801,6 +3921,11 @@ bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types)
 	}
 
 	return true;
+}
+
+bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types)
+{
+	return MatchSchemas(Types, TBitArray<>());
 }
 
 TArray<FUpgradedInstance> FBatchUpgrader::Upgrade(TConstArrayView<FStructView> Old, FHistory& Upgrades, FScratchAllocator& Scratch)

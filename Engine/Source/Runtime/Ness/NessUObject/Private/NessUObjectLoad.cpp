@@ -12,6 +12,7 @@
 #include "NessUObjectHooks.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectRuntime.h"
+#include "NessUpgrade.h"
 #include "NessVisitSchema.h"
 #include "Serialization/MemoryReader.h"
 #include "StructUtils/PropertyBag.h"
@@ -89,14 +90,103 @@ void FInstancedStructTypeHandleBinding::LoadCustom(void* Dst, FStructLoadView Sr
 	}
 }
 
-FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
-: InstancedStructTypeHandleBinding(InCustoms)
-, Customs(InCustoms)
+void FUObjectPacketToc::Read(FMemoryView Data, ESchemaFormat Format)
 {
-	// Read ids
-	FByteReader It(Data);
+	if (IsRead())
+	{
+		return;
+	}
+
+	const uint8* Base = static_cast<const uint8*>(Data.GetData());
+	FByteReader It{ Data };
+	auto RecordOffset = [&](ESection Section) { SectionOffsets[(int32)Section] = static_cast<uint32>(It.Peek() - Base); };
+
+	// Header + stable names. InMemoryNames packets have no names section, so leave its offset at
+	// UnreadOffset (0) to mark it absent - GetNameStream checks this.
 	verify(It.Grab<uint32>() == Magics[0]);
-	ReadStableNames(It);
+	if (Format == ESchemaFormat::StableNames)
+	{
+		RecordOffset(ESection::Names);
+		(void)GrabNumAndArray<uint8>(It);	// name batch
+		(void)GrabNumAndArray<int32>(It);	// name numbers
+	}
+
+	// Schemas
+	verify(It.Grab<uint32>() == Magics[1]);
+	It.SkipAlignmentPadding<uint32>();
+	const uint32 SchemasSize = It.Grab<uint32>();
+	RecordOffset(ESection::Schemas);
+	(void)It.GrabSlice(SchemasSize);
+
+	// Objects
+	verify(It.Grab<uint32>() == Magics[2]);
+	RecordOffset(ESection::Objects);
+	while (uint64 NumBytes = It.GrabVarIntU())
+	{
+		(void)It.GrabSlice(NumBytes);
+	}
+
+	// Object map
+	verify(It.Grab<uint32>() == Magics[4]);
+	RecordOffset(ESection::ObjectMap);
+	(void)GrabNumAndArray<uint32>(It);
+
+	// Default instances
+	verify(It.Grab<uint32>() == Magics[5]);
+	RecordOffset(ESection::DefaultInstances);
+	while (uint64 NumBytes = It.GrabVarIntU())
+	{
+		(void)It.GrabSlice(NumBytes);
+	}
+
+	// Property bags
+	verify(It.Grab<uint32>() == Magics[6]);
+	RecordOffset(ESection::PropertyBags);
+}
+
+FMemoryView FUObjectPacketToc::GetSchemas(const uint8* Begin) const
+{
+	check(IsRead());
+	const uint32 SchemasBegin = SectionOffsets[(int32)ESection::Schemas];
+	// The objects offset points past Magics[2]; the schemas content ends where that magic begins.
+	const uint32 SchemasEnd = SectionOffsets[(int32)ESection::Objects] - sizeof(Magics[0]);
+	return FMemoryView(Begin + SchemasBegin, SchemasEnd - SchemasBegin);
+}
+
+FByteReader FUObjectPacketToc::GetNameStream(const uint8* Begin, const uint8* End) const
+{
+	check(IsRead());
+	checkf(SectionOffsets[(int32)ESection::Names] != UnreadOffset, TEXT("Packet has no names section (InMemoryNames format)"));
+	return ReadSection(ESection::Names, Begin, End);
+}
+
+FByteReader FUObjectPacketToc::GetValueStream(const uint8* Begin, const uint8* End) const
+{
+	return ReadSection(ESection::Objects, Begin, End);
+}
+
+FByteReader FUObjectPacketToc::GetObjectMapStream(const uint8* Begin, const uint8* End) const
+{
+	return ReadSection(ESection::ObjectMap, Begin, End);
+}
+
+FByteReader FUObjectPacketToc::GetDefaultInstanceStream(const uint8* Begin, const uint8* End) const
+{
+	return ReadSection(ESection::DefaultInstances, Begin, End);
+}
+
+FByteReader FUObjectPacketToc::GetPropertyBagStream(const uint8* Begin, const uint8* End) const
+{
+	return ReadSection(ESection::PropertyBags, Begin, End);
+}
+
+FUObjectBatch::FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName, FSensitiveName> RemapNames)
+{
+	// Intern saved names
+	{
+		FByteReader It = Packet.GetNameStream();
+		Names = ReadStableNames(It);
+	}
 
 	// Remap original/saved names to load/instance runtime names,
 	// for now if the package name of the batch itself has been saved (e.g. for a blueprint class scope name),
@@ -109,41 +199,118 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FMemoryView Data, TPair<F
 		}
 	}
 
-	// Read and mount schemas
-	verify(It.Grab<uint32>() == Magics[1]);
-	It.SkipAlignmentPadding<uint32>();
-	uint32 SchemasSize = It.Grab<uint32>();
-	const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-
-	// Bind saved ids to runtime ids, make new schemas with new ids and mount them
+	// Validate, translate and mount the saved schemas
+	const FSchemaBatch* SavedSchemas = ValidateSchemas(Packet.GetSchemas());
 	FIdTranslator RuntimeIds(GUE.Names, MakeConstArrayView(Names), *SavedSchemas);
 	TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
-	FSchemaBatchId Batch = MountReadSchemas(TranslatedSchemas);
-	LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
+	MountedBatch = MountReadSchemas(TranslatedSchemas);
+	LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(MountedBatch));
+}
 
-	// Read objects
-	verify(It.Grab<uint32>() == Magics[2]);
-	while (uint64 NumBytes = It.GrabVarIntU())
-	{	
-		FByteReader ObjIt(It.GrabSlice(NumBytes));
-		verify(ObjIt.Grab<uint32>() == Magics[3]);
-		const FStructSchemaId Id = { ObjIt.Grab<uint32>() };
-		Objects.Add({ { Id, Batch }, ObjIt});
+FUObjectBatch::FUObjectBatch(FUObjectBatch&& Other)
+: Names(MoveTemp(Other.Names))
+, TranslatedSchemas(Other.TranslatedSchemas)
+, MountedBatch(Other.MountedBatch)
+, LoadStructIds(MoveTemp(Other.LoadStructIds))
+{
+	// Take ownership of the mount/translated schemas so the moved-from batch doesn't release them
+	Other.TranslatedSchemas = nullptr;
+}
+
+FUObjectBatch::~FUObjectBatch()
+{
+	if (TranslatedSchemas)
+	{
+		UnmountReadSchemas(MountedBatch);
+		DestroyTranslatedSchemas(TranslatedSchemas);
+	}
+}
+
+TArray<FSensitiveName> ReadStableNames(FByteReader& It)
+{
+	TConstArrayView64<uint8> NameBatch = GrabNumAndArray<uint8>(It);
+	TConstArrayView<int32> NameNumbers = GrabNumAndArray<int32>(It);
+	FMemoryReaderView Ar(MakeArrayView(NameBatch.GetData(), NameBatch.Num()));
+	TArray<FDisplayNameEntryId> NameEntries = LoadNameBatch(Ar);
+	check(NameEntries.Num() == NameNumbers.Num());
+
+	TArray<FSensitiveName> Names;
+	Names.Reserve(NameEntries.Num());
+	for (int64 Idx = 0, Num = NameEntries.Num(); Idx < Num; ++Idx)
+	{
+		Names.Emplace(NameEntries[Idx].ToName(NameNumbers[Idx]));
+	}
+	return Names;
+}
+
+bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds,
+					   const FCustomBindings& Customs, FName PackageName)
+{
+	// Index the translated types to runtime ids so custom types (e.g. SoftObjectPtr) resolve.
+	TArray<FInnerId> RuntimeIds = IndexAllRuntimeIds(TranslatedSchemas, GUE.Names);
+	Upgrade::FBatchUpgrader Upgrader(TranslatedSchemas, RuntimeIds, GUE.Names);
+	FBindDeclarations Declarations(GUE.Enums, Customs, GUE.Schemas);
+
+	const uint32 NumStructs = static_cast<uint32>(LoadStructIds.Num());
+	TBitArray<> ExclusionFilter(false, NumStructs);
+
+	// Struct schemas defined by the loading package are declared during its own load, so they have no
+	// runtime declaration at match time. Exclude any schema whose outermost (root) scope is that package.
+	if (!PackageName.IsNone())
+	{
+		const FNameId PackageScopeName = GUE.Names.NameScope(PackageName).Name;
+		for (uint32 Idx = 0; Idx < NumStructs; ++Idx)
+		{
+			FScopeId Scope = GUE.Names.Resolve(LoadStructIds[Idx]).Scope;
+			while (Scope.IsNested())
+			{
+				Scope = GUE.Names.Resolve(Scope.AsNested()).Outer;
+			}
+			if (Scope.IsFlat() && Scope.AsFlat().Name == PackageScopeName)
+			{
+				ExclusionFilter[Idx] = true;
+			}
+		}
 	}
 
-	verify(It.Grab<uint32>() == Magics[4]);
-	ObjectMap = GrabNumAndArray<uint32>(It);
+	return Upgrader.MatchSchemas(Declarations, ExclusionFilter);
+}
+
+FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
+: Batch(MoveTemp(InBatch))
+, InstancedStructTypeHandleBinding(InCustoms)
+, Customs(InCustoms)
+{
+	// Read objects
+	{
+		FByteReader It = Packet.GetValueStream();
+		while (uint64 NumBytes = It.GrabVarIntU())
+		{
+			FByteReader ObjIt(It.GrabSlice(NumBytes));
+			verify(ObjIt.Grab<uint32>() == Magics[3]);
+			const FStructSchemaId Id = { ObjIt.Grab<uint32>() };
+			Objects.Add({ { Id, Batch.MountedBatch }, ObjIt});
+		}
+	}
+
+	// Read object map
+	{
+		FByteReader It = Packet.GetObjectMapStream();
+		ObjectMap = GrabNumAndArray<uint32>(It);
+	}
 	check(ObjectMap.Num() >= Objects.Num());
 	check(!Objects.IsEmpty());
 
 	// Read default instances, keyed by object index
-	verify(It.Grab<uint32>() == Magics[5]);
-	while (uint64 NumBytes = It.GrabVarIntU())
 	{
-		FByteReader InstanceIt(It.GrabSlice(NumBytes));
-		const int32 ObjectIndex = IntCastChecked<int32>(InstanceIt.Grab<uint32>());
-		const FStructSchemaId DefaultInstanceId = { InstanceIt.Grab<uint32>() };
-		DefaultInstanceViews.Add(ObjectIndex, { { DefaultInstanceId, Batch }, InstanceIt });
+		FByteReader It = Packet.GetDefaultInstanceStream();
+		while (uint64 NumBytes = It.GrabVarIntU())
+		{
+			FByteReader InstanceIt(It.GrabSlice(NumBytes));
+			const int32 ObjectIndex = IntCastChecked<int32>(InstanceIt.Grab<uint32>());
+			const FStructSchemaId DefaultInstanceId = { InstanceIt.Grab<uint32>() };
+			DefaultInstanceViews.Add(ObjectIndex, { { DefaultInstanceId, Batch.MountedBatch }, InstanceIt });
+		}
 	}
 
 	FMetaIndicesArray EnumIndices;
@@ -152,21 +319,18 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FMemoryView Data, TPair<F
 	BindMetaTypes(EnumIndices, StructIndices);
 
 	// Create load plans
-	Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
+	Plans = CreateLoadPlans(Batch.MountedBatch, Customs, GUE.Schemas, Batch.LoadStructIds, ESchemaFormat::StableNames);
 
 	// Load and bind property bags before any export is loaded
-	verify(It.Grab<uint32>() == Magics[6]);
-	LoadAndBindPropertyBags(It);
+	{
+		FByteReader It = Packet.GetPropertyBagStream();
+		LoadAndBindPropertyBags(It);
+	}
 }
 
 FBatchLoader::~FBatchLoader()
 {
 	Plans.Reset();
-	if (!Objects.IsEmpty())
-	{
-		UnmountReadSchemas(Objects[0].Schema.Batch);
-	}
-	DestroyTranslatedSchemas(TranslatedSchemas);
 }
 
 void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaIndicesArray& OutStructIndices)
@@ -184,11 +348,11 @@ void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaInd
 		}
 		VisitedSchemas.Add(StructView.Schema.Id);
 
-		if (IsMetaType(GUE.Structs.Struct, StructView.Schema, LoadStructIds, IsStructMetaCache))
+		if (IsMetaType(GUE.Structs.Struct, StructView.Schema, Batch.LoadStructIds, IsStructMetaCache))
 		{
 			OutStructIndices.Add(ObjectIndex);
 		}
-		else if (IsMetaType(GUE.Structs.Enum, StructView.Schema, LoadStructIds, IsEnumMetaCache))
+		else if (IsMetaType(GUE.Structs.Enum, StructView.Schema, Batch.LoadStructIds, IsEnumMetaCache))
 		{
 			OutEnumIndices.Add(ObjectIndex);
 		}
@@ -200,16 +364,16 @@ void FBatchLoader::BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArray
 	for (int32 ObjectIndex : EnumIndices)
 	{
 		const FStructView& StructView = Objects[ObjectIndex];
-		const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
-		BindEnumMeta(BindId, StructView.Schema, LoadStructIds);
+		const FBindId BindId(Batch.LoadStructIds[StructView.Schema.Id.Idx]);
+		BindEnumMeta(BindId, StructView.Schema, Batch.LoadStructIds);
 		++NumMetaBound;
 	}
 
 	for (int32 ObjectIndex : StructIndices)
 	{
 		const FStructView& StructView = Objects[ObjectIndex];
-		const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
-		BindStructMeta(BindId, StructView.Schema, LoadStructIds);
+		const FBindId BindId(Batch.LoadStructIds[StructView.Schema.Id.Idx]);
+		BindStructMeta(BindId, StructView.Schema, Batch.LoadStructIds);
 		++NumMetaBound;
 	}
 }
@@ -222,7 +386,7 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 	{
 		FByteReader PropertyBagIt(It.GrabSlice(NumBytes));
 		const FStructSchemaId Id = { PropertyBagIt.Grab<uint32>() };
-		check(FBindId(LoadStructIds[Id.Idx]) == GUE.Structs.PropertyBagMeta);
+		check(FBindId(Batch.LoadStructIds[Id.Idx]) == GUE.Structs.PropertyBagMeta);
 
 		FPropertyBagMeta Meta;
 		LoadStruct(&Meta, PropertyBagIt, Id, *Plans);
@@ -244,22 +408,8 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 
 	if (bBoundAny)
 	{
-		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
 		++NumPlansUpdated;
-	}
-}
-
-void FBatchLoader::ReadStableNames(FByteReader& It)
-{
-	TConstArrayView64<uint8> NameBatch = GrabNumAndArray<uint8>(It);
-	TConstArrayView<int32> NameNumbers = GrabNumAndArray<int32>(It);
-	FMemoryReaderView Ar(MakeArrayView(NameBatch.GetData(), NameBatch.Num()));
-	TArray<FDisplayNameEntryId> NameEntries = LoadNameBatch(Ar);
-	Names.Reserve(NameEntries.Num());
-	check(NameEntries.Num() == NameNumbers.Num());
-	for (int64 Idx = 0, Num = NameEntries.Num(); Idx < Num; ++Idx)
-	{
-		Names.Emplace(NameEntries[Idx].ToName(NameNumbers[Idx]));
 	}
 }
 
@@ -283,7 +433,7 @@ void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
 {
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
-		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
 		++NumPlansUpdated;
 	}
 
@@ -351,7 +501,7 @@ void FBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 		return;
 	}
 
-	UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+	UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
 	++NumPlansUpdated;
 
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
@@ -361,7 +511,7 @@ void FBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FO
 {
 	FStructView StructView = GetStructView(ObjectIndex);
 
-	FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, GUE.Metadatas, MakeConstArrayView(LoadStructIds) };
+	FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, GUE.Metadatas, MakeConstArrayView(Batch.LoadStructIds) };
 
 	RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
 }

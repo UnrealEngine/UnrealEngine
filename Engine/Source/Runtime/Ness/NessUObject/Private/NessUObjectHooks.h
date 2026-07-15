@@ -41,6 +41,7 @@ public:
 							FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPos=-1);
 							FLoadingHooks(FArchive& Loader, FState&& State);
 							FLoadingHooks(FUObjectPacket InPacket, FState&& State);
+							FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State);
 	bool					IsDone() const { return Num == ExpectNum; }
 	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
 	bool					OnSerializeObject(FArchive& Archive, UObject* Object);

@@ -786,54 +786,55 @@ public:
 	: Format(InFormat)
 	, MarkupFormat(InMarkupFormat)
 	{
-		FByteReader It(Data);
-		verify(It.Grab<uint32>() == Magics[0]);
+		const uint8* Begin = static_cast<const uint8*>(Data.GetData());
+		const uint8* End = Begin + Data.GetSize();
 
-		// Read FNames when using Stable Names
+		FUObjectPacketToc Toc;
+		Toc.Read(Data, Format);
+
+		// Read FNames when using Stable Names (InMemoryNames packets have no names section)
 		if (Format == ESchemaFormat::StableNames)
 		{
-			ReadStableNames(It);
+			FByteReader It = Toc.GetNameStream(Begin, End);
+			Names = ReadStableNames(It);
 		}
-		
-		// Read and mount schemas
-		verify(It.Grab<uint32>() == Magics[1]);
-		It.SkipAlignmentPadding<uint32>();
-		const uint32 SchemasSize = It.Grab<uint32>();
-		FMemoryView SavedSchemasView = It.GrabSlice(SchemasSize);
-		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
 
-		verify(It.Grab<uint32>() == Magics[2]);
+		const FSchemaBatch* SavedSchemas = ValidateSchemas(Toc.GetSchemas(Begin));
 		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
-		
+
 		// Read objects
-		while (uint64 NumBytes = It.GrabVarIntU())
-		{	
-			FByteReader ObjIt(It.GrabSlice(NumBytes));
-			verify(ObjIt.Grab<uint32>() == Magics[3]);
-			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
-			Objects.Add({ { Id, Batch }, ObjIt });
+		{
+			FByteReader It = Toc.GetValueStream(Begin, End);
+			while (uint64 NumBytes = It.GrabVarIntU())
+			{
+				FByteReader ObjIt(It.GrabSlice(NumBytes));
+				verify(ObjIt.Grab<uint32>() == Magics[3]);
+				FStructSchemaId Id = { ObjIt.Grab<uint32>() };
+				Objects.Add({ { Id, Batch }, ObjIt });
+			}
 		}
-		
-		verify(It.Grab<uint32>() == Magics[4]);
-		(void)GrabNumAndArray<uint32>(It); // object map - consume to reach the instances section
 
 		// Read default instances stored on the side, keyed by object index
-		verify(It.Grab<uint32>() == Magics[5]);
-		while (uint64 NumBytes = It.GrabVarIntU())
 		{
-			FByteReader InstanceIt(It.GrabSlice(NumBytes));
-			(void)InstanceIt.Grab<uint32>(); // object index
-			const FStructSchemaId DefaultInstanceId = { InstanceIt.Grab<uint32>() };
-			DefaultInstances.Add({ { DefaultInstanceId, Batch }, InstanceIt });
+			FByteReader It = Toc.GetDefaultInstanceStream(Begin, End);
+			while (uint64 NumBytes = It.GrabVarIntU())
+			{
+				FByteReader InstanceIt(It.GrabSlice(NumBytes));
+				(void)InstanceIt.Grab<uint32>(); // object index
+				const FStructSchemaId DefaultInstanceId = { InstanceIt.Grab<uint32>() };
+				DefaultInstances.Add({ { DefaultInstanceId, Batch }, InstanceIt });
+			}
 		}
 
 		// Read property bags stored on the side
-		verify(It.Grab<uint32>() == Magics[6]);
-		while (uint64 NumBytes = It.GrabVarIntU())
 		{
-			FByteReader BagIt(It.GrabSlice(NumBytes));
-			const FStructSchemaId PropertyBagId = { BagIt.Grab<uint32>() };
-			PropertyBags.Add({ { PropertyBagId, Batch }, BagIt });
+			FByteReader It = Toc.GetPropertyBagStream(Begin, End);
+			while (uint64 NumBytes = It.GrabVarIntU())
+			{
+				FByteReader BagIt(It.GrabSlice(NumBytes));
+				const FStructSchemaId PropertyBagId = { BagIt.Grab<uint32>() };
+				PropertyBags.Add({ { PropertyBagId, Batch }, BagIt });
+			}
 		}
 
 		check(!Objects.IsEmpty());
@@ -846,20 +847,6 @@ public:
 		else
 		{
 			BatchIds = MakeUnique<FMemoryBatchIds>(Batch, GUE.Names);
-		}
-	}
-
-	void ReadStableNames(FByteReader& It)
-	{
-		TConstArrayView<uint8> NameBatch = GrabNumAndArray<uint8>(It);
-		TConstArrayView<int32> Numbers = GrabNumAndArray<int32>(It);
-		FMemoryReaderView Ar(NameBatch);
-		TArray<FDisplayNameEntryId> Entries = LoadNameBatch(Ar);
-		Names.Reserve(Entries.Num());
-		check(Entries.Num() == Numbers.Num());
-		for (int64 Idx = 0, Num = Entries.Num(); Idx < Num; ++Idx)
-		{
-			Names.Emplace(Entries[Idx].ToName(Numbers[Idx]));
 		}
 	}
 

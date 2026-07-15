@@ -197,7 +197,9 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* S
 	Archive << Marker;
 	check(Marker == ENessMarker::Close);
 
-	return FUObjectPacket(MoveTemp(Data));
+	FUObjectPacket Packet(MoveTemp(Data));
+	Packet.ReadSectionToc();
+	return Packet;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

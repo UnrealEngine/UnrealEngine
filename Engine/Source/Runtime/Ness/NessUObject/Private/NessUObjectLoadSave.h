@@ -8,6 +8,7 @@
 #include "NessBuild.h"
 #include "NessLoad.h"
 #include "NessLoadMember.h"
+#include "NessRead.h"
 #include "NessSave.h"
 #include "NessUObjectRuntime.h"
 #include "StructUtils/PropertyBag.h"
@@ -51,6 +52,53 @@ FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// Records the byte offset of each section of a serialized packet blob. Stores only the offsets - not the
+// blob - so callers pass the blob bounds (Begin/End) to the accessors. Lets the section layout be parsed
+// once and reused (e.g. by FUObjectPacket) without copying or owning the bytes.
+class FUObjectPacketToc
+{
+public:
+	// Sections of the packet, in serialized order (see Magics). Magics[3] is a per-object slice marker
+	// rather than a section boundary, so there is one fewer section than magic.
+	enum class ESection : uint8 { Names, Schemas, Objects, ObjectMap, DefaultInstances, PropertyBags, Count };
+	static_assert((int32)ESection::Count == UE_ARRAY_COUNT(Magics) - 1, "Update ESection when the packet section layout changes");
+
+	// Walks the blob once to record each section's offset. Idempotent.
+	// Note: InMemoryNames packets have no names section.
+	void			Read(FMemoryView Data, ESchemaFormat Format);
+
+	// Section accessors. Begin/End bound the same blob that was passed to Read (the caller owns it).
+	// @pre Read has to be called before any of these accessors.
+	FMemoryView		GetSchemas(const uint8* Begin) const;
+	FByteReader		GetNameStream(const uint8* Begin, const uint8* End) const;
+	FByteReader		GetValueStream(const uint8* Begin, const uint8* End) const;
+	FByteReader		GetObjectMapStream(const uint8* Begin, const uint8* End) const;
+	FByteReader		GetDefaultInstanceStream(const uint8* Begin, const uint8* End) const;
+	FByteReader		GetPropertyBagStream(const uint8* Begin, const uint8* End) const;
+
+	bool			HasNames() const { return SectionOffsets[(int32)ESection::Names] != UnreadOffset; }
+
+private:
+	// Offset 0 can never be a real section offset (the leading Magics[0] occupies bytes 0..3), so it
+	// doubles as "not recorded": Schemas marks whether the TOC was read at all, and a zero Names offset
+	// marks an absent names section (InMemoryNames packets have none - see GetNameStream).
+	static constexpr uint32 UnreadOffset = 0;
+
+	bool		 IsRead() const { return SectionOffsets[(int32)ESection::Schemas] != UnreadOffset; }
+
+	FByteReader	 ReadSection(ESection Section, const uint8* Begin, const uint8* End) const
+				 { check(IsRead()); return FByteReader(Begin + SectionOffsets[(int32)Section], End); }
+
+	uint32		SectionOffsets[(int32)ESection::Count] = {};
+};
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Owns the serialized packet bytes and knows their section layout. Callers ask for a specific
+// section (GetSchemas/GetValueStream/...); each accessor returns a fresh reader/view that is
+// valid for as long as this packet is alive. The section table-of-contents must be parsed
+// (ReadSectionToc) before any accessor is used.
 class FUObjectPacket
 {
 public:
@@ -64,10 +112,29 @@ public:
 	operator		FBufferType& ()			{ return Data; }
 	operator		FMemoryView () const	{ return FMemoryView(Data); }
 
+	// Walks the blob once to record each section's offset. Idempotent. Call before using any accessor.
+	// Note that UObjectPackets can only have stable names.
+	void			ReadSectionToc()				{ Toc.Read(FMemoryView(Data), ESchemaFormat::StableNames); }
+
+	// Section accessors. Each returns a reader/view into the owned buffer positioned at that section.
+	// @pre ReadSectionToc has to be called before any of these accessors.
+	FMemoryView		GetSchemas() const				{ return Toc.GetSchemas(DataBegin()); }
+	FByteReader		GetNameStream() const			{ return Toc.GetNameStream(DataBegin(), DataEnd()); }
+	FByteReader		GetValueStream() const			{ return Toc.GetValueStream(DataBegin(), DataEnd()); }
+	FByteReader		GetObjectMapStream() const		{ return Toc.GetObjectMapStream(DataBegin(), DataEnd()); }
+	FByteReader		GetDefaultInstanceStream() const	{ return Toc.GetDefaultInstanceStream(DataBegin(), DataEnd()); }
+	FByteReader		GetPropertyBagStream() const		{ return Toc.GetPropertyBagStream(DataBegin(), DataEnd()); }
+
 private:
 					FUObjectPacket(const FUObjectPacket&) = delete;
 					FUObjectPacket& operator = (const FUObjectPacket&) = delete;
-	FBufferType		Data;
+
+	const uint8*	DataBegin() const				{ return Data.GetData(); }
+	const uint8*	DataEnd() const					{ return Data.GetData() + Data.Num(); }
+
+	FBufferType			Data;
+	// Table Of Contents
+	FUObjectPacketToc	Toc;
 };
 
 
@@ -123,6 +190,43 @@ private:
 
 
 
+// Reads a StableNames name section from the reader and returns the
+// interned names.
+TArray<FSensitiveName> ReadStableNames(FByteReader& It);
+
+
+////////////////////////////////////////////////////////////////////////////////
+// This object represents a FUObjectPacket decoded against the running process: the saved names are
+// interned and the saved (StableNames) schemas are validated, translated and mounted.
+class FUObjectBatch
+{
+public:
+	// Borrows Packet only during construction (to read names/schemas); retains no view into the packet
+	// buffer afterwards.
+	FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName, FSensitiveName> RemapNames);
+	FUObjectBatch(FUObjectBatch&& Other);
+	~FUObjectBatch();
+
+	const FSchemaBatch& GetTranslatedSchemas() const { return *TranslatedSchemas; }
+	TConstArrayView<FStructId> GetLoadStructIds() const { return LoadStructIds; }
+
+private:
+	friend class FBatchLoader;
+
+	FUObjectBatch(const FUObjectBatch&) = delete;
+	FUObjectBatch& operator = (const FUObjectBatch&) = delete;
+	FUObjectBatch& operator = (FUObjectBatch&&) = delete;
+
+	TArray<FSensitiveName>		Names;
+	const FSchemaBatch*			TranslatedSchemas = nullptr;
+	FSchemaBatchId				MountedBatch;
+	TArray<FStructId>			LoadStructIds;
+};
+
+
+bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds,
+					   const FCustomBindings& Customs, FName PackageName);
+
 ////////////////////////////////////////////////////////////////////////////////
 class FBatchLoader
 {
@@ -132,7 +236,8 @@ public:
 	static inline int32 NumPropertyBags = 0;
 	static inline int32 NumPlansUpdated = 0;
 
-	FBatchLoader(FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames);
+	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews are byte views into it.
+	FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
 	~FBatchLoader();
 	void Load(UObject* Dst, int32 ObjectIndex);
 
@@ -149,13 +254,10 @@ private:
 	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);
 	FStructView GetStructView(int32 ObjectIndex) const;
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
-	void ReadStableNames(FByteReader& It);
 
+	const FUObjectBatch								Batch;
 	FInstancedStructTypeHandleBinding				InstancedStructTypeHandleBinding;
 	const FCustomBindings&							Customs;
-	const FSchemaBatch*								TranslatedSchemas = nullptr;
-	TArray<FSensitiveName>							Names;
-	TArray<FStructId>								LoadStructIds;
 	TArray<FStructView>								Objects;
 	TConstArrayView<uint32>							ObjectMap;
 	TMap<int32, FStructView>						DefaultInstanceViews;

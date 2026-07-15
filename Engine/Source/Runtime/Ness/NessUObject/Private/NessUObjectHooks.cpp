@@ -12,9 +12,12 @@
 #include "Misc/ScopeLock.h"
 #include "NessLinker.h"
 #include "NessUObjectLoadSave.h"
+#include "NessUObjectBindingsInternal.h"
+#include "Logging/StructuredLog.h"
 #include "Serialization/Archive.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectThreadContext.h"
 
 namespace UE::Ness
@@ -38,10 +41,16 @@ FLoadingHooks::FLoadingHooks(FArchive& Loader, FState&& State)
 }
 
 FLoadingHooks::FLoadingHooks(FUObjectPacket InPacket, FState&& State)
+// MoveTemp is just a cast, so InPacket isn't moved until the delegated ctor's init list
+: FLoadingHooks(MoveTemp(InPacket), FUObjectBatch(InPacket, State.NameRemap), MoveTemp(State))
+{
+}
+
+FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State)
 : Packet(MoveTemp(InPacket))
 , Properties(State.LinkerLoad)
 , Customs(Properties, GUE.Customs)
-, BatchLoader(Customs.Overlay, Packet, State.NameRemap)
+, BatchLoader(Customs.Overlay, MoveTemp(InBatch), Packet)
 {
 	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::PackageCount
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
@@ -154,6 +163,23 @@ bool ShouldUseHooks(FArchive& Archive)
 	return true;
 }
 
+static bool MatchBatchSchemas(FUObjectBatch& Batch, const FUObjectPacket& Packet, FLinkerLoad& Linker)
+{
+	// Check against the same custom-binding overlay the loader will use, so linker-bound custom types
+	// (FName, FText, FObjectHandle, FSoftObjectPtr, FSoftObjectPath, ...) resolve to declarations.
+	FLinkerPropertyBatch CheckProperties(Linker);
+	FLinkerPropertyBindings CheckCustoms(CheckProperties, GUE.Customs);
+
+	if (!MatchBatchSchemas(Batch.GetTranslatedSchemas(), Batch.GetLoadStructIds(), 
+							CheckCustoms.Overlay, Linker.LinkerRoot ? Linker.LinkerRoot->GetFName() : FName()))
+	{
+		UE_LOGFMT(LogNessUObject, Warning, "Ness schema mismatch in {Package}; skipping Ness serialization", Linker.LinkerRoot ? Linker.LinkerRoot->GetName() : FString(TEXT("<unknown>")));
+		return false;
+	}
+
+	return true;
+}
+
 static FLoadingHooks* BeginHooks(UPTRINT Key)
 {
 	FLinkerLoad& Linker = *(FLinkerLoad*)Key;
@@ -163,13 +189,28 @@ static FLoadingHooks* BeginHooks(UPTRINT Key)
 		return nullptr;
 	}
 
+	static struct FOneTimeInit
+	{
+		FOneTimeInit() { HooksSystemInit(); }
+	} OneTimeInit;
+
 	FName EmptyName;
 	TPair<FSensitiveName, FSensitiveName> NameRemap{FSensitiveName(EmptyName), FSensitiveName(EmptyName)};
+
+	FUObjectPacket Packet = ReadUObjectPacket(Linker, PacketOffset);
+	// Decode the packet once and reuse it for both the compatibility check and (if it passes) loading.
+	FUObjectBatch Batch(Packet, NameRemap);
+
+	if (!MatchBatchSchemas(Batch, Packet, Linker))
+	{
+		return nullptr;
+	}
+
 	FLoadingHooks::FState State = {
 		.LinkerLoad = Linker,
 		.NameRemap = NameRemap,
 	};
-	FLoadingHooks* Hooks = new FLoadingHooks(Linker, MoveTemp(State), PacketOffset);
+	FLoadingHooks* Hooks = new FLoadingHooks(MoveTemp(Packet), MoveTemp(Batch), MoveTemp(State));
 
 	GHooksMap.Add(Key, Hooks);	
 	return Hooks;
@@ -213,11 +254,6 @@ static bool SerializeProperties(const FSerializeOverrideContext& Context)
 	{
 		return false;
 	}
-
-	static struct FOneTimeInit
-	{
-		FOneTimeInit() { HooksSystemInit(); }
-	} OneTimeInit;
 
 	check(Archive != nullptr);
 	bool bRet = Hooks->OnSerializeProperties(*Archive, Object);

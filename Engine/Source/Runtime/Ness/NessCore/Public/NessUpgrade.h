@@ -1185,6 +1185,13 @@ public:
 	// @param Types must return declarations that outlive this
 	UE_API bool							MatchSchemas(const IDeclarations& Types);
 
+	// Tolerant variant of MatchSchemas: struct schemas flagged in ExclusionFilter are not required to have
+	// a matching runtime declaration.
+	// @param Types			 must return declarations that outlive this
+	// @param ExclusionFilter indexed by struct schema index; a set bit skips the missing-declaration
+	//						 check. Empty means every missing struct declaration is treated as a mismatch.
+	UE_API bool							MatchSchemas(const IDeclarations& Types, const TBitArray<>& ExclusionFilter);
+
 	// todo: add unknown members api and error handler
 	UE_API TArray<FUpgradedInstance>	Upgrade(TConstArrayView<FStructView> Structs, FHistory& Upgrades, FScratchAllocator& Scratch);
 private:
