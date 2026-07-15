@@ -1518,7 +1518,8 @@ namespace HordeServer.Jobs.TestData
 			List<StreamId> chain = GetCrossStreams(streamId) ?? [streamId];
 
 			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(chain.ToArray(), [phaseId], minCreateTime?.UtcDateTime, cancellationToken: cancellationToken);
-			List<ITestPhaseSession> sessionsByMeta = sessions.GroupBy(s => new { s.StreamId, s.Metadata }).Select(s => s.First()!).ToList();
+			List<ITestPhaseSession> sessionsByMeta = sessions.GroupBy(s => new { s.StreamId, s.Metadata })
+				.Select(g => g.OrderByDescending(s => s.BuildCommitId.Order).ThenByDescending(s => s.Id.Id).First()!).ToList();
 			TestSessionId[] sessionIds = sessionsByMeta.Select(s => s.SessionId).Distinct().ToArray();
 			IReadOnlyList<ITestSession> testSessions = await _testDataService.FindTestSessionsV2Async(sessionIds, cancellationToken: cancellationToken);
 			Dictionary<TestSessionId, ObjectId> testDataIdBySession = testSessions.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().TestDataId);
