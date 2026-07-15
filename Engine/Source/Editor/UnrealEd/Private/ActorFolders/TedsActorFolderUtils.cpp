@@ -29,7 +29,13 @@ namespace UE::Editor::DataStorage::ActorFolders
 		// Kept private on purpose because actor folders and non-actor folders are mapped under different domains and keys and we want the user to go through
 		// LookupMappedRow instead of needing to know which one a folder is
 		static const FName MappingDomain("ActorFolders");
-		
+
+		// Internal helper to get the mapping key used for non-actor folder folders
+		FMapKey GetNonActorFolderIndex(const FFolder& Folder)
+		{
+			return FMapKey(static_cast<uint64>(HashCombine(GetTypeHash(Folder.GetRootObject()), GetTypeHash(Folder))));
+		}
+
 		// Internal helper to get the parent for an actor, since the FolderToIgnore argument is only used internally and not something we want to expose
 		// on the public function
 		bool GetEditorParentForActor_Internal(const AActor* InActor, FName& OutParentMappingDomain, FMapKey& OutParentMappingKey, const FFolder& FolderToIgnore)
@@ -185,6 +191,21 @@ namespace UE::Editor::DataStorage::ActorFolders
 				Storage->RemoveRow(LookupMappedRow(Storage, Folder));
 			}
 		}
+
+		// When a level starts using actor folders, any folders become UActorFolders. Remove that orphaned row before 
+		// registering the new Actor Folder. A user cannot revert the choice to use Actor Folders, so only the removal 
+		// of the non-actor folder is necessary.
+		void RemoveStaleNonActorFolder(ICoreProvider* Storage, const FFolder& Folder)
+		{
+			if (Folder.GetActorFolder())
+			{
+				const RowHandle StaleRow = Storage->LookupMappedRow(MappingDomain, GetNonActorFolderIndex(Folder));
+				if (Storage->IsRowAvailable(StaleRow))
+				{
+					Storage->RemoveRow(StaleRow);
+				}
+			}
+		}
 	}
 	
 	FName GetActorFolderTableName()
@@ -235,7 +256,11 @@ namespace UE::Editor::DataStorage::ActorFolders
 		{
 			return ExistingRow;
 		}
-		
+
+		// The non-actor version of the folder could stick around after changing 
+		// to use External Actors. Ensure the stale duplicate is removed.
+		Private::RemoveStaleNonActorFolder(Storage, Folder);
+
 		RowHandle FolderRow = Private::RegisterFolder_Internal(Storage, Folder);
 		
 		if (Storage->IsRowAvailable(FolderRow))
@@ -362,8 +387,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		}
 		else
 		{
-			// We also use the root object as a part of the hash since two folders in different worlds (e.g Editor and PIE) can have the same hash
-			return FMapKey(static_cast<uint64>(HashCombine(GetTypeHash(Folder.GetRootObject()), GetTypeHash(Folder))));
+			return Private::GetNonActorFolderIndex(Folder);
 		}
 	}
 	
