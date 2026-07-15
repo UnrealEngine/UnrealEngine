@@ -645,7 +645,9 @@ void UCascadeConvEmitterContext::SetDetailBitMask(int32 BitMask)
 			continue;
 		}
 
-		VersionedEmitterData->Platforms.QualityLevelMask &= ~(1 << i);
+		// Clear the resolved Niagara quality-level bit, not the Cascade enum index i — the two index spaces are matched by
+		// display name above and are not assumed identical.
+		VersionedEmitterData->Platforms.QualityLevelMask &= ~(1 << NiagaraBitIndex);
 	}
 }
 

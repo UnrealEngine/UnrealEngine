@@ -32,13 +32,19 @@ public:
 			return VectorZ(CreateScriptInputDynamic(ToVecScript, ECascadeConvScriptInputType::Vec3));
 		};
 
-		// Particle world Z: transform Particles.Position from simulation space to world so local-space emitters (and
-		// their rotation/translation) compare against the world kill height correctly.
-		UCascadeConvScriptContext* WorldPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformPosition)));
-		WorldPosScript->SetParameter(TEXT("Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
-		WorldPosScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
-		WorldPosScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("World")));
-		UCascadeConvScriptInput* ParticleWorldZ = PositionZ(CreateScriptInputDynamic(WorldPosScript, ECascadeConvScriptInputType::Position));
+		// Particle Z, matching Cascade's UParticleModuleKillHeight::Update: it applies TransformVector (rotation/scale,
+		// NO translation) to the particle position, then compares against CheckHeight (which adds owner Z when relative).
+		// A position/point transform would add owner translation too and, combined with the relative CheckHeight below,
+		// double-count owner Z for local-space emitters. So transform the position as a vector (Simulation->World).
+		UCascadeConvScriptContext* PosToVecScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_PosToVec)));
+		PosToVecScript->SetParameter(TEXT("Input Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
+
+		UCascadeConvScriptContext* TransformVecScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
+		TransformVecScript->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(PosToVecScript, ECascadeConvScriptInputType::Vec3));
+		TransformVecScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
+		TransformVecScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("World")));
+		TransformVecScript->SetParameter(TEXT("Apply Scale"), CreateScriptInputBool(true));
+		UCascadeConvScriptInput* ParticleWorldZ = VectorZ(CreateScriptInputDynamic(TransformVecScript, ECascadeConvScriptInputType::Vec3));
 
 		// Kill height, in world space: Height (* owner scale Z when bApplyPSysScale) (+ owner Z when relative).
 		UCascadeConvScriptInput* CheckHeight = CreateScriptInputForDistribution(Module->Height.Distribution);

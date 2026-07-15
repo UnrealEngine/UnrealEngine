@@ -195,6 +195,11 @@ namespace CascadeConv
 
 			UCascadeConvScriptInput* MinIn = MakeConstInput(Min, ConstOpts);
 			UCascadeConvScriptInput* MaxIn = MakeConstInput(Max, ConstOpts);
+			if (MinIn == nullptr || MaxIn == nullptr)
+			{
+				// Clipboard input creation failed; degrade to whichever endpoint exists rather than dereferencing null.
+				return MinIn != nullptr ? MinIn : MaxIn;
+			}
 			UCascadeConvScriptInput* RR = BuildRandomRangeScript(MinIn->InputType, MinIn, MaxIn, /*bSetEval*/ true, O.bEvaluateSpawnOnly);
 			return ExpandValueWidth(RR, O.TargetTypeWidth);
 		}
