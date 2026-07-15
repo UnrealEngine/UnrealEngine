@@ -657,7 +657,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 
 #if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
 	{
-		TArray<TPair<FGuid, float>>* PriorityTraceData = nullptr;
+		TArray<TPair<uint64, float>>* PriorityTraceData = nullptr;
 	#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
 		if (InParams.bShouldTraceContainerPriorities)
 		{
@@ -817,7 +817,7 @@ void UWorldPartitionStreamingPolicy::OnStreamingStateUpdated()
 }
 
 #if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
-void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<FGuid, float>>* OutTraceData)
+void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<uint64, float>>* OutTraceData)
 {
 	// @todo_ow: This code generates debug priority values local to this partitioned world.
 	// To properly support multiple partitioned worlds, move the sorting pass and the priority update in the WorldPartitionSubsystem.
@@ -856,10 +856,12 @@ void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSe
 			{
 				const_cast<UWorldPartitionRuntimeCell*>(SortedCell)->SetDebugStreamingPriority(NormalizedPriority);
 			}
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
 			if (OutTraceData)
 			{
-				OutTraceData->Emplace(SortedCell->GetGuid(), NormalizedPriority);
+				OutTraceData->Emplace(FWorldPartitionStreamingTrace::ComputeCellContainerId(SortedCell), NormalizedPriority);
 			}
+#endif
 		}
 	}
 }

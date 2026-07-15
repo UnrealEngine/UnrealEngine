@@ -21,8 +21,9 @@ public:
 	ENGINE_API static void TraceStreamingStateChange(const UWorld* InWorld, const ULevelStreaming* InStreamingLevel, ELevelStreamingState InState);
 	ENGINE_API static void TraceStreamingSourceUpdate(const UWorld* InWorld, const FWorldPartitionStreamingSource& InStreamingSource);
 	ENGINE_API static void EndStreamingSourceUpdates(const UWorld* InWorld);
+	ENGINE_API static uint64 ComputeCellContainerId(const UWorldPartitionRuntimeCell* InCell);
 #if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
-	ENGINE_API static void TraceStreamingContainerPriorities(const UWorld* InWorld, TArrayView<const TPair<FGuid, float>> InCellPriorities);
+	ENGINE_API static void TraceStreamingContainerPriorities(const UWorld* InWorld, TArrayView<const TPair<uint64, float>> InCellPriorities);
 #endif
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS

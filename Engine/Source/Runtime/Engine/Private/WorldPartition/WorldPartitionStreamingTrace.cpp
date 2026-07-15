@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Hash/xxhash.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "UObject/Package.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
@@ -41,6 +42,27 @@ UE::WorldStreamingTrace::EStreamingContainerState FWorldPartitionStreamingTrace:
 	}
 }
 
+uint64 FWorldPartitionStreamingTrace::ComputeCellContainerId(const UWorldPartitionRuntimeCell* InCell)
+{
+	const FGuid CellGuid = InCell->GetGuid();
+
+	FXxHash64Builder Builder;
+	Builder.Update(&CellGuid, sizeof(FGuid));
+
+	// Hash the package name into the id only for instanced WPs. The main WP's GUIDs are already unique, so skip it and avoid the per-cell string allocation.
+	if (const UWorld* OuterWorld = InCell->GetOuterWorld())
+	{
+		const UWorldPartition* WorldPartition = OuterWorld->GetWorldPartition();
+		if (WorldPartition && !WorldPartition->IsMainWorldPartition())
+		{
+			const FString PackageName = OuterWorld->GetPackage()->GetName();
+			Builder.Update(*PackageName, PackageName.Len() * sizeof(TCHAR));
+		}
+	}
+
+	return Builder.Finalize().Hash;
+}
+
 void FWorldPartitionStreamingTrace::TraceStreamingStateChange(const UWorld* InWorld, const ULevelStreaming* InStreamingLevel, ELevelStreamingState InState)
 {
 	if (!UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(WorldStreamingChannel))
@@ -66,8 +88,7 @@ void FWorldPartitionStreamingTrace::TraceStreamingStateChange(const UWorld* InWo
 		return;
 	}
 
-	const FGuid CellGuid = RuntimeCell->GetGuid();
-	const uint64 Id = FXxHash64::HashBuffer(&CellGuid, sizeof(FGuid)).Hash;
+	const uint64 Id = ComputeCellContainerId(RuntimeCell);
 
 	if (!Subsystem->IsContainerDescribed(Id))
 	{
@@ -168,7 +189,7 @@ void FWorldPartitionStreamingTrace::EndStreamingSourceUpdates(const UWorld* InWo
 }
 
 #if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
-void FWorldPartitionStreamingTrace::TraceStreamingContainerPriorities(const UWorld* InWorld, TArrayView<const TPair<FGuid, float>> InCellPriorities)
+void FWorldPartitionStreamingTrace::TraceStreamingContainerPriorities(const UWorld* InWorld, TArrayView<const TPair<uint64, float>> InCellPriorities)
 {
 	if (!UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(WorldStreamingPriorityChannel))
 	{
@@ -188,15 +209,15 @@ void FWorldPartitionStreamingTrace::TraceStreamingContainerPriorities(const UWor
 		return;
 	}
 
-	// Hash FGuid -> uint64 and split into parallel arrays for the trace event
+	// Split the precomputed container ids and priorities into parallel arrays for the trace event
 	TArray<uint64> ContainerIds;
 	TArray<float> Priorities;
 	ContainerIds.Reserve(InCellPriorities.Num());
 	Priorities.Reserve(InCellPriorities.Num());
 
-	for (const TPair<FGuid, float>& CellPriority : InCellPriorities)
+	for (const TPair<uint64, float>& CellPriority : InCellPriorities)
 	{
-		ContainerIds.Add(FXxHash64::HashBuffer(&CellPriority.Key, sizeof(FGuid)).Hash);
+		ContainerIds.Add(CellPriority.Key);
 		Priorities.Add(CellPriority.Value);
 	}
 

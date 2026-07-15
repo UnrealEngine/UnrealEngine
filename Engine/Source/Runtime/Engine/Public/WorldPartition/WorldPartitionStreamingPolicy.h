@@ -69,7 +69,7 @@ struct FWorldPartitionUpdateStreamingTargetState
 	bool bUpdateServerEpoch = false;
 
 #if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
-	TArray<TPair<FGuid, float>> DeferredPriorityTraceData;
+	TArray<TPair<uint64, float>> DeferredPriorityTraceData;
 #endif
 
 	bool IsEmpty() const;
@@ -272,7 +272,7 @@ private:
 	static FAutoConsoleVariableRef CVarForceUpdateFrameCount;
 
 #if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
-	static void UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<FGuid, float>>* OutTraceData);
+	static void UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<uint64, float>>* OutTraceData);
 #endif
 
 #if !UE_BUILD_SHIPPING
