@@ -3873,9 +3873,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemapOfRefere
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	// Since we are validating this as part of this test, we need to ensure it is enabled
-	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.iris.EvictTrackedReferencesWithDynamicOuterFromCache"), true);
-
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
 	// Add a client

@@ -115,8 +115,8 @@ public:
 	// Add reference for pre-registered object (client)
 	void AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object, UReplicationSystem* ReplicationSystem);
 
-	// Remove references to dynamic objects, sets bOutInvalidatedTrackedSubObjectHandles to true if removed refhandle had tracked subobjecthandles that were invalidated
-	void RemoveReference(FNetRefHandle RefHandle, const UObject* Object, bool& bOutInvalidatedTrackedSubObjectHandles);
+	// Remove references to dynamic objects, sets bOutDeferEviction to true if the refhandle or any of its tracked subobjecthandles was invalidated and must be evicted later when the internal index is freed
+	void RemoveReference(FNetRefHandle RefHandle, const UObject* Object, bool& bOutDeferEviction);
 
 	// Write full chain of object references for RefHandle
 	void WriteFullReference(FNetSerializationContext& Context, FNetObjectReference Ref) const;
@@ -195,7 +195,7 @@ public:
 	void GetTrackedSubObjectHandles(FNetRefHandle ReplicatedObjectHandle, TArray<FNetRefHandle>& OutSubObjectHandles) const;
 
 	/** When we know that an object is being destroyed, we can evict its references from the cache once it has stopped replicating */
-	void MarkTrackedSubObjectHandlesForEviction(FInternalNetRefIndex ObjectIndex, FNetRefHandle ReplicatedObjectHandle);
+	void MarkDynamicReferenceForEviction(FInternalNetRefIndex ObjectIndex, FNetRefHandle ReplicatedObjectHandle, bool bEvictRelativeReferences);
 	
 	/** Called when when one or more NetRefInternalIndices have been freed and can be re-assigned to new objects. */
 	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices);
@@ -306,7 +306,13 @@ private:
 
 	// To properly clean up stale references referencing dynamic objects we need to track them, and also deffer eviction from cache.
 	TMultiMap<FNetRefHandle, FNetRefHandle> HandleToDynamicOuter;
-	TMap<FInternalNetRefIndex, FNetRefHandle> DynamicHandlesToEvictFromCache;
+
+	struct FEvictionInfo
+	{
+		FNetRefHandle RefHandle;
+		bool bEvictRelativeDynamicReferences : 1 = false;
+	};
+	TMap<FInternalNetRefIndex, FEvictionInfo> DynamicHandlesToEvictFromCache;
 	
 	/**
 	 * Set of all current Objects that we've been requested to be referenced while we are doing async loading.

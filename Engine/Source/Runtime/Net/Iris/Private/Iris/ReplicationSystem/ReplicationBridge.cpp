@@ -145,14 +145,15 @@ void UReplicationBridge::UnregisterInstance(UE::Net::FInternalNetRefIndex Intern
 		{
 			Instance = NetRefHandleManager->GetReplicatedObjectInstance(InternalNetRefIndex);
 		}
-		bool bInvalidatedSubObjectReferences = false;
-		ObjectReferenceCache->RemoveReference(ObjectData.RefHandle, Instance, bInvalidatedSubObjectReferences);
+		bool bDeferEviction = false;
+		ObjectReferenceCache->RemoveReference(ObjectData.RefHandle, Instance, bDeferEviction);
 
-		// Flag for eviction from cache.
-		const bool bDestroyed = ObjectData.bTearOff || (ObjectData.InternalDetachReason == EInternalDetachReason::Normal || ObjectData.InternalDetachReason == EInternalDetachReason::TornOff);
-		if (bDestroyed && bInvalidatedSubObjectReferences)
+		// Flag for deferred eviction from cache.
+		if (bDeferEviction)
 		{
-			ObjectReferenceCache->MarkTrackedSubObjectHandlesForEviction(InternalNetRefIndex, ObjectData.RefHandle);
+			// If we know that the object is destroyed, we can evict relative references from cache.
+			const bool bEvictRelativeReferences = ObjectData.bTearOff || (ObjectData.InternalDetachReason == EInternalDetachReason::Normal || ObjectData.InternalDetachReason == EInternalDetachReason::TornOff);
+			ObjectReferenceCache->MarkDynamicReferenceForEviction(InternalNetRefIndex, ObjectData.RefHandle, bEvictRelativeReferences);
 		}
 	}
 }
