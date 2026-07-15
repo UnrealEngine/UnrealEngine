@@ -133,10 +133,7 @@ SObjectTableTreeView::SObjectTableTreeView()
 	bIsHierarchyBreadcrumbTrailVisible = true;
 #endif
 
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
-	{
-		bIsSimplifiedMode = CVar->GetBool();
-	}
+	bIsSimplifiedMode = FInsightsManager::Get()->IsInSimplifiedMode();
 	if (bIsSimplifiedMode)
 	{
 		bShowAdvancedUI = false;

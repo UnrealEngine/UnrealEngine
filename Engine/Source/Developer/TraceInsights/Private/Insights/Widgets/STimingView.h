@@ -873,6 +873,7 @@ protected:
 	static uint32 TimingViewId;
 	const FName QuickFindTabId;
 	bool bUpdateFilters = true;
+	bool bIsSimplifiedMode = false;
 
 	// Used only between the creation of the widget and the spawning of the owning tab. When the tab is spawned, we relinquish ownership.
 	TSharedPtr<::Insights::SQuickFind> QuickFindWidgetSharedPtr;

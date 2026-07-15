@@ -70,6 +70,7 @@ public:
 	void ShowAllFrameTracks() { SetAllFrameTracksToggle(true); }
 	void HideAllFrameTracks() { SetAllFrameTracksToggle(false); }
 	void ShowHideAllFrameTracks() { SetAllFrameTracksToggle(!IsAllFrameTracksToggleOn()); }
+	virtual bool IsAllowedInSimplifiedMode() const override { return true; }
 
 private:
 	STimingView* TimingView;

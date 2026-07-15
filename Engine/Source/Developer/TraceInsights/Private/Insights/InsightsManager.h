@@ -198,6 +198,13 @@ public:
 
 	bool IsAutoQuitEnabled() const { return bAutoQuit; }
 	bool IsWaitForSymbolResolverEnabled() const { return bAutoQuit && bWaitForSymbolResolver; }
+
+	/**
+	 * @return true if Insights is running in simplified (UEFN) mode, as controlled by the
+	 * Insights.EnableUEFNMode console variable.
+	 */
+	bool IsInSimplifiedMode() const;
+
 	void SetAutoQuit(bool bInAutoQuit, bool bInWaitForSymbolResolver = false)
 	{
 		bAutoQuit = bInAutoQuit;

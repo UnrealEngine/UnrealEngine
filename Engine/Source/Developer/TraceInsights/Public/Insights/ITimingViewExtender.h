@@ -74,6 +74,9 @@ public:
 
 	/** Allows extender to add functionality to the menu toolbars. */
 	virtual void ExtendMenuToolbars(ITimingViewSession& InSession, FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar) {}
+
+	/** Specifies if the extender should be active in simplified (UEFN) mode. */
+	virtual bool IsAllowedInSimplifiedMode() const { return false; }
 };
 
 } // namespace UE::Insights::Timing

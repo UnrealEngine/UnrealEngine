@@ -498,26 +498,29 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 			const bool bShowAllGpuTracks = TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllGpuTracks);
 
 			// Check if we have the old GPU timelines.
-			if (!OldGpu1Track.IsValid())
+			if (!FInsightsManager::Get()->IsInSimplifiedMode())
 			{
-				uint32 GpuTimelineIndex;
-				if (TimingProfilerProvider->GetGpuTimelineIndex(GpuTimelineIndex))
+				if (!OldGpu1Track.IsValid())
 				{
-					OldGpu1Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu1ThreadId);
-					OldGpu1Track->SetOrder(FTimingTrackOrder::Gpu);
-					OldGpu1Track->SetVisibilityFlag(bShowAllGpuTracks);
-					InSession.AddScrollableTrack(OldGpu1Track);
+					uint32 GpuTimelineIndex;
+					if (TimingProfilerProvider->GetGpuTimelineIndex(GpuTimelineIndex))
+					{
+						OldGpu1Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu1ThreadId);
+						OldGpu1Track->SetOrder(FTimingTrackOrder::Gpu);
+						OldGpu1Track->SetVisibilityFlag(bShowAllGpuTracks);
+						InSession.AddScrollableTrack(OldGpu1Track);
+					}
 				}
-			}
-			if (!OldGpu2Track.IsValid())
-			{
-				uint32 GpuTimelineIndex;
-				if (TimingProfilerProvider->GetGpu2TimelineIndex(GpuTimelineIndex))
+				if (!OldGpu2Track.IsValid())
 				{
-					OldGpu2Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU2"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu2ThreadId);
-					OldGpu2Track->SetOrder(FTimingTrackOrder::Gpu + 1);
-					OldGpu2Track->SetVisibilityFlag(bShowAllGpuTracks);
-					InSession.AddScrollableTrack(OldGpu2Track);
+					uint32 GpuTimelineIndex;
+					if (TimingProfilerProvider->GetGpu2TimelineIndex(GpuTimelineIndex))
+					{
+						OldGpu2Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU2"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu2ThreadId);
+						OldGpu2Track->SetOrder(FTimingTrackOrder::Gpu + 1);
+						OldGpu2Track->SetVisibilityFlag(bShowAllGpuTracks);
+						InSession.AddScrollableTrack(OldGpu2Track);
+					}
 				}
 			}
 
@@ -570,20 +573,6 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 					}
 					GpuTrackOrder += 100;
 				});
-
-			// Check if we have the Verse sampling timeline.
-			if (!VerseSamplingTrack.IsValid())
-			{
-				uint32 VerseTimelineIndex;
-				if (TimingProfilerProvider->GetVerseTimelineIndex(VerseTimelineIndex))
-				{
-					VerseSamplingTrack = MakeShared<FVerseTimingTrack>(*this, TEXT("Verse Sampling"), VerseTimelineIndex);
-					VerseSamplingTrack->SetOrder(FTimingTrackOrder::Cpu - 100);
-					const bool bShowAllVerseTracks = TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllVerseTracks);
-					VerseSamplingTrack->SetVisibilityFlag(bShowAllVerseTracks);
-					InSession.AddScrollableTrack(VerseSamplingTrack);
-				}
-			}
 
 			// Iterate through threads.
 			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(InAnalysisSession);
@@ -670,6 +659,20 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 					CpuTrackOrder += OrderIncrement;
 				});
 		}
+
+		// Check if we have the Verse sampling timeline.
+		if (!VerseSamplingTrack.IsValid() && TimingProfilerProvider->HasVerseTiming())
+		{
+			uint32 VerseTimelineIndex;
+			if (TimingProfilerProvider->GetVerseTimelineIndex(VerseTimelineIndex))
+			{
+				VerseSamplingTrack = MakeShared<FVerseTimingTrack>(*this, TEXT("Verse Sampling"), VerseTimelineIndex);
+				VerseSamplingTrack->SetOrder(FTimingTrackOrder::Cpu - 100);
+				const bool bShowAllVerseTracks = TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllVerseTracks);
+				VerseSamplingTrack->SetVisibilityFlag(bShowAllVerseTracks);
+				InSession.AddScrollableTrack(VerseSamplingTrack);
+			}
+		}
 	}
 
 	const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(InAnalysisSession);
@@ -731,6 +734,11 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 
 void FThreadTimingSharedState::ExtendGpuTracksFilterMenu(Timing::ITimingViewSession& InSession, FMenuBuilder& InOutMenuBuilder)
 {
+	if (FInsightsManager::Get()->IsInSimplifiedMode())
+	{
+		return;
+	}
+
 	if (&InSession != TimingView)
 	{
 		return;
@@ -758,17 +766,20 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 		return;
 	}
 
-	InOutMenuBuilder.BeginSection("CpuSamplingTracks", LOCTEXT("ContextMenu_Section_CpuSamplingTracks", "CPU Sampling Tracks"));
+	if (!FInsightsManager::Get()->IsInSimplifiedMode())
 	{
-		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllCpuSamplingTracks);
-	}
-	InOutMenuBuilder.EndSection();
+		InOutMenuBuilder.BeginSection("CpuSamplingTracks", LOCTEXT("ContextMenu_Section_CpuSamplingTracks", "CPU Sampling Tracks"));
+		{
+			InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllCpuSamplingTracks);
+		}
+		InOutMenuBuilder.EndSection();
 
-	InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
-	{
-		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
+		InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
+		{
+			InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
+		}
+		InOutMenuBuilder.EndSection();
 	}
-	InOutMenuBuilder.EndSection();
 
 	InOutMenuBuilder.BeginSection("CpuTracks", LOCTEXT("ContextMenu_Section_CpuTracks", "CPU Tracks"));
 	{

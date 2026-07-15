@@ -211,7 +211,10 @@ STimingView::~STimingView()
 
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		Extender->OnEndSession(*this);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			Extender->OnEndSession(*this);
+		}
 	}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -238,6 +241,8 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 {
 	ViewName = InViewName;
 
+	bIsSimplifiedMode = FInsightsManager::Get()->IsInSimplifiedMode();
+
 	GraphTrack = MakeShared<FTimingGraphTrack>(SharedThis(this));
 	GraphTrack->SetName(TEXT("Main Graph"));
 
@@ -257,18 +262,23 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		LOCTEXT("CpuGpuTracksMenu", "CPU/GPU"),
 		LOCTEXT("CpuGpuTracksMenuToolTip", "The CPU/GPU timing tracks"),
 		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CpuGpuTracksMenu.ToolBar"));
-	LeftToolbar.AddComboButton(
-		FUIAction(),
-		FOnGetContent::CreateSP(this, &STimingView::MakeOtherTracksFilterMenu),
-		LOCTEXT("OtherTracksMenu", "Other"),
-		LOCTEXT("OtherTracksMenuToolTip", "Other type of tracks"),
-		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.OtherTracksMenu.ToolBar"));
-	LeftToolbar.AddComboButton(
-		FUIAction(),
-		FOnGetContent::CreateSP(this, &STimingView::MakePluginTracksFilterMenu),
-		LOCTEXT("PluginTracksMenu", "Plugins"),
-		LOCTEXT("PluginTracksMenuToolTip", "Tracks added by plugins"),
-		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PluginTracksMenu.ToolBar"));
+
+	if (!bIsSimplifiedMode)
+	{
+		LeftToolbar.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &STimingView::MakeOtherTracksFilterMenu),
+			LOCTEXT("OtherTracksMenu", "Other"),
+			LOCTEXT("OtherTracksMenuToolTip", "Other type of tracks"),
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.OtherTracksMenu.ToolBar"));
+		LeftToolbar.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &STimingView::MakePluginTracksFilterMenu),
+			LOCTEXT("PluginTracksMenu", "Plugins"),
+			LOCTEXT("PluginTracksMenuToolTip", "Tracks added by plugins"),
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PluginTracksMenu.ToolBar"));
+	}
+
 	LeftToolbar.AddComboButton(
 		FUIAction(),
 		FOnGetContent::CreateSP(this, &STimingView::MakeViewModeMenu),
@@ -312,7 +322,10 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		Extender->ExtendMenuToolbars(*this, LeftToolbar, RightToolbar);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			Extender->ExtendMenuToolbars(*this, LeftToolbar, RightToolbar);
+		}
 	}
 
 	//////////////////////////////////////////////////
@@ -463,7 +476,10 @@ void STimingView::Reset(bool bIsFirstReset)
 	{
 		for (Timing::ITimingViewExtender* Extender : GetExtenders())
 		{
-			Extender->OnEndSession(*this);
+			if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+			{
+				Extender->OnEndSession(*this);
+			}
 		}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -652,7 +668,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		Extender->OnBeginSession(*this);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			Extender->OnBeginSession(*this);
+		}
 	}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -862,14 +881,17 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		if (Session)
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
 		{
+			if (Session)
+			{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Extender->Tick(*this, *Session.Get());
+				Extender->Tick(*this, *Session.Get());
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			// New Tick version.
+			Extender->Tick(TickParams);
 		}
-		// New Tick version.
-		Extender->Tick(TickParams);
 	}
 
 	if (Session)
@@ -3280,7 +3302,10 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		bHasAnyActions |= Extender->ExtendGlobalContextMenu(*this, MenuBuilder);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			bHasAnyActions |= Extender->ExtendGlobalContextMenu(*this, MenuBuilder);
+		}
 	}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -5025,8 +5050,12 @@ TSharedRef<SWidget> STimingView::MakeCpuGpuTracksFilterMenu()
 	// Let any plugin extend the GPU Tracks Filter menu.
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		Extender->ExtendGpuTracksFilterMenu(*this, MenuBuilder);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			Extender->ExtendGpuTracksFilterMenu(*this, MenuBuilder);
+		}
 	}
+
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;
@@ -5040,7 +5069,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Let any plugin extend the CPU Tracks Filter menu.
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		Extender->ExtendCpuTracksFilterMenu(*this, MenuBuilder);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			Extender->ExtendCpuTracksFilterMenu(*this, MenuBuilder);
+		}
 	}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -5071,7 +5103,10 @@ TSharedRef<SWidget> STimingView::MakeOtherTracksFilterMenu()
 	// Let any plugin extend the Other Tracks Filter menu.
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		Extender->ExtendOtherTracksFilterMenu(*this, MenuBuilder);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			Extender->ExtendOtherTracksFilterMenu(*this, MenuBuilder);
+		}
 	}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -5109,7 +5144,10 @@ TSharedRef<SWidget> STimingView::MakePluginTracksFilterMenu()
 	// Let any plugin extend the filter menu.
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		Extender->ExtendFilterMenu(*this, MenuBuilder);
+		if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+		{
+			Extender->ExtendFilterMenu(*this, MenuBuilder);
+		}
 	}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -5633,7 +5671,10 @@ void STimingView::QuickFind_Execute()
 
 		for (Timing::ITimingViewExtender* Extender : GetExtenders())
 		{
-			Extender->AddQuickFindFilters(NewFilterConfigurator);
+			if (!bIsSimplifiedMode || Extender->IsAllowedInSimplifiedMode())
+			{
+				Extender->AddQuickFindFilters(NewFilterConfigurator);
+			}
 		}
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

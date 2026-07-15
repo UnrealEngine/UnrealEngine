@@ -3,7 +3,6 @@
 #include "ObjectProfilerManager.h"
 
 #include "Framework/Docking/TabManager.h"
-#include "HAL/IConsoleManager.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -161,12 +160,9 @@ void FObjectProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 	{
 		bIsTabRegistered = true;
 		ETabSpawnerMenuType::Type MenuType = ETabSpawnerMenuType::Enabled;
-		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
+		if (FInsightsManager::Get()->IsInSimplifiedMode())
 		{
-			if (CVar->GetBool())
-			{
-				MenuType = ETabSpawnerMenuType::Hidden;
-			}
+			MenuType = ETabSpawnerMenuType::Hidden;
 		}
 		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(MajorTabId);
 		if (Config.bIsAvailable)

@@ -5,6 +5,7 @@
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformProcess.h"
 #include "ISessionServicesModule.h"
@@ -627,6 +628,18 @@ void FInsightsManager::OpenTraceFile(const FString& InTraceFile) const
 {
 	FString CmdLine = TEXT("-OpenTraceFile=\"") + InTraceFile + TEXT("\"");
 	FMiscUtils::OpenUnrealInsights(*CmdLine);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FInsightsManager::IsInSimplifiedMode() const
+{
+	bool bValue = false;
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
+	{
+		bValue = CVar->GetBool();
+	}
+	return bValue;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
