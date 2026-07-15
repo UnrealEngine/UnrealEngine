@@ -109,6 +109,17 @@ static FAutoConsoleVariableRef CVarSkinningTransformProviders(
 );
 
 static float GSkinningDefaultAnimationMinScreenSize = 0.1f;
+
+static int32 GSkinningBatchAnimSlotUsage = 1;
+static FAutoConsoleVariableRef CVarSkinningBatchAnimSlotUsage(
+	TEXT("r.Skinning.BatchAnimSlotUsage"),
+	GSkinningBatchAnimSlotUsage,
+	TEXT("0 = animation-slot usage producer off (identity).\n"
+	     "1 (default) = enable per-primitive animation-slot usage mask in the Nanite view-data pass, consumed\n"
+	     "    by batched Providers to cull unreferenced shared animations.\n"
+	     "Requires the DIM_ANIM_SLOT_USAGE permutation on the view-data compute shader."),
+	ECVF_RenderThreadSafe);
+
 static FAutoConsoleVariableRef CVarSkinningDefaultAnimationMinScreenSize(
 	TEXT("r.Skinning.DefaultAnimationMinScreenSize"),
 	GSkinningDefaultAnimationMinScreenSize,
@@ -304,6 +315,7 @@ void FSkinningSceneExtension::SetEnabled(bool bEnabled)
 			BoneHierarchyAllocator.Reset();
 			ObjectSpaceAllocator.Reset();
 			TransformAllocator.Reset();
+			BatchIndexAllocator.Reset();
 			HeaderDatas.Reset();
 			BatchHeaderDatas.Reset();
 			AllocatedHeaderDataIndices.Reset();
@@ -330,6 +342,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	}
 
 	FRDGBufferRef HeaderBuffer = nullptr;
+	FRDGBufferRef PrimitiveToBatchBuffer = nullptr;
 	FRDGBufferRef BoneMapBuffer = nullptr;
 	FRDGBufferRef BoneHierarchyBuffer = nullptr;
 	FRDGBufferRef BoneObjectSpaceBuffer = nullptr;
@@ -362,6 +375,12 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 			MinHeaderDataSize
 		);
 
+		PrimitiveToBatchBuffer = Uploader->PrimitiveToBatchUploader.ResizeAndUploadTo(
+			GraphBuilder,
+			Buffers->PrimitiveToBatchBuffer,
+			MinHeaderDataSize
+		);
+
 		BoneMapBuffer = Uploader->BoneMapUploader.ResizeAndUploadTo(
 			GraphBuilder,
 			Buffers->BoneMapBuffer,
@@ -391,6 +410,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	else
 	{
 		HeaderBuffer			= Buffers->HeaderDataBuffer.ResizeBufferIfNeeded(GraphBuilder, MinHeaderDataSize);
+		PrimitiveToBatchBuffer	= Buffers->PrimitiveToBatchBuffer.ResizeBufferIfNeeded(GraphBuilder, MinHeaderDataSize);
 		BoneMapBuffer			= Buffers->BoneMapBuffer.ResizeBufferIfNeeded(GraphBuilder, MinBoneMapDataSize);
 		BoneHierarchyBuffer		= Buffers->BoneHierarchyBuffer.ResizeBufferIfNeeded(GraphBuilder, MinBoneHierarchyDataSize);
 		BoneObjectSpaceBuffer	= Buffers->BoneObjectSpaceBuffer.ResizeBufferIfNeeded(GraphBuilder, MinObjectSpaceDataSize);
@@ -435,7 +455,7 @@ bool FSkinningSceneExtension::HasProvidersForPhase(ESkinningProviderPhase Phase)
 	return TransformProvider != nullptr && TransformProvider->HasProviders(Phase);
 }
 
-void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime, ESkinningProviderPhase Phase)
+void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime, FRDGBufferSRVRef InBatchAnimSlotUsageSRV, ESkinningProviderPhase Phase)
 {
 	FRDGScatterUploadBuilder& ScatterUploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
 
@@ -563,7 +583,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				{
 					.BatchKey             = BatchKey,
 					.MaxBoneTransforms    = Header.MaxTransformCount,
-					.UniqueAnimationCount = Header.UniqueAnimationCount
+					.UniqueAnimationCount = Header.UniqueAnimationCount,
+					.BatchIndex           = BatchEntry.BatchIndex
 				};
 
 				Offsets[TotalBatches].CurrentTransformOffset  = Header.TransformBufferOffset + ( Header.CurrentTransformSlot * Header.MaxTransformCount);
@@ -630,7 +651,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
-				Parameters.BoneMap
+				Parameters.BoneMap,
+				InBatchAnimSlotUsageSRV
 			);
 
 			TransformProvider->Broadcast(SkeletonRanges, Context);
@@ -895,6 +917,7 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	BoneMapAllocator.Reset();
 	BoneHierarchyAllocator.Reset();
 	TransformAllocator.Reset();
+	BatchIndexAllocator.Reset();
 	BatchHeaderDatas.Reset();
 	AllocatedHeaderDataIndices.Reset();
 
@@ -981,6 +1004,7 @@ void FSkinningSceneExtension::WaitForHeaderDataUpdateTasks() const
 
 FSkinningSceneExtension::FBuffers::FBuffers()
 : HeaderDataBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.HeaderData"))
+, PrimitiveToBatchBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.PrimitiveToBatch"))
 , BoneMapBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneMap"))
 , BoneHierarchyBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneHierarchy"))
 , BoneObjectSpaceBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneObjectSpace"))
@@ -1059,6 +1083,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 							if (BatchEntry->PrimitiveIndices.IsEmpty())
 							{
+								SceneData->BatchIndexAllocator.Free(BatchEntry->BatchIndex, 1);
 								FreeAllocatorSlots(BatchEntry->HeaderData);
 								SceneData->BatchHeaderDatas.Remove(BatchKey);
 							}
@@ -1515,6 +1540,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			FBatchHeaderEntry NewEntry;
 			NewEntry.HeaderData = Data;
 			NewEntry.PrimitiveIndices.Add(HeaderDataIndex);
+			NewEntry.BatchIndex = SceneData->BatchIndexAllocator.Allocate(1);
 			SceneData->BatchHeaderDatas.Add(BatchKey, MoveTemp(NewEntry));
 		}
 		else
@@ -1576,6 +1602,16 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 		check(SceneData->Uploader.IsValid()); // Sanity check
 		SceneData->Uploader->HeaderDataUploader.Add(Data.Pack(), PersistentIndex);
+
+		uint32 BatchIdx = 0xFFFFFFFFu;
+		if (Data.bIsBatched)
+		{
+			if (auto* BatchEntry = SceneData->BatchHeaderDatas.Find(Data.GetBatchKey()))
+			{
+				BatchIdx = BatchEntry->BatchIndex;
+			}
+		}
+		SceneData->Uploader->PrimitiveToBatchUploader.Add(BatchIdx, PersistentIndex);
 
 		if (!Data.bVertexFactoryDirty)
 		{
@@ -1781,14 +1817,19 @@ class FNaniteSkinningUpdateViewDataCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS);
 	SHADER_USE_PARAMETER_STRUCT(FNaniteSkinningUpdateViewDataCS, FGlobalShader)
 
+	class FAnimSlotUsageDim : SHADER_PERMUTATION_BOOL("DIM_ANIM_SLOT_USAGE");
+	using FPermutationDomain = TShaderPermutationDomain<FAnimSlotUsageDim>;
+
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FWriterParameters, ViewDataParametersWriter)
-		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyParameters, InstanceHierarchyParameters )
-		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FUintVector2 >, InstanceWorkGroups )
-		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)		
-		RDG_BUFFER_ACCESS( IndirectArgs,	ERHIAccess::IndirectArgs )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>, InstanceWorkGroups)
+		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PrimitiveToBatch)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutBatchAnimSlotUsage)
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static constexpr int ThreadGroupSize = 64;
@@ -1886,6 +1927,8 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 
 	{
+		const bool bAnimSlotUsageEnabled = GSkinningBatchAnimSlotUsage != 0;
+
 		FNaniteSkinningUpdateViewDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteSkinningUpdateViewDataCS::FParameters>();
 		PassParameters->GPUScene = SceneData->Scene.GPUScene.GetShaderParameters(GraphBuilder);
 		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
@@ -1894,7 +1937,26 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		PassParameters->IndirectArgs = InstanceWorkArgsRDG;
 		PassParameters->InstanceWorkGroups = GraphBuilder.CreateSRV(InstanceWorkGroupsRDG);
 
-		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetShaderPlatform())->GetShader<FNaniteSkinningUpdateViewDataCS>();
+		if (bAnimSlotUsageEnabled)
+		{
+			const uint32 NumBatches = FMath::Max(1u, uint32(SceneData->BatchIndexAllocator.GetMaxSize()));
+			FRDGBufferRef OutBatchAnimSlotUsage = GraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumBatches),
+				TEXT("Skinning.OutBatchAnimSlotUsage"));
+
+			FRDGBufferUAVRef OutBatchAnimSlotUsageUAV = GraphBuilder.CreateUAV(OutBatchAnimSlotUsage);
+			AddClearUAVPass(GraphBuilder, OutBatchAnimSlotUsageUAV, 0u);
+
+			PassParameters->OutBatchAnimSlotUsage = OutBatchAnimSlotUsageUAV;
+			BatchAnimSlotUsageSRV = GraphBuilder.CreateSRV(OutBatchAnimSlotUsage);
+
+			FRDGBufferRef PrimitiveToBatchRDG = SceneData->Buffers->PrimitiveToBatchBuffer.Register(GraphBuilder);
+			PassParameters->PrimitiveToBatch = GraphBuilder.CreateSRV(PrimitiveToBatchRDG);
+		}
+
+		FNaniteSkinningUpdateViewDataCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FNaniteSkinningUpdateViewDataCS::FAnimSlotUsageDim>(bAnimSlotUsageEnabled);
+		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetShaderPlatform())->GetShader<FNaniteSkinningUpdateViewDataCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -2057,7 +2119,7 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, /*bUpdateStats*/false);
 
 	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
-	SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime, ESkinningProviderPhase::SceneUpdate);
+	SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime, nullptr, ESkinningProviderPhase::SceneUpdate);
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -2072,7 +2134,7 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 		RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
 		if (SceneData->HasProvidersForPhase(ESkinningProviderPhase::Renderer))
 		{
-			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, ESkinningProviderPhase::Renderer);
+			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer);
 		}
 		SceneData->ResolveAttachments(GraphBuilder);
 	}

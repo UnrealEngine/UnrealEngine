@@ -21,6 +21,7 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Visible Instances"),     STAT_DynamicWin
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Alive Slots"),           STAT_DynamicWind_AliveSlots,            STATGROUP_DynamicWind, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Per-Slot Forces"),       STAT_DynamicWind_PerSlotForceMatches,   STATGROUP_DynamicWind, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Per-Slot Capsules"),     STAT_DynamicWind_PerSlotCapsuleMatches, STATGROUP_DynamicWind, );
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Cardinals Emitted"),     STAT_DynamicWind_CardinalsEmitted,      STATGROUP_DynamicWind, );
 
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Bone State Buffer"),            STAT_DynamicWind_BoneStateBufferMem,    STATGROUP_DynamicWind, );
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Bone Data Buffer"),             STAT_DynamicWind_BoneDataBufferMem,     STATGROUP_DynamicWind, );

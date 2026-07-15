@@ -90,6 +90,7 @@ private:
 		uint32 CardinalStateBase = ~uint32(0);
 		uint32 CardinalStateCount = 0;
 		float AssetSphereRadius = 0.f;
+		bool bIsNanite = false;
 		bool bCardinalStateFresh = true;
 	#if DYNAMIC_WIND_DEBUG_SKELETON_NAMES
 		FName SkeletonName;
