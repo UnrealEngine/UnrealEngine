@@ -690,7 +690,7 @@ class PhaseFiltersContext {
         }
     }
 
-    forceRefesh() { this._refreshed++ }
+    forceRefresh() { this._refreshed++ }
     get refresh() { return this._refreshed }
 
     private _outcomeOptions: ICheckListOption[];

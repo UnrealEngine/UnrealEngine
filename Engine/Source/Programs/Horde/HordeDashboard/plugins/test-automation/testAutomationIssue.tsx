@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { EditableTextField, getPhaseOutcomeColor, getStatusColors, DomainNameColors, phaseFiltersContext, userNavData } from "./testAutomationCommon";
+import { EditableTextField, getPhaseOutcomeColor, getStatusColors, DomainNameColors, userNavData } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { action, makeObservable, observable } from "mobx";
 import { StreamData } from "horde/backend/Api";
@@ -372,11 +372,11 @@ class TestIssueContext {
                 .map(p => p.streams!.find(s => s.name === 'Main')?.id ?? p.streams!.at(0)!.id);
     }
 
-    setOnFilterChangeCallback(callback?: () => void) {
+    setOnFilterChangeCallback(callback?: (testId: string, filters: string[]) => void) {
         this._onFilterChangeCallback = callback;
     }
-    triggerOnFilterChangeCallback() {
-        this._onFilterChangeCallback?.();
+    triggerOnFilterChangeCallback(testId: string, filters: string[]) {
+        this._onFilterChangeCallback?.(testId, filters);
     }
 
     setOnDismissCallback(callback?: () => void) {
@@ -397,6 +397,7 @@ class TestIssueContext {
     get isKnownIssuesLoaded() { return !!this._knownIssues }
     get projectStreamColors() { return this._projectStreamColors }
     get stream() { return this._dataHandler.stream }
+    get hasOnFilterChangeCallback() { return this._onFilterChangeCallback !== undefined }
 
     @observable
     updated: number = 0;
@@ -420,7 +421,7 @@ class TestIssueContext {
     private _phasesWithError: Set<TestPhaseRef>;
     private _unAcknowlegeIssues: TestIssue[];
     private _knownIssues?: TestIssueProxy[];
-    private _onFilterChangeCallback?: () => void;
+    private _onFilterChangeCallback?: (testId: string, filters: string[]) => void;
     private _onDismissCallback?: () => void;
 
     private _cached_summary: Map<string, string>;
@@ -471,7 +472,7 @@ const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIss
     return onRenderRow;
 }
 
-const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: () => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect}) => {
+const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
     const [state, setState] = useState<{ message?: string, type?: MessageBarType, submitting?: boolean }>({});
@@ -605,8 +606,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
 
     const onFilterPhases = useCallback(() => {
         const fingerprints = new Set(selection.getSelection().flatMap(i => i.errorFingerprints));
-        phaseFiltersContext.setFilteredFingerprints(statusContext.testStatus.test.id, fingerprints.values().toArray());
-        statusContext.triggerOnFilterChangeCallback();
+        statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, fingerprints.values().toArray());
         statusContext.triggerOnDismissCallback();
     }, [statusContext]);
 
@@ -649,14 +649,16 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     }}
                     text={selectionCount < 1? "Link Issues": `Link ${selectionCount} Issue(s)`}
                 />
-                <CommandBarButton
-                    className={customClasses.actionBar}
-                    styles={{ root: { padding: "10px 8px 10px 8px" } }}
-                    iconProps={{ iconName: "Filter" }}
-                    disabled={!selectionCount || state.submitting}
-                    onClick={() => onFilterPhases()}
-                    text="Filter Phases"
-                />
+                {statusContext.hasOnFilterChangeCallback &&
+                    <CommandBarButton
+                        className={customClasses.actionBar}
+                        styles={{ root: { padding: "10px 8px 10px 8px" } }}
+                        iconProps={{ iconName: "Filter" }}
+                        disabled={!selectionCount || state.submitting}
+                        onClick={() => onFilterPhases()}
+                        text="Filter Phases"
+                    />
+                }
             </Stack>
             {!!state.message &&
                 <Stack style={{marginLeft: 10, marginTop: 0, maxWidth: 500}}>
@@ -998,11 +1000,11 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
     }, [issue, issue.updated, statusContext]);
 
     return <Stack tokens={{childrenGap: 5}} horizontal>
+            { statusContext.hasOnFilterChangeCallback &&
                 <Link style={{position: 'relative', cursor: 'pointer'}}
                     title="Filter phases"
                     onClick={() => {
-                        phaseFiltersContext.setFilteredFingerprints(statusContext.testStatus.test.id, issue.errorFingerprints);
-                        statusContext.triggerOnFilterChangeCallback();
+                        statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, issue.errorFingerprints);
                         statusContext.triggerOnDismissCallback();
                     }}
                 >
@@ -1012,6 +1014,7 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
                         />
                     <Text style={{position: "absolute", right: 0, bottom: 0, fontSize: 8}}>{phaseCount}</Text>
                 </Link>
+            }
             { issue.isProxy && !!issue.id &&
                 <Link style={{paddingLeft: 3, paddingTop: 3}} href={`/test-automation/issue/${issue.id}`} target="_blank" title="Open issue history">
                     <FontIcon iconName="TimeEntry" style={{cursor: 'pointer', fontSize: 14}}/>
@@ -1787,7 +1790,7 @@ const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: Tes
             </Stack>
 });
 
-export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss: () => void, onFilterChange: () => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
+export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss: () => void, onFilterChange: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
     const [selectedState, setSelectedState] = useState<{issue?: TestIssueType, context?: TestIssueContext}>({});
     const selectedStateRef = useRef(selectedState);
 
