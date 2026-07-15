@@ -522,7 +522,7 @@ namespace UnrealBuildTool
 				if (Action.ActionType == ActionType.Compile && bUseVCCompilerMode)
 				{
 					string FileName = Action.CommandPath.GetFileName();
-					if (FileName.Equals("cl.exe", StringComparison.OrdinalIgnoreCase) || FileName.Equals("cl-filter.exe", StringComparison.OrdinalIgnoreCase))
+					if (FileName.Equals("cl.exe", StringComparison.OrdinalIgnoreCase))
 					{
 						ToolElement.SetAttribute("VCCompiler", "true");
 					}

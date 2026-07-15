@@ -1066,10 +1066,8 @@ namespace UnrealBuildTool
 
 				peakProcessMemory = Math.Max(peakProcessMemory, peakMemory);
 
-				logLines.RemoveAll(line =>
-					line.StartsWith("   Creating library ", StringComparison.Ordinal) ||
-					line.StartsWith("   Creating object ", StringComparison.Ordinal) ||
-					line.EndsWith("file(s) copied.", StringComparison.Ordinal));
+				// Process the output in an action-specific way.
+				logLines = [.. action.ProcessOutput(logLines)];
 
 				if (exitCode == 0)
 				{

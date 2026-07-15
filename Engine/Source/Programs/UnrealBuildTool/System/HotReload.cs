@@ -891,8 +891,7 @@ namespace UnrealBuildTool
 		static bool IsLiveCodingAction(LinkedAction Action)
 		{
 			return Action.ActionType == ActionType.Compile &&
-				(Action.CommandPath.GetFileName().Equals("cl-filter.exe", StringComparison.OrdinalIgnoreCase)
-					|| Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
+				(Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
 					|| Action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
 					|| Action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase)
 				);
@@ -915,8 +914,7 @@ namespace UnrealBuildTool
 			{
 				if (Action.ActionType == ActionType.Compile)
 				{
-					if (!Action.CommandPath.GetFileName().Equals("cl-filter.exe", StringComparison.OrdinalIgnoreCase)
-						&& !Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
+					if (!Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
 						&& !Action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
 						&& !Action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase)
 						)
@@ -929,45 +927,8 @@ namespace UnrealBuildTool
 					Action NewAction = new Action(Action.Inner);
 					Action.Inner = NewAction;
 
-					int DelimiterIdx = -1;
-					if (Action.CommandPath.GetFileName().Equals("cl-filter.exe", StringComparison.OrdinalIgnoreCase))
-					{
-						// Find the index of the cl-filter argument delimiter
-						DelimiterIdx = Arguments.IndexOf("--");
-						if (DelimiterIdx == -1)
-						{
-							throw new BuildException("Unable to patch action graph - missing '--' delimiter to cl-filter");
-						}
-
-						// Fix the dependencies path
-						const string DependenciesPrefix = "-dependencies=";
-
-						int DependenciesIdx = 0;
-						for (; ; DependenciesIdx++)
-						{
-							if (DependenciesIdx == DelimiterIdx)
-							{
-								throw new BuildException("Unable to patch action graph - missing '{0}' argument to cl-filter", DependenciesPrefix);
-							}
-							else if (Arguments[DependenciesIdx].StartsWith(DependenciesPrefix, StringComparison.OrdinalIgnoreCase))
-							{
-								break;
-							}
-						}
-
-						FileReference OldDependenciesFile = new FileReference(Arguments[DependenciesIdx].Substring(DependenciesPrefix.Length));
-						FileItem OldDependenciesFileItem = Action.ProducedItems.First(x => x.Location == OldDependenciesFile);
-						NewAction.ProducedItems.Remove(OldDependenciesFileItem);
-
-						FileReference NewDependenciesFile = OldDependenciesFile.ChangeExtension(dependencyFileExtension);
-						FileItem NewDependenciesFileItem = FileItem.GetItemByFileReference(NewDependenciesFile);
-						NewAction.ProducedItems.Add(NewDependenciesFileItem);
-						NewAction.DependencyListFile = NewDependenciesFileItem;
-						Arguments[DependenciesIdx] = DependenciesPrefix + NewDependenciesFile.FullName;
-					}
-
 					// Fix the response file
-					int ResponseFileIdx = DelimiterIdx + 1;
+					int ResponseFileIdx = 0;
 					for (; ; ResponseFileIdx++)
 					{
 						if (ResponseFileIdx == Arguments.Count)

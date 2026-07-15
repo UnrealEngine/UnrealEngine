@@ -2119,17 +2119,10 @@ namespace UnrealBuildTool
 			}
 
 			// Generate the timing info
-			if (CompileEnvironment.bPrintTimingInfo)
+			if (CompileEnvironment.bPrintTimingInfo && Target.WindowsPlatform.Compiler.IsMSVC())
 			{
-				if (Target.WindowsPlatform.Compiler.IsMSVC())
-				{
-					if (CompileEnvironment.bPrintTimingInfo)
-					{
-						BaseCompileAction.Arguments.Add("/Bt+ /d2cgsummary");
-					}
-
-					BaseCompileAction.Arguments.Add("/d1reportTime");
-				}
+				BaseCompileAction.Arguments.Add("/Bt+ /d2cgsummary");
+				BaseCompileAction.Arguments.Add("/d1reportTime");
 			}
 
 			// MSVC uses multiple threads when compiling CPP files, so the "weight" is more than 1
@@ -2322,7 +2315,7 @@ namespace UnrealBuildTool
 					}
 
 					// Experimental: support for JSON output of timing data
-					if (Target.WindowsPlatform.Compiler.IsClang() && Target.bPrintToolChainTimingInfo)
+					if (Target.WindowsPlatform.Compiler.IsClang() && CompileEnvironment.bPrintTimingInfo)
 					{
 						CompileAction.Arguments.Add("-ftime-trace");
 						CompileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(ObjectFile.Location.ChangeExtension(".json")));
@@ -2467,25 +2460,19 @@ namespace UnrealBuildTool
 					CompileAction.CompiledModuleInterfaceFile = IfcFile;
 				}
 
-				if (Target.bPrintToolChainTimingInfo && Target.WindowsPlatform.Compiler.IsMSVC())
+				if (CompileEnvironment.bPrintTimingInfo && Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					CompileAction.ForceClFilter = true;
 					CompileAction.TimingFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{FileName}.timing"));
 					GenerateParseTimingInfoAction(SourceFile, CompileAction.TimingFile, Graph);
 				}
 
-				if (Target.WindowsPlatform.Compiler.IsMSVC() && !CompileAction.ForceClFilter)
+				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					CompileAction.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{FileName}.dep.json"));
 				}
 				else if (Target.WindowsPlatform.Compiler.IsClang())
 				{
 					CompileAction.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{FileName}.d"));
-				}
-				else
-				{
-					CompileAction.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{FileName}.txt"));
-					CompileAction.bShowIncludes = Target.bShowIncludes;
 				}
 
 				// Write cl errors and warnings to a file

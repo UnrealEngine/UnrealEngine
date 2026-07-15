@@ -81,6 +81,8 @@ internal class LinkedAction : IExternalAction
 	public double Weight => Inner.Weight;
 	public uint CacheBucket => Inner.CacheBucket;
 
+	public IEnumerable<string> ProcessOutput(IEnumerable<string> output) => Inner.ProcessOutput(output);
+
 	#endregion
 
 	/// <summary>

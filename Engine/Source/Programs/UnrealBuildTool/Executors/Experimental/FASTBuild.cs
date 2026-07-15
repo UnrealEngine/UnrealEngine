@@ -946,26 +946,10 @@ namespace UnrealBuildTool
 
 				AddText("Compiler('UECompiler') \n{\n");
 
-				bool UsingCLFilter = VCEnv.ToolChainVersion < VersionNumber.Parse("14.27");
-
-				DirectoryReference CLFilterDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "cl-filter");
-
 				AddText($"\t.Root = '{VCEnv.GetToolPath()}'\n");
 
-				if (UsingCLFilter)
-				{
-					AddText($"\t.CLFilterRoot = '{CLFilterDirectory.FullName}'\n");
-					AddText($"\t.Executable = '$CLFilterRoot$\\cl-filter.exe'\n");
-				}
-				else
-				{
-					AddText($"\t.Executable = '$Root$\\{VCEnv.CompilerPath.GetFileName()}'\n");
-				}
+				AddText($"\t.Executable = '$Root$\\{VCEnv.CompilerPath.GetFileName()}'\n");
 				AddText($"\t.ExtraFiles =\n\t{{\n");
-				if (UsingCLFilter)
-				{
-					AddText($"\t\t'$Root$/cl.exe'\n");
-				}
 				AddText($"\t\t'$Root$/c1.dll'\n");
 				AddText($"\t\t'$Root$/c1xx.dll'\n");
 				AddText($"\t\t'$Root$/c2.dll'\n");
@@ -974,14 +958,7 @@ namespace UnrealBuildTool
 				string cluiSubDirName = "1033";
 				if (File.Exists(VCEnv.GetToolPath() + "{cluiSubDirName}/clui.dll")) //Check English first...
 				{
-					if (UsingCLFilter)
-					{
-						AddText("\t\t'$CLFilterRoot$/{cluiSubDirName}/clui.dll'\n");
-					}
-					else
-					{
-						AddText("\t\t'$Root$/{cluiSubDirName}/clui.dll'\n");
-					}
+					AddText("\t\t'$Root$/{cluiSubDirName}/clui.dll'\n");
 					cluiDllPath = new FileReference(VCEnv.GetToolPath() + "{cluiSubDirName}/clui.dll");
 				}
 				else
@@ -991,24 +968,9 @@ namespace UnrealBuildTool
 					if (cluiDirectories.Any())
 					{
 						cluiSubDirName = Path.GetFileName(cluiDirectories.First());
-						if (UsingCLFilter)
-						{
-							AddText(String.Format("\t\t'$CLFilterRoot$/{0}/clui.dll'\n", cluiSubDirName));
-						}
-						else
-						{
-							AddText(String.Format("\t\t'$Root$/{0}/clui.dll'\n", cluiSubDirName));
-						}
+						AddText(String.Format("\t\t'$Root$/{0}/clui.dll'\n", cluiSubDirName));
 						cluiDllPath = new FileReference(cluiDirectories.First() + "/clui.dll");
 					}
-				}
-
-				// FASTBuild only preserves the directory structure of compiler files for files in the same directory or sub-directories of the primary executable
-				// Since our primary executable is cl-filter.exe and we need clui.dll in a sub-directory on the worker, we need to copy it to cl-filter's subdir
-				if (UsingCLFilter && cluiDllPath != null)
-				{
-					Directory.CreateDirectory(Path.Combine(CLFilterDirectory.FullName, cluiSubDirName));
-					File.Copy(cluiDllPath.FullName, Path.Combine(CLFilterDirectory.FullName, cluiSubDirName, "clui.dll"), true);
 				}
 
 				AddText("\t\t'$Root$/mspdbsrv.exe'\n");

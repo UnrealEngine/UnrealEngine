@@ -2300,58 +2300,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static readonly IReadOnlyDictionary<string, string> SNDBSToolTemplates = new Dictionary<string, string>()
 		{
-			["cl-filter.exe"] = @"
-[tool]
-family=msvc
-vc_major_version=14
-use_surrogate=true
-force_synchronous_pdb_writes=true
-error_report_mode=prompt
-response_file_content_pattern=\s--\s"".*?cl\.exe""\s(.*)
-
-[group]
-server={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
-
-[files]
-main=cl-filter.exe
-file01={VC_TOOLCHAIN_DIR}\c1.dll
-file02={VC_TOOLCHAIN_DIR}\c1xx.dll
-file03={VC_TOOLCHAIN_DIR}\c2.dll
-file04={VC_TOOLCHAIN_DIR}\mspdb140.dll
-file05={VC_TOOLCHAIN_DIR}\mspdbcore.dll
-file06={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
-file07={VC_TOOLCHAIN_DIR}\mspft140.dll
-file08={VC_TOOLCHAIN_DIR}\vcmeta.dll
-file09={VC_TOOLCHAIN_DIR}\*\clui.dll
-file10={VC_TOOLCHAIN_DIR}\*\mspft140ui.dll
-file11={VC_TOOLCHAIN_DIR}\localespc.dll
-file12={VC_TOOLCHAIN_DIR}\cppcorecheck.dll
-file13={VC_TOOLCHAIN_DIR}\experimentalcppcorecheck.dll
-file14={VC_TOOLCHAIN_DIR}\espxengine.dll
-file15={VC_TOOLCHAIN_DIR}\c1.exe
-
-[output-file-patterns]
-outputfile01=\s*""([^ "",]+\.cpp\.txt)\""
-
-[output-file-rules]
-rule01=*\sqmcpp*.log|discard=true
-rule02=*\vctoolstelemetry*.dat|discard=true
-rule03=*\Microsoft\Windows\Temporary Internet Files\*|discard=true
-rule04=*\Microsoft\Windows\INetCache\*|discard=true
-
-[input-file-rules]
-rule01=*\sqmcpp*.log|ignore_transient_errors=true;ignore_unexpected_input=true
-rule02=*\vctoolstelemetry*.dat|ignore_transient_errors=true;ignore_unexpected_input=true
-rule03=*\Microsoft\Windows\Temporary Internet Files\*|ignore_transient_errors=true;ignore_unexpected_input=true
-rule04=*\Microsoft\Windows\INetCache\*|ignore_transient_errors=true;ignore_unexpected_input=true
-
-[system-file-filters]
-filter01=msvcr*.dll
-filter02=msvcp*.dll
-filter03=vcruntime140*.dll
-filter04=appcrt140*.dll
-filter05=desktopcrt140*.dll
-filter06=concrt140*.dll",
 			["cl.exe"] = @"
 [tool]
 family=msvc

@@ -158,16 +158,6 @@ namespace UnrealBuildTool
 		public List<string> Arguments { get; } = [];
 
 		/// <summary>
-		/// Whether to show included files to the console
-		/// </summary>
-		public bool bShowIncludes { get; set; }
-
-		/// <summary>
-		/// Whether to override the normal logic for UsingClFilter and force it on.
-		/// </summary>
-		public bool ForceClFilter = false;
-
-		/// <summary>
 		/// Architecture this is compiling for (used for display)
 		/// </summary>
 		public UnrealArch Architecture { get; set; }
@@ -324,19 +314,11 @@ namespace UnrealBuildTool
 			}
 		}
 
-		/// <summary>
-		/// Whether to use cl-filter
-		/// </summary>
-		bool UsingClFilter => ForceClFilter || (DependencyListFile != null && !DependencyListFile.HasExtension(".json") && !DependencyListFile.HasExtension(".d"));
+		/// <inheritdoc/>
+		FileReference IExternalAction.CommandPath => CompilerExe.Location;
 
 		/// <inheritdoc/>
-		FileReference IExternalAction.CommandPath =>
-			UsingClFilter
-				? FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "cl-filter", "cl-filter.exe")
-				: CompilerExe.Location;
-
-		/// <inheritdoc/>
-		string IExternalAction.CommandArguments => UsingClFilter ? GetClFilterArguments() : GetClArguments();
+		string IExternalAction.CommandArguments => GetClArguments();
 
 		/// <inheritdoc/>
 		ImmutableArray<string> IExternalAction.ResponseFileContents => GetResponseFileContents();
@@ -394,7 +376,6 @@ namespace UnrealBuildTool
 			Definitions = [.. inAction.Definitions];
 			ForceIncludeFiles = [.. inAction.ForceIncludeFiles];
 			Arguments = [.. inAction.Arguments];
-			bShowIncludes = inAction.bShowIncludes;
 			bCanExecuteRemotely = inAction.bCanExecuteRemotely;
 			bCanExecuteRemotelyWithSNDBS = inAction.bCanExecuteRemotelyWithSNDBS;
 			bCanExecuteRemotelyWithXGE = inAction.bCanExecuteRemotelyWithXGE;
@@ -441,7 +422,8 @@ namespace UnrealBuildTool
 			Definitions = reader.ReadList(reader.ReadString)!;
 			ForceIncludeFiles = reader.ReadList(reader.ReadFileItem)!;
 			Arguments = reader.ReadList(reader.ReadString)!;
-			bShowIncludes = reader.ReadBool();
+			// Backwards compatibility after bShowIncludes was removed.
+			_ = reader.ReadBool();
 			bCanExecuteRemotely = reader.ReadBool();
 			bCanExecuteRemotelyWithSNDBS = reader.ReadBool();
 			bCanExecuteRemotelyWithXGE = reader.ReadBool();
@@ -457,6 +439,38 @@ namespace UnrealBuildTool
 			AdditionalProducedItems = reader.ReadList(reader.ReadFileItem)!;
 			DeleteItems = reader.ReadList(reader.ReadFileItem)!;
 			RootPaths = new(reader);
+		}
+
+		public IEnumerable<string> ProcessOutput(IEnumerable<string> output)
+		{
+			if (TimingFile is null)
+			{
+				foreach (string line in Action.GenericProcessOutput(output, ActionType.Compile))
+				{
+					yield return line;
+				}
+
+				yield break;
+			}
+
+			bool inTimingBlock = false;
+			using StreamWriter timingFileStream = File.CreateText(TimingFile.FullName);
+			foreach (string line in Action.GenericProcessOutput(output, ActionType.Compile))
+			{
+				if (!inTimingBlock && line.StartsWith("Include Headers:", StringComparison.Ordinal))
+				{
+					inTimingBlock = true;
+				}
+
+				if (inTimingBlock)
+				{
+					timingFileStream.WriteLine(line);
+				}
+				else
+				{
+					yield return line;
+				}
+			}
 		}
 
 		/// <inheritdoc/>
@@ -487,7 +501,8 @@ namespace UnrealBuildTool
 			writer.WriteList(Definitions, writer.WriteString);
 			writer.WriteList(ForceIncludeFiles, writer.WriteFileItem);
 			writer.WriteList(Arguments, writer.WriteString);
-			writer.WriteBool(bShowIncludes);
+			// Backwards compatibility after bShowIncludes was removed.
+			writer.WriteBool(true);
 			writer.WriteBool(bCanExecuteRemotely);
 			writer.WriteBool(bCanExecuteRemotelyWithSNDBS);
 			writer.WriteBool(bCanExecuteRemotelyWithXGE);
@@ -628,31 +643,6 @@ namespace UnrealBuildTool
 				return [.. GetCompilerArguments()];
 			}
 			return [];
-		}
-
-		string GetClFilterArguments()
-		{
-			List<string> arguments = [];
-			string dependencyListFileString = VCToolChain.NormalizeCommandLinePath(DependencyListFile!, RootPaths);
-			arguments.Add($"-dependencies={Utils.MakePathSafeToUseWithCommandLine(dependencyListFileString)}");
-
-			if (TimingFile != null)
-			{
-				string timingFileString = VCToolChain.NormalizeCommandLinePath(TimingFile, RootPaths);
-				arguments.Add($"-timing={Utils.MakePathSafeToUseWithCommandLine(timingFileString)}");
-			}
-			if (bShowIncludes)
-			{
-				arguments.Add("-showincludes");
-			}
-
-			arguments.Add($"-compiler={Utils.MakePathSafeToUseWithCommandLine(CompilerExe.AbsolutePath)}");
-			arguments.Add("--");
-			arguments.Add(Utils.MakePathSafeToUseWithCommandLine(CompilerExe.AbsolutePath));
-			arguments.Add(GetClArguments());
-			arguments.Add("/showIncludes");
-
-			return String.Join(' ', arguments);
 		}
 	}
 

@@ -161,4 +161,11 @@ interface IExternalAction
 	/// two different builds should not use the same bucket if there is no chance their cache entries will be the same
 	/// </summary>
 	public uint CacheBucket { get; }
+
+	/// <summary>
+	/// Process an action's output in some way.
+	/// </summary>
+	/// <param name="output">The output from the action having ran.</param>
+	/// <returns>Processed output.</returns>
+	IEnumerable<string> ProcessOutput(IEnumerable<string> output) => output;
 }
