@@ -88,7 +88,7 @@ namespace UE::Composite::Private
 
 		using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-		/** Side-copies Input[0] into TargetResource (main view only), then returns Input[0] (or the bound override) unchanged. */
+		/** Side-copies Input[0] into TargetResource, then returns Input[0] (or the bound override) unchanged. */
 		FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
 		/** Captured render-thread render target resource (valid for the frame). */
@@ -102,6 +102,14 @@ namespace UE::Composite::Private
 
 		/** Mirror of UCompositePassRenderTargetExtraction::bConvertToLinear. */
 		bool bConvertToLinear = true;
+
+		/**
+		 * True when this pass was collected as a preprocessing pass (e.g. within a plate layer's media
+		 * passes) rather than a post-processing pass. Preprocessing runs once per frame on whichever view
+		 * renders first, which may be a scene-capture view when a scene capture (e.g. ShadowReflection) is active.
+		 * The scene-capture skip below is only meaningful for post-processing passes, so it is bypassed when preprocessing.
+		 */
+		bool bIsPreprocessing = false;
 	};
 }
 
