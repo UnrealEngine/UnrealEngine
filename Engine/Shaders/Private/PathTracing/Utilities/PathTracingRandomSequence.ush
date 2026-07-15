@@ -160,25 +160,27 @@ uint4 SamplerCore(uint SampleIndex, inout uint Seed)
 	// first scramble the index to decorelate from other 4-tuples
 	uint SobolIndex = FastOwenScrambling(SampleIndex, EvolveSobolSeed(Seed));
 	// now get Sobol' point from this index
-	uint4 Result = uint4(SobolIndex, SobolIndex, 0, 0);
+    uint4 Result = SobolIndex;
 	// "SZ Sequences: Binary-Based (0,2^q)-Sequences"
 	//  Abdalla G. M. Ahmed, Matt Pharr, Victor Ostromoukhov, Hui Huang
 	// 	  https://dl.acm.org/doi/epdf/10.1145/3763272
 	//    Siggraph Asia 2025
 	// Optimized evaluation of Dimension 2 via Equation 42
-	Result.z = ((SobolIndex >> 1) & 0x50550550u) ^
-	           ((SobolIndex     ) & 0xaf5af5afu) ^
-	           ((SobolIndex << 1) & 0xa0aa0aa0u);
-	Result.z ^=  Result.z               << 16;
-	Result.z ^= (Result.z & 0x00FF00FF) <<  8;
-	Result.z ^= (Result.z & 0x0F0F0F0F) <<  4;
-	Result.z = ((Result.z >> 1) & 0x50550550u) ^
-	           ((Result.z     ) & 0x5fa5fa5fu) ^
-	           ((Result.z << 1) & 0xa4ea4ea4u) ^
-	           ((Result.z << 2) & 0xc84c84c8u) ^
-	           ((Result.z << 3) & 0x08808808u);
-	Result.zw = reversebits(Result.z);
+    // 10 unique masks, 10 AND, 9 SHIFT, 9 XOR
+    Result.z = ((Result.z << 1) & 0x0aa0aa0au) ^
+               ((Result.z     ) & 0xf5af5af5u) ^
+               ((Result.z >> 1) & 0x05505505u);
+    Result.z ^=  Result.z               >> 16;
+    Result.z ^= (Result.z & 0xFF00FF00) >>  8;
+    Result.z ^= (Result.z & 0xF0F0F0F0) >>  4;
+    Result.z = ((Result.z << 1) & 0x0aa0aa0au) ^
+               ((Result.z     ) & 0xfa5fa5fau) ^
+               ((Result.z >> 1) & 0x25725725u) ^
+               ((Result.z >> 2) & 0x13213213u) ^
+               ((Result.z >> 3) & 0x10110110u);
+    Result.w = Result.z;
    	// Result.yw can be computed without iteration by starting with Result.xz
+    // because both Result.xy and Result.zw form (0,2) sequences
 	// "An Implementation Algorithm of 2D Sobol Sequence Fast, Elegant, and Compact"
 	// Abdalla Ahmed, EGSR 2024
 	// See listing (19) in the paper
