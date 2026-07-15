@@ -184,6 +184,19 @@ private:
 	// LLM-visible toolset description; falls back to a generic line naming the server when empty.
 	static FString BuildToolsetDescription(const FString& Description, const FString& Name);
 
+	// Build an RFC 6749 Authorization Code + PKCE authorize URL. Shared by the browser launch and the
+	// pre-redirect client-validation probe so both send an identically-shaped request.
+	static FString BuildAuthorizeUrl(
+		const FString& AuthEndpoint, const FString& ClientId, const FString& RedirectUri,
+		const FString& Scope, const FString& State, const FString& CodeChallenge);
+
+	// True when an authorize-endpoint probe body positively identifies the client_id as
+	// unknown/rejected by the gateway (an OAuth error object, e.g. {"error":"invalid_request",
+	// "error_description":"unknown client_id"}). Fail-safe: anything else - a redirect the HTTP layer
+	// followed to the IdP's login page, a network error, an unrecognized body - returns false (treat as
+	// alive) so a flaky probe never forces a needless re-registration.
+	static bool IsClientRejectedByProbe(const FString& Body);
+
 	// Per-server INI section name for OAuth token storage; non-alnum chars in ServerName become '_'.
 	static FString GetOAuthConfigSection(const FString& ServerName);
 
@@ -271,9 +284,17 @@ private:
 	void IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)> OnComplete);
 	// Parse a refresh response and store the new tokens. Returns true if a token was applied.
 	bool ApplyRefreshedTokens(FHttpResponsePtr Response, bool bSuccess);
-	// Allocate the callback port and either register the client (no client ID + RFC 7591) or
-	// launch the browser. Shared tail of OnOAuthDiscoveryComplete and FallBackToBrowserAuth.
+	// Allocate the callback port and either register the client (no client ID + RFC 7591), validate a
+	// dynamically-registered client before redirecting, or launch the browser directly (user-configured
+	// client ID). Shared tail of OnOAuthDiscoveryComplete and FallBackToBrowserAuth.
 	void BeginBrowserAuthFlow();
+	// Probe the authorize endpoint to confirm a dynamically-registered client_id is still accepted
+	// before we send the user's browser there. A gateway that forgot/expired the registration answers
+	// with "unknown client_id" in the browser and fires no callback, so validating first is the only
+	// way to detect - and self-heal - that failure.
+	void ValidateClientThenBrowser();
+	// Probe completion: re-register on a rejected client (then launch), else launch with the cached one.
+	void OnClientValidationComplete(FHttpRequestPtr Req, FHttpResponsePtr Resp, bool bSuccess);
 	// Clear the dead refresh token and start a fresh browser-based OAuth flow.
 	void FallBackToBrowserAuth();
 	void SaveTokensToConfig();
@@ -340,6 +361,10 @@ private:
 	enum class EOAuthState : uint8 { Idle, Discovering, WaitingForCode, Exchanging, Complete };
 
 	EOAuthState                OAuthState              = EOAuthState::Idle;
+	// True when Config.OAuthClientId came from dynamic registration (freshly registered or restored
+	// from cache) rather than the user's settings. Only a dynamic client is validated and re-registered
+	// when the gateway rejects it; a user-configured client_id is trusted as-is and never overwritten.
+	bool                       bClientIdFromDynamicRegistration = false;
 	FString                    AccessToken;
 	FString                    RefreshToken;
 	FDateTime                  TokenExpiresAt;

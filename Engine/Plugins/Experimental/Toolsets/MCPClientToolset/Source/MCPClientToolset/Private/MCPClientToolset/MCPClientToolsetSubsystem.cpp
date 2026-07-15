@@ -95,9 +95,12 @@ void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& Serve
 			{
 				if (ServerConfig.RetryIntervalSeconds > 0.0f)
 				{
+					// Count this failure before scheduling so the backoff grows across attempts;
+					// ScheduleRetry derives and logs the actual delay from the updated count.
+					++ConnState->ConsecutiveFailures;
 					UE_LOGF(LogMCPClientToolset, Verbose,
-						"MCPClientToolset: '%ls' not ready (%ls); retrying in %.1fs",
-						*ServerConfig.Name, *Result.GetError(), ServerConfig.RetryIntervalSeconds);
+						"MCPClientToolset: '%ls' not ready (%ls)",
+						*ServerConfig.Name, *Result.GetError());
 					StrongThis->ScheduleRetry(ServerConfig);
 				}
 				else
@@ -125,18 +128,29 @@ void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& Serve
 			StrongThis->Toolsets.Add(Toolset);
 			RegistryResult.GetValue()->ToolsetRegistry.RegisterToolset(Toolset);
 
-			// Connected, so stop the reconnect ticker a prior failed attempt may have scheduled;
-			// FTSTicker delegates recur until removed, and the entry stays in the map (its Config is
-			// the refresh old side), so only the ticker is torn down here.
+			// Connected, so stop the reconnect ticker a prior failed attempt may have scheduled and
+			// clear the backoff. The entry stays in the map (its Config is the refresh old side), so
+			// only the ticker and failure count are torn down here.
 			if (ConnState->RetryTicker.IsValid())
 			{
 				FTSTicker::GetCoreTicker().RemoveTicker(ConnState->RetryTicker);
 				ConnState->RetryTicker.Reset();
 			}
+			ConnState->ConsecutiveFailures = 0;
 
 			UE_LOGF(LogMCPClientToolset, Log,
 				"MCPClientToolset: registered '%ls'", *Toolset->GetToolsetName());
 		});
+}
+
+float UMCPClientToolsetSubsystem::NextRetryDelay(float BaseInterval, int32 ConsecutiveFailures)
+{
+	const float Base = FMath::Max(MinRetryDelaySeconds, BaseInterval);
+	// First retry (1 failure) uses the configured interval; each further consecutive failure doubles it.
+	// Clamp the shift so 2^N can't overflow - 20 doublings already dwarf the backoff ceiling.
+	const int32 Shift  = FMath::Clamp(ConsecutiveFailures - 1, 0, 20);
+	const float Scaled = Base * static_cast<float>(1u << Shift);
+	return FMath::Clamp(Scaled, Base, MaxRetryBackoffSeconds);
 }
 
 void UMCPClientToolsetSubsystem::ScheduleRetry(const FMCPServerConfig& ServerConfig)
@@ -147,19 +161,29 @@ void UMCPClientToolsetSubsystem::ScheduleRetry(const FMCPServerConfig& ServerCon
 		return;
 	}
 
+	const float Delay = NextRetryDelay(ServerConfig.RetryIntervalSeconds, State.ConsecutiveFailures);
+	UE_LOGF(LogMCPClientToolset, Verbose,
+		"MCPClientToolset: '%ls' retry #%d in %.1fs",
+		*ServerConfig.Name, State.ConsecutiveFailures, Delay);
+
 	TWeakObjectPtr<UMCPClientToolsetSubsystem> WeakThis(this);
-	const float Interval = FMath::Max(0.5f, ServerConfig.RetryIntervalSeconds);
 
 	State.RetryTicker = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateLambda([WeakThis, ServerConfig](float) -> bool
 		{
 			if (UMCPClientToolsetSubsystem* StrongThis = WeakThis.Get())
 			{
+				// One-shot: clear our own handle first so the next failure can re-arm with a longer
+				// backoff (a still-valid handle would make ScheduleRetry early-out). TryConnectToolset
+				// resolves asynchronously and re-schedules on its own failure.
+				if (FConnectionState* S = StrongThis->Connections.Find(ServerConfig.Name))
+				{
+					S->RetryTicker.Reset();
+				}
 				StrongThis->TryConnectToolset(ServerConfig);
 			}
-			// Recurring; the success path in TryConnectToolset removes us.
-			return true;
-		}), Interval);
+			return false; // do not recur; the backoff re-arms explicitly on the next failure
+		}), Delay);
 }
 
 void UMCPClientToolsetSubsystem::RegisterMCPServer(const FMCPServerConfig& Config)

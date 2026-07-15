@@ -812,6 +812,45 @@ FString FMCPClientToolset::BuildToolsetDescription(const FString& Description, c
 	return FString::Printf(TEXT("Tools provided by the '%s' MCP server."), *Name);
 }
 
+FString FMCPClientToolset::BuildAuthorizeUrl(
+	const FString& AuthEndpoint, const FString& ClientId, const FString& RedirectUri,
+	const FString& Scope, const FString& State, const FString& CodeChallenge)
+{
+	// UrlEncode every value: client_id and scope can hold reserved characters, and encoding the
+	// already-safe state (hex) and code_challenge (base64url) is a no-op, so encoding uniformly is safe.
+	return FString::Printf(
+		TEXT("%s?response_type=code&client_id=%s&redirect_uri=%s&scope=%s&state=%s&code_challenge=%s&code_challenge_method=S256"),
+		*AuthEndpoint,
+		*FPlatformHttp::UrlEncode(ClientId),
+		*FPlatformHttp::UrlEncode(RedirectUri),
+		*FPlatformHttp::UrlEncode(Scope),
+		*FPlatformHttp::UrlEncode(State),
+		*FPlatformHttp::UrlEncode(CodeChallenge));
+}
+
+bool FMCPClientToolset::IsClientRejectedByProbe(const FString& Body)
+{
+	// The gateway rejects an unknown/expired client_id at the authorize endpoint with an OAuth error
+	// object and no redirect - it cannot trust the redirect_uri of a client it does not know. A living
+	// client instead earns a 3xx to the IdP, which the HTTP layer follows to a login page carrying no
+	// such "error" field. Keying on that field's presence is the positive "dead" signal; its absence
+	// (or an unparseable body) is treated as alive so a flaky probe can't force a re-registration.
+	if (Body.IsEmpty())
+	{
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> Json;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
+	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
+	{
+		return false;
+	}
+
+	FString OAuthError;
+	return Json->TryGetStringField(TEXT("error"), OAuthError) && !OAuthError.IsEmpty();
+}
+
 FString FMCPClientToolset::GetAuthHeader() const
 {
 	return BuildAuthHeader(AccessToken, Config.ApiKey);
@@ -2530,6 +2569,7 @@ void FMCPClientToolset::OnOAuthClientRegistered(
 	}
 
 	Config.OAuthClientId = NewClientId;
+	bClientIdFromDynamicRegistration = true; // we own this client, so it may be re-registered if rejected
 	UE_LOGF(LogMCPClientToolset, Log,
 		"MCPClientToolset '%ls': dynamic client registration succeeded (client_id=%ls)",
 		*Config.Name, *Config.OAuthClientId);
@@ -2595,14 +2635,8 @@ void FMCPClientToolset::LaunchOAuthBrowser()
 
 	// 7. Build the authorization URL
 	const FString RedirectUri = FString::Printf(TEXT("http://localhost:%d/callback"), OAuthLocalPort);
-	const FString AuthUrl = FString::Printf(
-		TEXT("%s?response_type=code&client_id=%s&redirect_uri=%s&scope=%s&state=%s&code_challenge=%s&code_challenge_method=S256"),
-		*OAuthAuthEndpoint,
-		*FPlatformHttp::UrlEncode(Config.OAuthClientId),
-		*FPlatformHttp::UrlEncode(RedirectUri),
-		*FPlatformHttp::UrlEncode(Config.OAuthScope),
-		*OAuthCSRFState,
-		*CodeChallenge);
+	const FString AuthUrl = BuildAuthorizeUrl(
+		OAuthAuthEndpoint, Config.OAuthClientId, RedirectUri, Config.OAuthScope, OAuthCSRFState, CodeChallenge);
 
 	// 8. Open the browser
 	FPlatformProcess::LaunchURL(*AuthUrl, nullptr, nullptr);
@@ -2831,12 +2865,15 @@ void FMCPClientToolset::LoadTokensFromConfig()
 	const FString Section = GetOAuthConfigSection(Config.Name);
 	const TArray<uint8> Key = LoadOrCreateOAuthTokenKey();
 
-	// Load the dynamically-registered client ID if none was provided in the settings.
+	// Load the dynamically-registered client ID if none was provided in the settings. A client ID
+	// restored from cache is one we registered before, so flag it re-registerable: unlike a
+	// user-configured ID, we may discard and re-mint it when the gateway later rejects it.
 	if (Config.OAuthClientId.IsEmpty())
 	{
 		FString CachedClientId;
 		GConfig->GetString(*Section, TEXT("ClientId"), CachedClientId, GEditorPerProjectIni);
 		Config.OAuthClientId = CachedClientId;
+		bClientIdFromDynamicRegistration = !CachedClientId.IsEmpty();
 	}
 
 	// A stored blob that fails to decrypt may be plaintext residue from a pre-encryption
@@ -2921,8 +2958,8 @@ void FMCPClientToolset::BeginBrowserAuthFlow()
 		return;
 	}
 
-	// If no client ID was configured, attempt dynamic registration (RFC 7591); else go straight
-	// to the browser. A missing registration endpoint with no client ID is unrecoverable.
+	// If no client ID was configured, attempt dynamic registration (RFC 7591). A missing registration
+	// endpoint with no client ID is unrecoverable.
 	if (Config.OAuthClientId.IsEmpty())
 	{
 		if (!OAuthRegistrationEndpoint.IsEmpty())
@@ -2935,11 +2972,78 @@ void FMCPClientToolset::BeginBrowserAuthFlow()
 				TEXT("OAuth client ID not set and server '%s' does not advertise a registration endpoint"),
 				*Config.Name));
 		}
+		return;
+	}
+
+	// We hold a client ID. If we minted it via dynamic registration (so we may re-mint it) and the
+	// server still advertises a registration endpoint, validate it before opening the browser: a gateway
+	// that has forgotten/expired the registration would otherwise show the user an "unknown client_id"
+	// page and fire no callback, leaving us blind to the failure. A user-configured client ID is trusted
+	// as-is and never re-registered.
+	if (bClientIdFromDynamicRegistration && !OAuthRegistrationEndpoint.IsEmpty())
+	{
+		ValidateClientThenBrowser();
 	}
 	else
 	{
 		LaunchOAuthBrowser();
 	}
+}
+
+void FMCPClientToolset::ValidateClientThenBrowser()
+{
+	// Throwaway PKCE + state: the gateway checks client_id before it ever inspects these, so a
+	// placeholder challenge is enough to learn whether the client is still accepted. The real values are
+	// minted fresh in LaunchOAuthBrowser, so nothing here can leak into the actual authorization, and no
+	// code is ever exchanged from this probe.
+	const FString RedirectUri  = FString::Printf(TEXT("http://localhost:%d/callback"), OAuthLocalPort);
+	const FString ProbeState   = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(16).ToLower();
+	// A syntactically valid 43-char base64url code_challenge placeholder.
+	const FString ProbeChallenge = TEXT("0000000000000000000000000000000000000000000");
+	const FString ProbeUrl = BuildAuthorizeUrl(
+		OAuthAuthEndpoint, Config.OAuthClientId, RedirectUri, Config.OAuthScope, ProbeState, ProbeChallenge);
+
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': validating cached OAuth client before redirect", *Config.Name);
+
+	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(ProbeUrl);
+	Request->SetVerb(TEXT("GET"));
+
+	Request->OnProcessRequestComplete().BindLambda(
+		[WeakThis = AsWeak()](FHttpRequestPtr Req, FHttpResponsePtr Response, bool bSuccess)
+		{
+			if (TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin())
+			{
+				StrongThis->OnClientValidationComplete(Req, Response, bSuccess);
+			}
+		});
+	Request->ProcessRequest();
+}
+
+void FMCPClientToolset::OnClientValidationComplete(
+	FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
+{
+	const int32   ResponseCode = Response.IsValid() ? Response->GetResponseCode()      : 0;
+	const FString Body         = Response.IsValid() ? Response->GetContentAsString()   : FString();
+
+	if (bSuccess && IsClientRejectedByProbe(Body))
+	{
+		// The gateway has forgotten our dynamically-registered client. Discard it and re-register so the
+		// browser is handed a live client_id. RegisterOAuthClient launches the browser on success and
+		// fails the flow if registration itself fails.
+		UE_LOGF(LogMCPClientToolset, Log,
+			"MCPClientToolset '%ls': cached OAuth client rejected by gateway (HTTP %d) - re-registering",
+			*Config.Name, ResponseCode);
+		Config.OAuthClientId.Reset();
+		bClientIdFromDynamicRegistration = false; // RegisterOAuthClient re-sets it on success
+		RegisterOAuthClient();
+		return;
+	}
+
+	// Alive, or the probe was inconclusive (network error / unrecognized body): fail safe to the cached
+	// client and proceed. An undetected-dead client is no worse than the pre-validation behaviour.
+	LaunchOAuthBrowser();
 }
 
 void FMCPClientToolset::IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)> OnComplete)

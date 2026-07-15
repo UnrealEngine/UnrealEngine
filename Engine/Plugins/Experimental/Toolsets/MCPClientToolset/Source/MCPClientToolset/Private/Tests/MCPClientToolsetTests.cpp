@@ -410,6 +410,81 @@ void FMCPClientToolsetSpec::Define()
 	});
 
 	// -------------------------------------------------------------------------
+	// Authorize-URL construction - shared by the browser launch and the pre-redirect
+	// client-validation probe, so both send an identically-shaped request.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("BuildAuthorizeUrl"), [this]()
+	{
+		It(TEXT("assembles the PKCE authorization-code query with a fixed S256 method"), [this]()
+		{
+			const FString Url = FMCP::BuildAuthorizeUrl(
+				TEXT("https://gw.example/oauth/authorize"), TEXT("client-abc"),
+				TEXT("http://localhost:49152/callback"), TEXT("mcp:tools"),
+				TEXT("statehex"), TEXT("challenge123"));
+
+			TestTrue(TEXT("endpoint prefix"), Url.StartsWith(TEXT("https://gw.example/oauth/authorize?")));
+			TestTrue(TEXT("response_type"),   Url.Contains(TEXT("response_type=code")));
+			TestTrue(TEXT("client_id"),       Url.Contains(TEXT("client_id=client-abc")));
+			TestTrue(TEXT("state"),           Url.Contains(TEXT("state=statehex")));
+			TestTrue(TEXT("code_challenge"),  Url.Contains(TEXT("code_challenge=challenge123")));
+			TestTrue(TEXT("S256 method"),     Url.Contains(TEXT("code_challenge_method=S256")));
+		});
+
+		It(TEXT("URL-encodes the redirect URI and a multi-token scope"), [this]()
+		{
+			const FString Url = FMCP::BuildAuthorizeUrl(
+				TEXT("https://gw.example/oauth/authorize"), TEXT("id"),
+				TEXT("http://localhost:49152/callback"), TEXT("read:me offline_access"),
+				TEXT("s"), TEXT("c"));
+
+			// ':' and '/' in the redirect URI and the space in the scope must be percent-encoded.
+			TestTrue(TEXT("redirect encoded"),
+				Url.Contains(TEXT("redirect_uri=http%3A%2F%2Flocalhost%3A49152%2Fcallback")));
+			TestTrue(TEXT("scope space encoded"), Url.Contains(TEXT("scope=read%3Ame%20offline_access")));
+			TestFalse(TEXT("no raw space"),        Url.Contains(TEXT(" ")));
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Pre-redirect client probe verdict. A gateway that has forgotten a dynamically-
+	// registered client answers the authorize endpoint with an OAuth error object; a
+	// live client is redirected to the IdP login page (no "error" field). Fail-safe:
+	// only a recognized error body is "dead"; everything else is treated as alive.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("IsClientRejectedByProbe"), [this]()
+	{
+		It(TEXT("treats an OAuth error body as a rejected client"), [this]()
+		{
+			TestTrue(TEXT("unknown client_id"), FMCP::IsClientRejectedByProbe(
+				TEXT("{\"error\":\"invalid_request\",\"error_description\":\"unknown client_id\"}")));
+		});
+
+		It(TEXT("treats a login page (no error field) as alive"), [this]()
+		{
+			TestFalse(TEXT("html login page"),
+				FMCP::IsClientRejectedByProbe(TEXT("<html><body>Sign in</body></html>")));
+		});
+
+		It(TEXT("treats a JSON body without an error field as alive"), [this]()
+		{
+			TestFalse(TEXT("no error field"),
+				FMCP::IsClientRejectedByProbe(TEXT("{\"status\":\"ok\"}")));
+		});
+
+		It(TEXT("treats an empty error field as alive"), [this]()
+		{
+			TestFalse(TEXT("empty error"),
+				FMCP::IsClientRejectedByProbe(TEXT("{\"error\":\"\"}")));
+		});
+
+		It(TEXT("fails safe to alive on an empty or unparseable body"), [this]()
+		{
+			TestFalse(TEXT("empty body"), FMCP::IsClientRejectedByProbe(FString()));
+			TestFalse(TEXT("not json"),   FMCP::IsClientRejectedByProbe(TEXT("not json")));
+		});
+	});
+
+	// -------------------------------------------------------------------------
 	// SSE-endpoint URL resolution - splices Data into ServerUrl, preserving
 	// scheme + host + port and stripping any existing path component.
 	// -------------------------------------------------------------------------
@@ -782,6 +857,42 @@ void FMCPClientToolsetSubsystemSpec::Define()
 
 			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
 			TestEqual(TEXT("one registration for the duplicate name"), Actions.ToRegister.Num(), 1);
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Retry backoff. The first retry uses the configured interval; each subsequent
+	// consecutive failure doubles it, clamped to MaxRetryBackoffSeconds - so a failing
+	// browser OAuth flow settles to a slow reconnect cadence instead of respawning a tab
+	// on a tight timer.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("NextRetryDelay"), [this]()
+	{
+		It(TEXT("uses the configured interval for the first retry"), [this]()
+		{
+			TestEqual(TEXT("1 failure -> base"), FSub::NextRetryDelay(30.0f, 1), 30.0f);
+		});
+
+		It(TEXT("doubles on each subsequent consecutive failure"), [this]()
+		{
+			TestEqual(TEXT("2 failures -> 2x"), FSub::NextRetryDelay(30.0f, 2), 60.0f);
+			TestEqual(TEXT("3 failures -> 4x"), FSub::NextRetryDelay(30.0f, 3), 120.0f);
+		});
+
+		It(TEXT("clamps the growth to the backoff ceiling"), [this]()
+		{
+			TestEqual(TEXT("many failures -> cap"),
+				FSub::NextRetryDelay(30.0f, 20), FSub::MaxRetryBackoffSeconds);
+		});
+
+		It(TEXT("raises a zero/tiny configured interval to the floor"), [this]()
+		{
+			TestEqual(TEXT("0 -> floor"), FSub::NextRetryDelay(0.0f, 1), FSub::MinRetryDelaySeconds);
+		});
+
+		It(TEXT("treats a zero failure count as the first retry (no underflow)"), [this]()
+		{
+			TestEqual(TEXT("0 failures -> base"), FSub::NextRetryDelay(30.0f, 0), 30.0f);
 		});
 	});
 }

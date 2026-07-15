@@ -52,9 +52,20 @@ private:
 	 *  On failure, schedules a retry via ScheduleRetry() if RetryIntervalSeconds > 0. */
 	void TryConnectToolset(const FMCPServerConfig& ServerConfig);
 
-	/** Schedule a one-shot ticker that calls TryConnectToolset() after the configured
-	 *  retry interval. Cancelled if the subsystem is deinitialized first. */
+	/** Schedule a one-shot ticker that calls TryConnectToolset() after a backoff delay derived from the
+	 *  connection's consecutive-failure count. Cancelled if the subsystem is deinitialized first. */
 	void ScheduleRetry(const FMCPServerConfig& ServerConfig);
+
+	/** Lower bound on any retry delay (also the floor a zero/tiny configured interval is raised to). */
+	static constexpr float MinRetryDelaySeconds = 0.5f;
+	/** Ceiling the exponential backoff is clamped to, so a browser-based OAuth flow that keeps failing
+	 *  settles to one reconnect attempt every few minutes instead of respawning a tab on a tight timer. */
+	static constexpr float MaxRetryBackoffSeconds = 300.0f;
+
+	/** Backoff delay for the Nth consecutive failed attempt: the first retry uses BaseInterval (raised to
+	 *  MinRetryDelaySeconds), and each further consecutive failure doubles it, clamped to
+	 *  MaxRetryBackoffSeconds. Pure so the schedule is unit-testable. */
+	static float NextRetryDelay(float BaseInterval, int32 ConsecutiveFailures);
 
 	/** The minimal set of unregister-then-register actions RefreshFromSettings should drive. */
 	struct FRefreshActions
@@ -76,6 +87,8 @@ private:
 	{
 		FTSTicker::FDelegateHandle RetryTicker;
 		uint64 Generation = 0;
+		/** Consecutive failed connection attempts; drives the retry backoff and resets to 0 on connect. */
+		int32 ConsecutiveFailures = 0;
 		/** Config this entry was last attempted/registered with. The authoritative old side for
 		 *  refresh diffs; never re-read from settings, so a URL change stays visible. */
 		FMCPServerConfig Config;
