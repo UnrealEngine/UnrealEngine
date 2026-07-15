@@ -12,6 +12,9 @@ class FName;
 class FString;
 class FText;
 class UObject;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+namespace Verse { struct VCell; }
+#endif
 
 /**
  * Specifies the type of a value in a slot. Used by FContextFreeArchiveFormatter for introspection.

@@ -7,6 +7,7 @@
 #include "CoreTypes.h"
 #include "HAL/Platform.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 ////////////////////////////////////////////////////////////////////////////////
 FMalloc* MemoryTrace_CreateInternal(FMalloc*, int, const ANSICHAR* const*);
