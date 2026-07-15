@@ -146,7 +146,10 @@ public:
 		AActor* Actor = nullptr;
 
 		// How to Transform the level.
-		const FTransform& LevelTransform;
+		// Stored by value: callers routinely pass an inline temporary FTransform to the
+		// constructor, and a reference member would dangle as soon as that temporary is
+		// destroyed at the end of the declaration statement
+		FTransform LevelTransform;
 
 		// Whether to call SetRelativeTransform or update the Location and Rotation in place without any other updating
 		bool bSetRelativeTransformDirectly = false;
