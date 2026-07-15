@@ -576,11 +576,7 @@ bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPa
 			uLang::CUTF8String ClientPath;
 			if (EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::UseRelativeSourcePaths))
 			{
-				// SnippetPath should generally be relative to the package root, but FSolIdeDataSource has no
-				// package root and generally provides absolute paths.
-				ClientPath = uLang::FilePathUtils::IsPathRelative(SnippetPath)
-					? SnippetPath
-					: uLang::FilePathUtils::GetFileName(SnippetPath);
+				ClientPath = SnippetPath;
 			}
 			else
 			{

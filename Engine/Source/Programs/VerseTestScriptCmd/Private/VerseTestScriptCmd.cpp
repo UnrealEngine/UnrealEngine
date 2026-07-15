@@ -5579,7 +5579,9 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
     {
         TGuardValue<bool> StopAfterSemanticAnalysis(GState.bStopAfterSemanticAnalysis, true);
 
-        TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig());
+        FSolIdeConfig IdeConfig = GetDefaultIdeConfig();
+        IdeConfig.DataSourcePackageDir = uLang::FilePathUtils::GetDirectory(SourceFilePath);
+        TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(IdeConfig);
         SolarisIde->SetSourceProject((*GState.MaybeSourceProject)->MakeShallowCopy());
 
         uLang::TSRef<uLang::CSourceProject> AmalgamatedSourceProject =
@@ -5601,7 +5603,9 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
     // Create a new SolarisIde environment, add the source file to it, and build it.
     {
         // Create a new SolarisIde from the given source project
-        TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig());
+        FSolIdeConfig IdeConfig = GetDefaultIdeConfig();
+        IdeConfig.DataSourcePackageDir = uLang::FilePathUtils::GetDirectory(GState.CurrentSourceFilePath);
+        TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(IdeConfig);
         TSharedRef<ISolIdeSourceProject> NewSourceProject = (*GState.MaybeSourceProject)->MakeShallowCopy();
         SolarisIde->SetSourceProject(NewSourceProject);
         // Add source snippet and build all.

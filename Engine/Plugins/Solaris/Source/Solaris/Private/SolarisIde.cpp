@@ -16,6 +16,7 @@
 #include "SolarisCVars.h"
 #include "SolIdeSourceProject.h"
 #include "SolIdeDataSource.h"
+#include "uLang/SourceProject/SourceDataProject.h" // for CSourceDataPackage
 #include "SolarisRuntime.h"
 #include "HAL/FileManager.h"
 #include "Logging/LogMacros.h"
@@ -1671,6 +1672,22 @@ uint32 FSolarisIde::GetVerseUploadedAtFNVersion()
 
 void FSolarisIde::EnsureDataSourcePackageExists()
 {
+	// For testing: if DataSourcePackageDir was supplied, pre-create the package as an in-memory
+	// CSourceDataPackage rooted at DataSourcePackageDir before the FindOrAdd below.
+	// This effectively roots our data-source snippets at that path.
+	if (!Config.DataSourcePackageDir.IsEmpty())
+	{
+		const uLang::TSRef<uLang::CSourceProject>& SourceProject = BuildManager->GetSourceProject();
+		if (SourceProject->FindPackage(ISolIdeDataSource::DefaultDataSourceName, GetVersePath()) == nullptr)
+		{
+			uLang::CSourcePackage::SSettings Settings;
+			Settings._VersePath = GetVersePath();
+			SourceProject->_Packages.Add({
+				._Package = uLang::TSRef<uLang::CSourceDataPackage>::New(ISolIdeDataSource::DefaultDataSourceName, Config.DataSourcePackageDir, Settings)
+			});
+		}
+	}
+
 	// Create the package for data sources
 	const uLang::CSourceProject::SPackage& Package = BuildManager->FindOrAddSourcePackage(ISolIdeDataSource::DefaultDataSourceName, GetVersePath());
 	Package._Package->SetVerseScope(Config.VerseScope);

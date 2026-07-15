@@ -330,11 +330,15 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 				// Make the snippet path relative to the containing package and normalize, so it can be generated on one machine and used on another
 				uLang::CUTF8String NormalizedSnippetPath = uLang::FilePathUtils::NormalizePath(SnippetPath);
 				uLang::CUTF8String RelativeSnippetPath = uLang::FilePathUtils::ConvertFullPathToRelative(NormalizedSnippetPath, VstPackage._DirPath);
-				ULANG_ENSUREF(VstPackage._DirPath.IsEmpty() || RelativeSnippetPath.IsFilled(), "Snippet path `%s` is not a subpath of package directory `%s`.", *SnippetPath, *VstPackage._DirPath);
+				// Store the package-relative path so debug data is portable across machines. Synthetic
+				// in-memory snippets (e.g. `snippet{}`-macro `SnippetNNNN`) have no file under the dir and
+				// stay as their already-relative path. A dir-rooted package should never store an absolute path.
+				const uLang::CUTF8String& StoredSnippetPath = RelativeSnippetPath.IsFilled() ? RelativeSnippetPath : NormalizedSnippetPath;
+				ULANG_ENSUREF(VstPackage._DirPath.IsEmpty() || uLang::FilePathUtils::IsPathRelative(StoredSnippetPath), "Snippet path `%s` is not a subpath of package directory `%s`.", *SnippetPath, *VstPackage._DirPath);
 				FName VersePackageName(*Package._Name);
 				TSharedPtr<FSolarisDebugDatabase> DebugDatabase = TargetRuntime->GetOrCreateDebugDatabase();
 				FSolarisDebugDatabase::EPackageId PackageId = DebugDatabase->FindOrAddPackage(VersePackageName);
-				FSolarisDebugDatabase::ESnippetId SnippetId = DebugDatabase->FindOrAddSnippet(PackageId, RelativeSnippetPath.IsFilled() ? RelativeSnippetPath : NormalizedSnippetPath);
+				FSolarisDebugDatabase::ESnippetId SnippetId = DebugDatabase->FindOrAddSnippet(PackageId, StoredSnippetPath);
 				FSolarisDebugDatabase::EFunctionId FunctionId = DebugDatabase->FindOrAddFunction(PackageId, UEFunction);
 				if (FunctionId != FSolarisDebugDatabase::EFunctionId::Unspecified)
 				{

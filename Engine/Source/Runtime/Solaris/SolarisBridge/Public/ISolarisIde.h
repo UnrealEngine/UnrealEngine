@@ -53,6 +53,7 @@ struct FSolIdeConfig
 {
 	ESolIdeFlags Flags = ESolIdeFlags::None;
 	uLang::CUTF8StringView VersePath = "/localhost";
+    uLang::CUTF8String DataSourcePackageDir;  // for testing
 	uLang::EVerseScope VerseScope = uLang::EVerseScope::PublicUser;
 	uLang::TOptional<uint32_t> VerseVersion;
     bool bAllowExperimental = false;

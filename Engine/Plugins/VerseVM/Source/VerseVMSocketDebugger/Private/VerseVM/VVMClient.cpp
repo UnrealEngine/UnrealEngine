@@ -43,9 +43,32 @@ TOptional<uint32> FindBreakpoint(const TArray<FBreakpoint>* Breakpoints, const F
 	return FindBreakpoint(*Breakpoints, Location);
 }
 
+bool SourcePathMatchesFrame(FUtf8StringView BreakpointPath, FUtf8StringView FramePath)
+{
+	// Client breakpoint paths are absolute; the compiled frame path is package-relative.
+	// Match when the frame path is a trailing path-component suffix of the key.
+	if (BreakpointPath.EndsWith(FramePath))
+	{
+		const int32 Prefix = BreakpointPath.Len() - FramePath.Len();
+		return Prefix == 0 || BreakpointPath[Prefix - 1] == UTF8TEXT('/');
+	}
+	return false;
+}
+
 TOptional<FHitBreakpoint> FindBreakpoint(const FBreakpoints& Breakpoints, const TWriteBarrier<VUniqueString>& SourcePath, const FLocation& Location)
 {
-	return FindBreakpoint(Breakpoints.Find(SourcePath), Location);
+	const FUtf8StringView FramePath = SourcePath->AsStringView();
+	for (const TPair<TWriteBarrier<VUniqueString>, FSourcePathBreakpoints>& Pair : Breakpoints)
+	{
+		if (TOptional<FHitBreakpoint> Hit = FindBreakpoint(Pair.Value, Location))
+		{
+			if (SourcePathMatchesFrame(Pair.Key->AsStringView(), FramePath))
+			{
+				return Hit;
+			}
+		}
+	}
+	return {};
 }
 
 static constexpr auto CellReferenceOffset = std::numeric_limits<int32>::max() / 2;
@@ -150,18 +173,20 @@ void FClient::AddLocation(FAllocationContext Context, VUniqueString& FilePath, c
 		FScopeLock Lock{&LocationsCriticalSection};
 		Locations.FindOrAdd(Key).Emplace(Location);
 	}
+	const FUtf8StringView FramePath = Key->AsStringView();
 	FScopeLock Lock{&BreakpointsCriticalSection};
-	FSourcePathBreakpoints* SourcePathBreakpoints = Breakpoints.Find(Key);
-	if (!SourcePathBreakpoints)
+	for (TPair<TWriteBarrier<VUniqueString>, FSourcePathBreakpoints>& Pair : Breakpoints)
 	{
-		return;
-	}
-	for (FBreakpoint& Breakpoint : *SourcePathBreakpoints)
-	{
-		if (!Breakpoint.Verified && Breakpoint.Location == Location)
+		if (SourcePathMatchesFrame(Pair.Key->AsStringView(), FramePath))
 		{
-			Breakpoint.Verified = true;
-			SendBreakpointChangedEvent(Breakpoint);
+			for (FBreakpoint& Breakpoint : Pair.Value)
+			{
+				if (!Breakpoint.Verified && Breakpoint.Location == Location)
+				{
+					Breakpoint.Verified = true;
+					SendBreakpointChangedEvent(Breakpoint);
+				}
+			}
 		}
 	}
 }
@@ -445,17 +470,21 @@ bool FClient::SetBreakpointsResponse(FRunningContext Context, const FJsonObject&
 
 void FClient::VerifyLocations(const TWriteBarrier<VUniqueString>& SourcePath, TArray<FBreakpoint>& SourcePathBreakpoints)
 {
+	// `Locations` is keyed by the compiled (package-relative) frame path, while the client set these
+	// breakpoints by absolute path -- reconcile with the same path-suffix match as breakpoint hits.
+	const FUtf8StringView ClientPath = SourcePath->AsStringView();
 	FScopeLock Lock{&LocationsCriticalSection};
-	const TSet<FLocation>* SourcePathLocations = Locations.Find(SourcePath);
-	if (!SourcePathLocations)
+	for (const TPair<TWriteBarrier<VUniqueString>, TSet<FLocation>>& Pair : Locations)
 	{
-		return;
-	}
-	for (FBreakpoint& Breakpoint : SourcePathBreakpoints)
-	{
-		if (SourcePathLocations->Contains(Breakpoint.Location))
+		if (SourcePathMatchesFrame(ClientPath, Pair.Key->AsStringView()))
 		{
-			Breakpoint.Verified = true;
+			for (FBreakpoint& Breakpoint : SourcePathBreakpoints)
+			{
+				if (Pair.Value.Contains(Breakpoint.Location))
+				{
+					Breakpoint.Verified = true;
+				}
+			}
 		}
 	}
 }
