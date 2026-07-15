@@ -53,13 +53,13 @@ void FToolsetRegistryPropertyAccessorsTest::Define()
 		It(TEXT("Should not return a non-matching object property value"), [this]()
 		{
 			FProperty* Property =
-				FToolsetRegistryPropertyValueAsObjectTestStruct::FindTestAssetManager(*this);
+				FToolsetRegistryPropertyValueAsObjectTestStruct::FindTestOtherObjectProperty(*this);
 			if (!Property) return;
 
 			FToolsetRegistryPropertyValueAsObjectTestStruct TestStruct;
 			auto MaybeObject =
 				PropertyValueAsObject<UToolsetRegistryPropertyAccessorsTestObject>(
-					Property, &TestStruct.TestAssetManager);
+					Property, &TestStruct.TestOtherObject);
 			TestFalse(TEXT("Does not match object"), MaybeObject.IsSet());
 		});
 

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
 
 #include "ToolsetRegistry/ToolsetDefinition.h"
 

@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "UObject/Object.h"
 
 #include "UToolsetRegistry.generated.h"
 
@@ -14,11 +14,15 @@
 
 // Blueprint-accessible wrapper to allow queries against the AI Toolset Registry.
 UCLASS(MinimalAPI)
-class UToolsetRegistry : public UBlueprintFunctionLibrary
+class UToolsetRegistry : public UObject
 {
 	GENERATED_BODY()
 
 public:
+	UE_API UToolsetRegistry(const FObjectInitializer& ObjectInitializer);
+
+	UE_API virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
+
 	// Whether the toolset registry is available. Returns false when the ToolsetRegistry
 	// module isn't loaded (e.g. very-early-boot or shutdown-late call sites).
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")

@@ -4,10 +4,10 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Guid.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/RaiseScriptError.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -68,7 +68,7 @@ namespace UE::ToolsetRegistry
 	{
 		if (!JsonValue.IsValid())
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
 				TEXT("null JSON value for property '%s'"), *Property->GetName()));
 			return true;
 		}
@@ -83,7 +83,7 @@ namespace UE::ToolsetRegistry
 			}
 		}
 
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is not a valid 8-4-4-4-12 hyphenated GUID for property '%s'"),
 			*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
 		// We return true to prevent FJsonObjectConverter from falling through to its permissive
