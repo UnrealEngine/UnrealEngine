@@ -211,7 +211,7 @@ UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_closed(void) AUTORTFM_NOEXCEPT
 // EarlyPass, pre/post InstrumentationPass). The call is stripped after the
 // final dump. Has no effect when AutoRTFM is disabled.
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API void autortfm_debug_dump_ir(void) AUTORTFM_NOEXCEPT;
+	[[clang::autortfm(autortfm_mode_internal)]] UE_AUTORTFM_API void autortfm_debug_dump_ir(void) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_debug_dump_ir(void) AUTORTFM_NOEXCEPT {}
 #endif
