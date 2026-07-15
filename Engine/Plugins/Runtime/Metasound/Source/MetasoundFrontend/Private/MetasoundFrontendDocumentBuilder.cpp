@@ -5720,48 +5720,68 @@ void FMetaSoundFrontendDocumentBuilder::ApplyNodeInstanceReplacementData(Metasou
 	// Set literal and reconnect input connections if possible
 	for (FMetasoundFrontendVertex& InputVertex : ReplacementNode->Interface.Inputs)
 	{
-		const FVertexNameAndType ConnectionKey(InputVertex.Name, InputVertex.TypeName);
-		if (FInputConnectionInfo* ConnectionInfo = InInstanceData.InputConnections.Find(ConnectionKey))
+		if (FInputConnectionInfo* ConnectionInfo = InInstanceData.InputConnections.Find(InputVertex.Name))
 		{
 			if (ConnectionInfo->bLiteralSet)
 			{
-				// Only apply literal if needs to be overwritten (an overwritten value exists, or it is not equal to class input default)
-				if (const FMetasoundFrontendVertexLiteral* CurrentLiteral = FindNodeInputDefault(InNodeID, InputVertex.VertexID, InPageID))
+				// Because connections are matched by name, a cached default literal may have been
+				// captured for a different data type than the (possibly retyped) replacement vertex.
+				// The literal is a concrete typed value, so only carry it forward when it is the new
+				// data type's preferred literal type. 
+				const bool bDataTypeChanged = ConnectionInfo->DataType != InputVertex.TypeName;
+				bool bShouldApplyLiteral = true;
+				if (bDataTypeChanged)
 				{
-					SetNodeInputDefault(InNodeID, InputVertex.VertexID, ConnectionInfo->DefaultValue, InPageID);
+					const Metasound::ELiteralType PreferredLiteralType = IDataTypeRegistry::Get().GetDesiredLiteralType(InputVertex.TypeName);
+					bShouldApplyLiteral = ConnectionInfo->DefaultValue.GetType() == GetMetasoundFrontendLiteralType(PreferredLiteralType);
 				}
-				else if (const TArray<FMetasoundFrontendClassInputDefault>* NodeClassDefaults = FindNodeClassInputDefaults(InNodeID, InputVertex.Name, InPageID))
+
+				if (bShouldApplyLiteral)
 				{
-					// Paged defaults not currently supported on external node inputs, so just use the default page one 
-					const FMetasoundFrontendClassInputDefault& NodeClassDefault = NodeClassDefaults->Last();
-					if (!NodeClassDefault.Literal.IsEqual(ConnectionInfo->DefaultValue))
+					// Only apply literal if needs to be overwritten (an overwritten value exists, or it is not equal to class input default)
+					if (const FMetasoundFrontendVertexLiteral* CurrentLiteral = FindNodeInputDefault(InNodeID, InputVertex.VertexID, InPageID))
 					{
 						SetNodeInputDefault(InNodeID, InputVertex.VertexID, ConnectionInfo->DefaultValue, InPageID);
+					}
+					else if (const TArray<FMetasoundFrontendClassInputDefault>* NodeClassDefaults = FindNodeClassInputDefaults(InNodeID, InputVertex.Name, InPageID))
+					{
+						// Paged defaults not currently supported on external node inputs, so just use the default page one
+						const FMetasoundFrontendClassInputDefault& NodeClassDefault = NodeClassDefaults->Last();
+						if (!NodeClassDefault.Literal.IsEqual(ConnectionInfo->DefaultValue))
+						{
+							SetNodeInputDefault(InNodeID, InputVertex.VertexID, ConnectionInfo->DefaultValue, InPageID);
+						}
 					}
 				}
 			}
 
+			bool bRemoveEntry = true;
 			if (ConnectionInfo->ConnectedOutput.IsSet())
 			{
 				FMetasoundFrontendEdge NewEdge
-				{ 
+				{
 					ConnectionInfo->ConnectedOutput.NodeID,
 					ConnectionInfo->ConnectedOutput.VertexID,
-					InNodeID, 
-					InputVertex.VertexID, 
+					InNodeID,
+					InputVertex.VertexID,
 				};
 
+				
 				const bool bIsValidEdge = IsValidEdge(NewEdge, InPageID) == Metasound::Frontend::EInvalidEdgeReason::None;
-				// It is possible the edge already exists if the edge is between 
-				// this and another node of the same dependency that just added it when it was replaced 
+				// It is possible the edge already exists if the edge is between
+				// this and another node of the same dependency that just added it when it was replaced
 				if (bIsValidEdge && !ContainsEdge(NewEdge, InPageID))
 				{
 					AddEdge(MoveTemp(NewEdge), InPageID);
 				}
 
-				// Remove connection to track missing connections between 
-				// node versions.
-				InInstanceData.InputConnections.Remove(ConnectionKey);
+				// Keep entry to report as disconnected if the edge could not be re-established.
+				bRemoveEntry = bIsValidEdge;
+			}
+
+			if (bRemoveEntry)
+			{
+				InInstanceData.InputConnections.Remove(InputVertex.Name);
 			}
 		}
 	}
@@ -5782,38 +5802,38 @@ void FMetaSoundFrontendDocumentBuilder::ApplyNodeInstanceReplacementData(Metasou
 	// Reconnect output connections if possible
 	for (FMetasoundFrontendVertex& OutputVertex : ReplacementNode->Interface.Outputs)
 	{
-		const FVertexNameAndType ConnectionKey(OutputVertex.Name, OutputVertex.TypeName);
-		if (FOutputConnectionInfo* ConnectionInfo = InInstanceData.OutputConnections.Find(ConnectionKey))
+		if (FOutputConnectionInfo* ConnectionInfo = InInstanceData.OutputConnections.Find(OutputVertex.Name))
 		{
-			bool bConnectionSuccess = false;
+			bool bAllReconnected = true;
 			for (const FMetasoundFrontendVertexHandle& ConnectedInputHandle : ConnectionInfo->ConnectedInputs)
 			{
 				if (ConnectedInputHandle.IsSet())
 				{
 					FMetasoundFrontendEdge NewEdge
-					{ 
+					{
 						InNodeID,
 						OutputVertex.VertexID,
 						ConnectedInputHandle.NodeID,
 						ConnectedInputHandle.VertexID
 					};
 
+					
 					const bool bIsValidEdge = IsValidEdge(NewEdge, InPageID) == Metasound::Frontend::EInvalidEdgeReason::None;
-					// It is possible the edge already exists if the edge is between 
-					// this and another node of the same dependency that just added it when it was replaced 
+					// It is possible the edge already exists if the edge is between
+					// this and another node of the same dependency that just added it when it was replaced
 					if (bIsValidEdge && !ContainsEdge(NewEdge, InPageID))
 					{
 						AddEdge(MoveTemp(NewEdge), InPageID);
 					}
-					bConnectionSuccess = true;
+					bAllReconnected &= bIsValidEdge;
 				}
 			}
 
-			// Remove connection to track missing connections between 
-			// node versions.
-			if (bConnectionSuccess)
+			// Keep the entry so any downstream connection that could not be
+			// re-established is reported as disconnected.
+			if (bAllReconnected)
 			{
-				InInstanceData.OutputConnections.Remove(ConnectionKey);
+				InInstanceData.OutputConnections.Remove(OutputVertex.Name);
 			}
 		}
 	}
@@ -5867,12 +5887,11 @@ Metasound::Frontend::NodeReplacement::FNodeInstanceReplacementData FMetaSoundFro
 			bLiteralSet = true;
 		}
 
-		const FVertexNameAndType ConnectionKey(InputVertex.Name, InputVertex.TypeName);
 		const FMetasoundFrontendNode* ConnectedOutputNode = nullptr;
 		const FMetasoundFrontendVertex* ConnectedOutputVertex = FindNodeOutputConnectedToNodeInput(ReplacementNode->GetID(), InputVertex.VertexID, &ConnectedOutputNode, &PageID);
 		FMetasoundFrontendVertexHandle ConnectedOutputHandle = (ConnectedOutputNode && ConnectedOutputVertex) ?
 			FMetasoundFrontendVertexHandle{ ConnectedOutputNode->GetID(), ConnectedOutputVertex->VertexID } : FMetasoundFrontendVertexHandle();
-		ReplacementData.InputConnections.Add(ConnectionKey, FInputConnectionInfo
+		ReplacementData.InputConnections.Add(InputVertex.Name, FInputConnectionInfo
 		{
 			MoveTemp(ConnectedOutputHandle),
 			InputVertex.Name, 
@@ -5884,7 +5903,6 @@ Metasound::Frontend::NodeReplacement::FNodeInstanceReplacementData FMetaSoundFro
 
 	for (const FMetasoundFrontendVertex& OutputVertex : ReplacementNode->Interface.Outputs)
 	{
-		const FVertexNameAndType ConnectionKey(OutputVertex.Name, OutputVertex.TypeName);
 		TArray<const FMetasoundFrontendNode*> ConnectedInputNodes;
 		TArray<const FMetasoundFrontendVertex*> ConnectedInputVertices = FindNodeInputsConnectedToNodeOutput(ReplacementNode->GetID(), OutputVertex.VertexID, &ConnectedInputNodes, &PageID);
 		TArray<FMetasoundFrontendVertexHandle> ConnectedInputInfo;
@@ -5895,7 +5913,7 @@ Metasound::Frontend::NodeReplacement::FNodeInstanceReplacementData FMetaSoundFro
 			check(ConnectedInputVertices[i]);
 			ConnectedInputInfo.Add(FMetasoundFrontendVertexHandle{ ConnectedInputNodes[i]->GetID(), ConnectedInputVertices[i]->VertexID });
 		}
-		ReplacementData.OutputConnections.Add(ConnectionKey, FOutputConnectionInfo
+		ReplacementData.OutputConnections.Add(OutputVertex.Name, FOutputConnectionInfo
 		{
 			ConnectedInputInfo,
 			OutputVertex.Name, 
@@ -7399,17 +7417,52 @@ bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(con
 	// Update node interface
 	const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(Node);
 
-	auto DisconnectInput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeInput)
+	// Update notifies us per changed vertex; keep the connection when it is still valid (a
+	// poly-compatible retype) and drop it otherwise (incompatible retype, or the vertex was
+	// removed). Edge logic lives here, in the layer that owns edges; Update only reports what changed.
+	auto OnInputRemoved = [this, &InNodeID, &PageID](const FMetasoundFrontendVertex& InNodeInput)
 	{
-		RemoveEdgeToNodeInput(InNodeID, InNodeInput.VertexID, InPageID);
+		RemoveEdgeToNodeInput(InNodeID, InNodeInput.VertexID, &PageID);
 	};
 
-	auto DisconnectOutput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeOutput)
+	auto OnOutputRemoved = [this, &InNodeID, &PageID](const FMetasoundFrontendVertex& InNodeOutput)
 	{
-		RemoveEdgesFromNodeOutput(InNodeID, InNodeOutput.VertexID, InPageID);
+		RemoveEdgesFromNodeOutput(InNodeID, InNodeOutput.VertexID, &PageID);
 	};
 
-	const bool bInterfaceUpdated = Node.Interface.Update(ClassInterface, DisconnectInput, DisconnectOutput);
+	auto OnInputTypeChanged = [this, &InNodeID, &PageID](const FMetasoundFrontendVertex& InNodeInput)
+	{
+		// Drop the upstream edge only if it is no longer castable to the new input type.
+		const FMetasoundFrontendNode* ConnectedOutputNode = nullptr;
+		if (const FMetasoundFrontendVertex* ConnectedOutput = FindNodeOutputConnectedToNodeInput(InNodeID, InNodeInput.VertexID, &ConnectedOutputNode, &PageID))
+		{
+			const FMetasoundFrontendEdge Edge{ ConnectedOutputNode->GetID(), ConnectedOutput->VertexID, InNodeID, InNodeInput.VertexID };
+			if (IsValidEdge(Edge, &PageID) != EInvalidEdgeReason::None)
+			{
+				RemoveEdgeToNodeInput(InNodeID, InNodeInput.VertexID, &PageID);
+			}
+		}
+	};
+
+	auto OnOutputTypeChanged = [this, &InNodeID, &PageID](const FMetasoundFrontendVertex& InNodeOutput)
+	{
+		// Drop only the downstream edges that are no longer castable from the new output type.
+		TArray<const FMetasoundFrontendNode*> ConnectedInputNodes;
+		const TArray<const FMetasoundFrontendVertex*> ConnectedInputs = FindNodeInputsConnectedToNodeOutput(InNodeID, InNodeOutput.VertexID, &ConnectedInputNodes, &PageID);
+		for (int32 ConnectedIndex = 0; ConnectedIndex < ConnectedInputs.Num(); ++ConnectedIndex)
+		{
+			const FMetasoundFrontendEdge Edge{ InNodeID, InNodeOutput.VertexID, ConnectedInputNodes[ConnectedIndex]->GetID(), ConnectedInputs[ConnectedIndex]->VertexID };
+			if (IsValidEdge(Edge, &PageID) != EInvalidEdgeReason::None)
+			{
+				// An input has at most one incoming edge, so removing by the downstream input
+				// side unambiguously drops this specific edge.
+				RemoveEdgeToNodeInput(ConnectedInputNodes[ConnectedIndex]->GetID(), ConnectedInputs[ConnectedIndex]->VertexID, &PageID);
+			}
+		}
+	};
+
+	const bool bInterfaceUpdated = Node.Interface.Update(ClassInterface, OnInputRemoved, OnOutputRemoved, OnInputTypeChanged, OnOutputTypeChanged);
+
 	DocumentDelegates->FindGraphDelegatesChecked(PageID).NodeDelegates.OnNodeConfigurationUpdated.Broadcast(*NodeIndex);
 
 #if WITH_EDITORONLY_DATA

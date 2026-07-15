@@ -248,8 +248,8 @@ namespace Metasound
 
 				TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
 				TInstancedStruct<FMetasoundFrontendClassInterface> ClassInterfaceOverride;
-				TMap<FVertexNameAndType, FInputConnectionInfo> InputConnections;
-				TMap<FVertexNameAndType, FOutputConnectionInfo> OutputConnections;
+				TMap<FName, FInputConnectionInfo> InputConnections;
+				TMap<FName, FOutputConnectionInfo> OutputConnections;
 				FGuid NodeID;
 			};
 

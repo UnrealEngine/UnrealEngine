@@ -580,13 +580,29 @@ struct FMetasoundFrontendNodeInterface
 	// Create a node interface which satisfies an existing class interface.
 	UE_API FMetasoundFrontendNodeInterface(const FMetasoundFrontendClassInterface& InClassInterface);
 
+	// Per-vertex notification used by Update to report a vertex that was removed or retyped in place.
+	using FOnVertexChanged = TFunctionRef<void(const FMetasoundFrontendVertex&)>;
+
 	// Update the current node interface with the given class interface
 	// Return true if interface update resulted in interface changes
 	UE_INTERNAL
 	UE_API bool Update(const FMetasoundFrontendClassInterface& InClassInterface);
 
+	// Update the current node interface against the given class interface. A vertex matched by name
+	// whose data type changed is retyped in place (its VertexID is preserved); a vertex whose name is
+	// gone is removed.
+	//
+	// On*Removed fires before a vertex is removed;
+	// On*TypeChanged fires after a vertex is retyped in place.
+	//
+	// Returns true if the interface changed.
 	UE_INTERNAL
-	UE_API bool Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput);
+	UE_API bool Update(
+		const FMetasoundFrontendClassInterface& InClassInterface,
+		FOnVertexChanged OnInputRemoved,
+		FOnVertexChanged OnOutputRemoved,
+		FOnVertexChanged OnInputTypeChanged,
+		FOnVertexChanged OnOutputTypeChanged);
 
 	// Input vertices to node.
 	UPROPERTY()

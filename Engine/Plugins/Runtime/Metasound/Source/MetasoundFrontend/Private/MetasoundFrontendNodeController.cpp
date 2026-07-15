@@ -830,8 +830,7 @@ namespace Metasound
 					bLiteralSet = true;
 				}
 
-				const FVertexNameAndType ConnectionKey(InputHandle->GetName(), InputHandle->GetDataType());
-				Connections->Add(ConnectionKey, FInputConnectionInfo
+				Connections->Add(InputHandle->GetName(), FInputConnectionInfo
 				{
 					InputHandle->GetConnectedOutput(),
 					InputHandle->GetName(),
@@ -844,8 +843,7 @@ namespace Metasound
 
 			IterateOutputs([Connections = &ReplacementData.OutputConnections](FOutputHandle OutputHandle)
 			{
-				const FVertexNameAndType ConnectionKey(OutputHandle->GetName(), OutputHandle->GetDataType());
-				Connections->Add(ConnectionKey, FOutputConnectionInfo
+				Connections->Add(OutputHandle->GetName(), FOutputConnectionInfo
 				{
 					OutputHandle->GetConnectedInputs(),
 					OutputHandle->GetName(),
@@ -875,22 +873,29 @@ namespace Metasound
 
 			InReplacementNode.IterateInputs([&InputConnections = InInstanceData.InputConnections](FInputHandle InputHandle)
 			{
-				const FVertexNameAndType ConnectionKey(InputHandle->GetName(), InputHandle->GetDataType());
-				if (FInputConnectionInfo* ConnectionInfo = InputConnections.Find(ConnectionKey))
+				if (FInputConnectionInfo* ConnectionInfo = InputConnections.Find(InputHandle->GetName()))
 				{
 					if (ConnectionInfo->bLiteralSet)
 					{
-						InputHandle->SetLiteral(ConnectionInfo->DefaultValue);
+						// The cached default literal may have been captured for a different data type
+						// than the (possibly retyped) replacement vertex. Carry it forward only if it is
+						// the new data type's preferred literal type, not merely a supported/coercible one.
+						const bool bDataTypeChanged = ConnectionInfo->DataType != InputHandle->GetDataType();
+						const Metasound::ELiteralType PreferredLiteralType = IDataTypeRegistry::Get().GetDesiredLiteralType(InputHandle->GetDataType());
+						if (!bDataTypeChanged || ConnectionInfo->DefaultValue.GetType() == GetMetasoundFrontendLiteralType(PreferredLiteralType))
+						{
+							InputHandle->SetLiteral(ConnectionInfo->DefaultValue);
+						}
 					}
 
-					if (ConnectionInfo->ConnectedOutput->IsValid() && 
+					if (ConnectionInfo->ConnectedOutput->IsValid() &&
 						InputHandle->CanConnectTo(*ConnectionInfo->ConnectedOutput).Connectable == FConnectability::EConnectable::Yes)
 					{
 						ensure(InputHandle->Connect(*ConnectionInfo->ConnectedOutput));
-						
-						// Remove connection to track missing connections between 
+
+						// Remove connection to track missing connections between
 						// node versions.
-						InputConnections.Remove(ConnectionKey);
+						InputConnections.Remove(InputHandle->GetName());
 					}
 				}
 			});
@@ -910,24 +915,26 @@ namespace Metasound
 
 			InReplacementNode.IterateOutputs([&OutputConnections = InInstanceData.OutputConnections](FOutputHandle OutputHandle)
 			{
-				const FVertexNameAndType ConnectionKey(OutputHandle->GetName(), OutputHandle->GetDataType());
-				if (FOutputConnectionInfo* ConnectionInfo = OutputConnections.Find(ConnectionKey))
+				if (FOutputConnectionInfo* ConnectionInfo = OutputConnections.Find(OutputHandle->GetName()))
 				{
-					bool bConnectionSuccess = false;
+					bool bAllReconnected = true;
 					for (FInputHandle InputHandle : ConnectionInfo->ConnectedInputs)
 					{
-						if (InputHandle->IsValid() && 
-							InputHandle->CanConnectTo(*OutputHandle).Connectable == FConnectability::EConnectable::Yes)
+						if (InputHandle->IsValid())
 						{
-							ensure(InputHandle->Connect(*OutputHandle));
-							bConnectionSuccess = true;
+							const bool bCanConnect = InputHandle->CanConnectTo(*OutputHandle).Connectable == FConnectability::EConnectable::Yes;
+							if (bCanConnect)
+							{
+								ensure(InputHandle->Connect(*OutputHandle));
+							}
+							bAllReconnected &= bCanConnect;
 						}
 					}
-					// Remove connection to track missing connections between 
-					// node versions.
-					if (bConnectionSuccess)
+					// Keep the entry (so it is reported disconnected) if any connected input
+					// could not be re-established.
+					if (bAllReconnected)
 					{
-						OutputConnections.Remove(ConnectionKey);
+						OutputConnections.Remove(OutputHandle->GetName());
 					}
 				}
 			});
@@ -1006,17 +1013,40 @@ namespace Metasound
 				{
 					if (const FMetasoundFrontendClass* Class = ClassPtr.Get(); ensure(Class))
 					{
-						auto DisconnectInput = [this](const FMetasoundFrontendVertex& InNodeInput)
+						// Remove connection if pin removed
+						auto OnInputRemoved = [this](const FMetasoundFrontendVertex& InNodeInput)
 						{
 							this->GetInputWithVertexName(InNodeInput.Name)->Disconnect();
 						};
-
-						auto DisconnectOutput = [this](const FMetasoundFrontendVertex& InNodeInput)
+						// Remove connection if pin removed
+						auto OnOutputRemoved = [this](const FMetasoundFrontendVertex& InNodeOutput)
 						{
-							this->GetOutputWithVertexName(InNodeInput.Name)->Disconnect();
+							this->GetOutputWithVertexName(InNodeOutput.Name)->Disconnect();
+						};
+						// Check connection if pin type changed
+						auto OnInputTypeChanged = [this](const FMetasoundFrontendVertex& InNodeInput)
+						{
+							FInputHandle Input = this->GetInputWithVertexName(InNodeInput.Name);
+							if (FOutputHandle ConnectedOutput = Input->GetConnectedOutput(); ConnectedOutput->IsValid()
+								&& Input->CanConnectTo(*ConnectedOutput).Connectable != FConnectability::EConnectable::Yes)
+							{
+								Input->Disconnect();
+							}
+						};
+						// Check connection if pin type changed
+						auto OnOutputTypeChanged = [this](const FMetasoundFrontendVertex& InNodeOutput)
+						{
+							FOutputHandle Output = this->GetOutputWithVertexName(InNodeOutput.Name);
+							for (FInputHandle ConnectedInput : Output->GetConnectedInputs())
+							{
+								if (ConnectedInput->CanConnectTo(*Output).Connectable != FConnectability::EConnectable::Yes)
+								{
+									ConnectedInput->Disconnect();
+								}
+							}
 						};
 
-						Node->Interface.Update(Class->GetInterfaceForNode(*Node), DisconnectInput, DisconnectOutput);
+						Node->Interface.Update(Class->GetInterfaceForNode(*Node), OnInputRemoved, OnOutputRemoved, OnInputTypeChanged, OnOutputTypeChanged);
 					}
 				}
 			}

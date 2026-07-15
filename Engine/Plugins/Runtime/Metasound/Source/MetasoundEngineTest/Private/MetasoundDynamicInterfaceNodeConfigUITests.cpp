@@ -347,8 +347,6 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 	}
 }
 
-using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
-
 // =========================================================================
 // AutomationDriver UI Tests for FDynamicInterfaceNodeConfigurationCustomization
 //
@@ -367,11 +365,13 @@ using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
 
 TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicInterfaceNodeConfig.UI")
 {
-	FTestContext Context;
+	Metasound::Test::DynamicInterfaceNodeConfigUITests::FTestContext Context;
 	TSharedPtr<IAutomationDriver, ESPMode::ThreadSafe> Driver;
 
 	BEFORE_EACH()
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		// Register the UI test node on-demand so it is not visible to the
 		// automated bind/reset/validoutputs tests (which cannot handle
 		// unresolved variant types).
@@ -386,6 +386,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 
 	AFTER_EACH()
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		Driver.Reset();
 		if (IAutomationDriverModule::Get().IsEnabled())
 		{
@@ -402,6 +404,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(TestNode_EditorOpens_Successfully)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context and open editor"), [this]()
 			{
@@ -424,6 +428,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(TestNode_Selected_SubInterfaceSpinboxAppears)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{
@@ -458,6 +464,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(TestNode_Selected_VariantComboBoxAppears)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{
@@ -492,6 +500,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(DetailsPanel_ShowsBothSubInterfaceAndVariantRows)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{
@@ -530,6 +540,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(SubInterfaceSpinbox_ShowsDefaultValue)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{
@@ -565,6 +577,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(ConfigurationData_HasCorrectDefaults)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create builder context"), [this]()
 			{
@@ -593,6 +607,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(SetSubInterfaceCount_UpdatesNodeInterface)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create builder context"), [this]()
 			{
@@ -626,6 +642,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(ClassInterface_HasExpectedDescriptions)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Look up test node's FClassInterface from registry"), [this]()
 			{
@@ -660,6 +678,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(EditorGraphNode_PinCount_MatchesConfiguration)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{
@@ -701,6 +721,8 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	// -------------------------------------------------------------------
 	TEST_METHOD(SpinboxInteraction_UpdatesSubInterfaceCount)
 	{
+		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{

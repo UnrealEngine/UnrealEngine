@@ -34,10 +34,10 @@ namespace Metasound::Frontend
 			FName DataType;
 		};
         
-		// Map of input name/type to input info
-		using FInputConnections = TMap<FVertexNameAndType, FInputConnectionInfo>;
-		// Map of output name/type to connected inputs
-		using FOutputConnections = TMap<FVertexNameAndType, FOutputConnectionInfo>;
+		// Map of input vertex name to input info. 
+		using FInputConnections = TMap<FName, FInputConnectionInfo>;
+		// Map of output vertex name to connected inputs. 
+		using FOutputConnections = TMap<FName, FOutputConnectionInfo>;
 		
 		struct UE_EXPERIMENTAL(5.8, "Node update transforms are experimental") FNodeInstanceReplacementData
 		{

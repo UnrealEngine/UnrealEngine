@@ -535,31 +535,40 @@ bool FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterf
 {
 	auto NoOp = [](const FMetasoundFrontendVertex&)->void {};
 
-	return Update(InClassInterface, NoOp, NoOp);
+	return Update(InClassInterface, NoOp, NoOp, NoOp, NoOp);
 }
 
-bool FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput)
+bool FMetasoundFrontendNodeInterface::Update(
+	const FMetasoundFrontendClassInterface& InClassInterface,
+	FOnVertexChanged OnInputRemoved,
+	FOnVertexChanged OnOutputRemoved,
+	FOnVertexChanged OnInputTypeChanged,
+	FOnVertexChanged OnOutputTypeChanged)
 {
 	bool bInterfaceUpdated = false;
-	TArray<FMetasoundFrontendVertex> UnmatchedVertices;
 
 	struct FFindMatchingVertex
 	{
 		const FMetasoundFrontendClassVertex& ClassVertex;
-		bool operator()(const FMetasoundFrontendVertex& InNodeVertex)
+		bool operator()(const FMetasoundFrontendVertex& InNodeVertex) const
 		{
-			return (ClassVertex.Name == InNodeVertex.Name) && (ClassVertex.TypeName == InNodeVertex.TypeName);
+			return ClassVertex.Name == InNodeVertex.Name;
 		}
 	};
 
-	// Update node inputs
-	Algo::Transform(Inputs, UnmatchedVertices, [](const FMetasoundFrontendVertex& Vertex) { return Vertex; });
+	// Update node inputs: match by name, retype in place (preserving VertexID), add new ones.
 	for (const FMetasoundFrontendClassInput& ClassInput : InClassInterface.Inputs)
 	{
-		if (const int32 Index = UnmatchedVertices.IndexOfByPredicate(FFindMatchingVertex{ClassInput}); Index != INDEX_NONE)
+		if (const int32 Index = Inputs.IndexOfByPredicate(FFindMatchingVertex{ClassInput}); Index != INDEX_NONE)
 		{
-			// Update the node vertex with anything new from the class vertex
-			UnmatchedVertices.RemoveAt(Index, 1, EAllowShrinking::No);
+			if (Inputs[Index].TypeName != ClassInput.TypeName)
+			{
+				// Retype in place (VertexID preserved) and notify the caller so it can keep or
+				// drop the connection based on whether the new type is still castable.
+				Inputs[Index].TypeName = ClassInput.TypeName;
+				OnInputTypeChanged(Inputs[Index]);
+				bInterfaceUpdated |= true;
+			}
 		}
 		else
 		{
@@ -569,49 +578,56 @@ bool FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterf
 		}
 	}
 
-	// Remove any inputs that did not exist in the class interface
-	for (const FMetasoundFrontendVertex& UnmatchedInput : UnmatchedVertices)
+	// Remove any node inputs whose name no longer exists in the class interface
+	for (int32 Index = Inputs.Num() - 1; Index >= 0; --Index)
 	{
-		// Allow outside systems to react before removing the unmatched node inputs
-		OnPreRemoveInput(UnmatchedInput);
-		if (const int32 Index = Inputs.IndexOfByPredicate([UnmatchedInput](const FMetasoundFrontendVertex& i) { return i.Name == UnmatchedInput.Name && i.TypeName == UnmatchedInput.TypeName; } ); Index != INDEX_NONE)
+		const FName NodeInputName = Inputs[Index].Name;
+		const bool bNameInClass = InClassInterface.Inputs.ContainsByPredicate(
+			[&NodeInputName](const FMetasoundFrontendClassInput& ClassInput) { return ClassInput.Name == NodeInputName; });
+		if (!bNameInClass)
 		{
-			// Update the node vertex with anything new from the class vertex
+			// Allow outside systems to react (disconnect) before removing the unmatched node input.
+			OnInputRemoved(Inputs[Index]);
 			Inputs.RemoveAt(Index, 1, EAllowShrinking::No);
-		}	
-		bInterfaceUpdated |= true;
+			bInterfaceUpdated |= true;
+		}
 	}
 
-	// Update node outputs
-	UnmatchedVertices.Reset();
-	Algo::Transform(Outputs, UnmatchedVertices, [](const FMetasoundFrontendVertex& Vertex) { return Vertex; });
+	// Update node outputs: match by name, retype in place (preserving VertexID), add new ones.
 	for (const FMetasoundFrontendClassOutput& ClassOutput : InClassInterface.Outputs)
 	{
-		if (const int32 Index = UnmatchedVertices.IndexOfByPredicate(FFindMatchingVertex{ClassOutput}); Index != INDEX_NONE)
+		if (const int32 Index = Outputs.IndexOfByPredicate(FFindMatchingVertex{ClassOutput}); Index != INDEX_NONE)
 		{
-			// Update the node vertex with anything new from the class vertex
-			UnmatchedVertices.RemoveAt(Index, 1, EAllowShrinking::No);
+			if (Outputs[Index].TypeName != ClassOutput.TypeName)
+			{
+				// Retype in place (VertexID preserved) and notify the caller so it can keep or
+				// drop the connection based on whether the new type is still castable.
+				Outputs[Index].TypeName = ClassOutput.TypeName;
+				OnOutputTypeChanged(Outputs[Index]);
+				bInterfaceUpdated |= true;
+			}
 		}
 		else
 		{
-			// Add class input to node inputs
+			// Add class output to node outputs
 			Outputs.Add(ClassOutput);
 			bInterfaceUpdated |= true;
 		}
 	}
 
-	// Remove any outputs that did not exist in the class interface
-	for (const FMetasoundFrontendVertex& UnmatchedOutput : UnmatchedVertices)
+	// Remove any node outputs whose name no longer exists in the class interface
+	for (int32 Index = Outputs.Num() - 1; Index >= 0; --Index)
 	{
-		// Allow outside systems to react before removing the unmatched node outputs
-		OnPreRemoveOutput(UnmatchedOutput);
-
-		if (const int32 Index = Outputs.IndexOfByPredicate([&UnmatchedOutput](const FMetasoundFrontendVertex& i) { return i.Name == UnmatchedOutput.Name && i.TypeName == UnmatchedOutput.TypeName; } ); Index != INDEX_NONE)
+		const FName NodeOutputName = Outputs[Index].Name;
+		const bool bNameInClass = InClassInterface.Outputs.ContainsByPredicate(
+			[&NodeOutputName](const FMetasoundFrontendClassOutput& ClassOutput) { return ClassOutput.Name == NodeOutputName; });
+		if (!bNameInClass)
 		{
-			// Update the node vertex with anything new from the class vertex
+			// Allow outside systems to react (disconnect) before removing the unmatched node output.
+			OnOutputRemoved(Outputs[Index]);
 			Outputs.RemoveAt(Index, 1, EAllowShrinking::No);
-		}	
-		bInterfaceUpdated |= true;
+			bInterfaceUpdated |= true;
+		}
 	}
 
 	// If the interface was updated, make sure the node's interface is sorted

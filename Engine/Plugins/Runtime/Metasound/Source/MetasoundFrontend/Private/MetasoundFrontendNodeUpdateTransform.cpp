@@ -109,8 +109,7 @@ namespace Metasound::Frontend
 				{
 					// Paged defaults not currently supported on external node inputs, so just use the default page one 
 					const FMetasoundFrontendClassInputDefault& NodeClassDefault = NodeClassDefaults->Last();
-					const FVertexNameAndType InputKey = { NodeInput->Name, NodeInput->TypeName };
-					FInputConnectionInfo* InputData = NodeUpdateTransformData.NodeReplacementData.InputConnections.Find(InputKey);
+					FInputConnectionInfo* InputData = NodeUpdateTransformData.NodeReplacementData.InputConnections.Find(NodeInput->Name);
 					check(InputData);
 					InputData->DefaultValue = NodeClassDefault.Literal;
 					InputData->bLiteralSet = true;
