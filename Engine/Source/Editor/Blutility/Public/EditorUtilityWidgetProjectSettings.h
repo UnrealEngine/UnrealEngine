@@ -44,10 +44,6 @@ public:
 	UE_API FNamePermissionList& GetAllowedEditorUtilityAssetActions();
 	UE_API const FNamePermissionList& GetAllowedEditorUtilityAssetActions() const;
 
-	/** Set true to search generated classes for scripted actions. */
-	UPROPERTY(EditAnywhere, config, Category = Designer)
-	bool bSearchGeneratedClassesForScriptedActions = false;
-
 protected:
 
 	/** EditorUtility actor actions to always consider during context menu creation */
