@@ -2,6 +2,8 @@
 #include "ColorUtil.h"
 #include "TextureGraphEngine/Helper/MathUtils.h"
 
+#include <cmath>
+
 const FLinearColor ColorUtil::DefaultColor(TextureType Type)
 {
 	switch (Type)

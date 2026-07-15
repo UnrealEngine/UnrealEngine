@@ -78,3 +78,14 @@
 #if (defined(GTE_USE_MAT_VEC) && defined(GTE_USE_VEC_MAT)) || (!defined(GTE_USE_MAT_VEC) && !defined(GTE_USE_VEC_MAT))
 #error Exactly one multiplication convention must be specified.
 #endif
+
+// Standard-library headers used pervasively across GTEngine (std::fill/copy, std::sqrt,
+// memcpy, numeric_limits, sized ints). These were previously satisfied transitively via
+// the shared PCH; include them here - the umbrella header every GTEngine translation unit
+// pulls in - so the tree stays self-contained under -NoPCH builds.
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
