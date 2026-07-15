@@ -56,6 +56,14 @@ static const FAutoConsoleVariableRef CVarInputEnableGamepadPlatformCursor
 	TEXT("Should the cursor be allowed to be used during gamepad input")
 );
 
+static bool bZeroCursorDeltaOnTeleport = true;
+static const FAutoConsoleVariableRef CVarZeroCursorDeltaOnTeleport
+(
+	TEXT("CommonInput.ZeroCursorDeltaOnTeleport"),
+	bZeroCursorDeltaOnTeleport,
+	TEXT("When a programmatic cursor move originates from off the viewport (e.g. the faux cursor's off-screen park position after switching to gamepad), emit the pointer event with a zero delta instead of a delta spanning the teleport.")
+);
+
 #if !UE_BUILD_SHIPPING
 namespace UE::CommonInput::Private
 {
@@ -598,11 +606,18 @@ void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUse
 
 		FSlateApplication& SlateApp = FSlateApplication::Get();
 
+		// A cursor arriving from off the viewport was teleported rather than moved - most notably from
+		// FFauxSlateCursor's far off-screen park position (int32 min) when the input method changes to gamepad
+		// and the cursor is synced to the focused widget. Fabricating a movement delta across that jump feeds
+		// the captured game viewport a mouse move of ~2^31 px, which saturates its int32 delta accumulator and
+		// reaches player input as a huge MouseX/MouseY spike. Teleports report a zero delta instead.
+		const bool bTeleported = bZeroCursorDeltaOnTeleport && FVector2D::DistSquared(ClampPositionToViewport(OldPosition), OldPosition) >= 1.0;
+
 		//create a new mouse event
 		FPointerEvent MouseEvent(
 			FSlateApplicationBase::CursorPointerIndex,
 			UpdatedPosition,
-			OldPosition,
+			bTeleported ? UpdatedPosition : OldPosition,
 			SlateApp.GetPressedMouseButtons(),
 			EKeys::Invalid,
 			0,
