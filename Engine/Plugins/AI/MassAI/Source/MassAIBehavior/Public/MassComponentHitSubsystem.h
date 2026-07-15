@@ -5,6 +5,7 @@
 #include "MassEntityTypes.h"
 #include "MassComponentHitTypes.h"
 #include "MassSubsystemBase.h"
+#include "MassSystem.h"
 #include "MassComponentHitSubsystem.generated.h"
 
 #define UE_API MASSAIBEHAVIOR_API
@@ -53,14 +54,12 @@ protected:
 	TMap<FMassEntityHandle, TObjectPtr<UActorComponent>> EntityToComponentMap;
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassComponentHitSubsystem>
+USTRUCT()
+struct FMassSystem_MassComponentHitSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false,
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassComponentHitSubsystem, FMassSystem_MassComponentHitSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 #undef UE_API

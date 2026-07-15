@@ -15,6 +15,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationSubsystem)
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassReplicationSubsystem, FMassSystem_MassReplicationSubsystem);
+
 
 uint32 UMassReplicationSubsystem::CurrentNetMassCounter = 0;
 

@@ -14,6 +14,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdSubsystem)
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassCrowdSubsystem, FMassSystem_MassCrowdSubsystem);
+
 #if WITH_MASSGAMEPLAY_DEBUG
 namespace UE::MassCrowdDebug
 {

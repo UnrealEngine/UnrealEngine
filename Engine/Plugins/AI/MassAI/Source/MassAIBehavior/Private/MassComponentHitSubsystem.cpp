@@ -13,6 +13,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassComponentHitSubsystem)
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassComponentHitSubsystem, FMassSystem_MassComponentHitSubsystem);
+
 namespace UE::MassComponentHit
 {
 

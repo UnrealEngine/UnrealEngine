@@ -25,86 +25,153 @@ class USubsystem;
  */
 struct FMassSubsystemRequirements
 {
+	FMassSubsystemRequirements() = default;
+	MASSENTITY_API FMassSubsystemRequirements(const FMassSubsystemRequirements& Other);
+	MASSENTITY_API FMassSubsystemRequirements(FMassSubsystemRequirements&& Other);
+	MASSENTITY_API FMassSubsystemRequirements& operator=(const FMassSubsystemRequirements& Other);
+	MASSENTITY_API FMassSubsystemRequirements& operator=(FMassSubsystemRequirements&& Other);
 
 	friend FMassDebugger;
 	friend FMassRequirementAccessDetector;
 
+	/** Add a system requirement using a FMassSystem-derived struct type (new canonical API). */
+	template<typename T>
+	FMassSubsystemRequirements& AddSystemRequirement(const EMassFragmentAccess AccessMode)
+	{
+		static_assert(TIsDerivedFrom<T, FMassSystem>::IsDerived, "T must derive from FMassSystem.");
+		check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
+
+		switch (AccessMode)
+		{
+		case EMassFragmentAccess::ReadOnly:
+			RequiredConstSystems.Add<T>();
+			bRequiresGameThreadExecution |= TMassSystemTraits<T>::GameThreadOnly;
+			break;
+		case EMassFragmentAccess::ReadWrite:
+			RequiredMutableSystems.Add<T>();
+			bRequiresGameThreadExecution |= TMassSystemTraits<T>::GameThreadOnly;
+			break;
+		default:
+			check(false);
+		}
+
+		return *this;
+	}
+
+	/** Add a system requirement using a USubsystem type (backward compat). Resolves via TMassExternalSubsystemTraits<T>::FSystem. */
 	template<typename T>
 	FMassSubsystemRequirements& AddSubsystemRequirement(const EMassFragmentAccess AccessMode)
 	{
-		check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
-
-		// Compilation errors here like: 'GameThreadOnly': is not a member of 'TMassExternalSubsystemTraits<USmartObjectSubsystem>
-		// indicate that there is a missing header that defines the subsystem's trait or that you need to define one for that subsystem type.
-		// @see "Mass/ExternalSubsystemTraits.h" for details
-
-		switch (AccessMode)
+		if constexpr (requires { typename TMassExternalSubsystemTraits<T>::FSystem; })
 		{
-		case EMassFragmentAccess::ReadOnly:
-			RequiredConstSubsystems.Add<T>();
-			bRequiresGameThreadExecution |= TMassExternalSubsystemTraits<T>::GameThreadOnly;
-			break;
-		case EMassFragmentAccess::ReadWrite:
-			RequiredMutableSubsystems.Add<T>();
-			bRequiresGameThreadExecution |= TMassExternalSubsystemTraits<T>::GameThreadOnly;
-			break;
-		default:
-			check(false);
+			return AddSystemRequirement<typename TMassExternalSubsystemTraits<T>::FSystem>(AccessMode);
 		}
-
-		return *this;
-	}
-
-	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly)
-	{
-		check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
-
-		switch (AccessMode)
+		else
 		{
-		case EMassFragmentAccess::ReadOnly:
-			RequiredConstSubsystems.Add(*SubsystemClass);
-			bRequiresGameThreadExecution |= bGameThreadOnly;
-			break;
-		case EMassFragmentAccess::ReadWrite:
-			RequiredMutableSubsystems.Add(*SubsystemClass);
-			bRequiresGameThreadExecution |= bGameThreadOnly;
-			break;
-		default:
-			check(false);
+			// T has no compile-time FMassSystem wrapper (legacy / licensee subsystem). Warn in game builds and
+			// defer: record the class now and resolve it to the subsystem's (generic) FMassSystem wrapper in
+			// ResolveDeferredSystemRequirements(), once an EntityManager (type manager) is available. Declaring
+			// UE_DECLARE_MASS_SUBSYSTEM_WRAPPER + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER for T avoids this slower path.
+			// This wrapper-less branch is a back-compat bridge scheduled for removal after UE 6.0; by then T is
+			// expected to always have a wrapper and only AddSystemRequirement<FSystem>() will remain.
+			NotifyLegacySubsystemRequirement<T>();
+			PendingSubsystemRequirements.Add(FPendingSubsystemRequirement{ T::StaticClass(), AccessMode });
+			return *this;
 		}
-
-		return *this;
 	}
 
-	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager)
-	{
-		return AddSubsystemRequirement(SubsystemClass, AccessMode, IsGameThreadOnlySubsystem(SubsystemClass, EntityManager));
-	}
+	/** Runtime non-template overload. Looks up the FMassSystem wrapper via the type manager. */
+	MASSENTITY_API FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager);
+
+	/** Resolves subsystem requirements deferred by the template AddSubsystemRequirement<T>() for subsystems
+	 *  that have no static FMassSystem wrapper, now that an EntityManager (and its type manager) is available.
+	 *  Called by the owning processor/query right after ConfigureQueries. Idempotent; clears the pending list.
+	 *  Part of the wrapper-less back-compat bridge; scheduled for removal after UE 6.0 along with the deferred
+	 *  AddSubsystemRequirement<T>() path it drains. */
+	MASSENTITY_API void ResolveDeferredSystemRequirements(const TSharedRef<FMassEntityManager>& EntityManager);
+
+	UE_DEPRECATED(5.8, "Use the overload taking FMassEntityManager, or call FMassEntityQuery::AddSubsystemRequirement.")
+	MASSENTITY_API FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly);
 
 	UE_DEPRECATED(5.6, "This flavor of FMassSubsystemRequirements::AddSubsystemRequirement is deprecated. Use one of the other flavors, or call FMassEntityQuery::AddSubsystemRequirement if applicable.")
 	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return AddSubsystemRequirement(SubsystemClass, AccessMode, /*bGameThreadOnly=*/true);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	MASSENTITY_API void Reset();
 
-	const FMassExternalSubsystemBitSet& GetRequiredConstSubsystems() const;
-	const FMassExternalSubsystemBitSet& GetRequiredMutableSubsystems() const;
+	const FMassSystemBitSet& GetRequiredConstSystems() const;
+	const FMassSystemBitSet& GetRequiredMutableSystems() const;
 	bool IsEmpty() const;
 
 	bool DoesRequireGameThreadExecution() const;
+
+	/** Forces the owning query/processor onto the game thread regardless of the registered subsystem traits.
+	 *  Use when a caller requires game-thread execution for a subsystem dependency beyond what that subsystem's
+	 *  own Mass traits declare (e.g. a TEDS dependency flagged game-thread-bound). */
+	void ForceGameThreadExecution()
+	{
+		bRequiresGameThreadExecution = true;
+	}
+
 	MASSENTITY_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
 	friend uint32 GetTypeHash(const FMassSubsystemRequirements& Instance);
 
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+	UE_DEPRECATED(5.8, "Use GetRequiredConstSystems() instead.")
+	const FMassSystemBitSet& GetRequiredConstSubsystems() const
+	{
+		return GetRequiredConstSystems();
+	}
+
+	UE_DEPRECATED(5.8, "Use GetRequiredMutableSystems() instead.")
+	const FMassSystemBitSet& GetRequiredMutableSubsystems() const
+	{
+		return GetRequiredMutableSystems();
+	}
+
 protected:
 	MASSENTITY_API static bool IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
 
-	FMassExternalSubsystemBitSet RequiredConstSubsystems;
-	FMassExternalSubsystemBitSet RequiredMutableSubsystems;
+	FMassSystemBitSet RequiredConstSystems;
+	FMassSystemBitSet RequiredMutableSystems;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Renamed to RequiredConstSystems.")
+	FMassSystemBitSet& RequiredConstSubsystems{RequiredConstSystems};
+	UE_DEPRECATED(5.8, "Renamed to RequiredMutableSystems.")
+	FMassSystemBitSet& RequiredMutableSubsystems{RequiredMutableSystems};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
+	struct FPendingSubsystemRequirement
+	{
+		TSubclassOf<USubsystem> SubsystemClass;
+		EMassFragmentAccess AccessMode = EMassFragmentAccess::ReadWrite;
+	};
+	/** Requirements for subsystems declared without a static FMassSystem wrapper, awaiting runtime resolution
+	 *  in ResolveDeferredSystemRequirements(). */
+	TArray<FPendingSubsystemRequirement> PendingSubsystemRequirements;
+
+	// Fires a deprecation warning in game/licensee builds (not the engine) when AddSubsystemRequirement<T>() is
+	// used with a subsystem that has no FMassSystem wrapper, mirroring the access-side NotifyLegacySubsystemTraits().
+	// Templated on the (otherwise unused) subsystem type so the deprecated call is type-dependent: it is diagnosed
+	// only when the wrapper-less branch is actually instantiated for a concrete T, not at parse time in every
+	// FORGAME translation unit that merely includes this header.
+	template<typename T>
+	UE_DEPRECATED_FORGAME(5.8, "TMassExternalSubsystemTraits<T> must define 'using FSystem = ...'. "
+		"Declare it with UE_DECLARE_MASS_SUBSYSTEM_WRAPPER() + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(). See MassSystem.h. "
+		"This wrapper-less path is scheduled for removal after UE 6.0.")
+	void NotifyLegacySubsystemRequirement()
+	{
+	}
+
 	bool bRequiresGameThreadExecution = false;
 };
 
@@ -913,19 +980,19 @@ private:
 //-----------------------------------------------------------------------------
 // INLINE
 //-----------------------------------------------------------------------------
-inline const FMassExternalSubsystemBitSet& FMassSubsystemRequirements::GetRequiredConstSubsystems() const
+inline const FMassSystemBitSet& FMassSubsystemRequirements::GetRequiredConstSystems() const
 {
-	return RequiredConstSubsystems;
+	return RequiredConstSystems;
 }
 
-inline const FMassExternalSubsystemBitSet& FMassSubsystemRequirements::GetRequiredMutableSubsystems() const
+inline const FMassSystemBitSet& FMassSubsystemRequirements::GetRequiredMutableSystems() const
 {
-	return RequiredMutableSubsystems;
+	return RequiredMutableSystems;
 }
 
 inline bool FMassSubsystemRequirements::IsEmpty() const
 {
-	return RequiredConstSubsystems.IsEmpty() && RequiredMutableSubsystems.IsEmpty();
+	return RequiredConstSystems.IsEmpty() && RequiredMutableSystems.IsEmpty() && PendingSubsystemRequirements.IsEmpty();
 }
 
 inline bool FMassSubsystemRequirements::DoesRequireGameThreadExecution() const
@@ -935,7 +1002,12 @@ inline bool FMassSubsystemRequirements::DoesRequireGameThreadExecution() const
 
 inline uint32 GetTypeHash(const FMassSubsystemRequirements& Instance)
 {
-	return HashCombine(GetTypeHash(Instance.RequiredConstSubsystems), GetTypeHash(Instance.RequiredMutableSubsystems));
+	// The hash covers only the resolved requirement bitsets, not PendingSubsystemRequirements. Hashing while
+	// deferred requirements are still pending would produce a value that doesn't reflect the full requirement set.
+	ensureMsgf(Instance.PendingSubsystemRequirements.IsEmpty()
+		, TEXT("Hashing FMassSubsystemRequirements with unresolved deferred subsystem requirements. "
+			"Call ResolveDeferredSystemRequirements() first so the requirement bitsets reflect the full set."));
+	return HashCombine(GetTypeHash(Instance.RequiredConstSystems), GetTypeHash(Instance.RequiredMutableSystems));
 }
 
 template<>

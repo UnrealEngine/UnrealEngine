@@ -5,6 +5,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsRepresentationSubsystem)
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UInstancedActorsRepresentationSubsystem, FMassSystem_InstancedActorsRepresentationSubsystem);
+
 
 void UInstancedActorsRepresentationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

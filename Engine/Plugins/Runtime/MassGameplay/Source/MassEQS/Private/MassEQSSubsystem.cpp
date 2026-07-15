@@ -17,6 +17,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEQSSubsystem)
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassEQSSubsystem, FMassSystem_MassEQSSubsystem);
+
 FMassEQSRequestHandle UMassEQSSubsystem::PushRequest(const FEnvQueryInstance& QueryInstance, const int32 RequestQueueIndex, TUniquePtr<FMassEQSRequestData>&& Request)
 {
 	// It's a "read" since the detector only cares about the RequestQueues array, not its elements

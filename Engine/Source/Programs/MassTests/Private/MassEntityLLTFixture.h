@@ -4,6 +4,7 @@
 
 #include "MassEntityManager.h"
 #include "MassEntityTypes.h"
+#include "MassTypeManager.h"
 #include "MassArchetypeTypes.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassEntityLLTTypes.h"
@@ -35,6 +36,14 @@ struct FMassLLTFixture
 #endif
 		EntityManager->Initialize(InitializationParams);
 		EntityManager->PostInitialize();
+
+		// Register test subsystem types with the type manager so FMassSystemBitSet tracking works
+		TSharedRef<FMassEntityManager> EntityManagerRef = EntityManager.ToSharedRef();
+		UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassLLTWorldSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassLLTWorldSubsystem>());
+		UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassLLTParallelSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassLLTParallelSubsystem>());
+		UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassLLTEngineSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassLLTEngineSubsystem>());
+		UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassLLTLocalPlayerSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassLLTLocalPlayerSubsystem>());
+		UE::Mass::Subsystems::RegisterSubsystemType(EntityManagerRef, UMassLLTGameInstanceSubsystem::StaticClass(), UE::Mass::FSystemTypeTraits::Make<UMassLLTGameInstanceSubsystem>());
 	}
 
 	~FMassLLTFixture()

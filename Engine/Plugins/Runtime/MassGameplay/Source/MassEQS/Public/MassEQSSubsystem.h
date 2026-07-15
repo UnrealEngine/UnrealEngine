@@ -7,6 +7,7 @@
 #include "MassEQSTypes.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassSystem.h"
 #include "MassEQSSubsystem.generated.h"
 
 /**
@@ -84,12 +85,10 @@ protected:
 	bool bIsInitialized = false;
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassEQSSubsystem> final
+USTRUCT()
+struct FMassSystem_MassEQSSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = true,
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassEQSSubsystem, FMassSystem_MassEQSSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/true);

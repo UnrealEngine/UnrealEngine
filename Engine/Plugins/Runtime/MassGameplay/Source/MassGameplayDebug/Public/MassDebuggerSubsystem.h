@@ -6,6 +6,7 @@
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "MassSystem.h"
 #include "MassDebuggerSubsystem.generated.h"
 
 #define UE_API MASSGAMEPLAYDEBUG_API
@@ -114,14 +115,12 @@ protected:
 	TObjectPtr<AMassDebugVisualizer> DebugVisualizer;
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassDebuggerSubsystem> final
+USTRUCT()
+struct FMassSystem_MassDebuggerSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false,
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassDebuggerSubsystem, FMassSystem_MassDebuggerSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 #undef UE_API

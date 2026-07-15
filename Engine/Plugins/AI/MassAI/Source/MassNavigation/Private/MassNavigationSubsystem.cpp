@@ -9,6 +9,9 @@
 //----------------------------------------------------------------------//
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavigationSubsystem)
+
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassNavigationSubsystem, FMassSystem_MassNavigationSubsystem);
 UMassNavigationSubsystem::UMassNavigationSubsystem()
 	: AvoidanceObstacleGrid(250.f) // 2.5m grid
 {
