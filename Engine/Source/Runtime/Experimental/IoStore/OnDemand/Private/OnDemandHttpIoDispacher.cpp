@@ -1679,6 +1679,7 @@ private:
 	virtual FIoStatus				CacheResponse(const FIoHttpResponse& Response) override;
 	virtual FIoStatus				EvictFromCache(const FIoHttpResponse& Response) override;
 
+	void							PerformInitialConnectionCheck();
 	void							UpdateThreadPriorityIfNeeded();
 
 	bool							TryCreateHttpClient();
@@ -1688,6 +1689,7 @@ private:
 	
 	bool							ProcessHttpRequests();
 	void							CancelRemainingHttpRequests();
+	void							WaitOnRemainingHttpRequests();
 	FHttpRequest*					DequeueHttpRequests();
 	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse);
 	void							CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, const FResponseBody& Data, uint32 StatusCode, bool bCached);
@@ -1899,29 +1901,7 @@ uint32 FHttpDispatcher::Run()
 {
 	check(HttpClient.IsValid());
 
-	if (GIaxHttpForceInitialConnectionCheck)
-	{
-		bool bFirstAttempt = false;
-		if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
-		{
-			UE_LOGF(LogHttpIoDispatcher, Error, "Failed to load certificates, reason '%ls'", *CertStatus.ToString());
-		}
-	
-		for (;;)
-		{
-			if (FHostGroupManager::Get().ResolveInitialConnection(GIasHttpTimeOutMs, bStopRequested))
-			{
-				break;
-			}
-
-			if (bStopRequested.load(std::memory_order_relaxed))
-			{
-				break;
-			}
-
-			WakeUp->Wait(GIasHttpHealthCheckWaitTime);
-		}
-	}
+	PerformInitialConnectionCheck();
 
 	for (;;)
 	{
@@ -1938,27 +1918,7 @@ uint32 FHttpDispatcher::Run()
 	}
 
 	CancelRemainingHttpRequests();
-
-	{
-		const float SleepTimeSeconds	= 0.5f;
-		const double WaitTimeoutSeconds	= GHttpIoDispatcherShutdownTimeoutSeconds;
-		const double StartTimeSeconds	= FPlatformTime::Seconds();
-		int32 Remaining					= InflightRequestCount.load(std::memory_order_seq_cst);
-
-		UE_CLOGF(Remaining > 0, LogHttpIoDispatcher, Log, "Waiting on %d request(s) before shutting down...", Remaining);
-
-		while (Remaining > 0)
-		{
-			if ((FPlatformTime::Seconds() - StartTimeSeconds) > WaitTimeoutSeconds)
-			{
-				UE_LOGF(LogHttpIoDispatcher, Warning, "Shutting down with %d inflight request(s) after waiting %.2lf second(s)", Remaining, WaitTimeoutSeconds);
-				break;
-			}
-
-			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
-			Remaining = InflightRequestCount.load(std::memory_order_seq_cst);
-		}
-	}
+	WaitOnRemainingHttpRequests();
 
 	return 0;
 }
@@ -2339,6 +2299,36 @@ FIoStatus FHttpDispatcher::CacheResponse(const FIoHttpResponse& Response)
 	return Cache->Put(Response.GetCacheKey(), Copy);
 }
 
+void FHttpDispatcher::PerformInitialConnectionCheck()
+{
+	if (!GIaxHttpForceInitialConnectionCheck)
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::Tick);
+	bool bFirstAttempt = false;
+	if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
+	{
+		UE_LOGF(LogHttpIoDispatcher, Error, "Failed to load certificates, reason '%ls'", *CertStatus.ToString());
+	}
+
+	for (;;)
+	{
+		if (FHostGroupManager::Get().ResolveInitialConnection(GIasHttpTimeOutMs, bStopRequested))
+		{
+			break;
+		}
+
+		if (bStopRequested.load(std::memory_order_relaxed))
+		{
+			break;
+		}
+
+		WakeUp->Wait(GIasHttpHealthCheckWaitTime);
+	}
+}
+
 void FHttpDispatcher::UpdateThreadPriorityIfNeeded()
 {
 	// TODO - We should wake up the thread when 'ias.onDemandBackendThreadPriority' is updated
@@ -2639,6 +2629,8 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 void FHttpDispatcher::CancelRemainingHttpRequests()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::CancelRemainingHttpRequests);
+
 	while (FHttpRequest* Requests = HttpQueue.Dequeue())
 	{
 		for (FHttpRequest* It = Requests; It != nullptr; It = It->Next)
@@ -2649,6 +2641,30 @@ void FHttpDispatcher::CancelRemainingHttpRequests()
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
 		FIoBuffer Buffer;
 		CompleteRequest(*Requests, Buffer, 0, false);
+	}
+}
+
+void FHttpDispatcher::WaitOnRemainingHttpRequests()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::WaitOnRemainingHttpRequests);
+
+	const float SleepTimeSeconds = 0.5f;
+	const double WaitTimeoutSeconds = GHttpIoDispatcherShutdownTimeoutSeconds;
+	const double StartTimeSeconds = FPlatformTime::Seconds();
+	int32 Remaining = InflightRequestCount.load(std::memory_order_seq_cst);
+
+	UE_CLOGF(Remaining > 0, LogHttpIoDispatcher, Log, "Waiting on %d request(s) before shutting down...", Remaining);
+
+	while (Remaining > 0)
+	{
+		if ((FPlatformTime::Seconds() - StartTimeSeconds) > WaitTimeoutSeconds)
+		{
+			UE_LOGF(LogHttpIoDispatcher, Warning, "Shutting down with %d inflight request(s) after waiting %.2lf second(s)", Remaining, WaitTimeoutSeconds);
+			break;
+		}
+
+		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+		Remaining = InflightRequestCount.load(std::memory_order_seq_cst);
 	}
 }
 
