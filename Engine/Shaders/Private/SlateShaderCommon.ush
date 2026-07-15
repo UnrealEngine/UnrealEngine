@@ -95,26 +95,28 @@ float4 GetRoundedBoxElementColorInternal(float2 size, float2 UV, float thickness
 	float right = lerp(cornerRadii.z, cornerRadii.w, quadrant.x);
 	float radius = lerp(right, left, quadrant.y);
 
+	// min thickness in screen space = 1. if below, blend to border
+	float width = fwidth(pos);
+	float blend = smoothstep(0.0, width, thickness);
+	thickness = lerp(max(thickness, width), thickness, float(thickness < 0.0));
+
+	// uncomment to snap thickness to screen pixels
+	//thickness = round(thickness / width) * width
+
 	// Compute the distances internal and external to the border outline
 	float dext = GetRoundedBoxDistance(pos, center, radius, 0.0);
 	float din  = GetRoundedBoxDistance(pos, center, max(radius - thickness, 0), thickness);
 
 	// Compute the border intensity and fill intensity with a smooth transition
-	float bi_spread = 1.0;
-	float bi = smoothstep(bi_spread, -bi_spread, dext);
-
-	float fi_spread = .5;
-	float fi = smoothstep(fi_spread, -fi_spread, din);
-
+	float dwidth = fwidth(dext);
+	float bi = smoothstep(dwidth * 0.5, dwidth * -0.5, dext);
+	float fi = smoothstep(dwidth * 0.5, dwidth * -0.5, din);
+	float mi = max(bi, fi);
+	
 	float4 fill = fillColor;
 	float4 border = borderColor;
-
-	// alpha blend the external color 
-	float4 OutColor = lerp(border, fill, float(thickness > radius));
-	OutColor.a = 0.0;
-
-	// blend in the border and fill colors
-	OutColor = lerp(OutColor, border, bi);
-	OutColor = lerp(OutColor, fill, fi);
+	
+	float4 OutColor = lerp(fill, border, (1.0 - fi) * blend);
+	OutColor.a *= mi;
 	return OutColor;
 }
