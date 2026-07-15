@@ -829,8 +829,9 @@
 #endif
 
 /* Macro wrapper for the consteval if statement which isn't yet present on all compilers.
-   Can be used in place of std::is_constant_evaluated() which isn't yet available on all platforms. */
-#if defined(__cpp_if_consteval)
+   Can be used in place of std::is_constant_evaluated() which isn't yet available on all platforms.
+   Clang's static analyzer crashes on `if consteval`, so use the builtin form under analysis. */
+#if defined(__cpp_if_consteval) && !defined(__clang_analyzer__)
 	#define UE_IF_CONSTEVAL if consteval
 	#define UE_IF_NOT_CONSTEVAL if !consteval
 #else
