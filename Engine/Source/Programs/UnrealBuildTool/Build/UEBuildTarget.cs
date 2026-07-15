@@ -2753,6 +2753,7 @@ namespace UnrealBuildTool
 			BuildMakefile2(WorkingSet, Logger, context, new(false, true));
 
 			codeGenContext.uhtRun?.Wait();
+			codeGenContext.vniRun?.Wait();
 
 			return (context.Makefile, codeGenContext.uhtTimestamp);
 		}

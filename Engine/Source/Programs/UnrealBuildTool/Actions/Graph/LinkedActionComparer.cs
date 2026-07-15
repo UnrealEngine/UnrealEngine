@@ -49,7 +49,10 @@ internal class LinkedActionComparer : Comparer<LinkedAction>
 	/// </summary>
 	private ulong GetSeededActionHash(LinkedAction action)
 	{
-		// Temp: GenerateClangDatabase is leaking bad data, return 0 on invalid actions.
+		// Some action types (ClangSpecificFileAction, VCSpecificFileAction) inherit from Action but don't actually
+		// follow the contract of IAction - they're basically templates that get put into the action graph anyway.
+		// In the long term, they shouldn't be in the graph because they're not executable actions, but for now,
+		// we can sort them in any arbitrary order because they can never execute so ordering is moot.
 		if (action.CommandPath?.FullName is null || action.CommandArguments is null || action.CommandVersion is null)
 		{
 			return 0;
