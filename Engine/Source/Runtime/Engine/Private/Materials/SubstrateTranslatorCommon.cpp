@@ -1421,6 +1421,29 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 					SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.MaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLESLAB;
 				}
 
+				if (bHasToon)
+				{
+					// Toon validity check.
+					if (MaterialInterface && IsTranslucentBlendMode(MaterialInterface->GetBlendMode()))
+					{
+						if (!IsTranslucentOnlyBlendMode(MaterialInterface->GetBlendMode()))
+						{
+							SubstrateTranslatorData.Errorf(TEXT("Translucent Toon materials can only be lit, not additive or modulate for instance."));
+						}
+
+						if (MaterialInterface->GetBlendMode() == EBlendMode::BLEND_TranslucentColoredTransmittance)
+						{
+							// This works but we do not allow it for now because the Toon BSDF does not produce any colored transmittance.
+							SubstrateTranslatorData.Errorf(TEXT("Translucent Toon materials do not support colored transmittance."));
+						}
+
+						if (MaterialInterface->GetMaterial() && MaterialInterface->GetMaterial()->TranslucencyLightingMode != ETranslucencyLightingMode::TLM_SurfacePerPixelLighting)
+						{
+							SubstrateTranslatorData.Errorf(TEXT("Translucent Toon materials must use Surface Per Pixel Lighting (Material TranslucencyLightingMode = Surface ForwardShading) to look correct.\n"));
+						}
+					}
+				}
+
 				SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.bMaterialOutOfBudgetHasBeenSimplified |= !SubstrateSimplificationStatus.bMaterialFitsInMemoryBudget;
 
 				if (OperatorCount <= SUBSTRATE_COMPILATION_OUTPUT_MAX_OPERATOR)
