@@ -245,7 +245,7 @@ namespace MoviePipeline
 		return FrameTemplatedFormatString;
 	}
 
-	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
+	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner, bool bExcludeJobOnlyVariables)
 	{
 		for (TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
 		{
@@ -253,9 +253,9 @@ namespace MoviePipeline
 			if (SoftGraphConfig.Get() == InGraph)
 			{
 #if WITH_EDITOR
-				VariableAssignment->UpdateGraphVariableOverrides();
+				VariableAssignment->UpdateGraphVariableOverrides(bExcludeJobOnlyVariables);
 #endif
-				
+
 				return VariableAssignment;
 			}
 		}
@@ -266,26 +266,26 @@ namespace MoviePipeline
 		NewVariableAssignments->SetGraphConfig(const_cast<UMovieGraphConfig*>(InGraph));
 
 #if WITH_EDITOR
-		NewVariableAssignments->UpdateGraphVariableOverrides();
+		NewVariableAssignments->UpdateGraphVariableOverrides(bExcludeJobOnlyVariables);
 #endif
-	
+
 		return NewVariableAssignments;
 	}
 
-	void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
+	void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner, bool bExcludeJobOnlyVariables)
 	{
 		TSet<UMovieGraphConfig*> AllGraphs;
-		
+
 		if (InRootGraph)
 		{
 			AllGraphs = {InRootGraph};
 			InRootGraph->GetAllContainedSubgraphs(AllGraphs);
 		}
-	
+
 		// Add/update variable assignments for the graph on the job and all of its subgraphs
 		for (const UMovieGraphConfig* Graph : AllGraphs)
 		{
-			GetOrCreateJobVariableAssignmentsForGraph(Graph, InVariableAssignments, InAssignmentsOwner);
+			GetOrCreateJobVariableAssignmentsForGraph(Graph, InVariableAssignments, InAssignmentsOwner, bExcludeJobOnlyVariables);
 		}
 
 		// Remove any stale variable assignments for graphs/subgraphs which are no longer part of the job

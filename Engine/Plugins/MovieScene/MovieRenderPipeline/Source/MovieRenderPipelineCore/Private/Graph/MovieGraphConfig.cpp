@@ -278,6 +278,34 @@ void UMovieGraphVariable::SetCategory(const FString& InNewCategory)
 	SetCategoryWithEvents(InNewCategory);
 }
 
+bool UMovieGraphVariable::IsRestrictedToJob() const
+{
+	return bRestrictToJob;
+}
+
+void UMovieGraphVariable::SetRestrictedToJob(const bool bInRestrictToJob)
+{
+	// Nothing to do if the flag didn't change
+	if (bRestrictToJob == bInRestrictToJob)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	FProperty* RestrictToJobProperty = FindFProperty<FProperty>(GetClass(), GET_MEMBER_NAME_CHECKED(UMovieGraphVariable, bRestrictToJob));
+	PreEditChange(RestrictToJobProperty);
+
+	Modify();
+#endif
+
+	bRestrictToJob = bInRestrictToJob;
+
+#if WITH_EDITOR
+	FPropertyChangedEvent PropertyUpdate(RestrictToJobProperty);
+	PostEditChangeProperty(PropertyUpdate);
+#endif	// WITH_EDITOR
+}
+
 bool UMovieGraphVariable::IsDeletable() const
 {
 	return true;
@@ -1268,6 +1296,7 @@ UMovieGraphVariable* UMovieGraphConfig::DuplicateVariable(UMovieGraphVariable* I
 		NewVariable->SetValueType(InVariableToDuplicate->GetValueType(), const_cast<UObject*>(InVariableToDuplicate->GetValueTypeObject()));
 		NewVariable->SetValueSerializedString(InVariableToDuplicate->GetValueSerializedString());
 		NewVariable->SetCategory(InVariableToDuplicate->GetCategory());
+		NewVariable->SetRestrictedToJob(InVariableToDuplicate->IsRestrictedToJob());
 		NewVariable->Description = InVariableToDuplicate->Description;
 	}
 	

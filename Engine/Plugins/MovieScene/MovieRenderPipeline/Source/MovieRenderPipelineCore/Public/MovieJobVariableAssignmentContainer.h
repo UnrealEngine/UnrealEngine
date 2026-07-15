@@ -233,9 +233,15 @@ public:
 	 * the graph variable name, value type, object type, and container type. Additionally, stale overrides that have no
 	 * corresponding graph variable will be removed, and overrides will be created for graph variables which do not have
 	 * existing overrides.
+	 *
+	 * @param bExcludeJobOnlyVariables	If true, variables restricted to the job level are excluded; any existing override
+	 *									for such a variable is removed. Set only when this container holds a shot's
+	 *									override of a higher-level (job) graph -- not for a container that represents a
+	 *									graph's own base level (eg, the job's own graph, or a shot's own dedicated graph
+	 *									preset), since restricted variables are still meant to be settable there.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Graph")
-	UE_API void UpdateGraphVariableOverrides();
+	UE_API void UpdateGraphVariableOverrides(bool bExcludeJobOnlyVariables = false);
 #endif
 
 protected:

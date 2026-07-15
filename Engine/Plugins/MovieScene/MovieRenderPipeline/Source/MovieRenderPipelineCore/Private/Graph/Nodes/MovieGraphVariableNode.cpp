@@ -169,16 +169,41 @@ bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const TObje
 
 	const TObjectPtr<UMoviePipelineExecutorJob> PrimaryJob = InContext->Job;
 	const TObjectPtr<UMoviePipelineExecutorShot> Shot = InContext->Shot;
-	
+
+	// Variables restricted to the job level can only be set at the job level, so skip the shot's override of the
+	// primary job's graph and fall through to the primary job's assignment below. This guarantees the value is
+	// identical for every shot, even if a shot somehow has a stale override serialized for this variable. This does
+	// NOT apply to the shot's own dedicated graph (fetched below when the variable belongs to it): a shot can have an
+	// entirely separate graph preset of its own, which has no "job level" to defer to, so that container is the only
+	// place such a variable can ever be set.
+	const bool bAllowShotOverrides = !InGraphVariable->IsRestrictedToJob();
+
 	if (Shot)
 	{
-		ShotVariableAssignments = Shot->GetOrCreateJobVariableAssignmentsForGraph(InGraphVariable->GetOwningGraph());
-		
-		// The shot can also override variables on the primary job's graph (in addition to the shot-level ones fetched/created above)
-		if (PrimaryJob)
+		const UMovieGraphConfig* OwningGraph = InGraphVariable->GetOwningGraph();
+
+		// Only consult the shot's own dedicated-graph container when the variable actually belongs to that graph's
+		// hierarchy. A stale or externally-authored container for another graph (eg, the primary job's graph) must not
+		// be matched here: it would take precedence over the job value and, for a job-restricted variable, defeat the
+		// restriction. The shot's own graph has no job level above it, so restricted variables remain settable there.
+		bool bOwningGraphInShotHierarchy = false;
+		if (UMovieGraphConfig* ShotGraph = Shot->GetGraphPreset())
+		{
+			TSet<UMovieGraphConfig*> ShotGraphHierarchy = {ShotGraph};
+			ShotGraph->GetAllContainedSubgraphs(ShotGraphHierarchy);
+			bOwningGraphInShotHierarchy = ShotGraphHierarchy.Contains(OwningGraph);
+		}
+
+		if (bOwningGraphInShotHierarchy)
+		{
+			ShotVariableAssignments = Shot->GetOrCreateJobVariableAssignmentsForGraph(OwningGraph);
+		}
+
+		// The shot can also override variables on the primary job's graph (in addition to the shot-level ones above)
+		if (PrimaryJob && bAllowShotOverrides)
 		{
 			constexpr bool bIsForPrimaryOverrides = true;
-			ShotVariableAssignments_PrimaryOverrides = Shot->GetOrCreateJobVariableAssignmentsForGraph(InGraphVariable->GetOwningGraph(), bIsForPrimaryOverrides);
+			ShotVariableAssignments_PrimaryOverrides = Shot->GetOrCreateJobVariableAssignmentsForGraph(OwningGraph, bIsForPrimaryOverrides);
 		}
 	}
 
