@@ -17,6 +17,9 @@ enum class EWidgetUpdateFlags : uint8
 
 	/** Needs repaint because the widget is dirty */
 	NeedsRepaint = 1 << 4,
+	
+	/** Needs render transform only no repaint */
+	NeedsRenderTransform = 1 << 5,
 
 	/** Needs repaint because the widget is volatile */
 	NeedsVolatilePaint = 1 << 6,

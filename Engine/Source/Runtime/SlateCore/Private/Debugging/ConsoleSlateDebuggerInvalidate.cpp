@@ -278,36 +278,40 @@ int32 FConsoleSlateDebuggerInvalidate::GetInvalidationPriority(EInvalidateWidget
 
 	if (EnumHasAnyFlags(InvalidationRootReason, ESlateDebuggingInvalidateRootReason::Root))
 	{
-		return 100;
+		return 200;
 	}
 	else if (EnumHasAnyFlags(InvalidationRootReason, ESlateDebuggingInvalidateRootReason::ChildOrder))
 	{
-		return 80;
+		return 180;
 	}
 	else if (EnumHasAnyFlags(InvalidationRootReason, ESlateDebuggingInvalidateRootReason::ScreenPosition))
 	{
-		return 50;
+		return 160;
 	}
 
 	if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::ChildOrder))
 	{
-		return 45;
+		return 140;
 	}
 	if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::Prepass))
 	{
-		return 40;
+		return 120;
 	}
 	if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::Layout))
 	{
-		return 35;
+		return 100;
 	}
-	if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::Visibility | EInvalidateWidgetReason::RenderTransform))
+	if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::Visibility))
 	{
-		return 30;
+		return 80;
+	}
+	if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::RenderTransform))
+	{
+		return 40;
 	}
 	else if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::Volatility))
 	{
-		return 25;
+		return 30;
 	}
 	else if (EnumHasAnyFlags(InvalidationInfo, EInvalidateWidgetReason::Paint))
 	{

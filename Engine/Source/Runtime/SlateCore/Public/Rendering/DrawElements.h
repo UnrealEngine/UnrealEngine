@@ -62,6 +62,14 @@ struct FSlateCachedElementList
 
 	void ClearCachedElements();
 
+	/**
+	 * Free this list's GPU-side render batches and vertex data but KEEP the source DrawElements.
+	 * Used by the render-transform fast path: after it mutates the cached elements' transforms in place,
+	 * the stale batches must be discarded so the re-batch produces only current-position geometry instead
+	 * of appending on top of the previous frames' vertices (which otherwise accumulates into a motion trail).
+	 */
+	void ClearCachedRenderBatches();
+
 	FSlateCachedElementData* GetOwningData() { return ParentData; }
 
 	FSlateRenderBatch& AddRenderBatch(int32 InLayer, const FShaderParams& InShaderParams, const FSlateShaderResource* InResource, ESlateDrawPrimitive InPrimitiveType, ESlateShader InShaderType, ESlateDrawEffect InDrawEffects, ESlateBatchDrawFlag InDrawFlags, int8 SceneIndex);
@@ -109,6 +117,13 @@ struct FSlateCachedElementsHandle
 	static FSlateCachedElementsHandle Invalid;
 	void ClearCachedElements();
 	void RemoveFromCache();
+
+	/**
+	 * Post-multiply every cached FSlateDrawElement's accumulated render transform by the window-space Delta
+	 * and mark the list dirty so the renderer re-batches on the next frame.
+	 * @param Delta The window delta to apply on the cached draw elements.
+	 */
+	void ApplyRenderTransformDelta(const FSlateRenderTransform& Delta);
 
 	bool IsOwnedByWidget(const SWidget* Widget) const;
 
@@ -192,8 +207,13 @@ struct FSlateCachedElementData
 	const TArray<TSharedPtr<FSlateCachedElementList>>& GetCachedElementLists() const { return CachedElementLists; }
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
+	
+	void AddListWithNewData(TNotNull<FSlateCachedElementList*> List);
+	TArrayView<FSlateCachedElementList* const> GetListsWithNewData() const
+	{
+		return MakeArrayView(ListsWithNewData.GetData(), ListsWithNewData.Num());
+	}
 
-	TArrayView<FSlateCachedElementList* const> GetListsWithNewData() const { return MakeArrayView(ListsWithNewData.GetData(), ListsWithNewData.Num()); }
 private:
 	/** Removes a cache node completely from the cache */
 	void RemoveList(FSlateCachedElementsHandle& CacheHandle);

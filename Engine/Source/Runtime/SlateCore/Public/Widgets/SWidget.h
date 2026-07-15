@@ -784,6 +784,14 @@ private:
 	SLATECORE_API void UpdateFastPathVolatility(bool bParentVolatile);
 
 	/**
+	 * Updates the render transform for widget's cached element handles, updates the geometry with the render transform delta, and force
+	 * a hittest grid update for this widget. 
+	 * @param Delta The render transform delta needed to update the widget's internals
+	 * @param RootHittestGrid The hittest grid of the invalidation root which is usually the SWindow.
+	 */
+	SLATECORE_API void UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid);
+
+	/**
 	 * Explicitly set the desired size. This is highly advanced functionality that is meant
 	 * to be used in conjunction with overriding CacheDesiredSize. Use ComputeDesiredSize() instead.
 	 */

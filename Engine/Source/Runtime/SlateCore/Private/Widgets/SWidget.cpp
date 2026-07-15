@@ -188,7 +188,7 @@ void SWidget::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeIni
 		.AffectVisibility();
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "EnabledState", EnabledStateAttribute, EInvalidateWidgetReason::None);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "Hovered", HoveredAttribute, EInvalidateWidgetReason::None);
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "RenderTransform", RenderTransformAttribute, EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::RenderTransform);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "RenderTransform", RenderTransformAttribute, EInvalidateWidgetReason::RenderTransform);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "RenderTransformPivot", RenderTransformPivotAttribute, EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::RenderTransform);
 
 #if UE_SLATE_WITH_WIDGET_RENDERING_TRANSFORM_NAN_DIAGNOSTIC
@@ -940,6 +940,13 @@ void SWidget::UpdateFastPathWidgetRemoved(FHittestGrid* ParentHittestGrid)
 		{
 			Child.UpdateFastPathWidgetRemoved(HittestGridToRemoveFrom);
 		});
+}
+
+void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid)
+{
+	PersistentState.CachedElementHandle.ApplyRenderTransformDelta(Delta);
+	PersistentState.AllottedGeometry.AppendAccumulatedRenderTransform(Delta);
+	RootHittestGrid->AddWidget(this, 0, PersistentState.LayerId, FastPathProxyHandle.GetWidgetSortOrder());
 }
 
 void SWidget::UpdateFastPathVolatility(bool bParentVolatile)

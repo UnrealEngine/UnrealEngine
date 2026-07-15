@@ -535,6 +535,15 @@ public:
 	}
 
 	/**
+	 * Post-multiply the accumulated render transform by a Delta. 
+	 * @param Delta The delta needed to update the accumulated render transform. 
+	 */
+	FORCEINLINE_DEBUGGABLE void AppendAccumulatedRenderTransform(const FSlateRenderTransform& Delta)
+	{
+		AccumulatedRenderTransform = ::Concatenate(AccumulatedRenderTransform, Delta);
+	}
+
+	/**
 	 * Get the absolute position in render space.
 	 */
 	inline UE::Slate::FDeprecateVector2DResult GetAbsolutePosition() const

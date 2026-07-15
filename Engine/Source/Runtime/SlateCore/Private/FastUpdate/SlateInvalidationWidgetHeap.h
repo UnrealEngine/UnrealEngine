@@ -21,6 +21,7 @@ namespace UE::Slate::Private
 
 /**
  * Heap of widget that is ordered by increasing sort order. The list need to always stay ordered.
+ * This is a top-down heap that starts from SWindow and goes to the leaf widgets.
  */
 class FSlateInvalidationWidgetPreHeap
 {
@@ -174,7 +175,9 @@ private:
 };
 
 
-/** */
+/** 
+ * This is a bottom-up heap that starts from the leaf widget and goes to SWindow (invalidation root).
+ */
 class FSlateInvalidationWidgetPostHeap
 {
 public:
@@ -379,19 +382,20 @@ private:
 /**
  * Heap of widget, ordered by increasing sort order, of the widgets that need a SlatePrepass.
  * Since a SlatePrepass of a parent widget will call the SlatePrepass of a child, only the parent will be in the list.
+ * This is a top-down heap that starts from SWindow and goes to the leaf widgets.
  */
 class FSlateInvalidationWidgetPrepassHeap
 {
 public:
 	using FElement = FSlateInvalidationWidgetHeapElement;
-	struct FWidgetOrderGreater
+	struct FWidgetOrderLess
 	{
 		FORCEINLINE bool operator()(const FElement& A, const FElement& B) const
 		{
 			return A.GetWidgetSortOrder() < B.GetWidgetSortOrder();
 		}
 	};
-	using SortPredicate = FWidgetOrderGreater;
+	using SortPredicate = FWidgetOrderLess;
 
 	static constexpr int32 NumberOfPreAllocatedElement = 32;
 	using FElementContainer = TArray<FElement, TInlineAllocator<NumberOfPreAllocatedElement>>;

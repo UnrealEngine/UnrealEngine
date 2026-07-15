@@ -128,11 +128,20 @@ public:
 		bool bPainted = false;
 	};
 
+	UE_DEPRECATED(6.0, "Use Update with the FastPathWidgetList")
+	FUpdateResult Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements)
+	{
+		return FUpdateResult();
+	}
+
 	/**
 	 * Similar to SWidget::Paint but use the saved PersistentState. Only paint/tick if needed.
-	 * @return the new and previous LayerId is the widget was painted.
+	 * @param PaintArgs Contextual paint data needed if a repaint occurs.
+	 * @param OutDrawElements The draw elements generated based on painting.
+	 * @param FastPathWidgetList The widget list used for any fast path updates.
+	 * @return the new and previous LayerId if the widget was painted.
 	 */
-	FUpdateResult Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements);
+	FUpdateResult Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList);
 
 	void ProcessLayoutInvalidation(FSlateInvalidationWidgetPostHeap& UpdateList, FSlateInvalidationWidgetList& FastPathWidgetList, FSlateInvalidationRoot& Root);
 	bool ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& UpdateList, FSlateInvalidationWidgetList& FastPathWidgetList, FSlateInvalidationRoot& Root);
@@ -168,6 +177,13 @@ public:
 private:
 	FUpdateResult Repaint(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements) const;
 
+	/**
+	 * Updates the render transform for current widget and it's descendents.
+	 * @param PaintArgs Used for grabbing the hittest grid.
+	 * @param FastPathWidgetList Used to process the descendants of this widget.
+	 */
+	FUpdateResult UpdateRenderTransform(const FPaintArgs& PaintArgs, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList);
+
 private:
 #if UE_SLATE_WITH_WIDGETPROXY_WEAKPTR
 	TWeakPtr<SWidget> Widget;
@@ -201,6 +217,8 @@ public:
 			uint8 bIsInvalidationRoot : 1;
 			/** Is the widget has volatile prepass flag. */
 			uint8 bIsVolatilePrepass : 1;
+			/** Set in pre-update after a Visibility change so post-update follows up with the layout/paint + hittest-grid work. Consumed (cleared) in post-update. */
+			uint8 bNeedsPostVisibilityUpdate : 1;
 		};
 		uint8 PrivateFlags;
 	};

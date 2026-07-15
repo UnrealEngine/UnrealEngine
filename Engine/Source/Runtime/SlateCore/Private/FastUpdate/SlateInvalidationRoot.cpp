@@ -193,9 +193,7 @@ FAutoConsoleVariableRef CVarSlateInvalidationEnableReindexLayerId(
 
 	bool EInvalidateWidgetReason_HasPostUpdateFlag(EInvalidateWidgetReason InvalidateReason)
 	{
-		static_assert(std::is_same<std::underlying_type_t<EInvalidateWidgetReason>, uint8>::value, "EInvalidateWidgetReason is not a uint8");
-		const uint8 AnyPostUpdate = (0xFF & ~(uint8)EInvalidateWidgetReason::AttributeRegistration);
-		return (((uint8)InvalidateReason & AnyPostUpdate) != 0);
+		return EnumHasAnyFlags(InvalidateReason, PostInvalidationReason);
 	}
  }
 
@@ -546,7 +544,7 @@ namespace UE::Slate::Private
 
 void FSlateInvalidationRoot::PaintFastPath_FixupParentLayerId(UE::Slate::Private::FSlateInvalidationPaintFastPathContext& FastPathContext, const FWidgetProxy& InvalidationWidget, const int32 NewOutgoingLayerId)
 {
-	// Update the parent outgoinglayerid and rerun the algo for it... we don't seems to need it maybe we can remove it for good.
+	// Update the parent outgoinglayerid and rerun the algo for it... we don't seem to need it maybe we can remove it for good.
 	const FSlateInvalidationWidgetIndex ParentInvalidationWidgetIndex = InvalidationWidget.ParentIndex;
 	if (ParentInvalidationWidgetIndex != FSlateInvalidationWidgetIndex::Invalid)
 	{
@@ -681,7 +679,7 @@ bool FSlateInvalidationRoot::PaintFastPath_UpdateNextWidget(const FSlateInvalida
 	// Check visibility, it was tested before adding it to the list but another widget may have change while updating.
 	if (InvalidationWidget.Visibility.IsVisible() && InvalidationWidget.GetWidget())
 	{
-		const FWidgetProxy::FUpdateResult UpdateResult = InvalidationWidget.Update(*Context.PaintArgs, *Context.WindowElementList);
+		const FWidgetProxy::FUpdateResult UpdateResult = InvalidationWidget.Update(*Context.PaintArgs, *Context.WindowElementList, FastWidgetPathList.Get());
 
 		// NB WidgetPtr can now be invalid. The widget can now be collapsed.
 
@@ -706,7 +704,7 @@ bool FSlateInvalidationRoot::PaintFastPath_UpdateNextWidget(const FSlateInvalida
 				}
 			}
 
-			// Did it painted more elements than it previously had
+			// Did it paint more elements than it previously had
 			if (UpdateResult.NewOutgoingLayerId > UpdateResult.PreviousOutgoingLayerId && GSlateInvalidationEnableReindexLayerId)
 			{
 				if (InvalidationWidget.Visibility.IsVisible() && InvalidationWidget.GetWidget())
@@ -800,7 +798,7 @@ bool FSlateInvalidationRoot::PaintFastPath(const FSlateInvalidationContext& Cont
 				}
 				else
 				{
-					// The next widget to update is not a children/grand children of the re-index. Reindex it.
+					// The next widget to update is not a child/grandchild of the re-index. Reindex it.
 					FastPaintContext.ReindexUpdateList.HeapPopDiscard();
 					SWidget* ReindexWidgetPtr = ReindexInvalidationWidget.GetWidget();
 					if (ReindexInvalidationWidget.Visibility.IsVisible() && ReindexWidgetPtr)
@@ -1056,13 +1054,13 @@ void FSlateInvalidationRoot::ProcessPreUpdate()
 					{
 						FSlateInvalidationWidgetList::InvalidationWidgetType& InvalidationWidget = (*FastWidgetPathList)[WidgetIndex];
 						WidgetPtr->UpdateFastPathVisibility(InvalidationWidget.Visibility.MimicAsParent(), GetHittestGrid());
-						// We should Keep the flag for the layout process (visibility changes affect the layout and paint) and it will be removed then.
-						//This phase only updated the internal flags and internal states.
-						//But if we are in the layout or paint process, and we add the Visibility flag, then the visibility flag will be remove and the UpdateFastPathVisibility won't execute.
-						//The EInvalidationWidgetReason is already full (8bits). We can add a new bit in the InvalidationWidgetType but that would mean more flag management.
-						//Easy solution is to use the "RenderTransform" flag because it does the same job as the "Visibility" in the layout and paint phase.
+						// Once we've done the work for EInvalidateWidgetReason::Visibility, flag the widget so post-update
+						// follows up with any Visible <> Hidden changes since we do need to repaint in that case,
+						// as well as hittest grid changes with Visible/SelfHitTestInvisible/HitTestInvisible.
+						// This is carried on a dedicated FWidgetProxy flag rather than an EInvalidateWidgetReason bit
+						// so the enum stays a uint8 and FWidgetProxy stays within its 32-byte budget.
 						EnumRemoveFlags(InvalidationWidget.CurrentInvalidateReason, EInvalidateWidgetReason::Visibility);
-						EnumAddFlags(InvalidationWidget.CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform);
+						InvalidationWidget.bNeedsPostVisibilityUpdate = true;
 						WidgetsNeedingPostUpdate->PushBackOrHeapUnique(InvalidationWidget);
 					}
 				}
@@ -1258,6 +1256,9 @@ bool FSlateInvalidationRoot::ProcessPostUpdate()
 
 			bWidgetsNeedRepaint |= WidgetProxy.ProcessPostInvalidation(*WidgetsNeedingPostUpdate, *FastWidgetPathList, *this);
 			EnumRemoveFlags(WidgetProxy.CurrentInvalidateReason, UE::Slate::Private::PostInvalidationReason);
+			// Consume the post-visibility follow-up flag now that ProcessPostInvalidation has handled it.
+			// TODO: Make sure that we test to see if this is reset in VerifyWidgetsUpdateList_AfterProcessPostUpdate
+			WidgetProxy.bNeedsPostVisibilityUpdate = false;
 
 			if (WidgetPtr->HasAnyUpdateFlags(EWidgetUpdateFlags::AnyUpdate) && WidgetProxy.Visibility.IsVisible())
 			{

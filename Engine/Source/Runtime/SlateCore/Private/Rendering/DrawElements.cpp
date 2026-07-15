@@ -521,6 +521,11 @@ void FSlateCachedElementData::AddReferencedObjects(FReferenceCollector& Collecto
 	}
 }
 
+void FSlateCachedElementData::AddListWithNewData(TNotNull<FSlateCachedElementList*> List)
+{
+	ListsWithNewData.AddUnique(List);
+}
+
 FSlateCachedElementList::~FSlateCachedElementList()
 {
 	DestroyCachedData();
@@ -638,6 +643,28 @@ void FSlateCachedElementList::DestroyCachedData()
 	}
 }
 
+void FSlateCachedElementList::ClearCachedRenderBatches()
+{
+	// Drop this list's stale render batches and empty its vertex/index data so the fast-path re-batch
+	// regenerates only current-position geometry instead of appending onto the previous frames' vertices.
+	//
+	// IMPORTANT: we deliberately do NOT touch CachedRenderingData->CachedClipStates (and do not destroy the
+	// FSlateCachedFastPathRenderingData itself). The retained DrawElements reference those clip states by
+	// pointer via their clipping handles (see FSlateElementBatcher::ResolveClippingState); freeing them would
+	// dangle those references and crash the rendering policy. Re-batching reuses the existing clip states.
+	if (CachedRenderBatchIndices.Num())
+	{
+		ParentData->RemoveCachedRenderBatches(CachedRenderBatchIndices);
+		CachedRenderBatchIndices.Reset();
+	}
+
+	if (CachedRenderingData)
+	{
+		CachedRenderingData->Vertices.Reset();
+		CachedRenderingData->Indices.Reset();
+	}
+}
+
 FSlateCachedElementsHandle FSlateCachedElementsHandle::Invalid;
 
 void FSlateCachedElementsHandle::ClearCachedElements()
@@ -657,6 +684,34 @@ void FSlateCachedElementsHandle::RemoveFromCache()
 	}
 
 	check(!Ptr.IsValid());
+}
+
+void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTransform& Delta)
+{
+	if (TSharedPtr<FSlateCachedElementList> List = Ptr.Pin())
+	{
+		// Update all draw elements by applying the new render transform delta.
+		VisitTupleElements([&Delta](auto& Container)
+		{
+			for (auto& Element : Container)
+			{
+				// Post-multiply: the window-space delta is applied after the element's existing accumulated transform.
+				Element.SetRenderTransform(Concatenate(Element.GetRenderTransform(), Delta));
+			}
+		}, List->DrawElements);
+
+		// Discard the previous frame's batches so the re-batch below regenerates only the current (moved)
+		// positions. Without this the new vertices append onto the stale ones each frame, accumulating into
+		// a motion trail under retained rendering (global invalidation / invalidation panels).
+		List->ClearCachedRenderBatches();
+		
+		// Make sure to add the entire list draw elements since we've updated the render transform on them.
+		// Otherwise the new render transform won't take affect.
+		if (FSlateCachedElementData* OwningData = List->GetOwningData())
+		{
+			OwningData->AddListWithNewData(List.Get());
+		}
+	}
 }
 
 bool FSlateCachedElementsHandle::IsOwnedByWidget(const SWidget* Widget) const

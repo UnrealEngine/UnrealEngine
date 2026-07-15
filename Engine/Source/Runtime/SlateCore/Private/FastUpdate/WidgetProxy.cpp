@@ -49,7 +49,7 @@ TSharedPtr<SWidget> FWidgetProxy::GetWidgetAsShared() const
 #endif
 }
 
-FWidgetProxy::FUpdateResult FWidgetProxy::Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements)
+FWidgetProxy::FUpdateResult FWidgetProxy::Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList)
 {
 	TSharedPtr<SWidget> CurrentWidget = GetWidgetAsShared();
 	check(Visibility.IsVisible());
@@ -58,8 +58,10 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Update(const FPaintArgs& PaintArgs, FS
 	FUpdateResult Result;
 
 	if (!CurrentWidget.IsValid())
+	{
 		return Result;
-		
+	}
+
 	if (CurrentWidget->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsRepaint|EWidgetUpdateFlags::NeedsVolatilePaint))
 	{
 		Result = Repaint(PaintArgs, OutDrawElements);
@@ -90,6 +92,12 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Update(const FPaintArgs& PaintArgs, FS
 #if UE_SLATE_WITH_INVALIDATIONWIDGETLIST_DEBUGGING
 			bDebug_Updated = true;
 #endif
+		}
+		
+		if (CurrentWidget->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform))
+		{
+			Result = UpdateRenderTransform(PaintArgs, FastPathWidgetList);
+			CurrentWidget->RemoveUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform);
 		}
 
 		// If the widet was invalidated while ticking. In slow mode the widget would be painted right away.
@@ -161,7 +169,7 @@ void FWidgetProxy::ProcessLayoutInvalidation(FSlateInvalidationWidgetPostHeap& U
 	}
 
 	// If the desired size changed, invalidate the parent if it is visible
-	if (NewDesiredSize != CurrentDesiredSize || EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform)) // NB Also, EInvalidateWidgetReason::Visibility. It use the same RenderTransform flag
+	if (NewDesiredSize != CurrentDesiredSize || bNeedsPostVisibilityUpdate)
 	{
 		if (ParentIndex != FSlateInvalidationWidgetIndex::Invalid)
 		{
@@ -190,7 +198,7 @@ void FWidgetProxy::ProcessLayoutInvalidation(FSlateInvalidationWidgetPostHeap& U
 
 bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& UpdateList, FSlateInvalidationWidgetList& FastWidgetPathList, FSlateInvalidationRoot& Root)
 {
-	bool bWidgetNeedsRepaint = false;
+	bool bWidgetNeedsUpdate = false;
 	SWidget* WidgetPtr = GetWidget();
 
 	if (Visibility.IsVisible() && ParentIndex != FSlateInvalidationWidgetIndex::Invalid && !WidgetPtr->bPrepassLayoutScaleMultiplierSet)
@@ -208,13 +216,13 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 			UE_TRACE_SLATE_WIDGET_INVALIDATED(ParentWidgetPtr, WidgetPtr, EInvalidateWidgetReason::Layout);
 			UpdateList.HeapPushUnique(ParentProxy);
 		}
-		bWidgetNeedsRepaint = true;
+		bWidgetNeedsUpdate = true;
 	}
-	else if (EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform | EInvalidateWidgetReason::Layout)) // NB Also, EInvalidateWidgetReason::Visibility. It use the same RenderTransform flag
+	else if ((bNeedsPostVisibilityUpdate && !EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::Visibility)) || EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::Layout))
 	{
 		ProcessLayoutInvalidation(UpdateList, FastWidgetPathList, Root);
-		
-		bWidgetNeedsRepaint = true;
+
+		bWidgetNeedsUpdate = true;
 	}
 	else if (EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::Paint) && !WidgetPtr->IsVolatileIndirectly())
 	{
@@ -222,10 +230,22 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 		// Set the value directly instead of calling AddUpdateFlags as an optimization
 		WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRepaint;
 
-		bWidgetNeedsRepaint = true;
+		bWidgetNeedsUpdate = true;
+	}
+	else if (EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
+	{
+		// Skip prepass and parent invalidation - geometry hasn't changed, just the transform.
+		if (!WidgetPtr->IsVolatileIndirectly() && Visibility.IsVisible())
+		{
+			// The render-transform fast path recomputes this widget's new accumulated transform from its parent's
+			// geometry. The invalidation list root has no parent in the list, so it can't be fast-pathed and must
+			// take a full repaint instead.
+			WidgetPtr->UpdateFlags |= ParentIndex != FSlateInvalidationWidgetIndex::Invalid ? EWidgetUpdateFlags::NeedsRenderTransform : EWidgetUpdateFlags::NeedsRepaint;
+		}
+		bWidgetNeedsUpdate = true;
 	}
 
-	return bWidgetNeedsRepaint;
+	return bWidgetNeedsUpdate;
 }
 
 void FWidgetProxy::MarkProxyUpdatedThisFrame(FSlateInvalidationWidgetPostHeap& PostUpdateList)
@@ -307,6 +327,65 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, F
 
 	OutDrawElements.SetIsInProjectContent(MyState.IsProjectContent());
 	return FUpdateResult{ PrevLayerId, NewLayerId };
+}
+
+FWidgetProxy::FUpdateResult FWidgetProxy::UpdateRenderTransform(const FPaintArgs& PaintArgs, TNotNull<FSlateInvalidationWidgetList*> FastPathWidgetList)
+{
+	FUpdateResult Result;
+
+	SWidget* WidgetPtr = GetWidget();
+	check(WidgetPtr);
+
+	const FSlateWidgetPersistentState& MyState = WidgetPtr->GetPersistentState();
+	Result.PreviousOutgoingLayerId = MyState.OutgoingLayerId;
+	Result.NewOutgoingLayerId = MyState.OutgoingLayerId;
+
+	// If we're the root panel we need to early out since that should already be handled before this.
+	SWidget* ParentWidgetPtr = (ParentIndex != FSlateInvalidationWidgetIndex::Invalid) ? (*FastPathWidgetList)[ParentIndex].GetWidget() : nullptr;
+	if (!ParentWidgetPtr)
+	{
+		return Result;
+	}
+	const FGeometry& ParentGeometry = ParentWidgetPtr->GetPersistentState().AllottedGeometry;
+
+	// Old accumulated render transform was baked into the cached draw elements and AllottedGeometry at last paint.
+	const FSlateRenderTransform OldAccumulatedRenderTrans = MyState.AllottedGeometry.GetAccumulatedRenderTransform();
+
+	// We calculate the target accumulated render transform that will be used to apply any deltas.
+	// The target can be the new accumulated render transform or the existing one if there is no new render transform set.
+	const FSlateLayoutTransform LocalLayout = MyState.AllottedGeometry.GetAccumulatedLayoutTransform().Concatenate(ParentGeometry.GetAccumulatedLayoutTransform().Inverse());
+	const TOptional<FSlateRenderTransform> NewRenderTransform = WidgetPtr->GetRenderTransformWithRespectToFlowDirection();
+	const FSlateRenderTransform TargetAccumulatedRenderTransform = NewRenderTransform.IsSet() 
+		? ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout, NewRenderTransform.GetValue(), UE::Slate::CastToVector2f(WidgetPtr->GetRenderTransformPivotWithRespectToFlowDirection())).GetAccumulatedRenderTransform()
+		: ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout).GetAccumulatedRenderTransform();
+
+	if (TargetAccumulatedRenderTransform != OldAccumulatedRenderTrans)
+	{
+		// Window-space delta: post-multiplying target accumulated render transform onto any cached element's baked accumulated 
+		// transform. A single delta is correct for the whole subtree (incl. rotation / non-uniform scale) because every 
+		// descendant carries this widget's accumulated transform as a right factor.
+		const FSlateRenderTransform WinDelta = Concatenate(Inverse(OldAccumulatedRenderTrans), TargetAccumulatedRenderTransform);
+
+		FHittestGrid* HittestGrid = &PaintArgs.GetHittestGrid();
+
+		// Update our render transform.
+		WidgetPtr->UpdateFastPathRenderTransform(WinDelta, HittestGrid);
+
+		// Update all the descendents.
+		FastPathWidgetList->ForEachInvalidationWidget(Index, [&WinDelta, HittestGrid](FSlateInvalidationWidgetList::InvalidationWidgetType& Descendant)
+			{
+				if (!Descendant.Visibility.IsVisible())
+				{
+					return;
+				}
+				if (SWidget* DescendantWidget = Descendant.GetWidget())
+				{
+					DescendantWidget->UpdateFastPathRenderTransform(WinDelta, HittestGrid);
+				}
+			});
+	}
+
+	return Result;
 }
 
 FWidgetProxyHandle::FWidgetProxyHandle(const FSlateInvalidationRootHandle& InInvalidationRoot, FSlateInvalidationWidgetIndex InIndex, FSlateInvalidationWidgetSortOrder InSortIndex)
