@@ -64,18 +64,14 @@ static thread_local EExecutingFunction ParkingLotExecutingFunction = EExecutingF
  */
 static TNoDestroy<TVirtualLinearAllocator<FWordMutex>> ParkingLotPermanentAllocator(4 * 1024 * 1024 + 64 * 1024);
 #else
-static struct FParkingLotPermanentAllocator
+struct FParkingLotPermanentAllocator
 {
 	UE_REWRITE void* Allocate(SIZE_T Size, uint32 Alignment)
 	{
 		return AnsiMalloc(Size, Alignment);
 	}
-
-	FParkingLotPermanentAllocator* operator->()
-	{
-		return this;
-	}
-} ParkingLotPermanentAllocator;
+};
+static TNoDestroy<FParkingLotPermanentAllocator> ParkingLotPermanentAllocator;
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
