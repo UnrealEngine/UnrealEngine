@@ -234,20 +234,13 @@ void FDiskCacheGovernor::OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount_
 ////////////////////////////////////////////////////////////////////////////////
 FPlatformWriteMonitorGovernor::FPlatformWriteMonitorGovernor()
 {
-	GConfig->GetFloat(TEXT("OnDemandInstall"), TEXT("PlatformWriteGov.IadBias"), IadBias, GEngineIni);
-	IadBias = FMath::Clamp(IadBias, 0.0f, 1.0f);
-
 	IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
 
 	IPlatformWriteMonitorModule::FSubscriberConfig IasConfig;
-	IasConfig.WriteBias = 1.0f - IadBias;
 	IasHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAS"), IasConfig);
 
 	IPlatformWriteMonitorModule::FSubscriberConfig IadConfig;
-	IadConfig.WriteBias = IadBias;
 	IadHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAD"), IadConfig);
-
-	UE_LOGF(LogIoStoreOnDemand, Log, "PlatformWriteMonitorGovernor: IadBias=%.2f", IadBias);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -287,10 +280,6 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDema
 	const bool bWillFlush = ((IasOpCount + 1) >= IasMaxWritesBeforeFlush);
 	const uint32 EstimatedOps = IasOpsPerWrite + (bWillFlush ? IasOpsPerFlush : 0u);
 	const IPlatformWriteMonitorModule::FWritePermission Permission = WriteMonitor.TryBeginWrite(IasHandle, InMinAllowanceBytes, InMaxAllowanceBytes, EstimatedOps);
-
-	IasAdvisedBytesPerSec = Permission.AdvisedBytesPerSec;
-	IasDemandPercent      = InDemandPercent;
-	FOnDemandInstallCacheStats::OnGovernorRatesUpdated( IasAdvisedBytesPerSec != MAX_uint64 ? double(IasAdvisedBytesPerSec) / (1024.0 * 1024.0) : 0.0, IadAdvisedBytesPerSec != MAX_uint64 ? double(IadAdvisedBytesPerSec) / (1024.0 * 1024.0) : 0.0, IasDemandPercent, IadDemandPercent);
 
 	if (Permission.AllowedBytes > 0)
 	{
@@ -337,10 +326,6 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToInstallCache(uint32 InDemand
 	WriteMonitor.UpdateDemand(IadHandle, ToUrgency(InDemandPercent));
 
 	const IPlatformWriteMonitorModule::FWritePermission Permission = WriteMonitor.TryBeginWrite(IadHandle, InMinAllowanceBytes, InMaxAllowanceBytes, IadOpsPerWrite);
-
-	IadAdvisedBytesPerSec = Permission.AdvisedBytesPerSec;
-	IadDemandPercent      = InDemandPercent;
-	FOnDemandInstallCacheStats::OnGovernorRatesUpdated( IasAdvisedBytesPerSec != MAX_uint64 ? double(IasAdvisedBytesPerSec) / (1024.0 * 1024.0) : 0.0, IadAdvisedBytesPerSec != MAX_uint64 ? double(IadAdvisedBytesPerSec) / (1024.0 * 1024.0) : 0.0, IasDemandPercent, IadDemandPercent);
 
 	if (Permission.AllowedBytes > 0)
 	{

@@ -97,8 +97,7 @@ private:
 // IDiskCacheGovernor implementation that paces writes by honoring the live
 // FPlatformWriteInfo budget reported by IPlatformWriteMonitorModule each frame.
 //
-// Manages both IAS (streaming cache) and IAD (install cache) write bandwidth,
-// splitting AdvisedWriteRate dynamically based on demand from each system.
+// Manages both IAS (streaming cache) and IAD (install cache) write bandwidth.
 class FPlatformWriteMonitorGovernor : public IDiskCacheGovernor
 {
 public:
@@ -126,15 +125,10 @@ private:
 	IPlatformWriteMonitorModule::FSubscriberHandle IadHandle = IPlatformWriteMonitorModule::InvalidSubscriberHandle;
 	uint32					    IasOpCount = 0;
 	uint32					    IasMaxWritesBeforeFlush = 1;
-	uint64						IasAdvisedBytesPerSec = MAX_uint64;
-	uint64						IadAdvisedBytesPerSec = MAX_uint64;
-	uint32                      IasDemandPercent = 0;
-	uint32						IadDemandPercent = 0;
 	uint32						IasLastAllowedBytes = 0;
 	uint32						IadLastAllowedBytes = 0;
 
 	FDemand	Demand;
-	float IadBias = 0.2f;	// 0-1 bias for IAD vs IAS
 };
 
 

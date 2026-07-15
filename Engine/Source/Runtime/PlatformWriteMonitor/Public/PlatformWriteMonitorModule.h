@@ -40,7 +40,7 @@ public:
 
 	struct FSubscriberConfig
 	{
-		float WriteBias = 0.5f; // fractional 0-1 share of platform write budget (normalized) 
+		// nothing yet - future-proofing
 	};
 
 	struct FWritePermission
