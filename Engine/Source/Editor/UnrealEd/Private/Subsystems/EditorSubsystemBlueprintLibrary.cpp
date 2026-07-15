@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Subsystems/EditorSubsystemBlueprintLibrary.h"
+#include "AssetCompilingManager.h"
+#include "Containers/Ticker.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Editor.h"
+#include "ShaderCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorSubsystemBlueprintLibrary)
 
 /*static*/ UEditorSubsystem* UEditorSubsystemBlueprintLibrary::GetEditorSubsystem(TSubclassOf<UEditorSubsystem> Class)
 {
-	return GEditor->GetEditorSubsystemBase(Class);
+	return GEditor ? GEditor->GetEditorSubsystemBase(Class) : nullptr;
 }
 
 FName GetPreviewPlatformDropdownName(const FName& PreviewShaderPlatformName, const FName& DeviceProfileName)
@@ -29,7 +32,21 @@ FName GetPreviewPlatformDropdownName(const FName& PreviewShaderPlatformName, con
 	return FName(DropdownName);
 }
 
-TArray<FName> UEditorSubsystemBlueprintLibrary::GetPreviewPlatformOptions() const
+namespace UE::Editor::PreviewPlatformWait
+{
+	// The action owning the current wait
+	static TWeakObjectPtr<USetPreviewPlatformAndWaitForCompletionAction> ActiveAction;
+	static FTSTicker::FDelegateHandle TickerHandle;
+	static constexpr float PollIntervalSeconds = 0.25f;
+}
+
+// A live lock owner means a SetPreviewPlatformAndWaitForCompletion is still working on its change.
+static bool IsWaitingForPreviewPlatformCompletion()
+{
+	return UE::Editor::PreviewPlatformWait::ActiveAction.IsValid();
+}
+
+TArray<FName> UEditorSubsystemBlueprintLibrary::GetPreviewPlatformOptions()
 {
 	// We gather all the available PreviewPlatform options from the PreviewPlatformMenu.
 
@@ -45,14 +62,26 @@ TArray<FName> UEditorSubsystemBlueprintLibrary::GetPreviewPlatformOptions() cons
 
 void UEditorSubsystemBlueprintLibrary::TogglePreviewPlatform()
 {
+	if (!GEditor)
+	{
+		return;
+	}
+
+	if (IsWaitingForPreviewPlatformCompletion())
+	{
+		UE_LOGF(LogBlueprint, Warning, "TogglePreviewPlatform ignored: a SetPreviewPlatformAndWaitForCompletion is still in flight");
+		return;
+	}
+
 	GEditor->TogglePreviewPlatform();
 }
 
-void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPlatformName)
+// Applies the preview platform matching the menu-entry name; file-local so every caller goes through the guarded BP entry points.
+static bool TrySetPreviewPlatformByName(FName PreviewShaderPlatformName)
 {
-	if (PreviewShaderPlatformName == NAME_None)
+	if (!GEditor)
 	{
-		return;
+		return false;
 	}
 
 	bool bFoundMatch = false;
@@ -63,11 +92,13 @@ void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPla
 		FName NameToCheck = GetPreviewPlatformDropdownName(Item.PreviewShaderPlatformName, Item.DeviceProfileName);
 		if (NameToCheck == PreviewShaderPlatformName)
 		{
-			bFoundMatch = true;
 			EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.PreviewShaderPlatformName);
 
 			if (ShaderPlatform < SP_NumPlatforms)
 			{
+				// Only report success once the change is actually requested; a name match with an
+				// unregistered shader platform must fail so waiting callers do not stall forever.
+				bFoundMatch = true;
 				const bool bIsDefaultShaderPlatform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform) == GMaxRHIShaderPlatform;
 
 				auto GetPreviewFeatureLevelInfo = [&]()
@@ -88,10 +119,25 @@ void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPla
 		}
 	}
 
-	// If we cannot find a match we emit a warning.
-	if (!bFoundMatch)
+	return bFoundMatch;
+}
+
+void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPlatformName)
+{
+	if (IsWaitingForPreviewPlatformCompletion())
 	{
-		UE_LOGF(LogBlueprint, Warning, "SetPreviewPlatform Blueprint Function could not find the PreviewShaderPlatform DeviceProfile combination: %ls", *PreviewShaderPlatformName.ToString());
+		UE_LOGF(LogBlueprint, Warning, "SetPreviewPlatform ignored: a SetPreviewPlatformAndWaitForCompletion is still in flight");
+		return;
+	}
+
+	if (PreviewShaderPlatformName == NAME_None)
+	{
+		return;
+	}
+
+	if (!TrySetPreviewPlatformByName(PreviewShaderPlatformName))
+	{
+		UE_LOGF(LogBlueprint, Warning, "SetPreviewPlatform could not apply '%ls': unknown PreviewShaderPlatform DeviceProfile combination or its shader platform is not registered in this session", *PreviewShaderPlatformName.ToString());
 	}
 }
 
@@ -111,6 +157,144 @@ FName UEditorSubsystemBlueprintLibrary::GetPreviewPlatformName()
 
 void UEditorSubsystemBlueprintLibrary::DisablePreviewPlatform()
 {
+	if (!GEditor)
+	{
+		return;
+	}
+
+	if (IsWaitingForPreviewPlatformCompletion())
+	{
+		UE_LOGF(LogBlueprint, Warning, "DisablePreviewPlatform ignored: a SetPreviewPlatformAndWaitForCompletion is still in flight");
+		return;
+	}
+
 	FPreviewPlatformInfo DisablePreviewPlatformInfo(GMaxRHIFeatureLevel, GMaxRHIShaderPlatform, NAME_None, NAME_None, NAME_None, false, NAME_None);
 	GEditor->SetPreviewPlatform(DisablePreviewPlatformInfo, false);
+}
+
+USetPreviewPlatformAndWaitForCompletionAction* USetPreviewPlatformAndWaitForCompletionAction::SetPreviewPlatformAndWaitForCompletion(FName PreviewShaderPlatformName, float NoWorkConfirmationSeconds)
+{
+	USetPreviewPlatformAndWaitForCompletionAction* Action = NewObject<USetPreviewPlatformAndWaitForCompletionAction>();
+	Action->RequestedPlatformName = PreviewShaderPlatformName;
+	// A NaN input would slip through Max (all NaN comparisons are false) and disable the confirmation window.
+	Action->NoWorkConfirmationSeconds = FMath::IsFinite(NoWorkConfirmationSeconds) ? FMath::Max(0.f, NoWorkConfirmationSeconds) : 0.5f;
+	return Action;
+}
+
+void USetPreviewPlatformAndWaitForCompletionAction::Activate()
+{
+	using namespace UE::Editor::PreviewPlatformWait;
+
+	if (!GEditor || IsWaitingForPreviewPlatformCompletion())
+	{
+		// Actor-hosted graphs silently drop unguarded script events in editor worlds.
+		FEditorScriptExecutionGuard ScriptGuard;
+		Failed.Broadcast(RequestedPlatformName);
+
+		// A double-Activate on the in-flight owner must not tear down its own live wait.
+		if (ActiveAction.Get() != this)
+		{
+			SetReadyToDestroy();
+		}
+		return;
+	}
+
+	// Take the lock before the synchronous switch: it pumps Slate via a modal slow task, and any
+	// re-entrant call during that pump must already see the wait as in flight.
+	ActiveAction = this;
+
+	if (!TrySetPreviewPlatformByName(RequestedPlatformName))
+	{
+		// Release the lock before broadcasting so a Failed handler can retry immediately (mirrors the Completed path).
+		ActiveAction.Reset();
+
+		FEditorScriptExecutionGuard ScriptGuard;
+		Failed.Broadcast(RequestedPlatformName);
+		SetReadyToDestroy();
+		return;
+	}
+
+	// The editor has no game instance to own async actions; root ourselves until completion.
+	AddToRoot();
+
+	SecondsWithoutWork = 0.f;
+	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis = TWeakObjectPtr<USetPreviewPlatformAndWaitForCompletionAction>(this)](float DeltaTime)
+	{
+		using namespace UE::Editor::PreviewPlatformWait;
+
+		USetPreviewPlatformAndWaitForCompletionAction* Action = WeakThis.Get();
+		if (!Action || !GEditor)
+		{
+			// Editor teardown (or a force-killed action) mid-wait: release everything without broadcasting into dying graphs.
+			TickerHandle.Reset();
+			if (Action)
+			{
+				Action->SetReadyToDestroy();
+			}
+			else
+			{
+				ActiveAction.Reset();
+			}
+			return false;
+		}
+
+		// Asset compilation matters too: the switch PostEditChanges every loaded texture, and lighting is
+		// wrong until the lightmaps among them finish re-encoding for the preview platform.
+		if (GShaderCompilingManager->IsCompiling() || FAssetCompilingManager::Get().GetNumRemainingAssets() > 0)
+		{
+			Action->SecondsWithoutWork = 0.f;
+			return true;
+		}
+
+		// FTSTicker passes the firing frame's delta rather than the elapsed interval, so credit the poll
+		// interval per quiet sample; queues dip to empty between compile batches, hence the window.
+		Action->SecondsWithoutWork += PollIntervalSeconds;
+		if (Action->SecondsWithoutWork < Action->NoWorkConfirmationSeconds)
+		{
+			return true;
+		}
+
+		TickerHandle.Reset();
+		Action->HandlePreviewPlatformChangeComplete();
+		return false;
+	}), PollIntervalSeconds);
+}
+
+void USetPreviewPlatformAndWaitForCompletionAction::SetReadyToDestroy()
+{
+	using namespace UE::Editor::PreviewPlatformWait;
+
+	// Only the lock owner may release the shared wait state; a rejected instance must not cancel the active wait.
+	if (ActiveAction.Get() == this)
+	{
+		if (TickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			TickerHandle.Reset();
+		}
+		ActiveAction.Reset();
+	}
+
+	RemoveFromRoot();
+	Super::SetReadyToDestroy();
+}
+
+void USetPreviewPlatformAndWaitForCompletionAction::HandlePreviewPlatformChangeComplete()
+{
+	using namespace UE::Editor::PreviewPlatformWait;
+
+	// Release the lock before broadcasting so a Completed handler can start the next wait immediately.
+	ActiveAction.Reset();
+
+	{
+		// The ticker context has no script guard; without one, actor-hosted graphs silently drop the event in editor worlds.
+		FEditorScriptExecutionGuard ScriptGuard;
+		Completed.Broadcast(UEditorSubsystemBlueprintLibrary::GetPreviewPlatformName());
+	}
+
+	// A Completed handler may have re-activated this same action; tearing down would kill that new wait.
+	if (ActiveAction.Get() != this)
+	{
+		SetReadyToDestroy();
+	}
 }
