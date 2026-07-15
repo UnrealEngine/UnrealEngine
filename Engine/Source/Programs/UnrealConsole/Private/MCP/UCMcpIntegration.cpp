@@ -8,7 +8,7 @@
 // ToolsetRegistry private headers (UnrealConsole.Build.cs adds Private/ to our include path).
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Module.h"
-#include "ToolsetRegistry/ToolsetManifestBaker.h"
+#include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
@@ -16,7 +16,9 @@ namespace UE::UnrealConsole::MCP
 {
 	namespace Private
 	{
-		TUniquePtr<UE::ToolsetRegistry::FToolsetRegistry> GRegistry;
+		// Non-owning: the ToolsetRegistry module owns the process-wide registry and destroys it on its
+		// own shutdown. We only hold a borrowed pointer to it.
+		UE::ToolsetRegistry::FToolsetRegistry* GRegistry = nullptr;
 		TUniquePtr<FToolsetRegistryToolAdapterManager> GAdapterManager;
 		FDelegateHandle GRefreshToolsHandle;
 	}
@@ -25,24 +27,33 @@ namespace UE::UnrealConsole::MCP
 	{
 		using namespace Private;
 
-		if (GRegistry.IsValid())
+		if (GRegistry != nullptr)
 		{
 			return;
 		}
 
-		GRegistry = MakeUnique<UE::ToolsetRegistry::FToolsetRegistry>();
+		// Use the process-wide registry owned by the ToolsetRegistry module (its constructor is private
+		// to that module, so we borrow rather than construct one here).
+		GRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		if (GRegistry == nullptr)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"UnrealConsole MCP: ToolsetRegistry module not loaded — MCP toolsets unavailable");
+			return;
+		}
+
 		GAdapterManager = MakeUnique<FToolsetRegistryToolAdapterManager>();
 
 		// Re-register adapters when ModelContextProtocol.RefreshTools fires (mirrors the editor module).
 		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 		{
 			GRefreshToolsHandle = Module->OnRefreshTools().AddLambda([]()
-			{
-				if (GAdapterManager.IsValid())
 				{
-					GAdapterManager->RegisterTools();
-				}
-			});
+					if (GAdapterManager.IsValid())
+					{
+						GAdapterManager->RegisterTools();
+					}
+				});
 		}
 
 		GAdapterManager->RegisterTools();
@@ -64,19 +75,20 @@ namespace UE::UnrealConsole::MCP
 			GAdapterManager.Reset();
 		}
 
-		GRegistry.Reset();
+		// Borrowed pointer — clear it, but the module owns the lifetime.
+		GRegistry = nullptr;
 	}
 
 	UE::ToolsetRegistry::FToolsetRegistry* GetToolsetRegistry()
 	{
-		return Private::GRegistry.Get();
+		return Private::GRegistry;
 	}
 
 	bool RegisterToolsetClass(UClass* ToolsetClass)
 	{
 		using namespace UE::ToolsetRegistry;
 
-		if (!Private::GRegistry.IsValid())
+		if (Private::GRegistry == nullptr)
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
 				"UnrealConsole MCP: RegisterToolsetClass called before Init()");
