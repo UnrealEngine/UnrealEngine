@@ -70,6 +70,11 @@ static struct
 	{
 		return AnsiMalloc(Size, Alignment);
 	}
+
+	ParkingLotPermanentAllocator* operator->()
+	{
+		return this;
+	}
 } ParkingLotPermanentAllocator;
 #endif
 
