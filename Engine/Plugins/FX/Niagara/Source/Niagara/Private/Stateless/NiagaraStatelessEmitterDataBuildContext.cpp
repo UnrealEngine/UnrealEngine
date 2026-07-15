@@ -4,6 +4,10 @@
 #include "Stateless/NiagaraStatelessEmitterData.h"
 #include "Stateless/NiagaraStatelessExpression.h"
 #include "Stateless/NiagaraStatelessParticleSimExecData.h"
+#include "Stateless/Expressions/NiagaraStatelessExpressionVec2.h"
+#include "Stateless/Expressions/NiagaraStatelessExpressionVec3.h"
+#include "Stateless/Expressions/NiagaraStatelessExpressionVec4.h"
+#include "Stateless/Expressions/NiagaraStatelessExpressionColor.h"
 
 #include "NiagaraDataSetCompiledData.h"
 #include "NiagaraParameterBinding.h"
@@ -189,6 +193,54 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddExpression(const FInstancedSt
 		DataOffset /= sizeof(uint32);
 	}
 	return DataOffset;
+}
+
+int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FVector2f&) const
+{
+	if (Binding.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+	{
+		FNiagaraStatelessExpressionVec2FromFloatBinding Promotion;
+		Promotion.A = Binding.GetName();
+		return AddExpression(FInstancedStruct::Make(Promotion));
+	}
+	ensure(!Binding.IsValid() || Binding.GetType() == FNiagaraTypeDefinition::GetVec2Def());
+	return AddRendererBinding(Binding);
+}
+
+int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FVector3f&) const
+{
+	if (Binding.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+	{
+		FNiagaraStatelessExpressionVec3FromFloatBinding Promotion;
+		Promotion.A = Binding.GetName();
+		return AddExpression(FInstancedStruct::Make(Promotion));
+	}
+	ensure(!Binding.IsValid() || Binding.GetType() == FNiagaraTypeDefinition::GetVec3Def() || Binding.GetType() == FNiagaraTypeDefinition::GetPositionDef());
+	return AddRendererBinding(Binding);
+}
+
+int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FVector4f&) const
+{
+	if (Binding.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+	{
+		FNiagaraStatelessExpressionVec4FromFloatBinding Promotion;
+		Promotion.A = Binding.GetName();
+		return AddExpression(FInstancedStruct::Make(Promotion));
+	}
+	ensure(!Binding.IsValid() || Binding.GetType() == FNiagaraTypeDefinition::GetVec4Def());
+	return AddRendererBinding(Binding);
+}
+
+int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FLinearColor&) const
+{
+	if (Binding.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+	{
+		FNiagaraStatelessExpressionColorFromFloatBinding Promotion;
+		Promotion.A = Binding.GetName();
+		return AddExpression(FInstancedStruct::Make(Promotion));
+	}
+	ensure(!Binding.IsValid() || Binding.GetType() == FNiagaraTypeDefinition::GetColorDef());
+	return AddRendererBinding(Binding);
 }
 
 void FNiagaraStatelessEmitterDataBuildContext::AddParticleSimulationExecSimulate(TFunction<void(const NiagaraStateless::FParticleSimulationContext&)> Func) const

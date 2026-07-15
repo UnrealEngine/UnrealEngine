@@ -26,6 +26,29 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraDistributionPropertyCustomization"
 
+namespace NiagaraDistributionPropertyCustomizationPrivate
+{
+	bool CanBindVariable(const FNiagaraTypeDefinition& VariableType, const FNiagaraTypeDefinition& TargetType)
+	{
+		if (VariableType == TargetType)
+		{
+			return true;
+		}
+
+		if (VariableType == FNiagaraTypeDefinition::GetFloatDef())
+		{
+			return
+				TargetType == FNiagaraTypeDefinition::GetVec2Def() ||
+				TargetType == FNiagaraTypeDefinition::GetVec3Def() ||
+				TargetType == FNiagaraTypeDefinition::GetVec4Def() ||
+				TargetType == FNiagaraTypeDefinition::GetColorDef() ||
+				TargetType == FNiagaraTypeDefinition::GetPositionDef();
+		}
+
+		return false;
+	}
+}
+
 class FNiagaraDistributionAdapter : public INiagaraDistributionAdapter, public TSharedFromThis<FNiagaraDistributionAdapter>
 {
 public:
@@ -621,7 +644,7 @@ public:
 				{
 					for (const FNiagaraVariable& Variable : History.Variables)
 					{
-						if (Variable.GetType() == AllowedTypeDef && Variable.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
+						if (NiagaraDistributionPropertyCustomizationPrivate::CanBindVariable(Variable.GetType(), AllowedTypeDef) && Variable.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
 						{
 							AvailableBindings.AddUnique(Variable);
 						}
@@ -631,7 +654,7 @@ public:
 
 			for (const FNiagaraVariableBase& Variable : OwnerSystem->GetExposedParameters().ReadParameterVariables())
 			{
-				if (Variable.GetType() == AllowedTypeDef)
+				if (NiagaraDistributionPropertyCustomizationPrivate::CanBindVariable(Variable.GetType(), AllowedTypeDef))
 				{
 					AvailableBindings.AddUnique(Variable);
 				}
@@ -643,7 +666,7 @@ public:
 			{
 				for (const FNiagaraVariable& NPCVariable : NPCollection->GetParameters())
 				{
-					if (NPCVariable.GetType() == AllowedTypeDef)
+					if (NiagaraDistributionPropertyCustomizationPrivate::CanBindVariable(NPCVariable.GetType(), AllowedTypeDef))
 					{
 						AvailableBindings.AddUnique(NPCVariable);
 					}

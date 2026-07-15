@@ -53,6 +53,23 @@ FVector3f FNiagaraStatelessExpressionVec3Binding::EvaluateInternal(const FEvalua
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FInstancedStruct FNiagaraStatelessExpressionVec3FromFloatBinding::BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const
+{
+	FNiagaraStatelessExpressionVec3FromFloatBinding BuiltExpression;
+	BuiltExpression.A = A;
+	BuiltExpression.ParameterOffset = BuildContext.AddRendererBinding(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), A));
+	BuiltExpression.ParameterOffset *= sizeof(uint32);
+	return FInstancedStruct::Make(BuiltExpression);
+}
+
+FVector3f FNiagaraStatelessExpressionVec3FromFloatBinding::EvaluateInternal(const FEvaluateContext& Context) const
+{
+	const float Value = Context.ParameterStore.GetParameterValueFromOffset<float>(ParameterOffset);
+	return FVector3f(Value, Value, Value);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FNiagaraStatelessExpressionVec3Add::FNiagaraStatelessExpressionVec3Add()
 {
 	A.InitializeAs<FNiagaraStatelessExpressionVec3Constant>();

@@ -56,6 +56,24 @@ struct FNiagaraStatelessExpressionVec4Binding final : public FNiagaraStatelessEx
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+USTRUCT()
+struct FNiagaraStatelessExpressionVec4FromFloatBinding final : public FNiagaraStatelessExpressionVec4
+{
+	GENERATED_BODY()
+
+	virtual ~FNiagaraStatelessExpressionVec4FromFloatBinding() = default;
+	virtual bool IsConstant() const override { return false; }
+	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
+	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override;
+
+	UPROPERTY()
+	FName A;
+
+	int32 ParameterOffset = INDEX_NONE;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 USTRUCT(meta = (OperationExpression, DisplayName = "Add Vec4"))
 struct FNiagaraStatelessExpressionVec4Add final : public FNiagaraStatelessExpressionVec4
 {

@@ -53,6 +53,23 @@ FLinearColor FNiagaraStatelessExpressionColorBinding::EvaluateInternal(const FEv
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FInstancedStruct FNiagaraStatelessExpressionColorFromFloatBinding::BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const
+{
+	FNiagaraStatelessExpressionColorFromFloatBinding BuiltExpression;
+	BuiltExpression.A = A;
+	BuiltExpression.ParameterOffset = BuildContext.AddRendererBinding(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), A));
+	BuiltExpression.ParameterOffset *= sizeof(uint32);
+	return FInstancedStruct::Make(BuiltExpression);
+}
+
+FLinearColor FNiagaraStatelessExpressionColorFromFloatBinding::EvaluateInternal(const FEvaluateContext& Context) const
+{
+	const float Value = Context.ParameterStore.GetParameterValueFromOffset<float>(ParameterOffset);
+	return FLinearColor(Value, Value, Value, Value);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FNiagaraStatelessExpressionColorAdd::FNiagaraStatelessExpressionColorAdd()
 {
 	A.InitializeAs<FNiagaraStatelessExpressionColorConstant>();

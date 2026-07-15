@@ -56,6 +56,24 @@ struct FNiagaraStatelessExpressionColorBinding final : public FNiagaraStatelessE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+USTRUCT()
+struct FNiagaraStatelessExpressionColorFromFloatBinding final : public FNiagaraStatelessExpressionColor
+{
+	GENERATED_BODY()
+
+	virtual ~FNiagaraStatelessExpressionColorFromFloatBinding() = default;
+	virtual bool IsConstant() const override { return false; }
+	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
+	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
+
+	UPROPERTY()
+	FName A;
+
+	int32 ParameterOffset = INDEX_NONE;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 USTRUCT(meta = (OperationExpression, DisplayName = "Add Color"))
 struct FNiagaraStatelessExpressionColorAdd final : public FNiagaraStatelessExpressionColor
 {

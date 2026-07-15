@@ -77,6 +77,14 @@ private:
 	// The returned value is INDEX_NONE is the variables is index otherwise the offset in DWORDs
 	NIAGARA_API int32 AddExpression(const FInstancedStruct& Expression) const;
 
+	// Adds a binding to the renderer parameter store
+	// Allows promotion of the type from the binding to the execpected type (i.e. promote float -> vector)
+	template<typename TType> int32 AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const TType&) const { return AddRendererBinding(Binding); }
+	NIAGARA_API int32 AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FVector2f&) const;
+	NIAGARA_API int32 AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FVector3f&) const;
+	NIAGARA_API int32 AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FVector4f&) const;
+	NIAGARA_API int32 AddRendererBindingOrPromote(const FNiagaraVariableBase& Binding, const FLinearColor&) const;
+
 private:
 	template<typename TType>
 	FNiagaraStatelessBuiltDistributionType InternalAddDistribution(ENiagaraDistributionMode Mode, TConstArrayView<TType> Values, const FVector2f& TimeRange, const uint8 LookupValueMode, TType DefaultValue) const
@@ -178,7 +186,7 @@ public:
 		}
 		else if (Distribution.Mode == ENiagaraDistributionMode::Binding)
 		{
-			return InternalAddDistribution(AddRendererBinding(Distribution.ParameterBinding), 1, TDistribution::GetDefaultValue(), false);
+			return InternalAddDistribution(AddRendererBindingOrPromote(Distribution.ParameterBinding, TDistribution::GetDefaultValue()), 1, TDistribution::GetDefaultValue(), false);
 		}
 		else if (Distribution.Mode == ENiagaraDistributionMode::Expression)
 		{
@@ -210,7 +218,7 @@ public:
 		if (Distribution.Mode == ENiagaraDistributionMode::Binding)
 		{
 			//-OPT: If the expression is constant we can just resolve to a range rather than adding to the parameter store
-			Range.ParameterOffset = AddRendererBinding(Distribution.ParameterBinding);
+			Range.ParameterOffset = AddRendererBindingOrPromote(Distribution.ParameterBinding, DefaultValue);
 		}
 		else if (Distribution.Mode == ENiagaraDistributionMode::Expression)
 		{
