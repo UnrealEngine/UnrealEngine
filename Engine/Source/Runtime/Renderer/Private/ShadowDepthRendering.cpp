@@ -57,6 +57,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "Rendering/NaniteStreamingManager.h"
+#include "RendererPrivateUtils.h"
 #include "RenderResource.h"
 #include "RHI.h"
 #include "RHIBreadcrumbs.h"
@@ -1852,11 +1853,7 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::RenderShadowDepthMapAtlases);
 
-	const bool bNaniteEnabled = 
-		UseNanite(ShaderPlatform) &&
-		ViewFamily.EngineShowFlags.NaniteMeshes &&
-		CVarNaniteShadows.GetValueOnRenderThread() != 0 &&
-		Nanite::GStreamingManager.HasResourceEntries();
+	const bool bNaniteEnabled = ::ShouldRenderNanite(ShaderPlatform, ViewFamily) && CVarNaniteShadows.GetValueOnRenderThread() != 0;
 
 	Scene->PrevAtlasHZBs.SetNum(SortedShadowsForShadowDepthPass.ShadowMapAtlases.Num());
 
@@ -2087,10 +2084,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 	// culling.
 	InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
 
-	const bool bNaniteEnabled = 
-		UseNanite(ShaderPlatform) &&
-		ViewFamily.EngineShowFlags.NaniteMeshes &&
-		Nanite::GStreamingManager.HasResourceEntries();
+	const bool bNaniteEnabled = ::ShouldRenderNanite(ShaderPlatform, ViewFamily);
 
 	if (ShadowSceneRenderer)
 	{

@@ -6,12 +6,14 @@
 #include "RenderTargetPool.h"
 #include "RHIDefinitions.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Rendering/NaniteStreamingManager.h"
 #include "VisualizeTexture.h"
 #include "SystemTextures.h"
 #include "UnifiedBuffer.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Substrate/Substrate.h"
 #include "SceneTextures.h"
+#include "SceneRendering.h"
 
 static int32 GSkipNaniteLPIs = 1;
 static FAutoConsoleVariableRef CVarSkipNaniteLPIs(
@@ -34,6 +36,12 @@ bool ShouldSkipNaniteLPIs(EShaderPlatform ShaderPlatform)
 	return (GSkipNaniteLPIs > 1 
 		|| ( GSkipNaniteLPIs == 1 && !IsStaticLightingAllowed()))
 		&& UseNanite(ShaderPlatform);
+}
+
+bool ShouldRenderNanite(EShaderPlatform ShaderPlatform, const FViewFamilyInfo& ViewFamily)
+{
+	const FEngineShowFlags& Flags = ViewFamily.EngineShowFlags;
+	return UseNanite(ShaderPlatform) && Flags.NaniteMeshes && !Flags.CollisionVisibility && !Flags.CollisionPawn && Nanite::GStreamingManager.HasResourceEntries();
 }
 
 class FRTWriteMaskDecodeCS : public FGlobalShader

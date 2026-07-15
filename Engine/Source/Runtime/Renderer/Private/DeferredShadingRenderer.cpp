@@ -122,6 +122,7 @@
 #include "Rendering/NaniteStreamingManager.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "RenderUtils.h"
+#include "RendererPrivateUtils.h"
 #include "RHI.h"
 #include "RHIBreadcrumbs.h"
 #include "RHICommandList.h"
@@ -556,8 +557,7 @@ bool FDeferredShadingSceneRenderer::ShouldRenderPrePass() const
  */
 bool FDeferredShadingSceneRenderer::ShouldRenderNanite() const
 {
-	const FEngineShowFlags& Flags = ViewFamily.EngineShowFlags;
-	return UseNanite(ShaderPlatform) && Flags.NaniteMeshes && !Flags.CollisionVisibility && !Flags.CollisionPawn && Nanite::GStreamingManager.HasResourceEntries();
+	return ::ShouldRenderNanite(ShaderPlatform, ViewFamily);
 }
 
 bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer)

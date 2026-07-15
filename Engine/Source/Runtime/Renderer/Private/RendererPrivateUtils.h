@@ -7,11 +7,14 @@
 #include "RHICommandList.h"
 #include "RenderGraphUtils.h"
 
+class FViewFamilyInfo;
+
 /**
  * Returns true if Nanite primitives are to be skipped in Light Primitive Interactions (LPI) and the primitive acceleration structure (octree).
  */
 bool ShouldSkipNaniteLPIs(EShaderPlatform ShaderPlatform);
 
+bool ShouldRenderNanite(EShaderPlatform ShaderPlatform, const FViewFamilyInfo& ViewFamily);
 
 class FTileTexCoordVertexBuffer : public FVertexBuffer
 {
