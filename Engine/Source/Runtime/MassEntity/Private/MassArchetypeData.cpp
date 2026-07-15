@@ -2034,8 +2034,7 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
 
-	TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange> Subchunks(EntityCollection.GetRanges());
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : Subchunks)
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection.GetRanges())
 	{
 		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
 		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
@@ -2075,7 +2074,6 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 		const FMassEntityHandle* EntitiesArray = Chunk.GetEntityArray(EntityListOffsetWithinChunk);
 		TArrayView<const FMassEntityHandle> EntityHandlesView(&EntitiesArray[EntityRange.SubchunkStart], RangeLength);
 		FStructArrayView PayloadSlice(*ElementType, Payload.GetDataAt(EntitiesHandled), RangeLength);
-		// @todo we could add a move-semantics flavor of BatchAddElementInstancesToEntities - Payload is const so would be hackish - needs consideration
 		SparseElementsStorage->BatchAddElementInstancesToEntities(EntityHandlesView, MoveTemp(PayloadSlice));
 
 		EntitiesHandled += RangeLength;
@@ -2092,8 +2090,7 @@ void FMassArchetypeData::BatchRemoveSparseElementFromEntities(const FMassArchety
 
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
 
-	TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange> Subchunks(EntityCollection.GetRanges());
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : Subchunks)
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection.GetRanges())
 	{
 		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
 		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
