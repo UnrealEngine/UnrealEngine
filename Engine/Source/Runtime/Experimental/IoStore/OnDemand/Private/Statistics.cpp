@@ -866,9 +866,17 @@ struct FInstallCacheAnalytics
 	double TotalFragmentionRatio = 0.0;
 	double DefraggedBlockFragmentionRatio = 0.0;
 
+	FOnDemandInstallCacheStats::FChunkAgeBucketTracker RemovedChunkCreationTicks;
+
 	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 
-	static FInstallCacheAnalytics& Get(EOnDemandInstallCasType CasType)
+	void Reset()
+	{
+		EOnDemandInstallCasType LocalCasType = CasType;
+		*this = FInstallCacheAnalytics{ .CasType = LocalCasType };
+	}
+
+	static FInstallCacheAnalytics& Get(EOnDemandInstallCasType CasType, bool bTryGet = false)
 	{
 		check(CasType != EOnDemandInstallCasType::None);
 
@@ -879,13 +887,35 @@ struct FInstallCacheAnalytics
 		{
 			if (CasType == EOnDemandInstallCasType::MMap)
 			{
-				static FInstallCacheAnalytics MMapCacheAnalytics{ .CasType = EOnDemandInstallCasType::MMap };
-				return MMapCacheAnalytics;
+				// Lazy init so we don't send analytics if we don't use MMap cache.
+				// Even if the platform supports mmap, mmap cache may not be enabled.
+				static TOptional<FInstallCacheAnalytics> MMapCacheAnalytics;
+				if (MMapCacheAnalytics.IsSet())
+				{
+					return *MMapCacheAnalytics;
+				}
+
+				if (!bTryGet)
+				{
+					MMapCacheAnalytics.Emplace().CasType = EOnDemandInstallCasType::MMap;
+					return *MMapCacheAnalytics;
+				}
 			}
 		}
 		
 		static FInstallCacheAnalytics InstallCacheAnalytics{ .CasType = EOnDemandInstallCasType::General };
 		return InstallCacheAnalytics;
+	}
+
+	static FInstallCacheAnalytics* TryGet(EOnDemandInstallCasType CasType)
+	{
+		FInstallCacheAnalytics& Result = Get(CasType, true);
+		if (Result.CasType == CasType)
+		{
+			return &Result;
+		}
+
+		return nullptr;
 	}
 };
 FMutex FInstallCacheAnalytics::Mutex;
@@ -2100,11 +2130,11 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 
 		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 		{
-			FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
-			if (InstallCacheAnalytics.CasType == CasType) // If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General
+			FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::TryGet(CasType);
+			if (InstallCacheAnalytics)
 			{
-				CurrentInstallCacheAnalytics.Add(InstallCacheAnalytics);
-				InstallCacheAnalytics = FInstallCacheAnalytics{ .CasType = CasType };
+				CurrentInstallCacheAnalytics.Add(*InstallCacheAnalytics);
+				InstallCacheAnalytics->Reset();
 			}
 		}
 	}
@@ -2167,6 +2197,7 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 		for (FInstallCacheAnalytics& InstallCacheAnalytics : CurrentInstallCacheAnalytics)
 		{
 			INSTALL_CACHE_ANALYTICS_LIST(COUNT_ANALYTIC)
+			AnalyticCount += UE_ARRAY_COUNT(InstallCacheAnalytics.RemovedChunkCreationTicks.Buckets);
 		}
 		OutAnalyticsArray.Reserve(AnalyticCount);
 		#undef COUNT_ANALYTIC
@@ -2200,6 +2231,11 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 			AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 				INSTALL_CACHE_ANALYTICS_LIST(REPORT_ANALYTIC)
 			);
+
+			for (const FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheAnalytics.RemovedChunkCreationTicks.Buckets)
+			{
+				OutAnalyticsArray.Emplace(FString::Printf(TEXT("%s%sEvicted%s"), PrefixStr, DotStr, *Bucket.GetNameString()), Bucket.Count);
+			}
 		}
 		#undef REPORT_ANALYTIC
 	}
@@ -2217,6 +2253,13 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 		{
 			FInstallCacheAnalytics& InstallCacheAnalytics = CurrentInstallCacheAnalytics[Index];
 			UE_LOGFMT_EX(LogIoStoreOnDemand, Log, "IAD {CasType} Cache Stats:\n" INSTALL_CACHE_ANALYTICS_LIST(ANALYTIC_LOG_FORMAT), UE_LOGFMT_FIELD("CasType", LexToString(InstallCacheAnalytics.CasType)) INSTALL_CACHE_ANALYTICS_LIST(ANALYTIC_LOG_VALUE));
+
+			UE_LOGFMT(LogIoStoreOnDemand, Log, "IAD {CasType} Cache Persistence Stats:", LexToString(InstallCacheAnalytics.CasType));
+			for (const FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheAnalytics.RemovedChunkCreationTicks.Buckets)
+			{
+				UE_LOGFMT(LogIoStoreOnDemand, Log, "stat:\t{BucketName} {BucketCount}", Bucket.GetNameString(), Bucket.Count);
+			}
+			UE_LOGFMT(LogIoStoreOnDemand, Log, "\n");
 		}
 
 		#undef ANALYTIC_LOG_FORMAT
@@ -2248,6 +2291,10 @@ FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker()
 	: Now(FDateTime::UtcNow())
 	, Buckets{
 			// Days, Hours, Minutes, Seconds
+			FAgeBucket{.Max{ 0, 0,  0, 10}},
+			FAgeBucket{.Max{ 0, 0,  0, 30}},
+			FAgeBucket{.Max{ 0, 0,  1, 0}},
+			FAgeBucket{.Max{ 0, 0,  5, 0}},
 			FAgeBucket{.Max{ 0, 0, 10, 0}},
 			FAgeBucket{.Max{ 0, 1,  0, 0}},
 			FAgeBucket{.Max{ 0, 8,  0, 0}},
@@ -2260,7 +2307,13 @@ FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker()
 			FAgeBucket{}
 		}
 {
-	static_assert(UE_ARRAY_COUNT(Buckets) == 10);
+	static_assert(UE_ARRAY_COUNT(Buckets) == 14);
+}
+
+FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker(const FChunkAgeBucketTracker& Other)
+	: FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker()
+{
+	*this = Other;
 }
 
 void FOnDemandInstallCacheStats::FChunkAgeBucketTracker::OnChunkRemoved(int64 ChunkCreationTicks)
@@ -2278,6 +2331,13 @@ void FOnDemandInstallCacheStats::FChunkAgeBucketTracker::OnChunkRemoved(int64 Ch
 
 FString FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FAgeBucket::GetNameString() const
 {
+	const FTimespan OneMinute{ 0, 0, 1, 0 };
+
+	if (Max < OneMinute)
+	{
+		return TEXT("ChunkAge") + Max.ToString(TEXT("%dd_%hh_%mm_%ss"));
+	}
+
 	if (Max < FTimespan::MaxValue())
 	{
 		return TEXT("ChunkAge") + Max.ToString(TEXT("%dd_%hh_%mm"));
@@ -2476,6 +2536,7 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
 		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
 		InstallCacheAnalytics.EvictedBytes += TotalEvictedChunkSize;
+		InstallCacheAnalytics.RemovedChunkCreationTicks += RemovedChunkCreationTicks;
 	}
 
 	const FDateTime Now = FDateTime::UtcNow();

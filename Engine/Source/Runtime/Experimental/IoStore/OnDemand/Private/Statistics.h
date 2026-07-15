@@ -164,6 +164,7 @@ public:
 	{
 	public:
 		FChunkAgeBucketTracker() IAS_STATISTICS_IMPL()
+		FChunkAgeBucketTracker(const FChunkAgeBucketTracker& Other) IAS_STATISTICS_IMPL()
 
 		void OnChunkRemoved(int64 ChunkCreationTicks) IAS_STATISTICS_IMPL()
 
@@ -175,8 +176,31 @@ public:
 			FString GetNameString() const IAS_STATISTICS_IMPL(FString())
 		};
 
-		const FDateTime Now;
-		FAgeBucket Buckets[10];
+		FChunkAgeBucketTracker& operator=(const FChunkAgeBucketTracker& Other)
+		{
+			Now = Other.Now;
+			const size_t Count = UE_ARRAY_COUNT(Buckets);
+			for (size_t i = 0; i < Count; ++i)
+			{
+				Buckets[i].Count = Other.Buckets[i].Count;
+			}
+
+			return *this;
+		}
+
+		FChunkAgeBucketTracker& operator+=(const FChunkAgeBucketTracker& Other)
+		{
+			const size_t Count = UE_ARRAY_COUNT(Buckets);
+			for (size_t i = 0; i < Count; ++i)
+			{
+				Buckets[i].Count += Other.Buckets[i].Count;
+			}
+
+			return *this;
+		}
+
+		FDateTime Now;
+		FAgeBucket Buckets[14];
 	};
 
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
