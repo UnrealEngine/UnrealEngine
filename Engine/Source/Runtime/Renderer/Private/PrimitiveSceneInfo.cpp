@@ -1851,11 +1851,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 			int32 PackedIndex = SceneInfo->PackedIndex;
 			FPersistentPrimitiveIndex PersistentIndex = SceneInfo->PersistentIndex;
 
-			if (Proxy->CastsDynamicIndirectShadow())
-			{
-				Scene->DynamicIndirectCasterPrimitives.Add(SceneInfo);
-			}
-
 			Scene->PrimitiveSceneProxies[PackedIndex] = Proxy;
 			Scene->PrimitiveTransforms[PackedIndex] = Proxy->GetLocalToWorld();
 
@@ -1983,11 +1978,6 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 	if (LightmapDataOffset != INDEX_NONE)
 	{
 		Scene->GPUScene.LightmapDataAllocator.Free(LightmapDataOffset, NumLightmapDataEntries);
-	}
-
-	if (Proxy->CastsDynamicIndirectShadow())
-	{
-		Scene->DynamicIndirectCasterPrimitives.RemoveSingleSwap(this);
 	}
 
 	IndirectLightingCacheAllocation = NULL;

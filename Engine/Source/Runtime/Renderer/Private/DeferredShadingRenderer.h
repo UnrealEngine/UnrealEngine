@@ -583,8 +583,6 @@ private:
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 		ERDGPassFlags ComputePassFlags);
 
-	void CreateIndirectCapsuleShadows();
-
 	void RenderPrePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef SceneDepthTexture, FInstanceCullingManager& InstanceCullingManager, FRDGTextureRef* FirstStageDepthBuffer);
 	void RenderPrePassHMD(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef SceneDepthTexture);
 
@@ -906,11 +904,6 @@ private:
 		const FLightSceneInfo* LightSceneInfo,
 		bool bSupportShadowMaps,
 		FTranslucentLightInjectionCollector& Collector);
-
-	/** Renders indirect shadows from capsules modulated onto scene color. */
-	void RenderIndirectCapsuleShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures) const;
-
-	
 
 	void RenderDeferredShadowProjections(
 		FRDGBuilder& GraphBuilder,

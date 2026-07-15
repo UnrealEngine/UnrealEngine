@@ -27,6 +27,7 @@
 #include "LightSceneInfo.h"
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
+#include "CapsuleShadowRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "FXSystem.h"
 #include "PostProcess/PostProcessing.h"
@@ -5659,7 +5660,7 @@ void FDeferredShadingSceneRenderer::ComputeLightVisibility()
 {
 	FSceneRenderer::ComputeLightVisibility();
 
-	CreateIndirectCapsuleShadows();
+	GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().CreateIndirectCapsuleShadows();
 
 	SetupVolumetricFog();
 }

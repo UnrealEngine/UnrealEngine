@@ -25,6 +25,7 @@ LightGridInjection.cpp
 #include "BasePassRendering.h"
 #include "LogRenderer.h"
 #include "ScenePrivate.h"
+#include "CapsuleShadowRendering.h"
 #include "ClearQuad.h"
 #include "VolumetricFog.h"
 #include "VolumetricCloudRendering.h"
@@ -2164,7 +2165,7 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 				}
 			}
 
-			RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ForwardScreenSpaceShadowMask.Target, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
+			GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ForwardScreenSpaceShadowMask.Target, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
 
 			if (LightSceneInfo->GetDynamicShadowMapChannel() >= 0 && LightSceneInfo->GetDynamicShadowMapChannel() < 4)
 			{

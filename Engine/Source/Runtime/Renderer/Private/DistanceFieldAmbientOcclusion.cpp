@@ -18,6 +18,7 @@
 #include "Lumen/Lumen.h"
 #include "MegaLights/MegaLights.h"
 #include "ScenePrivate.h"
+#include "CapsuleShadowRendering.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "Substrate/Substrate.h"
 
@@ -977,7 +978,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 			DistanceFieldNormal,
 			PerViewBentNormal);
 
-		RenderCapsuleShadowsForMovableSkylight(GraphBuilder, View, PerViewBentNormal);
+		GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleShadowsForMovableSkylight(GraphBuilder, View, PerViewBentNormal);
 
 		// Upsample to full resolution, write to output in case of debug AO visualization or scene color modulation (standard upsampling is done later together with sky lighting and reflection environment)
 		if (bModulateToSceneColor || bModulateToScreenSpaceAO || bVisualizeAmbientOcclusion)

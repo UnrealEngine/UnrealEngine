@@ -2188,6 +2188,27 @@ public:
 	FSceneExtensionsRenderers& GetSceneExtensionsRenderers() { return SceneExtensionsRenderers; }
 	const FSceneExtensionsRenderers& GetSceneExtensionsRenderers() const { return SceneExtensionsRenderers; }
 
+	template <typename TRenderer>
+	TRenderer& GetSceneExtensionRenderer()
+	{
+		return SceneExtensionsRenderers.GetRenderer<TRenderer>();
+	}
+	template <typename TRenderer>
+	const TRenderer& GetSceneExtensionRenderer() const
+	{
+		return SceneExtensionsRenderers.GetRenderer<TRenderer>();
+	}
+	template <typename TRenderer>
+	TRenderer* GetSceneExtensionRendererPtr()
+	{
+		return SceneExtensionsRenderers.GetRendererPtr<TRenderer>();
+	}
+	template <typename TRenderer>
+	const TRenderer* GetSceneExtensionRendererPtr() const
+	{
+		return SceneExtensionsRenderers.GetRendererPtr<TRenderer>();
+	}
+
 	/** The views being rendered. */
 	TArray<FViewInfo> Views;
 
@@ -2456,12 +2477,6 @@ public:
 		TConstArrayView<const FLightSceneInfo*> RayTracedLightsToInject,
 		FRDGTexture*& OutLocalShadowedLightScattering);
 
-	/** Renders capsule shadows for movable skylights, using the cone of visibility (bent normal) from DFAO. */
-	void RenderCapsuleShadowsForMovableSkylight(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		FRDGTextureRef& BentNormalOutput) const;
-
 	/** Render Ambient Occlusion using mesh distance fields on a screen based grid. */
 	void RenderDistanceFieldAOScreenGrid(
 		FRDGBuilder& GraphBuilder,
@@ -2673,14 +2688,6 @@ protected:
 
 	/** Gathers dynamic mesh elements for all shadows. */
 	void GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& TaskData);
-
-	/** Renders capsule shadows for all per-object shadows using it for the given light. */
-	bool RenderCapsuleDirectShadows(
-		FRDGBuilder& GraphBuilder,
-		const FLightSceneInfo& LightSceneInfo,
-		FRDGTextureRef ScreenShadowMaskTexture,
-		TArrayView<const FProjectedShadowInfo* const> CapsuleShadows,
-		bool bProjectingForForwardShading) const;
 
 	/** Performs once per frame setup prior to visibility determination. */
 	void PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder);

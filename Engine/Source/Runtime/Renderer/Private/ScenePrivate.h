@@ -1918,9 +1918,6 @@ public:
 	/** The decals in the scene. */
 	TArray<FDeferredDecalProxy*> Decals;
 
-	/** Potential capsule shadow casters registered to the scene. */
-	TArray<FPrimitiveSceneInfo*> DynamicIndirectCasterPrimitives; 
-
 	TArray<class FPlanarReflectionSceneProxy*> PlanarReflections;
 	TArray<class UPlanarReflectionComponent*> PlanarReflections_GameThread;
 

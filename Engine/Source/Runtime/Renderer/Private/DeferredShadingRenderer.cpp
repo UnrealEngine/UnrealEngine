@@ -135,6 +135,7 @@
 #include "SceneManagement.h"
 #include "SceneOcclusion.h"
 #include "ScenePrivate.h"
+#include "CapsuleShadowRendering.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
@@ -2979,7 +2980,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		
 		if (IsForwardShadingEnabled(ShaderPlatform))
 		{
-			RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
+			GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
 		}
 
 		FTranslucencyLightingVolumeTextures TranslucencyLightingVolumeTextures;
@@ -3454,7 +3455,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			MarkUsedTranslucencyVolumeVoxels();
 
 			// These modulate the scenecolor output from the basepass, which is assumed to be indirect lighting
-			RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
+			GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
 
 			// These modulate the scene color output from the base pass, which is assumed to be indirect lighting
 			RenderDFAOAsIndirectShadowing(GraphBuilder, SceneTextures, DynamicBentNormalAOTextures);

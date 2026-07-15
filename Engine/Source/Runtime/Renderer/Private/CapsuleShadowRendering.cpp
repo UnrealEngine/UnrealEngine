@@ -30,8 +30,95 @@
 #include "ClearQuad.h"
 #include "RendererPrivateUtils.h"
 #include "Substrate/Substrate.h"
+#include "ScenePrimitiveUpdates.h"
 
 DECLARE_GPU_STAT_NAMED(CapsuleShadows, TEXT("Capsule Shadows"));
+
+IMPLEMENT_SCENE_EXTENSION(FCapsuleShadowSceneExtension);
+
+/** Drives caster registration from the scene change sets. */
+class FCapsuleShadowSceneExtensionUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FCapsuleShadowSceneExtensionUpdater, FCapsuleShadowSceneExtension);
+
+public:
+	FCapsuleShadowSceneExtensionUpdater(FCapsuleShadowSceneExtension& InExtension)
+		: Extension(InExtension)
+		// Cached once so PreSceneUpdate and PostSceneUpdate agree even if the cvars change mid-update.
+		, bTrackCasters(SupportsCapsuleIndirectShadows(InExtension.Scene.GetShaderPlatform()))
+	{
+	}
+
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override
+	{
+		if (!bTrackCasters)
+		{
+			if (Extension.bTrackingCasters)
+			{
+				Extension.DynamicIndirectCasterPrimitives.Empty();
+				Extension.bTrackingCasters = false;
+			}
+			return;
+		}
+
+		if (!Extension.bTrackingCasters)
+		{
+			// Just (re)enabled; the list is rebuilt from the full primitive set in PostSceneUpdate.
+			return;
+		}
+
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
+		{
+			if (PrimitiveSceneInfo->Proxy->CastsDynamicIndirectShadow())
+			{
+				Extension.DynamicIndirectCasterPrimitives.RemoveSingleSwap(PrimitiveSceneInfo);
+			}
+		}
+	}
+
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
+	{
+		if (!bTrackCasters)
+		{
+			return;
+		}
+
+		if (!Extension.bTrackingCasters)
+		{
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Extension.Scene.Primitives)
+			{
+				if (PrimitiveSceneInfo->Proxy->CastsDynamicIndirectShadow())
+				{
+					Extension.DynamicIndirectCasterPrimitives.Add(PrimitiveSceneInfo);
+				}
+			}
+			Extension.bTrackingCasters = true;
+			return;
+		}
+
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
+		{
+			if (PrimitiveSceneInfo->Proxy->CastsDynamicIndirectShadow())
+			{
+				Extension.DynamicIndirectCasterPrimitives.Add(PrimitiveSceneInfo);
+			}
+		}
+	}
+
+private:
+	FCapsuleShadowSceneExtension& Extension;
+	const bool bTrackCasters;
+};
+
+ISceneExtensionUpdater* FCapsuleShadowSceneExtension::CreateUpdater()
+{
+	return new FCapsuleShadowSceneExtensionUpdater(*this);
+}
+
+ISceneExtensionRenderer* FCapsuleShadowSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	return new FCapsuleShadowSceneExtensionRenderer(InSceneRenderer, *this);
+}
 
 int32 GCapsuleShadows = 1;
 FAutoConsoleVariableRef CVarCapsuleShadows(
@@ -457,13 +544,19 @@ void SetupCapsuleShadowingParameters(
 	Parameters.DFAtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, Scene->DistanceFieldSceneData);
 }
 
-bool FSceneRenderer::RenderCapsuleDirectShadows(
+bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
 	FRDGBuilder& GraphBuilder,
 	const FLightSceneInfo& LightSceneInfo,
 	FRDGTextureRef ScreenShadowMaskTexture,
 	TArrayView<const FProjectedShadowInfo* const> CapsuleShadows,
-	bool bProjectingForForwardShading) const
+	bool bProjectingForForwardShading)
 {
+	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+	const FScene* Scene = SceneRenderer.Scene;
+	const FStaticShaderPlatform ShaderPlatform = Scene->GetShaderPlatform();
+	const FViewFamilyInfo& ViewFamily = *SceneRenderer.GetViewFamily();
+	TArray<FViewInfo>& Views = SceneRenderer.Views;
+
 	bool bAllViewsHaveViewState = true;
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -692,18 +785,20 @@ bool FSceneRenderer::RenderCapsuleDirectShadows(
 	return true;
 }
 
-void FDeferredShadingSceneRenderer::CreateIndirectCapsuleShadows()
+void FCapsuleShadowSceneExtensionRenderer::CreateIndirectCapsuleShadows()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CreateIndirectCapsuleShadows);
 
-	if (!SupportsCapsuleIndirectShadows(ShaderPlatform))
+	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+	TArray<FViewInfo>& Views = SceneRenderer.Views;
+
+	if (!SupportsCapsuleIndirectShadows(SceneRenderer.Scene->GetShaderPlatform()))
 	{
 		return;
 	}
 
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->DynamicIndirectCasterPrimitives.Num(); PrimitiveIndex++)
+	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Extension.DynamicIndirectCasterPrimitives)
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->DynamicIndirectCasterPrimitives[PrimitiveIndex];
 		FPrimitiveSceneProxy* PrimitiveProxy = PrimitiveSceneInfo->Proxy;
 
 		if (PrimitiveProxy->CastsDynamicShadow() && PrimitiveProxy->CastsDynamicIndirectShadow())
@@ -771,15 +866,10 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 	const float CosFadeStartAngle = FMath::Cos(GCapsuleShadowFadeAngleFromVertical);
 	const FSkyLightSceneProxy* SkyLight = Scene ? Scene->SkyLight : NULL;
 
-	static TArray<FCapsuleShape3f> CapsuleShapeData;
-	static TArray<FVector4f> CapsuleLightSourceData;
-	static TArray<int32, TInlineAllocator<1>> MeshDistanceFieldCasterIndices;
-	static TArray<FVector4f> DistanceFieldCasterLightSourceData;
-
-	CapsuleShapeData.Reset();
-	MeshDistanceFieldCasterIndices.Reset();
-	CapsuleLightSourceData.Reset();
-	DistanceFieldCasterLightSourceData.Reset();
+	TArray<FCapsuleShape3f> CapsuleShapeData;
+	TArray<FVector4f> CapsuleLightSourceData;
+	TArray<int32, TInlineAllocator<1>> MeshDistanceFieldCasterIndices;
+	TArray<FVector4f> DistanceFieldCasterLightSourceData;
 
 	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = Scene && (Scene->VolumetricLightmapSceneData.HasData() || (Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled));
 
@@ -883,13 +973,16 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 		}
 	}
 
+	NumCapsuleShapes = CapsuleShapeData.Num();
+	NumMeshDistanceFieldCasters = MeshDistanceFieldCasterIndices.Num();
+
 	if (CapsuleShapeData.Num() > 0 || MeshDistanceFieldCasterIndices.Num() > 0)
 	{
 		if (CapsuleShapeData.Num() > 0)
 		{
 			// Upload capsule shape data
 			// TODO: Use FRDGUploadData
-			FRDGBufferRef IndirectShadowCapsuleShapesVertexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("IndirectShadowCapsuleShapesVertexBuffer"), CapsuleShapeData);
+			FRDGBufferRef IndirectShadowCapsuleShapesVertexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("IndirectShadowCapsuleShapesVertexBuffer"), MoveTemp(CapsuleShapeData));
 			Output.IndirectShadowCapsuleShapesSRV = GraphBuilder.CreateSRV(IndirectShadowCapsuleShapesVertexBuffer);
 		}
 
@@ -897,7 +990,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 		{
 			// Upload mesh distance field caster indices
 			// TODO: Use FRDGUploadData
-			FRDGBufferRef IndirectShadowMeshDistanceFieldCasterIndicesVertexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("IndirectShadowMeshDistanceFieldCasterIndicesVertexBuffer"), MeshDistanceFieldCasterIndices);
+			FRDGBufferRef IndirectShadowMeshDistanceFieldCasterIndicesVertexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("IndirectShadowMeshDistanceFieldCasterIndicesVertexBuffer"), MoveTemp(MeshDistanceFieldCasterIndices));
 			Output.IndirectShadowMeshDistanceFieldCasterIndicesSRV = GraphBuilder.CreateSRV(IndirectShadowMeshDistanceFieldCasterIndicesVertexBuffer);
 		}
 
@@ -956,15 +1049,17 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 		}
 	}
 
-	NumCapsuleShapes = CapsuleShapeData.Num();
-	NumMeshDistanceFieldCasters = MeshDistanceFieldCasterIndices.Num();
-
 	return Output;
 }
 
-void FDeferredShadingSceneRenderer::RenderIndirectCapsuleShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures) const
+void FCapsuleShadowSceneExtensionRenderer::RenderIndirectCapsuleShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
 {
-	if (!SupportsCapsuleIndirectShadows(ShaderPlatform)
+	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+	const FScene* Scene = SceneRenderer.Scene;
+	const FViewFamilyInfo& ViewFamily = *SceneRenderer.GetViewFamily();
+	TArray<FViewInfo>& Views = SceneRenderer.Views;
+
+	if (!SupportsCapsuleIndirectShadows(Scene->GetShaderPlatform())
 		|| !ViewFamily.EngineShowFlags.DynamicShadows
 		|| !ViewFamily.EngineShowFlags.CapsuleShadows)
 	{
@@ -1200,12 +1295,16 @@ bool ShouldPrepareForDFInsetIndirectShadow(EShaderPlatform ShaderPlatform, const
 	return SupportsCapsuleIndirectShadows(ShaderPlatform) && EngineShowFlags.CapsuleShadows;
 }
 
-void FSceneRenderer::RenderCapsuleShadowsForMovableSkylight(
+void FCapsuleShadowSceneExtensionRenderer::RenderCapsuleShadowsForMovableSkylight(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	FRDGTextureRef& BentNormalOutput) const
+	FRDGTextureRef& BentNormalOutput)
 {
-	if (SupportsCapsuleIndirectShadows(ShaderPlatform)
+	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+	const FScene* Scene = SceneRenderer.Scene;
+	const FViewFamilyInfo& ViewFamily = *SceneRenderer.GetViewFamily();
+
+	if (SupportsCapsuleIndirectShadows(Scene->GetShaderPlatform())
 		&& ViewFamily.EngineShowFlags.CapsuleShadows)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderCapsuleShadowsSkylight);
