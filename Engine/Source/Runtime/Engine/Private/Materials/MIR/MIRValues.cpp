@@ -586,6 +586,60 @@ bool FValue::AreAllNearlyOne() const
 	return false;
 }
 
+bool FValue::AreAllNonNegative() const
+{
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
+	{
+		for (const MIR::FValue* Component : Composite->GetComponents())
+		{
+			if (!Component->AreAllNonNegative())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
+	{
+		switch (Constant->Type.GetPrimitive().ScalarKind)
+		{
+			case MIR::EScalarKind::Boolean:	return true;
+			case MIR::EScalarKind::Integer:	return Constant->Integer >= 0;
+			case MIR::EScalarKind::Float:	return Constant->Float >= 0.0f;
+			case MIR::EScalarKind::Double:	return Constant->Double >= 0.0;
+			default: UE_MIR_UNREACHABLE();
+		}
+	}
+	return false;
+}
+
+bool FValue::AreAllNegative() const
+{
+	if (const MIR::FComposite* Composite = As<MIR::FComposite>())
+	{
+		for (const MIR::FValue* Component : Composite->GetComponents())
+		{
+			if (!Component->AreAllNegative())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
+	{
+		switch (Constant->Type.GetPrimitive().ScalarKind)
+		{
+			case MIR::EScalarKind::Boolean:	return false;
+			case MIR::EScalarKind::Integer:	return Constant->Integer < 0;
+			case MIR::EScalarKind::Float:	return Constant->Float < 0.0f;
+			case MIR::EScalarKind::Double:	return Constant->Double < 0.0;
+			default: UE_MIR_UNREACHABLE();
+		}
+	}
+	return false;
+}
+
 bool FValue::IsConstant() const
 {
 	if (As<FConstant>())

@@ -298,6 +298,14 @@ struct FValue : FValueAnalysisData
 	// Returns whether this value is arithmetic and all components are approximately one.
 	bool AreAllNearlyOne() const;
 
+	// Returns whether this value is a constant (or composite of constants) with every component >= 0.
+	// Non-constant (dynamic) values return false, since non-negativity cannot be proven statically.
+	bool AreAllNonNegative() const;
+
+	// Returns whether this value is a constant (or composite of constants) with every component < 0.
+	// Non-constant (dynamic) values return false, since negativity cannot be proven statically.
+	bool AreAllNegative() const;
+
 	//
 	bool IsConstant() const;
 

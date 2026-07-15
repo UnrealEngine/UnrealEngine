@@ -1094,6 +1094,11 @@ struct MIR::Internal::FModuleBuilderImpl
 				MIR::FValueRef RefractionDepthBias = Emitter.NamedPrimitiveUniform(FName(TEXT("RefractionDepthBias")), Emitter.ConstantFloat(Emitter.BaseMaterial->RefractionDepthBias));
 				PropertyValue = Emitter.Vector3(Emitter.CastToFloat(PropertyValue, 2), RefractionDepthBias);
 			}
+			// Non-distortion blend modes don't consume refraction.
+			else if (Property == MP_Refraction)
+			{
+				PropertyValue = Emitter.ConstantFloat3({ 0.0f, 0.0f, 0.0f });
+			}
 			// Pack SubsurfaceColor (float3) with SubsurfaceProfile ID (float1) into float4,
 			// matching the old translator's behavior (HLSLMaterialTranslator.cpp:1623-1636).
 			else if (Property == MP_SubsurfaceColor)
@@ -1870,8 +1875,12 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		SubstrateTranslatorData.EnableAnisotropy(CompilationOutput.bUsesAnisotropy);
 
-		// Check if displacement is actually used (disable if it was left at the default, invalid constant value of -1)
-		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Params.MaterialInterface->IsTessellationEnabled() && Module->IsMaterialPropertyUsed(MP_Displacement);
+		// Check if displacement is actually used (disable if it was left at the default, out-of-range negative sentinel).
+		// An unconnected pin resolves to the negative sentinel emitted by EmitMaterialAttributeDefaultValue, while any
+		// authored value is non-negative (in [0,1]) or a dynamic expression.
+		const MIR::FValue* DisplacementValue = Module->GetPropertyValue(MP_Displacement);
+		const bool bDisplacementConnected = DisplacementValue && !DisplacementValue->AreAllNegative();
+		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Params.MaterialInterface->IsTessellationEnabled() && bDisplacementConnected;
 		CompilationOutput.bModifiesMeshPosition  |= CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement;
 
 		// A material is atlas-compatible if it doesn't sample vertex position, scene depth, scene textures, or manipulate UVs, OR if the artist forced compatibility.
