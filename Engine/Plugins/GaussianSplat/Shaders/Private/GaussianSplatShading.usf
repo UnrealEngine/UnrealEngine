@@ -9,6 +9,7 @@
 #include "/Plugin/GaussianSplat/Shared/GaussianSplatShared.h"
 #include "/Plugin/GaussianSplat/Public/SphericalGaussianCommon.ush"
 
+#define GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH 1
 #include "GaussianSplatCommon.ush"
 
 #ifndef COORDINATE_SPACE
@@ -58,7 +59,17 @@ float OpacityScale;
 float OpacityThreshold;
 
 // Output
-RWStructuredBuffer<FShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
+RWStructuredBuffer<FPackedShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
+
+#ifndef GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+#define GAUSSIAN_SPLAT_WRITE_SORT_KEYS 0
+#endif
+
+#if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+RWBuffer<uint> RWSortKeys;
+RWBuffer<uint> RWSortValues;
+uint SortKeyFrontToBack;
+#endif
 
 #ifndef GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
 #define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE 0
@@ -306,9 +317,23 @@ void MainCS(
 
 	if (bVisible)
 	{
-		RWShadedGaussianSplatBuffer[Offset + SplatIndex] = ShadedSplatData;
+		const uint WriteIndex = Offset + SplatIndex;
+		RWShadedGaussianSplatBuffer[WriteIndex] = PackShadedGaussianSplat(ShadedSplatData);
+#if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+		const float SortDepth = GetSortDepth(ShadedSplatData);
+		RWSortKeys[WriteIndex]   = SortKeyFrontToBack ? asuint(SortDepth) : ~asuint(SortDepth);
+		RWSortValues[WriteIndex] = WriteIndex;
+#endif
 	}
 #else
-	RWShadedGaussianSplatBuffer[DispatchThreadId] = ShadedSplatData;
+	RWShadedGaussianSplatBuffer[DispatchThreadId] = PackShadedGaussianSplat(ShadedSplatData);
+#if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+	// Mark culled splats with sentinel value
+	const float SortDepth = GetSortDepth(ShadedSplatData);
+	RWSortKeys[DispatchThreadId]   = (!bVisible || SortDepth <= 0.0f)
+		? 0xFFFFFFFFu
+		: (SortKeyFrontToBack ? asuint(SortDepth) : ~asuint(SortDepth));
+	RWSortValues[DispatchThreadId] = DispatchThreadId;
+#endif
 #endif
 }

@@ -2,6 +2,10 @@
 
 #pragma once
 
+#ifndef GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH
+#define GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH 0
+#endif
+
 //static const float SPLAT_RADIUS = 1.0f;
 //static const float SPLAT_RADIUS = 2.0f;
 static const float SPLAT_RADIUS = 3.0f;
@@ -13,6 +17,79 @@ struct FShadedGaussianSplatData
 	float4 Axes;
 	float4 Color;
 };
+
+uint GaussianSplatPackHalf2(float2 V)
+{
+	return f32tof16(V.x) | (f32tof16(V.y) << 16);
+}
+
+float2 GaussianSplatUnpackHalf2(uint Packed)
+{
+	return float2(f16tof32(Packed & 0xFFFFu), f16tof32(Packed >> 16));
+}
+
+struct FPackedShadedGaussianSplatData
+{
+	float ViewZ;
+	uint  NDC;
+	uint2 Axes;
+	uint2 Color;
+};
+
+FPackedShadedGaussianSplatData PackShadedGaussianSplat(FShadedGaussianSplatData In)
+{
+	const float2 NDC = In.Position.xy / In.Position.w;
+
+#if GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH
+	const float ViewZ = In.Position.z * PrimaryView.ClipToView[2][2] + In.Position.w * PrimaryView.ClipToView[3][2];
+#else
+	const float ViewZ = In.Position.w;
+#endif
+
+	FPackedShadedGaussianSplatData Out;
+	// Culled splats use sentinel value: -FLOAT_MAX.
+	Out.ViewZ = (In.Position.w > 0.0f) ? ViewZ : -FLOAT_MAX;
+	Out.NDC   = GaussianSplatPackHalf2(NDC);
+	Out.Axes  = uint2(GaussianSplatPackHalf2(In.Axes.xy), GaussianSplatPackHalf2(In.Axes.zw));
+	Out.Color = uint2(GaussianSplatPackHalf2(In.Color.rg), GaussianSplatPackHalf2(In.Color.ba));
+	return Out;
+}
+
+FShadedGaussianSplatData UnpackShadedGaussianSplat(FPackedShadedGaussianSplatData In)
+{
+	FShadedGaussianSplatData Out;
+
+	if (In.ViewZ <= 0.0f)
+	{
+		Out.Position = -FLOAT_MAX;
+		Out.Axes  = (float4)0;
+		Out.Color = (float4)0;
+		return Out;
+	}
+
+	const float2 NDC = GaussianSplatUnpackHalf2(In.NDC);
+#if GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH
+	const float W     = In.ViewZ * PrimaryView.ViewToClip[2][3] + PrimaryView.ViewToClip[3][3];
+	const float ClipZ = In.ViewZ * PrimaryView.ViewToClip[2][2] + PrimaryView.ViewToClip[3][2];
+#else
+	const float W     = In.ViewZ;
+	const float ClipZ = 0.0f;
+#endif
+
+	Out.Position = float4(NDC * W, ClipZ, W);
+	Out.Axes  = float4(GaussianSplatUnpackHalf2(In.Axes.x), GaussianSplatUnpackHalf2(In.Axes.y));
+	Out.Color = float4(GaussianSplatUnpackHalf2(In.Color.x), GaussianSplatUnpackHalf2(In.Color.y));
+	return Out;
+}
+
+float GetSortDepth(FShadedGaussianSplatData In)
+{
+#if GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH
+	return In.Position.z * PrimaryView.ClipToView[2][2] + In.Position.w * PrimaryView.ClipToView[3][2];
+#else
+	return In.Position.w;
+#endif
+}
 
 uint2 ComputeTile2D(float2 ScreenPos, uint2 TileSize)
 {

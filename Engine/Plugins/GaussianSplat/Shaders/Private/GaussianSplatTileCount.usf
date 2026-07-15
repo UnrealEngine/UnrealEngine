@@ -4,7 +4,7 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "GaussianSplatCommon.ush"
 
-StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 uint NumSplats;
 
 int2 TileSize;
@@ -34,7 +34,7 @@ void MainCS(
 		return;
 	}
 
-	FShadedGaussianSplatData SplatData = ShadedGaussianSplatBuffer[DispatchThreadId];
+	FShadedGaussianSplatData SplatData = UnpackShadedGaussianSplat(ShadedGaussianSplatBuffer[DispatchThreadId]);
 	if (SplatData.Position.w > 0)
 	{
 		float2 ViewSize = PrimaryView.ViewSizeAndInvSize.xy;

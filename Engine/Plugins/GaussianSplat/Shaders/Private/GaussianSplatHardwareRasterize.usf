@@ -2,6 +2,8 @@
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/BlueNoise.ush"
+
+#define GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH 1
 #include "GaussianSplatCommon.ush"
 
 #ifndef USE_BLUE_NOISE
@@ -22,7 +24,7 @@
 
 float OpacityThreshold;
 float ExpectedDepthScale;
-StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 Buffer<uint> SortedIndexBuffer;
 
 static const float2 QuadCorners[4] =
@@ -46,7 +48,7 @@ FVertexOutput MainVS(uint VertexID : SV_VertexID, uint InstanceID : SV_InstanceI
 	FVertexOutput Output;
 
 	uint SplatIndex = SortedIndexBuffer[InstanceID];
-	FShadedGaussianSplatData SplatData = ShadedGaussianSplatBuffer[SplatIndex];
+	FShadedGaussianSplatData SplatData = UnpackShadedGaussianSplat(ShadedGaussianSplatBuffer[SplatIndex]);
 
 	// Discard if behind camera
 	if (SplatData.Position.w <= 0.0f)

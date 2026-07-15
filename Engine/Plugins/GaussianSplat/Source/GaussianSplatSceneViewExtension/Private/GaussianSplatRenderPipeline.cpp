@@ -197,6 +197,13 @@ struct FShadedGaussianSplatData
 	FVector4f Color;
 };
 
+struct FPackedShadedGaussianSplatData
+{
+	uint32 Data[6];
+};
+// Mirrors FPackedShadedGaussianSplatData in GaussianSplatCommon.ush
+static_assert(sizeof(FPackedShadedGaussianSplatData) == 24, "Packed shaded splat stride must match the shader layout");
+
 class FShadeGaussianSplatCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FShadeGaussianSplatCS);
@@ -207,7 +214,8 @@ class FShadeGaussianSplatCS : public FGlobalShader
 	class FGpuDrivenPipeline : SHADER_PERMUTATION_BOOL("GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE");
 	class FFrustumCull : SHADER_PERMUTATION_BOOL("FRUSTUM_CULL");
 	class FSHDegree : SHADER_PERMUTATION_INT ("SH_DEGREE", 4);
-	using FPermutationDomain = TShaderPermutationDomain<FCoordinateSpace, FGpuDrivenPipeline, FFrustumCull, FSHDegree>;
+	class FWriteSortKeys : SHADER_PERMUTATION_BOOL("GAUSSIAN_SPLAT_WRITE_SORT_KEYS");
+	using FPermutationDomain = TShaderPermutationDomain<FCoordinateSpace, FGpuDrivenPipeline, FFrustumCull, FSHDegree, FWriteSortKeys>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Scene data
@@ -243,8 +251,13 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER(float, OpacityThreshold)
 
 		// Output
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FShadedGaussianSplatData>, RWShadedGaussianSplatBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPackedShadedGaussianSplatData>, RWShadedGaussianSplatBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSplatCount)
+
+		// Optional sort-key data
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSortKeys)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSortValues)
+		SHADER_PARAMETER(uint32, SortKeyFrontToBack)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetThreadGroupSize1D() { return 64; }
@@ -420,54 +433,15 @@ class FFillSplatIndexListGaussianSplatCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FFillSplatIndexListGaussianSplatCS, "/Plugin/GaussianSplat/Private/GaussianSplatFillSplatIndexBuffer.usf", "MainCS", SF_Compute);
 
-class FPresortGaussianSplatCS : public FGlobalShader
+class FGaussianSplatDrawIndirectArgsCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FPresortGaussianSplatCS);
-	SHADER_USE_PARAMETER_STRUCT(FPresortGaussianSplatCS, FGlobalShader);
-
-	// Permutations
-	class FFrontToBack : SHADER_PERMUTATION_BOOL("FRONT_TO_BACK");
-	using FPermutationDomain = TShaderPermutationDomain<FFrontToBack>;
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		// Splat data
-		SHADER_PARAMETER(uint32, NumSplats)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FShadedGaussianSplatData>, ShadedGaussianSplatBuffer)
-
-		// Output
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSortKeys)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSortValues)
-
-		// Optional GPU-Driven Pipeline binding
-		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static int32 GetThreadGroupSize1D() { return 64; }
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return !IsMobilePlatform(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), GetThreadGroupSize1D());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FPresortGaussianSplatCS, "/Plugin/GaussianSplat/Private/GaussianSplatPresorting.usf", "MainCS", SF_Compute);
-
-class FGaussianSplatPresortIndirectArgsCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FGaussianSplatPresortIndirectArgsCS);
-	SHADER_USE_PARAMETER_STRUCT(FGaussianSplatPresortIndirectArgsCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FGaussianSplatDrawIndirectArgsCS);
+	SHADER_USE_PARAMETER_STRUCT(FGaussianSplatDrawIndirectArgsCS, FGlobalShader);
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SplatCountBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWPresortIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDrawIndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -475,15 +449,9 @@ class FGaussianSplatPresortIndirectArgsCS : public FGlobalShader
 	{
 		return !IsMobilePlatform(Parameters.Platform);
 	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), FPresortGaussianSplatCS::GetThreadGroupSize1D());
-	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FGaussianSplatPresortIndirectArgsCS, "/Plugin/GaussianSplat/Private/GaussianSplatPresortIndirectArgs.usf", "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FGaussianSplatDrawIndirectArgsCS, "/Plugin/GaussianSplat/Private/GaussianSplatDrawIndirectArgs.usf", "MainCS", SF_Compute);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FGPUSortPassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, RemoteKeySRVs0)
@@ -780,6 +748,8 @@ void RasterizeHardware(
 	FRDGBufferRef ShadedGaussianSplatBuffer,
 	const FScreenPassRenderTarget& Output,
 	FRDGBufferRef SplatCountBuffer,
+	FRDGBufferRef SortKeyBuffer,
+	FRDGBufferRef SplatIndexBuffer,
 	ERenderTargetLoadAction ColorLoadAction = ERenderTargetLoadAction::ELoad
 )
 {
@@ -787,90 +757,58 @@ void RasterizeHardware(
 	checkf(!bGpuDrivenPipeline || SplatCountBuffer, TEXT("GaussianSplat GPU-driven pipeline requires SplatCountBuffer"));
 
 	const EGaussianSplatDepthMode DepthMode = GetDepthMode();
-	const bool bFrontToBack = (DepthMode == EGaussianSplatDepthMode::Expected);
-
-	// Build sort key-value structures
-	FRDGBufferRef SortKeyBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats),
-		TEXT("GaussianSplat.SortKeyBuffer")
-	);
-	FRDGBufferRef SplatIndexBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats),
-		TEXT("GaussianSplat.SplatIndexBuffer")
-	);
 	const uint32 SortElementCount = NumSplats;
 	FRDGBufferRef DrawIndirectArgs = nullptr;
 
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
-		FRDGBufferRef PresortIndirectArgs = nullptr;
 		if (bGpuDrivenPipeline)
 		{
-			PresortIndirectArgs = GraphBuilder.CreateBuffer(
-				FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1),
-				TEXT("GaussianSplat.PresortIndirectArgs")
-			);
 			DrawIndirectArgs = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1),
 				TEXT("GaussianSplat.DrawIndirectArgs")
 			);
 
-			FGaussianSplatPresortIndirectArgsCS::FParameters* Parameters =
-				GraphBuilder.AllocParameters<FGaussianSplatPresortIndirectArgsCS::FParameters>();
+			FGaussianSplatDrawIndirectArgsCS::FParameters* Parameters =
+				GraphBuilder.AllocParameters<FGaussianSplatDrawIndirectArgsCS::FParameters>();
 			Parameters->SplatCountBuffer = GraphBuilder.CreateSRV(SplatCountBuffer, PF_R32_UINT);
-			Parameters->RWPresortIndirectArgs = GraphBuilder.CreateUAV(PresortIndirectArgs, PF_R32_UINT);
 			Parameters->RWDrawIndirectArgs = GraphBuilder.CreateUAV(DrawIndirectArgs, PF_R32_UINT);
 
-			TShaderMapRef<FGaussianSplatPresortIndirectArgsCS> SetupCS(ShaderMap);
+			TShaderMapRef<FGaussianSplatDrawIndirectArgsCS> SetupCS(ShaderMap);
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("GaussianSplat.IndirectArgsSetup"),
+				RDG_EVENT_NAME("GaussianSplat.DrawIndirectArgs"),
 				SetupCS,
 				Parameters,
 				FIntVector(1, 1, 1));
 		}
 
-		FPresortGaussianSplatCS::FPermutationDomain PresortPermutationVector;
-		PresortPermutationVector.Set<FPresortGaussianSplatCS::FFrontToBack>(bFrontToBack);
-		TShaderMapRef<FPresortGaussianSplatCS> ComputeShader(ShaderMap, PresortPermutationVector);
-		FPresortGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPresortGaussianSplatCS::FParameters>();
-		{
-			PassParameters->NumSplats = NumSplats;
-			PassParameters->ShadedGaussianSplatBuffer = GraphBuilder.CreateSRV(ShadedGaussianSplatBuffer);
-			PassParameters->RWSortKeys = GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT);
-			PassParameters->RWSortValues = GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT);
-			PassParameters->IndirectArgs = PresortIndirectArgs;
-		}
-
-		if (PresortIndirectArgs != nullptr)
-		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("GaussianSplat.Presort (Indirect)"),
-				ComputeShader,
-				PassParameters,
-				PresortIndirectArgs,
-				0);
-		}
-		else
-		{
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(PassParameters->NumSplats, FPresortGaussianSplatCS::GetThreadGroupSize1D());
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GaussianSplat.Presort"), ERDGPassFlags::Compute, ComputeShader, PassParameters, GroupCount);
-		}
 	}
 
-	// Back-to-front sort
+	// Back-to-front sort.
+	const FRDGBufferDesc ScratchDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), SortElementCount);
+	// GPU-driven pipeline does not require secondary sort buffers to be initialized, so mark as external to avoid RDG errors
+	const bool bExternalScratch = bGpuDrivenPipeline;
+
 	FRDGBufferRef GPUSortKeysBuffer[] = {
 		SortKeyBuffer,
-		GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), SortElementCount), TEXT("GaussianSplat.SortKeys1")),
+		bExternalScratch
+			? GraphBuilder.RegisterExternalBuffer(AllocatePooledBuffer(ScratchDesc, TEXT("GaussianSplat.SortKeys1")))
+			: GraphBuilder.CreateBuffer(ScratchDesc, TEXT("GaussianSplat.SortKeys1")),
 	};
 	FRDGBufferRef GPUSortValuesBuffer[] = {
 		SplatIndexBuffer,
-		GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), SortElementCount), TEXT("GaussianSplat.SortValues1")),
+		bExternalScratch
+			? GraphBuilder.RegisterExternalBuffer(AllocatePooledBuffer(ScratchDesc, TEXT("GaussianSplat.SortValues1")))
+			: GraphBuilder.CreateBuffer(ScratchDesc, TEXT("GaussianSplat.SortValues1")),
 	};
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GPUSortKeysBuffer[1], PF_R32_UINT), 0);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GPUSortValuesBuffer[1], PF_R32_UINT), 0);
+
+	if (!bExternalScratch)
+	{
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GPUSortKeysBuffer[1], PF_R32_UINT), 0);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GPUSortValuesBuffer[1], PF_R32_UINT), 0);
+	}
 
 	const uint32 KeyMask = 0xFFFFFFFF;
 	const int32 SortedBufferIndex = GetGPUSortPassCount(KeyMask) % 2;
@@ -1404,13 +1342,26 @@ static void RenderProxyInternal(
 	FRDGBufferRef GaussianSplatBuffer = GraphBuilder.RegisterExternalBuffer(RenderProxy.GpuBuffer);
 	uint32 NumSplats = RenderProxy.NumSplats;
 
+	// Shaded splats are always stored in the packed 24B view.z layout (FPackedShadedGaussianSplatData).
+	const uint32 ShadedSplatStride = sizeof(FPackedShadedGaussianSplatData);
+
 	FRDGBufferRef ShadedGaussianSplatBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(FShadedGaussianSplatData), NumSplats),
+		FRDGBufferDesc::CreateStructuredDesc(ShadedSplatStride, NumSplats),
 		TEXT("GaussianSplat.ShadedBuffer")
 	);
 
 	const bool bGpuDrivenPipeline = GaussianSplat::IsGPUDrivenPipeline();
 	FRDGBufferRef SplatCountBuffer = nullptr;
+
+	FRDGBufferRef SortKeyBuffer = nullptr;
+	FRDGBufferRef SplatIndexBuffer = nullptr;
+	if (bHWRaster)
+	{
+		SortKeyBuffer = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats), TEXT("GaussianSplat.SortKeyBuffer"));
+		SplatIndexBuffer = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats), TEXT("GaussianSplat.SplatIndexBuffer"));
+	}
 
 	// Shade splats
 	{
@@ -1426,6 +1377,7 @@ static void RenderProxyInternal(
 		PermutationVector.Set<FShadeGaussianSplatCS::FGpuDrivenPipeline>(bGpuDrivenPipeline);
 		PermutationVector.Set<FShadeGaussianSplatCS::FFrustumCull>(IsFrustumCullingEnabledForShading());
 		PermutationVector.Set<FShadeGaussianSplatCS::FSHDegree>(FMath::Clamp(RenderProxy.SHDegree, 0, 3));
+		PermutationVector.Set<FShadeGaussianSplatCS::FWriteSortKeys>(bHWRaster);
 		TShaderMapRef<FShadeGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
 		FShadeGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadeGaussianSplatCS::FParameters>();
 		{
@@ -1461,6 +1413,10 @@ static void RenderProxyInternal(
 			// Output
 			PassParameters->RWShadedGaussianSplatBuffer = GraphBuilder.CreateUAV(ShadedGaussianSplatBuffer);
 			PassParameters->RWSplatCount = SplatCountBuffer ? GraphBuilder.CreateUAV(SplatCountBuffer, PF_R32_UINT) : nullptr;
+
+			PassParameters->RWSortKeys   = bHWRaster ? GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT) : nullptr;
+			PassParameters->RWSortValues = bHWRaster ? GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT) : nullptr;
+			PassParameters->SortKeyFrontToBack = bExpectedDepth ? 1u : 0u;
 		}
 
 		FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(PassParameters->NumSplats, FShadeGaussianSplatCS::GetThreadGroupSize1D());
@@ -1471,7 +1427,8 @@ static void RenderProxyInternal(
 	if (bHWRaster)
 	{
 		const ERenderTargetLoadAction ColorLoadAction = bUsesScratch ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
-		RasterizeHardware(GraphBuilder, View, SceneDepthTexture, SceneVelocityTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer, ColorLoadAction);
+		RasterizeHardware(GraphBuilder, View, SceneDepthTexture, SceneVelocityTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer,
+			SortKeyBuffer, SplatIndexBuffer, ColorLoadAction);
 	}
 	else
 	{
