@@ -325,8 +325,12 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 	
 	const FName& TargetObjectName = TargetObject.GetFName();
 
-	const FAudioPropertiesSheet* LeafSheet = ParsingData.SourcePropertySheet;
 	const FAudioPropertiesSheet* SourceSheet = ParsingData.SourcePropertySheet;
+
+	// Walking leaf -> root, the first sheet to declare a property owns it; ancestral overrides are then skipped so
+	// they can't overwrite the closer value. Ownership is claimed on declaration (below), not on a successful copy,
+	// so the identical-value skip still blocks ancestors - matching the original declaration-based override guard.
+	TSet<FName> InjectedSourceProperties;
 
 	if (TargetObject.GetClass() != ParsingData.TargetClass)
 	{
@@ -354,6 +358,14 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 
 			if (SourcePropertyDesc && TargetProperty)
 			{
+				bool bAlreadyInjected = false;
+				InjectedSourceProperties.Add(SourcePropertyName, &bAlreadyInjected);
+
+				if (bAlreadyInjected)
+				{
+					continue;
+				}
+
 				if (AudioPropertiesParserPrivate::IsPropertyLocallyIgnored(TargetObject, *TargetProperty))
 				{
 					continue;
@@ -362,37 +374,33 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 				if (AudioPropertiesParserPrivate::ShouldInjectProperty(*TargetProperty, *SourcePropertyDesc, PropertiesToInject))
 				{
 					check(SourcePropertyDesc->CachedProperty)
-					const bool bSkipOverridenProperty = SourceSheet != LeafSheet && LeafSheet->IsPropertyOverridden(*SourcePropertyDesc->CachedProperty);
 
-					if (!bSkipOverridenProperty)
+					FConstStructView SourcePropertyBagView = PropertiesToInject.GetValue();
+					const void* SourceAddr = SourcePropertyDesc->CachedProperty->ContainerPtrToValuePtr<void>(SourcePropertyBagView.GetMemory());
+					void* DestinationAddr = TargetProperty->ContainerPtrToValuePtr<void>(&TargetObject);
+					const FName& PropertyName = SourcePropertyDesc->CachedProperty->GetFName();
+
+					const bool bPropertiesHaveSameValue = PropertyAccessUtil::IsCompletePropertyIdentical(SourcePropertyDesc->CachedProperty, SourceAddr, TargetProperty, DestinationAddr);
+
+					if (bPropertiesHaveSameValue)
 					{
-						FConstStructView SourcePropertyBagView = PropertiesToInject.GetValue();
-						const void* SourceAddr = SourcePropertyDesc->CachedProperty->ContainerPtrToValuePtr<void>(SourcePropertyBagView.GetMemory());
-						void* DestinationAddr = TargetProperty->ContainerPtrToValuePtr<void>(&TargetObject);
-						const FName& PropertyName = SourcePropertyDesc->CachedProperty->GetFName();
-						
-						const bool bPropertiesHaveSameValue = PropertyAccessUtil::IsCompletePropertyIdentical(SourcePropertyDesc->CachedProperty, SourceAddr, TargetProperty, DestinationAddr);
+						UE_LOGF(LogAudioProperties, Verbose, "Skipping copy property %ls to object %ls - value is identical", *PropertyName.ToString(), *TargetObjectName.ToString());
+						continue;
+					}
 
-						if (bPropertiesHaveSameValue)
-						{
-							UE_LOGF(LogAudioProperties, Verbose, "Skipping copy property %ls to object %ls - value is identical", *PropertyName.ToString(), *TargetObjectName.ToString());
-							continue;
-						}
-						
 #if WITH_EDITOR
-						AudioPropertiesParserPrivate::ApplyTargetPropertyMetadata(*TargetProperty, *SourcePropertyDesc, PropertiesToInject);
+					AudioPropertiesParserPrivate::ApplyTargetPropertyMetadata(*TargetProperty, *SourcePropertyDesc, PropertiesToInject);
 #endif
- 						const bool bSuccessfulCopy = PropertyAccessUtil::CopyCompletePropertyValue(SourcePropertyDesc->CachedProperty, SourceAddr, TargetProperty, DestinationAddr);
-						bHasInjectedAnyProperty |= bSuccessfulCopy;
+					const bool bSuccessfulCopy = PropertyAccessUtil::CopyCompletePropertyValue(SourcePropertyDesc->CachedProperty, SourceAddr, TargetProperty, DestinationAddr);
+					bHasInjectedAnyProperty |= bSuccessfulCopy;
 
-						if (!bSuccessfulCopy)
-						{
-							UE_LOGF(LogAudioProperties, Verbose, "Failed to copy property %ls to object %ls.", *PropertyName.ToString(), *TargetObjectName.ToString());
-						}
-						else
-						{
-							UE_LOGF(LogAudioProperties, Verbose, "Successfully copied property %ls to object %ls, marking package dirty", *PropertyName.ToString(), *TargetObjectName.ToString());
-						}
+					if (!bSuccessfulCopy)
+					{
+						UE_LOGF(LogAudioProperties, Verbose, "Failed to copy property %ls to object %ls.", *PropertyName.ToString(), *TargetObjectName.ToString());
+					}
+					else
+					{
+						UE_LOGF(LogAudioProperties, Verbose, "Successfully copied property %ls to object %ls, marking package dirty", *PropertyName.ToString(), *TargetObjectName.ToString());
 					}
 				}
 			}
