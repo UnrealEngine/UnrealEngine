@@ -27,7 +27,7 @@ namespace UE::Mass::LLT
 //-----------------------------------------------------------------------------
 static TNotNull<UScriptStruct*> MakeElement(FName TypeName, TNotNull<UScriptStruct*> BaseElementType)
 {
-	UScriptStruct* NewScriptStruct = NewObject<UScriptStruct>(UScriptStruct::StaticClass(), FName(*FString::Printf(TEXT("%s"), *TypeName.ToString())), RF_Public);
+	UScriptStruct* NewScriptStruct = NewObject<UScriptStruct>(GetTransientPackageAsObject(), FName(*FString::Printf(TEXT("%s"), *TypeName.ToString())), RF_Public);
 	NewScriptStruct->SetSuperStruct(BaseElementType);
 	NewScriptStruct->Bind();
 	NewScriptStruct->PrepareCppStructOps();

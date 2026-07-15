@@ -32,7 +32,7 @@ struct FMassLLTRelationFixture : FMassLLTEntityFixture
 
 	static TNotNull<UScriptStruct*> MakeRelationType(FName TypeName)
 	{
-		UScriptStruct* NewStruct = NewObject<UScriptStruct>(UScriptStruct::StaticClass(), FName(*FString::Printf(TEXT("Relation_%s"), *TypeName.ToString())), RF_Public);
+		UScriptStruct* NewStruct = NewObject<UScriptStruct>(GetTransientPackageAsObject(), FName(*FString::Printf(TEXT("Relation_%s"), *TypeName.ToString())), RF_Public);
 		NewStruct->SetSuperStruct(FMassRelation::StaticStruct());
 		return NewStruct;
 	}
@@ -40,7 +40,7 @@ struct FMassLLTRelationFixture : FMassLLTEntityFixture
 	template<UE::Mass::CElement TBase>
 	static TNotNull<UScriptStruct*> MakeElementType(FName TypeName)
 	{
-		UScriptStruct* NewStruct = NewObject<UScriptStruct>(UScriptStruct::StaticClass(), FName(*FString::Printf(TEXT("%s"), *TypeName.ToString())), RF_Public);
+		UScriptStruct* NewStruct = NewObject<UScriptStruct>(GetTransientPackageAsObject(), FName(*FString::Printf(TEXT("%s"), *TypeName.ToString())), RF_Public);
 		NewStruct->SetSuperStruct(TBase::StaticStruct());
 		return NewStruct;
 	}

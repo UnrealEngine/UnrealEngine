@@ -30,7 +30,7 @@ struct FMassLLTRelationCoverageFixture : FMassLLTEntityFixture
 
 	static TNotNull<UScriptStruct*> MakeRelationType(FName TypeName)
 	{
-		UScriptStruct* NewStruct = NewObject<UScriptStruct>(UScriptStruct::StaticClass(),
+		UScriptStruct* NewStruct = NewObject<UScriptStruct>(GetTransientPackageAsObject(),
 			FName(*FString::Printf(TEXT("CoverageRelation_%s"), *TypeName.ToString())), RF_Public);
 		NewStruct->SetSuperStruct(FMassRelation::StaticStruct());
 		return NewStruct;
