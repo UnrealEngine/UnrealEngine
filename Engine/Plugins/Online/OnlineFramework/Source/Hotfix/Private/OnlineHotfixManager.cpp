@@ -21,14 +21,18 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Engine/AssetManager.h"
 #include "Engine/CurveTable.h"
 #include "Engine/DataTable.h"
+#include "Engine/StreamableManager.h"
 #include "Curves/CurveFloat.h"
 #include "Curves/CurveVector.h"
 #include "Curves/CurveLinearColor.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "IO/IoStoreOnDemand.h"
+#include "IO/PackageId.h"
 
 #include "AutoRTFM.h"
 #include "Serialization/AsyncLoadingFlushContext.h"
@@ -71,6 +75,12 @@ static FAutoConsoleVariableRef CVarAlwaysReapplyHotfixes(
 	TEXT("hotfix.AlwaysReapply"),
 	UOnlineHotfixManager::bAlwaysReapplyHotfixes,
 	TEXT("Whether hotfixes should be downloaded and reapplied on every check, for debugging"));
+
+/* static */ bool UOnlineHotfixManager::bForceAsyncAssetPatching = false;
+static FAutoConsoleVariableRef CVarForceAsyncAssetPatching(
+	TEXT("hotfix.ForceAsyncAssetPatching"),
+	UOnlineHotfixManager::bForceAsyncAssetPatching,
+	TEXT("Test-only: route every not-in-memory [AssetHotfix] entry through the async patch pipeline regardless of on-demand state"));
 #endif // !UE_BUILD_SHIPPING
 
 TAutoConsoleVariable<bool> UOnlineHotfixManager::CVarHotfixManagerSupportEmptyValues(
@@ -124,6 +134,14 @@ namespace OnlineHotfixManagerCVars
 		TEXT("hotfix.HotfixOnLoadUnconditionallyApplyChanges"),
 		bHotfixOnLoadUnconditionallyApplyChanges,
 		TEXT("If true, when the hotfix on load system is active it will apply changes even when no changes are reported. Necessary to accomodate instances when Default inis are re-applied for non-plugin assets."),
+		ECVF_Default);
+
+	static bool bAsyncPatchOnDemandAssets = false;
+	static FAutoConsoleVariableRef AsyncPatchOnDemandAssetsCVar(
+		TEXT("hotfix.AsyncPatchOnDemandAssets"),
+		bAsyncPatchOnDemandAssets,
+		TEXT("If true, [AssetHotfix] entries whose package is served by InstallOnDemand and is not already in memory are downloaded and loaded asynchronously ")
+		TEXT("instead of blocking the game thread in StaticLoadObject. Only affects the legacy patch path (hotfix.UseHotfixOnLoad=0)."),
 		ECVF_Default);
 }
 
@@ -386,6 +404,7 @@ void UOnlineHotfixManager::PostInitProperties()
 
 void UOnlineHotfixManager::BeginDestroy()
 {
+	CancelPendingAssetPatches();
 	TeardownHotfixOnLoad();
 	Super::BeginDestroy();
 }
@@ -1660,13 +1679,22 @@ void UOnlineHotfixManager::RestoreBackupIniFiles()
 
 void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 {
+	// Everything should be under the 'AssetHotfix' section in Game.ini
+	PatchAssetsFromConfigSection(GConfig->GetSection(TEXT("AssetHotfix"), false, GGameIni));
+}
+
+void UOnlineHotfixManager::PatchAssetsFromConfigSection(const FConfigSection* AssetHotfixConfigSection)
+{
 	UE_LOGF(LogHotfixManager, Display, "Checking for assets to be patched using data from 'AssetHotfix' section in the Game .ini file");
+
+	// A new pass re-parses the whole section, superseding any deferred batch still in flight
+	CancelPendingAssetPatches();
 
 	int32 TotalPatchableAssets = 0;
 	AssetsHotfixedFromIniFiles.Reset();
 
-	// Everything should be under the 'AssetHotfix' section in Game.ini
-	const FConfigSection* AssetHotfixConfigSection = GConfig->GetSection(TEXT("AssetHotfix"), false, GGameIni);
+	bool bAnyDeferredOnDemand = false;
+
 	if (AssetHotfixConfigSection != nullptr)
 	{
 		// These are the asset types we support patching right now
@@ -1724,7 +1752,6 @@ void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 					if (Tokens.Num() == 3 || Tokens.Num() == 5)
 					{
 						const FString& AssetPath(Tokens[0]);
-						const FString& HotfixType(Tokens[1]);
 
 						if (!ShouldHotfixAsset(AssetPath))
 						{
@@ -1736,94 +1763,32 @@ void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 						bool bAddAssetToHotfixedList = false;
 
 						// Find or load the asset
-						UObject* Asset = FPackageName::IsValidLongPackageName(AssetPath, true) ? StaticLoadObject(AssetClass, nullptr, *AssetPath) : nullptr;
+						UObject* Asset = nullptr;
+						if (FPackageName::IsValidLongPackageName(AssetPath, true))
+						{
+							// Already in memory: patch without any load
+							Asset = FindHotfixAssetInMemory(AssetClass, AssetPath);
+
+							if (Asset == nullptr)
+							{
+								// Defer instead of sync loading, which would pin the game thread while on-demand content downloads
+								bool bIsOnDemand = false;
+								if (ShouldUseAsyncLoadForAssetHotfix(AssetPath, bIsOnDemand))
+								{
+									FPendingAssetPatchEntry& Pending = PendingAssetPatches.AddDefaulted_GetRef();
+									Pending.Tokens = MoveTemp(Tokens);
+									Pending.AssetClass = AssetClass;
+									Pending.ItemIndex = TotalPatchableAssets;
+									bAnyDeferredOnDemand |= bIsOnDemand;
+									continue;
+								}
+
+								Asset = StaticLoadObject(AssetClass, nullptr, *AssetPath);
+							}
+						}
 						if (Asset != nullptr)
 						{
-							const FString RowUpdate(TEXT("RowUpdate"));
-							const FString AddRow(TEXT("AddRow"));
-							const FString TableUpdate(TEXT("TableUpdate"));
-							const FString CurveUpdate(TEXT("CurveUpdate"));
-
-							if (HotfixType == RowUpdate)
-							{
-								if (Tokens.Num() == 5)
-								{
-									// The hotfix line should be
-									//	+DataTable=<data table path>;RowUpdate;<row name>;<column name>;<new value>
-									//	+CurveTable=<curve table path>;RowUpdate;<row name>;<column name>;<new value>
-									//	+CurveFloat=<curve float path>;RowUpdate;None;<column name>;<new value>
-									HotfixRowUpdate(Asset, AssetPath, Tokens[2], Tokens[3], Tokens[4], ProblemStrings, &ChangedDataTables, ChangedCurveTablesPointer);
-									bAddAssetToHotfixedList = ProblemStrings.Num() == 0;
-								}
-								else
-								{
-									ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type RowUpdate with 5 tokens but got %d"), Tokens.Num()));
-								}
-							}
-							else if (HotfixType == AddRow)
-							{
-								if (Tokens.Num() == 3)
-								{
-									// The hotfix line should be
-									//	+DataTable=<data table path>;AddRow;"<json data>"
-
-									// We have to read json data as quoted string because tokenizing it creates extra unwanted characters.
-									FString JsonData;
-
-									// Json should be read in its entirety, if the whole buffer wasn't read the string is malformed. 
-									int32 ReadLen = 0;
-									int32 InputLen = Tokens[2].Len();
-									if (FParse::QuotedString(*Tokens[2], JsonData, &ReadLen) && ReadLen == InputLen)
-									{
-										HotfixAddRow(Asset, AssetPath, JsonData, ProblemStrings);
-										bAddAssetToHotfixedList = ProblemStrings.Num() == 0;
-									}
-									else
-									{
-										ProblemStrings.Add(TEXT("Json data wasn't able to be parsed as a quoted string. Check that we have opening and closing quotes around the json data."));
-									}
-								}
-								else
-								{
-									ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type AddRow with 3 tokens but got %d"), Tokens.Num()));
-								}
-							}
-							else if (HotfixType == TableUpdate || HotfixType == CurveUpdate)
-							{
-								if (Tokens.Num() == 3)
-								{
-									// The hotfix line should be
-									//	+DataTable=<data table path>;TableUpdate;"<json data>"
-									//	+CurveTable=<curve table path>;TableUpdate;"<json data>"
-									//	+CurveFloat=<curve float path>;CurveUpdate;"<json data>"
-									//	+CurveVector=<curve vector path>;CurveUpdate;"<json data>"
-									//	+CurveLinearColor=<curve linear color path>;CurveUpdate;"<json data>"
-
-									// We have to read json data as quoted string because tokenizing it creates extra unwanted characters.
-									FString JsonData;
-
-									// Json should be read in its entirety, if the whole buffer wasn't read the string is malformed. 
-									int32 ReadLen = 0;
-									int32 InputLen = Tokens[2].Len();
-									if (FParse::QuotedString(*Tokens[2], JsonData, &ReadLen) && ReadLen == InputLen)
-									{
-										HotfixTableUpdate(Asset, AssetPath, JsonData, ProblemStrings);
-										bAddAssetToHotfixedList = ProblemStrings.Num() == 0;
-									}
-									else
-									{
-										ProblemStrings.Add(TEXT("Json data wasn't able to be parsed as a quoted string. Check that we have opening and closing quotes around the json data."));
-									}
-								}
-								else
-								{
-									ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type %s with 3 tokens but got %d"), *HotfixType, Tokens.Num()));
-								}
-							}
-							else
-							{
-								ProblemStrings.Add(FString::Printf(TEXT("Unknown hotfix type %s"), *HotfixType));
-							}
+							bAddAssetToHotfixedList = ApplyAssetHotfixLine(Asset, Tokens, ProblemStrings, &ChangedDataTables, ChangedCurveTablesPointer);
 						}
 						else
 						{
@@ -1868,21 +1833,317 @@ void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 		BroadcastTableChanges(ChangedDataTables, ChangedCurveTables);
 	}
 
+	// Deferred entries are neither successes nor failures yet, they resolve in OnAssetHotfixAsyncLoadComplete
+	const int32 NumDeferred = PendingAssetPatches.Num();
 	if (TotalPatchableAssets == 0)
 	{
 		UE_LOGF(LogHotfixManager, Display, "No assets were found in the 'AssetHotfix' section in the Game .ini file. No patching needed.");
 	}
-	else if (TotalPatchableAssets == AssetsHotfixedFromIniFiles.Num())
+	else if (TotalPatchableAssets == AssetsHotfixedFromIniFiles.Num() + NumDeferred)
 	{
-		UE_LOGF(LogHotfixManager, Display, "Successfully patched all %i assets from the 'AssetHotfix' section in the Game .ini file. These assets will be forced to remain loaded.", AssetsHotfixedFromIniFiles.Num());
+		if (NumDeferred == 0)
+		{
+			UE_LOGF(LogHotfixManager, Display, "Successfully patched all %i assets from the 'AssetHotfix' section in the Game .ini file. These assets will be forced to remain loaded.", AssetsHotfixedFromIniFiles.Num());
+		}
+		else
+		{
+			UE_LOGF(LogHotfixManager, Display, "Successfully patched %i assets from the 'AssetHotfix' section in the Game .ini file, with %i more deferred to an async on-demand load. Patched assets will be forced to remain loaded.", AssetsHotfixedFromIniFiles.Num(), NumDeferred);
+		}
 	}
 	else
 	{
 		// Some assets will fail to patch due to their plugins not being installed or mounted when PatchAssetsFromIniFiles is called.
 		// This behavior is a limitation of having a hotfix for the overall game and will require plugin specific hotfixes to address.
 		// PatchAssetsFromIniFiles must be called again when plugins change to allow patching assets when their plugin is mounted.
-		UE_LOGF(LogHotfixManager, Warning, "Only %i of %i assets were successfully patched from 'AssetHotfix' section in the Game .ini file. The patched assets will be forced to remain loaded. Any assets that failed to patch may be left in an invalid state! Failure may occur due to the plugin not being installed and mounted.", AssetsHotfixedFromIniFiles.Num(), TotalPatchableAssets);
+		UE_LOGF(LogHotfixManager, Warning, "Only %i of %i assets were successfully patched from 'AssetHotfix' section in the Game .ini file (%i deferred to an async on-demand load). The patched assets will be forced to remain loaded. Any assets that failed to patch may be left in an invalid state! Failure may occur due to the plugin not being installed and mounted.", AssetsHotfixedFromIniFiles.Num(), TotalPatchableAssets, NumDeferred);
 	}
+
+	if (PendingAssetPatches.Num() > 0)
+	{
+		StartPendingAssetPatchLoad(bAnyDeferredOnDemand);
+	}
+}
+
+bool UOnlineHotfixManager::ApplyAssetHotfixLine(UObject* Asset, const TArray<FString>& Tokens, TArray<FString>& ProblemStrings, TSet<UDataTable*>* ChangedDataTables, TSet<UCurveTable*>* ChangedCurveTables)
+{
+	const FString& AssetPath(Tokens[0]);
+	const FString& HotfixType(Tokens[1]);
+
+	const FString RowUpdate(TEXT("RowUpdate"));
+	const FString AddRow(TEXT("AddRow"));
+	const FString TableUpdate(TEXT("TableUpdate"));
+	const FString CurveUpdate(TEXT("CurveUpdate"));
+
+	bool bSuccess = false;
+
+	if (HotfixType == RowUpdate)
+	{
+		if (Tokens.Num() == 5)
+		{
+			// The hotfix line should be
+			//	+DataTable=<data table path>;RowUpdate;<row name>;<column name>;<new value>
+			//	+CurveTable=<curve table path>;RowUpdate;<row name>;<column name>;<new value>
+			//	+CurveFloat=<curve float path>;RowUpdate;None;<column name>;<new value>
+			HotfixRowUpdate(Asset, AssetPath, Tokens[2], Tokens[3], Tokens[4], ProblemStrings, ChangedDataTables, ChangedCurveTables);
+			bSuccess = ProblemStrings.Num() == 0;
+		}
+		else
+		{
+			ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type RowUpdate with 5 tokens but got %d"), Tokens.Num()));
+		}
+	}
+	else if (HotfixType == AddRow)
+	{
+		if (Tokens.Num() == 3)
+		{
+			// The hotfix line should be
+			//	+DataTable=<data table path>;AddRow;"<json data>"
+
+			// We have to read json data as quoted string because tokenizing it creates extra unwanted characters.
+			FString JsonData;
+
+			// Json should be read in its entirety, if the whole buffer wasn't read the string is malformed.
+			int32 ReadLen = 0;
+			int32 InputLen = Tokens[2].Len();
+			if (FParse::QuotedString(*Tokens[2], JsonData, &ReadLen) && ReadLen == InputLen)
+			{
+				HotfixAddRow(Asset, AssetPath, JsonData, ProblemStrings);
+				bSuccess = ProblemStrings.Num() == 0;
+			}
+			else
+			{
+				ProblemStrings.Add(TEXT("Json data wasn't able to be parsed as a quoted string. Check that we have opening and closing quotes around the json data."));
+			}
+		}
+		else
+		{
+			ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type AddRow with 3 tokens but got %d"), Tokens.Num()));
+		}
+	}
+	else if (HotfixType == TableUpdate || HotfixType == CurveUpdate)
+	{
+		if (Tokens.Num() == 3)
+		{
+			// The hotfix line should be
+			//	+DataTable=<data table path>;TableUpdate;"<json data>"
+			//	+CurveTable=<curve table path>;TableUpdate;"<json data>"
+			//	+CurveFloat=<curve float path>;CurveUpdate;"<json data>"
+			//	+CurveVector=<curve vector path>;CurveUpdate;"<json data>"
+			//	+CurveLinearColor=<curve linear color path>;CurveUpdate;"<json data>"
+
+			// We have to read json data as quoted string because tokenizing it creates extra unwanted characters.
+			FString JsonData;
+
+			// Json should be read in its entirety, if the whole buffer wasn't read the string is malformed.
+			int32 ReadLen = 0;
+			int32 InputLen = Tokens[2].Len();
+			if (FParse::QuotedString(*Tokens[2], JsonData, &ReadLen) && ReadLen == InputLen)
+			{
+				HotfixTableUpdate(Asset, AssetPath, JsonData, ProblemStrings);
+				bSuccess = ProblemStrings.Num() == 0;
+			}
+			else
+			{
+				ProblemStrings.Add(TEXT("Json data wasn't able to be parsed as a quoted string. Check that we have opening and closing quotes around the json data."));
+			}
+		}
+		else
+		{
+			ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type %s with 3 tokens but got %d"), *HotfixType, Tokens.Num()));
+		}
+	}
+	else
+	{
+		ProblemStrings.Add(FString::Printf(TEXT("Unknown hotfix type %s"), *HotfixType));
+	}
+
+	return bSuccess;
+}
+
+UObject* UOnlineHotfixManager::FindHotfixAssetInMemory(UClass* AssetClass, const FString& AssetPath) const
+{
+	// Entries are usually dot-less package paths, so find the package then the asset sharing its short name
+	UObject* Asset = FindObject<UObject>(nullptr, *AssetPath);
+	if (Asset != nullptr && Asset->IsA<UPackage>())
+	{
+		Asset = FindObject<UObject>(Asset, *FPackageName::GetShortName(AssetPath));
+	}
+	if (Asset != nullptr)
+	{
+		// Partially loaded objects must go through the load path, matching StaticLoadObjectInternal
+		if (Asset->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects | RF_WillBeLoaded))
+		{
+			return nullptr;
+		}
+		// Class mismatches and redirectors fall back to StaticLoadObject for its usual filtering
+		if (AssetClass != nullptr && !Asset->IsA(AssetClass))
+		{
+			return nullptr;
+		}
+	}
+	return Asset;
+}
+
+bool UOnlineHotfixManager::ShouldUseAsyncLoadForAssetHotfix(const FString& AssetPath, bool& bOutIsOnDemand) const
+{
+	bOutIsOnDemand = false;
+
+	const bool bCVarEnabled = OnlineHotfixManagerCVars::bAsyncPatchOnDemandAssets;
+	if (!bCVarEnabled && !bForceAsyncAssetPatching)
+	{
+		return false;
+	}
+
+	if (bCVarEnabled)
+	{
+		using namespace UE::IoStore;
+		if (IOnDemandIoStore* OnDemandStore = TryGetOnDemandIoStore())
+		{
+			// Soft references never stall a sync load, so only the hard import closure matters here
+			const FName PackageName(*FPackageName::ObjectPathToPackageName(AssetPath));
+			TIoStatusOr<FOnDemandIsOnDemandResult> Result = OnDemandStore->GetIsOnDemand(
+				FOnDemandIsOnDemandArgs{ .PackageIds{ FPackageId::FromName(PackageName) } });
+			bOutIsOnDemand = Result.IsOk() && Result.ValueOrDie().bIsOnDemand;
+		}
+		// With no on-demand store (editor, dedicated server) everything is treated as local
+	}
+
+	return bOutIsOnDemand || bForceAsyncAssetPatching;
+}
+
+void UOnlineHotfixManager::StartPendingAssetPatchLoad(bool bAnyOnDemand)
+{
+	UAssetManager* AssetManager = UAssetManager::GetIfInitialized();
+	if (AssetManager == nullptr)
+	{
+		UE_LOGF(LogHotfixManager, Warning, "No asset manager available to async-load %d 'AssetHotfix' assets; they will not be patched until the next hotfix pass.", PendingAssetPatches.Num());
+		PendingAssetPatches.Reset();
+		return;
+	}
+
+	FStreamableAsyncLoadParams Params;
+	Params.TargetsToStream.Reserve(PendingAssetPatches.Num());
+	for (const FPendingAssetPatchEntry& Entry : PendingAssetPatches)
+	{
+		// Dot-less package paths resolve to the asset sharing the short package name, like StaticLoadObject does
+		FString ObjectPath = Entry.Tokens[0];
+		if (!ObjectPath.Contains(TEXT(".")))
+		{
+			ObjectPath += TEXT(".") + FPackageName::GetShortName(ObjectPath);
+		}
+		Params.TargetsToStream.AddUnique(FSoftObjectPath(ObjectPath));
+	}
+
+	// The batch id rejects completions from a superseded pass, which CancelHandle alone cannot unqueue
+	const int32 BatchId = AssetPatchBatchId;
+	Params.OnComplete = FStreamableDelegateWithHandle::CreateWeakLambda(this,
+		[this, BatchId](TSharedPtr<FStreamableHandle> /*Handle*/)
+		{
+			OnAssetHotfixAsyncLoadComplete(BatchId);
+		});
+
+	if (bAnyOnDemand)
+	{
+		// The download context installs and pins before loading, a bare async load of on-demand content fails in shipping
+		FStreamableDownloadParams Download;
+		Download.Priority = FStreamableManager::DownloadHighPriority;
+		Download.bInstallSoftReferences = false;
+		Params.DownloadParams.Emplace(MoveTemp(Download));
+	}
+
+	UE_LOGF(LogHotfixManager, Display, "Async-loading %d 'AssetHotfix' assets%ls", PendingAssetPatches.Num(), bAnyOnDemand ? TEXT(" (installing on-demand content)") : TEXT(""));
+	AssetPatchStreamableHandle = AssetManager->GetStreamableManager().RequestAsyncLoad(MoveTemp(Params), TEXT("UOnlineHotfixManager::PatchAssetsFromConfigSection"));
+
+	if (!AssetPatchStreamableHandle.IsValid() && PendingAssetPatches.Num() > 0)
+	{
+		// The request failed to start, an inline completion would have consumed the pending list
+		UE_LOGF(LogHotfixManager, Warning, "Failed to start async load for %d 'AssetHotfix' assets; they will not be patched until the next hotfix pass.", PendingAssetPatches.Num());
+		PendingAssetPatches.Reset();
+	}
+	else if (AssetPatchStreamableHandle.IsValid() && PendingAssetPatches.IsEmpty())
+	{
+		// The completion ran inline before the handle was assigned, nothing left to guard
+		AssetPatchStreamableHandle.Reset();
+	}
+}
+
+void UOnlineHotfixManager::OnAssetHotfixAsyncLoadComplete(int32 BatchId)
+{
+	ensure(IsInGameThread());
+
+	if (BatchId != AssetPatchBatchId || PendingAssetPatches.IsEmpty())
+	{
+		// Superseded by a newer patch pass or already consumed
+		return;
+	}
+
+	TArray<FPendingAssetPatchEntry> Entries = MoveTemp(PendingAssetPatches);
+
+	TSet<UDataTable*> ChangedDataTables;
+	TSet<UCurveTable*> ChangedCurveTables;
+	TSet<UCurveTable*>* ChangedCurveTablesPointer = OnlineHotfixManagerCVars::bDeferBroadcastCurveTableModified ? &ChangedCurveTables : nullptr;
+
+	int32 NumPatched = 0;
+	for (const FPendingAssetPatchEntry& Entry : Entries)
+	{
+		FMoviePlayerProxy::BlockingTick();
+
+		const FString& AssetPath = Entry.Tokens[0];
+		TArray<FString> ProblemStrings;
+
+		// Find only, a sync load fallback here would reintroduce the stall this path exists to avoid
+		UObject* Asset = FindHotfixAssetInMemory(Entry.AssetClass, AssetPath);
+
+		bool bPatched = false;
+		if (Asset != nullptr)
+		{
+			bPatched = ApplyAssetHotfixLine(Asset, Entry.Tokens, ProblemStrings, &ChangedDataTables, ChangedCurveTablesPointer);
+		}
+		else if (ShouldWarnAboutMissingWhenPatchingFromIni(AssetPath))
+		{
+			ProblemStrings.Add(FString::Printf(TEXT("Couldn't find or load asset '%s' (class '%s').  This asset will not be patched.  Double check that your asset type and path string is correct."), *AssetPath, *GetPathNameSafe(Entry.AssetClass)));
+		}
+
+		if (bPatched)
+		{
+			// Same pinning contract as the synchronous path, keep patched assets resident for the session
+			AssetsHotfixedFromIniFiles.Add(Asset);
+			++NumPatched;
+		}
+		else
+		{
+			for (const FString& ProblemString : ProblemStrings)
+			{
+				UE_LOGF(LogHotfixManager, Error, "[Item: %d] %ls: %ls", Entry.ItemIndex, *GetPathNameSafe(Asset), *ProblemString);
+			}
+		}
+	}
+
+	BroadcastTableChanges(ChangedDataTables, ChangedCurveTables);
+
+	if (NumPatched == Entries.Num())
+	{
+		UE_LOGF(LogHotfixManager, Display, "Async 'AssetHotfix' batch complete: patched all %d deferred assets. These assets will be forced to remain loaded.", NumPatched);
+	}
+	else
+	{
+		UE_LOGF(LogHotfixManager, Warning, "Async 'AssetHotfix' batch complete: only %d of %d deferred assets were patched. Failures may be download errors or bad entries; see errors above.", NumPatched, Entries.Num());
+	}
+
+	// Released last so patched assets are never left unreferenced before the pin above takes over
+	AssetPatchStreamableHandle.Reset();
+}
+
+void UOnlineHotfixManager::CancelPendingAssetPatches()
+{
+	// Invalidates any queued completion, including one already past CancelHandle
+	++AssetPatchBatchId;
+	if (AssetPatchStreamableHandle.IsValid())
+	{
+		AssetPatchStreamableHandle->CancelHandle();
+		AssetPatchStreamableHandle.Reset();
+	}
+	PendingAssetPatches.Reset();
 }
 
 void UOnlineHotfixManager::RegisterAssetHotfixEntry(FName AssetPath, FPendingAssetHotfix Hotfix)

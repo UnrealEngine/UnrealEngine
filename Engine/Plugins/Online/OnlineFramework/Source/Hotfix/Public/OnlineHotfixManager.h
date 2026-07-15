@@ -104,6 +104,13 @@ public:
 	static bool bAlwaysReapplyHotfixes;
 #endif
 
+	// Test-only: route every not-in-memory [AssetHotfix] entry through the async patch pipeline
+#if UE_BUILD_SHIPPING
+	static constexpr bool bForceAsyncAssetPatching = false;
+#else
+	static UE_API bool bForceAsyncAssetPatching;
+#endif
+
 	static UE_API TAutoConsoleVariable<bool> CVarHotfixManagerSupportEmptyValues;
 
 protected:
@@ -378,6 +385,38 @@ protected:
 	/** Called after any hotfixes are applied to apply last-second changes to certain asset types from .ini file data */
 	UE_API virtual void PatchAssetsFromIniFiles();
 
+	/** Body of PatchAssetsFromIniFiles operating on an explicit section so it can be driven without touching GConfig */
+	UE_API void PatchAssetsFromConfigSection(const FConfigSection* AssetHotfixConfigSection);
+
+	/** One [AssetHotfix] entry whose asset was not in memory and is loaded asynchronously before patching */
+	struct FPendingAssetPatchEntry
+	{
+		/** Validated semicolon tokens of the ini line (3 or 5 entries, [0]=asset path, [1]=hotfix type) */
+		TArray<FString> Tokens;
+		/** Patchable asset class from the ini key, always a native class so it cannot be GC'd */
+		UClass* AssetClass = nullptr;
+		/** 1-based item index from the parse loop, kept for log parity with the synchronous pass */
+		int32 ItemIndex = 0;
+	};
+
+	/** Applies one parsed [AssetHotfix] line to an already-loaded asset, returning true if it applied with no problems */
+	UE_API bool ApplyAssetHotfixLine(UObject* Asset, const TArray<FString>& Tokens, TArray<FString>& ProblemStrings, TSet<class UDataTable*>* ChangedDataTables, TSet<class UCurveTable*>* ChangedCurveTables);
+
+	/** Finds an [AssetHotfix] target already in memory, or null for missing, partially loaded or class-mismatched objects */
+	UE_API UObject* FindHotfixAssetInMemory(UClass* AssetClass, const FString& AssetPath) const;
+
+	/** True when the entry should skip the sync load and go through the async patch pipeline */
+	UE_API bool ShouldUseAsyncLoadForAssetHotfix(const FString& AssetPath, bool& bOutIsOnDemand) const;
+
+	/** Issues one streamable request for all entries in PendingAssetPatches */
+	UE_API void StartPendingAssetPatchLoad(bool bAnyOnDemand);
+
+	/** Completion handler for the deferred batch, runs on the game thread via the streamable delegate */
+	UE_API void OnAssetHotfixAsyncLoadComplete(int32 BatchId);
+
+	/** Cancels any in-flight deferred batch so a new patch pass or teardown can supersede it */
+	UE_API void CancelPendingAssetPatches();
+
 	/** Called instead of PatchAssetsFromIniFiles when hotfix-on-load is enabled */
 	UE_API virtual void ParseAssetHotfixes();
 
@@ -523,9 +562,27 @@ public:
 	/** Whether hotfix-on-load is active (delegates bound, asset classes registered). */
 	bool IsHotfixOnLoadEnabled() const { return bHotfixOnLoadEnabled; }
 
+	/** True while [AssetHotfix] entries are waiting on an async download/load before being patched */
+	bool HasPendingAssetPatchesFromIniFiles() const { return PendingAssetPatches.Num() > 0; }
+
 private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UClass>> ResolvedHotfixableAssetClasses;
+
+	/** Entries deferred to async loading by the current/last PatchAssetsFromConfigSection pass */
+	TArray<FPendingAssetPatchEntry> PendingAssetPatches;
+
+	/** Handle for the in-flight deferred batch, holds hard refs to the loaded assets until consumed */
+	TSharedPtr<struct FStreamableHandle> AssetPatchStreamableHandle;
+
+	/** Monotonic id guarding against stale completions from superseded batches */
+	int32 AssetPatchBatchId = 0;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FHotfixPatchAssetsInMemoryTest;
+	friend class FHotfixPatchAssetsAsyncDeferredTest;
+	friend class FHotfixPatchAssetsMalformedTest;
+#endif
 
 	FAssetHotfixRegistry AssetHotfixRegistry;
 	friend struct FAssetHotfixRegistry;

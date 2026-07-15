@@ -18,6 +18,7 @@ public class Hotfix : ModuleRules
 				"MoviePlayerProxy",
 				"OnlineSubsystemUtils",
 				"Json",
+				"IoStoreOnDemandCore",
 			}
 			);
 
