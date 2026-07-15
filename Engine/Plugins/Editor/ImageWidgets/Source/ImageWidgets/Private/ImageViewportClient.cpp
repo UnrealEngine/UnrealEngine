@@ -151,28 +151,30 @@ void FImageViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		const FVector2d ScaledSize = FVector2d(InViewport->GetSizeXY()) / LayoutAndDPIScale;
 		if (ScaledSize != CachedScaledViewportSize)
 		{
-			if (CachedScaledViewportSize != FVector2d::ZeroVector)
+			// The controller is reset before the viewport is laid out, so its Fit/Fill zoom starts at 1.0.
+			const bool bHadValidSize = CachedScaledViewportSize != FVector2d::ZeroVector;
+
+			const FImageViewportController::FZoomSettings OldZoomSettings = Controller.GetZoom();
+			const FVector2d OldPan = Controller.GetPan(FVector2d::Zero());
+
+			if (OldZoomSettings.Mode != FImageViewportController::EZoomMode::Custom)
 			{
-				const FImageViewportController::FZoomSettings OldZoomSettings = Controller.GetZoom();
-				const FVector2d OldPan = Controller.GetPan(FVector2d::Zero());
-
-				if (OldZoomSettings.Mode != FImageViewportController::EZoomMode::Custom)
+				// Recalculate zoom for new viewport size.
+				Controller.SetZoom(OldZoomSettings.Mode, OldZoomSettings.Zoom, ImageSize, ScaledSize);
+			}
+			else if (bHadValidSize && bZoomOnResize)
+			{
+				// When zoom on resize is set, scale zoom proportionally.
+				const double OldFillZoom = (CachedScaledViewportSize / FVector2d(ImageSize)).GetMin();
+				const double NewFillZoom = (ScaledSize / FVector2d(ImageSize)).GetMin();
+				if (OldFillZoom > UE_DOUBLE_SMALL_NUMBER)
 				{
-					// Fill/Fit: recalculate zoom for new viewport size.
-					Controller.SetZoom(OldZoomSettings.Mode, OldZoomSettings.Zoom, ImageSize, ScaledSize);
+					Controller.SetZoom(FImageViewportController::EZoomMode::Custom, OldZoomSettings.Zoom * (NewFillZoom / OldFillZoom), ImageSize, ScaledSize);
 				}
-				else if (bZoomOnResize)
-				{
-					// When zoom on resize is set, scale zoom proportionally.
-					const double OldFillZoom = (CachedScaledViewportSize / FVector2d(ImageSize)).GetMin();
-					const double NewFillZoom = (ScaledSize / FVector2d(ImageSize)).GetMin();
-					if (OldFillZoom > SMALL_NUMBER)
-					{
-						Controller.SetZoom(FImageViewportController::EZoomMode::Custom, OldZoomSettings.Zoom * (NewFillZoom / OldFillZoom),
-						                   ImageSize, ScaledSize);
-					}
-				}
+			}
 
+			if (bHadValidSize)
+			{
 				// Scale pan uniformly by the zoom ratio to maintain relative image position.
 				// Using a single scalar (NewZoom/OldZoom) for both axes avoids diagonal drift when the constraining axis flips, e.g. landscape to portrait.
 				const double NewZoom = Controller.GetZoom().Zoom;
