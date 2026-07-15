@@ -109,6 +109,10 @@ protected:
 	UTestDerivedStruct_TestObject_Array* CreateObjectWithArray();
 };
 
+// Temporarily disabled test as it caused failures due to assuming padding of inheritied struct being used by derived struct
+// TODO: Re-create the test in  a way that is compatible with this. #JIRA: UE-386741
+#if 0
+
 // We want the struct deriving from the struct with custom NetSerializer to have the same size. This allows us to detect if the struct with the NetSerializer overwrites any of the properties in the derived struct.
 UE_NET_TEST_FIXTURE(FTestDerivedStructFixture, VerifyTestAssumptions)
 {
@@ -495,6 +499,8 @@ UE_NET_TEST_FIXTURE(FTestDerivedStructInObjectFixture, NotAppliedMemberInStructD
 		UE_NET_ASSERT_EQ(Element.ByteMember3_NotReplicated, ClientModifiedNotReplicatedPropertyValue);
 	}
 }
+
+#endif
 
 // FTestDerivedStruct_Inherited_WithNetSerializer_NetSerializer implementation
 void FTestDerivedStruct_Inherited_WithNetSerializer_NetSerializer::Serialize(FNetSerializationContext& Context, const FNetSerializeArgs& Args)
