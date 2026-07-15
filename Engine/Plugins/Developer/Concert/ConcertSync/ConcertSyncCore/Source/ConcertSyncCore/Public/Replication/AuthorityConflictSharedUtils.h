@@ -13,6 +13,7 @@ struct FConcertReplication_ChangeAuthority_Request;
 struct FConcertReplication_ChangeStream_Request;
 struct FConcertObjectReplicationMap;
 struct FConcertReplicatedObjectId;
+struct FSoftObjectPath;
 
 namespace UE::ConcertSyncCore::Replication { class IReplicationGroundTruth; }
 

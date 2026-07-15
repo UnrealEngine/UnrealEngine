@@ -28,6 +28,16 @@
 #include "UObject/UnrealNames.h"
 #include "Misc/EngineNetworkCustomVersion.h"
 
+namespace UE::Core::Private
+{
+	// Declared in Containers/Array.h. Defined here so that low-layer container headers can query the
+	// pre-LWC archive version without pulling UObject/ObjectVersion.h (and the serialization layer) in.
+	bool IsLoadingPreLWC(const FArchive& Ar)
+	{
+		return Ar.UEVer() < EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES;
+	}
+}
+
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
 namespace ArchiveUtil

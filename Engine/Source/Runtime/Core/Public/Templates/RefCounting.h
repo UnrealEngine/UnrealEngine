@@ -5,18 +5,22 @@
 #include "CoreTypes.h"
 #include "Async/AtomicRefCount.h"
 #include "AutoRTFM.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Build.h"
-#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayout.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
 #include <atomic>
 #include <type_traits>
+
+class FArchive;
 
 /**
  * Simple wrapper class which holds a refcount; emits a deprecation warning when accessed.
@@ -455,14 +459,27 @@ public:
 		InPtr.Reference = OldReference;
 	}
 
-	void Serialize(FArchive& Ar)
+	// Real implementation. Templated on the archive type (constrained to exactly FArchive) so this
+	// header only needs a forward declaration of FArchive - the body is instantiated at the call
+	// site, where FArchive is complete. Constraining to FArchive gives a single real instantiation.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void Serialize(ArchiveType& Ar)
 	{
 		ReferenceType PtrReference = Reference;
 		Ar << PtrReference;
-		if(Ar.IsLoading())
+		if (Ar.IsLoading())
 		{
 			*this = PtrReference;
 		}
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation. UE_REWRITE
+	// keeps this pass-through force-inlined with no debug info, so only the real overload above shows.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void Serialize(ArchiveType& Ar)
+	{
+		Serialize(static_cast<FArchive&>(Ar));
 	}
 
 private:
@@ -524,3 +541,7 @@ template <
 	};
 	return NewObject;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

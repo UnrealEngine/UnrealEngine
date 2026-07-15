@@ -2,8 +2,13 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
+
+class FArchive;
 
 /**
  * Implements a globally unique identifier for network related use.
@@ -31,9 +36,17 @@ public:
 		return (X.ObjectId != Y.ObjectId);
 	}
 	
-	friend FArchive& operator<<(FArchive& Ar, FNetworkGUID& G)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, FNetworkGUID& G)
 	{
 		Ar.SerializeIntPacked64(G.ObjectId);
+		return Ar;
+	}
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FNetworkGUID& G)
+	{
+		static_cast<FArchive&>(Ar) << G;
 		return Ar;
 	}
 

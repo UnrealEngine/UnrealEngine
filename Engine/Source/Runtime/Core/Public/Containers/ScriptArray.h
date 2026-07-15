@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
@@ -172,9 +175,16 @@ public:
 		, ArrayMax( 0 )
 	{
 	}
-	void CountBytes( FArchive& Ar, int32 NumBytesPerElement  ) const
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void CountBytes( ArchiveType& Ar, int32 NumBytesPerElement  ) const
 	{
 		Ar.CountBytes( (SIZE_T)ArrayNum*NumBytesPerElement, (SIZE_T)ArrayMax*NumBytesPerElement );
+	}
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void CountBytes( ArchiveType& Ar, int32 NumBytesPerElement ) const
+	{
+		CountBytes( static_cast<FArchive&>(Ar), NumBytesPerElement );
 	}
 	FORCEINLINE void CheckAddress(const void* Addr, int32 NumBytesPerElement) const
 	{

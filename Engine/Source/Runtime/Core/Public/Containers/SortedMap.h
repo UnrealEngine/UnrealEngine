@@ -5,6 +5,9 @@
 #include "Containers/Map.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "UObject/NameTypes.h"
 
 /** 
@@ -924,8 +927,8 @@ DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template <typename KeyType, typename Val
 
 struct TSortedMapPrivateFriend
 {
-	template <typename KeyType, typename ValueType, typename ArrayAllocator, typename SortPredicate>
-	static void Serialize(FArchive& Ar, TSortedMap<KeyType, ValueType, ArrayAllocator, SortPredicate>& Map)
+	template <UE::CSameAs<FArchive> ArchiveType, typename KeyType, typename ValueType, typename ArrayAllocator, typename SortPredicate>
+	static void Serialize(ArchiveType& Ar, TSortedMap<KeyType, ValueType, ArrayAllocator, SortPredicate>& Map)
 	{
 		Ar << Map.Pairs;
 
@@ -934,6 +937,14 @@ struct TSortedMapPrivateFriend
 			// We need to resort, in case the sorting is not consistent with what it was before
 			Algo::SortBy(Map.Pairs, typename TSortedMap<KeyType, ValueType, ArrayAllocator, SortPredicate>::FKeyForward(), SortPredicate());
 		}
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType, typename KeyType, typename ValueType, typename ArrayAllocator, typename SortPredicate>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE static void Serialize(ArchiveType& Ar, TSortedMap<KeyType, ValueType, ArrayAllocator, SortPredicate>& Map)
+	{
+		Serialize(static_cast<FArchive&>(Ar), Map);
 	}
 };
 

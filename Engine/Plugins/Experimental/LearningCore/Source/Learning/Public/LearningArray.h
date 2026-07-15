@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Templates/Function.h"
 #include "Containers/UnrealString.h"
+#include "Serialization/Archive.h"
 
 #include "MultiArrayView.h"
 #include "MultiArray.h"

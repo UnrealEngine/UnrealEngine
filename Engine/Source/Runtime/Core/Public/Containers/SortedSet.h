@@ -5,12 +5,15 @@
 #include "Algo/BinarySearch.h"
 #include "Algo/IndexOf.h"
 #include "Algo/Sort.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Containers/ArrayView.h"
 #include "Containers/SetUtilities.h"
 #include "UObject/NameTypes.h"
 
-template <typename ElementType, typename ArrayAllocator, typename SortPredicate>
-FArchive& operator<<(FArchive& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set);
+template <UE::CSameAs<FArchive> ArchiveType, typename ElementType, typename ArrayAllocator, typename SortPredicate>
+ArchiveType& operator<<(ArchiveType& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set);
 
 /** 
  * A set of values, implemented as a sorted TArray of elements.
@@ -26,7 +29,7 @@ class TSortedSet
 	template <typename OtherElementType, typename OtherArrayAllocator, typename OtherSortPredicate>
 	friend class TSortedSet;
 
-	friend FArchive& operator<< <InElementType, ArrayAllocator, SortPredicate>(FArchive& Ar, TSortedSet& Set);
+	friend FArchive& operator<< <FArchive, InElementType, ArrayAllocator, SortPredicate>(FArchive& Ar, TSortedSet& Set);
 
 public:
 	using ElementType = InElementType;
@@ -679,8 +682,8 @@ public:
 
 DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template <typename ElementType, typename ArrayAllocator, typename SortPredicate>), (TSortedSet<ElementType, ArrayAllocator, SortPredicate>));
 
-template <typename ElementType, typename ArrayAllocator, typename SortPredicate>
-UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set)
+template <UE::CSameAs<FArchive> ArchiveType, typename ElementType, typename ArrayAllocator, typename SortPredicate>
+UE_FORCEINLINE_HINT ArchiveType& operator<<(ArchiveType& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set)
 {
 	Ar << Set.Elements;
 
@@ -690,6 +693,15 @@ UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TSortedSet<ElementType, A
 		Algo::Sort(Set.Elements, SortPredicate());
 	}
 
+	return Ar;
+}
+
+// Forward strict derived archive types through the single FArchive implementation.
+template <UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename ArrayAllocator, typename SortPredicate>
+	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set)
+{
+	static_cast<FArchive&>(Ar) << Set;
 	return Ar;
 }
 

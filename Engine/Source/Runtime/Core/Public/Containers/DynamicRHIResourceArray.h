@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Array.h"
@@ -126,9 +129,16 @@ public:
 	*
 	* @param Ar	FArchive to bulk serialize this TArray to/from
 	*/
-	void BulkSerialize(FArchive& Ar, bool bForcePerElementSerialization = false)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void BulkSerialize(ArchiveType& Ar, bool bForcePerElementSerialization = false)
 	{
 		Super::BulkSerialize(Ar, bForcePerElementSerialization);
+	}
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void BulkSerialize(ArchiveType& Ar, bool bForcePerElementSerialization = false)
+	{
+		BulkSerialize(static_cast<FArchive&>(Ar), bForcePerElementSerialization);
 	}
 
 private:

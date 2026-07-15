@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "IteratorAdapter.h"
@@ -88,8 +91,8 @@ template <typename InElementType, typename InPageType, typename InPageTraits>
 using TIterator = TIteratorAdapter<TIteratorBase<InElementType, InPageType, InPageTraits>>;
 
 /** Serializer. */
-template <typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
-FArchive& Serialize(FArchive& Ar, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
+template <UE::CSameAs<FArchive> ArchiveType, typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
+ArchiveType& Serialize(ArchiveType& Ar, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
 {
 	using SizeType = typename AllocatorType::SizeType;
 
@@ -114,6 +117,15 @@ FArchive& Serialize(FArchive& Ar, TPagedArray<ElementType, PageSizeInBytes, Allo
 			Ar << Element;
 		}
 	}
+	return Ar;
+}
+
+// Forward strict derived archive types through the single FArchive implementation.
+template <UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
+	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+UE_REWRITE ArchiveType& Serialize(ArchiveType& Ar, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
+{
+	Serialize(static_cast<FArchive&>(Ar), InOutPagedArray);
 	return Ar;
 }
 
@@ -277,9 +289,18 @@ public:
 	 *
 	 * @param Ar Archive to count for.
 	 */
-	void CountBytes(FArchive& Ar) const
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void CountBytes(ArchiveType& Ar) const
 	{
 		Ar.CountBytes(Num() * sizeof(ElementType), Max() * sizeof(ElementType));
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void CountBytes(ArchiveType& Ar) const
+	{
+		CountBytes(static_cast<FArchive&>(Ar));
 	}
 
 	/**

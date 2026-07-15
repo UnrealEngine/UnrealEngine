@@ -4,6 +4,9 @@
 #error "SparseSet.h.inl should only be included after defining UE_TSPARSE_SET"
 #endif
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
 #include "Containers/SetUtilities.h"
@@ -332,10 +335,17 @@ public:
 	}
 
 	/** Tracks the container's memory use through an archive. */
-	inline void CountBytes(FArchive& Ar) const
+	template <UE::CSameAs<FArchive> ArchiveType>
+	inline void CountBytes(ArchiveType& Ar) const
 	{
 		Elements.CountBytes(Ar);
 		Ar.CountBytes(HashSize * sizeof(int32),HashSize * sizeof(FSetElementId));
+	}
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void CountBytes(ArchiveType& Ar) const
+	{
+		CountBytes(static_cast<FArchive&>(Ar));
 	}
 
 	/**
@@ -1779,8 +1789,8 @@ DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template <typename ElementType, typename
 struct TSETPRIVATEFRIEND
 {
 	/** Serializer. */
-	template<typename ElementType, typename KeyFuncs,typename Allocator>
-	static FArchive& Serialize(FArchive& Ar,UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
+	template<UE::CSameAs<FArchive> ArchiveType, typename ElementType, typename KeyFuncs,typename Allocator>
+	static ArchiveType& Serialize(ArchiveType& Ar,UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
 	{
 		// Load the set's new elements.
 		Ar << Set.Elements;
@@ -1795,6 +1805,13 @@ struct TSETPRIVATEFRIEND
 			Set.ConditionalRehash(Set.Elements.Num(), EAllowShrinking::No);
 		}
 
+		return Ar;
+	}
+	template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename KeyFuncs,typename Allocator>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE static ArchiveType& Serialize(ArchiveType& Ar,UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
+	{
+		Serialize(static_cast<FArchive&>(Ar), Set);
 		return Ar;
 	}
 

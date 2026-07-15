@@ -2120,7 +2120,12 @@ public:
 		return Result;
 	}
 
-	UE_FORCEINLINE_HINT void CountBytes(FArchive& Ar) const
+	// Pure forwarder to the inner array's CountBytes. Templated on the archive type so this header
+	// only needs a forward declaration of FArchive (instantiated at the call site, FArchive complete).
+	// UE_REWRITE collapses this pass-through into the caller; the real work stays in TArray::CountBytes.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE void CountBytes(ArchiveType& Ar) const
 	{
 		Data.CountBytes(Ar);
 	}

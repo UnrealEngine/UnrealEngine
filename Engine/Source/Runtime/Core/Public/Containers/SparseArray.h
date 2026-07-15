@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -1715,8 +1718,8 @@ inline void operator delete(void* ,const FSparseArrayAllocationInfo& Allocation)
 }
 
 /** Serializer. */
-template<typename ElementType,typename Allocator>
-FArchive& operator<<(FArchive& Ar,TSparseArray<ElementType, Allocator>& Array)
+template<UE::CSameAs<FArchive> ArchiveType, typename ElementType, typename Allocator>
+ArchiveType& operator<<(ArchiveType& Ar,TSparseArray<ElementType, Allocator>& Array)
 {
 	Array.CountBytes(Ar);
 	if( Ar.IsLoading() )
@@ -1740,6 +1743,13 @@ FArchive& operator<<(FArchive& Ar,TSparseArray<ElementType, Allocator>& Array)
 			Ar << *It;
 		}
 	}
+	return Ar;
+}
+template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename Allocator>
+	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar,TSparseArray<ElementType, Allocator>& Array)
+{
+	static_cast<FArchive&>(Ar) << Array;
 	return Ar;
 }
 

@@ -5,6 +5,9 @@
 #endif
 
 #include "ContainersFwd.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Containers/CompactSetBase.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
@@ -614,10 +617,19 @@ public:
 	}
 
 	/** Tracks the container's memory use through an archive. */
-	inline void CountBytes(FArchive& Ar) const
+	template <UE::CSameAs<FArchive> ArchiveType>
+	inline void CountBytes(ArchiveType& Ar) const
 	{
 		const FCompactSetLayout Layout = GetSetLayout();
 		Ar.CountBytes(Super::GetTotalMemoryRequiredInBytes(this->NumElements, Layout), Super::GetTotalMemoryRequiredInBytes(this->MaxElements, Layout));
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void CountBytes(ArchiveType& Ar) const
+	{
+		CountBytes(static_cast<FArchive&>(Ar));
 	}
 
 	/* Calculate the size of the hash table from the number of elements in the set assuming the default number of hash elements */
@@ -1691,8 +1703,10 @@ DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template<typename ElementType, typename 
 struct TSETPRIVATEFRIEND
 {
 	/** Serializer. */
-	template<typename ElementType, typename KeyFuncs, typename Allocator>
-	static FArchive& Serialize(FArchive& Ar, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
+	// Real implementation. Constrained to exactly FArchive so there is a single instantiation;
+	// templated only so this header compiles against a forward-declared FArchive.
+	template<UE::CSameAs<FArchive> ArchiveType, typename ElementType, typename KeyFuncs, typename Allocator>
+	static ArchiveType& Serialize(ArchiveType& Ar, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
 	{
 		Set.CountBytes(Ar);
 
@@ -1731,6 +1745,15 @@ struct TSETPRIVATEFRIEND
 				Set.Rehash();
 			}
 		}
+		return Ar;
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename KeyFuncs, typename Allocator>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE static ArchiveType& Serialize(ArchiveType& Ar, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
+	{
+		Serialize(static_cast<FArchive&>(Ar), Set);
 		return Ar;
 	}
 

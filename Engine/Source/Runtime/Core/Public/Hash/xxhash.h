@@ -2,15 +2,18 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/ByteSwap.h"
-#include "Serialization/Archive.h"
 #include "String/BytesToHex.h"
 
+class FArchive;
 class FCompositeBuffer;
 class FCbFieldView;
 class FCbWriter;
@@ -90,9 +93,22 @@ struct FXxHash64
 		return uint32(InHash.Hash);
 	}
 
-	friend inline FArchive& operator<<(FArchive& Ar, FXxHash64& InHash)
+	// Real implementation. Constrained to exactly FArchive (one instantiation); templated only so
+	// this header compiles against a forward-declared FArchive - the body is instantiated at the
+	// call site, and the operator stays a hidden friend found by ADL.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend inline ArchiveType& operator<<(ArchiveType& Ar, FXxHash64& InHash)
 	{
 		return Ar << InHash.Hash;
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FXxHash64& InHash)
+	{
+		static_cast<FArchive&>(Ar) << InHash;
+		return Ar;
 	}
 
 	template <typename CharType>
@@ -185,9 +201,21 @@ struct FXxHash128
 		return uint32(Hash.HashLow);
 	}
 
-	friend inline FArchive& operator<<(FArchive& Ar, FXxHash128& Hash)
+	// Real implementation. Constrained to exactly FArchive (one instantiation); templated only so
+	// this header compiles against a forward-declared FArchive.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend inline ArchiveType& operator<<(ArchiveType& Ar, FXxHash128& Hash)
 	{
 		return Ar << Hash.HashLow << Hash.HashHigh;
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FXxHash128& Hash)
+	{
+		static_cast<FArchive&>(Ar) << Hash;
+		return Ar;
 	}
 
 	template <typename CharType>
@@ -241,3 +269,7 @@ public:
 private:
 	alignas(64) char StateBytes[576];
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

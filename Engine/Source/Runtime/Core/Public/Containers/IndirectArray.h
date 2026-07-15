@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/UEOps.h"
@@ -9,6 +12,8 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Array.h"
+
+class FArchive;
 
 
 template <typename ElementType, typename IteratorType>
@@ -303,7 +308,10 @@ public:
 	 * @param Ar Archive to serialize with.
 	 * @param Owner UObject this structure is serialized within.
 	 */
-	void Serialize(FArchive& Ar, UObject* Owner)
+	// Real implementation. Constrained to exactly FArchive (single instantiation); templated only so
+	// this header compiles against a forward-declared FArchive.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void Serialize(ArchiveType& Ar, UObject* Owner)
 	{
 		CountBytes(Ar);
 		if (Ar.IsLoading())
@@ -333,12 +341,22 @@ public:
 		}
 	}
 
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void Serialize(ArchiveType& Ar, UObject* Owner)
+	{
+		Serialize(static_cast<FArchive&>(Ar), Owner);
+	}
+
 	/**
 	 * Count bytes needed to serialize this array.
 	 *
 	 * @param Ar Archive to count for.
 	 */
-	void CountBytes(FArchive& Ar) const
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE void CountBytes(ArchiveType& Ar) const
 	{
 		Array.CountBytes(Ar);
 	}
@@ -572,8 +590,8 @@ private:
 * @param A Array to serialize.
 * @returns Passing down serializing archive.
 */
-template<typename T,typename Allocator>
-FArchive& operator<<(FArchive& Ar, TIndirectArray<T, Allocator>& A)
+template<UE::CSameAs<FArchive> ArchiveType, typename T, typename Allocator>
+ArchiveType& operator<<(ArchiveType& Ar, TIndirectArray<T, Allocator>& A)
 {
 	A.CountBytes(Ar);
 	if (Ar.IsLoading())
@@ -599,5 +617,14 @@ FArchive& operator<<(FArchive& Ar, TIndirectArray<T, Allocator>& A)
 			Ar << A[Index];
 		}
 	}
+	return Ar;
+}
+
+// Forward strict derived archive types through the single FArchive implementation.
+template<UE::CDerivedFrom<FArchive> ArchiveType, typename T, typename Allocator>
+	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TIndirectArray<T, Allocator>& A)
+{
+	static_cast<FArchive&>(Ar) << A;
 	return Ar;
 }

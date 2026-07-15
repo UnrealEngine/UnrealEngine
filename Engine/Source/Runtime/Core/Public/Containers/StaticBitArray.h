@@ -2,11 +2,16 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
+
+class FArchive;
 
 /** Used to read/write a bit in the static array as a bool. */
 template<typename T>
@@ -344,7 +349,8 @@ public:
 		return Str;
 	}
 
-	void Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void Serialize(ArchiveType& Ar)
 	{
 		uint32 ArchivedNumWords = NumWords;
 		Ar << ArchivedNumWords;
@@ -356,6 +362,12 @@ public:
 		}
 
 		Ar.Serialize(Words, ArchivedNumWords * sizeof(Words[0]));
+	}
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void Serialize(ArchiveType& Ar)
+	{
+		Serialize(static_cast<FArchive&>(Ar));
 	}
 	
 	/**

@@ -3,6 +3,9 @@
 #pragma once
 
 #include "AutoRTFM/ReturnFromOpenMode.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -14,7 +17,6 @@
 #include "Containers/AllowShrinking.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
-#include "Serialization/Archive.h"
 #include "Serialization/MemoryImageWriter.h"
 
 #include "Algo/Heapify.h"
@@ -49,6 +51,16 @@ struct TCanBulkSerialize
 };
 
 // Forward declarations
+
+class FArchive;
+
+namespace UE::Core::Private
+{
+	// Defined in Serialization/Archive.cpp so this container header stays off the version/serialization
+	// layer - only a forward declaration of FArchive is needed here. Used by the array serializer's
+	// pre-LWC per-element path for core variant types.
+	[[nodiscard]] CORE_API bool IsLoadingPreLWC(const FArchive& Ar);
+}
 
 template <typename T, typename AllocatorType> inline void* operator new(size_t Size, TArray<T, AllocatorType>& Array);
 template <typename T, typename AllocatorType> inline void* operator new(size_t Size, TArray<T, AllocatorType>& Array, typename TArray<T, AllocatorType>::SizeType Index);
@@ -1800,17 +1812,20 @@ public:
 	 *
 	 * @param Ar	FArchive to bulk serialize this TArray to/from
 	 */
-	void BulkSerialize(FArchive& Ar, bool bForcePerElementSerialization = false)
+	// Real implementation. Templated on the archive type (constrained to exactly FArchive) so this
+	// header only needs a forward declaration of FArchive; the body is instantiated at the call site.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void BulkSerialize(ArchiveType& Ar, bool bForcePerElementSerialization = false)
 	{
 		constexpr int32 ElementSize = sizeof(ElementType);
 		// Serialize element size to detect mismatch across platforms.
 		int32 SerializedElementSize = ElementSize;
 		Ar << SerializedElementSize;
-	
+
 		if (bForcePerElementSerialization
 			|| (Ar.IsSaving()			// if we are saving, we always do the ordinary serialize as a way to make sure it matches up with bulk serialization
 			&& !Ar.IsCooking()			// but cooking and transacting is performance critical, so we skip that
-			&& !Ar.IsTransacting())		
+			&& !Ar.IsTransacting())
 			|| Ar.IsByteSwapping()		// if we are byteswapping, we need to do that per-element
 			)
 		{
@@ -1851,14 +1866,31 @@ public:
 		}
 	}
 
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void BulkSerialize(ArchiveType& Ar, bool bForcePerElementSerialization = false)
+	{
+		BulkSerialize(static_cast<FArchive&>(Ar), bForcePerElementSerialization);
+	}
+
 	/**
 	 * Count bytes needed to serialize this array.
 	 *
 	 * @param Ar Archive to count for.
 	 */
-	UE_NODEBUG void CountBytes(FArchive& Ar) const
+	template <UE::CSameAs<FArchive> ArchiveType>
+	UE_NODEBUG void CountBytes(ArchiveType& Ar) const
 	{
 		Ar.CountBytes(ArrayNum*sizeof(ElementType), ArrayMax*sizeof(ElementType));
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void CountBytes(ArchiveType& Ar) const
+	{
+		CountBytes(static_cast<FArchive&>(Ar));
 	}
 
 	/**
@@ -4218,8 +4250,10 @@ struct TArrayPrivateFriend
 	 * @param A Array to serialize.
 	 * @returns Passing the given archive.
 	 */
-	template<typename ElementType, typename AllocatorType>
-	static FArchive& Serialize(FArchive& Ar, TArray<ElementType, AllocatorType>& A)
+	// Real implementation. Constrained to exactly FArchive so there is a single instantiation;
+	// templated only so this header compiles against a forward-declared FArchive.
+	template<UE::CSameAs<FArchive> ArchiveType, typename ElementType, typename AllocatorType>
+	static ArchiveType& Serialize(ArchiveType& Ar, TArray<ElementType, AllocatorType>& A)
 	{
 		A.CountBytes(Ar);
 
@@ -4270,7 +4304,7 @@ struct TArrayPrivateFriend
 
 			if constexpr (TIsUECoreVariant<ElementType, double>::Value)
 			{
-				if (Ar.IsLoading() && Ar.UEVer() < EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+				if (Ar.IsLoading() && UE::Core::Private::IsLoadingPreLWC(Ar))
 				{
 					// Per item serialization is required for core variant types loaded from pre LWC archives, to enable conversion from float to double.
 					A.Empty(SerializeNum);
@@ -4312,6 +4346,15 @@ struct TArrayPrivateFriend
 
 		return Ar;
 	}
+
+	// Forward strict derived archive types through the single FArchive implementation.
+	template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename AllocatorType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE static ArchiveType& Serialize(ArchiveType& Ar, TArray<ElementType, AllocatorType>& A)
+	{
+		Serialize(static_cast<FArchive&>(Ar), A);
+		return Ar;
+	}
 };
 
 
@@ -4332,3 +4375,7 @@ template<typename InElementType, typename InAllocatorType>
 	}
 	return Hash;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

@@ -3,6 +3,9 @@
 #pragma once
 
 #include "AutoRTFM/ReturnFromOpenMode.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -10,8 +13,9 @@
 #include "Templates/MemoryOps.h"
 #include "Templates/TypeHash.h" // Definitions of GetTypeHash for primitive types must be visible when GetTypeHash for TOptional is defined
 #include "Templates/UnrealTemplate.h"
-#include "Serialization/Archive.h"
 #include <type_traits>
+
+class FArchive;
 
 inline constexpr FNullOpt NullOpt{0};
 
@@ -345,7 +349,11 @@ public:
 		return !(Lhs == Rhs);
 	}
 
-	void Serialize(FArchive& Ar)
+	// Real implementation. Templated on the archive type (constrained to exactly FArchive) so this
+	// header only needs a forward declaration of FArchive - the body is instantiated at the call
+	// site, where FArchive is complete. Constraining to FArchive gives a single real instantiation.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void Serialize(ArchiveType& Ar)
 	{
 		bool bOptionalIsSet = IsSet();
 		if (Ar.IsLoading())
@@ -373,6 +381,15 @@ public:
 				Ar << GetValue();
 			}
 		}
+	}
+
+	// Forward strict derived archive types through the single FArchive implementation. UE_REWRITE
+	// keeps this pass-through force-inlined with no debug info, so only the real overload above shows.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void Serialize(ArchiveType& Ar)
+	{
+		Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	/** @return true when the value is meaningful; false if calling GetValue() is undefined. */
@@ -489,3 +506,7 @@ template <typename T> static constexpr bool TIsTOptional_V<               TOptio
 template <typename T> static constexpr bool TIsTOptional_V<const          TOptional<T>> = true;
 template <typename T> static constexpr bool TIsTOptional_V<      volatile TOptional<T>> = true;
 template <typename T> static constexpr bool TIsTOptional_V<const volatile TOptional<T>> = true;
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

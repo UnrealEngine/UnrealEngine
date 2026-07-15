@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformAtomics.h"
@@ -9,7 +12,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
-#include "Serialization/Archive.h"
 #include "Serialization/MemoryImageWriter.h"
 #include "Serialization/MemoryLayout.h"
 #include "Templates/EnableIf.h"
@@ -17,6 +19,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 
+class FArchive;
 class FPointerTableBase;
 class FSHA1;
 template<typename Allocator > class TBitArray;
@@ -593,9 +596,12 @@ public:
 	}
 
 	/**
-	 * Serializer
+	 * Serializer - real implementation. Templated on the archive type (constrained to exactly
+	 * FArchive) so this header only needs a forward declaration of FArchive; the body is
+	 * instantiated at the call site, where FArchive is complete. One real instantiation.
 	 */
-	void Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void Serialize(ArchiveType& Ar)
 	{
 		// serialize number of bits
 		Ar << NumBits;
@@ -617,6 +623,14 @@ public:
 			// Clear slack bits incase they were serialized non-null
 			ClearPartialSlackBits();
 		}
+	}
+
+	/** Forward strict derived archive types through the single FArchive implementation. */
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void Serialize(ArchiveType& Ar)
+	{
+		Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	/**
@@ -1076,12 +1090,21 @@ public:
 	}
 
 	/** Tracks the container's memory use through an archive. */
-	void CountBytes(FArchive& Ar) const
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void CountBytes(ArchiveType& Ar) const
 	{
 		Ar.CountBytes(
 			GetNumWords() * sizeof(uint32),
 			GetMaxWords() * sizeof(uint32)
 		);
+	}
+
+	/** Forward strict derived archive types through the single FArchive implementation. */
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE void CountBytes(ArchiveType& Ar) const
+	{
+		CountBytes(static_cast<FArchive&>(Ar));
 	}
 
 	/**
@@ -2395,3 +2418,7 @@ FArchive& operator<<(FArchive& Ar, TBitArray<Allocator>& BitArray)
 	BitArray.Serialize(Ar);
 	return Ar;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

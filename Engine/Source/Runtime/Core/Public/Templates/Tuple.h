@@ -3,7 +3,10 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
 #include "Concepts/NotCVRefTo.h"
+#include "Concepts/SameAs.h"
 #include "Templates/UnrealTemplate.h"
 #include "Delegates/IntegerSequence.h"
 #include "Templates/Invoke.h"
@@ -278,11 +281,18 @@ namespace UE::Core::Private::Tuple
 		template <typename FuncType, typename... ArgTypes> decltype(auto) ApplyBefore(FuncType&& Func, ArgTypes&&... Args)       volatile&& { return ::Invoke(Func, static_cast<      volatile TTupleBase&&>(*this).template Get<Indices>()..., Forward<ArgTypes>(Args)...); }
 		template <typename FuncType, typename... ArgTypes> decltype(auto) ApplyBefore(FuncType&& Func, ArgTypes&&... Args) const volatile&& { return ::Invoke(Func, static_cast<const volatile TTupleBase&&>(*this).template Get<Indices>()..., Forward<ArgTypes>(Args)...); }
 
-		inline static void Serialize(FArchive& Ar, TTupleBase& Tuple)
+		template <UE::CSameAs<FArchive> ArchiveType>
+		inline static void Serialize(ArchiveType& Ar, TTupleBase& Tuple)
 		{
 			// This should be implemented with a fold expression when our compilers support it
 			int Temp[] = { 0, (Ar << Tuple.template Get<Indices>(), 0)... };
 			(void)Temp;
+		}
+		template <UE::CDerivedFrom<FArchive> ArchiveType>
+			requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+		UE_REWRITE static void Serialize(ArchiveType& Ar, TTupleBase& Tuple)
+		{
+			Serialize(static_cast<FArchive&>(Ar), Tuple);
 		}
 
 		inline static void SerializeStructured(FStructuredArchive::FSlot Slot, TTupleBase& Tuple)
@@ -905,10 +915,17 @@ inline constexpr UE::Core::Private::Tuple::TGetElementByIndex<Index> GetElementB
 template <typename Type>
 inline constexpr UE::Core::Private::Tuple::TGetElementByType<Type> GetElementByType;
 
-template <typename... Types>
-inline FArchive& operator<<(FArchive& Ar, TTuple<Types...>& Tuple)
+template <UE::CSameAs<FArchive> ArchiveType, typename... Types>
+inline ArchiveType& operator<<(ArchiveType& Ar, TTuple<Types...>& Tuple)
 {
 	TTuple<Types...>::Serialize(Ar, Tuple);
+	return Ar;
+}
+template <UE::CDerivedFrom<FArchive> ArchiveType, typename... Types>
+	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TTuple<Types...>& Tuple)
+{
+	static_cast<FArchive&>(Ar) << Tuple;
 	return Ar;
 }
 

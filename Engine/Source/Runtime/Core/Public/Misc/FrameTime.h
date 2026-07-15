@@ -2,10 +2,15 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/EnableIf.h"
 #include "Containers/UnrealString.h"
+
+class FArchive;
 
 /**
  * Structure representing a time by a context-free frame number, plus a sub frame value in the range [0:1)
@@ -44,9 +49,22 @@ struct FFrameTime
 	FFrameTime& operator=(FFrameNumber InFrameNumber);
 
 	/**
-	 * Serializes the given FrameTime from or into the specified archive
+	 * Serializes the given FrameTime from or into the specified archive.
+	 * Templated on the archive type so this header only needs a forward declaration of FArchive.
 	 */
-	bool Serialize(FArchive& Ar);
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
+	{
+		Ar << FrameNumber;
+		Ar << SubFrame;
+		return true;
+	}
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
+	}
 
 public:
 
@@ -111,7 +129,12 @@ public:
 	 * @param FrameTime     The frame time to serialize.
 	 * @return The archive used for serialization.
 	 */
-	friend FArchive& operator<<(FArchive& Ar, FFrameTime& FrameTime)
+	// Templated on the archive type so the forwarding call to Serialize is dependent and deferred to
+	// instantiation (a real serialize call site where FArchive is complete), rather than eagerly
+	// instantiating Serialize<FArchive> here where FArchive is only forward-declared.
+	template <UE::CDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	friend ArchiveType& operator<<(ArchiveType& Ar, FFrameTime& FrameTime)
 	{
 		FrameTime.Serialize(Ar);
 		return Ar;
@@ -269,14 +292,6 @@ inline FFrameTime::FFrameTime(FFrameNumber InFrameNumber, float InSubFrame)
 	// problems with FloorToXYZ returning the wrong thing for very small negative numbers
 	SubFrame = FMath::Clamp(InSubFrame + 0.5f - 0.5f, 0.f, MaxSubframe);
 	checkSlow(SubFrame >= 0.f && SubFrame < 1.f);
-}
-
-
-inline bool FFrameTime::Serialize(FArchive& Ar)
-{
-	Ar << FrameNumber;
-	Ar << SubFrame;
-	return true;
 }
 
 
