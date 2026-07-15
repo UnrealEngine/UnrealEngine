@@ -40,7 +40,7 @@ float EvaluateToonProfileSpecularIndirectRamp(in float ToonProfileId, in float L
 
 float EvaluateToonProfileShadowHatchingPatternDistributionRamp(in float ToonProfileId, in float Transmittance)
 {
-	return EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r;
+	return clamp(EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r, 0.0f, 1.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
