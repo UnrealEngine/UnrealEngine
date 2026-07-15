@@ -95,6 +95,7 @@ namespace uba
 
 		struct Connection;
 		struct ConnectionBucket;
+		struct ClientHistory;
 
 		ConnectionBucket& GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion = nullptr);
 		Bucket& GetBucket(BinaryReader& reader, const tchar* reason);
@@ -132,22 +133,6 @@ namespace uba
 		Futex m_connectionsLock;
 		Map<u32, Connection> m_connections;
 
-		struct ClientHistory
-		{
-			u32 id = 0;
-			u32 clientVersion = 0;
-			bool readonly = false;
-			u64 connectDurationMs = 0;
-			u64 disconnectTime = 0;
-			u64 storeEntryCount = 0;
-			u64 fetchEntryCount = 0;
-			u64 fetchEntryHitCount = 0;
-			u64 sendBytes = 0;
-			u64 recvBytes = 0;
-			u32 peakConnections = 0;
-			TString hint;
-			const tchar* reason = nullptr; // static string; why the server dropped the client (empty = client closed normally)
-		};
 		static constexpr u32 MaxClientHistory = 200;
 		Vector<ClientHistory> m_clientHistory; // newest first, guarded by m_connectionsLock
 

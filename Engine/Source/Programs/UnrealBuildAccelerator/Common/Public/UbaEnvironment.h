@@ -38,6 +38,8 @@ namespace uba
 		u64 value;
 	};
 	u32 GetNicThrottleCounters(NicThrottleCounter* out, u32 capacity); // Scans ethtool stats on all nics for throttle counters (*allowance_exceeded*). Linux only; aws ena exposes these, gcp/azure drivers currently have no equivalent
+	bool GetTcpTimestampsEnabled(bool& outEnabled); // Linux only; PAWS requires this. Returns false if not readable (non-linux)
+	u32 GetMaxNicMtu(); // Largest MTU across non-loopback nics (linux). 0 if unknown. >=9000 == jumbo frames enabled
 
 	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
 	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);

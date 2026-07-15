@@ -1698,6 +1698,38 @@ namespace uba
 		}
 	}
 
+	bool NetworkBackendTcp::GetTcpTuningInfo(TcpTuningInfo& out)
+	{
+		if (!IsWindows || IsRunningWine()) // congestion algo is only queryable on linux (native or under wine)
+		{
+			Socket tempSocket = SocketCreate();
+			char alg[sizeof(out.congestion)] = { 0 };
+			if (SocketGetCongestionAlgorithm(tempSocket, alg, sizeof(alg)) == 0 && alg[0])
+			{
+				memcpy(out.congestion, alg, sizeof(alg));
+				out.hasCongestion = true;
+			}
+			SocketClose(tempSocket);
+		}
+
+		bool (*GetTcpAutoTuning)(int*, int*, int*, int*, int*, int*) = nullptr;
+		#if PLATFORM_WINDOWS
+		if (IsRunningWine())
+			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))(void*)GetProcAddress((HMODULE)GetUbaWineModule(), "GetTcpAutoTuning");
+		#else
+		GetTcpAutoTuning = UnixGetTcpAutoTuning;
+		#endif
+
+		if (GetTcpAutoTuning)
+		{
+			int readMin, writeMin;
+			if (GetTcpAutoTuning(&readMin, &out.readDefault, &out.readMax, &writeMin, &out.writeDefault, &out.writeMax))
+				out.hasAutoTuning = true;
+		}
+
+		return out.hasCongestion || out.hasAutoTuning;
+	}
+
 	bool NetworkBackendTcp::CheckEnvironment(Logger& logger, bool printTips)
 	{
 		if (!InitNetworkOnce(logger))
@@ -1706,49 +1738,33 @@ namespace uba
 		if (!printTips)
 			return true;
 
-		bool (*GetTcpAutoTuning)(int* outReadMin, int* outReadDefault, int* outReadMax, int* outWriteMin, int* outWriteDefault, int* outWriteMax) = nullptr;
+		TcpTuningInfo info;
+		GetTcpTuningInfo(info);
 
-		#if PLATFORM_WINDOWS
-		if (!GetTcpAutoTuning && IsRunningWine())
-			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))(void*)GetProcAddress((HMODULE)GetUbaWineModule(), "GetTcpAutoTuning");
-		#else
-		GetTcpAutoTuning = UnixGetTcpAutoTuning;
-		#endif
+		// What good looks like for a busy cache server (bulk sender to many clients):
+	#if PLATFORM_LINUX
+		//   congestion = bbr, qdisc = fq, tcp_rmem/tcp_wmem max = 4-16 MiB, tcp_timestamps = 1, mtu = 9001 (in-vpc)
+		//   Set:     sudo modprobe tcp_bbr
+		//            sudo sysctl -w net.core.default_qdisc=fq
+		//            sudo sysctl -w net.ipv4.tcp_congestion_control=bbr
+		//            sudo sysctl -w net.ipv4.tcp_rmem="4096 131072 16777216"
+		//            sudo sysctl -w net.ipv4.tcp_wmem="4096 65536 33554432"
+		//   Persist: echo tcp_bbr | sudo tee /etc/modules-load.d/bbr.conf
+		//            printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' | sudo tee -a /etc/sysctl.conf ; sudo sysctl -p
+		if (info.hasCongestion && strncmp(info.congestion, "bbr", 3) != 0)
+			logger.Info(TC("  TIP: Enable BBR congestion algorithm and fq (Fair Queue) queuing discipline (Current: %hs)"), info.congestion);
+	#elif PLATFORM_WINDOWS
+		//   Windows uses CUBIC/CTCP (no bbr). Good = receive-window auto-tuning 'normal' (default) and jumbo mtu in-vpc.
+		//   Set: netsh int tcp set global autotuninglevel=normal
+	#endif
 
-		if (!IsWindows || IsRunningWine())
+		if (info.hasAutoTuning)
 		{
-			Socket tempSocket = SocketCreate();
-			char alg[16] = { 0 };
-			SocketGetCongestionAlgorithm(tempSocket, alg, sizeof(alg));
-			SocketClose(tempSocket);
-			if (strncmp(alg, "bbr", 3) != 0)
-				logger.Info(TC("  TIP: Enable BBR congestion algorithm and fq (Fair Queue) queuing discipline (Current: %hs)"), alg);
+			if (info.readMax < 1024*1024)
+				logger.Info(TC("  TIP: Increase tcp window auto tuning read max to 4-16 MiB (Current default/max: %s %s)"), BytesToText(info.readDefault, true).str, BytesToText(info.readMax, true).str);
+			if (info.writeMax < 1024*1024)
+				logger.Info(TC("  TIP: Increase tcp window auto tuning write max to 4-16 MiB (Current default/max: %s %s)"), BytesToText(info.writeDefault, true).str, BytesToText(info.writeMax, true).str);
 		}
-
-		if (GetTcpAutoTuning)
-		{
-			int readMin, readDefault, readMax, writeMin, writeDefault, writeMax;
-			if (GetTcpAutoTuning(&readMin, &readDefault, &readMax, &writeMin, &writeDefault, &writeMax))
-			{
-				if (readMax < 1024*1024)
-					logger.Info(TC("  TIP: Increase tcp window auto tuning read max to 4-16 MiB (Current: %s %s %s)"), BytesToText(readMin, true).str, BytesToText(readDefault, true).str, BytesToText(readMax, true).str);
-				if (writeMax < 1024*1024)
-					logger.Info(TC("  TIP: Increase tcp window auto tuning write max to 4-16 MiB (Current: %s %s %s)"), BytesToText(writeMin, true).str, BytesToText(writeDefault, true).str, BytesToText(writeMax, true).str);
-			}
-		}
-
-		// sudo modprobe tcp_bbr
-		// sudo sysctl -w net.core.default_qdisc=fq
-		// sudo sysctl -w net.ipv4.tcp_congestion_control=bbr
-		// sudo sysctl -w net.ipv4.tcp_rmem="4096 131072 16777216"
-		// sudo sysctl -w net.ipv4.tcp_wmem="4096 65536 33554432\"
-
-		// Persist
-		// 
-		// echo "tcp_bbr" | sudo tee /etc/modules-load.d/bbr.conf
-		// echo "net.core.default_qdisc=fq" | sudo tee -a /etc/sysctl.conf
-		// echo "net.ipv4.tcp_congestion_control=bbr" | sudo tee -a /etc/sysctl.conf
-		// sudo sysctl -p
 
 		return true;
 	}

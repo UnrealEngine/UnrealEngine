@@ -62,6 +62,18 @@ namespace uba
 		virtual void AppendRemoteAddr(StringBufferBase& out, const sockaddr& remoteSocketAddr) override;
 		virtual bool GetTcpSocketInfo(void* connection, TcpSocketInfo& out) override;
 
+		struct TcpTuningInfo
+		{
+			char congestion[24] = { 0 };  // congestion control algorithm (e.g. "bbr", "cubic"). Empty if unknown
+			bool hasCongestion = false;   // false on platforms where it can't be queried (windows native)
+			bool hasAutoTuning = false;   // false if window auto-tuning limits couldn't be read
+			int readMax = -1;             // tcp receive window auto-tuning max (bytes)
+			int readDefault = -1;
+			int writeMax = -1;            // tcp send window auto-tuning max (bytes)
+			int writeDefault = -1;
+		};
+		static bool GetTcpTuningInfo(TcpTuningInfo& out); // Reads congestion algo + window auto-tuning limits for the local stack
+
 		static bool CheckEnvironment(Logger& logger, bool printTips);
 		static bool KillTcpHogs(Logger& logger, u16 port);
 

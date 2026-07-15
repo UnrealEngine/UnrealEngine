@@ -619,6 +619,28 @@ namespace uba
 			add(TC("Max workers"), v.Clear().AppendValue(maxWorkerCount).data, TC("Worker threads serving client messages"));
 			add(TC("Report interval"), v.Clear().Appendf(TC("%us"), reportIntervalSeconds).data, TC("How often status is written to the log"));
 			add(TC("Trace"), onOff(writeTrace), TC("Write a trace file when the service exits"));
+
+			u32 maxMtu = GetMaxNicMtu();
+			if (maxMtu)
+				add(TC("Jumbo frames"), maxMtu >= 9000 ? v.Clear().Appendf(TC("enabled (mtu %u)"), maxMtu).data : v.Clear().Appendf(TC("disabled (mtu %u)"), maxMtu).data, TC("Nic mtu. Jumbo (>=9000) sends far fewer packets per byte - avoids hitting packet-rate limits"));
+			bool paws = false;
+			if (GetTcpTimestampsEnabled(paws))
+				add(TC("TCP timestamps"), onOff(paws), TC("RFC 1323 timestamps. Enables PAWS and better rtt estimation"));
+
+			NetworkBackendTcp::TcpTuningInfo tcp;
+			NetworkBackendTcp::GetTcpTuningInfo(tcp);
+			if (tcp.hasCongestion)
+			{
+				v.Clear();
+				for (const char* p = tcp.congestion; *p; ++p) // ascii algo name; congestion is char[] but tchar may be wide
+					v.Append(tchar(*p));
+				add(TC("Congestion control"), v.data, IsLinux ? TC("Tcp congestion algorithm. bbr (with fq qdisc) is best for a busy cache server") : TC("Tcp congestion algorithm"));
+			}
+			if (tcp.hasAutoTuning)
+			{
+				add(TC("TCP read window max"), v.Clear().Append(BytesToText(tcp.readMax, true).str).data, TC("Receive window auto-tuning ceiling. 4-16 MiB recommended for high-throughput links"));
+				add(TC("TCP write window max"), v.Clear().Append(BytesToText(tcp.writeMax, true).str).data, TC("Send window auto-tuning ceiling. 4-16 MiB recommended for high-throughput links"));
+			}
 			json.Append(TCV("]}"));
 
 			if (!json.Parse(settingsUtf8, sizeof(settingsUtf8)))

@@ -9,6 +9,7 @@
 #include "UbaHashMap.h"
 #include "UbaNetworkServer.h"
 #include "UbaStorageServer.h"
+#include "UbaTcpSocketInfo.h"
 #include "UbaTrace.h"
 #include <algorithm>
 
@@ -209,6 +210,25 @@ namespace uba
 		TString hint;
 		bool readonly = false;
 		bool observer = false; // Observers (cacheproxy web) don't block maintenance and are not kicked by it
+		TcpSocketInfo lastTcpInfo; // last sample while connected; carried into history so disconnected rows keep mss/retrans/ts
+	};
+
+	struct CacheServer::ClientHistory
+	{
+		u32 id = 0;
+		u32 clientVersion = 0;
+		bool readonly = false;
+		u64 connectDurationMs = 0;
+		u64 disconnectTime = 0;
+		u64 storeEntryCount = 0;
+		u64 fetchEntryCount = 0;
+		u64 fetchEntryHitCount = 0;
+		u64 sendBytes = 0;
+		u64 recvBytes = 0;
+		u32 peakConnections = 0;
+		TString hint;
+		const tchar* reason = nullptr; // static string; why the server dropped the client (empty = client closed normally)
+		TcpSocketInfo tcpInfo; // last tcp sample before disconnect (mss/retrans/timestamps etc)
 	};
 
 	void CacheServerCreateInfo::Apply(Config& config)
@@ -1592,6 +1612,7 @@ namespace uba
 				history.peakConnections = clientStats.peakConnectionCount;
 				history.hint = c.hint;
 				history.reason = clientStats.disconnectReason;
+				history.tcpInfo = c.lastTcpInfo; // last sample seen while connected
 				m_clientHistory.insert(m_clientHistory.begin(), history);
 				if (m_clientHistory.size() > MaxClientHistory)
 					m_clientHistory.resize(MaxClientHistory);
@@ -2017,8 +2038,11 @@ namespace uba
 
 			auto& ti = clientStats.tcpInfo;
 			if (ti.valid)
+			{
+				connection.lastTcpInfo = ti; // remember for when this client disconnects
 				AppendJson(out, ",\"rttUs\":%u,\"mss\":%u,\"cwndBytes\":%llu,\"sndWndBytes\":%llu,\"busyUs\":%llu,\"rwndLimitedUs\":%llu,\"sndbufLimitedUs\":%llu,\"retrans\":%llu,\"timestamps\":%s",
 					ti.rttUs, ti.mss, (unsigned long long)ti.cwndBytes, (unsigned long long)ti.sndWndBytes, (unsigned long long)ti.busyTimeUs, (unsigned long long)ti.rwndLimitedUs, (unsigned long long)ti.sndbufLimitedUs, (unsigned long long)ti.totalRetrans, ti.timestampsEnabled ? "true" : "false");
+			}
 
 			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)clientStats.send, (unsigned long long)clientStats.recv, clientStats.connectionCount, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
@@ -2048,6 +2072,11 @@ namespace uba
 				if (!reasonBuf.Parse(reasonUtf8, sizeof(reasonUtf8)))
 					reasonUtf8[0] = 0;
 			}
+
+			auto& hti = history.tcpInfo;
+			if (hti.valid)
+				AppendJson(out, ",\"rttUs\":%u,\"mss\":%u,\"cwndBytes\":%llu,\"sndWndBytes\":%llu,\"busyUs\":%llu,\"rwndLimitedUs\":%llu,\"sndbufLimitedUs\":%llu,\"retrans\":%llu,\"timestamps\":%s",
+					hti.rttUs, hti.mss, (unsigned long long)hti.cwndBytes, (unsigned long long)hti.sndWndBytes, (unsigned long long)hti.busyTimeUs, (unsigned long long)hti.rwndLimitedUs, (unsigned long long)hti.sndbufLimitedUs, (unsigned long long)hti.totalRetrans, hti.timestampsEnabled ? "true" : "false");
 
 			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)history.sendBytes, (unsigned long long)history.recvBytes, history.peakConnections, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
@@ -2475,6 +2504,25 @@ namespace uba
 
 		u64 id = connectionBucket.id;
 		Bucket& bucket = GetBucket(id, TC("StoreEntryDone"));
+
+		// StoreEntryDone can overtake in-flight StoreSegment messages since they can travel on different
+		// connections. Wait for all output cas stores to finish before publishing the entry, otherwise a
+		// disconnect can cancel a store and leave a published entry whose outputs can never be fetched.
+		// Waiting also delays the response, keeping the client alive until the server has all content.
+		BinaryReader outputsReader(entry.outputCasKeyOffsets);
+		while (outputsReader.GetLeft())
+		{
+			u64 offset = outputsReader.Read7BitEncoded();
+			CasKey casKey;
+			bucket.m_casKeyTable.GetKey(casKey, offset);
+			UBA_ASSERT(IsCompressed(casKey));
+			if (IsExecutable(casKey))
+				casKey = AsExecutable(casKey, false);
+			if (m_storage.WaitForCasFile(casKey, TC("StoreEntryDone"), connectionInfo.GetId()))
+				continue;
+			m_logger.Info(TC("Client %u cache entry dropped because output cas %s never finished storing"), connectionInfo.GetId(), CasKeyString(casKey).str);
+			return true;
+		}
 
 		SCOPED_WRITE_LOCK(bucket.m_cacheEntryLookupLock, lock3);
 		auto insres = bucket.m_cacheEntryLookup.try_emplace(cmdKey);

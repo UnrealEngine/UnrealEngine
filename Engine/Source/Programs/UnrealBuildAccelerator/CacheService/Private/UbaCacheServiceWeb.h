@@ -72,7 +72,7 @@ input[type=checkbox] { accent-color: var(--sent); }
 </head>
 <body>
 <h1>UBA Cache Server <span id="host"></span></h1>
-<div id="sub">live status &mdash; updates every second</div>
+<div id="sub">live status &mdash; update every <select id="pollrate" class="act"><option value="100">0.1s</option><option value="500">0.5s</option><option value="1000" selected>1s</option><option value="5000">5s</option><option value="10000">10s</option></select> &nbsp; Times: <select id="timemode" class="act"><option value="rel" selected>relative</option><option value="local">local</option><option value="utc">UTC</option></select></div>
 <div id="errbanner" class="banner">&#9888; No data</div>
 <div id="mntbanner" class="banner">&#9881; Cache server is running maintenance &mdash; detailed stats unavailable</div>
 
@@ -93,7 +93,8 @@ input[type=checkbox] { accent-color: var(--sent); }
   <div class="tile" id="nictile" style="display:none" title="AWS ENA hypervisor throttling (ethtool allowance-exceeded counters). pps = packet rate cap; this is what limits throughput when not using jumbo frames. bw in/out = bandwidth cap. Value is drops/s right now; sub shows totals since boot"><div class="label">NIC throttling</div><div class="value" id="nicthrottle">&mdash;</div><div class="sub" id="nicdetail"></div></div>
 </div>
 
-<h2>Throughput</h2>
+)UBAHTML"
+R"UBAHTML(<h2>Throughput</h2>
 <div class="card">
   <div class="legend"><span class="sent">Sent /s</span><span class="recv">Received /s</span></div>
   <canvas id="chart"></canvas>
@@ -106,7 +107,7 @@ input[type=checkbox] { accent-color: var(--sent); }
   <canvas id="hitchart"></canvas>
 </div>
 
-<h2>Clients <select id="histcount" class="act" title="How many disconnected clients to show. Connected clients are always shown"><option value="0" selected>Active only</option><option value="10">Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
+<h2>Clients <select id="histcount" class="act" title="How many disconnected clients to show. Connected clients are always shown"><option value="0" selected>Active only</option><option value="10">Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <select id="clientsrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000" selected>2s</option><option value="5000">5s</option><option value="10000">10s</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
 <table id="clientstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
@@ -119,7 +120,7 @@ input[type=checkbox] { accent-color: var(--sent); }
 </table>
 <div id="empty">No clients</div>
 
-<h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
+<h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
     <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored since the previous maintenance">Entries added</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
@@ -129,7 +130,7 @@ input[type=checkbox] { accent-color: var(--sent); }
 </table>
 <div id="maintempty">No maintenance yet</div>
 
-<h2>Buckets <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
+<h2>Buckets <select id="bucketsrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
 <table id="bucketstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
@@ -169,6 +170,15 @@ function fmtDur(ms) {
   if (s < 3600) { const sec = s % 60; return Math.floor(s / 60) + 'm' + (sec ? ' ' + sec + 's' : ''); }
   if (s < 86400) { const m = Math.floor((s % 3600) / 60); return Math.floor(s / 3600) + 'h' + (m ? ' ' + m + 'm' : ''); }
   const h = Math.floor((s % 86400) / 3600); return Math.floor(s / 86400) + 'd' + (h ? ' ' + h + 'h' : '');
+}
+
+let timeMode = 'rel';
+function fmtWhen(agoMs) { // agoMs = ms since the event, as of the last poll
+  if (timeMode === 'rel') return fmtDur(agoMs) + ' ago';
+  const d = new Date(Date.now() - agoMs);
+  if (timeMode === 'utc') return d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+  const p = n => String(n).padStart(2, '0'); // local, iso date order: 2026-07-15 15:47:02
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 
 const MAX_SAMPLES = 120;
@@ -376,7 +386,7 @@ function renderClients(clients) {
     const vals = [
       c.id, c.hint || '—', c.version, c.readonly ? 'readonly' : 'read/write',
       fmtDur(c.connectedMs),
-      c.active ? '—' : fmtDur(c.disconnectedMs) + ' ago',
+      c.active ? '—' : fmtWhen(c.disconnectedMs),
       c.tcpConnections,
       fmtCount(c.fetchCount), fmtCount(c.hitCount),
       c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—',
@@ -513,6 +523,12 @@ $('clientsall').onchange = () => {
 initSort('bucketstable', () => renderBuckets(lastBuckets));
 initSort('clientstable', () => renderClients(lastClients));
 initSort('mainttable', () => renderMaintenance(lastMaintenance));
+
+$('timemode').onchange = () => {
+  timeMode = $('timemode').value;
+  renderClients(lastClients);
+  renderMaintenance(lastMaintenance);
+};
 
 $('bucketsall').onchange = () => {
   if ($('bucketsall').checked) lastBuckets.forEach(b => selBuckets.add(b.id));
@@ -718,7 +734,7 @@ function renderMaintenance(rows) {
   for (const m of sorted) {
     const tr = document.createElement('tr');
     const vals = [
-      fmtDur(m.agoMs) + ' ago', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
+      fmtWhen(m.agoMs), m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
       fmtCount(m.entriesAdded), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
       fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')', m.buckets, fmtCount(m.entries),
       m.oldestMs ? fmtDur(m.oldestMs) : '—', m.unusedMs ? fmtDur(m.unusedMs) : '—'
@@ -805,11 +821,17 @@ const tileObserver = new MutationObserver(muts => {
 });
 tileObserver.observe($('tiles'), { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
 
-setInterval(poll, 1000);
-setInterval(pollClients, 2000);
-setInterval(pollBuckets, 5000);
-setInterval(pollMaintenance, 10000);
-poll();
+// each poller has its own rate dropdown; changing one reschedules only that timer
+function bindRate(selId, fn) {
+  const sel = $(selId);
+  let timer = setInterval(fn, Number(sel.value));
+  sel.onchange = () => { clearInterval(timer); timer = setInterval(fn, Number(sel.value)); fn(); };
+  fn(); // initial fetch so nothing is blank until the first interval
+}
+bindRate('pollrate', poll);
+bindRate('clientsrate', pollClients);
+bindRate('bucketsrate', pollBuckets);
+bindRate('maintrate', pollMaintenance);
 pollClients();
 pollBuckets();
 pollMaintenance();

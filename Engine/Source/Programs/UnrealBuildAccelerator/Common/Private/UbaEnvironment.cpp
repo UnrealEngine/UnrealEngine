@@ -9,6 +9,8 @@
 #include <powerbase.h>
 #pragma comment(lib, "Powrprof.lib")
 #include <winternl.h>
+#include <iphlpapi.h>
+#pragma comment(lib, "Iphlpapi.lib")
 #elif PLATFORM_LINUX
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -45,6 +47,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <libproc.h>
+#include <net/if.h>
+#include <ifaddrs.h>
+#include <sys/sockio.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #endif
 
 #if PLATFORM_WINDOWS
@@ -370,6 +377,105 @@ namespace uba
 		return count;
 #else
 		(void)out; (void)capacity;
+		return 0;
+#endif
+	}
+
+	bool GetTcpTimestampsEnabled(bool& outEnabled) // PAWS depends on tcp timestamps being on
+	{
+#if PLATFORM_LINUX
+		int fd = open("/proc/sys/net/ipv4/tcp_timestamps", O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return false;
+		char c = 0;
+		int res = read(fd, &c, 1);
+		close(fd);
+		if (res != 1)
+			return false;
+		outEnabled = (c == '1');
+		return true;
+#elif PLATFORM_MAC
+		int val = 0;
+		size_t size = sizeof(val);
+		if (sysctlbyname("net.inet.tcp.rfc1323", &val, &size, nullptr, 0) != 0)
+			return false;
+		outEnabled = val != 0;
+		return true;
+#elif PLATFORM_WINDOWS
+		// Win10/Server2016+ store the timestamp policy (disabled/enabled/allowed) in the new tcp config, not the
+		// legacy Tcp1323Opts registry value, and expose no clean runtime api. Don't guess - report undeterminable
+		// so the global row is omitted. The per-client TS column shows the actually-negotiated state instead.
+		(void)outEnabled;
+		return false;
+#else
+		(void)outEnabled;
+		return false;
+#endif
+	}
+
+	u32 GetMaxNicMtu() // largest MTU across non-loopback interfaces; >=9000 means jumbo is enabled on the nic
+	{
+#if PLATFORM_LINUX
+		DIR* dir = opendir("/sys/class/net");
+		if (!dir)
+			return 0;
+		auto dirGuard = MakeGuard([&]() { closedir(dir); });
+		u32 maxMtu = 0;
+		while (dirent* entry = readdir(dir))
+		{
+			const char* ifname = entry->d_name;
+			if (*ifname == '.' || strcmp(ifname, "lo") == 0)
+				continue;
+			char path[300];
+			snprintf(path, sizeof(path), "/sys/class/net/%s/mtu", ifname);
+			int fd = open(path, O_RDONLY | O_CLOEXEC);
+			if (fd == -1)
+				continue;
+			char buf[16] = { 0 };
+			int res = read(fd, buf, sizeof(buf) - 1);
+			close(fd);
+			if (res > 0)
+				maxMtu = Max(maxMtu, u32(strtoul(buf, nullptr, 10)));
+		}
+		return maxMtu;
+#elif PLATFORM_MAC
+		struct ifaddrs* addrs = nullptr;
+		if (getifaddrs(&addrs) != 0)
+			return 0;
+		auto g = MakeGuard([&]() { freeifaddrs(addrs); });
+		int fd = socket(AF_INET, SOCK_DGRAM, 0);
+		if (fd == -1)
+			return 0;
+		auto fdGuard = MakeGuard([&]() { close(fd); });
+		u32 maxMtu = 0;
+		for (ifaddrs* ifa = addrs; ifa; ifa = ifa->ifa_next)
+		{
+			if (!ifa->ifa_name || strcmp(ifa->ifa_name, "lo0") == 0)
+				continue;
+			ifreq ifr = {};
+			strncpy(ifr.ifr_name, ifa->ifa_name, IFNAMSIZ - 1);
+			if (ioctl(fd, SIOCGIFMTU, &ifr) == 0)
+				maxMtu = Max(maxMtu, u32(ifr.ifr_mtu));
+		}
+		return maxMtu;
+#elif PLATFORM_WINDOWS
+		ULONG size = 0;
+		if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, nullptr, &size) != ERROR_BUFFER_OVERFLOW)
+			return 0;
+		Vector<u8> mem(size);
+		auto* adapters = (IP_ADAPTER_ADDRESSES*)mem.data();
+		if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, adapters, &size) != ERROR_SUCCESS)
+			return 0;
+		u32 maxMtu = 0;
+		for (auto* a = adapters; a; a = a->Next)
+		{
+			if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->OperStatus != IfOperStatusUp)
+				continue;
+			if (a->Mtu != (ULONG)-1)
+				maxMtu = Max(maxMtu, u32(a->Mtu));
+		}
+		return maxMtu;
+#else
 		return 0;
 #endif
 	}
