@@ -54,9 +54,13 @@ FStatsCommon::FStatsCommon(FOnlineServicesCommon& InServices)
 
 void FStatsCommon::UpdateConfig()
 {
+	TOnlineComponent::UpdateConfig();
+
 	FStatsCommonConfig Config;
 	TOnlineComponent::LoadConfig(Config);
 
+	// Rebuild from scratch so definitions removed or renamed by a config reload don't linger
+	StatDefinitions.Reset();
 	for (FStatDefinition& StatDefinition : Config.StatDefinitions)
 	{
 		FString StatName = StatDefinition.Name;

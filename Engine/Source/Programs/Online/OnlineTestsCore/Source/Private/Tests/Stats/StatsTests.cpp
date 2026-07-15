@@ -2,6 +2,7 @@
 
 #include "Helpers/Identity/IdentityGetLoginByUserId.h"
 #include "Helpers/Stats/UpdateStatsHelper.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Online/Stats.h"
 #include "Online/StatsCommon.h"
 
@@ -419,4 +420,42 @@ STATS_TEST_CASE("Verify ResetStats returns a fail message if the local user is n
 STATS_TEST_CASE("Verify ResetStats returns a fail message if the given local user ID does not match the actual local user ID")
 {
 	// TODO
+}
+
+// UpdateConfig tests
+STATS_TEST_CASE("Verify UpdateConfig rerun drops stat definitions removed from config")
+{
+	GetPipeline()
+		.EmplaceLambda([](const IOnlineServicesPtr& Services)
+		{
+			FStatsCommon* StatsCommon = static_cast<FStatsCommon*>(Services->GetStatsInterface().Get());
+			REQUIRE(StatsCommon->GetStatDefinition(TEXT("Stat_Use_Sum")) != nullptr);
+			REQUIRE(StatsCommon->GetStatDefinition(TEXT("Stat_Use_Largest")) != nullptr);
+
+			// Simulate a hotfix that removes Stat_Use_Sum, then re-run UpdateConfig against the already-populated map
+			const TCHAR* Section = TEXT("OnlineServices.Stats");
+			const TCHAR* Key = TEXT("StatDefinitions");
+			TArray<FString> SavedDefinitions;
+			GConfig->GetArray(Section, Key, SavedDefinitions, GEngineIni);
+			REQUIRE(SavedDefinitions.Num() > 0);
+
+			TArray<FString> ModifiedDefinitions = SavedDefinitions;
+			ModifiedDefinitions.RemoveAll([](const FString& Definition) { return Definition.Contains(TEXT("Stat_Use_Sum")); });
+			GConfig->SetArray(Section, Key, ModifiedDefinitions, GEngineIni);
+
+			StatsCommon->UpdateConfig();
+
+			const bool bRemovedStatDropped = StatsCommon->GetStatDefinition(TEXT("Stat_Use_Sum")) == nullptr;
+			const bool bKeptStatSurvived = StatsCommon->GetStatDefinition(TEXT("Stat_Use_Largest")) != nullptr;
+
+			// Restore config and runtime state for the other test cases before asserting
+			GConfig->SetArray(Section, Key, SavedDefinitions, GEngineIni);
+			StatsCommon->UpdateConfig();
+
+			CHECK(bRemovedStatDropped);
+			CHECK(bKeptStatSurvived);
+			CHECK(StatsCommon->GetStatDefinition(TEXT("Stat_Use_Sum")) != nullptr);
+		});
+
+	RunToCompletion();
 }
