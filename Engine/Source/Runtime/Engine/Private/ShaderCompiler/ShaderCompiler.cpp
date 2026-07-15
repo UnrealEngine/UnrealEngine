@@ -3091,7 +3091,7 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 
 	for (TLinkedList<FShaderParametersMetadata*>::TIterator StructIt(FShaderParametersMetadata::GetStructList()); StructIt; StructIt.Next())
 	{
-		if (StructIt->GetShaderVariableName() == FString("VUB"))
+		if (StructIt->GetShaderVariableName() == FString("View"))
 		{
 			View = *StructIt;
 		}
@@ -3126,33 +3126,18 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 		Result += "\tFLWCVector3 PrevWorldViewOrigin;\r\n";
 		Result += "\tFLWCVector3 PreViewTranslation;\r\n";
 		Result += "\tFLWCVector3 PrevPreViewTranslation;\r\n";
-		Result += "};\r\n\r\n";
+		Result += "};\r\n";
 	}
 
-	auto IsResourceType = [](const FShaderParametersMetadata::FMember& Member) -> bool
-		{
-			return
-				Member.GetBaseType() == UBMT_SAMPLER ||
-				Member.GetBaseType() == UBMT_SRV ||
-				Member.GetBaseType() == UBMT_TEXTURE ||
-				Member.GetBaseType() == UBMT_UAV;
-		};
-
-	// ViewState definition - scalar members only (no resources).
-	// Resources are accessed via UniformBuffer View { } remappings below, which redirect
-	// View.ResourceName to the VUB cbuffer's global resource variables. This split is necessary
-	// because HLSL forbids static structs that mix resources with scalars (error X3007).
+	// ViewState definition
 	Result +=  "struct ViewState\n";
 	Result += "{\n";
-	for (int32 MemberIndex = 0; MemberIndex < StructMembersView.Num(); ++MemberIndex)
+	for (int32 MemberIndex = 0; MemberIndex < StructMembersInstanced.Num(); ++MemberIndex)
 	{
-		const FShaderParametersMetadata::FMember& Member = StructMembersView[MemberIndex];
-		if (IsResourceType(Member))
-		{
-			continue;
-		}
-
 		FString MemberDecl;
+		// ViewState is only supposed to contain InstancedView members however we want their original type and array-length instead of their representation in the instanced array
+		// SceneRendererPrimaryViewId for example needs to return 	uint SceneRendererPrimaryViewId; and not uint4 InstancedView_SceneRendererPrimaryViewId[2];
+		// and that initial representation is in StructMembersView
 		GenerateUniformBufferStructMember(MemberDecl, StructMembersView[MemberIndex], ShaderPlatform);
 		Result += FString::Printf(TEXT("\t%s;\n"), *MemberDecl);
 	}
@@ -3172,55 +3157,24 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 		Result += "\tViewStateTileOffsetData TileOffset;\n";
 	}
 
-	Result += "};\n\n";
+	Result += "};\n";
 
-	Result += "void FinalizeViewState(inout ViewState InOutView);\n\n";
+	Result += "\tvoid FinalizeViewState(inout ViewState InOutView);\n";
 
-	// Resource remappings: View.ResourceName and ResolvedView.ResourceName are replaced by
-	// UE's shader preprocessor with VUB_ResourceName. Scalar accesses fall through to the
-	// static ViewState structs.
-	Result += "UniformBuffer View\n";
-	Result += "{\n";
-	for (int32 MemberIndex = 0; MemberIndex < StructMembersView.Num(); ++MemberIndex)
-	{
-		const FShaderParametersMetadata::FMember& Member = StructMembersView[MemberIndex];
-		if (IsResourceType(Member))
-		{
-			Result += FString::Printf(TEXT("\tView.%s = VUB_%s;\n"), Member.GetName(), Member.GetName());
-		}
-	}
-	Result += "};\n\n";
-
-	Result += "UniformBuffer ResolvedView\n";
-	Result += "{\n";
-	for (int32 MemberIndex = 0; MemberIndex < StructMembersView.Num(); ++MemberIndex)
-	{
-		const FShaderParametersMetadata::FMember& Member = StructMembersView[MemberIndex];
-		if (IsResourceType(Member))
-		{
-			Result += FString::Printf(TEXT("\tResolvedView.%s = VUB_%s;\n"), Member.GetName(), Member.GetName());
-		}
-	}
-	Result += "};\n\n";
-
-	// GetPrimaryView definition - scalar members only.
+	// GetPrimaryView definition
 	Result += "ViewState GetPrimaryView()\n";
 	Result += "{\n";
 	Result += "\tViewState Result;\n";
-	for (int32 MemberIndex = 0; MemberIndex < StructMembersView.Num(); ++MemberIndex)
+	for (int32 MemberIndex = 0; MemberIndex < StructMembersInstanced.Num(); ++MemberIndex)
 	{
 		const FShaderParametersMetadata::FMember& Member = StructMembersView[MemberIndex];
-		if (IsResourceType(Member))
-		{
-			continue;
-		}
-		Result += FString::Printf(TEXT("\tResult.%s = VUB.%s;\n"), Member.GetName(), Member.GetName());
+		Result += FString::Printf(TEXT("\tResult.%s = View.%s;\n"), Member.GetName(), Member.GetName());
 	}
 	Result += "\tFinalizeViewState(Result);\n";
 	Result += "\treturn Result;\n";
-	Result += "}\n\n";
+	Result += "}\n";
 
-	// GetInstancedView definition - copies only scalar members from InstancedView/VUB cbuffers.
+	// GetInstancedView definition
 	Result += "#if INSTANCED_STEREO || MOBILE_MULTI_VIEW\n";
 	Result += "ViewState GetInstancedView(uint ViewIndex)\n";
 	Result += "{\n";
@@ -3229,14 +3183,6 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 	{
 		const FShaderParametersMetadata::FMember& ViewMember = StructMembersView[MemberIndex];
 		const FShaderParametersMetadata::FMember& InstancedViewMember = StructMembersInstanced[MemberIndex];
-
-		if (!ensure(!IsResourceType(ViewMember)))
-		{
-			const FString Message = FString::Printf(TEXT("View uniform buffer member '%s' is a resource inside InstancedView's member range; resources must be declared after all instanced scalar members."), ViewMember.GetName());
-			UE_LOGF(LogShaderCompilers, Error, "%ls", *Message);
-			Result += FString::Printf(TEXT("#error %s\n"), *Message);
-			continue;
-		}
 
 		FString ViewMemberTypeName;
 		ViewMember.GenerateShaderParameterType(ViewMemberTypeName, ShaderPlatform);
@@ -3254,61 +3200,47 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 					ViewMember.GetName(),
 					ElementIndex,
 					*ViewMemberTypeName,
-					InstancedViewMember.GetName(),
-					ViewMember.GetNumElements(),
+					InstancedViewMember.GetName(), 
+					ViewMember.GetNumElements(), 
 					ElementIndex);
 			}
 		}
 		else if (InstancedViewMember.GetNumElements() > 1 && ViewMember.GetNumElements() == 0)
 		{
 			// if View has a scalar field for this index, and InstancedView has an array with >1 elements -> per-view scalar
-			// Result.TranslatedWorldToClip = (float4x4) InstancedView_TranslatedWorldToClip[ViewIndex];
+			// 	Result.TranslatedWorldToClip = (float4x4) InstancedView_TranslatedWorldToClip[ViewIndex];
 			Result += FString::Printf(
 				TEXT("\tResult.%s = (%s) InstancedView.%s[ViewIndex];\n"),
-				ViewMember.GetName(),
-				*ViewMemberTypeName,
+				ViewMember.GetName(), 
+				*ViewMemberTypeName, 
 				InstancedViewMember.GetName());
 		}
 		else if (InstancedViewMember.GetNumElements() == ViewMember.GetNumElements())
 		{
 			// if View has the same number of elements for this index as InstancedView, it's backed by a view-dependent array, assume a view-independent field
-			// Result.TemporalAAParams = InstancedView_TemporalAAParams;
+			// 	Result.TemporalAAParams = InstancedView_TemporalAAParams;
 			Result += FString::Printf(
 				TEXT("\tResult.%s = InstancedView.%s;\n"),
-				ViewMember.GetName(),
+				ViewMember.GetName(), 
 				InstancedViewMember.GetName());
 		}
 		else
 		{
-			// something unexpected, better crash now rather than generate wrong shader code and poison DDC
+			// something unexpected, better crash now rather than generate wrong shader code and poison DDC 
 			UE_LOGF(
-				LogShaderCompilers,
+				LogShaderCompilers, 
 				Fatal,
 				"Don't know how to copy View buffers' field %ls (NumElements=%d) from InstancedView field %ls (NumElements=%d)",
-				ViewMember.GetName(),
-				ViewMember.GetNumElements(),
-				InstancedViewMember.GetName(),
+				ViewMember.GetName(), 
+				ViewMember.GetNumElements(), 
+				InstancedViewMember.GetName(), 
 				InstancedViewMember.GetNumElements());
 		}
-	}
-	
-	// Copy remaining View-only scalar members (those beyond InstancedView's range) from the VUB cbuffer
-	for (int32 MemberIndex = StructMembersInstanced.Num(); MemberIndex < StructMembersView.Num(); ++MemberIndex)
-	{
-		const FShaderParametersMetadata::FMember& ViewMember = StructMembersView[MemberIndex];
-		if (IsResourceType(ViewMember))
-		{
-			continue;
-		}
-		Result += FString::Printf(
-			TEXT("\tResult.%s = VUB.%s;\n"),
-			ViewMember.GetName(),
-			ViewMember.GetName());
 	}
 	Result += "\tFinalizeViewState(Result);\n";
 	Result += "\treturn Result;\n";
 	Result += "}\n";
-	Result += "#endif\n\n";
+	Result += "#endif\n";
 }
 
 /**

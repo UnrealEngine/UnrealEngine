@@ -405,7 +405,7 @@ void ScreenProbeFilterGatherTracesCS(
 		{
 			// ProbeTexelCenter is also blue noise but it is uniform in the probe and doesn't change between filter passes.
 			// Using BlueNoiseScalar because this shader is VALU bound. Fetching noise values earlier seem to give better perf.
-			const float E = BlueNoiseScalar(DispatchThreadId.xy, View.StateFrameIndexMod8 + SpatialFilterPassIndex + 11);
+			const float E = BlueNoiseScalar(DispatchThreadId.xy, View_StateFrameIndexMod8 + SpatialFilterPassIndex + 11);
 
 			bool bStrongFilter = false;
 			bool bRelaxAngleWeight = false;

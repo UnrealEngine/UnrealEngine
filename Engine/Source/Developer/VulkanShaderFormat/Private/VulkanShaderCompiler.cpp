@@ -296,7 +296,7 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		// Match uniform buffers listed in FRaytracingShaderBindingLayout
 		TArray<FString> RayTracingStaticUniformBufferNames;
 		RayTracingStaticUniformBufferNames.Add(TEXT("Scene"));
-		RayTracingStaticUniformBufferNames.Add(TEXT("VUB"));
+		RayTracingStaticUniformBufferNames.Add(TEXT("View"));
 		RayTracingStaticUniformBufferNames.Add(TEXT("NaniteRayTracing"));
 		RayTracingStaticUniformBufferNames.Add(TEXT("LumenHardwareRayTracingUniformBuffer"));
 

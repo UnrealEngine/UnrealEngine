@@ -3,7 +3,7 @@
 #pragma once
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Generated/UniformBuffers/VUB.ush"
+#include "/Engine/Generated/UniformBuffers/View.ush"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // bindings
