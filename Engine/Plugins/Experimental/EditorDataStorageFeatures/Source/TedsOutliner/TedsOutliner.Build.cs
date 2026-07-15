@@ -48,6 +48,7 @@ public class TedsOutliner : ModuleRules
 					"InputCore",
 					"LevelEditor",
 					"TedsQueryStack",
+					"SourceControl",
 					"TedsActorCompatibility",
 					"TedsAssetData",
 					"TedsOperations",

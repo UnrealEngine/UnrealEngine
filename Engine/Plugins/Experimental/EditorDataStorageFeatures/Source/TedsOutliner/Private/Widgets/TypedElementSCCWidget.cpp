@@ -178,7 +178,7 @@ FTypedElementSCCWidgetConstructor::FTypedElementSCCWidgetConstructor()
 }
 
 FTypedElementSCCWidgetConstructor::FTypedElementSCCWidgetConstructor(const UScriptStruct* InTypeInfo)
-	: Super(StaticStruct())
+	: Super(InTypeInfo)
 {
 }
 
@@ -190,9 +190,9 @@ TSharedPtr<SWidget> FTypedElementSCCWidgetConstructor::CreateWidget(
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	return SNew(SBox)
-		.WidthOverride(16)
-		.MinAspectRatio(1.0)
-		.MaxAspectRatio(1.0)
+		.WidthOverride(16.0f)
+		.MinAspectRatio(1.0f)
+		.MaxAspectRatio(1.0f)
 		[
 			SNew(SLayeredImage)
 				.DesiredSizeOverride(FVector2D{ 16.0f, 16.0f })
@@ -206,9 +206,15 @@ bool FTypedElementSCCWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::
 {
 	using namespace UE::Editor::DataStorage;
 
-	RowHandle ObjectRowHandle = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(Target)->Row;
+	const FTypedElementRowReferenceColumn* RowReference = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(Target);
+	if (!RowReference)
+	{
+		return true;
+	}
 
-    if (const FTypedElementPackageReference* PackageReference = DataStorage->GetColumn<FTypedElementPackageReference>(ObjectRowHandle))
+	const RowHandle ObjectRowHandle = RowReference->Row;
+
+	if (const FTypedElementPackageReference* PackageReference = DataStorage->GetColumn<FTypedElementPackageReference>(ObjectRowHandle))
 	{
 		RowHandle SCCRowHandle = PackageReference->Row;
 		UpdateStatusWidget(
@@ -251,7 +257,7 @@ FTypedElementSCCHeaderConstructor::FTypedElementSCCHeaderConstructor()
 }
 
 FTypedElementSCCHeaderConstructor::FTypedElementSCCHeaderConstructor(const UScriptStruct* InTypeInfo)
-	: Super(StaticStruct())
+	: Super(InTypeInfo)
 {
 }
 
@@ -272,8 +278,8 @@ TSharedPtr<SWidget> FTypedElementSCCHeaderConstructor::CreateWidget(
 	}));
 
 	return SNew(SBox)
-		.MinAspectRatio(1.0)
-		.MaxAspectRatio(1.0)
+		.MinAspectRatio(1.0f)
+		.MaxAspectRatio(1.0f)
 		.ToolTipText(LOCTEXT("RevisionControlHeaderTooltip", "Revision Control"))
 		[
 			HeaderRowIcon

@@ -39,10 +39,10 @@ class UTypedElementSCCWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UTypedElementSCCWidgetFactory() override = default;
 
-	ENTITYEDITOR_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	TEDSOUTLINER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
-	ENTITYEDITOR_API void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	TEDSOUTLINER_API void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 };
 
@@ -52,30 +52,30 @@ struct FTypedElementSCCWidgetConstructor : public FTypedElementWidgetConstructor
 	GENERATED_BODY()
 
 public:
-	ENTITYEDITOR_API FTypedElementSCCWidgetConstructor();
+	TEDSOUTLINER_API FTypedElementSCCWidgetConstructor();
 	~FTypedElementSCCWidgetConstructor() override = default;
 
 protected:
-	ENTITYEDITOR_API explicit FTypedElementSCCWidgetConstructor(const UScriptStruct* InTypeInfo);
+	TEDSOUTLINER_API explicit FTypedElementSCCWidgetConstructor(const UScriptStruct* InTypeInfo);
 
-	ENTITYEDITOR_API virtual TSharedPtr<SWidget> CreateWidget(
+	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	ENTITYEDITOR_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	TEDSOUTLINER_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
-	ENTITYEDITOR_API TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+	TEDSOUTLINER_API TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 		
-	ENTITYEDITOR_API virtual FText CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage, 
+	TEDSOUTLINER_API virtual FText CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage, 
 		UE::Editor::DataStorage::RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle) const override;
 	
-	ENTITYEDITOR_API TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
+	TEDSOUTLINER_API TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
 };
 
 USTRUCT()
@@ -84,14 +84,14 @@ struct FTypedElementSCCHeaderConstructor : public FTypedElementWidgetConstructor
 	GENERATED_BODY()
 
 public:
-	ENTITYEDITOR_API FTypedElementSCCHeaderConstructor();
+	TEDSOUTLINER_API FTypedElementSCCHeaderConstructor();
 	~FTypedElementSCCHeaderConstructor() override = default;
 
 protected:
-	ENTITYEDITOR_API explicit FTypedElementSCCHeaderConstructor(const UScriptStruct* InTypeInfo);
+	TEDSOUTLINER_API explicit FTypedElementSCCHeaderConstructor(const UScriptStruct* InTypeInfo);
 
-	ENTITYEDITOR_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	ENTITYEDITOR_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	TEDSOUTLINER_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	TEDSOUTLINER_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
