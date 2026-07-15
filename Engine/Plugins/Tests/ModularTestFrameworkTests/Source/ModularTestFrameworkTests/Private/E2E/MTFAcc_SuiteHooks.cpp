@@ -17,6 +17,9 @@ void UMTFAcc_SuiteHooks_Suite::DeclareTopology(FMTFEnvBuilder& Builder)
 {
 	Builder.RequireServer();
 	Builder.RequireClient();
+
+	// The sentinel args only exist on spawned worker command lines; InProcess has no process to carry them.
+	Builder.RequireBackend(EMTFBackend::MultiProcess);
 }
 
 FString UMTFAcc_SuiteHooks_Suite::GetExtraServerCmdlineArgs_Implementation() const
