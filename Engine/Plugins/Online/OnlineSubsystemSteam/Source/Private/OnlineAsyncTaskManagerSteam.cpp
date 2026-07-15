@@ -102,9 +102,9 @@ public:
 	 */
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("FOnlineAsyncEventSteamLobbyEnter LobbyId: %s Result: %s"), 
-			*FUniqueNetIdSteam::ToDebugString(CSteamID(CallbackResults.m_ulSteamIDLobby)),
-			*SteamChatRoomEnterResponseString((EChatRoomEnterResponse)CallbackResults.m_EChatRoomEnterResponse));	
+		return FString::Printf(TEXT("FOnlineAsyncEventSteamLobbyEnter LobbyId: %s Result: %s"),
+			OSS_REDACT(*FUniqueNetIdSteam::ToDebugString(CSteamID(CallbackResults.m_ulSteamIDLobby))),
+			*SteamChatRoomEnterResponseString((EChatRoomEnterResponse)CallbackResults.m_EChatRoomEnterResponse));
 	}
 
 	/**
@@ -176,10 +176,10 @@ public:
 	 */
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("FOnlineAsyncEventSteamLobbyChatUpdate User: %s Instigator: %s Result: %s"), 
-			*FUniqueNetIdSteam::ToDebugString(CSteamID(CallbackResults.m_ulSteamIDUserChanged)),
-			*FUniqueNetIdSteam::ToDebugString(CSteamID(CallbackResults.m_ulSteamIDMakingChange)),
-			*SteamChatMemberStateChangeString((EChatMemberStateChange)CallbackResults.m_rgfChatMemberStateChange));	
+		return FString::Printf(TEXT("FOnlineAsyncEventSteamLobbyChatUpdate User: %s Instigator: %s Result: %s"),
+			OSS_REDACT(*FUniqueNetIdSteam::ToDebugString(CSteamID(CallbackResults.m_ulSteamIDUserChanged))),
+			OSS_REDACT(*FUniqueNetIdSteam::ToDebugString(CSteamID(CallbackResults.m_ulSteamIDMakingChange))),
+			*SteamChatMemberStateChangeString((EChatMemberStateChange)CallbackResults.m_rgfChatMemberStateChange));
 	}
 
 	/**
@@ -250,7 +250,7 @@ public:
 	 */
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("FOnlineAsyncEventSteamLobbyUpdate LobbyId: %s"), *LobbyId->ToDebugString());	
+		return FString::Printf(TEXT("FOnlineAsyncEventSteamLobbyUpdate LobbyId: %s"), OSS_REDACT(*LobbyId->ToDebugString()));
 	}
 
 	/**
@@ -304,7 +304,7 @@ void FOnlineAsyncTaskManagerSteam::OnLobbyDataUpdate(LobbyDataUpdate_t* Callback
 		{
 			// CallbackData->m_bSuccess indicates LobbyID has shut down since 
 			// the result was returned but we have to keep the array size in sync
-			UE_LOG_ONLINE(Verbose, TEXT("Lobby %s is no longer available."), *FUniqueNetIdSteam::ToDebugString(CallbackData->m_ulSteamIDLobby));
+			UE_LOG_ONLINE(Verbose, TEXT("Lobby %s is no longer available."), OSS_REDACT(*FUniqueNetIdSteam::ToDebugString(CallbackData->m_ulSteamIDLobby)));
 		}
 
 		ISteamMatchmaking* SteamMatchmakingPtr = SteamMatchmaking();
@@ -361,7 +361,7 @@ public:
 	 */
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("FOnlineAsyncEventSteamStatsReceived bWasSuccessful: %d User: %s Result: %s"), (StatsReceivedResult == k_EResultOK) ? 1 : 0, *UserId->ToDebugString(), *SteamResultString(StatsReceivedResult));	
+		return FString::Printf(TEXT("FOnlineAsyncEventSteamStatsReceived bWasSuccessful: %d User: %s Result: %s"), (StatsReceivedResult == k_EResultOK) ? 1 : 0, OSS_REDACT(*UserId->ToDebugString()), *SteamResultString(StatsReceivedResult));
 	}
 };
 
@@ -379,13 +379,14 @@ void FOnlineAsyncTaskManagerSteam::OnUserStatsReceived(UserStatsReceived_t* Call
 		const FUniqueNetIdSteamRef UserId = FUniqueNetIdSteam::Create(CallbackData->m_steamIDUser);
 		if (CallbackData->m_eResult != k_EResultOK)
 		{
+			// OSS_REDACT keeps ToDebugString's shipping-only redaction path (IsUniqueIdLocal) off the online thread
 			if (CallbackData->m_eResult == k_EResultFail)
 			{
-				UE_LOG_ONLINE(Warning, TEXT("Failed to obtain steam user stats, user: %s has no stats entries"), *UserId->ToDebugString());
+				UE_LOG_ONLINE(Warning, TEXT("Failed to obtain steam user stats, user: %s has no stats entries"), OSS_REDACT(*UserId->ToDebugString()));
 			}
 			else
 			{
-				UE_LOG_ONLINE(Warning, TEXT("Failed to obtain steam user stats, user: %s error: %s"), *UserId->ToDebugString(), 
+				UE_LOG_ONLINE(Warning, TEXT("Failed to obtain steam user stats, user: %s error: %s"), OSS_REDACT(*UserId->ToDebugString()),
 					*SteamResultString(CallbackData->m_eResult));
 			}
 		}
@@ -434,7 +435,7 @@ public:
 	 */
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("FOnlineAsyncEventSteamStatsStored bWasSuccessful: %d User: %s Result: %s"), (StatsStoredResult == k_EResultOK) ? 1 : 0, *UserId->ToDebugString(), *SteamResultString(StatsStoredResult));	
+		return FString::Printf(TEXT("FOnlineAsyncEventSteamStatsStored bWasSuccessful: %d User: %s Result: %s"), (StatsStoredResult == k_EResultOK) ? 1 : 0, OSS_REDACT(*UserId->ToDebugString()), *SteamResultString(StatsStoredResult));
 	}
 
 	/**
@@ -516,7 +517,7 @@ public:
 	 */
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("FOnlineAsyncEventSteamStatsUnloaded UserId: %s"), *UserId->ToDebugString());
+		return FString::Printf(TEXT("FOnlineAsyncEventSteamStatsUnloaded UserId: %s"), OSS_REDACT(*UserId->ToDebugString()));
 	}
 };
 

@@ -234,7 +234,10 @@ void FOnlineSubsystemModule::ReloadDefaultSubsystem()
 	}
 	DestroyOnlineSubsystem(DefaultPlatformService);
 	// Clear our InstanceNames cache so we can re-establish it in case the DefaultPlatformService
-	InstanceNames.Empty();
+	{
+		UE::TScopeLock Lock(InstanceNamesLock);
+		InstanceNames.Empty();
+	}
 	LoadDefaultSubsystem();
 }
 
@@ -308,6 +311,9 @@ void FOnlineSubsystemModule::EnumerateOnlineSubsystems(FEnumerateOnlineSubsystem
 
 FName FOnlineSubsystemModule::ParseOnlineSubsystemName(const FName& FullName, FName& SubsystemName, FName& InstanceName) const
 {
+	// Held across the find-or-add and the reads through Entry, which a concurrent add would invalidate
+	UE::TScopeLock Lock(InstanceNamesLock);
+
 	FInstanceNameEntry* Entry = InstanceNames.Find(FullName);
 	if (Entry)
 	{

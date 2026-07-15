@@ -241,10 +241,10 @@ public:
 	 */
 	FORCENOINLINE static bool DoesInstanceExist(const FName& SubsystemName = NAME_None)
 	{
-		if (FModuleManager::Get().IsModuleLoaded("OnlineSubsystem"))
+		// GetModule returns null to non-game threads while the module is still starting up or unloading
+		if (FOnlineSubsystemModule* OSSModule = static_cast<FOnlineSubsystemModule*>(FModuleManager::Get().GetModule("OnlineSubsystem")))
 		{
-			FOnlineSubsystemModule& OSSModule = FModuleManager::GetModuleChecked<FOnlineSubsystemModule>("OnlineSubsystem");
-			return OSSModule.DoesInstanceExist(SubsystemName);
+			return OSSModule->DoesInstanceExist(SubsystemName);
 		}
 		return false;
 	}
@@ -256,10 +256,9 @@ public:
 	 */
 	static bool IsLoaded(const FName& SubsystemName = NAME_None)
 	{
-		if (FModuleManager::Get().IsModuleLoaded("OnlineSubsystem"))
+		if (FOnlineSubsystemModule* OSSModule = static_cast<FOnlineSubsystemModule*>(FModuleManager::Get().GetModule("OnlineSubsystem")))
 		{
-			FOnlineSubsystemModule& OSSModule = FModuleManager::GetModuleChecked<FOnlineSubsystemModule>("OnlineSubsystem"); 
-			return OSSModule.IsOnlineSubsystemLoaded(SubsystemName); 
+			return OSSModule->IsOnlineSubsystemLoaded(SubsystemName);
 		}
 		return false;
 	}

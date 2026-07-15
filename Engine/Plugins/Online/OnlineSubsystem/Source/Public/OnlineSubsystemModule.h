@@ -248,6 +248,9 @@ private:
 		FName FullPath;
 	};
 	mutable TMap<FName, FInstanceNameEntry> InstanceNames;
+
+	/** Lock for access to InstanceNames, which is populated from any thread via ParseOnlineSubsystemName */
+	mutable FTransactionallySafeCriticalSection InstanceNamesLock;
 };
 
 /** Public references to the online subsystem module pointer should use this */
