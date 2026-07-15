@@ -2,8 +2,10 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFMTestUtils.h"
+#include "ScopedGuard.h"
 #include "AutoRTFM/Testing.h"
 #include "MyAutoRTFMTestObject.h"
+#include "MyAutoRTFMTestObjectWithPostLoad.h"
 #include "Misc/PackageName.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/ObjectRedirector.h"
@@ -116,13 +118,14 @@ enum class EShouldDeferPackageCreation : bool
 	No = false,
 };
 
-struct AUTORTFM_DISABLE FPackageScopedMaker final
+template<typename UObjectTypeToMake>
+struct AUTORTFM_DISABLE TPackageScopedMaker final
 {
 	FString PackageName;
 	FString PackagePath;
 	EShouldDeferPackageCreation ShouldDeferPackageCreation;
 
-	FPackageScopedMaker(FString InPackageName, EShouldDeferPackageCreation InShouldDeferPackageCreation = EShouldDeferPackageCreation::No) :
+	TPackageScopedMaker(FString InPackageName, EShouldDeferPackageCreation InShouldDeferPackageCreation = EShouldDeferPackageCreation::No) :
 		PackageName(InPackageName),
 		PackagePath(FPackageName::LongPackageNameToFilename(*InPackageName, FPackageName::GetAssetPackageExtension())),
 		ShouldDeferPackageCreation(InShouldDeferPackageCreation)
@@ -154,7 +157,7 @@ struct AUTORTFM_DISABLE FPackageScopedMaker final
 		// Create a package.
 		UPackage* const Package = CreatePackage(*PackageName);
 
-		UObject* const Object = NewObject<UMyAutoRTFMTestObject>(Package, ObjectName, RF_Public | RF_Standalone);
+		UObject* const Object = NewObject<UObjectTypeToMake>(Package, ObjectName, RF_Public | RF_Standalone);
 
 		// Need to mark it is loaded.
 		Package->MarkAsFullyLoaded();
@@ -174,6 +177,8 @@ struct AUTORTFM_DISABLE FPackageScopedMaker final
 		ShouldDeferPackageCreation = EShouldDeferPackageCreation::No;
 	}
 };
+
+using FPackageScopedMaker = TPackageScopedMaker<UMyAutoRTFMTestObject>;
 
 // Creates a .uasset on disk whose only export is a UObjectRedirector pointing
 // at the given destination. Mirrors FPackageScopedMaker -- save, verify, then
@@ -1210,6 +1215,33 @@ TEST_CASE("UPackage.AsyncLoading")
 			REQUIRE(Reloaded);
 			REQUIRE(Reloaded->GetFName() == FName(*RedirName));
 			REQUIRE(RedirPackage != Reloaded);
+		});
+	}
+
+	SECTION("PostLoad Runs Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		TPackageScopedMaker<UMyAutoRTFMTestObjectWithPostLoad> Maker(Name);
+
+		AutoRTFM::TScopedGuard<UMyAutoRTFMTestObjectWithPostLoad::FPostLoadCallback*> CallbackScope(UMyAutoRTFMTestObjectWithPostLoad::PostLoadCallback, [](UMyAutoRTFMTestObjectWithPostLoad& Obj)
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Obj.Value = 13;
+			});
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+			REQUIRE(Package->GetFName() == FName(*Name));
+
+			UMyAutoRTFMTestObjectWithPostLoad* const Object = FindObject<UMyAutoRTFMTestObjectWithPostLoad>(Package, ObjectName);
+			REQUIRE(Object);
+
+			// The post load should have ran and set this.
+			REQUIRE(Object->Value == 13);
 		});
 	}
 }

@@ -488,6 +488,8 @@ TEST_CASE("API.OnRetry")
 		OnComplete2,
 		OnRetry1,
 		OnRetry2,
+		OnRetry3,
+		OnRetry4,
 		OnAbortDestructor1,
 		OnAbortDestructor2,
 		OnCommitDestructor1,
@@ -496,6 +498,13 @@ TEST_CASE("API.OnRetry")
 		OnCompleteDestructor2,
 		OnRetryDestructor1,
 		OnRetryDestructor2,
+		OnRetryDestructor3,
+		OnRetryDestructor4,
+
+		OnStartTransactionNested,
+		OnEndTransactionNested,
+		OnRetryNested,
+		OnRetryDestructorNested,
 	};
 
 	enum EMode
@@ -503,6 +512,7 @@ TEST_CASE("API.OnRetry")
 		Commit,
 		Abort,
 		Retry,
+		RetryWithNewTransaction,
 	};
 
 	auto Run = [] (EMode Mode) -> std::vector<EEvent>
@@ -579,7 +589,7 @@ TEST_CASE("API.OnRetry")
 				AddEvent(OnComplete2);
 			});
 
-			AutoRTFM::OnRetry([&, Dtor = FAddEventOnDestruction{Events, OnRetryDestructor2}]
+			AutoRTFM::OnRetry([&, Dtor = FAddEventOnDestruction{ Events, OnRetryDestructor2 }]
 			{
 				AddEvent(OnRetry2);
 				bHasRetried = true;
@@ -592,6 +602,44 @@ TEST_CASE("API.OnRetry")
 				case Abort:
 					AutoRTFM::AbortTransaction();
 					break;
+				case RetryWithNewTransaction:
+					AutoRTFM::OnRetry([&, Dtor = FAddEventOnDestruction{ Events, OnRetryDestructor3 }]
+					{
+						AddEvent(OnRetry3);
+						bHasRetried = true;
+
+						bool bNestedRetried = false;
+
+						AutoRTFM::Testing::Commit([&]
+						{
+							AddEvent(OnStartTransactionNested);
+
+							if (!bNestedRetried)
+							{
+								AutoRTFM::OnRetry([&, Dtor = FAddEventOnDestruction{ Events, OnRetryDestructorNested }]
+								{
+									AddEvent(OnRetryNested);
+									bNestedRetried = true;
+								});
+
+								AutoRTFM::CascadingRetryTransaction();
+							}
+
+							AddEvent(OnEndTransactionNested);
+						});
+
+						// Check that we're still correctly retrying after the new nest ran.
+						REQUIRE(AutoRTFM::IsRetrying());
+					});
+
+					// We add another retry after just to be sure we run all the retries even though the one before had a nested transaction.
+					AutoRTFM::OnRetry([&, Dtor = FAddEventOnDestruction{ Events, OnRetryDestructor4 }]
+					{
+						AddEvent(OnRetry4);
+						bHasRetried = true;
+					});
+
+					[[fallthrough]];
 				case Retry:
 					if (!bHasRetried)
 					{
@@ -693,6 +741,56 @@ TEST_CASE("API.OnRetry")
 			OnComplete2,
 			OnCompleteDestructor2,
 		});
+	}
+
+	SECTION("New transaction within a retry")
+	{
+		std::vector<EEvent> Events = Run(RetryWithNewTransaction);
+		REQUIRE(Events == std::vector<EEvent>{
+			OnStartTransaction,
+			OnCommitDestructor1,
+			OnCommitDestructor2,
+			OnAbort2,
+			OnAbortDestructor2,
+			OnAbort1,
+			OnAbortDestructor1,
+			OnCompleteDestructor1,
+			OnCompleteDestructor2,
+			OnRetry1,
+			OnRetryDestructor1,
+			OnRetry2,
+			OnRetryDestructor2,
+			OnRetry3,
+			OnStartTransactionNested,
+			OnRetryNested,
+			OnRetryDestructorNested,
+
+			// NestedRetry
+			OnStartTransactionNested,
+			OnEndTransactionNested,
+
+			OnRetryDestructor3,
+			OnRetry4,
+			OnRetryDestructor4,
+
+			// Retry
+			OnStartTransaction,
+			OnEndTransaction,
+			OnAbortDestructor1,
+			OnAbortDestructor2,
+			OnCommit1,
+			OnCommitDestructor1,
+			OnCommit2,
+			OnCommitDestructor2,
+			OnRetryDestructor1,
+			OnRetryDestructor2,
+			OnRetryDestructor3,
+			OnRetryDestructor4,
+			OnComplete1,
+			OnCompleteDestructor1,
+			OnComplete2,
+			OnCompleteDestructor2,
+	});
 	}
 }
 

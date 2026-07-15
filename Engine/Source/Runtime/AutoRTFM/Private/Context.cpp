@@ -345,8 +345,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 			AUTORTFM_FATAL("Cannot start a transaction while committing another transaction");
 		[[unlikely]] case EContextStatus::Aborting:
 			AUTORTFM_FATAL("Cannot start a transaction while aborting another transaction");
-		[[unlikely]] case EContextStatus::Retrying:
-			AUTORTFM_FATAL("Cannot start a transaction while retrying another transaction");
 		[[unlikely]] case EContextStatus::Completing:
 			AUTORTFM_FATAL("Cannot start a transaction while completing another transaction");
 
@@ -368,6 +366,8 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	IncrementNumTransactionsStartedMetric();
 
+	bool bWasRetrying = false;
+
 	if (CurrentMaterializedTransaction)
 	{
 		// Nested transaction
@@ -377,11 +377,20 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	else
 	{
 		// Outer-most transaction
-		AUTORTFM_ASSERT(CurrentThreadId == FThreadID::Invalid);
-		AUTORTFM_ASSERT(Status == EContextStatus::Idle);
-		AUTORTFM_ASSERT(Stack == FStackRange{});
-		CurrentThreadId = FThreadID::GetCurrent();
-		Stack = GetThreadStackRange();
+		if (Status != EContextStatus::Retrying)
+		{
+			AUTORTFM_ASSERT(CurrentThreadId == FThreadID::Invalid);
+			AUTORTFM_ASSERT(Status == EContextStatus::Idle);
+			AUTORTFM_ASSERT(Stack == FStackRange{});
+			CurrentThreadId = FThreadID::GetCurrent();
+			Stack = GetThreadStackRange();
+		}
+		else
+		{
+			// If we starting a transaction from within a retry we need to be on the same thread.
+			AUTORTFM_ASSERT(CurrentThreadId == FThreadID::GetCurrent());
+			bWasRetrying = true;
+		}
 	}
 
 	char TransactStackStart;
@@ -472,7 +481,20 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				// Retry the transaction
 				Status = EContextStatus::Retrying;
 				CompletionTasks.Reset();
-				RetryTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
+
+				// We have to move the retry tasks because a retry is allowed to kick off a new transaction
+				// nest within it which could alter the retry tasks array.
+				{
+					TStack<TTask<void()>, 1> CopiedRetryTasks;
+					RetryTasks.RemoveEachBackward([&CopiedRetryTasks](TTask<void()>& Task) { CopiedRetryTasks.Push(Task); });
+
+					while (!CopiedRetryTasks.IsEmpty())
+					{
+						TTask<void()>& Task = CopiedRetryTasks.Back();
+						Task();
+						CopiedRetryTasks.Pop();
+					}
+				}
 
 				// A retry is treated as a new top-level transaction.
 				IncrementNumTransactionsStartedMetric();
@@ -487,6 +509,14 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	}
 
 	EndScopedTransaction();
+
+	// If we were retrying we need to restore that we were retrying, that we are the current thread, and the stack range.
+	if (bWasRetrying)
+	{
+		Status = EContextStatus::Retrying;
+		CurrentThreadId = FThreadID::GetCurrent();
+		Stack = GetThreadStackRange();
+	}
 
 	return Result;
 }
