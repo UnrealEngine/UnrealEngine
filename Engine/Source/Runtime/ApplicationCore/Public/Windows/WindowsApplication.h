@@ -30,6 +30,12 @@ class FGenericApplicationMessageHandler;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWindowsApplication_OnWindowCreated, HWND);
 
+/** Forwards FWindowsApplication::SetHighPrecisionMouseMode to whichever input device owns raw mouse input. */
+DECLARE_DELEGATE_TwoParams(FWindowsApplication_OnSetHighPrecisionMouseMode, bool /*bEnable*/, const TSharedPtr<class FGenericWindow>& /*Window*/);
+
+/** Forwards FWindowsApplication::PostPumpMessages (per-pump input maintenance: raw-input upkeep, key-state polling) to the owning input device. */
+DECLARE_DELEGATE(FWindowsApplication_OnPostPumpMessages);
+
 namespace ETaskbarProgressState
 {
 	enum Type
@@ -301,22 +307,50 @@ public:
 	/** Perform operations after pumping messages. */
 	void PostPumpMessages();
 
-	struct FRawMouseInputResult
-	{
-		bool bIsAbsoluteInput;
-		bool bSimulateRelativeMovement;
-		int32 DeltaX;
-		int32 DeltaY;
-	};
-
-	/** Process raw mouse input. */
-	void ProcessRawMouseInput(const RAWMOUSE& Mouse, FRawMouseInputResult& OutResult);
-
-	/** Process raw mouse inputs gathered from a helper thread/window. */
-	void ProcessWorkerInputs();
-
 	/** Virtual destructor. */
 	APPLICATIONCORE_API virtual ~FWindowsApplication();
+
+	/**
+	 * Forwards SetHighPrecisionMouseMode (a GenericApplication virtual that Slate calls directly on the
+	 * platform application) to the input device that owns raw mouse input (the Windows Message Input plugin).
+	 * Unbound when no such device is registered, in which case high-precision mouse mode is a no-op.
+	 */
+	FWindowsApplication_OnSetHighPrecisionMouseMode OnSetHighPrecisionMouseMode;
+
+	/** Forwards per-pump input maintenance (worker-thread flush, registration refresh, key-state polling) to the input device. */
+	FWindowsApplication_OnPostPumpMessages OnPostPumpMessages;
+
+	/** The Win32 instance handle this application was created with (used by the input device's raw-input worker thread). */
+	HINSTANCE GetInstanceHandle() const { return InstanceHandle; }
+
+	/** Whether Alt+Space should be consumed as input rather than opening the window system menu. */
+	bool ShouldConsumeAltSpace() const { return bConsumeAltSpace; }
+
+	/** Modifier key identifiers used by the cached modifier key state (see SetModifierKeyState/GetModifierKeys). */
+	struct EModifierKey
+	{
+		enum Type
+		{
+			LeftShift,		// VK_LSHIFT
+			RightShift,		// VK_RSHIFT
+			LeftControl,	// VK_LCONTROL
+			RightControl,	// VK_RCONTROL
+			LeftAlt,		// VK_LMENU
+			RightAlt,		// VK_RMENU
+			CapsLock,		// VK_CAPITAL
+			Count,
+		};
+	};
+
+	/**
+	 * Sets the cached state of a modifier key. The input processor calls this just before emitting a key
+	 * event so that GetModifierKeys() (consumed throughout Slate and the editor) stays accurate even though
+	 * the keyboard parsing now lives in the plugin. Mirrors the Sony platform's IME modifier handling.
+	 */
+	APPLICATIONCORE_API void SetModifierKeyState(EModifierKey::Type ModifierKey, bool bIsDown);
+
+	/** Gets the cached state of a modifier key. */
+	APPLICATIONCORE_API bool GetModifierKeyState(EModifierKey::Type ModifierKey) const;
 
 public:	
 
@@ -370,10 +404,10 @@ public:
 	APPLICATIONCORE_API virtual void* GetCapture( void ) const override;
 	virtual bool IsMinimized() const override { return bMinimized; }
 	APPLICATIONCORE_API virtual void SetHighPrecisionMouseMode( const bool Enable, const TSharedPtr< FGenericWindow >& InWindow ) override;
-	void UpdateHighPrecisionMouseMode();
 	virtual bool IsUsingHighPrecisionMouseMode() const override { return bUsingHighPrecisionMouseInput; }
 	virtual bool IsMouseAttached() const override { return bIsMouseAttached; }
 	APPLICATIONCORE_API virtual bool IsGamepadAttached() const override;
+	APPLICATIONCORE_API virtual bool IsGamepadInputAllowed() const override;
 	APPLICATIONCORE_API virtual FModifierKeysState GetModifierKeys() const override;
 	APPLICATIONCORE_API virtual bool IsCursorDirectlyOverSlateWindow() const override;
 	APPLICATIONCORE_API virtual FPlatformRect GetWorkArea( const FPlatformRect& CurrentWindow ) const override;
@@ -451,9 +485,6 @@ protected:
 	/** Processes a single Windows message. */
 	APPLICATIONCORE_API int32 ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam, LPARAM lParam );
 
-	/** Processes mouse button. */
-	void ProcessMouseButton(double CurrentTime, const TSharedPtr< FGenericWindow >& Window, USHORT ButtonFlags, USHORT DownFlag, USHORT UpFlag, EMouseButtons::Type MouseButton, FVector2D CursorPos);
-
 	/** Processes a deferred Windows message. */
 	APPLICATIONCORE_API int32 ProcessDeferredMessage( const FDeferredWindowsMessage& DeferredMessage );
 
@@ -491,9 +522,6 @@ private:
 	/** Defers a Windows message for later processing. */
 	APPLICATIONCORE_API void DeferMessage( TSharedPtr<FWindowsWindow>& NativeWindow, HWND InHWnd, uint32 InMessage, WPARAM InWParam, LPARAM InLParam, int32 MouseX = 0, int32 MouseY = 0, uint32 RawInputFlags = 0 );
 
-	/** Checks a key code for release of the Shift key. */
-	APPLICATIONCORE_API void CheckForShiftUpEvents(const int32 KeyCode);
-
 	/** Shuts down the application (called after an unrecoverable error occurred). */
 	APPLICATIONCORE_API void ShutDownAfterError();
 
@@ -503,22 +531,18 @@ private:
 	/** Queries and caches the number of connected mouse devices. */
 	APPLICATIONCORE_API void QueryConnectedMice();
 
-	/** Gets the touch index for a given windows touch ID. */
-	APPLICATIONCORE_API uint32 GetTouchIndexForID(int32 TouchID);
-
-	/** Searches for a free touch index. */
-	APPLICATIONCORE_API uint32 GetFirstFreeTouchIndex();
-
-	/** Helper function to update the cached states of all modifier keys */
-	APPLICATIONCORE_API void UpdateAllModifierKeyStates();
-
 	APPLICATIONCORE_API FPlatformRect GetWorkAreaFromOS(const FPlatformRect& CurrentWindow) const;
 
-	/** Registers for raw input */
-	void RegisterHighPrecisionMouseMode();
+public:
+	/**
+	 * Re-reads the cached state of all modifier keys directly from the OS. Called when the modifier state may
+	 * have drifted (e.g. on activation, or when a disabled window consumes a keyboard message). Public so the
+	 * input device can keep the cached state (consumed by GetModifierKeys) in sync on the disabled-window path.
+	 */
+	APPLICATIONCORE_API void UpdateAllModifierKeyStates();
 
-	/** Unregisters for raw input */
-	void UnregisterHighPrecisionMouseMode();
+	/** Finds the Slate window associated with the given OS window handle, or null if none. */
+	APPLICATIONCORE_API TSharedPtr<FWindowsWindow> FindWindowByHWND(HWND HandleToFind) const;
 
 private:
 
@@ -528,13 +552,16 @@ private:
 
 	bool bMinimized;
 
-	bool bUsingHighPrecisionMouseInput;
-	bool bCachedUseWorkerThreadForRawInput;
-	bool bRawInputKeyboardActive;
-	HWND HighPrecisionMouseInputWindowHandle;
 	HWND CaptureWindowHandle;
 
 	bool bIsMouseAttached;
+
+	/**
+	 * Whether high-precision (raw) mouse mode is active. The input device that owns raw mouse input drives
+	 * this via SetHighPrecisionMouseMode; cached here because IsUsingHighPrecisionMouseMode() is a
+	 * GenericApplication virtual queried throughout Slate.
+	 */
+	bool bUsingHighPrecisionMouseInput = false;
 
 	bool bForceActivateByMouse;
 
@@ -551,24 +578,8 @@ private:
 
 	TArray<TSharedRef<FWindowsWindow>> Windows;
 
-	struct EModifierKey
-	{
-		enum Type
-		{
-			LeftShift,		// VK_LSHIFT
-			RightShift,		// VK_RSHIFT
-			LeftControl,	// VK_LCONTROL
-			RightControl,	// VK_RCONTROL
-			LeftAlt,		// VK_LMENU
-			RightAlt,		// VK_RMENU
-			CapsLock,		// VK_CAPITAL
-			Count,
-		};
-	};
 	/** Cached state of the modifier keys. True if the modifier key is pressed (or toggled in the case of caps lock), false otherwise */
 	bool ModifierKeyState[EModifierKey::Count];
-
-	bool bRawKeyDown[255]{};
 
 	int32 bAllowedToDeferMessageProcessing;
 	
@@ -590,29 +601,7 @@ private:
 	TOGGLEKEYS							StartupToggleKeys;
 	FILTERKEYS							StartupFilterKeys;
 
-	struct TouchInfo
-	{
-		bool HasMoved;
-		FVector2D PreviousLocation;
-		TOptional<int32> TouchID;
-
-		TouchInfo()
-			: HasMoved(false)
-			, PreviousLocation(0.f, 0.f)
-		{ }
-	};
-	/** Maps touch information such as TouchID PreviousLocation and HasMoved to windows touch IDs. */
-	TArray<TouchInfo> TouchInfoArray;
-
-	bool bSimulatingHighPrecisionMouseInputForRDP;
-
-	FIntPoint LastCursorPoint;
-	FIntPoint LastCursorPointPreWrap;
-	int32 NumPreWrapMsgsToRespect;
-	RECT ClipCursorRect;
 	DWORD CachedDragAndDropKeyState;
-
-	double RepeatTime[EMouseButtons::Invalid];
 };
 
 

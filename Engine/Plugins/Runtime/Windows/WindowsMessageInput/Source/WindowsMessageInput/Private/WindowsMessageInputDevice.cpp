@@ -1,0 +1,1599 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "WindowsMessageInputDevice.h"
+
+#include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "Null/NullPlatformApplicationMisc.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+#include "Containers/Queue.h"
+#include "Windows/WindowsApplication.h"
+#include "Windows/WindowsWindow.h"
+
+#include <atomic>
+
+// Allow Windows Platform types for the rest of the file.
+#include "Windows/AllowWindowsPlatformTypes.h"
+THIRD_PARTY_INCLUDES_START
+#include <windowsx.h>
+THIRD_PARTY_INCLUDES_END
+
+DEFINE_LOG_CATEGORY_STATIC(LogWindowsMessageInput, Log, All);
+
+// FInputDeviceScope attribution. Identical strings to the historical inline FWindowsApplication handling
+// so input device attribution (and the FInputDeviceRegistry "KBM" descriptor) is unchanged.
+static const FName WindowsMessageInputClassName = "WindowsApplication";
+static const FString KBMInputHardwareName = "KBM";
+static const FString TouchInputHardwareName = "MobileTouch";
+
+// Synthetic messages used by the raw-input worker thread window.
+constexpr uint32 WM_UE_RAWINPUT_QUIT = WM_APP;
+constexpr uint32 WM_UE_RAWINPUT_REGISTER = WM_APP + 1;
+constexpr uint32 WM_UE_RAWINPUT_UNREGISTER = WM_APP + 2;
+
+static bool bUsePointerMessagesForTouch = true;
+FAutoConsoleVariableRef CVarUsePointerMessagesForTouch(
+	TEXT("WindowsApplication.UsePointerMessagesForTouch"),
+	bUsePointerMessagesForTouch,
+	TEXT("Uses the WM_POINTER messages for touch input instead of WM_TOUCH. This avoids touch input generating mouse messages.")
+);
+
+static bool bUsePointerMessagesForPen = true;
+FAutoConsoleVariableRef CVarUsePointerMessagesForPen(
+	TEXT("WindowsApplication.UsePointerMessagesForPen"),
+	bUsePointerMessagesForPen,
+	TEXT("Uses the WM_POINTER messages for pen input instead of WM_TOUCH. This avoids pen input generating mouse messages.")
+);
+
+static bool bUseRawInputKeyboardDuringHighPrecisionMouse = false;
+FAutoConsoleVariableRef CVarUseRawInputKeyboardDuringHighPrecisionMouse(
+	TEXT("WindowsApplication.UseRawInputKeyboardDuringHighPrecisionMouse"),
+	bUseRawInputKeyboardDuringHighPrecisionMouse,
+	TEXT("Use raw input for the keyboard to reduce overhead from game thread.")
+);
+
+static bool bEnableFirstTouchEvent = false;
+FAutoConsoleVariableRef CVarEnableFirstTouchEvent(
+	TEXT("WindowsApplication.EnableFirstTouchEvent"),
+	bEnableFirstTouchEvent,
+	TEXT("Enable FirstTouch Event which prevents small pop on some touch input devices")
+);
+
+#if !UE_BUILD_SHIPPING
+static int32 EnableRawInputSimulationOverRDP = true;
+FAutoConsoleVariableRef CVarEnableRawInputSimulationOverRDP(
+	TEXT("Slate.EnableRawInputSimulationOverRDP"),
+	EnableRawInputSimulationOverRDP,
+	TEXT("")
+);
+
+static int32 ForceRawInputSimulation = false;
+FAutoConsoleVariableRef CVarForceRawInputSimulation(
+	TEXT("Slate.ForceRawInputSimulation"),
+	ForceRawInputSimulation,
+	TEXT("")
+);
+#else
+static int32 ForceRawInputSimulation = false;
+static int32 EnableRawInputSimulationOverRDP = false;
+#endif
+
+static bool ShouldSimulateRawInput()
+{
+	return ForceRawInputSimulation || (EnableRawInputSimulationOverRDP && FPlatformMisc::IsRemoteSession());
+}
+
+namespace UE::WindowsMessageInput::RawInputThread
+{
+	static bool bUseWorkerThreadForRawInput = false;
+	FAutoConsoleVariableRef CVarUseWorkerThreadForRawInput(
+		TEXT("WindowsApplication.UseWorkerThreadForRawInput"),
+		bUseWorkerThreadForRawInput,
+		TEXT("Use a worker thread for raw input messages to remove processing from game thread."
+			" Mice with high polling rates can take multiple milliseconds per frame even on fast CPUs.")
+	);
+
+	static bool ShouldUseWorkerThread()
+	{
+		return bUseWorkerThreadForRawInput && FPlatformProcess::SupportsMultithreading();
+	}
+
+	/**
+	 * Dedicated high-priority thread that owns a message-only window registered for raw mouse input.
+	 * Incoming RAWMOUSE packets are pushed onto a queue and drained on the game thread in ProcessWorkerInputs.
+	 */
+	class FWindowsRawInputRunnable : public FRunnable
+	{
+		/** Non-null only while the worker is running with its window created — doubles as the initialized state. */
+		static FRunnableThread* Thread;
+		static int32 InitCount;
+		static HINSTANCE InstanceHandle;
+		static HANDLE CreateWindowEvent;
+		static HANDLE UnregisterEvent;
+
+		HWND WindowHandle = nullptr;
+
+		TQueue<RAWMOUSE> MouseInputs;
+		std::atomic<uint32> InputCount = 0;
+
+		bool bRegistered = false;
+
+		FWindowsRawInputRunnable() = default;
+
+		virtual uint32 Run() override;
+		virtual void Stop() override;
+
+		static LRESULT CALLBACK WndProc(HWND hwnd, uint32 msg, WPARAM wParam, LPARAM lParam);
+		void HandleRegister();
+		void HandleUnregister();
+		void HandleInputMessage(HRAWINPUT InputHandle);
+
+	public:
+		static void Initialize(HINSTANCE HInstance);
+		static void Shutdown();
+
+		static void Register();
+		static void Unregister();
+		static uint32 TakeMouseInputCount();
+		static void PopMouseInput(RAWMOUSE& Mouse);
+
+	private:
+		static FWindowsRawInputRunnable& GetInstance()
+		{
+			static FWindowsRawInputRunnable Singleton;
+			return Singleton;
+		}
+	};
+
+	FRunnableThread* FWindowsRawInputRunnable::Thread = nullptr;
+	int32 FWindowsRawInputRunnable::InitCount = 0;
+	HINSTANCE FWindowsRawInputRunnable::InstanceHandle = nullptr;
+	HANDLE FWindowsRawInputRunnable::CreateWindowEvent = nullptr;
+	HANDLE FWindowsRawInputRunnable::UnregisterEvent = nullptr;
+
+	uint32 FWindowsRawInputRunnable::Run()
+	{
+		WNDCLASS wc{};
+		wc.style = 0;
+		wc.lpfnWndProc = &WndProc;
+		wc.cbClsExtra = 0;
+		wc.cbWndExtra = 0;
+		wc.hInstance = InstanceHandle;
+		wc.hIcon = nullptr;
+		wc.hCursor = nullptr;
+		wc.hbrBackground = nullptr;
+		wc.lpszMenuName = nullptr;
+		wc.lpszClassName = L"UnrealRawInputWindow";
+		if (RegisterClassW(&wc))
+		{
+			WindowHandle = CreateWindowW(wc.lpszClassName, wc.lpszClassName, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, InstanceHandle, nullptr);
+			if (WindowHandle)
+			{
+				SetEvent(CreateWindowEvent);
+
+				MSG Msg;
+				BOOL bRet;
+				while ((bRet = GetMessageW(&Msg, nullptr, 0, 0)) != 0)
+				{
+					if (bRet != -1)
+					{
+						TranslateMessage(&Msg);
+						DispatchMessage(&Msg);
+					}
+				}
+
+				HandleUnregister();
+
+				DestroyWindow(WindowHandle);
+				WindowHandle = nullptr;
+			}
+			else
+			{
+				UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not CreateWindowW for the raw input thread. Error code: %u"), GetLastError());
+			}
+
+			UnregisterClassW(wc.lpszClassName, InstanceHandle);
+		}
+		else
+		{
+			UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not RegisterClassW for the raw input thread. Error code: %u"), GetLastError());
+		}
+
+		// Unblocks game thread on failure, redundant on success
+		SetEvent(CreateWindowEvent);
+
+		return 0;
+	}
+
+	void FWindowsRawInputRunnable::Stop()
+	{
+		SendMessageW(WindowHandle, WM_UE_RAWINPUT_QUIT, 0, 0);
+	}
+
+	LRESULT CALLBACK FWindowsRawInputRunnable::WndProc(HWND hWnd, uint32 Msg, WPARAM wParam, LPARAM lParam)
+	{
+		switch (Msg)
+		{
+		case WM_INPUT:
+			FWindowsRawInputRunnable::GetInstance().HandleInputMessage((HRAWINPUT)lParam);
+			// RIM_INPUTSINK should not appear since we don't use RIDEV_INPUTSINK
+			check(GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT);
+			break;
+		case WM_UE_RAWINPUT_QUIT:
+			PostQuitMessage(0);
+			return 0;
+		case WM_UE_RAWINPUT_REGISTER:
+			FWindowsRawInputRunnable::GetInstance().HandleRegister();
+			return 0;
+		case WM_UE_RAWINPUT_UNREGISTER:
+			FWindowsRawInputRunnable::GetInstance().HandleUnregister();
+			return 0;
+		default:;
+		}
+
+		return DefWindowProc(hWnd, Msg, wParam, lParam);
+	}
+
+	void FWindowsRawInputRunnable::HandleRegister()
+	{
+		if (!bRegistered)
+		{
+			RAWINPUTDEVICE RawInputDevice;
+			RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+			RawInputDevice.usUsage = 0x02; // HID_USAGE_GENERIC_MOUSE
+			RawInputDevice.dwFlags = RIDEV_NOLEGACY;
+			RawInputDevice.hwndTarget = WindowHandle;
+			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) == TRUE;
+			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Registering worker thread for raw input: bRegistered=%d"), (int)bRegistered);
+		}
+	}
+
+	void FWindowsRawInputRunnable::HandleUnregister()
+	{
+		if (bRegistered)
+		{
+			RAWINPUTDEVICE RawInputDevice;
+			RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+			RawInputDevice.usUsage = 0x02; // HID_USAGE_GENERIC_MOUSE
+			RawInputDevice.dwFlags = RIDEV_REMOVE;
+			RawInputDevice.hwndTarget = nullptr;
+			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) != TRUE;
+			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Unregistering worker thread for raw input: bRegistered=%d"), (int)bRegistered);
+		}
+
+		SetEvent(UnregisterEvent);
+	}
+
+	void FWindowsRawInputRunnable::HandleInputMessage(HRAWINPUT InputHandle)
+	{
+		uint32 Size = 0;
+		if (::GetRawInputData(InputHandle, RID_INPUT, nullptr, &Size, sizeof(RAWINPUTHEADER)) == 0)
+		{
+			void* const RawData = FMemory_Alloca(Size);
+
+			if (::GetRawInputData(InputHandle, RID_INPUT, RawData, &Size, sizeof(RAWINPUTHEADER)) == Size)
+			{
+				const RAWINPUT* const Raw = static_cast<RAWINPUT*>(RawData);
+				MouseInputs.Enqueue(Raw->data.mouse);
+				++InputCount;
+			}
+		}
+	}
+
+	void FWindowsRawInputRunnable::Initialize(HINSTANCE HInstance)
+	{
+		ensure(IsInGameThread());
+
+		// Two devices can exist transiently if the input device is recreated; the shared worker thread must
+		// survive until the last owner is destroyed.
+		++InitCount;
+
+		if (Thread == nullptr)
+		{
+			CreateWindowEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+			UnregisterEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+			if (CreateWindowEvent && UnregisterEvent)
+			{
+				InstanceHandle = HInstance;
+
+				// Imitate DirectInput which also uses THREAD_PRIORITY_HIGHEST for its input thread
+				FWindowsRawInputRunnable& Runnable = GetInstance();
+				Thread = FRunnableThread::Create(&Runnable, TEXT("WindowsRawInputThread"), 0, TPri_Highest);
+
+				if (Thread)
+				{
+					// Don't read WindowHandle until this event clears
+					WaitForSingleObject(CreateWindowEvent, INFINITE);
+				}
+
+				if (!Thread || !Runnable.WindowHandle)
+				{
+					// The worker exited without creating its window (or never started); discard the dead
+					// thread so a later Initialize can retry cleanly (the refcount makes re-initialization a
+					// supported path).
+					if (Thread)
+					{
+						Thread->Kill(true);
+						delete Thread;
+						Thread = nullptr;
+					}
+
+					CloseHandle(UnregisterEvent);
+					UnregisterEvent = nullptr;
+					CloseHandle(CreateWindowEvent);
+					CreateWindowEvent = nullptr;
+				}
+			}
+			else
+			{
+				UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not create events for the raw input thread. Error code: %u"), GetLastError());
+
+				if (UnregisterEvent)
+				{
+					CloseHandle(UnregisterEvent);
+					UnregisterEvent = nullptr;
+				}
+
+				if (CreateWindowEvent)
+				{
+					CloseHandle(CreateWindowEvent);
+					CreateWindowEvent = nullptr;
+				}
+			}
+		}
+	}
+
+	void FWindowsRawInputRunnable::Shutdown()
+	{
+		ensure(IsInGameThread());
+
+		if (--InitCount > 0)
+		{
+			return;
+		}
+
+		if (Thread)
+		{
+			Thread->Kill(true);
+			delete Thread;
+			Thread = nullptr;
+
+			CloseHandle(CreateWindowEvent);
+			CreateWindowEvent = nullptr;
+			CloseHandle(UnregisterEvent);
+			UnregisterEvent = nullptr;
+
+			InstanceHandle = nullptr;
+		}
+	}
+
+	void FWindowsRawInputRunnable::Register()
+	{
+		ensure(IsInGameThread());
+
+		SendMessageW(GetInstance().WindowHandle, WM_UE_RAWINPUT_REGISTER, 0, 0);
+	}
+
+	void FWindowsRawInputRunnable::Unregister()
+	{
+		ensure(IsInGameThread());
+
+		SendMessageW(GetInstance().WindowHandle, WM_UE_RAWINPUT_UNREGISTER, 0, 0);
+		WaitForSingleObject(UnregisterEvent, INFINITE);
+	}
+
+	uint32 FWindowsRawInputRunnable::TakeMouseInputCount()
+	{
+		return Thread ? GetInstance().InputCount.exchange(0) : 0;
+	}
+
+	void FWindowsRawInputRunnable::PopMouseInput(RAWMOUSE& Mouse)
+	{
+		ensure(IsInGameThread());
+		GetInstance().MouseInputs.Dequeue(Mouse);
+	}
+}
+
+TSharedPtr<FWindowsMessageInputDevice> FWindowsMessageInputDevice::Create(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+{
+	// The platform application is only an FWindowsApplication when Slate is initialized and not running with
+	// the null application (e.g. -RenderOffscreen) — the static_cast below relies on this.
+	if (!FSlateApplication::IsInitialized() || FNullPlatformApplicationMisc::IsUsingNullApplication())
+	{
+		return nullptr;
+	}
+
+	FWindowsApplication* WindowsApplication = static_cast<FWindowsApplication*>(FSlateApplication::Get().GetPlatformApplication().Get());
+	if (!WindowsApplication)
+	{
+		return nullptr;
+	}
+
+	return MakeShareable(new FWindowsMessageInputDevice(*WindowsApplication, InMessageHandler));
+}
+
+FWindowsMessageInputDevice::FWindowsMessageInputDevice(FWindowsApplication& InWindowsApplication, const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+	: WindowsApplication(InWindowsApplication)
+	, MessageHandler(InMessageHandler)
+{
+	// Spin up the raw-input worker thread before we may register it for high-precision mouse mode.
+	if (FPlatformProcess::SupportsMultithreading())
+	{
+		UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::Initialize(WindowsApplication.GetInstanceHandle());
+	}
+
+	// Receive raw keyboard/mouse/touch WM_* via the standard message-handler seam (same as the RawInput plugin).
+	// OnSetHighPrecisionMouseMode delivers the high-precision raw-mouse path (SetHighPrecisionMouseMode is a
+	// GenericApplication virtual). OnPostPumpMessages drives the missed-shift-key-up poll, which must keep
+	// running inside Slate modal loops where the device poll is suppressed.
+	WindowsApplication.AddMessageHandler(*this);
+	WindowsApplication.OnSetHighPrecisionMouseMode.BindRaw(this, &FWindowsMessageInputDevice::HandleSetHighPrecisionMouseMode);
+	WindowsApplication.OnPostPumpMessages.BindRaw(this, &FWindowsMessageInputDevice::HandlePostPumpMessages);
+}
+
+FWindowsMessageInputDevice::~FWindowsMessageInputDevice()
+{
+	// FWindowsApplication owns this device (via GenericApplication::ExternalInputDevices). When the device is
+	// destroyed as part of the application's own teardown, ~FWindowsApplication has already run, so its
+	// MessageHandlers array and delegates are gone — touching them would be a use-after-free. Only unregister
+	// when the application is still alive and current (the plugin-disable / module-unload case).
+	const bool bApplicationStillCurrent =
+		FSlateApplication::IsInitialized() &&
+		FSlateApplication::Get().GetPlatformApplication().Get() == &WindowsApplication;
+
+	if (bApplicationStillCurrent)
+	{
+		WindowsApplication.RemoveMessageHandler(*this);
+		WindowsApplication.OnSetHighPrecisionMouseMode.Unbind();
+		WindowsApplication.OnPostPumpMessages.Unbind();
+
+		// If raw input is still registered (device destroyed while high-precision mode is active), unregister
+		// it so the OS stops sending WM_INPUT to a window whose handler is gone. Done after the handler is
+		// removed: the flush pump inside Unregister must not re-enter this half-destroyed device.
+		if (WindowsApplication.IsUsingHighPrecisionMouseMode())
+		{
+			UnregisterHighPrecisionMouseMode();
+		}
+	}
+
+	if (FPlatformProcess::SupportsMultithreading())
+	{
+		UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::Shutdown();
+	}
+}
+
+void FWindowsMessageInputDevice::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+{
+	MessageHandler = InMessageHandler;
+}
+
+EInputDeviceThreadAffinity FWindowsMessageInputDevice::GetThreadAffinity() const
+{
+	// To get full fidelity windows messages we need the window handle, which requires us to be on the game thread.
+	return EInputDeviceThreadAffinity::GameThreadOnly;
+}
+
+bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wParam, LPARAM lParam, int32& OutResult)
+{
+	OutResult = 0;
+
+	// All input we handle is associated with one of our windows. WM_INPUT targets the high-precision window.
+	const TSharedPtr<FWindowsWindow> Window = WindowsApplication.FindWindowByHWND(hwnd);
+	if (!Window.IsValid())
+	{
+		return false;
+	}
+
+	switch (msg)
+	{
+		// ---- Keyboard ----
+	case WM_CHAR:
+	case WM_KEYDOWN:
+	case WM_SYSKEYUP:
+	case WM_KEYUP:
+		// "Disabled" windows (e.g. behind a modal) consume input without emitting it, but still keep the cached
+		// modifier state fresh since we may have just swallowed a modifier transition.
+		if (!MessageHandler->ShouldProcessUserInputMessages(Window))
+		{
+			WindowsApplication.UpdateAllModifierKeyStates();
+			return true;
+		}
+		switch (msg)
+		{
+		case WM_CHAR:   ProcessKeyChar(wParam, lParam); break;
+		case WM_KEYDOWN: ProcessKeyDown(wParam, lParam); break;
+		default:        ProcessKeyUp(wParam, lParam); break; // WM_SYSKEYUP / WM_KEYUP
+		}
+		return true;
+
+	case WM_SYSKEYDOWN:
+		// Always let DefWindowProc see it (Alt+F4, system menu), so never consume — return false.
+		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		{
+			// Alt+F4 is never reported as a key event (DefWindowProc closes the window), and Alt+Space is
+			// only reported when the application consumes it instead of letting the system menu open.
+			if (wParam != VK_F4 && (WindowsApplication.ShouldConsumeAltSpace() || wParam != VK_SPACE))
+			{
+				ProcessKeyDown(wParam, lParam);
+			}
+		}
+		else
+		{
+			WindowsApplication.UpdateAllModifierKeyStates();
+		}
+		return false;
+
+	case WM_ACTIVATE:
+		// (De)activation can swallow key-up transitions; forget all held keys so the next real press is not
+		// suppressed as a repeat. Observe only — the application owns activation processing.
+		FMemory::Memzero(bRawKeyDown);
+		return false;
+
+		// ---- Mouse ----
+	case WM_LBUTTONDBLCLK:
+	case WM_LBUTTONDOWN:
+	case WM_MBUTTONDBLCLK:
+	case WM_MBUTTONDOWN:
+	case WM_RBUTTONDBLCLK:
+	case WM_RBUTTONDOWN:
+	case WM_XBUTTONDBLCLK:
+	case WM_XBUTTONDOWN:
+	case WM_LBUTTONUP:
+	case WM_MBUTTONUP:
+	case WM_RBUTTONUP:
+	case WM_XBUTTONUP:
+		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		{
+			ProcessMouseButtonMessage(msg, hwnd, wParam, lParam, Window);
+		}
+		return true;
+
+	case WM_NCMOUSEMOVE:
+	case WM_MOUSEMOVE:
+		if (MessageHandler->ShouldProcessUserInputMessages(Window) && !WindowsApplication.IsUsingHighPrecisionMouseMode())
+		{
+			ProcessMouseMove();
+		}
+		return true;
+
+	case WM_MOUSEWHEEL:
+		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		{
+			ProcessMouseWheel(wParam, lParam);
+		}
+		return true;
+
+		// ---- Raw input ----
+	case WM_INPUT:
+		// Emission is gated like other input; DefWindowProc must always run for raw-input cleanup, so return false.
+		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		{
+			ProcessRawInput(hwnd, wParam, lParam);
+		}
+		else
+		{
+			// A swallowed raw keyboard packet may carry a modifier transition; keep the cached state fresh.
+			RefreshModifierKeysForSwallowedRawInput(lParam);
+		}
+		return false;
+
+		// ---- Touch / pen (not subject to the disabled-window gate, matching the historical behaviour) ----
+	case WM_TOUCH:
+		ProcessTouch(hwnd, wParam, lParam, Window);
+		return true;
+
+	case WM_POINTERDOWN:
+	case WM_POINTERUPDATE:
+	case WM_POINTERUP:
+		return ProcessPointer(msg, wParam, Window);
+
+	default:
+		break;
+	}
+
+	return false;
+}
+
+void FWindowsMessageInputDevice::ProcessKeyChar(WPARAM wParam, LPARAM lParam)
+{
+	const TCHAR Character = IntCastChecked<TCHAR>(wParam);
+
+	// LPARAM bit 30 will be ZERO for new presses, or ONE if this is a repeat
+	const bool bIsRepeat = (lParam & 0x40000000) != 0;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	MessageHandler->OnKeyChar(Character, bIsRepeat);
+}
+
+void FWindowsMessageInputDevice::ProcessKeyDown(WPARAM wParam, LPARAM lParam)
+{
+	const int32 Win32Key = IntCastChecked<int32>(wParam);
+	int32 ActualKey = Win32Key;
+
+	// LPARAM bit 30 will be ZERO for new presses, or ONE if this is a repeat
+	bool bIsRepeat = (lParam & 0x40000000) != 0;
+
+	switch (Win32Key)
+	{
+	case VK_MENU:
+		// Differentiate between left and right alt
+		if ((lParam & 0x1000000) == 0)
+		{
+			ActualKey = VK_LMENU;
+			bIsRepeat = WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftAlt);
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftAlt, true);
+		}
+		else
+		{
+			ActualKey = VK_RMENU;
+			bIsRepeat = WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightAlt);
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightAlt, true);
+		}
+		break;
+	case VK_CONTROL:
+		// Differentiate between left and right control
+		if ((lParam & 0x1000000) == 0)
+		{
+			ActualKey = VK_LCONTROL;
+			bIsRepeat = WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl);
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl, true);
+		}
+		else
+		{
+			ActualKey = VK_RCONTROL;
+			bIsRepeat = WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightControl);
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightControl, true);
+		}
+		break;
+	case VK_SHIFT:
+		// Differentiate between left and right shift
+		ActualKey = MapVirtualKey((lParam & 0x00ff0000) >> 16, MAPVK_VSC_TO_VK_EX);
+		if (ActualKey == VK_LSHIFT)
+		{
+			bIsRepeat = WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftShift);
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftShift, true);
+		}
+		else
+		{
+			bIsRepeat = WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightShift);
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightShift, true);
+		}
+		break;
+	case VK_CAPITAL:
+		WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::CapsLock, (::GetKeyState(VK_CAPITAL) & 0x0001) != 0);
+		break;
+	default:
+		// No translation needed
+		break;
+	}
+
+	// Get the character code from the virtual key pressed. If 0, no translation from virtual key to character exists
+	uint32 CharCode = ::MapVirtualKey(Win32Key, MAPVK_VK_TO_CHAR);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	MessageHandler->OnKeyDown(ActualKey, CharCode, bIsRepeat);
+
+	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+	{
+		bRawKeyDown[ActualKey] = true;
+	}
+}
+
+void FWindowsMessageInputDevice::ProcessKeyUp(WPARAM wParam, LPARAM lParam)
+{
+	int32 Win32Key = IntCastChecked<int32>(wParam);
+	int32 ActualKey = Win32Key;
+
+	switch (Win32Key)
+	{
+	case VK_MENU:
+		// Differentiate between left and right alt
+		if ((lParam & 0x1000000) == 0)
+		{
+			ActualKey = VK_LMENU;
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftAlt, false);
+		}
+		else
+		{
+			ActualKey = VK_RMENU;
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightAlt, false);
+		}
+		break;
+	case VK_CONTROL:
+		// Differentiate between left and right control
+		if ((lParam & 0x1000000) == 0)
+		{
+			ActualKey = VK_LCONTROL;
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl, false);
+		}
+		else
+		{
+			ActualKey = VK_RCONTROL;
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightControl, false);
+		}
+		break;
+	case VK_SHIFT:
+		// Differentiate between left and right shift
+		ActualKey = MapVirtualKey((lParam & 0x00ff0000) >> 16, MAPVK_VSC_TO_VK_EX);
+		if (ActualKey == VK_LSHIFT)
+		{
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftShift, false);
+		}
+		else
+		{
+			WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightShift, false);
+		}
+		break;
+	case VK_CAPITAL:
+		WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::CapsLock, (::GetKeyState(VK_CAPITAL) & 0x0001) != 0);
+		break;
+	default:
+		// No translation needed
+		break;
+	}
+
+	// Get the character code from the virtual key pressed. If 0, no translation from virtual key to character exists
+	uint32 CharCode = ::MapVirtualKey(Win32Key, MAPVK_VK_TO_CHAR);
+
+	// Key up events are never repeats
+	const bool bIsRepeat = false;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	MessageHandler->OnKeyUp(ActualKey, CharCode, bIsRepeat);
+
+	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+	{
+		bRawKeyDown[ActualKey] = false;
+	}
+}
+
+void FWindowsMessageInputDevice::ProcessMouseButtonMessage(uint32 msg, HWND hwnd, WPARAM wParam, LPARAM lParam, const TSharedPtr<FWindowsWindow>& Window)
+{
+	POINT CursorPoint;
+	CursorPoint.x = GET_X_LPARAM(lParam);
+	CursorPoint.y = GET_Y_LPARAM(lParam);
+
+	ClientToScreen(hwnd, &CursorPoint);
+
+	const FVector2D CursorPos(CursorPoint.x, CursorPoint.y);
+
+	EMouseButtons::Type MouseButton = EMouseButtons::Invalid;
+	bool bDoubleClick = false;
+	bool bMouseUp = false;
+	switch (msg)
+	{
+	case WM_LBUTTONDBLCLK:
+		bDoubleClick = true;
+		MouseButton = EMouseButtons::Left;
+		break;
+	case WM_LBUTTONUP:
+		bMouseUp = true;
+		MouseButton = EMouseButtons::Left;
+		break;
+	case WM_LBUTTONDOWN:
+		MouseButton = EMouseButtons::Left;
+		break;
+	case WM_MBUTTONDBLCLK:
+		bDoubleClick = true;
+		MouseButton = EMouseButtons::Middle;
+		break;
+	case WM_MBUTTONUP:
+		bMouseUp = true;
+		MouseButton = EMouseButtons::Middle;
+		break;
+	case WM_MBUTTONDOWN:
+		MouseButton = EMouseButtons::Middle;
+		break;
+	case WM_RBUTTONDBLCLK:
+		bDoubleClick = true;
+		MouseButton = EMouseButtons::Right;
+		break;
+	case WM_RBUTTONUP:
+		bMouseUp = true;
+		MouseButton = EMouseButtons::Right;
+		break;
+	case WM_RBUTTONDOWN:
+		MouseButton = EMouseButtons::Right;
+		break;
+	case WM_XBUTTONDBLCLK:
+		bDoubleClick = true;
+		MouseButton = (HIWORD(wParam) & XBUTTON1) ? EMouseButtons::Thumb01 : EMouseButtons::Thumb02;
+		break;
+	case WM_XBUTTONUP:
+		bMouseUp = true;
+		MouseButton = (HIWORD(wParam) & XBUTTON1) ? EMouseButtons::Thumb01 : EMouseButtons::Thumb02;
+		break;
+	case WM_XBUTTONDOWN:
+		MouseButton = (HIWORD(wParam) & XBUTTON1) ? EMouseButtons::Thumb01 : EMouseButtons::Thumb02;
+		break;
+	default:
+		check(0);
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (bMouseUp)
+	{
+		MessageHandler->OnMouseUp(MouseButton, CursorPos);
+	}
+	else if (bDoubleClick)
+	{
+		MessageHandler->OnMouseDoubleClick(Window, MouseButton, CursorPos);
+	}
+	else
+	{
+		MessageHandler->OnMouseDown(Window, MouseButton, CursorPos);
+	}
+}
+
+void FWindowsMessageInputDevice::ProcessMouseMove()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	MessageHandler->OnMouseMove();
+}
+
+void FWindowsMessageInputDevice::ProcessMouseWheel(WPARAM wParam, LPARAM lParam)
+{
+	const float SpinFactor = 1 / 120.0f;
+	const SHORT WheelDelta = GET_WHEEL_DELTA_WPARAM(wParam);
+
+	POINT CursorPoint;
+	CursorPoint.x = GET_X_LPARAM(lParam);
+	CursorPoint.y = GET_Y_LPARAM(lParam);
+
+	const FVector2D CursorPos(CursorPoint.x, CursorPoint.y);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	MessageHandler->OnMouseWheel(static_cast<float>(WheelDelta) * SpinFactor, CursorPos);
+}
+
+void FWindowsMessageInputDevice::ProcessTouch(HWND hwnd, WPARAM wParam, LPARAM lParam, const TSharedPtr<FWindowsWindow>& Window)
+{
+	UINT InputCount = LOWORD(wParam);
+	if (InputCount > 0)
+	{
+		TUniquePtr<TOUCHINPUT[]> Inputs = MakeUnique<TOUCHINPUT[]>(InputCount);
+		if (GetTouchInputInfo((HTOUCHINPUT)lParam, InputCount, Inputs.Get(), sizeof(TOUCHINPUT)))
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), TouchInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			for (uint32 i = 0; i < InputCount; i++)
+			{
+				TOUCHINPUT Input = Inputs[i];
+				FVector2D Location((float)Input.x / 100.0f, (float)Input.y / 100.0f);
+				if (Input.dwFlags & TOUCHEVENTF_DOWN)
+				{
+					int32 TouchIndex = GetTouchIndexForID(Input.dwID);
+					if (TouchIndex == INDEX_NONE)
+					{
+						TouchIndex = GetFirstFreeTouchIndex();
+						check(TouchIndex >= 0);
+
+						TouchInfoArray[TouchIndex].TouchID = TOptional<int32>(Input.dwID);
+						TouchInfoArray[TouchIndex].bHasMoved = false;
+						TouchInfoArray[TouchIndex].PreviousLocation = Location;
+
+						UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+						MessageHandler->OnTouchStarted(Window, Location, 1.0f, TouchIndex, 0);
+					}
+				}
+				else if (Input.dwFlags & TOUCHEVENTF_MOVE)
+				{
+					int32 TouchIndex = GetTouchIndexForID(Input.dwID);
+					if (TouchIndex >= 0)
+					{
+						UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+
+						if (bEnableFirstTouchEvent)
+						{
+							// track first move event, for helping with "pop" on the filtered small movements
+							if (!TouchInfoArray[TouchIndex].bHasMoved)
+							{
+								if (TouchInfoArray[TouchIndex].PreviousLocation != Location)
+								{
+									TouchInfoArray[TouchIndex].bHasMoved = true;
+									MessageHandler->OnTouchFirstMove(Location, 1.0f, TouchIndex, 0);
+								}
+							}
+						}
+
+						TouchInfoArray[TouchIndex].PreviousLocation = Location;
+						MessageHandler->OnTouchMoved(Location, 1.0f, TouchIndex, 0);
+					}
+				}
+				else if (Input.dwFlags & TOUCHEVENTF_UP)
+				{
+					int32 TouchIndex = GetTouchIndexForID(Input.dwID);
+					if (TouchIndex >= 0)
+					{
+						TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
+						UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+						MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
+					}
+				}
+			}
+			CloseTouchInputHandle((HTOUCHINPUT)lParam);
+		}
+	}
+}
+
+bool FWindowsMessageInputDevice::ProcessPointer(uint32 msg, WPARAM wParam, const TSharedPtr<FWindowsWindow>& Window)
+{
+	const int32 PointerId = GET_POINTERID_WPARAM(wParam);
+
+	// Touch input is handled using WM_POINTER instead of WM_TOUCH (avoids WM_TOUCH generating duplicate mouse
+	// messages). Determine whether we own this pointer; if not, let DefWindowProc translate it to mouse messages.
+	POINTER_INPUT_TYPE Type;
+	POINTER_TOUCH_INFO TouchInfo;
+	POINTER_PEN_INFO PenInfo;
+	POINTER_INFO* PointerInfo = nullptr;
+
+	if (GetPointerType(PointerId, &Type))
+	{
+		if (bUsePointerMessagesForTouch && Type == PT_TOUCH)
+		{
+			if (GetPointerTouchInfo(PointerId, &TouchInfo))
+			{
+				PointerInfo = &TouchInfo.pointerInfo;
+			}
+		}
+		else if (bUsePointerMessagesForPen && Type == PT_PEN)
+		{
+			if (GetPointerPenInfo(PointerId, &PenInfo))
+			{
+				PointerInfo = &PenInfo.pointerInfo;
+			}
+		}
+	}
+
+	if (PointerInfo == nullptr)
+	{
+		return false;
+	}
+
+	const FVector2D Location(PointerInfo->ptPixelLocation.x, PointerInfo->ptPixelLocation.y);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), TouchInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	switch (msg)
+	{
+	case WM_POINTERDOWN:
+	{
+		int32 TouchIndex = GetTouchIndexForID(PointerId);
+		if (TouchIndex == INDEX_NONE)
+		{
+			TouchIndex = GetFirstFreeTouchIndex();
+			check(TouchIndex >= 0);
+
+			TouchInfoArray[TouchIndex].TouchID = TOptional<int32>(PointerId);
+			TouchInfoArray[TouchIndex].bHasMoved = false;
+			TouchInfoArray[TouchIndex].PreviousLocation = Location;
+
+			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+			MessageHandler->OnTouchStarted(Window, Location, 1.0f, TouchIndex, 0);
+		}
+		break;
+	}
+	case WM_POINTERUPDATE:
+	{
+		int32 TouchIndex = GetTouchIndexForID(PointerId);
+		if (TouchIndex >= 0)
+		{
+			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+
+			if (bEnableFirstTouchEvent)
+			{
+				// track first move event, for helping with "pop" on the filtered small movements
+				if (!TouchInfoArray[TouchIndex].bHasMoved)
+				{
+					if (TouchInfoArray[TouchIndex].PreviousLocation != Location)
+					{
+						TouchInfoArray[TouchIndex].bHasMoved = true;
+						MessageHandler->OnTouchFirstMove(Location, 1.0f, TouchIndex, 0);
+					}
+				}
+			}
+
+			TouchInfoArray[TouchIndex].PreviousLocation = Location;
+			MessageHandler->OnTouchMoved(Location, 1.0f, TouchIndex, 0);
+		}
+		break;
+	}
+	case WM_POINTERUP:
+	{
+		int32 TouchIndex = GetTouchIndexForID(PointerId);
+		if (TouchIndex >= 0)
+		{
+			TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
+			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+			MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
+		}
+		break;
+	}
+	default:
+		break;
+	}
+
+	return true;
+}
+
+void FWindowsMessageInputDevice::ProcessRawInput(HWND hwnd, WPARAM wParam, LPARAM lParam)
+{
+	uint32 Size = 0;
+	if (::GetRawInputData((HRAWINPUT)lParam, RID_INPUT, nullptr, &Size, sizeof(RAWINPUTHEADER)) != 0)
+	{
+		return;
+	}
+
+	void* const RawData = FMemory_Alloca(Size);
+	if (::GetRawInputData((HRAWINPUT)lParam, RID_INPUT, RawData, &Size, sizeof(RAWINPUTHEADER)) != Size)
+	{
+		return;
+	}
+
+	const RAWINPUT* const Raw = static_cast<RAWINPUT*>(RawData);
+
+	if (Raw->header.dwType == RIM_TYPEMOUSE)
+	{
+		FRawMouseInputResult Result;
+		ProcessRawMouseInput(Raw->data.mouse, Result);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		if (Result.bIsAbsoluteInput)
+		{
+			if (bSimulatingHighPrecisionMouseInputForRDP)
+			{
+				if (Result.bSimulateRelativeMovement)
+				{
+					MessageHandler->OnRawMouseMove(Result.DeltaX, Result.DeltaY);
+				}
+			}
+			else
+			{
+				// Absolute raw input (tablet or virtual desktop): use a mouse move to recover relative motion.
+				MessageHandler->OnMouseMove();
+			}
+		}
+		else
+		{
+			MessageHandler->OnRawMouseMove(Result.DeltaX, Result.DeltaY);
+		}
+	}
+	else if (Raw->header.dwType == RIM_TYPEKEYBOARD)
+	{
+		const RAWKEYBOARD& Keyboard = Raw->data.keyboard;
+
+		// Keyboard buffer overrun / invalid packets carry no usable key.
+		if ((Keyboard.MakeCode == KEYBOARD_OVERRUN_MAKE_CODE) || (Keyboard.VKey == 0xFF))
+		{
+			return;
+		}
+
+		const USHORT Flags = Keyboard.Flags;
+		const USHORT Win32Key = Keyboard.VKey;
+		int32 ActualKey = Win32Key;
+		switch (Win32Key)
+		{
+		case VK_MENU:
+			ActualKey = (Flags & RI_KEY_E0) ? VK_RMENU : VK_LMENU;
+			break;
+		case VK_CONTROL:
+			ActualKey = (Flags & RI_KEY_E0) ? VK_RCONTROL : VK_LCONTROL;
+			break;
+		case VK_SHIFT:
+			ActualKey = (Keyboard.MakeCode == 0x36) ? VK_RSHIFT : VK_LSHIFT;
+			break;
+		default:
+			// No translation needed
+			break;
+		}
+
+		const bool bKeyDown = !(Flags & RI_KEY_BREAK);
+		switch (ActualKey)
+		{
+		case VK_LMENU:    WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftAlt, bKeyDown); break;
+		case VK_RMENU:    WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightAlt, bKeyDown); break;
+		case VK_LCONTROL: WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl, bKeyDown); break;
+		case VK_RCONTROL: WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightControl, bKeyDown); break;
+		case VK_LSHIFT:   WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::LeftShift, bKeyDown); break;
+		case VK_RSHIFT:   WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::RightShift, bKeyDown); break;
+		case VK_CAPITAL:
+			// Toggle-key: raw input has no equivalent of WM_KEYDOWN's post-toggle GetKeyState, so track it ourselves.
+			if (bKeyDown)
+			{
+				WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::CapsLock, !WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::CapsLock));
+			}
+			break;
+		default:
+			break;
+		}
+
+		if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+		{
+			// Raw input reports auto-repeats as fresh key-makes; only the first press emits a key-down. The raw
+			// path never synthesizes OnKeyChar (no WM_CHAR while RIDEV_NOLEGACY is active).
+			const uint32 CharCode = (!bKeyDown || !bRawKeyDown[ActualKey])
+				? ::MapVirtualKeyW(Win32Key, MAPVK_VK_TO_CHAR)
+				: 0;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (bKeyDown)
+			{
+				if (!bRawKeyDown[ActualKey])
+				{
+					MessageHandler->OnKeyDown(ActualKey, CharCode, false);
+
+					// Close the window for Alt+F4 (raw keyboard uses RIDEV_NOLEGACY, so there is no DefWindowProc to do this).
+					if ((ActualKey == VK_F4) &&
+						(WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftAlt) || WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightAlt)) &&
+						!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl) &&
+						!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightControl))
+					{
+						UE_LOG(LogWindowsMessageInput, Log, TEXT("Alt-F4 pressed during raw keyboard input"));
+						::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+					}
+				}
+			}
+			else
+			{
+				MessageHandler->OnKeyUp(ActualKey, CharCode, false);
+			}
+
+			bRawKeyDown[ActualKey] = bKeyDown;
+		}
+		else
+		{
+			checkNoEntry();
+		}
+	}
+}
+
+void FWindowsMessageInputDevice::RefreshModifierKeysForSwallowedRawInput(LPARAM lParam)
+{
+	RAWINPUTHEADER Header;
+	uint32 Size = sizeof(Header);
+	if (::GetRawInputData((HRAWINPUT)lParam, RID_HEADER, &Header, &Size, sizeof(RAWINPUTHEADER)) == sizeof(Header) &&
+		Header.dwType == RIM_TYPEKEYBOARD)
+	{
+		WindowsApplication.UpdateAllModifierKeyStates();
+	}
+}
+
+void FWindowsMessageInputDevice::ProcessRawMouseInput(const RAWMOUSE& Mouse, FRawMouseInputResult& OutResult)
+{
+	OutResult.bIsAbsoluteInput = (Mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == MOUSE_MOVE_ABSOLUTE;
+	if (OutResult.bIsAbsoluteInput)
+	{
+		if (bSimulatingHighPrecisionMouseInputForRDP)
+		{
+			const bool IsVirtualScreen = (Mouse.usFlags & MOUSE_VIRTUAL_DESKTOP) == MOUSE_VIRTUAL_DESKTOP;
+
+			// Get the new cursor position
+			POINT CursorPoint;
+			const int32 Left = IsVirtualScreen ? GetSystemMetrics(SM_XVIRTUALSCREEN) : 0;
+			const int32 Top = IsVirtualScreen ? GetSystemMetrics(SM_YVIRTUALSCREEN) : 0;
+			const int32 Width = GetSystemMetrics(IsVirtualScreen ? SM_CXVIRTUALSCREEN : SM_CXSCREEN);
+			const int32 Height = GetSystemMetrics(IsVirtualScreen ? SM_CYVIRTUALSCREEN : SM_CYSCREEN);
+
+			CursorPoint.x = (LONG)(((LONGLONG)Mouse.lLastX * (LONGLONG)Width) / 65535LL) + Left;
+			CursorPoint.y = (LONG)(((LONGLONG)Mouse.lLastY * (LONGLONG)Height) / 65535LL) + Top;
+
+			const int32 ClipWidth = ClipCursorRect.right - ClipCursorRect.left;
+			const int32 ClipHeight = ClipCursorRect.bottom - ClipCursorRect.top;
+
+			const int32 DeltaWidthMax = (int32)((float)ClipWidth * 0.4f);
+			const int32 DeltaHeightMax = (int32)((float)ClipHeight * 0.4f);
+
+			const POINT CursorPointNoWrap = CursorPoint;
+
+			const bool bCanAcceptPreWrapMsg = NumPreWrapMsgsToRespect > 0;
+			NumPreWrapMsgsToRespect--;
+
+			// Calculate the cursor delta from the last position
+			// We do this prior to any wrapping for continuous input as that would mean an incorrect delta we'd just ignore
+			int32 DeltaX = CursorPoint.x - LastCursorPoint.X;
+			int32 DeltaY = CursorPoint.y - LastCursorPoint.Y;
+
+			// Always skip wrapping if no movement has occurred.
+			bool bAcceptingPreWrapDelta = DeltaX == 0 && DeltaY == 0;
+
+			if (bCanAcceptPreWrapMsg && !bAcceptingPreWrapDelta)
+			{
+				const int32 DeltaXPreWrap = CursorPoint.x - LastCursorPointPreWrap.X;
+				const int32 DeltaYPreWrap = CursorPoint.y - LastCursorPointPreWrap.Y;
+
+				const int32 DeltaLen = (DeltaX * DeltaX) + (DeltaY * DeltaY);
+				const int32 DeltaPreWrapLen = (DeltaXPreWrap * DeltaXPreWrap) + (DeltaYPreWrap * DeltaYPreWrap);
+
+				if (DeltaPreWrapLen < DeltaLen)
+				{
+					bAcceptingPreWrapDelta = true;
+
+					DeltaX = DeltaXPreWrap;
+					DeltaY = DeltaYPreWrap;
+					LastCursorPointPreWrap.X = CursorPoint.x;
+					LastCursorPointPreWrap.Y = CursorPoint.y;
+				}
+			}
+
+			if (!bAcceptingPreWrapDelta)
+			{
+				// Wrap and set cursor position if necessary
+				const int32 WrapLeeway = 50; // We add some leeway on the wrap so that if the user is doing small movements near the border we don't wrap back and forth constantly
+				const int32 TopEdge = ClipCursorRect.top + int32(0.1f * float(ClipHeight));
+				const int32 BottomEdge = ClipCursorRect.top + int32(0.9f * float(ClipHeight));
+				const int32 LeftEdge = ClipCursorRect.left + int32(0.1f * float(ClipWidth));
+				const int32 RightEdge = ClipCursorRect.left + int32(0.9f * float(ClipWidth));
+
+				bool bSet = false;
+				if (CursorPoint.y < TopEdge) { CursorPoint.y = BottomEdge - WrapLeeway;	bSet = true; }
+				else if (CursorPoint.y > BottomEdge) { CursorPoint.y = TopEdge + WrapLeeway; bSet = true; }
+
+				if (CursorPoint.x < LeftEdge) { CursorPoint.x = RightEdge - WrapLeeway;	bSet = true; }
+				else if (CursorPoint.x > RightEdge) { CursorPoint.x = LeftEdge + WrapLeeway; bSet = true; }
+
+				if (bSet)
+				{
+					MessageHandler->SetCursorPos(FVector2D(CursorPoint.x, CursorPoint.y));
+					LastCursorPoint.X = CursorPoint.x;
+					LastCursorPoint.Y = CursorPoint.y;
+
+					NumPreWrapMsgsToRespect = 10;
+					LastCursorPointPreWrap.X = CursorPointNoWrap.x;
+					LastCursorPointPreWrap.Y = CursorPointNoWrap.y;
+				}
+
+				LastCursorPoint.X = CursorPoint.x;
+				LastCursorPoint.Y = CursorPoint.y;
+			}
+
+			// Send a delta assuming it's not zero or beyond our max delta
+			OutResult.bSimulateRelativeMovement = (DeltaX != 0 || DeltaY != 0) && FMath::Abs(DeltaX) < DeltaWidthMax && FMath::Abs(DeltaY) < DeltaHeightMax;
+			OutResult.DeltaX = DeltaX;
+			OutResult.DeltaY = DeltaY;
+		}
+	}
+	else
+	{
+		// Since raw input is coming in as relative it is likely a traditional mouse device
+		OutResult.DeltaX = Mouse.lLastX;
+		OutResult.DeltaY = Mouse.lLastY;
+	}
+}
+
+void FWindowsMessageInputDevice::ProcessWorkerInputs()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(WindowsMessageInput_ProcessWorkerInputs);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	int32 xPosRelative = 0;
+	int32 yPosRelative = 0;
+
+	const auto FlushRelativeMovement =
+		[this, &xPosRelative, &yPosRelative]()
+		{
+			if (xPosRelative || yPosRelative)
+			{
+				MessageHandler->OnRawMouseMove(xPosRelative, yPosRelative);
+				xPosRelative = 0;
+				yPosRelative = 0;
+			}
+		};
+
+	EMouseButtons::Type PrimaryMouseButton = EMouseButtons::Left;
+	EMouseButtons::Type SecondaryMouseButton = EMouseButtons::Right;
+	if (GetSystemMetrics(SM_SWAPBUTTON))
+	{
+		Swap(PrimaryMouseButton, SecondaryMouseButton);
+	}
+
+	for (uint32 InputIndex = 0, InputCount = UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::TakeMouseInputCount(); InputIndex < InputCount; ++InputIndex)
+	{
+		RAWMOUSE Mouse;
+		UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::PopMouseInput(Mouse);
+		FRawMouseInputResult Result;
+		ProcessRawMouseInput(Mouse, Result);
+
+		if (Result.bIsAbsoluteInput)
+		{
+			if (bSimulatingHighPrecisionMouseInputForRDP)
+			{
+				if (Result.bSimulateRelativeMovement)
+				{
+					FlushRelativeMovement();
+
+					MessageHandler->OnRawMouseMove(Result.DeltaX, Result.DeltaY);
+				}
+			}
+			else
+			{
+				FlushRelativeMovement();
+
+				// Since the raw input is coming in as absolute it is likely the user is using a tablet
+				// or perhaps is interacting through a virtual desktop
+				MessageHandler->OnMouseMove();
+			}
+		}
+		else
+		{
+			xPosRelative += Result.DeltaX;
+			yPosRelative += Result.DeltaY;
+		}
+
+		const USHORT ButtonFlags = Mouse.usButtonFlags;
+		if (ButtonFlags)
+		{
+			FlushRelativeMovement();
+
+			TSharedPtr<FWindowsWindow> Window;
+
+			POINT ButtonCursorPoint;
+			if (::GetCursorPos(&ButtonCursorPoint))
+			{
+				const HWND hWnd = ::WindowFromPoint(ButtonCursorPoint);
+				if (hWnd)
+				{
+					Window = WindowsApplication.FindWindowByHWND(hWnd);
+				}
+			}
+			else
+			{
+				UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not GetCursorPos for raw input. Error code: %u"), GetLastError());
+				ButtonCursorPoint.x = 0;
+				ButtonCursorPoint.y = 0;
+			}
+
+			const FVector2D ButtonCursorPos = FVector2D(ButtonCursorPoint.x, ButtonCursorPoint.y);
+			const double CurrentTime = FPlatformTime::Seconds();
+
+			ProcessMouseButton(CurrentTime, Window, ButtonFlags, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, PrimaryMouseButton, ButtonCursorPos);
+			ProcessMouseButton(CurrentTime, Window, ButtonFlags, RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, SecondaryMouseButton, ButtonCursorPos);
+			ProcessMouseButton(CurrentTime, Window, ButtonFlags, RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP, EMouseButtons::Middle, ButtonCursorPos);
+			ProcessMouseButton(CurrentTime, Window, ButtonFlags, RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_4_UP, EMouseButtons::Thumb01, ButtonCursorPos);
+			ProcessMouseButton(CurrentTime, Window, ButtonFlags, RI_MOUSE_BUTTON_5_DOWN, RI_MOUSE_BUTTON_5_UP, EMouseButtons::Thumb02, ButtonCursorPos);
+
+			if (ButtonFlags & RI_MOUSE_WHEEL)
+			{
+				SHORT SignedDistance;
+				memcpy(&SignedDistance, &Mouse.usButtonData, sizeof(SignedDistance));
+				MessageHandler->OnMouseWheel(static_cast<float>(SignedDistance) / WHEEL_DELTA, ButtonCursorPos);
+			}
+		}
+	}
+
+	FlushRelativeMovement();
+}
+
+void FWindowsMessageInputDevice::ProcessMouseButton(double CurrentTime, const TSharedPtr<FGenericWindow>& Window, USHORT ButtonFlags, USHORT DownFlag, USHORT UpFlag, EMouseButtons::Type MouseButton, FVector2D CursorPos)
+{
+	if (ButtonFlags & DownFlag)
+	{
+		constexpr float MouseDoubleClickDelay = 0.5f;
+
+		const bool bHasDoubleClick = (CurrentTime <= RepeatTime[MouseButton]);
+		if (bHasDoubleClick)
+		{
+			MessageHandler->OnMouseDoubleClick(Window, MouseButton, CursorPos);
+		}
+		else
+		{
+			MessageHandler->OnMouseDown(Window, MouseButton, CursorPos);
+		}
+
+		RepeatTime[MouseButton] = CurrentTime + MouseDoubleClickDelay;
+	}
+	else if (ButtonFlags & UpFlag)
+	{
+		MessageHandler->OnMouseUp(MouseButton);
+	}
+}
+
+void FWindowsMessageInputDevice::CheckForShiftUpEvents(int32 KeyCode)
+{
+	check(KeyCode == VK_LSHIFT || KeyCode == VK_RSHIFT);
+
+	// Since VK_SHIFT doesn't get an up message if the other shift key is held we need to poll for it
+	const FWindowsApplication::EModifierKey::Type ModifierKeyIndex = KeyCode == VK_LSHIFT ? FWindowsApplication::EModifierKey::LeftShift : FWindowsApplication::EModifierKey::RightShift;
+	if (WindowsApplication.GetModifierKeyState(ModifierKeyIndex) && ((::GetKeyState(KeyCode) & 0x8000) == 0))
+	{
+		WindowsApplication.SetModifierKeyState(ModifierKeyIndex, false);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		MessageHandler->OnKeyUp(KeyCode, 0, false);
+	}
+}
+
+int32 FWindowsMessageInputDevice::GetTouchIndexForID(int32 TouchID)
+{
+	for (int32 Index = 0; Index < TouchInfoArray.Num(); ++Index)
+	{
+		if (TouchInfoArray[Index].TouchID.IsSet() && TouchInfoArray[Index].TouchID.GetValue() == TouchID)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+int32 FWindowsMessageInputDevice::GetFirstFreeTouchIndex()
+{
+	for (int32 Index = 0; Index < TouchInfoArray.Num(); ++Index)
+	{
+		if (!TouchInfoArray[Index].TouchID.IsSet())
+		{
+			return Index;
+		}
+	}
+
+	return TouchInfoArray.Add(FTouchInfo());
+}
+
+void FWindowsMessageInputDevice::HandleSetHighPrecisionMouseMode(bool bEnable, const TSharedPtr<FGenericWindow>& InWindow)
+{
+	// FWindowsApplication has already cached bUsingHighPrecisionMouseInput; here we own the actual raw-input
+	// registration, the RDP cursor-wrap simulation state, and the worker thread.
+	if (ShouldSimulateRawInput())
+	{
+		if (bEnable)
+		{
+			bSimulatingHighPrecisionMouseInputForRDP = true;
+
+			POINT CursorPos;
+			::GetCursorPos(&CursorPos);
+
+			::GetClipCursor(&ClipCursorRect);
+
+			LastCursorPoint = FIntPoint(CursorPos.x, CursorPos.y);
+
+			LastCursorPointPreWrap = FIntPoint::ZeroValue;
+			NumPreWrapMsgsToRespect = 0;
+		}
+		else
+		{
+			bSimulatingHighPrecisionMouseInputForRDP = false;
+		}
+	}
+
+	HighPrecisionMouseInputWindowHandle = (bEnable && InWindow.IsValid()) ? (HWND)InWindow->GetOSWindowHandle() : nullptr;
+
+	// NOTE: Currently has to be created every time due to conflicts with DirectInput used by the wx unrealed
+	if (!bEnable || (bCachedUseWorkerThreadForRawInput != UE::WindowsMessageInput::RawInputThread::ShouldUseWorkerThread()))
+	{
+		UnregisterHighPrecisionMouseMode();
+	}
+	if (bEnable)
+	{
+		RegisterHighPrecisionMouseMode();
+	}
+}
+
+void FWindowsMessageInputDevice::SendPlatformInputEvents()
+{
+	// PLATFORM-channel raw-input upkeep. The pump (FGenericPlatformInputPump::PollAllDevices) scopes this
+	// call to the Platform channel, so with the input thread on, the raw mouse events emitted here route to
+	// the platform consumer and reach Slate from ProcessPlatformInputEvents (FSlateApplication::TickPlatform).
+	// Gamepad suppression (-NoGamepad, VR focus loss) gates only the Game-channel poll, so this still runs.
+	// Refresh the worker-thread-vs-game-thread raw input registration if the CVar changed, then drain
+	// whatever raw mouse input the worker thread has accumulated.
+	if (WindowsApplication.IsUsingHighPrecisionMouseMode() &&
+		(bCachedUseWorkerThreadForRawInput != UE::WindowsMessageInput::RawInputThread::ShouldUseWorkerThread()))
+	{
+		UnregisterHighPrecisionMouseMode();
+		RegisterHighPrecisionMouseMode();
+	}
+
+	ProcessWorkerInputs();
+}
+
+void FWindowsMessageInputDevice::HandlePostPumpMessages()
+{
+	// Poll for a missed shift key-up. VK_SHIFT does not generate a WM_KEYUP if the other shift key is still
+	// held. Polled here (every message pump, including inside Slate modal loops) rather than from
+	// SendPlatformInputEvents: the device poll does not run while a modal window is open, and a stuck shift
+	// key must clear even there.
+	if (!bRawInputKeyboardActive)
+	{
+		CheckForShiftUpEvents(VK_LSHIFT);
+		CheckForShiftUpEvents(VK_RSHIFT);
+	}
+}
+
+void FWindowsMessageInputDevice::RegisterHighPrecisionMouseMode()
+{
+	const bool bUseWorkerThreadForRawInputLocal = UE::WindowsMessageInput::RawInputThread::ShouldUseWorkerThread();
+	if (bUseWorkerThreadForRawInputLocal)
+	{
+		UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::Register();
+	}
+	else
+	{
+		RAWINPUTDEVICE RawInputDevice;
+		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+		RawInputDevice.usUsage = 0x02; // HID_USAGE_GENERIC_MOUSE
+		RawInputDevice.dwFlags = 0;
+		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
+		const BOOL bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+		UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Registering game thread for raw input: %d"), bRegistered);
+	}
+
+	if (bUseRawInputKeyboardDuringHighPrecisionMouse)
+	{
+		RAWINPUTDEVICE RawInputDevice;
+		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+		RawInputDevice.usUsage = 0x06; // HID_USAGE_GENERIC_KEYBOARD
+		RawInputDevice.dwFlags = RIDEV_NOLEGACY;
+		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
+		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+	}
+
+	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
+	bRawInputKeyboardActive = bUseRawInputKeyboardDuringHighPrecisionMouse;
+}
+
+void FWindowsMessageInputDevice::UnregisterHighPrecisionMouseMode()
+{
+	if (bRawInputKeyboardActive)
+	{
+		RAWINPUTDEVICE RawInputDevice;
+		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+		RawInputDevice.usUsage = 0x06; // HID_USAGE_GENERIC_KEYBOARD
+		RawInputDevice.dwFlags = RIDEV_REMOVE;
+		RawInputDevice.hwndTarget = nullptr;
+		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+		bRawInputKeyboardActive = false;
+	}
+
+	if (bCachedUseWorkerThreadForRawInput)
+	{
+		UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::Unregister();
+
+		// Flush inputs from worker thread
+		ProcessWorkerInputs();
+	}
+	else
+	{
+		RAWINPUTDEVICE RawInputDevice;
+		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+		RawInputDevice.usUsage = 0x02; // HID_USAGE_GENERIC_MOUSE
+		RawInputDevice.dwFlags = RIDEV_REMOVE;
+		RawInputDevice.hwndTarget = nullptr;
+		const BOOL bUnregistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+		UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Unregistering game thread for raw input: %d"), bUnregistered);
+
+		// Flush inputs on window thread (and other Windows messages)
+		MSG Message;
+		while (PeekMessage(&Message, nullptr, 0, 0, PM_REMOVE))
+		{
+			TranslateMessage(&Message);
+			DispatchMessage(&Message);
+		}
+	}
+}
+
+#include "Windows/HideWindowsPlatformTypes.h"

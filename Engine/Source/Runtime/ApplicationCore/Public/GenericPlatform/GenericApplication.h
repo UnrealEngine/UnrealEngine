@@ -550,6 +550,14 @@ public:
 
 	virtual bool IsGamepadAttached() const { return false; }
 
+	/**
+	 * Whether gamepad input may be produced right now (e.g. false under -NoGamepad or VR focus loss).
+	 * Checked by FGenericPlatformInputPump::PollAllDevices around the Game-channel poll
+	 * (SendControllerEvents) on every polling thread — the Platform-channel poll (keyboard/mouse
+	 * upkeep) is deliberately not gated by it.
+	 */
+	virtual bool IsGamepadInputAllowed() const { return true; }
+
 	virtual void RegisterConsoleCommandListener(const FOnConsoleCommandListener& InListener) {}
 
 	virtual void AddPendingConsoleCommand(const FString& InCommand) {}

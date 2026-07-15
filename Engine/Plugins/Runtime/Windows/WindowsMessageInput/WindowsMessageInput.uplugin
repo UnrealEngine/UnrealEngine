@@ -1,0 +1,39 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Windows Message Input",
+	"Version": 1,
+	"VersionName": "1.0",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"Description": "Processes keyboard, mouse, and touch input from native Windows messages and reports it through the engine input system. Enabled by default; disable it to let another source (such as GameInput) drive keyboard/mouse input without duplicate reports.",
+	"Category": "Input Devices",
+	"EnabledByDefault": true,
+	"IsBetaVersion": false,
+	"CanContainContent": false,
+	"HasExplicitPlatforms": true,
+	"SupportedTargetPlatforms":
+	[
+		"Win64"
+	],
+	"SupportedPrograms":
+	[
+		"LiveLinkHub"
+	],
+	"Modules":
+	[
+		{
+			"Name": "WindowsMessageInput",
+			"Type": "RuntimeNoCommandlet",
+			"LoadingPhase": "PostConfigInit",
+			"HasExplicitPlatforms": true,
+			"PlatformAllowList":
+			[
+				"Win64"
+			],
+			"ProgramAllowList":
+			[
+				"LiveLinkHub"
+			]
+		}
+	]
+}

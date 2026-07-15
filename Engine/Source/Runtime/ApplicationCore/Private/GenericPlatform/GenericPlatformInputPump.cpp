@@ -96,17 +96,18 @@ void FGenericPlatformInputPump::PollAllDevices()
 		FScopeLock Lock(&ApplicationLock);
 		App = WeakApplication.Pin();
 	}
-	
+
 	if (!App.IsValid())
 	{
 		return;
 	}
-	
+
 	const bool   bGameThread          = IsInGameThread();
 	const bool   bInputThreadRunning  = FInputThread::IsRunning();
+	const bool   bAllowGameChannelEvents = App->IsGamepadInputAllowed();
 	const uint64 NowCycles            = FPlatformTime::Cycles64();
 
-	App->ForEachInputDevice([this, bGameThread, bInputThreadRunning, NowCycles](const TSharedPtr<IInputDevice>& Device)
+	App->ForEachInputDevice([this, bGameThread, bInputThreadRunning, NowCycles, bAllowGameChannelEvents](const TSharedPtr<IInputDevice>& Device)
 	{
 		const EInputDeviceThreadAffinity Affinity = Device->GetThreadAffinity();
 
@@ -138,8 +139,9 @@ void FGenericPlatformInputPump::PollAllDevices()
 		// disabled, it will be the slate app message handler by default and the scope is inert.
 		//
 		// Tick() and SendPlatformInputEvents() run on the PLATFORM channel: their events must reach Slate
-		// regardless of modal-window / focus / debug state (like keyboard/mouse). SendControllerEvents() runs
-		// on the GAME channel: gamepad input gated behind the PollGameDeviceState guard.
+		// regardless of modal-window / focus / debug / gamepad-suppression state (like keyboard/mouse).
+		// SendControllerEvents() runs on the GAME channel: gamepad input gated behind the
+		// PollGameDeviceState guard and IsGamepadInputAllowed (-NoGamepad, VR focus loss).
 		{
 			FScopedInputChannel ChannelScope(EInputEventChannel::Platform);
 			{
@@ -151,6 +153,7 @@ void FGenericPlatformInputPump::PollAllDevices()
 				Device->SendPlatformInputEvents();
 			}
 		}
+		if (bAllowGameChannelEvents)
 		{
 			FScopedInputChannel ChannelScope(EInputEventChannel::Game);
 			TRACE_CPUPROFILER_EVENT_SCOPE(IInputDevice::SendControllerEvents);
