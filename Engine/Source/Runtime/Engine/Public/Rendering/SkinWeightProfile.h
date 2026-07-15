@@ -112,9 +112,8 @@ struct FRuntimeSkinWeightProfileData
 	/** Map between Vertex Indices and the influence offset into BoneIDs/BoneWeights (DEPRECATED and entries of OverridesInfo) */
 	TMap<uint32, uint32> VertexIndexToInfluenceOffset;
 
-	uint8 NumWeightsPerVertex;
-	bool b16BitBoneIndices;
-	
+	uint8 NumWeightsPerVertex = 0;
+
 	friend FArchive& operator<<(FArchive& Ar, FRuntimeSkinWeightProfileData& OverrideData);
 };
 

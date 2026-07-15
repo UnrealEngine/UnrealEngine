@@ -1241,16 +1241,25 @@ void FRuntimeSkinWeightProfileData::ApplyOverrides(FSkinWeightVertexBuffer* Over
 	if (OverrideBuffer)
 	{
 		uint8* TargetSkinWeightData = OverrideBuffer->GetDataVertexBuffer()->GetWeightData();
-		
+
 		const uint8 VertexStride = OverrideBuffer->GetConstantInfluencesVertexStride();
-		const uint8 WeightDataOffset = OverrideBuffer->GetBoneIndexByteSize() * OverrideBuffer->GetMaxBoneInfluences();
+		const uint32 BoneIndexByteSize = OverrideBuffer->GetBoneIndexByteSize();
+		const uint32 BoneWeightByteSize = OverrideBuffer->GetBoneWeightByteSize();
+		const uint8 WeightDataOffset = BoneIndexByteSize * OverrideBuffer->GetMaxBoneInfluences();
+
+		if (!ensureMsgf(BoneWeights.IsEmpty() || BoneIDs.Num() * BoneWeightByteSize == BoneWeights.Num() * BoneIndexByteSize,
+			TEXT("Stale skin weight profile: BoneIDs packed at a different bone-index width than the runtime buffer (%u bytes). Skipping override."),
+			BoneIndexByteSize))
+		{
+			return;
+		}
 
 		// Apply overrides
 		for (auto VertexIndexOverridePair : VertexIndexToInfluenceOffset)
 		{
 			const uint32 VertexIndex = VertexIndexOverridePair.Key;
 			const uint32 InfluenceOffset = VertexIndexOverridePair.Value;
-			
+
 			uint8* BoneData = TargetSkinWeightData + (VertexIndex * VertexStride);
 			uint8* WeightData = BoneData + WeightDataOffset;
 
@@ -1260,11 +1269,8 @@ void FRuntimeSkinWeightProfileData::ApplyOverrides(FSkinWeightVertexBuffer* Over
 			OverrideBuffer->GetVertexInfluenceOffsetCount(VertexIndex, VertexOffset, VertexInfluenceCount);
 			check(NumWeightsPerVertex <= VertexInfluenceCount);
 			check((void*)(((uint8*)TargetSkinWeightData) + VertexOffset) == (void*)BoneData);
-			check(b16BitBoneIndices == OverrideBuffer->Use16BitBoneIndex());
 #endif
 			// BoneIDs either contains FBoneIndexType entries spanning (2) uint8 values, or single uint8 bone indices (1)
-			const uint32 BoneIndexByteSize = OverrideBuffer->GetBoneIndexByteSize();
-			const uint32 BoneWeightByteSize = OverrideBuffer->GetBoneWeightByteSize();
 			FMemory::Memcpy(BoneData, &BoneIDs[InfluenceOffset * NumWeightsPerVertex * BoneIndexByteSize], BoneIndexByteSize * NumWeightsPerVertex);
 			FMemory::Memcpy(WeightData, &BoneWeights[InfluenceOffset * NumWeightsPerVertex * BoneWeightByteSize], BoneWeightByteSize * NumWeightsPerVertex);
 		}
@@ -1281,7 +1287,16 @@ void FRuntimeSkinWeightProfileData::ApplyDefaultOverride(FSkinWeightVertexBuffer
 			uint8* TargetSkinWeightData = (uint8*)Buffer->GetDataVertexBuffer()->GetWeightData();
 
 			const uint8 VertexStride = Buffer->GetConstantInfluencesVertexStride();
-			const uint8 WeightDataOffset = Buffer->GetBoneIndexByteSize() * Buffer->GetMaxBoneInfluences();
+			const uint32 BoneIndexByteSize = Buffer->GetBoneIndexByteSize();
+			const uint32 BoneWeightByteSize = Buffer->GetBoneWeightByteSize();
+			const uint8 WeightDataOffset = BoneIndexByteSize * Buffer->GetMaxBoneInfluences();
+
+			if (!ensureMsgf(BoneWeights.IsEmpty() || BoneIDs.Num() * BoneWeightByteSize == BoneWeights.Num() * BoneIndexByteSize,
+				TEXT("Stale skin weight profile: BoneIDs packed at a different bone-index width than the runtime buffer (%u bytes). Skipping override."),
+				BoneIndexByteSize))
+			{
+				return;
+			}
 
 			for (auto VertexIndexOverridePair : VertexIndexToInfluenceOffset)
 			{
@@ -1297,10 +1312,9 @@ void FRuntimeSkinWeightProfileData::ApplyDefaultOverride(FSkinWeightVertexBuffer
 				Buffer->GetVertexInfluenceOffsetCount(VertexIndex, VertexOffset, VertexInfluenceCount);
 				check(NumWeightsPerVertex <= VertexInfluenceCount);
 				check((void*)(((uint8*)TargetSkinWeightData) + VertexOffset) == (void*)BoneData);
-				check(b16BitBoneIndices == Buffer->Use16BitBoneIndex());
 #endif
 				// BoneIDs either contains FBoneIndexType entries spanning (2) uint8 values, or single uint8 bone indices (1)
-				FMemory::Memcpy((void*)BoneData, &BoneIDs[InfluenceOffset * NumWeightsPerVertex * Buffer->GetBoneIndexByteSize()], Buffer->GetBoneIndexByteSize() * NumWeightsPerVertex);
+				FMemory::Memcpy((void*)BoneData, &BoneIDs[InfluenceOffset * NumWeightsPerVertex * BoneIndexByteSize], BoneIndexByteSize * NumWeightsPerVertex);
 				FMemory::Memcpy((void*)WeightData, &BoneWeights[InfluenceOffset * NumWeightsPerVertex], sizeof(uint8) * NumWeightsPerVertex);
 			}
 		}

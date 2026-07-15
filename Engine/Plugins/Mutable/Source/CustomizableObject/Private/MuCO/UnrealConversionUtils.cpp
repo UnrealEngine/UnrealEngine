@@ -692,7 +692,6 @@ namespace UnrealConversionUtils
 			// Basic Buffer override settings
 			FRuntimeSkinWeightProfileData& Override = LODResource.SkinWeightProfilesData.AddOverrideData(Profile.Name);
 			Override.NumWeightsPerVertex = NumInfluences;
-			Override.b16BitBoneIndices = b16BitBoneIndices;
 
 			// BoneIndices channel info
 			const uint8 SourceBoneIndexByteSize = Profile.bUse16BitBoneIndex ? 2 : 1;

@@ -5365,8 +5365,7 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 		const int32 NumInfluences = TargetLODModel.GetMaxBoneInfluences();
 		InOutSkinWeightOverrideData.NumWeightsPerVertex = NumInfluences;
 
-		const bool b16BitBoneIndices = (UnifiedBoneIndices && UnifiedBoneIndices->GetNumUnifiedBones() > 256) || TargetLODModel.DoSectionsUse16BitBoneIndex();
-		InOutSkinWeightOverrideData.b16BitBoneIndices = b16BitBoneIndices;
+		const bool b16BitBoneIndices = UnifiedBoneIndices ? (UnifiedBoneIndices->GetNumUnifiedBones() > 256) : TargetLODModel.DoSectionsUse16BitBoneIndex();
 
 		TMap<FHashableSkinWeight, int32, FDefaultSetAllocator, FHashableSkinWeightKeyFuncs> UniqueWeights;
 		int32 OverrideCount = 0;

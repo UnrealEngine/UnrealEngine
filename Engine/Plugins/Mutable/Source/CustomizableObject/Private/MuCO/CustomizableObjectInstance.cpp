@@ -5173,7 +5173,7 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 						ImportedProfileData.SkinWeights.SetNumZeroed(NumLODVertices);
 
 						const uint32 NumWeightsPerVertex = RuntimeProfileData->NumWeightsPerVertex;
-						const bool b16BitBoneIndices = RuntimeProfileData->b16BitBoneIndices;
+						const bool b16BitBoneIndices = BaseSkinWeightBuffer.Use16BitBoneIndex();
 						const uint32 BoneIndexByteSize = b16BitBoneIndices ? sizeof(FBoneIndex16) : sizeof(FBoneIndex8);
 						const uint32 BoneWeightByteSize = bUseHighPrecisionWeights ? sizeof(uint16) : sizeof(uint8);
 
