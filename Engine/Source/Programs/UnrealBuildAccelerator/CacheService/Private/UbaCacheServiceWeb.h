@@ -35,7 +35,7 @@ h2 { font-size: 13px; font-weight: 600; color: var(--ink2); margin: 24px 0 8px; 
 #errbanner { background: rgba(208,59,59,0.15); color: var(--critical); border: 1px solid var(--critical); }
 #mntbanner { background: rgba(250,178,25,0.12); color: var(--warning); border: 1px solid var(--warning); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
-.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; min-height: 120px; }
 .tile .label { color: var(--muted); font-size: 12px; }
 .tile .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
 .tile .sub { color: var(--ink2); font-size: 12px; margin-top: 2px; }
@@ -166,9 +166,9 @@ function fmtCount(n) {
 function fmtDur(ms) {
   const s = Math.floor(ms / 1000);
   if (s < 60) return s + 's';
-  if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
-  if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
-  return Math.floor(s / 86400) + 'd ' + Math.floor((s % 86400) / 3600) + 'h';
+  if (s < 3600) { const sec = s % 60; return Math.floor(s / 60) + 'm' + (sec ? ' ' + sec + 's' : ''); }
+  if (s < 86400) { const m = Math.floor((s % 3600) / 60); return Math.floor(s / 3600) + 'h' + (m ? ' ' + m + 'm' : ''); }
+  const h = Math.floor((s % 86400) / 3600); return Math.floor(s / 86400) + 'd' + (h ? ' ' + h + 'h' : '');
 }
 
 const MAX_SAMPLES = 120;
