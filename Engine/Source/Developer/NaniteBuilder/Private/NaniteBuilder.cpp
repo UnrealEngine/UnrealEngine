@@ -126,7 +126,8 @@ public:
 	virtual bool BuildMaterialIndices(
 		const FMeshDataSectionArray& SectionArray,
 		const uint32 TriangleCount,
-		TArray<int32>& OutMaterialIndices) override;
+		TArray<int32>& OutMaterialIndices,
+		const FString& DebugName = FString()) override;
 };
 
 const FString& FBuilderModule::GetVersionString() const
@@ -613,7 +614,7 @@ static bool BuildIntermediateResources(
 	const bool bIsAssembly = InputAssemblyData != nullptr && InputAssemblyData->IsValid();
 	if (InputMeshData.TriangleIndices.Num() == 0 && InputMeshData.CurveIndices.Num()==0 && !bIsAssembly)
 	{
-		UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh. Input has 0 triangles 0 curves.");
+		UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh '%ls'. Input has 0 triangles 0 curves.", *InputMeshData.DebugName);
 		return false;
 	}
 
@@ -629,9 +630,9 @@ static bool BuildIntermediateResources(
 		if (MaxMaterialIndex >= MaxSectionArraySize)
 		{
 			UE_LOGF(LogStaticMesh, Warning,
-				"Failed to build Nanite mesh: a primitive references material index %d, but a Nanite cluster supports "
+				"Failed to build Nanite mesh '%ls': a primitive references material index %d, but a Nanite cluster supports "
 				"at most %d materials. The mesh will render without Nanite. Reduce the number of materials to enable Nanite.",
-				MaxMaterialIndex, MaxSectionArraySize);
+				*InputMeshData.DebugName, MaxMaterialIndex, MaxSectionArraySize);
 			return false;
 		}
 	}
@@ -1049,7 +1050,7 @@ bool FBuilderModule::BuildInternal(
 		const bool bSuccess = Encode(*Resources, Intermediate.ClusterDAG, Settings, NumMeshes, &TotalGPUSize);
 		if (!bSuccess)
 		{
-			UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh. An internal limitation was exceeded while encoding.");
+			UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh '%ls'. An internal limitation was exceeded while encoding.", *InputMeshData.DebugName);
 			return false;
 		}
 	}
@@ -1087,14 +1088,14 @@ bool FBuilderModule::BuildInternal(
 	return true;
 }
 
-bool FBuilderModule::BuildMaterialIndices(const FMeshDataSectionArray& SectionArray, const uint32 TriangleCount, TArray<int32>& OutMaterialIndices)
+bool FBuilderModule::BuildMaterialIndices(const FMeshDataSectionArray& SectionArray, const uint32 TriangleCount, TArray<int32>& OutMaterialIndices, const FString& DebugName)
 {
 	if (SectionArray.IsEmpty() || SectionArray.Num() > MaxSectionArraySize)
 	{
 		UE_LOGF(LogStaticMesh, Warning,
-			"Unable to build Nanite data: the mesh has %d sections, but Nanite supports at most %d. "
+			"Unable to build Nanite data for mesh '%ls': the mesh has %d sections, but Nanite supports at most %d. "
 			"The mesh will render without Nanite. Reduce the number of material sections to enable Nanite.",
-			SectionArray.Num(), MaxSectionArraySize);
+			*DebugName, SectionArray.Num(), MaxSectionArraySize);
 		return false;
 	}
 
@@ -1105,10 +1106,10 @@ bool FBuilderModule::BuildMaterialIndices(const FMeshDataSectionArray& SectionAr
 		if (Section.MaterialIndex >= MaxSectionArraySize)
 		{
 			UE_LOGF(LogStaticMesh, Warning,
-				"Unable to build Nanite data: a mesh section references material index %d, but Nanite supports at most "
+				"Unable to build Nanite data for mesh '%ls': a mesh section references material index %d, but Nanite supports at most "
 				"%d materials per mesh. The mesh will render without Nanite. Reduce the number of materials (or remap "
 				"sections to material indices below %d) to enable Nanite.",
-				Section.MaterialIndex, MaxSectionArraySize, MaxSectionArraySize);
+				*DebugName, Section.MaterialIndex, MaxSectionArraySize, MaxSectionArraySize);
 			return false;
 		}
 	}

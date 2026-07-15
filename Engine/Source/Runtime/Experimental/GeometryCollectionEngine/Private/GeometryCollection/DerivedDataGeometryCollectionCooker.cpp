@@ -109,7 +109,8 @@ bool FDerivedDataGeometryCollectionRenderDataCooker::Build(TArray<uint8>& OutDat
 			.bEnableNaniteFallback = GeometryCollection.bEnableNaniteFallback,
 			.bUseFullPrecisionUVs = GeometryCollection.bUseFullPrecisionUVs, 
 			.bConvertVertexColorsToSRGB = GeometryCollection.bConvertVertexColorsToSRGB,
-			.NaniteMinimumResidencyInKB = GeometryCollection.NaniteMinimumResidencyInKB
+			.NaniteMinimumResidencyInKB = GeometryCollection.NaniteMinimumResidencyInKB,
+			.DebugName = GeometryCollection.GetPathName()
 		};
 
 		TUniquePtr<FGeometryCollectionRenderData> RenderData = FGeometryCollectionRenderData::Create(*Collection, CreateDesc);

@@ -130,6 +130,9 @@ public:
 		bool bUseFullPrecisionUVs = false;
 		bool bConvertVertexColorsToSRGB = false;
 		uint32 NaniteMinimumResidencyInKB = 0;
+
+		// Asset path of the owning geometry collection, used only to identify it in build log messages.
+		FString DebugName;
 	};
 
 	static TUniquePtr<FGeometryCollectionRenderData> Create(FGeometryCollection& InCollection, FCreateDesc const& InDesc);

@@ -310,7 +310,10 @@ static bool InitNaniteBuildInput(
 	Nanite::IBuilderModule::FInputMeshData& OutData,
 	FBoxSphereBounds& OutVertexBounds)
 {
-	FMeshDescription MeshDescription; 
+	// Capture the asset path so the Nanite builder can identify this mesh in any build warnings it emits.
+	OutData.DebugName = Context.StaticMesh->GetPathName();
+
+	FMeshDescription MeshDescription;
 	if (!Context.SourceModel->CloneMeshDescription(MeshDescription))
 	{
 		UE_LOGF(LogStaticMeshBuilder, Error,
@@ -405,9 +408,10 @@ static bool InitNaniteBuildInput(
 	const uint32 TriangleCount = OutData.TriangleIndices.Num() / 3;
 	OutData.TriangleCounts.Add(TriangleCount);
 
-	if (!Context.Builder->BuildMaterialIndices(OutData.Sections, TriangleCount, OutData.MaterialIndices))
+	if (!Context.Builder->BuildMaterialIndices(OutData.Sections, TriangleCount, OutData.MaterialIndices, OutData.DebugName))
 	{
-		UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteBuildStaticMeshError", "Failed to build Nanite from static mesh. See previous line(s) for details.");
+		UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteBuildStaticMeshError", "Failed to build Nanite from static mesh '{MeshName}'. See previous line(s) for details.", 
+			("MeshName", OutData.DebugName));
 		return false;
 	}
 

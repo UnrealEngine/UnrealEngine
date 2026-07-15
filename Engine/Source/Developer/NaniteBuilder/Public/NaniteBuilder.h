@@ -89,6 +89,10 @@ public:
 
 	struct FInputMeshData
 	{
+		// Asset path of the source mesh, used only to identify the mesh in build log messages.
+		// Not part of the build inputs and not hashed into any DDC key.
+		FString DebugName;
+
 		FMeshBuildVertexData Vertices;
 		TArray<uint32> TriangleIndices;
 		TArray<uint32> TriangleCounts;
@@ -207,7 +211,8 @@ public:
 	virtual bool BuildMaterialIndices(
 		const FMeshDataSectionArray& SectionArray,
 		const uint32 TriangleCount,
-		TArray<int32>& OutMaterialIndices)
+		TArray<int32>& OutMaterialIndices,
+		const FString& DebugName = FString())
 	{
 		return false;
 	}

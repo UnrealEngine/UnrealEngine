@@ -1526,7 +1526,8 @@ void UGeometryCollection::RebuildRenderData()
 			.bEnableNaniteFallback = bEnableNaniteFallback,
 			.bUseFullPrecisionUVs = bUseFullPrecisionUVs,
 			.bConvertVertexColorsToSRGB = bConvertVertexColorsToSRGB,
-			.NaniteMinimumResidencyInKB = NaniteMinimumResidencyInKB
+			.NaniteMinimumResidencyInKB = NaniteMinimumResidencyInKB,
+			.DebugName = GetPathName()
 		};
 
 		RenderData = FGeometryCollectionRenderData::Create(*GetGeometryCollection(), CreateDesc);

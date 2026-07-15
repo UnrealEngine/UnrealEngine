@@ -701,6 +701,9 @@ private:
 
 		const FSkeletalMeshLODModel& LODModel = GetLODModel();
 
+		// Capture the asset path so the Nanite builder can identify this mesh in any build warnings it emits.
+		InputMeshData.DebugName = SkeletalMesh->GetPathName();
+
 		// Build new vertex buffers
 		InputMeshData.NumTexCoords = LODModel.NumTexCoords;
 
