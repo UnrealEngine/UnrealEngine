@@ -26,7 +26,7 @@ public:
 	virtual IPlatformWriteMonitorProvider* GetProvider() const = 0;
 
 	// Returns the most recent write data
-	virtual const FPlatformWriteInfo& GetLatestWriteInfo() const = 0;
+	virtual FPlatformWriteInfo GetLatestWriteInfo() const = 0;
 
 
 	// ...write throttling support...

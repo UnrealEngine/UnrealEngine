@@ -8,6 +8,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeRWLock.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -107,9 +108,10 @@ public:
 		return nullptr;
 	}
 
-	virtual const FPlatformWriteInfo& GetLatestWriteInfo() const override
+	virtual FPlatformWriteInfo GetLatestWriteInfo() const override
 	{
-		return CachedStats;
+		FRWScopeLock Lock(CachedInfoLock, SLT_ReadOnly);
+		return CachedInfo;
 	}
 
 	virtual FSubscriberHandle RegisterWriteSubscriber(const TCHAR* Name, const FSubscriberConfig& Config) override;
@@ -123,14 +125,18 @@ private:
 	{
 		if (IPlatformWriteMonitorProvider* Provider = GetProvider())
 		{
-			CachedStats = Provider->GetLatestWriteInfo();
+			const FPlatformWriteInfo Info = Provider->GetLatestWriteInfo();
+			{
+				FRWScopeLock Lock(CachedInfoLock, SLT_Write);
+				CachedInfo = Info;
+			}
 
 			if (GPlatformWriteMonitorCollectStats)
 			{
-				if (CachedStats.ByteLimit > 0)
+				if (Info.ByteLimit > 0)
 				{
-					const uint32 BudgetRemainingMiB = (uint32)(CachedStats.BytesRemaining / (1024 * 1024));
-					const uint32 BytesWrittenMiB    = (uint32)(FMath::Max<int64>(0, (int64)CachedStats.ByteLimit - (int64)CachedStats.BytesRemaining) / (1024 * 1024));
+					const uint32 BudgetRemainingMiB = (uint32)(Info.BytesRemaining / (1024 * 1024));
+					const uint32 BytesWrittenMiB    = (uint32)(FMath::Max<int64>(0, (int64)Info.ByteLimit - (int64)Info.BytesRemaining) / (1024 * 1024));
 
 					SET_DWORD_STAT(STAT_DiskWriteBytesWrittenMiB,    BytesWrittenMiB);
 					SET_DWORD_STAT(STAT_DiskWriteBudgetRemainingMiB, BudgetRemainingMiB);
@@ -139,15 +145,15 @@ private:
 					CSV_CUSTOM_STAT_DEFINED(BudgetRemainingMiB, (int32)BudgetRemainingMiB, ECsvCustomStatOp::Set);
 				}
 
-				if (CachedStats.OpsLimit > 0)
+				if (Info.OpsLimit > 0)
 				{
-					const uint32 OpsCount = CachedStats.OpsLimit - FMath::Min(CachedStats.OpsRemaining, CachedStats.OpsLimit);
+					const uint32 OpsCount = Info.OpsLimit - FMath::Min(Info.OpsRemaining, Info.OpsLimit);
 
 					SET_DWORD_STAT(STAT_DiskWriteOpsCount,     OpsCount);
-					SET_DWORD_STAT(STAT_DiskWriteOpsRemaining, CachedStats.OpsRemaining);
+					SET_DWORD_STAT(STAT_DiskWriteOpsRemaining, Info.OpsRemaining);
 
-					CSV_CUSTOM_STAT_DEFINED(OpsCount,     (int32)OpsCount,                  ECsvCustomStatOp::Set);
-					CSV_CUSTOM_STAT_DEFINED(OpsRemaining, (int32)CachedStats.OpsRemaining,  ECsvCustomStatOp::Set);
+					CSV_CUSTOM_STAT_DEFINED(OpsCount,     (int32)OpsCount,            ECsvCustomStatOp::Set);
+					CSV_CUSTOM_STAT_DEFINED(OpsRemaining, (int32)Info.OpsRemaining,   ECsvCustomStatOp::Set);
 				}
 			}
 		}
@@ -165,7 +171,10 @@ private:
 	{
 		if (IPlatformWriteMonitorProvider* Provider = GetProvider())
 		{
-			CachedStats = Provider->GetLatestWriteInfo();
+			{
+				FRWScopeLock Lock(CachedInfoLock, SLT_Write);
+				CachedInfo = Provider->GetLatestWriteInfo();
+			}
 
 			// now we have a provider, don't need to know about any others
 			IModularFeatures::Get().OnModularFeatureRegistered().Remove(ModularFeatureRegisteredHandle);
@@ -176,7 +185,9 @@ private:
 
 	FDelegateHandle EndFrameHandle;
 	FDelegateHandle ModularFeatureRegisteredHandle;
-	FPlatformWriteInfo CachedStats;
+
+	mutable FRWLock CachedInfoLock;
+	FPlatformWriteInfo CachedInfo;
 
 
 	// ...write throttling support...
@@ -203,7 +214,7 @@ private:
 	TMap<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>> Subscribers;
 	int32 NextSubscriberId = 0;
 
-	double ComputeWriteIntervalSeconds(double WriteRate, double OpsRate, uint32 Ops, uint32 Bytes) const;
+	double ComputeWriteIntervalSeconds(const FPlatformWriteInfo& Info, double WriteRate, double OpsRate, uint32 Ops, uint32 Bytes) const;
 	static const TCHAR* LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency);
 	static double GetCappedDeltaTime();
 	static uint32 GetMaxWaitMs();
@@ -288,11 +299,11 @@ const TCHAR* FPlatformWriteMonitorModule::LexToString(IPlatformWriteMonitorModul
 }
 
 
-double FPlatformWriteMonitorModule::ComputeWriteIntervalSeconds(double WriteRate, double OpsRate, uint32 Ops, uint32 Bytes) const
+double FPlatformWriteMonitorModule::ComputeWriteIntervalSeconds(const FPlatformWriteInfo& Info, double WriteRate, double OpsRate, uint32 Ops, uint32 Bytes) const
 {
 	// Interval between writes: takes Max of the ops-rate and byte-rate intervals so both limits are honored on platforms where both apply.
 	double WriteIntervalSeconds = GetCappedDeltaTime();
-	if (CachedStats.OpsLimit > 0 && OpsRate > 0.0 && Ops > 0)
+	if (Info.OpsLimit > 0 && OpsRate > 0.0 && Ops > 0)
 	{
 		WriteIntervalSeconds = FMath::Max(WriteIntervalSeconds, (60.0 / OpsRate) * double(Ops));
 	}
@@ -340,7 +351,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	}
 	FWriteSubscriberState* State = StatePtr->Get();
 
-	const FPlatformWriteInfo& Info = CachedStats;
+	const FPlatformWriteInfo Info  = GetLatestWriteInfo();
 	const bool bByteLimited        = Info.ByteLimit > 0;
 	const bool bOpsLimited         = Info.OpsLimit > 0;
 
@@ -423,7 +434,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	}
 
 	// set the time between writes to respect the ops rate if we have one, otherwise derive it from the write limits (favoring fewer, larger writes)
-	double WriteIntervalSeconds = ComputeWriteIntervalSeconds(WriteRate, OpsRate, EstimatedOps, MaxBytes);
+	double WriteIntervalSeconds = ComputeWriteIntervalSeconds(Info, WriteRate, OpsRate, EstimatedOps, MaxBytes);
 
 	// determine how much we can write in the interval so we respect the write rate and limit
 	uint32 WriteAllowance = MaxBytes;
@@ -455,7 +466,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	}
 
 	// recompute the write interval now we know how many bytes we're granting
-	WriteIntervalSeconds = ComputeWriteIntervalSeconds(WriteRate, OpsRate, EstimatedOps, WriteAllowance);
+	WriteIntervalSeconds = ComputeWriteIntervalSeconds(Info, WriteRate, OpsRate, EstimatedOps, WriteAllowance);
 
 	// update the timers and record the grant
 	if (State->Urgency == EWriteUrgency::Idle)
@@ -489,7 +500,8 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 
 	State->LastWrittenBytes = ActualBytesWritten;
 
-	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(State->LastWriteRate, State->LastOpsRate, ActualOps, ActualBytesWritten);
+	const FPlatformWriteInfo Info = GetLatestWriteInfo();
+	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(Info, State->LastWriteRate, State->LastOpsRate, ActualOps, ActualBytesWritten);
 	const uint32 ActualIntervalMs      = uint32(FMath::Min(ActualIntervalSeconds * 1000.0, double(MAX_uint32)));
 
 	const int64 Cycles = FPlatformTime::Cycles64();
@@ -565,18 +577,18 @@ static FAutoConsoleCommand CmdDebugExhaustTest(
 		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
 		if (Module)
 		{
-			const FPlatformWriteInfo& Stats = Module->GetLatestWriteInfo();
-			if (Stats.ByteLimit > 0)
+			const FPlatformWriteInfo Info = Module->GetLatestWriteInfo();
+			if (Info.ByteLimit > 0)
 			{
-				const float PlatformWindowS = Stats.WindowMS / 1000.0f;
+				const float PlatformWindowS = Info.WindowMS / 1000.0f;
 				const float TestWindowS     = Args.Num() > 0 ? FMath::Max(1.0f, FCString::Atof(*Args[0])) : PlatformWindowS;
 				const float WindowScale     = TestWindowS / PlatformWindowS;
-				const float RemainingMiB = Stats.BytesRemaining / (1024.0f * 1024.0f);
+				const float RemainingMiB    = Info.BytesRemaining / (1024.0f * 1024.0f);
 
-				if (Stats.OpsLimit > 0)
+				if (Info.OpsLimit > 0)
 				{
 					// ops-constrained: compress ops into the test window but write only the remaining budget
-					const int32 NumWrites       = FMath::Max(1, (int32)(Stats.OpsLimit * WindowScale));
+					const int32 NumWrites       = FMath::Max(1, (int32)(Info.OpsLimit * WindowScale));
 					const float SecondsPerWrite = TestWindowS / NumWrites;
 					const float MiBPerWrite     = RemainingMiB / NumWrites;
 					Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
@@ -603,16 +615,16 @@ static FAutoConsoleCommand CmdDebugAdvisedTest(
 		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
 		if (Module)
 		{
-			const FPlatformWriteInfo& Stats = Module->GetLatestWriteInfo();
-			if (Stats.ByteLimit > 0 && Stats.AdvisedWriteRate > 0 && Stats.AdvisedWriteRate != MAX_uint64)
+			const FPlatformWriteInfo Info = Module->GetLatestWriteInfo();
+			if (Info.ByteLimit > 0 && Info.AdvisedWriteRate > 0 && Info.AdvisedWriteRate != MAX_uint64)
 			{
 				const float DurationS      = Args.Num() > 0 ? FMath::Max(1.0f, FCString::Atof(*Args[0])) : 30.0f;
-				const float AdvisedMiBPerS = Stats.AdvisedWriteRate / (1024.0f * 1024.0f);
+				const float AdvisedMiBPerS = Info.AdvisedWriteRate / (1024.0f * 1024.0f);
 
-				if (Stats.AdvisedOpsRate > 0 && Stats.AdvisedOpsRate != MAX_uint32)
+				if (Info.AdvisedOpsRate > 0 && Info.AdvisedOpsRate != MAX_uint32)
 				{
 					// ops-constrained: space writes at the advised op rate
-					const int32 NumWrites       = FMath::Max(1, (int32)(DurationS * Stats.AdvisedOpsRate / 60.0f));
+					const int32 NumWrites       = FMath::Max(1, (int32)(DurationS * Info.AdvisedOpsRate / 60.0f));
 					const float SecondsPerWrite = DurationS / NumWrites;
 					const float MiBPerWrite     = AdvisedMiBPerS * SecondsPerWrite;
 					Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
@@ -727,33 +739,34 @@ void FPlatformWriteMonitorModule::OnGetOnScreenMessages(FCoreDelegates::FSeverit
 	};
 
 	IPlatformWriteMonitorProvider* Provider = GetProvider();
+	const FPlatformWriteInfo Info  = GetLatestWriteInfo();
 
-	if (Provider && CachedStats.ByteLimit > 0)
+	if (Provider && Info.ByteLimit > 0)
 	{
-		const float ByteLimitMiB    = CachedStats.ByteLimit / (1024.0f * 1024.0f);
-		const float BytesWrittenMiB = ByteLimitMiB - CachedStats.BytesRemaining / (1024.0f * 1024.0f);
+		const float ByteLimitMiB    = Info.ByteLimit / (1024.0f * 1024.0f);
+		const float BytesWrittenMiB = ByteLimitMiB - Info.BytesRemaining / (1024.0f * 1024.0f);
 		const float BytePercent     = BytesWrittenMiB / ByteLimitMiB * 100.0f;
 		const ESeverity Severity    = GetPercentSeverity(BytePercent);
 		if (bShowInfoLines || Severity != ESeverity::Info)
 		{
-			const FString AdvisedStr = CachedStats.AdvisedWriteRate == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), CachedStats.AdvisedWriteRate / (1024.0f * 1024.0f));
-			const FString MaxStr     = CachedStats.MaxWriteRate     == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), CachedStats.MaxWriteRate     / (1024.0f * 1024.0f));
+			const FString AdvisedStr = Info.AdvisedWriteRate == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), Info.AdvisedWriteRate / (1024.0f * 1024.0f));
+			const FString MaxStr     = Info.MaxWriteRate     == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), Info.MaxWriteRate     / (1024.0f * 1024.0f));
 			OutMessages.Add(Severity, FText::FromString(
 				FString::Printf(TEXT("Platform write: %.1f / %.1f MiB (%.1f%%)  Window: %llumin  Advised: %s  Max: %s"),
-					BytesWrittenMiB, ByteLimitMiB, BytePercent, CachedStats.WindowMS / 60000, *AdvisedStr, *MaxStr)));
+					BytesWrittenMiB, ByteLimitMiB, BytePercent, Info.WindowMS / 60000, *AdvisedStr, *MaxStr)));
 		}
 	}
 
-	if (Provider && CachedStats.OpsLimit > 0)
+	if (Provider && Info.OpsLimit > 0)
 	{
-		const uint32 OpsCount    = CachedStats.OpsLimit - FMath::Min(CachedStats.OpsRemaining, CachedStats.OpsLimit);
-		const float OpsPercent   = (float)OpsCount / CachedStats.OpsLimit * 100.0f;
+		const uint32 OpsCount    = Info.OpsLimit - FMath::Min(Info.OpsRemaining, Info.OpsLimit);
+		const float OpsPercent   = (float)OpsCount / Info.OpsLimit * 100.0f;
 		const ESeverity Severity = GetPercentSeverity(OpsPercent);
 		if (bShowInfoLines || Severity != ESeverity::Info)
 		{
 			OutMessages.Add(Severity, FText::FromString(
 				FString::Printf(TEXT("Platform write: %u / %u ops (%.1f%%)  Advised: %u ops/min"),
-					OpsCount, CachedStats.OpsLimit, OpsPercent, CachedStats.AdvisedOpsRate)));
+					OpsCount, Info.OpsLimit, OpsPercent, Info.AdvisedOpsRate)));
 		}
 	}
 
