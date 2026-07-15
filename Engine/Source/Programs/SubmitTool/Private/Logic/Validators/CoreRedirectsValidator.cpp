@@ -66,7 +66,9 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 		}
 	}
 
+	// files we need to fetch from the depot, and map the depot path back to local path to look up below
 	TArray<FString> FilePaths;
+	TMap<FString, FSCFileRef> DepotPathToFile;
 
 	// validate added files
 	bool bAnyFilesContainRelevantModifications = false;
@@ -100,6 +102,7 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 		else
 		{
 			FilePaths.Add(File->GetFilename());
+			DepotPathToFile.Add(File->GetDepotPath(), File);
 		}
 	}
 
@@ -125,21 +128,15 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 			return false;
 		}
 
-		FString Filename;
-		for (int32 i = 0; i < FilePaths.Num(); ++i)
+		// loop up the local filename from the depot path of the downloaded file
+		const FSCFileRef* FoundFile = DepotPathToFile.Find(DownloadedFile.Key);
+		if (FoundFile == nullptr)
 		{
-			if (FPaths::GetCleanFilename(FilePaths[i]).Equals(FPaths::GetCleanFilename(DownloadedFile.Key), ESearchCase::IgnoreCase))
-			{
-				Filename = FilePaths[i];
-				break;
-			}
+			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because version control returned an unexpected file ('%s')."), *GetValidatorName(), *DownloadedFile.Key));
+			return false;
 		}
 
-		if (Filename.IsEmpty())
-		{
-			continue;
-		}
-
+		const FString& Filename = (*FoundFile)->GetFilename();
 		const FSharedBuffer& FileBuffer = DownloadedFile.Value;
 
 		if (FileBuffer.GetSize() == 0)
