@@ -95,10 +95,7 @@ TArray<TObjectPtr<UStaticMesh>> APreviewSection::GetMeshes() const
 
 	for (int32 Index = 0; Index < MeshComponents.Num(); ++Index)
 	{
-		if (MeshComponents[Index] != nullptr)
-		{
-			StaticMeshes[Index] = MeshComponents[Index]->GetStaticMesh();
-		}
+		StaticMeshes[Index] = MeshComponents[Index]->GetStaticMesh();
 	}
 
 	return StaticMeshes;
@@ -375,10 +372,7 @@ void APreviewSection::SetRuntimeVirtualTextures(const TArray<TObjectPtr<URuntime
 {
 	for (UStaticMeshComponent* MeshComponent : MeshComponents)
 	{
-		if (MeshComponent != nullptr)
-		{
-			MeshComponent->RuntimeVirtualTextures = InRVTs;
-		}
+		MeshComponent->RuntimeVirtualTextures = InRVTs;
 	}
 
 	PreviewMeshComponent->RuntimeVirtualTextures = InRVTs;
@@ -397,7 +391,7 @@ void APreviewSection::OnStaticMeshBuild(UStaticMesh* InStaticMesh)
 	// First pass to check if all resources are ready before continuing.
 	for (UStaticMeshComponent* MeshComponent : MeshComponents)
 	{
-		UStaticMesh* StaticMesh = MeshComponent ? MeshComponent->GetStaticMesh() : nullptr;
+		UStaticMesh* StaticMesh = MeshComponent->GetStaticMesh();
 
 		if ((StaticMesh != nullptr) && (StaticMesh->IsCompiling()))
 		{
@@ -414,11 +408,8 @@ void APreviewSection::OnStaticMeshBuild(UStaticMesh* InStaticMesh)
 
 	for (UStaticMeshComponent* MeshComponent : MeshComponents)
 	{
-		if (MeshComponent != nullptr)
-		{
-			MeshComponent->SetVisibility(GetRootComponent()->GetVisibleFlag());
-			MeshComponent->MarkRenderStateDirty();
-		}
+		MeshComponent->SetVisibility(GetRootComponent()->GetVisibleFlag());
+		MeshComponent->MarkRenderStateDirty();
 	}
 }
 
