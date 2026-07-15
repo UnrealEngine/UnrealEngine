@@ -49,6 +49,12 @@ internal class LinkedActionComparer : Comparer<LinkedAction>
 	/// </summary>
 	private ulong GetSeededActionHash(LinkedAction action)
 	{
+		// Temp: GenerateClangDatabase is leaking bad data, return 0 on invalid actions.
+		if (action.CommandPath?.FullName is null || action.CommandArguments is null || action.CommandVersion is null)
+		{
+			return 0;
+		}
+
 		_hasher.Reset();
 		_hasher.Append(MemoryMarshal.AsBytes(action.CommandPath.FullName.AsSpan()));
 		_hasher.Append(MemoryMarshal.AsBytes(action.CommandArguments.AsSpan()));
