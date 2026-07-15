@@ -863,7 +863,7 @@ void FSlateRHIRenderer::OnWindowDestroyed(const TSharedRef<SWindow>& InWindow)
 // Limited platform support for HDR UI composition
 bool SupportsCompositeUIWithSceneHDR(const EShaderPlatform Platform)
 {
-	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) && (RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform));
+	return RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform);
 }
 
 bool CompositeUIWithSceneHDR()
