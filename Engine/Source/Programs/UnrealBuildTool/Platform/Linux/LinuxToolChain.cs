@@ -1406,6 +1406,12 @@ namespace UnrealBuildTool
 				{
 					if (binary.bCreateImportLibrarySeparately)
 					{
+						// Precompiled binaries produce no import-library stub, so dependents link the real .so.
+						if (binary.bUsePrecompiled)
+						{
+							continue;
+						}
+
 						FileItem output = FileItem.GetItemByFileReference(binary.OutputFilePath);
 						LinkToImportStubFileList.Add(output, GetImportStubOutput(binary.IntermediateDirectory, output));
 					}
