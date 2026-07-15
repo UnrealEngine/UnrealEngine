@@ -247,6 +247,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 
 	// If the output has a ShadingModel type, regular arithmetic nodes (weight/blend) needs to be handled differently
 	int32 OutputCode = INDEX_NONE;
+	int32 DefaultCode = INDEX_NONE;
 	bool bIsShadingModel = false;
 	const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
 	if (Property == MP_ShadingModel)
@@ -260,6 +261,8 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 		if (IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX)
 		{
 			OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+			// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
+			DefaultCode = OutputCode;
 		}
 		else
 		{
@@ -272,9 +275,6 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	{
 		return OutputCode;
 	}
-
-	// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
-	const int32 DefaultCode = (!bIsShadingModel && IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX) ? OutputCode : INDEX_NONE;
 
 	auto GetLayerCode = [Compiler](FLayerBlendInput& InLayer)
 		{
