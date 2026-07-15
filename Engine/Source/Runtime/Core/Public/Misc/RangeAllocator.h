@@ -167,7 +167,11 @@ protected:
 					{
 						return AdjustAllocation(OffsetInChunk);
 					}
-					++Index;
+					// Don't advance Index if we just removed the slot above (unless GRangeAllocatorMaxFreeFix is disabled)
+					if (RemainingSize)
+					{
+						++Index;
+					}
 					break;
 				}
 				else
