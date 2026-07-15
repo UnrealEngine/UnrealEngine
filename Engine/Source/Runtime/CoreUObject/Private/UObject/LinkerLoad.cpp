@@ -103,6 +103,29 @@ FName FLinkerLoad::NAME_LoadErrors("LoadErrors");
 LLM_DEFINE_TAG(UObject_Linker);
 LLM_DEFINE_TAG(UObject_FLinkerLoad);
 
+namespace UE::LinkerLoad::Private
+{
+	static const TSet<FName>& GetForceDynamicImportClasses()
+	{
+		static const TSet<FName> Classes = []()
+		{
+			check(GConfig && GConfig->IsReadyForUse());
+
+			TSet<FName> Result;
+			TArray<FString> ClassNames;
+			GConfig->GetArray(TEXT("CoreUObject.ForceDynamicImports"), TEXT("ClassNames"), ClassNames, GEngineIni);
+			Result.Reserve(ClassNames.Num());
+			for (const FString& ClassName : ClassNames)
+			{
+				Result.Add(FName(*ClassName));
+			}
+			
+			return Result;
+		}();
+		return Classes;
+	}
+}
+
 /**
 * Helper function to determine and trace the most important asset class.
 */
@@ -2882,11 +2905,22 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 
 	TArray<FDynamicImport> DynamicImports;
 
+	using namespace UE::LinkerLoad::Private;
+	const TSet<FName>& ForceDynamicImportClasses = GetForceDynamicImportClasses();
+
 	// Check if we have exports that depend on external packages
 	for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
 	{
 		const FObjectExport& Export = ExportMap[ExportIndex];
-		if ((Export.ObjectFlags & RF_HasDynamicImports) == 0)
+
+		// Legacy fallback: an export saved before its class implemented InjectDynamicImportsFor lacks the
+		// RF_HasDynamicImports flag. Force the path for exports whose class is listed in
+		// [CoreUObject.ForceDynamicImports], but only for that export - forcing the whole package would also
+		// drag in exports whose local classes cannot be resolved here.
+		const bool bForceForExport = !ForceDynamicImportClasses.IsEmpty() && Export.ClassIndex.IsImport()
+			&& ForceDynamicImportClasses.Contains(Imp(Export.ClassIndex).ObjectName);
+
+		if ((Export.ObjectFlags & RF_HasDynamicImports) == 0 && !bForceForExport)
 		{
 			continue;
 		}
@@ -3014,11 +3048,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 
 				Summary.ImportCount = ImportMap.Num();
 			}
-		}
-		else
-		{
-			UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("AddDynamicImports failed to Find Class \"%s\" and its SuperClasses, some dynamic imports will not load correctly"),
-				*ClassName);
 		}
 	}
 
