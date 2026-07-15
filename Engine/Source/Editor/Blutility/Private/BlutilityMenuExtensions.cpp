@@ -29,7 +29,6 @@
 #include "GameFramework/Actor.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "IDetailsView.h"
-#include "IEditorUtilityExtension.h"
 #include "IStructureDetailsView.h"
 #include "Input/Reply.h"
 #include "Internationalization/Internationalization.h"
@@ -66,6 +65,7 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectHash.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -544,96 +544,93 @@ class SFunctionParamDialog : public SCompoundWidget
 	bool bOKPressed;
 };
 
-void FBlutilityMenuExtensions::GetBlutilityClasses(TArray<FAssetData>& OutAssets, FTopLevelAssetPath InClassName)
+void FBlutilityMenuExtensions::GetBlutilityClasses(TArray<FTopLevelAssetPath>& OutUtilityClasses, FTopLevelAssetPath InClassName)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	TSet<FTopLevelAssetPath> FoundDerivedClasses;
 
-	// Get class names
-	TArray<FTopLevelAssetPath> BaseNames;
-	BaseNames.Add(InClassName);
-	TSet<FTopLevelAssetPath> DerivedClasses;
-	AssetRegistry.GetDerivedClassNames(BaseNames, TSet<FTopLevelAssetPath>(), DerivedClasses);
-	
-	// Now get all UEditorUtilityBlueprint assets
-	FARFilter Filter;
-	Filter.ClassPaths.Add(UEditorUtilityBlueprint::StaticClass()->GetClassPathName());
-	Filter.bRecursiveClasses = true;
-	Filter.bRecursivePaths = true;
-
-	TArray<FAssetData> AssetList;
-	AssetRegistry.GetAssets(Filter, AssetList);
-
-	// Check each asset to see if it matches our type
-	for (const FAssetData& Asset : AssetList)
+	// Handle loaded classes
+	if (UClass* BaseClass = FindObject<UClass>(InClassName))
 	{
-		// Abstract or deprecated blutilities should not be included.
-		const EClassFlags BPFlags = static_cast<EClassFlags>(Asset.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags));
-		if (EnumHasAnyFlags(BPFlags, CLASS_Abstract | CLASS_Deprecated))
-		{
-			continue;
-		}
-		
-		FAssetDataTagMapSharedView::FFindTagResult Result = Asset.TagsAndValues.FindTag(FBlueprintTags::GeneratedClassPath);
-		if (Result.IsSet())
-		{
-			// If it's a menu extension blutility, don't include ones from other peoples developer folders, just your own.
-			const FString& AssetPath = FPackageName::LongPackageNameToFilename(Asset.PackagePath.ToString());
-			if (FPaths::IsUnderDirectory(AssetPath, FPaths::GameDevelopersDir()))
-			{
-				if (!FPaths::IsUnderDirectory(AssetPath, FPaths::GameUserDeveloperDir()))
-				{
-					continue;
-				}
-			}
-			
-			const FTopLevelAssetPath ClassObjectPath(FPackageName::ExportTextPathToObjectPath(Result.GetValue()));
+		TArray<UClass*> DerivedClasses;
+		GetDerivedClasses(BaseClass, DerivedClasses);
 
-			if (DerivedClasses.Contains(ClassObjectPath))
+		for (UClass* DerivedClass : DerivedClasses)
+		{
+			// Note: GetDerivedClasses may include a mix of C++ and loaded BP classes; C++ classes will be filtered later
+			if (!DerivedClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
 			{
-				OutAssets.Add(Asset);
+				FoundDerivedClasses.Add(DerivedClass->GetClassPathName());
 			}
 		}
 	}
 
-	const UEditorUtilityWidgetProjectSettings* EditorUtilitySettings = GetDefault<UEditorUtilityWidgetProjectSettings>();
-
-	if (EditorUtilitySettings->bSearchGeneratedClassesForScriptedActions)
+	// Handle unloaded classes
 	{
-		auto FilterAssets = [&AssetRegistry, &OutAssets](const FNamePermissionList& PermissionList)
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+		TSet<FTopLevelAssetPath> DerivedClasses;
+		AssetRegistry.GetDerivedClassNames({ InClassName }, {}, DerivedClasses);
+
+		for (const FTopLevelAssetPath& DerivedClass : DerivedClasses)
 		{
-			FARFilter GeneratedFilter;
-			GeneratedFilter.ClassPaths.Add(UBlueprintGeneratedClass::StaticClass()->GetClassPathName());
-			GeneratedFilter.bRecursiveClasses = true;
-			GeneratedFilter.bRecursivePaths = true;
-
-			TArray<FAssetData> GeneratedAssetList;
-			AssetRegistry.GetAssets(GeneratedFilter, GeneratedAssetList);
-
-			for (const FAssetData& Asset : GeneratedAssetList)
+			// Note: IAssetRegistry::GetDerivedClassNames may include a mix of C++ and loaded BP classes; C++ classes will be filtered later
+			if (!FoundDerivedClasses.Contains(DerivedClass))
 			{
-				// Abstract or deprecated blutilities should not be included.
-				const EClassFlags BPFlags = static_cast<EClassFlags>(Asset.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags));
-				if (EnumHasAnyFlags(BPFlags, CLASS_Abstract | CLASS_Deprecated))
+				// This path only cares about unloaded classes, and so an unloaded class MUST have an on-disk asset
+				if (const FAssetData DerivedClassAsset = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(DerivedClass), /*bIncludeOnlyOnDiskAssets*/true, /*bSkipARFilteredAssets*/false);
+					DerivedClassAsset.IsValid())
 				{
-					continue;
-				}
-
-				if (PermissionList.PassesFilter(FName(Asset.GetObjectPathString())))
-				{
-					OutAssets.Add(Asset);
+					const EClassFlags ClassFlags = static_cast<EClassFlags>(DerivedClassAsset.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags));
+					if (!EnumHasAnyFlags(ClassFlags, CLASS_Abstract | CLASS_Deprecated))
+					{
+						FoundDerivedClasses.Add(DerivedClass);
+					}
 				}
 			}
-		};
+		}
+	}
+
+	// Does this base class need to apply a permission list to its results?
+	const FNamePermissionList* PermissionList = nullptr;
+	{
+		const UEditorUtilityWidgetProjectSettings* EditorUtilitySettings = GetDefault<UEditorUtilityWidgetProjectSettings>();
 
 		if (InClassName == UAssetActionUtility::StaticClass()->GetClassPathName())
 		{
-			FilterAssets(EditorUtilitySettings->GetAllowedEditorUtilityAssetActions());
+			PermissionList = &EditorUtilitySettings->GetAllowedEditorUtilityAssetActions();
 		}
 		else if (InClassName == UActorActionUtility::StaticClass()->GetClassPathName())
 		{
-			FilterAssets(EditorUtilitySettings->GetAllowedEditorUtilityActorActions());
+			PermissionList = &EditorUtilitySettings->GetAllowedEditorUtilityActorActions();
 		}
+	}
+
+	// Build the final result, applying any path-based filtering to the found classes
+	for (FTopLevelAssetPath& FoundDerivedClass : FoundDerivedClasses)
+	{
+		// Skip any C++ classes
+		if (FPackageName::IsScriptPackage(FNameBuilder(FoundDerivedClass.GetPackageName())))
+		{
+			continue;
+		}
+
+		// Skip classes from other peoples' developer folders
+		if (const FString FoundDerivedClassFilename = FPackageName::LongPackageNameToFilename(FoundDerivedClass.GetPackageName().ToString());
+			FPaths::IsUnderDirectory(FoundDerivedClassFilename, FPaths::GameDevelopersDir()))
+		{
+			if (!FPaths::IsUnderDirectory(FoundDerivedClassFilename, FPaths::GameUserDeveloperDir()))
+			{
+				continue;
+			}
+		}
+
+		// Skip classes that don't pass the permission list
+		if (PermissionList && !PermissionList->PassesFilter(*FoundDerivedClass.ToString()))
+		{
+			continue;
+		}
+
+		OutUtilityClasses.Add(MoveTemp(FoundDerivedClass));
 	}
 }
 
@@ -796,7 +793,7 @@ void FBlutilityMenuExtensions::CreateBlutilityActionsMenu(FMenuBuilder& MenuBuil
 			
 			FText TooltipText;
 
-			if (FunctionAndUtil.Util->GetUtilityBlueprintAsset().AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName())
+			if (!FunctionAndUtil.Util->CanEditUtilityAsset())
 			{
 				TooltipText = FText::Format(LOCTEXT("AssetUtilTooltip", "{0}\n\n(Click to execute)"), FunctionAndUtil.FunctionData.TooltipText);
 			}
@@ -1022,7 +1019,7 @@ void FBlutilityMenuExtensions::CreateBlulityActionsSection(FMenuBuilder& InMenuB
 			
 			FText TooltipText;
 
-			if (FunctionAndUtil.Util->GetUtilityBlueprintAsset().AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName())
+			if (!FunctionAndUtil.Util->CanEditUtilityAsset())
 			{
 				TooltipText = FText::Format(LOCTEXT("AssetUtilTooltip", "{0}\n\n(Click to execute)"), FunctionAndUtil.FunctionData.TooltipText);
 			}
@@ -1243,7 +1240,7 @@ void FBlutilityMenuExtensions::CreateBlutilityActionsMenu(FToolMenuSection& InSe
 			
 			FText TooltipText;
 
-			if (FunctionAndUtil.Util->GetUtilityBlueprintAsset().AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName())
+			if (!FunctionAndUtil.Util->CanEditUtilityAsset())
 			{
 				TooltipText = FText::Format(LOCTEXT("AssetUtilTooltip", "{0}\n\n(Click to execute)"), FunctionAndUtil.FunctionData.TooltipText);
 			}
@@ -1423,11 +1420,6 @@ void FBlutilityMenuExtensions::CreateBlutilityActionsMenu(FToolMenuSection& InSe
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), IconName)
 		);
 	}
-}
-
-UEditorUtilityExtension::UEditorUtilityExtension(const class FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
 }
 
 #undef LOCTEXT_NAMESPACE 

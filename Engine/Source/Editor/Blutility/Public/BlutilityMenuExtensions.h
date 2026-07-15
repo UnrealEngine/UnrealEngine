@@ -20,7 +20,6 @@ class FMenuBuilder;
 class FProperty;
 class FString;
 class FText;
-class IEditorUtilityExtension;
 struct FToolMenuSection;
 class UFunction;
 class UObject;
@@ -33,7 +32,7 @@ class FBlutilityMenuExtensions
 {
 public:
 	/** Helper function to get all Blutility classes derived from the specified class name */
-	static UE_API void GetBlutilityClasses(TArray<FAssetData>& OutAssets, FTopLevelAssetPath InClassName);
+	static UE_API void GetBlutilityClasses(TArray<FTopLevelAssetPath>& OutUtilityClasses, FTopLevelAssetPath InClassName);
 
 	/** Helper function that populates a menu based on the exposed functions in a set of Blutility objects */
 	static void CreateActorBlutilityActionsMenu(FToolMenuSection& InSection, TMap<TSharedRef<FAssetActionUtilityPrototype>, TSet<int32>> Utils, const TArray<AActor*> SelectedSupportedActors);

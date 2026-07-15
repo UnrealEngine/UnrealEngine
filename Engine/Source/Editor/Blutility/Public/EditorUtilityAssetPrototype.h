@@ -5,7 +5,8 @@
 #include "AssetActionUtility.h"
 #include "UObject/Object.h"
 #include "AssetRegistry/AssetData.h"
-#include "IEditorUtilityExtension.h"
+#include "IEditorUtilityInterface.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #include "EditorUtilityAssetPrototype.generated.h"
 
@@ -56,12 +57,21 @@ namespace AssetActionUtilityTags
 class FAssetActionUtilityPrototype
 {
 public:
-	FAssetActionUtilityPrototype(const FAssetData& SourceAsset)
-		: UtilityBlueprintAsset(SourceAsset)
+	FAssetActionUtilityPrototype(const FTopLevelAssetPath& SourceClass)
+		: UtilityClass(SourceClass)
 	{
 	}
 
+	/** Load this utility class and return its CDO */
 	UObject* LoadUtilityAsset() const;
+
+	/** Find (but don't load) this utility class and return its CDO */
+	UObject* FindUtilityAsset() const;
+
+	/** Find the on-disk asset data for this utility class, if any */
+	FAssetData FindUtilityAssetData() const;
+
+	bool CanEditUtilityAsset() const;
 
 	UE_API bool IsLatestVersion() const;
 	bool AreSupportedClassesForBlueprints() const;
@@ -69,7 +79,7 @@ public:
 	TArray<FAssetActionSupportCondition> GetAssetActionSupportConditions() const;
 	UE_API TArray<FBlutilityFunctionData> GetCallableFunctions() const;
 
-	const FAssetData& GetUtilityBlueprintAsset() const { return UtilityBlueprintAsset; }
+	const FTopLevelAssetPath& GetUtilityClass() const { return UtilityClass; }
 
 	bool operator !=(const FAssetActionUtilityPrototype& Other) const
 	{
@@ -78,7 +88,7 @@ public:
 
 	bool operator == (const FAssetActionUtilityPrototype& Other) const
 	{
-		return UtilityBlueprintAsset.PackageName == Other.UtilityBlueprintAsset.PackageName;
+		return UtilityClass == Other.UtilityClass;
 	}
 
 public:
@@ -89,12 +99,12 @@ public:
 	static void AddTagsFor_CallableFunctions(const UObject* FunctionsSource, FAssetRegistryTagsContext Context);
 
 private:
-	FAssetData UtilityBlueprintAsset;
+	FTopLevelAssetPath UtilityClass;
 };
 
 FORCEINLINE uint32 GetTypeHash(const FAssetActionUtilityPrototype& ExtensionAsset)
 {
-	return HashCombine(GetTypeHash(ExtensionAsset.GetUtilityBlueprintAsset().PackageName), GetTypeHash(ExtensionAsset.GetUtilityBlueprintAsset().AssetName));
+	return GetTypeHash(ExtensionAsset.GetUtilityClass());
 }
 
 #undef UE_API

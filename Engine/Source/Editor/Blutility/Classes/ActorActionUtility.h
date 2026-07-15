@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EditorUtilityObject.h"
-#include "IEditorUtilityExtension.h"
+#include "IEditorUtilityInterface.h"
 #include "ActorActionUtility.generated.h"
 
 #define UE_API BLUTILITY_API
@@ -15,7 +15,7 @@
  * included as menu options when right-clicking on a group of actors in the level editor.
  */
 UCLASS(MinimalAPI, Abstract, hideCategories=(Object), Blueprintable)
-class UActorActionUtility : public UEditorUtilityObject, public IEditorUtilityExtension
+class UActorActionUtility : public UEditorUtilityObject, public IEditorUtilityInterface
 {
 	GENERATED_BODY()
 
@@ -30,13 +30,17 @@ public:
      * if we can utilize this asset utility action on the asset.
      */
     UFUNCTION(BlueprintPure, Category = "Assets")
-    const TArray<TSoftClassPtr<UObject>>& GetSupportedClasses() const { return SupportedClasses; }
+    virtual const TArray<TSoftClassPtr<UObject>>& GetSupportedClasses() const override { return SupportedClasses; }
 
 public:
     // Begin UObject
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	// End UObject
-	
+
+	// Begin IEditorUtilityInterface
+	UE_API virtual bool IsLatestVersion() const override;
+	// End IEditorUtilityInterface
+
 private:
 	/**
 	 * For simple Asset Action's you should fill out the supported class here.

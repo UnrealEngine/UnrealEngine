@@ -10,14 +10,16 @@
 
 #define LOCTEXT_NAMESPACE "ActorActionUtility"
 
+bool UActorActionUtility::IsLatestVersion() const
+{
+	return !GetClass()->IsFunctionImplementedInScript(TEXT("GetSupportedClass"));
+}
+
 void UActorActionUtility::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
-	
-	const bool IsUpToDate =
-		!GetClass()->IsFunctionImplementedInScript("GetSupportedClass");
 
-	if (IsUpToDate)
+	if (IsLatestVersion())
 	{
 		FAssetActionUtilityPrototype::AddTagsFor_Version(Context);
 	}

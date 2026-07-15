@@ -17,6 +17,7 @@
 #include "Algo/AnyOf.h"
 #include "Engine/Level.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::ControlRigBlutility
 {
@@ -246,17 +247,11 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 		}
 	};
 
-	TArray<FAssetData> UtilAssets;
-	FBlutilityMenuExtensions::GetBlutilityClasses(UtilAssets, UActorActionUtility::StaticClass()->GetClassPathName());
-	for (const FAssetData& UtilAsset : UtilAssets)
+	TArray<FTopLevelAssetPath> UtilClasses;
+	FBlutilityMenuExtensions::GetBlutilityClasses(UtilClasses, UActorActionUtility::StaticClass()->GetClassPathName());
+	for (const FTopLevelAssetPath& UtilClass : UtilClasses)
 	{
-		if (const UClass* ParentClass = UBlueprint::GetBlueprintParentClassFromAssetTags(UtilAsset))
-		{
-			if (ParentClass->IsChildOf(UActorActionUtility::StaticClass()))
-			{
-				ProcessRigAction(MakeShared<FAssetActionUtilityPrototype>(UtilAsset));
-			}
-		}
+		ProcessRigAction(MakeShared<FAssetActionUtilityPrototype>(UtilClass));
 	}
 	
 	return Actions;

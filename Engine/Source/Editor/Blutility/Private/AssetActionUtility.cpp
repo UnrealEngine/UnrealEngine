@@ -20,14 +20,16 @@ bool UAssetActionUtility::IsActionForBlueprints_Implementation() const
 	return bIsActionForBlueprints;
 }
 
+bool UAssetActionUtility::IsLatestVersion() const
+{
+	return !GetClass()->IsFunctionImplementedInScript(TEXT("GetSupportedClass"));
+}
+
 void UAssetActionUtility::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
-	
-	const bool IsUpToDate =
-		!GetClass()->IsFunctionImplementedInScript("GetSupportedClass");
-	
-	if (IsUpToDate)
+
+	if (IsLatestVersion())
 	{
 		FAssetActionUtilityPrototype::AddTagsFor_Version(Context);
 	}

@@ -174,9 +174,10 @@ void FBlutilityContentBrowserExtensions::RegisterMenus()
 				}
 				else
 				{
-					const FAssetData& BlutilityAssetData =  ActionUtilityPrototype->GetUtilityBlueprintAsset();
-					if (IAssetTools::Get().GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->PassesFilter(BlutilityAssetData.AssetClassPath.ToString()))
+					if (ActionUtilityPrototype->CanEditUtilityAsset())
 					{
+						const FAssetData BlutilityAssetData = ActionUtilityPrototype->FindUtilityAssetData();
+
 						EditorErrors.NewPage(LOCTEXT("ScriptedActions", "Scripted Actions"));
 						TSharedRef<FTokenizedMessage> ErrorMessage = EditorErrors.Error();
 						ErrorMessage->AddToken(FAssetNameToken::Create(BlutilityAssetData.GetObjectPathString(), FText::FromString(BlutilityAssetData.GetObjectPathString())));
@@ -186,28 +187,17 @@ void FBlutilityContentBrowserExtensions::RegisterMenus()
 			};
 
 			// Check blueprint utils (we need to load them to query their validity against these assets)
-			TArray<FAssetData> UtilAssets;
-			FBlutilityMenuExtensions::GetBlutilityClasses(UtilAssets, UAssetActionUtility::StaticClass()->GetClassPathName());
+			TArray<FTopLevelAssetPath> UtilClasses;
+			FBlutilityMenuExtensions::GetBlutilityClasses(UtilClasses, UAssetActionUtility::StaticClass()->GetClassPathName());
 
-			// Process asset based utilities
-			for (const FAssetData& UtilAsset : UtilAssets)
+			// Process utilities
+			for (const FTopLevelAssetPath& UtilClass : UtilClasses)
 			{
-				if (const UClass* ParentClass = UBlueprint::GetBlueprintParentClassFromAssetTags(UtilAsset))
-				{
-					// We only care about UEditorUtilityBlueprint's that are compiling subclasses of UAssetActionUtility
-					if (ParentClass->IsChildOf(UAssetActionUtility::StaticClass()))
-					{
-						ProcessAssetAction(MakeShared<FAssetActionUtilityPrototype>(UtilAsset));
-					}
-				}
+				const TSharedRef<FAssetActionUtilityPrototype> ActionUtilityPrototype = MakeShared<FAssetActionUtilityPrototype>(UtilClass);
+				ProcessAssetAction(ActionUtilityPrototype);
 			}
 
-			// Don't warn errors if searching generated classes, since not all utilities may be updated to work with generated classes yet (Must be done piecemeal).
-			const UEditorUtilityWidgetProjectSettings* EditorUtilitySettings = GetDefault<UEditorUtilityWidgetProjectSettings>();
-			if (!EditorUtilitySettings->bSearchGeneratedClassesForScriptedActions)
-			{
-				EditorErrors.Notify(LOCTEXT("SomeProblemsWithAssetActionUtility", "There were some problems with some AssetActionUtility Blueprints."));
-			}
+			EditorErrors.Notify(LOCTEXT("SomeProblemsWithAssetActionUtility", "There were some problems with some AssetActionUtility Blueprints."));
 		}
 
 		FBlutilityMenuExtensions::CreateAssetBlutilityActionsMenu(InSection, MoveTemp(UtilityAndSelectionIndices), MoveTemp(SupportedAssets));

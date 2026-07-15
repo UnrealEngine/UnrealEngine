@@ -5,7 +5,7 @@
 #include "UObject/ObjectMacros.h"
 #include "EditorUtilityObject.h"
 #include "UObject/ScriptMacros.h"
-#include "IEditorUtilityExtension.h"
+#include "IEditorUtilityInterface.h"
 #include "AssetActionUtility.generated.h"
 
 #define UE_API BLUTILITY_API
@@ -21,43 +21,13 @@ namespace AssetActionUtilityTags
 
 struct FAssetData;
 
-USTRUCT()
-struct FAssetActionSupportCondition
-{
-	GENERATED_BODY()
-
-	/**
-	 * This is a content browser styled filter.  For example, ..._N AND VirtualTextureStreaming=FALSE, would require that
-	 * asset tag VirtualTextureStreaming be false, and the asset name end in _N.
-	 *
-	 * You can learn more about the content browser search syntax in the "Advanced Search Syntax" documentation.
-	 */
-	UPROPERTY(EditAnywhere, Category=Condition)
-	FString Filter;
-
-	/**
-	 * This is the failure reason to reply to the user with if the condition above fails.
-	 * If you fill in the reason, it will override the default failure text in the tooltip for the function menu option.
-	 */
-	UPROPERTY(EditAnywhere, Category=Condition, meta=(MultiLine=true))
-	FString FailureReason;
-
-	/**
-	 * If this filter does not pass, show the corresponding functions from the menu anyways.
-	 * If true, the menu option will display with the error tooltip, but be disabled.
-	 * If false, the menu options will be removed entirely.
-	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Asset Support")
-	bool bShowInMenuIfFilterFails = true;
-};
-
-/** 
+/**
  * Base class for all asset action-related utilities
  * Any functions/events that are exposed on derived classes that have the correct signature will be
  * included as menu options when right-clicking on a group of assets in the content browser.
  */
 UCLASS(MinimalAPI, Abstract, hideCategories=(Object), Blueprintable)
-class UAssetActionUtility : public UEditorUtilityObject, public IEditorUtilityExtension
+class UAssetActionUtility : public UEditorUtilityObject, public IEditorUtilityInterface
 {
 	GENERATED_BODY()
 
@@ -76,19 +46,25 @@ public:
 	 * @note Returns the value of bIsActionForBlueprints by default.
 	 */
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category="Assets")
-	UE_API bool IsActionForBlueprints() const;
+	UE_API bool IsActionForBlueprints() const override;
 
 	/**
 	 * Gets the statically determined supported classes, these classes are used as a first pass filter when determining
 	 * if we can utilize this asset utility action on the asset.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Assets")
-	const TArray<TSoftClassPtr<UObject>>& GetSupportedClasses() const { return SupportedClasses; }
+	virtual const TArray<TSoftClassPtr<UObject>>& GetSupportedClasses() const override { return SupportedClasses; }
+
+	virtual const TArray<FAssetActionSupportCondition>& GetSupportedConditions() const override { return SupportedConditions; }
 
 public:
 	// Begin UObject
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	// End UObject
+
+	// Begin IEditorUtilityInterface
+	UE_API virtual bool IsLatestVersion() const override;
+	// End IEditorUtilityInterface
 
 protected:
 	/**

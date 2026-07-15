@@ -92,9 +92,10 @@ void FBlutilityLevelEditorExtensions::RegisterMenus()
 				}
 				else
                 {
-					const FAssetData& BlutilityAssetData =  ActionUtilityPrototype->GetUtilityBlueprintAsset();
-					if (IAssetTools::Get().GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->PassesFilter(BlutilityAssetData.AssetClassPath.ToString()))
+					if (ActionUtilityPrototype->CanEditUtilityAsset())
 					{
+						const FAssetData BlutilityAssetData = ActionUtilityPrototype->FindUtilityAssetData();
+
 						EditorErrors.NewPage(LOCTEXT("ScriptedActions", "Scripted Actions"));
 						TSharedRef<FTokenizedMessage> ErrorMessage = EditorErrors.Error();
 						ErrorMessage->AddToken(FAssetNameToken::Create(BlutilityAssetData.GetObjectPathString(), FText::FromString(BlutilityAssetData.GetObjectPathString())));
@@ -104,28 +105,17 @@ void FBlutilityLevelEditorExtensions::RegisterMenus()
 			};
 
 			// Check blueprint utils (we need to load them to query their validity against these assets)
-			TArray<FAssetData> UtilAssets;
-			FBlutilityMenuExtensions::GetBlutilityClasses(UtilAssets, UActorActionUtility::StaticClass()->GetClassPathName());
+			TArray<FTopLevelAssetPath> UtilClasses;
+			FBlutilityMenuExtensions::GetBlutilityClasses(UtilClasses, UActorActionUtility::StaticClass()->GetClassPathName());
 
-			// Process asset based utilities
-            for (const FAssetData& UtilAsset : UtilAssets)
-            {
-            	if (const UClass* ParentClass = UBlueprint::GetBlueprintParentClassFromAssetTags(UtilAsset))
-            	{
-            		// We only care about UEditorUtilityBlueprint's that are compiling subclasses of UActorActionUtility
-            		if (ParentClass->IsChildOf(UActorActionUtility::StaticClass()))
-            		{
-            			ProcessActorAction(MakeShared<FAssetActionUtilityPrototype>(UtilAsset));
-					}
-				}
-			}
-
-			// Don't warn errors if searching generated classes, since not all utilities may be updated to work with generated classes yet (Must be done piecemeal).
-			const UEditorUtilityWidgetProjectSettings* EditorUtilitySettings = GetDefault<UEditorUtilityWidgetProjectSettings>();
-			if (!EditorUtilitySettings->bSearchGeneratedClassesForScriptedActions)
+			// Process utilities
+			for (const FTopLevelAssetPath& UtilClass : UtilClasses)
 			{
-				EditorErrors.Notify(LOCTEXT("SomeProblemsWithActorActionUtility", "There were some problems with some ActorActionUtility Blueprints."));
+				const TSharedRef<FAssetActionUtilityPrototype> ActionUtilityPrototype = MakeShared<FAssetActionUtilityPrototype>(UtilClass);
+				ProcessActorAction(ActionUtilityPrototype);
 			}
+
+			EditorErrors.Notify(LOCTEXT("SomeProblemsWithActorActionUtility", "There were some problems with some ActorActionUtility Blueprints."));
 		}
 
 		if (SupportedActors.Num() > 0)

@@ -2,13 +2,15 @@
 
 #include "EditorUtilityAssetPrototype.h"
 
-#include "AssetActionUtility.h"
 #include "EditorUtilityBlueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "JsonObjectConverter.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "IAssetTools.h"
+#include "Misc/NamePermissionList.h"
 #include "Serialization/JsonSerializerMacros.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
@@ -33,42 +35,146 @@ const FName AssetActionUtilityTags::SupportedConditions(TEXT("SupportedCondition
 
 const int32 AssetActionUtilityTags::TagVersion = 1;
 
+namespace AssetActionUtilityHelpers
+{
+	TArray<FBlutilityFunctionData> ExtractCallableFunctions(const UObject* FunctionsSource)
+	{
+		check(FunctionsSource);
+
+		const static FName NAME_CallInEditor(TEXT("CallInEditor"));
+		const static FName NAME_Category(TEXT("Category"));
+
+		TArray<FBlutilityFunctionData> FunctionDatas;
+		for (TFieldIterator<UFunction> FunctionIt(FunctionsSource->GetClass(), EFieldIterationFlags::IncludeSuper); FunctionIt; ++FunctionIt)
+		{
+			if (UFunction* Func = *FunctionIt)
+			{
+				if (Func->HasMetaData(NAME_CallInEditor) && Func->GetReturnProperty() == nullptr)
+				{
+					FBlutilityFunctionData Function;
+					Function.Class = Func->GetOuterUClass();
+					Function.Name = Func->GetFName();
+					Function.NameText = Func->GetDisplayNameText();
+					Function.Category = Func->GetMetaData(NAME_Category);
+					Function.TooltipText = Func->GetToolTipText();
+
+					FunctionDatas.Add(MoveTemp(Function));
+				}
+			}
+		}
+
+		return FunctionDatas;
+	}
+}
+
 UObject* FAssetActionUtilityPrototype::LoadUtilityAsset() const
 {
-	if (const UEditorUtilityBlueprint* Blueprint = Cast<UEditorUtilityBlueprint>(UtilityBlueprintAsset.GetAsset()))
+	if (UClass* UtilityClassPtr = LoadObject<UClass>(nullptr, *UtilityClass.ToString()))
 	{
-		if (const UClass* BPClass = Blueprint->GeneratedClass.Get())
-		{
-			return BPClass->GetDefaultObject();
-		}
-	}
-	else if (const UBlueprintGeneratedClass* BPClass = Cast<UBlueprintGeneratedClass>(UtilityBlueprintAsset.GetAsset()))
-	{
-		return BPClass->GetDefaultObject();
+		return UtilityClassPtr->GetDefaultObject();
 	}
 
 	return nullptr;
-};
+}
+
+UObject* FAssetActionUtilityPrototype::FindUtilityAsset() const
+{
+	if (UClass* UtilityClassPtr = FindObject<UClass>(UtilityClass))
+	{
+		return UtilityClassPtr->GetDefaultObject();
+	}
+
+	return nullptr;
+}
+
+FAssetData FAssetActionUtilityPrototype::FindUtilityAssetData() const
+{
+	return IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(UtilityClass), /*bIncludeOnlyOnDiskAssets*/true, /*bSkipARFilteredAssets*/false);
+}
+
+bool FAssetActionUtilityPrototype::CanEditUtilityAsset() const
+{
+	if (UObject* UtilityAsset = FindUtilityAsset())
+	{
+		UBlueprint* UtilityBlueprint = Cast<UBlueprint>(UtilityAsset->GetClass()->ClassGeneratedBy);
+		return UtilityBlueprint
+			&& !UtilityBlueprint->GetPackage()->HasAnyPackageFlags(PKG_Cooked)
+			&& IAssetTools::Get().GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->PassesFilter(UtilityBlueprint->GetClass()->GetPathName());
+	}
+
+	if (FAssetData UtilityAssetData = FindUtilityAssetData();
+		UtilityAssetData.IsValid())
+	{
+		if (UtilityAssetData.AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName() && !UtilityAssetData.HasAnyPackageFlags(PKG_Cooked))
+		{
+			// This BPGC isn't cooked, so query the class permissions of the BP that generated it, as that's the asset that we'll open for edit
+			FNameBuilder BlueprintPath;
+			UtilityClass.AppendString(BlueprintPath);
+			if (BlueprintPath.ToView().EndsWith(TEXTVIEW("_C"), ESearchCase::IgnoreCase))
+			{
+				BlueprintPath.RemoveSuffix(2); // Remove the "_C"
+			}
+
+			if (FAssetData BlueprintAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(BlueprintPath), /*bIncludeOnlyOnDiskAssets*/true, /*bSkipARFilteredAssets*/false);
+				BlueprintAssetData.IsValid())
+			{
+				return IAssetTools::Get().GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->PassesFilter(BlueprintAssetData.AssetClassPath.ToString());
+			}
+		}
+
+		return false;
+	}
+
+	return false;
+}
 
 bool FAssetActionUtilityPrototype::IsLatestVersion() const
 {
-	int32 Version;
-    if (UtilityBlueprintAsset.GetTagValue(AssetActionUtilityTags::BlutilityTagVersion, Version))
-    {
-    	return Version == AssetActionUtilityTags::TagVersion;
-    }
-    
-    return false;
+	// An in-memory asset can query its API directly
+	if (UObject* UtilityAsset = FindUtilityAsset())
+	{
+		if (const IEditorUtilityInterface* UtilityInterface = Cast<IEditorUtilityInterface>(UtilityAsset))
+		{
+			return UtilityInterface->IsLatestVersion();
+		}
+	}
+
+	// An unloaded asset should query its asset data
+	if (FAssetData UtilityAssetData = FindUtilityAssetData();
+		UtilityAssetData.IsValid())
+	{
+		if (int32 Version;
+			UtilityAssetData.GetTagValue(AssetActionUtilityTags::BlutilityTagVersion, Version))
+		{
+			return Version == AssetActionUtilityTags::TagVersion;
+		}
+	}
+
+	return false;
 }
 
 bool FAssetActionUtilityPrototype::AreSupportedClassesForBlueprints() const
 {
-	FString IsActionForBlueprintString;
-	if (UtilityBlueprintAsset.GetTagValue(AssetActionUtilityTags::IsActionForBlueprint, IsActionForBlueprintString))
+	// An in-memory asset can query its API directly
+	if (UObject* UtilityAsset = FindUtilityAsset())
 	{
-		bool IsActionForBlueprint = false;
-		LexFromString(IsActionForBlueprint, *IsActionForBlueprintString);
-		return IsActionForBlueprint;
+		if (const IEditorUtilityInterface* UtilityInterface = Cast<IEditorUtilityInterface>(UtilityAsset))
+		{
+			return UtilityInterface->IsActionForBlueprints();
+		}
+	}
+
+	// An unloaded asset should query its asset data
+	if (FAssetData UtilityAssetData = FindUtilityAssetData();
+		UtilityAssetData.IsValid())
+	{
+		if (FString IsActionForBlueprintString;
+			UtilityAssetData.GetTagValue(AssetActionUtilityTags::IsActionForBlueprint, IsActionForBlueprintString))
+		{
+			bool IsActionForBlueprint = false;
+			LexFromString(IsActionForBlueprint, *IsActionForBlueprintString);
+			return IsActionForBlueprint;
+		}
 	}
 
 	return false;
@@ -76,37 +182,64 @@ bool FAssetActionUtilityPrototype::AreSupportedClassesForBlueprints() const
 
 TArray<TSoftClassPtr<UObject>> FAssetActionUtilityPrototype::GetSupportedClasses() const
 {
-    TArray<TSoftClassPtr<UObject>> SupportedClasses;
-
-	FString SupportedClassPaths;
-	if (UtilityBlueprintAsset.GetTagValue(AssetActionUtilityTags::SupportedClasses, SupportedClassPaths))
-	{
-		TArray<FString> ClassPaths;
-		SupportedClassPaths.ParseIntoArray(ClassPaths, TEXT(","));
-		Algo::Transform(ClassPaths, SupportedClasses, [](const FString& ClassPath) { return TSoftClassPtr<UObject>(FSoftClassPath(ClassPath)); });
-	}
-
-	if (SupportedClasses.Num() == 0)
-	{
-		// If this cvar is set, we DON'T assume an empty array means we support UObject and derived classes
-		// This cleans up the "Scripted Asset Actions" list and ensures only actions that explicitly support the asset class being requested show up
-		if (!AssetActionUtilityConsoleVariables::bHideAmbiguousScriptedAssetActions)
+	auto ReturnSupportedClassesWithFallback =
+		[](const TArray<TSoftClassPtr<UObject>>& InSupportedClasses) -> TArray<TSoftClassPtr<UObject>>
 		{
-			SupportedClasses.Add(TSoftClassPtr<UObject>(UObject::StaticClass()));
+			// If this cvar is set, we DON'T assume an empty array means we support UObject and derived classes
+			// This cleans up the "Scripted Asset Actions" list and ensures only actions that explicitly support the asset class being requested show up
+			if (InSupportedClasses.IsEmpty() && !AssetActionUtilityConsoleVariables::bHideAmbiguousScriptedAssetActions)
+			{
+				return { TSoftClassPtr<UObject>(UObject::StaticClass()) };
+			}
+			return InSupportedClasses;
+		};
+
+	// An in-memory asset can query its API directly
+	if (UObject* UtilityAsset = FindUtilityAsset())
+	{
+		if (const IEditorUtilityInterface* UtilityInterface = Cast<IEditorUtilityInterface>(UtilityAsset))
+		{
+			return ReturnSupportedClassesWithFallback(UtilityInterface->GetSupportedClasses());
 		}
 	}
-	
-	return SupportedClasses;
+
+	TArray<TSoftClassPtr<UObject>> SupportedClasses;
+
+	// An unloaded asset should query its asset data
+	if (FAssetData UtilityAssetData = FindUtilityAssetData();
+		UtilityAssetData.IsValid())
+	{
+		if (FString SupportedClassPaths;
+			UtilityAssetData.GetTagValue(AssetActionUtilityTags::SupportedClasses, SupportedClassPaths))
+		{
+			TArray<FString> ClassPaths;
+			SupportedClassPaths.ParseIntoArray(ClassPaths, TEXT(","));
+			Algo::Transform(ClassPaths, SupportedClasses, [](const FString& ClassPath) { return TSoftClassPtr<UObject>(FSoftClassPath(ClassPath)); });
+		}
+	}
+
+	return ReturnSupportedClassesWithFallback(SupportedClasses);
 }
 
 TArray<FBlutilityFunctionData> FAssetActionUtilityPrototype::GetCallableFunctions() const
 {
 	TArray<FBlutilityFunctionData> FunctionDatas;
-	
-	FString FunctionDataJson;
-	if (UtilityBlueprintAsset.GetTagValue(AssetActionUtilityTags::CallableFunctions, FunctionDataJson))
+
+	// An in-memory asset can query its API directly
+	if (UObject* UtilityAsset = FindUtilityAsset())
 	{
-		FJsonObjectConverter::JsonArrayStringToUStruct(FunctionDataJson, &FunctionDatas, 0, 0);
+		return AssetActionUtilityHelpers::ExtractCallableFunctions(UtilityAsset);
+	}
+
+	// An unloaded asset should query its asset data
+	if (FAssetData UtilityAssetData = FindUtilityAssetData();
+		UtilityAssetData.IsValid())
+	{
+		if (FString FunctionDataJson;
+			UtilityAssetData.GetTagValue(AssetActionUtilityTags::CallableFunctions, FunctionDataJson))
+		{
+			FJsonObjectConverter::JsonArrayStringToUStruct(FunctionDataJson, &FunctionDatas, 0, 0);
+		}
 	}
 
 	return FunctionDatas;
@@ -115,11 +248,25 @@ TArray<FBlutilityFunctionData> FAssetActionUtilityPrototype::GetCallableFunction
 TArray<FAssetActionSupportCondition> FAssetActionUtilityPrototype::GetAssetActionSupportConditions() const
 {
 	TArray<FAssetActionSupportCondition> Results;
-	
-	FString Json;
-	if (UtilityBlueprintAsset.GetTagValue(AssetActionUtilityTags::SupportedConditions, Json))
+
+	// An in-memory asset can query its API directly
+	if (UObject* UtilityAsset = FindUtilityAsset())
 	{
-		FJsonObjectConverter::JsonArrayStringToUStruct(Json, &Results, 0, 0);
+		if (const IEditorUtilityInterface* UtilityInterface = Cast<IEditorUtilityInterface>(UtilityAsset))
+		{
+			return UtilityInterface->GetSupportedConditions();
+		}
+	}
+
+	// An unloaded asset should query its asset data
+	if (FAssetData UtilityAssetData = FindUtilityAssetData();
+		UtilityAssetData.IsValid())
+	{
+		if (FString Json;
+			UtilityAssetData.GetTagValue(AssetActionUtilityTags::SupportedConditions, Json))
+		{
+			FJsonObjectConverter::JsonArrayStringToUStruct(Json, &Results, 0, 0);
+		}
 	}
 
 	return Results;
@@ -171,28 +318,8 @@ void FAssetActionUtilityPrototype::AddTagsFor_IsActionForBlueprints(bool IsActio
 void FAssetActionUtilityPrototype::AddTagsFor_CallableFunctions(const UObject* FunctionsSource, FAssetRegistryTagsContext Context)
 {
 	check(FunctionsSource);
-	
-	const static FName NAME_CallInEditor(TEXT("CallInEditor"));
-	const static FName NAME_Category(TEXT("Category"));
 
-	TArray<FBlutilityFunctionData> FunctionDatas;
-	for (TFieldIterator<UFunction> FunctionIt(FunctionsSource->GetClass(), EFieldIterationFlags::IncludeSuper); FunctionIt; ++FunctionIt)
-	{
-		if (UFunction* Func = *FunctionIt)
-		{
-			if (Func->HasMetaData(NAME_CallInEditor) && Func->GetReturnProperty() == nullptr)
-			{
-				FBlutilityFunctionData Function;
-				Function.Class = Func->GetOuterUClass();
-				Function.Name = Func->GetFName();
-				Function.NameText = Func->GetDisplayNameText();
-				Function.Category = Func->GetMetaData(NAME_Category);
-				Function.TooltipText = Func->GetToolTipText();
-				
-				FunctionDatas.Add(MoveTemp(Function));
-			}
-		}
-	}
+	const TArray<FBlutilityFunctionData> FunctionDatas = AssetActionUtilityHelpers::ExtractCallableFunctions(FunctionsSource);
 
 	TArray<TSharedPtr<FJsonValue>> FunctionDataJsonValues;
 	for (const FBlutilityFunctionData& FunctionData : FunctionDatas)
