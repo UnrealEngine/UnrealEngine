@@ -32,6 +32,7 @@
 #include "OnDemandIoStore.h"
 #include "OnDemandMisc.h"
 #include "OnDemandPackageStoreBackend.h"
+#include "PlatformWriteMonitorModule.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/PackageStoreInternal.h"
 #include "Statistics.h"
@@ -46,6 +47,8 @@ TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsTryCanceled, TEXT
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsSuccess, TEXT("OnDemandContentInstaller/HttpRequestsSuccess"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsFail, TEXT("OnDemandContentInstaller/HttpRequestsFail"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsActuallyCanceled, TEXT("OnDemandContentInstaller/HttpRequestsActuallyCanceled"));
+TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_InstallPressure, TEXT("OnDemandContentInstaller/InstallPressure"));
+TRACE_DECLARE_MEMORY_COUNTER(OnDemandContentInstaller_PendingDownloadBytes, TEXT("OnDemandContentInstaller/PendingDownloadBytes"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(OnDemandContentHandleBytes, TEXT("Iax/Installer/ContentHandleBytes"));
 
 namespace UE::IoStore
@@ -117,18 +120,18 @@ namespace UE::IoStore
 			TEXT("Thread priority of the IoStore installer thread, as an EThreadPriority int value. Switchable at runtime.")
 			);
 
-		static int32 InstallerPressureElevatedThreshold = 5000;
-		static FAutoConsoleVariableRef CVar_InstallerPressureElevatedThreshold(
-			TEXT("iostore.InstallerPressure.ElevatedThreshold"),
-			InstallerPressureElevatedThreshold,
-			TEXT("Number of pending chunk downloads that triggers Elevated install pressure. Set to -1 to disable.")
+		static int32 InstallerPressureElevatedThresholdSeconds = 120;
+		static FAutoConsoleVariableRef CVar_InstallerPressureElevatedThresholdSeconds(
+			TEXT("iostore.InstallerPressure.ElevatedThresholdSeconds"),
+			InstallerPressureElevatedThresholdSeconds,
+			TEXT("Estimated time it would take to write pending downloads to disk, at the platform's advised write rate, that triggers Elevated install pressure. Set to -1 to disable.")
 			);
 
-		static int32 InstallerPressureCriticalThreshold = 15000;
-		static FAutoConsoleVariableRef CVar_InstallerPressureCriticalThreshold(
-			TEXT("iostore.InstallerPressure.CriticalThreshold"),
-			InstallerPressureCriticalThreshold,
-			TEXT("Number of pending chunk downloads that triggers Critical install pressure. Set to -1 to disable.")
+		static int32 InstallerPressureCriticalThresholdSeconds = 600;
+		static FAutoConsoleVariableRef CVar_InstallerPressureCriticalThresholdSeconds(
+			TEXT("iostore.InstallerPressure.CriticalThresholdSeconds"),
+			InstallerPressureCriticalThresholdSeconds,
+			TEXT("Estimated time it would take to write pending downloads to disk, at the platform's advised write rate, that triggers Critical install pressure. Set to -1 to disable.")
 			);
 
 		static bool bInstallerPressureEnableReject = false;
@@ -1351,16 +1354,19 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 		}
 		else
 		{
+			const uint32 EntryDiskSize = ChunkInfo.DiskSize(HttpRequest.EntryIndex);
+
 			PendingChunkRequest = &PendingChunkDownloads.Add(ChunkHash);
 			PendingChunkRequest->RequestId = Request.SeqNo;
 			PendingChunkRequest->ChunkRequestHttpHandles.AddHead(&HttpRequest);
+			PendingDownloadBytes += EntryDiskSize;
 
 			// Setting HTTP flags to None to not use the HTTP cache
 			FIoHttpOptions HttpOptions = FIoHttpOptions(Request.Priority, HttpRetryCount, EIoHttpFlags::None);
 			HttpOptions.SetCategory(HttpCategory);
 			HttpOptions.SetRange(FIoHttpRange(
-				ChunkInfo.PartitionOffset(HttpRequest.EntryIndex), 
-				ChunkInfo.PartitionOffset(HttpRequest.EntryIndex) + ChunkInfo.DiskSize(HttpRequest.EntryIndex)));
+				ChunkInfo.PartitionOffset(HttpRequest.EntryIndex),
+				ChunkInfo.PartitionOffset(HttpRequest.EntryIndex) + EntryDiskSize));
 			HttpOptions.SetMetadata(FIoHttpMetadata(ChunkId));
 
 			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Created request for chunk: ChunkHash=%ls, RequestId=%u",
@@ -1518,6 +1524,14 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	check(bFoundRequest);
 	FChunkDownloadRequest& ChunkRequest = It.Value();
 
+	// cache the disk size before we start cleaning up
+	uint64 RemovedDiskSize = 0;
+	if (const FChunkHttpRequestHandle* FirstChunkRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PeekHead(); ensure(FirstChunkRequestHandle))
+	{
+		const FOnDemandChunkInfoList& SizeContainer = FirstChunkRequestHandle->OwnerRequest->AsInstall().ResolvedChunks[FirstChunkRequestHandle->ContainerIndex];
+		RemovedDiskSize = SizeContainer.DiskSize(FirstChunkRequestHandle->EntryIndex);
+	}
+
 	FResult Result = MakeValue();
 
 	const bool bHttpCancelled = (InErrorCode == EIoErrorCode::Cancelled);
@@ -1645,6 +1659,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	}
 
 	// Delete from pending downloads
+	PendingDownloadBytes -= RemovedDiskSize;
 	It.RemoveCurrent();
 
 	UpdateInstallerPressure();
@@ -2155,22 +2170,52 @@ FOnDemandInstallPressureChanged& FOnDemandContentInstaller::GetOnInstallPressure
 
 void FOnDemandContentInstaller::UpdateInstallerPressure()
 {
-	const int32 PendingCount = PendingChunkDownloads.Num();
-
 	EOnDemandInstallPressure NewPressure = EOnDemandInstallPressure::Normal;
-	if (PendingCount >= CVars::InstallerPressureCriticalThreshold && CVars::InstallerPressureCriticalThreshold >= 0)
+
+#if COUNTERSTRACE_ENABLED
+	TRACE_COUNTER_SET(OnDemandContentInstaller_PendingDownloadBytes, PendingDownloadBytes);
+#endif
+
+	// apply platform write limits, if any
+	if (IPlatformWriteMonitorModule::IsAvailable() && IPlatformWriteMonitorModule::Get().GetProvider() != nullptr)
 	{
-		NewPressure = EOnDemandInstallPressure::Critical;
-	}
-	else if (PendingCount >= CVars::InstallerPressureElevatedThreshold && CVars::InstallerPressureElevatedThreshold >= 0)
-	{
-		NewPressure = EOnDemandInstallPressure::Elevated;
+		// calculate the new pressure. This is a measure of how long it will take to *write* the pending downloads to disk : it does not consider the download time
+		if (PendingDownloadBytes > 0)
+		{
+			const uint64 AdvisedWriteRate = IPlatformWriteMonitorModule::Get().GetLatestWriteInfo().AdvisedWriteRate;
+			const double SecondsToWrite = (AdvisedWriteRate == 0) ? std::numeric_limits<double>::max() : double(PendingDownloadBytes) / double(AdvisedWriteRate); // when the advised rate is 0, we have no write bandwidth available at present
+
+			if (CVars::InstallerPressureCriticalThresholdSeconds >= 0 && SecondsToWrite >= double(CVars::InstallerPressureCriticalThresholdSeconds))
+			{
+				NewPressure = EOnDemandInstallPressure::Critical;
+			}
+			else if (CVars::InstallerPressureElevatedThresholdSeconds >= 0 && SecondsToWrite >= double(CVars::InstallerPressureElevatedThresholdSeconds))
+			{
+				NewPressure = EOnDemandInstallPressure::Elevated;
+			}
+
+#if !UE_BUILD_SHIPPING
+			static uint64 PeakPendingMB = 0;
+			static double PeakSecondsToWrite = 0.0;
+
+			const uint64 PendingMB = PendingDownloadBytes / (1024*1024);
+			if (PendingMB > PeakPendingMB || SecondsToWrite > PeakSecondsToWrite)
+			{
+				PeakPendingMB = FMath::Max(PendingMB, PeakPendingMB);
+				PeakSecondsToWrite = FMath::Max(SecondsToWrite, PeakSecondsToWrite);
+				UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Pending install high-water mark: %lluMB, %.1fs projected write duration", PeakPendingMB, PeakSecondsToWrite);
+			}
+#endif //UE_BUILD_SHIPPING
+		}
 	}
 
+	// handle pressure changes
 	const EOnDemandInstallPressure OldPressure = InstallPressure.exchange(NewPressure, std::memory_order_relaxed);
-
 	if (OldPressure != NewPressure)
 	{
+#if COUNTERSTRACE_ENABLED
+		TRACE_COUNTER_SET(OnDemandContentInstaller_InstallPressure, int32(NewPressure));
+#endif
 		FOnDemandContentInstallerStats::OnInstallPressureChanged(NewPressure);
 		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, NewPressure]()
 		{

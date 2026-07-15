@@ -308,6 +308,7 @@ private:
 	// requests for the same iochunk but only one of them should be active with the remainder
 	// waiting on final callbacks after being cancelled. See FChunkDownloadRequest.
 	TMultiMap<FOnDemandChunkHash, FChunkDownloadRequest> PendingChunkDownloads;
+	uint64							PendingDownloadBytes = 0; // kept in sync with the PendingChunkDownloads's sizes
 
 	std::atomic_bool				bShuttingDown{false};
 	std::atomic<EOnDemandInstallPressure> InstallPressure{EOnDemandInstallPressure::Normal};
