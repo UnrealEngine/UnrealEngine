@@ -8,6 +8,7 @@
 #pragma once
 
 #include <ThirdParty/GTEngine/LowLevel/GteLogger.h>
+#include <algorithm>
 #include <cmath>
 #include <vector>
 

@@ -6,6 +6,7 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <type_traits>
 #include <utility>
 #ifdef _MSC_VER
     #pragma warning(pop)

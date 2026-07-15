@@ -9,6 +9,7 @@
 
 struct FObjectImport;
 struct FPackageFileSummary;
+struct FSoftObjectPath;
 
 // Category to use for the log related to the relocation
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogPackageRelocation, Log, All);

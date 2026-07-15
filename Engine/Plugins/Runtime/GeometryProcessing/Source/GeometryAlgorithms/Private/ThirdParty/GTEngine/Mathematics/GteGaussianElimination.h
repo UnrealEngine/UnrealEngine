@@ -10,6 +10,7 @@
 #include <ThirdParty/GTEngine/LowLevel/GteLexicoArray2.h>
 #include <ThirdParty/GTEngine/LowLevel/GteLogger.h>
 #include <ThirdParty/GTEngine/LowLevel/GteWrapper.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
