@@ -26,7 +26,7 @@ namespace UnrealBuildTool
 		/// Sets the provider to use for determining the working set.
 		/// </summary>
 		[XmlConfigFile]
-		static ProviderType Provider = Unreal.IsBuildMachine() ? ProviderType.None : ProviderType.Default;
+		static ProviderType Provider = ProviderType.Default;
 #pragma warning restore IDE0044
 
 		/// <summary>
