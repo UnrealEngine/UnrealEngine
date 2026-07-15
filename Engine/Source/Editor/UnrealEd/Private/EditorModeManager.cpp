@@ -174,10 +174,22 @@ FEditorModeTools::FEditorModeTools()
 	UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(this);
 
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FEditorModeTools::OnWorldCleanup);
+	FEditorDelegates::OnEditorPreExit.AddRaw(this, &FEditorModeTools::Shutdown);
 }
 
 FEditorModeTools::~FEditorModeTools()
 {
+	Shutdown();
+}
+
+void FEditorModeTools::Shutdown()
+{
+	if (!IsValid(InteractiveToolsContext))
+	{
+		// Only shut down once
+		return;
+	}
+	
 	SetDefaultMode( FAssetEdModes::EM_AssetDefault );
 	DeactivateAllModes();
 
@@ -185,7 +197,7 @@ FEditorModeTools::~FEditorModeTools()
 
 	ExitAllModesPendingDeactivate();
 	RecycledScriptableModes.Empty();
-
+	
 	// We may be destroyed after the UObject system has already shutdown,
 	// which would mean that this instances will be garbage
 	if (UObjectInitialized())
@@ -203,10 +215,12 @@ FEditorModeTools::~FEditorModeTools()
 		UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(this);
 		InteractiveToolsContext->Deactivate();
 		InteractiveToolsContext->ShutdownContext();
-		InteractiveToolsContext = nullptr;
-		WeakGizmoStateTarget = nullptr;
-		WeakGizmoContext = nullptr;
 	}
+	
+	// Always null out pointers to indicate that the mode tools have shut down.
+	InteractiveToolsContext = nullptr;
+	WeakGizmoStateTarget = nullptr;
+	WeakGizmoContext = nullptr;
 }
 
 void FEditorModeTools::LoadConfig(void)
@@ -891,6 +905,7 @@ void FEditorModeTools::RemoveAllDelegateHandlers()
 	}
 
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	FEditorDelegates::OnEditorPreExit.RemoveAll(this);
 
 	if (CVarEnableModelessTools.GetValueOnAnyThread() && HasToolkitHost())
 	{
