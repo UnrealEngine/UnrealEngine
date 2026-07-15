@@ -134,7 +134,13 @@ static TAutoConsoleVariable<bool> CVarUseLegacyGetReferencersForDeletion(
 	TEXT("0: Use the most optimized version (default)\n")
 	TEXT("1: Use the slower legacy version (for debug/comparison)"),
 	ECVF_Default
-	);
+);
+
+static TAutoConsoleVariable<bool> CVarUseSourceControlSaveOnDuplicate(
+	TEXT("Editor.UseSourceControlSaveOnDuplicate"),
+	true,
+	TEXT("Enables saving the asset to disk immediately when duplicating an asset with source control enabled.")
+);
 
 // This function should ONLY be needed by ConsolidateObjects and ForceDeleteObjects
 // Use anywhere else could be dangerous as this involves a map transition and GC
@@ -739,7 +745,7 @@ namespace ObjectTools
 		FMoveDialogInfo MoveDialogInfo;
 		MoveDialogInfo.bOkToAll = !bOpenDialog;
 		// The default value for save packages is true if SCC is enabled because the user can use SCC to revert a change
-		MoveDialogInfo.bSavePackages = ISourceControlModule::Get().IsEnabled();
+		MoveDialogInfo.bSavePackages = CVarUseSourceControlSaveOnDuplicate.GetValueOnGameThread();
 
 		bool bSawSuccessfulDuplicate = false;
 		TSet<UPackage*> PackagesUserRefusedToFullyLoad;
@@ -785,18 +791,11 @@ namespace ObjectTools
 		// Update the browser if something was actually moved.
 		if ( bSawSuccessfulDuplicate )
 		{
-			bool bUpdateSCC = false;
 			if ( MoveDialogInfo.bSavePackages )
 			{
 				const bool bCheckDirty = false;
 				const bool bPromptToSave = false;
 				FEditorFileUtils::PromptForCheckoutAndSave(OutermostPackagesToSave, bCheckDirty, bPromptToSave);
-				bUpdateSCC = true;
-			}
-
-			if ( bUpdateSCC )
-			{
-				ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FUpdateStatus>(), OutermostPackagesToSave);
 			}
 		}
 	}
@@ -4287,18 +4286,11 @@ namespace ObjectTools
 		// Update the browser if something was actually renamed.
 		if ( bSawSuccessfulRename )
 		{
-			bool bUpdateSCC = false;
 			if ( MoveDialogInfo.bSavePackages )
 			{
 				const bool bCheckDirty = false;
 				const bool bPromptToSave = false;
 				FEditorFileUtils::PromptForCheckoutAndSave(OutermostPackagesToSave, bCheckDirty, bPromptToSave);
-				bUpdateSCC = true;
-			}
-
-			if ( bUpdateSCC )
-			{
-				ISourceControlModule::Get().QueueStatusUpdate(OutermostPackagesToSave);
 			}
 		}
 
