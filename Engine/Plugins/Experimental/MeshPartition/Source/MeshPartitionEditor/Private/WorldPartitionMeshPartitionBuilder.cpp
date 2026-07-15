@@ -4,6 +4,7 @@
 
 #include "AssetCompilingManager.h"
 #include "EditorBuildUtils.h"
+#include "FileHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/Regex.h"
@@ -553,7 +554,19 @@ EEditorBuildResult UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(UWor
 		}
 	}
 
-	const FString& PackageToReloadOnSuccess = GetNameSafe(InWorld->GetPackage());
+	// Save dirty packages before capturing the package name since it might change (for untitled worlds).
+	if (!FEditorFileUtils::SaveDirtyPackages(
+		/*bPromptUserToSave=*/true,
+		/*bSaveMapPackages=*/true,
+		/*bSaveContentPackages=*/false,
+		/*bFastSave=*/false,
+		/*bNotifyNoPackagesSaved=*/false,
+		/*bCanBeDeclined=*/false))
+	{
+		return EEditorBuildResult::Skipped;
+	}
+
+	const FString PackageToReloadOnSuccess = GetNameSafe(InWorld->GetPackage());
 
 	// Try to provide the complete path. If we can't, try with project name.
 	const FString ProjectPath = FPaths::IsProjectFilePathSet() ? FPaths::GetProjectFilePath() : FApp::GetProjectName();
