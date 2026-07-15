@@ -70,6 +70,8 @@ private:
 	void ConvertAlphaMode(EGLTFJsonAlphaMode& OutAlphaMode) const;
 
 #if WITH_EDITOR
+	bool IsMaterialUsingSubstrate() const;
+
 	TSet<FMaterialPropertyEx> MeshDataBakedProperties;
 
 	bool TryGetBaseColorAndOpacity(FGLTFJsonPBRMetallicRoughness& OutPBRParams, const FMaterialPropertyEx& BaseColorProperty, const FMaterialPropertyEx& OpacityProperty);
