@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -30,9 +30,7 @@ public:
 		TConstArrayView<FileSandboxCore::ESandboxFileChange> InFileActions
 		);
 	
-	UE_API explicit FSummaryPersistFeedback(const FileSandboxCore::FGatheredFileChanges& InChanges)
-		: FSummaryPersistFeedback(InChanges.NonSandboxPaths, InChanges.FileActions)
-	{}
+	UE_API explicit FSummaryPersistFeedback(const FileSandboxCore::FGatheredFileChanges& InChanges);
 
 	//~ Begin IPersistFeedback Interface
 	virtual void StartFile(const TCHAR* InFilename) override { }

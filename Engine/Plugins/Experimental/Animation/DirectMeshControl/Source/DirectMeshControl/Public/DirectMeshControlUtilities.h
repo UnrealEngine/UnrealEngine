@@ -25,8 +25,8 @@ namespace UE::Geometry
  * original mesh indices.
  */
 
-USTRUCT()
-struct UE_API FGroupSubMeshes
+USTRUCT(MinimalAPI)
+struct FGroupSubMeshes
 {
 	GENERATED_BODY()
 	
@@ -36,19 +36,19 @@ struct UE_API FGroupSubMeshes
 	 * @param Mesh            Dynamic mesh whose triangle label layer is read.
 	 * @param LayerName       Name of the triangle label layer that stores polygroup IDs.
 	 */
-	void Rebuild(USkeletalMesh* InSkeletalMesh, const UE::Geometry::FDynamicMesh3* Mesh, const FName LayerName);
+	UE_API void Rebuild(USkeletalMesh* InSkeletalMesh, const UE::Geometry::FDynamicMesh3* Mesh, const FName LayerName);
 	
 	/** Marks all sub-meshes as garbage and clears the mesh and index-map arrays. */
-	void Reset();
+	UE_API void Reset();
 
 	/** Returns the array of generated sub skeletal meshes. */
-	const TArray<TObjectPtr<USkeletalMesh>>& GetSubSkeletalMeshes() const;
+	UE_API const TArray<TObjectPtr<USkeletalMesh>>& GetSubSkeletalMeshes() const;
 	
 	/** Returns the array of group labels. */
-	const TArray<FName>& GetGroupLabels() const;
+	UE_API const TArray<FName>& GetGroupLabels() const;
 	
 	/** Returns the map from polygroup ID to index into GetSubSkeletalMeshes(). */
-	const TMap<int32, int32>& GetGroupIdToSubMesh() const;
+	UE_API const TMap<int32, int32>& GetGroupIdToSubMesh() const;
 	
 private:
 	

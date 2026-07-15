@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Persist/Feedback/SummaryPersistFeedback.h"
 
@@ -18,6 +18,11 @@ FSummaryPersistFeedback::FSummaryPersistFeedback(
 		const FileSandboxCore::ESandboxFileChange Change = InFileActions[Index];
 		FileActions.Add(FPaths::ConvertRelativePathToFull(InPersistedFiles[Index]), Change);
 	}
+}
+
+FSummaryPersistFeedback::FSummaryPersistFeedback(const FileSandboxCore::FGatheredFileChanges& InChanges)
+	: FSummaryPersistFeedback(InChanges.NonSandboxPaths, InChanges.FileActions)
+{
 }
 
 void FSummaryPersistFeedback::HandleSuccess(const TCHAR* InFilename)

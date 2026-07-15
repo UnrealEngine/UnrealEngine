@@ -89,7 +89,7 @@ public:
 		int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool InParentEnabled) const override;
 
 	/** Returns the size of the underlying tracker image. Used to calculate the correct placement of curves and points in the image being displayed */
-	UE_API FVector2D GetTrackerImageSize() const { return TrackerImageSize; }
+	FVector2D GetTrackerImageSize() const { return TrackerImageSize; }
 
 	/** True if the viewer Data Controller contains data */
 	UE_API bool ContainsData() const;

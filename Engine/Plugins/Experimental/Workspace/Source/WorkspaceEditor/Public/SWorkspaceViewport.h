@@ -37,7 +37,7 @@ namespace UE::Workspace
 		UE_API virtual void OnFloatingButtonClicked() override;
 
 		UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
-		UE_API virtual FString GetReferencerName() const override
+		virtual FString GetReferencerName() const override
 		{
 			return TEXT("UE::Workspace::SWorkspaceViewport");
 		}

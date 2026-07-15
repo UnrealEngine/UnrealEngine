@@ -50,8 +50,8 @@ namespace WaveTable
 			UE_API virtual void GetTimeRange(double& MinValue, double& MaxValue) const override;
 			UE_API virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
 
-			UE_API virtual bool ShowDefaultDashedLine() const { return false; }
-			UE_API virtual double GetDefaultDashedLineValue() const { return 1.0; } 
+			virtual bool ShowDefaultDashedLine() const { return false; }
+			virtual double GetDefaultDashedLineValue() const { return 1.0; } 
 
 			float GetCurveDuration() const { return CurveDuration; }
 			int32 GetCurveIndex() const { return CurveIndex; }

@@ -14,6 +14,8 @@
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API SEQUENCER_API
+
 class FText;
 class ISequencerSection;
 namespace UE::Sequencer { class FViewModel; }
@@ -107,27 +109,27 @@ private:
 	TArray<TArray<FScopedViewModelListHead>> RecycledLists;
 };
 
-class SEQUENCER_API FTrackModelLayoutBuilder
+class FTrackModelLayoutBuilder
 	: private ISectionLayoutBuilder
 {
 public:
-	FTrackModelLayoutBuilder(TSharedPtr<FViewModel> InSharedOutlinerRoot);
-	~FTrackModelLayoutBuilder();
+	UE_API FTrackModelLayoutBuilder(TSharedPtr<FViewModel> InSharedOutlinerRoot);
+	UE_API ~FTrackModelLayoutBuilder();
 
-	void RefreshLayout(TSharedPtr<FSectionModel> InSection);
+	UE_API void RefreshLayout(TSharedPtr<FSectionModel> InSection);
 
 public:
 
 	// ISectionLayoutBuilder interface
 
-	virtual void PushCategory( FName CategoryName, const FText& DisplayLabel, FGetMovieSceneTooltipText GetGroupTooltipTextDelegate, TFunction<TSharedPtr<UE::Sequencer::FCategoryModel>(FName, const FText&)> OptionalFactory ) override;
-	virtual void SetTopLevelChannel( const FMovieSceneChannelHandle& Channel, TFunction<TSharedPtr<UE::Sequencer::FChannelModel>(FName, const FSectionModel&, const FMovieSceneChannelHandle&)> OptionalFactory ) override;
-	virtual void AddChannel( const FMovieSceneChannelHandle& Channel, TFunction<TSharedPtr<UE::Sequencer::FChannelModel>(FName, const FSectionModel&, const FMovieSceneChannelHandle&)> OptionalFactory ) override;
-	virtual void PopCategory() override;
+	UE_API virtual void PushCategory( FName CategoryName, const FText& DisplayLabel, FGetMovieSceneTooltipText GetGroupTooltipTextDelegate, TFunction<TSharedPtr<UE::Sequencer::FCategoryModel>(FName, const FText&)> OptionalFactory ) override;
+	UE_API virtual void SetTopLevelChannel( const FMovieSceneChannelHandle& Channel, TFunction<TSharedPtr<UE::Sequencer::FChannelModel>(FName, const FSectionModel&, const FMovieSceneChannelHandle&)> OptionalFactory ) override;
+	UE_API virtual void AddChannel( const FMovieSceneChannelHandle& Channel, TFunction<TSharedPtr<UE::Sequencer::FChannelModel>(FName, const FSectionModel&, const FMovieSceneChannelHandle&)> OptionalFactory ) override;
+	UE_API virtual void PopCategory() override;
 
 private:
 
-	void AddChannel( const FMovieSceneChannelHandle& Channel, bool bIsTopLevel, TFunction<TSharedPtr<UE::Sequencer::FChannelModel>(FName, const FSectionModel&, const FMovieSceneChannelHandle&)> OptionalFactory );
+	UE_API void AddChannel( const FMovieSceneChannelHandle& Channel, bool bIsTopLevel, TFunction<TSharedPtr<UE::Sequencer::FChannelModel>(FName, const FSectionModel&, const FMovieSceneChannelHandle&)> OptionalFactory );
 
 private:
 
@@ -140,3 +142,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

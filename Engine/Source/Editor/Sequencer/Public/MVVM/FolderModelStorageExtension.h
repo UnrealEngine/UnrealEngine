@@ -19,27 +19,27 @@ namespace Sequencer
 class FFolderModel;
 class FSequenceModel;
 
-class UE_API FFolderModelStorageExtension
+class FFolderModelStorageExtension
 	: public IDynamicExtension
 	, private UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISequenceDataEventHandler>
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FFolderModelStorageExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FFolderModelStorageExtension)
 
-	FFolderModelStorageExtension();
+	UE_API FFolderModelStorageExtension();
 
-	virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
-	virtual void OnReinitialize() override;
+	UE_API virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
+	UE_API virtual void OnReinitialize() override;
 
-	TSharedPtr<FFolderModel> CreateModelForFolder(UMovieSceneFolder* InFolder, TSharedPtr<FViewModel> DesiredParent = nullptr);
+	UE_API TSharedPtr<FFolderModel> CreateModelForFolder(UMovieSceneFolder* InFolder, TSharedPtr<FViewModel> DesiredParent = nullptr);
 
-	TSharedPtr<FFolderModel> FindModelForFolder(UMovieSceneFolder* InFolder) const;
+	UE_API TSharedPtr<FFolderModel> FindModelForFolder(UMovieSceneFolder* InFolder) const;
 
 private:
 
-	void OnRootFolderAdded(UMovieSceneFolder*) override;
-	void OnRootFolderRemoved(UMovieSceneFolder*) override;
+	UE_API void OnRootFolderAdded(UMovieSceneFolder*) override;
+	UE_API void OnRootFolderRemoved(UMovieSceneFolder*) override;
 
 private:
 

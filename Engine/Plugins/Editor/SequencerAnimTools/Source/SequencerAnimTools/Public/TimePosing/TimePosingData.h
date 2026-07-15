@@ -9,6 +9,8 @@
 
 #include "TimePosingData.generated.h"
 
+#define UE_API SEQUENCERANIMTOOLS_API
+
 /**
  * Time Posing's view-agnostic data model.
  *
@@ -23,13 +25,13 @@
  * is a single key and everything else is in falloff. Far anchors are kept strictly outside
  * their inner middle by at least one display frame so the falloff zones have non-zero width.
  */
-UCLASS()
-class SEQUENCERANIMTOOLS_API UTimePosingData : public UObject
+UCLASS(MinimalAPI)
+class UTimePosingData : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UTimePosingData();
+	UE_API UTimePosingData();
 
 	/** The four anchor times, left to right. */
 	UPROPERTY()
@@ -59,11 +61,11 @@ public:
 	 * the focused MovieScene's display rate changes. Defaults to 1 so anchors can still move at
 	 * sub-display-frame resolution if no rates were ever supplied.
 	 */
-	void SetTicksPerDisplayFrame(int32 InTicksPerDisplayFrame);
+	UE_API void SetTicksPerDisplayFrame(int32 InTicksPerDisplayFrame);
 	int32 GetTicksPerDisplayFrame() const { return TicksPerDisplayFrame; }
 
 	/** @return InTime rounded to the nearest multiple of TicksPerDisplayFrame (banker-safe via DivideAndRoundNearest). */
-	FFrameNumber SnapToDisplayFrame(FFrameNumber InTime) const;
+	UE_API FFrameNumber SnapToDisplayFrame(FFrameNumber InTime) const;
 
 	/**
 	 * Seed the four anchors around InCenter using widths expressed in ticks.
@@ -78,7 +80,7 @@ public:
 	 * (single-frame full-weight band). The falloff width is floor-clamped to one display frame
 	 * so the falloff zones stay non-degenerate. Both falloff sides are set to InFalloff.
 	 */
-	void SeedAroundCenter(FFrameNumber InCenter, FFrameNumber InCenterHalfWidth, FFrameNumber InFalloffWidth, ETimePosingFalloff InFalloff);
+	UE_API void SeedAroundCenter(FFrameNumber InCenter, FFrameNumber InCenterHalfWidth, FFrameNumber InFalloffWidth, ETimePosingFalloff InFalloff);
 
 	/**
 	 * Move a single anchor to a new time. The requested time is first snapped to the nearest
@@ -102,10 +104,10 @@ public:
 	 *         the close-neighbor exception) routes the request through the other anchor. Drag
 	 *         controllers use this to keep ActiveDragAnchor in sync with the data.
 	 */
-	UE::AIE::TimePosing::EAnchor MoveAnchor(UE::AIE::TimePosing::EAnchor InAnchor, FFrameNumber InRequestedTime);
+	UE_API UE::AIE::TimePosing::EAnchor MoveAnchor(UE::AIE::TimePosing::EAnchor InAnchor, FFrameNumber InRequestedTime);
 
 	/** @return the current time of an anchor. */
-	FFrameNumber GetAnchorTime(UE::AIE::TimePosing::EAnchor InAnchor) const;
+	UE_API FFrameNumber GetAnchorTime(UE::AIE::TimePosing::EAnchor InAnchor) const;
 
 	/**
 	 * Compute the weight (0..1) applied to a key at InKeyFrame.
@@ -114,7 +116,7 @@ public:
 	 *  - smooth falloff in the outer two segments
 	 *
 	 */
-	TOptional<double> ComputeWeight(FFrameNumber InKeyFrame) const;
+	UE_API TOptional<double> ComputeWeight(FFrameNumber InKeyFrame) const;
 
 	/**
 	 * Given an observed delta InDelta at the supplied time, return the underlying "full delta"
@@ -125,7 +127,7 @@ public:
 	 * or if the weight is non-positive (division would be undefined). Callers should treat the
 	 * unset case as "this drag did nothing useful for the range".
 	 */
-	TOptional<double> ComputeFullDelta(FFrameNumber InTime, double InDelta) const;
+	UE_API TOptional<double> ComputeFullDelta(FFrameNumber InTime, double InDelta) const;
 
 private:
 	/**
@@ -136,3 +138,5 @@ private:
 	 */
 	int32 TicksPerDisplayFrame = 1;
 };
+
+#undef UE_API

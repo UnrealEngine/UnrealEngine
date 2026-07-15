@@ -6,27 +6,31 @@
 #include "Materials/Material.h"
 #include "WebBrowserAssetManager.generated.h"
 
+#define UE_API WEBBROWSERWIDGET_API
+
 class UMaterial;
 /**
  * 
  */
 
-UCLASS()
-class WEBBROWSERWIDGET_API UWebBrowserAssetManager : public UObject
+UCLASS(MinimalAPI)
+class UWebBrowserAssetManager : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	UE_DEPRECATED(5.8, "UWebBrowserAssetManager is deprecated. LoadDefaultMaterials is no longer necessary for the GetDefaultMaterial functions in IWebBrowserSingleton.")
-	void LoadDefaultMaterials();
+	UE_API void LoadDefaultMaterials();
 
 	UE_DEPRECATED(5.8, "UWebBrowserAssetManager is deprecated. Please use the GetDefaultMaterial functions in IWebBrowserSingleton instead.")
-	UMaterial* GetDefaultMaterial(); 
+	UE_API UMaterial* GetDefaultMaterial(); 
 	UE_DEPRECATED(5.8, "UWebBrowserAssetManager is deprecated. Please use the GetDefaultMaterial functions in IWebBrowserSingleton instead.")
-	UMaterial* GetDefaultTranslucentMaterial(); 
+	UE_API UMaterial* GetDefaultTranslucentMaterial(); 
 
 protected:
 	UPROPERTY()
 	TSoftObjectPtr<UMaterial> DefaultMaterial;
 	TSoftObjectPtr<UMaterial> DefaultTranslucentMaterial;
 };
+
+#undef UE_API

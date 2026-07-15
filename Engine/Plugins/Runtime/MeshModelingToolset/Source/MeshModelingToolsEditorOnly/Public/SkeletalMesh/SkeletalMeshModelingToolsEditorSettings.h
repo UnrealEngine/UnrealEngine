@@ -16,22 +16,22 @@ class USkeletalMeshModelingToolsEditorSettings
 
 public:
 	/** Sets the local rotation axis length */
-	UE_API void SetLocalRotationAxisLength(const float InLocalRotationAxisLength) { LocalRotationAxisLength = InLocalRotationAxisLength; }
+	void SetLocalRotationAxisLength(const float InLocalRotationAxisLength) { LocalRotationAxisLength = InLocalRotationAxisLength; }
 
 	/** Gets the local rotation axis length */
-	UE_API float GetLocalRotationAxisLength() const { return LocalRotationAxisLength; }
+	float GetLocalRotationAxisLength() const { return LocalRotationAxisLength; }
 
 	/** Sets the local rotation axis thickness */
-	UE_API void SetLocalRotationAxisThickness(const float InLocalRotationAxisThickness) { LocalRotationAxisThickness = InLocalRotationAxisThickness; }
+	void SetLocalRotationAxisThickness(const float InLocalRotationAxisThickness) { LocalRotationAxisThickness = InLocalRotationAxisThickness; }
 
 	/** Gets the local rotation axis thickness */
-	UE_API float GetLocalRotationAxisThickness() const { return LocalRotationAxisThickness; }
+	float GetLocalRotationAxisThickness() const { return LocalRotationAxisThickness; }
 
 	/** Sets if all or only the selected local rotation axes are displayed */
-	UE_API void SetShowAllLocalRotationAxes(const bool InShowAllLocalRotationAxes) { bShowAllLocalRotationAxes = InShowAllLocalRotationAxes; }
+	void SetShowAllLocalRotationAxes(const bool InShowAllLocalRotationAxes) { bShowAllLocalRotationAxes = InShowAllLocalRotationAxes; }
 
 	/** Gets if all or only the selected local rotation axes are displayed */
-	UE_API bool GetShowAllLocalRotationAxes() const { return bShowAllLocalRotationAxes; }
+	bool GetShowAllLocalRotationAxes() const { return bShowAllLocalRotationAxes; }
 
 private:
 	UPROPERTY(config)

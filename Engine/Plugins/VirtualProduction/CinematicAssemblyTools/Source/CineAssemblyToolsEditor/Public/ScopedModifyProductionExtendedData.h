@@ -4,6 +4,8 @@
 
 #include "StructUtils/StructView.h"
 
+#define UE_API CINEASSEMBLYTOOLSEDITOR_API
+
 struct FCinematicProduction;
 
 /**
@@ -30,40 +32,40 @@ struct FCinematicProduction;
 * You can specify a specific ExtendedData UScriptStruct type to call update only for that type. If this is not provided at construction time,
 * then all ExtendedData is updated on Finish.
 */
-class CINEASSEMBLYTOOLSEDITOR_API FScopedModifyProductionExtendedData
+class FScopedModifyProductionExtendedData
 {
 public:
 	/** Default constructor that constructs into an inactive state. */
 	FScopedModifyProductionExtendedData() = default;
 
 	/** Given a reference to a production, create a scoped modify instance. */
-	FScopedModifyProductionExtendedData(FCinematicProduction& InProduction);
+	UE_API FScopedModifyProductionExtendedData(FCinematicProduction& InProduction);
 
 	/**
 	* Given a reference to a production and a specific data struct type, create a scoped modify instance.
 	*
 	* If InTargetStruct is not found as an ExtendedData type within the Production, the scoped modify instance is not considered active.
 	*/
-	FScopedModifyProductionExtendedData(FCinematicProduction& InProduction, const UScriptStruct& InTargetStruct);
+	UE_API FScopedModifyProductionExtendedData(FCinematicProduction& InProduction, const UScriptStruct& InTargetStruct);
 
 	/** Destructor that will call Finish. */
-	virtual ~FScopedModifyProductionExtendedData();
+	UE_API virtual ~FScopedModifyProductionExtendedData();
 
 	/**
 	* Returns if this instance is active.
 	* It is considered active if it has not yet finished and has a valid Production reference and target data struct if supplied.
 	*/
-	bool IsActive() const;
+	UE_API bool IsActive() const;
 
 	/** Finish this scoped modify and update the extended data on the target production. */
-	void Finish();
+	UE_API void Finish();
 
 private:
 	/** Original value of the block flag for the production. */
 	bool bOriginalBlockValue = false;
 
 	/** Start the modification and blocking of exported signals. */
-	void Start();
+	UE_API void Start();
 
 	/** View onto the target production object that is being modified. */
 	TStructView<FCinematicProduction> TargetProduction;
@@ -74,3 +76,5 @@ private:
 	/** Whether this instance has had Finish called on it or not. */
 	bool bHasFinished = false;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "Textures/SlateIcon.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 /** One template entry */
 struct FDataflowTemplateOption
 {
@@ -77,24 +79,24 @@ struct FDataflowTemplateFolderRegistration
  *       UChaosClothAsset::StaticClass(),
  *       { TEXT("/ChaosClothEditor/Dataflow/Templates"), FSlateIcon("ChaosClothEditorStyle", "ClassIcon.ChaosClothAsset") });
  */
-class DATAFLOWEDITOR_API FDataflowTemplateRegistry
+class FDataflowTemplateRegistry
 {
 public:
-	static FDataflowTemplateRegistry& Get();
+	static UE_API FDataflowTemplateRegistry& Get();
 
 	/**
 	 * Register a single UDataflow asset as a template for the given asset class.
 	 * Registrations are visible for subclasses of AssetClass.
 	 * Safe to call from any module's StartupModule (game thread only).
 	 */
-	void RegisterTemplateAsset(const UClass* AssetClass, FDataflowTemplateAssetRegistration Registration);
+	UE_API void RegisterTemplateAsset(const UClass* AssetClass, FDataflowTemplateAssetRegistration Registration);
 
 	/**
 	 * Register a content folder to scan for UDataflow template assets for a given asset class.
 	 * Registrations are also visible when the picker is opened for any subclass of AssetClass.
 	 * Safe to call from any module's StartupModule (game thread only).
 	 */
-	void RegisterTemplateFolder(const UClass* AssetClass, FDataflowTemplateFolderRegistration Registration);
+	UE_API void RegisterTemplateFolder(const UClass* AssetClass, FDataflowTemplateFolderRegistration Registration);
 
 	/**
 	 * Build template options for the given asset class by scanning all registered folders
@@ -102,10 +104,12 @@ public:
 	 * A "Blank" option is always prepended.
 	 * Queries the asset registry synchronously — call from the game thread only.
 	 */
-	TArray<FDataflowTemplateOption> GetTemplateOptions(const UClass* AssetClass, bool bAddDefaultBlankOption = true) const;
+	UE_API TArray<FDataflowTemplateOption> GetTemplateOptions(const UClass* AssetClass, bool bAddDefaultBlankOption = true) const;
 
 private:
 	// Keyed by class path so we don't hold raw UClass* pointers across module reloads.
 	TMap<FTopLevelAssetPath, TArray<FDataflowTemplateAssetRegistration>>  AssetRegistrations;
 	TMap<FTopLevelAssetPath, TArray<FDataflowTemplateFolderRegistration>> Registrations;
 };
+
+#undef UE_API

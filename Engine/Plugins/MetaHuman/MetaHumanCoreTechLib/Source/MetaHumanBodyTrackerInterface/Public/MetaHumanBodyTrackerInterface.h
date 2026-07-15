@@ -26,8 +26,8 @@ enum class EMetaHumanBodyTrackerMode : uint8
 	Offline
 };
 
-UCLASS()
-class UE_API AMetaHumanBodyDriverActorInterface : public AActor
+UCLASS(MinimalAPI)
+class AMetaHumanBodyDriverActorInterface : public AActor
 {
 	GENERATED_BODY()
 

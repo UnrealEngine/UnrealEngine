@@ -6,25 +6,27 @@
 #include "LiveLinkDeviceCapability.h"
 #include "LiveLinkDevice_BasicTest.generated.h"
 
+#define UE_API LIVELINKDEVICE_API
 
-UINTERFACE()
-class LIVELINKDEVICE_API ULiveLinkDeviceCapability_BasicTest : public ULiveLinkDeviceCapability
+
+UINTERFACE(MinimalAPI)
+class ULiveLinkDeviceCapability_BasicTest : public ULiveLinkDeviceCapability
 {
 	GENERATED_BODY()
 };
 
 
-class LIVELINKDEVICE_API ILiveLinkDeviceCapability_BasicTest : public ILiveLinkDeviceCapability
+class ILiveLinkDeviceCapability_BasicTest : public ILiveLinkDeviceCapability
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Testing")
-	int32 GetValue() const;
+	UE_API int32 GetValue() const;
 	virtual int32 GetValue_Implementation() const = 0;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Testing")
-	void SetValue(int32 InValue);
+	UE_API void SetValue(int32 InValue);
 	virtual void SetValue_Implementation(int32 InValue) = 0;
 };
 
@@ -71,3 +73,5 @@ class ULiveLinkDeviceSettings_Invalid : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

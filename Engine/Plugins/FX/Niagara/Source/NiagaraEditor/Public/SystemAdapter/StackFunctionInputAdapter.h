@@ -39,7 +39,7 @@ namespace UE::Niagara
 
 		NIAGARAEDITOR_API const FNiagaraTypeDefinition& GetType() const;
 
-		NIAGARAEDITOR_API EValueMode GetValueMode() const { return ValueMode; }
+		EValueMode GetValueMode() const { return ValueMode; }
 
 		NIAGARAEDITOR_API bool TryGetLocalValue(bool& OutValue) const;
 

@@ -24,7 +24,7 @@ struct FFarFieldTransformer : public MeshPartition::FTransformer
 	GENERATED_BODY()
 
 public:
-	UE_API FFarFieldTransformer() = default;
+	FFarFieldTransformer() = default;
 
 	UE_API virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const override;
 

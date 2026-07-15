@@ -49,36 +49,36 @@ namespace Metasound::Editor
 		// Register a pin widget factory for a specific pin category. Categories are broader
 		// classifications like Boolean, Float, Int32, etc. Category delegates are used as a
 		// fallback when no data-type-specific delegate is found.
-		UE_API virtual void RegisterCategoryPin(FName InPinCategory, FOnCreateMetaSoundPinWidget InCreateDelegate) = 0;
+		virtual void RegisterCategoryPin(FName InPinCategory, FOnCreateMetaSoundPinWidget InCreateDelegate) = 0;
 
 		// Unregister a pin widget factory for a pin category.
-		UE_API virtual void UnregisterCategoryPin(FName InPinCategory) = 0;
+		virtual void UnregisterCategoryPin(FName InPinCategory) = 0;
 
 		// Register a pin widget factory for a specific data type. Data type registrations
 		// take priority over category registrations in the widget creation lookup.
-		UE_API virtual void RegisterDataTypePin(FName InDataTypeName, FOnCreateMetaSoundPinWidget InCreateDelegate) = 0;
+		virtual void RegisterDataTypePin(FName InDataTypeName, FOnCreateMetaSoundPinWidget InCreateDelegate) = 0;
 
 		// Unregister a pin widget factory for a data type.
-		UE_API virtual void UnregisterDataTypePin(FName InDataTypeName) = 0;
+		virtual void UnregisterDataTypePin(FName InDataTypeName) = 0;
 
 		// Register a pin type for a MetaSound data type with optional styling parameters.
-		UE_API virtual void RegisterPin(FName InDataTypeName, const FGraphPinParams& Params = FGraphPinParams { }) = 0;
+		virtual void RegisterPin(FName InDataTypeName, const FGraphPinParams& Params = FGraphPinParams { }) = 0;
 
 		// Unregister a previously registered pin type.
-		UE_API virtual void UnregisterPin(FName InDataTypeName) = 0;
+		virtual void UnregisterPin(FName InDataTypeName) = 0;
 
 		// Find the pin type configuration for a registered data type. Returns nullptr if not registered.
-		UE_API virtual const FEdGraphPinType* FindPinType(FName InDataTypeName) const = 0;
+		virtual const FEdGraphPinType* FindPinType(FName InDataTypeName) const = 0;
 
 		// Get custom pin icons for a registered data type via pin reference.
-		UE_API virtual bool GetCustomPinIcons(UEdGraphPin* InPin, const FSlateBrush*& OutConnectedIcon, const FSlateBrush*& OutDisconnectedIcon) const = 0;
+		virtual bool GetCustomPinIcons(UEdGraphPin* InPin, const FSlateBrush*& OutConnectedIcon, const FSlateBrush*& OutDisconnectedIcon) const = 0;
 
 		// Get custom pin icons for a registered data type by name.
-		UE_API virtual bool GetCustomPinIcons(FName InDataType, const FSlateBrush*& OutConnectedIcon, const FSlateBrush*& OutDisconnectedIcon) const = 0;
+		virtual bool GetCustomPinIcons(FName InDataType, const FSlateBrush*& OutConnectedIcon, const FSlateBrush*& OutDisconnectedIcon) const = 0;
 
 		// Get pin color for a pin type. Checks built-in categories (from UMetasoundEditorSettings),
 		// then registered custom colors, then falls back to DefaultPinTypeColor.
-		UE_API virtual FLinearColor GetPinColor(const FEdGraphPinType& InPinType) const = 0;
+		virtual FLinearColor GetPinColor(const FEdGraphPinType& InPinType) const = 0;
 	};
 } // namespace Metasound::Editor
 

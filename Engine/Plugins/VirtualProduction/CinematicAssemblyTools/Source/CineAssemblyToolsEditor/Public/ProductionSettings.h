@@ -208,7 +208,7 @@ public:
 	UProductionSettings() = default;
 
 	/** Maximum number of characters allowed in a Production Name */
-	UE_API constexpr static int32 ProductionNameMaxLength = 256;
+	constexpr static int32 ProductionNameMaxLength = 256;
 
 	//~ Begin UDeveloperSettings overrides
 	virtual FName GetContainerName() const override;

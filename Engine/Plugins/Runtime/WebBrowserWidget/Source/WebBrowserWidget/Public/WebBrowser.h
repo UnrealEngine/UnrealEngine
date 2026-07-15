@@ -6,13 +6,15 @@
 
 #include "WebBrowser.generated.h"
 
+#define UE_API WEBBROWSERWIDGET_API
+
 enum class EWebBrowserConsoleLogSeverity;
 
 /**
  * 
  */
-UCLASS()
-class WEBBROWSERWIDGET_API UWebBrowser : public UWidget
+UCLASS(MinimalAPI)
+class UWebBrowser : public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -27,7 +29,7 @@ public:
 	 * @param NewURL New URL to load
 	 */
 	UFUNCTION(BlueprintCallable, Category="Web Browser")
-	void LoadURL(FString NewURL);
+	UE_API void LoadURL(FString NewURL);
 
 	/**
 	 * Load a string as data to create a web page
@@ -36,7 +38,7 @@ public:
 	 * @param DummyURL Dummy URL for the page
 	 */
 	UFUNCTION(BlueprintCallable, Category="Web Browser")
-	void LoadString(FString Contents, FString DummyURL);
+	UE_API void LoadString(FString Contents, FString DummyURL);
 
 	/**
 	* Executes a JavaScript string in the context of the web page
@@ -44,13 +46,13 @@ public:
 	* @param ScriptText JavaScript string to execute
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Web Browser")
-	void ExecuteJavascript(const FString& ScriptText);
+	UE_API void ExecuteJavascript(const FString& ScriptText);
 
 	/**
 	 * Get the current title of the web page
 	 */
 	UFUNCTION(BlueprintCallable, Category="Web Browser")
-	FText GetTitleText() const;
+	UE_API FText GetTitleText() const;
 
 	/**
 	* Gets the currently loaded URL.
@@ -58,7 +60,7 @@ public:
 	* @return The URL, or empty string if no document is loaded.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Web Browser")
-	FString GetUrl() const;
+	UE_API FString GetUrl() const;
 
 	/** Called when the Url changes. */
 	UPROPERTY(BlueprintAssignable, Category = "Web Browser|Event")
@@ -75,13 +77,13 @@ public:
 public:
 
 	//~ Begin UWidget interface
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End UWidget interface
 
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 protected:
@@ -101,10 +103,12 @@ protected:
 
 protected:
 	// UWidget interface
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget interface
 
-	void HandleOnConsoleMessage(const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity Severity);
-	void HandleOnUrlChanged(const FText& Text);
-	bool HandleOnBeforePopup(FString URL, FString Frame);
+	UE_API void HandleOnConsoleMessage(const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity Severity);
+	UE_API void HandleOnUrlChanged(const FText& Text);
+	UE_API bool HandleOnBeforePopup(FString URL, FString Frame);
 };
+
+#undef UE_API

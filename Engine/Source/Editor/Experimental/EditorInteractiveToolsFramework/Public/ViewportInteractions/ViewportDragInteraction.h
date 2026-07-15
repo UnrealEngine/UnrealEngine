@@ -28,7 +28,7 @@ private:
 public:
 	UE_API UViewportDragInteraction();
 	
-	UE_API virtual bool IsActive() const override { return bIsDragging; }
+	virtual bool IsActive() const override { return bIsDragging; }
 
 	//~ Begin IViewportClickDragBehaviorTarget
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;

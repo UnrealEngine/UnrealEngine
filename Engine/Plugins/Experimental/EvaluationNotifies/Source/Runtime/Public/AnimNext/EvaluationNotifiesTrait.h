@@ -12,6 +12,8 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "EvaluationNotifiesTrait.generated.h"
 
+#define UE_API EVALUATIONNOTIFIESRUNTIME_API
+
 struct FEvaluationNotify_BaseInstance;
 struct FUAFAssetInstance;
 
@@ -37,7 +39,7 @@ namespace UE::UAF
 /**
  * this trait will run evaluation time code for notifies which have a registered handler
  */
-struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, ITimelinePlayer, IUpdate, IEvaluate
+struct FEvaluationNotifiesTrait : FAdditiveTrait, ITimelinePlayer, IUpdate, IEvaluate
 {
 	DECLARE_ANIM_TRAIT(FEvaluationNotifiesTrait, FAdditiveTrait)
 
@@ -66,16 +68,16 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 	};
 
 	// ITimelinePlayer impl
-	virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const override;
+	UE_API virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const override;
 	
 	// IEvaluate impl
-	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
+	UE_API virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 
-	static void RegisterEvaluationHandler(UClass* NotifyType, UScriptStruct* Handler);
-	static void UnregisterEvaluationHandler(UClass* NotifyType);
+	static UE_API void RegisterEvaluationHandler(UClass* NotifyType, UScriptStruct* Handler);
+	static UE_API void UnregisterEvaluationHandler(UClass* NotifyType);
 
 private:
-	static TMap<UClass*, UScriptStruct*> NotifyEvaluationHandlerMap;
+	static UE_API TMap<UClass*, UScriptStruct*> NotifyEvaluationHandlerMap;
 };
 
 } // namespace UE::UAF
@@ -115,3 +117,5 @@ struct FEvaluationNotify_BaseInstance
 	float CurrentTime = 0.f;
 	bool bActive = false;
 };
+
+#undef UE_API

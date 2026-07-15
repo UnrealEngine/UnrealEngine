@@ -13,8 +13,8 @@ class FFrontendFilterCategory;
  * Extremely lightweight object that can be used as a placeholder in an otherwise empty directory.
  * The presence of a placeholder object allows that directory to be submitted to source control.
  */
-UCLASS()
-class DIRECTORYPLACEHOLDER_API UDirectoryPlaceholder : public UObject
+UCLASS(MinimalAPI)
+class UDirectoryPlaceholder : public UObject
 {
 	GENERATED_BODY()
 

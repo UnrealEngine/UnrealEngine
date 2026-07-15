@@ -28,11 +28,11 @@ namespace UE::Editor::Outliner
 		 * @param bUsingQueryConditionsSyntax Whether the owning outliner query description is using the new query condition syntax or not
 		 *									  Useful for query merge which requires both input queries to be using the same syntax
 		 */
-		UE_API virtual void RegisterQueries(DataStorage::ICoreProvider& Storage, const DataStorage::FQueryDescription& OutlinerQueryDescription, 
+		virtual void RegisterQueries(DataStorage::ICoreProvider& Storage, const DataStorage::FQueryDescription& OutlinerQueryDescription, 
 			TWeakPtr<ISceneOutliner> Outliner, bool bUsingQueryConditionsSyntax) = 0;
 		
 		// Unregister any queries required by this data interface
-		UE_API virtual void UnregisterQueries(DataStorage::ICoreProvider& Storage) = 0;
+		virtual void UnregisterQueries(DataStorage::ICoreProvider& Storage) = 0;
 		
 		using FParentIterationCallback = TFunction<bool(const DataStorage::ICoreProvider& Context, DataStorage::RowHandle Parent)>;
 		

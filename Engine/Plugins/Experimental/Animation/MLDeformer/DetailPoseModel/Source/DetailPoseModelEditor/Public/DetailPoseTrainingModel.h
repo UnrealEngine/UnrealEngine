@@ -11,8 +11,8 @@
  * Python code. This allows us to separate it from the Neural Morph Model that we inherited from.
  * We basically find an object of this class type and call the Train method on that in Python.
  */
-UCLASS(Blueprintable)
-class DETAILPOSEMODELEDITOR_API UDetailPoseTrainingModel
+UCLASS(MinimalAPI, Blueprintable)
+class UDetailPoseTrainingModel
 	: public UNeuralMorphTrainingModel
 {
 	GENERATED_BODY()

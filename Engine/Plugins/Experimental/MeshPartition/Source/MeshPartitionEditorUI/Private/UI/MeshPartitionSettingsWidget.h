@@ -91,7 +91,7 @@ public:
 	UE_API void Construct(const FArguments& InArgs);
 	UE_API void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	UE_API virtual FString GetReferencerName() const override {	return TEXT("SMegaMeshSettingsWidget");	}
+	virtual FString GetReferencerName() const override {	return TEXT("SMegaMeshSettingsWidget");	}
 
 private:
 

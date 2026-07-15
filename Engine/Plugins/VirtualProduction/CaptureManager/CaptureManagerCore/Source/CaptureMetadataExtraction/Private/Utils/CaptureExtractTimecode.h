@@ -117,7 +117,7 @@ public:
 	using FTimecodeInfoResult = TValueOrError<UE::CaptureManager::FTimecodeInfo, UE::CaptureManager::ECaptureExtractInfoError>;
 
 	UE_API FCaptureExtractAudioTimecode(const FString& InFilePath);
-	UE_API ~FCaptureExtractAudioTimecode() = default;
+	~FCaptureExtractAudioTimecode() = default;
 
 	UE_API FTimecodeInfoResult Extract();
 	UE_API FTimecodeInfoResult Extract(FFrameRate InFrameRate);

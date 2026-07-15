@@ -74,7 +74,7 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPinStateChanged, const TViewModelPtr<IPinnableExtension>& /*InPinnableExtension*/, const bool /*bInPinned*/)
 	/** Delegate that fires when the pin state of this item changes */
-	static UE_API FOnPinStateChanged& OnPinStateChanged() { return PinStateChangedDelegate; }
+	static FOnPinStateChanged& OnPinStateChanged() { return PinStateChangedDelegate; }
 
 	/*~ IDimmableExtension */
 	UE_API bool IsDimmed() const override;

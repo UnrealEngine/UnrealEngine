@@ -5,6 +5,8 @@
 #include "Templates/SubclassOf.h"
 #include "LiveLinkDevice.generated.h"
 
+#define UE_API LIVELINKDEVICE_API
+
 
 class FJsonObject;
 struct FLiveLinkDeviceWidgetArguments;
@@ -23,8 +25,8 @@ enum class EDeviceHealth : uint8
 };
 
 
-UCLASS(Abstract)
-class LIVELINKDEVICE_API ULiveLinkDeviceSettings : public UObject
+UCLASS(MinimalAPI, Abstract)
+class ULiveLinkDeviceSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -39,8 +41,8 @@ public:
 /**
  * Abstract base class for all Live Link devices.
  */
-UCLASS(Abstract, Blueprintable)
-class LIVELINKDEVICE_API ULiveLinkDevice : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class ULiveLinkDevice : public UObject
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ public:
 
 	/** Human-readable display name for this device. */
 	UFUNCTION(BlueprintCallable, Category="Live Link Device")
-	virtual FText GetDisplayName() const;
+	UE_API virtual FText GetDisplayName() const;
 
 	/** At-a-glance health/"severity" of the device. */
 	UFUNCTION(BlueprintCallable, Category="Live Link Device")
@@ -64,7 +66,7 @@ public:
 	 * Generate the Slate content, for this device's row, for the specified column.
 	 * The default implementation will delegate to the capability CDO where appropriate.
 	 */
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(
+	UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(
 		const FName InColumnId,
 		const FLiveLinkDeviceWidgetArguments& InArgs
 	);
@@ -98,12 +100,14 @@ public:
 
 private:
 	friend ULiveLinkDeviceSubsystem;
-	virtual void InternalDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings);
+	UE_API virtual void InternalDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings);
 	/** Provides an image for the status column in the combined list view. */
-	const struct FSlateBrush* GetHealthImage() const;
+	UE_API const struct FSlateBrush* GetHealthImage() const;
 
 	FGuid DeviceGuid;
 
 	UPROPERTY()
 	TObjectPtr<ULiveLinkDeviceSettings> Settings;
 };
+
+#undef UE_API

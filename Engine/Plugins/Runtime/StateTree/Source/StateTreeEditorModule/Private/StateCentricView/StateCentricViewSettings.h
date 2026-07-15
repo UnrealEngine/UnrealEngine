@@ -93,19 +93,19 @@ public:
 
 	UStateCentricViewSettings();
 
-	UE_API static const UStateCentricViewSettings& Get()
+	static const UStateCentricViewSettings& Get()
 	{
 		return *GetDefault<UStateCentricViewSettings>();
 	}
 
-	UE_API static UStateCentricViewSettings& GetMutable()
+	static UStateCentricViewSettings& GetMutable()
 	{
 		return *GetMutableDefault<UStateCentricViewSettings>();
 	}
 
 	UE_API static const FStateCentricViewPerSchemaSetting& GetSchemaSettingsDefaultFallback(const FStateTreeViewModel* ViewModel);
 
-	UE_API static const FStateCentricViewPerSchemaSetting& GetSchemaSettingsDefaultFallback(const TSubclassOf<UStateTreeSchema> InSchema)
+	static const FStateCentricViewPerSchemaSetting& GetSchemaSettingsDefaultFallback(const TSubclassOf<UStateTreeSchema> InSchema)
 	{
 		if (const FStateCentricViewPerSchemaSetting* SchemaSettings = UStateCentricViewSettings::Get().PerSchemaSettings.Find(TSoftClassPtr<UStateTreeSchema>(InSchema)))
 		{

@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Templates/ValueOrError.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
@@ -22,18 +24,20 @@ enum class EProcessRunnerError : int32
 
 using FProcessRunnerResult = TValueOrError<TArray<uint8>, EProcessRunnerError>;
 
-class UE_INTERNAL CAPTUREUTILS_API FProcessRunner
+class UE_INTERNAL FProcessRunner
 {
 public:
-	static FProcessRunnerResult Run(
+	static UE_API FProcessRunnerResult Run(
 		const FString& InProcessPath, 
 		const FString& InProcessArguments, 
 		const FStopToken* InStopToken = nullptr, 
 		const TOptional<int32> InTimeoutSeconds = TOptional<int32>());
 
 private:
-	static TArray<uint8> ReadPipe(void* InPipe);
-	static TArray<uint8> DrainPipe(void* InPipe);
+	static UE_API TArray<uint8> ReadPipe(void* InPipe);
+	static UE_API TArray<uint8> DrainPipe(void* InPipe);
 };
 
 }
+
+#undef UE_API

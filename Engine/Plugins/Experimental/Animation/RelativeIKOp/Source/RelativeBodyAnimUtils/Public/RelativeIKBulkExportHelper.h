@@ -6,22 +6,26 @@
 
 #include "RelativeIKBulkExportHelper.generated.h"
 
+#define UE_API RELATIVEBODYANIMUTILS_API
+
 class UIKRetargeter;
 class UAnimSequence;
 
 /**
  * BPFL helper for running bulk anim retarget for export
  */
-UCLASS(Transient, meta=(ScriptName="RelativeBodyBulkExportHelper"))
-class RELATIVEBODYANIMUTILS_API URelativeIKBulkExportHelper : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, Transient, meta=(ScriptName="RelativeBodyBulkExportHelper"))
+class URelativeIKBulkExportHelper : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category = "Export Tools")
-	static void BulkRetargetSequences(
+	static UE_API void BulkRetargetSequences(
 		UIKRetargeter* RetargetAsset,
 		UPARAM(ref) const TArray<UAnimSequence*>& RetargetSequenceList,
 		const FString& OutPath,
 		USkeletalMesh* SourceMesh = nullptr,
 		USkeletalMesh* TargetMesh = nullptr);
 };
+
+#undef UE_API

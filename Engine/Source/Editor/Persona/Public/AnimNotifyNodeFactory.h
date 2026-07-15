@@ -26,7 +26,7 @@ public:
 	UE_API static void UnregisterFactory(FDelegateHandle InHandle);
 
 	/** Get registered factories. */
-	UE_API static const TArray<FAnimNotifyNodeFactoryFunction>& GetRegisteredFactories() { return RegisteredFactories; }
+	static const TArray<FAnimNotifyNodeFactoryFunction>& GetRegisteredFactories() { return RegisteredFactories; }
 
 private:
 

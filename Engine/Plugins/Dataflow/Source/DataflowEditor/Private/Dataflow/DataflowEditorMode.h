@@ -118,8 +118,8 @@ public:
 	UE_API TObjectPtr<UDataflowEdNode> GetSelectedNode() const;
 	UE_API FName GetSelectedNodeTypeName() const;
 
-	UE_API FText GetUserMessage() const { return UserMessage; }
-	UE_API bool HasUserMessage() const { return !UserMessage.IsEmpty(); }
+	FText GetUserMessage() const { return UserMessage; }
+	bool HasUserMessage() const { return !UserMessage.IsEmpty(); }
 
 private:
 	friend class FDataflowEditorToolkit;

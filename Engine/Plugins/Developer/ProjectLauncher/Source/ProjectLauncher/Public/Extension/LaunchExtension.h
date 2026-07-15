@@ -180,8 +180,8 @@ namespace ProjectLauncher
 		 */
 		UE_API void CustomizeTree();
 
-		UE_API virtual void OnAdded() {};
-		UE_API virtual void OnRemoved() {};
+		virtual void OnAdded() {};
+		virtual void OnRemoved() {};
 
 		/**
 		 * Broadcast an event to all other extension instances associated to the same profile.
@@ -191,7 +191,7 @@ namespace ProjectLauncher
 		/**
 		 * The listener checks the incoming event name and chooses to handle the event accordingly.
 		 */
-		UE_API virtual void HandleEventCallback(const FString& EventName, void* EventData) {}
+		virtual void HandleEventCallback(const FString& EventName, void* EventData) {}
 
 		/**
 		 * Search for the extension instances associated with the given profile by name

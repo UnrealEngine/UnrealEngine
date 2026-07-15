@@ -26,8 +26,8 @@ struct FLiveLinkDeviceWidgetArguments
  * class default object (CDO), and provides a place to manage centralized
  * state related to the capability.
  */
-UINTERFACE(Blueprintable)
-class LIVELINKDEVICE_API ULiveLinkDeviceCapability : public UInterface
+UINTERFACE(MinimalAPI, Blueprintable)
+class ULiveLinkDeviceCapability : public UInterface
 {
 	GENERATED_BODY()
 
@@ -119,7 +119,7 @@ private:
 };
 
 
-class LIVELINKDEVICE_API ILiveLinkDeviceCapability
+class ILiveLinkDeviceCapability
 {
 	GENERATED_BODY()
 };

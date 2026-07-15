@@ -39,7 +39,7 @@ public:
 	UE_API FFilterConfiguratorNode(bool bInIsGroup);
 
 	UE_DEPRECATED(5.8, "Use constructor without Name")
-	UE_API FFilterConfiguratorNode(FName InName, bool bInIsGroup) : FFilterConfiguratorNode(bInIsGroup) {}
+	FFilterConfiguratorNode(FName InName, bool bInIsGroup) : FFilterConfiguratorNode(bInIsGroup) {}
 
 	static UE_API TSharedRef<FFilterConfiguratorNode> DeepCopy(const FFilterConfiguratorNode& Node);
 

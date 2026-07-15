@@ -8,6 +8,8 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Discriminator for FDataflowPickerResult::Type. */
@@ -44,7 +46,7 @@ struct FDataflowPickerResult
  * Typical usage:
  *   FDataflowPickerResult Result = SDataflowTemplatePicker::ShowModal(Templates, ParentWindow);
  */
-class DATAFLOWEDITOR_API SDataflowTemplatePicker : public SCompoundWidget
+class SDataflowTemplatePicker : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SDataflowTemplatePicker)
@@ -54,13 +56,13 @@ public:
 		SLATE_ARGUMENT(TWeakPtr<SWindow>,               ParentWindow)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/**
 	 * Creates a modal window, blocks until dismissed, then returns the result.
 	 * Pass a valid ParentWindow to centre the dialog; nullptr uses the main window.
 	 */
-	static FDataflowPickerResult ShowModal(
+	static UE_API FDataflowPickerResult ShowModal(
 		const TArray<FDataflowTemplateOption>& Templates,
 		TSharedPtr<SWindow>                    ParentWindow = nullptr);
 
@@ -68,27 +70,27 @@ public:
 
 private:
 	// Build helpers
-	TSharedRef<SWidget> BuildTemplateGrid();
-	TSharedRef<SWidget> MakeTemplateTile(const FDataflowTemplateOption& Option, int32 Index);
-	TSharedRef<SWidget> BuildAssetPickerSection();
-	TSharedRef<SWidget> MakeAssetPickerMenu();
-	TSharedRef<SWidget> BuildBottomBar();
+	UE_API TSharedRef<SWidget> BuildTemplateGrid();
+	UE_API TSharedRef<SWidget> MakeTemplateTile(const FDataflowTemplateOption& Option, int32 Index);
+	UE_API TSharedRef<SWidget> BuildAssetPickerSection();
+	UE_API TSharedRef<SWidget> MakeAssetPickerMenu();
+	UE_API TSharedRef<SWidget> BuildBottomBar();
 
 	// Interaction
-	void    OnTemplateTileChecked(ECheckBoxState NewState, int32 Index);
-	void    OnAssetSelected(const FAssetData& AssetData);
-	void    OnAssetDoubleClicked(const FAssetData& AssetData);
-	void    OnClearAssetSelection();
-	FReply  OnNoDataflowClicked();
-	FReply  OnOKClicked();
-	FReply  OnCancelClicked();
-	void    CloseOwnerWindow();
+	UE_API void    OnTemplateTileChecked(ECheckBoxState NewState, int32 Index);
+	UE_API void    OnAssetSelected(const FAssetData& AssetData);
+	UE_API void    OnAssetDoubleClicked(const FAssetData& AssetData);
+	UE_API void    OnClearAssetSelection();
+	UE_API FReply  OnNoDataflowClicked();
+	UE_API FReply  OnOKClicked();
+	UE_API FReply  OnCancelClicked();
+	UE_API void    CloseOwnerWindow();
 
 	// Attribute getters (used by Slate attribute bindings)
-	ECheckBoxState GetTileCheckState(int32 Index) const;
-	bool           IsOKEnabled() const;
-	FText          GetSelectedAssetLabel() const;
-	bool           HasAssetSelected() const;
+	UE_API ECheckBoxState GetTileCheckState(int32 Index) const;
+	UE_API bool           IsOKEnabled() const;
+	UE_API FText          GetSelectedAssetLabel() const;
+	UE_API bool           HasAssetSelected() const;
 
 	// State
 	TArray<FDataflowTemplateOption> Templates;
@@ -97,3 +99,5 @@ private:
 	FDataflowPickerResult           CandidateResult;
 	FDataflowPickerResult           Result;
 };
+
+#undef UE_API

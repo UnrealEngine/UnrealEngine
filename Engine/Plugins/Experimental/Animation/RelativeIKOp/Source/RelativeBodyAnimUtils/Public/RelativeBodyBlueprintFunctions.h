@@ -7,10 +7,12 @@
 
 #include "RelativeBodyBlueprintFunctions.generated.h"
 
+#define UE_API RELATIVEBODYANIMUTILS_API
+
 struct FPropsInfo;
 
-USTRUCT(BlueprintType)
-struct RELATIVEBODYANIMUTILS_API FRelativeBodyAnimModifierOptions
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRelativeBodyAnimModifierOptions
 {
 	GENERATED_BODY()
 
@@ -40,8 +42,8 @@ struct RELATIVEBODYANIMUTILS_API FRelativeBodyAnimModifierOptions
 	TSubclassOf<URelativeBodyAnimNotifyBase> NotifyClass = nullptr;
 };
 
-USTRUCT(BlueprintType)
-struct RELATIVEBODYANIMUTILS_API FPropBodyAnimModifierOptions : public FRelativeBodyAnimModifierOptions
+USTRUCT(MinimalAPI, BlueprintType)
+struct FPropBodyAnimModifierOptions : public FRelativeBodyAnimModifierOptions
 {
 	GENERATED_BODY()
 
@@ -62,27 +64,29 @@ struct RELATIVEBODYANIMUTILS_API FPropBodyAnimModifierOptions : public FRelative
 /**
  * BPFL helper for setting up anim modifier 
  */
-UCLASS(Transient, meta=(ScriptName="RelativeBodyAnimModifyHelper"))
-class RELATIVEBODYANIMUTILS_API URelativeBodyAnimBlueprintFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, Transient, meta=(ScriptName="RelativeBodyAnimModifyHelper"))
+class URelativeBodyAnimBlueprintFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier", meta=(DeprecatedFunction, DeprecationMessage="Set prop attach SocketName directly in Props Info"))
-	static void SetPropAttachBone(UPARAM(ref) FPropsInfo& Info, FName AttachBoneName);
+	static UE_API void SetPropAttachBone(UPARAM(ref) FPropsInfo& Info, FName AttachBoneName);
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier", meta=(DeprecatedFunction, DeprecationMessage="Get prop attach SocketName directly from Props Info"))
-	static FName GetPropAttachBone(const FPropsInfo& Info);
+	static UE_API FName GetPropAttachBone(const FPropsInfo& Info);
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Notify")
-	static float GetSegmentStartTime(const FAnimNotifyEvent& AnimNotifyEvent);
+	static UE_API float GetSegmentStartTime(const FAnimNotifyEvent& AnimNotifyEvent);
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
-	static void SetRelativeAnimModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options);
+	static UE_API void SetRelativeAnimModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options);
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
-	static void BulkUpdateRelativeBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options);
+	static UE_API void BulkUpdateRelativeBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options);
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
-	static void BulkUpdatePropBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options);
+	static UE_API void BulkUpdatePropBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options);
 };
+
+#undef UE_API

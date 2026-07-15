@@ -12,8 +12,8 @@
 /**
  * Wrapper struct so we can return an array of mesh vertex data
  */
-USTRUCT(BlueprintType)
-struct UE_API FArrayOfVertices
+USTRUCT(MinimalAPI, BlueprintType)
+struct FArrayOfVertices
 {
 	GENERATED_BODY()
 
@@ -25,8 +25,8 @@ struct UE_API FArrayOfVertices
 /** 
 *   Blueprint class to allow a DNA rig to be evaluated for raw control values and the mesh vertices returned
 */
-UCLASS(BlueprintType, Blueprintable)
-class UE_API UEvaluateRig : public UObject
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class UEvaluateRig : public UObject
 {
 	GENERATED_BODY()
 

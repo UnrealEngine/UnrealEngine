@@ -18,6 +18,8 @@
 
 #include "PropertyEditorTestObject.generated.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 class AActor;
 class IAnimClassInterface;
 class ITableRow;
@@ -112,8 +114,8 @@ struct FPropertyEditTestTextStruct
 	FText NormalProperty;
 };
 
-USTRUCT()
-struct PROPERTYEDITOR_API FPropertyEditorTestSubStruct
+USTRUCT(MinimalAPI)
+struct FPropertyEditorTestSubStruct
 {
 	GENERATED_BODY()
 
@@ -140,8 +142,8 @@ struct PROPERTYEDITOR_API FPropertyEditorTestSubStruct
 /**
  * This structs properties should be pushed out to categories inside its parent category unless it is in an array
  */
-USTRUCT()
-struct PROPERTYEDITOR_API FPropertyEditorTestBasicStruct
+USTRUCT(MinimalAPI)
+struct FPropertyEditorTestBasicStruct
 {
 	GENERATED_BODY()
 
@@ -226,8 +228,8 @@ struct FPropertyEditorTestInstancedStruct
 	TObjectPtr<UPropertyEditorTestInstancedObject> Object { nullptr };
 };
 
-UCLASS(transient, BlueprintType, EditInlineNew)
-class PROPERTYEDITOR_API UPropertyEditorTestObject : public UObject
+UCLASS(MinimalAPI, transient, BlueprintType, EditInlineNew)
+class UPropertyEditorTestObject : public UObject
 {
 	GENERATED_BODY()
 
@@ -913,21 +915,23 @@ class APropertyEditorTestActor : public AActor
 class IDetailTreeNode;
 class IPropertyRowGenerator;
 
-UCLASS()
-class PROPERTYEDITOR_API UPropertyEditorRowGeneratorTest : public UObject
+UCLASS(MinimalAPI)
+class UPropertyEditorRowGeneratorTest : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	TSharedRef<SWidget> GenerateWidget();
+	UE_API TSharedRef<SWidget> GenerateWidget();
 
 private:
-	void OnRowsRefreshed();
-	TSharedRef<ITableRow> GenerateListRow(TSharedPtr<IDetailTreeNode> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API void OnRowsRefreshed();
+	UE_API TSharedRef<ITableRow> GenerateListRow(TSharedPtr<IDetailTreeNode> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 private:
 	TArray<TSharedPtr<IDetailTreeNode>> DetailsNodes;
 	TSharedPtr<SListView<TSharedPtr<IDetailTreeNode>>> ListView;
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;
 };
+
+#undef UE_API

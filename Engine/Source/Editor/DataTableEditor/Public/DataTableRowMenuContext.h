@@ -8,8 +8,8 @@
 
 class FDataTableEditor;
 
-UCLASS()
-class DATATABLEEDITOR_API UDataTableRowMenuContext : public UAssetEditorToolkitMenuContext
+UCLASS(MinimalAPI)
+class UDataTableRowMenuContext : public UAssetEditorToolkitMenuContext
 {
 	GENERATED_BODY()
 	

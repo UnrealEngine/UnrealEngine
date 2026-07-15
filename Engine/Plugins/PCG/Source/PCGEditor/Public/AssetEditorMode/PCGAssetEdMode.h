@@ -41,7 +41,7 @@ public:
 	PCGEDITOR_API bool IsAnyToolActive() const;
 
 	/** Set the PCG editor this mode is associated with */
-	PCGEDITOR_API void SetPCGEditor(TWeakPtr<class FPCGEditor> InPCGEditor) { PCGEditor = InPCGEditor; }
+	void SetPCGEditor(TWeakPtr<class FPCGEditor> InPCGEditor) { PCGEditor = InPCGEditor; }
 
 	/** Get the PCG editor this mode is associated with */
 	TSharedPtr<class FPCGEditor> GetPCGEditor() const { return PCGEditor.Pin(); }

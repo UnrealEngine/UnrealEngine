@@ -9,6 +9,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "AnimNode_EvaluationNotifies.generated.h"
 
+#define UE_API EVALUATIONNOTIFIESRUNTIME_API
+
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
@@ -33,8 +35,8 @@ struct FEvaluationNotifyInstance
 };
 
 // add procedural delta to the root motion attribute 
-USTRUCT(BlueprintInternalUseOnly)
-struct EVALUATIONNOTIFIESRUNTIME_API FAnimNode_EvaluationNotifies : public FAnimNode_SkeletalControlBase
+USTRUCT(MinimalAPI, BlueprintInternalUseOnly)
+struct FAnimNode_EvaluationNotifies : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
@@ -59,21 +61,21 @@ struct EVALUATIONNOTIFIESRUNTIME_API FAnimNode_EvaluationNotifies : public FAnim
 	TMap<FName, FTransform> NamedTransforms;
 
 	// FAnimNodeBase interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	// End of FAnimNodeBase interface
 	
 	// FAnimNode_SkeletalControlBase interface
-	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
-	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
+	UE_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override { return true; }
 	// End of FAnimNode_SkeletalControlBase interface
 
-	static void RegisterEvaluationHandler(UClass* NotifyType, UScriptStruct* Handler);
-	static void UnregisterEvaluationHandler(UClass* NotifyType);
+	static UE_API void RegisterEvaluationHandler(UClass* NotifyType, UScriptStruct* Handler);
+	static UE_API void UnregisterEvaluationHandler(UClass* NotifyType);
 
 private:
-	void GetEvaluationNotifiesFromAnimation(const UAnimSequenceBase* Animation, TArray<FInstancedStruct>& OutNotifyInstances);
+	UE_API void GetEvaluationNotifiesFromAnimation(const UAnimSequenceBase* Animation, TArray<FInstancedStruct>& OutNotifyInstances);
 
 	FTransform RootBoneTransform;
 	TArray<FInstancedStruct> Tags;
@@ -81,8 +83,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const UAnimSequenceBase> CurrentSequence = nullptr;
 
-	static TMap<UClass*, UScriptStruct*> NotifyEvaluationHandlerMap;
+	static UE_API TMap<UClass*, UScriptStruct*> NotifyEvaluationHandlerMap;
 
 	// Update Counter for detecting being relevant
 	FGraphTraversalCounter UpdateCounter;
 };
+
+#undef UE_API

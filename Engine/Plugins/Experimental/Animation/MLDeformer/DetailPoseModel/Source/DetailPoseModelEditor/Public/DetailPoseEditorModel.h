@@ -7,6 +7,8 @@
 #include "DetailPoseModel.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API DETAILPOSEMODELEDITOR_API
+
 class UDetailPoseModelInstance;
 class UNeuralMorphNetworkInstance;
 
@@ -19,44 +21,44 @@ namespace UE::DetailPoseModel
 	/**
 	 * The editor model for the Detail Pose Model.
 	 */
-	class DETAILPOSEMODELEDITOR_API FDetailPoseEditorModel
+	class FDetailPoseEditorModel
 		: public UE::NeuralMorphModel::FNeuralMorphEditorModel
 	{
 	public:
 		// We need to implement this static MakeInstance method.
-		static FMLDeformerEditorModel* MakeInstance();
+		static UE_API FMLDeformerEditorModel* MakeInstance();
 
 		// FGCObject overrides.
 		FString GetReferencerName() const override final						{ return TEXT("FDetailPoseEditorModel"); }
 		// ~END FGCObject overrides.
 	
 		// FMLDeformerEditorModel overrides.
-		FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const override final;
-		void UpdateTimelineTrainingAnimList() override final;
-		void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override final;
-		void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override final;
-		void InitInputInfo(UMLDeformerInputInfo* InputInfo) override final;
-		void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene) override final;
-		void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override final;
-		void UpdateActorVisibility() override final;
-		ETrainingResult Train() override final;
+		UE_API FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const override final;
+		UE_API void UpdateTimelineTrainingAnimList() override final;
+		UE_API void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override final;
+		UE_API void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override final;
+		UE_API void InitInputInfo(UMLDeformerInputInfo* InputInfo) override final;
+		UE_API void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene) override final;
+		UE_API void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override final;
+		UE_API void UpdateActorVisibility() override final;
+		UE_API ETrainingResult Train() override final;
 		// ~END FMLDeformerEditorModel overrides.
 
 		// FMLDeformerMorphModelEditorModel overrides.
-		void InitEngineMorphTargets(const TArray<FVector3f>& Deltas) override final;
+		UE_API void InitEngineMorphTargets(const TArray<FVector3f>& Deltas) override final;
 		// ~END FMLDeformerMorphModelEditorModel overrides.
 
 		/** Get a pointer to the runtime model. */
 		UDetailPoseModel* GetDetailPoseModel() const							{ return Cast<UDetailPoseModel>(Model); }
 
 	private:
-		void CalculateDetailPoseDeltas(TArray<FVector3f>& OutDeltas, TArray<FDetailPoseModelDetailPose>& OutDetailPoses);
-		void CalculateDetailPoseDeltas(int32 DetailPoseIndex, FMLDeformerGeomCacheSampler& Sampler, UDetailPoseModelInstance* ModelInstance, TArrayView<FVector3f> OutDeltas, FDetailPoseModelDetailPose& OutDetailPose);
+		UE_API void CalculateDetailPoseDeltas(TArray<FVector3f>& OutDeltas, TArray<FDetailPoseModelDetailPose>& OutDetailPoses);
+		UE_API void CalculateDetailPoseDeltas(int32 DetailPoseIndex, FMLDeformerGeomCacheSampler& Sampler, UDetailPoseModelInstance* ModelInstance, TArrayView<FVector3f> OutDeltas, FDetailPoseModelDetailPose& OutDetailPose);
 
-		FDetailPoseModelEditorActor* CreateDetailPoseActor(UWorld* World) const;
-		void UpdateDetailPoseActor(FDetailPoseModelEditorActor& Actor) const;
+		UE_API FDetailPoseModelEditorActor* CreateDetailPoseActor(UWorld* World) const;
+		UE_API void UpdateDetailPoseActor(FDetailPoseModelEditorActor& Actor) const;
 
-		UMLDeformerComponent* GetTestMLDeformerComponent() const;
+		UE_API UMLDeformerComponent* GetTestMLDeformerComponent() const;
 
 	private:
 		/** The training input anim object that holds the detail pose anim sequence and geom cache sequence. */
@@ -74,3 +76,5 @@ namespace UE::DetailPoseModel
 	};
 
 }	// namespace UE::DetailPoseModel
+
+#undef UE_API

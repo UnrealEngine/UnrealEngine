@@ -7,7 +7,7 @@
 
 class UAnimBlueprintExtension;
 
-class ANIMGRAPH_API IAnimGraph_SequencerMixerTargetConnector : public IModularFeature
+class IAnimGraph_SequencerMixerTargetConnector : public IModularFeature
 {
 public:
 

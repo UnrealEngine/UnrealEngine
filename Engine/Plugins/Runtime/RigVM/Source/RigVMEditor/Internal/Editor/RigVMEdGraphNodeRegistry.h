@@ -47,10 +47,10 @@ namespace UE::RigVMEditor
 			const bool bForceUpdate = false);
 
 		/** Returns the currently registered ed graph nodes which correspond to the node type and have connected pins */
-		UE_API const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetConnectedEdGrapNodes() const { return WeakConnectedEdGraphNodes; }
+		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetConnectedEdGrapNodes() const { return WeakConnectedEdGraphNodes; }
 
 		/** Returns the currently registered ed graph nodes which correspond to the node type and do not have any connected pins */
-		UE_API const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetDisconnectedEdGrapNodes() const { return WeakDisconnectedEdGraphNodes; }
+		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetDisconnectedEdGrapNodes() const { return WeakDisconnectedEdGraphNodes; }
 
 		/** Delegate broadcasted when the registry was updated */
 		FSimpleMulticastDelegate OnPostRegistryUpdated;

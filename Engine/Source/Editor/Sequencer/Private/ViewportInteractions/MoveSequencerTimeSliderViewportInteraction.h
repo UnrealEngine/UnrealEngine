@@ -9,22 +9,24 @@
 #include "MovieSceneFwd.h"
 #include "MoveSequencerTimeSliderViewportInteraction.generated.h"
 
+#define UE_API SEQUENCER_API
+
 class FSequencerEdMode;
 /**
  * 
  */
-UCLASS()
-class SEQUENCER_API UMoveSequencerTimeSliderViewportInteraction : public UViewportDragInteraction
+UCLASS(MinimalAPI)
+class UMoveSequencerTimeSliderViewportInteraction : public UViewportDragInteraction
 {
 	GENERATED_BODY()
 	
 public:
-	UMoveSequencerTimeSliderViewportInteraction();
+	UE_API UMoveSequencerTimeSliderViewportInteraction();
 	
-	virtual bool CanBeActivated() const override;
-	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
-	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
-	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
+	UE_API virtual bool CanBeActivated() const override;
+	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
+	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
+	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
 	
 	FSequencerEdMode* EdMode = nullptr;
 	
@@ -33,3 +35,5 @@ private:
 	FFrameTime StartingFrame;
 	EMovieScenePlayerStatus::Type NextPlayerStatus = EMovieScenePlayerStatus::Stopped;
 };
+
+#undef UE_API

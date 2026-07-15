@@ -85,8 +85,8 @@ namespace UE::MetaHuman::TDSUtils
 /**
  * Utility class for acquiring and releasing TDS accounts.
  */
-UCLASS()
-class UE_API UMetaHumanTDSUtils : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMetaHumanTDSUtils : public UBlueprintFunctionLibrary
 {
 public:
 	GENERATED_BODY()
@@ -100,7 +100,7 @@ public:
 	 * @return	Accound ID of acquired TDS account.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|TDS")
-	static FString AcquireTdsAccount(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId = FString(TEXT("")));
+	static UE_API FString AcquireTdsAccount(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId = FString(TEXT("")));
 
 	/**
 	 * Releases the account back to the pool.
@@ -110,7 +110,7 @@ public:
 	 * @return True if account was released, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|TDS")
-	static bool ReleaseTdsAccount(const FString& InTemplateHost, const FString& InAccountId);
+	static UE_API bool ReleaseTdsAccount(const FString& InTemplateHost, const FString& InAccountId);
 };
 
 #undef UE_API

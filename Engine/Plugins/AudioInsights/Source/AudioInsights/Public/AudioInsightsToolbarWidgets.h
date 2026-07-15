@@ -11,36 +11,36 @@ class SWidget;
 
 namespace UE::Audio::Insights
 {
-	class UE_API FToolbarWidgets final
+	class FToolbarWidgets final
 	{
 	public:
-		FToolbarWidgets();
-		~FToolbarWidgets();
+		UE_API FToolbarWidgets();
+		UE_API ~FToolbarWidgets();
 
-		TSharedRef<SWidget> MakeCacheLabelWidget();
-		TSharedRef<SWidget> MakeCachePauseButtonWidget();
-		TSharedRef<SWidget> MakeCacheStopButtonWidget();
-		TSharedRef<SWidget> MakeCacheResumeButtonWidget();
-		TSharedRef<SWidget> MakeCacheFollowButtonWidget();
-		TSharedRef<SWidget> MakeCacheCurrentTimestampWidget();
-		TSharedRef<SWidget> MakeCacheBeginTimestampWidget();
-		TSharedRef<SWidget> MakeCacheEndTimestampWidget();
-		TSharedRef<SWidget> MakeCacheSizeAndDurationWidget();
-		TSharedRef<SWidget> MakeCacheNudgeBackButtonWidget();
-		TSharedRef<SWidget> MakeCacheTimelineRulerWidget();
-		TSharedRef<SWidget> MakeCacheNudgeForwardButtonWidget();
-		TSharedRef<SWidget> MakeCacheSettingsButtonWidget();
+		UE_API TSharedRef<SWidget> MakeCacheLabelWidget();
+		UE_API TSharedRef<SWidget> MakeCachePauseButtonWidget();
+		UE_API TSharedRef<SWidget> MakeCacheStopButtonWidget();
+		UE_API TSharedRef<SWidget> MakeCacheResumeButtonWidget();
+		UE_API TSharedRef<SWidget> MakeCacheFollowButtonWidget();
+		UE_API TSharedRef<SWidget> MakeCacheCurrentTimestampWidget();
+		UE_API TSharedRef<SWidget> MakeCacheBeginTimestampWidget();
+		UE_API TSharedRef<SWidget> MakeCacheEndTimestampWidget();
+		UE_API TSharedRef<SWidget> MakeCacheSizeAndDurationWidget();
+		UE_API TSharedRef<SWidget> MakeCacheNudgeBackButtonWidget();
+		UE_API TSharedRef<SWidget> MakeCacheTimelineRulerWidget();
+		UE_API TSharedRef<SWidget> MakeCacheNudgeForwardButtonWidget();
+		UE_API TSharedRef<SWidget> MakeCacheSettingsButtonWidget();
 
 	private:
-		void InitializeDelegates();
-		void DeinitializeDelegates();
+		UE_API void InitializeDelegates();
+		UE_API void DeinitializeDelegates();
 
-		TSharedRef<SWidget> MakeCacheSettingsMenuContent();
+		UE_API TSharedRef<SWidget> MakeCacheSettingsMenuContent();
 
-		double GetCurrentRelativeTime() const;
-		void OnAnalysisStarting(const double Timestamp);
-		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
-		void OnTimeControlMethodReset();
+		UE_API double GetCurrentRelativeTime() const;
+		UE_API void OnAnalysisStarting(const double Timestamp);
+		UE_API void OnTimingViewTimeMarkerChanged(double InTimeMarker);
+		UE_API void OnTimeControlMethodReset();
 
 		bool bIsPaused = false;
 		bool bTimelineAutoScroll = true;

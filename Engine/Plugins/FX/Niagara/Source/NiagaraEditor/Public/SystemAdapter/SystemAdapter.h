@@ -37,7 +37,7 @@ namespace UE::Niagara
 
 		NIAGARAEDITOR_API FName GetName() const;
 
-		NIAGARAEDITOR_API FName GetNamespacedName() const { return UserParameterWithOffset.GetName(); }
+		FName GetNamespacedName() const { return UserParameterWithOffset.GetName(); }
 
 		NIAGARAEDITOR_API bool TryGetValue(bool &OutValue) const;
 

@@ -6,6 +6,8 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "CineCameraSceneCaptureComponent.generated.h"
 
+#define UE_API CINECAMERASCENECAPTURE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogCineCapture, Log, All);
 
 class FCineCameraCaptureSceneViewExtension;
@@ -17,8 +19,8 @@ class UCineCameraComponent;
 * Cine Capture Component is required to be parented to Cine Camera Component or a class that extends it.
 * 
 */
-UCLASS(hidecategories = (Transform, Collision, Object, Physics, SceneComponent, PostProcessVolume, Projection, Rendering, PlanarReflection), ClassGroup = Rendering, editinlinenew, meta = (BlueprintSpawnableComponent))
-class CINECAMERASCENECAPTURE_API UCineCaptureComponent2D : public USceneCaptureComponent2D
+UCLASS(MinimalAPI, hidecategories = (Transform, Collision, Object, Physics, SceneComponent, PostProcessVolume, Projection, Rendering, PlanarReflection), ClassGroup = Rendering, editinlinenew, meta = (BlueprintSpawnableComponent))
+class UCineCaptureComponent2D : public USceneCaptureComponent2D
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -56,19 +58,21 @@ public:
 	TSoftObjectPtr<UCineCameraComponent> CineCameraComponent;
 
 public:
-	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder) override;
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	UE_API virtual void UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
 
 	/** Used for validation of this componet's attachment to Cine Camera Component. */
-	virtual void OnAttachmentChanged() override; 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void OnAttachmentChanged() override; 
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
-	void CheckResizeRenderTarget();
-	void ValidateCineCameraComponent();
+	UE_API void CheckResizeRenderTarget();
+	UE_API void ValidateCineCameraComponent();
 
 private:
 	/** This scene view extension is used to get ahold of views during the setup process. */
 	TSharedPtr<FCineCameraCaptureSceneViewExtension, ESPMode::ThreadSafe> CineCaptureSVE;
 };
+
+#undef UE_API

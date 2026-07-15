@@ -235,13 +235,13 @@ namespace ProjectLauncher
 		UE_API virtual void InternalInitialize() override;
 
 
-		UE_API virtual IBuildCookRunExtensionFactory* AsBuildCookRunFactory() override { return this; }
+		virtual IBuildCookRunExtensionFactory* AsBuildCookRunFactory() override { return this; }
 
 		UE_API bool HasActiveBuildCookRunExtension() const override;
 
 		UE_API void CustomizeBuildCookRunExtensionMenu( FMenuBuilder& InMenuBuilder, const ILauncherProfileBuildCookRunRef& InBuildCookRun )  override;
 
-		UE_API virtual TSharedRef<FBuildCookRunExtension> CreateBuildCookRunExtension( const FBuildCookRunExtension::FArgs& InArgs ) = 0;
+		virtual TSharedRef<FBuildCookRunExtension> CreateBuildCookRunExtension( const FBuildCookRunExtension::FArgs& InArgs ) = 0;
 
 		UE_API virtual void CustomizeTree( FLaunchProfileTreeData& ProfileTreeData );
 		UE_API virtual void OnPropertyChanged() override;

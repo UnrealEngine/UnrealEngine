@@ -24,7 +24,7 @@ struct FCollisionTransformer : public MeshPartition::FTransformer
 	GENERATED_BODY()
 
 public:
-	UE_API FCollisionTransformer() = default;
+	FCollisionTransformer() = default;
 
 	UE_API virtual void Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant) override;
 

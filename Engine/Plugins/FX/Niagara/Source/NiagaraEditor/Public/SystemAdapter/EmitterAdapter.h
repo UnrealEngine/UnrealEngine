@@ -30,7 +30,7 @@ namespace UE::Niagara
 
 		NIAGARAEDITOR_API virtual bool IsValidWriteAdapter() const override;
 
-		NIAGARAEDITOR_API FName GetName() const { return EmitterName; }
+		FName GetName() const { return EmitterName; }
 
 		NIAGARAEDITOR_API TSharedRef<FStackScriptAdapter> GetEmitterSpawnScript();
 

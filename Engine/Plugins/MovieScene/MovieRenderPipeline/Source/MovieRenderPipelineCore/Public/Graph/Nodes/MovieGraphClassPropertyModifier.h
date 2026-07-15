@@ -18,7 +18,7 @@ struct FMovieGraphPropertyReference
 	GENERATED_BODY()
 
 public:
-	UE_API FMovieGraphPropertyReference() = default;
+	FMovieGraphPropertyReference() = default;
 
 	/**
 	 * Providing the FProperty is optional. Providing it just bypasses the lookup of the FProperty that will occur if only the property name and

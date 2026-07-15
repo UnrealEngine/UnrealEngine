@@ -11,6 +11,8 @@
 #include "DynamicMesh/MeshSharingUtil.h"
 #include "DirectMeshPolygroupTool.generated.h"
 
+#define UE_API DIRECTMESHCONTROL_API
+
 // predeclaration
 class UDirectMeshPolygroupTool;
 class FDirectMeshPolygroupOp;
@@ -24,8 +26,8 @@ namespace UE::Geometry
 /**
  * UDirectMeshPolygroupToolBuilder builds a UDirectMeshPolygroupTool instance for the given scene state.
  */
-UCLASS()
-class DIRECTMESHCONTROL_API UDirectMeshPolygroupToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UDirectMeshPolygroupToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
@@ -34,7 +36,7 @@ public:
 	 * @param SceneState  Current tool-manager scene state.
 	 * @return Newly created tool instance.
 	 */
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState & SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState & SceneState) const override;
 
 	/** Returns false, the polygroup tool does not require an active selection to launch. */
 	virtual bool RequiresInputSelection() const override { return false; }
@@ -44,15 +46,15 @@ public:
 	 * @param SceneState  Current tool-manager scene state.
 	 * @return Whether the tool can be built for the given selection.
 	 */
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 /**
  * UDirectMeshPolygroupToolProperties represents editable properties controlling polygroup generation behavior and display.
  */
 
-UCLASS()
-class DIRECTMESHCONTROL_API UDirectMeshPolygroupToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDirectMeshPolygroupToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -102,8 +104,8 @@ public:
 /**
  * Operator factory for the Direct Mesh Polygroup tool.
  */
-UCLASS()
-class DIRECTMESHCONTROL_API UDirectMeshPolygroupOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UDirectMeshPolygroupOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
@@ -112,7 +114,7 @@ public:
 	 * Creates a new FDirectMeshPolygroupOp operator populated with the current settings from DirectMeshPolygroupTool.
 	 * @return Unique pointer to the configured operator ready for background execution.
 	 */
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	/** Back pointer to the owning tool, provides settings and mesh data for operator creation. */
 	UPROPERTY()
@@ -122,28 +124,28 @@ public:
 /**
  * UDirectMeshPolygroupTool generates bone-based polygroups on a skeletal mesh asynchronously and commits the result to a named triangle label layer on Accept.
  */
-UCLASS()
-class DIRECTMESHCONTROL_API UDirectMeshPolygroupTool : public USingleTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class UDirectMeshPolygroupTool : public USingleTargetWithSelectionTool
 {
 	GENERATED_BODY()
 
 public:
-	UDirectMeshPolygroupTool();
+	UE_API UDirectMeshPolygroupTool();
 
 	/** Builds the preview mesh, registers properties, and starts the background compute operator. */
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 
 	/**
 	 * Commits the computed polygroup layer to the skeletal mesh on Accept, or discards the result on Cancel.
 	 * @param ShutdownType  Whether the tool is being accepted or canceled.
 	 */
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	/**
 	 * Ticks the background compute operator and refreshes the visualization when a new result is available.
 	 * @param DeltaTime  Time elapsed since the last tick.
 	 */
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	/** Returns true, the polygroup tool supports cancellation. */
 	virtual bool HasCancel() const override { return true; }
@@ -152,18 +154,18 @@ public:
 	virtual bool HasAccept() const override { return true; }
 
 	/** Returns true when the background operator has produced a valid result that can be committed. */
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	/**
 	 * Copies the current properties values and bone data into DirectMeshPolygroupOp so that the operator uses up-to-date settings on the next compute pass.
 	 * @param DirectMeshPolygroupOp  Operator instance to populate.
 	 */
-	void UpdateOpParameters(FDirectMeshPolygroupOp& DirectMeshPolygroupOp) const;
+	UE_API void UpdateOpParameters(FDirectMeshPolygroupOp& DirectMeshPolygroupOp) const;
 
 protected:
 
 	/** Invalidates the preview compute, triggering a new background operator run. */
-	void OnSettingsModified();
+	UE_API void OnSettingsModified();
 
 	/** Editable properties displayed in the Details panel. */
 	UPROPERTY()
@@ -200,5 +202,7 @@ protected:
 	TArray<int> PolygonEdges;
 
 	/** Refreshes the polygroup edge overlay and per-group color visualization after a new compute result arrives. */
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 };
+
+#undef UE_API

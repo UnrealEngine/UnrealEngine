@@ -114,7 +114,7 @@ public:
 
 	// MeshPartition::UModifierComponent
 	UE_API virtual void InitializeModifier() override;
-	UE_API virtual UE::Tasks::FTask GetAsyncPrepareResourcesTask() const override { return MeshInstance->GetAsyncInitTask(); }
+	virtual UE::Tasks::FTask GetAsyncPrepareResourcesTask() const override { return MeshInstance->GetAsyncInitTask(); }
 
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;
@@ -176,7 +176,7 @@ protected:
 	bool bKeepInternalMeshAttributes = false;
 
 	// Apply any post-processing and compute derived data (including Spatial and MeshBounds) after a mesh instance is created/updated
-	UE_API virtual void ProcessMeshInstance(FDynamicMesh3& InstanceDataOut) {}
+	virtual void ProcessMeshInstance(FDynamicMesh3& InstanceDataOut) {}
 
 	// Called after Mesh Instance has been updated (changed or cleared)
 	virtual void PostUpdateMeshInstance(const FDynamicMesh3&) {}

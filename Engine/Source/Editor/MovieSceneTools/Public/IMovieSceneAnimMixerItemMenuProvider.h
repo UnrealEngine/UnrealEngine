@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Features/IModularFeature.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FMenuBuilder;
 class UMovieSceneTrack;
 class ISequencer;
@@ -17,15 +19,15 @@ struct FGuid;
  * If no provider is registered for a class implementing IMovieSceneAnimationSectionInterface or
  * IMovieSceneAnimationTrackInterface, the AnimMixer editor will auto-generate a basic menu entry.
  */
-class MOVIESCENETOOLS_API IMovieSceneAnimMixerItemMenuProvider : public IModularFeature
+class IMovieSceneAnimMixerItemMenuProvider : public IModularFeature
 {
 public:
 
-	static FName GetModularFeatureName();
+	static UE_API FName GetModularFeatureName();
 
-	IMovieSceneAnimMixerItemMenuProvider();
+	UE_API IMovieSceneAnimMixerItemMenuProvider();
 
-	virtual ~IMovieSceneAnimMixerItemMenuProvider();
+	UE_API virtual ~IMovieSceneAnimMixerItemMenuProvider();
 
 	/**
 	 * Returns the UClass this provider handles.
@@ -67,3 +69,5 @@ public:
 	 */
 	virtual int32 GetObjectBindingAnimationMenuPriority() const { return GetMixerItemMenuPriority(); }
 };
+
+#undef UE_API

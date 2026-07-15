@@ -53,32 +53,32 @@ private:
 
 public:
 
-	UE_API TOptional<EExtendableNodeLOD> GetParentHireachyLOD() const
+	TOptional<EExtendableNodeLOD> GetParentHireachyLOD() const
 	{
 		return ParentHireachyLOD;
 	}
 
-	UE_API TOptional<EExtendableNodeLOD> GetInTransitionLOD() const
+	TOptional<EExtendableNodeLOD> GetInTransitionLOD() const
 	{
 		return InTransitionViewLOD;
 	}
 
-	UE_API TOptional<EExtendableNodeLOD> GetOutTransitionLOD() const
+	TOptional<EExtendableNodeLOD> GetOutTransitionLOD() const
 	{
 		return OutTransitionLOD;
 	}
 
-	UE_API TOptional<uint32> GetNumParentsShown() const
+	TOptional<uint32> GetNumParentsShown() const
 	{
 		return NumParentsShown;
 	}
 
-	UE_API TOptional<bool> GetHideParentTransitions() const
+	TOptional<bool> GetHideParentTransitions() const
 	{
 		return bHideParentTransitions;
 	}
 
-	UE_API void SetParentHireachyLOD(TOptional<EExtendableNodeLOD> InLOD)
+	void SetParentHireachyLOD(TOptional<EExtendableNodeLOD> InLOD)
 	{
 		ensure(!InLOD
 			|| InLOD.GetValue() == EExtendableNodeLOD::Collapsed
@@ -89,7 +89,7 @@ public:
 		OnParentHireachyLOD_Changed.Broadcast(ParentHireachyLOD);
 	}
 
-	UE_API void SetInTransitionLOD(TOptional<EExtendableNodeLOD> InLOD)
+	void SetInTransitionLOD(TOptional<EExtendableNodeLOD> InLOD)
 	{
 		ensure(!InLOD
 			|| InLOD.GetValue() == EExtendableNodeLOD::Hidden
@@ -100,7 +100,7 @@ public:
 		OnInTransitionViewLOD_Changed.Broadcast(InTransitionViewLOD);
 	}
 
-	UE_API void SetOutTransitionLOD(TOptional<EExtendableNodeLOD> InLOD)
+	void SetOutTransitionLOD(TOptional<EExtendableNodeLOD> InLOD)
 	{
 		ensure(!InLOD
 			|| InLOD.GetValue() == EExtendableNodeLOD::Hidden
@@ -111,7 +111,7 @@ public:
 		OnOutTransitionViewLOD_Changed.Broadcast(OutTransitionLOD);
 	}
 
-	UE_API void SetNumParentsShown(TOptional<uint32> InNumParentShown)
+	void SetNumParentsShown(TOptional<uint32> InNumParentShown)
 	{
 		if (NumParentsShown != InNumParentShown)
 		{
@@ -120,7 +120,7 @@ public:
 		}
 	}
 
-	UE_API void SetHideParentTransitions(TOptional<bool> bInHideParentTransitions)
+	void SetHideParentTransitions(TOptional<bool> bInHideParentTransitions)
 	{
 		if (bHideParentTransitions != bInHideParentTransitions)
 		{
@@ -161,19 +161,19 @@ public:
 
 	UStateCentricViewPerUserSettings();
 
-	UE_API static const UStateCentricViewPerUserSettings& Get()
+	static const UStateCentricViewPerUserSettings& Get()
 	{
 		return *GetDefault<UStateCentricViewPerUserSettings>();
 	}
 
-	UE_API static UStateCentricViewPerUserSettings& GetMutable()
+	static UStateCentricViewPerUserSettings& GetMutable()
 	{
 		return *GetMutableDefault<UStateCentricViewPerUserSettings>();
 	}
 
 	UE_API static const FStateCentricViewPerUserSetting& GetSchemaSettingsDefaultFallback(const FStateTreeViewModel* ViewModel);
 
-	UE_API static const FStateCentricViewPerUserSetting& GetSchemaSettingsDefaultFallback(const TSubclassOf<UStateTreeSchema> InSchema)
+	static const FStateCentricViewPerUserSetting& GetSchemaSettingsDefaultFallback(const TSubclassOf<UStateTreeSchema> InSchema)
 	{
 		if (const FStateCentricViewPerUserSetting* SchemaSettings = UStateCentricViewPerUserSettings::Get().PerSchemaSettings.Find(TSoftClassPtr<UStateTreeSchema>(InSchema)))
 		{

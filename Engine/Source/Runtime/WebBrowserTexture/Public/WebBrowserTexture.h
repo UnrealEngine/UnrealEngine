@@ -15,13 +15,15 @@
 
 #include "WebBrowserTexture.generated.h"
 
+#define UE_API WEBBROWSERTEXTURE_API
+
 /**
 * Implements a texture asset for rendering webbrowser output for Android.
 * 
 *  probably should have derived from UTexture2DDynamic (not UTexture)
 */
-UCLASS(hidecategories = (Adjustments, Compositing, LevelOfDetail, Object))
-class WEBBROWSERTEXTURE_API UWebBrowserTexture
+UCLASS(MinimalAPI, hidecategories = (Adjustments, Compositing, LevelOfDetail, Object))
+class UWebBrowserTexture
 	: public UTexture
 {
 	GENERATED_UCLASS_BODY()
@@ -46,7 +48,7 @@ public:
 	* @return Texture aspect ratio.
 	* @see GetHeight, GetWidth
 	*/
-	float GetAspectRatio() const;
+	UE_API float GetAspectRatio() const;
 
 	/**
 	* Gets the current height of the texture.
@@ -54,7 +56,7 @@ public:
 	* @return Texture height (in pixels).
 	* @see GetAspectRatio, GetWidth
 	*/
-	int32 GetHeight() const;
+	UE_API int32 GetHeight() const;
 
 	/**
 	* Gets the current width of the texture.
@@ -62,31 +64,31 @@ public:
 	* @return Texture width (in pixels).
 	* @see GetAspectRatio, GetHeight
 	*/
-	int32 GetWidth() const;
+	UE_API int32 GetWidth() const;
 
 public:
 	//~ UTexture interface.
-	virtual void BeginDestroy() override;
-	virtual FTextureResource* CreateResource() override;
-	virtual EMaterialValueType GetMaterialType() const override;
-	virtual float GetSurfaceWidth() const override;
-	virtual float GetSurfaceHeight() const override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual FTextureResource* CreateResource() override;
+	UE_API virtual EMaterialValueType GetMaterialType() const override;
+	UE_API virtual float GetSurfaceWidth() const override;
+	UE_API virtual float GetSurfaceHeight() const override;
 	virtual float GetSurfaceDepth() const override { return 0; }
 	virtual uint32 GetSurfaceArraySize() const override { return 0; }
-	virtual FGuid GetExternalTextureGuid() const override;
+	UE_API virtual FGuid GetExternalTextureGuid() const override;
 	virtual ETextureClass GetTextureClass() const { return ETextureClass::Other2DNoSource; }
 
 public:
 	//~ UObject interface.
-	virtual FString GetDesc() override;
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual FString GetDesc() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	
-	void TickResource(TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe> Sample);
+	UE_API void TickResource(TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe> Sample);
 
-	void SetExternalTextureGuid(FGuid guid);
+	UE_API void SetExternalTextureGuid(FGuid guid);
 protected:
 	/** Unregister the player's external texture GUID. */
-	void UnregisterPlayerGuid();
+	UE_API void UnregisterPlayerGuid();
 
 private:
 	/** Current width and height of the resource (in pixels). */
@@ -101,3 +103,5 @@ private:
 	/** Current size of the resource (in bytes).*/
 	SIZE_T Size;
 };
+
+#undef UE_API

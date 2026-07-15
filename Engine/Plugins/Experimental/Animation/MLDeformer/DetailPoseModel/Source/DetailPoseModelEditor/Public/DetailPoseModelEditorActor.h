@@ -4,6 +4,8 @@
 
 #include "MLDeformerGeomCacheActor.h"
 
+#define UE_API DETAILPOSEMODELEDITOR_API
+
 class UGeometryCache;
 class UMLDeformerComponent;
 
@@ -20,19 +22,19 @@ namespace UE::DetailPoseModel
 	 * This represents the visual detail pose actor inside the ML Deformer asset editor's viewport.
 	 * It is used to show the current closest matching detail pose, compared to the current pose of our skeletal mesh component.
 	 */
-	class DETAILPOSEMODELEDITOR_API FDetailPoseModelEditorActor
+	class FDetailPoseModelEditorActor
 		: public UE::MLDeformer::FMLDeformerGeomCacheActor
 	{
 	public:
-		FDetailPoseModelEditorActor(const FConstructSettings& Settings);
-		virtual ~FDetailPoseModelEditorActor();
+		UE_API FDetailPoseModelEditorActor(const FConstructSettings& Settings);
+		UE_API virtual ~FDetailPoseModelEditorActor();
 
 		/**
 		 * Set the geometry cache asset to use to render in the editor viewport.
 		 * This should be the detail pose geometry cache.
 		 * @param InGeometryCache The geometry cache to use to render the detail poses.
 		 */
-		void SetGeometryCache(UGeometryCache* InGeometryCache) const;
+		UE_API void SetGeometryCache(UGeometryCache* InGeometryCache) const;
 
 		/**
 		 * Specify which ML Deformer component to extract the current closest detail pose from.
@@ -40,7 +42,7 @@ namespace UE::DetailPoseModel
 		 * @param InComponent The ML Deformer Component to grab the current frame index from inside the detail pose geometry cache.
 		 * @see Tick.
 		 */
-		void SetTrackedComponent(const UMLDeformerComponent* InComponent);
+		UE_API void SetTrackedComponent(const UMLDeformerComponent* InComponent);
 
 		/**
 		 * Tick the editor actor, which will basically tick the geometry cache component and set it to the
@@ -49,10 +51,12 @@ namespace UE::DetailPoseModel
 		 * We grab the frame number of that pose (the frame number inside the Geometry Cache), and then set the internal
 		 * geometry cache component's time to this frame number to display this pose.
 		 */
-		void Tick() const;
+		UE_API void Tick() const;
 	
 	private:
 		/** The ML Deformer component from which we grab the current frame value. */
 		TWeakObjectPtr<const UMLDeformerComponent> TrackedComponent;
 	};
 }	// namespace UE::DetailPoseModel
+
+#undef UE_API

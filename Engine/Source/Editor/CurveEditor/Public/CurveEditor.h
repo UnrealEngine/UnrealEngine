@@ -272,11 +272,11 @@ public:
 
 	/** Selection range for ie. looping playback */
 	UE_DEPRECATED(5.8, "SetSelectionRangeStart is no longer specialized for the Curve Editor")
-	UE_API void SetSelectionRangeStart() {}
+	void SetSelectionRangeStart() {}
 	UE_DEPRECATED(5.8, "SetSelectionRangeEnd is no longer specialized for the Curve Editor")
-	UE_API void SetSelectionRangeEnd() {}
+	void SetSelectionRangeEnd() {}
 	UE_DEPRECATED(5.8, "ClearSelectionRange is no longer specialized for the Curve Editor")
-	UE_API void ClearSelectionRange() {}
+	void ClearSelectionRange() {}
 
 	/** Selection */
 	UE_API void SelectAllKeys();

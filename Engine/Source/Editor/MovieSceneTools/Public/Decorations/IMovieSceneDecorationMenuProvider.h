@@ -37,7 +37,7 @@ public:
 	 * @param DecorationContainer The decoration container owning the decoration this provider is associated with.
 	 * @param InSequencer The sequence editor.
 	 */
-	UE_API virtual void PopulateAddDecorationMenu(FMenuBuilder& MenuBuilder, TObjectPtr<UObject> BoundObject, UMovieSceneDecorationContainerObject* DecorationContainer, TWeakPtr<ISequencer> InSequencer) = 0;
+	virtual void PopulateAddDecorationMenu(FMenuBuilder& MenuBuilder, TObjectPtr<UObject> BoundObject, UMovieSceneDecorationContainerObject* DecorationContainer, TWeakPtr<ISequencer> InSequencer) = 0;
 
 	/**
 	 * Allows providers to define their priority in their menu entries. 

@@ -13,17 +13,19 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API SEQUENCERECORDERSECTIONS_API
+
 class UMovieScene3DAttachSection;
 class UMovieScene3DAttachTrack;
 class UObject;
 
-class SEQUENCERECORDERSECTIONS_API FMovieScene3DAttachSectionRecorderFactory : public IMovieSceneSectionRecorderFactory
+class FMovieScene3DAttachSectionRecorderFactory : public IMovieSceneSectionRecorderFactory
 {
 public:
 	virtual ~FMovieScene3DAttachSectionRecorderFactory() {}
 
-	virtual TSharedPtr<IMovieSceneSectionRecorder> CreateSectionRecorder(const struct FActorRecordingSettings& InActorRecordingSettings) const override;
-	virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
+	UE_API virtual TSharedPtr<IMovieSceneSectionRecorder> CreateSectionRecorder(const struct FActorRecordingSettings& InActorRecordingSettings) const override;
+	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 };
 
 class FMovieScene3DAttachSectionRecorder : public IMovieSceneSectionRecorder
@@ -65,3 +67,5 @@ private:
 	/** The timecode source at the beginning of recording */
 	FMovieSceneTimecodeSource TimecodeSource;
 };
+
+#undef UE_API

@@ -991,7 +991,7 @@ public:
 	 *
 	 * @returns the current session time.
 	 */
-	[[nodiscard]] UE_API uint64 GetTime() const
+	[[nodiscard]] uint64 GetTime() const
 	{
 		return TimeGetter();
 	}

@@ -21,7 +21,7 @@ class UViewportQuickToggleInputBehavior : public UKeyInputBehavior
 	GENERATED_BODY()
 
 public:
-	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportQuickToggleInputBehavior() {}
+	UViewportQuickToggleInputBehavior() {}
 
 	virtual EInputDevices GetSupportedDevices() override
 	{

@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "NeuralMorphModelDetails.h"
 
+#define UE_API DETAILPOSEMODELEDITOR_API
+
 class IDetailChildrenBuilder;
 class IPropertyHandle;
 class UDetailPoseModel;
@@ -19,16 +21,16 @@ namespace UE::DetailPoseModel
 	 * any issues with the detail pose animation sequence or geometry cache.
 	 * Those errors could be like mismatching frame numbers etc.
 	 */
-	class DETAILPOSEMODELEDITOR_API FDetailPoseModelDetails
+	class FDetailPoseModelDetails
 		: public UE::NeuralMorphModel::FNeuralMorphModelDetails
 	{
 	public:
 		/** Makes a new instance of this detail layout class for a specific detail view requesting it. */
-		static TSharedRef<IDetailCustomization> MakeInstance();
+		static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 		// ILayoutDetails overrides.
-		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override final;
-		virtual void CreateCategories() override final;
+		UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override final;
+		UE_API virtual void CreateCategories() override final;
 		// ~END ILayoutDetails overrides.
 
 	private:
@@ -37,10 +39,12 @@ namespace UE::DetailPoseModel
 		 * This casts the model to the UDetailPoseModel class.
 		 * @result A pointer to the UDetailPoseModel that we are currently customizing, or nullptr when something is wrong.
 		 */
-		UDetailPoseModel* GetCastModel() const;
+		UE_API UDetailPoseModel* GetCastModel() const;
 
 	private:
 		/** The category that holds the Detail Pose settings in the model details panel. */
 		IDetailCategoryBuilder* DetailPosesCategoryBuilder = nullptr;
 	};
 }	// namespace UE::DetailPoseModel
+
+#undef UE_API

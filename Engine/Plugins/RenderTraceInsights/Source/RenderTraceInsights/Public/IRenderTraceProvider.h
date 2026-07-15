@@ -389,7 +389,7 @@ struct FInterruptWakeUp
 	TArray<FInterruptFenceSignaledEvent, TInlineAllocator<2>> SignalEvents;
 };
 
-class RENDERTRACEINSIGHTS_API IRenderTraceProvider : public TraceServices::IProvider
+class IRenderTraceProvider : public TraceServices::IProvider
 {
 public:
 	using TEventTimeline = TraceServices::TMonotonicTimeline<FRenderTraceEvent>;
@@ -437,7 +437,7 @@ public:
 	virtual const TEventTimeline* GetInterruptTimeline() const = 0;
 };
 
-class RENDERTRACEINSIGHTS_API IEditableRenderTraceProvider : public IRenderTraceProvider, public TraceServices::IEditableProvider
+class IEditableRenderTraceProvider : public IRenderTraceProvider, public TraceServices::IEditableProvider
 {
 public:
 	virtual TPair<uint32, FCommandListInstance&> AddCommandList(uint64 AppID, double Timestamp, ECommandListType Type) = 0;

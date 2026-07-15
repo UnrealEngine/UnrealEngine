@@ -71,7 +71,7 @@ public:
 
 	UE_API FViewModelChildren GetTrackAreaChildren();
 
-	UE_API UMovieSceneSection* GetSection() const { return WeakSection.Get(); }
+	UMovieSceneSection* GetSection() const { return WeakSection.Get(); }
 
 	UE_API TSharedPtr<FSectionModel> GetSectionModel() const;
 
