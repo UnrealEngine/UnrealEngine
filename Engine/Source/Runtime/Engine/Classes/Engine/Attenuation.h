@@ -83,7 +83,7 @@ struct FBaseAttenuationSettings
 	   Box     - X, Y, and Z are the Box's dimensions
 	   Cone    - X is Cone Radius, Y is Cone Angle, Z is Cone Falloff Angle
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= AttenuationDistance)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= AttenuationDistance, meta=(UIMin = "0.0"))
 	FVector AttenuationShapeExtents;
 
 	/* The distance back from the sound's origin to begin the cone when using the cone attenuation shape. */

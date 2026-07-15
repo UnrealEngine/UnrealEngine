@@ -277,35 +277,35 @@ struct FSoundAttenuationSettings : public FBaseAttenuationSettings
 #endif
 
 	/* The distance min range at which to apply our absorption filter(s). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (DisplayName = "Distance Min"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (UIMin = "0.0", DisplayName = "Distance Min"))
 	float LPFRadiusMin;
 
 	/* The max distance range at which to apply our absorption filter(s). Absorption freq cutoff interpolates between filter frequency ranges within these distance values. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (DisplayName = "Distance Max"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (UIMin = "0.0", DisplayName = "Distance Max"))
 	float LPFRadiusMax;
 
 	/* The cutoff frequency (in Hz) of the lowpass absorption filter when at Distance Min. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (Units = "Hz", DisplayName = "Low Pass Frequency Min"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (UIMin = "20.0", Units = "Hz", DisplayName = "Low Pass Frequency Min"))
 	float LPFFrequencyAtMin;
 
 	/* The cutoff frequency (in Hz) of the lowpass absorption filter when at Distance Max. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (Units = "Hz", DisplayName = "Low Pass Frequency Max"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (UIMin = "20.0", Units = "Hz", DisplayName = "Low Pass Frequency Max"))
 	float LPFFrequencyAtMax;
 	
 	/* The cutoff frequency (in Hz) of the highpass absorption filter when at Distance Min. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (Units = "Hz", DisplayName = "High Pass Frequency Min"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (UIMin = "20.0", Units = "Hz", DisplayName = "High Pass Frequency Min"))
 	float HPFFrequencyAtMin;
 
 	/* The cutoff frequency (in Hz) of the highpass absorption filter when at Distance Max. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (Units = "Hz", DisplayName = "High Pass Frequency Max"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption, meta = (UIMin = "20.0", Units = "Hz", DisplayName = "High Pass Frequency Max"))
 	float HPFFrequencyAtMax;
 
 	/** Azimuth angle (in degrees) relative to the listener forward vector which defines the focus region of sounds. Sounds playing at an angle less than this will be in focus. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationListenerFocus)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationListenerFocus, meta = (Units = "Degrees"))
 	float FocusAzimuth;
 
 	/** Azimuth angle (in degrees) relative to the listener forward vector which defines the non-focus region of sounds. Sounds playing at an angle greater than this will be out of focus. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationListenerFocus)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationListenerFocus, meta = (Units = "Degrees"))
 	float NonFocusAzimuth;
 
 	/** Amount to scale the distance calculation of sounds that are in-focus. Can be used to make in-focus sounds appear to be closer or further away than they actually are. */
@@ -341,7 +341,7 @@ struct FSoundAttenuationSettings : public FBaseAttenuationSettings
 	float FocusReleaseInterpSpeed;
 
 	/** The low pass filter frequency (in Hz) to apply if the sound playing in this audio component is occluded. This will override the frequency set in LowPassFilterFrequency. A frequency of 0.0 is the device sample rate and will bypass the filter. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationOcclusion, meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bEnableOcclusion"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationOcclusion, meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Hz", EditCondition = "bEnableOcclusion"))
 	float OcclusionLowPassFilterFrequency;
 
 	/** The amount of volume attenuation to apply to sounds which are occluded. */
@@ -349,7 +349,7 @@ struct FSoundAttenuationSettings : public FBaseAttenuationSettings
 	float OcclusionVolumeAttenuation;
 
 	/** The amount of time in seconds to interpolate to the target OcclusionLowPassFilterFrequency when a sound is occluded. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationOcclusion, meta = (ClampMin = "0", UIMin = "0.0", EditCondition = "bEnableOcclusion"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationOcclusion, meta = (ClampMin = "0", UIMin = "0.0", Units = "Seconds", EditCondition = "bEnableOcclusion"))
 	float OcclusionInterpolationTime;
 
 #if WITH_EDITORONLY_DATA
@@ -361,23 +361,23 @@ struct FSoundAttenuationSettings : public FBaseAttenuationSettings
 #endif
 
 	/** The amount to send to master reverb when sound is located at a distance equal to value specified in the reverb min send distance. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (DisplayName = "Reverb Send Level Min"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0", DisplayName = "Reverb Send Level Min"))
 	float ReverbWetLevelMin;
 
 	/** The amount to send to master reverb when sound is located at a distance equal to value specified in the reverb max send distance. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (DisplayName = "Reverb Send Level Max"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0", DisplayName = "Reverb Send Level Max"))
 	float ReverbWetLevelMax;
 
 	/** The distance from listener at which we should be sending the level defined via Reverb Send Level Min */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (DisplayName = "Reverb Send Distance Min"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (UIMin = "0.0", DisplayName = "Reverb Send Distance Min"))
 	float ReverbDistanceMin;
 
 	/** The distance from listener at which we should be sending the level defined via Reverb Send Level Max */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (DisplayName = "Reverb Send Distance Max"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (UIMin = "0.0", DisplayName = "Reverb Send Distance Max"))
 	float ReverbDistanceMax;
 
 	/* Constant reverb send level to use. Doesn't change as a function of distance. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (DisplayName = "Reverb Send Level"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationReverbSend, meta = (ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0", DisplayName = "Reverb Send Level"))
 	float ManualReverbSendLevel;
 
 	/** Interpolated value to scale priority against when the sound is at the minimum priority attenuation distance from the closest listener. */

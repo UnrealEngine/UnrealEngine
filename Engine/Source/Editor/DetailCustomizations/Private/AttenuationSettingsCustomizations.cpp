@@ -181,6 +181,17 @@ void FBaseAttenuationSettingsCustomization::CustomizeChildren(TSharedRef<IProper
 		}
 	}
 
+	// Member-level meta on an FVector does not reach the per-component spin boxes, so the
+	// UIMin floor authored on AttenuationShapeExtents must be pushed onto each child handle
+	// (mirrors WeightedValueCustomization). Kept as UIMin (soft) so negatives remain typeable.
+	if (ExtentXHandle.IsValid() && ExtentYHandle.IsValid() && ExtentZHandle.IsValid() && AttenuationExtentsHandle->HasMetaData(TEXT("UIMin")))
+	{
+		const FString ExtentUIMin = AttenuationExtentsHandle->GetMetaData(TEXT("UIMin"));
+		ExtentXHandle->SetInstanceMetaData(TEXT("UIMin"), ExtentUIMin);
+		ExtentYHandle->SetInstanceMetaData(TEXT("UIMin"), ExtentUIMin);
+		ExtentZHandle->SetInstanceMetaData(TEXT("UIMin"), ExtentUIMin);
+	}
+
 	// Get layout build of category so properties can be added to categories
 	IDetailLayoutBuilder& LayoutBuilder = ChildBuilder.GetParentCategory().GetParentLayout();
 
