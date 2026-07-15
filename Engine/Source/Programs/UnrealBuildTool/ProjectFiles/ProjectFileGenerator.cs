@@ -1553,6 +1553,16 @@ namespace UnrealBuildTool
 
 			DotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(RootFolder)));
 
+			PrimaryProjectFolder UbtPluginsFolder;
+			lock (RootFolder)
+			{
+				UbtPluginsFolder = RootFolder.AddSubFolder("UBTPlugins");
+			}
+
+			// Include UBT plugins as part of any automation solution.
+			DotnetProjectTasks.Add(Task.Run(() =>
+				AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, UbtPluginsFolder)));
+
 			DotnetProjectTasks.Add(Task.Run(() =>
 				AddRulesModules(Rules.RulesFileType.AutomationModule, "", AutomationProjectFiles, AllGameProjects, RootFolder, RootFolder)));
 			Task.WaitAll([.. DotnetProjectTasks]);

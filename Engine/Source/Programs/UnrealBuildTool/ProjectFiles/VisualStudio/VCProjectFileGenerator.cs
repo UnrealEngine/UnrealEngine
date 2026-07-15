@@ -464,12 +464,14 @@ namespace UnrealBuildTool
 			// this property back to its original value when done.
 			PrimaryProjectFolder OriginalRootFolder = RootFolder;
 			List<ProjectFile> OriginalAutomationProjectFiles = [.. AutomationProjectFiles];
+			List<ProjectFile> OriginalUbtPluginProjectFiles = [.. UbtPluginProjectFiles];
 			List<ProjectFile> OriginalOtherProjectFiles = [.. OtherProjectFiles];
 
 			try
 			{
 				RootFolder = new(this, "<Root>");
 				AutomationProjectFiles.Clear();
+				UbtPluginProjectFiles.Clear();
 				OtherProjectFiles.Clear();
 
 				AddAutomationProjects(AllGameProjects, Logger);
@@ -508,6 +510,8 @@ namespace UnrealBuildTool
 				RootFolder = OriginalRootFolder;
 				AutomationProjectFiles.Clear();
 				AutomationProjectFiles.AddRange(OriginalAutomationProjectFiles);
+				UbtPluginProjectFiles.Clear();
+				UbtPluginProjectFiles.AddRange(OriginalUbtPluginProjectFiles);
 				OtherProjectFiles.Clear();
 				OtherProjectFiles.AddRange(OriginalOtherProjectFiles);
 				AllProjectFilesModified = true;
