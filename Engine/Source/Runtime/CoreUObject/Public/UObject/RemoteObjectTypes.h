@@ -287,9 +287,6 @@ public:
 		// Make sure the arguments will fit into the different bitfields.
 		ensure((uint64_t)SerialNumber <= MAX_REMOTE_OBJECT_SERIAL_NUMBER);
 		ensure((uint64_t)InServerId.Id <= MAX_REMOTE_OBJECT_SERVER_ID);
-		// A 0 serial number is reserved for the default/invalid id and for the special DynamicAsset-construction FRemoteObjectId(DynamicAsset, 0). 
-		// Any concrete Local/Asset/Database/ordinary id must carry a non-zero serial so that distinct objects never collide on a 0 serial.
-		ensure(InSerialNumber != 0 || !InServerId.IsValid() || InServerId.IsDynamicAsset());
 	}
 
 	explicit COREUOBJECT_API FRemoteObjectId(const UObjectBase* InObject);

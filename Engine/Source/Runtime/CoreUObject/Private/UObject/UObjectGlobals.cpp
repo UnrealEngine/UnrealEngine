@@ -3623,7 +3623,7 @@ UObject* StaticAllocateObject
 			OldIndex = GUObjectArray.ObjectToIndex(Obj);
 			OldSerialNumber = GUObjectArray.GetSerialNumber(OldIndex);
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			OldRemoteId = GUObjectArray.GetRemoteId(OldIndex);
+			OldRemoteId = Obj->GetRemoteId();
 #endif
 
 			// It's not safe to access the object from other threads while it's being destroyed and reconstucted so simulate GC behavior and lock
@@ -3860,6 +3860,7 @@ UObject* StaticAllocateObject
 		checkf(!RemoteObjectOverrides->ConstructedObject, TEXT("%s was already constructed"), *RemoteObjectOverrides->ConstructedObject->GetPathName());
 		RemoteObjectOverrides->ConstructedObject = Obj;
 	}
+	checkf(Obj->GetRemoteId().GetSerialNumber() != 0, TEXT("Constructed an object %s with a zero serial number (%s)"), *Obj->GetPathName(), *Obj->GetRemoteId().ToString(ERemoteIdToStringVerbosity::Id));
 #endif
 	
 	return Obj;
