@@ -3,6 +3,7 @@
 #include "SEntityPrefabViewport.h"
 
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "DragAndDrop/Widgets/ViewportDropHandler.h"
 #include "EditorViewportCommands.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -70,6 +71,16 @@ void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEdit
 			ViewportClient->bUsingOrbitCamera = true;
 		}
 	}
+
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		ScopeRow = Storage->AddScopeRow(TEXT("Prefab Editor Viewport"));
+		if (TSharedPtr<FEntityPrefabToolkit> Toolkit = AssetEditorToolkitPtr.Pin())
+		{
+			Storage->SetParentScope(ScopeRow, Toolkit->GetPrefabEditorScopeRow());
+		}
+	}
 }
 
 SEntityPrefabViewport::SEntityPrefabViewport()
@@ -78,6 +89,15 @@ SEntityPrefabViewport::SEntityPrefabViewport()
 
 SEntityPrefabViewport::~SEntityPrefabViewport()
 {
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (Storage->IsRowAvailable(ScopeRow))
+		{
+			Storage->RemoveScopeRow(ScopeRow);
+		}
+		ScopeRow = InvalidRowHandle;
+	}
 }
 
 void SEntityPrefabViewport::BindCommands()
@@ -474,21 +494,25 @@ void SEntityPrefabViewport::OnFloatingButtonClicked()
 
 void SEntityPrefabViewport::OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
 {
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
 	DropHandler && DropHandler->OnDragEnter(Geometry, DragDropEvent);
 }
 
 FReply SEntityPrefabViewport::OnDragOver(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
 {
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
 	return DropHandler ? DropHandler->OnDragOver(Geometry, DragDropEvent) : FReply::Unhandled();
 }
 
 void SEntityPrefabViewport::OnDragLeave(const FDragDropEvent& DragDropEvent)
 {
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
 	DropHandler && DropHandler->OnDragLeave(DragDropEvent);
 }
 
 FReply SEntityPrefabViewport::OnDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
 {
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
 	return DropHandler ? DropHandler->OnDrop(Geometry, DragDropEvent) : FReply::Unhandled();
 }
 

@@ -4,6 +4,7 @@
 
 #include "SAssetEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
+#include "DataStorage/Handles.h"
 #include "ToolMenuEntry.h"
 
 class FEntityPrefabEditorViewportClient;
@@ -79,6 +80,9 @@ private:
 
 	/** Asset editor toolkit we are embedded in */
 	TWeakPtr<FEntityPrefabToolkit> AssetEditorToolkitPtr;
+
+	/** Editor Scope Tree row for this viewport, parented to the prefab editor scope. */
+	UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	TUniquePtr<UE::Editor::FViewportDropHandler> DropHandler;
 };

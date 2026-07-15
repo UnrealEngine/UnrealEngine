@@ -3,6 +3,8 @@
 #include "Widgets/EntityLevelViewport.h"
 
 #include "DragAndDrop/Widgets/ViewportDropHandler.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "ILevelEditor.h"
 #include "LevelEditor.h"
 #include "LevelViewportActions.h"
 #include "LevelViewportLayoutEntity.h"
@@ -187,6 +189,15 @@ SEntityLevelViewport::SEntityLevelViewport()
 
 SEntityLevelViewport::~SEntityLevelViewport()
 {
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (Storage->IsRowAvailable(ScopeRow))
+		{
+			Storage->RemoveScopeRow(ScopeRow);
+		}
+		ScopeRow = InvalidRowHandle;
+	}
 }
 
 void SEntityLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InConstructionArgs)
@@ -198,6 +209,19 @@ void SEntityLevelViewport::Construct(const FArguments& InArgs, const FAssetEdito
 	);
 
 	DropHandler = MakeUnique<FLevelViewportDropHandler>(GetViewportClient(), EntityLevelViewport_Private::GetDragAndDropTarget);
+
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		const FString ScopeRowLabel = InConstructionArgs.ConfigKey.IsNone()
+			? TEXT("Level Editor Viewport")
+			: FString::Printf(TEXT("Level Editor Viewport (%s)"), *InConstructionArgs.ConfigKey.ToString());
+		ScopeRow = Storage->AddScopeRow(*ScopeRowLabel);
+		if (TSharedPtr<ILevelEditor> LevelEditor = GetParentLevelEditor().Pin())
+		{
+			Storage->SetParentScope(ScopeRow, LevelEditor->GetEditingScopeRow());
+		}
+	}
 }
 
 void SEntityLevelViewport::RegisterViewportType()
@@ -221,6 +245,8 @@ void SEntityLevelViewport::RegisterViewportType()
 
 void SEntityLevelViewport::OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& InputEvent)
 {
+	DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
+
 	if (DataStorage::Operations::UseDropOperations() && DropHandler->OnDragEnter(Geometry, InputEvent))
 	{
 		return;
@@ -231,6 +257,8 @@ void SEntityLevelViewport::OnDragEnter(const FGeometry& Geometry, const FDragDro
 
 FReply SEntityLevelViewport::OnDragOver(const FGeometry& Geometry, const FDragDropEvent& InputEvent)
 {
+	DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
+
 	if (FReply Reply = DropHandler->OnDragOver(Geometry, InputEvent); Reply.IsEventHandled())
 	{
 		return Reply;
@@ -241,6 +269,7 @@ FReply SEntityLevelViewport::OnDragOver(const FGeometry& Geometry, const FDragDr
 
 void SEntityLevelViewport::OnDragLeave(const FDragDropEvent& InputEvent)
 {
+	DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
 	if (DropHandler->OnDragLeave(InputEvent))
 	{
 		return;
@@ -251,6 +280,8 @@ void SEntityLevelViewport::OnDragLeave(const FDragDropEvent& InputEvent)
 
 FReply SEntityLevelViewport::OnDrop(const FGeometry& Geometry, const FDragDropEvent& InputEvent)
 {
+	DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
+
 	if (DataStorage::Operations::UseDropOperations())
 	{
 		if (FReply Reply = DropHandler->OnDrop(Geometry, InputEvent); Reply.IsEventHandled())

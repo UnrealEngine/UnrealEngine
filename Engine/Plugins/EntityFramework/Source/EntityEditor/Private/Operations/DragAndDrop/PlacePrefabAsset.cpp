@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Operations/DragAndDrop/AssetUtilities.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "Entity.h"
@@ -64,6 +65,23 @@ static TOptional<FResult> PlacePrefabAsset(ICoreProvider& Storage, RowHandle Inp
 
 	if (!SceneGraphUtil::CanParentInstance(TargetEntity, EntityClass, OutDescription))
 	{
+		return {};
+	}
+
+	// Gate construct access against the scope the new entity actually lands in.
+	// During Edit In Place the target entity is part of the prefab subtree, whose rows carry FEditInPlaceTag, 
+	// so escalating from the target row resolves the prefab's editing scope instead of the default level scope
+	const RowHandle EditingScopeRow = Scope::GetCurrentScope();
+	const RowHandle TargetEntityRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(TargetEntity));
+	const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingScopeRow, TargetEntityRow);
+
+	if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(Storage, ScopeVerseRow, EntityClass.Get()))
+	{
+		if (OutDescription)
+		{
+			const FString ScopePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(Storage, EditingScopeRow, TargetEntityRow);
+			*OutDescription = FText::Format(LOCTEXT("ConstructAccessDenied", "Cannot place '{0}' here: its Verse construct access does not allow it in scope '{1}'."), EntityClass->GetDisplayNameText(), FText::FromString(ScopePath));
+		}
 		return {};
 	}
 

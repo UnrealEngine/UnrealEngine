@@ -38,6 +38,9 @@ protected:
 	
 protected:
 	TUniquePtr<FViewportDropHandler> DropHandler;
+
+	/** Editor Scope Tree row for this viewport, parented to the level editor scope. */
+	DataStorage::RowHandle ScopeRow = DataStorage::InvalidRowHandle;
 };
 
 }

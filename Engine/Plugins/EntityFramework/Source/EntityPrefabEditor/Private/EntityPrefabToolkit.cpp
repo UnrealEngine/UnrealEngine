@@ -83,6 +83,7 @@
 #include "Outliner/EntityHierarchy.h"
 #include "Outliner/EntityTreeItem.h"
 #include "Widgets/Composite/STedsCompositeHierarchyViewer.h"
+#include "Widgets/TableViewerWidgetDropHandler.h"
 #include "Containers/Ticker.h"
 #include "AdvancedPreviewSceneModule.h"
 #include "Elements/Actor/ActorElementData.h"
@@ -1594,6 +1595,50 @@ void FEntityPrefabToolkit::RenameSelectedEntities()
 	}
 }
 
+namespace EntityPrefabToolkitLocals
+{
+// Drop handler for the TEDS hierarchy viewer that makes the prefab's editing verse scope live while a drop is evaluated/applied
+class FEntityPrefabHierarchyDropHandler : public UE::Editor::FWidgetDropHandler
+{
+public:
+	FEntityPrefabHierarchyDropHandler(TWeakPtr<UE::Editor::DataStorage::ITableViewer> InTableViewer,
+		TWeakObjectPtr<UTypedElementSelectionSet> InSelectionSet, UE::Editor::DataStorage::RowHandle InScopeRow)
+		: FWidgetDropHandler(InSelectionSet)
+		, Inner(MakeUnique<UE::Editor::DataStorage::Widgets::FTableViewerWidgetDropHandler>(MoveTemp(InTableViewer), InSelectionSet))
+		, ScopeRow(InScopeRow)
+	{
+	}
+
+	virtual bool OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override
+	{
+		UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
+		return Inner->OnDragEnter(Geometry, InputEvent);
+	}
+
+	virtual FReply OnDragOver(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override
+	{
+		UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
+		return Inner->OnDragOver(Geometry, InputEvent);
+	}
+
+	virtual bool OnDragLeave(const FDragDropEvent& InputEvent) override
+	{
+		UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
+		return Inner->OnDragLeave(InputEvent);
+	}
+
+	virtual FReply OnDrop(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override
+	{
+		UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(ScopeRow);
+		return Inner->OnDrop(Geometry, InputEvent);
+	}
+
+private:
+	TUniquePtr<UE::Editor::DataStorage::Widgets::FTableViewerWidgetDropHandler> Inner;
+	UE::Editor::DataStorage::RowHandle ScopeRow;
+};
+} // namespace EntityPrefabToolkitLocals
+
 void FEntityPrefabToolkit::CreateHierarchyViewer()
 {
 	using namespace UE::Editor::DataStorage::Queries;
@@ -1756,7 +1801,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 			.AllowInvisibleItemSelection(true)
 			.ShowWires(true));
 
-	HierarchyViewer->SetDropHandler(MakeUnique<Widgets::FTableViewerWidgetDropHandler>(HierarchyViewer, GetEditorModeManager().GetEditorSelectionSet()));
+	HierarchyViewer->SetDropHandler(MakeUnique<EntityPrefabToolkitLocals::FEntityPrefabHierarchyDropHandler>(HierarchyViewer, GetEditorModeManager().GetEditorSelectionSet(), PrefabEditorScopeRow));
 
 	// Bind widget row columns for UI actions like context menus and double clicks
 	const RowHandle WidgetRow = HierarchyViewer->GetWidgetRowHandle();
@@ -1772,7 +1817,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 		{
 			if (TSharedPtr<FEntityPrefabToolkit> EntityPrefabEditorPin = EntityPrefabEditorPtr.Pin())
 			{
-				UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(EntityPrefabEditorPin->PrefabEditorScopeRow);
+				UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(EntityPrefabEditorPin->PrefabEditorScopeRow);
 
 				UEntityPrefabEditorMenuContext* ContextObject = NewObject<UEntityPrefabEditorMenuContext>();
 	            ContextObject->Toolkit = EntityPrefabEditorPtr;
