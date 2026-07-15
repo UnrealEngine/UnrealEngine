@@ -31,6 +31,7 @@ public class ToolsetRegistry : ModuleRules
 				"AssetRegistry",
 				"CoreUObject",
 				"DeveloperSettings",
+				"Engine",
 				"ImageCore",
 				"ImageWrapper",
 				"Json",
@@ -45,7 +46,6 @@ public class ToolsetRegistry : ModuleRules
 				new string[]
 				{
 					"EditorScriptingUtilities",
-					"Engine",
 					"JsonUtilitiesEditor",
 					"PropertyEditor",
 					"UnrealEd",

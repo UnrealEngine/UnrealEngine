@@ -4,19 +4,16 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#if WITH_EDITOR
 #include "Engine/Blueprint.h"
-#endif
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
-#include "UObject/Class.h"
 
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
-#include "ToolsetRegistry/RaiseScriptError.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
@@ -50,7 +47,7 @@ namespace
 	// template won't compile.
 	bool RejectWith(const FString& Message)
 	{
-		UE::ToolsetRegistry::RaiseScriptError(Message);
+		UKismetSystemLibrary::RaiseScriptError(Message);
 		return false;
 	}
 
@@ -468,18 +465,9 @@ namespace UE::ToolsetRegistry
 					if (AssetData.IsValid())
 					{
 						UClass* AssetClass = AssetData.GetClass();
-						// Native class assets pass the direct UClass check. UBlueprint-backed
-						// class assets are editor-only content -- in cooked builds BPs are baked
-						// to UBlueprintGeneratedClass (which IS-A UClass), so the direct check
-						// covers them there. The UBlueprint branch is only reachable in editor,
-						// where Engine is linked (see ToolsetRegistry.Build.cs).
-						const bool bIsValidClassAsset = AssetClass && (
-							AssetClass->IsChildOf(UClass::StaticClass())
-#if WITH_EDITOR
-							|| AssetClass->IsChildOf(UBlueprint::StaticClass())
-#endif
-						);
-						if (AssetClass && !bIsValidClassAsset)
+						if (AssetClass &&
+							!AssetClass->IsChildOf(UClass::StaticClass()) &&
+							!AssetClass->IsChildOf(UBlueprint::StaticClass()))
 						{
 							return RejectWith(FString::Printf(TEXT("%s is not a valid class for property '%s'"),
 								*RefPath, *GetPropertyDisplayName(Property)));

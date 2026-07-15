@@ -3,6 +3,7 @@
 #include "ToolCallExceptionHandlerTest.h"
 
 #include "Internationalization/Text.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 
@@ -10,7 +11,6 @@
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
-#include "ToolsetRegistry/RaiseScriptError.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolCallExceptionHandlerInternal.h"
 
@@ -46,7 +46,7 @@ void FToolCallExceptionHandlerSpec::Define()
 			Handler.CaptureErrorsIn(
 				[&Error]()
 				{
-					UE::ToolsetRegistry::RaiseScriptError(Error);
+					UKismetSystemLibrary::RaiseScriptError(Error);
 				});
 			TestEqual(TEXT("Error matches"), Handler.GetException(), Error);
 		});
@@ -59,8 +59,8 @@ void FToolCallExceptionHandlerSpec::Define()
 			Handler.CaptureErrorsIn(
 				[&Error1, &Error2]()
 				{
-					UE::ToolsetRegistry::RaiseScriptError(Error1);
-					UE::ToolsetRegistry::RaiseScriptError(Error2);
+					UKismetSystemLibrary::RaiseScriptError(Error1);
+					UKismetSystemLibrary::RaiseScriptError(Error2);
 				});
 			TestEqual(TEXT("Error matches"), Handler.GetException(), Error1 + TEXT("\n") + Error2);
 		});
@@ -113,7 +113,7 @@ void FToolCallExceptionHandlerSpec::Define()
 			UE::ToolsetRegistry::Internal::CallWithinBlueprintScript(
 				[]()
 				{
-					UE::ToolsetRegistry::RaiseScriptError();
+					UKismetSystemLibrary::RaiseScriptError();
 				});
 			HandlerCatchesNoErrors();
 		});

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/Object.h"
+#include "Engine/DataAsset.h"
 
 #include "ToolsetRegistryManifest.generated.h"
 
@@ -55,7 +55,7 @@ struct FToolsetManifestEntry
 };
 
 UCLASS(MinimalAPI)
-class UToolsetRegistryManifest : public UObject
+class UToolsetRegistryManifest : public UDataAsset
 {
 	GENERATED_BODY()
 

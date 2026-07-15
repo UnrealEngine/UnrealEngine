@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CoreMinimal.h"
+#include "Engine/Blueprint.h"
 #include "Misc/AutomationTest.h"
 
 #include "ToolsetRegistry/JsonSchema.h"
@@ -13,8 +14,6 @@
 #include "Tests/ToolCallTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
-
-#include "Engine/Blueprint.h"
 
 BEGIN_DEFINE_SPEC(FToolsetReferenceConverterSpec, "AIAssistant.ToolsetRegistry.ReferenceConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

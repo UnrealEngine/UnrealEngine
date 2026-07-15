@@ -3,8 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
-#include "ToolsetRegistry/RaiseScriptError.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolCallExceptionHandlerTest.generated.h"
 
@@ -26,6 +25,6 @@ public:
 	void TestEmptyError()
 	{
 		// Raise an explicitly empty error
-		UE::ToolsetRegistry::RaiseScriptError(FString());
+		UKismetSystemLibrary::RaiseScriptError(FString());
 	}
 };

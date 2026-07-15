@@ -24,11 +24,6 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "ToolsetRegistryEngine",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "ToolsetRegistryEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default",

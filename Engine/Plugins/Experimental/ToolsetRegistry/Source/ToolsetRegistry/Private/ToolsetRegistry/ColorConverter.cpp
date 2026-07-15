@@ -4,9 +4,9 @@
 
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
-#include "ToolsetRegistry/RaiseScriptError.h"
 
 namespace
 {
@@ -137,7 +137,7 @@ namespace UE::ToolsetRegistry
 		}
 		else
 		{
-			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("%s is not valid JSON for Property %s"),
 				*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
 		}

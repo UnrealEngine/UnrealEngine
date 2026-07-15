@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Engine/AssetManager.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -12,15 +13,6 @@
 
 UCLASS(BlueprintType, MinimalAPI, Hidden)
 class UToolsetRegistryPropertyAccessorsTestObject : public UObject
-{
-	GENERATED_BODY()
-};
-
-// Distinct UObject subclass used by the "wrong-cast-type" negative test. Only exists so
-// FToolsetRegistryPropertyValueAsObjectTestStruct can hold a field whose static type differs
-// from UToolsetRegistryPropertyAccessorsTestObject; keeps the test Engine-free.
-UCLASS(MinimalAPI, Hidden)
-class UToolsetRegistryPropertyAccessorsOtherTestObject : public UObject
 {
 	GENERATED_BODY()
 };
@@ -35,7 +27,7 @@ public:
 	TObjectPtr<UToolsetRegistryPropertyAccessorsTestObject> TestObject;
 
 	UPROPERTY()
-	TObjectPtr<UToolsetRegistryPropertyAccessorsOtherTestObject> TestOtherObject;
+	TObjectPtr<UAssetManager> TestAssetManager;
 
 	UPROPERTY()
 	int TestInt = 0;
@@ -59,9 +51,9 @@ public:
 		return FindPropertyByName(Test, TEXT("TestObject"));
 	}
 
-	static FProperty* FindTestOtherObjectProperty(FAutomationTestBase& Test)
+	static FProperty* FindTestAssetManager(FAutomationTestBase& Test)
 	{
-		return FindPropertyByName(Test, TEXT("TestOtherObject"));
+		return FindPropertyByName(Test, TEXT("TestAssetManager"));
 	}
 
 	static FProperty* FindIntProperty(FAutomationTestBase& Test)

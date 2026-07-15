@@ -3,6 +3,9 @@
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 
 #include "Async/Async.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Engine/EngineTypes.h"
 #include "Misc/Optional.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -15,7 +18,6 @@
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
-#include "ToolsetRegistry/WorldContextResolver.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -49,6 +51,23 @@ namespace UE::ToolsetRegistry
 			return MakeShared<FJsonObject>();
 		}
 
+		UWorld* GetWorld()
+		{
+			if (GEngine)
+			{
+				for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+				{
+					if (WorldContext.WorldType == EWorldType::Game ||
+						WorldContext.WorldType == EWorldType::PIE)
+					{
+						return WorldContext.World();
+					}
+				}
+			}
+
+			return nullptr;
+		}
+
 		void MaybeSetWorldContextPropertyInFrameMemory(const UFunction* Function,
 			uint8* FrameMemory, FName BakedWorldContextParamName)
 		{
@@ -59,12 +78,12 @@ namespace UE::ToolsetRegistry
 			if (FProperty* WorldContextProperty =
 				Function->FindPropertyByName(WorldContextParamName))
 			{
-				UObject* WorldContextObject = ResolveWorldContext();
+				UWorld* World = GetWorld();
 				FObjectPropertyBase* ObjectProperty =
 					CastField<FObjectPropertyBase>(WorldContextProperty);
-				if (ObjectProperty && WorldContextObject)
+				if (ObjectProperty && World)
 				{
-					ObjectProperty->SetObjectPropertyValue_InContainer(FrameMemory, WorldContextObject);
+					ObjectProperty->SetObjectPropertyValue_InContainer(FrameMemory, World);
 				}
 			}
 		}
