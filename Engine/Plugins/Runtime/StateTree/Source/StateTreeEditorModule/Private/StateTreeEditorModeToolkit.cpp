@@ -21,6 +21,7 @@
 #include "FindTools/SStateTreeFind.h"
 #include "IContentBrowserSingleton.h"
 #include "SStateTreeEventsView.h"
+#include "Simulation/SStateTreeSimulationView.h"
 #include "SStateTreeOutliner.h"
 #include "HierarchyGraphView/StateTreeHierarchyGraph.h"
 #include "HierarchyGraphView/SStateTreeHierarchyGraph.h"
@@ -213,6 +214,11 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 		WeakEventsTab = SpawnedTab.DockTab;
 		UpdateStateTreeEventsView();
 	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::SimulationTabId)
+	{
+		WeakSimulationTab = SpawnedTab.DockTab;
+		UpdateStateTreeSimulationView();
+	}
 	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::SearchTabId)
 	{
 		if (TSharedPtr<SDockTab> DockTab = SpawnedTab.DockTab.Pin())
@@ -259,11 +265,24 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 
 void FStateTreeEditorModeToolkit::HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab)
 {
-	if (TSharedPtr<SDockTab> DockTab = WeakDebuggerTab.Pin())
+	if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::SimulationTabId)
 	{
-		// Destroy the inner widget.
-		DockTab->SetContent(SNullWidget::NullWidget);
+		if (TSharedPtr<SDockTab> DockTab = WeakSimulationTab.Pin())
+		{
+			// Destroy the inner widget, which stops any running simulation via ~SSimulationView.
+			DockTab->SetContent(SNullWidget::NullWidget);
+		}
 	}
+#if WITH_STATETREE_TRACE_DEBUGGER
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId)
+	{
+		if (TSharedPtr<SDockTab> DockTab = WeakDebuggerTab.Pin())
+		{
+			// Destroy the inner widget.
+			DockTab->SetContent(SNullWidget::NullWidget);
+		}
+	}
+#endif // WITH_STATETREE_TRACE_DEBUGGER
 }
 
 FName FStateTreeEditorModeToolkit::GetToolkitFName() const
@@ -529,6 +548,7 @@ void FStateTreeEditorModeToolkit::OnStateTreeChanged()
 	UpdateStateTreeHierarchyGraph();
 	UpdateStateCentricView();
 	UpdateStateTreeEventsView();
+	UpdateStateTreeSimulationView();
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UpdateDebuggerView();
@@ -823,6 +843,26 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeEventsView()
 		}
 
 		SharedEventsTab->SetContent(StateTreeEventsView);
+	}
+}
+
+void FStateTreeEditorModeToolkit::UpdateStateTreeSimulationView()
+{
+	if (TSharedPtr<SDockTab> SharedSimulationTab = WeakSimulationTab.Pin())
+	{
+		TSharedRef<SWidget> StateTreeSimulationView = SNullWidget::NullWidget;
+		if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
+		{
+			if (EditorMode->GetStateTree())
+			{
+				if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+				{
+					StateTreeSimulationView = SNew(UE::StateTree::Editor::Simulation::SSimulationView, Subsystem->FindOrAddViewModel(EditorMode->GetStateTree()));
+				}
+			}
+		}
+
+		SharedSimulationTab->SetContent(StateTreeSimulationView);
 	}
 }
 

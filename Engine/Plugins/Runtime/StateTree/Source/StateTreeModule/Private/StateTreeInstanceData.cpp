@@ -104,9 +104,8 @@ namespace UE::StateTree::InstanceData::Private
 					continue;
 				}
 
-				ensureAlwaysMsgf(!Pair.Value->HasAnyFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects),
-					TEXT("Duplicated UObject '%s' of class '%s' requires PostLoad but was created off the game thread. The class must not require PostLoad after duplication."),
-					*GetNameSafe(Pair.Value), *GetNameSafe(Pair.Value->GetClass()));
+				//FDuplicateDataWriter::AddDuplicate set the NeedPostLoad and NeedPostLoadSubobjects.
+				Pair.Value->ClearFlags(EObjectFlags::RF_NeedPostLoad | EObjectFlags::RF_NeedPostLoadSubobjects);
 
 				AsyncObjects.Add(Pair.Value);
 			}

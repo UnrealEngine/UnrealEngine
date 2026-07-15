@@ -57,6 +57,7 @@ protected:
 	UE_API void UpdateStateCentricView();
 	UE_API void UpdateStateTreeHierarchyGraph();
 	UE_API void UpdateStateTreeEventsView();
+	UE_API void UpdateStateTreeSimulationView();
 
 	UE_API void HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
 	UE_API void HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
@@ -76,6 +77,9 @@ protected:
 
 	/** Events View */
 	TWeakPtr<SDockTab> WeakEventsTab = nullptr;
+
+	/** Simulation */
+	TWeakPtr<SDockTab> WeakSimulationTab = nullptr;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API void UpdateDebuggerView();

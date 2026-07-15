@@ -21,6 +21,7 @@ const FLazyName FWorkspaceTabHost::StatisticsTabId = "StateTreeEditor_StateTreeS
 const FLazyName FWorkspaceTabHost::StateCentricViewTabId = "StateTreeEditor_StateCentricView";
 const FLazyName FWorkspaceTabHost::GraphViewTabID = "StateTreeEditor_StateGraphView";
 const FLazyName FWorkspaceTabHost::EventsTabId = "StateTreeEditor_Events";
+const FLazyName FWorkspaceTabHost::SimulationTabId = "StateTreeEditor_Simulation";
 
 FWorkspaceTabHost::FWorkspaceTabHost()
 {
@@ -28,6 +29,7 @@ FWorkspaceTabHost::FWorkspaceTabHost()
 	TabConfigs.Emplace(OutlinerTabId.Resolve(), LOCTEXT("StateTreeOutlinerTab", "Outliner"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"), UAssetEditorUISubsystem::TopLeftTabID);
 	TabConfigs.Emplace(GraphViewTabID.Resolve(), LOCTEXT("StateTreeHierarchyTab", "Graph View"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"), UAssetEditorUISubsystem::TopLeftTabID);
 	TabConfigs.Emplace(EventsTabId.Resolve(), LOCTEXT("StateTreeEventsTab", "Events"), FText(), FSlateIcon("StateTreeEditorStyle", "Node.Event"), UAssetEditorUISubsystem::BottomRightTabID);
+	TabConfigs.Emplace(SimulationTabId.Resolve(), LOCTEXT("StateTreeSimulationTab", "Simulation"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.Simulate"), UAssetEditorUISubsystem::BottomRightTabID);
 	TabConfigs.Emplace(SearchTabId.Resolve(), LOCTEXT("StateTreeSearchTab", "Search"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon"), UAssetEditorUISubsystem::BottomLeftTabID);
 	TabConfigs.Emplace(StatisticsTabId.Resolve(), LOCTEXT("StatisticsTitle", "Statistics"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.ToggleStats"), UAssetEditorUISubsystem::BottomRightTabID);
 #if WITH_STATETREE_TRACE_DEBUGGER

@@ -360,6 +360,17 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 
 			Set("StateTree.CentricView.HoverHighlight", HoverHighlight);
 		}
+
+		// Simulation Button Styles
+		{
+			const FButtonStyle& SimpleButtonStyle = FAppStyle::GetWidgetStyle<FButtonStyle>("SimpleButton");
+
+			FButtonStyle FinishTaskButton = FButtonStyle(SimpleButtonStyle)
+				.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Secondary, 4.0f, FStyleColors::Input, CoreStyleConstants::InputFocusThickness))
+				.SetDisabledForeground(FStyleColors::ForegroundHover);
+
+			Set("StateTree.Simulation.FinishTask", FinishTaskButton);
+		}
 	}
 
 	// Command icons

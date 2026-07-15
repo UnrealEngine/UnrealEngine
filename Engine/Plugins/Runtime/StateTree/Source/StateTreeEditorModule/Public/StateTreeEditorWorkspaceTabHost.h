@@ -39,6 +39,7 @@ namespace UE::StateTreeEditor
 		static UE_API const FLazyName StateCentricViewTabId;
 		static UE_API const FLazyName GraphViewTabID;
 		static UE_API const FLazyName EventsTabId;
+		static UE_API const FLazyName SimulationTabId;
 
 	public:
 		UE_API FWorkspaceTabHost();

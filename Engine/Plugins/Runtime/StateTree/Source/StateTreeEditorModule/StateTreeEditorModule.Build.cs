@@ -64,6 +64,7 @@ namespace UnrealBuildTool.Rules
 				"EditorInteractiveToolsFramework",
 				"EditorWidgets",
 				"InteractiveToolsFramework",
+				"TimeManagement",
 			}
 			);
 
