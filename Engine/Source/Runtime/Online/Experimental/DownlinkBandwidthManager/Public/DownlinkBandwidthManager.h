@@ -73,6 +73,9 @@ namespace UE::BandwidthManager
 
 	// Conversion value for Kb to bytes
 	constexpr int32 KilobitsToBytesConversionValue = 1000 / 8;
+
+	// Callback used when EBandwidthDistributionPriorityState changes.
+	using FOnPriorityStateChange = TFunction<void(UE::BandwidthManager::EBandwidthDistributionPriorityState)>;
 }
 
 struct FManagedService
@@ -176,6 +179,26 @@ public:
 
 	// Ways for the game to communicate back or check to see what priority distribution pattern the manager is in
 	UE_API void SetDistributionGameplayState(UE::BandwidthManager::EBandwidthDistributionPriorityState State);
+
+	/**
+	 * Register a callback to be fired when ever the EBandwidthDistributionPriorityState of the manager changes (see @SetDistributionGameplayState)
+	 * 
+	 * The callback will be called once with the currently EBandwidthDistributionPriorityState of the manager after which it will only be invoked
+	 * when that state actually changes.
+	 * 
+	 * Make sure to clean things up before the callback becomes invalid by calling @UnregisterPriorityStateChangeCallback with the delegate handle
+	 * returned by this method.
+	 * 
+	 * @param Callback	The callback to be invoked, see @UE::BandwidthManager::FOnPriorityStateChange
+	 * @return			The delegate handle to use when calling @UnregisterPriorityStateChangeCallback
+	 */
+	UE_API FDelegateHandle RegisterPriorityStateChangeCallback(UE::BandwidthManager::FOnPriorityStateChange&& Callback);
+
+	/**
+	 * Used to unregister callbacks set via @RegisterPriorityStateChangeCallback
+	 * @param Handle A handle to a previously registered delegate
+	 */
+	UE_API void UnregisterPriorityStateChangeCallback(FDelegateHandle Handle);
 	
 	// Sets the bandwidth Cap for the Manager to distribute across all services
 	UE_API void SetIncomingBandwidthCap(int32 InKbps);
@@ -271,6 +294,11 @@ private:
 
 	// The Managers perceived state of gameplay to consider for distribution
 	UE::BandwidthManager::EBandwidthDistributionPriorityState CurrentGameplayPriorityState = UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay;
+
+	// Since this delegate will only ever be used inside of Mutex locks there is no need to use the thread safe version.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPriorityStateChangeDelegate, UE::BandwidthManager::EBandwidthDistributionPriorityState);
+	// An event that is broadcast when ever the internal EBandwidthDistributionPriorityState changes, see @SetDistributionGameplayState
+	FPriorityStateChangeDelegate PriorityStateChangeDelegate;
 
 	// Randomized chance roll at initialization to determine if the manager should rollout for this client's launch
 	float RolloutPercentage = 0.0f;

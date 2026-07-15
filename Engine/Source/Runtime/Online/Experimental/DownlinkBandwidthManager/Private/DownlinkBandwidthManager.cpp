@@ -449,7 +449,41 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 	{
 		CurrentGameplayPriorityState = State;
 		GeneratePriorityBucketMap();
+
+		PriorityStateChangeDelegate.Broadcast(CurrentGameplayPriorityState);
 	}
+}
+
+FDelegateHandle FDownlinkBandwidthManager::RegisterPriorityStateChangeCallback(UE::BandwidthManager::FOnPriorityStateChange&& Callback)
+{
+	if (!Callback.IsSet())
+	{
+		return FDelegateHandle();
+	}
+
+	UE::TScopeLock Lock(Mutex);
+
+	// Invoke the callback with the current state. Since Mutex is locked we know that any calls to ::SetDistributionGameplayState on other threads
+	// will be blocked until the registration is complete so the callback will not get out of sync with the state.
+	Callback(CurrentGameplayPriorityState);
+
+	FDelegateHandle Handle = PriorityStateChangeDelegate.AddLambda([Callback = MoveTemp(Callback)](UE::BandwidthManager::EBandwidthDistributionPriorityState PriorityState) mutable
+	{
+		Callback(PriorityState);
+	});
+
+	return Handle;
+}
+
+void FDownlinkBandwidthManager::UnregisterPriorityStateChangeCallback(FDelegateHandle Handle)
+{
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+
+	UE::TScopeLock Lock(Mutex);
+	PriorityStateChangeDelegate.Remove(Handle);
 }
 
 void FDownlinkBandwidthManager::Tick()
