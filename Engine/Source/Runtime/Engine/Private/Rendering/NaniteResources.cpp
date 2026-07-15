@@ -76,6 +76,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
+#include "ScenePrimitiveDataEngine.h"
 
 DEFINE_GPU_STAT(NaniteStreaming);
 DEFINE_GPU_STAT(NaniteReadback);
@@ -2220,6 +2221,15 @@ ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 	return ResultFlags;
 }
 
+// Local helper to get NumInstanceSceneDataEntries
+static int32 GetNumInstanceSceneDataEntries(const FSceneInterface& Scene, const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+{
+	const FScenePrimitiveDataEngine& SceneData = Scene.GetPrimitiveData();
+	FPersistentPrimitiveIndex Id = PrimitiveSceneInfo->GetPersistentIndex();
+	const FInstanceDataAllocation& InstanceDataAllocation = SceneData.InstanceDataAllocations[Id];
+	return InstanceDataAllocation.NumInstanceSceneDataEntries;
+}
+
 void FSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
 {
 	const ERayTracingMode NaniteRayTracingMode = GetRayTracingMode();
@@ -2259,7 +2269,7 @@ void FSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRa
 	RayTracingInstance.Geometry = StaticRayTracingGeometry;
 	RayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
 	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
-	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+	RayTracingInstance.NumTransforms = GetNumInstanceSceneDataEntries(GetScene(), GetPrimitiveSceneInfo());
 }
 
 RayTracing::FGeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() const
@@ -2986,7 +2996,7 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 	FRayTracingInstance RayTracingInstance;
 	RayTracingInstance.Geometry = RayTracingGeometry;
 	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
-	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+	RayTracingInstance.NumTransforms = GetNumInstanceSceneDataEntries(GetScene(), GetPrimitiveSceneInfo());
 
 	// Setup the cached materials again when the LOD changes
 	if (LODIndex != CachedRayTracingMaterialsLODIndex)
@@ -3140,7 +3150,7 @@ void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances
 	FRayTracingInstance& RayTracingInstance = StaticRayTracingInstancesLOD.Instances.AddDefaulted_GetRef();
 	RayTracingInstance.Geometry = StaticRayTracingGeometry;
 	RayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
-	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+	RayTracingInstance.NumTransforms = GetNumInstanceSceneDataEntries(GetScene(), GetPrimitiveSceneInfo());
 }
 
 RayTracing::FGeometryGroupHandle FSkinnedSceneProxy::GetRayTracingGeometryGroupHandle() const

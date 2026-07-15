@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	GPUScene.cpp
-=============================================================================*/
-
 #include "GPUScene.h"
 #include "Skinning/SkinningSceneExtension.h"
 #include "CoreMinimal.h"
@@ -17,7 +13,6 @@
 #include "Rendering/NaniteResources.h"
 #include "Async/ParallelFor.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
-#include "NaniteSceneProxy.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemStats.h"
 #include "InstanceUniformShaderParameters.h"
@@ -34,6 +29,7 @@
 #include "InstanceDataSceneProxy.h"
 #include "SceneRendererInterface.h"
 #include "UnrealEngine.h"
+#include "Lumen/LumenSceneData.h"
 
 // Useful for debugging
 #define FORCEINLINE_GPUSCENE FORCEINLINE
@@ -339,9 +335,9 @@ struct FPrimitiveUploadInfoHeader
 	int32 LightmapUploadCount = 0;
 	// Derived: Number of instances to upload payload for, may be clamped to fit in the buffer.
 	int32 NumPayloadUploadInstances = 0;
-	/** NaniteSceneProxy must be set if the proxy is a Nanite proxy */
-	const Nanite::FSceneProxyBase* NaniteSceneProxy = nullptr;
+#if DO_CHECK
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = nullptr;
+#endif
 };
 
 #if DO_CHECK
@@ -392,7 +388,7 @@ void ValidateInstanceUploadInfo(const FInstanceUploadInfo& UploadInfo, FRDGBuffe
 	{
 		if (UploadInfo.InstanceSceneDataBuffers->GetNumInstances() > 0 && !ensure(UploadInfo.InstanceSceneDataBuffers->GetPrimitiveToRelativeWorld().Equals(UploadInfo.PrimitiveToWorld)))
 		{
-			UE_LOGF(LogTemp, Warning, "Mismatched Primitive transform! primitive ID %d", UploadInfo.PrimitiveID);
+			UE_LOGF(LogTemp, Warning, "Mismatched Primitive transform! primitive ID %d", UploadInfo.PrimitiveSceneInfo->GetIndex());
 		}
 		check(UploadInfo.InstanceSceneDataBuffers->GetReadView().InstanceToPrimitiveRelative.Num() == UploadInfo.NumInstances);
 
@@ -407,6 +403,7 @@ void ValidateInstanceUploadInfo(const FInstanceUploadInfo& UploadInfo, FRDGBuffe
 
 	if (UploadInfo.PrimitiveSceneInfo)
 	{
+		// TODO: No neat access to FScene, but only for debug anyway
 		check(UploadInfo.PrimitiveSceneInfo->GetNumInstanceSceneDataEntries() == UploadInfo.NumInstances);
 	}
 
@@ -425,72 +422,113 @@ struct FLightMapUploadInfo
 };
 
 /**
+ * Counts accumulated while filling primitive upload headers. Returned by FUploadDataSourceAdapter*::ProduceHeaders
+ * so UploadGeneral can size downstream BeginPreSized scatter buffers without a second walk.
+ */
+struct FUploadAccumulators
+{
+	int32 NumPrimitiveDataUploads = 0;
+	int32 NumLightmapDataUploads = 0;
+	int32 NumInstanceSceneDataUploads = 0;
+	int32 NumInstancePayloadDataUploads = 0;
+};
+
+/** Per-header overflow clamping shared by both adapters' ProduceHeaders. */
+FORCEINLINE_GPUSCENE void ApplyUploadHeaderClamping(FPrimitiveUploadInfoHeader& Info, uint32 MaxInstancePayloadOffset)
+{
+	if (Info.InstanceSceneDataOffset + Info.NumInstanceUploads >= int32(MAX_INSTANCE_ID))
+	{
+		// Clamp uploads to those that land inside the instance buffer.
+		Info.NumInstanceUploads = FMath::Max(0, int32(MAX_INSTANCE_ID) - Info.InstanceSceneDataOffset);
+	}
+
+	Info.NumPayloadUploadInstances = Info.InstancePayloadDataStride ? Info.NumInstanceUploads : 0;
+	const int32 PayloadSpaceLeft = FMath::Max(int32(0), int32(MaxInstancePayloadOffset) - int32(Info.InstancePayloadDataOffset));
+	if (Info.NumPayloadUploadInstances * Info.InstancePayloadDataStride > PayloadSpaceLeft)
+	{
+		Info.NumPayloadUploadInstances = PayloadSpaceLeft / Info.InstancePayloadDataStride;
+	}
+}
+
+/**
  * Implements a thin data abstraction such that the UploadGeneral function can upload primitive data from
- * both scene primitives and dynamic primitives (which are not stored in the same way). 
+ * both scene primitives and dynamic primitives (which are not stored in the same way).
  */
 struct FUploadDataSourceAdapterScenePrimitives
 {
-	FUploadDataSourceAdapterScenePrimitives(FScene& InScene, uint32 InSceneFrameNumber, TArray<FPersistentPrimitiveIndex> InPrimitivesToUpdate, TArray<EPrimitiveDirtyState> InPrimitiveDirtyState)
+	FUploadDataSourceAdapterScenePrimitives(FScene& InScene, uint32 InSceneFrameNumber, FScenePrimitiveData::FFilter&& InFilter)
 		: Scene(InScene)
 		, SceneFrameNumber(InSceneFrameNumber)
-		, PrimitivesToUpdate(MoveTemp(InPrimitivesToUpdate))
-		, PrimitiveDirtyState(MoveTemp(InPrimitiveDirtyState))
+		, Filter(MoveTemp(InFilter))
+		, bAllowStaticLighting(IsStaticLightingAllowed())
 	{}
 
-	/**
-	 * Return the number of primitives to upload N, GetPrimitiveInfoHeader/GetPrimitiveShaderData will be called with ItemIndex in [0,N).
-	 */
-	FORCEINLINE_GPUSCENE int32 NumPrimitivesToUpload() const 
-	{ 
-		return PrimitivesToUpdate.Num(); 
-	}
-
-	FORCEINLINE_GPUSCENE TArrayView<const uint32> GetItemPrimitiveIds() const
+	// Container for stuff the adaptor needs to live in task-local scope
+	struct FTaskLocalInfo
 	{
-		return TArrayView<const uint32>(reinterpret_cast<const uint32 *>(PrimitivesToUpdate.GetData()), PrimitivesToUpdate.Num());
-	}
+		FScenePrimitiveData::TReadViewSparse<FPrimitiveInstanceData> InstanceData;
+	};
 
-	/**
-	 * Populate the primitive info for a given item index.
-	 * 
-	 */
-	FORCEINLINE_GPUSCENE void GetPrimitiveInfoHeader(int32 ItemIndex, FPrimitiveUploadInfoHeader& PrimitiveUploadInfo) const
+	FTaskLocalInfo MakeTaskLocalInfo()
 	{
-		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitivesToUpdate[ItemIndex];
-		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
-		check(Scene.PrimitiveSceneProxies.IsValidIndex(PrimitiveID));
-
-		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy = Scene.PrimitiveSceneProxies[PrimitiveID];
-		const FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-
-		PrimitiveUploadInfo.PrimitiveID = uint32(PersistentPrimitiveIndex.Index);
-		PrimitiveUploadInfo.LightmapUploadCount = PrimitiveSceneInfo->GetNumLightmapDataEntries();
-		PrimitiveUploadInfo.NaniteSceneProxy = PrimitiveSceneProxy->IsNaniteMesh() ? static_cast<const Nanite::FSceneProxyBase*>(PrimitiveSceneProxy) : nullptr;
-		PrimitiveUploadInfo.PrimitiveSceneInfo = PrimitiveSceneInfo;
-
-		PrimitiveUploadInfo.InstancePayloadDataOffset = PrimitiveSceneInfo->GetInstancePayloadDataOffset();
-		PrimitiveUploadInfo.InstancePayloadDataStride = PrimitiveSceneInfo->GetInstancePayloadDataStride();
-
-		PrimitiveUploadInfo.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
-		// TODO: Somehow associate the procedural update with the update entry such that we can cross validate the existence of a writer here?
-		if (PrimitiveSceneProxy->IsInstanceDataGPUOnly())
-		{
-			PrimitiveUploadInfo.NumInstanceUploads = 0;
-		}
-		else
-		{
-			PrimitiveUploadInfo.NumInstanceUploads = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
-		}
-		check(PrimitiveUploadInfo.NumInstanceUploads == 0 || PrimitiveUploadInfo.InstanceSceneDataOffset >= 0);
+		return FTaskLocalInfo { Scene.PrimitiveData.InstanceData.GetReadView() };
 	}
 
 	/**
-	 * Populate the primitive info for a given item index.
-	 * 
+	 * Upper-bound count of primitives the configured filter view can yield. Used to pre-size
+	 * output arrays before ProduceHeaders runs; the actual N returned by ProduceHeaders may be smaller.
 	 */
+	int32 GetUpperBoundUploads() const
+	{
+		return Scene.PrimitiveData.GetIdView(Filter).GetUpperBoundCount();
+	}
+
+	/**
+	 */
+	FUploadAccumulators ProduceHeaders(uint32 MaxInstancePayloadOffset)
+	{
+		check(Headers.IsEmpty());
+		FUploadAccumulators OutAccum;
+
+		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+		auto FilteredView = Scene.PrimitiveData.GetIdView(Filter);
+		Headers.Reserve(FilteredView.GetUpperBoundCount());
+		for (FPersistentPrimitiveIndex PersistentPrimitiveIndex : FilteredView)
+		{
+			FPrimitiveUploadInfoHeader PrimitiveUploadInfoHeader;
+
+			PrimitiveUploadInfoHeader.PrimitiveID = uint32(PersistentPrimitiveIndex.Index);
+#if DO_CHECK
+			PrimitiveUploadInfoHeader.PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(PersistentPrimitiveIndex);
+			check(PrimitiveUploadInfoHeader.PrimitiveSceneInfo);
+			PrimitiveUploadInfoHeader.LightmapUploadCount = bAllowStaticLighting ? PrimitiveUploadInfoHeader.PrimitiveSceneInfo->GetNumLightmapDataEntries() : 0;
+#else
+			PrimitiveUploadInfoHeader.LightmapUploadCount = bAllowStaticLighting ? Scene.GetPrimitiveSceneInfo(PersistentPrimitiveIndex)->GetNumLightmapDataEntries() : 0;
+#endif
+			const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[PersistentPrimitiveIndex];
+
+			PrimitiveUploadInfoHeader.InstancePayloadDataOffset = InstanceDataAllocation.InstancePayloadDataOffset;
+			PrimitiveUploadInfoHeader.InstancePayloadDataStride = InstanceDataAllocation.InstancePayloadDataStride;
+			PrimitiveUploadInfoHeader.InstanceSceneDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
+			PrimitiveUploadInfoHeader.NumInstanceUploads = InstanceDataAllocation.bInstanceDataIsGPUOnly ? 0 : InstanceDataAllocation.NumInstanceSceneDataEntries;
+			check(PrimitiveUploadInfoHeader.NumInstanceUploads == 0 || PrimitiveUploadInfoHeader.InstanceSceneDataOffset >= 0);
+
+			ApplyUploadHeaderClamping(PrimitiveUploadInfoHeader, MaxInstancePayloadOffset);
+
+			OutAccum.NumLightmapDataUploads += PrimitiveUploadInfoHeader.LightmapUploadCount;
+			OutAccum.NumInstanceSceneDataUploads += PrimitiveUploadInfoHeader.NumInstanceUploads;
+			OutAccum.NumInstancePayloadDataUploads += PrimitiveUploadInfoHeader.NumPayloadUploadInstances * PrimitiveUploadInfoHeader.InstancePayloadDataStride;
+
+			Headers.Emplace(PrimitiveUploadInfoHeader);
+		}
+
+		OutAccum.NumPrimitiveDataUploads = Headers.Num();
+		return OutAccum;
+	}
+
 	FORCEINLINE_GPUSCENE void GetPrimitiveShaderData(int32 ItemIndex, FVector4f* RESTRICT OutData) const
 	{
-		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitivesToUpdate[ItemIndex];
+		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = FPersistentPrimitiveIndex(Headers[ItemIndex].PrimitiveID);
 		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
 		if (ensure(Scene.PrimitiveSceneProxies.IsValidIndex(PrimitiveID)))
 		{
@@ -499,21 +537,51 @@ struct FUploadDataSourceAdapterScenePrimitives
 		}
 	}
 
-	FORCEINLINE_GPUSCENE void GetInstanceInfo(int32 ItemIndex, FInstanceUploadInfo& InstanceUploadInfo) const
+	FORCEINLINE_GPUSCENE void GetInstanceInfo(int32 ItemIndex, FInstanceUploadInfo& InstanceUploadInfo, const FTaskLocalInfo& TaskLocalInfo) const
 	{
-		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitivesToUpdate[ItemIndex];
+		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = FPersistentPrimitiveIndex(Headers[ItemIndex].PrimitiveID);
 		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
 
 		check(Scene.PrimitiveSceneProxies.IsValidIndex(PrimitiveID));
-		check(PrimitiveDirtyState[PersistentPrimitiveIndex.Index] != EPrimitiveDirtyState::Removed);
 
+		InstanceUploadInfo.LastUpdateSceneFrameNumber = SceneFrameNumber;
+		
+		// HACK: ignoring IsForceHidden for non-Nanite due to issues that cropped up with water rendering.
+		// TODO: Remove the IsNaniteMesh() check
 		FPrimitiveSceneProxy* PrimitiveSceneProxy = Scene.PrimitiveSceneProxies[PrimitiveID];
-		InstanceUploadInfo.SetPrimitiveData(PrimitiveSceneProxy, PersistentPrimitiveIndex, SceneFrameNumber);
+		InstanceUploadInfo.bIsPrimitiveForceHidden = PrimitiveSceneProxy->IsNaniteMesh() && PrimitiveSceneProxy->IsForceHidden();
+
+	#if DO_CHECK
+		InstanceUploadInfo.PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
+	#endif
+
+		const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = nullptr;
+		if (TaskLocalInfo.InstanceData.Contains(PersistentPrimitiveIndex))
+		{
+			InstanceSceneDataBuffers = TaskLocalInfo.InstanceData[PersistentPrimitiveIndex].GetDataBuffers();
+		}
+		InstanceUploadInfo.SetInstancePayloadData(InstanceSceneDataBuffers);
+
+	#if DO_CHECK
+		const bool bSetPrimitiveToWorld = true;
+	#else
+		const bool bSetPrimitiveToWorld = !InstanceSceneDataBuffers;
+	#endif
+
+		// If the primitive has isntancing data then this is already precomputed in the InstanceSceneDataBuffers and we don't need to do it again here, except for validation purposes
+		// If the primitive does not have instancing data, the primitive to world is required
+		// TODO: this validation should (also?) move elsewhere and validate that the transform on RT matches that on GT
+		if (bSetPrimitiveToWorld)
+		{
+			const FMatrix LocalToWorld = Scene.PrimitiveTransforms[PrimitiveID];
+			const FDFVector3 AbsoluteOrigin(LocalToWorld.GetOrigin());
+			InstanceUploadInfo.PrimitiveToWorld = FDFMatrix::MakeToRelativeWorldMatrix(AbsoluteOrigin.High, LocalToWorld).M;
+		}
 	}
 
 	FORCEINLINE_GPUSCENE bool GetLightMapInfo(int32 ItemIndex, FLightMapUploadInfo &UploadInfo) const
 	{
-		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitivesToUpdate[ItemIndex];
+		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = FPersistentPrimitiveIndex(Headers[ItemIndex].PrimitiveID);
 		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
 		if (Scene.PrimitiveSceneProxies.IsValidIndex(PrimitiveID))
 		{
@@ -530,8 +598,9 @@ struct FUploadDataSourceAdapterScenePrimitives
 
 	FScene& Scene;
 	const uint32 SceneFrameNumber;
-	TArray<FPersistentPrimitiveIndex> PrimitivesToUpdate;
-	TArray<EPrimitiveDirtyState> PrimitiveDirtyState;
+	FScenePrimitiveData::FFilter Filter;
+	TArray<FPrimitiveUploadInfoHeader, SceneRenderingAllocator> Headers;
+	bool bAllowStaticLighting;
 };
 
 FGPUScene::FGPUScene(FScene &InScene)
@@ -861,62 +930,44 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		InstanceSceneDataBuffer = AllocatePooledBuffer(InstanceDataBufferDesc, TEXT("GPUScene.InstanceSceneData"));
 	}
 
-	if ((CVarGPUSceneUploadEveryFrame.GetValueOnRenderThread() != 0) || bUpdateAllPrimitives)
-	{
-		PrimitivesToUpdate.Reset();
-		ResizeDirtyState(Scene.GetMaxPersistentPrimitiveIndex());
-		InstanceRangesToClear.Reset(Scene.Primitives.Num());
-		for (FPrimitiveSceneInfo *PrimitiveSceneInfo : Scene.Primitives)
-		{
-			PrimitiveDirtyState[PrimitiveSceneInfo->GetPersistentIndex().Index] |= EPrimitiveDirtyState::ChangedAll;
-			PrimitivesToUpdate.Add(PrimitiveSceneInfo->GetPersistentIndex());
-			InstanceRangesToClear.Add(FInstanceRange{
-				PrimitiveSceneInfo->GetPersistentIndex(),
-				(uint32)PrimitiveSceneInfo->GetInstanceSceneDataOffset(),
-				(uint32)PrimitiveSceneInfo->GetNumInstanceSceneDataEntries() });
-		}
+	const bool bFullUpdate = CVarGPUSceneUploadEveryFrame.GetValueOnRenderThread() != 0 || bUpdateAllPrimitives;
+	bUpdateAllPrimitives = false;
 
-		bUpdateAllPrimitives = false;
+	// Figure out what changed.
+	auto Filter = Scene.PrimitiveData.MakeFilter();
+	if (bFullUpdate)
+	{
+		Filter.IncludeEverything();
+		InstanceRangesToClear.Reset(Scene.Primitives.Num());
+
+		// Collect InstanceRangesToClear up-front so AddClearInstancesPass (queued before UploadGeneral)
+		// sees a populated array. Only walked under bFullUpdate; the steady-state path skips this entirely.
+		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+		for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView(Filter))
+		{
+			InstanceRangesToClear.Add(FInstanceRange{
+				Id,
+				uint32(InstanceDataAllocations[Id].InstanceSceneDataOffset),
+				uint32(InstanceDataAllocations[Id].NumInstanceSceneDataEntries) });
+		}
+	}
+	else
+	{
+		// Constrain the filter
+		Filter
+			.Dirty(Scene.PrimitiveData.GPUSceneDirty)
+			.IncludeAdded();
 	}
 
 	// Store in GPU-scene to enable validation that update has been carried out.
 	SceneFrameNumber = Scene.GetFrameNumber();
 
-	// Strip all out-of-range ID's (left over because of deletes) so we don't need to check later
-	for (int32 Index = 0; Index < PrimitivesToUpdate.Num();)
-	{
-		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitivesToUpdate[Index];
-		if (!PrimitiveDirtyState.IsValidIndex(PersistentPrimitiveIndex.Index))
-		{
-			PrimitivesToUpdate.RemoveAtSwap(Index, EAllowShrinking::No);
-		}
-		else
-		{
-			// If it was removed (and not readded)
-			if (EnumHasAnyFlags(PrimitiveDirtyState[PersistentPrimitiveIndex.Index], EPrimitiveDirtyState::Removed) 
-				&& !EnumHasAnyFlags(PrimitiveDirtyState[PersistentPrimitiveIndex.Index], EPrimitiveDirtyState::Added))
-			{
-				PrimitivesToUpdate.RemoveAtSwap(Index, EAllowShrinking::No);
-			}
-			else
-			{
-				// Should only have valid, current, primitives left
-				check(Scene.GetPrimitiveIndex(PersistentPrimitiveIndex) != INDEX_NONE);
-				++Index;
-			}
-		}
-	}
-
-	FUploadDataSourceAdapterScenePrimitives& Adapter = *GraphBuilder.AllocObject<FUploadDataSourceAdapterScenePrimitives>(Scene, SceneFrameNumber, MoveTemp(PrimitivesToUpdate), MoveTemp(PrimitiveDirtyState));
+	FUploadDataSourceAdapterScenePrimitives& Adapter = *GraphBuilder.AllocObject<FUploadDataSourceAdapterScenePrimitives>(Scene, SceneFrameNumber, MoveTemp(Filter));//, Scene.PrimitiveData.InstanceDataAllocations.GetReadView());
 	
 	FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder);
 
 	// Run a pass that clears (Sets ID to invalid) any instances that need it
 	AddClearInstancesPass(GraphBuilder, Scene.InstanceCullingOcclusionQueryRenderer);
-
-	// The adapter copies the IDs of primitives to update such that any that are (incorrectly) marked for update after are not lost.
-	PrimitivesToUpdate.Reset();
-	PrimitiveDirtyState.Init(EPrimitiveDirtyState::None, PrimitiveDirtyState.Num());
 
 	{
 		SCOPED_NAMED_EVENT(UpdateGPUScene, FColor::Green);
@@ -936,12 +987,17 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		Params.GPUSceneWriterUB = GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+		auto InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
+
 		for (const auto& Command : UpdatesFromCompute)
 		{
-			Params.PersistentPrimitiveId = (uint32)Command.SceneInfo->GetPersistentIndex().Index;
-			Params.InstanceSceneDataOffset = Command.SceneInfo->GetInstanceSceneDataOffset();
+			FPersistentPrimitiveIndex Id = Command.SceneInfo->GetPersistentIndex();
 
-			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = Command.SceneInfo->GetInstanceSceneDataBuffers();
+			Params.PersistentPrimitiveId = (uint32)Id.Index;
+			Params.InstanceSceneDataOffset = InstanceDataAllocations[Id].InstanceSceneDataOffset;
+
+			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = InstanceDatas[Id].GetDataBuffers();
 			check(InstanceSceneDataBuffers);
 			Params.NumCustomDataFloats = InstanceSceneDataBuffers->GetNumCustomDataFloats();
 			Params.PackedInstanceSceneDataFlags = UE::Renderer::Private::PackInstanceDataFlags(InstanceSceneDataBuffers->GetFlags());
@@ -1157,8 +1213,6 @@ namespace
 {
 	struct FGPUSceneUploadTaskContext
 	{
-		TArray<FPrimitiveUploadInfoHeader, FSceneRenderingArrayAllocator> PrimitiveUploadInfos;
-
 		FRDGScatterUploader* PrimitiveUploader = nullptr;
 		FRDGScatterUploader* InstancePayloadUploader = nullptr;
 		FRDGScatterUploader* InstanceSceneUploader = nullptr;
@@ -1183,13 +1237,13 @@ namespace
 };
 
 template<typename FUploadDataSourceAdapter>
-void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffers &BufferState, FRDGExternalAccessQueue* ExternalAccessQueue, const FUploadDataSourceAdapter& UploadDataSourceAdapter, const UE::Tasks::FTask& PrerequisiteTask)
+void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffers &BufferState, FRDGExternalAccessQueue* ExternalAccessQueue, FUploadDataSourceAdapter& UploadDataSourceAdapter, const UE::Tasks::FTask& PrerequisiteTask)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	const int32 NumPrimitiveDataUploads = UploadDataSourceAdapter.NumPrimitivesToUpload();
+	const int32 UpperBoundUploads = UploadDataSourceAdapter.GetUpperBoundUploads();
 
-	if (!NumPrimitiveDataUploads)
+	if (UpperBoundUploads == 0)
 	{
 		return;
 	}
@@ -1199,46 +1253,29 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 	SCOPED_NAMED_EVENT(UpdateGPUScene, FColor::Green);
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-	RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene NumPrimitiveDataUploads %u", NumPrimitiveDataUploads);
 
 	FGPUSceneUploadTaskContext& TaskContext = *GraphBuilder.AllocObject<FGPUSceneUploadTaskContext>();
 
-	TaskContext.NumPrimitiveDataUploads = NumPrimitiveDataUploads;
 	TaskContext.InstanceDataTileSizeLog2 = GetInstanceDataTileSizeLog2();
 	TaskContext.InstanceDataTileSizeMask = GetInstanceDataTileSizeMask();
 	TaskContext.InstanceDataTileStride   = GetInstanceDataTileStride();
-	TaskContext.PrimitiveUploadInfos.SetNumUninitialized(NumPrimitiveDataUploads);
 
 	// Max offset to scatter to.
 	const uint32 MaxInstancePayloadOffset = InstancePayloadDataBuffer->Desc.NumElements;
+	FUploadAccumulators Accum = UploadDataSourceAdapter.ProduceHeaders(MaxInstancePayloadOffset);
 
-	for (int32 ItemIndex = 0; ItemIndex < NumPrimitiveDataUploads; ++ItemIndex)
+	if (Accum.NumPrimitiveDataUploads == 0)
 	{
-		FPrimitiveUploadInfoHeader UploadInfo;
-		UploadDataSourceAdapter.GetPrimitiveInfoHeader(ItemIndex, UploadInfo);
-
-		if (UploadInfo.InstanceSceneDataOffset + UploadInfo.NumInstanceUploads >= int32(MAX_INSTANCE_ID))
-		{
-			// clamp the uploads such that we don't try to scatter any that will land outside the buffer anyway.
-			UploadInfo.NumInstanceUploads = FMath::Max(0, int32(MAX_INSTANCE_ID) - UploadInfo.InstanceSceneDataOffset);
-		}
-
-		UploadInfo.NumPayloadUploadInstances = UploadInfo.InstancePayloadDataStride ? UploadInfo.NumInstanceUploads : 0;
-		// Figure out how much space we actually have left.
-		int32 PayloadSpaceLeft = FMath::Max(int32(0), int32(MaxInstancePayloadOffset) - int32(UploadInfo.InstancePayloadDataOffset));
-		// If we overflow, clamp the number of instances to upload payload data for to fit inside the buffer.
-		if (UploadInfo.NumPayloadUploadInstances * UploadInfo.InstancePayloadDataStride > PayloadSpaceLeft)
-		{
-			UploadInfo.NumPayloadUploadInstances = PayloadSpaceLeft / UploadInfo.InstancePayloadDataStride;
-		}
-		TaskContext.NumLightmapDataUploads += UploadInfo.LightmapUploadCount; // Not thread safe
-		TaskContext.NumInstanceSceneDataUploads += UploadInfo.NumInstanceUploads; // Not thread safe
-		TaskContext.NumInstancePayloadDataUploads += UploadInfo.NumPayloadUploadInstances * UploadInfo.InstancePayloadDataStride; // Not thread safe
-
-		TaskContext.PrimitiveUploadInfos[ItemIndex] = UploadInfo;
+		return;
 	}
+	TaskContext.NumPrimitiveDataUploads        = Accum.NumPrimitiveDataUploads;
+	TaskContext.NumLightmapDataUploads         = Accum.NumLightmapDataUploads;
+	TaskContext.NumInstanceSceneDataUploads    = Accum.NumInstanceSceneDataUploads;
+	TaskContext.NumInstancePayloadDataUploads  = Accum.NumInstancePayloadDataUploads;
 
-	TaskContext.PrimitiveUploader = PrimitiveUploadBuffer.Begin(GraphBuilder, BufferState.PrimitiveBuffer, UploadDataSourceAdapter.GetItemPrimitiveIds().Num(), sizeof(FPrimitiveSceneShaderData::Data), TEXT("PrimitiveUploadBuffer"));
+	RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene NumPrimitiveDataUploads %u", Accum.NumPrimitiveDataUploads);
+
+	TaskContext.PrimitiveUploader = PrimitiveUploadBuffer.BeginPreSized(GraphBuilder, BufferState.PrimitiveBuffer, Accum.NumPrimitiveDataUploads, sizeof(FPrimitiveSceneShaderData::Data), TEXT("PrimitiveUploadBuffer"));
 
 	if (TaskContext.NumInstancePayloadDataUploads > 0)
 	{
@@ -1257,176 +1294,181 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 
 	const bool bExecuteInParallel = ParallelExecuteThreshold > 0 && (TaskContext.NumInstancePayloadDataUploads > ParallelExecuteThreshold || TaskContext.NumPrimitiveDataUploads > ParallelExecuteThreshold);
 
-	GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bExecuteInParallel, FeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)](FRHICommandListBase& RHICmdList)
 	{
-		SCOPED_NAMED_EVENT(UpdateGPUScene_Primitives, FColor::Green);
+		//SceneData::FTaskScope TaskScope = SceneData::FTaskScope::Builder().
+		//	Read(Scene.PrimitiveData.InstanceDataAllocation);
 
-		LockIfValid(RHICmdList, TaskContext.PrimitiveUploader);
-		LockIfValid(RHICmdList, TaskContext.InstancePayloadUploader);
-		LockIfValid(RHICmdList, TaskContext.InstanceSceneUploader);
-		LockIfValid(RHICmdList, TaskContext.LightmapUploader);
-
-		FInstanceBatcher InstanceUpdates(bExecuteInParallel, TaskContext.NumPrimitiveDataUploads);
-
+		/*TaskScope.BindTask(*/GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bExecuteInParallel, FeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)](FRHICommandListBase& RHICmdList)
 		{
-			SCOPED_NAMED_EVENT(Primitives, FColor::Green);
+			SCOPED_NAMED_EVENT(UpdateGPUScene_Primitives, FColor::Green);
 
-			InstanceUpdates.PerPrimitiveItemInfo.SetNumUninitialized(TaskContext.NumPrimitiveDataUploads);
+			LockIfValid(RHICmdList, TaskContext.PrimitiveUploader);
+			LockIfValid(RHICmdList, TaskContext.InstancePayloadUploader);
+			LockIfValid(RHICmdList, TaskContext.InstanceSceneUploader);
+			LockIfValid(RHICmdList, TaskContext.LightmapUploader);
 
-			// Recalculated to determine offsets.
-			int32 NumInstanceSceneDataUploads = 0;
-			int32 NumInstancePayloadDataUploads = 0;
+			FInstanceBatcher InstanceUpdates(bExecuteInParallel, TaskContext.NumPrimitiveDataUploads);
 
-			for (int32 ItemIndex = 0; ItemIndex < TaskContext.NumPrimitiveDataUploads; ++ItemIndex)
 			{
-				const FPrimitiveUploadInfoHeader& UploadInfo = TaskContext.PrimitiveUploadInfos[ItemIndex];
+				SCOPED_NAMED_EVENT(Primitives, FColor::Green);
 
-				FInstanceBatcher::FPrimitiveItemInfo PrimitiveItemInfo;
-				PrimitiveItemInfo.InstanceSceneDataUploadOffset = NumInstanceSceneDataUploads;
-				PrimitiveItemInfo.InstancePayloadDataUploadOffset = NumInstancePayloadDataUploads;
-				InstanceUpdates.QueueInstances(UploadInfo, ItemIndex, PrimitiveItemInfo);
+				InstanceUpdates.PerPrimitiveItemInfo.SetNumUninitialized(TaskContext.NumPrimitiveDataUploads);
 
-				NumInstanceSceneDataUploads += UploadInfo.NumInstanceUploads;
-				NumInstancePayloadDataUploads += UploadInfo.NumPayloadUploadInstances * UploadInfo.InstancePayloadDataStride;
+				// Recalculated to determine offsets.
+				int32 NumInstanceSceneDataUploads = 0;
+				int32 NumInstancePayloadDataUploads = 0;
+
+				for (int32 ItemIndex = 0; ItemIndex < TaskContext.NumPrimitiveDataUploads; ++ItemIndex)
+				{
+					const FPrimitiveUploadInfoHeader& UploadInfo = UploadDataSourceAdapter.Headers[ItemIndex];
+
+					FInstanceBatcher::FPrimitiveItemInfo PrimitiveItemInfo;
+					PrimitiveItemInfo.InstanceSceneDataUploadOffset = NumInstanceSceneDataUploads;
+					PrimitiveItemInfo.InstancePayloadDataUploadOffset = NumInstancePayloadDataUploads;
+					InstanceUpdates.QueueInstances(UploadInfo, ItemIndex, PrimitiveItemInfo);
+
+					NumInstanceSceneDataUploads += UploadInfo.NumInstanceUploads;
+					NumInstancePayloadDataUploads += UploadInfo.NumPayloadUploadInstances * UploadInfo.InstancePayloadDataStride;
+				}
+
+				ParallelForTemplate(TEXT("GPUScene Upload Primitives Task"), TaskContext.NumPrimitiveDataUploads, 1, [&TaskContext, &UploadDataSourceAdapter](int32 ItemIndex)
+				{
+					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+
+					const uint32 PrimitiveID = UploadDataSourceAdapter.Headers[ItemIndex].PrimitiveID;
+					FVector4f* DstData = static_cast<FVector4f*>(TaskContext.PrimitiveUploader->Set_GetRef(ItemIndex, PrimitiveID));
+					UploadDataSourceAdapter.GetPrimitiveShaderData(ItemIndex, DstData);
+
+				}, bExecuteInParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 			}
 
-			TaskContext.PrimitiveUploader->Add(UploadDataSourceAdapter.GetItemPrimitiveIds());
-
-			ParallelForTemplate(TEXT("GPUScene Upload Primitives Task"), TaskContext.NumPrimitiveDataUploads, 1, [&TaskContext, &UploadDataSourceAdapter](int32 ItemIndex)
+			if (TaskContext.NumInstanceSceneDataUploads > 0 && !InstanceUpdates.UpdateBatches.IsEmpty())
 			{
-				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+				SCOPED_NAMED_EVENT(Instances, FColor::Green);
+				auto TaskLocalInfo = UploadDataSourceAdapter.MakeTaskLocalInfo();
 
-				FVector4f* DstData = static_cast<FVector4f*>(TaskContext.PrimitiveUploader->GetRef(ItemIndex));
-				UploadDataSourceAdapter.GetPrimitiveShaderData(ItemIndex, DstData);
-
-			}, bExecuteInParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
-		}
-
-		if (TaskContext.NumInstanceSceneDataUploads > 0 && !InstanceUpdates.UpdateBatches.IsEmpty())
-		{
-			SCOPED_NAMED_EVENT(Instances, FColor::Green);
-
-			ParallelForTemplate(TEXT("GPUScene Upload Instances Task"), InstanceUpdates.UpdateBatches.Num(), 1, [&TaskContext, &InstanceUpdates, &UploadDataSourceAdapter](int32 BatchIndex)
-			{
-				const FInstanceUploadBatch Batch = InstanceUpdates.UpdateBatches[BatchIndex];
-				const uint32 InstanceDataStrideInFloat4s = FInstanceSceneShaderData::GetDataStrideInFloat4s();
-				const bool bSupportsCompressedTransforms = FInstanceSceneShaderData::SupportsCompressedTransforms();
-
-				for (int32 BatchItemIndex = 0; BatchItemIndex < Batch.NumItems; ++BatchItemIndex)
+				ParallelForTemplate(TEXT("GPUScene Upload Instances Task"), InstanceUpdates.UpdateBatches.Num(), 1, [&TaskContext, &InstanceUpdates, &UploadDataSourceAdapter, &TaskLocalInfo](int32 BatchIndex)
 				{
-					const FInstanceUploadBatch::FItem Item = InstanceUpdates.UpdateBatchItems[Batch.FirstItem + BatchItemIndex];
+					const FInstanceUploadBatch Batch = InstanceUpdates.UpdateBatches[BatchIndex];
+					const uint32 InstanceDataStrideInFloat4s = FInstanceSceneShaderData::GetDataStrideInFloat4s();
+					const bool bSupportsCompressedTransforms = FInstanceSceneShaderData::SupportsCompressedTransforms();
 
-					const int32 ItemIndex = Item.ItemIndex;
-					FInstanceUploadInfo UploadInfo;
-					UploadDataSourceAdapter.GetInstanceInfo(ItemIndex, UploadInfo);
-					ValidateInstanceUploadInfo(UploadInfo, TaskContext.InstancePayloadUploader ? GetAsBuffer(TaskContext.InstancePayloadUploader->GetDstResource()) : nullptr);
-					FInstanceBatcher::FPrimitiveItemInfo PrimitiveItemInfo = InstanceUpdates.PerPrimitiveItemInfo[ItemIndex];
-					FPrimitiveUploadInfoHeader PrimitiveHeader = TaskContext.PrimitiveUploadInfos[ItemIndex];
-
-					check(TaskContext.NumInstancePayloadDataUploads > 0 || UploadInfo.InstancePayloadDataStride == 0); // Sanity check
-
-					for (int32 BatchInstanceIndex = 0; BatchInstanceIndex < Item.NumInstances; ++BatchInstanceIndex)
+					for (int32 BatchItemIndex = 0; BatchItemIndex < Batch.NumItems; ++BatchItemIndex)
 					{
-						int32 InstanceIndex = Item.FirstInstance + BatchInstanceIndex;
+						const FInstanceUploadBatch::FItem Item = InstanceUpdates.UpdateBatchItems[Batch.FirstItem + BatchItemIndex];
 
-						// Directly embedded in instance scene data
-						const float RandomID = (UploadInfo.InstanceFlags & INSTANCE_SCENE_DATA_FLAG_HAS_RANDOM) ? UploadInfo.InstanceRandomID[InstanceIndex] : 0.0f;
+						const int32 ItemIndex = Item.ItemIndex;
+						FInstanceUploadInfo UploadInfo;
+						UploadDataSourceAdapter.GetInstanceInfo(ItemIndex, UploadInfo, TaskLocalInfo);
+						ValidateInstanceUploadInfo(UploadInfo, TaskContext.InstancePayloadUploader ? GetAsBuffer(TaskContext.InstancePayloadUploader->GetDstResource()) : nullptr);
+						FInstanceBatcher::FPrimitiveItemInfo PrimitiveItemInfo = InstanceUpdates.PerPrimitiveItemInfo[ItemIndex];
+						FPrimitiveUploadInfoHeader PrimitiveHeader = UploadDataSourceAdapter.Headers[ItemIndex];
 
-						FInstanceSceneShaderData InstanceSceneData;
-						if (UploadInfo.InstanceSceneDataBuffers != nullptr)
+						check(TaskContext.NumInstancePayloadDataUploads > 0 || PrimitiveHeader.InstancePayloadDataStride == 0); // Sanity check
+
+						for (int32 BatchInstanceIndex = 0; BatchInstanceIndex < Item.NumInstances; ++BatchInstanceIndex)
 						{
-							InstanceSceneData.BuildInternal(
-								UploadInfo.PrimitiveID,
-								InstanceIndex,
-								UploadInfo.InstanceFlags,
-								UploadInfo.LastUpdateSceneFrameNumber,
-								UploadInfo.InstanceCustomDataCount,
-								RandomID,
-								UploadInfo.InstanceSceneDataBuffers->GetInstanceToPrimitiveRelative(InstanceIndex),
-								!UploadInfo.bIsPrimitiveForceHidden && UploadInfo.InstanceSceneDataBuffers->GetInstanceVisible(InstanceIndex),
-								bSupportsCompressedTransforms
-							);
+							int32 InstanceIndex = Item.FirstInstance + BatchInstanceIndex;
+
+							// Directly embedded in instance scene data
+							const float RandomID = (UploadInfo.InstanceFlags & INSTANCE_SCENE_DATA_FLAG_HAS_RANDOM) ? UploadInfo.InstanceRandomID[InstanceIndex] : 0.0f;
+
+							FInstanceSceneShaderData InstanceSceneData;
+							if (UploadInfo.InstanceSceneDataBuffers != nullptr)
+							{
+								InstanceSceneData.BuildInternal(
+									PrimitiveHeader.PrimitiveID,
+									InstanceIndex,
+									UploadInfo.InstanceFlags,
+									UploadInfo.LastUpdateSceneFrameNumber,
+									UploadInfo.InstanceCustomDataCount,
+									RandomID,
+									UploadInfo.InstanceSceneDataBuffers->GetInstanceToPrimitiveRelative(InstanceIndex),
+									!UploadInfo.bIsPrimitiveForceHidden && UploadInfo.InstanceSceneDataBuffers->GetInstanceVisible(InstanceIndex),
+									bSupportsCompressedTransforms
+								);
+							}
+							else if (UploadInfo.PrimitiveInstances.IsEmpty())
+							{
+								// This path should only be taken for uninstanced primitives
+								check(UploadInfo.NumInstances == 1 && InstanceIndex == 0);
+								InstanceSceneData.BuildInternal(
+									PrimitiveHeader.PrimitiveID,
+									InstanceIndex,
+									UploadInfo.InstanceFlags,
+									UploadInfo.LastUpdateSceneFrameNumber,
+									UploadInfo.InstanceCustomDataCount,
+									RandomID,
+									UploadInfo.PrimitiveToWorld,
+									!UploadInfo.bIsPrimitiveForceHidden,
+									bSupportsCompressedTransforms
+								);
+							}
+							else
+							{
+								const FInstanceSceneData& SceneData = UploadInfo.PrimitiveInstances[InstanceIndex];
+								InstanceSceneData.Build(
+									PrimitiveHeader.PrimitiveID,
+									InstanceIndex,
+									UploadInfo.InstanceFlags,
+									UploadInfo.LastUpdateSceneFrameNumber,
+									UploadInfo.InstanceCustomDataCount,
+									RandomID,
+									SceneData.LocalToPrimitive,
+									UploadInfo.PrimitiveToWorld,
+									!UploadInfo.bIsPrimitiveForceHidden
+								);
+							}
+							const uint32 UploadInstanceItemOffset = (PrimitiveItemInfo.InstanceSceneDataUploadOffset + InstanceIndex) * InstanceDataStrideInFloat4s;
+
+							for (uint32 RefIndex = 0; RefIndex < InstanceDataStrideInFloat4s; ++RefIndex)
+							{
+								uint32 ScatterOffset = TaskContext.CalcInstanceDataIndex(PrimitiveHeader.InstanceSceneDataOffset + InstanceIndex, RefIndex);
+								FVector4f* DstVector = static_cast<FVector4f*>(TaskContext.InstanceSceneUploader->Set_GetRef(UploadInstanceItemOffset + RefIndex, ScatterOffset));
+								*DstVector = InstanceSceneData.Data[RefIndex];
+							}
+
+							// Skip uploading if overflowing the buffer
+							if (InstanceIndex < PrimitiveHeader.NumPayloadUploadInstances)
+							{
+								const uint32 UploadPayloadItemOffset = PrimitiveItemInfo.InstancePayloadDataUploadOffset + InstanceIndex * PrimitiveHeader.InstancePayloadDataStride;
+
+								int32 PayloadDataStart = PrimitiveHeader.InstancePayloadDataOffset + (InstanceIndex * PrimitiveHeader.InstancePayloadDataStride);
+								FVector4f* DstPayloadData = static_cast<FVector4f*>(TaskContext.InstancePayloadUploader->Set_GetRef(UploadPayloadItemOffset, PayloadDataStart, PrimitiveHeader.InstancePayloadDataStride));
+								TArrayView<FVector4f> InstancePayloadData = TArrayView<FVector4f>(DstPayloadData, PrimitiveHeader.InstancePayloadDataStride);
+
+								UploadInfo.WritePayloadData(InstancePayloadData, InstanceIndex);
+							}
 						}
-						else if (UploadInfo.PrimitiveInstances.IsEmpty())
-						{
-							// This path should only be taken for uninstanced primitives
-							check(UploadInfo.NumInstances == 1 && InstanceIndex == 0);
-							InstanceSceneData.BuildInternal(
-								UploadInfo.PrimitiveID,
-								InstanceIndex,
-								UploadInfo.InstanceFlags,
-								UploadInfo.LastUpdateSceneFrameNumber,
-								UploadInfo.InstanceCustomDataCount,
-								RandomID,
-								UploadInfo.PrimitiveToWorld,
-								!UploadInfo.bIsPrimitiveForceHidden,
-								bSupportsCompressedTransforms
-							);
-						}
-						else
-						{
-							const FInstanceSceneData& SceneData = UploadInfo.PrimitiveInstances[InstanceIndex];
-							InstanceSceneData.Build(
-								UploadInfo.PrimitiveID,
-								InstanceIndex,
-								UploadInfo.InstanceFlags,
-								UploadInfo.LastUpdateSceneFrameNumber,
-								UploadInfo.InstanceCustomDataCount,
-								RandomID,
-								SceneData.LocalToPrimitive,
-								UploadInfo.PrimitiveToWorld,
-								!UploadInfo.bIsPrimitiveForceHidden
-							);
-						}
-						const uint32 UploadInstanceItemOffset = (PrimitiveItemInfo.InstanceSceneDataUploadOffset + InstanceIndex) * InstanceDataStrideInFloat4s;
+					}
 
-						for (uint32 RefIndex = 0; RefIndex < InstanceDataStrideInFloat4s; ++RefIndex)
+				}, bExecuteInParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+			}
+
+			if (TaskContext.LightmapUploader)
+			{
+				for (int32 ItemIndex = 0; ItemIndex < TaskContext.NumPrimitiveDataUploads; ++ItemIndex)
+				{
+					FLightMapUploadInfo UploadInfo;
+					if (UploadDataSourceAdapter.GetLightMapInfo(ItemIndex, UploadInfo))
+					{
+						for (int32 LCIIndex = 0; LCIIndex < UploadInfo.LCIs.Num(); LCIIndex++)
 						{
-							uint32 ScatterOffset = TaskContext.CalcInstanceDataIndex(PrimitiveHeader.InstanceSceneDataOffset + InstanceIndex, RefIndex);
-							FVector4f* DstVector = static_cast<FVector4f*>(TaskContext.InstanceSceneUploader->Set_GetRef(UploadInstanceItemOffset + RefIndex, ScatterOffset));
-							*DstVector = InstanceSceneData.Data[RefIndex];
-						}
-
-						// Skip uploading if overflowing the buffer
-						if (InstanceIndex < PrimitiveHeader.NumPayloadUploadInstances)
-						{
-							const uint32 UploadPayloadItemOffset = PrimitiveItemInfo.InstancePayloadDataUploadOffset + InstanceIndex * UploadInfo.InstancePayloadDataStride;
-
-							int32 PayloadDataStart = UploadInfo.InstancePayloadDataOffset + (InstanceIndex * UploadInfo.InstancePayloadDataStride);
-							FVector4f* DstPayloadData = static_cast<FVector4f*>(TaskContext.InstancePayloadUploader->Set_GetRef(UploadPayloadItemOffset, PayloadDataStart, UploadInfo.InstancePayloadDataStride));
-							TArrayView<FVector4f> InstancePayloadData = TArrayView<FVector4f>(DstPayloadData, UploadInfo.InstancePayloadDataStride);
-
-							UploadInfo.WritePayloadData(InstancePayloadData, InstanceIndex);
+							FLightmapSceneShaderData LightmapSceneData(UploadInfo.LCIs[LCIIndex], FeatureLevel);
+							TaskContext.LightmapUploader->Add(UploadInfo.LightmapDataOffset + LCIIndex, &LightmapSceneData.Data[0]);
 						}
 					}
 				}
-
-			}, bExecuteInParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
-		}
-
-		if (TaskContext.LightmapUploader)
-		{
-			for (int32 ItemIndex = 0; ItemIndex < TaskContext.NumPrimitiveDataUploads; ++ItemIndex)
-			{
-				FLightMapUploadInfo UploadInfo;
-				if (UploadDataSourceAdapter.GetLightMapInfo(ItemIndex, UploadInfo))
-				{
-					for (int32 LCIIndex = 0; LCIIndex < UploadInfo.LCIs.Num(); LCIIndex++)
-					{
-						FLightmapSceneShaderData LightmapSceneData(UploadInfo.LCIs[LCIIndex], FeatureLevel);
-						TaskContext.LightmapUploader->Add(UploadInfo.LightmapDataOffset + LCIIndex, &LightmapSceneData.Data[0]);
-					}
-				}
 			}
-		}
 
-		UnlockIfValid(RHICmdList, TaskContext.PrimitiveUploader);
-		UnlockIfValid(RHICmdList, TaskContext.InstancePayloadUploader);
-		UnlockIfValid(RHICmdList, TaskContext.InstanceSceneUploader);
-		UnlockIfValid(RHICmdList, TaskContext.LightmapUploader);
+			UnlockIfValid(RHICmdList, TaskContext.PrimitiveUploader);
+			UnlockIfValid(RHICmdList, TaskContext.InstancePayloadUploader);
+			UnlockIfValid(RHICmdList, TaskContext.InstanceSceneUploader);
+			UnlockIfValid(RHICmdList, TaskContext.LightmapUploader);
 
-	}, PrerequisiteTask);
-
+		}, PrerequisiteTask);
+		//}, TaskScope.Prerequisites(PrerequisiteTask)));
+	}
 	PrimitiveUploadBuffer.End(GraphBuilder, TaskContext.PrimitiveUploader);
 
 	if (TaskContext.InstancePayloadUploader)
@@ -1480,58 +1522,68 @@ struct FUploadDataSourceAdapterDynamicPrimitives
 		, PayloadStartOffset(InPayloadStartOffset)
 		, SceneFrameNumber(InSceneFrameNumber)
 	{
-		// Need to create this explicit for optimizing the common path
-		PrimitivesIds.SetNumUninitialized(PrimitiveData.Num());
-		for (int32 Index = 0; Index < PrimitivesIds.Num(); ++Index)
-		{
-			PrimitivesIds[Index] = uint32(PrimitiveIDStartOffset + Index);
-		}
 	}
 
-	FORCEINLINE int32 NumPrimitivesToUpload() const
-	{ 
+	struct FTaskLocalInfo {};
+	FTaskLocalInfo MakeTaskLocalInfo() { return FTaskLocalInfo{}; }
+
+	/**
+	 */
+	int32 GetUpperBoundUploads() const
+	{
 		return PrimitiveData.Num();
 	}
 
-
-	FORCEINLINE_GPUSCENE TArrayView<const uint32> GetItemPrimitiveIds() const
+	/**
+	 */
+	FUploadAccumulators ProduceHeaders(uint32 MaxInstancePayloadOffset)
 	{
-		return TArrayView<const uint32>(PrimitivesIds.GetData(), PrimitivesIds.Num());
-	}
+		check(Headers.IsEmpty());
+		FUploadAccumulators OutAccum;
 
-
-	FORCEINLINE_GPUSCENE void GetPrimitiveInfoHeader(int32 ItemIndex, FPrimitiveUploadInfoHeader& PrimitiveUploadInfo) const
-	{
-		PrimitiveUploadInfo.LightmapUploadCount = 0;
-		PrimitiveUploadInfo.NaniteSceneProxy = nullptr;
-		PrimitiveUploadInfo.PrimitiveSceneInfo = nullptr;
-
-		check(ItemIndex < PrimitiveData.Num());
-
-		PrimitiveUploadInfo.PrimitiveID = PrimitiveIDStartOffset + ItemIndex;
-
-		const FGPUScenePrimitiveCollector::FPrimitiveData& PrimData = PrimitiveData[ItemIndex];
-		PrimitiveUploadInfo.NumInstanceUploads = PrimData.NumInstances;
-		if (PrimData.LocalPayloadDataOffset != INDEX_NONE)
+		Headers.SetNumUninitialized(PrimitiveData.Num());
+		for (int32 ItemIndex = 0; ItemIndex < PrimitiveData.Num(); ++ItemIndex)
 		{
-			PrimitiveUploadInfo.InstancePayloadDataOffset = PayloadStartOffset + PrimData.LocalPayloadDataOffset;
-			PrimitiveUploadInfo.InstancePayloadDataStride = PrimData.SourceData.GetPayloadFloat4Stride();
-		}
-		else
-		{
-			PrimitiveUploadInfo.InstancePayloadDataOffset = INDEX_NONE;
-			PrimitiveUploadInfo.InstancePayloadDataStride = 0;
-		}
-		PrimitiveUploadInfo.InstanceSceneDataOffset		= InstanceIDStartOffset + PrimData.LocalInstanceSceneDataOffset;
-		if (PrimData.SourceData.DataWriterGPU.IsBound())
-		{
-			// Only upload if we have data, otherwise expect the delegate to handle missing data
-			PrimitiveUploadInfo.NumInstanceUploads = PrimData.SourceData.InstanceSceneData.Num();
-			if (PrimData.SourceData.InstanceCustomData.Num() == 0)
+			FPrimitiveUploadInfoHeader& Info = Headers[ItemIndex];
+			Info.LightmapUploadCount = 0;
+#if DO_CHECK
+			Info.PrimitiveSceneInfo = nullptr;
+#endif
+
+			Info.PrimitiveID = uint32(PrimitiveIDStartOffset + ItemIndex);
+
+			const FGPUScenePrimitiveCollector::FPrimitiveData& PrimData = PrimitiveData[ItemIndex];
+			Info.NumInstanceUploads = PrimData.NumInstances;
+			if (PrimData.LocalPayloadDataOffset != INDEX_NONE)
 			{
-				PrimitiveUploadInfo.InstancePayloadDataStride = 0;
+				Info.InstancePayloadDataOffset = PayloadStartOffset + PrimData.LocalPayloadDataOffset;
+				Info.InstancePayloadDataStride = PrimData.SourceData.GetPayloadFloat4Stride();
 			}
+			else
+			{
+				Info.InstancePayloadDataOffset = INDEX_NONE;
+				Info.InstancePayloadDataStride = 0;
+			}
+			Info.InstanceSceneDataOffset = InstanceIDStartOffset + PrimData.LocalInstanceSceneDataOffset;
+			if (PrimData.SourceData.DataWriterGPU.IsBound())
+			{
+				// Only upload if we have data, otherwise expect the delegate to handle missing data
+				Info.NumInstanceUploads = PrimData.SourceData.InstanceSceneData.Num();
+				if (PrimData.SourceData.InstanceCustomData.Num() == 0)
+				{
+					Info.InstancePayloadDataStride = 0;
+				}
+			}
+
+			ApplyUploadHeaderClamping(Info, MaxInstancePayloadOffset);
+
+			OutAccum.NumLightmapDataUploads += Info.LightmapUploadCount;
+			OutAccum.NumInstanceSceneDataUploads += Info.NumInstanceUploads;
+			OutAccum.NumInstancePayloadDataUploads += Info.NumPayloadUploadInstances * Info.InstancePayloadDataStride;
 		}
+
+		OutAccum.NumPrimitiveDataUploads = Headers.Num();
+		return OutAccum;
 	}
 
 	FORCEINLINE_GPUSCENE void GetPrimitiveShaderData(int32 ItemIndex, FVector4f* RESTRICT OutData) const
@@ -1554,19 +1606,15 @@ struct FUploadDataSourceAdapterDynamicPrimitives
 
 		FPrimitiveSceneShaderData::Setup(Tmp, OutData);
 	}
-
-	FORCEINLINE_GPUSCENE bool GetInstanceInfo(int32 ItemIndex, FInstanceUploadInfo& InstanceUploadInfo) const
+	FORCEINLINE_GPUSCENE bool GetInstanceInfo(int32 ItemIndex, FInstanceUploadInfo& InstanceUploadInfo, const FTaskLocalInfo& TaskLocalInfo) const
 	{
 		if (ItemIndex < PrimitiveData.Num())
 		{
 			const FGPUScenePrimitiveCollector::FPrimitiveData& PrimData = PrimitiveData[ItemIndex];
 			const FPrimitiveUniformShaderParameters& ShaderParams = *PrimData.ShaderParams;
 
-			InstanceUploadInfo.PrimitiveID					= PrimitiveIDStartOffset + ItemIndex;
 			InstanceUploadInfo.PrimitiveToWorld				= ShaderParams.LocalToRelativeWorld;
 			InstanceUploadInfo.PrevPrimitiveToWorld			= ShaderParams.PreviousLocalToRelativeWorld;
-			InstanceUploadInfo.InstancePayloadDataOffset	= PrimData.LocalPayloadDataOffset == INDEX_NONE ? INDEX_NONE : PayloadStartOffset + PrimData.LocalPayloadDataOffset;
-			InstanceUploadInfo.InstancePayloadDataStride	= PrimData.SourceData.GetPayloadFloat4Stride();
 			InstanceUploadInfo.InstanceCustomDataCount		= PrimData.SourceData.NumInstanceCustomDataFloats;
 			InstanceUploadInfo.InstanceFlags                = PrimData.SourceData.PayloadDataFlags;
 			InstanceUploadInfo.PrimitiveInstances 			= PrimData.SourceData.InstanceSceneData;
@@ -1603,7 +1651,7 @@ struct FUploadDataSourceAdapterDynamicPrimitives
 	const int32 InstanceIDStartOffset;
 	const int32 PayloadStartOffset;
 	const uint32 SceneFrameNumber;
-	TArray<uint32, SceneRenderingAllocator> PrimitivesIds;
+	TArray<FPrimitiveUploadInfoHeader, SceneRenderingAllocator> Headers;
 };
 
 void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances)
@@ -1776,23 +1824,7 @@ void FGPUScene::AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimiti
 
 	if (PersistentPrimitiveIndex.IsValid())
 	{
-		ResizeDirtyState(PersistentPrimitiveIndex.Index + 1);
-
-		// Make sure we aren't updating same primitive multiple times.
-		if (PrimitiveDirtyState[PersistentPrimitiveIndex.Index] == EPrimitiveDirtyState::None)
-		{
-			PrimitivesToUpdate.Add(PersistentPrimitiveIndex);
-		}
-
-		EPrimitiveDirtyState NewState = PrimitiveDirtyState[PersistentPrimitiveIndex.Index] | DirtyState;
-
-		// When a primitive is removed, we clear pending "added" state since it is no longer being added
-		// Thus if the state is both added & removed, we know this is a current primitive, where the slot has been reused.
-		if (EnumHasAnyFlags(DirtyState, EPrimitiveDirtyState::Removed))
-		{
-			EnumRemoveFlags(NewState, EPrimitiveDirtyState::Added);
-		}
-		PrimitiveDirtyState[PersistentPrimitiveIndex.Index] = NewState;
+		Scene.PrimitiveData.GPUSceneDirty.MarkDirty(PersistentPrimitiveIndex);
 	}
 }
 
@@ -2057,7 +2089,7 @@ void FGPUScene::ConsolidateInstanceDataAllocations()
 	InstanceSceneDataAllocator.Consolidate();
 	InstancePayloadDataAllocator.Consolidate();
 	LightmapDataAllocator.Consolidate();
-		SCOPED_NAMED_EVENT(FGPUScene_EndDeferAllocatorMerges, FColor::Green);
+	SCOPED_NAMED_EVENT(FGPUScene_EndDeferAllocatorMerges, FColor::Green);
 }
 
 
@@ -2140,21 +2172,21 @@ bool FGPUScene::HasPendingGPUWrite(uint32 PrimitiveId) const
 	return false;
 }
 
-void FGPUScene::OnPreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ScenePreUpdateData)
+void FGPUScene::OnPreSceneUpdate(FRDGBuilder& GraphBuilder)
 {
-	ScenePreUpdateData.PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::Updated | ESceneUpdateCommandFilter::Deleted, EPrimitiveUpdateDirtyFlags::GPUState, 
-	[&](const FPrimitiveUpdateCommand& Cmd)
-	{
-		AddPrimitiveToUpdate(Cmd.GetPersistentId(), Cmd.IsDelete() ? EPrimitiveDirtyState::Removed : EPrimitiveDirtyState::ChangedAll );
-	});
-}
+	SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FGPUScene_PreSceneUpdate);
 
-void FGPUScene::OnPostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ScenePostUpdateData)
-{
-	for (FPersistentPrimitiveIndex PersistentPrimitiveIndex  : ScenePostUpdateData.AddedPrimitiveIds)
+	auto& PrimitiveData = Scene.PrimitiveData;
+	auto InstanceDataAllocations = PrimitiveData.InstanceDataAllocations.GetReadView();
+
+	for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 	{
-		AddPrimitiveToUpdate(PersistentPrimitiveIndex, EPrimitiveDirtyState::AddedMask);
+		FreeInstanceDataAllocation(InstanceDataAllocations[Id]);
 	}
+
+	// TODO: deprecate and change things to use the dirty flags.
+	FPrimitiveSceneInfo::OnGPUSceneInstancesFreed.Broadcast();
 }
 
 void FGPUScene::OnPostLightSceneInfoUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightsPostUpdateData)
@@ -2164,9 +2196,7 @@ void FGPUScene::OnPostLightSceneInfoUpdate(FRDGBuilder& GraphBuilder, const FLig
 
 SIZE_T FGPUScene::GetAllocatedSize() const
 {
-	return PrimitivesToUpdate.GetAllocatedSize()
-		+ InstanceRangesToClear.GetAllocatedSize()
-		+ PrimitiveDirtyState.GetAllocatedSize()
+	return InstanceRangesToClear.GetAllocatedSize()
 		+ DeferredGPUWritePassDelegates[uint32(EGPUSceneGPUWritePass::PostOpaqueRendering)].GetAllocatedSize();
 }
 
@@ -2182,6 +2212,108 @@ FGPUSceneResourceParametersRHI FGPUScene::GetShaderParametersRHI() const
 	Result.GPUSceneLightData = LightDataBuffer.GetPooledBuffer()->GetSRV();
 
 	return Result;
+}
+
+void FGPUScene::AllocateGPUSceneInstances()
+{
+	SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FGPUScene_AllocateGPUSceneInstances);
+
+	// Filter out those that have been changed (i.e., deallocated & marked explicitly) and added.
+	auto Filter = Scene.PrimitiveData.MakeFilter()
+		.Dirty(Scene.PrimitiveData.InstanceDataAllocations)
+		.IncludeAdded();
+
+	auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetWriteView();
+	auto InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
+
+	for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView(Filter))
+	{
+		FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
+		check
+		(
+			InstanceDataAllocation.InstanceSceneDataOffset == INDEX_NONE &&
+			InstanceDataAllocation.NumInstanceSceneDataEntries == 0 &&
+			InstanceDataAllocation.InstancePayloadDataOffset == INDEX_NONE &&
+			InstanceDataAllocation.InstancePayloadDataStride == 0
+		);
+
+		// Note: this will return 1 instance for primitives without the instance data buffer.
+		FInstanceDataBufferHeader InstanceDataHeader = InstanceDatas.Contains(Id) ? InstanceDatas[Id].GetHeader() : FInstanceDataBufferHeader::SinglePrimitiveHeader;
+		// Propagate to keep on the hot path.
+		InstanceDataAllocation.bInstanceDataIsGPUOnly = InstanceDataHeader.bInstanceDataIsGPUOnly;
+		InstanceDataAllocation.NumInstanceSceneDataEntries = InstanceDataHeader.NumInstances;
+			if (InstanceDataAllocation.NumInstanceSceneDataEntries > 0)
+			{
+				InstanceDataAllocation.InstanceSceneDataOffset = AllocateInstanceSceneDataSlots(Id, InstanceDataAllocation.NumInstanceSceneDataEntries);
+				InstanceDataAllocation.InstancePayloadDataStride = InstanceDataHeader.PayloadDataStride;
+				if (InstanceDataAllocation.InstancePayloadDataStride > 0)
+				{
+					const uint32 TotalFloat4Count = InstanceDataAllocation.NumInstanceSceneDataEntries * InstanceDataAllocation.InstancePayloadDataStride;
+					InstanceDataAllocation.InstancePayloadDataOffset = AllocateInstancePayloadDataSlots(TotalFloat4Count);
+				}
+			}
+
+		// Mark for upload
+		Scene.PrimitiveData.GPUSceneDirty.MarkDirty(Id);
+
+		// TODO: Move out of here! Change to scene extension & use dirty flag
+		// Force a primitive update in the Lumen scene(s)
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(Id);
+		check(InstanceDataAllocation.bInstanceDataIsGPUOnly == PrimitiveSceneInfo->Proxy->IsInstanceDataGPUOnly());
+		for (FLumenSceneDataIterator LumenSceneData = Scene.GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+		{
+			LumenSceneData->UpdatePrimitiveInstanceOffset(PrimitiveSceneInfo->GetIndex());
+		}
+	}
+	// TODO: Deprecate (should use dirty flags)
+	FPrimitiveSceneInfo::OnGPUSceneInstancesAllocated.Broadcast();
+}
+
+void FGPUScene::FreeGPUSceneInstances()
+{
+	SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FGPUScene_FreeGPUSceneInstances);
+
+	// Filter those that marked explicitly.
+	auto Filter = Scene.PrimitiveData.MakeFilter()
+		.Dirty(Scene.PrimitiveData.InstanceDataAllocations);
+
+	auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetWriteView();
+
+	for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView(Filter))
+	{
+		FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
+		FreeInstanceDataAllocation(InstanceDataAllocation);
+		InstanceDataAllocation.InstancePayloadDataOffset = INDEX_NONE;
+		InstanceDataAllocation.InstancePayloadDataStride = 0;
+		InstanceDataAllocation.InstanceSceneDataOffset = INDEX_NONE;
+		InstanceDataAllocation.NumInstanceSceneDataEntries = 0;
+	}
+
+	ConsolidateInstanceDataAllocations();
+
+	// TODO: deprecate and change things to use the dirty flags.
+	FPrimitiveSceneInfo::OnGPUSceneInstancesFreed.Broadcast();
+}
+
+void FGPUScene::FreeInstanceDataAllocation(const FInstanceDataAllocation& InstanceDataAllocation)
+{
+	// InstanceSceneDataOffset may be INDEX_NONE if the primitive had zero instances.
+	// Release all instance data slots associated with this primitive.
+	if (InstanceDataAllocation.InstanceSceneDataOffset != INDEX_NONE)
+	{
+		// Release all instance payload data slots associated with this primitive.
+		if (InstanceDataAllocation.InstancePayloadDataOffset != INDEX_NONE)
+		{
+			check(InstanceDataAllocation.InstancePayloadDataStride > 0);
+
+			const uint32 TotalFloat4Count = InstanceDataAllocation.NumInstanceSceneDataEntries * InstanceDataAllocation.InstancePayloadDataStride;
+			FreeInstancePayloadDataSlots(InstanceDataAllocation.InstancePayloadDataOffset, TotalFloat4Count);
+		}
+
+		FreeInstanceSceneDataSlots(InstanceDataAllocation.InstanceSceneDataOffset, InstanceDataAllocation.NumInstanceSceneDataEntries);
+	}
 }
 
 FGPUSceneCommonParameters FGPUScene::GetCommonParameters() const
@@ -2544,41 +2676,6 @@ FGPUSceneWriteDelegateRef FGPUSceneWriteDelegate::CreateInternal(FMeshElementCol
 	return Result;
 }
 
-void FInstanceUploadInfo::SetPrimitiveData(FPrimitiveSceneProxy* InPrimitiveSceneProxy, const FPersistentPrimitiveIndex& PrimitiveIndex, uint32 SceneFrameNumber)
-{
-	const FPrimitiveSceneInfo* LocalPrimitiveSceneInfo = InPrimitiveSceneProxy->GetPrimitiveSceneInfo();
-#if DO_CHECK
-	PrimitiveSceneInfo = LocalPrimitiveSceneInfo;
-#endif
-
-	InstancePayloadDataOffset = LocalPrimitiveSceneInfo->GetInstancePayloadDataOffset();
-	InstancePayloadDataStride = LocalPrimitiveSceneInfo->GetInstancePayloadDataStride();
-	LastUpdateSceneFrameNumber = SceneFrameNumber;
-	PrimitiveID = PrimitiveIndex.Index;
-	// HACK: ignoring IsForceHidden for non-Nanite due to issues that cropped up with water rendering.
-	// TODO: Remove the IsNaniteMesh() check
-	bIsPrimitiveForceHidden = InPrimitiveSceneProxy->IsNaniteMesh() && InPrimitiveSceneProxy->IsForceHidden();
-
-	const FInstanceSceneDataBuffers* InstanceSceneDataBuffersPtr = LocalPrimitiveSceneInfo->GetInstanceSceneDataBuffers();
-	SetInstancePayloadData(InstanceSceneDataBuffersPtr);
-
-#if DO_CHECK
-	const bool bSetPrimitiveToWorld = true;
-#else
-	const bool bSetPrimitiveToWorld = !InstanceSceneDataBuffers;
-#endif
-
-	// If the primitive has isntancing data then this is already precomputed in the InstanceSceneDataBuffers and we don't need to do it again here, except for validation purposes
-	// If the primitive does not have instancing data, the primitive to world is required
-	// TODO: this validation should (also?) move elsewhere and validate that the transform on RT matches that on GT
-	if (bSetPrimitiveToWorld)
-	{
-		const FMatrix LocalToWorld = InPrimitiveSceneProxy->GetLocalToWorld();
-		const FDFVector3 AbsoluteOrigin(LocalToWorld.GetOrigin());
-		PrimitiveToWorld = FDFMatrix::MakeToRelativeWorldMatrix(AbsoluteOrigin.High, LocalToWorld).M;
-	}
-}
-
 void FInstanceUploadInfo::SetInstancePayloadData(const FInstanceSceneDataBuffers* InInstanceSceneDataBuffers)
 {
 	InstanceSceneDataBuffers = InInstanceSceneDataBuffers;
@@ -2601,7 +2698,6 @@ void FInstanceUploadInfo::SetInstancePayloadData(const FInstanceSceneDataBuffers
 	else
 	{
 		InstanceFlags = 0u;
-		check(InstancePayloadDataOffset == INDEX_NONE && InstancePayloadDataStride == 0);
 
 		// empty array signals that we should use the PrimitiveToWorld as the instance transform (and that it is therefore pre-transformed).
 		PrimitiveInstances = TConstArrayView<FInstanceSceneData>();

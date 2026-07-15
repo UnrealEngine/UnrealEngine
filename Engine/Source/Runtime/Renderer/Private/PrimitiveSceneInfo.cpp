@@ -11,6 +11,7 @@
 #include "SceneCore.h"
 #include "VelocityRendering.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "RayTracingGeometry.h"
 #include "Components/ComponentInterfaces.h"
 
@@ -326,14 +327,7 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bCachedRayTracingInstanceAllSegmentsDecal(false),
 	bCachedRayTracingInstanceAllSegmentsTranslucent(false),
 #endif
-	// We want the unsynchronized access here, as the responsibility passes to the primitive scene info.
-	InstanceSceneDataBuffersInternal(InAdapter.SceneProxy->GetInstanceSceneDataBuffers(FPrimitiveSceneProxy::EInstanceBufferAccessFlags::UnsynchronizedAndUnsafe)),
-	InstanceDataUpdateTaskInfo(InAdapter.SceneProxy->GetInstanceDataUpdateTaskInfo()),
 	LevelUpdateNotificationIndex(INDEX_NONE),
-	InstanceSceneDataOffset(INDEX_NONE),
-	NumInstanceSceneDataEntries(0),
-	InstancePayloadDataOffset(INDEX_NONE),
-	InstancePayloadDataStride(0),
 	LightmapDataOffset(INDEX_NONE),
 	NumLightmapDataEntries(0)
 {
@@ -1701,75 +1695,6 @@ int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 	return LCIs.Num();
 }
 
-void FPrimitiveSceneInfo::AllocateGPUSceneInstances(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
-{
-	SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
-	for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-	{
-		check
-		(
-			SceneInfo->InstanceSceneDataOffset == INDEX_NONE &&
-			SceneInfo->NumInstanceSceneDataEntries == 0 &&
-			SceneInfo->InstancePayloadDataOffset == INDEX_NONE &&
-			SceneInfo->InstancePayloadDataStride == 0
-		);
-
-		// Note: this will return 1 instance for primitives without the instance data buffer.
-		FInstanceDataBufferHeader InstanceDataHeader = SceneInfo->GetInstanceDataHeader();
-		SceneInfo->NumInstanceSceneDataEntries = InstanceDataHeader.NumInstances;
-			if (SceneInfo->NumInstanceSceneDataEntries > 0)
-			{
-				SceneInfo->InstanceSceneDataOffset = Scene->GPUScene.AllocateInstanceSceneDataSlots(SceneInfo->GetPersistentIndex(), SceneInfo->NumInstanceSceneDataEntries);
-				SceneInfo->InstancePayloadDataStride = InstanceDataHeader.PayloadDataStride;
-				if (SceneInfo->InstancePayloadDataStride > 0)
-				{
-					const uint32 TotalFloat4Count = SceneInfo->NumInstanceSceneDataEntries * SceneInfo->InstancePayloadDataStride;
-					SceneInfo->InstancePayloadDataOffset = Scene->GPUScene.AllocateInstancePayloadDataSlots(TotalFloat4Count);
-				}
-			}
-				
-		// Force a primitive update in the GPU scene, 
-		// NOTE: does not set Added as this is handled elsewhere.
-		Scene->GPUScene.AddPrimitiveToUpdate(SceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedAll);
-
-		// Force a primitive update in the Lumen scene(s)
-		for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
-		{
-			LumenSceneData->UpdatePrimitiveInstanceOffset(SceneInfo->PackedIndex);
-		}
-	}
-
-	OnGPUSceneInstancesAllocated.Broadcast();
-}
-
-void FPrimitiveSceneInfo::FreeGPUSceneInstances()
-{
-	// Release all instance data slots associated with this primitive.
-	if (InstanceSceneDataOffset != INDEX_NONE)
-	{
-		SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
-
-		check(Proxy->SupportsInstanceDataBuffer() || NumInstanceSceneDataEntries == 1);
-
-		// Release all instance payload data slots associated with this primitive.
-		if (InstancePayloadDataOffset != INDEX_NONE)
-		{
-			check(InstancePayloadDataStride > 0);
-
-			const uint32 TotalFloat4Count = NumInstanceSceneDataEntries * InstancePayloadDataStride;
-			Scene->GPUScene.FreeInstancePayloadDataSlots(InstancePayloadDataOffset, TotalFloat4Count);
-			InstancePayloadDataOffset = INDEX_NONE;
-			InstancePayloadDataStride = 0;
-		}
-
-		Scene->GPUScene.FreeInstanceSceneDataSlots(InstanceSceneDataOffset, NumInstanceSceneDataEntries);
-		InstanceSceneDataOffset = INDEX_NONE;
-		NumInstanceSceneDataEntries = 0;
-
-		OnGPUSceneInstancesFreed.Broadcast();
-	}
-}
-
 void FPrimitiveSceneInfo::UpdateOcclusionFlags()
 {
 	if (IsIndexValid())
@@ -1924,6 +1849,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 		{
 			FPrimitiveSceneProxy* Proxy = SceneInfo->Proxy;
 			int32 PackedIndex = SceneInfo->PackedIndex;
+			FPersistentPrimitiveIndex PersistentIndex = SceneInfo->PersistentIndex;
 
 			if (Proxy->CastsDynamicIndirectShadow())
 			{
@@ -1934,6 +1860,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 			Scene->PrimitiveTransforms[PackedIndex] = Proxy->GetLocalToWorld();
 
 			// Set bounds.
+			Scene->PrimitiveData.PrimitiveBounds.MarkDirty(PersistentIndex);
 			FPrimitiveBounds& PrimitiveBounds = Scene->PrimitiveBounds[PackedIndex];
 			FBoxSphereBounds BoxSphereBounds = Proxy->GetBounds();
 			PrimitiveBounds.BoxSphereBounds = BoxSphereBounds;
@@ -2203,32 +2130,11 @@ bool FPrimitiveSceneInfo::RequestUniformBufferUpdate()
 
 const FInstanceSceneDataBuffers* FPrimitiveSceneInfo::GetInstanceSceneDataBuffers() const
 { 
-	if (!HasInstanceDataBuffers())
+	if (!Scene->PrimitiveData.InstanceData.Contains(PersistentIndex))
 	{
 		return nullptr;
 	}
-
-	if (InstanceDataUpdateTaskInfo)
-	{
-		InstanceDataUpdateTaskInfo->WaitForUpdateCompletion();
-	}
-
-	return InstanceSceneDataBuffersInternal;
-}
-
-FInstanceDataBufferHeader FPrimitiveSceneInfo::GetInstanceDataHeader() const
-{
-	if (!HasInstanceDataBuffers())
-	{
-		return FInstanceDataBufferHeader::SinglePrimitiveHeader;
-	}
-
-	if (InstanceDataUpdateTaskInfo)
-	{
-		return InstanceDataUpdateTaskInfo->GetHeader();
-	}
-
-	return InstanceSceneDataBuffersInternal->GetHeader();
+	return Scene->PrimitiveData.InstanceData[PersistentIndex].GetDataBuffers(); 
 }
 
 void FPrimitiveSceneInfo::FlushRuntimeVirtualTexture()
@@ -2566,6 +2472,26 @@ const FMeshBatch* FPrimitiveSceneInfo::GetMeshBatch(int8 InLODIndex) const
 	}
 
 	return nullptr;
+}
+
+int32 FPrimitiveSceneInfo::GetInstanceSceneDataOffset() const 
+{ 
+	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].InstanceSceneDataOffset; 
+}
+
+int32 FPrimitiveSceneInfo::GetNumInstanceSceneDataEntries() const 
+{ 
+	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].NumInstanceSceneDataEntries; 
+}
+
+int32 FPrimitiveSceneInfo::GetInstancePayloadDataOffset() const 
+{ 
+	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].InstancePayloadDataOffset; 
+}
+
+int32 FPrimitiveSceneInfo::GetInstancePayloadDataStride() const 
+{ 
+	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].InstancePayloadDataStride; 
 }
 
 bool FPrimitiveSceneInfo::NeedsReflectionCaptureUpdate() const

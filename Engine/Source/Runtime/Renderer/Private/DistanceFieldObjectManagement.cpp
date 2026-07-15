@@ -13,6 +13,7 @@
 #include "GlobalShader.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "DistanceFieldAtlas.h"
 #include "DistanceFieldLightingShared.h"
@@ -318,7 +319,7 @@ void LogDistanceFieldUpdate(FPrimitiveSceneInfo const* PrimitiveSceneInfo, float
 }
 
 /** Gathers the information needed to represent a single object's distance field and appends it to the upload buffers. */
-void ProcessPrimitiveUpdate(
+static void ProcessPrimitiveUpdate(
 	bool bIsAddOperation,
 	FDistanceFieldSceneData& DistanceFieldSceneData,
 	FPrimitiveSceneInfo* PrimitiveSceneInfo,
@@ -335,7 +336,7 @@ void ProcessPrimitiveUpdate(
 	Proxy->GetDistanceFieldAtlasData(DistanceFieldData, SelfShadowBias);
 
 	TConstArrayView<FMatrix> InstanceLocalToWorldTransforms;
-	const FInstanceSceneDataBuffers *InstanceData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers();
+	const FInstanceSceneDataBuffers* InstanceData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers();
 	if (InstanceData)
 	{
 		// GPU-only instance data not currently supported - instances must be available on CPU.
@@ -585,13 +586,14 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 				UploadDistanceFieldBoundsBuffer.Init(GraphBuilder, NumDFObjectUploads, GDistanceFieldObjectBoundsStride * sizeof(FVector4f), true, TEXT("DistanceFields.DFObjectBoundsUploadBuffer"));
 
 				const TScenePrimitiveArray<FPrimitiveBounds>& PrimitiveBounds = Scene->PrimitiveBounds;
+				auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 
 				FParallelUpdateRangesDFO ParallelRanges;
 
 				int32 RangeCount = PartitionUpdateRangesDFO(ParallelRanges, NumDFObjectUploads, bExecuteInParallel);
 
 				ParallelFor(RangeCount,
-					[this, &ParallelRanges, &PrimitiveBounds, RangeCount](int32 RangeIndex)
+					[this, &ParallelRanges, &PrimitiveBounds, &InstanceDataAllocations, RangeCount](int32 RangeIndex)
 					{
 						for (int32 ItemIndex = ParallelRanges.Range[RangeIndex].ItemStart; ItemIndex < ParallelRanges.Range[RangeIndex].ItemStart + ParallelRanges.Range[RangeIndex].ItemCount; ++ItemIndex)
 						{
@@ -677,16 +679,17 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 								const float WSign = DistanceFieldData->bMostlyTwoSided ? -1 : 1;
 								UploadObjectData[4] = FVector4f(VolumePositionExtent, WSign * ExpandSurfaceDistance);
 
-								const int32 PrimIdx = PrimAndInst.Primitive->GetIndex();
-								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[PrimIdx];
+								const int32 PackedIndex = PrimAndInst.Primitive->GetIndex();
+								const FPersistentPrimitiveIndex PrimIdx = PrimAndInst.Primitive->GetPersistentIndex();
+								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[PackedIndex];
 								float MinDrawDist2 = FMath::Square(PrimBounds.MinDrawDistance);
 								// For IEEE compatible machines, float operations goes to inf if overflow
 								// In this case, it will effectively disable max draw distance culling
 								float MaxDrawDist = FMath::Max(PrimBounds.MaxCullDistance, 0.f) * GetCachedScalabilityCVars().ViewDistanceScale;
 
-								const uint32 GPUSceneInstanceIndex = PrimitiveSceneProxy->SupportsInstanceDataBuffer() ?
-									PrimAndInst.Primitive->GetInstanceSceneDataOffset() + PrimAndInst.InstanceIndex :
-									PrimAndInst.Primitive->GetInstanceSceneDataOffset();
+								const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[PrimIdx];
+								check(PrimAndInst.InstanceIndex < InstanceDataAllocation.NumInstanceSceneDataEntries);
+								const uint32 GPUSceneInstanceIndex = InstanceDataAllocation.InstanceSceneDataOffset + PrimAndInst.InstanceIndex;
 
 								// Bypass NaN checks in FVector4f ctor
 								FVector4f Vector4;

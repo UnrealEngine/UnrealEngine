@@ -56,6 +56,7 @@
 #include "Stats/Stats.h"
 #include "TextureFallbacks.h"
 #include "TextureResource.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneViewState.h"
 
 DECLARE_GPU_STAT(GlobalDistanceFieldUpdate);
@@ -2217,10 +2218,11 @@ struct FGlobalDistanceFieldPackedClipmap
  * Shader logic for updating modified Global Distance Field regions.
  * Dispatches are done per clipmap in order to overlap as much work as possible.
  **/
-void UpdateGlobalDistanceFieldCache(
+static void UpdateGlobalDistanceFieldCache(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	FScene* Scene,
+	const FScenePrimitiveData::TReadViewDirect<FInstanceDataAllocation>& InstanceDataAllocations,
 	int32 CacheType,
 	TArray<FGlobalDistanceFieldClipmap>& Clipmaps,
 	FRDGBufferRef PageStatsBuffer,
@@ -2351,7 +2353,7 @@ void UpdateGlobalDistanceFieldCache(
 				const FPrimitiveSceneInfo* HeightfieldPrimitiveSceneInfo = Scene->DistanceFieldSceneData.HeightfieldPrimitives[HeightfieldPrimitiveIndex];
 				const FPrimitiveSceneProxy* HeightfieldPrimitiveProxy = HeightfieldPrimitiveSceneInfo->Proxy;
 				const FBoxSphereBounds& PrimitiveBounds = HeightfieldPrimitiveProxy->GetBounds();
-				const uint32 GPUSceneInstanceIndex = HeightfieldPrimitiveSceneInfo->GetInstanceSceneDataOffset();
+				const uint32 GPUSceneInstanceIndex = InstanceDataAllocations[HeightfieldPrimitiveSceneInfo->GetPersistentIndex()].InstanceSceneDataOffset;
 
 				if (HeightfieldPrimitiveProxy->HeightfieldHasPendingStreaming())
 				{
@@ -3286,7 +3288,7 @@ void UpdateGlobalDistanceFieldVolume(
 
 				View.ViewState->GlobalDistanceFieldData->bPendingReset = false;
 			}
-
+			auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 			for (int32 CacheType = StartCacheType; CacheType < GDF_Num; CacheType++)
 			{
 				FRDGTextureRef PageTableLayerTexture = PageTableLayerTextures[CacheType];
@@ -3305,6 +3307,7 @@ void UpdateGlobalDistanceFieldVolume(
 					GraphBuilder,
 					View,
 					Scene,
+					InstanceDataAllocations,
 					CacheType,
 					Clipmaps,
 					PageStatsBuffer,

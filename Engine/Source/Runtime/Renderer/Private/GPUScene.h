@@ -33,6 +33,7 @@ class FPrimitiveSceneProxy;
 struct FLightSceneChangeSet;
 class FGPUSceneWriterParameters;
 class FSceneExtensionsUpdaters;
+struct FInstanceDataAllocation;
 
 namespace UE::Renderer::Private
 {
@@ -242,7 +243,7 @@ public:
 	int32 AllocateInstanceSceneDataSlots(FPersistentPrimitiveIndex PersistentPrimitiveIndex, int32 NumInstanceSceneDataEntries);
 	
 	/**
-	 * Free the instance data slots for reuse.
+	 * Free the marked-for-update instance data slots for reuse.
 	 */
 	void FreeInstanceSceneDataSlots(int32 InstanceSceneDataOffset, int32 NumInstanceSceneDataEntries);
 
@@ -270,14 +271,6 @@ public:
 	 */
 	void RENDERER_API AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimitiveIndex, EPrimitiveDirtyState DirtyState = EPrimitiveDirtyState::ChangedAll);
 
-	FORCEINLINE EPrimitiveDirtyState GetPrimitiveDirtyState(FPersistentPrimitiveIndex PersistentPrimitiveIndex) const 
-	{ 
-		if (!PrimitiveDirtyState.IsValidIndex(PersistentPrimitiveIndex.Index))
-		{
-			return EPrimitiveDirtyState::None;
-		}
-		return PrimitiveDirtyState[PersistentPrimitiveIndex.Index]; 
-	}
 
 	uint32 GetSceneFrameNumber() const { return SceneFrameNumber; }
 
@@ -319,17 +312,10 @@ public:
 	bool HasPendingGPUWrite(uint32 PrimitiveId) const;
 
 	/**
-	 * Called by FScene::UpdateAllPrimimitiveSceneInfos before the scene is udated.
+	 * Handle deleted primitives.
 	 */
-	void OnPreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ScenePreUpdateData);
+	void OnPreSceneUpdate(FRDGBuilder& GraphBuilder);
 
-	/**
-	 * Called by FScene::UpdateAllPrimimitiveSceneInfos after the scene is udated.
-	 */
-	void OnPostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ScenePostUpdateData);
-
-	/**
-	 */
 	void OnPostLightSceneInfoUpdate(FRDGBuilder& OnPostLightSceneInfoUpdate, const FLightSceneChangeSet& LightsPostUpdateData);
 
 	bool bUpdateAllPrimitives;
@@ -360,12 +346,17 @@ public:
 
 	FGPUSceneResourceParametersRHI GetShaderParametersRHI() const;
 
+	void AllocateGPUSceneInstances();
+	void FreeGPUSceneInstances();
+
 	/**
 	 * Fills in the FGPUSceneWriterParameters to use for read/write access to the GPU Scene.
 	 */
 	RENDERER_API TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters* LegacyParameters = nullptr, bool bSkipBarriers = true);
 
 private:
+
+	void FreeInstanceDataAllocation(const FInstanceDataAllocation& InstanceDataAllocation);
 
 	// set to true if the requested (cvar) tile size is >0, otherwise the tile size is re-derived from the instance count
 	bool bUseTiledInstanceDataLayout = true;
@@ -416,22 +407,7 @@ private:
 	FScene &Scene;
 	FSpanAllocator		           InstanceSceneDataAllocator;
 
-	FORCEINLINE void ResizeDirtyState(int32 NewSizeIn)
-	{
-		if (NewSizeIn > PrimitiveDirtyState.Num())
-		{
-			const int32 NewSize = Align(NewSizeIn, 64);
-			static_assert(static_cast<uint32>(EPrimitiveDirtyState::None) == 0U, "Using AddZeroed to ensure efficent add, requires None == 0");
-			PrimitiveDirtyState.AddZeroed(NewSize - PrimitiveDirtyState.Num());
-		}
-	}
-
-	/** Indices of primitives that need to be updated in GPU Scene */
-	TArray<FPersistentPrimitiveIndex> PrimitivesToUpdate;
-
 	FRegisteredBuffers CachedRegisteredBuffers;
-
-	TArray<EPrimitiveDirtyState> PrimitiveDirtyState;
 
 	TArray<FInstanceRange> InstanceRangesToClear;
 
@@ -483,7 +459,7 @@ private:
 	 * @parameter Scene may be null, as it is only needed for the Nanite material table update (which is coupled to the Scene at the moment).
 	 */
 	template<typename FUploadDataSourceAdapter>
-	void UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffers& BufferState, FRDGExternalAccessQueue* ExternalAccessQueue, const FUploadDataSourceAdapter& UploadDataSourceAdapter, const UE::Tasks::FTask& PrerequisiteTask);
+	void UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffers& BufferState, FRDGExternalAccessQueue* ExternalAccessQueue, FUploadDataSourceAdapter& UploadDataSourceAdapter, const UE::Tasks::FTask& PrerequisiteTask);
 
 	/**
 	 * Upload scene light data to gpu
@@ -592,6 +568,7 @@ private:
 static_assert(sizeof(FBatchedInstanceShaderData) == BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 * sizeof(FVector4f),
 	"FBatchedInstanceShaderData must be exactly BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 float4");
 
+struct FPrimitiveUploadInfoHeader;
 
 /**
  * Info required by the uploader to update the instances that belong to a primitive.
@@ -600,8 +577,6 @@ struct FInstanceUploadInfo
 {
 	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = nullptr;
 	TConstArrayView<FInstanceSceneData> PrimitiveInstances;
-	int32 InstancePayloadDataOffset = INDEX_NONE;
-	int32 InstancePayloadDataStride = 0;
 	int32 InstancePayloadExtensionCount = 0;
 	int32 InstanceCustomDataCount = 0;
 
@@ -622,7 +597,6 @@ struct FInstanceUploadInfo
 
 	FRenderTransform PrimitiveToWorld;
 	FRenderTransform PrevPrimitiveToWorld;
-	int32 PrimitiveID = INDEX_NONE;
 	uint32 LastUpdateSceneFrameNumber = ~uint32(0);
 	int32 NumInstances = 0;
 	bool bIsPrimitiveForceHidden = false;
@@ -630,7 +604,6 @@ struct FInstanceUploadInfo
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = nullptr;
 #endif
 
-	void SetPrimitiveData(FPrimitiveSceneProxy* InPrimitiveSceneProxy, const FPersistentPrimitiveIndex& PrimitiveIndex, uint32 SceneFrameNumber);
 	void SetInstancePayloadData(const FInstanceSceneDataBuffers* InInstanceSceneDataBuffers);
 	void WritePayloadData(TArrayView<FVector4f> InstancePayloadData, int32 InstanceIndex);
 	uint32 CalculatePayloadStrideFloat4() const;

@@ -1762,7 +1762,8 @@ public:
 	TBitArray<> PrimitivesNeedingStaticMeshUpdate;
 	TBitArray<> PrimitivesNeedingUniformBufferUpdate;
 
-	TArray<int32> PersistentPrimitiveIdToIndexMap;
+	TArray<int32> PersistentToPackedIndexMap;
+	TArray<FPersistentPrimitiveIndex> PackedToPersistentIndexMap;
 
 	/**
 	 * Defines a bucket "type" in the sorted order of the primitive arrays, as defined by the type-offset table.
@@ -1774,7 +1775,15 @@ public:
 
 		SIZE_T ProxyTypeHash; 
 		bool bIsAlwaysVisible;
+
+		friend uint32 GetTypeHash(const FPrimitiveSceneProxyType& PrimitiveSceneProxyType)
+		{
+			return HashCombineFast(GetTypeHash(PrimitiveSceneProxyType.ProxyTypeHash), GetTypeHash(PrimitiveSceneProxyType.bIsAlwaysVisible));
+		}
 	};
+
+	// Map from FPrimitiveSceneProxyType to integer (by way of the FHashElementId)
+	Experimental::TRobinHoodHashSet<FPrimitiveSceneProxyType> PrimitiveTypeIdTable;
 
 	struct FTypeOffsetTableEntry
 	{
@@ -2099,8 +2108,6 @@ public:
 	float GlobalDistanceFieldViewDistance;
 
 	float DynamicIndirectShadowsSelfShadowingIntensity;
-
-	FSpanAllocator PersistentPrimitiveIdAllocator;
 
 #if WITH_EDITOR
 	/** Editor Pixel inspector */
@@ -2547,15 +2554,24 @@ public:
 	 * Maximum used persistent Primitive Index, use to size arrays that store primitive data indexed by FPrimitiveSceneInfo::PersistentIndex.
 	 * Only changes during UpdateAllPrimitiveSceneInfos.
 	 */
-	inline int32 GetMaxPersistentPrimitiveIndex() const { return PersistentPrimitiveIdAllocator.GetMaxSize(); }
+	int32 GetMaxPersistentPrimitiveIndex() const;
 
 	FORCEINLINE int32 GetPrimitiveIndex(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const
 	{ 
-		if (PersistentPrimitiveIndex.IsValid() && PersistentPrimitiveIndex.Index < PersistentPrimitiveIdToIndexMap.Num())
+		if (PersistentPrimitiveIndex.IsValid() && PersistentPrimitiveIndex.Index < PersistentToPackedIndexMap.Num())
 		{
-			return PersistentPrimitiveIdToIndexMap[PersistentPrimitiveIndex.Index];
+			return PersistentToPackedIndexMap[PersistentPrimitiveIndex.Index];
 		}
 		return INDEX_NONE;
+	}
+
+	FORCEINLINE FPersistentPrimitiveIndex GetPersistentPrimitiveIndex(int32 PackedIndex) const
+	{ 
+		if (PackedToPersistentIndexMap.IsValidIndex(PackedIndex))
+		{
+			return PackedToPersistentIndexMap[PackedIndex];
+		}
+		return FPersistentPrimitiveIndex{};
 	}
 
 	bool GetForceNoPrecomputedLighting() const

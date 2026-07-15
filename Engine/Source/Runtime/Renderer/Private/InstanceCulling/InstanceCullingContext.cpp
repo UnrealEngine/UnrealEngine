@@ -1645,6 +1645,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 	// In the future we should rework the below to instead decide the draw command at the end, but this is complicated by the mobile GPU scene batching.
 	// Note: initial value is arbitrary because we will never use the result during the first iteration as CurrentStateBucketId is initialized to -1
 	bool bPrevUseIndirectDraw = false;
+	auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 
 	// Mobile UBO path: relative primitive slot within the current draw. Resets to 0 each time we start a new draw
 	int32 CurrentDrawRelativeSlot = 0;
@@ -1795,11 +1796,12 @@ void FInstanceCullingContext::SetupDrawCommands(
 				check(Scene != nullptr);
 				check(!VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive);
 				
-				const FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId];
-				uint32 NumInstances = uint32(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries());
+				FPersistentPrimitiveIndex Id = { VisibleMeshDrawCommand.PrimitiveIdInfo.DrawPrimitiveId };
+				check(Scene->PrimitiveData.IsValidIndex(Id));
+				uint32 NumInstances = uint32(InstanceDataAllocations[Id].NumInstanceSceneDataEntries);
 				if (NumInstances > 0u)
 				{
-					if (const FSceneCulling::FPrimitiveCullingInfo* PrimitiveCullingData = CullingQuery ? CullingQuery->GetCullingInfo(PrimitiveSceneInfo->GetPersistentIndex()) : nullptr)
+					if (const FSceneCulling::FPrimitiveCullingInfo* PrimitiveCullingData = CullingQuery ? CullingQuery->GetCullingInfo(Id) : nullptr)
 					{
 						FVector2f MinMaxLODScreenSize(
 							UnpackScreenSizeHelper(VisibleMeshDrawCommand.CullingPayload.MinScreenSize, CurrentCullingPayloadFlags, EMeshDrawCommandCullingPayloadFlags::MinScreenSizeCull, std::numeric_limits<float>::lowest()),

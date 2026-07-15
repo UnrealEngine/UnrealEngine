@@ -15,6 +15,7 @@
 #include "HierarchicalSpatialHashGrid.h"
 #include "InstanceDataSceneProxy.h"
 #include "SceneExtensions.h"
+#include "ScenePrimitiveDataRenderer.h"
 
 class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
@@ -78,8 +79,6 @@ public:
 
 	private:
 		friend class FSceneCulling;
-
-		UE::Tasks::FTask PreUpdateTaskHandle;
 
 		FSceneCullingBuilder *Implementation = nullptr;
 		FSceneCulling& SceneCulling;
@@ -304,9 +303,7 @@ private:
 		static constexpr int32 PayloadBits = 28;
 		static constexpr uint32 InvalidPayload = (1u << PayloadBits) - 1u;
 		FPrimitiveState() 
-			: InstanceDataOffset(-1)
-			, NumInstances(0)
-			, State(Unknown)
+			: State(Unknown)
 			, bDynamic(false)
 			, Payload(InvalidPayload)
 		{
@@ -324,8 +321,6 @@ private:
 
 		inline bool IsCachedState() const { return State == Cached || State == Dynamic; }
 
-		int32 InstanceDataOffset;
-		int32 NumInstances;
 		EState State : 3;
 		// The bDynamic flag is used to record whether a primitive has been seen to be updated. This can happen, for example for a stationary primitive, if this happens it is transitioned to Dynamic.
 		bool bDynamic : 1;
@@ -337,7 +332,7 @@ private:
 		TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable;
 	};
 
-	TArray<FPrimitiveState> PrimitiveStates;
+	FScenePrimitiveData::TDataArray<FPrimitiveState, SceneData::EMapping::Direct> PrimitiveStates;
 	TSparseArray<FCellIndexCacheEntry> CellIndexCache;
 	int32 TotalCellIndexCacheItems = 0;
 

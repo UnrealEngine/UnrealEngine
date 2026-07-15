@@ -19,6 +19,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "RenderCore.h"
 #include "UnrealEngine.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneUniformBuffer.h"
 #include "MeshDrawCommandStats.h"
 #include "VariableRateShadingImageManager.h"
@@ -1889,8 +1890,11 @@ FMeshDrawCommandPrimitiveIdInfo FMeshPassProcessor::GetDrawCommandPrimitiveId(
 	{
 		ensureMsgf(BatchElement.PrimitiveUniformBufferResource == nullptr, TEXT("PrimitiveUniformBufferResource should not be setup when PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo"));
 		check(PrimitiveSceneInfo);
-		PrimitiveIdInfo.DrawPrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
-		PrimitiveIdInfo.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+		check(Scene);
+		// TODO: Plumb through FPersistentPrimitiveIndex instead of Proxy / PrimitiveSceneInfo (via BuildMeshDrawCommands)
+		FPersistentPrimitiveIndex Id = PrimitiveSceneInfo->GetPersistentIndex();
+		PrimitiveIdInfo.DrawPrimitiveId = Id.Index;
+		PrimitiveIdInfo.InstanceSceneDataOffset = Scene->PrimitiveData.InstanceDataAllocations[Id].InstanceSceneDataOffset;
 		PrimitiveIdInfo.bIsDynamicPrimitive = 0U;
 	}
 	else if (BatchElement.PrimitiveIdMode == PrimID_DynamicPrimitiveShaderData && ViewIfDynamicMeshCommand != nullptr)

@@ -141,6 +141,7 @@ public:
 	using TBitArray<Allocator>::TBitArray;
 
 	using Super::SetNum;
+	using Super::PadToNum;
 	using Super::Num;
 	using Super::IsEmpty;
 	using Super::GetData;

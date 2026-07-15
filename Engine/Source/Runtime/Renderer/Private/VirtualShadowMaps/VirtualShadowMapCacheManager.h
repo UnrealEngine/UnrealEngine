@@ -12,6 +12,7 @@
 #include "SceneExtensions.h"
 #include "RendererPrivateUtils.h"
 #include "ScenePrivateBase.h"
+#include "ScenePrimitiveDataRenderer.h"
 
 class FRHIGPUBufferReadback;
 class FGPUScene;
@@ -241,6 +242,7 @@ inline uint32 GetTypeHash(FVirtualShadowMapCacheKey Key)
 
 class FVirtualShadowMapArrayCacheManager : public ISceneExtension
 {
+	friend class FInvalidatingPrimitiveCollector;
 	friend class FVirtualShadowMapInvalidationSceneUpdater;
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FVirtualShadowMapArrayCacheManager);
 
@@ -336,66 +338,6 @@ public:
 
 	using FInstanceGPULoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
 
-	/**
-	 * Helper to collect primitives that need invalidation, filters out redundant adds and also those that are not yet known to the GPU
-	 */
-	class FInvalidatingPrimitiveCollector
-	{
-	public:
-		FInvalidatingPrimitiveCollector(
-			FVirtualShadowMapArrayCacheManager* InCacheManager);
-
-		void AddPrimitivesToInvalidate();
-
-		// Primitive was removed from the scene
-		void Removed(FPrimitiveSceneInfo* PrimitiveSceneInfo)
-		{
-			AddInvalidation(PrimitiveSceneInfo, EInvalidationCause::Removed);
-		}
-
-		// Primitive moved/transform was updated
-		// NOTE: Cache flags should not be cleared in the pre-pass if there is going to be a post-pass
-		void UpdatedTransform(FPrimitiveSceneInfo* PrimitiveSceneInfo)
-		{
-			AddInvalidation(PrimitiveSceneInfo, EInvalidationCause::Updated);
-		}
-
-		void Added(FPrimitiveSceneInfo* PrimitiveSceneInfo)
-		{
-			AddInvalidation(PrimitiveSceneInfo, EInvalidationCause::Added);
-		}
-
-		FInstanceGPULoadBalancer Instances;
-		TBitArray<SceneRenderingAllocator> InvalidatedPrimitives;
-		TBitArray<SceneRenderingAllocator> RemovedPrimitives;
-
-		// Temp filtered array of any cache entries that may need invalidation
-		TArray<const FVirtualShadowMapPerLightCacheEntry*, SceneRenderingAllocator> CacheEntriesForInvalidation;
-
-	private:
-		enum class EInvalidationCause
-		{
-			Added,
-			Removed,
-			Updated,
-		};
-
-		void AddInvalidation(FPrimitiveSceneInfo* PrimitiveSceneInfo, EInvalidationCause InvalidationCause);
-
-		void AddInvalidation(
-			const FVirtualShadowMapPerLightCacheEntry& CacheEntry,
-			int32 InstanceSceneDataOffset,
-			int32 NumInstanceSceneDataEntries,
-			bool bCachePrimitiveAsDynamic,
-			bool bLightRadiusCulling = false,
-			const FBoxSphereBounds& PrimitiveBounds = FBoxSphereBounds());
-
-		FScene& Scene;
-		FVirtualShadowMapArrayCacheManager& Manager;
-	};
-
-	void ProcessInvalidations(FRDGBuilder& GraphBuilder, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector);
-
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 
 	const FVirtualShadowMapArrayFrameData& GetPrevBuffers() const { return PrevBuffers; }
@@ -419,6 +361,8 @@ public:
 	}
 
 	UE::Renderer::Private::IShadowInvalidatingInstances* GetInvalidatingInstancesInterface();
+
+	void RequestInvalidation(FPersistentPrimitiveIndex Id) { ExplicitInvalidateRequest.MarkDirty(Id); }
 
 	FRDGBufferRef UploadCachePrimitiveAsDynamic(FRDGBuilder& GraphBuilder) const;
 
@@ -467,8 +411,6 @@ private:
 		const FInvalidationPassCommon& InvalidationPassCommon,
 		FInvalidatePagesParameters* PassParameters) const;
 
-	void UpdateCachePrimitiveAsDynamic(FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector);
-
 	// Invalidate instances based on CPU instance ranges. This is used for CPU-based updates like object transform changes, etc.
 	void ProcessInvalidations(FRDGBuilder& GraphBuilder, const FInvalidationPassCommon& InvalidationPassCommon, const FInstanceGPULoadBalancer& Instances) const;
 	
@@ -494,9 +436,9 @@ private:
 
 	// Store the last time a primitive caused an invalidation for dynamic/static caching purposes
 	// NOTE: Set bits as dynamic since the container makes it easier to iterate those
-	TBitArray<> CachePrimitiveAsDynamic;
-	// Indexed by PersistentPrimitiveIndex
-	TArray<uint32> LastPrimitiveInvalidatedFrame;
+	FScenePrimitiveBitArray CachePrimitiveAsDynamic;
+	FScenePrimitiveBitArray ForceCachePrimitiveAsStatic;
+	TPrimitiveIdBasedArray<uint32> LastPrimitiveInvalidatedFrame;
 
 	// Stores stats over frames when activated.
 	TRefCountPtr<FRDGPooledBuffer> AccumulatedStatsBuffer;
@@ -536,6 +478,8 @@ private:
 
 #endif // UE_BUILD_SHIPPING
 
+	FScenePrimitiveData::FDataArrayDirty ExplicitInvalidateRequest;
+
 	FShadowInvalidatingInstancesImplementation ShadowInvalidatingInstancesImplementation;
 
 #if WITH_MGPU
@@ -562,23 +506,4 @@ private:
 	// Retains a reference to a dummy (single page with mips) such that we don't need to re-clear it every frame when the feature is disabled.
 	// Used to bind as UAV for passes to not have to use permutations.
 	TRefCountPtr<IPooledRenderTarget> PageTableDummy;
-};
-
-
-class FVirtualShadowMapInvalidationSceneUpdater : public ISceneExtensionUpdater
-{
-	DECLARE_SCENE_EXTENSION_UPDATER(FVirtualShadowMapInvalidationSceneUpdater, FVirtualShadowMapArrayCacheManager);
-
-public:
-	FVirtualShadowMapInvalidationSceneUpdater(FVirtualShadowMapArrayCacheManager& InCacheManager);
-
-	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet);
-	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
-
-private:
-	FVirtualShadowMapArrayCacheManager& CacheManager;
-
-	const FScenePostUpdateChangeSet* PostUpdateChangeSet = nullptr;
 };

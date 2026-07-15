@@ -384,10 +384,6 @@ public:
 	/** Removes the primitive from the scene. */
 	void RemoveFromScene(bool bUpdateStaticDrawLists);
 
-	/** Allocate/Free slots for instance data in GPU-Scene */
-	static void AllocateGPUSceneInstances(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
-	void FreeGPUSceneInstances();
-
 	/** return true if we need to call LazyUpdateForRendering */
 	inline bool NeedsIndirectLightingCacheBufferUpdate()
 	{
@@ -503,11 +499,10 @@ public:
 	/** Will output the FMeshBatch associated with the specified LODIndex. */
 	RENDERER_API const FMeshBatch* GetMeshBatch(int8 InLODIndex) const;
 
-	int32 GetInstanceSceneDataOffset() const { return InstanceSceneDataOffset; }
-	int32 GetNumInstanceSceneDataEntries() const { return NumInstanceSceneDataEntries; }
-
-	int32 GetInstancePayloadDataOffset() const { return InstancePayloadDataOffset; }
-	int32 GetInstancePayloadDataStride() const { return InstancePayloadDataStride; }
+	RENDERER_API int32 GetInstanceSceneDataOffset() const;
+	RENDERER_API int32 GetNumInstanceSceneDataEntries() const;
+	RENDERER_API int32 GetInstancePayloadDataOffset() const;
+	RENDERER_API int32 GetInstancePayloadDataStride() const;
 
 	int32 GetLightmapDataOffset() const { return LightmapDataOffset; }
 	int32 GetNumLightmapDataEntries() const { return NumLightmapDataEntries; }
@@ -568,23 +563,16 @@ public:
 		return false;
 	}
 
-	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(PackedIndex, PersistentIndex, InstanceSceneDataOffset);}
+	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(PackedIndex, PersistentIndex, GetInstanceSceneDataOffset());}
 
 	UPrimitiveComponent* GetComponentForDebugOnly() const;
 	IPrimitiveComponent* GetComponentInterfaceForDebugOnly() const;
 
-	bool HasInstanceDataBuffers() const { return InstanceSceneDataBuffersInternal != nullptr; }
-	
 	/**
-	 * Waits for (potential) instance update to produce the data, to avoid a sync, use GetInstanceDataHeader().
+	 * Waits for (potential) instance update to produce the data.
+	 * NOTE: This is legacy API, prefer to use FPrimitiveInstanceData via Scene->PrimitiveData.InstanceData directly
 	 */
 	RENDERER_API const FInstanceSceneDataBuffers* GetInstanceSceneDataBuffers() const;
-
-	/**
-	 * Returns the updated header data in the InstanceDataUpdateTaskInfo without blocking. 
-	 * For a primitive without instances, it returns a header with an instance count of one.
-	 */
-	FInstanceDataBufferHeader GetInstanceDataHeader() const;
 
 	/** Returns the primitive scene data for this proxy. */
 	const FPrimitiveSceneInfoData* GetSceneData() const { return SceneData; }
@@ -783,24 +771,8 @@ private:
 #endif // RHI_RAYTRACING
 
 private:
-	// Don't access this directly, even internally unless you are sure what you're up to. Use GetInstanceSceneDataBuffers() which handles thread safety.
-	const FInstanceSceneDataBuffers *InstanceSceneDataBuffersInternal = nullptr;
-	FInstanceDataUpdateTaskInfo *InstanceDataUpdateTaskInfo = nullptr;
-
 	/** Index into the scene's PrimitivesNeedingLevelUpdateNotification array for this primitive scene info level. */
 	int32 LevelUpdateNotificationIndex;
-
-	/** Offset into the scene's instance scene data buffer, when GPUScene is enabled. */
-	int32 InstanceSceneDataOffset;
-
-	/** Number of entries in the scene's instance scene data buffer. */
-	int32 NumInstanceSceneDataEntries;
-
-	/** Offset into the scene's instance payload data buffer, when GPUScene is enabled. */
-	int32 InstancePayloadDataOffset;
-
-	/** Number of float4 payload data values per instance */
-	int32 InstancePayloadDataStride;
 
 	/** Offset into the scene's lightmap data buffer, when GPUScene is enabled. */
 	int32 LightmapDataOffset;

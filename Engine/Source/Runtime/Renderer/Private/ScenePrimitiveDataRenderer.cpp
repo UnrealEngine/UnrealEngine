@@ -4,5 +4,39 @@
 #include "InstanceDataSceneProxy.h"
 
 FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer()
+	: GPUSceneDirty(*this)
+	, PrimitiveBounds(*this)
+	, InstanceData(*this)
 {
+}
+
+const FInstanceSceneDataBuffers* FPrimitiveInstanceData::GetDataBuffers() const
+{
+	if (BuffersInternal == nullptr)
+	{
+		return nullptr;
+	}
+
+	if (UpdateTaskInfo)
+	{
+		UpdateTaskInfo->WaitForUpdateCompletion();
+	}
+
+	return BuffersInternal;
+
+}
+
+FInstanceDataBufferHeader FPrimitiveInstanceData::GetHeader() const
+{
+	if (BuffersInternal == nullptr)
+	{
+		return FInstanceDataBufferHeader::SinglePrimitiveHeader;
+	}
+
+	if (UpdateTaskInfo)
+	{
+		return UpdateTaskInfo->GetHeader();
+	}
+
+	return BuffersInternal->GetHeader();
 }

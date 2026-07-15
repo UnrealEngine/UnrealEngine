@@ -9,6 +9,7 @@
 #include "Lumen/LumenSceneData.h"
 #include "RenderGraphBuilder.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "PrimitiveSceneInfo.h"
 
 TAutoConsoleVariable<float> CVarLumenMeshCardsMinSize(
@@ -475,16 +476,18 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 		FrameTemporaries.SceneInstanceIndexToMeshCardsIndexBufferSRV = GraphBuilder.CreateSRV(SceneInstanceIndexToMeshCardsIndexBuffer);
 
 		uint32 NumIndexUploads = 0;
-
-		for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
 		{
-			if (PrimitiveIndex < Scene.Primitives.Num())
+			auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+			for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
 			{
-				const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[PrimitiveIndex];
-				NumIndexUploads += PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
+				if (PrimitiveIndex < Scene.Primitives.Num())
+				{
+					FPersistentPrimitiveIndex Id = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
+					const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
+					NumIndexUploads += InstanceDataAllocation.NumInstanceSceneDataEntries;
+				}
 			}
 		}
-
 		if (NumIndexUploads > 0)
 		{
 			UploadBuilder.AddPass(
@@ -496,14 +499,17 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 				TEXT("Lumen.SceneInstanceIndexToMeshCardsIndexUploadBuffer"),
 				[&LumenSceneData, &Scene, NumIndices] (FRDGScatterUploader& Uploader)
 			{
+				auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+
 				for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
 				{
 					if (PrimitiveIndex < Scene.Primitives.Num())
 					{
-						const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[PrimitiveIndex];
-						const int32 NumInstances = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
-						const int32 InstanceDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
-
+						FPersistentPrimitiveIndex Id = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
+						const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
+						const int32 NumInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
+						const int32 InstanceDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
+						FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[PrimitiveIndex];
 						for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
 						{
 							const int32 MeshCardsIndex = LumenSceneData.GetMeshCardsIndex(PrimitiveSceneInfo, InstanceIndex);
@@ -768,10 +774,12 @@ void BuildMeshCardsDataForHeightfield(const FLumenPrimitiveGroup& PrimitiveGroup
 	}
 }
 
-void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& PrimitiveGroup, FMeshCardsBuildData& MeshCardsBuildData, FMatrix& MeshCardsLocalToWorld)
+static void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& PrimitiveGroup, FMeshCardsBuildData& MeshCardsBuildData, FMatrix& MeshCardsLocalToWorld)
 {
 	MeshCardsLocalToWorld.SetIdentity();
 
+	FScene& Scene = *PrimitiveGroup.GetPrimitives()[0]->Scene;
+	auto InstanceData = Scene.PrimitiveData.InstanceData.GetReadView();
 	// Pick first largest bbox as a reference frame
 	float LargestInstanceArea = -1.0f;
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.GetPrimitives())
@@ -781,7 +789,7 @@ void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& PrimitiveG
 		float InstanceArea = BoxSurfaceArea(PrimitiveBounds.BoxExtent);
 		FMatrix InstanceMeshCardsLocalToWorld = PrimitiveToWorld;
 
-		if (const FInstanceSceneDataBuffers *InstanceSceneData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers())
+		if (const FInstanceSceneDataBuffers* InstanceSceneData = FPrimitiveInstanceData::GetDataBuffers(InstanceData, PrimitiveSceneInfo->GetPersistentIndex()))
 		{
 			// Instance data must be available on CPU.
 			check(!InstanceSceneData->IsInstanceDataGPUOnly());
@@ -815,7 +823,7 @@ void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& PrimitiveG
 			const FMeshCardsBuildData& PrimitiveMeshCardsBuildData = CardRepresentationData->MeshCardsBuildData;
 			const FMatrix PrimitiveLocalToMeshCardsLocal = PrimitiveToWorld * WorldToMeshCardsLocal;
 
-			if (const FInstanceSceneDataBuffers *InstanceSceneData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers())
+			if (const FInstanceSceneDataBuffers* InstanceSceneData = FPrimitiveInstanceData::GetDataBuffers(InstanceData, PrimitiveSceneInfo->GetPersistentIndex()))
 			{
 				// Instance data must be available on CPU.
 				check(!InstanceSceneData->IsInstanceDataGPUOnly());

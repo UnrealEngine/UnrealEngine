@@ -19,6 +19,7 @@
 #include "ShaderParameterStruct.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "UnifiedBuffer.h"
 #include "HAL/IConsoleManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -320,14 +321,16 @@ struct FInstanceCullingOcclusionQueryDeferredContext
 			&& VisibleCommand.NumRuns == 0;
 	};
 
-	static FORCEINLINE uint32 GetCommandNumInstances(const FVisibleMeshDrawCommand& VisibleMeshDrawCommand, const FScene *Scene)
+	static FORCEINLINE uint32 GetCommandNumInstances(const FVisibleMeshDrawCommand& VisibleMeshDrawCommand, const auto& InstanceDataAllocations)
 	{
 		const bool bFetchInstanceCountFromScene = EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::FetchInstanceCountFromScene);
 		if (bFetchInstanceCountFromScene)
 		{
-			check(Scene != nullptr);
 			check(!VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive);
-			return uint32(Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId]->GetNumInstanceSceneDataEntries());
+
+			FPersistentPrimitiveIndex Id = { VisibleMeshDrawCommand.PrimitiveIdInfo.DrawPrimitiveId };
+			uint32 NumInstances = uint32(InstanceDataAllocations[Id].NumInstanceSceneDataEntries);
+			return NumInstances;
 		}
 		return VisibleMeshDrawCommand.MeshDrawCommand->NumInstances;
 	}
@@ -415,13 +418,14 @@ struct FInstanceCullingOcclusionQueryDeferredContext
 
 		uint32 Result = 0;
 
+		auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 		for (const FVisibleMeshDrawCommand& VisibleCommand : VisibleMeshDrawCommands)
 		{
 			if (!IsRelevantCommand(VisibleCommand))
 			{
 				continue;
 			}
-			Result += GetCommandNumInstances(VisibleCommand, Scene);
+			Result += GetCommandNumInstances(VisibleCommand, InstanceDataAllocations);
 		}
 
 		return Result;
@@ -437,6 +441,7 @@ struct FInstanceCullingOcclusionQueryDeferredContext
 		VisibleInstanceIds.SetNumUninitialized(AlignedNumInstances);
 		uint32* ResultData = VisibleInstanceIds.GetData();
 		uint32* ResultCursor = ResultData;
+		auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 		
 		for (const FVisibleMeshDrawCommand& VisibleCommand : VisibleMeshDrawCommands)
 		{
@@ -444,7 +449,7 @@ struct FInstanceCullingOcclusionQueryDeferredContext
 			{
 				continue;
 			}
-			uint32 CommandNumInstances = GetCommandNumInstances(VisibleCommand, Scene);
+			uint32 CommandNumInstances = GetCommandNumInstances(VisibleCommand, InstanceDataAllocations);
 			if (CommandNumInstances == 0u)
 			{
 				continue;
