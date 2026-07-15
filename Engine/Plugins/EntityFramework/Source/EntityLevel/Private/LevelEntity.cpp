@@ -67,6 +67,14 @@ namespace UE::LevelEntityStatics
 		bShowLevelEntityInOutliner,
 		TEXT("When true the level_entity will be visible in the scene outliner."),
 		ECVF_Default);
+
+	bool bUseOwnedObjects = true;
+	static FAutoConsoleVariableRef CVarUseOwnedObjects(
+		TEXT("LevelEntity.UseOwnedObjects"),
+		bUseOwnedObjects,
+		TEXT("When true, the legacy OwnedObjects is used by the level entity. Note that even if set to false, "
+			"OwnedObjects will still be populated (but unused) if legacy actor proxies are enabled."),
+		ECVF_Default);
 } // UE::LevelEntityStatics
 
 namespace verse
@@ -906,7 +914,7 @@ void ALevelEntity::SyncEntityProxies()
 	{
 		SyncEntityProxiesInternal();
 	}
-	else
+	else if (UE::LevelEntityStatics::bUseOwnedObjects)
 	{
 		// No proxy actors to sync, but OwnedObjects must still mirror the entity hierarchy.
 		RefreshOwnedObjects();
@@ -1075,41 +1083,12 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 			const UObject* NewObject = Itr.Value();
 			
 			bool bOldObjectOwned;
-			if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+			if (UE::LevelEntityStatics::bUseOwnedObjects)
 			{
 				bOldObjectOwned = OldObject && (OwnedObjects.Contains(OldObject) || OldObject->IsIn(this));
 			}
 			else
 			{
-				TNotNull<verse::entity*> _LevelEntity = GetLevelEntity();
-				auto IsVerseObjectInLevel = [_LevelEntity](UObject* Object)
-					{
-						if (Object)
-						{
-							// If the object is a component, then it is a part of an entity
-							// Use the same code below to walk up entity hierarchy to find if it is in this level
-							if(verse::component* NewComponent = Cast<verse::component>(Object))
-							{
-								Object = NewComponent->GetEntity();
-							}
-		
-							// Check if the object is within this level
-							if (verse::entity* NewEntity = Cast<verse::entity>(Object))
-							{
-								verse::entity* EntityCursor = NewEntity;
-								while (EntityCursor)
-								{
-									if (EntityCursor == _LevelEntity)
-									{
-										return true;
-									}
-									EntityCursor = EntityCursor->GetParentNative();
-								}
-							}
-						}
-						return false;
-					};
-				
 				bOldObjectOwned = OldObject && (IsVerseObjectInLevel(OldObject) || OldObject->IsIn(this));
 			}
 			
@@ -1128,7 +1107,7 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 				continue;
 			}
 
-			if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
+			if (!UE::LevelEntityStatics::bUseOwnedObjects)
 			{
 				// Record that this old object belongs to this level so HandleObjectsReInstantiated
 				// can determine ownership without walking the entity parent chain (which doesn't
@@ -1244,7 +1223,7 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 			// Only managed owned entities/components
 			// Either the object is in the tracked list of owned object
 			// Or level editor is one of its outer
-			if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+			if (UE::LevelEntityStatics::bUseOwnedObjects)
 			{
 				if ( (!NewObject || (!OwnedObjects.Contains(NewObject) && !NewObject->IsIn(this))) &&
 					 (!OldObject || (!OwnedObjects.Contains(OldObject) && !OldObject->IsIn(this))) )
@@ -1459,14 +1438,21 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 
 			// The SyncEntityProxiesInternal needs to be inside the allowed FExecutionContext::SetBlockExecution block
 			// Because it might call back into verse to unregister some components
-			if (bNeedsSyncProxy && UE::SceneGraph::AreEntityProxyActorsEnabled())
+			if (bNeedsSyncProxy)
 			{
-				SyncEntityProxiesInternal();
+				if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+				{
+					SyncEntityProxiesInternal();
+				}
+				else if (UE::LevelEntityStatics::bUseOwnedObjects)
+				{
+					RefreshOwnedObjects();
+				}
 			}
 		}
 	}
 
-	if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
+	if (!UE::LevelEntityStatics::bUseOwnedObjects)
 	{
 		ObjectsInLevelPendingReInstantiation.Empty();
 	}
@@ -1512,7 +1498,7 @@ void ALevelEntity::AfterUndoRedo(const FTransactionContext& TransactionContext, 
 		bSynchingProxies = false;
 		SyncEntityProxies();
 	}
-	else
+	else if (UE::LevelEntityStatics::bUseOwnedObjects)
 	{
 		// No proxies to resync, but keep the OwnedObjects snapshot consistent with the restored hierarchy.
 		RefreshOwnedObjects();
@@ -1562,10 +1548,21 @@ void ALevelEntity::HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, 
 		ALevelEntity* OwningLevelEntityActor = nullptr;
 		for (ALevelEntity* ExistingLevelEntityActor : ExistingLevelEntityActors)
 		{
-			if (ExistingLevelEntityActor->OwnedObjects.Contains(Object) || Object->IsIn(ExistingLevelEntityActor))
+			if (UE::LevelEntityStatics::bUseOwnedObjects)
 			{
-				OwningLevelEntityActor = ExistingLevelEntityActor;
-				break;
+				if (ExistingLevelEntityActor->OwnedObjects.Contains(Object) || Object->IsIn(ExistingLevelEntityActor))
+				{
+					OwningLevelEntityActor = ExistingLevelEntityActor;
+					break;
+				}
+			}
+			else
+			{
+				if (ExistingLevelEntityActor->IsVerseObjectInLevel(Object) || Object->IsIn(ExistingLevelEntityActor))
+				{
+					OwningLevelEntityActor = ExistingLevelEntityActor;
+					break;
+				}
 			}
 		}
 		return OwningLevelEntityActor;
@@ -1699,6 +1696,49 @@ void ALevelEntity::HandleOnVerseBuildStarted(const TSharedRef<FSolBuildResults>&
 	// Take a snapshot of the classes before they changed so that we can check against those during a reinstantiation of a verse build
 	PrevEntityClass = verse::entity::StaticClass();
 	PrevComponentClass = verse::component::StaticClass();
+}
+
+bool ALevelEntity::IsVerseObjectInLevel(const UObject* ObjectIn) const
+{
+	// Note that this has to be safe to call during verse recompilation, and should not use Cast
+
+	if (!ObjectIn || !LevelEntity)
+	{
+		return false;
+	}
+
+	UClass* ObjectClass = ObjectIn->GetClass();
+	if (!ensure(ObjectClass))
+	{
+		return false;
+	}
+
+	const verse::entity* Entity = nullptr;
+
+	// If the object is a component, then it is a part of an entity
+	// Use the same code below to walk up entity hierarchy to find if it is in this level
+	if (ObjectClass->IsChildOf<verse::component>()
+		|| (PrevComponentClass && ObjectClass->IsChildOf(PrevComponentClass)))
+	{
+		Entity = static_cast<const verse::component*>(ObjectIn)->GetEntity();
+	}
+	else if (ObjectClass->IsChildOf<verse::entity>()
+		|| (PrevEntityClass && ObjectClass->IsChildOf(PrevEntityClass)))
+	{
+		Entity = static_cast<const verse::entity*>(ObjectIn);
+	}
+
+	const int32 SanityCheckLimit = 10000;
+	int32 SanityCheckCount = 0;
+	while (Entity && ensure(SanityCheckCount++ < SanityCheckLimit))
+	{
+		if (Entity == LevelEntity)
+		{
+			return true;
+		}
+		Entity = Entity->GetParentNative();
+	}
+	return false;
 }
 
 #endif // WITH_EDITOR

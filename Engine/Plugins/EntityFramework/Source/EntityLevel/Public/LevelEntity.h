@@ -227,7 +227,10 @@ protected:
 	UE_API void MarkEntityAndOwnedObjectsAsGarbage(TNotNull<verse::entity*> Entity, bool bKeepProxy);
 	static UE_API void HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
 	static UE_API void HandleOnVerseBuildStarted(const TSharedRef<FSolBuildResults>&);
-	
+private:
+	bool IsVerseObjectInLevel(const UObject* ObjectIn) const;
+
+protected:
 	static UE_API void UnregisterEntitiesFromTeds(TArrayView<TObjectPtr<verse::entity>> Entities);
 
 	friend AEntityProxyActor;
