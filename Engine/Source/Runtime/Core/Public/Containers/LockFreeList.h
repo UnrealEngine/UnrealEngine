@@ -2,13 +2,18 @@
 
 #pragma once
 
+#include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "CoreGlobals.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformAtomics.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/NoopCounter.h"
@@ -168,6 +173,27 @@ private:
 	alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<T*> Pages[MaxBlocks];
 };
 
+namespace UE::LockFreeList
+{
+
+/**
+ * Stateless allocator that forwards to FMemory, for use as the default AllocatorType in containers that instantiate
+ * an instance of their AllocatorType.
+ */
+struct FMemoryWrapper
+{
+	static void* Malloc(SIZE_T Size, uint32 Alignment)
+	{
+		return FMemory::Malloc(Size, Alignment);
+	}
+	static void Free(void* Ptr)
+	{
+		FMemory::Free(Ptr);
+	}
+};
+
+} // namespace UE::LockFreeList
+
 
 #define MAX_TagBitsValue (uint64(1) << (64 - MAX_LOCK_FREE_LINKS_AS_BITS))
 
@@ -288,6 +314,100 @@ private:
 	std::atomic<uint64> Ptrs;
 
 } GCC_ALIGN(8);
+
+namespace UE::LockFreeList::Private
+{
+
+/**
+ * An atomic uint64 that is used to represent a pointer, and also stores a counter in the low bits of the pointer.
+ * The low bits used are the bits that are required to be 0 in the aligned pointer; this class requires that all
+ * pointers it represents be aligned to RequiredAlignment so it can use those bits for counter bits.
+ * 
+ * The counter bits are intended for use in lockless container algorithms that use InterlockedCompareExchange while
+ * loops. InterlockedCompareExchange while loops have a vulnerability to ABA problems that we have to handle with
+ * a counter. An ABA problem means that we initially see the head of a list as A, then something pops it to B, which
+ * means we should abort the exchange, but then something pops B and pushes A back to head, so we now have AC instead
+ * of ABC, and a naive comparison against A would not detect this change. So we use a counter to make AC into A'C
+ * instead, with A' != A even though Pointer(A') == Pointer(A).
+ */
+struct FPointerWithABACounterLowBits
+{
+	static constexpr uint64 RequiredAlignment = 16;
+	static constexpr uint64 CounterBitMask = RequiredAlignment - 1;
+	static constexpr uint64 MaxCounterValue = CounterBitMask;
+
+	[[nodiscard]] uint64 GetPtr() const
+	{
+		return Bits.load(std::memory_order_relaxed) & ~CounterBitMask;
+	}
+
+	[[nodiscard]] uint64 GetCounter() const
+	{
+		return Bits.load(std::memory_order_relaxed) & CounterBitMask;
+	}
+
+	bool InterlockedCompareExchange(const FPointerWithABACounterLowBits& Exchange, const FPointerWithABACounterLowBits& Expected)
+	{
+		uint64 ExpectedBits = Expected.Bits.load(std::memory_order_relaxed);
+		uint64 ExchangeBits = Exchange.Bits.load(std::memory_order_relaxed);
+		return Bits.compare_exchange_strong(ExpectedBits, ExchangeBits,
+			std::memory_order_acq_rel /* success memory order */,
+			std::memory_order_relaxed) /* failure memory order */;
+	}
+
+	// This section contains non-threadsafe setters that should only be called on variables not shared with other threads.
+	// After these are used on an unshared variable, that variable should be copied to the shared variable using
+	// InterlockedCompareExchange.
+
+	/** Non-threadsafe setter for all bits of the Pointer. */
+	void SetAll(uint64 Ptr, uint64 Counter)
+	{
+		checkLockFreePointerList((Ptr & CounterBitMask) == 0);
+		checkLockFreePointerList((Counter & ~CounterBitMask) == 0);
+		Bits.store((Ptr & ~CounterBitMask) | (Counter & CounterBitMask), std::memory_order_relaxed);
+	}
+
+	/** Non-threadsafe setter for all bits of the Pointer, read from a snapshot of another Pointer. */
+	void SetAll(const FPointerWithABACounterLowBits& Other)
+	{
+		Bits.store(Other.Bits.load(std::memory_order_acquire), std::memory_order_relaxed);
+	}
+
+	/** Non-threadsafe setter for all bits of the Pointer, clearing them to the initial constructed state. */
+	void ResetAll()
+	{
+		Bits.store(0, std::memory_order_relaxed);
+	}
+
+	/** Non-threadsafe setter for the pointers bits of the Pointer; the counter bits are preserved. */
+	void SetPtr(uint64 Ptr)
+	{
+		SetAll(Ptr, GetCounter());
+	}
+
+	/** Non-threadsafe setter for the counter bits of the Pointer; the pointer bits are preserved. */
+	void SetCounter(uint64 Counter)
+	{
+		SetAll(GetPtr(), Counter);
+	}
+
+	/**
+	 * Non-threadsafe increment for the counter bits of the Pointer; the pointer bits are preserved.
+	 * Counter might overflow; caller is responsible for detecting and handling overflow.
+	 * Returns the value before increment, this value can be used to detect overflow.
+	 */
+	uint64 IncrementCounter()
+	{
+		uint64 OldCounter = GetCounter();
+		SetCounter((OldCounter + 1) & CounterBitMask);
+		return OldCounter;
+	}
+
+private:
+	std::atomic<uint64> Bits{ 0 };
+} GCC_ALIGN(8);
+
+} // namespace UE::LockFreeList::Private
 
 /**
  * A single link (aka node) in lock-free containers: has a user payload pointer plus the links used to chain links
@@ -1313,3 +1433,477 @@ public:
 };
 
 
+/**
+ * Threadsafe usually-lockless STACK container that stores non-null pointers to instances of T and supports Push and
+ * Pop functions. Push and Pop behave as Last-In-First-Out, also known as a Stack. Memory is not owned for the
+ * instances of T; the caller is responsible for their memory management.
+ *
+ * Usually-lockless means that all but a small fraction of Push and Pop operations are effectively lockless. Every
+ * operations takes a shared lock, so in that sense they are not strictly lockless, but since the lock is shared they
+ * are not blocked. Further, some operations enter a unique lock, blocking all other threads until done. This occurs
+ * in two cases:
+ *
+ *     1. Push finds that the container has run out of link nodes and needs to allocate more.
+ *     2. Many pairs of Push/Pop operations have executed, so that the counters used to prevent ABA problems overflow
+ *         and we need to reset the counters, and need to guarantee that no threads are in the middle of a lockless
+ *         operation. Counters are exhausted after N*Alignment pop operations. Current alignment is 16. N is the
+ *         number of allocated-but-unused link nodes. To ensure this lock occurs infrequently, the class keeps
+ *         N > BatchCountDefault (constructor argument, defaults to 128), so 16*128 == 2K pops can occur before the
+ *         lock.
+ *
+ * This class also supports callers that need to not use the Allocator at all for a given warmup period. The template
+ * argument InitialElementCount specifies inline memory for the first batch of LinkNodes; Allocator is not called until
+ * this initial buffer is exhausted.
+ *
+ * @tparam AllocatorType Allocator that provides Malloc and Free function for the stack's internal memory; the
+ *         container has an instance of this type.
+ * @tparam InitialElementCount Number of Push operations to support from inline memory before Allocator needs to be
+ *                             used.
+ * @tparam TPaddingForCacheContention Alignment applied to the Link nodes so that each node can sit on its own
+ *                                    cache line, avoiding false sharing with neighboring data. A large alignment makes
+ *                                    this class memory-expensive; the size of LinkNodes without padding is 16 bytes,
+ *                                    setting TPaddingForCacheContention to e.g. 128 would add an additional 7*16 bytes
+ *                                    per element.
+ */
+template<class T,
+	typename AllocatorType = UE::LockFreeList::FMemoryWrapper,
+	uint32 InitialElementCount = 0,
+	uint32 TPaddingForCacheContention = 0>
+class TDynamicLockFreePointerListLIFO
+{
+public:
+	static constexpr uint32 BatchCountDefault = 128;
+
+	using FPointerWithABACounterLowBits = UE::LockFreeList::Private::FPointerWithABACounterLowBits;
+
+	/**
+	 * Construct with the given BatchCount and Allocator.
+	 *
+	 * BatchCount specifies both how many link nodes to allocate in a single allocation and how many link nodes
+	 * must remain unused to reduce the occurrence of UniqueLocks during pairs of repeated Push/Pop operations.
+	 * Batchcount of 0 uses the BatchCountDefault.
+	 *
+	 * Allocator is a type that must support (static or instance) functions Malloc and Free; see FMemory for
+	 * the function prototypes of Malloc and Free.
+	 */
+	TDynamicLockFreePointerListLIFO(uint32 InBatchCount = 0, AllocatorType&& InAllocator = AllocatorType());
+	~TDynamicLockFreePointerListLIFO();
+
+	/** Push a non-null pointer onto the head of the stack. */
+	void Push(T* NewItem);
+	/** Pop an item from the stack or return nullptr if the stack is empty. */
+	[[nodiscard]] T* Pop();
+
+private:
+	static constexpr uint32 LinkNodeAlignment =
+		TPaddingForCacheContention > (uint32)FPointerWithABACounterLowBits::RequiredAlignment ?
+		TPaddingForCacheContention : (uint32)FPointerWithABACounterLowBits::RequiredAlignment;
+	/**
+	 * The structure of nodes in stack's linked list implementation. Has a copy of the user's payload pointer as well
+	 * as the separate data required for the stack's implementation.
+	 */
+	struct alignas(LinkNodeAlignment) FLinkNode
+	{
+		/**
+		 * The user's pointer that they are storing within our container. Note that this field has to be an atomic,
+		 * even though we only access it from one thread at a time, because we need a memory fence on it in between
+		 * one thread pushing it in and another thread popping it out.
+		 */
+		std::atomic<void*> Payload;
+
+		/**
+		 * When stored in one of the linked lists in this class, this is the pointer to the next element in the list.
+		 * We use InterlockedCompareExchange while loops to implement lockless stack Push and Pop operations. To prevent
+		 * ABA problems, we need the pointers we are modifying with InterlockedCompareExchange to have ABA counters on
+		 * them. The variant of ABA counter we use is that every LinkNode carries its own counter with it, and its
+		 * referencer stores that counter in the pointer to the LinkNode. There is always only a single non-stale
+		 * pointer to a given linknode at any time snapshot, so storing the data on that single pointer still keeps only
+		 * a single counter that is paired with the linknode itself.
+		 */
+		FPointerWithABACounterLowBits Next;
+	};
+
+	/**
+	 * Template struct holder of c-style array of FLinkNode. We need this to be templated so that we can support
+	 * a zero-length-array version of it; 0-length-arrays are not directly supported in c++.
+	 */
+	template <uint32 Length>
+	struct FLinkNodeStaticArray
+	{
+		FLinkNode Elements[Length];
+		FLinkNode* GetElements()
+		{
+			return Elements;
+		}
+	};
+
+	/** Specialization of FLinkNodeStaticArray for the zero-length case; it elides the array declaration. */
+	template <>
+	struct FLinkNodeStaticArray<0>
+	{
+		FLinkNode* GetElements()
+		{
+			return nullptr;
+		}
+	};
+
+private:
+	/** Push a user-provided void* onto the UserStack, using the provided LinkNode ptr for storage. */
+	void PushUserNodeWithinSharedLock(void* NewItem, const FPointerWithABACounterLowBits& NewHeadPtr);
+	/**
+	 * Pop a LinkNode carrying a user-provided void* from the UserStack and return true, or return false if UserStack
+	 * is empty.
+	 */
+	bool PopUserNodeWithinSharedLock(FPointerWithABACounterLowBits& OutLinkNodePtr);
+	/** Pop an empty LinkNode from the LinkNodePool and return true, or return false if LinkNodePool is empty. */
+	bool ClaimLinkNodeWithinSharedLock(FPointerWithABACounterLowBits& OutLinkNodePtr);
+	/** Push an empty LinkNode into one of the LinkNode pools, either LinkNodePool or ExhaustedLinkNodePool. */
+	void ReleaseLinkNodeWithinSharedLock(const FPointerWithABACounterLowBits& NewHeadPtr,
+		FPointerWithABACounterLowBits& TargetPool);
+	/**
+	 * Pop a LinkNode from the front of a linked-list chain of LinkNodes. Caller provides a reference to the head pointer
+	 * of the list chain to pop from. This function is lockless, and uses counter bits in the FPointerWithABACounterLowBits
+	 * pointers to prevent ABA problems. Return true if successful, or false if head pointer is null when read.
+	 */
+	bool PopLinkNodeWithinSharedLock(FPointerWithABACounterLowBits& OutLinkNodePtr,
+		FPointerWithABACounterLowBits& TargetPool);
+	/**
+	 * Push a LinkNode onto the front of a linked-list chain of LinkNodes. Caller provides a reference to the head pointer
+	 * of the list chain to push to. This function is lockless, and uses counter bits in the FPointerWithABACounterLowBits
+	 * pointers to prevent ABA problems.
+	 */
+	void PushLinkNodeWithinSharedLock(const FPointerWithABACounterLowBits& NewHeadPtr,
+		FPointerWithABACounterLowBits& TargetPool);
+	/**
+	 * Called when no more LinkNodes are available in LinkNodePool. Attempts to refill from ExhaustedLinkNodePool, and
+	 * if count is still insufficient, allocates a new batch from Allocator.
+	 */
+	void AllocateLinkNodeBatchWithinUniqueLock();
+	/**
+	 * Called from destructor, frees all allocated memory. Assumes that all other pointers to the LinkNodes are
+	 * cleared by the caller or are becoming unreferenced due to class destructor.
+	 */
+	void DestructAllocationBatchesWithinUniqueLock();
+	/** Pushes the LinkNode pointers from the inline-provided buffer into the LinkNodePool. */
+	void AllocateInitialBatchWithinConstructor();
+
+private:
+	/**
+	 * The optionally-sized (including possibly zero-sized) array of initial FLinkNodes, to avoid calling
+	 * Allocate until the buffer is used up. This is useful for use during c++-Pre-Main queues.
+	 */
+	FLinkNodeStaticArray<InitialElementCount> InitialBatch;
+	/**
+	 * The dynamic allocations of LinkNodes this class has made. This is a linked list of allocations. Each
+	 * element of the linked list is the first element in an array of FLinkNodes that was allocated in a single
+	 * Malloc call.
+	 */
+	FLinkNode* AllocationBatches = nullptr;
+	/** LinkNodes that have been allocated for use in UserStack but that are not currently used in it. */
+	FPointerWithABACounterLowBits LinkNodePool;
+	/**
+	 * LinkNodes that have been allocated for use in UserStack but that are not currently used in it. Further,
+	 * these are LinkNodes that have exhausted all values of their ABA counter, and cannot be stored again in
+	 * LinkNodePool or UserStack until we lock out all threads by entering an exclusive lock.
+	 */
+	FPointerWithABACounterLowBits ExhaustedLinkNodePool;
+	/** A linked-list of LinkNodes that contains the Payloads that have been pushed into this container by users. */
+	FPointerWithABACounterLowBits UserStack;
+	/**
+	 * The number of elements in ExhaustedLinkNodePool, used to quickly decide whether we need to allocate more
+	 * linkNodes when LinkNodePool becomes empty.
+	 */
+	std::atomic<uint32> ExhaustedCount{ 0 };
+	/**
+	 * The Read/Write Lock. Most public operations occur locklessly while holding the read lock. When we run out
+	 * of or exhaust allocated LinkNodes, we take the write lock.
+	 */
+	UE::FPlatformSharedMutex Lock;
+	/** Instance of AllocatorType that provides our Malloc and Free calls. */
+	AllocatorType Allocator;
+	/**
+	 * Read-only data set in constructor that specifies two related sizes: How many FLinkNodes to allocate in a single
+	 * call to Malloc, and how many linknodes mut be allocated and unused in LinkNodePool after a call to Allocate.
+	 */
+	const uint32 BatchCount = BatchCountDefault;
+};
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+TDynamicLockFreePointerListLIFO(uint32 InBatchCount, AllocatorType&& InAllocator)
+	: Allocator(MoveTemp(InAllocator))
+	, BatchCount(InBatchCount >= 2 ? InBatchCount : BatchCountDefault)
+{
+	AllocateInitialBatchWithinConstructor();
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+~TDynamicLockFreePointerListLIFO()
+{
+	UE::TUniqueLock UniqueScopeLock(Lock);
+	DestructAllocationBatchesWithinUniqueLock();
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+void TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+Push(T* NewItem)
+{
+	if (!ensureMsgf(NewItem != nullptr, TEXT("nullptr is invalid for TDynamicLockFreePointerListLIFO::Push")))
+	{
+		return;
+	}
+
+	{
+		UE::TSharedLock SharedScopeLock(Lock);
+		FPointerWithABACounterLowBits LinkNodePtr;
+		if (ClaimLinkNodeWithinSharedLock(LinkNodePtr))
+		{
+			PushUserNodeWithinSharedLock(NewItem, LinkNodePtr);
+			return;
+		}
+	}
+	{
+		UE::TUniqueLock UniqueScopeLock(Lock);
+		FPointerWithABACounterLowBits LinkNodePtr;
+		if (ClaimLinkNodeWithinSharedLock(LinkNodePtr))
+		{
+			PushUserNodeWithinSharedLock(NewItem, LinkNodePtr);
+			return;
+		}
+		AllocateLinkNodeBatchWithinUniqueLock();
+		if (ClaimLinkNodeWithinSharedLock(LinkNodePtr))
+		{
+			PushUserNodeWithinSharedLock(NewItem, LinkNodePtr);
+			return;
+		}
+	}
+	// Claim after Allocate within the critical section is logically guaranteed to succeed, except in cases
+	// of out of memory. We fatal assert on out of memory, so we should always succeed.
+	checkLockFreePointerList(false);
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+T* TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+Pop()
+{
+	UE::TSharedLock SharedScopeLock(Lock);
+	FPointerWithABACounterLowBits PoppedLinkNode;
+	if (!PopUserNodeWithinSharedLock(PoppedLinkNode))
+	{
+		return nullptr;
+	}
+	FLinkNode* LinkNode = reinterpret_cast<FLinkNode*>(PoppedLinkNode.GetPtr());
+	checkLockFreePointerList(LinkNode != nullptr);
+	T* OutPayload = reinterpret_cast<T*>(LinkNode->Payload.load(std::memory_order_relaxed));
+	LinkNode->Payload.store(nullptr, std::memory_order_relaxed);
+
+	// Pop is the point where we increment the counter to guarantee the counter is always bumped before a LinkNode
+	// returns to LinkNodePool and UserStack. If we are out of room in the counter, then we have to push it onto
+	// the ExhaustedLinkPool instead.
+	uint64 OldCounter = PoppedLinkNode.IncrementCounter();
+	if (OldCounter < FPointerWithABACounterLowBits::MaxCounterValue)
+	{
+		ReleaseLinkNodeWithinSharedLock(PoppedLinkNode, LinkNodePool);
+	}
+	else
+	{
+		ReleaseLinkNodeWithinSharedLock(PoppedLinkNode, ExhaustedLinkNodePool);
+		uint32 OldValue = ExhaustedCount.fetch_add(1, std::memory_order_relaxed);
+		// Check for integer overflow in the number of nodes in the ExhaustedLinkNodePool
+		checkLockFreePointerList(OldValue < MAX_uint32);
+	}
+	return OutPayload;
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+void TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+PushUserNodeWithinSharedLock(void* NewItem, const FPointerWithABACounterLowBits& NewHeadPtr)
+{
+	// Set the payload
+	FLinkNode* NewHead = reinterpret_cast<FLinkNode*>(NewHeadPtr.GetPtr());
+	checkLockFreePointerList(NewHead != nullptr);
+	NewHead->Payload.store(NewItem, std::memory_order_relaxed);
+
+	// Chain the node into UserStack
+	PushLinkNodeWithinSharedLock(NewHeadPtr, UserStack);
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+bool TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+PopUserNodeWithinSharedLock(FPointerWithABACounterLowBits& OutLinkNodePtr)
+{
+	return PopLinkNodeWithinSharedLock(OutLinkNodePtr, UserStack);
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+bool TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+ClaimLinkNodeWithinSharedLock(FPointerWithABACounterLowBits& OutLinkNodePtr)
+{
+	return PopLinkNodeWithinSharedLock(OutLinkNodePtr, LinkNodePool);
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+void TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+ReleaseLinkNodeWithinSharedLock(const FPointerWithABACounterLowBits& NewHeadPtr, FPointerWithABACounterLowBits& TargetPool)
+{
+	PushLinkNodeWithinSharedLock(NewHeadPtr, TargetPool);
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+bool TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+PopLinkNodeWithinSharedLock(FPointerWithABACounterLowBits& OutLinkNodePtr, FPointerWithABACounterLowBits& TargetPool)
+{
+	FLinkNode* OutLinkNode;
+	for (;;)
+	{
+		OutLinkNodePtr.SetAll(TargetPool);
+		OutLinkNode = reinterpret_cast<FLinkNode*>(OutLinkNodePtr.GetPtr());
+		if (!OutLinkNode)
+		{
+			return false;
+		}
+		FPointerWithABACounterLowBits NewHead;
+		NewHead.SetAll(OutLinkNode->Next);
+
+		if (TargetPool.InterlockedCompareExchange(NewHead, OutLinkNodePtr))
+		{
+			break;
+		}
+	}
+	OutLinkNode->Next.ResetAll();
+	return true;
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+void TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+PushLinkNodeWithinSharedLock(const FPointerWithABACounterLowBits& NewHeadPtr, FPointerWithABACounterLowBits& TargetPool)
+{
+	FLinkNode* NewHead = reinterpret_cast<FLinkNode*>(NewHeadPtr.GetPtr());
+	checkLockFreePointerList(NewHead != nullptr);
+
+	for (;;)
+	{
+		FPointerWithABACounterLowBits OldHead;
+		OldHead.SetAll(TargetPool);
+
+		NewHead->Next.SetAll(OldHead);
+		if (TargetPool.InterlockedCompareExchange(NewHeadPtr, OldHead))
+		{
+			break;
+		}
+	}
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+void TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+AllocateLinkNodeBatchWithinUniqueLock()
+{
+	// First move all elements on the ExhaustedLinkNodePool into LinkNodePool, and clear the Exhausted count.
+	// If the count in LinkNodePool is now high enough for the threshold we require for good read performance, then
+	// we do not need a new allocation. If it is not, then we additionally need to allocate a new batch and push
+	// the new batch into LinkNodePool. 
+
+	// We hold UniqueLock and LinkNodePool and ExhaustedLinkNodePool are only accessed within Lock so we do not
+	// need interlocks.
+
+	uint32 FreePoolSizeCount = 0;
+	FLinkNode* LinkNodePoolTail = reinterpret_cast<FLinkNode*>(LinkNodePool.GetPtr());
+	if (LinkNodePoolTail)
+	{
+		// This is a rare case; Allocate is usually only called when LinkNodePool is empty. We need to get a count
+		// of elements in the LinkNodePool, and we need to get the tail pointer to chain the ExhaustedLinkPool into.
+		// The downside to this operation is that we have to hold the UniqueLock for an extended duration while we
+		// traverse the LinkNodePool.
+		++FreePoolSizeCount;
+		FLinkNode* Next = reinterpret_cast<FLinkNode*>(LinkNodePoolTail->Next.GetPtr());
+		while (Next)
+		{
+			LinkNodePoolTail = Next;
+			Next = reinterpret_cast<FLinkNode*>(LinkNodePoolTail->Next.GetPtr());
+			++FreePoolSizeCount;
+		}
+	}
+
+	if (ExhaustedLinkNodePool.GetPtr())
+	{
+		// Chain the ExhaustedLinkPool into the LinkPool. All of the counters are already reset to 0; this
+		// was done when their pointers were pushed into the ExhaustedLinkPool. The important thing about this
+		// operation is that we are doing it inside the UniqueLock, so there cannot be any other threads that are
+		// in the middle of an InterlockedCompareExchange operation on one of the pointers in the pool, so we can
+		// not have an ABA problem despite the fact that we are returning LinkNode pointers with earlier-seen
+		// values to the LinkNodePool.
+		if (!LinkNodePoolTail)
+		{
+			LinkNodePool.SetAll(ExhaustedLinkNodePool);
+		}
+		else
+		{
+			LinkNodePoolTail->Next.SetAll(ExhaustedLinkNodePool);
+		}
+
+		FreePoolSizeCount += ExhaustedCount.load(std::memory_order_relaxed);
+		ExhaustedLinkNodePool.ResetAll();
+		ExhaustedCount.store(0, std::memory_order_relaxed);
+	}
+	if (FreePoolSizeCount >= BatchCount)
+	{
+		// We have enough elements in LinkPool for good performance already, no need for a new allocation.
+		return;
+	}
+
+	// Allocate a new batch.
+
+	checkLockFreePointerList(BatchCount > 0);
+	// Allocate one extra node to use as an element in our AllocationBatches linked list.
+	uint32 AllocationNum = BatchCount + 1;
+	FLinkNode* BatchPtr = reinterpret_cast<FLinkNode*>(
+		Allocator.Malloc(sizeof(FLinkNode) * AllocationNum, alignof(FLinkNode)));
+	TArrayView<FLinkNode> Batch(BatchPtr, AllocationNum);
+
+	// Construct Batch[0] and link it into AllocationBatches to represent the new batch.
+	// We hold UniqueLock and AllocationBatches is only accessed within Lock so we do not need interlocks.
+	new (&Batch[0]) FLinkNode();
+	Batch[0].Next.SetAll(reinterpret_cast<uint64>(AllocationBatches), 0);
+	AllocationBatches = &Batch[0];
+
+	// Construct each remaining element of the batch and assign them all into LinkNodePool.
+	// We hold UniqueLock and LinkNodePool is only accessed within Lock so we do not need interlocks.
+	for (FLinkNode& Element : Batch.RightChop(1))
+	{
+		new (&Element) FLinkNode();
+		Element.Next.SetAll(LinkNodePool);
+		LinkNodePool.SetAll(reinterpret_cast<uint64>(&Element), 0);
+	}
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+void TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+DestructAllocationBatchesWithinUniqueLock()
+{
+	while (AllocationBatches)
+	{
+		FLinkNode* OldHead = AllocationBatches;
+		AllocationBatches = reinterpret_cast<FLinkNode*>(OldHead->Next.GetPtr());
+		Allocator.Free(OldHead);
+	}
+}
+
+template<class T, typename AllocatorType, uint32 InitialElementCount, uint32 TPaddingForCacheContention>
+void TDynamicLockFreePointerListLIFO<T, AllocatorType, InitialElementCount, TPaddingForCacheContention>::
+AllocateInitialBatchWithinConstructor()
+{
+	if constexpr (InitialElementCount > 0)
+	{
+		TArrayView<FLinkNode> Batch(InitialBatch.GetElements(), InitialElementCount);
+
+		// InitialBatch elements were constructed by pre-manual-constructor c++ constructor, so we
+		// do not need to construct them. Assign them all into LinkNodePool.
+		// We are in the constructor and not yet shared so we do not need interlocks.
+		for (FLinkNode& Element : Batch)
+		{
+			Element.Next.SetAll(LinkNodePool);
+			LinkNodePool.SetAll(reinterpret_cast<uint64>(&Element), 0);
+		}
+	}
+}
