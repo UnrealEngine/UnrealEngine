@@ -4,9 +4,13 @@
 
 #include "Algo/TopologicalSort.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/App.h"
+#include "Misc/Paths.h"
 #include "ModularTestLog.h"
+#include "ModuleDescriptor.h"
+#include "Modules/ModuleManager.h"
 
 namespace UE::MTF
 {
@@ -108,6 +112,93 @@ namespace UE::MTF
 		return true;
 	}
 
+	bool AreRequiredModulesAvailable(const FString& PluginName, FString* OutMissingModule)
+	{
+		check(IsInGameThread());
+
+		if (OutMissingModule)
+		{
+			OutMissingModule->Reset();
+		}
+
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+		if (!Plugin.IsValid())
+		{
+			return false;
+		}
+
+		FModuleManager& ModuleManager = FModuleManager::Get();
+
+		static TSet<FString> RegisteredBinariesDirs;
+		FString PluginBinariesPath;
+
+		// Modular builds locate plugin modules through the manifest in the plugin's Binaries dir, which is only
+		// registered during mount. Register it up front so ModuleExists answers for not-yet-mounted plugins too.
+		if (Plugin->GetDescriptor().Modules.Num() > 0)
+		{
+			PluginBinariesPath = FPaths::Combine(*FPaths::GetPath(Plugin->GetDescriptorFileName()), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
+
+			bool bAlreadyRegistered = false;
+			RegisteredBinariesDirs.Add(PluginBinariesPath, &bAlreadyRegistered);
+
+			if (!bAlreadyRegistered)
+			{
+				ModuleManager.AddBinariesDirectory(*PluginBinariesPath, Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project);
+			}
+		}
+
+		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
+		{
+			if (Module.LoadingPhase == ELoadingPhase::None || !Module.IsLoadedInCurrentConfiguration() || ModuleManager.IsModuleLoaded(Module.Name))
+			{
+				continue;
+			}
+
+			if (!ModuleManager.ModuleExists(*Module.Name.ToString()))
+			{
+				if (OutMissingModule)
+				{
+					*OutMissingModule = Module.Name.ToString();
+				}
+
+				// Forget the registration so a rebuild of the plugin in this session is rescanned on the next call.
+				RegisteredBinariesDirs.Remove(PluginBinariesPath);
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	static TMap<FString, FString> GCompanionSkipReasons;
+
+	void ResetCompanionSkipReasons()
+	{
+		GCompanionSkipReasons.Reset();
+	}
+
+	void RecordCompanionSkipReason(const FString& UnresolvedRef, const FString& Reason)
+	{
+		GCompanionSkipReasons.Add(UnresolvedRef, Reason);
+	}
+
+	bool FindCompanionSkipReason(const FString& UnresolvedRef, FString& OutReason)
+	{
+		if (const FString* Reason = GCompanionSkipReasons.Find(UnresolvedRef))
+		{
+			OutReason = *Reason;
+			return true;
+		}
+
+		return false;
+	}
+
+	TMap<FString, FString> GetCompanionSkipReasons()
+	{
+		return GCompanionSkipReasons;
+	}
+
 	void MountExplicitlyLoadedDependencies(const FString& RootPluginName, const TCHAR* InLogContextPrefix)
 	{
 		IPluginManager& PluginManager = IPluginManager::Get();
@@ -167,6 +258,13 @@ namespace UE::MTF
 				continue;
 			}
 
+			FString MissingModule;
+			if (!AreRequiredModulesAvailable(DepName, &MissingModule))
+			{
+				UE_LOGF(LogModularTest, Display, "%ls Skipping ExplicitlyLoaded dep '%ls' of '%ls': module '%ls' is not built into this binary.", InLogContextPrefix, *DepName, *RootPluginName, *MissingModule);
+				continue;
+			}
+
 			UE_LOGF(LogModularTest, Display, "%ls Mounting ExplicitlyLoaded dep '%ls' of '%ls'.", InLogContextPrefix, *DepName, *RootPluginName);
 			const bool bDepMounted = PluginManager.MountExplicitlyLoadedPlugin(DepName);
 			if (!bDepMounted)
@@ -203,6 +301,13 @@ namespace UE::MTF
 			if (!AreRequiredPluginsEnabled(CompanionName, &MissingDependency))
 			{
 				UE_LOGF(LogModularTest, Display, "%ls Skipping companion '%ls': required plugin '%ls' is not enabled in this process.", InLogContextPrefix, *CompanionName, *MissingDependency);
+				continue;
+			}
+
+			FString MissingModule;
+			if (!AreRequiredModulesAvailable(CompanionName, &MissingModule))
+			{
+				UE_LOGF(LogModularTest, Display, "%ls Skipping companion '%ls': module '%ls' is not built into this binary.", InLogContextPrefix, *CompanionName, *MissingModule);
 				continue;
 			}
 

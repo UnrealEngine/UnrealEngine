@@ -224,11 +224,11 @@ void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedP
 					continue;
 				}
 
-				// A companion the resolver intentionally skipped (a required plugin is not enabled here) is expected, not an error.
-				FString MissingDependency;
-				if (!UE::MTF::AreRequiredPluginsEnabled(Unresolved.ToString(), &MissingDependency) && !MissingDependency.IsEmpty())
+				// A companion a resolver intentionally skipped is expected, not an error; anything unrecorded is a real failure.
+				FString SkipReason;
+				if (UE::MTF::FindCompanionSkipReason(Unresolved.ToString(), SkipReason))
 				{
-					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Skipping TestCompanion '%ls': required plugin '%ls' is not enabled in this process.", *Unresolved.ToString(), *MissingDependency);
+					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Skipping TestCompanion '%ls': %ls.", *Unresolved.ToString(), *SkipReason);
 					continue;
 				}
 

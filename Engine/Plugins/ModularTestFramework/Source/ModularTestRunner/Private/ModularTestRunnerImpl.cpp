@@ -13,6 +13,7 @@
 #include "ModularTest.h"
 #include "ModularTestSuite.h"
 #include "ModularTestExecutor.h"
+#include "MTFPluginMount.h"
 #include "Templates/SubclassOf.h"
 #include "IModularTestResolver.h"
 #include "IModularTestDiscoveryProvider.h"
@@ -135,7 +136,28 @@ static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCH
 	{
 		return;
 	}
+
+	// A named run that ends empty because companions were skipped is a failed run, not an empty sweep: the
+	// caller asked for those tests and this binary could not provide them. Bulk sweeps keep the quiet skip.
+	const TMap<FString, FString> SkipReasons = UE::MTF::GetCompanionSkipReasons();
+	if (!Params.bRunAll && !SkipReasons.IsEmpty())
+	{
+		for (const TPair<FString, FString>& Skip : SkipReasons)
+		{
+			UE_LOGF(LogModularTest, Error, "[Executor] Requested TestCompanion '%ls' was skipped: %ls.", *Skip.Key, *Skip.Value);
+		}
+
+		if (FParse::Param(FCommandLine::Get(), TEXT("Unattended")) || IsRunningCommandlet())
+		{
+			UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code 1.");
+			FPlatformMisc::RequestExitWithStatus(true, 1);
+		}
+
+		return;
+	}
+
 	UE_LOGF(LogModularTest, Warning, "[Executor] %ls", Reason);
+
 	if (FParse::Param(FCommandLine::Get(), TEXT("Unattended")) || IsRunningCommandlet())
 	{
 		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code 0.");
@@ -710,6 +732,10 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling in-flight discovery for new RegisterWithAutomation call.");
 		UE::MTF::Private::GActiveDiscovery->bCancelled = true;
 	}
+
+	// Once per run, not per mount batch: dependency expansion re-enters LoadTestCompanions, and a per-batch
+	// reset would wipe the skips this run's empty-set classification depends on.
+	UE::MTF::ResetCompanionSkipReasons();
 
 	TSharedRef<UE::MTF::Private::FDiscoveryState> State = MakeShared<UE::MTF::Private::FDiscoveryState>();
 	State->Params = MoveTemp(Params);

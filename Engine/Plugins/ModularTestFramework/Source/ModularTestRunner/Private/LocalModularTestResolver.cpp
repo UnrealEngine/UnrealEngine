@@ -285,6 +285,15 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 			if (!UE::MTF::AreRequiredPluginsEnabled(ResolvedPluginName, &MissingDependency))
 			{
 				UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): required plugin '%ls' is not enabled in this process.", *PluginToResolve.ToString(), *ResolvedPluginName, *MissingDependency);
+				UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), FString::Printf(TEXT("required plugin '%s' is not enabled in this process"), *MissingDependency));
+				continue;
+			}
+
+			FString MissingModule;
+			if (!UE::MTF::AreRequiredModulesAvailable(ResolvedPluginName, &MissingModule))
+			{
+				UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): module '%ls' is not built into this binary.", *PluginToResolve.ToString(), *ResolvedPluginName, *MissingModule);
+				UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), FString::Printf(TEXT("module '%s' is not built into this binary"), *MissingModule));
 				continue;
 			}
 

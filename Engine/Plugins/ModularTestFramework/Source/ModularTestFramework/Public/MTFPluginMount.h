@@ -30,6 +30,19 @@ namespace UE::MTF
 		const FString& PluginName,
 		FString* OutMissingDependency = nullptr);
 
+	// False if a module the loader would attempt for PluginName is not present in this binary (never built for
+	// this target, or BuildId-stale). OutMissingModule names that module; empty means PluginName is absent.
+	MODULARTESTFRAMEWORK_API bool AreRequiredModulesAvailable(
+		const FString& PluginName,
+		FString* OutMissingModule = nullptr);
+
+	// Resolvers record why they intentionally skipped a companion, keyed by the caller's unresolved ref, so the
+	// runner classifies not-resolved companions from data instead of re-deriving from a ref it cannot interpret.
+	MODULARTESTFRAMEWORK_API void ResetCompanionSkipReasons();
+	MODULARTESTFRAMEWORK_API void RecordCompanionSkipReason(const FString& UnresolvedRef, const FString& Reason);
+	MODULARTESTFRAMEWORK_API bool FindCompanionSkipReason(const FString& UnresolvedRef, FString& OutReason);
+	MODULARTESTFRAMEWORK_API TMap<FString, FString> GetCompanionSkipReasons();
+
 	MODULARTESTFRAMEWORK_API void MountTestCompanions(
 		const TArray<FString>& CompanionNames,
 		const TCHAR* InLogContextPrefix = TEXT("[ModularTestRunner.Worker]"));
