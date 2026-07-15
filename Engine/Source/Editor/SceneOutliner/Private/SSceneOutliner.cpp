@@ -2,6 +2,8 @@
 
 #include "SSceneOutliner.h"
 
+#include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "EditorFolderUtils.h"
@@ -83,6 +85,15 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 		// add custom filters and we want those to be loaded/saved along with default filters
 		FilterBar->LoadSettings();
 	}	
+
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			ScopeRow = Storage->AddScopeRow(TEXT("Scene Outliner"));
+			Storage->SetParentScope(ScopeRow, Scope::GetCurrentScope());
+		}
+	}
 
 	bProcessingFullRefresh = false;
 	bFullRefresh = true;
@@ -612,6 +623,18 @@ SSceneOutliner::~SSceneOutliner()
 	Mode->GetHierarchy()->OnHierarchyChanged().RemoveAll(this);
 	delete Mode;
 
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			if (Storage->IsRowAvailable(ScopeRow))
+			{
+				Storage->RemoveScopeRow(ScopeRow);
+			}
+			ScopeRow = InvalidRowHandle;
+		}
+	}
+
 	if(GEngine)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -621,6 +644,11 @@ SSceneOutliner::~SSceneOutliner()
 	Filters->OnChanged().RemoveAll(this);
 
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+}
+
+UE::Editor::DataStorage::RowHandle SSceneOutliner::GetEditingScopeRow() const
+{
+	return ScopeRow;
 }
 
 void SSceneOutliner::OnItemAdded(const FSceneOutlinerTreeItemID& ItemID, uint8 ActionMask)
@@ -1049,6 +1077,11 @@ bool SSceneOutliner::AddItemToTree(FSceneOutlinerTreeItemRef Item)
 	{
 		return false;
 	}
+
+	// Push the editing scope so filters reading Scope::GetCurrentScope() resolve against this outliner.
+	// The item may have been created in a deferred ticker outside Tick, so don't rely on Tick's guard still being live.
+	using namespace UE::Editor::DataStorage;
+	Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
 
 	// Set the filtered out flag
 	Item->Flags.bIsFilteredOut = !PassesAllFilters(Item);
@@ -2399,6 +2432,9 @@ FReply SSceneOutliner::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& 
 void SSceneOutliner::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {	
 	TRACE_CPUPROFILER_EVENT_SCOPE(SSceneOutliner::Tick);
+
+	using namespace UE::Editor::DataStorage;
+	Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
 
 	Mode->Tick();
 

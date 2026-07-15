@@ -16,6 +16,7 @@
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "SceneOutlinerDragDrop.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
@@ -459,6 +460,11 @@ bool FTedsOutlinerMode::ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload,
 	
 FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const
 {
+	// Push the outliner's editing scope so scope-aware drop ops resolve against it via Scope::GetCurrentScope().
+	// Only push when this outliner has a scope; otherwise leave the ambient scope intact instead of clobbering it with none.
+	const RowHandle EditingScopeRow = TedsOutlinerImpl->GetEditingScopeRowIfAvailable();
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(EditingScopeRow, UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	if (ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
 	{
 		if (UDropOperationSystem* DropSystem = Storage->FindFactory<UDropOperationSystem>())
@@ -537,7 +543,12 @@ void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneO
 	{
 		return;
 	}
-		
+
+	// Push the outliner's editing scope so scope-aware drop ops resolve against it via Scope::GetCurrentScope().
+	// Only push when this outliner has a scope; otherwise leave the ambient scope intact instead of clobbering it with none.
+	const RowHandle EditingScopeRow = TedsOutlinerImpl->GetEditingScopeRowIfAvailable();
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(EditingScopeRow, UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	if (ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
 	{
 		if (UDropOperationSystem* DropSystem = Storage->FindFactory<UDropOperationSystem>())

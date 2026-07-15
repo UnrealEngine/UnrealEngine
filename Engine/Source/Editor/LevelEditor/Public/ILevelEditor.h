@@ -9,6 +9,7 @@
 #include "Editor/UnrealEdTypes.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
+#include "DataStorage/Handles.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Commands/UICommandList.h"
 #include "AssetThumbnail.h"
@@ -101,6 +102,9 @@ public:
 
 	/** @return The widget displayed in the Levels tab, if the tab is summoned. */
 	virtual TWeakPtr<UE::WorldHierarchy::IWorldHierarchy> GetWorldHierarchy() = 0;
+
+	/** @return The Editor Scope Tree row that this level editor's children attach to. Returns InvalidRowHandle if unavailable. */
+	UE_INTERNAL virtual UE::Editor::DataStorage::RowHandle GetEditingScopeRow() const { return UE::Editor::DataStorage::InvalidRowHandle; }
 };
 
 

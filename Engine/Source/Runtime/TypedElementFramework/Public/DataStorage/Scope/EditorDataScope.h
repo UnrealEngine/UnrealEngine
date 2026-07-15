@@ -61,6 +61,15 @@ TYPEDELEMENTFRAMEWORK_API RowHandle GetCurrentScope();
  *  Prefer FPushScopeGuard for RAII usage. */
 TYPEDELEMENTFRAMEWORK_API RowHandle SetCurrentScope(RowHandle NewContext);
 
+/** Controls whether FPushScopeGuard pushes an InvalidRowHandle context. */
+enum class EPushScope : uint8
+{
+	/** Push NewContext unconditionally, even InvalidRowHandle (clears the ambient scope). */
+	Always,
+	/** Push only when NewContext is valid, otherwise leave the ambient scope intact. */
+	OnlyIfValid,
+};
+
 /**
  * RAII guard that pushes a new scope row as the thread-local current context.
  * On destruction, restores the previous context. Supports nesting.
@@ -68,14 +77,21 @@ TYPEDELEMENTFRAMEWORK_API RowHandle SetCurrentScope(RowHandle NewContext);
 class FPushScopeGuard
 {
 public:
-	explicit FPushScopeGuard(RowHandle NewContext)
-		: PreviousScope(SetCurrentScope(NewContext))
+	explicit FPushScopeGuard(RowHandle NewContext, EPushScope Condition = EPushScope::Always)
 	{
+		if (Condition == EPushScope::Always || NewContext != InvalidRowHandle)
+		{
+			PreviousScope = SetCurrentScope(NewContext);
+			bPushed = true;
+		}
 	}
 
 	~FPushScopeGuard()
 	{
-		SetCurrentScope(PreviousScope);
+		if (bPushed)
+		{
+			SetCurrentScope(PreviousScope);
+		}
 	}
 
 	// Non-copyable, non-movable
@@ -85,7 +101,8 @@ public:
 	FPushScopeGuard& operator=(FPushScopeGuard&&) = delete;
 
 private:
-	RowHandle PreviousScope;
+	RowHandle PreviousScope = InvalidRowHandle;
+	bool bPushed = false;
 };
 
 // ============================================================================

@@ -12,6 +12,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityProxyActor.h"
 #include "SceneGraphEditorUtil.h"
+#include "IVerseAccessSpecifierProvider.h"
 
 FEntityDetailsViewObjectFilter::FEntityDetailsViewObjectFilter(EComponentRedirection InComponentRedirection)
 : ComponentRedirection(InComponentRedirection)
@@ -99,7 +100,8 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects_Car
 					const UE::Editor::DataStorage::RowHandle ComponentRow = CoreProvider->LookupMappedRow(
 						ICompatibilityProvider::ObjectMappingDomain,
 						UE::Editor::DataStorage::FMapKey(static_cast<verse::component*>(Component)));
-					bIsVerseAccessible = UE::SceneGraphEditorUtil::CanEditingScopeReadValueField(*CoreProvider, EditingScopeRow, ComponentRow);
+					const UE::Editor::DataStorage::RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ComponentRow);
+					bIsVerseAccessible = UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*CoreProvider, ScopeVerseRow, ComponentRow, UE::Editor::DataStorage::EAccessResult::Partial);
 				}
 
 				if (!bIsHidden && bPassesClassViewerFilter && bIsVerseAccessible)
@@ -223,7 +225,8 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects_Car
 							const UE::Editor::DataStorage::RowHandle ComponentRow = CoreProvider->LookupMappedRow(
 								ICompatibilityProvider::ObjectMappingDomain,
 								UE::Editor::DataStorage::FMapKey(static_cast<verse::component*>(Component)));
-							bIsVerseAccessible = UE::SceneGraphEditorUtil::CanEditingScopeReadValueField(*CoreProvider, EditingScopeRow, ComponentRow);
+							const UE::Editor::DataStorage::RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ComponentRow);
+							bIsVerseAccessible = UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*CoreProvider, ScopeVerseRow, ComponentRow, UE::Editor::DataStorage::EAccessResult::Partial);
 						}
 
 						if (!bIsHidden && bPassesClassViewerFilter && bIsVerseAccessible)

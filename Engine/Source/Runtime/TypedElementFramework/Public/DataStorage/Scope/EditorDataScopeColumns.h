@@ -31,6 +31,30 @@ struct FEditingVerseScope : public FEditorDataStorageColumn
 };
 
 /**
+ * A specific Verse scope published by tools with an escalated scope (e.g. prefab edit-in-place). It lives in a separate channel from
+ * FEditingVerseScope so it can propagate down the scope hierarchy without shadowing it: only consumers that opt in read it, while everything
+ * reading FEditingVerseScope still sees the surrounding default scope.
+ */
+USTRUCT(meta = (DisplayName = "Escalated Editing Verse Scope"))
+struct FEscalatedEditingVerseScope : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString EditingScopeVersePath;
+};
+
+/**
+ * Marks a row whose content is currently being utilized by Edit In Place mode (e.g. a prefab stepped into in the level). Scope consumers resolve
+ * the escalated editing scope (FEscalatedEditingVerseScope) for tagged rows and the surrounding scope (FEditingVerseScope) for the rest.
+ */
+USTRUCT(meta = (DisplayName = "Edit In Place"))
+struct FEditInPlaceTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
  * Captures the callstack at the point where a scope row was created via AddScopeRow.
  * Used by the Scope Hierarchy debugger tab to show where each scope row originated.
  */

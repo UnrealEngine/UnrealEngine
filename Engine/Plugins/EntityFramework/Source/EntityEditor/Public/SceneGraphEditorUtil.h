@@ -27,6 +27,7 @@ namespace verse
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
+	enum class EAccessResult : uint8;
 } // namespace UE::Editor::DataStorage
 
 // TODO: This is a place to put scene graph and entity helper functions that require editor module dependencies.
@@ -242,32 +243,71 @@ namespace UE::SceneGraphEditorUtil
 	TSharedPtr<IAssetReferenceFilter> MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity);
 
 	/**
-	 * Returns true if ComponentClass is readable from EditingScopeRow via IVerseAccessSpecifierProvider::CanRead
-	 * If EditingScopeRow is invalid, no provider exists, or either path is missing from VPR, returns true
+	 * Returns true if ComponentClass is readable from the scope identified by ScopeVersePathRow (a Verse-path
+	 * mapping-domain row; obtain it via ResolveEditingScopeVerseRow) via IVerseAccessSpecifierProvider::CanRead.
 	 *
-	 * Class-level check: collapses all instances of the class to a single decision based on the class's
-	 * verse path. Prefer CanEditingScopeReadValueField when a value row is available so the per-field
-	 * access specifier on the parent entity class is honored.
+	 * Class-level check: collapses all instances of the class to a single decision based on the class's Verse path.
+	 * Prefer CanReadValueFieldFromScope when a value row is available so the per-field access specifier authored on
+	 * the parent entity class is honored.
+	 *
+	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, ComponentClass is null or
+	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
+	 * Verse path mapping domain.
 	 */
-	bool CanEditingScopeReadComponentClass(
+	UE_INTERNAL bool CanReadComponentClassFromScope(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle EditingScopeRow,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
 		const UClass* ComponentClass);
 
 	/**
-	 * Returns true if the field that ValueRow is the value of can be read from EditingScopeRow.
-	 * Walks VerseFieldValueOf (Subject = ValueRow, Object = Field row) and asks
-	 * IVerseAccessSpecifierProvider::CanRead with the Field row as target -- honoring the per-field
-	 * access specifier authored on the parent entity class.
+	 * Returns true if ClassToConstruct can be constructed from the scope identified by ScopeVersePathRow (a Verse-path
+	 * mapping-domain row; obtain it via ResolveEditingScopeVerseRow) via IVerseAccessSpecifierProvider::CanConstruct.
 	 *
-	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, VerseEntityFields
-	 * is disabled, the access provider or editing scope is missing, the relation handle is unregistered,
-	 * or no Field row owns ValueRow (legacy / non-verse components).
+	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, ClassToConstruct is null or
+	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
+	 * Verse path mapping domain.
 	 */
-	bool CanEditingScopeReadValueField(
+	UE_INTERNAL bool CanConstructClassFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		const UClass* ClassToConstruct);
+
+	/**
+	 * Returns true if the field that ValueRow is the value of can be read from the scope identified by ScopeVersePathRow
+	 * (a Verse-path mapping-domain row; obtain it via ResolveEditingScopeVerseRow). Walks VerseFieldValueOf
+	 * (Subject = ValueRow, Object = Field row) and asks IVerseAccessSpecifierProvider::CanRead with the Field row as
+	 * target, honoring the per-field access specifier authored on the parent entity class.
+	 *
+	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, the Verse entity fields
+	 * feature is disabled, ScopeVersePathRow or ValueRow is invalid, no access provider exists, the VerseFieldValueOf
+	 * relation is unregistered, or no Field row owns ValueRow (legacy / non-verse components).
+	 */
+	UE_INTERNAL bool CanReadValueFieldFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		UE::Editor::DataStorage::RowHandle ValueRow,
+		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+
+	/**
+	 * Resolves the editing scope to its Verse-path mapping-domain row. Pass EscalationRow to prefer the escalated
+	 * per-row scope (FEscalatedEditingVerseScope); when no escalated scope is published it falls back to the surrounding scope. 
+	 * Returns InvalidRowHandle when no scope is published or its path is not registered.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::RowHandle ResolveEditingScopeVerseRow(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle EditingScopeRow,
-		UE::Editor::DataStorage::RowHandle ValueRow);
+		UE::Editor::DataStorage::RowHandle EscalationRow = UE::Editor::DataStorage::InvalidRowHandle);
+
+	/**
+	 * Resolves the editing-scope Verse path published on EditingScopeRow, or an empty string if none is published.
+	 *
+	 * Returns the surrounding scope (FEditingVerseScope) by default. Pass EscalationRow to prefer the escalated
+	 * per-row scope (FEscalatedEditingVerseScope); when no escalated scope is published it falls back to the surrounding scope.
+	 */
+	UE_INTERNAL FString ResolveEditingScopeVersePath(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle EditingScopeRow,
+		UE::Editor::DataStorage::RowHandle EscalationRow = UE::Editor::DataStorage::InvalidRowHandle);
 
 	/*
 	 * Validates if the given drag/drop operation is valid. This should eventually be moved to TEDS or the TEDS-Outliner, but currently lives here since it is needed by

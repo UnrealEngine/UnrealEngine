@@ -848,76 +848,103 @@ TSharedPtr<IAssetReferenceFilter> UE::SceneGraphEditorUtil::MakeEntityAssetRefer
 	return {};
 }
 
-bool UE::SceneGraphEditorUtil::CanEditingScopeReadComponentClass(
-	UE::Editor::DataStorage::ICoreProvider& Storage,
-	UE::Editor::DataStorage::RowHandle EditingScopeRow,
-	const UClass* ComponentClass)
+namespace UE::SceneGraphEditorUtilLocals
 {
-	using namespace UE::Editor::DataStorage;
-
-	// When AccessSpecifiers are not enforced show all components by default
-	static IConsoleVariable* EnforceAccessCVar = nullptr;
-	if (!EnforceAccessCVar)
+	// True when Verse access specifiers should be enforced. When off, callers allow full access by default.
+	static bool AreAccessSpecifiersEnforced()
 	{
-		EnforceAccessCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility"));
-	}
-	if (!EnforceAccessCVar || !EnforceAccessCVar->GetBool())
-	{
-		return true;
+		static IConsoleVariable* EnforceAccessCVar = nullptr;
+		if (EnforceAccessCVar == nullptr)
+		{
+			EnforceAccessCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility"));
+		}
+		return EnforceAccessCVar != nullptr && EnforceAccessCVar->GetBool();
 	}
 
-	if (!ensure(ComponentClass))
+	// Returns the access provider with OutTargetRow filled when the check should run, or nullptr when it should be
+	// skipped and the caller should allow access by default. ScopeVersePathRow must be a Verse-path mapping-domain row.
+	static UE::Editor::DataStorage::IVerseAccessSpecifierProvider* ResolveClassAccessCheck(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		const UClass* Class,
+		UE::Editor::DataStorage::RowHandle& OutTargetRow)
 	{
-		return true;
-	}
+		TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUtil::ResolveClassAccessCheck);
 
-	if (EditingScopeRow == InvalidRowHandle)
-	{
-		return true;
-	}
+		using namespace UE::Editor::DataStorage;
 
-	IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
-	const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow);
-	if (Provider == nullptr || EditingScope == nullptr)
-	{
-		return true;
-	}
+		OutTargetRow = InvalidRowHandle;
 
-	if (!ensureMsgf(!EditingScope->EditingScopeVersePath.IsEmpty(), TEXT("FEditingVerseScope was published with an empty EditingScopeVersePath.")))
-	{
-		return true;
-	}
+		if (!AreAccessSpecifiersEnforced())
+		{
+			return nullptr;
+		}
 
-	const UE::Core::FVersePath ComponentVersePath = ComponentClass->GetVersePath();
-	if (!ensureMsgf(ComponentVersePath.IsValid(), TEXT("ComponentClass %s has no Verse path!"), *ComponentClass->GetName()))
-	{
-		return true;
-	}
+		if (!ensure(Class) || ScopeVersePathRow == InvalidRowHandle)
+		{
+			return nullptr;
+		}
 
-	const RowHandle ScopeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(EditingScope->EditingScopeVersePath));
-	const RowHandle TargetRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(ComponentVersePath.ToString()));
-	if (ScopeRow == InvalidRowHandle || TargetRow == InvalidRowHandle)
-	{
-		return true;
-	}
+		IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+		if (Provider == nullptr)
+		{
+			return nullptr;
+		}
 
-	return Provider->CanRead(Storage, ScopeRow, TargetRow) != EAccessResult::Hidden;
+		const UE::Core::FVersePath ClassVersePath = Class->GetVersePath();
+		if (!ensureMsgf(ClassVersePath.IsValid(), TEXT("Class %s has no Verse path!"), *Class->GetName()))
+		{
+			return nullptr;
+		}
+
+		OutTargetRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(ClassVersePath.ToString()));
+		if (OutTargetRow == InvalidRowHandle)
+		{
+			return nullptr;
+		}
+
+		return Provider;
+	}
 }
 
-bool UE::SceneGraphEditorUtil::CanEditingScopeReadValueField(
+bool UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
-	UE::Editor::DataStorage::RowHandle EditingScopeRow,
-	UE::Editor::DataStorage::RowHandle ValueRow)
+	UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+	const UClass* ComponentClass)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUtil::CanReadComponentClassFromScope);
+
+	using namespace UE::Editor::DataStorage;
+
+	RowHandle TargetRow = InvalidRowHandle;
+	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, ComponentClass, TargetRow);
+	return Provider == nullptr || Provider->CanRead(Storage, ScopeVersePathRow, TargetRow) != EAccessResult::Hidden;
+}
+
+bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+	const UClass* ClassToConstruct)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUtil::CanConstructClassFromScope);
+
+	using namespace UE::Editor::DataStorage;
+
+	RowHandle TargetRow = InvalidRowHandle;
+	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, ClassToConstruct, TargetRow);
+	return Provider == nullptr || Provider->CanConstruct(Storage, ScopeVersePathRow, TargetRow) != EAccessResult::Hidden;
+}
+
+bool UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+	UE::Editor::DataStorage::RowHandle ValueRow,
+	UE::Editor::DataStorage::EAccessResult MinAccessLevel)
 {
 	using namespace UE::Editor::DataStorage;
 
-	// When AccessSpecifiers are not enforced show all fields by default
-	static IConsoleVariable* EnforceAccessCVar = nullptr;
-	if (!EnforceAccessCVar)
-	{
-		EnforceAccessCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility"));
-	}
-	if (!EnforceAccessCVar || !EnforceAccessCVar->GetBool())
+	// When access specifiers are not enforced, show all fields by default.
+	if (!SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced())
 	{
 		return true;
 	}
@@ -927,29 +954,13 @@ bool UE::SceneGraphEditorUtil::CanEditingScopeReadValueField(
 		return true;
 	}
 
-	if (EditingScopeRow == InvalidRowHandle || ValueRow == InvalidRowHandle)
+	if (ScopeVersePathRow == InvalidRowHandle || ValueRow == InvalidRowHandle)
 	{
 		return true;
 	}
 
 	IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
 	if (Provider == nullptr)
-	{
-		return true;
-	}
-
-	// IVerseAccessSpecifierProvider::CanRead requires its scope arg to be a VersePath row
-	// (something living in the Verse path hierarchy so VersePathChildOf walks work). The
-	// caller hands us an editing-scope-data row, so resolve it via the FEditingVerseScope
-	// column + VersePath mapping domain. Mirrors CanEditingScopeReadComponentClass above.
-	const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow);
-	if (EditingScope == nullptr || EditingScope->EditingScopeVersePath.IsEmpty())
-	{
-		return true;
-	}
-	const RowHandle ScopeVersePathRow = Storage.LookupMappedRow(
-		VersePathMappingDomain, FMapKeyView(EditingScope->EditingScopeVersePath));
-	if (ScopeVersePathRow == InvalidRowHandle)
 	{
 		return true;
 	}
@@ -976,7 +987,49 @@ bool UE::SceneGraphEditorUtil::CanEditingScopeReadValueField(
 		return true;
 	}
 
-	return Provider->CanRead(Storage, ScopeVersePathRow, FieldRow) != EAccessResult::Hidden;
+	return Provider->CanRead(Storage, ScopeVersePathRow, FieldRow) >= MinAccessLevel;
+}
+
+UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle EditingScopeRow,
+	UE::Editor::DataStorage::RowHandle EscalationRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FString ScopeVersePath = ResolveEditingScopeVersePath(Storage, EditingScopeRow, EscalationRow);
+	if (ScopeVersePath.IsEmpty())
+	{
+		return InvalidRowHandle;
+	}
+	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(ScopeVersePath));
+}
+
+FString UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle EditingScopeRow,
+	UE::Editor::DataStorage::RowHandle EscalationRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Escalate to the Edit In Place scope only when the override row is content being edited in place; otherwise, and
+	// whenever no escalated scope is published, resolve to the surrounding scope
+	if (EscalationRow != InvalidRowHandle && Storage.HasColumns<FEditInPlaceTag>(EscalationRow))
+	{
+		const FEscalatedEditingVerseScope* Escalated = Storage.GetScopeData<FEscalatedEditingVerseScope>(EditingScopeRow);
+		if (Escalated != nullptr && !Escalated->EditingScopeVersePath.IsEmpty())
+		{
+			return Escalated->EditingScopeVersePath;
+		}
+	}
+
+	// Default scope resolution path
+	if (const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow))
+	{
+		return EditingScope->EditingScopeVersePath;
+	}
+
+	return FString();
 }
 
 bool UE::SceneGraphEditorUtil::ValidateEntityDrop(const verse::entity* DropTargetEntity, const TConstArrayView<TWeakObjectPtr<verse::entity>>& DraggedEntities, FText* OutOptionalErrorMessage)

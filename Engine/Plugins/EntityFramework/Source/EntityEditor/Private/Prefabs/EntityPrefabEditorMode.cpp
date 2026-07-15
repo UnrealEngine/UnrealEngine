@@ -3,7 +3,14 @@
 #include "Prefabs/EntityPrefabEditorMode.h"
 
 #include "Algo/Contains.h"
+#include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeColumns.h"
+#include "Columns/EntityIdentificationColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Entity.h"
 #include "Editor/Transactor.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
@@ -452,6 +459,26 @@ void UEntityPrefabEditorMode::Enter()
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
 	LevelEditorModule.OnMapChanged().AddUObject(this, &UEntityPrefabEditorMode::OnMapChanged);
 	FEditorDelegates::OnEditorPreExit.AddUObject(this, &UEntityPrefabEditorMode::OnEditorPreExit);
+
+	// Snapshot the level editor anchor row and its parent. While editing, prefab scope rows are stacked between the
+	// anchor and its parent so level editor children inherit the current prefab's verse scope. No rows are created
+	// until a prefab is actually stepped into.
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetLevelEditorInstance().Pin())
+			{
+				LevelEditorAnchorRow = LevelEditor->GetEditingScopeRow();
+				if (Storage->IsRowAvailable(LevelEditorAnchorRow))
+				{
+					SavedAnchorParentRow = Storage->GetParentScope(LevelEditorAnchorRow);
+				}
+			}
+		}
+	}
+
+	RegisterEditInPlaceObservers();
 }
 
 void UEntityPrefabEditorMode::Exit()
@@ -479,6 +506,22 @@ void UEntityPrefabEditorMode::Exit()
 		Settings->OnSettingChanged().RemoveAll(this);
 	}
 
+	// Recover any leaked scope rows. If storage is gone (e.g. during shutdown) PopPrefabScope can't unwind them, so drop whatever remains.
+	using namespace UE::Editor::DataStorage;
+	ensureMsgf(PrefabScopeStack.IsEmpty(), TEXT("Prefab scope rows leaked after StepOutAll (%d remaining)"), PrefabScopeStack.Num());
+	while (GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) != nullptr && !PrefabScopeStack.IsEmpty())
+	{
+		PopPrefabScope();
+	}
+	PrefabScopeStack.Reset();
+
+	// Reset Edit In Place scopes and entity
+	LevelEditorAnchorRow = UE::Editor::DataStorage::InvalidRowHandle;
+	SavedAnchorParentRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	RemoveEditInPlaceTags();
+	UnregisterEditInPlaceObservers();
+
 	UEdMode::Exit();
 }
 
@@ -502,6 +545,179 @@ void UEntityPrefabEditorMode::UpdateEngineShowFlags()
 			LevelVC->LastEngineShowFlags.EditingLevelInstance = bShouldRenderIsolated;
 		}
 	}
+}
+
+void UEntityPrefabEditorMode::PushPrefabScope()
+{
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Storage == nullptr || !Storage->IsRowAvailable(LevelEditorAnchorRow))
+	{
+		return;
+	}
+
+	// The first prefab hangs directly off the level holder; nested prefabs stack onto the current top.
+	const RowHandle Parent = PrefabScopeStack.IsEmpty() ? SavedAnchorParentRow : PrefabScopeStack.Last();
+	const RowHandle NewRow = Storage->AddScopeRow(TEXT("Prefab Editor In-Place"), Parent);
+
+	// Push a unique FEscalatedEditingVerseScope path instead of overwriting the default EditingScopeVersePath
+	// By default, only the Edit In Place prefab should use the escalated mode scope. All other entities in the context keep the default scope
+	FEscalatedEditingVerseScope Scope;
+	if (const UEntityPrefab* Prefab = GetCurrentPrefab(); Prefab && Prefab->GeneratedClass)
+	{
+		Scope.EditingScopeVersePath = Prefab->GeneratedClass->GetVersePath().ToString();
+	}
+	Storage->SetScopeData<FEscalatedEditingVerseScope>(NewRow, MoveTemp(Scope));
+
+	PrefabScopeStack.Add(NewRow);
+
+	// The anchor always rides at the bottom of the stack, so level editor children resolve the deepest prefab.
+	Storage->SetParentScope(LevelEditorAnchorRow, NewRow);
+}
+
+void UEntityPrefabEditorMode::PopPrefabScope()
+{
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Storage == nullptr || PrefabScopeStack.IsEmpty())
+	{
+		return;
+	}
+
+	const RowHandle RemovedScopeRow = PrefabScopeStack.Pop();
+	const RowHandle NewParentScopeRow = PrefabScopeStack.IsEmpty() ? SavedAnchorParentRow : PrefabScopeStack.Last();
+	if (Storage->IsRowAvailable(LevelEditorAnchorRow))
+	{
+		Storage->SetParentScope(LevelEditorAnchorRow, NewParentScopeRow);
+	}
+	if (Storage->IsRowAvailable(RemovedScopeRow))
+	{
+		Storage->RemoveScopeRow(RemovedScopeRow);
+	}
+}
+
+bool UEntityPrefabEditorMode::IsEntityInActivePrefab(const verse::entity* Entity) const
+{
+	const verse::entity* Current = GetCurrentArchetype();
+	if (Current == nullptr || Entity == nullptr)
+	{
+		return false;
+	}
+	return Entity == Current || FForEachEntityHelper::IsAncestor(Entity, Current);
+}
+
+void UEntityPrefabEditorMode::AddEditInPlaceTagsToActivePrefab()
+{
+	using namespace UE::Editor::DataStorage;
+
+	verse::entity* Archetype = GetCurrentArchetype();
+	if (Archetype == nullptr)
+	{
+		return;
+	}
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (Storage == nullptr || Compatibility == nullptr)
+	{
+		return;
+	}
+
+	auto StampRow = [this, Storage, Compatibility](UObject* Object) -> void
+	{
+		const RowHandle Row = Compatibility->FindRowWithCompatibleObject(Object);
+		if (Storage->IsRowAvailable(Row))
+		{
+			Storage->AddColumn<FEditInPlaceTag>(Row);
+			EditInPlaceTaggedRows.Add(Row);
+		}
+	};
+
+	// Tag the archetype subtree from the verse side: each entity and its components. Rows added later are caught by the OnAdd observers.
+	FForEachEntityHelper::ForEachEntityAndDescendants(Archetype, [&StampRow](TNotNull<verse::entity*> Entity) -> bool
+	{
+		StampRow(Entity);
+
+		TArray<TNonNullPtr<verse::component>> Components;
+		Entity->GetComponents(Components);
+		for (TNonNullPtr<verse::component> Component : Components)
+		{
+			StampRow(Component);
+		}
+		return true;
+	});
+}
+
+void UEntityPrefabEditorMode::RemoveEditInPlaceTags()
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		Storage->BatchAddRemoveColumns(EditInPlaceTaggedRows, {}, { FEditInPlaceTag::StaticStruct() });
+	}
+	EditInPlaceTaggedRows.Reset();
+}
+
+void UEntityPrefabEditorMode::RegisterEditInPlaceObservers()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Storage == nullptr)
+	{
+		return;
+	}
+
+	// Resolve membership from verse ancestry, not the TEDS parent row, which a later sync processor may not have wired when the row is added.
+	EntityAddObserverQuery = Storage->RegisterQuery(
+		UE::Editor::DataStorage::Queries::Select(TEXT("Tag added entity for edit-in-place"),
+			FObserver::OnAdd<FEntityTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[this](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				if (IsEntityInActivePrefab(Cast<verse::entity>(ObjectColumn.Object.Get())))
+				{
+					Context.AddColumns<FEditInPlaceTag>(Row);
+					EditInPlaceTaggedRows.Add(Row);
+				}
+			})
+		.Compile());
+
+	ComponentAddObserverQuery = Storage->RegisterQuery(
+		UE::Editor::DataStorage::Queries::Select(TEXT("Tag added component for edit-in-place"),
+			FObserver::OnAdd<FEntityComponentTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[this](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				const verse::component* Component = Cast<verse::component>(ObjectColumn.Object.Get());
+				if (Component != nullptr && IsEntityInActivePrefab(Component->GetEntity()))
+				{
+					Context.AddColumns<FEditInPlaceTag>(Row);
+					EditInPlaceTaggedRows.Add(Row);
+				}
+			})
+		.Compile());
+}
+
+void UEntityPrefabEditorMode::UnregisterEditInPlaceObservers()
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (EntityAddObserverQuery != InvalidQueryHandle)
+		{
+			Storage->UnregisterQuery(EntityAddObserverQuery);
+		}
+		if (ComponentAddObserverQuery != InvalidQueryHandle)
+		{
+			Storage->UnregisterQuery(ComponentAddObserverQuery);
+		}
+	}
+	EntityAddObserverQuery = InvalidQueryHandle;
+	ComponentAddObserverQuery = InvalidQueryHandle;
 }
 
 void UEntityPrefabEditorMode::CreateToolkit()
@@ -634,6 +850,12 @@ void UEntityPrefabEditorMode::StepOut()
 	LevelEntityActor->DestroyEntity(Archetype, LevelEntityActor->GetEntityProxyFromEntity(Archetype));
 	LevelEntityActor->DestroyEntity(TempParent, LevelEntityActor->GetEntityProxyFromEntity(TempParent));
 	
+	// Revert the escalated scope and Edit In Place tags before HideEntityTree, since its outliner refresh re-runs the
+	// access filter and must see the scope we're stepping back out to.
+	PopPrefabScope();
+	RemoveEditInPlaceTags();
+	AddEditInPlaceTagsToActivePrefab();
+
 	HideEntityTree(Instance, false);
 	SelectEntity(Instance);
 
@@ -783,6 +1005,12 @@ bool UEntityPrefabEditorMode::StepIntoInternal(TNotNull<verse::entity*> Instance
 		OnActorDestroyedHandle = Archetype->GetWorldChecked()->AddOnActorDestroyedHandler(FOnActorDestroyed::FDelegate::CreateUObject(this, &UEntityPrefabEditorMode::OnActorDestroyed));
 	}
 	
+	// Update the escalated scope and remove the Edit In Place Tags before HideEntityTree, since its outliner refresh re-runs the
+	// access filter and must see the prefab scope we're stepping into.
+	PushPrefabScope();
+	RemoveEditInPlaceTags();
+	AddEditInPlaceTagsToActivePrefab();
+
 	HideEntityTree(Instance, true);
 	SelectEntity(Archetype);
 

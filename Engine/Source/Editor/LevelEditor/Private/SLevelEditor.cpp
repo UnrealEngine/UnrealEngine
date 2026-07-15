@@ -304,14 +304,18 @@ void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 			}
 			World->ShaderPlatformChanged(NewShaderPlatform, true);
 		});
-	// Create the level editor scope row, parented to the current context (root)
+
+	// Create the level editor scope rows, parented to the current context (root). The root holder carries the level's editing scope;
+	// child widgets attach to the anchor below it so scopes can be pushed without reparenting children.
 	{
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::Scope;
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
+			LevelEditorRootScopeRow = Storage->AddScopeRow(TEXT("Level Editor (Root)"));
+			Storage->SetParentScope(LevelEditorRootScopeRow, GetCurrentScope());
 			LevelEditorScopeRow = Storage->AddScopeRow(TEXT("Level Editor"));
-			Storage->SetParentScope(LevelEditorScopeRow, GetCurrentScope());
+			Storage->SetParentScope(LevelEditorScopeRow, LevelEditorRootScopeRow);
 		}
 	}
 	FEditorDelegates::MapChange.AddRaw(this, &SLevelEditor::HandleEditorMapChange);
@@ -451,8 +455,10 @@ SLevelEditor::~SLevelEditor()
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			Storage->RemoveScopeRow(LevelEditorScopeRow);
+			Storage->RemoveScopeRow(LevelEditorRootScopeRow);
 		}
 		LevelEditorScopeRow = InvalidRowHandle;
+		LevelEditorRootScopeRow = InvalidRowHandle;
 	}
 
 	ActorDetailsSCSEditorUICustomization = nullptr;
@@ -2184,7 +2190,8 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 		using namespace UE::Editor::DataStorage;
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			if (Storage->IsRowAvailable(LevelEditorScopeRow))
+			// Publish on the root holder so anything later inserted below it can shadow this scope without losing it.
+			if (Storage->IsRowAvailable(LevelEditorRootScopeRow))
 			{
 				FEditingVerseScope Scope;
 				if (UWorld* EditorWorld = GetWorld())
@@ -2196,7 +2203,7 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 
 					Scope.EditingScopeVersePath = MoveTemp(PathString);
 				}
-				Storage->SetScopeData<FEditingVerseScope>(LevelEditorScopeRow, MoveTemp(Scope));
+				Storage->SetScopeData<FEditingVerseScope>(LevelEditorRootScopeRow, MoveTemp(Scope));
 			}
 		}
 	}
@@ -2205,7 +2212,10 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 	if (MapChangeFlags == MapChangeEventFlags::NewMap)
 	{
 		SceneOutliners.Empty();
-		
+
+		// Push the level editor scope so each recreated outliner parents its scope row to it at construction.
+		UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
+
 		for (TPair<FName, TWeakPtr<SDockTab>> OutlinerTab : SceneOutlinerTabs)
 		{
 			if (TSharedPtr<SDockTab> SceneOutlinerTabPin = OutlinerTab.Value.Pin())

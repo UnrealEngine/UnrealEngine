@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DataStorage/Handles.h"
 #include "Misc/Attribute.h"
 #include "SceneOutlinerFwd.h"
 #include "SceneOutlinerPublicTypes.h"
@@ -87,6 +88,12 @@ public:
 	 * @return True if the filter was removed.
 	 */
 	virtual bool RemoveInteractiveFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) = 0;
+
+	/** Returns this outliner's Editor Scope Tree row */
+	UE_INTERNAL virtual UE::Editor::DataStorage::RowHandle GetEditingScopeRow() const
+	{
+		return UE::Editor::DataStorage::InvalidRowHandle;
+	}
 
 	/** 
 	 * Retrieve the filter at the specified index

@@ -7,6 +7,7 @@
 #include "TedsTableViewerUtils.h"
 #include "TedsQueryStackExecutor.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -1171,8 +1172,29 @@ bool FTedsOutlinerImpl::ShouldForceShowParentRows() const
 	return bForceShowParents;
 }
 
+UE::Editor::DataStorage::RowHandle FTedsOutlinerImpl::GetEditingScopeRowIfAvailable() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (SceneOutliner != nullptr && Storage != nullptr)
+	{
+		const RowHandle ScopeRow = SceneOutliner->GetEditingScopeRow();
+		if (Storage->IsRowAvailable(ScopeRow))
+		{
+			return ScopeRow;
+		}
+	}
+	return InvalidRowHandle;
+}
+
 void FTedsOutlinerImpl::RefreshQueries() const
 {
+	// Filters evaluate lazily inside QueryStackExecutor->Update(), which can run from a deferred ticker outside SSceneOutliner::Tick
+	// Make the editing scope live so scope-aware filters resolve correctly.
+	using namespace UE::Editor::DataStorage;
+	const RowHandle ScopeRow = GetEditingScopeRowIfAvailable();
+	Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
+
 	InitialRowCollectorNode->Refresh();
 	CombinedRowCollectorNode->Refresh();
 	QueryStackExecutor->Update();
@@ -1349,6 +1371,11 @@ void FTedsOutlinerImpl::RecompileQueries()
 				{
 					if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl = WeakThis.Pin())
 					{
+						// This ticker runs outside SSceneOutliner::Tick, so push the editing scope for the scope-aware filters that run during the add.
+						using namespace UE::Editor::DataStorage;
+						const RowHandle ScopeRow = TedsOutlinerImpl->GetEditingScopeRowIfAvailable();
+						Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
+
 						FRowHandleArray DeferredAddRows = MoveTemp(TedsOutlinerImpl->AdditionalObserverPendingAddRows);
 						TedsOutlinerImpl->bAdditionalObserverPendingAddRows = false;
 						if (!DeferredAddRows.IsEmpty())
@@ -1459,6 +1486,10 @@ void FTedsOutlinerImpl::PostDataStorageUpdate()
 
 void FTedsOutlinerImpl::Tick()
 {
+	using namespace UE::Editor::DataStorage;
+	const RowHandle ScopeRow = GetEditingScopeRowIfAvailable();
+	Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
+
 	if (bSelectionDirty)
 	{
 		OnTedsOutlinerSelectionChanged.Broadcast(PendingSelectionType);

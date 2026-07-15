@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "EditorUndoClient.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Views/ITypedTableView.h"
@@ -411,6 +412,8 @@ public:
 
 	/** Tells the scene outliner that it should do a full refresh, which will clear the entire tree and rebuild it from scratch. */
 	UE_API virtual void FullRefresh() override;
+
+	UE_INTERNAL UE_API virtual UE::Editor::DataStorage::RowHandle GetEditingScopeRow() const override;
 
 	/** Hook to add custom options to toolbar in a derived class. Defaults to delegating to the mode's CustomAddToToolbar. */
 	UE_API virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar);
@@ -996,6 +999,9 @@ private:
 
 	/** A collection of extra filters applied on top of existing Filters to determine if items are interactive or not in the scene outliner */
 	TSharedPtr< FSceneOutlinerFilters > InteractiveFilters;
+
+	/** Editor Scope Hierarchy Tree row for this outliner */
+	UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/** The TextFilter attached to the SearchBox widget of the Scene Outliner */
 	TSharedPtr< SceneOutliner::TreeItemTextFilter > SearchBoxFilter;

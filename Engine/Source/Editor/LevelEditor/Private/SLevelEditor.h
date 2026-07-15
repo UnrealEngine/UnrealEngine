@@ -165,7 +165,9 @@ public:
 	virtual TSharedPtr<ISceneOutliner> GetMostRecentlyUsedSceneOutliner() override;
 
 	virtual TWeakPtr<UE::WorldHierarchy::IWorldHierarchy> GetWorldHierarchy() override { return WorldHierarchy; }
-	
+
+	virtual UE::Editor::DataStorage::RowHandle GetEditingScopeRow() const override { return LevelEditorScopeRow; }
+
 	TSharedRef<SWidget> GetTitleBarMessageWidget() const { return TtileBarMessageBox.ToSharedRef(); }
 private:
 	
@@ -376,6 +378,10 @@ private:
 
 	/** Context row for the Editor Scope Tree system */
 	UE::Editor::DataStorage::RowHandle LevelEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	/** Parent of LevelEditorScopeRow that carries the level's FEditingVerseScope. Anchors the level's scope 
+	* so new scopes can be inserted below it without needing to reparent child widgets. */
+	UE::Editor::DataStorage::RowHandle LevelEditorRootScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/** If this flag is raised we will force refresh on next selection update. */
 	std::atomic<bool> bNeedsRefresh;

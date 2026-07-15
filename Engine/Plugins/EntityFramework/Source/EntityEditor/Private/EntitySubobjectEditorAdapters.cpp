@@ -28,6 +28,7 @@
 #include "EntityTypedElementInterfaces.h"
 #include "Components/AssetComponentHelpers.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "IVerseAccessSpecifierProvider.h"
 
 #define LOCTEXT_NAMESPACE "EntitySubobjectEditorAdapters"
 
@@ -425,7 +426,8 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 					UE::Editor::DataStorage::FMapKey(Component));
 				BucketComponentRows.Add(ComponentRow);
 
-				if (!UE::SceneGraphEditorUtil::CanEditingScopeReadValueField(*CoreProvider, EditingScopeRow, ComponentRow))
+				const UE::Editor::DataStorage::RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ComponentRow);
+				if (!UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*CoreProvider, ScopeVerseRow, ComponentRow, UE::Editor::DataStorage::EAccessResult::Partial))
 				{
 					bAllAccessible = false;
 					break;
@@ -500,7 +502,10 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 					continue;
 				}
 
-				if (!UE::SceneGraphEditorUtil::CanEditingScopeReadComponentClass(*CoreProvider, Scope::GetCurrentScope(), Pair.Key))
+				// Resolve per row scopes to account for elevated scopes set by tool modes like Edit In Place
+				const RowHandle EscalationRow = Pair.Value.IsEmpty() ? InvalidRowHandle : *Pair.Value.CreateConstIterator();
+				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, Scope::GetCurrentScope(), EscalationRow);
+				if (!UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(*CoreProvider, ScopeVerseRow, Pair.Key))
 				{
 					continue;
 				}

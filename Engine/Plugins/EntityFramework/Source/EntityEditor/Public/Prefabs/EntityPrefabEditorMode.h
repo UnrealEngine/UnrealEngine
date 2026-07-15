@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Tools/UEdMode.h"
+#include "DataStorage/Handles.h"
 #include "UnrealEdMisc.h"
 #include "UObject/ObjectSaveContext.h"
 
@@ -191,7 +192,38 @@ protected:
 private:
 	void UpdateEngineShowFlags();
 
+	/** Pushes a scope row carrying the prefab's escalated verse scope under the level editors root (anchor) scope */
+	void PushPrefabScope();
+	/** Pops the current prefab scope row and reparents the level editor anchor toward the level editor root scope. */
+	void PopPrefabScope();
+
+	/** Tags every entity and component row in the current prefab's subtree with FEditInPlaceTag so per-row consumers can resolve the escalated scope. */
+	void AddEditInPlaceTagsToActivePrefab();
+	/** Removes FEditInPlaceTag from every entity and component row this mode tagged. */
+	void RemoveEditInPlaceTags();
+
+	/** Registers the observers that tag rows added to the active prefab while editing */
+	void RegisterEditInPlaceObservers();
+	void UnregisterEditInPlaceObservers();
+
+	/** True if Entity is the current prefab archetype or a descendant of it. */
+	bool IsEntityInActivePrefab(const verse::entity* Entity) const;
+
 	bool bAllowIsolateRendering = true;
+
+	/** The level editor anchor row reparented beneath the prefab stack while editing. Snapshotted in Enter(). */
+	UE::Editor::DataStorage::RowHandle LevelEditorAnchorRow = UE::Editor::DataStorage::InvalidRowHandle;
+	/** The anchor's original parent (the level editor root holder), restored when the stack empties and in Exit(). */
+	UE::Editor::DataStorage::RowHandle SavedAnchorParentRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	/** One scope row per stepped-into prefab, each carrying that prefab's FEscalatedEditingVerseScope. The last element is the current prefab. */
+	TArray<UE::Editor::DataStorage::RowHandle> PrefabScopeStack;
+	/** Entity/Component rows this mode tagged with FEditInPlaceTag. Tracked so they can be easily untagged on step out / exit. */
+	TArray<UE::Editor::DataStorage::RowHandle> EditInPlaceTaggedRows;
+
+	/** Observers that tag rows added to the active prefab while editing. Registered in Enter(), unregistered in Exit(). */
+	UE::Editor::DataStorage::QueryHandle EntityAddObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle ComponentAddObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 };
 
 #undef UE_API

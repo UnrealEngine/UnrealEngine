@@ -359,6 +359,9 @@ public:
 	
 	UE_API const FTedsOutlinerExpansionStateBridge& GetExpansionStateBridge() const;
 
+	// Returns the owning outliner's editing scope row, or InvalidRowHandle if there is none to push.
+	UE_INTERNAL RowHandle GetEditingScopeRowIfAvailable() const;
+
 protected:
 	
 	void ClearSelection() const;
