@@ -170,8 +170,7 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 						DuplicateNameCheck.Add(VarName);
 					}
 
-					const uLang::CUTF8String MaterialPath = FULangConversionUtils::FStringToULangStr(Slot.MaterialObjectPath);
-					const uLang::CUTF8String ValueStr = uLang::CUTF8String("MakeAsset(%s, \"%s\")", *Conversion.FullPath, *MaterialPath);
+					const uLang::CUTF8String ValueStr = GetVerseAssetDeclaration(Input, Slot.MaterialObjectPath, Conversion.FullPath, /*bRequiresInstantiation*/ true);
 
 					verse::IPropertyReflection::FVerseProperty& VerseProperty = Output.ParametersFound.AddDefaulted_GetRef();
 					VerseProperty.Type        = Conversion.FullPath;
