@@ -391,7 +391,10 @@ namespace %s { namespace %s
 	CppWriter << InterfaceBlock << FVniBlockWriter::EndLine;
 
 	CppWriter.WriteFormattedLine("V_DECLARE_CLASS(, %s);", CppName);
-	CppWriter.WriteFormattedLine("V_DECLARE_AUTOBINDING_REGISTRAR(%s, %s);", CppName, *APIMacro) << FVniBlockWriter::EndLine;
+	// The module_impl lives in an anonymous namespace (internal linkage) and is both declared and
+	// implemented in this same TU, so it must NOT carry the module *_API macro: applying dllexport to
+	// an internal-linkage symbol is ill-formed ("must have external linkage when declared 'dllexport'").
+	CppWriter.WriteFormattedLine("V_DECLARE_AUTOBINDING_REGISTRAR(%s, );", CppName) << FVniBlockWriter::EndLine;
 	CppWriter << InteropBlock << FVniBlockWriter::EndLine;
 	CppWriter.WriteLine         ("namespace {");
 	CppWriter.WriteFormattedLine("class %s : public %s", CppName, SuperClassName);

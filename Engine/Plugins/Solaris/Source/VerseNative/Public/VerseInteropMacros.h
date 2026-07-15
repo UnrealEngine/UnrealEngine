@@ -102,14 +102,9 @@
 	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
 	struct ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr> \
 	{ \
-		static bool bRegistered; \
-		static FVniTypeRegistration* Registration; \
-	}; \
-	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
-	FVniTypeRegistration* ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr>::Registration; \
-	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
-	bool ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr>::bRegistered \
-		= _V_AUTO_REGISTER_NAMESPACE_NAME::CppName::GetRegistrationSingleton(BindPtr, Registration);
+		static APIMacro bool bRegistered; \
+		static APIMacro FVniTypeRegistration* Registration; \
+	};
 
 #define V_IMPLEMENT_AUTOBINDING_REGISTRAR(CppModuleName, CppName, VTypeNameString, UTypeNameString) \
 	extern const FVniPackageDesc V_CPP_MODULE_PACKAGEDESC_NAME(VNI, CppModuleName); \
@@ -131,7 +126,12 @@
 			OutRegistration = &Registration; \
 			return true; \
 		} \
-	}
+	} \
+	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
+	FVniTypeRegistration* ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr>::Registration; \
+	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
+	bool ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr>::bRegistered \
+		= _V_AUTO_REGISTER_NAMESPACE_NAME::CppName::GetRegistrationSingleton(BindPtr, Registration);
 
 #define V_DEFINE_AUTOBINDING_REGISTRAR() \
 	using Registrar = ::_Verse_Private___::TBindingAutoRegistrar<ThisClass, &ThisClass::_V_STRUCT_BINDING_FUNC_NAME>; \
@@ -694,7 +694,7 @@ namespace _Verse_Private___
 	namespace _V_AUTO_REGISTER_NAMESPACE_NAME::CppName \
 	{ \
 		APIMacro bool _V_ENUM_BINDING_FUNC_NAME(UField*, const TSharedRef<ISolarisRuntime>&); \
-		using Registrar = _Verse_Private___::TBindingAutoRegistrar<::CppName, &_V_ENUM_BINDING_FUNC_NAME>; \
+		using Registrar = ::_Verse_Private___::TBindingAutoRegistrar<::CppName, &_V_ENUM_BINDING_FUNC_NAME>; \
 	} \
 	template<> inline UEnum* StaticEnum<::CppName>() \
 	{ \
