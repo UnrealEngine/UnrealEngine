@@ -130,9 +130,9 @@ FMeshSculptLayerPropertiesDetails::FMeshSculptLayerPropertiesDetails()
 
 FMeshSculptLayerPropertiesDetails::~FMeshSculptLayerPropertiesDetails()
 {
-	if (SculptProperties.IsValid())
+	if (UMeshSculptLayerProperties* PinnedProperties = SculptProperties.Get(/*bEvenIfPendingKill*/ true))
 	{
-		SculptProperties->OnMeshLayersPanelRequestRebuild.Remove(SculptUpdatesHandle);
+		PinnedProperties->OnMeshLayersPanelRequestRebuild.Remove(SculptUpdatesHandle);
 	}
 }
 
@@ -300,9 +300,9 @@ TSharedRef<IDetailCustomization> FVertexBrushSculptPropertiesDetails::MakeInstan
 
 FVertexBrushSculptPropertiesDetails::~FVertexBrushSculptPropertiesDetails()
 {
-	if (TargetTool.IsValid())
+	if (UMeshVertexSculptTool* PinnedTool = TargetTool.Get(/*bEvenIfPendingKill*/ true))
 	{
-		TargetTool.Get()->OnDetailsPanelRequestRebuild.Remove(FalloffTypeUpdateHandle);
+		PinnedTool->OnDetailsPanelRequestRebuild.Remove(FalloffTypeUpdateHandle);
 	}
 }
 
@@ -404,11 +404,15 @@ void FVertexBrushSculptPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder&
 		.FlyoutHeaderText(LOCTEXT("FalloffsHeader", "Falloff Types"))
 		.InitialSelectionIndex(CurrentFalloffTypeIndex);
 
-	FalloffTypeUpdateHandle = TargetTool.Get()->OnDetailsPanelRequestRebuild.AddLambda([this]() {
-			UVertexBrushSculptProperties* BrushProperties = CastChecked<UVertexBrushSculptProperties>(ObjectsBeingCustomized[0]);
-			const TArray<UMeshSculptToolBase::FFalloffTypeInfo>& FalloffTypeInfos = TargetTool->GetRegisteredPrimaryFalloffTypes();
-			int32 CurrentFalloffType = (int32)BrushProperties->PrimaryFalloffType;
-			FalloffTypeCombo->SetSelectionIndex(CurrentFalloffType);
+	TWeakObjectPtr<UVertexBrushSculptProperties> WeakBrushProperties = BrushProperties;
+	TWeakPtr<SComboPanel> WeakFalloffTypeCombo = FalloffTypeCombo;
+	FalloffTypeUpdateHandle = TargetTool.Get()->OnDetailsPanelRequestRebuild.AddLambda([WeakBrushProperties, WeakFalloffTypeCombo]() {
+		UVertexBrushSculptProperties* PinnedBrushProperties = WeakBrushProperties.Get();
+		TSharedPtr<SComboPanel> PinnedFalloffTypeCombo = WeakFalloffTypeCombo.Pin();
+		if (PinnedBrushProperties && PinnedFalloffTypeCombo)
+		{
+			PinnedFalloffTypeCombo->SetSelectionIndex((int32)PinnedBrushProperties->PrimaryFalloffType);
+		}
 	});
 
 	//DetailBuilder.HideProperty(FalloffTypeHandle);
@@ -653,9 +657,9 @@ TSharedRef<IDetailCustomization> FVertexBrushAlphaPropertiesDetails::MakeInstanc
 
 FVertexBrushAlphaPropertiesDetails::~FVertexBrushAlphaPropertiesDetails()
 {
-	if (TargetTool.IsValid())
+	if (UMeshVertexSculptTool* PinnedTool = TargetTool.Get(/*bEvenIfPendingKill*/ true))
 	{
-		TargetTool.Get()->OnDetailsPanelRequestRebuild.Remove(AlphaTextureUpdateHandle);
+		PinnedTool->OnDetailsPanelRequestRebuild.Remove(AlphaTextureUpdateHandle);
 	}
 }
 
@@ -727,8 +731,12 @@ void FVertexBrushAlphaPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& 
 		.RecentAssetsProvider(RecentAlphasProvider)
 		.CollectionSets(BrushAlphasLists);
 
-	AlphaTextureUpdateHandle = TargetTool.Get()->OnDetailsPanelRequestRebuild.AddLambda([this]() {
-		AlphaAssetPicker->RefreshThumbnailFromProperty();
+	TWeakPtr<SToolInputAssetComboPanel> WeakAlphaAssetPicker = AlphaAssetPicker;
+	AlphaTextureUpdateHandle = TargetTool.Get()->OnDetailsPanelRequestRebuild.AddLambda([WeakAlphaAssetPicker]() {
+		if (TSharedPtr<SToolInputAssetComboPanel> PinnedAlphaAssetPicker = WeakAlphaAssetPicker.Pin())
+		{
+			PinnedAlphaAssetPicker->RefreshThumbnailFromProperty();
+		}
 	});
 
 	DetailBuilder.EditDefaultProperty(AlphaHandle)->CustomWidget()

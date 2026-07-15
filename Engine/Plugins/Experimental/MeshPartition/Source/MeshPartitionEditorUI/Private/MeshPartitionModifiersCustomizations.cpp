@@ -61,9 +61,9 @@ TSharedRef<IDetailCustomization> FMegaMeshProjectSculptLayersModifierDetails::Ma
 
 FMegaMeshProjectSculptLayersModifierDetails::~FMegaMeshProjectSculptLayersModifierDetails()
 {
-	if (Modifier.IsValid())
+	if (MeshPartition::UProjectMeshLayersModifier* PinnedModifier = Modifier.Get(/*bEvenIfPendingKill*/ true))
 	{
-		Modifier.Get()->OnMeshLayersPanelRequestRebuild.Remove(ModifierUpdatesHandle);
+		PinnedModifier->OnMeshLayersPanelRequestRebuild.Remove(ModifierUpdatesHandle);
 	}
 }
 
