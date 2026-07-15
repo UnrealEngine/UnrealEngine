@@ -6,9 +6,12 @@
 #include "CrashDescription.h"
 #include "Stats/Stats.h"
 
+// Matches the engine's default 30s connection/activity timeouts.
+static constexpr float RequestTimeoutSeconds = 30.0f;
+
 FCrashReportCoreUnattended::FCrashReportCoreUnattended(FPlatformErrorReport& InErrorReport, bool InExitWhenComplete)
-	: ReceiverUploader(FCrashReportCoreConfig::Get().GetReceiverAddress())
-	, DataRouterUploader(FCrashReportCoreConfig::Get().GetDataRouterURL(), FCrashReportCoreConfig::Get().GetDataRouterUnixSocket())
+	: ReceiverUploader(FCrashReportCoreConfig::Get().GetReceiverAddress(), RequestTimeoutSeconds)
+	, DataRouterUploader(FCrashReportCoreConfig::Get().GetDataRouterURL(), FCrashReportCoreConfig::Get().GetDataRouterUnixSocket(), RequestTimeoutSeconds)
 	, ErrorReport(InErrorReport)
     , bUploadComplete(false)
 	, bExitWhenComplete(InExitWhenComplete)

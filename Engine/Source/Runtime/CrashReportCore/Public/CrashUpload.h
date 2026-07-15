@@ -140,6 +140,9 @@ protected:
 
 	int32 PendingReportDirectoryIndex;
 
+	/** Per-request HTTP timeout in seconds applied to every request this uploader issues. 0 (the default) means no timeout, leaving it to the caller. */
+	float RequestTimeoutSeconds = 0.0f;
+
 protected:
 	static bool bInitialized;
 
@@ -161,7 +164,7 @@ public:
 	 * Constructor: pings server 
 	 * @param ServerAddress Host IP of the crash report server
 	 */
-	explicit FCrashUploadToReceiver(const FString& InReceiverAddress);
+	explicit FCrashUploadToReceiver(const FString& InReceiverAddress, float InRequestTimeoutSeconds = 0.0f);
 
 	/**
 	 * Destructor for logging
@@ -259,7 +262,7 @@ public:
 	 * Constructor: pings server
 	 * @param ServerAddress Host IP of the crash report server
 	 */
-	explicit FCrashUploadToDataRouter(const FString& InDataRouterUrl, const FString& InOptionalDataRouterUnixSocket);
+	explicit FCrashUploadToDataRouter(const FString& InDataRouterUrl, const FString& InOptionalDataRouterUnixSocket, float InRequestTimeoutSeconds = 0.0f);
 
 	/**
 	 * Destructor for logging

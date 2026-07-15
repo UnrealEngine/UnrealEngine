@@ -371,9 +371,11 @@ void FCrashUploadBase::CleanCrashReportDirectory(const FString& CrashReportDirec
 
 // FCrashUploadToReceiver //////////////////////////////////////////////////////
 
-FCrashUploadToReceiver::FCrashUploadToReceiver(const FString& InReceiverAddress)
+FCrashUploadToReceiver::FCrashUploadToReceiver(const FString& InReceiverAddress, float InRequestTimeoutSeconds)
 	: UrlPrefix(InReceiverAddress.IsEmpty() ? TEXT("") : InReceiverAddress / TEXT("CrashReporter"))
 {
+	RequestTimeoutSeconds = InRequestTimeoutSeconds;
+
 	if (!UrlPrefix.IsEmpty())
 	{
 		// Sending to receiver
@@ -670,6 +672,7 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FCrashUploadToReceiver::CreateHttp
 {
 	auto Request = FHttpModule::Get().CreateRequest();
 	Request->OnProcessRequestComplete().BindRaw(this, &FCrashUploadToReceiver::OnProcessRequestComplete);
+	Request->SetTimeout(RequestTimeoutSeconds); // 0 == no timeout
 	return Request;
 }
 
@@ -721,11 +724,13 @@ bool FCrashUploadToReceiver::ParseServerResponse(FHttpResponsePtr Response, bool
 
 // FCrashUploadToDataRouter //////////////////////////////////////////////////////
 
-FCrashUploadToDataRouter::FCrashUploadToDataRouter(const FString& InDataRouterUrl, const FString& InOptionalDataRouterUnixSocket)
+FCrashUploadToDataRouter::FCrashUploadToDataRouter(const FString& InDataRouterUrl, const FString& InOptionalDataRouterUnixSocket, float InRequestTimeoutSeconds)
 	: DataRouterUrl(InDataRouterUrl)
 	, DataRouterUnixSocket(InOptionalDataRouterUnixSocket)
 	, Timer(Duration)
 {
+	RequestTimeoutSeconds = InRequestTimeoutSeconds;
+
 	if (!DataRouterUrl.IsEmpty())
 	{
 		SetCurrentState(EUploadState::Ready);
@@ -836,6 +841,7 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FCrashUploadToDataRouter::CreateHt
 {
 	auto Request = FHttpModule::Get().CreateRequest();
 	Request->OnProcessRequestComplete().BindRaw(this, &FCrashUploadToDataRouter::OnProcessRequestComplete);
+	Request->SetTimeout(RequestTimeoutSeconds); // 0 == no timeout
 	return Request;
 }
 
