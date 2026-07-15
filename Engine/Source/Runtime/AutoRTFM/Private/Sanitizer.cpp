@@ -14,8 +14,8 @@
 #include "StackRange.h"
 #include "Utils.h"
 
-#include <stdlib.h>
 #include <mutex>
+#include <stdlib.h>
 
 namespace AutoRTFM::Sanitizer
 {
