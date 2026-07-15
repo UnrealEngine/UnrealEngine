@@ -87,6 +87,7 @@ private:
 	void OnAdvancedRenamerOpen(TArray<TWeakObjectPtr<AActor>>& Actors);
 
 	FDelegateHandle EditorInitializedHandle;
+	FDelegateHandle EntityProxyActorsToggledHandle;
 	FDelegateHandle LevelEditorCreatedHandle;
 	FDelegateHandle PlacementCategoryRefreshHandle;
 	FDelegateHandle EntityListUpdatedHandle;

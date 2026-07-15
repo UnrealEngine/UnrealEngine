@@ -82,6 +82,7 @@
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "SceneGraphEditorUtil.h"
 #include "SubobjectDataSubsystem.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -124,6 +125,40 @@ namespace EntityEditorModuleLocals
 	const FName EntitiesPlacementModeCategoryID("Entities");
 
 	const FName LevelEditorModuleName(TEXT("LevelEditor"));
+
+	void WarnIfOutlinerHidesSceneGraphEntities()
+	{
+		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+		{
+			return;
+		}
+
+		const IConsoleVariable* OutlinerPurposeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.SetOutlinerPurpose"));
+		if (!OutlinerPurposeCVar || OutlinerPurposeCVar->GetString() != TEXT("ActorOutliner") || IsRunningCommandlet())
+		{
+			return;
+		}
+
+		const FText Message = LOCTEXT("EntityProxyOutlinerMismatch",
+			"SceneGraph.EntityProxyActors.Enabled is false while TEDS.UI.SetOutlinerPurpose is 'ActorOutliner'. "
+			"Scene Graph entities will not appear in the Outliner. Set TEDS.UI.SetOutlinerPurpose to a TEDS "
+			"purpose (e.g. TedsSGOutliner) to see them.");
+
+		UE_LOG(LogSceneGraph, Error, TEXT("%s"), *Message.ToString());
+
+		if (GIsEditor)
+		{
+			FNotificationInfo Info(Message);
+			Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Error"));
+			Info.bFireAndForget = true;
+			Info.FadeOutDuration = 4.0f;
+			Info.ExpireDuration = 8.0f;
+			if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+			{
+				Notification->SetCompletionState(SNotificationItem::CS_Fail);
+			}
+		}
+	}
 
 	// TODO: Not entirely sure whether this is needed. This override color code exists for the old basic shape
 	// items (see PlacementModeModule.cpp), which is why it is here for now.
@@ -466,6 +501,10 @@ void FEntityEditorModule::StartupModule()
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FEntityEditorModule::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FEntityEditorModule::OnEnginePreExit);
 
+	// Re-run the Outliner-purpose check whenever proxy actors are toggled off at runtime
+	EntityProxyActorsToggledHandle =
+		UE::SceneGraph::OnEntityProxyActorsToggled().AddStatic(&EntityEditorModuleLocals::WarnIfOutlinerHidesSceneGraphEntities);
+
 	EntityContextMenu = MakeUnique<FEntityContextMenu>();
 	EntityContextMenu->RegisterContextMenu();
 
@@ -649,6 +688,9 @@ void FEntityEditorModule::StartupModule()
 
 		// Register default entity component visualizers
 		UE::SceneGraphEditorUtil::RegisterDefaultEntityBridgeVisualizers();
+
+		// Once the editor is up, warn if the current Outliner purpose would hide Scene Graph entities.
+		EntityEditorModuleLocals::WarnIfOutlinerHidesSceneGraphEntities();
 	});
 
 	// Cache the names of our suppressed development status names as Verse types can fail to fetch their Static class during Module Shutdown
@@ -1058,6 +1100,7 @@ void FEntityEditorModule::ShutdownModule()
 
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	UE::SceneGraph::OnEntityProxyActorsToggled().Remove(EntityProxyActorsToggledHandle);
 
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 	{
