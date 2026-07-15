@@ -53,10 +53,6 @@ APPLICATIONCORE_API
 	bool bIsInitialized;
 
 //@private
-	// keeps track of the number of active touches
-	// used to bring up the three finger touch debug console after 3 active touches are registered
-	int NumActiveTouches;
-
 	// track the touches by pointer (which will stay the same for a given finger down) - note we don't deref the pointers in this array
 	UITouch* AllTouches[10];
 	float PreviousForces[10];

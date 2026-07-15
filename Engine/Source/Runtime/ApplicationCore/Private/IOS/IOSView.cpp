@@ -273,6 +273,24 @@ namespace
 	}
 #endif
 
+#if !PLATFORM_TVOS && !UE_BUILD_SHIPPING
+	// Summon the debug console via a dedicated multi-finger tap recognizer: the old raw-touch count desyncs
+	// once the game gesture recognizers are attached. Installed independently so it works in any config.
+	UITapGestureRecognizer* ConsoleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(HandleConsoleGesture:)];
+	ConsoleTap.numberOfTapsRequired = 1;
+#if WITH_IOS_SIMULATOR
+	ConsoleTap.numberOfTouchesRequired = 2; // Simulator can only simulate two touches (Option-click), so tap with two there
+#else
+	ConsoleTap.numberOfTouchesRequired = 4;
+#endif
+	ConsoleTap.cancelsTouchesInView = NO;
+	ConsoleTap.delaysTouchesBegan = NO;
+	ConsoleTap.delaysTouchesEnded = NO;
+	ConsoleTap.delegate = self;
+	[self addGestureRecognizer:ConsoleTap];
+	[ConsoleTap release];
+#endif
+
 	return self;
 }
 
@@ -524,8 +542,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	{
 		PreviousForces[TouchIndex] = -1.0;
 		HasMoved[TouchIndex] = 0;
-		
-		NumActiveTouches++;
 	}
 	
 	float PreviousForce = PreviousForces[TouchIndex];
@@ -570,42 +586,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	if (Type == TouchEnded)
 	{
 		AllTouches[TouchIndex] = nil;
-		NumActiveTouches--;
 	}
-
-#if !UE_BUILD_SHIPPING
-#if WITH_IOS_SIMULATOR
-	// use 2 on the simulator so that Option-Click will bring up console (option-click is for doing pinch gestures, which we don't care about, atm)
-	if( NumActiveTouches >= 2 )
-#else
-		// If there are 3 active touches, bring up the console
-		if( NumActiveTouches >= 4 )
-#endif
-		{
-			bool bShowConsole = true;
-			GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bShowConsoleOnFourFingerTap"), bShowConsole, GInputIni);
-			
-			if (bShowConsole)
-			{
-				// disable the integrated keyboard when launching the console
-				/*			if (bIsUsingIntegratedKeyboard)
-				 {
-				 // press the console key twice to get the big one up
-				 // @todo keyboard: Find a direct way to bering this up (it can get into a bad state where two presses won't do it correctly)
-				 // and also the ` key could be changed via .ini
-				 FIOSInputInterface::QueueKeyInput('`', '`');
-				 FIOSInputInterface::QueueKeyInput('`', '`');
-				 
-				 [self ActivateKeyboard:true];
-				 }
-				 else*/
-				{
-					// Route the command to the main iOS thread (all UI must go to the main thread)
-					[[IOSAppDelegate GetDelegate] performSelectorOnMainThread:@selector(ShowConsole) withObject:nil waitUntilDone:NO];
-				}
-			}
-		}
-#endif
 }
 
 /**
@@ -1375,6 +1356,25 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	Gestures.Add(G);
 	FIOSInputInterface::QueueGestureInput(Gestures);
 }
+
+#if !UE_BUILD_SHIPPING
+// Multi-finger tap handler that summons the debug console (see initInternal for why this is a recognizer).
+- (void)HandleConsoleGesture:(UITapGestureRecognizer*)Recognizer
+{
+	if (Recognizer.state != UIGestureRecognizerStateRecognized)
+	{
+		return;
+	}
+
+	bool bShowConsole = true;
+	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bShowConsoleOnFourFingerTap"), bShowConsole, GInputIni);
+	if (bShowConsole)
+	{
+		// All UI must be driven from the main thread.
+		[[IOSAppDelegate GetDelegate] performSelectorOnMainThread:@selector(ShowConsole) withObject:nil waitUntilDone:NO];
+	}
+}
+#endif
 #endif // !PLATFORM_TVOS
 
 @end
