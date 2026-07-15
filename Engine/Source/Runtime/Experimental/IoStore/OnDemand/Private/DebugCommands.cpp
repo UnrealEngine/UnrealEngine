@@ -68,6 +68,14 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 			TEXT(""),
 			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::RecordReplayStop),
 			ECVF_Default));
+
+	DynamicConsoleCommands.Emplace(
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("iax.DumpMountedContainersToLog"),
+			TEXT("Writes a list of all currently mounted OnDemand containers to the log"),
+			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::DumpMountedContainersToLog),
+			ECVF_Default));
+
 #endif // !NO_CVARS
 }
 
@@ -202,7 +210,7 @@ void FOnDemandDebugCommands::RecordReplayStop()
 		TValueOrError<FOnDemandContentInstallReplay, void> Result = Recorder->StopRecording();
 		if (Result.HasError())
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Internal Error occured while recording replay!");
+			UE_LOGF(LogIoStoreOnDemand, Error, "Internal Error occurred while recording replay!");
 			return;
 		}
 
@@ -213,6 +221,11 @@ void FOnDemandDebugCommands::RecordReplayStop()
 		int a= 0;
 		++a;
 	}
+}
+
+void FOnDemandDebugCommands::DumpMountedContainersToLog()
+{
+	OnDemandIoStore->DumpMountedContainersToLog();
 }
 
 } // namespace UE::IoStore

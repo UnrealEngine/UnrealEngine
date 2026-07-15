@@ -33,6 +33,8 @@ private:
 
 	void RecordReplayStop();
 
+	void DumpMountedContainersToLog();
+
 	FOnDemandIoStore* OnDemandIoStore = nullptr;
 
 	TArray<IConsoleCommand*> DynamicConsoleCommands;
