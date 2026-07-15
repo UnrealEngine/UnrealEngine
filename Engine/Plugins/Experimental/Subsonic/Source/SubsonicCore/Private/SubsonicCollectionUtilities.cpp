@@ -39,6 +39,38 @@ namespace UE::Subsonic::Core::CollectionUtilities
 	}
 
 #if WITH_EDITOR
+	FSubsonicEvent DuplicateEventForReuse(const FSubsonicEvent& SourceEvent)
+	{
+		FSubsonicEvent Instance = DuplicateEvent(SourceEvent);
+
+		// Keep bindings to the event's own parameters; clear bindings to collection (or inherited
+		// collection) parameters, which have no referent once the event moves to another collection.
+		const FSubsonicParameterStore& EventParameters = Instance.GetParameters();
+
+		for (FSubsonicEventActionDefinition& ActionDefinition : Instance.GetMutableActionCollection())
+		{
+			FSubsonicEventActionBase* ActionBase = ActionDefinition.GetMutableActionBase();
+			if (ActionBase == nullptr)
+			{
+				continue;
+			}
+
+			// Snapshot the keys: clearing a binding mutates the map.
+			TArray<FName> BoundParameterNames;
+			ActionBase->GetBindings().GetKeys(BoundParameterNames);
+
+			for (const FName BoundParameterName : BoundParameterNames)
+			{
+				if (EventParameters.FindPropertyDescByName(BoundParameterName) == nullptr)
+				{
+					ActionBase->RemoveAllPropertyBindingsToParameter(BoundParameterName);
+				}
+			}
+		}
+
+		return Instance;
+	}
+
 	bool AreParameterStoresSignatureCompatible(const FSubsonicParameterStore& A, const FSubsonicParameterStore& B)
 	{
 		auto NumParameters = [](const FSubsonicParameterStore& Store) -> int32

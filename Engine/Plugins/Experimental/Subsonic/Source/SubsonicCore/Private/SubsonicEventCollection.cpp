@@ -338,6 +338,11 @@ namespace UE::Subsonic::Core
 	}
 
 #if WITH_EDITOR
+	const FText& FSubsonicEvent::GetDescription() const
+	{
+		return Description;
+	}
+
 	TArray<FSubsonicEventActionDefinition>& FSubsonicEvent::GetMutableActionCollection()
 	{
 		return ActionCollection;
@@ -346,6 +351,11 @@ namespace UE::Subsonic::Core
 	void FSubsonicEvent::SetAccess(ESubsonicMemberAccess InAccess)
 	{
 		Access = InAccess;
+	}
+
+	void FSubsonicEvent::SetDescription(const FText& InDescription)
+	{
+		Description = InDescription;
 	}
 #endif // WITH_EDITOR
 
@@ -769,7 +779,12 @@ namespace UE::Subsonic::Core
 
 	FName FSubsonicEventCollectionDefinition::GetParametersPropertyName()
 	{
+#if WITH_EDITORONLY_DATA
 		return GET_MEMBER_NAME_CHECKED(FSubsonicEventCollectionDefinition, Parameters);
+#else
+		return { };
+#endif // !WITH_EDITORONLY_DATA
+
 	}
 
 	TMap<FName, FSubsonicEvent>& FSubsonicEventCollectionDefinition::GetMutableEvents()

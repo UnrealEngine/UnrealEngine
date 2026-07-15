@@ -36,6 +36,9 @@ namespace UE::Subsonic
 
 		UE_API void SetDefinition(Core::FSubsonicEventCollectionDefinition&& Definition);
 
+		// Adds the Subsonic.CollectionGraph tag listing this collection's local events and inheritance parents.
+		UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+
 		// Cycle-tolerant check (does NOT use the asserting effective-ancestor walk): returns true if
 		// adding AddingParent as a reference of Child would create an inheritance cycle. Used by the
 		// editor reference guard, which runs while a cyclic edge may momentarily exist.

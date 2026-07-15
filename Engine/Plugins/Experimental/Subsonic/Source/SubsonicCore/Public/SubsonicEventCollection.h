@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "Internationalization/Text.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
@@ -306,8 +307,10 @@ namespace UE::Subsonic::Core
 		UE_API ESubsonicMemberAccess GetAccess() const;
 
 #if WITH_EDITOR
+		UE_API const FText& GetDescription() const;
 		UE_INTERNAL UE_API TArray<FSubsonicEventActionDefinition>& GetMutableActionCollection();
 		UE_INTERNAL UE_API void SetAccess(ESubsonicMemberAccess InAccess);
+		UE_INTERNAL UE_API void SetDescription(const FText& InDescription);
 #endif // WITH_EDITOR
 
 	private:
@@ -332,6 +335,12 @@ namespace UE::Subsonic::Core
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions", meta = (AllowPrivateAccess))
 		TArray<FSubsonicEventActionDefinition> ActionCollection;
+
+#if WITH_EDITORONLY_DATA
+		// Author-facing documentation for this event.
+		UPROPERTY(EditAnywhere, Category = "Event", meta = (AllowPrivateAccess, MultiLine = true))
+		FText Description;
+#endif // WITH_EDITORONLY_DATA
 	};
 
 	// Core implementation of collection split out to support non-UObject

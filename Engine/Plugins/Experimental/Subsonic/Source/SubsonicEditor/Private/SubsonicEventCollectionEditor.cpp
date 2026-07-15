@@ -14,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SSubsonicEventCard.h"
+#include "SSubsonicEventPickerMenu.h"
 #include "ScopedTransaction.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
@@ -409,19 +410,43 @@ namespace UE::Subsonic::Editor
 					.OnTextCommitted_Lambda([this, HandleRef = HandleVariant.ToSharedRef(), EventNameProperty](const FText& NewText, ETextCommit::Type)
 					{
 						const FName NewName(*NewText.ToString());
+						const FName OldName = HandleRef->GetEvent().EventName;
 						// Reject an empty name (reverts to the current name): an unnamed event is invalid
 						// and validation flags it. A non-empty duplicate is rejected by SetValue below.
-						if (!NewName.IsNone() && NewName != HandleRef->GetEvent().EventName)
+						if (!NewName.IsNone() && NewName != OldName)
 						{
-							// Write through the map key handle to rename the key (transacts and rejects a
-							// duplicate name); only sync the in-memory handle and rebuild on success.
-							if (EventNameProperty->SetValue(NewName) == FPropertyAccess::Success)
+							USubsonicEventCollection* RenameCollection = GetEventCollection();
+							if (!RenameCollection)
 							{
-								FEventHandle NewEvent = HandleRef->GetEvent();
-								NewEvent.EventName = NewName;
-								HandleRef->Set(MoveTemp(NewEvent));
-								RebuildEventTree(true /* bRebuildListView */);
+								return;
 							}
+
+							// Re-key the Events map inside a single transaction so a single undo restores the name.
+							FScopedTransaction Transaction(LOCTEXT("RenameEventDesc", "Rename Subsonic event"));
+							RenameCollection->Modify();
+
+							// Re-key the Events map through the map key handle (rejects a duplicate name).
+							// NotTransactable keeps the re-key inside the transaction opened above instead of
+							// opening and closing its own.
+							if (EventNameProperty->SetValue(NewName, EPropertyValueSetFlags::NotTransactable) != FPropertyAccess::Success)
+							{
+								Transaction.Cancel();
+								return;
+							}
+
+							FEventHandle NewEvent = HandleRef->GetEvent();
+							NewEvent.EventName = NewName;
+							HandleRef->Set(MoveTemp(NewEvent));
+
+							// The rename re-keyed the Events map: refresh the picker registry and migrate any
+							// per-user favorite so a favorite follows the renamed event instead of orphaning.
+							SyncCollectionToRegistry();
+							if (USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr)
+							{
+								EditorSubsystem->RenameFavorite(FSoftObjectPath(RenameCollection), OldName, NewName);
+							}
+
+							RebuildEventTree(true /* bRebuildListView */);
 						}
 					});
 
@@ -901,6 +926,15 @@ namespace UE::Subsonic::Editor
 							// Drop any local auto-audition entry; the event reverts to inherited.
 							Definition.SetAutoAudition(EventName, false);
 						});
+
+						// The local override is gone, so its per-user favorite (keyed to this collection) no
+						// longer resolves; drop it to match the delete path and avoid an orphan.
+						USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+						USubsonicEventCollection* OwningCollection = GetEventCollection();
+						if (EditorSubsystem && OwningCollection)
+						{
+							EditorSubsystem->RemoveFavorite(FSoftObjectPath(OwningCollection), HandleRef->GetEvent().EventName);
+						}
 					}
 					else
 					{
@@ -918,6 +952,7 @@ namespace UE::Subsonic::Editor
 						});
 					}
 					RebuildEventTree(true /* bRebuildListView */);
+					SyncCollectionToRegistry();
 					return FReply::Handled();
 				})
 				.ToolTipText(ToggleToolTip)
@@ -939,6 +974,8 @@ namespace UE::Subsonic::Editor
 				{
 					const FString HandleDesc = HandleRef->IsAction() ? HandleRef->GetAction().ToString() : HandleRef->GetEvent().ToString();
 					FText TransactionDesc = FText::Format(LOCTEXT("RemoveHandleDescription", "Remove {0} from Subsonic Event Collection"), FText::FromString(HandleDesc));
+					const bool bIsEventRow = HandleRef->IsEvent();
+					const FName RemovedEventName = HandleRef->GetEvent().EventName;
 					TransactEventCollection(TransactionDesc, [&](FSubsonicEventCollectionDefinition& Definition)
 					{
 						const FEventHandle& EventHandle = HandleRef->GetEvent();
@@ -950,6 +987,17 @@ namespace UE::Subsonic::Editor
 							RebuildEventTree(true /* bRebuildListView */);
 						}
 					});
+					SyncCollectionToRegistry();
+					// A deleted local event drops its per-user favorite so no favorite points at a missing event.
+					if (bIsEventRow)
+					{
+						USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+						USubsonicEventCollection* OwningCollection = GetEventCollection();
+						if (EditorSubsystem && OwningCollection)
+						{
+							EditorSubsystem->RemoveFavorite(FSoftObjectPath(OwningCollection), RemovedEventName);
+						}
+					}
 					return FReply::Handled();
 				})
 				.ToolTipText(HandleRef->IsEvent()
@@ -991,11 +1039,59 @@ namespace UE::Subsonic::Editor
 				];
 		}
 
+		// Favorite toggle: event rows only. A per-user favorite (machine-local, never checked in) that pins
+		// the event to the top of the Add Event picker. The star reads filled when favorited and outline
+		// otherwise, and is hidden on an unfavorited row until hovered (an event card header passes an
+		// always-true hover predicate, so it shows there). Enabled on inherited rows too: a favorite is a
+		// per-user view preference, not an edit, and keys against the authoring collection.
+		TSharedRef<SWidget> FavoriteButton = SNullWidget::NullWidget;
+		if (HandleVariant->IsEvent())
+		{
+			FavoriteButton = SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this, HandleRef]()
+				{
+					ToggleEventFavorite(HandleRef->GetEvent().EventName);
+					return FReply::Handled();
+				})
+				.ToolTipText_Lambda([this, HandleRef]()
+				{
+					return IsEventFavorited(HandleRef->GetEvent().EventName)
+						? LOCTEXT("RemoveFavoriteToolTip", "Remove this event from your favorites")
+						: LOCTEXT("AddFavoriteToolTip", "Favorite this event so it pins to the top of the 'Copy Existing Event' menu");
+				})
+				.ForegroundColor(FSlateColor::UseForeground())
+				.ContentPadding(0)
+				.IsFocusable(false)
+				.Visibility_Lambda([this, HandleRef, IsHovered]()
+				{
+					if (IsHovered())
+					{
+						return EVisibility::Visible;
+					}
+					return IsEventFavorited(HandleRef->GetEvent().EventName) ? EVisibility::Visible : EVisibility::Hidden;
+				})
+				[
+					SNew(SImage)
+					.Image_Lambda([this, HandleRef]() -> const FSlateBrush*
+					{
+						return FAppStyle::Get().GetBrush(IsEventFavorited(HandleRef->GetEvent().EventName) ? "Icons.Star" : "Icons.Star.Outline");
+					})
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				];
+		}
+
 		RowBox->AddSlot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				FavoriteButton
+			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -1123,16 +1219,102 @@ namespace UE::Subsonic::Editor
 		.VAlign(VAlign_Center)
 		[
 			BuildRowContent(EventHandleRef, bIsInherited, bIsOverridden, [](){ return true; })
+// 		]
+// 		+ SHorizontalBox::Slot()
+// 		.AutoWidth()
+// 		.VAlign(VAlign_Center)
+// 		.Padding(2.0f, 0.0f, 2.0f, 0.0f)
+// 		[
+// 			SNew(SComboButton)
+// 			.HasDownArrow(false)
+// 			.ContentPadding(0.0f)
+// 			.IsEnabled(!bIsInherited)
+// 			.ToolTipText(LOCTEXT("EventOverflowMenu_Tooltip", "More options for this event"))
+// 			.OnGetMenuContent_Lambda([this, EventName]()
+// 			{
+// 				return BuildEventOverflowMenu(EventName);
+// 			})
+// 			.ButtonContent()
+// 			[
+// 				SNew(SImage)
+// 				.Image(FAppStyle::Get().GetBrush("Icons.EllipsisVerticalNarrow"))
+// 				.ColorAndOpacity(FSlateColor::UseForeground())
+// 			]
 		];
+	}
+
+	TSharedRef<SWidget> FEventCollectionEditor::BuildEventOverflowMenu(FName EventName)
+	{
+		const bool bIsFavorited = IsEventFavorited(EventName);
+
+		FMenuBuilder MenuBuilder(true /* bShouldCloseWindowAfterMenuSelection */, nullptr);
+		MenuBuilder.AddMenuEntry(
+			bIsFavorited ? LOCTEXT("RemoveFavorite", "Remove Favorite") : LOCTEXT("AddFavorite", "Favorite Event"),
+			bIsFavorited
+				? LOCTEXT("RemoveFavoriteMenuToolTip", "Remove this event from your favorites")
+				: LOCTEXT("AddFavoriteMenuToolTip", "Favorite this event so it pins to the top of the 'Copy Existing Event' menu"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), bIsFavorited ? "Icons.Star" : "Icons.Star.Outline"),
+			FUIAction(FExecuteAction::CreateLambda([this, EventName]() { ToggleEventFavorite(EventName); })));
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FSoftObjectPath FEventCollectionEditor::GetFavoriteCollectionForEvent(FName EventName) const
+	{
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return FSoftObjectPath();
+		}
+
+		// Inherited events favorite against their authoring ancestor, so the same star reflects on the
+		// ancestor's picker leaf; local and overridden events key against this collection.
+		if (InheritedEventNames.Contains(EventName))
+		{
+			if (UObject* SourceObject = Collection->GetDefinition().FindEffectiveEventSourceObject(EventName))
+			{
+				return FSoftObjectPath(SourceObject);
+			}
+		}
+
+		return FSoftObjectPath(Collection);
+	}
+
+	bool FEventCollectionEditor::IsEventFavorited(FName EventName) const
+	{
+		const USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+		return EditorSubsystem && EditorSubsystem->IsEventFavorited(GetFavoriteCollectionForEvent(EventName), EventName);
+	}
+
+	void FEventCollectionEditor::ToggleEventFavorite(FName EventName)
+	{
+		if (USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr)
+		{
+			EditorSubsystem->ToggleEventFavorite(GetFavoriteCollectionForEvent(EventName), EventName);
+		}
+	}
+
+	void FEventCollectionEditor::SyncCollectionToRegistry() const
+	{
+		USubsonicEventCollection* Collection = GetEventCollection();
+		USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+		if (Collection && EditorSubsystem)
+		{
+			EditorSubsystem->UpdateCollection(*Collection);
+		}
 	}
 
 	TSharedRef<SWidget> FEventCollectionEditor::BuildAddActionButton(const TSharedRef<FHandleVariant>& EventHandleRef)
 	{
 		const FName EventName = EventHandleRef->GetEvent().EventName;
 		const bool bIsInherited = InheritedEventNames.Contains(EventName);
-		const Core::FEventHandle EventHandle = EventHandleRef->GetEvent();
 
-		// Clicking anywhere on the button opens the action-type menu.
+		if (bIsInherited)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		const Core::FEventHandle EventHandle = EventHandleRef->GetEvent();
 		return SNew(SComboButton)
 			.HasDownArrow(false)
 			.IsEnabled(!bIsInherited)
@@ -1196,7 +1378,6 @@ namespace UE::Subsonic::Editor
 			return MenuBuilder.MakeWidget();
 		}
 
-// 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("AddActionMenuSection", "Add Action"));
 		EditorSubsystem->ForEachActionStruct([this, &MenuBuilder, EventHandle](const UScriptStruct& ActionStruct)
 		{
 			if (ActionStruct.HasMetaData("Hidden") || ActionStruct.HasMetaData("Abstract"))
@@ -1846,36 +2027,56 @@ namespace UE::Subsonic::Editor
 			.AutoWidth()
 			.HAlign(HAlign_Right)
 			[
-				SNew(SButton)
-				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton").ButtonStyle)
-				.ContentPadding(FMargin(4.0f, 4.0f, 6.0f, 4.0f))
-				.IsFocusable(false)
-				.ToolTipText(LOCTEXT("AddEventToolTip", "Add a new event to the collection"))
-				.OnClicked_Lambda([this]()
-				{
-					AddEvent();
-					return FReply::Handled();
-				})
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton").ButtonStyle)
+					.ContentPadding(FMargin(4.0f, 4.0f, 6.0f, 4.0f))
+					.IsFocusable(false)
+					.ToolTipText(LOCTEXT("AddEventToolTip", "Add a new event to the collection"))
+					.OnClicked_Lambda([this]()
+					{
+						AddEvent();
+						return FReply::Handled();
+					})
 					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
-						.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
-						.ColorAndOpacity(FStyleColors::AccentGreen)
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+						[
+							SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+							.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
+							.ColorAndOpacity(FStyleColors::AccentGreen)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("AddEventButtonLabel", "Add Event"))
+							.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+						]
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("AddEventButtonLabel", "Add Event"))
-						.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SComboButton)
+					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton"))
+					.HasDownArrow(true)
+					.ToolTipText(LOCTEXT("AddEventFromExistingToolTip", "Add an event copied from any collection"))
+					.OnGetMenuContent_Lambda([this]()
+					{
+						return SNew(SSubsonicEventPickerMenu)
+							.OnEventPicked(FOnSubsonicEventPicked::CreateSP(this, &FEventCollectionEditor::HandlePickEvent));
+					})
 				]
 			]
 			+ SHorizontalBox::Slot()
@@ -2115,50 +2316,52 @@ namespace UE::Subsonic::Editor
 		RebuildEventTree(true /* bRebuildListView */);
 	}
 
-	void FEventCollectionEditor::AddEvent()
+	FName FEventCollectionEditor::GenerateUniqueEventName(FName BaseName) const
 	{
 		using namespace UE::Subsonic::Core;
 
-		USubsonicEventCollection* Collection = GetEventCollection();
-		if (!Collection)
+		// Check the effective set (local + inherited) so a new name can't collide with an inherited one,
+		// which would silently make the new event an override.
+		TSet<FName> ExistingNames;
+		if (const USubsonicEventCollection* Collection = GetEventCollection())
 		{
-			return;
+			Collection->GetDefinition().ForEachEffectiveEvent(
+				[&ExistingNames](FName ExistingName, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata&)
+				{
+					ExistingNames.Add(ExistingName);
+				});
 		}
 
-		// Generate a unique "NewEvent_N" name. Checking the effective set (local + inherited) keeps the
-		// new event from colliding with an inherited one, which would silently make it an override.
-		TSet<FName> ExistingNames;
-		Collection->GetDefinition().ForEachEffectiveEvent(
-			[&ExistingNames](FName ExistingName, const FSubsonicEvent&, bool, const Core::FEventCollectionAncestorMetadata&)
-			{
-				ExistingNames.Add(ExistingName);
-			});
+		// A named base (e.g. a picked event's name) is used as-is when free; the generic
+		// blank-add base always takes a numeric suffix.
+		if (!BaseName.IsNone() && !ExistingNames.Contains(BaseName))
+		{
+			return BaseName;
+		}
 
-		FName NewEventName;
+		const FString BaseString = BaseName.IsNone() ? TEXT("NewEvent") : BaseName.ToString();
 		for (int32 Suffix = 1; ; ++Suffix)
 		{
-			NewEventName = *FString::Printf(TEXT("NewEvent_%d"), Suffix);
-			if (!ExistingNames.Contains(NewEventName))
+			const FName Candidate = *FString::Printf(TEXT("%s_%d"), *BaseString, Suffix);
+			if (!ExistingNames.Contains(Candidate))
 			{
-				break;
+				return Candidate;
 			}
 		}
+	}
 
-		TransactEventCollection(LOCTEXT("AddEventDescription", "Add new Subsonic event to collection"), [&](FSubsonicEventCollectionDefinition& Definition)
-		{
-			Definition.AddEvent(NewEventName);
-		});
-
-		// Drop the new event straight into rename mode. RebuildEventTree repopulates the handles but the
-		// row widgets are generated asynchronously on a later tick, so: flag the pending name (the row
-		// generator records its text box in PendingRenameTextBox once built), rebuild, select / scroll
-		// the row into view, then poll on a list-view active timer until the box is realized and focus +
-		// select-all it. Registering the timer here (a button handler), not during row generation, keeps
-		// it clear of the list view's own generation pass.
-		PendingRenameEventName = NewEventName;
+	void FEventCollectionEditor::BeginInlineRename(FName EventName)
+	{
+		// Drop the event straight into rename mode. RebuildEventTree repopulates the handles but the row
+		// widgets are generated asynchronously on a later tick, so: flag the pending name (the row
+		// generator records its text box in PendingRenameTextBox once built), rebuild, select / scroll the
+		// row into view, then poll on a list-view active timer until the box is realized and focus +
+		// select-all it. Registering the timer here, not during row generation, keeps it clear of the
+		// list view's own generation pass.
+		PendingRenameEventName = EventName;
 		PendingRenameTextBox.Reset();
 		RebuildEventTree(true /* bRebuildListView */);
-		SelectEventInTree(NewEventName);
+		SelectEventInTree(EventName);
 
 		if (EventListView.IsValid())
 		{
@@ -2191,6 +2394,55 @@ namespace UE::Subsonic::Editor
 					return EActiveTimerReturnType::Continue;
 				}));
 		}
+	}
+
+	void FEventCollectionEditor::AddEvent()
+	{
+		using namespace UE::Subsonic::Core;
+
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		const FName NewEventName = GenerateUniqueEventName();
+		TransactEventCollection(LOCTEXT("AddEventDescription", "Add new Subsonic event to collection"), [&](FSubsonicEventCollectionDefinition& Definition)
+		{
+			Definition.AddEvent(NewEventName);
+		});
+
+		SyncCollectionToRegistry();
+		BeginInlineRename(NewEventName);
+	}
+
+	void FEventCollectionEditor::HandlePickEvent(FName EventName, const FSoftObjectPath& SourceCollection)
+	{
+		using namespace UE::Subsonic::Core;
+
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		// The source must be resident to deep-copy; a synchronous load is acceptable on this explicit pick.
+		const USubsonicEventCollection* Source = Cast<USubsonicEventCollection>(SourceCollection.TryLoad());
+		const FSubsonicEvent* SourceEvent = Source ? Source->GetDefinition().FindEffectiveEvent(EventName) : nullptr;
+		if (!SourceEvent)
+		{
+			return;
+		}
+
+		FSubsonicEvent Instance = CollectionUtilities::DuplicateEventForReuse(*SourceEvent);
+		const FName NewEventName = GenerateUniqueEventName(EventName);
+		TransactEventCollection(LOCTEXT("AddPickedEventDescription", "Add event copied from collection"), [NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
+		{
+			Definition.AddEvent(NewEventName, MoveTemp(Instance));
+		});
+
+		SyncCollectionToRegistry();
+		BeginInlineRename(NewEventName);
 	}
 
 	void FEventCollectionEditor::MoveDroppedAction(const FActionHandle& SourceAction, const FHandleVariant& TargetHandle, EItemDropZone DropZone)
@@ -2401,6 +2653,9 @@ namespace UE::Subsonic::Editor
 				if (TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
 				{
 					Editor->RefreshAllViews();
+					// The picker groups events by inheritance, so push the changed parent set into the
+					// registry for the open collection instead of waiting for the asset to be saved.
+					Editor->SyncCollectionToRegistry();
 				}
 				return false;
 			});
@@ -2488,6 +2743,15 @@ namespace UE::Subsonic::Editor
 	{
 		FSlateApplication::Get().DismissAllMenus();
 		RefreshAllViews();
+		SyncCollectionToRegistry();
+
+		// Favorites are a per-user preference outside the transaction buffer, so undo / redo cannot restore
+		// one it dropped, but it can leave one pointing at an event that no longer exists (a reverted rename
+		// or delete). Prune those orphans now rather than waiting for the next editor load.
+		if (USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr)
+		{
+			EditorSubsystem->ReconcileFavorites();
+		}
 
 		FEditorUndoClient::PostUndo(bSuccess);
 	}

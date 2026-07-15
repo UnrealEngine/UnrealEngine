@@ -18,6 +18,7 @@
 #include "Widgets/Views/STableRow.h"
 
 class SEditableTextBox;
+struct FSoftObjectPath;
 
 
 namespace UE::Subsonic
@@ -145,6 +146,17 @@ namespace UE::Subsonic
 			// it immediately. Backs the Add Event button.
 			void AddEvent();
 
+			// Inserts a deep copy of a picked event (bindings scrubbed for cross-collection use) under a
+			// unique name, then drops it into inline rename. Backs the Add Event picker dropdown.
+			void HandlePickEvent(FName EventName, const FSoftObjectPath& SourceCollection);
+
+			// Returns an event name unique within the effective set: a named base used as-is when free, else
+			// suffixed "_N"; an unnamed base yields "NewEvent_N".
+			FName GenerateUniqueEventName(FName BaseName = NAME_None) const;
+
+			// Selects a freshly added event and drops its name box into inline rename once the row realizes.
+			void BeginInlineRename(FName EventName);
+
 			// Moves an action to the position relative to TargetAction per the given DropZone.
 			void MoveDroppedAction(const Core::FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
 
@@ -168,6 +180,10 @@ namespace UE::Subsonic
 			TSharedRef<SWidget> BuildRowContent(const TSharedRef<FHandleVariant>& HandleRef, bool bIsInherited, bool bIsOverridden, TFunction<bool()> IsHovered);
 			TSharedRef<SWidget> BuildEventCardHeader(const TSharedRef<FHandleVariant>& EventHandleRef);
 
+			// Event card 3-dot overflow menu. Currently the favorite toggle item; room for future
+			// per-event card actions.
+			TSharedRef<SWidget> BuildEventOverflowMenu(FName EventName);
+
 			// Event-level Add Action control: a green-plus button whose dropdown lists the available
 			// action struct types (each with its editor icon); selecting one appends an instance.
 			TSharedRef<SWidget> BuildAddActionButton(const TSharedRef<FHandleVariant>& EventHandleRef);
@@ -186,6 +202,17 @@ namespace UE::Subsonic
 			// re-derive their rows from the collection's current (effective) data. Shared by the
 			// references-change path, undo, and the ancestor-change handler.
 			void RefreshAllViews();
+
+			// Resolves the authoring-collection path a favorite for EventName keys against: this collection
+			// for local / overridden events, the authoring ancestor for inherited events.
+			FSoftObjectPath GetFavoriteCollectionForEvent(FName EventName) const;
+
+			// Per-user favorite state for an event, resolved through the editor subsystem.
+			bool IsEventFavorited(FName EventName) const;
+			void ToggleEventFavorite(FName EventName);
+
+			// Pushes the edited collection's live events and references into the editor picker registry.
+			void SyncCollectionToRegistry() const;
 
 			void RestartAudition(bool bAutoEventsEnabled = true);
 			void StartAudition();

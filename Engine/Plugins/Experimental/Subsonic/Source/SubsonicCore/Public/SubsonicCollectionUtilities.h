@@ -38,6 +38,13 @@ namespace UE::Subsonic::Core::CollectionUtilities
 	UE_API void CopyParameterInto(FSubsonicParameterStore& OutStore, const FSubsonicParameterStore& SourceStore, FName SanitizedBagName);
 
 #if WITH_EDITOR
+	// Duplicates an event for reuse in a (possibly different) collection. Performs a full DuplicateEvent
+	// deep copy, then scrubs action bindings: a binding that resolves against one of the event's own
+	// parameters is intrinsic to the action and is kept, while a binding that resolved against a
+	// collection parameter (or an inherited collection parameter) is cleared. The result is
+	// self-contained and ready to add to any collection under a new name.
+	UE_API FSubsonicEvent DuplicateEventForReuse(const FSubsonicEvent& SourceEvent);
+
 	// Compares full parameter sets (Public and Private alike): same FNames + binding-compatible
 	// FProperty for each. Access levels are NOT compared.
 	UE_API bool AreParameterStoresSignatureCompatible(const FSubsonicParameterStore& A, const FSubsonicParameterStore& B);

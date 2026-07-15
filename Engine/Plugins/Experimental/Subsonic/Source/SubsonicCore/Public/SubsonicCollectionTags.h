@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPath.h"
+
+#include "SubsonicCollectionTags.generated.h"
+
+#define UE_API SUBSONICCORE_API
+
+namespace UE::Subsonic::Core
+{
+	namespace CollectionAssetTags
+	{
+#if WITH_EDITORONLY_DATA
+		// Info required for building graph of inherited collections
+		// and associated events without loading the entire collection
+		// (and associated references).
+		USTRUCT()
+			struct FCollectionEventInfoAssetTag
+		{
+			GENERATED_BODY()
+
+			UPROPERTY()
+			TArray<FName> LocalEvents;
+
+			UPROPERTY()
+			TArray<FSoftObjectPath> Parents;
+		};
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+		// Asset-registry tag with event info used to determine collection inheritance.
+		UE_API extern const FName TagName_EventInfo;
+
+		// Serialize the payload to/from the asset-tag string via the struct's ExportText/ImportText, so
+		// names and paths containing reserved characters round-trip.
+		UE_INTERNAL UE_API void DecodeCollectionGraph(const FString& TagValue, FCollectionEventInfoAssetTag& OutPayload);
+		UE_INTERNAL UE_API FString EncodeCollectionGraph(const FCollectionEventInfoAssetTag& Payload);
+#endif // WITH_EDITOR
+	} // namespace CollectionAssetTags
+} // namespace UE::Subsonic::Core
+
+#undef UE_API // SUBSONICCORE_API

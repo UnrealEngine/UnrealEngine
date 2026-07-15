@@ -5,11 +5,13 @@
 #include "AudioDevice.h"
 #include "Engine/World.h"
 #include "Misc/DataValidation.h"
+#include "SubsonicCollectionTags.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicValidation.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
@@ -19,6 +21,30 @@ namespace UE::Subsonic
 	const Core::FSubsonicEventCollectionDefinition& USubsonicEventCollection::GetDefinition() const
 	{
 		return CollectionDefinition;
+	}
+
+	void USubsonicEventCollection::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+	{
+		Super::GetAssetRegistryTags(Context);
+
+#if WITH_EDITOR
+		// Emit the collection graph so the editor can list every collection's locally defined or
+		// overridden events, and their inheritance parents, without loading the assets.
+		Core::CollectionAssetTags::FCollectionEventInfoAssetTag Payload;
+		CollectionDefinition.GetEvents().GetKeys(Payload.LocalEvents);
+		Payload.LocalEvents.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
+
+		CollectionDefinition.IterateReferencedCollectionObjects([&Payload](UObject& ReferenceObject)
+		{
+			Payload.Parents.Add(FSoftObjectPath(&ReferenceObject));
+		});
+		Payload.Parents.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
+
+		if (!Payload.LocalEvents.IsEmpty() || !Payload.Parents.IsEmpty())
+		{
+			Context.AddTag(FAssetRegistryTag(Core::CollectionAssetTags::TagName_EventInfo, Core::CollectionAssetTags::EncodeCollectionGraph(Payload), FAssetRegistryTag::TT_Hidden));
+		}
+#endif // WITH_EDITOR
 	}
 
 #if WITH_EDITOR

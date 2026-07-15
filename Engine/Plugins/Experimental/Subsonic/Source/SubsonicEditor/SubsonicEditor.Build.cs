@@ -20,12 +20,14 @@ public class SubsonicEditor : ModuleRules
 			new string[]
 			{
 				"AssetDefinition",
+				"AssetRegistry",
 				"AudioEditor",
 				"AudioExtensions",
 				"AudioMixer",
 				"AudioWidgets",
 				"BlueprintGraph",
 				"ContentBrowser",
+				"ContentBrowserData",
 				"EditorFramework",
 				"EditorSubsystem",
 				"Engine",
@@ -34,6 +36,7 @@ public class SubsonicEditor : ModuleRules
 				"MetasoundEditor",
 				"MetasoundFrontend",
 				"MetasoundGraphCore",
+				"Projects",
 				"PropertyBindingUtils",
 				"PropertyBindingUtilsEditor",
 				"PropertyEditor",
