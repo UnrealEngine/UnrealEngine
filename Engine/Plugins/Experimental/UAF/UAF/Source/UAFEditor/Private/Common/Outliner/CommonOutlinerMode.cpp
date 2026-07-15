@@ -12,6 +12,7 @@
 #include "Common/Outliner/OutlinerItemMenuContexts.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
+#include "Editor.h"
 #include "FileHelpers.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 
@@ -1046,6 +1047,46 @@ void FCommonOutlinerMode::RegisterToolMenus()
 					Outliner->AddSourceControlMenuOptions(InMenu);
 				}
 
+			}));
+
+			Menu->AddDynamicSection("BrowseToAsset", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+			{
+				const UCommonOutlinerItemMenuContext* MenuContext = InMenu->FindContext<UCommonOutlinerItemMenuContext>();
+				if (MenuContext == nullptr || MenuContext->WeakEditorDatas.IsEmpty())
+				{
+					return;
+				}
+
+				FToolMenuSection& AssetSection = InMenu->FindOrAddSection(ContextToolAssetSectionName, LOCTEXT("AssetSectionLabel", "Asset"));
+				AssetSection.AddMenuEntry(
+					"BrowseToAsset",
+					LOCTEXT("BrowseToAssetLabel", "Browse to Asset"),
+					LOCTEXT("BrowseToAssetTooltip", "Browse to the selected assets in the Content Browser"),
+					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
+					FUIAction(FExecuteAction::CreateLambda([WeakEditorDatas = MenuContext->WeakEditorDatas]()
+					{
+						if (GEditor)
+						{
+							TArray<UObject*> AssetsToSync;
+							AssetsToSync.Reserve(WeakEditorDatas.Num());
+							for (const TWeakObjectPtr<UUAFRigVMAssetEditorData>& WeakEditorData : WeakEditorDatas)
+							{
+								if (WeakEditorData.IsValid())
+								{
+									if (UUAFRigVMAsset* Asset = UncookedOnly::FUtils::GetAsset(WeakEditorData.Get()))
+									{
+										AssetsToSync.AddUnique(Asset);
+									}
+								}
+							}
+
+							if (AssetsToSync.Num() > 0)
+							{
+								GEditor->SyncBrowserToObjects(AssetsToSync);
+							}
+						}
+					}))
+				);
 			}));
 		}
 
