@@ -26,6 +26,7 @@
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Entity.h"
+#include "EntityAdvancedRenamerProvider.h"
 #include "EntityComponentCustomization.h"
 #include "EntityProxyActor.h"
 #include "EntityContextMenu.h"
@@ -78,11 +79,11 @@
 #include "EntityEditorStyle.h"
 #include "EntitySubobjectEditorAdapters.h"
 #include "IAdvancedRenamerModule.h"
+#include "Providers/IAdvancedRenamerProvider.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "SceneGraphEditorUtil.h"
 #include "SubobjectDataSubsystem.h"
-#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -103,6 +104,7 @@
 #include "DetailNameAreaObjectFilterRegistry.h"
 #include "ObjectNameEditSinkRegistry.h"
 #include "EntityNameHelpers.h"
+#include "Framework/Commands/InputBindingManager.h"
 
 #include "PropertyHandle.h"
 #include "PropertyPath.h"
@@ -125,40 +127,6 @@ namespace EntityEditorModuleLocals
 	const FName EntitiesPlacementModeCategoryID("Entities");
 
 	const FName LevelEditorModuleName(TEXT("LevelEditor"));
-
-	void WarnIfOutlinerHidesSceneGraphEntities()
-	{
-		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-		{
-			return;
-		}
-
-		const IConsoleVariable* OutlinerPurposeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.SetOutlinerPurpose"));
-		if (!OutlinerPurposeCVar || OutlinerPurposeCVar->GetString() != TEXT("ActorOutliner") || IsRunningCommandlet())
-		{
-			return;
-		}
-
-		const FText Message = LOCTEXT("EntityProxyOutlinerMismatch",
-			"SceneGraph.EntityProxyActors.Enabled is false while TEDS.UI.SetOutlinerPurpose is 'ActorOutliner'. "
-			"Scene Graph entities will not appear in the Outliner. Set TEDS.UI.SetOutlinerPurpose to a TEDS "
-			"purpose (e.g. TedsSGOutliner) to see them.");
-
-		UE_LOG(LogSceneGraph, Error, TEXT("%s"), *Message.ToString());
-
-		if (GIsEditor)
-		{
-			FNotificationInfo Info(Message);
-			Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Error"));
-			Info.bFireAndForget = true;
-			Info.FadeOutDuration = 4.0f;
-			Info.ExpireDuration = 8.0f;
-			if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
-			{
-				Notification->SetCompletionState(SNotificationItem::CS_Fail);
-			}
-		}
-	}
 
 	// TODO: Not entirely sure whether this is needed. This override color code exists for the old basic shape
 	// items (see PlacementModeModule.cpp), which is why it is here for now.
@@ -310,6 +278,68 @@ namespace EntityEditorModuleLocals
 			return FText();
 		}
 	};
+
+	// Shows a notification listing entities that couldn't be renamed. No-op when RemovedEntities is empty
+	void NotifyEntitiesCannotBeRenamed(const TArray<TNotNull<const verse::entity*>>& RemovedEntities)
+	{
+		if (RemovedEntities.IsEmpty())
+		{
+			return;
+		}
+
+		// Display a notification so the user knows what happened
+		FText NotificationTitle = LOCTEXT("EntityExportFailedDuringRename",
+			"The following child entities could not be renamed due to limitations on Scene Graph workflows:");
+
+		// The notification description will be the names of the entities, up-to a max of 4
+		FString NotificationDescription;
+		static constexpr int32 MaxEntitiesShown = 4;
+
+		for (int32 EntityIndex = 0; EntityIndex < RemovedEntities.Num(); ++EntityIndex)
+		{
+			if (EntityIndex >= MaxEntitiesShown)
+			{
+				NotificationDescription.Append(FString::Printf(TEXT("+%d more\n"), RemovedEntities.Num() - MaxEntitiesShown));
+				break;
+			}
+
+			// "\x2022" is a bullet point
+			NotificationDescription.Append(FString::Printf(TEXT("\x2022 %s\n"), *RemovedEntities[EntityIndex]->GetName()));
+		}
+
+		// Remove trailing newline
+		NotificationDescription.LeftChopInline(1);
+		UE::SceneGraphEditorUIUtil::DisplayEntityErrorNotification(NotificationTitle, FText::FromString(NotificationDescription));
+	}
+
+	// Returns a provider for the selected verse entities, or nullptr if no renamable entities are selected
+	TSharedPtr<IAdvancedRenamerProvider> CreateEntityRenameProvider()
+	{
+		TArray<TWeakObjectPtr<verse::entity>> SelectedEntities;
+		TArray<TNotNull<const verse::entity*>> RemovedEntities;
+		UE::SceneGraphEditorUtil::ForEachSelectedEntityInTEDS([&SelectedEntities, &RemovedEntities](TNotNull<verse::entity*> Entity)
+			{
+				if (UE::SceneGraphUtil::CanRenameEntity(Entity))
+				{
+					SelectedEntities.Add(Entity);
+				}
+				else
+				{
+					RemovedEntities.Add(Entity);
+				}
+			});
+
+		NotifyEntitiesCannotBeRenamed(RemovedEntities);
+
+		if (SelectedEntities.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		TSharedRef<FEntityAdvancedRenamerProvider> Provider = MakeShared<FEntityAdvancedRenamerProvider>();
+		Provider->SetEntityList(SelectedEntities);
+		return Provider;
+	}
 
 	// Helper similar to FLevelEditorContextMenuImpl::FillBulkEditComponentsMenu
 	void FillBulkEditComponentsMenu(UToolMenu* Menu, TArray<verse::entity*> Entities)
@@ -501,10 +531,6 @@ void FEntityEditorModule::StartupModule()
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FEntityEditorModule::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FEntityEditorModule::OnEnginePreExit);
 
-	// Re-run the Outliner-purpose check whenever proxy actors are toggled off at runtime
-	EntityProxyActorsToggledHandle =
-		UE::SceneGraph::OnEntityProxyActorsToggled().AddStatic(&EntityEditorModuleLocals::WarnIfOutlinerHidesSceneGraphEntities);
-
 	EntityContextMenu = MakeUnique<FEntityContextMenu>();
 	EntityContextMenu->RegisterContextMenu();
 
@@ -688,9 +714,6 @@ void FEntityEditorModule::StartupModule()
 
 		// Register default entity component visualizers
 		UE::SceneGraphEditorUtil::RegisterDefaultEntityBridgeVisualizers();
-
-		// Once the editor is up, warn if the current Outliner purpose would hide Scene Graph entities.
-		EntityEditorModuleLocals::WarnIfOutlinerHidesSceneGraphEntities();
 	});
 
 	// Cache the names of our suppressed development status names as Verse types can fail to fetch their Static class during Module Shutdown
@@ -1100,7 +1123,6 @@ void FEntityEditorModule::ShutdownModule()
 
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
-	UE::SceneGraph::OnEntityProxyActorsToggled().Remove(EntityProxyActorsToggledHandle);
 
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 	{
@@ -1221,6 +1243,9 @@ void FEntityEditorModule::OnPostEngineInit()
 	if (IAdvancedRenamerModule::IsLoaded())
 	{
 		IAdvancedRenamerModule::Get().OnFilterAdvancedRenamerActors().AddRaw(this, &FEntityEditorModule::OnAdvancedRenamerOpen);
+		IAdvancedRenamerModule::Get().OnCollectAdvancedRenamerProviders().AddRaw(this, &FEntityEditorModule::AddEntityRenameProvider);
+		IAdvancedRenamerModule::Get().OnCollectCanOpenRenamer().AddRaw(this, &FEntityEditorModule::CanOpenEntityRenameProvider);
+		RegisterSelectedObjectsBatchRenameContextMenuEntry();
 	}
 	
 }
@@ -1239,8 +1264,14 @@ void FEntityEditorModule::OnEnginePreExit()
 	if (IAdvancedRenamerModule::IsLoaded())
 	{
 		IAdvancedRenamerModule::Get().OnFilterAdvancedRenamerActors().RemoveAll(this);
+		IAdvancedRenamerModule::Get().OnCollectAdvancedRenamerProviders().RemoveAll(this);
+		IAdvancedRenamerModule::Get().OnCollectCanOpenRenamer().RemoveAll(this);
 	}
 
+	if (UToolMenus* ToolMenus = UToolMenus::Get())
+	{
+		ToolMenus->UnregisterOwner(this);
+	}
 }
 
 void FEntityEditorModule::OnPreForceDeleteObjects(const TArray<UObject*>& Objects)
@@ -1408,29 +1439,74 @@ void FEntityEditorModule::OnAdvancedRenamerOpen(TArray<TWeakObjectPtr<AActor>>& 
 		return false;
 	}));
 
-	// Also display a notification so the user knows what happened
-	FText NotificationTitle = LOCTEXT("EntityExportFailedDuringRename",
-		"The following child entities could not be renamed due to limitations on Scene Graph workflows:");
+	EntityEditorModuleLocals::NotifyEntitiesCannotBeRenamed(RemovedEntities);
+}
 
-	// The notification description will be the names of the entities, up-to a max of 4
-	FString NotificationDescription;
-	static constexpr int32 MaxEntitiesShown = 4;
-
-	for (int32 EntityIndex = 0; EntityIndex < RemovedEntities.Num(); ++EntityIndex)
+// Bound to OnCollectAdvancedRenamerProviders
+// Adds Entity Rename Provider to OnCollectAdvancedRenamerProviders so it can be added to composite rename provider in AdvancedRenamerLevelEditorIntegration.cpp for BatchRenameCommand
+void FEntityEditorModule::AddEntityRenameProvider(TArray<TSharedRef<IAdvancedRenamerProvider>>& OutProviders)
+{
+	// Only add the entity rename provider if Proxy Actors are disabled to avoid unnecessary overhead
+	if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{
-		if (EntityIndex >= MaxEntitiesShown)
+		if (TSharedPtr<IAdvancedRenamerProvider> Provider = EntityEditorModuleLocals::CreateEntityRenameProvider())
 		{
-			NotificationDescription.Append(FString::Printf(TEXT("+%d more\n"), RemovedEntities.Num() - MaxEntitiesShown));
-			break;
+			OutProviders.Add(Provider.ToSharedRef());
 		}
-		
-		// "\x2022" is a bullet point
-		NotificationDescription.Append(FString::Printf(TEXT("\x2022 %s\n"), *RemovedEntities[EntityIndex]->GetName()));
 	}
-	
-	// Remove trailing newline
-	NotificationDescription.LeftChopInline(1);
-	UE::SceneGraphEditorUIUtil::DisplayEntityErrorNotification(NotificationTitle, FText::FromString(NotificationDescription));
+}
+
+// Sets bOutCanOpen to true if any renamable entities are selected, indicates that composite renamer can be opened
+void FEntityEditorModule::CanOpenEntityRenameProvider(bool& bOutCanOpen)
+{
+	// Only assign bOutCanOpen if it is not already true to prevent overriding bOutCanOpen for composite renamer with
+	// false if no renamable entities are selected but composite renamer can be opened for other providers' selected renamable objects
+	if (!bOutCanOpen)
+	{
+		bool bRenamableEntitiesSelected = false;
+		UE::SceneGraphEditorUtil::ForEachSelectedEntityInTEDS([&bRenamableEntitiesSelected](TNotNull<verse::entity*> Entity)
+			{
+				// Check !bRenamableEntitiesSelected to avoid needlessly running CanRenameEntity after first renamable entity is found
+				if (!bRenamableEntitiesSelected && UE::SceneGraphUtil::CanRenameEntity(Entity))
+				{
+					bRenamableEntitiesSelected = true;
+				}
+			});
+		bOutCanOpen = (!UE::SceneGraph::AreEntityProxyActorsEnabled() && bRenamableEntitiesSelected);
+	}
+}
+
+void FEntityEditorModule::RegisterSelectedObjectsBatchRenameContextMenuEntry()
+{
+	if (UToolMenus* ToolMenus = UToolMenus::Get())
+	{
+		const TSharedPtr<FUICommandInfo> BatchRenameCommand =
+			FInputBindingManager::Get().FindCommandInContext(TEXT("AdvancedRenamer"), TEXT("BatchRenameObject"));
+		if (BatchRenameCommand.IsValid())
+		{
+			const FText Label = LOCTEXT("RenameSelectedObjects", "Rename Selected Objects");
+			const FText Tooltip = LOCTEXT("RenameSelectedObjectsTooltip", "Opens the Batch Renamer Panel to rename all selected objects.");
+
+			FToolMenuOwnerScoped OwnerScoped(this);   // module instance is the owner
+			if (UToolMenu* EditMenu = ToolMenus->ExtendMenu("LevelEditor.TedsOutliner.ContextMenu.EditSubMenu"))
+			{
+				FToolMenuSection& Section = EditMenu->FindOrAddSection(NAME_None);
+				Section.AddMenuEntry(
+					BatchRenameCommand,
+					Label,
+					Tooltip);
+			}
+
+			if (UToolMenu* ElementEditMenu = ToolMenus->ExtendMenu("LevelEditor.ElementContextMenu.EditSubMenu"))
+			{
+				FToolMenuSection& Section = ElementEditMenu->FindOrAddSection(NAME_None);
+				Section.AddMenuEntry(
+					BatchRenameCommand,
+					Label,
+					Tooltip);
+			}
+		}
+	}
 }
 
 IMPLEMENT_MODULE(FEntityEditorModule, EntityEditor)

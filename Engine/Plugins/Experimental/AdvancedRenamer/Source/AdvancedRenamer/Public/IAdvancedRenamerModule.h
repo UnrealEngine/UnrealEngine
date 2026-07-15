@@ -51,5 +51,14 @@ public:
 	// Delegate to filter out actors before they are opened in the advanced renamer. The renamer will not be opened if the array is empty
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFilterAdvancedRenamerActors, TArray<TWeakObjectPtr<AActor>>&);
 	virtual FOnFilterAdvancedRenamerActors& OnFilterAdvancedRenamerActors() = 0;
-	
+
+	// Delegate to let other modules add rename providers, can be used to create AdvancedRenamerCompositeProvider using multiple providers
+	// currently used for the level editor batch-rename command BatchRenameObject
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCollectAdvancedRenamerProviders, TArray<TSharedRef<IAdvancedRenamerProvider>>&);
+	virtual FOnCollectAdvancedRenamerProviders& OnCollectAdvancedRenamerProviders() = 0;
+
+	// Companion delegate to OnCollectAdvancedRenamerProviders: allows modules to add CanOpen functions for the custom AdvancedRenamerProviders they are adding
+	// All callbacks must not override bOutCanOpen if it is already true for the delegate to correctly indicate if any of the custom rename providers can be used
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCollectCanOpenRenamer, bool& /*bOutCanOpen*/);
+	virtual FOnCollectCanOpenRenamer& OnCollectCanOpenRenamer() = 0;
 };

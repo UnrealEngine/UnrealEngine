@@ -20,6 +20,7 @@ class FPropertyStateChangeMonitor;
 class FAssetComponentHelpers;
 class IVerseInstanceMessagePathProvider;
 class AActor;
+class IAdvancedRenamerProvider;
 struct FOnGenerateGlobalRowExtensionArgs;
 struct FPropertyRowExtensionButton;
 
@@ -85,9 +86,11 @@ private:
 	void NotifyEntityExportFailure(FText InExportOperationName);
 
 	void OnAdvancedRenamerOpen(TArray<TWeakObjectPtr<AActor>>& Actors);
+	void AddEntityRenameProvider(TArray<TSharedRef<IAdvancedRenamerProvider>>& OutProviders);
+	void CanOpenEntityRenameProvider(bool& bOutCanOpen);
+	void RegisterSelectedObjectsBatchRenameContextMenuEntry();
 
 	FDelegateHandle EditorInitializedHandle;
-	FDelegateHandle EntityProxyActorsToggledHandle;
 	FDelegateHandle LevelEditorCreatedHandle;
 	FDelegateHandle PlacementCategoryRefreshHandle;
 	FDelegateHandle EntityListUpdatedHandle;

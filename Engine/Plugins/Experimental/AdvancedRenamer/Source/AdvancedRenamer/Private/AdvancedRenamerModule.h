@@ -28,6 +28,8 @@ class FAdvancedRenamerModule : public IAdvancedRenamerModule
 	virtual TArray<AActor*> GetActorsSharingClassesInWorld(const TArray<AActor*>& InActors) override;
 	virtual TArray<TSharedPtr<IAdvancedRenamerSection>> GetRegisteredSections() const override { return Sections; }
 	virtual FOnFilterAdvancedRenamerActors& OnFilterAdvancedRenamerActors() override { return FilterAdvancedRenamerActors; }
+	virtual FOnCollectAdvancedRenamerProviders& OnCollectAdvancedRenamerProviders() override { return CollectAdvancedRenamerProvidersDelegate; }
+	virtual FOnCollectCanOpenRenamer& OnCollectCanOpenRenamer() override { return CollectCanOpenRenamerDelegate; }
 	//~ End IAdvancedRenamerModule
 
 private:
@@ -37,4 +39,6 @@ private:
 	TArray<TSharedPtr<IAdvancedRenamerSection>> Sections;
 	FDelegateHandle EnableRenamerHandle;
 	FOnFilterAdvancedRenamerActors FilterAdvancedRenamerActors;
+	FOnCollectAdvancedRenamerProviders CollectAdvancedRenamerProvidersDelegate;
+	FOnCollectCanOpenRenamer CollectCanOpenRenamerDelegate;
 };

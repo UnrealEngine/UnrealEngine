@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Integrations/AdvancedRenamerLevelEditorIntegration.h"
+#include "Providers/IAdvancedRenamerProvider.h"
+#include "Providers/AdvancedRenamerActorProvider.h"
+#include "Providers/AdvancedRenamerCompositeProvider.h"
 #include "AdvancedRenamerCommands.h"
 #include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
@@ -34,40 +37,94 @@ namespace UE::AdvancedRenamer::Private
 		return SelectedActors;
 	}
 
-	bool CanOpenAdvancedRenamer(TWeakPtr<ILevelEditor> InLevelEditorWeak)
+	bool CanOpenAdvancedActorRenamer(TWeakPtr<ILevelEditor> InLevelEditorWeak)
 	{
 		TSharedPtr<ILevelEditor> LevelEditor = InLevelEditorWeak.Pin();
-
 		if (!LevelEditor)
 		{
 			return false;
 		}
 
-		TArray<AActor*> SelectedActors = GetSelectedActors(LevelEditor.ToSharedRef());
-
-		for (AActor* SelectedActor : SelectedActors)
+		for (AActor* SelectedActor : GetSelectedActors(LevelEditor.ToSharedRef()))
 		{
 			if (IsValid(SelectedActor))
 			{
 				return true;
 			}
 		}
-
 		return false;
 	}
 
-	void RenameSelectedActors(TWeakPtr<ILevelEditor> InLevelEditorWeak)
+	bool CanOpenAdvancedCompositeRenamer(TWeakPtr<ILevelEditor> InLevelEditorWeak)
 	{
-		TSharedPtr<ILevelEditor> LevelEditor = InLevelEditorWeak.Pin();
-
-		if (!LevelEditor)
+		if (CanOpenAdvancedActorRenamer(InLevelEditorWeak))
 		{
-			return;
+			return true;
+		}
+		// check if any of the custom rename providers have renamable objects selected and the composite renamer can be opened
+		bool bCanOpen = false;
+		IAdvancedRenamerModule::Get().OnCollectCanOpenRenamer().Broadcast(bCanOpen);
+		return bCanOpen;
+	}
+
+	TSharedPtr<IAdvancedRenamerProvider> CreateActorProvider(TSharedRef<ILevelEditor> InLevelEditor)
+	{
+		TArray<TWeakObjectPtr<AActor>> WeakActors;
+		for (AActor* SelectedActor : GetSelectedActors(InLevelEditor))
+		{
+			if (IsValid(SelectedActor))
+			{
+				WeakActors.Add(SelectedActor);
+			}
 		}
 
-		TArray<AActor*> SelectedActors = GetSelectedActors(LevelEditor.ToSharedRef());
+		IAdvancedRenamerModule::Get().OnFilterAdvancedRenamerActors().Broadcast(WeakActors);
 
-		IAdvancedRenamerModule::Get().OpenAdvancedRenamerForActors(SelectedActors, StaticCastSharedPtr<IToolkitHost>(LevelEditor));
+		if (WeakActors.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		TSharedRef<FAdvancedRenamerActorProvider> ActorProvider = MakeShared<FAdvancedRenamerActorProvider>();
+		ActorProvider->SetActorList(WeakActors);
+		return ActorProvider;
+	}
+
+	void GatherProviders(const TSharedRef<ILevelEditor>& LevelEditor, TArray<TSharedRef<IAdvancedRenamerProvider>>& OutProviders)
+	{
+		// always add actor provider
+		if (TSharedPtr<IAdvancedRenamerProvider> ActorProvider = CreateActorProvider(LevelEditor))
+		{
+			OutProviders.Add(ActorProvider.ToSharedRef());
+		}
+
+		// Other modules can add providers via OnCollectAdvancedRenamerProviders
+		//	This is currently used in EntityEditorModule to add an entity provider to allow for entity and actor renaming in one renamer
+		IAdvancedRenamerModule::Get().OnCollectAdvancedRenamerProviders().Broadcast(OutProviders);
+		OutProviders.RemoveAll([](const TSharedRef<IAdvancedRenamerProvider>& Provider) { return Provider->Num() == 0; });
+	}
+
+	// Open renamer using composite provider made up of actor provider and any providers added in modules
+	void RenameSelectedObjects(TWeakPtr<ILevelEditor> InLevelEditorWeak)
+	{
+		if (TSharedPtr<ILevelEditor> LevelEditor = InLevelEditorWeak.Pin())
+		{
+			TArray<TSharedRef<IAdvancedRenamerProvider>> Providers;
+			GatherProviders(LevelEditor.ToSharedRef(), Providers);
+
+			if (!Providers.IsEmpty())
+			{
+				TSharedRef<FAdvancedRenamerCompositeProvider> CompositeProvider = MakeShared<FAdvancedRenamerCompositeProvider>();
+				for (const TSharedRef<IAdvancedRenamerProvider>& Provider : Providers)
+				{
+					CompositeProvider->AddProvider(Provider);
+				}
+
+				IAdvancedRenamerModule& Module = IAdvancedRenamerModule::Get();
+				const TSharedPtr<IToolkitHost> ToolkitHost = StaticCastSharedPtr<IToolkitHost>(LevelEditor);
+				Module.OpenAdvancedRenamer(StaticCastSharedRef<IAdvancedRenamerProvider>(CompositeProvider), ToolkitHost);
+			}
+		}
 	}
 
 	void RenameSharedClassActors(TWeakPtr<ILevelEditor> InLevelEditorWeak)
@@ -96,14 +153,14 @@ namespace UE::AdvancedRenamer::Private
 		{
 			LevelEditorAction->MapAction(
 				AdvRenCommands.BatchRenameObject,
-				FExecuteAction::CreateStatic(&RenameSelectedActors, InLevelEditor.ToWeakPtr()),
-				FCanExecuteAction::CreateStatic(&CanOpenAdvancedRenamer, InLevelEditor.ToWeakPtr())
+				FExecuteAction::CreateStatic(&RenameSelectedObjects, InLevelEditor.ToWeakPtr()),
+				FCanExecuteAction::CreateStatic(&CanOpenAdvancedCompositeRenamer, InLevelEditor.ToWeakPtr())
 			);
 
 			LevelEditorAction->MapAction(
 				AdvRenCommands.BatchRenameSharedClassActors,
 				FExecuteAction::CreateStatic(&RenameSharedClassActors, InLevelEditor.ToWeakPtr()),
-				FCanExecuteAction::CreateStatic(&CanOpenAdvancedRenamer, InLevelEditor.ToWeakPtr())
+				FCanExecuteAction::CreateStatic(&CanOpenAdvancedActorRenamer, InLevelEditor.ToWeakPtr())
 			);
 		}
 
@@ -150,8 +207,8 @@ void FAdvancedRenamerLevelEditorIntegration::InitializeMenu()
 
 		Section.AddMenuEntry(
 			AdvRenCommands.BatchRenameObject,
-			LOCTEXT("BatchRename", "Rename Selected Actors"),
-			LOCTEXT("BatchRenameToolTip", "Opens the Batch Renamer Panel to rename all selected actors.")
+			LOCTEXT("BatchRename", "Rename Selected Objects"),
+			LOCTEXT("BatchRenameToolTip", "Opens the Batch Renamer Panel to rename all selected objects.")
 			
 		);
 
