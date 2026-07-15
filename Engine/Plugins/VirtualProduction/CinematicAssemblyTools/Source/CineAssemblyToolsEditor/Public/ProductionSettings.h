@@ -476,7 +476,7 @@ private:
 	/** Handler for when a Productions ExtendedData is updated. */
 	void HandleProductionExtendedDataUpdated(const FCinematicProduction& SenderProduction, const UScriptStruct* ForData);
 
-	/** Given a property changed chain event and a node representing the productions property, handle any property changes that have occured to the Productions property. */
+	/** Given a property changed chain event and a node representing the productions property, handle any property changes that have occurred to the Productions property. */
 	void HandleProductionsChangeChainProperty(const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode& ProductionsChainNode, FPropertyChangedChainEvent& WithinPropertyChangedEvent);
 
 private:

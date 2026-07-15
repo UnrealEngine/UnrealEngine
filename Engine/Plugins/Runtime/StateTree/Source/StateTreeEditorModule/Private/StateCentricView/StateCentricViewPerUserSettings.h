@@ -31,7 +31,7 @@ public:
 
 private:
 
-	/** Amount of info to show for every parent state in the hierachy. */
+	/** Amount of info to show for every parent state in the hierarchy. */
 	UPROPERTY(EditAnywhere, Category="Layout", Config, meta = (ValidEnumValues = "Collapsed, Minimal, Full"))
 	TOptional<EExtendableNodeLOD> ParentHireachyLOD = {};
 
