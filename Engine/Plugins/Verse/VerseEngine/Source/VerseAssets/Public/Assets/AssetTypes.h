@@ -228,20 +228,19 @@ class material : public asset, public material_like
 
 public:
 	TVal<string> MaterialPath;
-	TVal<bool> bUsesGetSetters;
 
 	UE_API material();
 
 	UE_API virtual UClass* GetAssetStaticClass() const override;
-	VERSEASSETS_API virtual void PostSetAssetPath() override;
-	VERSEASSETS_API virtual void PostLoad() override;
-	VERSEASSETS_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	VERSEASSETS_API virtual void BeginDestroy() override;
-	VERSEASSETS_API virtual bool IsNameStableForNetworking() const override;
-	VERSEASSETS_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-	VERSEASSETS_API virtual void PostNetReceive() override;
-	VERSEASSETS_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	VERSEASSETS_API virtual void AddToGlobalReplicationList(UWorld* InWorld = nullptr) override;
+	UE_API virtual void PostSetAssetPath() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual bool IsNameStableForNetworking() const override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void PostNetReceive() override;
+	UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	UE_API virtual void AddToGlobalReplicationList(UWorld* InWorld = nullptr) override;
 
 	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 
@@ -249,7 +248,7 @@ public:
 	UE_API  void SetColorProperty(verse::string const& PropertyName, color const& NewColor);
 	UE_API  void SetTextureProperty(verse::string const& PropertyName, TNonNullPtr<verse::texture> NewTexture);
 
-	UE_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
+	UE_API virtual void OnPropertyChangedFromVerse(verse::string const& PropertyName);
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

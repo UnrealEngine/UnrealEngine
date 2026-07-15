@@ -966,7 +966,7 @@ void verse::material::OnPropertyChangedFromVerse(verse::string const& PropertyNa
 	{
 		MARK_PROPERTY_DIRTY(this, Property);
 
-		if (!bUsesGetSetters && MID)
+		if (MID)
 		{
 			if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID->IsInitialized())
 			{
@@ -993,7 +993,7 @@ void verse::material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	{
 		MARK_PROPERTY_DIRTY(this, FieldProperty);
 
-		if (!bUsesGetSetters && MID)
+		if (MID)
 		{
 			if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID->IsInitialized())
 			{

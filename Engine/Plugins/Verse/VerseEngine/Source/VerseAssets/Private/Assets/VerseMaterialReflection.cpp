@@ -378,16 +378,16 @@ namespace MaterialReflection
 
 #endif //WITH_VERSE_COMPILER
 
-	void SetMaterialParametersFromProperty(UMaterialInstanceDynamic* Material, const FProperty* Property, const verse::material* VerseMaterial, FName PropertyName)
+	void SetMaterialParametersFromProperty(UMaterialInstanceDynamic* Material, const FProperty* Property, const UObject* Container, FName PropertyName)
 	{
-		if (!Material || !VerseMaterial)
+		if (!Material || !Container)
 		{
 			return;
 		}
 
 		if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(Property))
 		{
-			double Value = DoubleProperty->GetPropertyValue_InContainer(VerseMaterial);
+			double Value = DoubleProperty->GetPropertyValue_InContainer(Container);
 			if (!FMath::IsNearlyEqual(Value, Material->K2_GetScalarParameterValue(PropertyName), KINDA_SMALL_NUMBER))
 			{
 				Material->SetScalarParameterValue(PropertyName, Value);
@@ -399,7 +399,7 @@ namespace MaterialReflection
 
 			if (StructProperty->Struct->GetFName() == StaticStruct<verse::color>()->GetFName())
 			{
-				if (const verse::color* Value = Property->ContainerPtrToValuePtr<verse::color>(VerseMaterial))
+				if (const verse::color* Value = Property->ContainerPtrToValuePtr<verse::color>(Container))
 				{
 					LinearColor = verse::Colors::ToFLinearColor(*Value);
 				}
@@ -407,7 +407,7 @@ namespace MaterialReflection
 			}
 			else if (StructProperty->Struct->GetFName() == StaticStruct<verse::color_alpha>()->GetFName())
 			{
-				if (const verse::color_alpha* Value = Property->ContainerPtrToValuePtr<verse::color_alpha>(VerseMaterial))
+				if (const verse::color_alpha* Value = Property->ContainerPtrToValuePtr<verse::color_alpha>(Container))
 				{
 					LinearColor = verse::Colors::ToFLinearColor(*Value);
 				}
@@ -426,7 +426,7 @@ namespace MaterialReflection
 		{
 			if (ObjectProperty->PropertyClass == verse::texture::StaticClass())
 			{
-				if(verse::texture* Value = Cast<verse::texture>(ObjectProperty->GetObjectPropertyValue_InContainer(VerseMaterial)))
+				if(verse::texture* Value = Cast<verse::texture>(ObjectProperty->GetObjectPropertyValue_InContainer(Container)))
 				{
 					UTexture* Texture = Value ? Value->Get<UTexture>() : nullptr;
 					if (!Texture)
@@ -457,10 +457,16 @@ namespace MaterialReflection
 
 	void SetMaterialParameterFromProperty(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial, const FProperty* Property)
 	{
-		UClass* VerseClass = VerseMaterial->GetClass();
-		FName VerseName = Verse::Names::UEPropToVerseFName(Property->GetFName());
+		bool bIsVerseName = false;
+		const FString PropertyName = Property->GetName();
+		const FString PropertyVerseName = Verse::Names::UEPropToVerseName(PropertyName, &bIsVerseName);
 
-		SetMaterialParametersFromProperty(Material, Property, VerseMaterial, FName(VerseName));
+		if (bIsVerseName && PropertyName.EndsWith("__Internal"))
+		{
+			return;
+		}
+
+		SetMaterialParametersFromProperty(Material, Property, VerseMaterial, FName(PropertyVerseName));
 	}
 
 }

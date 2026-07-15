@@ -49,7 +49,6 @@ material<native><public> := class<epic_internal>(asset, property_changed_interfa
     @transient
     MaterialPath<epic_internal><native>:string = ""	
 
-    bUsesGetSetters<epic_internal><native>:logic = false #Only necessary until we can deprecate OnPropertyChangedFromVerse entirely.
     OnPropertyChangedFromVerse<native><override>(PropertyName:string)<transacts>:void
 
     SetFloatProperty<native><epic_internal>(PropertyName:string, NewFloat:float)<transacts>:void

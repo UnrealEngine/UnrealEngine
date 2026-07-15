@@ -18,11 +18,6 @@ void UVerseMaterialInstanceDynamic::Initialize(UMaterialInterface* ParentMateria
 	}
 }
 
-void UVerseMaterialInstanceDynamic::BeginDestroy()
-{
-	Super::BeginDestroy();
-}
-
 void UVerseMaterialInstanceDynamic::OnAssignedAsOverride(const UObject* Owner)
 {
 	Super::OnAssignedAsOverride(Owner);

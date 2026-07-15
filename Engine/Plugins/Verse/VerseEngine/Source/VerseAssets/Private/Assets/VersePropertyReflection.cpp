@@ -450,7 +450,7 @@ namespace IPropertyReflection
 						const uLang::CUTF8String MangledName = FULangConversionUtils::FStringToULangStr(Verse::Names::VersePropToUEName(FULangConversionUtils::ULangStrToFString(FullQualifiedPropertyName)));
 
 						//InternalProperty
-						uLang::CUTF8String InternalDecl("%sInternal", *MangledName);
+						uLang::CUTF8String InternalDecl("%s__Internal", *MangledName);
 
 						if (bUsesParent)
 						{
@@ -663,14 +663,6 @@ namespace IPropertyReflection
 				}
 			}
 			
-			if (VerseProperties.bRequiresGetterSetterDependencies && VerseProperties.bAddUsesGetSettersOverride)
-			{
-				/**
-				* Only necessary until we can deprecate OnPropertyChangedFromVerse entirely.
-				*/
-				ClassStringBuilder.AppendFormat("%sbUsesGetSetters<override>:logic = true\n\n", *Input.Indent[1]);
-			}
-
 			// Emit class-body blocks after all fields.
 			for (const uLang::CUTF8String& Block : VerseProperties.ClassBodyBlocks)
 			{

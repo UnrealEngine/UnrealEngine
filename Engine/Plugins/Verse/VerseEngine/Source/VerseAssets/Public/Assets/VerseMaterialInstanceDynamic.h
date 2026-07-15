@@ -31,8 +31,6 @@ public:
 
 private:
 
-	virtual void BeginDestroy() override;
-
 	// This is only necessary to make sure that we support a reference to this material in a uproperty that is replicated
 	// We are not really replicating the MID, the material is created as a suboject of the verse material on each computer
 	virtual bool IsSupportedForNetworking() const override { return true; }

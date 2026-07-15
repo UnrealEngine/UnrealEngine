@@ -157,7 +157,6 @@ bool FAnimationReflection::GetVersePropertiesFromObjectProperties(const FPropert
 	
 	Output.bUseGetterSetterReflection = true;
 	Output.bRequiresSceneGraphDependencies = true;
-	Output.bAddUsesGetSettersOverride = false;
 
 	Output.ParametersDependencyPackages.Add("EntityFramework/EntitySkeletalAnimation");
 	Output.ParametersDependencyPackages.Add("VerseModifier/VerseModifier");
