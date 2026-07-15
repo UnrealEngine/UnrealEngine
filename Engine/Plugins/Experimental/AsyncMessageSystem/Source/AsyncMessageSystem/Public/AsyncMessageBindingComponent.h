@@ -49,6 +49,10 @@ class UAsyncMessageBindingComponent :
 {
 	GENERATED_BODY()
 
+public:
+
+	ASYNCMESSAGESYSTEM_API UAsyncMessageBindingComponent();
+
 protected:
 
 	//~ Begin UActorComponent interface

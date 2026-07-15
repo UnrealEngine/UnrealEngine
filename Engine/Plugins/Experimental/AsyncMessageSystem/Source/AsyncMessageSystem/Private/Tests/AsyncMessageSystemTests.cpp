@@ -2,12 +2,16 @@
 
 #include "AsyncMessageSystemTests.h"
 
+#include "AsyncMessageBindingComponent.h"
 #include "AsyncMessageHandle.h"
 #include "AsyncMessageSystemBase.h"
 #include "AsyncMessageBindingEndpoint.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "NativeGameplayTags.h"
 #include "Tasks/Task.h"
+#include "Tests/AutomationCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageSystemTests)
 
@@ -23,6 +27,10 @@ namespace UE::AsyncMessageSystem
 {
 	constexpr EAutomationTestFlags QuickTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter;
 	constexpr EAutomationTestFlags StressTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::StressFilter;
+
+	// Tests that create a UWorld must not be smoke tests: smoke tests can execute during engine
+	// pre-init (FEngineLoop::FinalizePreInit), before UWorld::CreateWorld is safe to call.
+	constexpr EAutomationTestFlags WorldTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
 	
 	// Test message system interface impl
 	class FTestMessageSystem : public FAsyncMessageSystemBase
@@ -501,13 +509,193 @@ namespace UE::AsyncMessageSystem
 		
 		TestEqual(TEXT("Default endpoint did not get called, as expected"), DefaultEndpointValue, 1);
 		TestEqual(TEXT("CustomEndpoint was called correctly"), CustomEndpointValue, 1);
-		
+
 		TestSystem->Shutdown();
 		TestSystem.Reset();
-		
+
 		return true;
 	}
-	
+
+	// Regression test for UE-360888: a message queued with a desired endpoint must be delivered
+	// ONLY to listeners bound to that endpoint, and never leak to listeners on other endpoints.
+	// This models several independent "listen actors", each of which owns its own binding endpoint
+	// (as a UAsyncMessageBindingComponent would). It also verifies that an endpoint-less broadcast
+	// still reaches the default endpoint without leaking into the per-actor endpoints.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMessageSystemDesiredEndpointIsolation, "AsyncMessagePassing.Binding.DesiredEndpointIsolation", QuickTestFlags)
+	bool TMessageSystemDesiredEndpointIsolation::RunTest(const FString& InParameters)
+	{
+		TSharedPtr<FTestMessageSystem, ESPMode::ThreadSafe> TestSystem = FAsyncMessageSystemBase::CreateMessageSystem<FTestMessageSystem>();
+		TestTrue(TEXT("MessageSystem startup has been called"), TestSystem->HasStarted());
+
+		static const FAsyncMessageId TestMessageId { InternalTestTag_A };
+
+		const FAsyncMessageBindingOptions BindOptions = {};
+		const TArray<FAsyncMessageBindingOptions> BindingsToTick = { BindOptions };
+
+		// A listener on the default endpoint, standing in for a generic "any listen actor".
+		uint32 DefaultEndpointValue = 0;
+		TestSystem->BindListener(TestMessageId, [&DefaultEndpointValue](const FAsyncMessage& Message)
+		{
+			++DefaultEndpointValue;
+		},
+		BindOptions);
+
+		// Two independent endpoints, each modelling a separate actor's binding component.
+		TSharedPtr<FAsyncMessageBindingEndpoint> EndpointA = MakeShared<FAsyncMessageBindingEndpoint>();
+		TSharedPtr<FAsyncMessageBindingEndpoint> EndpointB = MakeShared<FAsyncMessageBindingEndpoint>();
+
+		uint32 EndpointAValue = 0;
+		TestSystem->BindListener(TestMessageId, [&EndpointAValue](const FAsyncMessage& Message)
+		{
+			++EndpointAValue;
+		},
+		BindOptions,
+		EndpointA);
+
+		uint32 EndpointBValue = 0;
+		TestSystem->BindListener(TestMessageId, [&EndpointBValue](const FAsyncMessage& Message)
+		{
+			++EndpointBValue;
+		},
+		BindOptions,
+		EndpointB);
+
+		// Queue a message with EndpointA as the desired endpoint.
+		// Only the listener bound to EndpointA should receive it.
+		TestSystem->QueueMessageForBroadcast(TestMessageId, /*payload*/nullptr, EndpointA);
+		TestSystem->RunOnce(BindingsToTick);
+
+		TestEqual(TEXT("Desired-endpoint message reached EndpointA's listener"), EndpointAValue, 1);
+		TestEqual(TEXT("Desired-endpoint message did NOT leak to EndpointB's listener"), EndpointBValue, 0);
+		TestEqual(TEXT("Desired-endpoint message did NOT leak to the default endpoint listener"), DefaultEndpointValue, 0);
+
+		// Now target EndpointB. Only EndpointB's listener should fire, EndpointA's count must be unchanged.
+		TestSystem->QueueMessageForBroadcast(TestMessageId, /*payload*/nullptr, EndpointB);
+		TestSystem->RunOnce(BindingsToTick);
+
+		TestEqual(TEXT("Desired-endpoint message reached EndpointB's listener"), EndpointBValue, 1);
+		TestEqual(TEXT("EndpointA's listener was not called again"), EndpointAValue, 1);
+		TestEqual(TEXT("Default endpoint listener still not called"), DefaultEndpointValue, 0);
+
+		// An endpoint-less broadcast should reach the default endpoint listener only,
+		// and must not leak into either per-actor endpoint.
+		TestSystem->QueueMessageForBroadcast(TestMessageId, /*payload*/nullptr);
+		TestSystem->RunOnce(BindingsToTick);
+
+		TestEqual(TEXT("Broadcast reached the default endpoint listener"), DefaultEndpointValue, 1);
+		TestEqual(TEXT("Broadcast did NOT leak to EndpointA's listener"), EndpointAValue, 1);
+		TestEqual(TEXT("Broadcast did NOT leak to EndpointB's listener"), EndpointBValue, 1);
+
+		TestSystem->Shutdown();
+		TestSystem.Reset();
+
+		return true;
+	}
+
+	// Regression test for UE-360888 (component lifecycle): UAsyncMessageBindingComponent must create its
+	// binding endpoint when its owner actor is initialized. If it does not (the component fails to opt in
+	// to InitializeComponent), GetEndpoint() returns null and both the Blueprint listen and send paths
+	// silently coerce that null to the world's DEFAULT endpoint, which collapses every "listen actor" into
+	// a single broadcast domain: a message sent to one actor's desired endpoint is received by all of them.
+	// This drives the component through the real actor/world lifecycle, covering both a "placed in map"
+	// component (initialized by InitializeActorsForPlay) and one added at runtime after begin play.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMessageSystemBindingComponentEndpointIsolation, "AsyncMessagePassing.Binding.BindingComponentEndpointIsolation", WorldTestFlags)
+	bool TMessageSystemBindingComponentEndpointIsolation::RunTest(const FString& InParameters)
+	{
+		FTestWorldWrapper WorldWrapper;
+		WorldWrapper.CreateTestWorld(EWorldType::GamePreview);
+		UWorld* World = WorldWrapper.GetTestWorld();
+		if (!TestNotNull(TEXT("Test world was created"), World))
+		{
+			WorldWrapper.ForwardErrorMessages(this);
+			return false;
+		}
+
+		// A component registered before the world initializes its actors, like one placed in a map.
+		AActor* PlacedActor = World->SpawnActor<AActor>();
+		UAsyncMessageBindingComponent* PlacedComponent = NewObject<UAsyncMessageBindingComponent>(PlacedActor);
+		PlacedComponent->RegisterComponent();
+
+		WorldWrapper.BeginPlayInTestWorld();
+
+		// A component added to an actor spawned at runtime, after the world has begun play.
+		AActor* RuntimeActor = World->SpawnActor<AActor>();
+		UAsyncMessageBindingComponent* RuntimeComponent = NewObject<UAsyncMessageBindingComponent>(RuntimeActor);
+		RuntimeComponent->RegisterComponent();
+
+		// Query the endpoints the same way that the Blueprint script surface does: via the endpoint interface.
+		IAsyncMessageBindingEndpointInterface* PlacedProvider = PlacedComponent;
+		IAsyncMessageBindingEndpointInterface* RuntimeProvider = RuntimeComponent;
+
+		TSharedPtr<FAsyncMessageBindingEndpoint> PlacedEndpoint = PlacedProvider->GetEndpoint();
+		TSharedPtr<FAsyncMessageBindingEndpoint> RuntimeEndpoint = RuntimeProvider->GetEndpoint();
+
+		TestTrue(TEXT("A binding component initialized with the world has a valid endpoint"), PlacedEndpoint.IsValid());
+		TestTrue(TEXT("A binding component added after begin play has a valid endpoint"), RuntimeEndpoint.IsValid());
+		TestTrue(TEXT("Each binding component owns a distinct endpoint"), PlacedEndpoint != RuntimeEndpoint);
+
+		if (PlacedEndpoint.IsValid() && RuntimeEndpoint.IsValid())
+		{
+			// Re-create the ticket's scenario with the components' real endpoints: two "listen actors"
+			// plus a default-endpoint listener sharing one binding-options queue, and a message targeted
+			// at a single actor's endpoint.
+			TSharedPtr<FTestMessageSystem, ESPMode::ThreadSafe> TestSystem = FAsyncMessageSystemBase::CreateMessageSystem<FTestMessageSystem>();
+			TestTrue(TEXT("MessageSystem startup has been called"), TestSystem->HasStarted());
+
+			static const FAsyncMessageId TestMessageId { InternalTestTag_A };
+
+			const FAsyncMessageBindingOptions BindOptions = {};
+			const TArray<FAsyncMessageBindingOptions> BindingsToTick = { BindOptions };
+
+			uint32 DefaultEndpointValue = 0;
+			TestSystem->BindListener(TestMessageId, [&DefaultEndpointValue](const FAsyncMessage& Message)
+			{
+				++DefaultEndpointValue;
+			},
+			BindOptions);
+
+			uint32 PlacedActorValue = 0;
+			TestSystem->BindListener(TestMessageId, [&PlacedActorValue](const FAsyncMessage& Message)
+			{
+				++PlacedActorValue;
+			},
+			BindOptions,
+			PlacedEndpoint);
+
+			uint32 RuntimeActorValue = 0;
+			TestSystem->BindListener(TestMessageId, [&RuntimeActorValue](const FAsyncMessage& Message)
+			{
+				++RuntimeActorValue;
+			},
+			BindOptions,
+			RuntimeEndpoint);
+
+			// Target the placed actor's endpoint: only its listener may receive the message.
+			TestSystem->QueueMessageForBroadcast(TestMessageId, /*payload*/nullptr, PlacedEndpoint);
+			TestSystem->RunOnce(BindingsToTick);
+
+			TestEqual(TEXT("Desired-endpoint message reached the targeted listen actor"), PlacedActorValue, 1);
+			TestEqual(TEXT("Desired-endpoint message did NOT leak to the other listen actor"), RuntimeActorValue, 0);
+			TestEqual(TEXT("Desired-endpoint message did NOT leak to the default endpoint listener"), DefaultEndpointValue, 0);
+
+			// An endpoint-less broadcast must not reach either listen actor's endpoint.
+			TestSystem->QueueMessageForBroadcast(TestMessageId, /*payload*/nullptr);
+			TestSystem->RunOnce(BindingsToTick);
+
+			TestEqual(TEXT("Broadcast reached the default endpoint listener"), DefaultEndpointValue, 1);
+			TestEqual(TEXT("Broadcast did NOT leak to the placed listen actor"), PlacedActorValue, 1);
+			TestEqual(TEXT("Broadcast did NOT leak to the runtime listen actor"), RuntimeActorValue, 0);
+
+			TestSystem->Shutdown();
+			TestSystem.Reset();
+		}
+
+		WorldWrapper.ForwardErrorMessages(this);
+		WorldWrapper.DestroyTestWorld(/*bForceGarbageCollect*/ true);
+
+		return true;
+	}
+
 	// Test that the handle of an message is successfully unbound
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMessageSystemUnBindingSingle, "AsyncMessagePassing.UnBinding.Single", QuickTestFlags)
 	bool TMessageSystemUnBindingSingle::RunTest(const FString& InParameters)
