@@ -5,21 +5,22 @@
 	"FriendlyName": "PerfToolset",
 	"Description": "Toolsets for runtime performance profiling and triage (CPU, GPU, frame timing) via the AI Toolset Registry.",
 	"Category": "Other",
-	"EditorOnly": false,
+	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"SupportURL": "",
-	"CanContainContent": true,
+	"CanContainContent": false,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
 	"Modules": [
 		{
 			"Name": "PerfToolset",
-			"Type": "Runtime",
-			"LoadingPhase": "PostEngineInit"
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": [ "Editor" ]
 		}
 	],
 	"Plugins": [

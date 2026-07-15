@@ -71,7 +71,7 @@ public:
 	 * @return Wall-clock frame time plus per-thread and GPU times for the most
 	 *         recently completed frame.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	UFUNCTION(meta = (AICallable), Category = "StatsToolset")
 	static FFrameTimings GetFrameTimings();
 
 	/**
@@ -83,6 +83,6 @@ public:
 	 * @return Async result that completes with the captured tree, or an empty
 	 *         array if STATS is compiled out.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	UFUNCTION(meta = (AICallable), Category = "StatsToolset")
 	static UStatsFrameTreeResult* GetFrameTree(float MinInclusiveMs = 0.05f);
 };
