@@ -823,16 +823,16 @@ namespace UE { namespace TasksTests
 
 	struct FTestRigFIFO
 	{
-		FLockFreePointerFIFOBase<FTestStruct, PLATFORM_CACHE_LINE_SIZE> Test1;
-		FLockFreePointerFIFOBase<FTestStruct, 8> Test2;
-		FLockFreePointerFIFOBase<FTestStruct, 8, 1 << 4> Test3;
+		UE::LockFreeList::Private::FLockFreePointerFIFOBase<FTestStruct, PLATFORM_CACHE_LINE_SIZE> Test1;
+		UE::LockFreeList::Private::FLockFreePointerFIFOBase<FTestStruct, 8> Test2;
+		UE::LockFreeList::Private::FLockFreePointerFIFOBase<FTestStruct, 8, 1 << 4> Test3;
 	};
 
 	struct FTestRigLIFO
 	{
-		FLockFreePointerListLIFOBase<FTestStruct, PLATFORM_CACHE_LINE_SIZE> Test1;
-		FLockFreePointerListLIFOBase<FTestStruct, 8> Test2;
-		FLockFreePointerListLIFOBase<FTestStruct, 8, 1 << 4> Test3;
+		UE::LockFreeList::Private::FLockFreePointerListLIFOBase<FTestStruct, PLATFORM_CACHE_LINE_SIZE> Test1;
+		UE::LockFreeList::Private::FLockFreePointerListLIFOBase<FTestStruct, 8> Test2;
+		UE::LockFreeList::Private::FLockFreePointerListLIFOBase<FTestStruct, 8, 1 << 4> Test3;
 	};
 
 
