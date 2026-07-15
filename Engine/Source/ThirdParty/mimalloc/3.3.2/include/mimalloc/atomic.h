@@ -41,7 +41,10 @@ terms of the MIT license. A copy of the license can be found in the file
 #else
  #define MI_ATOMIC_VAR_INIT(x)    ATOMIC_VAR_INIT(x)
 #endif
-#elif defined(_MSC_VER)
+// BEGIN EPIC MOD - Use real C11 atomics under clang-cl. clang-cl defines _MSC_VER, but the MSVC wrapper below
+// compiles atomic loads/stores as plain moves on x86/x64, which defeats race-detector instrumentation.
+#elif defined(_MSC_VER) && !defined(__clang__)
+// END EPIC MOD
 // Use MSVC C wrapper for C11 atomics
 #define  _Atomic(tp)              tp
 #define  MI_ATOMIC_VAR_INIT(x)    x
@@ -101,7 +104,9 @@ static inline intptr_t mi_atomic_addi(_Atomic(intptr_t)*p, intptr_t add);
 static inline intptr_t mi_atomic_subi(_Atomic(intptr_t)*p, intptr_t sub);
 
 
-#if defined(__cplusplus) || !defined(_MSC_VER)
+// BEGIN EPIC MOD - Keep in sync with the atomics selection above: clang-cl takes the generic C11 path
+#if defined(__cplusplus) || !defined(_MSC_VER) || defined(__clang__)
+// END EPIC MOD
 
 // In C++/C11 atomics we have polymorphic atomics so can use the typed `ptr` variants (where `tp` is the type of atomic value)
 // We use these macros so we can provide a typed wrapper in MSVC in C compilation mode as well
