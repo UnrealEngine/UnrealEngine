@@ -380,7 +380,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public void ReadHeader()
 		{
-			Header.Read(this);
+			Header.PreChildrenRead(this);
 
 			int count = _reader.ReadInt32();
 			for (int index = 0; index < count; index++)
@@ -388,6 +388,8 @@ namespace EpicGames.UHT.Utils
 				UhtType type = ReadType()!;
 				Header.AddChild(type);
 			}
+
+			Header.PostChildrenRead(this);
 		}
 
 		/// <summary>
@@ -827,8 +829,9 @@ namespace EpicGames.UHT.Utils
 		/// <param name="lastWriteTimeUtc">Last write time of the header file</param>
 		public UhtInputCacheEntry WriteHeader(DateTime lastWriteTimeUtc)
 		{
-			Header.Write(this);
+			Header.PreChildrenWrite(this);
 			WriteChildren(Header.Children);
+			Header.PostChildrenWrite(this);
 
 			int length = _writer.Length;
 			byte[]? writtenBytes = null;

@@ -270,6 +270,7 @@ namespace EpicGames.UHT.Tokenizer
 				}
 				else if (c == '\r')
 				{
+					CheckForTrailingLF(span);
 				}
 				else if (c == '\n')
 				{
@@ -425,6 +426,15 @@ namespace EpicGames.UHT.Tokenizer
 		#endregion
 
 		#region Internals
+
+		private void CheckForTrailingLF(ReadOnlySpan<char> span)
+		{
+			if (InternalPeekChar(span) != '\n')
+			{
+				throw new UhtException(this, "Found a CR without a trailing LF.  This will cause compilations issues.");
+			}
+		}
+
 		private void ClearAllComments()
 		{
 			if (_comments != null)
@@ -850,7 +860,11 @@ ResetStateMachineCheck:
 					gotNewlineBetweenComments |= gotInlineComment;
 					++_inputLine;
 				}
-				else if (c == '\r' || c == '\t' || c == ' ')
+				else if (c == '\r')
+				{
+					CheckForTrailingLF(span);
+				}
+				else if (c == '\t' || c == ' ')
 				{
 				}
 				else if (c == '/')
@@ -915,6 +929,7 @@ ResetStateMachineCheck:
 							}
 							if (commentChar == '\r')
 							{
+								CheckForTrailingLF(span);
 							}
 							else if (commentChar == '\n')
 							{

@@ -472,29 +472,45 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Write the header to the archive writer
+		/// Write the header to the archive writer things that can be written before types
 		/// </summary>
 		/// <param name="writer">Destination cache writer</param>
-		public void Write(UhtInputCacheWriter writer)
+		public void PreChildrenWrite(UhtInputCacheWriter writer)
 		{
 			writer.WriteString(Data.Span);
 			writer.WriteUInt64((ulong)HeaderFileExportFlags);
 			writer.WriteVariableLengthArray(_referencedHeaders, (writer, x) => writer.WriteString(x.FilePath));
 			writer.WriteVariableLengthArray(IncludedHeaders, (writer, x) => writer.WriteString(x.FilePath));
-			writer.WriteVariableLengthArray(AnonymousTypes, (writer, x) => x.Write(writer));
 		}
 
 		/// <summary>
-		/// Read the header from the archive
+		/// Read the header from the archive things that can be read before types
 		/// </summary>
 		/// <param name="reader">Source reader</param>
-		public void Read(UhtInputCacheReader reader)
+		public void PreChildrenRead(UhtInputCacheReader reader)
 		{
 			string source = reader.ReadString();
 			_sourceFile.SetSource(source);
 			HeaderFileExportFlags = (UhtHeaderFileExportFlags)reader.ReadUInt64();
 			ReadHeaderFiles(reader, _referencedHeaders);
 			ReadHeaderFiles(reader, IncludedHeaders);
+		}
+
+		/// <summary>
+		/// Write the header to the archive writer things that can be written after types
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public void PostChildrenWrite(UhtInputCacheWriter writer)
+		{
+			writer.WriteVariableLengthArray(AnonymousTypes, (writer, x) => x.Write(writer));
+		}
+
+		/// <summary>
+		/// Read the header from the archive things that can be read after types
+		/// </summary>
+		/// <param name="reader">Source reader</param>
+		public void PostChildrenRead(UhtInputCacheReader reader)
+		{
 			AnonymousTypes = [.. reader.ReadVariableLengthArray((reader) => { return new UhtAnonymousTypeReference(reader); })];
 		}
 

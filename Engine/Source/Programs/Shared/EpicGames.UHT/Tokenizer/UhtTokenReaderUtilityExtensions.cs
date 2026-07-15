@@ -33,6 +33,7 @@ namespace EpicGames.UHT.Tokenizer
 			"UMETA",
 			"UPROPERTY",
 			"USTRUCT",
+			"VMODULE",
 		];
 
 		/// <summary>
