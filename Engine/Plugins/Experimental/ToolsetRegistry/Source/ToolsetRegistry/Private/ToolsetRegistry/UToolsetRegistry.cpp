@@ -25,6 +25,40 @@ using UE::ToolsetRegistry::FToolDescriptor;
 using UE::ToolsetRegistry::FToolset;
 using UE::ToolsetRegistry::FToolsetRegistry;
 
+namespace UE::ToolsetRegistry::Private
+{
+	// Any of these on a UFUNCTION means the BP VM wants to route the call somewhere other
+	// than Local -- which UToolsetRegistry cannot support since it's process-local with no
+	// owning actor for RPC dispatch.
+	static constexpr EFunctionFlags NetworkingFunctionFlags = static_cast<EFunctionFlags>(
+		FUNC_NetFuncFlags | FUNC_BlueprintAuthorityOnly | FUNC_BlueprintCosmetic
+		| FUNC_NetRequest | FUNC_NetResponse);
+}
+
+UToolsetRegistry::UToolsetRegistry(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	for (TFieldIterator<UFunction> It(GetClass(), EFieldIterationFlags::None); It; ++It)
+	{
+		ensureAlwaysMsgf(!It->HasAnyFunctionFlags(UE::ToolsetRegistry::Private::NetworkingFunctionFlags),
+			TEXT("UToolsetRegistry::%ls carries a networking function flag (Server/Client/NetMulticast/etc.). "
+				 "UToolsetRegistry is a process-local utility with no owning actor to route RPCs through -- "
+				 "drop the flag or move the function to a networked class."),
+			*It->GetName());
+	}
+}
+
+int32 UToolsetRegistry::GetFunctionCallspace(UFunction* Function, FFrame* Stack)
+{
+	// Reaching this override at all means the BP VM detected a networking flag on the
+	// invoked UFUNCTION. The CDO constructor should have already asserted on it; this is
+	// a second line of defence for cases where the CDO check might have been suppressed.
+	ensureAlwaysMsgf(false,
+		TEXT("UToolsetRegistry::%ls invoked with networking dispatch active. UToolsetRegistry is process-local; RPCs are not supported."),
+		Function ? *Function->GetName() : TEXT("<null>"));
+	return FunctionCallspace::Local;
+}
+
 bool UToolsetRegistry::IsAvailable()
 {
 	return FToolsetRegistry::Get() != nullptr;

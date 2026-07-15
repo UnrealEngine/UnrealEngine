@@ -7,13 +7,12 @@
 #include "EditorAssetLibrary.h"
 #include "Factories/BlueprintFactory.h"
 #endif
-#include "Interfaces/ITargetPlatform.h"
 #include "Internationalization/Regex.h"
-#include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolsetRegistry/ClassDiscovery.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/NamePatternFilter.h"
+#include "ToolsetRegistry/RaiseScriptError.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
@@ -94,14 +93,14 @@ FString UAgentSkillToolset::CreateSkill(
 #if WITH_EDITOR
 	if (AssetName.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		UE::ToolsetRegistry::RaiseScriptError(
 			FString(TEXT("Cannot create a skill with no name.")));
 		return FString();
 	}
 
 	if (FolderPath.IsEmpty() || FolderPath[0] != '/')
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		UE::ToolsetRegistry::RaiseScriptError(
 			FString::Printf(TEXT("%s is not a valid folder path."), *FolderPath));
 		return FString();
 	}
@@ -115,7 +114,7 @@ FString UAgentSkillToolset::CreateSkill(
 
 	if (!SkillBlueprint)
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		UE::ToolsetRegistry::RaiseScriptError(
 			FString::Printf(TEXT("Unable to create AgentSkill Blueprint %s in %s."),
 				*AssetName, *FolderPath));
 		return FString();
@@ -144,7 +143,7 @@ bool UAgentSkillToolset::UpdateSkill(
 	UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
 	if (!AgentSkillClass)
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		UE::ToolsetRegistry::RaiseScriptError(
 			FString::Printf(TEXT("%s is not an AgentSkill asset."), *SkillPath));
 		return false;
 	}
@@ -152,7 +151,7 @@ bool UAgentSkillToolset::UpdateSkill(
 	UAgentSkill* AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
 	if (!AgentSkill)
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		UE::ToolsetRegistry::RaiseScriptError(
 			FString::Printf(TEXT("%s is not an AgentSkill asset."), *SkillPath));
 		return false;
 	}
@@ -164,7 +163,7 @@ bool UAgentSkillToolset::UpdateSkill(
 	if (AgentSkillClass->HasAnyClassFlags(CLASS_Native)
 		|| AgentSkillClass->HasAnyFlags(RF_Transient))
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		UE::ToolsetRegistry::RaiseScriptError(
 			FString::Printf(TEXT("%s cannot be updated through this tool because it is not backed by a saveable asset. Edit the source script or code that defines it."), *SkillPath));
 		return false;
 	}
