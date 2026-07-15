@@ -14,6 +14,8 @@
 #include "Templates/IsIntegral.h"
 #include "Templates/IsSigned.h"
 
+#include <type_traits>
+
 // Macros which can be enabled to cause DSP sample checking
 #if 0
 #define CHECK_SAMPLE(VALUE) 
@@ -850,7 +852,11 @@ namespace Audio
 			const int32 FirstCopySize = FirstNum() * sizeof(SampleType);
 			const int32 SecondCopySize = SecondNum() * sizeof(SampleType);
 
-			FMemory::Memcpy(InDestination, FirstBuffer.GetData(), FirstCopySize);
+			// GetData() is nullptr for an empty view; memcpy(dst, nullptr, 0) is UB even though benign on real libc.
+			if (FirstCopySize)
+			{
+				FMemory::Memcpy(InDestination, FirstBuffer.GetData(), FirstCopySize);
+			}
 
 			if (SecondCopySize)
 			{
@@ -874,6 +880,10 @@ namespace Audio
 	 * Basic implementation of a circular buffer built for pushing and popping arbitrary amounts of data at once.
 	 * Designed to be thread safe for SPSC; However, if Push() and Pop() are both trying to access an overlapping area of the buffer,
 	 * One of the calls will be truncated. Thus, it is advised that you use a high enough capacity that the producer and consumer are never in contention.
+	 *
+	 * Note: SPSC safety relies on FThreadSafeCounter's atomics being sequentially consistent (std::memory_order_seq_cst) -
+	 * i.e. a full memory fence that publishes the payload write before the write counter advances, so the reader never
+	 * sees a stale buffer. Swapping the counters to a weaker ordering (e.g. relaxed std::atomic) would break this.
 	 */
 	template <typename SampleType, size_t Alignment = 16>
 	class TCircularAudioBuffer
@@ -970,6 +980,9 @@ namespace Audio
 		// This can only be used for trivially copyable types.
 		int32 Push(const SampleType* InBuffer, uint32 NumSamples)
 		{
+			// Bulk path bitwise-copies; a type with a vtable/owning members would be corrupted. Use the single-element Push overloads for those.
+			static_assert(std::is_trivially_copyable_v<SampleType>, "TCircularAudioBuffer bulk Push requires a trivially copyable SampleType.");
+
 			SampleType* DestBuffer = InternalBuffer.GetData();
 			const uint32 ReadIndex = ReadCounter.GetValue();
 			const uint32 WriteIndex = WriteCounter.GetValue();
@@ -989,6 +1002,9 @@ namespace Audio
 		// Useful when acting as a blocked, mono/interleaved delay line
 		int32 PushZeros(uint32 NumSamplesOfZeros)
 		{
+			// Bulk memzero is only meaningful for types whose all-zero bit pattern is a valid value.
+			static_assert(std::is_trivially_copyable_v<SampleType>, "TCircularAudioBuffer PushZeros requires a trivially copyable SampleType.");
+
 			SampleType* DestBuffer = InternalBuffer.GetData();
 			const uint32 ReadIndex = ReadCounter.GetValue();
 			const uint32 WriteIndex = WriteCounter.GetValue();
@@ -1047,6 +1063,9 @@ namespace Audio
 		// Same as Pop(), but does not increment the read counter.
 		int32 Peek(SampleType* OutBuffer, uint32 NumSamples) const
 		{
+			// Bulk path bitwise-copies; a type with a vtable/owning members would be corrupted. Use the single-element Peek overload for those.
+			static_assert(std::is_trivially_copyable_v<SampleType>, "TCircularAudioBuffer bulk Peek requires a trivially copyable SampleType.");
+
 			const SampleType* SrcBuffer = InternalBuffer.GetData();
 			const uint32 ReadIndex = ReadCounter.GetValue();
 			const uint32 WriteIndex = WriteCounter.GetValue();
@@ -1091,9 +1110,9 @@ namespace Audio
 			}
 			else
 			{
-				SampleType* SrcBuffer = InternalBuffer.GetData();
+				const SampleType* SrcBuffer = InternalBuffer.GetData();
 				const uint32 ReadIndex = ReadCounter.GetValue();
-				
+
 				OutElement = SrcBuffer[ReadIndex];
 
 				return true;
