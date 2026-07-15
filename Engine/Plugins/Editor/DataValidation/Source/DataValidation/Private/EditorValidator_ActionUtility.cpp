@@ -29,7 +29,9 @@ bool UEditorValidator_ActionUtility::CanValidateAsset_Implementation(const FAsse
 {
 	check(InAsset);
 	UObject* Object = EditorValidatorActionUtilityHelpers::GetObjectFromAssetPtr(InAsset);
-	return Cast<UAssetActionUtility>(Object) || Cast<UActorActionUtility>(Object);
+	return (Cast<UAssetActionUtility>(Object) || Cast<UActorActionUtility>(Object))
+		// Note: Existing assets don't pass this validation as they need updating, so only trigger this when people are actually editing the asset, or explicitly requested to validate it
+		&& (InContext.GetValidationUsecase() == EDataValidationUsecase::Save || InContext.GetValidationUsecase() == EDataValidationUsecase::Manual);
 }
 
 EDataValidationResult UEditorValidator_ActionUtility::ValidateLoadedAsset_Implementation(const FAssetData& AssetData, UObject* InAsset, FDataValidationContext& InContext)
