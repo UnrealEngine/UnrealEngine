@@ -13,7 +13,7 @@
 
 TSharedPtr< FSlateStyleSet > FUserToolBoxStyle::StyleInstance = nullptr;
 TArray<FString> FUserToolBoxStyle::ExternalBrushIds;
-TMap<FString, TUniquePtr<FSlateImageBrush>> FUserToolBoxStyle::ExternalBrushes;
+TMap<FString, FSlateImageBrush*> FUserToolBoxStyle::ExternalBrushes;
 
 void FUserToolBoxStyle::Initialize()
 {
@@ -26,6 +26,9 @@ void FUserToolBoxStyle::Initialize()
 
 void FUserToolBoxStyle::Shutdown()
 {
+	ExternalBrushes.Empty();
+	ExternalBrushIds.Empty();
+
 	FSlateStyleRegistry::UnRegisterSlateStyle(*StyleInstance);
 	ensure(StyleInstance.IsUnique());
 	StyleInstance.Reset();
@@ -71,12 +74,12 @@ void FUserToolBoxStyle::AddExternalImageBrushes(const TArray<FIconInfo>& IconInf
 	{
 		const FString Key = FString::Printf(TEXT("%s_%s"), *Info.Path, *Info.IconSize.ToString());
 
-		TUniquePtr<FSlateImageBrush>* FoundBrush = ExternalBrushes.Find(Key);
+		FSlateImageBrush** FoundBrush = ExternalBrushes.Find(Key);
 
 		if (!FoundBrush)
 		{
-			TUniquePtr<FSlateImageBrush> Brush = MakeUnique<FSlateImageBrush>(Info.Path, Info.IconSize);
-			ExternalBrushes.Add(Key, MoveTemp(Brush));
+			FSlateImageBrush* Brush = new FSlateImageBrush(Info.Path, Info.IconSize);
+			ExternalBrushes.Add(Key, Brush);
 			bChanged = true;
 		}
 
@@ -84,15 +87,25 @@ void FUserToolBoxStyle::AddExternalImageBrushes(const TArray<FIconInfo>& IconInf
 
 		if (FoundBrush)
 		{
-			StyleInstance->Set(*Info.Id, FoundBrush->Get());
+			// Handing ownership off to the Slate Style, which will ultimately be responsible for deleting the resource at shutdown
+			StyleInstance->Set(*Info.Id, *FoundBrush);
 
-			ExternalBrushIds.Add(Info.Id);
+			ExternalBrushIds.AddUnique(Info.Id);
 		}
 	}
 
 	if (bChanged)
 	{
-		ReloadTextures();
+		// Load textures for any new brushes in this style set without invalidating
+		// existing resources. For full reload of externally-edited PNGs, use the 
+		// public ReloadTextures() or the UserToolbox.RefreshIcons console command.
+		if (FSlateApplication::IsInitialized())
+		{
+			if (auto Renderer = FSlateApplication::Get().GetRenderer())
+			{
+				Renderer->LoadStyleResources(*StyleInstance);
+			}
+		}
 	}
 }
 

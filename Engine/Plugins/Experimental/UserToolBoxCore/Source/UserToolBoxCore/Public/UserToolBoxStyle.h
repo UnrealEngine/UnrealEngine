@@ -35,5 +35,5 @@ private:
 
 	static TSharedPtr< class FSlateStyleSet > StyleInstance;
 	static TArray<FString> ExternalBrushIds;
-	static TMap<FString, TUniquePtr<FSlateImageBrush>> ExternalBrushes;
+	static TMap<FString, FSlateImageBrush*> ExternalBrushes;
 };

@@ -15,6 +15,7 @@ SCommandDetailsView::SCommandDetailsView()
 
 SCommandDetailsView::~SCommandDetailsView()
 {
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 }
 
 void SCommandDetailsView::Construct(const FArguments& InArgs)
@@ -38,6 +39,12 @@ void SCommandDetailsView::Construct(const FArguments& InArgs)
 		PropertyNameToHide.Add(GET_MEMBER_NAME_CHECKED(UUTBBaseCommand,Category));
 		return !PropertyNameToHide.Contains(PropertyAndParent.Property.GetFName());
 	}));
+
+	// Fire OnObjectPropertyModified when a property changes on the command object,
+	// regardless of whether the edit happened in the details panel or programmatically
+	// (e.g., via the PickAnIcon button in BaseCommandCustomization).
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SCommandDetailsView::OnCommandPropertyChanged);
+
 	this->ChildSlot
 	[
 		SNew(SHorizontalBox)
@@ -52,9 +59,19 @@ void SCommandDetailsView::Construct(const FArguments& InArgs)
 	];
 }
 
+void SCommandDetailsView::OnCommandPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent)
+{
+	UUTBBaseCommand* CurrentCommand = Command.Get();
+	if (InObject == CurrentCommand)
+	{
+		OnObjectPropertyModified.ExecuteIfBound(CurrentCommand);
+	}
+}
+
 void SCommandDetailsView::SetObject(UUTBBaseCommand* InCommand)
 {
 	
 	CommandDetailsView->SetObject(InCommand);
 	Command=InCommand;
 }
+

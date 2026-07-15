@@ -489,9 +489,12 @@ void FUTBTabEditor::NotifyTabHasChanged(UUserToolBoxBaseTab* Tab)
 
 void FUTBTabEditor::UpdateCommand(UUTBBaseCommand* Command)
 {
-
-
-	
+	// Rebuild the tab preview when a command property changes
+	UUserToolBoxBaseTab* Tab = Cast<UUserToolBoxBaseTab>(GetEditingObject());
+	if (IsValid(Tab))
+	{
+		NotifyTabHasChanged(Tab);
+	}
 }
 
 void FUTBTabEditor::UpdateCurrentSection()

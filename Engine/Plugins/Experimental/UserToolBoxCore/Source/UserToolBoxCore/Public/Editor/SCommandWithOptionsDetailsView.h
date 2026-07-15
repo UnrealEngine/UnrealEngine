@@ -32,6 +32,8 @@ public:
 	void SetObject(UUTBBaseCommand* Command);
 	
 private:
+	void OnCommandPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent);
+
 	TWeakObjectPtr<UUTBBaseCommand> Command;
 	TSharedPtr<IDetailsView>		CommandDetailsView;
 	FOnObjectPropertyModified		OnObjectPropertyModified;
