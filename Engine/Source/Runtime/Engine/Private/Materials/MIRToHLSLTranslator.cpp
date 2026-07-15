@@ -181,6 +181,71 @@ struct FPrinter
 	}
 };
 
+// Scoped helper for emitting a function-call argument list that may be pretty-printed.  When bPrettyPrint is true,
+// every argument after the first is placed on its own (indented) line, with an aligned /*Name*/ prefix comment.
+// The prefix comment is omitted if no name string is specified to the Next() function.  Usage:
+//
+//   Printer << TEXTVIEW("SomeFunction");
+//   {
+//       FCallArgListPrinter Args(Printer, /*bPrettyPrint*/ true, /*ValueColumn*/ 38);
+//       Args.Next();                       Printer << TEXTVIEW("Parameters.Foo");   // Parameters.Foo   (on '(' line)
+//       Args.Next(TEXTVIEW("BaseColor"));  Printer << LowerValue(...);              // /*BaseColor*/ <value>
+//       Args.Next();                       Printer << TEXTVIEW("Parameters.Bar");   // Parameters.Bar
+//   }
+struct FCallArgListPrinter
+{
+	FPrinter& Printer;
+	bool bPrettyPrint;
+	int32 ValueColumn;   // column (chars after the line indent) at which pretty-printed values are aligned
+	bool bFirstArg = true;
+
+	FCallArgListPrinter(FPrinter& InPrinter, bool bInPrettyPrint, int32 InValueColumn = 0)
+		: Printer(InPrinter)
+		, bPrettyPrint(bInPrettyPrint)
+		, ValueColumn(InValueColumn)
+	{
+		Printer << BeginArgs;
+		if (bPrettyPrint)
+		{
+			++Printer.Tabs;   // nest the argument lines one level under the call
+		}
+	}
+
+	~FCallArgListPrinter()
+	{
+		if (bPrettyPrint)
+		{
+			--Printer.Tabs;
+		}
+		Printer << EndArgs;
+	}
+
+	// Begins the next argument; call once immediately before emitting that argument's value.
+	// A non-empty Name prints an aligned /*Name*/ prefix comment (pretty mode only).
+	void Next(FStringView Name = FStringView())
+	{
+		if (!bFirstArg)
+		{
+			Printer << TEXT(',');
+			if (bPrettyPrint)
+			{
+				Printer << NewLine;   // NewLine reapplies the current indentation
+				if (!Name.IsEmpty())
+				{
+					Printer << TEXTVIEW("/*") << Name << TEXTVIEW("*/");
+					const int32 CommentLen = 2 + Name.Len() + 2;
+					const int32 Pad = FMath::Max(1, ValueColumn - CommentLen);
+					for (int32 i = 0; i < Pad; ++i)
+					{
+						Printer << TEXT(' ');
+					}
+				}
+			}
+		}
+		bFirstArg = false;
+	}
+};
+
 static void PrintUserIdentifier(FPrinter& Printer, FStringView Identifier)
 {
 	if (!Identifier.IsEmpty() && FChar::IsDigit(Identifier[0]))
@@ -2398,34 +2463,36 @@ struct FEntryPointCodeGen
 	void LowerSubstrateShadingModel(const MIR::FSubstrateShadingModels* SubstrateParameter)
 	{
 		Printer << TEXTVIEW("SubstrateConvertLegacyMaterial") << (SubstrateParameter->bHasDynamicShadingModels ? TEXTVIEW("Dynamic") : TEXTVIEW("Static"));
-		Printer << BeginArgs;
-		Printer << TEXTVIEW("Parameters.SubstratePixelFootprint") << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->BaseColor) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Specular) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Metallic) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Anisotropy) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SubSurfaceColor) << TEXTVIEW(",");
-		Printer << TEXT("ExtractSubsurfaceProfileInt(") << LowerValue(SubstrateParameter->SubSurfaceProfileId) << TEXTVIEW("),");
-		Printer << LowerValue(SubstrateParameter->ClearCoat) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ClearCoatRoughness) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->EmissiveColor) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Opacity) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ThinTranslucentTransmittanceColor) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ThinTranslucentSurfaceCoverage) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->WaterScatteringCoefficients) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->WaterAbsorptionCoefficients) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->WaterPhaseG) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ColorScaleBehindWater) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ShadingModel) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Normal) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Tangent) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ClearCoatNormal) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->CustomTangent) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->BasisIndexMacro) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ClearCoat_BasisIndexMacro) << TEXTVIEW(",");
-		Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
-		Printer << EndArgs;
+
+		// This call takes a large number of arguments; pretty-print one named argument per line for readability.
+		FCallArgListPrinter Args(Printer, /*bPrettyPrint*/ true, /*ValueColumn*/ 38);
+		Args.Next();                                            Printer << TEXTVIEW("Parameters.SubstratePixelFootprint");
+		Args.Next(TEXTVIEW("BaseColor"));                       Printer << LowerValue(SubstrateParameter->BaseColor);
+		Args.Next(TEXTVIEW("Specular"));                        Printer << LowerValue(SubstrateParameter->Specular);
+		Args.Next(TEXTVIEW("Metallic"));                        Printer << LowerValue(SubstrateParameter->Metallic);
+		Args.Next(TEXTVIEW("Roughness"));                       Printer << LowerValue(SubstrateParameter->Roughness);
+		Args.Next(TEXTVIEW("Anisotropy"));                      Printer << LowerValue(SubstrateParameter->Anisotropy);
+		Args.Next(TEXTVIEW("SubSurfaceColor"));                 Printer << LowerValue(SubstrateParameter->SubSurfaceColor);
+		Args.Next(TEXTVIEW("SubSurfaceProfileId"));             Printer << TEXT("ExtractSubsurfaceProfileInt(") << LowerValue(SubstrateParameter->SubSurfaceProfileId) << TEXT(")");
+		Args.Next(TEXTVIEW("ClearCoat"));                       Printer << LowerValue(SubstrateParameter->ClearCoat);
+		Args.Next(TEXTVIEW("ClearCoatRoughness"));              Printer << LowerValue(SubstrateParameter->ClearCoatRoughness);
+		Args.Next(TEXTVIEW("EmissiveColor"));                   Printer << LowerValue(SubstrateParameter->EmissiveColor);
+		Args.Next(TEXTVIEW("Opacity"));                         Printer << LowerValue(SubstrateParameter->Opacity);
+		Args.Next(TEXTVIEW("ThinTranslucentTransmittanceColor")); Printer << LowerValue(SubstrateParameter->ThinTranslucentTransmittanceColor);
+		Args.Next(TEXTVIEW("ThinTranslucentSurfaceCoverage"));  Printer << LowerValue(SubstrateParameter->ThinTranslucentSurfaceCoverage);
+		Args.Next(TEXTVIEW("WaterScatteringCoefficients"));     Printer << LowerValue(SubstrateParameter->WaterScatteringCoefficients);
+		Args.Next(TEXTVIEW("WaterAbsorptionCoefficients"));     Printer << LowerValue(SubstrateParameter->WaterAbsorptionCoefficients);
+		Args.Next(TEXTVIEW("WaterPhaseG"));                     Printer << LowerValue(SubstrateParameter->WaterPhaseG);
+		Args.Next(TEXTVIEW("ColorScaleBehindWater"));           Printer << LowerValue(SubstrateParameter->ColorScaleBehindWater);
+		Args.Next(TEXTVIEW("InShadingModel"));                  Printer << LowerValue(SubstrateParameter->ShadingModel);
+		Args.Next(TEXTVIEW("Normal"));                          Printer << LowerValue(SubstrateParameter->Normal);
+		Args.Next(TEXTVIEW("Tangent"));                         Printer << LowerValue(SubstrateParameter->Tangent);
+		Args.Next(TEXTVIEW("ClearCoat_Normal"));                Printer << LowerValue(SubstrateParameter->ClearCoatNormal);
+		Args.Next(TEXTVIEW("CustomTangent_Tangent"));           Printer << LowerValue(SubstrateParameter->CustomTangent);
+		Args.Next(TEXTVIEW("LocalBasisIndex"));                 Printer << LowerValue(SubstrateParameter->BasisIndexMacro);
+		Args.Next(TEXTVIEW("ClearCoat_SharedLocalBasisIndex")); Printer << LowerValue(SubstrateParameter->ClearCoat_BasisIndexMacro);
+		Args.Next();                                            Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
+		// Args destructor emits the closing ')'.
 	}
 
 	void LowerSubstrateToon(const MIR::FSubstrateToon* SubstrateParameter)

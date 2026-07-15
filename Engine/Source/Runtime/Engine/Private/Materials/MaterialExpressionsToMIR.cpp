@@ -7661,10 +7661,20 @@ void UMaterialExpressionSubstrateShadingModels::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-
 	FValueRef AttrValue = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), MaterialAttributesAggregate::Get());
 	UE_MIR_CHECKPOINT(Em);
+
+	BuildCommon(Em, Material.Get(), AttrValue, ShadingModelOverride,
+		WaterScatteringCoefficients, WaterAbsorptionCoefficients, WaterPhaseG, ColorScaleBehindWater,
+		HasSSS(), SubsurfaceProfile);
+}
+
+MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommon(MIR::FEmitter& Em, UMaterial* Material,
+	MIR::FValueRef AttrValue, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
+	FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
+	const bool bHasSSS, USubsurfaceProfile* SubsurfaceProfile)
+{
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
 	// Subscript a standard property from the MaterialAttributes aggregate.
 	auto GetAttr = [&](EMaterialProperty Property) -> FValueRef
@@ -7704,7 +7714,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 	FValueRef BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
 	// SSS profile
-	FValueRef SubsurfaceProfileIdArg = HasSSS() && SubsurfaceProfile
+	FValueRef SubsurfaceProfileIdArg = bHasSSS && SubsurfaceProfile
 		? CreateSubsurfaceProfileParameter(Em, SubsurfaceProfile)
 		: CreateDefaultSubsurfaceProfileParameter(Em);
 
@@ -7762,7 +7772,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 		bHasDynamicShadingModels };
 
 	FValueRef Slab = Em.SubstrateShadingModels(SubstrateShadingModelsDesc);
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, Slab);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, Slab);
 }
 
 void UMaterialExpressionSubstrateSimpleClearCoatBSDF::Build(MIR::FEmitter& Em)

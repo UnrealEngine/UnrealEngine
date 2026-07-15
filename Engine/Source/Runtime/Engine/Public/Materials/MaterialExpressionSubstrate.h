@@ -1137,6 +1137,12 @@ class UMaterialExpressionSubstrateConvertMaterialAttributes : public UMaterialEx
 		FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
 		const bool bHasSSS, USubsurfaceProfile* SSSProfile,
 		FExpressionInput& ClearCoatNormal, FExpressionInput& CustomTangent);
+
+	// Synthesize a Substrate slab from a MaterialAttributes aggregate value, mirroring UMaterialExpressionSubstrateShadingModels::BuildCommon.
+	static MIR::FValueRef BuildCommon(MIR::FEmitter& Em, UMaterial* Material,
+		MIR::FValueRef MaterialAttributesValue, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
+		FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
+		const bool bHasSSS, USubsurfaceProfile* SSSProfile);
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };

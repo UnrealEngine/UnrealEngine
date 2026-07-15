@@ -340,8 +340,9 @@ struct MIR::Internal::FModuleBuilderImpl
 				GetExpressionInputDescription(MP_FrontMaterial, MaterialInputDesc);
 				if (!RequestInputValue(MaterialInputDesc.Input).IsSet())
 				{
-					// Drain the stack seeded by RequestInputValue above.
-					while (!ExpressionStack.IsEmpty() && Module->IsValid())
+					// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
+					// MIR::FEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
+					while (!ExpressionStack.IsEmpty())
 					{
 						FMemMark MemMark{ FMemStack::Get() };
 						BuildTopMaterialExpression();
@@ -989,7 +990,12 @@ struct MIR::Internal::FModuleBuilderImpl
 				// and manually flow it into the this property material expression input pin.
 				if (MaterialAttributesValue)
 				{
-					PropertyValue = Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
+					// For Substrate hidden conversion (legacy materials), the aggregate's FrontMaterial slot is an empty default.
+					// Leave PropertyValue null so BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion fills it in below.
+					if (!(Property == MP_FrontMaterial && SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion))
+					{
+						PropertyValue = Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
+					}
 				}
 				else
 				{
@@ -1047,8 +1053,10 @@ struct MIR::Internal::FModuleBuilderImpl
 			}
 			else if (Property == MP_FrontMaterial && PropertyValue == nullptr && SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
 			{
-				// SUBSTRATE_TODO Explain this case
-				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion();
+				// Under Substrate hidden conversion, the material is legacy, so the aggregate's FrontMaterial slot is an empty
+				// default, and the front material should be constructed from the root material outputs (or material attributes
+				// will have been provided if bUseMaterialAttributes is set on the material).
+				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion(MaterialAttributesValue);
 			}
 			else if ((Property != MP_Normal || Emitter.BaseMaterial->bTangentSpaceNormal) && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property))
 			{
@@ -1221,7 +1229,9 @@ struct MIR::Internal::FModuleBuilderImpl
 	}
 
 	// Synthesizes a Substrate slab for non-Substrate materials by converting legacy root properties.
-	MIR::FValue* BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion()
+	// MaterialAttributesValue is the built MP_MaterialAttributes aggregate when the material has
+	// bUseMaterialAttributes set, taking precedence over the root property pins in that case.
+	MIR::FValue* BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion(MIR::FValue* MaterialAttributesValue)
 	{
 		MIR::FValue* FrontMaterialPropertyValue = Emitter.SubstrateDefaultSlab();
 
@@ -1241,26 +1251,50 @@ struct MIR::Internal::FModuleBuilderImpl
 						RequestInputValue(Input);
 					}
 				}
-				while (!ExpressionStack.IsEmpty() && Module->IsValid())
+
+				// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
+				// MIR::FEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
+				while (!ExpressionStack.IsEmpty())
 				{
 					FMemMark MemMark{ FMemStack::Get() };
 					BuildTopMaterialExpression();
 				}
+
+				// BuildTopMaterialExpression sets CurrentContext (and Emitter.Expression) to each expression it processes, so after
+				// the drain they are left pointing at the last-built expression, which can be part of a subgraph context.  The BuildCommon
+				// calls below read these values, and assume root material scope, so restore the root context before those run.
+				CurrentContext = RootContext;
+				Emitter.Expression = nullptr;
 			};
 
 			if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
 			{
-				check(false); // SUBSTRATE_TODO
-				return FrontMaterialPropertyValue;
-				//	// Need to root subsurface profile for the uniform scalar numeric parameter name to be correct.
-				//	USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
-				//	const bool bHasSSS = SSSProfile != nullptr;
-				//
-				//	return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
-				//		FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
-				//		*SubstrateTranslatorData.GetWaterScatteringCoefficients(), *SubstrateTranslatorData.GetWaterAbsorptionCoefficients(), *SubstrateTranslatorData.GetWaterPhaseG(), *SubstrateTranslatorData.GetColorScaleBehindWater(),
-				//		bHasSSS, SSSProfile,
-				//		*SubstrateTranslatorData.GetClearCoatNormal(), *SubstrateTranslatorData.GetCustomTangent());
+				// Legacy material authored via a MaterialAttributes graph (Make/Set Material Attributes).  Convert the
+				// aggregate's legacy attributes into a Substrate slab.
+				USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
+				const bool bHasSSS = SSSProfile != nullptr;
+
+				// Water inputs are Substrate-only pins (unconnected on a legacy material); pre-build them in case they
+				// are wired, mirroring the MD_Surface path below.  The MaterialAttributes aggregate itself was already
+				// built in Step_BuildMaterialExpressionsToIRGraph.
+				BuildInputDependencies({
+					SubstrateTranslatorData.GetWaterScatteringCoefficients(),
+					SubstrateTranslatorData.GetWaterAbsorptionCoefficients(),
+					SubstrateTranslatorData.GetWaterPhaseG(),
+					SubstrateTranslatorData.GetColorScaleBehindWater(),
+				});
+
+				if (MaterialAttributesValue)
+				{
+					FrontMaterialPropertyValue = UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommon(
+						Emitter, BaseMaterial, MIR::FValueRef(MaterialAttributesValue),
+						MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+						*SubstrateTranslatorData.GetWaterScatteringCoefficients(),
+						*SubstrateTranslatorData.GetWaterAbsorptionCoefficients(),
+						*SubstrateTranslatorData.GetWaterPhaseG(),
+						*SubstrateTranslatorData.GetColorScaleBehindWater(),
+						bHasSSS, SSSProfile);
+				}
 			}
 			else if (BaseMaterial && (BaseMaterial->MaterialDomain == MD_Surface || BaseMaterial->MaterialDomain == MD_RuntimeVirtualTexture || BaseMaterial->MaterialDomain == MD_DeferredDecal) && EditorOnlyData)
 			{
