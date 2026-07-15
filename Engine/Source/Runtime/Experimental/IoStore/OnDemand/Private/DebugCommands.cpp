@@ -57,8 +57,8 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 
 	DynamicConsoleCommands.Emplace(
 		IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("iax.LatencyTests"),
-			TEXT(""),
+			TEXT("iax.RunLatencyTests"),
+			TEXT("Runs a latency test for every url in every active hostgroup"),
 			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::RunLatencyTests),
 			ECVF_Default));
 
@@ -180,27 +180,30 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 
 void FOnDemandDebugCommands::RunLatencyTests() const
 {
-	bool bLoggedHostGroup = false;
-
-	FHostGroupManager::Get().ForEachHostGroup([&bLoggedHostGroup](const FIASHostGroup& HostGroup)
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
 	{
-		if (!HostGroup.IsResolved() || HostGroup.GetHostUrls().IsEmpty())
+		bool bLoggedHostGroup = false;
+
+		FHostGroupManager::Get().ForEachHostGroup([&bLoggedHostGroup](const FIASHostGroup& HostGroup)
 		{
-			return;
-		}
+			if (!HostGroup.IsResolved() || HostGroup.GetHostUrls().IsEmpty())
+			{
+				return;
+			}
 
-		bLoggedHostGroup = true;
+			bLoggedHostGroup = true;
 
-		UE_LOGF(LogIas, Log, "--------------------------------------------------------------------------------");
-		UE_LOGF(LogIas, Log, "Testing Hostgroup '%ls':", *HostGroup.GetName().ToString());
+			UE_LOGF(LogIas, Log, "--------------------------------------------------------------------------------");
+			UE_LOGF(LogIas, Log, "Testing Hostgroup '%ls':", *HostGroup.GetName().ToString());
 
-		for (const FAnsiString& Url : HostGroup.GetHostUrls())
-		{
-			ConnectionTest(Url, HostGroup.GetTestPath(), 0);
-		}
+			for (const FAnsiString& Url : HostGroup.GetHostUrls())
+			{
+				ConnectionTest(Url, HostGroup.GetTestPath(), 0);
+			}
+		});
+
+		UE_CLOGF(bLoggedHostGroup, LogIas, Log, "--------------------------------------------------------------------------------");
 	});
-
-	UE_CLOGF(bLoggedHostGroup, LogIas, Log, "--------------------------------------------------------------------------------");
 }
 
 void FOnDemandDebugCommands::RecordReplayStop()
