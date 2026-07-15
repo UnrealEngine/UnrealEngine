@@ -87,6 +87,7 @@ public:
 	private:
 		FSkinningSceneExtension* SceneData = nullptr;
 		const FSceneViewFamily& ViewFamily;
+		FRDGBufferSRVRef BatchAnimSlotUsageSRV = nullptr;
 	};
 
 	friend class FUpdater;
@@ -211,6 +212,7 @@ private:
 		FBuffers();
 
 		TPersistentByteAddressBuffer<FSkinningHeader> HeaderDataBuffer;
+		TPersistentByteAddressBuffer<uint32> PrimitiveToBatchBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneMapBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneHierarchyBuffer;
 		TPersistentByteAddressBuffer<float> BoneObjectSpaceBuffer;
@@ -223,6 +225,7 @@ private:
 	{
 	public:
 		TByteAddressBufferScatterUploader<FSkinningHeader> HeaderDataUploader;
+		TByteAddressBufferScatterUploader<uint32> PrimitiveToBatchUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneMapUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneHierarchyUploader;
 		TByteAddressBufferScatterUploader<float> BoneObjectSpaceUploader;
@@ -243,6 +246,7 @@ private:
 		FSkinningSceneParameters& Parameters,
 		FRDGBuilder& GraphBuilder,
 		const FGameTime& CurrentTime,
+		FRDGBufferSRVRef BatchAnimSlotUsageSRV,
 		ESkinningProviderPhase Phase
 	);
 
@@ -270,6 +274,7 @@ private:
 	FSpanAllocator BoneHierarchyAllocator;
 	FSpanAllocator ObjectSpaceAllocator;
 	FSpanAllocator TransformAllocator;
+	FSpanAllocator BatchIndexAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
 	TSet<int32> AllocatedHeaderDataIndices;
 	TSet<int32> UnbatchedInstancedHeaderDataIndices;
@@ -277,6 +282,7 @@ private:
 	{
 		FHeaderData    HeaderData;
 		TArray<int32>  PrimitiveIndices;
+		uint32         BatchIndex = INDEX_NONE;
 	};
 	TMap<FSkinningAssetBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
 	TMap<FSkinningAssetBatchKey, uint32> PendingBatchAnimationCountResizes;

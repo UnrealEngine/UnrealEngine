@@ -36,6 +36,7 @@ namespace DynamicWind::Stats
 			SET_DWORD_STAT(STAT_DynamicWind_AliveSlots,            Counters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS]);
 			SET_DWORD_STAT(STAT_DynamicWind_PerSlotForceMatches,   Counters[DYNAMIC_WIND_COUNTER_PER_SLOT_FORCES]);
 			SET_DWORD_STAT(STAT_DynamicWind_PerSlotCapsuleMatches, Counters[DYNAMIC_WIND_COUNTER_PER_SLOT_CAPSULES]);
+			SET_DWORD_STAT(STAT_DynamicWind_CardinalsEmitted,      Counters[DYNAMIC_WIND_COUNTER_CARDINALS_EMITTED]);
 			Done->DispatchCounters->Unlock();
 		}
 	}

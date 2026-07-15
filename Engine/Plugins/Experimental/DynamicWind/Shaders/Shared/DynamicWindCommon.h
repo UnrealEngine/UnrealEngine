@@ -6,6 +6,9 @@
 
 #define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8
 
+// Bitmask of all valid cardinal directions (low DYNAMIC_WIND_DIRECTIONALITY_SLICES bits set).
+#define DYNAMIC_WIND_DIRECTIONALITY_MASK ((1u << DYNAMIC_WIND_DIRECTIONALITY_SLICES) - 1u)
+
 // Per-group stride into the shared dispatch-indirect-args buffer used by both the Integrate
 // and ConcatenateScatter passes. Each group holds *two* indirect dispatch arg tuples (X,Y,Z):
 //   [0..2] = integrate.X/Y/Z
@@ -179,11 +182,15 @@ struct FDynamicWindIntegrateTrackHeader
 #define DYNAMIC_WIND_SLOT_DIRECTIONALITY_SHIFT   2u
 #define DYNAMIC_WIND_SLOT_DIRECTIONALITY_MASK    (0x7u << DYNAMIC_WIND_SLOT_DIRECTIONALITY_SHIFT)
 
+#define DYNAMIC_WIND_PACKED_FLAG_FIRST_FRAME       (1u << 0)
+#define DYNAMIC_WIND_PACKED_FLAG_WRITE_PREVIOUS    (1u << 1)
+#define DYNAMIC_WIND_PACKED_FLAG_IS_NANITE         (1u << 2)
 #define DYNAMIC_WIND_COUNTER_VISIBLE_COUNT       0
 #define DYNAMIC_WIND_COUNTER_PER_SLOT_FORCES     1
 #define DYNAMIC_WIND_COUNTER_PER_SLOT_CAPSULES   2
 #define DYNAMIC_WIND_COUNTER_ALIVE_SLOTS         3
-#define DYNAMIC_WIND_NUM_DISPATCH_COUNTERS       4
+#define DYNAMIC_WIND_COUNTER_CARDINALS_EMITTED   4
+#define DYNAMIC_WIND_NUM_DISPATCH_COUNTERS       5
 
 struct FDynamicWindTrackSlot
 {
@@ -235,7 +242,7 @@ struct FDynamicWindHeaderEmitDesc
 	uint PerSlotLocalRotationBase;
 	uint AssetEntryIndex;
 	uint PackedFlags;
-	uint _Pad0;
+	uint BatchIndex;
 	uint _Pad1;
 	uint _Pad2;
 };

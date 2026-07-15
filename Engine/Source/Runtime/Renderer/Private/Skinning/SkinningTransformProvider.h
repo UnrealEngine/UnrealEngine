@@ -18,8 +18,8 @@ struct FSkeletonBatch
 	FSkinningAssetBatchKey BatchKey;
 	uint32 MaxBoneTransforms = 0u;
 	uint32 UniqueAnimationCount = 0u;
+	uint32 BatchIndex = (uint32)INDEX_NONE;
 };
-
 
 enum class EDirtyBoneTransforms : uint8
 {
@@ -85,7 +85,8 @@ public:
 			FRDGBuilder& InGraphBuilder,
 			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
-			FRDGBufferSRVRef InBoneMapBufferSRV
+			FRDGBufferSRVRef InBoneMapBufferSRV,
+			FRDGBufferSRVRef InBatchAnimSlotUsageSRV = nullptr
 		)
 		: Primitives(InPrimitives)
 		, Proxies(InProxies)
@@ -96,6 +97,7 @@ public:
 		, ScatterUploadBuilder(InScatterUploadBuilder)
 		, TransformBuffer(InTransformBuffer)
 		, BoneMapBufferSRV(InBoneMapBufferSRV)
+		, BatchAnimSlotUsageSRV(InBatchAnimSlotUsageSRV)
 		{
 		}
 
@@ -109,6 +111,7 @@ public:
 		FRDGScatterUploadBuilder& ScatterUploadBuilder;
 		FRDGBufferRef TransformBuffer;
 		FRDGBufferSRVRef BoneMapBufferSRV;
+		FRDGBufferSRVRef BatchAnimSlotUsageSRV;
 	};
 
 	DECLARE_DELEGATE_OneParam(FOnProvideTransforms, FProviderContext&);
