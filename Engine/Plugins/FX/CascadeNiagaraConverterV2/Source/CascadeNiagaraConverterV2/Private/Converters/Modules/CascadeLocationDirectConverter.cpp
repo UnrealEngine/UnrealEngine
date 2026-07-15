@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Converters/IFXConverters.h"
+#include "Converters/FXConverterFactories.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Core/CascadeNiagaraConversionContexts.h"
+
+#include "Particles/Location/ParticleModuleLocationDirect.h"
+
+class FCascadeLocationDirectConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleLocationDirect::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeDirectLocationConverter"); }
+
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		using namespace CascadeConv;
+
+		UParticleModuleLocationDirect* Module = CastChecked<UParticleModuleLocationDirect>(Args.CascadeModule);
+		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+
+		UCascadeConvScriptInput* LocationInput = CreateScriptInputForDistribution(Module->Location.Distribution);
+
+		if (!DistributionAlwaysEqualsFloat(Module->LocationOffset.Distribution, 0.0f))
+		{
+			UCascadeConvScriptContext* AddScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
+			AddScript->SetParameter(TEXT("A"), LocationInput);
+			AddScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->LocationOffset.Distribution));
+			LocationInput = CreateScriptInputDynamic(AddScript, ECascadeConvScriptInputType::Vec3);
+		}
+
+		if (!DistributionAlwaysEqualsFloat(Module->ScaleFactor.Distribution, 1.0f))
+		{
+			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+			MultiplyScript->SetParameter(TEXT("A"), LocationInput);
+			MultiplyScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->ScaleFactor.Distribution));
+			LocationInput = CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Vec3);
+		}
+
+		UCascadeConvScriptContext* VecToPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VecToPos)));
+		VecToPosScript->SetParameter(TEXT("Input Position"), LocationInput);
+		UCascadeConvScriptInput* PositionInput = CreateScriptInputDynamic(VecToPosScript, ECascadeConvScriptInputType::Position);
+
+		UCascadeConvScriptContext* TransformPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformPosition)));
+		TransformPosScript->SetParameter(TEXT("Position"), PositionInput);
+		PositionInput = CreateScriptInputDynamic(TransformPosScript, ECascadeConvScriptInputType::Position);
+
+		// Direct location overwrites particle position each frame.
+		Emitter->SetParameterDirectly(TEXT("Particles.Position"), PositionInput, ECascadeConvScriptExecutionCategory::ParticleUpdate);
+	}
+};
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeLocationDirectConverter()
+{
+	return MakeUnique<FCascadeLocationDirectConverter>();
+}

@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Converters/IFXConverters.h"
+#include "Converters/FXConverterFactories.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Core/CascadeNiagaraConversionContexts.h"
+
+#include "Particles/Velocity/ParticleModuleVelocity.h"
+
+class FCascadeParticleVelocityConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleVelocity::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeParticleVelocityConverter"); }
+
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		using namespace CascadeConv;
+
+		UParticleModuleVelocity* Module = CastChecked<UParticleModuleVelocity>(Args.CascadeModule);
+		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+		const bool bWorldSpace = Module->bInWorldSpace;
+
+		bool bNeedSolver = false;
+
+		if (!DistributionAlwaysEqualsFloat(Module->StartVelocity.Distribution, 0.0f))
+		{
+			bNeedSolver = true;
+			// AddModuleScript (not FindOrAdd) so stacked Velocity modules each add and compose, rather than the second
+			// deduping onto the first.
+			UCascadeConvScriptContext* AddVelocityScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocity), FCascadeConvScriptVersion(1, 2)));
+			Emitter->AddModuleScript(TEXT("AddVelocityInCone"), AddVelocityScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+			AddVelocityScript->SetParameter(TEXT("Velocity"), CreateScriptInputForDistribution(Module->StartVelocity.Distribution));
+			if (bWorldSpace)
+			{
+				AddVelocityScript->SetParameter(TEXT("Rotation Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("World")));
+			}
+		}
+
+		if (!DistributionAlwaysEqualsFloat(Module->StartVelocityRadial.Distribution, 0.0f))
+		{
+			bNeedSolver = true;
+			// Radial velocity = velocity away from a point; use AddVelocityFromPoint (which has "Velocity Strength").
+			UCascadeConvScriptContext* PointForceScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocityFromPoint)));
+			Emitter->AddModuleScript(TEXT("PointForce"), PointForceScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+			PointForceScript->SetParameter(TEXT("Velocity Strength"), CreateScriptInputForDistribution(Module->StartVelocityRadial.Distribution));
+		}
+
+		if (bNeedSolver)
+		{
+			Emitter->FindOrAddModuleScript(
+				TEXT("SolveForcesAndVelocity"),
+				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SolveForcesAndVelocity)),
+				ECascadeConvScriptExecutionCategory::ParticleUpdate);
+		}
+	}
+};
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeParticleVelocityConverter()
+{
+	return MakeUnique<FCascadeParticleVelocityConverter>();
+}

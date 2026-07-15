@@ -1,0 +1,766 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Core/CascadeNiagaraConversionContexts.h"
+
+#include "CascadeNiagaraConverterV2Module.h"
+
+#include "NiagaraClipboard.h"
+#include "NiagaraEditorUtilities.h"
+#include "NiagaraGraph.h"
+#include "NiagaraMessages.h"
+#include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeInput.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraSettings.h"
+#include "NiagaraSystem.h"
+
+#include "Particles/ParticleEmitter.h"
+
+#include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "ViewModels/NiagaraEmitterViewModel.h"
+#include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/NiagaraStackEventScriptItemGroup.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#include "ViewModels/Stack/NiagaraStackViewModel.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CascadeNiagaraConversionContexts)
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// CascadeConv::CreateScriptContext
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+UCascadeConvScriptContext* CascadeConv::CreateScriptContext(const FCascadeConvCreateScriptContextArgs& Args)
+{
+	UCascadeConvScriptContext* ScriptContext = NewObject<UCascadeConvScriptContext>();
+	if (Args.bScriptVersionSet || Args.ScriptVersion.MajorVersion != 0 || Args.ScriptVersion.MinorVersion != 0)
+	{
+		ScriptContext->Init(Args.ScriptAsset, Args.ScriptVersion);
+	}
+	else
+	{
+		ScriptContext->Init(Args.ScriptAsset);
+	}
+	return ScriptContext;
+}
+
+UCascadeConvSystemContext* CascadeConv::CreateSystemConversionContext(UNiagaraSystem* InSystem)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
+	FNiagaraSystemViewModelOptions SystemViewModelOptions = FNiagaraSystemViewModelOptions();
+	SystemViewModelOptions.bCanAutoCompile = false;
+	SystemViewModelOptions.bCanSimulate = false;
+	SystemViewModelOptions.EditMode = ENiagaraSystemViewModelEditMode::SystemAsset;
+	SystemViewModelOptions.MessageLogGuid = InSystem->GetAssetGuid();
+	SystemViewModel->Initialize(*InSystem, SystemViewModelOptions);
+
+	UCascadeConvSystemContext* SystemConversionContext = NewObject<UCascadeConvSystemContext>();
+	SystemConversionContext->Init(InSystem, SystemViewModel);
+	return SystemConversionContext;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// UCascadeConvScriptInput
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+void UCascadeConvScriptInput::Init(UNiagaraClipboardFunctionInput* InClipboardFunctionInput, const ECascadeConvScriptInputType InInputType, const FNiagaraTypeDefinition& InTypeDefinition)
+{
+	ClipboardFunctionInput = InClipboardFunctionInput;
+	InputType = InInputType;
+	TypeDefinition = InTypeDefinition;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// UCascadeConvScriptContext
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+void UCascadeConvScriptContext::Init(const FAssetData& InNiagaraScriptAssetData, TOptional<FCascadeConvScriptVersion> InNiagaraScriptVersion /*= TOptional<FCascadeConvScriptVersion>()*/)
+{
+	Script = Cast<UNiagaraScript>(InNiagaraScriptAssetData.GetAsset());
+	if (Script == nullptr)
+	{
+		Log("Failed to create script! AssetData path was invalid or not a UNiagaraScript!: " + InNiagaraScriptAssetData.PackagePath.ToString(), ENiagaraMessageSeverity::Error);
+		return;
+	}
+
+	if (InNiagaraScriptVersion.IsSet())
+	{
+		bool bFoundVersion = false;
+		const int32 InMajorVersion = InNiagaraScriptVersion->MajorVersion;
+		const int32 InMinorVersion = InNiagaraScriptVersion->MinorVersion;
+		for (const FNiagaraAssetVersion& Version : Script->GetAllAvailableVersions())
+		{
+			if (Version.MajorVersion == InMajorVersion && Version.MinorVersion == InMinorVersion)
+			{
+				ScriptVersionGuid = Version.VersionGuid;
+				bFoundVersion = true;
+				break;
+			}
+		}
+
+		if (bFoundVersion == false)
+		{
+			Log(FString::Printf(TEXT("Failed to get script version! Supplied major version (%d) and minor version (%d) did not map to an available version!"), InMajorVersion, InMinorVersion), ENiagaraMessageSeverity::Error);
+			return;
+		}
+	}
+	else if (Script->IsVersioningEnabled())
+	{
+		// No explicit version requested: select the latest available version (the equivalent of upgrading the
+		// module in-editor). This keeps the version we paste in sync with the latest source we gather inputs from
+		// below — otherwise inputs would be built against the latest source but pasted onto the older exposed
+		// version, silently failing to bind.
+		bool bHaveLatest = false;
+		FNiagaraAssetVersion LatestVersion;
+		for (const FNiagaraAssetVersion& Version : Script->GetAllAvailableVersions())
+		{
+			if (!bHaveLatest || LatestVersion < Version)
+			{
+				LatestVersion = Version;
+				bHaveLatest = true;
+			}
+		}
+
+		if (bHaveLatest)
+		{
+			ScriptVersionGuid = LatestVersion.VersionGuid;
+		}
+	}
+
+	// Gather the inputs to this script for validating UCascadeConvScriptInputs that are set.
+	UNiagaraScriptSourceBase* ScriptSourceBase = ScriptVersionGuid.IsValid() ? Script->GetSource(ScriptVersionGuid) : Script->GetLatestSource();
+	UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(ScriptSourceBase);
+	if (ScriptSource == nullptr || ScriptSource->NodeGraph == nullptr)
+	{
+		Log(FString::Printf(TEXT("Niagara script \"%s\" has no editor source graph; skipping input validation."), *Script->GetName()), ENiagaraMessageSeverity::Error);
+		return;
+	}
+	UNiagaraGraph* ScriptSourceGraph = ScriptSource->NodeGraph;
+
+	const TMap<FNiagaraVariable, FInputPinsAndOutputPins> VarToPinsMap = ScriptSourceGraph->CollectVarsToInOutPinsMap();
+	for (auto It = VarToPinsMap.CreateConstIterator(); It; ++It)
+	{
+		if (It->Value.OutputPins.Num() > 0)
+		{
+			const FNiagaraVariable& Var = It->Key;
+			FName NamespacelessName;
+			TArray<FName> NameSpaces = FNiagaraEditorUtilities::DecomposeVariableNamespace(Var.GetName(), NamespacelessName);
+			if (NameSpaces.Contains("Module"))
+			{
+				InputNameToTypeDefMap.Add(NamespacelessName.ToString(), Var.GetType());
+			}
+		}
+	}
+
+	const TArray<FNiagaraVariable> StaticSwitchVars = ScriptSourceGraph->FindStaticSwitchInputs();
+	for (const FNiagaraVariable& Var : StaticSwitchVars)
+	{
+		InputNameToTypeDefMap.Add(FNiagaraEditorUtilities::GetNamespacelessVariableNameString(Var.GetName()), Var.GetType());
+	}
+}
+
+bool UCascadeConvScriptContext::SetParameter(FString ParameterName, UCascadeConvScriptInput* ParameterInput, bool bInHasEditCondition /*= false*/, bool bInEditConditionValue /*= false*/)
+{
+	if (ParameterInput == nullptr)
+	{
+		return false;
+	}
+	if (ParameterInput->ClipboardFunctionInput == nullptr)
+	{
+		return false;
+	}
+
+	const FNiagaraTypeDefinition* InputTypeDef = InputNameToTypeDefMap.Find(ParameterName);
+	if (InputTypeDef == nullptr)
+	{
+		Log("Failed to set parameter " + ParameterName + ": Could not find input with this name!", ENiagaraMessageSeverity::Error);
+		return false;
+	}
+
+	// FNiagaraTypeDefinition equality compares the static (compile-time) flag, so a plain enum/bool input won't
+	// match a TF_Static module input (e.g. DynamicMaterialParameters' "Write Parameter Index 0" switch). When the
+	// two share a base type and differ only on that flag, retype the input to the module's type so it still binds.
+	if (ParameterInput->TypeDefinition != *InputTypeDef && ParameterInput->TypeDefinition.IsSameBaseDefinition(*InputTypeDef))
+	{
+		ParameterInput->TypeDefinition = *InputTypeDef;
+		ParameterInput->ClipboardFunctionInput->InputType = *InputTypeDef;
+	}
+
+	if (ParameterInput->TypeDefinition != *InputTypeDef)
+	{
+		Log("Failed to set parameter " + ParameterName + ": Input types did not match! \n Tried to set: " + ParameterInput->TypeDefinition.GetName() + " | Input type was: " + InputTypeDef->GetName(), ENiagaraMessageSeverity::Error);
+		return false;
+	}
+
+	ParameterInput->ClipboardFunctionInput->bHasEditCondition = bInHasEditCondition;
+	ParameterInput->ClipboardFunctionInput->bEditConditionValue = bInEditConditionValue;
+	ParameterInput->ClipboardFunctionInput->InputName = FName(*ParameterName);
+	FunctionInputs.Add(ParameterInput->ClipboardFunctionInput);
+	StackMessages.Append(ParameterInput->StackMessages);
+	return true;
+}
+
+const UNiagaraClipboardFunctionInput* UCascadeConvScriptContext::ExtractFunctionInput(const FString& InputName)
+{
+	const FName Name(*InputName);
+	for (int32 Index = 0; Index < FunctionInputs.Num(); ++Index)
+	{
+		if (FunctionInputs[Index] != nullptr && FunctionInputs[Index]->InputName == Name)
+		{
+			const UNiagaraClipboardFunctionInput* Found = FunctionInputs[Index];
+			FunctionInputs.RemoveAt(Index);
+			return Found;
+		}
+	}
+	return nullptr;
+}
+
+void UCascadeConvScriptContext::Log(FString Message, ENiagaraMessageSeverity Severity, bool bIsVerbose /*= false*/)
+{
+	StackMessages.Add(FCascadeConvMessage(Message, Severity, bIsVerbose));
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// UCascadeConvEmitterContext
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+void UCascadeConvEmitterContext::Cleanup()
+{
+	Emitter = FVersionedNiagaraEmitter();
+	EmitterHandleViewModel.Reset();
+	StackEntryAddActions.Empty();
+	RendererNameToStagedRendererPropertiesMap.Empty();
+}
+
+UCascadeConvScriptContext* UCascadeConvEmitterContext::FindOrAddModuleScript(FString ScriptNameString, FCascadeConvCreateScriptContextArgs CreateScriptContextArgs, ECascadeConvScriptExecutionCategory ModuleScriptExecutionCategory)
+{
+	return PrivateFindOrAddModuleScript(ScriptNameString, CreateScriptContextArgs, FCascadeConvStackEntryID(ModuleScriptExecutionCategory));
+}
+
+UCascadeConvScriptContext* UCascadeConvEmitterContext::FindOrAddModuleEventScript(FString ScriptNameString, FCascadeConvCreateScriptContextArgs CreateScriptContextArgs, FCascadeConvEventHandlerAddAction EventHandlerAddAction)
+{
+	return PrivateFindOrAddModuleScript(ScriptNameString, CreateScriptContextArgs, FCascadeConvStackEntryID(EventHandlerAddAction));
+}
+
+UCascadeConvScriptContext* UCascadeConvEmitterContext::PrivateFindOrAddModuleScript(const FString& ScriptNameString, const FCascadeConvCreateScriptContextArgs& CreateScriptContextArgs, const FCascadeConvStackEntryID& StackEntryID)
+{
+	const FName ScriptName = FName(ScriptNameString);
+	FCascadeConvStackEntryAddAction* StackEntryAddAction = StackEntryAddActions.FindByPredicate([&ScriptName](const FCascadeConvStackEntryAddAction& AddAction) { return AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module && AddAction.ModuleName == ScriptName; });
+	if (StackEntryAddAction != nullptr)
+	{
+		return StackEntryAddAction->ScriptConversionContext;
+	}
+
+	UCascadeConvScriptContext* ScriptContext = CascadeConv::CreateScriptContext(CreateScriptContextArgs);
+	StackEntryAddActions.Emplace(ScriptContext, StackEntryID, ScriptName);
+	return ScriptContext;
+}
+
+UCascadeConvScriptContext* UCascadeConvEmitterContext::FindModuleScript(FString ScriptNameString)
+{
+	const FName ScriptName = FName(ScriptNameString);
+	FCascadeConvStackEntryAddAction* StackEntryAddAction = StackEntryAddActions.FindByPredicate([&ScriptName](const FCascadeConvStackEntryAddAction& AddAction) { return AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module && AddAction.ModuleName == ScriptName; });
+	if (StackEntryAddAction != nullptr)
+	{
+		return StackEntryAddAction->ScriptConversionContext;
+	}
+	return nullptr;
+}
+
+void UCascadeConvEmitterContext::AddModuleScript(FString ScriptNameString, UCascadeConvScriptContext* ScriptConversionContext, ECascadeConvScriptExecutionCategory ModuleScriptExecutionCategory)
+{
+	StackEntryAddActions.Emplace(ScriptConversionContext, FCascadeConvStackEntryID(ModuleScriptExecutionCategory), FName(ScriptNameString));
+}
+
+void UCascadeConvEmitterContext::AddModuleEventScript(FString ScriptNameString, UCascadeConvScriptContext* ScriptConversionContext, FCascadeConvEventHandlerAddAction EventHandlerAddAction)
+{
+	StackEntryAddActions.Emplace(ScriptConversionContext, FCascadeConvStackEntryID(EventHandlerAddAction), FName(ScriptNameString));
+}
+
+void UCascadeConvEmitterContext::SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory SetParameterExecutionCategory)
+{
+	if (ParameterInput == nullptr || ParameterInput->ClipboardFunctionInput == nullptr)
+	{
+		return;
+	}
+
+	const FName ParameterName = FName(ParameterNameString);
+	const FNiagaraVariable TargetVariable = FNiagaraVariable(ParameterInput->TypeDefinition, ParameterName);
+	const TArray<FNiagaraVariable> InVariables = { TargetVariable };
+	const TArray<FString> InVariableDefaults = { FString() };
+	UNiagaraClipboardFunction* Assignment = UNiagaraClipboardFunction::CreateAssignmentFunction(this, "SetParameter", InVariables, InVariableDefaults);
+	ParameterInput->ClipboardFunctionInput->InputName = ParameterName;
+	Assignment->Inputs.Add(ParameterInput->ClipboardFunctionInput);
+	StackEntryAddActions.Emplace(Assignment, FCascadeConvStackEntryID(SetParameterExecutionCategory));
+}
+
+void UCascadeConvEmitterContext::AddRenderer(FString RendererNameString, UNiagaraRendererProperties* NewRendererProperties)
+{
+	RendererNameToStagedRendererPropertiesMap.Add(RendererNameString, NewRendererProperties);
+}
+
+UNiagaraRendererProperties* UCascadeConvEmitterContext::FindRenderer(FString RendererNameString)
+{
+	TObjectPtr<UNiagaraRendererProperties>* PropsPtr = RendererNameToStagedRendererPropertiesMap.Find(RendererNameString);
+	return PropsPtr ? PropsPtr->Get() : nullptr;
+}
+
+TArray<UNiagaraRendererProperties*> UCascadeConvEmitterContext::GetAllRenderers()
+{
+	TArray<TObjectPtr<UNiagaraRendererProperties>> OutRendererProperties;
+	RendererNameToStagedRendererPropertiesMap.GenerateValueArray(OutRendererProperties);
+	return OutRendererProperties;
+}
+
+void UCascadeConvEmitterContext::Log(FString Message, ENiagaraMessageSeverity Severity, bool bIsVerbose /*= false*/)
+{
+	EmitterMessages.Add(FCascadeConvMessage(Message, Severity, bIsVerbose));
+}
+
+void UCascadeConvEmitterContext::LogWithTitle(FString Message, FString ShortDescription, ENiagaraMessageSeverity Severity, bool bIsVerbose /*= false*/)
+{
+	FCascadeConvMessage& NewMessage = EmitterMessages.Add_GetRef(FCascadeConvMessage(MoveTemp(Message), Severity, bIsVerbose));
+	NewMessage.ShortDescription = MoveTemp(ShortDescription);
+}
+
+void UCascadeConvEmitterContext::Finalize()
+{
+	// If finalizing directly from an emitter, pass nullptr for the owning system conversion context.
+	InternalFinalizeEvents(nullptr);
+	InternalFinalizeStackEntryAddActions();
+}
+
+void UCascadeConvEmitterContext::InternalFinalizeEvents(UCascadeConvSystemContext* OwningSystemConversionContext)
+{
+	const TSharedRef<FNiagaraEmitterViewModel>& EmitterViewModel = EmitterHandleViewModel->GetEmitterViewModel();
+	const bool bFinalizingFromSystemConversionContext = OwningSystemConversionContext != nullptr;
+
+	for (FCascadeConvEventHandlerAddAction& EventHandlerAddAction : EventHandlerAddActions)
+	{
+		if (EventHandlerAddAction.Mode == ECascadeConvEventHandlerAddMode::AddEventAndEventGenerator && bFinalizingFromSystemConversionContext)
+		{
+			const FName& SourceEmitterName = EventHandlerAddAction.AddEventGeneratorOptions.SourceEmitterName;
+			if (UCascadeConvEmitterContext* SourceEmitterConversionContext = OwningSystemConversionContext->FindEmitterConversionContextByName(SourceEmitterName))
+			{
+				if (FVersionedNiagaraEmitterData* SourceEmitterData = SourceEmitterConversionContext->GetEmitter()->GetLatestEmitterData())
+				{
+					SourceEmitterData->bRequiresPersistentIDs = true;
+				}
+				SourceEmitterConversionContext->FindOrAddModuleScript("EventGenerator", FCascadeConvCreateScriptContextArgs(EventHandlerAddAction.AddEventGeneratorOptions.EventGeneratorScriptAssetData), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+				EventHandlerAddAction.SourceEmitterID = SourceEmitterConversionContext->GetEmitterHandleId();
+			}
+			else
+			{
+				Log("Converter failed to find Emitter named: \"" + SourceEmitterName.ToString() + "\" to add event generator to.", ENiagaraMessageSeverity::Error, false);
+			}
+		}
+
+		FNiagaraEventScriptProperties EventScriptProps = EventHandlerAddAction.GetEventScriptProperties();
+		EmitterViewModel->AddEventHandler(EventScriptProps, true);
+		EmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry()->RefreshChildren();
+	}
+}
+
+void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
+{
+	TSharedRef<FNiagaraSystemViewModel> OwningSystemViewModel = EmitterHandleViewModel->GetOwningSystemViewModel();
+	TArray<UNiagaraStackItemGroup*> StackItemGroups;
+	EmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType<UNiagaraStackItemGroup>(StackItemGroups);
+	EmitterHandleViewModel->SetIsEnabled(bEnabled);
+
+	auto GetStackItemGroupForStackEntryID = [&StackItemGroups, this](const FCascadeConvStackEntryID& StackEntryID) -> UNiagaraStackItemGroup* const*
+	{
+		const ECascadeConvScriptExecutionCategory& ExecutionCategory = StackEntryID.ScriptExecutionCategory;
+
+		if (ExecutionCategory == ECascadeConvScriptExecutionCategory::EmitterSpawn ||
+			ExecutionCategory == ECascadeConvScriptExecutionCategory::EmitterUpdate ||
+			ExecutionCategory == ECascadeConvScriptExecutionCategory::ParticleSpawn ||
+			ExecutionCategory == ECascadeConvScriptExecutionCategory::ParticleUpdate)
+		{
+			FName ExecutionCategoryName;
+			FName ExecutionSubcategoryName;
+
+			switch (ExecutionCategory)
+			{
+			case ECascadeConvScriptExecutionCategory::EmitterSpawn:
+				ExecutionCategoryName = UNiagaraStackEntry::FExecutionCategoryNames::Emitter;
+				ExecutionSubcategoryName = UNiagaraStackEntry::FExecutionSubcategoryNames::Spawn;
+				break;
+			case ECascadeConvScriptExecutionCategory::EmitterUpdate:
+				ExecutionCategoryName = UNiagaraStackEntry::FExecutionCategoryNames::Emitter;
+				ExecutionSubcategoryName = UNiagaraStackEntry::FExecutionSubcategoryNames::Update;
+				break;
+			case ECascadeConvScriptExecutionCategory::ParticleSpawn:
+				ExecutionCategoryName = UNiagaraStackEntry::FExecutionCategoryNames::Particle;
+				ExecutionSubcategoryName = UNiagaraStackEntry::FExecutionSubcategoryNames::Spawn;
+				break;
+			case ECascadeConvScriptExecutionCategory::ParticleUpdate:
+				ExecutionCategoryName = UNiagaraStackEntry::FExecutionCategoryNames::Particle;
+				ExecutionSubcategoryName = UNiagaraStackEntry::FExecutionSubcategoryNames::Update;
+				break;
+			default:
+				ensureMsgf(false, TEXT("Encountered unexpected ECascadeConvScriptExecutionCategory!"));
+			}
+
+			auto FilterStackEntryForItemGroup = [ExecutionCategoryName, ExecutionSubcategoryName](UNiagaraStackItemGroup* ItemGroup) -> bool
+			{
+				return ItemGroup->GetExecutionCategoryName() == ExecutionCategoryName && ItemGroup->GetExecutionSubcategoryName() == ExecutionSubcategoryName;
+			};
+
+			return StackItemGroups.FindByPredicate(FilterStackEntryForItemGroup);
+		}
+		else if (ExecutionCategory == ECascadeConvScriptExecutionCategory::ParticleEvent)
+		{
+			auto GetEventSourceEmitterId = [](const FName EventName, FVersionedNiagaraEmitter InEmitter) -> const FGuid
+			{
+				const FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData();
+				if (EmitterData == nullptr)
+				{
+					return FGuid();
+				}
+				const FNiagaraEventScriptProperties* FoundEventProps = EmitterData->GetEventHandlers().FindByPredicate(
+					[EventName](const FNiagaraEventScriptProperties& EventProps) { return EventProps.SourceEventName == EventName; });
+				if (FoundEventProps != nullptr)
+				{
+					return FoundEventProps->SourceEmitterID;
+				}
+				return FGuid();
+			};
+
+			FVersionedNiagaraEmitter EmitterInstance = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
+			const FGuid EventSourceEmitterId = GetEventSourceEmitterId(StackEntryID.EventName, EmitterInstance);
+
+			auto FilterStackEntryForEventSourceEmitterId = [EventSourceEmitterId](UNiagaraStackItemGroup* ItemGroup) -> bool
+			{
+				const UNiagaraStackEventScriptItemGroup* EventItemGroup = Cast<const UNiagaraStackEventScriptItemGroup>(ItemGroup);
+				if (EventItemGroup != nullptr)
+				{
+					return EventItemGroup->GetEventSourceEmitterId() == EventSourceEmitterId;
+				}
+				return false;
+			};
+
+			return StackItemGroups.FindByPredicate(FilterStackEntryForEventSourceEmitterId);
+		}
+
+		ensureMsgf(false, TEXT("Encountered unknown ECascadeConvScriptExecutionCategory when choosing script to add module to emitter!"));
+		return nullptr;
+	};
+
+	auto ApplySetParameterAction = [&GetStackItemGroupForStackEntryID](const FCascadeConvStackEntryAddAction& SetParameterAction)
+	{
+		if (SetParameterAction.ClipboardFunction == nullptr)
+		{
+			ensureMsgf(false, TEXT("FCascadeConvStackEntryAddAction with Mode SetParameter did not have valid ClipboardFunction ptr!"));
+			return;
+		}
+
+		UNiagaraStackItemGroup* const* TargetStackItemGroupPtr = GetStackItemGroupForStackEntryID(SetParameterAction.StackEntryID);
+		if (TargetStackItemGroupPtr == nullptr)
+		{
+			ensureMsgf(false, TEXT("Failed to get StackItemGroup for StackEntryAddAction!"));
+			return;
+		}
+
+		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+		ClipboardContent->Functions.Add(SetParameterAction.ClipboardFunction);
+
+		FText PasteWarning = FText();
+		UNiagaraStackItemGroup* TargetStackItemGroup = *TargetStackItemGroupPtr;
+		TargetStackItemGroup->Paste(ClipboardContent, PasteWarning);
+
+		if (PasteWarning.IsEmpty() == false)
+		{
+			UE_LOGF(LogFXConverterV2, Error, "%ls", *PasteWarning.ToString());
+		}
+	};
+
+	auto ApplyAddModuleAction = [&OwningSystemViewModel, &GetStackItemGroupForStackEntryID, this](FCascadeConvStackEntryAddAction& AddModuleAction)
+	{
+		UCascadeConvScriptContext* ScriptConversionContext = AddModuleAction.ScriptConversionContext;
+		if (ScriptConversionContext == nullptr)
+		{
+			ensureMsgf(false, TEXT("FCascadeConvStackEntryAddAction with Mode Module did not have valid ScriptConversionContext ptr!"));
+			return;
+		}
+		UNiagaraStackItemGroup* const* TargetStackItemGroupPtr = GetStackItemGroupForStackEntryID(AddModuleAction.StackEntryID);
+		if (TargetStackItemGroupPtr == nullptr)
+		{
+			ensureMsgf(false, TEXT("Failed to get StackItemGroup for StackEntryAddAction!"));
+			return;
+		}
+
+		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+		// Dependency fixup normally places pasted modules correctly (SolveForcesAndVelocity below the forces, an
+		// UpdateMeshOrientation below the Set that feeds it). But for stacked same-type modules it pins each to the
+		// earliest valid slot, reversing them, so a chained module opts out to keep the authored order.
+		ClipboardContent->bFixupPasteIndexForScriptDependenciesInStack = !ScriptConversionContext->ShouldPreserveStackOrder();
+		UNiagaraScript* NiagaraScript = ScriptConversionContext->GetScript();
+		const FGuid& ScriptVersionGuid = ScriptConversionContext->GetScriptVersionGuid();
+
+		UNiagaraClipboardFunction* ClipboardFunction = UNiagaraClipboardFunction::CreateScriptFunction(ClipboardContent, "Function", NiagaraScript, ScriptVersionGuid);
+		ClipboardFunction->Inputs = ScriptConversionContext->GetClipboardFunctionInputs();
+		ClipboardContent->Functions.Add(ClipboardFunction);
+
+		ClipboardFunction->OnPastedFunctionCallNodeDelegate.BindDynamic(this, &UCascadeConvEmitterContext::SetPastedFunctionCallNode);
+
+		FText PasteWarning = FText();
+		UNiagaraStackItemGroup* TargetStackItemGroup = *TargetStackItemGroupPtr;
+		TargetStackItemGroup->Paste(ClipboardContent, PasteWarning);
+		ClipboardFunction->OnPastedFunctionCallNodeDelegate.Unbind();
+
+		if (PasteWarning.IsEmpty() == false)
+		{
+			UE_LOGF(LogFXConverterV2, Error, "%ls", *PasteWarning.ToString());
+			return;
+		}
+
+		if (PastedFunctionCallNode != nullptr)
+		{
+			if (ScriptConversionContext->GetModuleEnabled() == false)
+			{
+				FNiagaraStackGraphUtilities::SetModuleIsEnabled(*PastedFunctionCallNode, false);
+			}
+
+			for (const FCascadeConvMessage& Message : ScriptConversionContext->GetStackMessages())
+			{
+				UNiagaraMessageDataText* NewMessageDataText = NewObject<UNiagaraMessageDataText>(PastedFunctionCallNode);
+				const FName TopicName = Message.bIsVerbose ? FCascadeConvMessageTopics::VerboseConversionEventTopicName : FCascadeConvMessageTopics::ConversionEventTopicName;
+				NewMessageDataText->Init(FText::FromString(Message.Message), Message.MessageSeverity, TopicName);
+				OwningSystemViewModel->AddStackMessage(NewMessageDataText, PastedFunctionCallNode);
+			}
+			PastedFunctionCallNode = nullptr;
+		}
+		else
+		{
+			ensureAlwaysMsgf(false, TEXT("Did not receive a function call from the niagara clipboard module paste event!"));
+		}
+	};
+
+	// Niagara "consumer" modules read accumulated particle attributes (velocity, mesh rotation rate, position) rather
+	// than inline values, so they must sit below every Set node that builds those attributes. Apply set-parameter and
+	// module actions in their original Cascade order to preserve authored ordering (e.g. a position offset stays where
+	// Cascade had it), then apply these consumers last so they land at the bottom of their category.
+	static const TSet<FName> DeferredModuleNames = { FName(TEXT("SolveForcesAndVelocity")), FName(TEXT("SolveOrbit")), FName(TEXT("UpdateMeshOrientation")), FName(TEXT("Collision")) };
+
+	TArray<FCascadeConvStackEntryAddAction*> DeferredModuleActions;
+	for (FCascadeConvStackEntryAddAction& AddAction : StackEntryAddActions)
+	{
+		if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::SetParameter)
+		{
+			ApplySetParameterAction(AddAction);
+		}
+		else if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module)
+		{
+			if (DeferredModuleNames.Contains(AddAction.ModuleName))
+			{
+				DeferredModuleActions.Add(&AddAction);
+			}
+			else
+			{
+				ApplyAddModuleAction(AddAction);
+			}
+		}
+	}
+
+	// Deferred consumers append at the bottom without dependency fixup, keeping them below the Set nodes that feed them
+	// (Solve below Drag, UpdateMeshOrientation below Set MeshRotationRate) while staying in Cascade order among themselves.
+	for (FCascadeConvStackEntryAddAction* DeferredAction : DeferredModuleActions)
+	{
+		DeferredAction->ScriptConversionContext->SetPreserveStackOrder(true);
+		ApplyAddModuleAction(*DeferredAction);
+	}
+
+	UNiagaraStackItemGroup* const* RendererStackItemGroupPtr = StackItemGroups.FindByPredicate([](const UNiagaraStackItemGroup* EmitterItemGroup)
+	{
+		return EmitterItemGroup->GetExecutionCategoryName() == UNiagaraStackEntry::FExecutionCategoryNames::Render
+			&& EmitterItemGroup->GetExecutionSubcategoryName() == UNiagaraStackEntry::FExecutionSubcategoryNames::Render;
+	});
+
+	if (ensureMsgf(RendererStackItemGroupPtr != nullptr, TEXT("Failed to find renderer stack items group for Emitter!")))
+	{
+		for (auto It = RendererNameToStagedRendererPropertiesMap.CreateIterator(); It; ++It)
+		{
+			UNiagaraRendererProperties* NewRendererProperties = It.Value();
+
+			UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+			ClipboardContent->Renderers.Add(UNiagaraClipboardRenderer::CreateRenderer(ClipboardContent, NewRendererProperties));
+
+			FText PasteWarning = FText();
+			UNiagaraStackItemGroup* RendererStackItemGroup = *RendererStackItemGroupPtr;
+			RendererStackItemGroup->Paste(ClipboardContent, PasteWarning);
+			if (PasteWarning.IsEmpty() == false)
+			{
+				UE_LOGF(LogFXConverterV2, Warning, "%ls", *PasteWarning.ToString());
+			}
+		}
+	}
+
+	for (FCascadeConvMessage& Message : EmitterMessages)
+	{
+		UNiagaraMessageDataText* NewMessageDataText = NewObject<UNiagaraMessageDataText>(Emitter.Emitter);
+		const FName TopicName = Message.bIsVerbose ? FCascadeConvMessageTopics::VerboseConversionEventTopicName : FCascadeConvMessageTopics::ConversionEventTopicName;
+		if (Message.ShortDescription.IsEmpty())
+		{
+			NewMessageDataText->Init(FText::FromString(Message.Message), Message.MessageSeverity, TopicName);
+		}
+		else
+		{
+			// Short description becomes the stack row title so the warning reads clearly even when collapsed.
+			NewMessageDataText->Init(FText::FromString(Message.Message), FText::FromString(Message.ShortDescription), Message.MessageSeverity, TopicName);
+		}
+		EmitterHandleViewModel->AddMessage(NewMessageDataText);
+	}
+}
+
+FGuid UCascadeConvEmitterContext::GetEmitterHandleId() const
+{
+	return EmitterHandleViewModel->GetId();
+}
+
+void UCascadeConvEmitterContext::SetDetailBitMask(int32 BitMask)
+{
+	FVersionedNiagaraEmitterData* VersionedEmitterData = Emitter.GetEmitterData();
+	if (!VersionedEmitterData)
+	{
+		return;
+	}
+
+	if (BitMask == PDM_DefaultValue)
+	{
+		return;
+	}
+
+	const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
+	const static UEnum* CascadeDetailModeEnum = StaticEnum<EParticleDetailMode>();
+
+	for (int32 i = 0; i < int32(EParticleDetailMode::PDM_MAX); ++i)
+	{
+		if ((BitMask & (1 << i)) != 0)
+		{
+			continue;
+		}
+
+		const FText CascadeDetailText = CascadeDetailModeEnum->GetDisplayNameTextByValue(i);
+		const int32 NiagaraBitIndex = NiagaraSettings->QualityLevels.IndexOfByPredicate([&CascadeDetailText](const FText& Value) { return Value.EqualTo(CascadeDetailText); });
+		if (NiagaraBitIndex == INDEX_NONE)
+		{
+			UE_LOGF(LogFXConverterV2, Error, "Failed to find Niagara quality level for \"%ls\", this will be ignored!", *CascadeDetailText.ToString());
+			continue;
+		}
+
+		VersionedEmitterData->Platforms.QualityLevelMask &= ~(1 << i);
+	}
+}
+
+void UCascadeConvEmitterContext::SetPreAllocationCount(int32 Count)
+{
+	FVersionedNiagaraEmitterData* VersionedEmitterData = Emitter.GetEmitterData();
+	if (!VersionedEmitterData)
+	{
+		return;
+	}
+
+	VersionedEmitterData->AllocationMode = EParticleAllocationMode::ManualEstimate;
+	VersionedEmitterData->PreAllocationCount = Count;
+}
+
+void UCascadeConvEmitterContext::AddEventHandler(FCascadeConvEventHandlerAddAction EventHandlerAddAction)
+{
+	EventHandlerAddActions.Add(EventHandlerAddAction);
+}
+
+void UCascadeConvEmitterContext::SetRendererBinding(UNiagaraRendererProperties* InRendererProperties, FName BindingName, FName VariableToBindName, ENiagaraRendererSourceDataMode SourceDataMode)
+{
+	FProperty* ObjectProp = InRendererProperties->GetClass()->FindPropertyByName(BindingName);
+	if (!ObjectProp)
+	{
+		UE_LOGF(LogFXConverterV2, Error, "Tried to set renderer binding \"%ls\" but the property could not be found!", *BindingName.ToString());
+		return;
+	}
+
+	FStructProperty* ObjectStructProp = CastField<FStructProperty>(ObjectProp);
+	if (!ObjectStructProp || !ObjectStructProp->Struct)
+	{
+		UE_LOGF(LogFXConverterV2, Error, "Tried to set renderer binding \"%ls\" but the property was not a valid struct property!", *BindingName.ToString());
+		return;
+	}
+
+	if (!ObjectStructProp->Struct->IsChildOf(FNiagaraVariableAttributeBinding::StaticStruct()))
+	{
+		UE_LOGF(LogFXConverterV2, Error, "Tried to set renderer binding \"%ls\" but the ustruct of the property was not a child of FNiagaraVariableAttributeBinding!", *BindingName.ToString());
+		return;
+	}
+
+	FNiagaraVariableAttributeBinding* AttributeBinding = ObjectStructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(InRendererProperties);
+	if (!AttributeBinding)
+	{
+		UE_LOGF(LogFXConverterV2, Error, "Tried to set renderer binding \"%ls\" but failed to get the container to value ptr of the struct property!", *BindingName.ToString());
+		return;
+	}
+
+	AttributeBinding->SetValue(VariableToBindName, Emitter.ToBase(), SourceDataMode);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// UCascadeConvSystemContext
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+void UCascadeConvSystemContext::Cleanup()
+{
+	for (auto EmitterConversionContextIt(EmitterNameToConversionContextMap.CreateIterator()); EmitterConversionContextIt; ++EmitterConversionContextIt)
+	{
+		EmitterConversionContextIt.Value()->Cleanup();
+	}
+
+	System = nullptr;
+	SystemViewModel.Reset();
+}
+
+UCascadeConvEmitterContext* UCascadeConvSystemContext::AddEmptyEmitter(FString NewEmitterNameString)
+{
+	return AddTemplateEmitter(NewEmitterNameString, TEXT("/Niagara/DefaultAssets/Templates/CascadeConversion/CompletelyEmpty"));
+}
+
+UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FString NewEmitterNameString, FString Template)
+{
+	FName NewEmitterName = FNiagaraEditorUtilities::GetUniqueObjectName(System, UNiagaraEmitter::StaticClass(), NewEmitterNameString);
+	UNiagaraEmitter* NewEmitter = CastChecked<UNiagaraEmitter>(StaticLoadObject(UNiagaraEmitter::StaticClass(), nullptr, *Template));
+
+	const TSharedPtr<FNiagaraEmitterHandleViewModel>& NewEmitterHandleViewModel = SystemViewModel->AddEmitter(*NewEmitter, NewEmitter->GetExposedVersion().VersionGuid);
+	NewEmitterHandleViewModel->SetName(NewEmitterName);
+	NewEmitterName = NewEmitterHandleViewModel->GetName();
+
+	UCascadeConvEmitterContext* EmitterConversionContext = NewObject<UCascadeConvEmitterContext>();
+	EmitterConversionContext->Init(NewEmitterHandleViewModel->GetEmitterHandle()->GetInstance(), NewEmitterHandleViewModel);
+	EmitterNameToConversionContextMap.Add(NewEmitterName, EmitterConversionContext);
+	return EmitterConversionContext;
+}
+
+void UCascadeConvSystemContext::SetWarmupTime(float InWarmupTime)
+{
+	System->SetWarmupTime(InWarmupTime);
+}
+
+void UCascadeConvSystemContext::SetWarmupTickDelta(float InWarmupTickDelta)
+{
+	System->SetWarmupTickDelta(InWarmupTickDelta);
+}
+
+void UCascadeConvSystemContext::Finalize()
+{
+	// Resolve events before stack entries, as events may add stack categories for the stack entries.
+	for (auto EmitterConversionContextIt(EmitterNameToConversionContextMap.CreateIterator()); EmitterConversionContextIt; ++EmitterConversionContextIt)
+	{
+		EmitterConversionContextIt.Value()->InternalFinalizeEvents(this);
+	}
+	SystemViewModel->GetSystemStackViewModel()->GetRootEntry()->RefreshChildren();
+
+	for (auto EmitterConversionContextIt(EmitterNameToConversionContextMap.CreateIterator()); EmitterConversionContextIt; ++EmitterConversionContextIt)
+	{
+		EmitterConversionContextIt.Value()->InternalFinalizeStackEntryAddActions();
+	}
+
+	System->RequestCompile(false);
+}
+
+UCascadeConvEmitterContext* UCascadeConvSystemContext::FindEmitterConversionContextByName(const FName& EmitterName)
+{
+	TObjectPtr<UCascadeConvEmitterContext>* FoundContext = EmitterNameToConversionContextMap.Find(EmitterName);
+	return FoundContext ? FoundContext->Get() : nullptr;
+}

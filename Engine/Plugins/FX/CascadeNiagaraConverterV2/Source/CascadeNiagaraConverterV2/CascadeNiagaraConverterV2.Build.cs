@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class CascadeNiagaraConverterV2 : ModuleRules
+{
+	public CascadeNiagaraConverterV2(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"CascadeRuntime",
+				"MessageLog",
+				"AssetTools",
+				"UnrealEd",
+				"ContentBrowser",
+				"ToolMenus",
+				"ApplicationCore",
+				"ImageCore",
+				"ImageWrapper",
+				"Json",
+				"RenderCore",
+				"Slate",
+				"SlateCore",
+				"StandaloneRenderer",
+			}
+		);
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"NiagaraCore",
+				"Niagara",
+				"NiagaraEditor",
+				"AssetRegistry",
+				"Slate",
+				"SlateCore",
+			}
+		);
+	}
+}

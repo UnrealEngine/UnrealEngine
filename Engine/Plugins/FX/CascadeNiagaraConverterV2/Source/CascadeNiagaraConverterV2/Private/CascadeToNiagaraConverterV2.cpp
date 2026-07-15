@@ -1,0 +1,220 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CascadeToNiagaraConverterV2.h"
+
+#include "CascadeNiagaraConverterV2Module.h"
+#include "Converters/FFXConverterRegistry.h"
+#include "Converters/IFXConverters.h"
+#include "Core/CascadeNiagaraConversionContexts.h"
+#include "Tools/CascadeConvConversionReport.h"
+
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Misc/Parse.h"
+#include "UObject/UObjectGlobals.h"
+
+#include "NiagaraSystem.h"
+#include "NiagaraSystemFactoryNew.h"
+
+#include "Particles/ParticleEmitter.h"
+#include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModule.h"
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataBase.h"
+
+namespace
+{
+	// Cascade emitters at this render mode and above do not render sprites (lights/none); skip renderer conversion.
+	constexpr int32 EmitterRenderModeLight = 3;
+
+	void ConvertEmitter(UParticleEmitter* CascadeEmitter, UCascadeConvSystemContext* SystemCtx, const FFXConverterRegistry& Registry, FCascadeConvConversionReport* OutReport)
+	{
+		// Check LOD 0 before adding the emitter, so a Cascade emitter with no LOD 0 doesn't leave an empty,
+		// unconfigured emitter in the converted Niagara system.
+		UParticleLODLevel* Lod = CascadeEmitter->GetLODLevel(0);
+		if (Lod == nullptr)
+		{
+			return;
+		}
+
+		UCascadeConvEmitterContext* EmitterCtx = SystemCtx->AddEmptyEmitter(CascadeEmitter->GetEmitterName().ToString());
+
+		// -SoloEmitter=<substr> (debug/isolation): convert only emitters whose name contains the substring; disable the rest.
+		FString SoloEmitter;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SoloEmitter="), SoloEmitter) && !SoloEmitter.IsEmpty()
+			&& !CascadeEmitter->GetEmitterName().ToString().Contains(SoloEmitter))
+		{
+			EmitterCtx->SetEnabled(false);
+			return;
+		}
+
+		EmitterCtx->SetEnabled(Lod->bEnabled);
+
+		UParticleModuleTypeDataBase* TypeData = Lod->TypeDataModule;
+		UParticleModuleRequired* Required = Lod->RequiredModule;
+		if (Required == nullptr)
+		{
+			EmitterCtx->Log(TEXT("Cascade emitter LOD has no Required module; skipping."), ENiagaraMessageSeverity::Error);
+			return;
+		}
+
+		// Emitter properties.
+		if (IFXEmitterPropertiesConverter* PropsConverter = Registry.GetEmitterPropertiesConverter())
+		{
+			PropsConverter->Convert(CascadeEmitter, Required, EmitterCtx);
+		}
+
+		// Renderer (skip for light/none render modes).
+		if (static_cast<int32>(CascadeEmitter->EmitterRenderMode.GetValue()) < EmitterRenderModeLight)
+		{
+			UClass* TypeDataClass = TypeData ? TypeData->GetClass() : nullptr;
+			if (IFXRendererConverter* RendererConverter = Registry.FindRendererConverter(TypeDataClass))
+			{
+				RendererConverter->Convert(TypeData, Required, EmitterCtx);
+			}
+			else
+			{
+				const FString TypeDataName = TypeData ? TypeData->GetName() : TEXT("None (Sprite)");
+				EmitterCtx->Log(FString::Printf(TEXT("Skipped converting typedata \"%s\": no renderer converter (AnimTrail/Beam not yet supported)."), *TypeDataName), ENiagaraMessageSeverity::Warning);
+			}
+		}
+		else
+		{
+			EmitterCtx->Log(TEXT("Emitter render mode set to lights or none, skipping renderer conversion."), ENiagaraMessageSeverity::Info);
+		}
+
+		// Modules (LOD modules plus the spawn module).
+		TArray<UParticleModule*> Modules = Lod->Modules;
+		if (Lod->SpawnModule != nullptr)
+		{
+			Modules.Add(Lod->SpawnModule);
+		}
+
+		// Log the emitter's type-data + module set (useful when diagnosing conversions).
+		UE_LOG(LogFXConverterV2, Display, TEXT("[EmitterDbg] '%s' typedata=%s screenAlign=%d"), *CascadeEmitter->GetEmitterName().ToString(), TypeData ? *TypeData->GetClass()->GetName() : TEXT("Sprite"), Required ? (int32)Required->ScreenAlignment.GetValue() : -1);
+		for (UParticleModule* DbgMod : Modules)
+		{
+			if (DbgMod != nullptr && DbgMod->bEnabled)
+			{
+				UE_LOG(LogFXConverterV2, Display, TEXT("[EmitterDbg]   module: %s"), *DbgMod->GetClass()->GetName());
+			}
+		}
+
+		for (UParticleModule* Module : Modules)
+		{
+			if (Module == nullptr || !Module->bEnabled)
+			{
+				continue;
+			}
+
+			IFXModuleConverter* ModuleConverter = Registry.FindModuleConverter(Module->GetClass());
+			if (ModuleConverter == nullptr)
+			{
+				EmitterCtx->Log(FString::Printf(TEXT("Skipped converting module \"%s\": no converter script for module."), *Module->GetName()), ENiagaraMessageSeverity::Warning);
+				continue;
+			}
+
+			FFXModuleConverterArgs Args;
+			Args.CascadeModule = Module;
+			Args.RequiredModule = Required;
+			Args.TypeDataModule = TypeData;
+			Args.AllModules = Modules;
+			Args.EmitterContext = EmitterCtx;
+
+			ModuleConverter->Convert(Args);
+		}
+
+		if (OutReport != nullptr)
+		{
+			FCascadeConvEmitterReport& EmitterReport = OutReport->Emitters.AddDefaulted_GetRef();
+			EmitterReport.EmitterName = CascadeEmitter->GetEmitterName().ToString();
+			EmitterReport.bCascadeLocalSpace = Required != nullptr && Required->bUseLocalSpace;
+			EmitterReport.bNiagaraLocalSpace = EmitterCtx->GetLocalSpace();
+			EmitterReport.Messages = EmitterCtx->GetEmitterMessages();
+		}
+	}
+}
+
+UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* CascadeSystem, const FString& AssetSuffix, FCascadeConvConversionReport* OutReport)
+{
+	if (CascadeSystem == nullptr)
+	{
+		return nullptr;
+	}
+
+	if (OutReport != nullptr)
+	{
+		OutReport->SourceAssetPath = CascadeSystem->GetPathName();
+	}
+
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+
+	const FString LongPackagePath = FPackageName::GetLongPackagePath(CascadeSystem->GetPathName());
+	const FString DesiredName = CascadeSystem->GetName() + AssetSuffix;
+
+	FString OutPackageName;
+	FString OutAssetName;
+	AssetTools.CreateUniqueAssetName(LongPackagePath / DesiredName, FString(), OutPackageName, OutAssetName);
+
+	UNiagaraSystemFactoryNew* Factory = NewObject<UNiagaraSystemFactoryNew>();
+	UNiagaraSystem* NewSystem = Cast<UNiagaraSystem>(AssetTools.CreateAsset(OutAssetName, FPackageName::GetLongPackagePath(OutPackageName), UNiagaraSystem::StaticClass(), Factory));
+	if (NewSystem == nullptr)
+	{
+		UE_LOG(LogFXConverterV2, Error, TEXT("Failed to create Niagara system asset for \"%s\"."), *CascadeSystem->GetPathName());
+		return nullptr;
+	}
+
+	UCascadeConvSystemContext* SystemCtx = CascadeConv::CreateSystemConversionContext(NewSystem);
+
+	// Warmup time (fractional round-up at an assumed 30fps tick).
+	const float WarmupTime = CascadeSystem->WarmupTime;
+	if (WarmupTime > 0.0f)
+	{
+		const float TickDelta = 1.0f / 30.0f;
+		const float AdjustedWarmup = TickDelta * (FMath::FloorToFloat(WarmupTime / TickDelta) + 1.001f);
+		SystemCtx->SetWarmupTickDelta(TickDelta);
+		SystemCtx->SetWarmupTime(AdjustedWarmup);
+	}
+
+	const FFXConverterRegistry& Registry = FFXConverterRegistry::Get();
+
+	int32 NumEmitters = 0;
+	for (const UParticleEmitter* CascadeEmitter : CascadeSystem->Emitters)
+	{
+		NumEmitters += (CascadeEmitter != nullptr) ? 1 : 0;
+	}
+
+	// Per-emitter progress; nests under the per-asset frame when driven from the content-browser action, and is a
+	// harmless no-op in headless/commandlet runs.
+	FScopedSlowTask EmitterTask(static_cast<float>(NumEmitters), FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmittersFmt", "Converting \"{0}\"..."), FText::FromString(CascadeSystem->GetName())));
+	EmitterTask.MakeDialog();
+
+	for (UParticleEmitter* CascadeEmitter : CascadeSystem->Emitters)
+	{
+		if (CascadeEmitter != nullptr)
+		{
+			EmitterTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmitterFmt", "Converting emitter \"{0}\"..."), FText::FromName(CascadeEmitter->GetEmitterName())));
+			ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport);
+		}
+	}
+
+	SystemCtx->Finalize();
+	SystemCtx->Cleanup();
+
+	if (OutReport != nullptr)
+	{
+		OutReport->ConvertedAssetPath = NewSystem->GetPathName();
+		OutReport->bSuccess = true;
+	}
+
+	// Force a GC so dangling Niagara view models are released.
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	UE_LOG(LogFXConverterV2, Log, TEXT("Converted Cascade system \"%s\" -> \"%s\"."), *CascadeSystem->GetName(), *NewSystem->GetPathName());
+	return NewSystem;
+}

@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Core/CascadeNiagaraConversionTypes.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CascadeNiagaraConversionTypes)
+
+TArray<FRichCurveKey> FCascadeConvRichCurveKey::KeysToBase(const TArray<FCascadeConvRichCurveKey>& InKeyBPs)
+{
+	TArray<FRichCurveKey> Keys;
+	Keys.AddUninitialized(InKeyBPs.Num());
+	for (int32 i = 0; i < InKeyBPs.Num(); ++i)
+	{
+		Keys[i] = InKeyBPs[i];
+	}
+	return Keys;
+}
+
+FNiagaraEventScriptProperties FCascadeConvEventHandlerAddAction::GetEventScriptProperties() const
+{
+	FNiagaraEventScriptProperties EventScriptProperties;
+	EventScriptProperties.ExecutionMode = ExecutionMode;
+	EventScriptProperties.SpawnNumber = SpawnNumber;
+	EventScriptProperties.MaxEventsPerFrame = MaxEventsPerFrame;
+	EventScriptProperties.SourceEmitterID = SourceEmitterID;
+	EventScriptProperties.SourceEventName = SourceEventName;
+	EventScriptProperties.bRandomSpawnNumber = bRandomSpawnNumber;
+	EventScriptProperties.MinSpawnNumber = MinSpawnNumber;
+	return EventScriptProperties;
+}

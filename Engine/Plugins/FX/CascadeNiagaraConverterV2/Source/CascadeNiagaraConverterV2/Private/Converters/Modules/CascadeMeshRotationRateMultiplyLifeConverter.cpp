@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Converters/IFXConverters.h"
+#include "Converters/FXConverterFactories.h"
+#include "Converters/Modules/CascadeMeshRotationRateShared.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Core/CascadeNiagaraConversionContexts.h"
+
+#include "Particles/RotationRate/ParticleModuleMeshRotationRate.h"
+#include "Particles/RotationRate/ParticleModuleMeshRotationRateMultiplyLife.h"
+
+class FCascadeMeshRotationRateMultiplyLifeConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleMeshRotationRateMultiplyLife::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeMeshRotationRateMultiplyLifeConverter"); }
+
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		using namespace CascadeConv;
+
+		UParticleModuleMeshRotationRateMultiplyLife* Module = CastChecked<UParticleModuleMeshRotationRateMultiplyLife>(Args.CascadeModule);
+		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+
+		UCascadeConvScriptInput* LifeMultiplierInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution);
+
+		if (Args.FindModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
+		{
+			CascadeConvMeshRotation::EnsureMeshOrientationModules(Emitter, nullptr);
+		}
+
+		UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+		MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(TEXT("Particles.MeshRotationRate"), ECascadeConvScriptInputType::Vec3));
+		MultiplyScript->SetParameter(TEXT("B"), LifeMultiplierInput);
+		UCascadeConvScriptInput* ResultInput = CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Vec3);
+
+		Emitter->SetParameterDirectly(TEXT("Particles.MeshRotationRate"), ResultInput, ECascadeConvScriptExecutionCategory::ParticleUpdate);
+	}
+};
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeMeshRotationRateMultiplyLifeConverter()
+{
+	return MakeUnique<FCascadeMeshRotationRateMultiplyLifeConverter>();
+}

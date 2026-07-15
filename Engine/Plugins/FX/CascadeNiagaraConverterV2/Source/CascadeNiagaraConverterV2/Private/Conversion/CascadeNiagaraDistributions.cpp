@@ -1,0 +1,705 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Conversion/CascadeNiagaraDistributions.h"
+
+#include "CascadeNiagaraConverterV2Module.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Core/CascadeNiagaraConversionContexts.h"
+
+#include "NiagaraClipboard.h"
+#include "NiagaraDataInterfaceCurve.h"
+#include "NiagaraDataInterfaceVector2DCurve.h"
+#include "NiagaraDataInterfaceVectorCurve.h"
+
+#include "Distributions/DistributionFloatConstant.h"
+#include "Distributions/DistributionFloatConstantCurve.h"
+#include "Distributions/DistributionFloatUniform.h"
+#include "Distributions/DistributionFloatUniformCurve.h"
+#include "Distributions/DistributionFloatParameterBase.h"
+#include "Distributions/DistributionVector.h"
+#include "Distributions/DistributionVectorConstant.h"
+#include "Distributions/DistributionVectorConstantCurve.h"
+#include "Distributions/DistributionVectorUniform.h"
+#include "Distributions/DistributionVectorUniformCurve.h"
+#include "Distributions/DistributionVectorParameterBase.h"
+
+namespace CascadeConv
+{
+	using EComp = FDistributionConversionOptions::EVectorComponent;
+
+	namespace
+	{
+		// A converted constant value, either a scalar or a vector.
+		struct FVal
+		{
+			bool bVector = false;
+			float F = 0.0f;
+			FVector V = FVector::ZeroVector;
+
+			static FVal Scalar(float InF) { FVal R; R.bVector = false; R.F = InF; return R; }
+			static FVal Vec(const FVector& InV) { FVal R; R.bVector = true; R.V = InV; return R; }
+		};
+
+		// get_value_swizzle + __create_script_input_constant.
+		UCascadeConvScriptInput* MakeConstInput(const FVal& Val, const FDistributionConversionOptions& O)
+		{
+			const EComp C = O.TargetVectorComponent;
+
+			if (!O.TargetTypeWidth.IsSet())
+			{
+				if (!Val.bVector)
+				{
+					return CreateScriptInputFloat(Val.F); // None or X
+				}
+				switch (C)
+				{
+				case EComp::None: return CreateScriptInputVector(Val.V);
+				case EComp::X: return CreateScriptInputFloat(Val.V.X);
+				case EComp::Y: return CreateScriptInputFloat(Val.V.Y);
+				case EComp::Z: return CreateScriptInputFloat(Val.V.Z);
+				}
+			}
+
+			switch (*O.TargetTypeWidth)
+			{
+			case ECascadeConvScriptInputType::Float:
+				if (!Val.bVector) { return CreateScriptInputFloat(Val.F); }
+				switch (C)
+				{
+				case EComp::None: return CreateScriptInputFloat(Val.V.X);
+				case EComp::X: return CreateScriptInputFloat(Val.V.X);
+				case EComp::Y: return CreateScriptInputFloat(Val.V.Y);
+				case EComp::Z: return CreateScriptInputFloat(Val.V.Z);
+				}
+				break;
+
+			case ECascadeConvScriptInputType::Vec2:
+				if (!Val.bVector)
+				{
+					return CreateScriptInputVec2(C == EComp::None ? FVector2D(Val.F, 0.0) : FVector2D(Val.F, Val.F));
+				}
+				switch (C)
+				{
+				case EComp::None: return CreateScriptInputVec2(FVector2D(Val.V.X, Val.V.Y));
+				case EComp::X: return CreateScriptInputVec2(FVector2D(Val.V.X, Val.V.X));
+				case EComp::Y: return CreateScriptInputVec2(FVector2D(Val.V.Y, Val.V.Y));
+				case EComp::Z: return CreateScriptInputVec2(FVector2D(Val.V.Z, Val.V.Z));
+				}
+				break;
+
+			case ECascadeConvScriptInputType::Vec3:
+				if (!Val.bVector)
+				{
+					return CreateScriptInputVector(C == EComp::None ? FVector(Val.F, 0.0, 0.0) : FVector(Val.F, Val.F, Val.F));
+				}
+				switch (C)
+				{
+				case EComp::None: return CreateScriptInputVector(Val.V);
+				case EComp::X: return CreateScriptInputVector(FVector(Val.V.X, Val.V.X, Val.V.X));
+				case EComp::Y: return CreateScriptInputVector(FVector(Val.V.Y, Val.V.Y, Val.V.Y));
+				case EComp::Z: return CreateScriptInputVector(FVector(Val.V.Z, Val.V.Z, Val.V.Z));
+				}
+				break;
+
+			default:
+				break;
+			}
+
+			UE_LOG(LogFXConverterV2, Error, TEXT("MakeConstInput: unhandled swizzle case."));
+			return CreateScriptInputFloat(Val.bVector ? Val.V.X : Val.F);
+		}
+
+		// expand_value_width.
+		UCascadeConvScriptInput* ExpandValueWidth(UCascadeConvScriptInput* Input, const TOptional<ECascadeConvScriptInputType>& TargetWidth)
+		{
+			if (!TargetWidth.IsSet() || Input == nullptr)
+			{
+				return Input;
+			}
+
+			const ECascadeConvScriptInputType Width = *TargetWidth;
+			if (Input->InputType == ECascadeConvScriptInputType::Float)
+			{
+				if (Width == ECascadeConvScriptInputType::Float)
+				{
+					return Input;
+				}
+				if (Width == ECascadeConvScriptInputType::Vec2)
+				{
+					UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_Vec2FromFloat), FCascadeConvScriptVersion(1, 0)));
+					Script->SetParameter(TEXT("Value"), Input);
+					return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Vec2);
+				}
+				if (Width == ECascadeConvScriptInputType::Vec3)
+				{
+					UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorFromFloat), FCascadeConvScriptVersion(1, 0)));
+					Script->SetParameter(TEXT("Value"), Input);
+					return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Vec3);
+				}
+			}
+			else if (Input->InputType == ECascadeConvScriptInputType::Vec2 && Width == ECascadeConvScriptInputType::Vec2)
+			{
+				return Input;
+			}
+			else if (Input->InputType == ECascadeConvScriptInputType::Vec3 && Width == ECascadeConvScriptInputType::Vec3)
+			{
+				return Input;
+			}
+
+			UE_LOG(LogFXConverterV2, Warning, TEXT("ExpandValueWidth: unsupported width conversion; returning input unchanged."));
+			return Input;
+		}
+
+		// __create_script_input_random_range core (script choice driven by input type).
+		// NOTE: the RandomRange dynamic inputs no longer expose an "Evaluation Type" input; spawn-vs-frame evaluation
+		// follows from which script the dynamic input is placed in, so we don't set it. bSetEval/bEvaluateSpawnOnly are
+		// retained for call-site parity but currently unused.
+		UCascadeConvScriptInput* BuildRandomRangeScript(ECascadeConvScriptInputType ScriptType, UCascadeConvScriptInput* MinIn, UCascadeConvScriptInput* MaxIn, bool /*bSetEval*/, bool /*bEvaluateSpawnOnly*/)
+		{
+			const TCHAR* DIPath = nullptr;
+			switch (ScriptType)
+			{
+			case ECascadeConvScriptInputType::Float: DIPath = CascadeConvPaths::DI_RandomRangeFloat; break;
+			case ECascadeConvScriptInputType::Vec2: DIPath = CascadeConvPaths::DI_RandomRangeVec2; break;
+			case ECascadeConvScriptInputType::Vec3: DIPath = CascadeConvPaths::DI_RandomRangeVector; break;
+			default:
+				UE_LOG(LogFXConverterV2, Error, TEXT("BuildRandomRangeScript: input type was not float, vec2 or vec3."));
+				return MinIn;
+			}
+
+			UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(DIPath), FCascadeConvScriptVersion(1, 0)));
+			Script->SetParameter(TEXT("Minimum"), MinIn);
+			Script->SetParameter(TEXT("Maximum"), MaxIn);
+			return CreateScriptInputDynamic(Script, ScriptType);
+		}
+
+		// create_script_input_random_range over raw values.
+		UCascadeConvScriptInput* MakeRandomRangeFromValues(const FVal& Min, const FVal& Max, const FDistributionConversionOptions& O)
+		{
+			const bool bEqual = (!Min.bVector && Min.F == Max.F) || (Min.bVector && Min.V == Max.V);
+			if (bEqual)
+			{
+				return MakeConstInput(Max, O);
+			}
+
+			FDistributionConversionOptions ConstOpts;
+			if (O.TargetVectorComponent != EComp::None)
+			{
+				ConstOpts.TargetVectorComponent = O.TargetVectorComponent; // width left unset
+			}
+			else
+			{
+				ConstOpts.TargetTypeWidth = O.TargetTypeWidth;
+			}
+
+			UCascadeConvScriptInput* MinIn = MakeConstInput(Min, ConstOpts);
+			UCascadeConvScriptInput* MaxIn = MakeConstInput(Max, ConstOpts);
+			UCascadeConvScriptInput* RR = BuildRandomRangeScript(MinIn->InputType, MinIn, MaxIn, /*bSetEval*/ true, O.bEvaluateSpawnOnly);
+			return ExpandValueWidth(RR, O.TargetTypeWidth);
+		}
+
+		// --- curve key extraction (keys_from_interp_curve_*) ---
+		TArray<FCascadeConvRichCurveKey> KeysFromFloat(const FInterpCurveFloat& Curve)
+		{
+			TArray<FCascadeConvRichCurveKey> Keys;
+			for (const FInterpCurvePoint<float>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point)); }
+			return Keys;
+		}
+		TArray<FCascadeConvRichCurveKey> KeysFromVector(const FInterpCurveVector& Curve, int32 ComponentIdx)
+		{
+			TArray<FCascadeConvRichCurveKey> Keys;
+			for (const FInterpCurvePoint<FVector>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point, ComponentIdx)); }
+			return Keys;
+		}
+		TArray<FCascadeConvRichCurveKey> KeysFromVector2D(const FInterpCurveVector2D& Curve, int32 ComponentIdx)
+		{
+			TArray<FCascadeConvRichCurveKey> Keys;
+			for (const FInterpCurvePoint<FVector2D>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point, ComponentIdx)); }
+			return Keys;
+		}
+		TArray<FCascadeConvRichCurveKey> KeysFromTwoVectors(const FInterpCurveTwoVectors& Curve, int32 ComponentIdx)
+		{
+			TArray<FCascadeConvRichCurveKey> Keys;
+			for (const FInterpCurvePoint<FTwoVectors>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point, ComponentIdx)); }
+			return Keys;
+		}
+
+		// create_curve_input.
+		UCascadeConvScriptInput* CreateCurveInput(UNiagaraDataInterface* CurveDI, UCascadeConvScriptInput* CustomIndexer)
+		{
+			UCascadeConvScriptInput* CurveDIInput = CreateScriptInputDI(CurveDI);
+
+			auto SetIndexer = [CustomIndexer](UCascadeConvScriptContext* Script)
+			{
+				if (CustomIndexer != nullptr)
+				{
+					// SetParameter renames and takes ownership of the input's clipboard data, so a single indexer instance
+					// can't feed more than one curve script (uniform-curve X/Y, locked-axis splits). Duplicate per use.
+					UNiagaraClipboardFunctionInput* IndexerCopy = DuplicateObject<UNiagaraClipboardFunctionInput>(CustomIndexer->ClipboardFunctionInput, GetTransientPackage());
+					Script->SetParameter(TEXT("CurveIndex"), CreateScriptInputFromExisting(IndexerCopy, CustomIndexer->InputType));
+				}
+			};
+
+			if (CurveDI->IsA<UNiagaraDataInterfaceCurve>())
+			{
+				UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromCurve), FCascadeConvScriptVersion(1, 0)));
+				Script->SetParameter(TEXT("FloatCurve"), CurveDIInput);
+				SetIndexer(Script);
+				return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Float);
+			}
+			if (CurveDI->IsA<UNiagaraDataInterfaceVector2DCurve>())
+			{
+				UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_Vec2FromCurve), FCascadeConvScriptVersion(1, 0)));
+				Script->SetParameter(TEXT("Vector2Curve"), CurveDIInput);
+				SetIndexer(Script);
+				return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Vec2);
+			}
+			if (CurveDI->IsA<UNiagaraDataInterfaceVectorCurve>())
+			{
+				UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorFromCurve), FCascadeConvScriptVersion(1, 0)));
+				Script->SetParameter(TEXT("VectorCurve"), CurveDIInput);
+				SetIndexer(Script);
+				return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Vec3);
+			}
+
+			UE_LOG(LogFXConverterV2, Error, TEXT("CreateCurveInput: unhandled curve data interface type."));
+			return CurveDIInput;
+		}
+
+		// make_curve_di for an N-wide set of component key arrays.
+		UNiagaraDataInterface* MakeCurveDI(const TArray<TArray<FCascadeConvRichCurveKey>>& ComponentKeys)
+		{
+			switch (ComponentKeys.Num())
+			{
+			case 1: return CreateFloatCurveDI(ComponentKeys[0]);
+			case 2: return CreateVec2CurveDI(ComponentKeys[0], ComponentKeys[1]);
+			case 3: return CreateVec3CurveDI(ComponentKeys[0], ComponentKeys[1], ComponentKeys[2]);
+			default:
+				UE_LOG(LogFXConverterV2, Error, TEXT("MakeCurveDI: unhandled number of key components."));
+				return CreateFloatCurveDI(ComponentKeys.Num() > 0 ? ComponentKeys[0] : TArray<FCascadeConvRichCurveKey>());
+			}
+		}
+
+		int32 ComponentIndexForComp(EComp C, int32 X, int32 Y, int32 Z)
+		{
+			switch (C)
+			{
+			case EComp::X: return X;
+			case EComp::Y: return Y;
+			case EComp::Z: return Z;
+			default: return X;
+			}
+		}
+
+		UCascadeConvScriptInput* ConvertCurve(UDistribution* Distribution, ECascadeConvDistributionType Type, ECascadeConvDistributionValueType ValueType, const FDistributionConversionOptions& O);
+
+		// __convert_distribution_locked_axes.
+		UCascadeConvScriptInput* ConvertLockedAxes(UDistribution* Distribution, const FDistributionConversionOptions& O, EDistributionVectorLockFlags LockedAxes);
+	}
+
+	void GetDistributionType(UDistribution* Distribution, ECascadeConvDistributionType& OutType, ECascadeConvDistributionValueType& OutValueType)
+	{
+		OutType = ECascadeConvDistributionType::NONE;
+		OutValueType = ECascadeConvDistributionValueType::NONE;
+		if (Distribution == nullptr) { return; }
+
+		if (Distribution->IsA<UDistributionFloatConstant>())			{ OutType = ECascadeConvDistributionType::Const; OutValueType = ECascadeConvDistributionValueType::Float; }
+		else if (Distribution->IsA<UDistributionVectorConstant>())		{ OutType = ECascadeConvDistributionType::Const; OutValueType = ECascadeConvDistributionValueType::Vector; }
+		else if (Distribution->IsA<UDistributionFloatConstantCurve>())	{ OutType = ECascadeConvDistributionType::ConstCurve; OutValueType = ECascadeConvDistributionValueType::Float; }
+		else if (Distribution->IsA<UDistributionVectorConstantCurve>())	{ OutType = ECascadeConvDistributionType::ConstCurve; OutValueType = ECascadeConvDistributionValueType::Vector; }
+		else if (Distribution->IsA<UDistributionFloatUniform>())			{ OutType = ECascadeConvDistributionType::Uniform; OutValueType = ECascadeConvDistributionValueType::Float; }
+		else if (Distribution->IsA<UDistributionVectorUniform>())		{ OutType = ECascadeConvDistributionType::Uniform; OutValueType = ECascadeConvDistributionValueType::Vector; }
+		else if (Distribution->IsA<UDistributionFloatUniformCurve>())	{ OutType = ECascadeConvDistributionType::UniformCurve; OutValueType = ECascadeConvDistributionValueType::Float; }
+		else if (Distribution->IsA<UDistributionVectorUniformCurve>())	{ OutType = ECascadeConvDistributionType::UniformCurve; OutValueType = ECascadeConvDistributionValueType::Vector; }
+		else if (Distribution->IsA<UDistributionFloatParameterBase>())	{ OutType = ECascadeConvDistributionType::Parameter; OutValueType = ECascadeConvDistributionValueType::Float; }
+		else if (Distribution->IsA<UDistributionVectorParameterBase>())	{ OutType = ECascadeConvDistributionType::Parameter; OutValueType = ECascadeConvDistributionValueType::Vector; }
+	}
+
+	void GetDistributionMinMaxValues(UDistribution* Distribution, bool& bOutSuccess, FVector& OutMinValue, FVector& OutMaxValue)
+	{
+		bOutSuccess = false;
+		OutMinValue = FVector::ZeroVector;
+		OutMaxValue = FVector::ZeroVector;
+		if (Distribution == nullptr) { return; }
+
+		if (UDistributionFloatConstant* FC = Cast<UDistributionFloatConstant>(Distribution))
+		{
+			OutMinValue = OutMaxValue = FVector(FC->GetValue(), 0.0, 0.0);
+			bOutSuccess = true;
+		}
+		else if (UDistributionVectorConstant* VC = Cast<UDistributionVectorConstant>(Distribution))
+		{
+			OutMinValue = OutMaxValue = VC->GetValue();
+			bOutSuccess = true;
+		}
+		else if (UDistributionFloatUniform* FU = Cast<UDistributionFloatUniform>(Distribution))
+		{
+			OutMinValue = FVector(FU->Min, 0.0, 0.0);
+			OutMaxValue = FVector(FU->Max, 0.0, 0.0);
+			bOutSuccess = true;
+		}
+		else if (UDistributionVectorUniform* VU = Cast<UDistributionVectorUniform>(Distribution))
+		{
+			OutMinValue = VU->Min;
+			OutMaxValue = VU->Max;
+			bOutSuccess = true;
+		}
+		else if (UDistributionFloatConstantCurve* FCC = Cast<UDistributionFloatConstantCurve>(Distribution))
+		{
+			const TArray<FInterpCurvePoint<float>>& Points = FCC->ConstantCurve.Points;
+			if (Points.Num() == 0) { return; }
+			float MinV = Points[0].OutVal, MaxV = Points[0].OutVal;
+			for (int32 i = 1; i < Points.Num(); ++i) { MinV = FMath::Min(MinV, Points[i].OutVal); MaxV = FMath::Max(MaxV, Points[i].OutVal); }
+			OutMinValue = FVector(MinV, 0.0, 0.0);
+			OutMaxValue = FVector(MaxV, 0.0, 0.0);
+			bOutSuccess = true;
+		}
+		else if (UDistributionVectorConstantCurve* VCC = Cast<UDistributionVectorConstantCurve>(Distribution))
+		{
+			const TArray<FInterpCurvePoint<FVector>>& Points = VCC->ConstantCurve.Points;
+			if (Points.Num() == 0) { return; }
+			OutMinValue = OutMaxValue = Points[0].OutVal;
+			for (int32 i = 1; i < Points.Num(); ++i) { OutMinValue = Points[i].OutVal.ComponentMin(OutMinValue); OutMaxValue = Points[i].OutVal.ComponentMax(OutMaxValue); }
+			bOutSuccess = true;
+		}
+		else if (UDistributionFloatUniformCurve* FUC = Cast<UDistributionFloatUniformCurve>(Distribution))
+		{
+			const TArray<FInterpCurvePoint<FVector2D>>& Points = FUC->ConstantCurve.Points;
+			if (Points.Num() == 0) { return; }
+			double MinV = Points[0].OutVal.X, MaxV = Points[0].OutVal.Y;
+			for (int32 i = 1; i < Points.Num(); ++i) { MinV = FMath::Min(MinV, Points[i].OutVal.X); MaxV = FMath::Max(MaxV, Points[i].OutVal.Y); }
+			OutMinValue = FVector(MinV, 0.0, 0.0);
+			OutMaxValue = FVector(MaxV, 0.0, 0.0);
+			bOutSuccess = true;
+		}
+		else if (UDistributionVectorUniformCurve* VUC = Cast<UDistributionVectorUniformCurve>(Distribution))
+		{
+			const TArray<FInterpCurvePoint<FTwoVectors>>& Points = VUC->ConstantCurve.Points;
+			if (Points.Num() == 0) { return; }
+			OutMinValue = Points[0].OutVal.v1;
+			OutMaxValue = Points[0].OutVal.v2;
+			for (int32 i = 1; i < Points.Num(); ++i) { OutMinValue = Points[i].OutVal.v1.ComponentMin(OutMinValue); OutMaxValue = Points[i].OutVal.v2.ComponentMax(OutMaxValue); }
+			bOutSuccess = true;
+		}
+		// Parameter distributions report no static range (bOutSuccess stays false).
+	}
+
+	static TArray<EDistributionVectorLockFlags> GetDistributionLockedAxes(UDistribution* Distribution)
+	{
+		TArray<EDistributionVectorLockFlags> Out;
+		if (UDistributionVectorConstant* DC = Cast<UDistributionVectorConstant>(Distribution)) { Out.Add(DC->LockedAxes); }
+		else if (UDistributionVectorUniform* DU = Cast<UDistributionVectorUniform>(Distribution)) { Out.Add(DU->LockedAxes); }
+		else if (UDistributionVectorConstantCurve* DCC = Cast<UDistributionVectorConstantCurve>(Distribution)) { Out.Add(DCC->LockedAxes); }
+		else if (UDistributionVectorUniformCurve* DUC = Cast<UDistributionVectorUniformCurve>(Distribution)) { for (TEnumAsByte<EDistributionVectorLockFlags>& F : DUC->LockedAxes) { Out.Add(F); } }
+		else { Out.Add(EDVLF_None); }
+		return Out;
+	}
+
+	bool DistributionAlwaysEqualsFloat(UDistribution* Distribution, float Value)
+	{
+		ECascadeConvDistributionType Type;
+		ECascadeConvDistributionValueType ValueType;
+		GetDistributionType(Distribution, Type, ValueType);
+
+		if (ValueType == ECascadeConvDistributionValueType::Float)
+		{
+			if (Type == ECascadeConvDistributionType::Const)
+			{
+				const UDistributionFloatConstant* Const = Cast<UDistributionFloatConstant>(Distribution);
+				return Const && Const->GetValue() == Value;
+			}
+			if (Type == ECascadeConvDistributionType::Uniform)
+			{
+				const UDistributionFloatUniform* Uniform = Cast<UDistributionFloatUniform>(Distribution);
+				return Uniform && Uniform->Min == Value && Uniform->Max == Value;
+			}
+		}
+		else if (ValueType == ECascadeConvDistributionValueType::Vector)
+		{
+			const FVector Target(Value, Value, Value);
+			if (Type == ECascadeConvDistributionType::Const)
+			{
+				const UDistributionVectorConstant* Const = Cast<UDistributionVectorConstant>(Distribution);
+				return Const && Const->GetValue() == Target;
+			}
+			if (Type == ECascadeConvDistributionType::Uniform)
+			{
+				const UDistributionVectorUniform* Uniform = Cast<UDistributionVectorUniform>(Distribution);
+				return Uniform && Uniform->Min == Target && Uniform->Max == Target;
+			}
+		}
+		return false;
+	}
+
+	bool DistributionComponentAlwaysEquals(UDistribution* Distribution, float Value, FDistributionConversionOptions::EVectorComponent Component)
+	{
+		ECascadeConvDistributionType Type;
+		ECascadeConvDistributionValueType ValueType;
+		GetDistributionType(Distribution, Type, ValueType);
+		if (ValueType != ECascadeConvDistributionValueType::Vector) { return false; }
+
+		auto Pick = [Component](const FVector& V) -> float
+		{
+			switch (Component)
+			{
+			case EComp::Y: return V.Y;
+			case EComp::Z: return V.Z;
+			default: return V.X;
+			}
+		};
+
+		if (Type == ECascadeConvDistributionType::Const)
+		{
+			const UDistributionVectorConstant* Const = Cast<UDistributionVectorConstant>(Distribution);
+			return Const && Pick(Const->GetValue()) == Value;
+		}
+		if (Type == ECascadeConvDistributionType::Uniform)
+		{
+			const UDistributionVectorUniform* Uniform = Cast<UDistributionVectorUniform>(Distribution);
+			return Uniform && Pick(Uniform->Min) == Value && Pick(Uniform->Max) == Value;
+		}
+		return false;
+	}
+
+	UCascadeConvScriptInput* CreateScriptInputRandomRangeFloat(float Min, float Max, const FDistributionConversionOptions& Options)
+	{
+		return MakeRandomRangeFromValues(FVal::Scalar(Min), FVal::Scalar(Max), Options);
+	}
+
+	UCascadeConvScriptInput* CreateScriptInputRandomRangeVector(const FVector& Min, const FVector& Max, const FDistributionConversionOptions& Options)
+	{
+		return MakeRandomRangeFromValues(FVal::Vec(Min), FVal::Vec(Max), Options);
+	}
+
+	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, const FDistributionConversionOptions& InOptions)
+	{
+		FDistributionConversionOptions Options = InOptions;
+
+		ECascadeConvDistributionType Type;
+		ECascadeConvDistributionValueType ValueType;
+		GetDistributionType(Distribution, Type, ValueType);
+
+		// Locked-axes handling for vector distributions with no explicit target component.
+		if (ValueType == ECascadeConvDistributionValueType::Vector && Options.TargetVectorComponent == EComp::None && Options.bEvaluateLockedAxes)
+		{
+			const TArray<EDistributionVectorLockFlags> LockedAxesList = GetDistributionLockedAxes(Distribution);
+			if (LockedAxesList.Num() == 1)
+			{
+				const EDistributionVectorLockFlags A = LockedAxesList[0];
+				if (A == EDVLF_XY || A == EDVLF_YZ || A == EDVLF_XZ)
+				{
+					return ConvertLockedAxes(Distribution, Options, A);
+				}
+				if (A == EDVLF_XYZ)
+				{
+					if (!Options.TargetTypeWidth.IsSet()) { Options.TargetTypeWidth = ECascadeConvScriptInputType::Vec3; }
+					Options.TargetVectorComponent = EComp::X;
+				}
+			}
+			else if (LockedAxesList.Num() == 2)
+			{
+				const EDistributionVectorLockFlags A = LockedAxesList[0];
+				const EDistributionVectorLockFlags B = LockedAxesList[1];
+				if (A == B)
+				{
+					if (A == EDVLF_XY || A == EDVLF_YZ || A == EDVLF_XZ)
+					{
+						return ConvertLockedAxes(Distribution, Options, A);
+					}
+				}
+				else
+				{
+					auto Indices = [](EDistributionVectorLockFlags F) -> FVector
+					{
+						switch (F)
+						{
+						case EDVLF_XY: return FVector(0, 0, 2);
+						case EDVLF_YZ: return FVector(0, 1, 1);
+						case EDVLF_XZ: return FVector(0, 1, 0);
+						case EDVLF_XYZ: return FVector(0, 0, 0);
+						default: return FVector(0, 1, 2);
+						}
+					};
+					Options.SpecificCurveKeyIndices = { Indices(A), Indices(B) };
+				}
+			}
+		}
+
+		switch (Type)
+		{
+		case ECascadeConvDistributionType::Const:
+			if (ValueType == ECascadeConvDistributionValueType::Float)
+			{
+				return MakeConstInput(FVal::Scalar(Cast<UDistributionFloatConstant>(Distribution)->GetValue()), Options);
+			}
+			return MakeConstInput(FVal::Vec(Cast<UDistributionVectorConstant>(Distribution)->GetValue()), Options);
+
+		case ECascadeConvDistributionType::Uniform:
+			if (ValueType == ECascadeConvDistributionValueType::Float)
+			{
+				const UDistributionFloatUniform* U = Cast<UDistributionFloatUniform>(Distribution);
+				return MakeRandomRangeFromValues(FVal::Scalar(U->Min), FVal::Scalar(U->Max), Options);
+			}
+			else
+			{
+				const UDistributionVectorUniform* U = Cast<UDistributionVectorUniform>(Distribution);
+				return MakeRandomRangeFromValues(FVal::Vec(U->Min), FVal::Vec(U->Max), Options);
+			}
+
+		case ECascadeConvDistributionType::ConstCurve:
+		case ECascadeConvDistributionType::UniformCurve:
+			return ConvertCurve(Distribution, Type, ValueType, Options);
+
+		case ECascadeConvDistributionType::Parameter:
+			if (ValueType == ECascadeConvDistributionValueType::Float)
+			{
+				return CreateScriptInputLinkedParameter(TEXT("User.") + Cast<UDistributionFloatParameterBase>(Distribution)->ParameterName.ToString(), ECascadeConvScriptInputType::Float);
+			}
+			return CreateScriptInputLinkedParameter(TEXT("User.") + Cast<UDistributionVectorParameterBase>(Distribution)->ParameterName.ToString(), ECascadeConvScriptInputType::Vec3);
+
+		default:
+			UE_LOG(LogFXConverterV2, Error, TEXT("Unknown distribution type encountered in CreateScriptInputForDistribution."));
+			return CreateScriptInputFloat(0.0f);
+		}
+	}
+
+	namespace
+	{
+		UCascadeConvScriptInput* ConvertLockedAxes(UDistribution* Distribution, const FDistributionConversionOptions& O, EDistributionVectorLockFlags LockedAxes)
+		{
+			FDistributionConversionOptions Opt2; // double component
+			Opt2.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+			Opt2.bEvaluateLockedAxes = false;
+			Opt2.CustomIndexer = O.CustomIndexer;
+
+			FDistributionConversionOptions Opt1; // single component
+			Opt1.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+			Opt1.bEvaluateLockedAxes = false;
+			Opt1.CustomIndexer = O.CustomIndexer;
+
+			const TCHAR* ChannelsName = TEXT("XY");
+			switch (LockedAxes)
+			{
+			case EDVLF_XY: Opt2.TargetVectorComponent = EComp::X; Opt1.TargetVectorComponent = EComp::Z; ChannelsName = TEXT("XY"); break;
+			case EDVLF_YZ: Opt2.TargetVectorComponent = EComp::Y; Opt1.TargetVectorComponent = EComp::X; ChannelsName = TEXT("YZ"); break;
+			case EDVLF_XZ: Opt2.TargetVectorComponent = EComp::X; Opt1.TargetVectorComponent = EComp::Y; ChannelsName = TEXT("XZ"); break;
+			default:
+				UE_LOG(LogFXConverterV2, Error, TEXT("ConvertLockedAxes: locked axes were not XY, YZ or XZ."));
+				break;
+			}
+
+			UCascadeConvScriptContext* SplitScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SplitVector), FCascadeConvScriptVersion(1, 0)));
+			SplitScript->SetParameter(TEXT("Double Component Vector Channels"), CreateScriptInputEnum(CascadeConvPaths::Enum_CascadeNiagaraTwoVecChannels, ChannelsName));
+			SplitScript->SetParameter(TEXT("Double Component"), CreateScriptInputForDistribution(Distribution, Opt2));
+			SplitScript->SetParameter(TEXT("Single Component"), CreateScriptInputForDistribution(Distribution, Opt1));
+			return CreateScriptInputDynamic(SplitScript, ECascadeConvScriptInputType::Vec3);
+		}
+
+		UCascadeConvScriptInput* ConvertCurve(UDistribution* Distribution, ECascadeConvDistributionType Type, ECascadeConvDistributionValueType ValueType, const FDistributionConversionOptions& O)
+		{
+			const EComp Comp = O.TargetVectorComponent;
+			const TOptional<ECascadeConvScriptInputType> Width = O.TargetTypeWidth;
+			UCascadeConvScriptInput* Indexer = O.CustomIndexer;
+
+			// Default per-vector key swizzle indices.
+			int32 AX = 0, AY = 1, AZ = 2, BX = 3, BY = 4, BZ = 5;
+			if (O.SpecificCurveKeyIndices.Num() > 0)
+			{
+				AX = (int32)O.SpecificCurveKeyIndices[0].X; AY = (int32)O.SpecificCurveKeyIndices[0].Y; AZ = (int32)O.SpecificCurveKeyIndices[0].Z;
+			}
+			if (O.SpecificCurveKeyIndices.Num() > 1)
+			{
+				BX = (int32)O.SpecificCurveKeyIndices[1].X + 3; BY = (int32)O.SpecificCurveKeyIndices[1].Y + 3; BZ = (int32)O.SpecificCurveKeyIndices[1].Z + 3;
+			}
+			const int32 CompIdxA = ComponentIndexForComp(Comp, AX, AY, AZ);
+			const int32 CompIdxB = ComponentIndexForComp(Comp, BX, BY, BZ);
+
+			// Key indices for a given width.
+			auto IndicesForWidth = [](const TOptional<ECascadeConvScriptInputType>& W, int32 X, int32 Y, int32 Z) -> TArray<int32>
+			{
+				if (!W.IsSet()) { return { X, Y, Z }; }
+				switch (*W)
+				{
+				case ECascadeConvScriptInputType::Float: return { X };
+				case ECascadeConvScriptInputType::Vec2: return { X, Y };
+				default: return { X, Y, Z };
+				}
+			};
+
+			if (Type == ECascadeConvDistributionType::ConstCurve && ValueType == ECascadeConvDistributionValueType::Float)
+			{
+				const FInterpCurveFloat& Curve = Cast<UDistributionFloatConstantCurve>(Distribution)->ConstantCurve;
+				const int32 NumPoints = Curve.Points.Num();
+				if (NumPoints == 0) { return MakeConstInput(FVal::Scalar(0.0f), O); }
+				if (NumPoints == 1 && O.bOptimizeCurveEvaluation) { return MakeConstInput(FVal::Scalar(Curve.Points[0].OutVal), O); }
+
+				UNiagaraDataInterface* DI = CreateFloatCurveDI(KeysFromFloat(Curve));
+				return ExpandValueWidth(CreateCurveInput(DI, Indexer), Width);
+			}
+
+			if (Type == ECascadeConvDistributionType::ConstCurve && ValueType == ECascadeConvDistributionValueType::Vector)
+			{
+				const FInterpCurveVector& Curve = Cast<UDistributionVectorConstantCurve>(Distribution)->ConstantCurve;
+				const int32 NumPoints = Curve.Points.Num();
+				if (NumPoints == 0) { return MakeConstInput(FVal::Vec(FVector::ZeroVector), O); }
+				if (NumPoints == 1 && O.bOptimizeCurveEvaluation) { return MakeConstInput(FVal::Vec(Curve.Points[0].OutVal), O); }
+
+				if (Comp == EComp::None)
+				{
+					TArray<int32> Indices = IndicesForWidth(Width, AX, AY, AZ);
+					TArray<TArray<FCascadeConvRichCurveKey>> ComponentKeys;
+					for (int32 Idx : Indices) { ComponentKeys.Add(KeysFromVector(Curve, Idx)); }
+					UNiagaraDataInterface* DI = MakeCurveDI(ComponentKeys);
+					return ExpandValueWidth(CreateCurveInput(DI, Indexer), Width);
+				}
+				UNiagaraDataInterface* DI = CreateFloatCurveDI(KeysFromVector(Curve, CompIdxA));
+				return ExpandValueWidth(CreateCurveInput(DI, Indexer), Width);
+			}
+
+			if (Type == ECascadeConvDistributionType::UniformCurve && ValueType == ECascadeConvDistributionValueType::Float)
+			{
+				// FInterpCurveVector2D: x == min curve, y == max curve.
+				const FInterpCurveVector2D& Curve = Cast<UDistributionFloatUniformCurve>(Distribution)->ConstantCurve;
+				const int32 NumPoints = Curve.Points.Num();
+				if (NumPoints == 0) { return MakeConstInput(FVal::Scalar(0.0f), O); }
+
+				UNiagaraDataInterface* DIx = CreateFloatCurveDI(KeysFromVector2D(Curve, 0));
+				UNiagaraDataInterface* DIy = CreateFloatCurveDI(KeysFromVector2D(Curve, 1));
+				UCascadeConvScriptInput* InX = CreateCurveInput(DIx, Indexer);
+				UCascadeConvScriptInput* InY = CreateCurveInput(DIy, Indexer);
+				UCascadeConvScriptInput* RR = BuildRandomRangeScript(ECascadeConvScriptInputType::Float, InX, InY, /*bSetEval*/ false, O.bEvaluateSpawnOnly);
+				return ExpandValueWidth(RR, Width);
+			}
+
+			if (Type == ECascadeConvDistributionType::UniformCurve && ValueType == ECascadeConvDistributionValueType::Vector)
+			{
+				// FInterpCurveTwoVectors: v1 == min, v2 == max.
+				const FInterpCurveTwoVectors& Curve = Cast<UDistributionVectorUniformCurve>(Distribution)->ConstantCurve;
+				const int32 NumPoints = Curve.Points.Num();
+				if (NumPoints == 0) { return MakeConstInput(FVal::Vec(FVector::ZeroVector), O); }
+
+				if (Comp == EComp::None)
+				{
+					TArray<int32> IndicesA = IndicesForWidth(Width, AX, AY, AZ);
+					TArray<int32> IndicesB = IndicesForWidth(Width, BX, BY, BZ);
+					TArray<TArray<FCascadeConvRichCurveKey>> KeysA, KeysB;
+					for (int32 Idx : IndicesA) { KeysA.Add(KeysFromTwoVectors(Curve, Idx)); }
+					for (int32 Idx : IndicesB) { KeysB.Add(KeysFromTwoVectors(Curve, Idx)); }
+					UCascadeConvScriptInput* InA = CreateCurveInput(MakeCurveDI(KeysA), Indexer);
+					UCascadeConvScriptInput* InB = CreateCurveInput(MakeCurveDI(KeysB), Indexer);
+					UCascadeConvScriptInput* RR = BuildRandomRangeScript(ECascadeConvScriptInputType::Vec3, InA, InB, /*bSetEval*/ false, O.bEvaluateSpawnOnly);
+					return ExpandValueWidth(RR, Width);
+				}
+
+				UCascadeConvScriptInput* InA = CreateCurveInput(CreateFloatCurveDI(KeysFromTwoVectors(Curve, CompIdxA)), Indexer);
+				UCascadeConvScriptInput* InB = CreateCurveInput(CreateFloatCurveDI(KeysFromTwoVectors(Curve, CompIdxB)), Indexer);
+				UCascadeConvScriptInput* RR = BuildRandomRangeScript(ECascadeConvScriptInputType::Float, InA, InB, /*bSetEval*/ false, O.bEvaluateSpawnOnly);
+				return ExpandValueWidth(RR, Width);
+			}
+
+			UE_LOG(LogFXConverterV2, Error, TEXT("ConvertCurve: unhandled curve distribution."));
+			return CreateScriptInputFloat(0.0f);
+		}
+	}
+}

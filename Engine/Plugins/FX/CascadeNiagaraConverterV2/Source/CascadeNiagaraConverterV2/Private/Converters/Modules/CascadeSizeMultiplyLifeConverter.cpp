@@ -1,0 +1,183 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Converters/IFXConverters.h"
+#include "Converters/FXConverterFactories.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Core/CascadeNiagaraConversionContexts.h"
+
+#include "NiagaraRendererProperties.h"
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSpriteEmitter.h"
+#include "Particles/Size/ParticleModuleSizeMultiplyLife.h"
+
+using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
+
+class FCascadeSizeMultiplyLifeConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleSizeMultiplyLife::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeSizeMultiplyLifeConverter"); }
+
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		UParticleModuleSizeMultiplyLife* Module = CastChecked<UParticleModuleSizeMultiplyLife>(Args.CascadeModule);
+		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+
+		if (UNiagaraRendererProperties* RibbonRenderer = Emitter->FindRenderer(TEXT("RibbonRenderer")))
+		{
+			ConvertRibbonSize(Module, Emitter, RibbonRenderer);
+		}
+		else if (Emitter->FindRenderer(TEXT("MeshRenderer")) != nullptr)
+		{
+			ConvertMeshSize(Module, Emitter);
+		}
+		else if (Emitter->FindRenderer(TEXT("SpriteRenderer")) != nullptr)
+		{
+			ConvertSpriteSize(Module, Args.RequiredModule, Emitter);
+		}
+		else
+		{
+			Emitter->Log(TEXT("CascadeSizeMultiplyLife converter does not support this emitter's renderer type."), ENiagaraMessageSeverity::Warning);
+		}
+	}
+
+private:
+	void ConvertRibbonSize(UParticleModuleSizeMultiplyLife* Module, UCascadeConvEmitterContext* Emitter, UNiagaraRendererProperties* Renderer)
+	{
+		using namespace CascadeConv;
+		if (!Module->MultiplyX) { return; }
+
+		FDistributionConversionOptions Options;
+		Options.TargetVectorComponent = EComp::X;
+		UCascadeConvScriptInput* LifeInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution, Options);
+
+		// Chain stacked Size By Life modules: the first scales the base RibbonWidth, each later one scales the
+		// value the previous module wrote.
+		const bool bFirst = Emitter->NextModuleInstanceIndex(TEXT("SizeChain")) == 0;
+		const TCHAR* SourceAttribute = bFirst ? TEXT("Particles.RibbonWidth") : TEXT("Particles.ScaledRibbonWidth");
+
+		UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+		ScaleScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(SourceAttribute, ECascadeConvScriptInputType::Float));
+		ScaleScript->SetParameter(TEXT("B"), LifeInput);
+		UCascadeConvScriptInput* ScaledInput = CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Float);
+
+		Emitter->SetParameterDirectly(TEXT("Particles.ScaledRibbonWidth"), ScaledInput, ECascadeConvScriptExecutionCategory::ParticleUpdate);
+		Emitter->SetRendererBinding(Renderer, TEXT("RibbonWidthBinding"), TEXT("Particles.ScaledRibbonWidth"), ENiagaraRendererSourceDataMode::Particles);
+	}
+
+	void ConvertMeshSize(UParticleModuleSizeMultiplyLife* Module, UCascadeConvEmitterContext* Emitter)
+	{
+		using namespace CascadeConv;
+
+		// A Cascade emitter can stack several Size By Life modules, each multiplying the size. Give each its own
+		// ScaleMeshSize instance so they chain in order: the first scales Particles.Initial.Scale (the module
+		// default), later ones scale the running Particles.Scale the previous instance wrote.
+		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
+		const FString ModuleName = InstanceIndex == 0 ? TEXT("ScaleMesh") : FString::Printf(TEXT("ScaleMesh_%d"), InstanceIndex);
+		UCascadeConvScriptContext* ScaleScript = Emitter->FindOrAddModuleScript(
+			ModuleName,
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleMeshSize)),
+			ECascadeConvScriptExecutionCategory::ParticleUpdate);
+
+		UCascadeConvScriptInput* ScaleFactor = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution);
+
+		// Cascade scales only the axes whose Multiply flag is set and keeps the rest at 1.0 (it does not drop the
+		// module). Reproduce its mask: ScaleFactor = curve*AxisScaleMask + AxisKeepMask (UParticleModuleSizeMultiplyLife::CompileModule).
+		if (!(Module->MultiplyX && Module->MultiplyY && Module->MultiplyZ))
+		{
+			const FVector ScaleMask(Module->MultiplyX ? 1.0 : 0.0, Module->MultiplyY ? 1.0 : 0.0, Module->MultiplyZ ? 1.0 : 0.0);
+			const FVector KeepMask(1.0 - ScaleMask.X, 1.0 - ScaleMask.Y, 1.0 - ScaleMask.Z);
+
+			UCascadeConvScriptContext* MaskScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+			MaskScript->SetParameter(TEXT("A"), ScaleFactor);
+			MaskScript->SetParameter(TEXT("B"), CreateScriptInputVector(ScaleMask));
+			UCascadeConvScriptInput* Masked = CreateScriptInputDynamic(MaskScript, ECascadeConvScriptInputType::Vec3);
+
+			UCascadeConvScriptContext* KeepScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
+			KeepScript->SetParameter(TEXT("A"), Masked);
+			KeepScript->SetParameter(TEXT("B"), CreateScriptInputVector(KeepMask));
+			ScaleFactor = CreateScriptInputDynamic(KeepScript, ECascadeConvScriptInputType::Vec3);
+		}
+
+		if (InstanceIndex > 0)
+		{
+			ScaleScript->SetParameter(TEXT("Initial Mesh Scale"), CreateScriptInputLinkedParameter(TEXT("Particles.Scale"), ECascadeConvScriptInputType::Vec3));
+			ScaleScript->SetPreserveStackOrder(true);
+		}
+
+		ScaleScript->SetParameter(TEXT("Scale Factor"), ScaleFactor);
+	}
+
+	void ConvertSpriteSize(UParticleModuleSizeMultiplyLife* Module, UParticleModuleRequired* Required, UCascadeConvEmitterContext* Emitter)
+	{
+		using namespace CascadeConv;
+		if (!Module->MultiplyX && !Module->MultiplyY) { return; }
+
+		// Stacked Size By Life modules chain by giving each its own ScaleSpriteSize instance: the first scales
+		// Particles.Initial.SpriteSize (the module default), later ones scale the running Particles.SpriteSize.
+		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
+		const FString ModuleName = InstanceIndex == 0 ? TEXT("ScaleSprite") : FString::Printf(TEXT("ScaleSprite_%d"), InstanceIndex);
+		UCascadeConvScriptContext* ScaleSpriteScript = Emitter->FindOrAddModuleScript(
+			ModuleName,
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleSpriteSize), FCascadeConvScriptVersion(1, 1)),
+			ECascadeConvScriptExecutionCategory::ParticleUpdate);
+
+		if (InstanceIndex > 0)
+		{
+			ScaleSpriteScript->SetParameter(TEXT("Initial Sprite Size"), CreateScriptInputLinkedParameter(TEXT("Particles.SpriteSize"), ECascadeConvScriptInputType::Vec2));
+			ScaleSpriteScript->SetPreserveStackOrder(true);
+		}
+
+		UDistribution* LifeMultiplier = Module->LifeMultiplier.Distribution;
+
+		const TCHAR* ScaleModeName = TEXT("Uniform");
+		FString ScaleFactorParamName = TEXT("Uniform Scale Factor");
+
+		if (Module->MultiplyX && Module->MultiplyY)
+		{
+			FDistributionConversionOptions Options;
+			Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+
+			const EParticleScreenAlignment Alignment = Required->ScreenAlignment;
+			if (Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend)
+			{
+				Options.TargetVectorComponent = EComp::X;
+			}
+			else if (DistributionComponentAlwaysEquals(LifeMultiplier, 0.0f, EComp::Y))
+			{
+				Options.TargetVectorComponent = EComp::X;
+			}
+			else
+			{
+				Options.TargetTypeWidth = ECascadeConvScriptInputType::Vec2;
+				ScaleModeName = TEXT("Non-Uniform");
+				ScaleFactorParamName = TEXT("Scale Factor");
+			}
+
+			ScaleSpriteScript->SetParameter(TEXT("Scale Sprite Size Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_ScaleSpriteSize, ScaleModeName));
+			ScaleSpriteScript->SetParameter(ScaleFactorParamName, CreateScriptInputForDistribution(LifeMultiplier, Options));
+		}
+		else if (Module->MultiplyX || Module->MultiplyY)
+		{
+			FDistributionConversionOptions Options;
+			Options.TargetTypeWidth = ECascadeConvScriptInputType::Vec2;
+			const TCHAR* TargetComponentName = Module->MultiplyX ? TEXT("x") : TEXT("y");
+			Options.TargetVectorComponent = Module->MultiplyX ? EComp::X : EComp::Y;
+
+			UCascadeConvScriptInput* LifeInput = CreateScriptInputForDistribution(LifeMultiplier, Options);
+			UCascadeConvScriptContext* BreakVec2Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_BreakVec2)));
+			BreakVec2Script->SetParameter(TargetComponentName, LifeInput);
+			LifeInput = CreateScriptInputDynamic(BreakVec2Script, ECascadeConvScriptInputType::Vec2);
+
+			ScaleSpriteScript->SetParameter(TEXT("Scale Sprite Size Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_ScaleSpriteSize, TEXT("Non-Uniform")));
+			ScaleSpriteScript->SetParameter(TEXT("Scale Factor"), LifeInput);
+		}
+	}
+};
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeSizeMultiplyLifeConverter()
+{
+	return MakeUnique<FCascadeSizeMultiplyLifeConverter>();
+}

@@ -1,0 +1,114 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Converters/IFXConverters.h"
+#include "Converters/FXConverterFactories.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Core/CascadeNiagaraConversionContexts.h"
+
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSpriteEmitter.h"
+#include "Particles/Size/ParticleModuleSize.h"
+#include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
+#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
+#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
+
+class FCascadeParticleSizeConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleSize::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeParticleSizeConverter"); }
+
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		UParticleModuleSize* Module = CastChecked<UParticleModuleSize>(Args.CascadeModule);
+		UParticleModuleTypeDataBase* TypeData = Args.TypeDataModule;
+
+		if (TypeData == nullptr || TypeData->IsA<UParticleModuleTypeDataGpu>())
+		{
+			ConvertSpriteSize(Module, Args.EmitterContext, Args.RequiredModule);
+		}
+		else if (TypeData->IsA<UParticleModuleTypeDataRibbon>())
+		{
+			ConvertRibbonSize(Module, Args.EmitterContext, false);
+		}
+		else if (TypeData->IsA<UParticleModuleTypeDataBeam2>())
+		{
+			ConvertRibbonSize(Module, Args.EmitterContext, true);
+		}
+		else if (TypeData->IsA<UParticleModuleTypeDataMesh>())
+		{
+			ConvertMeshSize(Module, Args.EmitterContext);
+		}
+		else
+		{
+			Args.EmitterContext->Log(FString::Printf(TEXT("CascadeParticleSizeConverter does not support renderer of type \"%s\"."), *TypeData->GetName()), ENiagaraMessageSeverity::Error);
+		}
+	}
+
+private:
+	static UCascadeConvScriptContext* GetInitializeScript(UCascadeConvEmitterContext* Emitter)
+	{
+		using namespace CascadeConv;
+		return Emitter->FindOrAddModuleScript(
+			TEXT("InitializeParticle"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_InitializeParticle), FCascadeConvScriptVersion(1, 0)),
+			ECascadeConvScriptExecutionCategory::ParticleSpawn);
+	}
+
+	void ConvertSpriteSize(UParticleModuleSize* Module, UCascadeConvEmitterContext* Emitter, UParticleModuleRequired* Required)
+	{
+		using namespace CascadeConv;
+		UCascadeConvScriptContext* InitScript = GetInitializeScript(Emitter);
+
+		FDistributionConversionOptions Options;
+		Options.TargetTypeWidth = ECascadeConvScriptInputType::Vec2;
+
+		const EParticleScreenAlignment Alignment = Required->ScreenAlignment;
+		if (Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend)
+		{
+			Options.TargetVectorComponent = FDistributionConversionOptions::EVectorComponent::X;
+		}
+
+		UCascadeConvScriptInput* SizeInput = CreateScriptInputForDistribution(Module->StartSize.Distribution, Options);
+
+		InitScript->SetParameter(TEXT("Sprite Size Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SizeScaleMode, TEXT("Non-Uniform")));
+		InitScript->SetParameter(TEXT("Sprite Size"), SizeInput, true, true);
+	}
+
+	void ConvertRibbonSize(UParticleModuleSize* Module, UCascadeConvEmitterContext* Emitter, bool bIsBeam)
+	{
+		using namespace CascadeConv;
+		UCascadeConvScriptContext* InitScript = GetInitializeScript(Emitter);
+
+		FDistributionConversionOptions Options;
+		Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+		Options.TargetVectorComponent = FDistributionConversionOptions::EVectorComponent::X;
+
+		UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat), FCascadeConvScriptVersion(1, 0)));
+		ScaleScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->StartSize.Distribution, Options));
+		ScaleScript->SetParameter(TEXT("B"), CreateScriptInputFloat(bIsBeam ? 5.0f : 2.0f));
+		UCascadeConvScriptInput* SizeInput = CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Float);
+
+		InitScript->SetParameter(TEXT("Ribbon Width Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_UnsetDirectSet, TEXT("Direct Set")));
+		InitScript->SetParameter(TEXT("Ribbon Width"), SizeInput);
+	}
+
+	void ConvertMeshSize(UParticleModuleSize* Module, UCascadeConvEmitterContext* Emitter)
+	{
+		using namespace CascadeConv;
+		UCascadeConvScriptContext* InitScript = GetInitializeScript(Emitter);
+
+		UCascadeConvScriptInput* SizeInput = CreateScriptInputForDistribution(Module->StartSize.Distribution);
+
+		InitScript->SetParameter(TEXT("Mesh Scale Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SizeScaleMode, TEXT("Non-Uniform")));
+		InitScript->SetParameter(TEXT("Mesh Scale"), SizeInput);
+	}
+};
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeParticleSizeConverter()
+{
+	return MakeUnique<FCascadeParticleSizeConverter>();
+}

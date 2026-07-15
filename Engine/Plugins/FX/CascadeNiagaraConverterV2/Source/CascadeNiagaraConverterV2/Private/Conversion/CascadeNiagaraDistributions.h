@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/CascadeNiagaraConversionTypes.h"
+
+class UCascadeConvScriptInput;
+class UDistribution;
+
+namespace CascadeConv
+{
+	/** Options controlling how a Cascade distribution is converted to a Niagara script input (port of DistributionConversionOptions). */
+	struct FDistributionConversionOptions
+	{
+		enum class EVectorComponent : uint8 { None, X, Y, Z };
+
+		// Optional target script input width (Float/Vec2/Vec3). Unset == match the distribution's own width.
+		TOptional<ECascadeConvScriptInputType> TargetTypeWidth;
+
+		// Optional single vector component to extract. None == whole value.
+		EVectorComponent TargetVectorComponent = EVectorComponent::None;
+
+		// Optional float input driving curve/range evaluation. Null == default (Particles.NormalizedAge for curves).
+		UCascadeConvScriptInput* CustomIndexer = nullptr;
+
+		// Whether to honour the distribution's locked-axes flags (recursing through a SplitVector).
+		bool bEvaluateLockedAxes = true;
+
+		// Whether to allow optimising a curve with <=1 points down to a constant.
+		bool bOptimizeCurveEvaluation = true;
+
+		// Optional per-vector swizzle indices for divergent dual locked axes (0..2 entries, each an FVector of indices).
+		TArray<FVector> SpecificCurveKeyIndices;
+
+		bool bEvaluateSpawnOnly = false;
+	};
+
+	/** Resolve the Cascade distribution's type + value type. */
+	void GetDistributionType(UDistribution* Distribution, ECascadeConvDistributionType& OutType, ECascadeConvDistributionValueType& OutValueType);
+
+	/** Min/max of a distribution's value range (float values use only .X). bOutSuccess is false for parameter distributions. */
+	void GetDistributionMinMaxValues(UDistribution* Distribution, bool& bOutSuccess, FVector& OutMinValue, FVector& OutMaxValue);
+
+	/** True if a const/uniform distribution always equals Value (a vector distribution is compared against (V,V,V)). */
+	bool DistributionAlwaysEqualsFloat(UDistribution* Distribution, float Value);
+
+	/** True if a single component of a const/uniform vector distribution always equals Value. */
+	bool DistributionComponentAlwaysEquals(UDistribution* Distribution, float Value, FDistributionConversionOptions::EVectorComponent Component);
+
+	/** Build a random-range dynamic input over two scalar/vector values (constant when min == max). */
+	UCascadeConvScriptInput* CreateScriptInputRandomRangeFloat(float Min, float Max, const FDistributionConversionOptions& Options = {});
+	UCascadeConvScriptInput* CreateScriptInputRandomRangeVector(const FVector& Min, const FVector& Max, const FDistributionConversionOptions& Options = {});
+
+	/** Create a Niagara script input mirroring the behaviour of a Cascade distribution. */
+	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, const FDistributionConversionOptions& Options = {});
+}
