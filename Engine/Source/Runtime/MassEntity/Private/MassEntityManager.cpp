@@ -934,34 +934,12 @@ void FMassEntityManager::BatchDestroyEntities(TConstArrayView<FMassEntityHandle>
 
 	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(InEntities));
 
-	TArray<FMassEntityHandle> ValidEntityHandles;
-	ValidEntityHandles.Reserve(InEntities.Num());
-
-	for (const FMassEntityHandle Entity : InEntities)
-	{
-		if (GetEntityStorageInterface().IsValidIndex(Entity.Index) == false)
-		{
-			continue;
-		}
-
-		const int32 SerialNumber = GetEntityStorageInterface().GetSerialNumber(Entity.Index);
-		if (SerialNumber != Entity.SerialNumber)
-		{
-			continue;
-		}
-
-		if (FMassArchetypeData* Archetype = GetEntityStorageInterface().GetArchetype(Entity.Index))
-		{
-			ObserverManager.OnPreEntityDestroyed(Archetype->GetCompositionDescriptor(), Entity);
-			Archetype->RemoveEntity(Entity);
-			ValidEntityHandles.Add(Entity);
-		}
-		// else it's a "reserved" entity so it has not been assigned to an archetype yet, no archetype nor observers to notify
-	}
-
-	UE_TRACE_MASS_ENTITIES_DESTROYED(ValidEntityHandles)
-
-	GetEntityStorageInterface().Release(InEntities);
+	// Stale handles are filtered out while building the collections. Reserved entities (valid handles not assigned
+	// to any archetype yet) end up in an invalid-archetype collection that BatchDestroyEntityChunks releases
+	// without observer notification.
+	TArray<FMassArchetypeEntityCollection> Collections;
+	UE::Mass::Utils::CreateEntityCollections(*this, InEntities, FMassArchetypeEntityCollection::FoldDuplicates, Collections);
+	BatchDestroyEntityChunks(Collections);
 }
 
 void FMassEntityManager::BatchDestroyEntityChunks(const FMassArchetypeEntityCollection& EntityCollection)
@@ -982,7 +960,14 @@ void FMassEntityManager::BatchDestroyEntityChunks(TConstArrayView<FMassArchetype
 	for (const FMassArchetypeEntityCollection& EntityCollection : Collections)
 	{
 		EntitiesRemoved.Reset();
-		if (ensureMsgf(EntityCollection.GetArchetype().IsValid() && EntityCollection.IsUpToDate(), TEXT("Provided collection is out of data")))
+		if (EntityCollection.GetArchetype().IsValid() == false)
+		{
+			// A collection without an archetype represents reserved entities (not built yet, no fragment data).
+			// There's nothing to notify observers about; releasing the handles is all that's needed.
+			UE::Mass::Private::ConvertArchetypelessSubchunksIntoEntityHandles(EntityCollection.GetRanges(), EntitiesRemoved);
+			GetEntityStorageInterface().ForceRelease(EntitiesRemoved);
+		}
+		else if (ensureMsgf(EntityCollection.IsUpToDate(), TEXT("Provided collection is out of date")))
 		{
 			ObserverManager.OnPreEntitiesDestroyed(ProcessingContext, EntityCollection);
 
@@ -995,11 +980,8 @@ void FMassEntityManager::BatchDestroyEntityChunks(TConstArrayView<FMassArchetype
 
 			GetEntityStorageInterface().Release(EntitiesRemoved);
 		}
-		else
-		{
-			UE::Mass::Private::ConvertArchetypelessSubchunksIntoEntityHandles(EntityCollection.GetRanges(), EntitiesRemoved);
-			GetEntityStorageInterface().ForceRelease(EntitiesRemoved);
-		}
+		// else: a valid-archetype collection that's out of date - a programmer error reported by the ensure above.
+		// The ranges can no longer be trusted to identify the original entities, so no destruction is attempted.
 	}
 }
 

@@ -375,8 +375,8 @@ public:
 
 	/**
 	 * Destroys all the entities in the provided array of entities. The function will also gracefully handle entities
-	 * that have been reserved but not created yet.
-	 * @note the function doesn't handle duplicates in InEntities.
+	 * that have been reserved but not created yet, as well as duplicated and stale entries in InEntities.
+	 * Removal observers are notified once per affected archetype rather than per entity.
 	 * @param InEntities to destroy
 	 */
 	UE_API void BatchDestroyEntities(TConstArrayView<FMassEntityHandle> InEntities);
