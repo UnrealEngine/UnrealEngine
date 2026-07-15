@@ -29,6 +29,7 @@
 #include "NaniteHelper.h"
 #include "Rendering/NaniteResources.h"
 #include "RenderUtils.h"
+#include "Nanite/NaniteEngineUtilities.h"
 
 DEFINE_LOG_CATEGORY(LogSkeletalMeshBuilder);
 
@@ -623,7 +624,7 @@ private:
 		Options.bComputeNormals |= !ImportData.bHasNormals;
 		Options.bComputeTangents |= !ImportData.bHasTangents;
 
-		if (IsNaniteBuildEnabled())
+		if (IsNaniteBuildEnabled() || !NaniteFallbackMeshSections.IsEmpty())
 		{
 			NaniteSettings = SkeletalMesh->NaniteSettings;
 			Nanite::CorrectFallbackSettings(NaniteSettings, SourceMeshDescription->Triangles().Num(), IsNaniteAssemblyBuild(), /* bIsRayTracing */ false);
@@ -901,17 +902,10 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 	}
 	FSkeletalMeshConstAttributes MeshAttributes(*MeshDescriptionPtr);
 
-	const bool bHasClothing = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshClothingAssets().Num() > 0;
-	const bool bHasMorphTargets = MeshAttributes.GetMorphTargetNames().Num() > 0;
 	const bool bIsAssembly = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteAssembly();
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(SkeletalMeshBuildParameters.TargetPlatform);
-
-	// TODO: Some issues to work out with missing triangles, and corrupt TSB if recompute normals/tangents is enabled.
-	// NOTE: When this is fixed, USkeletalMesh::BuildDerivedDataKey must be updated to match!
-	const bool bFallbackAllowed = bIsAssembly;// || (!bHasClothing && !bHasMorphTargets);
-	const bool bFallbackPotentiallyReduced = bFallbackAllowed && SkeletalMeshBuildParameters.SkeletalMesh->NaniteSettings.IsFallbackPotentiallyReduced();
-
-	bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
+	const bool bFallbackPotentiallyReduced = Nanite::IsFallbackPotentiallyReduced(SkeletalMeshBuildParameters.SkeletalMesh);
+	const bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
 	
 	// Optimization: We know that Nanite platforms do not share DDC cache with non-Nanite platforms for skeletal meshes
 	// that have unreduced fallbacks (see USkeletalMesh::BuildDerivedDataKey), so building Nanite for this mesh is

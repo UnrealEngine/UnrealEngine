@@ -70,6 +70,7 @@
 #include "Animation/MeshDeformer.h"
 #include "Streaming/UVChannelDensity.h"
 #include "ObjectCacheContext.h"
+#include "Nanite/NaniteEngineUtilities.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
@@ -6064,14 +6065,8 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	// Include the Nanite version and settings only when the cached payload depends on it, meaning the target uses the Nanite
 	// resources, or the fallback is built by Nanite reduction. Unreduced fallbacks simply use the input mesh data, so we can
 	// reduce churn of unaffected assets by excluding the Nanite part of the key for those platforms/assets.
-	bool bUsesNaniteBuild = false;
-	if (IsNaniteEnabled())
-	{
-		// For the time being, only Nanite assemblies are reduced due to some issues with simplification that need solving
-		// TODO: Once fallbacks are supported for non-assemblies, change this (see FSkeletalMeshBuilder::Build for more info)
-		const bool bFallbackPotentiallyReduced = NaniteSettings.IsFallbackPotentiallyReduced() && IsNaniteAssembly();
-		bUsesNaniteBuild = DoesTargetPlatformSupportNanite(TargetPlatform) || bFallbackPotentiallyReduced;
-	}
+	const bool bNaniteRequired = DoesTargetPlatformSupportNanite(TargetPlatform) || Nanite::IsFallbackPotentiallyReduced(this);
+	const bool bUsesNaniteBuild = IsNaniteEnabled() && bNaniteRequired;
 
 	if (bUsesNaniteBuild)
 	{
