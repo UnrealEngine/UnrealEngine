@@ -39,7 +39,7 @@ namespace UnrealBuildTool
 		Cpp17,
 
 		/// <summary>
-		/// C++20 standard
+		/// C++20 standard. No longer maintained, code may not compile with this version. Will be marked obsolete in the future.
 		/// </summary>
 		Cpp20,
 
@@ -59,14 +59,14 @@ namespace UnrealBuildTool
 		Latest,
 
 		/// <summary>
-		/// Use the default standard version (BuildSettingsVersion.V1-V3: Cpp17, V4: Cpp20)
+		/// Use the default standard version (BuildSettingsVersion.V1-V3: Cpp17, V4-V8: Cpp20, V9: Cpp23)
 		/// </summary>
-		Default = Cpp20,
+		Default = Cpp23,
 
 		/// <summary>
 		/// Use the default standard version for engine modules
 		/// </summary>
-		EngineDefault = Cpp20,
+		EngineDefault = Cpp23,
 
 		/// <summary>
 		/// The minimum allowed C++ standard version. Lower values than this will cause a build error.

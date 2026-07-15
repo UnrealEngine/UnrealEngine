@@ -182,6 +182,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// New defaults for 5.9+:
 		/// * TargetRules.WindowsPlatform.StructMemberAlignment = null
+		/// * TargetRules.CppStandard = CppStandardVersion.Default has changed from Cpp20 to Cpp23
 		/// </summary>
 		V9,
 
@@ -2703,7 +2704,7 @@ namespace UnrealBuildTool
 		public CppStandardVersion CppStandard
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
-			get => CppStandardPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V4 ? CppStandardVersion.Cpp17 : CppStandardVersion.Default);
+			get => CppStandardPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V4 ? CppStandardVersion.Cpp17 : DefaultBuildSettings < BuildSettingsVersion.V9 ? CppStandardVersion.Cpp20 : CppStandardVersion.Default);
 #pragma warning restore CS0618 // Type or member is obsolete
 			set => CppStandardPrivate = value;
 		}
@@ -3842,6 +3843,7 @@ namespace UnrealBuildTool
 				if (BuildSettingsVersion.V9 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V9)
 				{
 					modifiedSettings.Add(Tuple.Create($"{nameof(WindowsPlatform)}.{nameof(WindowsPlatform.StructMemberAlignment)} = null", "Updates MSVC struct member alignment default to null, which is effectively 16 for x64/ARM64EC and 8 for ARM64 (Previously: 8)."));
+					modifiedSettings.Add(Tuple.Create($"{nameof(CppStandard)} = CppStandardVersion.Default", "Updates C++ Standard to C++23 (Previously: C++20)."));
 				}
 
 				if (modifiedSettings.Count > 0)
@@ -3898,7 +3900,7 @@ namespace UnrealBuildTool
 				}
 
 				diagnostics.Add("[Upgrade]");
-				diagnostics.Add($"[Upgrade] The latest version of UE no longer {(CppStandard < CppStandardVersion.Minimum ? "supports" : "recommends")} CppStandardVersion.{CppStandard} which may require code changes.");
+				diagnostics.Add($"[Upgrade] The latest version of UE no longer {(CppStandard < CppStandardVersion.Minimum ? "supports" : "recommends")} CppStandardVersion.{CppStandard}, upgrading may require code changes.");
 				diagnostics.Add($"[Upgrade] Suppress this message by setting 'CppStandard = CppStandardVersion.{defaultCppStandard};' in {File!.GetFileName()}.");
 				diagnostics.Add("[Upgrade]");
 			}
