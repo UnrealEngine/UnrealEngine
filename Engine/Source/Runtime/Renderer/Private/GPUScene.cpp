@@ -388,7 +388,7 @@ void ValidateInstanceUploadInfo(const FInstanceUploadInfo& UploadInfo, FRDGBuffe
 	{
 		if (UploadInfo.InstanceSceneDataBuffers->GetNumInstances() > 0 && !ensure(UploadInfo.InstanceSceneDataBuffers->GetPrimitiveToRelativeWorld().Equals(UploadInfo.PrimitiveToWorld)))
 		{
-			UE_LOGF(LogTemp, Warning, "Mismatched Primitive transform! primitive ID %d", UploadInfo.PrimitiveSceneInfo->GetIndex());
+			UE_LOGF(LogTemp, Warning, "Mismatched Primitive transform! primitive ID %d", UploadInfo.PrimitiveSceneInfo ? UploadInfo.PrimitiveSceneInfo->GetIndex() : INDEX_NONE);
 		}
 		check(UploadInfo.InstanceSceneDataBuffers->GetReadView().InstanceToPrimitiveRelative.Num() == UploadInfo.NumInstances);
 
