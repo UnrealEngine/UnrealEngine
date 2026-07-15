@@ -574,14 +574,20 @@ const CTypeBase* CExprLogicalNot::GetResultType(const CSemanticProgram& Program)
 //---------------------------------------------------------------------------------------
 CUTF8String CExprComparison::GetErrorDesc() const
 {
-    switch(_Op)
+    return CUTF8String("comparison operator '%s'", OpAsCode(_Op));
+}
+
+//---------------------------------------------------------------------------------------
+const char* CExprComparison::OpAsCode(EOp Op)
+{
+    switch(Op)
     {
-    case Verse::Vst::BinaryOpCompare::op::eq:    return "comparison operator '='";
-    case Verse::Vst::BinaryOpCompare::op::gt:    return "comparison operator '>'";
-    case Verse::Vst::BinaryOpCompare::op::gteq:  return "comparison operator '>='";
-    case Verse::Vst::BinaryOpCompare::op::lt:    return "comparison operator '<'";
-    case Verse::Vst::BinaryOpCompare::op::lteq:  return "comparison operator '<='";
-    case Verse::Vst::BinaryOpCompare::op::noteq: return "comparison operator '<>'";
+    case Verse::Vst::BinaryOpCompare::op::eq:    return "=";
+    case Verse::Vst::BinaryOpCompare::op::gt:    return ">";
+    case Verse::Vst::BinaryOpCompare::op::gteq:  return ">=";
+    case Verse::Vst::BinaryOpCompare::op::lt:    return "<";
+    case Verse::Vst::BinaryOpCompare::op::lteq:  return "<=";
+    case Verse::Vst::BinaryOpCompare::op::noteq: return "<>";
     default:
         ULANG_UNREACHABLE();
     }

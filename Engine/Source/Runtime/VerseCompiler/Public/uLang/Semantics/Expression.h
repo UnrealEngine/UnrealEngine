@@ -1811,6 +1811,8 @@ public:
     UE_API virtual CUTF8String GetErrorDesc() const override;
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", Verse::Vst::BinaryCompareOpAsCString(_Op)); }
 
+    static UE_API const char* OpAsCode(EOp Op);
+
     EOp Op() const { return _Op; }
 
 private:

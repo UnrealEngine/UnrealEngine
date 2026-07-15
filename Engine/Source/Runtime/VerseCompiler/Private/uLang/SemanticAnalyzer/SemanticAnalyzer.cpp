@@ -631,10 +631,22 @@ public:
 
 
     //-------------------------------------------------------------------------------------------------
+    // Which construct forbade the `decides` effect in the allowed effects, if any.
+    enum EDecidesContext : uint8_t
+    {
+        DecidesIsNotForbidden = 0,
+        DecidesForbiddenByFunction,
+        DecidesForbiddenByLoopBody,
+        DecidesForbiddenByDeferBody,
+        DecidesForbiddenBySpawnBody,
+        DecidesForbiddenByBranchBody
+    };
+
     struct SAllowedEffects
     {
         SEffectSet AllowedEffects;
         SEffectSet AllowedConstructorEffects;
+        EDecidesContext DecidesContext{DecidesIsNotForbidden};
 
         constexpr SAllowedEffects() = default;
 
@@ -653,11 +665,23 @@ public:
             return AllowedEffects;
         }
 
+        // DecidesContext records which construct forbade `decides`; it stays valid only while
+        // `decides` remains disabled, so any operation that re-enables `decides` resets it.
+        constexpr void UpdateDecidesContext()
+        {
+            if (AllowedEffects.HasAny(EEffect::decides))
+            {
+                DecidesContext = DecidesIsNotForbidden;
+            }
+        }
+
         friend constexpr SAllowedEffects operator~(const SAllowedEffects Operand)
         {
             SAllowedEffects Result;
             Result.AllowedEffects = ~Operand.AllowedEffects;
             Result.AllowedConstructorEffects = ~Operand.AllowedConstructorEffects;
+            Result.DecidesContext = Operand.DecidesContext;
+            Result.UpdateDecidesContext();
             return Result;
         }
 
@@ -666,12 +690,15 @@ public:
             SAllowedEffects Result;
             Result.AllowedEffects = Lhs.AllowedEffects | Rhs;
             Result.AllowedConstructorEffects = Lhs.AllowedConstructorEffects | Rhs;
+            Result.DecidesContext = Lhs.DecidesContext;
+            Result.UpdateDecidesContext();
             return Result;
         }
         SAllowedEffects& operator|=(SEffectSet Rhs)
         {
             AllowedEffects |= Rhs;
             AllowedConstructorEffects |= Rhs;
+            UpdateDecidesContext();
             return *this;
         }
 
@@ -680,12 +707,15 @@ public:
             SAllowedEffects Result;
             Result.AllowedEffects = Lhs.AllowedEffects & Rhs;
             Result.AllowedConstructorEffects = Lhs.AllowedConstructorEffects & Rhs;
+            Result.DecidesContext = Lhs.DecidesContext;
+            Result.UpdateDecidesContext();
             return Result;
         }
         SAllowedEffects& operator&=(SEffectSet Rhs)
         {
             AllowedEffects &= Rhs;
             AllowedConstructorEffects &= Rhs;
+            UpdateDecidesContext();
             return *this;
         }
 
@@ -694,12 +724,15 @@ public:
             SAllowedEffects Result;
             Result.AllowedEffects = Lhs.AllowedEffects ^ Rhs;
             Result.AllowedConstructorEffects = Lhs.AllowedConstructorEffects ^ Rhs;
+            Result.DecidesContext = Lhs.DecidesContext;
+            Result.UpdateDecidesContext();
             return Result;
         }
         SAllowedEffects& operator^=(SEffectSet Rhs)
         {
             AllowedEffects ^= Rhs;
             AllowedConstructorEffects ^= Rhs;
+            UpdateDecidesContext();
             return *this;
         }
 
@@ -708,11 +741,17 @@ public:
             return AllowedEffects[Effect];
         }
 
+        bool HasAll(SEffectSet Effects) const
+        {
+            return AllowedEffects.HasAll(Effects);
+        }
+
         SAllowedEffects With(EEffect SingleEffect, bool bEnable = true) const
         {
             SAllowedEffects Result = *this;
             Result.AllowedEffects = Result.AllowedEffects.With(SingleEffect, bEnable);
             Result.AllowedConstructorEffects = Result.AllowedConstructorEffects.With(SingleEffect, bEnable);
+            Result.UpdateDecidesContext();
             return Result;
         }
     };
@@ -940,6 +979,7 @@ public:
             {
                 Temp.AllowedEffects.AllowedEffects = EffectSets::Reads | EffectSets::Dictates;
             }
+            Temp.AllowedEffects.DecidesContext = DecidesIsNotForbidden;
             return Temp;
         }
 
@@ -7470,7 +7510,166 @@ private:
         return Error.ResultSet;
     }
 
-    void RequireEffects(CAstNode& Node, SEffectSet RequiredEffects, const SEffectSet AllowedEffects, const char* RequiredEffectSourceString, const char* AllowedEffectSourceString = "its context", EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_EffectNotAllowed)
+    TOptional<CUTF8String> GetDecidesGlitchSubject(CAstNode& Node, const CTypeBase* ConversionTargetType)
+    {
+        if (ConversionTargetType)
+        {
+            return CUTF8String("`%s` type conversion", ConversionTargetType->AsCode().AsCString());
+        }
+
+        const EAstNodeType NodeType = Node.GetNodeType();
+        if (NodeType == EAstNodeType::Invoke_QueryValue)
+        {
+            return CUTF8String("`?` query");
+        }
+        else if (NodeType == EAstNodeType::Invoke_Comparison)
+        {
+            const CExprComparison& Comparison = static_cast<const CExprComparison&>(Node);
+            return CUTF8String("`%s` comparison", CExprComparison::OpAsCode(Comparison.Op()));
+        }
+        else if (NodeType == EAstNodeType::Invoke_LogicalNot)
+        {
+            return CUTF8String("`not` expression");
+        }
+        else if (NodeType == EAstNodeType::Invoke_ShortCircuitAnd)
+        {
+            return CUTF8String("`and` expression");
+        }
+        else if (NodeType == EAstNodeType::Invoke_BinaryArithmetic
+            && static_cast<const CExprBinaryArithmetic&>(Node).Op() == CExprBinaryArithmetic::EOp::Div)
+        {
+            return CUTF8String("division");
+        }
+        else if (NodeType == EAstNodeType::Invoke_BinaryArithmetic || NodeType == EAstNodeType::Invoke_Invocation)
+        {
+            const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(Node);
+            // Non-function callees were rewritten from <expr>[<args>] to operator'()'[<expr>, (args)], so the
+            // indexed container is the first element of the argument tuple.
+            if (const CExprInvocation* SubscriptCall = AsSubscriptCall(&Invocation, *_Program))
+            {
+                const CExprMakeTuple& ArgumentTuple = static_cast<const CExprMakeTuple&>(*SubscriptCall->GetArgument());
+                const CTypeBase* ContainerType =
+                    ArgumentTuple.IsEmpty() ? nullptr : ArgumentTuple.GetSubExprs()[0]->GetResultType(*_Program);
+                if (ContainerType)
+                {
+                    const CNormalType& DecayedContainerType = SemanticTypeUtils::DecayReference(*ContainerType)->GetNormalType();
+                    if (DecayedContainerType.IsA<CArrayType>())
+                    {
+                        return CUTF8String("array access");
+                    }
+                    if (DecayedContainerType.IsA<CMapType>())
+                    {
+                        return CUTF8String("map access");
+                    }
+                }
+            }
+            const CExprIdentifierFunction* CalleeFunctionExpr = AsNullable<CExprIdentifierFunction>(Invocation.GetCallee());
+            if (CalleeFunctionExpr && CalleeFunctionExpr->_Function != _Program->_IntrinsicSymbols._OpNameCall)
+            {
+                return CUTF8String("call to `%s`", CalleeFunctionExpr->_Function.AsNameCString());
+            }
+            return CUTF8String("call");
+        }
+
+        return {};
+    }
+
+    bool TryEmitNiceDecidesErrorMessage(
+        CAstNode& Node,
+        EDiagnostic Diagnostic,
+        const CTypeBase* ConversionTargetType,
+        EDecidesContext DecidesContext)
+    {
+        TOptional<CUTF8String> Subject = GetDecidesGlitchSubject(Node, ConversionTargetType);
+        if (!Subject)
+        {
+            return false;
+        }
+
+        auto&& AppendFailureNotAllowedGlitch = [&](const char* Where)
+        {
+            AppendGlitch(
+                Node,
+                Diagnostic,
+                CUTF8String(
+                    "This %s can fail, but failure is not allowed in %s. "
+                    "Move this %s into a failure context, such as an `if` condition.",
+                    Subject.GetValue().AsCString(),
+                    Where,
+                    Subject.GetValue().AsCString()));
+            return true;
+        };
+
+        switch (DecidesContext)
+        {
+        case DecidesIsNotForbidden:
+            // `decides` was forbidden by a construct that doesn't record itself in DecidesContext,
+            // so no specific suggestion can be made; fall back to the generic message.
+            return false;
+        case DecidesForbiddenByLoopBody:
+            return AppendFailureNotAllowedGlitch("the body of a `loop`");
+        case DecidesForbiddenByDeferBody:
+            return AppendFailureNotAllowedGlitch("the body of a `defer`");
+        case DecidesForbiddenBySpawnBody:
+            return AppendFailureNotAllowedGlitch("the body of a `spawn`");
+        case DecidesForbiddenByBranchBody:
+            return AppendFailureNotAllowedGlitch("the body of a `branch`");
+        case DecidesForbiddenByFunction:
+        {
+            const CFunction* EnclosingFunction = _Context._Function;
+            const CFunctionType* EnclosingFunctionType =
+                EnclosingFunction ? EnclosingFunction->_Signature.GetFunctionType() : nullptr;
+            if (!EnclosingFunctionType)
+            {
+                return false;
+            }
+            // Suggesting `<decides>` on a `<suspends>` function would be wrong: the two effects are mutually exclusive.
+            const SEffectSet EnclosingEffects = EnclosingFunctionType->GetEffects();
+            if (EnclosingEffects[EEffect::decides] || EnclosingEffects[EEffect::suspends])
+            {
+                return false;
+            }
+            AppendGlitch(
+                Node,
+                Diagnostic,
+                CUTF8String(
+                    "This %s can fail, but `%s` does not have the `<decides>` effect. "
+                    "Add `<decides>` to `%s`, or move this %s into a failure context, such as an `if` condition.",
+                    Subject.GetValue().AsCString(),
+                    EnclosingFunction->AsNameCString(),
+                    EnclosingFunction->AsNameCString(),
+                    Subject.GetValue().AsCString()));
+            return true;
+        }
+        }
+        ULANG_UNREACHABLE();
+    }
+
+    void RequireEffects(
+        CAstNode& Node,
+        SEffectSet RequiredEffects,
+        const SAllowedEffects& AllowedEffects,
+        const char* RequiredEffectSourceString,
+        const CTypeBase* ConversionTargetType)
+    {
+        RequireEffects(
+            Node,
+            RequiredEffects,
+            AllowedEffects,
+            RequiredEffectSourceString,
+            "its context",
+            EDiagnostic::ErrSemantic_EffectNotAllowed,
+            ConversionTargetType);
+    }
+
+    void RequireEffects(
+        CAstNode& Node,
+        SEffectSet RequiredEffects,
+        const SAllowedEffects& AllowedEffects,
+        const char* RequiredEffectSourceString,
+        const char* AllowedEffectSourceString = "its context",
+        EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_EffectNotAllowed,
+        const CTypeBase* ConversionTargetType = nullptr)
     {
         if (!VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion))
         {
@@ -7489,6 +7688,11 @@ private:
             && !AllowedEffects[EEffect::decides]
             && AllowedEffects.HasAll(RequiredEffects.With(EEffect::decides, false)))
         {
+            if (TryEmitNiceDecidesErrorMessage(Node, Diagnostic, ConversionTargetType, AllowedEffects.DecidesContext))
+            {
+                return;
+            }
+
             AppendGlitch(
                 Node,
                 Diagnostic,
@@ -8984,7 +9188,12 @@ private:
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Function.Get());
 
                 const CTypeBase& NegativeReturnType = Function->_NegativeType->GetReturnType();
-                SExprCtx BodyExprCtx = ExprCtx.WithResultIsReturned(&NegativeReturnType).With(Function->_Signature.GetEffects());
+                SAllowedEffects BodyAllowedEffects{Function->_Signature.GetEffects()};
+                if (!BodyAllowedEffects[EEffect::decides])
+                {
+                    BodyAllowedEffects.DecidesContext = DecidesForbiddenByFunction;
+                }
+                SExprCtx BodyExprCtx = ExprCtx.WithResultIsReturned(&NegativeReturnType).With(BodyAllowedEffects);
                 SExprArgs BodyExprArgs;
                 SMacroCallDefinitionContext BodyMacroCallDefinitionContext(GetFunctionBodyMacroName(*FunctionDefinitionAst, *Function));
                 BodyMacroCallDefinitionContext._bIsParametric = true;
@@ -14116,7 +14325,7 @@ private:
         else
         {
             // Don't allow fallible casts outside failure contexts.
-            RequireEffects(Invocation, EEffect::decides, ExprCtx.AllowedEffects, "type invocation");
+            RequireEffects(Invocation, EEffect::decides, ExprCtx.AllowedEffects, "type invocation", PositiveType);
 
             const CTypeBase* ArgType = Argument->GetResultType(*_Program);
             const CNormalType& ArgNormalType = ArgType->GetNormalType();
@@ -16664,10 +16873,12 @@ private:
         TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, LoopAst.Get());
 
         // Analyze the macro clause as a code block, and set it as the loop body.
+        SAllowedEffects BodyAllowedEffects = ExprCtx.AllowedEffects.With(EEffect::decides, false);
+        BodyAllowedEffects.DecidesContext = DecidesForbiddenByLoopBody;
         const SExprCtx BodyExprCtx = ExprCtx
             .AllowReturnFromLeadingStatementsAsSubexpressionOfReturn()
             .WithResultIsIgnored()
-            .With(ExprCtx.AllowedEffects.With(EEffect::decides, false));
+            .With(BodyAllowedEffects);
         LoopAst->SetExpr(AnalyzeMacroClauseAsCodeBlock(MacroCallAst.Clauses()[0], LoopAst->GetMappedVstNode(), BodyExprCtx));
 
         return Move(LoopAst);
@@ -17414,7 +17625,11 @@ private:
         // invocation, but not generally `suspends` effect.  `branch` analysis
         // passes `ExprCtx` with `suspends` allowed effect, while `spawn`
         // analysis only allows general `suspends` effect in the new VM.
-        SExprCtx BodyExprCtx = ExprCtx.With(ExprCtx.AllowedEffects & ~EffectSets::Decides).WithResultIsSpawned(nullptr);
+        SAllowedEffects BodyAllowedEffects = ExprCtx.AllowedEffects & ~EffectSets::Decides;
+        BodyAllowedEffects.DecidesContext = CoPrimitiveExpr->GetNodeType() == EAstNodeType::Concurrent_Branch
+            ? DecidesForbiddenByBranchBody
+            : DecidesForbiddenBySpawnBody;
+        SExprCtx BodyExprCtx = ExprCtx.With(BodyAllowedEffects).WithResultIsSpawned(nullptr);
 
         CExprMacroCall::CClause& BodyClause = MacroCallAst.Clauses()[0];
         if (BodyClause.Exprs().Num() == 0)
@@ -18227,6 +18442,7 @@ private:
         // Also do not allow the async effect in defer.
         SAllowedEffects BodyAllowedEffects = ExprCtx.AllowedEffects;
         BodyAllowedEffects &= ~(EEffect::decides | EEffect::suspends);
+        BodyAllowedEffects.DecidesContext = DecidesForbiddenByDeferBody;
         DeferAst->SetExpr(AnalyzeMacroClauseAsCodeBlock(MacroCallAst.Clauses()[0], DeferAst->GetMappedVstNode(), ExprCtx.With(BodyAllowedEffects).WithResultIsIgnored()));
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -19337,7 +19553,10 @@ private:
                     
                     if (DataDefAst->_DataMember->IsLive())
                     {
-                        RightCtx = RightCtx.With(RightCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads | EffectSets::Dictates));
+                        SAllowedEffects LiveAllowedEffects =
+                            RightCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads | EffectSets::Dictates);
+                        LiveAllowedEffects.DecidesContext = DecidesIsNotForbidden;
+                        RightCtx = RightCtx.With(LiveAllowedEffects);
                     }
 
                     TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
