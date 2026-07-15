@@ -165,9 +165,13 @@ void UActorEntityComponent::OnComponentCreated()
 void UActorEntityComponent::AddEntityToSimulation(bool bDisableTransformReplication)
 {
 	verse::entity* ActorEntity = GetRootEntity();
+	if (!ActorEntity || ActorEntity->IsSimulating())
+	{
+		return;
+	}
 	UWorld* World = GetWorld();
 	AActor* OwnerActor = GetOwner();
-	if (!ActorEntity || !World || !OwnerActor)
+	if (!World || !OwnerActor)
 	{
 		return;
 	}
