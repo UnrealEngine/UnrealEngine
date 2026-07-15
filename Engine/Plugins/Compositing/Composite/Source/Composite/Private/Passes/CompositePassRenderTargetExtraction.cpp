@@ -75,8 +75,8 @@ namespace UE::Composite::Private
 		const FResourceMetadata& Metadata = Inputs[0].Metadata;
 		const FScreenPassTexture& Input = Inputs[0].Texture;
 
-		// --- Side extraction into the user render target (main view only) ---
-		if (TargetResource != nullptr && !InView.bIsSceneCapture)
+		// --- Side extraction into the user render target ---
+		if (TargetResource != nullptr && (bIsPreprocessing || !InView.bIsSceneCapture))
 		{
 			FRHITexture* TargetRHI = TargetResource->GetRenderTargetTexture();
 			if (TargetRHI == nullptr)
@@ -174,5 +174,6 @@ FCompositeCorePassProxy* UCompositePassRenderTargetExtraction::GetProxy(const UE
 	Proxy->WeakRenderTarget = RenderTarget;
 	Proxy->bMatchSourceResolution = bMatchSourceResolution;
 	Proxy->bConvertToLinear = bConvertToLinear;
+	Proxy->bIsPreprocessing = InContext.bIsPreprocessing;
 	return Proxy;
 }
