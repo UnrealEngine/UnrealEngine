@@ -18,6 +18,15 @@ public:
 };
 
 UCLASS()
+class USelfTest_RequiredPluginGate : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
 class USelfTest_AssertIsValid : public UModularTest
 {
 	GENERATED_BODY()

@@ -219,10 +219,20 @@ void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedP
 			for (const FModularTestUnresolvedPluginRef& Unresolved : RequestedNames)
 			{
 				const bool bWasResolved = PluginResults.ContainsByPredicate([&Unresolved](const FModularTestResolvedPluginResult& R) { return R.UnresolvedName == Unresolved; });
-				if (!bWasResolved)
+				if (bWasResolved)
 				{
-					UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Failed to resolve TestCompanion '%ls'. Ensure the .uplugin exists and ExplicitlyLoaded is true.", *Unresolved.ToString());
+					continue;
 				}
+
+				// A companion the resolver intentionally skipped (a required plugin is not enabled here) is expected, not an error.
+				FString MissingDependency;
+				if (!UE::MTF::AreRequiredPluginsEnabled(Unresolved.ToString(), &MissingDependency) && !MissingDependency.IsEmpty())
+				{
+					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Skipping TestCompanion '%ls': required plugin '%ls' is not enabled in this process.", *Unresolved.ToString(), *MissingDependency);
+					continue;
+				}
+
+				UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Failed to resolve TestCompanion '%ls'. Ensure the .uplugin exists and ExplicitlyLoaded is true.", *Unresolved.ToString());
 			}
 
 			if (LoadedTestCompanions.IsEmpty())

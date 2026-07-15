@@ -281,6 +281,13 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 		}
 		else
 		{
+			FString MissingDependency;
+			if (!UE::MTF::AreRequiredPluginsEnabled(ResolvedPluginName, &MissingDependency))
+			{
+				UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): required plugin '%ls' is not enabled in this process.", *PluginToResolve.ToString(), *ResolvedPluginName, *MissingDependency);
+				continue;
+			}
+
 			UE::MTF::MountExplicitlyLoadedDependencies(ResolvedPluginName, TEXT("[LocalModularTestResolver]"));
 			if (!PM.MountExplicitlyLoadedPlugin(ResolvedPluginName))
 			{

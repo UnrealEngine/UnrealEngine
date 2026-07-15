@@ -30,6 +30,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "ModularTestSuite.h"
 #include "ModularTestErrorCapture.h"
+#include "MTFPluginMount.h"
 #include "E2E/ModularTestE2ESuite.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSelfTests)
@@ -48,6 +49,20 @@ void USelfTest_BasicAssertions::RunTest_Implementation(UModularTestSuite* Suite)
 	AssertEqual_Int(TEXT("Int equality"), 42, 42);
 	AssertEqual_Float(TEXT("Float equality"), 1.0f, 1.0f);
 	AssertEqual_Name(TEXT("Name equality"), NAME_None, NAME_None);
+}
+
+FString USelfTest_RequiredPluginGate::GetTags_Implementation() const
+{
+	return TEXT("[Smoke]");
+}
+
+void USelfTest_RequiredPluginGate::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	FString MissingForUnknown;
+	AssertFalse(TEXT("Unknown plugin is not mountable"), UE::MTF::AreRequiredPluginsEnabled(TEXT("ModularTestFramework_NoSuchPlugin"), &MissingForUnknown));
+	AssertTrue(TEXT("An absent plugin names no missing dependency"), MissingForUnknown.IsEmpty());
+
+	AssertTrue(TEXT("The running companion's required plugins are enabled"), UE::MTF::AreRequiredPluginsEnabled(TEXT("ModularTestFrameworkTests")));
 }
 
 void USelfTest_AssertIsValid::RunTest_Implementation(UModularTestSuite* Suite)

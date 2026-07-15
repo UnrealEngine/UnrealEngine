@@ -24,6 +24,12 @@ namespace UE::MTF
 		const FString& RootPluginName,
 		const TCHAR* InLogContextPrefix = TEXT("[ModularTestRunner]"));
 
+	// False if a required non-ExplicitlyLoaded dependency is not enabled here (mounting would raise a plugin-load
+	// error, fatal under -unattended). OutMissingDependency names that dependency; empty means PluginName is absent.
+	MODULARTESTFRAMEWORK_API bool AreRequiredPluginsEnabled(
+		const FString& PluginName,
+		FString* OutMissingDependency = nullptr);
+
 	MODULARTESTFRAMEWORK_API void MountTestCompanions(
 		const TArray<FString>& CompanionNames,
 		const TCHAR* InLogContextPrefix = TEXT("[ModularTestRunner.Worker]"));

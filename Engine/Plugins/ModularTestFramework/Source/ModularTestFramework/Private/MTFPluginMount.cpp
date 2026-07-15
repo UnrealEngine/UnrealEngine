@@ -3,7 +3,9 @@
 #include "MTFPluginMount.h"
 
 #include "Algo/TopologicalSort.h"
+#include "HAL/PlatformMisc.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/App.h"
 #include "ModularTestLog.h"
 
 namespace UE::MTF
@@ -58,6 +60,54 @@ namespace UE::MTF
 		}
 	}
 
+	bool AreRequiredPluginsEnabled(const FString& PluginName, FString* OutMissingDependency)
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+
+		TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(PluginName);
+		if (!Plugin.IsValid())
+		{
+			return false;
+		}
+
+		const FString Platform = FPlatformMisc::GetUBTPlatform();
+		const EBuildConfiguration Configuration = FApp::GetBuildConfiguration();
+		const EBuildTargetType TargetType = FApp::GetBuildTargetType();
+
+		for (const FPluginReferenceDescriptor& Dep : Plugin->GetDescriptor().Plugins)
+		{
+			if (!Dep.bEnabled || Dep.bOptional)
+			{
+				continue;
+			}
+
+			// Mirror the engine's own reference gating - a dep not enabled for this platform/config/target is not required here.
+			if (!Dep.IsEnabledForPlatform(Platform) || !Dep.IsEnabledForTargetConfiguration(Configuration) || !Dep.IsEnabledForTarget(TargetType))
+			{
+				continue;
+			}
+
+			// ExplicitlyLoaded deps are sibling companions the runner mounts itself, each gated on its own mount.
+			TSharedPtr<IPlugin> DepPlugin = PluginManager.FindPlugin(Dep.Name);
+			if (DepPlugin.IsValid() && DepPlugin->GetDescriptor().bExplicitlyLoaded)
+			{
+				continue;
+			}
+
+			if (!PluginManager.FindEnabledPlugin(Dep.Name).IsValid())
+			{
+				if (OutMissingDependency)
+				{
+					*OutMissingDependency = Dep.Name;
+				}
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	void MountExplicitlyLoadedDependencies(const FString& RootPluginName, const TCHAR* InLogContextPrefix)
 	{
 		IPluginManager& PluginManager = IPluginManager::Get();
@@ -110,6 +160,13 @@ namespace UE::MTF
 
 		for (const FString& DepName : SortedNames)
 		{
+			FString MissingDependency;
+			if (!AreRequiredPluginsEnabled(DepName, &MissingDependency))
+			{
+				UE_LOGF(LogModularTest, Display, "%ls Skipping ExplicitlyLoaded dep '%ls' of '%ls': required plugin '%ls' is not enabled in this process.", InLogContextPrefix, *DepName, *RootPluginName, *MissingDependency);
+				continue;
+			}
+
 			UE_LOGF(LogModularTest, Display, "%ls Mounting ExplicitlyLoaded dep '%ls' of '%ls'.", InLogContextPrefix, *DepName, *RootPluginName);
 			const bool bDepMounted = PluginManager.MountExplicitlyLoadedPlugin(DepName);
 			if (!bDepMounted)
@@ -131,8 +188,21 @@ namespace UE::MTF
 			}
 
 			TSharedPtr<IPlugin> Existing = PluginManager.FindPlugin(CompanionName);
-			if (Existing.IsValid() && Existing->IsEnabled() && Existing->IsMounted())
+			if (!Existing.IsValid())
 			{
+				UE_LOGF(LogModularTest, Display, "%ls Skipping companion '%ls': not present in this process.", InLogContextPrefix, *CompanionName);
+				continue;
+			}
+
+			if (Existing->IsEnabled() && Existing->IsMounted())
+			{
+				continue;
+			}
+
+			FString MissingDependency;
+			if (!AreRequiredPluginsEnabled(CompanionName, &MissingDependency))
+			{
+				UE_LOGF(LogModularTest, Display, "%ls Skipping companion '%ls': required plugin '%ls' is not enabled in this process.", InLogContextPrefix, *CompanionName, *MissingDependency);
 				continue;
 			}
 
