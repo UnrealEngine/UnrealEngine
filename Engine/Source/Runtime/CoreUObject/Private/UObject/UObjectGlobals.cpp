@@ -2626,7 +2626,7 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 	CSV_SCOPED_TIMING_STAT(UObject, MakeUniqueObjectName);
 	check(Class);
 	const FName BaseName =
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 		UE::RemoteObject::Private::GetServerBaseNameForUniqueName(InBaseName.IsNone() ? Class->GetFName() : InBaseName);
 #else
 		InBaseName.IsNone() ? Class->GetFName() : InBaseName;

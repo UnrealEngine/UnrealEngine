@@ -1132,7 +1132,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		}
 		else if (ClientConnections.Num() > 0)
 		{
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 			if (bReplicateTransactionally && !UE::Net::Private::bServerReplicateActorsGranularTransactions)
 			{
 				static FName TransactionalWorkName("ServerReplicateActors");
@@ -1271,7 +1271,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 void UNetDriver::InternalIrisUpdateTransactional(float DeltaSeconds)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	if (bReplicateTransactionally)
 	{
 		const FName TransactionalWorkName("UNetDriver::InternalIrisUpdate");
@@ -6219,7 +6219,7 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 
 	int32 Updated = 0;
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	const bool bUseGranularTransactions = (ShouldReplicateTransactionally() && UE::Net::Private::bServerReplicateActorsGranularTransactions);
 #else
 	constexpr bool bUseGranularTransactions = false;

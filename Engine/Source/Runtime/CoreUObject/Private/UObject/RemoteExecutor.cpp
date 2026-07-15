@@ -1335,7 +1335,7 @@ void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 
 void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TUniqueFunction<void(void)>&& InWork)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	if (GRemoteExecutor)
 	{
 		if (!WorkPriority.IsValid())

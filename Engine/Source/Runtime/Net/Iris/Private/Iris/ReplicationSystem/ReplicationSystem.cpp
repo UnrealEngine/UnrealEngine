@@ -579,7 +579,7 @@ public:
 
 	void ExecuteQuantizeDirtyStateData(bool bTransact)
 	{
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 		if (bTransact && !AutoRTFM::IsTransactional())
 		{
 			static FName TransactionalWorkName("Iris FReplicationSystemImpl::QuantizeDirtyStateData");

@@ -324,7 +324,7 @@ public:
 #endif
 			LIGHTWEIGHT_TIME_GUARD_BEGIN(FTickFunctionTask, GTimeguardThresholdMS);
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 			auto ExecuteTickWork = [this, CurrentThread, &MyCompletionGraphEvent]()
 			{
 				// !IsCompletionHandleValid is an indication we had previously been ticked this frame and then migrated back
@@ -332,7 +332,7 @@ public:
 				{
 #endif
 				Target->ExecuteTick(Target->CalculateDeltaTime(Context.DeltaSeconds, Context.World), Context.TickType, CurrentThread, MyCompletionGraphEvent);
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 				}
 			};
 

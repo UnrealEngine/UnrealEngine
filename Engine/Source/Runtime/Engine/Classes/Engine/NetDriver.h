@@ -2406,7 +2406,7 @@ public:
 		bReplicateTransactionally = bInReplicateTransactionally;
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	/** Returns true if this driver should run certain operations via UE::RemoteExecutor::ExecuteTransactional */
 	bool ShouldReplicateTransactionally() const
 	{

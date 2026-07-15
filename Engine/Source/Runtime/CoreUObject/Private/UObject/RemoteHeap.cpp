@@ -384,7 +384,7 @@ void FRemoteHeap::CreateInstance(FRemoteExecutor* Executor, FRemoteServerId Loca
 	FRemoteHeap* Heap = new FRemoteHeap(LocalServerId);
 	Instance = Heap;
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	RemoteExecutor::RegisterRemoteSubsystem(Executor, Heap);
 
 	uint64 LocalServerHeapBaseAddress = GetRemoteHeapBaseAddressForServerId(LocalServerId);
@@ -1561,7 +1561,7 @@ void* FRemoteHeap::RemoteHeapAllocate(uint64 Size)
 {
 	void* Result = nullptr;
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	// pad allocations to a multiple of the line size
 	// so separate allocations never get shared and can
 	// be migrated separately
@@ -1609,7 +1609,7 @@ void FRemoteHeap::RemoteHeapDeallocate(void* Ptr)
 		return;
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	uint64 Address = 0;
 	FMemory::Memcpy(&Address, &Ptr, sizeof(uint64));
 

@@ -2020,7 +2020,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 		else if (Connection->Driver->Notify != nullptr)
 		{
 			// Process control message on client/server connection
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 			if (Connection->Driver->ShouldReplicateTransactionally())
 			{
 				static FName TransactionalWorkName("UControlChannel::ReceivedBunch NotifyControlMessage");
@@ -3537,7 +3537,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 
 void UActorChannel::ProcessBunch(FInBunch& Bunch)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	if (Connection && Connection->Driver && Connection->Driver->ShouldReplicateTransactionally())
 	{
 		static FName TransactionalWorkName("UActorChannel::ProcessBunch");

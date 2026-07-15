@@ -628,3 +628,13 @@ struct FPlatformInputDeviceState
 #ifndef UE_WITH_REMOTE_OBJECT_HANDLE
 	#define UE_WITH_REMOTE_OBJECT_HANDLE 0
 #endif
+
+/** Distributed Software Transactional Memory (DSTM) support. Opt-in per target; requires UE_SERVER, UE_WITH_REMOTE_OBJECT_HANDLE and UE_AUTORTFM. */
+#ifndef UE_WITH_DSTM
+	#define UE_WITH_DSTM 0
+#endif
+
+#if UE_WITH_DSTM && !defined(RC_INVOKED)
+	static_assert(UE_SERVER && UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM,
+		"UE_WITH_DSTM requires UE_SERVER, UE_WITH_REMOTE_OBJECT_HANDLE and UE_AUTORTFM to all be enabled.");
+#endif

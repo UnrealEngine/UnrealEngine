@@ -713,7 +713,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		UE::Net::FClientProfiler::RecordRPC(ActualFunction->GetFName());
 #endif
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(ActualFunction->GetFName());
 		UE_AUTORTFM_ONABORT()
 		{

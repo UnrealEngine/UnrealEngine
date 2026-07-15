@@ -201,14 +201,14 @@ void FTickableGameObject::TickObjects(UWorld* World, const ELevelTick LevelTickT
 					if ((GIsEditor && TickableObject->IsTickableInEditor()) ||
 						(bIsGameWorld && ((!bIsPaused && LevelTickType != LEVELTICK_TimeOnly) || (bIsPaused && TickableObject->IsTickableWhenPaused()))))
 					{
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 						UE::RemoteExecutor::EnqueueWork(TickableObject->GetStatId().GetName(), true, [TickableObject, DeltaSeconds]() {
 #endif
 						
 						SCOPE_CYCLE_COUNTER_STATID(TickableObject->GetStatId());
 						TickableObject->Tick(DeltaSeconds);
 						
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 						});
 #endif
 					}
@@ -216,7 +216,7 @@ void FTickableGameObject::TickObjects(UWorld* World, const ELevelTick LevelTickT
 			}
 		}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 		UE::RemoteExecutor::ExecutePendingWork();
 #endif
 

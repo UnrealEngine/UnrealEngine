@@ -554,7 +554,7 @@ FString APlayerController::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 	if (Player != nullptr)
 	{
 		FString Result;
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 		if (!AutoRTFM::IsTransactional())
 		{
 			static FName TransactionalWorkName("APlayerController::ConsoleComand");
@@ -6502,7 +6502,7 @@ const FString& APlayerController::GetCurrentInputModeDebugString() const
 
 void APlayerController::UpdateCameraManager(float DeltaSeconds)
 {
-#if UE_SERVER && UE_AUTORTFM && UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_DSTM
 	if (!AutoRTFM::IsClosed())
 	{
 		if (PlayerCameraManager.GetResidence() != EResidence::Local)

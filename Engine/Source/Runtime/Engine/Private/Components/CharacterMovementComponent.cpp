@@ -2791,7 +2791,7 @@ void UCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 {
 	SCOPE_CYCLE_COUNTER(STAT_CharacterMovementPerformMovement);
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	// We will speculate during the movement and assume we only hit static geometry
 	UE::RemoteExecutor::FSpeculationExecutionScope AssumeNoCrossServerHits;
 #endif

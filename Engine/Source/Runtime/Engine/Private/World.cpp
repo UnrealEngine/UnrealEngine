@@ -4877,7 +4877,7 @@ void UWorld::InternalUpdateStreamingState()
 	// Update streaming levels state using streaming volumes.
 	// Issues level streaming load/unload requests based on local players being inside/outside level streaming volumes.
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	// Only process transactionally if the world has begun play. This allows time for the transactional infrastructure to be set up.
 	if (HasBegunPlay())
 	{
@@ -6212,7 +6212,7 @@ bool UWorld::EndPlay(EEndPlayReason::Type EndPlayReason)
 		return false;
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	static const FName NAME_RouteEndPlay("RouteEndPlay");
 	for (FActorIterator ActorIt(this); ActorIt; ++ActorIt)
 	{

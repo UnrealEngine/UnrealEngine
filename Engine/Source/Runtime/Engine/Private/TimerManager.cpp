@@ -634,7 +634,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 	// not currently threadsafe
 	check(IsInGameThread());
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	ensureAlwaysMsgf(!InDelegate.VariantDelegate.IsType<FTimerFunction>(), TEXT("Non-UObject Delegates (TFunctions) are not safe with DSTM. Use FTimerDelegate::CreateUObject and don't capture raw pointers."));
 #endif
 
@@ -1277,7 +1277,7 @@ void FTimerManager::Tick(float DeltaTime)
 #endif
 
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 				bool bExecuteTransactionally = false;
 				FName WorkName;
 				switch (Top->TimerDelegate.VariantDelegate.GetIndex())

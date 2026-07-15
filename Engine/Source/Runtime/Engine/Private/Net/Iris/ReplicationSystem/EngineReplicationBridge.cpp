@@ -1117,7 +1117,7 @@ void UEngineReplicationBridge::FlushDeferred([[maybe_unused]] bool bWrapEachCall
 
 	// Actors must be processed before components: a component's StartReplicatingComponent silently skips if
 	// its root actor isn't registered yet, so actors are drained fully before components are processed.
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+#if UE_WITH_DSTM
 	if (bWrapEachCallTransactionally)
 	{
 		// Enqueue each call as its own transaction and drain. Items complete in any order, each retrying
