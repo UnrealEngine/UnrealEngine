@@ -221,6 +221,7 @@ protected:
 		Args.bEnableProximateEntryNavigation = bEnableProximateEntryNavigation;
 		Args.bClearScrollVelocityOnSelection = bClearScrollVelocityOnSelection;
 		Args.Orientation = Orientation;
+		Args.ScrollBarPosition = ScrollBarPosition;
 		Args.ListViewStyle = &WidgetStyle;
 		Args.ScrollBarStyle = &ScrollBarStyle;
 		Args.ShadowBoxStyle = &ShadowBrushStyle;
@@ -254,6 +255,9 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	TEnumAsByte<EOrientation> Orientation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
+	TEnumAsByte<EScrollBarPosition> ScrollBarPosition;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	TEnumAsByte<ESelectionMode::Type> SelectionMode = ESelectionMode::Single;

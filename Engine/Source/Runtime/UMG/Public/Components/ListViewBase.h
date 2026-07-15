@@ -265,6 +265,7 @@ protected:
 		bool bEnableProximateEntryNavigation = false;
 		bool bClearScrollVelocityOnSelection = true;
 		EOrientation Orientation = Orient_Vertical;
+		EScrollBarPosition ScrollBarPosition = EScrollBarPosition::ScrollBar_After;
 		EScrollIntoViewAlignment ScrollIntoViewAlignment = EScrollIntoViewAlignment::CenterAligned;
 		const FTableViewStyle* ListViewStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView");
 		const FScrollBarStyle* ScrollBarStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar");
@@ -291,6 +292,7 @@ protected:
 			.EnableProximateEntryNavigation(Args.bEnableProximateEntryNavigation)
 			.ClearScrollVelocityOnSelection(Args.bClearScrollVelocityOnSelection)
 			.Orientation(Args.Orientation)
+			.ScrollBarPosition(Args.ScrollBarPosition)
 			.ScrollIntoViewAlignment(Args.ScrollIntoViewAlignment)
 			.bEnableShadowBoxStyle(Args.bEnableShadowBoxStyle)
 			.ListViewStyle(Args.ListViewStyle)
@@ -344,6 +346,7 @@ protected:
 			.ItemWidth(Args.EntryWidth)
 			.ItemAlignment(Args.TileAlignment)
 			.Orientation(Args.Orientation)
+			.ScrollBarPosition(Args.ScrollBarPosition)
 			.ScrollBarStyle(Args.ScrollBarStyle)
 			.ScrollbarDisabledVisibility(Args.ScrollbarDisabledVisibility)
 			.OnGenerateTile_UObject(Implementer, &UListViewBaseT::HandleGenerateRow)
@@ -368,6 +371,7 @@ protected:
 		ESelectionMode::Type SelectionMode = ESelectionMode::Single;
 		bool bClearSelectionOnClick = false;
 		EConsumeMouseWheel ConsumeMouseWheel = EConsumeMouseWheel::WhenScrollingPossible;
+		EScrollBarPosition ScrollBarPosition = EScrollBarPosition::ScrollBar_After;
 		bool bReturnFocusToSelection = false;
 		const FTableViewStyle* TreeViewStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FTableViewStyle>("TreeView");
 		const FScrollBarStyle* ScrollBarStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar");
@@ -388,6 +392,7 @@ protected:
 			.ReturnFocusToSelection(Args.bReturnFocusToSelection)
 			.TreeViewStyle(Args.TreeViewStyle)
 			.ScrollBarStyle(Args.ScrollBarStyle)
+			.ScrollBarPosition(Args.ScrollBarPosition)
 			.OnGenerateRow_UObject(Implementer, &UListViewBaseT::HandleGenerateRow)
 			.OnSelectionChanged_UObject(Implementer, &UListViewBaseT::HandleSelectionChanged)
 			.OnIsSelectableOrNavigable_UObject(Implementer, &UListViewBaseT::HandleIsSelectableOrNavigable)

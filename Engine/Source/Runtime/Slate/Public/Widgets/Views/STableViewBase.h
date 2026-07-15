@@ -629,6 +629,9 @@ protected:
 	/** The layout and scroll orientation of the list */
 	EOrientation Orientation = Orient_Vertical;
 
+	/** The position of the Scrollbar */
+	EScrollBarPosition ScrollBarPosition = ScrollBar_After;
+
 	// SWidget interface
 	/** Passing over the clipping to SListPanel */
 	SLATE_API virtual void OnClippingChanged() override;
@@ -720,6 +723,16 @@ private:
 		SHorizontalBox::FSlot* VerticalScrollBarSlot; // valid when Orientation == Orient_Vertical
 		SVerticalBox::FSlot* HorizontalScrollBarSlot; // valid when Orientation == Orient_Horizontal
 	};
+
+	template<typename T, typename SlotT
+		UE_REQUIRES((std::is_same_v<T, SVerticalBox>&& std::is_same_v<SlotT, SVerticalBox::FSlot::FSlotArguments>)
+			|| (std::is_same_v<T, SHorizontalBox> && std::is_same_v<SlotT, SHorizontalBox::FSlot::FSlotArguments>))>
+	SlotT ConstructContent(TSharedRef<SWidget> Content);
+
+	template<typename T, typename SlotT
+		UE_REQUIRES((std::is_same_v<T, SVerticalBox>&& std::is_same_v<SlotT, SVerticalBox::FSlot::FSlotArguments>)
+			|| (std::is_same_v<T, SHorizontalBox> && std::is_same_v<SlotT, SHorizontalBox::FSlot::FSlotArguments>))>
+	SlotT ConstructScrollBar(FOptionalSize ScrollBarSize);
 };
 
 

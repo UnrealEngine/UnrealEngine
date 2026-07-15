@@ -66,6 +66,7 @@ public:
 		, _ClearSelectionOnClick(true)
 		, _ExternalScrollbar()
 		, _Orientation(Orient_Vertical)
+		, _ScrollBarPosition(EScrollBarPosition::ScrollBar_After)
 		, _EnableAnimatedScrolling(false)
 		, _ScrollbarVisibility(EVisibility::Visible)
 		, _ScrollbarDragFocusCause(EFocusCause::Mouse)
@@ -129,6 +130,8 @@ public:
 		SLATE_ARGUMENT( TSharedPtr<SScrollBar>, ExternalScrollbar )
 
 		SLATE_ARGUMENT(EOrientation, Orientation)
+
+		SLATE_ARGUMENT( EScrollBarPosition, ScrollBarPosition )
 
 		SLATE_ARGUMENT( bool, EnableAnimatedScrolling)
 
@@ -196,6 +199,7 @@ public:
 		this->AllowOverscroll = InArgs._AllowOverscroll;
 		this->ConsumeMouseWheel = InArgs._ConsumeMouseWheel;
 		this->WheelScrollMultiplier = InArgs._WheelScrollMultiplier;
+		this->ScrollBarPosition = InArgs._ScrollBarPosition;
 
 		this->bHandleGamepadEvents = InArgs._HandleGamepadEvents;
 		this->bHandleDirectionalNavigation = InArgs._HandleDirectionalNavigation;

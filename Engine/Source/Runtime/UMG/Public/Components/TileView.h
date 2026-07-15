@@ -62,6 +62,7 @@ protected:
 		Args.TileAlignment = TileAlignment;
 		Args.bWrapDirectionalNavigation = bWrapHorizontalNavigation;
 		Args.Orientation = Orientation;
+		Args.ScrollBarPosition = ScrollBarPosition;
 		Args.ScrollBarStyle = &ScrollBarStyle;
 		Args.ScrollbarDisabledVisibility = UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarDisabledVisibility);
 

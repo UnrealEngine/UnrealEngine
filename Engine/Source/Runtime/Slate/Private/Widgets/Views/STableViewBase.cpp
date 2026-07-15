@@ -142,6 +142,67 @@ TSharedRef<SWidget> STableViewBase::ConstructHorizontalShadowBox(TSharedRef<SWid
 		];
 }
 
+template<typename T, typename SlotT
+	UE_REQUIRES_DEFINITION((std::is_same_v<T, SVerticalBox>&& std::is_same_v<SlotT, SVerticalBox::FSlot::FSlotArguments>)
+		|| (std::is_same_v<T, SHorizontalBox> && std::is_same_v<SlotT, SHorizontalBox::FSlot::FSlotArguments>))>
+SlotT STableViewBase::ConstructContent(TSharedRef<SWidget> Content)
+{
+	SlotT Slot = T::Slot();
+
+	Slot
+		[
+			Content
+		];
+	
+	if constexpr (std::is_same_v<T, SHorizontalBox>)
+	{
+		Slot.FillWidth(1);
+	}
+	if constexpr (std::is_same_v<T, SVerticalBox>)
+	{
+		Slot.FillHeight(1);
+	}
+
+	return Slot;
+}
+
+template<typename T, typename SlotT
+	UE_REQUIRES_DEFINITION((std::is_same_v<T, SVerticalBox> && std::is_same_v<SlotT, SVerticalBox::FSlot::FSlotArguments>) 
+		|| (std::is_same_v<T, SHorizontalBox> && std::is_same_v<SlotT, SHorizontalBox::FSlot::FSlotArguments>))>
+SlotT STableViewBase::ConstructScrollBar(FOptionalSize ScrollBarSize)
+{
+	SlotT Slot = T::Slot();
+
+	if constexpr (std::is_same_v<T, SHorizontalBox>)
+	{
+		Slot.AutoWidth()
+			.Expose(VerticalScrollBarSlot)
+			.Padding(ScrollBarSlotPadding)
+			[
+				SNew(SBox)
+					.WidthOverride(ScrollBarSize)
+					[
+						ScrollBar.ToSharedRef()
+					]
+			];
+	}
+	if constexpr (std::is_same_v<T, SVerticalBox>)
+	{
+		Slot.AutoHeight()
+			.Expose(HorizontalScrollBarSlot)
+			.Padding(ScrollBarSlotPadding)
+			[
+				SNew(SBox)
+					.HeightOverride(ScrollBarSize)
+					[
+						ScrollBar.ToSharedRef()
+					]
+			];
+	}
+
+	return Slot;
+}
+
 void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, const TAttribute<float>& InItemHeight, const TAttribute<EListItemAlignment>& InItemAlignment, const TSharedPtr<SHeaderRow>& InHeaderRow, const TSharedPtr<SScrollBar>& InScrollBar, EOrientation InScrollOrientation, const FOnTableViewScrolled& InOnTableViewScrolled, const FScrollBarStyle* InScrollBarStyle, const bool bInPreventThrottling )
 {
 	bItemsNeedRefresh = true;
@@ -218,44 +279,36 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 		if (Orientation == Orient_Vertical)
 		{
 			VerticalScrollBarSlot = nullptr;
-			ListAndScrollbar = SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.FillWidth(1)
-				[
-					PanelContainer
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(ScrollBarSlotPadding)
-				.Expose(VerticalScrollBarSlot)
-				[
-					SNew(SBox)
-					.WidthOverride(ScrollBarSize)
-					[
-						ScrollBar.ToSharedRef()
-					]
-				];
+
+			if (ScrollBarPosition == ScrollBar_Before)
+			{
+				ListAndScrollbar = SNew(SHorizontalBox)
+					+ConstructScrollBar<SHorizontalBox, SHorizontalBox::FSlot::FSlotArguments>(ScrollBarSize)
+					+ConstructContent<SHorizontalBox, SHorizontalBox::FSlot::FSlotArguments>(PanelContainer);
+			}
+			else
+			{
+				ListAndScrollbar = SNew(SHorizontalBox)
+					+ConstructContent<SHorizontalBox, SHorizontalBox::FSlot::FSlotArguments>(PanelContainer)
+					+ConstructScrollBar<SHorizontalBox, SHorizontalBox::FSlot::FSlotArguments>(ScrollBarSize);
+			}
 		}
 		else
 		{
 			HorizontalScrollBarSlot = nullptr;
-			ListAndScrollbar = SNew(SVerticalBox)
-				+SVerticalBox::Slot()
-				.FillHeight(1)
-				[
-					PanelContainer
-				]
-				+SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(ScrollBarSlotPadding)
-				.Expose(HorizontalScrollBarSlot)
-				[
-					SNew(SBox)
-					.HeightOverride(ScrollBarSize)
-					[
-						ScrollBar.ToSharedRef()
-					]
-				];
+
+			if (ScrollBarPosition == ScrollBar_Before)
+			{
+				ListAndScrollbar = SNew(SVerticalBox)
+					+ConstructScrollBar<SVerticalBox, SVerticalBox::FSlot::FSlotArguments>(ScrollBarSize)
+					+ConstructContent<SVerticalBox, SVerticalBox::FSlot::FSlotArguments>(PanelContainer);
+			}
+			else
+			{
+				ListAndScrollbar = SNew(SVerticalBox)
+					+ConstructContent<SVerticalBox, SVerticalBox::FSlot::FSlotArguments>(PanelContainer)
+					+ConstructScrollBar<SVerticalBox, SVerticalBox::FSlot::FSlotArguments>(ScrollBarSize);
+			}
 		}
 	}
 

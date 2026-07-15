@@ -266,6 +266,19 @@ enum EOrientation : int
 	Orient_Vertical UMETA(DisplayName="Vertical"),
 };
 
+/**
+ * Enumerates Scrollbar position.
+ */
+UENUM(BlueprintType)
+enum EScrollBarPosition : int
+{
+	/** Position the ScrollBar after the content, i.e. bottom or right. */
+	ScrollBar_After UMETA(DisplayName="After"),
+
+	/** Position the ScrollBar before the content, i.e. top or left. */
+	ScrollBar_Before UMETA(DisplayName="Before"),
+};
+
 
 /**
  * Enumerates scroll directions.

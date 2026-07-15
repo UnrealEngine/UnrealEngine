@@ -144,6 +144,7 @@ public:
 		, _SelectionMode(ESelectionMode::Multi)
 		, _ClearSelectionOnClick(true)
 		, _ExternalScrollbar()
+		, _ScrollBarPosition(EScrollBarPosition::ScrollBar_After)
 		, _EnableAnimatedScrolling(false)
 		, _ScrollbarDragFocusCause(EFocusCause::Mouse)
 		, _ConsumeMouseWheel( EConsumeMouseWheel::WhenScrollingPossible )
@@ -218,6 +219,8 @@ public:
 		SLATE_ARGUMENT ( bool, ClearSelectionOnClick )
 
 		SLATE_ARGUMENT( TSharedPtr<SScrollBar>, ExternalScrollbar )
+
+		SLATE_ARGUMENT( EScrollBarPosition, ScrollBarPosition )
 
 		SLATE_ARGUMENT( bool, EnableAnimatedScrolling)
 
@@ -295,6 +298,7 @@ public:
 		this->bClearSelectionOnClick = InArgs._ClearSelectionOnClick;
 		this->ConsumeMouseWheel = InArgs._ConsumeMouseWheel;
 		this->AllowOverscroll = InArgs._AllowOverscroll;
+		this->ScrollBarPosition = InArgs._ScrollBarPosition;
 
 		this->WheelScrollMultiplier = InArgs._WheelScrollMultiplier;
 
@@ -802,7 +806,7 @@ public:
 		};
 
 		/* Special Case for if we are at the end of the list. When there is no space to scroll down in a list, changing the pinned hierarchy could also change the first visible item
-		 * which is used to calculate the pinned hierarchy. This leads to an infinite loop, so we solve this by finding a first visible item that has a hierachy large enough to hide
+		 * which is used to calculate the pinned hierarchy. This leads to an infinite loop, so we solve this by finding a first visible item that has a hierarchy large enough to hide
 		 * itself, and then collapse the hierarchy until the item remains the first visible item (so there are no infinite loops since the first visible item doesn't change)
 		 *  
 		 */ 
