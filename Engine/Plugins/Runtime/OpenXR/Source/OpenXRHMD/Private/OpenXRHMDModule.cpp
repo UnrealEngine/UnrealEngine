@@ -696,6 +696,13 @@ bool FOpenXRHMDModule::InitInstance()
 		return true;
 	}
 
+	// Commandlets (cook, DDC, resave) never present XR, so creating a runtime instance only wastes time and emits runtime errors; -xrtrackingonly still needs one.
+	if (IsRunningCommandlet() && !FParse::Param(FCommandLine::Get(), TEXT("xrtrackingonly")))
+	{
+		UE_LOGF(LogHMD, Log, "OpenXRHMDModule: Skipping OpenXR instance creation because this is a commandlet (e.g. cook).");
+		return false;
+	}
+
 #if PLATFORM_ANDROID
 	if (AndroidThunkCpp_IsOculusMobileApplication())
 	{
