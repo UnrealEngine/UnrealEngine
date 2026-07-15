@@ -10,6 +10,7 @@
 #include "HAL/Platform.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtrFwd.h"
 
 class FLinkerTables;
 class UObject;

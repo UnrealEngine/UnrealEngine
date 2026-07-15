@@ -11,6 +11,7 @@ class UCameraNode;
 class UEnhancedInputComponent;
 class UInputAction;
 struct FEnhancedInputActionValueBinding;
+template <typename T> struct TObjectPtr;
 
 namespace UE::Cameras { struct FCameraNodeEvaluatorInitializeParams; }
 

@@ -7,6 +7,7 @@
 #include "Templates/Function.h"
 #include "Containers/Array.h"
 #include "Math/Interval.h"
+#include "Serialization/Archive.h"
 #include "StorageServerHttpClient.h"
 
 #if !UE_BUILD_SHIPPING

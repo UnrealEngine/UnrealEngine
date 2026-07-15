@@ -15,6 +15,7 @@ class UGeometryCache;
 class UGeometryCacheTrack;
 class UMaterialInterface; 
 class USkinnedAsset;
+template <typename T> struct TObjectPtr;
 class UStaticMesh;
 
 namespace UE::GeometryCacheHelpers
