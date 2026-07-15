@@ -4,20 +4,14 @@
 
 #include "CoreTypes.h"
 
-
-// Custom cross-platform dynamic TLS implementation because we hit OS TLS slot limit on many platforms.
-// Compile-time defined num slot and num thread limits.
-// Allocating and freeing slots can be contended, getting and setting a slot value is fast but has an additional indirection compared with OS TLS.
-// Memory footprint is (roughly): MaxSlots * 4B + MaxThreads * 4B + MaxSlots * MaxThreads * 8B
-
 #if WITH_EXTENDED_TLS
-#include "AtomicQueue.h"
 
 namespace GenericPlatformTLS_Private
 {
 	inline constexpr uint32 MaxSlots = PLATFORM_MAX_NUM_TLS_SLOTS; // how many slots are available
 	inline constexpr uint32 MaxThreads = PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS; // how many threads can use TLS
 }
+
 #endif
 
 /**
@@ -38,84 +32,47 @@ struct FGenericPlatformTLS
 	}
 	
 #if WITH_EXTENDED_TLS
-	// lock-free container for indices in the range [0..Size)
-	template<uint32 Size>
-	class TIndices
-	{
-	public:
-		TIndices()
-		{
-			// initially all indices are available
-			for (uint32 i = 0; i != Size; ++i)
-			{
-				// `0` is a special value for AtomicQueue, shift away from it
-				Queue.push(i + 1);
-			}
-		}
-
-		uint32 Alloc()
-		{
-			return Queue.pop() - 1;
-		}
-		
-		bool TryAlloc(uint32& OutIndex)
-		{
-			if (!Queue.try_pop(OutIndex))
-			{
-				return false;
-			}
-			OutIndex -= 1;
-			return true;
-		}
-
-		void Free(uint32 Value)
-		{
-			Queue.push(Value + 1);
-		}
-
-	private:
-		atomic_queue::AtomicQueue<uint32, Size> Queue;
-	};
-
-	class FStorage
-	{
-	public:
-		void** GetThreadStorage(uint32 ThreadIndex);
-		uint32 GetThreadIndex(void** ThreadStorage);
-
-		void ResetSlot(uint32 SlotIndex);
-		void ResetThread(uint32 ThreadIndex);
-
-	private:
-		void* Buffer[GenericPlatformTLS_Private::MaxThreads][GenericPlatformTLS_Private::MaxSlots]; // compile-time zero initialized
-	};
-
+	/**
+	 * Custom cross-platform dynamic TLS implementation because we hit OS TLS slot limit on many platforms.
+	 * 
+	 * Allocating and freeing slots can be contended, getting and setting a slot value is fast but has an additional
+	 * indirection compared with OS TLS.
+	 *
+	 * Provides allocate/free functions for threads and slots. Each thread has an array of void* indexed by slot,
+	 * each slot is owned by a client that calls TryAllocSlot, and each thread data provides the per-thread intptr_t to
+	 * that client.
+	 * 
+	 * The number of slots is bounded by MaxSlots.
+	 * The number of threads is algorithmically unbounded; it allocates dynamically as necessary. But it has some 
+	 * some performance and memory parameters that can be set per platform and might apply a maximum.
+	 * Memory footprint is (roughly): MaxSlots * 4B + ThreadCount * 24B + MaxSlots * ThreadCount * 8B
+	 *
+	 * Implementation is hidden in a subclass; GetSingleton always returns FSingletonImpl and the FSingleton& is
+	 * static-casted to FSingletonImpl& in each function.
+	 * 
+	 * Functions are not marked as CORE_API because they should only be used by code within the Core module.
+	 */
 	class FSingleton
 	{
 	public:
 		void** AllocThreadStorage();
-
 		void FreeThreadStorage(void** ThreadStorage);
 
-		uint32 AllocSlot();
-		
 		uint32 TryAllocSlot(uint32& OutIndex);
-		
 		void FreeSlot(uint32 SlotIndex);
 
-		TIndices<GenericPlatformTLS_Private::MaxSlots> Slots;
-		TIndices<GenericPlatformTLS_Private::MaxThreads> Threads;
-		FStorage Storage;
+		UE_DEPRECATED(6.0, "Call TryAllocSlot instead.")
+		uint32 AllocSlot();
 	};
 
-	static FSingleton& GetSingleton()
-	{
-		static FSingleton Singleton;
-		return Singleton;
-	}
+	/**
+	 * Return the global instance of the FSingleton.
+	 * Not marked as CORE_API because this function should only be used by code within the Core module.
+	 */
+	static FSingleton& GetSingleton();
 #endif
 
-#if 0 // provided for reference
+#if 0 // provided for reference: the per-platform interface for PlatformTLS
 	/**
 	 * Returns the currently executing thread's id
 	 */
