@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// Change this to force recompilation of all mobile deferred material shaders
+#pragma message("UESHADERMETADATA_VERSION 97C13576-E5EE-41E9-8D6F-D844AFCE6ADF")
+
 #define MOBILE_DEFERRED_LIGHTING 1
 
 #ifndef MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
