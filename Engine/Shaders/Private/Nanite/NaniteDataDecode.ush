@@ -1274,4 +1274,12 @@ float4x4 InverseNaniteAssemblyTransform(float4x4 Input)
 	return Output;
 }
 
+float GetAssemblyLODErrorScale(uint AssemblyTransformOffset, uint HierarchyAssemblyTransformIndex)
+{
+	const float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(AssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+	const float3x3 ScaleRot = (float3x3)AssemblyTransform;
+	const float3 ScaleSq = float3(length2(ScaleRot[0]), length2(ScaleRot[1]), length2(ScaleRot[2]));
+	return sqrt(max3(ScaleSq.x, ScaleSq.y, ScaleSq.z));
+}
+
 #endif
