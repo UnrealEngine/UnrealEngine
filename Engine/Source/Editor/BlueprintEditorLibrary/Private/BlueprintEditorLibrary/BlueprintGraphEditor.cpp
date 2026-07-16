@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "BlueprintEditorLibrary.h"
+#include "BlueprintBoundEventNodeSpawner.h"
 #include "BlueprintDelegateNodeSpawner.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintVariableNodeSpawner.h"
@@ -16,6 +17,7 @@
 #include "EdGraphUtilities.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
+#include "K2Node_ActorBoundEvent.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
@@ -36,8 +38,16 @@
 #include "K2Node_Select.h"
 #include "K2Node_Switch.h"
 #include "K2Node_Variable.h"
+#include "K2Node_CastByteToEnum.h"
+#include "K2Node_EnumLiteral.h"
+#include "K2Node_ForEachElementInEnum.h"
+#include "K2Node_GetNumEnumEntries.h"
+#include "K2Node_PromotableOperator.h"
+#include "K2Node_StructOperation.h"
+#include "K2Node_SwitchEnum.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "BlueprintTypePromotion.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/Kismet2NameValidators.h"
@@ -1906,6 +1916,13 @@ void UBlueprintGraphEditor::SetFunctionFlagImpl(UFunction* Function, UK2Node_Fun
 	}
 }
 
+static FString NodeTypeId(const FText& Category, const FText& Name)
+{
+	return FString::Printf(TEXT("%s|%s"),
+		*Category.ToString().Replace(TEXT(" "), TEXT("")),
+		*Name.ToString().Replace(TEXT(" "), TEXT("")));
+}
+
 void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TArray<FBlueprintGraphPin>& ContextPins) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
@@ -1952,10 +1969,7 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 						continue;
 					}
 					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
-					FString NameAndCategory = FString::Printf(TEXT("%s|%s"),
-						*UISpec.Category.ToString().Replace(TEXT(" "), TEXT("")),
-						*UISpec.MenuName.ToString().Replace(TEXT(" "), TEXT("")));
-					Result.Add(NameAndCategory);	
+					Result.Add(NodeTypeId(UISpec.Category, UISpec.MenuName));
 				}
 			}
 		}
@@ -2011,10 +2025,7 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 						continue;
 					}
 					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
-					FString NameAndCategory = FString::Printf(TEXT("%s|%s"),
-						*UISpec.Category.ToString().Replace(TEXT(" "), TEXT("")),
-						*UISpec.MenuName.ToString().Replace(TEXT(" "), TEXT("")));
-					if (NodeWithCategory.Equals(NameAndCategory, ESearchCase::CaseSensitive))
+					if (NodeWithCategory.Equals(NodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive))
 					{
 						if (DeclaringClass)
 						{
@@ -2086,6 +2097,225 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 		}
 	}
 	return nullptr;
+}
+
+FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
+{
+	if (!IsValid() || !Node)
+	{
+		return FString();
+	}
+
+	FBlueprintActionFilter Filter;
+	FBlueprintActionContext& FilterContext = Filter.Context;
+	FilterContext.Graphs.Add(Graph);
+	FilterContext.Blueprints.Add(Blueprint);
+
+	auto TitleCategoryFallback = [&]() -> FString
+	{
+		UK2Node* K2Node = Cast<UK2Node>(Node);
+		FText Category = K2Node ? K2Node->GetMenuCategory() : FText::GetEmpty();
+		return NodeTypeId(Category, Node->GetNodeTitle(ENodeTitleType::FullTitle));
+	};
+
+	// Promotable operators share a single spawner per operator name across all typed function
+	// variants (Add_VectorVector, Add_IntInt, etc.), so the action registry only holds it under
+	// the first-registered variant's key. Look it up by operation name instead.
+	if (const UK2Node_PromotableOperator* OpNode = Cast<UK2Node_PromotableOperator>(Node))
+	{
+		if (UBlueprintFunctionNodeSpawner* Spawner = FTypePromotion::GetOperatorSpawner(OpNode->GetOperationName()))
+		{
+			FBlueprintActionInfo Info(Spawner->GetFunction(), Spawner);
+			if (!Filter.IsFiltered(Info))
+			{
+				FBlueprintActionUiSpec UISpec = Spawner->GetUiSpec(FilterContext, Info.GetBindings());
+				return NodeTypeId(UISpec.Category, UISpec.MenuName);
+			}
+		}
+		return TitleCategoryFallback();
+	}
+
+	// Each node type is registered under a specific key in the action database. Derive that
+	// key from the node so we can do a direct hash lookup instead of scanning all entries.
+	UObject* LookupKey = nullptr;
+	if (const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
+	{
+		LookupKey = CallNode->GetTargetFunction();
+	}
+	else if (const UK2Node_MacroInstance* MacroNode = Cast<UK2Node_MacroInstance>(Node))
+	{
+		LookupKey = MacroNode->GetMacroGraph();
+	}
+	else if (const UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(Node))
+	{
+		// Delegate operation nodes (Add/Remove/Clear/Call/Assign) are registered under the
+		// owning class. GetProperty() resolves the specific delegate property.
+		if (FProperty* DelegateProp = DelegateNode->GetProperty())
+			LookupKey = DelegateProp->GetOwnerClass();
+	}
+	else if (const UK2Node_ComponentBoundEvent* CompBoundEventNode = Cast<UK2Node_ComponentBoundEvent>(Node))
+	{
+		// Component and actor bound events are registered under the owning class of their delegate
+		// property. Both must appear before the generic UK2Node_Event case due to inheritance.
+		if (FMulticastDelegateProperty* DelegateProp = CompBoundEventNode->GetTargetDelegateProperty())
+			LookupKey = DelegateProp->GetOwnerClass();
+	}
+	else if (const UK2Node_ActorBoundEvent* ActorBoundEventNode = Cast<UK2Node_ActorBoundEvent>(Node))
+	{
+		if (FMulticastDelegateProperty* DelegateProp = ActorBoundEventNode->GetTargetDelegateProperty())
+			LookupKey = DelegateProp->GetOwnerClass();
+	}
+	else if (const UK2Node_Event* EventNode = Cast<UK2Node_Event>(Node))
+	{
+		LookupKey = EventNode->FindEventSignatureFunction();
+	}
+	else if (const UK2Node_StructOperation* StructNode = Cast<UK2Node_StructOperation>(Node))
+	{
+		LookupKey = StructNode->StructType;
+	}
+	else if (const UK2Node_SwitchEnum* SwitchEnumNode = Cast<UK2Node_SwitchEnum>(Node))
+	{
+		LookupKey = SwitchEnumNode->GetEnum();
+	}
+	// The following four node types also register under UEnum keys via RegisterEnumActions.
+	// UK2Node_BitmaskLiteral and UK2Node_Select implement GetEnum() too but register under their
+	// own class, so they correctly fall through to the else branch below.
+	else if (const UK2Node_CastByteToEnum* CastByteNode = Cast<UK2Node_CastByteToEnum>(Node))
+	{
+		LookupKey = CastByteNode->GetEnum();
+	}
+	else if (const UK2Node_EnumLiteral* EnumLiteralNode = Cast<UK2Node_EnumLiteral>(Node))
+	{
+		LookupKey = EnumLiteralNode->GetEnum();
+	}
+	else if (const UK2Node_ForEachElementInEnum* ForEachEnumNode = Cast<UK2Node_ForEachElementInEnum>(Node))
+	{
+		LookupKey = ForEachEnumNode->GetEnum();
+	}
+	else if (const UK2Node_GetNumEnumEntries* GetNumEntriesNode = Cast<UK2Node_GetNumEnumEntries>(Node))
+	{
+		LookupKey = GetNumEntriesNode->GetEnum();
+	}
+	else if (const UK2Node_Variable* VarNode = Cast<UK2Node_Variable>(Node))
+	{
+		// Member variable nodes are registered under the owning class of their property.
+		// Local variable and function parameter nodes are registered under the owning blueprint.
+		if (FProperty* Prop = VarNode->GetPropertyForVariable())
+		{
+			if (UClass* OwnerClass = Prop->GetOwnerClass())
+				LookupKey = OwnerClass;
+			else
+				LookupKey = Blueprint;  // property owned by UFunction (function parameter)
+		}
+		else
+		{
+			LookupKey = Blueprint;  // user local variable (property null until skeleton compiled)
+		}
+	}
+	else
+	{
+		// Simple nodes (Branch, Reroute, etc.) are registered under their own class.
+		// Input nodes and cast nodes also use this path; their spawners share the class key
+		// so there may be multiple matches, and the title/category fallback resolves them.
+		LookupKey = Node->GetClass();
+	}
+
+	if (!LookupKey)
+	{
+		return TitleCategoryFallback();
+	}
+
+	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
+	FBlueprintActionDatabase::FActionRegistry const& ActionRegistry = ActionDatabase.GetAllActions();
+
+	const FBlueprintActionDatabase::FActionList* ActionList = ActionRegistry.Find(FObjectKey(LookupKey));
+	if (!ActionList)
+	{
+		// Not in the action database (e.g. blueprint-defined function registered under its
+		// blueprint's key rather than the function's).
+		return TitleCategoryFallback();
+	}
+
+	FString Result;
+	for (UBlueprintNodeSpawner const* NodeSpawner : *ActionList)
+	{
+		if (NodeSpawner->NodeClass != Node->GetClass())
+		{
+			continue;
+		}
+
+		// A class key may hold multiple spawners of the same NodeClass (one per delegate
+		// property). Match by property to avoid ambiguity between distinct delegate entries.
+		if (const UBlueprintDelegateNodeSpawner* DelegateSpawner = Cast<UBlueprintDelegateNodeSpawner>(NodeSpawner))
+		{
+			const UK2Node_BaseMCDelegate* DelegateNode = CastChecked<UK2Node_BaseMCDelegate>(Node);
+			if (DelegateSpawner->GetDelegateProperty() != CastField<FMulticastDelegateProperty>(DelegateNode->GetProperty()))
+				continue;
+		}
+		else if (const UBlueprintBoundEventNodeSpawner* BoundSpawner = Cast<UBlueprintBoundEventNodeSpawner>(NodeSpawner))
+		{
+			// Both ComponentBoundEvent and ActorBoundEvent use UBlueprintBoundEventNodeSpawner.
+			// Disambiguate by comparing the spawner's delegate property against the node's.
+			FMulticastDelegateProperty* NodeDelegate = nullptr;
+			if (const UK2Node_ComponentBoundEvent* CompBoundNode = Cast<UK2Node_ComponentBoundEvent>(Node))
+				NodeDelegate = CompBoundNode->GetTargetDelegateProperty();
+			else if (const UK2Node_ActorBoundEvent* ActorBoundNode = Cast<UK2Node_ActorBoundEvent>(Node))
+				NodeDelegate = ActorBoundNode->GetTargetDelegateProperty();
+			if (BoundSpawner->GetEventDelegate() != NodeDelegate)
+				continue;
+		}
+		else if (const UBlueprintVariableNodeSpawner* VarSpawner = Cast<UBlueprintVariableNodeSpawner>(NodeSpawner))
+		{
+			const UK2Node_Variable* VarNode = CastChecked<UK2Node_Variable>(Node);
+			if (VarSpawner->IsLocalVariable())
+			{
+				// Local variable or function parameter: match by owning graph, then property.
+				// The graph check eliminates spawners from other functions in this blueprint.
+				if (VarSpawner->GetVarOuter().ToUObject() != Graph)
+					continue;
+				// When the skeleton is compiled, both sides are non-null; use property to
+				// disambiguate multiple locals within the same function graph.
+				FProperty const* SpawnerProp = VarSpawner->GetVarProperty();
+				FProperty const* NodeProp = VarNode->GetPropertyForVariable();
+				if (SpawnerProp && NodeProp && SpawnerProp != NodeProp)
+					continue;
+			}
+			else
+			{
+				// Member variable: match by property.
+				if (VarSpawner->GetVarProperty() != VarNode->GetPropertyForVariable())
+					continue;
+			}
+		}
+
+		FBlueprintActionInfo BlueprintAction(LookupKey, NodeSpawner);
+		if (Filter.IsFiltered(BlueprintAction))
+		{
+			continue;
+		}
+
+		FBlueprintActionUiSpec UISpec = NodeSpawner->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+		FString Candidate = NodeTypeId(UISpec.Category, UISpec.MenuName);
+
+		if (Result.IsEmpty())
+		{
+			Result = MoveTemp(Candidate);
+		}
+		else if (Result != Candidate)
+		{
+			// Multiple distinct type-ids under the same key (e.g. input nodes registered
+			// under the class key). Fall back to title/category which is unique per entry.
+			return TitleCategoryFallback();
+		}
+	}
+
+	if (!Result.IsEmpty())
+	{
+		return Result;
+	}
+
+	// No spawner under this key matched the node's class.
+	return TitleCategoryFallback();
 }
 
 #undef LOCTEXT_NAMESPACE

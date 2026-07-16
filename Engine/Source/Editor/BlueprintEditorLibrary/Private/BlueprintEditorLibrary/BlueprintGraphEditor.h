@@ -115,11 +115,20 @@ public:
 	 *			- 'Utilities|Operators|Add'
 	 *			- 'Utilities|FlowControl|Branch'
 	 *			- 'Math|Vector|VectorLength'
-	 * When multiple actions share the same Category|Name string , pass DeclaringClass to 
+	 * When multiple actions share the same Category|Name string , pass DeclaringClass to
 	 * select the action belonging to that specific class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (AutoCreateRefTerm = "ContextPins"))
 	UEdGraphNode* CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins, UClass* DeclaringClass = nullptr);
+
+	/**
+	 * Returns the Category|Name string accepted by CreateNodeFromName for an existing node.
+	 * This is the inverse of CreateNodeFromName: given any node placed in this graph, it
+	 * returns the type-id string that would recreate an equivalent node. Returns an empty
+	 * string when Node is null/invalid.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FString GetCreationNameForNode(UEdGraphNode* Node) const;
 
 	/**
 	 * Creates a "Call to Parent Function" node for the function this graph overrides.
