@@ -71,9 +71,12 @@ class UNiagaraValidationRule : public UObject
 
 public:
 	bool IsEnabled() const { return bIsConfigDisabled == false && GetClass()->HasAnyClassFlags(CLASS_Deprecated) == false; }
+
 #if WITH_EDITOR
 	NIAGARA_API virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const;
 #endif
+
+	NIAGARA_API static bool IsUEFNMode();
 
 protected:
 	// Allows disabling validation rules from config

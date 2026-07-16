@@ -2129,7 +2129,7 @@ void UNiagaraValidationRule_FXMeshProperties::CheckValidity(const FNiagaraValida
 				BaseArgs.Add(TEXT("MeshSlot"), FText::AsNumber(MeshSlotIndex));
 
 				// Nanite must be disabled.
-				if (NaniteSeverity.IsSet() && StaticMesh->GetNaniteSettings().bEnabled != 0)
+				if (!IsUEFNMode() && NaniteSeverity.IsSet() && StaticMesh->GetNaniteSettings().bEnabled != 0)
 				{
 					FNiagaraValidationResult Result(NaniteSeverity.GetValue(),
 						LOCTEXT("FXMesh_NaniteEnabledSummary", "FX mesh has Nanite enabled"),
