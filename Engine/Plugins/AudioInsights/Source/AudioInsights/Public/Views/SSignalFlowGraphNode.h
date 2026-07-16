@@ -3,6 +3,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Messages/SignalFlowEntryKey.h"
+#include "Misc/Optional.h"
 #include "Widgets/SCompoundWidget.h"
 
 #define UE_API AUDIOINSIGHTS_API
@@ -16,6 +17,7 @@ class SVerticalBox;
 
 namespace UE::Audio::Insights
 {
+	struct FMeterToggleState;
 	struct FSignalFlowDashboardEntry;
 
 	DECLARE_DELEGATE_OneParam(FOnSignalFlowNodeSelected, TSharedPtr<FSignalFlowDashboardEntry>);
@@ -136,6 +138,10 @@ namespace UE::Audio::Insights
 		FMuteSoloStates GetMuteSoloState() const;
 		bool IsMuteSoloAvailableForNode() const;
 #endif // MUTE_SOLO_ENABLED
+
+		bool IsMeterAvailableForNode() const;
+		TOptional<FMeterToggleState> GetMeterToggleState() const;
+		void ToggleMeter();
 
 		TSharedPtr<FSignalFlowDashboardEntry> Entry;
 		TAttribute<FVector2d> PositionInGraph;

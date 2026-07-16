@@ -8,10 +8,12 @@
 #include "AudioInsightsUtils.h"
 #include "Internationalization/Text.h"
 #include "Messages/SignalFlowTraceMessages.h"
+#include "Providers/AudioMeterProvider.h"
 #include "Settings/SignalFlowSettings.h"
 #include "Styling/StyleColors.h"
 #include "Views/SSignalFlowGraphStyle.h"
 #include "Views/SSignalFlowGraphSendLabel.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -659,6 +661,42 @@ namespace UE::Audio::Insights
 				]
 			]
 
+			// Meter enable/disable toggle
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.Visibility_Lambda([this]()
+				{
+					return IsMeterAvailableForNode() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.IsChecked(ECheckBoxState::Unchecked)
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState)
+				{
+					ToggleMeter();
+				})
+				[
+					// Meters icon, tinted with the entry color when enabled and dimmed when disabled
+					SNew(SImage)
+					.Image(FSlateStyle::Get().CreateIcon("AudioInsights.Icon.MetersVertical").GetIcon())
+					.ToolTipText(NodeEntryKey.EntryType == ESignalFlowEntryType::Submix ? LOCTEXT("SignalFlowGraph_MeterSubmixNode", "Enable/disable the meter for this submix.")
+																						: LOCTEXT("SignalFlowGraph_MeterAudioBusNode", "Enable/disable the meter for this audio bus."))
+					.ColorAndOpacity_Lambda([this]()
+					{
+						const TOptional<FMeterToggleState> MeterToggleState = GetMeterToggleState();
+
+						if (MeterToggleState.IsSet() && MeterToggleState->bIsEnabled)
+						{
+							return FSlateColor(MeterToggleState->Color);
+						}
+
+						return FSlateColor(FStyleColors::White25);
+					})
+				]
+			]
+
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.MinSize(12.0f)
@@ -1000,6 +1038,44 @@ namespace UE::Audio::Insights
 			|| NodeEntryKey.EntryType == ESignalFlowEntryType::Submix;
 	}
 #endif // MUTE_SOLO_ENABLED
+
+	bool SSignalFlowGraphNode::IsMeterAvailableForNode() const
+	{
+		return NodeEntryKey.EntryType == ESignalFlowEntryType::Submix || NodeEntryKey.EntryType == ESignalFlowEntryType::AudioBus;
+	}
+
+	TOptional<FMeterToggleState> SSignalFlowGraphNode::GetMeterToggleState() const
+	{
+		if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix && FAudioMeterProvider::OnGetSubmixMeterToggleState.IsBound())
+		{
+			return FAudioMeterProvider::OnGetSubmixMeterToggleState.Execute(NodeEntryKey.DeviceID, NodeEntryKey.EntryID);
+		}
+		else if (NodeEntryKey.EntryType == ESignalFlowEntryType::AudioBus && FAudioMeterProvider::OnGetAudioBusMeterToggleState.IsBound())
+		{
+			return FAudioMeterProvider::OnGetAudioBusMeterToggleState.Execute(NodeEntryKey.DeviceID, NodeEntryKey.EntryID);
+		}
+
+		return NullOpt;
+	}
+
+	void SSignalFlowGraphNode::ToggleMeter()
+	{
+		const TOptional<FMeterToggleState> MeterToggleState = GetMeterToggleState();
+
+		if (!MeterToggleState.IsSet())
+		{
+			return;
+		}
+
+		if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
+		{
+			FAudioMeterProvider::OnSetSubmixMeterEnabled.ExecuteIfBound(NodeEntryKey.DeviceID, NodeEntryKey.EntryID, !MeterToggleState->bIsEnabled);
+		}
+		else if (NodeEntryKey.EntryType == ESignalFlowEntryType::AudioBus)
+		{
+			FAudioMeterProvider::OnSetAudioBusMeterEnabled.ExecuteIfBound(NodeEntryKey.DeviceID, NodeEntryKey.EntryID, !MeterToggleState->bIsEnabled);
+		}
+	}
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE
