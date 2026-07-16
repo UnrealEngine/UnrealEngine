@@ -6,8 +6,6 @@ public class NessEngine : ModuleRules
 {
 	public NessEngine(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bDisableStaticAnalysis = true;
-
 		CppStandard = CppStandardVersion.Cpp20;
 
 		PrivateDependencyModuleNames.AddRange(

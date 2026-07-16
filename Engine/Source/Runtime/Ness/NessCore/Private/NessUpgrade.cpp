@@ -2444,7 +2444,7 @@ static bool	MatchEnum(const FEnumDeclaration& Decl, const FEnumSchema& Schema)
 static bool	MatchDenseStruct(const FStructDeclaration& Decl, const FStructSchema& Schema, FInnerIds RuntimeIds)
 {
 	bool bSkipSuperSchema = SkipDeclaredSuperSchema(Schema.Inheritance);
-	uint16 NamedInnerSchemas = static_cast<uint16>(Schema.NumInnerSchemas - bSkipSuperSchema);
+	uint16 NamedInnerSchemas = Schema.NumInnerSchemas - static_cast<uint16>(bSkipSuperSchema);
 
 	// Match header
 	uint16 D[4] = { Decl.Version,	Decl.NumMembers,	Decl.NumInnerIds,	Decl.NumInnerRanges };
@@ -2482,7 +2482,7 @@ static bool	MatchDenseStruct(const FStructDeclaration& Decl, const FStructSchema
 		const FSchemaId* SchemaIdIt = Schema.GetInnerSchemas() + bSkipSuperSchema;
 		TConstArrayView<FMemberType> RangeTypes = Schema.GetRangeTypes();
 		uint16 RangeTypeIdx = 0;
-		for (FMemberType Member : MakeArrayView(Schema.Footer + bSkipSuperSchema, Schema.NumMembers - bSkipSuperSchema))
+		for (FMemberType Member : MakeArrayView(Schema.Footer + static_cast<int32>(bSkipSuperSchema), Schema.NumMembers - static_cast<uint16>(bSkipSuperSchema)))
 		{
 			FMemberType Innermost = Member.IsRange() ? GrabInnerRangeTypes(RangeTypes, /* in-out */ RangeTypeIdx).Last() : Member;
 			if (IsStructOrEnum(Innermost))

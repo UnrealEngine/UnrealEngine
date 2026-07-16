@@ -109,7 +109,8 @@ inline constexpr std::array<std::string_view, N> ParseTokensImpl(std::string_vie
 	while (Idx < N)
 	{
 		std::size_t Pos = Str.find(Delimiter);
-		Out[Idx++] = TrimWhitespace(Str.substr(0, Pos));
+		Out[Idx] = TrimWhitespace(Str.substr(0, Pos));
+		++Idx;
 		if (Pos == std::string_view::npos) break;
 		Str.remove_prefix(Pos + 1);
 	}

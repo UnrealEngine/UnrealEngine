@@ -523,10 +523,14 @@ private:
 
 		// Copy LoadId -> ReadId mapping so custom-bound mapped plans can form FReadSchemaHandle and FStructView
 		FStructSchemaId* OutReadId = reinterpret_cast<FStructSchemaId*>(Out->Plans + MaxPlans);
-		for (uint32 Idx = 0; Idx < NumMappings; ++Idx)
+		// FLoadIdBinderDummy::NumMappings() is constexpr 0; guard avoids a provably-dead loop (C6294).
+		if constexpr (!bIsLoadIdBinderDummy)
 		{
-			*OutReadId++ = LoadIds.GetMapping(Idx).ReadId;
-			check(OutReadId[-1].Idx < NumReadSchemas);
+			for (uint32 Idx = 0; Idx < NumMappings; ++Idx)
+			{
+				*OutReadId++ = LoadIds.GetMapping(Idx).ReadId;
+				check(OutReadId[-1].Idx < NumReadSchemas);
+			}
 		}
 		OutReadId += NumSlack;
 
@@ -883,7 +887,7 @@ private:
 
 		// Allocate and init header 
 		bool bSkipSuperSchema = SkipDeclaredSuperSchema(From.Inheritance);
-		FSchemaBinding Header = { To.DeclId, 1, From.NumMembers, From.NumInnerSchemas - NumEnums - bSkipSuperSchema, From.NumRangeTypes };
+		FSchemaBinding Header = { To.DeclId, 1, From.NumMembers, From.NumInnerSchemas - NumEnums - static_cast<uint16>(bSkipSuperSchema), From.NumRangeTypes };
 		int32 Offset = SubsetSchemaData.Num();
 		SubsetSchemaData.AddUninitialized(Header.CalculateSize());
 		FSchemaBinding* Schema = new (&SubsetSchemaData[Offset]) FSchemaBinding {Header};
@@ -892,7 +896,7 @@ private:
 		// Copy subset of member bindings...
 		FMemberVisitor ToIt(To);
 		FMemberLoadBinder Footer(*Schema);
-		const FSchemaId* InnerIdIt = From.GetInnerSchemas() + bSkipSuperSchema;
+		const FSchemaId* InnerIdIt = From.GetInnerSchemas() + static_cast<int32>(bSkipSuperSchema);
 
 		// ...first the unnamed super member...
 		if (From.Inheritance != ESuper::No)

@@ -7,7 +7,6 @@ public class NessUObject : ModuleRules
 {
 	public NessUObject(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bDisableStaticAnalysis = true;
 		bValidateInternalApi = false; // for UE_INTERNAL FLinkerLoad::ResolveResource access
 
 		CppStandard = CppStandardVersion.Cpp20;

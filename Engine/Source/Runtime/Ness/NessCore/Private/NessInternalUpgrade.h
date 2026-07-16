@@ -351,8 +351,8 @@ public:
 	FEnumLoosener() {}
 	FEnumLoosener(FEnumLoosener&& O) : Ptr(O.Ptr) { O.Ptr = 0; }
 	FEnumLoosener(const FEnumLoosener&) = delete;
-	FEnumLoosener(bool bNeeded, /* own */ FFlatEnumLoosener* Flat UE_LIFETIMEBOUND) : FEnumLoosener(Flat, bNeeded * NeededBit) {}
-	FEnumLoosener(bool bNeeded, /* ref */ const FFlagEnumLoosener& Flag UE_LIFETIMEBOUND) : FEnumLoosener(&Flag, bNeeded * NeededBit | FlagBit) {}
+	FEnumLoosener(bool bNeeded, /* own */ FFlatEnumLoosener* Flat UE_LIFETIMEBOUND) : FEnumLoosener(Flat, static_cast<uint64>(bNeeded) * NeededBit) {}
+	FEnumLoosener(bool bNeeded, /* ref */ const FFlagEnumLoosener& Flag UE_LIFETIMEBOUND) : FEnumLoosener(&Flag, static_cast<uint64>(bNeeded) * NeededBit | FlagBit) {}
 	~FEnumLoosener();
 	FEnumLoosener& operator=(FEnumLoosener&& O) { Swap(Ptr, O.Ptr); return *this; }
 	FEnumLoosener& operator=(const FEnumLoosener&) = delete;
