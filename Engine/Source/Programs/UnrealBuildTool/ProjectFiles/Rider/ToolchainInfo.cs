@@ -1,139 +1,204 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Reflection;
+using System.Collections.Immutable;
+using EpicGames.Core;
+using Generator.Equals;
+using Microsoft.Extensions.Logging;
 
-namespace UnrealBuildTool
+namespace UnrealBuildTool;
+
+[Equatable]
+internal sealed partial record ToolchainInfo
 {
-	sealed class ToolchainInfo : IEquatable<ToolchainInfo>
+	public CppStandardVersion CppStandard { get; init; }
+	public bool bUseRTTI { get; init; }
+	public bool bEnableExceptions { get; init; }
+	public bool bIsBuildingLibrary { get; init; }
+	public bool bIsBuildingDLL { get; init; }
+	public string? Architecture { get; init; }
+	public string? Configuration { get; init; }
+	public bool bOptimizeCode { get; init; }
+	public bool bUseInlining { get; init; }
+	public bool bUseUnity { get; init; }
+	public bool bCreateDebugInfo { get; init; }
+	public MinimumCpuArchitectureX64 MinCpuArchX64 { get; init; }
+	public bool bUseDebugCRT { get; init; }
+	public bool bUseStaticCRT { get; init; }
+	public string? PrecompiledHeaderAction { get; init; }
+	public string? PrecompiledHeaderFile { get; init; }
+	[SetEquality]
+	public ImmutableHashSet<string>? ForceIncludeFiles { get; init; }
+	public string? Compiler { get; init; }
+	public bool bStrictConformanceMode { get; init; }
+	public bool bStrictPreprocessorConformanceMode { get; init; }
+	public bool bEnableCoroutines { get; init; }
+	public bool bEnableAddressSanitizer { get; init; }
+	public bool bUpdatedCPPMacro { get; init; }
+
+	public void WriteDiff(ToolchainInfo? other, JsonWriter writer, ILogger logger)
 	{
-		public CppStandardVersion CppStandard;
-		public bool bUseRTTI;
-		public bool bEnableExceptions;
-		public bool bIsBuildingLibrary;
-		public bool bIsBuildingDLL;
-		public string? Architecture;
-		public string? Configuration;
-		public bool bOptimizeCode;
-		public bool bUseInlining;
-		public bool bUseUnity;
-		public bool bCreateDebugInfo;
-		public MinimumCpuArchitectureX64 MinCpuArchX64;
-		public bool bUseDebugCRT;
-		public bool bUseStaticCRT;
-		public string? PrecompiledHeaderAction;
-		public string? PrecompiledHeaderFile;
-		public List<string>? ForceIncludeFiles;
-		public string? Compiler;
-		public bool bStrictConformanceMode;
-		public bool bStrictPreprocessorConformanceMode;
-		public bool bEnableCoroutines;
-		public bool bEnableAddressSanitizer;
-		public bool bUpdatedCPPMacro;
-
-		public IEnumerable<Tuple<string, object?>> GetDiff(ToolchainInfo Other)
+		if (other is null || CppStandard != other.CppStandard)
 		{
-			foreach (FieldInfo FieldInfo in typeof(ToolchainInfo).GetFields())
-			{
-				if (FieldInfo.GetValue(this) == null)
-				{
-					continue;
-				}
-
-				if (typeof(List<string>).IsAssignableFrom(FieldInfo.FieldType))
-				{
-					List<string> LocalField = (List<string>)FieldInfo.GetValue(this)!;
-					HashSet<string> OtherField = new HashSet<string>((List<string>)FieldInfo.GetValue(Other)!);
-					IEnumerable<string> Result = LocalField.Where(Item => OtherField.Contains(Item));
-					if (Result.Any())
-					{
-						yield return new Tuple<string, object?>(FieldInfo.Name, Result);
-					}
-				}
-				else if (!FieldInfo.GetValue(this)!.Equals(FieldInfo.GetValue(Other)))
-				{
-					yield return new Tuple<string, object?>(FieldInfo.Name, FieldInfo.GetValue(this));
-				}
-			}
+			WriteField(writer, nameof(CppStandard), CppStandard, logger);
 		}
 
-		public IEnumerable<Tuple<string, object?>> GetFields()
+		if (other is null || bUseRTTI != other.bUseRTTI)
 		{
-			foreach (FieldInfo FieldInfo in typeof(ToolchainInfo).GetFields())
-			{
-				yield return new Tuple<string, object?>(FieldInfo.Name, FieldInfo.GetValue(this));
-			}
+			WriteField(writer, nameof(bUseRTTI), bUseRTTI);
 		}
 
-		public bool Equals(ToolchainInfo? Other)
+		if (other is null || bEnableExceptions != other.bEnableExceptions)
 		{
-			if (Other is null)
-			{
-				return false;
-			}
-
-			if (ReferenceEquals(this, Other))
-			{
-				return true;
-			}
-
-			return CppStandard == Other.CppStandard && bUseRTTI == Other.bUseRTTI &&
-				bEnableExceptions == Other.bEnableExceptions && bIsBuildingLibrary == Other.bIsBuildingLibrary &&
-				bIsBuildingDLL == Other.bIsBuildingDLL && Architecture == Other.Architecture &&
-				Configuration == Other.Configuration && bOptimizeCode == Other.bOptimizeCode &&
-				bUseInlining == Other.bUseInlining && bUseUnity == Other.bUseUnity &&
-				bCreateDebugInfo == Other.bCreateDebugInfo && MinCpuArchX64 == Other.MinCpuArchX64 &&
-				bUseDebugCRT == Other.bUseDebugCRT && bUseStaticCRT == Other.bUseStaticCRT &&
-				PrecompiledHeaderAction == Other.PrecompiledHeaderAction && PrecompiledHeaderFile == Other.PrecompiledHeaderFile &&
-				Equals(ForceIncludeFiles, Other.ForceIncludeFiles) && Compiler == Other.Compiler &&
-				bStrictConformanceMode == Other.bStrictConformanceMode && bStrictPreprocessorConformanceMode == Other.bStrictPreprocessorConformanceMode &&
-				bEnableCoroutines == Other.bEnableCoroutines && bEnableAddressSanitizer == Other.bEnableAddressSanitizer &&
-				bUpdatedCPPMacro == Other.bUpdatedCPPMacro;
+			WriteField(writer, nameof(bEnableExceptions), bEnableExceptions);
 		}
 
-		public override bool Equals(object? Obj)
+		if (other is null || bIsBuildingLibrary != other.bIsBuildingLibrary)
 		{
-			if (Obj is null)
-			{
-				return false;
-			}
-
-			if (ReferenceEquals(this, Obj))
-			{
-				return true;
-			}
-
-			return Obj is ToolchainInfo info && Equals(info);
+			WriteField(writer, nameof(bIsBuildingLibrary), bIsBuildingLibrary);
 		}
 
-		public override int GetHashCode()
+		if (other is null || bIsBuildingDLL != other.bIsBuildingDLL)
 		{
-			unchecked
-			{
-				int HashCode = (int)CppStandard;
-				HashCode = (HashCode * 397) ^ bUseRTTI.GetHashCode();
-				HashCode = (HashCode * 397) ^ bEnableExceptions.GetHashCode();
-				HashCode = (HashCode * 397) ^ bIsBuildingLibrary.GetHashCode();
-				HashCode = (HashCode * 397) ^ bIsBuildingDLL.GetHashCode();
-				HashCode = (HashCode * 397) ^ (Architecture != null ? Architecture.GetHashCode(StringComparison.Ordinal) : 0);
-				HashCode = (HashCode * 397) ^ (Configuration != null ? Configuration.GetHashCode(StringComparison.Ordinal) : 0);
-				HashCode = (HashCode * 397) ^ bOptimizeCode.GetHashCode();
-				HashCode = (HashCode * 397) ^ bUseInlining.GetHashCode();
-				HashCode = (HashCode * 397) ^ bUseUnity.GetHashCode();
-				HashCode = (HashCode * 397) ^ bCreateDebugInfo.GetHashCode();
-				HashCode = (HashCode * 397) ^ MinCpuArchX64.GetHashCode();
-				HashCode = (HashCode * 397) ^ bUseDebugCRT.GetHashCode();
-				HashCode = (HashCode * 397) ^ bUseStaticCRT.GetHashCode();
-				HashCode = (HashCode * 397) ^ (PrecompiledHeaderAction != null ? PrecompiledHeaderAction.GetHashCode(StringComparison.Ordinal) : 0);
-				HashCode = (HashCode * 397) ^ (PrecompiledHeaderFile != null ? PrecompiledHeaderFile.GetHashCode(StringComparison.Ordinal) : 0);
-				HashCode = (HashCode * 397) ^ (ForceIncludeFiles != null ? ForceIncludeFiles.GetHashCode() : 0);
-				HashCode = (HashCode * 397) ^ (Compiler != null ? Compiler.GetHashCode(StringComparison.Ordinal) : 0);
-				HashCode = (HashCode * 397) ^ bStrictConformanceMode.GetHashCode();
-				HashCode = (HashCode * 397) ^ bStrictPreprocessorConformanceMode.GetHashCode();
-				HashCode = (HashCode * 397) ^ bEnableCoroutines.GetHashCode();
-				HashCode = (HashCode * 397) ^ bEnableAddressSanitizer.GetHashCode();
-				HashCode = (HashCode * 397) ^ bUpdatedCPPMacro.GetHashCode();
-				return HashCode;
-			}
+			WriteField(writer, nameof(bIsBuildingDLL), bIsBuildingDLL);
+		}
+
+		if (other is null || Architecture != other.Architecture)
+		{
+			WriteField(writer, nameof(Architecture), Architecture);
+		}
+
+		if (other is null || Configuration != other.Configuration)
+		{
+			WriteField(writer, nameof(Configuration), Configuration);
+		}
+
+		if (other is null || bOptimizeCode != other.bOptimizeCode)
+		{
+			WriteField(writer, nameof(bOptimizeCode), bOptimizeCode);
+		}
+
+		if (other is null || bUseInlining != other.bUseInlining)
+		{
+			WriteField(writer, nameof(bUseInlining), bUseInlining);
+		}
+
+		if (other is null || bUseUnity != other.bUseUnity)
+		{
+			WriteField(writer, nameof(bUseUnity), bUseUnity);
+		}
+
+		if (other is null || bCreateDebugInfo != other.bCreateDebugInfo)
+		{
+			WriteField(writer, nameof(bCreateDebugInfo), bCreateDebugInfo);
+		}
+
+		if (other is null || MinCpuArchX64 != other.MinCpuArchX64)
+		{
+			WriteField(writer, nameof(MinCpuArchX64), MinCpuArchX64.ToString());
+		}
+
+		if (other is null || bUseDebugCRT != other.bUseDebugCRT)
+		{
+			WriteField(writer, nameof(bUseDebugCRT), bUseDebugCRT);
+		}
+
+		if (other is null || bUseStaticCRT != other.bUseStaticCRT)
+		{
+			WriteField(writer, nameof(bUseStaticCRT), bUseStaticCRT);
+		}
+
+		if (other is null || PrecompiledHeaderAction != other.PrecompiledHeaderAction)
+		{
+			WriteField(writer, nameof(PrecompiledHeaderAction), PrecompiledHeaderAction);
+		}
+
+		if (other is null || PrecompiledHeaderFile != other.PrecompiledHeaderFile)
+		{
+			WriteField(writer, nameof(PrecompiledHeaderFile), PrecompiledHeaderFile);
+		}
+
+		if (other is null || !SetEqualityComparer<string>.Default.Equals(ForceIncludeFiles, other.ForceIncludeFiles))
+		{
+			WriteField(writer, nameof(ForceIncludeFiles), ForceIncludeFiles ?? []);
+		}
+
+		if (other is null || Compiler != other.Compiler)
+		{
+			WriteField(writer, nameof(Compiler), Compiler);
+		}
+
+		if (other is null || bStrictConformanceMode != other.bStrictConformanceMode)
+		{
+			WriteField(writer, nameof(bStrictConformanceMode), bStrictConformanceMode);
+		}
+
+		if (other is null || bStrictPreprocessorConformanceMode != other.bStrictPreprocessorConformanceMode)
+		{
+			WriteField(writer, nameof(bStrictPreprocessorConformanceMode), bStrictPreprocessorConformanceMode);
+		}
+
+		if (other is null || bEnableCoroutines != other.bEnableCoroutines)
+		{
+			WriteField(writer, nameof(bEnableCoroutines), bEnableCoroutines);
+		}
+
+		if (other is null || bEnableAddressSanitizer != other.bEnableAddressSanitizer)
+		{
+			WriteField(writer, nameof(bEnableAddressSanitizer), bEnableAddressSanitizer);
+		}
+
+		if (other is null || bUpdatedCPPMacro != other.bUpdatedCPPMacro)
+		{
+			WriteField(writer, nameof(bUpdatedCPPMacro), bUpdatedCPPMacro);
+		}
+	}
+
+	public void WriteAllFields(JsonWriter writer, ILogger logger)
+	{
+		WriteDiff(null, writer, logger);
+	}
+
+	private static void WriteField(JsonWriter writer, string fieldName, bool value)
+	{
+		writer.WriteValue(fieldName, value);
+	}
+
+	private static void WriteField(JsonWriter writer, string fieldName, string? value)
+	{
+		if (!String.IsNullOrEmpty(value))
+		{
+			writer.WriteValue(fieldName, value);
+		}
+	}
+
+	private static void WriteField(JsonWriter writer, string fieldName, CppStandardVersion value, ILogger logger)
+	{
+		// Do not use version.ToString(). See: https://youtrack.jetbrains.com/issue/RIDER-68030
+		switch (value)
+		{
+			case CppStandardVersion.Cpp20:
+				writer.WriteValue(fieldName, "Cpp20");
+				break;
+			case CppStandardVersion.Cpp23:
+				writer.WriteValue(fieldName, "Cpp23");
+				break;
+			case CppStandardVersion.Cpp26:
+				writer.WriteValue(fieldName, "Cpp26");
+				break;
+			case CppStandardVersion.Latest:
+				writer.WriteValue(fieldName, "Latest");
+				break;
+			default:
+				logger.LogError("Unsupported C++ standard type: {Type}", value);
+				break;
+		}
+	}
+
+	private static void WriteField(JsonWriter writer, string fieldName, ImmutableHashSet<string> value)
+	{
+		if (value.Count != 0)
+		{
+			writer.WriteStringArrayField(fieldName, value);
 		}
 	}
 }

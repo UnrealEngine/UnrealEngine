@@ -63,6 +63,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Generator.Equals" PrivateAssets="all" />
+    <PackageReference Include="Generator.Equals.Runtime" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
     <PackageReference Include="Microsoft.VisualStudio.Setup.Configuration.Interop" />
