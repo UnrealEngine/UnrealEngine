@@ -69,6 +69,24 @@ struct FPendingBatchData
 
 	// If set this batch has an enqued end replication chunk and is subject to be discarded if we cannot resolve parent
 	bool bHasEndReplicationChunk : 1 = false;
+
+	// True once this batch has been blocked on must-be-mapped references at least once.
+	bool bWasBlockedByMustBeMapped : 1 = false;
+
+	// True once this batch has been blocked waiting on creation-dependent parents at least once.
+	bool bWasBlockedByCreationParents : 1 = false;
+
+	// Reasons active on the most recent frame this batch was still blocked
+	bool bFinalBlockedByMustBeMapped : 1 = false;
+	bool bFinalBlockedByCreationParents : 1 = false;
+
+	// Head of the most recent non-empty PendingMustBeMappedReferences list. Once the batch resolves
+	// this is the longest-blocking reference; while still unresolved it is the current head.
+	FNetRefHandle LastBlockingReference;
+	
+	// Head of the still-missing CreationDependentParents. Once the batch resolves this is the
+	// longest-blocking parent; while still unresolved it is the current head.
+	FNetRefHandle LastBlockingParentReference;
 };
 
 typedef TUniquePtr<FPendingBatchData> FPendingBatchDataPtr;

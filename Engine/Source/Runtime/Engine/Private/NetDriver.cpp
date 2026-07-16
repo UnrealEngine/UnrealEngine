@@ -65,6 +65,7 @@
 #include "Net/Experimental/Iris/DataStreamChannel.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/Metrics/NetMetrics.h"
 #include "Iris/ReplicationSystem/ReplicationView.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
@@ -7455,6 +7456,22 @@ void UNetDriver::UpdateGroupFilterStatusForAllLevelsForAllConnections()
 		{
 			UpdateGroupFilterStatusForLevel(Level, ContainerAndGroup.Value);
 		}
+	}
+}
+
+void UNetDriver::ConsumeNetConnectionBlockageAnalytics(UE::Net::FNetConnectionBlockageAnalytics& OutAnalytics, bool bIncludePending)
+{
+	if (ReplicationSystem)
+	{
+		ReplicationSystem->ConsumeNetConnectionBlockageAnalytics(OutAnalytics, bIncludePending);
+	}
+}
+
+void UNetDriver::SetCollectConnectionBlockageMetrics(bool bInCollect)
+{
+	if (ReplicationSystem)
+	{
+		ReplicationSystem->SetCollectConnectionBlockageMetrics(bInCollect);
 	}
 }
 

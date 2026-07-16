@@ -360,6 +360,7 @@ namespace UE::Net
 	class FNetTokenStore;
 	class FNetIDVariant;
 	struct FServerReplicateActors_ForConnectionParams;
+	struct FNetConnectionBlockageAnalytics;
 
 	class FScopedIgnoreStaticActorDestruction
 	{
@@ -2119,6 +2120,12 @@ public:
 
 	/** Called on clients when an actor is torn off. */
 	ENGINE_API virtual void ClientSetActorTornOff(AActor* Actor);
+
+	/** Consumes "blocked by must-be-mapped / creation parents" analytics into OutAnalytics (only applicable to Clients running Iris Replication) */
+	ENGINE_API void ConsumeNetConnectionBlockageAnalytics(UE::Net::FNetConnectionBlockageAnalytics& OutAnalytics, bool bIncludePending = false);
+
+	/** Enable/disable recording of NetConnectionBlockageAnalytics (only applicable to Clients running Iris Replication) */
+	ENGINE_API void SetCollectConnectionBlockageMetrics(bool bInCollect);
 
 	/**
 	 * Returns the current delinquency analytics and resets them.

@@ -936,6 +936,7 @@ UReplicationSystem::UReplicationSystem()
 , bAllowObjectReplication(0)
 , bDoCollectGarbage(0)
 , bReplicateTransactionally(0)
+, bCollectConnectionBlockageMetrics(0)
 {
 }
 
@@ -2376,6 +2377,29 @@ void UReplicationSystem::CollectNetMetrics(UE::Net::FNetMetrics& OutNetMetrics) 
 void UReplicationSystem::ResetNetMetrics()
 {
 	Impl->ResetNetMetrics();
+}
+
+void UReplicationSystem::SetCollectConnectionBlockageMetrics(bool bInCollect)
+{
+	bCollectConnectionBlockageMetrics = bInCollect;
+}
+
+void UReplicationSystem::ConsumeNetConnectionBlockageAnalytics(UE::Net::FNetConnectionBlockageAnalytics& OutAnalytics, bool bIncludePending)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
+	const FNetBitArray& ValidConnections = Connections.GetValidConnections();
+
+	ValidConnections.ForAllSetBits([&Connections, &OutAnalytics, bIncludePending](uint32 ConnectionId)
+	{
+		FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+		if (Connection && Connection->ReplicationReader)
+		{
+			Connection->ReplicationReader->ConsumeNetConnectionBlockageAnalytics(OutAnalytics, bIncludePending);
+		}
+	});
 }
 
 UE::Net::FReplicationSystemDelegates& UReplicationSystem::GetDelegates()

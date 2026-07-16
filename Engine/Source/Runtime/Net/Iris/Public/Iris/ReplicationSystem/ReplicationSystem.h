@@ -7,6 +7,7 @@
 #include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"
 #include "Iris/IrisConfig.h"
+#include "Iris/Metrics/NetMetrics.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
@@ -851,6 +852,20 @@ public:
 	/** Reset cached accumulated metrics */
 	IRISCORE_API void ResetNetMetrics();
 
+	/** @return Whether per-connection replication blockage metrics should be recorded. */
+	bool ShouldCollectConnectionBlockageMetrics() const { return bCollectConnectionBlockageMetrics; }
+
+	/** Enable/disable recording of per-connection replication blockage metrics. Toggle this in game code to enable the feature. */
+	IRISCORE_API void SetCollectConnectionBlockageMetrics(bool bInCollect);
+
+	/**
+	 * Consumes analytics about objects that were blocked on MustBeMapped (async loading) and ParentCreation references 
+	 * @param OutAnalytics		Per-connection analytics are merged into this and the accumulators reset.
+	 * @param bIncludePending	Also include unresolved PendingBatches. Pass true the final time the analytics are consumed
+	 * 				so that they're labelled with the current duration as the amount of time they were blocked and never resolved for.
+	 */
+	IRISCORE_API void ConsumeNetConnectionBlockageAnalytics(UE::Net::FNetConnectionBlockageAnalytics& OutAnalytics, bool bIncludePending = false);
+
 	IRISCORE_API UE::Net::FReplicationSystemDelegates& GetDelegates();
 
 	IRISCORE_API void StartParallelPhase();
@@ -920,6 +935,7 @@ private:
 	uint32 bAlwaysSwapRolesOnReplication : 1;
 	uint32 bDoCollectGarbage : 1;
 	uint32 bReplicateTransactionally : 1;
+	uint32 bCollectConnectionBlockageMetrics : 1;
 
 	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
 

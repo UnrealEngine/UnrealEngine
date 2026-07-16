@@ -124,6 +124,12 @@ static FAutoConsoleVariableRef CVarMaxMustBeMappedHandleArray(
 	MaxMustBeMappedHandleArray,
 	TEXT("Maximum number of unresolved references that will be included with the QueuedBatch timeout error message."));
 
+static int32 MaxConnectionBlockageMetrics = 5;
+static FAutoConsoleVariableRef CVarMaxConnectionBlockageMetrics(
+	TEXT("net.Iris.ConnectionBlockage.MaxTopBlockages"),
+	MaxConnectionBlockageMetrics,
+	TEXT("Maximum number of worst-offender blockages retained in the NetConnectionBlockage analytics Top-N list."));
+
 static bool bGracefullyHandleReachingEndOfBitstream = false;
 static FAutoConsoleVariableRef CvarGracefullyHandleReachingEndOfBitstream(
 		TEXT("net.Iris.ReplicationReader.GracefullyHandleReachingEndOfBitstream"),
@@ -337,6 +343,7 @@ FReplicationReader::FReplicationReader()
 , NetObjectBlobType(InvalidNetBlobType)
 , DelayAttachmentsWithUnresolvedReferences(IConsoleManager::Get().FindConsoleVariable(TEXT("net.DelayUnmappedRPCs"), false /* bTrackFrequentCalls */))
 {
+	NetConnectionBlockageAnalytics.MaxTopBlockages = MaxConnectionBlockageMetrics;
 }
 
 FReplicationReader::~FReplicationReader()
@@ -736,6 +743,14 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 
 		// Update the list of references we are waiting on
 		PendingBatch->PendingMustBeMappedReferences = MoveTemp(Unresolved);
+
+		// Track the must-be-mapped blockage for analytics. Updated each frame so that LastBlockingReference holds the longest-blocking reference.
+		// PendingMustBeMappedReferences is emptied when the batch resolves, so it must be captured here.
+		if (PendingBatch->PendingMustBeMappedReferences.Num() > 0)
+		{
+			PendingBatch->bWasBlockedByMustBeMapped = true;
+			PendingBatch->LastBlockingReference = PendingBatch->PendingMustBeMappedReferences[0];
+		}
 	}
 	else if (PendingBatch)
 	{
@@ -757,6 +772,72 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 	}
 
 	return PendingBatch;
+}
+
+void FReplicationReader::RecordNetConnectionBlockage(const FPendingBatchData& PendingBatchData, FNetRefHandle OwnerHandle, bool bResolved)
+{
+	ensureMsgf(!Parameters.ReplicationSystem->IsServer(), TEXT("RecordNetConnectionBlockage shouldn't be called on the Server - we shouldn't get MustBeMapped or CreationParents errors on Server"));
+
+	if (!Parameters.ReplicationSystem->ShouldCollectConnectionBlockageMetrics())
+	{
+		return;
+	}
+
+	UE::Net::FNetConnectionBlockageEntry Entry;
+	Entry.BlockedObjectNetRefHandle = OwnerHandle;
+	Entry.BlockedSeconds = static_cast<float>(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - PendingBatchData.PendingBatchStartCycles));
+	Entry.bResolved = bResolved;
+
+	Entry.bWasBlockedByMustBeMapped = PendingBatchData.bWasBlockedByMustBeMapped;
+	Entry.bWasBlockedByCreationParents = PendingBatchData.bWasBlockedByCreationParents;
+	Entry.bFinalBlockedByMustBeMapped = PendingBatchData.bFinalBlockedByMustBeMapped;
+	Entry.bFinalBlockedByCreationParents = PendingBatchData.bFinalBlockedByCreationParents;
+
+	// Resolve each blocking reference to its object (if known locally) and record just its GetName()
+	if (PendingBatchData.bWasBlockedByMustBeMapped)
+	{
+		const UObject* MustBeMappedObject = ObjectReferenceCache->GetObjectFromReferenceHandle(PendingBatchData.LastBlockingReference);
+		Entry.FirstPendingReferenceName = MustBeMappedObject ? MustBeMappedObject->GetFName() : NAME_None;
+	}
+
+	if (PendingBatchData.bWasBlockedByCreationParents)
+	{
+		const FInternalNetRefIndex ParentIndex = NetRefHandleManager->GetInternalIndex(PendingBatchData.LastBlockingParentReference);
+		const UObject* ParentObject = (ParentIndex != InvalidInternalNetRefIndex) ? NetRefHandleManager->GetReplicatedObjectInstance(ParentIndex) : nullptr;
+		Entry.BlockingParentReferenceName = ParentObject ? ParentObject->GetFName() : NAME_None;
+	}
+
+	// Name the blocked object by its type (class). A blocked object often isn't instantiated yet, but resolved
+	// blockages are recorded after ProcessBatch has created it, so its class is available.
+	const FInternalNetRefIndex OwnerIndex = NetRefHandleManager->GetInternalIndex(OwnerHandle);
+	const UObject* OwnerObject = (OwnerIndex != InvalidInternalNetRefIndex) ? NetRefHandleManager->GetReplicatedObjectInstance(OwnerIndex) : nullptr;
+	Entry.BlockedObjectName = OwnerObject ? OwnerObject->GetClass()->GetFName() : NAME_None;
+
+	NetConnectionBlockageAnalytics.RecordBlockage(Entry);
+}
+
+void FReplicationReader::ConsumeNetConnectionBlockageAnalytics(UE::Net::FNetConnectionBlockageAnalytics& OutAnalytics, bool bIncludePending)
+{
+	// Optionally include unresolved PendingBatches (records the current blocked duration in analytics even though it could still be blocked next frame)
+	if (bIncludePending)
+	{
+		for (TMap<FNetRefHandle, FPendingBatchDataPtr>::TConstIterator BatchIt = PendingBatchHolder.CreateConstIterator(); BatchIt; ++BatchIt)
+		{
+			const FPendingBatchData* PendingBatchData = BatchIt.Value().Get();
+			if (!PendingBatchData)
+			{
+				continue;
+			}
+
+			if (PendingBatchData->bWasBlockedByMustBeMapped || PendingBatchData->bWasBlockedByCreationParents)
+			{
+				RecordNetConnectionBlockage(*PendingBatchData, PendingBatchData->Owner, /*bResolved*/ false);
+			}
+		}
+	}
+
+	OutAnalytics.Merge(NetConnectionBlockageAnalytics);
+	NetConnectionBlockageAnalytics.Reset();
 }
 
 bool FReplicationReader::DoesParentExist(FNetRefHandle ParentHandle) const
@@ -2842,10 +2923,15 @@ void FReplicationReader::ProcessQueuedBatches()
 
 		// Look if all CreationDependencies are resolved
 		int32 NumUnknownParents = 0;
+		FNetRefHandle FirstUnknownParent;
 		for (const FNetRefHandle CreationDependentParent : PendingBatchData->CreationDependentParents)
 		{
 			if (!DoesParentExist(CreationDependentParent))
 			{
+				if (NumUnknownParents == 0)
+				{
+					FirstUnknownParent = CreationDependentParent;
+				}
 				++NumUnknownParents;
 
 				// Add the owner to the wait list if only creation dependencies are left
@@ -2859,13 +2945,35 @@ void FReplicationReader::ProcessQueuedBatches()
 		
 		const bool bAllParentsExist = NumUnknownParents == 0;
 
+		// Track creation-parent blockages for analytics, refreshing the parent reference every frame the batch is
+		// blocked so that on resolution it holds the longest-blocking parent.
+		if (!bAllParentsExist)
+		{
+			PendingBatchData->bWasBlockedByCreationParents = true;
+			PendingBatchData->LastBlockingParentReference = FirstUnknownParent;
+		}
+
+		// Capture the reasons active on the most recent blocked frame so we have the state just before it's resolved
+		if (!bAllReferencesResolved || !bAllParentsExist)
+		{
+			PendingBatchData->bFinalBlockedByMustBeMapped = !bAllReferencesResolved;
+			PendingBatchData->bFinalBlockedByCreationParents = !bAllParentsExist;
+		}
+
 		//UE_LOGF(LogIris, Display, "ProcessQueuedBatches found %ls to have %d unresolved references and %d non-existing parent", 
 		//	*OwnerHandle.ToString(), PendingBatchData.PendingMustBeMappedReferences.Num(), NumUnknownParents);
 
 		// If we are no longer waiting on references or on creation parents, let's process the data!
 		if (bAllParentsExist && bAllReferencesResolved)
 		{
+			// Process first so the object is created/registered, then record analytics for every object that was blocked
 			ProcessBatch(PendingBatchData, OwnerHandle);
+
+			if (PendingBatchData->bWasBlockedByMustBeMapped || PendingBatchData->bWasBlockedByCreationParents)
+			{
+				RecordNetConnectionBlockage(*PendingBatchData, OwnerHandle, /*bResolved*/ true);
+			}
+
 			ObjectsProcessed.Enqueue(OwnerHandle);
 		}
 		// Batch is still pending something, track how long its been waiting

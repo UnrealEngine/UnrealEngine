@@ -5,6 +5,7 @@
 // This class will never be included from public headers
 #include "Iris/ReplicationSystem/AttachmentReplication.h"
 #include "Iris/ReplicationSystem/ChangeMaskUtil.h"
+#include "Iris/Metrics/NetMetrics.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 #include "Iris/ReplicationSystem/PendingBatchData.h"
@@ -90,6 +91,13 @@ public:
 	{
 		return PendingBatchHolder.Num();
 	}
+
+	/**
+	 * Consumes the internal blockage analytics and merges it into the OutAnalytics param.
+	 * @param OutAnalytics		Analytics are merged into this and the internal accumulator is reset.
+	 * @param bIncludePending	Also include pending blockages, marked as unresolved.
+	 */
+	void ConsumeNetConnectionBlockageAnalytics(UE::Net::FNetConnectionBlockageAnalytics& OutAnalytics, bool bIncludePending);
 
 private:
 	// ChangeMaskOffset -> FNetRefHandle
@@ -240,6 +248,9 @@ private:
 	// If async loading is enabled this function will verify if we can resolve all PendingMustBeMappedReferences
 	FPendingBatchData* UpdateUnresolvedMustBeMappedReferences(FNetRefHandle OwnerHandle, TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority InIrisAsyncLoadingPriority);
 
+	// Record analytics for a single object blockage
+	void RecordNetConnectionBlockage(const FPendingBatchData& PendingBatchData, FNetRefHandle OwnerHandle, bool bResolved);
+
 	// Returns true if the object assigned to this handle has been instantiated locally
 	bool DoesParentExist(FNetRefHandle ObjectHandle) const;
 
@@ -309,6 +320,9 @@ private:
 	// Keep track of the last time we warned about an object blocked by this must be mapped reference
 	// Prevents spamming errors for multiple objects all waiting on the same asset
 	TMap<FNetRefHandle, double> BlockedMustBeMappedLastWarningTime;
+
+	// Analytics accumulated for objects blocked on MustBeMapped/CreationParents references, to be consumed game-side.
+	UE::Net::FNetConnectionBlockageAnalytics NetConnectionBlockageAnalytics;
 
 	// Used during receive and processing of pending batches
 	TArray<FNetRefHandle> TempMustBeMappedReferences;
