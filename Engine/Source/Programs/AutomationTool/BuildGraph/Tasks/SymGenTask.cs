@@ -104,7 +104,7 @@ namespace BuildGraph.Tasks
 			string workingDirectory = null;
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				symbolDumperExecutable = Unreal.RootDirectory + @"\Engine\Source\ThirdParty\Breakpad\src\tools\windows\binaries\dump_syms.exe";
+				symbolDumperExecutable = Unreal.RootDirectory + @"\Engine\Binaries\ThirdParty\DumpSyms\Win64\dump_syms.exe";
 				string[] symbolFileExtensions = { ".pdb", ".nss", ".nrs" };
 				symbolSourceFiles = sourceFiles.Where(x => symbolFileExtensions.Contains(x.GetExtension())).ToArray();
 				// set working dir to find our version of msdia140.dll
@@ -112,7 +112,7 @@ namespace BuildGraph.Tasks
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Source/ThirdParty/Breakpad/src/tools/mac/binaries/dump_syms";
+				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Binaries/ThirdParty/DumpSyms/Mac/dump_syms";
 				List<FileReference> files = sourceFiles.Where(x => x.HasExtension(".dSYM")).ToList();
 
 				// find any zipped bundles
@@ -131,7 +131,7 @@ namespace BuildGraph.Tasks
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
-				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Binaries/Linux/dump_syms";
+				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Binaries/ThirdParty/DumpSyms/Linux/dump_syms";
 				string[] symbolFileExtensions = { ".debug" };
 				symbolSourceFiles = sourceFiles.Where(x => symbolFileExtensions.Contains(x.GetExtension())).ToArray();
 			}
