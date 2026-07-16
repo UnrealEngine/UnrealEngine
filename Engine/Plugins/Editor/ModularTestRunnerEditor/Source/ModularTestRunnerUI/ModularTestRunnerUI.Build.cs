@@ -18,6 +18,8 @@ public class ModularTestRunnerUI : ModuleRules
 			"InputCore",
 			"ModularTestFramework",
 			"ModularTestRunner",
+			"ModularTestResolver",
+			"AutomationController",
 			"WorkspaceMenuStructure",
 			"Projects",
 			"PropertyEditor",

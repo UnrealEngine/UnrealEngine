@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ModularTestConfig.h"
 #include "Widgets/Input/SCheckBox.h"
 
 #if WITH_MODULAR_TEST_RUNNER
@@ -36,6 +37,12 @@ public:
 	bool CanRun() const;
 	void ClearResults();
 
+	void MountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
+	void MountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
+	void MountAll();
+	bool IsMountInFlight() const;
+	bool IsDispatchBusy() const;
+
 	DECLARE_MULTICAST_DELEGATE(FOnDataChanged);
 	FOnDataChanged OnDataChanged;
 
@@ -49,11 +56,18 @@ private:
 	void OnTestEnd(FAutomationTestBase* CompletedTest) const;
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
+	void RegisterMountedUnion(const FText& SlowTaskLabel);
+	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons);
+	void ResetMountingItems();
+
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
 	TArray<TSharedPtr<FTestItemBase>> RootItems;
 	TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
 	TSharedRef<FItemDetailsVisitor> ItemDetailsVisitor;
+
+	TArray<FModularTestUnresolvedPluginRef> MountedRefs;
+	TMap<FString, FModularTestConfig> ConfigsByParent;
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

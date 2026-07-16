@@ -12,7 +12,9 @@ class FTestItemBase;
 class FModularTestRunnerMenu
 {
 public:
-	static TSharedPtr<SWidget> BuildMenuForItem(const TSharedRef<FTestItemBase>& Item);
+	DECLARE_DELEGATE_OneParam(FOnMountPlugins, const TArray<TSharedPtr<FTestItemBase>>&);
+
+	static TSharedPtr<SWidget> BuildMenuForItem(const TSharedRef<FTestItemBase>& Item, const TArray<TSharedPtr<FTestItemBase>>& MountableSelection, const FOnMountPlugins& OnMountPlugins);
 };
 
 #endif

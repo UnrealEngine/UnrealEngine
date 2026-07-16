@@ -141,12 +141,53 @@ void FTestItemBase::SetChecked(bool bNewChecked)
 	bChecked = bNewChecked && IsValid();
 }
 
-FPluginItem::FPluginItem(const FString& InPluginName)
+namespace ModularTestItems::Private
+{
+	FString MountStateToDisplayString(EPluginMountState MountState)
+	{
+		switch (MountState)
+		{
+		case EPluginMountState::Unmounted: return TEXT("Unmounted");
+		case EPluginMountState::Mounting: return TEXT("Mounting");
+		case EPluginMountState::Mounted: return TEXT("Mounted");
+		case EPluginMountState::MountFailed: return TEXT("MountFailed");
+		}
+		return TEXT("Unknown");
+	}
+}
+
+FPluginItem::FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal)
 {
 	PluginName = InPluginName;
 	DisplayName = InPluginName;
-	Details = FPluginDetails { .PluginName = InPluginName };
+	Ref = InRef;
+	MountState = InMountState;
+	PriorMountState = InMountState;
+	bAllEntryRefsLocal = bInAllEntryRefsLocal;
+	Details = FPluginDetails { .PluginName = InPluginName, .MountRef = InRef.ToString(), .MountState = ModularTestItems::Private::MountStateToDisplayString(InMountState) };
 	bChecked = true;
+}
+
+void FPluginItem::SetMountState(EPluginMountState NewMountState)
+{
+	if (NewMountState == EPluginMountState::Mounting)
+	{
+		PriorMountState = MountState;
+	}
+
+	MountState = NewMountState;
+	Details.MountState = ModularTestItems::Private::MountStateToDisplayString(NewMountState);
+}
+
+void FPluginItem::ResetMountStateToPrior()
+{
+	MountState = PriorMountState;
+	Details.MountState = ModularTestItems::Private::MountStateToDisplayString(PriorMountState);
+}
+
+void FPluginItem::SetCompanionEntries(TArray<FString> InEntries)
+{
+	Details.CompanionEntries = MoveTemp(InEntries);
 }
 
 void FPluginItem::Accept(ITestItemVisitor& Visitor)

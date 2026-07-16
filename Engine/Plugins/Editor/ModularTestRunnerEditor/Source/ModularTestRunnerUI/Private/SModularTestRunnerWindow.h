@@ -32,9 +32,12 @@ private:
 	TSharedRef<ITableRow> OnGenerateRow(TSharedRef<FTestLogMessage> Message, const TSharedRef<STableViewBase>& OwnerTable) const;
 	void OnGetChildren(FTestItemPtr Item, TArray<FTestItemPtr>& OutChildren);
 	void OnSelectionChanged(FTestItemPtr Item, ESelectInfo::Type);
+	void OnItemDoubleClicked(FTestItemPtr Item);
+	void OnMountRequested(const TArray<FTestItemPtr>& Items) const;
 
 	void OnCheckStateChanged(ECheckBoxState NewState, FTestItemPtr Item);
 	void OnDataChanged();
+	void ReselectRebuiltItem();
 	FReply OnClickRunButton() const;
 	void OnRunStateChanged() const;
 	void OnFilterTextChanged(const FText& InText);

@@ -40,6 +40,44 @@ namespace ModularTestRunnerWindow::Private
 		}
 	};
 
+	FText GetPluginStatusSuffix(const FTestItemPtr& Item)
+	{
+		if (!Item.IsValid() || Item->GetType() != FTestItemBase::EItemType::Plugin)
+		{
+			return FText::GetEmpty();
+		}
+
+		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
+		switch (Plugin.GetMountState())
+		{
+		case EPluginMountState::Unmounted:
+			return LOCTEXT("PluginNotMounted", "(not mounted)");
+		case EPluginMountState::Mounting:
+			return Plugin.AreAllEntryRefsLocal() ? LOCTEXT("PluginMounting", "Mounting...") : LOCTEXT("PluginResolving", "Resolving (may download)...");
+		case EPluginMountState::MountFailed:
+			return LOCTEXT("PluginMountFailed", "(mount failed)");
+		case EPluginMountState::Mounted:
+			return Plugin.GetChildren().IsEmpty() ? LOCTEXT("PluginNoTests", "(no tests)") : FText::GetEmpty();
+		}
+		return FText::GetEmpty();
+	}
+
+	bool HasRunnableContent(const FTestItemPtr& Item)
+	{
+		if (!Item.IsValid())
+		{
+			return false;
+		}
+
+		if (Item->GetType() != FTestItemBase::EItemType::Plugin)
+		{
+			return true;
+		}
+
+		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
+		return Plugin.GetMountState() == EPluginMountState::Mounted && !Plugin.GetChildren().IsEmpty();
+	}
+
 	TSharedRef<FFilterBase<FTestItemPtr>> CreateContextFilter(EMTFTestContext Context, const FString& InName, const FText& InDisplayName)
 	{
 		static TSharedRef<FFilterCategory> Category = MakeShared<FFilterCategory>(
@@ -114,6 +152,12 @@ namespace ModularTestRunnerWindow::Private
 
 		bool DoesItemPassesFilter(const FTestItemPtr& Item) const
 		{
+			// Childless plugin rows (unmounted, failed, no-tests) have no visible children to show through.
+			if (Item->GetType() == FTestItemBase::Plugin && Item->GetChildren().IsEmpty())
+			{
+				return !TextFilter.IsValid() || TextFilter->PassesFilter(Item);
+			}
+
 			if (Item->GetType() != FTestItemBase::Test)
 			{
 				return false;
@@ -170,14 +214,28 @@ namespace ModularTestRunnerWindow::Private
 		}
 	};
 
-	struct FDefaultExpansionVisitor : ITestItemVisitor
+	FTestItemPtr FindItemByPathKey(const TArray<FTestItemPtr>& Items, const FName PathKey)
 	{
-		TSet<FName> DefaultExpansionKeys;
+		for (const FTestItemPtr& Item : Items)
+		{
+			if (!Item.IsValid())
+			{
+				continue;
+			}
 
-		virtual void Visit(TSharedRef<FPluginItem> Item) override { DefaultExpansionKeys.Add(Item->GetPathKey()); }
-		virtual void Visit(TSharedRef<FSuiteItem> Item) override {}
-		virtual void Visit(TSharedRef<FTestCaseItem> Item) override {}
-	};
+			if (Item->GetPathKey() == PathKey)
+			{
+				return Item;
+			}
+
+			if (FTestItemPtr Found = FindItemByPathKey(Item->GetChildren(), PathKey))
+			{
+				return Found;
+			}
+		}
+
+		return nullptr;
+	}
 }
 
 void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
@@ -273,7 +331,24 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 				.ToolTipText(LOCTEXT("UncheckAllTooltip", "Uncheck all items"))
 				.OnClicked_Lambda([this]()
 				{
-					SetCheckStateForAllItems(false); 
+					SetCheckStateForAllItems(false);
+					return FReply::Handled();
+				})
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Fill)
+			.Padding(0.f, 0.f, 2.f, 0.f)
+			[
+				SNew(SButton)
+				.VAlign(VAlign_Center)
+				.Text(LOCTEXT("MountAllButton", "Mount all"))
+				.ToolTipText(LOCTEXT("MountAllTooltip", "Mount every listed plugin's test companions and discover their tests"))
+				.IsEnabled_Lambda([this]() { return !ViewModel->IsRunning() && !ViewModel->IsMountInFlight(); })
+				.OnClicked_Lambda([this]()
+				{
+					ViewModel->MountAll();
 					return FReply::Handled();
 				})
 			]
@@ -329,6 +404,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 					.TreeItemsSource(&FilteredRootItems)
 					.OnGenerateRow(this, &SModularTestRunnerWindow::OnGenerateRow)
 					.OnGetChildren(this, &SModularTestRunnerWindow::OnGetChildren)
+					.OnMouseButtonDoubleClick(this, &SModularTestRunnerWindow::OnItemDoubleClicked)
 					.SelectionMode(ESelectionMode::Multi)
 					.OnSelectionChanged(this, &SModularTestRunnerWindow::OnSelectionChanged)
 					.OnContextMenuOpening(this, &SModularTestRunnerWindow::OnContextMenuOpening)
@@ -406,7 +482,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 	
 	return SNew(STableRow<FTestItemPtr>, OwnerTable)
 	.Padding(FMargin(ExtraLeftPadding, 1.f, 0.f, 1.f))
-	.IsEnabled_Lambda([Item]() { return Item->IsValid(); })
+	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); })
 	[
 		SNew(SHorizontalBox)
 
@@ -416,6 +492,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 		.Padding(2.f, 0.f, 2.f, 0.f)
 		[
 			SNew(SCheckBox)
+			.IsEnabled_Lambda([Item]() { return ModularTestRunnerWindow::Private::HasRunnableContent(Item); })
 			.IsChecked(this, &SModularTestRunnerWindow::GetCheckState, Item)
 			.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnCheckStateChanged, Item)
 		]
@@ -439,7 +516,19 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 			SNew(STextBlock)
 			.Text(Label)
 			.Font(Font)
+			.ColorAndOpacity_Lambda([Item]() { return ModularTestRunnerWindow::Private::HasRunnableContent(Item) ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
 			.HighlightText_Lambda([this]() { return TextFilter ? TextFilter->GetRawFilterText() : FText::GetEmpty(); })
+		]
+
+		// Mount status suffix
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(8.f, 0.f, 0.f, 0.f)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([Item]() { return ModularTestRunnerWindow::Private::GetPluginStatusSuffix(Item); })
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 		]
 	];
 }
@@ -469,6 +558,7 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton() const
 	return SNew( SButton )
 	.ToolTipText( LOCTEXT("StartStopTests", "Start / Stop tests"))
 	.OnClicked(this, &SModularTestRunnerWindow::OnClickRunButton)
+	.IsEnabled_Lambda([this]() { return ViewModel->IsRunning() || ViewModel->CanRun(); })
 	[
 		SNew(SHorizontalBox)
 
@@ -503,7 +593,7 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRefreshButton() const
 		ViewModel->Refresh();
 		return FReply::Handled();
 	})
-	.IsEnabled_Lambda([this]() { return !ViewModel->IsRunning(); })
+	.IsEnabled_Lambda([this]() { return !ViewModel->IsRunning() && !ViewModel->IsMountInFlight(); })
 	[
 		SNew(SHorizontalBox)
 
@@ -594,6 +684,32 @@ void SModularTestRunnerWindow::OnSelectionChanged(FTestItemPtr Item, ESelectInfo
 	}
 }
 
+void SModularTestRunnerWindow::OnItemDoubleClicked(FTestItemPtr Item)
+{
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	if (Item->GetType() == FTestItemBase::EItemType::Plugin && static_cast<FPluginItem&>(*Item).CanMount())
+	{
+		ViewModel->MountPlugin(Item);
+		return;
+	}
+
+	// A bound double-click delegate marks every row handled and suppresses STableRow's default
+	// ToggleExpansion, so expansion must be reproduced here for rows the handler does not consume.
+	if (TreeView.IsValid())
+	{
+		TreeView->SetItemExpansion(Item, !TreeView->IsItemExpanded(Item));
+	}
+}
+
+void SModularTestRunnerWindow::OnMountRequested(const TArray<FTestItemPtr>& Items) const
+{
+	ViewModel->MountPlugins(Items);
+}
+
 ECheckBoxState SModularTestRunnerWindow::GetCheckState(FTestItemPtr Item) const
 {
 	return Item ? Item->GetCheckState() : ECheckBoxState::Undetermined;
@@ -625,11 +741,19 @@ void SModularTestRunnerWindow::OnCheckStateChanged(ECheckBoxState NewState, FTes
 
 void SModularTestRunnerWindow::OnDataChanged()
 {
+	// Rebuilds replace every item, so expansion must be re-applied from the live state, not stale defaults.
+	if (TreeView.IsValid() && bHasLoadedExpandedKeys)
+	{
+		ExpandedKeys = GetExpansionKeys();
+	}
+
 	if (TreeView.IsValid())
 	{
 		TreeView->RequestTreeRefresh();
 	}
-	
+
+	ReselectRebuiltItem();
+
 	if (LogListView.IsValid())
 	{
 		UpdateMessageLogs();
@@ -637,6 +761,52 @@ void SModularTestRunnerWindow::OnDataChanged()
 	}
 
 	UpdateFilters();
+}
+
+void SModularTestRunnerWindow::ReselectRebuiltItem()
+{
+	if (!SelectedItem.IsValid())
+	{
+		return;
+	}
+
+	// Rebuilds replace every item, leaving the selection pointing at a discarded copy with pre-rebuild details.
+	const FTestItemPtr Replacement = ModularTestRunnerWindow::Private::FindItemByPathKey(ViewModel->GetRootItems(), SelectedItem->GetPathKey());
+	if (Replacement == SelectedItem)
+	{
+		return;
+	}
+
+	if (!Replacement.IsValid())
+	{
+		SelectedItem.Reset();
+
+		if (TreeView.IsValid())
+		{
+			TreeView->ClearSelection();
+		}
+
+		if (DetailsView.IsValid())
+		{
+			DetailsView->SetObject(nullptr);
+		}
+
+		return;
+	}
+
+	// Selection callbacks fired by ClearSelection/SetItemSelection rewrite SelectedItem; assign after them.
+	if (TreeView.IsValid())
+	{
+		TreeView->ClearSelection();
+		TreeView->SetItemSelection(Replacement, true, ESelectInfo::Direct);
+	}
+
+	SelectedItem = Replacement;
+
+	if (DetailsView.IsValid())
+	{
+		DetailsView->SetObject(ViewModel->GetDetailsObject(SelectedItem));
+	}
 }
 
 FReply SModularTestRunnerWindow::OnClickRunButton() const
@@ -693,12 +863,7 @@ void SModularTestRunnerWindow::UpdateFilters()
 	{
 		if (!bHasLoadedExpandedKeys)
 		{
-			if (!ModularTestRunnerWindow::Private::LoadExpansionStateFromConfig(ExpandedKeys))
-			{
-				ModularTestRunnerWindow::Private::FDefaultExpansionVisitor Visitor;
-				Visitor.VisitAll(ViewModel->GetRootItems());
-				ExpandedKeys = Visitor.DefaultExpansionKeys;
-			}
+			ModularTestRunnerWindow::Private::LoadExpansionStateFromConfig(ExpandedKeys);
 			bHasLoadedExpandedKeys = true;
 		}
 		if (!TextFilter->GetRawFilterText().IsEmpty())
@@ -757,8 +922,11 @@ void SModularTestRunnerWindow::SetExpansionFromKeys(const TArray<TSharedPtr<FTes
 		{
 			if (Item.IsValid())
 			{
-				const auto Key = Item->GetPathKey();
-				TreeView->SetItemExpansion(Item, Keys.Contains(Key));
+				if (!Item->GetChildren().IsEmpty())
+				{
+					TreeView->SetItemExpansion(Item, Keys.Contains(Item->GetPathKey()));
+				}
+
 				SetExpansionFromKeys(Item->GetChildren(), Keys);
 			}
 		}
@@ -778,7 +946,19 @@ TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const
 		return SNullWidget::NullWidget;
 	}
 
-	return FModularTestRunnerMenu::BuildMenuForItem(TreeView->GetSelectedItems()[0].ToSharedRef());
+	TArray<FTestItemPtr> MountableSelection;
+	for (const FTestItemPtr& Selected : TreeView->GetSelectedItems())
+	{
+		if (Selected.IsValid() && Selected->GetType() == FTestItemBase::Plugin && static_cast<FPluginItem&>(*Selected).CanMount())
+		{
+			MountableSelection.Add(Selected);
+		}
+	}
+
+	return FModularTestRunnerMenu::BuildMenuForItem(
+		TreeView->GetSelectedItems()[0].ToSharedRef(),
+		MountableSelection,
+		FModularTestRunnerMenu::FOnMountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnMountRequested));
 }
 
 #undef LOCTEXT_NAMESPACE

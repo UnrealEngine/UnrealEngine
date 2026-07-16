@@ -14,6 +14,15 @@ struct FPluginDetails
 
 	UPROPERTY(VisibleAnywhere, Category = "Plugin")
 	FString PluginName;
+
+	UPROPERTY(VisibleAnywhere, Category = "Plugin", meta = (ToolTip = "Identifier this plugin is mounted by - a plugin name or Verse path, as passed to -ModularTest.Run"))
+	FString MountRef;
+
+	UPROPERTY(VisibleAnywhere, Category = "Plugin")
+	FString MountState;
+
+	UPROPERTY(VisibleAnywhere, Category = "Plugin")
+	TArray<FString> CompanionEntries;
 };
 
 USTRUCT(BlueprintType)

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AutomationState.h"
+#include "ModularTestConfig.h"
 #include "ModularTestViewModel.h"
 #include "TestItemDetails.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -13,6 +14,14 @@
 class UModularTestSuite;
 class UModularTest;
 struct ITestItemVisitor;
+
+enum class EPluginMountState : uint8
+{
+	Unmounted,
+	Mounting,
+	Mounted,
+	MountFailed
+};
 
 class FTestItemBase : public TSharedFromThis<FTestItemBase>
 {
@@ -63,15 +72,27 @@ protected:
 class FPluginItem : public FTestItemBase
 {
 public:
-	explicit FPluginItem(const FString& InPluginName);
+	FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal);
 
 	virtual EItemType GetType() override { return Plugin; }
 	virtual FName GetPathKey() const override;
 	virtual void Accept(ITestItemVisitor& Visitor) override;
 	FPluginDetails GetDetails() const { return Details; }
-	
+
+	EPluginMountState GetMountState() const { return MountState; }
+	void SetMountState(EPluginMountState NewMountState);
+	void ResetMountStateToPrior();
+	const FModularTestUnresolvedPluginRef& GetRef() const { return Ref; }
+	bool AreAllEntryRefsLocal() const { return bAllEntryRefsLocal; }
+	bool CanMount() const { return MountState == EPluginMountState::Unmounted || MountState == EPluginMountState::MountFailed; }
+	void SetCompanionEntries(TArray<FString> InEntries);
+
 private:
 	FPluginDetails Details;
+	FModularTestUnresolvedPluginRef Ref;
+	EPluginMountState MountState = EPluginMountState::Mounted;
+	EPluginMountState PriorMountState = EPluginMountState::Unmounted;
+	bool bAllEntryRefsLocal = true;
 };
 
 class FSuiteItem : public FTestItemBase
@@ -107,7 +128,7 @@ public:
 
 protected:
 	virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const override;
-	
+
 private:
 	FTestCaseDetails Details;
 	FString SuiteName;

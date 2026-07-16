@@ -90,21 +90,57 @@ namespace
 
 	struct FItemMenuBuilder : ITestItemVisitor
 	{
-		FItemMenuBuilder()
-			: MenuBuilder(/*bShouldCloseAfterMenuSelection*/ true, nullptr)
+		FItemMenuBuilder(const TArray<TSharedPtr<FTestItemBase>>& InMountableSelection, const FModularTestRunnerMenu::FOnMountPlugins& InOnMountPlugins)
+			: MountableSelection(InMountableSelection)
+			, OnMountPlugins(InOnMountPlugins)
+			, MenuBuilder(/*bShouldCloseAfterMenuSelection*/ true, nullptr)
 		{
 			MenuBuilder.BeginSection("ModularTestRunnerContextMenu", LOCTEXT("ContextMenuHeading", "Modular Test Framework"));
 		}
+
+		TArray<TSharedPtr<FTestItemBase>> MountableSelection;
+		FModularTestRunnerMenu::FOnMountPlugins OnMountPlugins;
 
 		void Finish()
 		{
 			MenuBuilder.EndSection();
 		}
-	
+
 		FMenuBuilder MenuBuilder;
-	
+
 		virtual void Visit(TSharedRef<FPluginItem> Plugin) override
 		{
+			if (MountableSelection.Num() > 0 && OnMountPlugins.IsBound())
+			{
+				bool bAllEntryRefsLocal = true;
+				for (const TSharedPtr<FTestItemBase>& Selected : MountableSelection)
+				{
+					bAllEntryRefsLocal &= static_cast<const FPluginItem&>(*Selected).AreAllEntryRefsLocal();
+				}
+
+				FText MountLabel;
+				if (MountableSelection.Num() == 1)
+				{
+					MountLabel = bAllEntryRefsLocal ? LOCTEXT("MountPlugin", "Mount") : LOCTEXT("ResolvePlugin", "Resolve (may download)");
+				}
+				else
+				{
+					const FText CountLabel = FText::AsNumber(MountableSelection.Num());
+					MountLabel = bAllEntryRefsLocal
+						? FText::Format(LOCTEXT("MountPlugins", "Mount {0} plugins"), CountLabel)
+						: FText::Format(LOCTEXT("ResolvePlugins", "Resolve {0} plugins (may download)"), CountLabel);
+				}
+
+				MenuBuilder.AddMenuEntry(
+					MountLabel,
+					LOCTEXT("MountPluginTooltip", "Mount the selected plugins' test companions and discover their tests."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([OnMount = OnMountPlugins, Selection = MountableSelection]()
+					{
+						OnMount.ExecuteIfBound(Selection);
+					})));
+			}
+
 			AddCopyNameEntry(MenuBuilder, Plugin);
 		}
 
@@ -123,9 +159,9 @@ namespace
 	};
 }
 
-TSharedPtr<SWidget> FModularTestRunnerMenu::BuildMenuForItem(const TSharedRef<FTestItemBase>& Item)
+TSharedPtr<SWidget> FModularTestRunnerMenu::BuildMenuForItem(const TSharedRef<FTestItemBase>& Item, const TArray<TSharedPtr<FTestItemBase>>& MountableSelection, const FOnMountPlugins& OnMountPlugins)
 {
-	::FItemMenuBuilder Visitor;
+	::FItemMenuBuilder Visitor(MountableSelection, OnMountPlugins);
 	Item->Accept(Visitor);
 	Visitor.Finish();
 	return Visitor.MenuBuilder.MakeWidget();
