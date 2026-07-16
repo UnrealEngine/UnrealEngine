@@ -298,7 +298,7 @@ struct FCharacterTrajectoryTest_ProcessorExclusion : FExecutionTestBase
 		// Create a non-spring entity
 		FMassEntityHandle NonSpringEntity = CreateCharacterTrajectoryEntity(*EntityManager, TrajectoryParams, /*bWithSpring=*/false);
 
-		// Run the non-spring processor — should only process the non-spring entity
+		// Run the non-spring processor - should only process the non-spring entity
 		UMovementToCharacterTrajectoryProcessor* NonSpringProcessor = NewObject<UMovementToCharacterTrajectoryProcessor>();
 		NonSpringProcessor->CallInitialize(GetTransientPackage(), EntityManager.ToSharedRef());
 		RunProcessor(*NonSpringProcessor, *EntityManager, 0.016f);
@@ -310,7 +310,7 @@ struct FCharacterTrajectoryTest_ProcessorExclusion : FExecutionTestBase
 		AITEST_TRUE("Non-spring entity has trajectory samples", NonSpringTrajectory.Trajectory.Samples.Num() > 0);
 		AITEST_EQUAL("Spring entity was not processed by non-spring processor", SpringTrajectory.Trajectory.Samples.Num(), 0);
 
-		// Now run the spring processor — should only process the spring entity
+		// Now run the spring processor - should only process the spring entity
 		USpringMovementToCharacterTrajectoryProcessor* SpringProcessor = NewObject<USpringMovementToCharacterTrajectoryProcessor>();
 		SpringProcessor->CallInitialize(GetTransientPackage(), EntityManager.ToSharedRef());
 		RunProcessor(*SpringProcessor, *EntityManager, 0.016f);
@@ -441,7 +441,7 @@ struct FCharacterTrajectoryTest_ZeroDeltaTime : FExecutionTestBase
 		UMovementToCharacterTrajectoryProcessor* Processor = NewObject<UMovementToCharacterTrajectoryProcessor>();
 		Processor->CallInitialize(GetTransientPackage(), EntityManager.ToSharedRef());
 
-		// Run with DeltaTime = 0 — should not crash or produce NaN
+		// Run with DeltaTime = 0 - should not crash or produce NaN
 		RunProcessor(*Processor, *EntityManager, 0.0f);
 
 		const FCharacterTrajectoryFragment& Trajectory = EntityManager->GetFragmentDataChecked<FCharacterTrajectoryFragment>(Entity);
@@ -563,7 +563,7 @@ struct FCharacterTrajectoryTest_TrajectoryMovement : FExecutionTestBase
 IMPLEMENT_AI_INSTANT_TEST(FCharacterTrajectoryTest_TrajectoryMovement, "System.Mass.CharacterTrajectory.TrajectoryMovement");
 
 //----------------------------------------------------------------------//
-// Test 10: Movement Benchmark — Vanilla vs Spring (500 entities)
+// Test 10: Movement Benchmark - Vanilla vs Spring (500 entities)
 //----------------------------------------------------------------------//
 struct FCharacterTrajectoryTest_MovementBenchmark : FExecutionTestBase
 {
@@ -634,7 +634,7 @@ struct FCharacterTrajectoryTest_MovementBenchmark : FExecutionTestBase
 		UE_LOG(LogTemp, Display, TEXT("Spring  (USpringUpdateProcessor + USpringApplyMovementProcessor): %.4f ms/frame (total: %.2f ms)"), SpringPerFrameMs, SpringTotalMs);
 		UE_LOG(LogTemp, Display, TEXT("Delta: %.4f ms/frame | Ratio: %.2fx"), DeltaMs, Ratio);
 
-		// Correctness assertions — verify processors actually ran
+		// Correctness assertions - verify processors actually ran
 		{
 			const FTransformFragment& Transform = EntityManager->GetFragmentDataChecked<FTransformFragment>(VanillaEntities[0]);
 			const FMassVelocityFragment& Velocity = EntityManager->GetFragmentDataChecked<FMassVelocityFragment>(VanillaEntities[0]);
@@ -656,7 +656,7 @@ struct FCharacterTrajectoryTest_MovementBenchmark : FExecutionTestBase
 IMPLEMENT_AI_INSTANT_TEST(FCharacterTrajectoryTest_MovementBenchmark, "System.Mass.CharacterTrajectory.MovementBenchmark");
 
 //----------------------------------------------------------------------//
-// Test 11: Spring LOD Handling — skip when OffLOD, resync on transition
+// Test 11: Spring LOD Handling - skip when OffLOD, resync on transition
 //----------------------------------------------------------------------//
 struct FCharacterTrajectoryTest_SpringLODHandling : FExecutionTestBase
 {

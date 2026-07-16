@@ -11,7 +11,7 @@
 struct FMassExecutionContext;
 
 // This processor runs the spring damper to update FSpringMovementRuntime from desired movement input.
-// It does NOT move the character — that is handled by USpringApplyMovementProcessor or a custom movement processor.
+// It does NOT move the character - that is handled by USpringApplyMovementProcessor or a custom movement processor.
 // Note:	applying this spring to the character's desired movement will introduce some latency between desired input
 //			and the resulting movement that can degrade the accuracy of the navigation systems 
 UCLASS(MinimalAPI)

@@ -13,7 +13,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassSpringMovementProcessors)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// USpringUpdateProcessor — runs the spring damper, does not move the character
+// USpringUpdateProcessor - runs the spring damper, does not move the character
 
 USpringUpdateProcessor::USpringUpdateProcessor()
 	: EntityQuery(*this)
@@ -67,7 +67,7 @@ void USpringUpdateProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// USpringApplyMovementProcessor — applies spring state to the character transform
+// USpringApplyMovementProcessor - applies spring state to the character transform
 
 USpringApplyMovementProcessor::USpringApplyMovementProcessor()
 	: EntityQuery(*this)
@@ -119,7 +119,7 @@ void USpringApplyMovementProcessor::Execute(FMassEntityManager& EntityManager, F
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// USpringMovementLODResyncObserver — resyncs spring state when entity transitions back on-LOD
+// USpringMovementLODResyncObserver - resyncs spring state when entity transitions back on-LOD
 
 USpringMovementLODResyncObserver::USpringMovementLODResyncObserver()
 	: EntityQuery(*this)

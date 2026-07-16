@@ -47,7 +47,7 @@ protected:
  * FMassCustomMovementTag (disables UMassApplyMovementProcessor and USpringMovementApplyProcessor
  * so that trajectory movement is the sole movement authority).
  *
- * Requires UCharacterTrajectoryTrait — validated at template build time.
+ * Requires UCharacterTrajectoryTrait - validated at template build time.
  *
  * Execution flows with this trait:
  *   - With USpringMovementTrait: DesiredMovement -> UpdateSpring -> GenerateTrajectory -> MoveAlongTrajectory
