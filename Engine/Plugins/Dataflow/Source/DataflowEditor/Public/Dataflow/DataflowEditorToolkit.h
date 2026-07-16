@@ -37,6 +37,7 @@ class FDataflowSelectionView;
 class SDataflowMembersWidget;
 class SDataflowConstructionViewport;
 class SDataflowSimulationViewport;
+class SDataflowSnapshotPanel;
 class SGraphEditor;
 class SDataflowSimulationTimeline;
 struct FDataflowPath;
@@ -291,6 +292,7 @@ private:
 	TSharedPtr<SDataflowGraphEditor> GraphEditor;
 	TSharedPtr<SDockTab> GraphEditorTab;
 	TSharedPtr<IStructureDetailsView> NodeDetailsEditor;
+	TSharedPtr<SDataflowSnapshotPanel> SnapshotPanel;
 	TSharedPtr<SDataflowMembersWidget> MembersWidget;
 	TSharedPtr<UE::Dataflow::FDataflowNodeDetailExtensionHandler> NodeDetailsExtensionHandler;
 	TSharedPtr<FDataflowSkeletonView> SkeletonEditorView;

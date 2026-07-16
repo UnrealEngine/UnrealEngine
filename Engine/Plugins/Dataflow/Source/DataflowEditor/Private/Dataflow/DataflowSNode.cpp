@@ -154,6 +154,35 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 
 	PerfWidget = SNew(STextBlock);
 	WatchWidget = SNew(STextBlock);
+
+	// Persistent "OVERRIDE" badge — constructed once, visibility polled per paint.
+	// The FDataflowNode model exposes only a boolean (HasPropertyOverride); all styling
+	// and layout live here in the view.
+	OverrideBadgeWidget = SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("RoundedFilledBorder"))
+		.BorderBackgroundColor(FLinearColor(1.f, 0.45f, 0.f, 1.f))
+		.Padding(FMargin(6.f, 2.f))
+		.Visibility_Lambda([this]() -> EVisibility
+		{
+			if (DataflowGraphNode && DataflowInterface)
+			{
+				if (TSharedPtr<const FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+				{
+					if (TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
+					{
+						return DataflowNode->HasPropertyOverride(*Context)
+							? EVisibility::Visible : EVisibility::Collapsed;
+					}
+				}
+			}
+			return EVisibility::Collapsed;
+		})
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("OverrideBadge", "OVERRIDE"))
+			.ColorAndOpacity(FLinearColor::Black)
+			.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+		];
 }
 
 TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
@@ -394,6 +423,14 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 				WatchWidgetInfo.Widget = WatchWidget;
 				Widgets.Add(WatchWidgetInfo);
 			}
+		}
+
+		if (OverrideBadgeWidget.IsValid())
+		{
+			FOverlayWidgetInfo BadgeInfo;
+			BadgeInfo.OverlayOffset = FVector2f(4.0f, -22.0f);
+			BadgeInfo.Widget = OverrideBadgeWidget;
+			Widgets.Add(BadgeInfo);
 		}
 	}
 

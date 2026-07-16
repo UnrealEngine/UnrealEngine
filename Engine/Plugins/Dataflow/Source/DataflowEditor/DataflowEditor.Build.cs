@@ -10,7 +10,8 @@ namespace UnrealBuildTool.Rules
 			PrivateIncludePaths.AddRange(
 				new string[] {
 					Path.Combine(GetModuleDirectory("GeometryCacheEd"), "Private"),
-					Path.Combine(GetModuleDirectory("SkeletalMeshModelingTools"), "Private")
+					Path.Combine(GetModuleDirectory("SkeletalMeshModelingTools"), "Private"),
+					Path.Combine(GetModuleDirectory("DataflowNodes"), "Private")
 				}
 			);
 

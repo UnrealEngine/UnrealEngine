@@ -25,13 +25,13 @@ void FDataflowVertexAttributeEditableNode::GetExtraVertexMapping(UE::Dataflow::F
 class FDataflowVertexAttributeEditableNode::FEditNodeToolChange final : public FDataflowToolNode::FSnapshotToolChange
 {
 public:
-	FEditNodeToolChange(FDataflowVertexAttributeEditableNode& Node)
-		: FDataflowToolNode::FSnapshotToolChange(Node)
+	FEditNodeToolChange(FDataflowVertexAttributeEditableNode& Node, TSharedPtr<UE::Dataflow::FContext> Context)
+		: FDataflowToolNode::FSnapshotToolChange(Node, Context)
 	{
 	}
 };
 
-TUniquePtr<FToolCommandChange> FDataflowVertexAttributeEditableNode::MakeEditNodeToolChange()
+TUniquePtr<FToolCommandChange> FDataflowVertexAttributeEditableNode::MakeEditNodeToolChange(TSharedPtr<UE::Dataflow::FContext> Context)
 {
-	return MakeUnique<FDataflowVertexAttributeEditableNode::FEditNodeToolChange>(*this);
+	return MakeUnique<FDataflowVertexAttributeEditableNode::FEditNodeToolChange>(*this, Context);
 }

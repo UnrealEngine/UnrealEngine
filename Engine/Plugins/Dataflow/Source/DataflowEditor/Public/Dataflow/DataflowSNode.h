@@ -11,6 +11,7 @@
 #define UE_API DATAFLOWEDITOR_API
 
 class UDataflowEdNode;
+class SBorder;
 class SCheckBox;
 class SImage;
 class STextBlock;
@@ -80,6 +81,7 @@ private:
 	TSharedPtr<SImage> FreezeImageWidget;
 	TSharedPtr<STextBlock> PerfWidget;
 	TSharedPtr<STextBlock> WatchWidget;
+	TSharedPtr<SBorder> OverrideBadgeWidget;
 
 	//FCheckBoxStyle CacheStatusStyle;
 	//TSharedPtr<SCheckBox> CacheStatus;

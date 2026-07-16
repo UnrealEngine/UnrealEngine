@@ -91,7 +91,7 @@ private:
 	virtual void GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const override;
 	//~ End - FDataflowVertexAttributeEditableNode API
 
-	void GetWeightsFromActiveSnapshot(const FManagedArrayCollection& Collection, FName TargetGroupName, TArrayView<float> OutValues) const;
+	void GetWeightsFromActiveSnapshot(UE::Dataflow::FContext& Context, const FManagedArrayCollection& Collection, FName TargetGroupName, TArrayView<float> OutValues) const;
 	void GetWeightsFromSnapshot(const FManagedArrayCollection& Collection, const FDataflowToolNodeSnapshot& Snapshot, FName TargetGroupName, TArrayView<float> OutValues) const;
 	void StoreWeightsInSnapshot(const FManagedArrayCollection& Collection, TConstArrayView<float> InValues, FName TargetGroupName, FDataflowToolNodeSnapshot& OutSnapshot) const;
 

@@ -22,10 +22,14 @@
 
 #include "Dataflow/DataflowSelectionToolNode.h"
 
-void UDataflowSelectionToolNodeDataProvider::BindToNode(FDataflowSelectionToolNode& InNode, UE::Dataflow::FContext& Context)
+void UDataflowSelectionToolNodeDataProvider::BindToNode(FDataflowSelectionToolNode& InNode, TSharedPtr<UE::Dataflow::FEngineContext> InContext)
 {
 	WeakNode = StaticCastWeakPtr<FDataflowSelectionToolNode>(InNode.AsWeak());
-	InNode.LoadData(Context, NodeData);
+	Context = InContext;
+	if (Context)
+	{
+		InNode.LoadData(*Context, NodeData);
+	}
 }
 
 void UDataflowSelectionToolNodeDataProvider::Init(const UE::Geometry::FDynamicMesh3& Mesh)
@@ -63,8 +67,10 @@ void UDataflowSelectionToolNodeDataProvider::SetVertexSelection(const TSet<int32
 			NodeData.DeselectVertices(MeshMapping.GetMappedSourceVertices());
 		}
 		NodeData.SelectVertices(SourceVerticesToSelect);
-
-		Node->SaveData(NodeData);
+		if (Context)
+		{
+			Node->SaveData(*Context, NodeData);
+		}
 	}
 }
 
@@ -124,7 +130,7 @@ void UDataflowMeshSelectionToolBuilder::SceneStateChanged(UInteractiveTool* Acti
 				{
 					if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = ContextObject->GetDataflowContext())
 					{
-						DataProvider->BindToNode(*Node, *DataflowContext);
+						DataProvider->BindToNode(*Node, DataflowContext);
 						SelectionTool->DataProvider = DataProvider;
 					}
 				}
@@ -177,7 +183,7 @@ UInteractiveTool* UDataflowMeshSelectionToolBuilder::BuildTool(const FToolBuilde
 			{
 				if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = ContextObject->GetDataflowContext())
 				{
-					DataProvider->BindToNode(*Node, *DataflowContext);
+					DataProvider->BindToNode(*Node, DataflowContext);
 					SelectionTool->DataProvider = DataProvider;
 				}
 			}

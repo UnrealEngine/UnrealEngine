@@ -74,12 +74,15 @@ struct TStructOpsTypeTraits<FDataflowVertexSkinWeightData> : public TStructOpsTy
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 
-/** Edit skin weights vertex properties. */
+/** 
+* Edit skin weights vertex properties.
+* This node will open the Dataflow Edit Skin Weight tool for interactive painting and correction of the skin weights of teh collection
+*/
 USTRUCT(Meta = (Experimental,DataflowCollection))
 struct FDataflowCollectionEditSkinWeightsNode : public FDataflowPrimitiveNode
 {
 	GENERATED_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCollectionEditSkinWeightsNode, "EditSkinWeights", "Collection", "Edit skin weights and save it to collection")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCollectionEditSkinWeightsNode, "EditSkinWeights", "Collection", "Edit skin weights tool")
 
 public:
 
@@ -88,13 +91,13 @@ public:
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
-	/** The name to be set as a weight map attribute. */
+	/** The full name of the attribute in the VertexGroup to use as bone indices data */
 	UPROPERTY(EditAnywhere, Category = "Vertex Attributes", meta = (DisplayName = "Bone Indices"))
-	FString BoneIndicesName;
+	FString BoneIndicesName = "BoneIndices";
 
-	/** The name to be set as a weight map attribute. */
+	/** The full name of the attribute in the VertexGroup to use as bone weights data */
 	UPROPERTY(EditAnywhere, Category = "Vertex Attributes", meta = (DisplayName = "Bone Weights"))
-	FString BoneWeightsName;
+	FString BoneWeightsName = "BoneWeights";
 
 	/** Target group in which the attributes are stored */
 	UPROPERTY(EditAnywhere, Category = "Vertex Attributes", meta = (DisplayName = "Vertex Group"))
@@ -171,7 +174,6 @@ public:
 	UE_API TUniquePtr<class FToolCommandChange> MakeEditNodeToolChange();
 
 private:
-
 	//~ Begin FDataflowPrimitiveNode interface
 	UE_API virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
 	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

@@ -50,7 +50,7 @@ public:
 	FDataflowSelectionToolNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	UE_API void LoadData(UE::Dataflow::FContext& Context, FDataflowSelectionToolNodeData& OutData) const;
-	UE_API void SaveData(const FDataflowSelectionToolNodeData& InData);
+	UE_API void SaveData(UE::Dataflow::FContext& Context, const FDataflowSelectionToolNodeData& InData);
 
 private:
 	/** Collection to use for selecting on */

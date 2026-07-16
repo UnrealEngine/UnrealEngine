@@ -125,7 +125,7 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 
 					TArray<float> WeightsToStore;
 					Private::SetVertexWeights(ClothFacade.GetWeightMap(InInputName), RemappedWeights, MapOverrideType, WeightsToStore);
-					StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot());
+					StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot(Context));
 				}
 				else
 				{
@@ -172,7 +172,7 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 
 				TArray<float> WeightsToStore;
 				Private::SetVertexWeights(ClothFacade.GetWeightMap(InInputName), RemappedWeights, MapOverrideType, WeightsToStore);
-				StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot());
+				StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot(Context));
 			}
 			else
 			{
@@ -209,7 +209,7 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 
 				TArray<float> WeightsToStore;
 				Private::SetVertexWeights(ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), RemappedWeights, MapOverrideType, WeightsToStore);
-				StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot());
+				StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot(Context));
 			}
 			else
 			{
@@ -274,11 +274,11 @@ void FChaosClothAssetWeightMapNode::Evaluate(UE::Dataflow::FContext& Context, co
 				else
 				{
 					TArray<float> WeightMapValues;
-					GetWeightsFromActiveSnapshot(&ClothFacade, WeightMapValues);
+					GetWeightsFromActiveSnapshot(Context, &ClothFacade, WeightMapValues);
 
 					constexpr bool bIsSim = true;
 					CheckSourceVertexWeights(ClothSimWeights, WeightMapValues, bIsSim);
-					CalculateFinalVertexWeightValues(&ClothFacade, ClothFacade.GetWeightMap(InInputName), ClothSimWeights);
+					CalculateFinalVertexWeightValues(Context, &ClothFacade, ClothFacade.GetWeightMap(InInputName), ClothSimWeights);
 				}
 			}
 			else 
@@ -300,11 +300,11 @@ void FChaosClothAssetWeightMapNode::Evaluate(UE::Dataflow::FContext& Context, co
 				else
 				{
 					TArray<float> WeightMapValues;
-					GetWeightsFromActiveSnapshot(&ClothFacade, WeightMapValues);
+					GetWeightsFromActiveSnapshot(Context, &ClothFacade, WeightMapValues);
 
 					constexpr bool bIsSim = false;
 					CheckSourceVertexWeights(ClothRenderWeights, WeightMapValues, bIsSim);
-					CalculateFinalVertexWeightValues(&ClothFacade, ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), ClothRenderWeights);
+					CalculateFinalVertexWeightValues(Context, &ClothFacade, ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), ClothRenderWeights);
 				}
 			}
 		}
@@ -394,9 +394,9 @@ void FChaosClothAssetWeightMapNode::GetVertexAttributeValues(UE::Dataflow::FCont
 			InputAttributeValues = FallbackInputValues;
 		}
 
-		// This keeps backward compatibility to load what's on the node 
+		// This keeps backward compatibility to load what's on the node
 		TArray<float> WeightMapValues;
-		GetWeightsFromActiveSnapshot(&ClothFacade, WeightMapValues);
+		GetWeightsFromActiveSnapshot(Context, &ClothFacade, WeightMapValues);
 
 		OutValues.Init(0, NumValues);
 		UE::Chaos::ClothAsset::Private::CalculateFinalVertexWeightValues(InputAttributeValues, OutValues, MapOverrideType, WeightMapValues);
@@ -458,7 +458,7 @@ void FChaosClothAssetWeightMapNode::SetVertexAttributeValues(UE::Dataflow::FCont
 			UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, InValues, MapOverrideType, ValuesToStore);
 		}
 
-		StoreWeightsInSnapshot(&ClothFacade, ValuesToStore, AddSnapshot());
+		StoreWeightsInSnapshot(&ClothFacade, ValuesToStore, AddSnapshot(Context));
 	}
 }
 
@@ -489,13 +489,14 @@ void FChaosClothAssetWeightMapNode::SetVertexWeights(const TConstArrayView<float
 	TArray<float> WeightsToStore;
 	UE::Chaos::ClothAsset::Private::SetVertexWeights(InputMap, FinalValues, MapOverrideType, WeightsToStore);
 
-	StoreWeightsInSnapshot(/*ClothFacade*/nullptr, WeightsToStore, AddSnapshot());
+	UE::Dataflow::FContext DummyContext;
+	StoreWeightsInSnapshot(/*ClothFacade*/nullptr, WeightsToStore, AddSnapshot(DummyContext));
 }
 
-void FChaosClothAssetWeightMapNode::CalculateFinalVertexWeightValues(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, const TConstArrayView<float> InputMap, TArrayView<float> FinalOutputMap) const
+void FChaosClothAssetWeightMapNode::CalculateFinalVertexWeightValues(UE::Dataflow::FContext& Context, UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, const TConstArrayView<float> InputMap, TArrayView<float> FinalOutputMap) const
 {
 	TArray<float> WeightMapValues;
-	GetWeightsFromActiveSnapshot(ClothFacade, WeightMapValues);
+	GetWeightsFromActiveSnapshot(Context, ClothFacade, WeightMapValues);
 
 	UE::Chaos::ClothAsset::Private::CalculateFinalVertexWeightValues(InputMap, FinalOutputMap, MapOverrideType, WeightMapValues);
 }
@@ -522,9 +523,9 @@ namespace ChaosClothAssetWeightMapNode::Private
 	};
 }
 
-void FChaosClothAssetWeightMapNode::GetWeightsFromActiveSnapshot(UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, TArray<float>& OutValues) const
+void FChaosClothAssetWeightMapNode::GetWeightsFromActiveSnapshot(UE::Dataflow::FContext& Context, UE::Chaos::ClothAsset::FCollectionClothConstFacade* ClothFacade, TArray<float>& OutValues) const
 {
-	if (const FDataflowToolNodeSnapshot* ActiveSnapshot = GetActiveSnapshot())
+	if (const FDataflowToolNodeSnapshot* ActiveSnapshot = GetActiveSnapshot(Context))
 	{
 		GetWeightsFromSnapshot(ClothFacade, *ActiveSnapshot, OutValues);
 	}
@@ -691,7 +692,7 @@ class FChaosClothAssetWeightMapNode::FWeightMapNodeChange final
 {
 public:
 	FWeightMapNodeChange(FChaosClothAssetWeightMapNode& Node) 
-		: FSnapshotToolChange(Node)
+		: FSnapshotToolChange(Node, /*Context*/nullptr) // context is not needed because FChaosClothAssetWeightMapNode is not used by the tool that needs it
 		, SavedMapOverrideType(Node.MapOverrideType)
 		, SavedWeightMapName(Node.OutputName.StringValue)
 	{}

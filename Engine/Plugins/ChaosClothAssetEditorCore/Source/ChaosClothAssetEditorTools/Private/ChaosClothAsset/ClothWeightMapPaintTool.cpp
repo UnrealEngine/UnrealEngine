@@ -363,7 +363,10 @@ void UClothEditorWeightMapPaintTool::Setup()
 	const int32 NumExpectedWeights = bHaveDynamicMeshToWeightConversion ? WeightToDynamicMesh.Num() : GetSculptMesh()->MaxVertexID();
 	TArray<float> CurrentWeights;
 	CurrentWeights.SetNumZeroed(NumExpectedWeights);
-	WeightMapNodeToUpdate->CalculateFinalVertexWeightValues(nullptr, InputWeightMap, TArrayView<float>(CurrentWeights));
+	if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = DataflowContextObject->GetDataflowContext())
+	{
+		WeightMapNodeToUpdate->CalculateFinalVertexWeightValues(*DataflowContext, nullptr, InputWeightMap, TArrayView<float>(CurrentWeights));
+	}
 
 	if (bHaveDynamicMeshToWeightConversion)
 	{

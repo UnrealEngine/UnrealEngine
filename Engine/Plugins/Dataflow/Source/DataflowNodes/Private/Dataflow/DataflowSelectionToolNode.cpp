@@ -161,15 +161,15 @@ void FDataflowSelectionToolNode::LoadData(UE::Dataflow::FContext& Context, FData
 	const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 	OutData.Init(InCollection);
 
-	if (const FDataflowToolNodeSnapshot* LastSnaphot = GetActiveSnapshot())
+	if (const FDataflowToolNodeSnapshot* LastSnapshot = GetActiveSnapshot(Context))
 	{
-		OutData.LoadFromSnapshot(*LastSnaphot);
+		OutData.LoadFromSnapshot(*LastSnapshot);
 	}
 }
 
-void FDataflowSelectionToolNode::SaveData(const FDataflowSelectionToolNodeData& InData)
+void FDataflowSelectionToolNode::SaveData(UE::Dataflow::FContext& Context, const FDataflowSelectionToolNodeData& InData)
 {
-	FDataflowToolNodeSnapshot& NewSnapshot = AddSnapshot();
+	FDataflowToolNodeSnapshot& NewSnapshot = AddSnapshot(Context);
 	InData.SaveToSnapshot(NewSnapshot);
 	Invalidate();
 }
@@ -222,7 +222,7 @@ void FDataflowSelectionToolNode::Evaluate(UE::Dataflow::FContext& Context, const
 			}
 			else if (SelectionOutput->IsType<FDataflowMaterialSelection>())
 			{
-				Context.Error(LOCTEXT("MaterialSelectionNotSupported", "Material Selection output is not supported"));
+				Context.Error(LOCTEXT("MaterialSelectionNotSupported", "Material Selection output is not supported"), this, Out);
 				SetValue(Context, FDataflowSelection(), &Selection);
 			}
 			else if (SelectionOutput->IsType<FDataflowCurveSelection>())
@@ -237,13 +237,13 @@ void FDataflowSelectionToolNode::Evaluate(UE::Dataflow::FContext& Context, const
 			}
 			else
 			{
-				Context.Error(LOCTEXT("SelectionTypeNotSupported", "The selection output type is not supported"));
+				Context.Error(LOCTEXT("SelectionTypeNotSupported", "The selection output type is not supported"), this, Out);
 				SetValue(Context, FDataflowSelection(), &Selection);
 			}
 		}
 		else
 		{
-			Context.Error(LOCTEXT("OutputNotFound", "The selection output could not be found"));
+			Context.Error(LOCTEXT("OutputNotFound", "The selection output could not be found"), this, Out);
 			SetValue(Context, FDataflowSelection(), &Selection);
 		}
 	}

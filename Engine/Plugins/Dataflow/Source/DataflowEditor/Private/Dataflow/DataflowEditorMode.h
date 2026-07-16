@@ -214,6 +214,11 @@ private:
 	TSharedPtr<const FUICommandInfo> GetSelectedNodeToolCommand() const;
 	bool IsDataflowEditable() const;
 
+	/** True if the selected node is a tool node with an active snapshot override on the bound asset.
+	 *  Used as a secondary gate so tool launch is permitted on otherwise read-only (derived) assets
+	 *  when the user has explicitly created an override for that node. */
+	bool HasSnapshotOverrideForSelectedToolNode() const;
+
 	TObjectPtr<UDataflowBaseContent> GetDataflowEditorContent() const;
 
 	/** Dataflow construction scene from the toolkit */

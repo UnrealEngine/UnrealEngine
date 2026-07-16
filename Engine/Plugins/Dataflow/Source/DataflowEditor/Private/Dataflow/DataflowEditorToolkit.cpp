@@ -10,6 +10,7 @@
 #include "DataflowEditorStyle.h"
 #include "DetailCategoryBuilder.h"
 #include "Dataflow/AssetDefinition_DataflowAsset.h"
+#include "Dataflow/Customization/DataflowSnapshotCustomization.h"
 #include "Dataflow/DataflowAdvancedPreviewDetailsTab.h"
 #include "Dataflow/DataflowAssetViewerSettingsCustomization.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
@@ -42,7 +43,9 @@
 #include "Dataflow/DataflowOutlinerView.h"
 #include "Dataflow/DataflowSimulationViewport.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
+#include "Dataflow/DataflowSnapshotPanel.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
+#include "Dataflow/DataflowToolNode.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Dataflow/DataflowMembersWidget.h"
 #include "Dataflow/DataflowSelectionView.h"
@@ -2049,7 +2052,6 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	// refresh the views
 	UpdateViewsFromNode(NewSelectedNode);
 
-
 	// Check if the current view mode can render the selected node. If not, try to find a view mode that can.
 	if (DataflowMode)
 	{
@@ -2635,6 +2637,12 @@ void FDataflowEditorToolkit::UpdateViewsFromNode(UDataflowEdNode* Node)
 	}
 
 	UpdateDebugDraw();
+
+	// update the snapshot panel 
+	if (SnapshotPanel.IsValid())
+	{
+		SnapshotPanel->SetSelectedNode(Node ? Node->GetDataflowNodeGuid() : FGuid());
+	}
 };
 
 TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget(UEdGraph* GraphToEdit, TSharedPtr<IStructureDetailsView> InNodeDetailsEditor)
@@ -2720,10 +2728,29 @@ TSharedPtr<IStructureDetailsView> FDataflowEditorToolkit::CreateNodeDetailsEdito
 	LocalDetailsView->GetDetailsView()->SetObject(ObjectToEdit);
 	OnFinishedChangingPropertiesDelegateHandle = LocalDetailsView->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &FDataflowEditorToolkit::OnPropertyValueChanged);
 
-	LocalDetailsView->GetDetailsView()->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateRaw(this, &FDataflowEditorToolkit::IsEditable));
+	LocalDetailsView->GetDetailsView()->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSP(this, &FDataflowEditorToolkit::IsEditable));
 
 	NodeDetailsExtensionHandler = MakeShared<UE::Dataflow::FDataflowNodeDetailExtensionHandler>();
 	LocalDetailsView->GetDetailsView()->SetExtensionHandler(NodeDetailsExtensionHandler);
+
+	if (const TObjectPtr<UDataflowBaseContent> EditorContent = GetEditorContent())
+	{
+		TWeakObjectPtr<UObject> WeakBoundAsset = EditorContent->GetDataflowOwner();
+		LocalDetailsView->GetDetailsView()->SetGenericLayoutDetailsDelegate(
+			FOnGetDetailCustomizationInstance::CreateLambda([this, WeakBoundAsset]()
+				{
+					FGuid Guid;
+					if (SelectedDataflowNodes.Num() == 1)
+					{
+						if (UDataflowEdNode* EdNode = SelectedDataflowNodes.Array()[0].Get())
+						{
+							Guid = EdNode->GetDataflowNodeGuid();
+						}
+					}
+					return MakeShared<FDataflowSnapshotCustomization>(WeakBoundAsset, Guid);
+				})
+		);
+	}
 
 	return LocalDetailsView;
 }
@@ -2834,10 +2861,73 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_NodeDetails(const FSpawnTa
 {
 	check(Args.GetTabId() == NodeDetailsTabId);
 
+	TWeakPtr<FDataflowEditorToolkit> WeakThis = SharedThis(this);
+	SnapshotPanel = SNew(SDataflowSnapshotPanel)
+		.IsGraphEditable([WeakThis]() -> bool
+		{
+			if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakThis.Pin())
+			{
+				// AND of both signals that disable the graph:
+				//   1. Toolkit-level editability (lock / external / embedded mode) — same predicate that gates the node details view's IsPropertyEditingEnabled.
+				//   2. Graph editor widget's local SetEnabled — flipped by ModeTick during tool accept-state.
+				if (!ToolkitPtr->IsEditable())
+				{
+					return false;
+				}
+				const TSharedPtr<SDataflowGraphEditor> ToolkitGraphEditor = ToolkitPtr->GetDataflowGraphEditor();
+				return !ToolkitGraphEditor.IsValid() || ToolkitGraphEditor->IsEnabled();
+			}
+			return true;
+		})
+		.IsBoundAssetDerivedFromReference([WeakThis]() -> bool
+		{
+			if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakThis.Pin())
+			{
+				return !ToolkitPtr->IsReferenceAssetNullOrSameAsBoundAsset();
+			}
+			return false;
+		})
+		.OnPreOverrideChange([WeakThis]()
+		{
+			// Toggling override storage swaps out the snapshot set the active tool is editing.
+			// Cancel any in-flight tool first so it doesn't write back into stale memory; the
+			// user can re-launch the tool against the new storage if they want to keep working.
+			if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakThis.Pin())
+			{
+				if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(
+					ToolkitPtr->EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+				{
+					DataflowMode->ShutdownActiveToolIfNeeded(EToolShutdownType::Cancel);
+				}
+			}
+		});
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		SnapshotPanel->SetBoundAsset(EditorContent->GetDataflowOwner());
+	}
+	if (SelectedDataflowNodes.Num() == 1)
+	{
+		if (UDataflowEdNode* EdNode = SelectedDataflowNodes.Array()[0].Get())
+		{
+			SnapshotPanel->SetSelectedNode(EdNode->GetDataflowNodeGuid());
+		}
+	}
+
 	return SNew(SDockTab)
 		.Label(LOCTEXT("DataflowEditor_NodeDetails_TabTitle", "Node Details"))
 		[
-			NodeDetailsEditor->GetWidget()->AsShared()
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(0.f, 0.f, 0.f, 4.f))
+			[
+				SnapshotPanel.ToSharedRef()
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			[
+				NodeDetailsEditor->GetWidget()->AsShared()
+			]
 		];
 }
 

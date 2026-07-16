@@ -51,7 +51,7 @@ class UDataflowSelectionToolNodeDataProvider
 	GENERATED_BODY()
 
 public:
-	void BindToNode(FDataflowSelectionToolNode& InNode, UE::Dataflow::FContext& Context);
+	void BindToNode(FDataflowSelectionToolNode& InNode, TSharedPtr<UE::Dataflow::FEngineContext> InContext);
 
 	//~ Begin IDataflowMeshSelectionToolDataProviderInterface 
 	virtual void Init(const UE::Geometry::FDynamicMesh3& Mesh) override;
@@ -64,6 +64,7 @@ private:
 	TWeakPtr<FDataflowSelectionToolNode> WeakNode;
 	UE::Dataflow::FDynamicMeshMapping MeshMapping;
 	FDataflowSelectionToolNodeData NodeData;
+	TSharedPtr<UE::Dataflow::FEngineContext> Context;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////

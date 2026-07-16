@@ -143,6 +143,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void OnDoubleClicked(UE::Dataflow::FContext* Context) const {};
 #endif
 
+	/** True when this node has an asset-side override active for its data (as opposed to consuming its own default properties). */
+	virtual bool HasPropertyOverride(const UE::Dataflow::FContext& Context) const { return false; }
+
 	//
 	// Connections
 	//

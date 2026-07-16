@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "InteractiveToolChange.h"
 #include "UObject/NameTypes.h"
@@ -28,6 +29,7 @@ public:
 
 	const FDateTime& GetDate() const { return Date; }
 	bool IsLocked() const { return bLocked; }
+	void SetLocked(bool bInLocked) { bLocked = bInLocked; }
 
 	/** Display name of the snapshot */
 	UPROPERTY(EditAnywhere, Category = Snapshots)
@@ -93,19 +95,37 @@ struct FDataflowToolNode : public FDataflowNode
 	UE_API FDataflowToolNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 	UE_API virtual ~FDataflowToolNode();
 
+	UE_API static const FName StaticTypeName;
+	UE_API static FName StaticType();
+
+	UE_API virtual bool IsA(FName InType) const override;
+
 public:
-	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;
-	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot() const;
+	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots(const UE::Dataflow::FContext& Context) const;
+	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot(const UE::Dataflow::FContext& Context) const;
+
+	static UE_API void ClearSnapshotOverrides(UObject* BoundAsset, const FGuid& NodeGuid);
+	static UE_API void AddSnapshotOverrides(UObject* BoundAsset, const FGuid& NodeGuid);
+	static UE_API FDataflowToolNodeSnapshotSet* GetSnapshotOverrides(UObject* BoundAsset, const FGuid& NodeGuid);
+	static UE_API bool IsSnapshotOverridesSupported(UObject* BoundAsset, const FGuid& NodeGuid);
+
+	/** Invalidate the tool node so downstream evaluation picks up snapshot mutations made via the override property bag. */
+	static UE_API void InvalidateNode(UObject* BoundAsset, const FGuid& NodeGuid);
+
+	/** Editor-side accessor for the node-owned (non-override) snapshot set. Returns nullptr if the node cannot be resolved. */
+	static UE_API FDataflowToolNodeSnapshotSet* GetNodeOwnedSnapshots(UObject* BoundAsset, const FGuid& NodeGuid);
+
+	UE_API virtual bool HasPropertyOverride(const UE::Dataflow::FContext& Context) const override;
 
 protected:
-	UE_API FDataflowToolNodeSnapshot& AddSnapshot();
-	UE_API bool RemoveSnapshot(int32 Index);
+	UE_API FDataflowToolNodeSnapshot& AddSnapshot(UE::Dataflow::FContext& Context);
+	UE_API bool RemoveSnapshot(UE::Dataflow::FContext& Context, int32 Index);
 	UE_API int32 FindOldestUnlockedSnapShot();
 
 	class FSnapshotToolChange : public FToolCommandChange
 	{
 	public:
-		UE_API FSnapshotToolChange(FDataflowToolNode& Node);
+		UE_API FSnapshotToolChange(FDataflowToolNode& Node, TSharedPtr<UE::Dataflow::FContext> Context);
 
 	protected:
 		UE_API virtual FString ToString() const override;
@@ -116,11 +136,17 @@ protected:
 
 	private:
 		TWeakPtr<FDataflowToolNode> WeakNode;
+		TWeakPtr<UE::Dataflow::FContext> WeakContext;
 		FDataflowToolNodeSnapshotSet SavedSnapshots;
+		/** Pins the storage identity at record time so undo/redo can re-resolve to the same set
+		 *  even if the user toggles the override in between; without this the swap can bleed
+		 *  data between override and node-owned storage. */
+		bool bWasOverride = false;
 	};
 
 private:
-	UE_API void SwapSnapshots(FDataflowToolNodeSnapshotSet& InOutSnapshots);
+	const FDataflowToolNodeSnapshotSet& GetSnapshotSet(const UE::Dataflow::FContext& Context) const;
+	FDataflowToolNodeSnapshotSet& GetMutableSnapshotSet(const UE::Dataflow::FContext& Context);
 
 	void RegisterNotifyChanged();
 	void UnregisterNotifyChanged();

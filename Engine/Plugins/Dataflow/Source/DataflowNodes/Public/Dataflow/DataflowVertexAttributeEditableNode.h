@@ -22,7 +22,7 @@ struct FDataflowVertexAttributeEditableNode : public FDataflowToolNode
 
 public:
 	class FEditNodeToolChange;
-	UE_API TUniquePtr<class FToolCommandChange> MakeEditNodeToolChange();
+	UE_API TUniquePtr<class FToolCommandChange> MakeEditNodeToolChange(TSharedPtr<UE::Dataflow::FContext> Context);
 
 	/** Get the list of view mode supported by this node when being edited */
 	virtual void GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const { ensure(false); }

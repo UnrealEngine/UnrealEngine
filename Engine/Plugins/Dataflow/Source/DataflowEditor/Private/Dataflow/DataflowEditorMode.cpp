@@ -28,6 +28,7 @@
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
 #include "Dataflow/DataflowGraphSchemaAction.h"
+#include "Dataflow/DataflowToolNode.h"
 #include "Dataflow/DataflowToolTarget.h"
 #include "Dataflow/DataflowToolRegistry.h"
 #include "EditorInteractiveGizmoManager.h"
@@ -302,7 +303,9 @@ bool UDataflowEditorMode::CanUseTools() const
 
 TSharedPtr<const FUICommandInfo> UDataflowEditorMode::GetSelectedNodeToolCommand() const
 {
-	if (CanUseTools())
+	// On a derived asset, the graph is read-only so CanUseTools() is false.
+	// The override workflow still needs to be able to launch the tool to populate the asset-side snapshot storage.
+	if (CanUseTools() || HasSnapshotOverrideForSelectedToolNode())
 	{
 		const FName NodeTypeName = GetSelectedNodeTypeName();
 		if (!NodeTypeName.IsNone())
@@ -317,7 +320,7 @@ TSharedPtr<const FUICommandInfo> UDataflowEditorMode::GetSelectedNodeToolCommand
 
 bool UDataflowEditorMode::CanSelectedNodeLaunchTool() const
 {
-	if (CanUseTools())
+	if (CanUseTools() || HasSnapshotOverrideForSelectedToolNode())
 	{
 		const bool bIsToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
 		if (!bIsToolActive && !bPendingNodeSelectionChanged)
@@ -326,6 +329,31 @@ bool UDataflowEditorMode::CanSelectedNodeLaunchTool() const
 		}
 	}
 	return false;
+}
+
+bool UDataflowEditorMode::HasSnapshotOverrideForSelectedToolNode() const
+{
+	const TObjectPtr<UDataflowEdNode> EdNode = GetSelectedNode();
+	if (!EdNode)
+	{
+		return false;
+	}
+	const TSharedPtr<const FDataflowNode> DataflowNode = EdNode->GetDataflowNode();
+	if (!DataflowNode)
+	{
+		return false;
+	}
+	const TObjectPtr<UDataflowBaseContent> EditorContent = GetDataflowEditorContent();
+	if (!EditorContent)
+	{
+		return false;
+	}
+	UObject* BoundAsset = EditorContent->GetDataflowOwner().Get();
+	if (!BoundAsset)
+	{
+		return false;
+	}
+	return FDataflowToolNode::GetSnapshotOverrides(BoundAsset, DataflowNode->GetGuid()) != nullptr;
 }
 
 bool UDataflowEditorMode::IsSelectedNodeUpToDate(UE::Dataflow::FContext& Context) const

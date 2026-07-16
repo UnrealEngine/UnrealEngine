@@ -60,7 +60,7 @@ void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FCon
 
 				TArray<float> StoredWeights;
 				StoredWeights.SetNumZeroed(ScalarWeights.Num());
-				GetWeightsFromActiveSnapshot(InCollection, InGroup, StoredWeights);
+				GetWeightsFromActiveSnapshot(Context, InCollection, InGroup, StoredWeights);
 
 				if (StoredWeights.Num() > 0 && StoredWeights.Num() != ScalarWeights.Num())
 				{
@@ -151,7 +151,7 @@ void FDataflowCollectionAddScalarVertexPropertyNode::GetVertexAttributeValues(UE
 
 	TArray<float> StoredWeights;
 	StoredWeights.SetNumZeroed(NumVertices);
-	GetWeightsFromActiveSnapshot(InCollection, InGroupName, StoredWeights);
+	GetWeightsFromActiveSnapshot(Context, InCollection, InGroupName, StoredWeights);
 
 	if (const TManagedArray<float>* WeightsAttribute = InCollection.FindAttributeTyped<float>(InAttribName, InGroupName))
 	{
@@ -179,7 +179,7 @@ void FDataflowCollectionAddScalarVertexPropertyNode::SetVertexAttributeValues(UE
 	TArray<float> WeightsToStore;
 	WeightsToStore.SetNumZeroed(NumVertices);
 	// Seed with the weights already stored on the active snapshot so vertices outside the current paint set (such as other components painted into the same collection) are preserved instead of being zeroed.
-	GetWeightsFromActiveSnapshot(InCollection, InGroupName, WeightsToStore);
+	GetWeightsFromActiveSnapshot(Context, InCollection, InGroupName, WeightsToStore);
 
 	const TManagedArray<float>* AttributeArray = InCollection.FindAttributeTyped<float>(InAttribName, InGroupName);
 	if (AttributeArray && AttributeArray->Num() == NumVertices)
@@ -193,7 +193,7 @@ void FDataflowCollectionAddScalarVertexPropertyNode::SetVertexAttributeValues(UE
 		ComputeWeightsToStore(ZeroSetupWeights, InValues, InWeightIndices, WeightsToStore);
 	}
 
-	FDataflowToolNodeSnapshot& NewSnapShot = AddSnapshot();
+	FDataflowToolNodeSnapshot& NewSnapShot = AddSnapshot(Context);
 	NewSnapShot.Description = FString::Printf(TEXT("%s - %d vertices"), *InKey.Group, NumVertices);
 	StoreWeightsInSnapshot(InCollection, WeightsToStore, InGroupName, NewSnapShot);
 
@@ -329,9 +329,9 @@ namespace DataflowCollectionAddScalarVertexPropertyNode::Private
 	};
 }
 
-void FDataflowCollectionAddScalarVertexPropertyNode::GetWeightsFromActiveSnapshot(const FManagedArrayCollection& InCollection, FName TargetGroupName, TArrayView<float> OutValues) const
+void FDataflowCollectionAddScalarVertexPropertyNode::GetWeightsFromActiveSnapshot(UE::Dataflow::FContext& Context, const FManagedArrayCollection& InCollection, FName TargetGroupName, TArrayView<float> OutValues) const
 {
-	if (const FDataflowToolNodeSnapshot* ActiveSnapshot = GetActiveSnapshot())
+	if (const FDataflowToolNodeSnapshot* ActiveSnapshot = GetActiveSnapshot(Context))
 	{
 		GetWeightsFromSnapshot(InCollection, *ActiveSnapshot, TargetGroupName, OutValues);
 	}

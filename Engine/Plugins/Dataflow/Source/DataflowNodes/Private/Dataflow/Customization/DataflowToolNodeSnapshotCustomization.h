@@ -4,17 +4,35 @@
 
 #if WITH_EDITOR
 
+#include "Delegates/IDelegateInstance.h"
 #include "IPropertyTypeCustomization.h"
-#include "PropertyHandle.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Widgets/Views/SListView.h"
+
+class IDetailLayoutBuilder;
+class IPropertyHandle;
+struct FDataflowToolNodeSnapshot;
+struct FDataflowToolNodeSnapshotSet;
 
 class FDataflowToolNodeSnapshotCustomization : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
-	// Reusable — call this anywhere you have a handle to a snapshot element
-	static TSharedRef<SWidget> BuildWidget(TSharedRef<IPropertyHandle> SnapshotHandle);
+	/**
+	 * Reusable single-row widget for one FDataflowToolNodeSnapshot.
+	 *
+	 * @param Snapshot      Snapshot to render. Must remain valid for the lifetime of the returned widget.
+	 * @param IsEditable    Reports whether the widget can be edited. Drives Slate IsEnabled on the row.
+	 * @param OnPreChange   Called before any user-initiated edit (typically Modify() on the owning object).
+	 * @param OnPostChange  Called after any user-initiated edit (typically MarkPackageDirty() / Invalidate()).
+	 */
+	static TSharedRef<SWidget> BuildWidget(
+		FDataflowToolNodeSnapshot* Snapshot,
+		TFunction<bool()>          IsEditable,
+		TFunction<void()>          OnPreChange,
+		TFunction<void()>          OnPostChange);
 
 	virtual void CustomizeHeader(
 		TSharedRef<IPropertyHandle> PropertyHandle,
@@ -27,6 +45,88 @@ public:
 		IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
 	}
+};
+
+/**
+ * Shared list-view widget builder for FDataflowToolNodeSnapshotSet.
+ *
+ * The builder is data-source agnostic: it takes lambdas for set access, editability, and
+ * change notification, so it can render a node-owned set (driven by an outer details view's
+ * read-only state) or an asset-side override set (which stays editable independently of the
+ * outer view).
+ *
+ * Subscribes to FDataflowToolNodeSnapshotSet::OnSnapshotSetChanged so external mutations
+ * are reflected without an explicit RequestForceRefresh.
+ */
+class FDataflowSnapshotSetListViewBuilder
+{
+public:
+	using FGetSnapshotSet = TFunction<FDataflowToolNodeSnapshotSet*()>;
+	using FIsEditable     = TFunction<bool()>;
+	using FNotifyChange   = TFunction<void()>;
+	using FIsOwnerAlive   = TFunction<bool()>;
+
+	~FDataflowSnapshotSetListViewBuilder();
+
+	/**
+	 * InIsOwnerAlive gates the change-notification callback. Wraps the caller's own
+	 * TWeakPtr<Owner>::IsValid so the builder stays owner-type agnostic.
+	 *
+	 * The builder must be destroyed no later than its owner: the callback checks owner
+	 * liveness, not builder liveness, and would UAF if the builder were reset while the
+	 * owner outlived it.
+	 */
+	void Initialize(
+		FIsOwnerAlive    InIsOwnerAlive,
+		FGetSnapshotSet  InGetSnapshotSet,
+		FIsEditable      InIsEditable,
+		FNotifyChange    InOnPreChange,
+		FNotifyChange    InOnPostChange);
+
+	/** Detach the change-notification subscription. Call this BEFORE mutating storage that may
+	 *  destroy the currently-subscribed FDataflowToolNodeSnapshotSet (e.g. removing the property
+	 *  bag entry that holds it). After the mutation, Initialize()/SubscribeIfNeeded() will
+	 *  re-attach to whatever the data source now returns. */
+	void Unsubscribe();
+
+	TSharedRef<SWidget> BuildListViewWidget();
+	FText GetHeaderText() const;
+
+private:
+	/** Non-owning wrapper around a snapshot stored in the rendered set. SListView requires a TSharedPtr item type. */
+	struct FSnapshotEntry
+	{
+		FDataflowToolNodeSnapshot* Snapshot = nullptr;
+		explicit FSnapshotEntry(FDataflowToolNodeSnapshot* InSnapshot) : Snapshot(InSnapshot) {}
+	};
+	using FSnapshotItem = TSharedPtr<FSnapshotEntry>;
+
+	FGetSnapshotSet GetSnapshotSetFn;
+	FIsEditable     IsEditableFn;
+	FNotifyChange   OnPreChangeFn;
+	FNotifyChange   OnPostChangeFn;
+	FIsOwnerAlive   IsOwnerAliveFn;
+
+	TArray<FSnapshotItem>                ListItems;
+	TSharedPtr<SListView<FSnapshotItem>> ListView;
+	FSnapshotItem                        SelectedItem;
+
+	/** Compare-only. Never dereferenced — the set may have been destroyed (bag entry removed,
+	 *  TMap rehashed). Used to detect whether the resolver still points at the same set. */
+	FDataflowToolNodeSnapshotSet* SubscribedSet = nullptr;
+	FDelegateHandle               SubscriptionHandle;
+
+	void  SubscribeIfNeeded();
+	void  OnExternalSetChanged(FDataflowToolNodeSnapshotSet& Set);
+
+	bool  IsEditable() const;
+	TSharedPtr<SWidget> OnContextMenuOpening();
+	void  RefreshView();
+	void  RefreshListItems();
+	int32 GetSnapshotIndex(FSnapshotItem Item) const;
+	bool  IsActiveSnapshot(FSnapshotItem Item) const;
+	TSharedRef<ITableRow> OnGenerateRow(FSnapshotItem Item, const TSharedRef<STableViewBase>& OwnerTable);
+	void  OnSelectionChanged(FSnapshotItem Item, ESelectInfo::Type SelectInfo);
 };
 
 class FDataflowToolNodeSnapshotSetCustomization : public IPropertyTypeCustomization
@@ -45,30 +145,7 @@ public:
 		IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
 private:
-	using FSnapshotItemPtr = TSharedPtr<IPropertyHandle>;
-
-	TSharedPtr<IPropertyHandle>				SnapshotSetHandle;
-	TSharedPtr<IPropertyHandle>				ArrayHandle;
-	TSharedPtr<IPropertyHandle>				ActiveIndexHandle;
-	TArray<FSnapshotItemPtr>				ListItems;
-	TSharedPtr<SListView<FSnapshotItemPtr>> ListView;
-	FSnapshotItemPtr						SelectedItem;
-
-	TSharedPtr<SWidget> OnContextMenuOpening();
-	void  RefreshView();
-	void RefreshListItems();
-	int32 GetSnapshotIndex(const FSnapshotItemPtr& Item) const;
-	bool IsActiveSnapshot(const FSnapshotItemPtr& Item) const;
-
-	TSharedRef<ITableRow> OnGenerateRow(
-		FSnapshotItemPtr Item,
-		const TSharedRef<STableViewBase>& OwnerTable);
-
-	void OnSelectionChanged(
-		FSnapshotItemPtr Item,
-		ESelectInfo::Type SelectInfo);
-
-	FText GetHeaderText() const;
+	FDataflowSnapshotSetListViewBuilder Builder;
 };
 
 #endif // WITH_EDITOR

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.#include "DataflowToolNodeSnapshotCustomization.h"
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/Customization/DataflowToolNodeSnapshotCustomization.h"
 
@@ -6,27 +6,24 @@
 
 #if WITH_EDITOR
 
+#include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "IPropertyUtilities.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBox.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "DataflowToolNodeSnapshotCustomization"
 
-namespace FDataflowToolNodeSnapshotProperties::Private
-{
-	static const FName NamePropertyName = "Name";
-	static const FName DescPropertyName = "Description";
-	static const FName DatePropertyName = "Date";	
-	static const FName LockedPropertyName = "bLocked";
-}
-
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// FDataflowToolNodeSnapshotCustomization
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TSharedRef<IPropertyTypeCustomization> FDataflowToolNodeSnapshotCustomization::MakeInstance()
@@ -34,31 +31,55 @@ TSharedRef<IPropertyTypeCustomization> FDataflowToolNodeSnapshotCustomization::M
 	return MakeShareable(new FDataflowToolNodeSnapshotCustomization());
 }
 
-// CustomizeHeader just delegates to BuildWidget
 void FDataflowToolNodeSnapshotCustomization::CustomizeHeader(
 	TSharedRef<IPropertyHandle> PropertyHandle,
 	FDetailWidgetRow& HeaderRow,
 	IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
-	HeaderRow
-		.WholeRowContent()
-		[
-			BuildWidget(PropertyHandle)
-		];
+	void* RawData = nullptr;
+	PropertyHandle->GetValueData(RawData);
+	FDataflowToolNodeSnapshot* Snapshot = static_cast<FDataflowToolNodeSnapshot*>(RawData);
+
+	const TWeakPtr<IPropertyUtilities> WeakUtils = CustomizationUtils.GetPropertyUtilities();
+
+	auto IsEditable = [PropertyHandle, WeakUtils]() -> bool
+	{
+		if (PropertyHandle->IsEditConst())
+		{
+			return false;
+		}
+		if (TSharedPtr<IPropertyUtilities> Utils = WeakUtils.Pin())
+		{
+			return Utils->IsPropertyEditingEnabled();
+		}
+		return true;
+	};
+
+	auto OnPreChange  = [PropertyHandle]() { PropertyHandle->NotifyPreChange(); };
+	auto OnPostChange = [PropertyHandle]() { PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet); };
+
+	HeaderRow.WholeRowContent()
+	[
+		BuildWidget(Snapshot, MoveTemp(IsEditable), MoveTemp(OnPreChange), MoveTemp(OnPostChange))
+	];
 }
 
 TSharedRef<SWidget> FDataflowToolNodeSnapshotCustomization::BuildWidget(
-	TSharedRef<IPropertyHandle> SnapshotHandle)
+	FDataflowToolNodeSnapshot* Snapshot,
+	TFunction<bool()>          IsEditable,
+	TFunction<void()>          OnPreChange,
+	TFunction<void()>          OnPostChange)
 {
+	if (!Snapshot)
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SHorizontalBox)
-		.ToolTipText_Lambda([SnapshotHandle]()
+		.IsEnabled_Lambda(MoveTemp(IsEditable))
+		.ToolTipText_Lambda([Snapshot]()
 			{
-				FString Desc;
-				if (TSharedPtr<IPropertyHandle> DescHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::DescPropertyName))
-				{
-					DescHandle->GetValue(Desc);
-				}
-				return FText::FromString(Desc);
+				return FText::FromString(Snapshot->Description);
 			})
 
 		// Lock toggle
@@ -70,256 +91,242 @@ TSharedRef<SWidget> FDataflowToolNodeSnapshotCustomization::BuildWidget(
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "NoBorder")
 			.ContentPadding(2.f)
-			.ToolTipText_Lambda([SnapshotHandle]()
+			.ToolTipText_Lambda([Snapshot]()
 				{
-					bool bLocked = false;
-					if (TSharedPtr<IPropertyHandle> LockedHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::LockedPropertyName))
-					{
-						LockedHandle->GetValue(bLocked);
-					}
-					return bLocked
+					return Snapshot->IsLocked()
 						? LOCTEXT("UnlockAction", "Unlock — may be discarded during cleanup")
 						: LOCTEXT("LockAction", "Lock — preserved during cleanup");
 				})
-			.OnClicked_Lambda([SnapshotHandle]() -> FReply
+			.OnClicked_Lambda([Snapshot, OnPreChange, OnPostChange]() -> FReply
 				{
-					if (TSharedPtr<IPropertyHandle> LockedHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::LockedPropertyName))
-					{
-						bool bLocked = false;
-						LockedHandle->GetValue(bLocked);
-						LockedHandle->SetValue(!bLocked);
-					}
+					OnPreChange();
+					Snapshot->SetLocked(!Snapshot->IsLocked());
+					OnPostChange();
 					return FReply::Handled();
 				})
 			[
 				SNew(SImage)
 				.DesiredSizeOverride(FVector2D(16.f, 16.f))
-				.Image_Lambda([SnapshotHandle]() -> const FSlateBrush*
+				.Image_Lambda([Snapshot]() -> const FSlateBrush*
 					{
-						bool bLocked = false;
-						if (TSharedPtr<IPropertyHandle> LockedHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::LockedPropertyName))
-						{
-							LockedHandle->GetValue(bLocked);
-						}
-						return bLocked
+						return Snapshot->IsLocked()
 							? FAppStyle::GetBrush("PropertyWindow.Locked")
 							: FAppStyle::GetBrush("PropertyWindow.Unlocked");
 					})
 			]
 		]
 
-	// Editable name 
-	+ SHorizontalBox::Slot()
-	.FillWidth(0.50f)
-	.VAlign(VAlign_Center)
-	.Padding(0.f, 0.f, 8.f, 0.f)
-	[
-		SNew(SEditableTextBox)
-		.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-		.Text_Lambda([SnapshotHandle]() -> FText
-			{
-				FString Name;
-				if (TSharedPtr<IPropertyHandle> NameHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::NamePropertyName))
+		// Editable name
+		+ SHorizontalBox::Slot()
+		.FillWidth(0.50f)
+		.VAlign(VAlign_Center)
+		.Padding(0.f, 0.f, 8.f, 0.f)
+		[
+			SNew(SEditableTextBox)
+			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+			.Text_Lambda([Snapshot]() { return FText::FromString(Snapshot->Name); })
+			.OnTextCommitted_Lambda([Snapshot, OnPreChange, OnPostChange](const FText& NewText, ETextCommit::Type)
 				{
-					NameHandle->GetValue(Name);
-				}
-				return FText::FromString(Name);
-			})
-		.OnTextCommitted_Lambda([SnapshotHandle](const FText& NewText, ETextCommit::Type)
-			{
-				if (TSharedPtr<IPropertyHandle> NameHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::NamePropertyName))
-				{
-					NameHandle->SetValue(NewText.ToString());
-				}
-			})
-	]
+					const FString NewName = NewText.ToString();
+					if (Snapshot->Name != NewName)
+					{
+						OnPreChange();
+						Snapshot->Name = NewName;
+						OnPostChange();
+					}
+				})
+		]
 
-	// ead-only description
-	+ SHorizontalBox::Slot()
+		// Read-only description
+		+ SHorizontalBox::Slot()
 		.FillWidth(0.50f)
 		.VAlign(VAlign_Center)
 		.Padding(0.f, 0.f, 8.f, 0.f)
 		[
 			SNew(STextBlock)
-				.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-				.Text_Lambda([SnapshotHandle]() -> FText
-					{
-						FString Desc;
-						if (TSharedPtr<IPropertyHandle> DescHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::DescPropertyName))
-						{
-							DescHandle->GetValue(Desc);
-						}
-						return FText::FromString(Desc);
-					})
+			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+			.Text_Lambda([Snapshot]() { return FText::FromString(Snapshot->Description); })
 		]
 
-	// Date (read-only)
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.VAlign(VAlign_Center)
-	.Padding(0.f, 0.f, 4.f, 0.f)
-	[
-		SNew(STextBlock)
-		.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		.Text_Lambda([SnapshotHandle]() -> FText
-			{
-				if (TSharedPtr<IPropertyHandle> DateHandle = SnapshotHandle->GetChildHandle(FDataflowToolNodeSnapshotProperties::Private::DatePropertyName))
+		// Date (read-only)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.f, 0.f, 4.f, 0.f)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text_Lambda([Snapshot]() -> FText
 				{
-					TArray<void*> RawData;
-					DateHandle->AccessRawData(RawData);
-					if (!RawData.IsEmpty() && RawData[0])
-					{
-						return FText::FromString(static_cast<FDateTime*>(RawData[0])->ToFormattedString(TEXT("%a, %b %e, %Y at %H:%M")));
-					}
-				}
-				return FText::GetEmpty();
-			})
-	];
+					return FText::FromString(Snapshot->GetDate().ToFormattedString(TEXT("%a, %b %e, %Y at %H:%M")));
+				})
+		];
 }
 
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// FDataflowSnapshotSetListViewBuilder
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-
-TSharedRef<IPropertyTypeCustomization> FDataflowToolNodeSnapshotSetCustomization::MakeInstance()
+FDataflowSnapshotSetListViewBuilder::~FDataflowSnapshotSetListViewBuilder()
 {
-	return MakeShareable(new FDataflowToolNodeSnapshotSetCustomization());
+	Unsubscribe();
 }
 
-void FDataflowToolNodeSnapshotSetCustomization::CustomizeHeader(
-	TSharedRef<IPropertyHandle> PropertyHandle,
-	FDetailWidgetRow& HeaderRow,
-	IPropertyTypeCustomizationUtils& CustomizationUtils)
+void FDataflowSnapshotSetListViewBuilder::Initialize(
+	FIsOwnerAlive   InIsOwnerAlive,
+	FGetSnapshotSet InGetSnapshotSet,
+	FIsEditable     InIsEditable,
+	FNotifyChange   InOnPreChange,
+	FNotifyChange   InOnPostChange)
 {
-	// PropertyHandle is the owning struct — find the snapshots array inside it
-	SnapshotSetHandle = PropertyHandle;
-	ArrayHandle = PropertyHandle->GetChildHandle(FName("Snapshots"));
-	ActiveIndexHandle = PropertyHandle->GetChildHandle(FName("ActiveSnapshot"));
+	Unsubscribe();
 
-	if (ArrayHandle.IsValid())
-	{
-		// Rebuild list whenever the array changes
-		ArrayHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this]()
-			{
-				RefreshView();
-			}));
+	IsOwnerAliveFn   = MoveTemp(InIsOwnerAlive);
+	GetSnapshotSetFn = MoveTemp(InGetSnapshotSet);
+	IsEditableFn     = MoveTemp(InIsEditable);
+	OnPreChangeFn    = MoveTemp(InOnPreChange);
+	OnPostChangeFn   = MoveTemp(InOnPostChange);
 
-		ArrayHandle->AsArray()->SetOnNumElementsChanged(
-			FSimpleDelegate::CreateLambda([this]()
-				{
-					RefreshView();
-				}));
-	}
-
+	SubscribeIfNeeded();
 	RefreshListItems();
-
-	HeaderRow
-		.NameContent()
-		[
-			SNew(STextBlock)
-				.Text(PropertyHandle->GetPropertyDisplayName())
-				.Font(IDetailLayoutBuilder::GetDetailFontBold())
-		]
-		.ValueContent()
-		[
-			SNew(STextBlock)
-				.Text(this, &FDataflowToolNodeSnapshotSetCustomization::GetHeaderText)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		];
 }
 
-void FDataflowToolNodeSnapshotSetCustomization::CustomizeChildren(
-	TSharedRef<IPropertyHandle> PropertyHandle,
-	IDetailChildrenBuilder& ChildBuilder,
-	IPropertyTypeCustomizationUtils& CustomizationUtils)
+void FDataflowSnapshotSetListViewBuilder::SubscribeIfNeeded()
 {
-	if (ArrayHandle.IsValid())
+	FDataflowToolNodeSnapshotSet* CurrentSet = GetSnapshotSetFn ? GetSnapshotSetFn() : nullptr;
+	if (CurrentSet == SubscribedSet)
 	{
-		ChildBuilder.AddCustomRow(FText::GetEmpty())
-		.WholeRowContent()
-		[
-			SNew(SBox)
-			.MaxDesiredHeight(300.f)
-			[
-				SAssignNew(ListView, SListView<FSnapshotItemPtr>)
-				.ListItemsSource(&ListItems)
-				.SelectionMode(ESelectionMode::Single)
-				.OnGenerateRow(this, &FDataflowToolNodeSnapshotSetCustomization::OnGenerateRow)
-				.OnSelectionChanged(this, &FDataflowToolNodeSnapshotSetCustomization::OnSelectionChanged)
-				.OnContextMenuOpening(this, &FDataflowToolNodeSnapshotSetCustomization::OnContextMenuOpening)
-				.HeaderRow
-				(
-					SNew(SHeaderRow)
-					+ SHeaderRow::Column("Snapshot")
-					.DefaultLabel(LOCTEXT("SnapshotHeader", "Snapshot"))
-					.FillWidth(1.f)
-				)
-			]
-		];
+		return;
+	}
+	Unsubscribe();
+	if (CurrentSet)
+	{
+		SubscribedSet = CurrentSet;
+
+		// AddLambda + owner-alive gate rather than AddRaw: if the owner (and therefore this
+		// builder) has been destroyed by the time a broadcast fires, the callback is skipped
+		// instead of dereferencing freed memory.
+		FIsOwnerAlive IsAlive = IsOwnerAliveFn;
+		SubscriptionHandle = CurrentSet->OnSnapshotSetChanged.AddLambda(
+			[this, IsAlive](FDataflowToolNodeSnapshotSet& Set)
+			{
+				if (!IsAlive || IsAlive())
+				{
+					OnExternalSetChanged(Set);
+				}
+			});
 	}
 }
 
-int32 FDataflowToolNodeSnapshotSetCustomization::GetSnapshotIndex(const FSnapshotItemPtr& Item) const
+void FDataflowSnapshotSetListViewBuilder::Unsubscribe()
+{
+	if (SubscriptionHandle.IsValid())
+	{
+		// Re-resolve rather than dereferencing SubscribedSet: the previously-subscribed set
+		// may have been destroyed (bag entry removed, TMap rehash). If the resolver returns
+		// a different set (or null), the old delegate died with its owner — nothing to remove.
+		if (FDataflowToolNodeSnapshotSet* Current = GetSnapshotSetFn ? GetSnapshotSetFn() : nullptr)
+		{
+			Current->OnSnapshotSetChanged.Remove(SubscriptionHandle);
+		}
+	}
+	SubscribedSet = nullptr;
+	SubscriptionHandle.Reset();
+}
+
+void FDataflowSnapshotSetListViewBuilder::OnExternalSetChanged(FDataflowToolNodeSnapshotSet& /*Set*/)
+{
+	RefreshView();
+}
+
+bool FDataflowSnapshotSetListViewBuilder::IsEditable() const
+{
+	return IsEditableFn ? IsEditableFn() : true;
+}
+
+TSharedRef<SWidget> FDataflowSnapshotSetListViewBuilder::BuildListViewWidget()
+{
+	return SNew(SBox)
+		.MaxDesiredHeight(300.f)
+		.IsEnabled_Raw(this, &FDataflowSnapshotSetListViewBuilder::IsEditable)
+		[
+			SAssignNew(ListView, SListView<FSnapshotItem>)
+			.ListItemsSource(&ListItems)
+			.SelectionMode(ESelectionMode::Single)
+			.OnGenerateRow_Raw(this, &FDataflowSnapshotSetListViewBuilder::OnGenerateRow)
+			.OnSelectionChanged_Raw(this, &FDataflowSnapshotSetListViewBuilder::OnSelectionChanged)
+			.OnContextMenuOpening_Raw(this, &FDataflowSnapshotSetListViewBuilder::OnContextMenuOpening)
+			.HeaderRow(
+				SNew(SHeaderRow)
+				+ SHeaderRow::Column("Snapshot")
+				.DefaultLabel(LOCTEXT("SnapshotHeader", "Snapshot"))
+				.FillWidth(1.f))
+		];
+}
+
+FText FDataflowSnapshotSetListViewBuilder::GetHeaderText() const
+{
+	return FText::Format(
+		LOCTEXT("SnapshotCount", "{0} snapshot(s)"),
+		FText::AsNumber(ListItems.Num()));
+}
+
+int32 FDataflowSnapshotSetListViewBuilder::GetSnapshotIndex(FSnapshotItem Item) const
 {
 	const int32 SelectedItemIndex = ListItems.Find(Item);
-	if (SelectedItemIndex != INDEX_NONE)
-	{
-		return (ListItems.Num() - 1 - SelectedItemIndex); // list view is in inverse order
-	}
-	return INDEX_NONE;
+	return SelectedItemIndex != INDEX_NONE ? (ListItems.Num() - 1 - SelectedItemIndex) : INDEX_NONE;
 }
 
-bool FDataflowToolNodeSnapshotSetCustomization::IsActiveSnapshot(const FSnapshotItemPtr& Item) const
+bool FDataflowSnapshotSetListViewBuilder::IsActiveSnapshot(FSnapshotItem Item) const
 {
-	const int32 SnapshotIndex = GetSnapshotIndex(Item);
-
-	int32 ActiveSnapshotIndex = INDEX_NONE;
-	if (ActiveIndexHandle)
+	if (!Item.IsValid() || !GetSnapshotSetFn)
 	{
-		ActiveIndexHandle->GetValue(ActiveSnapshotIndex);
+		return false;
 	}
-	return (ActiveSnapshotIndex == SnapshotIndex);
+	FDataflowToolNodeSnapshotSet* Set = GetSnapshotSetFn();
+	return Set && (Set->GetActiveSnapshot() == Item->Snapshot);
 }
 
-TSharedPtr<SWidget> FDataflowToolNodeSnapshotSetCustomization::OnContextMenuOpening()
+TSharedPtr<SWidget> FDataflowSnapshotSetListViewBuilder::OnContextMenuOpening()
 {
-	TArray<FSnapshotItemPtr> SelectedItems = ListView->GetSelectedItems();
+	if (!IsEditable())
+	{
+		return nullptr;
+	}
+
+	TArray<FSnapshotItem> SelectedItems = ListView->GetSelectedItems();
 	if (SelectedItems.Num() == 0)
 	{
 		return nullptr;
 	}
 
-	FSnapshotItemPtr Item = SelectedItems[0];
+	FSnapshotItem Item = SelectedItems[0];
 	const bool bIsActiveSnapshot = IsActiveSnapshot(Item);
 
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ActivateSnapshot", "Activate snapshot"),
-		LOCTEXT("ActivateSnapshotTooltip", "Make this snaphot the active one"),
+		LOCTEXT("ActivateSnapshotTooltip", "Make this snapshot the active one"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this, Item]()
 				{
 					const int32 SnapshotIndex = GetSnapshotIndex(Item);
-					if (SnapshotIndex != INDEX_NONE)
+					if (SnapshotIndex == INDEX_NONE)
 					{
-						void* StructData = nullptr;
-						if (SnapshotSetHandle->GetValueData(StructData))
-						{
-							if (FDataflowToolNodeSnapshotSet* SnapshotSet = reinterpret_cast<FDataflowToolNodeSnapshotSet*>(StructData))
-							{
-								SnapshotSet->SetActiveSnapshot(SnapshotIndex, /*bNotify*/true);
-								RefreshView();
-							}
-						}
+						return;
+					}
+					if (FDataflowToolNodeSnapshotSet* Set = GetSnapshotSetFn())
+					{
+						OnPreChangeFn();
+						Set->SetActiveSnapshot(SnapshotIndex, /*bNotify*/true);
+						OnPostChangeFn();
+						RefreshView();
 					}
 				}),
-			FCanExecuteAction::CreateLambda([bIsActiveSnapshot]()
-				{
-					return !bIsActiveSnapshot;
-				}))
+			FCanExecuteAction::CreateLambda([bIsActiveSnapshot]() { return !bIsActiveSnapshot; }))
 	);
 
 	MenuBuilder.AddMenuSeparator();
@@ -332,17 +339,16 @@ TSharedPtr<SWidget> FDataflowToolNodeSnapshotSetCustomization::OnContextMenuOpen
 			FExecuteAction::CreateLambda([this, Item]()
 				{
 					const int32 SnapshotIndex = GetSnapshotIndex(Item);
-					if (SnapshotIndex != INDEX_NONE)
+					if (SnapshotIndex == INDEX_NONE)
 					{
-						void* StructData = nullptr;
-						if (SnapshotSetHandle->GetValueData(StructData))
-						{
-							if (FDataflowToolNodeSnapshotSet* SnapshotSet = reinterpret_cast<FDataflowToolNodeSnapshotSet*>(StructData))
-							{
-								SnapshotSet->RemoveSnapshot(SnapshotIndex, /*bNotify*/true);
-								RefreshView();
-							}
-						}
+						return;
+					}
+					if (FDataflowToolNodeSnapshotSet* Set = GetSnapshotSetFn())
+					{
+						OnPreChangeFn();
+						Set->RemoveSnapshot(SnapshotIndex, /*bNotify*/true);
+						OnPostChangeFn();
+						RefreshView();
 					}
 				}))
 	);
@@ -350,8 +356,9 @@ TSharedPtr<SWidget> FDataflowToolNodeSnapshotSetCustomization::OnContextMenuOpen
 	return MenuBuilder.MakeWidget();
 }
 
-void FDataflowToolNodeSnapshotSetCustomization::RefreshView()
+void FDataflowSnapshotSetListViewBuilder::RefreshView()
 {
+	SubscribeIfNeeded();
 	RefreshListItems();
 	if (ListView.IsValid())
 	{
@@ -359,30 +366,29 @@ void FDataflowToolNodeSnapshotSetCustomization::RefreshView()
 	}
 }
 
-void FDataflowToolNodeSnapshotSetCustomization::RefreshListItems()
+void FDataflowSnapshotSetListViewBuilder::RefreshListItems()
 {
 	ListItems.Reset();
-	if (ArrayHandle.IsValid())
-	{
-		uint32 NumElements = 0;
-		ArrayHandle->AsArray()->GetNumElements(NumElements);
 
-		// Add in reverse order as we want the more recent on top
-		if (NumElements > 0)
-		{
-			for (int32 Index = (NumElements - 1); Index >= 0; --Index)
-			{
-				ListItems.Add(ArrayHandle->AsArray()->GetElement(Index));
-			}
-		}
+	FDataflowToolNodeSnapshotSet* Set = GetSnapshotSetFn ? GetSnapshotSetFn() : nullptr;
+	if (!Set)
+	{
+		return;
+	}
+
+	TConstArrayView<FDataflowToolNodeSnapshot> Snapshots = Set->GetSnapshots();
+	ListItems.Reserve(Snapshots.Num());
+	for (int32 Index = Snapshots.Num() - 1; Index >= 0; --Index)
+	{
+		ListItems.Add(MakeShared<FSnapshotEntry>(const_cast<FDataflowToolNodeSnapshot*>(&Snapshots[Index])));
 	}
 }
 
-TSharedRef<ITableRow> FDataflowToolNodeSnapshotSetCustomization::OnGenerateRow(
-	FSnapshotItemPtr Item,
+TSharedRef<ITableRow> FDataflowSnapshotSetListViewBuilder::OnGenerateRow(
+	FSnapshotItem Item,
 	const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(STableRow<FSnapshotItemPtr>, OwnerTable)
+	return SNew(STableRow<FSnapshotItem>, OwnerTable)
 	[
 		SNew(SHorizontalBox)
 
@@ -396,8 +402,7 @@ TSharedRef<ITableRow> FDataflowToolNodeSnapshotSetCustomization::OnGenerateRow(
 			.DesiredSizeOverride(FVector2D(16.f, 16.f))
 			.Image_Lambda([this, Item]() -> const FSlateBrush*
 				{
-					const bool bIsActiveSnapshot = IsActiveSnapshot(Item);
-					return bIsActiveSnapshot ? FAppStyle::GetBrush("Symbols.Check") : nullptr;
+					return IsActiveSnapshot(Item) ? FAppStyle::GetBrush("Symbols.Check") : nullptr;
 				})
 			.ColorAndOpacity(FColor::Green)
 		]
@@ -408,23 +413,114 @@ TSharedRef<ITableRow> FDataflowToolNodeSnapshotSetCustomization::OnGenerateRow(
 		.FillWidth(1.0)
 		.Padding(0.f, 0.f, 4.f, 0.f)
 		[
-			FDataflowToolNodeSnapshotCustomization::BuildWidget(Item.ToSharedRef())
+			FDataflowToolNodeSnapshotCustomization::BuildWidget(
+				Item->Snapshot,
+				[this]() { return IsEditable(); },
+				OnPreChangeFn,
+				OnPostChangeFn)
 		]
 	];
 }
 
-void FDataflowToolNodeSnapshotSetCustomization::OnSelectionChanged(
-	FSnapshotItemPtr Item,
-	ESelectInfo::Type SelectInfo)
+void FDataflowSnapshotSetListViewBuilder::OnSelectionChanged(
+	FSnapshotItem Item,
+	ESelectInfo::Type /*SelectInfo*/)
 {
 	SelectedItem = Item;
 }
 
-FText FDataflowToolNodeSnapshotSetCustomization::GetHeaderText() const
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// FDataflowToolNodeSnapshotSetCustomization
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<IPropertyTypeCustomization> FDataflowToolNodeSnapshotSetCustomization::MakeInstance()
 {
-	return FText::Format(
-		LOCTEXT("SnapshotCount", "{0} snapshot(s)"),
-		FText::AsNumber(ListItems.Num()));
+	return MakeShareable(new FDataflowToolNodeSnapshotSetCustomization());
+}
+
+void FDataflowToolNodeSnapshotSetCustomization::CustomizeHeader(
+	TSharedRef<IPropertyHandle> PropertyHandle,
+	FDetailWidgetRow& HeaderRow,
+	IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	const TWeakPtr<IPropertyUtilities> WeakUtils = CustomizationUtils.GetPropertyUtilities();
+
+	auto GetSnapshotSet = [PropertyHandle]() -> FDataflowToolNodeSnapshotSet*
+	{
+		void* Data = nullptr;
+		if (PropertyHandle->GetValueData(Data) == FPropertyAccess::Success)
+		{
+			return static_cast<FDataflowToolNodeSnapshotSet*>(Data);
+		}
+		return nullptr;
+	};
+
+	auto IsEditable = [PropertyHandle, WeakUtils]() -> bool
+	{
+		if (PropertyHandle->IsEditConst())
+		{
+			return false;
+		}
+		if (TSharedPtr<IPropertyUtilities> Utils = WeakUtils.Pin())
+		{
+			return Utils->IsPropertyEditingEnabled();
+		}
+		return true;
+	};
+
+	auto OnPreChange  = [PropertyHandle]() { PropertyHandle->NotifyPreChange(); };
+	auto OnPostChange = [PropertyHandle]() { PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet); };
+
+	const TWeakPtr<IPropertyTypeCustomization> WeakThis = AsWeak();
+	auto IsOwnerAlive = [WeakThis]() { return WeakThis.IsValid(); };
+
+	Builder.Initialize(
+		MoveTemp(IsOwnerAlive),
+		MoveTemp(GetSnapshotSet),
+		MoveTemp(IsEditable),
+		MoveTemp(OnPreChange),
+		MoveTemp(OnPostChange));
+
+	// Place the list directly in the property row (WholeRowContent) so SDetailSingleItemRow
+	// propagates the property's IsPropertyEditingEnabled attribute down to the list widget.
+	HeaderRow.WholeRowContent()
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(FMargin(0.f, 2.f, 0.f, 2.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				SNew(STextBlock)
+					.Text(PropertyHandle->GetPropertyDisplayName())
+					.Font(IDetailLayoutBuilder::GetDetailFontBold())
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+					.Text_Raw(&Builder, &FDataflowSnapshotSetListViewBuilder::GetHeaderText)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			Builder.BuildListViewWidget()
+		]
+	];
+}
+
+void FDataflowToolNodeSnapshotSetCustomization::CustomizeChildren(
+	TSharedRef<IPropertyHandle>,
+	IDetailChildrenBuilder&,
+	IPropertyTypeCustomizationUtils&)
+{
+	// List view embedded in CustomizeHeader via WholeRowContent.
 }
 
 #endif // WITH_EDITOR

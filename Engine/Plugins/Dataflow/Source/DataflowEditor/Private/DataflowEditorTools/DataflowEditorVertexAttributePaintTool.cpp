@@ -390,7 +390,7 @@ void FDataflowEditorVertexAttributePaintToolDataAdapter::CommitToNode(TObjectPtr
 					{
 						TransactionAPI->AppendChange(
 							Dataflow,
-							NodeToUpdate->MakeEditNodeToolChange(),
+							NodeToUpdate->MakeEditNodeToolChange(DataflowContext),
 							LOCTEXT("DataflowEditorVertexAttributePaintTool_ChangeDescription", "Update Weight Map Node")
 						);
 					}
