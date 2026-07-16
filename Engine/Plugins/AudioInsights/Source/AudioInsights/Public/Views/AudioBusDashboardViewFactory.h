@@ -52,9 +52,6 @@ namespace UE::Audio::Insights
 
 		UE_API void SetAudioBusEnvelopeFollowerEnabled(const FAudioBusDashboardEntry& InAudioBusDashboardEntry, const bool bInEnabled);
 
-		UE_API FMeterToggleState HandleGetMeterToggleState(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId) const;
-		UE_API void HandleSetMeterEnabled(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId, const bool bInEnabled);
-
 		UE_API virtual void SortTable() override;
 		UE_API virtual bool IsColumnSortable(const FName& InColumnId) const override;
 
@@ -68,6 +65,10 @@ namespace UE::Audio::Insights
 		UE_API void HandleOnTimeControlMethodReset();
 
 		UE_API void RequestListRefresh();
+
+	private:
+		FMeterToggleState HandleGetMeterToggleState(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId) const;
+		void HandleSetMeterEnabled(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId, const bool bInEnabled);
 
 		TSharedPtr<FAudioBusTraceProvider> AudioBusProvider;
 
