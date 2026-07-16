@@ -640,7 +640,7 @@ void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTrans
 FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 {
 	// Async property bits are partitioned: base class uses bits 0-31, derived classes use bits 32-63
-	// (the generic AcquireAsyncProperty template in UChaosClothAssetBase shifts derived enum values left by 32).
+	// (the generic AcquireAsyncProperty template in UChaosDeformableAssetBase shifts derived enum values left by 32).
 	constexpr uint64 DerivedShift = 32ull;
 	constexpr uint64 BaseMask = (1ull << DerivedShift) - 1ull;
 

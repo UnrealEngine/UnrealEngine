@@ -21,12 +21,10 @@ UENUM()
 enum class EClothAssetAsyncProperties : uint64
 {
 	None = 0,
-	RenderData UE_DEPRECATED(5.6, "Use EChaosClothAssetBaseAsyncProperties::RenderData instead.") = 1 << 0,
 	ThumbnailInfo = 1 << 1,
 	ImportedModel = 1 << 2,
 	ClothCollection = 1 << 3,
-	RefSkeleton UE_DEPRECATED(5.6, "Use EChaosClothAssetBaseAsyncProperties::RefSkeleton instead.") = 1 << 4,
-	All = MAX_uint32  // Max is uint32 as we need some space for the UChaosClothAssetBase ones
+	All = MAX_uint32  // Max is uint32 as we need some space for the UChaosDeformableAssetBase ones
 };
 ENUM_CLASS_FLAGS(EClothAssetAsyncProperties);
 

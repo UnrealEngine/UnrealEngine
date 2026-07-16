@@ -18,6 +18,7 @@ public class ChaosOutfitAssetEngine : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ChaosDeformableBaseEngine",
 				"Core",
 				"CoreUObject",
 				"Chaos",

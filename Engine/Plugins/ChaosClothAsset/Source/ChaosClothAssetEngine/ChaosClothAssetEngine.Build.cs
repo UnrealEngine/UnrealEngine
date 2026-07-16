@@ -11,6 +11,7 @@ public class ChaosClothAssetEngine : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ChaosDeformableBaseEngine",
 				"DataflowCore",
 				"DataflowEngine",
 				"DataflowSimulation",
