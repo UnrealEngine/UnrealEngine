@@ -32,9 +32,6 @@
 #include "Misc/PackagePath.h"
 #include "Misc/PackageSegment.h"
 #include "Misc/Parse.h"
-#include "Async/SharedLock.h"
-#include "Async/SharedMutex.h"
-#include "Async/UniqueLock.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
@@ -192,13 +189,13 @@ FEditorDomain::~FEditorDomain()
 
 	TUniquePtr<UE::DerivedData::FRequestOwner> LocalBatchDownloadOwner;
 	{
-		UE::TUniqueLock ScopeLock(Locks->Lock);
+		FScopeLock ScopeLock(&Locks->Lock);
 		LocalBatchDownloadOwner = MoveTemp(BatchDownloadOwner);
 	}
 	// BatchDownloadOwner must be deleted (which calls Cancel) outside of the lock, since its callback takes the lock
 	LocalBatchDownloadOwner.Reset();
 
-	UE::TUniqueLock ScopeLock(Locks->Lock);
+	FScopeLock ScopeLock(&Locks->Lock);
 	// AssetRegistry has already been destructed by this point, do not try to access it.
 	// AssetRegistry->OnAssetUpdatedOnDisk().RemoveAll(this);
 	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
@@ -249,7 +246,7 @@ FEditorDomain::FLocks::FLocks(FEditorDomain& InOwner)
 {
 }
 
-bool FEditorDomain::TryFindOrAddPackageSource(UE::TDynamicUniqueLock<UE::FSharedMutex>& ScopeLock, bool& bOutReenteredLock, FName PackageName,
+bool FEditorDomain::TryFindOrAddPackageSource(FScopeLock& ScopeLock, bool& bOutReenteredLock, FName PackageName,
 	TRefCountPtr<FPackageSource>& OutSource, UE::EditorDomain::FPackageDigest* OutErrorDigest)
 {
 	// Called within &Locks->Lock, ScopeLock is locked on that Lock
@@ -276,12 +273,11 @@ bool FEditorDomain::TryFindOrAddPackageSource(UE::TDynamicUniqueLock<UE::FShared
 	}
 
 	// CalculatepackageDigest calls arbitrary code because of class loads and can reenter EditorDomain functions
-	// We have to drop the lock around our call to it. The lock is non-recursive, so it must be fully
-	// released here; reentrant EditorDomain calls take it fresh.
+	// We have to drop the lock around our call to it
 	FPackageDigest PackageDigest;
 	{
-		ScopeLock.Unlock();
-		ON_SCOPE_EXIT{ ScopeLock.Lock(); };
+		Locks->Lock.Unlock();
+		ON_SCOPE_EXIT{ Locks->Lock.Lock(); };
 		PackageDigest = CalculatePackageDigest(*AssetRegistry, PackageName);
 	}
 
@@ -331,30 +327,12 @@ bool FEditorDomain::TryFindOrAddPackageSource(UE::TDynamicUniqueLock<UE::FShared
 
 UE::EditorDomain::FPackageDigest FEditorDomain::GetPackageDigest(FName PackageName)
 {
-	using namespace UE::EditorDomain;
-
-	{
-		UE::TSharedLock ReadLock(Locks->Lock);
-		if (const TRefCountPtr<FPackageSource>* PackageSourcePtr = PackageSources.Find(PackageName);
-			PackageSourcePtr && *PackageSourcePtr)
-		{
-			return (*PackageSourcePtr)->Digest;
-		}
-	}
-
-	// Cache miss. Computing a digest loads class schemas and is game-thread-only; worker threads report
-	// NotYetRequested (same contract as before) rather than computing.
-	if (!IsInGameThread())
-	{
-		return FPackageDigest(FPackageDigest::EStatus::NotYetRequested);
-	}
-
-	UE::TDynamicUniqueLock<UE::FSharedMutex> ScopeLock(Locks->Lock);
+	FScopeLock ScopeLock(&Locks->Lock);
 	bool bReenteredLock;
 	return GetPackageDigest_WithinLock(ScopeLock, bReenteredLock, PackageName);
 }
 
-UE::EditorDomain::FPackageDigest FEditorDomain::GetPackageDigest_WithinLock(UE::TDynamicUniqueLock<UE::FSharedMutex>& ScopeLock, bool& bOutReenteredLock, FName PackageName)
+UE::EditorDomain::FPackageDigest FEditorDomain::GetPackageDigest_WithinLock(FScopeLock& ScopeLock, bool& bOutReenteredLock, FName PackageName)
 {
 	// Called within &Locks->Lock, ScopeLock is locked on that Lock
 	using namespace UE::EditorDomain;
@@ -454,10 +432,9 @@ int64 FEditorDomain::FileSize(const FPackagePath& PackagePath, FBulkDataCookedIn
 
 	TOptional<UE::DerivedData::FRequestOwner> Owner;
 	int64 FileSize = -1;
-	TRefCountPtr<FPackageSource> PackageSource;
-	FIoHash EditorDomainHash;
 	{
-		UE::TDynamicUniqueLock<UE::FSharedMutex> ScopeLock(Locks->Lock);
+		FScopeLock ScopeLock(&Locks->Lock);
+		TRefCountPtr<FPackageSource> PackageSource;
 		FName PackageName = PackagePath.GetPackageFName();
 		if (PackageName.IsNone())
 		{
@@ -470,64 +447,61 @@ int64 FEditorDomain::FileSize(const FPackagePath& PackagePath, FBulkDataCookedIn
 			return Workspace->FileSize(PackagePath, FBulkDataCookedIndex::Default, PackageSegment, OutUpdatedPath);
 		}
 		PackageSource->SetHasLoaded();
-		EditorDomainHash = PackageSource->Digest.Hash;
-	}
 
-	// Issue the request outside the lock: the completion callback takes the lock and may be invoked
-	// synchronously on this thread, which would deadlock the non-recursive mutex if we still held it.
-	auto MetaDataGetComplete =
-		[&FileSize, &PackageSource, &PackagePath, PackageSegment, Locks=this->Locks, OutUpdatedPath]
-		(UE::DerivedData::FCacheGetResponse&& Response)
-	{
-		UE::TUniqueLock ScopeLock(Locks->Lock);
-		bool bLoadFromWorkspace = false;
-		bool bHasRecordInEditorDomain = false;
-		if (Response.Status != UE::DerivedData::EStatus::Ok)
+		auto MetaDataGetComplete =
+			[&FileSize, &PackageSource, &PackagePath, PackageSegment, Locks=this->Locks, OutUpdatedPath]
+			(UE::DerivedData::FCacheGetResponse&& Response)
 		{
-			if (PackageSource->Source == FEditorDomain::EPackageSource::Editor)
+			bool bLoadFromWorkspace = false;
+			bool bHasRecordInEditorDomain = false;
+			if (Response.Status != UE::DerivedData::EStatus::Ok)
 			{
-				UE_LOGF(LogEditorDomain, Error, "%ls was previously loaded from the EditorDomain but now is unavailable. This may cause failures during serialization due to changed FileSize and Format.",
-					*PackagePath.GetDebugName());
-			}
-			bLoadFromWorkspace = true;
-		}
-		else
-		{
-			bHasRecordInEditorDomain = true;
-			const FCbObject& MetaData = Response.Record.GetMeta();
-			bool bStorageValid = MetaData["Valid"].AsBool(false);
-			if (!bStorageValid)
-			{
+				if (PackageSource->Source == FEditorDomain::EPackageSource::Editor)
+				{
+					UE_LOGF(LogEditorDomain, Error, "%ls was previously loaded from the EditorDomain but now is unavailable. This may cause failures during serialization due to changed FileSize and Format.",
+						*PackagePath.GetDebugName());
+				}
 				bLoadFromWorkspace = true;
 			}
 			else
 			{
-				FileSize = MetaData["FileSize"].AsInt64();
+				bHasRecordInEditorDomain = true;
+				const FCbObject& MetaData = Response.Record.GetMeta();
+				bool bStorageValid = MetaData["Valid"].AsBool(false);
+				if (!bStorageValid)
+				{
+					bLoadFromWorkspace = true;
+				}
+				else
+				{
+					FileSize = MetaData["FileSize"].AsInt64();
+				}
 			}
-		}
 
-		FEditorDomain* EditorDomain = Locks->Owner;
-		if (!EditorDomain)
-		{
-			UE_LOGF(LogEditorDomain, Warning, "%ls size read after EditorDomain shutdown. Returning -1.",
-				*PackagePath.GetDebugName());
-			FileSize = -1;
-		}
-		else if (PackageSource->Source == FEditorDomain::EPackageSource::Workspace || bLoadFromWorkspace)
-		{
-			EditorDomain->MarkLoadedFromWorkspaceDomain(PackagePath, PackageSource, bHasRecordInEditorDomain);
-			FileSize = EditorDomain->Workspace->FileSize(PackagePath, FBulkDataCookedIndex::Default, PackageSegment, OutUpdatedPath);
-		}
-		else
-		{
-			EditorDomain->MarkLoadedFromEditorDomain(PackagePath, PackageSource);
-		}
-	};
-	// Fetch meta-data only
-	ECachePolicy SkipFlags = ECachePolicy::SkipData & ~ECachePolicy::SkipMeta;
-	Owner.Emplace(EPriority::Highest);
-	RequestEditorDomainPackage(PackagePath, EditorDomainHash, SkipFlags,
-		*Owner, MoveTemp(MetaDataGetComplete));
+			FScopeLock ScopeLock(&Locks->Lock);
+			FEditorDomain* EditorDomain = Locks->Owner;
+			if (!EditorDomain)
+			{
+				UE_LOGF(LogEditorDomain, Warning, "%ls size read after EditorDomain shutdown. Returning -1.",
+					*PackagePath.GetDebugName());
+				FileSize = -1;
+			}
+			else if (PackageSource->Source == FEditorDomain::EPackageSource::Workspace || bLoadFromWorkspace)
+			{
+				EditorDomain->MarkLoadedFromWorkspaceDomain(PackagePath, PackageSource, bHasRecordInEditorDomain);
+				FileSize = EditorDomain->Workspace->FileSize(PackagePath, FBulkDataCookedIndex::Default, PackageSegment, OutUpdatedPath);
+			}
+			else
+			{
+				EditorDomain->MarkLoadedFromEditorDomain(PackagePath, PackageSource);
+			}
+		};
+		// Fetch meta-data only
+		ECachePolicy SkipFlags = ECachePolicy::SkipData & ~ECachePolicy::SkipMeta;
+		Owner.Emplace(EPriority::Highest);
+		RequestEditorDomainPackage(PackagePath, PackageSource->Digest.Hash, SkipFlags,
+			*Owner, MoveTemp(MetaDataGetComplete));
+	}
 	COOK_STAT(auto Timer = UE::EditorDomain::CookStats::Usage.TimeAsyncWait());
 	COOK_STAT(Timer.TrackCyclesOnly());
 	Owner->Wait();
@@ -542,7 +516,7 @@ FOpenPackageResult FEditorDomain::OpenReadPackage(const FPackagePath& PackagePat
 
 	checkf(CookedIndex.IsDefault(), TEXT("Editor Domain does not support bulkdata cooked indices"));
 
-	UE::TDynamicUniqueLock<UE::FSharedMutex> ScopeLock(Locks->Lock);
+	FScopeLock ScopeLock(&Locks->Lock);
 	if (PackageSegment != EPackageSegment::Header
 		|| (!bEnabledBeforeAssetRegistryGather && !IsAssetRegistryInitialScanComplete()))
 	{
@@ -602,7 +576,7 @@ FOpenAsyncPackageResult FEditorDomain::OpenAsyncReadPackage(const FPackagePath& 
 
 	checkf(CookedIndex.IsDefault(), TEXT("Editor Domain does not support bulkdata cooked indices"));
 
-	UE::TDynamicUniqueLock<UE::FSharedMutex> ScopeLock(Locks->Lock);
+	FScopeLock ScopeLock(&Locks->Lock);
 	if (PackageSegment != EPackageSegment::Header
 		|| (!bEnabledBeforeAssetRegistryGather && !IsAssetRegistryInitialScanComplete()))
 	{
@@ -725,7 +699,7 @@ void FEditorDomain::OnEndLoadPackage(const FEndLoadPackageContext& Context)
 
 	TArray<UPackage*> PackagesToSave;
 	{
-		UE::TUniqueLock ScopeLock(Locks->Lock);
+		FScopeLock ScopeLock(&Locks->Lock);
 		if (!bHasPassedPostEngineInit)
 		{
 			return;
@@ -747,7 +721,7 @@ void FEditorDomain::OnEndLoadPackage(const FEndLoadPackageContext& Context)
 void FEditorDomain::OnPostEngineInit()
 {
 	{
-		UE::TUniqueLock ScopeLock(Locks->Lock);
+		FScopeLock ScopeLock(&Locks->Lock);
 		bHasPassedPostEngineInit = true;
 		if (bExternalSave || !bEditorDomainWriteEnabled)
 		{
@@ -773,7 +747,7 @@ void FEditorDomain::OnPostEngineInit()
 	}
 
 	{
-		UE::TUniqueLock ScopeLock(Locks->Lock);
+		FScopeLock ScopeLock(&Locks->Lock);
 		FilterKeepPackagesToSave(PackagesToSave);
 	}
 
@@ -841,45 +815,32 @@ void FEditorDomain::BatchDownload(TArrayView<FName> PackageNames)
 	using namespace UE::EditorDomain;
 	using namespace UE::DerivedData;
 
-	TArray<FCacheGetRequest> CacheRequests;
-	FRequestOwner* LocalBatchDownloadOwner = nullptr;
-	TOptional<FRequestBarrier> Barrier;
+	FScopeLock ScopeLock(&Locks->Lock);
+	if (!BatchDownloadOwner)
 	{
-		UE::TDynamicUniqueLock<UE::FSharedMutex> ScopeLock(Locks->Lock);
-		if (!BatchDownloadOwner)
-		{
-			BatchDownloadOwner = MakeUnique<FRequestOwner>(EPriority::Highest);
-		}
-		LocalBatchDownloadOwner = BatchDownloadOwner.Get();
+		BatchDownloadOwner = MakeUnique<FRequestOwner>(EPriority::Highest);
+	}
 
-		CacheRequests.Reserve(PackageNames.Num());
-		ECachePolicy CachePolicy = ECachePolicy::Default | ECachePolicy::SkipData;
-		for (FName PackageName : PackageNames)
+	TArray<FCacheGetRequest> CacheRequests;
+	CacheRequests.Reserve(PackageNames.Num());
+	ECachePolicy CachePolicy = ECachePolicy::Default | ECachePolicy::SkipData;
+	for (FName PackageName : PackageNames)
+	{
+		bool bReenteredLock;
+		FPackageDigest PackageDigest = GetPackageDigest_WithinLock(ScopeLock, bReenteredLock, PackageName);
+		if (PackageDigest.IsSuccessful() && EnumHasAnyFlags(PackageDigest.DomainUse, EDomainUse::LoadEnabled))
 		{
-			bool bReenteredLock;
-			FPackageDigest PackageDigest = GetPackageDigest_WithinLock(ScopeLock, bReenteredLock, PackageName);
-			if (PackageDigest.IsSuccessful() && EnumHasAnyFlags(PackageDigest.DomainUse, EDomainUse::LoadEnabled))
-			{
-				CacheRequests.Add({ { WriteToString<256>(PackageName) }, GetEditorDomainPackageKey(PackageDigest.Hash),
-					CachePolicy });
-			}
-		}
-
-		if (!CacheRequests.IsEmpty())
-		{
-			// Begin the barrier while still holding the lock: it keeps the owner alive against
-			// ~FEditorDomain's Cancel (which waits on barriers) once we drop the lock below.
-			Barrier.Emplace(*LocalBatchDownloadOwner);
+			CacheRequests.Add({ { WriteToString<256>(PackageName) }, GetEditorDomainPackageKey(PackageDigest.Hash),
+				CachePolicy });
 		}
 	}
 
-	// Issue the request outside the lock: the completion callback takes the lock and may be invoked
-	// synchronously on this thread, which would deadlock the non-recursive mutex if we still held it.
-	if (Barrier)
+	if (!CacheRequests.IsEmpty())
 	{
-		GetCache().Get(CacheRequests, *LocalBatchDownloadOwner, [this](FCacheGetResponse&& Response)
+		FRequestBarrier Barrier(*BatchDownloadOwner);
+		GetCache().Get(CacheRequests, *BatchDownloadOwner, [this](FCacheGetResponse&& Response)
 			{
-				UE::TDynamicUniqueLock<UE::FSharedMutex> ScopeLock(Locks->Lock);
+				FScopeLock ScopeLock(&Locks->Lock);
 				TRefCountPtr<FPackageSource> PackageSource;
 				FName PackageName = FName(*Response.Name);
 				bool bReenteredLock;
@@ -899,7 +860,7 @@ void FEditorDomain::OnPackageSavedWithContext(const FString& PackageFileName, UP
 		return;
 	}
 	FName PackageName = Package->GetFName();
-	UE::TUniqueLock ScopeLock(Locks->Lock);
+	FScopeLock ScopeLock(&Locks->Lock);
 	PackageSources.Remove(PackageName);
 }
 
@@ -910,7 +871,7 @@ void FEditorDomain::OnAssetUpdatedOnDisk(const FAssetData& AssetData)
 	{
 		return;
 	}
-	UE::TUniqueLock ScopeLock(Locks->Lock);
+	FScopeLock ScopeLock(&Locks->Lock);
 	PackageSources.Remove(PackageName);
 }
 

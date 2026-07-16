@@ -3,7 +3,6 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
-#include "Async/SharedMutex.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -30,11 +29,11 @@ class FArchive;
 class FEditorDomainSaveClient;
 class FObjectPostSaveContext;
 class FPackagePath;
+class FScopeLock;
 class IAssetRegistry;
 class IMappedFileHandle;
 class UPackage;
 struct FEndLoadPackageContext;
-namespace UE { template <typename LockType> class TDynamicUniqueLock; }
 namespace UE::DerivedData { class FRequestOwner; }
 
 namespace UE::EditorDomain
@@ -203,7 +202,7 @@ private:
 	public:
 		FLocks(FEditorDomain& InOwner);
 		FEditorDomain* Owner;
-		UE::FSharedMutex Lock;
+		FCriticalSection Lock;
 	};
 	/**
 	 * Data about which domain a package comes from. Multiple queries of the same
@@ -240,7 +239,7 @@ private:
 	 * Note this function can exit and reenter the provided ScopeLock. If so it will set bOutReenteredLock=true and caller must handle
 	 * retesting variables that may have changed while outside of the lock.
 	*/
-	bool TryFindOrAddPackageSource(UE::TDynamicUniqueLock<UE::FSharedMutex>& ScopeLock, bool& bOutReenteredLock, FName PackageName, TRefCountPtr<FPackageSource>& OutSource,
+	bool TryFindOrAddPackageSource(FScopeLock& ScopeLock, bool& bOutReenteredLock, FName PackageName, TRefCountPtr<FPackageSource>& OutSource,
 		UE::EditorDomain::FPackageDigest* OutErrorDigest=nullptr);
 	/** Return the PackageSource data in PackageSources, if it exists */
 	TRefCountPtr<FPackageSource> FindPackageSource(const FPackagePath& PackagePath);
@@ -264,7 +263,7 @@ private:
 	/** AssetUpdated event to invalidate our information about where it should be loaded from. */
 	void OnAssetUpdatedOnDisk(const FAssetData& AssetData);
 	/** Same As GetPackageDigest, but assumes lock is already held. */
-	UE::EditorDomain::FPackageDigest GetPackageDigest_WithinLock(UE::TDynamicUniqueLock<UE::FSharedMutex>& ScopeLock, bool& bOutReenteredLock, FName PackageDigest);
+	UE::EditorDomain::FPackageDigest GetPackageDigest_WithinLock(FScopeLock& ScopeLock, bool& bOutReenteredLock, FName PackageDigest);
 
 
 	/** Subsystem used to request the save of missing packages into the EditorDomain from a separate process. */

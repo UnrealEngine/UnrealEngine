@@ -15,7 +15,6 @@
 #include "HAL/PlatformString.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogCategory.h"
-#include "Async/UniqueLock.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Memory/SharedBuffer.h"
@@ -336,7 +335,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 			bool bRegisterSuccessful = false;
 			bool bEditorDomainAvailable = false;
 			{
-				UE::TUniqueLock DomainScopeLock(EditorDomainLocks->Lock);
+				FScopeLock DomainScopeLock(&EditorDomainLocks->Lock);
 				if (EditorDomainLocks->Owner)
 				{
 					bEditorDomainAvailable = true;
@@ -375,7 +374,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 		NewAsyncSource == ESource::Segments ? TEXT("EditorDomain") : TEXT("WorkspaceDomain"), *PackagePath.GetDebugName());
 	if (NewAsyncSource == ESource::Uninitialized)
 	{
-		UE::TUniqueLock DomainScopeLock(EditorDomainLocks->Lock);
+		FScopeLock DomainScopeLock(&EditorDomainLocks->Lock);
 		if (EditorDomainLocks->Owner)
 		{
 			if (PackageSource->Source == FEditorDomain::EPackageSource::Editor)
