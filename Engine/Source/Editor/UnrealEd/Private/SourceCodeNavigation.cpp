@@ -51,7 +51,9 @@
 #include <cxxabi.h>
 #include "Apple/PostAppleSystemHeaders.h"
 #include "Apple/ApplePlatformSymbolication.h"
-#endif
+#elif PLATFORM_LINUX
+#include <link.h>
+#endif	// PLATFORM_WINDOWS / PLATFORM_MAC / PLATFORM_LINUX
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "DesktopPlatformModule.h"
@@ -725,8 +727,171 @@ void FSourceCodeNavigationImpl::NavigateToFunctionSource( const FString& Functio
 	}
     
     UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unable to look up symbol: %ls in module:%ls", *FunctionSymbolName, *FunctionModuleName);
-    
-#endif	// PLATFORM_WINDOWS
+
+#elif PLATFORM_LINUX
+
+	// Find the loaded shared object whose basename matches FunctionModuleName.
+	// Linux SONAMEs carry a "lib" prefix that UE module names do not.
+	struct FFindLinuxModuleData
+	{
+		const FString& ModuleName;
+		FString FoundModulePath;
+	};
+	FFindLinuxModuleData FindData{ FunctionModuleName, FString() };
+
+	auto FindModuleCallback = [](struct dl_phdr_info* Info, size_t /*Size*/, void* UserData) -> int
+	{
+		FFindLinuxModuleData& Data = *static_cast<FFindLinuxModuleData*>(UserData);
+		if (Info->dlpi_name == nullptr || *Info->dlpi_name == '\0')
+		{
+			return 0;
+		}
+		// Linux SONAMEs are "lib<Module>.so".  Callers may supply either form
+		// ("UnrealEditor-Foo" or "libUnrealEditor-Foo"), so normalise both
+		// sides by stripping any "lib" prefix before comparing.
+		FString FullPath(ANSI_TO_TCHAR(Info->dlpi_name));
+		FString SoBaseName = FPaths::GetBaseFilename(FullPath);
+		if (SoBaseName.StartsWith(TEXT("lib")))
+		{
+			SoBaseName.RightChopInline(3, EAllowShrinking::No);
+		}
+		FString CallerBaseName = Data.ModuleName;
+		if (CallerBaseName.StartsWith(TEXT("lib")))
+		{
+			CallerBaseName.RightChopInline(3, EAllowShrinking::No);
+		}
+		if (SoBaseName == CallerBaseName)
+		{
+			Data.FoundModulePath = FullPath;
+			return 1;
+		}
+		return 0;
+	};
+	dl_iterate_phdr(FindModuleCallback, &FindData);
+
+	if (FindData.FoundModulePath.IsEmpty())
+	{
+		UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unable to find loaded module: %ls", *FunctionModuleName);
+		return;
+	}
+
+	int32 ReturnCode = 0;
+	FString Results;
+	FString Errors;
+
+	// ExecProcess tokenizes this parameter string with a quote-only parser (no
+	// backslash escaping) and launches via posix_spawn -- there is no shell, so
+	// $, `, ; and friends pass through literally and safely. A literal double
+	// quote is the one character that would corrupt the argv split, and it
+	// cannot be escaped, so refuse it. GatherFunctions already filters out
+	// operators (the only demangled names that carry a quote); this hardens the
+	// path against other callers.
+	if (FunctionSymbolName.Contains(TEXT("\"")) || FindData.FoundModulePath.Contains(TEXT("\"")))
+	{
+		UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: refusing symbol or module path containing a double quote: %ls in %ls", *FunctionSymbolName, *FindData.FoundModulePath);
+		return;
+	}
+
+	const FString SourceCodeLookupCommand = FString::Printf(TEXT("\"%sBuild/BatchFiles/Linux/SourceCodeLookup.sh\" \"%s\" \"%s\""),
+		*FPaths::EngineDir(),
+		*FunctionSymbolName,
+		*FindData.FoundModulePath);
+
+	FPlatformProcess::ExecProcess(TEXT("/bin/sh"), *SourceCodeLookupCommand, &ReturnCode, &Results, &Errors);
+
+	if (ReturnCode != 0 || Results.IsEmpty())
+	{
+		if (ReturnCode != 0 && !Errors.IsEmpty())
+		{
+			UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: SourceCodeLookup.sh failed (code %d): %ls", ReturnCode, *Errors);
+		}
+		UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unable to look up symbol: %ls in module: %ls", *FunctionSymbolName, *FunctionModuleName);
+		return;
+	}
+
+	// The script always prints "<file>\t<line>\t<col>" on success.
+	Results.TrimEndInline();
+	TArray<FString> Tokens;
+	Results.ParseIntoArray(Tokens, TEXT("\t"), false);
+	if (Tokens.Num() != 3)
+	{
+		UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unexpected SourceCodeLookup.sh output: %ls", *Results);
+		return;
+	}
+
+	FString FileName = Tokens[0];
+	int32 SourceLineNumber = FCString::Atoi(*Tokens[1]);
+	int32 SourceColumnNumber = FCString::Atoi(*Tokens[2]);
+
+	if (SourceLineNumber <= 0)
+	{
+		SourceLineNumber = 1;
+	}
+
+	// Build-machine paths are baked into the DWARF (e.g. "/UEVFS/Root/..."
+	// for Horde-VFS builds, or "/home/build/..." for external launcher-source
+	// builds).  When the recorded path does not resolve locally, walk the
+	// path tail-first and try each suffix relative to the engine dir then the
+	// project dir, matching the fallback the Windows branch uses.
+	if (!FPaths::FileExists(FileName))
+	{
+		TArray<FString> PathTokens;
+		FileName.ParseIntoArray(PathTokens, TEXT("/"));
+
+		auto PathSearch = [&PathTokens, &FileName](const FString& BasePath) -> bool
+		{
+			if (PathTokens.Num() == 0)
+			{
+				return false;
+			}
+			int32 Index = PathTokens.Num() - 1;
+			FString PathTail = PathTokens[Index--];
+			while (true)
+			{
+				const FString TempPath = BasePath + PathTail;
+				if (FPaths::FileExists(TempPath))
+				{
+					FileName = IFileManager::Get().GetFilenameOnDisk(*TempPath);
+					return true;
+				}
+				if (Index < 0)
+				{
+					return false;
+				}
+				PathTail = PathTokens[Index--] + TEXT("/") + PathTail;
+			}
+		};
+
+		const FString EnginePath = FPaths::EngineDir();
+		const FString ProjectPath = FPaths::ProjectDir();
+
+		if (!PathSearch(EnginePath) && !PathSearch(ProjectPath))
+		{
+			UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource:  Didn't find source file for [%ls] - File [%ls], Line [%d]",
+				*FunctionSymbolName,
+				*FileName,
+				SourceLineNumber);
+		}
+	}
+
+	if (bIgnoreLineNumber)
+	{
+		SourceLineNumber = 1;
+		SourceColumnNumber = 0;
+	}
+
+	UE_LOGF(LogSelectionDetails, Verbose, "NavigateToFunctionSource:  Found symbols for [%ls] - File [%ls], Line [%d], Column [%d]",
+		*FunctionSymbolName,
+		*FileName,
+		SourceLineNumber,
+		SourceColumnNumber);
+
+	if (!SourceCodeAccessor.OpenFileAtLine(FileName, SourceLineNumber, SourceColumnNumber))
+	{
+		UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unable to open file %ls at line %d", *FileName, SourceLineNumber);
+	}
+
+#endif	// PLATFORM_WINDOWS / PLATFORM_MAC / PLATFORM_LINUX
 }
 
 
@@ -1252,15 +1417,163 @@ void FSourceCodeNavigationImpl::GatherFunctions( const FString& ModuleName, cons
 			if(bSucceeded)
 			{
 				FScopeLock ScopeLock( &SynchronizationObject );
-				
+
 				// Update our symbol cache
 				SourceSymbolDatabase.SetFunctionsForClass( ModuleName, ClassName, FunctionSymbolNames );
 			}
 			break;
 		}
 	}
-#endif	// PLATFORM_WINDOWS
-	
+#elif PLATFORM_LINUX
+
+	check( !ClassName.IsEmpty() && !ModuleName.IsEmpty() );
+
+	struct FFindLinuxModuleData
+	{
+		const FString& ModuleName;
+		FString FoundModulePath;
+	};
+	FFindLinuxModuleData FindData{ ModuleName, FString() };
+
+	auto FindModuleCallback = [](struct dl_phdr_info* Info, size_t /*Size*/, void* UserData) -> int
+	{
+		FFindLinuxModuleData& Data = *static_cast<FFindLinuxModuleData*>(UserData);
+		if (Info->dlpi_name == nullptr || *Info->dlpi_name == '\0')
+		{
+			return 0;
+		}
+		// Linux SONAMEs are "lib<Module>.so".  Callers may supply either form
+		// ("UnrealEditor-Foo" or "libUnrealEditor-Foo"), so normalise both
+		// sides by stripping any "lib" prefix before comparing.
+		FString FullPath(ANSI_TO_TCHAR(Info->dlpi_name));
+		FString SoBaseName = FPaths::GetBaseFilename(FullPath);
+		if (SoBaseName.StartsWith(TEXT("lib")))
+		{
+			SoBaseName.RightChopInline(3, EAllowShrinking::No);
+		}
+		FString CallerBaseName = Data.ModuleName;
+		if (CallerBaseName.StartsWith(TEXT("lib")))
+		{
+			CallerBaseName.RightChopInline(3, EAllowShrinking::No);
+		}
+		if (SoBaseName == CallerBaseName)
+		{
+			Data.FoundModulePath = FullPath;
+			return 1;
+		}
+		return 0;
+	};
+	dl_iterate_phdr(FindModuleCallback, &FindData);
+
+	if (FindData.FoundModulePath.IsEmpty())
+	{
+		UE_LOGF(LogSelectionDetails, Warning, "GatherFunctions: Unable to find loaded module: %ls", *ModuleName);
+		return;
+	}
+
+	int32 ReturnCode = 0;
+	FString Results;
+	FString Errors;
+	const FString GatherCommand = FString::Printf(TEXT("\"%sBuild/BatchFiles/Linux/SourceCodeGather.sh\" \"%s\" \"%s\""),
+		*FPaths::EngineDir(),
+		*ClassName,
+		*FindData.FoundModulePath);
+
+	FPlatformProcess::ExecProcess(TEXT("/bin/sh"), *GatherCommand, &ReturnCode, &Results, &Errors);
+
+	if (ReturnCode != 0)
+	{
+		UE_LOGF(LogSelectionDetails, Warning, "GatherFunctions: SourceCodeGather.sh failed (code %d) for module '%ls': %ls", ReturnCode, *ModuleName, *Errors);
+		return;
+	}
+
+	// SourceCodeGather.sh emits one "ClassName::Method" per line.  Apply the
+	// same symbol filter the Windows and Mac branches use.
+	bool bSucceeded = true;
+	TArray<FString> Lines;
+	Results.ParseIntoArrayLines(Lines);
+	for (const FString& FullSymbolName : Lines)
+	{
+		FString FoundClassName;
+		FString FunctionName = FullSymbolName;
+		const int32 ClassDelimeterPos = FullSymbolName.Find(TEXT("::"));
+		if (ClassDelimeterPos != INDEX_NONE)
+		{
+			FoundClassName = FullSymbolName.Mid(0, ClassDelimeterPos);
+			FunctionName = FullSymbolName.Mid(ClassDelimeterPos + 2);
+		}
+
+		bool bPassedFilter = true;
+		if (FoundClassName != ClassName)
+		{
+			bPassedFilter = false;
+		}
+		// Compiler-generated entries that nm -C surfaces but a user never
+		// wants to navigate to.
+		else if (FunctionName.StartsWith(TEXT("vtable for")) ||
+				 FunctionName.StartsWith(TEXT("typeinfo for")) ||
+				 FunctionName.StartsWith(TEXT("typeinfo name for")) ||
+				 FunctionName.StartsWith(TEXT("non-virtual thunk to")) ||
+				 FunctionName.StartsWith(TEXT("virtual thunk to")) ||
+				 FunctionName.StartsWith(TEXT("guard variable for")))
+		{
+			bPassedFilter = false;
+		}
+		else if (FunctionName.StartsWith(TEXT("operator")))
+		{
+			// operator new, operator==, operator<, operator()...
+			bPassedFilter = false;
+		}
+		else if (FunctionName.Contains(TEXT("::")))
+		{
+			// Nested inner class/struct members.
+			bPassedFilter = false;
+		}
+#if !SOURCECODENAVIGATOR_SHOW_CONSTRUCTOR_AND_DESTRUCTOR
+		else if (FunctionName == FoundClassName)
+		{
+			// Constructor.
+			bPassedFilter = false;
+		}
+		else if (FunctionName.StartsWith(TEXT("~")))
+		{
+			// Destructor.
+			bPassedFilter = false;
+		}
+#endif	// !SOURCECODENAVIGATOR_SHOW_CONSTRUCTOR_AND_DESTRUCTOR
+		else if (FunctionName == TEXT("Default") ||
+				 FunctionName == TEXT("GetPrivateStaticClass") ||
+				 FunctionName == TEXT("StaticClass") ||
+				 FunctionName.StartsWith(TEXT("StaticRegisterNatives"), ESearchCase::CaseSensitive) ||
+				 FunctionName.StartsWith(TEXT("exec"), ESearchCase::CaseSensitive) ||
+				 FunctionName.StartsWith(TEXT("event"), ESearchCase::CaseSensitive))
+		{
+			bPassedFilter = false;
+		}
+
+		if (bPassedFilter)
+		{
+			// SourceCodeGather.sh already sort -u's the list, but be defensive.
+			if (!FunctionSymbolNames.Contains(FullSymbolName))
+			{
+				FunctionSymbolNames.Add(FullSymbolName);
+			}
+		}
+
+		if (ShouldAbortDelegate.IsBound() && ShouldAbortDelegate.Execute())
+		{
+			bSucceeded = false;
+			break;
+		}
+	}
+
+	if (bSucceeded)
+	{
+		FScopeLock ScopeLock(&SynchronizationObject);
+		SourceSymbolDatabase.SetFunctionsForClass(ModuleName, ClassName, FunctionSymbolNames);
+	}
+#endif	// PLATFORM_WINDOWS / PLATFORM_MAC / PLATFORM_LINUX
+
 }
 
 void FSourceCodeNavigation::GatherFunctionsForActors( TArray< AActor* >& Actors, const EGatherMode::Type GatherMode, TArray< FEditCodeMenuClass >& Classes )
