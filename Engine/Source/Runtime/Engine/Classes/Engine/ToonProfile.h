@@ -126,23 +126,23 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
 	float SpecularIndirectScale;
 
-	/** Cubemap to use for extra reflection control. */
+	/** Cubemap to use for extra reflection control. Requires r.Substrate.Experimental.ToonGIReflection=1. */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Cubemap"))
 	TObjectPtr<class UTextureCube> SpecularIndirectReflectionCubemapTexture;
 
-	/** Whether the cubemap uses World or view aligned reflections. */
+	/** Whether the cubemap uses World or view aligned reflections. Requires r.Substrate.Experimental.ToonGIReflection=1. */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Cubemap Mode", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0, ClampMax = 1.0))
 	EToonProfileSpecularIndirectReflectionCubemapTextureMode SpecularIndirectReflectionCubemapTextureMode;
 
-	/** 2D texture to use for extra reflection control. The texture should use spherical mapping */
+	/** 2D texture to use for extra reflection control. The texture should use spherical mapping. Requires r.Substrate.Experimental.ToonGIReflection=1. */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection 2D Texture"))
 	TObjectPtr<class UTexture2D> SpecularIndirectReflection2DTexture;
 
-	/** Make the Specular Indirect Reflection Texture weight the regular GI contribution when 0 or additive when 1. */
+	/** Make the Specular Indirect Reflection Texture weight the regular GI contribution when 0 or additive when 1. Requires r.Substrate.Experimental.ToonGIReflection=1. */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Texture Additive", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0, ClampMax = 1.0))
 	float SpecularIndirectReflectionTextureAdditive;
 
-	/** Scale the Specular Indirect Reflection Texture contribution.*/
+	/** Scale the Specular Indirect Reflection Texture contribution. Requires r.Substrate.Experimental.ToonGIReflection=1. */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Texture Color", UIMin = 0.0, ClampMin = 0.0))
 	FLinearColor SpecularIndirectReflectionTextureColor;
 
