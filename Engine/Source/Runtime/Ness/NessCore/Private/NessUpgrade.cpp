@@ -2220,7 +2220,7 @@ void FInstanceUpgrader::Flush(FExtractionContext& Ext)
 					bMissingRequired = true;
 					Mismatches.Add_GetRef(Member).EditTypechecked().SetFirstMismatch(EMismatch::Missing);
 				}
-				NumUnsetOptionals += !Member && Member.IsOptional() && !Member.IsMismatch();
+				NumUnsetOptionals += static_cast<int32>(!Member && Member.IsOptional() && !Member.IsMismatch());
 			}
 
 			if (Counter == NumUnsetOptionals)
@@ -2503,7 +2503,7 @@ static bool	MatchDenseStruct(const FStructDeclaration& Decl, const FStructSchema
 static bool	MatchSparseStruct(const FStructDeclaration& Decl, const FStructSchema& Schema, FInnerIds RuntimeIds)
 {
 	bool bSkipSuperSchema = SkipDeclaredSuperSchema(Schema.Inheritance);
-	uint16 NamedInnerSchemas = static_cast<uint16>(Schema.NumInnerSchemas - bSkipSuperSchema);
+	uint16 NamedInnerSchemas = Schema.NumInnerSchemas - static_cast<uint16>(bSkipSuperSchema);
 
 	// Reduce the schema's counts/cursors to "named only" in order to have a like-for-like comparison with the declaration:
 	//  - member/name arrays drop the super member by UsesSuper (matching GetMemberNames()/NumNames())
@@ -2518,8 +2518,8 @@ static bool	MatchSparseStruct(const FStructDeclaration& Decl, const FStructSchem
 	// Match header
 	// Compare named-only counts (super excluded on both sides).
 	if (Schema.Version != Decl.Version ||
-		Schema.NumMembers > Decl.NumMembers + bUsesSuper ||
-		NamedInnerSchemas > Decl.NumInnerIds + bSuperMemberOwnsInnerId ||
+		Schema.NumMembers > Decl.NumMembers + static_cast<uint16>(bUsesSuper) ||
+		NamedInnerSchemas > Decl.NumInnerIds + static_cast<uint16>(bSuperMemberOwnsInnerId) ||
 		Schema.NumRangeTypes > Decl.NumInnerRanges)
 	{
 		return false;
@@ -2537,7 +2537,7 @@ static bool	MatchSparseStruct(const FStructDeclaration& Decl, const FStructSchem
 
 	// Named member types (super member dropped by UsesSuper; the super
 	// itself is reconciled separately above).
-	TConstArrayView<FMemberType> SchemaTypes = MakeArrayView(Schema.Footer + bUsesSuper, Schema.NumMembers - bUsesSuper);
+	TConstArrayView<FMemberType> SchemaTypes = MakeArrayView(Schema.Footer + static_cast<int32>(bUsesSuper), Schema.NumMembers - static_cast<uint16>(bUsesSuper));
 	TConstArrayView<FMemberType> DeclTypes = MakeArrayView(Decl.GetTypes(), Decl.NumMembers);
 	check(SchemaNames.Num() == SchemaTypes.Num());
 
@@ -2560,7 +2560,7 @@ static bool	MatchSparseStruct(const FStructDeclaration& Decl, const FStructSchem
 		{
 			const FMemberType Skipped = DeclTypes[DeclIdx];
 			const FMemberType Innermost = Skipped.IsRange() ? GrabInnerRangeTypes(DeclRangeTypes, /* in-out */ DeclRangeIdx).Last() : Skipped;
-			DeclInnerIdx += IsStructOrEnum(Innermost);
+			DeclInnerIdx += static_cast<int32>(IsStructOrEnum(Innermost));
 		}
 
 		if (DeclIdx == DeclNames.Num())
