@@ -63,7 +63,7 @@ private:
 	FHeterogeneousVolumeData HeterogeneousVolumeData;
 
 	// Cache UObject values
-	UMaterialInterface* MaterialInterface;
+	TWeakObjectPtr<UMaterialInterface> WeakMaterialInterface;
 	FMaterialRelevance MaterialRelevance;
 };
 
@@ -79,7 +79,7 @@ FHeterogeneousVolumeSceneProxy::FHeterogeneousVolumeSceneProxy(UHeterogeneousVol
 #else
 	, HeterogeneousVolumeData(this)
 #endif
-	, MaterialInterface(InComponent->GetMaterial(0))
+	, WeakMaterialInterface(InComponent->GetMaterial(0))
 {
 	bIsHeterogeneousVolume = true;
 	bCastDynamicShadow = InComponent->CastShadow;
@@ -100,10 +100,10 @@ FHeterogeneousVolumeSceneProxy::FHeterogeneousVolumeSceneProxy(UHeterogeneousVol
 
 	if (InComponent->MaterialInstanceDynamic)
 	{
-		MaterialInterface = InComponent->MaterialInstanceDynamic;
+		WeakMaterialInterface = InComponent->MaterialInstanceDynamic.Get();
 	}
 
-	if (MaterialInterface)
+	if (UMaterialInterface* MaterialInterface = WeakMaterialInterface.Get())
 	{
 		MaterialRelevance = MaterialInterface->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
 	}
@@ -196,6 +196,9 @@ void FHeterogeneousVolumeSceneProxy::GetDynamicMeshElements(
 
 	if (ViewFamily.EngineShowFlags.HeterogeneousVolumes)
 	{
+		// IsValid - bEvenIfPendingKill = false, bThreadsafeTest = true
+		UMaterialInterface* MaterialInterface = WeakMaterialInterface.IsValid(false, true) ? WeakMaterialInterface.GetEvenIfUnreachable() : nullptr;
+
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			if (VisibilityMap & (1 << ViewIndex))
@@ -626,6 +629,8 @@ void UHeterogeneousVolumeComponent::SetMaterial(int32 ElementIndex, UMaterialInt
 			MaterialInstanceDynamic = CreateOrCastToMID(MaterialInterface);
 		}
 		OnSparseVolumeTextureChanged(GetSparseVolumeTexture(MaterialInterface, 0 /*SVTParameterIndex*/));
+
+		MarkRenderStateDirty();
 	}
 }
 
@@ -642,6 +647,8 @@ void UHeterogeneousVolumeComponent::TickComponent(float DeltaTime, ELevelTick Ti
 		if (MaterialInterface)
 		{
 			MaterialInstanceDynamic = CreateOrCastToMID(MaterialInterface);
+
+			MarkRenderStateDirty();
 		}
 	}
 
