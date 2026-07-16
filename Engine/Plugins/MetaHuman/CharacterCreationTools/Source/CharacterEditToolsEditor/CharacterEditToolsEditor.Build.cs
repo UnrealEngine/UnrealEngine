@@ -24,6 +24,7 @@ public class CharacterEditToolsEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"UnrealEd",
+			"Projects",
 			"InputCore",
 			"PropertyEditor",
 			"ToolWidgets",

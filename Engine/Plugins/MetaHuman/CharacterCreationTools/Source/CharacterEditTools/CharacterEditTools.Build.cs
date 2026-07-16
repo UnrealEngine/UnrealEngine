@@ -20,7 +20,6 @@ public class CharacterEditTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"SlateCore",
-			"Projects",
 		});
 	}
 }

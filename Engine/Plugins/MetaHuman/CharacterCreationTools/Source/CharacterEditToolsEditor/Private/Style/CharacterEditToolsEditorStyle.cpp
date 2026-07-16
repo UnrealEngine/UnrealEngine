@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Style/CharacterEditToolsStyle.h"
+#include "Style/CharacterEditToolsEditorStyle.h"
 
 // Core
 #include "Misc/Paths.h"
@@ -12,7 +12,7 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
-FCharacterEditToolsStyle::FCharacterEditToolsStyle()
+FCharacterEditToolsEditorStyle::FCharacterEditToolsEditorStyle()
 	: FSlateStyleSet{ TEXT("CharacterEditToolsStyle") }
 {
 	// Icon assets live in this plugin's content; host editors reuse this set instead of copying them.
@@ -37,18 +37,18 @@ FCharacterEditToolsStyle::FCharacterEditToolsStyle()
 	Set(TEXT("CharacterEditTools.Move"), new IMAGE_BRUSH(TEXT("UI/Icons/FaceMoveTool_16"), Icon16));
 }
 
-void FCharacterEditToolsStyle::Register()
+void FCharacterEditToolsEditorStyle::Register()
 {
 	FSlateStyleRegistry::RegisterSlateStyle(Get());
 }
 
-void FCharacterEditToolsStyle::Unregister()
+void FCharacterEditToolsEditorStyle::Unregister()
 {
 	FSlateStyleRegistry::UnRegisterSlateStyle(Get());
 }
 
-const FCharacterEditToolsStyle& FCharacterEditToolsStyle::Get()
+const FCharacterEditToolsEditorStyle& FCharacterEditToolsEditorStyle::Get()
 {
-	static FCharacterEditToolsStyle Inst;
+	static FCharacterEditToolsEditorStyle Inst;
 	return Inst;
 }

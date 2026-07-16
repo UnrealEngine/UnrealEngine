@@ -17,7 +17,7 @@
 #include "Tools/InteractiveToolsCommands.h"
 
 // CharacterEditTools
-#include "Style/CharacterEditToolsStyle.h"
+#include "Style/CharacterEditToolsEditorStyle.h"
 
 /**
  * Registers one shared command (like UI_COMMAND, but takes its icon from the shared style set via the
@@ -35,12 +35,12 @@
 		FInputChord{})
 
 /**
- * CRTP base declaring the commands shared across editor plugins, with icons from FCharacterEditToolsStyle.
+ * CRTP base declaring the commands shared across editor plugins, with icons from FCharacterEditToolsEditorStyle.
  * Derive as your own context type and call RegisterSharedCommands() from RegisterCommands():
- *   class FMyToolCommands : public TCharacterEditToolCommands<FMyToolCommands> { ... };
+ *   class FMyToolCommands : public TCharacterEditToolsEditorCommands<FMyToolCommands> { ... };
  */
 template<typename DerivedType>
-class TCharacterEditToolCommands : public TInteractiveToolCommands<DerivedType>
+class TCharacterEditToolsEditorCommands : public TInteractiveToolCommands<DerivedType>
 {
 public:
 
@@ -67,7 +67,7 @@ public:
 
 protected:
 
-	TCharacterEditToolCommands(const FName InContextName, const FText& InContextDesc, const FName InContextParent, const FName InStyleSetName)
+	TCharacterEditToolsEditorCommands(const FName InContextName, const FText& InContextDesc, const FName InContextParent, const FName InStyleSetName)
 		: TInteractiveToolCommands<DerivedType>(InContextName, InContextDesc, InContextParent, InStyleSetName)
 	{
 	}
@@ -75,7 +75,7 @@ protected:
 	/** Registers the shared commands; icons come from the shared style set, not this context's. */
 	void RegisterSharedCommands()
 	{
-		const FName SharedStyleSetName = FCharacterEditToolsStyle::Get().GetStyleSetName();
+		const FName SharedStyleSetName = FCharacterEditToolsEditorStyle::Get().GetStyleSetName();
 
 		REGISTER_CHARACTER_TOOL_COMMAND(LoadMaterialsTools, "Materials", "Use the materials controls to customize the character's appearance.", "Materials", RadioButton);
 

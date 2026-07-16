@@ -11,6 +11,7 @@
 #include "Modules/ModuleManager.h"
 
 // CharacterEditToolsEditor
+#include "Style/CharacterEditToolsEditorStyle.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditDirectMappingCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditMeshSlotCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditTextureSelectionMappingCustomization.h"
@@ -27,6 +28,8 @@ class FCharacterEditToolsEditorModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		FCharacterEditToolsEditorStyle::Register();
+
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			FCharacterMaterialMeshSlot::StaticStruct()->GetFName(),
@@ -47,6 +50,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		FCharacterEditToolsEditorStyle::Unregister();
+
 		// StaticStruct() is unsafe once the UObject system has torn down, which can happen before module
 		// shutdown; skip the unregister in that case (the customizations go away with the system anyway).
 		if (UObjectInitialized())
