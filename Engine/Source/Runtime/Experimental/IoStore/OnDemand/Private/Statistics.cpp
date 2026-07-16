@@ -127,7 +127,7 @@ FOnDemandImmediateAnalytic MakeAnalyticsEventFromResult(const TCHAR* EventName, 
 	if (!Result.HasError())
 	{
 		ErrorCode = TEXTVIEW("Success");
-		ErrorJson = TEXTVIEW("{\"Root\":{\"ErrorCodeString\":\"Success\", \"ModuleIdString\":\"UnifiedError\"}}");
+		ErrorJson = TEXTVIEW("{\"ErrorCodeString\":\"Success\", \"ModuleIdString\":\"UE::IoStore::OnDemand\"}");
 	}
 	else
 	{
