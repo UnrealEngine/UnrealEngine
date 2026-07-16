@@ -7330,39 +7330,16 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	FValueRef SubsurfaceProfileArg;
-	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SSS) && SubsurfaceProfile)
+	// This expression opts into on-demand input resolution (see GetBuildParams), so the builder does not
+	// pre-build our inputs. Batch-request our own inputs (mirroring the builder's default pre-pass), plus
+	// the out-of-band Substrate thickness input pulled from the thickness stack (which belongs to an ancestor
+	// node, not to us, so it is never auto-requested). The single UE_MIR_CHECKPOINT below then defers once
+	// until every producer is built - crucially BEFORE the non-idempotent RegisterSubstrateSharedLocalBasis
+	// runs, so that side effect executes exactly once on the resolved pass.
+	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
-		SubsurfaceProfileArg = CreateSubsurfaceProfileParameter(Em, SubsurfaceProfile);
+		Em.TryInput(It.Input);
 	}
-	else
-	{
-		SubsurfaceProfileArg = CreateDefaultSubsurfaceProfileParameter(Em);
-	}
-
-	FValueRef SpecularProfileArg = Em.ConstantFloat(0.0f);
-	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SpecularProfile))
-	{
-		const FName SpecularProfileParameterName = SpecularProfile::CreateSpecularProfileParameterName(SpecularProfile);
-		SpecularProfileArg = Em.CastToFloat(Em.NamedPrimitiveUniform(SpecularProfileParameterName, Em.ConstantFloat(0.0f)), 1);
-	}
-	else
-	{
-		SpecularProfileArg = Em.ConstantFloat(0.0f);
-	}
-
-	const float DefaultSpecular = 0.5f;
-	const float DefaultF0 = DielectricSpecularToF0(DefaultSpecular);
-
-	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
-	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
-	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
-	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
-	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
-
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
-	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
 	FValueRef ThicknessArg;
 	if (SubstrateOperator.ThicknessIndex != INDEX_NONE)
@@ -7397,6 +7374,46 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 		ThicknessArg = Em.ConstantFloat(SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
 	}
 	check(ThicknessArg.IsValid());
+
+	// All input producers (own inputs + thickness) have been requested above; defer once here if any are
+	// still building. On re-entry they are all built and the side-effecting body below runs exactly once.
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef SubsurfaceProfileArg;
+	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SSS) && SubsurfaceProfile)
+	{
+		SubsurfaceProfileArg = CreateSubsurfaceProfileParameter(Em, SubsurfaceProfile);
+	}
+	else
+	{
+		SubsurfaceProfileArg = CreateDefaultSubsurfaceProfileParameter(Em);
+	}
+
+	FValueRef SpecularProfileArg = Em.ConstantFloat(0.0f);
+	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SpecularProfile))
+	{
+		const FName SpecularProfileParameterName = SpecularProfile::CreateSpecularProfileParameterName(SpecularProfile);
+		SpecularProfileArg = Em.CastToFloat(Em.NamedPrimitiveUniform(SpecularProfileParameterName, Em.ConstantFloat(0.0f)), 1);
+	}
+	else
+	{
+		SpecularProfileArg = Em.ConstantFloat(0.0f);
+	}
+
+	const float DefaultSpecular = 0.5f;
+	const float DefaultF0 = DielectricSpecularToF0(DefaultSpecular);
+
+	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
+	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
+	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
+	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
+
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
+	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+
+	// ThicknessArg was resolved in the on-demand prologue above (before this non-idempotent side effect).
 
 	FValueRef EmissiveColorArg				= CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
 	FValueRef DiffuseAlbedoArg				= CompileWithDefaultFloat3(Em, DiffuseAlbedo, 0.18f, 0.18f, 0.18f);
