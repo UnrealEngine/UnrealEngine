@@ -3,6 +3,7 @@
 #include "ModularTestSelfTests.h"
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestDiscovery.h"
+#include "ModularTestEnvFingerprint.h"
 #include "ModularTestRegistry.h"
 #include "ModularTestRunner.h"
 #include "ModularTestScheduler.h"
@@ -983,6 +984,56 @@ void USelfTest_EnsureFailsWhenTolerant::RunTest_Implementation(UModularTestSuite
 	ClearDiagnostics();
 
 	AssertEqual_Int(TEXT("A tolerant test counts an ensure exactly once"), ErrorsAdded, 1);
+}
+
+void USelfTest_EnvFingerprintLines::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FConfigSection DevSettingsSection;
+	DevSettingsSection.Add(FName(TEXT("SpectatorControllerIndices")), FConfigValue(TEXT("(0)")));
+
+	FConfigSection WatchedSection;
+	WatchedSection.Add(FName(TEXT("PlayNumberOfClients")), FConfigValue(TEXT("2")));
+
+	FConfigSection UnwatchedSection;
+	UnwatchedSection.Add(FName(TEXT("RecentlyOpenedTab")), FConfigValue(TEXT("Foo")));
+
+	FConfigSection LongValueSection;
+	LongValueSection.Add(FName(TEXT("BigValue")), FConfigValue(*FString::ChrN(300, TEXT('x'))));
+
+	TMap<FString, FConfigSection> Sections;
+	Sections.Add(TEXT("/Script/FakeGame.FakeDeveloperSettings"), DevSettingsSection);
+	Sections.Add(TEXT("/Script/UnrealEd.LevelEditorPlaySettings"), WatchedSection);
+	Sections.Add(TEXT("/Script/UnrealEd.EditorLayout"), UnwatchedSection);
+	Sections.Add(TEXT("/Script/FakeGame.FakeLongDeveloperSettings"), LongValueSection);
+
+	FConfigFile UserConfig;
+	UserConfig.Append(MoveTemp(Sections));
+
+	TArray<FString> WatchedList;
+	WatchedList.Add(TEXT("/Script/UnrealEd.LevelEditorPlaySettings"));
+
+	const TArray<FString> Lines = UE::MTF::BuildConfigFingerprintLines(UserConfig, WatchedList);
+
+	auto HasLineContaining = [&Lines](const TCHAR* Needle)
+	{
+		for (const FString& Line : Lines)
+		{
+			if (Line.Contains(Needle))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	AssertEqual_Int(TEXT("Reported line count"), Lines.Num(), 3);
+	AssertTrue(TEXT("DeveloperSettings section reported by suffix"), HasLineContaining(TEXT("SpectatorControllerIndices=(0)")));
+	AssertTrue(TEXT("Watched section reported"), HasLineContaining(TEXT("PlayNumberOfClients=2")));
+	AssertFalse(TEXT("Unwatched section skipped"), HasLineContaining(TEXT("RecentlyOpenedTab")));
+	AssertTrue(TEXT("Oversized value truncated"), HasLineContaining(TEXT("xxx...")));
+#endif // WITH_MODULAR_TEST_RUNNER
 }
 
 void USelfTest_ConfigCategoryDroppedOnlyWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)

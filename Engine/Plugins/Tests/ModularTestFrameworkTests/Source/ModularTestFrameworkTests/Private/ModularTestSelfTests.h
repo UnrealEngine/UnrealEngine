@@ -411,6 +411,16 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// The environment fingerprint reports keys from *DeveloperSettings sections and explicitly watched sections,
+// skips everything else, and truncates oversized values.
+UCLASS()
+class USelfTest_EnvFingerprintLines : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // A category injected into the project ignore-list config is dropped for a tolerant test and kept for a strict
 // one. Drives a stack-local FErrorLogCapture directly so the executor's GLog/GActive registration is untouched.
 UCLASS()

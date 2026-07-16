@@ -6,6 +6,7 @@
 
 #include "ModularTestLog.h"
 #include "ModularTestDiscovery.h"
+#include "ModularTestEnvFingerprint.h"
 #include "ModularTestRegistry.h"
 #include "ModularTestScheduler.h"
 #include "ModularSpec.h"
@@ -647,6 +648,8 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 {
 	check(IsInGameThread());
 	check(GEngine);
+
+	UE::MTF::LogEnvironmentFingerprint();
 
 	// Capture only the primitives needed for dispatch; RegisterWithAutomation takes ownership of Params.
 	const bool bRunAll = Params.bRunAll;
