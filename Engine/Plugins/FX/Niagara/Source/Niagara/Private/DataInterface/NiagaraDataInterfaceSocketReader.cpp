@@ -505,6 +505,26 @@ void UNiagaraDataInterfaceSocketReader::PostInitProperties()
 	}
 }
 
+void UNiagaraDataInterfaceSocketReader::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Migrate the deprecated TLazyObjectPtr GUID to the new TSoftObjectPtr.
+	if (SourceActorRef.IsNull() && SourceActor_DEPRECATED.GetUniqueID().IsValid())
+	{
+		const FSoftObjectPath MigratedPath = SourceActor_DEPRECATED.ToSoftObjectPath();
+		if (!MigratedPath.IsNull())
+		{
+			SourceActorRef = MigratedPath;
+			SourceActor_DEPRECATED.Reset();
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+}
+
 #if WITH_EDITORONLY_DATA
 void UNiagaraDataInterfaceSocketReader::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
 {
@@ -643,7 +663,7 @@ bool UNiagaraDataInterfaceSocketReader::InitPerInstanceData(void* PerInstanceDat
 
 	if ( SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::SourceOnly )
 	{
-		InstanceData->SocketUtils->SetAllowSource(SourceActor, SourceAsset);
+		InstanceData->SocketUtils->SetAllowSource(SourceActorRef.Get(), SourceAsset);
 	}
 #if WITH_EDITOR
 	InstanceData->SocketUtils->SetEditorPreviewAsset(EditorPreviewAsset);
@@ -769,7 +789,7 @@ bool UNiagaraDataInterfaceSocketReader::Equals(const UNiagaraDataInterface* Othe
 	#if WITH_EDITORONLY_DATA
 		&& OtherTyped->EditorPreviewAsset == EditorPreviewAsset
 	#endif
-		&& OtherTyped->SourceActor == SourceActor
+		&& OtherTyped->SourceActorRef == SourceActorRef
 		&& OtherTyped->SourceAsset == SourceAsset
 		&& OtherTyped->AttachComponentClass == AttachComponentClass
 		&& OtherTyped->AttachComponentTag == AttachComponentTag
@@ -791,7 +811,7 @@ bool UNiagaraDataInterfaceSocketReader::CopyToInternal(UNiagaraDataInterface* De
 #if WITH_EDITORONLY_DATA
 	OtherTyped->EditorPreviewAsset = EditorPreviewAsset;
 #endif
-	OtherTyped->SourceActor = SourceActor;
+	OtherTyped->SourceActorRef = SourceActorRef;
 	OtherTyped->SourceAsset = SourceAsset;
 	OtherTyped->AttachComponentClass = AttachComponentClass;
 	OtherTyped->AttachComponentTag = AttachComponentTag;
