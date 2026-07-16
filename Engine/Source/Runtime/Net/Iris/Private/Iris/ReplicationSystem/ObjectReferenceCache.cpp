@@ -1077,7 +1077,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 
 			if (ShouldAsyncLoad() && !ResolveContext.bForceSyncLoad)
 			{
-				if (bIrisAllowAsyncReload)
+				if (bIrisAllowAsyncReload && ObjOuter)
 				{
 					// Construct full object path:
 					const bool bUseSubObjectDelimiter = ObjOuter->GetClass() != UPackage::StaticClass() && ObjOuter->GetOuter()->GetClass() == UPackage::StaticClass();
