@@ -95,7 +95,7 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 		FNiagaraEditorModule& NiagaraEditorModule = FNiagaraEditorModule::Get();
 		if(TSharedPtr<INiagaraEditorTypeUtilities> TypeUtilities = NiagaraEditorModule.GetTypeUtilities(ParameterType))
 		{
-			if(TypeUtilities->CanCreateParameterEditor())
+			if (ensure(UserParameterScriptVariable != nullptr) && TypeUtilities->CanCreateParameterEditor())
 			{
 				TSharedPtr<SNiagaraParameterEditor> ParameterEditor = TypeUtilities->CreateParameterEditor(ParameterType, UserParameterScriptVariable->Metadata.DisplayUnit, UserParameterScriptVariable->Metadata.WidgetCustomization).ToSharedRef();
 				// since the color editor is in a wrap box using the allotted size, we have to make sure to give it plenty of space so it doesn't start wrapping immediately
