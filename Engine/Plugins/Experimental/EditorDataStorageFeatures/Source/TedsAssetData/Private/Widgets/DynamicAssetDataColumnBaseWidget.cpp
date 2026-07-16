@@ -9,10 +9,44 @@
 #include "Internationalization/Text.h"
 #include "SHyperlinkAssetPreviewWidget.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsAssetDataHelper.h"
+#include "TedsAssetDataStructs.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "Widgets/SBoxPanel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicAssetDataColumnBaseWidget)
+
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+//                                   Factory
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+void UDynamicAssetDataColumnWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	const RowHandle TooltipRow = UE::TedsAssetData::AssetWidgetFactoryHelper::FindTooltipPurpose(DataStorageUi);
+	const RowHandle GeneralRow = DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID());
+
+	// Asset-reference tag columns that render as a dynamic asset hyperlink in the cell and a "Label: Value" row in the tooltip. 
+	static const FName AssetReferenceColumnIdentifiers[] =
+	{
+		FName("ParentClass"),
+		FName("PhysicsAsset"),
+		FName("ShadowPhysicsAsset"),
+		FName("Skeleton"),
+		FName("SourceTexture"),
+	};
+
+	for (const FName& Identifier : AssetReferenceColumnIdentifiers)
+	{
+		DataStorageUi.RegisterWidgetFactory<FDynamicAssetDataColumnBaseWidgetConstructor>(
+			GeneralRow, TColumn<FItemStringAttributeColumn_Experimental>(Identifier));
+		DataStorageUi.RegisterWidgetFactory<FDynamicAssetDataColumnTooltipWidgetConstructor>(
+			TooltipRow, TColumn<FItemStringAttributeColumn_Experimental>(Identifier));
+	}
+}
 
 namespace UE::DynamicColumn::Utilities
 {
@@ -31,23 +65,20 @@ namespace UE::DynamicColumn::Utilities
 			}
 		}
 		return AssetData;
-	}	
+	}
 }
 
-void UDynamicAssetDataColumnBaseWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
-	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
-{
-	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FDynamicAssetDataColumnBaseWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FItemStringAttributeColumn_Experimental>("ParentClass"));
-	DataStorageUi.RegisterWidgetFactory<FDynamicAssetDataColumnBaseWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FItemStringAttributeColumn_Experimental>("Skeleton"));
-	DataStorageUi.RegisterWidgetFactory<FDynamicAssetDataColumnBaseWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FItemStringAttributeColumn_Experimental>("SourceTexture"));
-	DataStorageUi.RegisterWidgetFactory<FDynamicAssetDataColumnBaseWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FItemStringAttributeColumn_Experimental>("PhysicsAsset"));
-	DataStorageUi.RegisterWidgetFactory<FDynamicAssetDataColumnBaseWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FItemStringAttributeColumn_Experimental>("ShadowPhysicsAsset"));
-
-}
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+//                                    Base
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 FDynamicAssetDataColumnBaseWidgetConstructor::FDynamicAssetDataColumnBaseWidgetConstructor()
-	: FSimpleWidgetConstructor(StaticStruct())
+	: FDynamicAssetDataColumnBaseWidgetConstructor(StaticStruct())
+{
+}
+
+FDynamicAssetDataColumnBaseWidgetConstructor::FDynamicAssetDataColumnBaseWidgetConstructor(const UScriptStruct* InTypeInfo)
+	: FAssetDataWidgetConstructorBase(InTypeInfo)
 {
 }
 
@@ -57,7 +88,6 @@ TSharedPtr<SWidget> FDynamicAssetDataColumnBaseWidgetConstructor::CreateWidget(U
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
-	using namespace UE::Editor::DataStorage::Queries;
 
 	FAttributeBinder Binder(TargetRow, DataStorage);
 
@@ -94,4 +124,67 @@ TSharedPtr<SWidget> FDynamicAssetDataColumnBaseWidgetConstructor::CreateWidget(U
 			.AssetData(AssetDataAttribute)
 			.OnNavigateAsset(OnNavigate)
 		];
+}
+
+FText FDynamicAssetDataColumnBaseWidgetConstructor::CreateWidgetDisplayNameText(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const
+{
+	if (const FName* DynamicTemplate = MatchedDynamicTemplates.Find(FItemStringAttributeColumn_Experimental::StaticStruct()))
+	{
+		if (const FItemStringAttributeColumn_Experimental* Column =
+			DataStorage->GetColumn<FItemStringAttributeColumn_Experimental>(Row, *DynamicTemplate))
+		{
+			if (Column->AttributeMetadata.IsValid() && !Column->AttributeMetadata->DisplayName.IsEmpty())
+			{
+				return Column->AttributeMetadata->DisplayName;
+			}
+
+			// No cached metadata: derive a readable label from the column identifier (e.g. "PhysicsAsset" -> "Physics Asset").
+			return FText::AsCultureInvariant(FName::NameToDisplayString(DynamicTemplate->ToString(), /*bIsBool*/false));
+		}
+	}
+
+	return FAssetDataWidgetConstructorBase::CreateWidgetDisplayNameText(DataStorage, Row);
+}
+
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+//                                  Tooltip
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+FDynamicAssetDataColumnTooltipWidgetConstructor::FDynamicAssetDataColumnTooltipWidgetConstructor()
+	: FDynamicAssetDataColumnTooltipWidgetConstructor(StaticStruct())
+{
+}
+
+FDynamicAssetDataColumnTooltipWidgetConstructor::FDynamicAssetDataColumnTooltipWidgetConstructor(const UScriptStruct* InTypeInfo)
+	: FDynamicAssetDataColumnBaseWidgetConstructor(InTypeInfo)
+{
+}
+
+FName FDynamicAssetDataColumnTooltipWidgetConstructor::GetStyleName() const
+{
+	static const FName Tooltip("Tooltip");
+	return Tooltip;
+}
+
+TSharedPtr<SWidget> FDynamicAssetDataColumnTooltipWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+
+	FName* DynamicTemplates = MatchedDynamicTemplates.Find(FItemStringAttributeColumn_Experimental::StaticStruct());
+
+	if (!DynamicTemplates)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FAttributeBinder Binder(TargetRow, DataStorage);
+
+	return TedsAssetDataHelper::MakeHorizontalLabelValueRow(
+		CreateWidgetDisplayNameText(DataStorage, TargetRow),
+		Binder.BindText(*DynamicTemplates, &FItemStringAttributeColumn_Experimental::Value),
+		GetStyleName());
 }
