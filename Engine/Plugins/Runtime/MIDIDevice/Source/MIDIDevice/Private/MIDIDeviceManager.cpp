@@ -5,6 +5,7 @@
 #include "MIDIDeviceControllerBase.h"
 #include "MIDIDeviceLog.h"
 #include "portmidi.h"
+#include "HAL/IConsoleManager.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/ScriptInterface.h"
 
@@ -17,9 +18,21 @@ bool UMIDIDeviceManager::bIsInitialized = false;
 TArray<FMIDIDeviceInfo> UMIDIDeviceManager::MIDIInputDevicesInfo;
 TArray<FMIDIDeviceInfo> UMIDIDeviceManager::MIDIOutputDevicesInfo;
 
+static bool bMIDIDeviceManagerEnabled = true;
+static FAutoConsoleVariableRef CVarMIDIDeviceManagerEnabled(
+	TEXT("MIDIDevice.EnableDeviceManager"),
+	bMIDIDeviceManagerEnabled,
+	TEXT("Whether the MIDIDevice plugin's MIDI device manager is allowed to initialize."));
+
 
 void UMIDIDeviceManager::StartupMIDIDeviceManager()
 {
+	if (!bMIDIDeviceManagerEnabled)
+	{
+		UE_LOGF(LogMIDIDevice, Log, "MIDI device manager from MIDIDevice plugin is disabled (MIDIDevice.EnableDeviceManager=0).");
+		return;
+	}
+
 	if (ensure(!bIsInitialized))
 	{
 		const PmError PMError = Pm_Initialize();
