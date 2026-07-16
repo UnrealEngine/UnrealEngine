@@ -35,7 +35,7 @@ namespace PCGSkinnedMeshSelector
 		{
 			if (InstanceList.Descriptor.SkinnedAsset == Asset &&
 				// TODO: InstanceList.Descriptor.bReverseCulling == bReverseCulling &&
-				// TODO: InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
+				InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
 				InstanceList.AttributePartitionIndex == AttributePartitionIndex)
 			{
 				return InstanceList;
@@ -44,7 +44,7 @@ namespace PCGSkinnedMeshSelector
 
 		FPCGSkinnedMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
 		NewInstanceList.Descriptor.SkinnedAsset = Asset;
-		// TODO: NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
+		NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
 		// TODO: NewInstanceList.Descriptor.bReverseCulling = bReverseCulling;
 		NewInstanceList.AttributePartitionIndex = AttributePartitionIndex;
 		NewInstanceList.PointData = InPointData;
@@ -285,12 +285,11 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 				}
 				else
 				{
-					TArray<TSoftObjectPtr<UMaterialInterface>> DummyMaterialList;
 					FPCGSkinnedMeshInstanceList& InstanceList = PCGSkinnedMeshSelector::GetInstanceList(
 						OutMeshInstances,
 						CurrentPartitionDescriptor,
 						CurrentPartitionDescriptor.SkinnedAsset,
-						DummyMaterialList,
+						CurrentPartitionDescriptor.OverrideMaterials,
 						bReverseTransform,
 						InPointData,
 						PartitionIndex

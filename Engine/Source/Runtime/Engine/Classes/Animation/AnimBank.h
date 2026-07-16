@@ -532,6 +532,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "SkinnedAsset"))
 	TObjectPtr<class UTransformProviderData> TransformProvider;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "TransformProvider"))
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
 USTRUCT()
@@ -576,6 +579,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "SkinnedAsset"))
 	TSoftObjectPtr<class UTransformProviderData> TransformProvider;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "TransformProvider"))
+	TArray<TSoftObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
 class FAnimBankTransformProviderProxy;

@@ -12,9 +12,12 @@
 #include "EngineUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Serialization/ArchiveCrc32.h"
+#include "ISMPartition/ISMComponentDescriptor.h"
 #include "Logging/MessageLog.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
+#include "Serialization/ArchiveCrc32.h"
 #include "ReferenceSkeleton.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
@@ -1856,6 +1859,34 @@ bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponent
 		(!BodyInstance.DoesUseCollisionProfile() || (BodyInstance.GetCollisionProfileName() == Other.BodyInstance.GetCollisionProfileName()));
 }
 
+static UMaterialInterface* GetMaterial(UMaterialInterface* MaterialInterface, UInstancedSkinnedMeshComponent* Component)
+{
+	if (MaterialInterface && !MaterialInterface->IsAsset())
+	{
+		// If the material is equivalent to its parent, just take a reference to its parent rather than making another redundant object 
+		if (UMaterialInstance* Instance = Cast<UMaterialInstance>(MaterialInterface); Instance && Instance->IsRedundant())
+		{
+			MaterialInterface = Instance->Parent;
+		}
+		else
+		{
+			// As override materials are normally outered to their owner component, we need to duplicate them here to make sure we don't create
+			// references to actors in other levels (for packed level instances or HLOD actors).
+			MaterialInterface = FISMComponentDescriptorBase::DuplicateMaterialInterface(*MaterialInterface, *Component);
+
+			// If the MID we just duplicated has a nanite override that's also not an asset, duplicate that too
+			UMaterialInstanceDynamic* OverrideMID = Cast<UMaterialInstanceDynamic>(MaterialInterface);
+			UMaterialInterface* NaniteOverride = OverrideMID ? OverrideMID->GetNaniteOverride() : nullptr;
+			if (NaniteOverride && !NaniteOverride->IsAsset())
+			{
+				OverrideMID->SetNaniteOverride(FISMComponentDescriptorBase::DuplicateMaterialInterface(*NaniteOverride, *Component));
+			}
+		}
+	}
+
+	return MaterialInterface;
+};
+
 FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor()
 	: FSkinnedMeshComponentDescriptorBase(NoInit)
 {
@@ -1872,7 +1903,7 @@ FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor(const FSoftSkin
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset.LoadSynchronous();
 	TransformProvider = InDescriptor.TransformProvider.LoadSynchronous();
-	// AB-TODO: Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TSoftObjectPtr<UMaterialInterface> Material) { return Material.LoadSynchronous(); });
+	Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TSoftObjectPtr<UMaterialInterface> Material) { return Material.LoadSynchronous(); });
 	// AB-TODO: OverlayMaterial = InDescriptor.OverlayMaterial.LoadSynchronous();
 	// AB-TODO: Algo::Transform(InDescriptor.RuntimeVirtualTextures, RuntimeVirtualTextures, [](TSoftObjectPtr<URuntimeVirtualTexture> RVT) { return RVT.LoadSynchronous(); });
 	Hash = InDescriptor.Hash;
@@ -1891,6 +1922,7 @@ void FSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshCompon
 
 	SkinnedAsset = Template->GetSkinnedAsset();
 	TransformProvider = Template->GetTransformProvider();
+	Algo::Transform(Template->OverrideMaterials, OverrideMaterials, [](TObjectPtr<UMaterialInterface> Material) { return Material; });
 }
 
 uint32 FSkinnedMeshComponentDescriptor::ComputeHash() const
@@ -1911,6 +1943,12 @@ void FSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCompone
 	Component->SetSkinnedAsset(SkinnedAsset);
 	Component->NotifyIfSkinnedAssetChanged();
 	Component->SetTransformProvider(TransformProvider);
+	
+	Component->OverrideMaterials.Empty(OverrideMaterials.Num());
+	for (UMaterialInterface* OverrideMaterial : OverrideMaterials)
+	{
+		Component->OverrideMaterials.Add(GetMaterial(OverrideMaterial, Component));
+	}
 }
 
 void FSkinnedMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
@@ -1929,6 +1967,7 @@ bool FSkinnedMeshComponentDescriptor::operator==(const FSkinnedMeshComponentDesc
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
 		SkinnedAsset == Other.SkinnedAsset &&
 		TransformProvider == Other.TransformProvider &&
+		OverrideMaterials == Other.OverrideMaterials &&
 		Super::operator==(Other);
 }
 
@@ -1948,7 +1987,7 @@ FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor(const F
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset;
 	TransformProvider = InDescriptor.TransformProvider;
-	// AB-TODO: Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TObjectPtr<UMaterialInterface> Material) { return Material; });
+	 Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TObjectPtr<UMaterialInterface> Material) { return Material; });
 	// AB-TODO: OverlayMaterial = InDescriptor.OverlayMaterial;
 	// AB-TODO: Algo::Transform(InDescriptor.RuntimeVirtualTextures, RuntimeVirtualTextures, [](TObjectPtr<URuntimeVirtualTexture> RVT) { return RVT; });
 	Hash = InDescriptor.Hash;
@@ -1966,6 +2005,7 @@ void FSoftSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshCo
 	Super::InitFrom(Template, bInitBodyInstance);
 	SkinnedAsset = Template->GetSkinnedAsset();
 	TransformProvider = Template->GetTransformProvider();
+	Algo::Transform(Template->OverrideMaterials, OverrideMaterials, [](TObjectPtr<UMaterialInterface> Material) { return Material; });
 }
 
 uint32 FSoftSkinnedMeshComponentDescriptor::ComputeHash() const
@@ -1986,6 +2026,11 @@ void FSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCom
 	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
 	Component->NotifyIfSkinnedAssetChanged();
 	Component->SetTransformProvider(TransformProvider.LoadSynchronous());
+	Component->OverrideMaterials.Empty(OverrideMaterials.Num());
+	for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : OverrideMaterials)
+	{
+		Component->OverrideMaterials.Add(GetMaterial(OverrideMaterial.LoadSynchronous(), Component));
+	}
 }
 
 void FSoftSkinnedMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
@@ -2004,6 +2049,7 @@ bool FSoftSkinnedMeshComponentDescriptor::operator==(const FSoftSkinnedMeshCompo
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
 		SkinnedAsset == Other.SkinnedAsset &&
 		TransformProvider == Other.TransformProvider &&
+		OverrideMaterials == Other.OverrideMaterials &&
 		Super::operator==(Other);
 }
 
