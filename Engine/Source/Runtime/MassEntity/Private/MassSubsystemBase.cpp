@@ -12,15 +12,24 @@ namespace UE::Mass
 {
 	namespace Subsystems
 	{
-		void RegisterSubsystemType(TSharedRef<FMassEntityManager> EntityManager, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits)
+		void RegisterSubsystemType(TSharedRef<FMassEntityManager> EntityManager, TSubclassOf<USubsystem> SubsystemClass, FSystemTypeTraits&& Traits)
 		{
 			EntityManager->GetTypeManager().RegisterType(SubsystemClass, MoveTemp(Traits));
 		}
 
-		void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits)
+		void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass, FSystemTypeTraits&& Traits)
 		{
 			if (UMassEntitySubsystem* EntitySubsystem = Collection.InitializeDependency<UMassEntitySubsystem>())
 			{
+				RegisterSubsystemType(EntitySubsystem->GetMutableEntityManager().AsShared(), SubsystemClass, MoveTemp(Traits));
+			}
+		}
+
+		void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass)
+		{
+			if (UMassEntitySubsystem* EntitySubsystem = Collection.InitializeDependency<UMassEntitySubsystem>())
+			{
+				FSystemTypeTraits Traits = FSystemTypeTraits::Make(SubsystemClass);
 				RegisterSubsystemType(EntitySubsystem->GetMutableEntityManager().AsShared(), SubsystemClass, MoveTemp(Traits));
 			}
 		}
@@ -91,7 +100,7 @@ void UMassSubsystemBase::Initialize(FSubsystemCollectionBase& Collection)
 	if (GetClass()->IsChildOf(UMassEntitySubsystem::StaticClass()) == false)
 	{
 		// register the given child class with default traits. Child-class can always override the traits data registered here.
-		UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UMassSubsystemBase>());
+		UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass());
 	}
 }
 
@@ -142,7 +151,7 @@ void UMassTickableSubsystemBase::Initialize(FSubsystemCollectionBase& Collection
 	InitializationState.bInitializeCalled = true;
 
 	// register the given child class with default traits. Child-class can always override the traits data registered here.
-	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UMassTickableSubsystemBase>());
+	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass());
 }
 
 void UMassTickableSubsystemBase::PostInitialize()

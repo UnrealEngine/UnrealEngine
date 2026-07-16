@@ -31,7 +31,7 @@ namespace UE::Mass::Test
 	{
 		virtual bool InstantTest() override
 		{
-			const FSubsystemTypeTraits TestSubsystemTraits = FSubsystemTypeTraits::Make<UMassTestWorldSubsystem>();
+			const FSystemTypeTraits TestSubsystemTraits = FSystemTypeTraits::Make<UMassTestWorldSubsystem>();
 
 			AITEST_EQUAL("Subsystem bGameThreadOnly value", TestSubsystemTraits.bGameThreadOnly, TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::GameThreadOnly)
 			AITEST_EQUAL("Subsystem ThreadSafeWrite value", TestSubsystemTraits.bThreadSafeWrite, TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::ThreadSafeWrite)
@@ -214,9 +214,17 @@ namespace UE::Mass::Test
 			StaticHandle = FTypeManager::RegisterStaticType<UMassTestWorldSubsystem>();
 			BuiltInTypesDelegateHandle = FTypeManager::OnRegisterBuiltInTypes.AddLambda([](FTypeManager& TypeMgr)
 			{
-				FSubsystemTypeTraits OverriddenTraits;
-				OverriddenTraits.bGameThreadOnly = false;
-				OverriddenTraits.bThreadSafeWrite = true;
+				const FTypeInfo* TypeInfo = TypeMgr.GetTypeInfo(UMassTestWorldSubsystem::StaticClass());
+				const FSystemTypeTraits* DefaultTraits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+				if (DefaultTraits == nullptr)
+				{
+					// leave the registration untouched; InstantTest's assertions will report the failure
+					return;
+				}
+				FSystemTypeTraits OverriddenTraits = *DefaultTraits;
+				// change the default values
+				OverriddenTraits.bGameThreadOnly = !TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::GameThreadOnly;
+				OverriddenTraits.bThreadSafeWrite = !TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::ThreadSafeWrite;
 				TypeMgr.RegisterType(UMassTestWorldSubsystem::StaticClass(), MoveTemp(OverriddenTraits));
 			});
 			return true;
@@ -237,13 +245,15 @@ namespace UE::Mass::Test
 			const FTypeInfo* TypeInfo = TestManager->GetTypeManager().GetTypeInfo(TypeHandle);
 			AITEST_NOT_NULL("Type is registered", TypeInfo);
 
-			const FSubsystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+			const FSystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
 			AITEST_NOT_NULL("Has subsystem traits", Traits);
 			if (Traits)
 			{
 				// Delegate runs AFTER static drain, so the delegate's traits should win
-				AITEST_FALSE("Delegate override: bGameThreadOnly should be false", Traits->bGameThreadOnly);
-				AITEST_TRUE("Delegate override: bThreadSafeWrite should be true", Traits->bThreadSafeWrite);
+				AITEST_NOT_EQUAL("Delegate override: bGameThreadOnly should be different than defaults", Traits->bGameThreadOnly
+					, static_cast<bool>(TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::GameThreadOnly));
+				AITEST_NOT_EQUAL("Delegate override: bThreadSafeWrite should be different than defaults", Traits->bThreadSafeWrite
+					, static_cast<bool>(TMassExternalSubsystemTraits<UMassTestWorldSubsystem>::ThreadSafeWrite));
 			}
 
 			TestManager->Deinitialize();
@@ -259,8 +269,8 @@ namespace UE::Mass::Test
 	{
 		virtual bool InstantTest() override
 		{
-			// Register statically with specific traits
-			FSubsystemTypeTraits StaticTraits;
+			// Register statically with specific traits (use Make<> to get properly initialized traits, then override)
+			FSystemTypeTraits StaticTraits = FSystemTypeTraits::Make<UMassTestEngineSubsystem>();
 			StaticTraits.bGameThreadOnly = false;
 			StaticTraits.bThreadSafeWrite = true;
 			FTypeManager::FStaticTypeRegistrationHandle Handle = FTypeManager::RegisterStaticType(
@@ -270,7 +280,7 @@ namespace UE::Mass::Test
 			TSharedRef<FMassEntityManager> TestManager = MakeInitializedEntityManager(/*bCallPostInitialize=*/false);
 
 			// Simulate what a subsystem's Initialize() would do - register before PostInitialize
-			FSubsystemTypeTraits InstanceTraits;
+			FSystemTypeTraits InstanceTraits = FSystemTypeTraits::Make<UMassTestEngineSubsystem>();
 			InstanceTraits.bGameThreadOnly = true;
 			InstanceTraits.bThreadSafeWrite = false;
 			TestManager->GetTypeManager().RegisterType(UMassTestEngineSubsystem::StaticClass(), MoveTemp(InstanceTraits));
@@ -282,7 +292,7 @@ namespace UE::Mass::Test
 			const FTypeInfo* TypeInfo = TestManager->GetTypeManager().GetTypeInfo(TypeHandle);
 			AITEST_NOT_NULL("Type is registered", TypeInfo);
 
-			const FSubsystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
+			const FSystemTypeTraits* Traits = TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr;
 			AITEST_NOT_NULL("Has subsystem traits", Traits);
 			if (Traits)
 			{
@@ -379,6 +389,82 @@ namespace UE::Mass::Test
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FTypeManager_StaticRegistration_HandleReassignment, "System.Mass.TypeManager.StaticRegistration.HandleReassignment");
+
+	/** Dynamic (generic) FMassSystem wrappers are shared across EntityManagers and survive the death of the
+	 * manager that first resolved them. FMassSystemBitSet's index space is process-wide, and requirement bitsets
+	 * holding a wrapper's index can outlive any single manager - a GC'd wrapper would leave a permanently dead
+	 * index behind (resolving to a null type at subsystem-caching time). */
+	struct FTypeManager_DynamicWrapper_SurvivesManagerLifecycle : FExecutionTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			UClass* SubsystemClass = UMassTestGameInstanceSubsystem::StaticClass();
+
+			// Register via the runtime path (traits with no SystemStruct indication) - resolves to a dynamic wrapper
+			TSharedPtr<FMassEntityManager> ManagerA = MakeInitializedEntityManager();
+			ManagerA->GetTypeManager().RegisterType(SubsystemClass, FSystemTypeTraits::Make(SubsystemClass));
+			const UScriptStruct* WrapperA = ManagerA->GetTypeManager().FindSystemStructForSubsystem(SubsystemClass);
+			AITEST_NOT_NULL("Dynamic wrapper resolved for manager A", WrapperA);
+			const int32 WrapperIndex = FMassSystemBitSet::GetTypeIndex(TNotNull<const UScriptStruct*>(WrapperA));
+
+			// A second manager resolves the same subsystem class to the very same wrapper struct
+			TSharedRef<FMassEntityManager> ManagerB = MakeInitializedEntityManager();
+			ManagerB->GetTypeManager().RegisterType(SubsystemClass, FSystemTypeTraits::Make(SubsystemClass));
+			const UScriptStruct* WrapperB = ManagerB->GetTypeManager().FindSystemStructForSubsystem(SubsystemClass);
+			AITEST_EQUAL("Both managers resolve to the same wrapper struct", WrapperA, WrapperB);
+
+			// Destroy manager A and force GC - the wrapper and its bitset index must remain valid for manager B
+			ManagerA->Deinitialize();
+			ManagerA.Reset();
+			CollectGarbage(RF_NoFlags);
+
+			const UScriptStruct* ResolvedAfterGC = FMassSystemBitSet::GetTypeAtIndex(WrapperIndex);
+			AITEST_EQUAL("Wrapper's bitset index still resolves after the creating manager died", WrapperB, ResolvedAfterGC);
+
+			// The CacheSubsystem path: manager B can still translate the wrapper back to the subsystem class
+			const UClass* FoundClass = ManagerB->GetTypeManager().GetSystemToSubsystemMap().FindRef(WrapperB);
+			AITEST_EQUAL("Wrapper still maps to the subsystem class in manager B", static_cast<const UClass*>(SubsystemClass), FoundClass);
+
+			ManagerB->Deinitialize();
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FTypeManager_DynamicWrapper_SurvivesManagerLifecycle, "System.Mass.TypeManager.DynamicWrapper.SurvivesManagerLifecycle");
+
+	/** Re-registering a subsystem with a different (static) wrapper must keep the superseded dynamic wrapper's
+	 * bitset index and reverse mapping alive - requirement bitsets resolved before the re-registration still hold
+	 * the old wrapper's index and need it translated back to the subsystem class. */
+	struct FTypeManager_DynamicWrapper_SurvivesSupersede : FExecutionTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			UClass* SubsystemClass = UMassTestLocalPlayerSubsystem::StaticClass();
+
+			// First registration via the runtime path - resolves to a dynamic wrapper
+			TSharedRef<FMassEntityManager> TestManager = MakeInitializedEntityManager();
+			TestManager->GetTypeManager().RegisterType(SubsystemClass, FSystemTypeTraits::Make(SubsystemClass));
+			const UScriptStruct* DynamicWrapper = TestManager->GetTypeManager().FindSystemStructForSubsystem(SubsystemClass);
+			AITEST_NOT_NULL("Dynamic wrapper resolved", DynamicWrapper);
+			const int32 DynamicWrapperIndex = FMassSystemBitSet::GetTypeIndex(TNotNull<const UScriptStruct*>(DynamicWrapper));
+
+			// Re-register with the static wrapper, superseding the dynamic one
+			TestManager->GetTypeManager().RegisterType(SubsystemClass, FSystemTypeTraits::Make<UMassTestLocalPlayerSubsystem>());
+			const UScriptStruct* StaticWrapper = TestManager->GetTypeManager().FindSystemStructForSubsystem(SubsystemClass);
+			AITEST_EQUAL("New resolutions get the static wrapper", static_cast<const UScriptStruct*>(FMassSystem_TestLocalPlayerSubsystem::StaticStruct()), StaticWrapper);
+
+			CollectGarbage(RF_NoFlags);
+
+			// The superseded wrapper's index and reverse mapping must still work (pre-supersede bitsets rely on them)
+			const UScriptStruct* ResolvedAfterSupersede = FMassSystemBitSet::GetTypeAtIndex(DynamicWrapperIndex);
+			AITEST_EQUAL("Superseded wrapper's bitset index still resolves", DynamicWrapper, ResolvedAfterSupersede);
+			const UClass* FoundClass = TestManager->GetTypeManager().GetSystemToSubsystemMap().FindRef(DynamicWrapper);
+			AITEST_EQUAL("Superseded wrapper still maps to the subsystem class", static_cast<const UClass*>(SubsystemClass), FoundClass);
+
+			TestManager->Deinitialize();
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FTypeManager_DynamicWrapper_SurvivesSupersede, "System.Mass.TypeManager.DynamicWrapper.SurvivesSupersede");
 } // namespace UE::Mass::Test
 
 UE_ENABLE_OPTIMIZATION_SHIP

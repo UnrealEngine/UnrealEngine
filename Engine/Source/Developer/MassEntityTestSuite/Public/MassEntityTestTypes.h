@@ -17,6 +17,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Misc/MTAccessDetector.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassSystem.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassSubsystemBase.h"
 #include "MassEntityTestTypes.generated.h"
@@ -650,15 +651,13 @@ private:
 	int Number = 0;
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassTestWorldSubsystem>
+USTRUCT()
+struct FMassSystem_TestWorldSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false,
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassTestWorldSubsystem, FMassSystem_TestWorldSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 UCLASS()
 class UMassTestParallelSubsystem : public UMassSubsystemBase
@@ -666,15 +665,13 @@ class UMassTestParallelSubsystem : public UMassSubsystemBase
 	GENERATED_BODY()
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassTestParallelSubsystem>
+USTRUCT()
+struct FMassSystem_TestParallelSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = true,
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassTestParallelSubsystem, FMassSystem_TestParallelSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/true);
 
 UCLASS()
 class UMassTestEngineSubsystem : public UEngineSubsystem
@@ -682,15 +679,13 @@ class UMassTestEngineSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassTestEngineSubsystem>
+USTRUCT()
+struct FMassSystem_TestEngineSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false,
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassTestEngineSubsystem, FMassSystem_TestEngineSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 UCLASS()
 class UMassTestLocalPlayerSubsystem : public ULocalPlayerSubsystem
@@ -698,15 +693,13 @@ class UMassTestLocalPlayerSubsystem : public ULocalPlayerSubsystem
 	GENERATED_BODY()
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassTestLocalPlayerSubsystem>
+USTRUCT()
+struct FMassSystem_TestLocalPlayerSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false,
-	};
-}; 
+	GENERATED_BODY()
+};
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassTestLocalPlayerSubsystem, FMassSystem_TestLocalPlayerSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 UCLASS()
 class UMassTestGameInstanceSubsystem : public UGameInstanceSubsystem
@@ -714,15 +707,13 @@ class UMassTestGameInstanceSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassTestGameInstanceSubsystem>
+USTRUCT()
+struct FMassSystem_TestGameInstanceSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false,
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassTestGameInstanceSubsystem, FMassSystem_TestGameInstanceSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 namespace UE::Mass::Testing
 {

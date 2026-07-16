@@ -207,7 +207,7 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
 	// Child class can always override the traits registered this way.
-	UE::Mass::Subsystems::RegisterSubsystemType(EntityManager.ToSharedRef(), GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UInstancedActorsSubsystem>());
+	UE::Mass::Subsystems::RegisterSubsystemType(EntityManager.ToSharedRef(), GetClass(), UE::Mass::FSystemTypeTraits::Make<UInstancedActorsSubsystem>());
 }
 
 void UInstancedActorsSubsystem::Deinitialize()

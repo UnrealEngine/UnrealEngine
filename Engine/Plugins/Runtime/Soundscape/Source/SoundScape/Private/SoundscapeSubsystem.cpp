@@ -13,6 +13,9 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(USoundscapeSubsystem, FMassSystem_SoundscapeSubsystem);
+
 static FAutoConsoleCommandWithWorld GResetSoundscape(
 	TEXT("soundscape.ResetSoundscape"),
 	TEXT("Forces restart on all active Soundscape Palettes."),

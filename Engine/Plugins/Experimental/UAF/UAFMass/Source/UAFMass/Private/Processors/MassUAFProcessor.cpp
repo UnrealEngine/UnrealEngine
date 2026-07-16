@@ -10,6 +10,9 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Subsystems/MassUAFSubsystem.h"
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassUAFSubsystem, FMassSystem_MassUAFSubsystem);
+
 DEFINE_LOG_CATEGORY(LogMassUAF);
 
 namespace UE::Mass::ProcessorGroupNames

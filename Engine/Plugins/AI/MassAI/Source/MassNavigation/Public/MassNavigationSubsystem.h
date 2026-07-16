@@ -6,6 +6,7 @@
 #include "HierarchicalHashGrid2D.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassSystem.h"
 #include "MassNavigationSubsystem.generated.h"
 
 UENUM()
@@ -48,12 +49,10 @@ protected:
 	FNavigationObstacleHashGrid2D AvoidanceObstacleGrid;
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassNavigationSubsystem> final
+USTRUCT()
+struct FMassSystem_MassNavigationSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassNavigationSubsystem, FMassSystem_MassNavigationSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);

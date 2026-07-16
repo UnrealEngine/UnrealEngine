@@ -9,6 +9,8 @@
 #include "Misc/SpinLock.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassSystem.h"
+#include "MassTypeManager.h"
 #include "ZoneGraphAnnotationSubsystem.generated.h"
 
 #define UE_API ZONEGRAPHANNOTATIONS_API
@@ -152,14 +154,12 @@ private:
 	int32 CurrentEventStream = 0;
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UZoneGraphAnnotationSubsystem> final
+USTRUCT()
+struct FMassSystem_ZoneGraphAnnotationSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = false
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UZoneGraphAnnotationSubsystem, FMassSystem_ZoneGraphAnnotationSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/false);
 
 #undef UE_API

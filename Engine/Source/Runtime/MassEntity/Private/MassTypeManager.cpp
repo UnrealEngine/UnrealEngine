@@ -2,6 +2,7 @@
 
 #include "MassTypeManager.h"
 #include "MassEntityManager.h"
+#include "MassSystem.h"
 #include "Mass/TestableEnsures.h"
 #include "Mass/EntityElementTypes.h"
 #include "MassEntityRelations.h"
@@ -62,6 +63,26 @@ namespace UE::Mass
 				Registry.Map.Remove(TypeKey);
 			}
 		}
+
+		/**
+		 * Process-global registry of dynamically created FMassSystem wrapper structs, keyed by subsystem class.
+		 * FMassSystemBitSet's index space is process-wide and its FStructTracker references types weakly, while
+		 * requirement bitsets (and the bit indices they hold) routinely outlive a single FTypeManager - a second
+		 * world's entity manager can be mid-tick when the first one is torn down, and processors resolve their
+		 * subsystem requirements only once, at initialization. A collected wrapper would therefore leave a
+		 * permanently dead bitset index behind. To prevent that, wrappers are shared by all FTypeManager instances
+		 * and stay rooted for the lifetime of the process. The registry grows by one entry per distinct UClass
+		 * instance seen without a static FMassSystem wrapper - including reinstanced classes (e.g. Blueprint
+		 * recompiles), whose previous wrappers are abandoned but stay rooted. That growth is accepted: dynamic
+		 * wrappers are a transitional mechanism, and releasing a wrapper is exactly the dead-index scenario this
+		 * registry exists to prevent. Accessed on the game thread only, same as the type registration code that
+		 * reaches it.
+		 */
+		TMap<TObjectKey<const UClass>, UScriptStruct*>& GetDynamicSystemWrappers()
+		{
+			static TMap<TObjectKey<const UClass>, UScriptStruct*> Registry;
+			return Registry;
+		}
 	} // namespace Private
 
 	//-----------------------------------------------------------------------------
@@ -74,6 +95,22 @@ namespace UE::Mass
 	}
 
 	//-----------------------------------------------------------------------------
+	// FSystemTypeTraits
+	//-----------------------------------------------------------------------------
+	FSystemTypeTraits FSystemTypeTraits::Make(TNotNull<UClass*> SubsystemClass)
+	{
+		FSystemTypeTraits Traits;
+		// we don't know anything about the system, so we're making the safe choice
+		Traits.bGameThreadOnly = true;
+		Traits.bThreadSafeWrite = false;
+
+		Traits.SubsystemClass = SubsystemClass;
+		// leaving Traits.SystemStruct empty - will be filled during registration
+
+		return Traits;
+	}
+
+	//-----------------------------------------------------------------------------
 	// FTypeManager
 	//-----------------------------------------------------------------------------
 	FTypeManager::FOnRegisterBuiltInTypes FTypeManager::OnRegisterBuiltInTypes;
@@ -81,6 +118,59 @@ namespace UE::Mass
 	FTypeManager::FTypeManager(FMassEntityManager& InEntityManager)
 		: OuterEntityManager(InEntityManager)
 	{
+	}
+
+	const UScriptStruct* FTypeManager::GetOrCreateGenericSystemWrapper(TNotNull<const UClass*> SubsystemClass, FSystemTypeTraits& OutSystemTraits)
+	{
+		// Can create a UObject (NewObject/AddToRoot) and mutate the process-global wrapper registry, so it must run
+		// on the game thread. Type registration (and the deferred requirement-resolution path that reaches here) is
+		// game-thread only.
+		check(IsInGameThread());
+
+		// Check if this manager has already resolved a wrapper for this subsystem class
+		if (const UScriptStruct* ExistingWrapper = FindSystemStructForSubsystem(static_cast<const UClass*>(SubsystemClass)))
+		{
+			OutSystemTraits.SystemStruct = ExistingWrapper;
+			OutSystemTraits.SubsystemClass = SubsystemClass;
+			return ExistingWrapper;
+		}
+
+		// Wrappers are shared by all FTypeManager instances and never released - see GetDynamicSystemWrappers.
+		// The static wrapper path (UE_DECLARE_MASS_SUBSYSTEM_WRAPPER) remains the canonical solution; dynamic
+		// wrappers are a transitional mechanism for subsystems that haven't migrated yet.
+		// Note: deliberately not caching a reference into the map across the object-creation calls below - they
+		// go through engine code that could conceivably re-enter the registry and rehash it.
+		UScriptStruct* Wrapper = Private::GetDynamicSystemWrappers().FindRef(SubsystemClass);
+		if (Wrapper == nullptr)
+		{
+			// Strip the 'U' prefix from the class name for the wrapper name
+			FString ClassName = SubsystemClass->GetName();
+			if (ClassName.StartsWith(TEXT("U")))
+			{
+				ClassName.RightChopInline(1);
+			}
+
+			// MakeUniqueObjectName guards against distinct subsystem classes sharing a short name - reusing an
+			// existing object's name would make NewObject reconstruct that object in place rather than create
+			// a new one.
+			const FName WrapperName = MakeUniqueObjectName(GetTransientPackageAsObject(), UScriptStruct::StaticClass()
+				, FName(*FString::Printf(TEXT("FGenericSystemWrapper_%s"), *ClassName)));
+
+			Wrapper = NewObject<UScriptStruct>(GetTransientPackageAsObject()
+				, WrapperName, RF_Public | RF_Transient
+			);
+			Wrapper->SetSuperStruct(FGenericSystemWrapper::StaticStruct());
+			Wrapper->AddToRoot();
+			Private::GetDynamicSystemWrappers().Add(SubsystemClass, Wrapper);
+
+			UE_LOG(LogMass, Verbose, TEXT("Created dynamic FMassSystem wrapper '%s' for subsystem %s")
+				, *WrapperName.ToString(), *SubsystemClass->GetName());
+		}
+
+		OutSystemTraits.SystemStruct = Wrapper;
+		OutSystemTraits.SubsystemClass = SubsystemClass;
+
+		return Wrapper;
 	}
 
 	void FTypeManager::RegisterBuiltInTypes()
@@ -105,21 +195,57 @@ namespace UE::Mass
 			}
 		}
 
+		// Register static subsystem wrappers (declared via UE_DECLARE_MASS_SUBSYSTEM_WRAPPER) with their
+		// explicit FMassSystem wrapper struct, so the subsystem resolves to the static wrapper rather than
+		// a generic one created on the fly - no per-subsystem OverrideSubsystemTraits<T>() call required.
+		for (const UE::Mass::FStaticSubsystemWrapperEntry& Entry : UE::Mass::GetStaticSubsystemWrappers())
+		{
+			UClass* const SubsystemClass = Entry.GetSubsystemClass ? Entry.GetSubsystemClass() : nullptr;
+			UScriptStruct* const WrapperStruct = Entry.GetWrapperStruct ? Entry.GetWrapperStruct() : nullptr;
+			if (ensureMsgf(SubsystemClass && WrapperStruct, TEXT("Static subsystem wrapper registration has null class or wrapper")))
+			{
+				FSystemTypeTraits Traits;
+				Traits.SubsystemClass = SubsystemClass;
+				Traits.SystemStruct = WrapperStruct;
+				Traits.bGameThreadOnly = Entry.bGameThreadOnly;
+				Traits.bThreadSafeWrite = Entry.bThreadSafeWrite;
+				RegisterType(SubsystemClass, MoveTemp(Traits));
+			}
+		}
+
 		OnRegisterBuiltInTypes.Broadcast(*this);
 		bBuiltInTypesRegistered = true;
+	}
+
+	void FTypeManager::FixUpAndRegisterTraits(FTypeHandle TypeHandle, FTypeInfo& TypeInfo)
+	{
+		// @todo this should be handled by a static function in FSystemTypeTraits, and other types
+		if (TypeInfo.Traits.IsType<FSystemTypeTraits>())
+		{
+			FSystemTypeTraits& SysTraits = TypeInfo.Traits.Get<FSystemTypeTraits>();
+			check(SysTraits.SubsystemClass);
+			if (SysTraits.SystemStruct == nullptr)
+			{
+				// No static FMassSystem_Xxx wrapper defined - create a dynamic one on the fly
+				GetOrCreateGenericSystemWrapper(SysTraits.SubsystemClass, SysTraits);
+			}
+			check(SysTraits.SystemStruct);
+			SystemToSubsystemMap.Add(SysTraits.SystemStruct, SysTraits.SubsystemClass);
+			SubsystemToSystemMap.Add(SysTraits.SubsystemClass, SysTraits.SystemStruct);
+
+			SubsystemTypes.Add(TypeHandle);
+		}
 	}
 
 	FTypeHandle FTypeManager::RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&& TypeInfo)
 	{
 		FTypeHandle TypeHandle(InType);
+
+		FixUpAndRegisterTraits(TypeHandle, TypeInfo);
+
 		FTypeInfo* ExistingData = TypeDataMap.Find(TypeHandle);
 		if (LIKELY(ExistingData == nullptr))
 		{
-			if (TypeInfo.Traits.IsType<FSubsystemTypeTraits>())
-			{
-				SubsystemTypes.Add(TypeHandle);
-			}
-
 			TypeDataMap.Add(TypeHandle, MoveTemp(TypeInfo));
 		}
 		else
@@ -136,22 +262,32 @@ namespace UE::Mass
 			// In theory we should ensure that the new type info matches the old type info (for the second case only),
 			// but FRelationTypeTraits contains a TFunction and does not support operator==.
 
-			bool bWasSubsystem = ExistingData->Traits.IsType<FSubsystemTypeTraits>();
-			bool bIsSubsystem = TypeInfo.Traits.IsType<FSubsystemTypeTraits>();
+			bool bWasSubsystem = ExistingData->Traits.IsType<FSystemTypeTraits>();
+			bool bIsSubsystem = TypeInfo.Traits.IsType<FSystemTypeTraits>();
 			ensureAlways(bWasSubsystem == bIsSubsystem);
 
-			UE_LOGF(LogMass, Verbose, "Re-registering type: %ls", *InType->GetName());
+			UE_LOG(LogMass, Verbose, TEXT("Re-registering type: %s"), *InType->GetName());
+
+			// The new traits may resolve to a different FMassSystem wrapper than the previous registration
+			// (e.g. a dynamic wrapper getting replaced by the static one). FixUpAndRegisterTraits above already
+			// overwrote SubsystemToSystemMap[SubsystemClass] with the new wrapper, so new requirement resolutions
+			// will use it. The old wrapper's reverse entry in SystemToSubsystemMap is kept on purpose: requirement
+			// bitsets resolved before this re-registration still hold the old wrapper's FMassSystemBitSet index
+			// (processors resolve their subsystem requirements once, at initialization) and rely on that entry to
+			// translate the index back to the subsystem class. The wrapper struct itself stays alive as well - see
+			// Private::GetDynamicSystemWrappers.
+
 			*ExistingData = MoveTemp(TypeInfo);
 		}
 
 		return TypeHandle;
 	}
 
-	FTypeHandle FTypeManager::RegisterType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&& TypeTraits)
+	FTypeHandle FTypeManager::RegisterType(TNotNull<const UStruct*> InType, FSystemTypeTraits&& TypeTraits)
 	{
 		FTypeInfo TypeInfo;
 		TypeInfo.TypeName = InType->GetFName();
-		TypeInfo.Traits.Set<FSubsystemTypeTraits>(MoveTemp(TypeTraits));
+		TypeInfo.Traits.Set<FSystemTypeTraits>(MoveTemp(TypeTraits));
 		return RegisterTypeInternal(InType, MoveTemp(TypeInfo));
 	}
 
@@ -264,11 +400,11 @@ namespace UE::Mass
 	//-----------------------------------------------------------------------------
 	// Static type registration (handle-based)
 	//-----------------------------------------------------------------------------
-	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&& TypeTraits)
+	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType(TNotNull<const UStruct*> InType, FSystemTypeTraits&& TypeTraits)
 	{
 		FTypeInfo TypeInfo;
 		TypeInfo.TypeName = InType->GetFName();
-		TypeInfo.Traits.Set<FSubsystemTypeTraits>(MoveTemp(TypeTraits));
+		TypeInfo.Traits.Set<FSystemTypeTraits>(MoveTemp(TypeTraits));
 
 		FStaticTypeRegistrationHandle Handle;
 		Handle.RegisteredType = UE::Mass::Private::AddToStaticRegistry(InType, MoveTemp(TypeInfo));

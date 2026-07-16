@@ -10,6 +10,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebuggerSubsystem)
 
+// Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
+UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassDebuggerSubsystem, FMassSystem_MassDebuggerSubsystem);
+
 #if WITH_MASSGAMEPLAY_DEBUG
 void UMassDebuggerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

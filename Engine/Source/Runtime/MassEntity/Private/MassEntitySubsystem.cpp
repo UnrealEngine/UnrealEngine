@@ -80,7 +80,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	EntityManager->Initialize(InitializationParams);
 	HandleLateCreation();
 
-	UE::Mass::Subsystems::RegisterSubsystemType(EntityManager.ToSharedRef(), GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UMassEntitySubsystem>());
+	UE::Mass::Subsystems::RegisterSubsystemType(EntityManager.ToSharedRef(), GetClass(), UE::Mass::FSystemTypeTraits::Make<UMassEntitySubsystem>());
 }
 
 void UMassEntitySubsystem::PostInitialize()

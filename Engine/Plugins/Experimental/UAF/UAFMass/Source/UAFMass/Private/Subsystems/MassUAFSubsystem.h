@@ -5,6 +5,7 @@
 #include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
 #include "MassSubsystemBase.h"
+#include "MassSystem.h"
 #include "MassUAFSubsystem.generated.h"
 
 /** @TODO: Dummy subsystem used as UObject owner of Mass - owned UAF systems.
@@ -16,12 +17,10 @@ class UMassUAFSubsystem : public UMassSubsystemBase
 	GENERATED_BODY()	
 };
 
-template<>
-struct TMassExternalSubsystemTraits<UMassUAFSubsystem> final
+USTRUCT()
+struct FMassSystem_MassUAFSubsystem : public FMassSystem
 {
-	enum
-	{
-		GameThreadOnly = false,
-		ThreadSafeWrite = true
-	};
+	GENERATED_BODY()
 };
+
+UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassUAFSubsystem, FMassSystem_MassUAFSubsystem, /*GameThreadOnly=*/false, /*ThreadSafeWrite=*/true);

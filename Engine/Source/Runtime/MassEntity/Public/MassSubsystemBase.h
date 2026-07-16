@@ -23,8 +23,9 @@ namespace UE::Mass
 			uint8 bOnWorldBeginPlayCalled : 1 = false;
 		};
 
-		MASSENTITY_API void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits);
-		MASSENTITY_API void RegisterSubsystemType(TSharedRef<FMassEntityManager> EntityManager, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits);
+		UE_API void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass, FSystemTypeTraits&& Traits);
+		UE_API void RegisterSubsystemType(TSharedRef<FMassEntityManager> EntityManager, TSubclassOf<USubsystem> SubsystemClass, FSystemTypeTraits&& Traits);
+		UE_API void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass);
 	} // namespace Subsystems
 } // namespace UE::Mass
 
@@ -66,7 +67,7 @@ protected:
 	template <UE::Mass::CSubsystem T>
 	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
 	{
-		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSubsystemTypeTraits::Make<T>());
+		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSystemTypeTraits::Make<T>());
 	}
 
 	/**
@@ -107,7 +108,7 @@ protected:
 	template <UE::Mass::CSubsystem T>
 	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
 	{
-		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSubsystemTypeTraits::Make<T>());
+		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSystemTypeTraits::Make<T>());
 	}
 
 	/**

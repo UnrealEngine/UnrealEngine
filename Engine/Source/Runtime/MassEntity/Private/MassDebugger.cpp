@@ -626,7 +626,7 @@ UE::Mass::Debug::FQueryRequirementsView FMassDebugger::GetQueryRequirements(cons
 {
 	UE::Mass::Debug::FQueryRequirementsView View = { Query.FragmentRequirements, Query.ChunkFragmentRequirements, Query.ConstSharedFragmentRequirements, Query.SharedFragmentRequirements
 		, Query.RequiredAllTags, Query.RequiredAnyTags, Query.RequiredNoneTags, Query.RequiredOptionalTags
-		, Query.RequiredConstSubsystems, Query.RequiredMutableSubsystems };
+		, Query.RequiredConstSystems, Query.RequiredMutableSystems };
 
 	return View;
 }
