@@ -140,6 +140,13 @@ namespace UnrealBuildTool
 		public bool bEnableUHTInputCache { get; set; } = false;
 
 		/// <summary>
+		/// If true, enable the UHT output hash cache used to skip reading unchanged generated files back for comparison
+		/// </summary>
+		[CommandLine("-NoUHTOutputCache", Value = "false")]
+		[XmlConfigFile(Category = "UEBuildConfiguration")]
+		public bool bEnableUHTOutputCache { get; set; } = false;
+
+		/// <summary>
 		/// If true, do not build UHT, assume it is already built.
 		/// </summary>
 		[Obsolete("Deprecated in UE5.8.")]

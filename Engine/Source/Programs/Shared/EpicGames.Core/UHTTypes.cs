@@ -192,6 +192,11 @@ namespace EpicGames.Core
 		/// If true, enable the input cache write
 		/// </summary>
 		public bool EnableInputCacheWrite { get; set; } = false;
+
+		/// <summary>
+		/// If true, enable the output hash cache used to skip reading unchanged generated files
+		/// </summary>
+		public bool EnableOutputCache { get; set; } = false;
 	}
 
 	public class UHTManifest

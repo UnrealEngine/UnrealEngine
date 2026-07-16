@@ -592,7 +592,7 @@ namespace UnrealBuildTool.Modes
 		/// <param name="Config">Configuration</param>
 		private static void PrintUsage(UhtExporterTable ExporterTable, UhtConfigImpl Config)
 		{
-			Console.WriteLine("UnrealBuildTool -Mode=UnrealHeaderTool [ProjectFile ManifestFile] -OR [\"-Target...\"] [Options]");
+			Console.WriteLine("UnrealBuildTool -Mode=UnrealHeaderTool [ProjectFile(.uproject) AND ManifestFile(.uhtmanifest)] -OR [\"-Target...\"] [Options]");
 			Console.WriteLine("");
 			Console.WriteLine("Options:");
 			int LongestPrefix = 0;
@@ -777,18 +777,21 @@ namespace UnrealBuildTool.Modes
 				if (!Session.HasErrors || Session.FilesWritten.Count != 0)
 				{
 					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
+					UhtStdFileManager? fileManager = Session.FileManager as UhtStdFileManager;
+					int outputsUnchanged = fileManager?.OutputsUnchanged ?? 0;
+					int outputFilesHashed = fileManager?.OutputFilesHashed ?? 0;
 					if (Session.EnableInputCacheRead || Session.EnableInputCacheWrite)
 					{
 						Logger.Log(level,
-							"UHT processed {TargetName} in {Time} seconds, Generated Files: {FilesWritten}, Source Files Read (disk/cache): {FilesRead}/{FileCacheRead}, Cache Files (written/read): {CacheFilesWritten}/{CacheFilesRead}, Cache Skipped (fnf/version/assembly/config/corrupted) {CacheFilesSkippedFNF}/{CacheFilesSkippedVersion}/{CacheFilesSkippedAssemblyDateTime}/{CacheFilesSkippedConfigChanged}/{CacheFilesSkippedCorrupted}",
-							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count, Session.FilesRead.Count, Session.FilesCacheRead.Count,
+							"UHT processed {TargetName} in {Time} seconds, Generated Files: {FilesWritten}, Unchanged Files (skipped/hashed): {OutputsUnchanged}/{OutputFilesHashed}, Source Files Read (disk/cache): {FilesRead}/{FileCacheRead}, Cache Files (written/read): {CacheFilesWritten}/{CacheFilesRead}, Cache Skipped (fnf/version/assembly/config/corrupted) {CacheFilesSkippedFNF}/{CacheFilesSkippedVersion}/{CacheFilesSkippedAssemblyDateTime}/{CacheFilesSkippedConfigChanged}/{CacheFilesSkippedCorrupted}",
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count, outputsUnchanged, outputFilesHashed, Session.FilesRead.Count, Session.FilesCacheRead.Count,
 							Session.CacheFilesWritten.Count, Session.CacheFilesRead.Count, Session.CacheFilesSkippedFNF.Count, Session.CacheFilesSkippedVersion.Count,
 							Session.CacheFilesSkippedAssemblyDateTime.Count, Session.CacheFilesSkippedConfigChanged.Count, Session.CacheFilesSkippedCorrupted.Count);
 					}
 					else
 					{
-						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written)",
-							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count);
+						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written, {OutputsUnchanged} unchanged files skipped, {OutputFilesHashed} hashed)",
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count, outputsUnchanged, outputFilesHashed);
 					}
 				}
 				if (Session.FilesCacheReadErrors.Count != 0 || Session.FilesCacheWriteErrors.Count != 0)

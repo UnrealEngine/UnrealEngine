@@ -2891,6 +2891,7 @@ namespace UnrealBuildTool
 			bool bEnabledUHTInputCache = BuildConfiguration.bEnableUHTInputCache || Unreal.IsBuildMachine();
 			Makefile.UHTTargetSettings.EnableInputCacheRead = bEnabledUHTInputCache && !BuildConfiguration.bForceHeaderGeneration;
 			Makefile.UHTTargetSettings.EnableInputCacheWrite = bEnabledUHTInputCache;
+			Makefile.UHTTargetSettings.EnableOutputCache = BuildConfiguration.bEnableUHTOutputCache || Unreal.IsBuildMachine();
 
 			using (UbtTracer.StartActiveSpan("VNIModules"))
 			{

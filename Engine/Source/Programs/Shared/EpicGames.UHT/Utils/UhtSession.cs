@@ -127,6 +127,7 @@ namespace EpicGames.UHT.Utils
 			public string FilePath { get; set; }
 			public string TempFilePath { get; set; }
 			public bool Saved { get; set; }
+			public bool Written { get; set; }
 		}
 
 		/// <summary>
@@ -432,7 +433,17 @@ namespace EpicGames.UHT.Utils
 
 			// Check to see if the contents have changed.  We only do this is output is enabled or we are checking for changes
 			bool save = false;
-			if (!Session.NoOutput || Session.FailIfGeneratedCodeChanges)
+			bool written = false;
+			if (Session.EnableOutputCache && !Session.NoOutput && !Session.FailIfGeneratedCodeChanges)
+			{
+				// Common path.  The file manager compares against cached hashes of the existing outputs so
+				// unchanged files are skipped without being read back, and changed files are written directly.
+				if (!Session.WriteSourceIfChanged(filePath, exported, out written))
+				{
+					new UhtSimpleFileMessageSite(Session, filePath).LogWarning($"Failed to save export file: '{filePath}'");
+				}
+			}
+			else if (!Session.NoOutput || Session.FailIfGeneratedCodeChanges)
 			{
 				if (Session.ReadSource(filePath, out UhtPoolBuffer<char> original))
 				{
@@ -455,24 +466,24 @@ namespace EpicGames.UHT.Utils
 				{
 					save = true;
 				}
-			}
 
-			// If we aren't saving output, then clear out the save flag
-			save &= !Session.NoOutput;
+				// If we aren't saving output, then clear out the save flag
+				save &= !Session.NoOutput;
 
-			// If changed of the original didn't exist, then save the new version
-			if (save)
-			{
-				if (!Session.WriteSource(tempFilePath, exported.Span))
+				// If changed of the original didn't exist, then save the new version
+				if (save)
 				{
-					new UhtSimpleFileMessageSite(Session, filePath).LogWarning($"Failed to save export file: '{tempFilePath}'");
+					if (!Session.WriteSource(tempFilePath, exported.Span))
+					{
+						new UhtSimpleFileMessageSite(Session, filePath).LogWarning($"Failed to save export file: '{tempFilePath}'");
+					}
 				}
 			}
 
 			// Add this to the list of outputs
 			lock (Outputs)
 			{
-				Outputs.Add(new Output { FilePath = filePath, TempFilePath = tempFilePath, Saved = save });
+				Outputs.Add(new Output { FilePath = filePath, TempFilePath = tempFilePath, Saved = save, Written = written || save });
 			}
 		}
 
@@ -574,9 +585,24 @@ namespace EpicGames.UHT.Utils
 		/// <param name="knownOutputs">Collection of known output files not to be deleted</param>
 		private void CullOutputDirectory(string outputDirectory, HashSet<string> knownOutputs)
 		{
-			foreach (string filePath in Directory.EnumerateFiles(outputDirectory))
+			// Prefer the file manager's cached enumeration of the directory over enumerating it again
+			IEnumerable<string> fileNames;
+			IReadOnlyCollection<string>? knownFiles = Session.FileManager!.GetKnownOutputFiles(outputDirectory);
+			if (knownFiles != null)
 			{
-				string fileName = Path.GetFileName(filePath);
+				fileNames = knownFiles;
+			}
+			else if (Directory.Exists(outputDirectory))
+			{
+				fileNames = Directory.EnumerateFiles(outputDirectory).Select(Path.GetFileName)!;
+			}
+			else
+			{
+				return;
+			}
+
+			foreach (string fileName in fileNames)
+			{
 				if (knownOutputs.Contains(fileName))
 				{
 					continue;
@@ -588,7 +614,7 @@ namespace EpicGames.UHT.Utils
 				{
 					try
 					{
-						File.Delete(filePath);
+						File.Delete(Path.Combine(outputDirectory, fileName));
 					}
 					catch (Exception)
 					{
@@ -780,7 +806,18 @@ namespace EpicGames.UHT.Utils
 		private UhtCompiledInObjectFormat? _compiledInObjectFormat = null;
 
 		/// <summary>
-		/// If true, input cache read will be enabled from the UHT command line.  Use Manifest.TargetSettings to 
+		/// If true, the output hash cache will be used to skip reading unchanged generated files back
+		/// from disk for comparison.  Use Manifest.TargetSettings to query this setting.
+		/// </summary>
+		public bool EnableOutputCache
+		{
+			get => _enableOutputCache ?? Manifest?.TargetSettings.EnableOutputCache ?? true;
+			set => _enableOutputCache = value;
+		}
+		private bool? _enableOutputCache = null;
+
+		/// <summary>
+		/// If true, input cache read will be enabled from the UHT command line.  Use Manifest.TargetSettings to
 		/// query this setting.
 		/// </summary>
 		public bool EnableInputCacheRead
@@ -1438,6 +1475,20 @@ namespace EpicGames.UHT.Utils
 				}
 			}
 
+			// Register the source files and output directories with the file manager.  This starts
+			// background tasks that pre-read the source files and hash the existing output files against
+			// the output cache, letting the exporters skip reading unchanged generated files back from disk.
+			string? outputCacheFile = null;
+			if (EnableOutputCache && FileManager is UhtStdFileManager stdFileManager && !NoOutput && !FailIfGeneratedCodeChanges)
+			{
+				outputCacheFile = Path.ChangeExtension(manifestFilePath, ".uhtcache");
+
+				// When the input cache is active most headers are never read, so don't pre-read them
+				IEnumerable<string> sourceFiles = EnableInputCacheRead ? [] : Manifest!.Modules.SelectMany(m => m.PublicHeaders.Concat(m.PrivateHeaders).Concat(m.ClassesHeaders).Concat(m.InternalHeaders));
+
+				stdFileManager.RegisterSourceAndOutputs(outputCacheFile, sourceFiles, Manifest!.Modules.Select(m => m.OutputDirectory));
+			}
+
 			StepPrepareModules();
 			StepPrepareHeaders();
 			StepParseHeaders();
@@ -1464,6 +1515,12 @@ namespace EpicGames.UHT.Utils
 
 			Logger.LogTrace("Step - Starting exporters.");
 			StepExport();
+
+			// Save the output hashes so the next run can skip reading unchanged generated files
+			if (outputCacheFile != null && !HasErrors)
+			{
+				(FileManager as UhtStdFileManager)!.SaveCache(outputCacheFile);
+			}
 
 			// If we are writing input cache files, wait for completion
 			if (_inputCacheWriteTasks != null)
@@ -1577,6 +1634,18 @@ namespace EpicGames.UHT.Utils
 		internal bool WriteSource(string filePath, ReadOnlySpan<char> contents)
 		{
 			return FileManager!.WriteOutput(filePath, contents);
+		}
+
+		/// <summary>
+		/// Write the given contents to the file if it differs from what is already on disk
+		/// </summary>
+		/// <param name="filePath">Path to write to</param>
+		/// <param name="contents">Contents to write</param>
+		/// <param name="written">Set to true if the file was written to disk</param>
+		/// <returns>True if the file on disk is up to date (unchanged or successfully written)</returns>
+		internal bool WriteSourceIfChanged(string filePath, StringView contents, out bool written)
+		{
+			return FileManager!.WriteIfChanged(filePath, contents, out written);
 		}
 
 		/// <summary>
@@ -2873,7 +2942,7 @@ namespace EpicGames.UHT.Utils
 						factory.Run();
 						foreach (UhtExportFactory.Output output in factory.Outputs)
 						{
-							if (output.Saved)
+							if (output.Written)
 							{
 								FilesWritten.Increment();
 							}
