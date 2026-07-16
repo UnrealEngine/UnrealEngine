@@ -735,7 +735,7 @@ struct FExpressionInputIterator
 
     FExpressionInputIterator(UMaterialExpression* InExpression)
     : Expression{ InExpression }
-    , Input{ InExpression->GetInput(0) }
+    , Input{ InExpression ? InExpression->GetInput(0) : nullptr }
     , Index{ 0 }
     {
     }
