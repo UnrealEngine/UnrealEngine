@@ -110,6 +110,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, ShadowRampBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, EnvDiffuseRampBufferSRV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetThreadGroupSize()
@@ -584,6 +585,9 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			FRDGBufferRef ShadowRampBuffer = CreateBufferFromFloatCurve(Data.ShadowHatchingPatternDistributionRamp);
 			PassParameters->ShadowRampBufferSRV = GraphBuilder.CreateSRV(ShadowRampBuffer, Format);
 
+			FRDGBufferRef EnvDiffuseRampBuffer = CreateBufferFromColorCurve(Data.EnvDiffuseRamp);
+			PassParameters->EnvDiffuseRampBufferSRV = GraphBuilder.CreateSRV(EnvDiffuseRampBuffer, Format);
+
 			PassParameters->DiffuseRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseRampOffsetTexture2DRHI, TEXT("DiffuseRampOffsetTexture")));
 			PassParameters->DiffuseRampOffsetTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
@@ -679,6 +683,9 @@ FToonProfileStruct::FToonProfileStruct()
 	AddPointToColorCurve(SpecularRamp, 0.51f, 1.0f);
 	AddPointToColorCurve(SpecularRamp, 1.00f, 1.0f);
 
+	AddPointToColorCurve(EnvDiffuseRamp, 0.00f, 1.0f);
+	AddPointToColorCurve(EnvDiffuseRamp, 1.00f, 1.0f);
+
 	DiffuseRampOffsetTexture = nullptr;
 	DiffuseRampOffsetStrength = 0.0f;	// By default, skip.
 	DiffuseRampOffsetSize = 1.0f;
@@ -752,6 +759,7 @@ void UToonProfile::RemoveCurveDelegateHandle()
 	RemoveDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
 	RemoveDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
 	RemoveDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
+	RemoveDelegateHandle(EnvDiffuseRampCurveBinding,		Settings.EnvDiffuseRamp.ExternalCurve);
 }
 
 void UToonProfile::UpdateCurveDelegateHandle()
@@ -782,6 +790,7 @@ void UToonProfile::UpdateCurveDelegateHandle()
 	AddDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
 	AddDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
 	AddDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
+	AddDelegateHandle(EnvDiffuseRampCurveBinding,		Settings.EnvDiffuseRamp.ExternalCurve);
 }
 
 void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)

@@ -126,6 +126,12 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
 	float SpecularIndirectScale;
 
+	/**
+	 * The diffuse curve applied on the environment lighting, using the main directional light for directionality.
+	 */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Environment Diffuse Ramp", AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers = "false", ShowOutputGridNumbers = "false"))
+	FRuntimeCurveLinearColor EnvDiffuseRamp;
+
 	/** Cubemap to use for extra reflection control. Requires r.Substrate.Experimental.ToonGIReflection=1. */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Reflection Cubemap"))
 	TObjectPtr<class UTextureCube> SpecularIndirectReflectionCubemapTexture;
@@ -198,6 +204,7 @@ class UToonProfile : public UObject
 		TWeakObjectPtr<UCurveBase> Curve; // Keep a weak pointer to the curve to know from which curve we should remove the delegate.
 	};
 	FCurveBinding DiffuseRampCurveBinding;
+	FCurveBinding EnvDiffuseRampCurveBinding;
 	FCurveBinding SpecularRampCurveBinding;
 	FCurveBinding ShadowHatchingRampCurveBinding;
 	void RemoveCurveDelegateHandle();

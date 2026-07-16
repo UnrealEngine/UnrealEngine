@@ -166,7 +166,26 @@ FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 	Sample.TransmittanceAlongN = OpaqueBSDFThroughput;
 
 	return Sample;
+}
 
+struct FSubstrateToonEvaluateEnvLighting
+{
+	float3 DiffuseFactor;
+};
+
+FSubstrateToonEvaluateEnvLighting SubstrateToonEvaluateEnvLighting(
+	float ToonProfileId,
+	float NoL)
+{
+	FSubstrateToonEvaluateEnvLighting Sample = (FSubstrateToonEvaluateEnvLighting)0;
+
+	// TODO Specular component
+
+	// Diffuse
+	float RampDiffuseNoL = NoL * 0.5 + 0.5;
+	Sample.DiffuseFactor = EvaluateToonProfileEnvDiffuseRamp(ToonProfileId, RampDiffuseNoL);
+
+	return Sample;
 }
 
 #endif // SUBSTRATE_ENABLED

@@ -591,19 +591,29 @@ void ReflectionEnvironmentSkyLighting(
 			}
 		#endif
 				
-		#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 			BRANCH
-			if (SubstrateEnvLight.ToonProfileID >= 0.0f)
+			if (SubstrateGetBSDFType(SubstrateBSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_TOON)
 			{
-				// Reflection control.
-				SpecularLighting = SubstrateToonReflectionIndirect(
-					SubstrateEnvLight.ToonProfileGISettings,
-					SubstrateEnvLight.ToonProfileID,
-					SpecularLighting,
-					V,
-					SubstrateBSDFContext.N);
+				// Environment lighting ramp.
+				FSubstrateToonEvaluateEnvLighting Sample = SubstrateToonEvaluateEnvLighting(
+					TOON_PROFILEID(SubstrateBSDFContext.BSDF),
+					dot(View.AtmosphereLightDirection[0].xyz, SubstrateBSDFContext.N));
+				DiffuseLighting *= Sample.DiffuseFactor;
+
+			#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+				BRANCH
+				if (SubstrateEnvLight.ToonProfileID >= 0.0f)
+				{
+					// Reflection control.
+					SpecularLighting = SubstrateToonReflectionIndirect(
+						SubstrateEnvLight.ToonProfileGISettings,
+						SubstrateEnvLight.ToonProfileID,
+						SpecularLighting,
+						V,
+						SubstrateBSDFContext.N);
+				}
+			#endif 
 			}
-		#endif 
 
 		#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
 			DiffuseLighting *= AmbientLightingVolumesTint; // 0 when Lumen diffuse GI is used

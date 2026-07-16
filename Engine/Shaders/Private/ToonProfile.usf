@@ -49,6 +49,7 @@ SamplerState				SpecularIndirectReflection2DTextureSampler;
 Buffer<float4>				DiffuseRampBufferSRV;
 Buffer<float4>				SpecularRampBufferSRV;
 Buffer<float4>				ShadowRampBufferSRV;
+Buffer<float4>				EnvDiffuseRampBufferSRV;
 
 [numthreads(8, 8, 1)]
 void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -73,6 +74,10 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = ShadowRampBufferSRV[PixelPos.x];
 		}
+		else if (PixelPos.y == TOON_PROFILE_ENV_DIFFUSE_RAMP_Y)
+		{
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = EnvDiffuseRampBufferSRV[PixelPos.x];
+		}
 		else if (PixelPos.y == TOON_PROFILE_PARAMETERS_Y)
 		{
 			if (PixelPos.x == TOON_PROFILE_EVAL_PARAMS_X)
@@ -89,7 +94,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 			else if (PixelPos.x == TOON_PROFILE_GI_PARAMS_X)
 			{
-				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseIndirectScale, SpecularIndirectScale, 0.0f, SpecularIndirectReflectionMode);
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseIndirectScale, SpecularIndirectScale, SpecularIndirectReflectionMode, 0.0f);
 			}
 			else if (PixelPos.x == TOON_PROFILE_GIREFL_PARAMS_X)
 			{

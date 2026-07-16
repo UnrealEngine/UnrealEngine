@@ -38,6 +38,11 @@ float EvaluateToonProfileShadowHatchingPatternDistributionRamp(in float ToonProf
 	return clamp(EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r, 0.0f, 1.0f);
 }
 
+float3 EvaluateToonProfileEnvDiffuseRamp(in float ToonProfileId, in float NoL)
+{
+	return clamp(EvaluateToonProfileRamp(ToonProfileId, NoL, TOON_PROFILE_ENV_DIFFUSE_RAMP_Y), 0.0f, 1.0f);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FToonProfileEvaluateSettings
@@ -194,8 +199,9 @@ struct FToonProfileGISettings
 {
 	float DiffuseIndirectScale;
 	float SpecularIndirectScale;
-	float SpecularIndirectReflectionAdditive;
 	uint  SpecularIndirectReflectionMode;
+
+	float SpecularIndirectReflectionAdditive;
 };
 
 FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
@@ -205,7 +211,8 @@ FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
 	FToonProfileGISettings Ret;
 	Ret.DiffuseIndirectScale = Data.x;
 	Ret.SpecularIndirectScale = Data.y;
-	Ret.SpecularIndirectReflectionMode = Data.w;
+	Ret.SpecularIndirectReflectionMode = Data.z;
+	//Data.w;
 
 	float4 Data2 = View.ToonProfileTexture.Load(int4(TOON_PROFILE_GIREFL_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 	Ret.SpecularIndirectReflectionAdditive = Data2.x;

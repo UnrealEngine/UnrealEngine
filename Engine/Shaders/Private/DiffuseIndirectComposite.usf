@@ -651,6 +651,12 @@ void MainPS(
 					IndirectLighting.Diffuse *= ToonProfileGISettings.DiffuseIndirectScale;
 					IndirectLighting.Specular *= ToonProfileGISettings.SpecularIndirectScale;
 
+					// Environment lighting ramp.
+					FSubstrateToonEvaluateEnvLighting Sample = SubstrateToonEvaluateEnvLighting(
+						ToonProfileId,
+						dot(View.AtmosphereLightDirection[0].xyz, N));
+					IndirectLighting.Diffuse *= Sample.DiffuseFactor;
+
 				#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 					// Reflection control.
 					IndirectLighting.Specular = SubstrateToonReflectionIndirect(
