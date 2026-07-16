@@ -462,6 +462,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 	};
 	
 	// Hide Temporary Actors
+	const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable(StandardActorTableName);
 	const FName HideTemporaryName = TEXT("HideTemporary");
 	Filters.Add(HideTemporaryName, MakeShared<FTedsOutlinerFilter>(
 		HideTemporaryName,
@@ -469,7 +470,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 			LOCTEXT("ToggleHideTemporaryObjectsToolTip", "When enabled, hides temporary/run-time objects."),
 		NAME_None,
 		nullptr,
-		[DataStorage, IsLevelALevelInstance](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		[DataStorage, ActorTableTag, IsLevelALevelInstance](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 	 	{
 			if (DataStorage)
 			{
@@ -479,17 +480,20 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 					{
 						if (Object->HasAnyFlags(RF_Transient))
 						{
-							if (Context.CurrentTableHasColumns<FPieObjectTag>())
-							{
-								return true;
-							}
-
 							if (const FTypedElementLevelColumn* LevelColumn = DataStorage->GetColumn<FTypedElementLevelColumn>(Context.GetCurrentRow()))
 							{
 								return IsLevelALevelInstance(*LevelColumn, WorldColumn);
 							}
 							
 							return false;
+						}
+						if (ActorTableTag)
+						{
+							if (Context.CurrentTableHasColumns({ ActorTableTag, FPieObjectTag::StaticStruct() })
+								&& !GEditor->ObjectsThatExistInEditorWorld.Get(Object))
+							{
+								return false;
+							}
 						}
 					}
 				}
