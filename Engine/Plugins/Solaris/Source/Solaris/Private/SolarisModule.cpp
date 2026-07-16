@@ -1314,10 +1314,41 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 	bool bReported = false;
 	if (CrashReporterProcHandle.IsValid())
 	{
-		// TODO: (yiliang.siew) How to deal with hung `CrashReportClient`?
-		FPlatformProcess::WaitForProc(CrashReporterProcHandle);
-		bReported = true;
-		UE_LOGF(LogSolaris, Verbose, "Successfully reported Verse runtime error event to Crash Reporter.");
+		constexpr double CrashReporterTimeoutSeconds = 60.0;
+		constexpr double CrashReporterPollIntervalSeconds = 0.05;
+		const bool bExited = FPlatformProcess::WaitForProcWithTimeout(CrashReporterProcHandle, CrashReporterTimeoutSeconds, CrashReporterPollIntervalSeconds);
+		int32 CrashReporterReturnCode = 0;
+		if (!bExited)
+		{
+			UE_LOGF(LogSolaris, Warning, "CrashReportClient did not finish within %g seconds; terminating it. The Verse runtime error event may not have been reported.", CrashReporterTimeoutSeconds);
+			FPlatformProcess::TerminateProc(CrashReporterProcHandle, /*KillTree*/ true);
+		}
+		else if (!FPlatformProcess::GetProcReturnCode(CrashReporterProcHandle, &CrashReporterReturnCode))
+		{
+			UE_LOGF(LogSolaris, Warning, "CrashReportClient finished but its exit code could not be retrieved; the Verse runtime error event is not considered reported.");
+		}
+		else if (CrashReporterReturnCode != 0)
+		{
+			UE_LOGF(LogSolaris, Warning, "CrashReportClient finished with exit code %d; the Verse runtime error event may not have been reported.", CrashReporterReturnCode);
+		}
+		else
+		{
+			bReported = true;
+			UE_LOGF(LogSolaris, Verbose, "Successfully reported Verse runtime error event to Crash Reporter.");
+		}
+
+		if (!bReported)
+		{
+			UE_LOGF(LogSolaris, Warning, "Verse runtime error report:\n"
+				"--------------------------------------------------------------------------------\n"
+				"Report GUID: %ls\n"
+				"CrashReportClient invocation: %ls %ls\n"
+				"\n"
+				"%ls\n"
+				"--------------------------------------------------------------------------------",
+				*ReportGuid, *CrashReportClientPath, *CrashReportClientArgs, *ReportAsXmlString);
+		}
+		FPlatformProcess::CloseProc(CrashReporterProcHandle);
 	}
 	else
 	{
