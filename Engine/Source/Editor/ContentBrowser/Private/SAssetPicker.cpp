@@ -12,12 +12,14 @@
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserItem.h"
+#include "ContentBrowserModule.h"
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Experimental/ContentBrowserSearchOverrideInternal.h"
 #include "Filters.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -35,6 +37,7 @@
 #include "Misc/CString.h"
 #include "Misc/FilterCollection.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "PropertyHandle.h"
 #include "SAssetSearchBox.h"
 #include "SAssetView.h"
@@ -187,6 +190,21 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 
 	if (!InArgs._AssetPickerConfig.bAutohideSearchBar)
 	{
+		/**
+		 * If a search override(e.g.semantic search) is registered on the Content Browser module, create a
+		 * per-view instance so the asset picker exposes the same search toggle as the Content Browser.
+		 */
+		TSharedPtr<SWidget> SearchOverrideToggleWidget;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		if (UE::Editor::ContentBrowser::Extension::IAssetSearchOverride* ActiveOverride =
+			FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").GetActiveAssetSearchOverride())
+		{
+			AssetSearchOverrideInstance = ActiveOverride->MakePerViewOverride();
+			AssetSearchOverrideInstance->GetInternalApi().OnOverrideActiveChanged.AddSP(this, &SAssetPicker::OnSearchOverrideToggled);
+			SearchOverrideToggleWidget = AssetSearchOverrideInstance->GetOverrideModeToggleWidget();
+		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 		// Search box
 		HighlightText = TAttribute< FText >(this, &SAssetPicker::GetHighlightedText);
 		HorizontalBox->AddSlot()
@@ -198,6 +216,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 			.OnTextCommitted( this, &SAssetPicker::OnSearchBoxCommitted )
 			.DelayChangeNotificationsWhileTyping( true )
 			.OnKeyDownHandler( this, &SAssetPicker::HandleKeyDownFromSearchBox )
+			.ExtraWidget( SearchOverrideToggleWidget )
 		];
 
 		// The 'Other Developers' filter is always on by design.
@@ -410,6 +429,14 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	];
 	// clang-format on
 
+	// Hand the override to the asset view so it can take over the final filter + sort step while active.
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverrideInstance.IsValid())
+	{
+		AssetViewPtr->SetAssetSearchOverride(AssetSearchOverrideInstance);
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	HorizontalBox->AddSlot()
 	.AutoWidth()
 	[
@@ -554,12 +581,43 @@ void SAssetPicker::SetSearchBoxText(const FText& InSearchText)
 
 void SAssetPicker::OnSearchBoxChanged(const FText& InSearchText)
 {
-	SetSearchBoxText( InSearchText );
+	bool bOverrideHandled = false;
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverrideInstance.IsValid() && AssetSearchOverrideInstance->IsOverrideActive())
+	{
+		AssetSearchOverrideInstance->OnSearchTextChanged(InSearchText);
+		bOverrideHandled = true;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	if (!bOverrideHandled)
+	{
+		SetSearchBoxText( InSearchText );
+	}
+
 	OnSearchTextChangedDelegate.ExecuteIfBound(InSearchText);
 }
 
 void SAssetPicker::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo)
 {
+	// When the override is active it owns the query; forwarding the commit and returning avoids
+	// running the standard text filter and activating the current selection on Enter.
+	bool bOverrideHandled = false;
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverrideInstance.IsValid() && AssetSearchOverrideInstance->IsOverrideActive())
+	{
+		AssetSearchOverrideInstance->OnSearchTextCommitted(InSearchText, CommitInfo);
+		bOverrideHandled = true;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	if (bOverrideHandled)
+	{
+		return;
+	}
+
 	SetSearchBoxText( InSearchText );
 
 	if (CommitInfo == ETextCommit::OnEnter)
@@ -571,6 +629,32 @@ void SAssetPicker::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::
 			SelectionSet = AssetViewPtr->GetSelectedFileItems();
 		}
 		HandleItemsActivated(SelectionSet, EAssetTypeActivationMethod::Opened);
+	}
+}
+
+void SAssetPicker::OnSearchOverrideToggled()
+{
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverrideInstance.IsValid() && AssetSearchOverrideInstance->IsOverrideActive())
+	{
+		// Override was just enabled: hand it the current query text and clear the standard text
+		// filter so the two search paths don't stack.
+		if (SearchBoxPtr.IsValid())
+		{
+			AssetSearchOverrideInstance->OnSearchTextCommitted(SearchBoxPtr->GetText(), ETextCommit::OnEnter);
+		}
+		SetSearchBoxText(FText::GetEmpty());
+	}
+	else if (SearchBoxPtr.IsValid())
+	{
+		// Override was just disabled: restore the standard text filter from the box contents.
+		SetSearchBoxText(SearchBoxPtr->GetText());
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	if (AssetViewPtr.IsValid())
+	{
+		AssetViewPtr->RequestQuickFrontendListRefresh();
 	}
 }
 

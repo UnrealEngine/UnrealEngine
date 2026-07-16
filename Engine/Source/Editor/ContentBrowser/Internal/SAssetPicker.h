@@ -33,6 +33,11 @@ struct FKeyEvent;
 
 enum class ECheckBoxState : uint8;
 
+namespace UE::Editor::ContentBrowser::Extension
+{ 
+	class ICBSearchOverrideInstance;
+}
+
 /**
  * Small content browser designed to allow for asset picking
  */
@@ -89,6 +94,9 @@ private:
 
 	/** Called by the editable text control when the user commits a text change */
 	void OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo);
+
+	/** Called when the search override (e.g. semantic search) is toggled on or off via its toolbar widget */
+	void OnSearchOverrideToggled();
 
 	/** Called from external code to set the filter after the widget was created */
 	void SetNewBackendFilter(const FARFilter& NewFilter);
@@ -174,6 +182,9 @@ private:
 
 	/** The search box */
 	TSharedPtr<SAssetSearchBox> SearchBoxPtr;
+
+	/** Per-view instance of the registered asset search override (e.g. semantic search), if any. Drives the "AI" toggle in the search box. */
+	TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> AssetSearchOverrideInstance;
 
 	/** The filter list */
 	TSharedPtr<SFilterList> FilterListPtr;
