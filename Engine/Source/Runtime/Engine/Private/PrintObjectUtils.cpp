@@ -154,20 +154,19 @@ void PrintStructProperties(UStruct* Struct, void* StructData, EPrintObjectFlag F
 	{
 		OutputDevice->Logf(TEXT("Printing properties for struct of type: '%s'"), *Struct->GetName());
 
-		// Keep track of visited property-owner pairs to avoid referencing cycles.
-		TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+		// Keep track of visited property values to avoid referencing cycles.
+		TSet<void*> VisitedPropValues;
 
 		bool bIncludeinitializationState = EnumHasAnyFlags(Flags, EPrintObjectFlag::PropertyInitializationState);
 
-		Struct->Visit(StructData, [&VisitedPropOwners, bIncludeinitializationState, OutputDevice](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
+		Struct->Visit(StructData, [&VisitedPropValues, bIncludeinitializationState, OutputDevice](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
 		{
 			const FPropertyVisitorPath& PropertyPath = Context.Path;
 			const FPropertyVisitorData& Data = Context.Data;
 			const FProperty* Property = PropertyPath.Top().Property;
 			void* Owner = Data.ParentStructData;
-			TTuple<const FProperty*, void*> PropOwner(Property, Owner);
 
-			if (!Property || VisitedPropOwners.Contains(PropOwner))
+			if (!Property || VisitedPropValues.Contains(Data.PropertyData))
 			{
 				return EPropertyVisitorControlFlow::StepOver;
 			}
@@ -212,7 +211,7 @@ void PrintStructProperties(UStruct* Struct, void* StructData, EPrintObjectFlag F
 
 			OutputDevice->Logf(TEXT("%s.%s: [%s] %s%s"), *OwnerPath, *Property->GetName(), *Property->GetClass()->GetName(), *PropValueAsString, *InitializationStateText);
 
-			VisitedPropOwners.Add(PropOwner);
+			VisitedPropValues.Add(Data.PropertyData);
 
 			return EPropertyVisitorControlFlow::StepOver;
 		});
@@ -235,12 +234,12 @@ void PrintObjectProperties(UObject* Object, EPrintObjectFlag Flags, FOutputDevic
 			
 		LogObjectState(Object, OutputDevice, bVerbose, TEXT("Printing properties of object "));
 
-		// Keep track of visited property-owner pairs to avoid referencing cycles.
-		TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+		// Keep track of visited property values to avoid referencing cycles.
+		TSet<void*> VisitedPropValues;
 
 		FString ObjectPath = Object->GetPathName();
 
-		Object->GetClass()->Visit(Object, [&VisitedPropOwners, Object, &ObjectPath, bIncludeInitializationState, bIncludePropertyAddresses, OutputDevice](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
+		Object->GetClass()->Visit(Object, [&VisitedPropValues, Object, &ObjectPath, bIncludeInitializationState, bIncludePropertyAddresses, OutputDevice](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
 		{
 			const FPropertyVisitorPath& PropertyPath = Context.Path;
 			const FPropertyVisitorData& Data = Context.Data;
@@ -248,7 +247,7 @@ void PrintObjectProperties(UObject* Object, EPrintObjectFlag Flags, FOutputDevic
 			void* Owner = Data.ParentStructData;
 			TTuple<const FProperty*, void*> PropOwner(Property, Owner);
 
-			if (!Property || VisitedPropOwners.Contains(PropOwner))
+			if (!Property || VisitedPropValues.Contains(Data.PropertyData))
 			{
 				return EPropertyVisitorControlFlow::StepOver;
 			}
@@ -305,7 +304,7 @@ void PrintObjectProperties(UObject* Object, EPrintObjectFlag Flags, FOutputDevic
 				}
 			}
 
-			VisitedPropOwners.Add(PropOwner);
+			VisitedPropValues.Add(Data.PropertyData);
 
 			if (bIsInRootObject)
 			{

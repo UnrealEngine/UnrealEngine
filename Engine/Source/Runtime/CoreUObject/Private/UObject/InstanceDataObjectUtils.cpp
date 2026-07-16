@@ -1672,21 +1672,20 @@ namespace UE
 					UE::FInitializedPropertyValueState(CDO).Set(Property);
 				}
 
-				// Keep track of visited property-parent pairs to avoid referencing cycles.
-				TSet<TTuple<const FProperty*, void*>> VisitedPropParents;
+				// Keep track of visited property values to avoid referencing cycles.
+				TSet<void*> VisitedPropValues;
 
 				FPropertyVisitorPath Path;
 				FPropertyVisitorData VisitorData(CDO, /*ParentStructData*/CDO);
 				FPropertyVisitorContext VisitorContext(Path, VisitorData, FPropertyVisitorContext::EScope::All);
-				PropertyVisitorHelpers::VisitProperty(Class, Property, VisitorContext, [CDO, &VisitedPropParents](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+				PropertyVisitorHelpers::VisitProperty(Class, Property, VisitorContext, [CDO, &VisitedPropValues](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
 				{
 					const FPropertyVisitorPath& PropertyPath = Context.Path;
 					const FPropertyVisitorData& Data = Context.Data;
 					const FProperty* Property = PropertyPath.Top().Property;
 					void* Parent = Data.ParentStructData;
-					TTuple<const FProperty*, void*> PropParent(Property, Parent);
 
-					if (!Property || VisitedPropParents.Contains(PropParent))
+					if (!Property || VisitedPropValues.Contains(Data.PropertyData))
 					{
 						return EPropertyVisitorControlFlow::StepOver;
 					}
@@ -1712,7 +1711,7 @@ namespace UE
 						UE::FInitializedPropertyValueState(ParentType, Parent).Set(Property);
 					}
 
-					VisitedPropParents.Add(PropParent);
+					VisitedPropValues.Add(Data.PropertyData);
 
 					if (bIsInCDO)
 					{
