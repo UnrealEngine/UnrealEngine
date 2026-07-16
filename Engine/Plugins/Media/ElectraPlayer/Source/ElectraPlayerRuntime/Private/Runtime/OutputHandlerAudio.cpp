@@ -2,28 +2,179 @@
 
 #include "OutputHandler.h"
 #include "Utilities/Utilities.h"
+#include "Utilities/WSOLATimeStretcher.h"
+#include "Misc/TVariant.h"
+#include "HAL/IConsoleManager.h"
 
 /***************************************************************************************************************************************************/
 
+//#define ENABLE_PLAYRATE_OVERRIDE_CVAR
+#ifdef ENABLE_PLAYRATE_OVERRIDE_CVAR
+static TAutoConsoleVariable<float> CVarElectraPR(TEXT("Electra.PR"), 1.0f, TEXT("Playback rate"), ECVF_Default);
+#endif
+
+/***************************************************************************************************************************************************/
 #ifndef WITH_SOUNDTOUCHZ
 #define WITH_SOUNDTOUCHZ 0
 #endif
 #if WITH_SOUNDTOUCHZ
 #include "SoundTouchZ.h"
 #endif
-
-/***************************************************************************************************************************************************/
-//#define ENABLE_PLAYRATE_OVERRIDE_CVAR
-
-#ifdef ENABLE_PLAYRATE_OVERRIDE_CVAR
-#include "HAL/IConsoleManager.h"
-static TAutoConsoleVariable<float> CVarElectraPR(TEXT("Electra.PR"), 1.0f, TEXT("Playback rate"), ECVF_Default);
-#endif
-
 /***************************************************************************************************************************************************/
 
 namespace Electra
 {
+	// A thin wrapper so we can choose more easily between the new and old implementation.
+#if !WITH_SOUNDTOUCHZ
+	class FAudioSpeedChanger : private FWSOLATimeStretcher
+	{
+	public:
+		bool IsOldMethod()
+		{ return false; }
+
+		void Init(int32 InSampleRate, int32 InNumChannels)
+		{ Initialize(InSampleRate, InNumChannels, 1); }
+
+		void SetRateScale(float InRateScale)
+		{ SetSpeedRatio(InRateScale); }
+
+		void Push(const float* In, int32 InFrames)
+		{ PushFrames(In, InFrames); }
+
+		int32 Pull(float* Out, TArray<double>& OutS, int32 MaxFrames)
+		{
+			int32 nf = FMath::Min(MaxFrames, NumAvailableFrames());
+			FMemory::Memcpy(Out, GetProcessedSamples(), sizeof(float) * nf * GetNumChannels());
+			if (nf)
+			{
+				OutS.Append(GetInputFrameMap(), nf);
+			}
+			ConsumeFrames(nf);
+			return nf;
+		}
+
+		int32 NumAvailableFrames() const
+		{ return GetNumAvailableFrames(); }
+
+		void Flush()
+		{ FWSOLATimeStretcher::Flush(); }
+
+		void Reset()
+		{ FWSOLATimeStretcher::Reset(); }
+	};
+
+#else
+	static TAutoConsoleVariable<bool> CVarElectraUseOldTimeStretcher(TEXT("Electra.bUseOldTimeStretcher"), false, TEXT("Set to true to use previous time stretching algorithm"), ECVF_Default);
+	class FAudioSpeedChanger
+	{
+	public:
+		FAudioSpeedChanger()
+		{
+			if (!CVarElectraUseOldTimeStretcher.GetValueOnAnyThread())
+			{
+				Impl.Emplace<FWSOLATimeStretcher>();
+			}
+			else
+			{
+				Impl.Emplace<FSoundTouch>();
+			}
+		}
+		bool IsOldMethod()
+		{
+			return !Impl.IsType<FWSOLATimeStretcher>();
+		}
+
+		void Init(int32 InSampleRate, int32 InNumChannels)
+		{
+			if (Impl.IsType<FWSOLATimeStretcher>())
+			{
+				Impl.Get<FWSOLATimeStretcher>().Initialize(InSampleRate, InNumChannels, 1);
+			}
+			else
+			{
+				FSoundTouch& ST(Impl.Get<FSoundTouch>());
+				ST.Clear();
+				ST.SetSampleRate(InSampleRate);
+				ST.SetChannels(InNumChannels);
+				ST.SetTempo(1.0f);
+				ST.SetSetting(FSoundTouch::ESetting::UseQuickseek, 1);
+				ST.SetSetting(FSoundTouch::ESetting::UseAAFilter, 0);
+			}
+		}
+
+		void SetRateScale(float InRateScale)
+		{
+			if (Impl.IsType<FWSOLATimeStretcher>())
+			{
+				Impl.Get<FWSOLATimeStretcher>().SetSpeedRatio(InRateScale);
+			}
+			else
+			{
+				Impl.Get<FSoundTouch>().SetTempo(InRateScale);
+			}
+		}
+
+		void Push(const float* In, int32 InFrames)
+		{
+			if (Impl.IsType<FWSOLATimeStretcher>())
+			{
+				Impl.Get<FWSOLATimeStretcher>().PushFrames(In, InFrames);
+			}
+			else
+			{
+				Impl.Get<FSoundTouch>().PutSamples(In, InFrames);
+			}
+		}
+
+		int32 Pull(float* Out, TArray<double>& OutS, int32 MaxFrames)
+		{
+			if (Impl.IsType<FWSOLATimeStretcher>())
+			{
+				FWSOLATimeStretcher& WS(Impl.Get<FWSOLATimeStretcher>());
+				int32 nf = FMath::Min(MaxFrames, WS.GetNumAvailableFrames());
+				FMemory::Memcpy(Out, WS.GetProcessedSamples(), sizeof(float) * nf * WS.GetNumChannels());
+				if (nf)
+				{
+					OutS.Append(WS.GetInputFrameMap(), nf);
+				}
+				WS.ConsumeFrames(nf);
+				return nf;
+			}
+			else
+			{
+				FSoundTouch& ST(Impl.Get<FSoundTouch>());
+				int32 nf = FMath::Min(MaxFrames, (int32)ST.NumSamples());
+				return (int32)ST.ReceiveSamples(Out, nf);
+			}
+		}
+
+		int32 NumAvailableFrames() const
+		{
+			if (Impl.IsType<FWSOLATimeStretcher>())
+			{
+				return Impl.Get<FWSOLATimeStretcher>().GetNumAvailableFrames();
+			}
+			else
+			{
+				return Impl.Get<FSoundTouch>().NumSamples();
+			}
+		}
+
+		void Flush()
+		{
+			if (Impl.IsType<FWSOLATimeStretcher>())
+			{
+				Impl.Get<FWSOLATimeStretcher>().Flush();
+			}
+			else
+			{
+				Impl.Get<FSoundTouch>().Flush();
+			}
+		}
+	private:
+		TVariant<FWSOLATimeStretcher, FSoundTouch> Impl;
+	};
+#endif
 
 	class ITimestretcher
 	{
@@ -33,12 +184,7 @@ namespace Electra
 		virtual void Initialize(FElectraAudioSamplePtr InReferenceSample) {}
 		virtual void ProcessSample(TArray<FElectraAudioSamplePtr>& OutProcessedSamples, FElectraAudioSamplePtr InSample, TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> InAudioSamplePool, double InRate) {}
 		virtual void Finalize(TArray<FElectraAudioSamplePtr>& OutProcessedSamples, TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> InAudioSamplePool) {}
-#if WITH_SOUNDTOUCHZ
 		static TUniquePtr<ITimestretcher> Create();
-#else
-		static TUniquePtr<ITimestretcher> Create()
-		{ return nullptr; }
-#endif
 	};
 
 
@@ -134,9 +280,6 @@ namespace Electra
 	};
 
 /***************************************************************************************************************************************************/
-/***************************************************************************************************************************************************/
-/***************************************************************************************************************************************************/
-
 
 	FOutputHandlerAudio::FOutputHandlerAudio()
 	{
@@ -439,11 +582,7 @@ namespace Electra
 		else
 		{
 			// Small enough change to use resampler where pitch changes may not be that noticeable?
-#if WITH_SOUNDTOUCHZ
 			bool bOnlyResample = InRate >= MinResampleSpeed && InRate <= MaxResampleSpeed;
-#else
-			bool bOnlyResample = InRate >= MinPlaybackSpeed && InRate <= MaxPlaybackSpeed;
-#endif
 			if (bOnlyResample)
 			{
 				if (AudioVars->CurrentState == FAudioVars::EState::Engaged)
@@ -525,7 +664,6 @@ namespace Electra
 	}
 
 
-#if WITH_SOUNDTOUCHZ
 	class FTimestretcher : public ITimestretcher
 	{
 	public:
@@ -553,14 +691,16 @@ namespace Electra
 		{
 			FMediaTimeStamp Timestamp;
 			FTimespan Duration;
+			int64 TotalFrameNumber = 0;
 			uint32 NumFrames = 0;
 			uint32 SampleRate = 0;
 			uint32 NumChannels = 0;
 			uint32 SequenceMarker = 0;
 		};
 
-		FSoundTouch ST;
+		FAudioSpeedChanger Impl;
 		TArray<FSampleBlockInfo> SampleBlockInfos;
+		int64 CurrentTotalFrameNumber = 0;
 
 		uint32 SampleRate = 0;
 		uint32 ChannelCount = 0;
@@ -575,6 +715,7 @@ namespace Electra
 		float* OutputBuffer = nullptr;
 		uint32 MaxSamplesInOutputBuffer = 0;
 		uint32 NumSamplesInOutput = 0;
+		TArray<double> SInOutput;
 	};
 
 	TUniquePtr<ITimestretcher> ITimestretcher::Create()
@@ -592,18 +733,15 @@ namespace Electra
 	{
 		if (ensure(InReferenceSample))
 		{
+			CurrentTotalFrameNumber = 0;
 			SampleBlockInfos.Empty();
 			SampleRate = InReferenceSample->GetSampleRate();
 			ChannelCount = InReferenceSample->GetChannels();
 			CurrentRate = 1.0;
 			NextBlockNumber = 0;
 			NumSamplesInOutput = 0;
-			ST.Clear();
-			ST.SetSampleRate(SampleRate);
-			ST.SetChannels(ChannelCount + 1);
-			ST.SetTempo(CurrentRate);
-			ST.SetSetting(FSoundTouch::ESetting::UseQuickseek, 1);
-			ST.SetSetting(FSoundTouch::ESetting::UseAAFilter, 0);
+			SInOutput.Empty();
+			Impl.Init(SampleRate, ChannelCount + 1);
 		}
 	}
 
@@ -639,20 +777,22 @@ namespace Electra
 			uint32 BlockMarker = GetNextBlockMarker();
 
 			FSampleBlockInfo si;
+			si.TotalFrameNumber = CurrentTotalFrameNumber;
 			si.Timestamp = InSample->GetTime();
 			si.Duration = InSample->GetDuration();
 			si.NumFrames = InSample->GetFrames();
 			si.SampleRate = InSample->GetSampleRate();
 			si.NumChannels = InSample->GetChannels();
 			si.SequenceMarker = BlockMarker;
+			CurrentTotalFrameNumber += InSample->GetFrames();
 
 			PrepareInput(InSample, BlockMarker);
 			if (InRate != CurrentRate)
 			{
-				ST.SetTempo(InRate);
+				Impl.SetRateScale(InRate);
 				CurrentRate = InRate;
 			}
-			ST.PutSamples(InputBuffer, InSample->GetFrames());
+			Impl.Push(InputBuffer, InSample->GetFrames());
 			SampleBlockInfos.Emplace(MoveTemp(si));
 			ProcessOutput(OutProcessedSamples, InAudioSamplePool, false);
 		}
@@ -677,42 +817,182 @@ namespace Electra
 			FMemory::Memmove(OutputBuffer, FltSource, sizeof(float) * NumRemaining * (ChannelCount + 1));
 		}
 		NumSamplesInOutput = NumRemaining;
+		SInOutput.RemoveAt(0, FMath::Min(SInOutput.Num(), (int32)InNumSamples));
 	}
 
 	void FTimestretcher::ProcessOutput(TArray<FElectraAudioSamplePtr>& OutProcessedSamples, TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> InAudioSamplePool, bool bFinalBlock)
 	{
-		uint32 NumAvail = ST.NumSamples();
+		uint32 NumAvail = Impl.NumAvailableFrames();
 		if (NumAvail == 0)
 		{
 			return;
 		}
 		uint32 nf = NumSamplesInOutput + NumAvail;
-		if (nf >= MaxSamplesInOutputBuffer)
+		if (nf > MaxSamplesInOutputBuffer)
 		{
 			OutputBuffer = (float*)FMemory::Realloc(OutputBuffer, sizeof(float) * (ChannelCount + 1) * nf);
 			MaxSamplesInOutputBuffer = nf;
 		}
 		// Append the newly processed output to our output work buffer.
-		uint32 NumGot = ST.ReceiveSamples(OutputBuffer + (NumSamplesInOutput * (ChannelCount + 1)), NumAvail);
+		uint32 NumGot = Impl.Pull(OutputBuffer + (NumSamplesInOutput * (ChannelCount + 1)), SInOutput, NumAvail);
 		NumSamplesInOutput += NumGot;
 
-		// Find the marker of the next block, which is an indication for the end of the current block.
-		while(NumSamplesInOutput && SampleBlockInfos.Num() > 1)
+		if (!Impl.IsOldMethod())
 		{
-			const float* MarkerBufEnd = OutputBuffer + (ChannelCount + 1) * NumSamplesInOutput - 1;
-			const float* MarkerBufStart = OutputBuffer + ChannelCount;
-			float NextMarkerValue = SampleBlockInfos[1].SequenceMarker;
-			float NextMarkerValueMin = NextMarkerValue - 5.0f;
-			float NextMarkerValueMax = NextMarkerValue + 5.0f;
-			bool bFoundNextMarker = false;
-			bool bGotSample = false;
-			while(MarkerBufEnd > MarkerBufStart)
+			if (bFinalBlock)
 			{
-				if (*MarkerBufEnd >= NextMarkerValueMin && *MarkerBufEnd <= NextMarkerValueMax)
+				const float* MarkerBufStart = OutputBuffer + ChannelCount;
+				const float* MarkerBufEnd = OutputBuffer + (ChannelCount + 1) * NumSamplesInOutput;
+				for(const float* MarkerPos=MarkerBufStart; MarkerPos<MarkerBufEnd; MarkerPos += ChannelCount+1)
 				{
-					if (bFoundNextMarker)
+					if (*MarkerPos > -1.0f && *MarkerPos < 1.0f)
 					{
-						uint32 NumCurrentFrames = 1 + (MarkerBufEnd - MarkerBufStart) / (ChannelCount + 1);
+						int32 NumActive = (MarkerPos - MarkerBufStart) / (ChannelCount + 1);
+						NumSamplesInOutput = NumActive;
+						SInOutput.SetNum(NumActive);
+						break;
+					}
+				}
+			}
+			if (SInOutput.IsEmpty())
+			{
+				return;
+			}
+
+			int64 FirstAbsSmpNum = (int64)SInOutput[0];
+			int64 LastAbsSmpNum = (int64)SInOutput.Last();
+			int64 NumAbsSmpNum = LastAbsSmpNum - FirstAbsSmpNum;
+			if (NumAbsSmpNum <= 0)
+			{
+				return;
+			}
+			double InOutRatio = (double)NumSamplesInOutput / NumAbsSmpNum;
+			int64 NumRemaining = NumSamplesInOutput;
+			const int64 NumSamplesAvailAtStart = NumSamplesInOutput;
+			int32 FirstSampleInfoIndex = -1;
+			// Find the sample infos covered by the output
+			for(int32 i=0; i<SampleBlockInfos.Num() && NumRemaining; ++i)
+			{
+				const int64 f = SampleBlockInfos[i].TotalFrameNumber;
+				const int64 l = f + SampleBlockInfos[i].NumFrames;
+				if (l > FirstAbsSmpNum && f < LastAbsSmpNum)
+				{
+					if (FirstSampleInfoIndex < 0)
+					{
+						FirstSampleInfoIndex = i;
+					}
+
+					int64 SkipLeading = FMath::Max(FirstAbsSmpNum - f, 0);
+					int64 SkipTrailing = FMath::Max(l - LastAbsSmpNum, 0);
+					int64 NumToUseFromThisBlock = SampleBlockInfos[i].NumFrames - SkipLeading - SkipTrailing;
+					check(SkipLeading >= 0);
+					if (NumToUseFromThisBlock <= 0)
+					{
+						break;
+					}
+
+					FElectraAudioSamplePtr NewSample = InAudioSamplePool->AcquireShared();
+					if (!ensure(NewSample))
+					{
+						return;
+					}
+					double ThisBlockUseRatio = (double)NumToUseFromThisBlock / NumAbsSmpNum;
+					int32 NumSamplesToAssignToThisBlock = FMath::Min((int32)(NumSamplesAvailAtStart * ThisBlockUseRatio), (int32)NumRemaining);
+					if (NumSamplesToAssignToThisBlock > 0)
+					{
+						if (NewSample->AllocateFor(EMediaAudioSampleFormat::Float, ChannelCount, (uint32)NumSamplesToAssignToThisBlock))
+						{
+							FSampleBlockInfo si = SampleBlockInfos[i];
+							si.Timestamp.Time += FTimespan::FromSeconds(SkipLeading / (double)si.SampleRate);
+							si.Duration = FTimespan::FromSeconds(NumToUseFromThisBlock / (double)si.SampleRate * InOutRatio);
+							NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
+							PullOutput(NewSample, (uint32)NumSamplesToAssignToThisBlock);
+							OutProcessedSamples.Emplace(MoveTemp(NewSample));
+							NumRemaining -= NumSamplesToAssignToThisBlock;
+						}
+					}
+
+					// If there are only a few remaining samples we do not bother to create a new block
+					// for them now and leave them for the next iteration, unless this is the final block.
+					if (!bFinalBlock && NumRemaining < 256)
+					{
+						break;
+					}
+				}
+			}
+
+			if (FirstSampleInfoIndex > 1)
+			{
+				SampleBlockInfos.RemoveAt(0, FirstSampleInfoIndex-1);
+			}
+		}
+// Legacy
+		else
+		{
+			// Find the marker of the next block, which is an indication for the end of the current block.
+			while(NumSamplesInOutput && SampleBlockInfos.Num() > 1)
+			{
+				const float* MarkerBufEnd = OutputBuffer + (ChannelCount + 1) * NumSamplesInOutput - 1;
+				const float* MarkerBufStart = OutputBuffer + ChannelCount;
+				float NextMarkerValue = SampleBlockInfos[1].SequenceMarker;
+				float NextMarkerValueMin = NextMarkerValue - 5.0f;
+				float NextMarkerValueMax = NextMarkerValue + 5.0f;
+				bool bFoundNextMarker = false;
+				bool bGotSample = false;
+				while(MarkerBufEnd > MarkerBufStart)
+				{
+					if (*MarkerBufEnd >= NextMarkerValueMin && *MarkerBufEnd <= NextMarkerValueMax)
+					{
+						if (bFoundNextMarker)
+						{
+							uint32 NumCurrentFrames = 1 + (MarkerBufEnd - MarkerBufStart) / (ChannelCount + 1);
+
+							FElectraAudioSamplePtr NewSample = InAudioSamplePool->AcquireShared();
+							if (!ensure(NewSample))
+							{
+								return;
+							}
+							if (NewSample->AllocateFor(EMediaAudioSampleFormat::Float, ChannelCount, NumCurrentFrames))
+							{
+								FSampleBlockInfo si = SampleBlockInfos[0];
+								SampleBlockInfos.RemoveAt(0);
+								NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
+//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
+								PullOutput(NewSample, NumCurrentFrames);
+								OutProcessedSamples.Emplace(MoveTemp(NewSample));
+								bGotSample = true;
+								break;
+							}
+						}
+						else
+						{
+							// Found the next marker. Now continue looking backwards for the current marker.
+							bFoundNextMarker = true;
+							NextMarkerValue = SampleBlockInfos[0].SequenceMarker;
+							NextMarkerValueMin = NextMarkerValue - 5.0f;
+							NextMarkerValueMax = NextMarkerValue + 5.0f;
+						}
+					}
+					MarkerBufEnd -= ChannelCount + 1;
+				}
+				if (!bGotSample)
+				{
+					break;
+				}
+			}
+			if (bFinalBlock && SampleBlockInfos.Num())
+			{
+				const float* MarkerBufEnd = OutputBuffer + (ChannelCount + 1) * NumSamplesInOutput;
+				const float* MarkerBufStart = OutputBuffer + ChannelCount;
+				const float* CurrentMarkerPos = MarkerBufEnd - 1;
+				float NextMarkerValue = SampleBlockInfos[0].SequenceMarker;
+				float NextMarkerValueMin = NextMarkerValue - 5.0f;
+				float NextMarkerValueMax = NextMarkerValue + 5.0f;
+				while(CurrentMarkerPos > MarkerBufStart)
+				{
+					if (*CurrentMarkerPos >= NextMarkerValueMin && *CurrentMarkerPos <= NextMarkerValueMax)
+					{
+						uint32 NumCurrentFrames = (CurrentMarkerPos - MarkerBufStart) / (ChannelCount + 1);
 
 						FElectraAudioSamplePtr NewSample = InAudioSamplePool->AcquireShared();
 						if (!ensure(NewSample))
@@ -727,57 +1007,11 @@ namespace Electra
 //UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
 							PullOutput(NewSample, NumCurrentFrames);
 							OutProcessedSamples.Emplace(MoveTemp(NewSample));
-							bGotSample = true;
 							break;
 						}
 					}
-					else
-					{
-						// Found the next marker. Now continue looking backwards for the current marker.
-						bFoundNextMarker = true;
-						NextMarkerValue = SampleBlockInfos[0].SequenceMarker;
-						NextMarkerValueMin = NextMarkerValue - 5.0f;
-						NextMarkerValueMax = NextMarkerValue + 5.0f;
-					}
+					CurrentMarkerPos -= ChannelCount + 1;
 				}
-				MarkerBufEnd -= ChannelCount + 1;
-			}
-			if (!bGotSample)
-			{
-				break;
-			}
-		}
-		if (bFinalBlock && SampleBlockInfos.Num())
-		{
-			const float* MarkerBufEnd = OutputBuffer + (ChannelCount + 1) * NumSamplesInOutput;
-			const float* MarkerBufStart = OutputBuffer + ChannelCount;
-			const float* CurrentMarkerPos = MarkerBufEnd - 1;
-			float NextMarkerValue = SampleBlockInfos[0].SequenceMarker;
-			float NextMarkerValueMin = NextMarkerValue - 5.0f;
-			float NextMarkerValueMax = NextMarkerValue + 5.0f;
-			while(CurrentMarkerPos > MarkerBufStart)
-			{
-				if (*CurrentMarkerPos >= NextMarkerValueMin && *CurrentMarkerPos <= NextMarkerValueMax)
-				{
-					uint32 NumCurrentFrames = (CurrentMarkerPos - MarkerBufStart) / (ChannelCount + 1);
-
-					FElectraAudioSamplePtr NewSample = InAudioSamplePool->AcquireShared();
-					if (!ensure(NewSample))
-					{
-						return;
-					}
-					if (NewSample->AllocateFor(EMediaAudioSampleFormat::Float, ChannelCount, NumCurrentFrames))
-					{
-						FSampleBlockInfo si = SampleBlockInfos[0];
-						SampleBlockInfos.RemoveAt(0);
-						NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
-//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
-						PullOutput(NewSample, NumCurrentFrames);
-						OutProcessedSamples.Emplace(MoveTemp(NewSample));
-						break;
-					}
-				}
-				CurrentMarkerPos -= ChannelCount + 1;
 			}
 		}
 	}
@@ -788,68 +1022,10 @@ namespace Electra
 		// This may create silent samples in the end, which also have zero in the channel containing
 		// our marker block. Since we do not ever use zero for a marker we can identify the end
 		// by looking for that zero marker.
-		ST.Flush();
-		ProcessOutput(OutProcessedSamples, InAudioSamplePool,true);
+		Impl.Flush();
+		ProcessOutput(OutProcessedSamples, InAudioSamplePool, true);
 	}
 
 
-#endif
-
-#if 0
-	void FOutputHandlerAudio::DebugModifySamples(FElectraAudioSamplePtr OutSampleBlock, FElectraAudioSamplePtr InSampleBlock)
-	{
-		uint32 Chans = Utils::Max(Utils::Min((uint32)CVarElectraChannels.GetValueOnAnyThread(), 8u), 1u);
-		if (Chans != InSampleBlock->GetChannels())
-		{
-			OutSampleBlock->AllocateFor(EMediaAudioSampleFormat::Float, Chans, InSampleBlock->GetFrames());
-			OutSampleBlock->SetParameters(InSampleBlock->GetSampleRate(), InSampleBlock->GetTime(), InSampleBlock->GetDuration());
-			const float* SrcL = (const float*)InSampleBlock->GetBuffer();
-			float* Tgt = (float*)OutSampleBlock->GetWritableBuffer();
-			for(uint32 fr=0,nfr=InSampleBlock->GetFrames(); fr<nfr; ++fr)
-			{
-				for(uint32 ch=0; ch<Chans; ++ch)
-				{
-					*Tgt++ = *SrcL;
-				}
-				SrcL += InSampleBlock->GetChannels();
-			}
-			Swap(OutSampleBlock, InSampleBlock);
-		}
-
-		float Rate = Utils::Max(Utils::Min((float)CVarElectraResample.GetValueOnAnyThread(), 48000.0f), 8000.0f);
-		const uint32 NumChannels = InSampleBlock->GetChannels();
-		const uint32 SrcRate = InSampleBlock->GetSampleRate();
-		uint32 NumFrames = InSampleBlock->GetFrames();
-		uint32 NumOutputFrames = (uint32) FMath::RoundToZero(NumFrames * Rate / SrcRate);
-		if (OutSampleBlock->AllocateFor(EMediaAudioSampleFormat::Float, NumChannels, NumOutputFrames))
-		{
-			OutSampleBlock->SetParameters((uint32)Rate, InSampleBlock->GetTime(), InSampleBlock->GetDuration());
-			float Offset = 0.0f;
-			uint32 o = 0;
-			const float Step = (float)NumFrames / (float)NumOutputFrames;
-			const float* SourceSamples = (const float*)InSampleBlock->GetBuffer();
-			float* TargetSamples = (float*)OutSampleBlock->GetWritableBuffer();
-			while(o < NumOutputFrames)
-			{
-				uint32 I0 = (int32)Offset;
-				if (I0+1 >= NumFrames)
-				{
-					break;
-				}
-				float F0 = Offset - I0;
-				for(uint32 nC=0; nC<NumChannels; ++nC)
-				{
-					float S0 = SourceSamples[I0       * NumChannels + nC];
-					float S1 = SourceSamples[(I0 + 1) * NumChannels + nC];
-					float S = S0 + (S1-S0) * F0;
-					TargetSamples[o * NumChannels + nC] = S;
-				}
-				++o;
-				Offset += Step;
-			}
-			OutSampleBlock->SetNumFrames(o);
-		}
-	}
-#endif
 
 } // namespace Electra
