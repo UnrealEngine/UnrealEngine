@@ -90,6 +90,9 @@ private:
 	TSharedPtr<SBox> FilterTagsContainer;
 	TArray<TSharedPtr<FString>> KnownContextNames;
 
+	// When true, contexts failing the current input mode gameplay tag query are hidden.
+	bool bOnlyShowContextsPassingModeFilter = false;
+
 	// Action names to show; empty/null entries are ignored.
 	TArray<TSharedPtr<FString>> FilterActions;
 	TSharedPtr<SBox> ActionFilterTagsContainer;

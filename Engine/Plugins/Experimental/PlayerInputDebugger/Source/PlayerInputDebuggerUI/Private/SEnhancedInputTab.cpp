@@ -419,8 +419,36 @@ void SEnhancedInputTab::Construct(const FArguments& InArgs)
 			.InitiallyCollapsed(false)
 			.BodyContent()
 			[
-				SAssignNew(FilterTagsContainer, SBox)
-				.Padding(FMargin(4.f, 4.f))
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(4.f, 4.f, 4.f, 0.f)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([this]()
+					{
+						return bOnlyShowContextsPassingModeFilter ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+					{
+						bOnlyShowContextsPassingModeFilter = (State == ECheckBoxState::Checked);
+						RebuildDisplayItems();
+					})
+					.ToolTipText(LOCTEXT("OnlyPassingModeFilterTooltip",
+						"Hide mapping contexts that are filtered out by the current input mode gameplay tag query. Contexts that do not apply mode filtering are always active and stay visible."))
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("OnlyPassingModeFilter", "Only show contexts passing the input mode filter"))
+					]
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(FilterTagsContainer, SBox)
+					.Padding(FMargin(4.f, 4.f))
+				]
 			]
 		]
 
@@ -586,7 +614,7 @@ void SEnhancedInputTab::Construct(const FArguments& InArgs)
 					const bool bAnyActionFilter = FilterActions.ContainsByPredicate(
 						[](const TSharedPtr<FString>& Name) { return Name.IsValid() && !Name->IsEmpty(); });
 					const bool bAnyKeyTypeFilter = !bShowKeyboardKeys || !bShowGamepadKeys || !bShowTouchKeys;
-					return (bAnyContextFilter || bAnyActionFilter || bAnyKeyTypeFilter)
+					return (bAnyContextFilter || bAnyActionFilter || bAnyKeyTypeFilter || bOnlyShowContextsPassingModeFilter)
 						? EVisibility::HitTestInvisible
 						: EVisibility::Collapsed;
 				})
@@ -952,6 +980,13 @@ void SEnhancedInputTab::RebuildDisplayItems()
 
 			if (bHasContextFilter && !FilterContexts.ContainsByPredicate(
 				[&Context](const TSharedPtr<FString>& Name) { return Name.IsValid() && *Name == Context.ContextName; }))
+			{
+				continue;
+			}
+
+			// DoNotFilter contexts and contexts with global mode filtering disabled are always
+			// active, so only hide contexts the input mode query actively rejects.
+			if (bOnlyShowContextsPassingModeFilter && Context.bShouldApplyModeFilter && !Context.bPassesModeFilter)
 			{
 				continue;
 			}
