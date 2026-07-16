@@ -140,7 +140,7 @@ namespace UE::Mass
 		// wrappers are a transitional mechanism for subsystems that haven't migrated yet.
 		// Note: deliberately not caching a reference into the map across the object-creation calls below - they
 		// go through engine code that could conceivably re-enter the registry and rehash it.
-		UScriptStruct* Wrapper = Private::GetDynamicSystemWrappers().FindRef(SubsystemClass);
+		UScriptStruct* Wrapper = UE::Mass::Private::GetDynamicSystemWrappers().FindRef(SubsystemClass);
 		if (Wrapper == nullptr)
 		{
 			// Strip the 'U' prefix from the class name for the wrapper name
@@ -161,7 +161,7 @@ namespace UE::Mass
 			);
 			Wrapper->SetSuperStruct(FGenericSystemWrapper::StaticStruct());
 			Wrapper->AddToRoot();
-			Private::GetDynamicSystemWrappers().Add(SubsystemClass, Wrapper);
+			UE::Mass::Private::GetDynamicSystemWrappers().Add(SubsystemClass, Wrapper);
 
 			UE_LOG(LogMass, Verbose, TEXT("Created dynamic FMassSystem wrapper '%s' for subsystem %s")
 				, *WrapperName.ToString(), *SubsystemClass->GetName());
@@ -275,7 +275,7 @@ namespace UE::Mass
 			// bitsets resolved before this re-registration still hold the old wrapper's FMassSystemBitSet index
 			// (processors resolve their subsystem requirements once, at initialization) and rely on that entry to
 			// translate the index back to the subsystem class. The wrapper struct itself stays alive as well - see
-			// Private::GetDynamicSystemWrappers.
+			// UE::Mass::Private::GetDynamicSystemWrappers.
 
 			*ExistingData = MoveTemp(TypeInfo);
 		}
