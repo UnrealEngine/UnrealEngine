@@ -243,6 +243,12 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		16,
 		TEXT("Controls the number of steps in a simulated drag.")
 	);
+	
+	inline TAutoConsoleVariable<float> CVarDragScale(
+		TEXT("Editor.Gizmos.Test.DragScale"),
+		.25f,
+		TEXT("The default size of test mouse moves relative to the size of the viewport.")
+	);
 
 	template <typename Derived, typename AsserterType>
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxis(
@@ -257,8 +263,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			InAxis,
 			TOptional<const Tests::FLocator>(),
 			Tests::FLocator::FromOffset(
-				FIntPoint(InDragDirection.X * (this->SharedEnvironment->EditorProvider->ViewportSize.X / 2.5f),
-					InDragDirection.Y * (this->SharedEnvironment->EditorProvider->ViewportSize.Y / 2.5f)),
+				FIntPoint(InDragDirection.X * (this->SharedEnvironment->EditorProvider->ViewportSize.X * CVarDragScale.GetValueOnGameThread()),
+					InDragDirection.Y * (this->SharedEnvironment->EditorProvider->ViewportSize.Y * CVarDragScale.GetValueOnGameThread())),
 					CVarDragSteps.GetValueOnAnyThread()),
 			InGetDeltaFunction,
 			InGetValueStringFunction,
@@ -365,8 +371,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			InMouseButtons,
 			FLocator(this->SharedEnvironment->EditorProvider->ViewportLocator.ToSharedRef()),
 			FLocator::FromOffset(
-				FIntPoint(InDragDirection.X * (this->SharedEnvironment->EditorProvider->ViewportSize.X / 2.5f),
-					InDragDirection.Y * (this->SharedEnvironment->EditorProvider->ViewportSize.Y / 2.5f)),
+				FIntPoint(InDragDirection.X * (this->SharedEnvironment->EditorProvider->ViewportSize.X * CVarDragScale.GetValueOnGameThread()),
+					InDragDirection.Y * (this->SharedEnvironment->EditorProvider->ViewportSize.Y * CVarDragScale.GetValueOnGameThread())),
 					CVarDragSteps.GetValueOnAnyThread()));
 
 		this->TestCommandBuilder
