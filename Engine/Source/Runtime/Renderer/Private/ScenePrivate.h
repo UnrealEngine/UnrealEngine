@@ -1272,134 +1272,6 @@ namespace EOcclusionFlags
 	};
 };
 
-/** Velocity state for a single component. */
-class FComponentVelocityData
-{
-public:
-
-	FPrimitiveSceneInfo* PrimitiveSceneInfo;
-	FMatrix LocalToWorld;
-	FMatrix PreviousLocalToWorld;
-	mutable uint64 LastFrameUsed;
-	uint64 LastFrameUpdated;
-	bool bPreviousLocalToWorldValid = false;
-};
-
-/**
- * Tracks primitive transforms so they will be persistent across rendering state recreates.
- */
-class FSceneVelocityData
-{
-public:
-
-	/**
-	 * Must be called once per frame, even when there are multiple EndDrawingViewports.
-	 */
-	void StartFrame(FScene* Scene);
-
-	/** 
-	 * Looks up the PreviousLocalToWorld state for the given component.  Returns false if none is found (the primitive has never been moved). 
-	 */
-	inline bool GetComponentPreviousLocalToWorld(FPrimitiveComponentId PrimitiveComponentId, FMatrix& OutPreviousLocalToWorld) const
-	{
-		const FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
-
-		if (VelocityData && VelocityData->PrimitiveSceneInfo)
-		{
-			check(VelocityData->bPreviousLocalToWorldValid);
-			VelocityData->LastFrameUsed = InternalFrameIndex;
-			OutPreviousLocalToWorld = VelocityData->PreviousLocalToWorld;
-			return true;
-		}
-
-		return false;
-	}
-
-	/** 
-	 * Looks up the PreviousLocalToWorld state for the given component.  
-	 * Returns null if none is found (the primitive has never been moved). 
-	 */
-	const FMatrix* RESTRICT GetComponentPreviousLocalToWorld(FPrimitiveComponentId PrimitiveComponentId) const
-	{
-		const FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
-
-		if (VelocityData && VelocityData->PrimitiveSceneInfo)
-		{
-			check(VelocityData->bPreviousLocalToWorldValid);
-			VelocityData->LastFrameUsed = InternalFrameIndex;
-			return &VelocityData->PreviousLocalToWorld;
-		}
-
-		return nullptr;
-	}
-
-	/** 
-	 * Updates a primitives current LocalToWorld state.
-	 */
-	void UpdateTransform(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld)
-	{
-		check(PrimitiveSceneInfo->Proxy->HasDynamicTransform());
-
-		FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveSceneInfo->PrimitiveComponentId);
-		VelocityData.LocalToWorld = LocalToWorld;
-		VelocityData.LastFrameUsed = InternalFrameIndex;
-		VelocityData.LastFrameUpdated = InternalFrameIndex;
-		VelocityData.PrimitiveSceneInfo = PrimitiveSceneInfo;
-
-		// If this transform state is newly added, use the passed in PreviousLocalToWorld for this frame
-		if (!VelocityData.bPreviousLocalToWorldValid)
-		{
-			VelocityData.PreviousLocalToWorld = PreviousLocalToWorld;
-			VelocityData.bPreviousLocalToWorldValid = true;
-		}
-	}
-
-	void RemoveFromScene(FPrimitiveComponentId PrimitiveComponentId, bool bImmediate)
-	{
-		if (bImmediate)
-		{
-			ComponentData.Remove(PrimitiveComponentId);
-		}
-		else
-		{
-			FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
-
-			if (VelocityData)
-			{
-				VelocityData->PrimitiveSceneInfo = nullptr;
-			}
-		}
-	}
-
-	/** 
-	 * Overrides a primitive's previous LocalToWorld matrix for this frame only
-	 */
-	void OverridePreviousTransform(FPrimitiveComponentId PrimitiveComponentId, const FMatrix& PreviousLocalToWorld)
-	{
-		FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
-		if (VelocityData)
-		{
-			VelocityData->PreviousLocalToWorld = PreviousLocalToWorld;
-			VelocityData->bPreviousLocalToWorldValid = true;
-		}
-	}
-
-	void ApplyOffset(FVector Offset)
-	{
-		for (TMap<FPrimitiveComponentId, FComponentVelocityData>::TIterator It(ComponentData); It; ++It)
-		{
-			FComponentVelocityData& VelocityData = It.Value();
-			VelocityData.LocalToWorld.SetOrigin(VelocityData.LocalToWorld.GetOrigin() + Offset);
-			VelocityData.PreviousLocalToWorld.SetOrigin(VelocityData.PreviousLocalToWorld.GetOrigin() + Offset);
-		}
-	}
-
-private:
-
-	uint64 InternalFrameIndex = 0;
-	TMap<FPrimitiveComponentId, FComponentVelocityData> ComponentData;
-};
-
 class FLODSceneTree
 {
 public:
@@ -2080,8 +1952,6 @@ public:
 	int32 NumMobileStaticAndCSMLights_RenderThread;
 	int32 NumMobileMovableDirectionalLights_RenderThread;
 
-	FSceneVelocityData VelocityData;
-
 	/** GPU Skinning cache, if enabled */
 	class FGPUSkinCache* GPUSkinCache;
 	class FSkeletalMeshUpdater* SkeletalMeshUpdater;
@@ -2529,10 +2399,7 @@ public:
 	virtual bool AddPixelInspectorRequest(FPixelInspectorRequest *PixelInspectorRequest) override;
 #endif //WITH_EDITOR
 
-	virtual void StartFrame() override
-	{
-		VelocityData.StartFrame(this);
-	}
+	virtual void StartFrame() override;
 
 	virtual void EndFrame(FRHICommandListImmediate& RHICmdList) override;
 

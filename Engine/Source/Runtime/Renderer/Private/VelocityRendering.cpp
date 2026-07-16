@@ -12,6 +12,7 @@
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "Velocity/VelocitySceneExtension.h"
 #include "ScreenSpaceRayTracing.h"
 #include "PostProcess/PostProcessMotionBlur.h"
 #include "UnrealEngine.h"
@@ -923,7 +924,7 @@ bool FOpaqueVelocityMeshProcessor::PrimitiveHasVelocityForFrame(EShaderPlatform 
 		const FScene* Scene = PrimitiveSceneInfo->Scene;
 		const FMatrix& LocalToWorld = PrimitiveSceneProxy->GetLocalToWorld();
 		FMatrix PreviousLocalToWorld = LocalToWorld;
-		Scene->VelocityData.GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId, PreviousLocalToWorld);
+		Scene->GetExtension<FVelocitySceneExtension>().GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId, PreviousLocalToWorld);
 
 		if (LocalToWorld.Equals(PreviousLocalToWorld, 0.0001f))
 		{

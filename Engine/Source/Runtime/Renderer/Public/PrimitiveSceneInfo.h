@@ -620,9 +620,6 @@ private:
 	/** If this is TRUE, this primitive has registered with the virtual texture system for a callback on virtual texture changes. */
 	bool bRegisteredLightmapVirtualTextureProducerCallback : 1;
 
-	/** True if the primitive registered with velocity data and needs to remove itself when being removed from the scene. */
-	bool bRegisteredWithVelocityData : 1;
-
 	/** True if the Nanite raster bins were registered with custom depth enabled */
 	bool bNaniteRasterBinsRenderCustomDepth : 1;
 

@@ -117,7 +117,7 @@ class FScenePreUpdateChangeSet
 public:
 	TConstArrayView<FPersistentPrimitiveIndex> RemovedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> RemovedPrimitiveSceneInfos;
-	const FScenePrimitiveUpdates &PrimitiveUpdates;
+	FScenePrimitiveUpdates& PrimitiveUpdates;
 	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
 };
 
@@ -130,6 +130,6 @@ class FScenePostUpdateChangeSet
 public:
 	TConstArrayView<FPersistentPrimitiveIndex> AddedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> AddedPrimitiveSceneInfos;
-	const FScenePrimitiveUpdates &PrimitiveUpdates;
+	FScenePrimitiveUpdates& PrimitiveUpdates;
 	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
 };

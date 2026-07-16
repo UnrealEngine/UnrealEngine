@@ -54,6 +54,7 @@
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "LightSceneDesc.h"
 #include "ScenePrivate.h"
+#include "Velocity/VelocitySceneExtension.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
@@ -3320,37 +3321,12 @@ void FScene::InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Compone
 
 bool FScene::GetPreviousLocalToWorld(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMatrix& OutPreviousLocalToWorld) const
 {
-	return VelocityData.GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId, OutPreviousLocalToWorld);
+	return GetExtension<FVelocitySceneExtension>().GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId, OutPreviousLocalToWorld);
 }
 
-void FSceneVelocityData::StartFrame(FScene* Scene)
+void FScene::StartFrame()
 {
-	InternalFrameIndex++;
-
-	const bool bTrimOld = InternalFrameIndex % 100 == 0;
-
-	for (TMap<FPrimitiveComponentId, FComponentVelocityData>::TIterator It(ComponentData); It; ++It)
-	{
-		FComponentVelocityData& VelocityData = It.Value();
-		VelocityData.PreviousLocalToWorld = VelocityData.LocalToWorld;
-		VelocityData.bPreviousLocalToWorldValid = true;
-
-		if ((InternalFrameIndex - VelocityData.LastFrameUpdated == 1) && VelocityData.PrimitiveSceneInfo)
-		{
-			// Force an update of the primitive data on the frame after the primitive moved, since it contains PreviousLocalToWorld
-			VelocityData.PrimitiveSceneInfo->MarkGPUStateDirty(EPrimitiveDirtyState::ChangedTransform);
-		}
-
-		if (bTrimOld && (InternalFrameIndex - VelocityData.LastFrameUsed) > 10)
-		{
-			if (VelocityData.PrimitiveSceneInfo)
-			{
-				Scene->GPUScene.AddPrimitiveToUpdate(VelocityData.PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
-			}
-
-			It.RemoveCurrent();
-		}
-	}
+	GetExtension<FVelocitySceneExtension>().StartFrame();
 }
 
 void FScene::GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& bOutputVelocity) const 
@@ -3363,7 +3339,7 @@ void FScene::GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSc
 	PreviousLocalToWorld = LocalToWorld;
 	bOutputVelocity = false;
 
-	const bool bHasPreviousLocalToWorld = VelocityData.GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId, PreviousLocalToWorld);
+	const bool bHasPreviousLocalToWorld = GetExtension<FVelocitySceneExtension>().GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId, PreviousLocalToWorld);
 	if (bHasPreviousLocalToWorld)
 	{
 		bOutputVelocity = !LocalToWorld.Equals(PreviousLocalToWorld, 0.0001f);
@@ -3392,7 +3368,7 @@ void FScene::BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitive
 			.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap);
 
 	// Only set up previous transform if we actually have one.
-	if (const FMatrix* RESTRICT PreviousLocalToWorld = VelocityData.GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId))
+	if (const FMatrix* RESTRICT PreviousLocalToWorld = GetExtension<FVelocitySceneExtension>().GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId))
 	{
 		Builder.PreviousLocalToWorld(*PreviousLocalToWorld);
 		bOutputVelocity = bOutputVelocity || !LocalToWorld.Equals(*PreviousLocalToWorld, 0.0001f);
@@ -4713,7 +4689,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	}
 	
 	
-	VelocityData.ApplyOffset(InOffset);
+	GetExtension<FVelocitySceneExtension>().ApplyOffset(InOffset);
 }
 
 void FScene::OnLevelAddedToWorld(const FName& InLevelAddedName, UWorld* InWorld, bool bIsLightingScenario)
@@ -4834,35 +4810,9 @@ struct FPrimitiveArraySortKey
 	}
 };
 
-static bool ShouldPrimitiveOutputVelocity(const FPrimitiveSceneProxy* Proxy, const FStaticShaderPlatform ShaderPlatform)
-{
-	bool bShouldPrimitiveOutputVelocity = Proxy->HasDynamicTransform();
-
-	bool bPlatformSupportsVelocityRendering = PlatformSupportsVelocityRendering(ShaderPlatform);
-
-	return bPlatformSupportsVelocityRendering && bShouldPrimitiveOutputVelocity;
-}
-
 void FScene::UpdatePrimitiveVelocityState_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved)
 {
-	if (bIsBeingMoved)
-	{
-		if (ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, GetShaderPlatform()))
-		{
-			if (PrimitiveSceneInfo->IsIndexValid())
-			{
-				PrimitiveSceneInfo->bRegisteredWithVelocityData = true;
-				// We must register the initial LocalToWorld with the velocity state. 
-				int32 PrimitiveIndex = PrimitiveSceneInfo->PackedIndex;
-				VelocityData.UpdateTransform(PrimitiveSceneInfo, PrimitiveTransforms[PrimitiveIndex], PrimitiveTransforms[PrimitiveIndex]);
-			}
-		}
-	}
-	else if (PrimitiveSceneInfo->bRegisteredWithVelocityData)
-	{
-		PrimitiveSceneInfo->bRegisteredWithVelocityData = false;
-		VelocityData.RemoveFromScene(PrimitiveSceneInfo->PrimitiveComponentId, true);
-	}
+	GetExtension<FVelocitySceneExtension>().UpdatePrimitiveVelocityState(PrimitiveSceneInfo, bIsBeingMoved);
 }
 
 #if RHI_RAYTRACING
@@ -5701,7 +5651,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	auto UpdatedInstances = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCommand>();
 	auto UpdatedTransforms = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateTransformCommand>();
 	auto UpdatedInstanceCullDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCullDistanceData>();
-	auto OverridenPreviousTransforms =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOverridePreviousTransformData>();	
 	RemovedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
 	
 	AddedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
@@ -5876,11 +5825,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				// The removed items PrimitiveIndex has already been invalidated, but a backup is kept in RemovedPrimitiveIndices
 				int32 PrimitiveIndex = RemovedPrimitiveIndices[RemoveIndex];
 
-				if (PrimitiveSceneInfo->bRegisteredWithVelocityData)
-				{
-					// Remove primitive's motion blur information.
-					VelocityData.RemoveFromScene(PrimitiveSceneInfo->PrimitiveComponentId, false);
-				}
 
 				PrimitiveComponentIdToInfoMap.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
 
@@ -6228,13 +6172,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
 				SceneProxy->CreateUniformBuffer();
 
-				if (ShouldPrimitiveOutputVelocity(SceneProxy, GetShaderPlatform()))
-				{
-					PrimitiveSceneInfo->bRegisteredWithVelocityData = true;
-					// We must register the initial LocalToWorld with the velocity state. 
-					// In the case of a moving component with MarkRenderStateDirty() called every frame, UpdateTransform will never happen.
-					VelocityData.UpdateTransform(PrimitiveSceneInfo, PrimitiveTransforms[PrimitiveIndex], PrimitiveTransforms[PrimitiveIndex]);
-				}
 
 				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
 				LumenAddPrimitive(PrimitiveSceneInfo);
@@ -6344,10 +6281,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo);
 
-			if (ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, GetShaderPlatform()))
+			if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, GetShaderPlatform()))
 			{
-				PrimitiveSceneInfo->bRegisteredWithVelocityData = true;
-				VelocityData.UpdateTransform(PrimitiveSceneInfo, LocalToWorld, PrimitiveSceneProxy->GetLocalToWorld());
+				// Must stay inline: reads the proxy's pre-SetTransform matrix as the previous transform.
+				// TODO: Change when primitive transforms are moved to SceneData
+				GetExtension<FVelocitySceneExtension>().UpdateTransform(PrimitiveSceneInfo, LocalToWorld, PrimitiveSceneProxy->GetLocalToWorld());
 			}
 
 #if RHI_RAYTRACING
@@ -6376,12 +6314,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			UpdateRayTracingGroupBounds_UpdatePrimitives(UpdatedTransforms);
 		}
 #endif
-
-		for (const auto& Transform : OverridenPreviousTransforms)
-		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = Transform.SceneInfo;
-			VelocityData.OverridePreviousTransform(PrimitiveSceneInfo->PrimitiveComponentId, Transform.Payload.Value);
-		}
 	}
 
 
