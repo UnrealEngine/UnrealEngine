@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
 #include "Math/Range.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API AUDIOINSIGHTS_API
@@ -42,9 +44,16 @@ namespace UE::Audio::Insights
 		UE_API void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 		UE_API void OnTimeControlMethodReset();
 
+		void NudgeBack();
+		void NudgeForward();
+		void StartNudgeRepeat(FTSTicker::FDelegateHandle& OutHandle, TFunction<void()> NudgeFunc);
+		void StopNudgeRepeat(FTSTicker::FDelegateHandle& InOutHandle);
+
 		bool bIsPaused = false;
 		bool bTimelineAutoScroll = true;
 		bool bTimelineViewRangeSetByUser = false;
+		bool bIsNudgeBackPressed = false;
+		bool bIsNudgeForwardPressed = false;
 		double BeginTimestamp = 0.0;
 		double PausedTimeMarker = 0.0;
 		TRange<double> TimelineViewRange = TRange<double>(0.0, 10.0);
@@ -52,6 +61,8 @@ namespace UE::Audio::Insights
 		FDelegateHandle OnAnalysisStartingHandle;
 		FDelegateHandle OnTimingViewTimeMarkerChangedHandle;
 		FDelegateHandle OnTimeControlMethodResetHandle;
+		FTSTicker::FDelegateHandle NudgeBackRepeatHandle;
+		FTSTicker::FDelegateHandle NudgeForwardRepeatHandle;
 	};
 } // namespace UE::Audio::Insights
 

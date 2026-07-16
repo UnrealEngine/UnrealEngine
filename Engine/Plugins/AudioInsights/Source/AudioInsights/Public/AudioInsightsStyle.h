@@ -356,6 +356,9 @@ namespace UE::Audio::Insights
 		{
 			FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 		}
+
+		static constexpr float ButtonHoldRepeatActionInitialDelaySeconds = 0.4f;
+		static constexpr float ButtonHoldRepeatActionIntervalSeconds = 0.1f;
 	};
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE

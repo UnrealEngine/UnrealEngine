@@ -150,6 +150,9 @@ namespace UE::Audio::Insights
 			TimingViewExtender.OnTimeControlMethodReset.Remove(OnTimeControlMethodResetHandle);
 			OnTimeControlMethodResetHandle.Reset();
 		}
+
+		StopNudgeRepeat(NudgeBackRepeatHandle);
+		StopNudgeRepeat(NudgeForwardRepeatHandle);
 	}
 
 	double FToolbarWidgets::GetCurrentRelativeTime() const
@@ -547,6 +550,69 @@ namespace UE::Audio::Insights
 			];
 	}
 
+	void FToolbarWidgets::NudgeBack()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+
+		const double ClampMin = CacheManager.GetCacheStartTimeStamp();
+		const double CurrentTime = bIsPaused ? PausedTimeMarker : CacheManager.GetCacheEndTimeStamp();
+		const double NewTime = FMath::Max(CurrentTime - GetNudgeStepSeconds(), ClampMin);
+
+		TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
+	}
+
+	void FToolbarWidgets::NudgeForward()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+
+		const double ClampMax = CacheManager.GetCacheEndTimeStamp();
+		const double CurrentTime = bIsPaused ? PausedTimeMarker : ClampMax;
+		const double NewTime = FMath::Min(CurrentTime + GetNudgeStepSeconds(), ClampMax);
+
+		TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
+	}
+
+	void FToolbarWidgets::StartNudgeRepeat(FTSTicker::FDelegateHandle& OutHandle, TFunction<void()> NudgeFunc)
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		StopNudgeRepeat(OutHandle);
+
+		const TSharedRef<float> Elapsed = MakeShared<float>(0.0f);
+		const TSharedRef<bool> InRepeatPhase = MakeShared<bool>(false);
+
+		OutHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FToolbarWidgets::NudgeRepeat"), 0.0f,
+			[NudgeFunc = MoveTemp(NudgeFunc), Elapsed, InRepeatPhase](float DeltaTime)
+			{
+				*Elapsed += DeltaTime;
+
+				const float Threshold = *InRepeatPhase ? FSlateStyle::Get().ButtonHoldRepeatActionIntervalSeconds : FSlateStyle::Get().ButtonHoldRepeatActionInitialDelaySeconds;
+				if (*Elapsed >= Threshold)
+				{
+					NudgeFunc();
+					*Elapsed = 0.0f;
+					*InRepeatPhase = true;
+				}
+
+				return true;
+			});
+	}
+
+	void FToolbarWidgets::StopNudgeRepeat(FTSTicker::FDelegateHandle& InOutHandle)
+	{
+		if (InOutHandle.IsValid())
+		{
+			FTSTicker::RemoveTicker(InOutHandle);
+			InOutHandle.Reset();
+		}
+	}
+
 	TSharedRef<SWidget> FToolbarWidgets::MakeCacheNudgeBackButtonWidget()
 	{
 		using namespace ToolbarWidgetsPrivate;
@@ -555,18 +621,16 @@ namespace UE::Audio::Insights
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 			.ToolTipText(NudgeBackTooltipText)
 			.IsFocusable(false)
-			.OnClicked_Lambda([this]()
+			.OnPressed_Lambda([this]()
 			{
-				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-				FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
-
-				const double ClampMin = CacheManager.GetCacheStartTimeStamp();
-				const double CurrentTime = bIsPaused ? PausedTimeMarker : CacheManager.GetCacheEndTimeStamp();
-				const double NewTime = FMath::Max(CurrentTime - GetNudgeStepSeconds(), ClampMin);
-
-				TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
-
-				return FReply::Handled();
+				bIsNudgeBackPressed = true;
+				NudgeBack();
+				StartNudgeRepeat(NudgeBackRepeatHandle, [this]() { NudgeBack(); });
+			})
+			.OnReleased_Lambda([this]()
+			{
+				bIsNudgeBackPressed = false;
+				StopNudgeRepeat(NudgeBackRepeatHandle);
 			})
 			[
 				SNew(SBox)
@@ -574,7 +638,10 @@ namespace UE::Audio::Insights
 				[
 					SNew(SImage)
 					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CacheNudgeBackward"))
-					.ColorAndOpacity(FSlateColor::UseForeground())
+					.ColorAndOpacity_Lambda([this]()
+					{
+						return bIsNudgeBackPressed ? FStyleColors::AccentBlue : FSlateColor::UseForeground();
+					})
 				]
 			];
 	}
@@ -587,18 +654,16 @@ namespace UE::Audio::Insights
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 			.ToolTipText(NudgeForwardTooltipText)
 			.IsFocusable(false)
-			.OnClicked_Lambda([this]()
+			.OnPressed_Lambda([this]()
 			{
-				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-				FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
-
-				const double ClampMax = CacheManager.GetCacheEndTimeStamp();
-				const double CurrentTime = bIsPaused ? PausedTimeMarker : ClampMax;
-				const double NewTime = FMath::Min(CurrentTime + GetNudgeStepSeconds(), ClampMax);
-
-				TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
-
-				return FReply::Handled();
+				bIsNudgeForwardPressed = true;
+				NudgeForward();
+				StartNudgeRepeat(NudgeForwardRepeatHandle, [this]() { NudgeForward(); });
+			})
+			.OnReleased_Lambda([this]()
+			{
+				bIsNudgeForwardPressed = false;
+				StopNudgeRepeat(NudgeForwardRepeatHandle);
 			})
 			[
 				SNew(SBox)
@@ -606,7 +671,10 @@ namespace UE::Audio::Insights
 				[
 					SNew(SImage)
 					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CacheNudgeForward"))
-					.ColorAndOpacity(FSlateColor::UseForeground())
+					.ColorAndOpacity_Lambda([this]()
+					{
+						return bIsNudgeForwardPressed ? FStyleColors::AccentBlue : FSlateColor::UseForeground();
+					})
 				]
 			];
 	}
