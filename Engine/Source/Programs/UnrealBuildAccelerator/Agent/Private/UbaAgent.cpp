@@ -1214,6 +1214,9 @@ namespace uba
 
 			auto startProxy = [&](u16 proxyPort, const Guid& storageServerUid)
 				{
+					if (proxyNetworkServer.load())
+						return true; // Already running a proxy. Storage server can re-assign us after a bad-proxy report; reuse instead of binding the same port again
+
 					NetworkServerCreateInfo nsci(g_consoleLogWriter);
 					nsci.workerCount = 192;
 					nsci.receiveTimeoutSeconds = 5*60; // 5min timeout
@@ -1231,25 +1234,24 @@ namespace uba
 					proxyInfo.useLocalStorage = proxyUseLocalStorage;
 					proxyInfo.Apply(config);
 
-					storageProxy = new StorageProxy(proxyInfo);
+					StorageProxy* newProxy = new StorageProxy(proxyInfo);
 
 					proxyServer->RegisterOnClientConnected(0, [&wakeupSessionWait](const Guid& clientUid, u32 clientId) { wakeupSessionWait.Set(); return true; });
 					proxyServer->SetWorkTracker(client->GetWorkTracker());
 					proxyServer->StartListen(networkBackendMem, proxyPort);
-					
+
 
 					if (!proxyServer->StartListen(*networkBackend, proxyPort))
 					{
 						if (sessionClient)
 							sessionClient->SendNotification(TCV("Failed to create proxy server"));
 						//NetworkBackendTcp::KillTcpHogs(logger, proxyPort)
-						delete storageProxy;
-						storageProxy = nullptr;
+						delete newProxy;
 						delete proxyServer;
-						proxyServer = nullptr;
 						return false;
 					}
 
+					storageProxy = newProxy;
 					proxyNetworkServer = proxyServer;
 					wakeupSessionWait.Set();
 					targetConnectionCount = maxConnectionCount;
@@ -1372,7 +1374,7 @@ namespace uba
 				{
 					// Let's give the active fetches some time (60 seconds)
 					u32 waitCount = 60*10;
-					while (storageProxy->GetActiveFetchCount())
+					while (storageProxy && storageProxy->GetActiveFetchCount())
 					{
 						Sleep(100);
 						if (!waitCount--)
