@@ -252,14 +252,25 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = GameplayDebugger, meta = (UIMin = 0, ClampMin = 0, UIMax = 180, ClampMax = 180, Units = deg))
 	float MaxViewAngle = 45.f;
 
-	/** 
-	 * Persist which categories are enabled across editor sessions. Saved to disk as names since index is unstable. 
-	 */
-	UPROPERTY(config, EditAnywhere, Category = GameplayDebugger)
+	UE_DEPRECATED(6.0, "EnabledCategories moved to UGameplayDebuggerRuntimeSettings so it persists in cooked builds.")
+	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "Use UGameplayDebuggerRuntimeSettings::EnabledCategories."))
 	TSet<FName> EnabledCategories;
 
 protected:
-	/** Font Size used by Gameplay Debugger */ 
+	/** Font Size used by Gameplay Debugger */
 	UPROPERTY(config, EditAnywhere, Category = GameplayDebugger)
 	int32 FontSize = 10;
+};
+
+UCLASS(config = GameUserSettings, MinimalAPI)
+class UGameplayDebuggerRuntimeSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Persisted per-user set of enabled categories; stored in GameUserSettings so it survives cooked builds. Saved as names since index is unstable. */
+	UPROPERTY(config)
+	TSet<FName> EnabledCategories;
+
+	virtual void PostInitProperties() override;
 };

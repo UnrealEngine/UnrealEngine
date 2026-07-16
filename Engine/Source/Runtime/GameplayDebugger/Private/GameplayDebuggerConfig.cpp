@@ -300,3 +300,26 @@ void UGameplayDebuggerUserSettings::SetFontSize(const int32 InFontSize)
 	GConfig->Flush(false);
 }
 
+void UGameplayDebuggerRuntimeSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (EnabledCategories.IsEmpty())
+	{
+		UGameplayDebuggerUserSettings* OldSettings = GetMutableDefault<UGameplayDebuggerUserSettings>();
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!OldSettings->EnabledCategories.IsEmpty())
+		{
+			EnabledCategories = OldSettings->EnabledCategories;
+			OldSettings->EnabledCategories.Empty();
+
+			SaveConfig(CPF_Config, *GGameUserSettingsIni);
+			OldSettings->SaveConfig();
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif
+}
+

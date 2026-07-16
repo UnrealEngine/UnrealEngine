@@ -205,7 +205,7 @@ void UGameplayDebuggerLocalController::OnCategoriesChanged()
 void UGameplayDebuggerLocalController::RestoreCategories()
 {
 	// Retrieve from config which categories were enabled last session
-	const TSet<FName>& EnabledCategories = GetDefault<UGameplayDebuggerUserSettings>()->EnabledCategories;
+	const TSet<FName>& EnabledCategories = GetDefault<UGameplayDebuggerRuntimeSettings>()->EnabledCategories;
 
 	// If saved category list is empty, use the category's default visibility. This is when 
 	// the user has never toggled a category or if they turned them all off.
@@ -896,16 +896,18 @@ void UGameplayDebuggerLocalController::ToggleSlotState(int32 SlotIdx)
 
 			// Save new enabled state to disk
 			const FName CategoryName = CachedReplicator->GetCategory(CategoryId)->GetCategoryName();
-			UGameplayDebuggerUserSettings* UserSettings = GetMutableDefault<UGameplayDebuggerUserSettings>();
+			UGameplayDebuggerRuntimeSettings* RuntimeSettings = GetMutableDefault<UGameplayDebuggerRuntimeSettings>();
+
 			if (bNewEnabled)
 			{
-				UserSettings->EnabledCategories.Add(CategoryName);
+				RuntimeSettings->EnabledCategories.Add(CategoryName);
 			}
 			else
 			{
-				UserSettings->EnabledCategories.Remove(CategoryName);
+				RuntimeSettings->EnabledCategories.Remove(CategoryName);
 			}
-			UserSettings->SaveConfig();
+
+			RuntimeSettings->SaveConfig();
 		}
 		// removed call to MarkComponentsRenderStateDirty since CachedReplicator->SetCategoryEnabled
 		// calls it already 
