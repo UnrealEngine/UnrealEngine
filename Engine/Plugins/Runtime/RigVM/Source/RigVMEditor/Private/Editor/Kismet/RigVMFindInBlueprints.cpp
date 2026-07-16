@@ -188,7 +188,7 @@ FText RigVMFindInBlueprintsHelpers::AsFText(int32 InValue, const TMap<int32, FTe
 
 bool RigVMFindInBlueprintsHelpers::IsTextEqualToString(const FText& InText, const FString& InString)
 {
-	return InString == InText.ToString() || InString == *FTextInspector::GetSourceString(InText);
+	return InString == InText.ToString() || InString == FTextInspector::GetSourceStringRef(InText);
 }
 
 FString RigVMFindInBlueprintsHelpers::GetPinTypeAsString(const FEdGraphPinType& InPinType)

@@ -331,7 +331,7 @@ public:
 			{
 				UE_LOGF(LogToolMenus, Error, "UI command not found for menu entry: %ls[%ls], menu: %ls",
 					*BlockNameOverride.ToString(), 
-					**FTextInspector::GetSourceString(LabelToDisplay.Get()),
+					*FTextInspector::GetSourceStringRef(LabelToDisplay.Get()),
 					*MenuData->MenuName.ToString());
 			}
 

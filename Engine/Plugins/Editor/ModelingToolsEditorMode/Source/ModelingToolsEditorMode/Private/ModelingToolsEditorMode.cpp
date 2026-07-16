@@ -174,8 +174,7 @@ const FName ModelingModeOwnerName = "ModelingModeViewportToolbar";
 	
 FString GetToolName(const UInteractiveTool& Tool)
 {
-	const FString* ToolName = FTextInspector::GetSourceString(Tool.GetToolInfo().ToolDisplayName);
-	return ToolName ? *ToolName : FString(TEXT("<Invalid ToolName>"));
+	return FTextInspector::GetSourceStringRef(Tool.GetToolInfo().ToolDisplayName);
 }
 
 bool bAllowNonEditableTargets = false;

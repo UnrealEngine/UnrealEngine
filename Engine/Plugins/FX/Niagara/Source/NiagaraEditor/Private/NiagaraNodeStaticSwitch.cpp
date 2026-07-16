@@ -195,7 +195,7 @@ FString UNiagaraNodeStaticSwitch::GetInputCaseName(int32 Case) const
 	else if (SwitchTypeData.SwitchType == ENiagaraStaticSwitchType::Enum && SwitchTypeData.Enum)
 	{
 		FText EnumDisplayText = SwitchTypeData.Enum->GetDisplayNameTextByValue(Case);
-		return *FTextInspector::GetSourceString(EnumDisplayText);
+		return FTextInspector::GetSourceStringRef(EnumDisplayText);
 	}
 
 	return TEXT("");
@@ -373,7 +373,7 @@ FName UNiagaraNodeStaticSwitch::GetOptionPinName(const FNiagaraVariable& Variabl
 		// the display name is subject to localization and some automatic prettification. To avoid the localization aspect, we retrieve the source string of the text
 		// which is essentially the still prettified non-localized base text. We have to keep it this way for backwards compatibility, until we do a full upgrade pass
 		FText EnumDisplayText = SwitchTypeData.Enum->GetDisplayNameTextByValue(Value);
-		Suffix = *FTextInspector::GetSourceString(EnumDisplayText);
+		Suffix = FTextInspector::GetSourceStringRef(EnumDisplayText);
 	}
 
 	return FName(Variable.GetName().ToString() + FString::Printf(TEXT(" if %s"), *Suffix));

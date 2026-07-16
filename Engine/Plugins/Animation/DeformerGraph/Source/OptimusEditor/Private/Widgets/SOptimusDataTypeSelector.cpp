@@ -421,11 +421,11 @@ TArray<FOptimusDataTypeHandle> SOptimusDataTypeSelector::GetFilteredItems(
 	{
 		const FText LocalizedDescription = GetTypeDescription(Item);
 		const FString LocalizedDescriptionString = LocalizedDescription.ToString();
-		const FString* SourceDescriptionStringPtr = FTextInspector::GetSourceString(LocalizedDescription);
+		const FString& SourceDescriptionStringRef = FTextInspector::GetSourceStringRef(LocalizedDescription);
 
 		// Test both the localized and source strings for a match
 		const FString MangledLocalizedDescriptionString = LocalizedDescriptionString.Replace(TEXT(" "), TEXT(""));
-		const FString MangledSourceDescriptionString = (SourceDescriptionStringPtr && *SourceDescriptionStringPtr != LocalizedDescriptionString) ? SourceDescriptionStringPtr->Replace(TEXT(" "), TEXT("")) : FString();
+		const FString MangledSourceDescriptionString = (SourceDescriptionStringRef != LocalizedDescriptionString) ? SourceDescriptionStringRef.Replace(TEXT(" "), TEXT("")) : FString();
 
 		bool bFilterTextMatches = true;
 		for (int32 Index = 0; Index < FilterTerms.Num() && bFilterTextMatches; ++Index)

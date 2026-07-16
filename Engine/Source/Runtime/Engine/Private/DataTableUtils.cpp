@@ -17,11 +17,7 @@ namespace DataTableUtilsImpl
 
 FString GetSourceString(const FText& Text)
 {
-	if (const FString* SourceString = FTextInspector::GetSourceString(Text))
-	{
-		return *SourceString;
-	}
-	return Text.ToString();
+	return FTextInspector::GetSourceStringRef(Text);
 }
 
 void AssignStringToPropertyDirect(const FString& InString, const FProperty* InProp, uint8* InData, const int32 InPortFlags, FStringOutputDevice& OutImportError)

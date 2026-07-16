@@ -568,7 +568,7 @@ FString UNiagaraNodeSelect::GetInputCaseName(int32 Case) const
 		// which is essentially the still prettified non-localized base text. We have to keep it this way for backwards compatibility until we can do a full upgrade pass.
 		// Same in StaticSwitch @todo
 		FText EnumDisplayText = Enum->GetDisplayNameTextByValue(Case);
-		return *FTextInspector::GetSourceString(EnumDisplayText);
+		return FTextInspector::GetSourceStringRef(EnumDisplayText);
 	}
 
 	return TEXT("");

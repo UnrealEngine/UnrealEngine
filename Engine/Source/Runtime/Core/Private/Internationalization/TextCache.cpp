@@ -47,8 +47,8 @@ FText FTextCache::FindOrCache(const FStringView InTextLiteral, const FTextId& In
 		CachedText.FindAndApply(InTextId,
 			[&InTextLiteral, &Text, &bTextFound](const FText& FoundText)
 			{
-				const FString* FoundTextLiteral = FTextInspector::GetSourceString(FoundText);
-				if (FoundTextLiteral && InTextLiteral.Equals(*FoundTextLiteral, ESearchCase::CaseSensitive))
+				const FString& FoundTextLiteral = FTextInspector::GetSourceStringRef(FoundText);
+				if (InTextLiteral.Equals(FoundTextLiteral, ESearchCase::CaseSensitive))
 				{
 					Text = FoundText;
 					bTextFound = true;
@@ -90,8 +90,8 @@ FText FTextCache::FindOrCache(FString&& InTextLiteral, const FTextId& InTextId)
 		CachedText.FindAndApply(InTextId,
 			[&InTextLiteral, &Text, &bTextFound](const FText& FoundText)
 			{
-				const FString* FoundTextLiteral = FTextInspector::GetSourceString(FoundText);
-				if (FoundTextLiteral && InTextLiteral.Equals(*FoundTextLiteral, ESearchCase::CaseSensitive))
+				const FString& FoundTextLiteral = FTextInspector::GetSourceStringRef(FoundText);
+				if (InTextLiteral.Equals(FoundTextLiteral, ESearchCase::CaseSensitive))
 				{
 					Text = FoundText;
 					bTextFound = true;

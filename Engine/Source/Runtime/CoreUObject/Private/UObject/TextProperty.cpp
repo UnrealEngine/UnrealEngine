@@ -113,7 +113,7 @@ bool FTextProperty::Identical_Implementation(const FText& ValueA, const FText& V
 	// We compare the source strings if asked
 	if (LexicalCompareMethod == EIdenticalLexicalCompareMethod::SourceString)
 	{
-		return FTextInspector::GetSourceString(ValueA)->Equals(*FTextInspector::GetSourceString(ValueB), ESearchCase::CaseSensitive);
+		return FTextInspector::GetSourceStringRef(ValueA).Equals(FTextInspector::GetSourceStringRef(ValueB), ESearchCase::CaseSensitive);
 	}
 
 	// If we got this far then the texts don't share the same pointer, which means that they can't share the same identity

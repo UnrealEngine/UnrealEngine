@@ -104,8 +104,8 @@ public:
 
 			case FTextReferenceCollector::EComparisonMode::MatchSource:
 				{
-					const FString* TextSource = FTextInspector::GetSourceString(Value);
-					if (TextSource && TextSource->Equals(*SourceToMatch, ESearchCase::CaseSensitive))
+					const FString& TextSource = FTextInspector::GetSourceStringRef(Value);
+					if (TextSource.Equals(*SourceToMatch, ESearchCase::CaseSensitive))
 					{
 						++(*Count);
 					}
@@ -114,8 +114,8 @@ public:
 
 			case FTextReferenceCollector::EComparisonMode::MismatchSource:
 				{
-					const FString* TextSource = FTextInspector::GetSourceString(Value);
-					if (TextSource && !TextSource->Equals(*SourceToMatch, ESearchCase::CaseSensitive))
+					const FString& TextSource = FTextInspector::GetSourceStringRef(Value);
+					if (!TextSource.Equals(*SourceToMatch, ESearchCase::CaseSensitive))
 					{
 						++(*Count);
 					}

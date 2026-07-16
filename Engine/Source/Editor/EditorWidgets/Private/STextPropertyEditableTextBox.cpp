@@ -1040,16 +1040,13 @@ FText STextPropertyEditableTextBox::GetToolTipText() const
 		else
 		{
 			FTextId TextId;
-			const FString* SourceString = FTextInspector::GetSourceString(TextValue);
-
-			if (SourceString && TextValue.ShouldGatherForLocalization())
+			if (TextValue.ShouldGatherForLocalization())
 			{
 				TextId = FTextInspector::GetTextId(TextValue);
 			}
 
 			if (!TextId.IsEmpty())
 			{
-				check(SourceString);
 
 				const FString Namespace = TextId.GetNamespace().ToString();
 				const FString Key = TextId.GetKey().ToString();
@@ -1057,14 +1054,16 @@ FText STextPropertyEditableTextBox::GetToolTipText() const
 				const FString PackageNamespace = TextNamespaceUtil::ExtractPackageNamespace(Namespace);
 				const FString TextNamespace = TextNamespaceUtil::StripPackageNamespace(Namespace);
 
+				const FString& SourceString = FTextInspector::GetSourceStringRef(TextValue);
+
 				FFormatNamedArguments LocalizedTextToolTipArgs;
 				LocalizedTextToolTipArgs.Add(TEXT("Package"), FText::FromString(PackageNamespace));
 				LocalizedTextToolTipArgs.Add(TEXT("Namespace"), FText::FromString(TextNamespace));
 				LocalizedTextToolTipArgs.Add(TEXT("Key"), FText::FromString(Key));
-				LocalizedTextToolTipArgs.Add(TEXT("Source"), FText::FromString(*SourceString));
+				LocalizedTextToolTipArgs.Add(TEXT("Source"), FText::FromString(SourceString));
 				LocalizedTextToolTipArgs.Add(TEXT("Display"), TextValue);
 
-				if (SourceString->Equals(TextValue.ToString(), ESearchCase::CaseSensitive))
+				if (SourceString.Equals(TextValue.ToString(), ESearchCase::CaseSensitive))
 				{
 					LocalizedTextToolTip = FText::Format(
 						LOCTEXT("LocalizedTextNoDisplayToolTipFmt", "--- Localized Text ---\nPackage: {Package}\nNamespace: {Namespace}\nKey: {Key}\nSource: {Source}"),
@@ -1113,18 +1112,12 @@ FText STextPropertyEditableTextBox::GetTextValue() const
 		for (int32 TextIndex = 0; TextIndex < NumTexts; ++TextIndex)
 		{
 			const FText TextValue = EditableTextProperty->GetText(TextIndex);
-			if (const FString* SourceStringPtr = FTextInspector::GetSourceString(TextValue))
+			const FString& SourceStringRef = FTextInspector::GetSourceStringRef(TextValue);
+			if (TextIndex == 0)
 			{
-				if (TextIndex == 0)
-				{
-					SourceString = *SourceStringPtr;
-				}
-				else if (!SourceString.Equals(*SourceStringPtr, ESearchCase::CaseSensitive))
-				{
-					return MultipleValuesText;
-				}
+				SourceString = SourceStringRef;
 			}
-			else if (TextIndex > 0)
+			else if (!SourceString.Equals(SourceStringRef, ESearchCase::CaseSensitive))
 			{
 				return MultipleValuesText;
 			}
@@ -1205,11 +1198,10 @@ void STextPropertyEditableTextBox::OnTextCommitted(const FText& NewText, ETextCo
 #if USE_STABLE_LOCALIZATION_KEYS
 			{
 				// Get the stable namespace and key that we should use for this property
-				const FString* TextSource = FTextInspector::GetSourceString(PropertyValue);
 				EditableTextProperty->GetStableTextId(
-					TextIndex, 
-					IEditableTextProperty::ETextPropertyEditAction::EditedSource, 
-					TextSource ? *TextSource : FString(), 
+					TextIndex,
+					IEditableTextProperty::ETextPropertyEditAction::EditedSource,
+					FTextInspector::GetSourceStringRef(PropertyValue),
 					FTextInspector::GetNamespace(PropertyValue).Get(FString()), 
 					FTextInspector::GetKey(PropertyValue).Get(FString()), 
 					NewNamespace, 
@@ -1322,11 +1314,10 @@ void STextPropertyEditableTextBox::OnNamespaceCommitted(const FText& NewText, ET
 			FString NewKey;
 #if USE_STABLE_LOCALIZATION_KEYS
 			{
-				const FString* TextSource = FTextInspector::GetSourceString(PropertyValue);
 				EditableTextProperty->GetStableTextId(
-					TextIndex, 
-					IEditableTextProperty::ETextPropertyEditAction::EditedNamespace, 
-					TextSource ? *TextSource : FString(), 
+					TextIndex,
+					IEditableTextProperty::ETextPropertyEditAction::EditedNamespace,
+					FTextInspector::GetSourceStringRef(PropertyValue),
 					TextNamespace, 
 					FTextInspector::GetKey(PropertyValue).Get(FString()), 
 					NewNamespace, 
@@ -1405,7 +1396,8 @@ void STextPropertyEditableTextBox::OnKeyChanged(const FText& NewText)
 		if (NumTexts == 1)
 		{
 			const FText PropertyValue = EditableTextProperty->GetText(0);
-
+			
+			const FString& TextSource = FTextInspector::GetSourceStringRef(PropertyValue);
 			const FString TextNamespace = FTextInspector::GetNamespace(PropertyValue).Get(FString());
 			const FString TextKey = NewText.ToString();
 
@@ -1413,11 +1405,10 @@ void STextPropertyEditableTextBox::OnKeyChanged(const FText& NewText)
 			// If it comes back with the same namespace but a different key then it means there was an identity conflict
 			FString NewNamespace;
 			FString NewKey;
-			const FString* TextSource = FTextInspector::GetSourceString(PropertyValue);
 			EditableTextProperty->GetStableTextId(
 				0,
 				IEditableTextProperty::ETextPropertyEditAction::EditedKey,
-				TextSource ? *TextSource : FString(),
+				TextSource,
 				TextNamespace,
 				TextKey,
 				NewNamespace,
@@ -1461,11 +1452,10 @@ void STextPropertyEditableTextBox::OnKeyCommitted(const FText& NewText, ETextCom
 			// Get the stable namespace and key that we should use for this property
 			FString NewNamespace;
 			FString NewKey;
-			const FString* TextSource = FTextInspector::GetSourceString(PropertyValue);
 			EditableTextProperty->GetStableTextId(
-				TextIndex, 
-				IEditableTextProperty::ETextPropertyEditAction::EditedKey, 
-				TextSource ? *TextSource : FString(), 
+				TextIndex,
+				IEditableTextProperty::ETextPropertyEditAction::EditedKey,
+				FTextInspector::GetSourceStringRef(PropertyValue),
 				FTextInspector::GetNamespace(PropertyValue).Get(FString()), 
 				TextKey, 
 				NewNamespace, 
@@ -1611,7 +1601,6 @@ void STextPropertyEditableTextBox::HandleLocalizableCheckStateChanged(ECheckBoxS
 			// Clear the identity from any non-culture invariant texts
 			if (!PropertyValue.IsCultureInvariant())
 			{
-				const FString* TextSource = FTextInspector::GetSourceString(PropertyValue);
 				EditableTextProperty->SetText(TextIndex, FText::AsCultureInvariant(PropertyValue.ToString()));
 			}
 		}

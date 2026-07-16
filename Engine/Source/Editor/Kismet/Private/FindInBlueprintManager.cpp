@@ -583,9 +583,7 @@ namespace BlueprintSearchMetaDataHelpers
 		{
 			static const FString& GetSourceString(const FText& InText)
 			{
-				const FString* SourceString = FTextInspector::GetSourceString(InText);
-				check(SourceString);
-				return *SourceString;
+				return FTextInspector::GetSourceStringRef(InText);
 			}
 			static const FText& GetSetKey(const TPair<FText, int32>& Element)
 			{

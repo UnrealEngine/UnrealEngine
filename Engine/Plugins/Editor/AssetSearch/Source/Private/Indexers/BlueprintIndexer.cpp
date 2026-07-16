@@ -148,7 +148,7 @@ void FBlueprintIndexer::IndexGraphs(const UBlueprint* InBlueprint, FSearchSerial
 						continue;
 					}
 
-					const FString PinLabel = TEXT("[Pin] ") + *FTextInspector::GetSourceString(PinText);
+					const FString PinLabel = TEXT("[Pin] ") + FTextInspector::GetSourceStringRef(PinText);
 					Serializer.IndexProperty(PinLabel, PinValue);
 				}
 			}

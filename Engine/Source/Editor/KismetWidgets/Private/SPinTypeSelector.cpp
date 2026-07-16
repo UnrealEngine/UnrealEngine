@@ -1524,11 +1524,11 @@ bool SPinTypeSelector::GetChildrenMatchingSearch(const FText& InSearchText, cons
 		{
 			// but if they don't, we need to match the terms:
 			const FString& LocalizedDescriptionString = Item->GetCachedDescriptionString();
-			const FString* SourceDescriptionStringPtr = FTextInspector::GetSourceString(Item->GetDescription());
+			const FString& SourceDescriptionString = FTextInspector::GetSourceStringRef(Item->GetDescription());
 
 			// Test both the localized and source strings for a match
 			const FString MangledLocalizedDescriptionString = LocalizedDescriptionString.Replace(TEXT(" "), TEXT(""));
-			const FString MangledSourceDescriptionString = (SourceDescriptionStringPtr && *SourceDescriptionStringPtr != LocalizedDescriptionString) ? SourceDescriptionStringPtr->Replace(TEXT(" "), TEXT("")) : FString();
+			const FString MangledSourceDescriptionString = (SourceDescriptionString != LocalizedDescriptionString) ? SourceDescriptionString.Replace(TEXT(" "), TEXT("")) : FString();
 
 			for (int32 FilterIndex = 0; FilterIndex < FilterTerms.Num() && bFilterMatches; ++FilterIndex)
 			{

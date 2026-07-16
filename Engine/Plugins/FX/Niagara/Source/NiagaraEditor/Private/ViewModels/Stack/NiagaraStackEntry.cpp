@@ -53,12 +53,7 @@ namespace
 				**Key);
 		}
 
-		if (const FString* Source = FTextInspector::GetSourceString(Text))
-		{
-			return *Source;
-		}
-
-		return Text.ToString();
+		return FTextInspector::GetSourceStringRef(Text);
 	}
 }
 

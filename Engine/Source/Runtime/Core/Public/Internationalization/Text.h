@@ -1286,7 +1286,9 @@ public:
 	static CORE_API TOptional<FString> GetNamespace(const FText& Text);
 	static CORE_API TOptional<FString> GetKey(const FText& Text);
 	static CORE_API FTextId GetTextId(const FText& Text);
+	UE_DEPRECATED(6.0, "FTextInspector::GetSourceString is deprecated. Use FTextInspector::GetSourceStringRef instead.")
 	static CORE_API const FString* GetSourceString(const FText& Text);
+	static CORE_API const FString& GetSourceStringRef(const FText& Text);
 	static CORE_API const FString& GetDisplayString(const FText& Text);
 	static CORE_API bool GetTableIdAndKey(const FText& Text, FName& OutTableId, FString& OutKey);
 	static CORE_API bool GetTableIdAndKey(const FText& Text, FName& OutTableId, FTextKey& OutKey);

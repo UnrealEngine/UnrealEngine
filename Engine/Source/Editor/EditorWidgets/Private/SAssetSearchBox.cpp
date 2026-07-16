@@ -41,9 +41,7 @@ struct FAssetSearchCategoryKeyMapFuncs : BaseKeyFuncs<ValueType, FText, /*bInAll
 {
 	static FORCEINLINE const FString& GetSourceString(const FText& InText)
 	{
-		const FString* SourceString = FTextInspector::GetSourceString(InText);
-		check(SourceString);
-		return *SourceString;
+		return FTextInspector::GetSourceStringRef(InText);
 	}
 	static FORCEINLINE const FText& GetSetKey(const TPair<FText, ValueType>& Element)
 	{

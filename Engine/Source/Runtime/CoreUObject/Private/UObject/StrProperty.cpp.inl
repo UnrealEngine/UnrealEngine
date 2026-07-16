@@ -55,7 +55,7 @@ EConvertFromTypeResult UE_STRPROPERTY_CLASS::ConvertFromType(const FPropertyTag&
 	{ 
 		FText Text;
 		Slot << Text;
-		const UE_STRPROPERTY_STRINGTYPE String(FTextInspector::GetSourceString(Text) ? *FTextInspector::GetSourceString(Text) : TEXT(""));
+		const UE_STRPROPERTY_STRINGTYPE String(FTextInspector::GetSourceStringRef(Text));
 		SetPropertyValue_InContainer(Data, String, Tag.ArrayIndex);
 	}
 	else if (Tag.Type==NAME_StrProperty)

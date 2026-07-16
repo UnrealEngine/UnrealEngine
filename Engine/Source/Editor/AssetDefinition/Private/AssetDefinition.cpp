@@ -144,12 +144,12 @@ namespace UE::AssetDefinition::Status
 
 FAssetCategoryPath::FAssetCategoryPath(const FText& InCategory)
 {
-	CategoryPath = { TPair<FName, FCategoryPath>(FName(*FTextInspector::GetSourceString(InCategory)), FCategoryPath(InCategory)) };
+	CategoryPath = { TPair<FName, FCategoryPath>(FName(FTextInspector::GetSourceStringRef(InCategory)), FCategoryPath(InCategory)) };
 }
 
 void FAssetCategoryPath::AppendSubMenu(const FCategoryPath& InSubMenu)
 {
-	CategoryPath.Add(TPair<FName, FCategoryPath>(FName(*FTextInspector::GetSourceString(InSubMenu.GetSubMenuName())), InSubMenu));
+	CategoryPath.Add(TPair<FName, FCategoryPath>(FName(FTextInspector::GetSourceStringRef(InSubMenu.GetSubMenuName())), InSubMenu));
 }
 
 FAssetCategoryPath::FAssetCategoryPath(TConstArrayView<FText> InCategoryPath)
@@ -158,7 +158,7 @@ FAssetCategoryPath::FAssetCategoryPath(TConstArrayView<FText> InCategoryPath)
 	
 	for (const FText& CategoryChunk : InCategoryPath)
 	{
-		CategoryPath.Add(TPair<FName, FCategoryPath>(FName(*FTextInspector::GetSourceString(CategoryChunk)), FCategoryPath(CategoryChunk)));
+		CategoryPath.Add(TPair<FName, FCategoryPath>(FName(FTextInspector::GetSourceStringRef(CategoryChunk)), FCategoryPath(CategoryChunk)));
 	}
 }
 

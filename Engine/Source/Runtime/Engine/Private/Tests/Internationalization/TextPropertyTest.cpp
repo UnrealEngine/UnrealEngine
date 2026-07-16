@@ -53,8 +53,8 @@ bool FTextPropertyTest::RunTest (const FString& Parameters)
 		{
 			FString ImportedStringValue = "ImportValue";
 			DefaultedTextProperty->ImportText_Direct(*ImportedStringValue, &(NewUObject->DefaultedText), nullptr, 0);
-			const FString* const SourceString = FTextInspector::GetSourceString(NewUObject->DefaultedText);
-			if( !SourceString || ImportedStringValue != *SourceString )
+			const FString& SourceString = FTextInspector::GetSourceStringRef(NewUObject->DefaultedText);
+			if( ImportedStringValue != SourceString )
 			{
 				AddError(TEXT("FTextProperty::ImportText failed to alter the source string to the provided value."));
 			}
@@ -124,9 +124,9 @@ bool FTextPropertyTest::RunTest (const FString& Parameters)
 		}
 
 		// Test Transient - Transient text properties should save out an error message instead of their actual string value
-		const FString* const LoadedTransientTextString = FTextInspector::GetSourceString(LoadedObject->TransientText);
-		const FString* const TransientTextString = FTextInspector::GetSourceString(TransientText);
-		if ( GIsEditor && LoadedTransientTextString && TransientTextString && *(LoadedTransientTextString) != *(TransientTextString) )
+		const FString& LoadedTransientTextString = FTextInspector::GetSourceStringRef(LoadedObject->TransientText);
+		const FString& TransientTextString = FTextInspector::GetSourceStringRef(TransientText);
+		if ( GIsEditor && ( LoadedTransientTextString != TransientTextString ) )
 		{
 			AddError(TEXT("Transient Texts should not exist in the editor."));
 		}

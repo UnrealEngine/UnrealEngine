@@ -284,16 +284,8 @@ void STranslationPickerFloatingWindow::Tick( const FGeometry& AllottedGeometry, 
 				FSlateRect RectRHS = GetRect(RHS.Geometry);
 				if (IsNearlyEqual(RectLHS, RectRHS))
 				{
-					FString SourceStringLHS;
-					FString SourceStringRHS;
-					if (const FString* SourceStringPtrLHS = FTextInspector::GetSourceString(LHS.Text))
-					{
-						SourceStringLHS = *SourceStringPtrLHS;
-					}
-					if (const FString* SourceStringPtrRHS = FTextInspector::GetSourceString(RHS.Text))
-					{
-						SourceStringRHS = *SourceStringPtrRHS;
-					}
+					FString SourceStringLHS = FTextInspector::GetSourceStringRef(LHS.Text);
+					FString SourceStringRHS = FTextInspector::GetSourceStringRef(RHS.Text);
 					return (SourceStringLHS < SourceStringRHS);
 				}
 

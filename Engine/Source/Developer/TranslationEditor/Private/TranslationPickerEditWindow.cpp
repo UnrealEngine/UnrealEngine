@@ -353,10 +353,7 @@ TSharedPtr<FTranslationPickerTextItem> FTranslationPickerTextItem::BuildTextItem
 
 	// Try and get the localization information for this text
 	{
-		if (const FString* SourceStringPtr = FTextInspector::GetSourceString(InText))
-		{
-			Item->SourceString = *SourceStringPtr;
-		}
+		Item->SourceString = FTextInspector::GetSourceStringRef(InText);
 		Item->TranslationString = FTextInspector::GetDisplayString(InText);
 		Item->TextId = FTextInspector::GetTextId(InText);
 	}

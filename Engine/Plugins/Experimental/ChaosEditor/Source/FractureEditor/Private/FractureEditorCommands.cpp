@@ -19,7 +19,7 @@ TSharedPtr<FUICommandInfo> FFractureEditorCommands::FindToolByName(const FString
 	for (const FToolCommandInfo& Command : RegisteredTools)
 	{
 		if (Command.ToolUIName.ToString().Equals(Name, ESearchCase::IgnoreCase)
-		 || FTextInspector::GetSourceString(Command.ToolUIName)->Equals(Name, ESearchCase::IgnoreCase))
+		 || FTextInspector::GetSourceStringRef(Command.ToolUIName).Equals(Name, ESearchCase::IgnoreCase))
 		{
 			bFound = true;
 			return Command.ToolCommand;

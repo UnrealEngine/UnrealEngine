@@ -20,28 +20,33 @@ namespace verse
 			const EObjectFlags ObjectFlags = Owner->GetMaskedFlags(RF_PropagateToSubObjects);
 
 			verse::message* NewMessage = NewObject<verse::message>(Owner, NAME_None, ObjectFlags);
-			if (NewMessage && !Text.IsEmpty())
+			if (!NewMessage)
 			{
-				if (Text.IsCultureInvariant() || Text.IsInitializedFromString())
-				{
-					verse::string InvariantString = FStringToVerseString(*Text.ToString());
-					NewMessage->DefaultText.Init(InvariantString, NewMessage);
-				}
-				else
-				{
-					const FTextId TextId = FTextInspector::GetTextId(Text);
-					ensureMsgf(!TextId.IsEmpty(), TEXT("Trying to convert text without a TextId (this cannot be localized): '%s'"), *Text.ToString());
+				return NewMessage; // This can be null, which will trigger an ensure in TNonNullPtr.  But this is probably OOM or similarly fatal problem.
+			}
 
-					FString MessageKey;
-					if (UE::LocalizableMessageTextInterop::TextIdToMessageKey(TextId, MessageKey))
-					{
-						NewMessage->Key.Init(FStringToVerseString(MessageKey), NewMessage);
-						const FString* SourceString = FTextInspector::GetSourceString(Text);
-						NewMessage->DefaultText.Init(FStringToVerseString(*SourceString), NewMessage);
-					}
+			if (Text.IsEmpty() || Text.IsCultureInvariant() || Text.IsInitializedFromString())
+			{
+				// ToString is correct for these, we will fall through to that.
+			}
+			else
+			{
+				const FTextId TextId = FTextInspector::GetTextId(Text);
+				ensureMsgf(!TextId.IsEmpty(), TEXT("Trying to convert text without a TextId (this cannot be localized): '%s' will be returned."), *Text.ToString());
+
+				FString MessageKey;
+				if (UE::LocalizableMessageTextInterop::TextIdToMessageKey(TextId, MessageKey))
+				{
+					NewMessage->Key.Init(FStringToVerseString(MessageKey), NewMessage);
+					const FString& SourceString = FTextInspector::GetSourceStringRef(Text);
+					NewMessage->DefaultText.Init(FStringToVerseString(SourceString), NewMessage);
+					return NewMessage;
 				}
 			}
 
+			// ToString is either correct, or the best we can do as a fallback.
+			verse::string InvariantString = FStringToVerseString(*Text.ToString());
+			NewMessage->DefaultText.Init(InvariantString, NewMessage);
 			return NewMessage;
 		}
 

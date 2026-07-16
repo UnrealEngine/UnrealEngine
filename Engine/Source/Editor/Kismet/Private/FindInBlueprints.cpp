@@ -120,7 +120,7 @@ FText FindInBlueprintsHelpers::AsFText(int32 InValue, const TMap<int32, FText>& 
 
 bool FindInBlueprintsHelpers::IsTextEqualToString(const FText& InText, const FString& InString)
 {
-	return InString == InText.ToString() || InString == *FTextInspector::GetSourceString(InText);
+	return InString == InText.ToString() || InString == FTextInspector::GetSourceStringRef(InText);
 }
 
 FString FindInBlueprintsHelpers::GetPinTypeAsString(const FEdGraphPinType& InPinType)

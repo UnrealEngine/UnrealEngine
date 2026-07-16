@@ -2210,8 +2210,8 @@ void FModelingToolsEditorModeToolkit::InvokeUI()
 									FLinearColor* TintColor = SectionToolIconColors ? SectionToolIconColors->Find(TextWidget->GetText().ToString()) : nullptr;
 									if (!TintColor)
 									{
-										const FString* SourceText = FTextInspector::GetSourceString(TextWidget->GetText());
-										TintColor = SectionToolIconColors && SourceText ? SectionToolIconColors->Find(*SourceText) : nullptr;
+										const FString& SourceText = FTextInspector::GetSourceStringRef(TextWidget->GetText());
+										TintColor = SectionToolIconColors ? SectionToolIconColors->Find(SourceText) : nullptr;
 										if (!TintColor)
 										{
 											TintColor = SectionIconColor;

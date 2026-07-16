@@ -214,10 +214,7 @@ FString UUserDefinedEnum::GetAuthoredNameStringByIndex(int32 InIndex) const
 
 	if (const FText* EnumEntryDisplayName = DisplayNameMap.Find(EnumEntryName))
 	{
-		if (const FString* SourceString = FTextInspector::GetSourceString(*EnumEntryDisplayName))
-		{
-			return *SourceString;
-		}
+		return FTextInspector::GetSourceStringRef(*EnumEntryDisplayName);
 	}
 
 	return Super::GetAuthoredNameStringByIndex(InIndex);

@@ -70,7 +70,7 @@ void FIndexerUtilities::IterateIndexableProperties(const UStruct* InStruct, cons
 		else if (const FTextProperty* TextProperty = CastField<FTextProperty>(Property))
 		{
 			const FText Value = TextProperty->GetPropertyValue(ValuePtr);
-			Text = *FTextInspector::GetSourceString(Value);
+			Text = FTextInspector::GetSourceStringRef(Value);
 		}
 		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
 		{
@@ -78,14 +78,14 @@ void FIndexerUtilities::IterateIndexableProperties(const UStruct* InStruct, cons
 			{
 				const int64 Value = ByteProperty->GetSignedIntPropertyValue(ValuePtr);
 				FText DisplayName = Enum->GetDisplayNameTextByValue(Value);
-				Text = *FTextInspector::GetSourceString(DisplayName);	
+				Text = FTextInspector::GetSourceStringRef(DisplayName);
 			}
 		}
 		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 		{
 			const int64 Value = EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(ValuePtr);
 			FText DisplayName = EnumProperty->GetEnum()->GetDisplayNameTextByValue(Value);
-			Text = *FTextInspector::GetSourceString(DisplayName);
+			Text = FTextInspector::GetSourceStringRef(DisplayName);
 		}
 		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 		{

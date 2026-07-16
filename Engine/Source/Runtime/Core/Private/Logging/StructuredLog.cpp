@@ -1001,9 +1001,9 @@ void SerializeLogFormat(FCbWriter& Writer, const FText& Format)
 {
 	const TOptional<FString> Namespace = FTextInspector::GetNamespace(Format);
 	const TOptional<FString> Key = FTextInspector::GetKey(Format);
-	const FString* Source = FTextInspector::GetSourceString(Format);
-	checkf(Namespace && Key && Source, TEXT("Serializing a localized format string requires a namespace, key, and source string. [[%s]]"), *Format.ToString());
-	Writer.AddString(ANSITEXTVIEW("$locformat"), *Source);
+	const FString& Source = FTextInspector::GetSourceStringRef(Format);
+	checkf(Namespace && Key, TEXT("Serializing a localized format string requires a namespace and key. [[%s]]"), *Format.ToString());
+	Writer.AddString(ANSITEXTVIEW("$locformat"), Source);
 	Writer.AddString(ANSITEXTVIEW("$locns"), *Namespace);
 	Writer.AddString(ANSITEXTVIEW("$lockey"), *Key);
 }

@@ -124,7 +124,7 @@ void FSearchSerializer::EndIndexer()
 
 void FSearchSerializer::BeginIndexingObject(const UObject* InObject, const FText& InFriendlyName)
 {
-	BeginIndexingObject(InObject, *FTextInspector::GetSourceString(InFriendlyName));
+	BeginIndexingObject(InObject, FTextInspector::GetSourceStringRef(InFriendlyName));
 }
 
 void FSearchSerializer::BeginIndexingObject(const UObject* InObject, const FString& InFriendlyName)
@@ -193,7 +193,7 @@ void FSearchSerializer::EndIndexingObject()
 
 void FSearchSerializer::IndexProperty(const FString& InName, const FText& InValue)
 {
-	IndexProperty(*FTextProperty::StaticClass(), nullptr, InName, *FTextInspector::GetSourceString(InValue));
+	IndexProperty(*FTextProperty::StaticClass(), nullptr, InName, FTextInspector::GetSourceStringRef(InValue));
 }
 
 void FSearchSerializer::IndexProperty(const FString& InName, const FName& InValue)
@@ -213,7 +213,7 @@ void FSearchSerializer::IndexProperty(const UClass* InPropertyClass, const FStri
 
 void FSearchSerializer::IndexProperty(const UClass* InPropertyClass, const FString& InName, const FText& InValue)
 {
-	IndexProperty(*FObjectProperty::StaticClass(), InPropertyClass, InName, *FTextInspector::GetSourceString(InValue));
+	IndexProperty(*FObjectProperty::StaticClass(), InPropertyClass, InName, FTextInspector::GetSourceStringRef(InValue));
 }
 
 void FSearchSerializer::IndexProperty(const FProperty* InProperty, const FString& InValue)

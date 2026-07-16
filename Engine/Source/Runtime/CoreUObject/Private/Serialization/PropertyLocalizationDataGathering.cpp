@@ -618,8 +618,7 @@ void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, co
 
 	FTextSourceData SourceData;
 	{
-		const FString* SourceString = FTextInspector::GetSourceString(Text);
-		SourceData.SourceString = SourceString ? *SourceString : FString();
+		SourceData.SourceString = FTextInspector::GetSourceStringRef(Text);
 	}
 
 	// Always include the text without its package localization ID

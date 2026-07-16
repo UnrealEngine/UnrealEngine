@@ -94,11 +94,8 @@ namespace PlacementViewFilter
 			OutBasicStrings.Add(InPlaceableItem.NativeName);
 		}
 
-		const FString* SourceString = FTextInspector::GetSourceString(InPlaceableItem.DisplayName);
-		if (SourceString)
-		{
-			OutBasicStrings.Add(*SourceString);
-		}
+		const FString& SourceString = FTextInspector::GetSourceStringRef(InPlaceableItem.DisplayName);
+		OutBasicStrings.Add(SourceString);
 	}
 } // namespace PlacementViewFilter
 

@@ -41,7 +41,7 @@ FText FSearchableValueInfo::GetDisplayText(const TMap<int32, FText>& InLookupTab
 		Result = FindInBlueprintsHelpers::AsFText(LookupTableKey, InLookupTable);
 	}
 
-	if (Result.IsFromStringTable() && FTextInspector::GetSourceString(Result) == &FStringTableEntry::GetPlaceholderSourceString() && !IsInGameThread())
+	if (Result.IsFromStringTable() && &FTextInspector::GetSourceStringRef(Result) == &FStringTableEntry::GetPlaceholderSourceString() && !IsInGameThread())
 	{
 		// String Table asset references in FiB may be unresolved as we can't load the asset on the search thread
 		// To solve this we send a request to the game thread to load the asset and wait for the result

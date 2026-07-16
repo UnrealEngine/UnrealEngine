@@ -22,11 +22,7 @@ FString UGameSettingValueDiscrete::GetAnalyticsValue() const
 	const int32 CurrentOptionIndex = GetDiscreteOptionIndex();
 	if (Options.IsValidIndex(CurrentOptionIndex))
 	{
-		const FString* SourceString = FTextInspector::GetSourceString(Options[CurrentOptionIndex]);
-		if (SourceString)
-		{
-			return *SourceString;
-		}
+		return FTextInspector::GetSourceStringRef(Options[CurrentOptionIndex]);
 	}
 
 	return TEXT("<Unknown Index>");

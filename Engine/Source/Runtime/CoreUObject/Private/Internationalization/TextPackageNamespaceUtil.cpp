@@ -508,7 +508,7 @@ bool TextNamespaceUtil::EditTextProperty_Direct(UPackage* InPackage, void* InTex
 
 	const FText CurrentTextValue = InTextProperty->GetPropertyValue(InTextValue);
 	const FTextId CurrentTextId = FTextInspector::GetTextId(CurrentTextValue);
-	const FString* CurrentSourceString = FTextInspector::GetSourceString(CurrentTextValue);
+	const FString& CurrentSourceString = FTextInspector::GetSourceStringRef(CurrentTextValue);
 	const bool bIsCurrentTextLocalized = !CurrentTextValue.IsCultureInvariant() && !CurrentTextValue.IsFromStringTable();
 
 	// Verify the edited attribute has actually changed
@@ -532,7 +532,7 @@ bool TextNamespaceUtil::EditTextProperty_Direct(UPackage* InPackage, void* InTex
 			break;
 
 		case ETextEditAction::SourceString:
-			if (CurrentSourceString && CurrentSourceString->Equals(InEditValue, ESearchCase::CaseSensitive))
+			if (CurrentSourceString.Equals(InEditValue, ESearchCase::CaseSensitive))
 			{
 				return true;
 			}
@@ -546,7 +546,7 @@ bool TextNamespaceUtil::EditTextProperty_Direct(UPackage* InPackage, void* InTex
 
 	const FString ProposedNamespace = (InEditAction == ETextEditAction::Namespace ? InEditValue : CurrentTextId.GetNamespace().ToString());
 	const FString ProposedKey = (InEditAction == ETextEditAction::Key ? InEditValue : CurrentTextId.GetKey().ToString());
-	FString SourceString = (InEditAction == ETextEditAction::SourceString ? InEditValue : CurrentSourceString ? *CurrentSourceString : FString());
+	FString SourceString = (InEditAction == ETextEditAction::SourceString ? InEditValue : CurrentSourceString);
 
 	FString StableNamespace;
 	FString StableKey;

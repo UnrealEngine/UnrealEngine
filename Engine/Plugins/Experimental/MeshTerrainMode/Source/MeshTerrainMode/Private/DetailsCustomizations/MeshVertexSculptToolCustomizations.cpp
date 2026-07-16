@@ -144,8 +144,8 @@ void FVertexBrushSculptPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder&
 		TSharedPtr<SComboPanel::FComboPanelItem> NewBrushTypeItem = MakeShared<SComboPanel::FComboPanelItem>();
 		NewBrushTypeItem->Name = BrushTypeInfo.Name;
 		NewBrushTypeItem->Identifier = BrushTypeInfo.Identifier;
-		const FString* SourceBrushName = FTextInspector::GetSourceString(BrushTypeInfo.Name);
-		NewBrushTypeItem->Icon = FMeshTerrainModeStyle::Get()->GetBrush( FName(TEXT("BrushTypeIcons.") + (*SourceBrushName) ));
+		const FString& SourceBrushName = FTextInspector::GetSourceStringRef(BrushTypeInfo.Name);
+		NewBrushTypeItem->Icon = FMeshTerrainModeStyle::Get()->GetBrush( FName(TEXT("BrushTypeIcons.") + (SourceBrushName) ));
 		if (NewBrushTypeItem->Identifier == CurrentBrushType)
 		{
 			CurrentBrushTypeIndex = BrushTypeItems.Num();

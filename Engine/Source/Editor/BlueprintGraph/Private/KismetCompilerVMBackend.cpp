@@ -712,9 +712,7 @@ public:
 				else
 				{
 					FTextId TextId;
-					const FString* SourceString = FTextInspector::GetSourceString(Term->TextLiteral);
-
-					if (SourceString && Term->TextLiteral.ShouldGatherForLocalization())
+					if (Term->TextLiteral.ShouldGatherForLocalization())
 					{
 						TextId = FTextInspector::GetTextId(Term->TextLiteral);
 					}
@@ -733,7 +731,8 @@ public:
 #endif
 
 						Writer << (bEmitDevNotes ? EBlueprintTextLiteralType::LocalizedTextWithNotes : EBlueprintTextLiteralType::LocalizedText);
-						EmitStringLiteral(*SourceString);
+						const FString& SourceString = FTextInspector::GetSourceStringRef(Term->TextLiteral);
+						EmitStringLiteral(SourceString);
 						EmitStringLiteral(Key);
 						EmitStringLiteral(Namespace);
 #if WITH_EDITORONLY_DATA
