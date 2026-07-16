@@ -86,8 +86,6 @@ namespace UE::Mass
 #if MASS_CONCURRENCY_STATS
 		std::atomic<int32> ActiveProcessorCount{0};
 		std::atomic<int32> ExecutionConcurrencyHWM{0};
-		std::atomic<int32> ActiveChunkCount{0};
-		std::atomic<int32> ExecutionChunkHWM{0};
 #endif
 
 		/** Removes RequestorIndex from ActiveItems */
@@ -102,9 +100,6 @@ namespace UE::Mass
 		bool ReleaseAndTryReserve(int32 IndexToRelease, int32 IndexToReserve);
 		/** ReleaseAndReserve, then if that fails immediately Reserve (which will wait) */
 		void ReleaseAndReserve(int32 IndexToRelease, int32 IndexToReserve);
-
-		bool TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex);
-		void DeactivateChunk(FQueuedChunk& InChunk);
 
 		/** Report that a processor is finished, set its internal state and update queue bookkeeping */
 		void ProcessorFinished(FQueuedProcessor& CompletedProcessor);
@@ -121,6 +116,9 @@ namespace UE::Mass
 		void InitializeExplicitDependencies();
 		bool CheckForValidDependencies();
 
+		/** Precompute per-query direct-chunk-contention color masks (edge clique cover) for O(1) per-chunk gating. */
+		void AssignContentionColors();
+
 		/** Recursively computes dependency depth */
 		int32 ComputeGraphDepthRecursive(int32 ProcessorIndex, TArray<int32>& Memo);
 
@@ -130,9 +128,8 @@ namespace UE::Mass
 		/** Tracks active global contention */
 		FActiveContentionTracker ActiveContentionTracker{ ContentionMatrix };
 
+		/** Direct-chunk conflict graph, built at InitQueue and consumed by AssignContentionColors. */
 		FContentionMatrix ChunkContentionMatrix;
-		/** Only tracks possible contention of direct chunk access (i.e. contention that can only occur accessing the same chunk) */
-		FActiveChunkTracker ActiveChunkContentionTracker;
 
 		TArray<FQueuedProcessor> ProcessorQueue;
 
