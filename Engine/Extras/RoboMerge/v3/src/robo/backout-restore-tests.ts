@@ -540,6 +540,55 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(a.originalTargetCl === Y_LATE, `expected Y=${Y_LATE} found despite > xBack, got ${a.originalTargetCl}`)
 	}
 
+	// ---------------- nB==1 branch-in / populate is NOT a stomp -----------------
+	// the file's first revision on B was a populate that branched source revs #1..#7 in
+	// one go, so X_orig's content arrived baked into B#1 (nB==1). vBpre is absent
+	// only because there is no rev 0 -- B never had its own content to stomp. The
+	// old signature (vBpost==vApost && vBpre!=vApre) fired anyway and produced a
+	// restore-candidate whose vBpre-absent state deleted a legitimately-present file.
+	// A genuine content stomp overwrites a pre-existing B revision (nB>=2), so this
+	// must classify as normal and let the plain backout integrate run.
+	{
+		const XO = 100, XB = 200, Y_POP = 150   // Y_POP populated B#1 from src #1..#7
+		const sf = '//d/A/F', tf = '//d/B/F'
+		const mock = {
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [{ depotFile: sf, action: 'edit', rev: 7, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					case `${sf}@${XO}`: return [{ headRev: 7, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${sf}@${XO - 1}`: return [{ headRev: 6, headAction: 'edit', headDigest: 'v1', headType: 'text' }]
+					case `${tf}#1`: return [{ headRev: 1, headAction: 'branch', headDigest: 'X', headType: 'text' }] // vBpost==vApost
+					case tf: return [{ headRev: 1, headAction: 'branch', headDigest: 'X', headType: 'text' }] // head still present (populate content) -> the delete path, not the already-restored short-circuit
+					default: return []   // tf#0 never queried; getTargetStateAtRev returns absent for rev<=0
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				// The populate: one branch record spanning source revs #1..#7, covering srcRev 7 at X_orig.
+				if (String(depotPath) === tf) {
+					return [{ change: Y_POP, how: 'branch', toFile: tf, fromFile: sf, startFromRev: '#1', endFromRev: '#7', startToRev: '#1', endToRev: '#1' }]
+				}
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				// nB discovery: the "stomp" landed at rev 1 (the populate) @ change Y_POP.
+				if (String(depotPath) === tf && begin === '1' && end === '#head') {
+					return [{ rev0: '1', change0: Y_POP, action0: 'branch' }]
+				}
+				return []   // post-stomp-edit guard: nothing after nB
+			},
+		} as any as PerforceContext
+
+		testName = 'analyzeBackout: nB==1 populate/branch-in is normal, not a restore-candidate'
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/A/...', tgtRoot: '//d/B/...', xOrig: XO, xBack: XB, maxFiles: 100000, logger, knownStreamRoots: [] })
+		const e = a.entries.length === 1 ? a.entries[0] : null
+		assert(!!e && e.classification === 'normal',
+			`nB==1 branch-in must be normal (else the backout deletes a present file), got ${e && e.classification}`,
+			[JSON.stringify(e)])
+	}
+
 	// ---------------- classifyBackoutRestore: block when we can't analyze --------
 	// A confirmed [Backout] whose original we can't locate must BLOCK for human
 	// review, not slide through uncontested. (The production false-positives came

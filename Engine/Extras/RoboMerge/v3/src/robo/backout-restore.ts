@@ -580,9 +580,22 @@ export async function analyzeBackout(args: {
 		// do NOT also require vBpre != vApost, so the delete/delete case (all three
 		// absent) still classifies as a candidate and resolves to the noop op,
 		// keeping B absent rather than re-adding a file it never had.
-		const isStomp =
+		const signatureMatches =
 			statesMatch(vBpostState, vApostState) &&
 			!statesMatch(vBpreState, vApreState)
+
+		// A genuine content stomp overwrites content that already existed on B, so B
+		// must have had a real revision before the stomp landed (nB >= 2). When
+		// nB == 1 the file's first revision on B IS the integration that carried
+		// X_orig's content -- a populate or first-time branch-in -- so vBpre is absent
+		// only because there is no rev 0, not because B's own content was stomped.
+		// The signature then fires spuriously (absent != vApre) and the restore would
+		// delete a file that legitimately exists. Treat nB==1 as normal
+		// and let the plain backout integrate revert the content in place.
+		if (signatureMatches && nB < 2) {
+			logger.info(`Backout restore: ${tgtFile} matches the stomp signature but nB=1 (its first revision on B is a branch-in/populate, not a stomp of pre-existing content); treating as normal`)
+		}
+		const isStomp = signatureMatches && nB >= 2
 
 		if (!isStomp) {
 			entries.push({
