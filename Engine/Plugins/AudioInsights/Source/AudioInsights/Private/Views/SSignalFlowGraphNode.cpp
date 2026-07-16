@@ -2,6 +2,8 @@
 
 #include "Views/SSignalFlowGraphNode.h"
 
+#include "AudioInsightsModule.h"
+#include "AudioInsightsPlotManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsUtils.h"
 #include "Internationalization/Text.h"
@@ -619,7 +621,44 @@ namespace UE::Audio::Insights
 				]
 			]
 #endif // MUTE_SOLO_ENABLED
-		
+
+			// Plot button - toggles plotting of this sound source's parameters in the shared Plots tab.
+			// Only applicable to sound source nodes, which map to a Sounds dashboard entry by WaveInstancePlayOrder.
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.Visibility_Lambda([this]()
+				{
+					return NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.IsChecked_Lambda([this]()
+				{
+					return FAudioInsightsModule::GetChecked().GetPlotManager().IsPlotActive(NodeEntryKey.EntryID) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
+				{
+					FAudioInsightsModule::GetChecked().GetPlotManager().RequestSetPlotEnabled(NodeEntryKey.EntryID, NewState == ECheckBoxState::Checked);
+				})
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Plots").GetIcon())
+					.ToolTipText(LOCTEXT("SignalFlowGraph_PlotNode", "Plot this sound source's parameters in the Plots tab."))
+					.ColorAndOpacity_Lambda([this]()
+					{
+						FLinearColor PlotColor;
+						if (FAudioInsightsModule::GetChecked().GetPlotManager().GetPlotColor(NodeEntryKey.EntryID, PlotColor))
+						{
+							return FSlateColor(PlotColor);
+						}
+
+						return FSlateColor(FStyleColors::White25);
+					})
+				]
+			]
+
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.MinSize(12.0f)

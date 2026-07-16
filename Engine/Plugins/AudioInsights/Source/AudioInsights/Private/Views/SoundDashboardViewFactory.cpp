@@ -4,6 +4,7 @@
 #include "Algo/Accumulate.h"
 #include "Algo/AnyOf.h"
 #include "AudioInsightsModule.h"
+#include "AudioInsightsPlotManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsUtils.h"
 #include "Messages/SoundTraceMessages.h"
@@ -38,6 +39,52 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<FSoundDashboardEntry&>(InData);
 		};
+
+		// Depth-first search for the (non-category) entry matching a given WaveInstancePlayOrder.
+		TSharedPtr<IDashboardDataTreeViewEntry> FindEntryByWaveInstancePlayOrder(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& Entries, const uint32 WaveInstancePlayOrder)
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : Entries)
+			{
+				if (!Entry.IsValid())
+				{
+					continue;
+				}
+
+				const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+				if (!SoundEntry.bIsCategory && SoundEntry.WaveInstancePlayOrder == WaveInstancePlayOrder)
+				{
+					return Entry;
+				}
+
+				const TSharedPtr<IDashboardDataTreeViewEntry> FoundChild = FindEntryByWaveInstancePlayOrder(Entry->Children, WaveInstancePlayOrder);
+				if (FoundChild.IsValid())
+				{
+					return FoundChild;
+				}
+			}
+
+			return nullptr;
+		}
+
+		// Collect the WaveInstancePlayOrder -> plot line colour of every (non-category) entry currently being plotted.
+		void CollectActivePlots(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& Entries, TMap<uint32, FLinearColor>& OutActivePlotColors)
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : Entries)
+			{
+				if (!Entry.IsValid())
+				{
+					continue;
+				}
+
+				const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+				if (!SoundEntry.bIsCategory && SoundEntry.bIsPlotActive && SoundEntry.WaveInstancePlayOrder != static_cast<uint32>(INDEX_NONE))
+				{
+					OutActivePlotColors.Emplace(SoundEntry.WaveInstancePlayOrder, SoundEntry.GetEntryColor());
+				}
+
+				CollectActivePlots(Entry->Children, OutActivePlotColors);
+			}
+		}
 
 		void OnDefaultPlotRangesChanged(bool bRequestWriteSettings = true)
 		{
@@ -719,6 +766,12 @@ namespace UE::Audio::Insights
 
 		BindCommands();
 
+		FAudioInsightsPlotManager& PlotManager = FAudioInsightsModule::GetChecked().GetPlotManager();
+		PlotManager.OnSetPlotEnabledRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleSetPlotEnabledRequest);
+		PlotManager.OnSetFilteredPlotsRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleSetFilteredPlotsRequest);
+		PlotManager.OnClearAllPlotsRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleClearAllPlotsRequest);
+		PlotManager.OnResetPlotByText.AddRaw(this, &FSoundDashboardViewFactory::HandleResetPlotByText);
+
 #if WITH_EDITOR
 		FSoundDashboardSettings::OnReadSettings.AddRaw(this, &FSoundDashboardViewFactory::OnReadEditorSettings);
 		FSoundDashboardSettings::OnWriteSettings.AddRaw(this, &FSoundDashboardViewFactory::OnWriteEditorSettings);
@@ -731,6 +784,16 @@ namespace UE::Audio::Insights
 		if (Provider.IsValid())
 		{
 			Provider->OnProcessPlotData.RemoveAll(this);
+		}
+
+		FAudioInsightsModule* const Module = FAudioInsightsModule::GetModulePtr();
+		if (Module != nullptr)
+		{
+			FAudioInsightsPlotManager& PlotManager = Module->GetPlotManager();
+			PlotManager.OnSetPlotEnabledRequested.RemoveAll(this);
+			PlotManager.OnSetFilteredPlotsRequested.RemoveAll(this);
+			PlotManager.OnClearAllPlotsRequested.RemoveAll(this);
+			PlotManager.OnResetPlotByText.RemoveAll(this);
 		}
 
 		FSoundDashboardCommands::Unregister();
@@ -3094,6 +3157,53 @@ namespace UE::Audio::Insights
 		}
 
 		OnUpdatePlotVisibility.Broadcast(PlotEntries);
+
+		// Keep other views in sync with the current plot state.
+		PublishActivePlots();
+	}
+
+	void FSoundDashboardViewFactory::HandleSetPlotEnabledRequest(const uint32 WaveInstancePlayOrder, const bool bEnabled)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		const TSharedPtr<IDashboardDataTreeViewEntry> Entry = FindEntryByWaveInstancePlayOrder(DataViewEntries, WaveInstancePlayOrder);
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		ToggleShowPlotEntries({ Entry }, bEnabled, true /*bIgnoreCategories*/);
+	}
+
+	void FSoundDashboardViewFactory::HandleSetFilteredPlotsRequest(const TSet<uint32>& WaveInstancePlayOrders)
+	{
+		// Mirror "Plot by Text": in a single pass, plot exactly the requested wave instances and clear the rest.
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowPlotForWaveInstancesRecursive(Entry, WaveInstancePlayOrders);
+		}
+
+		BroadcastPlotUpdate();
+	}
+
+	void FSoundDashboardViewFactory::HandleClearAllPlotsRequest()
+	{
+		ResetPlots();
+	}
+
+	void FSoundDashboardViewFactory::HandleResetPlotByText()
+	{
+		bIsPlotFilteredMode = false;
+	}
+
+	void FSoundDashboardViewFactory::PublishActivePlots()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		TMap<uint32, FLinearColor> ActivePlotColors;
+		CollectActivePlots(DataViewEntries, ActivePlotColors);
+
+		FAudioInsightsModule::GetChecked().GetPlotManager().SetActivePlots(MoveTemp(ActivePlotColors));
 	}
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowPlotWidget()
@@ -3150,7 +3260,10 @@ namespace UE::Audio::Insights
 				.ToolTipText(LOCTEXT("SoundDashboard_PlotByTextTooltipText", "Toggles plotting on entries matching the search text."))
 				.OnClicked_Lambda([this]()
 				{
-					bIsPlotFilteredMode = !bIsPlotFilteredMode;
+					const bool bPreviousIsPlotFilteredMode = bIsPlotFilteredMode;
+					FAudioInsightsModule::GetChecked().GetPlotManager().ResetPlotByText();
+
+					bIsPlotFilteredMode = !bPreviousIsPlotFilteredMode;
 
 					ResetPlots(); // Clear plots when we change modes
 
@@ -3303,6 +3416,24 @@ namespace UE::Audio::Insights
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
 		{
 			SetShowPlotVisibleRecursive(ChildEntry);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowPlotForWaveInstancesRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TSet<uint32>& WaveInstancePlayOrders)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+		SetShowPlot(Entry, WaveInstancePlayOrders.Contains(SoundEntry.WaveInstancePlayOrder));
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+		{
+			SetShowPlotForWaveInstancesRecursive(ChildEntry, WaveInstancePlayOrders);
 		}
 	}
 

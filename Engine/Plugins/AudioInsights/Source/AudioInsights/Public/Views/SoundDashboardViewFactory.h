@@ -210,11 +210,19 @@ namespace UE::Audio::Insights
 		void CleanUpParentPlotEnabledStates(const TSet<uint32>& ActiveSoundsToggledOff);
 		
 		void SetShowPlotVisibleRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+		void SetShowPlotForWaveInstancesRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TSet<uint32>& WaveInstancePlayOrders);
 		void PlotFilteredEntries();
 		void ResetPlots();
 		void BroadcastPlotUpdate();
 		void ProcessPlotData();
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> GetEntriesForPlotData() const;
+
+		// Fulfil plot requests issued by other views via FAudioInsightsPlotManager.
+		void HandleSetPlotEnabledRequest(const uint32 WaveInstancePlayOrder, const bool bEnabled);
+		void HandleSetFilteredPlotsRequest(const TSet<uint32>& WaveInstancePlayOrders);
+		void HandleClearAllPlotsRequest();
+		void HandleResetPlotByText();
+		void PublishActivePlots();
 
 		UE_API bool SelectedItemsIncludesAnAsset() const;
 		UE_API bool SelectionIncludesUnpinnedItem() const;

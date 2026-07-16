@@ -3,6 +3,7 @@
 
 #include "AudioInsightsDashboardFactory.h"
 #include "AudioInsightsDetailsSelectionManager.h"
+#include "AudioInsightsPlotManager.h"
 #include "AudioInsightsTimingViewExtender.h"
 #include "AudioInsightsTraceModule.h"
 #include "Framework/Docking/TabManager.h"
@@ -55,6 +56,9 @@ namespace UE::Audio::Insights
 		FAudioInsightsTimingViewExtender& GetTimingViewExtender() { return AudioInsightsTimingViewExtender; };
 		const FAudioInsightsTimingViewExtender& GetTimingViewExtender() const { return AudioInsightsTimingViewExtender; };
 
+		FAudioInsightsPlotManager& GetPlotManager() { return PlotManager; };
+		const FAudioInsightsPlotManager& GetPlotManager() const { return PlotManager; };
+
 #if WITH_EDITOR
 		FAudioInsightsDetailsSelectionManager& GetDetailsSelectionManager() override { return DetailsSelectionManager; };
 #endif // WITH_EDITOR
@@ -78,6 +82,8 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		FAudioInsightsTimingViewExtender AudioInsightsTimingViewExtender;
+
+		FAudioInsightsPlotManager PlotManager;
 
 #if WITH_EDITOR
 		FAudioInsightsDetailsSelectionManager DetailsSelectionManager;

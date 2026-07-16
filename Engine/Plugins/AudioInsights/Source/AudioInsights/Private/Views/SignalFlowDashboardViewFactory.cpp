@@ -3,6 +3,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "AudioInsightsModule.h"
+#include "AudioInsightsPlotManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTimingViewExtender.h"
 #include "Cache/AudioInsightsCacheManager.h"
@@ -144,6 +145,9 @@ namespace UE::Audio::Insights
 		SignalFlowProvider->OnRequestGraphRefresh.AddRaw(this, &FSignalFlowDashboardViewFactory::OnRequestGraphRefresh);
 		SignalFlowProvider->OnResetGraph.AddRaw(this, &FSignalFlowDashboardViewFactory::Reset);
 
+		FAudioInsightsPlotManager& PlotManager = FAudioInsightsModule::GetChecked().GetPlotManager();
+		PlotManager.OnResetPlotByText.AddRaw(this, &FSignalFlowDashboardViewFactory::HandleResetPlotByText);
+
 #if WITH_EDITOR
 		FSignalFlowSettings::OnReadSettings.AddRaw(this, &FSignalFlowDashboardViewFactory::OnReadEditorSettings);
 		FSignalFlowSettings::OnWriteSettings.AddRaw(this, &FSignalFlowDashboardViewFactory::OnWriteEditorSettings);
@@ -157,6 +161,13 @@ namespace UE::Audio::Insights
 		{
 			Provider->OnRequestGraphRefresh.RemoveAll(this);
 			Provider->OnResetGraph.RemoveAll(this);
+		}
+
+		FAudioInsightsModule* const Module = FAudioInsightsModule::GetModulePtr();
+		if (Module != nullptr)
+		{
+			FAudioInsightsPlotManager& PlotManager = Module->GetPlotManager();
+			PlotManager.OnResetPlotByText.RemoveAll(this);
 		}
 
 #if WITH_EDITOR
@@ -432,6 +443,14 @@ namespace UE::Audio::Insights
 		[
 			CreateToolbarClearMuteSoloButton()
 		]
+#endif // MUTE_SOLO_ENABLED
+
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
+		.AutoWidth()
+		[
+			CreateToolbarPlotByTextButton()
+		]
 
 		+ SHorizontalBox::Slot()
 		.HAlign(HAlign_Left)
@@ -441,7 +460,6 @@ namespace UE::Audio::Insights
 			SNew(SSeparator)
 			.Orientation(EOrientation::Orient_Vertical)
 		]
-#endif // MUTE_SOLO_ENABLED
 
 		+ SHorizontalBox::Slot()
 		.HAlign(HAlign_Left)
@@ -685,6 +703,76 @@ namespace UE::Audio::Insights
 			];
 	}
 #endif // MUTE_SOLO_ENABLED
+
+	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarPlotByTextButton()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		const FSlateStyle& Style = FSlateStyle::Get();
+
+		TFunction<FSlateColor()> PlotByTextColorFunc = [this]()
+		{
+			return bIsPlotByTextOn ? FSlateColor(FColor::Green) : FSlateColor::UseForeground();
+		};
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
+			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_PlotByTextTooltip", "Toggles plotting on the sound source nodes matching the search text in the Plots tab."))
+			.OnClicked_Lambda([this]()
+			{
+				const bool bPreviousIsPlotByTextOn = bIsPlotByTextOn;
+				FAudioInsightsModule::GetChecked().GetPlotManager().ResetPlotByText();
+
+				bIsPlotByTextOn = !bPreviousIsPlotByTextOn;
+
+				if (bIsPlotByTextOn)
+				{
+					ApplyPlotByText();
+				}
+				else
+				{
+					FAudioInsightsModule::GetChecked().GetPlotManager().RequestClearAllPlots();
+				}
+
+				return FReply::Handled();
+			})
+			[
+				Style.CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Plots",
+												ButtonTextStyleName,
+												PlotByTextColorFunc,
+												[]() { return LOCTEXT("AudioDashboard_SignalFlow_PlotByText", "Plot by Text"); },
+												ToolbarButtonHeight)
+			];
+	}
+
+	void FSignalFlowDashboardViewFactory::ApplyPlotByText()
+	{
+		TSet<uint32> VisibleSoundSourceIds;
+
+		// Mirror the Sounds dashboard: intentionally don't plot everything when there is no search text.
+		const TSharedPtr<const FSignalFlowTraceProvider> Provider = FindProvider<const FSignalFlowTraceProvider>();
+		if (!SearchBoxFilterText.IsEmpty() && Provider.IsValid())
+		{
+			const FSignalFlowTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData();
+			if (DeviceData != nullptr)
+			{
+				for (const auto& [Key, Entry] : *DeviceData)
+				{
+					if (!Entry.IsValid())
+					{
+						continue;
+					}
+
+					if (Entry->EntryType == ESignalFlowEntryType::SoundSource && !IsEntryFilteredOutByText(*Entry))
+					{
+						VisibleSoundSourceIds.Add(Entry->SignalFlowNodeID);
+					}
+				}
+			}
+		}
+
+		FAudioInsightsModule::GetChecked().GetPlotManager().RequestSetFilteredPlots(VisibleSoundSourceIds);
+	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarIndicators()
 	{
@@ -1581,6 +1669,17 @@ namespace UE::Audio::Insights
 	{
 		SearchBoxFilterText = NewText.ToString();
 		UpdateFilterReason = EProcessReason::FilterUpdated;
+
+		// Keep the "Plot by Text" set in sync with the search text while the mode is active.
+		if (bIsPlotByTextOn)
+		{
+			ApplyPlotByText();
+		}
+	}
+
+	void FSignalFlowDashboardViewFactory::HandleResetPlotByText()
+	{
+		bIsPlotByTextOn = false;
 	}
 
 	void FSignalFlowDashboardViewFactory::OnListSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo)

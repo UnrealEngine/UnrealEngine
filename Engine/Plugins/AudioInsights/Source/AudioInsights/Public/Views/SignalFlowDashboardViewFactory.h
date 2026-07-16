@@ -81,6 +81,9 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarClearMuteSoloButton();
 #endif // MUTE_SOLO_ENABLED
 
+		TSharedRef<SWidget> CreateToolbarPlotByTextButton();
+		void ApplyPlotByText();
+
 		TSharedRef<SWidget> OnGetSettingsMenuContent();
 		void BuildJustificationMenuContent(FMenuBuilder& OutMenuBuilder);
 		void BuildNodeDetailFiltersMenuContent(FMenuBuilder& OutMenuBuilder);
@@ -116,6 +119,7 @@ namespace UE::Audio::Insights
 		void ApplyAllCategorySlotSizes();
 
 		void SetSearchBoxFilterText(const FText& NewText);
+		void HandleResetPlotByText();
 
 		void OnListSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo);
 		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo, const bool bCenterViewAfterSelection = false);
@@ -248,6 +252,7 @@ namespace UE::Audio::Insights
 		bool bDisplayAmpPeakInDb = true;
 		bool bAnimateWires = true;
 		bool bSentSelectedNodeDestroyedNotification = false;
+		bool bIsPlotByTextOn = false;
 
 #if WITH_EDITOR
 		FAssetEditorContextMenuHelper AssetContextMenuHelper;
