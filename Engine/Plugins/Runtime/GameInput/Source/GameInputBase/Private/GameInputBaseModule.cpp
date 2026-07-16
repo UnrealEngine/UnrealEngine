@@ -23,14 +23,12 @@
 
 namespace UE::GameInput
 {
-#if GAME_INPUT_SUPPORT
 	// A singleton pointer to the base GameInput interface. 
 	// This provides access to reading the input stream, device callbacks, and more. 
 	static TComPtr<IGameInput> GGameInputInterface;
-#endif	// #if GAME_INPUT_SUPPORT	
 }
 
-#if PLATFORM_WINDOWS && GAME_INPUT_SUPPORT
+#if PLATFORM_WINDOWS
 	FCriticalSection FGameInputBaseModule::GameInputCreationLock;
 #endif
 
@@ -75,8 +73,6 @@ void FGameInputBaseModule::StartupModule()
 		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initialized.");
 		return;
 	}
-
-#if GAME_INPUT_SUPPORT
 
 	UE_LOGF(LogGameInput, Log, "Compiled using GameInput major Version: %d", GAMEINPUT_API_VERSION);
 	
@@ -160,9 +156,6 @@ void FGameInputBaseModule::StartupModule()
 	
 	InitializeGameInputKeys();
 	
-#else
-	UE_LOGF(LogGameInput, Warning, "Failed to initialize GameInput! GAME_INPUT_SUPPORT is false!");
-#endif	// #if GAME_INPUT_SUPPORT
 }
 
 void FGameInputBaseModule::ShutdownModule()
@@ -171,18 +164,14 @@ void FGameInputBaseModule::ShutdownModule()
 	ShutdownHapticAudioFactory();
 #endif
 
-#if GAME_INPUT_SUPPORT
-
 #if PLATFORM_WINDOWS
 	FScopeLock Lock(&GameInputCreationLock);
 #endif
 	
 	UE::GameInput::GGameInputInterface.Reset();	
 
-#endif // #if GAME_INPUT_SUPPORT
 }
 
-#if GAME_INPUT_SUPPORT
 IGameInput* FGameInputBaseModule::GetGameInput()
 {
 #if PLATFORM_WINDOWS
@@ -191,12 +180,10 @@ IGameInput* FGameInputBaseModule::GetGameInput()
 	
 	return UE::GameInput::GGameInputInterface;
 }
-#endif	// GAME_INPUT_SUPPORT
 
 
 void FGameInputBaseModule::InitializeGameInputKeys()
 {
-#if GAME_INPUT_SUPPORT
 
 	static const FName MenuCategory = TEXT("GameInput");
 	EKeys::AddMenuCategoryDisplayInfo(MenuCategory, LOCTEXT("GameInput", "Game Input"), TEXT("GraphEditor.PadEvent_16x"));
@@ -258,7 +245,6 @@ void FGameInputBaseModule::InitializeGameInputKeys()
 	// Analog types
 	EKeys::AddKey(FKeyDetails(FGameInputKeys::Sensor_HeadingInDegreesFromMagneticNorth, LOCTEXT("GameInput_Sensor_HeadingInDegreesFromMagneticNorth", "Game Input Heading From Magnetic North (In Degrees)"), FKeyDetails::Axis1D, MenuCategory));
 
-#endif	// GAME_INPUT_SUPPORT
 }
 
 #if UE_GAME_INPUT_SUPPORTS_HAPTICS

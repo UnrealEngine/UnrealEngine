@@ -10,8 +10,6 @@
 #include "GameInputHapticEndpointFactory.h"
 #endif
 
-#if GAME_INPUT_SUPPORT
-
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsRedistributableValidation.h"
 #endif
@@ -457,5 +455,4 @@ namespace UE::GameInput
 #endif
 
 }
-
-#endif	// #if GAME_INPUT_SUPPORT
+

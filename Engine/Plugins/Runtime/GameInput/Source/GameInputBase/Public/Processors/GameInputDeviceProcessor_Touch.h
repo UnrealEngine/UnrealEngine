@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 #if UE_GAMEINPUT_SUPPORTS_TOUCH
 
 /**
@@ -43,6 +41,4 @@ protected:
 	int32 MaxTouchY = 1080;
 };
 #endif	// #if UE_GAMEINPUT_SUPPORTS_TOUCH
-
-
-#endif	// GAME_INPUT_SUPPORT
+

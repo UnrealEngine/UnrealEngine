@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 struct FGameInputDeviceConfiguration;
 
 /**
@@ -69,6 +67,4 @@ protected:
 	*/
 	int32 NumReadingsProcessedThisFrame = 0;
 };
-
-
-#endif	// GAME_INPUT_SUPPORT
+

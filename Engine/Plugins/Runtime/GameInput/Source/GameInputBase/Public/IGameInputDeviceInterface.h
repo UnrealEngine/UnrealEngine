@@ -4,9 +4,7 @@
 
 #include "IInputDevice.h"
 #include "Misc/CoreMiscDefines.h"	// For FInputDeviceId/FPlatformUserId
-#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
-#endif
 #include "GameInputDeviceContainer.h"
 
 /**
@@ -44,8 +42,6 @@ protected:
 	GAMEINPUTBASE_API virtual void SetChannelValues(int32 ControllerId, const FForceFeedbackValues& values) override;
 	GAMEINPUTBASE_API virtual bool IsGamepadAttached() const override;
 	//~End IInputDevice interface
-
-#if GAME_INPUT_SUPPORT
 
 	/** Returns a mask of the currently supported Game Input Kind that we want to get the reading of. */
 	GAMEINPUTBASE_API virtual GameInputKind GetCurrentGameInputKindSupport() const;
@@ -194,5 +190,4 @@ protected:
 	/** Array of device connection changed events that will be processed in ProcessDeferredDeviceConnectionChanges. */
 	TArray<FDeferredDeviceConnectionChanges> DeferredDeviceConnectionChanges;
 
-#endif	// #if GAME_INPUT_SUPPORT
 };

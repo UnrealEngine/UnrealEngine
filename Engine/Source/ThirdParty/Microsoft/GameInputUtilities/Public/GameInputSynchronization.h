@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if GAME_INPUT_SUPPORT
-
 #include "CoreMinimal.h"
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
@@ -35,5 +33,4 @@ namespace UE::GameInput
 	 */
 	GAMEINPUTUTILITIES_API void SendInputSynchronizationHintV0(IUnknown* SyncInterface);
 }
-
-#endif	// GAME_INPUT_SUPPORT
+

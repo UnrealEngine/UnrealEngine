@@ -6,8 +6,6 @@
 #include "Misc/CoreMiscDefines.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 
-#if GAME_INPUT_SUPPORT
-
 #include "GameInputBaseIncludes.h"
 
 /**
@@ -147,5 +145,4 @@ protected:
 	/** Delay before sending a repeat message after a button has been pressed for a while */
 	float ButtonRepeatDelay;
 };
-
-#endif	// GAME_INPUT_SUPPORT
+

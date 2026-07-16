@@ -5,8 +5,6 @@
 #include "GameInputDeveloperSettings.h"
 #include "GameInputKeyTypes.h"
 
-#if GAME_INPUT_SUPPORT
-
 namespace UE::GameInput
 {
 	/** A map of uint32 GameInput button bitmask flags to the associated Unreal Engine FKey name. */
@@ -107,5 +105,4 @@ GameInputKind FGameInputArcadeStickProcessor::GetSupportedReadingKind() const
 {
 	return GameInputKindArcadeStick;
 }
-
-#endif	// GAME_INPUT_SUPPORT
+

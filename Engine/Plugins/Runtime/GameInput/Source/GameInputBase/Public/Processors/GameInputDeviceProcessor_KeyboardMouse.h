@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 /**
 * Processor for Keyboard inputs
 */
@@ -57,5 +55,4 @@ protected:
 
 	uint32 LastButtonHeldMask = 0;
 };
-
-#endif	// GAME_INPUT_SUPPORT
+

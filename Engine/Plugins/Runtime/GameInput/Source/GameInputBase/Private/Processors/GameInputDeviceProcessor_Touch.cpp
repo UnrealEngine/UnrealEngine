@@ -7,8 +7,6 @@
 #include "GameInputUtils.h"
 #include "HAL/ConsoleManager.h"
 
-#if GAME_INPUT_SUPPORT
-
 namespace GameInputDevicePreProcessorCVars
 {
 	bool bEnableTouchPressureCorrection = false;
@@ -149,5 +147,4 @@ GameInputKind FGameInputTouchDeviceProcessor::GetSupportedReadingKind() const
 }
 
 #endif	// #if UE_GAMEINPUT_SUPPORTS_TOUCH
-
-#endif	// GAME_INPUT_SUPPORT
+

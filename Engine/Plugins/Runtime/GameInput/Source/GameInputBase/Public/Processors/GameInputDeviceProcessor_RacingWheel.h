@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 /**
 * Processor for racing wheel types (GameInputKindRacingWheel)
 * 
@@ -54,6 +52,4 @@ protected:
 	static const uint32 MaxSupportedButtons = 16;
 	double RepeatTime[MaxSupportedButtons];
 };
-
-
-#endif	// GAME_INPUT_SUPPORT
+

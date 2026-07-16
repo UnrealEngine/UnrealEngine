@@ -7,8 +7,6 @@
 #include "GameInputUtils.h"
 #include "InputCoreTypes.h"
 
-#if GAME_INPUT_SUPPORT
-
 #if UE_GAMEINPUT_SUPPORTS_RAW
 
 constexpr float FGameInputRawDeviceProcessor::RawValueToFloatTrigger(const uint8 RawValue) const
@@ -692,5 +690,4 @@ GameInputKind FGameInputRawDeviceProcessor::GetSupportedReadingKind() const
 }
 
 #endif	// UE_GAMEINPUT_SUPPORTS_RAW
-
-#endif	// #if GAME_INPUT_SUPPORT
+

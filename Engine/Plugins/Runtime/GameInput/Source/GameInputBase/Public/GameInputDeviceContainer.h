@@ -7,8 +7,6 @@
 
 #define UE_API GAMEINPUTBASE_API
 
-#if GAME_INPUT_SUPPORT
-
 /**
 * Game Input Device Containers hold any state about a single unique GameInput device.
 * Upon creation, the will create any "Device Processors" that are required based 
@@ -144,7 +142,5 @@ protected:
 	/** Timestamp of the last reading processed by this device */
 	uint64 LastReadingTimestamp;
 };
-
-#endif	// GAME_INPUT_SUPPORT
 
 #undef UE_API

@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 /**
 * Processor for the GameInputKindArcadeStick type.
 * 
@@ -32,5 +30,4 @@ protected:
 	static constexpr uint32 MaxSupportedButtons = 16;
 	double RepeatTime[MaxSupportedButtons];
 };
-
-#endif	// GAME_INPUT_SUPPORT
+

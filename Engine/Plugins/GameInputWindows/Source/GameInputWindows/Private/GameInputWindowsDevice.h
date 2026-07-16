@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if GAME_INPUT_SUPPORT
-
 #include "IGameInputDeviceInterface.h"
 
 class FGameInputWindowsInputDevice : public IGameInputDeviceInterface
@@ -32,5 +30,4 @@ private:
 	FDelegateHandle EditorSettingChangedDelegate;
 #endif
 };
-
-#endif	// #if GAME_INPUT_SUPPORT
+

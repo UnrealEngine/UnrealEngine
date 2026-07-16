@@ -24,7 +24,9 @@
 		{
 			"Name": "GameInputBaseEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"HasExplicitPlatforms": true,
+			"PlatformAllowList": [ "Win64" ]
 		}
 	]
 }

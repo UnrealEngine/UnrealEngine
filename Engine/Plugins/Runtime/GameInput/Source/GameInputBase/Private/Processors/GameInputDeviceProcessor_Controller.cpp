@@ -7,8 +7,6 @@
 #include "GameInputUtils.h"
 #include "InputCoreTypes.h"
 
-#if GAME_INPUT_SUPPORT
-
 /**
 * Returns a map of GameInputLabel's to their associated Unreal Engine FKey names.
 */
@@ -408,6 +406,4 @@ bool FGameInputControllerDeviceProcessor::ProcessControllerSwitchState(const FGa
 
 	return true;
 }
-
-#endif	// #if GAME_INPUT_SUPPORT
-
+

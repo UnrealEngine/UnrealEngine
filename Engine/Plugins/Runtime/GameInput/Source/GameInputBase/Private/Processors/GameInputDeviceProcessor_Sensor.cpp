@@ -7,8 +7,6 @@
 #include "GameInputUtils.h"
 #include "GameInputKeyTypes.h"
 
-#if GAME_INPUT_SUPPORT
-
 #if UE_GAMEINPUT_SUPPORTS_SENSORS
 
 bool FGameInputGamepadSensorDeviceProcessor::ProcessInput(const FGameInputEventParams& Params)
@@ -213,5 +211,4 @@ GameInputKind FGameInputGamepadSensorDeviceProcessor::GetSupportedReadingKind() 
 }
 
 #endif	// #if UE_GAMEINPUT_SUPPORTS_SENSORS
-
-#endif	// #if GAME_INPUT_SUPPORT
+

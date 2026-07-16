@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 /**
 * Processor for Gamepad Inputs
 */
@@ -37,5 +35,4 @@ protected:
 	*/
 	int32 NumReadingsProcessedThisFrame = 0;
 };
-
-#endif	// GAME_INPUT_SUPPORT
+

@@ -10,8 +10,6 @@
 #include "HAL/ConsoleManager.h"
 #include "HAL/PlatformTime.h"
 
-#if GAME_INPUT_SUPPORT
-
 static float GKeyboardRepeatInitialDelay = 0.25f;
 static FAutoConsoleVariableRef CVarKeyboardRepeatInitialDelay(
 	TEXT("Input.KeyboardRepeatInitialDelay"),
@@ -320,5 +318,4 @@ GameInputKind FGameInputMouseDeviceProcessor::GetSupportedReadingKind() const
 {
 	return GameInputKindMouse;
 }
-
-#endif	// #if GAME_INPUT_SUPPORT
+

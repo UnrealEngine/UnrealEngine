@@ -3,9 +3,7 @@
 #include "GameInputDeveloperSettings.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "GameInputLogging.h"
-#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameInputDeveloperSettings)
 
@@ -58,7 +56,6 @@ FGameInputDeviceConfiguration::FGameInputDeviceConfiguration()
 {
 }
 
-#if GAME_INPUT_SUPPORT
 const FGameInputDeviceConfiguration* UGameInputDeveloperSettings::FindDeviceConfiguration(const GameInputDeviceInfo* const Info) const
 {
 	if (!Info)
@@ -140,8 +137,6 @@ bool UGameInputDeveloperSettings::ShouldIgnoreDevice(const GameInputDeviceInfo* 
 	// We fully support this device
 	return false;
 }
-
-#endif	// GAME_INPUT_SUPPORT
 
 UGameInputPlatformSettings* UGameInputPlatformSettings::Get()
 {

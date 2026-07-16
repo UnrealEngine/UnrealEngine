@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if GAME_INPUT_SUPPORT
-
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 
@@ -83,5 +81,4 @@ THIRD_PARTY_INCLUDES_START
 
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
-
-#endif	// GAME_INPUT_SUPPORT
+

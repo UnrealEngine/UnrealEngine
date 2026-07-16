@@ -6,8 +6,6 @@
 class FGameInputHapticEndpointFactory;
 #endif
 
-#if GAME_INPUT_SUPPORT
-
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
@@ -115,5 +113,4 @@ namespace UE::GameInput
 	static constexpr float InitialRepeatDelay = (0.2f);
 	static constexpr float SubsequentRepeatDelay = (0.1f);
 }
-
-#endif	// GAME_INPUT_SUPPORT
+

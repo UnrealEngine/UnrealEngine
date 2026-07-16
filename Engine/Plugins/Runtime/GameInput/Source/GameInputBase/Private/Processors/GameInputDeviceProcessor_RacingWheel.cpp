@@ -6,8 +6,6 @@
 #include "GameInputKeyTypes.h"
 #include "HAL/ConsoleManager.h"
 
-#if GAME_INPUT_SUPPORT
-
 namespace UE::GameInput
 {
 	/**
@@ -210,5 +208,4 @@ GameInputKind FGameInputRacingWheelProcessor::GetSupportedReadingKind() const
 {
 	return GameInputKindRacingWheel;
 }
-
-#endif
+

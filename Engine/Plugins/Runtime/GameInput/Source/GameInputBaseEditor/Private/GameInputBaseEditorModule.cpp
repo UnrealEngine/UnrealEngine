@@ -16,7 +16,6 @@
 #include "UnrealEdMisc.h"
 #include "Dialogs/Dialogs.h"
 
-#if GAME_INPUT_SUPPORT
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 
@@ -26,7 +25,6 @@ THIRD_PARTY_INCLUDES_START
 
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
-#endif //#if GAME_INPUT_SUPPORT
 
 #define LOCTEXT_NAMESPACE "GameInputBaseEditor"
 
@@ -61,11 +59,9 @@ private:
 				GetMutableDefault<UGameInputDeveloperSettings>()
 			);
 		}
-#if GAME_INPUT_SUPPORT
 		// Listen for when the editor is ready until we try and pop up a nice and friendly widget to upgrade
 		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
 		MainFrameModule.OnMainFrameCreationFinished().AddRaw(this, &FGameInputBaseEditorModule::OnMainFrameCreationFinished);
-#endif
 	}
 
 	virtual void ShutdownModule() override
@@ -75,16 +71,12 @@ private:
 			SettingsModule->UnregisterSettings("Project", "Plugins", "Input");
 		}
 
-#if GAME_INPUT_SUPPORT
 		// Remove any listeners to the editor startup delegate
 		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
 		{
 			IMainFrameModule::Get().OnMainFrameCreationFinished().RemoveAll(this);
 		}
-#endif
 	}
-
-#if GAME_INPUT_SUPPORT
 
 	bool ShouldValidateGameInput()
 	{
@@ -296,7 +288,6 @@ private:
 			FUnrealEdMisc::Get().RestartEditor(bWarn);
 		}
 	}
-#endif// #if GAME_INPUT_SUPPORT
 };
 
 IMPLEMENT_MODULE(FGameInputBaseEditorModule, GameInputBaseEditor);

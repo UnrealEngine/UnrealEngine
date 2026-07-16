@@ -4,9 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "Engine/PlatformSettings.h"
-#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
-#endif
 
 #include "GameInputDeveloperSettings.generated.h"
 
@@ -495,7 +493,6 @@ class UGameInputDeveloperSettings : public UObject
 	GENERATED_BODY()
 public:
 
-#if GAME_INPUT_SUPPORT
 	/**
 	* Finds unique device configuration data for the given Game Input Device. This is based
 	* on the vendor/product ID of the game input device
@@ -515,8 +512,6 @@ public:
 	*/
 	bool ShouldIgnoreDevice(const GameInputDeviceInfo* const Info) const; 
 	
-#endif	 // GAME_INPUT_SUPPORT
-
 	UE_API UGameInputDeveloperSettings(const FObjectInitializer& Initializer);
 
 protected:

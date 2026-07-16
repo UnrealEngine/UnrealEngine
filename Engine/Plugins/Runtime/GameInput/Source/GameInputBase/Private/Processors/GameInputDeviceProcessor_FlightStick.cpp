@@ -5,8 +5,6 @@
 #include "GameInputDeveloperSettings.h"
 #include "GameInputKeyTypes.h"
 
-#if GAME_INPUT_SUPPORT
-
 namespace UE::GameInput
 {
 	/** A map of uint32 GameInput button bitmask flags to the associated Unreal Engine FKey name. */
@@ -191,5 +189,4 @@ bool FGameInputFlightStickProcessor::ProcessFlightStickAnalog(const FGameInputEv
 	
 	return true;
 }
-
-#endif
+

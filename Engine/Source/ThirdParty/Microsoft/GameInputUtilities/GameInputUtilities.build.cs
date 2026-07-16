@@ -9,15 +9,12 @@ namespace UnrealBuildTool.Rules
 		public GameInputUtilities(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.Add("Core");
-			
-			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
-			{
-				// The shim pulls in MicrosoftGameInput/GameInput.h, whose include path and import
-	            // library are supplied by GameInputLibrary. This is its only dependency.
-	            PublicDependencyModuleNames.Add("GameInputLibrary");
-			}
 
-			PrivateDefinitions.Add("GAME_INPUT_SUPPORT=" + (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) ? "1" : "0"));
+			// The shim pulls in MicrosoftGameInput/GameInput.h, whose include path and import
+			// library are supplied by GameInputLibrary. This is its only dependency. This module
+			// lives under ThirdParty/Microsoft, so it is only ever compiled on Microsoft platforms
+			// where that library is available.
+			PublicDependencyModuleNames.Add("GameInputLibrary");
 		}
 	}
 }

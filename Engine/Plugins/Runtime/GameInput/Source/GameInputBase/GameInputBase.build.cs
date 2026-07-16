@@ -7,11 +7,6 @@ namespace UnrealBuildTool.Rules
 	public class GameInputBase : ModuleRules
 	{
 		/**
-		 * Conditions which are required for this build target to have support for the GameInput library.
-		 */
-		protected virtual bool HasGameInputSupport => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
-
-		/**
 		 * True if this target supports the use of NuGet version of the Game Input library.
 		 * Some platforms may only support the GDK version of the header file right now.
 		 */
@@ -49,30 +44,20 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 			
-			// Define this as 0 in the base module to avoid compilation errors when building
-			// without any Game Input support. It is up to the platform-specific submodules to define 
-			PublicDefinitions.Add("GAME_INPUT_SUPPORT=" + (HasGameInputSupport ? "1" : "0"));			
-			
-			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_HAPTICS=" + (HasGameInputSupport && bSupportsHapticDevices ? "1" : "0"));
-			
-			// Give platforms extensions a chance to add any required dependencies that may be necessary to compile game input
-			if (HasGameInputSupport)
-			{
-				// GameInputUtilities owns GameInputBaseIncludes.h and lives under ThirdParty/Microsoft, so it is only
-				// referenceable on Microsoft platforms. Our headers only include the shim when GAME_INPUT_SUPPORT is set
-				// (i.e. HasGameInputSupport), so only take the dependency in that same case. Adding it unconditionally
-				// makes non-Microsoft targets (e.g. the Mac/Linux editor, which builds this as a stub via
-				// GameInputBaseEditor) reference a Microsoft-folder module, which UBT rejects.
-				PublicDependencyModuleNames.Add("GameInputUtilities");
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_HAPTICS=" + (bSupportsHapticDevices ? "1" : "0"));
 
-				if (bSupportsNuGetLibrary)
-				{
-					PublicDependencyModuleNames.Add("GameInputLibrary");
-				}
+			// GameInputUtilities owns GameInputBaseIncludes.h and lives under ThirdParty/Microsoft, so it is only
+			// referenceable on Microsoft platforms. This module is platform-gated to Microsoft platforms via the
+			// PlatformAllowList in GameInput.uplugin (and its platform extensions), so the dependency is always valid.
+			PublicDependencyModuleNames.Add("GameInputUtilities");
+
+			if (bSupportsNuGetLibrary)
+			{
+				PublicDependencyModuleNames.Add("GameInputLibrary");
 			}
 
 			// WASAPI and audio mixer dependencies for haptic audio support
-			if (bSupportsHapticDevices && HasGameInputSupport)
+			if (bSupportsHapticDevices)
 			{
 				PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixerCore", "AudioMixer" });
 

@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 /**
  *  Processor for the GameInputKindFlightStick type.
  */
@@ -48,5 +46,4 @@ protected:
 	/** Repeat times for when switches are pressed (aka the DPad) */
 	TArray<double> SwitchRepeatTimes;
 };
-
-#endif	// GAME_INPUT_SUPPORT
+

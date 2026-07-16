@@ -5,9 +5,7 @@
 #include "Delegates/Delegate.h"		// For TMulticastDelegate
 #include "HAL/CriticalSection.h"
 #include "Modules/ModuleInterface.h"
-#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
-#endif
 
 #define UE_API GAMEINPUTBASE_API
 
@@ -29,7 +27,6 @@ public:
 	UE_API virtual void ShutdownModule() override;
 	//~ End IModuleInterface interface
 
-#if GAME_INPUT_SUPPORT
 	/** 
 	* Pointer to the static IGameInput that is created upon module startup.
 	*/
@@ -39,7 +36,6 @@ public:
 	 * Delegate which is called after the creation of the IGameInput object from the game input library.
 	 */
 	TMulticastDelegate<void(IGameInput*)> OnGameInputCreation;
-#endif
 
 #if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	/**
@@ -53,9 +49,9 @@ protected:
 
 	UE_API void InitializeGameInputKeys();
 
-#if PLATFORM_WINDOWS && GAME_INPUT_SUPPORT
+#if PLATFORM_WINDOWS
 	static UE_API FCriticalSection GameInputCreationLock;
-#endif // endif PLATFORM_WINDOWS && GAME_INPUT_SUPPORT
+#endif // PLATFORM_WINDOWS
 
 #if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	void InitializeHapticAudioFactory();

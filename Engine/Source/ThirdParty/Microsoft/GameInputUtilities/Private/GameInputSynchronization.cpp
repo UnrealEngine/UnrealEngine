@@ -2,8 +2,6 @@
 
 #include "GameInputSynchronization.h"
 
-#if GAME_INPUT_SUPPORT
-
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 
@@ -62,5 +60,4 @@ namespace UE::GameInput
 		static_cast<IGameInputDevice*>(SyncInterface)->SendInputSynchronizationHint();
 	}
 }
-
-#endif	// GAME_INPUT_SUPPORT
+

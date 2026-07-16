@@ -28,7 +28,6 @@ bool FGameInputWindowsModule::IsAvailable()
 
 TSharedPtr<IInputDevice> FGameInputWindowsModule::CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-#if GAME_INPUT_SUPPORT
 	//Get FGameInputBaseModule before anything else to make sure that it is loaded
 	FGameInputBaseModule& BaseModule = FGameInputBaseModule::Get();
 	IGameInput* BaseGameInputPtr = FGameInputBaseModule::GetGameInput();
@@ -51,10 +50,6 @@ TSharedPtr<IInputDevice> FGameInputWindowsModule::CreateInputDevice(const TShare
 	}
 	return DevicePtr;
 	
-#else
-	UE_LOGF(LogGameInput, Error, "[FGameInputWindowsModule] Failed to create a GameInput device! GAME_INPUT_SUPPORT is false! See GameInputBase.build.cs and the build log for more info.");
-	return nullptr;
-#endif	// GAME_INPUT_SUPPORT
 }
 
 const TCHAR* FGameInputWindowsModule::GetPreferredDeviceAPIString() const

@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 #if UE_GAMEINPUT_SUPPORTS_SENSORS
 /**
 * Processor for Gamepad "Sensor" Inputs such as gyro or accelerometers
@@ -44,5 +42,4 @@ protected:
 	int32 NumReadingsProcessedThisFrame = 0;
 };
 #endif// #if UE_GAMEINPUT_SUPPORTS_SENSORS
-
-#endif	// GAME_INPUT_SUPPORT
+

@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if GAME_INPUT_SUPPORT
-
 struct FGameInputDeviceConfiguration;
 struct FGameInputRawDeviceReportData;
 
@@ -160,5 +158,4 @@ protected:
 };
 
 #endif	// UE_GAMEINPUT_SUPPORTS_RAW
-
-#endif	// GAME_INPUT_SUPPORT
+

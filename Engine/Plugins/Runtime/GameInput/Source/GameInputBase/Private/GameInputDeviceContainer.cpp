@@ -18,8 +18,6 @@
 #include "Processors/GameInputDeviceProcessor_Controller.h"
 #include "Processors/GameInputDeviceProcessor_ArcadeStick.h"
 
-#if GAME_INPUT_SUPPORT
-
 #include "GameInputSynchronization.h"
 
 FGameInputDeviceContainer::FGameInputDeviceContainer(
@@ -433,5 +431,4 @@ const int32 FGameInputDeviceContainer::GetNumberOfProcessors() const
 {
 	return Processors.Num();
 }
-
-#endif	// GAME_INPUT_SUPPORT
+

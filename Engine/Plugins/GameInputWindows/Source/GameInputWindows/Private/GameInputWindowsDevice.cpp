@@ -2,8 +2,6 @@
 
 #include "GameInputWindowsDevice.h"
 
-#if GAME_INPUT_SUPPORT
-
 #include "GameInputUtils.h"
 #include "GameInputLogging.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
@@ -240,5 +238,4 @@ void FGameInputWindowsInputDevice::HandleEditorSettingChanged()
 	}
 }
 #endif	// WITH_EDITOR
-
-#endif	//#if GAME_INPUT_SUPPORT
+

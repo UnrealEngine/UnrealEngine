@@ -9,8 +9,6 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/ConfigCacheIni.h"
 
-#if GAME_INPUT_SUPPORT
-
 IGameInputDeviceProcessor::IGameInputDeviceProcessor()
 {
 	InitialButtonRepeatDelay = UE::GameInput::InitialRepeatDelay;
@@ -230,5 +228,4 @@ void IGameInputDeviceProcessor::EvaluateSwitchState(
 	PreviousPosition = CurrentPosition;
 
 }
-
-#endif	// #if GAME_INPUT_SUPPORT
+

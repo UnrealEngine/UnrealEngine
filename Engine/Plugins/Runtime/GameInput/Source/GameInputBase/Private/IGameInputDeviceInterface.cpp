@@ -14,7 +14,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 
-#if GAME_INPUT_SUPPORT
 namespace UE::GameInput
 {
 	static TAutoConsoleVariable<bool> CVarGameInputEnumerateDeviceTypeOnConnection
@@ -61,10 +60,8 @@ namespace UE::GameInput
 	}
 	
 };
-#endif	// GAME_INPUT_SUPPORT
 
 IGameInputDeviceInterface::IGameInputDeviceInterface(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, IGameInput* InGameInput)
-#if GAME_INPUT_SUPPORT
 	: MessageHandler(InMessageHandler)
 	, GameInput(InGameInput)
 	, ConnectionChangeCallbackToken{}
@@ -72,13 +69,11 @@ IGameInputDeviceInterface::IGameInputDeviceInterface(const TSharedRef<FGenericAp
 	, bWasinitialized(false)
 	, bIsAppCurrentlyConstrained(false)
 	, bWasAppConstrainedLastTick(false)
-#endif	// GAME_INPUT_SUPPORT
 {
 }
 
 IGameInputDeviceInterface::~IGameInputDeviceInterface()
 {
-#if GAME_INPUT_SUPPORT
 	if (ConnectionChangeCallbackToken)
 	{
 		if (GameInput)
@@ -101,20 +96,16 @@ IGameInputDeviceInterface::~IGameInputDeviceInterface()
 
 	FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
 	FCoreDelegates::ApplicationHasReactivatedDelegate.RemoveAll(this);
-#endif	// GAME_INPUT_SUPPORT
 }
 
 void IGameInputDeviceInterface::Initialize()
 {
-#if GAME_INPUT_SUPPORT
 	BindDeviceStatusCallbacks();
 	bWasinitialized = true;
-#endif	// GAME_INPUT_SUPPORT
 }
 
 void IGameInputDeviceInterface::Tick(float DeltaTime)
 {
-#if GAME_INPUT_SUPPORT
 
 	FScopeLock Lock(&DeviceInfoCS);
 
@@ -133,12 +124,10 @@ void IGameInputDeviceInterface::Tick(float DeltaTime)
 		ProcessDeferredDeviceConnectionChanges();
 	}
 	
-#endif // GAME_INPUT_SUPPORT
 }
 
 void IGameInputDeviceInterface::SendControllerEvents()
 {
-#if GAME_INPUT_SUPPORT
 
 	// At this point we normally will have a valid game input object.
 	// However, during boot it may be still getting created in the background, 
@@ -211,19 +200,16 @@ void IGameInputDeviceInterface::SendControllerEvents()
 
 	bWasAppConstrainedLastTick = bIsAppCurrentlyConstrained;
 
-#endif// GAME_INPUT_SUPPORT
 }
 
 void IGameInputDeviceInterface::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-#if GAME_INPUT_SUPPORT
 	MessageHandler = InMessageHandler;
 
 	for (const TSharedPtr<FGameInputDeviceContainer>& KnownDevice : DeviceData)
 	{
 		KnownDevice->SetMessageHandler(InMessageHandler);
 	}
-#endif	// GAME_INPUT_SUPPORT
 }
 
 bool IGameInputDeviceInterface::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
@@ -234,7 +220,6 @@ bool IGameInputDeviceInterface::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputD
 
 void IGameInputDeviceInterface::SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
 {
-#if GAME_INPUT_SUPPORT
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 	FPlatformUserId UserId = PLATFORMUSERID_NONE;
 	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
@@ -275,12 +260,10 @@ void IGameInputDeviceInterface::SetChannelValue(int32 ControllerId, FForceFeedba
 		}
 	}
 
-#endif	// #if GAME_INPUT_SUPPORT
 }
 
 void IGameInputDeviceInterface::SetChannelValues(int32 ControllerId, const FForceFeedbackValues& Values)
 {
-#if GAME_INPUT_SUPPORT
 	// TODO: Allow native input device id's to FInputDeviceId's in the platform input device mapper
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 	FPlatformUserId UserId = PLATFORMUSERID_NONE;
@@ -310,20 +293,13 @@ void IGameInputDeviceInterface::SetChannelValues(int32 ControllerId, const FForc
 			}
 		}
 	}
-#endif	// #if GAME_INPUT_SUPPORT
 }
 
 bool IGameInputDeviceInterface::IsGamepadAttached() const
 {
-#if GAME_INPUT_SUPPORT
 	// We will treat both Gamepads and Controller's as "Gamepads" as far as UE is concerned. 
 	return CurrentlyConnectedDeviceTypes & GameInputKindGamepad || CurrentlyConnectedDeviceTypes & GameInputKindController;
-#else
-	return false;
-#endif	// GAME_INPUT_SUPPORT
 }
-
-#if GAME_INPUT_SUPPORT
 
 GameInputKind IGameInputDeviceInterface::GetCurrentGameInputKindSupport() const
 {
@@ -748,5 +724,4 @@ void IGameInputDeviceInterface::EnumerateCurrentlyConnectedDeviceTypes()
 		}
 	}
 }
-
-#endif	// GAME_INPUT_SUPPORT
+

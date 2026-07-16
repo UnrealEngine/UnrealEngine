@@ -6,8 +6,6 @@
 #include "GameInputUtils.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 
-#if GAME_INPUT_SUPPORT
-
 namespace UE::GameInput
 {
 	inline bool IsEmptyGamepadReading(const GameInputGamepadState& GamepadState)
@@ -290,5 +288,4 @@ GameInputKind FGameInputGamepadDeviceProcessor::GetSupportedReadingKind() const
 {
 	return GameInputKindGamepad;
 }
-
-#endif	// #if GAME_INPUT_SUPPORT
+
