@@ -767,6 +767,28 @@ bool FTedsOutlinerMode::CanRenameItem(const ISceneOutlinerTreeItem& Item) const
 	// RenameRequestEvent is bound during label widget construction (after AddItemToTree), so gate on type.
 	return Item.IsValid() && Item.IsA<FTedsOutlinerTreeItem>();
 }
+	
+bool FTedsOutlinerMode::CanRename() const
+{
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = TedsOutlinerImpl->GetSelectionSet())
+		{
+			bool bCanRename = true;
+			SelectionSet->ForEachSelectedElementHandle([&Registry, &bCanRename](const FTypedElementHandle& Handle)
+			{
+				if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Handle))
+				{
+					bCanRename &= WorldElement.CanEditElement();
+				}
+				return true;
+			});
+
+			return bCanRename;
+		}
+	}
+	return false;
+}
 
 bool FTedsOutlinerMode::CanDelete() const
 {

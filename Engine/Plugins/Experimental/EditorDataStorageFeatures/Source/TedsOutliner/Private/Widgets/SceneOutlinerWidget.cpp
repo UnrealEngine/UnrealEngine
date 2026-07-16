@@ -292,7 +292,35 @@ void FTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataSt
 						}
 					});
 			}
+			
+			auto RequestRenameSelectedItem = [WeakOutliner = Outliner.ToWeakPtr()](const AActor*)
+			{
+				if (const TSharedPtr<ISceneOutliner> PinnedOutliner = WeakOutliner.Pin())
+				{
+					// Only act on the most recently used Outliner so one F2 doesn't rename in every open Outliner
+					if (const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(LevelEditorModuleName))
+					{
+						if (const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
+						LevelEditor && PinnedOutliner.Get() == LevelEditor->GetMostRecentlyUsedSceneOutliner().Get())
+						{
+							const TSharedPtr<SSceneOutliner> SceneOutliner = StaticCastSharedPtr<SSceneOutliner>(PinnedOutliner);
+							const TArray<FSceneOutlinerTreeItemPtr>& SelectedItems = SceneOutliner->GetSelectedItems();
+							if (SelectedItems.Num() > 0)
+							{
+								const FSceneOutlinerTreeItemPtr& ItemToRename = SelectedItems.Last();
+								if (ItemToRename.IsValid() && SceneOutliner->CanExecuteRenameRequest(*ItemToRename) && ItemToRename->CanInteract())
+								{
+									SceneOutliner->SetPendingRenameItem(ItemToRename);
+									SceneOutliner->ScrollItemIntoView(ItemToRename);
+								}
+							}
+						}
+					}
+				}
+			};
 
+			GEngine->OnLevelActorRequestRename().AddSPLambda(Outliner.Get(), RequestRenameSelectedItem);
+			
 			// Mark items as renamed on OnObjectRenamed and OnActorLabelChanged to trigger re-sort in outliner
 			// Can be replaced if TEDS events are implemented
 			if (Params.MarkItemForRenameDelegate)
