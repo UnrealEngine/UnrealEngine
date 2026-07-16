@@ -134,12 +134,14 @@ namespace GameFeatureVersePathMapper
 	{
 		TMap<FString, TArray<FString>> Result;
 
+		FConfigFile DependentPluginsConfig;
+		FConfigCacheIni::LoadLocalIniFile(DependentPluginsConfig, TEXT("DependentPlugins"), true);
+
 		TArray<FString> ConfigLines;
-		GConfig->GetArray(
+		DependentPluginsConfig.GetArray(
 			TEXT("/Script/DependentPluginsEditor.DependentPluginsSettings"),
 			TEXT("DependentPlugins"),
-			ConfigLines,
-			TEXT("DefaultDependentPlugins"));
+			ConfigLines);
 
 		for (const FString& ConfigLine : ConfigLines)
 		{
@@ -148,16 +150,23 @@ namespace GameFeatureVersePathMapper
 			{
 				PluginName = PluginName.Replace(TEXT("\""), TEXT(""));
 
-				FString DependenciesString;
-				if (FParse::Value(*ConfigLine, TEXT("DependentPlugins="), DependenciesString))
+				const int32 MarkerStart = ConfigLine.Find(TEXT("DependentPlugins=("), ESearchCase::CaseSensitive);
+				if (MarkerStart != INDEX_NONE)
 				{
-					DependenciesString.RemoveFromStart(TEXT("("));
-					DependenciesString.RemoveFromEnd(TEXT(")"));
+					const int32 ListStart = MarkerStart + FCString::Strlen(TEXT("DependentPlugins=("));
+					const int32 ListEnd = ConfigLine.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, ListStart);
+					if (ListEnd != INDEX_NONE)
+					{
+						TArray<FString> Dependencies;
+						ConfigLine.Mid(ListStart, ListEnd - ListStart).ParseIntoArray(Dependencies, TEXT(","), true);
 
-					TArray<FString> Dependencies;
-					DependenciesString.ParseIntoArray(Dependencies, TEXT(","), true);
+						for (FString& Dependency : Dependencies)
+						{
+							Dependency = Dependency.Replace(TEXT("\""), TEXT("")).TrimStartAndEnd();
+						}
 
-					Result.FindOrAdd(PluginName).Append(Dependencies);
+						Result.FindOrAdd(PluginName).Append(MoveTemp(Dependencies));
+					}
 				}
 			}
 		}
@@ -960,6 +969,12 @@ namespace GameFeatureVersePathMapper
 			FStringView PluginNameView(PluginName);
 			Output.VersePathToGfpMap.Add(FPaths::Combine(GameFeatureRootVersePath, PluginNameView), PluginFName);
 
+			const TArray<FString>* ImplicitDependencies = ImplicitDependenciesConfig.Find(PluginName);
+			if (ImplicitDependencies && !ImplicitDependencies->IsEmpty())
+			{
+				Pair.Value.GfpInfo.ImplicitDependencies.Append(*ImplicitDependencies);
+			}
+
 			// Add a virtual GFP to support plugin specified Verse paths
 			const FString& VersePath = Plugin->GetVersePath();
 			if (!VersePath.IsEmpty() &&
@@ -973,13 +988,6 @@ namespace GameFeatureVersePathMapper
 				}
 
 				FGameFeaturePluginInfo& GfpInfo = Output.GfpInfoMap.FindOrAdd(VirtualGFPName);
-
-				const TArray<FString>* ImplicitDependencies = ImplicitDependenciesConfig.Find(PluginName);
-				if (ImplicitDependencies && !ImplicitDependencies->IsEmpty())
-				{
-					GfpInfo.ImplicitDependencies.Append(*ImplicitDependencies);
-				}
-
 				GfpInfo.Dependencies.Add(PluginFName);
 			}
 
