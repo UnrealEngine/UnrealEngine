@@ -2,10 +2,14 @@
 
 #include "RenderTrace.h"
 
-#include "EngineModule.h"
 #include "Components/PrimitiveComponent.h"
 #include "Materials/Material.h"
 #include "Math/OrthoMatrix.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+
+// The GPU sampling path is renderer-only, and doesn't work with NullRHI. We'll keep the stubbed API to simplify the callers.
+#if !UE_SERVER
+#include "EngineModule.h"
 #include "MeshPassProcessor.inl"
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
@@ -15,7 +19,7 @@
 #include "SceneTexturesConfig.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "SceneRendererInterface.h"
-#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#endif // !UE_SERVER
 
 DEFINE_LOG_CATEGORY(LogRenderTrace);
 
@@ -39,6 +43,7 @@ FAutoConsoleVariableRef CVarRenderTraceEnable(
 	ECVF_Default);
 
 
+#if !UE_SERVER
 namespace
 {
 	/** Completion state for a physical material render task. */
@@ -545,7 +550,32 @@ namespace
 		}
 	}
 }
+#endif // !UE_SERVER
 
+
+#if UE_SERVER
+
+uint32 FRenderTraceQueue::AsyncRenderTraceComponents(TArrayView<const class UPrimitiveComponent*> /*PrimitiveComponents*/, FVector /*RayOrigin*/, FVector /*RayDirection*/, FRenderTraceDelegate /*OnComplete*/, int64 /*UserData*/)
+{
+	// No renderer on dedicated servers; render tracing is never active.
+	ensureAlwaysMsgf(false, TEXT("RenderTrace cannot work on a dedicated server in absence of rendering."));
+	return 0;
+}
+
+void FRenderTraceQueue::CancelAsyncSample(uint32 /*RequestID*/)
+{
+}
+
+void FRenderTraceQueue::Tick(float /*DeltaTime*/)
+{
+}
+
+bool FRenderTraceQueue::IsEnabled()
+{
+	return false;
+}
+
+#else // UE_SERVER
 
 uint32 FRenderTraceQueue::AsyncRenderTraceComponents(TArrayView<const class UPrimitiveComponent*> PrimitiveComponents, FVector RayOrigin, FVector RayDirection, FRenderTraceDelegate OnComplete, int64 UserData)
 {
@@ -686,4 +716,6 @@ bool FRenderTraceQueue::IsEnabled()
 {
 	return bEnableRenderTracing;
 }
+
+#endif // UE_SERVER
 

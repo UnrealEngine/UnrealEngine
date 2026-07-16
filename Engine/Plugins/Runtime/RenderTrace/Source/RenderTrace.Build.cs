@@ -22,9 +22,13 @@ public class RenderTrace : ModuleRules
 				"Projects",
 				"RHI",
 				"RenderCore", 
-				"Renderer",
 			}
 		);
+
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
 		SetupModulePhysicsSupport(Target);
 
 		if (Target.bBuildEditor == true)
