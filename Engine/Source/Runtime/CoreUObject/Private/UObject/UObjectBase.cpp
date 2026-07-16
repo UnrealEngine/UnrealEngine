@@ -181,7 +181,14 @@ UObjectBase::~UObjectBase()
 		check(IsValidLowLevelForDestruction());
 		constexpr EObjectFlags DestroyedFlags = RF_BeginDestroyed | RF_FinishDestroyed;
 		checkf((GetFlags() & DestroyedFlags) == DestroyedFlags, TEXT("Object %s was not properly destroyed"), *GetFName().ToString());
-		checkf(InternalIndex == INDEX_NONE, TEXT("Object %s destroyed outside of GC (InternalIndex=%d, expected %d)"), *GetFName().ToString(), InternalIndex, INDEX_NONE);
+
+#if UE_MERGED_MODULES
+		const bool bIsValidInternalIndex = InternalIndex == INDEX_NONE || InternalIndex == 0;
+#else
+		const bool bIsValidInternalIndex = InternalIndex == INDEX_NONE;
+#endif // UE_MERGED_MODULES
+
+		checkf(bIsValidInternalIndex, TEXT("Object %s destroyed outside of GC (InternalIndex=%d, expected %d)"), *GetFName().ToString(), InternalIndex, INDEX_NONE);
 	}
 
 #if CSV_PROFILER_STATS && CSV_TRACK_UOBJECT_COUNT
