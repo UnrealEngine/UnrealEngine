@@ -1588,7 +1588,7 @@ void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(
 		// If this is a compilation used for a preview of a node from am aterial graph, then we need ot use that node as the root of the Substrate tree.
 		// Then the resulting SubstrateData will be converted to a color using SubstrateCompilePreview translator function when compiling the emissive color channel the node has been short circuited into.
 		const uint32 ExpressionPreviewOutputIndex = 0;
-		if (ExpressionToPreview && ExpressionToPreview->IsResultSubstrateMaterial(ExpressionPreviewOutputIndex))
+		if (ExpressionToPreview && ExpressionToPreview->IsResultSubstrateMaterial(ExpressionPreviewOutputIndex, {}))
 		{
 			FrontMaterialExpr = ExpressionToPreview;
 			FrontMaterialOutputIndex = ExpressionPreviewOutputIndex;

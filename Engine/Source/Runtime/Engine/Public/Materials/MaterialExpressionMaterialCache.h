@@ -76,7 +76,7 @@ public:
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override;
-	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
+	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual int32 GetNumOutputs() const override;
 	virtual int32 GetMaxOutputs() const override;

@@ -54,10 +54,16 @@ void UMaterialExpressionLandscapeLayerWeight::PostLoad()
 }
 
 #if WITH_EDITOR
-bool UMaterialExpressionLandscapeLayerWeight::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionLandscapeLayerWeight::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
-	bool bLayerIsMaterialAttributes = Layer.Expression != nullptr && Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex);
-	bool bBaseIsMaterialAttributes = Base.Expression != nullptr && Base.Expression->IsResultMaterialAttributes(Base.OutputIndex);
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
+	bool bLayerIsMaterialAttributes = Layer.Expression != nullptr && Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex, RecursionGuard);
+	bool bBaseIsMaterialAttributes = Base.Expression != nullptr && Base.Expression->IsResultMaterialAttributes(Base.OutputIndex, RecursionGuard);
 	return bLayerIsMaterialAttributes || bBaseIsMaterialAttributes;
 }
 
@@ -82,7 +88,7 @@ int32 UMaterialExpressionLandscapeLayerWeight::Compile(class FMaterialCompiler* 
 
 	if (ReturnCode != INDEX_NONE && //If we've already failed for some other reason don't bother with this check. It could have been the reentrant check causing this to loop infinitely!
 		Layer.Expression != nullptr && Base.Expression != nullptr &&
-		Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex) != Base.Expression->IsResultMaterialAttributes(Base.OutputIndex))
+		Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex, {}) != Base.Expression->IsResultMaterialAttributes(Base.OutputIndex, {}))
 	{
 		Compiler->Error(TEXT("Cannot mix MaterialAttributes and non MaterialAttributes nodes"));
 	}
@@ -169,7 +175,7 @@ void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
 	// TODO [jonathan.bard] : that should be taken care of above already, remove : 
 	if (ReturnRef.IsValid() && // If we've already failed for some other reason don't bother with this check. It could have been the reentrant check causing this to loop infinitely!
 		Layer.Expression != nullptr && Base.Expression != nullptr &&
-		Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex) != Base.Expression->IsResultMaterialAttributes(Base.OutputIndex))
+		Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex, {}) != Base.Expression->IsResultMaterialAttributes(Base.OutputIndex, {}))
 	{
 		Em.Error(TEXT("Cannot mix MaterialAttributes and non MaterialAttributes nodes"));
 	}

@@ -68,7 +68,7 @@ public:
 	virtual FName 				GetInputName(int32 InputIndex) const override;
 	virtual EMaterialValueType 	GetInputValueType(int32 InputIndex) override;
 	virtual EMaterialValueType 	GetOutputValueType(int32 OutputIndex) override;
-	virtual bool				IsResultMaterialAttributes(int32 OutputIndex) override;
+	virtual bool				IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	virtual void 				PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void 				PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void 				Build(MIR::FEmitter& Emitter) override;

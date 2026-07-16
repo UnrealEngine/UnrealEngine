@@ -28,8 +28,8 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	ENGINE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
-	ENGINE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
-	ENGINE_API virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
+	ENGINE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	ENGINE_API virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	ENGINE_API void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	ENGINE_API FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
 #endif

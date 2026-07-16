@@ -868,7 +868,7 @@ int32 FMaterialAttributesInput::CompileWithDefault(class FMaterialCompiler* Comp
 		FScopedMaterialCompilerAttribute ScopedMaterialCompilerAttribute(Compiler, AttributeID);
 		Ret = FExpressionInput::Compile(Compiler);
 
-		if (Ret != INDEX_NONE && !Expression->IsResultMaterialAttributes(OutputIndex))
+		if (Ret != INDEX_NONE && !Expression->IsResultMaterialAttributes(OutputIndex, {}))
 		{
 			Compiler->Error(TEXT("Cannot connect a non MaterialAttributes node to a MaterialAttributes pin."));
 		}

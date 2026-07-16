@@ -977,12 +977,12 @@ void UMaterialExpression::CopyMaterialExpressions(const TArray<UMaterialExpressi
 EMaterialValueType UMaterialExpression::GetCompositeOutput(int32 OutputIndex)
 {
 	// Material attributes need to be tested first to work when plugged in main root node (to not return MCT_Substrate when Substrate mateiral is fed)
-	if (IsResultMaterialAttributes(OutputIndex))
+	if (IsResultMaterialAttributes(OutputIndex, {}))
 	{
 		return MCT_MaterialAttributes;
 	}
 
-	if (IsResultSubstrateMaterial(OutputIndex))
+	if (IsResultSubstrateMaterial(OutputIndex, {}))
 	{
 		return MCT_Substrate;
 	}
@@ -2206,7 +2206,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 	{
 		if (Substrate::IsSubstrateEnabled())
 		{
-			if (IsResultSubstrateMaterial(0))
+			if (IsResultSubstrateMaterial(0, {}))
 			{
 				if (IsPreviewUnlitMaterial(InMaterial))
 				{
@@ -2221,7 +2221,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 				check(MaterialInput);
 				ConnectExpression(MaterialInput, OutputIndex);
 			}
-			else if (IsResultMaterialAttributes(0))
+			else if (IsResultMaterialAttributes(0, {}))
 			{
 				// Propagate material attributes to MaterialAttributes input
 				if (!InMaterial->IsShadingModelFromMaterialExpression())
@@ -2268,7 +2268,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 				MaterialInput->Connect(0, UnlitBSDF);
 			}
 		}
-		else if(IsResultMaterialAttributes(0))
+		else if(IsResultMaterialAttributes(0, {}))
 		{
 			InMaterial->SetShadingModel(MSM_DefaultLit);
 			InMaterial->bUseMaterialAttributes = true;
@@ -3834,11 +3834,17 @@ int32 UMaterialExpressionRuntimeVirtualTextureReplace::Compile(class FMaterialCo
 
 	return Compiler->IsInRuntimeVirtualTextureOutput() ? VirtualTextureOutput.Compile(Compiler) : Default.Compile(Compiler);}
 
-bool UMaterialExpressionRuntimeVirtualTextureReplace::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionRuntimeVirtualTextureReplace::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
-		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -3884,11 +3890,17 @@ int32 UMaterialExpressionVirtualTextureFeatureSwitch::Compile(class FMaterialCom
 	return No.Compile(Compiler);
 }
 
-bool UMaterialExpressionVirtualTextureFeatureSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionVirtualTextureFeatureSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
-		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -6558,17 +6570,23 @@ EMaterialValueType UMaterialExpressionGetMaterialAttributes::GetOutputValueType(
 	return OutputType;
 }
 
-bool UMaterialExpressionGetMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionGetMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {	
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	if (MaterialAttributes.Expression)
 	{
-		EMaterialValueType OutputType = IsResultMaterialAttributes(OutputIndex) ? MCT_MaterialAttributes : FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
+		EMaterialValueType OutputType = IsResultMaterialAttributes(OutputIndex, RecursionGuard) ? MCT_MaterialAttributes : FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
 		switch (OutputType)
 		{
 			case MCT_Substrate: return true;
 			case MCT_MaterialAttributes:
 			{
-				return MaterialAttributes.Expression->IsResultSubstrateMaterial(MaterialAttributes.OutputIndex);
+				return MaterialAttributes.Expression->IsResultSubstrateMaterial(MaterialAttributes.OutputIndex, RecursionGuard);
 			}
 			default:break;
 		}
@@ -6578,7 +6596,7 @@ bool UMaterialExpressionGetMaterialAttributes::IsResultSubstrateMaterial(int32 O
 
 void UMaterialExpressionGetMaterialAttributes::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	if (IsResultSubstrateMaterial(OutputIndex))
+	if (IsResultSubstrateMaterial(OutputIndex, {}))
 	{
 		MaterialAttributes.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, MaterialAttributes.OutputIndex);
 	}
@@ -6586,7 +6604,7 @@ void UMaterialExpressionGetMaterialAttributes::GatherSubstrateMaterialInfo(FSubs
 
 FSubstrateOperator* UMaterialExpressionGetMaterialAttributes::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	if (IsResultSubstrateMaterial(OutputIndex))
+	if (IsResultSubstrateMaterial(OutputIndex, {}))
 	{
 		return MaterialAttributes.Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, MaterialAttributes.OutputIndex);
 	}
@@ -6922,7 +6940,7 @@ bool UMaterialExpressionSetMaterialAttributes::ConnectInputAttribute(EMaterialPr
 	return false;
 }
 
-bool UMaterialExpressionSetMaterialAttributes::GetSubstrateMaterialInputIndex(int32 OutputIndex, int32& InputIndex)
+bool UMaterialExpressionSetMaterialAttributes::GetSubstrateMaterialInputIndex(int32 OutputIndex, int32& InputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	for (InputIndex = Inputs.Num() - 1; InputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX; InputIndex--)
 	{
@@ -6936,16 +6954,22 @@ bool UMaterialExpressionSetMaterialAttributes::GetSubstrateMaterialInputIndex(in
 	InputIndex = GET_SET_MA_MATERIALATTRIBUTESINDEX;
 	if(GetInputValueType(InputIndex) == MCT_MaterialAttributes && Inputs[InputIndex].IsConnected())
 	{
-		return Inputs[InputIndex].Expression->IsResultSubstrateMaterial(Inputs[InputIndex].OutputIndex);
+		return Inputs[InputIndex].Expression->IsResultSubstrateMaterial(Inputs[InputIndex].OutputIndex, RecursionGuard);
 	}	
 
 	return false;
 }
 
-bool UMaterialExpressionSetMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSetMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	int32 InputIndex = INDEX_NONE;
-	return GetSubstrateMaterialInputIndex(OutputIndex, InputIndex);
+	return GetSubstrateMaterialInputIndex(OutputIndex, InputIndex, RecursionGuard);
 }
 
 void UMaterialExpressionSetMaterialAttributes::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
@@ -8708,12 +8732,18 @@ bool UMaterialExpressionScalarParameter::HasClassAndNameCollision(UMaterialExpre
 //	UMaterialExpressionStaticSwitchParameter
 //
 #if WITH_EDITOR
-bool UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	check(OutputIndex == 0);
 
-	const bool bAIsMaterialAttributes = (A.GetTracedInput().Expression && A.Expression->IsResultMaterialAttributes(A.OutputIndex));
-	const bool bBIsMaterialAttributes = (B.GetTracedInput().Expression && B.Expression->IsResultMaterialAttributes(B.OutputIndex));
+	const bool bAIsMaterialAttributes = (A.GetTracedInput().Expression && A.Expression->IsResultMaterialAttributes(A.OutputIndex, RecursionGuard));
+	const bool bBIsMaterialAttributes = (B.GetTracedInput().Expression && B.Expression->IsResultMaterialAttributes(B.OutputIndex, RecursionGuard));
 
 	return bAIsMaterialAttributes || bBIsMaterialAttributes;
 }
@@ -8723,11 +8753,11 @@ EMaterialValueType GetRealInputValueType(const FExpressionInput& InExpression)
 	const FExpressionInput& ExpressionInputRef = InExpression.GetTracedInput();
 	if (ExpressionInputRef.Expression)
 	{
-		if (ExpressionInputRef.Expression->IsResultMaterialAttributes(ExpressionInputRef.OutputIndex))
+		if (ExpressionInputRef.Expression->IsResultMaterialAttributes(ExpressionInputRef.OutputIndex, {}))
 		{
 			return MCT_MaterialAttributes;
 		}
-		if (ExpressionInputRef.Expression->IsResultSubstrateMaterial(ExpressionInputRef.OutputIndex))
+		if (ExpressionInputRef.Expression->IsResultSubstrateMaterial(ExpressionInputRef.OutputIndex, {}))
 		{
 			return MCT_Substrate;
 		}
@@ -8772,10 +8802,10 @@ EMaterialValueType UMaterialExpressionStaticSwitchParameter::GetOutputValueType(
 static int32 CompileStaticSwitchBranch(FExpressionInput& ActiveInput, UMaterialExpression* SwitchExpression, int32 OutputIndex, FMaterialCompiler* Compiler)
 {
 	const FExpressionInput TracedActive = ActiveInput.GetTracedInput();
-	const bool bIsResultMaterialAttributes = SwitchExpression->IsResultMaterialAttributes(OutputIndex);
+	const bool bIsResultMaterialAttributes = SwitchExpression->IsResultMaterialAttributes(OutputIndex, {});
 	if (bIsResultMaterialAttributes && TracedActive.IsConnected())
 	{
-		const bool bIsTracedNotMA = !TracedActive.Expression->IsResultMaterialAttributes(TracedActive.OutputIndex);
+		const bool bIsTracedNotMA = !TracedActive.Expression->IsResultMaterialAttributes(TracedActive.OutputIndex, {});
 		const FGuid MaterialAttribute = Compiler->GetMaterialAttribute();
 		const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
 
@@ -8860,11 +8890,17 @@ FName UMaterialExpressionStaticSwitchParameter::GetInputName(int32 InputIndex) c
 	}
 }
 
-bool UMaterialExpressionStaticSwitchParameter::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionStaticSwitchParameter::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	if (A.GetTracedInput().Expression && B.GetTracedInput().Expression)
 	{
-		return A.GetTracedInput().Expression->IsResultSubstrateMaterial(A.OutputIndex) && B.GetTracedInput().Expression->IsResultSubstrateMaterial(B.OutputIndex);
+		return A.GetTracedInput().Expression->IsResultSubstrateMaterial(A.OutputIndex, RecursionGuard) && B.GetTracedInput().Expression->IsResultSubstrateMaterial(B.OutputIndex, RecursionGuard);
 	}
 	return false;
 }
@@ -9001,15 +9037,22 @@ void UMaterialExpressionStaticBool::GetCaption(TArray<FString>& OutCaptions) con
 //	UMaterialExpressionStaticSwitch
 //
 #if WITH_EDITOR
-bool UMaterialExpressionStaticSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+
+bool UMaterialExpressionStaticSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	// If there is a loop anywhere in this expression's inputs then we can't risk checking them. 
 	// This one is a little tricky with respect to Reroute nodes. Since we are treating a dangling reroute as an empty expression, this
 	// should early out, whereas IsResultMaterialAttributes on a reroute node will return false as the 
 	// reroute node's input is dangling and therefore its type is unknown.
 	check(OutputIndex == 0);
-	if ((A.GetTracedInput().Expression && A.Expression->IsResultMaterialAttributes(A.OutputIndex)) ||
-		(B.GetTracedInput().Expression && B.Expression->IsResultMaterialAttributes(B.OutputIndex)))
+	if ((A.GetTracedInput().Expression && A.Expression->IsResultMaterialAttributes(A.OutputIndex, RecursionGuard)) ||
+		(B.GetTracedInput().Expression && B.Expression->IsResultMaterialAttributes(B.OutputIndex, RecursionGuard)))
 	{
 		return true;
 	}
@@ -9116,11 +9159,17 @@ EMaterialValueType UMaterialExpressionStaticSwitch::GetInputValueType(int32 Inpu
 	}
 }
 
-bool UMaterialExpressionStaticSwitch::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionStaticSwitch::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	if (A.GetTracedInput().Expression && B.GetTracedInput().Expression)
 	{
-		return A.GetTracedInput().Expression->IsResultSubstrateMaterial(A.OutputIndex) && B.GetTracedInput().Expression->IsResultSubstrateMaterial(B.OutputIndex);
+		return A.GetTracedInput().Expression->IsResultSubstrateMaterial(A.OutputIndex, RecursionGuard) && B.GetTracedInput().Expression->IsResultSubstrateMaterial(B.OutputIndex, RecursionGuard);
 	}
 	return false;
 }
@@ -9153,12 +9202,18 @@ FSubstrateOperator* UMaterialExpressionStaticSwitch::SubstrateGenerateMaterialTo
 //	UMaterialExpressionPreviousFrameSwitch
 //
 #if WITH_EDITOR
-bool UMaterialExpressionPreviousFrameSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionPreviousFrameSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	// If there is a loop anywhere in this expression's inputs then we can't risk checking them
 	check(OutputIndex == 0);
-	if ((CurrentFrame.Expression && CurrentFrame.Expression->IsResultMaterialAttributes(CurrentFrame.OutputIndex)) ||
-		(PreviousFrame.Expression && PreviousFrame.Expression->IsResultMaterialAttributes(PreviousFrame.OutputIndex)))
+	if ((CurrentFrame.Expression && CurrentFrame.Expression->IsResultMaterialAttributes(CurrentFrame.OutputIndex, RecursionGuard)) ||
+		(PreviousFrame.Expression && PreviousFrame.Expression->IsResultMaterialAttributes(PreviousFrame.OutputIndex, RecursionGuard)))
 	{
 		return true;
 	}
@@ -9272,13 +9327,19 @@ bool UMaterialExpressionQualitySwitch::IsInputConnectionRequired(int32 InputInde
 	return InputIndex == 0;
 }
 
-bool UMaterialExpressionQualitySwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionQualitySwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	check(OutputIndex == 0);
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
 		// If there is a loop anywhere in this expression's inputs then we can't risk checking them
-		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -9287,13 +9348,19 @@ bool UMaterialExpressionQualitySwitch::IsResultMaterialAttributes(int32 OutputIn
 	return false;
 }
 
-bool UMaterialExpressionQualitySwitch::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionQualitySwitch::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	// Return Substrate only if all inputs are Substrate
-	bool bResultSubstrateMaterial = Default.GetTracedInput().Expression && Default.GetTracedInput().Expression->IsResultSubstrateMaterial(Default.OutputIndex);
+	bool bResultSubstrateMaterial = Default.GetTracedInput().Expression && Default.GetTracedInput().Expression->IsResultSubstrateMaterial(Default.OutputIndex, RecursionGuard);
 	for (int i = 0; i < EMaterialQualityLevel::Num; ++i)
 	{
-		bResultSubstrateMaterial = bResultSubstrateMaterial && Inputs[i].GetTracedInput().Expression && Inputs[i].GetTracedInput().Expression->IsResultSubstrateMaterial(Inputs[i].OutputIndex);
+		bResultSubstrateMaterial = bResultSubstrateMaterial && Inputs[i].GetTracedInput().Expression && Inputs[i].GetTracedInput().Expression->IsResultSubstrateMaterial(Inputs[i].OutputIndex, RecursionGuard);
 	}
 	return bResultSubstrateMaterial;
 }
@@ -9386,13 +9453,19 @@ bool UMaterialExpressionFeatureLevelSwitch::IsInputConnectionRequired(int32 Inpu
 }
 
 
-bool UMaterialExpressionFeatureLevelSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionFeatureLevelSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	check(OutputIndex == 0);
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
 		// If there is a loop anywhere in this expression's inputs then we can't risk checking them
-		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -9585,14 +9658,20 @@ FName UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::GetInputName(int32 
 	return NAME_None;
 }
 
-bool UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	check(OutputIndex == 0);
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
 		// If there is a loop anywhere in this expression's inputs then we can't risk checking them
 		TObjectPtr<class UMaterialExpression> Expression = It->Expression;
-		if (Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -9665,13 +9744,19 @@ bool UMaterialExpressionBindlessSwitch::IsInputConnectionRequired(int32 InputInd
 	return true;
 }
 
-bool UMaterialExpressionBindlessSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionBindlessSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	check(OutputIndex == 0);
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
 		// If there is a loop anywhere in this expression's inputs then we can't risk checking them
-		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -9940,13 +10025,19 @@ FName UMaterialExpressionRequiredSamplersSwitch::GetInputName(int32 InputIndex) 
 	return NAME_None;
 }
 
-bool UMaterialExpressionRequiredSamplersSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionRequiredSamplersSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	check(OutputIndex == 0);
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
 		// If there is a loop anywhere in this expression's inputs then we can't risk checking them
-		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -10034,13 +10125,19 @@ bool UMaterialExpressionShadingPathSwitch::IsInputConnectionRequired(int32 Input
 	return InputIndex == 0;
 }
 
-bool UMaterialExpressionShadingPathSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionShadingPathSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	check(OutputIndex == 0);
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
 		// If there is a loop anywhere in this expression's inputs then we can't risk checking them
-		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -10049,13 +10146,19 @@ bool UMaterialExpressionShadingPathSwitch::IsResultMaterialAttributes(int32 Outp
 	return false;
 }
 
-bool UMaterialExpressionShadingPathSwitch::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionShadingPathSwitch::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	// Return Substrate only if all inputs are Substrate
-	bool bResultSubstrateMaterial = Default.GetTracedInput().Expression && Default.GetTracedInput().Expression->IsResultSubstrateMaterial(Default.OutputIndex);
+	bool bResultSubstrateMaterial = Default.GetTracedInput().Expression && Default.GetTracedInput().Expression->IsResultSubstrateMaterial(Default.OutputIndex, RecursionGuard);
 	for (int i = 0; i < ERHIShadingPath::Num; ++i)
 	{
-		bResultSubstrateMaterial = bResultSubstrateMaterial && Inputs[i].GetTracedInput().Expression && Inputs[i].GetTracedInput().Expression->IsResultSubstrateMaterial(Inputs[i].OutputIndex);
+		bResultSubstrateMaterial = bResultSubstrateMaterial && Inputs[i].GetTracedInput().Expression && Inputs[i].GetTracedInput().Expression->IsResultSubstrateMaterial(Inputs[i].OutputIndex, RecursionGuard);
 	}
 	return bResultSubstrateMaterial;
 }
@@ -11319,11 +11422,17 @@ EMaterialValueType UMaterialExpressionIf::GetInputValueType(int32 InputIndex)
 	return MCT_Unknown;
 }
 
-bool UMaterialExpressionIf::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionIf::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
-	if ((AGreaterThanB.GetTracedInput().Expression && AGreaterThanB.Expression->IsResultMaterialAttributes(AGreaterThanB.OutputIndex))
-		&& (!AEqualsB.GetTracedInput().Expression || AEqualsB.Expression->IsResultMaterialAttributes(AEqualsB.OutputIndex))
-		&& (ALessThanB.GetTracedInput().Expression && ALessThanB.Expression->IsResultMaterialAttributes(ALessThanB.OutputIndex))
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
+	if ((AGreaterThanB.GetTracedInput().Expression && AGreaterThanB.Expression->IsResultMaterialAttributes(AGreaterThanB.OutputIndex, RecursionGuard))
+		&& (!AEqualsB.GetTracedInput().Expression || AEqualsB.Expression->IsResultMaterialAttributes(AEqualsB.OutputIndex, RecursionGuard))
+		&& (ALessThanB.GetTracedInput().Expression && ALessThanB.Expression->IsResultMaterialAttributes(ALessThanB.OutputIndex, RecursionGuard))
 		)
 	{
 		return true;
@@ -12785,11 +12894,17 @@ int32 UMaterialExpressionDistanceFieldsRenderingSwitch::Compile(class FMaterialC
 	return No.Compile(Compiler);
 }
 
-bool UMaterialExpressionDistanceFieldsRenderingSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionDistanceFieldsRenderingSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
-		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -13126,7 +13241,7 @@ EMaterialValueType UMaterialExpressionCustom::GetOutputValueType(int32 OutputInd
 	}
 }
 
-bool UMaterialExpressionCustom::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionCustom::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return GetOutputValueType(OutputIndex) == MCT_MaterialAttributes;
 }
@@ -16536,11 +16651,17 @@ bool UMaterialExpressionMaterialFunctionCall::DeepSearchQuery(const TCHAR* Searc
 }
 
 
-bool UMaterialExpressionMaterialFunctionCall::IsResultMaterialAttributes(int32 OutputIndex) 
+bool UMaterialExpressionMaterialFunctionCall::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) 
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	if( OutputIndex >= 0 && OutputIndex < FunctionOutputs.Num() && FunctionOutputs[OutputIndex].ExpressionOutput)
 	{
-		return FunctionOutputs[OutputIndex].ExpressionOutput->IsResultMaterialAttributes(0);
+		return FunctionOutputs[OutputIndex].ExpressionOutput->IsResultMaterialAttributes(0, RecursionGuard);
 	}
 	else
 	{
@@ -16548,11 +16669,17 @@ bool UMaterialExpressionMaterialFunctionCall::IsResultMaterialAttributes(int32 O
 	}
 }
 
-bool UMaterialExpressionMaterialFunctionCall::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionMaterialFunctionCall::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	if( OutputIndex >= 0 && OutputIndex < FunctionOutputs.Num() && FunctionOutputs[OutputIndex].ExpressionOutput)
 	{
-		return FunctionOutputs[OutputIndex].ExpressionOutput->IsResultSubstrateMaterial(0);
+		return FunctionOutputs[OutputIndex].ExpressionOutput->IsResultSubstrateMaterial(0, RecursionGuard);
 	}
 	else
 	{
@@ -17015,7 +17142,7 @@ void UMaterialExpressionFunctionInput::ValidateName()
 	}
 }
 
-bool UMaterialExpressionFunctionInput::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionFunctionInput::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	if( FunctionInput_MaterialAttributes == InputType )
 	{
@@ -17027,25 +17154,31 @@ bool UMaterialExpressionFunctionInput::IsResultMaterialAttributes(int32 OutputIn
 	}
 }
 
-bool UMaterialExpressionFunctionInput::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionFunctionInput::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	bool bResult = false;
 	if (FunctionInput_Substrate == InputType)
 	{
 		bResult = true;
 	}
-	else if(IsResultMaterialAttributes(OutputIndex))
+	else if(IsResultMaterialAttributes(OutputIndex, RecursionGuard))
 	{
 		FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
 		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
 		{
-			bResult = LocalPreviewDuringCompile->GetTracedInput().Expression->IsResultSubstrateMaterial(LocalPreviewDuringCompile->OutputIndex);
+			bResult = LocalPreviewDuringCompile->GetTracedInput().Expression->IsResultSubstrateMaterial(LocalPreviewDuringCompile->OutputIndex, RecursionGuard);
 		}
 		else if(bUsePreviewValueAsDefault)
 		{
 			if (Preview.Expression)
 			{
-				bResult = Preview.Expression->IsResultSubstrateMaterial(Preview.OutputIndex);
+				bResult = Preview.Expression->IsResultSubstrateMaterial(Preview.OutputIndex, RecursionGuard);
 			}
 			else
 			{
@@ -17064,7 +17197,7 @@ bool UMaterialExpressionFunctionInput::IsResultSubstrateMaterial(int32 OutputInd
 
 void UMaterialExpressionFunctionInput::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	if (IsResultSubstrateMaterial(OutputIndex))
+	if (IsResultSubstrateMaterial(OutputIndex, {}))
 	{
 		FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
 		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
@@ -17093,7 +17226,7 @@ void UMaterialExpressionFunctionInput::GatherSubstrateMaterialInfo(FSubstrateMat
 FSubstrateOperator* UMaterialExpressionFunctionInput::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	FSubstrateOperator* SlabOperator = nullptr;
-	if (IsResultSubstrateMaterial(OutputIndex))
+	if (IsResultSubstrateMaterial(OutputIndex, {}))
 	{
 		FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
 		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
@@ -17257,7 +17390,7 @@ int32 UMaterialExpressionFunctionOutput::CompilePreview(class FMaterialCompiler*
 	//  - and in material functions with output node being SubstrateData (a slab) or a color,
 	//  - and for material with Surface or UI domain preview.
 	//  - This for r.substrate 1 and r.Substrate.ProjectGBufferFormat 0/1.
-	if (Substrate::IsSubstrateEnabled() && AExpression && AExpression->IsResultSubstrateMaterial(ATraced.OutputIndex))
+	if (Substrate::IsSubstrateEnabled() && AExpression && AExpression->IsResultSubstrateMaterial(ATraced.OutputIndex, {}))
 	{
 		// Compile the SubstrateData output.
 		int32 SubstrateDataCodeChunk = Compile(Compiler, ATraced.OutputIndex);
@@ -17267,7 +17400,7 @@ int32 UMaterialExpressionFunctionOutput::CompilePreview(class FMaterialCompiler*
 
 	// If this is a material attribute node, let's have it decide of the preview 
 	// (instead of using current attribute on the compiler stack which is not a good representative, default to EmissiveColor).
-	if (AExpression && AExpression->IsResultMaterialAttributes(ATraced.OutputIndex))
+	if (AExpression && AExpression->IsResultMaterialAttributes(ATraced.OutputIndex, {}))
 	{
 		return AExpression->CompilePreview(Compiler, ATraced.OutputIndex);
 	}
@@ -17322,12 +17455,18 @@ void UMaterialExpressionFunctionOutput::ValidateName()
 	}
 }
 
-bool UMaterialExpressionFunctionOutput::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionFunctionOutput::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	// If there is a loop anywhere in this expression's inputs then we can't risk checking them
 	if( A.GetTracedInput().Expression )
 	{
-		return A.Expression->IsResultMaterialAttributes(A.OutputIndex);
+		return A.Expression->IsResultMaterialAttributes(A.OutputIndex, RecursionGuard);
 	}
 	else
 	{
@@ -17335,12 +17474,18 @@ bool UMaterialExpressionFunctionOutput::IsResultMaterialAttributes(int32 OutputI
 	}
 }
 
-bool UMaterialExpressionFunctionOutput::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionFunctionOutput::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	// If there is a loop anywhere in this expression's inputs then we can't risk checking them
 	if( A.GetTracedInput().Expression )
 	{
-		return A.Expression->IsResultSubstrateMaterial(A.OutputIndex);
+		return A.Expression->IsResultSubstrateMaterial(A.OutputIndex, RecursionGuard);
 	}
 	else
 	{
@@ -17939,11 +18084,17 @@ int32 UMaterialExpressionMaterialProxyReplace::Compile(class FMaterialCompiler* 
 	}
 }
 
-bool UMaterialExpressionMaterialProxyReplace::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionMaterialProxyReplace::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
-		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex))
+		if (It->GetTracedInput().Expression && It->Expression->IsResultMaterialAttributes(It->OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -18021,11 +18172,17 @@ int32 UMaterialExpressionRayTracingQualitySwitch::Compile(class FMaterialCompile
 	}
 }
 
-bool UMaterialExpressionRayTracingQualitySwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionRayTracingQualitySwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	if (Normal.Expression)
 	{
-		return Normal.Expression->IsResultMaterialAttributes(OutputIndex);
+		return Normal.Expression->IsResultMaterialAttributes(OutputIndex, RecursionGuard);
 	}
 	return false;
 }
@@ -18084,11 +18241,17 @@ int32 UMaterialExpressionPathTracingQualitySwitch::Compile(class FMaterialCompil
 	}
 }
 
-bool UMaterialExpressionPathTracingQualitySwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionPathTracingQualitySwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	if (Normal.Expression)
 	{
-		return Normal.Expression->IsResultMaterialAttributes(OutputIndex);
+		return Normal.Expression->IsResultMaterialAttributes(OutputIndex, RecursionGuard);
 	}
 	return false;
 }
@@ -18134,13 +18297,19 @@ int32 UMaterialExpressionPathTracingRayTypeSwitch::Compile(class FMaterialCompil
 	}
 }
 
-bool UMaterialExpressionPathTracingRayTypeSwitch::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionPathTracingRayTypeSwitch::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	// Only check the Main expression since it must be connected. If the other plugs have something else connected that is not compatible,
 	// we would get an error during translation therefore it is sufficient to check the main plug only.
 	if (Main.Expression)
 	{
-		return Main.Expression->IsResultMaterialAttributes(OutputIndex);
+		return Main.Expression->IsResultMaterialAttributes(OutputIndex, RecursionGuard);
 	}
 	return false;
 }
@@ -18317,22 +18486,34 @@ UMaterialExpression* UMaterialExpressionRerouteBase::ResolveRerouteTarget(int32 
 	return nullptr;
 }
 
-bool UMaterialExpressionRerouteBase::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionRerouteBase::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	int32 RealOutputIndex = -1;
 	if (UMaterialExpression* RealExpression = ResolveRerouteTarget(OutputIndex, RealOutputIndex))
 	{
-		return RealExpression->IsResultMaterialAttributes(RealOutputIndex);
+		return RealExpression->IsResultMaterialAttributes(RealOutputIndex, RecursionGuard);
 	}
 	return false;
 }
 
-bool UMaterialExpressionRerouteBase::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionRerouteBase::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	int32 RealOutputIndex = -1;
 	if (UMaterialExpression* RealExpression = ResolveRerouteTarget(OutputIndex, RealOutputIndex))
 	{
-		return RealExpression->IsResultSubstrateMaterial(RealOutputIndex);
+		return RealExpression->IsResultSubstrateMaterial(RealOutputIndex, RecursionGuard);
 	}
 	return false;
 }
@@ -18371,7 +18552,7 @@ int32 UMaterialExpressionReroute::CompilePreview(FMaterialCompiler* Compiler, in
 {
 	int32 ResultCodeChunk = Compile(Compiler, OutputIndex);
 
-	if (Input.Expression && Input.Expression->IsResultSubstrateMaterial(Input.OutputIndex))
+	if (Input.Expression && Input.Expression->IsResultSubstrateMaterial(Input.OutputIndex, {}))
 	{
 		ResultCodeChunk = Compiler->SubstrateCompilePreview(ResultCodeChunk);
 	}
@@ -18470,7 +18651,7 @@ int32 UMaterialExpressionNamedRerouteDeclaration::CompilePreview(FMaterialCompil
 {
 	int32 ResultCodeChunk = Compile(Compiler, OutputIndex);
 
-	if (Input.Expression && Input.Expression->IsResultSubstrateMaterial(Input.OutputIndex))
+	if (Input.Expression && Input.Expression->IsResultSubstrateMaterial(Input.OutputIndex, {}))
 	{
 		ResultCodeChunk = Compiler->SubstrateCompilePreview(ResultCodeChunk);
 	}
@@ -18649,7 +18830,7 @@ int32 UMaterialExpressionNamedRerouteUsage::CompilePreview(FMaterialCompiler* Co
 	if (IsDeclarationValid())
 	{
 		FExpressionInput Input = Declaration->TraceInputsToRealInput();
-		if (Input.Expression && Input.Expression->IsResultSubstrateMaterial(Input.OutputIndex))
+		if (Input.Expression && Input.Expression->IsResultSubstrateMaterial(Input.OutputIndex, {}))
 		{
 			ResultCodeChunk = Compiler->SubstrateCompilePreview(ResultCodeChunk);
 		}
@@ -19191,7 +19372,7 @@ bool UMaterialExpressionMaterialCache::IsInputConnectionRequired(int32 InputInde
 	return false;
 }
 
-bool UMaterialExpressionMaterialCache::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionMaterialCache::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return false;
 }
@@ -23617,7 +23798,7 @@ EMaterialValueType UMaterialExpressionAggregate::GetOutputValueType(int32 Output
 	return GetPinValueType(this, OutputIndex);
 }
 
-bool UMaterialExpressionAggregate::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionAggregate::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return GetOutputValueType(OutputIndex) == MCT_MaterialAttributes;
 }

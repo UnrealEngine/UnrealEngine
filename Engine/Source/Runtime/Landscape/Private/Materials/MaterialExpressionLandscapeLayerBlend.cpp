@@ -155,11 +155,17 @@ EMaterialValueType UMaterialExpressionLandscapeLayerBlend::GetInputValueType(int
 	return MCT_Unknown;
 }
 
-bool UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
 	for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
 	{
-		if (Layers[LayerIdx].LayerInput.Expression && Layers[LayerIdx].LayerInput.Expression->IsResultMaterialAttributes(Layers[LayerIdx].LayerInput.OutputIndex))
+		if (Layers[LayerIdx].LayerInput.Expression && Layers[LayerIdx].LayerInput.Expression->IsResultMaterialAttributes(Layers[LayerIdx].LayerInput.OutputIndex, RecursionGuard))
 		{
 			return true;
 		}
@@ -258,7 +264,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	else
 	{
 		// Ensure all MA properties have proper default values compiled
-		if (IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX)
+		if (IsResultMaterialAttributes(OutputIndex, {}) && Property != MP_MAX)
 		{
 			OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
 			// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
@@ -365,7 +371,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 		{
 			if (Layers[LayerIdx].HeightInput.Expression)
 			{
-				bool bHeightIsMaterialAttributes = Layers[LayerIdx].HeightInput.Expression->IsResultMaterialAttributes(Layers[LayerIdx].HeightInput.OutputIndex);
+				bool bHeightIsMaterialAttributes = Layers[LayerIdx].HeightInput.Expression->IsResultMaterialAttributes(Layers[LayerIdx].HeightInput.OutputIndex, {});
 				if (bHeightIsMaterialAttributes)
 				{
 					Compiler->Errorf(TEXT("Height input (%s) does not accept MaterialAttributes"), *(Layers[LayerIdx].LayerName.ToString()));
@@ -373,7 +379,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			}
 			if (Layers[LayerIdx].LayerInput.Expression)
 			{
-				bool bLayerIsMaterialAttributes = Layers[LayerIdx].LayerInput.Expression->IsResultMaterialAttributes(Layers[LayerIdx].LayerInput.OutputIndex);
+				bool bLayerIsMaterialAttributes = Layers[LayerIdx].LayerInput.Expression->IsResultMaterialAttributes(Layers[LayerIdx].LayerInput.OutputIndex, {});
 				if (!bFoundExpression)
 				{
 					bFoundExpression = true;

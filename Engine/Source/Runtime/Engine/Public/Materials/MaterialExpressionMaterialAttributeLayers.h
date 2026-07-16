@@ -135,8 +135,8 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override {return false;}
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
-	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override {return true;}
-	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override {return false;}
+	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override {return true;}
+	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override {return false;}
 #endif
 	//~ End UMaterialExpression Interface
 

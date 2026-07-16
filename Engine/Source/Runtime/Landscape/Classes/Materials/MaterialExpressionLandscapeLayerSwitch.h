@@ -39,7 +39,7 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	LANDSCAPE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
+	LANDSCAPE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	LANDSCAPE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual bool CanRenameNode() const override { return true; }

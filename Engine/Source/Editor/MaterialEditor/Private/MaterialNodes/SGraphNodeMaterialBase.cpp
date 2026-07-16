@@ -683,7 +683,7 @@ void SGraphNodeMaterialBase::CreateBelowPinControls(TSharedPtr<SVerticalBox> Mai
 			const uint32 OutputCount = FunctionCall->FunctionOutputs.Num();
 			for (uint32 OutputIndex = 0; OutputIndex < OutputCount; ++OutputIndex)
 			{
-				if (FunctionCall->IsResultSubstrateMaterial(OutputIndex))
+				if (FunctionCall->IsResultSubstrateMaterial(OutputIndex, {}))
 				{
 					FSubstrateMaterialInfo SubstrateMaterialInfo(true/*bGatherGuids*/);
 					FunctionCall->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, OutputIndex);

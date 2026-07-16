@@ -9,6 +9,7 @@
 #include "Misc/Guid.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
+#include "MaterialRecursionGuard.h"
 //#include "MaterialCompiler.h"
 
 #include "MaterialExpression.generated.h"
@@ -487,12 +488,18 @@ class UMaterialExpression : public UObject
 	/**
 	 * Marks certain expression types as outputting material attributes. Allows the material editor preview material to know if it should use its material attributes pin.
 	 */
-	virtual bool IsResultMaterialAttributes(int32 OutputIndex) { return false; }
+	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) { return false; }
+
+	UE_DEPRECATED(6.0, "Use IsResultMaterialAttributes(OutputIndex, RecursionGuard); the guarded overload detects input cycles.")
+	bool IsResultMaterialAttributes(int32 OutputIndex) { return IsResultMaterialAttributes(OutputIndex, {}); }
 
 	/**
 	 * Marks certain expression types as outputting Substrate material. Allows the material functions to directly return a Substrate material as output pin.
 	 */
-	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) { return false; }
+	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) { return false; }
+
+	UE_DEPRECATED(6.0, "Use IsResultSubstrateMaterial(OutputIndex, RecursionGuard); the guarded overload detects input cycles.")
+	bool IsResultSubstrateMaterial(int32 OutputIndex) { return IsResultSubstrateMaterial(OutputIndex, {}); }
 
 	/**
 	 * Returns specific EMaterialValueType when the result is MaterialAttributes or Substrate Material, MCT_Unknown otherwise

@@ -81,7 +81,7 @@ EMaterialValueType UMaterialExpressionMaterialSample::GetOutputValueType(int32 O
 	}
 }
 
-bool UMaterialExpressionMaterialSample::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionMaterialSample::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return Substrate::IsSubstrateEnabled() && MaterialReference != nullptr;
 }

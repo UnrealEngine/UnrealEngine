@@ -541,7 +541,7 @@ void UMaterialExpressionSubstrateShadingModels::GetConnectorToolTip(int32 InputI
 	Super::GetConnectorToolTip(InputIndex, INDEX_NONE, OutToolTip);
 }
 
-bool UMaterialExpressionSubstrateShadingModels::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateShadingModels::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -1184,7 +1184,7 @@ void UMaterialExpressionSubstrateSlabBSDF::GetConnectorToolTip(int32 InputIndex,
 	Super::GetConnectorToolTip(InputIndex, INDEX_NONE, OutToolTip);
 }
 
-bool UMaterialExpressionSubstrateSlabBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateSlabBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -1481,7 +1481,7 @@ FName UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetInputName(int32 InputI
 	return TEXT("Unknown");
 }
 
-bool UMaterialExpressionSubstrateSimpleClearCoatBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateSimpleClearCoatBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -1585,7 +1585,7 @@ EMaterialValueType UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetInputV
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateVolumetricFogCloudBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateVolumetricFogCloudBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -1687,7 +1687,7 @@ EMaterialValueType UMaterialExpressionSubstrateLightFunction::GetInputValueType(
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateLightFunction::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateLightFunction::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -1783,7 +1783,7 @@ EMaterialValueType UMaterialExpressionSubstratePostProcess::GetInputValueType(in
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstratePostProcess::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstratePostProcess::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -1876,7 +1876,7 @@ EMaterialValueType UMaterialExpressionSubstrateUI::GetInputValueType(int32 Input
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateUI::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateUI::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -1984,7 +1984,7 @@ EMaterialValueType UMaterialExpressionSubstrateConvertToDecal::GetInputValueType
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateConvertToDecal::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateConvertToDecal::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -2092,7 +2092,7 @@ EMaterialValueType UMaterialExpressionSubstrateUnlitBSDF::GetInputValueType(int3
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateUnlitBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateUnlitBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -2189,7 +2189,7 @@ EMaterialValueType UMaterialExpressionSubstrateHairBSDF::GetInputValueType(int32
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateHairBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateHairBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -2296,7 +2296,7 @@ EMaterialValueType UMaterialExpressionSubstrateEyeBSDF::GetInputValueType(int32 
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateEyeBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateEyeBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -2434,7 +2434,7 @@ EMaterialValueType UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetInputVal
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateSingleLayerWaterBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateSingleLayerWaterBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -2570,7 +2570,7 @@ EMaterialValueType UMaterialExpressionSubstrateToonBSDF::GetInputValueType(int32
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateToonBSDF::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateToonBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -2750,7 +2750,7 @@ EMaterialValueType UMaterialExpressionSubstrateSelectToonProfile::GetInputValueT
 	return MCT_ToonProfileId;
 }
 
-bool UMaterialExpressionSubstrateSelectToonProfile::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateSelectToonProfile::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return false;
 }
@@ -2900,7 +2900,7 @@ EMaterialValueType UMaterialExpressionSubstrateHorizontalMixing::GetInputValueTy
 	return InputIndex == 2 ? MCT_Float1 : MCT_Substrate;
 }
 
-bool UMaterialExpressionSubstrateHorizontalMixing::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateHorizontalMixing::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -3101,7 +3101,7 @@ EMaterialValueType UMaterialExpressionSubstrateVerticalLayering::GetInputValueTy
 	return MCT_Substrate;
 }
 
-bool UMaterialExpressionSubstrateVerticalLayering::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateVerticalLayering::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -3281,7 +3281,7 @@ EMaterialValueType UMaterialExpressionSubstrateAdd::GetInputValueType(int32 Inpu
 	return MCT_Substrate;
 }
 
-bool UMaterialExpressionSubstrateAdd::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateAdd::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -3425,7 +3425,7 @@ EMaterialValueType UMaterialExpressionSubstrateWeight::GetInputValueType(int32 I
 	return MCT_Float1;
 }
 
-bool UMaterialExpressionSubstrateWeight::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateWeight::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -3599,7 +3599,7 @@ EMaterialValueType UMaterialExpressionSubstrateSelect::GetInputValueType(int32 I
 	return MCT_Substrate;
 }
 
-bool UMaterialExpressionSubstrateSelect::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateSelect::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return true;
 }
@@ -4454,12 +4454,12 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::GetConnectorToolTip(
 	Super::GetConnectorToolTip(InputIndex, INDEX_NONE, OutToolTip);
 }
 
-bool UMaterialExpressionSubstrateConvertMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex)
+bool UMaterialExpressionSubstrateConvertMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return OutputIndex == 0;
 }
 
-bool UMaterialExpressionSubstrateConvertMaterialAttributes::IsResultMaterialAttributes(int32 OutputIndex)
+bool UMaterialExpressionSubstrateConvertMaterialAttributes::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
 {
 	return false;
 }

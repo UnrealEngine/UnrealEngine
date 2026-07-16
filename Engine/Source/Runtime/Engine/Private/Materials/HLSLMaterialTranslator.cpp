@@ -4487,7 +4487,7 @@ int32 FHLSLMaterialTranslator::CallExpression(FMaterialExpressionKey ExpressionK
 {
 	// For any translated result not relying on material attributes, we can discard the attribute ID from the key
 	// to allow result sharing. In cases where we detect an expression loop we must err on the side of caution
-	if (ExpressionKey.Expression && !ExpressionKey.Expression->IsResultMaterialAttributes(ExpressionKey.OutputIndex))
+	if (ExpressionKey.Expression && !ExpressionKey.Expression->IsResultMaterialAttributes(ExpressionKey.OutputIndex, {}))
 	{
 		ExpressionKey.MaterialAttributeID = FGuid(0, 0, 0, 0);
 	}
@@ -4502,7 +4502,7 @@ int32 FHLSLMaterialTranslator::CallExpression(FMaterialExpressionKey ExpressionK
 	// This is automatically handled via the compiler SubstrateTreeStack.
 	// It means that a node can be blended at multiple point of the graph (allowing acyclic graph instead of tree, e.g. a Slab can be used into multiple input).
 	// We do this for all SubstrateData which can be output from BSDF nodes (slabs) or other nodes such as material functions.
-	const bool bExpressionIsSubstrate = ExpressionKey.Expression && ExpressionKey.Expression->IsResultSubstrateMaterial(ExpressionKey.OutputIndex);
+	const bool bExpressionIsSubstrate = ExpressionKey.Expression && ExpressionKey.Expression->IsResultSubstrateMaterial(ExpressionKey.OutputIndex, {});
 
 	// Check if this expression has already been translated.
 	check(ShaderFrequency < SF_NumFrequencies);
@@ -14513,7 +14513,7 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 	}
 
 	int32 Result = CustomEntry->OutputCodeIndex[OutputIndex];
-	if (Custom->IsResultMaterialAttributes(OutputIndex))
+	if (Custom->IsResultMaterialAttributes(OutputIndex, {}))
 	{
 		Result = AccessMaterialAttribute(Result, GetMaterialAttribute());
 	}
