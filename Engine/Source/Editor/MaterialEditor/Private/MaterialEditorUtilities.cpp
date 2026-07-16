@@ -38,6 +38,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionRerouteBase.h"
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -411,6 +412,12 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 	Material->GetAllCustomOutputExpressions(CustomOutputExpressions);
 	for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
 	{
+		// A vertex interpolator only contributes if its output is consumed by the pixel graph
+		// Therefore don't root the parameters here to avoid showing disconnected parameters
+		if (Cast<UMaterialExpressionVertexInterpolator>(Expression))
+		{
+			continue;
+		}
 		GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(Expression, 0), MaterialInstance, VisibleExpressions, FunctionStack);
 	}
 
