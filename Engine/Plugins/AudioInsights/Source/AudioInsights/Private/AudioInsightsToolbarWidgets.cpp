@@ -376,6 +376,16 @@ namespace UE::Audio::Insights
 			})
 			.OnClicked_Lambda([this]()
 			{
+				if (bTimelineAutoScroll && !bIsPaused)
+				{
+					constexpr double DefaultViewWindow = 50.0;
+					const double ViewWindow = bTimelineViewRangeSetByUser
+						? TimelineViewRange.Size<double>()
+						: DefaultViewWindow;
+					const double CurrentTime = GetCurrentRelativeTime();
+					TimelineViewRange = TRange<double>(CurrentTime - ViewWindow, CurrentTime);
+				}
+
 				bTimelineAutoScroll = !bTimelineAutoScroll;
 
 				return FReply::Handled();
