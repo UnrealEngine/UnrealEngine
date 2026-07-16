@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if 0 // Seems like most tests are no-ops and also can't find anything using these and they contribute a lot to link times. Please bring back and refactor to reduce nested lambdas if they are being used
+
 
 #include "Online.h"
 #include "Utils/OnlineErrors.data.h"
@@ -1982,3 +1984,5 @@ void FOnlineFriendsSpec::Define()
 	});
 
 }
+
+#endif
