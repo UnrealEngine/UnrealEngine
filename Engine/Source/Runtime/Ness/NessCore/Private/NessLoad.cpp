@@ -1473,7 +1473,8 @@ static FStructView ToReadView(FStructLoadView In)
 FMemberLoader::FMemberLoader(FStructLoadView In)
 : Reader(ToReadView(In))
 , LoadIdIt(In.Schema.Batch[In.Schema.LoadId].GetInnerLoadIds())
-, Batch(In.Schema.Batch)
+, Batch(In.Schema.Batch) //-V1041 In.Schema.Batch is itself a reference; binds to the external FLoadBatch, not to In
+
 {}
 
 FRangeLoadView FMemberLoader::GrabRange()

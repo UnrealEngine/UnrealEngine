@@ -424,10 +424,10 @@ FBuiltEnumSchema FEnumSchemaBuilder::Build() const
 		}
 	}
 	
-	checkf(	NotedConstants.Num() == Out.Constants.Num() || 
+	checkf(	NotedConstants.Num() == Out.Constants.Num() ||
 			NotedConstants.Num() == Out.Constants.Num() + (Out.Mode == EEnumMode::Flag),
-			TEXT("Noted %d constants but included %d in fla%c enum %s"), 
-			NotedConstants.Num(), Out.Constants.Num(), "tg"[Out.Mode == EEnumMode::Flag], *Debug.Print(Id));
+			TEXT("Noted %d constants but included %d in %s enum %s"),
+			NotedConstants.Num(), Out.Constants.Num(), Out.Mode == EEnumMode::Flag ? TEXT("flag") : TEXT("flat"), *Debug.Print(Id));
 	return Out;
 }
 

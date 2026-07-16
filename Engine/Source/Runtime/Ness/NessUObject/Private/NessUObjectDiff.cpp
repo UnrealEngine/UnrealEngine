@@ -194,13 +194,15 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 		return false;
 	}
 
-	const UClass* Class = A ? A->GetClass() : B->GetClass();
 	if (!A || !B)
 	{
 		// place breakpoint here
+		const UClass* Class = A ? A->GetClass() : B->GetClass();
 		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
 		return true;
 	}
+
+	const UClass* Class = A->GetClass();
 
 	bool bAlreadyInSet;
 	Ctx.Visited.Add({A, B}, &bAlreadyInSet);
@@ -360,12 +362,14 @@ bool DiffObjects(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
 		return false;
 	}
 
-	const UClass* Class = A ? A->GetClass() : B->GetClass();
 	if (!A || !B)
 	{
+		const UClass* Class = A ? A->GetClass() : B->GetClass();
 		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
 		return true;
 	}
+
+	const UClass* Class = A->GetClass();
 
 	if (Class != B->GetClass())
 	{

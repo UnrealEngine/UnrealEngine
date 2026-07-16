@@ -1135,7 +1135,7 @@ void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
 		{
 			for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
 			{
-				ScratchItems[ItemIndex].~FInstancedStruct();
+				ScratchItems[ItemIndex].~FInstancedStruct(); //-V530 explicit destructor call, not a discarded temporary
 			}
 		}
 		else
