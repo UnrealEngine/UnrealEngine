@@ -1378,6 +1378,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public int FileVersion { get; set; }
 		public string? ExtensionType { get; set; }
 		public string? Description { get; set; }
+		public string? LocalizationsPath { get; set; }
 		public string[] Products { get; set; } = Array.Empty<string>();
 		public string[] Frameworks { get; set; } = Array.Empty<string>();
 	}
@@ -2426,8 +2427,6 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (Project.UnrealData.IsAppBundle(Platform))
 			{
-				XcodeFileCollection AppExtFileList = new XcodeFileCollection(ProjectFile);	
-
 				// add all the files to be natively compiled by this target
 				XcodeSourcesBuildPhase SourcesBuildPhase = new XcodeSourcesBuildPhase();
 				BuildPhases.Add(SourcesBuildPhase);
@@ -2454,11 +2453,33 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					}
 				}
 				
-				XcodeResourcesBuildPhase ResourcesBuildPhase = new XcodeResourcesBuildPhase(AppExtFileList);
+				// Use Project.FileCollection rather than AppExtFileList since it's being discarded without being written to the project file collection.
+				XcodeResourcesBuildPhase ResourcesBuildPhase = new XcodeResourcesBuildPhase(Project.FileCollection);
 				BuildPhases.Add(ResourcesBuildPhase);
 				References.Add(ResourcesBuildPhase);
 
 				ProcessFrameworks(ResourcesBuildPhase, Project, ProjectFile, Logger);
+				
+				if (!string.IsNullOrEmpty(this.ExtConfig.LocalizationsPath))
+				{
+					DirectoryReference ExtLocalizationsDir = DirectoryReference.Combine(UnrealData.ProductDirectory, this.ExtConfig.LocalizationsPath);
+					if (DirectoryReference.Exists(ExtLocalizationsDir))
+					{
+						foreach (DirectoryReference LprojDir in DirectoryReference.EnumerateDirectories(ExtLocalizationsDir, "*.lproj"))
+						{
+							ResourcesBuildPhase.AddFolderResource(LprojDir, "Resources");
+							Logger.LogInformation("Adding Folder Resource '{Path}' for Extension '{Name}'", LprojDir, TargetName);
+						}
+					}
+					else
+					{
+						Logger.LogWarning("Extension '{Name}': LocalizationsPath '{Path}' does not exist.", TargetName, ExtLocalizationsDir.FullName);
+					}
+				}
+				else
+				{
+					Logger.LogInformation("Extension '{Name}' has Null or Empty LocalizationsPath.", TargetName);
+				}
 			}
 
 			if (BuildTarget != null)
