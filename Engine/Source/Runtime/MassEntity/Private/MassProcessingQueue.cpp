@@ -196,9 +196,14 @@ namespace UE::Mass
 			}
 
 			FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
+			FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
+				[]()
+				{
+					// Return a dummy event that is valid so the phase manager
+					// doesn't take the bWorkRequested=false path.
+				});
 
-			// Blocking path completes synchronously - nothing for the caller to chain on.
-			return FGraphEventRef();
+			return DummyEvent;
 		}
 		else
 		{
@@ -264,7 +269,14 @@ namespace UE::Mass
 		}
 
 		FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
-		return FGraphEventRef();
+		FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
+			[]()
+			{
+				// Return a dummy event that is valid so the phase manager
+				// doesn't take the bWorkRequested=false path.
+			});
+
+		return DummyEvent;
 #endif
 	}
 
