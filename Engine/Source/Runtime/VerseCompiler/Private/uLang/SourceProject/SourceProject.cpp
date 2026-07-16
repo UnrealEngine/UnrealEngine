@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/SourceProject/SourceProject.h"
+#include "uLang/Common/Common.h"
 #include "uLang/SourceProject/SourceDataProject.h"
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
@@ -237,12 +238,12 @@ void CSourceProject::PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePa
             for (const CUTF8String& DependencyName : Package->GetSettings()._DependencyPackages)
             {
                 const CSourcePackage** DependentPackage = PackageNameMap.Find(DependencyName);
-                ULANG_ASSERTF(DependentPackage, "Cannot find Package for Dependency %s", DependencyName.AsCString());
-                TransitiveDependencies.Insert(*DependentPackage);
-                PopulateDependencyMapRecursiveFn(
-                    *DependentPackage, TransitiveDependencies, PopulateDependencyMapRecursiveFn);
+                if (ULANG_ENSUREF(DependentPackage, "Cannot find package for: dependency %s", DependencyName.AsCString()))
+                {
+                    TransitiveDependencies.Insert(*DependentPackage);
+                    PopulateDependencyMapRecursiveFn(*DependentPackage, TransitiveDependencies, PopulateDependencyMapRecursiveFn);
+                }
             }
-
             // Now that recursive calls are complete, remove ourselves from visited in 
             // case the same dependency is shared by multiple parts of the graph.
             Visited.Remove(Package);

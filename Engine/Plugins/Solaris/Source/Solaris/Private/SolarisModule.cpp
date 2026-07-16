@@ -2732,59 +2732,56 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		// Construct in-memory Verse packages from additional package descs.
 		for (const FVersePackageContainer& AdditionalPackageDesc : AdditionalPackages->Packages)
 		{
-			if (AdditionalPackageDesc.SourceFiles.Num())
+			uLang::SPackageDesc ConvertedPackageDesc;
+			SetPackageDescFromSourcePackageDescForUpload(&ConvertedPackageDesc, &AdditionalPackageDesc);
+
+			uLang::CSourceProject::SPackage& AdditionalPackage = SourceProject->_Packages.AddDefaulted_GetRef();
+			AdditionalPackage._Package = uLang::TSRef<uLang::CSourceDataPackage>::New(ConvertedPackageDesc._Name, ConvertedPackageDesc._DirPath, ConvertedPackageDesc._Settings);
+			AdditionalPackage._bValkyrieSource = HasValkyrieSourceCommandLineSwitch();
+
+			// We first build up the map for any `.vmodule` files that are within this package so that we can look it up later for source files.
+			uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> ModuleMap;
+			TArray<FVerseSourceFile> SourceFilesOnly;
+			SourceFilesOnly.Reserve(AdditionalPackageDesc.SourceFiles.Num());
+			for (const FVerseSourceFile& SourceFile : AdditionalPackageDesc.SourceFiles)
 			{
-				uLang::SPackageDesc ConvertedPackageDesc;
-				SetPackageDescFromSourcePackageDescForUpload(&ConvertedPackageDesc, &AdditionalPackageDesc);
-
-				uLang::CSourceProject::SPackage& AdditionalPackage = SourceProject->_Packages.AddDefaulted_GetRef();
-				AdditionalPackage._Package = uLang::TSRef<uLang::CSourceDataPackage>::New(ConvertedPackageDesc._Name, ConvertedPackageDesc._DirPath, ConvertedPackageDesc._Settings);
-				AdditionalPackage._bValkyrieSource = HasValkyrieSourceCommandLineSwitch();
-
-				// We first build up the map for any `.vmodule` files that are within this package so that we can look it up later for source files.
-				uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> ModuleMap;
-				TArray<FVerseSourceFile> SourceFilesOnly;
-				SourceFilesOnly.Reserve(AdditionalPackageDesc.SourceFiles.Num());
-				for (const FVerseSourceFile& SourceFile : AdditionalPackageDesc.SourceFiles)
+				static const FString ModuleExtFString = FULangConversionUtils::ULangStrToFString(uLang::ModuleExt);
+				if (SourceFile.Filename.EndsWith(ModuleExtFString))
 				{
-					static const FString ModuleExtFString = FULangConversionUtils::ULangStrToFString(uLang::ModuleExt);
-					if (SourceFile.Filename.EndsWith(ModuleExtFString))
-					{
-						const uLang::CUTF8String ModuleFilePath = FULangConversionUtils::FStringToULangStr(SourceFile.Filename);
-						const uLang::CUTF8String RelativeModuleFilePath = uLang::FilePathUtils::ConvertFullPathToRelative(ModuleFilePath, ConvertedPackageDesc._DirPath);
-						uLang::CUTF8StringView ModuleDirectoryPath = {};
-						uLang::CUTF8StringView ModuleFileName = {};
-						uLang::FilePathUtils::SplitPath(RelativeModuleFilePath, ModuleDirectoryPath, ModuleFileName, /*bIncludeDirEndSlash*/false);
-						const uLang::CUTF8StringView ModuleName = ModuleFileName.SubViewTrimEnd(uLang::ModuleExt.ByteLen());
-						ModuleMap.Insert(ModuleDirectoryPath, ModuleName);
-					}
-					else
-					{
-						SourceFilesOnly.Add(SourceFile);
-					}
+					const uLang::CUTF8String ModuleFilePath = FULangConversionUtils::FStringToULangStr(SourceFile.Filename);
+					const uLang::CUTF8String RelativeModuleFilePath = uLang::FilePathUtils::ConvertFullPathToRelative(ModuleFilePath, ConvertedPackageDesc._DirPath);
+					uLang::CUTF8StringView ModuleDirectoryPath = {};
+					uLang::CUTF8StringView ModuleFileName = {};
+					uLang::FilePathUtils::SplitPath(RelativeModuleFilePath, ModuleDirectoryPath, ModuleFileName, /*bIncludeDirEndSlash*/false);
+					const uLang::CUTF8StringView ModuleName = ModuleFileName.SubViewTrimEnd(uLang::ModuleExt.ByteLen());
+					ModuleMap.Insert(ModuleDirectoryPath, ModuleName);
 				}
-
-				for (const FVerseSourceFile& SourceFile : SourceFilesOnly)
+				else
 				{
-					uLang::CUTF8String SourceCode(SourceFile.GetSourceCodeSize(), [&SourceFile](uLang::UTF8Char* Memory)
-						{
-							TArrayView<uint8> MemoryView((uint8*)Memory, SourceFile.GetSourceCodeSize());
-							SourceFile.GetSourceCode(MemoryView);
-						});
-
-					const uLang::CUTF8String SourceFilePath = FULangConversionUtils::FStringToULangStr(SourceFile.Filename);
-					const uLang::CUTF8String SourceFileDirectoryPath = uLang::FilePathUtils::GetDirectory(SourceFilePath);
-					const uLang::CUTF8String RelativeFilePath = uLang::FilePathUtils::ConvertFullPathToRelative(SourceFilePath, ConvertedPackageDesc._DirPath);
-					const uLang::CUTF8String RelativeDirectoryPath = uLang::FilePathUtils::GetDirectory(RelativeFilePath);
-					const uLang::CUTF8String* PtrModuleName = nullptr;
-					PtrModuleName = ModuleMap.Find(RelativeDirectoryPath);
-					uLang::TSRef<uLang::CSourceModule> Module = ResolveModuleForRelativeVersePath(
-						AdditionalPackage._Package->_RootModule,
-						PtrModuleName ? *PtrModuleName : uLang::FilePathUtils::GetDirectory(RelativeFilePath),
-						BuildDiagnostics);
-					Module->AddSnippet(
-						uLang::TSRef<uLang::CSourceDataSnippet>::New(FULangConversionUtils::FStringToULangStr(SourceFile.Filename), MoveTemp(SourceCode)));
+					SourceFilesOnly.Add(SourceFile);
 				}
+			}
+
+			for (const FVerseSourceFile& SourceFile : SourceFilesOnly)
+			{
+				uLang::CUTF8String SourceCode(SourceFile.GetSourceCodeSize(), [&SourceFile](uLang::UTF8Char* Memory)
+					{
+						TArrayView<uint8> MemoryView((uint8*)Memory, SourceFile.GetSourceCodeSize());
+						SourceFile.GetSourceCode(MemoryView);
+					});
+
+				const uLang::CUTF8String SourceFilePath = FULangConversionUtils::FStringToULangStr(SourceFile.Filename);
+				const uLang::CUTF8String SourceFileDirectoryPath = uLang::FilePathUtils::GetDirectory(SourceFilePath);
+				const uLang::CUTF8String RelativeFilePath = uLang::FilePathUtils::ConvertFullPathToRelative(SourceFilePath, ConvertedPackageDesc._DirPath);
+				const uLang::CUTF8String RelativeDirectoryPath = uLang::FilePathUtils::GetDirectory(RelativeFilePath);
+				const uLang::CUTF8String* PtrModuleName = nullptr;
+				PtrModuleName = ModuleMap.Find(RelativeDirectoryPath);
+				uLang::TSRef<uLang::CSourceModule> Module = ResolveModuleForRelativeVersePath(
+					AdditionalPackage._Package->_RootModule,
+					PtrModuleName ? *PtrModuleName : uLang::FilePathUtils::GetDirectory(RelativeFilePath),
+					BuildDiagnostics);
+				Module->AddSnippet(
+					uLang::TSRef<uLang::CSourceDataSnippet>::New(FULangConversionUtils::FStringToULangStr(SourceFile.Filename), MoveTemp(SourceCode)));
 			}
 		}
 	}
@@ -3399,7 +3396,7 @@ FOnGetPluginPublishedVerseFilesDir& FSolarisModule::OnGetPluginPublishedVerseFil
 void FSolarisModule::DeferPluginToHandleWhenGatheringCompletes(const TSharedRef<IPlugin>& Plugin)
 {
 	bShouldScheduleBuild = true;
-	DeferredPluginsToHandle.Add(Plugin);
+	DeferredPluginsToHandle.Emplace(Plugin);
 	TryHandlingDeferredPlugins(Plugin.ToSharedPtr());
 }
 
