@@ -294,7 +294,7 @@ void FVirtualTextureUploadCache::Finalize(FRDGBuilder& GraphBuilder)
 
 			// Common case is that all target textures are the same.
 			// So compare with the previous entry as a quick test for a faster path.
-			if (Index > 1 && TileEntry.PooledRenderTarget == TileEntries[Index - 1].PooledRenderTarget)
+			if (Index > 0 && TileEntry.PooledRenderTarget == TileEntries[Index - 1].PooledRenderTarget)
 			{
 				TileEntry.Texture = TileEntries[Index - 1].Texture;
 			}
