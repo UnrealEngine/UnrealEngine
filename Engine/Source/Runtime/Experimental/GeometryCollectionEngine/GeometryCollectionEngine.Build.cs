@@ -25,13 +25,19 @@ namespace UnrealBuildTool.Rules
 					"ISMPool",
 					"MeshDescription",
 					"NetCore",
-					"Renderer",
 					"RenderCore",
 					"RHI",
 					"SkeletalMeshDescription",
 					"StaticMeshDescription",
 				}
 				);
+
+			// Avoid pulling in Renderer module into the server builds.
+			if (Target.Type != TargetType.Server)
+			{
+				PublicDependencyModuleNames.Add("Renderer");
+			}
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{

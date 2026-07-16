@@ -1671,6 +1671,7 @@ void FNaniteGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHIComman
 
 void FNaniteGeometryCollectionSceneProxy::FlushGPUSceneUpdate_GameThread()
 {
+#if !UE_SERVER  // Avoid the dependency on the Renderer module on the servers - this is the only place that pulls it in this module
 	ENQUEUE_RENDER_COMMAND(NaniteProxyUpdateGPUScene)(
 		[this](FRHICommandListImmediate& RHICmdList)
 		{
@@ -1683,6 +1684,7 @@ void FNaniteGeometryCollectionSceneProxy::FlushGPUSceneUpdate_GameThread()
 			}
 		}
 	);
+#endif // !UE_SERVER
 }
 
 bool FNaniteGeometryCollectionSceneProxy::ShowCollisionMeshes(const FEngineShowFlags& EngineShowFlags) const
