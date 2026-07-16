@@ -415,9 +415,6 @@ namespace UE::Mutable::Private
     	/** Create a new Skeletal Mesh from LODs. */
 		SK_NEW,
 	
-    	/** User parameter */
-		SK_PARAMETER,
-
 		SK_MERGE,
     
         /** Convert a SkeletalMesh in Passthrough mode to an FSkeletalMesh with data. */
@@ -443,6 +440,7 @@ namespace UE::Mutable::Private
 
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
+
 
         //-----------------------------------------------------------------------------------------
         // Instance operations
@@ -585,7 +583,7 @@ namespace UE::Mutable::Private
     	IS_CONDITIONAL,
     	
     	IS_SWITCH,
-
+    
         //-----------------------------------------------------------------------------------------
         // Anim Class operations
         //-----------------------------------------------------------------------------------------
@@ -605,14 +603,25 @@ namespace UE::Mutable::Private
         /** Select an Anim Class from a set of options based on an int parameter. */
         AC_SWITCH,
 
-        AC_RANGE_END,
+		//-----------------------------------------------------------------------------------------
+		// StrongObjectPtr operations
+		//-----------------------------------------------------------------------------------------
+		OBJ_LOAD,
+
+        AC_RANGE_END    = OBJ_LOAD,
+        OBJ_RANGE_BEGIN = AC_RANGE_END,
+    	
+		/** User parameter */
+		OBJ_SKPARAMETER,
+
+		OBJ_RANGE_END,
 
         //-----------------------------------------------------------------------------------------
         // Utility values
         //-----------------------------------------------------------------------------------------
 
         /** */
-        COUNT = AC_RANGE_END,
+        COUNT = OBJ_RANGE_END, 
     };
 
 	inline uint32 GetTypeHash(const EOpType& OpType)
@@ -641,6 +650,7 @@ namespace UE::Mutable::Private
 		SkeletalMesh,
 		LOD,
 		AnimClass,
+		StrongObject,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,
@@ -705,8 +715,11 @@ namespace UE::Mutable::Private
     	uint8 OpAc = static_cast<uint8>(((OpType >= EOpType::AC_RANGE_BEGIN) & (OpType < EOpType::AC_RANGE_END))
 			? EDataType::AnimClass : EDataType::None);
 
+    	uint8 OpObj = static_cast<uint8>(((OpType >= EOpType::OBJ_RANGE_BEGIN) & (OpType < EOpType::OBJ_RANGE_END)) 
+			? EDataType::StrongObject : EDataType::None);
+
         return static_cast<EDataType>(
-                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc);
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpObj);
     }
 
 	enum class EMeshBindShapeFlags : uint32
@@ -820,6 +833,11 @@ namespace UE::Mutable::Private
 		struct ParameterArgs
 		{
 			PARAMETER variable;
+		};
+
+		struct FObjectLoadArgs
+		{
+			PASSTHROUGH_ID ObjectID;
 		};
 
 		struct MaterialParameterArgs
@@ -1591,6 +1609,7 @@ namespace UE::Mutable::Private
     		ADDRESS SkeletalMeshObject;
 			uint32 MeshID;
 			uint8 ConversionFlags;
+			uint8 bAsPassthrough;
     	};
 
         struct InstanceAddArgs

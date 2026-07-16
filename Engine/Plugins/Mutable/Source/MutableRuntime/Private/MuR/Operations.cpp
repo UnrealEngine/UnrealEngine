@@ -93,14 +93,15 @@ namespace UE::Mutable::Private
         case EOpType::CO_PARAMETER:
         case EOpType::PR_PARAMETER:
 		case EOpType::IM_PARAMETER:
-		case EOpType::SK_PARAMETER:
 		case EOpType::AC_PARAMETER:
+		case EOpType::OBJ_SKPARAMETER:
 		case EOpType::MA_PARAMETER:
 		case EOpType::MI_PARAMETER:
 		case EOpType::IS_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		case EOpType::OBJ_LOAD:
 			break;
 
         case EOpType::SC_CURVE:
@@ -798,7 +799,7 @@ namespace UE::Mutable::Private
         	f(args.Value );
         	break;
         }
-        	
+
         case EOpType::SK_NEW:
         {
         	FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);

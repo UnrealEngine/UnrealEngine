@@ -15,6 +15,11 @@ class FUnrealMutableResourceProvider : public UE::Mutable::Private::FExternalRes
 {
 public:
 
+	FUnrealMutableResourceProvider(const TMap<uint32, TSoftObjectPtr<UObject>>* PassthroughObjects)
+		: PassthroughObjectsRef(PassthroughObjects)
+	{
+	}
+
 	// UE::Mutable::Private::ExternalResourceProvider interface
 	// Thread: worker
 	CUSTOMIZABLEOBJECT_API virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>)>& ResultCallback) override;
@@ -25,6 +30,8 @@ public:
 	
 	CUSTOMIZABLEOBJECT_API virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetSkeletalMeshAsync(
 			USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>)>& ResultCallback) override;
+
+	CUSTOMIZABLEOBJECT_API virtual UE::Tasks::TTask<TStrongObjectPtr<UObject>> GetLoadedObjectAsync(uint32 Id);
 
 #if WITH_EDITOR
 	void CacheRuntimeReferencedImages(const TArray<TSoftObjectPtr<UTexture2D>>& RuntimeReferencedTextures);
@@ -45,4 +52,6 @@ private:
 #if WITH_EDITOR
 	FCriticalSection RuntimeReferencedLock;
 #endif
+
+	const TMap<uint32, TSoftObjectPtr<UObject>>* PassthroughObjectsRef;
 };

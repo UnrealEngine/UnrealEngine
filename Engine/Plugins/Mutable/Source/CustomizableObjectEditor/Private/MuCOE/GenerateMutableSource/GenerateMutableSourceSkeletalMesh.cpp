@@ -19,6 +19,7 @@
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshVariation.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "MuCOE/Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
@@ -33,6 +34,7 @@
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -432,7 +434,8 @@ namespace UE::Mutable::Private
 
 		EMutableMeshConversionFlags ConversionFlags = GenerationContext.MeshGenerationFlags.Last();
 
-		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectParameter(Node, GenerationContext);
+		constexpr bool bNeedsCast = false;
+		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectParameter(Node, GenerationContext, bNeedsCast);
 		
 		if (GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled)
 		{
@@ -444,6 +447,24 @@ namespace UE::Mutable::Private
 		return SkeletalMeshConvertNode;
 	}
 	
+	Ptr<NodeSkeletalMeshConvert> GenerateMutableSourceSkeletalMeshReference(const UCustomizableObjectNodeSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshConvert> SkeletalMeshConvertNode = new NodeSkeletalMeshConvert();
+
+		EMutableMeshConversionFlags ConversionFlags = GenerationContext.MeshGenerationFlags.Last();
+		
+		constexpr bool bNeedsCast = false;
+		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectReference(Node, GenerationContext, bNeedsCast);
+		
+		if (GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled)
+		{
+			EnumAddFlags(ConversionFlags, EMutableMeshConversionFlags::AddMorphsAsRealTime); 
+		}
+
+		SkeletalMeshConvertNode->ConversionFlags = (uint8)ConversionFlags;
+
+		return SkeletalMeshConvertNode;
+	}
 
 	Ptr<NodeSkeletalMeshTransformWithBone> GenerateMutableSkeletalMeshTransformWithBone(const UCONodeSkeletalMeshTransformWithBone& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
@@ -522,7 +543,6 @@ namespace UE::Mutable::Private
 		
 		return Result;
 	}
-	
 
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
@@ -546,7 +566,7 @@ namespace UE::Mutable::Private
 		{
 			return Generated->Node;
 		}
-		
+	
 		if (const UCONodeSkeletalMeshMake_V2* MutableSkeletalMeshNew = Cast<UCONodeSkeletalMeshMake_V2>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext, Options);
@@ -578,6 +598,10 @@ namespace UE::Mutable::Private
 		else if (UCustomizableObjectNodeSkeletalMeshParameter* SkeletalMeshParameterNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshParameter(*SkeletalMeshParameterNode, GenerationContext, Options);
+		}
+		else if (UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshReference(*SkeletalMeshNode, GenerationContext, Options);
 		}
 		else if (UCONodeClipSkeletalMeshWithSkeletalMesh* SkeletalMeshClipNode = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(Node))
 		{

@@ -1516,8 +1516,8 @@ void FCustomizableObjectEditor::CodeViewer() const
 
 		return;
 	}
-	
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>();
+
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(nullptr);
 	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
 	.Label(LOCTEXT("CodeViewer", "Code Viewer"))

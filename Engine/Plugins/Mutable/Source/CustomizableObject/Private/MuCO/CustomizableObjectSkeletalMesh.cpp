@@ -25,6 +25,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	check(InOperationData->LiveInstance.IsValid());
 	MeshContext = MakeShared<FMutableMeshContext>(InOperationData->LiveInstance.ToSharedRef());
 
+
 	// This must run in the mutable thread.
 	check(UCustomizableObjectSystem::IsCreated());
 	MeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;

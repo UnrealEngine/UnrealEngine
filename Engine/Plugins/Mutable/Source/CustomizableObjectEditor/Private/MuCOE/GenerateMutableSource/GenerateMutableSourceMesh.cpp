@@ -2883,18 +2883,34 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 	}
 
-	else if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
-	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext);
+	else if (Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node) || Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
+	{	
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObject> ObjectNode;
+
+		const ICustomizableObjectNodeMeshInterface* MeshInterface = nullptr;
+
+		constexpr bool bNeedsCast = true;
+		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
+		{
+			MeshInterface = TypedNodeParam;
+			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext, bNeedsCast);
+		}
+		else if (const UCustomizableObjectNodeSkeletalMesh* TypedNodeRef = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
+		{
+			MeshInterface = TypedNodeRef;
+			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectReference(*TypedNodeRef, GenerationContext, bNeedsCast);
+		}
+
+		check(MeshInterface);
 		
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak> BreakNode = new UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak();
-		BreakNode->SkeletalMeshObject = ParameterNode;
+		BreakNode->SkeletalMeshObject = ObjectNode;
 		
 		int32 BaseLODIndex = 0;
 		int32 BaseSectionIndex = 0;
 
 		{
-			TypedNodeParam->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
+			MeshInterface->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
 			BreakNode->BaseLODIndex = BaseLODIndex;
 			BreakNode->BaseSectionIndex = BaseSectionIndex;
 			BreakNode->LODBias = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
@@ -2905,14 +2921,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		BreakNode->SocketPriority = GenerationContext.SocketPriorityStack.Last();
 
 
-		TSoftObjectPtr<UStreamableRenderAsset> NodeMesh = TypedNodeParam->GetMesh();
+		TSoftObjectPtr<UStreamableRenderAsset> NodeMesh = MeshInterface->GetMesh();
 		FMutableSourceMeshData Source;
 		Source.Mesh = NodeMesh;
 		// Layouts
 		{
 			const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
-			const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeParam->GetLayouts(*Pin);
+			const TArray<UCustomizableObjectLayout*>& Layouts = MeshInterface->GetLayouts(*Pin);
 			const int32 NumLayouts = Layouts.Num();
 
 			BreakNode->Layouts.SetNum(NumLayouts);

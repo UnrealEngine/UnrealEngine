@@ -1370,6 +1370,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	AnimClass,
 
+	OBJ_LOAD,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

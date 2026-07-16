@@ -282,6 +282,7 @@ namespace UE::Mutable::Private
 				case EDataType::String:
 				case EDataType::Material:
 				case EDataType::LOD:
+				case EDataType::StrongObject:
 					break;
 
 				default:
@@ -304,14 +305,24 @@ namespace UE::Mutable::Private
 			case EOpType::CO_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::PR_PARAMETER:
-			case EOpType::SK_PARAMETER:
 			case EOpType::AC_PARAMETER:
+			case EOpType::OBJ_SKPARAMETER:
 			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
 			case EOpType::IS_PARAMETER:
 				{
 					check(!Item.bEvaluate);
+
+					StoreNone(Item);
+					break;
+				}
+			case EOpType::OBJ_LOAD:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FObjectLoadArgs Args = Program.GetOpArgs<FOperation::FObjectLoadArgs>(Item.At);
+					PassthroughObjectLoader->Add<UObject>(Args.ObjectID);
 
 					StoreNone(Item);
 					break;
@@ -409,7 +420,7 @@ namespace UE::Mutable::Private
 				
 					break;
 				}
-			
+		
 			case EOpType::CO_SWITCH:
 			case EOpType::ED_SWITCH:
 			case EOpType::IM_SWITCH:
@@ -716,6 +727,7 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
+
 			case EOpType::SK_CONVERT:
 				{
 					check(!Item.bEvaluate);

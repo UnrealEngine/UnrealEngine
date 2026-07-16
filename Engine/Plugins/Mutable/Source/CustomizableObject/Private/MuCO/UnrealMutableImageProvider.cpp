@@ -5,6 +5,8 @@
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCO/MutableStreamableManager.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/LoadUtils.h"
@@ -495,6 +497,111 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetS
 		// Cleanup code that will be called after the result is received in calling code.
 		[](){}
 	);
+}
+
+UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetLoadedObjectAsync(uint32 Id)
+{
+	if (!PassthroughObjectsRef)
+	{
+		UE_LOGF(LogMutable, Error, "Id to Object path map not available, Object %d not loaded.", Id);
+		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
+	}
+
+	const TSoftObjectPtr<UObject>* SoftObject = PassthroughObjectsRef->Find(Id);
+
+	if (!SoftObject)
+	{
+		UE_LOGF(LogMutable, Error, "Object with ID %d requested for load but there is no known path.", Id);
+		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
+	}
+
+	// Check if the Object is already loaded.
+	TStrongObjectPtr<UObject> StrongObject;
+	{
+		// Don't block if the GC is passing, in case the GC is passing go ahead and try to load the 
+		// Object anyway.
+		//
+		// TODO: Consider if blocking could be a better strategy. If we don't block, we are allowing
+		// the VM to continue execution, but this object will not be resolved util at least the next 
+		// frame even if already loaded. With blocking, we are potencially stalling the VM and the 
+		// worker thread for the GC time but if the object happens to be loaded then we can continue 
+		// right away and skip the one frame latency. 
+		//
+		// NOTE: This only affects the cases where the GC is passing at the same time this code runs. 
+		FGCScopeTryGuard GCGuard;
+
+		if (GCGuard.LockSucceeded())
+		{
+			StrongObject = TStrongObjectPtr<UObject>(SoftObject->Get());
+		}
+	}
+
+	if (StrongObject.IsValid())
+	{
+		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>(StrongObject);
+	}
+
+	struct FResult 
+	{ 
+		TStrongObjectPtr<UObject> LoadedObject; 
+	};
+
+	TSharedRef<FResult> Result = MakeShared<FResult>();
+
+	UE::Tasks::FTaskEvent LoadCompletedEvent{ TEXT("AssetLoadCompleted") };
+
+	FMutableTaskGraph& MutableTaskGraph = UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
+
+	MutableTaskGraph.AddStandaloneGameThreadTask(TEXT("LoadObjectGameThreadTask"),
+		[Result, LoadCompletedEvent, Id, Path = SoftObject->ToSoftObjectPath()](float) mutable
+		{
+			const TSharedRef<FMutableStreamableManager>& StreamableManager = 
+					UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->StreamableManager;
+
+			TArray<FSoftObjectPath> Paths = {Path};
+
+			TSharedPtr<FStreamableHandle> Handle = StreamableManager->RequestAsyncLoad(
+				MoveTemp(Paths),
+				FStreamableDelegate::CreateLambda(
+				[
+					Path,
+					Result,
+					LoadCompletedEvent
+				]() mutable
+				{
+					Result->LoadedObject = TStrongObjectPtr<UObject>(Path.ResolveObject());
+					LoadCompletedEvent.Trigger();
+				})
+			);
+
+			if (!Handle.IsValid())
+			{
+				LoadCompletedEvent.Trigger();
+				return;
+			}
+			
+			Handle->BindCancelDelegate(FStreamableDelegate::CreateLambda(
+			[
+				Path,
+				LoadCompletedEvent
+			]() mutable
+			{
+				UE_LOGF(LogMutableCore, Warning, "Load request for Object [ %ls ] was cancelled, Object not loaded.", *Path.ToString());
+				LoadCompletedEvent.Trigger();		
+			}));
+		});
+
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[
+			Result
+		]() -> TStrongObjectPtr<UObject> 
+		{ 
+			return Result->LoadedObject; 
+		},
+		Prerequisites(LoadCompletedEvent),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
+
 }
 
 #if WITH_EDITOR

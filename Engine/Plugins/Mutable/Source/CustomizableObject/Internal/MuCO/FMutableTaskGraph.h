@@ -56,6 +56,7 @@ public:
 	~FMutableTaskGraph();
 
 	void AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	void AddStandaloneGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 	
 	/** Create and launch a task on the Mutable Thread with Normal priority. */
 	UE::Tasks::FTask AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
@@ -97,7 +98,17 @@ public:
 	void TryLaunchMutableTaskLowPriority(bool bFromMutableTask);
 
 	void TryLaunchGameThreadTask();
-	
+
+private:
+
+	/** Returns true if some work has executed. */
+	bool TryLaunchNextStandaloneGameThreadTask(double RemainingTime);
+
+	/** Returns true if some work has executed. */
+	bool TryLaunchNextGameThreadTask(double RemainingTime);
+
+public:
+
 	/** Return true if the task is completed (or is no longer valid). */
 	bool IsTaskCompleted(const UE::Tasks::FTask& Task) const;
 
@@ -111,6 +122,12 @@ public:
 	
 	/** Queue of Game Thread tasks that need to be executed. */
 	TQueue<FGameThreadTask> GameThreadTasks;
+
+	/** 
+	 * List of standalone tasks that need to run on the Game Thread, order of execution is not guaranteed, 
+	 * but a FIFO like order can be assumed.
+	 */
+	TArray<FGameThreadTask> StandaloneGameThreadTasks;
 
 public:
 	static constexpr uint32 INVALID_ID = 0;
@@ -131,9 +148,13 @@ private:
 	mutable FCriticalSection CriticalSectionLastGenerationTask;
 	mutable FCriticalSection CriticalSectionLastImageStreaming;
 	mutable FCriticalSection CriticalSectionLastMeshStreamingTask;
+	mutable FCriticalSection CriticalSectionStandaloneGameThreadTasksAccess;
 	
 	UE::Tasks::FTask LastGenerationTask;
 	UE::Tasks::FTask LastImageStreamingTask;
 	UE::Tasks::FTask LastMeshStreamingTask;
+
+	/** Monotonic counter that increments every tick */
+	uint32 TickId = 0;
 };
 

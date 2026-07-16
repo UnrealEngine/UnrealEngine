@@ -165,7 +165,9 @@ namespace  UE::Mutable::Private
 		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(TManagedPtr<FMesh>)>& ResultCallback);
 
 		/** Load an external skeletal mesh asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
-		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalSkeletalMeshAsync(FExternalResourceId Id, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>)>& ResultCallback);
+		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadSkeletalMeshObjectAsync(const TStrongObjectPtr<USkeletalMesh>&, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>)>& ResultCallback);
+		
+		UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadObjectAsync(uint32 Id);
 
 		/** Settings that may affect the execution of some operations, like image conversion quality. */
 		FSettings Settings;
@@ -193,6 +195,7 @@ namespace  UE::Mutable::Private
 		/** */
 		FExtendedImageDesc GetImageDescResult(FOperation::ADDRESS ResultAddres);
 
+		const FProgramCache& GetMemory() const;
 		FProgramCache& GetMemory();
 
 		FLiveInstanceLogger& GetLogger();
@@ -362,62 +365,62 @@ namespace  UE::Mutable::Private
 
 		inline FExtendedImageDesc LoadImageDesc(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadImageDesc(From);
+			return GetMemory().LoadImageDesc(From);
 		}
 
-		inline bool LoadBool(const FCacheAddress& From) const
+		inline bool LoadBool(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadBool(From);
+			return GetMemory().LoadBool(From);
 		}
 
-		inline float LoadInt(const FCacheAddress& From) const
+		inline float LoadInt(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadInt(From);
+			return GetMemory().LoadInt(From);
 		}
 
-		inline float LoadScalar(const FCacheAddress& From) const
+		inline float LoadScalar(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadScalar(From);
+			return GetMemory().LoadScalar(From);
 		}
 
-		inline FVector4f LoadColor(const FCacheAddress& From) const
+		inline FVector4f LoadColor(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadColor(From);
+			return GetMemory().LoadColor(From);
 		}
 
-    	inline FMatrix44f LoadMatrix(const FCacheAddress& From) const
+    	inline FMatrix44f LoadMatrix(const FCacheAddress& From)
 	    {
-			return LiveInstance->Cache->LoadMatrix(From);
+			return GetMemory().LoadMatrix(From);
 		}
 
-		inline TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From) const
+		inline TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadMaterial(From);
+			return GetMemory().LoadMaterial(From);
 		}
 
-		inline TManagedPtr<const String> LoadString(const FCacheAddress& From) const
+		inline TManagedPtr<const String> LoadString(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadString(From);
+			return GetMemory().LoadString(From);
 		}
 
-		inline FProjector LoadProjector(const FCacheAddress& From) const
+		inline FProjector LoadProjector(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadProjector(From);
+			return GetMemory().LoadProjector(From);
 		}
 
-		inline TManagedPtr<const FMesh> LoadMesh(const FCacheAddress& From) const
+		inline TManagedPtr<const FMesh> LoadMesh(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadMesh(From);
+			return GetMemory().LoadMesh(From);
 		}
 
-    	inline TManagedPtr<const FLOD> LoadLOD(const FCacheAddress& From) const
+    	inline TManagedPtr<const FLOD> LoadLOD(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadLOD(From);
+			return GetMemory().LoadLOD(From);
 		}
     	
-    	inline TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From) const
+    	inline TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From)
 	    {
-			return LiveInstance->Cache->LoadSkeletalMesh(From);
+			return GetMemory().LoadSkeletalMesh(From);
 		}
 
     	inline TManagedPtr<const FAnimClass> LoadAnimClass(const FCacheAddress& From) const
@@ -425,89 +428,94 @@ namespace  UE::Mutable::Private
 			return LiveInstance->Cache->LoadAnimClass(From);
 		}
 
-		inline TManagedPtr<const FImage> LoadImage(const FCacheAddress& From) const
+		inline TManagedPtr<const FImage> LoadImage(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadImage(From);
+			return GetMemory().LoadImage(From);
 		}
 
-		inline TManagedPtr<const FLayout> LoadLayout(const FCacheAddress& From) const
+		inline TManagedPtr<const FLayout> LoadLayout(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadLayout(From);
+			return GetMemory().LoadLayout(From);
 		}
 
-		inline TManagedPtr<const FInstance> LoadInstance(const FCacheAddress& From) const
+		inline TManagedPtr<const FInstance> LoadInstance(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadInstance(From);
+			return GetMemory().LoadInstance(From);
 		}
 
-		inline TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From) const
+		inline TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From)
 		{
-			return LiveInstance->Cache->LoadExtensionData(From);
+			return GetMemory().LoadExtensionData(From);
 		}
     	
-    	inline TManagedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From) const
+    	inline TManagedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From)
 	    {
-			return LiveInstance->Cache->LoadInstancedStruct(From);
+			return GetMemory().LoadInstancedStruct(From);
+		}
+
+    	inline TStrongObjectPtr<UObject> LoadStrongObject(const FCacheAddress& From)
+	    {
+			return GetMemory().LoadStrongObject(From);
 		}
 
 		inline void StoreImageDesc(const FCacheAddress& To, const FExtendedImageDesc& ImageDesc)
 		{
-			LiveInstance->Cache->StoreImageDesc(To, ImageDesc);
+			GetMemory().StoreImageDesc(To, ImageDesc);
 		}
 
 		inline void StoreBool(const FCacheAddress& To, bool Value)
 		{
-			LiveInstance->Cache->StoreBool(To, Value);
+			GetMemory().StoreBool(To, Value);
 		}
 
 		inline void StoreInt(const FCacheAddress& To, int32 Value)
 		{
-			LiveInstance->Cache->StoreInt(To, Value);
+			GetMemory().StoreInt(To, Value);
 		}
 
 		inline void StoreScalar(const FCacheAddress& To, float Value)
 		{
-			LiveInstance->Cache->StoreScalar(To, Value);
+			GetMemory().StoreScalar(To, Value);
 		}
 
 		inline void StoreString(const FCacheAddress& To, TManagedPtr<const String> Value)
 		{
-			LiveInstance->Cache->StoreString(To, Value);
+			GetMemory().StoreString(To, Value);
 		}
 
 		inline void StoreColor(const FCacheAddress& To, const FVector4f& Value)
 		{
-			LiveInstance->Cache->StoreColor(To, Value);
+			GetMemory().StoreColor(To, Value);
 		}
 
     	inline void StoreMatrix(const FCacheAddress& To, const FMatrix44f& Value)
 		{
-			LiveInstance->Cache->StoreMatrix(To, Value);
+			GetMemory().StoreMatrix(To, Value);
 		}
 
 		inline void StoreMaterial(const FCacheAddress& To, TManagedPtr<const FMaterial> Value)
 		{
-			LiveInstance->Cache->StoreMaterial(To, Value);
+			GetMemory().StoreMaterial(To, Value);
 		}
     	
 		inline void StoreProjector(const FCacheAddress& To, const FProjector& Value)
 		{
-			LiveInstance->Cache->StoreProjector(To, Value);
+			GetMemory().StoreProjector(To, Value);
 		}
 
 		inline void StoreMesh(const FCacheAddress& To, const TManagedPtr<const FMesh>& Resource)
 		{
-			LiveInstance->Cache->StoreMesh(To, Resource);
+			GetMemory().StoreMesh(To, Resource);
 		}
 
     	inline void StoreLOD(const FCacheAddress& To, TManagedPtr<const FLOD> Resource)
 		{
-			LiveInstance->Cache->StoreLOD(To, Resource);
+			GetMemory().StoreLOD(To, Resource);
 		}
 
     	inline void StoreSkeletalMesh(const FCacheAddress& To, TManagedPtr<const FSkeletalMesh> Resource)
 		{
-			LiveInstance->Cache->StoreSkeletalMesh(To, Resource);
+			GetMemory().StoreSkeletalMesh(To, Resource);
 		}
 
     	inline void StoreAnimClass(const FCacheAddress& To, TManagedPtr<const FAnimClass> Resource)
@@ -517,29 +525,34 @@ namespace  UE::Mutable::Private
 
 		inline void StoreImage(const FCacheAddress& To, const TManagedPtr<const FImage>& Resource)
 		{
-			LiveInstance->Cache->StoreImage(To, Resource);
+			GetMemory().StoreImage(To, Resource);
 		}
 
 		inline void StoreLayout(const FCacheAddress& To, const TManagedPtr<const FLayout>& Resource)
 		{
-			LiveInstance->Cache->StoreLayout(To, Resource);
+			GetMemory().StoreLayout(To, Resource);
 		}
 
 		inline void StoreInstance(const FCacheAddress& To, const TManagedPtr<const FInstance>& Resource)
 		{
-			LiveInstance->Cache->StoreInstance(To, Resource);
+			GetMemory().StoreInstance(To, Resource);
 		}
 
 		inline void StoreExtensionData(const FCacheAddress& To, const TManagedPtr<const FExtensionData>& Resource)
 		{
-			LiveInstance->Cache->StoreExtensionData(To, Resource.ToStrongRef());
+			GetMemory().StoreExtensionData(To, Resource.ToStrongRef());
 		}
 
 		inline void StoreInstancedStruct(const FCacheAddress& To, const TManagedPtr<const FInstancedStruct>& Resource)
 		{
-			LiveInstance->Cache->StoreInstancedStruct(To, Resource.ToStrongRef());
+			GetMemory().StoreInstancedStruct(To, Resource.ToStrongRef());
 		}
     	
+		inline void StoreStrongObject(const FCacheAddress& To, const TStrongObjectPtr<UObject>& StrongObject)
+		{
+			GetMemory().StoreStrongObject(To, StrongObject);
+		}
+
 		inline TManagedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
 		{
 			TManagedPtr<FImage> Result = CreateImageImp(SizeX, SizeY, Lods, Format, Init);

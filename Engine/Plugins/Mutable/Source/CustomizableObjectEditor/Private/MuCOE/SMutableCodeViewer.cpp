@@ -3494,8 +3494,8 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::CO_PARAMETER:
 	case UE::Mutable::Private::EOpType::PR_PARAMETER:
 	case UE::Mutable::Private::EOpType::ST_PARAMETER:
-	case UE::Mutable::Private::EOpType::SK_PARAMETER:
 	case UE::Mutable::Private::EOpType::AC_PARAMETER:
+	case UE::Mutable::Private::EOpType::OBJ_SKPARAMETER:
 	{
 		UE::Mutable::Private::FOperation::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ParameterArgs>(MutableOperation);
 		OpName += TEXT(" ");
@@ -3621,6 +3621,13 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		UE::Mutable::Private::FOperation::BoolEqualScalarConstArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::BoolEqualScalarConstArgs>(MutableOperation);
 		OpName += TEXT(" const: ");
 		OpName += FString::FromInt(Args.Constant);
+		break;
+	}
+
+	case UE::Mutable::Private::EOpType::OBJ_LOAD:
+	{
+		UE::Mutable::Private::FOperation::FObjectLoadArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::FObjectLoadArgs>(MutableOperation);
+		OpName += FString::Printf(TEXT(" ID %d"), Args.ObjectID);
 		break;
 	}
 

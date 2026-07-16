@@ -116,6 +116,7 @@
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/NodeMeshRemoveMesh.h"
@@ -129,6 +130,7 @@
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshObject.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeAnimClass.h"
 #include "MuT/NodeAnimClassParameter.h"
@@ -201,7 +203,9 @@ namespace UE::Mutable::Private
 
 	FNodeType NodeSkeletalMeshObject::StaticType = FNodeType(Node::EType::SkeletalMeshObject, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectConvert::StaticType = FNodeType(Node::EType::SkeletalMeshObjectConvert, NodeSkeletalMeshObject::GetStaticType());
+	FNodeType NodeSkeletalMeshObjectCast::StaticType = FNodeType(Node::EType::SkeletalMeshObjectCast, NodeSkeletalMeshObject::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectParameter::StaticType = FNodeType(Node::EType::SkeletalMeshObjectParameter, NodeSkeletalMeshObject::GetStaticType());
+	FNodeType NodeSkeletalMeshObjectReference::StaticType = FNodeType(Node::EType::SkeletalMeshObjectReference, NodeSkeletalMeshObject::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectSwitch::StaticType = FNodeType(Node::EType::SkeletalMeshObjectSwitch, NodeSkeletalMeshObject::GetStaticType());
 
 	FNodeType NodeAnimClass::StaticType = FNodeType(Node::EType::AnimClass, Node::GetStaticType());

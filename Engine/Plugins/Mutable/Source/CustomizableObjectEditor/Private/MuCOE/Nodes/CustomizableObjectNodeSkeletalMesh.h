@@ -187,10 +187,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
-	/** Default pin when there is no mesh. */
+	/** Mutable SkeletalMesh Pin */
 	UPROPERTY()
-	FEdGraphPinReference DefaultPin;
-	
+	FEdGraphPinReference MutableSkeletalMeshPin;
+
+	/** Immutable Object SkeletalMesh Pin */
+	UPROPERTY()
+	FEdGraphPinReference ObjectSkeletalMeshPin;
+
 	/** Morphs */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TArray<FString> UsedRealTimeMorphTargetNames;
@@ -245,9 +249,6 @@ public:
 
 	UE_API const FSkelMeshSection* GetSkeletalMeshSectionFor(const UEdGraphPin& Pin) const;
 
-
-	virtual bool ProvidesCustomPinRelevancyTest() const override { return true; }
-	UE_API virtual bool IsPinRelevant(const UEdGraphPin* Pin) const override;
 
 	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
 	UE_API virtual FString GetRefreshMessage() const override;

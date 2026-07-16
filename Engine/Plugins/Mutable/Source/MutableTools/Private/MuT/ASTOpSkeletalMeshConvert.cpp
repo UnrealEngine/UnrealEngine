@@ -34,6 +34,7 @@ namespace UE::Mutable::Private
 
 			return
 				ConversionFlags == Other->ConversionFlags &&
+				bAsPassthrough == Other->bAsPassthrough &&
 				MeshID == Other->MeshID &&
 				SkeletalMeshObject == Other->SkeletalMeshObject;
 		}
@@ -47,6 +48,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpSkeletalMeshConvert> New = new ASTOpSkeletalMeshConvert();
 
 		New->ConversionFlags = ConversionFlags;
+		New->bAsPassthrough = bAsPassthrough;
 		New->MeshID = MeshID;
 		New->SkeletalMeshObject = ASTChild(New, MapChild(SkeletalMeshObject.child()));
 
@@ -58,6 +60,7 @@ namespace UE::Mutable::Private
 		uint32 Result = GetTypeHash(GetOpType());
 
 		Result = HashCombineFast(Result, GetTypeHash(ConversionFlags));
+		Result = HashCombineFast(Result, GetTypeHash(bAsPassthrough));
 		Result = HashCombineFast(Result, GetTypeHash(MeshID));
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMeshObject));
 
@@ -77,10 +80,14 @@ namespace UE::Mutable::Private
 			FOperation::FSkeletalMeshConvertArgs Args;
 			FMemory::Memzero(Args);
 
-			check(SkeletalMeshObject->LinkedAddress);
-			Args.SkeletalMeshObject = SkeletalMeshObject->LinkedAddress;
+			if (SkeletalMeshObject)
+			{
+				check(SkeletalMeshObject->LinkedAddress);
+				Args.SkeletalMeshObject = SkeletalMeshObject->LinkedAddress;
+			}
 
 			Args.ConversionFlags = ConversionFlags;
+			Args.bAsPassthrough = bAsPassthrough;
 			Args.MeshID = MeshID;
 
 			++Program.NumOps;

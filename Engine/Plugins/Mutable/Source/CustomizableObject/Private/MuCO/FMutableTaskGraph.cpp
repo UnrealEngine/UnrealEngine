@@ -63,6 +63,17 @@ void FMutableTaskGraph::AddGameThreadTask(const TCHAR* DebugName, TUniqueFunctio
 	GameThreadTasks.Enqueue({ DebugName, Forward<TUniqueFunction<void(float)>>(TaskBody), Prerequisites });
 }
 
+void FMutableTaskGraph::AddStandaloneGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites)
+{
+	FScopeLock LockGuard(&CriticalSectionStandaloneGameThreadTasksAccess);
+	
+	StandaloneGameThreadTasks.Add(FGameThreadTask 
+	{ 
+		.DebugName     = DebugName,
+		.Body          = Forward<TUniqueFunction<void(float)>>(TaskBody),
+		.Prerequisites = Prerequisites,
+	});
+}
 
 UE::Tasks::FTask FMutableTaskGraph::AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
 {
@@ -316,55 +327,125 @@ void FMutableTaskGraph::AllowLaunchingMutableTaskLowPriority(bool bAllow, bool b
 	}
 }
 
-
-void FMutableTaskGraph::TryLaunchGameThreadTask()
+bool FMutableTaskGraph::TryLaunchNextGameThreadTask(double RemainingTime)
 {
 	MUTABLE_CPUPROFILER_SCOPE(AdvanceCurrentOperation);
 
-	const double TickTime = CVarGameThreadTaskMaxTime.GetValueOnGameThread();
-	
-	const double StartTime = FPlatformTime::Seconds();
-	double RemainingTime = TickTime;
-	bool bLoop = true;
-
-	while (bLoop)
+	const FGameThreadTask* PendingTask = GameThreadTasks.Peek();
+	if (!(PendingTask && PendingTask->AreDependenciesComplete()))
 	{
-		const FGameThreadTask* PendingTask = GameThreadTasks.Peek();
-		if (!PendingTask)
-		{
-			break;
-		}
-		
-		if (!PendingTask->AreDependenciesComplete())
-		{
-			break;
-		}
-		
-		FGameThreadTask CurrentTask;
-		GameThreadTasks.Dequeue(CurrentTask); // Dequeue now since current task can enqueue new tasks.
-
-		// Careful! From this point, PendingTask is no longer valid.
-
-		CurrentTask.Body(RemainingTime);
-
-		RemainingTime = TickTime - (FPlatformTime::Seconds() - StartTime);
-		bLoop = RemainingTime > 0.0;
+		return false;
 	}
+
+
+	FGameThreadTask CurrentTask;
+	GameThreadTasks.Dequeue(CurrentTask); // Dequeue now since current task can enqueue new tasks.
+
+	// Careful! From this point, PendingTask is no longer valid.
+	CurrentTask.Body(RemainingTime);
+
+	return true;
 }
 
 
+bool FMutableTaskGraph::TryLaunchNextStandaloneGameThreadTask(double RemainingTime)
+{
+	MUTABLE_CPUPROFILER_SCOPE(LaunchStandaloneGameThreadTask)
+
+	FGameThreadTask ReadyTask;
+	{
+		FScopeLock Lock(&CriticalSectionStandaloneGameThreadTasksAccess);
+
+		int32 ReadyIndex = StandaloneGameThreadTasks.IndexOfByPredicate(
+				[](const FGameThreadTask& Task) { return Task.AreDependenciesComplete(); });
+
+		if (ReadyIndex == INDEX_NONE)
+		{
+			return false;
+		}
+
+		ReadyTask = MoveTemp(StandaloneGameThreadTasks[ReadyIndex]);
+
+		// Tasks need to be kept in insertion order to make sure no ready task is in the queue 
+		// more than it needs. We are aiming at close to FIFO respecting dependecies.
+		StandaloneGameThreadTasks.RemoveAt(ReadyIndex, EAllowShrinking::No);
+	}
+
+	ReadyTask.Body(RemainingTime);
+
+	return true;
+}
+
+
+void FMutableTaskGraph::TryLaunchGameThreadTask()
+{
+	MUTABLE_CPUPROFILER_SCOPE(GameThreadTasksPump);
+	check(IsInGameThread());
+
+	const double TimeBudget = CVarGameThreadTaskMaxTime.GetValueOnGameThread();
+	const double StartTime  = FPlatformTime::Seconds();
+
+	const uint32 LocalTickId = TickId;
+
+	int32 NumLaunchedTasks = 0;
+
+	// Round robin execution between standalone and pipelined GameThread tasks.
+	// Tries to have some fairness in the sense that eventually all task will
+	// have a chance to launch even if the TimeBudget is very small. 
+	for (;;)
+	{
+		int32 PrevLaunchedTasks = NumLaunchedTasks;
+
+		for (uint32 LaneIndex = 0; LaneIndex < 2; ++LaneIndex)
+		{
+			double RemainingTime = TimeBudget - (FPlatformTime::Seconds() - StartTime);
+
+			// Force the execution of the first task.
+			if ((NumLaunchedTasks > 0) && (RemainingTime <= 0.0))
+			{
+				return;
+			}
+
+			// Flip the starting lane based on the TickId, this guarantees, with the forced execution for low time budget, 
+			// we are at least executing a task of each lane every two ticks.
+			int32 GameThreadTaskExecutionLane = (LaneIndex + LocalTickId) & 1;
+
+			if (GameThreadTaskExecutionLane == 0)
+			{
+				NumLaunchedTasks += (int32)TryLaunchNextGameThreadTask(FMath::Max(0.0, RemainingTime));
+			}
+			else
+			{
+				NumLaunchedTasks += (int32)TryLaunchNextStandaloneGameThreadTask(FMath::Max(0.0, RemainingTime));
+			}
+		}
+
+		// We have not found any work to do, break.
+		if (PrevLaunchedTasks == NumLaunchedTasks)
+		{
+			break;
+		}
+	}
+}
+
 void FMutableTaskGraph::Tick()
 {
-	check(IsInGameThread())
+	check(IsInGameThread());
 
-	TryLaunchGameThreadTask();
-	
+	++TickId;
+	TryLaunchGameThreadTask();	
 	TryLaunchMutableTaskLowPriority(false);
 }
 
 
 int32 FMutableTaskGraph::GetRemainingWork() const
 {
-	return !IsTaskCompleted(LastMutableTask) + !IsTaskCompleted(LastMutableTaskLowPriority) + QueueMutableTasksLowPriority.Num() + !GameThreadTasks.IsEmpty();
+	int32 NumRemainingStandaloneGameThreadTasks = 0;
+	{
+		FScopeLock StandaloneTasksGuard(&CriticalSectionStandaloneGameThreadTasksAccess);
+		NumRemainingStandaloneGameThreadTasks = StandaloneGameThreadTasks.Num();
+	}
+
+	return !IsTaskCompleted(LastMutableTask) + !IsTaskCompleted(LastMutableTaskLowPriority) + QueueMutableTasksLowPriority.Num() + !GameThreadTasks.IsEmpty() + NumRemainingStandaloneGameThreadTasks;
 }
 

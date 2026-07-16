@@ -222,6 +222,7 @@ namespace UE::Mutable::Private
 		GenerateSkeletalMeshObject(SkeletalMeshObjectResult, Options, Node->SkeletalMesh);
 		SkeletalMeshConvertOp->SkeletalMeshObject = SkeletalMeshObjectResult.SkeletalMeshOp;
 		SkeletalMeshConvertOp->ConversionFlags = Node->ConversionFlags;
+		SkeletalMeshConvertOp->bAsPassthrough = Node->bAsPassthrough;
 
 		OutResult.SkeletalMeshOp = SkeletalMeshConvertOp;
     }

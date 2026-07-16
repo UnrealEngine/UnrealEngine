@@ -36,11 +36,13 @@
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeAnimClass.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
 
 
 namespace UE::Mutable::Private
@@ -203,6 +205,10 @@ namespace UE::Mutable::Private
 		{
 			// Do nothing.
 		}
+		else if (Root->GetType() == NodeSkeletalMeshObjectReference::GetStaticType())
+		{
+			// Do nothing.
+		}
 		else if (Root->GetType() == NodeSkeletalMeshMerge::GetStaticType())
 		{
 			Generate_SkeletalMeshMerge(static_cast<const NodeSkeletalMeshMerge*>(Root));
@@ -218,6 +224,10 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshObjectConvert::GetStaticType())
 		{
 			Generate_SkeletalMeshObjectConvert(static_cast<const NodeSkeletalMeshObjectConvert*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshObjectCast::GetStaticType())
+		{
+			Generate_SkeletalMeshObjectCast(static_cast<const NodeSkeletalMeshObjectCast*>(Root));
 		}
 		else if (Root->GetType() == NodeSkeletalMeshMorph::GetStaticType())
 		{
@@ -1016,6 +1026,10 @@ namespace UE::Mutable::Private
 		Generate_Generic(Node->SkeletalMesh.get());
 	}
 
+	void FirstPassGenerator::Generate_SkeletalMeshObjectCast(const NodeSkeletalMeshObjectCast* Node)
+	{
+		Generate_Generic(Node->Object.get());
+	}
 
 	void FirstPassGenerator::Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph* InNode)
 	{

@@ -146,6 +146,7 @@ namespace UE::Mutable::Private
 	class NodeStringParameter;
 	class NodeSkeletalMesh;
 	class NodeSkeletalMeshObjectParameter;
+	class NodeSkeletalMeshObjectReference;
 	class NodeSkeletalMeshMerge;
 	class NodeMatrix;
 	class NodeMatrixConstant;
@@ -975,7 +976,9 @@ namespace UE::Mutable::Private
     	
     	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
+    	void GenerateSkeletalMeshObject_Cast(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectCast*);
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
+		void GenerateSkeletalMeshObject_Reference(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectReference*);
     	void GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectSwitch*);
 
     	//-----------------------------------------------------------------------------------------

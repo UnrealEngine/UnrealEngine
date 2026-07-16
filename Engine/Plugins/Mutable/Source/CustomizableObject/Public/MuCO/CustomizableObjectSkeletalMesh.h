@@ -65,6 +65,9 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 
 	TSharedPtr<FMutableMeshContext> MeshContext;
 
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> ReferencedObjects;
+
 	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 };
 

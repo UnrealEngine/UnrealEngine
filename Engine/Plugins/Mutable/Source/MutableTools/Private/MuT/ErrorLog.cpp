@@ -305,7 +305,6 @@ namespace UE::Mutable::Private
     	TEXT("SK_CONDITIONAL"),
     	TEXT("SK_SWITCH"),
     	TEXT("SK_NEW"),
-		TEXT("SK_PARAMETER"),
 		TEXT("SK_MERGE"),
     	TEXT("SK_CONVERT"),
     	TEXT("SK_MORPH"),
@@ -360,6 +359,9 @@ namespace UE::Mutable::Private
 		TEXT("AC_LINK"),
 		TEXT("AC_CONDITIONAL"),
 		TEXT("AC_SWITCH"),
+
+		TEXT("OBJ_LOAD"),
+		TEXT("OBJ_SKPARAMETER"),
 	};
 
 	static_assert(UE_ARRAY_COUNT(s_opNames) == int32(EOpType::COUNT));

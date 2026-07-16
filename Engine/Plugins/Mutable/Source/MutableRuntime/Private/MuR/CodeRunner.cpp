@@ -219,6 +219,10 @@ namespace UE::Mutable::Private
 		AddOp(RootOp);
 	}
 
+	const FProgramCache& CodeRunner::GetMemory() const
+    {
+		return *LiveInstance->Cache;
+	}
 
 	FProgramCache& CodeRunner::GetMemory()
     {
@@ -284,21 +288,20 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalSkeletalMeshAsync(FExternalResourceId Id, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>)>& ResultCallback)
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadSkeletalMeshObjectAsync(const TStrongObjectPtr<USkeletalMesh>& Object, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>)>& ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalSkeletalMeshAsync);
 
 		if (ExternalResourceProvider)
 		{
-			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
+			if (Object.IsValid())
 			{
-				// It's a parameter mesh
 				return ExternalResourceProvider->GetSkeletalMeshAsync(
-						Id.MeshParameter, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
+						Object.Get(), LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
 			}
 			else
 			{
-				// It's a mesh reference
+				UE_LOGF(LogMutableCore, Error, "Trying to load an invalid USkeletaMesh object.");
 				check(false);
 			}
 		}
@@ -311,6 +314,17 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
+	UE::Tasks::TTask<TStrongObjectPtr<UObject>> CodeRunner::LoadObjectAsync(uint32 Id)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(LoadObjectAsync);
+
+		if (ExternalResourceProvider)
+		{
+			return ExternalResourceProvider->GetLoadedObjectAsync(Id);
+		}
+		
+		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
+	}
 
 	
 	FExtendedImageDesc CodeRunner::GetExternalImageDesc(UTexture* Image)
@@ -7306,19 +7320,15 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-		case EOpType::SK_PARAMETER:
+		case EOpType::OBJ_SKPARAMETER:
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
 				USkeletalMesh* SkeletalMesh = Parameters.GetSkeletalMeshValue(Args.variable, Index.Get());
-
-				TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
-				Result->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(SkeletalMesh);
-
-				StoreSkeletalMesh(Item, Result);
+	
+				StoreStrongObject(Item, TStrongObjectPtr<UObject>(SkeletalMesh));
 				break;
 			}
-
 		case EOpType::AC_PARAMETER:
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
@@ -7822,8 +7832,35 @@ namespace UE::Mutable::Private
 
         	case 1:
         	{
-        		// This has been moved to a task. It should have been intercepted in IssueOp.
-        		check(false);
+
+				// TODO: Remove, this is a hack to encapsulate the USkeletalMesh object as a passthrough FSkeletalMesh,
+				// which is the expected type. PassthroughObject should have type Object and could move through the system 
+				// untyped
+				//
+				// NOTE: Having the load dependency for a TPassthroughObjectPtr is not needed because TPassthroughObjectPtr 
+				// can mutate externally from ID to Object when the load is complete and is only used at the end of the 
+				// update. Here we keep the dependency, e.i., this step will only run when the load is completed. This is 
+				// done for simplicity and can be revisited once the bAsPassthrough hack is removed. In general waiting for 
+				// the load task should not be a big issue as any passthrough expression won't have expensive work.  
+				if (Args.bAsPassthrough)
+				{
+					TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+					TManagedPtr<FSkeletalMesh> PassthroughMesh = MakeManaged<FSkeletalMesh>();
+					if (Object)
+					{
+						PassthroughMesh->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(CastChecked<USkeletalMesh>(Object.Get()));
+					}
+
+					StoreSkeletalMesh(Item, PassthroughMesh);
+				}
+				else
+				{
+					// The non passtrough branch has been moved to a task. It should have been intercepted in IssueOp.
+					check(false);
+				}
+
+				break;
         	}
 
         	default:

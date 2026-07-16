@@ -101,7 +101,7 @@ namespace UE::Mutable::Private
 			bool bHaveEnoughMemory = !System.WorkingMemoryManager.IsMemoryBudgetFull();
 			if (bHaveEnoughMemory)
 			{
-				return  true;
+				return true;
 			}
 		}
 
@@ -171,10 +171,10 @@ namespace UE::Mutable::Private
 
 			// In case of aborted the value will not be read, decrease root address hit count
 			// to balance the ophit added at runner creation.
-			const bool bAborted = LiveInstance->Cache->IsAborted(CacheAddress);
+			const bool bAborted = GetMemory().IsAborted(CacheAddress);
 			if (bAborted)
 			{
-				LiveInstance->Cache->UpdateHitCount(CacheAddress, -1);
+				GetMemory().UpdateHitCount(CacheAddress, -1);
 			}
 		
 			bUnrecoverableError = bUnrecoverableError || bAborted;
@@ -514,7 +514,7 @@ namespace UE::Mutable::Private
 	/** */
 	FExtendedImageDesc CodeRunner::GetImageDescResult(FOperation::ADDRESS ResultAddress)
 	{
-		FExtendedImageDesc Result = LiveInstance->Cache->LoadImageDesc(FCacheAddress(ResultAddress, 0, 0, FScheduledOp::EType::ImageDesc));
+		FExtendedImageDesc Result = GetMemory().LoadImageDesc(FCacheAddress(ResultAddress, 0, 0, FScheduledOp::EType::ImageDesc));
 		Result.ConstantImagesNeededToGenerate = ImageDescConstantImages;
 
 		return Result;
@@ -2062,6 +2062,45 @@ namespace UE::Mutable::Private
 		return true;
 	}
 
+	class FObjectLoadTask : public CodeRunner::FIssuedTask
+	{
+	public:
+		FObjectLoadTask(const FScheduledOp& InItem, PASSTHROUGH_ID InObjectID)
+			: FIssuedTask(InItem)
+			, ObjectID(InObjectID)
+		{
+		}
+
+		// FIssuedTask interface
+		virtual bool Prepare(CodeRunner* Runner, bool& bOutFailed) override
+		{
+			bOutFailed = false;
+
+			ResultTask = Runner->LoadObjectAsync(ObjectID);
+			Event = ResultTask;
+
+			return false; // No DoWork needed.
+		}
+
+		virtual bool Complete(CodeRunner* Runner) override
+		{
+			check(ResultTask.IsCompleted());
+			Runner->StoreStrongObject(Op, ResultTask.GetResult());
+			
+			// Loaded Object references should be kept to avoid load assets multiple times 
+			// An Object load can take a lot of time to materialize as it needs to sync with 
+			// the GameThread. In general, the assets that we will be loading should be shells
+			// containing only metadata and a bulk to load the data from so it should not be a 
+			// problem to keep those around.
+			Runner->GetMemory().MarkAddressToKeep(Op);
+
+			return true;
+		}
+
+	private:
+		PASSTHROUGH_ID ObjectID = PASSTHROUGH_ID_INVALID;
+		UE::Tasks::TTask<TStrongObjectPtr<UObject>> ResultTask;
+	};
 
 	/** This task is used to load an image parameter (by its FName) or an image reference (from its ID).
 	*/
@@ -2210,11 +2249,11 @@ namespace UE::Mutable::Private
 
 	/** This task is used to load a SkeletalMesh parameter (by its FName) or a mesh reference (from its ID).
 	*/
-	class FSkeletalMeshExternalLoadTask : public CodeRunner::FIssuedTask
+	class FSkeletalMeshObjectLoadTask : public CodeRunner::FIssuedTask
 	{
 	public:
 
-		FSkeletalMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, uint16 SkeletalMeshOptions, uint32 MeshID, uint8 ConversionFlags);
+		FSkeletalMeshObjectLoadTask(const FScheduledOp&, TObjectPtr<USkeletalMesh> Object, uint16 SkeletalMeshOptions, uint32 MeshID, uint8 ConversionFlags);
 
 		// FIssuedTask interface
 		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
@@ -2222,7 +2261,7 @@ namespace UE::Mutable::Private
 
 	private:
 
-		CodeRunner::FExternalResourceId Id;
+		TStrongObjectPtr<USkeletalMesh> Object;
 	
 		const uint16 SkeletalMeshOptions = 0;
 		uint32 MeshID;
@@ -2234,9 +2273,9 @@ namespace UE::Mutable::Private
 	};
 
 
-	FSkeletalMeshExternalLoadTask::FSkeletalMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, uint16 InSkeletalMeshOptions, uint32 InMeshID, uint8 InConversionFlags)
+	FSkeletalMeshObjectLoadTask::FSkeletalMeshObjectLoadTask(const FScheduledOp& InOp, TObjectPtr<USkeletalMesh> InObject, uint16 InSkeletalMeshOptions, uint32 InMeshID, uint8 InConversionFlags)
 		: FIssuedTask(InOp)
-		, Id(InId)
+		, Object(InObject)
 		, SkeletalMeshOptions(InSkeletalMeshOptions)
 		, MeshID(InMeshID)
 		, ConversionFlags(InConversionFlags)
@@ -2244,7 +2283,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool FSkeletalMeshExternalLoadTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
+	bool FSkeletalMeshObjectLoadTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
 	{
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FMeshExternalLoadTask_Prepare);
@@ -2291,21 +2330,21 @@ namespace UE::Mutable::Private
 			Result = InResult;
 		};
 
-		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalSkeletalMeshAsync(
-					Id, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
+		Tie(Event, ExternalCleanUpFunc) = Runner->LoadSkeletalMeshObjectAsync(
+					Object, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
 
 		// return false indicating there is no work to do so Event is not overriden by a DoWork task.
 		return false;
 	}
 
 
-	bool FSkeletalMeshExternalLoadTask::Complete(CodeRunner* Runner)
+	bool FSkeletalMeshObjectLoadTask::Complete(CodeRunner* Runner)
 	{
 		if (ExternalCleanUpFunc)
 		{
 			Invoke(ExternalCleanUpFunc);
 		}
-
+		
 		Runner->StoreSkeletalMesh(Op, Result);
 		
 		bool bSuccess = true;
@@ -2328,6 +2367,13 @@ namespace UE::Mutable::Private
 
 		switch (type)
 		{
+
+		case EOpType::OBJ_LOAD:
+		{
+			FOperation::FObjectLoadArgs Args = Program.GetOpArgs<FOperation::FObjectLoadArgs>(Item.At);
+			Issued = MakeShared<FObjectLoadTask>(Item, Args.ObjectID);
+			break;
+		}
 		case EOpType::ME_CONSTANT:
 		{
 			FOperation::MeshConstantArgs Args = Program.GetOpArgs<FOperation::MeshConstantArgs>(Item.At);
@@ -2408,17 +2454,19 @@ namespace UE::Mutable::Private
 
 		case EOpType::SK_CONVERT:
 		{
-			if (Item.Stage == 1)
+			FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
+			if (Item.Stage == 1 && !Args.bAsPassthrough)
 			{
-				FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
-
-				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
-
-				CodeRunner::FExternalResourceId FullId;
-				FullId.MeshParameter = SkeletalMesh->PassthroughObject.Get();
+				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+				
+				TObjectPtr<USkeletalMesh> SkeletalMeshObject;
+				if (Object)
+				{
+					SkeletalMeshObject = CastChecked<USkeletalMesh>(Object.Get());
+				}
 
 				uint16 SkeletalMeshExecutionOptions = Item.ExecutionOptions;
-				Issued = MakeShared<FSkeletalMeshExternalLoadTask>(Item, FullId, SkeletalMeshExecutionOptions, Args.MeshID, Args.ConversionFlags);
+				Issued = MakeShared<FSkeletalMeshObjectLoadTask>(Item, SkeletalMeshObject, SkeletalMeshExecutionOptions, Args.MeshID, Args.ConversionFlags);
 			}
 
 			break;

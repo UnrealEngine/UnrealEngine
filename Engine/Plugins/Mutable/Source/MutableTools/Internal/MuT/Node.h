@@ -153,8 +153,10 @@ namespace UE::Mutable::Private
 			SkeletalMeshClipWithSkeletalMesh,
 
 			SkeletalMeshObject,
+			SkeletalMeshObjectCast,
 			SkeletalMeshObjectConvert,
 			SkeletalMeshObjectParameter,
+			SkeletalMeshObjectReference,
 			SkeletalMeshObjectSwitch,
 
 			AnimClass,

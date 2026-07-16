@@ -20,6 +20,7 @@ namespace UE::Mutable::Private
 
 		/** Used by some parameter types (Mesh) to specify which subdata from the actual parameter value should be used in the operation. */
 		uint8 ConversionFlags = 0;
+		uint8 bAsPassthrough = false;
 		uint32 MeshID = 0;
 
 		ASTChild SkeletalMeshObject;
