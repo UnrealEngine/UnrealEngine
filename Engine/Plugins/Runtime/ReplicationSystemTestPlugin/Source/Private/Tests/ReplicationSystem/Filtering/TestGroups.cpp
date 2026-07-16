@@ -807,4 +807,63 @@ UE_NET_TEST_FIXTURE(FTestGroupsFixture, GroupFilterAPISubObjectIsFilteredOutWith
 	}
 }
 
+// Reserved groups (NetGroupOwner/NetGroupReplay) must keep their fixed indices, so emptying one must not destroy it.
+UE_NET_TEST_FIXTURE(FTestGroupsFixture, ReservedSubObjectFilterGroupSurvivesBecomingEmpty)
+{
+	const FNetObjectGroupHandle OwnerGroupHandle = Server->ReplicationSystem->GetNetGroupOwnerNetObjectGroup();
+
+	// Sanity check the starting state: the reserved owner group exists and is a subobject filter group.
+	UE_NET_ASSERT_TRUE(OwnerGroupHandle.IsValid());
+	UE_NET_ASSERT_TRUE(OwnerGroupHandle.IsNetGroupOwnerNetObjectGroup());
+	UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsValidGroup(OwnerGroupHandle));
+	UE_NET_ASSERT_TRUE(ServerFiltering->IsSubObjectFilterGroup(OwnerGroupHandle));
+
+	// Give the reserved group a member and let filtering run so the group is active.
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->ReplicationSystem->AddToGroup(OwnerGroupHandle, ServerSubObject->NetRefHandle);
+
+	Filter();
+
+	// Remove the last member. This marks the reserved group dirty and empty, which is the state UpdateSubObjectFilters
+	// would otherwise destroy.
+	Server->ReplicationSystem->RemoveFromGroup(OwnerGroupHandle, ServerSubObject->NetRefHandle);
+
+	// Run filtering again so UpdateSubObjectFilters processes the now empty, dirty group.
+	Filter();
+
+	// The reserved group must still exist and keep its reserved index.
+	UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsValidGroup(OwnerGroupHandle));
+	UE_NET_ASSERT_TRUE(ServerFiltering->IsSubObjectFilterGroup(OwnerGroupHandle));
+	UE_NET_ASSERT_NE(ServerGroups->GetGroup(OwnerGroupHandle), (FNetObjectGroup*)nullptr);
+
+	const FNetObjectGroupHandle OwnerGroupHandleAfter = Server->ReplicationSystem->GetNetGroupOwnerNetObjectGroup();
+	UE_NET_ASSERT_TRUE(OwnerGroupHandleAfter.IsNetGroupOwnerNetObjectGroup());
+	UE_NET_ASSERT_EQ(OwnerGroupHandleAfter.GetGroupIndex(), OwnerGroupHandle.GetGroupIndex());
+}
+
+// Once emptied, a reserved group must still accept new members at its original index.
+UE_NET_TEST_FIXTURE(FTestGroupsFixture, ReservedSubObjectFilterGroupStaysUsableAfterBecomingEmpty)
+{
+	const FNetObjectGroupHandle OwnerGroupHandle = Server->ReplicationSystem->GetNetGroupOwnerNetObjectGroup();
+	const FNetObjectGroupHandle::FGroupIndexType ReservedIndex = OwnerGroupHandle.GetGroupIndex();
+
+	// Add a member, empty the group and let filtering churn it.
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->ReplicationSystem->AddToGroup(OwnerGroupHandle, ServerSubObject->NetRefHandle);
+	Filter();
+	Server->ReplicationSystem->RemoveFromGroup(OwnerGroupHandle, ServerSubObject->NetRefHandle);
+	Filter();
+
+	// Adding a new member to the still-reserved group has to work and target the same reserved index.
+	UReplicatedTestObject* ServerSubObject2 = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->ReplicationSystem->AddToGroup(OwnerGroupHandle, ServerSubObject2->NetRefHandle);
+	Filter();
+
+	UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsValidGroup(OwnerGroupHandle));
+	UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsInGroup(OwnerGroupHandle, ServerSubObject2->NetRefHandle));
+	UE_NET_ASSERT_EQ(Server->ReplicationSystem->GetNetGroupOwnerNetObjectGroup().GetGroupIndex(), ReservedIndex);
+}
+
 }

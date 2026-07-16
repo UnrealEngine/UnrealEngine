@@ -2319,6 +2319,13 @@ void FReplicationFiltering::UpdateSubObjectFilters()
 	auto UpdateSubObjectFilterGroup = [this](uint32 BitIndex)
 	{
 		FNetObjectGroupHandle::FGroupIndexType GroupIndex = static_cast<FNetObjectGroupHandle::FGroupIndexType>(BitIndex);
+		
+		// Never destroy reserved groups as their index is fixed and hardcoded
+		if (FNetObjectGroupHandle::IsReservedNetObjectGroupIndex(GroupIndex))
+		{
+			return;
+		}
+
 		if (const FNetObjectGroup* Group = Groups->GetGroupFromIndex(GroupIndex);
 			Group && Group->Members.IsEmpty())
 		{
