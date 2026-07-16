@@ -134,7 +134,7 @@ public:
 	FPCGTaskId GetGraphExecutionTaskId() const { return GraphExecutionTaskId; }
 
 	/** Push frame onto top of stack. */
-	void PushFrame(const FPCGStackFrame& Frame) { ensure(Frame.Object || Frame.LoopIndex >= 0); StackFrames.Add(Frame); }
+	void PushFrame(const FPCGStackFrame& Frame) { ensure(Frame.Object.IsLoaded() || Frame.LoopIndex >= 0); StackFrames.Add(Frame); }
 	void PushFrame(const UObject* InFrameObject) { ensure(InFrameObject); StackFrames.Emplace(InFrameObject); }
 	void PushFrame(int32 FrameLoopIndex) { StackFrames.Emplace(FrameLoopIndex); }
 

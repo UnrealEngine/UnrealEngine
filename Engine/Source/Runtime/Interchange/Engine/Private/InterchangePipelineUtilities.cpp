@@ -328,7 +328,7 @@ namespace UE::Interchange
 			{
 				if (UInterchangePythonPipelineAsset* PythonPipeline = Cast<UInterchangePythonPipelineAsset>(AssetData.GetAsset()))
 				{
-					if (PythonPipeline->PythonClass && PythonPipeline->PythonClass.Get()->IsChildOf<UInterchangePipelineBase>())
+					if (PythonPipeline->PythonClass.IsLoaded() && PythonPipeline->PythonClass.Get()->IsChildOf<UInterchangePipelineBase>())
 					{
 						UClass* PipelineClass = PythonPipeline->GetClass();
 						ClassPathToClassMap.Add(FSoftClassPath::GetOrCreateIDForClass(PipelineClass), PipelineClass);
@@ -429,7 +429,7 @@ namespace UE::Interchange
 				{
 					if (UInterchangePythonPipelineAsset* PythonPipeline = Cast<UInterchangePythonPipelineAsset>(Asset.GetAsset()))
 					{
-						if (PythonPipeline->PythonClass && PythonPipeline->PythonClass.Get()->IsChildOf<UInterchangePipelineBase>())
+						if (PythonPipeline->PythonClass.IsLoaded() && PythonPipeline->PythonClass.Get()->IsChildOf<UInterchangePipelineBase>())
 						{
 							PipelineCandidates.Add(PythonPipeline->GetClass());
 						}
