@@ -654,6 +654,21 @@ static void EmitModeTrampolinesForAddressTakes(Module& M, ImportedFunctions& Imp
         Trampoline->addFnAttr(Attribute::AlwaysInline);
         SetMode(*Trampoline, autortfm_mode_enable);
 
+        // Propagate the hot-patch padding of a hot-patchable function
+        // (INSTRUMENTATION_FUNCTION_HOTPATCHABLE) to its trampoline. Such a
+        // function reserves NOP padding around its entry so the instrumentation
+        // runtime can patch it atomically. Once its address is taken, the
+        // trampoline is the entry point reached through the function pointer or
+        // vtable slot, so it must carry the same padding to stay patchable.
+        for (const char* AttrName :
+            { "patchable-function-entry", "patchable-function-prefix" })
+        {
+            if (F->hasFnAttribute(AttrName))
+            {
+                Trampoline->addFnAttr(F->getFnAttribute(AttrName));
+            }
+        }
+
         BasicBlock* const BB = BasicBlock::Create(C, "", Trampoline);
         IRBuilder<> Builder(BB);
 
