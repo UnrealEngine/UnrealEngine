@@ -12,6 +12,12 @@ float2 ScaleUV;
 float RotationRadians;
 float2 Translation;
 float AspectRatio;
+uint bCropToFrame;
+uint bInvertedAlpha;
+float4 CropInsets;        // Per-side crop, frame UV fractions: x=Left, y=Top, z=Right, w=Bottom
+float4 CropSoftnessSides; // Per-side feather, frame-height fraction: x=Left, y=Top, z=Right, w=Bottom
+uint CropFalloff;         // Feather roll-off shape (ECompositeCropFalloff): 0=Linear, 1=Smooth, 2=Gaussian, 3=Exponential
+float4 InputUVBilinearBounds; // Bilinear-safe input texture UV bounds (half-texel inset of the ViewRect): xy=min, zw=max
 
 void MainPS(
     float4 SvPosition : SV_POSITION,
@@ -41,5 +47,71 @@ void MainPS(
     UV += UVPivot;
 
     float2 InputUV = ApplyScreenTransform(UV, OutputViewportUVToInputTextureUV);
+
+    // Clamp to the input's bilinear-safe UV bounds (a half-texel inset of its ViewRect). The input is often a
+    // sub-rect of a larger pooled texture, and the sampler clamps to the whole texture, not the ViewRect — so
+    // without this the edge tap bleeds neighbouring/garbage texels in, showing a 1px noisy rim around the frame
+    // (most visible on masked content) the moment any non-identity transform activates this pass.
+    InputUV = clamp(InputUV, InputUVBilinearBounds.xy, InputUVBilinearBounds.zw);
+
     OutColor = Input_Texture.Sample(Input_Sampler, InputUV);
+
+    // Crop to a per-side inset rect within the source frame: pixels outside the crop become
+    // transparent (revealing underlying layers at merge) instead of smearing clamped edge
+    // texels. Each side has its own feather (fraction of frame height, aspect-corrected so
+    // the falloff is visually uniform); at 0 the edge is anti-aliased over ~1 output pixel.
+    // Colors are alpha-premultiplied, so RGB scales with coverage.
+    //
+    // Technique: per-side penetration into each feather band, with adjacent sides combined
+    // as a Euclidean length so corners round smoothly (no pointy mitre); the gaussian
+    // profile is renormalized to hit exactly 0 at the crop edge and 1 at the feather inset.
+    BRANCH
+    if (bCropToFrame)
+    {
+        float PixelWidth = max(max(fwidth(UV.x * AspectRatio), fwidth(UV.y)), 1e-6);
+        float4 Feather = max(CropSoftnessSides, PixelWidth.xxxx);   // >= ~1px so hard edges stay AA'd
+
+        // Signed distances to the four crop edges, in frame-height (iso) units (x=Left, y=Top, z=Right,
+        // w=Bottom), outset by one output pixel. The outset keeps kept content fully opaque right up to the
+        // crop edge and lands the anti-aliased fade just OUTSIDE it; without it the falloff reaches 0 coverage
+        // exactly at the edge and eats the outermost ~1px of content, showing a transparent rim around the
+        // frame on any non-identity transform. Negligible for wide soft feathers.
+        float4 Dist = float4(
+            (UV.x - CropInsets.x) * AspectRatio,
+            UV.y - CropInsets.y,
+            ((1.0 - CropInsets.z) - UV.x) * AspectRatio,
+            ((1.0 - CropInsets.w) - UV.y)) + PixelWidth;
+
+        // Per-side penetration into the feather band: 0 fully inside, 1 at/beyond the crop edge.
+        float4 Pen = saturate(1.0 - Dist / Feather);
+
+        // Combine horizontal and vertical penetrations as a length for rounded corners.
+        float P = length(float2(max(Pen.x, Pen.z), max(Pen.y, Pen.w)));
+        float T = saturate(1.0 - P);   // 1 fully inside, 0 at the crop edge
+
+        // Opacity roll-off shape, selected by CropFalloff (ECompositeCropFalloff). All map T: inside->1, edge->0.
+        // Gaussian and Exponential share the same K so their overall softness is comparable.
+        const float K = 4.5;
+        float Coverage;
+        if (CropFalloff == 0)       // Linear
+        {
+            Coverage = T;
+        }
+        else if (CropFalloff == 1)  // Smooth (smoothstep)
+        {
+            Coverage = smoothstep(0.0, 1.0, T);
+        }
+        else if (CropFalloff == 3)  // Exponential (sharp: opaque almost to the edge, thin rapid fade)
+        {
+            Coverage = (1.0 - exp(-K * T)) / (1.0 - exp(-K));
+        }
+        else                        // Gaussian (default)
+        {
+            float Falloff = 1.0 - T;
+            Coverage = (exp(-K * Falloff * Falloff) - exp(-K)) / (1.0 - exp(-K));
+        }
+
+        const float TransparentAlpha = bInvertedAlpha ? 1.0 : 0.0;
+        OutColor = lerp(float4(0.0, 0.0, 0.0, TransparentAlpha), OutColor, Coverage);
+    }
 }

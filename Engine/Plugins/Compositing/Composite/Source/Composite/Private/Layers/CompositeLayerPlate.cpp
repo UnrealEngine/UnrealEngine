@@ -188,6 +188,10 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	OverscanPass = CreateDefaultSubobject<UCompositePassTransform2D>(TEXT("CompositeOverscanPass"));
 	OverscanPass->ScaleMode = ECompositePassScaleMode::None;
 	OverscanPass->bRemoveOverscan = true;
+	// Overscan removal only zooms to crop the overscan border; it must NOT crop-to-frame. bCropToFrame now
+	// defaults to true (for the user-facing gizmo crop), and leaving it on here feathers the frame edge to
+	// transparent, showing a translucent rim on the overscan-removed image. Disable cropping on this pass.
+	OverscanPass->bCropToFrame = false;
 
 #if WITH_EDITOR
 	// If we are not the class default object...
