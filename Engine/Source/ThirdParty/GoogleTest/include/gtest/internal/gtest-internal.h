@@ -671,11 +671,48 @@ void GenerateNamesRecursively(Types, std::vector<std::string>* result, int i) {
                                           i + 1);
 }
 
+// UE local mod: GenerateNames used to walk the type list through
+// GenerateNamesRecursively, instantiating one function per type-list suffix.
+// Those functions are near-identical and each references the next, which makes
+// linker identical-code-folding converge one global round per list entry.
+// Generate all names inside a single function via an index pack instead.
+// IndexSequence/MakeIndexSequence are defined further below in this header.
+template <size_t... Is>
+struct IndexSequence;
+template <size_t N>
+struct MakeIndexSequence;
+
+template <typename Types>
+struct TypeListLength {
+  static const size_t value = 1 + TypeListLength<typename Types::Tail>::value;
+};
+
+template <>
+struct TypeListLength<Types0> {
+  static const size_t value = 0;
+};
+
+template <typename Types, size_t N>
+struct TypeListElement {
+  typedef typename TypeListElement<typename Types::Tail, N - 1>::type type;
+};
+
+template <typename Types>
+struct TypeListElement<Types, 0> {
+  typedef typename Types::Head type;
+};
+
+template <typename NameGenerator, typename Types, size_t... Is>
+std::vector<std::string> GenerateNamesImpl(IndexSequence<Is...>) {
+  return std::vector<std::string>{
+      NameGenerator::template GetName<typename TypeListElement<Types, Is>::type>(
+          static_cast<int>(Is))...};
+}
+
 template <typename NameGenerator, typename Types>
 std::vector<std::string> GenerateNames() {
-  std::vector<std::string> result;
-  GenerateNamesRecursively<NameGenerator>(Types(), &result, 0);
-  return result;
+  return GenerateNamesImpl<NameGenerator, Types>(
+      typename MakeIndexSequence<TypeListLength<Types>::value>::type());
 }
 
 // TypeParameterizedTest<Fixture, TestSel, Types>::Register()
