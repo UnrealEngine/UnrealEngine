@@ -196,6 +196,10 @@ namespace UE::Audio::Insights
 		virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() { return nullptr; }
 		virtual TSharedRef<SWidget> CreateFilterBarWidget() { return SNullWidget::NullWidget; }
 
+		virtual TSharedPtr<SWidget> GetSearchFieldsMenuWidget() { return nullptr; }
+
+		UE_API void SetSearchBoxEnabled(const bool bInEnabled);
+
 		UE_API virtual TSharedRef<SWidget> CreateSettingsButtonWidget();
 		virtual TSharedRef<SWidget> OnGetSettingsMenuContent() { return SNullWidget::NullWidget; }
 		virtual FText OnGetSettingsMenuToolTip() { return FText::GetEmpty(); }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
+#include "Settings/SearchFieldsMenu.h"
 #include "Settings/SoundDashboardSettings.h"
 #include "Settings/VisibleColumnsSettingsMenu.h"
 #include "Views/SoundPlotsWidgetView.h"
@@ -173,6 +174,8 @@ namespace UE::Audio::Insights
 		UE_API TSharedRef<SWidget> OnGetSettingsMenuContent();
 		UE_API TSharedRef<SWidget> MakeSettingsButtonWidget();
 
+		UE_API virtual TSharedPtr<SWidget> GetSearchFieldsMenuWidget() override;
+
 		void UpdateMaxStoppedSoundTimeout();
 
 #if WITH_EDITOR
@@ -281,6 +284,9 @@ namespace UE::Audio::Insights
 		TSharedPtr<FVisibleColumnsSettingsMenu<FSoundDashboardVisibleColumns>> VisibleColumnsSettingsMenu;
 		TOptional<FSoundDashboardVisibleColumns> InitVisibleColumnSettings;
 		FSoundPlotsDashboardPlotRanges DefaultPlotRanges;
+
+		TSharedPtr<FSearchFieldsMenu<FSoundDashboardSearchFields>> SearchFieldsMenu;
+		FSoundDashboardSearchFields InitSearchFields;
 	};
 } // namespace UE::Audio::Insights
 

@@ -285,6 +285,8 @@ namespace UE::Audio::Insights
 		{
 			FilterBarButton = CreateFilterBarButtonWidget();
 
+			const TSharedPtr<SWidget> SearchFieldsMenu = GetSearchFieldsMenuWidget();
+
 			FilteredEntriesListView = SNew(SScrollableListView<TSharedPtr<IDashboardDataViewEntry>>)
 			.ListItemsSource(&DataViewEntries)
 			.OnContextMenuOpening(this, &FTraceTableDashboardViewFactory::OnConstructContextMenu)
@@ -347,6 +349,14 @@ namespace UE::Audio::Insights
 					]
 				]
 
+				// Search fields dropdown
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SearchFieldsMenu.IsValid() ? SearchFieldsMenu.ToSharedRef() : SNullWidget::NullWidget
+				]
+
 				// Optional : Active filters area
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -381,6 +391,20 @@ namespace UE::Audio::Insights
 	{
 		SearchBoxFilterText = NewText;
 		UpdateFilterReason = EProcessReason::FilterUpdated;
+	}
+
+	void FTraceTableDashboardViewFactory::SetSearchBoxEnabled(const bool bInEnabled)
+	{
+		if (SearchBoxWidget.IsValid())
+		{
+			SearchBoxWidget->SetEnabled(bInEnabled);
+
+			if (!bInEnabled)
+			{
+				// Clearing the text routes through OnTextChanged, which clears the filter text and re-filters
+				SearchBoxWidget->SetText(FText::GetEmpty());
+			}
+		}
 	}
 
 

@@ -340,7 +340,10 @@ namespace UE::Audio::Insights
 		float RelativeRenderCostDataPoint = 0.0f;
 
 		FText ActorLabel;
+		FString ActorLabelStr;
+
 		FText AudioComponentName;
+		FString AudioComponentNameStr;
 
 	private:
 		FString FullName;

@@ -60,12 +60,32 @@ namespace UE::Audio::Insights
 		return nullptr;
 	}
 
+	TSharedPtr<SWidget> FTraceTreeDashboardViewFactory::GetSearchFieldsMenuWidget()
+	{
+		return nullptr;
+	}
+
+	void FTraceTreeDashboardViewFactory::SetSearchBoxEnabled(const bool bInEnabled)
+	{
+		if (SearchBoxWidget.IsValid())
+		{
+			SearchBoxWidget->SetEnabled(bInEnabled);
+
+			if (!bInEnabled)
+			{
+				// Clearing the text routes through OnTextChanged, which clears the filter text and re-filters
+				SearchBoxWidget->SetText(FText::GetEmpty());
+			}
+		}
+	}
+
 	TSharedRef<SWidget> FTraceTreeDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		if (!DashboardWidget.IsValid())
 		{
 			const TSharedPtr<SWidget> FilterBar = GetFilterBarWidget();
 			const TSharedPtr<SWidget> FilterBarButton = GetFilterBarButtonWidget();
+			const TSharedPtr<SWidget> SearchFieldsMenu = GetSearchFieldsMenuWidget();
 
 			SAssignNew(DashboardWidget, SVerticalBox)
 			.Clipping(EWidgetClipping::ClipToBounds)
@@ -103,6 +123,13 @@ namespace UE::Audio::Insights
 						.MinDesiredWidth(100)
 						.OnTextChanged(this, &FTraceTreeDashboardViewFactory::SetSearchBoxFilterText)
 					]
+				]
+				// Search fields dropdown
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SearchFieldsMenu.IsValid() ? SearchFieldsMenu.ToSharedRef() : SNullWidget::NullWidget
 				]
 				// Active filters area
 				+ SHorizontalBox::Slot()

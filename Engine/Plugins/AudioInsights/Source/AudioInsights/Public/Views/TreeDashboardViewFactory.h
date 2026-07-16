@@ -79,6 +79,8 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedPtr<SWidget> GetFilterBarWidget();
 		UE_API virtual TSharedPtr<SWidget> GetFilterBarButtonWidget();
 
+		UE_API virtual TSharedPtr<SWidget> GetSearchFieldsMenuWidget();
+
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs);
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& Column) = 0;
@@ -92,6 +94,8 @@ namespace UE::Audio::Insights
 
 		UE_API const FText& GetSearchFilterText() const;
 		UE_API virtual void SetSearchBoxFilterText(const FText& NewText);
+
+		UE_API void SetSearchBoxEnabled(const bool bInEnabled);
 
 		UE_API virtual void RefreshFilteredEntriesListView() override;
 

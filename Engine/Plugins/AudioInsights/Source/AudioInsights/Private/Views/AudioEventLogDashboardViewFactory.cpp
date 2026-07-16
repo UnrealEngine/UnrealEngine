@@ -420,7 +420,12 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		const FString FilterString = GetSearchFilterText().ToString();
-		FTraceTableDashboardViewFactory::FilterEntries<FAudioEventLogTraceProvider>([this, &FilterString](const IDashboardDataViewEntry& Entry)
+		const FAudioEventLogSearchFields SearchFields = SearchFieldsMenu.IsValid() ? SearchFieldsMenu->GetSettings() : FAudioEventLogSearchFields();
+
+		// When no fields are selected there is nothing to match against, so don't filter anything out
+		const bool bSearchFieldsActive = !SearchFieldsMenu.IsValid() || SearchFieldsMenu->AreAnyFieldsEnabled();
+
+		FTraceTableDashboardViewFactory::FilterEntries<FAudioEventLogTraceProvider>([this, &FilterString, &SearchFields, bSearchFieldsActive](const IDashboardDataViewEntry& Entry)
 		{
 			UpdateCustomEventLogFilters(Entry);
 
@@ -432,11 +437,24 @@ namespace UE::Audio::Insights
 
 			if (bPassesEventTypeFilter)
 			{
-				if (FilterString.IsNumeric() && LexToString(EventLogEntry.PlayOrder).Equals(FilterString))
+				if (!bSearchFieldsActive)
 				{
 					return true;
 				}
-				else if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorLabel.Contains(FilterString) || EventLogEntry.AudioComponentName.Contains(FilterString))
+
+				if (SearchFields.bObjectID && FilterString.IsNumeric() && LexToString(EventLogEntry.PlayOrder).Equals(FilterString))
+				{
+					return true;
+				}
+				if (SearchFields.bAsset && EventLogEntry.GetDisplayName().ToString().Contains(FilterString))
+				{
+					return true;
+				}
+				if (SearchFields.bActor && EventLogEntry.ActorLabel.Contains(FilterString))
+				{
+					return true;
+				}
+				if (SearchFields.bAudioComponent && EventLogEntry.AudioComponentName.Contains(FilterString))
 				{
 					return true;
 				}
@@ -756,6 +774,35 @@ namespace UE::Audio::Insights
 		}
 
 		return FilterBar.ToSharedRef();
+	}
+
+	TSharedPtr<SWidget> FAudioEventLogDashboardViewFactory::GetSearchFieldsMenuWidget()
+	{
+		if (!SearchFieldsMenu.IsValid())
+		{
+			FSearchFieldsMenu<FAudioEventLogSearchFields>::FFieldList Fields;
+			Fields.Emplace(LOCTEXT("EventLogSearch_Asset", "Asset"), &FAudioEventLogSearchFields::bAsset);
+			Fields.Emplace(LOCTEXT("EventLogSearch_Actor", "Actor"), &FAudioEventLogSearchFields::bActor);
+			Fields.Emplace(LOCTEXT("EventLogSearch_AudioComponent", "Audio Component"), &FAudioEventLogSearchFields::bAudioComponent);
+			Fields.Emplace(LOCTEXT("EventLogSearch_ObjectID", "Object ID"), &FAudioEventLogSearchFields::bObjectID);
+
+			SearchFieldsMenu = MakeShared<FSearchFieldsMenu<FAudioEventLogSearchFields>>(MoveTemp(Fields), InitSearchFields);
+
+			SearchFieldsMenu->OnSearchFieldsUpdated.AddSPLambda(this, [this]()
+			{
+				// Re-run filtering with the current search text against the updated field set
+				UpdateFilterReason = EProcessReason::FilterUpdated;
+
+				// Disable (and clear) the search box when no fields are selected
+				SetSearchBoxEnabled(SearchFieldsMenu->AreAnyFieldsEnabled());
+
+#if WITH_EDITOR
+				FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+			});
+		}
+
+		return SearchFieldsMenu->MakeComboButton();
 	}
 
 	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::CreateSettingsButtonWidget()
@@ -1361,6 +1408,14 @@ namespace UE::Audio::Insights
 		}
 
 		NameJustification = InSettings.NameJustification == EAudioEventLogNameJustification::Right ? ETextJustify::Right : ETextJustify::Left;
+
+		InitSearchFields = InSettings.SearchFields;
+
+		if (SearchFieldsMenu.IsValid())
+		{
+			SearchFieldsMenu->ReadFromSettings(InSettings.SearchFields);
+			SetSearchBoxEnabled(SearchFieldsMenu->AreAnyFieldsEnabled());
+		}
 	}
 
 	void FAudioEventLogDashboardViewFactory::OnWriteEditorSettings(FAudioEventLogSettings& OutSettings)
@@ -1391,6 +1446,11 @@ namespace UE::Audio::Insights
 		OutSettings.NameJustification = NameJustification == ETextJustify::Right ? EAudioEventLogNameJustification::Right : EAudioEventLogNameJustification::Left;
 
 		OutSettings.BookmarkTriggerEventNames = BookmarkTriggerEventNames;
+
+		if (SearchFieldsMenu.IsValid())
+		{
+			SearchFieldsMenu->WriteToSettings(OutSettings.SearchFields);
+		}
 	}
 
 	void FAudioEventLogDashboardViewFactory::RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings)

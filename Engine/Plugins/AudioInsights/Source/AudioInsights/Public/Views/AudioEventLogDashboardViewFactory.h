@@ -3,6 +3,7 @@
 
 #include "Filters/GenericFilter.h"
 #include "Settings/AudioEventLogSettings.h"
+#include "Settings/SearchFieldsMenu.h"
 #include "Settings/VisibleColumnsSettingsMenu.h"
 #include "Templates/SharedPointer.h"
 #include "Views/SAudioFilterBar.h"
@@ -82,6 +83,8 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() override;
 		UE_API virtual TSharedRef<SWidget> CreateFilterBarWidget() override;
 
+		UE_API virtual TSharedPtr<SWidget> GetSearchFieldsMenuWidget() override;
+
 		UE_API virtual TSharedRef<SWidget> CreateSettingsButtonWidget() override;
 		UE_API virtual TSharedRef<SWidget> OnGetSettingsMenuContent() override;
 		UE_API virtual FText OnGetSettingsMenuToolTip() override;
@@ -152,6 +155,8 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>> VisibleColumnsSettingsMenu;
+		TSharedPtr<FSearchFieldsMenu<FAudioEventLogSearchFields>> SearchFieldsMenu;
+		FAudioEventLogSearchFields InitSearchFields;
 
 		TWeakPtr<IDashboardDataViewEntry> FocusedItem;
 		

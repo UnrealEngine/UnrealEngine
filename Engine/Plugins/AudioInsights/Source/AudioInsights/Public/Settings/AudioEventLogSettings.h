@@ -81,6 +81,24 @@ struct FAudioEventLogVisibleColumns : public FVisibleColumnsSettings
 };
 
 USTRUCT()
+struct FAudioEventLogSearchFields
+{
+	GENERATED_BODY()
+
+	UPROPERTY(config)
+	bool bAsset = true;
+
+	UPROPERTY(config)
+	bool bActor = true;
+
+	UPROPERTY(config)
+	bool bAudioComponent = true;
+
+	UPROPERTY(config)
+	bool bObjectID = true;
+};
+
+USTRUCT()
 struct FAudioEventLogSettings
 {
 	GENERATED_BODY()
@@ -107,6 +125,10 @@ struct FAudioEventLogSettings
 	/** Visibility of columns in the Event Log tab */
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
 	FAudioEventLogVisibleColumns VisibleColumns;
+
+	/** Which fields the search box filters against - controlled by the search bar dropdown, hidden in the Editor Preferences */
+	UPROPERTY(config, meta = (HideInDetailPanel))
+	FAudioEventLogSearchFields SearchFields;
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnReadEventLogSettings, const FAudioEventLogSettings&);

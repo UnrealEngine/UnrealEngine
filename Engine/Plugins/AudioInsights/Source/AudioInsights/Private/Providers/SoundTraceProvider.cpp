@@ -403,7 +403,9 @@ namespace UE::Audio::Insights
 			RestoreCachedStateForEntry(ActiveSoundEntryRef);
 
 			ActiveSoundEntryRef.ActorLabel = FText::FromString(*Msg.ActorLabel);
+			ActiveSoundEntryRef.ActorLabelStr = Msg.ActorLabel;
 			ActiveSoundEntryRef.AudioComponentName = FText::FromString(*Msg.AudioComponentName);
+			ActiveSoundEntryRef.AudioComponentNameStr = Msg.AudioComponentName;
 		};
 
 
@@ -441,7 +443,9 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
 			SoundWaveEntry->ActorLabel = FText::FromString(*Msg.ActorLabel);
+			SoundWaveEntry->ActorLabelStr = Msg.ActorLabel;
 			SoundWaveEntry->AudioComponentName = FText::FromString(*Msg.AudioComponentName);
+			SoundWaveEntry->AudioComponentNameStr = Msg.AudioComponentName;
 
 			if (PlottingSoundEntries.Contains(SoundWaveEntry->GetEntryID()))
 			{
@@ -966,7 +970,9 @@ namespace UE::Audio::Insights
 			OutActiveSoundEntry.EntryType = Msg.EntryType;
 			OutActiveSoundEntry.bForceKeepEntryAlive = false;
 			OutActiveSoundEntry.ActorLabel = FText::FromString(*Msg.ActorLabel);
+			OutActiveSoundEntry.ActorLabelStr = Msg.ActorLabel;
 			OutActiveSoundEntry.AudioComponentName = FText::FromString(*Msg.AudioComponentName);
+			OutActiveSoundEntry.AudioComponentNameStr = Msg.AudioComponentName;
 
 			if (!OutActiveSoundEntry.bIsPlotActive)
 			{
@@ -985,7 +991,9 @@ namespace UE::Audio::Insights
 			ChildEntry->Timestamp = Msg.Timestamp;
 			ChildEntry->SetName(*Msg.Name);
 			ChildEntry->ActorLabel = FText::FromString(*Msg.ActorLabel);
+			ChildEntry->ActorLabelStr = Msg.ActorLabel;
 			ChildEntry->AudioComponentName = FText::FromString(*Msg.AudioComponentName);
+			ChildEntry->AudioComponentNameStr = Msg.AudioComponentName;
 			ChildEntry->EntryType = Msg.EntryType;
 			ChildEntry->bForceKeepEntryAlive = false;
 

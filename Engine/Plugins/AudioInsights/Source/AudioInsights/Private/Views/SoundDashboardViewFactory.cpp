@@ -96,11 +96,41 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 		}
 
-		bool SetFilteredVisibility(IDashboardDataTreeViewEntry& InEntry, const FString& InFilterString)
+		bool PassedTextFilter(const FSoundDashboardEntry& InSoundEntry, const FString& InFilterString, const FSoundDashboardSearchFields& InFields)
+		{
+			if (InFilterString.IsNumeric())
+			{
+				if (InFields.bActiveSoundPlayOrder && LexToString(InSoundEntry.ActiveSoundPlayOrder).Equals(InFilterString))
+				{
+					return true;
+				}
+				if (InFields.bWaveInstancePlayOrder && LexToString(InSoundEntry.WaveInstancePlayOrder).Equals(InFilterString))
+				{
+					return true;
+				}
+			}
+
+			if (InFields.bName && InSoundEntry.GetDisplayNameStr().Contains(InFilterString))
+			{
+				return true;
+			}
+			if (InFields.bActorLabel && InSoundEntry.ActorLabelStr.Contains(InFilterString))
+			{
+				return true;
+			}
+			if (InFields.bAudioComponent && InSoundEntry.AudioComponentNameStr.Contains(InFilterString))
+			{
+				return true;
+			}
+
+			return false;
+		}
+
+		bool SetFilteredVisibility(IDashboardDataTreeViewEntry& InEntry, const FString& InFilterString, const FSoundDashboardSearchFields& InFields)
 		{
 			FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
 
-			bool bEntryMatchesTextFilter = SoundEntry.GetDisplayNameStr().Contains(InFilterString);
+			bool bEntryMatchesTextFilter = PassedTextFilter(SoundEntry, InFilterString, InFields);
 
 			if (bEntryMatchesTextFilter)
 			{
@@ -112,7 +142,7 @@ namespace UE::Audio::Insights
 
 				for (const TSharedPtr<IDashboardDataTreeViewEntry>& SoundEntryChild : SoundEntry.Children)
 				{
-					if (SoundEntryChild.IsValid() && SetFilteredVisibility(*SoundEntryChild, InFilterString))
+					if (SoundEntryChild.IsValid() && SetFilteredVisibility(*SoundEntryChild, InFilterString, InFields))
 					{
 						bChildMatchesTextFilter = true;
 						break;
@@ -1198,8 +1228,14 @@ namespace UE::Audio::Insights
 			{
 #if WITH_EDITOR
 				FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
-#endif // WITH_EDITOR	
+#endif // WITH_EDITOR
 			});
+		}
+
+		// Apply the restored search field state to the search box (disabled when no fields are selected)
+		if (SearchFieldsMenu.IsValid())
+		{
+			SetSearchBoxEnabled(SearchFieldsMenu->AreAnyFieldsEnabled());
 		}
 
 		return SoundDashboardWidget->AsShared();
@@ -1628,6 +1664,11 @@ namespace UE::Audio::Insights
 		const FString FilterString = GetSearchFilterText().ToString();
 		const bool bFilterHasText  = !FilterString.IsEmpty();
 
+		const FSoundDashboardSearchFields SearchFields = SearchFieldsMenu.IsValid() ? SearchFieldsMenu->GetSettings() : FSoundDashboardSearchFields();
+
+		// When no fields are selected there is nothing to match against, so don't filter anything out
+		const bool bFilterIsActive = bFilterHasText && (!SearchFieldsMenu.IsValid() || SearchFieldsMenu->AreAnyFieldsEnabled());
+
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& CategoryEntry : DataViewEntries)
 		{
 			if (!CategoryEntry.IsValid())
@@ -1641,15 +1682,15 @@ namespace UE::Audio::Insights
 			{
 				for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : CategoryEntry->Children)
 				{
-					if (Entry.IsValid() && bFilterHasText)
+					if (Entry.IsValid() && bFilterIsActive)
 					{
-						SetFilteredVisibility(*Entry, FilterString);
+						SetFilteredVisibility(*Entry, FilterString, SearchFields);
 					}
 				}
 			}
-			else if (bFilterHasText)
+			else if (bFilterIsActive)
 			{
-				SetFilteredVisibility(*CategoryEntry, FilterString);
+				SetFilteredVisibility(*CategoryEntry, FilterString, SearchFields);
 			}
 		}
 	}
@@ -2778,6 +2819,36 @@ namespace UE::Audio::Insights
 			];
 	}
 
+	TSharedPtr<SWidget> FSoundDashboardViewFactory::GetSearchFieldsMenuWidget()
+	{
+		if (!SearchFieldsMenu.IsValid())
+		{
+			FSearchFieldsMenu<FSoundDashboardSearchFields>::FFieldList Fields;
+			Fields.Emplace(LOCTEXT("SoundSearch_Name", "Name"), &FSoundDashboardSearchFields::bName);
+			Fields.Emplace(LOCTEXT("SoundSearch_ActorLabel", "Actor Label"), &FSoundDashboardSearchFields::bActorLabel);
+			Fields.Emplace(LOCTEXT("SoundSearch_AudioComponent", "Audio Component"), &FSoundDashboardSearchFields::bAudioComponent);
+			Fields.Emplace(LOCTEXT("SoundSearch_ActiveSoundPlayOrder", "Active Sound Play Order"), &FSoundDashboardSearchFields::bActiveSoundPlayOrder);
+			Fields.Emplace(LOCTEXT("SoundSearch_WaveInstancePlayOrder", "Wave Instance Play Order"), &FSoundDashboardSearchFields::bWaveInstancePlayOrder);
+
+			SearchFieldsMenu = MakeShared<FSearchFieldsMenu<FSoundDashboardSearchFields>>(MoveTemp(Fields), InitSearchFields);
+
+			SearchFieldsMenu->OnSearchFieldsUpdated.AddSPLambda(this, [this]()
+			{
+				// Re-run filtering with the current search text against the updated field set
+				SetSearchBoxFilterText(GetSearchFilterText());
+
+				// Disable (and clear) the search box when no fields are selected
+				SetSearchBoxEnabled(SearchFieldsMenu->AreAnyFieldsEnabled());
+
+#if WITH_EDITOR
+				FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+			});
+		}
+
+		return SearchFieldsMenu->MakeComboButton();
+	}
+
 	void FSoundDashboardViewFactory::UpdateMaxStoppedSoundTimeout()
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
@@ -2810,6 +2881,14 @@ namespace UE::Audio::Insights
 			InitVisibleColumnSettings = InSettings.VisibleColumns;
 		}
 
+		InitSearchFields = InSettings.SearchFields;
+
+		if (SearchFieldsMenu.IsValid())
+		{
+			SearchFieldsMenu->ReadFromSettings(InSettings.SearchFields);
+			SetSearchBoxEnabled(SearchFieldsMenu->AreAnyFieldsEnabled());
+		}
+
 		DefaultPlotRanges = InSettings.DefaultPlotRanges;
 
 		if (RecentlyStoppedSoundTimeout != InSettings.StoppedSoundTimeoutTime)
@@ -2830,6 +2909,11 @@ namespace UE::Audio::Insights
 		if (VisibleColumnsSettingsMenu.IsValid())
 		{
 			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
+		}
+
+		if (SearchFieldsMenu.IsValid())
+		{
+			SearchFieldsMenu->WriteToSettings(OutSettings.SearchFields);
 		}
 
 		OutSettings.DefaultPlotRanges = DefaultPlotRanges;

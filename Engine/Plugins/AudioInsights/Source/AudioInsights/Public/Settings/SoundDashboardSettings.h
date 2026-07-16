@@ -191,6 +191,27 @@ struct FSoundPlotsDashboardPlotRanges
 };
 
 USTRUCT()
+struct FSoundDashboardSearchFields
+{
+	GENERATED_BODY()
+
+	UPROPERTY(config)
+	bool bName = true;
+
+	UPROPERTY(config)
+	bool bActorLabel = true;
+
+	UPROPERTY(config)
+	bool bAudioComponent = true;
+
+	UPROPERTY(config)
+	bool bActiveSoundPlayOrder = true;
+
+	UPROPERTY(config)
+	bool bWaveInstancePlayOrder = true;
+};
+
+USTRUCT()
 struct FSoundDashboardSettings
 {
 	GENERATED_BODY()
@@ -212,6 +233,10 @@ struct FSoundDashboardSettings
 
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
 	FSoundDashboardVisibleColumns VisibleColumns;
+
+	/** Which fields the search box filters against - controlled by the search bar dropdown, hidden in the Editor Preferences */
+	UPROPERTY(config, meta = (HideInDetailPanel))
+	FSoundDashboardSearchFields SearchFields;
 
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (ShowOnlyInnerProperties))
 	FSoundPlotsDashboardPlotRanges DefaultPlotRanges;
