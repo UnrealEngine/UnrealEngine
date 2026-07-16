@@ -11554,6 +11554,20 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 					{
 						// Do nothing - handled by the asset manager
 					}
+					else if (Token.StartsWith(TEXTVIEW("-ZenStore")))
+					{
+						MarkModified();
+						ModifiedStartupOptions->CookOptions |= ECookByTheBookOptions::ZenStore;
+					}
+					else if (Token.StartsWith(TEXTVIEW("-SkipZenStore")))
+					{
+						MarkModified();
+						ModifiedStartupOptions->CookOptions &= ~ECookByTheBookOptions::ZenStore;
+					}
+					else if (Token.StartsWith(TEXTVIEW("-CookIncremental")))
+					{
+						FCommandLine::Append(TEXT(" -CookIncremental"));
+					}
 					else
 					{
 						UE_LOGF(LogCook, Warning, "Ignoring unknown/unsupported token in cook command file: %.*ls", Token.Len(), Token.GetData());
