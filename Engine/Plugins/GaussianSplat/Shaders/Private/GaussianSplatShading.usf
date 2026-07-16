@@ -9,7 +9,6 @@
 #include "/Plugin/GaussianSplat/Shared/GaussianSplatShared.h"
 #include "/Plugin/GaussianSplat/Public/SphericalGaussianCommon.ush"
 
-#define GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH 1
 #include "GaussianSplatCommon.ush"
 
 #ifndef COORDINATE_SPACE

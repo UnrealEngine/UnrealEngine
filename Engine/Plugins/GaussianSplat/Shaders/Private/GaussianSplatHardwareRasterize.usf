@@ -3,7 +3,6 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/BlueNoise.ush"
 
-#define GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH 1
 #include "GaussianSplatCommon.ush"
 
 #ifndef USE_BLUE_NOISE
