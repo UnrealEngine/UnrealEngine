@@ -5,6 +5,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleMacros.h"
+#include "Styling/StyleColors.h"
 
 TSharedPtr<FModularTestRunnerStyle> FModularTestRunnerStyle::StyleInstance = nullptr;
 
@@ -49,8 +50,12 @@ void FModularTestRunnerStyle::Init()
 		Set("ModularTestRunner.Success", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.Success")));
 		Set("ModularTestRunner.Fail", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.Fail")));
 		Set("ModularTestRunner.InProcess", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.InProcess")));
-		Set("ModularTestRunner.Skipped", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.Skipped")));
 	}
+
+	// The automation window's Skipped glyph reads as a pass at a glance; a tinted minus-circle does not.
+	FSlateBrush* SkippedBrush = new FSlateBrush(*FAppStyle::Get().GetBrush("Icons.MinusCircle"));
+	SkippedBrush->TintColor = FStyleColors::Warning;
+	Set("ModularTestRunner.Skipped", SkippedBrush);
 }
 
 const FModularTestRunnerStyle& FModularTestRunnerStyle::Get()

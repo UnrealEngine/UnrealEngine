@@ -224,6 +224,31 @@ FName FSuiteItem::GetPathKey() const
 	return FName(PluginName + "/" + DisplayName);
 }
 
+EAutomationState FSuiteItem::GetStatus() const
+{
+	if (LifecycleStatus == EAutomationState::Fail)
+	{
+		return EAutomationState::Fail;
+	}
+
+	return FTestItemBase::GetStatus();
+}
+
+void FSuiteItem::SetStatus(EAutomationState NewStatus)
+{
+	if (LifecycleStatus != EAutomationState::Fail)
+	{
+		LifecycleStatus = NewStatus;
+	}
+}
+
+void FSuiteItem::ClearResults()
+{
+	LifecycleStatus = EAutomationState::NotRun;
+
+	FTestItemBase::ClearResults();
+}
+
 EAutomationState FTestCaseItem::GetStatus() const
 {
 	return Status;
@@ -248,7 +273,8 @@ FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuit
 			.Context = InSuite->GetSupportedContexts() & InTest->GetRequiredContext(),
 			.Tags = InTest->GetTags() 
 		};
-		bChecked = InTest->ShouldRunByDefault();
+		bRunByDefault = InSuite->ShouldRunByDefault() && InTest->ShouldRunByDefault();
+		bChecked = bRunByDefault;
 	}
 }
 

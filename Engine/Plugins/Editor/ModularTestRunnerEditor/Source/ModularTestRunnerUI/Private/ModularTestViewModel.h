@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutomationState.h"
 #include "CoreMinimal.h"
 #include "ModularTestConfig.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -54,6 +55,7 @@ private:
 	void OnAfterAllTests();
 	void OnTestStart(FAutomationTestBase* StartedTest) const;
 	void OnTestEnd(FAutomationTestBase* CompletedTest) const;
+	void AppendRunSummaryLine(const FTestItemBase& Test, const FString& TestFullName, EAutomationState CompletionStatus, double DurationSeconds) const;
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
@@ -62,6 +64,11 @@ private:
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
+	mutable int32 RunTotal = 0;
+	mutable int32 RunPassed = 0;
+	mutable int32 RunFailed = 0;
+	mutable int32 RunSkipped = 0;
+	mutable TSet<FString> RunPluginNames;
 	TArray<TSharedPtr<FTestItemBase>> RootItems;
 	TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
 	TSharedRef<FItemDetailsVisitor> ItemDetailsVisitor;

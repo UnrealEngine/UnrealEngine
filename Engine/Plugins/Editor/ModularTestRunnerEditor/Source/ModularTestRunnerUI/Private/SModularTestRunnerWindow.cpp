@@ -312,7 +312,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.VAlign(VAlign_Center)
 				.Text(LOCTEXT("CheckAllButton", "Check all"))
-				.ToolTipText(LOCTEXT("CheckAllTooltip", "Check all items"))
+				.ToolTipText(LOCTEXT("CheckAllTooltip", "Check all items passing the current filter"))
 				.OnClicked_Lambda([this]()
 				{
 					SetCheckStateForAllItems(true); 
@@ -634,9 +634,10 @@ void SModularTestRunnerWindow::SetCheckStateForAllItems(bool bCheckAllItems)
 {
 	if (ViewModel)
 	{
+		// Checking is scoped to the active filters so hidden tests never get armed; unchecking is a global reset.
 		for (const TSharedPtr<FTestItemBase>& RootItem : ViewModel->GetRootItems())
 		{
-			SetCheckState(RootItem, bCheckAllItems);
+			SetCheckState(RootItem, bCheckAllItems, /*bIsCascade=*/false, /*bRespectFilters=*/bCheckAllItems);
 		}
 	}
 }
@@ -677,6 +678,7 @@ void SModularTestRunnerWindow::OnSelectionChanged(FTestItemPtr Item, ESelectInfo
 	{
 		UpdateMessageLogs();
 		LogListView->RequestListRefresh();
+		LogListView->ScrollToBottom();
 	}
 	if (Item && DetailsView)
 	{
@@ -715,17 +717,21 @@ ECheckBoxState SModularTestRunnerWindow::GetCheckState(FTestItemPtr Item) const
 	return Item ? Item->GetCheckState() : ECheckBoxState::Undetermined;
 }
 
-void SModularTestRunnerWindow::SetCheckState(const FTestItemPtr& Item, bool bChecked) const
+void SModularTestRunnerWindow::SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters) const
 {
 	if (Item)
 	{
-		if (DoesItemPassesFilters(Item))
+		// Mirrors the runner's bare-sweep rule: a cascaded parent toggle leaves opt-out tests unchecked; only clicking the test itself force-checks one.
+		const bool bDeclinesCascadedCheck = bIsCascade && bChecked && !Item->IsRunByDefault();
+
+		if (!bDeclinesCascadedCheck && (!bRespectFilters || DoesItemPassesFilters(Item)))
 		{
 			Item->SetChecked(bChecked);
 		}
+
 		for (const FTestItemPtr& Child : Item->GetChildren())
 		{
-			SetCheckState(Child, bChecked);
+			SetCheckState(Child, bChecked, /*bIsCascade=*/true, bRespectFilters);
 		}
 	}
 }
@@ -756,8 +762,16 @@ void SModularTestRunnerWindow::OnDataChanged()
 
 	if (LogListView.IsValid())
 	{
+		// Tail the log while the user is at the end; never yank them away from history they scrolled up to read.
+		const bool bWasAtEnd = LogListView->GetScrollDistanceRemaining().Y <= UE_KINDA_SMALL_NUMBER;
+
 		UpdateMessageLogs();
 		LogListView->RequestListRefresh();
+
+		if (bWasAtEnd)
+		{
+			LogListView->ScrollToBottom();
+		}
 	}
 
 	UpdateFilters();

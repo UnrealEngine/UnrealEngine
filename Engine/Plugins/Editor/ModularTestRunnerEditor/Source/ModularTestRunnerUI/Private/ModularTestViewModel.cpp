@@ -5,6 +5,7 @@
 #if WITH_MODULAR_TEST_RUNNER
 #include "ModularTestRunner.h"
 #include "ModularTestScheduler.h"
+#include "ModularSpec.h"
 #include "ModularTest.h"
 #include "ModularTestExecutor.h"
 #include "ModularTestSuite.h"
@@ -12,6 +13,7 @@
 #include "TestItems.h"
 
 #include "Containers/VersePath.h"
+#include "HAL/IConsoleManager.h"
 #include "IAutomationControllerManager.h"
 #include "IAutomationControllerModule.h"
 #include "Interfaces/IPluginManager.h"
@@ -40,10 +42,34 @@ namespace ModularTestViewModel::Private
 		}
 	};
 
-	FString GetTestFullName(const UModularTest* InTest)
+	// The shim's automation name replaces spaces with underscores; lookup keys must match its broadcasts.
+	FString MakeBroadcastKey(const FString& RegisteredPath)
 	{
-		return FString::Format(TEXT("ModularTest.{0}.{1}.{2}"),
-			{ InTest->GetPluginName(), InTest->GetTestSuite()->GetName(), InTest->GetDisplayName().ToString() });
+		return RegisteredPath.Replace(TEXT(" "), TEXT("_"));
+	}
+
+	FString ReadGlobalTagFilter()
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Automation.TestTagGlobalFilter")))
+		{
+			return CVar->GetString();
+		}
+
+		return FString();
+	}
+
+	// Skips report bSuccessful=true; the executor's skip marker is the Info entry text.
+	bool HasSkipEntry(const FAutomationTestExecutionInfo& Info)
+	{
+		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
+		{
+			if (Entry.Event.Type == EAutomationEventType::Info && (Entry.Event.Message == TEXT("Skipped") || Entry.Event.Message.StartsWith(TEXT("Skipped: "))))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	struct FPreservedTestState
@@ -56,6 +82,24 @@ namespace ModularTestViewModel::Private
 	struct FPreserveStateVisitor : ITestItemVisitor
 	{
 		TMap<FName, FPreservedTestState> States;
+		TMap<FName, TArray<TSharedRef<FTestLogMessage>>> PluginLogs;
+		TMap<FName, FPreservedTestState> SuiteStates;
+
+		virtual void Visit(TSharedRef<FPluginItem> Item) override
+		{
+			if (Item->GetMountState() == EPluginMountState::Mounted && !Item->GetMessageLogs().IsEmpty())
+			{
+				PluginLogs.Add(Item->GetPathKey(), Item->GetMessageLogs());
+			}
+		}
+
+		virtual void Visit(TSharedRef<FSuiteItem> Item) override
+		{
+			FPreservedTestState State;
+			State.Status = Item->GetLifecycleStatus();
+			State.LogMessages = Item->GetMessageLogs();
+			SuiteStates.Add(Item->GetPathKey(), MoveTemp(State));
+		}
 
 		virtual void Visit(TSharedRef<FTestCaseItem> Item) override
 		{
@@ -215,6 +259,29 @@ void FModularTestViewModel::OnBeforeAllTests()
 void FModularTestViewModel::OnAfterAllTests()
 {
 	Running = !IsBeforeAllTestsCalled;
+
+	if (RunTotal == 0)
+	{
+		return;
+	}
+
+	const FString RunSummary = FString::Printf(TEXT("Run complete: %d total, %d passed, %d failed, %d skipped."), RunTotal, RunPassed, RunFailed, RunSkipped);
+	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	{
+		if (Root.IsValid() && RunPluginNames.Contains(Root->GetPluginName()))
+		{
+			Root->AddMessageLog(FTestLogMessage{ RunSummary, RunFailed > 0 ? EAutomationEventType::Error : EAutomationEventType::Info });
+		}
+	}
+
+	// The framework broadcasts this for every automation session, not just ours; spent counters must not re-append.
+	RunTotal = 0;
+	RunPassed = 0;
+	RunFailed = 0;
+	RunSkipped = 0;
+	RunPluginNames.Reset();
+
+	OnDataChanged.Broadcast();
 }
 
 void FModularTestViewModel::OnTestStart(FAutomationTestBase* StartedTest) const
@@ -233,7 +300,35 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 
 	if (const TSharedPtr<FTestItemBase> Test = GetTestByFullName(CompletedTest->GetTestFullName()))
 	{
-		Test->SetStatus(OutInfo.bSuccessful ? EAutomationState::Success : EAutomationState::Fail);
+		EAutomationState NewStatus = OutInfo.bSuccessful ? EAutomationState::Success : EAutomationState::Fail;
+		if (OutInfo.bSuccessful && ModularTestViewModel::Private::HasSkipEntry(OutInfo))
+		{
+			NewStatus = EAutomationState::Skipped;
+		}
+
+		// Specs map every inner path to one item; keep the strongest result (Fail beats Success beats Skipped).
+		const EAutomationState CurrentStatus = Test->GetStatus();
+		const bool bKeepCurrent = CurrentStatus == EAutomationState::Fail || (CurrentStatus == EAutomationState::Success && NewStatus == EAutomationState::Skipped);
+		if (!bKeepCurrent)
+		{
+			Test->SetStatus(NewStatus);
+		}
+
+		++RunTotal;
+		if (NewStatus == EAutomationState::Fail)
+		{
+			++RunFailed;
+		}
+		else if (NewStatus == EAutomationState::Skipped)
+		{
+			++RunSkipped;
+		}
+		else
+		{
+			++RunPassed;
+		}
+
+		RunPluginNames.Add(Test->GetPluginName());
 
 		const FText Message = FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "CompletionMessage", "Completed in {0} seconds."), {OutInfo.Duration });
 		Test->AddMessageLog(FTestLogMessage{ Message.ToString(), EAutomationEventType::Info });
@@ -241,7 +336,36 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 		{
 			Test->AddMessageLog(FTestLogMessage{ Entry.Event.Message, Entry.Event.Type });
 		}
+
+		AppendRunSummaryLine(*Test, CompletedTest->GetTestFullName(), NewStatus, OutInfo.Duration);
+
 		OnDataChanged.Broadcast();
+	}
+}
+
+void FModularTestViewModel::AppendRunSummaryLine(const FTestItemBase& Test, const FString& TestFullName, EAutomationState CompletionStatus, double DurationSeconds) const
+{
+	FString ResultPath = TestFullName;
+	ResultPath.RemoveFromStart(FString::Printf(TEXT("ModularTest.%ls."), *Test.GetPluginName()));
+
+	const TCHAR* StatusLabel = TEXT("Success");
+	if (CompletionStatus == EAutomationState::Fail)
+	{
+		StatusLabel = TEXT("Fail");
+	}
+	else if (CompletionStatus == EAutomationState::Skipped)
+	{
+		StatusLabel = TEXT("Skipped");
+	}
+
+	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	{
+		if (Root.IsValid() && Root->GetPluginName() == Test.GetPluginName())
+		{
+			const FString Summary = FString::Printf(TEXT("%ls: %ls (%.2fs)"), *ResultPath, StatusLabel, DurationSeconds);
+			Root->AddMessageLog(FTestLogMessage{ Summary, CompletionStatus == EAutomationState::Fail ? EAutomationEventType::Error : EAutomationEventType::Info });
+			return;
+		}
 	}
 }
 
@@ -425,11 +549,110 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		Buckets = FModularTestScheduler::BuildBuckets(RegisteredParents);
 	}
 
+	const TMap<UE::Core::FVersePath, FString> VersePathToName = ModularTestViewModel::Private::BuildVersePathToPluginNameMap();
+	const FString GlobalTagFilter = ModularTestViewModel::Private::ReadGlobalTagFilter();
+	TMap<FString, TSet<FString>> TagPatternCache;
 	TMap<FString, TSharedPtr<FTestItemBase>> PluginItems;
 
 	for (const FModularTestBucket& Bucket : Buckets)
 	{
 		const FString PluginName = Bucket.PluginName;
+
+		// Mirror the registration gates: a bucket the runner would skip must not appear as runnable rows.
+		// Forward ref resolution equals the runner's reverse name-cache lookup only for locally resolvable refs.
+		const FModularTestConfig* OwnerConfig = ConfigsByParent.Find(PluginName);
+		const FModularTestConfigEntry* MatchingEntry = nullptr;
+		if (OwnerConfig)
+		{
+			for (const FModularTestConfigEntry& Entry : OwnerConfig->Entries)
+			{
+				if (ModularTestViewModel::Private::ResolveRefToLocalPluginName(Entry.TestPlugin, VersePathToName) == Bucket.TestCompanion)
+				{
+					MatchingEntry = &Entry;
+					break;
+				}
+			}
+
+			if (!MatchingEntry)
+			{
+				continue;
+			}
+		}
+
+		const TStrongObjectPtr<UModularTestSuite> Suite = Bucket.Suite;
+		if (!Suite)
+		{
+			continue;
+		}
+
+		if (MatchingEntry && !FModularTestRunner::DoesEntryAllowSuite(*MatchingEntry, Suite->GetClass()->GetName()))
+		{
+			continue;
+		}
+
+		const FString EffectiveTagFilter = FModularTestRunner::ComposeTagFilterForTest(GlobalTagFilter, MatchingEntry ? MatchingEntry->TagFilter : FString());
+		const TSet<FString>* TagAllowedPaths = nullptr;
+		if (!EffectiveTagFilter.IsEmpty())
+		{
+			TSet<FString>* CachedPaths = TagPatternCache.Find(EffectiveTagFilter);
+			if (!CachedPaths)
+			{
+				TArray<FString> Matched;
+				FAutomationTestFramework::Get().GetTestFullNamesMatchingTagPattern(Matched, EffectiveTagFilter);
+				CachedPaths = &TagPatternCache.Add(EffectiveTagFilter, TSet<FString>(Matched));
+			}
+
+			TagAllowedPaths = CachedPaths;
+		}
+
+		const FString SuiteDisplayName = Suite->GetDisplayName().ToString();
+
+		TArray<TPair<TSharedPtr<FTestCaseItem>, TArray<FString>>> PassingTests;
+		for (const TStrongObjectPtr<UModularTest>& Test : Bucket.Tests)
+		{
+			if (!Test)
+			{
+				continue;
+			}
+
+			TArray<FString> RegisteredPaths;
+			if (UModularSpec* Spec = Cast<UModularSpec>(Test.Get()))
+			{
+				TArray<FString> SpecInnerPaths;
+				Spec->EnumerateTestPaths(SpecInnerPaths);
+
+				for (const FString& InnerPath : SpecInnerPaths)
+				{
+					FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+					if (!TagAllowedPaths || TagAllowedPaths->Contains(FullPath))
+					{
+						RegisteredPaths.Add(MoveTemp(FullPath));
+					}
+				}
+			}
+			else
+			{
+				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *Test->GetDisplayName().ToString());
+				if (!TagAllowedPaths || TagAllowedPaths->Contains(FullPath))
+				{
+					RegisteredPaths.Add(MoveTemp(FullPath));
+				}
+			}
+
+			if (RegisteredPaths.IsEmpty())
+			{
+				continue;
+			}
+
+			TSharedPtr<FTestCaseItem> TestItem = MakeShared<FTestCaseItem>(PluginName, Suite.Get(), Test.Get());
+			TestItem->SetRunPathCount(RegisteredPaths.Num());
+			PassingTests.Emplace(MoveTemp(TestItem), MoveTemp(RegisteredPaths));
+		}
+
+		if (PassingTests.IsEmpty())
+		{
+			continue;
+		}
 
 		TSharedPtr<FTestItemBase> PluginItem = PluginItems.FindRef(PluginName);
 		if (!PluginItem.IsValid())
@@ -438,29 +661,44 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 			PluginItems.Add(PluginName, PluginItem.ToSharedRef());
 		}
 
-		if (const TStrongObjectPtr<UModularTestSuite> Suite = Bucket.Suite)
+		TSharedPtr<FSuiteItem> SuiteItem = MakeShared<FSuiteItem>(PluginName, Suite.Get());
+		PluginItem->AddChild(SuiteItem);
+
+		if (const ModularTestViewModel::Private::FPreservedTestState* PriorSuite = Preserved.SuiteStates.Find(SuiteItem->GetPathKey()))
 		{
-			TSharedPtr<FTestItemBase> SuiteItem = MakeShared<FSuiteItem>(PluginName, Suite.Get());
-			PluginItem->AddChild(SuiteItem);
-
-			for (const TStrongObjectPtr<UModularTest>& Test : Bucket.Tests)
+			SuiteItem->SetStatus(PriorSuite->Status);
+			for (const TSharedRef<FTestLogMessage>& Message : PriorSuite->LogMessages)
 			{
-				if (Test)
-				{
-					const FString FullName = ModularTestViewModel::Private::GetTestFullName(Test.Get());
-					const TSharedPtr<FTestItemBase> TestItem = MakeShared<FTestCaseItem>(PluginName, Suite.Get(), Test.Get());
-					TestItems.Add(FullName, TestItem);
-					SuiteItem->AddChild(TestItem);
+				SuiteItem->AddMessageLog(*Message);
+			}
+		}
 
-					if (const ModularTestViewModel::Private::FPreservedTestState* Prior = Preserved.States.Find(TestItem->GetPathKey()))
-					{
-						TestItem->SetChecked(Prior->bChecked);
-						TestItem->SetStatus(Prior->Status);
-						for (const TSharedRef<FTestLogMessage>& Message : Prior->LogMessages)
-						{
-							TestItem->AddMessageLog(*Message);
-						}
-					}
+		// Suite setup/teardown results arrive on executor-synthesized paths with no test item of their own; the
+		// executor registers lifecycle first-wins when suite display names collide, so routing must too.
+		const FString SetupKey = ModularTestViewModel::Private::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), *PluginName, *SuiteDisplayName));
+		if (!TestItems.Contains(SetupKey))
+		{
+			TestItems.Add(SetupKey, SuiteItem);
+			TestItems.Add(ModularTestViewModel::Private::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteTeardown"), *PluginName, *SuiteDisplayName)), SuiteItem);
+		}
+
+		for (TPair<TSharedPtr<FTestCaseItem>, TArray<FString>>& PassingTest : PassingTests)
+		{
+			const TSharedPtr<FTestCaseItem>& TestItem = PassingTest.Key;
+			SuiteItem->AddChild(TestItem);
+
+			for (const FString& RegisteredPath : PassingTest.Value)
+			{
+				TestItems.Add(ModularTestViewModel::Private::MakeBroadcastKey(RegisteredPath), TestItem);
+			}
+
+			if (const ModularTestViewModel::Private::FPreservedTestState* Prior = Preserved.States.Find(TestItem->GetPathKey()))
+			{
+				TestItem->SetChecked(Prior->bChecked);
+				TestItem->SetStatus(Prior->Status);
+				for (const TSharedRef<FTestLogMessage>& Message : Prior->LogMessages)
+				{
+					TestItem->AddMessageLog(*Message);
 				}
 			}
 		}
@@ -477,8 +715,6 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 			RootItems.Add(MakeShared<FPluginItem>(RegisteredParent, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(RegisteredParent), true));
 		}
 	}
-
-	const TMap<UE::Core::FVersePath, FString> VersePathToName = ModularTestViewModel::Private::BuildVersePathToPluginNameMap();
 
 	for (const TPair<FString, FModularTestConfig>& Pair : ConfigsByParent)
 	{
@@ -516,6 +752,17 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 			continue;
 		}
 
+		if (Plugin.GetMountState() == EPluginMountState::Mounted)
+		{
+			if (const TArray<TSharedRef<FTestLogMessage>>* PriorLogs = Preserved.PluginLogs.Find(Plugin.GetPathKey()))
+			{
+				for (const TSharedRef<FTestLogMessage>& Message : *PriorLogs)
+				{
+					Plugin.AddMessageLog(*Message);
+				}
+			}
+		}
+
 		if (const FModularTestConfig* Config = ConfigsByParent.Find(Plugin.GetPluginName()))
 		{
 			for (const FModularTestConfigEntry& Entry : Config->Entries)
@@ -543,9 +790,45 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 
 int FModularTestViewModel::GetCheckedTestItemsCount() const
 {
-	ModularTestViewModel::Private::FCheckedTestsCollector Visitor;
-	Visitor.VisitRecursive(RootItems);
-	return Visitor.CheckedTests.Num();
+	int32 TotalRunPaths = 0;
+	TSet<FString> CountedLifecycleKeys;
+
+	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	{
+		if (!Root.IsValid())
+		{
+			continue;
+		}
+
+		for (const TSharedPtr<FTestItemBase>& SuiteItem : Root->GetChildren())
+		{
+			if (!SuiteItem.IsValid())
+			{
+				continue;
+			}
+
+			int32 CheckedInSuite = 0;
+			for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
+			{
+				if (TestItem.IsValid() && TestItem->GetType() == FTestItemBase::Test && TestItem->IsChecked())
+				{
+					CheckedInSuite += static_cast<const FTestCaseItem&>(*TestItem).GetRunPathCount();
+				}
+			}
+
+			// The executor dispatches SuiteSetup and SuiteTeardown once per suite display name with a checked test,
+			// no matter which of the colliding suites ends up carrying them.
+			if (CheckedInSuite > 0)
+			{
+				bool bLifecycleAlreadyCounted = false;
+				CountedLifecycleKeys.Add(ModularTestViewModel::Private::MakeBroadcastKey(SuiteItem->GetPluginName() + TEXT(".") + SuiteItem->GetDisplayName()), &bLifecycleAlreadyCounted);
+
+				TotalRunPaths += CheckedInSuite + (bLifecycleAlreadyCounted ? 0 : 2);
+			}
+		}
+	}
+
+	return TotalRunPaths;
 }
 
 TSharedPtr<FTestItemBase> FModularTestViewModel::GetTestByFullName(const FString& TestFullName) const
@@ -626,19 +909,66 @@ void FModularTestViewModel::RunCheckedTests()
 		TestItem->SetStatus(EAutomationState::NotRun);
 		TestItem->ClearMessageLog();
 	}
+
+	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	{
+		if (!Root.IsValid() || !Visitor.CheckedPluginNames.Contains(Root->GetPluginName()))
+		{
+			continue;
+		}
+
+		Root->ClearMessageLog();
+
+		// Lifecycle failure state is fail-sticky; suites about to re-run must start clean or the new result is refused.
+		for (const TSharedPtr<FTestItemBase>& SuiteItem : Root->GetChildren())
+		{
+			if (!SuiteItem.IsValid() || SuiteItem->GetType() != FTestItemBase::Suite)
+			{
+				continue;
+			}
+
+			bool bHasCheckedChild = false;
+			for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
+			{
+				if (TestItem.IsValid() && TestItem->IsChecked())
+				{
+					bHasCheckedChild = true;
+					break;
+				}
+			}
+
+			if (bHasCheckedChild)
+			{
+				static_cast<FSuiteItem&>(*SuiteItem).ResetLifecycleStatus();
+				SuiteItem->ClearMessageLog();
+			}
+		}
+	}
+
+	RunTotal = 0;
+	RunPassed = 0;
+	RunFailed = 0;
+	RunSkipped = 0;
+	RunPluginNames.Reset();
+
 	OnRunStateChanged.Broadcast();
+
+	// Filtering by the items' exact registered paths keeps the dispatch identical to the Run button's count.
+	TSet<FString> CheckedRunPaths;
+	for (const TPair<FString, TSharedPtr<FTestItemBase>>& PathPair : TestItems)
+	{
+		if (PathPair.Value.IsValid() && PathPair.Value->GetType() == FTestItemBase::Test && PathPair.Value->IsChecked())
+		{
+			CheckedRunPaths.Add(PathPair.Key);
+		}
+	}
 
 	FModularTestRunParams Params;
 	Params.PluginNames = CheckedPlugins;
 	Params.TestFilter  = MakeUnique<FModularTestFilter>(FModularTestFilter::FPredicate::CreateLambda(
-	[Tests = CheckedTests](const FModularTestFilterCandidate& Candidate)
+	[CheckedRunPaths = MoveTemp(CheckedRunPaths)](const FModularTestFilterCandidate& Candidate)
 	{
-		const UModularTest* Test = Candidate.Test;
-
-		return Tests.FindByPredicate([Tests, Test](const TSharedPtr<FTestItemBase>& TestItem)
-		{
-			return TestItem->GetPluginName() == Test->GetPluginName() && TestItem->GetDisplayName() == Test->GetDisplayName().ToString();
-		}) != nullptr;
+		return CheckedRunPaths.Contains(ModularTestViewModel::Private::MakeBroadcastKey(FString(Candidate.FullPath)));
 	}));
 
 	Running = true;

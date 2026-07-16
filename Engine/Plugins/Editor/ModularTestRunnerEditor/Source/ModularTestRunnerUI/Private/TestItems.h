@@ -48,6 +48,7 @@ public:
 	bool IsValid() const;
 	bool IsChecked() const { return bChecked; }
 	void SetChecked(bool bNewChecked);
+	virtual bool IsRunByDefault() const { return true; }
 
 	void AddChild(const TSharedPtr<FTestItemBase>& Child);
 	void AddMessageLog(const FTestLogMessage& Message);
@@ -102,13 +103,19 @@ public:
 
 	virtual EItemType GetType() override { return Suite; }
 	virtual FName GetPathKey() const override;
+	virtual EAutomationState GetStatus() const override;
+	virtual void SetStatus(EAutomationState NewStatus) override;
+	virtual void ClearResults() override;
 	virtual void Accept(ITestItemVisitor& Visitor) override;
+	void ResetLifecycleStatus() { LifecycleStatus = EAutomationState::NotRun; }
+	EAutomationState GetLifecycleStatus() const { return LifecycleStatus; }
 	FSuiteDetails GetDetails() const { return Details; }
 	UClass* GetClass() const { return Class.Get(); }
-	
+
 private:
 	FSuiteDetails Details;
 	TWeakObjectPtr<UClass> Class;
+	EAutomationState LifecycleStatus = EAutomationState::NotRun;
 };
 
 class FTestCaseItem : public FTestItemBase
@@ -121,10 +128,13 @@ public:
 	virtual EAutomationState GetStatus() const override;
 	virtual void SetStatus(EAutomationState NewStatus) override;
 	virtual ECheckBoxState GetCheckState() override;
+	virtual bool IsRunByDefault() const override { return bRunByDefault; }
 	virtual void ClearResults() override;
 	virtual void Accept(ITestItemVisitor& Visitor) override;
 	FTestCaseDetails GetDetails() const { return Details; }
 	UClass* GetClass() const { return Class.Get(); }
+	int32 GetRunPathCount() const { return RunPathCount; }
+	void SetRunPathCount(int32 InRunPathCount) { RunPathCount = InRunPathCount; }
 
 protected:
 	virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const override;
@@ -134,6 +144,8 @@ private:
 	FString SuiteName;
 	EAutomationState Status = EAutomationState::NotRun;
 	TWeakObjectPtr<UClass> Class;
+	bool bRunByDefault = true;
+	int32 RunPathCount = 1;
 };
 
 struct ITestItemVisitor

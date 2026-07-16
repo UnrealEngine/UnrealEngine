@@ -51,7 +51,7 @@ private:
 	TSharedPtr<SWidget> OnContextMenuOpening() const;
 
 	ECheckBoxState GetCheckState(FTestItemPtr Item) const;
-	void SetCheckState(const FTestItemPtr& Item, bool bChecked) const;
+	void SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade = false, bool bRespectFilters = true) const;
 	void SetCheckStateForAllItems(bool bCheckAllItems);
 	const FSlateBrush* GetRunAutomationIcon() const;
 	TSharedRef<SWidget> BuildRunButton() const;
