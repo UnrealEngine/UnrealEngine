@@ -33,11 +33,6 @@ float3 EvaluateToonProfileSpecularRamp(in float ToonProfileId, in float Specular
 	return EvaluateToonProfileRamp(ToonProfileId, Specular, TOON_PROFILE_SPECULAR_RAMP_Y);
 }
 
-float EvaluateToonProfileSpecularIndirectRamp(in float ToonProfileId, in float Level)
-{
-	return EvaluateToonProfileRamp(ToonProfileId, Level, TOON_PROFILE_SPEC_IND_RAMP_Y).x;
-}
-
 float EvaluateToonProfileShadowHatchingPatternDistributionRamp(in float ToonProfileId, in float Transmittance)
 {
 	return clamp(EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r, 0.0f, 1.0f);
@@ -199,7 +194,6 @@ struct FToonProfileGISettings
 {
 	float DiffuseIndirectScale;
 	float SpecularIndirectScale;
-	float SpecularIndirectRampRepetition;
 	float SpecularIndirectReflectionAdditive;
 	uint  SpecularIndirectReflectionMode;
 };
@@ -211,7 +205,6 @@ FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
 	FToonProfileGISettings Ret;
 	Ret.DiffuseIndirectScale = Data.x;
 	Ret.SpecularIndirectScale = Data.y;
-	Ret.SpecularIndirectRampRepetition = Data.z;
 	Ret.SpecularIndirectReflectionMode = Data.w;
 
 	float4 Data2 = View.ToonProfileTexture.Load(int4(TOON_PROFILE_GIREFL_PARAMS_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
@@ -223,41 +216,6 @@ FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
-
-float3 SubstrateToonQuantize(
-	in FToonProfileGISettings ToonProfileGISettings,
-	in float ToonProfileId,
-	in float3 InSpecularLighting)
-{
-	if (ToonProfileId >= 0.0f)
-	{
-		const float RampScale = ToonProfileGISettings.SpecularIndirectRampRepetition;
-		if (RampScale <= 0.0)
-		{
-			return InSpecularLighting;
-		}
-
-		float3 SpecularLightingHSV = LinearRGB_2_HSV(InSpecularLighting);
-
-		SpecularLightingHSV.z = log(max(0.000001, SpecularLightingHSV.z));
-
-		SpecularLightingHSV.z *= RampScale;
-
-		const float RampSpecLevel = frac(SpecularLightingHSV.z);
-		const float UntouchedSpec = SpecularLightingHSV.z - RampSpecLevel;
-
-		SpecularLightingHSV.z = UntouchedSpec + EvaluateToonProfileSpecularIndirectRamp(ToonProfileId, RampSpecLevel);
-
-		SpecularLightingHSV.z *= (1.0f / RampScale);
-
-		SpecularLightingHSV.z = exp(SpecularLightingHSV.z);
-
-		return HSV_2_LinearRGB(SpecularLightingHSV);
-	}
-	return InSpecularLighting;
-}
-
-
 
 float3 SubstrateToonReflectionIndirect(
 	in FToonProfileGISettings ToonProfileGISettings,

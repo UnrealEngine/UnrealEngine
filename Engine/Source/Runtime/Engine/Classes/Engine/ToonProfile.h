@@ -147,18 +147,6 @@ struct FToonProfileStruct
 	FLinearColor SpecularIndirectReflectionTextureColor;
 
 	/**
-	* Defines the specular global illumination ramp that can be used to quantise the specular indirect reflections. Requires r.Substrate.Experimental.ToonGIReflection=1.
-	*/
-	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Ramp", AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers = "false", ShowOutputGridNumbers = "false"))
-	FRuntimeFloatCurve SpecularIndirectRamp;
-
-	/**
-	 * The scale of the the specular indirect ramp application over the range of luminance. When 0, the ramp is not applied to specular indirect reflections. Requires r.Substrate.Experimental.ToonGIReflection=1.
-	 */
-	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
-	float SpecularIndirectRampRepetition;
-
-	/**
 	 * Experimental. Include shadows as part of the unified diffuse ramp evaluation.
 	 */
 	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Diffuse Ramp Includes Shadow"))
@@ -212,7 +200,6 @@ class UToonProfile : public UObject
 	FCurveBinding DiffuseRampCurveBinding;
 	FCurveBinding SpecularRampCurveBinding;
 	FCurveBinding ShadowHatchingRampCurveBinding;
-	FCurveBinding SpecularIndirectRampCurveBinding;
 	void RemoveCurveDelegateHandle();
 	void UpdateCurveDelegateHandle();
 #endif

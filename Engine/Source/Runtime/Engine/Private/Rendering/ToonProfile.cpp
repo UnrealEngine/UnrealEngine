@@ -84,7 +84,6 @@ public:
 		SHADER_PARAMETER(float, DiffuseIndirectScale)
 		SHADER_PARAMETER(float, SpecularIndirectScale)
 		SHADER_PARAMETER(float, bDiffuseRampIncludeShadow)
-		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
 		SHADER_PARAMETER(float, SpecularIndirectReflectionTextureAdditive)
 		SHADER_PARAMETER(FLinearColor, SpecularIndirectReflectionTextureColor)
 		SHADER_PARAMETER(uint32, SpecularIndirectReflectionMode)
@@ -110,7 +109,6 @@ public:
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularIndirectRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, ShadowRampBufferSRV)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -509,7 +507,6 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->DiffuseIndirectScale = Data.DiffuseIndirectScale;
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
 			PassParameters->bDiffuseRampIncludeShadow = Data.bDiffuseRampIncludeShadow ? 1.0f : 0.0f;
-			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
 
 			PassParameters->SpecularIndirectReflectionTextureAdditive = Data.SpecularIndirectReflectionTextureAdditive;
 			PassParameters->SpecularIndirectReflectionTextureColor = Data.SpecularIndirectReflectionTextureColor;
@@ -583,9 +580,6 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 			FRDGBufferRef SpecularRampBuffer = CreateBufferFromColorCurve(Data.SpecularRamp);
 			PassParameters->SpecularRampBufferSRV = GraphBuilder.CreateSRV(SpecularRampBuffer, Format);
-
-			FRDGBufferRef SpecularIndirectRampBuffer = CreateBufferFromFloatCurve(Data.SpecularIndirectRamp);
-			PassParameters->SpecularIndirectRampBufferSRV = GraphBuilder.CreateSRV(SpecularIndirectRampBuffer, Format);
 
 			FRDGBufferRef ShadowRampBuffer = CreateBufferFromFloatCurve(Data.ShadowHatchingPatternDistributionRamp);
 			PassParameters->ShadowRampBufferSRV = GraphBuilder.CreateSRV(ShadowRampBuffer, Format);
@@ -685,9 +679,6 @@ FToonProfileStruct::FToonProfileStruct()
 	AddPointToColorCurve(SpecularRamp, 0.51f, 1.0f);
 	AddPointToColorCurve(SpecularRamp, 1.00f, 1.0f);
 
-	AddPointToFloatCurve(SpecularIndirectRamp, 0.0f, 0.0f);
-	AddPointToFloatCurve(SpecularIndirectRamp, 1.0f, 1.0f);
-
 	DiffuseRampOffsetTexture = nullptr;
 	DiffuseRampOffsetStrength = 0.0f;	// By default, skip.
 	DiffuseRampOffsetSize = 1.0f;
@@ -704,7 +695,6 @@ FToonProfileStruct::FToonProfileStruct()
 
 	DiffuseIndirectScale = 1.0f;
 	SpecularIndirectScale = 1.0f;
-	SpecularIndirectRampRepetition = 0.0f;
 
 	SpecularIndirectReflectionCubemapTexture = nullptr;
 	SpecularIndirectReflectionCubemapTextureMode = EToonProfileSpecularIndirectReflectionCubemapTextureMode::World;
@@ -762,7 +752,6 @@ void UToonProfile::RemoveCurveDelegateHandle()
 	RemoveDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
 	RemoveDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
 	RemoveDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
-	RemoveDelegateHandle(SpecularIndirectRampCurveBinding,	Settings.SpecularIndirectRamp.ExternalCurve);
 }
 
 void UToonProfile::UpdateCurveDelegateHandle()
@@ -793,7 +782,6 @@ void UToonProfile::UpdateCurveDelegateHandle()
 	AddDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
 	AddDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
 	AddDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
-	AddDelegateHandle(SpecularIndirectRampCurveBinding,	Settings.SpecularIndirectRamp.ExternalCurve);
 }
 
 void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
@@ -842,9 +830,7 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 		return Settings.ShadowHatchingPatternTexture != nullptr;
 	}
 	
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRamp)
-		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRampRepetition)
-		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTextureMode)
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTextureMode)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTexture)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionTextureAdditive)

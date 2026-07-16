@@ -652,9 +652,6 @@ void MainPS(
 					IndirectLighting.Specular *= ToonProfileGISettings.SpecularIndirectScale;
 
 				#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
-					// Simple reflection quantization.
-					IndirectLighting.Specular = SubstrateToonQuantize(ToonProfileGISettings, ToonProfileId, IndirectLighting.Specular * View.OneOverPreExposure) * View.PreExposure;
-
 					// Reflection control.
 					IndirectLighting.Specular = SubstrateToonReflectionIndirect(
 						ToonProfileGISettings,

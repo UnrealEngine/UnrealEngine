@@ -595,9 +595,6 @@ void ReflectionEnvironmentSkyLighting(
 			BRANCH
 			if (SubstrateEnvLight.ToonProfileID >= 0.0f)
 			{
-				// Simple reflection quantization.
-				SpecularLighting = SubstrateToonQuantize(SubstrateEnvLight.ToonProfileGISettings, SubstrateEnvLight.ToonProfileID, SpecularLighting * View.OneOverPreExposure) * View.PreExposure;
-
 				// Reflection control.
 				SpecularLighting = SubstrateToonReflectionIndirect(
 					SubstrateEnvLight.ToonProfileGISettings,

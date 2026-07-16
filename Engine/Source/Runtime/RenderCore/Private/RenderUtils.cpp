@@ -2165,7 +2165,7 @@ static TAutoConsoleVariable<int32> CVarSubstrateSimpleTiledLightingPasses(
 static TAutoConsoleVariable<int32> CVarSubstrateExperimentalToonGIReflection(
 	TEXT("r.Substrate.Experimental.ToonGIReflection"),
 	0,
-	TEXT("Enable experimental toon reflection quantization and shaping."),
+	TEXT("Enable experimental toon reflection features."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSubstrateExperimentalToonUnifiedDiffuse(
