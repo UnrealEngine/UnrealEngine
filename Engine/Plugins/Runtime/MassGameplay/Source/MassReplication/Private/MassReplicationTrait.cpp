@@ -46,10 +46,12 @@ void UMassReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Build
 			BuildContext.AddSharedFragment(SharedFragment);
 		}
 	}
+#if WITH_EDITORONLY_DATA // because BuildContext.IsInspectingData() is hardcoded to `false` otherwise
 	else
 	{
 		// in the investigation mode we only care about the fragment type
 		FSharedStruct SharedFragment = EntityManager.GetOrCreateSharedFragment<FMassReplicationSharedFragment>();
 		BuildContext.AddSharedFragment(SharedFragment);
 	}
+#endif // WITH_EDITORONLY_DATA
 }
