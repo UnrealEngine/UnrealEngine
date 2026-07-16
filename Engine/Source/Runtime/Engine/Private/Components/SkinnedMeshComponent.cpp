@@ -2165,7 +2165,7 @@ void USkinnedMeshComponent::RebuildVisibilityArray()
 {
 	// BoneVisibility needs update if LeaderComponent == nullptr
 	// if MaterComponent, it should follow MaterPoseComponent
-	if ( ShouldUpdateBoneVisibility())
+	if (ShouldUpdateBoneVisibility() && IsValid(GetSkinnedAsset()))
 	{
 		// If the BoneVisibilityStates array has a 0 for a parent bone, all children bones are meant to be hidden as well
 		// (as the concatenated matrix will have scale 0).  This code propagates explicitly hidden parents to children.
