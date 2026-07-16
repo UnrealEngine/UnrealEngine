@@ -1734,6 +1734,8 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 
 void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices)
 {
+	// TODO: this seems wrong, shouldn't we include StreamOnDemand for pinning streamed content?
+	// Why do we need to do this for package streaming? Doesn't package streaming not care about what's pinned?
 	const EOnDemandContainerFlags Flags = IsPackageStreamingEnabled()
 		? EOnDemandContainerFlags::StreamOnDemand | EOnDemandContainerFlags::InstallOnDemand
 		: EOnDemandContainerFlags::InstallOnDemand;

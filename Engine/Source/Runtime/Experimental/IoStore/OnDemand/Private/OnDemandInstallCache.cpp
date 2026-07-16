@@ -1134,6 +1134,7 @@ struct FCas
 	FCasBlockId					CreateBlock(int64 UtcTicks);
 	bool						ContainsBlock(FCasBlockId BlockId) const;
 	FResult						DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&, FCasMetadata)> OutAddrs);
+	bool						RemoveChunkLocation(const FCasAddr& ChunkAddr, const UE::FDeferLock* SkipLock = nullptr);
 	FString						GetBlockFilename(FCasBlockId BlockId) const;
 	TResult<FSharedFileHandle>	OpenRead(FCasBlockId BlockId, bool bAllowReadFromMMapCas = false);
 	TResult<FSharedAsyncFileHandle>	OpenAsyncRead(FCasBlockId BlockId);
@@ -1835,6 +1836,14 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 	}
 
 	return MakeValue();
+}
+
+bool FCas::RemoveChunkLocation(const FCasAddr& ChunkAddr, const UE::FDeferLock* SkipLock)
+{
+	FMaybeLock MaybeLock(this, SkipLock);
+	const bool bRemoved = Lookup.Remove(ChunkAddr) != 0;
+	MetadataLookup.Remove(ChunkAddr);
+	return bRemoved;
 }
 
 FString FCas::GetBlockFilename(FCasBlockId BlockId) const
@@ -2897,7 +2906,7 @@ private:
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
 	const FCacheState*							GetCacheState(EOnDemandInstallCasType CacheType) const;
 	EOnDemandInstallCasType						GetCasType(EIoChunkType ChunkType) const;
-	FResult										PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall);
+	FResult										PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall, bool* bOutDidDefrag = nullptr);
 	FResult										EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses);
 	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 ChunkCreationTime);
 	UE::IoStore::OnDemand::FInstallCacheErrorState MakeInstallCacheErrorState(FCacheState& CacheState, uint64 TotalCachedBytes = 0, uint64 RequestedBytes = 0, uint32 LineNo = __builtin_LINE());
@@ -3804,6 +3813,8 @@ void FOnDemandInstallCache::PinCachedChunks(
 				break;
 			}
 
+			// TODO: this list could be smaller if we filtered out the locs we don't care about here
+			// instead of waiting for EagerDefragInternal to do it.
 			const FCasLocation Loc = CacheState.Cas.FindChunk(Hash);
 			if (Loc.IsValid())
 			{
@@ -3908,9 +3919,14 @@ FResult FOnDemandInstallCache::Purge(const FInstallCachePurgeHandle& Handle)
 	return PurgeInternal(Handle.CasType, Handle.BytesToPurge);
 }
 
-FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall)
+FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall, bool* bOutDidDefrag /*= nullptr*/)
 {
 	using namespace UE::IoStore::OnDemand;
+
+	if (bOutDidDefrag)
+	{
+		*bOutDidDefrag = false;
+	}
 
 	FCacheState* CacheState = GetCacheState(CasType);
 	if (CacheState == nullptr)
@@ -4001,6 +4017,10 @@ FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, ui
 			// Attempt to defrag
 			const uint64 DefragBytesToPurge = TotalBytesToPurge - TotalPurgedBytes;
 			Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge, &DefragPurgedBytes);
+			if (bOutDidDefrag)
+			{
+				*bOutDidDefrag = true;
+			}
 		}
 		else
 		{
@@ -4191,38 +4211,35 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 	FCasBlockInfoMap BlockInfoMap;
 	CacheState->Cas.GetBlockInfo(BlockInfoMap);
 
-	if (static_cast<uint32>(BlockInfoMap.Num()) <= EagerDefragBlockCount)
-	{
-		return MakeValue();
-	}
-
 	// Don't consider the current block. The current block can't change while this runs because all changes happen in the same pipe.
 	// Theoretically, this shouldn't be necessary because current block should always be the most recent but I want this here to be as
 	// cautious as possible.
 	BlockInfoMap.Remove(CacheState->CurrentBlock);
+
+	if (static_cast<uint32>(BlockInfoMap.Num()) <= EagerDefragBlockCount)
+	{
+		return MakeValue();
+	}
 
 	BlockInfoMap.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
 	{
 		return LHS.CreationTime < RHS.CreationTime;
 	});
 
-	auto IsInOldBlock = [&BlockInfoMap, EagerDefragBlockCount](const FCasLocation& Loc)
+	auto IsInOldBlock = [&BlockInfoMap, EagerDefragBlockCount](const FCasLocation& Loc) -> const FCasBlockInfo*
 	{
 		uint32 i = 0;
 		for (auto It = BlockInfoMap.CreateConstIterator(); It && i < EagerDefragBlockCount; ++It)
 		{
 			if (It.Key() == Loc.BlockId)
 			{
-				return true;
+				return &It.Value();
 			}
 			++i;
 		}
 
-		return false;
+		return nullptr;
 	};
-
-	// TODO: PinCachedChunks already looks up the CasLocation.
-	// We could avoid this double lookup but it might be less safe
 
 	struct FDefragChunk
 	{
@@ -4232,8 +4249,13 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 		uint32				DiskSize = 0;
 	};
 
+	struct FDefragChunkMetadata
+	{
+		int64 CreationTime = 0; // Default to invalid
+	};
+
 	TArray<FDefragChunk, TInlineAllocator<64>> DefragChunks;
-	TArray<FCasMetadata, TInlineAllocator<64>> DefragChunksMetadata;
+	TArray<FDefragChunkMetadata, TInlineAllocator<64>> DefragChunksMetadata;
 
 	{
 		TUniqueLock Lock(CacheState->Cas);
@@ -4248,7 +4270,12 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 				// If chunk creation time tracking is disabled, we will lose track of existing metadata on defrag.
 				FCasMetadata ChunkMetadata;
 				FCasLocation CasLoc = CacheState->Cas.FindChunk(Hash, ChunkMetadata, &UE::DeferLock);
-				if (ensure(CasLoc.IsValid()) && IsInOldBlock(CasLoc))
+				if (!ensure(CasLoc.IsValid()))
+				{
+					continue;
+				}
+
+				if (const FCasBlockInfo* OldBlockInfo = IsInOldBlock(CasLoc))
 				{
 					//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag found chunk %ls in block %d", *LexToString(Hash), CasLoc.BlockId.Id);
 
@@ -4262,7 +4289,17 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 
 					if (CacheState->Cas.IsChunkCreationTimeEnabled())
 					{
-						DefragChunksMetadata.Add(ChunkMetadata);
+						// Propogate creation time if enabled
+						FDefragChunkMetadata DefragMetadata;
+						if (ChunkMetadata.IsValid())
+						{
+							DefragMetadata.CreationTime = DecodeChunkCreationDelta(
+								ChunkMetadata.RelativeCreationTime,
+								OldBlockInfo->CreationTime,
+								CacheState->Cas.GetChunkCreationTimeTicksPerUnit());
+						}
+
+						DefragChunksMetadata.Add(DefragMetadata);
 					}
 				}
 			}
@@ -4274,12 +4311,25 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 		return MakeValue();
 	}
 
-	auto SortPredicate = [](const FDefragChunk& A, const FDefragChunk& B)
+	// Pull from the oldest block first so that if we incur a purge mid eager defrag, the
+	// oldest block is fully drained first and is therefore the first to become purge eligible. Chunks within a
+	// block stay ordered by offset for sequential reads; ties on creation time fall back to block id for
+	// stable ordering.
+	auto SortPredicate = [&BlockInfoMap](const FDefragChunk& A, const FDefragChunk& B)
 	{
-		// TODO: this should sort by block creation time, not just numerical Id order
-		return 
-			(A.CasLoc.BlockId.Id < B.CasLoc.BlockId.Id) || 
-			(A.CasLoc.BlockId == B.CasLoc.BlockId && A.CasLoc.BlockOffset < B.CasLoc.BlockOffset);
+		if (A.CasLoc.BlockId == B.CasLoc.BlockId)
+		{
+			return A.CasLoc.BlockOffset < B.CasLoc.BlockOffset;
+		}
+
+		const int64 CreationTimeA = BlockInfoMap.FindChecked(A.CasLoc.BlockId).CreationTime;
+		const int64 CreationTimeB = BlockInfoMap.FindChecked(B.CasLoc.BlockId).CreationTime;
+		if (CreationTimeA != CreationTimeB)
+		{
+			return CreationTimeA < CreationTimeB;
+		}
+
+		return A.CasLoc.BlockId.Id < B.CasLoc.BlockId.Id;
 	};
 
 	if (DefragChunksMetadata.Num())
@@ -4294,13 +4344,53 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 		Algo::Sort(DefragChunks, SortPredicate);
 	}
 
+	auto RemovePendingChunksFromCas = [this, CasType, CacheState]() -> FResult
+	{
+		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CasType, GetJournalFilename());
+		{
+			TSharedLock SharedLock(CacheState->PendingChunks.SharedMutex);
+			TUniqueLock<FCas> CasUniqueLock(CacheState->Cas);
+			const UE::FDeferLock* SkipLock = &UE::DeferLock;
+
+			for (const FCasAddr& Addr : CacheState->PendingChunks.ChunkAddrs)
+			{
+				if (CacheState->Cas.RemoveChunkLocation(Addr, SkipLock))
+				{
+					Transaction.ChunkLocation(FCasLocation::Invalid, Addr, FCasMetadata{});
+				}
+			}
+		}
+		
+		FResult Result = FCasJournal::Commit(MoveTemp(Transaction));
+		return Result;
+	};
+
 	FCasBlockId LastDefragBlock;
 	FSharedFileHandle FileHandle;
 	
-	TArrayView<FCasMetadata> DefragChunksMetadataView(DefragChunksMetadata);
-	for (TArrayView<FDefragChunk> DefragChunksView(DefragChunks); DefragChunksView.Num() > 0; DefragChunksView.RightChopInline(1))
+	FResult OutResult = MakeValue();
+
+	const bool bUsingMetadata = DefragChunksMetadata.Num() > 0;
+
+	TArrayView<FDefragChunk> DefragChunksView(DefragChunks);
+	TArrayView<FDefragChunkMetadata> DefragChunksMetadataView(DefragChunksMetadata);
+	while (DefragChunksView.Num() > 0)
 	{
-		const FDefragChunk& Chunk = DefragChunksView[0];
+		const FDefragChunk Chunk = DefragChunksView[0];
+		DefragChunksView.RightChopInline(1);
+
+		const FDefragChunkMetadata ChunkMetadata = bUsingMetadata ? DefragChunksMetadataView[0] : FDefragChunkMetadata{};
+		if (bUsingMetadata)
+		{
+			DefragChunksMetadataView.RightChopInline(1);
+			check(DefragChunksView.Num() == DefragChunksMetadataView.Num());
+		}
+
+		if (!Chunk.CasLoc.IsValid())
+		{
+			// Chunk got invalidated before the loop reached it, see below
+			continue;
+		}
 
 		if (Chunk.CasLoc.BlockId != LastDefragBlock)
 		{
@@ -4310,11 +4400,11 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 			{
 				UE_LOGFMT(LogIoStoreOnDemand, Error, "Eager Defrag failed to open CAS block for reading: {Error}", FileOpenResult.GetError().GetErrorMessage(true).ToString());
 
-				FResult Result = MakeCasError<void>(
+				OutResult = MakeCasError<void>(
 					CacheState->Cas.GetType(),
 					ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open cache block %u"),
 						Chunk.CasLoc.BlockId.Id));
-				return Result;
+				break;
 			}
 
 			LastDefragBlock = Chunk.CasLoc.BlockId;
@@ -4350,7 +4440,8 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 		if (ReadResult.HasError())
 		{
 			UE_LOGFMT(LogIoStoreOnDemand, Error, "Eager Defrag failed to read CAS block: {Error}", ReadResult.GetError().GetErrorMessage(true).ToString());
-			return ReadResult;
+			OutResult = MoveTemp(ReadResult);
+			break;
 		}
 
 		const FOnDemandChunkHash ChunkHash = FOnDemandChunkHash::HashBuffer(Buffer.GetView());
@@ -4367,7 +4458,7 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 				UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
 			}
 
-			FResult Result = MakeError(InstallCacheDefragHashMismatchError(
+			OutResult = MakeError(InstallCacheDefragHashMismatchError(
 				FInstallCacheDefragHashMismatchError
 				{
 					.ChunkId = Chunk.ChunkId, // May not be unique, just return the first found for debugging purposes
@@ -4375,76 +4466,85 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 					.ActualHash = LexToString(ChunkHash),
 					.CasType = CacheState->Cas.GetType()
 				}));
-			return Result;
+			break;
 		}
-
-		// Propogate creation time if enabled
-		int64 ChunkCreationTime = 0; // Default to invalid
-		if (DefragChunksMetadata.Num())
-		{
-			const FCasMetadata ChunkMetadata = DefragChunksMetadataView[0];
-			const FCasBlockInfo& BlockInfo = BlockInfoMap.FindChecked(Chunk.CasLoc.BlockId);
-
-			ChunkCreationTime = DecodeChunkCreationDelta(
-				ChunkMetadata.RelativeCreationTime,
-				BlockInfo.CreationTime,
-				CacheState->Cas.GetChunkCreationTimeTicksPerUnit());
-			
-			DefragChunksMetadataView.RightChopInline(1);
-		}
-
-		// There's a problem here - if the cache is highly fragmented it may not be possible to purge
-		// TODO: chunks should be sorted by block creation time and not just id. We should always pull from the oldest block first.
-		// TODO: Once a chunk is added the pending buffer, we should remove it from the CAS immediatly instead of waiting for a flush - 
-		//		 that will allow the block to be purged as soon as its no longer referenced
-		// TODO: Allow use of the defrag block scratch space, then purge down to the actual max cache size - this will guarantee that a JIT defrag won't be triggered
-		// Doing the above should also make sure there are no refs to the oldest block when purging and that PutChunkInternal wont fail
 
 		// Let the normal PutChunk path update the CAS
-		FResult Result = MakeValue();
-		FResult PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkCreationTime);
+		FResult PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkMetadata.CreationTime);
 		if (PutResult.HasError() && PutResult.GetError() != OnDemand::InstallerCacheFullError)
 		{
-			Result = MakeError(PutResult.StealError());
+			OutResult = MakeError(PutResult.StealError());
 		}
 		else if (PutResult.HasError() && PutResult.GetError() == OnDemand::InstallerCacheFullError)
 		{
-			uint64 PendingSize = 0;
+			uint64 PendingSize = Chunk.DiskSize;
 			for (const FDefragChunk& PendingChunk : DefragChunksView)
 			{
 				PendingSize += PendingChunk.DiskSize;
 			}
 
-			// TODO: does this need to be here? Can we move the installer code that does this into the cache and just have this code once?
-			Result = PurgeInternal(CasType, PendingSize); // This is safe because all the eager defrag chunks are pinned.
-			if (Result.HasValue())
+			// Remove any already harvested pending chunks from the CAS before purging so they don't pin the block.
+			// Flushed chunks will have already been removed.
+			OutResult = RemovePendingChunksFromCas();
+			if (!OutResult.HasError())
 			{
-				PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkCreationTime);
-				if (PutResult.HasError())
+				// A purge or defrag here may invalidate DefragChunksView
+				// Purge should be safe becuse it will only remove unreffed blocks.
+				// Defrag may move reffed chunks.
+
+				// TODO: does this need to be here? Can we move the installer code that does this into the cache and just have this code once?
+				bool bDidJitDefrag = false;
+				OutResult = PurgeInternal(CasType, PendingSize, &bDidJitDefrag);
+				if (!OutResult.HasError())
 				{
-					if (PutResult.GetError() == InstallerCacheFullError)
+					// If purging caused a JIT defrag, invalidate any eager defrag chunk that got moved
+					if (bDidJitDefrag)
 					{
-						UE_LOGF(LogIoStoreOnDemand, Error, "Insuffucient cache space after purge, this should never happen. CasType: %ls", LexToString(CasType));
-						ensure(false);
+						TUniqueLock<FCas> CasUniqueLock(CacheState->Cas);
+						const UE::FDeferLock* SkipLock = &UE::DeferLock;
+						for (FDefragChunk& PendingDefragChunk : DefragChunksView)
+						{
+							const FCasLocation NewCasLoc = CacheState->Cas.FindChunk(PendingDefragChunk.Hash, SkipLock);
+							if (PendingDefragChunk.CasLoc != NewCasLoc)
+							{
+								PendingDefragChunk.CasLoc = FCasLocation::Invalid;
+							}
+						}
 					}
 
-					Result = MoveTemp(PutResult);
+					PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkMetadata.CreationTime);
+					if (PutResult.HasError())
+					{
+						if (PutResult.GetError() == InstallerCacheFullError)
+						{
+							UE_LOGF(LogIoStoreOnDemand, Error, "Insuffucient cache space after purge, this should never happen. CasType: %ls", LexToString(CasType));
+							ensure(false);
+						}
+
+						OutResult = MoveTemp(PutResult);
+					}
 				}
 			}
 		}
 
-		if (Result.HasError())
+		if (OutResult.HasError())
 		{
-			//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag put chunk %ls failed", *LexToString(Chunk.Hash));
-			return Result;
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag put chunk %ls failed", *LexToString(Chunk.Hash));
+			break;
 		}
 		else
 		{
-			//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag put chunk %ls ok", *LexToString(Chunk.Hash));
+			UE_LOGF(LogIoStoreOnDemand, Log, "Eager Defrag put chunk %ls ok", *LexToString(Chunk.Hash));
 		}
 	}
 
-	return MakeValue();
+	if (!OutResult.HasError())
+	{
+		// Do this one final time in case a purge happens before the chunks get flushed
+		OutResult = RemovePendingChunksFromCas();
+	}
+
+	return OutResult;
 }
 
 FResult FOnDemandInstallCache::ConditionallyFlushInstall(FInstallCacheHandle& InHandle)
