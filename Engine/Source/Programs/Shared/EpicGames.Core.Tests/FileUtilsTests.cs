@@ -573,8 +573,24 @@ namespace EpicGames.Core.Tests
 			}
 			finally
 			{
-				try { if (Directory.Exists(probeLink)) { Directory.Delete(probeLink); } } catch { /* best effort */ }
-				try { if (Directory.Exists(probeTarget)) { Directory.Delete(probeTarget); } } catch { /* best effort */ }
+				try
+				{ 
+					if (Directory.Exists(probeLink)) 
+					{ 
+						Directory.Delete(probeLink); 
+					} 
+				} 
+				catch 
+				{ /* best effort */ }
+				try
+				{
+					if (Directory.Exists(probeTarget)) 
+					{
+						Directory.Delete(probeTarget);
+					}
+				}
+				catch 
+				{ /* best effort */ }
 			}
 		}
 
