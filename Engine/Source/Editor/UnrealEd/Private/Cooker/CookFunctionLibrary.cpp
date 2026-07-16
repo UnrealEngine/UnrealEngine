@@ -109,6 +109,9 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		}
 	}
 
+	// Since FCookDependency is no longer lazy-initialized on first access, we have to initialize it explicitly.
+	Dependency::Private::CookInitialize();
+
 	bool bUnversioned = false;
 	if(!CookCommandlineArgs.IsEmpty())
 	{
