@@ -50,6 +50,23 @@ namespace
 			("Outcome", Outcome),
 			("DurationSeconds", DurationSeconds));
 	}
+
+	bool IsEnvRecycleForcedByCommandLine()
+	{
+		static const bool bForced = []()
+		{
+			const bool bParam = FParse::Param(FCommandLine::Get(), TEXT("MTF.RecycleEnvBetweenTests"));
+
+			if (bParam)
+			{
+				UE_LOGF(LogModularTest, Display, "MTF.RecycleEnvBetweenTests: forcing env recycle between every test");
+			}
+
+			return bParam;
+		}();
+
+		return bForced;
+	}
 }
 
 void FModularTestExecutor::PollUntilComplete(FControlFlowNodeRef FlowHandle, TFunction<bool()> IsComplete, float Timeout, TFunction<void()> OnTimeout)
@@ -538,7 +555,8 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	CurrentFlow = Flow;
 
 	const bool bIsBucketSwap = (CurrentHotBucketKey != BucketKey);
-	const bool bRecycleWithinBucket = !bIsBucketSwap && !CurrentHotBucketKey.IsEmpty() && NewSuite->ShouldRecycleEnvBetweenTests();
+	const bool bRecycleRequested = NewSuite->ShouldRecycleEnvBetweenTests() || IsEnvRecycleForcedByCommandLine();
+	const bool bRecycleWithinBucket = !bIsBucketSwap && !CurrentHotBucketKey.IsEmpty() && bRecycleRequested;
 
 	if (bIsBucketSwap || bRecycleWithinBucket)
 	{
