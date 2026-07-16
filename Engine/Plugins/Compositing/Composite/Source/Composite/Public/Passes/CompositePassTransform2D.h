@@ -28,10 +28,33 @@ enum class ECompositePassScaleMode : uint8
 	Manual,
 };
 
-/**
- * Scales, rotates and translates the layer input in UV space.
- * Supports aspect-ratio fit, padding removal and manual scale modes.
- */
+/** Profile of the crop-edge feather: how coverage falls from fully opaque (inside) to transparent (at the crop edge). */
+UENUM(BlueprintType)
+enum class ECompositeCropFalloff : uint8
+{
+	/** Straight ramp — even, predictable fade. */
+	Linear,
+
+	/** Eased S-curve (smoothstep) — gentle at both ends. */
+	Smooth,
+
+	/** Soft, photographic roll-off (Gaussian). The default; matches the legacy look. */
+	Gaussian,
+
+	/** Sharp — opaque almost to the edge, then a thin rapid fade. */
+	Exponential,
+};
+
+// The shader (CompositeTransform2D.usf) selects the feather profile by branching on these raw integer
+// values (0/1/3, with 2=Gaussian as the safe default/else). Reordering the enum for UI reasons would
+// silently remap the rendered falloff, so pin the contract here — a mismatch becomes a build error, not
+// a visual regression. CycleCropFalloff also relies on Exponential being the last enumerator.
+static_assert(static_cast<uint8>(ECompositeCropFalloff::Linear) == 0, "Shader CropFalloff contract: Linear must be 0");
+static_assert(static_cast<uint8>(ECompositeCropFalloff::Smooth) == 1, "Shader CropFalloff contract: Smooth must be 1");
+static_assert(static_cast<uint8>(ECompositeCropFalloff::Gaussian) == 2, "Shader CropFalloff contract: Gaussian must be 2 (the shader's else/default)");
+static_assert(static_cast<uint8>(ECompositeCropFalloff::Exponential) == 3, "Shader CropFalloff contract: Exponential must be 3 and remain the last enumerator");
+
+/** Translates, rotates, scales, mirrors and crops the layer input in UV space. */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Transform 2D"))
 class UCompositePassTransform2D : public UCompositePassBase
 {
@@ -52,10 +75,37 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UE_API FVector2f CalculateScale() const;
 
+	/**
+	 * Aspect ratio (width/height) used for the shader's rotation correction. Prefers the composite camera's
+	 * display aspect (which folds in the filmback sensor aspect and anamorphic squeeze); falls back to the
+	 * owning plate layer's raw texture pixel aspect, or 1 when neither is available.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Composite")
+	UE_API float CalculatePlateAspectRatio() const;
+
+	/** Flip (mirror) the image horizontally by negating the horizontal manual scale. Switches to Manual scale mode first (preserving the current look). Toggles. Used by the gizmo flip button. */
+	UFUNCTION(BlueprintCallable, Category = "Composite")
+	UE_API void FlipHorizontal();
+
+	/** Flip (mirror) the image vertically by negating the vertical manual scale. Switches to Manual scale mode first (preserving the current look). Toggles. Used by the gizmo flip button. */
+	UFUNCTION(BlueprintCallable, Category = "Composite")
+	UE_API void FlipVertical();
+
+	/** Ensures Manual scale mode, capturing the current effective scale into ManualScale so the displayed scale is preserved. No-op if already Manual. */
+	UE_API void EnsureManualScaleMode();
+
+	/** Valid range for a per-axis manual scale magnitude; shared by the pass and the viewport gizmo so they can't drift. */
+	static constexpr float MinManualScale = 0.01f;
+	static constexpr float MaxManualScale = 100.0f;
+
 public:
-	/** Normalized pivot point for rotation and scale. (0.5, 0.5) = viewport center. */
+	/** 2D translation offset in normalized viewport coordinates. Y > 0 moves the image up. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
-	FVector2f Pivot;
+	FVector2f Translation;
+
+	/** Counter-clockwise rotation in degrees. Unbounded so a Level Sequence can animate multiple full turns (e.g. a 10x spin); the slider drag range stays at +/-360. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin="-360.0", UIMax="360.0"))
+	float RotationAngle;
 
 	/** How to scale-fit the video content into the camera viewport. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
@@ -77,21 +127,80 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Unpad", EditConditionHides, ClampMin = "0", UIMax = "500"))
 	FIntPoint UnpadPixels;
 
+	/** When enabled, Manual mode uses a single uniform scale for both axes. Disable to scale X and Y independently. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual", EditConditionHides, DisplayName = "Uniform Scale"))
+	bool bUniformManualScale;
+
+	/**
+	 * Uniform manual scale factor. Values > 1 zoom in, values < 1 zoom out. A derived proxy over ManualScale
+	 * (the source of truth), so deliberately NOT Interp: keyframing this would drift from ManualScale and be
+	 * silently ignored at render time. Animate ManualScale instead.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && bUniformManualScale", EditConditionHides, DisplayName = "Manual Scale"))
+	float UniformManualScale;
+
 	/** Manual scale factor per axis. Values > 1 zoom in, values < 1 zoom out. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && !bUniformManualScale", EditConditionHides))
 	FVector2f ManualScale;
 
 	/** Automatically remove overscan by reading the camera's overscan value. */
 	UPROPERTY(BlueprintReadWrite, Category = "Composite")
 	bool bRemoveOverscan;
 
-	/** Counter-clockwise rotation in degrees. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin="-360.0", UIMax="360.0", ClampMin="-360.0", ClampMax="360.0"))
-	float RotationAngle;
-
-	/** 2D translation offset in normalized viewport coordinates. Y > 0 moves the image up. */
+	/** Normalized pivot point for rotation and scale. (0.5, 0.5) = viewport center. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
-	FVector2f Translation;
+	FVector2f Pivot;
+
+	/**
+	 * Crops the image to a rectangular region, making everything outside it transparent so
+	 * underlying layers show through at merge (a soft-edged garbage matte). Use the viewport
+	 * edge handles, or the Crop Insets / Crop Softness controls under Advanced. When off, samples
+	 * outside the source frame clamp to the edge pixels instead of becoming transparent.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayName = "Crop"))
+	bool bCropToFrame;
+
+	/**
+	 * How far each side is cropped inward, as a fraction of the frame (0 = no crop, 0.5 = half).
+	 * X = Left, Y = Top, Z = Right, W = Bottom.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "bCropToFrame", ClampMin = "0.0", ClampMax = "1.0"))
+	FVector4f CropInsets;
+
+	/**
+	 * Softness (feather) of each cropped edge, as a fraction of frame height — aspect-corrected so
+	 * the falloff looks even on all sides. 0 = hard (anti-aliased) edge. X = Left, Y = Top, Z = Right, W = Bottom.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "bCropToFrame", ClampMin = "0.0", UIMax = "0.5", ClampMax = "1.0"))
+	FVector4f CropSoftnessPerSide;
+
+	/** Shape of the crop-edge feather's roll-off from opaque to transparent. Only affects feathered (soft) edges. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "bCropToFrame", DisplayName = "Crop Falloff"))
+	ECompositeCropFalloff CropFalloff;
+
+	/**
+	 * When the transform shrinks the image, generate a mip chain for the input and sample it
+	 * anisotropically so minified content is properly area-filtered instead of shimmering.
+	 * Costs one input copy + mip generation per frame, only while actually minifying.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Mip Filtering"))
+	bool bMipFilter;
+
+	UE_API virtual void PostLoad() override;
+
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+#if WITH_EDITORONLY_DATA
+private:
+	/** Deprecated uniform softness from prior versions; migrated to CropSoftnessPerSide in PostLoad. */
+	UE_DEPRECATED(5.8, "CropSoftness has been replaced by CropSoftnessPerSide.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CropSoftness has been replaced by CropSoftnessPerSide."))
+	float CropSoftness_DEPRECATED = 0.0f;
+
+public:
+#endif
 
 private:
 	/** Return the plate texture size from the owning plate layer, or ZeroValue if unavailable. */
@@ -134,6 +243,21 @@ namespace UE
 
 				/** Viewport aspect ratio (width/height) for rotation correction. */
 				float AspectRatio = 1.0f;
+
+				/** When true, out-of-frame samples are made transparent instead of clamping to edge texels. */
+				bool bCropToFrame = true;
+
+				/** Per-side crop insets in frame UV fractions: X=Left, Y=Top, Z=Right, W=Bottom. */
+				FVector4f CropInsets = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+
+				/** Per-side crop feather, as a fraction of frame height: X=Left, Y=Top, Z=Right, W=Bottom. 0 = hard anti-aliased edge. */
+				FVector4f CropSoftnessSides = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+
+				/** Shape of the feather roll-off (see ECompositeCropFalloff). */
+				ECompositeCropFalloff CropFalloff = ECompositeCropFalloff::Gaussian;
+
+				/** When minifying, copy the input into a mipped texture, generate its chain, and sample anisotropically. */
+				bool bMipFilter = true;
 			};
 		}
 	}
