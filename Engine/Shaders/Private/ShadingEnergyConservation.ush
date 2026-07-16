@@ -12,12 +12,16 @@
 #error "USE_ENERGY_CONSERVATION is defined by this file, it should not be defined prior to including it"
 #endif
 
+#ifndef SUBSTRATE_FORWARD_FRONTMATERIAL
+#define SUBSTRATE_FORWARD_FRONTMATERIAL 0
+#endif
+
 #if PATH_TRACING && (SUBSTRATE_ENABLED || LEGACY_MATERIAL_ENERGYCONSERVATION)
 	// When using the path tracer, we use energy conservation either when:
 	//   * Substrate is enabled for the project
 	//   * It is enabled in the project for legacy materials
 	#define USE_ENERGY_CONSERVATION 1
-#elif (SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT>0) || LEGACY_MATERIAL_ENERGYCONSERVATION
+#elif (SUBSTRATE_ENABLED && (SUBSTRATE_GBUFFER_FORMAT>0 || SUBSTRATE_FORWARD_FRONTMATERIAL>0 )) || LEGACY_MATERIAL_ENERGYCONSERVATION
 	#if SUPPORTS_INDEPENDENT_SAMPLERS 
 		#define USE_ENERGY_CONSERVATION 1
 	#else
