@@ -43,7 +43,21 @@ export interface BackoutFileEntry {
 	vBpreState?: FileState        // target at #(nB - 1)
 	vBpostState?: FileState       // target at #nB
 	reason?: string               // human-readable note for blockages
+	// Coarse reason category for a blocked file, so the caller can word the block
+	// message truthfully: 'edited' (a real stomp with edits/type/rename since),
+	// 'unanalyzable' (couldn't locate the original's integration on B), 'no-digest'.
+	reasonCategory?: 'edited' | 'unanalyzable' | 'no-digest'
 }
+
+// Per-file resolution of the "original target CL" (Y). 'found' carries the CL that
+// integrated X_orig's content for this file; 'no-cover' means B has integration
+// history for the file but none covers the X_orig source rev (the original's
+// content was never integrated to B here -> not a stomp); 'unresolved' means we
+// could not even determine the source rev at X_orig (fail closed -> block).
+type PerFileYResult =
+	| { kind: 'found', cl: number }
+	| { kind: 'no-cover' }
+	| { kind: 'unresolved' }
 
 export interface BackoutAnalysis {
 	abortReason: string | null    // non-null means do nothing (missing data, etc.)
@@ -207,7 +221,11 @@ async function findOriginalTargetCl(
 	logger: ContextualLogger,
 	// Optional cache: callers (analyzeBackout) reuse the per-tgtFile integrated
 	// records this function fetches, avoiding a second `p4 integrated` per file.
-	integratedCache?: Map<string, IntegratedRecord[]>
+	integratedCache?: Map<string, IntegratedRecord[]>,
+	// Optional out-param: the per-file Y resolution, so the caller can classify each
+	// file against the CL that actually integrated ITS X_orig content (integrations
+	// can split across CLs) instead of one global majority. See PerFileYResult.
+	perFileYOut?: Map<string, PerFileYResult>
 ): Promise<number | null> {
 	const srcRootTrimmed = srcRoot.replace(/\/\.\.\.$/, '')
 	const clVotes = new Map<number, number>()
@@ -218,6 +236,9 @@ async function findOriginalTargetCl(
 		const headRev = (fstats as any[])[0] && (fstats as any[])[0].headRev
 		const srcRevAtXOrig = headRev ? parseInt(String(headRev), 10) : NaN
 		if (isNaN(srcRevAtXOrig)) {
+			// Couldn't establish the source rev at X_orig -- fail closed: the caller
+			// must block this file rather than assume it wasn't stomped.
+			perFileYOut?.set(tgtFile, { kind: 'unresolved' })
 			continue
 		}
 
@@ -228,6 +249,10 @@ async function findOriginalTargetCl(
 				integratedCache.set(tgtFile, records)
 			}
 		}
+		// Per-file votes: which CL integrated THIS file's X_orig content. Kept
+		// separate from the global tally so a file integrated in a non-majority CL
+		// still resolves correctly.
+		const fileVotes = new Map<number, number>()
 		for (const r of records) {
 			// fromFile must be on the source-stream side
 			if (!r.fromFile.startsWith(srcRootTrimmed)) {
@@ -250,8 +275,20 @@ async function findOriginalTargetCl(
 			const lower = isNaN(startFromRev) ? 1 : startFromRev
 			if (lower <= srcRevAtXOrig && srcRevAtXOrig <= endFromRev) {
 				clVotes.set(cl, (clVotes.get(cl) || 0) + 1)
+				fileVotes.set(cl, (fileVotes.get(cl) || 0) + 1)
 			}
 		}
+		// Resolve this file's Y: most votes, ties to the most recent CL. No covering
+		// record means X_orig's content was never integrated to B here (not a stomp).
+		let fileBest: number | null = null
+		let fileBestVotes = -1
+		for (const [cl, votes] of fileVotes) {
+			if (votes > fileBestVotes || (votes === fileBestVotes && cl > (fileBest ?? -Infinity))) {
+				fileBest = cl
+				fileBestVotes = votes
+			}
+		}
+		perFileYOut?.set(tgtFile, fileBest !== null ? { kind: 'found', cl: fileBest } : { kind: 'no-cover' })
 	}
 
 	if (clVotes.size === 0) {
@@ -468,8 +505,12 @@ export async function analyzeBackout(args: {
 	// per-file classification loop below don't both hit the server.
 	const integratedCache = new Map<string, IntegratedRecord[]>()
 
-	const Y = await findOriginalTargetCl(p4Target, p4Source, srcRoot, xOrig, xBack, backoutFilePairs, logger, integratedCache)
+	const perFileY = new Map<string, PerFileYResult>()
+	const Y = await findOriginalTargetCl(p4Target, p4Source, srcRoot, xOrig, xBack, backoutFilePairs, logger, integratedCache, perFileY)
 	if (Y === null) {
+		// No file resolved any integration of X_orig on B. We can't establish that a
+		// stomp happened anywhere -- keep the conservative CL-level block rather than
+		// mass-proceeding every file.
 		return { abortReason: 'no-original-target-cl', originalTargetCl: null, entries: [] }
 	}
 
@@ -481,15 +522,56 @@ export async function analyzeBackout(args: {
 		const tgtFile = rebasePath(srcFile, srcRoot, tgtRoot)
 		const sourceAction = String(entry.action || '')
 
-		// Find the revision of tgtFile that landed in Y. Use the integrated
-		// records on B for this file, picking the one whose change == Y. p4
-		// returns change as a string and revs prefixed with '#' (e.g. "#2").
+		// Find the revision of tgtFile that landed in the original's integration.
 		let integ = integratedCache.get(tgtFile)
 		if (!integ) {
 			integ = await p4Target.integrated(null, tgtFile, { quiet: true })
 			integratedCache.set(tgtFile, integ)
 		}
-		const onY = integ.find((r: any) => Number(r.change) === Y && r.toFile === tgtFile)
+
+		// Resolve this file's original target CL (Yf). Prefer the global Y when the
+		// file has a record there -- this preserves the original behaviour for every
+		// file that landed at the majority CL (including moves, whose integrated
+		// rev-range doesn't line up with the new path's source rev, so a coverage
+		// check alone would miss them). Only files that did NOT land at the global Y
+		// fall back to the per-file resolution: their own covering CL for a split
+		// integration, or -- when the original's content was never integrated to B
+		// here at all -- 'normal' (integration-anchored, immune to content that
+		// recurs across backout / re-land churn; only ever proceeds, never restores).
+		let Yf: number
+		if (integ.find((r: any) => Number(r.change) === Y && r.toFile === tgtFile)) {
+			Yf = Y
+		}
+		else {
+			const yres = perFileY.get(tgtFile)
+			if (!yres || yres.kind === 'unresolved') {
+				// Fail closed: couldn't determine where (or whether) X_orig hit B here.
+				entries.push({
+					depotFileTarget: tgtFile,
+					depotFileSource: srcFile,
+					sourceAction,
+					classification: 'no-pre-rev',
+					nB: null, vBpreRev: null,
+					reason: `could not locate the integration of CL ${xOrig} for ${tgtFile} on the target`,
+					reasonCategory: 'unanalyzable',
+				})
+				continue
+			}
+			if (yres.kind === 'no-cover') {
+				entries.push({
+					depotFileTarget: tgtFile,
+					depotFileSource: srcFile,
+					sourceAction,
+					classification: 'normal',
+					nB: null, vBpreRev: null,
+					reason: `CL ${xOrig} content was never integrated to ${tgtFile}; not a stomp`,
+				})
+				continue
+			}
+			Yf = yres.cl
+		}
+
+		const onY = integ.find((r: any) => Number(r.change) === Yf && r.toFile === tgtFile)
 		if (!onY) {
 			entries.push({
 				depotFileTarget: tgtFile,
@@ -497,7 +579,8 @@ export async function analyzeBackout(args: {
 				sourceAction,
 				classification: 'no-pre-rev',
 				nB: null, vBpreRev: null,
-				reason: `no integrated record for ${tgtFile} on CL ${Y}`,
+				reason: `no integrated record for ${tgtFile} on CL ${Yf}`,
+				reasonCategory: 'unanalyzable',
 			})
 			continue
 		}
@@ -506,14 +589,14 @@ export async function analyzeBackout(args: {
 		// (not the rev the integration created). Plain delete via integrate is
 		// fine, but move/delete via integrate reports the pre-delete content rev.
 		// We can't tell from the integrated record alone which kind it was, so we
-		// always go to filelog and find the actual rev created by change == Y.
+		// always go to filelog and find the actual rev created by change == Yf.
 		const flog = await p4Target.filelog(null, tgtFile, '1', '#head', false)
 		let nB = NaN
 		if (flog && flog.length > 0) {
 			const record = flog[0] as any
 			for (let i = 0; i < 1000; i++) {
 				if (record[`rev${i}`] === undefined) break
-				if (Number(record[`change${i}`]) === Y) {
+				if (Number(record[`change${i}`]) === Yf) {
 					nB = parseInt(String(record[`rev${i}`]).replace(/^#/, ''), 10)
 					break
 				}
@@ -532,6 +615,7 @@ export async function analyzeBackout(args: {
 				classification: 'no-pre-rev',
 				nB: null, vBpreRev: null,
 				reason: `cannot identify pre-stomp rev (nB=${onY.endToRev})`,
+				reasonCategory: 'unanalyzable',
 			})
 			continue
 		}
@@ -565,6 +649,7 @@ export async function analyzeBackout(args: {
 				vBpreState: vBpreRaw.kind === 'no-digest' ? undefined : vBpreRaw,
 				vBpostState: vBpostRaw.kind === 'no-digest' ? undefined : vBpostRaw,
 				reason: 'missing digest from fstat on one of the four revisions',
+				reasonCategory: 'no-digest',
 			})
 			continue
 		}
@@ -649,6 +734,7 @@ export async function analyzeBackout(args: {
 				nB, vBpreRev,
 				vApreState, vApostState, vBpreState, vBpostState,
 				reason: 'rename backout would re-create a path B wanted absent; needs manual decouple',
+				reasonCategory: 'edited',
 			})
 			continue
 		}
@@ -661,6 +747,7 @@ export async function analyzeBackout(args: {
 				nB, vBpreRev,
 				vApreState, vApostState, vBpreState, vBpostState,
 				reason: 'rename backout would delete a path B wanted present; needs manual decouple',
+				reasonCategory: 'edited',
 			})
 			continue
 		}
@@ -677,6 +764,7 @@ export async function analyzeBackout(args: {
 				nB, vBpreRev,
 				vApreState, vApostState, vBpreState, vBpostState,
 				reason: `type changed across stomp (${vBpreState.type} -> ${vBpostState.type})`,
+				reasonCategory: 'edited',
 			})
 			continue
 		}
@@ -695,6 +783,7 @@ export async function analyzeBackout(args: {
 				nB, vBpreRev,
 				vApreState, vApostState, vBpreState, vBpostState,
 				reason: 'a change landed on this file after the stomp; needs human review',
+				reasonCategory: 'edited',
 			})
 			continue
 		}
@@ -1029,6 +1118,9 @@ export async function classifyBackoutRestore(
 		// and which should not.
 		if (candidates.length > 0 && ambiguous.length > 0) {
 			ambiguous.forEach(e => {
+				if (!e.reasonCategory) {
+					e.reasonCategory = e.classification === 'no-digest' ? 'no-digest' : 'unanalyzable'
+				}
 				e.classification = 'restore-blocked-by-edits'
 				e.reason = e.reason || 'file could not be classified alongside a real restore candidate'
 				blocked.push(e)
@@ -1036,12 +1128,24 @@ export async function classifyBackoutRestore(
 		}
 
 		if (blocked.length > 0) {
-			const fileList = blocked.map(e => `${e.depotFileTarget} (was #${e.vBpreRev}): ${e.reason || 'edits detected'}`).join('\n')
-			const description = `Backout of CL ${xOrig} on ${tgtName}: ${blocked.length} file(s) edited since the stomp; cannot auto-restore`
+			const fileList = blocked.map(e =>
+				`${e.depotFileTarget} (was ${e.vBpreRev != null ? '#' + e.vBpreRev : 'unknown'}): ${e.reason || 'edits detected'}`).join('\n')
+			// Word the summary from the reason categories actually present, so a block
+			// that is really "couldn't locate the original's integration" is not
+			// reported as "edited since the stomp" (which misleads the human resolver).
+			const editedN = blocked.filter(e => e.reasonCategory === 'edited').length
+			const unanalyzableN = blocked.filter(e => e.reasonCategory === 'unanalyzable').length
+			const noDigestN = blocked.filter(e => e.reasonCategory === 'no-digest').length
+			const clauses: string[] = []
+			if (editedN) clauses.push(`${editedN} file(s) were edited since the stomp`)
+			if (unanalyzableN) clauses.push(`${unanalyzableN} file(s) where robomerge could not locate the original's integration to ${tgtName}`)
+			if (noDigestN) clauses.push(`${noDigestN} file(s) with an unreadable digest`)
+			if (clauses.length === 0) clauses.push(`${blocked.length} file(s) cannot be auto-restored`)
+			const summary = clauses.join('; ')
+			const description = `Backout of CL ${xOrig} on ${tgtName}: ${summary}; cannot auto-restore`
 			const details =
-				`Cannot auto-restore pre-stomp content for ${blocked.length} file(s) on backout of CL ${xOrig}.\n` +
-				`The original integration of CL ${xOrig} stomped content on ${tgtName}, ` +
-				`but those files have been edited since the stomp so the restore is not safe to apply.\n\n` +
+				`Cannot auto-restore pre-stomp content for ${blocked.length} file(s) on backout of CL ${xOrig} to ${tgtName}: ${summary}.\n` +
+				`Resolve the backout manually for these files.\n\n` +
 				`Affected files:\n${fileList}`
 			const failure: Failure = {
 				kind: 'Stomp backout restore needed',
@@ -1054,6 +1158,7 @@ export async function classifyBackoutRestore(
 						depotFile: e.depotFileTarget,
 						preStompRev: e.vBpreRev,
 						reason: e.reason,
+						reasonCategory: e.reasonCategory,
 					})),
 				},
 			}
