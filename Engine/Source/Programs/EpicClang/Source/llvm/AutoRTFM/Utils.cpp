@@ -275,6 +275,12 @@ IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 
 	if (isa<AtomicMemIntrinsic>(&I))
 	{
+		if (I.getMetadata(LLVMContext::MD_nosanitize))
+		{
+			// Treat sanitizer writes as transparent.
+			return DoesNotWrite{};
+		}
+
 		return DisallowedAtomicWrite{};
 	}
 

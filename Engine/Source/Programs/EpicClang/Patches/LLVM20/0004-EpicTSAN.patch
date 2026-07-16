@@ -5,14 +5,14 @@ When enabled, registers CustomMemoryInstrumentationPass for MSVC std::atomic
 pre-instrumentation and general memory operation instrumentation.
 Also enables TBAA unconditionally and hardens MSVC static init guards.
 ---
- clang/include/clang/Basic/LangOptions.def       |  1 +
- clang/include/clang/Driver/Options.td           |  5 +++++
- clang/lib/CodeGen/BackendUtil.cpp               | 15 +++++++++++++++
- clang/lib/CodeGen/CodeGenModule.cpp             |  6 ++++--
- clang/lib/CodeGen/MicrosoftCXXABI.cpp           | 17 +++++++++++++++--
- clang/lib/Driver/ToolChains/Clang.cpp           |  5 +++++
- .../Transforms/Instrumentation/CMakeLists.txt   |  2 ++
- 7 files changed, 47 insertions(+), 4 deletions(-)
+ clang/include/clang/Basic/LangOptions.def     |  1 +
+ clang/include/clang/Driver/Options.td         |  5 +++++
+ clang/lib/CodeGen/BackendUtil.cpp             | 15 ++++++++++++++
+ clang/lib/CodeGen/CodeGenModule.cpp           |  6 ++++--
+ clang/lib/CodeGen/MicrosoftCXXABI.cpp         | 20 +++++++++++++++++--
+ clang/lib/Driver/ToolChains/Clang.cpp         |  5 +++++
+ .../Transforms/Instrumentation/CMakeLists.txt |  2 ++
+ 7 files changed, 50 insertions(+), 4 deletions(-)
 
 diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Basic/LangOptions.def
 index d3329ec3445c..95ad486e6f29 100644
@@ -93,7 +93,7 @@ index 6899d1ae143e..374fb704d92a 100644
      TBAA.reset(new CodeGenTBAA(Context, getTypes(), TheModule, CodeGenOpts,
                                 getLangOpts()));
 diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
-index 0d53e8cb45fe..f7d53b90dc53 100644
+index 0d53e8cb45fe..2bd23d5cf602 100644
 --- a/clang/lib/CodeGen/MicrosoftCXXABI.cpp
 +++ b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
 @@ -2737,7 +2737,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
@@ -118,7 +118,7 @@ index 0d53e8cb45fe..f7d53b90dc53 100644
      llvm::Value *ShouldDoInit =
          Builder.CreateICmpEQ(SecondGuardLoad, getAllOnesInt());
      llvm::BasicBlock *InitBlock = CGF.createBasicBlock("init");
-@@ -2764,6 +2768,15 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+@@ -2764,6 +2768,18 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
      CGF.EHStack.pushCleanup<CallInitThreadAbort>(EHCleanup, GuardAddr);
      CGF.EmitCXXGlobalVarDeclInit(D, GV, PerformInit);
      CGF.PopCleanupBlock();
@@ -126,10 +126,13 @@ index 0d53e8cb45fe..f7d53b90dc53 100644
 +      // Provides a proper barrier after initialization on the slow path.
 +      // We don't care about failure — we just want a release barrier on
 +      // GuardAddr that other threads can acquire.
-+      Builder.CreateAtomicCmpXchg(
++      llvm::Instruction* I = Builder.CreateAtomicCmpXchg(
 +          GuardAddr, Zero, Zero,
 +          llvm::AtomicOrdering::SequentiallyConsistent,
 +          llvm::AtomicOrdering::SequentiallyConsistent);
++      // Mark the exchange with NoSanitizeMetadata, so that AutoRTFM
++      // can recognise this as a sanitizer-generated instruction.
++      I->setNoSanitizeMetadata();
 +    }
      CGF.EmitNounwindRuntimeCall(getInitThreadFooterFn(CGM),
                                  GuardAddr.getPointer());

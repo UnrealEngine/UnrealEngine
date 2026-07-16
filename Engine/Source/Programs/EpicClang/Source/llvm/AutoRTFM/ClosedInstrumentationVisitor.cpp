@@ -13,6 +13,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/MemoryBuiltins.h"
+#include "llvm/EpicTSAN/CustomMemoryInstrumentation.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/CFG.h"
@@ -518,12 +519,18 @@ void ClosedInstrumentationVisitor::visitStoreInst(StoreInst& SI)
 
 void ClosedInstrumentationVisitor::visitAtomicCmpXchgInst(AtomicCmpXchgInst& I)
 {
-	UnsupportedInstruction(I, Import.AtomicHazard(), "atomic exchange is not transactionally safe");
+	if (!I.getMetadata(LLVMContext::MD_nosanitize))
+	{
+		UnsupportedInstruction(I, Import.AtomicHazard(), "atomic exchange is not transactionally safe");
+	}
 }
 
 void ClosedInstrumentationVisitor::visitAtomicRMWInst(AtomicRMWInst& I)
 {
-	UnsupportedInstruction(I, Import.AtomicHazard(), "atomic read-modify-write is not transactionally safe");
+	if (!I.getMetadata(LLVMContext::MD_nosanitize))
+	{
+		UnsupportedInstruction(I, Import.AtomicHazard(), "atomic read-modify-write is not transactionally safe");
+	}
 }
 
 void ClosedInstrumentationVisitor::visitCallBrInst(CallBrInst& I) 
@@ -700,6 +707,12 @@ void ClosedInstrumentationVisitor::visitCallBase(CallBase& Call)
 
 	if (Function* const CalledF = Call.getCalledFunction())
 	{
+		if (CustomMemoryInstrumentationPass::isInstrumentedAtomicRMW(*CalledF))
+		{
+			UnsupportedInstruction(Call, Import.AtomicHazard(), "atomic operation is not transactionally safe");
+			return;
+		}
+
 		const StringRef Name = CalledF->getName();
 
 		// begin_mode markers are handled by ConvertModeMarkers later.

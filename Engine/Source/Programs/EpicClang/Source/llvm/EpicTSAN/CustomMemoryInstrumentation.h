@@ -154,6 +154,9 @@ public:
       bool MSVCStandardLibPrepass);
   PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
 
+  // Returns true if F is an instrumented atomic read-modify-write.
+  static bool isInstrumentedAtomicRMW(Function &F);
+
 private:
   bool instrumentModule(Module &M);
   bool shouldInstrumentAddr(Value* Addr);

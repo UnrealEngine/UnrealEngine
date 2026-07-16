@@ -33,11 +33,7 @@
 #include "llvm/Support/ModRef.h"
 #include "llvm/Support/Regex.h"
 #include "llvm/Support/SourceMgr.h"
-#if LLVM_VERSION_MAJOR >= 20
 #include "llvm/Transforms/Utils/Instrumentation.h"
-#else
-#include "llvm/Transforms/Instrumentation.h"
-#endif
 #ifdef LLVM_HAS_AUTORTFM
 #include "AutoRTFM/Constants.h"
 #endif
@@ -477,6 +473,16 @@ bool CustomMemoryInstrumentationPass::shouldInstrumentFunction(Function &F) {
   return true;
 }
 
+bool CustomMemoryInstrumentationPass::isInstrumentedAtomicRMW(Function &F) {
+  llvm::StringRef Name = F.getName();
+  if (!Name.consume_front("__Instrument_Atomic")) {
+    return false;
+  }
+  return Name.starts_with("Exchange_int") ||
+         Name.starts_with("Fetch") ||
+         Name.starts_with("CompareExchange_int");
+}
+
 void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
   IRBuilder Builder(M.getContext());
 
@@ -530,11 +536,7 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicStoreInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getVoidTy(),     // Return void.
-#if LLVM_VERSION_MAJOR >= 20
-            Builder.getPtrTy(),
-#else
-            Builder.getIntNTy(i * 8)->getPointerTo(),
-#endif // Atomic pointer.
+            Builder.getPtrTy(),                       // Atomic pointer.
             Builder.getIntNTy(i * 8),                 // Value to store.
             Builder.getInt8Ty()                       // Memory order.
         );
@@ -545,11 +547,7 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicLoadInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getIntNTy(i * 8), // Return loaded value.
-#if LLVM_VERSION_MAJOR >= 20
-            Builder.getPtrTy(),
-#else
-            Builder.getIntNTy(i * 8)->getPointerTo(),
-#endif  // Atomic pointer.
+            Builder.getPtrTy(),                        // Atomic pointer.
             Builder.getInt8Ty()                        // Memory order.
         );
   }
@@ -558,11 +556,7 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicExchangeInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getIntNTy(i * 8), // Return previous value.
-#if LLVM_VERSION_MAJOR >= 20
-            Builder.getPtrTy(),
-#else
-            Builder.getIntNTy(i * 8)->getPointerTo(),
-#endif  // Atomic pointer.
+            Builder.getPtrTy(),                        // Atomic pointer.
             Builder.getIntNTy(i * 8),                  // Value to store.
             Builder.getInt8Ty()                        // Memory order.
         );
@@ -572,16 +566,8 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicCompareExchangeInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getIntNTy(i * 8), // Return previous value.
-#if LLVM_VERSION_MAJOR >= 20
-            Builder.getPtrTy(),
-#else
-            Builder.getIntNTy(i * 8)->getPointerTo(),
-#endif  // Atomic pointer.
-#if LLVM_VERSION_MAJOR >= 20
-            Builder.getPtrTy(),
-#else
-            Builder.getIntNTy(i * 8)->getPointerTo(),
-#endif  // Expected pointer.
+            Builder.getPtrTy(),                        // Atomic pointer.
+            Builder.getPtrTy(),                        // Expected pointer.
             Builder.getIntNTy(i * 8),                  // Value to store.
             Builder.getInt8Ty(),                       // Success memory order.
             Builder.getInt8Ty()                        // Failure memory order.
@@ -604,11 +590,7 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
           M.getOrInsertFunction(
               FuncName, Attrs,
               Builder.getIntNTy(i * 8),                 // Return previous value.
-  #if LLVM_VERSION_MAJOR >= 20
-            Builder.getPtrTy(),
-#else
-            Builder.getIntNTy(i * 8)->getPointerTo(),
-#endif // Atomic pointer.
+              Builder.getPtrTy(),                       // Atomic pointer.
               Builder.getIntNTy(i * 8),                 // Value to add.
               Builder.getInt8Ty()                       // Memory order.
           );
@@ -785,15 +767,9 @@ bool CustomMemoryInstrumentationPass::instrumentModule(Module &M) {
 }
 
 bool CustomMemoryInstrumentationPass::instrumentFunctionEntry(Function &F) {
-#if LLVM_VERSION_MAJOR >= 20
   InstrumentationIRBuilder Builder(&*F.getEntryBlock().getFirstNonPHIIt());
   Value *ReturnAddress = Builder.CreateCall(
       Intrinsic::getOrInsertDeclaration(F.getParent(), Intrinsic::returnaddress),
-#else
-  InstrumentationIRBuilder Builder(F.getEntryBlock().getFirstNonPHI());
-  Value *ReturnAddress = Builder.CreateCall(
-      Intrinsic::getDeclaration(F.getParent(), Intrinsic::returnaddress),
-#endif
       Builder.getInt32(0));
   Builder.CreateCall(FuncEntryInstrumentFunction, ReturnAddress);
   return true;
@@ -867,13 +843,7 @@ bool CustomMemoryInstrumentationPass::instrumentMSVCAtomicCallSite(
         Align(CurrentModule->getDataLayout().getPointerSize()));
   }
 
-  Value *Ptr =
-#if LLVM_VERSION_MAJOR >= 20
-      Builder.CreatePointerCast(RawPtr, Builder.getPtrTy());
-#else
-      Builder.CreatePointerCast(RawPtr,
-                                Builder.getIntNTy(Size * 8)->getPointerTo());
-#endif
+  Value *Ptr = Builder.CreatePointerCast(RawPtr, Builder.getPtrTy());
 
   Value *Val = nullptr;
   if (CallSite.StoreValueOperand) {
@@ -898,15 +868,9 @@ bool CustomMemoryInstrumentationPass::instrumentMSVCAtomicCallSite(
 
   Value *Expected = nullptr;
   if (CallSite.ExpectedOperand) {
-#if LLVM_VERSION_MAJOR >= 20
     Expected = Builder.CreatePointerCast(
         Inst->getArgOperand(*CallSite.ExpectedOperand),
         Builder.getPtrTy());
-#else
-    Expected = Builder.CreatePointerCast(
-        Inst->getArgOperand(*CallSite.ExpectedOperand),
-        Builder.getIntNTy(Size * 8)->getPointerTo());
-#endif
   }
 
   Value *MemoryOrder = nullptr;
