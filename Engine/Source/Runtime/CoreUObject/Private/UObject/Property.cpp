@@ -1935,7 +1935,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 			// strip whitespace after =
 			SkipWhitespace(Str);
 
-			auto ImportText = [SubobjectOuter, PortFlags, Warn, Start, ObjectStruct](const TCHAR* Buffer, const FProperty* Property, void* PropertyPtr)
+			auto ImportText = [SubobjectOuter, PortFlags, Warn, Start, ObjectStruct, ArrayProperty, Operation](const TCHAR* Buffer, const FProperty* Property, void* PropertyPtr)
 			{
 				FStringOutputDevice ImportError;
 				const TCHAR* Result = Property->ImportText_Direct(Buffer, PropertyPtr, SubobjectOuter, PortFlags, &ImportError);
@@ -1954,7 +1954,11 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 				}
 				else if (Result == Buffer && *Buffer == TCHAR('\0'))
 				{
-					Warn->Logf(ELogVerbosity::Warning, TEXT("Invalid property value in defaults: %s"), Start);
+					// An overridden array support an empty string which means it is empty
+					if (!ArrayProperty || !Operation.IsSet() || Operation.GetValue() != EOverriddenPropertyOperation::Replace)
+					{
+						Warn->Logf(ELogVerbosity::Warning, TEXT("Invalid property value in defaults: %s"), Start);
+					}
 				}
 				return Result;
 			};
