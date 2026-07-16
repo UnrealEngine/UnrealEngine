@@ -153,7 +153,11 @@ namespace uba
 			g_storageServer->SaveCasTable(true);
 			LoggerWithWriter(g_consoleLogWriter).Info(TC("CAS table saved..."));
 		}
+		#if PLATFORM_WINDOWS
+		TerminateProcess(GetCurrentProcess(), 2);
+		#else
 		abort();
+		#endif
 	}
 
 	#if PLATFORM_WINDOWS

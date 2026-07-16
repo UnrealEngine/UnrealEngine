@@ -37,7 +37,7 @@ namespace uba
 
 namespace uba
 {
-	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
+	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime, u64* outIoWait = nullptr);
 
 	UBA_TEST(Basic, Encodings)
 	{
