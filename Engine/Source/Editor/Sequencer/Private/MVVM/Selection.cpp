@@ -65,14 +65,29 @@ void FSequencerSelection::Initialize(TViewModelPtr<FEditorViewModel> InViewModel
 	}
 }
 
-void FSequencerSelection::Empty()
+void FSequencerSelection::Empty(ESelectionTypeFlags InFlags)
 {
 	FSelectionEventSuppressor EventSuppressor = SuppressEvents();
 
-	Outliner.Empty();
-	TrackArea.Empty();
-	KeySelection.Empty();
-	MarkedFrames.Empty();
+	if (EnumHasAnyFlags(InFlags, ESelectionTypeFlags::Outliner))
+	{
+		Outliner.Empty();
+	}
+	
+	if (EnumHasAnyFlags(InFlags, ESelectionTypeFlags::TrackArea))
+	{
+		TrackArea.Empty();
+	}
+	
+	if (EnumHasAnyFlags(InFlags, ESelectionTypeFlags::KeySelection))
+	{
+		KeySelection.Empty();
+	}
+	
+	if (EnumHasAnyFlags(InFlags, ESelectionTypeFlags::MarkedFrames))
+	{
+		MarkedFrames.Empty();
+	}
 }
 
 void FSequencerSelection::PreSelectionSetChangeEvent(FSelectionBase* InSelectionSet)
