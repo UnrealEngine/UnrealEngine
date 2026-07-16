@@ -830,6 +830,16 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Whether import libraries/stubs should be created separately ahead of time for all binaries,
+		/// to avoid link bottlenecks. When false, only binaries containing modules with circular references
+		/// get separate import libraries.
+		/// </summary>
+		public virtual bool ShouldCreateImportLibrariesSeparately()
+		{
+			return false;
+		}
+
+		/// <summary>
 		/// If this platform can be compiled with FASTBuild
 		/// </summary>
 		public virtual bool CanUseFASTBuild()

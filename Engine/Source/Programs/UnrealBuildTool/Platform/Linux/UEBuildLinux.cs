@@ -356,6 +356,11 @@ namespace UnrealBuildTool
 			return BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64;
 		}
 
+		public override bool ShouldCreateImportLibrariesSeparately()
+		{
+			return true;
+		}
+
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>

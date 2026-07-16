@@ -4670,9 +4670,9 @@ namespace UnrealBuildTool
 
 			if (!bCompileMonolithic)
 			{
-				if (Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Linux || Platform == UnrealTargetPlatform.LinuxArm64)
+				if (UEBuildPlatform.GetBuildPlatform(Platform).ShouldCreateImportLibrariesSeparately())
 				{
-					// On Windows/Linux create import libraries/stubs for all binaries ahead of time, since linking binaries often causes bottlenecks.
+					// Create import libraries/stubs for all binaries ahead of time, since linking binaries often causes bottlenecks.
 					foreach (UEBuildBinary Binary in Binaries)
 					{
 						Binary.SetCreateImportLibrarySeparately(true);
