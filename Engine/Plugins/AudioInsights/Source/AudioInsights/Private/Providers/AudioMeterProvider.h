@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioDefines.h"
 #include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
+#include "Math/Color.h"
 
 #define UE_API AUDIOINSIGHTS_API
 
@@ -15,6 +17,13 @@ namespace UE::Audio::Insights
 	{
 		int32 NumChannels = 0;
 		TArray<float> EnvelopeValues;
+		FLinearColor MeterColor = FLinearColor::Green;
+	};
+
+	struct FMeterToggleState
+	{
+		bool bIsEnabled = false;
+		FLinearColor Color = FLinearColor::White;
 	};
 
 	class FAudioMeterProvider
@@ -32,6 +41,15 @@ namespace UE::Audio::Insights
 		// Fired only when the user enables a meter (after OnAddAudioMeter), never on trace lifecycle adds. Used to draw attention to the Audio Meters tab.
 		DECLARE_DELEGATE(FOnUserEnabledAudioMeter);
 		UE_API inline static FOnUserEnabledAudioMeter OnUserEnabledAudioMeter;
+
+		// Bound by the Submix / Audio Bus dashboards so other views can query and toggle their meters.
+		DECLARE_DELEGATE_RetVal_TwoParams(FMeterToggleState, FOnGetMeterToggleState, const ::Audio::FDeviceId /*DeviceId*/, const uint32 /*EntryId*/);
+		UE_API inline static FOnGetMeterToggleState OnGetSubmixMeterToggleState;
+		UE_API inline static FOnGetMeterToggleState OnGetAudioBusMeterToggleState;
+
+		DECLARE_DELEGATE_ThreeParams(FOnSetMeterEnabled, const ::Audio::FDeviceId /*DeviceId*/, const uint32 /*EntryId*/, const bool /*bEnabled*/);
+		UE_API inline static FOnSetMeterEnabled OnSetSubmixMeterEnabled;
+		UE_API inline static FOnSetMeterEnabled OnSetAudioBusMeterEnabled;
 	};
 } // namespace UE::Audio::Insights
 

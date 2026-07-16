@@ -19,12 +19,14 @@ namespace UE::Audio::Insights
 		SLATE_BEGIN_ARGS(SAudioMeterView)
 			: _NameText(FText::GetEmpty())
 			, _NameTextColor(FSlateColor(FColor::White))
+			, _MeterValueColor(FSlateColor(FLinearColor::Green))
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
 			, _AssetName(NAME_None)
 #endif
 		{}
 			SLATE_ARGUMENT(FText, NameText)
 			SLATE_ARGUMENT(FSlateColor, NameTextColor)
+			SLATE_ARGUMENT(FSlateColor, MeterValueColor)
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
 			SLATE_ARGUMENT(FName, AssetName)
 #endif

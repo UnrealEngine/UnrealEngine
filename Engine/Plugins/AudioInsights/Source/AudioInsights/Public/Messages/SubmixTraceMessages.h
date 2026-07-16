@@ -151,6 +151,8 @@ namespace UE::Audio::Insights
 
 		bool IsMainSubmix() const { return bIsMainSubmix; }
 
+		const FLinearColor& GetEntryColor() const { return EntryColor; }
+
 		uint32 SubmixId = INDEX_NONE;
 		double Timestamp = 0.0;
 
@@ -161,5 +163,6 @@ namespace UE::Audio::Insights
 		bool bHasActivity = false;
 		bool bEnvelopeFollowerEnabled = false;
 		bool bIsMainSubmix = false;
+		FLinearColor EntryColor = FLinearColor::MakeRandomColor();
 	};
 } // namespace UE::Audio::Insights

@@ -244,6 +244,7 @@ namespace UE::Audio::Insights
 		, bHasActivity(Other.bHasActivity)
 		, bEnvelopeFollowerEnabled(Other.bEnvelopeFollowerEnabled)
 		, AudioBusType(Other.AudioBusType)
+		, EntryColor(Other.EntryColor)
 	{
 	}
 
@@ -261,6 +262,7 @@ namespace UE::Audio::Insights
 		bHasActivity = Other.bHasActivity;
 		bEnvelopeFollowerEnabled = Other.bEnvelopeFollowerEnabled;
 		AudioBusType = Other.AudioBusType;
+		EntryColor = Other.EntryColor;
 
 		return *this;
 	}

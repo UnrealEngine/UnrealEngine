@@ -9,6 +9,7 @@
 namespace UE::Audio::Insights
 {
 	class FSubmixTraceProvider;
+	struct FMeterToggleState;
 	struct FSubmixDashboardEntry;
 
 	class FSubmixDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
@@ -35,11 +36,11 @@ namespace UE::Audio::Insights
 
 		UE_API void SetSubmixEnvelopeFollowerEnabled(const FSubmixDashboardEntry& InSubmixDashboardEntry, const bool bInEnabled);
 
-		UE_API virtual void SortTable() override;
+		UE_API FMeterToggleState HandleGetMeterToggleState(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId) const;
+		UE_API void HandleSetMeterEnabled(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId, const bool bInEnabled);
 
-#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+		UE_API virtual void SortTable() override;
 		UE_API virtual bool IsColumnSortable(const FName& InColumnId) const override;
-#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
 
 		UE_API void HandleOnSubmixAdded(const uint32 InSubmixId);
 		UE_API void HandleOnSubmixRemoved(const uint32 InSubmixId);

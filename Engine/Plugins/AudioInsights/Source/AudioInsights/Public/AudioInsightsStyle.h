@@ -223,6 +223,8 @@ namespace UE::Audio::Insights
 			Set("AudioInsights.Icon.ExpandArrowDown", new IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_down"), Icon12));
 			Set("AudioInsights.Icon.ExpandArrowUp", new IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_up"), Icon12));
 			Set("AudioInsights.Icon.Log", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_log"), Icon16));
+			Set("AudioInsights.Icon.MetersHorizontal", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_meter_horizontal"), Icon16));
+			Set("AudioInsights.Icon.MetersVertical", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_meter_vertical"), Icon16));
 			Set("AudioInsights.Icon.OnlyTraceAudioChannels", new IMAGE_BRUSH_SVG(TEXT("Icons/only_trace_audio_channels"), Icon16));
 			Set("AudioInsights.Icon.Open", new IMAGE_BRUSH_SVG(TEXT("Icons/open"), Icon20));
 			Set("AudioInsights.Icon.Pause", new IMAGE_BRUSH_SVG(TEXT("Icons/pause"), Icon20));

@@ -314,6 +314,7 @@ namespace UE::Audio::Insights
 		, bHasActivity(Other.bHasActivity)
 		, bEnvelopeFollowerEnabled(Other.bEnvelopeFollowerEnabled)
 		, bIsMainSubmix(Other.bIsMainSubmix)
+		, EntryColor(Other.EntryColor)
 	{
 	}
 
@@ -332,6 +333,7 @@ namespace UE::Audio::Insights
 		bHasActivity = Other.bHasActivity;
 		bEnvelopeFollowerEnabled = Other.bEnvelopeFollowerEnabled;
 		bIsMainSubmix = Other.bIsMainSubmix;
+		EntryColor = Other.EntryColor;
 
 		return *this;
 	}

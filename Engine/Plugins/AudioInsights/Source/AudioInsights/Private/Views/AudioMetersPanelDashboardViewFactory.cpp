@@ -43,7 +43,7 @@ namespace UE::Audio::Insights
 
 	FSlateIcon FAudioMetersPanelDashboardViewFactory::GetIcon() const
 	{
-		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon.Submix");
+		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon.MetersVertical");
 	}
 
 	void FAudioMetersPanelDashboardViewFactory::AddAudioMeterView(const TSharedRef<SAudioMeterView>& InAudioMeterView)
@@ -92,6 +92,7 @@ namespace UE::Audio::Insights
 		const TSharedRef<SAudioMeterView>& AudioMeterView = AudioMeterViews.Emplace(InEntryId, SNew(SAudioMeterView, InAudioMeterInfo)
 			.NameText(InName)
 			.NameTextColor(InNameColor)
+			.MeterValueColor(InAudioMeterInfo->MeterColor)
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
 			.AssetName(InAssetName)
 #endif

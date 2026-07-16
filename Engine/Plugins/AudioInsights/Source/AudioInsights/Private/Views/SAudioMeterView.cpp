@@ -198,7 +198,7 @@ namespace UE::Audio::Insights
 							.Orientation(EOrientation::Orient_Vertical)
 							.BackgroundColor(FLinearColor::Transparent)
 							.MeterBackgroundColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterBackgroundColor)
-							.MeterValueColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterValueColor)
+							.MeterValueColor(InArgs._MeterValueColor)
 							.MeterPeakColor(FLinearColor::Transparent)
 							.MeterClippingColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterClippingColor)
 							.MeterScaleColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleColor)

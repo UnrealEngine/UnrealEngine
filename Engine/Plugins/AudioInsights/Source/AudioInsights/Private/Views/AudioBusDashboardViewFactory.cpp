@@ -8,6 +8,7 @@
 #include "Internationalization/Text.h"
 #include "Providers/AudioMeterProvider.h"
 #include "Providers/AudioBusTraceProvider.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 
@@ -28,6 +29,23 @@ namespace UE::Audio::Insights
 		};
 
 		const FSlateColor AudioBusMeterTextColor(FColor(80, 200, 255));
+
+		const FName MeterColumnName        = "Meter";
+		const FText MeterColumnDisplayName = LOCTEXT("AudioBusDashboard_MeterColumnDisplayName", "Meter");
+		const FText MeterColumnTooltip     = LOCTEXT("AudioBusDashboard_MeterColumnTooltip", "Enable/disable the meter for an audio bus.");
+		const FText MeterButtonTooltip     = LOCTEXT("AudioBusDashboard_MeterButtonTooltip", "Enable/disable the meter for this audio bus.");
+
+		const TSharedPtr<FAudioBusDashboardEntry>* FindAudioBusEntry(const TSharedPtr<FAudioBusTraceProvider>& InAudioBusProvider, const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId)
+		{
+			if (!InAudioBusProvider.IsValid())
+			{
+				return nullptr;
+			}
+
+			const FAudioBusTraceProvider::FDeviceData* const DeviceData = InAudioBusProvider->GetDeviceDataMap().Find(InDeviceId);
+
+			return DeviceData != nullptr ? DeviceData->Find(InEntryId) : nullptr;
+		}
 	}
 
 	FAudioBusDashboardViewFactory::FAudioBusDashboardViewFactory()
@@ -50,6 +68,9 @@ namespace UE::Audio::Insights
 		AudioBusProvider->OnAudioBusRemoved.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusRemoved);
 		AudioBusProvider->OnAudioBusListUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::RequestListRefresh);
 		AudioBusProvider->OnTimeMarkerUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnTimeMarkerUpdated);
+
+		FAudioMeterProvider::OnGetAudioBusMeterToggleState.BindRaw(this, &FAudioBusDashboardViewFactory::HandleGetMeterToggleState);
+		FAudioMeterProvider::OnSetAudioBusMeterEnabled.BindRaw(this, &FAudioBusDashboardViewFactory::HandleSetMeterEnabled);
 	}
 
 	FAudioBusDashboardViewFactory::~FAudioBusDashboardViewFactory()
@@ -58,6 +79,9 @@ namespace UE::Audio::Insights
 		AudioBusProvider->OnAudioBusRemoved.Unbind();
 		AudioBusProvider->OnAudioBusListUpdated.Unbind();
 		AudioBusProvider->OnTimeMarkerUpdated.Unbind();
+
+		FAudioMeterProvider::OnGetAudioBusMeterToggleState.Unbind();
+		FAudioMeterProvider::OnSetAudioBusMeterEnabled.Unbind();
 	}
 
 	FName FAudioBusDashboardViewFactory::GetName() const
@@ -104,6 +128,76 @@ namespace UE::Audio::Insights
 					.Image(&GreenRoundedBrush)
 				];
 		}
+		else if (InColumnName == MeterColumnName)
+		{
+			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
+
+			if (CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId) && !AudioBusDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
+			{
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
+			}
+
+			// Meter enable/disable toggle
+			return SNew(SCheckBox)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.IsChecked_Lambda([this, InRowData]()
+				{
+					const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
+
+					return CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
+				{
+					const bool bIsChecked = NewState == ECheckBoxState::Checked;
+
+					// When the clicked row is part of the current multi-selection, the new state propagates to
+					// every selected row (bulk-enable after Shift+Click). Otherwise it only affects the clicked row.
+					TArray<TSharedPtr<IDashboardDataViewEntry>> EntriesToToggle;
+
+					if (FilteredEntriesListView.IsValid())
+					{
+						const TArray<TSharedPtr<IDashboardDataViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+
+						if (SelectedItems.Contains(InRowData.ToSharedPtr()))
+						{
+							EntriesToToggle = SelectedItems;
+						}
+					}
+
+					// Clicked row is not part of the current selection: toggle only that one row.
+					if (EntriesToToggle.IsEmpty())
+					{
+						EntriesToToggle.Emplace(InRowData.ToSharedPtr());
+					}
+
+					for (const TSharedPtr<IDashboardDataViewEntry>& Entry : EntriesToToggle)
+					{
+						if (Entry.IsValid())
+						{
+							const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
+							SetAudioBusEnvelopeFollowerEnabled(AudioBusDashboardEntry, bIsChecked);
+						}
+					}
+				})
+				[
+					// Meters icon, tinted with the row color when enabled and transparent when disabled
+					SNew(SImage)
+					.Image_Lambda([this, InRowData]()
+					{
+						const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
+						const bool bIsEnabled = CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId);
+						const FName IconName = bIsEnabled ? "AudioInsights.Icon.MetersVertical" : "AudioInsights.Icon.SoundDashboard.Transparent";
+
+						return FSlateStyle::Get().GetBrush(IconName);
+					})
+					.ToolTipText(MeterButtonTooltip)
+					.ColorAndOpacity_Lambda([InRowData]()
+					{
+						return CastEntry(*InRowData).GetEntryColor();
+					})
+				];
+		}
 		else if (InColumnName == "Name")
 		{
 			const FColumnData& ColumnData = GetColumns()[InColumnName];
@@ -116,63 +210,8 @@ namespace UE::Audio::Insights
 
 			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
 
-			if (CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId) && !AudioBusDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
-			{
-				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
-			}
-
 			return SNew(SHorizontalBox)
 				.Clipping(EWidgetClipping::ClipToBounds)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SCheckBox)
-					.IsChecked_Lambda([this, InRowData]()
-					{
-						const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
-
-						return CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
-					{
-						const bool bIsChecked = NewState == ECheckBoxState::Checked;
-
-						// When the clicked row is part of the current multi-selection, the new state propagates to
-						// every selected row (bulk-enable after Shift+Click). Otherwise it only affects the clicked row.
-						TArray<TSharedPtr<IDashboardDataViewEntry>> EntriesToToggle;
-
-						if (FilteredEntriesListView.IsValid())
-						{
-							const TArray<TSharedPtr<IDashboardDataViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
-
-							if (SelectedItems.Contains(InRowData.ToSharedPtr()))
-							{
-								EntriesToToggle = SelectedItems;
-							}
-						}
-
-						// Clicked row is not part of the current selection: toggle only that one row.
-						if (EntriesToToggle.IsEmpty())
-						{
-							EntriesToToggle.Emplace(InRowData.ToSharedPtr());
-						}
-
-						for (const TSharedPtr<IDashboardDataViewEntry>& Entry : EntriesToToggle)
-						{
-							if (Entry.IsValid())
-							{
-								const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
-								SetAudioBusEnvelopeFollowerEnabled(AudioBusDashboardEntry, bIsChecked);
-							}
-						}
-					})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SBox)
-					.MinDesiredWidth(5.0f)
-				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
@@ -322,6 +361,7 @@ namespace UE::Audio::Insights
 		if (bInEnabled)
 		{
 			CheckedAudioBuses.Emplace(InAudioBusDashboardEntry.AudioBusId);
+			InAudioBusDashboardEntry.AudioMeterInfo->MeterColor = InAudioBusDashboardEntry.GetEntryColor();
 			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
 			FAudioMeterProvider::OnUserEnabledAudioMeter.ExecuteIfBound();
 
@@ -336,6 +376,33 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	FMeterToggleState FAudioBusDashboardViewFactory::HandleGetMeterToggleState(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId) const
+	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		FMeterToggleState MeterToggleState;
+		MeterToggleState.bIsEnabled = CheckedAudioBuses.Contains(InEntryId);
+
+		const TSharedPtr<FAudioBusDashboardEntry>* const AudioBusEntry = FindAudioBusEntry(AudioBusProvider, InDeviceId, InEntryId);
+		if (AudioBusEntry != nullptr && AudioBusEntry->IsValid())
+		{
+			MeterToggleState.Color = (*AudioBusEntry)->GetEntryColor();
+		}
+
+		return MeterToggleState;
+	}
+
+	void FAudioBusDashboardViewFactory::HandleSetMeterEnabled(const ::Audio::FDeviceId InDeviceId, const uint32 InEntryId, const bool bInEnabled)
+	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		const TSharedPtr<FAudioBusDashboardEntry>* const AudioBusEntry = FindAudioBusEntry(AudioBusProvider, InDeviceId, InEntryId);
+		if (AudioBusEntry != nullptr && AudioBusEntry->IsValid())
+		{
+			SetAudioBusEnvelopeFollowerEnabled(**AudioBusEntry, bInEnabled);
+		}
+	}
+
 	const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& FAudioBusDashboardViewFactory::GetColumns() const
 	{
 		using namespace FAudioBusDashboardViewFactoryPrivate;
@@ -344,6 +411,17 @@ namespace UE::Audio::Insights
 		{
 			return TMap<FName, FTraceTableDashboardViewFactory::FColumnData>
 			{
+				{
+					MeterColumnName,
+					{
+						.DisplayName       = MeterColumnDisplayName,
+						.FixedWidth        = 30.0f,
+						.Alignment         = EHorizontalAlignment::HAlign_Center,
+						.HeaderRowIconName = "AudioInsights.Icon.MetersVertical",
+						.HeaderRowTooltip  = MeterColumnTooltip,
+						.bShowDisplayName  = false
+					}
+				},
 				{
 					"Active",
 					{
@@ -428,6 +506,13 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	bool FAudioBusDashboardViewFactory::IsColumnSortable(const FName& InColumnId) const
+	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		return InColumnId != MeterColumnName;
+	}
+
 	void FAudioBusDashboardViewFactory::FilterByAudioBusName()
 	{
 		const FString FilterString = GetSearchFilterText().ToString();
@@ -506,6 +591,8 @@ namespace UE::Audio::Insights
 
 			const FAudioMeterInfo* MeterInfo = &AudioBusDashboardEntry.AudioMeterInfo.Get();
 			const FAudioMeterInfo** TrackedAudioMeterInfo = TrackedAudioMeterInfos.Find(AudioBusId);
+
+			AudioBusDashboardEntry.AudioMeterInfo->MeterColor = AudioBusDashboardEntry.GetEntryColor();
 
 			if (TrackedAudioMeterInfo == nullptr)
 			{

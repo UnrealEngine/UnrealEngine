@@ -127,6 +127,8 @@ namespace UE::Audio::Insights
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return AudioBusId != static_cast<uint32>(INDEX_NONE); }
 
+		const FLinearColor& GetEntryColor() const { return EntryColor; }
+
 		uint32 AudioBusId = INDEX_NONE;
 		double Timestamp = 0.0;
 
@@ -136,5 +138,6 @@ namespace UE::Audio::Insights
 		bool bHasActivity = false;
 		bool bEnvelopeFollowerEnabled = false;
 		EAudioBusType AudioBusType = EAudioBusType::None;
+		FLinearColor EntryColor = FLinearColor::MakeRandomColor();
 	};
 } // namespace UE::Audio::Insights
