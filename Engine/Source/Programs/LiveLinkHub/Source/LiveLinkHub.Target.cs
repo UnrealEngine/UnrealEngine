@@ -78,6 +78,9 @@ public class LiveLinkHubTarget : TargetRules
 			// nodes fail to import and the Blueprint compile fails in the LLH DDC step.
 			"Cascade",
 
+			// Input routing for Win64 — processes keyboard, mouse, and touch from native Windows messages.
+			"WindowsMessageInput",
+
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)
