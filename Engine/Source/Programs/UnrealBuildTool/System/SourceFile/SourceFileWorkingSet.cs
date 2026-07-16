@@ -2,6 +2,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -67,14 +68,22 @@ namespace UnrealBuildTool
 				}
 				return WorkingSet;
 			}
-			else if (Provider == ProviderType.Writable || Provider == ProviderType.Perforce)
+			else if (Provider == ProviderType.Perforce)
+			{
+				return new PerforceSourceFileWorkingSet();
+			}
+			else if (Provider == ProviderType.Writable)
 			{
 				return new WritableSourceFileWorkingSet();
 			}
 			else
 			{
 				ISourceFileWorkingSet? WorkingSet;
-				if (TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
+				if (Unreal.IsBuildMachine() && HordeEnvVars.IsPreflight)
+				{
+					return new HordePreflightSourceFileWorkingSet();
+				}
+				else if (TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
 				{
 					return WorkingSet;
 				}

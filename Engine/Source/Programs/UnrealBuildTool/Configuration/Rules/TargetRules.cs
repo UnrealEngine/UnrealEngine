@@ -1928,7 +1928,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-DisableAdaptiveUnity", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bUseAdaptiveUnityBuild { get; set; } = true;
+		public bool bUseAdaptiveUnityBuild { get; set; } = !Unreal.IsBuildMachine();
 
 		/// <summary>
 		/// Disable optimization for files that are in the adaptive non-unity working set.
