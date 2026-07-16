@@ -19,10 +19,12 @@ class Stmt;
 namespace clang::AutoRTFM {
 
 // Per-translation-unit mode-resolution state. Owns the call graph used by
-// AutoRTFM frontend analysis, resolves `infer`-mode functions to either
-// `enable` or `disable` via a whole-translation-unit infer-resolution pass
-// at end of Sema, and provides an on-demand resolver for __autortfm_get_mode
-// queries made earlier in the pipeline.
+// AutoRTFM frontend analysis and resolves each `infer`-mode function to either
+// `enable` or `disable` on demand, the first time its mode is queried, by
+// driving its transitive callee closure and caching the result. Finalize sweeps
+// the remainder of infer functions that were never queried and runs the
+// end-of-Sema validators. The on-demand path answers __autortfm_get_mode
+// queries made earlier in the pipeline and CodeGen queries made later.
 //
 // Owned by clang::Sema (Sema::AutoRTFMModeTracker). ASTContext keeps a raw
 // alias (ASTContext::AutoRTFMModeTracker) so non-Sema callers (CodeGen,
@@ -57,34 +59,35 @@ public:
     // validator without a second pass.)
     void RecordFunctionBody(Sema& S, const FunctionDecl* FD, Stmt* Body);
 
-    // Returns the resolved AutoRTFM mode for `FD`. For non-`infer` functions
-    // the declared mode is returned directly. For `infer` functions:
-    //   * If already resolved, returns the cached resolved mode.
-    //   * Otherwise re-runs the whole-translation-unit infer-resolution
-    //     pass over the currently-recorded call graph (idempotent; cheap
-    //     when nothing has changed since the last run) and returns the
-    //     resulting mode.
+    // Returns the resolved AutoRTFM mode for `FD`. A non-`infer` function
+    // returns its declared mode. An `infer` function's mode is computed from the
+    // functions it transitively calls, cached on the first query, and not
+    // recomputed afterwards.
     //
-    // Never returns autortfm_mode_infer. If `FD`'s body has not been recorded
-    // (typically an unreferenced template specialisation or an `infer`
-    // declaration whose definition lives in another TU) the function is
-    // treated as `enable`.
+    // Computing it walks those transitive callees, forcing instantiation of any
+    // not-yet-instantiated template specialisation among them so the recorded
+    // call edges match the source. `disable` then propagates across the set, and
+    // anything it does not reach becomes `enable`.
+    //
+    // Never returns autortfm_mode_infer. If `FD`'s body is unavailable and
+    // cannot be instantiated, typically an `infer` declaration defined in
+    // another TU, it resolves to `enable`.
     //
     // Sema-independent so this can be invoked from constant-expression
     // evaluation contexts (which have only an ASTContext).
     autortfm_mode ResolveMode(const FunctionDecl* FD);
 
     // Called from Sema::ActOnEndOfTranslationUnit after pending instantiations
-    // have been processed. Runs the full whole-translation-unit infer-resolution
-    // pass over all recorded `infer` functions, applies external mappings
-    // from -autortfm-mappings, emits enabled->disabled-call diagnostics with
-    // the InferredDisableReason chain, and writes resolved modes back into
-    // the side table so subsequent CodeGen queries are O(1).
+    // have been processed. Resolves and freezes the global remainder as one
+    // closure. The remainder is every recorded `infer` function that an
+    // on-demand ResolveMode query has not already frozen. Finalize then runs the
+    // end-of-TU validators for disabled calls, missing infer bodies, and
+    // virtual-override mismatches. Because every queried function is already
+    // frozen and the call graph is complete here, the remainder resolves on the
+    // full graph.
     //
-    // Safe to call multiple times: idempotent for already-resolved entries.
-    // New `infer` functions appearing after a prior Finalize (for instance
-    // via late template instantiation triggered from CodeGen) are resolved
-    // on-demand via ResolveMode.
+    // Safe to call more than once. Frozen entries are immutable, so the
+    // validators run a single time and later calls are no-ops.
     void Finalize(Sema& S);
 
     // Forward-declared implementation state. Defined in ModeResolution.cpp.

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Text/UTF8String.h"
 
@@ -13,7 +14,7 @@ public:
 
     LoggableObject(TLogFunction Function) : _LogFunction(Function) {}
 
-    virtual ~LoggableObject() = default;
+    AUTORTFM_OVERRIDE_MAY_DISABLE virtual ~LoggableObject() = default;
 
     void Log(uLang::ELogVerbosity Verbosity, const uLang::CUTF8String& ToPrintString) const
     {

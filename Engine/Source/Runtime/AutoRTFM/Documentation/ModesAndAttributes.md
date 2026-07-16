@@ -307,8 +307,14 @@ The mode used is determined by the following rules, starting with the highest pr
    annotate the functor parameter with `AUTORTFM_IMPLICIT_DISABLE` (rule 3) so
    that a "naked" lambda passed to them is disabled, regardless of the caller's
    mode. \
-   Note: `extern template` declarations and `dllimport` functions are excluded
-   from this heuristic because their bodies are not available for analysis.
+   Note: functions shared across translation units via `extern template` (both
+   the `extern template` declaration and its explicit instantiation definition)
+   or a dll interface (`dllimport` / `dllexport`) default to
+   [AutoRTFM-enabled](#autortfm-enabled) instead. A consuming TU sees only a
+   declaration, cannot analyze the body, and so defaults to enable; the TU that
+   provides the body must agree, otherwise a method inferred to a non-enable
+   mode (e.g. [AutoRTFM-disabled](#autortfm-disabled)) would emit no closed
+   clone for the consumer's closed lookup to resolve.
 8. An unnested `class` or `struct` will be [AutoRTFM-enabled](#autortfm-enabled)
    unless the module has instrumentation disabled.
 

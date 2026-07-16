@@ -123,19 +123,36 @@ bool IsInTemplateContext(const FunctionDecl* FD) {
   return Found;
 }
 
-// Returns true if the function's body will NOT be available in LLVM IR despite
-// being present in the AST. This happens for dllimport functions (body in CRT
-// DLL) and extern template declarations (body not instantiated in this TU).
-bool IsBodyUnavailableInIR(const FunctionDecl* FD) {
-  if (FD->getTemplateSpecializationKind() == TSK_ExplicitInstantiationDeclaration) {
-    return true;
+// Returns true if FD is shared across translation units through a mechanism
+// where the consuming TU sees only a declaration and cannot analyze the body.
+// Two such mechanisms qualify, and each is matched on both of its sides. The
+// first is an explicit template instantiation, where the consumer sees an
+// `extern template` declaration (TSK_ExplicitInstantiationDeclaration) and the
+// provider emits the definition (TSK_ExplicitInstantiationDefinition). The
+// second is a dll interface, meaning a dllimport or dllexport function, or a
+// member of a dllimport or dllexport class.
+//
+// The infer heuristic is dropped for these functions so that they default to
+// enable. Otherwise the TU that has the body might infer some other mode such
+// as disable, which emits no closed clone, while every consuming TU cannot see
+// the body and defaults to enable. The consumer then emits a closed clone
+// lookup that fails at runtime because no clone exists. Matching both sides of
+// each mechanism and defaulting to enable keeps the resolved mode identical in
+// every TU.
+bool IsExternTemplateOrDLLInterface(const FunctionDecl* FD) {
+  switch (FD->getTemplateSpecializationKind()) {
+    case TSK_ExplicitInstantiationDeclaration:  // `extern template` (consumer)
+    case TSK_ExplicitInstantiationDefinition:   // explicit instantiation (provider)
+      return true;
+    default:
+      break;
   }
-  if (FD->hasAttr<DLLImportAttr>()) {
+  if (FD->hasAttr<DLLImportAttr>() || FD->hasAttr<DLLExportAttr>()) {
     return true;
   }
   if (const auto* MD = dyn_cast<CXXMethodDecl>(FD)) {
     if (const auto* RD = MD->getParent()) {
-      if (RD->hasAttr<DLLImportAttr>()) {
+      if (RD->hasAttr<DLLImportAttr>() || RD->hasAttr<DLLExportAttr>()) {
         return true;
       }
     }
@@ -244,7 +261,10 @@ bool IsNonCallMethodOfLambdaClosure(const Decl* D) {
 //
 //   3. Template/std heuristic: template instantiations and std:: functions
 //      with available bodies default to infer so their mode adapts to the
-//      types they're instantiated with. If the body has not yet been
+//      types they're instantiated with. Exception: functions shared across
+//      TUs via `extern template` or a dll interface default to enable, so the
+//      providing TU agrees with consuming TUs that cannot see the body (see
+//      IsExternTemplateOrDLLInterface). If the body has not yet been
 //      instantiated the mode cannot be determined - return false so the
 //      caller knows to defer or be conservative, rather than silently
 //      falling through to enable.
@@ -275,11 +295,20 @@ bool GetMode(const Decl* D, autortfm_mode& ModeOut, const Decl** ModeSourceDecl)
   // 3. Template/std heuristic.
   if (const auto* FD = dyn_cast<FunctionDecl>(D)) {
     if (IsInStdNamespace(FD) || IsInTemplateContext(FD)) {
-      if (!FD->doesThisDeclarationHaveABody() || IsBodyUnavailableInIR(FD)) {
-        // Template/std member without a usable body in this TU. The
-        // mode will eventually default to infer (when the body is
-        // instantiated) or to enable (if the body never lands here),
-        // but we can't say which yet. Force callers to acknowledge.
+      // Functions shared across TUs via `extern template` or a dll interface
+      // default to enable, not infer: a consuming TU sees only a declaration
+      // and defaults to enable, so the TU that provides the body must agree or
+      // its (non-enable) inferred mode would emit no closed clone for the
+      // consumer's closed lookup to resolve. See IsExternTemplateOrDLLInterface.
+      if (IsExternTemplateOrDLLInterface(FD)) {
+        ModeOut = autortfm_mode_enable;
+        return true;
+      }
+      if (!FD->doesThisDeclarationHaveABody()) {
+        // Template/std member without a body in this TU. The mode will
+        // eventually default to infer (when the body is instantiated) or to
+        // enable (if the body never lands here), but we can't say which yet.
+        // Force callers to acknowledge.
         return false;
       }
       ModeOut = autortfm_mode_infer;

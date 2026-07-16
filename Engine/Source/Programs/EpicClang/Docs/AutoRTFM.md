@@ -74,11 +74,12 @@ Source Code
     |  Sema::ActOnFinishFunctionBody → ModeTracker::RecordFunctionBody
     |     (CFG-based call-edge harvest + open-only-block detection per function)
     |  Sema::ActOnEndOfTranslationUnit → ModeTracker::Finalize
-    |     (whole-TU infer-resolution pass resolves infer functions; external
-    |      -autortfm-mappings disable overrides applied; validates enabled→disabled
-    |      calls and emits standard Clang diagnostics)
-    |  __autortfm_get_mode constant evaluation queries the same ModeTracker so
-    |     infer functions resolve at compile time (never returns infer)
+    |     (resolves/freezes the remainder of infer functions never queried on
+    |      demand; external -autortfm-mappings disable overrides applied; validates
+    |      enabled→disabled calls and emits standard Clang diagnostics)
+    |  __autortfm_get_mode constant evaluation and CodeGen query the same
+    |     ModeTracker, which resolves each infer function on demand by driving its
+    |     callee closure and freezing the result (never returns infer)
     |  CodeGen stamps the resolved autortfm integer attribute on each LLVM function
     |  CodeGen wraps non-default-mode call sites with begin_mode / end_mode markers
     |     and brackets static-local initializers with begin_mode(open) + pre/post
@@ -155,7 +156,7 @@ exist for backward compatibility.
 |------|-------|---------|
 | `enable` | 0 | Default. Function gets both open and closed variants. |
 | `disable` | 1 | No closed variant. Calling from closed code is a compile error. |
-| `infer` | 2 | Mode is inferred by the EarlyPass based on callees. |
+| `infer` | 2 | Mode is inferred by the frontend `ModeTracker` from the function's callee closure (resolves to `disable` or `enable`; never reaches the LLVM passes). |
 | `open` | 3 | Closed variant is a trampoline that transitions to open, calls the function, then transitions back. |
 | `internal` | 4 | Internal runtime function. Called directly without lookup in closed code. |
 
@@ -183,8 +184,11 @@ inlined.
   3. **Template/std heuristic**: unannotated functions in a template context (function
      template specializations, members of class template specializations, local
      functions inside template bodies, or `std::` namespace functions) default to
-     `infer` if the body is available, not `dllimport`, and not an `extern template`
-     declaration.
+     `infer` if the body is available. Functions shared across TUs via `extern
+     template` (the explicit instantiation declaration *and* definition) or a dll
+     interface (`dllimport` / `dllexport`) default to `enable` instead, so the
+     providing TU agrees with consuming TUs that only see a declaration
+     (`IsExternTemplateOrDLLInterface`).
   4. **Default**: `enable`.
 - `ApplyImplicitAutoRTFMMode()` is called from `SemaExpr.cpp` and `SemaOverload.cpp`
   during argument gathering; it propagates `autortfm_implicit_mode` from parameter
@@ -253,18 +257,39 @@ in Sema's destructor. It:
     `begin_mode(open)` markers (see [Mode Region Markers](#mode-region-markers))
     so it runs in open mode, outside the enclosing function's transactional
     flow.
-- Resolves modes on demand. `ResolveMode(FD)` returns the final mode for a
-  FunctionDecl. The implementation routes through:
-  1. The side-table for explicitly-resolved entries (external `disable` mappings,
-     prior infer-resolution results).
-  2. `GetMode(FD)` for non-`infer` declared modes.
-  3. The infer-resolution algorithm (called lazily when the call graph is dirty)
-     for `infer` functions: an inferred function with an unguarded edge to a
-     disabled function resolves to `disable`; this propagates backward through the
-     `called-by` graph; remaining inferred functions become `enable`.
-  4. Mutually recursive infer functions: the called-by worklist resolves
-     every member of an infer-mode cycle consistently, so the on-demand
-     path never returns `infer`.
+- Resolves modes on demand, closure-locally, and once. `ResolveMode(FD)` returns
+  the final mode for a FunctionDecl and never returns `infer`. It:
+  1. Returns immediately if `FD` is already frozen (has a final side-table entry)
+     or has a non-`infer` declared mode (`GetMode`, or an external `disable`
+     mapping).
+  2. Otherwise *drives* `FD`'s transitive callee closure to a recorded state,
+     with a visited set to terminate cycles, stopping at already-frozen callees
+     and at non-`infer` callees (which are treated as fixed inputs). Two kinds of
+     not-yet-recorded callee are pulled in so the recorded edge set matches what
+     the source defines: a not-yet-instantiated function-template specialization
+     has its instantiation forced, and a function whose body already exists but
+     was never routed through `RecordFunctionBody` (an implicit special member
+     synthesized on demand is the common case) has that body recorded on the
+     spot. A closure is *complete* when every reachable `infer` function had a
+     body to drive from; it is *incomplete* when one did not, which happens for
+     an `infer` function forward-declared before the query and defined later, or
+     defined in another TU.
+  3. Resolves the disable-propagation fixpoint over just that closure's unfrozen
+     `infer` functions. An inferred function with an unguarded edge to a
+     `disable` callee resolves to `disable`, propagated backward through the
+     closure's `called-by` graph. Every remaining member becomes `enable`.
+     Mutually recursive `infer` functions are resolved together as one closure,
+     so the path never returns `infer`.
+  4. Freezes every closure member's result into the side table, immutably, *when
+     the closure was complete*. A function's mode depends only on its transitive
+     callee closure - a property of the source, not of instantiation or emission
+     order - so a complete closure yields the same answer on every query: the
+     mode is correct before it is assigned, identical at every optimization
+     level, and never recomputed. When the closure was incomplete the resolved
+     value is returned as a sound provisional answer but is *not* frozen, so a
+     later query (once the missing body is recorded) or `Finalize` resolves it on
+     the full closure. `Finalize` resolves and freezes the global remainder
+     (functions never queried, now with a complete call graph) before validation.
 - Applies external mapping files (`-autortfm-mappings`) lazily via
   `ApplyExternalMappings`. The same parser
   (`llvm/AutoRTFM/ParseExternalMappings.cpp`) is shared with the LLVM-side
