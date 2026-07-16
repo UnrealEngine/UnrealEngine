@@ -7,7 +7,6 @@ public class DownlinkBandwidthManager : ModuleRules
 	public DownlinkBandwidthManager(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",

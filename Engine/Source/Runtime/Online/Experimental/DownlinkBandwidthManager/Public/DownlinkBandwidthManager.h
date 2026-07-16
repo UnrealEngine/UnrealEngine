@@ -64,6 +64,12 @@ namespace UE::BandwidthManager
 		EBandwidthPriority IdleGameplayPriority;
 	};
 
+	// Structure that is a collection of networking performance data to score and determine if additional gameplay padding is needed
+	struct FGameplayBandwidthProtectionScoring
+	{
+		float PacketLossPercentage = 0.0f;
+	};
+
 	struct FPriorityBucket
 	{
 		FPriorityBucket() {};
@@ -118,6 +124,13 @@ struct FBandwidthAllocatorTelemetry
 	int32 ReallocationCount = 0;
 	int32 AllocatorErrors = 0;
 	bool bInGameplay = false;
+
+	// Gameplay Protection Metrics
+	bool bIsGameplayProtectionEnabled = false;
+	float GameplayProtectionSoftPercentage = 0.0f;
+	float GameplayProtectionHardPercentage = 0.0f;
+	float AverageGameplayNetworkingScorePercentage = 0.0f;
+	int32 AdditionalGameplayBandwidthPaddingKbps = 0;
 
 	// Measurement quality
 	bool bMeasurementSuccess = false;
@@ -209,6 +222,9 @@ public:
 	// Sets the minimum Gameplay bandwidth for the Manager to reserve during the gameplay state
 	void SetGameplayBandwidthCapMinimum(int32 InKbps) { MinReservedGameplayBandwidthKbps = InKbps; };
 
+	// Adds a scoring series to the protection scoring history to be averaged and compared against internal thresholds to apply additional gameplay bandwidth padding
+	UE_API void RecordPacketLossPercentage(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring);
+
 	// Query to find the Service handle assigned, by service name
 	UE::BandwidthManager::FServiceHandleID GetServiceHandleByName(const FString& ServiceName);
 
@@ -266,6 +282,8 @@ private:
 	// Broadcast function for CVarSubscriptionDelegate that can be called without exposure
 	friend void BroadcastCVarSubscription();
 
+	float CalculateGameplayDegradationPercentageScore() const;
+
 	// Singleton instance pointer
 	static TUniquePtr<FDownlinkBandwidthManager> Instance;
 
@@ -282,6 +300,14 @@ private:
 
 	// The minimum amount of bandwidth to reserve during gameplay
 	int32 MinReservedGameplayBandwidthKbps = 500;
+
+	// The Current amount of additional bandwidth being used to protect gameplay networking
+	int32 GameplayBandwidthQualityPaddingKbps = 0;
+
+	float GameplayPaddingReductionStartTime = 0.0f;
+
+	// The most current scoring metrics from the local player to average against for threshold comparison
+	UE::BandwidthManager::FGameplayBandwidthProtectionScoring CurrentGameplayNetworkingScore;
 
 	// Incrementing Handle value for external services to track their FManagedService data within the manager
 	int32 NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
