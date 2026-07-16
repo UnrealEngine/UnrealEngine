@@ -1520,6 +1520,36 @@ float AntialiasedTextureMask( Texture2D Tex, SamplerState Sampler, float2 UV, fl
 	return Result;
 }
 
+#if PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION
+// LDR (mobile mediump) overload: a material texture with an LDR sampler type is declared Texture2D<min16float4>, which HLSL won't match against the plain Texture2D overload above
+// The legacy AntialiasedTextureMask material node (UMaterialExpressionAntialiasedTextureMask) emits a direct call passing the node's own texture sample, which is not a custom-node input and so can still be mediump
+// Function body is identical to the plain version above.
+float AntialiasedTextureMask( Texture2D<min16float4> Tex, SamplerState Sampler, float2 UV, float ThresholdConst, int Channel )
+{
+	MaterialFloat4 MaskConst = MaterialFloat4(Channel == 0, Channel == 1, Channel == 2, Channel == 3);
+
+	const float WidthConst = 1.0f;
+	float InvWidthConst = 1 / WidthConst;
+
+	float Result;
+	{
+		// optimized, ddx/ddy only for every 2x2 block (bad for distant stuff)
+		float Sample1 = dot(MaskConst, Texture2DSample(Tex, Sampler, UV));
+
+		// compute the derivatives of the texture content
+		float2 TexDD = float2(DDX(Sample1), DDY(Sample1));
+
+		float TexDDLength = max(abs(TexDD.x), abs(TexDD.y));
+		float Top = InvWidthConst * (Sample1 - ThresholdConst);
+		Result = Top / TexDDLength + ThresholdConst;
+	}
+
+	Result = saturate(Result);	// no always needed (e.g. DX9 framebuffer blending)
+
+	return Result;
+}
+#endif // PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION
+
 // While RepeatSize is a float here, the expectation is that it would be largely integer values coming in from the UI. The downstream logic assumes
 // floats for all called functions (NoiseTileWrap) and this prevents any float-to-int conversion errors from automatic type conversion.
 float Noise3D_Multiplexer(int Function, float3 Position, int Quality, bool bTiling, float RepeatSize)

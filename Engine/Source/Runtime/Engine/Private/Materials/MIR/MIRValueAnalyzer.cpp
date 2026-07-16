@@ -1387,10 +1387,6 @@ void FValueAnalyzer::PerformBackwardPrecisionPropagation(const TArray<MIR::FValu
 
 void FValueAnalyzer::ReconcileTextureReadPrecision(const TArray<MIR::FValue*>& OrderedValues)
 {
-	if (!Module)
-	{
-		return;
-	}
 
 	// Packs (param type, uniform index) into a single map key. 
 	auto MakeBindingKey = [](EMaterialTextureParameterType ParamType, int32 UniformIndex) -> uint32
@@ -1440,6 +1436,41 @@ void FValueAnalyzer::ReconcileTextureReadPrecision(const TArray<MIR::FValue*>& O
 
 		const bool bReadHalf = Value->HasFlags(MIR::EValueFlags::Analysis_Half);
 		Bindings.FindOrAdd(MakeBindingKey(ParamType, UniformIndex), true) &= bReadHalf;
+	}
+
+	// MIR_TODO: replace these whole-graph passes with a keyed reduction accumulated in the per-value Analyze callbacks, resolved once per group.
+	// Force every texture passed in custom HLSL nodes to a user-function call to full precision so its uniform-buffer member matches the authored plain-Texture2D type-check. 
+	// Conservative override: for a texture shared with a regular sample, full precision wins here (runs after read-derived Phase 1)
+	for (MIR::FValue* Value : OrderedValues)
+	{
+		const MIR::FCall* Call = Value->As<MIR::FCall>();
+		if (!Call)
+		{
+			continue;
+		}
+
+		for (int32 ArgIndex = 0; ArgIndex < Call->NumArguments; ++ArgIndex)
+		{
+			const MIR::FValue* Arg = Call->Arguments[ArgIndex];
+			const MIR::FTextureUniform* Uniform = Arg ? Arg->GetTextureUniform() : nullptr;
+			if (!Uniform || Uniform->Analysis_UniformIndex < 0)
+			{
+				continue;
+			}
+
+			EMaterialTextureParameterType ParamType;
+			switch (Uniform->Type.GetKind())
+			{
+				case MIR::ETypeKind::Texture2D:        ParamType = EMaterialTextureParameterType::Standard2D; break;
+				case MIR::ETypeKind::TextureCube:      ParamType = EMaterialTextureParameterType::Cube;       break;
+				case MIR::ETypeKind::Texture2DArray:   ParamType = EMaterialTextureParameterType::Array2D;    break;
+				case MIR::ETypeKind::TextureCubeArray: ParamType = EMaterialTextureParameterType::ArrayCube;  break;
+				case MIR::ETypeKind::Texture3D:        ParamType = EMaterialTextureParameterType::Volume;     break;
+				default:                               continue;
+			}
+
+			Bindings.Add(MakeBindingKey(ParamType, Uniform->Analysis_UniformIndex), false); // false = full precision
+		}
 	}
 
 	if (Bindings.IsEmpty())

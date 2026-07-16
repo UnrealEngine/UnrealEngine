@@ -366,6 +366,12 @@ protected:
 	//TMap<UMaterialExpressionCustom*, int32> CachedCustomExpressions;
 	TArray<FMaterialCustomExpressionEntry> CustomExpressions;
 
+	/** Texture uniform expressions consumed by a Custom HLSL node input. The specific binding is forced to full
+	 *  precision so authored custom-node HLSL always type-checks, regardless of mobile LDR precision. 
+	 *  Keyed on the uniform-expression identity (not the asset index) so only the binding fed to the custom
+	 *  node is forced full — sibling bindings of the same asset keep mediump */
+	TSet<const FMaterialUniformExpressionTexture*> CustomExpressionTextureUniforms;
+
 	/** Custom vertex interpolators */
 	TArray<UMaterialExpressionVertexInterpolator*> CustomVertexInterpolators;
 	/** Index to assign to next vertex interpolator. */
