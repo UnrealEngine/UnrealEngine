@@ -90,7 +90,7 @@ void UHLODProxy::Clean()
 	// Remove all entries that have invalid actors
 	int32 NumRemoved = ProxyMeshes.RemoveAll([this](const FHLODProxyMesh& InProxyMesh)
 	{ 
-		TLazyObjectPtr<ALODActor> LODActor = InProxyMesh.GetLODActor();
+		TSoftObjectPtr<ALODActor> LODActor = InProxyMesh.GetLODActor();
 
 		bool bRemoveEntry = false;
 
@@ -712,6 +712,16 @@ void UHLODProxy::PostLoad()
 
 	// PKG_ContainsMapData required so FEditorFileUtils::GetDirtyContentPackages can treat this as a map package
 	GetOutermost()->SetPackageFlags(PKG_ContainsMapData);
+
+	// Migrate deprecated TLazyObjectPtr LODActor references to TSoftObjectPtr (see FHLODProxyMesh).
+	for (FHLODProxyMesh& ProxyMesh : ProxyMeshes)
+	{
+		ProxyMesh.TryMigrateLazyLODActorToSoftPath();
+	}
+	for (auto& HLODActorPair : HLODActors)
+	{
+		HLODActorPair.Value.TryMigrateLazyLODActorToSoftPath();
+	}
 }
 
 void UHLODProxy::DestroyObject(UObject* InObject)
