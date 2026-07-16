@@ -382,7 +382,9 @@ void UChaosClothAsset::FBuilder::BuildLod(FSkeletalMeshLODModel& LODModel, const
 				if (RenderDeformerNumInfluences > 0)
 				{
 					TArray<FMeshToMeshVertData>& MeshToMeshVertData = Section.ClothMappingDataLODs[0];
-					MeshToMeshVertData.SetNumUninitialized(RenderDeformerNumInfluences * NumVertices);
+					// Zeroed, not uninitialized: the loop below writes every field except Padding, which is
+					// serialized into the cooked package.
+					MeshToMeshVertData.SetNumZeroed(RenderDeformerNumInfluences * NumVertices);
 
 					const TConstArrayView<TArray<FVector4f>> RenderDeformerPositionBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerPositionBaryCoordsAndDist();
 					const TConstArrayView<TArray<FVector4f>> RenderDeformerNormalBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerNormalBaryCoordsAndDist();
