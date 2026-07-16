@@ -319,13 +319,6 @@ void UCascadeConvEmitterContext::LogWithTitle(FString Message, FString ShortDesc
 	NewMessage.ShortDescription = MoveTemp(ShortDescription);
 }
 
-void UCascadeConvEmitterContext::Finalize()
-{
-	// If finalizing directly from an emitter, pass nullptr for the owning system conversion context.
-	InternalFinalizeEvents(nullptr);
-	InternalFinalizeStackEntryAddActions();
-}
-
 void UCascadeConvEmitterContext::InternalFinalizeEvents(UCascadeConvSystemContext* OwningSystemConversionContext)
 {
 	const TSharedRef<FNiagaraEmitterViewModel>& EmitterViewModel = EmitterHandleViewModel->GetEmitterViewModel();

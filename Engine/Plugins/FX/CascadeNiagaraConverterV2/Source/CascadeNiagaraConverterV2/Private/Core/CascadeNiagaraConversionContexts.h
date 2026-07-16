@@ -150,9 +150,6 @@ public:
 	void Log(FString Message, ENiagaraMessageSeverity Severity, bool bIsVerbose = false);
 	void LogWithTitle(FString Message, FString ShortDescription, ENiagaraMessageSeverity Severity, bool bIsVerbose = false);
 
-	/** Apply all staged scripts and renderers to this emitter. */
-	void Finalize();
-
 	UNiagaraEmitter* GetEmitter() { return Emitter.Emitter; }
 	// Target the version the rest of the conversion edits (Emitter.GetEmitterData()), consistent with SetDetailBitMask.
 	void SetSimTarget(ENiagaraSimTarget InTarget) { if (FVersionedNiagaraEmitterData* Data = Emitter.GetEmitterData()) { Data->SimTarget = InTarget; } }
