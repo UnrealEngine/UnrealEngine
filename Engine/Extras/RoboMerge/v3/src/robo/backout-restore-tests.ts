@@ -701,6 +701,165 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(a.originalTargetCl === Y_TGT, `expected Y=${Y_TGT}, got ${a.originalTargetCl}`)
 	}
 
+	// ---------------- per-file Y: split integration should not block ------------
+	// A backout where one file's original integration to B landed in a DIFFERENT CL
+	// than the majority must not drag the whole CL into a block. fileA is a genuine
+	// stomp (restore-candidate); fileB's original content was never integrated to B
+	// (its only integrated record doesn't cover the source rev at X_orig), so it is
+	// 'normal' (plain backout). Expected outcome 'candidates', not 'blocked'. Pre-fix
+	// fileB was 'no-pre-rev' under the single global Y and got promoted to a block.
+	await (async () => {
+		const XO = 100, XB = 200, YA = 150
+		const srcRoot = '//d/A/...', tgtRoot = '//d/B/...'
+		const srcA = '//d/A/FA', tgtA = '//d/B/FA'
+		const srcB = '//d/A/FB', tgtB = '//d/B/FB'
+		const mock = {
+			async opened() { return [] },
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [
+					{ depotFile: srcA, action: 'edit', rev: 2, type: 'text' },
+					{ depotFile: srcB, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					// fileA: genuine stomp (vApre=P, vApost=Q; vBpre=Zdiff, vBpost=Q; head=Q)
+					case `${srcA}@${XO}`: return [{ headRev: 2, headAction: 'edit', headDigest: 'Q', headType: 'text' }]
+					case `${srcA}@${XO - 1}`: return [{ headRev: 1, headAction: 'edit', headDigest: 'P', headType: 'text' }]
+					case `${tgtA}#2`: return [{ headRev: 2, headAction: 'edit', headDigest: 'Q', headType: 'text' }]
+					case `${tgtA}#1`: return [{ headRev: 1, headAction: 'edit', headDigest: 'Zdiff', headType: 'text' }]
+					case tgtA: return [{ headRev: 2, headAction: 'edit', headDigest: 'Q', headType: 'text' }]
+					// fileB: source rev at X_orig = 2 (drives findOriginalTargetCl coverage)
+					case `${srcB}@${XO}`: return [{ headRev: 2, headAction: 'edit', headDigest: 'QB', headType: 'text' }]
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tgtA) return [{ change: YA, how: 'edit', toFile: tgtA, fromFile: srcA, startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				// fileB: the only record covers source rev #3, NOT the X_orig rev #2 -> no coverage
+				if (String(depotPath) === tgtB) return [{ change: 170, how: 'edit', toFile: tgtB, fromFile: srcB, startFromRev: '#3', endFromRev: '#3', startToRev: '#3', endToRev: '#3' }]
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tgtA && begin === '1' && end === '#head') {
+					return [{ rev0: '2', change0: YA, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
+				}
+				return []
+			},
+		} as any as PerforceContext
+		const params: BackoutRestoreParams = {
+			pending: { change: { isBackout: true, backoutSourceCl: XO, cl: XB, targetWorkspace: 'ws', source: '' }, newCl: 500 } as any,
+			p4Source: mock, p4Target: mock,
+			srcRoot, tgtRoot, tgtName: 'B',
+			enabled: true, maxFiles: 100000, logger, knownStreamRoots: [],
+		}
+		testName = 'per-file Y: split integration keeps the genuine candidate and blocks nothing'
+		const res = await classifyBackoutRestore(params)
+		assert(res.outcome === 'candidates', `expected candidates (fileB is normal, fileA restorable), got ${res.outcome}`, [JSON.stringify(res).slice(0, 300)])
+	})()
+
+	// ---------------- fail-closed + truthful message ----------------------------
+	// If a file's source rev at X_orig can't be resolved (fstat returns nothing), it
+	// must NOT be silently reclassified to normal -- it stays no-pre-rev and blocks
+	// (fail-closed). And the block message must report the true reason ("could not
+	// locate the original's integration"), not the hardcoded "edited since the stomp",
+	// and print "was unknown" (not "#null") for a null pre-rev.
+	await (async () => {
+		const XO = 100, XB = 200, YA = 150
+		const srcRoot = '//d/A/...', tgtRoot = '//d/B/...'
+		const srcA = '//d/A/FA', tgtA = '//d/B/FA'
+		const srcB = '//d/A/FB'
+		const mock = {
+			async opened() { return [] },
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [
+					{ depotFile: srcA, action: 'edit', rev: 2, type: 'text' },
+					{ depotFile: srcB, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					case `${srcA}@${XO}`: return [{ headRev: 2, headAction: 'edit', headDigest: 'Q', headType: 'text' }]
+					case `${srcA}@${XO - 1}`: return [{ headRev: 1, headAction: 'edit', headDigest: 'P', headType: 'text' }]
+					case `${tgtA}#2`: return [{ headRev: 2, headAction: 'edit', headDigest: 'Q', headType: 'text' }]
+					case `${tgtA}#1`: return [{ headRev: 1, headAction: 'edit', headDigest: 'Zdiff', headType: 'text' }]
+					case tgtA: return [{ headRev: 2, headAction: 'edit', headDigest: 'Q', headType: 'text' }]
+					// srcB@XO deliberately absent -> srcRevAtXOrig NaN -> 'unresolved' -> fail-closed
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tgtA) return [{ change: YA, how: 'edit', toFile: tgtA, fromFile: srcA, startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tgtA && begin === '1' && end === '#head') {
+					return [{ rev0: '2', change0: YA, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
+				}
+				return []
+			},
+		} as any as PerforceContext
+		const params: BackoutRestoreParams = {
+			pending: { change: { isBackout: true, backoutSourceCl: XO, cl: XB, targetWorkspace: 'ws', source: '' }, newCl: 500 } as any,
+			p4Source: mock, p4Target: mock,
+			srcRoot, tgtRoot, tgtName: 'B',
+			enabled: true, maxFiles: 100000, logger, knownStreamRoots: [],
+		}
+		testName = 'fail-closed: unresolved file blocks with a truthful (non "edited") message'
+		const res = await classifyBackoutRestore(params) as any
+		assert(res.outcome === 'blocked', `expected blocked (fail-closed), got ${res.outcome}`, [JSON.stringify(res).slice(0, 300)])
+		if (res.outcome === 'blocked') {
+			const blob = JSON.stringify(res.failure || {})
+			assert(/could not locate|locate the original/i.test(blob), 'block message should say the original integration could not be located', [blob.slice(0, 400)])
+			assert(!/edited since the stomp/i.test(String(res.failure.description || '')), 'must not claim "edited since the stomp" for an unanalyzable file', [String(res.failure.description)])
+			assert(/was unknown/.test(blob), 'null pre-rev should render as "was unknown", not "#null"', [blob.slice(0, 400)])
+		}
+	})()
+
+	// ---------------- adversarial per-file Y: pick most-recent, no fabricated restore --
+	// A churny file with TWO in-window integrations both covering the X_orig source
+	// rev. Y ties to the most-recent CL (180). Its content there is NOT the original's,
+	// so the file is 'normal' -- the older integration (150), which could have looked
+	// like a stomp, must not be used to fabricate a restore. nB==4 proves the 180
+	// record drove classification.
+	{
+		const XO = 100, XB = 200
+		const srcF = '//d/A/F', tgtF = '//d/B/F'
+		const mock = {
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [{ depotFile: srcF, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					case `${srcF}@${XO}`: return [{ headRev: 2, headAction: 'edit', headDigest: 'Q', headType: 'text' }]
+					case `${srcF}@${XO - 1}`: return [{ headRev: 1, headAction: 'edit', headDigest: 'P', headType: 'text' }]
+					case `${tgtF}#4`: return [{ headRev: 4, headAction: 'edit', headDigest: 'R', headType: 'text' }]  // vBpost under CL 180: not Q
+					case `${tgtF}#3`: return [{ headRev: 3, headAction: 'edit', headDigest: 'P', headType: 'text' }]
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tgtF) return [
+					{ change: 150, how: 'edit', toFile: tgtF, fromFile: srcF, startFromRev: '#1', endFromRev: '#2', startToRev: '#3', endToRev: '#3' },
+					{ change: 180, how: 'edit', toFile: tgtF, fromFile: srcF, startFromRev: '#2', endFromRev: '#2', startToRev: '#4', endToRev: '#4' },
+				]
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tgtF && begin === '1' && end === '#head') {
+					return [{ rev0: '4', change0: 180, action0: 'edit', rev1: '3', change1: 150, action1: 'edit', rev2: '1', change2: 90, action2: 'add' }]
+				}
+				return []
+			},
+		} as any as PerforceContext
+		testName = 'per-file Y: two covering integrations pick the most-recent, no fabricated restore'
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/A/...', tgtRoot: '//d/B/...', xOrig: XO, xBack: XB, maxFiles: 100000, logger, knownStreamRoots: [] })
+		const e = a.entries.length === 1 ? a.entries[0] : null
+		assert(!!e && e.classification === 'normal' && e.nB === 4,
+			`expected normal via the CL 180 record (nB=4), got ${e && e.classification} nB=${e && e.nB}`, [JSON.stringify(e)])
+	}
+
 	if (fails > 0) {
 		logger.error(`backout-restore: ${fails} failure(s) of ${assertions} assertion(s)`)
 	}
