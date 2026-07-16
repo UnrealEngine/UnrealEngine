@@ -23,14 +23,24 @@ namespace AutoRTFM
 
 class AUTORTFM_INTERNAL FContext final
 {
+public:
+	using FContextPool = TPool<FContext, 2>;
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
 	using FCallNestPool = TPool<FCallNest, 16>;
 
-public:
-	static FContext* Create();
+	// Initializes the FContext global state.
+	// Must be called once for the livetime of the application,
+	// before making any other FContext calls.
+	static void Initialize();
+
+	// Shutdown the FContext global state.
+	// Must be called once for the livetime of the application, after
+	// Initialize(). Once called, no other FContext calls can be made.
+	static void Shutdown();
+
+	// Returns the active context.
 	static FContext* Get();
-	static void Destroy();
 
 	// This is public API
 	ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
@@ -173,30 +183,41 @@ public:
 		}
 	}
 
-	inline FTaskPool& GetTaskPool()
-	{
-		return TaskPool;
-	}
+	inline FTaskPool& GetTaskPool();
 
-	inline FTransactionPool& GetTransactionPool()
-	{
-		return TransactionPool;
-	}
+	inline FTransactionPool& GetTransactionPool();
 
 	// Returns the stack address limits for the caller thread.
 	static FStackRange GetThreadStackRange();
 
 private:
 	struct FAutoCommitOnException;
+	struct FPools;
 
-	UE_AUTORTFM_API static std::atomic<FContext*> Instance;
+	UE_AUTORTFM_API static std::atomic<FContext*> Active;
+	UE_AUTORTFM_API static std::atomic<FPools*> GlobalPools;
 
-	FContext()
-	{
-		Reset();
-	}
+	friend FContextPool;  // So the pool can call the private ctor / dtor
+
+	FContext();
 	FContext(const FContext&) = delete;
 	~FContext();
+
+	// Creates a new FContext making it active.
+	static FContext& PushContext();
+
+	// Destructs the current context, making the parent context active.
+	static void PopContext();
+
+	// Runs Fn with a temporary, new FContext.
+	template <typename F>
+	static auto WithNewContext(F&& Fn)
+	{
+		FContext& Context = PushContext();
+		auto Result = Fn(Context);
+		PopContext();
+		return Result;
+	}
 
 	void MaterializeDeferredTransactions();
 
@@ -220,6 +241,9 @@ private:
 
 	void Reset();
 
+	FContext* const Parent;
+	FPools& Pools;
+
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
 	uint64_t NumDeferredTransactions{0};
@@ -230,12 +254,17 @@ private:
 	EContextStatus Status{EContextStatus::Idle};
 	FThreadID CurrentThreadId;
 	uint32_t StackLocalInitializerDepth = 0;
-	FTaskPool TaskPool;
-	FTransactionPool TransactionPool;
-	FCallNestPool CallNestPool;
 
-	TTaskArray<TTask<void()>> CompletionTasks{TaskPool};
-	TTaskArray<TTask<void()>> RetryTasks{TaskPool};
+	TTaskArray<TTask<void()>> CompletionTasks;
+	TTaskArray<TTask<void()>> RetryTasks;
+};
+
+struct FContext::FPools
+{
+	FContextPool Context;
+	FTaskPool Task;
+	FTransactionPool Transaction;
+	FCallNestPool CallNest;
 };
 
 }  // namespace AutoRTFM

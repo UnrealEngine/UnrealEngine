@@ -13,7 +13,17 @@ namespace AutoRTFM
 
 UE_AUTORTFM_FORCEINLINE FContext* FContext::Get()
 {
-	return FContext::Instance.load(std::memory_order_acquire);
+	return FContext::Active.load(std::memory_order_acquire);
+}
+
+inline FContext::FTaskPool& FContext::GetTaskPool()
+{
+	return Pools.Task;
+}
+
+inline FContext::FTransactionPool& FContext::GetTransactionPool()
+{
+	return Pools.Transaction;
 }
 
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FContext::RecordWrite(void* LogicalAddress, size_t Size)

@@ -23,32 +23,57 @@
 namespace AutoRTFM
 {
 
-std::atomic<FContext*> FContext::Instance = nullptr;
+std::atomic<FContext::FPools*> FContext::GlobalPools = nullptr;
+std::atomic<FContext*> FContext::Active = nullptr;
 
-FContext* FContext::Create()
+void FContext::Initialize()
 {
-	void* Memory = FAllocator::Allocate(sizeof(FContext), alignof(FContext));
-	FContext* Old = nullptr;
-	FContext* const New = new (Memory) FContext();
-	const bool bInstanceWasNull = Instance.compare_exchange_strong(Old, New, std::memory_order_release, std::memory_order_relaxed);
+	void* Memory = FAllocator::Allocate(sizeof(FPools), alignof(FPools));
+	FPools* Old = nullptr;
+	FPools* const New = new (Memory) FPools();
+	const bool bInstanceWasNull =
+		GlobalPools.compare_exchange_strong(Old, New, std::memory_order_release, std::memory_order_relaxed);
 	AUTORTFM_ENSURE(bInstanceWasNull);
-	return Instance;
+
+	PushContext();
 }
 
-void FContext::Destroy()
+void FContext::Shutdown()
 {
-	if (FContext* const Context = Instance)
+	PopContext();
+
+	if (FPools* const Pools = GlobalPools)
 	{
-		// Null instance before deleting the context, as freeing the context may
-		// attempt to use the context.
-		Instance = nullptr;
-		Context->~FContext();
-		FAllocator::Free(Context, sizeof(FContext));
+		AUTORTFM_ASSERT(Active == nullptr);
+		AUTORTFM_ASSERT(Pools->Task.GetNumInUse() == 0);
+		AUTORTFM_ASSERT(Pools->CallNest.GetNumInUse() == 0);
+		GlobalPools = nullptr;
+		Pools->~FPools();
+		FAllocator::Free(Pools, sizeof(*Pools));
 	}
 	else
 	{
-		AUTORTFM_FATAL("FContext::Destroy() called twice");
+		AUTORTFM_FATAL("FContext::Shutdown() called twice");
 	}
+}
+
+FContext& FContext::PushContext()
+{
+	return *(*GlobalPools).Context.Take();
+}
+
+void FContext::PopContext()
+{
+	FContext* Context = Active;
+	AUTORTFM_ASSERT(Context);
+	Context->Pools.Context.Return(Context);
+}
+
+FContext::FContext() : Parent{Active}, Pools{*GlobalPools}, CompletionTasks{Pools.Task}, RetryTasks{Pools.Task}
+{
+	Reset();
+
+	Active = this;
 }
 
 FContext::~FContext()
@@ -59,6 +84,8 @@ FContext::~FContext()
 		AUTORTFM_WARN("AutoRTFMSan: %zu sanitizer issues detected", NumSanitizerIssues);
 	}
 #endif
+
+	Active = Parent;
 }
 
 void FContext::StartTransaction()
@@ -226,7 +253,7 @@ ETransactionStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), v
 void FContext::PushCallNest()
 {
 	MaterializeDeferredTransactions();
-	CurrentNest = CallNestPool.Take(CurrentNest, CurrentMaterializedTransaction->Identifier());
+	CurrentNest = Pools.CallNest.Take(CurrentNest, CurrentMaterializedTransaction->Identifier());
 }
 
 void FContext::PopCallNest()
@@ -235,14 +262,15 @@ void FContext::PopCallNest()
 	FCallNest* OldCallNest = CurrentNest;
 	CurrentNest = CurrentNest->Parent;
 
-	CallNestPool.Return(OldCallNest);
+	Pools.CallNest.Return(OldCallNest);
 }
 
 FTransaction* FContext::PushTransaction(FStackRange StackRange)
 {
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	AUTORTFM_ASSERT(NumDeferredTransactions == 0);
 
-	FTransaction* NewTransaction = TransactionPool.Take(this);
+	FTransaction* NewTransaction = Pools.Transaction.Take(this);
 	NewTransaction->Initialize(
 		/* Parent */ CurrentMaterializedTransaction,
 		/* StackRange */ StackRange);
@@ -258,7 +286,7 @@ void FContext::PopTransaction()
 	AUTORTFM_ASSERT(CurrentMaterializedTransaction != nullptr);
 	FTransaction* OldTransaction = CurrentMaterializedTransaction;
 	CurrentMaterializedTransaction = CurrentMaterializedTransaction->GetParent();
-	TransactionPool.Return(OldTransaction);
+	Pools.Transaction.Return(OldTransaction);
 }
 
 AutoRTFM::FStackRange FContext::GetThreadStackRange()
@@ -339,17 +367,27 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 {
 	switch (Status)
 	{
+		case EContextStatus::Idle:
+		case EContextStatus::OnTrack:
+			break;
+
+		case EContextStatus::Committing:
+		case EContextStatus::Aborting:
+		case EContextStatus::Retrying:
+		case EContextStatus::Completing:
+		case EContextStatus::InStaticLocalInitializer:
+			// This context is currently either in a non-transactional callback,
+			// or within a static initializer. In this situation a new transaction
+			// *is not* a typical nested transaction - the inner transaction acts
+			// like a new outermost transaction, and callbacks added to the inner
+			// transaction do not bubble up to the outer transaction.
+			// We use a transient fresh context, preventing any risk of transactional
+			// state leakage across the boundary.
+			return WithNewContext(
+				[&](FContext& Context) { return Context.Transact(UninstrumentedFunction, InstrumentedFunction, Arg); });
+
 		[[unlikely]] case EContextStatus::Unwinding:
 			AUTORTFM_FATAL("Cannot start a transaction while unwinding from an aborted transaction");
-		[[unlikely]] case EContextStatus::Committing:
-			AUTORTFM_FATAL("Cannot start a transaction while committing another transaction");
-		[[unlikely]] case EContextStatus::Aborting:
-			AUTORTFM_FATAL("Cannot start a transaction while aborting another transaction");
-		[[unlikely]] case EContextStatus::Completing:
-			AUTORTFM_FATAL("Cannot start a transaction while completing another transaction");
-
-		default:
-			break;
 	}
 
 	if (!InstrumentedFunction)
@@ -366,8 +404,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	IncrementNumTransactionsStartedMetric();
 
-	bool bWasRetrying = false;
-
 	if (CurrentMaterializedTransaction)
 	{
 		// Nested transaction
@@ -377,20 +413,11 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	else
 	{
 		// Outer-most transaction
-		if (Status != EContextStatus::Retrying)
-		{
-			AUTORTFM_ASSERT(CurrentThreadId == FThreadID::Invalid);
-			AUTORTFM_ASSERT(Status == EContextStatus::Idle);
-			AUTORTFM_ASSERT(Stack == FStackRange{});
-			CurrentThreadId = FThreadID::GetCurrent();
-			Stack = GetThreadStackRange();
-		}
-		else
-		{
-			// If we starting a transaction from within a retry we need to be on the same thread.
-			AUTORTFM_ASSERT(CurrentThreadId == FThreadID::GetCurrent());
-			bWasRetrying = true;
-		}
+		AUTORTFM_ASSERT(CurrentThreadId == FThreadID::Invalid);
+		AUTORTFM_ASSERT(Status == EContextStatus::Idle);
+		AUTORTFM_ASSERT(Stack == FStackRange{});
+		CurrentThreadId = FThreadID::GetCurrent();
+		Stack = GetThreadStackRange();
 	}
 
 	char TransactStackStart;
@@ -481,20 +508,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				// Retry the transaction
 				Status = EContextStatus::Retrying;
 				CompletionTasks.Reset();
-
-				// We have to move the retry tasks because a retry is allowed to kick off a new transaction
-				// nest within it which could alter the retry tasks array.
-				{
-					TStack<TTask<void()>, 1> CopiedRetryTasks;
-					RetryTasks.RemoveEachBackward([&CopiedRetryTasks](TTask<void()>& Task) { CopiedRetryTasks.Push(Task); });
-
-					while (!CopiedRetryTasks.IsEmpty())
-					{
-						TTask<void()>& Task = CopiedRetryTasks.Back();
-						Task();
-						CopiedRetryTasks.Pop();
-					}
-				}
+				RetryTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
 
 				// A retry is treated as a new top-level transaction.
 				IncrementNumTransactionsStartedMetric();
@@ -509,14 +523,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	}
 
 	EndScopedTransaction();
-
-	// If we were retrying we need to restore that we were retrying, that we are the current thread, and the stack range.
-	if (bWasRetrying)
-	{
-		Status = EContextStatus::Retrying;
-		CurrentThreadId = FThreadID::GetCurrent();
-		Stack = GetThreadStackRange();
-	}
 
 	return Result;
 }
@@ -556,7 +562,6 @@ void FContext::Reset()
 	StackLocalInitializerDepth = 0;
 	RetryTasks.Reset();
 	CompletionTasks.Reset();
-	TaskPool.Reset();
 }
 
 void FContext::MaybeThrow()

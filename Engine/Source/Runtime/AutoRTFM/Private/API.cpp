@@ -489,7 +489,7 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 	AUTORTFM_ASSERT(ExternAPI->LogCallstack);
 
 	GExternAPI = *ExternAPI;
-	FContext::Create();
+	FContext::Initialize();
 	ProcessAllPendingOpenToClosedRegistrations();
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::Initialize());
 }
@@ -506,7 +506,7 @@ extern "C" void autortfm_shutdown() noexcept
 		return;
 	}
 
-	FContext::Destroy();
+	FContext::Shutdown();
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::Shutdown());
 }
 
