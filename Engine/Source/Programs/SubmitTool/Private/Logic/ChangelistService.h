@@ -152,7 +152,7 @@ public:
 	virtual void CreateShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
 	virtual void UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
 	virtual void CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete) override;
-	virtual void EnsureShelfIsCurrent() override;
+	virtual void EnsureShelfIsCurrent(TFunction<void()> OnShelfReady = nullptr) override;
 	bool P4Tick(float DeltaTime);
 
 	virtual void CancelP4Operations() override;
@@ -174,6 +174,7 @@ private:
 	FString CLDescription;
 	bool bIsShelfReady = false;
 	bool bDiffTaskRunning = false;
+	TArray<TFunction<void(bool, TArray<FString>)>> PendingShelfCheckCallbacks; // Keep track of callbacks to ensure a continuation (Swarm review creation) is not silently dropped
 	TOptional<bool> BroadcastReadyIsValid;
 	TOptional<ETaskArea> BroadcastRefreshChangeType;
 

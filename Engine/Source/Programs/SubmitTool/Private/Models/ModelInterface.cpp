@@ -596,7 +596,11 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 			return;
 		}
 
-		SwarmService->CreateReview(InReviewers, OnCreateReviewComplete::CreateRaw(this, &FModelInterface::OnSwarmCreateCompleted));
+		// Shelf exists: if it no longer matches local files, offer to refresh it before creating the review.
+		ChangelistService->EnsureShelfIsCurrent([this, InReviewers]()
+			{
+				SwarmService->CreateReview(InReviewers, OnCreateReviewComplete::CreateRaw(this, &FModelInterface::OnSwarmCreateCompleted));
+			});
 	}
 }
 

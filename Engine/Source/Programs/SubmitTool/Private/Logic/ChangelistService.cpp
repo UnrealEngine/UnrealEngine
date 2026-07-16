@@ -882,6 +882,12 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 		}
 	}
 
+	// Add this complete callback so that stacked diff checks all receive complete signal when finished
+	if (OnComplete)
+	{
+		PendingShelfCheckCallbacks.Add(MoveTemp(OnComplete));
+	}
+
 	if (!bDiffTaskRunning)
 	{
 		bDiffTaskRunning = true;
@@ -902,7 +908,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 		FSCCommandConfig AdditionalConfig;
 		AdditionalConfig.bSilentErrors = true;
 		SourceControlService->RunCommand(TEXT("diff"), MoveTemp(DiffArgs), FOnSCCCommandComplete::CreateLambda(
-			[OnComplete, this](const FSCCommand& Cmd)
+			[this](const FSCCommand& Cmd)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate_DiffResult);
 
@@ -936,24 +942,28 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 				{
 					ServiceProvider.Pin()->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
 				}
-
-				if (OnComplete)
-				{
-					OnComplete(bIsShelfReady, FilesWithChanges);
-				}
+				const bool bReady = bIsShelfReady;
+				// Clear and reset Callbacks so that future diff checks are a fresh state
+				TArray<TFunction<void(bool, TArray<FString>)>> Callbacks = MoveTemp(PendingShelfCheckCallbacks);
+				PendingShelfCheckCallbacks.Reset();
 				bDiffTaskRunning = false;
+
+				for (const TFunction<void(bool, TArray<FString>)>& Callback : Callbacks)
+				{
+					Callback(bReady, FilesWithChanges);
+				}
 			}), AdditionalConfig);
 	}
 }
 
-void FChangelistService::EnsureShelfIsCurrent()
+void FChangelistService::EnsureShelfIsCurrent(TFunction<void()> OnShelfReady)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::EnsureShelfIsCurrent);
 
 	bIsShelfReady = false;
 	if (HasShelvedFiles())
 	{
-		CheckShelfIsUpToDate([this](bool bIsUpToDate, TArray<FString> InFilesOutOfDate) {
+		CheckShelfIsUpToDate([this, OnShelfReady](bool bIsUpToDate, TArray<FString> InFilesOutOfDate) {
 			// if shelf is not up to date, we need to refresh it
 			if (!bIsUpToDate)
 			{
@@ -980,19 +990,38 @@ void FChangelistService::EnsureShelfIsCurrent()
 
 				if (DialogResult == EDialogFactoryResult::Confirm)
 				{
+					// Fire the continuation only once the re-shelve has actually succeeded
+					TFunction<void(const FSCCommand&)> OnReshelveComplete = [OnShelfReady](const FSCCommand& InCmd)
+					{
+						if (InCmd.bSuccess && OnShelfReady)
+						{
+							OnShelfReady();
+						}
+					};
+
 					// if we get an empty list, it means the whole shelf needs to be refreshed (it has different files)
 					if (InFilesOutOfDate.IsEmpty())
 					{
 						UE_LOGF(LogSubmitToolP4, Log, "Recreating shelf");
-						ReplaceShelvedFiles();
+						ReplaceShelvedFiles(OnReshelveComplete);
 					}
 					else
 					{
 						// If we get a list of files out of date, we can just reshelve those instead
 						UE_LOGF(LogSubmitToolP4, Log, "Refreshing shelved files that are out of date:\n%ls", *FString::Join(InFilesOutOfDate, TEXT("\n")));
-						UpdateShelvedFiles(InFilesOutOfDate);
+						UpdateShelvedFiles(InFilesOutOfDate, OnReshelveComplete);
 					}
 				}
+				else if (OnShelfReady)
+				{
+					// User declined the refresh - proceed with the existing shelf
+					OnShelfReady();
+				}
+			}
+			else if (OnShelfReady)
+			{
+				// Shelf already matches local files, nothing to do
+				OnShelfReady();
 			}});
 			return;
 	}
@@ -1014,7 +1043,17 @@ void FChangelistService::EnsureShelfIsCurrent()
 		if (DialogResult == EDialogFactoryResult::Confirm)
 		{
 			UE_LOGF(LogSubmitToolP4, Log, "Creating shelf");
-			CreateShelvedFiles();
+			CreateShelvedFiles([OnShelfReady](const FSCCommand& InCmd)
+				{
+					if (InCmd.bSuccess && OnShelfReady)
+					{
+						OnShelfReady();
+					}
+				});
+		}
+		else if (OnShelfReady)
+		{
+			UE_LOGF(LogSubmitToolP4, Log, "Shelf creation declined, skipping shelf-ready continuation");
 		}
 	}
 }
