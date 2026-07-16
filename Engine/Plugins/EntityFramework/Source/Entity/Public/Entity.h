@@ -50,6 +50,12 @@ namespace verse
 	}
 }
 
+// The reference-cleanup scope used by the editor destroy path is defined in EntityReferenceCleanup.h.
+namespace UE::SceneGraphAPI
+{
+	struct FScopedEntityReferenceCleanup;
+}
+
 namespace UE::SceneGraphAPI
 {
 #if WITH_EDITOR
@@ -724,13 +730,12 @@ protected:
 
 #if WITH_EDITOR
 public:
-	/** Tell this entity is about to be destroyed. */
-	ENTITY_API void EditorDestroy();
+	/** Tell this entity is about to be destroyed. References to it are nulled via the supplied cleanup
+	 *  batch when that batch goes out of scope; pass a shared one to batch multi-entity deletes. */
+	ENTITY_API void EditorDestroy(UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup);
 
-	/** Notify this entity it is about to be destroyed; marks it and all owned entities/components as garbage.
-	 *  Every object marked as garbage is appended to OutDestroyedObjects for reference cleanup. */
-	ENTITY_API void NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects);
 private:
+	ENTITY_API void NotifyEditorDestroy(UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup);
 
 	/** Tears down this entity as it is about to be re-instantiated. */
 	ENTITY_API void TearDownForReInstantiation(TNotNull<const UWorld*> InWorld);
@@ -1271,9 +1276,10 @@ namespace UE::SceneGraphAPI
 	 *
 	 * @param Entity The entity to remove the component from
 	 * @param ComponentToDestroy The actual component to remove and mark as garbage
+	 * @param ReferenceCleanup optional pointer to a reference cleanup structure to batch the reference cleanup into one pass if multiple components are destroyed.
 	 * @return true if the component was successfully removed and marked as garbage, false otherwise (e.g., entity is not in a valid state or provided component can't be found)
 	 */
-	ENTITY_API bool DestroyComponent(TNotNull<verse::entity*> Entity, TNotNull<verse::component*> ComponentToDestroy);
+	ENTITY_API bool DestroyComponent(TNotNull<verse::entity*> Entity, TNotNull<verse::component*> ComponentToDestroy, UE::SceneGraphAPI::FScopedEntityReferenceCleanup* ReferenceCleanup = nullptr);
 
 	/** Reason describing why or why not an entity can be added to another entity. */
 	enum class EAddEntityResult

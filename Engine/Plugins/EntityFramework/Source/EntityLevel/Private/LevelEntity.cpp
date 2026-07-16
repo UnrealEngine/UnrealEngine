@@ -8,6 +8,7 @@
 #include "LevelUtils.h"
 #include "EntityProxyActor.h"
 #include "EntityPrefab.h"
+#include "EntityReferenceCleanup.h"
 #include "Misc/Paths.h"
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphUtil.h"
@@ -1633,58 +1634,62 @@ void ALevelEntity::HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, 
 		UE::SceneGraphAPI::BeginBatchOperation(WorldWithDeadEntities);
 	}
 
-	// Destroy all dead entity instances. This ensures that they are no longer referenced by the level/proxy, as those references will otherwise be set to NULL.
-	for (auto& DeadEntityPair : DeadEntities)
 	{
-		verse::entity* DeadEntity = DeadEntityPair.Key;
-		ALevelEntity* OwningLevelEntityActor = DeadEntityPair.Value;
+		UE::SceneGraphAPI::FScopedEntityReferenceCleanup ReferenceCleanup;
 
-		// Temporarily clear the dead class flag so that script code can be run during cleanup. Also include any owned entity/component class types that may also be dead.
-		AddToScopedDeadClassFlags(DeadEntity->GetClass());
-
-		constexpr bool bSkipValidCheck = WITH_EDITOR;
-		FForEachEntityHelper::ForEachEntity(DeadEntity, [&DeadClasses, &AddToScopedDeadClassFlags](const verse::entity* Entity)
+		// Destroy all dead entity instances. This ensures that they are no longer referenced by the level/proxy, as those references will otherwise be set to NULL.
+		for (auto& DeadEntityPair : DeadEntities)
 		{
-			if (Entity)
+			verse::entity* DeadEntity = DeadEntityPair.Key;
+			ALevelEntity* OwningLevelEntityActor = DeadEntityPair.Value;
+
+			// Temporarily clear the dead class flag so that script code can be run during cleanup. Also include any owned entity/component class types that may also be dead.
+			AddToScopedDeadClassFlags(DeadEntity->GetClass());
+
+			constexpr bool bSkipValidCheck = WITH_EDITOR;
+			FForEachEntityHelper::ForEachEntity(DeadEntity, [&DeadClasses, &AddToScopedDeadClassFlags](const verse::entity* Entity)
 			{
-				UVerseClass* EntityClass = Cast<UVerseClass>(Entity->GetClass());
-				if (EntityClass && DeadClasses.Contains(EntityClass))
+				if (Entity)
 				{
-					AddToScopedDeadClassFlags(EntityClass);
+					UVerseClass* EntityClass = Cast<UVerseClass>(Entity->GetClass());
+					if (EntityClass && DeadClasses.Contains(EntityClass))
+					{
+						AddToScopedDeadClassFlags(EntityClass);
+					}
 				}
-			}
 
-			return true;
-		}, bSkipValidCheck ? EEntityIterationFlags::SkipValidCheck : EEntityIterationFlags::None);
+				return true;
+			}, bSkipValidCheck ? EEntityIterationFlags::SkipValidCheck : EEntityIterationFlags::None);
 
-		FForEachEntityComponentHelper::ForEachComponent(DeadEntity, [&DeadClasses, &AddToScopedDeadClassFlags](const verse::component* Component)
-		{
-			if (Component)
+			FForEachEntityComponentHelper::ForEachComponent(DeadEntity, [&DeadClasses, &AddToScopedDeadClassFlags](const verse::component* Component)
 			{
-				UVerseClass* ComponentClass = Cast<UVerseClass>(Component->GetClass());
-				if (ComponentClass && DeadClasses.Contains(ComponentClass))
+				if (Component)
 				{
-					AddToScopedDeadClassFlags(ComponentClass);
+					UVerseClass* ComponentClass = Cast<UVerseClass>(Component->GetClass());
+					if (ComponentClass && DeadClasses.Contains(ComponentClass))
+					{
+						AddToScopedDeadClassFlags(ComponentClass);
+					}
 				}
+
+				return true;
+			}, bSkipValidCheck ? EEntityIterationFlags::SkipValidCheck : EEntityIterationFlags::None);
+
+			if (OwningLevelEntityActor)
+			{
+				// Intentionally using the "internal" method here b/c we don't want to sync proxies in this case, which would otherwise try to mutate dead components we've already disposed of (see above).
+				OwningLevelEntityActor->DestroyEntityInternal(DeadEntity, OwningLevelEntityActor->GetEntityProxyFromEntity(DeadEntity), /*bKeepProxy*/true, ReferenceCleanup);
 			}
-
-			return true;
-		}, bSkipValidCheck ? EEntityIterationFlags::SkipValidCheck : EEntityIterationFlags::None);
-
-		if (OwningLevelEntityActor)
-		{
-			// Intentionally using the "internal" method here b/c we don't want to sync proxies in this case, which would otherwise try to mutate dead components we've already disposed of (see above).
-			OwningLevelEntityActor->DestroyEntityInternal(DeadEntity, OwningLevelEntityActor->GetEntityProxyFromEntity(DeadEntity), /*bKeepProxy*/true);
+			else if (verse::entity* ParentEntity = DeadEntity->GetParentNative())
+			{
+				UE::SceneGraphAPI::RemoveOwnedEntity(ParentEntity, DeadEntity);
+			}
 		}
-		else if (verse::entity* ParentEntity = DeadEntity->GetParentNative())
-		{
-			UE::SceneGraphAPI::RemoveOwnedEntity(ParentEntity, DeadEntity);
-		}
-	}
 
-	for (UWorld* WorldWithDeadEntities : WorldsWithDeadEntities)
-	{
-		UE::SceneGraphAPI::EndBatchOperation(WorldWithDeadEntities);
+		for (UWorld* WorldWithDeadEntities : WorldsWithDeadEntities)
+		{
+			UE::SceneGraphAPI::EndBatchOperation(WorldWithDeadEntities);
+		}
 	}
 
 	// Do a GC pass to clean up any "TRASH_" objects that are marked as garbage. Otherwise, the user will see some extra verbose warning messages from the Verse subsystem about the remaining artifacts.
@@ -2074,9 +2079,10 @@ void ALevelEntity::AddEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor*
 #endif // WITH_EDITOR
 }
 
-void ALevelEntity::DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy/*= nullptr*/, bool bKeepProxy /*= false*/)
+void ALevelEntity::DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy/*= nullptr*/, bool bKeepProxy /*= false*/, UE::SceneGraphAPI::FScopedEntityReferenceCleanup* ReferenceCleanup /*= nullptr*/)
 {
-	DestroyEntityInternal(Entity, Proxy, bKeepProxy);
+	UE::SceneGraphAPI::FScopedEntityReferenceCleanup TempReferenceCleanup;
+	DestroyEntityInternal(Entity, Proxy, bKeepProxy, ReferenceCleanup != nullptr ? *ReferenceCleanup : TempReferenceCleanup);
 
 #if WITH_EDITOR
 	SyncEntityProxies();
@@ -2086,10 +2092,12 @@ void ALevelEntity::DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyAc
 #if WITH_EDITOR
 void ALevelEntity::DestroyAllEntities()
 {
+	// Batch every entity's reference cleanup into a single pass when this goes out of scope.
+	UE::SceneGraphAPI::FScopedEntityReferenceCleanup ReferenceCleanup;
 	for (TObjectPtr<verse::entity> EntityPtr : GetEntities())
 	{
 		TNotNull<verse::entity*> Entity = EntityPtr.Get();
-		DestroyEntityInternal(Entity, GetEntityProxyFromEntity(Entity), /*bKeepProxy*/false);
+		DestroyEntityInternal(Entity, GetEntityProxyFromEntity(Entity), /*bKeepProxy*/false, ReferenceCleanup);
 	}
 
 	SyncEntityProxies();
@@ -2344,7 +2352,10 @@ verse::entity* ALevelEntity::CreatePrefabFromEntity(TNotNull<verse::entity*> Sou
 	// Destroy passed entity to recreate with new prefab
 	AEntityProxyActor* DestProxy = GetEntityProxyFromEntity(SourceEntity);
 	bool bForceDestroy = true; // If "IsAuthoringEntityData" is false, the entity would be kept alive. But in this case it will be replaced, so it needs to be destroyed.
-	DestroyEntityInternal(SourceEntity, DestProxy, false, bForceDestroy);
+	{
+		UE::SceneGraphAPI::FScopedEntityReferenceCleanup ReferenceCleanup;
+		DestroyEntityInternal(SourceEntity, DestProxy, false, ReferenceCleanup, bForceDestroy);
+	}
 
 	// Not passing in Proxy nor the old entity name as we want the new one to take the name of the new prefab.
 	TNotNull<verse::entity*> NewEntity = CreateEntityInternal(Prefab->GeneratedClass.Get(), GetLevelEntity(), Elements != ETransformElements::None ? &SavedTransform : nullptr, Elements, /*Proxy*/nullptr, /*EntityName*/SourceEntityName, RF_Transactional, /*bForceExactName*/true);
@@ -2488,7 +2499,7 @@ void ALevelEntity::AddEntityInternal(TNotNull<verse::entity*> Entity, AEntityPro
 	UE::SceneGraphAPI::AddEntity(GetLevelEntity(), Entity);
 }
 
-void ALevelEntity::DestroyEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy, bool bKeepProxy, bool bForce)
+void ALevelEntity::DestroyEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy, bool bKeepProxy, UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup, bool bForce)
 {
 	UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(GetWorld());
 
@@ -2527,7 +2538,7 @@ void ALevelEntity::DestroyEntityInternal(TNotNull<verse::entity*> Entity, AEntit
 	{
 		if (bForce || UE::SceneGraphUtil::IsAuthoringEntityData(Entity))
 		{
-			MarkEntityAndOwnedObjectsAsGarbage(Entity, bKeepProxy);
+			MarkEntityAndOwnedObjectsAsGarbage(Entity, bKeepProxy, ReferenceCleanup);
 		}
 	}
 	else
@@ -2541,10 +2552,10 @@ void ALevelEntity::DestroyEntityInternal(TNotNull<verse::entity*> Entity, AEntit
 }
 
 #if WITH_EDITOR
-void ALevelEntity::MarkEntityAndOwnedObjectsAsGarbage(TNotNull<verse::entity*> Entity, bool bKeepProxy)
+void ALevelEntity::MarkEntityAndOwnedObjectsAsGarbage(TNotNull<verse::entity*> Entity, bool bKeepProxy, UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup)
 {
 	RemoveProxiesForEntityAndDescendants(Entity, bKeepProxy, false);
-	Entity->EditorDestroy();
+	Entity->EditorDestroy(ReferenceCleanup);
 }
 #endif // WITH_EDITOR
 

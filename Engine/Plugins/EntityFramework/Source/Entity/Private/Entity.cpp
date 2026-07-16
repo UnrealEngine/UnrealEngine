@@ -12,6 +12,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EntityMassHelper.h"
+#include "EntityReferenceCleanup.h"
 #include "EntityRegistryBase.h"
 #include "EntitySerializedDataAccess.h"
 #include "EntityTagFunctions.h"
@@ -19,6 +20,7 @@
 #include "EntityVerseEngineSubsystem.h"
 #include "Misc/Paths.h"
 #include "ObjectTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
 #include "SpatialMath/Transform.h" // Needed by Entity.gen.ipp
@@ -488,75 +490,6 @@ namespace UE::Entity::Private
 		});
 		return bIsDerived;
 	}
-
-#if WITH_EDITOR
-	/**
-	 * Iterates all live non-garbage UObjects (excluding CDOs and garbage-flagged objects)
-	 * and nulls any reference to an object in the destroyed set. Modify() is called on the
-	 * first match within each object so the undo buffer captures the full pre-destruction
-	 * state before any field is touched.
-	 *
-	 * Using TObjectIterator with explicit EInternalObjectFlags::Garbage exclusion (not
-	 * GetObjectsWithOuter) ensures cross-package references are cleared while avoiding
-	 * spurious undo mutations from the already-garbage destroyed objects themselves.
-	 */
-	class FArchiveClearDestroyedEntityRefs : public FArchiveUObject
-	{
-	public:
-		explicit FArchiveClearDestroyedEntityRefs(const TArray<UObject*>& InObjectsToDestroy)
-		{
-			ArIsObjectReferenceCollector = true;
-			ArIsModifyingWeakAndStrongReferences = true;
-			ArIgnoreArchetypeRef = true;
-			ArIgnoreOuterRef = true;
-
-			if (InObjectsToDestroy.IsEmpty())
-			{
-				return;
-			}
-
-			for (UObject* Obj : InObjectsToDestroy)
-			{
-				DestroyedObjects.Add(Obj);
-			}
-
-			for (TObjectIterator<UObject> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
-			{
-				CurrentObject = *It;
-				bCurrentObjectModified = false;
-				CurrentObject->Serialize(*this);
-			}
-		}
-
-	private:
-		virtual FArchive& operator<<(UObject*& Obj) override
-		{
-			if (Obj && DestroyedObjects.Contains(Obj))
-			{
-				if (!bCurrentObjectModified)
-				{
-					// Non-transactional objects don't participate in undo: nulling their
-					// references here would leave them dangling after an undo operation
-					// because Modify() is a no-op without RF_Transactional. Skip them and
-					// let the GC clear the reference when it next runs.
-					if (!CurrentObject->HasAnyFlags(RF_Transactional))
-					{
-						return *this;
-					}
-					// Capture pre-change state before nulling the first reference in this object.
-					CurrentObject->Modify(/*bAlwaysMarkDirty*/false);
-					bCurrentObjectModified = true;
-				}
-				Obj = nullptr;
-			}
-			return *this;
-		}
-
-		TSet<UObject*> DestroyedObjects;
-		UObject* CurrentObject = nullptr;
-		bool bCurrentObjectModified = false;
-	};
-#endif // WITH_EDITOR
 
 } // UE::Entity::Private
 
@@ -2285,7 +2218,7 @@ void entity::EndSimulation()
 }
 
 #if WITH_EDITOR
-void entity::NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects)
+void entity::NotifyEditorDestroy(UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup)
 {
 	if (!ensureMsgf(!HasAnyFlags(RF_MirroredGarbage), TEXT("Entity is already destroyed; NotifyEditorDestroy should not be called twice on the same entity")))
 	{
@@ -2294,8 +2227,8 @@ void entity::NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects)
 
 	Modify(/*bAlwaysMarkDirty*/false);
 
-	// Everything marked as garbage must be added to the array so EditorDestroy can null all live references to them.
-	OutDestroyedObjects.Add(this);
+	// Everything marked as garbage must be recorded so EditorDestroy can null all live references to them.
+	ReferenceCleanup.Add(this);
 	MarkAsGarbage();
 
 	if (FString Name = GetName();
@@ -2305,37 +2238,32 @@ void entity::NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects)
 	}
 
 	constexpr bool bSkipValidCheck = WITH_EDITOR;
-	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&OutDestroyedObjects](entity* Entity)
+	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ReferenceCleanup](entity* Entity)
 	{
-		Entity->NotifyEditorDestroy(OutDestroyedObjects);
+		Entity->NotifyEditorDestroy(ReferenceCleanup);
 		return EIteration::Continue;
 	}, bSkipValidCheck);
 
-	FEntitySerializedDataAccess::ForEachComponent(this, [&OutDestroyedObjects](component* Component)
+	FEntitySerializedDataAccess::ForEachComponent(this, [&ReferenceCleanup](component* Component)
 	{
-		Component->NotifyEditorDestroy(OutDestroyedObjects);
+		Component->NotifyEditorDestroy(ReferenceCleanup);
 		return EIteration::Continue;
 	}, bSkipValidCheck);
 }
 
-void entity::EditorDestroy()
+void entity::EditorDestroy(UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::EditorDestroy);
+
 	const bool bShouldDirtyMapPackage = !HasAllFlags(RF_Transient) && !IsPackageExternal();
 	const bool bMapPackageWasDirty = GetOutermostObject()->GetPackage()->IsDirty();
 
-	// Destroy the entire hierarchy in one pass, collecting every object marked as
-	// garbage along the way. No separate pre-collection traversal needed.
-	TArray<UObject*> ObjectsToDestroy;
-	NotifyEditorDestroy(ObjectsToDestroy);
-
-	// Null out references to the destroyed objects from all live non-garbage UObjects.
-	// Uses TObjectIterator so cross-package references are also cleared.
-	// Modify() is called on each referencing object before any field is modified so that
-	// the undo buffer captures the pre-destruction state.
-	///////////////////////////////////////////////////////////////////////////
-	// This solution does not scale see UE-384755, commenting out for now the fix for UE-281983
-	//UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
-	///////////////////////////////////////////////////////////////////////////
+	// Collect every object in this hierarchy marked as garbage, appending them to the cleanup batch.
+	// The batch nulls all live references to these objects in a single pass when it goes out of scope,
+	// so deleting multiple entities collapses the otherwise per-entity O(all live objects) reference
+	// sweep into one. Modify() is called on each referencing object before any field is nulled so the
+	// undo buffer captures the pre-destruction state.
+	NotifyEditorDestroy(ReferenceCleanup);
 
 	if (!bShouldDirtyMapPackage && !bMapPackageWasDirty)
 	{
@@ -4661,7 +4589,7 @@ bool UE::SceneGraphAPI::RemoveComponent(TNotNull<verse::entity*> Entity, TNotNul
 	}
 }
 
-bool UE::SceneGraphAPI::DestroyComponent(TNotNull<verse::entity*> Entity, TNotNull<verse::component*> ComponentToDestroy)
+bool UE::SceneGraphAPI::DestroyComponent(TNotNull<verse::entity*> Entity, TNotNull<verse::component*> ComponentToDestroy, UE::SceneGraphAPI::FScopedEntityReferenceCleanup* ReferenceCleanup /* = nullptr */)
 {
 	// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 	bool bRemoved = RemoveComponent(Entity, ComponentToDestroy);
@@ -4669,12 +4597,10 @@ bool UE::SceneGraphAPI::DestroyComponent(TNotNull<verse::entity*> Entity, TNotNu
 #if WITH_EDITOR
 	if (bRemoved && SceneGraphUtil::IsAuthoringEntityData(Entity))
 	{
-		TArray<UObject*> ObjectsToDestroy;
-		FComponentEditorAccess::NotifyEditorDestroy(ComponentToDestroy, ObjectsToDestroy);
-		///////////////////////////////////////////////////////////////////////////
-		// This solution does not scale see UE-384755, commenting out for now the fix for UE-281983
-		//UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
-		///////////////////////////////////////////////////////////////////////////
+		// Append the component's garbage objects to the cleanup batch; their live references are nulled
+		// in a single pass when the batch goes out of scope.
+		UE::SceneGraphAPI::FScopedEntityReferenceCleanup TempReferenceCleanup;
+		FComponentEditorAccess::EditorDestroy(ComponentToDestroy, ReferenceCleanup ? *ReferenceCleanup : TempReferenceCleanup);
 	}
 #endif // WITH_EDITOR
 

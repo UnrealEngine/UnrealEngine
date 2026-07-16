@@ -8,6 +8,7 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Entity.h"
 #include "EntityProxyActor.h"
+#include "EntityReferenceCleanup.h"
 #include "EntityTypedElementSupport.h"
 #include "Editor.h" // GEditor
 #include "Editor/UnrealEdEngine.h"
@@ -688,6 +689,7 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 		ImportedEntities.Pop();
 	}
 	
+	UE::SceneGraphAPI::FScopedEntityReferenceCleanup ReferenceCleanup;
 	TMap<FSoftObjectPath, UObject*> ExportedPathToObjectCreated;
 
 	TMap<UObject*, FObjectInstancingGraph> ShimInstanceGraphs;
@@ -762,7 +764,7 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 
 		if (!EditorUtilities::ImportObjectsPropertiesStep(Params))
 		{
-			Record.ImportedEntity->EditorDestroy();
+			Record.ImportedEntity->EditorDestroy(ReferenceCleanup);
 			Record.ImportedEntity = nullptr;
 			continue;
 		}
@@ -814,7 +816,7 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 			if (!UE::SceneGraphUtil::CanParent(DestinationEntity, Record.ImportedEntity, &ErrorForLog))
 			{
 				UE_LOG(LogSceneGraph, Warning, TEXT("Unable to paste entity: %s"), *ErrorForLog.ToString());
-				Record.ImportedEntity->EditorDestroy();
+				Record.ImportedEntity->EditorDestroy(ReferenceCleanup);
 				Record.ImportedEntity = nullptr;
 				continue;
 			}
@@ -827,7 +829,7 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 			LevelEntityActor->RenameDuplicatedEntityTree(NotNullEntity, NullProxyActor, DestinationEntity, DuplicateNameOverride);
 			if (!ensure(UE::SceneGraphAPI::AddEntity(DestinationEntity, NotNullEntity)))
 			{
-				Record.ImportedEntity->EditorDestroy();
+				Record.ImportedEntity->EditorDestroy(ReferenceCleanup);
 				Record.ImportedEntity = nullptr;
 				continue;
 			}

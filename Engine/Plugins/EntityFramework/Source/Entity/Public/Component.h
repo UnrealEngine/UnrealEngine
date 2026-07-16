@@ -22,6 +22,11 @@ class ALevelEntity;
 class ASimulationEntity;
 struct FOverriddenPropertySet;
 
+namespace UE::SceneGraphAPI
+{
+	struct FScopedEntityReferenceCleanup;
+}
+
 #define TRACK_SUPER_IS_CALLED DO_ENSURE
 
 /**
@@ -231,7 +236,7 @@ private:
 	/** Notify that this component has been created */
 	ENTITY_API void NotifyEditorCreated();
 	/** Notify this component that it is about to be destroyed */
-	ENTITY_API void NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects);
+	ENTITY_API void NotifyEditorDestroy(UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup);
 
 	/** Tears down the component as it is about to be re-instantiated */
 	ENTITY_API void TearDownForReInstantiation(TNotNull<UWorld*> InWorld);
@@ -285,11 +290,11 @@ struct FComponentAutomationAccess
 #if WITH_EDITOR
 struct FComponentEditorAccess
 {
-	inline static void NotifyEditorDestroy(TNotNull<verse::component*> Comp, TArray<UObject*>& OutDestroyedObjects)
+	inline static void EditorDestroy(TNotNull<verse::component*> Comp, UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup)
 	{
 		if (ensureMsgf(!Comp->HasAnyFlags(RF_MirroredGarbage), TEXT("Component is already destroyed, we should not need to notify the destruction again")))
 		{
-			Comp->NotifyEditorDestroy(OutDestroyedObjects);
+			Comp->NotifyEditorDestroy(ReferenceCleanup);
 		}
 	}
 };

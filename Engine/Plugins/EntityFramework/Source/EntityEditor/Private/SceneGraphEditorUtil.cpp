@@ -10,6 +10,7 @@
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
+#include "EntityReferenceCleanup.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseFields/VerseFieldsRelations.h"
@@ -768,9 +769,13 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 
 	SelectionSet->DeselectElements(EntityTypedElementHandles, SelectionOptions);
 
+	// Batch the reference cleanup for the whole deletion into a single pass: each DestroyEntity
+	// accumulates its garbage objects into ReferenceCleanup, which clears all references at once when
+	// it goes out of scope, instead of running the O(all live objects) reference sweep once per entity.
+	UE::SceneGraphAPI::FScopedEntityReferenceCleanup ReferenceCleanup;
 	for (TNotNull<verse::entity*> Entity : Entities)
 	{
-		LevelEntity->DestroyEntity(Entity, nullptr);
+		LevelEntity->DestroyEntity(Entity, nullptr, /*bKeepProxy*/false, &ReferenceCleanup);
 	}
 
 	return true;

@@ -175,7 +175,7 @@ public:
 	UE_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> SourceEntity, AEntityProxyActor* DestProxy = nullptr, FName NameOverride = NAME_None);
 	UE_API void AssignDuplicatedEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* DestProxy = nullptr);
 	UE_API void AddEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy = nullptr);
-	UE_API void DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy = nullptr, bool bKeepProxy = false);
+	UE_API void DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy = nullptr, bool bKeepProxy = false, UE::SceneGraphAPI::FScopedEntityReferenceCleanup* ReferenceCleanup = nullptr);
 	UE_API void SetEntityParent(TNotNull<verse::entity*> Entity, verse::entity* NewParent);
 	
 	UE_API void NotifyEntityChanged();
@@ -224,7 +224,7 @@ protected:
 	UE_API void HandleCopiedActors(TArray<AActor*>& ActorToCopy);
 	UE_API void BeforeUndoRedo(const FTransactionContext& TransactionContext);
 	UE_API void AfterUndoRedo(const FTransactionContext& TransactionContext, const bool bSucceeded);
-	UE_API void MarkEntityAndOwnedObjectsAsGarbage(TNotNull<verse::entity*> Entity, bool bKeepProxy);
+	UE_API void MarkEntityAndOwnedObjectsAsGarbage(TNotNull<verse::entity*> Entity, bool bKeepProxy, UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup);
 	static UE_API void HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
 	static UE_API void HandleOnVerseBuildStarted(const TSharedRef<FSolBuildResults>&);
 private:
@@ -273,7 +273,7 @@ protected:
 
 	UE_API TNotNull<verse::entity*> CreateEntityInternal(TNotNull<const UClass*> EntityClass, UObject* EntityOuter, const FTransform* CreationTransform, const ETransformElements TransformComponents, AEntityProxyActor* Proxy, const FName EntityName, EObjectFlags EntityFlags, bool bForceExactName = false, bool bEnableReplication = false);
 	UE_API void AddEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy);
-	UE_API void DestroyEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy, bool bKeepProxy, bool bForce = false);
+	UE_API void DestroyEntityInternal(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy, bool bKeepProxy, UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup, bool bForce = false);
 	UE_API void SyncEntityProxiesInternal();
 	UE_API void RefreshOwnedObjects();
 	UE_API void DestroyProxyActor(AEntityProxyActor* InProxyActor) const;

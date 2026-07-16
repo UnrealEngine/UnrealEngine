@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityContentScopeGuard.h"
+#include "EntityReferenceCleanup.h"
 #include "EntityRegistryBase.h"
 #include "EntityReplicationUtil.h"
 #include "EntityTypedElementSupport.h"
@@ -716,7 +717,7 @@ void component::NotifyEditorCreated()
 	}
 }
 	
-void component::NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects)
+void component::NotifyEditorDestroy(UE::SceneGraphAPI::FScopedEntityReferenceCleanup& ReferenceCleanup)
 {
 	UE_LOGF(LogEntity, VeryVerbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
 
@@ -734,8 +735,8 @@ void component::NotifyEditorDestroy(TArray<UObject*>& OutDestroyedObjects)
 		DataStorageCompatibility->RemoveCompatibleObject(this);
 	}
 
-	// Everything marked as garbage must be added to the array so EditorDestroy can null all live references to them.
-	OutDestroyedObjects.Add(this);
+	// Everything marked as garbage must be recorded so EditorDestroy can null all live references to them.
+	ReferenceCleanup.Add(this);
 	MarkAsGarbage();
 
 	if (FString Name = GetName();
