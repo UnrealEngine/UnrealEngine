@@ -185,6 +185,7 @@ public:
 
 	void ShowSwarmReview();
 	void RequestSwarmReview(const TArray<FString>& InReviewers);
+	void UpdateSwarmReviewDescription();
 	FDelegateHandle AddPreflightUpdateCallback
 	(const FOnPreflightDataUpdated::FDelegate& Callback) const						{ return PreflightService->OnPreflightDataUpdated.Add(Callback); }
 

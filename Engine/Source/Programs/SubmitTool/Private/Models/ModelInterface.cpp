@@ -604,6 +604,16 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 	}
 }
 
+void FModelInterface::UpdateSwarmReviewDescription()
+{
+	if (HasSwarmReview() && SwarmService.IsValid())
+	{
+		UE_LOGF(LogSubmitTool, Log, "Swarm: Updating Swarm Review description with the current changelist description");
+
+		SwarmService->UpdateReviewDescription(TDelegate<void(bool)>(), ChangelistService->GetCLDescription());
+	}
+}
+
 void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 {
 	PresubmitOperationsService->ResetStates();

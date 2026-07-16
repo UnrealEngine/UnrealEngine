@@ -221,7 +221,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 						.ToolTipText_Lambda([&ModelInterface = ModelInterface](){
 							if (ModelInterface->HasSwarmReview())
 							{
-								return FText::FromString(TEXT("Show the review in Swarm"));
+								return FText::FromString(TEXT("Update the review in Swarm"));
 							}
 							else
 							{
@@ -245,16 +245,47 @@ void STagWidget::Construct(const FArguments& InArgs)
 							{
 								if (ModelInterface->HasSwarmReview())
 								{
-									return FText::FromString(TEXT("Show Review"));
+									return FText::FromString(TEXT("Update"));
 								}
 								else
 								{
-									return FText::FromString(TEXT("Request Review"));
+									return FText::FromString(TEXT("Create"));
 								}
 							})
 						]
 					]
 				];
+
+			HorizontalBox->AddSlot()
+			.Padding(3, 0, 0, 0)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.MaxDesiredWidth(35)
+				[
+					SNew(SButton)
+					.ContentPadding(-5)
+					.IsEnabled_Lambda([this]{ return ModelInterface->HasSwarmReview() && ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning(); })
+					.IsFocusable(true)
+					.ToolTipText(FText::FromString(TEXT("Open in browser")))
+					.OnClicked_Lambda([this]()
+					{
+						ModelInterface->ShowSwarmReview();
+						return FReply::Handled();
+					})
+					[
+						SNew(SBox)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						.MaxDesiredHeight(12)
+						.MaxDesiredWidth(12)
+						[
+							SNew(SImage)
+							.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.OpenExternal"))
+						]
+					]
+				]
+			];
 		}
 
 		HorizontalBox->AddSlot()
@@ -783,7 +814,7 @@ FReply STagWidget::OnSwarmClick()
 {
 	if (ModelInterface->HasSwarmReview())
 	{
-		ModelInterface->ShowSwarmReview();
+		ModelInterface->UpdateSwarmReviewDescription();
 	}
 	else
 	{
