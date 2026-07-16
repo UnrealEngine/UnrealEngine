@@ -393,8 +393,8 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		{
 			const TOptional<FString> Namespace = FTextInspector::GetNamespace(FormatText);
 			const TOptional<FString> Key = FTextInspector::GetKey(FormatText);
-			const FString* Format = FTextInspector::GetSourceString(FormatText);
-			TUtf8StringBuilder<64> Utf8Format(InPlace, **Format);
+			const FString& Format = FTextInspector::GetSourceStringRef(FormatText);
+			TUtf8StringBuilder<64> Utf8Format(InPlace, *Format);
 			FInlineLogTemplate Template(**Namespace, **Key, *Utf8Format, {});
 			TUtf8StringBuilder<64> Message;
 			Template.FormatTo(Message, Fields);
