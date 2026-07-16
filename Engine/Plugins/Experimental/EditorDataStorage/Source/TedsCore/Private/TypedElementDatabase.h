@@ -233,6 +233,10 @@ public:
 		UE::Editor::DataStorage::RelationTypeHandle Type,
 		UE::Editor::DataStorage::RowHandle Subject,
 		UE::Editor::DataStorage::RowHandle Object) const override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle FindRelation(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		UE::Editor::DataStorage::RowHandle Object) const override;
 	UE_API virtual bool HasRelationObject(
 		UE::Editor::DataStorage::RelationTypeHandle Type,
 		UE::Editor::DataStorage::RowHandle Subject) const override;

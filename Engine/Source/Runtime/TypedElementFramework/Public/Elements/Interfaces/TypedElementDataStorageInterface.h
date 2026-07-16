@@ -628,6 +628,11 @@ public:
 	 */
 	virtual bool HasRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) const = 0;
 
+	/**
+	 * Finds the row representing the specified relation between two rows. 
+	 */
+	virtual RowHandle FindRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) const = 0;
+
 	/** Returns true if Subject has at least one Object in this relation type. */
 	virtual bool HasRelationObject(RelationTypeHandle Type, RowHandle Subject) const = 0;
 

@@ -1610,6 +1610,51 @@ bool UEditorDataStorage::HasRelation(
 		MassHandle, FMassEntityHandle::FromNumber(Subject), FMassEntityHandle::FromNumber(Object));
 }
 
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::FindRelation(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject,
+	UE::Editor::DataStorage::RowHandle Object) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Mass;
+
+	if (!ActiveEditorEntityManager)
+	{
+		return InvalidRowHandle;
+	}
+	
+	// Mass's RelationManager treats entity handles as valid; returning early
+	// for unassigned rows avoids asking about relations on entities that do
+	// not yet (or no longer) exist.
+	if (!IsRowAssigned(Subject) || !IsRowAssigned(Object))
+	{
+		return InvalidRowHandle;
+	}
+	
+	FTedsRelationAdapter& RelationAdapter = Environment->GetRelationAdapter();
+	if (!RelationAdapter.HasMassRelationData(Type))
+	{
+		return InvalidRowHandle;
+	}
+	
+	FRelationData& RelationData = ActiveEditorEntityManager->GetRelationManager().GetRelationDataChecked(RelationAdapter.GetMassHandle(Type));
+	if (FRelationData::FRelationInstanceData* SubjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Subject)))
+	{
+		const FMassEntityHandle MassObject = FMassEntityHandle::FromNumber(Object);
+	
+		for (const FMassRelationRoleInstanceHandle& RelationInstanceHandle : (*SubjectData)[ERelationRole::Object])
+		{
+			if (RelationInstanceHandle.GetRoleEntityHandle(*ActiveEditorEntityManager) == MassObject)
+			{
+				const FMassEntityHandle MassRelation = RelationInstanceHandle.GetRelationEntityHandle(*ActiveEditorEntityManager);
+				return MassRelation.AsNumber();
+			}
+		}
+	}
+	
+	return InvalidRowHandle;
+}
+
 bool UEditorDataStorage::HasRelationObject(
 	UE::Editor::DataStorage::RelationTypeHandle Type,
 	UE::Editor::DataStorage::RowHandle Subject) const
