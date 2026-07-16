@@ -777,6 +777,8 @@ namespace UE::Audio::Insights
 					.MinValue(FCacheSettings::MinNudgeStepSeconds)
 					.MaxValue(FCacheSettings::MaxNudgeStepSeconds)
 					.Delta(0.1f)
+					.LinearDeltaSensitivity(10)
+					.BroadcastValueChangesPerKey(true)
 					.MinFractionalDigits(1)
 					.MaxFractionalDigits(2)
 					.Value_Lambda([]() -> float
@@ -788,11 +790,17 @@ namespace UE::Audio::Insights
 
 						return FCacheSettings::DefaultNudgeStepSeconds;
 					})
-					.OnValueCommitted_Lambda([](float NewValue, ETextCommit::Type)
+					.OnValueChanged_Lambda([](float NewValue)
 					{
 						if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
 						{
 							Settings->CacheSettings.NudgeStepSeconds = FMath::Clamp(NewValue, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
+						}
+					})
+					.OnValueCommitted_Lambda([](float /*NewValue*/, ETextCommit::Type)
+					{
+						if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
+						{
 							Settings->SaveCacheSettings();
 						}
 					})
