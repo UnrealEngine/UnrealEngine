@@ -268,59 +268,7 @@ static bool IsPinTypeAllowed(const FEdGraphPinType& PinType)
 		return false;
 	}
 
-	// filter object, and struct types to exclude non-rigvm supported types
-	const FName Category = PinType.PinCategory;
-	
-	if ((Category == UEdGraphSchema_K2::PC_Object) ||
-		(Category == UEdGraphSchema_K2::AllObjectTypes) ||
-		(Category == UEdGraphSchema_K2::PC_Struct))
-	{
-		if (!PinType.PinSubCategoryObject.IsValid())
-		{
-			// Unresolved/unloaded asset type (e.g. a Blueprint generated class) - not a RigVM type.
-			return false;
-		}
-
-		const FAnimNextParamType ParamType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(PinType);
-		const FRigVMTemplateArgumentType RigVMType = ParamType.ToRigVMTemplateArgument();
-		if (!RigVMType.IsValid() || FRigVMRegistry::Get().GetTypeIndex(RigVMType) == INDEX_NONE)
-		{
-			return false;
-		}
-	}
-
 	return true;
-}
-
-// Recursively prunes the variable type tree
-static bool FilterVariableTypeTreeNode(const TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& InNode)
-{
-	if (!InNode.IsValid())
-	{
-		return false;
-	}
-
-	const bool bIsContainer = InNode->Children.Num() > 0;
-
-	for (int32 ChildIndex = 0; ChildIndex < InNode->Children.Num(); )
-	{
-		if (FilterVariableTypeTreeNode(InNode->Children[ChildIndex]))
-		{
-			++ChildIndex;
-		}
-		else
-		{
-			InNode->Children.RemoveAt(ChildIndex);
-		}
-	}
-
-	if (bIsContainer)
-	{
-		// Drop category nodes that no longer have any selectable children
-		return InNode->Children.Num() > 0;
-	}
-
-	return IsPinTypeAllowed(InNode->GetPinType(/*bForceLoadSubCategoryObject*/false));
 }
 
 }
@@ -330,17 +278,36 @@ void FUtils::GetFilteredVariableTypeTree(TArray<TSharedPtr<UEdGraphSchema_K2::FP
 	check(GetDefault<UEdGraphSchema_K2>());
 	GetDefault<UPropertyBagSchema>()->GetVariableTypeTree(TypeTree, TypeTreeFilter);
 
-	// Recursively filter the type tree
+	// Filter
 	for (int32 Index = 0; Index < TypeTree.Num(); )
 	{
-		if (Private::FilterVariableTypeTreeNode(TypeTree[Index]))
+		TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& PinType = TypeTree[Index];
+		if (!PinType.IsValid())
 		{
-			++Index;
+			return;
 		}
-		else
+
+		if (!Private::IsPinTypeAllowed(PinType->GetPinType(/*bForceLoadSubCategoryObject*/false)))
 		{
 			TypeTree.RemoveAt(Index);
+			continue;
 		}
+
+		for (int32 ChildIndex = 0; ChildIndex < PinType->Children.Num(); )
+		{
+			TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo> Child = PinType->Children[ChildIndex];
+			if (Child.IsValid())
+			{
+				if (!Private::IsPinTypeAllowed(Child->GetPinType(/*bForceLoadSubCategoryObject*/false)))
+				{
+					PinType->Children.RemoveAt(ChildIndex);
+					continue;
+				}
+			}
+			++ChildIndex;
+		}
+
+		++Index;
 	}
 };
 
