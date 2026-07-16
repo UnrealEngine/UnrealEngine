@@ -83,44 +83,47 @@ private:
 	UE::BandwidthMeasurement::FOnMeasurementComplete OnBandwidthMeasurementComplete;
 
 	// Current average throughput
-	uint64 CurrentBandwidthMeasurementInBps = 0;
+	std::atomic<uint64> CurrentBandwidthMeasurementInBps = 0;
 
 	// The total number of bytes received via http requests this measurement
 	std::atomic<uint64> TotalBytesReceived = 0;
 
 	// Fixed array of TSharedRef<IHttpRequest> to track request states
-	TArray<TSharedRef<IHttpRequest>> ActiveRequests;
+	TArray<TSharedRef<IHttpRequest, ESPMode::ThreadSafe>> ActiveRequests;
 
 	// Tick handle needed to track current measurements time passage
 	FTSTicker::FDelegateHandle MeasurementTimer;
 
 	// Used to tell if the final request finished before hitting the maximum run time
-	bool bHasTheLastRequestFinishedEarly = false;
+	std::atomic<bool> bHasTheLastRequestFinishedEarly = false;
+
+	// Denotes whether the Measurement Timer is running
+	std::atomic<bool> bIsMeasuring = false;
 
 	// Tick handle to track time for the "warm up" period
 	FTSTicker::FDelegateHandle WarmupTimer;
 
 	// State Tracking used to allow for communication line warmup
-	bool bReadyToMeasureAfterWarmupPeriod = false;
+	std::atomic<bool> bReadyToMeasureAfterWarmupPeriod = false;
 
 	// Wall-clock timestamp (FPlatformTime::Seconds) when post-warmup measurement began
-	double MeasurementStartTimestamp = 0.0;
+	std::atomic<double> MeasurementStartTimestamp = 0.0;
 
 	// Mutex to keep data consistent across multiple potential thread executions
-	mutable FTransactionallySafeCriticalSection Mutex;
+	mutable FTransactionallySafeCriticalSection HistoryMutex;
 
 public:
 	// --- Telemetry Data ---
 	struct FBandwidthSnapshotData
 	{
-		uint64 FinishRequestCount = 0;
-		uint64 CompleteRequestCount = 0;
-		uint64 PostWarmupCompleteRequestCount = 0;
-		uint64 RecentReportedBytesReceived = 0;
-		double RecentMeasurementTime = 0;
-		uint64 RecentMeasurementInBps = 0;
-		uint64 RecentMeasurementCount = 0;
-		uint64 RecentAverageInBps = 0;
+		std::atomic<uint64> FinishRequestCount = 0;
+		std::atomic<uint64> CompleteRequestCount = 0;
+		std::atomic<uint64> PostWarmupCompleteRequestCount = 0;
+		std::atomic<uint64> RecentReportedBytesReceived = 0;
+		std::atomic<double> RecentMeasurementTime = 0;
+		std::atomic<uint64> RecentMeasurementInBps = 0;
+		std::atomic<uint64> RecentMeasurementCount = 0;
+		std::atomic<uint64> RecentAverageInBps = 0;
 		TArray<uint64> RecentHistory;
 	};
 

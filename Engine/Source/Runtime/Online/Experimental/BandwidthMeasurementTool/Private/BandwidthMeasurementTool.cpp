@@ -150,7 +150,7 @@ void FBandwidthMeasurementTool::Shutdown()
 
 bool FBandwidthMeasurementTool::IsBandwidthBeingMeasured() const
 {
-	return MeasurementTimer.IsValid();
+	return bIsMeasuring.load();
 }
 
 void FBandwidthMeasurementTool::RegisterForCompletedMeasurement(TFunction<void(uint64)>&& FunctionPtr)
@@ -179,12 +179,11 @@ void FBandwidthMeasurementTool::BeginMeasurement()
 	// We only want this tick to finish when we meet our requirements for stopping
 	MeasurementTimer = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float InDeltaSeconds)->bool
 		{
-			UE::TScopeLock Lock(Mutex);
-
-			bool bTimeToStop = bHasTheLastRequestFinishedEarly;
-			if (!bTimeToStop && MeasurementStartTimestamp > 0.0)
+			bool bTimeToStop = bHasTheLastRequestFinishedEarly.load();
+			const double StartTime = MeasurementStartTimestamp.load();
+			if (!bTimeToStop && StartTime > 0.0)
 			{
-				const double ElapsedMeasurementTime = FPlatformTime::Seconds() - MeasurementStartTimestamp;
+				const double ElapsedMeasurementTime = FPlatformTime::Seconds() - StartTime;
 				bTimeToStop = ElapsedMeasurementTime >= GetTimeNeededForMeasurement();
 			}
 
@@ -196,13 +195,13 @@ void FBandwidthMeasurementTool::BeginMeasurement()
 			return !bTimeToStop;
 		}));
 
+	bIsMeasuring.store(MeasurementTimer.IsValid());
+
 	// This will create the delay time we want to allow the CDN to warm up
 	WarmupTimer = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float InDeltaSeconds)->bool
 		{
-			UE::TScopeLock Lock(Mutex);
-
-			bReadyToMeasureAfterWarmupPeriod = true;
-			MeasurementStartTimestamp = FPlatformTime::Seconds();
+			bReadyToMeasureAfterWarmupPeriod.store(true);
+			MeasurementStartTimestamp.store(FPlatformTime::Seconds());
 			return false;
 		}), BWMT::GWarmupPeriodTimeInSeconds);
 }
@@ -223,11 +222,9 @@ uint64 FBandwidthMeasurementTool::SafeIncrementForUInt64(const uint64 Base, cons
 
 void FBandwidthMeasurementTool::CreateRequestTraffic()
 {
-	UE::TScopeLock Lock(Mutex);
-
-	TelemetryData.FinishRequestCount = 0;
-	TelemetryData.CompleteRequestCount = 0;
-	TelemetryData.PostWarmupCompleteRequestCount = 0;
+	TelemetryData.FinishRequestCount.store(0);
+	TelemetryData.CompleteRequestCount.store(0);
+	TelemetryData.PostWarmupCompleteRequestCount.store(0);
 
 	// Need to repeatedly send requests to fill line
 	int32 LastFailedRequest = 0;
@@ -240,11 +237,13 @@ void FBandwidthMeasurementTool::CreateRequestTraffic()
 		HttpRequest->SetTimeout(GetTimeNeededForMeasurement());
 		HttpRequest->SetResponseBodyReceiveStreamDelegateV2(FHttpRequestStreamDelegateV2::CreateLambda([this](void* Ptr, int64& Length)
 			{
-				UE::TScopeLock Lock(Mutex);
-
-				if (bReadyToMeasureAfterWarmupPeriod && IsBandwidthBeingMeasured())
+				if (bReadyToMeasureAfterWarmupPeriod.load() && IsBandwidthBeingMeasured())
 				{
-					TotalBytesReceived = SafeIncrementForUInt64(TotalBytesReceived, Length);
+					uint64 Old = TotalBytesReceived.load(std::memory_order_relaxed);
+					while (!TotalBytesReceived.compare_exchange_weak(Old, SafeIncrementForUInt64(Old, Length), std::memory_order_relaxed, std::memory_order_relaxed))
+					{
+						// Old is refreshed by compare_exchange_weak on failure; retry.
+					}
 
 					UE_LOGF(LogBandwidthMeasurementTool, Verbose, "Packet Data received! BytesReceived: %llu \t CurrentTotal: %llu", Length, TotalBytesReceived.load());
 				}
@@ -253,25 +252,23 @@ void FBandwidthMeasurementTool::CreateRequestTraffic()
 		HttpRequest->OnProcessRequestComplete().BindLambda(
 			[this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bProcessedSuccessfully)
 			{
-				UE::TScopeLock Lock(Mutex);
-
 				if (IsBandwidthBeingMeasured())
 				{
-					TelemetryData.FinishRequestCount++;
+					TelemetryData.FinishRequestCount.fetch_add(1);
 
 					if (bProcessedSuccessfully)
 					{
-						TelemetryData.CompleteRequestCount++;
+						TelemetryData.CompleteRequestCount.fetch_add(1);
 
-						if (bReadyToMeasureAfterWarmupPeriod)
+						if (bReadyToMeasureAfterWarmupPeriod.load())
 						{
-							TelemetryData.PostWarmupCompleteRequestCount++;
+							TelemetryData.PostWarmupCompleteRequestCount.fetch_add(1);
 						}
 					}
 
-					if (TelemetryData.FinishRequestCount >= static_cast<uint64>(ActiveRequests.Num()))
+					if (TelemetryData.FinishRequestCount.load() >= static_cast<uint64>(ActiveRequests.Num()))
 					{
-						bHasTheLastRequestFinishedEarly = true;
+						bHasTheLastRequestFinishedEarly.store(true);
 					}
 				}
 			});
@@ -296,8 +293,6 @@ void FBandwidthMeasurementTool::CreateRequestTraffic()
 
 void FBandwidthMeasurementTool::StopMeasuring()
 {
-	UE::TScopeLock Lock(Mutex);
-
 	// We have had the data collection period and need to remove the timers to prevent unnecessary execution
 	FTSTicker::GetCoreTicker().RemoveTicker(MeasurementTimer);
 	MeasurementTimer.Reset();
@@ -314,29 +309,31 @@ void FBandwidthMeasurementTool::StopMeasuring()
 
 	CalculateAverageBandwidth();
 	// Broadcast the measurement to any subscribers
-	OnBandwidthMeasurementComplete.Broadcast(CurrentBandwidthMeasurementInBps);
+	OnBandwidthMeasurementComplete.Broadcast(CurrentBandwidthMeasurementInBps.load());
 	Log(false);
 
 	// Reset Values for next cycle
 	ActiveRequests.Empty();
-	MeasurementStartTimestamp = 0.0;
-	bHasTheLastRequestFinishedEarly = false;
-	bReadyToMeasureAfterWarmupPeriod = false;
-	TotalBytesReceived = 0;
+	MeasurementStartTimestamp.store(0.0);
+	bHasTheLastRequestFinishedEarly.store(false);
+	bReadyToMeasureAfterWarmupPeriod.store(false);
+	TotalBytesReceived.store(0);
+	bIsMeasuring.store(false);
 }
 
 void FBandwidthMeasurementTool::CalculateAverageBandwidth()
 {
 	// Calculate raw throughput for this measurement window
-	double ActualMeasurementWindowInSeconds = (MeasurementStartTimestamp > 0.0)
-		? (FPlatformTime::Seconds() - MeasurementStartTimestamp)
+	const double StartTime = MeasurementStartTimestamp.load();
+	double ActualMeasurementWindowInSeconds = (StartTime > 0.0)
+		? (FPlatformTime::Seconds() - StartTime)
 		: 0.0;
 	ActualMeasurementWindowInSeconds = FMath::Max(ActualMeasurementWindowInSeconds, UE_DOUBLE_SMALL_NUMBER);
 	uint64 RawThroughputBps = static_cast<uint64>(static_cast<double>(TotalBytesReceived.load()) / ActualMeasurementWindowInSeconds);
 
-	TelemetryData.RecentReportedBytesReceived = TotalBytesReceived.load();
-	TelemetryData.RecentMeasurementTime = ActualMeasurementWindowInSeconds;
-	TelemetryData.RecentMeasurementInBps = RawThroughputBps;
+	TelemetryData.RecentReportedBytesReceived.store(TotalBytesReceived.load());
+	TelemetryData.RecentMeasurementTime.store(ActualMeasurementWindowInSeconds);
+	TelemetryData.RecentMeasurementInBps.store(RawThroughputBps);
 
 	AugmentBandwidthMeasurement(RawThroughputBps);
 	RecordBandwidthHistory(RawThroughputBps);
@@ -344,17 +341,21 @@ void FBandwidthMeasurementTool::CalculateAverageBandwidth()
 	// Get history for averaging
 	const uint64 Count = static_cast<uint64>(RequestMemoryThroughputHistory.Num());
 	uint64 AverageBps = 0;
-	for (uint64 Measurement : RequestMemoryThroughputHistory)
+
 	{
-		// Divide each entry before accumulating to prevent rollover on the sum
-		AverageBps = SafeIncrementForUInt64(AverageBps, Measurement / Count);
+		UE::TScopeLock Lock(HistoryMutex);
+		for (uint64 Measurement : RequestMemoryThroughputHistory)
+		{
+			// Divide each entry before accumulating to prevent rollover on the sum
+			AverageBps = SafeIncrementForUInt64(AverageBps, Measurement / Count);
+		}
+		TelemetryData.RecentHistory = RequestMemoryThroughputHistory;
 	}
 
-	TelemetryData.RecentMeasurementCount = Count;
-	TelemetryData.RecentAverageInBps = AverageBps;
-	TelemetryData.RecentHistory = RequestMemoryThroughputHistory;
+	TelemetryData.RecentMeasurementCount.store(Count);
+	TelemetryData.RecentAverageInBps.store(AverageBps);
 
-	CurrentBandwidthMeasurementInBps = AverageBps;
+	CurrentBandwidthMeasurementInBps.store(AverageBps);
 }
 
 void FBandwidthMeasurementTool::AugmentBandwidthMeasurement(uint64& MeasurementToAlterInBytes) const
@@ -370,6 +371,8 @@ void FBandwidthMeasurementTool::RecordBandwidthHistory(const uint64 CalculatedBy
 		return;
 	}
 
+	UE::TScopeLock Lock(HistoryMutex);
+
 	if (RequestMemoryThroughputHistory.Num() >= BWMT::GMaxThroughputHistory)
 	{
 		// If we are at the limit we need to remove the oldest element
@@ -381,6 +384,7 @@ void FBandwidthMeasurementTool::RecordBandwidthHistory(const uint64 CalculatedBy
 
 void FBandwidthMeasurementTool::ClearHistory()
 {
+	UE::TScopeLock Lock(HistoryMutex);
 	RequestMemoryThroughputHistory.Empty(BWMT::GMaxThroughputHistory);
 }
 
@@ -443,15 +447,15 @@ void FBandwidthMeasurementTool::Log(bool bPrint)
 	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
 
 	PrintMsg = FString::Printf(TEXT("Finished Requests: %llu\t\t Completed Requests: %llu\t\t Post-Warmup Completed: %llu"), 
-		TelemetryData.FinishRequestCount, TelemetryData.CompleteRequestCount, TelemetryData.PostWarmupCompleteRequestCount);
+		TelemetryData.FinishRequestCount.load(), TelemetryData.CompleteRequestCount.load(), TelemetryData.PostWarmupCompleteRequestCount.load());
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	PrintMsg = FString::Printf(TEXT("Final Received Bytes: %llu\t\t Raw Bps: %llu"),
-		TelemetryData.RecentReportedBytesReceived, TelemetryData.RecentMeasurementInBps);
+		TelemetryData.RecentReportedBytesReceived.load(), TelemetryData.RecentMeasurementInBps.load());
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	PrintMsg = FString::Printf(TEXT("Measured Time: %f\t\t Measurement Count: %llu"),
-		TelemetryData.RecentMeasurementTime, TelemetryData.RecentMeasurementCount);
+		TelemetryData.RecentMeasurementTime.load(), TelemetryData.RecentMeasurementCount.load());
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	PrintMsg = TEXT("FBandwidthMeasurementTool Historical Measurements:");
@@ -463,7 +467,7 @@ void FBandwidthMeasurementTool::Log(bool bPrint)
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 	}
 
-	PrintMsg = FString::Printf(TEXT("Historical Avg Bps: %llu"), TelemetryData.RecentAverageInBps);
+	PrintMsg = FString::Printf(TEXT("Historical Avg Bps: %llu"), TelemetryData.RecentAverageInBps.load());
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	if (bPrint)
