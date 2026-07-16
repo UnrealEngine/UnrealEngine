@@ -7094,16 +7094,15 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		AutomaticViewMipBias = false;
 	}
 
-	// if we are not in the PS we need a mip level
 	if (ShaderFrequency != SF_Pixel)
 	{
-		MipValueMode = TMVM_MipLevel;
-		AutomaticViewMipBias = false;
-
-		if (MipValue0Index == INDEX_NONE)
+		if (MipValueMode != TMVM_MipLevel || MipValue0Index == INDEX_NONE)
 		{
+			MipValueMode = TMVM_MipLevel;
 			MipValue0Index = Constant(0.f);
 		}
+
+		AutomaticViewMipBias = false;
 	}
 
 	// Automatic view mip bias is only for surface and decal domains.
