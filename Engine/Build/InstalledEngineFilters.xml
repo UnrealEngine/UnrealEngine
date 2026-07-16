@@ -289,7 +289,6 @@
 		Engine/Binaries/ThirdParty/svn/Win64/...
 		Engine/Binaries/Win64/UnrealTraceServer.exe
 		Engine/Binaries/Win64/EpicWebHelper.exe
-		Engine/Build/Windows/cl-filter/...
 		Engine/Extras/ThirdPartyNotUE/cwrsync/bin/...
 		Engine/Extras/ThirdPartyNotUE/go-ios/Win64/...
 		<!-- Android ZenServerPlugin binaries -->
@@ -306,7 +305,6 @@
 		Engine/Build/BatchFiles/GetDotnetPath.bat
 
 		<!-- Build utilities -->
-		Engine/Build/Windows/cl-filter/cl-filter.exe
 		Engine/Source/ThirdParty/Intel/ISPC/bin/Windows/ispc.exe
 
 		<!-- Default resource files -->
