@@ -11,6 +11,7 @@
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
+#include "Systems/BoolChannelEvaluatorSystem.h"
 #include "MovieSceneAudioModulationComponentTypes.h"
 #include "MovieSceneAudioControlBusMixSection.h"
 #include "AudioModulationStatics.h"
@@ -196,7 +197,10 @@ UMovieSceneAudioControlBusMixSystem::UMovieSceneAudioControlBusMixSystem(const F
 		const FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 		check(BuiltInComponents != nullptr);
 
-		DefineComponentConsumer(GetClass(), BuiltInComponents->BoolChannel);
+		DefineComponentConsumer(GetClass(), BuiltInComponents->BoolResult);
+
+		// Declare the evaluator as a prerequisite to ensure the bool result is updated before we read it to avoid being one evaluation behind
+		DefineImplicitPrerequisite(UBoolChannelEvaluatorSystem::StaticClass(), GetClass());
 	}
 }
 
