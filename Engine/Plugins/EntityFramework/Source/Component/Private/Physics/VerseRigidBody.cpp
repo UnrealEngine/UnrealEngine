@@ -668,7 +668,7 @@ namespace verse
 		return BodySetup;
 	}
 
-	void FVerseRigidBody::VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor)
+	void FVerseRigidBody::VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor, bool bBuildCollisionElements)
 	{
 		if (!GetBodyInstance().IsValidBodyInstance())
 		{
@@ -679,7 +679,7 @@ namespace verse
 			[&OverlapVisitor](const overlap_hit& Hit)
 			{
 				OverlapVisitor(Hit);
-			});
+			}, bBuildCollisionElements);
 	}
 
 	void FVerseRigidBody::OnPostPhysicsTick()

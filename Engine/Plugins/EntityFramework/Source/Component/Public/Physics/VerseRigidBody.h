@@ -110,7 +110,7 @@ namespace verse
 		bool GetCanAffectNavigation() const { return bCanAffectNavigation; }
 		UE_API void SetCanAffectNavigation(bool bInCanAffectNavigation);
 
-		UE_API void VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor);
+		UE_API void VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor, bool bBuildCollisionElements = true);
 
 		component* GetOwner() const { return Owner; }
 

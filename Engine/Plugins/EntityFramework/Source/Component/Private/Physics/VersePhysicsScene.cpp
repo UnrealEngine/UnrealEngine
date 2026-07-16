@@ -414,7 +414,7 @@ namespace verse
 
 	void FVersePhysicsScene::OverlapRigidBody(
 		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-		const FOverlapHitFunctorRef& InOutHitCollector)
+		const FOverlapHitFunctorRef& InOutHitCollector, bool bBuildCollisionElements)
 	{
 		using namespace Chaos;
 		// TODO: Use ImplicitObject and go straight to Chaos query API
@@ -499,7 +499,7 @@ namespace verse
 				{
 					// TODO: This should be the child entity that owns the Shape.
 					// Currently we do not support welding so it will always be the rigid body entity.
-					overlap_hit OverlapHit = FromFOverlapResult(Hit, InRigidBody->GetOwner(), InQueryTransform, QueryConvertor, CollisionElementBuilder);
+					overlap_hit OverlapHit = FromFOverlapResult(Hit, InRigidBody->GetOwner(), InQueryTransform, QueryConvertor, bBuildCollisionElements ? CollisionElementBuilder : nullptr);
 					if (OverlapHit.TargetComponent.IsInitialized())
 					{
 						// TODO: fix when we have verse volumes per collision shape

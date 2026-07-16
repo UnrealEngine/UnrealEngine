@@ -671,11 +671,12 @@ namespace verse
 	}
 
 	void rigid_body::GenerateOverlapEvents(
-		const FTransform& InTransform, 
+		const FTransform& InTransform,
 		const verse::FEntityHitFunctor& EntityEnterFunc,
 		const verse::FEntityHitFunctor& EntityExitFunc,
 		const verse::FOverlapHitFunctor& BeginOverlapFunc,
-		const verse::FOverlapHitFunctor& EndOverlapFunc)
+		const verse::FOverlapHitFunctor& EndOverlapFunc,
+		bool bBuildCollisionElements)
 	{
 		if (!RigidBody.IsValid())
 		{
@@ -691,7 +692,7 @@ namespace verse
 			{
 				CurrentOverlaps.Add(Overlap);
 				CurrentEntityOverlaps.Add(Overlap.TargetComponent->GetEntity());
-			});
+			}, bBuildCollisionElements);
 
 		if (EntityExitFunc)
 		{

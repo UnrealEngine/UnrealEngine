@@ -46,7 +46,7 @@ namespace verse
 
 		UE_API void OverlapRigidBody(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-			const FOverlapHitFunctorRef& InOutHitCollector);
+			const FOverlapHitFunctorRef& InOutHitCollector, bool bBuildCollisionElements = true);
 
 		UE_API void TraceRigidBody(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta, const FTransform3d& InOwnerTransform,

@@ -1199,7 +1199,11 @@ namespace verse {
 			// Begin Overlap (not supported on mesh_component yet)
 			{},
 			// End Overlap (not supported on mesh_component yet)
-			{});
+			{},
+			// Only EntityEntered/EntityExited are consumed here (via TargetComponent->GetEntity()),
+			// so skip building the per-hit collision element (TargetVolume) to avoid allocating a
+			// transient mesh_part_collision_element UObject for every overlap hit every frame.
+			/*bBuildCollisionElements=*/ false);
 	}
 
 	void mesh_component::OnCollision(FVerseRigidBody* InRigidBody, const Chaos::FCollisionEventData& CollisionEventData)
