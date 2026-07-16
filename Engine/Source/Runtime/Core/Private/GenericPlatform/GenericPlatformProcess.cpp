@@ -5,6 +5,7 @@
 #include "Misc/Timespan.h"
 #include "HAL/PlatformProperties.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "GenericPlatform/GenericPlatformMutex.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
@@ -335,6 +336,20 @@ bool FGenericPlatformProcess::IsProcRunning( FProcHandle & ProcessHandle )
 void FGenericPlatformProcess::WaitForProc( FProcHandle & ProcessHandle )
 {
 	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::WaitForProc not implemented on this platform");
+}
+
+bool FGenericPlatformProcess::WaitForProcWithTimeout( FProcHandle & ProcessHandle, double TimeoutSeconds, double SleepIntervalSeconds )
+{
+	const double StartSeconds = FPlatformTime::Seconds();
+	while (FPlatformProcess::IsProcRunning(ProcessHandle))
+	{
+		if (FPlatformTime::Seconds() - StartSeconds > TimeoutSeconds)
+		{
+			return false;
+		}
+		FPlatformProcess::Sleep(static_cast<float>(SleepIntervalSeconds));
+	}
+	return true;
 }
 
 void FGenericPlatformProcess::CloseProc(FProcHandle & ProcessHandle)
