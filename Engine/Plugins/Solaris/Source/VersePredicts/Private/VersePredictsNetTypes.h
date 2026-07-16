@@ -426,7 +426,7 @@ namespace VersePredictsNet
 	struct FPendingClientUpdate
 	{
 		TMap<FVersePredictsID, TMap<FAnsiString, FValueRef>> AllPredictsVars;
-		TArray<TPair<FVersePredictsID, FVerseFuncValue>> PendingFuncCells;
+		TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>> PendingFuncCells;
 		TSet<FVersePredictsID> DeadCells;
 		TArray<TFunction<void()>> ClientPostReplicationThunks;
 	};
@@ -541,7 +541,7 @@ namespace VersePredictsNet
 #if WITH_VERSE_VM
 		TFunction<FVersePredictsID(Verse::VObject*)> ServerFindVObjectStubID;
 #endif
-		TFunction<FVerseObjectHeaderValue&(FVersePredictsID, UObject*)> ServerGetObjectNetID;
+		TFunction<FPredictsCell::FObjectHeader&(FVersePredictsID, UObject*)> ServerGetObjectNetID;
 
 		// server-only scratch
 		TSet<FVersePredictsID> ServerCurrentFieldDependencies;
@@ -550,7 +550,7 @@ namespace VersePredictsNet
 		// client-only data
 		TArray<TFunction<void()>>* ClientPostReplicationThunks = {};
 		TMap<FVersePredictsID, bool>* ClientObjectRelevancy = {};
-		TArray<TPair<FVersePredictsID, FVerseFuncValue>>* ClientPendingFuncCells = {};
+		TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>* ClientPendingFuncCells = {};
 		TMap<FVersePredictsID, FVersePredictsNode>* ClientNodeFromFuncContext = {};
 		TMap<FVersePredictsID, TArray<FVersePredictsID>>* ClientFuncIDsByContext = {};
 
@@ -559,6 +559,6 @@ namespace VersePredictsNet
 		TFunction<void(FVersePredictsID, UObject*)> ClientDeferSetManagedObjectID;
 		TFunction<void(FVersePredictsID)> ClientUnlinkCell;
 		TFunction<bool(FVersePredictsID)> ClientIsValidObject;
-		TFunction<void(const TArray<TPair<FVersePredictsID, FVerseFuncValue>>&)> ClientOnFuncCellsApplied;
+		TFunction<void(const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>&)> ClientOnFuncCellsApplied;
 	};
 }

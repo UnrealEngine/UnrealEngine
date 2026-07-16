@@ -137,38 +137,56 @@ inline FVersePredictsID HeaderCellIDFrom(FVersePredictsID ObjectCellID)
 	return FVersePredictsID{EPredictsKind::ObjectHeader, ObjectCellID.Seq(), ObjectCellID.Gen()};
 }
 
-struct FVerseObjectHeaderValue
-{
-	uint32 ManagedContext{0};
-	FVersePredictsID ClassCellID;
-	TArray<uint8>* ManagedID{nullptr};
-};
-
-struct FVerseObjectValue
-{
-	TWeakObjectPtr<UObject> Obj;
-};
-
-struct FVerseFuncValue
-{
-	FVersePredictsID Context;
-	FVersePredictsID SelfID;
-	FVersePredictsID FuncNameStringID;
-};
-
 union FPredictsCell
 {
-	FPredictsCell() : String{nullptr} {}
+	struct FObjectHeader
+	{
+		uint32 ManagedContext{0};
+		FVersePredictsID ClassCellID;
+		TArray<uint8>* ManagedID{nullptr};
+	};
 
-	FVerseObjectHeaderValue ObjectHeader;
-	FVerseObjectValue		Object;
-	FVerseFuncValue			Func;
-	FAnsiString*			String;
-	struct
+	struct FObject
+	{
+		TWeakObjectPtr<UObject> Obj;
+	};
+
+	struct FFunc
+	{
+		FVersePredictsID Context;
+		FVersePredictsID SelfID;
+		FVersePredictsID FuncNameStringID;
+	};
+
+	struct FClass
 	{
 		UClass* Ptr{nullptr};
 		FVersePredictsID PathStringID;
-	} Class;
+	};
+
+	FPredictsCell() : String{nullptr} {}
+	explicit FPredictsCell(FObjectHeader InObjectHeader) : ObjectHeader{InObjectHeader} {}
+	explicit FPredictsCell(FObject InObject) : Object{InObject} {}
+	explicit FPredictsCell(FFunc InFunc) : Func{InFunc} {}
+	explicit FPredictsCell(FAnsiString* InString) : String{InString} {}
+	explicit FPredictsCell(FClass InClass) : Class{InClass} {}
+	~FPredictsCell() = default;
+	FPredictsCell(const FPredictsCell&) = default;
+	FPredictsCell(FPredictsCell&&) = default;
+	FPredictsCell& operator=(const FPredictsCell&) = default;
+	FPredictsCell& operator=(FPredictsCell&&) = default;
+
+	static void CheckCompiletimeInvariants()
+	{
+		static_assert(std::is_trivially_copyable_v<FPredictsCell>);
+		static_assert(std::is_trivially_destructible_v<FPredictsCell>);
+	}
+
+	FObjectHeader		ObjectHeader;
+	FObject				Object;
+	FFunc				Func;
+	FAnsiString*		String;
+	FClass				Class;
 };
 
 using FVersePredictsVarKeys = TMap<FVersePredictsID, TSet<FAnsiString>>;

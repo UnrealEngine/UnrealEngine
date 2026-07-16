@@ -11,7 +11,7 @@ using FRepContext = VersePredictsNet::FReplicationContext;
 static void PredictsSerializeValue(FValueRef& Value, FRepContext&);
 
 static void PredictsSerialize(FVersePredictsID&, FRepContext&);
-static void PredictsSerialize(FVerseObjectHeaderValue&, FRepContext&);
+static void PredictsSerialize(FPredictsCell::FObjectHeader&, FRepContext&);
 
 template <typename SerializedType>
 static void PredictsSerializePrimitiveValue(FValueRef&, FRepContext&);
@@ -139,7 +139,7 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 					UObject* Obj = ObjectCell->Object.Obj.Get();
 					check(Obj);
 
-					FVerseObjectHeaderValue& Header = RepContext.ServerGetObjectNetID(ObjectCellID, Obj);
+					FPredictsCell::FObjectHeader& Header = RepContext.ServerGetObjectNetID(ObjectCellID, Obj);
 					PredictsSerialize(CellID, RepContext);
 					PredictsSerialize(Header, RepContext);
 				}
@@ -237,8 +237,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			checkf(!RepContext.Cells->Find(CellID), TEXT("duplicate cell %s"), *DebugStr(CellID));
 			FAnsiString Str;
 			Ar << Str;
-			FPredictsCell Cell;
-			Cell.String = new FAnsiString{MoveTemp(Str)};
+			FPredictsCell Cell{new FAnsiString{MoveTemp(Str)}};
 			RepContext.Cells->Add(CellID, Cell);
 		}
 		break;
@@ -263,8 +262,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 				return;
 			}
 
-			FPredictsCell Cell;
-			Cell.Class = {LoadedClass, PathStringID};
+			FPredictsCell Cell{FPredictsCell::FClass{LoadedClass, PathStringID}};
 			RepContext.Cells->Add(CellID, Cell);
 		}
 		break;
@@ -276,8 +274,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			FPredictsCell* HeaderCell = RepContext.Cells->Find(CellID);
 			if (!HeaderCell)
 			{
-				FPredictsCell NewCell;
-				NewCell.ObjectHeader = FVerseObjectHeaderValue{};
+				FPredictsCell NewCell{FPredictsCell::FObjectHeader{}};
 				HeaderCell = &RepContext.Cells->Add(CellID, NewCell);
 			}
 			PredictsSerialize(HeaderCell->ObjectHeader, RepContext);
@@ -342,7 +339,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 
 		case EPredictsKind::Function:
 		{
-			FVerseFuncValue FuncVal;
+			FPredictsCell::FFunc FuncVal;
 			PredictsSerialize(FuncVal.Context, RepContext);
 			PredictsSerialize(FuncVal.SelfID, RepContext);
 			PredictsSerialize(FuncVal.FuncNameStringID, RepContext);
@@ -631,7 +628,7 @@ static void PredictsSerialize(FVersePredictsID& ID, FRepContext& RepContext)
 	*RepContext.Ar << ID.Value;
 }
 
-static void PredictsSerialize(FVerseObjectHeaderValue& Header, FRepContext& RepContext)
+static void PredictsSerialize(FPredictsCell::FObjectHeader& Header, FRepContext& RepContext)
 {
 	FArchive& Ar = *RepContext.Ar;
 

@@ -816,8 +816,7 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 
 	for (const auto& [FuncID, FuncVal] : PendingClientUpdate.PendingFuncCells)
 	{
-		FPredictsCell Cell;
-		Cell.Func = FuncVal;
+		FPredictsCell Cell{FuncVal};
 		RepContext.Cells->Add(FuncID, Cell);
 
 		if (FuncVal.Context.IsValid())

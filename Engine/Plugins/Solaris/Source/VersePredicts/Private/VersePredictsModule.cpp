@@ -146,8 +146,7 @@ struct FNodeState
 			return {*Existing, false};
 		}
 		FVersePredictsID StringID = AllocateID(EPredictsKind::String);
-		FPredictsCell Cell;
-		Cell.String = new FAnsiString{Value};
+		FPredictsCell Cell{new FAnsiString{Value}};
 		Cells.Add(StringID, Cell);
 		StringIDFromValue.Add(Value, StringID);
 		return {StringID, true};
@@ -172,8 +171,7 @@ struct FNodeState
 
 		FInternedString Interned = InternString(StringCast<ANSICHAR>(*InClass->GetPathName()).Get());
 		FVersePredictsID ClassID = AllocateID(EPredictsKind::Class);
-		FPredictsCell Cell;
-		Cell.Class = {InClass, Interned.ID};
+		FPredictsCell Cell{FPredictsCell::FClass{InClass, Interned.ID}};
 		Cells.Add(ClassID, Cell);
 		IDFromObject.Add(InClass, ClassID);
 		return {ClassID, Interned.ID, true, Interned.bNewlyCreated};
@@ -257,8 +255,7 @@ struct FNodeState
 		}
 		else
 		{
-			FPredictsCell Cell;
-			Cell.Object = FVerseObjectValue{Obj};
+			FPredictsCell Cell{FPredictsCell::FObject{Obj}};
 			Cells.Add(ObjectCellID, Cell);
 		}
 		Module._NodeFromObject.Add(Obj, NodeID);
@@ -616,8 +613,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			InternedClass = Node.InternClass(Class);
 		}
 
-		FPredictsCell HeaderCell;
-		HeaderCell.ObjectHeader = FVerseObjectHeaderValue{ObjHandlerContext};
+		FPredictsCell HeaderCell{FPredictsCell::FObjectHeader{ObjHandlerContext}};
 		if (bNeedsClass)
 		{
 			HeaderCell.ObjectHeader.ClassCellID = InternedClass.ClassID;
@@ -691,13 +687,13 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		}
 	}
 
-	FVerseObjectHeaderValue& GetObjectNetID(
+	FPredictsCell::FObjectHeader& GetObjectNetID(
 		FVersePredictsNode ClientNode, FVersePredictsID ObjectCellID, UObject* Obj)
 	{
 		FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(ObjectCellID));
 		check(HeaderCell);
 
-		FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+		FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
 		if (Header.ManagedContext && !Header.ManagedID)
 		{
 			UNetConnection* Connection = Rep()->GetClientConnection(ClientNode);
@@ -1074,8 +1070,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		FNodeState::FInternedString InternedName = Node.InternString(FuncNameStr);
 
 		FVersePredictsID FuncID = Node.AllocateID(EPredictsKind::Function);
-		FPredictsCell Cell;
-		Cell.Func = FVerseFuncValue{Context, ObjectID, InternedName.ID};
+		FPredictsCell Cell{FPredictsCell::FFunc{Context, ObjectID, InternedName.ID}};
 		Node.Cells.Add(FuncID, Cell);
 		Node.FuncIDsByContext.FindOrAdd(Context).Add(FuncID);
 
@@ -1123,7 +1118,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		};
 #endif
 
-		RepContext.ServerGetObjectNetID = [this, &RepContext](FVersePredictsID ObjectCellID, UObject* Obj) -> FVerseObjectHeaderValue&
+		RepContext.ServerGetObjectNetID = [this, &RepContext](FVersePredictsID ObjectCellID, UObject* Obj) -> FPredictsCell::FObjectHeader&
 		{
 			return GetObjectNetID(RepContext.ClientNode, ObjectCellID, Obj);
 		};
@@ -1553,7 +1548,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	using FFuncRegListenerDelegate = TMulticastDelegate<void(const FPredictsFuncRegistration&)>;
 	TMap<FVersePredictsID, FFuncRegListenerDelegate> FuncRegListeners;
 
-	void DispatchFuncRegistrations(const TArray<TPair<FVersePredictsID, FVerseFuncValue>>& FuncCells)
+	void DispatchFuncRegistrations(const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>& FuncCells)
 	{
 		if (FuncRegListeners.IsEmpty())
 		{
@@ -1652,7 +1647,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			return false;
 		}
 
-		const FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+		const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
 		if (!Header.ManagedContext)
 		{
 			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (<predicts> object, not managed)"));
@@ -1741,7 +1736,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 		FPredictsCell* HeaderCell = RepContext.Cells->Find(HeaderCellIDFrom(ObjectCellID));
 		check(HeaderCell);
-		const FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+		const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
 
 		if (!Header.ManagedContext)
 		{
@@ -1824,7 +1819,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	}
 	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Client"); }
 
-	TOptional<FVersePredictsFunction> PredictsFuncFromFuncValue(const FVerseFuncValue& FuncVal)
+	TOptional<FVersePredictsFunction> PredictsFuncFromFuncValue(const FPredictsCell::FFunc& FuncVal)
 	{
 #if WITH_VERSE_BPVM
 		UObject* Obj = Node.FindObjectWithID(FuncVal.SelfID);
@@ -2020,7 +2015,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			DeferSetManagedObjectID(RepContext, ObjectCellID, Obj);
 		};
 
-		RepContext.ClientOnFuncCellsApplied = [this](const TArray<TPair<FVersePredictsID, FVerseFuncValue>>& FuncCells)
+		RepContext.ClientOnFuncCellsApplied = [this](const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>& FuncCells)
 		{
 			DispatchFuncRegistrations(FuncCells);
 		};
@@ -2060,7 +2055,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 					return;
 				}
 
-				const FVerseObjectHeaderValue& Header = HeaderCell->ObjectHeader;
+				const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
 				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("calling ClientSetObjectID on %s"),
 							 *DebugStr(Obj));
 				TArray<uint8> EmptyManagedID;
@@ -2323,7 +2318,7 @@ void IVersePredictsModule::ServerUnregisterPredictsFunc(FVersePredictsID FuncID)
 }
 
 TOptional<FVersePredictsFunction> IVersePredictsModule::ClientPredictsFuncFromNetID(
-	FVersePredictsNode Node, const FVerseFuncValue& FuncVal)
+	FVersePredictsNode Node, const FPredictsCell::FFunc& FuncVal)
 {
 	RETURN_UNLESS(IsRunnable(), NullOpt);
 	if (FClientState* ClientState = Client(Node))
