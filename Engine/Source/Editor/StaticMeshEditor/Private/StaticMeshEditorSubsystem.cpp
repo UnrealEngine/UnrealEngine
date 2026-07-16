@@ -317,6 +317,15 @@ namespace InternalEditorMeshLibrary
 			}
 		}
 
+		// No actor had a Static Mesh Component with renderable data. Report it instead of
+		// returning an empty valid set with a divide-by-zero average, which the caller would
+		// then index into (AllActors[0]) and crash.
+		if (OutValidActor.Num() == 0)
+		{
+			OutFailureReason = TEXT("None of the actors had a Static Mesh Component with a renderable mesh assigned.");
+			return false;
+		}
+
 		OutAverageLocation = PivotLocation / OutValidActor.Num();
 
 		return true;
