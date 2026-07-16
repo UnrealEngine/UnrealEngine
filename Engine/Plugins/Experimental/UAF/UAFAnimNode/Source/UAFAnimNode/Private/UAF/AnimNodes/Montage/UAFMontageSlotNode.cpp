@@ -320,7 +320,7 @@ namespace UE::UAF
 		TArray<FAnimNotifyEventReference, TInlineAllocator<8>> SlotNotifyRefs;
 		if (MontageComponent.AppendActiveNotifiesForSlot(Data.SlotName, SlotNotifyRefs))
 		{
-			for (const FAnimNotifyEventReference& Ref : SlotNotifyRefs)
+			for (const FAnimNotifyEventReference& Ref : SlotNotifyRefs) //-V1078
 			{
 				FUAFNotifyDispatchEntry& Entry = SlotNotifyDispatchOp.AddNotify(Ref);
 				
