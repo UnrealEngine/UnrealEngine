@@ -1512,6 +1512,16 @@ public:
 #endif // WITH_EDITORONLY_DATA
 	}
 
+#if WITH_EDITOR
+	/**
+	 * Sets LightingGuid to a deterministic content hash of the static-lighting build inputs.
+	 *
+	 * @return true if the guid was recomputed; false if it was left unchanged because render data (and its
+	 *         DerivedDataKey) is not available yet.
+	 */
+	ENGINE_API bool ComputeDeterministicLightingGuid();
+#endif // WITH_EDITOR
+
 	/**
 	 *	Array of named socket locations, set up in editor and used as a shortcut instead of specifying
 	 *	everything explicitly to AttachComponent in the StaticMeshComponent.

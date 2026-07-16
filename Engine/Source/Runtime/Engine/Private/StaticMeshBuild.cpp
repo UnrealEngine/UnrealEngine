@@ -646,8 +646,9 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 			}
 		}
 
-		// Force the static mesh to re-export next time lighting is built
-		SetLightingGuid();
+		ensureMsgf(ComputeDeterministicLightingGuid(),
+			TEXT("ComputeDeterministicLightingGuid failed for %s immediately after render data build (missing RenderData or empty DerivedDataKey); LightingGuid may be stale/non-deterministic."),
+			*GetPathName());
 	}
 
 	return bHasRenderDataChanged;

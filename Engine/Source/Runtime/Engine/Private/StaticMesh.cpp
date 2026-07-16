@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "BodySetupEnums.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/MemoryHasher.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "Misc/ConfigCacheIni.h"
 #include "EngineLogs.h"
@@ -3620,13 +3621,63 @@ bool UStaticMesh::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) c
 	}
 }
 
+#if WITH_EDITOR
+bool UStaticMesh::ComputeDeterministicLightingGuid()
+{
+	FStaticMeshRenderData* LocalRenderData = GetRenderData();
+	if (!LocalRenderData || LocalRenderData->DerivedDataKey.IsEmpty())
+	{
+		UE_LOG(LogStaticMesh, Verbose, TEXT("ComputeDeterministicLightingGuid: render data unavailable for %s; keeping existing LightingGuid %s"),
+			*GetPathName(), *GetLightingGuid().ToString());
+		return false;
+	}
+
+	// Deterministic content hash of the inputs that should invalidate static lighting
+	FMemoryHasherBlake3 Hasher;
+	Hasher << LocalRenderData->DerivedDataKey;
+	int32 LocalLightMapCoordinate = GetLightMapCoordinateIndex();
+	int32 LocalLightMapResolution = GetLightMapResolution();
+	Hasher << LocalLightMapCoordinate;
+	Hasher << LocalLightMapResolution;
+
+	for (int32 LODIndex = 0; LODIndex < LocalRenderData->LODResources.Num(); ++LODIndex)
+	{
+		// Same generated-LOD rule as FStaticMeshRenderData::ResolveSectionInfo: generated LODs inherit the
+		// base LOD's section flags, so their SectionInfoMap entries (seeded only on a DDC miss) do not apply.
+		const bool bIsGeneratedLOD = LODIndex > 0 && (!IsMeshDescriptionValid(LODIndex) || IsReductionActive(LODIndex));
+		const int32 FlagLODIndex = bIsGeneratedLOD ? 0 : LODIndex;
+
+		const FStaticMeshLODResources& LOD = LocalRenderData->LODResources[LODIndex];
+		for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
+		{
+			uint8 bSectionCastShadow = GetSectionInfoMap().Get(FlagLODIndex, SectionIndex).bCastShadow ? 1 : 0;
+			Hasher << bSectionCastShadow;
+		}
+	}
+
+	SetLightingGuid(FGuid::NewGuidFromHash(Hasher.Finalize()));
+	return true;
+}
+#endif // WITH_EDITOR
+
 void UStaticMesh::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
 
 	if (!bDuplicateForPIE)
 	{
-		SetLightingGuid();
+#if WITH_EDITOR
+		// LightingGuid is a deterministic content hash (see ComputeDeterministicLightingGuid).
+		// During cook (e.g. World Partition cell instancing) the duplicate copies a source whose guid is already
+		// a deterministic content hash of the same geometry, so inheriting it is correct and avoids recomputing
+		// before the duplicate's render data is necessarily built. Outside cook, recompute so an editor-duplicated
+		// asset picks up its own build inputs. A false return (render data not built yet) is benign here: the
+		// copied source guid IS the content hash of the identical content, and any later build recomputes.
+		if (!IsRunningCookCommandlet())
+		{
+			ComputeDeterministicLightingGuid();
+		}
+#endif // WITH_EDITOR
 	}
 }
 
@@ -5770,16 +5821,6 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 		}
 	}
 
-	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
-	{
-		// Only unbuild lighting for properties which affect static lighting
-		if (PropertyName == UStaticMesh::GetLightMapResolutionName()
-			|| PropertyName == UStaticMesh::GetLightMapCoordinateIndexName())
-		{
-			SetLightingGuid();
-		}
-	}
-
 	if (PropertyName == UStaticMesh::GetNaniteSettingsMemberName())
 	{
 		CheckForMissingShaderModels();
@@ -5796,6 +5837,11 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 	BuildParameters.bInRebuildUVChannelData = true;
 	BuildParameters.bInEnforceLightmapRestrictions = true;
 	Build(BuildParameters);
+
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		ComputeDeterministicLightingGuid();
+	}
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UStaticMesh, bHasNavigationData)
 		|| PropertyName == UStaticMesh::GetBodySetupName())
