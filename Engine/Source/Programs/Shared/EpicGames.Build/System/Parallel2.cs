@@ -31,6 +31,15 @@ namespace UnrealBuildBase
 		/// <param name="useTasks">Use tasks or threads</param>
 		public static void ForEach<TSource>(IEnumerable<TSource> source, Action<TSource> body, int helperCount = -1, bool useTasks = true)
 		{
+			// Indexable sources don't need the shared enumerator, so work can be claimed with a
+			// lock-free Interlocked increment instead of a Monitor per element.  The Monitor path
+			// convoys badly when workers outnumber cores and the lock holder gets descheduled.
+			if (source is IReadOnlyList<TSource> list)
+			{
+				For(0, list.Count, index => body(list[index]), helperCount, useTasks);
+				return;
+			}
+
 			using ManualResetEventSlim Handle = new(initialState: false, spinCount: 20);
 
 			ForEachContext<TSource> context = new() { Enumerator = source.GetEnumerator(), Handle = Handle };
@@ -41,7 +50,7 @@ namespace UnrealBuildBase
 				ExceptionDispatchInfo? exception = null;
 				while (true)
 				{
-					Monitor.Enter(context);
+					context.Lock.Enter();
 
 					if (!context.Done)
 					{
@@ -63,7 +72,7 @@ namespace UnrealBuildBase
 							context.Handle.Set();
 						}
 
-						Monitor.Exit(context);
+						context.Lock.Exit();
 						break;
 					}
 
@@ -71,7 +80,7 @@ namespace UnrealBuildBase
 
 					TSource? c = context.Enumerator.Current;
 
-					Monitor.Exit(context);
+					context.Lock.Exit();
 
 					try
 					{
@@ -204,6 +213,7 @@ namespace UnrealBuildBase
 
 		private class ForEachContext<TSource>
 		{
+			internal readonly Lock Lock = new();
 			internal required IEnumerator<TSource> Enumerator;
 			internal required ManualResetEventSlim Handle;
 			internal int Count;
