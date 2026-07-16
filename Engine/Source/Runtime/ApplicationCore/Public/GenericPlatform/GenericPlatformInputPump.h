@@ -90,12 +90,6 @@ public:
 	 * GameThreadOnly devices are polled only when this is called from the game thread;
 	 * InputThreadSafe devices are polled from any thread. No-ops if no application has been
 	 * published via SetApplication.
-	 *
-	 * When the application's IsGamepadInputAllowed() is false (-NoGamepad, VR focus loss), the
-	 * Game-channel poll (SendControllerEvents) is skipped — on every polling thread, including the
-	 * input thread, which has no other gamepad gate. Gamepad suppression must not stall the
-	 * Platform-channel poll (Tick / SendPlatformInputEvents): keyboard/mouse devices do their
-	 * raw-input upkeep there and platform input keeps flowing while gamepads are disabled.
 	 */
 	APPLICATIONCORE_API void PollAllDevices();
 
