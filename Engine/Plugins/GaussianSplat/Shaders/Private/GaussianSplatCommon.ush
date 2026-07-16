@@ -82,15 +82,6 @@ FShadedGaussianSplatData UnpackShadedGaussianSplat(FPackedShadedGaussianSplatDat
 	return Out;
 }
 
-float GetSortDepth(FShadedGaussianSplatData In)
-{
-#if GAUSSIAN_SPLAT_RECONSTRUCT_DEPTH
-	return In.Position.z * PrimaryView.ClipToView[2][2] + In.Position.w * PrimaryView.ClipToView[3][2];
-#else
-	return In.Position.w;
-#endif
-}
-
 uint2 ComputeTile2D(float2 ScreenPos, uint2 TileSize)
 {
 	return ScreenPos / TileSize;

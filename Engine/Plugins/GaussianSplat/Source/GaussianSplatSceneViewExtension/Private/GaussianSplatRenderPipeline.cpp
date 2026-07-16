@@ -760,30 +760,27 @@ void RasterizeHardware(
 	const uint32 SortElementCount = NumSplats;
 	FRDGBufferRef DrawIndirectArgs = nullptr;
 
+	if (bGpuDrivenPipeline)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
-		if (bGpuDrivenPipeline)
-		{
-			DrawIndirectArgs = GraphBuilder.CreateBuffer(
-				FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1),
-				TEXT("GaussianSplat.DrawIndirectArgs")
-			);
+		DrawIndirectArgs = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1),
+			TEXT("GaussianSplat.DrawIndirectArgs")
+		);
 
-			FGaussianSplatDrawIndirectArgsCS::FParameters* Parameters =
-				GraphBuilder.AllocParameters<FGaussianSplatDrawIndirectArgsCS::FParameters>();
-			Parameters->SplatCountBuffer = GraphBuilder.CreateSRV(SplatCountBuffer, PF_R32_UINT);
-			Parameters->RWDrawIndirectArgs = GraphBuilder.CreateUAV(DrawIndirectArgs, PF_R32_UINT);
+		FGaussianSplatDrawIndirectArgsCS::FParameters* Parameters =
+			GraphBuilder.AllocParameters<FGaussianSplatDrawIndirectArgsCS::FParameters>();
+		Parameters->SplatCountBuffer = GraphBuilder.CreateSRV(SplatCountBuffer, PF_R32_UINT);
+		Parameters->RWDrawIndirectArgs = GraphBuilder.CreateUAV(DrawIndirectArgs, PF_R32_UINT);
 
-			TShaderMapRef<FGaussianSplatDrawIndirectArgsCS> SetupCS(ShaderMap);
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("GaussianSplat.DrawIndirectArgs"),
-				SetupCS,
-				Parameters,
-				FIntVector(1, 1, 1));
-		}
-
+		TShaderMapRef<FGaussianSplatDrawIndirectArgsCS> SetupCS(ShaderMap);
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("GaussianSplat.DrawIndirectArgs"),
+			SetupCS,
+			Parameters,
+			FIntVector(1, 1, 1));
 	}
 
 	// Back-to-front sort.

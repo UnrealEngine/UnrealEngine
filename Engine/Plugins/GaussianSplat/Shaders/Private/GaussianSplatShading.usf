@@ -318,21 +318,21 @@ void MainCS(
 	if (bVisible)
 	{
 		const uint WriteIndex = Offset + SplatIndex;
-		RWShadedGaussianSplatBuffer[WriteIndex] = PackShadedGaussianSplat(ShadedSplatData);
+		const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
+		RWShadedGaussianSplatBuffer[WriteIndex] = PackedShadedSplatData;
 #if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
-		const float SortDepth = GetSortDepth(ShadedSplatData);
-		RWSortKeys[WriteIndex]   = SortKeyFrontToBack ? asuint(SortDepth) : ~asuint(SortDepth);
+		RWSortKeys[WriteIndex]   = SortKeyFrontToBack ? asuint(PackedShadedSplatData.ViewZ) : ~asuint(PackedShadedSplatData.ViewZ);
 		RWSortValues[WriteIndex] = WriteIndex;
 #endif
 	}
 #else
-	RWShadedGaussianSplatBuffer[DispatchThreadId] = PackShadedGaussianSplat(ShadedSplatData);
+	const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
+	RWShadedGaussianSplatBuffer[DispatchThreadId] = PackedShadedSplatData;
 #if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
 	// Mark culled splats with sentinel value
-	const float SortDepth = GetSortDepth(ShadedSplatData);
-	RWSortKeys[DispatchThreadId]   = (!bVisible || SortDepth <= 0.0f)
+	RWSortKeys[DispatchThreadId]   = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
 		? 0xFFFFFFFFu
-		: (SortKeyFrontToBack ? asuint(SortDepth) : ~asuint(SortDepth));
+		: (SortKeyFrontToBack ? asuint(PackedShadedSplatData.ViewZ) : ~asuint(PackedShadedSplatData.ViewZ));
 	RWSortValues[DispatchThreadId] = DispatchThreadId;
 #endif
 #endif
