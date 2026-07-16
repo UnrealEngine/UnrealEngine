@@ -175,10 +175,15 @@ void FNiagaraScriptViewModel::SetScripts(UNiagaraScriptSource* InScriptSource, T
 	Scripts.Empty();
 	for (FVersionedNiagaraScript& VersionedScript : InScripts)
 	{
-		int32 i = Scripts.Add(VersionedScript.ToWeakPtr());
-		check(VersionedScript.Script->GetSource(VersionedScript.Version) == InScriptSource);
-		Scripts[i].Script->OnVMScriptCompiled().AddSP(this, &FNiagaraScriptViewModel::OnVMScriptCompiled);
-		Scripts[i].Script->OnGPUScriptCompiled().AddSP(this, &FNiagaraScriptViewModel::OnGPUScriptCompiled);
+		FVersionedNiagaraScriptWeakPtr WeakScript = VersionedScript.ToWeakPtr();
+		UNiagaraScript* Script = WeakScript.Script.Get();
+		if (ensure(Script))
+		{
+			Scripts.Add(WeakScript);
+			check(Script->GetSource(VersionedScript.Version) == InScriptSource);
+			Script->OnVMScriptCompiled().AddSP(this, &FNiagaraScriptViewModel::OnVMScriptCompiled);
+			Script->OnGPUScriptCompiled().AddSP(this, &FNiagaraScriptViewModel::OnGPUScriptCompiled);
+		}
 	}
 	Source = InScriptSource;
 
