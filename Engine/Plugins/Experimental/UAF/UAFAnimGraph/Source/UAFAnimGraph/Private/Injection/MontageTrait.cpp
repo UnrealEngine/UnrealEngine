@@ -339,7 +339,7 @@ namespace UE::UAF
 		if (FNotifyFilterTrait::AreNotifiesEnabledInScope(Context))
 		{
 			TArray<FAnimNotifyEventReference> NotifiesForSlot;
-			if (MontageComponent->GetActiveNotifiesForSlot(CurrentSlotName, NotifiesForSlot))
+			if (MontageComponent->AppendActiveNotifiesForSlot(CurrentSlotName, NotifiesForSlot))
 			{
 				if (FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 				{

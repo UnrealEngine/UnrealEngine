@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
+#include "Containers/AdderRef.h"
 #include "MontageTrait.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNotifyQueue.h"
@@ -114,9 +115,9 @@ public:
 	// Will be cleared on the next tick of the montage tick function.
 	UE_API const TArray<FUAFMontageEvalData>& GetMontageEvalData() const;
 	
-	// Retrieves all active montage animation notifies for a specific slot name.
-	// Returns true if any notifies for the given slot name exist.
-	UE_API bool GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const;
+	// Appends this slot's active montage notifies to OutNotifies.
+	// Returns true if any were added.
+	UE_API bool AppendActiveNotifiesForSlot(FName SlotName, TAdderReserverRef<FAnimNotifyEventReference> OutNotifies) const;
 
 private:
 	virtual void OnBindToInstance() override;
