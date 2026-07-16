@@ -291,14 +291,19 @@ namespace FJsonSchemaMetadataPropertyDefaults
 		const bool bHasDefaultValue =
 			UEdGraphSchema_K2::FindFunctionParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefaultString);
 
-		// FindFunctionParameterDefaultValue keys "has a default" off a non-empty meta-data value, so a
-		// declared empty-string default (e.g. `const FString& Foo = ""`) reads as "no default" and the
-		// param is wrongly marked required. Detect it via the presence of the default-value meta-data key.
+		// String-like param whose declared default is the empty string. Two signals qualify: a
+		// default-value meta-data slot exists on the function but FindFunctionParameterDefaultValue
+		// could not extract a value from it, or FindFunctionParameterDefaultValue returned true
+		// with an empty ParameterDefaultString. Both cases need "default": "" emitted on the
+		// property so it stays out of "required[]".
 		const bool bHasEmptyStringDefault =
-			!bHasDefaultValue &&
 			(Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>()) &&
-			(PropertyOwnerFunction->HasMetaData(Property->GetFName()) ||
-				PropertyOwnerFunction->HasMetaData(*(FString(TEXT("CPP_Default_")) + Property->GetName())));
+			(
+				(!bHasDefaultValue &&
+					(PropertyOwnerFunction->HasMetaData(Property->GetFName()) ||
+						PropertyOwnerFunction->HasMetaData(*(FString(TEXT("CPP_Default_")) + Property->GetName()))))
+				|| (bHasDefaultValue && ParameterDefaultString.IsEmpty())
+			);
 
 		if (!ParameterDefaultString.IsEmpty())
 		{
