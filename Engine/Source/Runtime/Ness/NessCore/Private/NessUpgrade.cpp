@@ -2479,7 +2479,7 @@ static bool	MatchDenseStruct(const FStructDeclaration& Decl, const FStructSchema
 	if (NamedInnerSchemas > 0)
 	{
 		const FInnerId* DeclIdIt = Decl.GetInnerIds();
-		const FSchemaId* SchemaIdIt = Schema.GetInnerSchemas() + bSkipSuperSchema;
+		const FSchemaId* SchemaIdIt = Schema.GetInnerSchemas() + static_cast<int32>(bSkipSuperSchema);
 		TConstArrayView<FMemberType> RangeTypes = Schema.GetRangeTypes();
 		uint16 RangeTypeIdx = 0;
 		for (FMemberType Member : MakeArrayView(Schema.Footer + static_cast<int32>(bSkipSuperSchema), Schema.NumMembers - static_cast<uint16>(bSkipSuperSchema)))
@@ -2546,7 +2546,7 @@ static bool	MatchSparseStruct(const FStructDeclaration& Decl, const FStructSchem
 
 	// Inner-schema cursor reduced to named-only to match Decl.GetInnerIds(): skip
 	// the declared super schema and the super member's own inner id.
-	const FSchemaId* SchemaInnerIds = Schema.GetInnerSchemas() + bSkipSuperSchema + bSuperMemberOwnsInnerId;
+	const FSchemaId* SchemaInnerIds = Schema.GetInnerSchemas() + static_cast<int32>(bSkipSuperSchema) + static_cast<int32>(bSuperMemberOwnsInnerId);
 	const FInnerId* DeclInnerIds = Decl.GetInnerIds();
 
 	int32 DeclIdx = 0;
