@@ -51,6 +51,11 @@ void BuildBatchedPrimitiveDataCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
+	if (!InstanceData.ValidInstance)
+	{
+		return;
+	}
+
 	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 	const uint MeshLODIndex = Info.MeshLODIndex_Flags & 0xFu;
 
