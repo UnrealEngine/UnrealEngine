@@ -11,23 +11,20 @@
 // CharacterEditTools
 #include "Tools/LightingEnvironments/CharacterLightingEnvironmentConfig.h"
 
-#include "ICharacterLightingEnvironmentToolProvider.generated.h"
+#include "ICharacterLightingEnvironmentStorageProvider.generated.h"
 
 UINTERFACE()
-class CHARACTEREDITTOOLS_API UCharacterLightingEnvironmentToolProvider : public UInterface
+class CHARACTEREDITTOOLS_API UCharacterLightingEnvironmentStorageProvider : public UInterface
 {
 	GENERATED_BODY()
 };
 
-/** Supplies the lighting tool its scenario config plus the user-authored custom environments it stores/retrieves. */
-class CHARACTEREDITTOOLS_API ICharacterLightingEnvironmentToolProvider
+/** Stores and retrieves the user-authored custom lighting environments for the lighting tool. */
+class CHARACTEREDITTOOLS_API ICharacterLightingEnvironmentStorageProvider
 {
 	GENERATED_BODY()
 
 public:
-	/** The scenario set the tool streams (post-process base + scenarios). May be null. */
-	virtual UCharacterLightingEnvironmentConfig* GetLightingEnvironmentConfig() const = 0;
-
 	/** All stored custom lighting environments (name + level). The view must remain valid until the next call. */
 	virtual TConstArrayView<FCharacterLightingScenario> GetCustomLightingEnvironments() const = 0;
 

@@ -30,7 +30,7 @@
 #include "LightingEnvironments/CharacterLightingEnvironmentState.h"
 
 // CharacterEditTools
-#include "Tools/LightingEnvironments/ICharacterLightingEnvironmentToolProvider.h"
+#include "Tools/LightingEnvironments/ICharacterLightingEnvironmentStorageProvider.h"
 #include "Tools/CharacterEditToolBase.h"
 
 #include "CharacterLightingEnvironmentTool.generated.h"
@@ -68,8 +68,11 @@ public:
 	/** Everything the tool needs to function, supplied once via Initialize(). */
 	struct FInitParams
 	{
-		/** Provider supplying the scenario set + custom environments. */
-		TScriptInterface<ICharacterLightingEnvironmentToolProvider> Provider;
+		/** The scenario set the tool streams (post-process base + scenarios). May be null. */
+		UCharacterLightingEnvironmentConfig* Config = nullptr;
+
+		/** Storage provider supplying the user-authored custom lighting environments. */
+		TScriptInterface<ICharacterLightingEnvironmentStorageProvider> Provider;
 
 		/** Initial edit-state seeded into the tool's working copy (e.g. the value persisted on the edited asset). */
 		FCharacterLightingEnvironmentState InitialState;
@@ -271,9 +274,13 @@ private:
 	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Debug")
 	TWeakObjectPtr<UWorld> PreviewWorld;
 
-	/** The provider supplying the scenario set + custom lighting environments (set by the host; may be null). */
+	/** The scenario set streamed by the tool (post-process base + scenarios); supplied via Initialize. May be null. */
 	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Debug")
-	TScriptInterface<ICharacterLightingEnvironmentToolProvider> LightingEnvironmentProvider;
+	TObjectPtr<UCharacterLightingEnvironmentConfig> EnvironmentSet;
+
+	/** The storage provider supplying the user-authored custom lighting environments (set by the host; may be null). */
+	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Debug")
+	TScriptInterface<ICharacterLightingEnvironmentStorageProvider> LightingEnvironmentStorageProvider;
 
 	/** Environment actually streamed right now. NonTransactional so undo doesn't rewind it, letting ReconcilePreviewToState() re-stream only when the restored State differs from what's on screen. */
 	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Debug")

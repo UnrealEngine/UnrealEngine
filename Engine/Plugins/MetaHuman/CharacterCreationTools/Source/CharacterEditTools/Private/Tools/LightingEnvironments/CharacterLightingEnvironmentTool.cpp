@@ -78,8 +78,9 @@ void UCharacterLightingEnvironmentTool::Initialize(const FInitParams& InParams)
 	// Seed the working copy from the host's persisted value.
 	State = InParams.InitialState;
 
-	// Store the provider; streaming is deferred until SetPreviewWorld().
-	LightingEnvironmentProvider = InParams.Provider;
+	// Store the scenario set + storage provider; streaming is deferred until SetPreviewWorld().
+	EnvironmentSet = InParams.Config;
+	LightingEnvironmentStorageProvider = InParams.Provider;
 
 	ToolName = InParams.ToolName;
 
@@ -115,10 +116,10 @@ void UCharacterLightingEnvironmentTool::SetPreviewWorld(UWorld* InWorld)
 
 	// Attach: stream the set, show State's environment, re-apply rotation/colour. Suppress commit so restoring
 	// persisted state isn't treated as a new edit.
-	if (IsValid(InWorld) && LightingEnvironmentProvider)
+	if (IsValid(InWorld))
 	{
 		TGuardValue<bool> SuppressCommitGuard(bSuppressCommit, true);
-		LoadEnvironmentSet(LightingEnvironmentProvider->GetLightingEnvironmentConfig());
+		LoadEnvironmentSet(EnvironmentSet);
 	}
 
 	// Repaint observers for the attach/detach.
@@ -229,7 +230,7 @@ void UCharacterLightingEnvironmentTool::LoadEnvironmentSet(UCharacterLightingEnv
 
 UCharacterLightingEnvironmentConfig* UCharacterLightingEnvironmentTool::GetEnvironmentSet() const
 {
-	return LightingEnvironmentProvider ? LightingEnvironmentProvider->GetLightingEnvironmentConfig() : nullptr;
+	return EnvironmentSet;
 }
 
 bool UCharacterLightingEnvironmentTool::SetActiveScenario(FName ScenarioName)
@@ -489,9 +490,9 @@ bool UCharacterLightingEnvironmentTool::IsCustomEnvironmentPackage(FName Package
 
 TConstArrayView<FCharacterLightingScenario> UCharacterLightingEnvironmentTool::GetCustomLightingEnvironments() const
 {
-	if (LightingEnvironmentProvider)
+	if (LightingEnvironmentStorageProvider)
 	{
-		return LightingEnvironmentProvider->GetCustomLightingEnvironments();
+		return LightingEnvironmentStorageProvider->GetCustomLightingEnvironments();
 	}
 
 	return {};
@@ -520,9 +521,9 @@ FName UCharacterLightingEnvironmentTool::GetActiveCustomEnvironmentName() const
 
 void UCharacterLightingEnvironmentTool::AddCustomLightingEnvironment(const FCharacterLightingScenario& InEnvironment)
 {
-	if (LightingEnvironmentProvider)
+	if (LightingEnvironmentStorageProvider)
 	{
-		LightingEnvironmentProvider->AddCustomLightingEnvironment(InEnvironment);
+		LightingEnvironmentStorageProvider->AddCustomLightingEnvironment(InEnvironment);
 		UE_LOGF(LogCharacterEditTools, Display, "Lighting tool: added custom environment '%ls'", *InEnvironment.Name.ToString());
 		NotifyChanged();
 	}
@@ -530,7 +531,7 @@ void UCharacterLightingEnvironmentTool::AddCustomLightingEnvironment(const FChar
 
 void UCharacterLightingEnvironmentTool::RemoveCustomLightingEnvironment(FName InName)
 {
-	if (!LightingEnvironmentProvider)
+	if (!LightingEnvironmentStorageProvider)
 	{
 		return;
 	}
@@ -541,7 +542,7 @@ void UCharacterLightingEnvironmentTool::RemoveCustomLightingEnvironment(FName In
 		ClearCustomEnvironment();
 	}
 
-	LightingEnvironmentProvider->RemoveCustomLightingEnvironment(InName);
+	LightingEnvironmentStorageProvider->RemoveCustomLightingEnvironment(InName);
 	UE_LOGF(LogCharacterEditTools, Display, "Lighting tool: removed custom environment '%ls'", *InName.ToString());
 	NotifyChanged();
 }
