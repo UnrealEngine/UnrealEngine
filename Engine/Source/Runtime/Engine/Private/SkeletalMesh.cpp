@@ -6055,7 +6055,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		KeySuffix += TEXT("_MinMLOD");
 	}
 
-	GetEditorMeshBuilderProvider()->AppendToDDCKey(TargetPlatform, KeySuffix, true);
+	GetEditorMeshBuilderProvider()->AppendToDDCKey(TargetPlatform, KeySuffix, EMeshBuilderDDCKeyFlags::Skeletal);
 	const bool bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform);
 	KeySuffix += bUnlimitedBoneInfluences ? "1" : "0";
 

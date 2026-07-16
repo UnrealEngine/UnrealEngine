@@ -10,6 +10,7 @@
 
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
 
 struct FStaticMeshSection;
 class FStaticMeshSectionArray;
@@ -29,7 +30,13 @@ public:
 		return GetForPlatform(TargetPlatform);
 	}
 
-	virtual void AppendToDDCKey(FString& DDCKey, bool bSkeletal) { }
+	virtual void AppendToDDCKey(FString& DDCKey, EMeshBuilderDDCKeyFlags Flags) { }
+
+	UE_DEPRECATED(6.0, "Use the EMeshBuilderDDCKeyFlags overload of AppendToDDCKey instead.")
+	virtual void AppendToDDCKey(FString& DDCKey, bool bSkeletal) final
+	{
+		AppendToDDCKey(DDCKey, bSkeletal ? EMeshBuilderDDCKeyFlags::Skeletal : EMeshBuilderDDCKeyFlags::None);
+	}
 
 	virtual bool BuildMesh(class FStaticMeshRenderData& OutRenderData, const struct FStaticMeshBuildParameters& BuildParameters) = 0;
 

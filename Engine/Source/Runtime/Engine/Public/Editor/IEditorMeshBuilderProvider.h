@@ -5,6 +5,18 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Math/MathFwd.h"
+#include "Misc/EnumClassFlags.h"
+
+// NoOfflineRayTracingData is inverted on purpose: omitting it always appends the offline-BVH key suffix
+// (never a silent DDC-key collision), so only the caller that knows no BVH is cooked drops it. Declared
+// outside WITH_EDITORONLY_DATA so IMeshBuilderModule.h can name it.
+enum class EMeshBuilderDDCKeyFlags : uint8
+{
+	None                    = 0,
+	Skeletal                = 1 << 0,
+	NoOfflineRayTracingData = 1 << 1,
+};
+ENUM_CLASS_FLAGS(EMeshBuilderDDCKeyFlags);
 
 // WITH_EDITORONLY_DATA (not the folder-usual WITH_EDITOR): mesh building runs on the editor-only-data
 // DDC/build paths (DistanceFieldAtlas, MeshCardRepresentation) which are compiled whenever
@@ -38,8 +50,7 @@ public:
 	 */
 	virtual void LoadForPlatform(const ITargetPlatform* TargetPlatform) = 0;
 
-	/** IMeshBuilderModule::AppendToDDCKey(DDCKey, bSkeletal). */
-	virtual void AppendToDDCKey(const ITargetPlatform* TargetPlatform, FString& DDCKey, bool bSkeletal) = 0;
+	virtual void AppendToDDCKey(const ITargetPlatform* TargetPlatform, FString& DDCKey, EMeshBuilderDDCKeyFlags Flags) = 0;
 
 	/** IMeshBuilderModule::BuildMesh(OutRenderData, BuildParameters). */
 	virtual bool BuildMesh(const ITargetPlatform* TargetPlatform, FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) = 0;

@@ -121,7 +121,14 @@ void FStaticMeshStreamIn::FIntermediateRayTracingGeometry::CreateFromCPUData(FRH
 	{
 		check(!RayTracing::ShouldForceRuntimeBLAS());
 		check(Initializer.OfflineData == nullptr);
-		Initializer.OfflineData = &RayTracingGeometry.RawData;
+		if (RayTracingGeometry.HasOfflineData())
+		{
+			Initializer.OfflineData = &RayTracingGeometry.RawData;
+		}
+		else
+		{
+			UE_LOG(LogRHI, Error, TEXT("Offline ray tracing BVH for '%s' failed integrity validation (corrupt or stale streamed data); building the BLAS at runtime."), *Initializer.DebugName.ToString());
+		}
 	}
 
 	RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(Initializer);

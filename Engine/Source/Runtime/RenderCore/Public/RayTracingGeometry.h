@@ -104,6 +104,8 @@ public:
 	RENDERCORE_API bool IsValid() const;
 	RENDERCORE_API bool IsEvicted() const;
 
+	RENDERCORE_API bool HasOfflineData() const;
+
 	void SetAsStreamedIn()
 	{
 		EnumAddFlags(GeometryState, EGeometryStateFlags::StreamedIn);

@@ -2187,9 +2187,13 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 			FRayTracingGeometryInitializer IntermediateInitializer = RayTracingGeometry->GetInitializer();
 			IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 
-			if (!RayTracingGeometry->RawData.IsEmpty())
+			if (RayTracingGeometry->HasOfflineData())
 			{
 				IntermediateInitializer.OfflineData = &RayTracingGeometry->RawData;
+			}
+			else if (!RayTracingGeometry->RawData.IsEmpty())
+			{
+				UE_LOG(LogStaticMesh, Error, TEXT("Offline ray tracing BVH for '%s' failed integrity validation (corrupt or stale streamed data); building the BLAS at runtime."), *IntermediateInitializer.DebugName.ToString());
 			}
 
 			FRayTracingGeometryRHIRef IntermediateRayTracingGeometry = RHICmdList.CreateRayTracingGeometry(IntermediateInitializer);
@@ -4154,7 +4158,14 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		}
 	}
 
-	GetEditorMeshBuilderProvider()->AppendToDDCKey(TargetPlatform, KeySuffix, false);
+	// A mesh cooks offline BVH only when it has an RT representation (dedicated or bUsingRenderingLODs proxy,
+	// both imply bSupportRayTracing) and the target uses ray tracing; only then must the key keep the suffix.
+	EMeshBuilderDDCKeyFlags MeshBuilderKeyFlags = EMeshBuilderDDCKeyFlags::None;
+	if (!(Mesh->bSupportRayTracing && TargetPlatform->UsesRayTracing()))
+	{
+		MeshBuilderKeyFlags |= EMeshBuilderDDCKeyFlags::NoOfflineRayTracingData;
+	}
+	GetEditorMeshBuilderProvider()->AppendToDDCKey(TargetPlatform, KeySuffix, MeshBuilderKeyFlags);
 
 	if (TargetPlatform->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
 		&& CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0

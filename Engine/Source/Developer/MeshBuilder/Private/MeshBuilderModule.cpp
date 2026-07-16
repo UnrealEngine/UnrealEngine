@@ -22,9 +22,9 @@ public:
 		Get(TargetPlatform);
 	}
 
-	virtual void AppendToDDCKey(const ITargetPlatform* TargetPlatform, FString& DDCKey, bool bSkeletal) override
+	virtual void AppendToDDCKey(const ITargetPlatform* TargetPlatform, FString& DDCKey, EMeshBuilderDDCKeyFlags Flags) override
 	{
-		Get(TargetPlatform).AppendToDDCKey(DDCKey, bSkeletal);
+		Get(TargetPlatform).AppendToDDCKey(DDCKey, Flags);
 	}
 
 	virtual bool BuildMesh(const ITargetPlatform* TargetPlatform, FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override

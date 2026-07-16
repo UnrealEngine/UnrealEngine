@@ -144,6 +144,12 @@ void FRayTracingGeometry::Evict()
 	}
 }
 
+bool FRayTracingGeometry::HasOfflineData() const
+{
+	// Presence check only. Validating the blob content is the RHI's job - the format is platform-defined.
+	return RawDataHeader.IsValid() && RawData.Num() > 0;
+}
+
 void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdList, ERTAccelerationStructureBuildPriority InBuildPriority)
 {
 	// Release previous RHI object if any
@@ -153,7 +159,14 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 	{
 		check(!RayTracing::ShouldForceRuntimeBLAS());
 		check(Initializer.OfflineData == nullptr);
-		Initializer.OfflineData = &RawData;
+		if (HasOfflineData())
+		{
+			Initializer.OfflineData = &RawData;
+		}
+		else
+		{
+			UE_LOG(LogRHI, Error, TEXT("Offline ray tracing BVH for '%s' failed integrity validation (corrupt or stale cooked data); building the BLAS at runtime."), *Initializer.DebugName.ToString());
+		}
 	}
 
 	if (HasValidInitializer())
