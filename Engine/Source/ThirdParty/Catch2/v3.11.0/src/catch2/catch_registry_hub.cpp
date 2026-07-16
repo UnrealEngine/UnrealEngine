@@ -62,8 +62,8 @@ namespace Catch {
             void registerListener( Detail::unique_ptr<EventListenerFactory> factory ) override {
                 m_reporterRegistry.registerListener( CATCH_MOVE(factory) );
             }
-            void registerTestGroupEvent( std::string const& group, GroupLifecycleStage const& stage, IGroupLifecycleEventInvoker* invoker ) override {
-                m_testGroupEventRegistry.registerTestGroupEvent( group, stage, invoker );
+            void registerTestGroupEvent( std::string const& group, GroupLifecycleStage const& stage, Detail::unique_ptr<IGroupLifecycleEventInvoker>&& invoker ) override {
+                m_testGroupEventRegistry.registerTestGroupEvent( group, stage, CATCH_MOVE(invoker) );
             }
             void registerTest( Detail::unique_ptr<TestCaseInfo>&& testInfo, Detail::unique_ptr<ITestInvoker>&& invoker ) override {
                 m_testCaseRegistry.registerTest( CATCH_MOVE(testInfo), CATCH_MOVE(invoker) );

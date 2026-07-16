@@ -9,6 +9,7 @@
 
 #include <catch2/catch_user_config.hpp>
 #include <catch2/interfaces/catch_interfaces_config.hpp>
+#include <catch2/interfaces/catch_interfaces_registry_hub.hpp>
 #include <catch2/interfaces/catch_interfaces_generatortracker.hpp>
 #include <catch2/interfaces/catch_interfaces_reporter.hpp>
 #include <catch2/internal/catch_compiler_capabilities.hpp>
@@ -668,21 +669,13 @@ namespace Catch {
     }
 
 	void RunContext::invokeAllGroupsBeforeGlobalEvents() {
-		TestGroupHandle* groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(DefaultGroup);
-		IGroupLifecycleEventInvoker* beforeGlobalInvoker = groupHandle->getBeforeAllGlobalInvoker();
-		if (beforeGlobalInvoker && !beforeGlobalInvoker->wasInvoked())
-		{
-			beforeGlobalInvoker->invoke();
-		}
+		TestGroupHandle groupHandle = getRegistryHub().getTestGroupEventRegistry().getGroupHandle(DefaultGroup);
+		groupHandle.invokeBeforeAllGlobalEvent();
 	}
 
 	void RunContext::invokeAllGroupsAfterGlobalEvents() {
-		TestGroupHandle* groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(DefaultGroup);
-		IGroupLifecycleEventInvoker* afterGlobalInvoker = groupHandle->getAfterAllGlobalInvoker();
-		if (afterGlobalInvoker && !afterGlobalInvoker->wasInvoked())
-		{
-			afterGlobalInvoker->invoke();
-		}
+		TestGroupHandle groupHandle = getRegistryHub().getTestGroupEventRegistry().getGroupHandle(DefaultGroup);
+		groupHandle.invokeAfterAllGlobalEvent();
 	}
 
 	void RunContext::invokeGroupLevelEvents() {
@@ -691,30 +684,21 @@ namespace Catch {
             // Group changed - either a new group begins or the previous finished
             if ( !m_previousTestCase || ( m_activeTestCase && m_previousTestCase->getTestCaseInfo().group != activeGroup ) ) {
                 if ( m_previousTestCase ) {
-                    TestGroupHandle* finishedGroupHandle = TestGroupHandleFactory::getMutable()
+                    TestGroupHandle finishedGroupHandle = getRegistryHub().getTestGroupEventRegistry()
 						.getGroupHandle( m_previousTestCase->getTestCaseInfo().group.data() );
 
-                    IGroupLifecycleEventInvoker* afterAllInvoker = finishedGroupHandle->getAfterAllTestsInvoker();
-                    if ( afterAllInvoker && !afterAllInvoker->wasInvoked() ) {
-                        afterAllInvoker->invoke();
-                    }
+                    finishedGroupHandle.invokeAfterAllTestsEvent();
                 }
 
-                TestGroupHandle* nextGroupHandle = TestGroupHandleFactory::getMutable()
+                TestGroupHandle nextGroupHandle = getRegistryHub().getTestGroupEventRegistry()
 					.getGroupHandle( activeGroup.data() );
-                IGroupLifecycleEventInvoker* beforeAllInvoker = nextGroupHandle->getBeforeAllTestsInvoker();
-                if ( beforeAllInvoker && !beforeAllInvoker->wasInvoked() ) {
-                    beforeAllInvoker->invoke();
-                } 
+                nextGroupHandle.invokeBeforeAllTestsEvent();
             }
         } else if ( m_previousTestCase ) {
-            TestGroupHandle* finishedGroupHandle = TestGroupHandleFactory::getMutable()
+            TestGroupHandle finishedGroupHandle = getRegistryHub().getTestGroupEventRegistry()
 				.getGroupHandle( m_previousTestCase->getTestCaseInfo().group.data() );
 
-            IGroupLifecycleEventInvoker* afterAllInvoker = finishedGroupHandle->getAfterAllTestsInvoker();
-            if ( afterAllInvoker && !afterAllInvoker->wasInvoked() ) {
-                afterAllInvoker->invoke();
-            }
+            finishedGroupHandle.invokeAfterAllTestsEvent();
         }
 	}
 
@@ -728,22 +712,17 @@ namespace Catch {
         // destructor. This is annoying and ugly, but it makes them stfu.
         (void)_;
 
-		IGroupLifecycleEventInvoker* beforeEachInvoker =
-            TestGroupHandleFactory::getMutable()
-			.getGroupHandle( m_activeTestCase->getTestCaseInfo().group.data() )->getBeforeEachTestInvoker();
-        if ( beforeEachInvoker ) {
-            beforeEachInvoker->invoke();
-        }
+        getRegistryHub()
+			.getTestGroupEventRegistry()
+			.getGroupHandle( m_activeTestCase->getTestCaseInfo().group.data() )
+			.invokeBeforeEachTestEvent();
 
         m_activeTestCase->invoke();
 
-		IGroupLifecycleEventInvoker* afterEachInvoker =
-			TestGroupHandleFactory::getMutable()
-			.getGroupHandle( m_activeTestCase->getTestCaseInfo().group.data() )->getAfterEachTestInvoker();
-
-		if ( afterEachInvoker ) {
-            afterEachInvoker->invoke();
-		}
+		getRegistryHub()
+			.getTestGroupEventRegistry()
+			.getGroupHandle( m_activeTestCase->getTestCaseInfo().group.data() )
+			.invokeAfterEachTestEvent();
     }
 
     void RunContext::handleUnfinishedSections() {

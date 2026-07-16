@@ -8,7 +8,11 @@
 #ifndef CATCH_INTERFACES_GROUP_HPP_INCLUDED
 #define CATCH_INTERFACES_GROUP_HPP_INCLUDED
 
+#include <string>
+
 namespace Catch {
+
+    class TestGroupHandle;
 
     enum GroupLifecycleStage {
         BeforeAllTests, AfterAllTests, BeforeEachTest, AfterEachTest, BeforeGlobal, AfterGlobal
@@ -25,6 +29,7 @@ namespace Catch {
     class ITestGroupEventRegistry {
     public:
         virtual ~ITestGroupEventRegistry(); // = default
+        virtual const TestGroupHandle& getGroupHandle( std::string const& group ) const = 0;
     };
 }
 

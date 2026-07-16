@@ -10,7 +10,7 @@
 
 namespace Catch {
 
-    void TestGroupHandle::setBeforeAllTestsInvoker(IGroupLifecycleEventInvoker* beforeAllTestsInvoker) {
+    void TestGroupHandle::setBeforeAllTestsInvoker(IGroupLifecycleEventInvoker* beforeAllTestsInvoker) const {
         if (!m_beforeAllTestsInvoker)
         {
             m_beforeAllTestsInvoker = beforeAllTestsInvoker;
@@ -21,7 +21,7 @@ namespace Catch {
         }
     }
 
-    void TestGroupHandle::setAfterAllTestsInvoker(IGroupLifecycleEventInvoker* afterAllTestsInvoker) {
+    void TestGroupHandle::setAfterAllTestsInvoker(IGroupLifecycleEventInvoker* afterAllTestsInvoker) const {
         if (!m_afterAllTestsInvoker)
         {
             m_afterAllTestsInvoker = afterAllTestsInvoker;
@@ -32,7 +32,7 @@ namespace Catch {
         }
     }
 
-    void TestGroupHandle::setBeforeEachTestInvoker(IGroupLifecycleEventInvoker* beforeEachTestInvoker) {
+    void TestGroupHandle::setBeforeEachTestInvoker(IGroupLifecycleEventInvoker* beforeEachTestInvoker) const {
         if (!m_beforeEachTestInvoker)
         {
             m_beforeEachTestInvoker = beforeEachTestInvoker;
@@ -43,7 +43,7 @@ namespace Catch {
         }
     }
 
-    void TestGroupHandle::setAfterEachTestInvoker(IGroupLifecycleEventInvoker* afterEachTestInvoker) {
+    void TestGroupHandle::setAfterEachTestInvoker(IGroupLifecycleEventInvoker* afterEachTestInvoker) const {
         if (!m_afterEachTestInvoker)
         {
             m_afterEachTestInvoker = afterEachTestInvoker;
@@ -54,7 +54,7 @@ namespace Catch {
         }
     }
 
-	  void TestGroupHandle::setBeforeAllGlobalInvoker(IGroupLifecycleEventInvoker* beforeAllGlobalInvoker) {
+	void TestGroupHandle::setBeforeAllGlobalInvoker(IGroupLifecycleEventInvoker* beforeAllGlobalInvoker) const {
         if (!m_beforeAllGlobalInvoker)
         {
             m_beforeAllGlobalInvoker = beforeAllGlobalInvoker;
@@ -65,7 +65,7 @@ namespace Catch {
         }
     }
 
-    void TestGroupHandle::setAfterAllGlobalInvoker(IGroupLifecycleEventInvoker* afterAllGlobalInvoker) {
+    void TestGroupHandle::setAfterAllGlobalInvoker(IGroupLifecycleEventInvoker* afterAllGlobalInvoker) const {
         if (!m_afterAllGlobalInvoker)
         {
             m_afterAllGlobalInvoker = afterAllGlobalInvoker;
@@ -76,28 +76,46 @@ namespace Catch {
         }
     }
 
-    IGroupLifecycleEventInvoker* TestGroupHandle::getBeforeAllTestsInvoker() const {
-        return m_beforeAllTestsInvoker;
+    void TestGroupHandle::invokeBeforeAllTestsEvent() const {
+		if (m_beforeAllTestsInvoker && !m_beforeAllTestsInvoker->wasInvoked())
+		{
+			m_beforeAllTestsInvoker->invoke();
+		}
     };
 
-    IGroupLifecycleEventInvoker* TestGroupHandle::getAfterAllTestsInvoker() const {
-		return m_afterAllTestsInvoker;
+    void TestGroupHandle::invokeAfterAllTestsEvent() const {
+		if (m_afterAllTestsInvoker && !m_afterAllTestsInvoker->wasInvoked())
+		{
+			m_afterAllTestsInvoker->invoke();
+		}
     };
 
-    IGroupLifecycleEventInvoker* TestGroupHandle::getBeforeEachTestInvoker() const {
-        return m_beforeEachTestInvoker;
+    void TestGroupHandle::invokeBeforeEachTestEvent() const {
+		if (m_beforeEachTestInvoker)
+		{
+			m_beforeEachTestInvoker->invoke();
+		}
     };
 
-    IGroupLifecycleEventInvoker* TestGroupHandle::getAfterEachTestInvoker() const {
-        return m_afterEachTestInvoker;
+    void TestGroupHandle::invokeAfterEachTestEvent() const {
+		if (m_afterEachTestInvoker)
+		{
+			m_afterEachTestInvoker->invoke();
+		}
     };
 
-	IGroupLifecycleEventInvoker* TestGroupHandle::getBeforeAllGlobalInvoker() const {
-        return m_beforeAllGlobalInvoker;
+	void TestGroupHandle::invokeBeforeAllGlobalEvent() const {
+		if (m_beforeAllGlobalInvoker && !m_beforeAllGlobalInvoker->wasInvoked())
+		{
+			m_beforeAllGlobalInvoker->invoke();
+		}
     };
 
-    IGroupLifecycleEventInvoker* TestGroupHandle::getAfterAllGlobalInvoker() const {
-		return m_afterAllGlobalInvoker;
+    void TestGroupHandle::invokeAfterAllGlobalEvent() const {
+		if (m_afterAllGlobalInvoker && !m_afterAllGlobalInvoker->wasInvoked())
+		{
+			m_afterAllGlobalInvoker->invoke();
+		}
     };
 
     std::string const& TestGroupHandle::getGroupName() const {

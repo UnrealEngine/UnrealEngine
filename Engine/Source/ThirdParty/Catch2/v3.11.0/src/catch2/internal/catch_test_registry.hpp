@@ -43,7 +43,7 @@ public:
     }
 };
 
-IGroupLifecycleEventInvoker* makeGroupEventInvoker( void(*groupEventAsFunction)(), GroupLifecycleStage stage );
+Detail::unique_ptr<IGroupLifecycleEventInvoker> makeGroupEventInvoker( void(*groupEventAsFunction)(), GroupLifecycleStage stage );
 
 Detail::unique_ptr<ITestInvoker> makeTestInvoker( void(*testAsFunction)() );
 
@@ -91,7 +91,7 @@ struct NameAndTags {
 struct AutoReg : Detail::NonCopyable {
     AutoReg( Detail::unique_ptr<ITestInvoker> invoker, SourceLineInfo const& lineInfo, StringRef classOrMethod, NameAndTags const& nameAndTags ) noexcept;
     AutoReg( Detail::unique_ptr<ITestInvoker> invoker, SourceLineInfo const& lineInfo, StringRef group, StringRef classOrMethod, NameAndTags const& nameAndTags ) noexcept;
-    AutoReg( std::string group, GroupLifecycleStage stage, IGroupLifecycleEventInvoker* invoker) noexcept;
+    AutoReg( std::string group, GroupLifecycleStage stage, Detail::unique_ptr<IGroupLifecycleEventInvoker> invoker) noexcept;
 };
 
 } // end namespace Catch

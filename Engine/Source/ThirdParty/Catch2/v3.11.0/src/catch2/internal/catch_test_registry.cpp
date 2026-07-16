@@ -67,8 +67,8 @@ namespace Catch {
 
     } // namespace
 
-    IGroupLifecycleEventInvoker* makeGroupEventInvoker( void(*groupEventAsFunction)(), GroupLifecycleStage stage ) {
-        return new GroupLifecycleEventInvokerAsFunction( groupEventAsFunction, stage );
+	Detail::unique_ptr<IGroupLifecycleEventInvoker> makeGroupEventInvoker( void(*groupEventAsFunction)(), GroupLifecycleStage stage ) {
+        return Detail::make_unique<GroupLifecycleEventInvokerAsFunction>( groupEventAsFunction, stage );
     }
     Detail::unique_ptr<ITestInvoker> makeTestInvoker( void(*testAsFunction)() ) {
         return Detail::make_unique<TestInvokerAsFunction>( testAsFunction );
@@ -109,13 +109,13 @@ namespace Catch {
         }
     }
 
-    AutoReg::AutoReg( std::string group, GroupLifecycleStage stage, IGroupLifecycleEventInvoker* invoker) noexcept {
+    AutoReg::AutoReg( std::string group, GroupLifecycleStage stage, Detail::unique_ptr<IGroupLifecycleEventInvoker> invoker) noexcept {
         CATCH_TRY {
             getMutableRegistryHub()
                     .registerTestGroupEvent(
                         group,
                         stage,
-                        invoker
+                        CATCH_MOVE(invoker)
                     );
         } CATCH_CATCH_ALL {
             // Do not throw when constructing global objects, instead register the exception to be processed later

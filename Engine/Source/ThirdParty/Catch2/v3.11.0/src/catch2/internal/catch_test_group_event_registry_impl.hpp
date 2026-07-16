@@ -19,9 +19,17 @@ namespace Catch {
 
     class TestGroupEventRegistry : public ITestGroupEventRegistry {
     public:
-        ~TestGroupEventRegistry() override = default;
+        ~TestGroupEventRegistry() override;
 
-        void registerTestGroupEvent( std::string const& group, GroupLifecycleStage const& stage, IGroupLifecycleEventInvoker* invoker );
+        void registerTestGroupEvent( std::string const& group, GroupLifecycleStage const& stage, Detail::unique_ptr<IGroupLifecycleEventInvoker> invoker );
+
+        const TestGroupHandle& getGroupHandle( std::string const& group ) const override;
+
+    private:
+        // Storage for the invoker unique_ptrs to keep them alive
+        std::vector<Detail::unique_ptr<IGroupLifecycleEventInvoker>> m_invokers;
+        // Map for quick lookup by group name
+        mutable std::map<std::string, TestGroupHandle> m_groupHandles;
     };
 
     ///////////////////////////////////////////////////////////////////////////
