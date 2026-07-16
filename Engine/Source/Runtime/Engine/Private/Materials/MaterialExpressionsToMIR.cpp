@@ -7549,7 +7549,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef AnisotropyArg = CompileWithDefaultFloat1(Em, Anisotropy, 0.0f, EditorOnlyData ? &EditorOnlyData->Anisotropy : nullptr);
 	// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
 	// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0) instead of the usual default (1,1,1).
-	const bool bIsTwoSidedFoliage = Material && Material->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage);
+	const bool bIsTwoSidedFoliage = Em.GetMaterialInterface() && Em.GetMaterialInterface()->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage);
 	FValueRef SubSurfaceColorArg = bIsTwoSidedFoliage
 		? CompileWithDefaultFloat3(Em, SubSurfaceColor, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr)
 		: CompileWithDefaultFloat3(Em, SubSurfaceColor, 1.0f, 1.0f, 1.0f, EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr);
@@ -7601,21 +7601,21 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	}
 
 	FValueRef ShadingModelArg = ShadingModel.IsConnected() ? CompileWithDefaultFloat1(Em, ShadingModel, float(MSM_DefaultLit)) : Em.ConstantFloat(float(ShadingModelOverride));
-	int32 ShadingModelCount = Material ? Material->GetShadingModels().CountShadingModels() : 1;
+
+	UMaterialInterface const* MaterialInterface = Em.GetMaterialInterface();
+	UMaterial const* BaseMaterial = Em.GetBaseMaterial();
+	const FMaterialShadingModelField MaterialShadingModels = MaterialInterface ? MaterialInterface->GetShadingModels() : FMaterialShadingModelField(MSM_DefaultLit);
+
+	const int32 ShadingModelCount = MaterialShadingModels.CountShadingModels();
 	bool bHasDynamicShadingModels = ShadingModelCount > 1;
 
-	check(Material);
-	UMaterial* BaseMaterial = Material->GetBaseMaterial();
-	// Material is probably an instanced material, so we check that this is the case before potentially overriding the ShadingModel from the material instance.
-	UMaterialInterface* BaseMaterialInterface = static_cast<UMaterialInterface*>(BaseMaterial);
-	UMaterialInterface* MaterialInterface = Material;
-	if (BaseMaterial && (BaseMaterialInterface != MaterialInterface))
+	// The material is probably an instance, so we check that this is the case before potentially overriding the ShadingModel from the material instance.
+	if (BaseMaterial && (BaseMaterial != MaterialInterface))
 	{
-		FMaterialShadingModelField BaseMaterialShadingModels = BaseMaterial->GetShadingModels();
-		FMaterialShadingModelField MaterialShadingModels = Material->GetShadingModels();
+		const FMaterialShadingModelField BaseMaterialShadingModels = BaseMaterial->GetShadingModels();
 
 		// If the potentially instanced material does not have the same shading model as the instance material, this means it would have overridden the shading model.
-		// From the UI, only a single shading model is selectable, so we simply apply the one coming form the material instance.
+		// From the UI, only a single shading model is selectable, so we simply apply the one coming from the material instance.
 		if (MaterialShadingModels.IsValid() && MaterialShadingModels.CountShadingModels() == 1 && MaterialShadingModels != BaseMaterialShadingModels)
 		{
 			bHasDynamicShadingModels = false;	// No need to go dynamic when there is only a single shading model selected.
@@ -7744,11 +7744,29 @@ MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommo
 
 	// Shading model: use the override constant unless the material has dynamic shading models
 	// or the override requests per-pixel selection from the expression.
-	const int32 ShadingModelCount = Material ? Material->GetShadingModels().CountShadingModels() : 1;
-	const bool bHasDynamicShadingModels = ShadingModelCount > 1;
+	UMaterialInterface const* MaterialInterface = Em.GetMaterialInterface();
+	UMaterial const* BaseMaterial = Em.GetBaseMaterial();
+	const FMaterialShadingModelField MaterialShadingModels = MaterialInterface ? MaterialInterface->GetShadingModels() : FMaterialShadingModelField(MSM_DefaultLit);
+
+	// The instance override mirrors legacy FHLSLMaterialTranslator::SubstrateConversionFromLegacy.
+	bool bHasDynamicShadingModels = MaterialShadingModels.CountShadingModels() > 1;
 	FValueRef ShadingModelArg = (bHasDynamicShadingModels || ShadingModelOverride == MSM_FromMaterialExpression)
 		? GetAttr(MP_ShadingModel)
 		: Em.ConstantFloat(float(ShadingModelOverride));
+
+	// The material is probably an instance, so we check that this is the case before potentially overriding the ShadingModel from the material instance.
+	if (BaseMaterial && (BaseMaterial != MaterialInterface))
+	{
+		const FMaterialShadingModelField BaseMaterialShadingModels = BaseMaterial->GetShadingModels();
+
+		// If the potentially instanced material does not have the same shading model as the instance material, this means it would have overridden the shading model.
+		// From the UI, only a single shading model is selectable, so we simply apply the one coming from the material instance.
+		if (MaterialShadingModels.IsValid() && MaterialShadingModels.CountShadingModels() == 1 && MaterialShadingModels != BaseMaterialShadingModels)
+		{
+			bHasDynamicShadingModels = false; // No need to go dynamic when there is only a single shading model selected.
+			ShadingModelArg = Em.ConstantFloat(float(MaterialShadingModels.GetFirstShadingModel()));
+		}
+	}
 
 	// Water parameters from the node's own expression inputs
 	FValueRef WaterScatteringCoefficientsArg = CompileWithDefaultFloat3(Em, WaterScatteringCoefficients, 0.0f, 0.0f, 0.0f);
@@ -7955,17 +7973,17 @@ void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::Build(MIR::FEmitter& Em
 	FValueRef AmbientOcclusionArg	= CompileWithDefaultFloat1(Em, AmbientOcclusion,	1.0f);
 
 	bool bActualEmissiveOnly = bEmissiveOnly;
-	UMaterial* BaseMaterial = Material->GetBaseMaterial();
-	// Material is probably an instanced material, so we check that this is the case before potentially overriding the ShadingModel from the material instance.
-	UMaterialInterface* BaseMaterialInterface = static_cast<UMaterialInterface*>(BaseMaterial);
-	UMaterialInterface* MaterialInterface = Material;
-	if (BaseMaterial && (BaseMaterialInterface != MaterialInterface))
+
+	UMaterialInterface const* MaterialInterface = Em.GetMaterialInterface();
+	UMaterial const* BaseMaterial = Em.GetBaseMaterial();
+	// The material is probably an instance, so we check that this is the case before potentially overriding the ShadingModel from the material instance.
+	if (BaseMaterial && (BaseMaterial != MaterialInterface))
 	{
-		FMaterialShadingModelField BaseMaterialShadingModels = BaseMaterial->GetShadingModels();
-		FMaterialShadingModelField MaterialShadingModels = Material->GetShadingModels();
+		const FMaterialShadingModelField BaseMaterialShadingModels = BaseMaterial->GetShadingModels();
+		const FMaterialShadingModelField MaterialShadingModels = MaterialInterface ? MaterialInterface->GetShadingModels() : FMaterialShadingModelField(MSM_DefaultLit);
 
 		// If the potentially instanced material does not have the same shading model as the instance material, this means it would have overridden the shading model.
-		// From the UI, only a single shading model is selectable, so we simply apply the one coming form the material instance.
+		// From the UI, only a single shading model is selectable, so we simply apply the one coming from the material instance.
 		if (MaterialShadingModels.IsValid() && MaterialShadingModels.CountShadingModels() == 1 && MaterialShadingModels != BaseMaterialShadingModels)
 		{
 			// Use the mode required by the overriden shading model.
