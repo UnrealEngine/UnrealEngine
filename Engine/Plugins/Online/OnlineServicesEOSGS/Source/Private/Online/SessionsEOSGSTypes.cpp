@@ -68,7 +68,7 @@ EOS_EOnlineComparisonOp ToServiceType(const ESchemaAttributeComparisonOp& Value)
 	case ESchemaAttributeComparisonOp::LessThan:			return EOS_EComparisonOp::EOS_CO_LESSTHAN;
 	case ESchemaAttributeComparisonOp::LessThanEquals:	return EOS_EComparisonOp::EOS_CO_LESSTHANOREQUAL;
 	case ESchemaAttributeComparisonOp::Near:				return EOS_EComparisonOp::EOS_CO_DISTANCE;
-	case ESchemaAttributeComparisonOp::In:				return EOS_EComparisonOp::EOS_CO_ONEOF;
+	case ESchemaAttributeComparisonOp::In:				return EOS_EComparisonOp::EOS_CO_ANYOF;
 	case ESchemaAttributeComparisonOp::NotIn:				return EOS_EComparisonOp::EOS_CO_NOTANYOF;
 	}
 
