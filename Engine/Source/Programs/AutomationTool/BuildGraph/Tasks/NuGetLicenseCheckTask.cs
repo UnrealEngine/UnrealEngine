@@ -14,6 +14,7 @@ using System.Xml;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using AutomationUtils;
 
 namespace AutomationTool.Tasks
 {
@@ -298,24 +299,21 @@ namespace AutomationTool.Tasks
 
 							if (!licenseUrlToInfo.TryGetValue(licenseUrl, out info._license))
 							{
-								using (HttpClient client = new HttpClient())
+								using HttpResponseMessage response = await HttpClientSingleton<NuGetLicenseCheckTask>.Client.GetAsync(licenseUrl);
+								if (!response.IsSuccessStatusCode)
 								{
-									using HttpResponseMessage response = await client.GetAsync(licenseUrl);
-									if (!response.IsSuccessStatusCode)
+									Logger.LogError("Unable to fetch license from {LicenseUrl}", licenseUrl);
+								}
+								else
+								{
+									string text = await response.Content.ReadAsStringAsync();
+									string type = (response.Content.Headers.ContentType?.MediaType == "text/html") ? ".html" : ".txt";
+									info._license = FindOrAddLicense(licenses, text, type);
+									if (!info._license._approved)
 									{
-										Logger.LogError("Unable to fetch license from {LicenseUrl}", licenseUrl);
+										info._license._approved = licenseUrls.Contains(licenseUrl);
 									}
-									else
-									{
-										string text = await response.Content.ReadAsStringAsync();
-										string type = (response.Content.Headers.ContentType?.MediaType == "text/html") ? ".html" : ".txt";
-										info._license = FindOrAddLicense(licenses, text, type);
-										if (!info._license._approved)
-										{
-											info._license._approved = licenseUrls.Contains(licenseUrl);
-										}
-										licenseUrlToInfo.Add(licenseUrl, info._license);
-									}
+									licenseUrlToInfo.Add(licenseUrl, info._license);
 								}
 							}
 						}
