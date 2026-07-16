@@ -1496,7 +1496,7 @@ UObject* StaticLoadObject(UClass* ObjectClass, UObject* InOuter, FStringView InN
 	{
 		TStringBuilder<512> ObjectName;
 		ObjectName = InName;
-		ResolveName2(InOuter, ObjectName, true, true, LoadFlags & LOAD_EditorOnly, InstancingContext);
+		ResolveName2(InOuter, ObjectName, true, true, LoadFlags & (LOAD_EditorOnly | LOAD_NoWarn | LOAD_Quiet), InstancingContext);
 
 		bool bWarnIfMissing = (LoadFlags & (LOAD_NoWarn | LOAD_Quiet)) == 0;
 		auto IsKnownMissing = [](UObject* Obj) { return Obj && FLinkerLoad::IsKnownMissingPackage(FName(*Obj->GetPathName())); };
