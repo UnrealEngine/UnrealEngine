@@ -12,6 +12,8 @@ DEFINE_LOG_CATEGORY(LogFirebase);
 void IFirebaseModuleInterface::StartupModule()
 {
 #if PLATFORM_IOS && WITH_IOS_FIREBASE_INTEGRATION
+	FModuleManager::Get().LoadModule(TEXT("SQLiteCore"));
+
 	ApplicationRegisteredForRemoteNotificationsHandle = FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.AddLambda([](TArray<uint8> Token){
 		FFirebaseIOSNotifications::OnAPNSTokenReceived(Token);
 	});
