@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
                     "Core",
                     "CoreUObject",
 					"DetailCustomizations",
+					"Documentation",
 					"Slate",
                     "SlateCore",
                     "InputCore",

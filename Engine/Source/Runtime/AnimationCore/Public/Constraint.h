@@ -411,7 +411,9 @@ enum class ETransformConstraintType : uint8
 	Rotation,
 	Scale, 
 	Parent,
-	LookAt
+	LookAt,
+	
+	Count UMETA(Hidden)
 };
 
 /** A description of how to apply a simple transform constraint */
