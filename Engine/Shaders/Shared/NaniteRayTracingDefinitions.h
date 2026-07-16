@@ -155,6 +155,7 @@ struct FStreamingTraversalRequest
 {
 	UINT32_TYPE HierarchyOffset;
 	UINT32_TYPE RuntimeResourceID;
+	UINT32_TYPE AssemblyTransformOffset;
 };
 
 struct FNaniteRayTracingASCacheRequest

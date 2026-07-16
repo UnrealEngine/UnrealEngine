@@ -1169,6 +1169,7 @@ namespace Nanite
 
 			Data->RuntimeResourceID = PrimitiveInfo.ResourceID;
 			Data->HierarchyOffset = PrimitiveInfo.HierarchyOffset;
+			Data->AssemblyTransformOffset = PrimitiveInfo.AssemblyTransformOffset;
 			Data->NumClusters = MeshInfo.NumClusters;
 			Data->NumNodes = MeshInfo.NumNodes;
 			Data->NumVertices = MeshInfo.NumVertices;
@@ -1348,7 +1349,7 @@ namespace Nanite
 		// Allocate buffer for nodes
 		FRDGBufferRef NodesBuffer = nullptr;
 		{
-			const uint32 CandidateNodeSizeInUints = bStreamingRequestsOnly ? 2 : 3;
+			const uint32 CandidateNodeSizeInUints = 3;
 			FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxNodes * CandidateNodeSizeInUints);
 			Desc.Usage = EBufferUsageFlags(Desc.Usage | BUF_ByteAddressBuffer);
 			NodesBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteRayTracing.NodesBuffer"));
@@ -1563,6 +1564,7 @@ namespace Nanite
 					FStreamingTraversalRequest& Request = UploadData[NumRequests];
 					Request.HierarchyOffset = Data->HierarchyOffset;
 					Request.RuntimeResourceID = Data->RuntimeResourceID;
+					Request.AssemblyTransformOffset = Data->AssemblyTransformOffset;
 
 					++NumRequests;
 				}

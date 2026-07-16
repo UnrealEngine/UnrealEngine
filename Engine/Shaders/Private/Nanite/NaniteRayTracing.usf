@@ -10,7 +10,7 @@
 #if NANITE_HIERARCHY_TRAVERSAL
 
 #	define NANITE_HIERARCHY_TRAVERSAL_TYPE (CULLING_TYPE)
-#	define GROUP_NODE_SIZE 2
+#	define GROUP_NODE_SIZE 3
 
 #	include "NaniteHierarchyTraversal.ush"
 
@@ -50,6 +50,7 @@ struct FCandidateNodeRT
 #else
 	uint InstanceId;
 #endif
+	uint HierarchyAssemblyTransformIndex;
 };
 
 uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
@@ -62,10 +63,10 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 #else
 	RawData.y = Node.InstanceId;
 #endif
-	RawData.z = 0;
+	RawData.z = Node.HierarchyAssemblyTransformIndex;
 	RawData.w = 0;
 
-	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu);
+	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu);
 
 	return RawData;
 }
@@ -79,21 +80,22 @@ FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 #else
 	Node.InstanceId = RawData.y;
 #endif
+	Node.HierarchyAssemblyTransformIndex = RawData.z;
 	return Node;
 }
 
-uint GetCandidateNodeSizeRT() { return 8u; }
+uint GetCandidateNodeSizeRT() { return 12u; }
 
 uint4 LoadCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	return uint4(InNodes.Load2(NodeIndex * GetCandidateNodeSizeRT()), 0, 0);
+	return uint4(InNodes.Load3(NodeIndex * GetCandidateNodeSizeRT()), 0);
 }
 
 void StoreCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex, uint4 RawData)
 {
 	checkSlow(NodeIndex < MaxNodes);
-	InNodes.Store2(NodeIndex * GetCandidateNodeSizeRT(), RawData.xy);
+	InNodes.Store3(NodeIndex * GetCandidateNodeSizeRT(), RawData.xyz);
 }
 
 void StoreCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex, FCandidateNodeRT Node)
@@ -169,6 +171,8 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	uint StreamingPriorityCategory;
 	float StreamingPriority;
 
+	uint HierarchyAssemblyTransformIndex;
+
 	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
 	{
 		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
@@ -183,6 +187,8 @@ struct FNaniteTraversalRayTracingStreamingCallback
 #else
 		InstanceData = GetInstanceSceneDataUnchecked(CandidateNode.InstanceId);
 #endif
+
+		HierarchyAssemblyTransformIndex = CandidateNode.HierarchyAssemblyTransformIndex;
 	}
 
 	uint GetHierarchyNodeOffset()
@@ -204,14 +210,40 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		BRANCH
 		if (bVisible)
 		{
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyNodeSlice.AssemblyTransformIndex))
+			{
+				// TODO: Support Nanite Skinning
+				// TODO: Combine the matrices for recursive assemblies
+
+				HierarchyAssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
+			}
+
 #if USE_REFERENCE_INSTANCES
+			float ErrorScale = 1.0f;
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+			{
+				// MaxParentLODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space StreamOutCutError.
+				ErrorScale = GetAssemblyLODErrorScale(RequestData.AssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+			}
+
 			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK]);
-			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError;
+			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 			StreamingPriorityCategory = 2; // TODO
 #else
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 			FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 			FNodeCullingBounds NodeBounds = InitNodeCullingBounds(HierarchyNodeSlice);
+
+			float ErrorScale = 1.0f;
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+			{
+				const float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(PrimitiveData.NaniteAssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+				NodeBounds = TransformNodeCullingBounds(NodeBounds, AssemblyTransform, AssemblyTransform);
+				ErrorScale = GetAssemblyLODErrorScale(PrimitiveData.NaniteAssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+			}
 
 			FBoxCull Cull;
 			Cull.Init(NaniteView, NodeBounds.BoxCenter, NodeBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld);
@@ -219,7 +251,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 
 			if (Cull.bIsVisible)
 			{
-				bVisible = MinCutError < HierarchyNodeSlice.MaxParentLODError;
+				bVisible = MinCutError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 
 				if (bVisible)
 				{
@@ -229,7 +261,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 			}
 			else
 			{
-				bVisible = OffscreenMinCutError < HierarchyNodeSlice.MaxParentLODError;
+				bVisible = OffscreenMinCutError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 
 				if (bVisible)
 				{
@@ -269,6 +301,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 #else
 		Node.InstanceId = CandidateNode.InstanceId;
 #endif
+		Node.HierarchyAssemblyTransformIndex = HierarchyAssemblyTransformIndex;
 
 		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
@@ -369,6 +402,7 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		FCandidateNodeRT Node;
 		Node.NodeIndex = 0;
 		Node.RequestIndex = Index;
+		Node.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 	}
 #else
@@ -391,6 +425,7 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		FCandidateNodeRT Node;
 		Node.NodeIndex = 0;
 		Node.InstanceId = InstanceId;
+		Node.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 	}
 #endif
