@@ -2011,6 +2011,11 @@ namespace UE::Audio::Insights
 
 			FilteredEntries.Reset();
 			FilteredGraphNodes.Reset();
+
+			ActiveOwnerObjects.Reset();
+			ActiveSources.Reset();
+			ActiveBuses.Reset();
+			ActiveSubmixes.Reset();
 			return;
 		}
 
