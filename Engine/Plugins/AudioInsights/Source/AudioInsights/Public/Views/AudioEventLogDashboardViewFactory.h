@@ -135,7 +135,7 @@ namespace UE::Audio::Insights
 
 		void BindCommands();
 		void ClearInspectState();
-		void ResetInspectTimestamp();
+		void ResetInspectTimestamp(const bool bResumeTimeMarker);
 
 		void ClearActiveAudioDeviceEntries();
 

@@ -287,7 +287,7 @@ namespace UE::Audio::Insights
 
 		const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
 
-		CommandList->MapAction(Commands.GetResetInspectTimestampCommand(), FExecuteAction::CreateLambda([this]() { ResetInspectTimestamp(); }));
+		CommandList->MapAction(Commands.GetResetInspectTimestampCommand(), FExecuteAction::CreateLambda([this]() { ResetInspectTimestamp(true /*bResumeTimeMarker*/); }));
 
 #if WITH_EDITOR
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
@@ -307,12 +307,15 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioEventLogDashboardViewFactory::ResetInspectTimestamp()
+	void FAudioEventLogDashboardViewFactory::ResetInspectTimestamp(const bool bResumeTimeMarker)
 	{
 		ClearInspectState();
 
-		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().ResumeTimeMarker();
+		if (bResumeTimeMarker)
+		{
+			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+			AudioInsightsModule.GetTimingViewExtender().ResumeTimeMarker();
+		}
 	}
 
 	FName FAudioEventLogDashboardViewFactory::GetName() const
@@ -1056,7 +1059,8 @@ namespace UE::Audio::Insights
 
 		if (!SelectedItem.IsValid())
 		{
-			ResetInspectTimestamp();
+			const bool bResumeTimeMarker = SelectInfo != ESelectInfo::Type::Direct;
+			ResetInspectTimestamp(bResumeTimeMarker);
 			return;
 		}
 
