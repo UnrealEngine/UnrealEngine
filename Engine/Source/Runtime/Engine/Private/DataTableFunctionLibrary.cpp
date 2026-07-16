@@ -60,8 +60,19 @@ bool UDataTableFunctionLibrary::AddSimpleCurveToTable(UCurveTable* CurveTable, F
 	{
 		return false;
 	}
+	// UCurveTable::AddSimpleCurve asserts (check) that the table is not in RichCurves mode.
+	// Reject a rich-curve table here so a bad caller gets a false return instead of crashing.
+	if (CurveTable->GetCurveTableMode() == ECurveTableMode::RichCurves)
+	{
+		return false;
+	}
 	CurveTable->AddSimpleCurve(RowName);
 	return true;
+}
+
+ECurveTableMode UDataTableFunctionLibrary::GetCurveTableMode(const UCurveTable* CurveTable)
+{
+	return CurveTable ? CurveTable->GetCurveTableMode() : ECurveTableMode::Empty;
 }
 
 TArray<FName> UDataTableFunctionLibrary::GetCurveTableRowNames(UCurveTable* CurveTable)
