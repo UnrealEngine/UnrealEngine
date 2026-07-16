@@ -397,6 +397,11 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Additional options to provide to UbaObjTool when building for merged modules
+		/// </summary>
+		public virtual IEnumerable<string> GetMergedModulesAdditionalOptions() => Enumerable.Empty<string>();
+
+		/// <summary>
 		/// Runs the provided tool and argument. Returns the output, using a rexex capture if one is provided
 		/// </summary>
 		/// <param name="Command">Full path to the tool to run</param>

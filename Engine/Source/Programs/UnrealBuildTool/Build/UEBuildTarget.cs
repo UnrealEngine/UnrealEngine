@@ -3600,6 +3600,8 @@ namespace UnrealBuildTool
 					DirectoryReference.CreateDirectory(importLib.Directory);
 					arguments.Add($"/L:{Normalize(importLib)}");
 				}
+				
+				arguments.AddRange(TargetToolChain.GetMergedModulesAdditionalOptions());
 
 				MakefileBuilder.CreateIntermediateTextFile(exportsRsp, arguments);
 
