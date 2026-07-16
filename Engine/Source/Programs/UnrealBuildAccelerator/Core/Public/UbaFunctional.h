@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaBase.h"
+#include <type_traits>
 #include <utility>
 
 namespace uba
