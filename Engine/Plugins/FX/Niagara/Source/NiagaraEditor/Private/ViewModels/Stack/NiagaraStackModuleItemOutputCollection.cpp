@@ -50,6 +50,11 @@ UNiagaraStackEntry::EStackRowStyle UNiagaraStackModuleItemOutputCollection::GetS
 
 void UNiagaraStackModuleItemOutputCollection::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	if (GetSystemViewModel()->IsDeferringModelUpdates())
+	{
+		return;
+	}
+
 	FGuid CurrentOwningGraphChangeId;
 	FGuid CurrentFunctionGraphChangeId;
 	GetCurrentChangeIds(CurrentOwningGraphChangeId, CurrentFunctionGraphChangeId);

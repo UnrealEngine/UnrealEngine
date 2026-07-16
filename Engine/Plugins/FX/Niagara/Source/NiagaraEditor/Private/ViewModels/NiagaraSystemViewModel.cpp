@@ -2697,6 +2697,13 @@ void FNiagaraSystemViewModel::ResetSystem()
 
 void FNiagaraSystemViewModel::ResetSystem(ETimeResetMode TimeResetMode, EMultiResetMode MultiResetMode, EReinitMode ReinitMode)
 {
+	// During deferred bulk editing, coalesce every reset into a single pending one (flushed by SetDeferModelUpdates(false) or the next tick) rather than reinitializing the whole system on each change.
+	if (bDeferModelUpdates)
+	{
+		bResetRequestPending = true;
+		return;
+	}
+
 	bool bResetAge = false;
 	if (Sequencer.IsValid())
 	{
@@ -2760,6 +2767,27 @@ void FNiagaraSystemViewModel::ResetSystem(ETimeResetMode TimeResetMode, EMultiRe
 void FNiagaraSystemViewModel::RequestResetSystem()
 {
 	bResetRequestPending = true;
+}
+
+void FNiagaraSystemViewModel::SetDeferModelUpdates(bool bInDeferModelUpdates)
+{
+	if (bDeferModelUpdates == bInDeferModelUpdates)
+	{
+		return;
+	}
+
+	bDeferModelUpdates = bInDeferModelUpdates;
+
+	// On disable, flush the single coalesced reset that the deferred window accumulated.
+	if (!bDeferModelUpdates && bResetRequestPending)
+	{
+		ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
+	}
+}
+
+bool FNiagaraSystemViewModel::IsDeferringModelUpdates() const
+{
+	return bDeferModelUpdates;
 }
 
 void GetCompiledScriptsAndEmitterNameFromInputNode(UNiagaraNode& StackNode, UNiagaraSystem& OwningSystem, TArray<UNiagaraScript*>& OutCompiledScripts, FString& OutEmitterName)
@@ -2832,6 +2860,11 @@ void FNiagaraSystemViewModel::UpdateCompiledDataInterfaces(UNiagaraDataInterface
 
 void FNiagaraSystemViewModel::EmitterHandlePropertyChanged(FGuid OwningEmitterHandleId)
 {
+	if (bDeferModelUpdates)
+	{
+		return;
+	}
+
 	// When the emitter handle changes, refresh the System scripts emitter nodes and the sequencer tracks just in case the
 	// property that changed was the handles emitter.
 	if (bUpdatingEmittersFromSequencerDataChange == false && NiagaraSequence)

@@ -94,6 +94,24 @@ private:
 	bool bPreserveStackOrder = false;
 };
 
+/** Delegate target that captures the function-call node produced when one clipboard function is pasted, so a single
+ *  batched multi-module paste can still apply per-module finalization (enabled state, stack messages). */
+UCLASS()
+class UCascadeConvPastedModuleHandle : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<UCascadeConvScriptContext> ScriptContext;
+
+	UPROPERTY()
+	TObjectPtr<UNiagaraNodeFunctionCall> PastedFunctionCall;
+
+	UFUNCTION()
+	void SetPastedFunctionCall(UNiagaraNodeFunctionCall* InFunctionCall) { PastedFunctionCall = InFunctionCall; }
+};
+
 /** Wrapper for building a UNiagaraEmitter by staging module scripts, set-parameter actions and renderers. */
 UCLASS()
 class UCascadeConvEmitterContext : public UObject
@@ -156,6 +174,9 @@ public:
 	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
 	bool GetEnabled() const { return bEnabled; }
 
+	/** Push an enabled state onto the underlying emitter handle view model (does not change the intended bEnabled). */
+	void SetViewModelEnabled(bool bInEnabled);
+
 	const TArray<FCascadeConvMessage>& GetEmitterMessages() const { return EmitterMessages; }
 
 	void SetDetailBitMask(int32 BitMask);
@@ -183,11 +204,9 @@ private:
 
 	bool bEnabled = false;
 
+	// Handles for the modules pasted in the current batch, used to apply per-module finalization after the single paste.
 	UPROPERTY()
-	TObjectPtr<UNiagaraNodeFunctionCall> PastedFunctionCallNode = nullptr;
-
-	UFUNCTION()
-	void SetPastedFunctionCallNode(UNiagaraNodeFunctionCall* InFunctionCallNode) { PastedFunctionCallNode = InFunctionCallNode; }
+	TArray<TObjectPtr<UCascadeConvPastedModuleHandle>> BatchPastedModuleHandles;
 
 	UCascadeConvScriptContext* PrivateFindOrAddModuleScript(const FString& ScriptNameString, const FCascadeConvCreateScriptContextArgs& CreateScriptContextArgs, const FCascadeConvStackEntryID& StackEntryID);
 };

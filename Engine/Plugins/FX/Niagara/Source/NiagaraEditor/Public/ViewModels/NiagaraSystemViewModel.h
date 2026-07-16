@@ -298,7 +298,12 @@ public:
 	 * Does not reinitialize the system to pull in changes. Calls into overloaded ResetSystem(). */
 	void RequestResetSystem();
 
-	/** Resets the system instance to initial conditions. Optionally resets system simulation time. Optionally resets all systems that share its emitters. 
+	/** While enabled, expensive per-change refresh work is deferred. */
+	NIAGARAEDITOR_API void SetDeferModelUpdates(bool bInDeferModelUpdates);
+	/** Whether expensive per-change refresh work is currently being deferred (see SetDeferModelUpdates). */
+	NIAGARAEDITOR_API bool IsDeferringModelUpdates() const;
+
+	/** Resets the system instance to initial conditions. Optionally resets system simulation time. Optionally resets all systems that share its emitters.
 	 * Optionally reinitializes the system to pull in changes.
 	 * @param TimeResetMode Defines whether the system being reset should try to reset its time to 0 or keep its current time.
 	 * @param MultiResetMode Defines whether the system being reset should try to reset all other systems with which it shares emitters along with resetting itself.
@@ -793,6 +798,9 @@ private:
 
 	/** A flag indicating that a reset has been request on the next tick */
 	bool bResetRequestPending;
+
+	/** While true defer expensive per change work until later. */
+	bool bDeferModelUpdates = false;
 
 	TArray<FGuid> CachedEmitterIsolationState;
 	

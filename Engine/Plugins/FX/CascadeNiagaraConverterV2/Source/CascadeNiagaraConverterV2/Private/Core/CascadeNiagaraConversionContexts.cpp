@@ -362,7 +362,6 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	TSharedRef<FNiagaraSystemViewModel> OwningSystemViewModel = EmitterHandleViewModel->GetOwningSystemViewModel();
 	TArray<UNiagaraStackItemGroup*> StackItemGroups;
 	EmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType<UNiagaraStackItemGroup>(StackItemGroups);
-	EmitterHandleViewModel->SetIsEnabled(bEnabled);
 
 	auto GetStackItemGroupForStackEntryID = [&StackItemGroups, this](const FCascadeConvStackEntryID& StackEntryID) -> UNiagaraStackItemGroup* const*
 	{
@@ -443,35 +442,106 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 		return nullptr;
 	};
 
-	auto ApplySetParameterAction = [&GetStackItemGroupForStackEntryID](const FCascadeConvStackEntryAddAction& SetParameterAction)
+	// Batch consecutive actions that target the same stack item group with a compatible module-fixup setting into a single
+	// clipboard paste. UNiagaraStackScriptItemGroup::PasteModules calls RefreshChildren once per paste regardless of how
+	// many functions it contains, so batching turns the O(modules^2) per-paste stack rebuild into O(categories). Node add
+	// order (and thus dependency fixup) is unchanged: PasteModules adds nodes in clipboard order against the
+	// incrementally-built graph, exactly as separate pastes did.
+	UNiagaraStackItemGroup* BatchGroup = nullptr;
+	UNiagaraClipboardContent* BatchContent = nullptr;
+	TOptional<bool> BatchFixup;
+	BatchPastedModuleHandles.Reset();
+
+	auto FlushBatch = [&OwningSystemViewModel, &BatchGroup, &BatchContent, &BatchFixup, this]()
+	{
+		if (BatchContent == nullptr || BatchGroup == nullptr)
+		{
+			BatchContent = nullptr;
+			BatchGroup = nullptr;
+			BatchFixup.Reset();
+			return;
+		}
+
+		FText PasteWarning = FText();
+		BatchGroup->Paste(BatchContent, PasteWarning);
+
+		if (PasteWarning.IsEmpty() == false)
+		{
+			UE_LOGF(LogFXConverterV2, Error, "%ls", *PasteWarning.ToString());
+		}
+
+		// Per-module finalization: apply the module enabled state and push stack messages onto the actual pasted node.
+		for (const TObjectPtr<UCascadeConvPastedModuleHandle>& Handle : BatchPastedModuleHandles)
+		{
+			if (Handle->PastedFunctionCall == nullptr)
+			{
+				ensureAlwaysMsgf(false, TEXT("Did not receive a function call from the niagara clipboard module paste event!"));
+				continue;
+			}
+
+			if (Handle->ScriptContext->GetModuleEnabled() == false)
+			{
+				FNiagaraStackGraphUtilities::SetModuleIsEnabled(*Handle->PastedFunctionCall, false);
+			}
+
+			for (const FCascadeConvMessage& Message : Handle->ScriptContext->GetStackMessages())
+			{
+				UNiagaraMessageDataText* NewMessageDataText = NewObject<UNiagaraMessageDataText>(Handle->PastedFunctionCall);
+				const FName TopicName = Message.bIsVerbose ? FCascadeConvMessageTopics::VerboseConversionEventTopicName : FCascadeConvMessageTopics::ConversionEventTopicName;
+				NewMessageDataText->Init(FText::FromString(Message.Message), Message.MessageSeverity, TopicName);
+				OwningSystemViewModel->AddStackMessage(NewMessageDataText, Handle->PastedFunctionCall);
+			}
+		}
+
+		BatchPastedModuleHandles.Reset();
+		BatchContent = nullptr;
+		BatchGroup = nullptr;
+		BatchFixup.Reset();
+	};
+
+	// Open (or reuse) a batch for the target group. ModuleFixup is unset for fixup-neutral set-parameter actions, or the
+	// module's required fixup (false when it opts out to preserve stack order). A module whose fixup differs from the
+	// batch's established value, or a change of target group, flushes the current batch first.
+	auto EnsureBatch = [&BatchGroup, &BatchContent, &BatchFixup, &FlushBatch](UNiagaraStackItemGroup* Group, TOptional<bool> ModuleFixup)
+	{
+		const bool bGroupChanged = BatchGroup != nullptr && BatchGroup != Group;
+		const bool bFixupConflict = ModuleFixup.IsSet() && BatchFixup.IsSet() && BatchFixup.GetValue() != ModuleFixup.GetValue();
+		if (BatchContent != nullptr && (bGroupChanged || bFixupConflict))
+		{
+			FlushBatch();
+		}
+		if (BatchContent == nullptr)
+		{
+			BatchContent = UNiagaraClipboardContent::Create();
+			BatchGroup = Group;
+		}
+		if (ModuleFixup.IsSet() && BatchFixup.IsSet() == false)
+		{
+			BatchFixup = ModuleFixup;
+			BatchContent->bFixupPasteIndexForScriptDependenciesInStack = ModuleFixup.GetValue();
+		}
+	};
+
+	auto AddSetParameterToBatch = [&GetStackItemGroupForStackEntryID, &EnsureBatch, &BatchContent](const FCascadeConvStackEntryAddAction& SetParameterAction)
 	{
 		if (SetParameterAction.ClipboardFunction == nullptr)
 		{
 			ensureMsgf(false, TEXT("FCascadeConvStackEntryAddAction with Mode SetParameter did not have valid ClipboardFunction ptr!"));
 			return;
 		}
-
 		UNiagaraStackItemGroup* const* TargetStackItemGroupPtr = GetStackItemGroupForStackEntryID(SetParameterAction.StackEntryID);
 		if (TargetStackItemGroupPtr == nullptr)
 		{
 			ensureMsgf(false, TEXT("Failed to get StackItemGroup for StackEntryAddAction!"));
 			return;
 		}
-
-		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
-		ClipboardContent->Functions.Add(SetParameterAction.ClipboardFunction);
-
-		FText PasteWarning = FText();
-		UNiagaraStackItemGroup* TargetStackItemGroup = *TargetStackItemGroupPtr;
-		TargetStackItemGroup->Paste(ClipboardContent, PasteWarning);
-
-		if (PasteWarning.IsEmpty() == false)
-		{
-			UE_LOGF(LogFXConverterV2, Error, "%ls", *PasteWarning.ToString());
-		}
+		// Set-parameter (assignment) functions are pasted at their exact clipboard index and ignore the fixup flag, so
+		// they can join any batch targeting the same group without forcing a boundary.
+		EnsureBatch(*TargetStackItemGroupPtr, TOptional<bool>());
+		BatchContent->Functions.Add(SetParameterAction.ClipboardFunction);
 	};
 
-	auto ApplyAddModuleAction = [&OwningSystemViewModel, &GetStackItemGroupForStackEntryID, this](FCascadeConvStackEntryAddAction& AddModuleAction)
+	auto AddModuleToBatch = [&GetStackItemGroupForStackEntryID, &EnsureBatch, &BatchContent, this](const FCascadeConvStackEntryAddAction& AddModuleAction)
 	{
 		UCascadeConvScriptContext* ScriptConversionContext = AddModuleAction.ScriptConversionContext;
 		if (ScriptConversionContext == nullptr)
@@ -486,51 +556,19 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 			return;
 		}
 
-		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
-		// Dependency fixup normally places pasted modules correctly (SolveForcesAndVelocity below the forces, an
-		// UpdateMeshOrientation below the Set that feeds it). But for stacked same-type modules it pins each to the
-		// earliest valid slot, reversing them, so a chained module opts out to keep the authored order.
-		ClipboardContent->bFixupPasteIndexForScriptDependenciesInStack = !ScriptConversionContext->ShouldPreserveStackOrder();
-		UNiagaraScript* NiagaraScript = ScriptConversionContext->GetScript();
-		const FGuid& ScriptVersionGuid = ScriptConversionContext->GetScriptVersionGuid();
+		// Dependency fixup normally positions pasted modules correctly; a chained same-type module opts out to keep the
+		// authored order. The flag is per clipboard paste, so a differing fixup starts a new batch (via EnsureBatch).
+		const bool bFixup = ScriptConversionContext->ShouldPreserveStackOrder() == false;
+		EnsureBatch(*TargetStackItemGroupPtr, bFixup);
 
-		UNiagaraClipboardFunction* ClipboardFunction = UNiagaraClipboardFunction::CreateScriptFunction(ClipboardContent, "Function", NiagaraScript, ScriptVersionGuid);
+		UNiagaraClipboardFunction* ClipboardFunction = UNiagaraClipboardFunction::CreateScriptFunction(BatchContent, "Function", ScriptConversionContext->GetScript(), ScriptConversionContext->GetScriptVersionGuid());
 		ClipboardFunction->Inputs = ScriptConversionContext->GetClipboardFunctionInputs();
-		ClipboardContent->Functions.Add(ClipboardFunction);
+		BatchContent->Functions.Add(ClipboardFunction);
 
-		ClipboardFunction->OnPastedFunctionCallNodeDelegate.BindDynamic(this, &UCascadeConvEmitterContext::SetPastedFunctionCallNode);
-
-		FText PasteWarning = FText();
-		UNiagaraStackItemGroup* TargetStackItemGroup = *TargetStackItemGroupPtr;
-		TargetStackItemGroup->Paste(ClipboardContent, PasteWarning);
-		ClipboardFunction->OnPastedFunctionCallNodeDelegate.Unbind();
-
-		if (PasteWarning.IsEmpty() == false)
-		{
-			UE_LOGF(LogFXConverterV2, Error, "%ls", *PasteWarning.ToString());
-			return;
-		}
-
-		if (PastedFunctionCallNode != nullptr)
-		{
-			if (ScriptConversionContext->GetModuleEnabled() == false)
-			{
-				FNiagaraStackGraphUtilities::SetModuleIsEnabled(*PastedFunctionCallNode, false);
-			}
-
-			for (const FCascadeConvMessage& Message : ScriptConversionContext->GetStackMessages())
-			{
-				UNiagaraMessageDataText* NewMessageDataText = NewObject<UNiagaraMessageDataText>(PastedFunctionCallNode);
-				const FName TopicName = Message.bIsVerbose ? FCascadeConvMessageTopics::VerboseConversionEventTopicName : FCascadeConvMessageTopics::ConversionEventTopicName;
-				NewMessageDataText->Init(FText::FromString(Message.Message), Message.MessageSeverity, TopicName);
-				OwningSystemViewModel->AddStackMessage(NewMessageDataText, PastedFunctionCallNode);
-			}
-			PastedFunctionCallNode = nullptr;
-		}
-		else
-		{
-			ensureAlwaysMsgf(false, TEXT("Did not receive a function call from the niagara clipboard module paste event!"));
-		}
+		UCascadeConvPastedModuleHandle* Handle = NewObject<UCascadeConvPastedModuleHandle>();
+		Handle->ScriptContext = ScriptConversionContext;
+		ClipboardFunction->OnPastedFunctionCallNodeDelegate.BindDynamic(Handle, &UCascadeConvPastedModuleHandle::SetPastedFunctionCall);
+		BatchPastedModuleHandles.Add(Handle);
 	};
 
 	// Niagara "consumer" modules read accumulated particle attributes (velocity, mesh rotation rate, position) rather
@@ -544,7 +582,7 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	{
 		if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::SetParameter)
 		{
-			ApplySetParameterAction(AddAction);
+			AddSetParameterToBatch(AddAction);
 		}
 		else if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module)
 		{
@@ -554,18 +592,21 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 			}
 			else
 			{
-				ApplyAddModuleAction(AddAction);
+				AddModuleToBatch(AddAction);
 			}
 		}
 	}
+	// Flush before the deferred consumers so they always land below the modules/sets applied above.
+	FlushBatch();
 
 	// Deferred consumers append at the bottom without dependency fixup, keeping them below the Set nodes that feed them
 	// (Solve below Drag, UpdateMeshOrientation below Set MeshRotationRate) while staying in Cascade order among themselves.
 	for (FCascadeConvStackEntryAddAction* DeferredAction : DeferredModuleActions)
 	{
 		DeferredAction->ScriptConversionContext->SetPreserveStackOrder(true);
-		ApplyAddModuleAction(*DeferredAction);
+		AddModuleToBatch(*DeferredAction);
 	}
+	FlushBatch();
 
 	UNiagaraStackItemGroup* const* RendererStackItemGroupPtr = StackItemGroups.FindByPredicate([](const UNiagaraStackItemGroup* EmitterItemGroup)
 	{
@@ -612,6 +653,16 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 FGuid UCascadeConvEmitterContext::GetEmitterHandleId() const
 {
 	return EmitterHandleViewModel->GetId();
+}
+
+void UCascadeConvEmitterContext::SetViewModelEnabled(bool bInEnabled)
+{
+	if (EmitterHandleViewModel.IsValid())
+	{
+		// Don't recompile per toggle — SetIsEnabled(bRecompileIfChanged=true) triggers a full-system RequestCompile each
+		// call, and we disable/re-enable every emitter around the build. The system is compiled once at the end instead.
+		EmitterHandleViewModel->SetIsEnabled(bInEnabled, /*bRequestRecompile*/ false);
+	}
 }
 
 void UCascadeConvEmitterContext::SetDetailBitMask(int32 BitMask)
@@ -753,10 +804,26 @@ void UCascadeConvSystemContext::Finalize()
 	}
 	SystemViewModel->GetSystemStackViewModel()->GetRootEntry()->RefreshChildren();
 
+	// Disable emitters while their stacks are built: per-module graph work (rapid-iteration parameter cleanup, override
+	// pins, traversal caching) is far cheaper on a disabled emitter. Restore the intended enabled state afterwards; the
+	// system compiles once at the end. Also skip building UI-only stack sections (module outputs) that are never shown
+	// on this throwaway conversion view model.
+	SystemViewModel->SetDeferModelUpdates(true);
+	for (auto EmitterConversionContextIt(EmitterNameToConversionContextMap.CreateIterator()); EmitterConversionContextIt; ++EmitterConversionContextIt)
+	{
+		EmitterConversionContextIt.Value()->SetViewModelEnabled(false);
+	}
+
 	for (auto EmitterConversionContextIt(EmitterNameToConversionContextMap.CreateIterator()); EmitterConversionContextIt; ++EmitterConversionContextIt)
 	{
 		EmitterConversionContextIt.Value()->InternalFinalizeStackEntryAddActions();
 	}
+
+	for (auto EmitterConversionContextIt(EmitterNameToConversionContextMap.CreateIterator()); EmitterConversionContextIt; ++EmitterConversionContextIt)
+	{
+		EmitterConversionContextIt.Value()->SetViewModelEnabled(EmitterConversionContextIt.Value()->GetEnabled());
+	}
+	SystemViewModel->SetDeferModelUpdates(false);
 
 	System->RequestCompile(false);
 }

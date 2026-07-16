@@ -12,8 +12,10 @@
 #include "IAssetTools.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/Parse.h"
+#include "ScopedTransactionProvider.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "NiagaraSystem.h"
@@ -147,6 +149,14 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 		return nullptr;
 	}
 
+#if WITH_EDITOR
+	// Suppress undo/redo transaction recording for the whole conversion.
+	// This avoids filling the history with all the converter operations, and can save several seconds of time in the converter
+	IScopedTransactionProvider* PreviousTransactionProvider = GetScopedTransactionProvider();
+	SetScopedTransactionProvider(nullptr);
+	ON_SCOPE_EXIT{ SetScopedTransactionProvider(PreviousTransactionProvider); };
+#endif
+
 	if (OutReport != nullptr)
 	{
 		OutReport->SourceAssetPath = CascadeSystem->GetPathName();
@@ -191,7 +201,8 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 
 	// Per-emitter progress; nests under the per-asset frame when driven from the content-browser action, and is a
 	// harmless no-op in headless/commandlet runs.
-	FScopedSlowTask EmitterTask(static_cast<float>(NumEmitters), FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmittersFmt", "Converting \"{0}\"..."), FText::FromString(CascadeSystem->GetName())));
+	// +1 frame for the Finalize step so it gets its own progress rather than appearing to be part of the last emitter.
+	FScopedSlowTask EmitterTask(static_cast<float>(NumEmitters + 1), FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmittersFmt", "Converting \"{0}\"..."), FText::FromString(CascadeSystem->GetName())));
 	EmitterTask.MakeDialog();
 
 	for (UParticleEmitter* CascadeEmitter : CascadeSystem->Emitters)
@@ -203,6 +214,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 		}
 	}
 
+	EmitterTask.EnterProgressFrame(1.0f, NSLOCTEXT("CascadeConvV2", "FinalizingSystem", "Finalizing (building stacks, compiling)..."));
 	SystemCtx->Finalize();
 	SystemCtx->Cleanup();
 
