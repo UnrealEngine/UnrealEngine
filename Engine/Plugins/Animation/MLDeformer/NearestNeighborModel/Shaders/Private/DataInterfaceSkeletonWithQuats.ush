@@ -5,6 +5,7 @@ uint {DataInterfaceName}_NumBoneInfluences;
 uint {DataInterfaceName}_InputWeightStride;
 uint {DataInterfaceName}_InputWeightIndexSize;
 FCompressedBoneTransformBuffer {DataInterfaceName}_BoneMatrices;
+uint {DataInterfaceName}_BoneMatrixOffset;
 Buffer<float4> {DataInterfaceName}_BoneQuats;
 Buffer<uint> {DataInterfaceName}_InputWeightStream;
 Buffer<uint> {DataInterfaceName}_InputWeightLookupStream;
@@ -28,9 +29,14 @@ float4 GetBlendWeights_{DataInterfaceName}(uint StreamOffset, uint ExtraInfluenc
 
 #endif // GPUSKIN_UNLIMITED_BONE_INFLUENCE
 
+float3x4 GetBoneMatrix_{DataInterfaceName}(uint BoneMatrixOffset, uint BoneIndex)
+{
+	return LoadCompressedBoneTransformTransposed({DataInterfaceName}_BoneMatrices, 0, BoneMatrixOffset + BoneIndex);
+}
+
 float3x4 GetBoneMatrix_{DataInterfaceName}(uint BoneIndex)
 {
-	return LoadCompressedBoneTransformTransposed({DataInterfaceName}_BoneMatrices, 0, BoneIndex);
+	return GetBoneMatrix_{DataInterfaceName}(0, BoneIndex);
 }
 
 uint ReadNumBones_{DataInterfaceName}(uint VertexIndex)
@@ -63,13 +69,13 @@ float3x4 ReadBoneMatrix_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 		BoneGlobalIndex = {DataInterfaceName}_InputWeightStream[BoneIndexOffset + 1] << 8 | BoneGlobalIndex;
 	}
 	
-	return GetBoneMatrix_{DataInterfaceName}(BoneGlobalIndex);
+	return GetBoneMatrix_{DataInterfaceName}({DataInterfaceName}_BoneMatrixOffset, BoneGlobalIndex);
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
 	uint StreamOffset = (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
 	int BlendIndex = GetBlendIndices_{DataInterfaceName}(StreamOffset, BoneIndex / 4)[BoneIndex & 0x3];
-	return GetBoneMatrix_{DataInterfaceName}(BlendIndex);
+	return GetBoneMatrix_{DataInterfaceName}({DataInterfaceName}_BoneMatrixOffset, BlendIndex);
 
 #endif
 }
@@ -118,7 +124,13 @@ float3x4 ReadWeightedBoneMatrix_{DataInterfaceName}(uint VertexIndex)
 
 	const uint BufferIndex 		= VertexIndex;
 	const uint BlendOffsetCount = {DataInterfaceName}_InputWeightLookupStream[BufferIndex];
-	return ComputeBoneMatrixWithUnlimitedInfluences({DataInterfaceName}_BoneMatrices, {DataInterfaceName}_InputWeightStream, {DataInterfaceName}_InputWeightIndexSize, BlendOffsetCount);
+	FComputeBoneMatrixInputs Inputs;
+	Inputs.BoneMatrices = {DataInterfaceName}_BoneMatrices;
+	Inputs.SectionBoneOffset = 0;
+	Inputs.BoneTransformOffset = {DataInterfaceName}_BoneMatrixOffset;
+	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	Inputs.bIsRefPose = false;
+	return ComputeBoneMatrixWithUnlimitedInfluences(Inputs, {DataInterfaceName}_InputWeightStream, {DataInterfaceName}_InputWeightIndexSize, BlendOffsetCount);
 
 #else
 
@@ -135,7 +147,13 @@ float3x4 ReadWeightedBoneMatrix_{DataInterfaceName}(uint VertexIndex)
 		IndicesAndWeights.BlendIndices2 = GetBlendIndices_{DataInterfaceName}(StreamOffset, 1);
 		IndicesAndWeights.BlendWeights2 = GetBlendWeights_{DataInterfaceName}(StreamOffset, 1);
 	}
-	return ComputeBoneMatrixWithLimitedInfluences({DataInterfaceName}_BoneMatrices, IndicesAndWeights, NumInfluences > 4);
+		FComputeBoneMatrixInputs Inputs;
+	Inputs.BoneMatrices = {DataInterfaceName}_BoneMatrices;
+	Inputs.SectionBoneOffset = 0;
+	Inputs.BoneTransformOffset = {DataInterfaceName}_BoneMatrixOffset;
+	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	Inputs.bIsRefPose = false;
+	return ComputeBoneMatrixWithLimitedInfluences(Inputs, IndicesAndWeights, NumInfluences > 4);
 #endif
 }
 

@@ -390,7 +390,8 @@ public:
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
-	virtual void UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
+	virtual void UpdateSceneExtensionHeader(const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
+	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;

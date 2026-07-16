@@ -1133,7 +1133,7 @@ static void RunHairStrandsDeformation_Guide(
 				
 					if (LodRenderData && LodRenderData->RenderSections.IsValidIndex(InstanceData.Instance->DeformedSection)) 
 					{
-						FRHIShaderResourceView* BoneBufferSRV = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InstanceData.Instance->DeformedSection, false);
+						FSkeletalMeshObject::FBoneBufferSRV BoneBuffer = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InstanceData.Instance->DeformedSection, false);
 
 						// Guides deformation based on the skeletal mesh bones
 						FRDGImportedBuffer GuideDeformResource = Register(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetBuffer(FHairStrandsDeformedResource::Current), ERDGImportedBufferFlags::CreateUAV);
@@ -1151,7 +1151,7 @@ static void RunHairStrandsDeformation_Guide(
 							InstanceData.Instance->Guides.RestResource->GetPositionOffset(),
 							RegisterAsSRV(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetPositionOffsetBuffer(FHairStrandsDeformedResource::Current)),
 							InstanceData.Instance->Guides.bHasGlobalInterpolation,
-							BoneBufferSRV);
+							BoneBuffer.SRV);
 					}
 				}
 			}

@@ -11,7 +11,7 @@
 #include "SkeletalMeshSceneProxy.h"
 #include "SkeletalRenderGPUSkin.h"
 
-FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
+FSkeletalMeshObject::FBoneBufferSRV FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
 	FSkeletalMeshObject const* InMeshObject,
 	int32 InLodIndex,
 	int32 InSectionIndex,
@@ -19,18 +19,22 @@ FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
 {
 	if (InMeshObject->IsCPUSkinned())
 	{
-		return nullptr;
+		return FSkeletalMeshObject::FBoneBufferSRV{};
 	}
 
-	FSkeletalMeshObjectGPUSkin const* MeshObjectGPU = static_cast<FSkeletalMeshObjectGPUSkin const*>(InMeshObject);
-	FGPUBaseSkinVertexFactory const* BaseVertexFactory = MeshObjectGPU->GetBaseSkinVertexFactory(InLodIndex, InSectionIndex);
-	bool bHasBoneBuffer = BaseVertexFactory != nullptr && BaseVertexFactory->GetShaderData().HasBoneBufferForReading(bInPreviousFrame);
-	if (!bHasBoneBuffer)
-	{
-		return nullptr;
-	}
+	return InMeshObject->GetSectionBoneBuffer(InLodIndex, InSectionIndex, bInPreviousFrame);
+}
 
-	return BaseVertexFactory->GetShaderData().GetBoneBufferForReading(bInPreviousFrame).VertexBufferSRV;
+FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
+	FSkeletalMeshObject const* InMeshObject,
+	int32 InLodIndex,
+	int32 InSectionIndex,
+	bool bInPreviousFrame,
+	uint32& OutOffset)
+{
+	const FSkeletalMeshObject::FBoneBufferSRV Result = GetBoneBufferForReading(InMeshObject, InLodIndex, InSectionIndex, bInPreviousFrame);
+	OutOffset = Result.Offset;
+	return Result.SRV;
 }
 
 FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(

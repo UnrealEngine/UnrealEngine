@@ -260,8 +260,12 @@ public:
 	/** Called when creating a new scene extension proxy object. */
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const { return nullptr; }
 
-	/** Called when the scene extension updates the skinning header for the current mesh. */
-	virtual void UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const {}
+	/** Called when the scene extension updates the skinning header for the current mesh.
+	 *  Updates the CPU-side SceneExtensionBoneBuffer cache synchronously. */
+	virtual void UpdateSceneExtensionHeader(const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const {}
+
+	/** Updates vertex factory uniform buffers with scene extension parameters. Runs deferred. */
+	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const {}
 
 	/**
 	 * If we are caching geometry deformation through skin-cache/mesh-deformers or other, then this returns the currently cached geoemtry.

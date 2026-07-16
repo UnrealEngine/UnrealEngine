@@ -7,6 +7,7 @@ uint {DataInterfaceName}_NumBoneInfluences;
 uint {DataInterfaceName}_InputWeightStride;
 uint {DataInterfaceName}_InputWeightIndexSize;
 FCompressedBoneTransformBuffer {DataInterfaceName}_BoneMatrices;
+uint {DataInterfaceName}_BoneMatrixOffset;
 Buffer<uint> {DataInterfaceName}_InputWeightStream;
 Buffer<uint> {DataInterfaceName}_InputWeightLookupStream;
 
@@ -32,6 +33,7 @@ float3x4 ReadBoneMatrix_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 		{DataInterfaceName}_InputWeightStream,
 		{DataInterfaceName}_InputWeightStride,
 		{DataInterfaceName}_BoneMatrices,
+		{DataInterfaceName}_BoneMatrixOffset,
 		VertexIndex,
 		BoneIndex
 		);
@@ -59,6 +61,7 @@ float3x4 ReadWeightedBoneMatrix_{DataInterfaceName}(uint VertexIndex)
 		{DataInterfaceName}_InputWeightStride,
 		{DataInterfaceName}_NumBoneInfluences,
 		{DataInterfaceName}_BoneMatrices,
+		{DataInterfaceName}_BoneMatrixOffset,
 		VertexIndex
 		);
 }

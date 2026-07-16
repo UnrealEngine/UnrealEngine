@@ -61,9 +61,14 @@ float ReadBoneWeight(
 #endif
 }
 
+float3x4 GetBoneMatrix(FCompressedBoneTransformBuffer BoneMatrices, uint BoneMatrixOffset, uint BoneIndex)
+{
+	return LoadCompressedBoneTransformTransposed(BoneMatrices, 0, BoneMatrixOffset + BoneIndex);
+}
+
 float3x4 GetBoneMatrix(FCompressedBoneTransformBuffer BoneMatrices, uint BoneIndex)
 {
-	return LoadCompressedBoneTransformTransposed(BoneMatrices, 0, BoneIndex);
+	return GetBoneMatrix(BoneMatrices, 0, BoneIndex);
 }
 
 float3x4 ReadBoneMatrix(
@@ -72,6 +77,7 @@ float3x4 ReadBoneMatrix(
 	Buffer<uint> InputWeightStream,
 	uint InputWeightStride,
 	FCompressedBoneTransformBuffer BoneMatrices,	
+	uint BoneMatrixOffset,
 	uint VertexIndex,
 	uint BoneIndex
 	)
@@ -92,15 +98,28 @@ float3x4 ReadBoneMatrix(
 		BoneGlobalIndex = InputWeightStream[BoneIndexOffset + 1] << 8 | BoneGlobalIndex;
 	}
 	
-	return GetBoneMatrix(BoneMatrices, BoneGlobalIndex);
+	return GetBoneMatrix(BoneMatrices, BoneMatrixOffset, BoneGlobalIndex);
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
 	uint StreamOffset = (VertexIndex * (InputWeightStride / 4));
 	int BlendIndex = GetBlendIndices(InputWeightStream ,StreamOffset, BoneIndex / 4)[BoneIndex & 0x3];
-	return GetBoneMatrix(BoneMatrices,BlendIndex);
+	return GetBoneMatrix(BoneMatrices, BoneMatrixOffset, BlendIndex);
 
 #endif
+}
+
+float3x4 ReadBoneMatrix(
+	Buffer<uint> InputWeightLookupStream,
+	uint InputWeightIndexSize,
+	Buffer<uint> InputWeightStream,
+	uint InputWeightStride,
+	FCompressedBoneTransformBuffer BoneMatrices,	
+	uint VertexIndex,
+	uint BoneIndex
+	)
+{
+	return ReadBoneMatrix(InputWeightLookupStream, InputWeightIndexSize, InputWeightStream, InputWeightStride, BoneMatrices, 0, VertexIndex, BoneIndex);
 }
 
 float3x4 ReadWeightedBoneMatrix(
@@ -110,6 +129,7 @@ float3x4 ReadWeightedBoneMatrix(
 	uint InputWeightStride,
 	uint NumBoneInfluences,
 	FCompressedBoneTransformBuffer BoneMatrices,
+	uint BoneMatrixOffset,
 	uint VertexIndex
 	)
 {
@@ -121,7 +141,15 @@ float3x4 ReadWeightedBoneMatrix(
 
 	const uint BufferIndex 		= VertexIndex;
 	const uint BlendOffsetCount = InputWeightLookupStream[BufferIndex];
-	return ComputeBoneMatrixWithUnlimitedInfluences(BoneMatrices, InputWeightStream, InputWeightIndexSize, BlendOffsetCount);
+
+	FComputeBoneMatrixInputs Inputs;
+	Inputs.BoneMatrices = BoneMatrices;
+	Inputs.SectionBoneOffset = 0;
+	Inputs.BoneTransformOffset = BoneMatrixOffset;
+	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	Inputs.bIsRefPose = false;
+
+	return ComputeBoneMatrixWithUnlimitedInfluences(Inputs, InputWeightStream, InputWeightIndexSize, BlendOffsetCount);
 
 #else
 
@@ -139,7 +167,28 @@ float3x4 ReadWeightedBoneMatrix(
 		IndicesAndWeights.BlendIndices2 = GetBlendIndices(InputWeightStream, StreamOffset, 1);
 		IndicesAndWeights.BlendWeights2 = GetBlendWeights(InputWeightStream, StreamOffset, 1, NumInfluences);
 	}
-	return ComputeBoneMatrixWithLimitedInfluences(BoneMatrices, IndicesAndWeights, NumInfluences > 4);
+
+	FComputeBoneMatrixInputs Inputs;
+	Inputs.BoneMatrices = BoneMatrices;
+	Inputs.SectionBoneOffset = 0;
+	Inputs.BoneTransformOffset = BoneMatrixOffset;
+	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	Inputs.bIsRefPose = false;
+
+	return ComputeBoneMatrixWithLimitedInfluences(Inputs, IndicesAndWeights, NumInfluences > 4);
 
 #endif
+}
+
+float3x4 ReadWeightedBoneMatrix(
+	Buffer<uint> InputWeightLookupStream,
+	uint InputWeightIndexSize,
+	Buffer<uint> InputWeightStream,
+	uint InputWeightStride,
+	uint NumBoneInfluences,
+	FCompressedBoneTransformBuffer BoneMatrices,
+	uint VertexIndex
+	)
+{
+	return ReadWeightedBoneMatrix(InputWeightLookupStream, InputWeightIndexSize, InputWeightStream, InputWeightStride, NumBoneInfluences, BoneMatrices, 0, VertexIndex);
 }

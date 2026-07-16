@@ -482,28 +482,38 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			const bool bFullUpload = bVertexFactoryFullUpload;
 			bVertexFactoryFullUpload = false;
 
-			ScatterUploadBuilder.AddFunction([this, bFullUpload, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
+			const auto ForEachVertexFactoryHeader = [this](bool bInFullUpload, const TArray<int32>& InUpdateList, auto&& Func)
 			{
-				const auto UpdateVertexFactory = [&](FHeaderData& Data)
-				{
-					Data.MeshObject->UpdateSceneExtensionHeader(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV);
-					Data.bVertexFactoryDirty = false;
-				};
-
-				if (bFullUpload)
+				if (bInFullUpload)
 				{
 					for (FHeaderData& Data : HeaderDatas)
 					{
-						UpdateVertexFactory(Data);
+						Func(Data);
 					}
 				}
 				else
 				{
-					for (int32 HeaderDataIndex : TaskVertexFactoryUpdateList)
+					for (int32 HeaderDataIndex : InUpdateList)
 					{
-						UpdateVertexFactory(HeaderDatas[HeaderDataIndex]);
+						Func(HeaderDatas[HeaderDataIndex]);
 					}
 				}
+			};
+
+			// Update immediately on the render thread so the mesh object has the latest header information for querying. The uniform
+			// buffer update is scheduled into a task below.
+			ForEachVertexFactoryHeader(bFullUpload, VertexFactoryUpdateList, [this](FHeaderData& Data)
+			{
+				Data.MeshObject->UpdateSceneExtensionHeader(Data.Pack(), Buffers->TransformDataBufferSRV);
+			});
+
+			ScatterUploadBuilder.AddFunction([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
+			{
+				ForEachVertexFactoryHeader(bFullUpload, TaskVertexFactoryUpdateList, [this, &RHICmdList](FHeaderData& Data)
+				{
+					Data.MeshObject->UpdateSceneExtensionUniformBuffers(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV);
+					Data.bVertexFactoryDirty = false;
+				});
 			});
 
 			VertexFactoryUpdateList.Reset();

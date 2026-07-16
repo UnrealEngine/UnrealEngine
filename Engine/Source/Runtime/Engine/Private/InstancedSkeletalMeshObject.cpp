@@ -104,7 +104,7 @@ FSkinningSceneExtensionProxy* FInstancedSkeletalMeshObject::CreateSceneExtension
 	return nullptr;
 }
 
-void FInstancedSkeletalMeshObject::UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const
+void FInstancedSkeletalMeshObject::UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const
 {
 	if (Type == EType::GPUSkin)
 	{

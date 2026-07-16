@@ -650,7 +650,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 		}
 
 		// Fall back to vertex factory buffer allocation mode if any of the LOD's require it or if an LOD has no valid sections in it.
-		if (!bHasValidSections || GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::Inline)
+		if (!bHasValidSections || GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
 		{
 			BoneTransformAllocationMode = EBoneTransformAllocationMode::VertexFactory;
 		}
@@ -2106,17 +2106,23 @@ FSkinningSceneExtensionProxy* FSkeletalMeshObjectGPUSkin::CreateSceneExtensionPr
 	return nullptr;
 }
 
-void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const
+void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionHeader(const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const
 {
 	check(DynamicData);
-	const FSkeletalMeshObjectLOD& LOD = LODs[DynamicData->LODIndex];
 	check(BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene);
 
-	// Cache for GetSectionBoneBuffer.
+	// Cache for GetSectionBoneBuffer. Must be synchronous — consumers read this on the same frame.
 	SceneExtensionBoneBuffer.TransformBufferSRV = TransformDataBufferSRV;
 	SceneExtensionBoneBuffer.TransformBufferOffset = SkinningHeader.TransformBufferOffset;
 	SceneExtensionBoneBuffer.MaxTransformCount = SkinningHeader.MaxTransformCount;
 	SceneExtensionBoneBuffer.CurrentTransformSlot = SkinningHeader.CurrentTransformSlot;
+}
+
+void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const
+{
+	check(DynamicData);
+	const FSkeletalMeshObjectLOD& LOD = LODs[DynamicData->LODIndex];
+	check(BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene);
 
 	for (const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory : LOD.GPUSkinVertexFactories.VertexFactories)
 	{

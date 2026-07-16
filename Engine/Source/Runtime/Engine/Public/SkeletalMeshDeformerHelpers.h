@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "PrimitiveComponentId.h"
 #include "RenderGraphResources.h"
+#include "SkeletalRenderPublic.h"
 
 class FRDGBuffer;
 class FRDGExternalAccessQueue;
@@ -24,12 +25,21 @@ public:
 	
 #pragma region GetInternals
 
-	/** Get direct access to bone matrix buffer SRV. */
-	ENGINE_API static FRHIShaderResourceView* GetBoneBufferForReading(
+	/** Get direct access to bone matrix buffer SRV and offset. */
+	ENGINE_API static FSkeletalMeshObject::FBoneBufferSRV GetBoneBufferForReading(
 		FSkeletalMeshObject const* InMeshObject,
 		int32 InLodIndex,
 		int32 InSectionIndex,
 		bool bInPreviousFrame);
+
+	/** Deprecated: use the overload returning FBoneBufferSRV, which carries the offset alongside the SRV. */
+	UE_DEPRECATED(5.9, "Use GetBoneBufferForReading returning FBoneBufferSRV; the bone buffer now has a section offset.")
+	ENGINE_API static FRHIShaderResourceView* GetBoneBufferForReading(
+		FSkeletalMeshObject const* InMeshObject,
+		int32 InLodIndex,
+		int32 InSectionIndex,
+		bool bInPreviousFrame,
+		uint32& OutOffset);
 
 	/** Get direct access to morph target buffer SRV. */
 	ENGINE_API static FRHIShaderResourceView* GetMorphTargetBufferForReading(
