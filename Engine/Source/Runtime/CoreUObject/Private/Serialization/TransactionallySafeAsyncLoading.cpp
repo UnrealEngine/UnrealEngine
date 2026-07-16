@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "Async/Mutex.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
@@ -82,11 +83,27 @@ static FAutoConsoleVariableRef CVarAutoRTFMUseNewAbort(
 // To get this to work we detect the case where we are aborting-and-retrying to do a
 // sync-load for a package that already exists, and this case can *only* occur when
 // a package has been trashed and then a new sync-load has been issued in the same
-// transaction nest. We have to rename the old package temporarily, load a new package
-// that'll get a new object backing it, then rename the old package back to the original
-// package name. This ensures that we have both `A` (the original package we are going
-// to trash) and `B` (the new package ready to take over once `A` is trashed and we do
-// the sync-load) ready for the transactional retry.
+// transaction nest. In that case we load the new package under a synthetic unique
+// name so that it gets a new object backing it. This ensures that we have both `A`
+// (the original package we are going to trash) and `B` (the new package ready to
+// take over once `A` is trashed and we do the sync-load) ready for the transactional
+// retry.
+//
+// A related subtlety is that the retried transaction must observe the same world
+// state as its first attempt - a package that is sync-loaded part way through the
+// transaction must not be discoverable (EG. via `FindObject`) at the start of the
+// retry, and must only become discoverable at the point in the transaction where the
+// load actually occurs (where the package-cache-hit renames it to its real name, a
+// rename that runs in the closed so that it rolls back and reapplies correctly
+// across further aborts in the same nest). In the trashing case above this falls out
+// of loading under the synthetic name. In the common case where the real name is
+// free, we instead load under the *real* name - so that the package registers with
+// the underlying loader under its real `FPackageId` rather than one derived from a
+// synthetic name, which would otherwise leave a stale identity in the loader's
+// global import store after the rename (and could later crash when a second
+// import store identity was created for the same package) - and then hide the
+// package behind a synthetic unique name once the flush completes, which is a pure
+// `FName` rename that does not affect the package's identity in the loader.
 class FTransactionallySafeAsyncPackageLoader final : public IAsyncPackageLoader
 {
 public:
@@ -431,9 +448,11 @@ public:
 					{
 						bRetryingForSyncLoad = false;
 						UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
-						DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
+						TArray<FName> PackageNamesToHide;
+						DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true, &PackageNamesToHide);
 						UpdateMaxFlushedRequestId(RequestIdsClone);
 						WrappedPackageLoader->FlushLoading(RequestIdsClone);
+						HidePackagesLoadedDuringRetry(PackageNamesToHide);
 						UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
 					});
 					AutoRTFM::CascadingRetryTransaction();
@@ -722,15 +741,51 @@ private:
 			InLoadFlags);
 	}
 
-	void DrainTransactionallyDeferredLoadPackages(TArray<int32>* RequestIds = nullptr, const bool bLogPackagePaths = false)
+	void DrainTransactionallyDeferredLoadPackages(TArray<int32>* RequestIds = nullptr, const bool bLogPackagePaths = false, TArray<FName>* OutPackageNamesToHide = nullptr)
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 		const bool bIsRetrying = AutoRTFM::IsRetrying();
 
 		for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
 		{
+			// When we are draining during a retry the packages we load must not be
+			// discoverable under their real names when the transaction re-executes,
+			// because the retried transaction has to observe the same world state as its
+			// first attempt (the package must only become findable at the point in the
+			// transaction where the load actually occurs, when the package-cache-hit
+			// renames it to its real name).
+			//
+			// How we achieve that depends on whether the real name is currently taken:
+			//
+			// - If a package with the same name still exists, the package was trashed and
+			//   then sync-loaded again within the same transaction nest (we are draining
+			//   *after* the abort has rolled back the trash-rename, so the old package is
+			//   back under its original name). We must load under a synthetic unique name
+			//   so that both the old package (to be trashed again on retry) and a fresh
+			//   one exist side by side.
+			//
+			// - If the real name is free, we load under the real name - ensuring the
+			//   package registers with the underlying loader under its real `FPackageId`
+			//   (rather than one derived from a synthetic name, which would leave a stale
+			//   import store identity behind after the rename to the real name) - and then
+			//   hide it behind a synthetic unique name once the flush has completed (see
+			//   `HidePackagesLoadedDuringRetry`). Hiding is a pure `FName` rename that
+			//   does not affect the package's identity in the underlying loader.
+			const FName PackageName = Payload.CustomPackageName.IsNone()
+				? Payload.PackagePath.GetPackageFName()
+				: Payload.CustomPackageName;
+
+			const bool bNameCollision = bIsRetrying && (FindObjectFast<UPackage>(nullptr, PackageName) != nullptr);
+
+			const bool bUseSyntheticName = bIsRetrying && (bNameCollision || (nullptr == OutPackageNamesToHide));
+
+			if (bIsRetrying && !bUseSyntheticName)
+			{
+				OutPackageNamesToHide->Add(PackageName);
+			}
+
 			const int32 RequestId = LoadAndCachePackage(Payload.PackagePath,
-				bIsRetrying ? MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage) : Payload.CustomPackageName,
+				bUseSyntheticName ? MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage) : PackageName,
 				bIsRetrying ? FLoadPackageAsyncDelegate() : Payload.CompletionDelegate,
 				Payload.PackageFlags,
 				Payload.PIEInstanceID,
@@ -753,6 +808,37 @@ private:
 		}
 
 		TransactionallyDeferredLoadPackages.Empty();
+	}
+
+	// Renames packages that were loaded under their real names during a transactional
+	// retry to synthetic unique names so that the retried transaction observes the same
+	// world state as its first attempt: the packages must not be discoverable by name
+	// until the point in the transaction where the load actually occurs, at which point
+	// the package-cache-hit renames them back to their real names (a rename that runs
+	// in the closed, so it correctly rolls back and reapplies across further aborts in
+	// the same transaction nest). Unlike loading under a synthetic name from the start,
+	// this hiding is a pure `FName` rename - the package's `FPackageId`, and thus its
+	// identity in the underlying loader's global import store, remains derived from its
+	// real name, so no stale import store identity is left behind once the rename back
+	// to the real name is committed.
+	void HidePackagesLoadedDuringRetry(const TArray<FName>& PackageNames)
+	{
+		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
+
+		for (const FName& PackageName : PackageNames)
+		{
+			UPackage* const Package = FindObjectFast<UPackage>(nullptr, PackageName);
+
+			// The load could have failed (eg. the package was missing on disk), in which
+			// case there is nothing to hide.
+			if (nullptr == Package)
+			{
+				continue;
+			}
+
+			const FName HiddenName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage);
+			Package->Rename(*HiddenName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+		}
 	}
 
 	void DiscardTransactionallyDeferredLoadPackages()

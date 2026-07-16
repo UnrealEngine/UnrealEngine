@@ -6,6 +6,7 @@
 #include "AutoRTFM/Testing.h"
 #include "MyAutoRTFMTestObject.h"
 #include "MyAutoRTFMTestObjectWithPostLoad.h"
+#include "IO/PackageId.h"
 #include "Misc/PackageName.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/ObjectRedirector.h"
@@ -578,6 +579,57 @@ TEST_CASE("UPackage.AsyncLoading")
 			REQUIRE(Objects.Num() == 1);
 			REQUIRE(Objects[0] == Package);
 		});
+	}
+
+	SECTION("Sync load of never-loaded package registers under its real package id")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		// Make sure the package doesn't exist.
+		REQUIRE(FindObject<UPackage>(nullptr, *Name) == nullptr);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+			REQUIRE(Package->GetFName() == FName(*Name));
+		});
+
+		UPackage* const Package = FindObject<UPackage>(nullptr, *Name);
+		REQUIRE(Package);
+
+		// Make sure the package IDs match.
+		REQUIRE(Package->GetPackageId() == FPackageId::FromName(Package->GetFName()));
+	}
+
+	SECTION("Package reloaded over a trashed package registers under a synthetic package id")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		UPackage* ReloadedPackage = nullptr;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+
+			TrashObject(Package);
+
+			ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(ReloadedPackage);
+			REQUIRE(ReloadedPackage->GetFName() == Name);
+
+			REQUIRE(Package != ReloadedPackage);
+		});
+
+		UPackage* const Package = FindObject<UPackage>(nullptr, *Name);
+		REQUIRE(Package);
+		REQUIRE(Package == ReloadedPackage);
+
+		// #jira SOL-9674 - We can't assert this yet because a package trashed and reloaded in a transaction won't necessarily have the correct `FPackageId`.
+		// REQUIRE(Package->GetPackageId() == FPackageId::FromName(Package->GetFName()));
 	}
 
 	SECTION("Trash Package that was created in same transaction as reloaded")
