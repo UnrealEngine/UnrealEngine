@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -468,6 +469,139 @@ namespace EpicGames.Core.Tests
 			// Check multi-line formatting
 			string[] lines = lockString.Split('\n');
 			Assert.IsGreaterThanOrEqualTo(2, lines.Length);
+		}
+
+		// No BCL API creates an NTFS directory junction. mklink /J needs no privilege (unlike symlinks,
+		// which require SeCreateSymbolicLink / Developer Mode), so it is the reliable way to build one in CI.
+		static void CreateJunction(string linkDir, string targetDir)
+		{
+			ProcessStartInfo psi = new("cmd.exe", $"/c mklink /J \"{linkDir}\" \"{targetDir}\"")
+			{
+				UseShellExecute = false,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				CreateNoWindow = true,
+			};
+			using Process proc = Process.Start(psi)!;
+			string stderr = proc.StandardError.ReadToEnd();
+			string stdout = proc.StandardOutput.ReadToEnd();
+			proc.WaitForExit();
+			Assert.AreEqual(0, proc.ExitCode, $"mklink /J failed: {stderr}{stdout}");
+			Assert.IsTrue(File.GetAttributes(linkDir).HasFlag(FileAttributes.ReparsePoint),
+				"Expected the created junction to be a reparse point");
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_JunctionInsideTree_TargetContentsSurvive()
+		{
+			// The data-loss regression: a per-agent cache exposed to a sandbox via a junction. Deleting the
+			// sandbox must unlink the junction, NOT recurse through it and wipe the target's real contents.
+			string target = Path.Join(_tempDir.FullName, "CacheTarget");
+			Directory.CreateDirectory(target);
+			string precious = Path.Join(target, "precious.bin");
+			File.WriteAllText(precious, "keep me");
+
+			string sandbox = Path.Join(_tempDir.FullName, "Sandbox");
+			Directory.CreateDirectory(sandbox);
+			CreateJunction(Path.Join(sandbox, "cache"), target);
+
+			FileUtils.ForceDeleteDirectory(sandbox);
+
+			Assert.IsFalse(Directory.Exists(sandbox), "Sandbox tree should be deleted");
+			Assert.IsTrue(Directory.Exists(target), "Junction target directory must survive");
+			Assert.IsTrue(File.Exists(precious), "Junction target contents must survive");
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectoryContents_JunctionInsideTree_TargetContentsSurvive()
+		{
+			// Same guarantee on the public ForceDeleteDirectoryContents entry point (keeps the dir itself).
+			string target = Path.Join(_tempDir.FullName, "CacheTarget2");
+			Directory.CreateDirectory(target);
+			string precious = Path.Join(target, "precious.bin");
+			File.WriteAllText(precious, "keep me");
+
+			string sandbox = Path.Join(_tempDir.FullName, "Sandbox2");
+			Directory.CreateDirectory(sandbox);
+			CreateJunction(Path.Join(sandbox, "cache"), target);
+
+			FileUtils.ForceDeleteDirectoryContents(sandbox);
+
+			Assert.IsTrue(Directory.Exists(sandbox), "Directory itself should remain");
+			Assert.IsFalse(Directory.Exists(Path.Join(sandbox, "cache")), "Junction should be unlinked");
+			Assert.IsTrue(Directory.Exists(target), "Junction target directory must survive");
+			Assert.IsTrue(File.Exists(precious), "Junction target contents must survive");
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_JunctionAsTopLevelTarget_UnlinksOnly()
+		{
+			// Junction passed DIRECTLY to ForceDeleteDirectory: the top-level reparse guard must unlink the
+			// link without recursing into (and emptying) the target.
+			string target = Path.Join(_tempDir.FullName, "CacheTarget3");
+			Directory.CreateDirectory(target);
+			string precious = Path.Join(target, "precious.bin");
+			File.WriteAllText(precious, "keep me");
+
+			string junction = Path.Join(_tempDir.FullName, "DirectJunction");
+			CreateJunction(junction, target);
+
+			FileUtils.ForceDeleteDirectory(junction);
+
+			Assert.IsFalse(Directory.Exists(junction), "Junction link should be removed");
+			Assert.IsTrue(Directory.Exists(target), "Junction target directory must survive");
+			Assert.IsTrue(File.Exists(precious), "Junction target contents must survive");
+		}
+
+		// Ground-truth capability check: creating a directory symlink needs Developer Mode, elevation, or the
+		// SeCreateSymbolicLink privilege. Build agents usually have none, so the symlink test must skip (not
+		// fail) there. Probing beats reading the Developer Mode registry flag: it also accounts for elevation
+		// and held privilege, and won't wrongly skip on an elevated agent that has Dev Mode off.
+		static bool CanCreateDirectorySymlinks()
+		{
+			string probeTarget = Path.Join(Path.GetTempPath(), "symprobe-tgt-" + Guid.NewGuid().ToString()[..8]);
+			string probeLink = Path.Join(Path.GetTempPath(), "symprobe-lnk-" + Guid.NewGuid().ToString()[..8]);
+			try
+			{
+				Directory.CreateDirectory(probeTarget);
+				Directory.CreateSymbolicLink(probeLink, probeTarget);
+				return true;
+			}
+			catch
+			{
+				return false;
+			}
+			finally
+			{
+				try { if (Directory.Exists(probeLink)) { Directory.Delete(probeLink); } } catch { /* best effort */ }
+				try { if (Directory.Exists(probeTarget)) { Directory.Delete(probeTarget); } } catch { /* best effort */ }
+			}
+		}
+
+		[TestMethod]
+		public void ForceDeleteDirectory_DirectorySymlinkInsideTree_TargetContentsSurvive()
+		{
+			// The other name-surrogate kind (IO_REPARSE_TAG_SYMLINK). Skips (does not fail) when the machine
+			// cannot create directory symlinks - e.g. a build agent without Developer Mode/elevation/privilege.
+			if (!CanCreateDirectorySymlinks())
+			{
+				Assert.Inconclusive("Skipped: this machine cannot create directory symlinks (Developer Mode off / no privilege).");
+			}
+
+			string target = Path.Join(_tempDir.FullName, "SymTarget");
+			Directory.CreateDirectory(target);
+			string precious = Path.Join(target, "precious.bin");
+			File.WriteAllText(precious, "keep me");
+
+			string sandbox = Path.Join(_tempDir.FullName, "SymSandbox");
+			Directory.CreateDirectory(sandbox);
+			Directory.CreateSymbolicLink(Path.Join(sandbox, "link"), target);
+
+			FileUtils.ForceDeleteDirectory(sandbox);
+
+			Assert.IsFalse(Directory.Exists(sandbox), "Sandbox tree should be deleted");
+			Assert.IsTrue(Directory.Exists(target), "Symlink target directory must survive");
+			Assert.IsTrue(File.Exists(precious), "Symlink target contents must survive");
 		}
 	}
 }

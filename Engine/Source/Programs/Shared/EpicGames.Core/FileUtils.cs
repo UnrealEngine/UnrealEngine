@@ -637,6 +637,11 @@ namespace EpicGames.Core
 		const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;
 		const uint FILE_ATTRIBUTE_NORMAL = 0x80;
 		const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+		// Set in a reparse tag when the reparse point is a name surrogate — a junction
+		// (IO_REPARSE_TAG_MOUNT_POINT) or a directory symlink (IO_REPARSE_TAG_SYMLINK). It is NOT set for
+		// cloud-files/ProjFS/dedup/WCI reparse points, which are real directories whose contents must be
+		// recursed into. FindFirstFileW supplies the tag in WIN32_FIND_DATA.dwReserved0.
+		const uint IO_REPARSE_TAG_NAME_SURROGATE_BIT = 0x20000000;
 
 		const string RawPathPrefix = "\\\\?\\";
 
@@ -702,7 +707,19 @@ namespace EpicGames.Core
 								{
 									SetFileAttributesW(fullName, (uint)(findData.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY));
 								}
-								ForceDeleteLongDirectoryWin32(fullName, usePosixFallback, logger);
+								if ((findData.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+									&& (findData.dwReserved0 & IO_REPARSE_TAG_NAME_SURROGATE_BIT) != 0)
+								{
+									// Junction (IO_REPARSE_TAG_MOUNT_POINT) or directory symlink: unlink the reparse
+									// point ONLY. RemoveDirectory deletes the link regardless of the target's contents
+									// and never touches the target. Do NOT recurse: FindFirstFileW on the link path would
+									// enumerate (and delete) the TARGET's real contents.
+									RemoveDirectoryWin32(fullName);
+								}
+								else
+								{
+									ForceDeleteLongDirectoryWin32(fullName, usePosixFallback, logger, topLevel: false);
+								}
 							}
 						}
 						else
@@ -728,17 +745,35 @@ namespace EpicGames.Core
 		}
 
 		[SupportedOSPlatform("windows")]
-		private static void ForceDeleteLongDirectoryWin32(string dirName, bool usePosixFallback = false, ILogger? logger = null)
+		private static void ForceDeleteLongDirectoryWin32(string dirName, bool usePosixFallback = false, ILogger? logger = null, bool topLevel = true)
 		{
-			ForceDeleteLongDirectoryContentsWin32(dirName, usePosixFallback, logger);
-
-			// Clear read-only on the directory itself before attempting removal
 			int attrs = GetFileAttributesW(dirName);
+
+			// If the top-level target is itself a reparse point, do NOT enumerate through it — FindFirstFileW
+			// would transparently list (and delete) the link target's contents. At the top level we only have
+			// the attribute, not the reparse tag, so this is a blanket check: a non-surrogate reparse root
+			// (cloud-files/ProjFS/dedup) fails loud with ERROR_DIR_NOT_EMPTY below rather than silently eating
+			// a target. On recursive calls (topLevel == false) the enumerating loop has already diverted
+			// name-surrogate junctions/symlinks to RemoveDirectoryWin32, so anything reaching here is a real
+			// directory whose contents MUST be recursed — even if it carries a non-surrogate reparse tag.
+			bool isReparsePoint = attrs != -1 && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+			if (!(topLevel && isReparsePoint))
+			{
+				ForceDeleteLongDirectoryContentsWin32(dirName, usePosixFallback, logger);
+			}
+
+			// Clear read-only on the directory/link itself before attempting removal
 			if (attrs != -1 && (attrs & FILE_ATTRIBUTE_READONLY) != 0)
 			{
 				SetFileAttributesW(dirName, (uint)(attrs & ~FILE_ATTRIBUTE_READONLY));
 			}
 
+			RemoveDirectoryWin32(dirName);
+		}
+
+		[SupportedOSPlatform("windows")]
+		private static void RemoveDirectoryWin32(string dirName)
+		{
 			if (!RemoveDirectory(dirName))
 			{
 				int errorCode = Marshal.GetLastWin32Error();
