@@ -638,6 +638,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	LastSelectionType = ESelectionType::None;
 
+	bAutoNavToFirstData = true;
+	bKeepAutoNavPosition = false;
+	AutoNavTargetStartTime = 0.0;
+	AutoNavAccumTime = AutoNavPollingInterval;
+
 	//ThisGeometry
 
 	bDrawTopSeparatorLine = false;
@@ -768,7 +773,23 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 	Viewport.SetPosY(ToolbarHeight);
 	Viewport.UpdateSize(FMath::RoundToFloat(ViewWidth), FMath::RoundToFloat(ViewHeight) - Viewport.GetPosY() - HorizontalScrollBarHeight);
 
-	if (!bIsPanning && !bAutoScroll)
+	// Release the one-time auto-navigation hold (see bAutoNavToFirstData) once either the
+	// target position is within the normal horizontal scroll limits or the user has moved the viewport horizontally
+	if (bKeepAutoNavPosition)
+	{
+		double MinT, MaxT;
+		Viewport.GetHorizontalScrollLimits(MinT, MaxT);
+		const double CurrentStartTime = Viewport.GetStartTime();
+		const double OnePixelInTime = 1.0 / Viewport.GetScaleX();
+		const bool bUserMovedView = !FMath::IsNearlyEqual(CurrentStartTime, AutoNavTargetStartTime, OnePixelInTime);
+		const bool bWithinLimits = CurrentStartTime >= MinT && CurrentStartTime <= MaxT;
+		if (bUserMovedView || bWithinLimits)
+		{
+			bKeepAutoNavPosition = false;
+		}
+	}
+
+	if (!bIsPanning && !bAutoScroll && !bKeepAutoNavPosition)
 	{
 		// Elastic snap to horizontal time limits.
 		if (Viewport.EnforceHorizontalScrollLimits(0.5)) // 0.5 is the interpolation factor
@@ -868,6 +889,57 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 
 			ScrollAtTime(MinStartTime);
 			LastAutoScrollTime = CurrentTime;
+		}
+	}
+
+	if (bAutoNavToFirstData)
+	{
+		if (!IsInTimingProfiler() || bAutoScroll)
+		{
+			bAutoNavToFirstData = false;
+		}
+		else if (Session.IsValid())
+		{
+			AutoNavAccumTime += InDeltaTime;
+			if (AutoNavAccumTime > AutoNavPollingInterval)
+			{
+				AutoNavAccumTime = 0.0;
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				const double SearchStartTime = 20.0;
+				const double SearchEndTime = Session->GetDurationSeconds();
+				double FirstEventStart = std::numeric_limits<double>::max();
+				for (auto& Entry : AllTracks)
+				{
+					TSharedPtr<FBaseTimingTrack>& Track = Entry.Value;
+					if (Track->IsVisible())
+					{
+						const TSharedPtr<const ITimingEvent> FoundEvent = Track->SearchEvent(FTimingEventSearchParameters(SearchStartTime, SearchEndTime, ETimingEventSearchFlags::StopAtFirstMatch));
+						if (FoundEvent)
+						{
+							FirstEventStart = FMath::Min(FoundEvent->GetStartTime(), FirstEventStart);
+						}
+					}
+				}
+
+				if (FirstEventStart < std::numeric_limits<double>::max())
+				{
+					bAutoNavToFirstData = false;
+					constexpr double MinValueToNav = 30.0;
+					constexpr double EmptyTimeToShow = 5.0;
+					if (FirstEventStart > MinValueToNav)
+					{
+						ScrollAtTime(FirstEventStart - EmptyTimeToShow);
+						// Hold this position against the elastic scroll-limit snapping until the analyzed
+						// session grows enough to keep it on screen or the user moves the view.
+						bKeepAutoNavPosition = true;
+						AutoNavTargetStartTime = Viewport.GetStartTime();
+					}
+				}
+				else if (Session->IsAnalysisComplete())
+				{
+					bAutoNavToFirstData = false;
+				}
+			}
 		}
 	}
 

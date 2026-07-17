@@ -874,6 +874,13 @@ protected:
 	const FName QuickFindTabId;
 	bool bUpdateFilters = true;
 	bool bIsSimplifiedMode = false;
+	bool bAutoNavToFirstData = true;
+	// While true, the one-time auto-navigation to the first data
+	// holds its position and is NOT overridden by the elastic horizontal scroll-limit snapping.
+	bool bKeepAutoNavPosition = false;
+	double AutoNavTargetStartTime = 0.0;
+	static constexpr double AutoNavPollingInterval = 0.5;
+	double AutoNavAccumTime = AutoNavPollingInterval;
 
 	// Used only between the creation of the widget and the spawning of the owning tab. When the tab is spawned, we relinquish ownership.
 	TSharedPtr<::Insights::SQuickFind> QuickFindWidgetSharedPtr;
