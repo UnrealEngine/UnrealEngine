@@ -1317,9 +1317,8 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 		return RunCommandletFromCmdLine(Cmd, Diags);
 	};
 
-	bool bShouldExit = false;
 	int32 ConsecutiveAcceptFailures = 0;
-	while (!bShouldExit)
+	while (true)
 	{
 		// Pump the core ticker so the MCP HTTP server (registered via FTSTicker) can service
 		// requests when -mcp coexists with -daemon. Cheap when no work is pending.
@@ -1354,7 +1353,6 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 				UE_LOGF(LogUnrealConsole, Error,
 					"Daemon Accept() failed %d times in a row; exiting.",
 					ConsecutiveAcceptFailures);
-				bShouldExit = true;
 				break;
 			}
 			FPlatformProcess::Sleep(AcceptFailureBackoffSeconds);
@@ -1384,7 +1382,6 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 
 		if (Result.bShouldExit)
 		{
-			bShouldExit = true;
 			break;
 		}
 
