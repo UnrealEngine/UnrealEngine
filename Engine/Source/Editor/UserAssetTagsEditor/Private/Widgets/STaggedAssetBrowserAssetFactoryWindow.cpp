@@ -24,8 +24,11 @@ void STaggedAssetBrowserAssetFactoryWindow::Construct(const FArguments& InArgs, 
 		AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(CreatedClass.Get());
 	}
 
-	FSlateApplication::Get().OnFocusChanging().AddSP(this, &STaggedAssetBrowserAssetFactoryWindow::CloseIfOtherWindowFocused);
-	
+	if(InArgs._bCloseWhenFocusLost)
+	{
+		FSlateApplication::Get().OnFocusChanging().AddSP(this, &STaggedAssetBrowserAssetFactoryWindow::CloseIfOtherWindowFocused);
+	}
+
 	AsyncFactoryArguments = InArgs._AsyncFactoryArguments;
 	AdditionalFactorySettingsClass = InArgs._AdditionalFactorySettingsClass;
 	bAllowEmptyAssetCreation = InArgs._bAllowEmptyAssetCreation;
@@ -226,11 +229,45 @@ void STaggedAssetBrowserAssetFactoryWindow::AddReferencedObjects(FReferenceColle
 
 void STaggedAssetBrowserAssetFactoryWindow::CloseIfOtherWindowFocused(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldWidgetPath,	const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget)
 {
-	// If the focus path no longer contains our window, close it
-	if (!NewWidgetPath.ContainsWidget(this))
+	// A focus change with no destination widget is a transient handoff (e.g. focus being cleared
+	// while a popup is torn down), not a deliberate switch to another window.
+	if (!NewWidgetPath.IsValid())
 	{
-		Cancel();
+		return;
 	}
+
+	// Still somewhere inside our own window.
+	if (NewWidgetPath.ContainsWidget(this))
+	{
+		return;
+	}
+
+	// Popups we spawn (filter/context menus, tooltips, notification toasts, cursor decorators) each
+	// live in their own top-level window, so focus landing in one is not a real focus loss. Treating
+	// these as "focus lost" is what closed the window when its filter dropdown opened, or when a
+	// notification toast grabbed focus after the wizard was summoned.
+	const TSharedRef<SWindow> NewWindow = NewWidgetPath.GetWindow();
+	switch (NewWindow->GetType())
+	{
+	case EWindowType::Menu:
+	case EWindowType::ToolTip:
+	case EWindowType::Notification:
+	case EWindowType::CursorDecorator:
+		return;
+	default:
+		break;
+	}
+
+	// A window parented to us (e.g. a child dialog) is still part of this wizard's UI.
+	for (TSharedPtr<SWindow> Ancestor = NewWindow->GetParentWindow(); Ancestor.IsValid(); Ancestor = Ancestor->GetParentWindow())
+	{
+		if (Ancestor.Get() == this)
+		{
+			return;
+		}
+	}
+
+	Cancel();
 }
 
 #undef LOCTEXT_NAMESPACE

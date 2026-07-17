@@ -36,6 +36,8 @@ public:
 		SLATE_ARGUMENT_DEFAULT(bool, bUseAssetDefinition) = true;
 		/** If empty asset creation is allowed, a "Create Empty" button will show up on the bottom left that will terminate the window without a selection. */
 		SLATE_ARGUMENT_DEFAULT(bool, bAllowEmptyAssetCreation) = true;
+		/** If true, the window cancels itself when focus moves to an unrelated window. Menus, tooltips and notifications spawned by this window do not count as losing focus. */
+		SLATE_ARGUMENT_DEFAULT(bool, bCloseWhenFocusLost) = true;
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, UClass& CreatedClass);
