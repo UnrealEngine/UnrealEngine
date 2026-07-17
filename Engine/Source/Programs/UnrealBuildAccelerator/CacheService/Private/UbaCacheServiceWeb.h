@@ -181,9 +181,11 @@ function fmtWhen(agoMs) { // agoMs = ms since the event, as of the last poll
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 
-const MAX_SAMPLES = 120;
+const WINDOW_MS = 120000; // graphs show a fixed 2 min window (x-axis is time, so faster polling = denser, not faster scroll)
+const HITWIN_MS = 15000;  // hit-rate smoothing window
+const MAX_SAMPLES = 6000; // safety cap on stored samples (2 min at 0.1s = 1200; headroom)
 let prev = null;
-const history = []; // {t, sentRate, recvRate}
+const history = []; // {t, sentRate, recvRate, dFetch, dHit}
 
 function render(s) {
   $('errbanner').classList.remove('show');
@@ -264,7 +266,9 @@ function render(s) {
     }
     const dFetch = Math.max(0, s.fetchCount - prev.fetchCount);
     const dHit = Math.max(0, s.hitCount - prev.hitCount);
-    history.push({ t: Date.now(), sentRate, recvRate, dFetch, dHit });
+    const nowT = Date.now();
+    history.push({ t: nowT, sentRate, recvRate, dFetch, dHit });
+    while (history.length && history[0].t < nowT - WINDOW_MS) history.shift(); // prune by time, not count
     if (history.length > MAX_SAMPLES) history.shift();
   }
   prev = s;
@@ -559,7 +563,7 @@ $('bucketsbulk').onclick = async () => {
 )UBAHTML"
 R"UBAHTML(const canvas = $('chart');
 const ctx = canvas.getContext('2d');
-let hoverIndex = -1;
+let hoverT = null;
 
 function chartGeometry() {
   const dpr = window.devicePixelRatio || 1;
@@ -594,34 +598,38 @@ function drawChart() {
     ctx.fillText(fmtBytes(maxRate * i / 2) + '/s', 4, y + (i ? 10 : -2));
   }
 
-  const x = i => g.padL + (history.length < 2 ? 0 : plotW * i / (MAX_SAMPLES - 1));
+  const nowT = Date.now();
+  const x = t => g.padL + plotW * (1 - (nowT - t) / WINDOW_MS); // time-based: right edge = now, left = now-WINDOW_MS
   const y = v => g.padT + plotH - plotH * (v / maxRate);
   const drawSeries = (key, color) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    history.forEach((p, i) => i ? ctx.lineTo(x(i), y(p[key])) : ctx.moveTo(x(i), y(p[key])));
+    history.forEach((p, i) => i ? ctx.lineTo(x(p.t), y(p[key])) : ctx.moveTo(x(p.t), y(p[key])));
     ctx.stroke();
   };
   drawSeries('sentRate', style.getPropertyValue('--sent').trim());
   drawSeries('recvRate', style.getPropertyValue('--recv').trim());
 
-  if (hoverIndex >= 0 && hoverIndex < history.length) {
-    const p = history[hoverIndex];
-    ctx.strokeStyle = style.getPropertyValue('--baseline').trim();
-    ctx.beginPath();
-    ctx.moveTo(x(hoverIndex) + 0.5, g.padT);
-    ctx.lineTo(x(hoverIndex) + 0.5, g.padT + plotH);
-    ctx.stroke();
-    for (const [key, color] of [['sentRate', '--sent'], ['recvRate', '--recv']]) {
-      ctx.fillStyle = style.getPropertyValue(color).trim();
+  if (hoverT !== null) {
+    let p = null, best = 1e18;
+    for (const s of history) { const d = Math.abs(s.t - hoverT); if (d < best) { best = d; p = s; } }
+    if (p) {
+      ctx.strokeStyle = style.getPropertyValue('--baseline').trim();
       ctx.beginPath();
-      ctx.arc(x(hoverIndex), y(p[key]), 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = style.getPropertyValue('--surface').trim();
-      ctx.lineWidth = 2;
+      ctx.moveTo(x(p.t) + 0.5, g.padT);
+      ctx.lineTo(x(p.t) + 0.5, g.padT + plotH);
       ctx.stroke();
+      for (const [key, color] of [['sentRate', '--sent'], ['recvRate', '--recv']]) {
+        ctx.fillStyle = style.getPropertyValue(color).trim();
+        ctx.beginPath();
+        ctx.arc(x(p.t), y(p[key]), 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = style.getPropertyValue('--surface').trim();
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
   }
 }
@@ -655,17 +663,18 @@ function drawHitChart() {
     hitCtx.fillText((50 * i) + '%', 4, gy + (i ? 10 : -2));
   }
 
-  const WINDOW = 30; // rolling window so sparse fetch traffic still draws a readable line
+  // hit% smoothed over a fixed time window per point (time-based so it's stable across poll rates)
   const pts = history.map((p, i) => {
     let fetches = 0, hits = 0;
-    for (let j = Math.max(0, i - WINDOW + 1); j <= i; ++j) {
+    for (let j = i; j >= 0 && history[j].t > p.t - HITWIN_MS; --j) {
       fetches += history[j].dFetch || 0;
       hits += history[j].dHit || 0;
     }
     return fetches ? 100 * hits / fetches : null;
   });
 
-  const x = i => padL + (history.length < 2 ? 0 : plotW * i / (MAX_SAMPLES - 1));
+  const nowT = Date.now();
+  const x = t => padL + plotW * (1 - (nowT - t) / WINDOW_MS);
   const y = v => padT + plotH - plotH * (v / 100);
   hitCtx.strokeStyle = style.getPropertyValue('--sent').trim();
   hitCtx.lineWidth = 2;
@@ -674,8 +683,8 @@ function drawHitChart() {
   let started = false;
   pts.forEach((pct, i) => {
     if (pct === null) { started = false; return; } // gap only when no fetches in the whole window
-    if (started) hitCtx.lineTo(x(i), y(pct));
-    else hitCtx.moveTo(x(i), y(pct));
+    if (started) hitCtx.lineTo(x(history[i].t), y(pct));
+    else hitCtx.moveTo(x(history[i].t), y(pct));
     started = true;
   });
   hitCtx.stroke();
@@ -686,18 +695,21 @@ canvas.addEventListener('mousemove', e => {
   const rect = canvas.getBoundingClientRect();
   const g = chartGeometry();
   const plotW = g.w - g.padL - g.padR;
-  hoverIndex = Math.round((e.clientX - rect.left - g.padL) / plotW * (MAX_SAMPLES - 1));
-  hoverIndex = Math.max(0, Math.min(history.length - 1, hoverIndex));
-  const p = history[hoverIndex];
+  const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - g.padL) / plotW));
+  hoverT = Date.now() - (1 - frac) * WINDOW_MS; // pixel -> time
+  let p = null, best = 1e18;
+  for (const s of history) { const d = Math.abs(s.t - hoverT); if (d < best) { best = d; p = s; } }
   const tip = $('tooltip');
-  tip.style.display = 'block';
-  tip.textContent = fmtBytes(p.sentRate) + '/s sent, ' + fmtBytes(p.recvRate) + '/s received';
-  tip.style.left = Math.min(e.clientX - rect.left + 14, rect.width - 200) + 'px';
-  tip.style.top = '30px';
+  if (p) {
+    tip.style.display = 'block';
+    tip.textContent = fmtBytes(p.sentRate) + '/s sent, ' + fmtBytes(p.recvRate) + '/s received';
+    tip.style.left = Math.min(e.clientX - rect.left + 14, rect.width - 200) + 'px';
+    tip.style.top = '30px';
+  }
   drawChart();
 });
 canvas.addEventListener('mouseleave', () => {
-  hoverIndex = -1;
+  hoverT = null;
   $('tooltip').style.display = 'none';
   drawChart();
 });
