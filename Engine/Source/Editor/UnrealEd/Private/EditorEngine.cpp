@@ -3538,30 +3538,25 @@ void UEditorEngine::GetReferencedAssetsForEditorSelection(TArray<UObject*>& Obje
 		}
 	}
 
-	for ( FSelectionIterator It( GetSelectedActorIterator() ) ; It ; ++It )
+	// Gather hard asset references through ITypedElementAssetDataInterface
+	if (UTypedElementSelectionSet* SelectionSet = GetSelectedActors()->GetElementSelectionSet())
 	{
-		AActor* Actor = static_cast<AActor*>( *It );
-		checkSlow( Actor->IsA(AActor::StaticClass()) );
-
-		TArray<UObject*> ActorObjects;
-		Actor->GetReferencedContentObjects(ActorObjects);
-
-		// If Blueprint assets should take precedence over any other referenced asset, check if there are any blueprints in this actor's list
-		// and if so, add only those.
-		if (bIgnoreOtherAssetsIfBPReferenced && ActorObjects.ContainsByPredicate([](UObject* Obj) { return Obj && Obj->IsA(UBlueprint::StaticClass()); }))
+		SelectionSet->ForEachSelectedElement<ITypedElementAssetDataInterface>(
+			[&Objects, bIgnoreOtherAssetsIfBPReferenced](const TTypedElement<ITypedElementAssetDataInterface>& Element)
 		{
-			for (UObject* Object : ActorObjects)
+			const FTypedElementAssetDataReferencedOptions Options = FTypedElementAssetDataReferencedOptions()
+				.SetOnlyTopLevelAsset(bIgnoreOtherAssetsIfBPReferenced)
+				.SetIncludeSoftReferences(false);
+			for (const FAssetData& AssetData : Element.GetAllReferencedAssetDatas(Options))
 			{
-				if (Object && Object->IsA(UBlueprint::StaticClass()))
+				if (UObject* Asset = AssetData.GetAsset())
 				{
-					Objects.Add(Object);
+					Objects.AddUnique(Asset);
 				}
 			}
-		}
-		else
-		{
-			Objects.Append(ActorObjects);
-		}
+
+			return true;
+		});
 	}
 }
 
@@ -3574,6 +3569,9 @@ void UEditorEngine::GetSoftReferencedAssetsForEditorSelection(TArray<FSoftObject
 
 		Actor->GetSoftReferencedContentObjects(SoftObjects);
 	}
+
+	// TODO: Once we have non-actors that have soft references, we'll probably want to use a typed element
+	//  interface, and add the ability to only get soft references.
 }
 
 // Note about the TEDS query getters: For now we lazily register the queries ourselves. However,

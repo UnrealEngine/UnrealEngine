@@ -669,6 +669,55 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 		// This menu will mostly follow FLevelEditorContextMenu::RegisterActorContextMenu as more support for
 		//  non-actors is added.
 
+		// Check if current selection has any referenced assets that can be edited
+		TArray< UObject* > ReferencedAssets;
+		GEditor->GetReferencedAssetsForEditorSelection(ReferencedAssets);
+
+		TArray< FSoftObjectPath> SoftReferencedAssets;
+		GEditor->GetSoftReferencedAssetsForEditorSelection(SoftReferencedAssets);
+
+		// Edit and Find entries (a) always appear in main menu, and (b) appear in right-click menu if referenced asset is available
+		if (LevelEditorContext->ContextType == ELevelEditorMenuContext::MainMenu || ReferencedAssets.Num() > 0 || SoftReferencedAssets.Num() > 0)
+		{
+			// Asset type icon is used in multiple places below
+			FSlateIcon AssetIcon = ReferencedAssets.Num() == 1 ? FSlateIconFinder::FindIconForClass(ReferencedAssets[0]->GetClass()) : FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Default");
+
+			FToolMenuSection& Section = InMenu->AddSection("AssetOptions", LOCTEXT("AssetOptionsHeading", "Asset Options"));
+
+			Section.AddMenuEntry(FGlobalEditorCommonCommands::Get().FindInContentBrowser);
+
+			if (ReferencedAssets.Num() == 0)
+			{
+				Section.AddMenuEntry(
+					FLevelEditorCommands::Get().EditAsset,
+					TAttribute<FText>(), // use command's label
+					TAttribute<FText>(), // use command's tooltip
+					AssetIcon
+				);
+			}
+			else if (ReferencedAssets.Num() == 1)
+			{
+				UObject* Asset = ReferencedAssets[0];
+				const FString AssetLabel = Cast<AActor>(Asset) ? Cast<AActor>(Asset)->GetActorNameOrLabel() : Asset->GetName();
+
+				Section.AddMenuEntry(
+					FLevelEditorCommands::Get().EditAsset,
+					FText::Format(LOCTEXT("EditAssociatedAsset", "Edit {0}"), FText::FromString(AssetLabel)),
+					TAttribute<FText>(), // use command's tooltip
+					AssetIcon
+				);
+			}
+			else if (ReferencedAssets.Num() > 1)
+			{
+				Section.AddMenuEntry(
+					FLevelEditorCommands::Get().EditAssetNoConfirmMultiple,
+					LOCTEXT("EditAssociatedAssetsMultiple", "Edit Multiple Assets"),
+					TAttribute<FText>(), // use command's tooltip
+					AssetIcon
+				);
+			}
+		}
+
 		{
 			// Options that affect the current viewport.
 			FToolMenuSection& Section = InMenu->AddSection("ElementViewOptions", LOCTEXT("ViewOptionsHeading", "View Options"));
@@ -715,9 +764,6 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 			// Options for editing, transforming, and manipulating this element
 			FToolMenuSection& Section = InMenu->AddSection("ElementOptions", LOCTEXT("ElementOptionsHeading", "Element Options"));
 
-			// TODO: Duplicate and Rename in this submenu still need implementing. Duplicate requires implementing
-			//  UEntityElementWorldInterface::DuplicateElements, whereas Rename requires support from the outliner,
-			//  as the outliner requires something to be selected in it.
 			Section.AddSubMenu(
 				"EditSubMenu",
 				LOCTEXT("EditSubMenu", "Edit"),

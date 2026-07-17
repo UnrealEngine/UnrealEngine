@@ -1604,7 +1604,8 @@ bool FLevelEditorActionCallbacks::FindInContentBrowser_CanExecute()
 
 void FLevelEditorActionCallbacks::EditAsset_Clicked( const EToolkitMode::Type ToolkitMode, TWeakPtr< SLevelEditor > LevelEditor, bool bConfirmMultiple )
 {
-	if( GEditor->GetSelectedActorCount() > 0 )
+	const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
+	if( SelectionSet && SelectionSet->HasSelectedElements() )
 	{
 		TArray< UObject* > ReferencedAssets;
 		const bool bIgnoreOtherAssetsIfBPReferenced = true;
@@ -1649,7 +1650,8 @@ void FLevelEditorActionCallbacks::EditAsset_Clicked( const EToolkitMode::Type To
 
 bool FLevelEditorActionCallbacks::EditAsset_CanExecute()
 {
-	if (GEditor->GetSelectedActorCount() > 0)
+	const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
+	if (SelectionSet && SelectionSet->HasSelectedElements())
 	{
 		TArray< UObject* > ReferencedAssets;
 		const bool bIgnoreOtherAssetsIfBPReferenced = true;

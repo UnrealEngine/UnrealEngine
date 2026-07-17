@@ -588,6 +588,8 @@ void FEntityEditorModule::StartupModule()
 				NewObject<UEntityElementDetailsInterface>(), /*bAllowOverride*/true);
 			Registry->RegisterElementInterface<ITypedElementObjectInterface>(UE::EntityTypedElementSupport::NAME_Entity,
 				NewObject<UEntityElementObjectInterface>(), /*bAllowOverride*/true);
+			Registry->RegisterElementInterface<ITypedElementAssetDataInterface>(UE::EntityTypedElementSupport::NAME_Entity,
+				NewObject<UEntityElementAssetDataInterface>(), /*bAllowOverride*/true);
 			Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(UE::EntityTypedElementSupport::NAME_Entity,
 				NewObject<UEntityTedsTypedElementBridgeInterface>(), /*bAllowOverride*/true);
 			Registry->RegisterElementInterface<ITypedElementEditorVisualizerInterface>(UE::EntityTypedElementSupport::NAME_Entity,

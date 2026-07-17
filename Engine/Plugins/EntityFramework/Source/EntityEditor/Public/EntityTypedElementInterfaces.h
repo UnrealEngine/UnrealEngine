@@ -5,6 +5,7 @@
 #include "Elements/Framework/TypedElementSelectionSet.h" // FTypedElementSelectionCustomization
 #include "Elements/Framework/TypedElementAssetEditorToolkitHostMixin.h"
 #include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
+#include "Elements/Interfaces/TypedElementAssetDataInterface.h"
 #include "Elements/Interfaces/TypedElementDetailsInterface.h"
 #include "Elements/Interfaces/TypedElementEditorVisualizerInterface.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
@@ -180,6 +181,19 @@ class UEntityElementObjectInterface : public UObject, public ITypedElementObject
 
 public:
 	ENTITYEDITOR_API virtual UObject* GetObject(const FTypedElementHandle& InElementHandle) override;
+};
+
+/**
+ * Used to allow "browse to asset" and other asset actions to target prefabs.
+ */
+UCLASS(MinimalAPI)
+class UEntityElementAssetDataInterface : public UObject, public ITypedElementAssetDataInterface
+{
+	GENERATED_BODY()
+
+public:
+	ENTITYEDITOR_API virtual TArray<FAssetData> GetAllReferencedAssetDatas(const FTypedElementHandle& InElementHandle, const FTypedElementAssetDataReferencedOptions& InOptions) override;
+	ENTITYEDITOR_API virtual FAssetData GetAssetData(const FTypedElementHandle& InElementHandle) override;
 };
 
 UCLASS(MinimalAPI)

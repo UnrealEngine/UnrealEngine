@@ -23,9 +23,15 @@ public:
 	FTypedElementAssetDataReferencedOptions& SetOnlyTopLevelAsset(const bool InTopLevelAsset) { bOnlyTopLevelAsset = InTopLevelAsset; return *this; }
 	bool OnlyTopLevelAsset() const { return bOnlyTopLevelAsset; }
 
+	FTypedElementAssetDataReferencedOptions& SetIncludeSoftReferences(const bool InIncludeSoftReferences) { bIncludeSoftReferences = InIncludeSoftReferences; return *this; }
+	bool IncludeSoftReferences() const { return bIncludeSoftReferences; }
+
 private:
 	UPROPERTY(BlueprintReadWrite, Category = "TypedElementInterfaces|AssetData|GetReferencedOptions", meta = (AllowPrivateAccess = true))
 	bool bOnlyTopLevelAsset = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "TypedElementInterfaces|AssetData|GetReferencedOptions", meta = (AllowPrivateAccess = true))
+	bool bIncludeSoftReferences = true;
 };
 
 UINTERFACE(MinimalAPI, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))

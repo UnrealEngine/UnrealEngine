@@ -48,19 +48,22 @@ TArray<FAssetData> UActorElementEditorAssetDataInterface::GetAllReferencedAssetD
 				}
 			}
 
-			TArray<FSoftObjectPath> SoftObjects;
-			RawActorPtr->GetSoftReferencedContentObjects(SoftObjects);
-			if (SoftObjects.Num())
+			if (InOptions.IncludeSoftReferences())
 			{
-				IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-
-				for (const FSoftObjectPath& SoftObject : SoftObjects)
+				TArray<FSoftObjectPath> SoftObjects;
+				RawActorPtr->GetSoftReferencedContentObjects(SoftObjects);
+				if (SoftObjects.Num())
 				{
-					FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(SoftObject);
+					IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
-					if (AssetData.IsValid())
+					for (const FSoftObjectPath& SoftObject : SoftObjects)
 					{
-						AssetDatas.Add(AssetData);
+						FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(SoftObject);
+
+						if (AssetData.IsValid())
+						{
+							AssetDatas.Add(AssetData);
+						}
 					}
 				}
 			}

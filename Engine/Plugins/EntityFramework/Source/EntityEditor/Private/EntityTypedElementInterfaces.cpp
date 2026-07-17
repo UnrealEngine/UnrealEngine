@@ -7,6 +7,7 @@
 #include "DataStorage/Features.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Entity.h"
+#include "EntityPrefab.h"
 #include "EntityProxyActor.h"
 #include "EntityReferenceCleanup.h"
 #include "EntityTypedElementSupport.h"
@@ -1379,6 +1380,29 @@ TUniquePtr<ITypedElementDetailsObject> UEntityElementDetailsInterface::GetDetail
 UObject* UEntityElementObjectInterface::GetObject(const FTypedElementHandle& InElementHandle)
 {
 	return UE::EntityTypedElementSupport::GetEntity(InElementHandle);
+}
+
+TArray<FAssetData> UEntityElementAssetDataInterface::GetAllReferencedAssetDatas(const FTypedElementHandle& InElementHandle, const FTypedElementAssetDataReferencedOptions& InOptions)
+{
+	TArray<FAssetData> AssetDatas;
+	if (FAssetData PrefabAssetData = GetAssetData(InElementHandle); PrefabAssetData.IsValid())
+	{
+		AssetDatas.Emplace(MoveTemp(PrefabAssetData));
+	}
+	return AssetDatas;
+}
+
+FAssetData UEntityElementAssetDataInterface::GetAssetData(const FTypedElementHandle& InElementHandle)
+{
+	if (verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle))
+	{
+		// Search nested so a nested prefab resolves to its own asset, not the outer prefab.
+		if (UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(Entity, /*bSearchNested=*/true))
+		{
+			return FAssetData(Prefab, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
+		}
+	}
+	return FAssetData();
 }
 
 FTedsRowHandle UEntityTedsTypedElementBridgeInterface::GetRowHandle(const FTypedElementHandle& InElementHandle) const

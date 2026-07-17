@@ -438,39 +438,6 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	}
 
 	FToolMenuSection& PrefabSection = InMenu->AddSection("PrefabSection", LOCTEXT("PrefabSectionName", "Prefab"), FToolMenuInsert("EntitySection", EToolMenuInsertType::After));
-	
-	PrefabSection.AddMenuEntry(
-	"EditPrefab",
-	LOCTEXT("EditPrefab_Title", "Edit Prefab"),
-	LOCTEXT("EditPrefab_Tooltip", "Open the prefab asset in the Prefab Editor."),
-	FSlateIcon(),
-	FUIAction(
-		FExecuteAction::CreateLambda([SelectedEntities]()
-		{
-			for(TNotNull<verse::entity*> SelectedEntity: SelectedEntities)
-			{
-				if (UE::SceneGraphEditorUtil::CanOpenPrefabEditor(SelectedEntity))
-				{
-					UE::SceneGraphEditorUtil::OpenPrefabEditor(SelectedEntity);
-				}
-			}
-		}),
-		FCanExecuteAction(),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateLambda([SelectedEntities]
-		{
-			for(TNotNull<verse::entity*> SelectedEntity: SelectedEntities)
-			{
-				if (UE::SceneGraphEditorUtil::CanOpenPrefabEditor(SelectedEntity))
-				{
-					return true;
-				}
-			}
-			return false;
-		})
-	),
-	EUserInterfaceActionType::Button,
-	TEXT("EntityContextMenu_EditPrefab"));
 
 	if (UEntityPrefabEditorMode::IsEnabled() && SelectedEntities.Num() == 1)
 	{
@@ -570,34 +537,6 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 			}
 		}
 	}
-
-	PrefabSection.AddMenuEntry(
-	"BrowseToPrefab",
-	LOCTEXT("BrowseToPrefab_Title", "Browse to Prefab Asset"),
-	LOCTEXT("BrowseToPrefab_Tooltip", "Show the prefab asset in the Content Browser."),
-	FSlateIcon(),
-	FUIAction(
-		FExecuteAction::CreateLambda([SelectedEntities]()
-		{
-			UE::SceneGraphEditorUtil::BrowseToPrefabAssets(SelectedEntities);
-		}),
-		FCanExecuteAction(),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateLambda([SelectedEntities]
-		{
-			for(TNotNull<verse::entity*> SelectedEntity: SelectedEntities)
-			{
-				// Only allow browse if all selected assets have a prefab. Search nested to match BrowseToPrefabAssets.
-				if (UE::SceneGraphUtil::GetPrefab(SelectedEntity, /*bSearchNested=*/ true) == nullptr)
-				{
-					return false;
-				}
-			}
-			return true;
-		})
-	),
-	EUserInterfaceActionType::Button,
-	TEXT("EntityContextMenu_BrowseToPrefab"));
 
 	UE::SceneGraphEditorUIUtil::AddNYIMenuEntry(
 	PrefabSection,
