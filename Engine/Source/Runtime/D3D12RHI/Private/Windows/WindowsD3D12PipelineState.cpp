@@ -906,17 +906,21 @@ static void CreatePipelineStateWithExtensions(ID3D12PipelineState** PSO, FD3D12A
 					ShdExtensionDesc.uavSlot,
 					ShdExtensionDesc.registerSpace
 				);
-				check(NvStatus == NVAPI_OK);
+				const bool bSlotRegistered = NvStatus == NVAPI_OK;
+				check(bSlotRegistered || FWindowsPlatformMisc::IsWine());
 
 				CreatePipelineStateWrapper(PSO, Adapter, CreationArgs);
 
-				// Reset to default configuration without vendor extensions.
-				NvStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(
-					Adapter->GetD3DDevice(),
-					0xFFFFFFFF,
-					0
-				);
-				check(NvStatus == NVAPI_OK);
+				if (bSlotRegistered)
+				{
+					// Reset to default configuration without vendor extensions.
+					NvStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(
+						Adapter->GetD3DDevice(),
+						0xFFFFFFFF,
+						0
+					);
+					check(NvStatus == NVAPI_OK);
+				}
 
 				return;
 			}
