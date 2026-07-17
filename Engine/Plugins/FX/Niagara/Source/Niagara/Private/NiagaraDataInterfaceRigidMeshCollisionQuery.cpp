@@ -1066,8 +1066,6 @@ struct FNDIRigidMeshCollisionProxy : public FNiagaraDataInterfaceProxy
 	{
 		using namespace NDIRigidMeshCollisionLocal;
 
-		check(SystemInstancesToProxyData_RT.Contains(Context.GetSystemInstanceID()));
-
 		FRenderThreadData* ProxyData = SystemInstancesToProxyData_RT.Find(Context.GetSystemInstanceID());
 		if (ProxyData != nullptr && ProxyData->AssetBuffer)
 		{
