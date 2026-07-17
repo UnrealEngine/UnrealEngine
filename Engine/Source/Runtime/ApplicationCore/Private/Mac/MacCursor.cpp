@@ -274,13 +274,12 @@ void* FMacCursor::CreateCursorFromRGBABuffer(const FColor* Pixels, int32 Width, 
 			bitsPerPixel : 32];
 
 	uint8* CursorPixels = [CursorImageRep bitmapData];
-	for (int32 X = 0; X < Width; X++)
+	for (const FColor *Pixel = Pixels, *BufferEnd = Pixels + Width * Height; Pixel < BufferEnd; ++Pixel)
 	{
-		for (int32 Y = 0; Y < Height; Y++)
-		{
-			uint8* TargetPixel = (uint8*) CursorPixels + Y * Width + X * 4;
-			*(uint32*) TargetPixel = *(((uint32*) Pixels) + (Y * Width) + X);
-		}
+		*(CursorPixels++) = Pixel->A;
+		*(CursorPixels++) = Pixel->R;
+		*(CursorPixels++) = Pixel->G;
+		*(CursorPixels++) = Pixel->B;
 	}
 
 	NSImage* CursorImage = [[NSImage alloc] initWithSize:NSMakeSize(Width, Height)];
