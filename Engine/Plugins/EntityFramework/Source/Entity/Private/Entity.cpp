@@ -1772,6 +1772,20 @@ void entity::Initialize(entity* InParent)
 			ExistingRow = DataStorageCompatibility->AddCompatibleObject(this);
 		}
 		
+		// Component rows persist across uninitialize/initialize just like the entity row, so we have to add the sync tag to each child component too
+		FEntitySerializedDataAccess::ForEachComponent(this, [DataStorageInterface, DataStorageCompatibility](component* Component)
+		{
+			if (IsValid(Component))
+			{
+				const RowHandle ComponentRow = DataStorageCompatibility->FindRowWithCompatibleObject(Component);
+				if (DataStorageInterface->IsRowAvailable(ComponentRow))
+				{
+					DataStorageInterface->AddColumn<FTypedElementSyncFromWorldTag>(ComponentRow);
+				}
+			}
+			return EIteration::Continue;
+		});
+		
 		if (UE::IsInstanceDataObjectSupportEnabled())
 		{
 			// Register placeholder-typed objects (these will be components/owned entities for which we were not able to resolve their type at load/re-instancing time).
@@ -1904,6 +1918,20 @@ void entity::Uninitialize()
 			{
 				DataStorageInterface->AddColumn<FTypedElementSyncFromWorldTag>(ExistingRow);
 			}
+			
+			// Must also add the tag to any owned components so their world can be updated as well
+			FEntitySerializedDataAccess::ForEachComponent(this, [DataStorageInterface, DataStorageCompatibility](component* Component)
+			{
+				if (IsValid(Component))
+				{
+					const RowHandle ComponentRow = DataStorageCompatibility->FindRowWithCompatibleObject(Component);
+					if (DataStorageInterface->IsRowAvailable(ComponentRow))
+					{
+						DataStorageInterface->AddColumn<FTypedElementSyncFromWorldTag>(ComponentRow);
+					}
+				}
+				return EIteration::Continue;
+			});
 		}
 	}
 #endif // WITH_EDITOR
