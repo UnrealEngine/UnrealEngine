@@ -98,6 +98,7 @@
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/ActorFolder/ActorFolderElementLevelEditorCommonActionsCustomization.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/CommonActions/LevelEditorCommonActions.h"
 
@@ -2200,8 +2201,9 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 					// of GetVersePath() is meaningless. Drop it so the editing scope is the
 					// enclosing module instead.
 					FString PathString = FPaths::GetPath(EditorWorld->GetVersePath().ToString());
-
 					Scope.EditingScopeVersePath = MoveTemp(PathString);
+					
+					Storage->SetScopeData<FTypedElementWorldColumn>(LevelEditorScopeRow, FTypedElementWorldColumn{.World = EditorWorld});
 				}
 				Storage->SetScopeData<FEditingVerseScope>(LevelEditorRootScopeRow, MoveTemp(Scope));
 			}

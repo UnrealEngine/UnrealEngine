@@ -2409,6 +2409,8 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 			Scope.EditingScopeVersePath = EntityPrefab->GeneratedClass->GetVersePath().ToString();
 			DataStorage->SetScopeData<FEditingVerseScope>(PrefabEditorScopeRow, MoveTemp(Scope));
 		}
+		
+		DataStorage->SetScopeData<FTypedElementWorldColumn>(PrefabEditorScopeRow, FTypedElementWorldColumn{.World = GetWorld()});
 	}
 
 	if(UE::Editor::DataStorage::AreEditorDataStorageFeaturesEnabled())
