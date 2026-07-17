@@ -1054,6 +1054,12 @@ FAnimNextParamType FUtils::GetParamTypeFromPinType(const FEdGraphPinType& InPinT
 		ValueType = FAnimNextParamType::EValueType::Object;
 		ValueTypeObject = Cast<UClass>(InPinType.PinSubCategoryObject.Get());
 	}
+	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Class)
+	{
+		ValueType = FAnimNextParamType::EValueType::Class;
+		ValueTypeObject = Cast<UClass>(InPinType.PinSubCategoryObject.Get());
+		ensure(ValueTypeObject);
+	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject)
 	{
 		ValueType = FAnimNextParamType::EValueType::SoftObject;
