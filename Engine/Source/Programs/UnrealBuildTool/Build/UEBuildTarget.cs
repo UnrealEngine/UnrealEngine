@@ -2889,7 +2889,8 @@ namespace UnrealBuildTool
 				Makefile.UHTTargetSettings.GenerateEnumMaxValues = true;
 			}
 
-			bool bEnabledUHTInputCache = BuildConfiguration.bEnableUHTInputCache || Unreal.IsBuildMachine();
+			// Disable input cache on build machines for now
+			bool bEnabledUHTInputCache = BuildConfiguration.bEnableUHTInputCache;//|| Unreal.IsBuildMachine();
 			Makefile.UHTTargetSettings.EnableInputCacheRead = bEnabledUHTInputCache && !BuildConfiguration.bForceHeaderGeneration;
 			Makefile.UHTTargetSettings.EnableInputCacheWrite = bEnabledUHTInputCache;
 			Makefile.UHTTargetSettings.EnableOutputCache = BuildConfiguration.bEnableUHTOutputCache || Unreal.IsBuildMachine();
