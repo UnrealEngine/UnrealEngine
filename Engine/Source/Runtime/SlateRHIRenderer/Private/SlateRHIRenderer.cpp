@@ -880,6 +880,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCompositeShaderCommonParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, UIWriteMaskTexture)
 	SHADER_PARAMETER(float, UILevel)
 	SHADER_PARAMETER(float, UILuminance)
+	SHADER_PARAMETER(float, MaxLuminance)
 	SHADER_PARAMETER(int32, UICompositeEOTF)
 	SHADER_PARAMETER(float, UICompositeEOTFGamma)
 	SHADER_PARAMETER(int32, UICompositeBlend)
@@ -1043,6 +1044,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		, .Time                         = Inputs.Time
 		, .HDRDisplayColorGamut         = ViewportInfo.HDRMetaData.DisplayColorGamut
 		, .HDRPaperWhiteInNits          = ViewportInfo.HDRMetaData.HDRPaperWhiteInNits
+		, .HDRMaximumLuminanceInNits    = ViewportInfo.HDRMetaData.MaximumLuminanceInNits
 		, .UsedSlatePostBuffers         = Inputs.UsedSlatePostBuffers
 		, .ViewportScaleUI              = Inputs.ViewportScaleUI
 		, .bWireframe                   = GSlateWireframe
@@ -1107,10 +1109,17 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		CommonParameters.UIWriteMaskTexture = ElementsWriteMaskTexture;
 		CommonParameters.UITexture = ElementsTexture;
 		CommonParameters.UISampler = TStaticSamplerState<SF_Point>::GetRHI();
-		CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
-		CommonParameters.UILuminance = CVarHDRUILuminanceMode.GetValueOnRenderThread()
+		const float UILevel = CVarUILevel.GetValueOnRenderThread();
+		const float UILuminance = CVarHDRUILuminanceMode.GetValueOnRenderThread()
 				? CVarHDRUILuminance.GetValueOnRenderThread()
 				: ViewportInfo.HDRMetaData.HDRPaperWhiteInNits;
+		static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+		const float MaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool()
+				? HDRGetDisplayMaximumLuminance()
+				: ViewportInfo.HDRMetaData.MaximumLuminanceInNits;
+		CommonParameters.UILevel = UILevel;
+		CommonParameters.UILuminance = FMath::Min(UILuminance * UILevel, MaxLuminance);
+		CommonParameters.MaxLuminance = MaxLuminance;
 		CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
 		CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
 		CommonParameters.UICompositeBlend = CVarHDRUICompositeBlend.GetValueOnRenderThread();

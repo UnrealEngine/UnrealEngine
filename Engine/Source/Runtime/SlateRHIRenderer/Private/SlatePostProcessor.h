@@ -70,6 +70,7 @@ struct FSlatePostProcessBlurPassInputs
 	uint32 DownsampleAmount = 0;
 	FVector4f CornerRadius = FVector4f::Zero();
 	float HDRPaperWhiteInNits = 203.f;
+	float HDRMaximumLuminanceInNits = 1000.f;
 };
 
 extern ETextureCreateFlags GetSlateTransientRenderTargetFlags();

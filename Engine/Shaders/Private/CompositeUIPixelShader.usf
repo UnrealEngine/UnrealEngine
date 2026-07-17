@@ -28,7 +28,9 @@ Texture2D SceneTexture;
 SamplerState SceneSampler;
 
 float UILevel;
+// Final UI scale in nits: UI luminance * UI level, clamped to the display maximum on the C++ side
 float UILuminance;
+float MaxLuminance;
 int UICompositeEOTF;
 float UICompositeEOTFGamma;
 int UICompositeBlend;
@@ -41,13 +43,13 @@ float3 LinearizeColor(float3 EncodedColor)
 	return (UICompositeEOTF == 0) ? pow(EncodedColor, UICompositeEOTFGamma) : sRGBToLinear(EncodedColor);
 }
 
+// InUIColor arrives already scaled by InUILevel (folded into UILuminance and clamped against the
+// display maximum on the C++ side); InUILevel only shapes the tonemap easing below.
 float3 ComposeUIAndScene(float3 SceneColor, float4 InUIColor, float InUILevel)
 {
 	BRANCH
 	if (InUIColor.a > 0.f)
 	{
-		InUIColor.rgb *= InUILevel;
-
 		BRANCH
 		if (InUIColor.a < 1.f)
 		{
@@ -166,6 +168,7 @@ void Main(
 
 	float3 SceneColor = Texture2DSample(SceneTexture, SceneSampler, Input.UV.xy).xyz;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
+	SceneColor = min(SceneColor, MaxLuminance);
 	OutColor.xyz = ComposeUIAndScene(SceneColor.xyz, UIColor, UILevel);
 
 	OutColor.rgb = ApplyColorDeficiency(OutColor.rgb);
@@ -221,6 +224,7 @@ void CompositeUICS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	float3 SceneColor = RWSceneTexture[DispatchThreadId.xy].rgb;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
+	SceneColor = min(SceneColor, MaxLuminance);
 	float4 OutColor = 0;
 	OutColor.xyz = ComposeUIAndScene(SceneColor.xyz, UIColor, UILevel);
 	
