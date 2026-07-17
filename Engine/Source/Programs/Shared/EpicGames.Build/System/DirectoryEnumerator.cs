@@ -105,14 +105,21 @@ namespace UnrealBuildBase
 			}
 			else
 			{
-				List<Entry> entries = new(256);
-				foreach (FileSystemInfo entry in (new DirectoryInfo(directoryPath)).EnumerateFileSystemInfos())
+				try
 				{
-					long size = (entry.Attributes & FileAttributes.Directory) == 0 ? ((FileInfo)entry).Length : 0;
-					entries.Add(new Entry(entry.Name, size, entry.Attributes, entry.CreationTimeUtc, entry.LastWriteTimeUtc));
-				}
+					List<Entry> entries = new(256);
+					foreach (FileSystemInfo entry in (new DirectoryInfo(directoryPath)).EnumerateFileSystemInfos())
+					{
+						long size = (entry.Attributes & FileAttributes.Directory) == 0 ? ((FileInfo)entry).Length : 0;
+						entries.Add(new Entry(entry.Name, size, entry.Attributes, entry.CreationTimeUtc, entry.LastWriteTimeUtc));
+					}
 
-				return entries;
+					return entries;
+				}
+				catch (IOException)
+				{
+					return null;
+				}
 			}
 		}
 
