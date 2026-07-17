@@ -19,150 +19,198 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, EntityRegistry)
 namespace EntityRegistry
 {
 
-TArray<TNonNullPtr<verse::entity>> FindDescendantEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
-{
-	UClass* EntityTypeClass = EntityType.AsUEClassChecked();
-	TArray<TNonNullPtr<verse::entity>> Results;
-
-	auto PerEntityRegistryFunctor = [&Results, &EntityTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
-		Results.Append(EntityRegistryQueryHelper->FindEntities(EntityTypeClass));
-		};
-
-	auto PerEntityFunctor = [&Results, &EntityTypeClass](TNonNullPtr<verse::entity> Entity) {
-		if (Entity->IsA(EntityTypeClass))
-		{
-			Results.Emplace(Entity);
-		}
-		};
-
-	TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
-
-	return Results;
-}
-
-TArray<TNonNullPtr<verse::entity>> FindDescendantEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
-	TArray<TNonNullPtr<verse::entity>> Results;
-
-	auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
-		Results.Append(EntityRegistryQueryHelper->FindEntitiesWithComponent(ComponentTypeClass));
-		};
-
-	auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-		if (Entity->HasComponentOfType(ComponentTypeClass))
-		{
-			Results.Emplace(Entity);
-		}
-		};
-
-	TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
-
-	return Results;
-}
-
-TArray<TNonNullPtr<verse::component>> FindDescendantComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
-	TArray<TNonNullPtr<verse::component>> Results;
-
-	auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
-		Results.Append(EntityRegistryQueryHelper->FindComponents(ComponentTypeClass));
-		};
-
-	auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-		if (ComponentTypeClass == verse::component::StaticClass())
-		{
-			Results.Append(Entity->GetComponents());
-		}
-		else if (verse::component* Component = Entity->GetComponentByType(ComponentTypeClass))
-		{
-			Results.Emplace(Component);
-		}
-		};
-
-	TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
-
-	return Results;
-}
-
-TArray<TNonNullPtr<verse::entity>> FindAncestorEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
-{
-	UClass* EntityTypeClass = EntityType.AsUEClassChecked();
-	TArray<TNonNullPtr<verse::entity>> Results;
-
-	auto PerEntityFunctor = [&Results, &EntityTypeClass](TNonNullPtr<verse::entity> Entity) {
-		if (Entity->IsA(EntityTypeClass))
-		{
-			Results.Emplace(Entity);
-		}
-		};
-
-	TraverseAncestorEntityHierarchy(InEntity, PerEntityFunctor);
-
-	return Results;
-}
-
-TArray<TNonNullPtr<verse::entity>> FindAncestorEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
-	TArray<TNonNullPtr<verse::entity>> Results;
-
-	auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-		if (Entity->HasComponentOfType(ComponentTypeClass))
-		{
-			Results.Emplace(Entity);
-		}
-		};
-
-	TraverseAncestorEntityHierarchy(InEntity, PerEntityFunctor);
-
-	return Results;
-}
-
-TArray<TNonNullPtr<verse::component>> FindAncestorComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
-	TArray<TNonNullPtr<verse::component>> Results;
-
-	auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
-		if (ComponentTypeClass == verse::component::StaticClass())
-		{
-			Results.Append(Entity->GetComponents());
-		}
-		else if (verse::component* Component = Entity->GetComponentByType(ComponentTypeClass))
-		{
-			Results.Emplace(Component);
-		}
-		};
-
-	TraverseAncestorEntityHierarchy(InEntity, PerEntityFunctor);
-
-	return Results;
-}
-
-void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor)
-{
-	PerEntityFunctor(InEntity);
-	if (UEntityRegistry::TryVisitDescendantEntityRegistryComponents(InEntity, PerEntityRegistryFunctor) == FForEachEntityHelper::EControlFlow::StepInto)
+	TArray<TNonNullPtr<verse::entity>> FindDescendantEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
 	{
-		FForEachEntityHelper::VisitDescendants(InEntity, [&PerEntityFunctor, &PerEntityRegistryFunctor](TNonNullPtr<verse::entity> ChildEntity) {
-			PerEntityFunctor(ChildEntity);
-			return UEntityRegistry::TryVisitDescendantEntityRegistryComponents(ChildEntity, PerEntityRegistryFunctor);
-			});
-	}
-}
+		TArray<TNonNullPtr<verse::entity>> Results;
 
-void TraverseAncestorEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor)
-{
-	if (InEntity->GetParent().IsSet())
-	{
-		FForEachEntityHelper::ForEachAncestorEntity(InEntity, [&PerEntityFunctor](TNonNullPtr<verse::entity> AncestorEntity) {
-			PerEntityFunctor(AncestorEntity);
-			return AncestorEntity->GetParent().IsSet();
-			});
+		// Users seems to have found a way to pass in a null for the entity type, let's shield the code
+		if (EntityType.IsNullUnsafeDoNotUse())
+		{
+			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid EntityType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			return Results;
+		}
+
+		UClass* EntityTypeClass = EntityType.AsUEClassChecked();
+
+		auto PerEntityRegistryFunctor = [&Results, &EntityTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
+			Results.Append(EntityRegistryQueryHelper->FindEntities(EntityTypeClass));
+			};
+
+		auto PerEntityFunctor = [&Results, &EntityTypeClass](TNonNullPtr<verse::entity> Entity) {
+			if (Entity->IsA(EntityTypeClass))
+			{
+				Results.Emplace(Entity);
+			}
+			};
+
+		TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+
+		return Results;
 	}
-}
+
+	TArray<TNonNullPtr<verse::entity>> FindDescendantEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		TArray<TNonNullPtr<verse::entity>> Results;
+
+		// Users seems to have found a way to pass in a null for the component type, let's shield the code
+		if (ComponentType.IsNullUnsafeDoNotUse())
+		{
+			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			return Results;
+		}
+
+		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
+
+		auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
+			Results.Append(EntityRegistryQueryHelper->FindEntitiesWithComponent(ComponentTypeClass));
+			};
+
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
+			if (Entity->HasComponentOfType(ComponentTypeClass))
+			{
+				Results.Emplace(Entity);
+			}
+			};
+
+		TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+
+		return Results;
+	}
+
+	TArray<TNonNullPtr<verse::component>> FindDescendantComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		TArray<TNonNullPtr<verse::component>> Results;
+
+		// Users seems to have found a way to pass in a null for the component type, let's shield the code
+		if (ComponentType.IsNullUnsafeDoNotUse())
+		{
+			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			return Results;
+		}
+
+		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
+
+		auto PerEntityRegistryFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<IEntityRegistryQueryHelper> EntityRegistryQueryHelper) {
+			Results.Append(EntityRegistryQueryHelper->FindComponents(ComponentTypeClass));
+			};
+
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
+			if (ComponentTypeClass == verse::component::StaticClass())
+			{
+				Results.Append(Entity->GetComponents());
+			}
+			else if (verse::component* Component = Entity->GetComponentByType(ComponentTypeClass))
+			{
+				Results.Emplace(Component);
+			}
+			};
+
+		TraverseDescendantEntityHierarchy(InEntity, PerEntityFunctor, PerEntityRegistryFunctor);
+
+		return Results;
+	}
+
+	TArray<TNonNullPtr<verse::entity>> FindAncestorEntities(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
+	{
+		TArray<TNonNullPtr<verse::entity>> Results;
+
+		// Users seems to have found a way to pass in a null for the entity type, let's shield the code
+		if (EntityType.IsNullUnsafeDoNotUse())
+		{
+			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid EntityType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			return Results;
+		}
+
+		UClass* EntityTypeClass = EntityType.AsUEClassChecked();
+
+		auto PerEntityFunctor = [&Results, &EntityTypeClass](TNonNullPtr<verse::entity> Entity) {
+			if (Entity->IsA(EntityTypeClass))
+			{
+				Results.Emplace(Entity);
+			}
+			};
+
+		TraverseAncestorEntityHierarchy(InEntity, PerEntityFunctor);
+
+		return Results;
+	}
+
+	TArray<TNonNullPtr<verse::entity>> FindAncestorEntitiesWithComponent(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		TArray<TNonNullPtr<verse::entity>> Results;
+
+		// Users seems to have found a way to pass in a null for the component type, let's shield the code
+		if (ComponentType.IsNullUnsafeDoNotUse())
+		{
+			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			return Results;
+		}
+
+		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
+
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
+			if (Entity->HasComponentOfType(ComponentTypeClass))
+			{
+				Results.Emplace(Entity);
+			}
+			};
+
+		TraverseAncestorEntityHierarchy(InEntity, PerEntityFunctor);
+
+		return Results;
+	}
+
+	TArray<TNonNullPtr<verse::component>> FindAncestorComponents(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+	{
+		TArray<TNonNullPtr<verse::component>> Results;
+
+		// Users seems to have found a way to pass in a null for the component type, let's shield the code
+		if (ComponentType.IsNullUnsafeDoNotUse())
+		{
+			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			return Results;
+		}
+
+		UClass* ComponentTypeClass = ComponentType.AsUEClassChecked();
+
+		auto PerEntityFunctor = [&Results, &ComponentTypeClass](TNonNullPtr<verse::entity> Entity) {
+			if (ComponentTypeClass == verse::component::StaticClass())
+			{
+				Results.Append(Entity->GetComponents());
+			}
+			else if (verse::component* Component = Entity->GetComponentByType(ComponentTypeClass))
+			{
+				Results.Emplace(Component);
+			}
+			};
+
+		TraverseAncestorEntityHierarchy(InEntity, PerEntityFunctor);
+
+		return Results;
+	}
+
+	void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor)
+	{
+		PerEntityFunctor(InEntity);
+		if (UEntityRegistry::TryVisitDescendantEntityRegistryComponents(InEntity, PerEntityRegistryFunctor) == FForEachEntityHelper::EControlFlow::StepInto)
+		{
+			FForEachEntityHelper::VisitDescendants(InEntity, [&PerEntityFunctor, &PerEntityRegistryFunctor](TNonNullPtr<verse::entity> ChildEntity) {
+				PerEntityFunctor(ChildEntity);
+				return UEntityRegistry::TryVisitDescendantEntityRegistryComponents(ChildEntity, PerEntityRegistryFunctor);
+				});
+		}
+	}
+
+	void TraverseAncestorEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor)
+	{
+		if (InEntity->GetParent().IsSet())
+		{
+			FForEachEntityHelper::ForEachAncestorEntity(InEntity, [&PerEntityFunctor](TNonNullPtr<verse::entity> AncestorEntity) {
+				PerEntityFunctor(AncestorEntity);
+				return AncestorEntity->GetParent().IsSet();
+				});
+		}
+	}
 
 static bool IsEntityRegisterable(const TNonNullPtr<verse::entity> InEntity)
 {
@@ -256,14 +304,14 @@ namespace EntityRegistry_SendUtils
 
 		TWeakObjectPtr<const verse::entity_registry_component> EntityRegistryComponent = InEntityRegistryComponent;
 		const auto CheckEntity = [EntityRegistryComponent](TNonNullPtr<verse::entity> Entity) -> bool
-		{
-			return !EntityRegistryComponent.IsValid() || Entity->IsA<verse::simulation_entity>() || EntityRegistryComponent->DoesEntityHaveOnReceiveComponent(Entity);
-		};
+			{
+				return !EntityRegistryComponent.IsValid() || Entity->IsA<verse::simulation_entity>() || EntityRegistryComponent->DoesEntityHaveOnReceiveComponent(Entity);
+			};
 
 		const auto CheckComponent = [EntityRegistryComponent](TNonNullPtr<verse::component> Component) -> bool
-		{
-			return !EntityRegistryComponent.IsValid() || Component->Entity->IsA<verse::simulation_entity>() || EntityRegistryComponent->DoesComponentOverrideOnReceive(Component);
-		};
+			{
+				return !EntityRegistryComponent.IsValid() || Component->Entity->IsA<verse::simulation_entity>() || EntityRegistryComponent->DoesComponentOverrideOnReceive(Component);
+			};
 
 		return { CheckEntity, CheckComponent };
 	}
@@ -389,40 +437,40 @@ void UEntityRegistry::UnregisterInternal(TNonNullPtr<verse::component> Component
 namespace verse 
 {
 
-namespace SceneGraph
-{
+	namespace SceneGraph
+	{
 
-TArray<TNonNullPtr<verse::entity>> operator_U_2eFindDescendantEntities_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
-{
-	return EntityRegistry::FindDescendantEntities(InEntity, EntityType);
-}
+		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindDescendantEntities_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
+		{
+			return EntityRegistry::FindDescendantEntities(InEntity, EntityType);
+		}
 
-TArray<TNonNullPtr<verse::entity>> operator_U_2eFindDescendantEntitiesWithComponent_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	return EntityRegistry::FindDescendantEntitiesWithComponent(InEntity, ComponentType);
-}
+		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindDescendantEntitiesWithComponent_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+		{
+			return EntityRegistry::FindDescendantEntitiesWithComponent(InEntity, ComponentType);
+		}
 
-TArray<TNonNullPtr<verse::component>> operator_U_2eFindDescendantComponents_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	return EntityRegistry::FindDescendantComponents(InEntity, ComponentType);
-}
+		TArray<TNonNullPtr<verse::component>> operator_U_2eFindDescendantComponents_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+		{
+			return EntityRegistry::FindDescendantComponents(InEntity, ComponentType);
+		}
 
-TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntities_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
-{
-	return EntityRegistry::FindAncestorEntities(InEntity, EntityType);
-}
+		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntities_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::entity> EntityType)
+		{
+			return EntityRegistry::FindAncestorEntities(InEntity, EntityType);
+		}
 
-TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntitiesWithComponent_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType);
-}
+		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntitiesWithComponent_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+		{
+			return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType);
+		}
 
-TArray<TNonNullPtr<verse::component>> operator_U_2eFindAncestorComponents_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
-{
-	return EntityRegistry::FindAncestorComponents(InEntity, ComponentType);
-}
+		TArray<TNonNullPtr<verse::component>> operator_U_2eFindAncestorComponents_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+		{
+			return EntityRegistry::FindAncestorComponents(InEntity, ComponentType);
+		}
 
-} // namespace SceneGraph
+	} // namespace SceneGraph
 
 } // namespace verse
 
