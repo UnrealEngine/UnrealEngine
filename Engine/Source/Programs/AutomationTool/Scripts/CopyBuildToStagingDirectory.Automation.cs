@@ -5175,22 +5175,34 @@ namespace AutomationScripts
 						//copy the pak chunk to the raw data folder
 						InternalUtils.SafeDeleteFile(RawDataPakPath, true);
 						InternalUtils.SafeDeleteFile(Path.ChangeExtension(RawDataPakPath, ".sig"), true);
+
+						// Delete the .utoc and .ucas files from the chunkinstalldirectory in case they are still around from a prior run
+						InternalUtils.SafeDeleteFile(Path.ChangeExtension(RawDataPakPath, ".utoc"), true);
+						InternalUtils.SafeDeleteFile(Path.ChangeExtension(RawDataPakPath, ".ucas"), true);
+
 						InternalUtils.SafeCreateDirectory(RawDataPath, true);
 						InternalUtils.SafeCopyFile(OutputLocation.FullName, RawDataPakPath);
 						if (bPakFilesAreSigned)
 						{
 							InternalUtils.SafeCopyFile(Path.ChangeExtension(OutputLocation.FullName, ".sig"), Path.ChangeExtension(RawDataPakPath, ".sig"), true);
+							InternalUtils.SafeDeleteFile(Path.ChangeExtension(OutputLocation.FullName, ".sig"), true);
 						}
 						if (bShouldCreateIoStoreContainerFiles)
 						{
 							InternalUtils.SafeCopyFile(Path.ChangeExtension(OutputLocation.FullName, ".utoc"), Path.ChangeExtension(RawDataPakPath, ".utoc"), true);
 							InternalUtils.SafeCopyFile(Path.ChangeExtension(OutputLocation.FullName, ".ucas"), Path.ChangeExtension(RawDataPakPath, ".ucas"), true);
 
+							// Delete the .utoc and .ucas files from the output directory after having copied them to the chunkinstalldirectory in the
+							// context of a createchunkinstall build so they don't end up in the Content\Paks\ directory of the final build.
+							InternalUtils.SafeDeleteFile(Path.ChangeExtension(OutputLocation.FullName, ".utoc"), true);
+							InternalUtils.SafeDeleteFile(Path.ChangeExtension(OutputLocation.FullName, ".ucas"), true);
+			
 							// Check if the optional .uondemandtoc file exists before trying to copy it
 							string OnDemandTocSrcPath = Path.ChangeExtension(OutputLocation.FullName, ".uondemandtoc");
 							if (File.Exists(OnDemandTocSrcPath))
 							{
 								InternalUtils.SafeCopyFile(OnDemandTocSrcPath, Path.ChangeExtension(RawDataPakPath, ".uondemandtoc"), true);
+								InternalUtils.SafeDeleteFile(OnDemandTocSrcPath, true);
 							}
 						}
 						InternalUtils.SafeDeleteFile(OutputLocation.FullName, true);
