@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 			bool IniValue = ReadPackageDataInsideApkFromIni(null);
 			bPackageDataInsideApk = InForcePackageData || IniValue == true;
 
-			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, Logger);
+			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(this, Logger);
 		}
 
 		private UnrealPluginLanguage? UPL = null;
@@ -6322,7 +6322,7 @@ popd
 			// note that we cannot allow the data packaged into the APK if we are doing something like Launch On that will not make an obb
 			// file and instead pushes files directly via deploy
 			AndroidTargetRules TargetRules = new AndroidTargetRules();
-			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), TargetRules, Logger);
+			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(TargetRules, Logger);
 			ClangToolChainOptions Options = AndroidPlatform.CreateToolChainOptions(TargetRules);
 			AndroidToolChain ToolChain = new AndroidToolChain(ProjectFile, Options, Logger);
 

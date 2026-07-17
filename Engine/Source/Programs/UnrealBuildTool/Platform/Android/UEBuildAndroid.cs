@@ -621,7 +621,7 @@ namespace UnrealBuildTool
 		public virtual UEToolChain CreateTempToolChainForProject(FileReference? ProjectFile)
 		{
 			AndroidTargetRules TargetRules = new AndroidTargetRules();
-			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), TargetRules, Logger);
+			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(TargetRules, Logger);
 			ClangToolChainOptions Options = CreateToolChainOptions(TargetRules);
 			return new AndroidToolChain(ProjectFile, Options, Logger);
 		}

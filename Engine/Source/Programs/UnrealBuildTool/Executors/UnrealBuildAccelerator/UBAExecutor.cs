@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
 			XmlConfig.ApplyTo(this);
-			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
+			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(this, logger);
 
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 						if (provider == ProviderPrefix)
 						{
 							XmlConfig.ApplyTo(cacheConfig);
-							CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
+							new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(this, logger);
 						}
 						ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, targetDescriptor.ProjectFile?.Directory, BuildHostPlatform.Current.Platform);
 						cacheConfig.LoadConfigProvider(engineIni, provider);

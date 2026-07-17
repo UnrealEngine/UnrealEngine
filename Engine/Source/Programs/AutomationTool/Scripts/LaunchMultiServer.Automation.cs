@@ -330,8 +330,8 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		{
 			if (!bParsedCommandLineArguments)
 			{
-				// We need to prepend the '-' back on to all of the Parameters for ParseArguments to work
-				UnrealBuildTool.CommandLine.ParseArguments(Params.Select(x => $"-{x}"), this);
+				// We need to prepend the '-' back on to all of the Parameters for the argument parser to work
+				new CommandLineArguments(Params.Select(x => $"-{x}").ToArray()).ApplyTo(this);
 				bParsedCommandLineArguments = true;
 			}
 		}
