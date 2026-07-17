@@ -1053,8 +1053,8 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				string OriginalFileNameWithoutExtension = Utils.GetFilenameWithoutAnyExtensions(ProducedItem.AbsolutePath);
-				string NewFileNameWithoutExtension = Utils.GetFilenameWithoutAnyExtensions(HotReloadFile.FullName);
+				string OriginalFileNameWithoutExtension = ProducedItem.Location.GetFileNameWithoutAnyExtensions();
+				string NewFileNameWithoutExtension = HotReloadFile.GetFileNameWithoutAnyExtensions();
 
 				// Duplicate the action
 				Action NewAction = new Action(Action);

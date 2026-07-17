@@ -25,6 +25,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Searches for a flag in a set of command-line arguments.
 		/// </summary>
+		[Obsolete("Deprecated in UE6.0. Replace with CommandLineArguments.")]
 		public static bool ParseCommandLineFlag(string[] Arguments, string FlagName, out int ArgumentIndex)
 		{
 			// Find an argument with the given name.
@@ -49,6 +50,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="InString">String to resolve environment variable in.</param>
 		/// <returns>String with environment variable expanded/ resolved.</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with Environment.ExpandEnvironmentVariables or ExpandVariables.")]
 		public static string ResolveEnvironmentVariable(string InString)
 		{
 			string Result = InString;
@@ -167,6 +169,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="SourceFile"> Source file to fully read and convert to string</param>
 		/// <returns>Textual representation of file.</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with FileReference.ReadAllText.")]
 		public static string ReadAllText(string SourceFile)
 		{
 			using (StreamReader Reader = new StreamReader(SourceFile, System.Text.Encoding.UTF8))
@@ -181,6 +184,7 @@ namespace UnrealBuildTool
 		/// <param name="VarName"> the environment variable to read</param>
 		/// <param name="bDefault">the default value to use if missing</param>
 		/// <returns>the value of the environment variable if found and the default value if missing</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static bool GetEnvironmentVariable(string VarName, bool bDefault)
 		{
 			string? Value = Environment.GetEnvironmentVariable(VarName);
@@ -198,6 +202,7 @@ namespace UnrealBuildTool
 		/// <param name="VarName"> the environment variable to read</param>
 		/// <param name="Default">the default value to use if missing</param>
 		/// <returns>the value of the environment variable if found and the default value if missing</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static string GetStringEnvironmentVariable(string VarName, string Default)
 		{
 			string? Value = Environment.GetEnvironmentVariable(VarName);
@@ -214,6 +219,7 @@ namespace UnrealBuildTool
 		/// <param name="VarName"> the environment variable to read</param>
 		/// <param name="Default">the default value to use if missing</param>
 		/// <returns>the value of the environment variable if found and the default value if missing</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static double GetEnvironmentVariable(string VarName, double Default)
 		{
 			string? Value = Environment.GetEnvironmentVariable(VarName);
@@ -230,6 +236,7 @@ namespace UnrealBuildTool
 		/// <param name="VarName"> the environment variable to read</param>
 		/// <param name="Default">the default value to use if missing</param>
 		/// <returns>the value of the environment variable if found and the default value if missing</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static string GetEnvironmentVariable(string VarName, string Default)
 		{
 			string? Value = Environment.GetEnvironmentVariable(VarName);
@@ -305,6 +312,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Runs a local process and pipes the output to a file
 		/// </summary>
+		[Obsolete("Deprecated in UE6.0.")]
 		public static int RunLocalProcessAndPrintfOutput(ProcessStartInfo StartInfo, ILogger Logger)
 		{
 			string AppName = Path.GetFileNameWithoutExtension(StartInfo.FileName);
@@ -617,7 +625,7 @@ namespace UnrealBuildTool
 				UseDirectorySeparatorChar = Path.DirectorySeparatorChar;
 			}
 			char PrevC = '\0';
-			// Don't check for double separators until we run across a valid dir name. Paths that start with '//' or '\\' can still be valid.			
+			// Don't check for double separators until we run across a valid dir name. Paths that start with '//' or '\\' can still be valid.
 			bool bCanCheckDoubleSeparators = false;
 			for (int Index = 0; Index < FilePath.Length; ++Index)
 			{
@@ -883,6 +891,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Filename">Filename to remove the extensions from</param>
 		/// <returns>Clean filename.</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with FileReference.GetFileNameWithoutAnyExtensions.")]
 		public static string GetFilenameWithoutAnyExtensions(string Filename)
 		{
 			Filename = Path.GetFileName(Filename);
@@ -903,6 +912,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Filename">Filename</param>
 		/// <returns>Path to the file with its extension removed.</returns>
+		[Obsolete("Deprecated in UE6.0. Replace with FileReference functionality.")]
 		public static string GetPathWithoutExtension(string Filename)
 		{
 			if (!String.IsNullOrEmpty(Path.GetExtension(Filename)))
@@ -921,6 +931,7 @@ namespace UnrealBuildTool
 		/// <param name="FilePath">The path to the file</param>
 		/// <param name="Directory">The directory to check to see if the file is located under (or any of this directory's subfolders)</param>
 		/// <returns></returns>
+		[Obsolete("Deprecated in UE6.0. Replace with FileSystemReference.IsUnderDirectory.")]
 		public static bool IsFileUnderDirectory(string FilePath, string Directory)
 		{
 			string DirectoryPathPlusSeparator = Path.GetFullPath(Directory);
@@ -937,6 +948,7 @@ namespace UnrealBuildTool
 		/// <typeparam name="TInterface">Interface to check.</typeparam>
 		/// <param name="TestType">Type to check.</param>
 		/// <returns>True if TestType implements TInterface. False otherwise.</returns>
+		[Obsolete("Deprecated in UE6.0.")]
 		public static bool ImplementsInterface<TInterface>(Type TestType)
 		{
 			return Array.IndexOf(TestType.GetInterfaces(), typeof(TInterface)) != -1;
@@ -1530,7 +1542,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				string CurrentContents = Utils.ReadAllText(FileItem.FullName);
+				string CurrentContents = FileReference.ReadAllText(FileItem.Location);
 				if (!String.Equals(CurrentContents, Contents, Comparison))
 				{
 					FileReference BackupFile = new FileReference(FileItem.FullName + ".old");
