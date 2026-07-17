@@ -534,6 +534,30 @@ namespace uba
 		m_listenEntries.clear();
 	}
 
+	void NetworkBackendTcp::StopListen(u16 port)
+	{
+		SCOPED_FUTEX(m_listenEntriesLock, lock);
+		for (auto it=m_listenEntries.begin(); it!=m_listenEntries.end();)
+		{
+			ListenEntry& e = *it;
+			if (e.port != port)
+			{
+				++it;
+				continue;
+			}
+			e.socket = InvalidSocket;
+			if (e.wakeupSocket != InvalidSocket)
+				SocketWakeup(e.wakeupSocket);
+			e.thread.Wait();
+			if (e.wakeupSocket != InvalidSocket)
+			{
+				SocketClose(e.wakeupSocket);
+				e.wakeupSocket = InvalidSocket;
+			}
+			it = m_listenEntries.erase(it);
+		}
+	}
+
 	bool NetworkBackendTcp::ThreadListen(Logger& logger, ListenEntry& entry)
 	{
 		addrinfoW hints;

@@ -427,6 +427,11 @@ namespace uba
 		m_listener = NULL;
 	}
 
+	void NetworkBackendQuic::StopListen(u16 port)
+	{
+		StopListen(); // Only one listener exists
+	}
+
 	QUIC_STATUS NetworkBackendQuic::ListenerCallback(HQUIC Listener, QUIC_LISTENER_EVENT* Event)
 	{
 		QUIC_STATUS Status = QUIC_STATUS_NOT_SUPPORTED;
