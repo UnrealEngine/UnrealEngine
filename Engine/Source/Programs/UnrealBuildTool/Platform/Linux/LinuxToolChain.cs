@@ -211,7 +211,17 @@ namespace UnrealBuildTool
 					// Use the same clang version as the regular non-instrumented compiler.
 					LinuxToolChainInfo RegularClang = new LinuxToolChainInfo(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
 					string MajorVersion = RegularClang.ClangVersion.Major.ToString();
-					DirectoryReference EpicClangDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang", MajorVersion, "bin");
+					// EpicClang lays its host binaries out under <version>/bin/<hostArch>,
+					// where hostArch is the running host's architecture ("x64" / "arm64").
+					string HostArch = UnrealArch.Host.Value.bIsX64 ? "x64" : "arm64";
+					DirectoryReference EpicClangRoot = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang", MajorVersion);
+					DirectoryReference EpicClangDir = DirectoryReference.Combine(EpicClangRoot, "bin", HostArch);
+					if (!DirectoryReference.Exists(EpicClangDir))
+					{
+						// Fall back to the x64 host binaries (which any host can execute)
+						// when the running host's native binaries are not deployed.
+						EpicClangDir = DirectoryReference.Combine(EpicClangRoot, "bin", "x64");
+					}
 
 					// set up the path to our toolchain
 					if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
@@ -628,6 +638,11 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add($"-target {CompileEnvironment.Architecture.LinuxName}");        // Set target triple
 				Arguments.Add($"--sysroot=\"{NormalizeCommandLinePath(LinuxInfo.BaseLinuxPath!, CompileEnvironment.RootPaths)}\"");
+
+				if (Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
+				{
+					Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(GetResourceDir(CompileEnvironment), CompileEnvironment.RootPaths)}\"");
+				}
 			}
 
 			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
@@ -895,6 +910,12 @@ namespace UnrealBuildTool
 				Arguments.Add($"-target {LinkEnvironment.Architecture.LinuxName}");        // Set target triple
 				DirectoryReference SysRootPath = LinuxInfo.BaseLinuxPath!;
 				Arguments.Add($"--sysroot=\"{NormalizeCommandLinePath(SysRootPath, LinkEnvironment.RootPaths)}\"");
+
+				if (Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
+				{
+					DirectoryReference ResourceDir = DirectoryReference.Combine(SysRootPath, "lib", "clang", Info.ClangVersion.Major.ToString());
+					Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, LinkEnvironment.RootPaths)}\"");
+				}
 
 				// Linking with the toolchain on linux appears to not search usr/
 				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)

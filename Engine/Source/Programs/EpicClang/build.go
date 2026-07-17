@@ -99,6 +99,25 @@ const (
 	waitPollInterval = 2 * time.Second
 )
 
+// Compiler-rt target triples. Each is used verbatim as the build/install flavor
+// and as -DEPIC_CLANG_ARCH, and is mapped to a deploy (os, arch) by
+// compilerRTTargets.
+const (
+	tripleWinX64     = "x86_64-pc-windows-msvc"
+	tripleWinArm64   = "aarch64-pc-windows-msvc"
+	tripleLinuxX64   = "x86_64-unknown-linux-gnu"
+	tripleLinuxArm64 = "aarch64-unknown-linux-gnueabi"
+)
+
+// Operating-system and architecture directory-name tokens. os values select the
+// deploy root; arch values are the deployed directory names under bin/ and lib/.
+const (
+	osWindows = "windows"
+	osLinux   = "linux"
+	archX64   = "x64"
+	archArm64 = "arm64"
+)
+
 var (
 	// Paths for the build directory.
 	// Variables "${Blah}" will be expanded to other paths in the same structure.
@@ -117,11 +136,17 @@ var (
 		CarefullyRedistLinux: "${CarefullyRedist}/Linux_x64/v25_clang-18.1.0-rockylinux8",
 		VSInclude:            "${CarefullyRedist}/Win64/VS2022/14.38.33130/INCLUDE",
 		WindowsKitInclude:    "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/include/10.0.22621.0",
-		CMakeBin:             "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/CMake/bin",
-		NinjaBin:             "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/ninja-build",
-		PythonBin:            "${ProjectRoot}/Engine/Binaries/ThirdParty/Python3/Win64",
-		LinuxDeployDir:       "${ProjectRoot}/Engine/Binaries/Linux/EpicClang",
-		WindowsDeployDir:     "${ProjectRoot}/Engine/Binaries/Win64/EpicClang",
+		// arm64 import libraries, used only when cross-building the Windows arm64
+		// host toolchain. The VS/Windows-Kit include directories above are
+		// architecture independent and are reused for every Windows host.
+		VSLibArm64:             "${CarefullyRedist}/Win64/VS2022/14.38.33130/lib/arm64",
+		WindowsKitLibUcrtArm64: "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/lib/10.0.22621.0/ucrt/arm64",
+		WindowsKitLibUmArm64:   "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/lib/10.0.22621.0/um/arm64",
+		CMakeBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/CMake/bin",
+		NinjaBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/ninja-build",
+		PythonBin:              "${ProjectRoot}/Engine/Binaries/ThirdParty/Python3/Win64",
+		LinuxDeployDir:         "${ProjectRoot}/Engine/Binaries/Linux/EpicClang",
+		WindowsDeployDir:       "${ProjectRoot}/Engine/Binaries/Win64/EpicClang",
 	}
 
 	allLLVMVersions = []LLVMVersion{
@@ -134,37 +159,97 @@ var (
 		},
 	}
 
-	compilerRTArchitectures = []string{
-		"x86_64-pc-windows-msvc",
-		"x86_64-unknown-linux-gnu",
-		"aarch64-unknown-linux-gnueabi",
+	// The compiler-rt runtimes to build. These are target artifacts (the code
+	// runs on the target, not the host), so each is built once by the Windows
+	// x64 bootstrap regardless of which host toolchains are produced. Each
+	// runtime deploys under its host OS root's lib/<arch>.
+	compilerRTTargets = []compilerRTTarget{
+		{tripleWinX64, osWindows, archX64},
+		{tripleWinArm64, osWindows, archArm64},
+		{tripleLinuxX64, osLinux, archX64},
+		{tripleLinuxArm64, osLinux, archArm64},
 	}
+
+	// The set of host toolchains to build and deploy. A host is the platform
+	// the compiler binaries run on. New hosts (e.g. a Linux arm64 host) are
+	// added here without further structural changes. windowsX64 must come
+	// first: it is built natively and provides the native LLVM build tools
+	// (tblgen, etc.) and the PGO profile that the cross-built hosts reuse.
+	hostsToBuild = []HostType{windowsX64, windowsArm64, linuxX64}
 )
+
+// HostType identifies the platform that a built compiler toolchain runs on. os is
+// "windows" or "linux"; arch is "x64" or "arm64". The arch value is used
+// verbatim as the deployed host-architecture directory name (e.g. .../20/bin/arm64),
+// kept lowercase to match its sibling directories (include, lib, windows, linux)
+// and the paths UnrealBuildTool looks under. Keep os/arch and the isLinux
+// comparison consistently lowercase; isLinux compares case-insensitively so a
+// stray case change cannot silently route the Linux host through the Windows
+// build path.
+type HostType struct {
+	os   string
+	arch string
+}
+
+var (
+	windowsX64   = HostType{os: osWindows, arch: archX64}
+	windowsArm64 = HostType{os: osWindows, arch: archArm64}
+	linuxX64     = HostType{os: osLinux, arch: archX64}
+	// linuxArm64 = Host{os: osLinux, arch: archArm64} // reserved for a future host
+)
+
+// String returns the "<os>-<arch>" form used as the intermediate flavor and in
+// log messages, e.g. "windows-arm64".
+func (h HostType) String() string { return h.os + "-" + h.arch }
+
+// isLinux reports whether the host operating system is Linux.
+func (h HostType) isLinux() bool { return strings.EqualFold(h.os, osLinux) }
+
+// deployRoot returns the P4 binaries root for the host operating system.
+func (h HostType) deployRoot(paths RootPaths) string {
+	if h.isLinux() {
+		return paths.LinuxDeployDir
+	}
+	return paths.WindowsDeployDir
+}
+
+// compilerRTTarget describes one compiler-rt runtime build. triple is the target
+// triple (also the build/install flavor and EPIC_CLANG_ARCH); os (osWindows or
+// osLinux) selects the deploy root and arch (archX64 or archArm64) the lib/<arch>
+// directory it deploys into.
+type compilerRTTarget struct {
+	triple string
+	os     string
+	arch   string
+}
 
 var errErrorAlreadyPrinted = fmt.Errorf("an error occurred (see previous messages)")
 
 type RootPaths struct {
-	ProjectRoot          string
-	Intermediate         string
-	EpicClang            string
-	PatchDir             string
-	ProfDataDir          string
-	CMakeFiles           string
-	Lit                  string
-	LLVMCleanRepo        string
-	RpmallocSource       string
-	ZLib                 string
-	UESdksRoot           string
-	Bootstrap            string
-	CarefullyRedist      string
-	CarefullyRedistLinux string
-	VSInclude            string
-	WindowsKitInclude    string
-	CMakeBin             string
-	NinjaBin             string
-	PythonBin            string
-	LinuxDeployDir       string
-	WindowsDeployDir     string
+	ProjectRoot            string
+	Intermediate           string
+	EpicClang              string
+	PatchDir               string
+	ProfDataDir            string
+	CMakeFiles             string
+	Lit                    string
+	LLVMCleanRepo          string
+	RpmallocSource         string
+	ZLib                   string
+	UESdksRoot             string
+	Bootstrap              string
+	CarefullyRedist        string
+	CarefullyRedistLinux   string
+	VSInclude              string
+	WindowsKitInclude      string
+	VSLibArm64             string
+	WindowsKitLibUcrtArm64 string
+	WindowsKitLibUmArm64   string
+	CMakeBin               string
+	NinjaBin               string
+	PythonBin              string
+	LinuxDeployDir         string
+	WindowsDeployDir       string
 }
 
 type LLVMVersion struct {
@@ -327,12 +412,22 @@ flags:
 		}
 	}
 
-	// Check all paths use forward slashes and that they all exist.
+	// Paths that are only needed for a specific host toolchain and so must not
+	// gate a build that does not target that host. These are validated lazily
+	// by the build step that consumes them (see buildClang's Windows arm64
+	// branch) rather than being required to exist for every invocation.
+	optionalPaths := map[string]bool{
+		"VSLibArm64":             true,
+		"WindowsKitLibUcrtArm64": true,
+		"WindowsKitLibUmArm64":   true,
+	}
+
+	// Check all paths use forward slashes and that the required ones exist.
 	for name, path := range structToMap(rootPaths) {
 		if strings.ContainsRune(path, '\\') {
 			return fmt.Errorf("'%v' contains backslashes: '%v'", name, path)
 		}
-		if !isDir(path) {
+		if !optionalPaths[name] && !isDir(path) {
 			return fmt.Errorf("'%v' not found at '%v'", name, path)
 		}
 	}
@@ -432,18 +527,21 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 	}
 
 	if b.actions.Clean || b.actions.Build {
-		for _, arch := range compilerRTArchitectures {
-			b.do(fmt.Sprintf("building compiler-rt for %v", arch), func() error {
-				return b.buildCompilerRT(llvmVersion, arch)
+		for _, target := range compilerRTTargets {
+			b.do(fmt.Sprintf("building compiler-rt for %v", target.triple), func() error {
+				return b.buildCompilerRT(llvmVersion, target)
 			})
 		}
 	}
 
+	// The PGO-instrumented native (Windows x64) build. Its profile is generated
+	// by running the instrumented compiler and is reused by every Windows host,
+	// including the cross-built arm64 host.
 	if b.actions.Clean || (b.actions.GenPGO && llvmVersion.profdata != "") {
 		b.do("PGO-instrumented clang for windows", func() error {
 			cfg := ClangBuildConfig{
 				Version:           llvmVersion,
-				IsLinux:           false,
+				Host:              windowsX64,
 				IsPGOInstrumented: true,
 			}
 
@@ -464,38 +562,34 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 		})
 	}
 
+	// Build each host toolchain. windowsX64 comes first: it builds natively and
+	// its build directory supplies the native LLVM tools (tblgen, etc.) that the
+	// cross-built hosts consume via LLVM_NATIVE_TOOL_DIR. Tests only run for the
+	// native host, since a cross-built compiler cannot execute on the build
+	// machine.
 	if b.actions.Clean || b.actions.Build || b.actions.Test {
-		b.do("clang for windows", func() error {
-			cfg := ClangBuildConfig{
-				Version: llvmVersion,
-				IsLinux: false,
-			}
-			if llvmVersion.profdata != "" {
-				cfg.PGOTarget = path.Join(b.paths.ProfDataDir, llvmVersion.profdata)
-			}
-			if err := b.buildClang(cfg); err != nil {
-				return err
-			}
-			if b.actions.Test {
-				if err := b.testClang(cfg); err != nil {
+		for _, host := range hostsToBuild {
+			b.do(fmt.Sprintf("clang for %v", host), func() error {
+				cfg := ClangBuildConfig{
+					Version: llvmVersion,
+					Host:    host,
+				}
+				// Windows hosts consume the PGO profile; it is host-architecture
+				// independent, so the arm64 host reuses the x64-generated data.
+				if !host.isLinux() && llvmVersion.profdata != "" {
+					cfg.PGOTarget = path.Join(b.paths.ProfDataDir, llvmVersion.profdata)
+				}
+				if err := b.buildClang(cfg); err != nil {
 					return err
 				}
-			}
-			return nil
-		})
-	}
-
-	if b.actions.Clean || b.actions.Build || b.actions.Test {
-		b.do("clang for linux", func() error {
-			cfg := ClangBuildConfig{
-				Version: llvmVersion,
-				IsLinux: true,
-			}
-			if err := b.buildClang(cfg); err != nil {
-				return err
-			}
-			return nil
-		})
+				if b.actions.Test && host == windowsX64 {
+					if err := b.testClang(cfg); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}
 	}
 
 	return b.err
@@ -751,13 +845,36 @@ func (b *Builder) realInstallDir(llvmVersion LLVMVersion, target BuildTarget, fl
 	return path.Join(b.realIntermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "install", flavor)
 }
 
-// returns the deploy directory path for the given LLVM version.
-func (b *Builder) deployDir(isLinux bool, llvmVersion LLVMVersion) string {
-	if isLinux {
-		return path.Join(b.paths.LinuxDeployDir, strconv.Itoa(llvmVersion.number))
-	} else {
-		return path.Join(b.paths.WindowsDeployDir, strconv.Itoa(llvmVersion.number))
-	}
+// deployVersionDir returns the P4 deploy directory for the host operating
+// system and LLVM version, e.g. Engine/Binaries/Win64/EpicClang/20. Beneath it,
+// host compiler binaries live under bin/<hostArch>, the shared clang resource
+// headers under include, and the per-target compiler-rt runtimes under
+// lib/<targetArch>.
+func (b *Builder) deployVersionDir(host HostType, llvmVersion LLVMVersion) string {
+	return path.Join(host.deployRoot(b.paths), strconv.Itoa(llvmVersion.number))
+}
+
+// hostBinDir returns the deploy directory for a specific host's compiler
+// binaries, e.g. Engine/Binaries/Win64/EpicClang/20/bin/arm64. The category
+// (bin) comes before the architecture, matching the lib/<arch> runtime layout.
+func (b *Builder) hostBinDir(host HostType, llvmVersion LLVMVersion) string {
+	return path.Join(b.deployVersionDir(host, llvmVersion), "bin", host.arch)
+}
+
+// deployIncludeDir returns the shared clang resource-header directory for a host
+// operating system, e.g. Engine/Binaries/Win64/EpicClang/20/include. It is
+// stored once per OS root and shared across host architectures.
+func (b *Builder) deployIncludeDir(host HostType, llvmVersion LLVMVersion) string {
+	return path.Join(b.deployVersionDir(host, llvmVersion), "include")
+}
+
+// deployTargetLibDir returns the compiler-rt runtime directory for a target
+// architecture beneath a host OS root, e.g.
+// Engine/Binaries/Win64/EpicClang/20/lib/x64. The target OS is implied by the
+// root (Win64 -> Windows targets, Linux -> Linux targets), so only the target
+// architecture ("x64" or "arm64") distinguishes the runtimes here.
+func (b *Builder) deployTargetLibDir(host HostType, llvmVersion LLVMVersion, targetArch string) string {
+	return path.Join(b.deployVersionDir(host, llvmVersion), "lib", targetArch)
 }
 
 // returns the test output directory path for the given LLVM version.
@@ -1112,11 +1229,11 @@ func (b *Builder) syncRpmallocSource() error {
 	})
 }
 
-// builds the compiler-rt for the given LLVM version and architecture
-func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
+// builds the compiler-rt for the given LLVM version and target
+func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarget) error {
 	sourceDir := path.Join(b.sourceDir(llvmVersion), "compiler-rt")
-	buildDir := b.buildDir(llvmVersion, compilerRT, arch)
-	installDir := b.installDir(llvmVersion, compilerRT, arch)
+	buildDir := b.buildDir(llvmVersion, compilerRT, target.triple)
+	installDir := b.installDir(llvmVersion, compilerRT, target.triple)
 
 	if b.actions.Clean {
 		b.do("cleaning", func() error {
@@ -1139,7 +1256,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
 		"-B" + buildDir,
 		"-GNinja",
 		"-DCMAKE_MAKE_PROGRAM=" + b.tools.ninja,
-		`-DEPIC_CLANG_ARCH=` + arch,
+		`-DEPIC_CLANG_ARCH=` + target.triple,
 		`-DCMAKE_BUILD_TYPE:STRING=` + strings.ToUpper(b.cmakeBuildType),
 		`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
 		`-DCOMPILER_RT_BUILD_ORC=OFF`,
@@ -1152,6 +1269,12 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
 		`-DCOMPILER_RT_BUILD_ORC=OFF`,
 		`-DCOMPILER_RT_BUILD_LIBFUZZER=OFF`,
 		`-DCMAKE_CXX_STANDARD=17`, // Force C++17
+
+		// Emit un-suffixed runtime names under lib/<triple> (per-target layout),
+		// consistent with how the clang tool itself is built. This is what keeps
+		// clang's auto-linked /DEFAULTLIB directives (e.g. clang_rt.profile.lib)
+		// resolvable at link time.
+		`-DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON`,
 
 		// Build all compiler-rt sanitizer libraries.
 		"-DCOMPILER_RT_BUILD_SANITIZERS=ON",
@@ -1166,14 +1289,14 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
 		`-DLLVM_APPEND_VC_REV=OFF`,
 	}
 
-	if strings.Contains(arch, "linux") {
+	if target.os == osLinux {
 		cmakeArgs = append(cmakeArgs,
 			`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
 			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
 			`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
 			`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForLinuxToolchain.cmake`,
 			`-DLLVM_ENABLE_ZLIB=FORCE_ON`,
-			`-DZLIB_LIBRARY=${ZLib}/lib/Unix/`+arch+`/libz.a`,
+			`-DZLIB_LIBRARY=${ZLib}/lib/Unix/`+target.triple+`/libz.a`,
 			`-DZLIB_INCLUDE_DIR=${ZLib}/include`,
 		)
 	} else {
@@ -1217,6 +1340,18 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
 			cxxFlags += ` /imsvc "` + inc + `"`
 		}
 		cxxFlags += reproducibleFlags
+		// Reproducible PE timestamps (content hash, not wall-clock time) for both
+		// .exe and .dll outputs, and embed only the PDB basename (rather than the
+		// absolute build path) into the IMAGE_DEBUG directory's RSDS entry.
+		// /timestamp:0 forces config->timestamp to 0 in lld-link, which is the
+		// value that ends up in the buffer at hash time. Without it, lld-link uses
+		// wall-clock time as the initial timestamp; if any code path leaks that
+		// value into the buffer before /Brepro hashes, the hash becomes
+		// time-dependent and binaries built at different times produce different
+		// hashes.
+		exeLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
+		sharedLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
+
 		cmakeArgs = append(cmakeArgs,
 			`-DCMAKE_C_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
 			`-DCMAKE_CXX_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
@@ -1224,23 +1359,57 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
 			`-DCMAKE_AR=${Bootstrap}/bin/llvm-lib.exe`,
 			`-DCMAKE_MT=${Bootstrap}/bin/llvm-mt.exe`,
 			`-DCMAKE_RC_COMPILER=${Bootstrap}/bin/llvm-rc.exe`,
+			// The bootstrap MASM assembler is x64-only; it is only used for the x64
+			// target's .asm files (arm64 compiler-rt uses .S handled by the C
+			// compiler).
 			`-DCMAKE_ASM_MASM_COMPILER=${Bootstrap}/bin/llvm-ml.exe`,
-			`-DCMAKE_ASM_MASM_FLAGS=-m64`,
 			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
 			`-DCMAKE_C_FLAGS=`+reproducibleFlags,
 			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
-			// Reproducible PE timestamps (content hash, not wall-clock time)
-			// for both .exe and .dll outputs, and embed only the PDB basename
-			// (rather than the absolute build path) into the IMAGE_DEBUG
-			// directory's RSDS entry.
-			// /timestamp:0 forces config->timestamp to 0 in lld-link, which
-			// is the value that ends up in the buffer at hash time. Without
-			// it, lld-link uses wall-clock time as the initial timestamp; if
-			// any code path leaks that value into the buffer before /Brepro
-			// hashes, the hash becomes time-dependent and binaries built at
-			// different times produce different hashes.
-			`-DCMAKE_EXE_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
-			`-DCMAKE_SHARED_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
+		)
+
+		if target.triple == tripleWinArm64 {
+			// Build the arm64 Windows runtimes from the x64 bootstrap. The arm64
+			// import libraries are only required here, so validate them at point of
+			// use rather than gating every build on their presence.
+			arm64LibPaths, err := b.arm64WindowsLibPaths("the " + tripleWinArm64 + " runtimes")
+			if err != nil {
+				return err
+			}
+			exeLinkerFlags += arm64LibPaths
+			sharedLinkerFlags += arm64LibPaths
+			// Emit arm64 code by setting only the per-language compiler target. We
+			// deliberately do NOT use a CMake toolchain file / CMAKE_SYSTEM_NAME
+			// here: that would put CMake into cross-compile mode and flip
+			// compiler-rt's link-library probes (libdl/librt/libm/libpthread/...)
+			// so they no longer link during detection and are wrongly reported as
+			// present on Windows, dragging Unix sanitizer libs into the link. As a
+			// same-OS (Windows host -> Windows arm64) build, keeping the native
+			// configuration makes those probes behave exactly as for the x64
+			// runtime, while clang-cl still emits aarch64 objects.
+			cmakeArgs = append(cmakeArgs,
+				`-DCMAKE_C_COMPILER_TARGET=`+tripleWinArm64,
+				`-DCMAKE_CXX_COMPILER_TARGET=`+tripleWinArm64,
+				`-DCMAKE_ASM_COMPILER_TARGET=`+tripleWinArm64,
+				`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
+				// Build only the freestanding runtimes (builtins + profile) for the
+				// arm64 Windows target. The sanitizers are not supported for arm64
+				// Windows by UnrealBuildTool, and cross-building them here is
+				// broken: because the target arch differs from the x64 build host,
+				// compiler-rt cannot run its link-based library probes and falls
+				// back to compile-only checks, which report every Unix library
+				// (libdl/librt/libm/libpthread/libstdc++/...) as present and then
+				// links the sanitizer DLLs against them. builtins and profile are
+				// static libraries and do not link those, so they build cleanly.
+				`-DCOMPILER_RT_BUILD_SANITIZERS=OFF`,
+			)
+		} else {
+			cmakeArgs = append(cmakeArgs, `-DCMAKE_ASM_MASM_FLAGS=-m64`)
+		}
+
+		cmakeArgs = append(cmakeArgs,
+			`-DCMAKE_EXE_LINKER_FLAGS=`+exeLinkerFlags,
+			`-DCMAKE_SHARED_LINKER_FLAGS=`+sharedLinkerFlags,
 		)
 	}
 
@@ -1279,18 +1448,17 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
 
 type ClangBuildConfig struct {
 	Version           LLVMVersion
-	IsLinux           bool
+	Host              HostType
 	IsPGOInstrumented bool
 	PGOTarget         string
 }
 
+// flavor is the intermediate-directory segment that separates one clang build
+// from another, e.g. "windows-x64", "windows-arm64", "linux-x64" or the
+// PGO-instrumented "windows-x64-pgo". This is what keeps the per-host (and per
+// host-architecture) build/install/test trees apart.
 func (c ClangBuildConfig) flavor() string {
-	parts := []string{}
-	if c.IsLinux {
-		parts = append(parts, "linux")
-	} else {
-		parts = append(parts, "windows")
-	}
+	parts := []string{c.Host.String()}
 	if c.IsPGOInstrumented {
 		parts = append(parts, "pgo")
 	}
@@ -1305,6 +1473,35 @@ func (b *Builder) windowsSystemIncludes() []string {
 		b.paths.WindowsKitInclude + `/um`,
 		b.paths.WindowsKitInclude + `/winrt`,
 	}
+}
+
+// arm64WindowsLibPaths validates that the arm64 Windows import libraries are
+// present and returns the lld-link /libpath: flags that add them to the link.
+// These libraries are only needed when cross-building an arm64 Windows artifact,
+// so they are validated here at point of use rather than for every build. what
+// names the step requiring them, for the error message.
+func (b *Builder) arm64WindowsLibPaths(what string) (string, error) {
+	for _, p := range []struct{ name, dir string }{
+		{"VSLibArm64", b.paths.VSLibArm64},
+		{"WindowsKitLibUcrtArm64", b.paths.WindowsKitLibUcrtArm64},
+		{"WindowsKitLibUmArm64", b.paths.WindowsKitLibUmArm64},
+	} {
+		if !isDir(p.dir) {
+			return "", fmt.Errorf("%v not found at '%v' (required to build %v)", p.name, p.dir, what)
+		}
+	}
+	return fmt.Sprintf(` /libpath:"%v" /libpath:"%v" /libpath:"%v"`,
+		b.paths.VSLibArm64, b.paths.WindowsKitLibUcrtArm64, b.paths.WindowsKitLibUmArm64), nil
+}
+
+// linuxHostTriple maps a host architecture (archX64 or archArm64) to the Linux
+// target triple used both as the compiler target and as the sysroot / zlib
+// subdirectory name.
+func linuxHostTriple(arch string) string {
+	if arch == archArm64 {
+		return tripleLinuxArm64
+	}
+	return tripleLinuxX64
 }
 
 // builds clang for the given clang configuration
@@ -1370,15 +1567,17 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
 		`-DLLVM_APPEND_VC_REV=OFF`,
 	}
-	if cfg.IsLinux {
-		winCfg := cfg
-		winCfg.IsLinux = false
-		arch := "x86_64-unknown-linux-gnu"
+	// Cross builds (Linux, and Windows arm64) consume the native LLVM build
+	// tools (tblgen, etc.) from the natively-built Windows x64 clang build.
+	nativeToolDir := b.buildDir(cfg.Version, clang, windowsX64.String()) + "/bin"
+
+	if cfg.Host.isLinux() {
+		arch := linuxHostTriple(cfg.Host.arch)
 		cmakeArgs = append(cmakeArgs,
 			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
 			`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
 			`-DEPIC_CLANG_ARCH=`+arch,
-			`-DLLVM_NATIVE_TOOL_DIR=`+b.buildDir(winCfg.Version, clang, winCfg.flavor())+"/bin",
+			`-DLLVM_NATIVE_TOOL_DIR=`+nativeToolDir,
 			`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
 			`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForLinuxToolchain.cmake`,
 			`-DLLVM_ENABLE_LIBCXX=OFF`,
@@ -1393,6 +1592,11 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			`-DHAVE_ZLIB=1`,
 		)
 	} else {
+		// Windows host. The compiler binaries are built with the x64 bootstrap
+		// clang-cl for both the native x64 host and the cross-built arm64 host;
+		// the differences are the target triple (set by the arm64 toolchain
+		// file), the import-library search paths, and the zlib flavor.
+
 		// Reproducibility flags applied to both C and C++ compilation:
 		//   /Brepro                       - content-hash TimeDateStamp in each
 		//                                   .obj (preserved in .lib archives).
@@ -1427,6 +1631,18 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			cxxFlags += " -mllvm -no-pgo-warn-mismatch"
 		}
 
+		// Reproducible PE timestamps for both .exe and .dll outputs (content
+		// hash, not wall-clock time), and embed only the PDB basename (rather
+		// than the absolute build path) into the IMAGE_DEBUG directory's RSDS
+		// entry. /timestamp:0 forces config->timestamp to 0 in lld-link, which
+		// is the value that ends up in the buffer at hash time. Without it,
+		// lld-link uses wall-clock time as the initial timestamp; if any code
+		// path leaks that value into the buffer before /Brepro hashes, the hash
+		// becomes time-dependent and binaries built at different times produce
+		// different hashes.
+		exeLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
+		sharedLinkerFlags := `/Brepro /PDBALTPATH:%_PDB% /timestamp:0`
+
 		cmakeArgs = append(cmakeArgs,
 			`-DCMAKE_C_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
 			`-DCMAKE_CXX_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
@@ -1434,24 +1650,10 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			`-DCMAKE_AR=${Bootstrap}/bin/llvm-lib.exe`,
 			`-DCMAKE_MT=${Bootstrap}/bin/llvm-mt.exe`,
 			`-DCMAKE_RC_COMPILER=${Bootstrap}/bin/llvm-rc.exe`,
+			// The bootstrap MASM assembler is x64-only, but assembly files are
+			// disabled below, so it is never invoked for either host.
 			`-DCMAKE_ASM_MASM_COMPILER=${Bootstrap}/bin/llvm-ml.exe`,
-			`-DCMAKE_ASM_MASM_FLAGS=-m64`,
-			`-DCMAKE_C_FLAGS=`+cFlags,
-			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
 			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
-
-			// Reproducible PE timestamps for both .exe and .dll outputs
-			// (content hash, not wall-clock time), and embed only the PDB
-			// basename (rather than the absolute build path) into the
-			// IMAGE_DEBUG directory's RSDS entry.
-			// /timestamp:0 forces config->timestamp to 0 in lld-link, which
-			// is the value that ends up in the buffer at hash time. Without
-			// it, lld-link uses wall-clock time as the initial timestamp; if
-			// any code path leaks that value into the buffer before /Brepro
-			// hashes, the hash becomes time-dependent and binaries built at
-			// different times produce different hashes.
-			`-DCMAKE_EXE_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
-			`-DCMAKE_SHARED_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
 
 			// enable generating debuginfo from RELEASE
 			`-DLLVM_ENABLE_PDB=ON`,
@@ -1461,14 +1663,54 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 
 			// We need to build against zlib for debug info compression.
 			`-DLLVM_ENABLE_ZLIB=FORCE_ON`,
-			`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/Release/zlibstatic.lib`,
 			`-DZLIB_INCLUDE_DIR:PATH=${ZLib}/include`,
 			`-DHAVE_ZLIB=1`,
+
+			// Compiler crashes in BLAKE3 assembly code
+			// See: https://github.com/llvm/llvm-project/issues/91041
+			`-DLLVM_DISABLE_ASSEMBLY_FILES=1`,
 		)
 
-		// Compiler crashes in BLAKE3 assembly code
-		// See: https://github.com/llvm/llvm-project/issues/91041
-		cmakeArgs = append(cmakeArgs, "-DLLVM_DISABLE_ASSEMBLY_FILES=1")
+		if cfg.Host == windowsArm64 {
+			// Cross-build an arm64 Windows compiler from the x64 bootstrap. The
+			// arm64 import libraries live under the Carefully-Redist SDK and are
+			// only required for this host, so validate them here rather than
+			// forcing every invocation to have them present.
+			arm64LibPaths, err := b.arm64WindowsLibPaths("the Windows arm64 host toolchain")
+			if err != nil {
+				return err
+			}
+			exeLinkerFlags += arm64LibPaths
+			sharedLinkerFlags += arm64LibPaths
+
+			cmakeArgs = append(cmakeArgs,
+				// The toolchain file sets CMAKE_SYSTEM_NAME/PROCESSOR, the
+				// aarch64-pc-windows-msvc compiler target and the find-root
+				// modes; it deliberately does not touch CMAKE_*_FLAGS, which are
+				// supplied above so the reproducibility flags are shared with the
+				// native build.
+				`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForWindowsArm64Toolchain.cmake`,
+				`-DLLVM_HOST_TRIPLE=`+tripleWinArm64,
+				`-DLLVM_NATIVE_TOOL_DIR=`+nativeToolDir,
+				`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
+				// The cross-built tests cannot run on the x64 build machine.
+				`-DLLVM_INCLUDE_TESTS=OFF`,
+				`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/arm64/Release/zlibstatic.lib`,
+			)
+		} else {
+			// Native x64 host.
+			cmakeArgs = append(cmakeArgs,
+				`-DCMAKE_ASM_MASM_FLAGS=-m64`,
+				`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/Release/zlibstatic.lib`,
+			)
+		}
+
+		cmakeArgs = append(cmakeArgs,
+			`-DCMAKE_C_FLAGS=`+cFlags,
+			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
+			`-DCMAKE_EXE_LINKER_FLAGS=`+exeLinkerFlags,
+			`-DCMAKE_SHARED_LINKER_FLAGS=`+sharedLinkerFlags,
+		)
 	}
 
 	if cfg.IsPGOInstrumented {
@@ -1486,7 +1728,10 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		}
 	}
 
-	if !cfg.IsPGOInstrumented && !cfg.IsLinux && b.cmakeBuildType != "debug" {
+	// The integrated rpmalloc CRT allocator is a Windows compiler-performance
+	// optimization. It is enabled for the native x64 host only; the arm64 host
+	// can adopt it once the cross build is validated with rpmalloc for arm64.
+	if !cfg.IsPGOInstrumented && cfg.Host == windowsX64 && b.cmakeBuildType != "debug" {
 		cmakeArgs = append(cmakeArgs, "-DLLVM_INTEGRATED_CRT_ALLOC=${RpmallocSource}")
 	} else {
 		cmakeArgs = append(cmakeArgs, "-ULLVM_INTEGRATED_CRT_ALLOC")
@@ -1531,9 +1776,10 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		})
 	}
 
-	if !cfg.IsLinux {
-		// Copy the compile_commands.json from the build directory to the source directory
-		// so that clangd can do its thing
+	if cfg.Host == windowsX64 {
+		// Copy the compile_commands.json from the native build directory to the
+		// source directory so that clangd (editing the LLVM source) can do its
+		// thing. Only the native x64 build's commands are useful here.
 		src := path.Join(buildDir, "compile_commands.json")
 		dst := path.Join(b.sourceDir(cfg.Version), "compile_commands.json")
 		if err := copyFile(dst, src); err != nil {
@@ -1576,7 +1822,14 @@ func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
 		}
 	}
 
-	if err := b.copyToDeploymentDir(cfg); err != nil {
+	// Deploy the instrumented Windows host so RunUBT drives it during profiling.
+	// The profiled targets are all built from the Windows host (the Linux target
+	// cross-compiles from it), so only the Windows host binaries and resources
+	// are needed.
+	if err := b.copyHostBinaries(cfg); err != nil {
+		return err
+	}
+	if err := b.copySharedResources(cfg); err != nil {
 		return err
 	}
 
@@ -1674,81 +1927,42 @@ func (b *Builder) testClang(cfg ClangBuildConfig) error {
 	return b.err
 }
 
-// copies the required files out of compiler-rt and clang to the deploy
-// directories for the given LLVM version
-func (b *Builder) copyToDeploymentDir(cfg ClangBuildConfig) error {
-	deployDir := b.deployDir(cfg.IsLinux, cfg.Version)
+// copyHostBinaries copies the compiler binaries for a single built host into its
+// deploy directory, e.g. Engine/Binaries/Win64/EpicClang/20/bin/arm64. Only the
+// binaries are host specific; the resource headers and runtimes are deployed
+// once per OS root by copySharedResources.
+func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 	// Read from real on-disk paths — these are just file copies, no need to
 	// route through substDrive.
 	installDir := b.realInstallDir(cfg.Version, clang, cfg.flavor())
+	binDir := b.hostBinDir(cfg.Host, cfg.Version)
 
 	type DstSrc struct {
 		dst, src string
 	}
 
-	var files, dirs []DstSrc
-
-	if cfg.IsLinux {
+	var files []DstSrc
+	if cfg.Host.isLinux() {
 		files = []DstSrc{
-			{
-				dst: path.Join(deployDir, "bin/EpicClang++"),
-				src: path.Join(installDir, "bin/clang++"),
-			},
-			{
-				dst: path.Join(deployDir, "bin/ld.lld"),
-				src: path.Join(installDir, "bin/ld.lld"),
-			},
+			{dst: path.Join(binDir, "EpicClang++"), src: path.Join(installDir, "bin/clang++")},
+			{dst: path.Join(binDir, "ld.lld"), src: path.Join(installDir, "bin/ld.lld")},
 		}
 		if !cfg.IsPGOInstrumented {
-			files = append(files, DstSrc{
-				dst: path.Join(deployDir, "bin/EpicClangd"),
-				src: path.Join(installDir, "bin/clangd"),
-			})
-		}
-		dirs = []DstSrc{
-			{
-				dst: path.Join(deployDir, "lib/clang"),
-				src: path.Join(installDir, "lib/clang"),
-			},
+			files = append(files, DstSrc{dst: path.Join(binDir, "EpicClangd"), src: path.Join(installDir, "bin/clangd")})
 		}
 	} else {
 		files = []DstSrc{
-			{
-				dst: path.Join(deployDir, "bin/EpicClang-cl.exe"),
-				src: path.Join(installDir, "bin/clang-cl.exe"),
-			},
-			{
-				dst: path.Join(deployDir, "bin/ld.lld.exe"),
-				src: path.Join(installDir, "bin/ld.lld.exe"),
-			},
-			{
-				dst: path.Join(deployDir, "bin/lld-link.exe"),
-				src: path.Join(installDir, "bin/lld-link.exe"),
-			},
-			{
-				dst: path.Join(deployDir, "bin/llvm-cov.exe"),
-				src: path.Join(installDir, "bin/llvm-cov.exe"),
-			},
-			{
-				dst: path.Join(deployDir, "bin/llvm-profdata.exe"),
-				src: path.Join(installDir, "bin/llvm-profdata.exe"),
-			},
+			{dst: path.Join(binDir, "EpicClang-cl.exe"), src: path.Join(installDir, "bin/clang-cl.exe")},
+			{dst: path.Join(binDir, "ld.lld.exe"), src: path.Join(installDir, "bin/ld.lld.exe")},
+			{dst: path.Join(binDir, "lld-link.exe"), src: path.Join(installDir, "bin/lld-link.exe")},
+			{dst: path.Join(binDir, "llvm-cov.exe"), src: path.Join(installDir, "bin/llvm-cov.exe")},
+			{dst: path.Join(binDir, "llvm-profdata.exe"), src: path.Join(installDir, "bin/llvm-profdata.exe")},
 		}
 		if !cfg.IsPGOInstrumented {
-			files = append(files, DstSrc{
-				dst: path.Join(deployDir, "bin/EpicClangd.exe"),
-				src: path.Join(installDir, "bin/clangd.exe"),
-			})
-		}
-		dirs = []DstSrc{
-			{
-				dst: path.Join(deployDir, "lib/clang"),
-				src: path.Join(installDir, "lib/clang"),
-			},
+			files = append(files, DstSrc{dst: path.Join(binDir, "EpicClangd.exe"), src: path.Join(installDir, "bin/clangd.exe")})
 		}
 	}
 
-	// Copy files
 	for _, copy := range files {
 		if !isFile(copy.src) {
 			return fmt.Errorf("file '%s' does not exist", copy.src)
@@ -1757,32 +1971,51 @@ func (b *Builder) copyToDeploymentDir(cfg ClangBuildConfig) error {
 			return err
 		}
 	}
+	return nil
+}
 
-	// Copy directories
-	for _, copy := range dirs {
-		if !isDir(copy.src) {
-			return fmt.Errorf("directory '%s' does not exist", copy.src)
-		}
-		if err := copyDir(copy.dst, copy.src); err != nil {
-			return err
-		}
+// copySharedResources copies the host-independent clang resource headers and the
+// applicable per-target compiler-rt runtimes into a host OS deploy root. The
+// clang resource headers are taken from cfg's clang install (any host of the OS
+// produces identical headers). Only the targets applicable to the host OS are
+// shipped, keyed by target architecture: Windows-target runtimes under the Win64
+// root's lib/{x64,arm64}, Linux targets under the Linux root's lib/{x64,arm64}.
+// This is idempotent and only needs to run once per OS root.
+func (b *Builder) copySharedResources(cfg ClangBuildConfig) error {
+	clangInstall := b.realInstallDir(cfg.Version, clang, cfg.flavor())
+	includeDir := b.deployIncludeDir(cfg.Host, cfg.Version)
+
+	// clang builtin resource headers -> <root>/include (one copy, shared across
+	// host architectures).
+	includeSrc := path.Join(clangInstall, fmt.Sprintf("lib/clang/%d/include", cfg.Version.number))
+	if !isDir(includeSrc) {
+		return fmt.Errorf("directory '%s' does not exist", includeSrc)
+	}
+	if err := copyDir(includeDir, includeSrc); err != nil {
+		return err
 	}
 
-	// Copy compiler-rt content
-	for _, arch := range compilerRTArchitectures {
-		rtInstallDir := b.realInstallDir(cfg.Version, compilerRT, arch)
-		dst := path.Join(deployDir, fmt.Sprintf("lib/clang/%d/lib", cfg.Version.number))
-		src := path.Join(rtInstallDir, "lib")
-		if err := copyDir(dst, src); err != nil {
-			return err
-		}
+	// compiler-rt sanitizer headers -> <root>/include/sanitizer. These are
+	// target independent, so any target's install will do.
+	sanitizerSrc := path.Join(b.realInstallDir(cfg.Version, compilerRT, compilerRTTargets[0].triple), "include/sanitizer")
+	if err := copyDir(path.Join(includeDir, "sanitizer"), sanitizerSrc); err != nil {
+		return err
 	}
-	{
-		// Note: headers are the same between architectures, so just use the first arch.
-		rtInstallDir := b.realInstallDir(cfg.Version, compilerRT, compilerRTArchitectures[0])
-		dst := path.Join(deployDir, fmt.Sprintf("lib/clang/%d/include/sanitizer", cfg.Version.number))
-		src := path.Join(rtInstallDir, "include/sanitizer")
-		if err := copyDir(dst, src); err != nil {
+
+	// Per-target compiler-rt runtimes -> <root>/lib/<targetArch>. With
+	// LLVM_ENABLE_PER_TARGET_RUNTIME_DIR the runtimes install into
+	// lib/<os>/<triple> with un-suffixed file names; we flatten each into the
+	// arch-named deploy directory under the matching host OS root.
+	for _, target := range compilerRTTargets {
+		if cfg.Host.isLinux() != (target.os == osLinux) {
+			continue
+		}
+		rtInstall := b.realInstallDir(cfg.Version, compilerRT, target.triple)
+		src := path.Join(rtInstall, "lib", target.triple)
+		if !isDir(src) {
+			return fmt.Errorf("directory '%s' does not exist", src)
+		}
+		if err := copyDir(b.deployTargetLibDir(cfg.Host, cfg.Version, target.arch), src); err != nil {
 			return err
 		}
 	}
@@ -1798,28 +2031,36 @@ func (b *Builder) deploy() error {
 	linuxDeployDir := b.paths.LinuxDeployDir
 	deployDirs := []string{windowsDeployDir, linuxDeployDir}
 
-	// Special handling for clangd as it might be in use, and that would cause deletion to fail.
+	// Special handling for clangd as it might be in use, and that would cause
+	// deletion to fail. Check every built Windows host's bin directory.
 	for _, llvmVersion := range allLLVMVersions {
-		if llvmVersion.deployToP4 {
-			clangd := path.Join(b.deployDir( /* isLinux */ false, llvmVersion), "bin/EpicClangd.exe")
-			if isFile(clangd) {
-				if os.Remove(clangd) != nil {
-					// Move clangd to the intermediate directory so we can update the executable
-					// even if it is currently being run. Use the real on-disk path here so
-					// deploy does not depend on substDrive being mapped.
-					intermediateDir := b.realIntermediateDir(llvmVersion)
-					var err error
-					for i := range 10 {
-						dst := path.Join(intermediateDir, fmt.Sprintf("active-clangd.exe.%d", i))
-						os.Remove(dst)
-						err = os.Rename(clangd, dst)
-						if err == nil {
-							break
-						}
+		if !llvmVersion.deployToP4 {
+			continue
+		}
+		for _, host := range hostsToBuild {
+			if host.isLinux() {
+				continue
+			}
+			clangd := path.Join(b.hostBinDir(host, llvmVersion), "EpicClangd.exe")
+			if !isFile(clangd) {
+				continue
+			}
+			if os.Remove(clangd) != nil {
+				// Move clangd to the intermediate directory so we can update the executable
+				// even if it is currently being run. Use the real on-disk path here so
+				// deploy does not depend on substDrive being mapped.
+				intermediateDir := b.realIntermediateDir(llvmVersion)
+				var err error
+				for i := range 10 {
+					dst := path.Join(intermediateDir, fmt.Sprintf("active-clangd.exe.%d", i))
+					os.Remove(dst)
+					err = os.Rename(clangd, dst)
+					if err == nil {
+						break
 					}
-					if err != nil {
-						return fmt.Errorf("failed to move '%v' to '%v'\n%w", clangd, intermediateDir, err)
-					}
+				}
+				if err != nil {
+					return fmt.Errorf("failed to move '%v' to '%v'\n%w", clangd, intermediateDir, err)
 				}
 			}
 		}
@@ -1827,20 +2068,29 @@ func (b *Builder) deploy() error {
 
 	// Delete all the files in the deploy directories
 	for _, deployDir := range deployDirs {
-		if err := os.RemoveAll(deployDir); err != nil {
-			return err
+		if isDir(deployDir) {
+			if err := os.RemoveAll(deployDir); err != nil {
+				return fmt.Errorf("failed to delete '%v'\n%w", deployDir, err)
+			}
 		}
 	}
 
-	// Copy the files
+	// Copy the files. Each built host contributes its binaries; the shared
+	// resource tree (headers + per-target runtimes) is written once per OS root.
 	for _, llvmVersion := range allLLVMVersions {
-		if llvmVersion.deployToP4 {
-			if err := b.copyToDeploymentDir(ClangBuildConfig{Version: llvmVersion, IsLinux: false}); err != nil {
+		if !llvmVersion.deployToP4 {
+			continue
+		}
+		for _, host := range hostsToBuild {
+			if err := b.copyHostBinaries(ClangBuildConfig{Version: llvmVersion, Host: host}); err != nil {
 				return err
 			}
-			if err := b.copyToDeploymentDir(ClangBuildConfig{Version: llvmVersion, IsLinux: true}); err != nil {
-				return err
-			}
+		}
+		if err := b.copySharedResources(ClangBuildConfig{Version: llvmVersion, Host: windowsX64}); err != nil {
+			return err
+		}
+		if err := b.copySharedResources(ClangBuildConfig{Version: llvmVersion, Host: linuxX64}); err != nil {
+			return err
 		}
 	}
 
@@ -1851,20 +2101,21 @@ func (b *Builder) deploy() error {
 		}
 	}
 
-	// Set the executable file type on all the files under <deploy>/bin
+	// Set the executable file type on all the deployed host binaries.
 	for _, llvmVersion := range allLLVMVersions {
-		if llvmVersion.deployToP4 {
-			for _, isLinux := range []bool{false, true} {
-				files, err := filepath.Glob(path.Join(b.deployDir(isLinux, llvmVersion), "bin", "*"))
-				if err != nil {
-					return fmt.Errorf("failed to glob executables:\n%w", err)
-				}
-				if len(files) == 0 {
-					return fmt.Errorf("glob for executables returned no files")
-				}
-				for _, file := range files {
-					b.p4SetFileType(file, "binary+x")
-				}
+		if !llvmVersion.deployToP4 {
+			continue
+		}
+		for _, host := range hostsToBuild {
+			files, err := filepath.Glob(path.Join(b.hostBinDir(host, llvmVersion), "*"))
+			if err != nil {
+				return fmt.Errorf("failed to glob executables:\n%w", err)
+			}
+			if len(files) == 0 {
+				return fmt.Errorf("glob for executables in %v returned no files", b.hostBinDir(host, llvmVersion))
+			}
+			for _, file := range files {
+				b.p4SetFileType(file, "binary+x")
 			}
 		}
 	}

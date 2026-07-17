@@ -199,11 +199,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the path to the Clang tool binaries.
 		/// </summary>
+		/// <param name="Compiler">The Clang compiler whose deployment layout determines where the binaries live</param>
 		/// <param name="ClangToolChainDir">Base directory for the Clang toolchain</param>
 		/// <returns>Directory containing the 64-bit toolchain binaries</returns>
-		public static DirectoryReference GetClangToolPath(DirectoryReference ClangToolChainDir)
+		public static DirectoryReference GetClangToolPath(WindowsCompiler Compiler, DirectoryReference ClangToolChainDir)
 		{
-			// If on an arm64 host, use arm64 binaries if available, otherwise use x64 
+			if (Compiler == WindowsCompiler.EpicClang)
+			{
+				// EpicClang lays its host binaries out under <version>/bin/<hostArch>.
+				// Prefer the running host's architecture, falling back to x64 (which
+				// every Windows host can execute) when the arm64 binaries are absent.
+				if (!MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64 && DirectoryReference.Exists(DirectoryReference.Combine(ClangToolChainDir, "bin", "arm64")))
+				{
+					return DirectoryReference.Combine(ClangToolChainDir, "bin", "arm64");
+				}
+				return DirectoryReference.Combine(ClangToolChainDir, "bin", "x64");
+			}
+
+			// If on an arm64 host, use arm64 binaries if available, otherwise use x64
 			if (!MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64 && DirectoryReference.Exists(DirectoryReference.Combine(ClangToolChainDir, "bin-woa64")))
 			{
 				return DirectoryReference.Combine(ClangToolChainDir, "bin-woa64");
@@ -218,11 +231,11 @@ namespace UnrealBuildTool
 		{
 			if (Compiler == WindowsCompiler.Clang)
 			{
-				return FileReference.Combine(GetClangToolPath(CompilerDir), "clang-cl.exe");
+				return FileReference.Combine(GetClangToolPath(Compiler, CompilerDir), "clang-cl.exe");
 			}
 			else if (Compiler == WindowsCompiler.EpicClang)
 			{
-				return FileReference.Combine(GetClangToolPath(CompilerDir), "EpicClang-cl.exe");
+				return FileReference.Combine(GetClangToolPath(Compiler, CompilerDir), "EpicClang-cl.exe");
 			}
 			else if (Compiler == WindowsCompiler.ClangCustom)
 			{
@@ -246,7 +259,7 @@ namespace UnrealBuildTool
 			}
 			else if (Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.EpicClang || Compiler == WindowsCompiler.ClangCustom)
 			{
-				return FileReference.Combine(GetClangToolPath(CompilerDir), "lld-link.exe");
+				return FileReference.Combine(GetClangToolPath(Compiler, CompilerDir), "lld-link.exe");
 			}
 			else if (Compiler == WindowsCompiler.Intel)
 			{
@@ -318,13 +331,34 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The Clang version reported by the selected compiler (special-cased for Intel).
+		/// </summary>
+		public VersionNumber ClangVersion => Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(CompilerPath) : CompilerVersion;
+
+		/// <summary>
+		/// The Clang resource directory (containing include/ and lib/&lt;os&gt;), passed to
+		/// -resource-dir. EpicClang flattens this to the toolchain version directory
+		/// (Engine/Binaries/&lt;Host&gt;/EpicClang/&lt;ver&gt;); upstream Clang and Intel keep the
+		/// standard lib/clang/&lt;major&gt; layout.
+		/// </summary>
+		public DirectoryReference ClangResourceDir => Compiler == WindowsCompiler.EpicClang
+			? CompilerDir
+			: DirectoryReference.Combine(CompilerDir, "lib", "clang", ClangVersion.GetComponent(0).ToString());
+
+		/// <summary>
+		/// The directory holding the Clang Windows-target compiler-rt runtimes for
+		/// the current target architecture. EpicClang separates its runtimes only by
+		/// architecture (lib/x64, lib/arm64) since the target OS is implied by the
+		/// deploy root; upstream Clang/Intel keep clang's per-OS lib/windows layout.
+		/// </summary>
+		public DirectoryReference ClangWindowsRuntimeDir => Compiler == WindowsCompiler.EpicClang
+			? DirectoryReference.Combine(ClangResourceDir, "lib", Architecture.bIsX64 ? "x64" : "arm64")
+			: DirectoryReference.Combine(ClangResourceDir, "lib", "windows");
+
+		/// <summary>
 		/// Return the standard Clang C++ library path.
 		/// </summary>
-		private DirectoryReference GetClangLibsDir()
-		{
-			VersionNumber ClangVersion = Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(CompilerPath) : CompilerVersion;
-			return DirectoryReference.Combine(CompilerDir, "lib", "clang", ClangVersion.GetComponent(0).ToString(), "lib", "windows");
-		}
+		private DirectoryReference GetClangLibsDir() => ClangWindowsRuntimeDir;
 
 #pragma warning disable CA2214 // Do not call overridable methods in constructors - happens to be safe as of 2025-10-24, impractical to restructure code to avoid
 		/// <summary>

@@ -1206,9 +1206,17 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		static void AddClangToolChain(WindowsCompiler Compiler, DirectoryReference ToolChainDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
 		{
-			string CompilerFilename = Compiler == WindowsCompiler.EpicClang ? "EpicClang-cl.exe" : "clang-cl.exe";
-			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", CompilerFilename), ToolChains, IsAutoSdk, Logger);
-			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", CompilerFilename), ToolChains, IsAutoSdk, Logger);
+			if (Compiler == WindowsCompiler.EpicClang)
+			{
+				// EpicClang lays its host binaries out under <version>/bin/<hostArch>.
+				AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", "x64", "EpicClang-cl.exe"), ToolChains, IsAutoSdk, Logger);
+				AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", "arm64", "EpicClang-cl.exe"), ToolChains, IsAutoSdk, Logger);
+				return;
+			}
+
+			// Upstream Clang (LLVM AutoSDK) uses the bin / bin-woa64 layout.
+			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", "clang-cl.exe"), ToolChains, IsAutoSdk, Logger);
+			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", "clang-cl.exe"), ToolChains, IsAutoSdk, Logger);
 		}
 
 		/// <summary>
