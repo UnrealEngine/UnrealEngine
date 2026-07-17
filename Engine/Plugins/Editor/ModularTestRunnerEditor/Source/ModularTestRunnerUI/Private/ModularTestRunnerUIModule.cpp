@@ -39,6 +39,7 @@ void FModularTestRunnerUIModule::StartupModule()
 			FOnSpawnTab::CreateStatic(SpawnTab))
 			.SetDisplayName(LOCTEXT("TabTitle", "Modular Tests Runner"))
 			.SetTooltipText(LOCTEXT("TabTooltip", "Browse and run ModularTestFramework tests."))
+			.SetIcon(FSlateIcon(FModularTestRunnerStyle::Get().GetStyleSetName(), "ModularTestRunner.TabIcon"))
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
 #endif // WITH_MODULAR_TEST_RUNNER
 	}

@@ -3,6 +3,7 @@
 #include "ModularTestRunnerStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/StyleColors.h"
@@ -33,6 +34,8 @@ FModularTestRunnerStyle::FModularTestRunnerStyle() : FSlateStyleSet("ModularTest
 
 void FModularTestRunnerStyle::Init()
 {
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+
 	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestRunnerEditor")); Plugin.IsValid())
 	{
 		SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
@@ -41,6 +44,8 @@ void FModularTestRunnerStyle::Init()
 		Set("ModularTestRunner.Section", FAppStyle::GetFontStyle("NormalFont"));
 		Set("ModularTestRunner.PluginSection", FAppStyle::GetFontStyle("BoldFont"));
 	}
+
+	Set("ModularTestRunner.TabIcon", new CORE_IMAGE_BRUSH_SVG(TEXT("Starship/Common/Test"), CoreStyleConstants::Icon16x16));
 
 	if (const ISlateStyle* AutomationWindowStyle = FSlateStyleRegistry::FindSlateStyle("AutomationWindowStyle"))
 	{
