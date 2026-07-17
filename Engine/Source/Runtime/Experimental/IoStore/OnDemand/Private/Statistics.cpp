@@ -1292,7 +1292,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 	// Backend status
 	{
 		TStringBuilder<256> BackendStatusText;
-		BackendStatusText << TEXT("IAS Backend Status: ");
+		BackendStatusText << TEXT("IAS Status: ");
 		BackendStatus->ToString(BackendStatusText);
 
 		{
