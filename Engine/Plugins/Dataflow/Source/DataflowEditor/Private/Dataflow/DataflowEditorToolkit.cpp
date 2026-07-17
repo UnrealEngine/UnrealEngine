@@ -10,7 +10,6 @@
 #include "DataflowEditorStyle.h"
 #include "DetailCategoryBuilder.h"
 #include "Dataflow/AssetDefinition_DataflowAsset.h"
-#include "Dataflow/Customization/DataflowSnapshotCustomization.h"
 #include "Dataflow/DataflowAdvancedPreviewDetailsTab.h"
 #include "Dataflow/DataflowAssetViewerSettingsCustomization.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
@@ -2732,25 +2731,6 @@ TSharedPtr<IStructureDetailsView> FDataflowEditorToolkit::CreateNodeDetailsEdito
 
 	NodeDetailsExtensionHandler = MakeShared<UE::Dataflow::FDataflowNodeDetailExtensionHandler>();
 	LocalDetailsView->GetDetailsView()->SetExtensionHandler(NodeDetailsExtensionHandler);
-
-	if (const TObjectPtr<UDataflowBaseContent> EditorContent = GetEditorContent())
-	{
-		TWeakObjectPtr<UObject> WeakBoundAsset = EditorContent->GetDataflowOwner();
-		LocalDetailsView->GetDetailsView()->SetGenericLayoutDetailsDelegate(
-			FOnGetDetailCustomizationInstance::CreateLambda([this, WeakBoundAsset]()
-				{
-					FGuid Guid;
-					if (SelectedDataflowNodes.Num() == 1)
-					{
-						if (UDataflowEdNode* EdNode = SelectedDataflowNodes.Array()[0].Get())
-						{
-							Guid = EdNode->GetDataflowNodeGuid();
-						}
-					}
-					return MakeShared<FDataflowSnapshotCustomization>(WeakBoundAsset, Guid);
-				})
-		);
-	}
 
 	return LocalDetailsView;
 }

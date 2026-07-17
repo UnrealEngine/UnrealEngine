@@ -153,7 +153,7 @@ private:
 	FDelegateHandle OnNotifyChangedHandle;
 	void OnSnapshotSetChanged(FDataflowToolNodeSnapshotSet& Set);
 
-	UPROPERTY(EditAnywhere, Category = Snapshots)
+	UPROPERTY()
 	FDataflowToolNodeSnapshotSet Snapshots;
 };
 
