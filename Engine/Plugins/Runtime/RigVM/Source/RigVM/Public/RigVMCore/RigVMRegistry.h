@@ -917,6 +917,28 @@ public:
 		return Super::GetTypeIndex_NoLock(InType);
 	}
 
+	// Returns whether the type object (enum, struct, or class) may be registered and used as a RigVM type
+	bool IsAllowedType(const UObject* InCPPTypeObject) const
+	{
+		FConditionalReadScopeLock _(*this);
+		if (const UClass* Class = Cast<UClass>(InCPPTypeObject))
+		{
+			return Super::IsAllowedType_NoLock(Class);
+		}
+
+		if (const UEnum* Enum = Cast<UEnum>(InCPPTypeObject))
+		{
+			return Super::IsAllowedType_NoLock(Enum);
+		}
+
+		if (const UStruct* Struct = Cast<UStruct>(InCPPTypeObject))
+		{
+			return Super::IsAllowedType_NoLock(Struct);
+		}
+		
+		return false;
+	}
+
 	// Returns the type index given a cpp type and a type object
 	TRigVMTypeIndex GetTypeIndex(const FName& InCPPType, UObject* InCPPTypeObject) const
 	{

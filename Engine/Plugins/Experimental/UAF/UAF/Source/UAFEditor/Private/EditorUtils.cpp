@@ -246,68 +246,80 @@ FAnimNextParamType FUtils::GetParameterTypeFromMetaData(const FStringView& InStr
 	return FAnimNextParamType(); 
 }
 
-namespace Private
-{
-
-static bool IsPinTypeAllowed(const FEdGraphPinType& PinType)
-{
-	if (
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Interface) ||
-
-		// RigVM does not support these types, so we disallow them
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Int64) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_Text) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass) ||
-		(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject)
-		)
-	{
-		return false;
-	}
-
-	return true;
-}
-
-}
-
 void FUtils::GetFilteredVariableTypeTree(TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, ETypeTreeFilter TypeTreeFilter)
 {
 	check(GetDefault<UEdGraphSchema_K2>());
 	GetDefault<UPropertyBagSchema>()->GetVariableTypeTree(TypeTree, TypeTreeFilter);
 
-	// Filter
+	const auto IsPinTypeAllowed = [](const FEdGraphPinType& PinType) -> bool
+	{
+		// Categories RigVM cannot represent as a variable at all.
+		if ((PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Interface) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Int64) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_Text) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass) ||
+			(PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject))
+		{
+			return false;
+		}
+
+
+		const FAnimNextParamType ParamType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(PinType);
+		const FRigVMRegistry& Registry = FRigVMRegistry::Get();
+		if (const UObject* ValueTypeObject = ParamType.GetValueTypeObject())
+		{
+			// Object/struct/enum types are usable only if the RigVM registry accepts them.
+			return Registry.IsAllowedType(ValueTypeObject);
+		}
+
+		// Invalid ValueTypeObject for an Enum/Struct-type indicates unloaded user-defined-types, for an Object/Class-type its always expected to be valid (so reject if not)
+		const FAnimNextParamType::EValueType ValueType = ParamType.GetValueType();
+		return (ValueType != FAnimNextParamType::EValueType::Object) && (ValueType != FAnimNextParamType::EValueType::Class);
+	};
+
+	// Recursively filter out unsupported types and/or empty category nodes 
+	const auto FilterNode = [&IsPinTypeAllowed](auto&& Self, const TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& InNode) -> bool
+	{
+		if (!InNode.IsValid())
+		{
+			return false;
+		}
+
+		const bool bIsCategory = InNode->Children.Num() > 0;
+		for (int32 ChildIndex = 0; ChildIndex < InNode->Children.Num(); )
+		{
+			if (Self(Self, InNode->Children[ChildIndex]))
+			{
+				++ChildIndex;
+			}
+			else
+			{
+				InNode->Children.RemoveAt(ChildIndex);
+			}
+		}
+
+		if (bIsCategory)
+		{
+			return InNode->Children.Num() > 0;
+		}
+
+		return IsPinTypeAllowed(InNode->GetPinType(/*bForceLoadSubCategoryObject*/false));
+	};
+
 	for (int32 Index = 0; Index < TypeTree.Num(); )
 	{
-		TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& PinType = TypeTree[Index];
-		if (!PinType.IsValid())
+		if (FilterNode(FilterNode, TypeTree[Index]))
 		{
-			return;
+			++Index;
 		}
-
-		if (!Private::IsPinTypeAllowed(PinType->GetPinType(/*bForceLoadSubCategoryObject*/false)))
+		else
 		{
 			TypeTree.RemoveAt(Index);
-			continue;
 		}
-
-		for (int32 ChildIndex = 0; ChildIndex < PinType->Children.Num(); )
-		{
-			TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo> Child = PinType->Children[ChildIndex];
-			if (Child.IsValid())
-			{
-				if (!Private::IsPinTypeAllowed(Child->GetPinType(/*bForceLoadSubCategoryObject*/false)))
-				{
-					PinType->Children.RemoveAt(ChildIndex);
-					continue;
-				}
-			}
-			++ChildIndex;
-		}
-
-		++Index;
 	}
 };
 
