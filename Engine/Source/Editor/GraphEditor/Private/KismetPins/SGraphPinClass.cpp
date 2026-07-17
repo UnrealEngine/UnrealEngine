@@ -14,7 +14,6 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "HAL/PlatformCrt.h"
@@ -142,25 +141,18 @@ TSharedRef<SWidget> SGraphPinClass::GenerateAssetPicker()
 		PinRequiredParentClass = UObject::StaticClass();
 	}
 
-	//Looks like this defaults to ClassName? Either way, allow UPARAM to specify this. 
-	const FString ShowDisplayNamesString = GraphPinObj->GetOwningNode()->GetPinMetaData(GraphPinObj->PinName, FBlueprintMetadata::MD_ShowDisplayNames);
-	if (!ShowDisplayNamesString.IsEmpty() && ShowDisplayNamesString.ToBool() == true)
-	{
-		Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
-	}
-
 	TSharedPtr<FGraphPinFilter> Filter = MakeShareable(new FGraphPinFilter);
 	Filter->bAllowAbstractClasses = bAllowAbstractClasses;
 
-	FString AllowedClassesString = GraphPinObj->GetOwningNode()->GetPinMetaData(GraphPinObj->PinName, FBlueprintMetadata::MD_AllowedClasses);
+	FString AllowedClassesString = GetAllowedClassesFilterString();
 	if (!AllowedClassesString.IsEmpty())
 	{
 		Filter->AllowedChildrenOfClasses.Append(PropertyCustomizationHelpers::GetClassesFromMetadataString(AllowedClassesString));
 	}
-	
+
 	// Check with the node to see if there is any "AllowAbstract" metadata for the pin
-	FString AllowAbstractString = GraphPinObj->GetOwningNode()->GetPinMetaData(GraphPinObj->PinName, FBlueprintMetadata::MD_AllowAbstractClasses);
-	
+	FString AllowAbstractString = GetAllowAbstractOverrideString();
+
 	// Override bAllowAbstractClasses is the AllowAbstract metadata was set
 	if (!AllowAbstractString.IsEmpty())
 	{

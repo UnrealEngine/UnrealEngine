@@ -601,7 +601,8 @@ namespace Metasound
 
 			void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 			{
-				SGraphPinString::Construct(SGraphPinString::FArguments(), InGraphPinObj);
+				// MetaSound string pins use the multi-line editor (formerly selected by pin category inside SGraphPinString).
+				SGraphPinString::Construct(SGraphPinString::FArguments().bIsMultiLine(true), InGraphPinObj);
 				CacheAccessType();
 			}
 		};

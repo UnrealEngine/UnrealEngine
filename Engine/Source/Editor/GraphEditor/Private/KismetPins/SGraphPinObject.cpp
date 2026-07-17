@@ -12,7 +12,6 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Fonts/SlateFontInfo.h"
@@ -335,13 +334,6 @@ bool SGraphPinObject::ShouldDisplayAsSelfPin() const
 		{
 			return true;
 		}
-
-		// Also check function/node metadata
-		const FString DefaultToSelfString = GraphPinObj->GetOwningNode()->GetPinMetaData(GraphPinObj->PinName, FBlueprintMetadata::MD_DefaultToSelf);
-		if (DefaultToSelfString == GraphPinObj->PinName.ToString())
-		{
-			return true;
-		}
 	}
 
 	return false;
@@ -361,10 +353,6 @@ FText SGraphPinObject::GetValue() const
 		if (GraphPinObj->GetSchema()->IsSelfPin(*GraphPinObj))
 		{
 			Value =  FText::FromName(GraphPinObj->PinName);
-		}
-		else if (ShouldDisplayAsSelfPin())
-		{
-			Value = FText::FromName(UEdGraphSchema_K2::PN_Self);
 		}
 		else
 		{

@@ -13,7 +13,7 @@
 #include "KismetPins/SGraphPinExec.h"
 #include "SGraphPinComboBox.h"
 #include "ControlRig.h"
-#include "NodeFactory.h"
+#include "K2PinWidgetFactory.h"
 #include "EdGraphSchema_K2.h"
 #include "Curves/CurveFloat.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -47,7 +47,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin(UEdGraphPin* In
 		return InternalResult;
 	}
 
-	TSharedPtr<SGraphPin> K2PinWidget = FNodeFactory::CreateK2PinWidget(InPin);
+	TSharedPtr<SGraphPin> K2PinWidget = FK2PinWidgetFactory::CreateK2PinWidget(InPin);
 	if(K2PinWidget.IsValid())
 	{
 		if(InPin->Direction == EEdGraphPinDirection::EGPD_Input)

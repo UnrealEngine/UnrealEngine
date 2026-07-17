@@ -18,6 +18,7 @@ public class PropertyAccessNode : ModuleRules
 				"UnrealEd",
 				"SlateCore",
 				"InputCore",
+				"Kismet",
 				"KismetWidgets",
 				"PropertyAccessEditor",
 				"AnimGraph",

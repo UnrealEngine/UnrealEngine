@@ -6,6 +6,8 @@
 
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
+#include "DragAndDrop/ActorDragDropGraphEdOp.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Engine/Level.h"
 #include "GameFramework/Actor.h"
@@ -22,6 +24,7 @@
 #include "K2Node_StructOperation.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
 #include "Math/Vector2D.h"
@@ -378,5 +381,55 @@ void SGraphNodeK2Var::GetDiffHighlightBrushes(const FSlateBrush*& BackgroundOut,
 {
 	BackgroundOut = FAppStyle::GetBrush(TEXT("Graph.VarNode.DiffHighlight"));
 	ForegroundOut = FAppStyle::GetBrush(TEXT("Graph.VarNode.DiffHighlightShading"));
+}
+
+void SGraphNodeK2Var::OnActorsDraggedOver(const TSharedPtr<FActorDragDropGraphEdOp>& DragDropOp)
+{
+	if( GraphNode->IsA( UK2Node_Literal::StaticClass() ) )
+	{
+		//Show tool tip only if a single actor is dragged
+		if( DragDropOp->Actors.Num() == 1 )
+		{
+			UK2Node_Literal* LiteralNode = CastChecked< UK2Node_Literal > ( GraphNode );
+
+			//Check whether this node is already referencing the same actor dragged from outliner
+			if( LiteralNode->GetObjectRef() != DragDropOp->Actors[0].Get() )
+			{
+				DragDropOp->SetToolTip(FActorDragDropGraphEdOp::ToolTip_Compatible);
+			}
+		}
+		else
+		{
+			//For more that one actor dragged on to a literal node, show tooltip as incompatible
+			DragDropOp->SetToolTip(FActorDragDropGraphEdOp::ToolTip_MultipleSelection_Incompatible);
+		}
+	}
+	else
+	{
+		SGraphNodeK2Base::OnActorsDraggedOver(DragDropOp);
+	}
+}
+
+void SGraphNodeK2Var::OnActorsDropped(FActorDragDropGraphEdOp& DragDropOp)
+{
+	//Allow interaction only if this node is a literal type object.
+	//Only change actor reference if a single actor reference is dragged from the outliner.
+	if( GraphNode->IsA( UK2Node_Literal::StaticClass() ) && DragDropOp.Actors.Num() == 1 )
+	{
+		UK2Node_Literal* LiteralNode = CastChecked< UK2Node_Literal > ( GraphNode );
+
+		//Check whether this node is already referencing the same actor
+		if( LiteralNode->GetObjectRef() != DragDropOp.Actors[0].Get() )
+		{
+			//Replace literal node's object reference
+			LiteralNode->SetObjectRef( DragDropOp.Actors[ 0 ].Get() );
+
+			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(CastChecked<UEdGraph>(GraphNode->GetOuter()));
+			if (Blueprint != nullptr)
+			{
+				FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+			}
+		}
+	}
 }
 

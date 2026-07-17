@@ -9,7 +9,7 @@
 #include "Types/SlateEnums.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-#define UE_API GRAPHEDITOR_API
+#define UE_API KISMET_API
 
 class FText;
 class SWidget;
@@ -34,6 +34,11 @@ public:
 	// End of SGraphNode interface
 
 protected:
+	// SGraphNode interface: literal nodes accept a single actor dragged from the scene outliner as their new object reference
+	UE_API virtual void OnActorsDraggedOver(const TSharedPtr<FActorDragDropGraphEdOp>& DragDropOp) override;
+	UE_API virtual void OnActorsDropped(FActorDragDropGraphEdOp& DragDropOp) override;
+	// End of SGraphNode interface
+
 	UE_API FSlateColor GetVariableColor() const;
 
 	// Allow derived classes to override title widget

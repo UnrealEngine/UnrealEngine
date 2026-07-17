@@ -2,8 +2,8 @@
 
 #include "GraphEditorSnapping/NodeSnappingManager.h"
 
-#include "EdGraphSchema_K2.h"
 #include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "SGraphPanel.h"
@@ -55,7 +55,7 @@ UEdGraphPin* GetFirstAndOnlyVisibleExecInPin(UEdGraphNode* OnNode)
 	return GetOnlyVisiblePinWithDirection(
 		OnNode, 
 		EEdGraphPinDirection::EGPD_Input, 
-		[](UEdGraphPin* Pin) { return UEdGraphSchema_K2::IsExecPin(*Pin); }
+		[](UEdGraphPin* Pin) { return Pin->GetSchema()->IsExecPin(Pin); }
 	);
 }
 
@@ -64,7 +64,7 @@ UEdGraphPin* GetFirstAndOnlyVisibleExecOutPin(UEdGraphNode* OnNode)
 	return GetOnlyVisiblePinWithDirection(
 		OnNode, 
 		EEdGraphPinDirection::EGPD_Output, 
-		[](UEdGraphPin* Pin) { return UEdGraphSchema_K2::IsExecPin(*Pin); }
+		[](UEdGraphPin* Pin) { return Pin->GetSchema()->IsExecPin(Pin); }
 	);
 }
 
@@ -122,7 +122,7 @@ bool HasAnyVisibleExecPins(UEdGraphNode* Node)
 			continue;
 		}
 		
-		if(UEdGraphSchema_K2::IsExecPin(*Pin))
+		if(Pin->GetSchema()->IsExecPin(Pin))
 		{
 			return true;
 		}
@@ -147,7 +147,7 @@ bool ConnectAndSnap(UEdGraphPin* PinA, UEdGraphPin* PinB)
 	bool bMadeNewConnection = false;
 	if(!PinA->LinkedTo.Contains(PinB))
 	{
-		bMadeNewConnection = GetDefault<UEdGraphSchema_K2>()->TryCreateConnection(PinA, PinB);
+		bMadeNewConnection = PinA->GetSchema()->TryCreateConnection(PinA, PinB);
 	}
 	
 	if(bMadeNewConnection && !PinA->LinkedTo.Contains(PinB))
@@ -160,7 +160,7 @@ bool ConnectAndSnap(UEdGraphPin* PinA, UEdGraphPin* PinB)
 	// should snap with consumer owning the producer:
 	UEdGraphPin* FirstPin = PinA;
 	UEdGraphPin* SecondPin = PinB;
-	if(UEdGraphSchema_K2::IsExecPin(*FirstPin))
+	if(FirstPin->GetSchema()->IsExecPin(FirstPin))
 	{
 		if(FirstPin->Direction == EEdGraphPinDirection::EGPD_Input)
 		{
@@ -399,7 +399,7 @@ void FNodeSnappingManager::UpdateDrag(const FGeometry& MyGeometry, const FPointe
 		// should unsnap itself from any unselected node:
 		for(UEdGraphPin* Pin : Node->Pins)
 		{
-			if(Pin->GetSnappedChildNode() && UEdGraphSchema_K2::IsExecPin(*Pin) && !MovingNodes.Contains(Pin->GetSnappedChildNode()))
+			if(Pin->GetSnappedChildNode() && Pin->GetSchema()->IsExecPin(Pin) && !MovingNodes.Contains(Pin->GetSnappedChildNode()))
 			{
 				Pin->ClearSnappedChild();
 			}
@@ -800,7 +800,7 @@ void FNodeSnappingManager::UpdateSnapsFromModel(TSharedRef<SGraphNode> OnNode)
 		const bool bPinIsParent = (SnappedPins.ParentPin == Pin);
 		const bool bPinIsChild = !bPinIsParent;
 
-		if(UEdGraphSchema_K2::IsExecPin(*Pin))
+		if(Pin->GetSchema()->IsExecPin(Pin))
 		{
 			// control flow snap - @todo: move to a function
 			// if the node is being moved, snap it into position before the unmoving node:

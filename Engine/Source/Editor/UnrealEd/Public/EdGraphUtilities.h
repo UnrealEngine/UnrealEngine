@@ -64,6 +64,13 @@ public:
     static UNREALED_API void RegisterVisualPinConnectionFactory(TSharedPtr<FGraphPanelPinConnectionFactory> NewFactory);
     static UNREALED_API void UnregisterVisualPinConnectionFactory(TSharedPtr<FGraphPanelPinConnectionFactory> OldFactory);
 
+	// Fallback factories are consulted by FNodeFactory only after every factory registered above declined,
+	// immediately before the schema-agnostic default widgets/policy are used. They let a schema's owning
+	// module (e.g. the blueprint editor) supply its default widgets without GraphEditor linking against it.
+	static UNREALED_API void RegisterFallbackVisualNodeFactory(TSharedPtr<FGraphPanelNodeFactory> NewFactory);
+	static UNREALED_API void RegisterFallbackVisualPinFactory(TSharedPtr<FGraphPanelPinFactory> NewFactory);
+	static UNREALED_API void RegisterFallbackVisualPinConnectionFactory(TSharedPtr<FGraphPanelPinConnectionFactory> NewFactory);
+
 	/** After pasting nodes, need to perform some fixup for pins etc. */
 	static UNREALED_API void PostProcessPastedNodes(TSet<class UEdGraphNode*>& SpawnedNodes);
 
@@ -163,6 +170,9 @@ private:
 	static UNREALED_API TArray< TSharedPtr<FGraphPanelNodeFactory> > VisualNodeFactories;
 	static UNREALED_API TArray< TSharedPtr<FGraphPanelPinFactory> > VisualPinFactories;
     static UNREALED_API TArray< TSharedPtr<FGraphPanelPinConnectionFactory> > VisualPinConnectionFactories;
+	static UNREALED_API TArray< TSharedPtr<FGraphPanelNodeFactory> > FallbackVisualNodeFactories;
+	static UNREALED_API TArray< TSharedPtr<FGraphPanelPinFactory> > FallbackVisualPinFactories;
+	static UNREALED_API TArray< TSharedPtr<FGraphPanelPinConnectionFactory> > FallbackVisualPinConnectionFactories;
 	friend class FNodeFactory;
 
 	// Should never create an instance of this class

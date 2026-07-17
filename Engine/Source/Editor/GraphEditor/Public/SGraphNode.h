@@ -39,6 +39,7 @@
 
 #define UE_API GRAPHEDITOR_API
 
+class FActorDragDropGraphEdOp;
 class FActorDragDropOp;
 class FDragDropEvent;
 class ISlateStyle;
@@ -102,6 +103,13 @@ public:
 	/** Mark the cached title dirty */
 	UE_API void MarkDirty();
 
+	/**
+	 * Optional provider for the blueprint editor's "show unique node names" debug setting; when it returns
+	 * true, node titles display the node's unique FName instead. Unset (e.g. without the blueprint editor
+	 * loaded) titles are shown normally, matching the setting's default.
+	 */
+	static UE_API void SetShowUniqueNodeNamesProvider(bool (*InProvider)());
+
 protected:
 	TWeakObjectPtr<UEdGraphNode> GraphNode;
 	FNodeTextCache NodeTitleCache;
@@ -123,6 +131,9 @@ protected:
 
 	// Rebuilds the widget if needed
 	UE_API void RebuildWidget();
+
+private:
+	static bool (*ShowUniqueNodeNamesProvider)();
 };
 
 /////////////////////////////////////////////////////
@@ -327,9 +338,16 @@ protected:
 	UE_API void PositionThisNodeBetweenOtherNodes(const FVector2f& PrevPos, const FVector2f& NextPos, float HeightAboveWire) const;
 
 	/**
-	 * Check whether drag and drop functionality is permitted on the given node 
+	 * Called when actors dragged from the scene outliner hover this node; updates the drag operation's
+	 * tooltip. The base implementation reports the drop as incompatible.
 	 */
-	static UE_API bool CanAllowInteractionUsingDragDropOp( const UEdGraphNode* GraphNodePtr, const TSharedPtr<FActorDragDropOp>& DragDropOp );
+	UE_API virtual void OnActorsDraggedOver(const TSharedPtr<FActorDragDropGraphEdOp>& DragDropOp);
+
+	/**
+	 * Called when actors dragged from the scene outliner are dropped on this node. The base
+	 * implementation ignores the drop.
+	 */
+	UE_API virtual void OnActorsDropped(FActorDragDropGraphEdOp& DragDropOp);
 
 	/**
 	 *	Function to get error description string

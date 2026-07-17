@@ -7,7 +7,6 @@
 #include "DetailsViewArgs.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "EdGraphSchema_K2.h"
 #include "IStructureDetailsView.h"
 #include "Internationalization/Internationalization.h"
 #include "Layout/Margin.h"
@@ -44,7 +43,7 @@ struct FPropertyChangedEvent;
 
 void SGraphPinStructInstance::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 {
-	if (InGraphPinObj->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct && InGraphPinObj->PinType.PinSubCategoryObject.Get())
+	if (InGraphPinObj->PinType.PinSubCategoryObject.Get())
 	{
 		// See if a wrapper struct was passed in to use for automatic UI creation
 		UScriptStruct* DataStruct = Cast<UScriptStruct>(InGraphPinObj->PinType.PinSubCategoryObject.Get());

@@ -326,6 +326,9 @@ public:
 		return InType == GetTypeId();
 	}
 
+	// Returns true if this action's underlying item (variable, graph, enum, struct, delegate or node) is identified by InName; lets menus re-select an item by name.
+	virtual bool MatchesItemName(const FName& InName) const { return false; }
+
 	// Returns true if the action refers to a member or local variable
 	virtual bool IsAVariable() const { return false; }
 
@@ -1087,6 +1090,12 @@ class UEdGraphSchema : public UObject
 
 	/** Is self pin type? */
 	virtual bool IsSelfPin(const UEdGraphPin& Pin) const   {return false;}
+
+	/** Does the pin drive execution flow? Execution pins are never hidden and node snapping anchors to them. Schemas without execution semantics return false. */
+	virtual bool IsExecPin(const UEdGraphPin* Pin) const { return false; }
+
+	/** Returns a user-facing description of a pin type, e.g. for connection failure messages. */
+	virtual FText GetPinTypeText(const FEdGraphPinType& PinType) const { return FText::FromName(PinType.PinCategory); }
 
 	/** Is given string a delegate category name ? */
 	virtual bool IsDelegateCategory(const FName Category) const   {return false;}

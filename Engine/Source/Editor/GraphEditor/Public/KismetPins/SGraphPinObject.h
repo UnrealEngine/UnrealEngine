@@ -50,7 +50,7 @@ protected:
 	/** Get text tooltip for object */
 	UE_API FString GetObjectToolTipAsString() const;
 	/** Get string value for object */
-	UE_API FText GetValue() const;
+	UE_API virtual FText GetValue() const;
 	/** Get name of the object*/
 	UE_API FText GetObjectName() const;
 	/** Get default text for the picker combo */

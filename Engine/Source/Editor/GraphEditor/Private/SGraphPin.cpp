@@ -12,15 +12,12 @@
 #include "DragConnection.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "EdGraphSchema_K2.h"
 #include "GraphEditorDragDropAction.h"
 #include "GraphEditorSettings.h"
 #include "Input/DragAndDrop.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetDebugUtilities.h"
 #include "Layout/Geometry.h"
 #include "Layout/Margin.h"
 #include "Math/UnrealMathSSE.h"
@@ -929,9 +926,10 @@ void SGraphPin::Tick( const FGeometry& AllottedGeometry, const double InCurrentT
 	CachedNodeOffset = AllottedGeometry.AbsolutePosition / AllottedGeometry.Scale - UE::Slate::CastToVector2f(OwnerNodePtr.Pin()->GetUnscaledPosition());
 	CachedNodeOffset.Y += AllottedGeometry.Size.Y * 0.5f;
 
-	if (!ValueInspectorTooltip.IsValid() && IsHovered() && FKismetDebugUtilities::CanInspectPinValue(GetPinObj()))
+	IPinValueInspectorProvider* PinValueInspectorProvider = GetPinValueInspectorProviderIfBound();
+	if (!ValueInspectorTooltip.IsValid() && IsHovered() && PinValueInspectorProvider && PinValueInspectorProvider->CanInspectPinValue(GetPinObj()))
 	{
-		ValueInspectorTooltip = GetPinValueInspectorProvider().SummonTooltip(GetPinObj());
+		ValueInspectorTooltip = PinValueInspectorProvider->SummonTooltip(GetPinObj());
 		TSharedPtr<IPinValueTooltipHandle> ValueTooltip = ValueInspectorTooltip.Pin();
 
 		if (ValueTooltip.IsValid())
@@ -941,7 +939,7 @@ void SGraphPin::Tick( const FGeometry& AllottedGeometry, const double InCurrentT
 			ValueTooltip->Move(TooltipLocation);
 		}
 	}
-	else if (ValueInspectorTooltip.IsValid() && ((!IsHovered()) || !FKismetDebugUtilities::CanInspectPinValue(GetPinObj())))
+	else if (ValueInspectorTooltip.IsValid() && ((!IsHovered()) || !PinValueInspectorProvider || !PinValueInspectorProvider->CanInspectPinValue(GetPinObj())))
 	{
 		ValueInspectorTooltip.Pin()->TryDismiss();
 	}
@@ -1120,7 +1118,7 @@ const FSlateBrush* SGraphPin::GetPinIcon() const
 	{
 		return CachedImg_MapPinKey;
 	}
-	else if (GraphPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct && ((GraphPin->PinType.PinSubCategoryObject == FPoseLink::StaticStruct()) || (GraphPin->PinType.PinSubCategoryObject == FComponentSpacePoseLink::StaticStruct())))
+	else if ((GraphPin->PinType.PinSubCategoryObject == FPoseLink::StaticStruct()) || (GraphPin->PinType.PinSubCategoryObject == FComponentSpacePoseLink::StaticStruct()))
 	{
 		if (IsConnected())
 		{
@@ -1246,7 +1244,7 @@ FSlateColor SGraphPin::GetSecondaryPinColor() const
 	{
 		if (!GraphPin->IsPendingKill())
 		{
-			if (const UEdGraphSchema_K2* Schema = Cast<UEdGraphSchema_K2>(GraphPin->GetSchema()))
+			if (const UEdGraphSchema* Schema = GraphPin->GetSchema())
 			{
 				// As in GetPinColor, the pin-type color's alpha is a wire thickness modifier, not pin opacity.
 				FLinearColor SecondaryColor = Schema->GetSecondaryPinTypeColor(GraphPin->PinType);
@@ -1304,11 +1302,10 @@ const FSlateBrush* SGraphPin::GetPinStatusIcon() const
 	{
 		UEdGraphPin* WatchedPin = ((GraphPin->Direction == EGPD_Input) && (GraphPin->LinkedTo.Num() > 0)) ? GraphPin->LinkedTo[0] : GraphPin;
 
-		if (UEdGraphNode* GraphNode = WatchedPin->GetOwningNodeUnchecked())
+		if (WatchedPin->GetOwningNodeUnchecked())
 		{
-			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNodeChecked(GraphNode);
-
-			if (FKismetDebugUtilities::DoesPinHaveWatches(Blueprint, WatchedPin))
+			IPinValueInspectorProvider* PinValueInspectorProvider = GetPinValueInspectorProviderIfBound();
+			if (PinValueInspectorProvider && PinValueInspectorProvider->IsPinWatched(WatchedPin))
 			{
 				return FAppStyle::GetBrush(TEXT("Graph.WatchedPinIcon_Pinned"));
 			}
@@ -1326,16 +1323,10 @@ EVisibility SGraphPin::GetPinStatusIconVisibility() const
 		return EVisibility::Collapsed;
 	}
 
-	UEdGraphNode* GraphNode = GraphPin->GetOwningNode();
-	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
-	if (!Blueprint)
-	{
-		return EVisibility::Collapsed;
-	}
-
 	UEdGraphPin const* WatchedPin = ((GraphPin->Direction == EGPD_Input) && (GraphPin->LinkedTo.Num() > 0)) ? GraphPin->LinkedTo[0] : GraphPin;
 
-	return FKismetDebugUtilities::DoesPinHaveWatches(Blueprint, WatchedPin) ? EVisibility::Visible : EVisibility::Collapsed;
+	IPinValueInspectorProvider* PinValueInspectorProvider = GetPinValueInspectorProviderIfBound();
+	return (PinValueInspectorProvider && PinValueInspectorProvider->IsPinWatched(WatchedPin)) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FReply SGraphPin::ClickedOnPinStatusIcon()
@@ -1401,7 +1392,8 @@ TSharedPtr<IToolTip> SGraphPin::GetToolTip()
 {
 	// If we want the PinValueInspector tooltip, we'll create a custom tooltip window
 	const UEdGraphPin* GraphPin = GetPinObj();
-	if (GraphPin && FKismetDebugUtilities::CanInspectPinValue(GraphPin))
+	IPinValueInspectorProvider* PinValueInspectorProvider = GetPinValueInspectorProviderIfBound();
+	if (GraphPin && PinValueInspectorProvider && PinValueInspectorProvider->CanInspectPinValue(GraphPin))
 	{
 		return nullptr;
 	}

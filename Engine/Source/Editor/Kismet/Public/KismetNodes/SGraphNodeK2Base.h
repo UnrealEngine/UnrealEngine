@@ -11,7 +11,7 @@
 #include "SNodePanel.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API GRAPHEDITOR_API
+#define UE_API KISMET_API
 
 class SToolTip;
 class UObject;

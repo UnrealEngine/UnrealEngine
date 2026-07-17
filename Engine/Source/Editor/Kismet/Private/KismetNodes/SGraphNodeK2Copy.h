@@ -6,7 +6,7 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-#define UE_API GRAPHEDITOR_API
+#define UE_API
 
 class SGraphPin;
 class SWidget;

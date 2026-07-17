@@ -4,7 +4,7 @@
 #include "OptimusEditorGraph.h"
 
 #include "EdGraphSchema_K2.h"
-#include "NodeFactory.h"
+#include "K2PinWidgetFactory.h"
 #include "SGraphPin.h"
 
 
@@ -29,7 +29,7 @@ TSharedPtr<SGraphPin> FOptimusEditorGraphPinFactory::CreatePin(UEdGraphPin* InPi
 		}
 	}
 
-	TSharedPtr<SGraphPin> K2PinWidget = FNodeFactory::CreateK2PinWidget(InPin);
+	TSharedPtr<SGraphPin> K2PinWidget = FK2PinWidgetFactory::CreateK2PinWidget(InPin);
 	if (K2PinWidget.IsValid())
 	{
 		return K2PinWidget;

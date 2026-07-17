@@ -425,6 +425,17 @@ public:
 	{
 		return FPinValueInspectorTooltip::SummonTooltip(Pin);
 	}
+
+	virtual bool CanInspectPinValue(const UEdGraphPin* Pin) const override
+	{
+		return FKismetDebugUtilities::CanInspectPinValue(Pin);
+	}
+
+	virtual bool IsPinWatched(const UEdGraphPin* Pin) const override
+	{
+		const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(Pin ? Pin->GetOwningNodeUnchecked() : nullptr);
+		return Blueprint && FKismetDebugUtilities::DoesPinHaveWatches(Blueprint, Pin);
+	}
 };
 
 static FPinValueInspectorProviderImpl GPinValueInspectorProviderImpl;

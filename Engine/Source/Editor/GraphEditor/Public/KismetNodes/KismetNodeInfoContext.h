@@ -58,5 +58,16 @@ public:
 
 public:
 	FKismetNodeInfoContext(class UEdGraph* SourceGraph);
+
+	/**
+	 * Optional populator filling in the context (source blueprint, watched pins, pending latent
+	 * actions); bound by the blueprint editor, which understands blueprint debugging. Unset, the
+	 * context stays empty and no debug info popups are shown.
+	 */
+	using FContextPopulator = void (*)(FKismetNodeInfoContext& Context, class UEdGraph* SourceGraph);
+	static GRAPHEDITOR_API void SetContextPopulator(FContextPopulator InPopulator);
+
+private:
+	static FContextPopulator ContextPopulator;
 };
 

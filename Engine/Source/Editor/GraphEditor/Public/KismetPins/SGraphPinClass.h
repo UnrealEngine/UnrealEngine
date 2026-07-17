@@ -43,6 +43,10 @@ protected:
 	UE_API virtual const FAssetData& GetAssetData(bool bRuntimePath) const override;
 	//~ End SGraphPinObject Interface
 
+	/** Metadata-driven class picker overrides; subclasses that understand the pin's metadata (e.g. the blueprint editor) supply the values. */
+	virtual FString GetAllowedClassesFilterString() const { return FString(); }
+	virtual FString GetAllowAbstractOverrideString() const { return FString(); }
+
 	/** Cached AssetData without the _C */
 	mutable FAssetData CachedEditorAssetData;
 

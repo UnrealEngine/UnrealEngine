@@ -2,7 +2,6 @@
 
 #include "SGraphNode.h"
 
-#include "BlueprintEditorSettings.h"
 #include "BoneDragDropOp.h"
 #include "Containers/EnumAsByte.h"
 #include "Delegates/Delegate.h"
@@ -13,7 +12,6 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "EdGraphSchema_K2.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Text/TextLayout.h"
 #include "GameFramework/Actor.h"
@@ -27,8 +25,6 @@
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
-#include "K2Node_Literal.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Layout/ArrangedChildren.h"
 #include "Layout/ArrangedWidget.h"
 #include "Layout/Children.h"
@@ -114,9 +110,16 @@ void SNodeTitle::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 	}
 }
 
+bool (*SNodeTitle::ShowUniqueNodeNamesProvider)() = nullptr;
+
+void SNodeTitle::SetShowUniqueNodeNamesProvider(bool (*InProvider)())
+{
+	ShowUniqueNodeNamesProvider = InProvider;
+}
+
 FText SNodeTitle::GetNodeTitle() const
 {
-	if (GetDefault<UBlueprintEditorSettings>()->bBlueprintNodeUniqueNames && GraphNode.IsValid())
+	if (ShowUniqueNodeNamesProvider && ShowUniqueNodeNamesProvider() && GraphNode.IsValid())
 	{
 		return FText::FromName(GraphNode->GetFName());
 	}
@@ -200,18 +203,13 @@ void SNodeTitle::RebuildWidget()
 /////////////////////////////////////////////////////
 // SGraphNode
 
-// Check whether drag and drop functionality is permitted on the given node
-bool SGraphNode::CanAllowInteractionUsingDragDropOp( const UEdGraphNode* GraphNodePtr, const TSharedPtr<FActorDragDropOp>& DragDropOp )
+void SGraphNode::OnActorsDraggedOver(const TSharedPtr<FActorDragDropGraphEdOp>& DragDropOp)
 {
-	bool bReturn = false;
+	DragDropOp->SetToolTip( (DragDropOp->Actors.Num() == 1) ? FActorDragDropGraphEdOp::ToolTip_Incompatible : FActorDragDropGraphEdOp::ToolTip_MultipleSelection_Incompatible);
+}
 
-	//Allow interaction only if this node is a literal type object.
-	//Only change actor reference if a single actor reference is dragged from the outliner.
-	if( GraphNodePtr->IsA( UK2Node_Literal::StaticClass() )  && DragDropOp->Actors.Num() == 1 )
-	{
-		bReturn = true;
-	}
-	return bReturn;
+void SGraphNode::OnActorsDropped(FActorDragDropGraphEdOp& DragDropOp)
+{
 }
 
 void SGraphNode::SetIsEditable(TAttribute<bool> InIsEditable)
@@ -274,29 +272,7 @@ void SGraphNode::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent&
 	else if (Operation->IsOfType<FActorDragDropGraphEdOp>())
 	{
 		TSharedPtr<FActorDragDropGraphEdOp> DragConnectionOp = StaticCastSharedPtr<FActorDragDropGraphEdOp>(Operation);
-		if( GraphNode->IsA( UK2Node_Literal::StaticClass() ) )
-		{
-			//Show tool tip only if a single actor is dragged
-			if( DragConnectionOp->Actors.Num() == 1 )
-			{
-				UK2Node_Literal* LiteralNode = CastChecked< UK2Node_Literal > ( GraphNode );
-
-				//Check whether this node is already referencing the same actor dragged from outliner
-				if( LiteralNode->GetObjectRef() != DragConnectionOp->Actors[0].Get() )
-				{
-					DragConnectionOp->SetToolTip(FActorDragDropGraphEdOp::ToolTip_Compatible);
-				}
-			}
-			else
-			{
-				//For more that one actor dragged on to a literal node, show tooltip as incompatible
-				DragConnectionOp->SetToolTip(FActorDragDropGraphEdOp::ToolTip_MultipleSelection_Incompatible);
-			}
-		}
-		else
-		{
-			DragConnectionOp->SetToolTip( (DragConnectionOp->Actors.Num() == 1) ? FActorDragDropGraphEdOp::ToolTip_Incompatible : FActorDragDropGraphEdOp::ToolTip_MultipleSelection_Incompatible);
-		}
+		OnActorsDraggedOver(DragConnectionOp);
 	}
 	else if (Operation->IsOfType<FBoneDragDropOp>())
 	{
@@ -402,23 +378,7 @@ FReply SGraphNode::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dr
 	else if (Operation->IsOfType<FActorDragDropGraphEdOp>())
 	{
 		TSharedPtr<FActorDragDropGraphEdOp> DragConnectionOp = StaticCastSharedPtr<FActorDragDropGraphEdOp>(Operation);
-		if( CanAllowInteractionUsingDragDropOp( GraphNode, DragConnectionOp ) )
-		{
-			UK2Node_Literal* LiteralNode = CastChecked< UK2Node_Literal > ( GraphNode );
-
-			//Check whether this node is already referencing the same actor
-			if( LiteralNode->GetObjectRef() != DragConnectionOp->Actors[0].Get() )
-			{
-				//Replace literal node's object reference
-				LiteralNode->SetObjectRef( DragConnectionOp->Actors[ 0 ].Get() );
-
-				UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(CastChecked<UEdGraph>(GraphNode->GetOuter()));
-				if (Blueprint != nullptr)
-				{
-					FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
-				}
-			}
-		}
+		OnActorsDropped(*DragConnectionOp);
 		return FReply::Handled();
 	}
 	else if (Operation->IsOfType<FAssetDragDropOp>())
@@ -1199,8 +1159,8 @@ bool SGraphNode::ShouldPinBeHidden(const UEdGraphPin* InPin) const
 	bool bHideNoConnectionPins = false;
 	bool bHideNoConnectionNoDefaultPins = false;
 
-	// Not allowed to hide exec pins 
-	const bool bCanHidePin = (InPin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec);
+	// Not allowed to hide exec pins
+	const bool bCanHidePin = !InPin->GetSchema()->IsExecPin(InPin);
 
 	if (OwnerGraphPanelPtr.IsValid() && bCanHidePin)
 	{
@@ -1210,7 +1170,7 @@ bool SGraphNode::ShouldPinBeHidden(const UEdGraphPin* InPin) const
 
 	const bool bIsOutputPin = InPin->Direction == EGPD_Output;
 	const bool bPinHasDefaultValue = !InPin->DefaultValue.IsEmpty() || (InPin->DefaultObject != NULL);
-	const bool bIsSelfTarget = (InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Object) && (InPin->PinName == UEdGraphSchema_K2::PN_Self);
+	const bool bIsSelfTarget = InPin->GetSchema()->IsSelfPin(*InPin);
 	const bool bPinHasValidDefault = !bIsOutputPin && (bPinHasDefaultValue || bIsSelfTarget);
 	const bool bPinHasConections = InPin->LinkedTo.Num() > 0;
 

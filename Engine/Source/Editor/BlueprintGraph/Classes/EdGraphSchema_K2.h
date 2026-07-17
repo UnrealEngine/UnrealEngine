@@ -75,7 +75,12 @@ struct FEdGraphSchemaAction_K2Struct : public FEdGraphSchemaAction
 		return Struct ? FName(*Struct->GetPathName()) : NAME_None;
 	}
 
-	FEdGraphSchemaAction_K2Struct() 
+	virtual bool MatchesItemName(const FName& InName) const override
+	{
+		return GetPathName() == InName;
+	}
+
+	FEdGraphSchemaAction_K2Struct()
 		: FEdGraphSchemaAction()
 		, Struct(nullptr)
 	{}
@@ -762,6 +767,18 @@ public:
 	{
 		return Pin.PinType.PinCategory == PC_Exec;
 	}
+
+	//~ Begin UEdGraphSchema Interface
+	virtual bool IsExecPin(const UEdGraphPin* Pin) const override
+	{
+		return Pin && IsExecPin(*Pin);
+	}
+
+	virtual FText GetPinTypeText(const FEdGraphPinType& PinType) const override
+	{
+		return TypeToText(PinType);
+	}
+	//~ End UEdGraphSchema Interface
 
 	/**
 	 * Checks to see if a pin is a Self pin (indicating the calling context for the node)

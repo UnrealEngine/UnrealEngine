@@ -16,3 +16,8 @@ IPinValueInspectorProvider& GetPinValueInspectorProvider()
 	check(GPinValueInspectorProvider);
 	return *GPinValueInspectorProvider;
 }
+
+IPinValueInspectorProvider* GetPinValueInspectorProviderIfBound()
+{
+	return GPinValueInspectorProvider;
+}

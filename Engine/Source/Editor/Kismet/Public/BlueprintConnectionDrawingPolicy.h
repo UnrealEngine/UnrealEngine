@@ -16,7 +16,7 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SWidget.h"
 
-#define UE_API GRAPHEDITOR_API
+#define UE_API KISMET_API
 
 class FArrangedChildren;
 class FArrangedWidget;

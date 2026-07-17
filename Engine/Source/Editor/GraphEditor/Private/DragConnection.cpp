@@ -5,7 +5,6 @@
 
 #include "Containers/EnumAsByte.h"
 #include "Containers/Set.h"
-#include "EdGraphSchema_K2.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -92,12 +91,12 @@ void FDragConnection::HoverTargetChanged()
 						// override the response, these pins aren't compatible but in this context
 						// we can show the panel context menu listing compatible nodes:
 						Response = FPinConnectionResponse(
-							CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, 
+							CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE,
 							FString::Printf(
-								TEXT("Search for Nodes matching %s (%s) and %s (%s)"), 
-								*UEdGraphSchema_K2::TypeToText(StartingPinObj->PinType).ToString(), 
-								LexToString(StartingPinObj->Direction), 
-								*UEdGraphSchema_K2::TypeToText(TargetPinObj->PinType).ToString(), 
+								TEXT("Search for Nodes matching %s (%s) and %s (%s)"),
+								*Schema->GetPinTypeText(StartingPinObj->PinType).ToString(),
+								LexToString(StartingPinObj->Direction),
+								*Schema->GetPinTypeText(TargetPinObj->PinType).ToString(),
 								LexToString(TargetPinObj->Direction)));
 					}
 					break;

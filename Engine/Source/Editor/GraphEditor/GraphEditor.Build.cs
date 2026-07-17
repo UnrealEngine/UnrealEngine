@@ -34,7 +34,6 @@ public class GraphEditor : ModuleRules
 				"DeveloperToolSettings",
 				"AssetRegistry",
 				"KismetWidgets",
-				"BlueprintGraph",
 				"Documentation",
 				"PropertyEditor",
 				"RenderCore",

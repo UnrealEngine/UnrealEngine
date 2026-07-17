@@ -12,7 +12,6 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/Guid.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -845,7 +844,7 @@ FString FGraphDiffControl::GetGraphPath(UEdGraph* Graph)
 	{
 		return FString();
 	}
-	else if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph))
+	else if (UBlueprint* Blueprint = Graph->GetTypedOuter<UBlueprint>())
 	{
 		return Graph->GetPathName(Blueprint);
 	}

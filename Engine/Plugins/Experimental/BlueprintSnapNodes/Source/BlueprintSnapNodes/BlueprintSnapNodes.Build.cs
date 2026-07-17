@@ -27,6 +27,7 @@ public class BlueprintSnapNodes : ModuleRules
 				"GraphEditor",
 				"BlueprintGraph",
 				"EditorFramework",
+				"Kismet",
 				"UnrealEd"
 				// ... add private dependencies that you statically link with here ...	
 			}

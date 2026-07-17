@@ -28,9 +28,6 @@ public:
 	/** Create a widget for the supplied pin */
 	static UE_API TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin);
 
-	/** Create a K2 schema default widget for the supplied pin */
-	static UE_API TSharedPtr<SGraphPin> CreateK2PinWidget(UEdGraphPin* InPin);
-
     /** Create a pin connection factory for the supplied schema */
     static UE_API FConnectionDrawingPolicy* CreateConnectionPolicy(const UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
 };

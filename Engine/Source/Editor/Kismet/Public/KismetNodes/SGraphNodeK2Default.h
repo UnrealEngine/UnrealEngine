@@ -6,7 +6,7 @@
 #include "KismetNodes/SGraphNodeK2Base.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-#define UE_API GRAPHEDITOR_API
+#define UE_API KISMET_API
 
 class UK2Node;
 

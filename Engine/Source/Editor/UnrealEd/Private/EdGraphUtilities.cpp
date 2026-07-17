@@ -226,6 +226,9 @@ protected:
 TArray< TSharedPtr<FGraphPanelNodeFactory> > FEdGraphUtilities::VisualNodeFactories;
 TArray< TSharedPtr<FGraphPanelPinFactory> > FEdGraphUtilities::VisualPinFactories;
 TArray< TSharedPtr<FGraphPanelPinConnectionFactory> > FEdGraphUtilities::VisualPinConnectionFactories;
+TArray< TSharedPtr<FGraphPanelNodeFactory> > FEdGraphUtilities::FallbackVisualNodeFactories;
+TArray< TSharedPtr<FGraphPanelPinFactory> > FEdGraphUtilities::FallbackVisualPinFactories;
+TArray< TSharedPtr<FGraphPanelPinConnectionFactory> > FEdGraphUtilities::FallbackVisualPinConnectionFactories;
 
 // Call PostPasteNode on each node
 void FEdGraphUtilities::PostProcessPastedNodes(TSet<UEdGraphNode*>& SpawnedNodes)
@@ -567,6 +570,21 @@ void FEdGraphUtilities::RegisterVisualPinConnectionFactory(TSharedPtr<FGraphPane
 void FEdGraphUtilities::UnregisterVisualPinConnectionFactory(TSharedPtr<FGraphPanelPinConnectionFactory> OldFactory)
 {
     VisualPinConnectionFactories.Remove(OldFactory);
+}
+
+void FEdGraphUtilities::RegisterFallbackVisualNodeFactory(TSharedPtr<FGraphPanelNodeFactory> NewFactory)
+{
+	FallbackVisualNodeFactories.Add(NewFactory);
+}
+
+void FEdGraphUtilities::RegisterFallbackVisualPinFactory(TSharedPtr<FGraphPanelPinFactory> NewFactory)
+{
+	FallbackVisualPinFactories.Add(NewFactory);
+}
+
+void FEdGraphUtilities::RegisterFallbackVisualPinConnectionFactory(TSharedPtr<FGraphPanelPinConnectionFactory> NewFactory)
+{
+	FallbackVisualPinConnectionFactories.Add(NewFactory);
 }
 
 void FEdGraphUtilities::GetPinConnectionMap(const UEdGraphNode* Node, TMap<FString, TSet<UEdGraphPin*>>& OutPinConnections)

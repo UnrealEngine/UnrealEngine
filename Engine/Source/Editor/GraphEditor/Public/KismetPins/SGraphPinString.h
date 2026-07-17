@@ -24,7 +24,12 @@ struct TWidgetTypeTraits<class SGraphPinString>
 class SGraphPinString : public SGraphPin
 {
 public:
-	SLATE_BEGIN_ARGS(SGraphPinString) {}
+	SLATE_BEGIN_ARGS(SGraphPinString)
+		: _bIsMultiLine(false)
+		{}
+
+		/** Whether the default value is edited in a multi-line text box; creators decide per pin type (e.g. the blueprint editor enables this for string pins). */
+		SLATE_ARGUMENT(bool, bIsMultiLine)
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
@@ -41,11 +46,8 @@ protected:
 	UE_API bool GetDefaultValueIsReadOnly() const;
 
 private:
-	UE_API TSharedRef<SWidget> GenerateComboBoxEntry(TSharedPtr<FString> Value);
-	UE_API void HandleComboBoxSelectionChanged(TSharedPtr<FString> Value, ESelectInfo::Type InSelectInfo);
-	UE_API TSharedPtr<SWidget> TryBuildComboBoxWidget();
-
-	TArray<TSharedPtr<FString>> ComboBoxOptions;
+	/** True if the default value is edited in a multi-line text box */
+	bool bIsMultiLine = false;
 };
 
 #undef UE_API

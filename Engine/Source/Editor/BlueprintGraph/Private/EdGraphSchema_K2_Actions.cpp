@@ -712,10 +712,15 @@ UEdGraphNode* FEdGraphSchemaAction_K2AddComment::PerformAction(class UEdGraph* P
 /////////////////////////////////////////////////////
 // FEdGraphSchemaAction_K2TargetNode
 
-UEdGraphNode* FEdGraphSchemaAction_K2TargetNode::PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/ ) 
+UEdGraphNode* FEdGraphSchemaAction_K2TargetNode::PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/ )
 {
 	FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NodeTemplate);
 	return nullptr;
+}
+
+bool FEdGraphSchemaAction_K2TargetNode::MatchesItemName(const FName& InName) const
+{
+	return NodeTemplate->GetNodeTitle(ENodeTitleType::EditableTitle).ToString() == InName.ToString();
 }
 
 /////////////////////////////////////////////////////

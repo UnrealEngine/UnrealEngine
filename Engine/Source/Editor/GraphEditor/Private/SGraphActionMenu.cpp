@@ -5,8 +5,6 @@
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
-#include "EdGraphSchema_K2.h"
-#include "EdGraphSchema_K2_Actions.h"
 #include "EditorCategoryUtils.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
@@ -18,7 +16,6 @@
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
-#include "K2Node.h"
 #include "Layout/Children.h"
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
@@ -160,29 +157,7 @@ namespace GraphActionMenuHelpers
 {
 	bool ActionMatchesName(const FEdGraphSchemaAction* InGraphAction, const FName& ItemName)
 	{
-		bool bCheck = false;
-
-		bCheck |= (InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2Var::StaticGetTypeId() &&
-			((FEdGraphSchemaAction_K2Var*)InGraphAction)->GetVariableName() == ItemName);
-		bCheck |= (InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2LocalVar::StaticGetTypeId() &&
-			((FEdGraphSchemaAction_K2LocalVar*)InGraphAction)->GetVariableName() == ItemName);
-		bCheck |= (InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2Graph::StaticGetTypeId() &&
-			((FEdGraphSchemaAction_K2Graph*)InGraphAction)->EdGraph &&
-			((FEdGraphSchemaAction_K2Graph*)InGraphAction)->EdGraph->GetFName() == ItemName);
-		bCheck |= (InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2Enum::StaticGetTypeId() &&
-			((FEdGraphSchemaAction_K2Enum*)InGraphAction)->GetPathName() == ItemName);
-		bCheck |= (InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2Struct::StaticGetTypeId() &&
-			((FEdGraphSchemaAction_K2Struct*)InGraphAction)->GetPathName() == ItemName);
-		bCheck |= (InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2Delegate::StaticGetTypeId() &&
-			((FEdGraphSchemaAction_K2Delegate*)InGraphAction)->GetDelegateName() == ItemName);
-
-		const bool bIsTargetNodeSubclass = (InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2TargetNode::StaticGetTypeId()) ||
-			(InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2Event::StaticGetTypeId()) ||
-			(InGraphAction->GetTypeId() == FEdGraphSchemaAction_K2InputAction::StaticGetTypeId());
-		bCheck |= (bIsTargetNodeSubclass &&
-			((FEdGraphSchemaAction_K2TargetNode*)InGraphAction)->NodeTemplate->GetNodeTitle(ENodeTitleType::EditableTitle).ToString() == ItemName.ToString());
-
-		return bCheck;
+		return InGraphAction->MatchesItemName(ItemName);
 	}
 }
 

@@ -1,16 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Implements the BlueprintGraph-owned provider seams that hand K2 nodes/schema their
-// UGraphEditorSettings colors and FGraphEditorCommands context-menu commands without a
-// BlueprintGraph->GraphEditor link dependency. Both bind via self-registering statics at
-// GraphEditor DLL static-init; the seams are only exercised from GraphEditor-driven UI paths.
+// UGraphEditorSettings colors and FGraphEditorCommands context-menu commands, and the
+// GraphEditor-owned seams that need blueprint knowledge (debug settings, latent-action
+// debugging), without BlueprintGraph<->GraphEditor link dependencies. All bind via
+// self-registering statics at Kismet DLL static-init; the seams are only exercised from
+// GraphEditor-driven UI paths.
 
+#include "BlueprintEditorSettings.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Engine.h"
+#include "Engine/LatentActionManager.h"
+#include "Engine/World.h"
 #include "GraphEditorActions.h"
 #include "GraphEditorSettings.h"
 #include "K2GraphContextCommands.h"
+#include "K2Node_CallFunction.h"
 #include "K2NodeColorProvider.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetDebugUtilities.h"
+#include "KismetNodes/KismetNodeInfoContext.h"
 #include "Math/Color.h"
+#include "SGraphNode.h"
+#include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::GraphEditor::Private
 {
@@ -151,5 +169,119 @@ static struct FK2GraphContextCommandsRegistrar
 	// may run after this TU's static destructors. Nulling here would turn an ordinary shutdown
 	// into a check() failure.
 } GK2GraphContextCommandsRegistrar_Instance;
+
+static bool ShowUniqueNodeNames()
+{
+	return GetDefault<UBlueprintEditorSettings>()->bBlueprintNodeUniqueNames;
+}
+
+static struct FShowUniqueNodeNamesProviderRegistrar
+{
+	FShowUniqueNodeNamesProviderRegistrar() { SNodeTitle::SetShowUniqueNodeNamesProvider(&ShowUniqueNodeNames); }
+	// Intentionally never unregistered, matching the providers above.
+} GShowUniqueNodeNamesProviderRegistrar_Instance;
+
+static void PopulateKismetNodeInfoContext(FKismetNodeInfoContext& Context, UEdGraph* SourceGraph)
+{
+	// Only show pending latent actions in PIE/SIE mode
+	Context.SourceBlueprint = FBlueprintEditorUtils::FindBlueprintForGraph(SourceGraph);
+
+	if (Context.SourceBlueprint != NULL)
+	{
+		Context.ActiveObjectBeingDebugged = Context.SourceBlueprint->GetObjectBeingDebugged();
+
+		// Run thru debugged objects to see if any are objects with pending latent actions
+		if (Context.ActiveObjectBeingDebugged != NULL)
+		{
+			UBlueprintGeneratedClass* Class = CastChecked<UBlueprintGeneratedClass>((UObject*)(Context.ActiveObjectBeingDebugged->GetClass()));
+			FBlueprintDebugData const& ClassDebugData = Class->GetDebugData();
+
+			TSet<UObject*> LatentContextObjects;
+
+			TArray<UK2Node_CallFunction*> FunctionNodes;
+			SourceGraph->GetNodesOfClass<UK2Node_CallFunction>(FunctionNodes);
+			// collect all the world context objects for all of the graph's latent nodes
+			for (UK2Node_CallFunction const* FunctionNode : FunctionNodes)
+			{
+				UFunction* Function = FunctionNode->GetTargetFunction();
+				if ((Function == NULL) || !Function->HasMetaData(FBlueprintMetadata::MD_Latent))
+				{
+					continue;
+				}
+
+				UObject* NodeWorldContext = Context.ActiveObjectBeingDebugged;
+				// if the node has a specific "world context" pin, attempt to get the value set for that first
+				if (Function->HasMetaData(FBlueprintMetadata::MD_WorldContext))
+				{
+					const FString& WorldContextPinName = Function->GetMetaData(FBlueprintMetadata::MD_WorldContext);
+					if (UEdGraphPin* ContextPin = FunctionNode->FindPin(WorldContextPinName))
+					{
+						if (FObjectPropertyBase* ContextProperty = CastField<FObjectPropertyBase>(ClassDebugData.FindClassPropertyForPin(ContextPin)))
+						{
+							UObject* PropertyValue = ContextProperty->GetObjectPropertyValue_InContainer(Context.ActiveObjectBeingDebugged);
+							if (PropertyValue != NULL)
+							{
+								NodeWorldContext = PropertyValue;
+							}
+						}
+					}
+				}
+
+				LatentContextObjects.Add(NodeWorldContext);
+			}
+
+			for (UObject* ContextObject : LatentContextObjects)
+			{
+				if (UWorld* World = GEngine->GetWorldFromContextObject(ContextObject, EGetWorldErrorMode::ReturnNull))
+				{
+					FLatentActionManager& Manager = World->GetLatentActionManager();
+
+					TSet<int32> UUIDSet;
+					Manager.GetActiveUUIDs(Context.ActiveObjectBeingDebugged, /*out*/ UUIDSet);
+
+					for (TSet<int32>::TConstIterator IterUUID(UUIDSet); IterUUID; ++IterUUID)
+					{
+						const int32 UUID = *IterUUID;
+
+						if (UEdGraphNode* ParentNode = ClassDebugData.FindNodeFromUUID(UUID))
+						{
+							TArray<FKismetNodeInfoContext::FObjectUUIDPair>& Pairs = Context.NodesWithActiveLatentActions.FindOrAdd(ParentNode);
+							new (Pairs) FKismetNodeInfoContext::FObjectUUIDPair(ContextObject, UUID);
+						}
+					}
+				}
+			}
+		}
+
+		// Covert the watched pin array into a set
+		FKismetDebugUtilities::ForeachPinWatch(
+			Context.SourceBlueprint,
+			[&WatchedPinSet = Context.WatchedPinSet, &WatchedNodeSet = Context.WatchedNodeSet]
+				(UEdGraphPin* WatchedPin)
+				{
+					if (!ensure(WatchedPin))
+					{
+						return; // ~continue
+					}
+
+					UEdGraphNode* OwningNode = WatchedPin->GetOuter();
+					if (!ensure(OwningNode != NULL)) // shouldn't happen, but just in case a dead pin was added to the WatchedPins array
+					{
+						return; // ~continue
+					}
+					check(OwningNode == WatchedPin->GetOwningNode());
+
+					WatchedPinSet.Add(WatchedPin);
+					WatchedNodeSet.Add(OwningNode);
+				}
+		);
+	}
+}
+
+static struct FKismetNodeInfoContextPopulatorRegistrar
+{
+	FKismetNodeInfoContextPopulatorRegistrar() { FKismetNodeInfoContext::SetContextPopulator(&PopulateKismetNodeInfoContext); }
+	// Intentionally never unregistered, matching the providers above.
+} GKismetNodeInfoContextPopulatorRegistrar_Instance;
 
 } // namespace UE::GraphEditor::Private

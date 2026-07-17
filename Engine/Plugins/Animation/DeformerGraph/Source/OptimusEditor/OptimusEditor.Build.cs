@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"OptimusCore",
 					"OptimusDeveloper",
 					"BlueprintGraph",		// For the graph pin colors
+					"Kismet",				// For the default K2 pin widgets
 					"Persona",
 					"MessageLog",
 					"PropertyEditor",

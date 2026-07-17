@@ -44,9 +44,18 @@ public:
 
 	/** FPinValueInspectorTooltip::SummonTooltip with the default inspector widget. */
 	virtual TWeakPtr<IPinValueTooltipHandle> SummonTooltip(UEdGraphPin* Pin) = 0;
+
+	/** FKismetDebugUtilities::CanInspectPinValue. */
+	virtual bool CanInspectPinValue(const UEdGraphPin* Pin) const = 0;
+
+	/** Whether the pin has a debug watch in its owning blueprint (FKismetDebugUtilities::DoesPinHaveWatches). */
+	virtual bool IsPinWatched(const UEdGraphPin* Pin) const = 0;
 };
 
 GRAPHEDITOR_API void SetPinValueInspectorProvider(IPinValueInspectorProvider* InProvider);
 
 /** Returns the bound provider; check()s that it is bound (it always is while the editor runs). */
 GRAPHEDITOR_API IPinValueInspectorProvider& GetPinValueInspectorProvider();
+
+/** Returns the bound provider, or null when no blueprint editor is present (e.g. graph-hosting programs); pins then show no debug watch/inspection UI. */
+GRAPHEDITOR_API IPinValueInspectorProvider* GetPinValueInspectorProviderIfBound();

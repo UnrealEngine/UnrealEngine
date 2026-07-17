@@ -412,6 +412,7 @@ struct FEdGraphSchemaAction_K2TargetNode : public FEdGraphSchemaAction_K2NewNode
 	// FEdGraphSchemaAction interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
 	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual bool MatchesItemName(const FName& InName) const override;
 	// End of FEdGraphSchemaAction interface
 };
 
@@ -472,7 +473,12 @@ struct FEdGraphSchemaAction_K2Enum : public FEdGraphSchemaAction
 		return Enum ? FName(*Enum->GetPathName()) : NAME_None;
 	}
 
-	FEdGraphSchemaAction_K2Enum() 
+	virtual bool MatchesItemName(const FName& InName) const override
+	{
+		return GetPathName() == InName;
+	}
+
+	FEdGraphSchemaAction_K2Enum()
 		: FEdGraphSchemaAction()
 		, Enum(nullptr)
 	{}
@@ -605,6 +611,11 @@ public:
 	{
 		return InType == GetTypeId() || InType == FEdGraphSchemaAction_BlueprintVariableBase::StaticGetTypeId();
 	}
+
+	virtual bool MatchesItemName(const FName& InName) const override
+	{
+		return GetVariableName() == InName;
+	}
 };
 
 /*******************************************************************************
@@ -640,6 +651,11 @@ public:
 	{
 		UObject* VariableScope = GetVariableScope();
 		return VariableScope ? VariableScope->GetTypedOuter<UClass>() : nullptr;
+	}
+
+	virtual bool MatchesItemName(const FName& InName) const override
+	{
+		return GetVariableName() == InName;
 	}
 };
 
@@ -697,6 +713,10 @@ struct FEdGraphSchemaAction_K2Graph : public FEdGraphSchemaAction
 	UE_API virtual int32 GetReorderIndexInContainer() const override;
 	UE_API virtual bool ReorderToBeforeAction(TSharedRef<FEdGraphSchemaAction> OtherAction) override;
 	UE_API virtual FEdGraphSchemaActionDefiningObject GetPersistentItemDefiningObject() const override;
+	virtual bool MatchesItemName(const FName& InName) const override
+	{
+		return EdGraph && EdGraph->GetFName() == InName;
+	}
 	// End of FEdGraphSchemaAction interface
 
 	UE_API UFunction* GetFunction() const;
@@ -844,6 +864,11 @@ public:
 	FMulticastDelegateProperty* GetDelegateProperty() const
 	{
 		return FindFProperty<FMulticastDelegateProperty>(GetVariableClass(), GetVariableName());
+	}
+
+	virtual bool MatchesItemName(const FName& InName) const override
+	{
+		return GetDelegateName() == InName;
 	}
 
 	virtual bool IsA(const FName& InType) const override

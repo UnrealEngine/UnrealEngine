@@ -15,7 +15,7 @@
 #include "KismetPins/SGraphPinExec.h"
 #include "SGraphPinComboBox.h"
 #include "RigVMHost.h"
-#include "NodeFactory.h"
+#include "K2PinWidgetFactory.h"
 #include "EdGraphSchema_K2.h"
 #include "Curves/CurveFloat.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -65,7 +65,7 @@ TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin(UEdGraphPin* InPin
 		}
 	}
 
-	return FNodeFactory::CreateK2PinWidget(InPin);
+	return FK2PinWidgetFactory::CreateK2PinWidget(InPin);
 }
 
 TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin_Internal(UEdGraphPin* InPin) const
