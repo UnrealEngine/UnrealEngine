@@ -325,6 +325,13 @@ namespace VersePredictsNet
 
 	};
 
+	inline FAnsiString& StringCellValue(TCellTable<FPredictsCell>& Cells, FVersePredictsID StringID)
+	{
+		FPredictsCell* StringCell = Cells.Find(StringID);
+		check(StringCell && StringCell->String);
+		return *StringCell->String;
+	}
+
 	struct FDirtyCells
 	{
 		static constexpr int32 NumKinds = FVersePredictsID::NumKinds;

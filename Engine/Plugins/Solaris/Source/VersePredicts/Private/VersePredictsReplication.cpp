@@ -731,8 +731,10 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 			check(HeaderCell);
 
 			FPredictsCell* ClassCell = RepContext.Cells->Find(HeaderCell->ObjectHeader.ClassCellID);
-			check(ClassCell && ClassCell->Class.Ptr);
-			DestRef.Prop = RepContext.GetFieldProperty(ClassCell->Class.Ptr, FieldName);
+			check(ClassCell);
+			UClass* Class = ClassCell->Class.Ptr.Get();
+			check(Class);
+			DestRef.Prop = RepContext.GetFieldProperty(Class, FieldName);
 			check(DestRef.Prop);
 			DestRef.Data = nullptr;
 		}

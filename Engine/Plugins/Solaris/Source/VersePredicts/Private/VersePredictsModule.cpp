@@ -220,10 +220,7 @@ struct FNodeState
 			break;
 		}
 		case EPredictsKind::Class:
-			if (Cell->Class.Ptr)
-			{
-				IDFromObject.Remove(Cell->Class.Ptr);
-			}
+			IDFromObject.Remove(Cell->Class.Ptr);
 			break;
 
 		default:
@@ -266,14 +263,6 @@ struct FNodeState
 		FPredictsCell* Cell = Cells.Find(SelfID);
 		UObject* MaybeObj = (Cell && SelfID.Kind() == EPredictsKind::Object) ? Cell->Object.Obj.Get() : nullptr;
 		return MaybeObj;
-	}
-
-	UClass* ResolveClass(FVersePredictsID ClassCellID)
-	{
-		check(ClassCellID.Kind() == EPredictsKind::Class);
-		FPredictsCell* ClassCell = Cells.Find(ClassCellID);
-		check(ClassCell && ClassCell->Class.Ptr);
-		return ClassCell->Class.Ptr;
 	}
 
 	void CancelTimer(FVersePredictsTimer& Timer)
@@ -1716,6 +1705,21 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 	}
 
+	UClass* ResolveClass(FVersePredictsID ClassCellID)
+	{
+		check(ClassCellID.Kind() == EPredictsKind::Class);
+		FPredictsCell* ClassCell = Node.Cells.Find(ClassCellID);
+		check(ClassCell);
+		if (UClass* Class = ClassCell->Class.Ptr.Get())
+		{
+			return Class;
+		}
+		const FAnsiString& ClassPath = StringCellValue(Node.Cells, ClassCell->Class.PathStringID);
+		UClass* LoadedClass = LoadObject<UVerseClass>(nullptr, StringCast<TCHAR>(*ClassPath).Get());
+		ClassCell->Class.Ptr = LoadedClass;
+		return LoadedClass;
+	}
+
 	UObject* TryLoadObject(VersePredictsNet::FReplicationContext& RepContext, FVersePredictsID ObjectCellID)
 	{
 		PREDICTS_LOG_SCOPE(VeryVerbose, RepContext.ClientNode, TEXT("TryLoadObject %s"), *DebugStr(ObjectCellID));
@@ -1738,48 +1742,52 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		check(HeaderCell);
 		const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
 
-		if (!Header.ManagedContext)
+		FVersePredictsManagedObjectHandler* Handler = nullptr;
+		if (Header.ManagedContext)
 		{
-			return RegisterObject(
-				ObjectCellID,
-				ClientNewObjectShell(RepContext.ClientNode, Node.ResolveClass(Header.ClassCellID), Outer));
+			Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
+			check(Handler);
+
+			if (Handler->ClientFindObjectWithID)
+			{
+				check(Connection.IsValid());
+				TArray<uint8> EmptyManagedID;
+				FVersePredictsManagedObjectClient Info{
+					Outer, Connection->GetNetConnection(), RepContext.ClientNode,
+					FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
+				UObject* Obj = Handler->ClientFindObjectWithID(Info);
+				if (!Obj)
+				{
+					return nullptr;
+				}
+				if (!ensureMsgf(!Node.IDFromObject.Contains(Obj) || !::IsValid(Obj),
+								TEXT("managed object handler `%s` is reusing netid: %s"),
+								*Handler->Name, *DebugStr(ObjectCellID)))
+				{
+					return nullptr;
+				}
+				RegisterObject(ObjectCellID, Obj);
+				if (Handler->ClientSetObjectID)
+				{
+					DeferSetManagedObjectID(RepContext, ObjectCellID, Obj);
+				}
+				return Obj;
+			}
+
+			check(Handler->ClientSetObjectID);
 		}
 
-		FVersePredictsManagedObjectHandler* Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
-		check(Handler);
-
-		if (Handler->ClientFindObjectWithID)
+		UClass* Class = ResolveClass(Header.ClassCellID);
+		if (!Class)
 		{
-			check(Connection.IsValid());
-			TArray<uint8> EmptyManagedID;
-			FVersePredictsManagedObjectClient Info{
-				Outer, Connection->GetNetConnection(), RepContext.ClientNode,
-				FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
-			UObject* Obj = Handler->ClientFindObjectWithID(Info);
-			if (!Obj)
-			{
-				return nullptr;
-			}
-			if (!ensureMsgf(!Node.IDFromObject.Contains(Obj) || !::IsValid(Obj),
-							TEXT("managed object handler `%s` is reusing netid: %s"),
-							*Handler->Name, *DebugStr(ObjectCellID)))
-			{
-				return nullptr;
-			}
-			RegisterObject(ObjectCellID, Obj);
-			if (Handler->ClientSetObjectID)
-			{
-				DeferSetManagedObjectID(RepContext, ObjectCellID, Obj);
-			}
-			return Obj;
+			return nullptr;
 		}
-
-		check(Handler->ClientSetObjectID);
-
-		UObject* Shell = ClientNewObjectShell(
-			RepContext.ClientNode, Node.ResolveClass(Header.ClassCellID), Outer);
+		UObject* Shell = ClientNewObjectShell(RepContext.ClientNode, Class, Outer);
 		RegisterObject(ObjectCellID, Shell);
-		DeferSetManagedObjectID(RepContext, ObjectCellID, Shell);
+		if (Handler)
+		{
+			DeferSetManagedObjectID(RepContext, ObjectCellID, Shell);
+		}
 		return Shell;
 	}
 
@@ -1834,9 +1842,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		// SomeEvent.Subscribe(MyPredictsFunc)), but vvm does not do this. as a result, bpvm clients
 		// receive uncoerced function names and must map them to their coerced equivalents to preserve
 		// the correct calling convention.
-		FPredictsCell* NameCell = Node.Cells.Find(FuncVal.FuncNameStringID);
-		check(NameCell && NameCell->String);
-		FName FuncName{StringCast<TCHAR>(**NameCell->String).Get()};
+		FName FuncName{StringCast<TCHAR>(*StringCellValue(Node.Cells, FuncVal.FuncNameStringID)).Get()};
 		if (const FName* ActualFuncName = VerseClass->PredictsCoercedFunctions.Find(FuncName))
 		{
 			FuncName = *ActualFuncName;

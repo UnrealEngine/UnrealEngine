@@ -160,7 +160,7 @@ union FPredictsCell
 
 	struct FClass
 	{
-		UClass* Ptr{nullptr};
+		TWeakObjectPtr<UClass> Ptr;
 		FVersePredictsID PathStringID;
 	};
 

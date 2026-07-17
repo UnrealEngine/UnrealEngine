@@ -26,6 +26,21 @@ static void PredictsSerializeObjectRefSave(FValueRef&, FRepContext&);
 static void PredictsSerializeObjectRefLoad(FValueRef&, FRepContext&);
 static void PredictsSerializeObjectRef(FValueRef& Val, FRepContext& Context);
 
+static FString ClientClassDebugStr(FRepContext& RepContext, const FPredictsCell::FObjectHeader& Header)
+{
+	if (!Header.ClassCellID.IsValid())
+	{
+		return TEXT("<none>");
+	}
+	FPredictsCell& Cell = RepContext.Cells->FindChecked(Header.ClassCellID);
+	FString Path = StringCast<TCHAR>(*StringCellValue(*RepContext.Cells, Cell.Class.PathStringID)).Get();
+	if (!Cell.Class.Ptr.Get())
+	{
+		Path += TEXT(" (missing class; was it unloaded?)");
+	}
+	return Path;
+}
+
 #if WITH_VERSE_VM
 static void PredictsSerializeVRestValue(FValueRef& Value, FRepContext& RepContext);
 static void PredictsSerializeVObjectStubSave(Verse::VObject*, FRepContext&);
@@ -112,10 +127,8 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 				{
 				case EPredictsKind::String:
 				{
-					FPredictsCell* Cell = RepContext.Cells->Find(CellID);
-					check(Cell && Cell->String);
 					PredictsSerialize(CellID, RepContext);
-					Ar << *Cell->String;
+					Ar << StringCellValue(*RepContext.Cells, CellID);
 				}
 				break;
 
@@ -248,10 +261,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			FVersePredictsID PathStringID;
 			PredictsSerialize(PathStringID, RepContext);
 
-			FPredictsCell* StringCell = RepContext.Cells->Find(PathStringID);
-			check(StringCell && StringCell->String);
-
-			FString ClassPath = StringCast<TCHAR>(**StringCell->String).Get();
+			FString ClassPath = StringCast<TCHAR>(*StringCellValue(*RepContext.Cells, PathStringID)).Get();
 			// TODO: schedule an async load and use FindObject instead
 			UClass* LoadedClass = LoadObject<UVerseClass>(nullptr, *ClassPath);
 			if (!LoadedClass)
@@ -290,11 +300,9 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			UObject* Obj = RepContext.ClientTryLoadObject(ObjectCellID);
 			if (!Obj)
 			{
-				FPredictsCell* ClassCell = RepContext.Cells->Find(HeaderCell->ObjectHeader.ClassCellID);
-				check(ClassCell && ClassCell->Class.Ptr);
 				PREDICTS_LOG(Log, RepContext.CallerNode,
 					TEXT("%s: not available, waiting (class=%s, nativectx=0x%08x)"),
-					*DebugStr(ObjectCellID), *ClassCell->Class.Ptr->GetPathName(),
+					*DebugStr(ObjectCellID), *ClientClassDebugStr(RepContext, HeaderCell->ObjectHeader),
 					HeaderCell->ObjectHeader.ManagedContext);
 				Ar.Seek(CellStartPos);
 				return;
@@ -320,6 +328,9 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 				Ar.Seek(SkipFieldsOffset);
 				break;
 			}
+
+			check(RepContext.Cells->Contains(
+				RepContext.Cells->FindChecked(HeaderCellIDFrom(CellID)).ObjectHeader.ClassCellID));
 
 			uint32 NumKeys;
 			Ar << NumKeys;
