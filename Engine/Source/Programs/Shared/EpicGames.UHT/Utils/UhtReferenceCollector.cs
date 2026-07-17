@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using EpicGames.Core;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
@@ -82,6 +81,11 @@ namespace EpicGames.UHT.Utils
 		private readonly Dictionary<UhtObject, UhtSingletonTypeFlag> _uniques = [];
 
 		/// <summary>
+		/// Return the sorted references.  This is only valid after collection is complete
+		/// </summary>
+		public UhtObjectAndSingletonTypeFlag[] SortedReferences { get; internal set; } = [];
+
+		/// <summary>
 		/// Add the given object to the references
 		/// </summary>
 		/// <param name="obj">Object to be added</param>
@@ -99,16 +103,28 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Get references of a given set of types as a sorted enumerable.
+		/// Return a sorted collection of references filtered by the given flags
 		/// </summary>
-		/// <param name="typesFilter"></param>
-		/// <returns></returns>
-		public IEnumerable<UhtObjectAndSingletonTypeFlag> SortReferences(UhtSingletonTypeFlag typesFilter)
+		/// <param name="flags">Requested flags</param>
+		/// <returns>Enumerator</returns>
+		public IEnumerable<UhtObjectAndSingletonTypeFlag> GetFilteredReferences(UhtSingletonTypeFlag flags)
 		{
-			return _uniques
-				.Where(p => p.Value.HasAnyFlags(typesFilter))
-				.Select(p => new UhtObjectAndSingletonTypeFlag(p.Key, p.Value & typesFilter))
-				.OrderBy(p => p.Object.ObjectSortIndex);
+			foreach (UhtObjectAndSingletonTypeFlag value in SortedReferences)
+			{
+				if (value.Flags.HasAnyFlags(flags))
+				{
+					yield return value;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Sort the collection
+		/// </summary>
+		public void CollectionComplete()
+		{
+			SortedReferences = [.. _uniques.Select(p => new UhtObjectAndSingletonTypeFlag(p.Key, p.Value))];
+			Array.Sort(SortedReferences, (x, y) => Comparer<int>.Default.Compare(x.Object.ObjectSortIndex, y.Object.ObjectSortIndex));
 		}
 	}
 
@@ -225,6 +241,17 @@ namespace EpicGames.UHT.Utils
 					namespaceObj.AppendSingleLine(builder, (builder) => builder.Append(declaration));
 				}
 			}
+		}
+
+		/// <summary>
+		/// Finalize the contents of the references.  This primarily sorts the objects so it
+		/// doesn't need to be done each call.
+		/// </summary>
+		public void CollectionComplete()
+		{
+			InternalObjects.CollectionComplete();
+			ExternalObjects.CollectionComplete();
+			Declaration.CollectionComplete();
 		}
 	}
 }

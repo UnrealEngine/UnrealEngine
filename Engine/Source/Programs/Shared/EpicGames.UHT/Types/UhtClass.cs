@@ -6,7 +6,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -519,11 +518,6 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public List<string> ClassGroupNames { get; } = [];
-
-		/// <summary>
-		/// After functions are fully resolved, points to the first non-delegate function in this class
-		/// </summary>
-		public UhtDefineScopeLink<UhtFunction>? FirstFunction { get; set; }
 
 		/// <summary>
 		/// Add the given class flags
@@ -1054,15 +1048,12 @@ namespace EpicGames.UHT.Types
 						case UhtClassType.VModule:
 							ClassWithin = superClass != null ? superClass.ClassWithin : Session.UObject;
 
-							foreach (UhtType child in Children)
+							foreach (UhtFunction function in Functions)
 							{
-								if (child is UhtFunction function)
+								if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) ||
+									!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
 								{
-									if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) ||
-										!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
-									{
-										this.LogError($"Verse modules class's '{SourceName}' function '{function.SourceName}' must be declared as static");
-									}
+									this.LogError($"Verse modules class's '{SourceName}' function '{function.SourceName}' must be declared as static");
 								}
 							}
 							break;
@@ -1089,6 +1080,94 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <summary>
+		/// Locate the native interface for the given interface
+		/// </summary>
+		/// <param name="nativeInterfaces">Collection of native interfaces found in the same header</param>
+		public void ResolveInterface(Dictionary<string, UhtClass> nativeInterfaces)
+		{
+			if (ClassType != UhtClassType.Interface)
+			{
+				throw new UhtIceException("Calling ResolveInterface on something that isn't an interface");
+			}
+
+			string nativeInterfaceName = $"I{SourceName.AsSpan()[1..]}";
+			string verseNativeInterfaceName = $"I{SourceName}";
+			UhtClass? nativeInterface;
+			if (!nativeInterfaces.TryGetValue(nativeInterfaceName, out nativeInterface) && IsVerseField)
+			{
+				nativeInterfaces.TryGetValue(verseNativeInterfaceName, out nativeInterface);
+			}
+
+			if (nativeInterface == null)
+			{
+				if (IsVerseField)
+				{
+					this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}' or Verse's name '{verseNativeInterfaceName}' in the same header");
+				}
+				else
+				{
+					this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}' in the same header");
+				}
+			}
+			else if (nativeInterface.ClassType != UhtClassType.NativeInterface)
+			{
+				this.LogError($"UInterface '{SourceName}' expected native interface '{nativeInterfaceName}' is not a native interface");
+			}
+			else
+			{
+
+				// Associate the two
+				_nativeInterfaceClass = nativeInterface;
+				nativeInterface._interfaceClass = this;
+				if (IsVerseField)
+				{
+					nativeInterface.VerseName = nativeInterface.SourceName;
+				}
+
+				// Move native interface children into the interface
+				foreach (UhtType child in nativeInterface.Children)
+				{
+					child.Outer = this;
+					AddChild(child);
+				}
+				nativeInterface.ClearChildren();
+
+				//COMPATIBILITY-TODO - Use the native interface access specifier
+				GeneratedBodyAccessSpecifier = nativeInterface.GeneratedBodyAccessSpecifier;
+
+				if (nativeInterface.GeneratedBodyLineNumber == -1)
+				{
+					nativeInterface.LogError("Expected a GENERATED_BODY() at the start of the native interface");
+				}
+			}
+		}
+
+		/// <summary>
+		/// Check to see if the native interface has been attached to an interface
+		/// </summary>
+		/// <returns>True if the native interface is to remain a child</returns>
+		/// <exception cref="UhtIceException"></exception>
+		public bool ResolveNativeInterface()
+		{
+			if (ClassType != UhtClassType.NativeInterface)
+			{
+				throw new UhtIceException("Calling ResolveNativeInterface on something that isn't a native interface");
+			}
+
+			if (_interfaceClass != null)
+			{
+				return true;
+			}
+
+			if (HasGeneratedBody || Children.Count != 0)
+			{
+				this.LogError($"Native interface '{SourceName}' parsed without a corresponding UInterface");
+				return true;
+			}
+			return false;
+		}
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
@@ -1096,72 +1175,6 @@ namespace EpicGames.UHT.Types
 
 			switch (phase)
 			{
-				case UhtResolvePhase.Pairings:
-					if (ClassType == UhtClassType.Interface)
-					{
-						UhtTokenList nativeInterfaceName = new("I" + SourceName[1..], false);
-						UhtTokenList verseNativeInterfaceName = new("I" + SourceName, false);
-						UhtClass? nativeInterface = (UhtClass?)Session.FindSourceType(Namespace, null, UhtFindOptions.Class, nativeInterfaceName);
-						if (nativeInterface == null && IsVerseField)
-						{
-							nativeInterface = (UhtClass?)Session.FindSourceType(Namespace, null, UhtFindOptions.Class, verseNativeInterfaceName);
-						}
-
-						if (nativeInterface == null)
-						{
-							if (IsVerseField)
-							{
-								this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}' or Verse's name '{verseNativeInterfaceName}'");
-							}
-							else
-							{
-								this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}'");
-							}
-						}
-						else if (nativeInterface.ClassType != UhtClassType.NativeInterface)
-						{
-							this.LogError($"UInterface '{SourceName}' expected native interface '{nativeInterfaceName}' is not a native interface");
-						}
-						else 
-						{
-							// Move native interface children into the interface
-							_nativeInterfaceClass = nativeInterface;
-							nativeInterface._interfaceClass = this;
-							MoveChildren(nativeInterface);
-							if (IsVerseField)
-							{
-								nativeInterface.VerseName = nativeInterface.SourceName;
-							}
-
-							//COMPATIBILITY-TODO - Use the native interface access specifier
-							GeneratedBodyAccessSpecifier = nativeInterface.GeneratedBodyAccessSpecifier;
-
-							if (nativeInterface.GeneratedBodyLineNumber == -1)
-							{
-								nativeInterface.LogError("Expected a GENERATED_BODY() at the start of the native interface");
-							}
-						}
-					}
-					break;
-
-				case UhtResolvePhase.InvalidCheck:
-					if (ClassType == UhtClassType.NativeInterface)
-					{
-						if (_interfaceClass == null)
-						{
-							if (HasGeneratedBody || Children.Count != 0)
-							{
-								this.LogError($"Native interface '{SourceName}' parsed without a corresponding UInterface");
-							}
-							else
-							{
-								Session.HideTypeInSymbolTable(this);
-								result = false;
-							}
-						}
-					}
-					break;
-
 				case UhtResolvePhase.Bases:
 
 					// Check to see if this class matches an entry in the ClassCastFlags.  If it does, that
@@ -1184,77 +1197,72 @@ namespace EpicGames.UHT.Types
 					// and before properties have been finalized.
 					if (ClassType == UhtClassType.Class && ClassFlags.HasAnyFlags(EClassFlags.Const))
 					{
-						foreach (UhtType child in Children)
+						foreach (UhtProperty property in Properties)
 						{
-							if (child is UhtProperty property)
-							{
-								property.PropertyFlags |= EPropertyFlags.BlueprintReadOnly;
-								property.PropertyExportFlags |= UhtPropertyExportFlags.ImpliedBlueprintPure;
-							}
+							property.PropertyFlags |= EPropertyFlags.BlueprintReadOnly;
+							property.PropertyExportFlags |= UhtPropertyExportFlags.ImpliedBlueprintPure;
 						}
 					}
 					break;
 
 				case UhtResolvePhase.Properties:
-					UhtPropertyParser.ResolveChildren(this, UhtPropertyParseOptions.AddModuleRelativePath);
+					ResolveProperties(UhtPropertyParseOptions.AddModuleRelativePath);
 					break;
 
 				case UhtResolvePhase.Final:
 					Dictionary<string, List<GetterSetterToResolve>>? gsToResolve = null;
-					foreach (UhtType child in Children)
+					foreach (UhtProperty property in Properties)
 					{
-						if (child is UhtProperty property)
+						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify))
 						{
-							if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify))
-							{
-								ClassExportFlags |= UhtClassExportFlags.HasFieldNotify;
-							}
+							ClassExportFlags |= UhtClassExportFlags.HasFieldNotify;
+						}
 
-							if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
-							{
-								ClassExportFlags |= UhtClassExportFlags.SelfHasReplicatedProperties;
-							}
+						if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
+						{
+							ClassExportFlags |= UhtClassExportFlags.SelfHasReplicatedProperties;
+						}
 
-							if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedNone))
+						if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedNone))
+						{
+							if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecified))
 							{
-								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecified))
+								// if it's Auto, it will be generated so no need to look for a user implementation
+								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
 								{
-									// if it's Auto, it will be generated so no need to look for a user implementation
-									if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
-									{
-										property.PropertyExportFlags |= UhtPropertyExportFlags.GetterFound;
-										property.Getter = "Get" + property.SourceName;
-									}
-									else
-									{
-										gsToResolve = AddGetterSetter(gsToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
-									}
+									property.PropertyExportFlags |= UhtPropertyExportFlags.GetterFound;
+									property.Getter = "Get" + property.SourceName;
 								}
-							}
-
-							if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedNone))
-							{
-								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecified))
+								else
 								{
-									// if it's Auto, it will be generated so no need to look for a user implementation
-									if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
-									{
-										property.PropertyExportFlags |= UhtPropertyExportFlags.SetterFound;
-										property.Setter = "Set" + property.SourceName;
-									}
-									else
-									{
-										gsToResolve = AddGetterSetter(gsToResolve, property.Setter ?? $"Set{property.SourceName}", property, true);
-									}
+									gsToResolve = AddGetterSetter(gsToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
 								}
 							}
 						}
-						else if (child is UhtFunction function)
+
+						if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedNone))
 						{
-							if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.FieldNotify))
+							if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecified))
 							{
-								ClassExportFlags |= UhtClassExportFlags.HasFieldNotify;
+								// if it's Auto, it will be generated so no need to look for a user implementation
+								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
+								{
+									property.PropertyExportFlags |= UhtPropertyExportFlags.SetterFound;
+									property.Setter = "Set" + property.SourceName;
+								}
+								else
+								{
+									gsToResolve = AddGetterSetter(gsToResolve, property.Setter ?? $"Set{property.SourceName}", property, true);
+								}
 							}
+						}
+					}
+
+					foreach (UhtFunction function in Functions)
+					{
+						if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.FieldNotify))
+						{
+							ClassExportFlags |= UhtClassExportFlags.HasFieldNotify;
 						}
 					}
 
@@ -1337,41 +1345,12 @@ namespace EpicGames.UHT.Types
 			switch (phase)
 			{
 				case UhtResolvePhase.Final:
-					LinkFunctions();
 					if (ScanForInstancedReferenced(false))
 					{
 						ClassFlags |= EClassFlags.HasInstancedReference;
 					}
 					break;
 			}
-		}
-
-		/// <summary>
-		/// Create a linked list of functions across preprocessor definition changes
-		/// </summary>
-		protected void LinkFunctions()
-		{
-			List<UhtFunction> functions = [];
-			foreach (UhtType type in Children)
-			{
-				// Delegates are not linked into class's field list
-				if (type is UhtFunction function && !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
-				{
-					functions.Add(function);
-				}
-			}
-			functions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
-
-			using UhtDefineScopeListBuilder<UhtFunction> functionList = new(DefineScope);
-			foreach (UhtFunction function in functions)
-			{
-				if (function.NextFunction is not null)
-				{
-					throw new Exception("Unexpectedly initialized next link on property");
-				}
-				function.NextFunction = functionList.Add(function);
-			}
-			FirstFunction = functionList.Head;
 		}
 
 		/// <inheritdoc/>
@@ -1951,22 +1930,15 @@ namespace EpicGames.UHT.Types
 							}
 
 							// Loop through the function to make sure they are implemented
-							foreach (UhtType baseChild in SelfOrInterface.Children)
+							foreach (UhtFunction baseFunction in SelfOrInterface.Functions)
 							{
-								UhtFunction? baseFunction = baseChild as UhtFunction;
-								if (baseFunction == null)
-								{
-									continue;
-								}
-
 								// Delegate signature functions are simple stubs and aren't required to be implemented (they are not callable)
 								bool implemented = baseFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate);
 
 								// Try to find an existing function
-								foreach (UhtType child in Children)
+								foreach (UhtFunction function in Functions)
 								{
-									UhtFunction? function = child as UhtFunction;
-									if (function == null || function.SourceName != baseFunction.SourceName)
+									if (function.SourceName != baseFunction.SourceName)
 									{
 										continue;
 									}
@@ -1983,16 +1955,16 @@ namespace EpicGames.UHT.Types
 
 									implemented = true;
 
-									if (baseFunction.Children.Count != function.Children.Count)
+									if (baseFunction.Properties.Count != function.Properties.Count)
 									{
-										function.LogError($"Implementation of function '{function.SourceName}' conflicts with interface '{baseClass.SourceName}' - different number of parameters ({function.Children.Count}/{baseFunction.Children.Count})");
+										function.LogError($"Implementation of function '{function.SourceName}' conflicts with interface '{baseClass.SourceName}' - different number of parameters ({function.Properties.Count}/{baseFunction.Properties.Count})");
 										continue;
 									}
 
-									for (int index = 0; index < function.Children.Count; ++index)
+									for (int index = 0; index < function.Properties.Count; ++index)
 									{
-										UhtProperty baseProperty = (UhtProperty)baseFunction.Children[index];
-										UhtProperty property = (UhtProperty)function.Children[index];
+										UhtProperty baseProperty = baseFunction.Properties[index];
+										UhtProperty property = function.Properties[index];
 										if (!baseProperty.MatchesType(property))
 										{
 											if (baseProperty.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm))
@@ -2056,38 +2028,35 @@ namespace EpicGames.UHT.Types
 						// In the backward compatible case where they declare neither, both of these bools are false
 						bool canImplementInBlueprints = CanImplementInBlueprints();
 						bool cannotImplementInBlueprints = CannotImplementInBlueprints(canImplementInBlueprints);
-						foreach (UhtType child in Children)
+						foreach (UhtFunction function in Functions)
 						{
-							if (child is UhtFunction function)
+							// Verify interfaces with respect to their blueprint accessible functions
+							if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent) && !function.MetaData.GetBoolean(UhtNames.BlueprintInternalUseOnly))
 							{
-								// Verify interfaces with respect to their blueprint accessible functions
-								if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent) && !function.MetaData.GetBoolean(UhtNames.BlueprintInternalUseOnly))
+								// Ensure that blueprint events are only allowed in implementable interfaces. Internal only functions allowed
+								if (cannotImplementInBlueprints)
 								{
-									// Ensure that blueprint events are only allowed in implementable interfaces. Internal only functions allowed
-									if (cannotImplementInBlueprints)
-									{
-										function.LogError("Interfaces that are not implementable in blueprints cannot have Blueprint Event members.");
-									}
-									if (!canImplementInBlueprints)
-									{
-										// We do not currently warn about this case as there are a large number of existing interfaces that do not specify
-										// Function.LogWarning(TEXT("Interfaces with Blueprint Events should declare Blueprintable on the interface."));
-									}
+									function.LogError("Interfaces that are not implementable in blueprints cannot have Blueprint Event members.");
 								}
-
-								if (function.FunctionFlags.HasExactFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.BlueprintEvent, EFunctionFlags.BlueprintCallable))
+								if (!canImplementInBlueprints)
 								{
-									// Ensure that if this interface contains blueprint callable functions that are not blueprint defined, that it must be implemented natively
-									if (canImplementInBlueprints)
-									{
-										function.LogError("Blueprint implementable interfaces cannot contain BlueprintCallable functions that are not "
-											+ "BlueprintImplementableEvents. Add NotBlueprintable to the interface if you wish to keep this function.");
-									}
-									if (!cannotImplementInBlueprints)
-									{
-										// Lowered this case to a warning instead of error, they will not show up as blueprintable unless they also have events
-										function.LogWarning("Interfaces with BlueprintCallable functions but no events should explicitly declare NotBlueprintable on the interface.");
-									}
+									// We do not currently warn about this case as there are a large number of existing interfaces that do not specify
+									// Function.LogWarning(TEXT("Interfaces with Blueprint Events should declare Blueprintable on the interface."));
+								}
+							}
+
+							if (function.FunctionFlags.HasExactFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.BlueprintEvent, EFunctionFlags.BlueprintCallable))
+							{
+								// Ensure that if this interface contains blueprint callable functions that are not blueprint defined, that it must be implemented natively
+								if (canImplementInBlueprints)
+								{
+									function.LogError("Blueprint implementable interfaces cannot contain BlueprintCallable functions that are not "
+										+ "BlueprintImplementableEvents. Add NotBlueprintable to the interface if you wish to keep this function.");
+								}
+								if (!cannotImplementInBlueprints)
+								{
+									// Lowered this case to a warning instead of error, they will not show up as blueprintable unless they also have events
+									function.LogWarning("Interfaces with BlueprintCallable functions but no events should explicitly declare NotBlueprintable on the interface.");
 								}
 							}
 						}
@@ -2180,7 +2149,7 @@ namespace EpicGames.UHT.Types
 
 			bool isArrayProperty = property.IsStaticArray || property is UhtArrayProperty;
 			int maxParms = isArrayProperty ? 2 : 1;
-			ReadOnlyMemory<UhtType> parameters = targetFunction.ParameterProperties;
+			ReadOnlyMemory<UhtProperty> parameters = targetFunction.ParameterProperties;
 
 			if (parameters.Length > maxParms)
 			{
@@ -2189,7 +2158,7 @@ namespace EpicGames.UHT.Types
 
 			if (parameters.Length >= 1)
 			{
-				UhtProperty parm = (UhtProperty)parameters.Span[0];
+				UhtProperty parm = parameters.Span[0];
 				// First parameter is always the old value:
 				if (!property.IsSameType(parm))
 				{
@@ -2199,7 +2168,7 @@ namespace EpicGames.UHT.Types
 
 			if (parameters.Length >= 2)
 			{
-				UhtProperty parm = (UhtProperty)parameters.Span[1];
+				UhtProperty parm = parameters.Span[1];
 				// First parameter is always the old value:
 				bool isValid = false;
 				if (parm is UhtArrayProperty arrayProperty)
@@ -2215,85 +2184,82 @@ namespace EpicGames.UHT.Types
 
 		void ValidateProperties()
 		{
-			foreach (UhtType child in Children)
+			foreach (UhtProperty property in Properties)
 			{
-				if (child is UhtProperty property)
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepNotify))
 				{
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepNotify))
+					string name = property.RepNotifyName ?? String.Empty;
+					ValidateRepNotifyCallback(property, name, (UhtFunction?)FindEngineType(UhtFindOptions.Function, name.ToString()));
+				}
+
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
+				{
+					if (property.MetaData.TryGetValue(UhtNames.BlueprintGetter, out string? getter) && getter.Length > 0)
 					{
-						string name = property.RepNotifyName ?? String.Empty;
-						ValidateRepNotifyCallback(property, name, (UhtFunction?)FindEngineType(UhtFindOptions.Function, name.ToString()));
+						ValidateBlueprintPopertyGetter(property, getter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, getter));
 					}
 
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
+					if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
 					{
-						if (property.MetaData.TryGetValue(UhtNames.BlueprintGetter, out string? getter) && getter.Length > 0)
+						if (property.MetaData.TryGetValue(UhtNames.BlueprintSetter, out string? setter) && setter.Length > 0)
 						{
-							ValidateBlueprintPopertyGetter(property, getter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, getter));
-						}
-
-						if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
-						{
-							if (property.MetaData.TryGetValue(UhtNames.BlueprintSetter, out string? setter) && setter.Length > 0)
-							{
-								ValidateBlueprintPopertySetter(property, setter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, setter));
-							}
-						}
-
-						if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintAssignable | EPropertyFlags.BlueprintCallable) && property is not UhtMulticastDelegateProperty)
-						{
-							if (property.IsStaticArray)
-							{
-								property.LogError($"Static array cannot be exposed to blueprint Class: {SourceName} Property: {property.SourceName}");
-							}
-
-							if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsMemberSupportedByBlueprint))
-							{
-								property.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Class: {SourceName} Property: {property.SourceName}");
-							}
+							ValidateBlueprintPopertySetter(property, setter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, setter));
 						}
 					}
 
-					// Validate if we are using editor only data in a class or struct definition
-					if (ClassFlags.HasAnyFlags(EClassFlags.Optional))
+					if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintAssignable | EPropertyFlags.BlueprintCallable) && property is not UhtMulticastDelegateProperty)
 					{
-						if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly))
-						{
-							property.LogError("Cannot specify an editor only property inside an optional class (adding \"AllowedInOptional\" metadata will not remove this error, as this is a design issue).");
-						}
-						else if (!property.IsAllowedInOptionalClass(out string? propPath))
-						{
-							property.LogError($"Do not specify struct property ({propPath}) containing editor only properties inside an optional class. If it's needed, add \"AllowedInOptional\" metadata to the property.");
-						}
-					}
-
-					// Check for getter/setter
-					if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.GetterSpecified | UhtPropertyExportFlags.GetterSpecifiedNone | UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.GetterSpecifiedAuto, UhtPropertyExportFlags.GetterSpecified))
-					{
-						using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
-						StringBuilder builder = borrower.StringBuilder;
-						string expectedName = property.Getter ?? $"Get{property.SourceName}";
-						builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
 						if (property.IsStaticArray)
 						{
-							builder.Append($"*/[{property.ArrayDimensions}]");
+							property.LogError($"Static array cannot be exposed to blueprint Class: {SourceName} Property: {property.SourceName}");
 						}
-						string expectedType = builder.ToString();
-						property.LogError($"Property '{property.SourceName}' expected a getter function '[const] {expectedType} [&] {expectedName}() const', but it was not found");
-					}
-					if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.SetterSpecified | UhtPropertyExportFlags.SetterSpecifiedNone | UhtPropertyExportFlags.SetterFound | UhtPropertyExportFlags.SetterSpecifiedAuto, UhtPropertyExportFlags.SetterSpecified))
-					{
-						using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
-						StringBuilder builder = borrower.StringBuilder;
-						string expectedName = property.Setter ?? $"Set{property.SourceName}";
-						builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
-						if (property.IsStaticArray)
+
+						if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsMemberSupportedByBlueprint))
 						{
-							builder.Append($"*/[{property.ArrayDimensions}]");
+							property.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Class: {SourceName} Property: {property.SourceName}");
 						}
-						string expectedType = builder.ToString();
-						property.LogError($"Property '{property.SourceName}' expected a setter function 'void {expectedName}([const] {expectedType} [&] InArg)', but it was not found");
 					}
+				}
+
+				// Validate if we are using editor only data in a class or struct definition
+				if (ClassFlags.HasAnyFlags(EClassFlags.Optional))
+				{
+					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly))
+					{
+						property.LogError("Cannot specify an editor only property inside an optional class (adding \"AllowedInOptional\" metadata will not remove this error, as this is a design issue).");
+					}
+					else if (!property.IsAllowedInOptionalClass(out string? propPath))
+					{
+						property.LogError($"Do not specify struct property ({propPath}) containing editor only properties inside an optional class. If it's needed, add \"AllowedInOptional\" metadata to the property.");
+					}
+				}
+
+				// Check for getter/setter
+				if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.GetterSpecified | UhtPropertyExportFlags.GetterSpecifiedNone | UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.GetterSpecifiedAuto, UhtPropertyExportFlags.GetterSpecified))
+				{
+					using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
+					StringBuilder builder = borrower.StringBuilder;
+					string expectedName = property.Getter ?? $"Get{property.SourceName}";
+					builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
+					if (property.IsStaticArray)
+					{
+						builder.Append($"*/[{property.ArrayDimensions}]");
+					}
+					string expectedType = builder.ToString();
+					property.LogError($"Property '{property.SourceName}' expected a getter function '[const] {expectedType} [&] {expectedName}() const', but it was not found");
+				}
+				if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.SetterSpecified | UhtPropertyExportFlags.SetterSpecifiedNone | UhtPropertyExportFlags.SetterFound | UhtPropertyExportFlags.SetterSpecifiedAuto, UhtPropertyExportFlags.SetterSpecified))
+				{
+					using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
+					StringBuilder builder = borrower.StringBuilder;
+					string expectedName = property.Setter ?? $"Set{property.SourceName}";
+					builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
+					if (property.IsStaticArray)
+					{
+						builder.Append($"*/[{property.ArrayDimensions}]");
+					}
+					string expectedType = builder.ToString();
+					property.LogError($"Property '{property.SourceName}' expected a setter function 'void {expectedName}([const] {expectedType} [&] InArg)', but it was not found");
 				}
 			}
 		}

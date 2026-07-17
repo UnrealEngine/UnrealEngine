@@ -468,7 +468,7 @@ namespace EpicGames.UHT.Parsers
 	{
 		#region IMessageExtraContext implementation
 		/// <inheritdoc/>
-		public IEnumerable<object?>? MessageExtraContext
+		public readonly IEnumerable<object?>? MessageExtraContext
 		{
 			get
 			{
@@ -528,46 +528,12 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="resolvePhase">Used to detect if the property is being parsed or resolved</param>
 		/// <param name="propertySettings">The property settings.</param>
 		/// <returns></returns>
-		private static UhtProperty? ResolveProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings)
+		public static UhtProperty? ResolveProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings)
 		{
 			Debug.Assert(propertySettings.TypeTokens.AllTokens.Length > 0);
 			using UhtTokenReplayReaderBorrower borrowedReader = new(propertySettings.Outer, propertySettings.Outer.HeaderFile.Data.Memory, propertySettings.TypeTokens.AllTokens, UhtTokenType.EndOfType);
 			UhtPropertyResolveArgs args = new(resolvePhase, propertySettings, borrowedReader.Reader);
 			return args.ResolveProperty();
-		}
-
-		/// <summary>
-		/// Given a type with children, resolve any children that couldn't be resolved during the parsing phase.
-		/// </summary>
-		/// <param name="type">The type with children</param>
-		/// <param name="options">Parsing options</param>
-		public static void ResolveChildren(UhtType type, UhtPropertyParseOptions options)
-		{
-			UhtPropertyOptions propertyOptions = UhtPropertyOptions.None;
-			if (options.HasAnyFlags(UhtPropertyParseOptions.NoAutoConst))
-			{
-				propertyOptions |= UhtPropertyOptions.NoAutoConst;
-			}
-
-			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
-			UhtPropertySettings propertySettings = rentedSettings.Instance;
-
-			for (int index = 0; index < type.Children.Count; ++index)
-			{
-				if (type.Children[index] is UhtPreResolveProperty property)
-				{
-					propertySettings.Reset(property, propertyOptions);
-					UhtProperty? resolved = ResolveProperty(UhtPropertyResolvePhase.Resolving, propertySettings);
-					if (resolved != null)
-					{
-						if (resolved != property)
-						{
-							type.ReplaceTypeInSymbolTable(property, resolved);
-						}
-						type.Children[index] = resolved;
-					}
-				}
-			}
 		}
 
 		/// <summary>

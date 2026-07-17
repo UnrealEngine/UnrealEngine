@@ -398,7 +398,7 @@ namespace EpicGames.UHT.Types
 				{
 					foreach (UhtType type in headerFile.Children)
 					{
-						type.PopulateLocalSymbolTable(globalSymbolTable, true);
+						type.PopulateLocalSymbolTable(globalSymbolTable);
 					}
 					foreach (UhtType child in headerFile.Children)
 					{

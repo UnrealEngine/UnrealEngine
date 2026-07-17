@@ -78,105 +78,86 @@ namespace EpicGames.UHT.Types
 	/// </summary>
 	public static class UhtEngineTypeExtensions
 	{
-
-		/// <summary>
-		/// Get the name of the type where shared distinctions aren't made between different class and function types.
-		/// </summary>
-		/// <param name="engineType">The engine type in question</param>
-		/// <returns>Lowercase name</returns>
-		/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
-		public static string ShortLowercaseText(this UhtEngineType engineType)
+#pragma warning disable CA1034 // Nested types should not be visible
+		extension(UhtEngineType engineType)
+#pragma warning restore CA1034 // Nested types should not be visible
 		{
-			switch (engineType)
-			{
-				case UhtEngineType.Package: return "package";
-				case UhtEngineType.Class:
-				case UhtEngineType.Interface:
-				case UhtEngineType.NativeInterface: return "class";
-				case UhtEngineType.ScriptStruct: return "struct";
-				case UhtEngineType.Enum: return "enum";
-				case UhtEngineType.Function:
-				case UhtEngineType.SparseDelegate:
-				case UhtEngineType.Delegate: return "function";
-				case UhtEngineType.Property: return "property";
-				default:
-					throw new UhtIceException("Invalid engine extended type");
-			}
-		}
 
-		/// <summary>
-		/// Get the name of the type where shared distinctions aren't made between different class and function types.
-		/// </summary>
-		/// <param name="engineType">The engine type in question</param>
-		/// <returns>Capitalized name</returns>
-		/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
-		public static string ShortCapitalizedText(this UhtEngineType engineType)
-		{
-			switch (engineType)
-			{
-				case UhtEngineType.Package: return "Package";
-				case UhtEngineType.Class:
-				case UhtEngineType.Interface:
-				case UhtEngineType.NativeInterface: return "Class";
-				case UhtEngineType.ScriptStruct: return "Struct";
-				case UhtEngineType.Enum: return "Enum";
-				case UhtEngineType.Function:
-				case UhtEngineType.SparseDelegate:
-				case UhtEngineType.Delegate: return "Function";
-				case UhtEngineType.Property: return "Property";
-				default:
-					throw new UhtIceException("Invalid engine extended type");
-			}
-		}
+			/// <summary>
+			/// Get the name of the type where shared distinctions aren't made between different class and function types.
+			/// </summary>
+			/// <returns>Lowercase name</returns>
+			/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
+			public string ShortLowercaseText =>
+				engineType switch
+				{
+					UhtEngineType.Package => "package",
+					UhtEngineType.Class or UhtEngineType.Interface or UhtEngineType.NativeInterface => "class",
+					UhtEngineType.ScriptStruct => "struct",
+					UhtEngineType.Enum => "enum",
+					UhtEngineType.Function or UhtEngineType.SparseDelegate or UhtEngineType.Delegate => "function",
+					UhtEngineType.Property => "property",
+					_ => throw new UhtIceException("Invalid engine extended type"),
+				};
 
-		/// <summary>
-		/// Get the name of the type
-		/// </summary>
-		/// <param name="engineType">The engine type in question</param>
-		/// <returns>Lowercase name</returns>
-		/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
-		public static string LowercaseText(this UhtEngineType engineType)
-		{
-			switch (engineType)
-			{
-				case UhtEngineType.Package: return "package";
-				case UhtEngineType.Class: return "class";
-				case UhtEngineType.Interface: return "interface";
-				case UhtEngineType.NativeInterface: return "native interface";
-				case UhtEngineType.ScriptStruct: return "struct";
-				case UhtEngineType.Enum: return "enum";
-				case UhtEngineType.Function: return "function";
-				case UhtEngineType.Delegate: return "delegate";
-				case UhtEngineType.SparseDelegate: return "sparse delegate";
-				case UhtEngineType.Property: return "property";
-				default:
-					throw new UhtIceException("Invalid engine extended type");
-			}
-		}
+			/// <summary>
+			/// Get the name of the type where shared distinctions aren't made between different class and function types.
+			/// </summary>
+			/// <returns>Capitalized name</returns>
+			/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
+			public string ShortCapitalizedText =>
+				engineType switch
+				{
+					UhtEngineType.Package => "Package",
+					UhtEngineType.Class or UhtEngineType.Interface or UhtEngineType.NativeInterface => "Class",
+					UhtEngineType.ScriptStruct => "Struct",
+					UhtEngineType.Enum => "Enum",
+					UhtEngineType.Function or UhtEngineType.SparseDelegate or UhtEngineType.Delegate => "Function",
+					UhtEngineType.Property => "Property",
+					_ => throw new UhtIceException("Invalid engine extended type"),
+				};
 
-		/// <summary>
-		/// Get the name of the type
-		/// </summary>
-		/// <param name="engineType">The engine type in question</param>
-		/// <returns>Capitalized name</returns>
-		/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
-		public static string CapitalizedText(this UhtEngineType engineType)
-		{
-			switch (engineType)
-			{
-				case UhtEngineType.Package: return "Package";
-				case UhtEngineType.Class: return "Class";
-				case UhtEngineType.Interface: return "Interface";
-				case UhtEngineType.NativeInterface: return "Native interface";
-				case UhtEngineType.ScriptStruct: return "Struct";
-				case UhtEngineType.Enum: return "Enum";
-				case UhtEngineType.Function: return "Function";
-				case UhtEngineType.Delegate: return "Delegate";
-				case UhtEngineType.SparseDelegate: return "Sparse delegate";
-				case UhtEngineType.Property: return "Property";
-				default:
-					throw new UhtIceException("Invalid engine extended type");
-			}
+			/// <summary>
+			/// Get the name of the type
+			/// </summary>
+			/// <returns>Lowercase name</returns>
+			/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
+			public string LowercaseText =>
+				engineType switch
+				{
+					UhtEngineType.Package => "package",
+					UhtEngineType.Class => "class",
+					UhtEngineType.Interface => "interface",
+					UhtEngineType.NativeInterface => "native interface",
+					UhtEngineType.ScriptStruct => "struct",
+					UhtEngineType.Enum => "enum",
+					UhtEngineType.Function => "function",
+					UhtEngineType.Delegate => "delegate",
+					UhtEngineType.SparseDelegate => "sparse delegate",
+					UhtEngineType.Property => "property",
+					_ => throw new UhtIceException("Invalid engine extended type"),
+				};
+
+			/// <summary>
+			/// Get the name of the type
+			/// </summary>
+			/// <returns>Capitalized name</returns>
+			/// <exception cref="UhtIceException">If the requested type isn't supported</exception>
+			public string CapitalizedText =>
+				engineType switch
+				{
+					UhtEngineType.Package => "Package",
+					UhtEngineType.Class => "Class",
+					UhtEngineType.Interface => "Interface",
+					UhtEngineType.NativeInterface => "Native interface",
+					UhtEngineType.ScriptStruct => "Struct",
+					UhtEngineType.Enum => "Enum",
+					UhtEngineType.Function => "Function",
+					UhtEngineType.Delegate => "Delegate",
+					UhtEngineType.SparseDelegate => "Sparse delegate",
+					UhtEngineType.Property => "Property",
+					_ => throw new UhtIceException("Invalid engine extended type"),
+				};
 		}
 
 		/// <summary>
@@ -623,11 +604,6 @@ namespace EpicGames.UHT.Types
 		None,
 
 		/// <summary>
-		/// Resolve the association between interfaces and native interfaces.
-		/// </summary>
-		Pairings,
-
-		/// <summary>
 		/// Check for any type that is invalid.  Invalid items will be removed from the children. 
 		/// Used to detect things that looked like native interfaces but no interface was found
 		/// </summary>
@@ -903,12 +879,6 @@ namespace EpicGames.UHT.Types
 		public UhtDefineScope DefineScope { get; set; } = UhtDefineScope.None;
 
 		/// <summary>
-		/// If true, the type has not been marked as invalid.
-		/// </summary>
-		[JsonIgnore]
-		public bool IsValid { get; set; } = true;
-
-		/// <summary>
 		/// Return a combination of the engine type name followed by the path name of the type
 		/// </summary>
 		[JsonIgnore]
@@ -958,8 +928,7 @@ namespace EpicGames.UHT.Types
 		/// Children types of this type
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeListJsonConverter<UhtType>))]
-		//TODO - this should return a IReadOnlyList
-		public List<UhtType> Children => _children ?? s_emptyTypeList;
+		public IReadOnlyList<UhtType> Children => _children ?? s_emptyTypeList;
 
 		/// <summary>
 		/// Helper to string method
@@ -1046,7 +1015,6 @@ namespace EpicGames.UHT.Types
 			SourceName = reader.ReadString();
 			_engineName = reader.ReadOptionalString();
 			DefineScope = (UhtDefineScope)reader.ReadUInt64();
-			IsValid = reader.ReadBoolean();
 		}
 
 		/// <summary>
@@ -1060,7 +1028,6 @@ namespace EpicGames.UHT.Types
 			writer.WriteString(SourceName);
 			writer.WriteOptionalString(_engineName);
 			writer.WriteUInt64((ulong)DefineScope);
-			writer.WriteBoolean(IsValid);
 		}
 
 		/// <summary>
@@ -1083,30 +1050,20 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Move all children from the given source type to this type
+		/// Remove the child at the given index
 		/// </summary>
-		/// <param name="source">Source of the children</param>
-		public void MoveChildren(UhtType source)
+		/// <param name="index"></param>
+		public virtual void RemoveChildAt(int index)
 		{
-			if (_headerFile == null || _headerFile != source._headerFile)
-			{
-				throw new UhtIceException("Children can not be moved to a package or between header files");
-			}
-			if (source._children != null)
-			{
-				_children ??= [];
-				foreach (UhtType child in source._children)
-				{
-					child.Outer = this;
-					_children.Add(child);
-				}
-				source._children = null;
-				source.ResetLocalSymbolTable();
-				ResetLocalSymbolTable();
+			_children?.RemoveAt(index);
+		}
 
-				// Technically, this could add, but we should have already added the names.
-				PopulateLocalSymbolTable(Session.GetGlobalSymbolTableNoLock(), false); // don't populate children
-			}
+		/// <summary>
+		/// Clear all children from the type
+		/// </summary>
+		public virtual void ClearChildren()
+		{
+			_children = null;
 		}
 
 		#region Type resolution
@@ -1200,57 +1157,9 @@ namespace EpicGames.UHT.Types
 		/// <param name="phase">Phase of the resolve</param>
 		public static void ResolveChildren(List<UhtType> children, UhtResolvePhase phase)
 		{
-			if (phase == UhtResolvePhase.InvalidCheck)
+			foreach (UhtType child in children)
 			{
-				int outIndex = 0;
-				for (int index = 0; index < children.Count; ++index)
-				{
-					UhtType child = children[index];
-					if (child.Resolve(phase))
-					{
-						children[outIndex++] = child;
-					}
-					else
-					{
-						child.IsValid = false;
-					}
-				}
-				if (outIndex < children.Count)
-				{
-					children.RemoveRange(outIndex, children.Count - outIndex);
-				}
-			}
-			else
-			{
-				foreach (UhtType child in children)
-				{
-					child.Resolve(phase);
-				}
-			}
-		}
-
-		/// <summary>
-		/// Remove any invalid children that were previously marked bad.  This is only
-		/// executed on a UhtPackage.  This exists because the InvalidCheck only removes
-		/// the type from the UhtHeaderFile so it remains in the UhtPackage.
-		/// </summary>
-		public void RemoveInvalidChildren()
-		{
-			if (_children != null)
-			{
-				int outIndex = 0;
-				for (int index = 0; index < _children.Count; ++index)
-				{
-					UhtType child = _children[index];
-					if (child.IsValid)
-					{
-						_children[outIndex++] = child;
-					}
-				}
-				if (outIndex < _children.Count)
-				{
-					_children.RemoveRange(outIndex, _children.Count - outIndex);
-				}
+				child.Resolve(phase);
 			}
 		}
 
@@ -1278,30 +1187,58 @@ namespace EpicGames.UHT.Types
 		{
 			this.LogError($"Attempt to update a anonymous type for ${EngineClassName} which doesn't use anonymous types");
 		}
+
+		/// <summary>
+		/// Resolve any children that couldn't be resolved during the parsing phase.
+		/// </summary>
+		/// <param name="properties">Collection of optional properties to update</param>
+		/// <param name="options">Parsing options</param>
+		protected void ResolveProperties(List<UhtProperty>? properties, UhtPropertyParseOptions options)
+		{
+			UhtPropertyOptions propertyOptions = UhtPropertyOptions.None;
+			if (options.HasAnyFlags(UhtPropertyParseOptions.NoAutoConst))
+			{
+				propertyOptions |= UhtPropertyOptions.NoAutoConst;
+			}
+
+			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
+			UhtPropertySettings propertySettings = rentedSettings.Instance;
+
+			properties?.Clear();
+			for (int index = 0; index < Children.Count; ++index)
+			{
+				if (Children[index] is UhtProperty property)
+				{
+					if (Children[index] is UhtPreResolveProperty preResolveProperty)
+					{
+						propertySettings.Reset(preResolveProperty, propertyOptions);
+						UhtProperty? resolved = UhtPropertyParser.ResolveProperty(UhtPropertyResolvePhase.Resolving, propertySettings);
+						if (resolved != null)
+						{
+							if (resolved != preResolveProperty)
+							{
+								ReplaceTypeInSymbolTable(preResolveProperty, resolved);
+								property = resolved;
+							}
+							_children![index] = resolved;
+						}
+					}
+					properties?.Add(property);
+				}
+			}
+		}
 		#endregion
 
 		#region FindType support
 		/// <summary>
-		/// Remove all entries from the local symbol table.  This is used by the interface system when the native interface
-		/// elements are moved to the interface
-		/// </summary>
-		public virtual void ResetLocalSymbolTable()
-		{
-		}
-
-		/// <summary>
 		/// For UhtStructs, populate the local symbol table with properties and functions so we don't pollute the symbol table
 		/// </summary>
 		/// <param name="globalSymbolTable">The global symbol table used to get symbol indices</param>
-		/// <param name="populateChildren">If true, also populate the children</param>
-		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, bool populateChildren)
+		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable)
 		{
-			if (populateChildren)
+			foreach (UhtType type in Children)
 			{
-				foreach (UhtType type in Children)
-				{
-					type.PopulateLocalSymbolTable(globalSymbolTable, true);
-				}
+				type.PopulateLocalSymbolTable(globalSymbolTable);
 			}
 		}
 
@@ -1568,55 +1505,6 @@ namespace EpicGames.UHT.Types
 			{
 				child.CollectHeaders(headers, mode);
 			}
-		}
-	}
-
-	/// <summary>
-	/// String builder extensions for UhtTypes
-	/// </summary>
-	public static class UhtTypeStringBuilderExtensions
-	{
-		/// <summary>
-		/// Append all of the outer names associated with the type
-		/// </summary>
-		/// <param name="builder">Output string builder</param>
-		/// <param name="outer">Outer to be appended</param>
-		/// <returns>Output string builder</returns>
-		public static StringBuilder AppendOuterNames(this StringBuilder builder, UhtType? outer)
-		{
-			if (outer == null)
-			{
-				return builder;
-			}
-
-			if (outer is UhtClass)
-			{
-				builder.Append('_');
-				builder.Append(outer.SourceName);
-			}
-			else if (outer is UhtScriptStruct)
-			{
-				// Structs can also have UPackage outer.
-				if (outer.Outer is not UhtPackage)
-				{
-					AppendOuterNames(builder, outer.Outer);
-				}
-				builder.Append('_');
-				builder.Append(outer.SourceName);
-			}
-			else if (outer is UhtPackage package)
-			{
-				builder.Append('_');
-				builder.Append(package.Module.ShortName);
-			}
-			else
-			{
-				AppendOuterNames(builder, outer.Outer);
-				builder.Append('_');
-				builder.Append(outer.EngineName);
-			}
-
-			return builder;
 		}
 	}
 }

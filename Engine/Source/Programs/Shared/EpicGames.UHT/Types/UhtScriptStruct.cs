@@ -838,6 +838,9 @@ namespace EpicGames.UHT.Types
 	[UhtEngineClass(Name = "ScriptStruct")]
 	public class UhtScriptStruct : UhtStruct
 	{
+		private bool _multipleFastArrayProperties = false;
+		private UhtProperty? _fastArrayProperty = null;
+
 		/// <summary>
 		/// Script struct engine flags
 		/// </summary>
@@ -918,6 +921,11 @@ namespace EpicGames.UHT.Types
 		public UhtScriptStruct? SuperScriptStruct => (UhtScriptStruct?)Super;
 
 		/// <summary>
+		/// If the script struct derives from FFastArraySerializer, this is the one and only array property
+		/// </summary>
+		public UhtProperty? FastArrayProperty => _multipleFastArrayProperties ? null : _fastArrayProperty;
+
+		/// <summary>
 		/// Construct a new script struct
 		/// </summary>
 		/// <param name="headerFile">Header being parsed</param>
@@ -990,7 +998,7 @@ namespace EpicGames.UHT.Types
 			switch (resolvePhase)
 			{
 				case UhtResolvePhase.Properties:
-					UhtPropertyParser.ResolveChildren(this, UhtPropertyParseOptions.AddModuleRelativePath);
+					ResolveProperties(UhtPropertyParseOptions.AddModuleRelativePath);
 					break;
 			}
 			return result;
@@ -1009,39 +1017,36 @@ namespace EpicGames.UHT.Types
 			switch (phase)
 			{
 				case UhtResolvePhase.Properties:
-					foreach (UhtType child in Children)
+					foreach (UhtProperty property in Properties)
 					{
-						if (child is UhtProperty property)
+						EPropertyFlags originalFlags = property.PropertyFlags;
+						if (property.MetaData.ContainsKey(UhtNames.Constant))
 						{
-							EPropertyFlags originalFlags = property.PropertyFlags;
-							if (property.MetaData.ContainsKey(UhtNames.Constant))
+							property.PropertyFlags |= EPropertyFlags.Edit | EPropertyFlags.EditConst | EPropertyFlags.BlueprintVisible;
+						}
+						if (property.MetaData.ContainsKey(UhtNames.Input) || property.MetaData.ContainsKey(UhtNames.Visible))
+						{
+							property.PropertyFlags |= EPropertyFlags.Edit | EPropertyFlags.BlueprintVisible;
+						}
+						if (property.MetaData.ContainsKey(UhtNames.Output))
+						{
+							if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
 							{
-								property.PropertyFlags |= EPropertyFlags.Edit | EPropertyFlags.EditConst | EPropertyFlags.BlueprintVisible;
+								property.PropertyFlags |= EPropertyFlags.BlueprintVisible | EPropertyFlags.BlueprintReadOnly;
 							}
-							if (property.MetaData.ContainsKey(UhtNames.Input) || property.MetaData.ContainsKey(UhtNames.Visible))
+						}
+
+						if (originalFlags != property.PropertyFlags &&
+							property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible | EPropertyFlags.BlueprintReadOnly))
+						{
+							if (!MetaData.GetBooleanHierarchical(UhtNames.BlueprintType))
 							{
-								property.PropertyFlags |= EPropertyFlags.Edit | EPropertyFlags.BlueprintVisible;
-							}
-							if (property.MetaData.ContainsKey(UhtNames.Output))
-							{
-								if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
-								{
-									property.PropertyFlags |= EPropertyFlags.BlueprintVisible | EPropertyFlags.BlueprintReadOnly;
-								}
+								MetaData.Add(UhtNames.BlueprintType, true);
 							}
 
-							if (originalFlags != property.PropertyFlags &&
-								property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible | EPropertyFlags.BlueprintReadOnly))
+							if (!property.MetaData.ContainsKey(UhtNames.Category))
 							{
-								if (!MetaData.GetBooleanHierarchical(UhtNames.BlueprintType))
-								{
-									MetaData.Add(UhtNames.BlueprintType, true);
-								}
-
-								if (!property.MetaData.ContainsKey(UhtNames.Category))
-								{
-									property.MetaData.Add(UhtNames.Category, UhtNames.Pins);
-								}
+								property.MetaData.Add(UhtNames.Category, UhtNames.Pins);
 							}
 						}
 					}
@@ -1058,6 +1063,33 @@ namespace EpicGames.UHT.Types
 						ScriptStructFlags |= EStructFlags.HasInstancedReference;
 					}
 					CollectRigVMMembers();
+
+					// Propagate the fast array properties.  A struct can not have more than one 
+					// which also includes any fast array properties in the base structs.
+					if (Session.FFastArraySerializer != null && IsChildOf(Session.FFastArraySerializer))
+					{
+						if (SuperScriptStruct != null)
+						{
+							_multipleFastArrayProperties = SuperScriptStruct._multipleFastArrayProperties;
+							_fastArrayProperty = SuperScriptStruct._fastArrayProperty;
+							if (!_multipleFastArrayProperties)
+							{
+								foreach (UhtProperty property in Properties)
+								{
+									if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepSkip) && property is UhtArrayProperty)
+									{
+										if (_fastArrayProperty != null)
+										{
+											_multipleFastArrayProperties = true;
+											_fastArrayProperty = null;
+											break;
+										}
+										_fastArrayProperty = property;
+									}
+								}
+							}
+						}
+					}
 					break;
 			}
 		}
@@ -1126,32 +1158,29 @@ namespace EpicGames.UHT.Types
 		void ValidateProperties()
 		{
 			bool hasTestedStruct = false;
-			foreach (UhtType child in Children)
+			foreach (UhtProperty property in Properties)
 			{
-				if (child is UhtProperty property)
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
 				{
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
+					if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintAssignable | EPropertyFlags.BlueprintCallable) && property is not UhtMulticastDelegateProperty)
 					{
-						if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintAssignable | EPropertyFlags.BlueprintCallable) && property is not UhtMulticastDelegateProperty)
+						if (!hasTestedStruct)
 						{
-							if (!hasTestedStruct)
+							hasTestedStruct = true;
+							if (!MetaData.GetBooleanHierarchical(UhtNames.BlueprintType))
 							{
-								hasTestedStruct = true;
-								if (!MetaData.GetBooleanHierarchical(UhtNames.BlueprintType))
-								{
-									property.LogError($"Cannot expose property to blueprints in a struct that is not a BlueprintType. Struct: {SourceName} Property: {property.SourceName}");
-								}
+								property.LogError($"Cannot expose property to blueprints in a struct that is not a BlueprintType. Struct: {SourceName} Property: {property.SourceName}");
 							}
+						}
 
-							if (property.IsStaticArray)
-							{
-								property.LogError($"Static array cannot be exposed to blueprint Class: {SourceName} Property: {property.SourceName}");
-							}
+						if (property.IsStaticArray)
+						{
+							property.LogError($"Static array cannot be exposed to blueprint Class: {SourceName} Property: {property.SourceName}");
+						}
 
-							if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsMemberSupportedByBlueprint))
-							{
-								property.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Struct: {SourceName} Property: {property.SourceName}");
-							}
+						if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsMemberSupportedByBlueprint))
+						{
+							property.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Struct: {SourceName} Property: {property.SourceName}");
 						}
 					}
 				}
@@ -1222,6 +1251,10 @@ namespace EpicGames.UHT.Types
 			if (RigVMStructInfo is not null)
 			{
 				headers.RigVM = true;
+			}
+			if (FastArrayProperty != null)
+			{
+				headers.FastArray = true;
 			}
 			base.CollectHeaders(headers, mode);
 		}

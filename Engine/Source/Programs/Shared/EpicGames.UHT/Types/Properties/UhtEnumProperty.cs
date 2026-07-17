@@ -137,27 +137,27 @@ namespace EpicGames.UHT.Types
 						(!isTemplateArgument && (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm) ||
 						!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))))
 					{
-						builder.Append(enumObj.FullyQualifiedCppType);
+						builder.Append($"{enumObj.FullyQualifiedCppType}");
 					}
 					else
 					{
-						builder.Append("TEnumAsByte<").Append(enumObj.FullyQualifiedCppType).Append('>');
+						builder.Append($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>");
 					}
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
-					builder.Append(enumObj.FullyQualifiedSourceName);
+					builder.Append($"{enumObj.FullyQualifiedSourceName}");
 					break;
 
 				case UhtPropertyTextType.RigVMType:
 					if (enumObj.CppForm == UhtEnumCppForm.EnumClass || !isTemplateArgument)
 					{
-						builder.Append(enumObj.FullyQualifiedCppType);
+						builder.Append($"{enumObj.FullyQualifiedCppType}");
 					}
 					else
 					{
-						builder.Append("TEnumAsByte<").Append(enumObj.FullyQualifiedCppType).Append('>');
+						builder.Append($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>");
 					}
 					break;
 
@@ -172,11 +172,11 @@ namespace EpicGames.UHT.Types
 				default:
 					if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 					{
-						builder.Append(enumObj.FullyQualifiedCppType);
+						builder.Append($"{enumObj.FullyQualifiedCppType}");
 					}
 					else
 					{
-						builder.Append("TEnumAsByte<").Append(enumObj.FullyQualifiedCppType).Append('>');
+						builder.Append($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>");
 					}
 					break;
 			}
@@ -194,7 +194,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))
 			{
-				builder.Append(enumObj.FullyQualifiedCppType).Append('(').AppendFunctionThunkParameterName(property).Append(')');
+				builder.Append($"{enumObj.FullyQualifiedCppType}(").AppendFunctionThunkParameterName(property).Append(')');
 			}
 			else if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 			{
@@ -251,7 +251,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendParamsDefRef(builder, context, Enum, UhtSingletonType.Registered);
+			return AppendParamsDefRef(builder, Enum, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>

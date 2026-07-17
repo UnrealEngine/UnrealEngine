@@ -120,7 +120,7 @@ namespace EpicGames.UHT.Types
 		/// Write the output type
 		/// </summary>
 		/// <param name="writer"></param>
-		public void Write(UhtInputCacheWriter writer)
+		public readonly void Write(UhtInputCacheWriter writer)
 		{
 			writer.WriteString(Name);
 			writer.WriteInt64(Value);
@@ -223,19 +223,13 @@ namespace EpicGames.UHT.Types
 		public string CppType { get; set; } = String.Empty;
 
 		/// <summary>
-		/// Fully qualified cpp type name. Include enclosing namespace as well as CppType (which may include enum's own namespace) 
-		/// </summary>
-		public string FullyQualifiedCppType => _fullyQualifiedCppType ??= $"{Namespace.FullSourceName}{CppType}";
-		private string? _fullyQualifiedCppType = null;
-
-		/// <summary>
 		/// Collection of enumeration values
 		/// </summary>
 		public List<UhtEnumValue> EnumValues { get; }
 
 		/// <summary>
 		/// If header didn't declare a max value, this is a generated name to be appended to the list of names in reflection data.
-		/// This is a full name as returned by GetFullEnumName i.e. it may be namespaced.
+		/// This is a full name as returned by GetFullEnumName i.e. it may be namespace.
 		/// </summary>
 		public string? GeneratedMaxName { get; private set; }
 
@@ -504,7 +498,7 @@ namespace EpicGames.UHT.Types
 				}
 
 				// Trim the prefix to the length of the common prefix.
-				prefix = prefix.Substring(0, prefixIdx);
+				prefix = prefix[..prefixIdx];
 			}
 
 			// Find the index of the rightmost underscore in the prefix.

@@ -126,18 +126,19 @@ namespace EpicGames.UHT.Utils
 		/// <param name="properties">Optional collection of properties to output</param>
 		/// <param name="tabs">Number of tabs to indent</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendConditionalMetaData(this StringBuilder builder, UhtType type, UhtCppIdentifier identifier, IUhtPropertyMemberContext? propertyContext, UhtUsedDefineScopes<UhtProperty>? properties, int tabs)
+		public static StringBuilder AppendConditionalMetaData(this StringBuilder builder, UhtType type, UhtCppIdentifier identifier, IUhtPropertyMemberContext? propertyContext, UhtUsedDefineScopes<UhtProperty> properties, int tabs)
 		{
-			if (!type.MetaData.IsEmpty() || (propertyContext != null && properties != null && properties.Instances.Any(x => !x.MetaData.IsEmpty())))
+			bool hasPropertyMetadata = propertyContext != null && properties.Instances.Any(x => !x.MetaData.IsEmpty());
+			if (!type.MetaData.IsEmpty() || hasPropertyMetadata)
 			{
 				builder.Append("#if WITH_METADATA\r\n");
 				builder.AppendMetaData(type, identifier, tabs); // Appends an entire array definition
-				if (propertyContext != null && properties != null)
+				if (hasPropertyMetadata)
 				{
 					builder.AppendInstances(properties,
-						(builder, property) =>
+						(builder, property, _) =>
 						{
-							property.AppendMetaData(builder, propertyContext, UhtNames.GetPropertyIdentifier(property), tabs);
+							property.AppendMetaData(builder, propertyContext!, UhtNames.GetPropertyIdentifier(property), tabs);
 						});
 				}
 				builder.Append("#endif // WITH_METADATA\r\n");

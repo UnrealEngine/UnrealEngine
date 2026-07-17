@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -548,6 +549,60 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Invoked after parsing to resolve interfaces found in the header
+		/// </summary>
+		public void ResolveInterfaces()
+		{
+
+			// Collect the list of native interfaces
+			Dictionary<string, UhtClass> nativeInterfaces = [];
+			foreach (UhtType type in _children)
+			{
+				if (type is UhtClass classObj && classObj.ClassType == UhtClassType.NativeInterface)
+				{
+					// This shouldn't ever fail, but just in case...
+					if (!nativeInterfaces.TryAdd(classObj.SourceName, classObj))
+					{
+						if (nativeInterfaces.TryGetValue(classObj.SourceName, out UhtClass? existingType))
+						{
+							this.LogError(classObj.LineNumber,
+								$"{classObj.EngineType.CapitalizedText} '{classObj.SourceName}' shares source name '{classObj.SourceName}' with " +
+								$"{existingType.EngineType.LowercaseText} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
+						}
+					}
+				}
+			}
+
+			// Resolve the interfaces
+			foreach (UhtType type in _children)
+			{
+				if (type is UhtClass classObj && classObj.ClassType == UhtClassType.Interface)
+				{
+					classObj.ResolveInterface(nativeInterfaces);
+				}
+			}
+
+			// Check for any invalid native interfaces
+			int outCount = 0;
+			for (int index = 0; index < _children.Count; index++)
+			{
+				UhtType type = _children[index];
+				if (type is UhtClass classObj && classObj.ClassType == UhtClassType.NativeInterface)
+				{
+					if (classObj.ResolveNativeInterface())
+					{
+						_children[outCount++] = type;
+					}
+				}
+				else
+				{
+					_children[outCount++] = type;
+				}
+			}
+			_children.RemoveRange(outCount, _children.Count - outCount);
+		}
+
+		/// <summary>
 		/// Bind all the super structs and base classes
 		/// </summary>
 		public void BindSuperAndBases()
@@ -573,40 +628,37 @@ namespace EpicGames.UHT.Types
 			{
 				if (type is UhtClass classObj)
 				{
-					foreach (UhtType child in classObj.Children)
+					foreach (UhtFunction function in classObj.Functions)
 					{
-						if (child is UhtFunction function)
+						if (function.FunctionType != UhtFunctionType.Function || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net))
 						{
-							if (function.FunctionType != UhtFunctionType.Function || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net))
+							continue;
+						}
+
+						if (function.RPCId > 0)
+						{
+							if (usedRPCIds.TryGetValue(function.RPCId, out UhtFunction? existingFunc))
 							{
-								continue;
+								function.LogError($"Function {existingFunc.SourceName} already uses identifier {function.RPCId}");
+							}
+							else
+							{
+								usedRPCIds.Add(function.RPCId, function);
 							}
 
-							if (function.RPCId > 0)
+							if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetResponse))
 							{
-								if (usedRPCIds.TryGetValue(function.RPCId, out UhtFunction? existingFunc))
-								{
-									function.LogError($"Function {existingFunc.SourceName} already uses identifier {function.RPCId}");
-								}
-								else
-								{
-									usedRPCIds.Add(function.RPCId, function);
-								}
-
-								if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetResponse))
-								{
-									// Look for another function expecting this response
-									rpcsNeedingHookup.Remove(function.RPCId);
-								}
+								// Look for another function expecting this response
+								rpcsNeedingHookup.Remove(function.RPCId);
 							}
+						}
 
-							if (function.RPCResponseId > 0 && function.EndpointName != "JSBridge")
+						if (function.RPCResponseId > 0 && function.EndpointName != "JSBridge")
+						{
+							// Look for an existing response function, if not found then add to the list of ids awaiting hookup
+							if (!usedRPCIds.ContainsKey(function.RPCResponseId))
 							{
-								// Look for an existing response function, if not found then add to the list of ids awaiting hookup
-								if (!usedRPCIds.ContainsKey(function.RPCResponseId))
-								{
-									rpcsNeedingHookup.Add(function.RPCResponseId, function);
-								}
+								rpcsNeedingHookup.Add(function.RPCResponseId, function);
 							}
 						}
 					}
@@ -640,6 +692,7 @@ namespace EpicGames.UHT.Types
 			{
 				AddReferencedHeader(refHeaderFile, UhtHeaderReferenceType.Passive);
 			}
+			References.CollectionComplete();
 		}
 
 		private void Reset()

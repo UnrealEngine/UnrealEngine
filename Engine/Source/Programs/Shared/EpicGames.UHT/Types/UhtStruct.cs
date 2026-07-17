@@ -3,11 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -22,8 +20,12 @@ namespace EpicGames.UHT.Types
 	[UhtEngineClass(Name = "Struct")]
 	public abstract class UhtStruct : UhtField
 	{
+		private static readonly List<UhtProperty> s_emptyPropertyList = [];
+		private static readonly List<UhtFunction> s_emptyFunctionList = [];
 		private readonly UhtTypeTable _sourceNameTable = new();
 		private readonly UhtTypeTable _engineNameTable = new();
+		private List<UhtProperty>? _properties = null;
+		private List<UhtFunction>? _functions = null;
 
 		/// <summary>
 		/// Generated code version of the type.  Set via specifiers
@@ -33,49 +35,15 @@ namespace EpicGames.UHT.Types
 
 		/// <summary>
 		/// Return a collection of children that are properties
-		/// 
-		/// NOTE: This method allocates memory to construct the enumerator.  In code
-		/// invoked a large number of times, the loop should be written directly into
-		/// the code and not use this method.  Also, the Linq version performs even
-		/// worse.
 		/// </summary>
 		[JsonIgnore]
-		public IEnumerable<UhtProperty> Properties
-		{
-			get
-			{
-				foreach (UhtType type in Children)
-				{
-					if (type is UhtProperty property)
-					{
-						yield return property;
-					}
-				}
-			}
-		}
+		public IReadOnlyList<UhtProperty> Properties => _properties ?? s_emptyPropertyList;
 
 		/// <summary>
 		/// Return a collection of children that are functions
-		/// 
-		/// NOTE: This method allocates memory to construct the enumerator.  In code
-		/// invoked a large number of times, the loop should be written directly into
-		/// the code and not use this method.  Also, the Linq version performs even
-		/// worse.
 		/// </summary>
 		[JsonIgnore]
-		public IEnumerable<UhtFunction> Functions
-		{
-			get
-			{
-				foreach (UhtType type in Children)
-				{
-					if (type is UhtFunction function)
-					{
-						yield return function;
-					}
-				}
-			}
-		}
+		public IReadOnlyList<UhtFunction> Functions => _functions ?? s_emptyFunctionList;
 
 		/// <inheritdoc/>
 		[JsonIgnore]
@@ -122,11 +90,6 @@ namespace EpicGames.UHT.Types
 		public virtual UhtStruct? InheritanceSuperStruct => Super;
 
 		/// <summary>
-		/// After properties are fully resolved, points to the first property in this struct
-		/// </summary>
-		public UhtDefineScopeLink<UhtProperty>? FirstProperty { get; set; }
-
-		/// <summary>
 		/// For classes, struct type for sparse class data shared between all instances
 		/// </summary>
 		public UhtScriptStruct? SparseClassDataStruct { get; set; }
@@ -160,6 +123,11 @@ namespace EpicGames.UHT.Types
 			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadUInt8();
 			SuperIdentifier = new UhtTokenList(reader);
 			BaseIdentifiers = reader.ReadOptionalList<UhtTokenList>((reader) => new UhtTokenList(reader));
+
+			foreach (UhtType child in Children)
+			{
+				AddChildToLists(child);
+			}
 		}
 
 		/// <summary>
@@ -172,6 +140,54 @@ namespace EpicGames.UHT.Types
 			writer.WriteUInt8((byte)GeneratedCodeVersion);
 			SuperIdentifier.Write(writer);
 			writer.WriteOptionalVariableLengthArray(BaseIdentifiers, (writer, tokens) => tokens.Write(writer));
+		}
+
+		/// <inheritdoc/>
+		public override void AddChild(UhtType child)
+		{
+			base.AddChild(child);
+			AddChildToLists(child);
+		}
+
+		/// <inheritdoc/>
+		public override void RemoveChildAt(int index)
+		{
+			UhtType type = Children[index];
+			base.RemoveChildAt(index);
+			if (type is UhtProperty property)
+			{
+				_properties?.Remove(property);
+			}
+			else if (type is UhtFunction function)
+			{
+				_functions?.Remove(function);
+			}
+		}
+
+		/// <inheritdoc/>
+		public override void ClearChildren()
+		{
+			base.ClearChildren();
+			_properties = null;
+			_functions = null;
+		}
+
+		/// <summary>
+		/// Add the given child to the property or function list.  This is done for performance reasons.
+		/// </summary>
+		/// <param name="child"></param>
+		private void AddChildToLists(UhtType child)
+		{
+			if (child is UhtProperty property)
+			{
+				_properties ??= [];
+				_properties.Add(property);
+			}
+			else if (child is UhtFunction function)
+			{
+				_functions ??= [];
+				_functions.Add(function);
+			}
 		}
 
 		/// <summary>
@@ -201,15 +217,7 @@ namespace EpicGames.UHT.Types
 		#region Resolution support
 
 		/// <inheritdoc/>
-		public override void ResetLocalSymbolTable()
-		{
-			_sourceNameTable.Reset();
-			_engineNameTable.Reset();
-			base.ResetLocalSymbolTable();
-		}
-
-		/// <inheritdoc/>
-		public override void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, bool populateChildren)
+		public override void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable)
 		{
 			foreach (UhtType type in Children)
 			{
@@ -219,7 +227,7 @@ namespace EpicGames.UHT.Types
 					_engineNameTable.Add(type, globalSymbolTable.EngineIndices.Add(type.EngineName));
 				}
 			}
-			base.PopulateLocalSymbolTable(globalSymbolTable, populateChildren);
+			base.PopulateLocalSymbolTable(globalSymbolTable);
 		}
 
 		/// <inheritdoc/>
@@ -261,30 +269,6 @@ namespace EpicGames.UHT.Types
 			base.ResolveSuper(resolvePhase);
 		}
 
-		/// <inheritdoc/>
-		protected override void ResolveChildren(UhtResolvePhase phase)
-		{
-			base.ResolveChildren(phase);
-
-			if (phase == UhtResolvePhase.Final)
-			{
-				// Build a linked list of each property of this struct/class/function
-				using UhtDefineScopeListBuilder<UhtProperty> propertyList = new(DefineScope);
-				foreach (UhtType type in Children)
-				{
-					if (type is UhtProperty property)
-					{
-						if (property.NextProperty is not null)
-						{
-							throw new Exception("Unexpectedly initialized next link on property");
-						}
-						property.NextProperty = propertyList.Add(property);
-					}
-				}
-				FirstProperty = propertyList.Head;
-			}
-		}
-
 		/// <summary>
 		/// Check properties to see if any instances are referenced.
 		/// This method does NOT cache the result.
@@ -318,21 +302,27 @@ namespace EpicGames.UHT.Types
 		/// <returns></returns>
 		protected virtual bool ScanForInstancedReferencedInternal(bool deepScan)
 		{
-			foreach (UhtType type in Children)
+			foreach (UhtProperty property in Properties)
 			{
-				if (type is UhtProperty property)
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ContainsInstancedReference | EPropertyFlags.InstancedReference))
 				{
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ContainsInstancedReference | EPropertyFlags.InstancedReference))
-					{
-						return true;
-					}
-					if (deepScan && property.ScanForInstancedReferenced(deepScan))
-					{
-						return true;
-					}
+					return true;
+				}
+				if (deepScan && property.ScanForInstancedReferenced(deepScan))
+				{
+					return true;
 				}
 			}
 			return false;
+		}
+
+		/// <summary>
+		/// Resolve any children that couldn't be resolved during the parsing phase.
+		/// </summary>
+		/// <param name="options">Parsing options</param>
+		protected void ResolveProperties(UhtPropertyParseOptions options)
+		{
+			base.ResolveProperties(_properties, options);
 		}
 		#endregion
 
@@ -350,7 +340,7 @@ namespace EpicGames.UHT.Types
 				Super = (UhtStruct?)FindSourceType(findOptions | UhtFindOptions.NoSelf, superIdentifier);
 				if (Super == null)
 				{
-					throw new UhtException(this, $"Unable to find parent {EngineType.ShortLowercaseText()} type for '{SourceName}' named '{superIdentifier}'");
+					throw new UhtException(this, $"Unable to find parent {EngineType.ShortLowercaseText} type for '{SourceName}' named '{superIdentifier}'");
 				}
 				HeaderFile.AddReferencedHeader(Super);
 				MetaData.Parent = Super.MetaData;
@@ -430,7 +420,7 @@ namespace EpicGames.UHT.Types
 				string classTooltip = MetaData.GetValueOrDefault(UhtNames.ToolTip);
 				if (classTooltip.Length == 0 || classTooltip.Equals(EngineName, StringComparison.OrdinalIgnoreCase))
 				{
-					this.LogError($"{EngineType.CapitalizedText()} '{SourceName}' does not provide a tooltip / comment (DocumentationPolicy).");
+					this.LogError($"{EngineType.CapitalizedText} '{SourceName}' does not provide a tooltip / comment (DocumentationPolicy).");
 				}
 			}
 
@@ -487,26 +477,23 @@ namespace EpicGames.UHT.Types
 				if (this is UhtClass)
 				{
 					Dictionary<string, UhtType> toolTipToType = [];
-					foreach (UhtType child in Children)
+					foreach (UhtFunction function in Functions)
 					{
-						if (child is UhtFunction function)
+						string toolTip = function.GetToolTipText();
+						if (toolTip.Length == 0)
 						{
-							string toolTip = function.GetToolTipText();
-							if (toolTip.Length == 0)
-							{
-								// NOTE: This does not fire because it doesn't check to see if it matches the display name as above.
-								child.LogError($"Function '{SourceName}::{function.SourceName}' does not provide a tooltip / comment (DocumentationPolicy).");
-								continue;
-							}
+							// NOTE: This does not fire because it doesn't check to see if it matches the display name as above.
+							function.LogError($"Function '{SourceName}::{function.SourceName}' does not provide a tooltip / comment (DocumentationPolicy).");
+							continue;
+						}
 
-							if (toolTipToType.TryGetValue(toolTip, out UhtType? existing))
-							{
-								child.LogError($"Functions '{SourceName}::{existing.SourceName}' and '{SourceName}::{function.SourceName}' are using identical tooltips / comments (DocumentationPolicy).");
-							}
-							else
-							{
-								toolTipToType.Add(toolTip, function);
-							}
+						if (toolTipToType.TryGetValue(toolTip, out UhtType? existing))
+						{
+							function.LogError($"Functions '{SourceName}::{existing.SourceName}' and '{SourceName}::{function.SourceName}' are using identical tooltips / comments (DocumentationPolicy).");
+						}
+						else
+						{
+							toolTipToType.Add(toolTip, function);
 						}
 					}
 				}
@@ -526,7 +513,7 @@ namespace EpicGames.UHT.Types
 			UhtClass? classObj = this as UhtClass;
 			if (classObj == null)
 			{
-				this.LogError($"{EngineType.CapitalizedText()} '{SourceName}' contains sparse class data but is not a class.");
+				this.LogError($"{EngineType.CapitalizedText} '{SourceName}' contains sparse class data but is not a class.");
 				return;
 			}
 

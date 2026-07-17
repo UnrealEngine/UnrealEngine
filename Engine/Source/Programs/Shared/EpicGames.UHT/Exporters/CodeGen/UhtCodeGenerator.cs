@@ -1,10 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -15,7 +11,7 @@ using EpicGames.UHT.Utils;
 namespace EpicGames.UHT.Exporters.CodeGen
 {
 	[UnrealHeaderTool]
-	sealed class UhtCodeGenerator : IUhtSingletonNameProvider
+	sealed class UhtCodeGenerator
 	{
 		[UhtExporter(Name = "CodeGen", Description = "Standard UnrealEngine code generation", Options = UhtExporterOptions.Default,
 			CppFilters = new string[] { "*.generated.cpp", "*.generated.*.cpp", "*.gen.cpp", "*.gen.*.cpp" },
@@ -26,89 +22,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			generator.Generate();
 		}
 
-		public struct PackageInfo
-		{
-			public string StrippedName { get; set; }
-		}
-		public PackageInfo[] PackageInfos { get; internal set; }
-
-		public struct HeaderInfo
-		{
-			public Task? Task { get; set; }
-			public string IncludePath { get; set; }
-			public string FileId { get; set; }
-			public IoHash BodyHash { get; set; }
-			public UhtHeaders Headers { get; set; }
-		}
-		public HeaderInfo[] HeaderInfos { get; internal set; }
-
-		public struct ObjectInfo
-		{
-			// e.g. Z_Construct_UClass_UObject
-			public string RegisteredSingletonName { get; set; }
-			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject(ETypeConstructPhase);
-			public string RegisteredExternalDecl { get; set; }
-			// Fully qualified name of variable containing const-initialized object 
-			// e.g. Z_ConstInit_UClass_UObject
-			public string ConstInitSingletonName { get; set; }
-			// Full declaration to import variable containing const-initialized object
-			// e.g. extern UE_CONSTINIT_UOBJECT_DECL UClass Z_ConstInit_UClass_UObject
-			// Note lack of API macro 
-			public string ConstInitExternalDecl { get; set; }
-			// Name of statics struct in generated cpp containing construction parameters
-			// e.g. Z_Construct_UClass_UObject_Statics
-			public string StaticsName { get; set; }
-			public UhtProperty? FastArrayProperty { get; set; }
-			public IoHash Hash { get; set; }
-		}
-		public ObjectInfo[] ObjectInfos { get; internal set; }
-
-		public struct ModuleInfo
-		{
-			public IReadOnlyDictionary<UhtModule, int> ReferencedModules { get; set; }
-			public IReadOnlyDictionary<UhtObject, int> LinkableObjects { get; set; }
-		}
-		public ModuleInfo[] ModuleInfos { get; internal set; }
-
 		public readonly IUhtExportFactory Factory;
 		public UhtSession Session => Factory.Session;
-		public UhtScriptStruct? FastArraySerializer { get; set; } = null;
+
+		public UhtTypeInfo TypeInfo { get; }
 
 		private UhtCodeGenerator(IUhtExportFactory factory)
 		{
 			Factory = factory;
-			HeaderInfos = new HeaderInfo[Factory.Session.HeaderFileTypeCount];
-			for (int index = 0; index < Factory.Session.HeaderFileTypeCount; index++)
-			{
-				HeaderInfos[index].Headers = new();
-			}
-			ObjectInfos = new ObjectInfo[Factory.Session.ObjectTypeCount];
-			PackageInfos = new PackageInfo[Factory.Session.PackageTypeCount];
-			ModuleInfos = new ModuleInfo[Factory.Session.Manifest!.Modules.Count];
+			TypeInfo = new(factory);
 		}
 
 		private void Generate()
 		{
+			Task[] headerTasks = new Task[Session.HeaderFileTypeCount];
 			List<Task?> prereqs = [];
-
-			FastArraySerializer = Session.FindSourceType(null, null, UhtFindOptions.ScriptStruct, new UhtTokenList("FFastArraySerializer")) as UhtScriptStruct;
-
-			// Perform some startup initialization to compute things we need over and over again
-
-			if (Session.GoWide)
-			{
-				Parallel.ForEach(Factory.Session.Modules, module =>
-				{
-					InitModuleInfo(module);
-				});
-			}
-			else
-			{
-				foreach (UhtModule module in Factory.Session.Modules)
-				{
-					InitModuleInfo(module);
-				}
-			}
 
 			// Generate the files for the header files
 			foreach (UhtHeaderFile headerFile in Session.SortedHeaderFiles)
@@ -118,15 +46,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (headerFile != referenced)
 					{
-						prereqs.Add(HeaderInfos[referenced.HeaderFileTypeIndex].Task);
+						prereqs.Add(headerTasks[referenced.HeaderFileTypeIndex]);
 					}
 				}
 
-				HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
+				headerTasks[headerFile.HeaderFileTypeIndex] = Factory.CreateTask(prereqs,
 					factory =>
 					{
-						new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
-						new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
+						UhtObjectLinker linker = new(TypeInfo, headerFile.Module, headerFile);
+						new UhtHeaderCodeGeneratorHFile(linker).Generate(factory);
+						new UhtHeaderCodeGeneratorCppFile(linker).Generate(factory);
 					});
 			}
 
@@ -138,7 +67,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				prereqs.Clear();
 				foreach (UhtHeaderFile headerFile in module.Headers)
 				{
-					prereqs.Add(HeaderInfos[headerFile.HeaderFileTypeIndex].Task);
+					prereqs.Add(headerTasks[headerFile.HeaderFileTypeIndex]);
 					if (!writeHeader)
 					{
 						foreach (UhtType type in headerFile.Children)
@@ -161,11 +90,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					factory =>
 					{
 						List<UhtHeaderFile> moduleSortedHeaders = GetSortedHeaderFiles(module);
+						UhtObjectLinker linker = new(TypeInfo, module);
 						if (writeHeader)
 						{
-							new UhtPackageCodeGeneratorHFile(this, module).Generate(factory, moduleSortedHeaders);
+							new UhtPackageCodeGeneratorHFile(linker).Generate(factory, moduleSortedHeaders);
 						}
-						new UhtPackageCodeGeneratorCppFile(this, module).Generate(factory, moduleSortedHeaders);
+						new UhtPackageCodeGeneratorCppFile(linker).Generate(factory, moduleSortedHeaders);
 					}));
 			}
 
@@ -180,249 +110,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			Task.WaitAll([.. moduleTasks]);
 		}
-
-		#region Utility functions
-		/// <summary>
-		/// Return the singleton name for an object
-		/// </summary>
-		/// <param name="obj">The type or package in question.</param>
-		/// <param name="type">Type of declaration to get</param>
-		/// <returns>Singleton name or "nullptr" if Object is null</returns>
-		public string GetSingletonName(UhtObject? obj, UhtSingletonType type)
-		{
-			if (obj == null)
-			{
-				return "nullptr";
-			}
-			switch (type)
-			{
-				case UhtSingletonType.Statics:
-					return ObjectInfos[obj.ObjectTypeIndex].StaticsName;
-				case UhtSingletonType.Registered:
-				case UhtSingletonType.Unregistered:
-					return ObjectInfos[obj.ObjectTypeIndex].RegisteredSingletonName;
-				case UhtSingletonType.ConstInit:
-					return ObjectInfos[obj.ObjectTypeIndex].ConstInitSingletonName;
-			}
-			throw new UhtIceException($"Invalid UhtSingletonType value {type}");
-		}
-
-		/// <summary>
-		/// Return the external declaration for an object
-		/// </summary>
-		/// <param name="obj">The object in question.</param>
-		/// <param name="type">Type of declaration to get</param>
-		/// <returns>External declaration</returns>
-		public string GetExternalDecl(UhtObject obj, UhtSingletonType type)
-		{
-			return GetExternalDecl(obj.ObjectTypeIndex, type);
-		}
-
-		/// <summary>
-		/// Return the external declaration for an object
-		/// </summary>
-		/// <param name="objectIndex">The object in question.</param>
-		/// <param name="type">Type of declaration to get</param>
-		/// <returns>External declaration</returns>
-		public string GetExternalDecl(int objectIndex, UhtSingletonType type)
-		{
-			switch (type)
-			{
-				case UhtSingletonType.Registered:
-				case UhtSingletonType.Unregistered:
-					return ObjectInfos[objectIndex].RegisteredExternalDecl;
-				case UhtSingletonType.ConstInit:
-					return ObjectInfos[objectIndex].ConstInitExternalDecl;
-				case UhtSingletonType.Statics:
-					throw new UhtIceException($"Statics struct for {ObjectInfos[objectIndex].StaticsName} cannot be imported across translation units");
-			}
-			throw new UhtIceException($"Invalid UhtSingletonType value {type}");
-		}
-		#endregion
-
-		#region Information initialization
-		private void InitModuleInfo(UhtModule module)
-		{
-			StringBuilder builder = new();
-
-			ref ModuleInfo moduleInfo = ref ModuleInfos[module.ModuleIndex];
-			moduleInfo.ReferencedModules = module.Headers.SelectMany(h => h.References.Modules)
-				.Distinct()
-				.OrderBy(m => m.ShortName)
-				.Select((module, index) => (module, index))
-				.ToDictionary();
-
-			// Top-level objects, excluding those with alternate objects (native interface objects)
-			moduleInfo.LinkableObjects = module.Packages.SelectMany(p => p.Children.OfType<UhtObject>().Where(o => o.EngineType != UhtEngineType.NativeInterface && o is not UhtPartial))
-				// Objects whose outer is not a package but which need to be registered
-				.Concat(module.Headers.SelectMany(h => h.References.Singletons).Where(o => o.Package != o.Outer))
-				.OrderBy(o => (o.LinkOrder, o.SourceName, o.Outer!.SourceName))
-				.Select((obj, index) => (obj, index))
-				.ToDictionary();
-
-			foreach (UhtPackage package in module.Packages)
-			{
-				InitPackageInfo(builder, package);
-			}
-			foreach (UhtHeaderFile headerFile in module.Headers)
-			{
-				InitHeaderInfo(builder, headerFile);
-			}
-		}
-
-		private void InitPackageInfo(StringBuilder builder, UhtPackage package)
-		{
-			ref PackageInfo packageInfo = ref PackageInfos[package.PackageTypeIndex];
-			packageInfo.StrippedName = package.SourceName.Replace('/', '_');
-
-			// Construct the names used commonly during export
-			ref ObjectInfo objectInfo = ref ObjectInfos[package.ObjectTypeIndex];
-			builder.Clear();
-			builder.Append("Z_Construct_UPackage_");
-			builder.Append(packageInfo.StrippedName);
-			objectInfo.RegisteredSingletonName = builder.ToString();
-			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
-			objectInfo.RegisteredExternalDecl = $"\tUPackage* {objectInfo.RegisteredSingletonName}(ETypeConstructPhase);\r\n";
-			objectInfo.ConstInitSingletonName = $"Z_ConstInit_UPackage_{packageInfo.StrippedName}";
-			objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL UPackage {objectInfo.ConstInitSingletonName};\r\n";
-		}
-
-		private void InitHeaderInfo(StringBuilder builder, UhtHeaderFile headerFile)
-		{
-			ref HeaderInfo headerInfo = ref HeaderInfos[headerFile.HeaderFileTypeIndex];
-
-			// Find the shortest matching relative path
-			headerInfo.IncludePath = Factory.GetModuleShortestIncludePath(headerFile.Module, headerFile.FilePath);
-
-			// Convert the file path to a C identifier
-			string filePath = headerFile.FilePath;
-			bool isRelative = !Path.IsPathRooted(filePath);
-			if (!isRelative && Session.EngineDirectory != null)
-			{
-				string? directory = Path.GetDirectoryName(Session.EngineDirectory);
-				if (!String.IsNullOrEmpty(directory))
-				{
-					filePath = Path.GetRelativePath(directory, filePath);
-					isRelative = !Path.IsPathRooted(filePath);
-				}
-			}
-			if (!isRelative && Session.ProjectDirectory != null)
-			{
-				string? directory = Path.GetDirectoryName(Session.ProjectDirectory);
-				if (!String.IsNullOrEmpty(directory))
-				{
-					filePath = Path.GetRelativePath(directory, filePath);
-					isRelative = !Path.IsPathRooted(filePath);
-				}
-			}
-			filePath = filePath.Replace('\\', '/');
-			if (isRelative)
-			{
-				while (filePath.StartsWith("../", StringComparison.Ordinal))
-				{
-					filePath = filePath[3..];
-				}
-			}
-
-			char[] outFilePath = new char[filePath.Length + 4];
-			outFilePath[0] = 'F';
-			outFilePath[1] = 'I';
-			outFilePath[2] = 'D';
-			outFilePath[3] = '_';
-			for (int index = 0; index < filePath.Length; ++index)
-			{
-				outFilePath[index + 4] = UhtFCString.IsAlnum(filePath[index]) ? filePath[index] : '_';
-			}
-			headerInfo.FileId = new string(outFilePath);
-
-			foreach (UhtType exportedType in headerFile.References.ExportTypes)
-			{
-				exportedType.CollectHeaders(headerInfo.Headers, UhtPropertyHeaderMode.None);
-			}
-
-			foreach (UhtType headerFileChild in headerFile.Children)
-			{
-				if (headerFileChild is UhtObject obj)
-				{
-					UhtPackage? package = obj.Outer as UhtPackage;
-					if (package == null)
-					{
-						throw new UhtIceException("Expected type defined in a header to have a package outer");
-					}
-					InitObjectInfo(builder, package, ref headerInfo, obj);
-				}
-			}
-		}
-
-		private void InitObjectInfo(StringBuilder builder, UhtPackage package, ref HeaderInfo headerInfo, UhtObject obj)
-		{
-			ref ObjectInfo objectInfo = ref ObjectInfos[obj.ObjectTypeIndex];
-
-			builder.Clear();
-
-			// Construct the names used commonly during export
-			builder.Append("Z_Construct_U").Append(obj.EngineClassName).AppendOuterNames(obj);
-
-			string api = obj.Module.Api;
-			if (obj is UhtScriptStruct scriptStructObj)
-			{
-				// Check to see if we are a FastArraySerializer and should try to deduce the FastArraySerializerItemType
-				// To fulfill that requirement the struct should be derived from FFastArraySerializer and have a single replicated TArrayProperty
-				if (scriptStructObj.IsChildOf(FastArraySerializer))
-				{
-					// If Super is a valid fastarray we mark this struct as a FastArrayProperty as well
-					if (scriptStructObj.Super != null && ObjectInfos[scriptStructObj.Super.ObjectTypeIndex].FastArrayProperty != null)
-					{
-						objectInfo.FastArrayProperty = ObjectInfos[scriptStructObj.Super.ObjectTypeIndex].FastArrayProperty;
-					}
-
-					// A valid fastarray cannot have any additional replicated properties.
-					foreach (UhtType child in scriptStructObj.Children)
-					{
-						if (child is UhtProperty property)
-						{
-							if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepSkip) && property is UhtArrayProperty)
-							{
-								if (objectInfo.FastArrayProperty != null)
-								{
-									objectInfo.FastArrayProperty = null;
-									break;
-								}
-								objectInfo.FastArrayProperty = property;
-							}
-						}
-					}
-					if (objectInfo.FastArrayProperty != null)
-					{
-						headerInfo.Headers.FastArray = true;
-					}
-				}
-			}
-
-			objectInfo.RegisteredSingletonName = builder.ToString();
-			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
-			objectInfo.RegisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.RegisteredSingletonName}(ETypeConstructPhase);\r\n";
-			if (obj is UhtPartial)
-			{
-				objectInfo.ConstInitSingletonName = $"{objectInfo.RegisteredSingletonName}_PartialParams";
-				objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL UE::CoreUObject::Private::FPartialClass {objectInfo.ConstInitSingletonName};\r\n";
-			}
-			else
-			{
-				objectInfo.ConstInitSingletonName = objectInfo.RegisteredSingletonName.Replace("Z_Construct_", "Z_ConstInit_", StringComparison.InvariantCultureIgnoreCase);
-				objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{obj.EngineClassName}> {objectInfo.ConstInitSingletonName};\r\n";
-			}
-
-			// Init the children
-			foreach (UhtType child in obj.Children)
-			{
-				if (child is UhtObject childObject)
-				{
-					InitObjectInfo(builder, package, ref headerInfo, childObject);
-				}
-			}
-		}
-		#endregion
 
 		#region Utility functions
 		/// <summary>

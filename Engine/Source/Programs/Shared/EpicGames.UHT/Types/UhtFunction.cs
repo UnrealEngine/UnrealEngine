@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -302,11 +301,6 @@ namespace EpicGames.UHT.Types
 		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtFunction>))]
 		public UhtFunction? SuperFunction => (UhtFunction?)Super;
 
-		/// <summary>
-		/// After functions are fully resolved, points to the next function in the owning struct in each define scope.
-		/// </summary>
-		public UhtDefineScopeLink<UhtFunction>? NextFunction { get; set; }
-
 		/// <inheritdoc/>
 		[JsonIgnore]
 		public override UhtEngineType EngineType
@@ -425,25 +419,25 @@ namespace EpicGames.UHT.Types
 		/// True if the function has a return value.
 		/// </summary>
 		[JsonIgnore]
-		public bool HasReturnProperty => Children.Count > 0 && ((UhtProperty)Children[^1]).PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
+		public bool HasReturnProperty => Properties.Count > 0 && Properties[^1].PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
 
 		/// <summary>
 		/// The return value property or null if the function doesn't have a return value
 		/// </summary>
 		[JsonIgnore]
-		public UhtProperty? ReturnProperty => HasReturnProperty ? (UhtProperty)Children[^1] : null;
+		public UhtProperty? ReturnProperty => HasReturnProperty ? Properties[^1] : null;
 
 		/// <summary>
 		/// True if the function has parameters.
 		/// </summary>
 		[JsonIgnore]
-		public bool HasParameters => Children.Count > 0 && !((UhtProperty)Children[0]).PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
+		public bool HasParameters => Properties.Count > 0 && !Properties[0].PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
 
 		/// <summary>
 		/// Return read only memory of all the function parameters
 		/// </summary>
 		[JsonIgnore]
-		public ReadOnlyMemory<UhtType> ParameterProperties => new([.. Children], 0, HasReturnProperty ? Children.Count - 1 : Children.Count);
+		public ReadOnlyMemory<UhtProperty> ParameterProperties => new([.. Properties], 0, HasReturnProperty ? Properties.Count - 1 : Properties.Count);
 
 		/// <summary>
 		/// True if the function has any outputs including a return value
@@ -453,14 +447,11 @@ namespace EpicGames.UHT.Types
 		{
 			get
 			{
-				foreach (UhtType type in Children)
+				foreach (UhtProperty property in Properties)
 				{
-					if (type is UhtProperty property)
+					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm | EPropertyFlags.OutParm))
 					{
-						if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm | EPropertyFlags.OutParm))
-						{
-							return true;
-						}
+						return true;
 					}
 				}
 				return false;
@@ -630,7 +621,7 @@ namespace EpicGames.UHT.Types
 
 			// Otherwise we have to try and generate the argument list which isn't as easy as it might seem.
 			UhtProperty? returnProperty = ReturnProperty;
-			ReadOnlyMemory<UhtType> parameterProperties = ParameterProperties;
+			ReadOnlyMemory<UhtProperty> parameterProperties = ParameterProperties;
 			if (Session.IsIncompleteReturn(returnProperty))
 			{
 				parameterProperties = parameterProperties[..^1];
@@ -641,18 +632,15 @@ namespace EpicGames.UHT.Types
 				UhtVerseWhereCollection wheres = new();
 				string prefix = String.Empty;
 				builder.Append('(');
-				foreach (UhtType type in parameterProperties.Span)
+				foreach (UhtProperty property in parameterProperties.Span)
 				{
-					if (type is UhtProperty property)
+					builder.Append(prefix).Append(':').AppendPropertyVerseMangledType(property);
+					if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
 					{
-						builder.Append(prefix).Append(':').AppendPropertyVerseMangledType(property);
-						if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
-						{
-							builder.Append(" = ...");
-						}
-						prefix = ",";
-						CollectVerseWhereIdentifiers(property, ref wheres, false);
+						builder.Append(" = ...");
 					}
+					prefix = ",";
+					CollectVerseWhereIdentifiers(property, ref wheres, false);
 				}
 
 				if (wheres.Identifiers is not null)
@@ -702,7 +690,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Properties:
-					UhtPropertyParser.ResolveChildren(this, GetPropertyParseOptions());
+					ResolveProperties(GetPropertyParseOptions());
 					if (storeCppDefaultValueInMetaData)
 					{
 						foreach (UhtProperty property in Properties)
@@ -1091,36 +1079,33 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Do a more generic validation of the arguments
-			foreach (UhtType type in Children)
+			foreach (UhtProperty property in Properties)
 			{
-				if (type is UhtProperty property)
+				// This code is technically incorrect but here for compatibility reasons.  Container types (TObjectPtr, TArray, etc...) should have the 
+				// const on the inside of the template arguments but it places the const on the outside which isn't correct.  This needs to be addressed
+				// in any updates to the type parser.  See EGetVarTypeOptions::NoAutoConst for the parser side of the problem.
+				if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm) && property.MustBeConstArgument(out UhtType? errorType))
 				{
-					// This code is technically incorrect but here for compatibility reasons.  Container types (TObjectPtr, TArray, etc...) should have the 
-					// const on the inside of the template arguments but it places the const on the outside which isn't correct.  This needs to be addressed
-					// in any updates to the type parser.  See EGetVarTypeOptions::NoAutoConst for the parser side of the problem.
-					if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm) && property.MustBeConstArgument(out UhtType? errorType))
+					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm))
 					{
-						if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm))
-						{
-							property.LogError($"Return value must be 'const' since '{errorType.SourceName}' is marked 'const'");
-						}
-						else
-						{
-							property.LogError($"Argument '{property.SourceName}' must be 'const' since '{errorType.SourceName}' is marked 'const'");
-						}
+						property.LogError($"Return value must be 'const' since '{errorType.SourceName}' is marked 'const'");
 					}
-
-					// Due to structures that might not be fully parsed at parse time, do blueprint validation here
-					if (checkForBlueprint)
+					else
 					{
-						if (property.IsStaticArray)
-						{
-							this.LogError($"Static array cannot be exposed to blueprint. Function: {SourceName} Parameter {property.SourceName}");
-						}
-						if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsParameterSupportedByBlueprint))
-						{
-							this.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Function:  {SourceName} Parameter {property.SourceName}");
-						}
+						property.LogError($"Argument '{property.SourceName}' must be 'const' since '{errorType.SourceName}' is marked 'const'");
+					}
+				}
+
+				// Due to structures that might not be fully parsed at parse time, do blueprint validation here
+				if (checkForBlueprint)
+				{
+					if (property.IsStaticArray)
+					{
+						this.LogError($"Static array cannot be exposed to blueprint. Function: {SourceName} Parameter {property.SourceName}");
+					}
+					if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsParameterSupportedByBlueprint))
+					{
+						this.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Function:  {SourceName} Parameter {property.SourceName}");
 					}
 				}
 			}

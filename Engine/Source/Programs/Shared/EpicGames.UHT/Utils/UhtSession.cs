@@ -1004,7 +1004,13 @@ namespace EpicGames.UHT.Utils
 		/// After headers are parsed, returns the AActor class.  Unlike such properties as "UObject", there
 		/// is no requirement for AActor to be defined.  May be null.
 		/// </summary>
-		public UhtClass? AActor { get; set; } = null;
+		public UhtClass? AActor { get; internal set; } = null;
+
+		/// <summary>
+		/// Structs that wish to use fast array serialization must derive from this types
+		/// </summary>
+		public UhtScriptStruct? FFastArraySerializer { get; internal set; } = null;
+
 
 		/// <summary>
 		/// After headers are parsed, return the INotifyFieldValueChanged interface.  There is no requirement 
@@ -1083,6 +1089,7 @@ namespace EpicGames.UHT.Utils
 			FInstancedStruct = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FInstancedStruct");
 			FSubScriptStructOf = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FSubScriptStructOf");
 			FStateTreePropertyRef = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
+			FFastArraySerializer = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FFastArraySerializer");
 		}
 		#endregion
 
@@ -1495,8 +1502,6 @@ namespace EpicGames.UHT.Utils
 			StepParseHeaders();
 			StepWriteInputCache();
 			StepPopulateTypeTable();
-			StepResolvePairings();
-			StepResolveInvalidCheck();
 			StepPresortTypes();
 			StepBindSuperAndBases();
 			RecursiveStructCheck();
@@ -2223,6 +2228,9 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 
+				// Resolve the interfaces on the header
+				headerFile.ResolveInterfaces();
+
 				// Notify the module we are done
 				headerFile.Module.OnHeaderParsed();
 			}, true);
@@ -2283,18 +2291,6 @@ namespace EpicGames.UHT.Utils
 			ResolveAllHeaders(UhtResolvePhase.Bases);
 		}
 
-		private void StepResolvePairings()
-		{
-			Logger.LogTrace("Step - Resolve pairings");
-			ResolveAllHeaders(UhtResolvePhase.Pairings);
-		}
-
-		private void StepResolveInvalidCheck()
-		{
-			Logger.LogTrace("Step - Resolve invalid check");
-			ResolveAllHeaders(UhtResolvePhase.InvalidCheck);
-		}
-
 		private void StepPresortTypes()
 		{
 			Logger.LogTrace("Step - Presort types");
@@ -2348,16 +2344,6 @@ namespace EpicGames.UHT.Utils
 		private void ResolveAllHeaders(UhtResolvePhase resolvePhase)
 		{
 			ForEachHeader(headerFile => headerFile.Resolve(resolvePhase), resolvePhase.IsMultiThreadedResolvePhase());
-			if (resolvePhase == UhtResolvePhase.InvalidCheck)
-			{
-				foreach (UhtModule module in Modules)
-				{
-					foreach (UhtPackage package in module.Packages)
-					{
-						package.RemoveInvalidChildren();
-					}
-				}
-			}
 		}
 
 		private void TryHeader(Action<UhtHeaderFile> action, UhtHeaderFile headerFile)
@@ -2485,15 +2471,6 @@ namespace EpicGames.UHT.Utils
 		public void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
 		{
 			_globalSymbolTable.Replace(oldType, newType);
-		}
-
-		/// <summary>
-		/// Hide the given type in the symbol table
-		/// </summary>
-		/// <param name="typeToHide"></param>
-		public void HideTypeInSymbolTable(UhtType typeToHide)
-		{
-			_globalSymbolTable.Hide(typeToHide);
 		}
 
 		private void PopulateSymbolTable()

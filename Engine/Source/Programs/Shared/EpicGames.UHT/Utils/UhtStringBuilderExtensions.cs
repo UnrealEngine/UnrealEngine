@@ -493,7 +493,14 @@ namespace EpicGames.UHT.Utils
 		/// <param name="builder">The builder being returned</param>
 		public void Return(StringBuilder builder)
 		{
-			// Sadly, clearing the builder (sets length to 0) will reallocate chunks.
+			// If you look at memory profiles, you will notice that the Clear method is creating
+			// some very large buffers.  The thought behind this is that if we needed the capacity 
+			// once, we will need it again.  So instead of keeping around just the initial chunk,
+			// StringBuilder will recreate the first chunk to be hold a similar amount of space.
+			// We end up getting some very large allocations.  
+			//
+			// If we drop the larger buffers, there is a large impact on performance.  50% longer 
+			// code generation time has been observed.
 			builder.Clear();
 			lock (_stack)
 			{

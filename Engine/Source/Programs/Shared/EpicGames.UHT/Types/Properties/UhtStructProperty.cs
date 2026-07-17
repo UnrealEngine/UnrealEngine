@@ -160,7 +160,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				default:
-					builder.Append(ScriptStruct.FullyQualifiedSourceName);
+					builder.Append($"{ScriptStruct.FullyQualifiedSourceName}");
 					break;
 			}
 			return builder;
@@ -169,7 +169,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendParamsDefRef(builder, context, ScriptStruct, UhtSingletonType.Registered);
+			return AppendParamsDefRef(builder, ScriptStruct, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>
@@ -262,24 +262,21 @@ namespace EpicGames.UHT.Types
 		///<inheritdoc/>
 		public override bool IsAllowedInOptionalClass([NotNullWhen(false)] out string? propPath)
 		{
-			foreach (UhtType child in ScriptStruct.Children)
+			foreach (UhtProperty property in ScriptStruct.Properties)
 			{
-				if (child is UhtProperty property)
+				// if EditorOnly, and not allowed, don't bother going into the children, but if we are allowed,
+				// we still need to go in because a child property may be disallowed, and when saving out, we
+				// don't propagate the ALlowedInOptional flag down to children during serialization
+				bool bPropertyHasAllowed = property.MetaData.ContainsKey("AllowedInOptional") || property.Deprecated;
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly) && !bPropertyHasAllowed)
 				{
-					// if EditorOnly, and not allowed, don't bother going into the children, but if we are allowed,
-					// we still need to go in because a child property may be disallowed, and when saving out, we
-					// don't propagate the ALlowedInOptional flag down to children during serialization
-					bool bPropertyHasAllowed = property.MetaData.ContainsKey("AllowedInOptional") || property.Deprecated;
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly) && !bPropertyHasAllowed)
-					{
-						propPath = SourceName + " / " + property.SourceName;
-						return false;
-					}
-					if (!property.IsAllowedInOptionalClass(out string? innerPropPath))
-					{
-						propPath = SourceName + " / " + innerPropPath;
-						return false;
-					}
+					propPath = SourceName + " / " + property.SourceName;
+					return false;
+				}
+				if (!property.IsAllowedInOptionalClass(out string? innerPropPath))
+				{
+					propPath = SourceName + " / " + innerPropPath;
+					return false;
 				}
 			}
 			propPath = null;
@@ -593,10 +590,10 @@ namespace EpicGames.UHT.Types
 			switch (textType)
 			{
 				case UhtPropertyTextType.GetterSetterArg:
-					builder.Append(TemplateWrapperName).Append('<').Append(TemplateArgumentStruct.SourceName).Append('>');
+					builder.Append($"{TemplateWrapperName}<{TemplateArgumentStruct.SourceName}>");
 					break;
 				default:
-					builder.Append(TemplateWrapperName).Append('<').Append(TemplateArgumentStruct.FullyQualifiedSourceName).Append('>');
+					builder.Append($"{TemplateWrapperName}<{TemplateArgumentStruct.FullyQualifiedSourceName}>");
 					break;
 			}
 			return builder;

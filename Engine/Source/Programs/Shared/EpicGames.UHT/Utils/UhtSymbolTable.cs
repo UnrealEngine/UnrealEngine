@@ -454,7 +454,7 @@ namespace EpicGames.UHT.Utils
 				{
 					if (s_reservedNames.Contains(type.EngineName))
 					{
-						type.HeaderFile.LogError(type.LineNumber, $"{engineExtendedType.CapitalizedText()} '{type.EngineName}' uses a reserved type name.");
+						type.HeaderFile.LogError(type.LineNumber, $"{engineExtendedType.CapitalizedText} '{type.EngineName}' uses a reserved type name.");
 					}
 				}
 
@@ -470,8 +470,8 @@ namespace EpicGames.UHT.Utils
 						foreach (UhtType existingType in found)
 						{
 							type.HeaderFile.LogError(type.LineNumber,
-								$"{engineExtendedType.CapitalizedText()} '{type.SourceName}' shares engine name '{type.EngineName}' with " +
-								$"{existingType.EngineType.LowercaseText()} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
+								$"{engineExtendedType.CapitalizedText} '{type.SourceName}' shares engine name '{type.EngineName}' with " +
+								$"{existingType.EngineType.LowercaseText} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
 						}
 					}
 					EngineTypes.Add(type, caselessSymbolIndex);
@@ -492,19 +492,6 @@ namespace EpicGames.UHT.Utils
 			if (oldType.EngineType.HasEngineName())
 			{
 				EngineTypes.Replace(oldType, newType, EngineIndices.Find(oldType.EngineName), true);
-			}
-		}
-
-		/// <summary>
-		/// Hide the given type in the symbol table
-		/// </summary>
-		/// <param name="typeToHide"></param>
-		public void Hide(UhtType typeToHide)
-		{
-			SourceTypes.Hide(typeToHide, SourceIndices.Find(typeToHide.SourceName));
-			if (typeToHide.EngineType.HasEngineName())
-			{
-				EngineTypes.Hide(typeToHide, EngineIndices.Find(typeToHide.EngineName));
 			}
 		}
 

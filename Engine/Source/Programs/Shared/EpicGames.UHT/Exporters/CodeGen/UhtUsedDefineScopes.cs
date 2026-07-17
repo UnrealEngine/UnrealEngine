@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
@@ -16,50 +18,51 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// Helper class for collection where types exist in different define scope blocks
 	/// </summary>
 	/// <typeparam name="T"></typeparam>
-	public class UhtUsedDefineScopes<T> where T : UhtType
+	public struct UhtUsedDefineScopes<T> where T : UhtType
 	{
-		private bool _first = true;
-		private UhtDefineScope _soleScope = UhtDefineScope.Invalid;
-		private UhtDefineScope _allScopes = UhtDefineScope.None;
-		private uint _present = 0;
+		private bool _gotOne;
+		private UhtDefineScope _soleScope;
+		private UhtDefineScope _allScopes;
+		private uint _present;
+		private List<T>? _instances;
 
 		/// <summary>
 		/// Collection of instances
 		/// </summary>
-		public List<T> Instances { get; } = [];
+		public IReadOnlyList<T> Instances
+		{
+			get
+			{
+				_instances ??= [];
+				return _instances;
+			}
+		}
 
 		/// <summary>
 		/// If true, there are no instances
 		/// </summary>
-		public bool IsEmpty => Instances.Count == 0;
+		public readonly bool IsEmpty => _instances == null || _instances.Count == 0;
 
 		/// <summary>
 		/// If true, at least one instance had no scope
 		/// </summary>
-		public bool HasNoneScope => HasScope(UhtDefineScope.None);
+		public readonly bool HasNoneScope => HasScope(UhtDefineScope.None);
 
 		/// <summary>
 		/// If all types share the same scope, then the sole scope is that scope.  The value will be Invalid if the
 		/// instances have different scopes.
 		/// </summary>
-		public UhtDefineScope SoleScope => _soleScope;
+		public readonly UhtDefineScope SoleScope => _soleScope;
 
 		/// <summary>
 		/// Collection of all scopes found in the types.  If 
 		/// </summary>
-		public UhtDefineScope AllScopes => _allScopes;
+		public readonly UhtDefineScope AllScopes => _allScopes;
 
 		/// <summary>
 		/// If any instance has no scope, then None is returned.  Otherwise AllScopes is returned.
 		/// </summary>
-		public UhtDefineScope NoneAwareScopes => HasNoneScope ? UhtDefineScope.None : AllScopes;
-
-		/// <summary>
-		/// Constructor with no initial instances
-		/// </summary>
-		public UhtUsedDefineScopes()
-		{
-		}
+		public readonly UhtDefineScope NoneAwareScopes => HasNoneScope ? UhtDefineScope.None : AllScopes;
 
 		/// <summary>
 		/// Constructor with initial range of types
@@ -77,10 +80,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public void Add(T instance)
 		{
 			UhtDefineScope defineScope = instance.DefineScope;
-			if (_first)
+			if (!_gotOne)
 			{
 				_soleScope = defineScope;
-				_first = false;
+				_gotOne = true;
 			}
 			else if (_soleScope != UhtDefineScope.Invalid && _soleScope != defineScope)
 			{
@@ -88,7 +91,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			_allScopes |= defineScope;
 			_present |= ScopeToMask(defineScope);
-			Instances.Add(instance);
+			_instances ??= [];
+			_instances.Add(instance);
 		}
 
 		/// <summary>
@@ -108,7 +112,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="defineScope">Scope to test</param>
 		/// <returns>True if the scope has elements</returns>
-		public bool HasScope(UhtDefineScope defineScope)
+		public readonly bool HasScope(UhtDefineScope defineScope)
 		{
 			return (_present & ScopeToMask(defineScope)) != 0;
 		}
@@ -116,23 +120,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <summary>
 		/// Update the list to by ordered by the define scope
 		/// </summary>
-		public void OrderByDefineScope()
+		public readonly void OrderByDefineScope()
 		{
-			Instances.SortBy(x => x.DefineScope);
+			_instances?.SortBy(x => x.DefineScope);
 		}
 
 		/// <summary>
 		/// Enumerate all of the used defined scopes
 		/// </summary>
 		/// <returns>Enumeration</returns>
-		public IEnumerable<UhtDefineScope> EnumerateDefinedScopes()
+		public readonly IEnumerable<UhtDefineScope> EnumerateDefinedScopes()
 		{
-			ulong present = _present;
-			for (int index = 0; present != 0; ++index, present >>= 1)
+			for (uint mask = 1; mask <= _present; mask <<= 1)
 			{
-				if ((present & 1) != 0)
+				if ((mask & _present) != 0)
 				{
-					yield return (UhtDefineScope)index;
+					yield return (UhtDefineScope)(mask >> 1);
 				}
 			}
 		}
@@ -141,193 +144,264 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// Enumerate all of the used defined scopes
 		/// </summary>
 		/// <returns>Enumeration</returns>
-		public IEnumerable<UhtDefineScope> EnumerateDefinedScopesNoneAtEnd()
+		public readonly IEnumerable<UhtDefineScope> EnumerateDefinedScopesNoneAtEnd()
 		{
-			ulong present = _present >> 1;
-			for (int index = 1; present != 0; ++index, present >>= 1)
+			for (uint mask = 1 << 1; mask <= _present; mask <<= 1)
 			{
-				if ((present & 1) != 0)
+				if ((mask & _present) != 0)
 				{
-					yield return (UhtDefineScope)index;
+					yield return (UhtDefineScope)(mask >> 1);
 				}
 			}
 
-			// At this time, we alway return None
+			// At this time, we always return None
 			yield return UhtDefineScope.None;
 		}
 
 		private static uint ScopeToMask(UhtDefineScope defineScope)
 		{
-			return (uint)1 << (int)defineScope;
+			return defineScope == UhtDefineScope.None ? 1 : (uint)defineScope << 1;
 		}
 	}
 
 	/// <summary>
-	/// Helper class to build linked lists of objects which are defined in different scopes.
-	/// e.g. properties of a class, where some properties are only present when WITH_EDITORONLY_DATA is defined
+	/// Represents a possible next element in a collection of instances
 	/// </summary>
-	/// <typeparam name="T"></typeparam>
-	public class UhtDefineScopeListBuilder<T> : IDisposable
-		where T : UhtType
+	/// <typeparam name="T">Type of instance</typeparam>
+	/// <param name="DefineScope">The define scope of the instance</param>
+	/// <param name="Instance">Next instance of null if this is an added null at the end of the table</param>
+	/// <param name="InstanceIndex">Index of the next instance or -1 for a added ending null</param>
+	public record struct UhtDefineScopeNext<T>(UhtDefineScope DefineScope, T? Instance, int InstanceIndex) where T : UhtType;
+
+	/// <summary>
+	/// This class takes a collection of instances with define scopes.  It provides the ability to 
+	/// create a transition graph that provides the possible instances that can be reached 
+	/// when transitioning to index 'n'.
+	/// 
+	/// The algorithm breaks up the collection of instances into a series of segments where every
+	/// segment is a consecutive list of instances sharing the same scope.
+	/// 
+	/// When generation the possbile transitions to a given instance index, the following will happen:
+	/// 
+	/// 1) If the index isn't at the start of a segment, then we just return that index as a single 
+	///    element.
+	///    
+	/// 2) If the index is at the start of a segment with no define scope, then just return that instance.
+	/// 
+	/// 3) If the index is at the start of a segment with define scopes, then return that segment 
+	///    and all following segments until a segment with no define scope is reached.  The segment with
+	///    no define scope is included in the set.  Before returning the collection, sort it based on
+	///    the numeric value of the define scope in descending order.
+	/// </summary>
+	internal class UhtDefineScopeNexts<T> where T : UhtType
 	{
-		/// <summary>
-		/// Initialize the builder with an empty 'head' link.
-		/// </summary>
-		public UhtDefineScopeListBuilder(UhtDefineScope scope)
+		record struct Segment(UhtDefineScope DefineScope, int StartIndex);
+
+		private const int InitialSize = 32;
+		private static readonly List<T> s_emptyList = [];
+		private IReadOnlyList<T>? _instances;
+		private int[] _segmentLookup = new int[InitialSize];
+		private Segment[] _segments = new Segment[InitialSize];
+		private UhtDefineScopeNext<T>[] _destinations = new UhtDefineScopeNext<T>[InitialSize + 1];
+		private int _segmentCount = 0;
+		private UhtDefineScope _outerScope = UhtDefineScope.None;
+
+		public IReadOnlyList<T> Instances
 		{
-			Head = new UhtDefineScopeLink<T>(scope);
-			_pending.Add(Head);
+			get => _instances ?? s_emptyList;
+			set
+			{
+				_instances = value;
+				PopulateSegments();
+			}
+		}
+
+		public UhtDefineScopeNexts()
+		{
+		}
+
+		private void PopulateSegments()
+		{
+			if (_instances == null || _instances.Count == 0)
+			{
+				_segmentCount = 0;
+				return;
+			}
+
+			// We need this outer scope when generating the series of next elements
+			_outerScope = _instances[0].Outer!.DefineScope;
+
+			// If need be, resize the scratch buffers
+			if (_instances.Count > _segmentLookup.Length)
+			{
+				int size = (int)BitOperations.RoundUpToPowerOf2((uint)_instances.Count);
+				_segmentLookup = new int[size];
+				_segments = new Segment[size];
+				_destinations = new UhtDefineScopeNext<T>[size + 1];
+			}
+
+			// Complete the instances
+			_segmentCount = 0;
+			for (int index = 0; index < _instances.Count; index++)
+			{
+				T instance = _instances[index];
+
+				// Don't include delegates in the collection
+				if (instance is UhtFunction function && function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
+				{
+					_segmentLookup[index] = -1;
+				}
+				else
+				{
+					if (_segmentCount == 0 || _segments[_segmentCount - 1].DefineScope != instance.DefineScope)
+					{
+						_segments[_segmentCount] = new(instance.DefineScope, index);
+						_segmentCount++;
+					}
+					_segmentLookup[index] = _segmentCount - 1;
+				}
+			}
 		}
 
 		/// <summary>
-		/// Link pointing to the first object in the list for each relevant define scope.
+		/// For a given index, return all the valid transitions from the given index.
+		/// 
+		/// NOTES:
+		/// 
+		/// 1) The resulting collection is invalidated if GetDestinations is called again.
+		/// 2) The collection is ordered by the define scopes in descending order.
 		/// </summary>
-		public UhtDefineScopeLink<T> Head { get; }
-
-		/// <summary>
-		/// Add the given object as the next object after any preceding object which does not yet have a following object
-		/// in the scope(s) the new object is defined in.
-		/// </summary>
-		/// <param name="inNext">Object to append to the list</param>
-		public UhtDefineScopeLink<T> Add(T inNext)
+		/// <param name="fromIndex">The index from which we are transitioning.  Use -1 for transitions to the first instance(s)</param>
+		/// <returns>Sorted span of the possible destinations.</returns>
+		public ReadOnlySpan<UhtDefineScopeNext<T>> GetNexts(int fromIndex)
 		{
-			foreach (UhtDefineScopeLink<T> link in _pending)
+
+			// Validate the fromIndex
+			if (fromIndex == -1)
 			{
-				link.Add(inNext);
+				// fall through
 			}
-			_pending.RemoveAll(x => x.IsComplete);
-			UhtDefineScopeLink<T> newLink = new(inNext.DefineScope);
-			_pending.Add(newLink);
-			return newLink;
+			else
+			{
+				ArgumentOutOfRangeException.ThrowIfNegative(fromIndex, nameof(fromIndex));
+				ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(fromIndex, _instances!.Count, nameof(fromIndex));
+
+				// If the from index points to something that was culled, then return nothing
+				if (_segmentLookup[fromIndex] == -1)
+				{
+					return [];
+				}
+			}
+
+			// Look for the first index that hasn't been culled.
+			int index = fromIndex + 1;
+			while (index < _instances!.Count && _segmentLookup[index] == -1)
+			{
+				index++;
+			}
+			if (index == _instances!.Count)
+			{
+				return [];
+			}
+
+			// Get the segment containing the index
+			int currentSegment = _segmentLookup[index];
+
+			// If the segment doesn't start with the given index, then we are 
+			// transitioning from an index in the same segment.  Just return
+			// the index.
+			{
+				Segment segment = _segments[currentSegment];
+				if (segment.StartIndex != index)
+				{
+					_destinations[0] = new(segment.DefineScope, _instances[index], index);
+					return _destinations.AsSpan()[..1];
+				}
+			}
+
+			// Populate the output segments with all the segments including
+			// the current one until we find a "none".
+			int outCount = 0;
+			foreach (Segment segment in _segments[currentSegment.._segmentCount])
+			{
+				_destinations[outCount++] = new(segment.DefineScope, _instances[segment.StartIndex], segment.StartIndex);
+				if (segment.DefineScope == UhtDefineScope.None)
+				{
+					break;
+				}
+			}
+
+			// Sort the segments by definition scope descending.  This allows
+			// for the easy creation of the #if blocks
+			MemoryExtensions.Sort(_destinations.AsSpan()[..outCount], (x, y) =>
+			{
+				int result = (int)y.DefineScope - (int)x.DefineScope;
+				if (result == 0)
+				{
+					result = x.InstanceIndex - y.InstanceIndex;
+				}
+				return result;
+			});
+
+			// Remove all duplicates
+			{
+				int count = 1;
+				UhtDefineScope previous = _destinations[0].DefineScope;
+				for (int spanIndex = 1; spanIndex < outCount; spanIndex++)
+				{
+					if (_destinations[spanIndex].DefineScope != previous)
+					{
+						_destinations[count++] = _destinations[spanIndex];
+						previous = _destinations[spanIndex].DefineScope;
+					}
+				}
+				outCount = count;
+			}
+
+			// If we don't an element that is a none or matched the parent's
+			// scope, then we need to add a null scope.
+			if (_destinations[outCount - 1].DefineScope != UhtDefineScope.None && _destinations[outCount - 1].DefineScope != _outerScope)
+			{
+				_destinations[outCount++] = new(UhtDefineScope.None, null, -1);
+			}
+			return _destinations.AsSpan()[..outCount];
+		}
+	}
+
+	/// <summary>
+	/// Helper struct to use a cache of UhtDefineScopeNexts instances.
+	/// </summary>
+	/// <typeparam name="T"></typeparam>
+	internal readonly struct UhtDefineScopeAutoNexts<T> : IDisposable where T : UhtType
+	{
+		private static readonly ConcurrentBag<UhtDefineScopeNexts<T>> s_bag = [];
+		public UhtDefineScopeNexts<T>? Nexts { get; }
+
+		public ReadOnlySpan<UhtDefineScopeNext<T>> GetNexts(int fromIndex)
+		{
+			return Nexts != null ? Nexts.GetNexts(fromIndex) : [];
+		}
+
+		public UhtDefineScopeAutoNexts(UhtSession session, IReadOnlyList<T> instances)
+		{
+			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			{
+				Nexts = s_bag.TryTake(out UhtDefineScopeNexts<T>? instance) ? instance : new();
+				Nexts.Instances = instances;
+			}
+			else
+			{
+				Nexts = null;
+			}
 		}
 
 		/// <inheritdoc/>
 		public void Dispose()
 		{
-			Dispose(true);
-			GC.SuppressFinalize(this);
-		}
-
-		/// <summary>
-		/// Explicitly terminate each pending link with null
-		/// </summary>
-		protected virtual void Dispose(bool disposing)
-		{
-			if (disposing)
+			if (Nexts != null)
 			{
-				foreach (UhtDefineScopeLink<T> link in _pending)
-				{
-					link.Terminate();
-				}
+				s_bag.Add(Nexts);
 			}
-		}
-
-		private readonly List<UhtDefineScopeLink<T>> _pending = [];
-	}
-
-	/// <summary>
-	/// This class can be used as a field in UhtTypes to perform as an intrusive linked list 'next' pointer to 
-	/// another object of the same type, resolving to a different object depending on which preprocessor definitions
-	/// are set.
-	/// </summary>
-	/// <typeparam name="T"></typeparam>
-	public class UhtDefineScopeLink<T> where T : UhtType
-	{
-		/// <summary>
-		/// Initialize this link with the declaration scope of the object holding the link.
-		/// </summary>
-		/// <param name="thisScope"></param>
-		public UhtDefineScopeLink(UhtDefineScope thisScope)
-		{
-			_thisScope = thisScope;
-			_completionMask = ToCompletionMask(thisScope);
-			// A next node in scope 'None' always completes this link regardless of _thisScope
-			_completionMask |= ToCompletionMask(UhtDefineScope.None);
-		}
-
-		/// <summary>
-		/// Try to add a new element following this one in the linked list. 
-		/// If there is already a next element for every combination of scopes for which this and the candidate are defined, 
-		/// the new element will not be added.
-		/// If, after adding the new element, there is a next element for every combination of scopes in which this is defined,
-		/// this link will return true from IsComplete.
-		/// </summary>
-		/// <param name="inNext"></param>
-		public void Add(T inNext)
-		{
-			uint addedMask = ToAddedMask(inNext.DefineScope);
-			if ((addedMask & _addedScopes) == 0)
-			{
-				_addedScopes |= addedMask;
-				_next.Add(inNext);
-
-				uint completionCandidateMask = ToCompletionMask(inNext.DefineScope);
-				if ((completionCandidateMask & _completionMask) != 0)
-				{
-					IsComplete = true;
-				}
-			}
-		}
-
-		/// <summary>
-		/// Must be called on an incomplete link. Terminates the link explicitly with nullptr to handle the case where there 
-		/// is a next link for some scopes, but none for all scopes the link is defined in.
-		/// </summary>
-		public void Terminate()
-		{
-			if (IsComplete)
-			{
-				throw new InvalidOperationException("Attemping to terminate an already-complete link. Such links should be removed from the pending list by the builder.");
-			}
-			_next.Add(null);
-		}
-
-		/// <summary>
-		/// Returns true if there is a next element for every combination of scopes which this is defined.
-		/// </summary>
-		public bool IsComplete { get; private set; }
-
-		/// <summary>
-		/// Returns the scope of the first object in the list, or UhtDefineScope.None.
-		/// </summary>
-		public UhtDefineScope InitialScope => _next.First()?.DefineScope ?? UhtDefineScope.None;
-
-		/// <summary>
-		/// Returns all objects which follow this object in some relevant scope.
-		/// Only the last element may be null.
-		/// </summary>
-		public IReadOnlyList<T?> Next => _next;
-
-		// Ordered list of next objects with differing scopes
-		private readonly List<T?> _next = [];
-
-		// The scope in which this link is defined
-		private readonly UhtDefineScope _thisScope;
-
-		// When any the bits in this are matched by the bits in the next added item, this link is complete
-		private readonly uint _completionMask;
-
-		// Tracks which scopes have been added with Add
-		private uint _addedScopes = 0;
-
-		// One of two masks used by this class, this is used for _completionMask to track when this link
-		// has a next node for every situation in which it is defined
-		private static uint ToCompletionMask(UhtDefineScope scope)
-		{
-			// Shift other scopes by 1 so that 'None' is assigned a bit as well
-			return scope == UhtDefineScope.None ? 1 : (uint)scope << 1;
-		}
-
-		// The second mask used by this class, this is used to track when a next node is already present for
-		// a given scope, so a candidate does not need to be added
-		private uint ToAddedMask(UhtDefineScope scope)
-		{
-			// Add the scope if this link to the mask because so that e.g.
-			// thisScope == UhtDefineScope.EditorOnly
-			// inNext.DefineScope = UhtDefineScope.VerseVM
-			// 	if the next link to be added is UhtDefineScope.EditorOnly|UhtDefineScope.VerseVM, we do not need to add it
-			//	because under the preprocessor state UhtDefineScope.EditorOnly|UhtDefineScope.VerseVM, a next node is defined already.
-			return (uint)1 << (int)(scope | _thisScope);
 		}
 	}
 
@@ -378,7 +452,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
 			{
-				AppendScoped(builder, defineScope, builder => appendAction(builder, instances.Instances.Where(x => x.DefineScope == defineScope)));
+				AppendScoped(builder, defineScope, builder => appendAction(builder, instances.Instances!.Where(x => x.DefineScope == defineScope)));
 			}
 			return builder;
 		}
@@ -525,31 +599,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
-		/// Invoke the append action if any types are present.  If all types are from the same define scope, then
-		/// it will be wrapped with and #if block.
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="instances">Defined scope instances</param>
-		/// <param name="appendAction">Action to invoke</param>
-		/// <returns>String builder</returns>
-		public static StringBuilder AppendIfInstances<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, Action<StringBuilder> appendAction) where T : UhtType
-		{
-			if (!instances.IsEmpty)
-			{
-				using UhtMacroBlockEmitter blockEmitter = new(builder, instances.NoneAwareScopes);
-				appendAction(builder);
-			}
-			return builder;
-		}
-
-		/// <summary>
 		/// Append each instance to the builder
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Defined scope instances</param>
 		/// <param name="appendAction">Action to invoke</param>
 		/// <returns>String builder</returns>
-		public static StringBuilder AppendInstances<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, Action<StringBuilder, T> appendAction) where T : UhtType
+		public static StringBuilder AppendInstances<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, Action<StringBuilder, T, int> appendAction) where T : UhtType
 		{
 			return builder.AppendInstances(instances, null, appendAction, null);
 		}
@@ -564,19 +620,20 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="postambleAction">Action to invoke following all instances</param>
 		/// <returns>String builder</returns>
 		public static StringBuilder AppendInstances<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, 
-			Action<StringBuilder>? preambleAction, Action<StringBuilder, T> appendAction, Action<StringBuilder>? postambleAction) where T : UhtType
+			Action<StringBuilder>? preambleAction, Action<StringBuilder, T, int> appendAction, Action<StringBuilder>? postambleAction) where T : UhtType
 		{
 			if (!instances.IsEmpty)
 			{
 				using UhtMacroBlockEmitter blockEmitter = new(builder, instances.SoleScope);
 				preambleAction?.Invoke(builder);
-				foreach (T instance in instances.Instances)
+				for (int index = 0; index < instances.Instances.Count; index++)
 				{
+					T instance = instances.Instances[index];
 					blockEmitter.Set(instance.DefineScope);
-					appendAction(builder, instance);
+					appendAction(builder, instance, index);
 				}
 
-				// Make sure the postable run with the proper initial scope
+				// Make sure the postamble run with the proper initial scope
 				blockEmitter.Set(instances.SoleScope);
 				postambleAction?.Invoke(builder);
 			}
@@ -599,25 +656,25 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder.AppendTabs(tabs).Append($"{{}}{endl}");
+				builder.Append($"{tabs.Tabs}{{}}{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder.AppendTabs(tabs).Append($"MakeConstArrayView({identifier}){endl}");
+				builder.Append($"{tabs.Tabs}MakeConstArrayView({identifier}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA(MakeConstArrayView({identifier}), {{}}){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITORONLY_DATA(MakeConstArrayView({identifier}), {{}}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR(MakeConstArrayView({identifier}), {{}}){endl}");
+				builder.Append($"{tabs.Tabs}IF_WITH_EDITOR(MakeConstArrayView({identifier}), {{}}){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
@@ -625,9 +682,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("\r\n");
 				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"MakeConstArrayView({identifier}){endl}");
+				builder.Append($"{tabs.Tabs}MakeConstArrayView({identifier}){endl}");
 				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder.AppendTabs(tabs).Append($"{{}}{endl}");
+				builder.Append($"{tabs.Tabs}{{}}{endl}");
 				builder.AppendEndIfPreprocessor(instances.AllScopes);
 			}
 			return builder;
@@ -781,31 +838,80 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
+		/// Append either the first or next property function. 
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <param name="propertyNexts"></param>
+		/// <param name="fromIndex"></param>
+		/// <param name="tabs"></param>
+		/// <returns></returns>
+		public static StringBuilder AppendNextFunction(this StringBuilder builder, UhtDefineScopeNexts<UhtProperty> propertyNexts, int fromIndex, int tabs)
+		{
+			ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> nexts = propertyNexts.GetNexts(fromIndex);
+
+			// For nexts that isn't the first one, we just ignore the append request if we don't have more than one
+			if (fromIndex >= 0 && nexts.Length <= 1)
+			{
+				return builder;
+			}
+
+			// Note that the caller is responsible for ensuring this is scoped to when this property is defined
+			if (fromIndex >= 0)
+			{
+				builder.Append($"{tabs.Tabs}static consteval FProperty* GetNextProperty_{propertyNexts.Instances[fromIndex].EngineName}() {{\r\n");
+			}
+			else
+			{
+				builder.Append($"{tabs.Tabs}consteval FProperty* UHT_STATICS::GetFirstProperty() {{\r\n");
+			}
+
+			return builder
+				.AppendScopeLink(nexts, tabs + 1, "return ", ";\r\n")
+				.Append($"{tabs.Tabs}}}\r\n");
+		}
+
+		/// <summary>
 		/// Append a link which resolves to a different object under different preprocessor definitions
 		/// </summary>
 		/// <param name="builder"></param>
-		/// <param name="link"></param>
+		/// <param name="nexts"></param>
 		/// <param name="tabs"></param>
 		/// <param name="prefix"></param>
 		/// <param name="endl"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtProperty>? link, int tabs, string? prefix, string? endl)
+		public static StringBuilder AppendScopeLink(this StringBuilder builder, ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> nexts, int tabs, string? prefix, string? endl)
 		{
-			// No link or link contains nothing
-			if (link is null)
+			if (nexts.Length == 0)
 			{
-				return builder.AppendTabs(tabs).Append(prefix).Append("nullptr").Append(endl);
+				return builder.Append($"{tabs.Tabs}{prefix}nullptr{endl}");
 			}
 
-			using (UhtMacroBlockEmitter blockEmitter = new(builder, link.InitialScope))
+			using (UhtMacroBlockEmitter blockEmitter = new(builder, nexts[0].DefineScope))
 			{
-				foreach (UhtProperty? next in link.Next)
+				foreach (UhtDefineScopeNext<UhtProperty> next in nexts)
 				{
-					blockEmitter.Set(next?.DefineScope ?? UhtDefineScope.None);
+					blockEmitter.Set(next.DefineScope);
 					builder.AppendTabs(tabs).Append(prefix);
-					builder.AppendConstInitPtr(next, UhtNames.GetPropertyIdentifier(next), 0, endl);
+					builder.AppendConstInitPtr(next.Instance, UhtNames.GetPropertyIdentifier(next.Instance), 0, endl);
 				}
 			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the first function for functions
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <param name="linker"></param>
+		/// <param name="nexts"></param>
+		/// <param name="tabs"></param>
+		/// <returns></returns>
+		public static StringBuilder AppendFirstFunction(this StringBuilder builder, IUhtObjectLinker linker, ReadOnlySpan<UhtDefineScopeNext<UhtFunction>> nexts, int tabs)
+		{
+			builder.Append($"{tabs.Tabs}static consteval UFunction* GetFirstFunction()\r\n");
+			builder.Append($"{tabs.Tabs}{{\r\n");
+			builder.AppendScopeLink(linker, nexts, tabs + 1, "return ", ";\r\n");
+			builder.Append($"{tabs.Tabs}}}\r\n");
 			return builder;
 		}
 
@@ -813,27 +919,25 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// Append a link which resolves to a different object under different preprocessor definitions
 		/// </summary>
 		/// <param name="builder"></param>
-		/// <param name="link"></param>
-		/// <param name="context"></param>
+		/// <param name="linker"></param>
+		/// <param name="nexts"></param>
 		/// <param name="tabs"></param>
 		/// <param name="prefix"></param>
 		/// <param name="endl"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtFunction>? link, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl)
+		public static StringBuilder AppendScopeLink(this StringBuilder builder, IUhtObjectLinker linker, ReadOnlySpan<UhtDefineScopeNext<UhtFunction>> nexts, int tabs, string? prefix, string? endl)
 		{
-			// No link or link contains nothing
-			if (link is null)
+			if (nexts.Length == 0)
 			{
-				return builder.AppendTabs(tabs).Append(prefix).Append("nullptr").Append(endl);
+				return builder.Append($"{tabs.Tabs}{prefix}nullptr{endl}");
 			}
 
-			using (UhtMacroBlockEmitter blockEmitter = new(builder, link.InitialScope))
+			using (UhtMacroBlockEmitter blockEmitter = new(builder, nexts[0].DefineScope))
 			{
-				foreach (UhtFunction? next in link.Next)
+				foreach (UhtDefineScopeNext<UhtFunction> next in nexts)
 				{
-					blockEmitter.SetElse(next?.DefineScope ?? UhtDefineScope.None);
-					builder.AppendTabs(tabs).Append(prefix);
-					builder.AppendConstInitSingletonRef(context, next).Append(endl);
+					blockEmitter.SetElse(next.DefineScope);
+					builder.Append($"{tabs.Tabs}{prefix}{linker.ConstInitSingletonRef(next.Instance)}{endl}");
 				}
 			}
 			return builder;

@@ -173,7 +173,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendParamsDefRef(builder, context, Enum, UhtSingletonType.Registered, true);
+			return AppendParamsDefRef(builder, Enum, UhtSingletonType.Registered, true);
 		}
 
 		/// <inheritdoc/>

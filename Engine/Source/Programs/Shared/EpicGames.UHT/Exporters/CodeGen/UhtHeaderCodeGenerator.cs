@@ -10,7 +10,7 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	class UhtHeaderCodeGenerator : UhtPackageCodeGenerator
+	class UhtHeaderCodeGenerator(UhtObjectLinker linker) : UhtPackageCodeGenerator(linker)
 	{
 		#region Define block macro names
 		public const string CallbackWrappersMacroSuffix = "CALLBACK_WRAPPERS";
@@ -36,14 +36,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public const string VInterfacesMacroSuffix = "VINTERFACES";
 		#endregion
 
-		public readonly UhtHeaderFile HeaderFile;
-		public string FileId => HeaderInfos[HeaderFile.HeaderFileTypeIndex].FileId;
-
-		public UhtHeaderCodeGenerator(UhtCodeGenerator codeGenerator, UhtHeaderFile headerFile)
-			: base(codeGenerator, headerFile.Module)
-		{
-			HeaderFile = headerFile;
-		}
+		public readonly UhtHeaderFile HeaderFile = linker.HeaderFile;
+		public string FileId { get; } = linker.HeaderFile.ExpensiveFileID.ToString();
 
 		#region Event parameter
 		protected static StringBuilder AppendEventParameter(StringBuilder builder, UhtFunction function, string strippedFunctionName, UhtPropertyTextType textType, bool outputConstructor, int tabs, string endl)
@@ -53,44 +47,39 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder;
 			}
 
-			string eventParameterStructName = GetEventStructParametersName(function.Outer, strippedFunctionName);
-
-			builder.AppendTabs(tabs).Append("struct ").Append(eventParameterStructName).Append(endl);
+			builder.AppendTabs(tabs).Append($"struct {function.Outer!.GetEventStructParametersName(strippedFunctionName)}{endl}");
 			builder.AppendTabs(tabs).Append('{').Append(endl);
 
 			++tabs;
-			foreach (UhtType functionChild in function.Children)
+			foreach (UhtProperty property in function.Properties)
 			{
-				if (functionChild is UhtProperty property)
+				bool emitConst = property.PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm) && property is UhtObjectProperty;
+
+				//@TODO: UCREMOVAL: This is awful code duplication to avoid a double-const
 				{
-					bool emitConst = property.PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm) && property is UhtObjectProperty;
-
-					//@TODO: UCREMOVAL: This is awful code duplication to avoid a double-const
+					//@TODO: bEmitConst will only be true if we have an object, so checking interface here doesn't do anything.
+					// export 'const' for parameters
+					bool isConstParam = property is UhtInterfaceProperty && !property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm); //@TODO: This should be const once that flag exists
+					bool isOnConstClass = false;
+					if (property is UhtObjectProperty objectProperty)
 					{
-						//@TODO: bEmitConst will only be true if we have an object, so checking interface here doesn't do anything.
-						// export 'const' for parameters
-						bool isConstParam = property is UhtInterfaceProperty && !property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm); //@TODO: This should be const once that flag exists
-						bool isOnConstClass = false;
-						if (property is UhtObjectProperty objectProperty)
-						{
-							isOnConstClass = objectProperty.Class.ClassFlags.HasAnyFlags(EClassFlags.Const);
-						}
-
-						if (isConstParam || isOnConstClass)
-						{
-							emitConst = false; // ExportCppDeclaration will do it for us
-						}
+						isOnConstClass = objectProperty.Class.ClassFlags.HasAnyFlags(EClassFlags.Const);
 					}
 
-					builder.AppendTabs(tabs);
-					if (emitConst)
+					if (isConstParam || isOnConstClass)
 					{
-						builder.Append("const ");
+						emitConst = false; // ExportCppDeclaration will do it for us
 					}
-
-					builder.AppendFullDecl(property, textType, false);
-					builder.Append(';').Append(endl);
 				}
+
+				builder.AppendTabs(tabs);
+				if (emitConst)
+				{
+					builder.Append("const ");
+				}
+
+				builder.AppendFullDecl(property, textType, false);
+				builder.Append(';').Append(endl);
 			}
 
 			if (outputConstructor)
@@ -100,7 +89,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append(endl);
 					builder.AppendTabs(tabs).Append("/** Constructor, initializes return property only **/").Append(endl);
-					builder.AppendTabs(tabs).Append(eventParameterStructName).Append("()").Append(endl);
+					builder.Append($"{tabs.Tabs}{function.Outer!.GetEventStructParametersName(strippedFunctionName)}(){endl}");
 					builder.AppendTabs(tabs + 1).Append(": ").Append(returnProperty.SourceName).Append('(').AppendNullConstructorArg(returnProperty, true).Append(')').Append(endl);
 					builder.AppendTabs(tabs).Append('{').Append(endl);
 					builder.AppendTabs(tabs).Append('}').Append(endl);
@@ -116,36 +105,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		protected static bool WillExportEventParameters(UhtFunction function)
 		{
 			return function.Children.Count > 0;
-		}
-
-		protected static string GetEventStructParametersName(UhtType? outer, string functionName)
-		{
-			string outerName = String.Empty;
-			if (outer == null)
-			{
-				throw new UhtIceException("Outer type not set on delegate function");
-			}
-			else if (outer is UhtClass classObj)
-			{
-				outerName = classObj.EngineName;
-			}
-			else if (outer is UhtPartial partial)
-			{
-				// For functions in partials, use the extended class name for parameter struct naming
-				outerName = partial.OwnerClass!.EngineName;
-			}
-			else if (outer is UhtPackage packageObj)
-			{
-				string packageName = packageObj.EngineName;
-				outerName = packageName.Replace('/', '_');
-			}
-
-			string result = $"{outerName}_event{functionName}_Parms";
-			if (UhtFCString.IsDigit(result[0]))
-			{
-				result = "_" + result;
-			}
-			return result;
 		}
 		#endregion
 
@@ -228,7 +187,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append(' ');
 			if (!isDeclaration && outerClass != null)
 			{
-				builder.Append(outerClass.SelfOrNativeInterface.FullyQualifiedSourceName).Append("::");
+				builder.Append($"{outerClass.SelfOrNativeInterface.FullyQualifiedSourceName}::");
 			}
 
 			if (alternateFunctionName != null)
@@ -333,31 +292,26 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendEventParameter(builder, function, functionName, UhtPropertyTextType.EventParameterMember, true, tabs, "\r\n");
 			}
 
-			string eventParameterStructName = GetEventStructParametersName(function.Outer, functionName);
-
-			builder.AppendTabs(tabs).Append(eventParameterStructName).Append(" Parms;").Append(endl);
+			builder.Append($"{tabs.Tabs}{function.Outer!.GetEventStructParametersName(functionName)} Parms;{endl}");
 
 			// Declare a parameter struct for this event/delegate and assign the struct members using the values passed into the event/delegate call.
-			foreach (UhtType parameter in function.ParameterProperties.Span)
+			foreach (UhtProperty property in function.ParameterProperties.Span)
 			{
-				if (parameter is UhtProperty property)
+				if (property.IsStaticArray)
 				{
-					if (property.IsStaticArray)
+					builder.AppendTabs(tabs).Append("FMemory::Memcpy(Parm.")
+						.Append(property.SourceName).Append(',')
+						.Append(property.SourceName).Append(",sizeof(Parms.")
+						.Append(property.SourceName).Append(");").Append(endl);
+				}
+				else
+				{
+					builder.AppendTabs(tabs).Append("Parms.").Append(property.SourceName).Append('=').Append(property.SourceName);
+					if (property is UhtBoolProperty)
 					{
-						builder.AppendTabs(tabs).Append("FMemory::Memcpy(Parm.")
-							.Append(property.SourceName).Append(',')
-							.Append(property.SourceName).Append(",sizeof(Parms.")
-							.Append(property.SourceName).Append(");").Append(endl);
+						builder.Append(" ? true : false");
 					}
-					else
-					{
-						builder.AppendTabs(tabs).Append("Parms.").Append(property.SourceName).Append('=').Append(property.SourceName);
-						if (property is UhtBoolProperty)
-						{
-							builder.Append(" ? true : false");
-						}
-						builder.Append(';').Append(endl);
-					}
+					builder.Append(';').Append(endl);
 				}
 			}
 			return builder;
@@ -368,33 +322,30 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			++tabs;
 
 			// Out parm copying.
-			foreach (UhtType parameter in function.ParameterProperties.Span)
+			foreach (UhtProperty property in function.ParameterProperties.Span)
 			{
-				if (parameter is UhtProperty property)
+				if (property.PropertyFlags.HasExactFlags(EPropertyFlags.ConstParm | EPropertyFlags.OutParm, EPropertyFlags.OutParm))
 				{
-					if (property.PropertyFlags.HasExactFlags(EPropertyFlags.ConstParm | EPropertyFlags.OutParm, EPropertyFlags.OutParm))
+					if (property.IsStaticArray)
 					{
-						if (property.IsStaticArray)
-						{
-							builder
-								.AppendTabs(tabs)
-								.Append("FMemory::Memcpy(&")
-								.Append(property.SourceName)
-								.Append(",&Parms.")
-								.Append(property.SourceName)
-								.Append(",sizeof(")
-								.Append(property.SourceName)
-								.Append("));").Append(endl);
-						}
-						else
-						{
-							builder
-								.AppendTabs(tabs)
-								.Append(property.SourceName)
-								.Append("=Parms.")
-								.Append(property.SourceName)
-								.Append(';').Append(endl);
-						}
+						builder
+							.AppendTabs(tabs)
+							.Append("FMemory::Memcpy(&")
+							.Append(property.SourceName)
+							.Append(",&Parms.")
+							.Append(property.SourceName)
+							.Append(",sizeof(")
+							.Append(property.SourceName)
+							.Append("));").Append(endl);
+					}
+					else
+					{
+						builder
+							.AppendTabs(tabs)
+							.Append(property.SourceName)
+							.Append("=Parms.")
+							.Append(property.SourceName)
+							.Append(';').Append(endl);
 					}
 				}
 			}
@@ -444,20 +395,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				needsSeparator = true;
 			}
 
-			foreach (UhtType parameter in function.ParameterProperties.Span)
+			foreach (UhtProperty property in function.ParameterProperties.Span)
 			{
-				if (parameter is UhtProperty property)
+				if (needsSeparator)
 				{
-					if (needsSeparator)
-					{
-						builder.Append(", ");
-					}
-					else
-					{
-						needsSeparator = true;
-					}
-					builder.AppendFullDecl(property, textType, skipParameterName);
+					builder.Append(", ");
 				}
+				else
+				{
+					needsSeparator = true;
+				}
+				builder.AppendFullDecl(property, textType, skipParameterName);
 			}
 
 			builder.Append(')');
@@ -574,7 +522,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected static UhtUsedDefineScopes<UhtType> GetFieldNotifyTypes(UhtClass classObj)
 		{
-			UhtUsedDefineScopes<UhtType> notifyTypes = new(classObj.Children.Where(x =>
+			List<UhtType> notifyTypes = [..classObj.Children.Where(x =>
 			{
 				if (x is UhtProperty property)
 				{
@@ -588,11 +536,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					return false;
 				}
-			}));
+			})];
 
 			// We want properties followed by functions
-			notifyTypes.Instances.SortBy(x => (x is UhtProperty ? 0 : 1) * (int)UhtDefineScope.ScopeCount + x.DefineScope);
-			return notifyTypes;
+			notifyTypes.SortBy(x => (x is UhtProperty ? 0 : 1) * (int)UhtDefineScope.ScopeCount + x.DefineScope);
+			return new(notifyTypes);
 		}
 		#endregion
 
@@ -732,15 +680,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (classObj != null)
 			{
-				builder.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName).Append(classNameSuffix).Append("::");
+				builder.Append($"{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}{classNameSuffix}::");
 			}
 			builder.Append(function.SourceName).Append("(V_EXEC_CONTEXT_PARAM");
-			foreach (UhtType type in function.ParameterProperties.Span)
+			foreach (UhtProperty property in function.ParameterProperties.Span)
 			{
-				if (type is UhtProperty property)
-				{
-					builder.Append(", ").AppendTokens(property.TypeTokens.AllTokens).Append(' ').Append(property.SourceName);
-				}
+				builder.Append(", ").AppendTokens(property.TypeTokens.AllTokens).Append(' ').Append(property.SourceName);
 			}
 			builder.Append(')');
 			return builder;
@@ -793,15 +738,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					decidesAction();
 				}
 				{
-					if (function.ParameterProperties.Span[^1] is UhtProperty property)
+					if (insertSeparator)
 					{
-						if (insertSeparator)
-						{
-							builder.Append(", ");
-						}
-						insertSeparator = true;
-						propertyAction(property);
+						builder.Append(", ");
 					}
+					insertSeparator = true;
+					propertyAction(function.ParameterProperties.Span[^1]);
 				}
 				if (!decidesBeforeReturn && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
 				{
@@ -812,17 +754,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					insertSeparator = true;
 					decidesAction();
 				}
-				foreach (UhtType type in function.ParameterProperties.Span[..^1])
+				foreach (UhtProperty property in function.ParameterProperties.Span[..^1])
 				{
-					if (type is UhtProperty property)
+					if (insertSeparator)
 					{
-						if (insertSeparator)
-						{
-							builder.Append(", ");
-						}
-						insertSeparator = true;
-						propertyAction(property);
+						builder.Append(", ");
 					}
+					insertSeparator = true;
+					propertyAction(property);
 				}
 			}
 			else
@@ -837,17 +776,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					decidesAction();
 				}
 
-				foreach (UhtType type in function.ParameterProperties.Span)
+				foreach (UhtProperty property in function.ParameterProperties.Span)
 				{
-					if (type is UhtProperty property)
+					if (insertSeparator)
 					{
-						if (insertSeparator)
-						{
-							builder.Append(", ");
-						}
-						insertSeparator = true;
-						propertyAction(property);
+						builder.Append(", ");
 					}
+					insertSeparator = true;
+					propertyAction(property);
 				}
 			}
 			return builder;

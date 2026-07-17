@@ -57,11 +57,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			_builder.Append("// ").Append(HighlightPrefix).Append(' ').Append(startOrEnd);
 			if (_primaryType != null)
 			{
-				_builder.Append(' ').Append(_primaryType.EngineType.CapitalizedText()).Append(' ').Append(_primaryType.SourceName);
+				_builder.Append(' ').Append(_primaryType.EngineType.CapitalizedText).Append(' ').Append(_primaryType.SourceName);
 			}
 			if (_secondaryType != null)
 			{
-				_builder.Append(' ').Append(_secondaryType.EngineType.CapitalizedText()).Append(' ').Append(_secondaryType.SourceName);
+				_builder.Append(' ').Append(_secondaryType.EngineType.CapitalizedText).Append(' ').Append(_secondaryType.SourceName);
 			}
 			if (!String.IsNullOrEmpty(_text))
 			{

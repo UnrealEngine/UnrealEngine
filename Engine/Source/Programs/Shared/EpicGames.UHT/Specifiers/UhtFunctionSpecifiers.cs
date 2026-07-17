@@ -364,9 +364,9 @@ namespace EpicGames.UHT.Parsers
 		{
 			UhtFunction function = (UhtFunction)type;
 			UhtProperty? returnProperty = function.ReturnProperty;
-			ReadOnlyMemory<UhtType> parameterProperties = function.ParameterProperties;
+			ReadOnlyMemory<UhtProperty> parameterProperties = function.ParameterProperties;
 
-			if (returnProperty == null || parameterProperties.Length != 2 || !((UhtProperty)parameterProperties.Span[0]).IsSameType((UhtProperty)parameterProperties.Span[1]))
+			if (returnProperty == null || parameterProperties.Length != 2 || !parameterProperties.Span[0].IsSameType(parameterProperties.Span[1]))
 			{
 				function.LogError("Commutative associative binary operators must have exactly 2 parameters of the same type and a return value.");
 			}

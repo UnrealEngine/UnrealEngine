@@ -9,17 +9,12 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	internal sealed class UhtPackageCodeGeneratorHFile : UhtPackageCodeGenerator
+	/// <summary>
+	/// Construct an instance of this generator object
+	/// </summary>
+	/// <param name="linker">Linker object with information about code generation</param>
+	internal sealed class UhtPackageCodeGeneratorHFile(UhtObjectLinker linker) : UhtPackageCodeGenerator(linker)
 	{
-		/// <summary>
-		/// Construct an instance of this generator object
-		/// </summary>
-		/// <param name="codeGenerator">The base code generator</param>
-		/// <param name="module">Module being generated</param>
-		public UhtPackageCodeGeneratorHFile(UhtCodeGenerator codeGenerator, UhtModule module)
-			: base(codeGenerator, module)
-		{
-		}
 
 		/// <summary>
 		/// For a given UE header file, generated the generated H file
@@ -55,7 +50,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (headerFile.HeaderFileType == UhtHeaderFileType.Classes)
 					{
-						builder.Append("#include \"").Append(HeaderInfos[headerFile.HeaderFileTypeIndex].IncludePath).Append("\"\r\n");
+						builder.Append("#include \"").Append(TypeInfo.Headers[headerFile.HeaderFileTypeIndex].IncludePath).Append("\"\r\n");
 					}
 				}
 

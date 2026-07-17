@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -69,11 +68,6 @@ namespace EpicGames.UHT.Types
 		/// C++ code has BeginDestroy declared
 		/// </summary>
 		public bool HasBeginDestroy { get; set; }
-
-		/// <summary>
-		/// After functions are fully resolved, points to the first non-delegate function in this class
-		/// </summary>
-		public UhtDefineScopeLink<UhtFunction>? FirstFunction { get; set; }
 
 		///<inheritdoc/>
 		[JsonIgnore]
@@ -142,8 +136,8 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Properties:
-				// Resolve property types (convert UhtPreResolveProperty to actual property types)
-				UhtPropertyParser.ResolveChildren(this, UhtPropertyParseOptions.AddModuleRelativePath);
+					// Resolve property types (convert UhtPreResolveProperty to actual property types)
+					ResolveProperties(UhtPropertyParseOptions.AddModuleRelativePath);
 
 					// Validate that partial properties are compatible with the Owner class
 					if (OwnerClass != null)
@@ -169,48 +163,6 @@ namespace EpicGames.UHT.Types
 
 			return result;
 		}
-
-		/// <inheritdoc/>
-		protected override void ResolveChildren(UhtResolvePhase phase)
-		{
-			base.ResolveChildren(phase);
-
-			switch (phase)
-			{
-				case UhtResolvePhase.Final:
-					LinkFunctions();
-					break;
-			}
-		}
-
-		/// <summary>
-		/// Create a linked list of functions across preprocessor definition changes
-		/// </summary>
-		protected void LinkFunctions()
-		{
-			List<UhtFunction> functions = [];
-			foreach (UhtType type in Children)
-			{
-				// Delegates are not linked into class's field list
-				if (type is UhtFunction function && !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
-				{
-					functions.Add(function);
-				}
-			}
-			functions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
-
-			using UhtDefineScopeListBuilder<UhtFunction> functionList = new(DefineScope);
-			foreach (UhtFunction function in functions)
-			{
-				if (function.NextFunction is not null)
-				{
-					throw new Exception("Unexpectedly initialized next link on property");
-				}
-				function.NextFunction = functionList.Add(function);
-			}
-			FirstFunction = functionList.Head;
-		}
-
 		#endregion
 
 		#region Forward declaration support

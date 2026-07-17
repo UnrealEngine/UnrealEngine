@@ -3,7 +3,6 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Types;
-using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
@@ -11,10 +10,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	{
 		private readonly StringBuilder _builder;
 
-		public UhtStaticsEmitter(StringBuilder builder, IUhtSingletonNameProvider provider, UhtObject obj)
+		public UhtStaticsEmitter(StringBuilder builder, UhtObject obj)
 		{
 			_builder = builder;
-			EmitMacro(provider.GetSingletonName(obj, UhtSingletonType.Statics));
+			EmitMacro(obj.StaticsName.ToString());
 		}
 
 		public UhtStaticsEmitter(StringBuilder builder, string definition)

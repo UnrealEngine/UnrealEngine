@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
 {
@@ -24,11 +23,6 @@ namespace EpicGames.UHT.Utils
 		/// Constinit variable (C++20 feature)
 		/// </summary>
 		ConstInit = 2,
-
-		/// <summary>
-		/// Struct containing initialization data for the object 
-		/// </summary>
-		Statics = 3,
 	}
 
 	/// <summary>
@@ -78,11 +72,6 @@ namespace EpicGames.UHT.Utils
 		/// Flags specific to params
 		/// </summary>
 		Params = Registered | Unregistered,
-
-		/// <summary>
-		/// All flags 
-		/// </summary>
-		All = Registered | Unregistered | ConstInit,
 	}
 
 	/// <summary>
@@ -136,19 +125,5 @@ namespace EpicGames.UHT.Utils
 			UhtSingletonTypeFlag.ConstInit => UhtSingletonType.ConstInit,
 			_ => throw new UhtIceException("flag should be single valued")
 		};
-	}
-
-	/// <summary>
-	/// Interface to provide singleton names during code generation. 
-	/// </summary>
-	public interface IUhtSingletonNameProvider
-	{
-		/// <summary>
-		/// Return the singleton name for the given object
-		/// </summary>
-		/// <param name="obj">Object in question - may be a struct, function, class etc or a package</param>
-		/// <param name="type">Type of declaration to get</param>
-		/// <returns>Singleton function name</returns>
-		public string GetSingletonName(UhtObject? obj, UhtSingletonType type);
 	}
 }

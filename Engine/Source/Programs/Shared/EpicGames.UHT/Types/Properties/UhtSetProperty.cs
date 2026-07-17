@@ -146,9 +146,9 @@ namespace EpicGames.UHT.Types
 				builder
 					.AppendTabs(tabs)
 					.Append("static_assert(TModels_V<CGetTypeHashable, ")
-					.Append(structProperty.ScriptStruct.FullyQualifiedSourceName)
+					.Append($"{structProperty.ScriptStruct.FullyQualifiedSourceName}")
 					.Append(">, \"The structure '")
-					.Append(structProperty.ScriptStruct.FullyQualifiedSourceName)
+					.Append($"{structProperty.ScriptStruct.FullyQualifiedSourceName}")
 					.Append("' is used in a TSet but does not have a GetValueTypeHash defined\");\r\n");
 			}
 			return builder;

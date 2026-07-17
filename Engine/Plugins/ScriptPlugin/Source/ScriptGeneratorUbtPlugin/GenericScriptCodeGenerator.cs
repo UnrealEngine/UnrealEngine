@@ -3,9 +3,7 @@
 using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
-using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text;
 
@@ -47,13 +45,8 @@ namespace ScriptGeneratorUbtPlugin
 		}
 	}
 
-	internal class GenericScriptCodeGenerator : ScriptCodeGeneratorBase
+	internal class GenericScriptCodeGenerator(IUhtExportFactory factory) : ScriptCodeGeneratorBase(factory)
 	{
-		public GenericScriptCodeGenerator(IUhtExportFactory factory)
-			: base(factory)
-		{
-		}
-
 		protected override bool CanExportClass(UhtClass classObj)
 		{
 			if (!base.CanExportClass(classObj))
@@ -85,23 +78,13 @@ namespace ScriptGeneratorUbtPlugin
 		{
 			builder.Append("#pragma once\r\n\r\n");
 
-			List<UhtFunction> functions = classObj.Children.Where(x => x is UhtFunction).Cast<UhtFunction>().Reverse().ToList();
-
-			//ETSTODO - Functions are reversed in the engine
-			foreach (UhtFunction function in classObj.Functions.Reverse())
+			foreach (UhtFunction function in classObj.Functions.AsEnumerable().Reverse())
 			{
 				if (CanExportFunction(classObj, function))
 				{
 					ExportFunction(builder, classObj, function);
 				}
 			}
-			//foreach (UhtType child in Class.Children)
-			//{
-			//	if (child is UhtFunction function && CanExportFunction(classObj, Function))
-			//	{
-			//		ExportFunction(Builder, classObj, function);
-			//	}
-			//}
 
 			foreach (UhtType child in classObj.Children)
 			{
@@ -171,12 +154,12 @@ namespace ScriptGeneratorUbtPlugin
 
 		protected override void Finish(StringBuilder builder, List<UhtClass> classes)
 		{
-			HashSet<UhtHeaderFile> uniqueHeaders = new();
+			HashSet<UhtHeaderFile> uniqueHeaders = [];
 			foreach (UhtClass classObj in classes)
 			{
 				uniqueHeaders.Add(classObj.HeaderFile);
 			}
-			List<string> sortedHeaders = new();
+			List<string> sortedHeaders = [];
 			foreach (UhtHeaderFile headerFile in uniqueHeaders)
 			{
 				sortedHeaders.Add(headerFile.FilePath);

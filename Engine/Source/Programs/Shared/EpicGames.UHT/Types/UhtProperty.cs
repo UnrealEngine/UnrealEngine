@@ -702,6 +702,12 @@ namespace EpicGames.UHT.Types
 		/// <param name="obj">Object in question</param>
 		/// <returns>Hash code</returns>
 		public IoHash GetTypeHash(UhtObject obj);
+
+		/// <summary>
+		/// Fetch the collection of next properties.  Only valid when generating const init code
+		/// </summary>
+		/// <returns>Collection of nexts</returns>
+		public ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> GetNextProperties();
 	}
 
 	/// <summary>
@@ -1248,11 +1254,6 @@ namespace EpicGames.UHT.Types
 		public bool IsEditorOnlyProperty => PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly);
 
 		/// <summary>
-		/// After properties are fully resolved, points to the next property in the owning struct in each define scope.
-		/// </summary>
-		public UhtDefineScopeLink<UhtProperty>? NextProperty { get; set; }
-
-		/// <summary>
 		/// Returns whether this property has a setter or getter function and therefor needs to be wrapped in a template property type
 		/// </summary>
 		public bool HasGetterOrSetter => PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound | UhtPropertyExportFlags.GetterFound);
@@ -1743,12 +1744,11 @@ namespace EpicGames.UHT.Types
 		/// Append the a type reference to the member definition
 		/// </summary>
 		/// <param name="builder">Output builder</param>
-		/// <param name="context">Context of the call</param>
 		/// <param name="obj">Referenced object</param>
 		/// <param name="type">Type of declaration to get</param>
 		/// <param name="appendNull">True if a "nullptr" is to be appended if the object is null</param>
 		/// <returns>Output builder</returns>
-		protected static StringBuilder AppendParamsDefRef(StringBuilder builder, IUhtPropertyMemberContext context, UhtObject? obj, UhtSingletonType type, bool appendNull = false)
+		protected static StringBuilder AppendParamsDefRef(StringBuilder builder, UhtObject? obj, UhtSingletonType type, bool appendNull = false)
 		{
 			if (obj != null)
 			{
@@ -1756,7 +1756,7 @@ namespace EpicGames.UHT.Types
 				{
 					builder.Append('&');
 				}
-				builder.AppendSingletonName(context, obj, type).Append(", ");
+				builder.Append($"{obj.GetSingletonName(type)}, ");
 			}
 			else if (appendNull)
 			{
@@ -1929,30 +1929,35 @@ namespace EpicGames.UHT.Types
 			}
 			else if (property.Outer is UhtPartial partial)
 			{
-				builder.Append($"&{context.GetSingletonName(partial.OwnerClass, UhtSingletonType.ConstInit)}, ");
+				builder.Append($"&{partial.OwnerClass!.ConstInitSingletonName}, ");
 			}
 			else if (property.Outer is UhtObject obj)
 			{
-				builder.Append($"&{context.GetSingletonName(obj, UhtSingletonType.ConstInit)}, ");
+				builder.Append($"&{obj.ConstInitSingletonName}, ");
 			}
 			else
 			{
 				throw new UhtException("Property had an outer which was not a UhtObject and no outerFunc was passed");
 			}
+
 			// Only properties inside UhtStruct have a next property - properties inside other properties do not 
-			if (property.NextProperty is not null && context.IsLegacy)
+			if (property.Outer is not UhtProperty && context.IsLegacy)
 			{
+				ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> nexts = context.GetNextProperties();
 				builder.Append(".NextProperty = ");
-				if (property.NextProperty.Next.Count > 1)
+				if (nexts.Length == 0)
 				{
-					// Call the GetNextProperty function we defined
-					builder.Append($"GetNextProperty_{property.EngineName}(), ");
+					builder.Append("nullptr, ");
+				}
+				else if (nexts.Length == 1)
+				{
+					UhtProperty? next = nexts[0].Instance;
+					builder.AppendConstInitPtr(next, UhtNames.GetPropertyIdentifier(next), 0, ", ");
 				}
 				else
 				{
-					// 0 or 1, so we should be appending null or a property defined in the same scopes as this. Otherwise the builder should have appended an explicit null
-					UhtProperty? next = property.NextProperty.Next[0];
-					builder.AppendConstInitPtr(next, UhtNames.GetPropertyIdentifier(next), 0, ", ");
+					// Call the GetNextProperty function we defined
+					builder.Append($"GetNextProperty_{property.EngineName}(), ");
 				}
 			}
 			builder.Append(".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(property.EngineName).Append("), ");
@@ -2013,24 +2018,6 @@ namespace EpicGames.UHT.Types
 		public virtual StringBuilder AppendConstInitPtr(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string? post)
 		{
 			builder.AppendTabs(tabs).Append($"&{identifier.MakeStatics()}{post}");
-			return builder;
-		}
-
-		/// <summary>
-		/// If this property needs a different 'next property' pointer under different preprocessor definitions, append an inline function that returns 
-		/// the correct property in each preprocessor state.
-		/// </summary>
-		/// <param name="builder"></param>
-		/// <param name="tabs"></param>
-		public StringBuilder AppendGetNextProperty(StringBuilder builder, int tabs)
-		{
-			if (NextProperty?.Next?.Count > 1)
-			{
-				// Note that the caller is responsible for ensuring this is scoped to when this property is defined
-				builder.AppendTabs(tabs).Append("static consteval FProperty* GetNextProperty_").Append(EngineName).Append("() {\r\n");
-				builder.AppendScopeLink(NextProperty, tabs + 1, "return ", ";\r\n");
-				builder.AppendTabs(tabs).Append("}\r\n");
-			}
 			return builder;
 		}
 		#endregion
@@ -2807,7 +2794,7 @@ namespace EpicGames.UHT.Types
 		/// Test to see if the two properties are the same type
 		/// </summary>
 		/// <param name="other">Other property to test</param>
-		/// <returns>True if the properies are the same type</returns>
+		/// <returns>True if the properties are the same type</returns>
 		public abstract bool IsSameType(UhtProperty other);
 
 		/// <summary>
@@ -3196,19 +3183,6 @@ namespace EpicGames.UHT.Types
 		{
 			property.AppendObjectHashes(builder, builder.Length, context);
 			return builder;
-		}
-
-		/// <summary>
-		/// Append the singleton name for the given type
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="provider">Object to provide the names of singletons</param>
-		/// <param name="type">Type to append</param>
-		/// <param name="singletonType">Type of declaration to append</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendSingletonName(this StringBuilder builder, IUhtSingletonNameProvider provider, UhtObject? type, UhtSingletonType singletonType)
-		{
-			return builder.Append(provider.GetSingletonName(type, singletonType));
 		}
 
 		/// <summary>

@@ -287,7 +287,7 @@ namespace EpicGames.UHT.Parsers
 
 					// Verify the number of parameters (FoundParamIndex = -1 means zero parameters, 0 means one, ...)
 					int expectedProperties = foundParamIndex + 1 + (hasReturnValue ? 1 : 0);
-					int propertiesCount = function.Properties.Count();
+					int propertiesCount = function.Properties.Count;
 					if (propertiesCount != expectedProperties)
 					{
 						throw new UhtException(topScope.TokenReader, $"Expected {expectedProperties} parameters but found {propertiesCount} parameters");
@@ -524,7 +524,7 @@ namespace EpicGames.UHT.Parsers
 						if (firstArgIsReturnValue && function.Children.Count > 0)
 						{
 							UhtProperty firstProperty = (UhtProperty)function.Children[0];
-							function.Children.RemoveAt(0);
+							function.RemoveChildAt(0);
 							if (!firstProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
 							{
 								firstProperty.LogError("The first argument for a verse_callable coroutine must be TVerseCall<ReturnType>");
