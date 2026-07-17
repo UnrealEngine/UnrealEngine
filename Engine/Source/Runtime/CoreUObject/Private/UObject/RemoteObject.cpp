@@ -54,12 +54,17 @@ void AssignGlobalServerIdDebuggingState()
 	(void)::UE::Core::FVisualizerDebuggingState::Assign(GGlobalServerIdGuid, &FRemoteServerId::GlobalServerId);
 }
 
+void FRemoteServerId::SetGlobalServerId(FRemoteServerId Id)
+{
+	GlobalServerId = Id;
+}
+
 void FRemoteServerId::InitGlobalServerId(FRemoteServerId Id)
 {
 	// Guard against re-initializing the global id unless remote object support is disabled and the id has been initialized to invalid value
 	checkf(GlobalServerId.Id == (uint32)ERemoteServerIdConstants::Local || (!FRemoteObjectId::RemoteObjectSupportCompiledIn && !GlobalServerId.IsValid()), 
 		TEXT("Global server id has already been initialized (%s)"), *GlobalServerId.ToString());
-	GlobalServerId = Id;
+	SetGlobalServerId(Id);
 }
 
 bool FRemoteServerId::IsGlobalServerIdInitialized()

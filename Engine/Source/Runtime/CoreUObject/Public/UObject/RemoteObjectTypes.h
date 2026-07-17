@@ -86,9 +86,10 @@ struct FRemoteServerId
 		return GetGlobalized().Id;
 	}
 
-	bool IsValid() const
+	UE_REWRITE bool IsValid() const
 	{
-		return Id != (uint32)ERemoteServerIdConstants::Invalid;
+		static_assert((uint32)ERemoteServerIdConstants::Invalid == 0, "Invalid server id should have a value of 0");
+		return !!Id;
 	}
 
 	inline int32 Compare(FRemoteServerId Other) const
@@ -191,6 +192,11 @@ private:
 		}
 		return InId;
 	}
+
+	/**
+	 * This function is only meant to be used internally or for testing purposes
+	 */
+	static COREUOBJECT_API void SetGlobalServerId(FRemoteServerId Id);
 
 	/** 
 	 * Constructor used exclusively by FRemoteObjectId::GetServerId() to bypass range changes in the other constructors 
