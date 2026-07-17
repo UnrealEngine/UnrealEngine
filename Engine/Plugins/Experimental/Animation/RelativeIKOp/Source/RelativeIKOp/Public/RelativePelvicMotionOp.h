@@ -1,12 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "PoseOverlay.h"
+#include "RelativeBodyNotifyDataHelper.h"
+#include "RelativeConstraintsDebugHelpers.h"
 #include "RelativeConstraintTypes.h"
+#include "RelativePinTypes.h"
 #include "Retargeter/IKRetargetOps.h"
-#include "Retargeter/RetargetOps/PinBoneOp.h"
-
-// TODO: Move all of the interdependencies into helper files/class for both ops!!
-#include "RelativeIKOp.h"
 
 #include "RelativePelvicMotionOp.generated.h"
 
@@ -14,72 +14,11 @@
 
 #define LOCTEXT_NAMESPACE "RelativePelvicMotionOp"
 
-struct FKShapeElem;
-struct FResolvedBoneChain;
-struct FAnimMontageInstance;
-struct FIKRetargetRunIKRigOp;
-class UAnimInstance;
-class UAnimSequence;
 class UPhysicsAsset;
-class URelativeBodyBakeAnimNotify;
-class URelativePropsBakeAnimNotify;
-
-// Debug info for individual body pair contributions
-struct FDebugRelativeTargetPairSpace
-{
-	FVector PairRangeStart;
-	FVector PairRangeEnd;
-
-	double TargetAlpha;
-	FDoubleInterval FeasibleRange;
-};
-
-// Debug draw info for goal (with individual pair goal targets)
-struct FDebugDrawTargetGoal
-{
-	FVector Goal;
-	TArray<FVector> PairTargets;
-};
-
-// Used to hold all debug draw info for convenience
-struct FDebugRelativePelvicDrawInfo
-{
-	// Source/target vert pair info
-	TArray<FDebugDrawBodyPair> SourcePairVerts;
-	TArray<FDebugDrawBodyPair> TargetPairVerts;
-
-	// Body info
-	TArray<FDebugDrawBodyInfo> SourceBodyInfo;
-	TArray<FDebugDrawBodyInfo> TargetBodyInfo;
-
-	// Body transform vecs
-	TArray<FDebugBodyTfmInfo> SourceTfmInfo;
-	TArray<FDebugBodyTfmInfo> TargetTfmInfo;
-
-	// Debug info for retarget pairs
-	TArray<FDebugRelativeTargetPairSpace> PairRetargetInfo;
-	// Final goal points with contributions
-	TArray<FDebugDrawTargetGoal> TargetGoals;
-
-	TArray<FName> TargetDomainBones;
-};
-
-
-struct FRelativeIKFrameBoneConstraint
-{
-	// NOTE: For general planar constraint types (would have to make fully-coupled matrix)
-	double Weight;
-	double FeasibilityWeight;
-	FVector WeightVec;
-	FVector Radial;
-	FVector Offset;
-	bool bAmplifyCloseWeight;
-	double SourceDist;
-};
-
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvic Motion Settings"))
-struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetRelativePelvicMotionOpSettings
+	: public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -91,28 +30,32 @@ struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
 
-	// Physics body source -> target name mapping 
+	// Physics body source -> target name mapping
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
-	
-	// Physics body source -> target name mapping 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target", meta=(ReinitializeOnEdit))
-	FName TargetPelvicBone = NAME_None;
-	
-	// List of attach (prop) bones that can contribute to pelvic motion relationships
-	// NOTE: unlike relative ik, these bones are not pinned by the op
+
+	// Attach (prop) bones whose relationships can contribute to pelvic motion.
+	// NOTE: unlike relative ik, these bones are not pinned by the op.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Settings", meta=(ReinitializeOnEdit))
 	TArray<FPinBoneSettings> CheckPropBones;
-	
+
+	// Maximum distance for which prop-floor info is baked
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
+	double FloorThreshold = 50.0;
+
+	// Scalar amplifying floor constraint contribution
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.0"))
+	double FloorConstraintScalar = 10.0;
+
 	// Maximum distance for which body pair info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
-	double DistanceThreshold = 70.00;
+	double DistanceThreshold = 70.0;
 
 	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.01", ClampMax = "0.99"))
 	double DistHalfPointLambda = 0.15;
 
-	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
+	// Distance -> weight falloff curve
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
 	EDistanceWeightMode DistanceWeightMode = EDistanceWeightMode::Quadratic;
 
@@ -120,21 +63,26 @@ struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "1"))
 	double ContributionSumWeight = 1.0;
 
-	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
+	// Frames of temporal smoothing of body pair verts (0 is no smoothing).
+	// TODO: Remove once temporal smoothing moves bake-side (custom anim attribs).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "60"))
-	int32 TemporalSmoothingRadius = 15;
+	int32 TemporalSmoothingRadius = 5;
+
+	// Scale the smoothing window with prop velocity
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	bool AdaptiveTemporalSmoothing = false;
 
 	// Ignore source scaling when computing relative distance relationships
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
 	bool bIgnoreSourceScale = true;
 
-	// Alpha from contact-body to secondary body representation in contribution pairs
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "1"))
-	double RetargetContactAlpha = 0.5;
+	// Regularization additive constant for stabilizing the multibone solve; higher keeps body bones nearer their original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
+	double MultiBoneRegularization = 0.001;
 
-	// Alpha between primary and secondary pair distance relationship
-	UPROPERTY(BlueprintReadWrite, Category = "Parameters")
-	double RetargetSpringAlpha = 0.5;
+	// Regularization additive constant for stabilizing prop bone position; higher keeps prop bones nearer their original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
+	double PropBoneRegularization = 0.001;
 
 	// Draw source and target body pair relationships for current animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -148,7 +96,7 @@ struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawGoalContributions = false;
 
-	// Draw retarget pair-line for each pair contribution 
+	// Draw retarget pair-line for each pair contribution
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawRetargetVertAverages = false;
 
@@ -160,136 +108,44 @@ struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawBodyTransforms = false;
 
-	// Run op and display debug info but DON'T update IK Goals
+	// Run op and display debug info but DON'T move the pelvis
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
-	
-	// // Distance blend body pairs towards each contact position if both can move
-	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
-	// bool bBidirectionalDistanceContactBlend = false;
+
+	// Restrict the solve to floor constraints only (for diagnosing pelvic-motion issues)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bOnlyFloorConstraints = false;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvic Motion"))
-struct FIKRetargetPelvicMotionOp : public FIKRetargetOpBase
+struct FIKRetargetRelativePelvicMotionOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
-	
+
 	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
-	
+
 	UE_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
-
-	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
+	
+	UE_API virtual void AnimGraphPreUpdateMainThread(
+		USkeletalMeshComponent& SourceMeshComponent,
+		USkeletalMeshComponent& TargetMeshComponent) override;
 
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
-	
+
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;
-	
+
 	UE_API virtual const UScriptStruct* GetType() const override;
 
-	UPROPERTY()
-	FIKRetargetPelvicMotionOpSettings Settings;
-
-private:
-	void UpdateSourceBoneMap(FName SourceBoneName);
-	void UpdateTargetBoneMap(FName TargetBoneName);
-	void UpdateBoneMapTfm(FName SourceBoneName, FName TargetBoneName);
-	void UpdateCacheSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
-	void PreUpdateMontagePlayhead();
-	void SetupRelativeIKNotifyInfoMontage();
-	void UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance);
-	void ResetCacheNotifyInfo();
-	// void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
-	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
-	bool KeepPropPair(FName SourceBodyBone, FName SourcePropBone);
-	
-	struct FRelativeIKPinBoneData
-	{
-		EPinBoneTranslationMode TranslationMode;
-		EPinBoneRotationMode RotationMode;
-		// TODO: Switch to using bone indices where possible
-		FName SourceBone;
-		FName TargetBone;
-	
-		FTransform SourceTargetOffsetTfm;
-		FTransform SourceLocalRefTfm;
-		FTransform TargetLocalRefTfm;
-		FQuat RefRotDelta;
-	};
-	
-	void InitializePinData(const FIKRetargetProcessor& Processor);
-	
-	void CachePinBoneTransforms(
-		const FIKRetargetProcessor& Processor,
-		const TArray<FTransform>& InSourceGlobalPose,
-		TArray<FTransform>& OutTargetGlobalPose);
-	
-	FTransform ComputePinBoneTransform(
-		const FRelativeIKPinBoneData& PinData,
-		const FIKRetargetProcessor& Processor,
-		const TArray<FTransform>& InSourceGlobalPose,
-		const TArray<FTransform>& OutTargetGlobalPose);
-	
-	static const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, const int32 BoneIndex, const TArray<FTransform>& InPose);
-
-	void ComputeFramePropSpaces(
-		double SourceScale,
-		const TArray<FTransform>& SourcePose,
-		const TArray<FTransform>& TargetPose,
-		int32 PairOffset,
-		TConstArrayView<FVector3f> FramePointView,
-		FDebugRelativePelvicDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-
-	void ApplyAverageBodyPairTargets(
-		TArray<FTransform>& OutTargetPose,
-		FIKRetargetProcessor& InProcessor,
-		FDebugRelativePelvicDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-		
-	void UpdateTargetPelvisBone(
-		TArray<FTransform>& OutTargetPose,
-		int32 TargetBoneIdx,
-		FIKRetargetProcessor& InProcessor,
-		const FVector& TargetWeight,
-		const FVector& TargetGoalOffset);
-
-	FVector ComputeTargetWeightedOffset(
-		FVector& OutTargetOffset,
-		const TArray<int32>& EffectIndices,
-		const FVector& BoneLoc,
-		FDebugRelativePelvicDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-
-	FName ApplyBodyMap(FName BodyName) const;
-	bool HasBoneDelta(FName TargetBoneName) const;
-	const FTransform& GetTargetBoneDelta(FName TargetBoneName) const;
-
-	// Source body-transform delegates to UE::RelativeBody; target path composes with
-	// GetTargetBoneDelta + target PhysAsset queries (retarget-specific).
-	const FTransform& OffsetTransformsForSourceBones(FName SourceBoneName) const;
-	void ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const;
-	void ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const;
-
-
-	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time, float SampleRate, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts);
-
-	// Physics body / shape query helpers live in UE::RelativeBody — see RelativeBodyPhysicsHelpers.h.
-
-	static double GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda = 0.5);
-
 #if WITH_EDITOR
-public:
-	UE_API virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) override;
-
 	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InSourceTransform,
@@ -298,72 +154,106 @@ public:
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
 	virtual bool HasDebugDrawing() override { return true; };
+#endif //WITH_EDITOR
+
+	UPROPERTY()
+	FIKRetargetRelativePelvicMotionOpSettings Settings;
 
 private:
-	void DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const;
-	void DebugDrawGoalContributions(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawTargetGoal>& GoalInfoLis) const;
-	void DebugDrawPairVertRetarget(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugRelativeTargetPairSpace>& RetargetPairList) const;
-	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies, bool TargetPAForSource) const;
-	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
-	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
+	void InitializeSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
+	
+	// Initialize static data required for bone-pinning per-frame, called from Initialize()
+	void InitializePinData(const FIKRetargetProcessor& Processor);
+	
+	// Setup pin bone transforms for pins that are relative ik targets
+	void PreupdateTargetPins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
+	
+	// Apply final solved delta to pelvis and all children
+	void UpdatePelvisTarget(TArray<FTransform>& OutTargetPose, const FIKRetargetProcessor& Processor, const FPoseOverlay& PoseOverlay, int32 TargetPelvisIdx);
+	
+	// Setup runtime data for pelvic pairs
+	void SetupNodeFrameData(const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
+	// Possibly reset node delta data
+	void SetupNodeDeltaData(const TArray<FTransform>& SourcePose);
+	
+	// Setup pelvis target data
+	void SetupRelativePelvicTarget(const FIKRetargetProcessor& Processor,  int32 TargetPelvisIdx);
+	
+	// Apply Source/Target bone mapping
+	FName ApplyBodyMap(FName BodyName) const;
+	
+	// TODO: Delete these when we move to anim attribs
+	void LoadAttribsFromNotifyCache();
+	void AssignPelvisOffsetAnchors();
+	void ResetNotifyCache();
 
-	void UpdateDebugInfo(double SourceScale, const TArray<FTransform>& SourcePose, const TArray<FTransform>& TargetPose, const FDebugRelativePelvicDrawInfo& LocalDebugInfo);
+#if WITH_EDITOR
+	void UpdateDebugInfo(
+		double SourceScale,
+		const FIKRetargetProcessor& Processor,
+		const TArray<FTransform>& SourcePose,
+		const FPoseOverlay& OutPoseOverlay,
+		const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
+		const TArray<FDebugConstraintSpace>& PairSpaces);
 	void ResetDebugInfo();
+	
+	// Used to hold all debug draw info for convenience
+	struct FDebugRelativePelvicDrawInfo
+	{
+		// Source/target vert pair info
+		TArray<FDebugConstraintVerts> SourcePairVerts;
+		TArray<FDebugConstraintVerts> TargetPairVerts;
+
+		// Debug info for retarget pairs
+		TArray<FDebugConstraintSpace> PairRetargetInfo;
+		// Final goal (or post-solve) points with contributions
+		TArray<FDebugTargetSolveResult> TargetGoals;
+	};
 
 	// Collection of all debug structures
 	FDebugRelativePelvicDrawInfo DebugDrawInfo;
-	
+
 	static UE_API FCriticalSection DebugDataMutex;
 #endif
+
 private:
+	// Op runtime data strucutres
 	
-	FName SourcePelvicBone;
-	// TObjectPtr<const UPhysicsAsset> SourcePhysicsAsset;
-	TObjectPtr<const UPhysicsAsset> TargetPhysicsAsset;
+	TObjectPtr<UPhysicsAsset> TargetPhysicsAsset = nullptr;
 	
-	// For runtime smoothing
-	TArray<FVector3f> SmoothedPoints;
-
-	// Cache notify-related data for faster weighted goal computations
-	TObjectPtr<const UAnimSequence> CacheSourceAnimSequence;
-	// TObjectPtr<const URelativeBodyBakeAnimNotify> CachedNotifyInfo;
-	TObjectPtr<const URelativePropsBakeAnimNotify> CachedPropNotifyInfo;
-	int32 CacheMeshPairOffset = 0;
-	int32 CachePropPairOffset = 0;
-	float AnimSeqPlayHead;
-	float MeshSampleRate;
-	float PropSampleRate;
-
-	// Cache source/target bone-names
-	TArray<FName> SourceBoneNames;
-	TArray<FName> TargetBoneNames;
-
-	// Array of body-vert indices affecting each joint goal (for weighted averaging)
-	TArray<TArray<int32>> CacheSourceBodyEffectVertIdx;
-	TArray<FName> CacheSourceEffectBones;
-	TSet<FName> CacheBodyBones;
-	TArray<FName> CachePairEffectBoneNames;
+	FName TargetPelvisBone = NAME_None;
 	
-	TArray<FRelativeIKFrameBoneConstraint> FrameBoneConstraints;
+	// TODO: Get rid of all or nearly all cache vars (compute per-frame)
+	// Init pose reference so we can get bone delta rotations
+	const FResolvedRetargetPose* SourceInitPose = nullptr;
+	const FResolvedRetargetPose* TargetInitPose = nullptr;
+	
+	// Runtime data for (temporarily) pinning bones to check against pelvic motion
+	TArray<FRelativePinBoneData> CheckPinData;
+	
+	// Baked anim attribute graph/frame data
+	FRelativeBodyGraphData AttributeGraphData;
+	FRelativeBodyFrameData AttributeFrameData;
+	
+	// Copy-on-Write target data
+	FPoseOverlay TargetPoseOverlay;
+	
+	// Global (i.e. "Floor" node index, past end of skeletons but positive)
+	int32 GlobalIndicatorIndex = INDEX_NONE;
 
-	// Cache skel and IK goal info
-	TArray<FTransform> CacheSourceBoneInitTfm;
-	TArray<FTransform> CacheTargetBoneInitTfm;
-	TMap<FName,FTransform> CacheMapBoneSourceTargetTfm;
-	TMap<FName,int32> CacheSourceSkelIndices;
-	TMap<FName,int32> CacheTargetSkelIndices;
-	// Additional per-frame ik cache maps for length lookup
-	TMap<FName,double> CacheChainLengthMap;
-	TMap<FName,FVector> CacheChainStartMap;
-	// Cache prop bones to pin/update
-	TArray<FName> CachePinSourcePropBones;
-	TArray<FRelativeIKPinBoneData> CachePinBoneData;
-	TArray<FTransform> CachePrevPinTargetPropTransforms;
-
-	// Cached montage instance/segment info for early-out matching in preupdate
-	const FAnimMontageInstance* MontageInstance;
-	float SegmentStartTime;
-	float SegmentEndTime;
+	// UID for tracking if anim graph attribs are reset
+	uint32 GraphUID = 0;
+	// Per-frame Target (ik goal/pin bone) data
+	FRelativeNodeTargetContainer NodeTargetContainer;
+	// Multi-frame (delta) target data
+	TArray<FNodeTargetDeltaData> NodeDeltaData;
+	// Per-frame graph node data (computed at top of ::Run)
+	TArray<FNodeTargetFrameData> NodeFrameData;
+	// Per-frame bone constraints
+	TArray<FSolverNodeConstraint> FrameBoneConstraints;
+	
+	// TODO: Delete when notify path is replaced by direct anim attribute loading.
+	FRelativeIKCacheNotifyData CacheNotifyData;
 };
 
 /* The blueprint/python API for editing a Relative Pelvic Motion Op */
@@ -371,18 +261,18 @@ UCLASS(MinimalAPI, BlueprintType)
 class UIKRetargetPelvicMotionController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
-	
+
 public:
 
 	/* Get the current op settings as a struct.
-	 * @return FIKRetargetRelativeIKOpSettings struct with the current settings used by the op. */
+	 * @return FIKRetargetPelvicMotionOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API FIKRetargetPelvicMotionOpSettings GetSettings();
+	UE_API FIKRetargetRelativePelvicMotionOpSettings GetSettings();
 
-	/* Set the solver settings. Input is a custom struct type for this solver.
-	 * @param InSettings a FIKRetargetRelativeIKOpSettings struct containing all the settings to apply to this op */
+	/* Set the op settings. Input is a custom struct type for this op.
+	 * @param InSettings a FIKRetargetPelvicMotionOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API void SetSettings(FIKRetargetPelvicMotionOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetRelativePelvicMotionOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE

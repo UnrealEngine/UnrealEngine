@@ -51,7 +51,7 @@ int32 AddBakeNode(
 	FBakeData& BakeData,
 	const FName BoneName,
 	const FTransform& OffsetTfm,
-	bool bIsFixed,
+	bool bForceFixed,
 	bool bAttachBone,
 	bool bAllowScale,
 	bool bRequestsFloor = false)
@@ -62,7 +62,7 @@ int32 AddBakeNode(
 	BakeData.AttributeGraph.Nodes.Add({
 		BoneName,
 		OffsetTfm,
-		bIsFixed,
+		bForceFixed,
 		bAttachBone,
 		bAllowScale
 	});
@@ -355,7 +355,7 @@ void BuildBodyNodesAndPairs(
 			OutBakeData,
 			BoneName,
 			ComputeBodyOffsetTfm(PhysAsset, BoneName, 0),
-			BodyIsDomain[BodyIdx],
+			false,
 			false,
 			false,
 			bBakeFloor);
@@ -815,7 +815,7 @@ void FRelativeBodyBakeUtils::WriteBodyNotify(
 		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
-		bool bHasFixed = GraphData.Nodes[NodeIdxA].bIsFixed || GraphData.Nodes[NodeIdxB].bIsFixed;
+		bool bHasFixed = GraphData.Nodes[NodeIdxA].bForceFixed || GraphData.Nodes[NodeIdxB].bForceFixed;
 		Notify->BodyPairs.Add(GraphData.Nodes[NodeIdxA].BoneName);
 		Notify->BodyPairs.Add(GraphData.Nodes[NodeIdxB].BoneName);
 		Notify->bBodyPairsIsParentDominates.Add(bHasFixed);
@@ -863,7 +863,7 @@ void FRelativeBodyBakeUtils::WritePropsNotify(
 		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
-		bool bHasFixed = GraphData.Nodes[NodeIdxA].bIsFixed || GraphData.Nodes[NodeIdxB].bIsFixed;
+		bool bHasFixed = GraphData.Nodes[NodeIdxA].bForceFixed || GraphData.Nodes[NodeIdxB].bForceFixed;
 		Notify->PropsPairs.Add(GraphData.Nodes[NodeIdxA].BoneName);
 		Notify->PropsPairs.Add(GraphData.Nodes[NodeIdxB].BoneName);
 		Notify->bPropsPairsIsParentDominates.Add(bHasFixed);

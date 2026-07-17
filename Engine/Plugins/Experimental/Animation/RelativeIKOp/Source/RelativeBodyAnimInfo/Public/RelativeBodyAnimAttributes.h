@@ -32,15 +32,15 @@ struct FRelativeBodyNodeData
 	// Local body/prop transform
 	UPROPERTY()
 	FTransform LocalOffsetTfm = FTransform::Identity;
-	// Is this a fixed (e.g. body bone)
+	// Force this node fixed (even if it would otherwise be a valid target)
 	UPROPERTY()
-	bool bIsFixed = false;
-	// Don't retarget transform
+	uint8 bForceFixed : 1 = false;
+	// Attach-bone for props
 	UPROPERTY()
-	bool bAttachBone = false;
-	// Allow scaling
+	uint8 bAttachBone : 1 = false;
+	// Allow per-frame scale computation
 	UPROPERTY()
-	bool bAllowScale = false;
+	uint8 bAllowScale : 1 = false;
 };
 
 // Represents one endpoint of an edge: the node this end of the edge attaches to.
@@ -53,6 +53,10 @@ struct FRelativeBodyEdgeNodeData
 	// Node info index
 	UPROPERTY()
 	int8 NodeIndex = INDEX_NONE;
+	
+	// True for the body-side anchor that contributes to pelvic motion offset (e.g. pelvis in pelvis-prop edge)
+	UPROPERTY()
+	uint8 bPelvisOffsetAnchor : 1 = false;
 };
 
 USTRUCT(BlueprintType)
@@ -61,10 +65,7 @@ struct FRelativeBodyPairData
 	GENERATED_BODY()
 
 	// NOTE: No edge-node references since we always organize edges/pair endpoints as EdgeNodeIdx = 2*EdgeIdx + [0,1]
-
-	// Does this edge contribute to pelvic motion op
-	UPROPERTY()
-	bool bContributeToPelvisMotion = false;
+	
 	// Constraint type of this pair, constraint type is always on the fixed node (currently 2*EdgeIdx + 1)
 	// TODO: Can/should we allow interacting constraints (e.g. movable planar constraints, etc.)
 	UPROPERTY()

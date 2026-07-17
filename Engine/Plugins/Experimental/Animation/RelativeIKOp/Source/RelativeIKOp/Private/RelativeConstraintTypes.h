@@ -2,7 +2,6 @@
 #pragma once
 
 #include "Math/Transform.h"
-#include "Misc/CoreMiscDefines.h"
 
 #include "RelativeConstraintTypes.generated.h"
 
@@ -52,15 +51,6 @@ struct FRelativeConstraintComputeParams
 	// Interpolation alpha for spring constraint (should always be 0.5 for now)
 	double RetargetSpringAlpha = 0.5;
 };
-
-// template <typename T>
-// struct CheckDistEnumMatch
-// {
-// 	static const constexpr bool Value = static_cast<int8>(T::Linear) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Linear)
-// 		&& static_cast<int8>(T::Quadratic) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Quadratic)
-// 		&& static_cast<int8>(T::Cubic) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Cubic)
-// 		&& static_cast<int8>(T::Quartic) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Quartic);
-// };
 
 // Settings for amplifying some weights to keep e.g. hands on props
 struct FRelativeConstraintAmplifyParams
@@ -200,6 +190,13 @@ struct FNodeTargetFrameData
 	
 	// Base scale (setting) for attach bones
 	double BaseAttachScale = 1.0;
+
+	// Whether to maintain AccumDeltaPos for this node
+	bool bAccumulateDelta = false;
+	// Whether to apply damping clamp in the solver for this node
+	bool bIsDamped = false;
+	// Node is fixed (if solve frame will treat node as fixed)
+	bool bIsFixed = true;
 };
 
 // Holds per-node (mostly target) data we keep around between frames
@@ -212,6 +209,12 @@ struct FNodeTargetDeltaData
 	FVector AccumDeltaPos = FVector::ZeroVector;
 	// Integrated delta over attach scales (accumulated scale diff from base)
 	double AccumDeltaScale = 0.0;
+};
+
+struct FTargetEffectPair
+{
+	int32 TargetIdx = INDEX_NONE;
+	int32 EdgeNodeIdx = INDEX_NONE;
 };
 
 // Container for relative body target references and graph effect indices
@@ -227,8 +230,8 @@ public:
 
 	// Add target by node index
 	void AddTarget(int32 NodeIdx, FName BoneName, int32 GoalIdx);
-	// Add effect edge-node index for target
-	void AddTargetEffectEdgeNode(int32 TargetIdx, int32 EdgeNodeIdx);
+	// Add all effect edge-node indices for targets (NOTE: Only add after all targets created)
+	void AddTargetEffects(int32 NumEdgeNodes, const TArray<FTargetEffectPair>& EffectPairs);
 	
 	// Find target index from node idx
 	int32 FindTargetIndex(int32 NodeIdx) const;
@@ -242,6 +245,8 @@ public:
 	// TODO: More generalized (virtual) goal/bone setup 
 	// Get IKGoal index (into IKGoal container) INDEX_NONE => bone target
 	int32 GetGoalIndex(int32 TargetIdx) const;
+	// Is the specified edge part of a target (either end)
+	bool IsEdgeActive(int32 EdgeIdx) const;
 	
 	// Target effect indices
 	TConstArrayView<int32> GetEffectIndices(int32 TargetIdx) const;
@@ -259,9 +264,13 @@ private:
 		int32 GoalIdx = INDEX_NONE;
 	};
 	
-	// Targets
+	// Target data
 	TArray<FConstraintTargetData> Targets;
-	// TODO: Potentially use sparse index for keeping accessors close together (profile to check if build-time costs more than access)
-	// Effect indices for all targets
-	TArray<TArray<int32>> TargetEdgeNodeEffectIndices;
+	
+	// List of edges marked true if has at least one active target
+	TBitArray<> ActiveEdges;
+	
+	// Effect indices for all targets (flat CSR compressed for locality)
+	TArray<int32> TargetEffectOffsets;
+	TArray<int32> TargetEdgeNodeEffectIdxCSR;
 };

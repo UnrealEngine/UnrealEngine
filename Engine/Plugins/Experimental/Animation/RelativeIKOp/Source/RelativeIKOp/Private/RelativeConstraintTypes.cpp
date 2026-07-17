@@ -8,10 +8,13 @@
 
 // --- FRelativeNodeTargetContainer Implementation ---
 
-void FRelativeNodeTargetContainer::Reset(int NumNodes)
+void FRelativeNodeTargetContainer::Reset(int32 NumNodes)
 {
 	Targets.Reset(NumNodes);
-	TargetEdgeNodeEffectIndices.Reset(NumNodes);
+	ActiveEdges.Reset();
+	
+	TargetEffectOffsets.Reset();
+	TargetEdgeNodeEffectIdxCSR.Reset();
 }
 
 int32 FRelativeNodeTargetContainer::NumTargets() const
@@ -24,15 +27,44 @@ void FRelativeNodeTargetContainer::AddTarget(int32 NodeIdx, FName BoneName, int3
 	// Can enforce or check sorted to do binsearch (test w/ profiling)
 	// bool bValidNodeOrder = TargetNodeIndices.IsEmpty() || NodeIdx > TargetNodeIndices.Last(); 
 	// ensure(NodeIdx >= 0 && bValidNodeOrder);
-	TargetEdgeNodeEffectIndices.Add({});
 	Targets.Add({NodeIdx, BoneName, GoalIdx});
 }
 
-void FRelativeNodeTargetContainer::AddTargetEffectEdgeNode(int32 TargetIdx, int32 EdgeNodeIdx)
+void FRelativeNodeTargetContainer::AddTargetEffects(int32 NumEdgeNodes, const TArray<FTargetEffectPair>& EffectPairs)
 {
-	// TODO: Dedup checks?
-	ensure(TargetEdgeNodeEffectIndices.IsValidIndex(TargetIdx));
-	TargetEdgeNodeEffectIndices[TargetIdx].Add(EdgeNodeIdx);
+	// NOTE: this is an assumption about the graph structure (always true but this is a coupling issue)
+	ActiveEdges.Init(false, NumEdgeNodes/2);
+	
+	// Prepare to init CSR
+	TargetEffectOffsets.Init(0, Targets.Num()+1);
+	TargetEdgeNodeEffectIdxCSR.Init(INDEX_NONE, EffectPairs.Num());
+	
+	// For each target get count/add to csr list
+	TArray<int32> TargetEffectCounts;
+	TargetEffectCounts.Init(0, Targets.Num());
+	for (const FTargetEffectPair& EffectPair : EffectPairs)
+	{
+		const int32 TargetIdx = EffectPair.TargetIdx;
+		TargetEffectCounts[TargetIdx] += 1;
+		
+		// Mark edge active (it's on some target if it's in the pairs)
+		const int32 EdgeIdx = EffectPair.EdgeNodeIdx / 2;
+		ActiveEdges[EdgeIdx] = true;
+	}
+	
+	for (int32 TargetIdx = 0; TargetIdx < Targets.Num(); ++TargetIdx)
+	{
+		TargetEffectOffsets[TargetIdx+1] = TargetEffectOffsets[TargetIdx] + TargetEffectCounts[TargetIdx];
+	}
+	
+	TargetEffectCounts.Init(0, Targets.Num());
+	for (const FTargetEffectPair& EffectPair : EffectPairs)
+	{
+		const int32 TargetIdx = EffectPair.TargetIdx;
+		int32 InsertIdx = TargetEffectOffsets[TargetIdx] + TargetEffectCounts[TargetIdx];
+		TargetEdgeNodeEffectIdxCSR[InsertIdx] = EffectPair.EdgeNodeIdx;
+		TargetEffectCounts[TargetIdx] += 1;
+	}
 }
 
 int32 FRelativeNodeTargetContainer::FindTargetIndex(int32 NodeIdx) const
@@ -64,10 +96,21 @@ int32 FRelativeNodeTargetContainer::GetGoalIndex(int32 TargetIdx) const
 	return Targets[TargetIdx].GoalIdx;
 }
 
+bool FRelativeNodeTargetContainer::IsEdgeActive(int32 EdgeIdx) const
+{
+	return ActiveEdges.IsValidIndex(EdgeIdx) && ActiveEdges[EdgeIdx];
+}
+
 TArrayView<const int32> FRelativeNodeTargetContainer::GetEffectIndices(int32 TargetIdx) const
 {
-	ensure(TargetEdgeNodeEffectIndices.IsValidIndex(TargetIdx));
-	int32 Count = TargetEdgeNodeEffectIndices[TargetIdx].Num();
-	const int32* StartPtr = TargetEdgeNodeEffectIndices[TargetIdx].GetData();
+	if (!ensure(TargetEffectOffsets.IsValidIndex(TargetIdx) && TargetEffectOffsets.IsValidIndex(TargetIdx+1)))
+	{
+		return TArrayView{TargetEdgeNodeEffectIdxCSR.GetData(), 0};
+	}
+	
+	const int32 Offset = TargetEffectOffsets[TargetIdx];
+	const int32 Count = TargetEffectOffsets[TargetIdx+1] - Offset;
+	const int32* StartPtr = TargetEdgeNodeEffectIdxCSR.GetData() + Offset;
+	
 	return TArrayView{StartPtr, Count};
 }

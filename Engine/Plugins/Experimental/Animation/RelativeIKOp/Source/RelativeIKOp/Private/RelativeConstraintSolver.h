@@ -27,3 +27,17 @@ void SolveConstraints(
 	  const FRelativeConstraintSolverParams& SolveParams,
 	  bool bSolveAttachScale,
 	  bool bApplyDamping);
+
+// Apply solved deltas to the target pose overlay (blends each target from its goal/FK
+// fallback toward the constraint-satisfying position by BlendWeight). Writes SolverContext.TargetPose.
+void ApplyConstraintDeltas(
+	  FRelativeConstraintsContext& SolverContext,
+	  const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
+	  const TArray<FVector>& TargetOriginLocs);
+
+// Update per-node delta history (source velocity + accumulated pos/scale deltas) for next frame.
+// Writes SolverContext.DeltaData.
+void UpdateConstraintNodeDeltas(
+	  FRelativeConstraintsContext& SolverContext,
+	  const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
+	  bool bSolveWithPropDamping);

@@ -1,0 +1,19 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Containers/Array.h"
+#include "Math/Transform.h"
+
+struct FRelativePinBoneData;
+struct FRetargetSkeleton;
+struct FIKRetargetProcessor;
+
+// Parent-bone transform for BoneIndex within InPose, or identity if the bone has no parent.
+const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, int32 BoneIndex, const TArray<FTransform>& InPose);
+
+// Compute the target transform for a pinned bone from its pin settings and the current source pose.
+FTransform ComputePinBoneTransform(
+	const FRelativePinBoneData& PinData,
+	const FIKRetargetProcessor& Processor,
+	const TArray<FTransform>& InSourceGlobalPose,
+	const TArray<FTransform>& OutTargetGlobalPose);
