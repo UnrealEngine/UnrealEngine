@@ -377,6 +377,30 @@ namespace MaterialReflection
 	}
 
 #endif //WITH_VERSE_COMPILER
+	FName GetAccessorStoragePublicName(const FProperty* Property)
+	{
+		FString InternalName = Property->GetName();
+		if (InternalName.RemoveFromEnd(TEXT("__Internal"), ESearchCase::CaseSensitive))
+		{
+			if (const UVerseClass* VerseClass = Cast<UVerseClass>(Property->GetOwnerClass()))
+			{
+				const FName PublicVarFName(*InternalName);
+				if (VerseClass->FindAccessors(PublicVarFName))
+				{
+					return Verse::Names::UEPropToVerseFName(PublicVarFName);
+				}
+			}
+		}
+
+		return NAME_None;
+	}
+
+	// Getter/setter reflected classes store the value in the backing property; the material parameter is named after the public var
+	static FName GetMaterialParameterNameForProperty(const FProperty* Property)
+	{
+		const FName PublicName = GetAccessorStoragePublicName(Property);
+		return PublicName.IsNone() ? Verse::Names::UEPropToVerseFName(Property->GetFName()) : PublicName;
+	}
 
 	void SetMaterialParametersFromProperty(UMaterialInstanceDynamic* Material, const FProperty* Property, const UObject* Container, FName PropertyName)
 	{
@@ -449,24 +473,13 @@ namespace MaterialReflection
 
 		for (TFieldIterator<FProperty> PropIt(VerseClass); PropIt; ++PropIt)
 		{
-			FName VerseName = Verse::Names::UEPropToVerseFName(PropIt->GetFName());
-	
-			SetMaterialParametersFromProperty(Material, *PropIt, VerseMaterial, FName(VerseName));
+			SetMaterialParametersFromProperty(Material, *PropIt, VerseMaterial, GetMaterialParameterNameForProperty(*PropIt));
 		}
 	}
 
 	void SetMaterialParameterFromProperty(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial, const FProperty* Property)
 	{
-		bool bIsVerseName = false;
-		const FString PropertyName = Property->GetName();
-		const FString PropertyVerseName = Verse::Names::UEPropToVerseName(PropertyName, &bIsVerseName);
-
-		if (bIsVerseName && PropertyName.EndsWith("__Internal"))
-		{
-			return;
-		}
-
-		SetMaterialParametersFromProperty(Material, Property, VerseMaterial, FName(PropertyVerseName));
+		SetMaterialParametersFromProperty(Material, Property, VerseMaterial, GetMaterialParameterNameForProperty(Property));
 	}
 
 }

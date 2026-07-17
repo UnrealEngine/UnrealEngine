@@ -46,6 +46,9 @@ namespace MaterialReflection
 	};
 #endif //WITH_VERSE_COMPILER
 
+	/** If Property is a getter/setter reflection backing store, returns the unmangled public var name, otherwise NAME_None. */
+	VERSEASSETS_API FName GetAccessorStoragePublicName(const FProperty* Property);
+
 	void SetMaterialParametersFromVerseMaterial(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial);
 	void SetMaterialParameterFromProperty(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial, const FProperty* Property);
 	void SetMaterialParametersFromProperty(UMaterialInstanceDynamic* Material, const FProperty* Property, const UObject* Container, FName PropertyName);

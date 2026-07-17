@@ -5,9 +5,13 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Assets/AssetTypes.h"
+#include "Assets/VerseMaterialReflection.h"
+#include "DetailBuilderTypes.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailGroup.h"
+#include "IDetailPropertyRow.h"
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
@@ -36,6 +40,13 @@ namespace VerseAssetCustomizationsPrivate
 		TEXT("2 - Enabled")
 	);
 
+	static bool GShowVerseAssetAccessorParamsInline = true;
+	static FAutoConsoleVariableRef CVarShowVerseAssetAccessorParamsInline(
+		TEXT("Verse.UI.ShowVerseAssetAccessorParamsInline"),
+		GShowVerseAssetAccessorParamsInline,
+		TEXT("Show inline rows for getter/setter (accessor) backed verse asset parameters in the editor details panel")
+	);
+
 	static bool ShowVerseAssetParamsInline(const TSharedRef<IPropertyHandle>& PropertyHandle)
 	{
 		if (GShowVerseAssetParamsInline == 2)
@@ -59,6 +70,69 @@ namespace VerseAssetCustomizationsPrivate
 			}
 		}
 		return false;
+	}
+
+	// Getter/setter reflection generates no FProperty for the public accessor var (its @editable is dropped by codegen); the only FProperty per param
+	// is the non-editable backing var. Synthesize rows for those so the params still inline, labeled with the public name.
+	static void AddAccessorBackedParamRows(const TSharedRef<IPropertyHandle>& PropertyHandle, IDetailChildrenBuilder& ChildBuilder)
+	{
+		TArray<void*> RawData;
+		PropertyHandle->AccessRawData(RawData);
+
+		TArray<UObject*> AssetInstances;
+		AssetInstances.Reserve(RawData.Num());
+		for (void* Data : RawData)
+		{
+			verse::asset** AssetPtrRawData = static_cast<verse::asset**>(Data);
+			if (AssetPtrRawData && *AssetPtrRawData)
+			{
+				AssetInstances.Add(*AssetPtrRawData);
+			}
+		}
+
+		if (AssetInstances.IsEmpty() || AssetInstances.Num() != RawData.Num())
+		{
+			return;
+		}
+
+		// Ensure same class for multi-selection.
+		const UClass* CommonClass = AssetInstances[0]->GetClass();
+		// Material rows go under a "Material Parameters" category header.
+		bool bUseMaterialGroup = CommonClass->IsChildOf<verse::material>();
+		for (const UObject* Instance : AssetInstances)
+		{
+			bUseMaterialGroup &= Instance->GetClass() == CommonClass;
+		}
+		IDetailGroup* MaterialGroup = nullptr;
+		const FAddPropertyParams RowParams = FAddPropertyParams().ForceShowProperty();
+
+		for (TFieldIterator<FProperty> It(CommonClass); It; ++It)
+		{
+			const FProperty* Property = *It;
+			if (Property->HasAnyPropertyFlags(CPF_Edit) || Property->IsA<FObjectPropertyBase>())
+			{
+				continue;
+			}
+
+			const FName PublicName = verse::MaterialReflection::GetAccessorStoragePublicName(Property);
+			if (PublicName.IsNone())
+			{
+				continue;
+			}
+
+			if (bUseMaterialGroup && !MaterialGroup)
+			{
+				MaterialGroup = &ChildBuilder.AddGroup("MaterialParameters", LOCTEXT("MaterialParametersCategory", "Material Parameters"), /*bStartExpanded*/ true);
+				MaterialGroup->SetDisplayMode(EDetailGroupDisplayMode::Category);
+			}
+
+			IDetailPropertyRow* Row = MaterialGroup ? &MaterialGroup->AddExternalObjectProperty(AssetInstances, Property->GetFName(), EPropertyLocation::Default, RowParams)
+			                                        : ChildBuilder.AddExternalObjectProperty(AssetInstances, Property->GetFName(), RowParams);
+			if (Row)
+			{
+				Row->DisplayName(FText::FromName(PublicName));
+			}
+		}
 	}
 } // namespace VerseAssetCustomizationsPrivate
 
@@ -304,6 +378,11 @@ void FVerseAssetCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InP
 	{
 		TSharedPtr<IPropertyHandle> ChildHandle = SubAssetPropertyHandle->GetChildHandle(ChildIndex);
 		IDetailPropertyRow& PropertyRow = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+	}
+
+	if (VerseAssetCustomizationsPrivate::GShowVerseAssetAccessorParamsInline)
+	{
+		VerseAssetCustomizationsPrivate::AddAccessorBackedParamRows(InPropertyHandle, ChildBuilder);
 	}
 }
 
