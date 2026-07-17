@@ -141,6 +141,8 @@ private:
 
 		bool AreTexturesStreamedIn();
 		bool IsBeyondEvictionRange(const TArray<FVector>& Cameras) const;
+		/** Validate that the component is valid, as well as its landscape info and main landscape actor */
+		bool IsComponentValid() const;
 	};
 
 	// components in the Pending state are also tracked in a priority heap, using this structure
