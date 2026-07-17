@@ -638,19 +638,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 
 		FSkeletalMeshObjectLOD& LOD = LODs.Emplace_GetRef(SkeletalMeshRenderData, LODIndex, InFeatureLevel, RecreateMorphVertexBuffer, GPUSkinTechnique);
 
-		bool bHasValidSections = false;
-
-		for (const FSkelMeshRenderSection& Section : GetRenderSections(LODIndex))
-		{
-			if (Section.IsValid())
-			{
-				bHasValidSections = true;
-				break;
-			}
-		}
-
-		// Fall back to vertex factory buffer allocation mode if any of the LOD's require it or if an LOD has no valid sections in it.
-		if (!bHasValidSections || GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
+		if (GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
 		{
 			BoneTransformAllocationMode = EBoneTransformAllocationMode::VertexFactory;
 		}

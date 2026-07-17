@@ -135,6 +135,11 @@ public:
 
 	virtual const FGuid& GetTransformProviderId() const;
 
+	/** Returns the provider the scene extension should dispatch through. When the proxy has
+	 *  no valid sections (bHasNoValidSections), returns the ref-pose provider regardless of
+	 *  the virtual GetTransformProviderId — the degenerate-LOD fallback policy lives here. */
+	ENGINE_API const FGuid& GetTransformProviderIdWithFallback() const;
+
 private:
 	bool SetLOD(int32 InLODIndex)
 	{
@@ -173,6 +178,7 @@ protected:
 	uint8 bHasScale                     : 1 = false;
 	uint8 bHasUnifiedBoneMap            : 1 = false;
 	uint8 bHasSocketsInBoneMap          : 1 = false;
+	uint8 bHasNoValidSections           : 1 = false;
 	uint8 bUseSkeletonBatching          : 1 = false;
 	uint8 bUseInstancing                : 1 = false;
 

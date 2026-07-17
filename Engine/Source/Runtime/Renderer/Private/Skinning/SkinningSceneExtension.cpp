@@ -1205,7 +1205,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
 
 					FHeaderData NewHeader;
-					NewHeader.ProviderId                  = Proxy->GetTransformProviderId();
+					NewHeader.ProviderId                  = Proxy->GetTransformProviderIdWithFallback();
 					NewHeader.PrimitiveSceneInfo          = PrimitiveSceneInfo;
 					NewHeader.Proxy                       = Proxy;
 					NewHeader.MeshObject                  = MeshObject;
@@ -1312,6 +1312,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 					HeaderData.MaxBoneMapCount       = HeaderData.Proxy->GetMaxBoneMapCount();
 					HeaderData.MaxBoneHierarchyCount = HeaderData.Proxy->GetMaxBoneHierarchyCount();
 					HeaderData.MaxObjectSpaceCount   = HeaderData.Proxy->GetMaxBoneObjectSpaceCount();
+					HeaderData.ProviderId            = HeaderData.Proxy->GetTransformProviderIdWithFallback();
+					HeaderData.bIsRefPose            = HeaderData.ProviderId == RefPoseProviderId;
 
 					AllocationUpdateList.Emplace(PrimitiveIndex);
 				}
@@ -1819,7 +1821,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			return;
 		}
 
-		if (bProvidersEnabled && Data.Proxy->GetTransformProviderId().IsValid())
+		if (bProvidersEnabled && Data.Proxy->GetTransformProviderIdWithFallback().IsValid())
 		{
 			return;
 		}

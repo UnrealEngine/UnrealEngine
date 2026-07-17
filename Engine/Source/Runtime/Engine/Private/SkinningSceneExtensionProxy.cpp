@@ -151,35 +151,37 @@ void FSkinningSceneExtensionProxy::GetSocketBoneIndices(const USkinnedAsset* InS
 void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 {
 	check(BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap);
-	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(bHasUnifiedBoneMap ? MeshObject->GetMinLOD() : LODIndex);
-	check(!Sections.IsEmpty());
+	bHasNoValidSections = false;
 
 	MaxBoneTransformCount = 0;
-	for (const FSkelMeshRenderSection& Section : Sections)
-	{
-		if (Section.IsValid())
-		{
-			MaxBoneTransformCount += Section.BoneMap.Num();
+	BoneMap.Reset();
 
-			// Only use the first found section in unified mode since they are all the same.
-			if (bHasUnifiedBoneMap)
+	if (bHasUnifiedBoneMap)
+	{
+		const TConstArrayView<FBoneIndexType> UnifiedBoneMap = MeshObject->GetSkeletalMeshRenderData().GetUnifiedBoneMap();
+		MaxBoneTransformCount = UnifiedBoneMap.Num();
+		BoneMap.Append(UnifiedBoneMap.GetData(), UnifiedBoneMap.Num());
+	}
+	else
+	{
+		const TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(LODIndex);
+		for (const FSkelMeshRenderSection& Section : Sections)
+		{
+			if (Section.IsValid())
 			{
-				break;
+				MaxBoneTransformCount += Section.BoneMap.Num();
 			}
 		}
-	}
-	BoneMap.Empty(MaxBoneTransformCount);
 
-	for (const FSkelMeshRenderSection& Section : Sections)
-	{
-		if (Section.IsValid())
+		if (MaxBoneTransformCount > 0)
 		{
-			BoneMap.Append(Section.BoneMap);
-
-			// Only use the first found section in unified mode since they are all the same.
-			if (bHasUnifiedBoneMap)
+			BoneMap.Empty(MaxBoneTransformCount);
+			for (const FSkelMeshRenderSection& Section : Sections)
 			{
-				break;
+				if (Section.IsValid())
+				{
+					BoneMap.Append(Section.BoneMap);
+				}
 			}
 		}
 	}
@@ -196,13 +198,28 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 		MaxBoneTransformCount = BoneMap.Num();
 	}
 
-	check(MaxBoneTransformCount > 0);
+	if (MaxBoneTransformCount == 0)
+	{
+		MaxBoneTransformCount = 1;
+		BoneMap.Add(0);
+		bHasNoValidSections = true;
+	}
 }
 
 const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderId() const
 {
 	static FGuid MeshObjectProviderId(ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID);
 	return MeshObjectProviderId;
+}
+
+const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderIdWithFallback() const
+{
+	if (bHasNoValidSections)
+	{
+		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+		return RefPoseProviderId;
+	}
+	return GetTransformProviderId();
 }
 
 FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
@@ -217,7 +234,7 @@ FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
 
 	bool bSucceeded = false;
 
-	const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
+	const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0 || bHasNoValidSections;
 	if (!bForceRefPose && GetSkinnedAsset() && TransformProvider != nullptr && TransformProvider->IsEnabled())
 	{
 		TransformProviderProxy = TransformProvider->CreateRenderProxy(this);
