@@ -102,6 +102,7 @@
 #include "UnrealWidget.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportLegacyClickInteraction.h"
+#include "Tools/ControlRigPoseController.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
 
@@ -225,7 +226,6 @@ FControlRigEditMode::FControlRigEditMode()
 	, InteractionType((uint8)EControlRigInteractionType::None)
 	, bIsConstructionEventRunning(false)
 {
-	StoredPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
 	DetailKeyFrameCache = MakeShared<FDetailKeyFrameCacheAndHandler>();
 
 	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
@@ -2609,11 +2609,6 @@ void FControlRigEditMode::AddReferencedObjects( FReferenceCollector& Collector )
 	}
 	
 	Collector.AddReferencedObject(AnimDetailsProxyManager);
-	
-	if (StoredPose)
-	{
-		Collector.AddReferencedObject(StoredPose);
-	}
 }
 
 void FControlRigEditMode::ClearRigElementSelection(uint32 InTypes)
@@ -7050,16 +7045,14 @@ void FControlRigEditMode::SelectMirroredControls()
 	}
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectMirroredControls", "Select Mirrored Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
-	
+	FControlRigPoseController Controller;
 	for (UControlRig* ControlRig : ControlRigs)
 	{
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false, false/*bSaveValues*/);
-			TempPose->SelectControls(ControlRig, true);
+			Controller.SavePose(ControlRig, false, false/*bSaveValues*/);
+			Controller.SelectControls(ControlRig, true);
 		}
 	}
 }
@@ -7075,15 +7068,14 @@ void FControlRigEditMode::AddMirroredControlsToSelection()
 	}
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("AddMirroredControlsToSelection", "Add Mirrored Controls to Selection"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
+	FControlRigPoseController Controller;
 	for (UControlRig* ControlRig : ControlRigs)
 	{
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false, false/*bSaveValues*/);
-			TempPose->SelectControls(ControlRig, true, false);
+			Controller.SavePose(ControlRig, false, false/*bSaveValues*/);
+			Controller.SelectControls(ControlRig, true, false);
 		}
 	}
 }
@@ -7091,51 +7083,21 @@ void FControlRigEditMode::AddMirroredControlsToSelection()
 /** Put Selected Controls To Mirrored Pose*/
 void FControlRigEditMode::MirrorSelectedControls()
 {
-	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-	if (ControlRigs.Num() == 0)
-	{
-		return;
-	}
-	FScopedTransaction ScopedTransaction(LOCTEXT("MirrorSelectedControls", "Mirror Selected Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
-
-	for (UControlRig* ControlRig : ControlRigs)
-	{
-		if (ControlRig)
-		{
-			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, true);
-			TempPose->PastePose(ControlRig, /*setkey*/false, true);
-		}
-	}
+	const TArray<UControlRig*> AllControlRigs = GetControlRigsArray(false);
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(AllControlRigs);
+	const UControlRigEditModeSettings* Settings = GetSettings();
+	FControlRigPoseController::MirrorControls(AllControlRigs, SelectedControlRigs, GetWeakSequencer().Pin(), /*bMirrorUnselected*/false,
+		Settings->bMirrorControlsOnKeys, Settings->bMirrorControlsAtCurrentTime, Settings->bMirrorControlsCopyTangents, Settings->bMirrorControlsFlipTangents);
 }
 
 /** Put Unselected Controls To Mirrored selcted controls*/
 void FControlRigEditMode::MirrorUnselectedControls()
 {
-	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-	if (ControlRigs.Num() == 0)
-	{
-		return;
-	}
-	FScopedTransaction ScopedTransaction(LOCTEXT("MirrorSelectedControls", "Mirror Selected Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
-
-	for (UControlRig* ControlRig : ControlRigs)
-	{
-		if (ControlRig)
-		{
-			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false);
-			TempPose->SelectControls(ControlRig, true); //select mirrored controls
-			TempPose->PastePose(ControlRig, /*setkey*/false, true); //paste it
-			TempPose->SelectControls(ControlRig, false);//put it back
-		}
-	}
+	const TArray<UControlRig*> AllControlRigs = GetControlRigsArray(false);
+	const TArray<UControlRig*> SelectedControlRigs = GetControlRigsWithSelectedControls(AllControlRigs);
+	const UControlRigEditModeSettings* Settings = GetSettings();
+	FControlRigPoseController::MirrorControls(AllControlRigs, SelectedControlRigs, GetWeakSequencer().Pin(), /*bMirrorUnselected*/true,
+		Settings->bMirrorControlsOnKeys, Settings->bMirrorControlsAtCurrentTime, Settings->bMirrorControlsCopyTangents, Settings->bMirrorControlsFlipTangents);
 }
 
 /** Select All Controls*/
@@ -7148,15 +7110,14 @@ void FControlRigEditMode::SelectAllControls()
 		return;
 	}
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectAllControls", "Select All Controls"), !GIsTransacting);
-	FGCScopeGuard Guard;
-	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
+	FControlRigPoseController Controller;
 	for (UControlRig* ControlRig : ControlRigs)
 	{
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, true, false/*bSaveValues*/); //this will save the whole pose
-			TempPose->SelectControls(ControlRig);
+			Controller.SavePose(ControlRig, true, false/*bSaveValues*/); //this will save the whole pose
+			Controller.SelectControls(ControlRig);
 		}
 	}
 }
@@ -7164,17 +7125,14 @@ void FControlRigEditMode::SelectAllControls()
 /** Save a pose of selected controls*/
 void FControlRigEditMode::SavePose(int32 PoseNum)
 {
-	if (StoredPose)
+	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
+	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
+	for (UControlRig* ControlRig : ControlRigs)
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-		ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-		for (UControlRig* ControlRig : ControlRigs)
+		if (ControlRig)
 		{
-			if (ControlRig)
-			{
-				StoredPose->SavePose(ControlRig, false);
-				return;
-			}
+			StoredPose.SavePose(ControlRig, false);
+			return;
 		}
 	}
 }
@@ -7182,34 +7140,31 @@ void FControlRigEditMode::SavePose(int32 PoseNum)
 /** Select controls in saved pose*/
 void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 {
-	if (StoredPose)
+	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
+	if (ControlRigs.Num() < 0)
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-		if (ControlRigs.Num() < 0)
-		{
-			return;
-		}
-		else if (ControlRigs.Num() == 1 && ControlRigs[0])
-		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("SelectPoseControls", "Select Pose Controls"), !GIsTransacting);
-			ControlRigs[0]->Modify();
-			StoredPose->SelectControls(ControlRigs[0], bMirror);
-			return;
-		}
-		ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-		if (ControlRigs.Num() == 0)
-		{
-			return;
-		}
+		return;
+	}
+	else if (ControlRigs.Num() == 1 && ControlRigs[0])
+	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("SelectPoseControls", "Select Pose Controls"), !GIsTransacting);
+		ControlRigs[0]->Modify();
+		StoredPose.SelectControls(ControlRigs[0], bMirror);
+		return;
+	}
+	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
+	if (ControlRigs.Num() == 0)
+	{
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("SelectPoseControls", "Select Pose Controls"), !GIsTransacting);
 
-		for (UControlRig* ControlRig : ControlRigs)
+	for (UControlRig* ControlRig : ControlRigs)
+	{
+		if (ControlRig)
 		{
-			if (ControlRig)
-			{
-				ControlRig->Modify();
-				StoredPose->SelectControls(ControlRig, bMirror);
-			}
+			ControlRig->Modify();
+			StoredPose.SelectControls(ControlRig, bMirror);
 		}
 	}
 }
@@ -7217,23 +7172,20 @@ void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 /** Paste saved pose */
 void FControlRigEditMode::PastePose(bool bMirror, int32 PoseNum)
 {
-	if (StoredPose)
+	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
+	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
+	if (ControlRigs.Num() == 0)
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-		ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-		if (ControlRigs.Num() == 0)
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("PastePose", "Paste Pose"), !GIsTransacting);
+	for (UControlRig* ControlRig : ControlRigs)
+	{
+		if (ControlRig)
 		{
+			ControlRig->Modify();
+			StoredPose.PastePose(ControlRig,/*setkey*/false, bMirror);
 			return;
-		}
-		FScopedTransaction ScopedTransaction(LOCTEXT("PastePose", "Paste Pose"), !GIsTransacting);
-		for (UControlRig* ControlRig : ControlRigs)
-		{
-			if (ControlRig)
-			{
-				ControlRig->Modify();
-				StoredPose->PastePose(ControlRig,/*setkey*/false, bMirror);
-				return;
-			}
 		}
 	}
 }

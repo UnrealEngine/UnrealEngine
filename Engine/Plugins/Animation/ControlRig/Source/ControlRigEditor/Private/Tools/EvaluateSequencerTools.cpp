@@ -208,6 +208,52 @@ namespace AIE
 	}
 
 
+	void FEvalHelpers::EvaluateControlRigAtFrame(ISequencer* Sequencer, UControlRig* ControlRig, FFrameNumber Frame, bool bDoubleEvaluate)
+	{
+		if (!Sequencer || !ControlRig)
+		{
+			return;
+		}
+		UMovieSceneSequence* MovieSceneSequence = Sequencer->GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			return;
+		}
+
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		const FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
+		const FFrameTime GlobalTime = LocalToRootTransform.TryTransformTime(Frame).Get(Frame); //player evaluates in root time
+
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		const FFrameRate FrameRate = Context.GetFrameRate();
+		const double DeltaTime = FrameRate.AsDecimal() > 0.0 ? 1.0 / FrameRate.AsDecimal() : 0.0;
+
+		if (bDoubleEvaluate)
+		{
+			//first jump-in needs an extra template evaluate due to skeletal mesh component double buffering
+			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+		}
+		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+
+		if (UWorld* World = ControlRig->GetWorld())
+		{
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			const Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+			Controller.EvaluateAllConstraints();
+		}
+
+		if (ControlRig->IsAdditive())
+		{
+			ControlRig->EvaluateSkeletalMeshComponent(DeltaTime);
+		}
+		else
+		{
+			ControlRig->SetDeltaTime(DeltaTime);
+			ControlRig->Evaluate_AnyThread();
+		}
+	}
+
 	bool FEvalHelpers::CalculateWorldTransforms(UWorld* World, ISequencer* Sequencer, const UE::AIE::FFrameTimeByIndex& FrameTimeByIndex,
 		const TArray<int32>& Indices, TArray<UE::AIE::FActorAndWorldTransforms>& Actors, TMap<UControlRig*, UE::AIE::FControlRigAndWorldTransforms>& ControlRigs)
 	{

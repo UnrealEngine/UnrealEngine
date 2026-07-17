@@ -80,6 +80,47 @@ struct FRigControlCopy
 };
 
 /**
+* Optional context for FControlRigControlPose::PastePoseInternal, used by the editor pose controller to
+* paste at a specific time and key only specific channels (e.g. mirroring on selected keys). Left at its
+* defaults it reproduces the legacy paste exactly: current time, all transform channels, per-call mirror table.
+*/
+struct FControlRigPastePoseContext
+{
+	/** Time in seconds to write keys at. FLT_MAX means "use the current sequencer time" (legacy behavior). */
+	float LocalTimeSeconds = FLT_MAX;
+
+	/**
+	* When non-null, the paste is restricted to the controls in this map and each control keys only the
+	* listed channels. When null, the legacy rule applies: selected controls paste with the full mask.
+	*/
+	const TMap<FName, EControlRigContextChannelToKey>* ChannelMask = nullptr;
+
+	/** When non-null, shared across a multi-pose paste instead of building a per-call local mirror table. */
+	FControlRigPoseMirrorTable* SharedMirrorTable = nullptr;
+
+	/**
+	* When true, control values are applied with EControlRigSetKey::Never - no per-control auto-key fan-out and no
+	* forced additive solve. The caller is expected to key separately (e.g. one batched pass). Overrides bDoKey.
+	*/
+	bool bSuppressAutoKey = false;
+};
+
+/** Per-local-axis value flip signs (+1/-1) that mirroring applies to a control's translation, rotation and scale channels. */
+struct FControlRigMirrorChannelSigns
+{
+	FVector Translation = FVector::OneVector;
+	FVector Rotation = FVector::OneVector; // euler XYZ
+	FVector Scale = FVector::OneVector;
+};
+
+/**
+* Computes the per-axis value flip signs the pose mirror applies to ControlName - the matched-pair factors when a
+* mirror match exists, otherwise the mirror-axis reflection. Scalar/Vector2D controls are not spatially mirrored
+* (their values are copied), so their signs are all +1. Used to optionally flip copied key tangents when mirroring.
+*/
+UE_API FControlRigMirrorChannelSigns GetControlRigMirrorChannelSigns(UControlRig* ControlRig, const FName& ControlName);
+
+/**
 * The Data Stored For Each Pose and associated Functions to Store and Paste It
 */
 USTRUCT(BlueprintType)
@@ -95,10 +136,13 @@ struct FControlRigControlPose
 	~FControlRigControlPose() = default;
 
 	UE_API void SavePose(UControlRig* ControlRig, bool bUseAll, bool bSaveValues = true);
+	/** Saves only the named controls (cheaper than bUseAll when mirroring a subset - avoids per-control space-switch evaluates for controls you don't need). */
+	UE_API void SavePose(UControlRig* ControlRig, const TSet<FName>& InControlNames, bool bSaveValues = true);
 	UE_API void PastePose(UControlRig* ControlRig, bool bDoKey, bool bDoMirror);
 	UE_API void SetControlMirrorTransform(bool bDoLocalSpace, UControlRig* ControlRig, const FName& Name, bool bIsMatched,
 		const FTransform& GlobalTrnnsform, const FTransform& LocalTransform, bool bNotify, const  FRigControlModifiedContext& Context, bool bSetupUndo);
 	UE_API void PastePoseInternal(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TArray<FRigControlCopy>& ControlsToPaste);
+	UE_API void PastePoseInternal(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TArray<FRigControlCopy>& ControlsToPaste, const FControlRigPastePoseContext& PasteContext);
 	UE_API void BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bDoMirror, float BlendValue, bool bDoAdditive = false);
 
 	UE_API bool ContainsName(const FName& Name) const;

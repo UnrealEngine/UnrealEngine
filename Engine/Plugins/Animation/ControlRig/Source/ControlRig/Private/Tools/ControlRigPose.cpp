@@ -5,6 +5,7 @@
 
 #include "IControlRigObjectBinding.h"
 #include "ControlRig.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigPose)
 
@@ -14,53 +15,81 @@
 
 #define LOCTEXT_NAMESPACE "ControlRigPose"
 
+//Snapshots one control into OutControls. For controls in a non-default parent space this compensates by
+//switching to default parent space (which requires a rig evaluate) and restoring afterwards - hence saving a
+//large set of space-switched controls is expensive, and callers should save only the controls they need.
+static void SaveControlToPose(TArray<FRigControlCopy>& OutControls, UControlRig* ControlRig, FRigControlElement* ControlElement, bool bSaveValues)
+{
+	if (bSaveValues)
+	{
+		//we store poses in default parent space so if not in that space we need to compensate it
+		bool bHasNonDefaultParent = false;
+		FTransform GlobalTransform;
+		FRigElementKey SpaceKey = ControlRig->GetHierarchy()->GetActiveParent(ControlElement->GetKey());
+		if (SpaceKey != ControlRig->GetHierarchy()->GetDefaultParentKey())
+		{
+			bHasNonDefaultParent = true;
+			//to compensate we get the global, switch space, then reset global in that new space
+			GlobalTransform = ControlRig->GetHierarchy()->GetGlobalTransform(ControlElement->GetKey());
+			ControlRig->GetHierarchy()->SwitchToDefaultParent(ControlElement->GetKey());
+			ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
+
+			ControlRig->Evaluate_AnyThread();
+		}
+
+		FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
+		OutControls.Add(Copy);
+
+		if (bHasNonDefaultParent == true)
+		{
+			ControlRig->GetHierarchy()->SwitchToParent(ControlElement->GetKey(), SpaceKey);
+			ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
+		}
+	}
+	else
+	{
+		FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
+		OutControls.Add(Copy);
+	}
+}
+
 void FControlRigControlPose::SavePose(UControlRig* ControlRig, bool bUseAll, bool bSaveValues)
 {
 	if (!ControlRig)
 	{
 		return;
 	}
-	
+
 	TArray<FRigControlElement*> CurrentControls;
 	ControlRig->GetControlsInOrder(CurrentControls);
 	CopyOfControls.SetNum(0);
-	
+
 	for (FRigControlElement* ControlElement : CurrentControls)
 	{
 		if (ControlRig->GetHierarchy()->IsAnimatable(ControlElement) && (bUseAll || ControlRig->IsControlSelected(ControlElement->GetFName())))
 		{
-			if (bSaveValues)
-			{
-				//we store poses in default parent space so if not in that space we need to compensate it
-				bool bHasNonDefaultParent = false;
-				FTransform GlobalTransform;
-				FRigElementKey SpaceKey = ControlRig->GetHierarchy()->GetActiveParent(ControlElement->GetKey());
-				if (SpaceKey != ControlRig->GetHierarchy()->GetDefaultParentKey())
-				{
-					bHasNonDefaultParent = true;
-					//to compensate we get the global, switch space, then reset global in that new space
-					GlobalTransform = ControlRig->GetHierarchy()->GetGlobalTransform(ControlElement->GetKey());
-					ControlRig->GetHierarchy()->SwitchToDefaultParent(ControlElement->GetKey());
-					ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
+			SaveControlToPose(CopyOfControls, ControlRig, ControlElement, bSaveValues);
+		}
+	}
+	SetUpControlMap();
+}
 
-					ControlRig->Evaluate_AnyThread();
-				}
+void FControlRigControlPose::SavePose(UControlRig* ControlRig, const TSet<FName>& InControlNames, bool bSaveValues)
+{
+	if (!ControlRig)
+	{
+		return;
+	}
 
-				FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
-				CopyOfControls.Add(Copy);
+	TArray<FRigControlElement*> CurrentControls;
+	ControlRig->GetControlsInOrder(CurrentControls);
+	CopyOfControls.SetNum(0);
 
-				if (bHasNonDefaultParent == true)
-				{
-					ControlRig->GetHierarchy()->SwitchToParent(ControlElement->GetKey(), SpaceKey);
-					ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
-				}
-			}
-			else
-			{
-				FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
-				CopyOfControls.Add(Copy);
-
-			}
+	for (FRigControlElement* ControlElement : CurrentControls)
+	{
+		if (ControlRig->GetHierarchy()->IsAnimatable(ControlElement) && InControlNames.Contains(ControlElement->GetFName()))
+		{
+			SaveControlToPose(CopyOfControls, ControlRig, ControlElement, bSaveValues);
 		}
 	}
 	SetUpControlMap();
@@ -189,7 +218,76 @@ namespace UE::AIE
 	}
 }
 
+FControlRigMirrorChannelSigns GetControlRigMirrorChannelSigns(UControlRig* ControlRig, const FName& ControlName)
+{
+	FControlRigMirrorChannelSigns Signs;
+	if (!ControlRig || !ControlRig->GetHierarchy())
+	{
+		return Signs;
+	}
+	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	FRigControlElement* ControlElement = ControlRig->FindControl(ControlName);
+	if (!ControlElement)
+	{
+		return Signs;
+	}
+
+	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
+	const UControlRigPoseMirrorSettings* MirrorSettingsCDO = GetDefault<UControlRigPoseMirrorSettings>();
+	if (MirrorSettingsCDO)
+	{
+		MirrorAxis = MirrorSettingsCDO->MirrorAxis;
+	}
+
+	auto ToSign = [](double InValue) -> double { return InValue >= 0.0 ? 1.0 : -1.0; };
+
+	FControlRigPoseMirrorTable MirrorTable;
+	if (MirrorTable.IsMatched(ControlRig, ControlName))
+	{
+		//matched pair: reuse the same factor computation the paste uses (see PastePoseInternal)
+		FControlRigControlPose TempPose;
+		TempPose.SavePose(ControlRig, true, false /*bSaveValues*/);
+		if (FRigControlCopy* Matched = MirrorTable.GetControl(ControlRig, TempPose, ControlName, true /*bDoMirror*/))
+		{
+			if (FRigControlElement* MatchedElement = ControlRig->FindControl(Matched->Name))
+			{
+				const FTransform OrigTransform = Hierarchy->GetTransform(ControlElement, ERigTransformType::InitialGlobal);
+				const FTransform NewTransform = Hierarchy->GetTransform(MatchedElement, ERigTransformType::InitialGlobal);
+				const FVector TranslationFactor = UE::AIE::GetFactors(OrigTransform, NewTransform, MirrorAxis, false /*bUseCross*/);
+				const FVector RotationFactor = UE::AIE::GetFactors(OrigTransform, NewTransform, MirrorAxis, true /*bUseCross*/);
+				Signs.Translation = FVector(ToSign(TranslationFactor.X), ToSign(TranslationFactor.Y), ToSign(TranslationFactor.Z));
+				Signs.Rotation = FVector(ToSign(RotationFactor.X), ToSign(RotationFactor.Y), ToSign(RotationFactor.Z));
+			}
+		}
+	}
+	else if (MirrorSettingsCDO)
+	{
+		//unmatched: derive per-axis signs from the reflection applied to a unit translation and a small euler rotation
+		FRigVMMirrorSettings MirrorSettings;
+		MirrorSettings.MirrorAxis = MirrorSettingsCDO->MirrorAxis;
+		MirrorSettings.AxisToFlip = MirrorSettingsCDO->AxisToFlip;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			FVector Translation(0.0, 0.0, 0.0);
+			Translation[Axis] = 1.0;
+			const FVector MirroredTranslation = MirrorSettings.MirrorTransform(FTransform(FQuat::Identity, Translation)).GetTranslation();
+			Signs.Translation[Axis] = ToSign(MirroredTranslation[Axis]);
+
+			FVector Euler(0.0, 0.0, 0.0);
+			Euler[Axis] = 10.0; //small non-zero angle to read the sign of the mirrored component
+			const FVector MirroredEuler = MirrorSettings.MirrorTransform(FTransform(FQuat::MakeFromEuler(Euler), FVector::ZeroVector)).GetRotation().Euler();
+			Signs.Rotation[Axis] = ToSign(MirroredEuler[Axis]);
+		}
+	}
+	return Signs;
+}
+
 void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TArray<FRigControlCopy>& ControlsToPaste)
+{
+	PastePoseInternal(ControlRig, bDoKey, bDoMirror, ControlsToPaste, FControlRigPastePoseContext());
+}
+
+void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TArray<FRigControlCopy>& ControlsToPaste, const FControlRigPastePoseContext& PasteContext)
 {
 	if (!ControlRig || !ControlRig->GetHierarchy())
 	{
@@ -201,12 +299,19 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 		MirrorAxis = Settings->MirrorAxis;
 	}
 	FRigControlModifiedContext Context;
-	Context.SetKey = bDoKey ? EControlRigSetKey::Always : EControlRigSetKey::DoNotCare;
-	FControlRigPoseMirrorTable MirrorTable;
-	
+	//bSuppressAutoKey applies values with no keying (and, on additive rigs, no forced per-control solve) so the
+	//caller can key separately in one batched pass
+	Context.SetKey = PasteContext.bSuppressAutoKey ? EControlRigSetKey::Never : (bDoKey ? EControlRigSetKey::Always : EControlRigSetKey::DoNotCare);
+	//FLT_MAX (the default) writes keys at the current sequencer time; a real time keys at that time instead
+	Context.LocalTime = PasteContext.LocalTimeSeconds;
+
+	//share the mirror table across a multi-pose paste when one is supplied, otherwise use a per-call one
+	FControlRigPoseMirrorTable LocalMirrorTable;
+	FControlRigPoseMirrorTable& MirrorTable = PasteContext.SharedMirrorTable ? *PasteContext.SharedMirrorTable : LocalMirrorTable;
+
 	TArray<FRigControlElement*> SortedControls;
 	ControlRig->GetControlsInOrder(SortedControls);
-	
+
 	const bool bDoLocal = true;
 	const bool bSetupUndo = false;
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
@@ -219,12 +324,27 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 
 	for (FRigControlElement* ControlElement : SortedControls)
 	{
-		if (!ControlRig->IsControlSelected(ControlElement->GetFName()))
+		const FName ControlName = ControlElement->GetFName();
+
+		//when a channel mask is supplied it drives which controls paste (and which channels they key);
+		//otherwise we fall back to the legacy rule that the user's control selection drives the paste
+		EControlRigContextChannelToKey ChannelsToKey = EControlRigContextChannelToKey::AllTransform;
+		if (PasteContext.ChannelMask)
+		{
+			const EControlRigContextChannelToKey* FoundMask = PasteContext.ChannelMask->Find(ControlName);
+			if (FoundMask == nullptr)
+			{
+				continue;
+			}
+			ChannelsToKey = *FoundMask;
+		}
+		else if (!ControlRig->IsControlSelected(ControlName))
 		{
 			continue;
 		}
-		
-		FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig, *this, ControlElement->GetFName(), bDoMirror);
+		Context.KeyMask = (uint32)ChannelsToKey;
+
+		FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig, *this, ControlName, bDoMirror);
 		if (CopyRigControl)
 		{
 			//if not in default parent space we need to move it to default parent space first and then reset the global transforms
