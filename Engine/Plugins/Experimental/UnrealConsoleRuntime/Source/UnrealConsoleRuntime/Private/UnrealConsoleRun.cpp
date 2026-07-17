@@ -1447,8 +1447,7 @@ int FUnrealConsole::RunInteractive(const FString& /*StartupCmdLine*/)
 	// stdin isn't a console (piped input keeps cooked-mode line behavior).
 	UE::LineEditor::FRawModeScope RawMode;
 
-	bool bShouldExit = false;
-	while (!bShouldExit)
+	while (true)
 	{
 		// Blank line before every prompt — gives breathing room after the
 		// preceding output (engine logs, command result, separator) and also
@@ -1497,7 +1496,6 @@ int FUnrealConsole::RunInteractive(const FString& /*StartupCmdLine*/)
 
 		if (Result.bShouldExit)
 		{
-			bShouldExit = true;
 			break;
 		}
 
