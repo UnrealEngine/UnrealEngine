@@ -175,7 +175,7 @@ bool FInputIntegrationTriggerPulseTest::RunTest(const FString& Parameters)
 // Hold trigger - bIsOneShot = true
 // ============================================================
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputIntegrationTriggerHoldOneShotTest, "Input.Integration.Triggers.Hold.OneShot", BasicTriggerExtTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputIntegrationTriggerHoldOneShotTest, "Input.Integration.Triggers.HoldOneShot", BasicTriggerExtTestFlags)
 
 bool FInputIntegrationTriggerHoldOneShotTest::RunTest(const FString& Parameters)
 {

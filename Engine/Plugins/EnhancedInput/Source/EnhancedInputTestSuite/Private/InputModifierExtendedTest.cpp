@@ -118,7 +118,7 @@ bool FInputModifierSwizzleAxisTest::RunTest(const FString& Parameters)
 // Negate per-axis flags
 // ============================================================
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputModifierNegatePerAxisTest, "Input.Modifiers.Negate.PerAxis", BasicModifierExtTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputModifierNegatePerAxisTest, "Input.Modifiers.NegatePerAxis", BasicModifierExtTestFlags)
 
 bool FInputModifierNegatePerAxisTest::RunTest(const FString& Parameters)
 {
@@ -224,7 +224,7 @@ bool FInputModifierNegatePerAxisTest::RunTest(const FString& Parameters)
 // Dead Zone - Radial type
 // ============================================================
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputModifierDeadZoneRadialTest, "Input.Modifiers.DeadZone.Radial", BasicModifierExtTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputModifierDeadZoneRadialTest, "Input.Modifiers.DeadZoneRadial", BasicModifierExtTestFlags)
 
 bool FInputModifierDeadZoneRadialTest::RunTest(const FString& Parameters)
 {
