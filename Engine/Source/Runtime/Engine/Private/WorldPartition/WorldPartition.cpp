@@ -2137,9 +2137,9 @@ void UWorldPartition::SavePerUserSettings()
 				check(LocationVolume->GetClass()->ImplementsInterface(UWorldPartitionActorLoaderInterface::StaticClass()));
 
 				IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter = Cast<IWorldPartitionActorLoaderInterface>(LocationVolume)->GetLoaderAdapter();
-				check(LoaderAdapter);
+				check(LoaderAdapter || !LocationVolume->HasActorRegisteredAllComponents());
 
-				if (LoaderAdapter->IsLoaded() && LoaderAdapter->GetUserCreated())
+				if (LoaderAdapter && LoaderAdapter->IsLoaded() && LoaderAdapter->GetUserCreated())
 				{
 					EditorLoadedLocationVolumes.Add(LocationVolume->GetFName());
 				}
