@@ -74,5 +74,6 @@ namespace VerseFN
         inline bool EnforceEffects(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool EnableFirstMacro(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
         inline bool DisallowMutableFieldsInParameterInterfaces(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
+        inline bool RespectExplicitAccessInScopedEnclosure(const uint32_t CurrentVersion) { return CurrentVersion >= 4200; }
     }
 }

@@ -636,10 +636,10 @@ bool OrConstrained(const CModule& Module, TPredicate Predicate)
     return uLang::Invoke(Predicate, ConstrainedDefinition->AsChecked<CModule>());
 }
 
-bool CheckScopedAccessLevelHelper(const CDefinition& Definition, const SAccessLevel& DefinitionAccessLevel, const CModule& ReferenceModule)
+bool CheckScopedAccessLevelHelper(const CDefinition& Definition, const SAccessLevel& DefinitionAccessLevel, const CModule& ReferenceModule, uint32_t UploadedAtFNVersion)
 {
     const CScope& DefinitionScope = Definition._EnclosingScope;
-    
+
     // If the definition is scoped, then we need to check each of those to see if they can see the reference scope
     if (DefinitionAccessLevel._Kind == SAccessLevel::EKind::Scoped)
     {
@@ -656,25 +656,30 @@ bool CheckScopedAccessLevelHelper(const CDefinition& Definition, const SAccessLe
         }
     }
 
-    // If the definition site is internal, but the reference site is scoped to the definition, then that's also ok
-    // Walk up the parent scopes for the Definition and look for any scoped access levels. We want to know if any of those 
-    // parents of the definition game access to the reference site
-    for (const CScope* S = &DefinitionScope; S != nullptr; S = S->GetParentScope())
+    const bool bSuppressEnclosingScopedGrant =
+        VerseFN::UploadedAtFNVersion::RespectExplicitAccessInScopedEnclosure(UploadedAtFNVersion);
+    if (!bSuppressEnclosingScopedGrant)
     {
-        if (const CDefinition* ScopeDefinition = S->ScopeAsDefinition())
+        // If the definition site is internal, but the reference site is scoped to the definition, then that's also ok
+        // Walk up the parent scopes for the Definition and look for any scoped access levels. We want to know if any of those
+        // parents of the definition gave access to the reference site
+        for (const CScope* S = &DefinitionScope; S != nullptr; S = S->GetParentScope())
         {
-            const SAccessLevel& ScopeAccessLevel = ScopeDefinition->DerivedAccessLevel();
-            if (ScopeAccessLevel._Kind == SAccessLevel::EKind::Scoped)
+            if (const CDefinition* ScopeDefinition = S->ScopeAsDefinition())
             {
-                for (const CScope* TestScope : ScopeAccessLevel._Scopes)
+                const SAccessLevel& ScopeAccessLevel = ScopeDefinition->DerivedAccessLevel();
+                if (ScopeAccessLevel._Kind == SAccessLevel::EKind::Scoped)
                 {
-                    if (!TestScope)
+                    for (const CScope* TestScope : ScopeAccessLevel._Scopes)
                     {
-                        continue;
-                    }
-                    if (OrConstrained(ReferenceModule, [=](auto&& Module) { return Module.IsSameOrChildOf(TestScope); }))
-                    {
-                        return true;
+                        if (!TestScope)
+                        {
+                            continue;
+                        }
+                        if (OrConstrained(ReferenceModule, [=](auto&& Module) { return Module.IsSameOrChildOf(TestScope); }))
+                        {
+                            return true;
+                        }
                     }
                 }
             }
@@ -735,7 +740,7 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
             return true;
         }
         // we need to look at all parent scopes of the definition to see if any one granted access to the reference site
-        return CheckScopedAccessLevelHelper(Definition, DefinitionAccessLevel, *ReferenceSiteModule);
+        return CheckScopedAccessLevelHelper(Definition, DefinitionAccessLevel, *ReferenceSiteModule, UploadedAtFNVersion);
     }
     case SAccessLevel::EKind::Protected:
     {
