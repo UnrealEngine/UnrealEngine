@@ -6750,8 +6750,16 @@ namespace UE::Mutable::Private
 				{
 					TManagedPtr<const FSkeletalMesh> LoadedSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
 					
-					TPassthroughObjectPtr<USkeletalMesh> PassthroughMesh = LoadedSkeletalMesh->PassthroughObject;
-					check(PassthroughMesh);
+					TPassthroughObjectPtr<USkeletalMesh> PassthroughMesh;
+					if (LoadedSkeletalMesh)
+					{
+						PassthroughMesh = LoadedSkeletalMesh->PassthroughObject;
+					}
+
+					if (!PassthroughMesh)
+					{
+						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation Material SkeletalMeshObjectBreak. Material not set.");
+					}
 					
 					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
 					if (USkeletalMesh* EngineSkeletalMesh = PassthroughMesh.Get())
