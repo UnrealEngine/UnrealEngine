@@ -11,6 +11,7 @@
 #include "ModularTestDiscovery.h"
 
 class IModularTestDiscoveryProvider;
+struct FModularTestBucket;
 
 /** Carries the outer Test (for tag/gate checks) and the registered FullPath (for the name substring filter). */
 struct FModularTestFilterCandidate
@@ -159,6 +160,9 @@ struct FModularTestRunner
 	// Each TestConfig entry's TestPlugin is looked up in Configs to recurse before assigning a priority to the entry itself.
 	// Cycles are rejected with a diagnostic and the offending plugin is treated as a leaf (its remaining children are not visited).
 	MODULARTESTRUNNER_API static void AssignSortPriorities(const TArray<FString>& SeedPlugins, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority);
+
+	/** Every seed name when the union's buckets collectively yield at least one registerable test, none otherwise; tag filters are not applied. */
+	MODULARTESTRUNNER_API static TArray<FString> AssembleRegisteredParents(const TArray<FString>& PluginNames, const TArray<FModularTestBucket>& Buckets, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params);
 
 private:
 	static void LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete, TFunction<bool()> IsCancelled = {});

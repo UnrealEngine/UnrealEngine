@@ -2691,3 +2691,141 @@ void USelfTest_TestConfig_Spec::Define()
 
 #endif
 }
+
+void USelfTest_RegistrationContract_Spec::Define()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	Describe(TEXT("Parent assembly"), [this]()
+	{
+		It(TEXT("echoes every seed name when the union yields any test, including a zero-test parent"), [this]()
+		{
+			FScopedCVar<const TCHAR*> ScopedGlobalTagFilter(TEXT("Automation.TestTagGlobalFilter"), TEXT(""));
+
+			FModularTestBucket WithTests;
+			WithTests.PluginName = TEXT("ContractParentWithTests");
+			WithTests.TestCompanion = TEXT("ContractCompanionWithTests");
+			WithTests.Tests.Add(TStrongObjectPtr<UModularTest>(NewObject<USelfTest_BasicAssertions>(GetTransientPackage())));
+
+			FModularTestBucket EmptyParent;
+			EmptyParent.PluginName = TEXT("ContractParentEmpty");
+			EmptyParent.TestCompanion = TEXT("ContractCompanionEmpty");
+
+			TArray<FModularTestBucket> Buckets;
+			Buckets.Add(MoveTemp(WithTests));
+			Buckets.Add(MoveTemp(EmptyParent));
+
+			const TArray<FString> Union = { TEXT("ContractParentWithTests"), TEXT("ContractParentEmpty") };
+			const TMap<FString, FModularTestConfig> NoConfigs;
+			const FModularTestResolvedNameCache NoNameCache;
+			const FModularTestRunParams NoParams;
+
+			const TArray<FString> Parents = FModularTestRunner::AssembleRegisteredParents(Union, Buckets, NoConfigs, NoNameCache, NoParams);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Whole union echoed"), Parents.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("Parent with tests echoed"), Parents.Contains(TEXT("ContractParentWithTests")));
+			TEST_ASSERT_TRUE(TEXT("Zero-test parent echoed because the union has tests"), Parents.Contains(TEXT("ContractParentEmpty")));
+		});
+
+		It(TEXT("ignores the global tag filter"), [this]()
+		{
+			FModularTestBucket WithTests;
+			WithTests.PluginName = TEXT("ContractParentWithTests");
+			WithTests.TestCompanion = TEXT("ContractCompanionWithTests");
+			WithTests.Tests.Add(TStrongObjectPtr<UModularTest>(NewObject<USelfTest_BasicAssertions>(GetTransientPackage())));
+
+			FModularTestBucket EmptyParent;
+			EmptyParent.PluginName = TEXT("ContractParentEmpty");
+			EmptyParent.TestCompanion = TEXT("ContractCompanionEmpty");
+
+			TArray<FModularTestBucket> Buckets;
+			Buckets.Add(MoveTemp(WithTests));
+			Buckets.Add(MoveTemp(EmptyParent));
+
+			const TArray<FString> Union = { TEXT("ContractParentWithTests"), TEXT("ContractParentEmpty") };
+			const TMap<FString, FModularTestConfig> NoConfigs;
+			const FModularTestResolvedNameCache NoNameCache;
+			const FModularTestRunParams NoParams;
+
+			TArray<FString> Parents;
+
+			{
+				FScopedCVar<const TCHAR*> ScopedGlobalTagFilter(TEXT("Automation.TestTagGlobalFilter"), TEXT("[NoSuchTagAnywhere]"));
+				Parents = FModularTestRunner::AssembleRegisteredParents(Union, Buckets, NoConfigs, NoNameCache, NoParams);
+			}
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Whole union echoed despite an unmatched global tag filter"), Parents.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("Parent with tests echoed"), Parents.Contains(TEXT("ContractParentWithTests")));
+			TEST_ASSERT_TRUE(TEXT("Zero-test parent echoed"), Parents.Contains(TEXT("ContractParentEmpty")));
+		});
+
+		It(TEXT("yields an empty parent list when the whole union has no tests"), [this]()
+		{
+			FScopedCVar<const TCHAR*> ScopedGlobalTagFilter(TEXT("Automation.TestTagGlobalFilter"), TEXT(""));
+
+			FModularTestBucket FirstEmpty;
+			FirstEmpty.PluginName = TEXT("ContractParentEmptyA");
+			FirstEmpty.TestCompanion = TEXT("ContractCompanionEmptyA");
+
+			FModularTestBucket SecondEmpty;
+			SecondEmpty.PluginName = TEXT("ContractParentEmptyB");
+			SecondEmpty.TestCompanion = TEXT("ContractCompanionEmptyB");
+
+			TArray<FModularTestBucket> Buckets;
+			Buckets.Add(MoveTemp(FirstEmpty));
+			Buckets.Add(MoveTemp(SecondEmpty));
+
+			const TArray<FString> Union = { TEXT("ContractParentEmptyA"), TEXT("ContractParentEmptyB") };
+			const TMap<FString, FModularTestConfig> NoConfigs;
+			const FModularTestResolvedNameCache NoNameCache;
+			const FModularTestRunParams NoParams;
+
+			const TArray<FString> Parents = FModularTestRunner::AssembleRegisteredParents(Union, Buckets, NoConfigs, NoNameCache, NoParams);
+
+			TEST_ASSERT_TRUE(TEXT("Empty union yields an empty parent list"), Parents.IsEmpty());
+		});
+
+		It(TEXT("assembles identical parent lists for identical inputs"), [this]()
+		{
+			FScopedCVar<const TCHAR*> ScopedGlobalTagFilter(TEXT("Automation.TestTagGlobalFilter"), TEXT(""));
+
+			FModularTestBucket WithTests;
+			WithTests.PluginName = TEXT("ContractIdempotentParent");
+			WithTests.TestCompanion = TEXT("ContractIdempotentCompanion");
+			WithTests.Tests.Add(TStrongObjectPtr<UModularTest>(NewObject<USelfTest_BasicAssertions>(GetTransientPackage())));
+
+			TArray<FModularTestBucket> Buckets;
+			Buckets.Add(MoveTemp(WithTests));
+
+			const TArray<FString> Union = { TEXT("ContractIdempotentParent") };
+			const TMap<FString, FModularTestConfig> NoConfigs;
+			const FModularTestResolvedNameCache NoNameCache;
+			const FModularTestRunParams NoParams;
+
+			const TArray<FString> FirstPass = FModularTestRunner::AssembleRegisteredParents(Union, Buckets, NoConfigs, NoNameCache, NoParams);
+			const TArray<FString> SecondPass = FModularTestRunner::AssembleRegisteredParents(Union, Buckets, NoConfigs, NoNameCache, NoParams);
+
+			TEST_ASSERT_TRUE(TEXT("Two passes over the same input agree"), FirstPass == SecondPass);
+			TEST_ASSERT_EQUAL_INT(TEXT("Single seed echoed"), FirstPass.Num(), 1);
+		});
+	});
+
+	Describe(TEXT("Skip reasons"), [this]()
+	{
+		It(TEXT("records a reason per companion and a single reset clears every one"), [this]()
+		{
+			UE::MTF::ResetCompanionSkipReasons();
+
+			UE::MTF::RecordCompanionSkipReason(TEXT("ContractCompanionAlpha"), TEXT("module 'Alpha' is not built into this binary"));
+			UE::MTF::RecordCompanionSkipReason(TEXT("ContractCompanionBeta"), TEXT("required plugin 'Beta' is not enabled in this process"));
+
+			const TMap<FString, FString> Recorded = UE::MTF::GetCompanionSkipReasons();
+			TEST_ASSERT_EQUAL_INT(TEXT("Both companion reasons recorded"), Recorded.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Alpha reason returned"), Recorded.FindRef(TEXT("ContractCompanionAlpha")), TEXT("module 'Alpha' is not built into this binary"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Beta reason returned"), Recorded.FindRef(TEXT("ContractCompanionBeta")), TEXT("required plugin 'Beta' is not enabled in this process"));
+
+			UE::MTF::ResetCompanionSkipReasons();
+			TEST_ASSERT_TRUE(TEXT("A single reset clears every recorded reason"), UE::MTF::GetCompanionSkipReasons().IsEmpty());
+		});
+	});
+#endif // WITH_MODULAR_TEST_RUNNER
+}

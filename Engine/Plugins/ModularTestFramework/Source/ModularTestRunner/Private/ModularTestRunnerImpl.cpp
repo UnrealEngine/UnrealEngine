@@ -350,6 +350,140 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 namespace UE::MTF::Private
 {
 
+// Shared by the register path and AssembleRegisteredParents so both apply the same entry and suite gates.
+struct FBucketRegistration
+{
+	TArray<FString> TestPaths;
+	TArray<UModularTest*> TestObjects;
+	TArray<FString> InnerSpecPaths;
+	FString SuiteDisplayName;
+};
+
+// The entry/suite/tag/name filtering RegisterWithAutomation uses; reads only, callers register from the result.
+static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBucket& Bucket, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FString& GlobalTagFilter, TMap<FString, TSet<FString>>& TagPatternCache, bool bApplyTagFilters)
+{
+	FBucketRegistration Result;
+
+	const FModularTestConfig* OwnerConfig = Configs.Find(Bucket.PluginName);
+
+	const FModularTestUnresolvedPluginRef UnresolvedTestCompanion = ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion);
+	const FModularTestConfigEntry* MatchingEntry = OwnerConfig ? OwnerConfig->FindMatchingEntry(UnresolvedTestCompanion) : nullptr;
+
+	if (OwnerConfig)
+	{
+		if (!MatchingEntry)
+		{
+			UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] Skipping bucket (%ls / %ls) - parent has TestConfig but no matching entry.", *Bucket.PluginName, *Bucket.TestCompanion);
+			return Result;
+		}
+
+		const FString SuiteClassName = Bucket.Suite.IsValid() ? Bucket.Suite->GetClass()->GetName() : FString();
+		if (!FModularTestRunner::DoesEntryAllowSuite(*MatchingEntry, SuiteClassName))
+		{
+			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Skipping bucket (%ls / %ls / %ls) - entry does not allow this suite.", *Bucket.PluginName, *Bucket.TestCompanion, *SuiteClassName);
+			return Result;
+		}
+	}
+
+	TSet<FString> BucketAllowedPaths;
+	bool bBucketHasTagFilter = false;
+
+	const FString EffectiveFilter = bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, MatchingEntry ? MatchingEntry->TagFilter : Params.TagFilter) : FString();
+
+	if (!EffectiveFilter.IsEmpty())
+	{
+		TSet<FString>* CachedPaths = TagPatternCache.Find(EffectiveFilter);
+		if (!CachedPaths)
+		{
+			TArray<FString> Matched;
+			FAutomationTestFramework::Get().GetTestFullNamesMatchingTagPattern(Matched, EffectiveFilter);
+
+			TSet<FString>& NewCacheEntry = TagPatternCache.Add(EffectiveFilter);
+			NewCacheEntry.Reserve(Matched.Num());
+			for (FString& Path : Matched)
+			{
+				NewCacheEntry.Add(MoveTemp(Path));
+			}
+
+			UE_LOGF(LogModularTest, Display, "[ModularTestRunner] TagFilter '%ls' matched %d test paths.", *EffectiveFilter, NewCacheEntry.Num());
+
+			CachedPaths = &NewCacheEntry;
+		}
+
+		BucketAllowedPaths.Append(*CachedPaths);
+		bBucketHasTagFilter = true;
+	}
+
+	Result.SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
+
+	for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
+	{
+		UModularTest* Test = TestPtr.Get();
+		if (!Test)
+		{
+			continue;
+		}
+
+		if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+		{
+			TArray<FString> SpecInnerPaths;
+			Spec->EnumerateTestPaths(SpecInnerPaths);
+			if (SpecInnerPaths.IsEmpty())
+			{
+				UE_LOGF(LogModularTest, Warning, "Spec '%ls' enumerated zero test paths -- empty Define()? Skipping.", *Spec->GetClass()->GetName());
+				continue;
+			}
+
+			int32 AcceptedInThisSpec = 0;
+			for (const FString& InnerPath : SpecInnerPaths)
+			{
+				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *Result.SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+
+				if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath }))
+				{
+					continue;
+				}
+
+				if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
+				{
+					continue;
+				}
+
+				Result.TestPaths.Add(MoveTemp(FullPath));
+				Result.TestObjects.Add(Test);
+				Result.InnerSpecPaths.Add(InnerPath);
+				++AcceptedInThisSpec;
+			}
+
+			if (AcceptedInThisSpec == 0 && Params.TestFilter)
+			{
+				UE_LOGF(LogModularTest, Verbose, "[Executor] Spec '%ls' has %d Its but all were excluded by filter.", *Spec->GetClass()->GetName(), SpecInnerPaths.Num());
+			}
+		}
+		else
+		{
+			FString TestDisplayName = Test->GetDisplayName().ToString();
+			FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *Result.SuiteDisplayName, *TestDisplayName);
+
+			if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath }))
+			{
+				continue;
+			}
+
+			if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
+			{
+				continue;
+			}
+
+			Result.TestPaths.Add(MoveTemp(FullPath));
+			Result.TestObjects.Add(Test);
+			Result.InnerSpecPaths.Add(FString());
+		}
+	}
+
+	return Result;
+}
+
 // Synchronous scheduling phase, extracted from RegisterWithAutomation.
 // Runs after all async discovery work completes.
 static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString> PluginNames)
@@ -434,132 +568,15 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 	for (FModularTestBucket& Bucket : AllBuckets)
 	{
-		const FModularTestConfig* OwnerConfig = State->Configs.Find(Bucket.PluginName);
+		FBucketRegistration Registration = CollectRegisterableBucketTests(Bucket, State->Configs, State->ResolvedNameCache, State->Params, GlobalTagFilter, TagPatternCache, /*bApplyTagFilters=*/true);
 
-		const FModularTestUnresolvedPluginRef UnresolvedTestCompanion = State->ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion);
-		const FModularTestConfigEntry* MatchingEntry = OwnerConfig ? OwnerConfig->FindMatchingEntry(UnresolvedTestCompanion) : nullptr;
-
-		if (OwnerConfig)
-		{
-			if (!MatchingEntry)
-			{
-				UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] Skipping bucket (%ls / %ls) - parent has TestConfig but no matching entry.", *Bucket.PluginName, *Bucket.TestCompanion);
-				continue;
-			}
-
-			const FString SuiteClassName = Bucket.Suite.IsValid() ? Bucket.Suite->GetClass()->GetName() : FString();
-			if (!FModularTestRunner::DoesEntryAllowSuite(*MatchingEntry, SuiteClassName))
-			{
-				UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Skipping bucket (%ls / %ls / %ls) - entry does not allow this suite.", *Bucket.PluginName, *Bucket.TestCompanion, *SuiteClassName);
-				continue;
-			}
-		}
-
-		TSet<FString> BucketAllowedPaths;
-		bool bBucketHasTagFilter = false;
-
-		const FString EffectiveFilter = ComposeTagFilter(GlobalTagFilter, MatchingEntry ? MatchingEntry->TagFilter : State->Params.TagFilter);
-
-		if (!EffectiveFilter.IsEmpty())
-		{
-			TSet<FString>* CachedPaths = TagPatternCache.Find(EffectiveFilter);
-			if (!CachedPaths)
-			{
-				TArray<FString> Matched;
-				FAutomationTestFramework::Get().GetTestFullNamesMatchingTagPattern(Matched, EffectiveFilter);
-
-				TSet<FString>& NewCacheEntry = TagPatternCache.Add(EffectiveFilter);
-				NewCacheEntry.Reserve(Matched.Num());
-				for (FString& Path : Matched)
-				{
-					NewCacheEntry.Add(MoveTemp(Path));
-				}
-
-				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] TagFilter '%ls' matched %d test paths.", *EffectiveFilter, NewCacheEntry.Num());
-
-				CachedPaths = &NewCacheEntry;
-			}
-
-			BucketAllowedPaths.Append(*CachedPaths);
-			bBucketHasTagFilter = true;
-		}
-
-		FString SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
-		FString BucketKey = Bucket.MakeKey();
-
-		TArray<FString> TestPaths;
-		TArray<UModularTest*> TestObjects;
-		TArray<FString> InnerSpecPaths;
-
-		for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
-		{
-			UModularTest* Test = TestPtr.Get();
-			if (!Test)
-			{
-				continue;
-			}
-
-			if (UModularSpec* Spec = Cast<UModularSpec>(Test))
-			{
-				TArray<FString> SpecInnerPaths;
-				Spec->EnumerateTestPaths(SpecInnerPaths);
-				if (SpecInnerPaths.IsEmpty())
-				{
-					UE_LOGF(LogModularTest, Warning, "Spec '%ls' enumerated zero test paths -- empty Define()? Skipping.", *Spec->GetClass()->GetName());
-					continue;
-				}
-
-				int32 AcceptedInThisSpec = 0;
-				for (const FString& InnerPath : SpecInnerPaths)
-				{
-					FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
-
-					if (State->Params.TestFilter && !State->Params.TestFilter->PassesFilter({ Test, FullPath }))
-					{
-						continue;
-					}
-
-					if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
-					{
-						continue;
-					}
-
-					TestPaths.Add(MoveTemp(FullPath));
-					TestObjects.Add(Test);
-					InnerSpecPaths.Add(InnerPath);
-					++AcceptedInThisSpec;
-				}
-
-				if (AcceptedInThisSpec == 0 && State->Params.TestFilter)
-				{
-					UE_LOGF(LogModularTest, Verbose, "[Executor] Spec '%ls' has %d Its but all were excluded by filter.", *Spec->GetClass()->GetName(), SpecInnerPaths.Num());
-				}
-			}
-			else
-			{
-				FString TestDisplayName = Test->GetDisplayName().ToString();
-				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *TestDisplayName);
-
-				if (State->Params.TestFilter && !State->Params.TestFilter->PassesFilter({ Test, FullPath }))
-				{
-					continue;
-				}
-
-				if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
-				{
-					continue;
-				}
-
-				TestPaths.Add(MoveTemp(FullPath));
-				TestObjects.Add(Test);
-				InnerSpecPaths.Add(FString());
-			}
-		}
-
-		if (TestPaths.IsEmpty())
+		if (Registration.TestPaths.IsEmpty())
 		{
 			continue;
 		}
+
+		const FString& SuiteDisplayName = Registration.SuiteDisplayName;
+		const FString BucketKey = Bucket.MakeKey();
 
 		const int32* FoundPriority = NameToPriority.Find(Bucket.TestCompanion);
 		const int32 CompanionPriority = FoundPriority ? *FoundPriority : 0;
@@ -575,14 +592,14 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' absent from sort graph; defaulting to band 0.", *Bucket.TestCompanion);
 		}
 
-		const FString FirstAcceptedTags = TestObjects[0]->GetTags();
+		const FString FirstAcceptedTags = Registration.TestObjects[0]->GetTags();
 
 		// Wildcard so a mixed-context bucket doesn't context-skip its lifecycle entries; the suite's gate still governs setup.
 		const EMTFTestContext LifecycleContext = EMTFTestContext::None;
 
 		TSharedRef<FModularTestBucket> SharedBucket = MakeShared<FModularTestBucket>(MoveTemp(Bucket));
-		UE::MTF::Private::GRegisteredExecutor->RegisterBucket(BucketKey, SharedBucket, TestPaths, TestObjects, InnerSpecPaths, BucketSortPriority);
-		TotalTests += TestPaths.Num();
+		UE::MTF::Private::GRegisteredExecutor->RegisterBucket(BucketKey, SharedBucket, Registration.TestPaths, Registration.TestObjects, Registration.InnerSpecPaths, BucketSortPriority);
+		TotalTests += Registration.TestPaths.Num();
 
 		const FString SetupPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), *SharedBucket->PluginName, *SuiteDisplayName);
 		const FString TeardownPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteTeardown"), *SharedBucket->PluginName, *SuiteDisplayName);
@@ -643,6 +660,30 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 }
 
 } // namespace UE::MTF::Private
+
+TArray<FString> FModularTestRunner::AssembleRegisteredParents(const TArray<FString>& PluginNames, const TArray<FModularTestBucket>& Buckets, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params)
+{
+	if (PluginNames.IsEmpty())
+	{
+		return TArray<FString>();
+	}
+
+	TMap<FString, TSet<FString>> TagPatternCache;
+
+	int32 TotalTests = 0;
+	for (const FModularTestBucket& Bucket : Buckets)
+	{
+		const UE::MTF::Private::FBucketRegistration Registration = UE::MTF::Private::CollectRegisterableBucketTests(Bucket, Configs, ResolvedNameCache, Params, FString(), TagPatternCache, /*bApplyTagFilters=*/false);
+		TotalTests += Registration.TestPaths.Num();
+	}
+
+	if (TotalTests == 0)
+	{
+		return TArray<FString>();
+	}
+
+	return PluginNames;
+}
 
 void FModularTestRunner::RunTests(FModularTestRunParams Params)
 {
