@@ -375,6 +375,7 @@ class FDeformGuideCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, DeformedSamplePositionsBuffer)
 
 		SHADER_PARAMETER_SRV(Buffer<float4>, BoneDeformedPositionBuffer)
+		SHADER_PARAMETER(uint32, BoneTransformOffset)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -404,7 +405,8 @@ void AddDeformSimHairStrandsPass(
 	const FVector& SimRestOffset,
 	FRDGBufferSRVRef SimDeformedOffsetBuffer,
 	const bool bHasGlobalInterpolation,
-	FRHIShaderResourceView* BoneBufferSRV)
+	FRHIShaderResourceView* BoneBufferSRV,
+	const uint32 BoneBufferOffset)
 {
 	enum EInternalDeformationType
 	{
@@ -438,6 +440,7 @@ void AddDeformSimHairStrandsPass(
 		{
 			InternalDeformationType = InternalDeformationType_Bones;
 			Parameters->BoneDeformedPositionBuffer = BoneBufferSRV;
+			Parameters->BoneTransformOffset = BoneBufferOffset;
 		}
 		else
 		{

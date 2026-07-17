@@ -1116,7 +1116,8 @@ static void RunHairStrandsDeformation_Guide(
 			InstanceData.Instance->Guides.RestResource->GetPositionOffset(),
 			RegisterAsSRV(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetPositionOffsetBuffer(FHairStrandsDeformedResource::Current)),
 			InstanceData.Instance->Guides.bHasGlobalInterpolation,
-			nullptr);
+			nullptr,
+			0);
 	}
 
 	// Apply deformation from skeletal mesh bones
@@ -1151,7 +1152,8 @@ static void RunHairStrandsDeformation_Guide(
 							InstanceData.Instance->Guides.RestResource->GetPositionOffset(),
 							RegisterAsSRV(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetPositionOffsetBuffer(FHairStrandsDeformedResource::Current)),
 							InstanceData.Instance->Guides.bHasGlobalInterpolation,
-							BoneBuffer.SRV);
+							BoneBuffer.SRV,
+							BoneBuffer.Offset);
 					}
 				}
 			}

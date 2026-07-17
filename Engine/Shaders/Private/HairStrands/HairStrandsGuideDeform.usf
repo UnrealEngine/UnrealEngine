@@ -48,6 +48,7 @@ float3 DeformGuideByTriangle(
 #if PERMUTATION_DEFORMATION == DEFORMATION_OFFSET_GUIDE_BONES
 
 Buffer<float4>  BoneDeformedPositionBuffer;
+uint BoneTransformOffset;
 
 #endif
 
@@ -92,7 +93,7 @@ float3 DisplacePosition(uint VertexIndex, float3 Pos)
 
 #if PERMUTATION_DEFORMATION == DEFORMATION_OFFSET_GUIDE_BONES
 	const float4 RestControlPoint = float4(Pos + SimRestOffset,1);
-	const int BufferOffset = 3 * (VertexIndex+1);
+	const int BufferOffset = 3 * (BoneTransformOffset + VertexIndex + 1);
 
 	const float3x4 BoneMatrix = float3x4(BoneDeformedPositionBuffer[BufferOffset], BoneDeformedPositionBuffer[BufferOffset+1], BoneDeformedPositionBuffer[BufferOffset+2]);
 	return mul(BoneMatrix,RestControlPoint) - OutSimHairPositionOffset;

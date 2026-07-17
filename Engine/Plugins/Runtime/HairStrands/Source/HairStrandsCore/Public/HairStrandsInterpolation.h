@@ -47,7 +47,8 @@ void AddDeformSimHairStrandsPass(
 	const FVector& SimRestOffset,
 	FRDGBufferSRVRef SimDeformedOffsetBuffer,
 	const bool bHasGlobalInterpolation,
-	FRHIShaderResourceView* BoneBufferSRV);
+	FRHIShaderResourceView* BoneBufferSRV,
+	const uint32 BoneBufferOffset);
 
 void ComputeHairStrandsInterpolation(
 	FRDGBuilder& GraphBuilder,
