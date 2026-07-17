@@ -496,6 +496,7 @@ namespace UE::Sanitizer::RaceDetector {
 		FPlatformAtomics::InterlockedDecrement(&HistoryChunkCount);
 	}
 
+	FRWSpinLock RaceCallbackFnLock;
 	TOptional<TRaceCallbackFn> RaceCallbackFn;
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ReportRace(FContext& Context, void* Pointer, const FMemoryAccess& CurrentAccess, const FMemoryAccess& RacingAccess)
 	{
@@ -526,9 +527,17 @@ namespace UE::Sanitizer::RaceDetector {
 
 		if (RaceCallbackFn)
 		{
-			FFullLocation FirstFullLocation = FirstLocation.GetFullLocation();
-			FFullLocation SecondFullLocation = SecondLocation.GetFullLocation();
-			RaceCallbackFn.GetValue()((UPTRINT)Pointer, FirstThreadId, SecondThreadId, FirstFullLocation, SecondFullLocation);
+			// The check above is a race but we dont want to incur a lock cost on the normal path.
+			// We only need to take the lock when there is a chance we're calling the callback to 
+			// avoid the function to get unregistered and out of scope before we finish calling it.
+			TReadScopeLock Lock(RaceCallbackFnLock);
+
+			if (RaceCallbackFn)
+			{
+				FFullLocation FirstFullLocation = FirstLocation.GetFullLocation();
+				FFullLocation SecondFullLocation = SecondLocation.GetFullLocation();
+				RaceCallbackFn.GetValue()((UPTRINT)Pointer, FirstThreadId, SecondThreadId, FirstFullLocation, SecondFullLocation);
+			}
 		}
 		else
 		{
@@ -671,11 +680,13 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void SetRaceCallbackFn(TRaceCallbackFn CallbackFn)
 	{
+		TWriteScopeLock Lock(RaceCallbackFnLock);
 		RaceCallbackFn = CallbackFn;
 	}
 
 	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void ResetRaceCallbackFn()
 	{
+		TWriteScopeLock Lock(RaceCallbackFnLock);
 		RaceCallbackFn.Reset();
 	}
 
