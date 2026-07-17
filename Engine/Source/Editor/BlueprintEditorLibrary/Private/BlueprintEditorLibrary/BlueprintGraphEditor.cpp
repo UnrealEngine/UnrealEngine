@@ -2178,16 +2178,21 @@ FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
 	UObject* LookupKey = nullptr;
 	if (const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
 	{
-		// A Blueprint-defined function's spawner is registered under its owning Blueprint's key,
-		// not the function's; a self/cross-Blueprint call otherwise misses the registry and falls
-		// back to the multi-line title, which is not a creatable type-id. The match loop below
-		// narrows the Blueprint's function spawners to the one for this call's function.
+		// Function-call spawners are keyed in the action database under their owning scope: a
+		// Blueprint-defined function under its owning Blueprint, a native function under its owning
+		// class (never under the UFunction itself). Keying off the UFunction misses both, so the
+		// lookup falls back to the multi-line title, which is not a creatable type-id for a function
+		// that has no category metadata. The match loop below narrows the scope's function spawners
+		// to the one for this call's function.
 		if (UFunction* TargetFn = CallNode->GetTargetFunction())
 		{
-			LookupKey = TargetFn;
 			if (UBlueprint* FnBlueprint = UBlueprint::GetBlueprintFromClass(TargetFn->GetOwnerClass()))
 			{
 				LookupKey = FnBlueprint;
+			}
+			else
+			{
+				LookupKey = TargetFn->GetOwnerClass();
 			}
 		}
 	}
