@@ -1082,9 +1082,9 @@ namespace UE::Mutable::Private
 
 		ConditionContext.Pop();
 		
-		for (const TTuple<FName, Ptr<NodeMaterial>>& Pair : InNode->SlotMaterials)
+		for (const NodeSkeletalMeshModify::FSlotMaterial& Slot : InNode->SlotMaterials)
 		{
-			Generate_Generic(Pair.Value.get());
+			Generate_Generic(Slot.Material.get());
 		}
 	}
 

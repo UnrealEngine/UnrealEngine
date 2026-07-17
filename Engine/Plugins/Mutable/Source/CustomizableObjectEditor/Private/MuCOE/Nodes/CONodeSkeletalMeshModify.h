@@ -6,6 +6,16 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "CONodeSkeletalMeshModify.generated.h"
 
+/** Method used to identify a MaterialSlot to Modify. */
+UENUM()
+enum class EMaterialSlotSearchType
+{
+	/** Use Name to identify the MaterialSlot. */
+	Name,
+
+	/** Use Index to identify the MaterialSlot. */
+	Index
+};
 
 /** Base class for all skeletal mesh slot pins. */
 UCLASS()
@@ -14,9 +24,17 @@ class UCONodeMutableSkeletalMeshModifySlotPinData : public UCustomizableObjectNo
 	GENERATED_BODY()
 
 public:
-	
-	UPROPERTY()
+
+	UPROPERTY(EditAnywhere, Category = Slot, meta=(DisplayName="Search By"))
+	EMaterialSlotSearchType SearchMaterialSlotBy = EMaterialSlotSearchType::Name;
+
+	/** Material slot name to override. */
+	UPROPERTY(EditAnywhere, Category = Slot, meta=(EditCondition = "SearchMaterialSlotBy==EMaterialSlotSearchType::Name", EditConditionHides))
 	FName SlotName;
+
+	/** Material slot index to override. */
+	UPROPERTY(EditAnywhere, Category = Slot, meta=(EditCondition="SearchMaterialSlotBy==EMaterialSlotSearchType::Index", EditConditionHides, ClampMin = "0", ClampMax = "127"))
+	int32 SlotIndex = 0;
 };
 
 
@@ -52,6 +70,12 @@ public:
 	
 	bool IsSlotPin(const UEdGraphPin& Pin) const;
 	FName GetTargetSlotName(const UEdGraphPin& Pin) const;
+
+	/** Returns true if the given slot pin targets its material slot by index instead of by name. */
+	bool IsTargetByIndex(const UEdGraphPin& Pin) const;
+
+	/** Returns the target slot index for the given slot pin (only meaningful when IsTargetByIndex is true). */
+	int32 GetTargetSlotIndex(const UEdGraphPin& Pin) const;
 
 	UPROPERTY()
 	FEdGraphPinReference MutableSkeletalMeshPin;

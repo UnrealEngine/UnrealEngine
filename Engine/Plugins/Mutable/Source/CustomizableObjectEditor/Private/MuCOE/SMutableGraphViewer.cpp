@@ -652,9 +652,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		
 		AddChildFunc(NodeSkeletalMeshModify->SkeletalMesh.get(), FString::Printf(TEXT("BASE ")));
 		
-		for (TTuple<FName, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial>> SlotMaterial : NodeSkeletalMeshModify->SlotMaterials)
+		for (const UE::Mutable::Private::NodeSkeletalMeshModify::FSlotMaterial& SlotMaterial : NodeSkeletalMeshModify->SlotMaterials)
 		{
-			AddChildFunc(SlotMaterial.Value.get(), FString::Printf(TEXT("Slot [%s]"), *SlotMaterial.Key.ToString()));
+			const FString SlotLabel = SlotMaterial.SlotIndex != INDEX_NONE
+				? FString::Printf(TEXT("Slot Index [#%d]"), SlotMaterial.SlotIndex)
+				: FString::Printf(TEXT("Slot Name [%s]"), *SlotMaterial.SlotName.ToString());
+			AddChildFunc(SlotMaterial.Material.get(), SlotLabel);
 		}
 	}
 	

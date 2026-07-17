@@ -8147,19 +8147,34 @@ namespace UE::Mutable::Private
 				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
 				if (SkeletalMesh)
 				{
-					FName MaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
-					
-					FoundMaterialSlotIndex = SkeletalMesh->MaterialSlotNames.IndexOfByPredicate(
-					[MaterialSlotName](const FName& Name)
+					if (Args.MaterialSlotIndex != INDEX_NONE)
 					{
-						return MaterialSlotName == Name;
-					});
-
-					if (FoundMaterialSlotIndex == INDEX_NONE)
-					{
-						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot [%s] not found."), *MaterialSlotName.ToString());
+						// Target the material slot by index.
+						if (SkeletalMesh->MaterialSlotMaterials.IsValidIndex(Args.MaterialSlotIndex))
+						{
+							FoundMaterialSlotIndex = Args.MaterialSlotIndex;
+						}
+						else
+						{
+							GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot index [%d] out of range."), Args.MaterialSlotIndex);
+						}
 					}
+					else
+					{
+						// Target the material slot by name.
+						FName MaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
 
+						FoundMaterialSlotIndex = SkeletalMesh->MaterialSlotNames.IndexOfByPredicate(
+						[MaterialSlotName](const FName& Name)
+						{
+							return MaterialSlotName == Name;
+						});
+
+						if (FoundMaterialSlotIndex == INDEX_NONE)
+						{
+							GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot [%s] not found."), *MaterialSlotName.ToString());
+						}
+					}
 				}
 
 				if (FoundMaterialSlotIndex != INDEX_NONE)

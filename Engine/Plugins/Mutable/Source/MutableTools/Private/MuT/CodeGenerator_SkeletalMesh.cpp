@@ -284,20 +284,21 @@ namespace UE::Mutable::Private
 	{
 		GenerateSkeletalMesh(Result, Options, Node->SkeletalMesh);
 		
-		for (const TPair<FName, Ptr<NodeMaterial>>& MaterialModify : Node->SlotMaterials)
+		for (const NodeSkeletalMeshModify::FSlotMaterial& MaterialModify : Node->SlotMaterials)
 		{
 			Ptr<ASTOpSkeletalMeshMaterialModify> SkeletalMeshMaterialModifyOp = new ASTOpSkeletalMeshMaterialModify;
-			
-			SkeletalMeshMaterialModifyOp->MaterialSlotNameToModify = MaterialModify.Key;
-			SkeletalMeshMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;	
+
+			SkeletalMeshMaterialModifyOp->MaterialSlotNameToModify = MaterialModify.SlotName;
+			SkeletalMeshMaterialModifyOp->MaterialSlotIndexToModify = (int8)MaterialModify.SlotIndex; // SlotIndex is clamped to [-1, MAX_int8] upstream when it is authored.
+			SkeletalMeshMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;
 			FMaterialGenerationResult MaterialResult;
 			FMaterialGenerationOptions MaterialGenerationOptions
 			{
 				.GenericOptions = Options.GenericOptions
-			};	
-			GenerateMaterial(MaterialGenerationOptions, MaterialResult, MaterialModify.Value);
+			};
+			GenerateMaterial(MaterialGenerationOptions, MaterialResult, MaterialModify.Material);
 			SkeletalMeshMaterialModifyOp->NewMaterial = MaterialResult.op;
-		
+
 			Result.SkeletalMeshOp = SkeletalMeshMaterialModifyOp;
 		}
 	}

@@ -110,11 +110,29 @@ void UCONodeSkeletalMeshModify::SetPinEditableName(const UEdGraphPin& Pin, const
 	UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
 	if (UCONodeMutableSkeletalMeshModifySlotPinData* CastedPinData = Cast<UCONodeMutableSkeletalMeshModifySlotPinData>(PinData))
 	{
-		FScopedTransaction LocalTransaction(LOCTEXT("UCONodeMutableSkeletalMeshModify_SetNamePinEditableNameTransaction", "Change Pin Name"));
-		CastedPinData->Modify();
-		
-		CastedPinData->SlotName = FName{Value.ToString()};
-		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
+		if (CastedPinData->SearchMaterialSlotBy == EMaterialSlotSearchType::Index)
+		{
+			// Index mode: only accept a numeric value, and keep it within the range storable as an int8 slot index.
+			const FString ValueString = Value.ToString();
+			if (!ValueString.IsNumeric())
+			{
+				return;
+			}
+
+			FScopedTransaction LocalTransaction(LOCTEXT("UCONodeMutableSkeletalMeshModify_SetIndexPinEditableNameTransaction", "Change Pin Slot Index"));
+			CastedPinData->Modify();
+
+			CastedPinData->SlotIndex = FMath::Clamp(FCString::Atoi(*ValueString), 0, (int32)MAX_int8);
+			PinEditableNameChangedDelegate.Broadcast(Pin, Value);
+		}
+		else
+		{
+			FScopedTransaction LocalTransaction(LOCTEXT("UCONodeMutableSkeletalMeshModify_SetNamePinEditableNameTransaction", "Change Pin Name"));
+			CastedPinData->Modify();
+
+			CastedPinData->SlotName = FName{Value.ToString()};
+			PinEditableNameChangedDelegate.Broadcast(Pin, Value);
+		}
 	}
 	else
 	{
@@ -127,6 +145,11 @@ FText UCONodeSkeletalMeshModify::GetPinEditableName(const UEdGraphPin& Pin) cons
 	const UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
 	if (const UCONodeMutableSkeletalMeshModifySlotPinData* CastedPinData = Cast<UCONodeMutableSkeletalMeshModifySlotPinData>(PinData))
 	{
+		if (CastedPinData->SearchMaterialSlotBy == EMaterialSlotSearchType::Index)
+		{
+			return FText::FromString(FString::FromInt(CastedPinData->SlotIndex));
+		}
+
 		return FText::FromName(CastedPinData->SlotName);
 	}
 
@@ -177,7 +200,25 @@ FName UCONodeSkeletalMeshModify::GetTargetSlotName(const UEdGraphPin& Pin) const
 	check(IsSlotPin(Pin));
 	
 	const UCONodeMutableSkeletalMeshModifySlotPinData* PinData = CastChecked<UCONodeMutableSkeletalMeshModifySlotPinData>(GetPinData(Pin));
-	return PinData->SlotName;
+	return PinData->SearchMaterialSlotBy == EMaterialSlotSearchType::Name ? PinData->SlotName : NAME_None;
+}
+
+
+bool UCONodeSkeletalMeshModify::IsTargetByIndex(const UEdGraphPin& Pin) const
+{
+	check(IsSlotPin(Pin));
+
+	const UCONodeMutableSkeletalMeshModifySlotPinData* PinData = CastChecked<UCONodeMutableSkeletalMeshModifySlotPinData>(GetPinData(Pin));
+	return PinData->SearchMaterialSlotBy == EMaterialSlotSearchType::Index;
+}
+
+
+int32 UCONodeSkeletalMeshModify::GetTargetSlotIndex(const UEdGraphPin& Pin) const
+{
+	check(IsSlotPin(Pin));
+
+	const UCONodeMutableSkeletalMeshModifySlotPinData* PinData = CastChecked<UCONodeMutableSkeletalMeshModifySlotPinData>(GetPinData(Pin));
+	return PinData->SearchMaterialSlotBy == EMaterialSlotSearchType::Index ? PinData->SlotIndex : INDEX_NONE;
 }
 
 #undef LOCTEXT_NAMESPACE

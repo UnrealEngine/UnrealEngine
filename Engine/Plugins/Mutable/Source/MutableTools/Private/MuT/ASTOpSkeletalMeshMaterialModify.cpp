@@ -43,6 +43,7 @@ namespace UE::Mutable::Private
 
 			return GetOpType() == Other->GetOpType() &&
 				MaterialSlotNameToModify == Other->MaterialSlotNameToModify &&
+				MaterialSlotIndexToModify == Other->MaterialSlotIndexToModify &&
 				SkeletalMesh == Other->SkeletalMesh &&
 				NewMaterial == Other->NewMaterial;
 		}
@@ -56,6 +57,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpSkeletalMeshMaterialModify> Result = new ASTOpSkeletalMeshMaterialModify();
 
 		Result->MaterialSlotNameToModify = MaterialSlotNameToModify;
+		Result->MaterialSlotIndexToModify = MaterialSlotIndexToModify;
 		Result->SkeletalMesh = MapChild(SkeletalMesh.child());
 		Result->NewMaterial = MapChild(NewMaterial.child());
 
@@ -73,6 +75,7 @@ namespace UE::Mutable::Private
 		uint32 Result = GetTypeHash(GetOpType());
 
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotNameToModify));
+		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotIndexToModify));
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
 		Result = HashCombineFast(Result, GetTypeHash(NewMaterial));
 		
@@ -94,7 +97,10 @@ namespace UE::Mutable::Private
 			FOperation::FSkeletalMeshMaterialModifyArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.MaterialSlotName = Program.AddConstant(MaterialSlotNameToModify); 
+			Args.MaterialSlotName = Program.AddConstant(MaterialSlotNameToModify);
+
+			// Explicit assignment after Memzero: index 0 is valid, only INDEX_NONE (-1) selects name mode.
+			Args.MaterialSlotIndex = MaterialSlotIndexToModify;
 
 			if (SkeletalMesh)
 			{

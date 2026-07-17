@@ -18,12 +18,25 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMeshModify : public NodeSkeletalMesh
 	{
 	public:
-		
+
+		// A single material slot override. The slot is targeted either by name or by index.
+		struct FSlotMaterial
+		{
+			// Slot name to override. Used when SlotIndex is INDEX_NONE.
+			FName SlotName;
+
+			// Slot index to override. INDEX_NONE means target the slot by SlotName instead.
+			int32 SlotIndex = INDEX_NONE;
+
+			// Material assigned to the targeted slot.
+			Ptr<NodeMaterial> Material;
+		};
+
 		// Skeletal mesh whose slots we want to override
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
-		
-		// Map of Slots (FName) where each one of them will have a Material assigned to them
-		TMap<FName, Ptr<NodeMaterial>> SlotMaterials;
+
+		// List of slot overrides. Each entry targets a slot by name or by index and assigns it a Material.
+		TArray<FSlotMaterial> SlotMaterials;
 
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }

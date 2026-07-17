@@ -147,26 +147,40 @@ namespace UE::Mutable::Private
 				continue;
 			}
 			
-			const FName TargetSlotName = Node.GetTargetSlotName(*NodePin);
-		
-			if (Result->SlotMaterials.Contains(TargetSlotName))
+			NodeSkeletalMeshModify::FSlotMaterial Slot;
+			Slot.SlotName = Node.GetTargetSlotName(*NodePin);
+			Slot.SlotIndex = Node.GetTargetSlotIndex(*NodePin);
+
+			const bool bDuplicate = Result->SlotMaterials.ContainsByPredicate(
+				[&Slot](const NodeSkeletalMeshModify::FSlotMaterial& Existing)
+				{
+					return Existing.SlotName == Slot.SlotName && Existing.SlotIndex == Slot.SlotIndex;
+				});
+
+			if (bDuplicate)
 			{
-				const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotNameAlreadyDefined","Target Slot Name '{0}' was defined multiple times. Only one of the entries will be used."), FText::FromName(TargetSlotName));
-				GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+				if (Node.IsTargetByIndex(*NodePin))
+				{
+					const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotIndexAlreadyDefined", "Target Slot Index '{0}' was defined multiple times. Only one of the entries will be used."), FText::AsNumber(Slot.SlotIndex));
+					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+				}
+				else
+				{
+					const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotNameAlreadyDefined", "Target Slot Name '{0}' was defined multiple times. Only one of the entries will be used."), FText::FromName(Slot.SlotName));
+					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+				}
 			}
-			
-			Ptr<NodeMaterial> MaterialNode;
-			
+
 			if (const UEdGraphPin* MaterialPin = FollowInputPin(*NodePin))
 			{
-				MaterialNode = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
+				Slot.Material = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
 			}
 			else
 			{
-				MaterialNode = new NodeMaterialConstant();
+				Slot.Material = new NodeMaterialConstant();
 			}
-			
-			Result->SlotMaterials.Add(TargetSlotName, MaterialNode);
+
+			Result->SlotMaterials.Add(MoveTemp(Slot));
 		}
 		
 		return Result;

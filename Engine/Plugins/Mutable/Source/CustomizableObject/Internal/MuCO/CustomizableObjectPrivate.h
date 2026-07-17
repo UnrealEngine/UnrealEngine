@@ -1372,6 +1372,8 @@ enum class ECustomizableObjectVersions : int32
 
 	OBJ_LOAD,
 
+	ModifyMaterialByIndex,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1636,7 +1638,7 @@ public:
 	/** Editor Log list to print all the messages related to this CO. */
 	TSharedPtr<class IMutableEditorLogger> CompilationLogger;
 	
-	static constexpr int32 DerivedDataVersion = 0xb5406d7e;
+	static constexpr int32 DerivedDataVersion = 0xb5406d7f;
 };
 
 #if WITH_EDITOR

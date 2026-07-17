@@ -1554,6 +1554,7 @@ namespace UE::Mutable::Private
 			CONSTANT_NAME MaterialSlotName;
 			ADDRESS SkeletalMesh;
 			ADDRESS NewMaterial;
+			int8 MaterialSlotIndex; // INDEX_NONE => target the material slot by MaterialSlotName
 		};
 
 		struct FAnimClassLinkArgs
