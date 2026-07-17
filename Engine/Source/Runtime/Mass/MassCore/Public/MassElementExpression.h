@@ -322,7 +322,7 @@ namespace UE::Mass
 		 *  the uint16 max. Conservative: does not subtract the FRefCount prefix (negligible at 4 bytes). */
 		static constexpr int32 MaxElementSize = std::numeric_limits<uint16>::max() / MaxElementCount;
 
-		static_assert(MaxTokenCount <= 255 && MaxElementCount <= 255,
+		static_assert(MaxTokenCount <= 255 && MaxElementCount <= 255, //-V590
 			"FScopeEntry stores token positions and element counts as uint8. Raising MaxTokenCount or "
 			"MaxElementCount past 255 would silently truncate at the static_cast<uint8> sites in Compile(). "
 			"Widen FScopeEntry's fields to uint16 before increasing either limit.");

@@ -570,7 +570,8 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression Expr =
-				(FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) && FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled)).Compile(FMassNoCompileArguments{});
+				(FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) && //-V501
+					 FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled)).Compile(FMassNoCompileArguments{});
 			FTestElement& EA = GetTrackedElement(Expr, 0);
 			FTestElement& EB = GetTrackedElement(Expr, 1);
 
@@ -754,9 +755,9 @@ namespace FMassElementExpressionMatcherTest
 
 			const FCase Cases[] =
 			{
-				{ TEXT("Or: A||B, A=true"),             [&](){ return (T() || T()).Compile(Args); }, {true, false}, true, {1, 0} },
+				{ TEXT("Or: A||B, A=true"),             [&](){ return (T() || T()).Compile(Args); }, {true, false}, true, {1, 0} }, //-V501
 				{ TEXT("Or: A||(B&&C), A=true"),        [&](){ return (T() || (T() && T())).Compile(Args); }, {true}, true, {1, 0, 0} },
-				{ TEXT("And: A&&B, A=false"),           [&](){ return (T() && T()).Compile(Args); }, {false, true}, false, {1, 0} },
+				{ TEXT("And: A&&B, A=false"),           [&](){ return (T() && T()).Compile(Args); }, {false, true}, false, {1, 0} }, //-V501
 				{ TEXT("And: A&&(B||C), A=false"),      [&](){ return (T() && (T() || T())).Compile(Args); }, {false}, false, {1, 0, 0} },
 				{ TEXT("And: A&&(B||(C&&D)), A=false"), [&](){ return (T() && (T() || (T() && T()))).Compile(Args); }, {false}, false, {1, 0, 0, 0} },
 				{ TEXT("Not: A||!B, A=true"),           [&](){ return (T() || !T()).Compile(Args); }, {true, false}, true,  {1, 0} },
@@ -765,7 +766,7 @@ namespace FMassElementExpressionMatcherTest
 				{ TEXT("Or3: A||B||C, A=true"),         [&](){ return (T() || T() || T()).Compile(Args); }, {true}, true,  {1, 0, 0} },
 				{ TEXT("Or3: A||B||C, B=true"),         [&](){ return (T() || T() || T()).Compile(Args); }, {false, true}, true,  {1, 1, 0} },
 				{ TEXT("NotLeft: !A||B, A=false"),      [&](){ return (!T() || T()).Compile(Args); }, {false, true}, true,  {1, 0} },
-				{ TEXT("NotBoth: !A||!B, A=false"),     [&](){ return (!T() || !T()).Compile(Args); }, {false, true}, true,  {1, 0} },
+				{ TEXT("NotBoth: !A||!B, A=false"),  [&](){ return (!T() || !T()).Compile(Args); }, {false, true}, true, {1, 0} }, //-V501
 			};
 
 			bool bOK = true;
@@ -798,7 +799,7 @@ namespace FMassElementExpressionMatcherTest
 	{
 		virtual bool InstantTest() override
 		{
-			FMassExpression Expr = (FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) &&
+			FMassExpression Expr = (FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) && //-V501
 				 FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled)).Compile(FMassNoCompileArguments{});
 			FTestElement& EA = GetTrackedElement(Expr, 0);
 			FTestElement& EB = GetTrackedElement(Expr, 1);
@@ -821,7 +822,7 @@ namespace FMassElementExpressionMatcherTest
 	{
 		virtual bool InstantTest() override
 		{
-			FMassExpression Expr = (FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) &&
+			FMassExpression Expr = (FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) && //-V501
 				 FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled)).Compile(FMassNoCompileArguments{});
 			FTestElement& EA = GetTrackedElement(Expr, 0);
 			FTestElement& EB = GetTrackedElement(Expr, 1);
@@ -846,7 +847,7 @@ namespace FMassElementExpressionMatcherTest
 		{
 			// !(A&&B): pure-archetype scope cached; TNarrowMatchTraversal applies bNegate to CachedScopeResultFor.
 			FMassExpression Expr =
-				(!(FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) &&
+				(!(FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) && //-V501
 				 FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled))).Compile(FMassNoCompileArguments{});
 			FTestElement& EA = GetTrackedElement(Expr, 0);
 			FTestElement& EB = GetTrackedElement(Expr, 1);
@@ -876,7 +877,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression Expr =
-				((FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) &&
+				((FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) && //-V501
 				 FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled)) ||
 					FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled)).Compile(FMassNoCompileArguments{});
 			FTestElement& EA = GetTrackedElement(Expr, 0);
@@ -903,7 +904,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression Expr =
-				((FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) &&
+				((FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) && //-V501
 				 FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled)) ||
 				  FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled)).Compile(FMassNoCompileArguments{});
 			FTestElement& EA = GetTrackedElement(Expr, 0);
@@ -1006,7 +1007,7 @@ namespace FMassElementExpressionMatcherTest
 
 			const FCase Cases[] =
 			{
-				{ TEXT("PureArchetype: D&&D"),           [&](){ return (Disabled() && Disabled()).Compile(Args); }, true,  false },
+				{ TEXT("PureArchetype: D&&D"),           [&](){ return (Disabled() && Disabled()).Compile(Args); }, true,  false }, //-V501
 				{ TEXT("NarrowingRequired: D&&E"),       [&](){ return (Disabled() && Enabled()).Compile(Args); },  true,  true  },
 				{ TEXT("NarrowingShortCircuited: D||E"), [&](){ return (Disabled() || Enabled()).Compile(Args); },  true,  false },
 				{ TEXT("FalseExpression: D"),            [&](){ return FMassExpressionBuilder(Disabled()).Compile(Args); }, false, false },
@@ -1470,7 +1471,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression Expr = (
-				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) &&
+				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) && //-V501
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled))
 				.Compile(FMassNoCompileArguments{});
 			GetTrackedElement(Expr, 0).bInstanceResult = true;
@@ -1532,7 +1533,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression Expr = (
-				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) ||
+				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) || //-V501
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled))
 				.Compile(FMassNoCompileArguments{});
 			GetTrackedElement(Expr, 0).bInstanceResult = false;
@@ -1641,7 +1642,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression Expr = (
-				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) &&
+				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) && //-V501
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled))
 				.Compile(FMassNoCompileArguments{});
 			GetTrackedElement(Expr, 0).bInstanceResult = false;
@@ -1670,7 +1671,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression Expr = (
-				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) ||
+				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) || //-V501
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled))
 				.Compile(FMassNoCompileArguments{});
 			GetTrackedElement(Expr, 0).bInstanceResult = true;

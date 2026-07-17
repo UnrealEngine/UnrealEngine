@@ -254,29 +254,28 @@ EToken FTokenIterator::Next()
 
 		// Reached only by cases that break without returning (lone &, :, |, and default).
 		// Every named token case returns early above, so TokenType is still End here.
-		if (TokenType == EToken::End)
+		checkf(TokenType == EToken::End, TEXT("FTokenIterator::Next: unexpected TokenType before word parse")); //-V547
+
+		// Word: any run of non-special, non-whitespace characters
+		int32 Length = 0;
+		while (Length < Cursor.Len())
 		{
-			// Word: any run of non-special, non-whitespace characters
-			int32 Length = 0;
-			while (Length < Cursor.Len())
+			const TCHAR C = Cursor[Length];
+			if (FChar::IsWhitespace(C) ||
+				C == TEXT('!') || C == TEXT('"') || C == TEXT('(') || C == TEXT(')') ||
+				C == TEXT('<') || C == TEXT('>') || C == TEXT(',') ||
+				(C == TEXT('&') && Length + 1 < Cursor.Len() && Cursor[Length + 1] == TEXT('&')) ||
+				(C == TEXT('|') && Length + 1 < Cursor.Len() && Cursor[Length + 1] == TEXT('|')) ||
+				(C == TEXT(':') && Length + 1 < Cursor.Len() && Cursor[Length + 1] == TEXT(':')))
 			{
-				const TCHAR C = Cursor[Length];
-				if (FChar::IsWhitespace(C) ||
-					C == TEXT('!') || C == TEXT('"') || C == TEXT('(') || C == TEXT(')') ||
-					C == TEXT('<') || C == TEXT('>') || C == TEXT(',') ||
-					(C == TEXT('&') && Length + 1 < Cursor.Len() && Cursor[Length + 1] == TEXT('&')) ||
-					(C == TEXT('|') && Length + 1 < Cursor.Len() && Cursor[Length + 1] == TEXT('|')) ||
-					(C == TEXT(':') && Length + 1 < Cursor.Len() && Cursor[Length + 1] == TEXT(':')))
-				{
-					break;
-				}
-				++Length;
+				break;
 			}
-			TokenValue = Cursor.Left(Length);
-			Cursor = Cursor.Mid(Length);
-			TokenType = EToken::Word;
-			return EToken::Word;
+			++Length;
 		}
+		TokenValue = Cursor.Left(Length);
+		Cursor = Cursor.Mid(Length);
+		TokenType = EToken::Word;
+		return EToken::Word;
 	}
 	return TokenType;
 }
