@@ -2,9 +2,13 @@
 
 #pragma once
 
+#include "SCompositePassTreePanel.h"
+#include "Templates/Function.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
 class UCompositePassBase;
+class UCompositeLayerBase;
 class IDetailCustomization;
 class ACompositeActor;
 class IDetailsView;
@@ -55,6 +59,22 @@ private:
 	/** Raised when a layer's editable state changes (e.g. Solo toggled); forces details view to re-evaluate CanEditChange */
 	void OnLayerStateChanged();
 
+	/**
+	 * Records the currently selected pass position for each live layer pass panel, keyed by layer.
+	 * Call before tearing down the customizations so the selection can be restored later. A layer with
+	 * no pass selected has its remembered entry removed, so a deliberate deselect is also persisted.
+	 */
+	void CaptureRememberedPassPositions();
+
+	/**
+	 * Re-selects the remembered pass position for each layer pass panel that was just rebuilt. Layers
+	 * with no remembered entry (never visited, or out-of-range on this layer) are left unselected.
+	 */
+	void RestoreRememberedPassPositions();
+
+	/** Invokes InFunc for each live layer pass panel and its owning layer; shared iteration for capture/restore. */
+	void ForEachLayerPassPanel(TFunctionRef<void(UCompositeLayerBase&, SCompositePassTreePanel&)> InFunc) const;
+
 	/** Gets the minimum height to display the full layer tree */
 	float GetLayerTreeMinHeight() const;
 
@@ -86,4 +106,7 @@ private:
 
 	/** A list of pointers to details customizations in use by the details panel, indexed by class being customized */
 	TMap<UClass*, TArray<TWeakPtr<IDetailCustomization>>> InstancedCustomizations;
+
+	/** Last selected pass position per layer instance, used to persist the pass selection across plate switches. */
+	TMap<TWeakObjectPtr<UCompositeLayerBase>, FCompositePassPosition> RememberedPassPositions;
 };

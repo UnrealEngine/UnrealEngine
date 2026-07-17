@@ -1203,7 +1203,20 @@ void SCompositePassTree::SelectPasses(const TArray<UCompositePassBase*>& InPasse
 			{
 				continue;
 			}
-			
+
+			// Single-list layers (GetNumGroups() == INDEX_NONE, e.g. Main Render, Processing) store
+			// passes as top-level tree items; grouped layers (Plate) nest them under a group item.
+			// Handle both, mirroring FindTreeItemForPass in FillPassTreeItems.
+			if (TreeItem->HasValidPassIndex())
+			{
+				if (TreeItem->GetPass() == Pass)
+				{
+					TreeView->SetItemSelection(TreeItem, true);
+				}
+
+				continue;
+			}
+
 			FPassTreeItemPtr* TreeItemToSelect = TreeItem->Children.FindByPredicate([Pass](const FPassTreeItemPtr& ChildItem)
 			{
 				return ChildItem.IsValid() && ChildItem->HasValidPassIndex() && ChildItem->GetPass() == Pass;

@@ -462,13 +462,96 @@ void SCompositeEditorPanel::OnLayerSelectionChanged(const TArray<UObject*>& Sele
 {
 	if (DetailsView.IsValid())
 	{
+		// Remember the outgoing layers' selected passes before their pass panels are destroyed, so the
+		// selection can be restored when those layers are shown again.
+		CaptureRememberedPassPositions();
+
 		// Clear all stored customizations before changing the details view's objects, as it will recreate any customizations it needs
 		InstancedCustomizations.Empty();
 
+		// SetObjects synchronously rebuilds the customizations (and their pass panels), repopulating
+		// InstancedCustomizations, so the remembered selection can be reapplied immediately afterwards.
 		DetailsView->SetObjects(SelectedLayers);
+
+		RestoreRememberedPassPositions();
 	}
 
 	GetOnSelectionChanged().Broadcast();
+}
+
+void SCompositeEditorPanel::ForEachLayerPassPanel(TFunctionRef<void(UCompositeLayerBase&, SCompositePassTreePanel&)> InFunc) const
+{
+	for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
+	{
+		UClass* LayerClass = CustomizationsForClass.Key;
+		if (!LayerClass || !LayerClass->IsChildOf(UCompositeLayerBase::StaticClass()))
+		{
+			continue;
+		}
+
+		for (const TWeakPtr<IDetailCustomization>& WeakCustomization : CustomizationsForClass.Value)
+		{
+			TSharedPtr<IDetailCustomization> Pinned = WeakCustomization.Pin();
+			if (!Pinned.IsValid())
+			{
+				continue;
+			}
+
+			// Customizations registered on UCompositeLayerBase-derived classes are guaranteed to derive from
+			// FCompositeLayerCustomization, so this static_cast is well-defined.
+			FCompositeLayerCustomization* Host = static_cast<FCompositeLayerCustomization*>(Pinned.Get());
+			TSharedPtr<SCompositePassTreePanel> PassPanel = Host->GetPassPanelWidget();
+			if (!PassPanel.IsValid())
+			{
+				continue;
+			}
+
+			UCompositeLayerBase* Layer = PassPanel->GetOwningLayer();
+			if (!Layer)
+			{
+				continue;
+			}
+
+			InFunc(*Layer, *PassPanel);
+		}
+	}
+}
+
+void SCompositeEditorPanel::CaptureRememberedPassPositions()
+{
+	// Drop entries whose layer has been destroyed so the map doesn't accumulate stale weak keys over a session.
+	for (auto It = RememberedPassPositions.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	ForEachLayerPassPanel([this](UCompositeLayerBase& Layer, SCompositePassTreePanel& PassPanel)
+	{
+		const FCompositePassPosition Position = PassPanel.GetSelectedPassPosition();
+		if (Position.IsValid())
+		{
+			RememberedPassPositions.Add(&Layer, Position);
+		}
+		else
+		{
+			// No pass selected: forget any prior position so a deliberate deselect is preserved.
+			RememberedPassPositions.Remove(&Layer);
+		}
+	});
+}
+
+void SCompositeEditorPanel::RestoreRememberedPassPositions()
+{
+	ForEachLayerPassPanel([this](UCompositeLayerBase& Layer, SCompositePassTreePanel& PassPanel)
+	{
+		if (const FCompositePassPosition* Position = RememberedPassPositions.Find(&Layer))
+		{
+			PassPanel.SelectPassByPosition(*Position);
+		}
+	});
 }
 
 void SCompositeEditorPanel::OnLayerStateChanged()
