@@ -6523,10 +6523,10 @@ int32 FHLSLMaterialTranslator::DynamicBranch(int32 Condition, int32 A, int32 B)
 	}
 	else if ((ResultType & MCT_Float) != 0)
 	{
-		// Use lerp() intrinsic for floating-point values to avoid dynamic branching; Here the then/else branches are reversed!
+		// Use select() intrinsic for floating-point values to avoid dynamic branching.
 		const FString ThenBranchCode = GetParameterCode(A);
 		const FString ElseBranchCode = GetParameterCode(B);
-		return AddCodeChunk(ResultType, TEXT("lerp(%s, %s, %s)"), *ElseBranchCode, *ThenBranchCode, *ConditionCode);
+		return AddCodeChunk(ResultType, TEXT("select((%s) != 0.0f, %s, %s)"), *ConditionCode, *ThenBranchCode, *ElseBranchCode);
 	}
 	else if ((ResultType & (MCT_UInt | MCT_Bool)) != 0)
 	{
