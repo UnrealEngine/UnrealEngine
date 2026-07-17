@@ -13,6 +13,7 @@
 #include "Units/RigUnitContext.h"
 #include "Math/ControlRigMathLibrary.h"
 #include "Misc/ScopeLock.h"
+#include "AutoRTFM.h"
 #include "UObject/AnimObjectVersion.h"
 #include "ControlRigObjectVersion.h"
 #include "IControlRigObjectBinding.h"
@@ -4806,9 +4807,16 @@ void URigHierarchy::SetTopologyVersion(uint32 InValue)
 	RigHierarchyTopology->ResetTopologyVersion(InValue);
 }
 
+bool URigHierarchy::IsTopologyExclusivelyOwned() const
+{
+	// Inside an AutoRTFM transaction the shared-ptr decrement is deferred to commit, inflating the
+	// live count, so IsUnique() is only trustworthy outside a transaction.
+	return AutoRTFM::IsTransactional() || RigHierarchyTopology.IsUnique();
+}
+
 void URigHierarchy::IncrementTopologyVersion()
 {
-	checkf(RigHierarchyTopology.IsUnique(), TEXT("%s: Topology is shared -- a caller in the call tree is missing CopyTopologyOnWriteIfRequired() before mutating the hierarchy."), *FString(__FUNCTION__));
+	checkf(IsTopologyExclusivelyOwned(), TEXT("%s: Topology is shared -- a caller in the call tree is missing CopyTopologyOnWriteIfRequired() before mutating the hierarchy."), *FString(__FUNCTION__));
 
 	RigHierarchyTopology->IncrementTopologyVersion();
 	DeprecatedKeyLookup.Reset();
@@ -4821,7 +4829,7 @@ uint32 URigHierarchy::GetStorageLayoutVersion() const
 
 void URigHierarchy::IncrementStorageLayoutVersion()
 {
-	checkf(RigHierarchyTopology.IsUnique(), TEXT("%s: Topology is shared -- caller must CopyTopologyOnWriteIfRequired() first."), *FString(__FUNCTION__));
+	checkf(IsTopologyExclusivelyOwned(), TEXT("%s: Topology is shared -- caller must CopyTopologyOnWriteIfRequired() first."), *FString(__FUNCTION__));
 	RigHierarchyTopology->IncrementStorageLayoutVersion();
 }
 
@@ -4902,7 +4910,7 @@ void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFul
 		}
 		else
 		{
-			checkf(RigHierarchyTopology.IsUnique(),
+			checkf(IsTopologyExclusivelyOwned(),
 				TEXT("CopyTopologyFrom: full copy requires unique topology -- caller must not share topology before calling with bFullCopy=true."));
 			RigHierarchyTopology->CopyFrom(this, InHierarchy, InHierarchy->GetRigHierarchyTopology());
 		}
@@ -8462,7 +8470,7 @@ bool URigHierarchy::SetAvailableSpaceLabel(FRigControlElement* InControlElement,
 
 void URigHierarchy::AddElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToAdd, int32 InHierarchyDistance)
 {
-	checkf(RigHierarchyTopology.IsUnique(), TEXT("%s: Topology is shared -- a caller in the call tree is missing CopyTopologyOnWriteIfRequired() before mutating the hierarchy."), *FString(__FUNCTION__));
+	checkf(IsTopologyExclusivelyOwned(), TEXT("%s: Topology is shared -- a caller in the call tree is missing CopyTopologyOnWriteIfRequired() before mutating the hierarchy."), *FString(__FUNCTION__));
 
 	FRigHierarchyTopology& HierarchyTopology = GetRigHierarchyTopology();
 	HierarchyTopology.AddElementToDirty(InParent, InElementToAdd, InHierarchyDistance);
@@ -9114,7 +9122,7 @@ void URigHierarchy::PerformShrinkComponentStorage()
 {
 	FRigHierarchyStorage::FComponentsStorage& ElementComponents = GetElementComponents();
 
-	checkf(RigHierarchyTopology.IsUnique(), TEXT("PerformShrinkComponentStorage called on shared topology -- caller must CopyTopologyOnWriteIfRequired() first."));
+	checkf(IsTopologyExclusivelyOwned(), TEXT("PerformShrinkComponentStorage called on shared topology -- caller must CopyTopologyOnWriteIfRequired() first."));
 	TMap<FRigComponentKey, int32>& ComponentIndexLookup = GetComponentIndexLookup();
 	const FHierarchyElementsArray& Elements = GetElements();
 
@@ -9614,7 +9622,7 @@ bool URigHierarchy::PerformSortElementStorage()
 		return false;
 	}
 
-	checkf(RigHierarchyTopology.IsUnique(), TEXT("PerformSortElementStorage called on shared topology -- caller must CopyTopologyOnWriteIfRequired() first."));
+	checkf(IsTopologyExclusivelyOwned(), TEXT("PerformSortElementStorage called on shared topology -- caller must CopyTopologyOnWriteIfRequired() first."));
 	FRigHierarchyTopology& HierarchyTopology = GetRigHierarchyTopology();
 	FRigHierarchyStorage& HierarchyStorage = GetRigHierarchyStorage();
 
@@ -9684,7 +9692,7 @@ bool URigHierarchy::PerformShrinkElementStorage()
 	FRigHierarchyStorage::FCurvesStorage& ElementCurves = GetElementCurves();
 	FRigHierarchyStorage::FCurvesValueSetStorage& ElementCurvesValueSet = GetElementCurvesValueSetStorage();
 
-	checkf(RigHierarchyTopology.IsUnique(), TEXT("PerformShrinkElementStorage called on shared topology -- caller must CopyTopologyOnWriteIfRequired() first."));
+	checkf(IsTopologyExclusivelyOwned(), TEXT("PerformShrinkElementStorage called on shared topology -- caller must CopyTopologyOnWriteIfRequired() first."));
 
 	const TMap<int32, int32> TransformLookup = ElementTransforms.Shrink();
 	const TMap<int32, int32> DirtyStateLookup = ElementDirtyStates.Shrink();

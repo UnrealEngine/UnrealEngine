@@ -408,13 +408,13 @@ public:
 	TArray<FRigBaseElement*>::RangedForIteratorType begin()
 	{
 		// The iterator's operator*() yields FRigBaseElement*& -- writes via *it would bypass COW.
-		checkf(RigHierarchyTopology.IsUnique(), TEXT("Non-const begin() on shared topology -- call CopyTopologyOnWriteIfRequired() first or use GetElements() for read-only iteration."));
+		checkf(IsTopologyExclusivelyOwned(), TEXT("Non-const begin() on shared topology -- call CopyTopologyOnWriteIfRequired() first or use GetElements() for read-only iteration."));
 		return RigHierarchyTopology->GetElements().begin();
 	}
 	UE_DEPRECATED(5.9, "Use GetElements() for read-only iteration; use GetElementsMutable() for mutable iteration (asserts IsUnique).")
 	TArray<FRigBaseElement*>::RangedForIteratorType end()
 	{
-		checkf(RigHierarchyTopology.IsUnique(), TEXT("Non-const end() on shared topology -- call CopyTopologyOnWriteIfRequired() first or use GetElements() for read-only iteration."));
+		checkf(IsTopologyExclusivelyOwned(), TEXT("Non-const end() on shared topology -- call CopyTopologyOnWriteIfRequired() first or use GetElements() for read-only iteration."));
 		return RigHierarchyTopology->GetElements().end();
 	}
 
@@ -4853,7 +4853,7 @@ private:
 	FControlSettingsTopology& GetMutableHierarchyControlSettingsTopology(FRigControlElement* ControlElement)
 	{
 		check(ControlElement != nullptr);
-		check(RigHierarchyTopology.IsUnique());
+		check(IsTopologyExclusivelyOwned());
 		return ControlElement->GetControlSettingsTopology();
 	}
 public:
@@ -5381,7 +5381,7 @@ public:
 	template<typename T>
 	inline TArray<T*>& GetElementsPerTypeMutable()
 	{
-		checkf(RigHierarchyTopology.IsUnique(), TEXT("Mutable GetElementsPerTypeMutable() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
+		checkf(IsTopologyExclusivelyOwned(), TEXT("Mutable GetElementsPerTypeMutable() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
 		return GetRigHierarchyTopology().GetElementsPerType<T>();
 	}
 	template<typename T>
@@ -5554,7 +5554,7 @@ private:
 	}
 	inline TMap<FRigComponentKey, int32>& GetComponentIndexLookup()
 	{
-		checkf(RigHierarchyTopology.IsUnique(), TEXT("Mutable GetComponentIndexLookup() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
+		checkf(IsTopologyExclusivelyOwned(), TEXT("Mutable GetComponentIndexLookup() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
 		return GetRigHierarchyTopology().GetComponentIndexLookup();
 	}
 
@@ -5572,6 +5572,11 @@ private:
 #endif
 
 	mutable TSharedPtr<FRigHierarchyTopology, RigHierarchyTopologySPMode> RigHierarchyTopology;
+
+	// AutoRTFM delays the shared pointer's ref-count decrement until the transaction commits, so
+	// inside a transaction IsUnique() sees an inflated count and would falsely report the topology as
+	// shared. In any other execution environment the decrement is immediate, so we check uniqueness.
+	bool IsTopologyExclusivelyOwned() const;
 
 	mutable FRigHierarchyStorage RigHierarchyStorage;
 
@@ -6100,7 +6105,7 @@ private:
 	// Allocates a raw element object without registering it in the topology. Topology must be unique.
 	FRigBaseElement* MakeElement(ERigElementType InElementType, const FName& InName)
 	{
-		check(RigHierarchyTopology.IsUnique());
+		check(IsTopologyExclusivelyOwned());
 		return GetRigHierarchyTopology().AllocateElement(InElementType, InName);
 	}
 
@@ -6109,7 +6114,7 @@ private:
 	// matching the single-trailing-bump pattern used by deserialization. For single adds use CreateElement.
 	int32 AddElement(FRigBaseElement* NewElement, const FRigElementKey& InParentKey, bool bInAllocateDefaultElementStorage = true)
 	{
-		checkf(RigHierarchyTopology.IsUnique(), TEXT("Topology is shared -- a caller in the call tree is missing CopyTopologyOnWriteIfRequired() before mutating the hierarchy."));
+		checkf(IsTopologyExclusivelyOwned(), TEXT("Topology is shared -- a caller in the call tree is missing CopyTopologyOnWriteIfRequired() before mutating the hierarchy."));
 		const int32 ElementIndex = RigHierarchyTopology->AddElement(NewElement, InParentKey);
 		COW_TRACE("Mutated topo=0x%p op=Add key=%s owner=%s",
 			RigHierarchyTopology.Get(),
@@ -6282,13 +6287,13 @@ private:
 	// All callers must have called CopyTopologyOnWriteIfRequired() first to preserve the COW invariant.
 	inline FHierarchyElementsArray& GetElementsMutable()
 	{
-		checkf(RigHierarchyTopology.IsUnique(), TEXT("Mutable GetElementsMutable() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
+		checkf(IsTopologyExclusivelyOwned(), TEXT("Mutable GetElementsMutable() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
 		return GetRigHierarchyTopology().GetElements();
 	}
 
 	inline TMap<FRigElementKey, int32>& GetElementIndexLookupMutable()
 	{
-		checkf(RigHierarchyTopology.IsUnique(), TEXT("Mutable GetElementIndexLookupMutable() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
+		checkf(IsTopologyExclusivelyOwned(), TEXT("Mutable GetElementIndexLookupMutable() on shared topology -- call CopyTopologyOnWriteIfRequired() first."));
 		return GetRigHierarchyTopology().GetElementIndexLookup();
 	}
 
