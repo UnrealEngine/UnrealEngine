@@ -372,53 +372,102 @@ namespace VectorUtil
 	}
 
 	/**
-	 * Compute barycentric coordinates/weights of vPoint inside 3D triangle (V0,V1,V2). 
-	 * If point is in triangle plane and inside triangle, coords will be positive and sum to 1.
-	 * ie if result is a, then vPoint = a.x*V0 + a.y*V1 + a.z*V2.
-	 * TODO: make robust to degenerate triangles?
+	 * Compute barycentric coordinates/weights of Point inside triangle (V0,V1,V2).
+	 * If point projected to the triangle plane is inside the triangle, coords will be positive and sum to 1.
+	 * ie if result is a, then the projected point = a.x*V0 + a.y*V1 + a.z*V2.
+	 * @param bOutDegenerate True if triangle was degenerate, s.t. solve result would not be valid. Will return (1,0,0) coords in this case.
 	 */
-	template <typename RealType>
-	TVector<RealType> BarycentricCoords(const TVector<RealType>& Point, const TVector<RealType>& V0, const TVector<RealType>& V1, const TVector<RealType>& V2)
+	template <typename VectorType, typename RealType = typename VectorType::FReal>
+	TVector<RealType> BarycentricCoords(const VectorType& Point, const VectorType& V0, const VectorType& V1, const VectorType& V2,
+		bool& bOutDegenerate, RealType DegenerateTolerance = TMathUtil<RealType>::Epsilon)
 	{
-		TVector<RealType> kV02 = V0 - V2;
-		TVector<RealType> kV12 = V1 - V2;
-		TVector<RealType> kPV2 = Point - V2;
+		VectorType kV02 = V0 - V2;
+		VectorType kV12 = V1 - V2;
 		RealType fM00 = kV02.Dot(kV02);
 		RealType fM01 = kV02.Dot(kV12);
 		RealType fM11 = kV12.Dot(kV12);
+		RealType fDet = fM00 * fM11 - fM01 * fM01;
+		// fDet = |V02|^2 * |V12|^2 * sin^2(angle between the edges)
+		// Note: written so NaN input also lands on the degenerate path
+		bOutDegenerate = !(fDet > DegenerateTolerance * fM00 * fM11);
+		if (bOutDegenerate)
+		{
+			return TVector<RealType>((RealType)1, (RealType)0, (RealType)0);
+		}
+		VectorType kPV2 = Point - V2;
 		RealType fR0 = kV02.Dot(kPV2);
 		RealType fR1 = kV12.Dot(kPV2);
-		RealType fDet = fM00 * fM11 - fM01 * fM01;
-		RealType fInvDet = 1.0 / fDet;
-		RealType fBary1 = (fM11 * fR0 - fM01 * fR1) * fInvDet;
-		RealType fBary2 = (fM00 * fR1 - fM01 * fR0) * fInvDet;
-		RealType fBary3 = 1.0 - fBary1 - fBary2;
-		return TVector<RealType>(fBary1, fBary2, fBary3);
-	}
-
-	/**
-	* Compute barycentric coordinates/weights of vPoint inside 2D triangle (V0,V1,V2). 
-	* If point is inside triangle, coords will be positive and sum to 1.
-	* ie if result is a, then vPoint = a.x*V0 + a.y*V1 + a.z*V2.
-	* TODO: make robust to degenerate triangles?
-	*/
-	template <typename RealType>
-	TVector<RealType> BarycentricCoords(const TVector2<RealType>& Point, const TVector2<RealType>& V0, const TVector2<RealType>& V1, const TVector2<RealType>& V2)
-	{
-		TVector2<RealType> kV02 = V0 - V2;
-		TVector2<RealType> kV12 = V1 - V2;
-		TVector2<RealType> kPV2 = Point - V2;
-		RealType fM00 = kV02.Dot(kV02);
-		RealType fM01 = kV02.Dot(kV12);
-		RealType fM11 = kV12.Dot(kV12);
-		RealType fR0 = kV02.Dot(kPV2);
-		RealType fR1 = kV12.Dot(kPV2);
-		RealType fDet = fM00 * fM11 - fM01 * fM01;
 		RealType fInvDet = (RealType)1.0 / fDet;
 		RealType fBary1 = (fM11 * fR0 - fM01 * fR1) * fInvDet;
 		RealType fBary2 = (fM00 * fR1 - fM01 * fR0) * fInvDet;
 		RealType fBary3 = (RealType)1.0 - fBary1 - fBary2;
 		return TVector<RealType>(fBary1, fBary2, fBary3);
+	}
+
+	/**
+	 * Compute barycentric coordinates/weights of Point inside 3D triangle (V0,V1,V2).
+	 * If point projected to the triangle plane is inside the triangle, coords will be positive and sum to 1.
+	 * ie if result is a, then the projected point = a.x*V0 + a.y*V1 + a.z*V2.
+	 * Returns (1,0,0) for a degenerate triangle; use the bOutDegenerate overload to detect that.
+	 */
+	template <typename RealType>
+	TVector<RealType> BarycentricCoords(const TVector<RealType>& Point, const TVector<RealType>& V0, const TVector<RealType>& V1, const TVector<RealType>& V2)
+	{
+		bool bDegenerate = false;
+		return BarycentricCoords(Point, V0, V1, V2, bDegenerate);
+	}
+
+	/**
+	 * Compute barycentric coordinates/weights of Point inside 2D triangle (V0,V1,V2).
+	 * If point is inside triangle, coords will be positive and sum to 1.
+	 * ie if result is a, then Point = a.x*V0 + a.y*V1 + a.z*V2.
+	 * Returns (1,0,0) for a degenerate triangle; use the bOutDegenerate overload to detect that.
+	 */
+	template <typename RealType>
+	TVector<RealType> BarycentricCoords(const TVector2<RealType>& Point, const TVector2<RealType>& V0, const TVector2<RealType>& V1, const TVector2<RealType>& V2)
+	{
+		bool bDegenerate = false;
+		return BarycentricCoords(Point, V0, V1, V2, bDegenerate);
+	}
+
+	/**
+	 * Compute barycentric coordinates/weights of the point in triangle (V0,V1,V2) closest to Point.
+	 * For degenerate triangles and points that would project outside the triangle, result is snapped to the nearest edge.
+	 */
+	template <typename VectorType, typename RealType = typename VectorType::FReal>
+	TVector<RealType> ClosestPointBarycentricCoords(const VectorType& Point, const VectorType& V0, const VectorType& V1, const VectorType& V2)
+	{
+		bool bDegenerate = false;
+		const TVector<RealType> Bary = BarycentricCoords(Point, V0, V1, V2, bDegenerate);
+		// Keep Bary result unless tri was degenerate or result was outside tri
+		if (!bDegenerate &&
+			Bary.X >= (RealType)0 && Bary.X <= (RealType)1 &&
+			Bary.Y >= (RealType)0 && Bary.Y <= (RealType)1 &&
+			Bary.Z >= (RealType)0 && Bary.Z <= (RealType)1)
+		{
+			return Bary;
+		}
+		// The closest point in the triangle lies on an edge. A degenerate edge clamps to the nearer endpoint.
+		const VectorType Corners[3] = { V0, V1, V2 };
+		TVector<RealType> BestBary((RealType)1, (RealType)0, (RealType)0);
+		RealType BestDistSquared = TMathUtil<RealType>::MaxReal;
+		for (int32 Corner = 0, PrevCorner = 2; Corner < 3; PrevCorner = Corner++)
+		{
+			const VectorType& EdgeFrom = Corners[PrevCorner];
+			const VectorType EdgeDir = Corners[Corner] - EdgeFrom;
+			const RealType EdgeLengthSquared = EdgeDir.SquaredLength();
+			const RealType T = (EdgeLengthSquared > (RealType)0) ?
+				TMathUtil<RealType>::Clamp((Point - EdgeFrom).Dot(EdgeDir) / EdgeLengthSquared, (RealType)0, (RealType)1) : (RealType)0;
+			const RealType DistSquared = (EdgeFrom + T * EdgeDir - Point).SquaredLength();
+			if (DistSquared < BestDistSquared)
+			{
+				BestDistSquared = DistSquared;
+				BestBary = TVector<RealType>::Zero();
+				BestBary[PrevCorner] = (RealType)1 - T;
+				BestBary[Corner] = T;
+			}
+		}
+		return BestBary;
 	}
 
 	/**
