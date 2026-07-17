@@ -71,7 +71,7 @@ namespace UE::Mass::Characters::Debug
 		Query.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly);
-		Query.AddRequirement<FMassCharacterInstancedAnimationFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement<FMassCharacterInstancedAnimationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 		Query.AddRequirement<FMassRepresentationAnimationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 		Query.AddRequirement<FMassCharacterVisualizationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 		Query.AddConstSharedRequirement<FMassCharacterDebugVisualizationParameters>(EMassFragmentPresence::Optional);
@@ -148,7 +148,7 @@ namespace UE::Mass::Characters::Debug
 		const FMassRepresentationFragment& RepresentationFragment,
 		const FMassNetworkIDFragment& NetIDFragment,
 		const FMassVelocityFragment& VelocityFragment,
-		const FMassCharacterInstancedAnimationFragment& AnimFragment,
+		const FMassCharacterInstancedAnimationFragment* AnimFragment,
 		const FMassRepresentationAnimationFragment* ISKMAnimFragment,
 		const FMassSkinnedMeshResolvedAnimState* ResolvedAnimState,
 		const UAnimSequenceTransformProviderDataInstance* ASTPDI,
@@ -288,7 +288,10 @@ namespace UE::Mass::Characters::Debug
 		// Animation category
 		if (IsEnabled(EMassCharacterDebugCategory::Animation))
 		{
-			OutDebugData.DebugLines.Add(FString::Printf(TEXT("AnimIdx: %d"), AnimFragment.AnimationIndex));
+			if (AnimFragment)
+			{
+				OutDebugData.DebugLines.Add(FString::Printf(TEXT("AnimIdx: %d"), AnimFragment->AnimationIndex));
+			}
 
 			// AutoPlay request data (starting position, not live playback position)
 			if (ISKMAnimFragment)
@@ -306,9 +309,9 @@ namespace UE::Mass::Characters::Debug
 			}
 
 			// Blend space layers (BlendPosition updates per frame, StartPos is initial only)
-			for (int32 i = 0; i < AnimFragment.BlendSpaceLayers.Num(); ++i)
+			for (int32 i = 0; AnimFragment && i < AnimFragment->BlendSpaceLayers.Num(); ++i)
 			{
-				const FMassBlendSpaceLayerData& Layer = AnimFragment.BlendSpaceLayers[i];
+				const FMassBlendSpaceLayerData& Layer = AnimFragment->BlendSpaceLayers[i];
 				OutDebugData.DebugLines.Add(FString::Printf(TEXT("  BS[%d] L=%d BSIdx=%d Position=(%.2f,%.2f) StartPos=%.2f Rate=%.2f"),
 					i, Layer.LayerIndex, Layer.Data.BlendSpaceIndex,
 					Layer.Data.BlendPosition.X, Layer.Data.BlendPosition.Y,
@@ -324,9 +327,9 @@ namespace UE::Mass::Characters::Debug
 			}
 
 			// Manual layers (Position is initial only, ISKM tracks playback internally)
-			for (int32 i = 0; i < AnimFragment.ManualLayers.Num(); ++i)
+			for (int32 i = 0; AnimFragment && i < AnimFragment->ManualLayers.Num(); ++i)
 			{
-				const FMassManualLayerData& Layer = AnimFragment.ManualLayers[i];
+				const FMassManualLayerData& Layer = AnimFragment->ManualLayers[i];
 				OutDebugData.DebugLines.Add(FString::Printf(TEXT("  Man[%d] L=%d Seq=%d StartPos=%.2f Blend=%.2f"),
 					i, Layer.LayerIndex, Layer.Data.SequenceIndex,
 					Layer.Data.Position, Layer.Data.BlendTime));
@@ -458,8 +461,9 @@ static void DumpDebugState(UWorld* World)
 				EntityTrackId = ResolveCache.ResolveTrackId(EntityHandle, VisualizationList[EntityIt].VisualizationHandle.ToIndex());
 			}
 
+			const FMassCharacterInstancedAnimationFragment* AnimPtr = AnimList.Num() > 0 ? &AnimList[EntityIt] : nullptr;
 			BuildEntityDebugText(DebugData, EntityHandle, TransformList[EntityIt], ReplicatedTransformList[EntityIt],
-				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt], AnimList[EntityIt],
+				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt], AnimPtr,
 				ISKMAnimPtr, ResolvedState,
 				ResolveCache.CachedASTPDI, EntityTrackId,
 				CharacterSubsystem, SignificanceHandler, LocalViewers, EMassCharacterDebugCategory::All);
@@ -666,7 +670,8 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 			}
 
 			BuildEntityDebugText(DebugData, EntityHandle, TransformList[EntityIt], ReplicatedTransformList[EntityIt],
-				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt], AnimList[EntityIt],
+				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt],
+				(AnimList.Num() > 0 ? &AnimList[EntityIt] : nullptr),
 				ISKMAnimPtr, ResolvedState,
 				ResolveCache.CachedASTPDI, EntityTrackId,
 				CharacterSubsystem, SignificanceHandler, LocalViewers, CategoryMask);
