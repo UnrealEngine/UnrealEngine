@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import * as Sentry from '@sentry/node';
 import * as crypto from 'crypto';
-import * as fs from 'fs';
 import { Arg, readProcessArgs } from '../common/args';
 import { ContextualLogger } from '../common/logger';
+import { loadConfigFile } from './config-loader'
 import { Vault } from './vault'
 
 const LdapAuth: any = require('ldapauth-fork');
@@ -63,21 +63,13 @@ export class Session {
 
 	public static onLoginAttempt: ((result: string) => void) | null = null
 
-	static init(logger: ContextualLogger) {
-		const ldapConfig = JSON.parse(fs.readFileSync('config/ldap.cfg.json', 'utf8'))
-
-		Session.LDAP_CONFIG = ldapConfig['server-config']
-
-		const botGroups = ldapConfig['bot-groups']
-		if (botGroups) {
-			for (const botGroup of botGroups) {
-				Session.BOT_GROUPS.set(botGroup.group, botGroup.tags)
-			}
-		}
-
+	// Synchronous startup: vault-derived secrets (cookie key + stashed LDAP admin
+	// password). Safe at import time; needs no Perforce. The LDAP config itself is
+	// loaded lazily by ensureLdapConfig, which may read from Perforce.
+	static initCookieKey(logger: ContextualLogger) {
 		const vault = new Vault(Session.VAULT_PATH, logger)
 		if (vault.valid) {
-			Session.LDAP_CONFIG.adminPassword = vault.ldapPassword
+			Session.ldapAdminPassword = vault.ldapPassword
 			Session.COOKIE_KEY = vault.cookieKey
 			return
 		}
@@ -86,7 +78,38 @@ export class Session {
 		logger.warn('No vault or no LDAP creds in vault (this is ok for testing)')
 	}
 
-	static login(creds: Credentials, logger: ContextualLogger) {
+	// Loads the LDAP config (server-config + bot-groups) on first use, memoized.
+	// May read from the default Perforce instance when the config dir is a depot
+	// path, so callers must ensure that connection is initialized first. On
+	// failure the memo is cleared so the next call retries.
+	static ensureLdapConfig(logger: ContextualLogger): Promise<void> {
+		if (!Session.ldapConfigPromise) {
+			Session.ldapConfigPromise = Session._loadLdapConfig(logger).catch(err => {
+				Session.ldapConfigPromise = null
+				throw err
+			})
+		}
+		return Session.ldapConfigPromise
+	}
+
+	private static async _loadLdapConfig(logger: ContextualLogger) {
+		const ldapConfig = JSON.parse(await loadConfigFile('ldap.cfg.json', logger))
+
+		Session.LDAP_CONFIG = ldapConfig['server-config']
+		if (Session.ldapAdminPassword !== undefined) {
+			Session.LDAP_CONFIG.adminPassword = Session.ldapAdminPassword
+		}
+
+		const botGroups = ldapConfig['bot-groups']
+		if (botGroups) {
+			for (const botGroup of botGroups) {
+				Session.BOT_GROUPS.set(botGroup.group, botGroup.tags)
+			}
+		}
+	}
+
+	static async login(creds: Credentials, logger: ContextualLogger): Promise<string | null> {
+		await Session.ensureLdapConfig(logger)
 		return new Promise<string | null>((done, fail) => {
 			// LdapAuth modifies the config, so copy to be clean (probably doesn't matter)
 			logger.info(`checking LDAP groups for user "${creds.user}"`)
@@ -234,6 +257,13 @@ export class Session {
 	private static LDAP_CONFIG: any | null = null
 	private static COOKIE_KEY: string | null = null
 
+	// LDAP admin password read from the vault at startup, applied to LDAP_CONFIG
+	// once the config file has loaded.
+	private static ldapAdminPassword: string | undefined
+
+	// Memoized promise for the (possibly Perforce-backed) LDAP config load.
+	private static ldapConfigPromise: Promise<void> | null = null
+
 	private static BOT_GROUPS = new Map<string, string[]>()
 
 ////////////////////////////
@@ -302,7 +332,7 @@ export class Session {
 	}
 }
 
-Session.init(sessionStartupLogger)
+Session.initCookieKey(sessionStartupLogger)
 
 if (process.argv.indexOf('__TEST__') !== -1) {
 	Session._testTokenSigning(sessionStartupLogger.createChild('Testing'))
