@@ -465,6 +465,11 @@ MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOr
 			{
 				Context.Module->AddIntegerEnvironmentDefine(TEXT("NEEDS_INSTANCE_WORLD_TO_LOCAL_PS"), 1);
 			}
+
+			if (Stage != MIR::Stage_Vertex && !bIncludeOffsets)
+			{
+				Context.Module->AddEnvironmentDefine(TEXT("NEEDS_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS"));
+			}
 		}
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
@@ -476,7 +481,7 @@ MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOr
 					Printer << TEXTVIEW("Get") << MIR::ExternTag_Prev << TEXTVIEW("Position");
 					Printer << (bLocalOriginIsInstance ? TEXTVIEW("Instance") : TEXTVIEW("Primitive"));
 					Printer << TEXTVIEW("Space");
-					if (Printer.Stage == MIR::Stage_Pixel && !bIncludeOffsets)
+					if (Printer.Stage != MIR::Stage_Vertex && !bIncludeOffsets)
 					{
 						Printer << TEXTVIEW("_NoMaterialOffsets");
 					}
@@ -549,6 +554,14 @@ MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffset
 			Context.Module->GetCompilationOutput().SetIsSceneTextureUsed(PPI_SceneDepth);
 		}
 
+		void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+		{
+			if (Stage != MIR::Stage_Vertex && (WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets))
+			{
+				Context.Module->AddEnvironmentDefine(TEXT("NEEDS_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS"));
+			}
+		}
+
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
 			switch (Printer.Differential)
@@ -561,7 +574,7 @@ MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffset
 						Printer << TEXTVIEW("Translated");
 					}
 					Printer << TEXTVIEW("WorldPosition");
-					if (Printer.Stage == MIR::Stage_Pixel && (WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets))
+					if (Printer.Stage != MIR::Stage_Vertex && (WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets || WorldPositionShaderOffset == WPT_CameraRelativeNoOffsets))
 					{
 						Printer << TEXTVIEW("_NoMaterialOffsets");
 					}

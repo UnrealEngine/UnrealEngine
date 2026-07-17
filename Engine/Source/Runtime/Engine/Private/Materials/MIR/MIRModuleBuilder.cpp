@@ -1099,13 +1099,21 @@ struct MIR::Internal::FModuleBuilderImpl
 			{
 				PropertyValue = Emitter.ConstantFloat3({ 0.0f, 0.0f, 0.0f });
 			}
-			// Pack SubsurfaceColor (float3) with SubsurfaceProfile ID (float1) into float4,
-			// matching the old translator's behavior (HLSLMaterialTranslator.cpp:1623-1636).
+			// Pack SubsurfaceColor (float3) with SubsurfaceProfile ID (float1) into float4.
 			else if (Property == MP_SubsurfaceColor)
 			{
-				MIR::FValueRef ColorRGB = Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XYZ());
-				MIR::FValueRef ProfileParam = Emitter.CastToFloat(Emitter.NamedPrimitiveUniform(SubsurfaceProfile::GetSubsurfaceProfileParameterName(), Emitter.ConstantFloat(1.0f)), 1);
-				PropertyValue = Emitter.Vector4(ColorRGB, ProfileParam);
+				const bool bCompilesSubsurface = Emitter.BaseMaterial->MaterialDomain == MD_Volume
+					|| (Emitter.BaseMaterial->MaterialDomain == MD_Surface && IsSubsurfaceShadingModel(Params.MaterialInterface->GetShadingModels()));
+				if (bCompilesSubsurface)
+				{
+					MIR::FValueRef ColorRGB = Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XYZ());
+					MIR::FValueRef ProfileParam = Emitter.CastToFloat(Emitter.NamedPrimitiveUniform(SubsurfaceProfile::GetSubsurfaceProfileParameterName(), Emitter.ConstantFloat(1.0f)), 1);
+					PropertyValue = Emitter.Vector4(ColorRGB, ProfileParam);
+				}
+				else
+				{
+					PropertyValue = Emitter.ConstantFloat4(UE::Math::TVector4<float>{ 0.0f, 0.0f, 0.0f, 0.0f });
+				}
 			}
 			
 			// Quit if some error occurred in the operations above.

@@ -1892,7 +1892,7 @@ struct FEntryPointCodeGen
 
 		Printer << BeginArgs
 				<< ListSeparator << LowerValue(TextureRead->TextureUniform)
-				<< ListSeparator << LowerTextureSamplerReference(TextureRead->TextureUniform, TextureRead->SamplerSourceMode)
+				<< ListSeparator << LowerTextureSamplerReference(TextureRead)
 				<< ListSeparator << LowerValue(TextureRead->TexCoord);
 
 		switch (TextureRead->Mode)
@@ -2189,8 +2189,54 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	ENoOp LowerTextureSamplerReference(MIR::FValue* TextureValue, ESamplerSourceMode SamplerSource)
+	// Emits the shared sampler state for the given shared sampler source mode. The view's Wrap/Clamp samplers
+	// carry the material texture mip bias baked into their sampler state; reads that did not request the
+	// automatic view mip bias use the material's unbiased group samplers instead, matching the legacy
+	// translator's sampler selection (FHLSLMaterialTranslator::TextureSample). The terrain weightmap sampler
+	// is unbiased and used unconditionally.
+	ENoOp LowerSharedSamplerState(ESamplerSourceMode SamplerSource, bool bAutomaticViewMipBias)
 	{
+		switch (SamplerSource)
+		{
+			case SSM_Wrap_WorldGroupSettings:
+				if (bAutomaticViewMipBias)
+				{
+					Printer << TEXTVIEW("View.MaterialTextureBilinearWrapedSampler");
+				}
+				else
+				{
+					Printer << GetMaterialUBName() << TEXTVIEW(".Wrap_WorldGroupSettings");
+				}
+				break;
+
+			case SSM_Clamp_WorldGroupSettings:
+				if (bAutomaticViewMipBias)
+				{
+					Printer << TEXTVIEW("View.MaterialTextureBilinearClampedSampler");
+				}
+				else
+				{
+					Printer << GetMaterialUBName() << TEXTVIEW(".Clamp_WorldGroupSettings");
+				}
+				break;
+
+			case SSM_TerrainWeightmapGroupSettings:
+				Printer << TEXTVIEW("View.LandscapeWeightmapSampler");
+				break;
+
+			default:
+				checkNoEntry();
+				break;
+		}
+		return NoOp;
+	}
+
+	ENoOp LowerTextureSamplerReference(const MIR::FTextureRead* TextureRead)
+	{
+		MIR::FValue* TextureValue = TextureRead->TextureUniform;
+		const ESamplerSourceMode SamplerSource = TextureRead->SamplerSourceMode;
+		const bool bAutomaticViewMipBias = TextureRead->bAutomaticViewMipBias;
+
 		// FExtern-produced textures and collection-derived values (FIndirectVTFromCollection, FTextureFromCollection)
 		// have no <X>Sampler companion. The emitter rejects SSM_FromTextureAsset for these upstream.
 		MIR::FValue* UnwrappedTexture = TextureValue;
@@ -2201,13 +2247,7 @@ struct FEntryPointCodeGen
 		if (MIR::As<MIR::FExtern>(UnwrappedTexture))
 		{
 			check(SamplerSource != SSM_FromTextureAsset);
-			switch (SamplerSource)
-			{
-				case SSM_Wrap_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearWrapedSampler"); break;
-				case SSM_Clamp_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearClampedSampler"); break;
-				case SSM_TerrainWeightmapGroupSettings: Printer << TEXTVIEW("View.LandscapeWeightmapSampler"); break;
-				default: checkNoEntry(); break;
-			}
+			LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias);
 			return NoOp;
 		}
 		if (const MIR::FIndirectVTFromCollection* Indirect = MIR::As<MIR::FIndirectVTFromCollection>(UnwrappedTexture))
@@ -2216,51 +2256,26 @@ struct FEntryPointCodeGen
 			check(SamplerSource != SSM_FromTextureAsset);
 			const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
 			const FStringView UB = GetMaterialUBName();
-			FStringView Shared = (SamplerSource == SSM_Clamp_WorldGroupSettings)
-				? TEXTVIEW("View.MaterialTextureBilinearClampedSampler")
-				: (SamplerSource == SSM_TerrainWeightmapGroupSettings)
-				? TEXTVIEW("View.LandscapeWeightmapSampler")
-				: TEXTVIEW("View.MaterialTextureBilinearWrapedSampler");
 			Printer << TEXTVIEW("GetMaterialSharedSampler(") << UB << TEXTVIEW(".TextureCollectionSampler_") << TPI
-				<< TEXTVIEW(", ") << Shared << TEXTVIEW(")");
+				<< TEXTVIEW(", ") << LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias) << TEXTVIEW(")");
 			return NoOp;
 		}
 		if (const MIR::FTextureFromCollection* FromCollection = MIR::As<MIR::FTextureFromCollection>(UnwrappedTexture))
 		{
-			// Non-virtual collections have no per-collection sampler slot; use the View shared sampler directly.
+			// Non-virtual collections have no per-collection sampler slot; use the shared sampler directly.
 			check(SamplerSource != SSM_FromTextureAsset);
-			switch (SamplerSource)
-			{
-				case SSM_Wrap_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearWrapedSampler"); break;
-				case SSM_Clamp_WorldGroupSettings: Printer << TEXTVIEW("View.MaterialTextureBilinearClampedSampler"); break;
-				case SSM_TerrainWeightmapGroupSettings: Printer << TEXTVIEW("View.LandscapeWeightmapSampler"); break;
-				default: checkNoEntry(); break;
-			}
+			LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias);
 			return NoOp;
 		}
 
-		if (SamplerSource != SSM_FromTextureAsset)
+		if (SamplerSource == SSM_FromTextureAsset)
 		{
-			Printer << TEXTVIEW("GetMaterialSharedSampler(");
-		}
-
-		Printer << LowerValue(TextureValue) << TEXTVIEW("Sampler");
-
-		if (SamplerSource == SSM_Wrap_WorldGroupSettings)
-		{
-			Printer << TEXTVIEW(", View.MaterialTextureBilinearWrapedSampler)");
-		}
-		else if (SamplerSource == SSM_Clamp_WorldGroupSettings)
-		{
-			Printer << TEXTVIEW(", View.MaterialTextureBilinearClampedSampler)");
-		}
-		else if(SamplerSource == SSM_TerrainWeightmapGroupSettings)
-		{
-			Printer << TEXTVIEW(", View.LandscapeWeightmapSampler)");
+			Printer << LowerValue(TextureValue) << TEXTVIEW("Sampler");
 		}
 		else
 		{
-			check(SamplerSource == SSM_FromTextureAsset);
+			Printer << TEXTVIEW("GetMaterialSharedSampler(") << LowerValue(TextureValue) << TEXTVIEW("Sampler, ")
+				<< LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias) << TEXTVIEW(")");
 		}
 
 		return NoOp;

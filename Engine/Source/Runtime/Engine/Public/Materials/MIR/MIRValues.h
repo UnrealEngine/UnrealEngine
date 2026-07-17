@@ -1107,6 +1107,10 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 
 	// Whether anisotropic filtering is used or not. Used for Virtual Textures.
 	uint32 bUseAnisoSampler : 1;
+
+	// Whether this read requested the automatic view mip bias. For shared sampler source modes this
+	// selects between the view's mip-biased samplers and the material's unbiased group samplers.
+	uint32 bAutomaticViewMipBias : 1;
 };
 
 // This instruction reads a virtual texture (VT) page table and is allocated alongside VT sampling instructions.

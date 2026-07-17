@@ -761,6 +761,7 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT(" Mode=\"%s\""), MIR::LexToString(TextureRead->Mode));
 			Out.Appendf(TEXT(" SamplerSourceMode=\"%s\""), *StaticEnum<ESamplerSourceMode>()->GetDisplayNameTextByValue(TextureRead->SamplerSourceMode).ToString());
 			Out.Appendf(TEXT(" SamplerType=\"%s\""), *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureRead->SamplerType).ToString());
+			Out.Appendf(TEXT(" AutomaticViewMipBias=%d"), TextureRead->bAutomaticViewMipBias ? 1 : 0);
 		}
 		else if (const FPreshaderParameter* PreshaderParameter = Instr->As<FPreshaderParameter>())
 		{

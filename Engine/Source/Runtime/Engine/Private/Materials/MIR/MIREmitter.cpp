@@ -2142,18 +2142,30 @@ FValueRef FEmitter::ConstantAttributeDefault(const FMaterialAggregateAttribute& 
 	}
 }
 
+
 // Same as FEmitter::ConstantAttributeDefault but for the MaterialAttributes aggregate, where a few
 // properties have legacy defaults that don't fall out of the attribute's type. Anything not
 // special-cased here falls through to the generic per-type default.
+// MIR_TODO: move this function together with handling of MaterialAttributes aggregate out of the Emitter and make the Emitter
+// provide an API detached from UMaterialAggregates to declare aggregate-layouts.
 static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute, EMaterialProperty Property)
 {
+    const UMaterial* Material = Em.GetBaseMaterial();
+    const bool bIsTangentSpaceNormal = Material->MaterialDomain == MD_DeferredDecal || Material->bTangentSpaceNormal;
+
 	static const FName NAME_VertexNormal = TEXT("VertexNormal");
+	static const FName NAME_VertexTangent = TEXT("VertexTangent");
 	switch (Property)
 	{
 		case MP_Normal:
-			return Em.GetBaseMaterial()->bTangentSpaceNormal
+			return bIsTangentSpaceNormal
 				? Em.ConstantFloat3({ 0.0f, 0.f, 1.f })
 				: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
+
+		case MP_Tangent:
+			return bIsTangentSpaceNormal
+				? Em.ConstantFloat3({ 1.0f, 0.f, 0.f })
+				: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexTangent);
 
 		case MP_ShadingModel:
 			return Em.ConstantInt((TInteger)Em.GetMaterialInterface()->GetShadingModels().GetFirstShadingModel());
@@ -4732,6 +4744,16 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	return EmitPrototype(*this, Prototype);
 }
 
+// The view's shared samplers (SSM_Wrap/Clamp_WorldGroupSettings, terrain weightmap) already carry the
+// material texture mip bias baked into their sampler state, so reads that go through them must not also
+// bias mip values or scale derivatives in code, or the bias gets applied twice. Manual view mip bias is
+// only required when sampling through the texture asset's own sampler, or for virtual textures, which
+// have no explicit samplers.
+static bool RequiresManualViewMipBias(bool bAutomaticViewMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType)
+{
+	return bAutomaticViewMipBias && (SamplerSourceMode == SSM_FromTextureAsset || IsVirtualSamplerType(SamplerType));
+}
+
 FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNull(Texture, TexCoord))
@@ -4766,6 +4788,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	PrototypePixel.SamplerType = SamplerType;
 	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
+	PrototypePixel.bAutomaticViewMipBias = bAutomaticViewMipBias;
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
@@ -4784,8 +4807,9 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	FTextureRead PrototypeVertex = PrototypePixel;
 	PrototypeVertex.Mode = ETextureReadMode::MipLevel;
 	PrototypeVertex.MipValue = ConstantZero(EScalarKind::Float);
+	PrototypeVertex.bAutomaticViewMipBias = false;
 
-	if (bAutomaticViewMipBias)
+	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode, SamplerType))
 	{
 		FValueRef ViewMaterialTextureMipBias = Builtin(EBuiltin::TextureMipBias);
 		PrototypePixel.Mode = ETextureReadMode::MipBias;
@@ -4851,8 +4875,9 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	Prototype.SamplerType = SamplerType;
 	Prototype.PrecisionFlags = BaseAttributes.Precision;
+	Prototype.bAutomaticViewMipBias = bAutomaticViewMipBias;
 
-	if (bAutomaticViewMipBias)
+	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode, SamplerType))
 	{
 		Prototype.MipValue = Operator(BO_Add, MipLevel, Builtin(EBuiltin::TextureMipBias));
 	}
@@ -4884,12 +4909,12 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 		return FPoison::Get();
 	}
 
-	if (bAutomaticViewMipBias)
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
+
+	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode, SamplerType))
 	{
 		MipBias = Operator(BO_Add, MipBias, Builtin(EBuiltin::TextureMipBias));
 	}
-
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypePixel.TextureUniform = Texture;
@@ -4899,6 +4924,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	PrototypePixel.SamplerType = SamplerType;
 	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
+	PrototypePixel.bAutomaticViewMipBias = bAutomaticViewMipBias;
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
@@ -4963,8 +4989,9 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	Prototype.SamplerType = SamplerType;
 	Prototype.PrecisionFlags = BaseAttributes.Precision;
+	Prototype.bAutomaticViewMipBias = bAutomaticViewMipBias;
 
-	if (bAutomaticViewMipBias)
+	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode, SamplerType))
 	{
 		FValueRef ViewMaterialTextureDerivativeMultiply = Builtin(EBuiltin::TextureDerivativeMultiply);
 		Prototype.TexCoordDdx = Operator(BO_Multiply, Prototype.TexCoordDdx, ViewMaterialTextureDerivativeMultiply);
@@ -4986,6 +5013,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypeVertex.MipValue = ConstantZero(EScalarKind::Float);
 	PrototypeVertex.TexCoordDdx = {};
 	PrototypeVertex.TexCoordDdy = {};
+	PrototypeVertex.bAutomaticViewMipBias = false;
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
