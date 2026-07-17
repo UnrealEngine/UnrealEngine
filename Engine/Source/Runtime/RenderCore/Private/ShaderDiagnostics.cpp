@@ -181,9 +181,16 @@ static bool AreDiagnosticMessagesForced(const FShaderCommonCompileJob& InJob)
 FShaderDiagnosticInfo::FShaderDiagnosticInfo(const TArray<FShaderCommonCompileJobPtr>& Jobs)
 {
 	// Gather unique errors
+
 	for (const FShaderCommonCompileJobPtr& Job : Jobs)
 	{
-		if (!Job->bSucceeded)
+		if (Job->JobStatusPtr->WasCompilationSkipped())
+		{
+			// don't report errors for duplicate jobs; these are not serialized from the canonical job
+			// and would just be unnecessary noise anyways (same errors repeated multiple times)
+			continue;
+		}
+		if (!Job->bSucceeded && !Job->JobStatusPtr->WasCompilationSkipped())
 		{
 			AddAndProcessErrorsForJob(*Job);
 		}
