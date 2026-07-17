@@ -907,7 +907,7 @@ struct FInAnyIt : TItemIt<const FLooseValue>
 
 struct FOutAnyIt : TItemIt<FLooseValue>
 {
-	FOutAnyIt(FOutItems Items, uint64 Idx) : TItemIt(Items, Items.Value.Data.Structs.Loose + Idx), Owner(Items.Owner) { checkSlow(Type.IsStruct() && NumNamed == 0); }
+	FOutAnyIt(FOutItems Items, uint64 Idx) : TItemIt(Items, Items.Value.Data.Structs.Loose + Idx), Owner(Items.Owner) { checkSlow(Type.IsStruct() && NumNamed == 0); } //-V1041 Items.Owner is itself a reference; binds to the external FLooseMember, not to Items
 	FOutAny operator*() const { return FOutAny(Type, *It, Owner); }
 private:
 	FLooseMember& Owner;
