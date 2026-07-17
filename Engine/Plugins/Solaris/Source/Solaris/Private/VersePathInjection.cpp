@@ -19,6 +19,17 @@ static FAutoConsoleVariableRef CVarEnableVersePathRegistryPopulation(
 	ECVF_Default
 );
 
+static bool GVersePathRegistryIngestExternalPackages = false;
+static FAutoConsoleVariableRef CVarVersePathRegistryIngestExternalPackages(
+	TEXT("Verse.VersePathRegistryIngestExternalPackages"),
+	GVersePathRegistryIngestExternalPackages,
+	TEXT("Requires Verse.EnableVersePathRegistryPopulation. Removes the Source-role restriction in the "
+		 "Verse Path Registry ingest so every package in the semantic program (precompiled VNI, cooked "
+		 "content, and other digest-built packages) is scanned each build and the registry mirrors what "
+		 "the compiler currently sees. Experimental bridge until cook-time VPR serialization."),
+	ECVF_Default
+);
+
 static bool IsDefinitionFromPackage(const uLang::CAstPackage& Package, const uLang::CDefinition& Definition)
 {
 	using namespace uLang;
@@ -654,7 +665,7 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 			// With fingerprints we only rebuild based on package granularity, so capture registry information per source package
 			// so that we may update a package's path tree with what actually changed.
 			const bool bIsSourcePackage = Package->_Role == uLang::EPackageRole::Source;
-			if (!bIsSourcePackage)
+			if (!bIsSourcePackage && !GVersePathRegistryIngestExternalPackages)
 			{
 				continue;
 			}
