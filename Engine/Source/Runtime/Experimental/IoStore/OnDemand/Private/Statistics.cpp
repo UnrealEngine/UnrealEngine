@@ -940,6 +940,7 @@ struct FInstallCacheCounters
 		, EvictedBytes(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/EvictedBytes"),			LexToString(InCasType)), TraceCounterDisplayHint_Memory)
 		, ReadErrorCount(TraceCounterNameType_Dynamic,			*FString::Printf(TEXT("Iax/InstallCache/%s/ReadErrorCount"),		LexToString(InCasType)), TraceCounterDisplayHint_None)
 		, ReadDecodeErrorCount(TraceCounterNameType_Dynamic,	*FString::Printf(TEXT("Iax/InstallCache/%s/ReadDecodeErrorCount"),	LexToString(InCasType)), TraceCounterDisplayHint_None)
+		, RemovedChunkCreationTicks(LexToString(InCasType))
 		, CasType(InCasType)
 	{ }
 
@@ -956,6 +957,36 @@ struct FInstallCacheCounters
 	FCounterAtomicInt EvictedBytes;
 	FCounterAtomicInt ReadErrorCount;
 	FCounterAtomicInt ReadDecodeErrorCount;
+
+	struct FCounterAtomicChunkAgeBucket : FOnDemandChunkAgeBucketBase
+	{
+		FCounterAtomicInt Count;
+#if CSV_PROFILER_STATS
+		FCsvDeclaredStat CsvDeclaredStat;
+#endif
+
+		FCounterAtomicChunkAgeBucket(const TCHAR* CasTypeStr, FTimespan InMax)
+			: FOnDemandChunkAgeBucketBase(CasTypeStr, InMax)
+			, Count(TraceCounterNameType_Dynamic, *FString::Printf(TEXT("Iax/InstallCache/%s/Evicted%s"), CasTypeStr, *GetNameString()), TraceCounterDisplayHint_None)
+#if CSV_PROFILER_STATS
+			, CsvDeclaredStat(*FString::Printf(TEXT("%s_Evicted%s"), CasTypeStr, *GetNameString()), CSV_CATEGORY_INDEX(Iax))
+#endif
+		{}
+
+		void UpdateCsv() const
+		{
+#if CSV_PROFILER_STATS
+			FCsvProfiler::RecordCustomStat(CsvDeclaredStat.Name, CsvDeclaredStat.CategoryIndex, static_cast<int32>(Count.Get()), ECsvCustomStatOp::Set);
+#endif
+		}
+
+		int64 GetCount() const { return Count.Get(); }
+		void SetCount(int64 InCount) { Count.Set(InCount); }
+		void AddCount(int64 InCount) { Count.Add(InCount); }
+	};
+
+	using FCounterAtomicChunkAgeBucketTracker = TOnDemandChunkAgeBucketTracker<FCounterAtomicChunkAgeBucket>;
+	FCounterAtomicChunkAgeBucketTracker RemovedChunkCreationTicks;
 
 	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 
@@ -1099,6 +1130,10 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheEvictedKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.EvictedBytes)), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheCompletionRatio, InstallCacheCompletionRatio, ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheInMemoryBytes, (int32)InstallCacheCounters.InMemoryBytes.Get(), ECsvCustomStatOp::Set) \
+					for (const FInstallCacheCounters::FCounterAtomicChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheCounters.RemovedChunkCreationTicks.Buckets) \
+					{ \
+						Bucket.UpdateCsv(); \
+					} \
 				} \
 			}
 
@@ -2292,49 +2327,7 @@ void FOnDemandContentInstallerStats::LogAnalytics()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker()
-	: Now(FDateTime::UtcNow())
-	, Buckets{
-			// Days, Hours, Minutes, Seconds
-			FAgeBucket{.Max{ 0, 0,  0, 10}},
-			FAgeBucket{.Max{ 0, 0,  0, 30}},
-			FAgeBucket{.Max{ 0, 0,  1, 0}},
-			FAgeBucket{.Max{ 0, 0,  5, 0}},
-			FAgeBucket{.Max{ 0, 0, 10, 0}},
-			FAgeBucket{.Max{ 0, 1,  0, 0}},
-			FAgeBucket{.Max{ 0, 8,  0, 0}},
-			FAgeBucket{.Max{ 1, 0,  0, 0}},
-			FAgeBucket{.Max{ 7, 0,  0, 0}},
-			FAgeBucket{.Max{14, 0,  0, 0}},
-			FAgeBucket{.Max{21, 0,  0, 0}},
-			FAgeBucket{.Max{28, 0,  0, 0}},
-			FAgeBucket{.Max{35, 0,  0, 0}},
-			FAgeBucket{}
-		}
-{
-	static_assert(UE_ARRAY_COUNT(Buckets) == 14);
-}
-
-FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker(const FChunkAgeBucketTracker& Other)
-	: FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FChunkAgeBucketTracker()
-{
-	*this = Other;
-}
-
-void FOnDemandInstallCacheStats::FChunkAgeBucketTracker::OnChunkRemoved(int64 ChunkCreationTicks)
-{
-	const FTimespan Age = Now - FDateTime(ChunkCreationTicks);
-	for (FAgeBucket& Bucket : Buckets)
-	{
-		if (Age < Bucket.Max)
-		{
-			++Bucket.Count;
-			break;
-		}
-	}
-}
-
-FString FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FAgeBucket::GetNameString() const
+FString FOnDemandChunkAgeBucketBase::GetNameString() const
 {
 	const FTimespan OneMinute{ 0, 0, 1, 0 };
 
@@ -2351,6 +2344,7 @@ FString FOnDemandInstallCacheStats::FChunkAgeBucketTracker::FAgeBucket::GetNameS
 	return TEXT("ChunkAgeMax");
 }
 
+////////////////////////////////////////////////////////////////////////////////
 void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 {
 	if (Result.HasError())
@@ -2536,6 +2530,7 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 {
 	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
 	InstallCacheCounters.EvictedBytes.Add(TotalEvictedChunkSize);
+	InstallCacheCounters.RemovedChunkCreationTicks += RemovedChunkCreationTicks;
 
 	{
 		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);

@@ -160,51 +160,122 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+struct FOnDemandChunkAgeBucketBase
+{
+	const FTimespan Max = FTimespan::MaxValue();
+
+	FString GetNameString() const IAS_STATISTICS_IMPL(FString())
+
+	FOnDemandChunkAgeBucketBase(const TCHAR* NameSpace, FTimespan InMax)
+		: Max(InMax) 
+	{}
+};
+
+template<typename AgeBucketType>
+class TOnDemandChunkAgeBucketTracker
+{
+public:
+	using FAgeBucket = AgeBucketType;
+
+	FDateTime Now;
+	FAgeBucket Buckets[14];
+
+	TOnDemandChunkAgeBucketTracker(const TCHAR* NameSpace = TEXT(""))
+		: Now(FDateTime::UtcNow())
+		, Buckets{
+			// Days, Hours, Minutes, Seconds
+			FAgeBucket{NameSpace, FTimespan{ 0, 0,  0, 10}},
+			FAgeBucket{NameSpace, FTimespan{ 0, 0,  0, 30}},
+			FAgeBucket{NameSpace, FTimespan{ 0, 0,  1, 0}},
+			FAgeBucket{NameSpace, FTimespan{ 0, 0,  5, 0}},
+			FAgeBucket{NameSpace, FTimespan{ 0, 0, 10, 0}},
+			FAgeBucket{NameSpace, FTimespan{ 0, 1,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan{ 0, 8,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan{ 1, 0,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan{ 7, 0,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan{14, 0,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan{21, 0,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan{28, 0,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan{35, 0,  0, 0}},
+			FAgeBucket{NameSpace, FTimespan::MaxValue()}
+		}
+	{
+		static_assert(UE_ARRAY_COUNT(Buckets) == 14);
+	}
+
+	template<typename OtherAgeBucketType>
+	TOnDemandChunkAgeBucketTracker& Copy(const TOnDemandChunkAgeBucketTracker<OtherAgeBucketType>& Other)
+	{
+		Now = Other.Now;
+		const size_t Count = UE_ARRAY_COUNT(Buckets);
+		for (size_t i = 0; i < Count; ++i)
+		{
+			Buckets[i].SetCount(Other.Buckets[i].GetCount());
+		}
+
+		return *this;
+	}
+
+	template<typename OtherAgeBucketType>
+	TOnDemandChunkAgeBucketTracker(const TOnDemandChunkAgeBucketTracker<OtherAgeBucketType>& Other)
+	{
+		Copy(Other);
+	}
+
+	template<typename OtherAgeBucketType>
+	TOnDemandChunkAgeBucketTracker& operator=(const TOnDemandChunkAgeBucketTracker<OtherAgeBucketType>& Other)
+	{
+		return Copy(Other);
+	}
+
+	TOnDemandChunkAgeBucketTracker& operator=(const TOnDemandChunkAgeBucketTracker& Other)
+	{
+		return Copy(Other);
+	}
+
+	template<typename OtherAgeBucketType>
+	TOnDemandChunkAgeBucketTracker& operator+=(const TOnDemandChunkAgeBucketTracker<OtherAgeBucketType>& Other)
+	{
+		const size_t Count = UE_ARRAY_COUNT(Buckets);
+		for (size_t i = 0; i < Count; ++i)
+		{
+			Buckets[i].AddCount(Other.Buckets[i].GetCount());
+		}
+
+		return *this;
+	}
+
+	void OnChunkRemoved(int64 ChunkCreationTicks)
+	{
+		const FTimespan Age = Now - FDateTime(ChunkCreationTicks);
+		for (FAgeBucket& Bucket : Buckets)
+		{
+			if (Age < Bucket.Max)
+			{
+				Bucket.AddCount(1);
+				break;
+			}
+		}
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////
 class FOnDemandInstallCacheStats
 {
 public:
-	class FChunkAgeBucketTracker
+	struct FChunkAgeBucket : FOnDemandChunkAgeBucketBase
 	{
-	public:
-		FChunkAgeBucketTracker() IAS_STATISTICS_IMPL()
-		FChunkAgeBucketTracker(const FChunkAgeBucketTracker& Other) IAS_STATISTICS_IMPL()
+		FChunkAgeBucket(const TCHAR* NameSpace, FTimespan InMax)
+			: FOnDemandChunkAgeBucketBase(NameSpace, InMax)
+		{}
 
-		void OnChunkRemoved(int64 ChunkCreationTicks) IAS_STATISTICS_IMPL()
-
-		struct FAgeBucket
-		{
-			const FTimespan Max = FTimespan::MaxValue();
-			int32 Count = 0;
-
-			FString GetNameString() const IAS_STATISTICS_IMPL(FString())
-		};
-
-		FChunkAgeBucketTracker& operator=(const FChunkAgeBucketTracker& Other)
-		{
-			Now = Other.Now;
-			const size_t Count = UE_ARRAY_COUNT(Buckets);
-			for (size_t i = 0; i < Count; ++i)
-			{
-				Buckets[i].Count = Other.Buckets[i].Count;
-			}
-
-			return *this;
-		}
-
-		FChunkAgeBucketTracker& operator+=(const FChunkAgeBucketTracker& Other)
-		{
-			const size_t Count = UE_ARRAY_COUNT(Buckets);
-			for (size_t i = 0; i < Count; ++i)
-			{
-				Buckets[i].Count += Other.Buckets[i].Count;
-			}
-
-			return *this;
-		}
-
-		FDateTime Now;
-		FAgeBucket Buckets[14];
+		int32 Count{ 0 };
+		int32 GetCount() const { return Count; }
+		void SetCount(int32 InCount) { Count = InCount; }
+		void AddCount(int32 InCount) { Count += InCount; }
 	};
+
+	using FChunkAgeBucketTracker = TOnDemandChunkAgeBucketTracker<FChunkAgeBucket>;
 
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
 	static void OnPutChunk(EOnDemandInstallCasType CasType, uint64 ChunkSize) IAS_STATISTICS_IMPL()
