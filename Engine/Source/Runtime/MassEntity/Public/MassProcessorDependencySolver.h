@@ -5,6 +5,7 @@
 #include "MassProcessingTypes.h"
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
+#include "MassSystem.h"
 #include "Containers/StaticArray.h"
 
 #define UE_API MASSENTITY_API

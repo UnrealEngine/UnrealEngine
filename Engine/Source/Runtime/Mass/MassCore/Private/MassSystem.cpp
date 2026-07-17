@@ -3,6 +3,8 @@
 #include "MassSystem.h"
 #include "Containers/Array.h"
 
+DEFINE_TYPEBITSET(FMassSystemBitSet);
+
 namespace UE::Mass
 {
 	namespace Private

@@ -4,6 +4,7 @@
 
 #include "MassEntityTypes.h"
 #include "MassRequirements.h"
+#include "MassSystem.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Subsystems/LocalPlayerSubsystem.h"

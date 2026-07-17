@@ -4,7 +4,7 @@
 
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "Mass/EntityHandle.h"
-#include "MassElement.h"
+#include "Mass/Element.h"
 #include "StructUtils/StructView.h"
 #include "MassEntityConcepts.h"
 #include "UObject/ObjectKey.h"

@@ -9,7 +9,7 @@
 #include "MassEntitySubsystem.h"
 #include "MassEntityManager.h"
 #include "MassEntityView.h"
-#include "MassElement.h"
+#include "Mass/Element.h"
 #include "MassLODFragments.h"
 #include "MassNetSimulationTagRegistry.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"

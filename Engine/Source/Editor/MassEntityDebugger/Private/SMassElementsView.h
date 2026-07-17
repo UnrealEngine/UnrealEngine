@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "MassElement.h"
+#include "Mass/Element.h"
 #include "SMassDebuggerViewBase.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Views/STableRow.h"

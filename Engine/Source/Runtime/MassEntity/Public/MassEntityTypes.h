@@ -12,7 +12,7 @@
 #include "StructUtils/SharedStruct.h"
 #include "MassEntityConcepts.h"
 #include "Mass/TestableEnsures.h"
-#include "MassElement.h"
+#include "Mass/Element.h"
 #include "MassEntityTypes.generated.h"
 
 

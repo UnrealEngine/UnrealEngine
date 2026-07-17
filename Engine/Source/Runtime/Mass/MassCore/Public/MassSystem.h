@@ -4,7 +4,10 @@
 
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Containers/ArrayView.h"
+#include "StructUtils/StructTypeBitSet.h"
 #include "MassSystem.generated.h"
+
+#define UE_API MASSCORE_API
 
 class UClass;
 class UScriptStruct;
@@ -159,3 +162,8 @@ struct TMassExternalSubsystemTraits<SubsystemClass> \
 	static const int GMassSystemWrapperReg_##SystemType = (UE::Mass::RegisterStaticSubsystemWrapper( \
 		&SubsystemClass::StaticClass, &SystemType::StaticStruct \
 		, TMassSystemTraits<SystemType>::GameThreadOnly, TMassSystemTraits<SystemType>::ThreadSafeWrite), 0)
+
+ /** Bitset keyed on FMassSystem-derived wrapper structs (see MassSystem.h), tracking system/subsystem dependencies. */
+DECLARE_STRUCTTYPEBITSET_EXPORTED(UE_API, FMassSystemBitSet, FMassSystem);
+
+#undef UE_API

@@ -4,6 +4,7 @@
 
 #include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
+#include "MassSystem.h"
 #include "Async/Fundamental/Oversubscription.h"
 #include "Tasks/Task.h"
 

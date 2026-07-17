@@ -6,6 +6,7 @@
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Mass/ElementAccessTypes.h"
 #include "Mass/ErrorReporting.h"
+#include "MassSystem.h"
 #include "MassEntityLinkFragments.h"
 #include "MassArchetypeTypes.h"
 #include "Templates/SubclassOf.h"

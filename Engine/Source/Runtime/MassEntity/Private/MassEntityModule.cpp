@@ -2,7 +2,7 @@
 
 #include "Features/IModularFeatures.h"
 #include "MassDebugger.h"
-#include "MassElement.h"
+#include "Mass/Element.h"
 #include "MassEntityTypes.h"
 #include "MassProcessingTypes.h"
 #include "Modules/ModuleInterface.h"
