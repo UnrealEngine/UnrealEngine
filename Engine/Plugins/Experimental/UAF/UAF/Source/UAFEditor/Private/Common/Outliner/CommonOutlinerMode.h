@@ -38,6 +38,7 @@ public:
 	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override;
 	virtual bool CanCustomizeToolbar() const override { return true; }
+	virtual bool ShowViewButton() const override { return true; }
 	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
 	virtual bool CanSupportDragAndDrop() const override { return true; }
 	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
