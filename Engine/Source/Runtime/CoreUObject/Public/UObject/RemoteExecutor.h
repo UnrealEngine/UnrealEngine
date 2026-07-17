@@ -378,7 +378,16 @@ namespace UE::RemoteExecutor
 	/** Notify the executor that the network is waiting (we should tick it next chance we get) */
 	COREUOBJECT_API void NotifyNetworkIsWaiting();
 
+	/**
+	 * Runs Work in a transaction via the remote executor, or inline when there is no executor (e.g. non-DSTM builds).
+	 */
 	COREUOBJECT_API void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work);
+
+	/**
+	 * Runs Work transactionally via ExecuteTransactional when bTransactionally is true, otherwise runs it inline.
+	 */
+	COREUOBJECT_API void ConditionalExecuteTransactional(bool bTransactionally, FName WorkName, const TFunctionRef<void(void)>& Work);
+	
 	COREUOBJECT_API void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work);
 	COREUOBJECT_API void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TUniqueFunction<void(void)>&& Work);
 	COREUOBJECT_API void EnqueueWork(FName WorkName, bool bIsTransactional, TUniqueFunction<void(void)>&& Work);

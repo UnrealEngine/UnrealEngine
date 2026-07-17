@@ -1333,6 +1333,18 @@ void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 	}
 }
 
+void ConditionalExecuteTransactional(bool bTransactionally, FName WorkName, const TFunctionRef<void(void)>& Work)
+{
+	if (bTransactionally)
+	{
+		ExecuteTransactional(WorkName, Work);
+	}
+	else
+	{
+		Work();
+	}
+}
+
 void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TUniqueFunction<void(void)>&& InWork)
 {
 #if UE_WITH_DSTM
