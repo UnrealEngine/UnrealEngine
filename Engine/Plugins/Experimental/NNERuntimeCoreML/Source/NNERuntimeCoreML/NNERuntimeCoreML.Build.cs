@@ -19,12 +19,15 @@ public class NNERuntimeCoreML : ModuleRules
 			"Projects"
 		});
 
-		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Type == TargetType.Editor)
+		if (Target.Platform == UnrealTargetPlatform.Mac || 
+			Target.Platform == UnrealTargetPlatform.IOS ||
+			Target.Type == TargetType.Editor)
 		{
 			PublicDefinitions.Add("WITH_NNE_RUNTIME_COREML");
 		}
 		
-		if (Target.Platform == UnrealTargetPlatform.Mac)
+		if (Target.Platform == UnrealTargetPlatform.Mac ||
+			Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			PublicFrameworks.AddRange(new string[] { "CoreML" });
 		}

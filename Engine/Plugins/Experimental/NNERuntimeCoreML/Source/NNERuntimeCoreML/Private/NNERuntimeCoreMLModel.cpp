@@ -78,7 +78,7 @@ namespace Detail
 		FString UniqueDirPath;
 		do
 		{
-			UniqueDirPath = FPaths::Combine(BasePath, *FString::Printf(TEXT("CoreMLModel_%s"), *FGuid::NewGuid().ToString()));
+			UniqueDirPath = FPaths::Combine(BasePath, *FGuid::NewGuid().ToString());
 		} while (IFileManager::Get().DirectoryExists(*UniqueDirPath));
 
 		return UniqueDirPath;
@@ -511,10 +511,11 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 			if (InOutputBindings[i].SizeInBytes >= LogicalSizeInBytes)
 			{
 				bool bUseMemcopy = true;
-				// transferToMultiArray is only available since MacOS 15.0.
+				// transferToMultiArray is only available since MacOS 15.0 and iOS 18.0.
 				// Until this becomes our minimum sdk version for building and running
 				// we use a simple memcpy as a fallback
-				#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+				#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000 || \
+					defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
 				if (@available(macOS 15, iOS 18, *))
 				{
 					NSError* ErrorCreatingOutput = nullptr;
@@ -583,8 +584,8 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	}
 
 	// Save file data to disk
-	FString ProjIntermediateDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
-	FString TempDirForModel = Detail::GenerateUniqueTempDirPath(ProjIntermediateDir);
+	const FString BaseTempDir = FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("NNERuntimeCoreML"));
+	const FString TempDirForModel = Detail::GenerateUniqueTempDirPath(BaseTempDir);
 	FString Filepath;
 	if (CoreMLModelData.ModelType == EModelType::MLModel)
 	{
