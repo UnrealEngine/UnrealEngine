@@ -458,26 +458,24 @@ async function init(logger: ContextualLogger) {
 
 	let p4 = PerforceContext.getServerContext(logger)
 
-	let lookupStream = async function(rootPath: string): Promise<string> {
+	let waitForRootPath = async function(rootPath: string): Promise<void> {
 
 		while (true) {
 			try {
 				const stream = await p4.getStreamName(rootPath);
-				if (typeof stream === 'string') {
-					if (await p4.stream(stream)) {
-						return stream
-					}
+				if (typeof stream !== 'string') {
+					// classic depot that exists
+					return
 				}
-				else {
-					logger.warn(stream.message)
-					return ""
+				if (await p4.stream(stream)) {
+					return
 				}
 			}
 			catch (err) {
 			}
 
 			const timeout = 5.0;
-			logger.info(`Will look up stream from ${rootPath} again in ${timeout} sec...`);
+			logger.info(`Will look up ${rootPath} again in ${timeout} sec...`);
 			await _setTimeout(timeout*1000);
 		}
 	}
@@ -498,9 +496,8 @@ async function init(logger: ContextualLogger) {
 			}
 		}
 		if (!args.devMode || workspace.length === 0) {
-			if ((await lookupStream(args.branchSpecsRootPath)).length > 0) {
-				await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
-			}
+			await waitForRootPath(args.branchSpecsRootPath)
+			await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
 		}
 
 		// make sure we've got the latest branch specs
@@ -522,19 +519,13 @@ async function init(logger: ContextualLogger) {
 		if (workspace.length === 0) {
 			logger.info(`Cannot find workspace ${args.persistenceBackupWorkspace}, creating a new one.`)
 
-			const workspace = {directory: fs.realpathSync(args.persistenceDir), name: args.persistenceBackupWorkspace}
-			const stream = await lookupStream(args.persistenceBackupPath)
-			if (stream.length > 0) {
-				let roots: string | string[] = '/app/data' // default linux path
-				if (workspace.directory !== roots) {
-					roots = [roots, workspace.directory] // specified directory
-				}
-				const params: any = {
-					AltRoots: roots,
-					Stream: stream
-				}		
-				await p4.newWorkspace(args.persistenceBackupWorkspace, params)
+			const directory = fs.realpathSync(args.persistenceDir)
+			await waitForRootPath(args.persistenceBackupPath)
+			let roots: string | string[] = '/app/data' // default linux path
+			if (directory !== roots) {
+				roots = [roots, directory] // specified directory
 			}
+			await p4.newWorkspaceForPath(args.persistenceBackupWorkspace, args.persistenceBackupPath, { AltRoots: roots })
 		}
 		else if (workspace[0].IsUnloaded) {
 			await p4.reloadWorkspace(args.persistenceBackupWorkspace)
