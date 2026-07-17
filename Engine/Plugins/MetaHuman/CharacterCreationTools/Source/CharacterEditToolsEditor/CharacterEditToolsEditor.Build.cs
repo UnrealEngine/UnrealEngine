@@ -25,6 +25,9 @@ public class CharacterEditToolsEditor : ModuleRules
 		{
 			"UnrealEd",
 			"Projects",
+			"ToolMenus",
+			"CommonMenuExtensions",
+			"RenderCore",
 			"InputCore",
 			"PropertyEditor",
 			"ToolWidgets",
