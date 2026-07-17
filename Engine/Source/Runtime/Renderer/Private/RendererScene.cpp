@@ -5910,9 +5910,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			UE_LOGF(LogRenderer, Fatal, "SceneInfo %ls is marked for deletion but is being queued for static mesh updates. This is a race condition and will crash.", *SceneInfo->Proxy->GetOwnerName().ToString());
 		}
 
-		if (!SceneInfo->bPendingAddStaticMeshes)
+		const FPersistentPrimitiveIndex PersistentIndex = SceneInfo->GetPersistentIndex();
+		if (!PrimitiveData.PendingAddStaticMeshes.IsDirty(PersistentIndex))
 		{
-			SceneInfo->bPendingAddStaticMeshes = 1;
+			PrimitiveData.PendingAddStaticMeshes.MarkDirty(PersistentIndex);
 			SceneInfosWithStaticDrawListUpdate.Push(SceneInfo);
 			PrimitivesNeedingStaticMeshUpdate[SceneInfo->PackedIndex] = false;
 			return true;
@@ -6347,14 +6348,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 
 			// If it was not queued to add the static meshes, do so now and remove them (this may happen if e.g., a transform update happened in the same frame)
-			if (bUpdateStaticDrawLists && !PrimitiveSceneInfo->bPendingAddStaticMeshes)
+			if (bUpdateStaticDrawLists && !PrimitiveData.PendingAddStaticMeshes.IsDirty(PersistentIndex))
 			{
 				PrimitiveSceneInfo->RemoveStaticMeshes();
 				QueueAddStaticMeshes(PrimitiveSceneInfo);
 			}
 
 #if RHI_RAYTRACING
-			if (!PrimitiveSceneInfo->bPendingAddStaticMeshes)
+			if (!PrimitiveData.PendingAddStaticMeshes.IsDirty(PersistentIndex))
 			{
 				UpdateCachedRayTracingState(PrimitiveSceneProxy);
 			}

@@ -38,10 +38,12 @@ struct FPrimitiveInstanceData
 class FScenePrimitiveDataRenderer : public FScenePrimitiveDataEngine
 {
 public:
-	// Dirty flag arrays, used to track dirty state that has no corresponding data arrays.		
+	// Dirty flag arrays, used to track dirty state that has no corresponding data arrays.
 	FDataArrayDirty GPUSceneDirty;
 	// Temporary dirty flag array (will be replaced with actual bounds, so named the same).
 	FDataArrayDirty PrimitiveBounds;
+	// Primitives queued to have their static meshes (re)built this scene update.
+	FDataArrayDirty PendingAddStaticMeshes;
 
 	TDataArraySparse<FPrimitiveInstanceData> InstanceData;
 

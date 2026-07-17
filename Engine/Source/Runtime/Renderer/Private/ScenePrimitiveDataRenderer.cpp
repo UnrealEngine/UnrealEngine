@@ -6,6 +6,7 @@
 FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer()
 	: GPUSceneDirty(*this)
 	, PrimitiveBounds(*this)
+	, PendingAddStaticMeshes(*this)
 	, InstanceData(*this)
 {
 }

@@ -626,9 +626,6 @@ private:
 	/** True if the primitive is queued for add. */
 	bool bPendingAddToScene : 1;
 
-	/** True if the primitive is queued to have static meshes built. */
-	bool bPendingAddStaticMeshes : 1;
-
 	/** True if the primitive is queued for deletion. */
 	bool bPendingDelete : 1 = false;
 
