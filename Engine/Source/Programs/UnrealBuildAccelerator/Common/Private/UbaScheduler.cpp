@@ -922,8 +922,8 @@ namespace uba
 		if (m_session.IsRemoteExecutionDisabled())
 			return 0;
 		// Stats are atomic — no lock needed.
-		return	AtomicStatsLoad(m_stats.activeRemoteCount) + AtomicStatsLoad(m_stats.activeRemoteCrossArchCount) + AtomicStatsLoad(m_stats.activeRemoteCrossPlatformCount) + AtomicStatsLoad(m_stats.activeRemoteCrossArchAndPlatformCount) +
-				AtomicStatsLoad(m_stats.readyRemoteCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount);
+		// Only ready counts here — active processes are already executing somewhere and can't be picked up by a new helper.
+		return	AtomicStatsLoad(m_stats.readyRemoteCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount);
 	}
 
 	void Scheduler::GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
@@ -934,10 +934,13 @@ namespace uba
 		if (m_session.IsRemoteExecutionDisabled())
 			return;
 		// Stats are atomic — no lock needed.
-		float archAndPlatformWeight = AtomicStatsLoad(m_stats.activeRemoteCrossArchAndPlatformWeight) + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformWeight);
-		outCrossArchitecture = AtomicStatsLoad(m_stats.activeRemoteCrossArchWeight)     + AtomicStatsLoad(m_stats.readyRemoteCrossArchWeight);
-		outCrossPlatform     = AtomicStatsLoad(m_stats.activeRemoteCrossPlatformWeight) + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformWeight);
-		outTotal             = AtomicStatsLoad(m_stats.activeRemoteWeight) + AtomicStatsLoad(m_stats.readyRemoteWeight) + outCrossArchitecture + outCrossPlatform
+		// Only ready weights here — active processes are already executing somewhere and can't be picked up by a new helper.
+		// (Coordinators use this to decide how many additional helper cores to request; including active weight made
+		// them keep requesting helpers while everything was in flight and the remote queue was empty.)
+		float archAndPlatformWeight = AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformWeight);
+		outCrossArchitecture = AtomicStatsLoad(m_stats.readyRemoteCrossArchWeight);
+		outCrossPlatform     = AtomicStatsLoad(m_stats.readyRemoteCrossPlatformWeight);
+		outTotal             = AtomicStatsLoad(m_stats.readyRemoteWeight) + outCrossArchitecture + outCrossPlatform
 		                     + archAndPlatformWeight;
 		outCrossArchitecture += archAndPlatformWeight;
 		outCrossPlatform     += archAndPlatformWeight;
