@@ -10,6 +10,7 @@ class FGameInputHapticEndpointFactory;
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GameInputBaseIncludes.h"
+#include "GameInputStringUtils.h"
 
 namespace UE::GameInput
 {
@@ -31,20 +32,6 @@ namespace UE::GameInput
 	GAMEINPUTBASE_API FString GetMinVersionOfGameInputRedistString();
 	
 	GAMEINPUTBASE_API FString LexToString(IGameInputDevice* Device);
-	
-	GAMEINPUTBASE_API FString LexToString(GameInputDeviceStatus DeviceStatus);
-
-	GAMEINPUTBASE_API FString LexToString(GameInputKind InputKind);
-
-	GAMEINPUTBASE_API FString LexToString(GameInputSwitchPosition SwitchPos);
-
-#if UE_GAMEINPUT_SUPPORTS_SENSORS
-	GAMEINPUTBASE_API FString LexToString(GameInputSensorsKind SensorKind);
-
-	GAMEINPUTBASE_API FString LexToString(GameInputSensorAccuracy SensorKind);
-#endif	// #if UE_GAMEINPUT_SUPPORTS_SENSORS
-
-	GAMEINPUTBASE_API FString LexToString(const APP_LOCAL_DEVICE_ID& DeviceId);
 
 	GAMEINPUTBASE_API const TCHAR* GetMouseButtonName(EMouseButtons::Type MouseButton);
 
