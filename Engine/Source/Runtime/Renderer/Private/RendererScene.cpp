@@ -81,6 +81,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
+#include "VT/RuntimeVirtualTextureSceneExtension.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
 #include "VT/VirtualTextureSystem.h"
 #include "HairStrandsInterface.h"
@@ -1164,8 +1165,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	PrimitiveOctree(FVector::ZeroVector, UE_OLD_HALF_WORLD_MAX)
 ,	bRequiresHitProxies(bInRequiresHitProxies)
 ,	bIsEditorScene(bInIsEditorScene)
-,	bRuntimeVirtualTexturePrimitiveHideEditor(false)
-,	bRuntimeVirtualTexturePrimitiveHideGame(false)
 ,	NumUncachedStaticLightingInteractions(0)
 ,	NumUnbuiltReflectionCaptures(0)
 ,	NumMobileStaticAndCSMLights_RenderThread(0)
@@ -3172,21 +3171,6 @@ void FScene::RemovePrecomputedVolumetricLightmap(const FPrecomputedVolumetricLig
 	});
 }
 
-static void UpdateRuntimeVirtualTextureHidePrimitiveMasks(TSparseArray<FRuntimeVirtualTextureSceneProxy*> const& InProxies, bool& bOutEditor, bool& bOutGame)
-{
-	// Set the global flag to hide when any one volume sets it.
-	bOutEditor = false;
-	bOutGame = false;
-	for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TConstIterator It(InProxies); It && !bOutEditor && !bOutGame; ++It)
-	{
-		if ((*It)->RuntimeVirtualTextureId != -1)
-		{
-			bOutEditor |= (*It)->bHidePrimitivesInEditor;
-			bOutGame |= (*It)->bHidePrimitivesInGame;
-		}
-	}
-}
-
 void FScene::AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component)
 {
 	if (Component->SceneProxy == nullptr)
@@ -3199,9 +3183,10 @@ void FScene::AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component
 		ENQUEUE_RENDER_COMMAND(AddRuntimeVirtualTextureCommand)(
 			[Scene, SceneProxy] (FRHICommandListBase&)
 		{
-			SceneProxy->SceneIndex = Scene->RuntimeVirtualTextures.Add(SceneProxy);
-			
-			UpdateRuntimeVirtualTextureHidePrimitiveMasks(Scene->RuntimeVirtualTextures, Scene->bRuntimeVirtualTexturePrimitiveHideEditor, Scene->bRuntimeVirtualTexturePrimitiveHideGame);
+			if (FRuntimeVirtualTextureSceneExtension* Extension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
+			{
+				Extension->AddProxy(SceneProxy);
+			}
 		});
 	}
 	else
@@ -3219,12 +3204,14 @@ void FScene::AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component
 		ENQUEUE_RENDER_COMMAND(UpdateRuntimeVirtualTextureCommand)(
 			[Scene, SceneProxyToAdd, SceneProxyToRemove] (FRHICommandListBase&)
 		{
-			Scene->RuntimeVirtualTextures.RemoveAt(SceneProxyToRemove->SceneIndex);
-			delete SceneProxyToRemove;
-
-			SceneProxyToAdd->SceneIndex = Scene->RuntimeVirtualTextures.Add(SceneProxyToAdd);
-
-			UpdateRuntimeVirtualTextureHidePrimitiveMasks(Scene->RuntimeVirtualTextures, Scene->bRuntimeVirtualTexturePrimitiveHideEditor, Scene->bRuntimeVirtualTexturePrimitiveHideGame);
+			if (FRuntimeVirtualTextureSceneExtension* Extension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
+			{
+				Extension->UpdateProxy(SceneProxyToAdd, SceneProxyToRemove);
+			}
+			else
+			{
+				delete SceneProxyToRemove;
+			}
 		});
 	}
 }
@@ -3242,18 +3229,27 @@ void FScene::RemoveRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Compon
 		ENQUEUE_RENDER_COMMAND(RemoveRuntimeVirtualTextureCommand)(
 			[Scene, SceneProxy] (FRHICommandListBase&)
 		{
-			Scene->RuntimeVirtualTextures.RemoveAt(SceneProxy->SceneIndex);
-			delete SceneProxy;
-
-			UpdateRuntimeVirtualTextureHidePrimitiveMasks(Scene->RuntimeVirtualTextures, Scene->bRuntimeVirtualTexturePrimitiveHideEditor, Scene->bRuntimeVirtualTexturePrimitiveHideGame);
+			if (FRuntimeVirtualTextureSceneExtension* Extension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
+			{
+				Extension->RemoveProxy(SceneProxy);
+			}
+			else
+			{
+				delete SceneProxy;
+			}
 		});
 	}
 }
 
 void FScene::GetRuntimeVirtualTextureHidePrimitiveMask(uint8& bHideMaskEditor, uint8& bHideMaskGame) const
 {
-	bHideMaskEditor = bRuntimeVirtualTexturePrimitiveHideEditor ? 0xff : 0;
-	bHideMaskGame = bRuntimeVirtualTexturePrimitiveHideGame ? 0xff : 0;
+	bHideMaskEditor = 0;
+	bHideMaskGame = 0;
+
+	if (const FRuntimeVirtualTextureSceneExtension* Extension = GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
+	{
+		Extension->GetHidePrimitiveMask(bHideMaskEditor, bHideMaskGame);
+	}
 }
 
 void FScene::InvalidateRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority)
@@ -3266,15 +3262,6 @@ void FScene::InvalidateRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Co
 		{
 			SceneProxy->Dirty(WorldBounds, InvalidatePriority);
 		});
-	}
-}
-
-void FScene::FlushDirtyRuntimeVirtualTextures()
-{
-	checkSlow(IsInRenderingThread());
-	for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TIterator It(RuntimeVirtualTextures); It; ++It)
-	{
-		(*It)->FlushDirtyPages();
 	}
 }
 
@@ -5834,9 +5821,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				// Unlink the LOD parent info if valid
 				PrimitiveSceneInfo->UnlinkLODParentComponent();
 
-				// Flush virtual textures touched by primitive
-				PrimitiveSceneInfo->FlushRuntimeVirtualTexture();
-
 				// Remove the primitive from the scene.
 				PrimitiveSceneInfo->RemoveFromScene(true);
 
@@ -5875,21 +5859,18 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	const int32 SceneInfosContainerReservedSize = AddedPrimitiveSceneInfos.Num() + UpdatedTransforms.Num() + UpdatedInstances.Num();
 
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithAddToScene = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
-	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> SceneInfosWithFlushRuntimeVirtualTexture;
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
 	SceneInfosWithAddToScene.Reserve(SceneInfosContainerReservedSize);
-	SceneInfosWithFlushRuntimeVirtualTexture.Reserve(SceneInfosContainerReservedSize);
 	SceneInfosWithStaticDrawListUpdate.Reserve(SceneInfosContainerReservedSize);
 
-	const auto QueueFlushRuntimeVirtualTexture = [&](FPrimitiveSceneInfo* SceneInfo) -> bool
+	FRuntimeVirtualTextureSceneExtension* RuntimeVirtualTextureExtension = GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>();
+
+	const auto QueueFlushRuntimeVirtualTexture = [&](FPersistentPrimitiveIndex PersistentIndex)
 	{
-		if (SceneInfo->bWritesRuntimeVirtualTexture && !SceneInfo->bPendingFlushRuntimeVirtualTexture)
+		if (RuntimeVirtualTextureExtension)
 		{
-			SceneInfo->bPendingFlushRuntimeVirtualTexture = true;
-			SceneInfosWithFlushRuntimeVirtualTexture.Push(SceneInfo);
-			return true;
+			RuntimeVirtualTextureExtension->RequestFlush(PersistentIndex);
 		}
-		return false;
 	};
 
 	const auto QueueAddToScene = [&](FPrimitiveSceneInfo* SceneInfo) -> bool
@@ -6222,7 +6203,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
 #endif
 
-				QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo);
 				QueueAddToScene(PrimitiveSceneInfo);
 				QueueAddStaticMeshes(PrimitiveSceneInfo);
 			}
@@ -6280,7 +6260,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				}
 			}
 
-			QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo);
+			QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo->GetPersistentIndex());
 
 			if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, GetShaderPlatform()))
 			{
@@ -6332,7 +6312,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			const FUpdateInstanceCommand &UpdateInstance = Item.Payload;
 			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
 
-			QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo);
+			QueueFlushRuntimeVirtualTexture(PersistentIndex);
 
 			// TODO: no need to do this if only the payload size changed, we only need it because the MDC stores the instance count!
 			//       Better yet: don't update MDCs on instance data change as we can pull it from elsewhere.
@@ -6504,7 +6484,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	UE::Tasks::FTask AddStaticMeshesTask = GraphBuilder.AddCommandListSetupTask(
-		[this, AddStaticMeshes = CopyTemp(SceneInfosWithStaticDrawListUpdate), SceneInfosWithFlushRuntimeVirtualTexture = MoveTemp(SceneInfosWithFlushRuntimeVirtualTexture), &SceneInfosWithAddToScene]
+		[this, AddStaticMeshes = CopyTemp(SceneInfosWithStaticDrawListUpdate), &SceneInfosWithAddToScene]
 			(FRHICommandListBase& RHICmdList) mutable
 	{
 		SCOPED_NAMED_EVENT(StaticMeshUpdate, FColor::Emerald);
@@ -6514,13 +6494,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			FPrimitiveSceneInfo::AddStaticMeshes(RHICmdList, this, AddStaticMeshes, false);
 		}
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfosWithFlushRuntimeVirtualTexture)
-		{
-			PrimitiveSceneInfo->FlushRuntimeVirtualTexture();
-			PrimitiveSceneInfo->bPendingFlushRuntimeVirtualTexture = false;
-		}
-
 	}, MakeArrayView({ UpdateUniformExpressionsTask, SkeletalMeshSubmitData->GetInlineTask() }), UE::Tasks::ETaskPriority::High, bAsyncCacheMeshDrawCommands);
+
+	if (RuntimeVirtualTextureExtension)
+	{
+		RuntimeVirtualTextureExtension->AddUpdateLodInfoTask(GraphBuilder, AddStaticMeshesTask);
+	}
 
 	UpdateReflectionSceneData(this);
 

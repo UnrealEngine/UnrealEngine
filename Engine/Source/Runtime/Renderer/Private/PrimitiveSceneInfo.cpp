@@ -43,7 +43,6 @@
 #include "ODSC/ODSCManager.h"
 #include "VirtualTextureEnum.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
-#include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 
@@ -314,10 +313,8 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bRegisteredLightmapVirtualTextureProducerCallback(false),
 	bNaniteRasterBinsRenderCustomDepth(false),
 	bPendingAddToScene(false),
-	bPendingFlushRuntimeVirtualTexture(false),
 	bShouldRenderInMainPass(InAdapter.SceneProxy->ShouldRenderInMainPass()),
 	bVisibleInRealTimeSkyCapture(InAdapter.SceneProxy->IsVisibleInRealTimeSkyCaptures()),
-	bWritesRuntimeVirtualTexture(InAdapter.SceneProxy->WritesVirtualTexture()),
 #if RHI_RAYTRACING
 	bIsCachedRayTracingInstanceValid(false),
 	bCachedRayTracingInstanceMaskAndFlagsDirty(true),
@@ -1546,46 +1543,6 @@ void FPrimitiveSceneInfo::RemoveCachedRayTracingPrimitives()
 }
 #endif
 
-static bool GetRuntimeVirtualTextureLODRange(TArray<class FStaticMeshBatchRelevance> const& MeshRelevances, int8& OutMinLOD, int8& OutMaxLOD)
-{
-	OutMinLOD = MAX_int8;
-	OutMaxLOD = 0;
-
-	for (int32 MeshIndex = 0; MeshIndex < MeshRelevances.Num(); ++MeshIndex)
-	{
-		const FStaticMeshBatchRelevance& MeshRelevance = MeshRelevances[MeshIndex];
-		if (MeshRelevance.bRenderToVirtualTexture)
-		{
-			OutMinLOD = FMath::Min(OutMinLOD, MeshRelevance.GetLODIndex());
-			OutMaxLOD = FMath::Max(OutMaxLOD, MeshRelevance.GetLODIndex());
-		}
-	}
-
-	return OutMinLOD <= OutMaxLOD;
-}
-
-static FPrimitiveRuntimeVirtualTextureLodInfo BuildRuntimeVirtualTextureLodInfo(FPrimitiveSceneInfo const& InPrimitveSceneInfo)
-{
-	FPrimitiveRuntimeVirtualTextureLodInfo LodInfo;
-
-	if (InPrimitveSceneInfo.bWritesRuntimeVirtualTexture)
-	{
-		int8 MinLod, MaxLod;
-		if (GetRuntimeVirtualTextureLODRange(InPrimitveSceneInfo.StaticMeshRelevances, MinLod, MaxLod))
-		{
-			FPrimitiveSceneProxy* Proxy = InPrimitveSceneInfo.Proxy;
-
-			LodInfo.MinLod = FMath::Clamp((int32)MinLod, 0, 15);
-			LodInfo.MaxLod = FMath::Clamp((int32)MaxLod, 0, 15);
-			LodInfo.LodBias = FMath::Clamp(Proxy->GetVirtualTextureLodBias() + FPrimitiveRuntimeVirtualTextureLodInfo::LodBiasOffset, 0, 15);
-			LodInfo.CullMethod = Proxy->GetVirtualTextureMinCoverage() == 0 ? 0 : 1;
-			LodInfo.CullValue = LodInfo.CullMethod == 0 ? Proxy->GetVirtualTextureCullMips() : Proxy->GetVirtualTextureMinCoverage();
-		}
-	}
-
-	return LodInfo;
-}
-
 void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, bool bCacheMeshDrawCommands)
 {
 	LLM_SCOPE(ELLMTag::StaticMesh);
@@ -1602,7 +1559,6 @@ void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScen
 			SceneInfo->Proxy->DrawStaticElements(&BatchingSPDI);
 			SceneInfo->StaticMeshes.Shrink();
 			SceneInfo->StaticMeshRelevances.Shrink();
-			SceneInfo->RuntimeVirtualTextureLodInfo = BuildRuntimeVirtualTextureLodInfo(*SceneInfo);
 
 			check(SceneInfo->StaticMeshRelevances.Num() == SceneInfo->StaticMeshes.Num());
 		});
@@ -1614,6 +1570,7 @@ void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScen
 		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddStaticMeshes_UpdateSceneArrays, FColor::Blue);
 		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
 		{
+
 			// Allocate OIT index buffer where needed
 			const bool bAllocateSortedTriangles = OIT::IsSortedTrianglesEnabled(GMaxRHIShaderPlatform) && SceneInfo->Proxy->SupportsSortedTriangles();
 
@@ -2122,33 +2079,6 @@ const FInstanceSceneDataBuffers* FPrimitiveSceneInfo::GetInstanceSceneDataBuffer
 		return nullptr;
 	}
 	return Scene->PrimitiveData.InstanceData[PersistentIndex].GetDataBuffers(); 
-}
-
-void FPrimitiveSceneInfo::FlushRuntimeVirtualTexture()
-{
-	if (!Proxy)
-	{
-		return;
-	}
-	
-	if (bWritesRuntimeVirtualTexture)
-	{
-		for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TIterator It(Scene->RuntimeVirtualTextures); It; ++It)
-		{
-			if (Proxy->GetRuntimeVirtualTextureIds().Contains((*It)->RuntimeVirtualTextureId))
-			{
-				(*It)->Dirty(Proxy->GetBounds(), EVTInvalidatePriority::Normal);
-			}
-		}
-	}
-
-	if (Proxy->SupportsMaterialCache())
-	{
-		for (FMaterialCacheVirtualTextureRenderProxy* MaterialCacheProxy : Proxy->MaterialCacheRenderProxies)
-		{
-			MaterialCacheProxy->Flush(Scene);
-		}
-	}
 }
 
 void FPrimitiveSceneInfo::LinkLODParentComponent()

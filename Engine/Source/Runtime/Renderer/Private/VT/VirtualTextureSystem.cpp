@@ -21,6 +21,7 @@
 #include "VirtualTextureEnum.h"
 #include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
 #include "VT/AdaptiveVirtualTexture.h"
+#include "VT/RuntimeVirtualTextureSceneExtension.h"
 #include "VT/TexturePagePool.h"
 #include "VT/UniquePageList.h"
 #include "VT/UniqueRequestList.h"
@@ -2910,8 +2911,11 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 		// This prevents bugs when low frame rate causes feedback buffer to stall so that the physical cache isn't filled immediately which causes visible glitching
 		if (GVirtualTextureFeedback.CanMap(GraphBuilder.RHICmdList))
 		{
-			// Each RVT will call FVirtualTextureSystem::FlushCache()
-			Scene->FlushDirtyRuntimeVirtualTextures();
+			if (FRuntimeVirtualTextureSceneExtension* Extension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
+			{
+				// Each RVT will call FVirtualTextureSystem::FlushCache()
+				Extension->FlushDirtyPages();
+			}
 		}
 	}
 

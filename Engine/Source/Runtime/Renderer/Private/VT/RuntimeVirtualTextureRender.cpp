@@ -1652,6 +1652,18 @@ namespace RuntimeVirtualTexture
 	/** Collect meshes to draw. */
 	void GatherMeshesToDraw(FDynamicPassMeshDrawListContext* DynamicMeshPassContext, FRDGBuilder& GraphBuilder, FScene* Scene, FViewInfo* View, ERuntimeVirtualTextureMaterialType MaterialType, int32 RuntimeVirtualTextureId, uint8 vLevel, uint8 MaxLevel, bool bAllowCachedMeshDrawCommands)
 	{
+		FRuntimeVirtualTextureSceneExtension const* SceneExtension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>();
+		if (SceneExtension == nullptr)
+		{
+			return;
+		}
+
+		const FScenePrimitiveBitArray* PrimitiveSet = SceneExtension->GetPrimitivesForRuntimeVirtualTexture(RuntimeVirtualTextureId);
+		if (PrimitiveSet == nullptr)
+		{
+			return;
+		}
+
 		// Uncached mesh processor
 		FRuntimeVirtualTextureMeshProcessor MeshProcessor(Scene, Scene->GetFeatureLevel(), View, DynamicMeshPassContext);
 
@@ -1659,20 +1671,16 @@ namespace RuntimeVirtualTexture
 		const float RcpWorldSize = 1.f / (View->ViewMatrices.GetClipToView().M[0][0]);
 		const float WorldToPixel = View->ViewRect.Width() * RcpWorldSize;
 
-		TArray<int32> PrimitiveIndices;
-		if (FRuntimeVirtualTextureSceneExtension const* SceneExtension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
-		{
-			SceneExtension->GetPrimitivesForRuntimeVirtualTexture(Scene, RuntimeVirtualTextureId, PrimitiveIndices);
-		}
-
 		// Lazily created on first usage
 		FDynamicMeshCollector* DynamicCollector = nullptr;
 
 		// Set of views for dynamic collection
 		TArray<const FSceneView*> Views{View};
 
-		for (const int32 PrimitiveIndex : PrimitiveIndices)
+		for (TIdBasedSetBitIterator<FPersistentPrimitiveIndex, FDefaultBitArrayAllocator> BitIt(*PrimitiveSet); BitIt; ++BitIt)
  		{
+			FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
+			const int32 PrimitiveIndex = Scene->GetPrimitiveIndex(ScenePrimitiveId);
 			//todo[vt]: In our case we know that frustum is an oriented box so investigate cheaper test for intersecting that
 			const FSphere SphereBounds = Scene->PrimitiveBounds[PrimitiveIndex].BoxSphereBounds.GetSphere();
 			if (!View->ViewFrustum.IntersectSphere(SphereBounds.Center, SphereBounds.W))
@@ -1683,7 +1691,7 @@ namespace RuntimeVirtualTexture
 			FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
 
 			// Cull primitives according to mip level or pixel coverage
-			const FPrimitiveRuntimeVirtualTextureLodInfo LodInfo = PrimitiveSceneInfo->GetRuntimeVirtualTextureLodInfo();
+			const FPrimitiveRuntimeVirtualTextureLodInfo LodInfo = SceneExtension->GetLodInfo(ScenePrimitiveId);
 			if (LodInfo.CullMethod == 0)
 			{
 				if (MaxLevel - vLevel < LodInfo.CullValue)
@@ -2459,10 +2467,10 @@ namespace RuntimeVirtualTexture
 		{
 			if (FScene* Scene = SceneInterface->GetRenderScene())
 			{
-				SceneIndex = Scene->RuntimeVirtualTextures.IndexOfByPredicate([RuntimeVirtualTextureId] (FRuntimeVirtualTextureSceneProxy const* SceneProxy)
+				if (FRuntimeVirtualTextureSceneExtension const* Extension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
 				{
-					return SceneProxy->RuntimeVirtualTextureId == RuntimeVirtualTextureId;
-				});
+					SceneIndex = Extension->FindSceneIndex(RuntimeVirtualTextureId);
+				}
 			}
 		});
 		FlushRenderingCommands();

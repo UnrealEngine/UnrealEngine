@@ -62,6 +62,7 @@
 #include "UnifiedBuffer.h"
 #include "VirtualTexturing.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
+#include "VT/RuntimeVirtualTextureSceneExtension.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
 #include "SceneViewState.h"
 #include "LogRenderer.h"
@@ -172,15 +173,9 @@ namespace Lumen
 
 		if (Scene)
 		{
-			for (const FRuntimeVirtualTextureSceneProxy* VirtualTextureProxy : Scene->RuntimeVirtualTextures)
+			if (const FRuntimeVirtualTextureSceneExtension* Extension = Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>())
 			{
-				if (VirtualTextureProxy
-					&& VirtualTextureProxy->GetMaterialType() == ERuntimeVirtualTextureMaterialType::WorldHeight
-					&& VirtualTextureProxy->GetBounds().IsInsideXY(LumenSceneViewOrigin))
-				{
-					HeightVirtualTextureProxy = VirtualTextureProxy;
-					break;
-				}
+				HeightVirtualTextureProxy = Extension->FindWorldHeightProxy(LumenSceneViewOrigin);
 			}
 		}
 

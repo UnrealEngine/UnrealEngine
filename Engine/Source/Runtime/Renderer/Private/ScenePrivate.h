@@ -1939,10 +1939,6 @@ public:
 	/** Whether this is an editor scene. */
 	bool bIsEditorScene;
 
-	/** Determines whether primitives that draw to a runtime virtual texture should also be drawn in the main pass. */
-	bool bRuntimeVirtualTexturePrimitiveHideEditor;
-	bool bRuntimeVirtualTexturePrimitiveHideGame;
-
 	/** Set by the rendering thread to signal to the game thread that the scene needs a static lighting build. */
 	volatile mutable int32 NumUncachedStaticLightingInteractions;
 
@@ -1964,9 +1960,6 @@ public:
 
 	/** LOD Tree Holder for massive LOD system */
 	FLODSceneTree SceneLODHierarchy;
-
-	/** The runtime virtual textures in the scene. */
-	TSparseArray<FRuntimeVirtualTextureSceneProxy*> RuntimeVirtualTextures;
 
 	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
 
@@ -2389,9 +2382,6 @@ public:
 	{
 		return PrimitiveComponentIds;
 	}
-
-	/** Flush any dirty runtime virtual texture pages */
-	void FlushDirtyRuntimeVirtualTextures();
 
 #if WITH_EDITOR
 	virtual bool InitializePixelInspector(FRenderTarget* BufferFinalColor, FRenderTarget* BufferSceneColor, FRenderTarget* BufferDepth, FRenderTarget* BufferHDR, FRenderTarget* BufferA, FRenderTarget* BufferBCDEF, int32 BufferIndex) override;

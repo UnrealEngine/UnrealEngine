@@ -48,7 +48,7 @@ public:
 	FVector4 GetUniformParameter(ERuntimeVirtualTextureShaderUniform UniformName) const;
 	const IAllocatedVirtualTexture* GetAllocatedVirtualTexture() const { return AllocatedVirtualTexture; }
 
-	/** Index in FScene::RuntimeVirtualTextures. */
+	/** Index in the FRuntimeVirtualTextureSceneExtension proxy array. */
 	int32 SceneIndex = -1;
 	
 	/** Unique object ID of the runtime virtual texture used to filter proxies to render to it.  */

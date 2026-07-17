@@ -217,28 +217,6 @@ public:
 	FPrimitiveSceneInfoCompact(FPrimitiveSceneInfo* InPrimitiveSceneInfo);
 };
 
-/** Lod data used for runtime virtual texture page rendering. Packed to reduce memory overhead since one of these is allocated per primitive. */
-struct FPrimitiveRuntimeVirtualTextureLodInfo
-{
-	/** LodBias is in range [-7,8] so is stored with this offset. */
-	enum { LodBiasOffset = 7 };
-
-	/** Minimum Lod for primitive in the runtime virtual texture. */
-	uint16 MinLod : 4 = 0;
-	/** Maximum Lod for primitive in the runtime virtual texture. */
-	uint16 MaxLod : 4 = 0;
-	/** Bias to use for Lod calculation in the runtime virtual texture. */
-	uint16 LodBias : 4 = 0;
-	/** 
-	 * Culling method used to remove the primitive from low mips of the runtime virtual texture.
-	 * 0: CullValue is the number of low mips for which we cull the primitive from the runtime virtual texture.
-	 * 1: CullValue is the pixel coverage threshold at which we cull the primitive from the runtime virtual texture. 
-	 */
-	uint16 CullMethod : 1 = 0;
-	/** Value used according to the CullMethod. */
-	uint16 CullValue : 3 = 0;
-};
-
 /** The type of the octree used by FScene to find primitives. */
 typedef TOctree2<FPrimitiveSceneInfoCompact,struct FPrimitiveOctreeSemantics> FScenePrimitiveOctree;
 
@@ -525,12 +503,6 @@ public:
 	/** Updates static lighting uniform buffer, returns the number of entries needed for GPUScene */
 	RENDERER_API int32 UpdateStaticLightingBuffer();
 
-	/** Get the packed LodInfo. */
-	FPrimitiveRuntimeVirtualTextureLodInfo const& GetRuntimeVirtualTextureLodInfo() const { return RuntimeVirtualTextureLodInfo; }
-
-	/** Mark the runtime virtual textures covered by this primitive as dirty. */
-	void FlushRuntimeVirtualTexture();
-
 #if RHI_RAYTRACING
 	static void UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 
@@ -608,9 +580,6 @@ private:
 	 */
 	FPrimitiveSceneInfoData* SceneData;
 
-	/** Packed LOD info used for selecting LOD when rendering to a runtime virtual texture. */
-	FPrimitiveRuntimeVirtualTextureLodInfo RuntimeVirtualTextureLodInfo;
-
 	/** If this is TRUE, this primitive's uniform buffer needs to be updated before it can be rendered. */
 	bool bNeedsUniformBufferUpdate : 1;
 
@@ -629,18 +598,12 @@ private:
 	/** True if the primitive is queued for deletion. */
 	bool bPendingDelete : 1 = false;
 
-	/** True if the primitive is queued to have its runtime virtual texture flushed. */
-	bool bPendingFlushRuntimeVirtualTexture : 1;
-
 public:
 	/** Set to true for the primitive to be rendered in the main pass to be visible in a view. */
 	bool bShouldRenderInMainPass : 1;
 
 	/** Set to true for the primitive to be rendered into the real-time sky light reflection capture. */
 	bool bVisibleInRealTimeSkyCapture : 1;
-
-	/** True if the primitive can write to runtime virtual texture. */
-	bool bWritesRuntimeVirtualTexture : 1;
 
 	/** Whether the primitive is newly registered or moved and CachedReflectionCaptureProxy needs to be updated on the next render. Not a bitfield to avoid parallel access with other bits. */
 	bool bNeedsCachedReflectionCaptureUpdate = true;
