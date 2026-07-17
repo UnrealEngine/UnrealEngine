@@ -11,6 +11,12 @@
 FName UMovieGraphNode::GlobalsPinName = FName("Globals");
 FString UMovieGraphNode::GlobalsPinNameString = FString("Globals");
 
+namespace
+{
+	constexpr TCHAR OverridePropertyPrefix[] = TEXT("bOverride_");
+	constexpr int32 OverridePropertyPrefixLength = UE_ARRAY_COUNT(OverridePropertyPrefix) - 1;
+}
+
 namespace UE::MovieGraph::Private
 {
 	EMovieGraphValueType GetValueTypeFromProperty(const FProperty* InSourceProperty, TObjectPtr<const UObject>& OutValueTypeObject)
@@ -225,7 +231,7 @@ TArray<const FProperty*> UMovieGraphNode::GetAllOverrideableProperties() const
 	{
 		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 		{
-			if (FindOverridePropertyForDynamicProperty(Desc.Name))
+			if (FindOverridePropertyForDynamicProperty(GetDynamicPropertyExposedName(Desc.Name)))
 			{
 				AllProperties.Add(Desc.CachedProperty);
 			}
@@ -320,6 +326,23 @@ void UMovieGraphNode::UpdatePins()
 void UMovieGraphNode::UpdateDynamicProperties()
 {
 	TArray<FPropertyBagPropertyDesc> DesiredDynamicProperties = GetDynamicPropertyDescriptions();
+
+	// Dynamic property descriptions intentionally use user-facing names because other callers use them for pins and
+	// node-level APIs, but the property bag may require storage-safe names. Convert both the value and its paired
+	// bOverride_ property at this boundary while preserving the prefix used to associate the two properties.
+	for (FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
+	{
+		const FString ExposedName = Desc.Name.ToString();
+		if (ExposedName.StartsWith(OverridePropertyPrefix))
+		{
+			const FName ValueExposedName(ExposedName.RightChop(OverridePropertyPrefixLength));
+			Desc.Name = FName(FString(OverridePropertyPrefix) + GetDynamicPropertyStorageName(ValueExposedName).ToString());
+		}
+		else
+		{
+			Desc.Name = GetDynamicPropertyStorageName(Desc.Name);
+		}
+	}
 
 	// Check to see if we need to remake our property bag
 	bool bHasAllProperties = DynamicProperties.GetNumPropertiesInBag() == DesiredDynamicProperties.Num();
@@ -485,12 +508,12 @@ void UMovieGraphNode::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 bool UMovieGraphNode::SetDynamicPropertyValue(const FName PropertyName, const FString& InNewValue)
 {
-	return DynamicProperties.SetValueSerializedString(PropertyName, InNewValue) == EPropertyBagResult::Success;
+	return DynamicProperties.SetValueSerializedString(GetDynamicPropertyStorageName(PropertyName), InNewValue) == EPropertyBagResult::Success;
 }
 
 bool UMovieGraphNode::GetDynamicPropertyValue(const FName PropertyName, FString& OutValue)
 {
-	const TValueOrError<FString, EPropertyBagResult> Result = DynamicProperties.GetValueSerializedString(PropertyName);
+	const TValueOrError<FString, EPropertyBagResult> Result = DynamicProperties.GetValueSerializedString(GetDynamicPropertyStorageName(PropertyName));
 	if (Result.IsValid())
 	{
 		OutValue = Result.GetValue();
@@ -514,7 +537,7 @@ UMovieGraphMutableValueView* UMovieGraphNode::GetDynamicPropertiesView() const
 
 const FBoolProperty* UMovieGraphNode::FindOverridePropertyForDynamicProperty(const FName& InPropertyName) const
 {
-	const FString OverridePropertyName = FString::Printf(TEXT("bOverride_%s"), *InPropertyName.ToString());
+	const FString OverridePropertyName = FString(OverridePropertyPrefix) + GetDynamicPropertyStorageName(InPropertyName).ToString();
 	const FPropertyBagPropertyDesc* Desc = DynamicProperties.FindPropertyDescByName(FName(OverridePropertyName));
 
 	if (!Desc)

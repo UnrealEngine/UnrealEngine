@@ -2,6 +2,8 @@
 #pragma once
 
 #include "Internationalization/Internationalization.h"
+#include "Graph/MovieGraphPin.h"
+#include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
 #include "Misc/DefaultValueHelper.h"
 #include "MoviePipelineConsoleVariableSetting.h"
 #include "PropertyCustomizationHelpers.h"
@@ -27,6 +29,8 @@ protected:
 		const TSharedRef<IPropertyHandle> NameProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, Name)).ToSharedRef();
 		const TSharedRef<IPropertyHandle> ValueProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, Value)).ToSharedRef();
 		const TSharedRef<IPropertyHandle> IsEnabledProp = InStructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, bIsEnabled)).ToSharedRef();
+
+		HeaderRow.OverrideResetToDefault(FResetToDefaultOverride::Hide());
 
 		// Action for deleting a cvar from the parent array
 		const FExecuteAction DeleteAction = FExecuteAction::CreateLambda([InStructPropertyHandle]
@@ -62,9 +66,11 @@ protected:
 				.Font(CustomizationUtils.GetRegularFont())
 				.Text(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableText, NameProp)
 				.HideOnFocusLost(false)
+				.CommitOnFocusLost(true)
 				.ClearOnCommit(false)
 				.HintText(LOCTEXT("ConsoleVariableInputHintText", "Enter Console Variable"))
 				.OnTextChanged(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableNameTextChanged, NameProp)
+				.OnTextCommitted(this, &FConsoleVariablesDetailsCustomization::OnConsoleVariableNameTextCommitted, NameProp)
 			]
 
 			+ SHorizontalBox::Slot()
@@ -72,7 +78,7 @@ protected:
 			.FillWidth(0.25f)
 			[
 				SNew(SSpinBox<float>)
-				.IsEnabled(this, &FConsoleVariablesDetailsCustomization::IsEnabled, IsEnabledProp)
+				.IsEnabled(this, &FConsoleVariablesDetailsCustomization::IsValueEnabled, IsEnabledProp, InStructPropertyHandle)
 				.MaxFractionalDigits(3)
 				.Font(CustomizationUtils.GetRegularFont())
 				.Value(this, &FConsoleVariablesDetailsCustomization::GetConsoleVariableValue, ValueProp)
@@ -174,6 +180,32 @@ protected:
 		return false;
 	}
 
+	bool IsValueEnabled(TSharedRef<IPropertyHandle> InIsEnabledPropertyHandle, TSharedRef<IPropertyHandle> InStructPropertyHandle) const
+	{
+		if (!IsEnabled(InIsEnabledPropertyHandle))
+		{
+			return false;
+		}
+
+		// Disable the Value field if the associated cvar is 1) exposed as a pin on the cvar node, and 2) connected.
+		TArray<UObject*> OuterObjects;
+		InStructPropertyHandle->GetOuterObjects(OuterObjects);
+		if (OuterObjects.Num() == 1)
+		{
+			if (const UMovieGraphSetCVarValueNode* SetCVarNode = Cast<UMovieGraphSetCVarValueNode>(OuterObjects[0]))
+			{
+				if (const FMoviePipelineConsoleVariableEntry* Entry = GetEntryForHandle(InStructPropertyHandle))
+				{
+					const FName CVarName(Entry->Name.TrimStartAndEnd());
+					const UMovieGraphPin* ValuePin = SetCVarNode->GetInputPin(CVarName);
+					return !ValuePin || !ValuePin->IsConnected();
+				}
+			}
+		}
+
+		return true;
+	}
+
 	FText GetConsoleVariableText(TSharedRef<IPropertyHandle> PropertyHandle) const
 	{
 		FString Value;
@@ -186,6 +218,14 @@ protected:
 	}
 
 	void OnConsoleVariableNameTextChanged(const FText& NewText, TSharedRef<IPropertyHandle> PropertyHandle)
+	{
+		if (PropertyHandle->IsValidHandle())
+		{
+			PropertyHandle->SetValue(NewText.ToString(), EPropertyValueSetFlags::InteractiveChange);
+		}
+	}
+
+	void OnConsoleVariableNameTextCommitted(const FText& NewText, TSharedRef<IPropertyHandle> PropertyHandle)
 	{
 		if (PropertyHandle->IsValidHandle())
 		{

@@ -4,6 +4,7 @@
 
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphNode.h"
+#include "Graph/MovieGraphValueView.h"
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
 #include "Graph/Nodes/MovieGraphBranchNode.h"
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
@@ -818,6 +819,136 @@ namespace UE::MovieGraph::Private::Tests
 
 		OpenGraphConfigInEditorIfDesired(GraphConfig);
 		
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSetCVarValueNodeTest, "VirtualProduction.MovieGraph.SetCVarValueNode",
+		(EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+
+	bool FSetCVarValueNodeTest::RunTest(const FString& Parameters)
+	{
+		UMovieGraphConfig* GraphConfig = NewObject<UMovieGraphConfig>();
+		UMovieGraphSetCVarValueNode* Node = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		UMovieGraphSetCVarValueNode* OtherNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		TestNotEqual(TEXT("Each Set CVar node has a distinct flattening identity"), Node->GetNodeInstanceName(), OtherNode->GetNodeInstanceName());
+		TestTrue(TEXT("Internal Set CVar identity is hidden from display labels"), Node->GetNodeInstanceNameForDisplay().IsEmpty());
+
+		TestEqual(TEXT("Empty descriptive title"), Node->GetNodeTitle(true).ToString(), FString(TEXT("Set Console Variable")));
+
+		// Deprecated source API remains functional so existing external MRG integrations can migrate without breaking.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OtherNode->Name = TEXT("r.Test.LegacyAPI");
+		OtherNode->Value = 7.f;
+		TestTrue(TEXT("Deprecated name remains inactive while its override is disabled"), OtherNode->GetConsoleVariableValues().IsEmpty());
+		OtherNode->bOverride_Name = true;
+		TArray<TPair<FString, float>> LegacyValues = OtherNode->GetConsoleVariableValues();
+		TestEqual(TEXT("Disabled deprecated value override produces one value"), LegacyValues.Num(), 1);
+		if (LegacyValues.Num() == 1)
+		{
+			TestEqual(TEXT("Disabled deprecated value override contributes the legacy default"), LegacyValues[0].Value, 0.f);
+		}
+		OtherNode->bOverride_Value = true;
+		LegacyValues = OtherNode->GetConsoleVariableValues();
+		TestEqual(TEXT("Deprecated single-CVar API produces one value"), LegacyValues.Num(), 1);
+		if (LegacyValues.Num() == 1)
+		{
+			TestEqual(TEXT("Deprecated single-CVar API preserves the name"), LegacyValues[0].Key, FString(TEXT("r.Test.LegacyAPI")));
+			TestEqual(TEXT("Deprecated single-CVar API preserves the value"), LegacyValues[0].Value, 7.f);
+		}
+		UMovieGraphSetCVarValueNode* FlattenedLegacyNode = NewObject<UMovieGraphSetCVarValueNode>();
+		FlattenedLegacyNode->PrepareForFlattening(OtherNode);
+		const TArray<TPair<FString, float>> FlattenedLegacyValues = FlattenedLegacyNode->GetConsoleVariableValues();
+		TestEqual(TEXT("Deprecated single-CVar API survives flattening"), FlattenedLegacyValues.Num(), 1);
+		if (FlattenedLegacyValues.Num() == 1)
+		{
+			TestEqual(TEXT("Flattened deprecated API value"), FlattenedLegacyValues[0].Value, 7.f);
+		}
+		OtherNode->ConsoleVariables.Emplace(TEXT("r.Test.LegacyAPI"), 2.f, true);
+		LegacyValues = OtherNode->GetConsoleVariableValues();
+		TestEqual(TEXT("Deprecated API coexists with array entries"), LegacyValues.Num(), 1);
+		if (LegacyValues.Num() == 1)
+		{
+			TestEqual(TEXT("Deprecated API has final duplicate precedence"), LegacyValues[0].Value, 7.f);
+		}
+		TestEqual(TEXT("Deprecated single-CVar display name remains readable"), OtherNode->GetNodeInstanceNameForDisplay(), FString(TEXT("r.Test.LegacyAPI")));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const FName RoundTripCVarName(TEXT("r.Test_Name.With_Underscores"));
+		TestEqual(TEXT("CVar property storage names round-trip without collisions"),
+			Node->GetDynamicPropertyExposedName(Node->GetDynamicPropertyStorageName(RoundTripCVarName)), RoundTripCVarName);
+
+		Node->ConsoleVariables.Emplace(TEXT("r.Test.First"), 1.f, true);
+		Node->ConsoleVariables.Emplace(TEXT("r.Test.First"), 2.f, false);
+		Node->ConsoleVariables.Emplace(TEXT("r.Test.First"), 3.f, true);
+		Node->ConsoleVariables.Emplace(TEXT("r.Test.Disabled"), 4.f, false);
+		Node->ConsoleVariables.Emplace(TEXT("r.Test.Second"), 5.f, true);
+		Node->ConsoleVariables.Emplace(TEXT("  "), 6.f, true);
+		Node->UpdateDynamicProperties();
+		Node->UpdatePins();
+
+		const TArray<FPropertyBagPropertyDesc> DynamicProperties = Node->GetDynamicPropertyDescriptions();
+		TestEqual(TEXT("Unique non-empty names create one value and one override property each"), DynamicProperties.Num(), 6);
+		TestTrue(TEXT("Disabled names remain exposable"), DynamicProperties.ContainsByPredicate([](const FPropertyBagPropertyDesc& Desc)
+		{
+			return Desc.Name == TEXT("r.Test.Disabled") && Desc.ValueType == EPropertyBagPropertyType::Float;
+		}));
+
+		UMovieGraphMutableValueView* DynamicPropertiesView = Node->GetDynamicPropertiesView();
+		const FName FirstStorageName = Node->GetDynamicPropertyStorageName(TEXT("r.Test.First"));
+		const FName FirstOverrideStorageName(FString(TEXT("bOverride_")) + FirstStorageName.ToString());
+		const TArray<FName> StorageDynamicPropertyNames = DynamicPropertiesView->GetPropertyNames();
+		TestTrue(TEXT("Dynamic value view enumerates encoded storage names"), StorageDynamicPropertyNames.Contains(FirstStorageName));
+		TestTrue(TEXT("Dynamic value view enumerates encoded override storage names"), StorageDynamicPropertyNames.Contains(FirstOverrideStorageName));
+		TestFalse(TEXT("Dynamic value view does not expose CVar names"), StorageDynamicPropertyNames.Contains(TEXT("r.Test.First")));
+		TestTrue(TEXT("Dynamic value view finds encoded storage names"), DynamicPropertiesView->HasProperty(FirstStorageName));
+		TestTrue(TEXT("Dynamic value view sets values through encoded storage names"), DynamicPropertiesView->SetValueFloat(FirstStorageName, 8.f));
+		float ViewValue = 0.f;
+		TestTrue(TEXT("Dynamic value view gets values through encoded storage names"), DynamicPropertiesView->GetValueFloat(FirstStorageName, ViewValue));
+		TestEqual(TEXT("Dynamic value view round-trips encoded values"), ViewValue, 8.f);
+		TestTrue(TEXT("Encoded value remains available through the unsafe property bag"),
+			Node->GetMutableDynamicProperties_Unsafe()->FindPropertyDescByName(FirstStorageName) != nullptr);
+
+		TArray<TPair<FString, float>> Values = Node->GetConsoleVariableValues();
+		TestEqual(TEXT("Enabled unique CVar count"), Values.Num(), 2);
+		const TPair<FString, float>* FirstValue = Values.FindByPredicate([](const TPair<FString, float>& Pair)
+		{
+			return Pair.Key == TEXT("r.Test.First");
+		});
+		TestTrue(TEXT("Duplicate CVar was resolved"), FirstValue != nullptr);
+		if (FirstValue)
+		{
+			TestEqual(TEXT("Last enabled duplicate wins"), FirstValue->Value, 3.f);
+		}
+
+		TestTrue(TEXT("Dynamic value can be set"), Node->SetDynamicPropertyValue(TEXT("r.Test.First"), LexToString(9.f)));
+		Node->SetDynamicPropertyOverridden(TEXT("r.Test.First"), true);
+		TestTrue(TEXT("Dynamic value is marked overridden"), Node->IsDynamicPropertyOverridden(TEXT("r.Test.First")));
+		bool bViewOverride = false;
+		TestTrue(TEXT("Dynamic value view resolves encoded override storage names"),
+			DynamicPropertiesView->GetValueBool(FirstOverrideStorageName, bViewOverride));
+		TestTrue(TEXT("Dynamic value view reads override values"), bViewOverride);
+		TestTrue(TEXT("Disabled dynamic value can be set"), Node->SetDynamicPropertyValue(TEXT("r.Test.Disabled"), LexToString(10.f)));
+		Node->SetDynamicPropertyOverridden(TEXT("r.Test.Disabled"), true);
+		Values = Node->GetConsoleVariableValues();
+		FirstValue = Values.FindByPredicate([](const TPair<FString, float>& Pair) { return Pair.Key == TEXT("r.Test.First"); });
+		TestTrue(TEXT("Connected value was resolved"), FirstValue != nullptr);
+		if (FirstValue)
+		{
+			TestEqual(TEXT("Dynamic pin value overrides the row default"), FirstValue->Value, 9.f);
+		}
+		TestFalse(TEXT("A disabled row is ignored even with an overridden pin"), Values.ContainsByPredicate([](const TPair<FString, float>& Pair)
+		{
+			return Pair.Key == TEXT("r.Test.Disabled");
+		}));
+
+		TestEqual(TEXT("Title counts effective unique non-empty CVars"), Node->GetNodeTitle(true).ToString(), FString(TEXT("Set Console Variable\n2 CVARs")));
+		TestEqual(TEXT("Multi-CVar display name uses the effective unique count"), Node->GetNodeInstanceNameForDisplay(), FString(TEXT("2 CVARs")));
+
+		Node->ConsoleVariables.SetNum(1);
+		Node->ConsoleVariables[0] = FMoviePipelineConsoleVariableEntry(TEXT("r.Test.First"), 1.25f, true);
+		TestEqual(TEXT("Single CVar title"), Node->GetNodeTitle(true).ToString(), FString(TEXT("Set Console Variable\nr.Test.First (1.25)")));
+		TestEqual(TEXT("Single-CVar display name uses the CVar name"), Node->GetNodeInstanceNameForDisplay(), FString(TEXT("r.Test.First")));
+
 		return true;
 	}
 }

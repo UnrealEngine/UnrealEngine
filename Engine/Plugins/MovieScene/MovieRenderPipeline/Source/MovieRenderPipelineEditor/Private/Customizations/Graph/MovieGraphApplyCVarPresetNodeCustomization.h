@@ -60,7 +60,7 @@ protected:
 		// Set the node to use the correct cvar
 		UMovieGraphNode* RuntimeNode = Cast<UMoviePipelineEdGraphNode>(NewNode)->GetRuntimeNode();
 		UMovieGraphSetCVarValueNode* SetCVarNode = Cast<UMovieGraphSetCVarValueNode>(RuntimeNode);
-		SetCVarNode->Name = InCVarName;
+		SetCVarNode->ConsoleVariables.Emplace(InCVarName, 0.f, true);
 
 		// Populate the default value of the override from the cvar in the preset
 		if (const TScriptInterface<IMovieSceneConsoleVariableTrackInterface>& PresetAsset = InPresetNode->ConsoleVariablePreset)
@@ -73,13 +73,12 @@ protected:
 				ConsoleVariables.FindByPredicate([&InCVarName](const TTuple<FString, FString>& InPair) { return InPair.Key == InCVarName; });
 			if (CVarPair)
 			{
-				LexFromString(SetCVarNode->Value, *CVarPair->Value);
+				LexFromString(SetCVarNode->ConsoleVariables.Last().Value, *CVarPair->Value);
 			}
 		}
 
-		// Mark the properties as overridden so they are used in evaluation
-		SetCVarNode->bOverride_Name = true;
-		SetCVarNode->bOverride_Value = true;
+		SetCVarNode->UpdateDynamicProperties();
+		SetCVarNode->UpdatePins();
 	}
 
 	/** Creates the override menu for a specific cvar row. */

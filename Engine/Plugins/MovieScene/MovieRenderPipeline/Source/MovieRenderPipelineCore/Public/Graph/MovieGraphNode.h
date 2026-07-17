@@ -184,11 +184,25 @@ public:
 	/**
 	 * Gets the descriptions of properties which can be dynamically added to the node. These types of properties
 	 * do not correspond to a UPROPERTY defined on the node itself.
+	 *
+	 * Descriptor names are the user-facing names used by pins and node-level dynamic-property APIs. They must not be
+	 * converted to property-bag storage names here; UpdateDynamicProperties() performs that conversion when constructing
+	 * the backing property-bag schema.
 	 */
 	virtual TArray<FPropertyBagPropertyDesc> GetDynamicPropertyDescriptions() const
 	{
 		return TArray<FPropertyBagPropertyDesc>();
 	}
+
+	/**
+	 * Maps a user-facing dynamic property name to its property-bag storage name. The mapping must be reversible,
+	 * collision-free, and stable because the storage name is serialized. Public dynamic-property APIs continue to
+	 * accept the user-facing name.
+	 */
+	virtual FName GetDynamicPropertyStorageName(const FName& InExposedName) const { return InExposedName; }
+
+	/** Maps a property-bag storage name back to its user-facing dynamic property name. */
+	virtual FName GetDynamicPropertyExposedName(const FName& InStorageName) const { return InStorageName; }
 
 	/**
 	 * Sets the value of the dynamic property with the specified name. Note that the provided value must be the serialized
@@ -204,7 +218,8 @@ public:
 
 	/**
 	 * Gets the dynamic properties as a view. The view provides a scripting-friendly way of getting and modifying the values
-	 * within the dynamic properties.
+	 * within the dynamic properties. This is a direct property-bag view, so names returned and accepted by it are storage
+	 * names. Nodes which map user-facing dynamic property names to storage names expose that mapping separately.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API UMovieGraphMutableValueView* GetDynamicPropertiesView() const;
@@ -299,7 +314,8 @@ public:
 	 * Gets the property bag instance that backs the dynamic properties on this node.
 	 * 
 	 * Should not be used except for very specific, niche cases where the property bag needs to be accessed/modified directly, like
-	 * for details customizations. For normal uses, the other dynamic property methods should be used.
+	 * for details customizations. Names used with this property bag are raw storage names. For normal uses, the other dynamic
+	 * property methods should be used.
 	 */
 	MOVIERENDERPIPELINECORE_API FInstancedPropertyBag* GetMutableDynamicProperties_Unsafe() const;
 
@@ -503,6 +519,11 @@ public:
 	 * identifier.
 	 */
 	virtual FString GetNodeInstanceName() const { return FString(); }
+
+#if WITH_EDITOR
+	/** Gets the instance name used in user-facing labels. Defaults to the identity used during graph flattening. */
+	virtual FString GetNodeInstanceNameForDisplay() const { return GetNodeInstanceName(); }
+#endif
 
 	/**
 	 * In some very rare cases, a node needs to be "primed" from the node that the flattening is starting from before it's actually put through the
