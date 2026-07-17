@@ -1124,6 +1124,24 @@ export class PerforceContext {
 		return this.newWorkspace(workspace.name, params);
 	}
 
+	async newWorkspaceForPath(workspaceName: string, depotPath: string, extraParams?: any) {
+		const streamName = await this.getStreamName(depotPath)
+		const params: any = { ...(extraParams || {}) }
+		if (typeof streamName === 'string') {
+			if (!(await this.stream(streamName))) {
+				throw new Error(`Stream ${streamName} not found`)
+			}
+			params.Stream = streamName
+		}
+		else {
+			// classic depot: map the whole depot into the client
+			const depotEnd = depotPath.indexOf('/', 2)
+			const depotRoot = depotEnd === -1 ? depotPath : depotPath.substring(0, depotEnd)
+			params.View = `${depotRoot}/... //${workspaceName}/...`
+		}
+		return this.newWorkspace(workspaceName, params)
+	}
+
 
 	// create a new CL with a specific description
 	// output format is just CL number

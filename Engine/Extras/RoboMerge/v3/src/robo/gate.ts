@@ -508,33 +508,39 @@ export class Gate {
 			return prevCl.cl
 		}
 
-		const stream = await this.context.p4!.getStreamName(lastGoodCLPath);
-		if (typeof stream === 'string') {
-			if (!(await this.context.p4!.stream(stream))) {
-				this.context.logger.error(`Unable to find stream '${stream}'`)
-				return null
+		const p4 = this.context.p4!
+
+		let nameKey: string
+		try {
+			const stream = await p4.getStreamName(lastGoodCLPath);
+			if (typeof stream === 'string') {
+				if (!(await p4.stream(stream))) {
+					this.context.logger.error(`Unable to find stream '${stream}'`)
+					return null
+				}
+				nameKey = stream.substring(2).replace("/","_")
+			}
+			else {
+				// classic depot: key off the depot name
+				const depotEnd = lastGoodCLPath.indexOf('/', 2)
+				nameKey = depotEnd === -1 ? lastGoodCLPath.substring(2) : lastGoodCLPath.substring(2, depotEnd)
 			}
 		}
-		else {
-			this.context.logger.error(stream.message)
+		catch (err) {
+			this.context.logger.error(`Unable to resolve depot for ${lastGoodCLPath}: ${err}`)
 			return null
 		}
-	
+
 		const workspace: Workspace = {
-			name: `${Gate.gateUpdateWorkspacePrefix}-${stream.substring(2).replace("/","_")}`,
+			name: `${Gate.gateUpdateWorkspacePrefix}-${nameKey}`,
 			directory: Gate.gateUpdateDirectory
 		}
-	
-		const p4 = this.context.p4!
-	
+
 		const workspaceQueryResult = await p4.find_workspace_by_name(workspace.name, {includeUnloaded: true})
 		if (workspaceQueryResult.length === 1) {
 			await p4.deleteWorkspace(workspace.name)
 		}
-		await p4.newWorkspace(workspace.name, {
-			Stream: stream,
-			Root: workspace.directory
-		})
+		await p4.newWorkspaceForPath(workspace.name, lastGoodCLPath, { Root: workspace.directory })
 	
 		const syncResult = await p4.sync(workspace, lastGoodCLPath, {opts:[P4_FORCE]})
 		if (!syncResult || syncResult.length != 1) {
