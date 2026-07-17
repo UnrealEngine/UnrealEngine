@@ -171,11 +171,11 @@ var (
 	}
 
 	// The set of host toolchains to build and deploy. A host is the platform
-	// the compiler binaries run on. New hosts (e.g. a Linux arm64 host) are
-	// added here without further structural changes. windowsX64 must come
-	// first: it is built natively and provides the native LLVM build tools
-	// (tblgen, etc.) and the PGO profile that the cross-built hosts reuse.
-	hostsToBuild = []HostType{windowsX64, windowsArm64, linuxX64}
+	// the compiler binaries run on. New hosts are added here without further
+	// structural changes. windowsX64 must come first: it is built natively and
+	// provides the native LLVM build tools (tblgen, etc.) and the PGO profile
+	// that the cross-built hosts reuse.
+	hostsToBuild = []HostType{windowsX64, windowsArm64, linuxX64, linuxArm64}
 )
 
 // HostType identifies the platform that a built compiler toolchain runs on. os is
@@ -195,7 +195,7 @@ var (
 	windowsX64   = HostType{os: osWindows, arch: archX64}
 	windowsArm64 = HostType{os: osWindows, arch: archArm64}
 	linuxX64     = HostType{os: osLinux, arch: archX64}
-	// linuxArm64 = Host{os: osLinux, arch: archArm64} // reserved for a future host
+	linuxArm64   = HostType{os: osLinux, arch: archArm64}
 )
 
 // String returns the "<os>-<arch>" form used as the intermediate flavor and in
@@ -1392,16 +1392,6 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 				`-DCMAKE_CXX_COMPILER_TARGET=`+tripleWinArm64,
 				`-DCMAKE_ASM_COMPILER_TARGET=`+tripleWinArm64,
 				`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
-				// Build only the freestanding runtimes (builtins + profile) for the
-				// arm64 Windows target. The sanitizers are not supported for arm64
-				// Windows by UnrealBuildTool, and cross-building them here is
-				// broken: because the target arch differs from the x64 build host,
-				// compiler-rt cannot run its link-based library probes and falls
-				// back to compile-only checks, which report every Unix library
-				// (libdl/librt/libm/libpthread/libstdc++/...) as present and then
-				// links the sanitizer DLLs against them. builtins and profile are
-				// static libraries and do not link those, so they build cleanly.
-				`-DCOMPILER_RT_BUILD_SANITIZERS=OFF`,
 			)
 		} else {
 			cmakeArgs = append(cmakeArgs, `-DCMAKE_ASM_MASM_FLAGS=-m64`)
@@ -1946,6 +1936,7 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 		files = []DstSrc{
 			{dst: path.Join(binDir, "EpicClang++"), src: path.Join(installDir, "bin/clang++")},
 			{dst: path.Join(binDir, "ld.lld"), src: path.Join(installDir, "bin/ld.lld")},
+			{dst: path.Join(binDir, "lld-link"), src: path.Join(installDir, "bin/lld-link")},
 		}
 		if !cfg.IsPGOInstrumented {
 			files = append(files, DstSrc{dst: path.Join(binDir, "EpicClangd"), src: path.Join(installDir, "bin/clangd")})

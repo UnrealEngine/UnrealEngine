@@ -1,12 +1,12 @@
 # EpicTSAN Compiler Design
 
-Last updated: 2026-06-24
+Last updated: 2026-07-17
 
 This document describes the Clang and LLVM modifications that implement **EpicTSAN**,
 a lightweight memory-access instrumentation feature hosted by the EpicClang compiler
 toolchain. EpicTSAN is independent of AutoRTFM (see [AutoRTFM.md](AutoRTFM.md)) but ships
 in the same compiler and shares its out-of-tree source convention and build/patch
-workflow.
+workflow, which are documented in [EpicClang.md](EpicClang.md).
 
 ## Table of Contents
 
@@ -256,7 +256,7 @@ target.)
 ## Building and Testing
 
 EpicTSAN is built, tested, and deployed as part of the EpicClang toolchain — see
-[Building the Compiler](AutoRTFM.md#building-the-compiler) in AutoRTFM.md for the
+[Building the Compiler](EpicClang.md#building-the-compiler) in EpicClang.md for the
 `build.go` workflow, the LLVM patch series, and the source/patch bidirectional-sync
 rules. EpicTSAN adds `0004-EpicTSAN.patch` to that series.
 
