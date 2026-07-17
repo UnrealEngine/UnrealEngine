@@ -1929,6 +1929,7 @@ void FLevelEditorContextMenuImpl::AddSelectChildrenEntry(FToolMenuSection& Secti
 	if (bHasAttachedChildren)
 	{
 		Section.AddMenuEntry(FLevelEditorCommands::Get().SelectImmediateChildren);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().SelectAllDescendants);
 	}
 }
 
