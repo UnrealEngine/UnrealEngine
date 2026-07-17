@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
+using EpicGames.Core.Pools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ObjectPool;
 using OpenTelemetry.Trace;
@@ -1203,11 +1204,10 @@ namespace UnrealBuildTool
 				using TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists");
 				Parallel2.ForEach(Infos.Values, Info =>
 				{
-					StringBuilder stack = stacks.Get();
+					using ObjectPooled<StringBuilder> stack = stacks.UsingRented();
 					Info.TransitiveIncludes.EnsureCapacity(300);
 					Info.TransitiveForwardDeclarations.EnsureCapacity(300);
 					CalculateTransitive(Info, Info, stack, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
-					stacks.Return(stack);
 				});
 				generateTransitive.End();
 			}

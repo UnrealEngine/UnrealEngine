@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers;
+using EpicGames.Core.Pools;
 
 namespace EpicGames.Core
 {
@@ -12,11 +13,13 @@ namespace EpicGames.Core
 	///   using StackStringBuilder sb = new(initial);
 	///   sb.Append("Foo");
 	/// </summary>
-	public ref struct StackStringBuilder
+	public ref struct StackStringBuilder : IDisposable
 	{
 		private Span<char> _chars;
 		private int _pos;
-		private char[]? _arrayToReturnToPool;
+#pragma warning disable CA2213 // Disposable fields should be disposed - false positive, it is disposed.
+		private ArrayPooled<char> _arrayToReturnToPool;
+#pragma warning restore CA2213
 
 		/// <summary>
 		/// Ctor
@@ -107,25 +110,18 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			char[]? toReturn = _arrayToReturnToPool;
+			_arrayToReturnToPool.Dispose();
 			this = default;
-			if (toReturn is not null)
-			{
-				ArrayPool<char>.Shared.Return(toReturn);
-			}
 		}
 
 		private void Grow(int requiredAdditionalCapacity)
 		{
 			int newSize = Math.Max(_pos + requiredAdditionalCapacity, _chars.Length * 2);
-			char[] poolArray = ArrayPool<char>.Shared.Rent(newSize);
+			ArrayPooled<char> poolArray = ArrayPool<char>.Shared.UsingRented(newSize);
 			_chars.Slice(0, _pos).CopyTo(poolArray);
 			_chars = poolArray;
 
-			if (_arrayToReturnToPool is not null)
-			{
-				ArrayPool<char>.Shared.Return(_arrayToReturnToPool);
-			}
+			_arrayToReturnToPool.Dispose();
 			_arrayToReturnToPool = poolArray;
 		}
 	}

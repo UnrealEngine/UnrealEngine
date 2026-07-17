@@ -14,6 +14,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Core.Pools;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -2692,17 +2693,10 @@ namespace EpicGames.UHT.Utils
 			UhtObject[][] objectArrays = new UhtObject[packages.Length][];
 			Parallel2.ForEach(packages, x =>
 			{
-				UhtObject[] scratchObjects = ArrayPool<UhtObject>.Shared.Rent(1024);
-				try
-				{
-					List<UhtObject> sortedObjects = [];
-					PresortTypes(x.Package, sortedObjects, scratchObjects.AsSpan());
-					packages[x.Package.PackageTypeIndex].Objects = [.. sortedObjects];
-				}
-				finally
-				{
-					ArrayPool<UhtObject>.Shared.Return(scratchObjects);
-				}
+				using ArrayPooled<UhtObject> scratchObjects = ArrayPool<UhtObject>.Shared.UsingRented(1024);
+				List<UhtObject> sortedObjects = [];
+				PresortTypes(x.Package, sortedObjects, scratchObjects.Value.AsSpan());
+				packages[x.Package.PackageTypeIndex].Objects = [.. sortedObjects];
 			});
 
 			Array.Sort(packages, (x, y) =>

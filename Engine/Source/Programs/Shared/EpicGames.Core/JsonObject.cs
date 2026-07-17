@@ -11,6 +11,7 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Buffers;
+using EpicGames.Core.Pools;
 
 namespace EpicGames.Core
 {
@@ -260,31 +261,22 @@ namespace EpicGames.Core
 			using FileStream fs = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.SequentialScan);
 
 			int len = checked((int)fs.Length);
-			byte[] buf = len <= 128 * 1024 ? new byte[len] : ArrayPool<byte>.Shared.Rent(len);
+			using ArrayPooled<byte> rentedBuf = ArrayPool<byte>.Shared.UsingRented(len);
+			byte[] buf = rentedBuf;
+			fs.ReadExactly(buf.AsSpan(0, len));
+			int off = (len >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) ? 3 : 0; // Skip UTF-8 BOM if present
+
 			try
 			{
-				fs.ReadExactly(buf.AsSpan(0, len));
-				int off = (len >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) ? 3 : 0; // Skip UTF-8 BOM if present
-
-				try
-				{
-					return JsonDocument.Parse(new ReadOnlyMemory<byte>(buf, off, len - off), new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-				}
-				catch (JsonException)
-				{
-					throw;
-				}
-				catch (Exception ex)
-				{
-					throw new JsonException($"Unable to parse {path}: {ex.Message}", path, null, null, ex);
-				}
+				return JsonDocument.Parse(new ReadOnlyMemory<byte>(rentedBuf, off, len - off), new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
 			}
-			finally
+			catch (JsonException)
 			{
-				if (buf.Length > 128 * 1024)
-				{
-					ArrayPool<byte>.Shared.Return(buf);
-				}
+				throw;
+			}
+			catch (Exception ex)
+			{
+				throw new JsonException($"Unable to parse {path}: {ex.Message}", path, null, null, ex);
 			}
 		}
 		/// <summary>

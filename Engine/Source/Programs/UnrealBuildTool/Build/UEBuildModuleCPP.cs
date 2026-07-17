@@ -8,6 +8,7 @@ using System.IO.Hashing;
 using System.Runtime.InteropServices;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Core.Pools;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -1262,7 +1263,7 @@ namespace UnrealBuildTool
 
 		private HashSet<UEBuildModule> GetSharedPCHModuleDependenciesUncached(UInt128 Key, CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger, Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag)
 		{
-			using Pooled<HashSet<string>> rented = HashSetPool<string>.Rent();
+			using ObjectPooled<HashSet<string>> rented = HashSetPool<string>.Rent();
 			HashSet<string> VisitedIncludes = rented.Value;
 
 			HashSet<FileItem> FoundIncludeFileItems = [];
@@ -1648,7 +1649,7 @@ namespace UnrealBuildTool
 					if (Rules.Target.bChainPCHs)
 					{
 						// Find all the dependencies of this module
-						using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+						using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 						HashSet<UEBuildModule> ReferencedModules = rented.Value;
 						Template.Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: false);
 
@@ -2157,7 +2158,7 @@ namespace UnrealBuildTool
 				if (CompileEnvironment.bHasPrecompiledHeader == false && CompileEnvironment.SharedPCHs.Count > 0 && !CompileEnvironment.bIsBuildingLibrary && Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
 				{
 					// Find the first shared PCH module we can use that doesn't reference this module
-					using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+					using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 					HashSet<UEBuildModule> AllDependencies = rented.Value;
 					GetAllDependencyModulesForPCH(AllDependencies, true);
 
@@ -2311,7 +2312,7 @@ namespace UnrealBuildTool
 				Writer.Append("#undef ").Append(Undefinition).AppendLine();
 			}
 
-			using Pooled<HashSet<string>> rented = HashSetPool<string>.Rent();
+			using ObjectPooled<HashSet<string>> rented = HashSetPool<string>.Rent();
 			HashSet<string> Processed = rented.Value;
 			foreach (string Definition in Definitions.Where(x => Processed.Add(x)))
 			{

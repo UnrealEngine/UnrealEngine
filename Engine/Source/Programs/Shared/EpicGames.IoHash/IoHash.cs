@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core.Pools;
 
 namespace EpicGames.Core
 {
@@ -166,28 +167,17 @@ namespace EpicGames.Core
 		/// <returns>New content hash instance containing the hash of the data</returns>
 		public static IoHash Compute(Stream stream)
 		{
-			byte[]? buffer = null;
-			try
-			{
-				using Blake3.Hasher hasher = Blake3.Hasher.New();
-				buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
-				Span<byte> span = buffer.AsSpan();
+			using Blake3.Hasher hasher = Blake3.Hasher.New();
+			using ArrayPooled<byte> buffer = ArrayPool<byte>.Shared.UsingRented(16 * 1024);
+			Span<byte> span = buffer.Value.AsSpan();
 
-				int length;
-				while ((length = stream.Read(span)) > 0)
-				{
-					hasher.Update(span.Slice(0, length));
-				}
-
-				return FromBlake3(hasher);
-			}
-			finally
+			int length;
+			while ((length = stream.Read(span)) > 0)
 			{
-				if (buffer != null)
-				{
-					ArrayPool<byte>.Shared.Return(buffer);
-				}
+				hasher.Update(span.Slice(0, length));
 			}
+
+			return FromBlake3(hasher);
 		}
 
 		/// <summary>

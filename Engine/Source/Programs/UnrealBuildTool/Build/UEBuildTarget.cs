@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.Core.Pools;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -4975,7 +4976,7 @@ namespace UnrealBuildTool
 			SortedDictionary<string, (int, PrecompiledHeaderTemplate)> SharedPCHModuleToPriority = new ();
 			Parallel2.ForEach(SharedPCHModules, SharedPCHModule =>
 			{
-				using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+				using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 				HashSet<UEBuildModule> Dependencies = rented.Value;
 				SharedPCHModule.GetAllDependencyModulesForPCH(Dependencies, false);
 				Dependencies.IntersectWith(SharedPCHModules);
@@ -5062,7 +5063,7 @@ namespace UnrealBuildTool
 					if (!ModuleCompileEnvironment.bIsBuildingLibrary && Module.Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
 					{
 						// Find all the dependencies of this module
-						using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+						using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 						HashSet<UEBuildModule> ReferencedModules = rented.Value;
 						Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: true);
 
@@ -5168,7 +5169,7 @@ namespace UnrealBuildTool
 		protected void AddAllValidModulesToTarget(ILogger Logger)
 		{
 			// Find all the modules that are part of the target
-			using Pooled<HashSet<string>> rented = HashSetPool<string>.Rent();
+			using ObjectPooled<HashSet<string>> rented = HashSetPool<string>.Rent();
 			HashSet<string> ValidModuleNames = rented.Value;
 
 			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
@@ -5183,7 +5184,7 @@ namespace UnrealBuildTool
 			IReadOnlySet<string> ExcludeFolders = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 
 			// Set of module names to build
-			using Pooled<HashSet<string>> rented2 = HashSetPool<string>.Rent();
+			using ObjectPooled<HashSet<string>> rented2 = HashSetPool<string>.Rent();
 			HashSet<string> FilteredModuleNames = rented2.Value;
 
 			// Only add engine modules for non-program targets. Programs only compile allowed modules through plugins.
@@ -5350,7 +5351,7 @@ namespace UnrealBuildTool
 			// Now create all the precompiled modules, making sure they don't reference anything that's not in the precompiled set
 
 			// Gather the set of all modules traversed while processing ValidModuleNames, to ensure we have any extra modules found during RecursivelyCreateModules()
-			using Pooled<HashSet<UEBuildModule>> rented3 = HashSetPool<UEBuildModule>.Rent();
+			using ObjectPooled<HashSet<UEBuildModule>> rented3 = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> AllModules = rented3.Value;
 
 			foreach (string ModuleName in ValidModuleNames)

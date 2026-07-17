@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using EpicGames.Core.Pools;
 
 namespace UnrealBuildBase
 {
@@ -85,17 +86,10 @@ namespace UnrealBuildBase
 					}
 					else
 					{
-						byte[] rented = ArrayPool<byte>.Shared.Rent(bufferSize);
-						try
+						using ArrayPooled<byte> rented = ArrayPool<byte>.Shared.UsingRented(bufferSize);
+						fixed (byte* buf = rented.Value)
 						{
-							fixed (byte* buf = rented)
-							{
-								EnumerateWithBuffer(dirHandle, buf, bufferSize, entries);
-							}
-						}
-						finally
-						{
-							ArrayPool<byte>.Shared.Return(rented);
+							EnumerateWithBuffer(dirHandle, buf, bufferSize, entries);
 						}
 					}
 

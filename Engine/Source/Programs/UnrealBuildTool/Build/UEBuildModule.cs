@@ -3,6 +3,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using EpicGames.Core;
+using EpicGames.Core.Pools;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 using UnrealBuildTool.DependencyGraphs;
@@ -1150,7 +1151,7 @@ namespace UnrealBuildTool
 		/// <param name="bIncludePrivateModules">Whether to include private modules.</param>
 		public void GetAllDependencyModulesForPCH(HashSet<UEBuildModule> outReferenced, bool bIncludePrivateModules)
 		{
-			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+			using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> IgnoreReferencedModules = rented.Value;
 			IgnoreReferencedModules.Add(this);
 			InternalGetAllDependencyModulesForPCH(outReferenced, IgnoreReferencedModules, bIncludePrivateModules);
@@ -1170,7 +1171,7 @@ namespace UnrealBuildTool
 			//	(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0)
 			//	);
 
-			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent(((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
+			using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent(((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
 				(PublicDependencyModules != null ? PublicDependencyModules.Count : 0) +
 				(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0));
 			HashSet<UEBuildModule> AllDependencyModules = rented.Value;
@@ -1352,7 +1353,7 @@ namespace UnrealBuildTool
 		{
 			List<CircularReference> circularReferences = [];
 
-			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+			using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> processed = rented.Value;
 			CheckForCircularReferences(this, processed, [], circularReferences);
 

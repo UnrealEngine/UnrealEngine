@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.Core.Pools;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -419,7 +420,7 @@ namespace UnrealBuildTool
 
 			List<UEBuildModule> ReferencedModules = new List<UEBuildModule>();
 
-			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+			using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> IgnoreReferencedModules = rented.Value;
 
 			foreach (UEBuildModule Module in Modules)
@@ -451,7 +452,7 @@ namespace UnrealBuildTool
 
 			List<UEBuildModule> DirectlyReferencedModules = new List<UEBuildModule>();
 
-			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+			using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> VisitedModules = rented.Value;
 
 			for (int Idx = 0; Idx < ReferencedModules.Count; Idx++)
@@ -732,7 +733,7 @@ namespace UnrealBuildTool
 			LinkEnvironment BinaryLinkEnvironment = new LinkEnvironment(LinkEnvironment);
 			List<UEBuildBinary> BinaryDependencies = new List<UEBuildBinary>();
 
-			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
+			using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> LinkEnvironmentVisitedModules = rented.Value;
 
 			CppCompileEnvironment BinaryCompileEnvironment = CreateBinaryCompileEnvironment(CompileEnvironment);
@@ -742,7 +743,7 @@ namespace UnrealBuildTool
 				BinaryCompileEnvironment.bUseSharedBuildEnvironment = false;
 			}
 
-			using Pooled<HashSet<FileItem>> rented2 = HashSetPool<FileItem>.Rent();
+			using ObjectPooled<HashSet<FileItem>> rented2 = HashSetPool<FileItem>.Rent();
 			HashSet<FileItem> InputFilesLookup = rented2.Value;
 
 			List<UEBuildModule> CompiledModules = [];
