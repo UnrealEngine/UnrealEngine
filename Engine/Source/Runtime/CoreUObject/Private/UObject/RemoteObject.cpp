@@ -1446,21 +1446,17 @@ bool FRemoteObjectId::Serialize(FArchive& Ar)
 	if (Ar.IsSaving())
 	{
 		FRemoteObjectId GlobalizedId = GetGlobalized();
-		SerializedID = GlobalizedId.Id;
+		checkf(GlobalizedId.GetServerId().Id != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized when saving"));
+		SerializedID = GlobalizedId.Id;	
 	}
 
 	Ar << SerializedID;
-	{
-		FRemoteObjectId LocalizedId;
-		LocalizedId.Id = SerializedID;
-		checkf(LocalizedId.GetServerId().Id != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized"));
-	}
 
 	if (Ar.IsLoading())
 	{
 		FRemoteObjectId LocalizedId;
 		LocalizedId.Id = SerializedID;
-		checkf(LocalizedId.GetServerId().Id != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized"));
+		checkf(LocalizedId.GetServerId().Id != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized when loading"));
 		*this = LocalizedId.GetLocalized();
 	}
 
