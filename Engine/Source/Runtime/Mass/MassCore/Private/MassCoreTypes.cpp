@@ -41,7 +41,7 @@ void FMassGenericPayloadView::SwapElementsToEnd(const int32 StartIndex, int32 Nu
 	for (FStructArrayView& StructArrayView : Content)
 	{
 		check((StartIndex + NumToMove) <= StructArrayView.Num());
-		if (StartIndex + NumToMove >= StructArrayView.Num() - 1)
+		if (StartIndex + NumToMove >= StructArrayView.Num())
 		{
 			// nothing to do here, the elements are already at the back
 			continue;
