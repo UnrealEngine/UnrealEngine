@@ -417,14 +417,24 @@ void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform
 
 void transform_component::OnRep_LocalTransformInternal()
 {
+	EOriginChangedTransformBehavior ChangedTransformBehavior = EOriginChangedTransformBehavior::Default;
 	if (OriginInternal.Get().IsSet())
 	{
 		// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().
 		FTransform NewDependentTransform;
 		GetDependentInformation(NewDependentTransform);
-		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform), this);
+		const FTransform NewGlobalTransform = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform;
+
+		// if the global transform has changed, then we'll need to pass that information to ReevaluateOriginAndUpdateTransform() so
+		// that UpdateTransform is actually invoked.
+		if (!VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).Equals(NewGlobalTransform))
+		{
+			ChangedTransformBehavior = EOriginChangedTransformBehavior::ForceOnTransformUpdate;
+		}
+
+		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
 	}
-	
+
 	if (IsInitialized())
 	{
 		// If the dependent transform component didn't change, call UpdateTransforms here
@@ -433,7 +443,7 @@ void transform_component::OnRep_LocalTransformInternal()
 		const TArray<FUpdateConnectorWeak> NewDependentTransformUpdateConnector = GetDependentInformation(NewDependentTransform);
 		if (NewDependentTransformUpdateConnector == LastDependentTransformUpdateConnectors)
 		{
-			ReevaluateOriginAndUpdateTransform();
+			ReevaluateOriginAndUpdateTransform(ChangedTransformBehavior);
 		}
 	}
 }
