@@ -4,7 +4,7 @@
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
 #include "MassProcessorDependencySolver.h"
-#include "MassEntityLinkFragments.h"
+#include "Mass/EntityLinkFragments.h"
 #include "MassTypeManager.h"
 
 #include "TestHarness.h"

@@ -8,7 +8,7 @@
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
 #include "MassObserverNotificationTypes.h"
-#include "MassEntityLinkFragments.h"
+#include "Mass/EntityLinkFragments.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

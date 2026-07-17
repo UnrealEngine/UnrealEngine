@@ -5,7 +5,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Mass/EntityElementTypes.h"
-#include "MassEntityLinkFragments.h"
+#include "Mass/EntityLinkFragments.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Elements/Framework/TypedElementHandle.h"
 

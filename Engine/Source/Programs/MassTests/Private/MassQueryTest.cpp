@@ -8,7 +8,7 @@
 #include "MassExecutor.h"
 #include "MassExecutionContext.h"
 #include "MassTypeManager.h"
-#include "MassEntityLinkFragments.h"
+#include "Mass/EntityLinkFragments.h"
 #include "Algo/Compare.h"
 
 #include "TestHarness.h"

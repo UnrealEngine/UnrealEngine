@@ -3,7 +3,7 @@
 #include "MassExecutionContext.h"
 #include "MassArchetypeData.h"
 #include "MassEntityManager.h"
-#include "MassEntityLinkFragments.h"
+#include "Mass/EntityLinkFragments.h"
 #include "MassSubsystemAccess.h"
 #include "MassProcessor.h"
 #if WITH_MASSENTITY_DEBUG

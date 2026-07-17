@@ -11,7 +11,7 @@
 #include "MassExecutionContext.h"
 #include "MassObserverManager.h"
 #include "MassObserverNotificationTypes.h"
-#include "MassEntityLinkFragments.h"
+#include "Mass/EntityLinkFragments.h"
 #include "MassEntityUtils.h"
 
 #include "TestHarness.h"

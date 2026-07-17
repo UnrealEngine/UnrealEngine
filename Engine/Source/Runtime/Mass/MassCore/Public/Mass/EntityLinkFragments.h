@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "Mass/EntityElementTypes.h"
 #include "Mass/EntityHandle.h"
-#include "MassEntityLinkFragments.generated.h"
+#include "EntityLinkFragments.generated.h"
 
 /**
  * Add this to an entity to link it to another entity.
