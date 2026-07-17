@@ -4,8 +4,8 @@
 
 #include "Containers/Array.h"
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "IteratorAdapter.h"
@@ -121,8 +121,8 @@ ArchiveType& Serialize(ArchiveType& Ar, TPagedArray<ElementType, PageSizeInBytes
 }
 
 // Forward strict derived archive types through the single FArchive implementation.
-template <UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
-	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
+	requires (!UE::CConst<ArchiveType>)
 UE_REWRITE ArchiveType& Serialize(ArchiveType& Ar, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
 {
 	Serialize(static_cast<FArchive&>(Ar), InOutPagedArray);
@@ -296,8 +296,8 @@ public:
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE void CountBytes(ArchiveType& Ar) const
 	{
 		CountBytes(static_cast<FArchive&>(Ar));

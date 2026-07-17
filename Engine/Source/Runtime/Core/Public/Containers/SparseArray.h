@@ -4,8 +4,8 @@
 
 #include "CoreTypes.h"
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -1745,8 +1745,8 @@ ArchiveType& operator<<(ArchiveType& Ar,TSparseArray<ElementType, Allocator>& Ar
 	}
 	return Ar;
 }
-template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename Allocator>
-	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+template<UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename ElementType, typename Allocator>
+	requires (!UE::CConst<ArchiveType>)
 UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar,TSparseArray<ElementType, Allocator>& Array)
 {
 	static_cast<FArchive&>(Ar) << Array;

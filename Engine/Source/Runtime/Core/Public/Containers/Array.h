@@ -4,8 +4,8 @@
 
 #include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -1867,8 +1867,8 @@ public:
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE void BulkSerialize(ArchiveType& Ar, bool bForcePerElementSerialization = false)
 	{
 		BulkSerialize(static_cast<FArchive&>(Ar), bForcePerElementSerialization);
@@ -1886,8 +1886,8 @@ public:
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE void CountBytes(ArchiveType& Ar) const
 	{
 		CountBytes(static_cast<FArchive&>(Ar));
@@ -4348,8 +4348,8 @@ struct TArrayPrivateFriend
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename AllocatorType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template<UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename ElementType, typename AllocatorType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE static ArchiveType& Serialize(ArchiveType& Ar, TArray<ElementType, AllocatorType>& A)
 	{
 		Serialize(static_cast<FArchive&>(Ar), A);

@@ -6,8 +6,8 @@
 
 #include "ContainersFwd.h"
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/CompactSetBase.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
@@ -625,8 +625,8 @@ public:
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE void CountBytes(ArchiveType& Ar) const
 	{
 		CountBytes(static_cast<FArchive&>(Ar));
@@ -1749,8 +1749,8 @@ struct TSETPRIVATEFRIEND
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename KeyFuncs, typename Allocator>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template<UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename ElementType, typename KeyFuncs, typename Allocator>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE static ArchiveType& Serialize(ArchiveType& Ar, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
 	{
 		Serialize(static_cast<FArchive&>(Ar), Set);

@@ -6,8 +6,8 @@
 #include "Algo/IndexOf.h"
 #include "Algo/Sort.h"
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/ArrayView.h"
 #include "Containers/SetUtilities.h"
 #include "UObject/NameTypes.h"
@@ -697,8 +697,8 @@ UE_FORCEINLINE_HINT ArchiveType& operator<<(ArchiveType& Ar, TSortedSet<ElementT
 }
 
 // Forward strict derived archive types through the single FArchive implementation.
-template <UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename ArrayAllocator, typename SortPredicate>
-	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename ElementType, typename ArrayAllocator, typename SortPredicate>
+	requires (!UE::CConst<ArchiveType>)
 UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set)
 {
 	static_cast<FArchive&>(Ar) << Set;

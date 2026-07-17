@@ -5,6 +5,7 @@
 #include "Concepts/Const.h"
 #include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/UEOps.h"
@@ -342,8 +343,8 @@ public:
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE void Serialize(ArchiveType& Ar, UObject* Owner)
 	{
 		Serialize(static_cast<FArchive&>(Ar), Owner);
@@ -621,8 +622,8 @@ ArchiveType& operator<<(ArchiveType& Ar, TIndirectArray<T, Allocator>& A)
 }
 
 // Forward strict derived archive types through the single FArchive implementation.
-template<UE::CDerivedFrom<FArchive> ArchiveType, typename T, typename Allocator>
-	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+template<UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename T, typename Allocator>
+	requires (!UE::CConst<ArchiveType>)
 UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TIndirectArray<T, Allocator>& A)
 {
 	static_cast<FArchive&>(Ar) << A;

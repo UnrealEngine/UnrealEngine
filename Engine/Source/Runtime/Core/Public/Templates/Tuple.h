@@ -4,9 +4,9 @@
 
 #include "CoreTypes.h"
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/NotCVRefTo.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Templates/UnrealTemplate.h"
 #include "Delegates/IntegerSequence.h"
 #include "Templates/Invoke.h"
@@ -288,8 +288,8 @@ namespace UE::Core::Private::Tuple
 			int Temp[] = { 0, (Ar << Tuple.template Get<Indices>(), 0)... };
 			(void)Temp;
 		}
-		template <UE::CDerivedFrom<FArchive> ArchiveType>
-			requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+		template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+			requires (!UE::CConst<ArchiveType>)
 		UE_REWRITE static void Serialize(ArchiveType& Ar, TTupleBase& Tuple)
 		{
 			Serialize(static_cast<FArchive&>(Ar), Tuple);
@@ -921,8 +921,8 @@ inline ArchiveType& operator<<(ArchiveType& Ar, TTuple<Types...>& Tuple)
 	TTuple<Types...>::Serialize(Ar, Tuple);
 	return Ar;
 }
-template <UE::CDerivedFrom<FArchive> ArchiveType, typename... Types>
-	requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename... Types>
+	requires (!UE::CConst<ArchiveType>)
 UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TTuple<Types...>& Tuple)
 {
 	static_cast<FArchive&>(Ar) << Tuple;

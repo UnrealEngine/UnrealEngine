@@ -10,7 +10,7 @@
 namespace UE
 {
 	/**
-	 * Concept which is satisfied if DerivedType is an unambiguous public base class of BaseType.
+	 * Concept which is satisfied if BaseType is an unambiguous public base class of DerivedType or is of the same unqualified type.
 	 *
 	 * We use this instead of std::derived_from because <concepts> isn't a well supported header yet.
 	 */

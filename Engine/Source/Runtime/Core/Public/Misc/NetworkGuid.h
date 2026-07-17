@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
 
@@ -42,8 +42,8 @@ public:
 		Ar.SerializeIntPacked64(G.ObjectId);
 		return Ar;
 	}
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FNetworkGUID& G)
 	{
 		static_cast<FArchive&>(Ar) << G;

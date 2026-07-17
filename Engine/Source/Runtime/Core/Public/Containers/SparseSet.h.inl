@@ -5,8 +5,8 @@
 #endif
 
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
 #include "Containers/SetUtilities.h"
@@ -341,8 +341,8 @@ public:
 		Elements.CountBytes(Ar);
 		Ar.CountBytes(HashSize * sizeof(int32),HashSize * sizeof(FSetElementId));
 	}
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE void CountBytes(ArchiveType& Ar) const
 	{
 		CountBytes(static_cast<FArchive&>(Ar));
@@ -1807,8 +1807,8 @@ struct TSETPRIVATEFRIEND
 
 		return Ar;
 	}
-	template<UE::CDerivedFrom<FArchive> ArchiveType, typename ElementType, typename KeyFuncs,typename Allocator>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template<UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename ElementType, typename KeyFuncs,typename Allocator>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE static ArchiveType& Serialize(ArchiveType& Ar,UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
 	{
 		Serialize(static_cast<FArchive&>(Ar), Set);

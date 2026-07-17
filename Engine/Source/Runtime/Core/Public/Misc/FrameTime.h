@@ -5,6 +5,7 @@
 #include "Concepts/Const.h"
 #include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/EnableIf.h"
@@ -59,8 +60,8 @@ struct FFrameTime
 		Ar << SubFrame;
 		return true;
 	}
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE bool Serialize(ArchiveType& Ar)
 	{
 		return Serialize(static_cast<FArchive&>(Ar));

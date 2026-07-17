@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Concepts/Const.h"
-#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
@@ -103,8 +103,8 @@ struct FXxHash64
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FXxHash64& InHash)
 	{
 		static_cast<FArchive&>(Ar) << InHash;
@@ -210,8 +210,8 @@ struct FXxHash128
 	}
 
 	// Forward strict derived archive types through the single FArchive implementation.
-	template <UE::CDerivedFrom<FArchive> ArchiveType>
-		requires (!UE::CConst<ArchiveType> && !UE::CSameAs<ArchiveType, FArchive>)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
 	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FXxHash128& Hash)
 	{
 		static_cast<FArchive&>(Ar) << Hash;
