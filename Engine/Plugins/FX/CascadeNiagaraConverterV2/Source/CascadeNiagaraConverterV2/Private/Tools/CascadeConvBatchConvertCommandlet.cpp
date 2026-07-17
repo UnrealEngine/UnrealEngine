@@ -5,6 +5,7 @@
 #include "CascadeNiagaraConverterV2Module.h"
 #include "CascadeToNiagaraConverterV2.h"
 #include "Tools/CascadeConvConversionReport.h"
+#include "Tools/CascadeConvLWEClassifier.h"
 
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -45,140 +46,7 @@
 
 namespace
 {
-	// ---------------------------------------------------------------------------------------------------------------
-	// Lightweight (stateless) emitter eligibility classifier.
-	// A Cascade emitter can become a stateless (LWE) emitter only if its renderer/typedata and every enabled module map
-	// to the fixed stateless module palette (UNiagaraStatelessModule_*), whose values are distributions (const/range/
-	// curve) with no per-particle state, dynamic-input chains, events or inter-emitter reads. This is a static, coarse
-	// classification from the Cascade side (it does not attempt the conversion). Unmapped module classes are reported as
-	// "NeedsReview" rather than silently passed, so the verdict is honest.
-	enum class ELWEVerdict : uint8 { Eligible = 0, Partial = 1, NeedsReview = 2, Blocked = 3 };
-
-	const TCHAR* LWEVerdictToString(ELWEVerdict V)
-	{
-		switch (V)
-		{
-		case ELWEVerdict::Eligible:    return TEXT("ELIGIBLE");
-		case ELWEVerdict::Partial:     return TEXT("PARTIAL");
-		case ELWEVerdict::NeedsReview: return TEXT("NEEDS-REVIEW");
-		default:                       return TEXT("BLOCKED");
-		}
-	}
-
-	ELWEVerdict WorseLWE(ELWEVerdict A, ELWEVerdict B) { return static_cast<ELWEVerdict>(FMath::Max(static_cast<uint8>(A), static_cast<uint8>(B))); }
-
-	struct FLWEModuleResult { FString ModuleName; ELWEVerdict Verdict; FString Reason; };
-	struct FLWEEmitterResult { FString EmitterName; FString TypeData; ELWEVerdict Verdict = ELWEVerdict::Eligible; TArray<FLWEModuleResult> Modules; };
-
-	ELWEVerdict ClassifyCascadeModule(const FString& InClassName, FString& OutReason)
-	{
-		// Normalize away the "_Seeded" variants so both map to the same base behaviour.
-		FString Name = InClassName;
-		Name.RemoveFromEnd(TEXT("_Seeded"));
-
-		// Modules with a direct stateless-palette equivalent.
-		static const TSet<FString> Eligible = {
-			TEXT("ParticleModuleRequired"), TEXT("ParticleModuleSpawn"), TEXT("ParticleModuleLifetime"),
-			TEXT("ParticleModuleColor"), TEXT("ParticleModuleColorOverLife"), TEXT("ParticleModuleColorScaleOverLife"),
-			TEXT("ParticleModuleSize"), TEXT("ParticleModuleSizeMultiplyLife"), TEXT("ParticleModuleSizeScale"), TEXT("ParticleModuleSizeScaleBySpeed"),
-			TEXT("ParticleModuleVelocity"), TEXT("ParticleModuleVelocityOverLifetime"), TEXT("ParticleModuleVelocityCone"),
-			TEXT("ParticleModuleAcceleration"), TEXT("ParticleModuleAccelerationConstant"), TEXT("ParticleModuleAccelerationOverLifetime"), TEXT("ParticleModuleAccelerationDrag"),
-			TEXT("ParticleModuleRotation"), TEXT("ParticleModuleRotationRate"), TEXT("ParticleModuleRotationOverLifetime"), TEXT("ParticleModuleRotationRateMultiplyLife"),
-			TEXT("ParticleModuleMeshRotation"), TEXT("ParticleModuleMeshRotationRate"), TEXT("ParticleModuleMeshRotationRateOverLife"), TEXT("ParticleModuleMeshRotationRateMultiplyLife"),
-			TEXT("ParticleModuleLocation"), TEXT("ParticleModuleLocationWorldOffset"), TEXT("ParticleModuleLocationPrimitiveSphere"), TEXT("ParticleModuleLocationPrimitiveCylinder"),
-			TEXT("ParticleModuleSubUV"), TEXT("ParticleModuleSubUVMovie"), TEXT("ParticleModuleOrientationAxisLock"),
-			TEXT("ParticleModuleCameraOffset"), TEXT("ParticleModuleKillBox"), TEXT("ParticleModuleParameterDynamic"),
-			TEXT("ParticleModuleLight"), TEXT("ParticleModuleMeshMaterial")
-		};
-		// Maps, but with a semantic caveat (approximation or reduced fidelity in the stateless pipeline).
-		static const TMap<FString, FString> Partial = {
-			{ TEXT("ParticleModuleOrbit"),                TEXT("RotateAroundPoint approximates orbit; chained orbit semantics differ") },
-			{ TEXT("ParticleModuleKillHeight"),           TEXT("no stateless plane-kill; KillBox only approximates an infinite half-space") },
-			{ TEXT("ParticleModulePivotOffset"),          TEXT("pivot handled via InitializeParticle; verify") },
-			{ TEXT("ParticleModuleCollision"),            TEXT("SolveVelocitiesAndForcesWithCollision; collision modes are reduced") },
-			{ TEXT("ParticleModuleCollisionGPU"),         TEXT("SolveVelocitiesAndForcesWithCollision; collision modes are reduced") },
-			{ TEXT("ParticleModuleVelocityInheritParent"),TEXT("limited parent-velocity support in stateless") },
-		};
-		// No stateless equivalent -> forces a stateful emitter.
-		static const TMap<FString, FString> Blocked = {
-			{ TEXT("ParticleModuleEventGenerator"),        TEXT("stateless has no event system") },
-			{ TEXT("ParticleModuleEventReceiverSpawn"),    TEXT("stateless has no event system") },
-			{ TEXT("ParticleModuleEventReceiverKillParticles"), TEXT("stateless has no event system") },
-			{ TEXT("ParticleModuleLocationBoneSocket"),    TEXT("no per-particle skeletal-mesh sampling in stateless") },
-			{ TEXT("ParticleModuleLocationSkelVertSurface"),TEXT("no per-particle skeletal-mesh sampling in stateless") },
-			{ TEXT("ParticleModuleLocationEmitter"),       TEXT("no inter-emitter reads in stateless") },
-			{ TEXT("ParticleModuleLocationEmitterDirect"), TEXT("no inter-emitter reads in stateless") },
-			{ TEXT("ParticleModuleSourceMovement"),        TEXT("no inter-emitter reads in stateless") },
-			{ TEXT("ParticleModuleLocationPrimitiveTriangle"), TEXT("ShapeLocation has no triangle primitive") },
-			{ TEXT("ParticleModuleVectorFieldGlobal"),     TEXT("no arbitrary vector fields (only CurlNoiseForce)") },
-			{ TEXT("ParticleModuleVectorFieldLocal"),      TEXT("no arbitrary vector fields (only CurlNoiseForce)") },
-			{ TEXT("ParticleModuleAttractorPoint"),        TEXT("no attractor module in stateless") },
-			{ TEXT("ParticleModuleAttractorLine"),         TEXT("no attractor module in stateless") },
-			{ TEXT("ParticleModuleAttractorParticle"),     TEXT("no attractor module in stateless") },
-			{ TEXT("ParticleModuleSpawnPerUnit"),          TEXT("stateless spawning is time-based, not distance-based") },
-			{ TEXT("ParticleModuleTrailSource"),           TEXT("trails are not stateless") },
-		};
-
-		if (Eligible.Contains(Name)) { return ELWEVerdict::Eligible; }
-		if (const FString* R = Partial.Find(Name)) { OutReason = *R; return ELWEVerdict::Partial; }
-		if (const FString* R = Blocked.Find(Name)) { OutReason = *R; return ELWEVerdict::Blocked; }
-		if (Name.Contains(TEXT("VectorField"))) { OutReason = TEXT("no arbitrary vector fields (only CurlNoiseForce)"); return ELWEVerdict::Blocked; }
-		if (Name.Contains(TEXT("Attractor")))   { OutReason = TEXT("no attractor module in stateless"); return ELWEVerdict::Blocked; }
-		OutReason = TEXT("unmapped module class - manual review");
-		return ELWEVerdict::NeedsReview;
-	}
-
-	ELWEVerdict ClassifyTypeData(const FString& TypeDataName, FString& OutReason)
-	{
-		if (TypeDataName == TEXT("Sprite") || TypeDataName == TEXT("ParticleModuleTypeDataMesh") || TypeDataName == TEXT("ParticleModuleTypeDataGpu"))
-		{
-			return ELWEVerdict::Eligible;
-		}
-		if (TypeDataName == TEXT("ParticleModuleTypeDataRibbon"))
-		{
-			OutReason = TEXT("ribbon stateless support is limited; verify");
-			return ELWEVerdict::Partial;
-		}
-		OutReason = FString::Printf(TEXT("%s renderer is not supported by stateless (sprite/mesh only)"), *TypeDataName);
-		return ELWEVerdict::Blocked;
-	}
-
-	FLWEEmitterResult ClassifyEmitterForLWE(UParticleEmitter* Emitter)
-	{
-		FLWEEmitterResult Result;
-		Result.EmitterName = Emitter->GetEmitterName().ToString();
-
-		UParticleLODLevel* Lod = Emitter->GetLODLevel(0);
-		if (Lod == nullptr)
-		{
-			Result.TypeData = TEXT("<no LOD0>");
-			Result.Verdict = ELWEVerdict::Blocked;
-			return Result;
-		}
-
-		UParticleModuleTypeDataBase* TypeData = Lod->TypeDataModule;
-		Result.TypeData = TypeData ? TypeData->GetClass()->GetName() : TEXT("Sprite");
-		FString TypeDataReason;
-		Result.Verdict = ClassifyTypeData(Result.TypeData, TypeDataReason);
-		if (!TypeDataReason.IsEmpty())
-		{
-			Result.Modules.Add({ FString::Printf(TEXT("[TypeData] %s"), *Result.TypeData), Result.Verdict, TypeDataReason });
-		}
-
-		// Lod->Modules covers the stack (incl. SpawnPerUnit, the spawn-related blocker). The standard rate/burst
-		// SpawnModule is always LWE-eligible (maps to stateless spawn info), so it's not scanned here.
-		TArray<UParticleModule*> Modules = Lod->Modules;
-		for (UParticleModule* Module : Modules)
-		{
-			if (Module == nullptr || !Module->bEnabled) { continue; }
-			FLWEModuleResult MR;
-			MR.ModuleName = Module->GetClass()->GetName();
-			MR.Verdict = ClassifyCascadeModule(MR.ModuleName, MR.Reason);
-			Result.Verdict = WorseLWE(Result.Verdict, MR.Verdict);
-			Result.Modules.Add(MoveTemp(MR));
-		}
-		return Result;
-	}
+	// LWE eligibility classification lives in Tools/CascadeConvLWEClassifier.h (shared with the converter's routing).
 
 	struct FBatchArgs
 	{
@@ -193,6 +61,8 @@ namespace
 		FString OutDir;
 		FString SoloEmitter; // -SoloEmitter=<substr>: isolate emitters whose name contains this (both Cascade + Niagara sides)
 		bool bLWEOnly = false; // -LWEOnly: classify each emitter's lightweight (stateless) eligibility; skip conversion/rendering
+		bool bLWE = false;     // -LWE: during conversion, emit Lightweight (stateless) emitters where eligible
+		bool bLWEWorldSpace = false; // -LWEWorldSpace: also convert world-space emitters to Lightweight (motion may differ)
 	};
 
 	FBatchArgs ParseArgs(const FString& Params)
@@ -233,6 +103,8 @@ namespace
 
 		FParse::Value(*Params, TEXT("SoloEmitter="), Args.SoloEmitter);
 		Args.bLWEOnly = FParse::Param(*Params, TEXT("LWEOnly"));
+		Args.bLWE = FParse::Param(*Params, TEXT("LWE"));
+		Args.bLWEWorldSpace = FParse::Param(*Params, TEXT("LWEWorldSpace"));
 		FParse::Value(*Params, TEXT("WarmupFrames="), Args.WarmupFrames);
 		Args.WarmupFrames = FMath::Max(0, Args.WarmupFrames);
 
@@ -625,17 +497,17 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 			for (UParticleEmitter* Emitter : CascadeSystem->Emitters)
 			{
 				if (Emitter == nullptr) { continue; }
-				const FLWEEmitterResult R = ClassifyEmitterForLWE(Emitter);
+				const CascadeConvLWE::FEmitterResult R = CascadeConvLWE::ClassifyEmitter(Emitter);
 				++TotalEmitters;
 				Counts[static_cast<uint8>(R.Verdict)]++;
 
-				UE_LOGF(LogFXConverterV2, Display, "[LWE] %ls :: %ls [%ls] -> %ls", *CascadeSystem->GetName(), *R.EmitterName, *R.TypeData, LWEVerdictToString(R.Verdict));
-				Report += FString::Printf(TEXT("- **%ls** (%ls): `%ls`\n"), *R.EmitterName, *R.TypeData, LWEVerdictToString(R.Verdict));
-				for (const FLWEModuleResult& M : R.Modules)
+				UE_LOGF(LogFXConverterV2, Display, "[LWE] %ls :: %ls [%ls] -> %ls", *CascadeSystem->GetName(), *R.EmitterName, *R.TypeData, CascadeConvLWE::VerdictToString(R.Verdict));
+				Report += FString::Printf(TEXT("- **%ls** (%ls): `%ls`\n"), *R.EmitterName, *R.TypeData, CascadeConvLWE::VerdictToString(R.Verdict));
+				for (const CascadeConvLWE::FModuleResult& M : R.Modules)
 				{
-					if (M.Verdict == ELWEVerdict::Eligible) { continue; } // only surface the modules that gate eligibility
+					if (M.Verdict == CascadeConvLWE::EVerdict::Eligible) { continue; } // only surface the modules that gate eligibility
 					const FString Suffix = M.Reason.IsEmpty() ? FString() : FString::Printf(TEXT(" - %ls"), *M.Reason);
-					Report += FString::Printf(TEXT("    - %ls: `%ls`%ls\n"), *M.ModuleName, LWEVerdictToString(M.Verdict), *Suffix);
+					Report += FString::Printf(TEXT("    - %ls: `%ls`%ls\n"), *M.ModuleName, CascadeConvLWE::VerdictToString(M.Verdict), *Suffix);
 				}
 			}
 		}
@@ -693,7 +565,10 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		}
 
 		FCascadeConvConversionReport& Report = Reports.AddDefaulted_GetRef();
-		UNiagaraSystem* NiagaraSystem = FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), &Report);
+		FCascadeConvOptions ConvOptions;
+		ConvOptions.bConvertToLightweightEmitters = Args.bLWE;
+		ConvOptions.bConvertWorldSpaceToLightweight = Args.bLWEWorldSpace;
+		UNiagaraSystem* NiagaraSystem = FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), &Report, ConvOptions);
 
 		if (NiagaraSystem != nullptr)
 		{

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CascadeConvOptions.h"
 
 class UNiagaraSystem;
 class UParticleSystem;
@@ -15,6 +16,7 @@ public:
 	/**
 	 * Convert the supplied Cascade system, creating a new Niagara system asset named <Name><AssetSuffix>.
 	 * If OutReport is non-null, it is populated with per-emitter messages and local-space values (for tooling).
+	 * Options control conversion behaviour (e.g. emitting Lightweight/stateless emitters where eligible).
 	 */
-	static UNiagaraSystem* ConvertSystem(UParticleSystem* CascadeSystem, const FString& AssetSuffix = TEXT("_ConvertedV2"), FCascadeConvConversionReport* OutReport = nullptr);
+	static UNiagaraSystem* ConvertSystem(UParticleSystem* CascadeSystem, const FString& AssetSuffix = TEXT("_ConvertedV2"), FCascadeConvConversionReport* OutReport = nullptr, const FCascadeConvOptions& Options = FCascadeConvOptions());
 };

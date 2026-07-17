@@ -7,6 +7,7 @@
 
 class UCascadeConvScriptInput;
 class UDistribution;
+struct FRichCurve;
 
 namespace CascadeConv
 {
@@ -41,6 +42,13 @@ namespace CascadeConv
 
 	/** Min/max of a distribution's value range (float values use only .X). bOutSuccess is false for parameter distributions. */
 	void GetDistributionMinMaxValues(UDistribution* Distribution, bool& bOutSuccess, FVector& OutMinValue, FVector& OutMaxValue);
+
+	/**
+	 * Extract a Cascade curve distribution's per-channel keys as FRichCurves, preserving the original key times/tangents
+	 * (not resampled). Returns the channel count: 1 for a float curve, 3 for a vector curve, 0 if not a curve distribution.
+	 * Uniform (min/max) curves collapse to the mean of their two edges.
+	 */
+	int32 ExtractCurveChannels(UDistribution* Distribution, TArray<FRichCurve>& OutChannelCurves);
 
 	/** True if a const/uniform distribution always equals Value (a vector distribution is compared against (V,V,V)). */
 	bool DistributionAlwaysEqualsFloat(UDistribution* Distribution, float Value);

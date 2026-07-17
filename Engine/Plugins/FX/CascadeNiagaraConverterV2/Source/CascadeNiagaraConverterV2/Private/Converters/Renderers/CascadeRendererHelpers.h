@@ -2,11 +2,35 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+#include "Templates/Function.h"
+
+enum class ENiagaraMessageSeverity : uint8;
+class UNiagaraMeshRendererProperties;
+class UNiagaraSpriteRendererProperties;
+class UObject;
 class UParticleModuleRequired;
+class UParticleModuleTypeDataBase;
 class UCascadeConvEmitterContext;
 
 namespace CascadeConvRenderers
 {
+	/**
+	 * Build sprite renderer properties from the Cascade required module (material, alignment/facing, sort, sub-UV, cutout).
+	 * Props are outer'd to InOuter; warnings are routed to LogFunc. When the sort mode needs a custom sorting binding the
+	 * variable name is returned in OutCustomSortBinding (NAME_None otherwise) — applying it needs an emitter source, so the
+	 * caller does that. Shared by the stateful stack renderer converter and the stateless emitter builder.
+	 */
+	UNiagaraSpriteRendererProperties* BuildSpriteRendererProperties(UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc);
+
 	/** Build a Niagara sprite renderer from the Cascade required module and add it to the emitter. */
 	void BuildSpriteRenderer(UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext);
+
+	/**
+	 * Build mesh renderer properties from the Cascade mesh type data + required module (mesh, override material, facing,
+	 * sort, sub-UV, culling). Props are outer'd to InOuter; warnings (incl. the WPO scale caveat) route to LogFunc. A
+	 * required custom sorting binding is returned in OutCustomSortBinding (applied by the caller). Shared by the stateful
+	 * stack renderer converter and the stateless emitter builder. Does not apply the RollPitchYaw initial orientation.
+	 */
+	UNiagaraMeshRendererProperties* BuildMeshRendererProperties(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc);
 }

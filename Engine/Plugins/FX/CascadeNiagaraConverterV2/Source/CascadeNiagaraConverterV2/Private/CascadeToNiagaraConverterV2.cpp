@@ -6,7 +6,9 @@
 #include "Converters/FFXConverterRegistry.h"
 #include "Converters/IFXConverters.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
+#include "Stateless/CascadeConvStatelessEmitterBuilder.h"
 #include "Tools/CascadeConvConversionReport.h"
+#include "Tools/CascadeConvLWEClassifier.h"
 
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
@@ -34,7 +36,7 @@ namespace
 	// Cascade emitters at this render mode and above do not render sprites (lights/none); skip renderer conversion.
 	constexpr int32 EmitterRenderModeLight = 3;
 
-	void ConvertEmitter(UParticleEmitter* CascadeEmitter, UCascadeConvSystemContext* SystemCtx, const FFXConverterRegistry& Registry, FCascadeConvConversionReport* OutReport)
+	void ConvertEmitter(UParticleEmitter* CascadeEmitter, UCascadeConvSystemContext* SystemCtx, const FFXConverterRegistry& Registry, FCascadeConvConversionReport* OutReport, const FCascadeConvOptions& Options)
 	{
 		// Check LOD 0 before adding the emitter, so a Cascade emitter with no LOD 0 doesn't leave an empty,
 		// unconfigured emitter in the converted Niagara system.
@@ -44,7 +46,50 @@ namespace
 			return;
 		}
 
+		// Lightweight (stateless) routing decision. An eligible emitter is built directly as a stateless emitter and does
+		// not go through the stateful stack below; ineligible emitters fall back to the stateful path. Stateless emitters
+		// are always local space, so a world-space Cascade emitter falls back to the stateful stack unless the user opted
+		// in to world-space Lightweight conversion.
+		bool bLightweightBlockedByWorldSpace = false;
+		if (Options.bConvertToLightweightEmitters && CascadeConvLWE::ClassifyEmitter(CascadeEmitter).Verdict == CascadeConvLWE::EVerdict::Eligible)
+		{
+			const bool bWorldSpace = Lod->RequiredModule == nullptr || !Lod->RequiredModule->bUseLocalSpace;
+			if (!bWorldSpace || Options.bConvertWorldSpaceToLightweight)
+			{
+				TArray<FCascadeConvMessage> LWEMessages;
+				auto Log = [&LWEMessages](const FString& Message, ENiagaraMessageSeverity Severity) { LWEMessages.Add(FCascadeConvMessage(Message, Severity, false)); };
+
+				UNiagaraStatelessEmitter* StatelessEmitter = SystemCtx->AddStatelessEmitter(CascadeEmitter->GetEmitterName().ToString());
+				if (StatelessEmitter != nullptr)
+				{
+					Log(TEXT("Converted as a Lightweight (Stateless) emitter."), ENiagaraMessageSeverity::Info);
+					CascadeConvStateless::BuildStatelessEmitter(StatelessEmitter, CascadeEmitter, Lod, Log);
+				}
+				else
+				{
+					Log(TEXT("Failed to add a stateless emitter to the system; skipping this emitter."), ENiagaraMessageSeverity::Error);
+				}
+
+				if (OutReport != nullptr)
+				{
+					FCascadeConvEmitterReport& EmitterReport = OutReport->Emitters.AddDefaulted_GetRef();
+					EmitterReport.EmitterName = CascadeEmitter->GetEmitterName().ToString();
+					EmitterReport.bCascadeLocalSpace = !bWorldSpace;
+					EmitterReport.bNiagaraLocalSpace = true;
+					EmitterReport.Messages = MoveTemp(LWEMessages);
+				}
+				return;
+			}
+
+			bLightweightBlockedByWorldSpace = true;
+		}
+
 		UCascadeConvEmitterContext* EmitterCtx = SystemCtx->AddEmptyEmitter(CascadeEmitter->GetEmitterName().ToString());
+
+		if (bLightweightBlockedByWorldSpace)
+		{
+			EmitterCtx->Log(TEXT("Lightweight-eligible, but the emitter is world space; converted to the stateful stack. Enable \"Also convert world-space emitters\" to force a Lightweight conversion."), ENiagaraMessageSeverity::Info);
+		}
 
 		// -SoloEmitter=<substr> (debug/isolation): convert only emitters whose name contains the substring; disable the rest.
 		FString SoloEmitter;
@@ -142,7 +187,7 @@ namespace
 	}
 }
 
-UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* CascadeSystem, const FString& AssetSuffix, FCascadeConvConversionReport* OutReport)
+UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* CascadeSystem, const FString& AssetSuffix, FCascadeConvConversionReport* OutReport, const FCascadeConvOptions& Options)
 {
 	if (CascadeSystem == nullptr)
 	{
@@ -210,7 +255,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 		if (CascadeEmitter != nullptr)
 		{
 			EmitterTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmitterFmt", "Converting emitter \"{0}\"..."), FText::FromName(CascadeEmitter->GetEmitterName())));
-			ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport);
+			ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport, Options);
 		}
 	}
 

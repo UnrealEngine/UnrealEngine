@@ -10,10 +10,12 @@
 #include "NiagaraMessages.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 
 #include "Particles/ParticleEmitter.h"
 
@@ -776,6 +778,26 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FStrin
 	EmitterConversionContext->Init(NewEmitterHandleViewModel->GetEmitterHandle()->GetInstance(), NewEmitterHandleViewModel);
 	EmitterNameToConversionContextMap.Add(NewEmitterName, EmitterConversionContext);
 	return EmitterConversionContext;
+}
+
+UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString NewEmitterNameString)
+{
+	const TSharedPtr<FNiagaraEmitterHandleViewModel> NewEmitterHandleViewModel = SystemViewModel->AddStatelessEmitter();
+	if (!NewEmitterHandleViewModel.IsValid())
+	{
+		return nullptr;
+	}
+
+	NewEmitterHandleViewModel->SetName(FName(NewEmitterNameString));
+
+	FNiagaraEmitterHandle* EmitterHandle = NewEmitterHandleViewModel->GetEmitterHandle();
+	UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle ? EmitterHandle->GetStatelessEmitter() : nullptr;
+	if (StatelessEmitter != nullptr)
+	{
+		// Keep the emitter's own unique name in step with the (possibly de-duplicated) handle name.
+		StatelessEmitter->SetUniqueEmitterName(NewEmitterHandleViewModel->GetName().ToString());
+	}
+	return StatelessEmitter;
 }
 
 void UCascadeConvSystemContext::SetWarmupTime(float InWarmupTime)

@@ -7,6 +7,8 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Curves/RichCurve.h"
+
 #include "NiagaraClipboard.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraDataInterfaceVector2DCurve.h"
@@ -388,6 +390,64 @@ namespace CascadeConv
 			bOutSuccess = true;
 		}
 		// Parameter distributions report no static range (bOutSuccess stays false).
+	}
+
+	int32 ExtractCurveChannels(UDistribution* Distribution, TArray<FRichCurve>& OutChannelCurves)
+	{
+		OutChannelCurves.Reset();
+		if (Distribution == nullptr)
+		{
+			return 0;
+		}
+
+		// Constant curves keep their authored keys (times/tangents) via the engine's FInterpCurvePoint -> FRichCurveKey conversion.
+		if (const UDistributionFloatConstantCurve* FloatCurve = Cast<UDistributionFloatConstantCurve>(Distribution))
+		{
+			TArray<FRichCurveKey> Keys;
+			for (const FInterpCurvePoint<float>& Point : FloatCurve->ConstantCurve.Points)
+			{
+				Keys.Emplace(FRichCurveKey(Point));
+			}
+			OutChannelCurves.AddDefaulted_GetRef().SetKeys(Keys);
+			return 1;
+		}
+		if (const UDistributionVectorConstantCurve* VectorCurve = Cast<UDistributionVectorConstantCurve>(Distribution))
+		{
+			for (int32 Channel = 0; Channel < 3; ++Channel)
+			{
+				TArray<FRichCurveKey> Keys;
+				for (const FInterpCurvePoint<FVector>& Point : VectorCurve->ConstantCurve.Points)
+				{
+					Keys.Emplace(FRichCurveKey(Point, Channel));
+				}
+				OutChannelCurves.AddDefaulted_GetRef().SetKeys(Keys);
+			}
+			return 3;
+		}
+		// Uniform curves are a per-particle random between a min and max curve; the stateless pipeline has no equivalent,
+		// so collapse them to the mean of the two edges.
+		if (const UDistributionFloatUniformCurve* FloatUniformCurve = Cast<UDistributionFloatUniformCurve>(Distribution))
+		{
+			FRichCurve& Curve = OutChannelCurves.AddDefaulted_GetRef();
+			for (const FInterpCurvePoint<FVector2D>& Point : FloatUniformCurve->ConstantCurve.Points)
+			{
+				Curve.AddKey(Point.InVal, static_cast<float>(0.5 * (Point.OutVal.X + Point.OutVal.Y)));
+			}
+			return 1;
+		}
+		if (const UDistributionVectorUniformCurve* VectorUniformCurve = Cast<UDistributionVectorUniformCurve>(Distribution))
+		{
+			OutChannelCurves.AddDefaulted(3);
+			for (const FInterpCurvePoint<FTwoVectors>& Point : VectorUniformCurve->ConstantCurve.Points)
+			{
+				const FTwoVectors& TwoVectors = Point.OutVal;
+				OutChannelCurves[0].AddKey(Point.InVal, static_cast<float>(0.5 * (TwoVectors.v1.X + TwoVectors.v2.X)));
+				OutChannelCurves[1].AddKey(Point.InVal, static_cast<float>(0.5 * (TwoVectors.v1.Y + TwoVectors.v2.Y)));
+				OutChannelCurves[2].AddKey(Point.InVal, static_cast<float>(0.5 * (TwoVectors.v1.Z + TwoVectors.v2.Z)));
+			}
+			return 3;
+		}
+		return 0;
 	}
 
 	static TArray<EDistributionVectorLockFlags> GetDistributionLockedAxes(UDistribution* Distribution)

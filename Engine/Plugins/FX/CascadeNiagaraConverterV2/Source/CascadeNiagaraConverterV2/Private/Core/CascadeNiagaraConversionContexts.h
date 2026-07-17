@@ -14,6 +14,7 @@ class UNiagaraClipboardFunctionInput;
 class UNiagaraNodeFunctionCall;
 class UNiagaraRendererProperties;
 class UNiagaraScript;
+class UNiagaraStatelessEmitter;
 class UNiagaraSystem;
 class UCascadeConvEmitterContext;
 enum class ENiagaraRendererSourceDataMode : uint8;
@@ -228,6 +229,13 @@ public:
 
 	/** Add an emitter based on the specified template asset and return an emitter conversion context. */
 	UCascadeConvEmitterContext* AddTemplateEmitter(FString NewEmitterNameString, FString Template);
+
+	/**
+	 * Add a Lightweight (stateless) emitter to the system and return it for direct configuration. The emitter comes with
+	 * the default stateless template (fixed module set, mostly disabled), one spawn info, and a default sprite renderer;
+	 * the caller reconfigures those. Returns nullptr if the emitter could not be created.
+	 */
+	UNiagaraStatelessEmitter* AddStatelessEmitter(FString NewEmitterNameString);
 
 	void SetWarmupTime(float InWarmupTime);
 	void SetWarmupTickDelta(float InWarmupTickDelta);

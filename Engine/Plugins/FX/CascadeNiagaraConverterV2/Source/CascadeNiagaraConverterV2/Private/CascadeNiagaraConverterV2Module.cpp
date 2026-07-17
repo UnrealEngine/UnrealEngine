@@ -2,13 +2,16 @@
 
 #include "CascadeNiagaraConverterV2Module.h"
 
+#include "CascadeConvOptions.h"
 #include "CascadeToNiagaraConverterV2.h"
+#include "UI/SCascadeConvertOptionsDialog.h"
 
 #include "ContentBrowserModule.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ScopedSlowTask.h"
 #include "NiagaraMessageManager.h"
 #include "Particles/ParticleSystem.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 
 IMPLEMENT_MODULE(FCascadeNiagaraConverterV2Module, CascadeNiagaraConverterV2);
 DEFINE_LOG_CATEGORY(LogFXConverterV2);
@@ -87,13 +90,21 @@ void FCascadeNiagaraConverterV2Module::AddMenuExtenderConvertEntry(FMenuBuilder&
 
 void FCascadeNiagaraConverterV2Module::ExecuteConvert(TArray<UParticleSystem*> CascadeSystems)
 {
+	// Ask for conversion options up front (applies to the whole selection); cancel aborts the whole batch.
+	TSharedRef<SCascadeConvertOptionsDialog> OptionsDialog = SNew(SCascadeConvertOptionsDialog);
+	if (OptionsDialog->ShowModal() != EAppReturnType::Ok)
+	{
+		return;
+	}
+	const FCascadeConvOptions Options = OptionsDialog->GetOptions();
+
 	const double StartTime = FPlatformTime::Seconds();
 	FScopedSlowTask SlowTask(static_cast<float>(CascadeSystems.Num()), LOCTEXT("ConvertingSystemsV2", "Converting Cascade systems to Niagara (V2)..."));
 	SlowTask.MakeDialog();
 	for (UParticleSystem* CascadeSystem : CascadeSystems)
 	{
 		SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("ConvertingSystemV2Fmt", "Converting {0}..."), FText::FromString(CascadeSystem != nullptr ? CascadeSystem->GetName() : TEXT("?"))));
-		FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem);
+		FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), nullptr, Options);
 	}
 	UE_LOG(LogFXConverterV2, Log, TEXT("V2 conversion of %d system(s) took %.2fs."), CascadeSystems.Num(), FPlatformTime::Seconds() - StartTime);
 }
