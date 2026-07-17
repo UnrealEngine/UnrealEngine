@@ -28,6 +28,7 @@
 #include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_Knot.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Select.h"
@@ -1923,6 +1924,13 @@ static FString NodeTypeId(const FText& Category, const FText& Name)
 		*Name.ToString().Replace(TEXT(" "), TEXT("")));
 }
 
+// The round-trip token for a reroute knot. GetCreationNameForNode emits it and CreateNodeFromName
+// spawns a knot from it, so both derive it here rather than repeating a literal that could drift.
+static FString RerouteNodeTypeId()
+{
+	return NodeTypeId(FText::GetEmpty(), FText::FromString(TEXT("RerouteNode")));
+}
+
 void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TArray<FBlueprintGraphPin>& ContextPins) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
@@ -1989,6 +1997,7 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 	{
 		return nullptr;
 	}
+
 	FBlueprintActionFilter Filter;
 	FBlueprintActionContext& FilterContext = Filter.Context;
 	FilterContext.Graphs.Add(Graph);
@@ -1999,6 +2008,32 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 		{
 			FilterContext.Pins.Add(NativePin);
 		}
+	}
+
+	// Finalize a freshly spawned node the same way for every creation path: autowire it to any
+	// context pins and run the Blueprint's spawn bookkeeping (dirty + structural-modified).
+	auto FinalizeSpawnedNode = [this, &FilterContext](UEdGraphNode* SpawnedNode) -> UEdGraphNode*
+	{
+		for (UEdGraphPin* Pin : FilterContext.Pins)
+		{
+			SpawnedNode->AutowireNewNode(Pin);
+		}
+		if (UK2Node* K2Node = Cast<UK2Node>(SpawnedNode))
+		{
+			HandleNodeSpawned(K2Node);
+		}
+		return SpawnedNode;
+	};
+
+	// A reroute knot has no action-database spawner under a stable menu name; spawn it directly from
+	// the reroute token that GetCreationNameForNode emits, so the two functions stay exact inverses.
+	if (NodeWithCategory == RerouteNodeTypeId())
+	{
+		if (UK2Node_Knot* Knot = FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_Knot>(Graph, Location, EK2NewNodeFlags::None))
+		{
+			return FinalizeSpawnedNode(Knot);
+		}
+		return nullptr;
 	}
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
@@ -2077,15 +2112,7 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 						{
 							continue;
 						}
-						for (UEdGraphPin* Pin : FilterContext.Pins)
-						{
-							SpawnedNode->AutowireNewNode(Pin);
-						}
-						if (UK2Node* K2Node = Cast<UK2Node>(SpawnedNode)) 
-						{
-							HandleNodeSpawned(K2Node);
-						}
-						return SpawnedNode;
+						return FinalizeSpawnedNode(SpawnedNode);
 					}
 				}
 			}
@@ -2106,16 +2133,27 @@ FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
 		return FString();
 	}
 
+	// A reroute knot has no action-database spawner the round-trip can recreate by menu name; emit
+	// the fixed reroute token instead, which CreateNodeFromName spawns directly - keeping the two
+	// functions exact inverses.
+	if (Cast<UK2Node_Knot>(Node))
+	{
+		return RerouteNodeTypeId();
+	}
+
 	FBlueprintActionFilter Filter;
 	FBlueprintActionContext& FilterContext = Filter.Context;
 	FilterContext.Graphs.Add(Graph);
 	FilterContext.Blueprints.Add(Blueprint);
 
-	auto TitleCategoryFallback = [&]() -> FString
+	// Last resort when no single menu spawner matches (e.g. several spawners share the node class).
+	// Use the single-line list title, not the multi-line FullTitle: FullTitle appends a "Target is X"
+	// subtitle whose embedded newline yields a type-id CreateNodeFromName can never match.
+	auto TitleCategoryFallback = [Node]() -> FString
 	{
 		UK2Node* K2Node = Cast<UK2Node>(Node);
 		FText Category = K2Node ? K2Node->GetMenuCategory() : FText::GetEmpty();
-		return NodeTypeId(Category, Node->GetNodeTitle(ENodeTitleType::FullTitle));
+		return NodeTypeId(Category, Node->GetNodeTitle(ENodeTitleType::ListView));
 	};
 
 	// Promotable operators share a single spawner per operator name across all typed function
@@ -2140,7 +2178,18 @@ FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
 	UObject* LookupKey = nullptr;
 	if (const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
 	{
-		LookupKey = CallNode->GetTargetFunction();
+		// A Blueprint-defined function's spawner is registered under its owning Blueprint's key,
+		// not the function's; a self/cross-Blueprint call otherwise misses the registry and falls
+		// back to the multi-line title, which is not a creatable type-id. The match loop below
+		// narrows the Blueprint's function spawners to the one for this call's function.
+		if (UFunction* TargetFn = CallNode->GetTargetFunction())
+		{
+			LookupKey = TargetFn;
+			if (UBlueprint* FnBlueprint = UBlueprint::GetBlueprintFromClass(TargetFn->GetOwnerClass()))
+			{
+				LookupKey = FnBlueprint;
+			}
+		}
 	}
 	else if (const UK2Node_MacroInstance* MacroNode = Cast<UK2Node_MacroInstance>(Node))
 	{
@@ -2285,6 +2334,21 @@ FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
 				// Member variable: match by property.
 				if (VarSpawner->GetVarProperty() != VarNode->GetPropertyForVariable())
 					continue;
+			}
+		}
+
+		if (const UBlueprintFunctionNodeSpawner* FnSpawner = Cast<UBlueprintFunctionNodeSpawner>(NodeSpawner))
+		{
+			// A Blueprint key holds one function spawner per member function; match the one for
+			// this call's function. Compare by name so a skeleton-vs-generated UFunction mismatch
+			// does not defeat the match. (Native/library calls key on the function itself, so their
+			// list already holds only that function - the check is a no-op there.)
+			const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node);
+			const UFunction* NodeFn = CallNode ? CallNode->GetTargetFunction() : nullptr;
+			const UFunction* SpawnerFn = FnSpawner->GetFunction();
+			if (NodeFn && SpawnerFn && NodeFn->GetFName() != SpawnerFn->GetFName())
+			{
+				continue;
 			}
 		}
 
