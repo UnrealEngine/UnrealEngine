@@ -6,6 +6,7 @@ namespace UnrealBuildTool.Serialization;
 
 [JsonSourceGenerationOptions(UseStringEnumConverter = true)]
 [JsonSerializable(typeof(ActionHistoryLayerData))]
+[JsonSerializable(typeof(PrecompiledManifestWithRelativePaths))]
 internal partial class UnrealBuildToolJsonSerializerContext : JsonSerializerContext
 {
 }

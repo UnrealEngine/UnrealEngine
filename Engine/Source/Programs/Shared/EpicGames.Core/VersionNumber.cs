@@ -246,14 +246,22 @@ namespace EpicGames.Core
 		}
 	}
 
-	internal class VersionNumberJsonConverter : JsonConverter<VersionNumber>
+	/// <summary>
+	/// JSON converter for version numbers.
+	/// </summary>
+	/// <remarks>
+	/// Needs to be public in order to allow access from source generators.
+	/// </remarks>
+	public class VersionNumberJsonConverter : JsonConverter<VersionNumber>
 	{
+		/// <inheritdoc />
 		public override VersionNumber? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
 			string? versionNumber = reader.GetString();
 			return versionNumber is null ? null : VersionNumber.Parse(versionNumber);
 		}
 
+		/// <inheritdoc />
 		public override VersionNumber ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
 			if (reader.TokenType != JsonTokenType.PropertyName)
@@ -263,11 +271,13 @@ namespace EpicGames.Core
 			return VersionNumber.Parse(reader.GetString()!);
 		}
 
+		/// <inheritdoc />
 		public override void Write(Utf8JsonWriter writer, VersionNumber value, JsonSerializerOptions options)
 		{
 			writer.WriteStringValue(value.ToString());
 		}
 
+		/// <inheritdoc />
 		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] VersionNumber value, JsonSerializerOptions options)
 		{
 			writer.WritePropertyName(value.ToString());

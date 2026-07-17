@@ -570,12 +570,12 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
-		public static bool WriteAllBytesIfDifferent(FileReference location, byte[] contents)
+		public static bool WriteAllBytesIfDifferent(FileReference location, ReadOnlySpan<byte> contents)
 		{
 			if (Exists(location))
 			{
 				ReadOnlySpan<byte> currentContents = ReadAllBytes(location);
-				if (contents.AsSpan().SequenceEqual(currentContents))
+				if (contents.SequenceEqual(currentContents))
 				{
 					return false;
 				}

@@ -359,8 +359,8 @@ namespace UnrealBuildTool
 		/// Path to the precompiled manifest location
 		/// </summary>
 		public virtual FileReference PrecompiledManifestLocation => UnrealArchitectureConfig.ForPlatform(Rules.Target.Platform).Mode <= UnrealArchitectureMode.OneTargetPerArchitecture
-			? FileReference.Combine(IntermediateDirectory, $"{Name}.precompiled")
-			: FileReference.Combine(IntermediateDirectoryNoArch, $"{Name}.precompiled");
+			? FileReference.Combine(IntermediateDirectory, $"{Name}.precompiled.json")
+			: FileReference.Combine(IntermediateDirectoryNoArch, $"{Name}.precompiled.json");
 
 		/// <summary>
 		/// Sets up the environment for compiling any module that includes the public interface of this module.
