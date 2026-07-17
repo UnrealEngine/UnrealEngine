@@ -8,9 +8,12 @@ import { Analytics } from '../common/analytics';
 import { Arg, readProcessArgs } from '../common/args';
 import { closeSentry } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
+import { initializePerforce } from '../common/perforce';
 import { VersionReader } from '../common/version';
+import { configDirIsDepotPath } from './config-loader';
 import { branchesRequests, RoboServer } from './roboserver';
 import { Session } from './session';
+import { Vault } from './vault';
 
 const tlsKeyFilename = 'rm-2022-05.key'
 
@@ -414,4 +417,17 @@ async function onSignal(sig: NodeJS.Signals) {
 process.on('SIGINT', onSignal)
 process.on('SIGTERM', onSignal) // docker stop sends SIGTERM
 
-watchdog.startServer()
+async function bootstrapWatchdog() {
+	try {
+		if (configDirIsDepotPath()) {
+			const vault = new Vault(Session.VAULT_PATH, watchdogStartupLogger)
+			await initializePerforce(watchdogStartupLogger, vault, false)
+		}
+		await Session.ensureLdapConfig(watchdogStartupLogger)
+	}
+	catch (err) {
+		watchdogStartupLogger.printException(err, 'Failed to load auth config at startup; will retry on first login')
+	}
+	watchdog.startServer()
+}
+bootstrapWatchdog()

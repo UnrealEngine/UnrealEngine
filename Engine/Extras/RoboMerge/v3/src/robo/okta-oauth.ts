@@ -10,9 +10,9 @@
 // triggers the redirect; tokens are exchanged and verified by the server.
 
 import * as crypto from 'crypto'
-import * as fs from 'fs'
 import { get, post } from '../common/request'
 import { ContextualLogger } from '../common/logger'
+import { configFilePath, loadConfigFile } from './config-loader'
 
 const logger = new ContextualLogger('OktaOAuth')
 
@@ -31,13 +31,13 @@ export interface OktaUserInfo {
 
 let cachedConfig: OktaConfig | null = null
 
-export function loadOktaConfig(): OktaConfig {
+export async function loadOktaConfig(callerLogger?: ContextualLogger): Promise<OktaConfig> {
 	if (cachedConfig) {
 		return cachedConfig
 	}
-	const raw = JSON.parse(fs.readFileSync('config/okta.cfg.json', 'utf8'))
+	const raw = JSON.parse(await loadConfigFile('okta.cfg.json', callerLogger || logger))
 	if (!raw.clientId || !raw.issuer) {
-		throw new Error('config/okta.cfg.json missing clientId or issuer')
+		throw new Error(`${configFilePath('okta.cfg.json')} missing clientId or issuer`)
 	}
 	cachedConfig = { clientId: raw.clientId, issuer: raw.issuer }
 	return cachedConfig

@@ -600,7 +600,7 @@ class RoboWebApp implements AppInterface {
 
 		let cfg
 		try {
-			cfg = loadOktaConfig()
+			cfg = await loadOktaConfig(this.webAppLogger)
 		}
 		catch (err) {
 			this.webAppLogger.warn(`oktaStart: failed to load Okta config: ${err}`)
@@ -668,7 +668,7 @@ class RoboWebApp implements AppInterface {
 
 		let cfg
 		try {
-			cfg = loadOktaConfig()
+			cfg = await loadOktaConfig(this.webAppLogger)
 		}
 		catch (err) {
 			this.webAppLogger.warn(`oktaCallback: failed to load Okta config: ${err}`)
@@ -700,6 +700,8 @@ class RoboWebApp implements AppInterface {
 			return {statusCode: 400, message: 'Okta sign-in failed: could not fetch user info'}
 		}
 
+		// bot-group -> tag mapping lives in the LDAP config; make sure it's loaded
+		await Session.ensureLdapConfig(this.webAppLogger)
 		const tags = Session.groupsToTags(userInfo.groups)
 		const authToken = Session.authDataToToken({ user: userInfo.user, displayName: userInfo.displayName, tags })
 
