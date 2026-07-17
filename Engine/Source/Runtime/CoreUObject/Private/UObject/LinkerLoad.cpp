@@ -3015,6 +3015,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 					}
 
 					// Create package import
+					const int32 PackageImportIndex = ImportMap.Num();
 					FObjectImport& PackageImport = ImportMap.AddDefaulted_GetRef();
 					PackageImport.ObjectName = DynamicImport.PackageName;
 					PackageImport.ClassPackage = GLongCoreUObjectPackageName;
@@ -3027,12 +3028,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 
 					if (!DynamicImport.ObjectName.IsNone())
 					{
-						// Create object import
+						// Outer must be the package import above, not the export: pointing it at the export
+						// resolves the object under this package (e.g. MR_Foo_C:Chain -> [private]). See UE-381080.
 						FObjectImport& ObjectImport = ImportMap.AddDefaulted_GetRef();
 						ObjectImport.ObjectName = DynamicImport.ObjectName;
 						ObjectImport.ClassName = DynamicImport.ClassName;
 						ObjectImport.ClassPackage = DynamicImport.ClassPackage;
-						ObjectImport.OuterIndex = FPackageIndex::FromExport(ExportIndex);
+						ObjectImport.OuterIndex = FPackageIndex::FromImport(PackageImportIndex);
 						ObjectImport.PackageName = DynamicImport.PackageName;
 						ObjectImport.SourceIndex = -1;
 						ObjectImport.bImportOptional = false;
