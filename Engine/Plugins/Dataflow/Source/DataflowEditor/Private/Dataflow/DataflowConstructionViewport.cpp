@@ -133,7 +133,7 @@ TSharedPtr<SWidget> SDataflowConstructionViewport::BuildViewportToolbar()
 		
 		FToolMenuSection& LeftSection = Menu->AddSection("Left");
 		{
-			//LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
 			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 		}
 
