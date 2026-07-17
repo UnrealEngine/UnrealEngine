@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp")]
 public class MetalShaderFormat : ModuleRules
 {
 	public MetalShaderFormat(ReadOnlyTargetRules Target) : base(Target)

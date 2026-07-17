@@ -4,6 +4,10 @@ using UnrealBuildTool;
 using System;
 using EpicGames.Core;
 
+[FileSetWatch("ShaderCacheCode", "Public/DataDrivenShaderPlatformInfo.h")]
+[FileSetWatch("ShaderCacheCode", "Private/DataDrivenShaderPlatformInfo.cpp")]
+[FileSetWatch("ShaderCacheCode", "Public/RHIShaderPlatform.h")]
+[FileSetWatch("ShaderCacheCode", "Public/RHIShaderFormatDefinitions.inl")]
 public class RHI : ModuleRules
 {
 	public RHI(ReadOnlyTargetRules Target) : base(Target)

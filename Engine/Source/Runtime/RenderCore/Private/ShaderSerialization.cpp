@@ -10,6 +10,8 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/App.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderSymbolExport.h"
@@ -138,6 +140,12 @@ const FAnsiStringView CodeCountMetaField = ANSITEXTVIEW("CodeCount");
 // Names of all symbol files associated with the shader code entries in the record
 const FAnsiStringView SymbolNamesMetaField = ANSITEXTVIEW("SymbolNames");
 
+// Diagnostic provenance of whoever first wrote this record (build version + machine name), to help trace
+// shader cache pollution back to its source. Informational only: ignored on the read side, and safe to
+// vary per writer because metadata is excluded from determinism verification.
+const FAnsiStringView BuildVersionMetaField = ANSITEXTVIEW("BuildVersion");
+const FAnsiStringView MachineNameMetaField = ANSITEXTVIEW("MachineName");
+
 #endif
 
 void FShaderCacheSaveContext::SerializeCode(FShaderCodeResource& Resource, int32 Index)
@@ -257,6 +265,10 @@ UE::DerivedData::FCacheRecord FShaderCacheSaveContext::BuildCacheRecord(const UE
 		}
 		MetaWriter.EndArray();
 	}
+
+	// Provenance for diagnosing shader cache pollution: which build and machine produced this record.
+	MetaWriter.AddString(BuildVersionMetaField, FApp::GetBuildVersion());
+	MetaWriter.AddString(MachineNameMetaField, FPlatformProcess::ComputerName());
 
 	MetaWriter.EndObject();
 	RecordBuilder.SetMeta(MetaWriter.Save().AsObject());

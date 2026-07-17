@@ -15,6 +15,7 @@
 #include "RHIShaderFormatDefinitions.inl"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
+#include "ShaderCacheSandbox.h"
 #include "ShaderCompiler.h"
 #include "ShaderSerialization.h"
 #include "Stats/StatsMisc.h"
@@ -246,7 +247,7 @@ static UE::DerivedData::FCacheKey GetComputeKernelShaderMapKey(const FComputeKer
 	InShaderMapId.AppendKeyString(CoreShaderMapKey);
 	KeyBuilder << CoreShaderMapKey;
 
-	static UE::DerivedData::FCacheBucket Bucket(UTF8TEXTVIEW("ComputeKernel"));
+	static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("ComputeKernel"));
 	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyBuilder.ToView()))) };
 }
 
@@ -317,7 +318,7 @@ void FComputeKernelShaderMap::SaveToDerivedDataCache()
 
 	const FCacheKey Key = GetComputeKernelShaderMapKey(GetContent()->ShaderMapId, GetShaderPlatform());
 	FRequestOwner Owner(EPriority::Normal);
-	GetCache().Put({{{GetFriendlyName()}, Ctx.BuildCacheRecord(Key)}}, Owner);
+	GetCache().Put({{{GetFriendlyName()}, Ctx.BuildCacheRecord(Key), UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default | ECachePolicy::SkipData)}}, Owner);
 	Owner.KeepAlive();
 	COOK_STAT(Timer.AddMiss(Ctx.GetSerializedSize()));
 }

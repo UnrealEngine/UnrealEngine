@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp")]
 public class ShaderFormatVectorVM : ModuleRules
 {
 	public ShaderFormatVectorVM(ReadOnlyTargetRules Target) : base(Target)

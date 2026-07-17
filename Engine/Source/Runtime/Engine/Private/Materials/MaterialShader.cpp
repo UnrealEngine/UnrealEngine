@@ -4,6 +4,7 @@
 
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "ShaderCacheSandbox.h"
 #include "RenderUtils.h"
 #include "Stats/StatsMisc.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
@@ -327,7 +328,7 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 
 static UE::DerivedData::FCacheKey GetMaterialShaderMapKey(const FStringView MaterialShaderMapKey)
 {
-	static UE::DerivedData::FCacheBucket Bucket(ANSITEXTVIEW("MaterialShaderMap"), TEXTVIEW("MaterialShader"));
+	static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("MaterialShaderMap"), TEXTVIEW("MaterialShader"));
 	return {Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(MaterialShaderMapKey)))};
 }
 
@@ -2284,7 +2285,7 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 
 	FRequestOwner AsyncOwner(EPriority::Normal);
 	FRequestBarrier AsyncBarrier(AsyncOwner);
-	GetCache().Put({ { RequestName, Ctx.BuildCacheRecord(Key) } }, AsyncOwner);
+	GetCache().Put({ { RequestName, Ctx.BuildCacheRecord(Key), UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default | ECachePolicy::SkipData) } }, AsyncOwner);
 
 	uint64 SerializedSize = Ctx.GetSerializedSize();
 	TRACE_COUNTER_ADD(Shaders_FMaterialShaderMapDDCBytesSent, SerializedSize);

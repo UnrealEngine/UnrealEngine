@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp", "**/*.inl")]
 public class ShaderCompilerCommon : ModuleRules
 {
 	public ShaderCompilerCommon(ReadOnlyTargetRules Target) : base(Target)

@@ -5,6 +5,12 @@ using UnrealBuildBase;
 using UnrealBuildTool;
 using System;
 
+[FileSetWatch("ShaderCacheCode", "Public/Shader*.h", "Public/Shader*.inl")]
+[FileSetWatch("ShaderCacheCode", "Private/Shader*.cpp")]
+[FileSetWatch("ShaderCacheCode", "Public/GlobalShader.h")]
+[FileSetWatch("ShaderCacheCode", "Private/GlobalShader.cpp")]
+[FileSetWatch("ShaderCacheCode", "Public/VertexFactory.h")]
+[FileSetWatch("ShaderCacheCode", "Private/VertexFactory.cpp")]
 public class RenderCore : ModuleRules
 {
 	public RenderCore(ReadOnlyTargetRules Target) : base(Target)

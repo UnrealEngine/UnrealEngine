@@ -11,6 +11,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderCompiler.h"
+#include "ShaderCacheSandbox.h"
 #include "ShaderSerialization.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectGlobals.h"
@@ -259,7 +260,7 @@ static UE::DerivedData::FCacheKey GetOpenColorIOShaderMapKey(const FOpenColorIOS
 	InShaderMapId.AppendKeyString(ShaderMapKeyString);
 	ShaderMapKeyString += OPENCOLORIO_DERIVEDDATA_VER;
 
-	static UE::DerivedData::FCacheBucket Bucket(UTF8TEXTVIEW("OpenColorIO"));
+	static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("OpenColorIO"));
 	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(ShaderMapKeyString))) };
 }
 
@@ -337,7 +338,7 @@ void FOpenColorIOShaderMap::SaveToDerivedDataCache()
 
 	const FCacheKey Key = GetOpenColorIOShaderMapKey(GetContent()->ShaderMapId, GetShaderPlatform());
 	FRequestOwner Owner(EPriority::Normal);
-	GetCache().Put({{{GetFriendlyName()}, Ctx.BuildCacheRecord(Key)}}, Owner);
+	GetCache().Put({{{GetFriendlyName()}, Ctx.BuildCacheRecord(Key), UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default | ECachePolicy::SkipData)}}, Owner);
 	Owner.KeepAlive();
 	COOK_STAT(Timer.AddMiss(Ctx.GetSerializedSize()));
 }

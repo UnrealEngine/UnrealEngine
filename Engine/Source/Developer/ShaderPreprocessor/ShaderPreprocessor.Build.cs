@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp", "**/*.c")]
 public class ShaderPreprocessor : ModuleRules
 {
 	public ShaderPreprocessor(ReadOnlyTargetRules Target) : base(Target)

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp")]
 public class ShaderFormatOpenGL : ModuleRules
 {
 	public ShaderFormatOpenGL(ReadOnlyTargetRules Target) : base(Target)

@@ -15,6 +15,7 @@
 #include "IO/IoHash.h"
 #include "Misc/ScopeRWLock.h"
 #include "ShaderCore.h"
+#include "ShaderCacheSandbox.h"
 #include "ShaderSymbolsCache.h"
 
 FShaderSymbolsCacheManager& FShaderSymbolsCacheManager::Get()
@@ -89,7 +90,7 @@ void FShaderSymbolsCacheManager::Put(FName Format, TConstArrayView<FShaderSymbol
 				{ File.Name },
 				RecordBuilder.Build(),
 				// Default | SkipData on put skips retrieving conflicting data in the response, but still stores it if an existing value doesn't exist
-				ECachePolicy::Default | ECachePolicy::SkipData | ECachePolicy::NonDeterministic
+				ApplyCachePolicy(ECachePolicy::Default | ECachePolicy::SkipData | ECachePolicy::NonDeterministic)
 			});
 	}
 

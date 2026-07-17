@@ -18,6 +18,7 @@
 #include "ProfilingDebugging/StallDetector.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "ShaderCacheSandbox.h"
 #include "ShaderSerialization.h"
 
 
@@ -132,8 +133,13 @@ TRACE_DECLARE_ATOMIC_MEMORY_COUNTER(Shaders_JobCacheDDCBytesSent, TEXT("Shaders/
 #if WITH_EDITOR
 namespace
 {
-	/** The FCacheBucket used with the DDC, cached to avoid recreating it for each request */
-	UE::DerivedData::FCacheBucket ShaderJobCacheDDCBucket = UE::DerivedData::FCacheBucket(UTF8TEXTVIEW("ShaderCompileJob"));
+	/** The FCacheBucket used with the DDC. Resolved lazily (function-local static, not at static init) so the
+	    sandbox decision reflects r.Shaders.CacheSandbox, which is applied after module load. */
+	UE::DerivedData::FCacheBucket GetShaderJobCacheDDCBucket()
+	{
+		static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("ShaderCompileJob"));
+		return Bucket;
+	}
 }
 #endif
 
@@ -1842,9 +1848,9 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 			UE::DerivedData::FCacheGetRequest Request;
 			Request.Name = TEXT("FShaderJobCache");
 			// Create key.
-			Request.Key.Bucket = ShaderJobCacheDDCBucket;
+			Request.Key.Bucket = GetShaderJobCacheDDCBucket();
 			Request.Key.Hash = Hash;
-			Request.Policy = IsShaderJobCacheDDCRemotePolicyEnabled() ? UE::DerivedData::ECachePolicy::Default : UE::DerivedData::ECachePolicy::Local;
+			Request.Policy = UE::Shaders::Internal::ApplyCachePolicy(IsShaderJobCacheDDCRemotePolicyEnabled() ? UE::DerivedData::ECachePolicy::Default : UE::DerivedData::ECachePolicy::Local);
 
 			bool bCompletedSynchronously = false;
 			bool* bCompletedSynchronouslyPtr = &bCompletedSynchronously;
@@ -2308,14 +2314,14 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 	{
 		// Create key.
 		UE::DerivedData::FCacheKey Key;
-		Key.Bucket = ShaderJobCacheDDCBucket;
+		Key.Bucket = GetShaderJobCacheDDCBucket();
 		Key.Hash = Hash;
 
 		UE::DerivedData::FRequestOwner RequestOwner(UE::DerivedData::EPriority::Normal);
 		UE::DerivedData::FRequestBarrier RequestBarrier(RequestOwner);
 		RequestOwner.KeepAlive();
 		UE::DerivedData::GetCache().Put(
-			{ {{TEXT("FShaderJobCache")}, SaveContext.BuildCacheRecord(Key), IsShaderJobCacheDDCRemotePolicyEnabled() ? UE::DerivedData::ECachePolicy::Default : UE::DerivedData::ECachePolicy::Local } },
+			{ {{TEXT("FShaderJobCache")}, SaveContext.BuildCacheRecord(Key), UE::Shaders::Internal::ApplyCachePolicy(IsShaderJobCacheDDCRemotePolicyEnabled() ? UE::DerivedData::ECachePolicy::Default : UE::DerivedData::ECachePolicy::Local) } },
 			RequestOwner
 		);
 

@@ -18,6 +18,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraShader.h"
 #include "NiagaraShaderParametersBuilder.h"
+#include "ShaderCacheSandbox.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemCompilingManager.h"
@@ -75,7 +76,13 @@ namespace NiagaraCompilationTasksImpl
 {
 	static const FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0xA4E29C31, 0x5B1F47DA, 0x9D2C83F0, 0x7E4B612A);
 	
-	static const UE::DerivedData::FCacheBucket NiagaraDDCBucket("NiagaraScript");
+	// Resolved lazily (function-local static, not at static init) so the sandbox decision reflects
+	// r.Shaders.CacheSandbox, which is applied after module load.
+	static UE::DerivedData::FCacheBucket GetNiagaraDDCBucket()
+	{
+		static const UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("NiagaraScript"));
+		return Bucket;
+	}
 	static const UE::DerivedData::FValueId ScriptDataValue = UE::DerivedData::FValueId::FromName(TEXT("ScriptData"));
 
 	static bool GDebugParseCompileMetaDataOnGet = false;
@@ -175,7 +182,7 @@ namespace NiagaraCompilationTasksImpl
 
 		CompileId.AppendKeyString(KeyString);
 
-		return { NiagaraDDCBucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
+		return { GetNiagaraDDCBucket(), FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
 	}
 
 	static UE::DerivedData::FCacheKey BuildNiagaraComputeDDCCacheKey(const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform ShaderPlatform, const FString& ScriptPath)
@@ -196,7 +203,7 @@ namespace NiagaraCompilationTasksImpl
 		KeyString.AppendChar(TCHAR('_'));
 		KeyString.Append(NIAGARASHADERMAP_DERIVEDDATA_VER);
 
-		return { NiagaraDDCBucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
+		return { GetNiagaraDDCBucket(), FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
 	}
 
 	static bool ValidateExecData(const UNiagaraScript* Script, const FNiagaraVMExecutableData& ExecData, FString& ErrorString)
@@ -1490,7 +1497,7 @@ void FNiagaraSystemCompilationTask::FDispatchDataCachePutRequests::Launch(FNiaga
 					FCachePutRequest& PutRequest = PutRequests.AddZeroed_GetRef();
 					PutRequest.Name = CompileTask.AssetPath;
 					PutRequest.Record = RecordBuilder.Build();
-					PutRequest.Policy = ECachePolicy::Default;
+					PutRequest.Policy = UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default);
 				}
 			}
 		}
@@ -1512,7 +1519,7 @@ void FNiagaraSystemCompilationTask::FDispatchDataCachePutRequests::Launch(FNiaga
 				FCachePutRequest& PutRequest = PutRequests.AddZeroed_GetRef();
 				PutRequest.Name = ParentCompileTask.AssetPath;
 				PutRequest.Record = SaveCtx.BuildCacheRecord(CachePutKey);
-				PutRequest.Policy = ECachePolicy::Default;
+				PutRequest.Policy = UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default);
 			}
 		}
 	}

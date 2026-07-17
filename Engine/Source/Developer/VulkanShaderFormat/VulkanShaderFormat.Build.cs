@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp")]
 public class VulkanShaderFormat : ModuleRules
 {
 	public VulkanShaderFormat(ReadOnlyTargetRules Target) : base(Target)

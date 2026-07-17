@@ -13,6 +13,7 @@
 #include "GlobalShader.h"
 #include "ShaderSymbolExport.h"
 #include "ShaderSymbolsCacheManager.h"
+#include "ShaderCacheSandbox.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
@@ -213,7 +214,7 @@ UE::DerivedData::FCacheKey GetGlobalShaderMapKey(const FGlobalShaderMapId& Shade
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetGlobalShaderMapKey);
 
 	const FString DataKey = GetGlobalShaderMapKeyString(ShaderMapId, Platform, Dependencies);
-	static const UE::DerivedData::FCacheBucket Bucket(ANSITEXTVIEW("GlobalShaderMap"), TEXTVIEW("GlobalShader"));
+	static const UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("GlobalShaderMap"), TEXTVIEW("GlobalShader"));
 	return {Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(DataKey)))};
 }
 
@@ -576,7 +577,7 @@ static void SaveGlobalShaderMapToDerivedDataCache(EShaderPlatform Platform)
 
 			FRequestOwner AsyncOwner(EPriority::Normal);
 			FRequestBarrier AsyncBarrier(AsyncOwner);
-			GetCache().Put({ { Name, Ctx.BuildCacheRecord(Key) } }, AsyncOwner);
+			GetCache().Put({ { Name, Ctx.BuildCacheRecord(Key), UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default | ECachePolicy::SkipData) } }, AsyncOwner);
 			AsyncOwner.KeepAlive();
 		}
 	}
