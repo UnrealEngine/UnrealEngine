@@ -252,6 +252,8 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	// Create and initialize a MID if one does not already exist.
+	UE_API void ConditionalCreateMID();
 #endif
 
 	UE_API UMaterialInterface* GetMaterialInterface();

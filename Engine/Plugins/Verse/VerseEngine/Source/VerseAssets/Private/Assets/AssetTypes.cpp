@@ -1007,6 +1007,18 @@ void verse::material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		}
 	}
 }
+
+void verse::material::ConditionalCreateMID()
+{
+	if (!MID && FApp::CanEverRender())
+	{
+		MID = NewObject<UVerseMaterialInstanceDynamic>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+		MID->OnAssigned.AddUObject(this, &material::OnMIDAssigned);
+		MID->OnRemoved.AddUObject(this, &material::OnMIDRemoved);
+
+		InitializeMID();
+	}
+}
 #endif
 
 UMaterialInterface* verse::material::GetMaterialInterface()
@@ -1031,7 +1043,8 @@ void verse::material::InitializeMID()
 			return;
 		}
 
-		if (UMaterialInterface* ParentMaterial = Get<UMaterialInterface>())
+		// Get<> may synchronously flush a pending async load that initializes the MID, so needs to be rechecked.
+		if (UMaterialInterface* ParentMaterial = Get<UMaterialInterface>(); ParentMaterial && !MID->IsInitialized())
 		{
 			MID->Initialize(ParentMaterial);
 

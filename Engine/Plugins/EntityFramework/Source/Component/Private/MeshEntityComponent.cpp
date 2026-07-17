@@ -12,6 +12,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "EntityReplicationUtil.h"
 #include "EntityTypedElementSupport.h"
@@ -1300,6 +1301,20 @@ namespace verse {
 			Materials = MoveTemp(NewMaterials);
 			OnMaterialsChanged();
 		}
+
+#if WITH_EDITOR
+		// Create MIDs for preview worlds such as the Prefab Editor, since they use Archetypes/CDOs.
+		if (const UWorld* World = GetWorld(); World && World->WorldType == EWorldType::EditorPreview)
+		{
+			for (const TObjectPtr<material>& Material : Materials)
+			{
+				if (Material)
+				{
+					Material->ConditionalCreateMID();
+				}
+			}
+		}
+#endif
 	}
 
 	bool mesh_component::HasMeshParts()
