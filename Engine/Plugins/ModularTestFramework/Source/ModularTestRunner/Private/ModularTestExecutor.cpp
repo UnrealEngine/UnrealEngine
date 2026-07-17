@@ -1137,7 +1137,9 @@ void FModularTestExecutor::EmitEndAndReport(FAutomationTestExecutionInfo&& Info)
 	UModularTest* Test = CurrentTest.Get();
 	if (Test && Test->Shim && bStartBroadcast)
 	{
-		Test->Shim->FinalizeForReporting(Info.bSuccessful, Info.Duration);
+		// Detach capture so late log errors stop targeting a finished test; the shim's reporting lock serializes any already in flight.
+		ErrorCapture->SetCurrentTest(nullptr);
+		Test->Shim->FinalizeForReporting(Info);
 		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
 		bStartBroadcast = false;
 	}
@@ -1153,6 +1155,7 @@ void FModularTestExecutor::EmitCancelledEnd()
 	UModularTest* Test = CurrentTest.Get();
 	if (Test && Test->Shim)
 	{
+		ErrorCapture->SetCurrentTest(nullptr);
 		const double Duration = FPlatformTime::Seconds() - TestStartTime;
 		Test->Shim->FinalizeForReporting(false, Duration);
 		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
@@ -1366,17 +1369,11 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 
 	const FString SuiteName = Suite->GetDisplayName().ToString();
 
-	// Errors captured during the suite phase attribute to this entry, not the suite object.
+	// Entries captured during the suite phase attribute to this entry, not the suite object.
 	const bool bCapturedErrors = LifecycleTest->HasErrors();
-	if (bCapturedErrors)
+	for (const FAutomationExecutionEntry& Entry : LifecycleTest->GetExecutionInfo().GetEntries())
 	{
-		for (const FAutomationExecutionEntry& Entry : LifecycleTest->GetExecutionInfo().GetEntries())
-		{
-			if (Entry.Event.Type == EAutomationEventType::Error)
-			{
-				Info.AddEvent(Entry.Event, 0, false);
-			}
-		}
+		Info.AddEvent(Entry.Event, 0, false);
 	}
 
 	if (LifecycleTest->GetLifecyclePhase() == EModularSuiteLifecyclePhase::SuiteSetup)

@@ -98,21 +98,21 @@ void UModularTestSuite::PostInitProperties()
 void UModularTestSuite::AddError(const FString& Message)
 {
 #if WITH_MODULAR_TEST_RUNNER
-	Shim->AddError(Message);
+	Shim->ReportError(Message);
 #endif
 }
 
 void UModularTestSuite::AddWarning(const FString& Message)
 {
 #if WITH_MODULAR_TEST_RUNNER
-	Shim->AddWarning(Message);
+	Shim->ReportWarning(Message);
 #endif
 }
 
 void UModularTestSuite::AddMessage(const FString& Message)
 {
 #if WITH_MODULAR_TEST_RUNNER
-	Shim->AddInfo(Message);
+	Shim->ReportInfo(Message);
 #endif
 }
 
@@ -138,7 +138,7 @@ const FAutomationTestExecutionInfo& UModularTestSuite::GetExecutionInfo() const
 void UModularTestSuite::ClearDiagnostics()
 {
 #if WITH_MODULAR_TEST_RUNNER
-	Shim->ClearExecutionInfo();
+	Shim->ClearReported();
 #endif
 }
 

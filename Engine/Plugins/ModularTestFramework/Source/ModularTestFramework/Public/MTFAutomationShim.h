@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -46,8 +48,59 @@ public:
 		ExecutionInfo.Duration = InDuration;
 	}
 
+	// The emitted Info carries executor-synthesized entries (skips, setup-failure rewrites) that exist nowhere else; mirror it for OnTestEnd observers.
+	void FinalizeForReporting(const FAutomationTestExecutionInfo& Info)
+	{
+		UE::TScopeLock Lock(ReportingLock);
+
+		// Telemetry and analytics live only on the shim; the emitted Info never carries them.
+		TArray<FAutomationTelemetryData> SavedTelemetry = MoveTemp(ExecutionInfo.TelemetryItems);
+		TArray<FString> SavedAnalytics = MoveTemp(ExecutionInfo.AnalyticsItems);
+		FString SavedTelemetryStorage = MoveTemp(ExecutionInfo.TelemetryStorage);
+
+		ExecutionInfo.Clear();
+
+		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
+		{
+			ExecutionInfo.AddEvent(Entry.Event, 0, false);
+		}
+
+		ExecutionInfo.TelemetryItems = MoveTemp(SavedTelemetry);
+		ExecutionInfo.AnalyticsItems = MoveTemp(SavedAnalytics);
+		ExecutionInfo.TelemetryStorage = MoveTemp(SavedTelemetryStorage);
+		ExecutionInfo.bSuccessful = Info.bSuccessful;
+		ExecutionInfo.Duration = Info.Duration;
+	}
+
+	// The log capture reports from any thread; the reporting lock keeps those writes out of the finalize rewrite.
+	void ReportError(const FString& Message)
+	{
+		UE::TScopeLock Lock(ReportingLock);
+		AddError(Message);
+	}
+
+	void ReportWarning(const FString& Message)
+	{
+		UE::TScopeLock Lock(ReportingLock);
+		AddWarning(Message);
+	}
+
+	void ReportInfo(const FString& Message)
+	{
+		UE::TScopeLock Lock(ReportingLock);
+		AddInfo(Message);
+	}
+
+	// ClearExecutionInfo takes no lock of its own; a reset under the reporting lock cannot tear a concurrent append.
+	void ClearReported()
+	{
+		UE::TScopeLock Lock(ReportingLock);
+		ClearExecutionInfo();
+	}
+
 private:
 	EAutomationTestFlags Flags;
+	FTransactionallySafeCriticalSection ReportingLock;
 };
 
 #else // !WITH_MODULAR_TEST_RUNNER

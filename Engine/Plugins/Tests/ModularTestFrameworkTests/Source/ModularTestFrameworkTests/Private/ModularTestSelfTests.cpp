@@ -8,6 +8,7 @@
 #include "ModularTestRunner.h"
 #include "ModularTestScheduler.h"
 #include "ModularTestExecutor.h"
+#include "MTFAutomationShim.h"
 #include "MTFTimeoutTypes.h"
 #include "ControlFlow.h"
 #include "Containers/Ticker.h"
@@ -1500,6 +1501,83 @@ static TOptional<FModularTestConfig> ParseTestConfigJsonForTest(const FString& J
 }
 
 #endif
+
+void USelfTest_ShimMirror_Spec::Define()
+{
+	Describe(TEXT("FinalizeForReporting"), [this]()
+	{
+		It(TEXT("mirrors emitted entries and scalars onto the shim"), [this]()
+		{
+			FMTFAutomationShim Shim(TEXT("MTFSelfTest_ShimMirror_Emit"), EAutomationTestFlags::None);
+
+			FAutomationTestExecutionInfo Emitted;
+			Emitted.bSuccessful = true;
+			Emitted.Duration = 1.5;
+			Emitted.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("Skipped: fixture reason")), 0, false);
+
+			Shim.FinalizeForReporting(Emitted);
+
+			const FAutomationTestExecutionInfo& Mirrored = Shim.GetExecutionInfoRef();
+			TEST_ASSERT_TRUE(TEXT("bSuccessful mirrored"), Mirrored.bSuccessful);
+			TEST_ASSERT_EQUAL_FLOAT(TEXT("Duration mirrored"), Mirrored.Duration, 1.5);
+			TEST_ASSERT_EQUAL_INT(TEXT("Entry count mirrored"), Mirrored.GetEntries().Num(), 1);
+
+			if (Mirrored.GetEntries().Num() == 1)
+			{
+				TEST_ASSERT_EQUAL_STRING(TEXT("Skip marker mirrored"), Mirrored.GetEntries()[0].Event.Message, TEXT("Skipped: fixture reason"));
+			}
+		});
+
+		It(TEXT("replaces runtime entries instead of appending"), [this]()
+		{
+			FMTFAutomationShim Shim(TEXT("MTFSelfTest_ShimMirror_Replace"), EAutomationTestFlags::None);
+			Shim.ReportInfo(TEXT("runtime entry recorded before finalize"));
+
+			FAutomationTestExecutionInfo Emitted;
+			Emitted.bSuccessful = false;
+			Emitted.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("[Suite setup failure: Fixture] emitted rewrite")), 0, false);
+
+			Shim.FinalizeForReporting(Emitted);
+
+			const FAutomationTestExecutionInfo& Mirrored = Shim.GetExecutionInfoRef();
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the emitted entries remain"), Mirrored.GetEntries().Num(), 1);
+			TEST_ASSERT_FALSE(TEXT("bSuccessful false mirrored"), Mirrored.bSuccessful);
+
+			if (Mirrored.GetEntries().Num() == 1)
+			{
+				TEST_ASSERT_EQUAL_STRING(TEXT("Emitted entry replaced the runtime one"), Mirrored.GetEntries()[0].Event.Message, TEXT("[Suite setup failure: Fixture] emitted rewrite"));
+			}
+		});
+
+		It(TEXT("preserves telemetry and analytics across the finalize rewrite"), [this]()
+		{
+			FMTFAutomationShim Shim(TEXT("MTFSelfTest_ShimMirror_Telemetry"), EAutomationTestFlags::None);
+			Shim.AddTelemetryData(TEXT("FixturePoint"), 1.0, TEXT("FixtureContext"));
+			Shim.AddAnalyticsItem(TEXT("FixtureAnalytics"));
+
+			FAutomationTestExecutionInfo Emitted;
+			Emitted.bSuccessful = true;
+
+			Shim.FinalizeForReporting(Emitted);
+
+			const FAutomationTestExecutionInfo& Mirrored = Shim.GetExecutionInfoRef();
+			TEST_ASSERT_EQUAL_INT(TEXT("Telemetry preserved"), Mirrored.TelemetryItems.Num(), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Analytics preserved"), Mirrored.AnalyticsItems.Num(), 1);
+		});
+
+		It(TEXT("scalar finalize preserves runtime entries for the cancel path"), [this]()
+		{
+			FMTFAutomationShim Shim(TEXT("MTFSelfTest_ShimMirror_Cancel"), EAutomationTestFlags::None);
+			Shim.ReportInfo(TEXT("runtime entry survives cancel"));
+
+			Shim.FinalizeForReporting(false, 0.25);
+
+			const FAutomationTestExecutionInfo& Mirrored = Shim.GetExecutionInfoRef();
+			TEST_ASSERT_EQUAL_INT(TEXT("Runtime entry preserved"), Mirrored.GetEntries().Num(), 1);
+			TEST_ASSERT_FALSE(TEXT("bSuccessful set by scalar finalize"), Mirrored.bSuccessful);
+		});
+	});
+}
 
 void USelfTest_TestConfig_Spec::Define()
 {
