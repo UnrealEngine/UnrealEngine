@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -152,3 +152,7 @@ private:
 
 // This is just an int32
 DECLARE_INTRINSIC_TYPE_LAYOUT(FSetElementId);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif

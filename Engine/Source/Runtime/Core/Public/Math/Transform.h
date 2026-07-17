@@ -15,7 +15,7 @@
 #include "Math/TransformVectorized.h"
 #include "Misc/LargeWorldCoordinates.h"
 #include "Misc/LargeWorldCoordinatesSerializer.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Templates/IsUECoreType.h"
 #include "UObject/NameTypes.h"
@@ -58,3 +58,7 @@ namespace UE::Math
 	}
 	
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif

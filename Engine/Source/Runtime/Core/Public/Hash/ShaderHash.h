@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Hash/xxhash.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 
 /* 64-bit xxhash is a good candidate for our use case - relatively compact and well distributed, likelihood of collisions is vanishingly small 
 * for the number of inputs we expect (key note that collisions across different shader formats don't matter; we only need to be concerned about the
@@ -33,3 +33,7 @@ ALIAS_TYPE_LAYOUT(FShaderHash, FHashType);
 
 /** Builder for incrementally computing FShaderHash values. */
 using FShaderHashBuilder = FXxHash64Builder;
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif

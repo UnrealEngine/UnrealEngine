@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 
 /** An element type independent interface for uploading an array of resource data. */
 struct FResourceArrayUploadInterface
@@ -217,4 +217,8 @@ public:
 
 	virtual ~FTexture2DResourceMem() = default;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif
 

@@ -12,7 +12,7 @@
 #include "Templates/Invoke.h"
 #include "Templates/TupleFwd.h"
 #include "Serialization/StructuredArchive.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
 #include <tuple>
@@ -934,3 +934,7 @@ UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot Slot, TTuple<Types
 {
 	TTuple<Types...>::SerializeStructured(Slot, Tuple);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif

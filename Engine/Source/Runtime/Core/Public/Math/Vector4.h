@@ -12,7 +12,7 @@
 #include "Logging/LogMacros.h"
 #include "Math/Vector2D.h"
 #include "Math/Vector.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
 
 #include <type_traits>
@@ -1118,3 +1118,7 @@ inline TVector2<T>::TVector2( const TVector4<T>& V )
 } // namespace UE
 
 
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif

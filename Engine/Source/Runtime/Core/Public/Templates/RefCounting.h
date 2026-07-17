@@ -13,7 +13,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Build.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
@@ -544,4 +544,5 @@ template <
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
 #include "Serialization/Archive.h"
+#include "Serialization/MemoryLayout.h"
 #endif

@@ -6,7 +6,7 @@
 #include "Serialization/Archive.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Float32.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 
 template <typename T> struct TCanBulkSerialize;
 
@@ -199,3 +199,7 @@ inline FFloat16 FFloat16::GetClampedFinite() const
 	
 	return ReturnValue;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif

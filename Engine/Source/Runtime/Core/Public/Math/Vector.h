@@ -21,7 +21,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Math/IntVector.h"
 #include "Math/Axis.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "UObject/ObjectVersion.h"
 #include <type_traits>
 
@@ -2818,4 +2818,8 @@ inline FVector FMath::CubicInterp(const FVector& P0, const FVector& T0, const FV
 
 #ifdef _MSC_VER
 #pragma warning (pop)
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
 #endif

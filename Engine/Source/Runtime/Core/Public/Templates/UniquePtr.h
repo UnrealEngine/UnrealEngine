@@ -9,7 +9,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/RemoveExtent.h"
 #include "Templates/Requires.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include <type_traits>
 
 // Single-ownership smart pointer in the vein of std::unique_ptr.
@@ -922,3 +922,7 @@ template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<         
 template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<const          TUniquePtr<T, Deleter>> = true;
 template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<      volatile TUniquePtr<T, Deleter>> = true;
 template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<const volatile TUniquePtr<T, Deleter>> = true;
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/MemoryLayout.h"
+#endif

@@ -13,7 +13,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/MemoryImageWriter.h"
-#include "Serialization/MemoryLayout.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/EnableIf.h"
 #include "Templates/Invoke.h"
 #include "Templates/UnrealTemplate.h"
@@ -2421,4 +2421,5 @@ FArchive& operator<<(FArchive& Ar, TBitArray<Allocator>& BitArray)
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
 #include "Serialization/Archive.h"
+#include "Serialization/MemoryLayout.h"
 #endif
