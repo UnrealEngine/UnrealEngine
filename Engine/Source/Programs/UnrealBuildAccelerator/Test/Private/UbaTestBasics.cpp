@@ -4,6 +4,7 @@
 #include "UbaBinaryParser.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDefinitions.h"
+#include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
 #include "UbaFileMappingBuffer.h"
 #include "UbaPathUtils.h"
@@ -37,8 +38,6 @@ namespace uba
 
 namespace uba
 {
-	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime, u64* outIoWait = nullptr);
-
 	UBA_TEST(Basic, Encodings)
 	{
 		StringBuffer<> buf;
