@@ -4556,7 +4556,7 @@ public:
 		};
 		// TODO(SOL-8559): IrNode._Iteration includes the loop body; this should only consider the generators and filters.
 		CompileExprInFailureContext(Location, *IrNode._Iteration, Compile, LoopExitLabel, LoopDoneLabel);
-		V_DIE_UNLESS(ForFailLabels.Num() > 1);
+		V_DIE_UNLESS(ForFailLabels.Num() >= 1);
 		V_DIE_UNLESS(!IrNode._bAll || IteratedBody);
 
 		// Compile the loop body

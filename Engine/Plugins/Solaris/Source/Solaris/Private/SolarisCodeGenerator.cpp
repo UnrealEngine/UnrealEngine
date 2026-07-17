@@ -5047,8 +5047,15 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIrAllOne(const uLang::CIrAllOne*
 			// If failure context is used, then add rollback here
 			if (SetupFailureLabels.Num() > 0)
 			{
+				// This landing pad rolls back the setup transaction when a domain expression
+				// fails. It is reached by fall-through, so the success path must jump over it.
+				ScriptWriter << EX_Jump;
+				FScriptWriter::LabelId SkipSetupRollbackLabel = ScriptWriter.EmitJumpTarget();
+
 				ScriptWriter.CommitJumps(SetupFailureLabels);
 				EmitIrStmRollback(false);
+
+				ScriptWriter.CommitJump(SkipSetupRollbackLabel);
 			}
 			ForFailureContexts = SavedForFailureContexts;
 		}
