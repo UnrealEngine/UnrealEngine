@@ -557,8 +557,18 @@ void GetMaterialPayload(
 #if MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 	if (Payload.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
 	{
-		const float3 ScatteringCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput0(MaterialParameters)));	// SUBSTRATE_TODO convert to read from SubstrateData when FrontMaterial is plugged in
-		const float3 AbsorptionCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput1(MaterialParameters)));	// SUBSTRATE_TODO rememeber to check SUBSTRATE_INLINE_SINGLELAYERWATER
+#if SUBSTRATE_INLINE_SINGLELAYERWATER
+		FSubstrateData SLWSubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
+		FSubstratePixelHeader SLWSubstrateHeader = MaterialParameters.GetFrontSubstrateHeader();
+		SLWSubstrateHeader.SubstrateTree.BSDFs[0].SubstrateSanitizeBSDF();
+		FSubstrateBSDF SLWBSDF = SLWSubstrateHeader.SubstrateTree.BSDFs[0];
+
+		Payload.BaseColor.xyz = SLW_WATERALBEDO(SLWBSDF);
+		Payload.CustomData.xyz = SLW_WATEREXTINCTION(SLWBSDF);
+		Payload.CustomData.w = SLW_WATERPHASEG(SLWBSDF);
+#else
+		const float3 ScatteringCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput0(MaterialParameters)));
+		const float3 AbsorptionCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput1(MaterialParameters)));
 		const float PhaseG = clamp(DFDemote(GetSingleLayerWaterMaterialOutput2(MaterialParameters).x), -1.0f, 1.0f);
 
 		const float3 WaterExtinction = ScatteringCoeff + AbsorptionCoeff;
@@ -568,6 +578,7 @@ void GetMaterialPayload(
 		Payload.CustomData.xyz = WaterExtinction;
 		Payload.CustomData.w = PhaseG;
 
+#endif
 		Payload.Ior = DielectricF0ToIor(DielectricSpecularToF0(Specular));
 		Payload.BlendingMode = RAY_TRACING_BLEND_MODE_TRANSLUCENT;
 	}
