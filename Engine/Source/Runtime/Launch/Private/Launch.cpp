@@ -118,6 +118,17 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 
 	BootTimingPoint("DefaultMain");
 
+	// run the editor binaries in UnrealConsole mode - a custom boot path that is very fast and can perform a lot of
+	// asset operations without the expense of booting the world. Editor-only: the curated boot hands off to the
+	// UnrealEd-coupled UnrealConsoleRuntime plugin, so RunUnrealConsoleBoot is compiled only under WITH_EDITOR.
+#if WITH_EDITOR
+	if (FParse::Param(CmdLine, TEXT("unrealconsole")))
+	{
+		extern int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine);
+		return RunUnrealConsoleBoot(CmdLine);
+	}
+#endif
+
 	// Super early init code. DO NOT MOVE THIS ANYWHERE ELSE!
 	FCoreDelegates::GetPreMainInitDelegate().Broadcast();
 

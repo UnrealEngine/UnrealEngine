@@ -12,7 +12,7 @@ struct FUCMountPluginResult
 {
 	GENERATED_BODY()
 
-	/** True if any content mount points were registered for the named plugin. */
+	/** Set to the return value of TryMountPluginByName */
 	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
 	bool bMounted = false;
 
@@ -20,7 +20,11 @@ struct FUCMountPluginResult
 	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
 	FString PluginName;
 
-	/** List of /<MountName>/ paths that were registered (empty when bMounted is false). */
+	/**
+	 * Names of the plugins that were mounted — bare plugin names as returned by TryMountPluginByName
+	 * (e.g. "Niagara"), NOT "/MountName/" mount paths. Empty when bMounted is false. The field name is
+	 * retained for MCP-result schema stability.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
 	TArray<FString> MountedPaths;
 

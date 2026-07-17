@@ -6,4 +6,4 @@
 
 extern ENGINE_API FSimpleMulticastDelegate OnRegisterEngineElementsDelegate;
 
-void RegisterEngineElements();
+ENGINE_API void RegisterEngineElements();

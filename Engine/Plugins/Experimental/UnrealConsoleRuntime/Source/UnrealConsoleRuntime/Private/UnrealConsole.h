@@ -7,6 +7,10 @@
 
 class IProcessSentinel;
 
+// Forward-declared (fixed underlying type) to keep this widely-included header light — the definition lives
+// in UnrealConsolePrologue.h, which UnrealConsoleStartup.cpp pulls in for the bring-up.
+namespace UE::UnrealConsole { enum class EUnrealConsoleBootMode : uint8; }
+
 DECLARE_LOG_CATEGORY_EXTERN(LogUnrealConsole, Log, All);
 
 /**
@@ -15,13 +19,16 @@ DECLARE_LOG_CATEGORY_EXTERN(LogUnrealConsole, Log, All);
  * run modes (-daemon TCP listener, -interactive via stdin, -run=<Commandlet>,
  * legacy import pipeline).
  *
- * Startup() and Shutdown() live in UnrealConsole.cpp.
+ * Startup() and Shutdown() live in UnrealConsoleStartup.cpp.
  * Run() and its helpers live in UnrealConsoleRun.cpp.
  */
 class FUnrealConsole
 {
 public:
-	void Startup(int32 ArgC, TCHAR* ArgV[]);
+	// Initialize the minimal engine subset. Mode selects the entry point: Standalone runs the low-level
+	// bring-up here; EditorHost means the caller (UnrealEditor.exe -unrealconsole) already ran it, so we
+	// skip to the plugin mounts + tail. See UnrealConsoleStartup.cpp. InCmdLine is the process command line.
+	void Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrealConsoleBootMode Mode);
 	int Run();
 	void Shutdown();
 

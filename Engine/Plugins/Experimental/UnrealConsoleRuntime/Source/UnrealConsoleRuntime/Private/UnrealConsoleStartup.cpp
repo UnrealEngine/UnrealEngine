@@ -1,0 +1,456 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// FUnrealConsole::Startup / Shutdown. Moved out of the UnrealConsole program so the whole
+// FUnrealConsole lifecycle lives in one module (the UnrealConsoleRuntime plugin), shared by the
+// monolithic UnrealConsole.exe and by UnrealEditor.exe -unrealconsole.
+//
+// Startup takes a command line (rather than argc/argv) and a boot-mode enum. It guards its low-level
+// engine bring-up on `Mode == EUnrealConsoleBootMode::Standalone`: the monolithic program reaches here
+// with nothing initialized and runs the whole thing, while UnrealEditor.exe -unrealconsole passes
+// EditorHost — it has already done the low-level prologue + plugin discovery in UnrealConsoleBoot.cpp,
+// so that block is skipped and only the editor/plugin tail runs.
+
+#include "UnrealConsole.h"
+#include "UnrealConsolePrologue.h"
+
+#include "ContentStreaming.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DerivedDataCache.h"
+#include "Elements/Framework/EngineElements.h"
+#include "ForeignContentMount.h"
+#include "GameplayTagsManager.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformOutputDevices.h"
+#include "Interfaces/IPluginManager.h"
+#include "ModuleDescriptor.h"
+#include "PluginDescriptor.h"
+#include "PluginReferenceDescriptor.h"
+#include "Internationalization/PackageLocalizationManager.h"
+#include "Internationalization/TextLocalizationManagerGlobals.h"
+#include "Materials/Material.h"
+#include "MeshCardBuild.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/QueuedThreadPoolWrapper.h"
+#include "Modules/ModuleManager.h"
+#include "RenderingThread.h"
+#include "Serialization/BulkDataRegistry.h"
+#include "IO/IoDispatcher.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "IModelContextProtocolModule.h"
+#include "MCP/UCMcpIntegration.h"
+#include "Serialization/DerivedData.h"
+#include "Styling/StarshipCoreStyle.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "UObject/Package.h"
+#include "UObject/PackageResourceManager.h"
+#include "UObject/UObjectBase.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/UObjectGlobals.h"
+
+DEFINE_LOG_CATEGORY(LogUnrealConsole);
+
+struct FTimingEntry { int32 Line; const TCHAR* Desc; double TimeMs; };
+
+#define LOG_TIME(Desc) { StartupTimings.Add({ __LINE__, TEXT(Desc), (FPlatformTime::Seconds() - Start) * 1000.0 }); \
+	UE_LOGF(LogUnrealConsole, Display, ":::::: [%ls] +%.1fms", TEXT(Desc), (FPlatformTime::Seconds() - Start) * 1000.0); \
+	GLog->Flush(); }
+
+void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrealConsoleBootMode Mode)
+{
+	TArray<FTimingEntry> StartupTimings;
+	double Start = FPlatformTime::Seconds();
+
+	LOG_TIME("start");
+
+	// Low-level engine bring-up. The standalone program runs it here; the editor fast-boot (EditorHost)
+	// already ran it before loading this module, so we skip straight to the plugin mounts + tail.
+	if (Mode == UE::UnrealConsole::EUnrealConsoleBootMode::Standalone)
+	{
+		// -nullrhi / -ddc / -pakdir augmentation + FCommandLine::Set now live in BringUpUnrealConsole below;
+		// read projectdir= straight from InCmdLine (it's in the raw command line, and this runs before the
+		// bring-up publishes FCommandLine).
+		FString OverrideProjectDir;
+		if (FParse::Value(*InCmdLine, TEXT("projectdir="), OverrideProjectDir, false))
+		{
+			OverrideProjectDir = OverrideProjectDir.Replace(TEXT("\\"), TEXT("/"));
+			if (!OverrideProjectDir.EndsWith(TEXT("/")))
+			{
+				OverrideProjectDir += TEXT("/");
+			}
+			FPlatformMisc::SetOverrideProjectDir(OverrideProjectDir);
+		}
+		FApp::SetProjectName(TEXT("UnrealConsole"));
+
+		// Shared platform + low-level bring-up (message-box/output-device/pak setup through
+		// CoreUObject/Projects/AssetRegistry) — see UnrealConsolePrologue.h. Standalone: the pak layer is
+		// fatal (content lives only in the install pak) and the relocated binary remaps /Engine + /Game.
+		// LOG_TIME expands to the local StartupTimings/Start so it can't cross the header; adapt it here.
+		auto LogPhase = [&StartupTimings, Start](const TCHAR* Phase)
+		{
+			StartupTimings.Add({ 0, Phase, (FPlatformTime::Seconds() - Start) * 1000.0 });
+			UE_LOGF(LogUnrealConsole, Display, ":::::: [%ls] +%.1fms", Phase, (FPlatformTime::Seconds() - Start) * 1000.0);
+			GLog->Flush();
+		};
+		UE::UnrealConsole::FPrologueParams PrologueParams{
+			/*CommandLine*/ InCmdLine,
+			/*OnPostCoreUObjectLoaded*/ []()
+			{
+				// /Engine + /Game foreign-content remap (program-side; the editor host doesn't need it).
+				UE::ForeignContent::MaybeRemapEngineMountPoint();
+				UE::ForeignContent::MaybeRemapGameMountPoint();
+			}
+		};
+		UE::UnrealConsole::BringUpUnrealConsole(UE::UnrealConsole::EUnrealConsoleBootMode::Standalone, PrologueParams, LogPhase);
+
+		// Plugin discovery + content-mount registration (runs after AssetRegistry so its
+		// OnContentPathMounted listener catches each new mount).
+		{
+			TArray<FString> ExtraPluginRoots;
+			FString ProjectDirArg;
+			if (FParse::Value(*InCmdLine, TEXT("projectdir="), ProjectDirArg, false))
+			{
+				const FString Plugins = FPaths::ConvertRelativePathToFull(FPaths::Combine(ProjectDirArg, TEXT("Plugins")));
+				if (FPaths::DirectoryExists(Plugins))
+				{
+					ExtraPluginRoots.Add(Plugins);
+				}
+			}
+			bool bAddedEnginePluginsRoot = false;
+			FString EngineDirArg;
+			if (FParse::Value(*InCmdLine, TEXT("enginedir="), EngineDirArg, false))
+			{
+				const FString Plugins = FPaths::ConvertRelativePathToFull(FPaths::Combine(EngineDirArg, TEXT("Plugins")));
+				if (FPaths::DirectoryExists(Plugins))
+				{
+					ExtraPluginRoots.Add(Plugins);
+					bAddedEnginePluginsRoot = true;
+				}
+			}
+			if (!bAddedEnginePluginsRoot && !ProjectDirArg.IsEmpty())
+			{
+				FString Cur = FPaths::ConvertRelativePathToFull(ProjectDirArg);
+				while (!Cur.IsEmpty())
+				{
+					const FString Candidate = FPaths::Combine(Cur, TEXT("Engine"), TEXT("Plugins"));
+					if (FPaths::DirectoryExists(Candidate))
+					{
+						ExtraPluginRoots.Add(Candidate);
+						break;
+					}
+					const FString Parent = FPaths::GetPath(Cur);
+					if (Parent == Cur) { break; }
+					Cur = Parent;
+				}
+			}
+
+			for (const FString& Root : ExtraPluginRoots)
+			{
+				IPluginManager::Get().AddPluginSearchPath(Root, /*bRefresh*/false);
+			}
+
+			IPluginManager::Get().RefreshPluginsList();
+		}
+	}
+
+	// Register content-dir mount points for every discovered content plugin (e.g. /Interchange), so
+	// Interchange's pipeline assets (/Interchange/Pipelines/Default*) resolve. Runs for BOTH modes: the
+	// Standalone branch above refreshed the plugin list; the editor host discovered plugins before handoff
+	// and loaded AssetRegistry, so its OnContentPathMounted listener still catches each new mount. Stays
+	// plugin-side (not in the shared header) because it uses the plugin's ForeignContent marker.
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
+	{
+		if (!Plugin->CanContainContent())
+		{
+			continue;
+		}
+		const FString ContentDir = Plugin->GetContentDir();
+		if (!FPaths::DirectoryExists(ContentDir))
+		{
+			continue;
+		}
+		FPackageName::RegisterMountPoint(Plugin->GetMountedAssetPath(), ContentDir);
+		UE::ForeignContent::MarkPluginMounted(
+			Plugin->GetName(), FPaths::ConvertRelativePathToFull(ContentDir));
+	}
+	LOG_TIME("plugin mounts");
+
+	// --- Editor / plugin tail (runs for both the program and the editor fast-boot) ---
+
+	FModuleManager::Get().LoadModule(TEXT("UnrealEd"));
+	LOG_TIME("unrealed");
+
+	const FConfigSection* Section = GConfig->GetSection(TEXT("/Script/Engine.Engine"), false, GEngineIni);
+	const TCHAR* MockMaterialName = TEXT("/Engine/Transient.MockDefaultMaterial");
+	if (Section)
+	{
+		TArray<FString> KeysToSet;
+		for (const TPair<FName, FConfigValue>& Pair : *Section)
+		{
+			FString Key = Pair.Key.ToString();
+			if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")))
+			{
+				KeysToSet.Add(Key);
+			}
+		}
+		for (const FString& Key : KeysToSet)
+		{
+			GConfig->SetString(TEXT("/Script/Engine.Engine"), *Key, MockMaterialName, GEngineIni);
+		}
+	}
+	NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(),
+		FName(TEXT("MockDefaultMaterial")), RF_Transient | RF_MarkAsRootSet);
+	LOG_TIME("mock material");
+
+	FModuleManager::Get().LoadModule(TEXT("Sockets"));
+	FModuleManager::Get().LoadModule(TEXT("Networking"));
+	FModuleManager::Get().LoadModule(TEXT("Engine"));
+	FModuleManager::Get().LoadModule(TEXT("AnimationDataController"));
+	FModuleManager::Get().LoadModule(TEXT("PropertyAccessEditor"));
+	LOG_TIME("engine modules");
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("p4")))
+	{
+		FModuleManager::Get().LoadModule(TEXT("SourceControl"));
+		FModuleManager::Get().LoadModule(TEXT("PerforceSourceControl"));
+		ISourceControlModule::Get().SetProvider(FName(TEXT("Perforce")));
+		const ISourceControlProvider::FInitResult InitResult =
+			ISourceControlModule::Get().GetProvider().Init(ISourceControlProvider::EInitFlags::AttemptConnection);
+		UE_LOGF(LogUnrealConsole, Display, "Source control: Perforce provider connection %ls",
+			InitResult.bIsAvailable ? TEXT("established") : TEXT("FAILED (auto-checkout on save will not work)"));
+	}
+	LOG_TIME("source control");
+
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
+	ProcessNewlyLoadedUObjects();
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
+	LOG_TIME("uobject register");
+
+	UGameplayTagsManager::Get();
+	LOG_TIME("gameplaytags");
+
+	FModuleManager::Get().LoadModule(TEXT("PythonScriptPluginPreload"));
+	FModuleManager::Get().LoadModule(TEXT("PythonScriptPlugin"));
+	FModuleManager::Get().LoadModule(TEXT("InterchangeImport"));
+	// The default Interchange pipeline assets (/Interchange/Pipelines/Default*) reference generic
+	// pipeline classes (InterchangeGenericAssetsPipeline / *TexturePipeline / *MaterialPipeline, ...)
+	// from /Script/InterchangePipelines. Without this module those classes don't exist, the pipeline
+	// assets fail to load, and imports run with no pipeline ("nothing to import").
+	FModuleManager::Get().LoadModule(TEXT("InterchangePipelines"));
+	FModuleManager::Get().LoadModule(TEXT("TypedElementFramework"));
+	RegisterEngineElements();
+	LOG_TIME("python/elements");
+
+	// Enable automatic newly-loaded-object processing NOW, before the MCP + toolset modules (and any late,
+	// run-phase module) load below. It creates each C++ module's /Script package + UClasses BEFORE that
+	// module's StartupModule runs. ModelContextProtocolEditor's StartupModule requires this: it calls
+	// OverrideBPTypeForClass, which dereferences the class's package — with the gate off its own classes are
+	// unconstructed and it access-violates in the editor -unrealconsole path (the monolithic exe hides this,
+	// since its classes register at static init). This also covers late loads like DumpAssetCommandlet
+	// pulling in NiagaraEditor (whose StartupModule constructs a UScriptStruct needing /Script/NiagaraEditor).
+	// Matches FEngineLoop::PreInit's final step; the manual ProcessNewlyLoadedUObjects() flushes below are
+	// now redundant-but-harmless safety passes.
+	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
+	LOG_TIME("start processing newly-loaded objects");
+
+	const TCHAR* McpStartupCmdLine = FCommandLine::Get();
+	if (FParse::Param(McpStartupCmdLine, TEXT("mcp")) && !FParse::Param(McpStartupCmdLine, TEXT("interactive")))
+	{
+		FModuleManager::Get().LoadModule(TEXT("HTTPServer"));
+		// ToolsetRegistry only (Engine-free core). ToolsetRegistryEngine — the GEngine-backed
+		// WorldContextObject resolver — is intentionally skipped: this boot never creates GEngine,
+		// so it would resolve nothing; WorldContextObject params on dispatched tools stay unset.
+		FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
+		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocol"));
+		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocolEngine"));
+		// ModelContextProtocolEditor owns the ToolsetRegistry->MCP bridge (the list_toolsets/
+		// describe_toolset/call_tool meta-tools + the adapter manager). Its StartupModule hooks
+		// OnRefreshTools and registers the meta-tools at OnPostEngineInit (which this boot broadcasts);
+		// headless it simply skips the GEditor-subsystem re-register hook. Loading it here replaces
+		// UnrealConsole's former hand-rolled adapter — we only register our own toolset classes below.
+		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocolEditor"));
+
+		// Toolset coverage is opt-in via the AllToolsets aggregator (EnabledByDefault=false): the standalone
+		// UnrealConsole.exe builds it in; the editor -unrealconsole path only if a dev enabled it. Load each
+		// aggregated toolset plugin's modules HERE — only in MCP mode — so plain REPL/commandlet/daemon
+		// sessions never pay for ~25 editor modules. Walk AllToolsets' plugin list rather than hardcoding names.
+		// Gate each load on ModuleExists (the module is built/known) rather than IPlugin::IsEnabled(): the
+		// curated boot skips the normal plugin-enable configuration, so IsEnabled() is unreliable here. When
+		// AllToolsets wasn't built into this binary, ModuleExists is false for its modules and we skip silently.
+		if (const TSharedPtr<IPlugin> AllToolsets = IPluginManager::Get().FindPlugin(TEXT("AllToolsets")); AllToolsets.IsValid())
+		{
+			int32 NumToolsetModules = 0;
+			for (const FPluginReferenceDescriptor& ToolsetRef : AllToolsets->GetDescriptor().Plugins)
+			{
+				if (!ToolsetRef.bEnabled)
+				{
+					continue;
+				}
+				const TSharedPtr<IPlugin> ToolsetPlugin = IPluginManager::Get().FindPlugin(ToolsetRef.Name);
+				if (!ToolsetPlugin.IsValid())
+				{
+					continue;
+				}
+				for (const FModuleDescriptor& ModuleDesc : ToolsetPlugin->GetDescriptor().Modules)
+				{
+					if (FModuleManager::Get().ModuleExists(*ModuleDesc.Name.ToString())
+						&& !FModuleManager::Get().IsModuleLoaded(ModuleDesc.Name))
+					{
+						FModuleManager::Get().LoadModule(ModuleDesc.Name);
+						if (FModuleManager::Get().IsModuleLoaded(ModuleDesc.Name))
+						{
+							++NumToolsetModules;
+						}
+					}
+				}
+			}
+			// Belt-and-suspenders flush before the scan below. The auto-register gate is already on (enabled
+			// above), so freshly-loaded toolset UClasses should already be constructed; this pass just
+			// guarantees it before the TObjectIterator scan.
+			ProcessNewlyLoadedUObjects();
+			UE_LOGF(LogUnrealConsole, Display, "Loaded %d toolset module(s) via AllToolsets", NumToolsetModules);
+		}
+
+		// Register UnrealConsole's own toolset classes (and any AllToolsets class whose module didn't
+		// self-register) into the ToolsetRegistry. The ModelContextProtocolEditor adapter loaded above
+		// exposes whatever ends up in the registry over MCP — no UnrealConsole-side adapter needed.
+		for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+		{
+			UClass* ToolsetClass = *ClassIt;
+			if (ToolsetClass->HasAnyClassFlags(CLASS_Abstract))
+			{
+				continue;
+			}
+			if (ToolsetClass == UToolsetDefinition::StaticClass() || !ToolsetClass->IsChildOf(UToolsetDefinition::StaticClass()))
+			{
+				continue;
+			}
+			if (ToolsetClass->GetOutermost()->GetName() == TEXT("/Script/ToolsetRegistry"))
+			{
+				const FString ClassName = ToolsetClass->GetName();
+				if (ClassName.Contains(TEXT("Test"), ESearchCase::CaseSensitive) ||
+					ClassName.Contains(TEXT("Fake"), ESearchCase::CaseSensitive))
+				{
+					continue;
+				}
+			}
+			UE::UnrealConsole::MCP::RegisterToolsetClass(ToolsetClass);
+		}
+	}
+	LOG_TIME("mcp setup");
+
+	// Finalize UClass registration for every module loaded above (Python / Interchange / MCP / toolsets).
+	// In a monolithic build these register at static-init before Startup; as runtime DLLs loaded during
+	// the tail they need an explicit pass here, or later commandlet lookups (e.g. PythonScriptCommandlet
+	// for RunPython / RunCommandlet) fail with "Commandlet class not found".
+	ProcessNewlyLoadedUObjects();
+	LOG_TIME("process loaded classes");
+
+	// Create BOTH derived-data caches up front on the game thread. Async build/import code reaches the
+	// DDC from worker threads, and first-time lazy creation asserts on the game thread:
+	//  - modern ICache via UE::DerivedData::GetCache() (DerivedDataCacheModule.cpp:277), and
+	//  - legacy FDerivedDataCacheInterface via GetDerivedDataCacheRef() (CoreMisc.cpp) — hit by
+	//    UStaticMesh::CacheDerivedData / card-representation builds.
+	// Forcing both here makes the globals non-null so worker-thread accessors take the fast path.
+	UE::DerivedData::GetCache();
+	GetDerivedDataCacheRef();
+	LOG_TIME("derived data cache");
+
+	GIsEditor = true;
+	GIsImportingT3D = true;
+	LOG_TIME("editor flags");
+
+	// Matches the original UnrealConsole startup; needed for UStaticMesh::Build / UProceduralMeshComponent.
+	// (Earlier ruled out as the OnPostEngineInit broadcast crash, so restored.)
+	GCardRepresentationAsyncQueue = new FCardRepresentationAsyncQueue();
+	LOG_TIME("card repr");
+
+	FCoreDelegates::GetOnPostEngineInit().Broadcast();
+	LOG_TIME("post-init");
+
+	double PrevTimeMs = 0.0;
+	for (const FTimingEntry& Entry : StartupTimings)
+	{
+		UE_LOGF(LogUnrealConsole, Display, ":::::: [%ls] Line %d, time: %.3fms (+%.3fms)", Entry.Desc, Entry.Line, Entry.TimeMs, Entry.TimeMs - PrevTimeMs);
+		PrevTimeMs = Entry.TimeMs;
+	}
+}
+
+void FUnrealConsole::Shutdown()
+{
+	RequestEngineExit(TEXT("Quitting"));
+
+	// Toolset->MCP adapter teardown is handled by ModelContextProtocolEditor's ShutdownModule.
+	if (IModelContextProtocolModule* MCP = IModelContextProtocolModule::Get())
+	{
+		MCP->StopServer();
+	}
+
+	FCoreDelegates::OnPreExit.Broadcast();
+	FCoreDelegates::OnExit.Broadcast();
+
+	GIsRunning = 0;
+	GLogConsole = nullptr;
+
+	FlushAsyncLoading();
+
+	IBulkDataRegistry::Shutdown();
+	IPackageResourceManager::Shutdown();
+	FModuleManager::Get().UnloadModule("AssetRegistry", true);
+
+#if WITH_ENGINE
+	UE::DerivedData::IoStore::TearDownIoDispatcher();
+#endif
+	FIoDispatcher::Shutdown();
+
+	ShutdownRenderingThread();
+
+	if (GCardRepresentationAsyncQueue != nullptr)
+	{
+		GCardRepresentationAsyncQueue->Shutdown();
+		delete GCardRepresentationAsyncQueue;
+		GCardRepresentationAsyncQueue = nullptr;
+	}
+
+	{
+		SCOPED_BOOT_TIMING("UnloadModulesAtShutdown");
+		FModuleManager::Get().UnloadModulesAtShutdown();
+	}
+
+	IStreamingManager::Shutdown();
+	if (GThreadPool != nullptr)
+	{
+		GThreadPool->Destroy();
+		delete GThreadPool;
+		GThreadPool = nullptr;
+	}
+
+	// GLargeThreadPool only exists under WITH_EDITOR (QueuedThreadPool.h). This boot heap-allocates it
+	// (Startup's low-level block / UnrealConsoleBoot), unlike the original program which never owned it — so
+	// we both Destroy() AND delete it here, mirroring GThreadPool above. The wrapper (GThreadPool) is torn
+	// down first, then the pool it wraps (FQueuedThreadPoolWrapper::Destroy does not free the wrapped pool).
+#if WITH_EDITOR
+	if (GLargeThreadPool != nullptr)
+	{
+		GLargeThreadPool->Destroy();
+		delete GLargeThreadPool;
+		GLargeThreadPool = nullptr;
+	}
+#endif
+
+	if (GBackgroundPriorityThreadPool != nullptr)
+	{
+		GBackgroundPriorityThreadPool->Destroy();
+	}
+
+	FTaskGraphInterface::Shutdown();
+}

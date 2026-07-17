@@ -74,12 +74,22 @@ public class UnrealConsoleTarget : TargetRules
 		// with no tests compiled in, its IAutomationControllerManager queries would find nothing to run.
 		// NOTE: this does NOT hide the ToolsetRegistry test-fixture toolsets (FakeToolset, ManifestBakerTest):
 		// their UCLASS *headers* are unguarded, so UHT still registers the classes regardless of this flag.
-		// The scoped name filter in UnrealConsole.cpp's toolset scan is what actually excludes those.
+		// The scoped name filter in the UnrealConsoleRuntime plugin's UnrealConsoleStartup.cpp toolset scan
+		// (skips Test/Fake classes in /Script/ToolsetRegistry) is what actually excludes those.
 		bForceDisableAutomationTests = true;
 
-		// some non-default plugins needed for MCP
+		// The implementation now lives in the UnrealConsoleRuntime plugin (statically linked here). Its
+		// .uplugin pulls in ModelContextProtocol / ToolsetRegistry / EditorScriptingUtilities / etc.
+		EnablePlugins.Add("UnrealConsoleRuntime");
 		EnablePlugins.Add("ModelContextProtocol");
 		EnablePlugins.Add("ToolsetRegistry");
+
+		// AllToolsets is the opt-in aggregator (EnabledByDefault=false) that enables every Toolsets/* plugin.
+		// The standalone tool wants full toolset coverage, so build them all in; they are NOT auto-loaded at
+		// startup (the curated boot skips loading phases) — FUnrealConsole loads them on demand, only in -mcp
+		// mode. The editor -unrealconsole path gets these only if a dev separately enables AllToolsets in the
+		// editor build, so normal editor sessions stay clean.
+		EnablePlugins.Add("AllToolsets");
 
 		if (bBuildAsEditorTarget)
 		{
@@ -97,8 +107,11 @@ public class UnrealConsoleTarget : TargetRules
 		    DisablePluginModules.Add("QuestFramework", new HashSet<string> { "QuestTests" });
 		    DisablePluginModules.Add("ProgressionCore", new HashSet<string> { "ProgressionCoreTests" });
 
-			// TEMPORARY UNTIL THE MCP REFACTOR IS DONE!
-		    DisablePluginModules.Add("ModelContextProtocol", new HashSet<string> { "ModelContextProtocolEditor", "ModelContextProtocolEditorTests" });
+			// ModelContextProtocolEditorTests is a test-only module (like QuestTests / ProgressionCoreTests
+			// above) not needed for headless asset work. ModelContextProtocolEditor itself is REQUIRED — it owns
+			// the ToolsetRegistry->MCP bridge that UnrealConsoleRuntime depends on and loads at -mcp startup —
+			// so it must stay enabled (do NOT add it back here).
+		    DisablePluginModules.Add("ModelContextProtocol", new HashSet<string> { "ModelContextProtocolEditorTests" });
 		}
 
 		bCompileAgainstApplicationCore = true; //!

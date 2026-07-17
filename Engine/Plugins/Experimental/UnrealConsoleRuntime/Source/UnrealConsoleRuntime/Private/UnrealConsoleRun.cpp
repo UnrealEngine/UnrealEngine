@@ -3,7 +3,6 @@
 #include "UnrealConsole.h"
 
 #include "LineEditor.h"
-#include "MCP/UCMcpIntegration.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -98,6 +97,10 @@ namespace
 	bool DaemonReadLine(FSocket* Sock, FString& OutLine)
 	{
 		OutLine.Reset();
+		// Accumulate the raw wire bytes and decode them as UTF-8 once the line is complete. The wire
+		// protocol is UTF-8 (DaemonSendString / WriteStdout encode outgoing text with FTCHARToUTF8), so a
+		// per-byte cast to TCHAR would mangle any multi-byte sequence — e.g. a Unicode asset path argument.
+		TArray<uint8> LineBytes;
 		uint8 Byte;
 		int32 BytesRead = 0;
 		while (true)
@@ -115,9 +118,20 @@ namespace
 				// partial buffer.
 				return false;
 			}
-			if (Byte == '\n') return true;
-			if (Byte == '\r') continue;
-			OutLine.AppendChar((TCHAR)Byte);
+			if (Byte == '\n')
+			{
+				if (LineBytes.Num() > 0)
+				{
+					const FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(LineBytes.GetData()), LineBytes.Num());
+					OutLine.AppendChars(Decoded.Get(), Decoded.Length());
+				}
+				return true;
+			}
+			if (Byte == '\r')
+			{
+				continue;
+			}
+			LineBytes.Add(Byte);
 		}
 	}
 

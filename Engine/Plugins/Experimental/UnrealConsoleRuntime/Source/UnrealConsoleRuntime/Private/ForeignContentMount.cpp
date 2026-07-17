@@ -138,6 +138,15 @@ namespace UE::ForeignContent
 		{
 			DesiredAbs += TEXT("/");
 		}
+		if (!FPaths::DirectoryExists(DesiredAbs))
+		{
+			// Registering a mount that resolves nowhere would silently fail every load; leave the
+			// original in place and surface why instead. Guards the asset-path-hint discovery branch,
+			// which (unlike -enginedir=) does not validate the directory before returning it.
+			UE_LOGF(LogForeignContentMount, Warning,
+				"Engine content dir %ls does not exist; leaving /Engine/ unchanged.", *DesiredAbs);
+			return;
+		}
 		if (DesiredAbs.Equals(GRemappedEngineContent, ESearchCase::IgnoreCase))
 		{
 			return; // already mapped to this engine tree
@@ -375,14 +384,8 @@ namespace UE::ForeignContent
 		return FString();
 	}
 
-	// Mount a single plugin's Content dir. Dep plugins are NOT walked here —
-	// UnrealConsole's startup eager-mounts every content-bearing plugin
-	// IPluginManager discovers, so the common case is that dependencies are
-	// already mounted by the time anything hits this path. Eager dep parsing
-	// here was expensive on FortniteGame scale because most engine plugins
-	// live in non-canonical subdirs (Plugins/FX/Niagara,
-	// Plugins/Experimental/Foo, ...) that miss our fast-path patterns and
-	// trigger full-index walks.
+	// Record a PluginName -> AbsContentDir association in GPluginMounts so a repeat mount of the
+	// same plugin short-circuits (see the idempotency check at the top of TryMountPluginByName).
 	void MarkPluginMounted(const FString& PluginName, const FString& AbsContentDir)
 	{
 		if (PluginName.IsEmpty())
@@ -392,6 +395,14 @@ namespace UE::ForeignContent
 		GPluginMounts.Add(PluginName, AbsContentDir);
 	}
 
+	// Mount a single plugin's Content dir. Dep plugins are NOT walked here —
+	// UnrealConsole's startup eager-mounts every content-bearing plugin
+	// IPluginManager discovers, so the common case is that dependencies are
+	// already mounted by the time anything hits this path. Eager dep parsing
+	// here was expensive on FortniteGame scale because most engine plugins
+	// live in non-canonical subdirs (Plugins/FX/Niagara,
+	// Plugins/Experimental/Foo, ...) that miss our fast-path patterns and
+	// trigger full-index walks.
 	bool TryMountPluginByName(const FString& PluginName, FString& OutError,
 		TArray<FString>* OutMountedPlugins)
 	{

@@ -16,7 +16,15 @@ namespace UE::LineEditor
 	public:
 		void Append(const FString& Line);
 		int32 Num() const { return Entries.Num(); }
-		const FString& Get(int32 Index) const { return Entries[Index]; }
+		const FString& Get(int32 Index) const
+		{
+			if (!Entries.IsValidIndex(Index))
+			{
+				static const FString EmptyEntry;
+				return EmptyEntry;
+			}
+			return Entries[Index];
+		}
 
 		// load/save to ini file
 		void Load(const FString& IniPath);

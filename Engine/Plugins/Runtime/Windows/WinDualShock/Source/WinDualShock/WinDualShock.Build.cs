@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.CodeAnalysis;
 using System;
 using System.Reflection;
-using EpicGames.Core;
 
 namespace UnrealBuildTool.Rules
 {
@@ -35,6 +36,15 @@ namespace UnrealBuildTool.Rules
 				object[] GetPadLibLocationMethodParams = new object[] { EngineDirectory, Target.WindowsPlatform.Compiler, null };
 				bHasSupport = (bool)GetPadLibLocationMethod.Invoke(null, GetPadLibLocationMethodParams);
 				PlatformName = (string)LibScePadType.GetMethod("GetPlatformName").Invoke(null, new object[] { EngineDirectory, Target.WindowsPlatform.Compiler });
+
+				// now verify a platform that uses ScePad is allowed for this target - first convert the PlatformName to UTP object, 
+				// then ask if the platform is opted in
+				UnrealTargetPlatform TargetPlatform;
+				if (!UnrealTargetPlatform.TryParse(PlatformName, out TargetPlatform) || !Target.IsPlatformOptedIn(TargetPlatform))
+				{
+					bHasSupport = false;
+				}
+
 				if (bHasSupport)
 				{
 					ExtraRootPath = ("LibScePad", (string)GetPadLibLocationMethodParams[2]);
