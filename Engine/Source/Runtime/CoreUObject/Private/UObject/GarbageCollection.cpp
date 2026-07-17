@@ -637,6 +637,8 @@ namespace UE::GC::Private
 	/** Current EInternalObjectFlags value representing a maybe unreachable object */
 	EInternalObjectFlags FGCFlags::MaybeUnreachableObjectFlag = EInternalObjectFlags::ReachabilityFlag1;
 
+	uint32 FGCFlags::ReachabilityPassCounter = 1;
+
 	void SetSkipDestroy(bool bSkip) 
 	{
 		GSkipDestroyGarbage.store(bSkip, std::memory_order_relaxed);
@@ -3525,13 +3527,21 @@ protected:
 public:
 	virtual bool IsIgnoringArchetypeRef() const override final { return false;}
 	virtual bool IsIgnoringTransient() const override final { return false; }
-	virtual bool NeedsInitialReferences() const override final 
+	virtual bool NeedsInitialReferences() const override final
 	{
 		// The logic here needs to match a hypothetical 'else' block in FRealtimeGC::GetInitialReferences(EGCOptions Options)
 		// so that UGCObjectReferencer::AddReferencedObjects(...) gathers InitialReferencedObjects when GC runs in single-threaded mode
 		return !IsParallel(Options); 
 	}
-	virtual void AllowEliminatingReferences(bool bAllow) override final { bAllowEliminatingReferences = bAllow; }
+	virtual void AllowEliminatingReferences(bool bAllow) override final
+	{
+		bAllowEliminatingReferences = bAllow;
+	}
+
+	virtual TOptional<uint32> GetReachabilityPassCounter() const final
+	{
+		return UE::GC::Private::FGCFlags::GetReachabilityPassCounter_ForGC();
+	}
 
 	virtual void SetIsProcessingNativeReferences(bool bIsNative) override final
 	{

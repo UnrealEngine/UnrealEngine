@@ -3018,15 +3018,25 @@ public:
 	 * If true archetype references should not be added to this collector.
 	 */
 	virtual bool IsIgnoringArchetypeRef() const = 0;
+
 	/**
 	 * If true transient objects should not be added to this collector.
 	 */
 	virtual bool IsIgnoringTransient() const = 0;
+
 	/**
 	 * Allows reference elimination by this collector.
 	 */
 	virtual void AllowEliminatingReferences(bool bAllow) {}
 
+	/**
+	 * Returns the current GC reachability pass counter, uniquely identifying each reachability analysis pass.
+	 * Returns an unset Optional when called outside of GC (e.g. from non-GC reference collectors).
+	 */
+	virtual TOptional<uint32> GetReachabilityPassCounter() const
+	{
+		return TOptional<uint32>();
+	}
 
 	/**
 	 * Sets the property that is currently being serialized

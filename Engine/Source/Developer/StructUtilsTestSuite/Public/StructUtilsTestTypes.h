@@ -4,6 +4,7 @@
 
 #include "Templates/SubclassOf.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/SharedStruct.h"
 #include "StructUtilsTestTypes.generated.h"
 
 USTRUCT()
@@ -257,4 +258,53 @@ struct FTestStructWithSubClassOf
 
 	UPROPERTY()
 	TSoftClassPtr<UBagTestObject1> SoftClassProperty;
+};
+
+USTRUCT()
+struct FTestStructGCInner
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> ObjC;
+
+	UPROPERTY()
+	TObjectPtr<UObject> ObjD;
+};
+
+USTRUCT()
+struct FTestStructGCOuter
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> ObjA;
+
+	UPROPERTY()
+	TObjectPtr<UObject> ObjB;
+
+	UPROPERTY()
+	FSharedStruct NestedSharedStruct;
+
+	UPROPERTY()
+	FInstancedStruct NestedInstancedStruct;
+};
+
+UCLASS()
+class UTestObjectWithSharedStructs : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FSharedStruct SharedStruct;
+
+	UPROPERTY()
+	FConstSharedStruct ConstSharedStruct;
+
+	UPROPERTY()
+	FSharedStruct OuterSharedStruct;
+
+	UPROPERTY()
+	FConstSharedStruct OuterConstSharedStruct;
 };

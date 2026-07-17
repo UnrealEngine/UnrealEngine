@@ -3,6 +3,7 @@
 #include "AITestsCommon.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtilsTestTypes.h"
+#include "UObject/GarbageCollection.h"
 
 #define LOCTEXT_NAMESPACE "StructUtilsTests"
 
@@ -444,6 +445,133 @@ namespace FStructSharedStructTest
 	};
 
 	IMPLEMENT_AI_INSTANT_TEST(FTest_SharedStructDestruction, "System.StructUtils.SharedStruct.Destruction");
+
+	template<typename TSharedStructT>
+	struct TTest_SharedStructGarbageCollectionImpl : FAITestBase
+	{
+		TSharedStructT& GetPrimaryStruct(UTestObjectWithSharedStructs& TestObject) const
+		{
+			if constexpr (std::is_same_v<TSharedStructT, FConstSharedStruct>)
+				return TestObject.ConstSharedStruct;
+			else
+				return TestObject.SharedStruct;
+		}
+
+		TSharedStructT& GetOuterStruct(UTestObjectWithSharedStructs& TestObject) const
+		{
+			if constexpr (std::is_same_v<TSharedStructT, FConstSharedStruct>)
+				return TestObject.OuterConstSharedStruct;
+			else
+				return TestObject.OuterSharedStruct;
+		}
+
+		// Always populates via a mutable FSharedStruct, then assigns to Target.
+		// This avoids the const-Get restriction on FConstSharedStruct while sharing the same underlying memory.
+		static void InitializePrimary(TSharedStructT& Target, UObject* TransientA, UObject* TransientC, UObject* TransientE)
+		{
+			FSharedStruct Temp;
+			Temp.InitializeAs<FTestStructGCOuter>();
+			FTestStructGCOuter& Outer = Temp.Get<FTestStructGCOuter>();
+			Outer.ObjA = TransientA;
+			Outer.ObjB = UObject::StaticClass();
+
+			Outer.NestedSharedStruct.InitializeAs<FTestStructGCInner>();
+			FTestStructGCInner& InnerShared = Outer.NestedSharedStruct.Get<FTestStructGCInner>();
+			InnerShared.ObjC = TransientC;
+			InnerShared.ObjD = UObject::StaticClass();
+
+			Outer.NestedInstancedStruct.InitializeAs<FTestStructGCInner>();
+			FTestStructGCInner& InnerInstanced = Outer.NestedInstancedStruct.GetMutable<FTestStructGCInner>();
+			InnerInstanced.ObjC = TransientE;
+			InnerInstanced.ObjD = UObject::StaticClass();
+
+			Target = Temp;
+		}
+
+		static void InitializeOuterWrapped(TSharedStructT& Target, UObject* TransientA, UObject* TransientC, UObject* TransientE)
+		{
+			FSharedStruct TempOuter;
+			TempOuter.InitializeAs(FSharedStruct::StaticStruct(), nullptr);
+			FSharedStruct& TempInner = TempOuter.Get<FSharedStruct>();
+
+			TempInner.InitializeAs<FTestStructGCOuter>();
+			FTestStructGCOuter& Outer = TempInner.Get<FTestStructGCOuter>();
+			Outer.ObjA = TransientA;
+			Outer.ObjB = UObject::StaticClass();
+
+			Outer.NestedSharedStruct.InitializeAs<FTestStructGCInner>();
+			FTestStructGCInner& InnerShared = Outer.NestedSharedStruct.Get<FTestStructGCInner>();
+			InnerShared.ObjC = TransientC;
+			InnerShared.ObjD = UObject::StaticClass();
+
+			Outer.NestedInstancedStruct.InitializeAs<FTestStructGCInner>();
+			FTestStructGCInner& InnerInstanced = Outer.NestedInstancedStruct.GetMutable<FTestStructGCInner>();
+			InnerInstanced.ObjC = TransientE;
+			InnerInstanced.ObjD = UObject::StaticClass();
+
+			Target = TempOuter;
+		}
+
+		virtual bool InstantTest() override
+		{
+			UTestObjectWithSharedStructs* TestObject = NewObject<UTestObjectWithSharedStructs>();
+			TStrongObjectPtr<UObject> RootedObject(TestObject);
+
+			{
+				UObject* TransientA = NewObject<UBagTestObject1>(GetTransientPackage());
+				UObject* TransientC = NewObject<UBagTestObject1>(GetTransientPackage());
+				UObject* TransientE = NewObject<UBagTestObject1>(GetTransientPackage());
+				InitializePrimary(GetPrimaryStruct(*TestObject), TransientA, TransientC, TransientE);
+			}
+			{
+				UObject* TransientA = NewObject<UBagTestObject1>(GetTransientPackage());
+				UObject* TransientC = NewObject<UBagTestObject1>(GetTransientPackage());
+				UObject* TransientE = NewObject<UBagTestObject1>(GetTransientPackage());
+				InitializeOuterWrapped(GetOuterStruct(*TestObject), TransientA, TransientC, TransientE);
+			}
+
+			// Do 3 GC passes to exercise FStructSharedMemory::LastGCReachabilityFlag cycling
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+				{
+					const FTestStructGCOuter& OuterAfterGC = GetPrimaryStruct(*TestObject).template Get<FTestStructGCOuter>();
+					AITEST_NOT_NULL("Reference A should not be null after GC (transient object kept alive by UPROPERTY ARO)", OuterAfterGC.ObjA.Get());
+					AITEST_NOT_NULL("Reference B should not be null after GC (immortal class object)", OuterAfterGC.ObjB.Get());
+
+					const FTestStructGCInner& InnerSharedAfterGC = OuterAfterGC.NestedSharedStruct.Get<FTestStructGCInner>();
+					AITEST_NOT_NULL("Reference C should not be null after GC (transient object kept alive by UPROPERTY ARO)", InnerSharedAfterGC.ObjC.Get());
+					AITEST_NOT_NULL("Reference D should not be null after GC (immortal class object)", InnerSharedAfterGC.ObjD.Get());
+
+					const FTestStructGCInner& InnerInstancedAfterGC = OuterAfterGC.NestedInstancedStruct.Get<FTestStructGCInner>();
+					AITEST_NOT_NULL("Reference E should not be null after GC (transient object kept alive by UPROPERTY ARO)", InnerInstancedAfterGC.ObjC.Get());
+					AITEST_NOT_NULL("Reference F should not be null after GC (immortal class object)", InnerInstancedAfterGC.ObjD.Get());
+				}
+				{
+					const FSharedStruct& WrappedSharedAfterGC = GetOuterStruct(*TestObject).template Get<FSharedStruct>();
+					const FTestStructGCOuter& OuterAfterGC = WrappedSharedAfterGC.Get<FTestStructGCOuter>();
+					AITEST_NOT_NULL("Nested Reference A should not be null after GC (transient object kept alive by UPROPERTY ARO)", OuterAfterGC.ObjA.Get());
+					AITEST_NOT_NULL("Nested Reference B should not be null after GC (immortal class object)", OuterAfterGC.ObjB.Get());
+
+					const FTestStructGCInner& InnerSharedAfterGC = OuterAfterGC.NestedSharedStruct.Get<FTestStructGCInner>();
+					AITEST_NOT_NULL("Nested Reference C should not be null after GC (transient object kept alive by UPROPERTY ARO)", InnerSharedAfterGC.ObjC.Get());
+					AITEST_NOT_NULL("Nested Reference D should not be null after GC (immortal class object)", InnerSharedAfterGC.ObjD.Get());
+
+					const FTestStructGCInner& InnerInstancedAfterGC = OuterAfterGC.NestedInstancedStruct.Get<FTestStructGCInner>();
+					AITEST_NOT_NULL("Nested Reference E should not be null after GC (transient object kept alive by UPROPERTY ARO)", InnerInstancedAfterGC.ObjC.Get());
+					AITEST_NOT_NULL("Nested Reference F should not be null after GC (immortal class object)", InnerInstancedAfterGC.ObjD.Get());
+				}
+			}
+			return true;
+		}
+	};
+
+	using FTest_SharedStructGarbageCollection = TTest_SharedStructGarbageCollectionImpl<FSharedStruct>;
+	using FTest_ConstSharedStructGarbageCollection = TTest_SharedStructGarbageCollectionImpl<FConstSharedStruct>;
+
+	IMPLEMENT_AI_INSTANT_TEST(FTest_SharedStructGarbageCollection, "System.StructUtils.SharedStruct.GarbageCollection");
+	IMPLEMENT_AI_INSTANT_TEST(FTest_ConstSharedStructGarbageCollection, "System.StructUtils.SharedStruct.Const.GarbageCollection");
 }
 
 

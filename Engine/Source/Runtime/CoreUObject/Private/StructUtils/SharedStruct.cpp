@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "StructUtils/SharedStruct.h"
+#include "UObject/GarbageCollectionInternalFlags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SharedStruct)
 
@@ -13,11 +14,25 @@ bool FConstSharedStruct::Identical(const FConstSharedStruct* Other, uint32 PortF
 		&& GetScriptStruct() == Other->GetScriptStruct();
 }
 
-void FConstSharedStruct::AddStructReferencedObjects(class FReferenceCollector& Collector)
+void FConstSharedStruct::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
-	if (auto* Struct = GetScriptStructPtr(); Struct && *Struct)
+	if (!StructMemoryPtr)
 	{
-		Collector.AddReferencedObjects(*Struct, const_cast<uint8*>(GetMemory()));
+		return;
+	}
+
+	// Multiple FConstSharedStruct/FSharedStruct instances may share the same underlying FStructSharedMemory.
+	// Prevent duplicate reachability batching across GC workers by only processing the first caller per GC pass.
+	const TOptional<uint32> CurrentPassCounter = Collector.GetReachabilityPassCounter();
+	if (CurrentPassCounter.IsSet() && !StructMemoryPtr->MarkReachableForGCPass(CurrentPassCounter.GetValue()))
+	{
+		return;
+	}
+
+	if (TObjectPtr<const UScriptStruct>* StructPtr = GetScriptStructPtr(); StructPtr && *StructPtr)
+	{
+		Collector.AddReferencedObject(*StructPtr);
+		Collector.AddPropertyReferencesWithStructARO(*StructPtr, const_cast<uint8*>(GetMemory()));
 	}
 }
 
@@ -31,10 +46,24 @@ bool FSharedStruct::Identical(const FSharedStruct* Other, uint32 PortFlags) cons
 		&& GetScriptStruct() == Other->GetScriptStruct();
 }
 
-void FSharedStruct::AddStructReferencedObjects(class FReferenceCollector& Collector) const
+void FSharedStruct::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
-	if (auto* Struct = GetScriptStructPtr(); Struct && *Struct)
+	if (!StructMemoryPtr)
 	{
-		Collector.AddReferencedObjects(*Struct, const_cast<uint8*>(GetMemory()));
+		return;
+	}
+
+	// Multiple FConstSharedStruct/FSharedStruct instances may share the same underlying FStructSharedMemory.
+	// Prevent duplicate reachability batching across GC workers by only processing the first caller per GC pass.
+	const TOptional<uint32> CurrentPassCounter = Collector.GetReachabilityPassCounter();
+	if (CurrentPassCounter.IsSet() && !StructMemoryPtr->MarkReachableForGCPass(CurrentPassCounter.GetValue()))
+	{
+		return;
+	}
+
+	if (TObjectPtr<const UScriptStruct>* StructPtr = GetScriptStructPtr(); StructPtr && *StructPtr)
+	{
+		Collector.AddReferencedObject(*StructPtr);
+		Collector.AddPropertyReferencesWithStructARO(*StructPtr, const_cast<uint8*>(GetMemory()));
 	}
 }

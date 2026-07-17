@@ -29,6 +29,9 @@ class FGCFlags
 	/** Current EInternalObjectFlags value representing a maybe unreachable object */
 	static EInternalObjectFlags MaybeUnreachableObjectFlag;
 
+	/** Monotonically incrementing counter, advanced each GC pass by SwapReachableAndMaybeUnreachable. */
+	static uint32 ReachabilityPassCounter;
+
 public:
 
 	FORCEINLINE static void SetUnreachable(FUObjectItem* ObjectItem)
@@ -119,6 +122,11 @@ public:
 		// as we set the ReachableObject flag on all newly created objects
 		GUObjectArray.LockInternalArray();
 		Swap(ReachableObjectFlag, MaybeUnreachableObjectFlag);
+		++ReachabilityPassCounter;
+		if (ReachabilityPassCounter == 0)
+		{
+			ReachabilityPassCounter = 1; // skip 0 sentinel
+		}
 		GUObjectArray.UnlockInternalArray();
 	}
 
@@ -130,6 +138,11 @@ public:
 	FORCEINLINE static EInternalObjectFlags GetMaybeUnreachableFlagValue_ForGC()
 	{
 		return MaybeUnreachableObjectFlag;
+	}
+
+	FORCEINLINE static uint32 GetReachabilityPassCounter_ForGC()
+	{
+		return ReachabilityPassCounter;
 	}
 
 	FORCEINLINE static bool IsIncrementalGatherUnreachableSupported()

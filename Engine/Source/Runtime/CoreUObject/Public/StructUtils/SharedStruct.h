@@ -100,9 +100,15 @@ struct FStructSharedMemory
 		return *ObjectPtrDecay(ScriptStruct);
 	}
 
-	TObjectPtr<const UScriptStruct>& GetScriptStructPtr() 
+	TObjectPtr<const UScriptStruct>& GetScriptStructPtr()
 	{
 		return ScriptStruct;
+	}
+
+	// Returns true if this is the first call for the given GC pass, false if already processed by another worker.
+	bool MarkReachableForGCPass(uint32 PassIndex) const
+	{
+		return LastGCPassIndex.exchange(PassIndex, std::memory_order_acq_rel) != PassIndex;
 	}
 
 private:
@@ -130,10 +136,13 @@ private:
 
 	TObjectPtr<const UScriptStruct> ScriptStruct;
 
+	// Tracks which GC pass last processed this shared instance to prevent duplicate reachability batching across workers.
+	mutable std::atomic<uint32> LastGCPassIndex { 0 };
+
 	/**
 	 * Memory for the struct described by ScriptStruct will be allocated here using the 'Flexible array member' pattern.
 	 * Access this using GetMutableMemory() / GetMemory() to account for memory alignment.
-	 */ 
+	 */
 	uint8 StructMemory[0];
 };
 
