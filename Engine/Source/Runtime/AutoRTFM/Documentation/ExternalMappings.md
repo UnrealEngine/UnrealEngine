@@ -26,10 +26,10 @@ Function names use their mangled form.
 
 ## UnrealBuildTool integration
 
-Each target's `.Build.cs` file can associate AutoRTFM External Mapping Files with the target by appending to the module's `AutoRTFMExternalMappingFiles` list. For example:
+Each module's `.Build.cs` file can associate AutoRTFM External Mapping Files with the module by appending to the module's `AutoRTFMExternalMappingFiles` list. Paths are resolved relative to `Engine/Source`. For example:
 
 ```c#
-	AutoRTFMExternalMappingFiles.Add("Path/To/My/Mappings.aem");
+	AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/Internal.aem");
 ```
 
 The module and all modules that transitively depend on the module will be compiled using the mapping file.

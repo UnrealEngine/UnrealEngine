@@ -31,9 +31,8 @@ that time. AutoRTFM was disabled shortly after launch due to server stability is
 After the initial launch attempt, the team regrouped and devised a more robust launch plan. AutoRTFM
 was then successfully enabled for a small percentage of VkPlay games on public servers in Release
 34.10 (March 2025). As of Release 36.20 (July 2025), AutoRTFM is fully enabled for all VkPlay and
-VkEdit sessions. In Release 38.00 (November 2025), we plan to deprecate the ability to disable
-AutoRTFM in production. We are no longer testing Valkyrie in the AutoRTFM-off path, and features
-like the new VM rely on AutoRTFM to function.
+VkEdit sessions. The ability to disable AutoRTFM in production is deprecated. Valkyrie is no
+longer tested in the AutoRTFM-off path, and features like the new VM rely on AutoRTFM to function.
 
 When AutoRTFM is enabled, almost all game logic on the main thread automatically supports rollback
 without manual intervention. Unfortunately, some things have side effects that simply can’t be
@@ -89,16 +88,42 @@ changes to the heap, and we additionally have a list of `AbortTasks` to execute.
 might expect, these `AbortTasks` are the parallel opposite of the `CommitTasks`. For instance, 
 we need to ensure that memory isn’t just leaked if the user calls `malloc(Size)` and then 
 aborts the transaction. This is handled by generating an `AbortTask` inside of `malloc` 
-which frees the allocated data; in the event of an abort, this saves us from a leak. Users 
-can also call `OnAbort` to add work to the abort task list. Abort tasks are run in first-in, 
-last-out order.
+which frees the allocated data; in the event of an abort, this saves us from a leak.
+
+There are actually two abort task lists, which run at different points relative to the heap
+rollback. Work registered with `AutoRTFM::OnPreAbort` runs *before* the heap is rolled back,
+while work registered with `AutoRTFM::OnAbort` runs *after* the rollback is complete. Both
+lists are run in first-in, last-out order.
+
+## Other transaction callbacks
+
+Beyond `OnCommit`, `OnPreAbort` and `OnAbort`, a few more callbacks let you hook into the
+transaction lifecycle:
+
+- `AutoRTFM::OnComplete` runs after the outermost transaction has fully finished, whether it
+  committed or aborted. It runs after all the commit and abort tasks, and after any retries.
+  Its work list runs in first-in, first-out order.
+- `AutoRTFM::OnRetry` runs when the outermost transaction is retried as a result of
+  `AutoRTFM::CascadingRetryTransaction`, after the abort tasks have run and before the
+  transaction is restarted. Its work list runs in first-in, first-out order.
+- `AutoRTFM::PushOnCommitHandler` and `AutoRTFM::PushOnAbortHandler` register keyed handlers
+  that can later be removed with the matching `PopOnCommitHandler`, `PopOnAbortHandler`,
+  `PopAllOnCommitHandlers` or `PopAllOnAbortHandlers` calls. These are useful for scoped
+  mutations that need a commit or abort handler in place only until execution reaches the end
+  of the relevant scope.
+
+These callbacks behave specially when invoked from open code rather than closed code. By
+default `OnCommit` runs its work immediately, while `OnPreAbort`, `OnAbort`, `OnComplete`,
+`OnRetry` and the push/pop handlers ignore it. Passing `AutoRTFM::EOpenBehavior::SameAsClosed`
+instead registers the work with the active transaction as if the call had been made from
+closed code, provided there is one.
 
 ## Hazards
 
 Some APIs are inherently multi-threaded; these are considered hazards in AutoRTFM, since 
 our transactional model only has a single-threaded view of the world. These APIs intentionally 
 trigger a language failure and will need to be manually fixed up by a programmer. For 
-instance, `std::atomic<>` or `FThreadSafeCounter` are considered unsafe because they are 
+instance, atomic operations such as `std::atomic<>` are considered unsafe because they are 
 designed to communicate state across threads; it would be possible to automatically roll 
 back an atomic increment with an atomic decrement, but in general this wouldn’t be sufficient 
 to guarantee correct behavior of the entire program. The AutoRTFM team has designed transactionally 
@@ -201,12 +226,12 @@ comma.
 
 NOTE: Be aware that these settings are ignored in Shipping builds!
 
-| AutoRTFM mode  | Server Flags                                                                        |
-| :------------- | :---------------------------------------------------------------------------------- |
-| Disable        | `-dpcvars=AutoRTFMRuntimeEnabled=off`      *or* `-dpcvars=AutoRTFMRuntimeEnabled=0` |
-| Enabled        | `-dpcvars=AutoRTFMRuntimeEnabled=on`       *or* `-dpcvars=AutoRTFMRuntimeEnabled=1` |
-| Force-disabled | `-dpcvars=AutoRTFMRuntimeEnabled=forceoff` *or* `-dpcvars=AutoRTFMRuntimeEnabled=2` |
-| Force-enabled  | `-dpcvars=AutoRTFMRuntimeEnabled=forceon`  *or* `-dpcvars=AutoRTFMRuntimeEnabled=3` |
+| AutoRTFM mode  | Server Flags                              |
+| :------------- | :---------------------------------------- |
+| Disable        | `-dpcvars=AutoRTFMRuntimeEnabled=off`      |
+| Enabled        | `-dpcvars=AutoRTFMRuntimeEnabled=on`       |
+| Force-disabled | `-dpcvars=AutoRTFMRuntimeEnabled=forceoff` |
+| Force-enabled  | `-dpcvars=AutoRTFMRuntimeEnabled=forceon`  |
 
 | Retry Validation Mode | Server Flags                           |
 | :-------------------- | :------------------------------------- |
@@ -219,3 +244,28 @@ NOTE: Be aware that these settings are ignored in Shipping builds!
 | 0.1% chance to enable AutoRTFM | `-dpcvars=AutoRTFMEnabledProbability=0.1`  |
 | 5% chance to enable AutoRTFM   | `-dpcvars=AutoRTFMEnabledProbability=5.0`  |
 | 50% chance to enable AutoRTFM  | `-dpcvars=AutoRTFMEnabledProbability=50.0` |
+
+The following flag controls what happens when the runtime hits an internal abort. The
+`default` value leaves the current setting unchanged.
+
+| Internal Abort Action                  | Server Flags                                   |
+| :------------------------------------- | :--------------------------------------------- |
+| Leave unchanged (default)              | `-dpcvars=AutoRTFMInternalAbortAction=default` |
+| Crash on an internal abort             | `-dpcvars=AutoRTFMInternalAbortAction=crash`   |
+| Recover via a normal transaction abort | `-dpcvars=AutoRTFMInternalAbortAction=abort`   |
+
+The following flags configure the AutoRTFM sanitizer and are only present in builds compiled
+with sanitizer instrumentation (the `-fsanitize=autortfm` compiler flag). For the sanitizer
+mode, the `default` value leaves the current setting unchanged.
+
+| AutoRTFM Sanitizer Mode   | Server Flags                             |
+| :------------------------ | :--------------------------------------- |
+| Leave unchanged (default) | `-dpcvars=AutoRTFMSanitizerMode=default` |
+| Disable                   | `-dpcvars=AutoRTFMSanitizerMode=disable` |
+| Warn on failure           | `-dpcvars=AutoRTFMSanitizerMode=warn`    |
+| Error on failure          | `-dpcvars=AutoRTFMSanitizerMode=error`   |
+
+| Record Closed-Write Callstacks | Server Flags                                              |
+| :----------------------------- | :------------------------------------------------------- |
+| Disable                        | `-dpcvars=AutoRTFMSanitizerRecordWriteCallstacks=disable` |
+| Enable                         | `-dpcvars=AutoRTFMSanitizerRecordWriteCallstacks=enable`  |
