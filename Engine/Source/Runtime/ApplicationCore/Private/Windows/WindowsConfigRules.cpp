@@ -367,6 +367,7 @@ void FWindowsConfigRules::SetStandardPredefinedVars()
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_TotalPhysicalGB"), TotalPhysicalGB);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_TotalVirtualGB"), TotalVirtualGB);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_IsHandheld"), FWindowsPlatformMisc::IsDeviceGamingHandheld() ? TEXT("1") : TEXT("0"));
+	PredefinedConfigRuleVars.Emplace(TEXT("SRC_IsWine"), FWindowsPlatformMisc::IsWine() ? TEXT("1") : TEXT("0"));
 
 	const FWindowsGPUInfo GPUInfo = FWindowsD3D::GetExpectedGPUInfo();
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_ExpectedGPUVendorId"), FString::Printf(TEXT("%u"), GPUInfo.VendorId));
