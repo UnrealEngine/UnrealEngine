@@ -203,7 +203,7 @@ UActorComponent* UNiagaraDataInterfaceActorComponent::ResolveComponent(FNiagaraS
 		}
 	}
 
-	return SourceActorRef.IsValid() ? SourceActorRef.Get()->GetRootComponent() : nullptr;
+	return SourceActorRef.IsLoaded() ? SourceActorRef.Get()->GetRootComponent() : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA

@@ -95,7 +95,7 @@ void UHLODProxy::Clean()
 		bool bRemoveEntry = false;
 
 		// Invalid actor means that it has been deleted so we shouldnt hold onto its data
-		if(!LODActor.IsValid())
+		if(!LODActor.IsLoaded())
 		{
 			bRemoveEntry = true;
 		}
