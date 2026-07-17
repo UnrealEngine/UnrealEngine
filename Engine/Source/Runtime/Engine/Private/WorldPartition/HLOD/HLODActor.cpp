@@ -531,7 +531,10 @@ void AWorldPartitionHLOD::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bo
 
 			// Find all assets being edited
 			IEditorAssetProvider* AssetProvider = GetEditorAssetProvider();
-			check(AssetProvider);
+			if (AssetProvider == nullptr) // At editor exit, provider is null and nothing to close
+			{
+				return;
+			}
 			TArray<UObject*> AllAssets = AssetProvider->GetAllEditedAssets();
 
 			for (UObject* Asset : AllAssets)
