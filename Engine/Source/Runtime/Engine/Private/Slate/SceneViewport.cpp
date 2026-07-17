@@ -5,6 +5,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameEngine.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Widgets/SViewport.h"
 #include "EngineLogs.h"
 #include "Misc/App.h"
@@ -2167,6 +2169,30 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 		HDRPaperWhiteInNits = OutHDRMetaData.HDRPaperWhiteInNits;
 		LimitingColorSpace = OutHDRMetaData.LimitingColorSpace;
 		bHDRViewport = OutHDRMetaData.bHDRSupported;
+
+		// Report the game viewport's effective HDR output state to logs, perf captures and crash reports.
+		// The swapchain state here is the truth: an HDR-enabled setting can still resolve to SDR output
+		// when the window's display can't do HDR.
+		if (IsCurrentlyGameViewport())
+		{
+			static FString ReportedHDRState;
+			FString CurrentHDRState = FString::Printf(TEXT("%d:%d:%d"),
+				bHDRViewport ? 1 : 0,
+				FMath::RoundToInt32(MaximumLuminanceInNits),
+				FMath::RoundToInt32(HDRPaperWhiteInNits));
+			if (ReportedHDRState != CurrentHDRState)
+			{
+				ReportedHDRState = MoveTemp(CurrentHDRState);
+
+				CSV_METADATA(TEXT("HDR"), bHDRViewport ? TEXT("1") : TEXT("0"));
+				FGenericCrashContext::SetEngineData(TEXT("RHI.HDREnabled"), bHDRViewport ? TEXT("true") : TEXT("false"));
+
+				UE_LOG(LogViewport, Log, TEXT("HDR output %s: displayMaxLuminance=%d, paperWhite=%d"),
+					bHDRViewport ? TEXT("enabled") : TEXT("disabled"),
+					FMath::RoundToInt32(MaximumLuminanceInNits),
+					FMath::RoundToInt32(HDRPaperWhiteInNits));
+			}
+		}
 
 		BeginInitResource(this);
 
