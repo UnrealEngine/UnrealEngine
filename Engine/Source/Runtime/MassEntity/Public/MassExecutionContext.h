@@ -520,6 +520,11 @@ public:
 		return CurrentArchetypeCompositionBitSet.Contains<T>();
 	}
 
+	const FMassElementBitSet& GetCurrentArchetypeCompositionBitSet() const
+	{
+		return CurrentArchetypeCompositionBitSet;
+	}
+
 #if WITH_MASSENTITY_DEBUG
 	FColor DebugGetArchetypeColor() const
 	{
