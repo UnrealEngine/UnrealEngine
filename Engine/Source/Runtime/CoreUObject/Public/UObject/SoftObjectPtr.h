@@ -16,6 +16,16 @@
 
 #include <type_traits>
 
+#ifndef UE_DEPRECATE_SOFTOBJECTPTR_OPERATORBOOL_AND_ISVALID
+#define UE_DEPRECATE_SOFTOBJECTPTR_OPERATORBOOL_AND_ISVALID 1
+#endif
+
+#if UE_DEPRECATE_SOFTOBJECTPTR_OPERATORBOOL_AND_ISVALID
+#define UE_DEPRECATE_SOFTOBJECTPTR_OPERATOR_BOOL_AND_ISVALID_DEPRECATED(Message) UE_DEPRECATED(5.9, Message)
+#else
+#define UE_DEPRECATE_SOFTOBJECTPTR_OPERATOR_BOOL_AND_ISVALID_DEPRECATED(Message)
+#endif
+
 /**
  * TIsSoftObjectPointerType
  * Trait for recognizing 'soft' (path-based) object pointer types
@@ -425,15 +435,10 @@ public:
 		return SoftObjectPtr.ToSoftObjectPath().LoadAsync(MoveTemp(InCompletionDelegate), MoveTemp(InOptionalParams));
 	}
 
-	/**  
-	 * Test if this points to a live UObject
-	 *
-	 * @return true if Get() would return a valid non-null pointer
-	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const
+	UE_DEPRECATE_SOFTOBJECTPTR_OPERATOR_BOOL_AND_ISVALID_DEPRECATED("IsValid is deprecated due to ambiguity. Use IsLoaded, IsPending or IsNull as needed.")
+	[[nodiscard]] UE_REWRITE bool IsValid() const
 	{
-		// This does the runtime type check
-		return Get() != nullptr;
+		return IsLoaded();
 	}
 
 	/**  
@@ -503,10 +508,10 @@ public:
 		return ToSoftObjectPath().GetAssetName();
 	}
 
-	/** Dereference soft pointer to see if it points somewhere valid */
-	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
+	UE_DEPRECATE_SOFTOBJECTPTR_OPERATOR_BOOL_AND_ISVALID_DEPRECATED("Explicit operator bool has been deprecated. Use IsLoaded, IsPending or IsNull explicitly")
+	[[nodiscard]] UE_REWRITE explicit operator bool() const
 	{
-		return IsValid();
+		return IsLoaded();
 	}
 
 	/** Hash function */
@@ -691,16 +696,11 @@ public:
 	{
 		return Get();
 	}
-
-	/**  
-	 * Test if this points to a live UObject
-	 *
-	 * @return true if Get() would return a valid non-null pointer
-	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const
+	
+	UE_DEPRECATE_SOFTOBJECTPTR_OPERATOR_BOOL_AND_ISVALID_DEPRECATED("IsValid is deprecated due to ambiguity. Use IsLoaded, IsPending or IsNull as needed.")
+	[[nodiscard]] UE_REWRITE bool IsValid() const
 	{
-		// This also does the UClass type check
-		return Get() != nullptr;
+		return IsLoaded();
 	}
 
 	/**  
@@ -770,10 +770,10 @@ public:
 		return ToSoftObjectPath().GetAssetName();
 	}
 
-	/** Dereference soft pointer to see if it points somewhere valid */
-	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
+	UE_DEPRECATE_SOFTOBJECTPTR_OPERATOR_BOOL_AND_ISVALID_DEPRECATED("Explicit operator bool has been deprecated. Use IsLoaded, IsPending or IsNull explicitly")
+	[[nodiscard]] UE_REWRITE explicit operator bool() const
 	{
-		return IsValid();
+		return IsLoaded();
 	}
 
 	/** Hash function */
