@@ -7,6 +7,7 @@ using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Compute;
 using EpicGames.Horde.Compute.Transports;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Utilities;
 using HordeAgent.Services;
 using HordeCommon.Rpc.Messages;
 using HordeCommon.Rpc.Tasks;
@@ -84,10 +85,10 @@ namespace HordeAgent.Leases.Handlers
 						
 						Dictionary<string, string?> newEnvVars = new ()
 						{
-							["UE_HORDE_SHARED_DIR"] = sharedDir.FullName,
-							["UE_HORDE_TERMINATION_SIGNAL_FILE"] = _settings.CurrentValue.GetTerminationSignalFile().FullName,
-							["UE_HORDE_CPU_COUNT"] = Convert.ToString(_settings.CurrentValue.CpuCount ?? Environment.ProcessorCount),
-							["UE_HORDE_CPU_MULTIPLIER"] = Convert.ToString(_settings.CurrentValue.CpuMultiplier, CultureInfo.InvariantCulture),
+							[HordeEnvKeys.SharedDirPath] = sharedDir.FullName,
+							[HordeEnvKeys.TerminationSignalFile] = _settings.CurrentValue.GetTerminationSignalFile().FullName,
+							[HordeEnvKeys.CpuCount] = Convert.ToString(_settings.CurrentValue.CpuCount ?? Environment.ProcessorCount),
+							[HordeEnvKeys.CpuMultiplier] = Convert.ToString(_settings.CurrentValue.CpuMultiplier, CultureInfo.InvariantCulture),
 						};
 						
 						AgentMessageHandler worker = new AgentMessageHandler(sandboxDir, newEnvVars, false, _settings.CurrentValue.WineExecutablePath, _settings.CurrentValue.ContainerEngineExecutablePath, logger);

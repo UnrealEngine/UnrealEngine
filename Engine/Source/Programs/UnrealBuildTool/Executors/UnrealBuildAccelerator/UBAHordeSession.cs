@@ -10,6 +10,7 @@ using EpicGames.Horde.Compute;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenTelemetry.Trace;
@@ -619,10 +620,10 @@ namespace UnrealBuildTool
 							arguments.Add("-killtcphogs");
 						}
 
-						arguments.Add("-Dir=%UE_HORDE_SHARED_DIR%/Uba");
-						arguments.Add("-Eventfile=%UE_HORDE_TERMINATION_SIGNAL_FILE%");
-						arguments.Add("-MaxCpu=%UE_HORDE_CPU_COUNT%");
-						arguments.Add("-MulCpu=%UE_HORDE_CPU_MULTIPLIER%");
+						arguments.Add($"-Dir=%{HordeEnvKeys.SharedDirPath}%/Uba");
+						arguments.Add($"-Eventfile=%{HordeEnvKeys.TerminationSignalFile}%");
+						arguments.Add($"-MaxCpu=%{HordeEnvKeys.CpuCount}%");
+						arguments.Add($"-MulCpu=%{HordeEnvKeys.CpuMultiplier}%");
 						arguments.Add("-MaxCon=8");
 						arguments.Add($"-MaxWorkers={_hordeConfig.HordeMaxWorkers}");
 						arguments.Add($"-MaxIdle={_hordeConfig.HordeMaxIdle}");

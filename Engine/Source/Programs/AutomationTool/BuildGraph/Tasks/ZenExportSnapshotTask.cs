@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
@@ -703,19 +704,19 @@ namespace AutomationTool.Tasks
 
 							// Add keys for the job that's executing
 							string? stepId = null;
-							string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
+							string? jobId = HordeEnvVars.JobId;
 							if (!String.IsNullOrEmpty(jobId))
 							{
 								metadata.AppendFormat(";job={0}", jobId);
 
-								stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+								stepId = HordeEnvVars.StepId;
 								if (!String.IsNullOrEmpty(stepId))
 								{
 									metadata.AppendFormat(";step={0}", stepId);
 								}
 							}
 
-							string? hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
+							string? hordeUrl = HordeEnvVars.HordeUrl?.ToString();
 							// if we are running in horde and have the required environment variables we append a link back to the horde job into metadata
 							if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
 							{

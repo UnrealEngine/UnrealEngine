@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 
 #pragma warning disable SYSLIB0014
 
@@ -467,8 +468,8 @@ namespace AutomationTool.DeviceReservation
 						Duration = Duration,
 						ReservationDetails = ReservationDetails,
 						PoolId = PoolID,
-						JobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID"),
-						StepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID"),
+						JobId = HordeEnvVars.JobId,
+						StepId = HordeEnvVars.StepId,
 						DeviceName = DeviceName,
 						Tags = Tags
 					});

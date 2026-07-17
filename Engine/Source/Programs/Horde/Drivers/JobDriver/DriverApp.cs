@@ -23,12 +23,12 @@ namespace JobDriver
 		/// </summary>
 		public static async Task<int> Main(string[] args)
 		{
-			string? taskArg = Environment.GetEnvironmentVariable("UE_HORDE_JOB_DRIVER_TASK_ARG");
+			string? taskArg = HordeEnvVars.JobDriverTaskArg;
 			if (!String.IsNullOrEmpty(taskArg))
 			{
 				Array.Resize(ref args, args.Length + 1);
 				args[^1] = taskArg;
-				Environment.SetEnvironmentVariable("UE_HORDE_JOB_DRIVER_TASK_ARG", null);
+				Environment.SetEnvironmentVariable(HordeEnvKeys.JobDriverTaskArg, null);
 			}
 
 			CommandLineArguments arguments = new CommandLineArguments(args);
@@ -74,7 +74,7 @@ namespace JobDriver
 			// Read any OpenTelemetry settings as an env var, so we can bootstrap it during dependency injection setup
 			// Passing it as an argument is too late in startup
 			OpenTelemetrySettings openTelemetrySettings = new();
-			string? otelSettingsJson = Environment.GetEnvironmentVariable("UE_HORDE_OTEL_SETTINGS");
+			string? otelSettingsJson = HordeEnvVars.OtelSettings;
 			if (otelSettingsJson != null)
 			{
 				try

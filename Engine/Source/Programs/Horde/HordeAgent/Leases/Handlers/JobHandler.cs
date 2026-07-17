@@ -27,7 +27,6 @@ namespace HordeAgent.Leases.Handlers
 		private ManagedProcessGroup? _driverProcessGroup;
 		private readonly string? _driverCancelEventName;
 		private readonly EventWaitHandle? _driverCancelEvent;
-		private const string DriverCancelEventKeyName = "UE_HORDE_JOB_EXECUTOR_ABORT_EVENT_NAME";
 		const double BytesPerMegabyte = 1024.0 * 1024.0;
 		private WindowsProcessMemoryTracker? _memoryTracker;
 
@@ -137,23 +136,23 @@ namespace HordeAgent.Leases.Handlers
 			span.SetAttribute("horde.job.driver_name", driverName);
 
 			Dictionary<string, string> environment = ManagedProcess.GetCurrentEnvVars();
-			environment["UE_HORDE_JOB_DRIVER_TASK_ARG"] = $"-Task={Convert.ToBase64String(executeTask.ToByteArray())}";
+			environment[HordeEnvKeys.JobDriverTaskArg] = $"-Task={Convert.ToBase64String(executeTask.ToByteArray())}";
 
 			try
 			{
-				environment[HordeHttpClient.HordeUrlEnvVarName] = session.HordeClient.ServerUrl.ToString();
-				environment[HordeHttpClient.HordeTokenEnvVarName] = executeTask.Token;
+				environment[HordeEnvKeys.HordeUrl] = session.HordeClient.ServerUrl.ToString();
+				environment[HordeEnvKeys.HordeToken] = executeTask.Token;
 				environment["UE_LOG_JSON_TO_STDOUT"] = "1";
-				environment["UE_HORDE_OTEL_SETTINGS"] = OpenTelemetrySettingsExtensions.Serialize(_settings.CurrentValue.OpenTelemetry, true);
+				environment[HordeEnvKeys.OtelSettings] = OpenTelemetrySettingsExtensions.Serialize(_settings.CurrentValue.OpenTelemetry, true);
 				if (_settings.CurrentValue.TempStorageMaxBatchSize.HasValue)
 				{
-					environment["UE_HORDE_TEMP_STORAGE_MAX_BATCH_SIZE"] = Convert.ToString(_settings.CurrentValue.TempStorageMaxBatchSize.Value, CultureInfo.InvariantCulture);
+					environment[HordeEnvKeys.TempStorageMaxBatchSize] = Convert.ToString(_settings.CurrentValue.TempStorageMaxBatchSize.Value, CultureInfo.InvariantCulture);
 				}
-				environment["UE_HORDE_LOG_OPTIONAL_INPUT_FAILURE_AS_WARNING"] = _settings.CurrentValue.LogOptionalInputFailureAsWarning ? "1" : "0";
+				environment[HordeEnvKeys.LogOptionalInputFailureAsWarning] = _settings.CurrentValue.LogOptionalInputFailureAsWarning ? "1" : "0";
 
 				if (_driverCancelEventName != null)
 				{
-					environment[DriverCancelEventKeyName] = _driverCancelEventName;
+					environment[HordeEnvKeys.JobExecutorAbortEvent] = _driverCancelEventName;
 				}
 
 				// Need to know the driver process ID for cancellation, use an alternative to RunDotNetProcessAsync
@@ -213,7 +212,7 @@ namespace HordeAgent.Leases.Handlers
 					// must be bounded independently of the lease cap (which has already fired by this point) - an
 					// unbounded wait here could re-introduce the very hang the lease cap guards against. The cap is
 					// generous because cleanup can legitimately involve a long-running Perforce workspace teardown.
-					environment["UE_HORDE_JOB_BATCH_CLEANUP"] = "1";
+					environment[HordeEnvKeys.JobBatchCleanup] = "1";
 					TimeSpan maxCleanupDuration = _settings.CurrentValue.MaxJobCleanupDuration;
 					using CancellationTokenSource cleanupCancelSource = new();
 					if (maxCleanupDuration > TimeSpan.Zero)

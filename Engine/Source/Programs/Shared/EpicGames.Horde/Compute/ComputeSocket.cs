@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Compute.Buffers;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -84,11 +85,6 @@ namespace EpicGames.Horde.Compute
 	/// </summary>
 	public sealed class WorkerComputeSocket : ComputeSocket, IDisposable
 	{
-		/// <summary>
-		/// Name of the environment variable for passing the name of the compute channel
-		/// </summary>
-		public const string IpcEnvVar = "UE_HORDE_COMPUTE_IPC";
-
 		readonly ComputeBufferWriter _commandBufferWriter;
 		readonly List<ComputeBuffer> _buffers = [];
 		readonly ILogger _logger;
@@ -119,10 +115,10 @@ namespace EpicGames.Horde.Compute
 		/// <param name="logger">Logger for diagnostic messages</param>
 		public static WorkerComputeSocket Open(ILogger logger)
 		{
-			string? baseName = Environment.GetEnvironmentVariable(IpcEnvVar);
+			string? baseName = HordeEnvVars.ComputeIpc;
 			if (baseName == null)
 			{
-				throw new InvalidOperationException($"Environment variable {IpcEnvVar} is not defined; cannot connect as worker.");
+				throw new InvalidOperationException($"Environment variable {HordeEnvKeys.ComputeIpc} is not defined; cannot connect as worker.");
 			}
 
 			return Open(baseName, logger);
@@ -183,7 +179,7 @@ namespace EpicGames.Horde.Compute
 		readonly ILogger _logger;
 
 		/// <summary>
-		/// Name of the buffer to pass via <see cref="WorkerComputeSocket.IpcEnvVar"/>
+		/// Name of the buffer to pass via <see cref="WorkerComputeSocket"/>
 		/// </summary>
 		public string BufferName => _ipcBuffer.Name;
 

@@ -52,14 +52,12 @@ namespace HordeAgent.Commands.Compute
 
 				// Keep in sync with HordeAgent.Leases.Handlers.ComputeHandler; any new reserved UE_HORDE_*
 				// key added there must be mirrored here so the loopback harness stays faithful.
-				// String literals (not HordeEnvKeys) match the convention in ComputeHandler and
-				// JobExecutor - see the HordeEnvKeys class comment for the deployment rationale.
 				Dictionary<string, string?> envVars = new()
 				{
-					["UE_HORDE_SHARED_DIR"] = sharedDir.FullName,
-					["UE_HORDE_TERMINATION_SIGNAL_FILE"] = terminationSignalFile.FullName,
-					["UE_HORDE_CPU_COUNT"] = Convert.ToString(Environment.ProcessorCount, CultureInfo.InvariantCulture),
-					["UE_HORDE_CPU_MULTIPLIER"] = Convert.ToString(1.0, CultureInfo.InvariantCulture),
+					[HordeEnvKeys.SharedDirPath] = sharedDir.FullName,
+					[HordeEnvKeys.TerminationSignalFile] = terminationSignalFile.FullName,
+					[HordeEnvKeys.CpuCount] = Convert.ToString(Environment.ProcessorCount, CultureInfo.InvariantCulture),
+					[HordeEnvKeys.CpuMultiplier] = Convert.ToString(1.0, CultureInfo.InvariantCulture),
 				};
 
 				AgentMessageHandler worker = new AgentMessageHandler(sandboxDir, envVars, false, WineExecutablePath, ContainerEngineExecutablePath, logger);

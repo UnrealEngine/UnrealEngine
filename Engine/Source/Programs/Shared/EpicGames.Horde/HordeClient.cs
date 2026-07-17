@@ -20,6 +20,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Backends;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Tools;
+using EpicGames.Horde.Utilities;
 using EpicGames.OIDC;
 using Grpc.Core;
 using Grpc.Net.Client;
@@ -209,9 +210,9 @@ namespace EpicGames.Horde
 		ServerComputeClient CreateComputeClient()
 		{
 			string? sessionId = null;
-			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
-			string? batchId = Environment.GetEnvironmentVariable("UE_HORDE_BATCHID");
-			string? stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+			string? jobId = HordeEnvVars.JobId;
+			string? batchId = HordeEnvVars.BatchId;
+			string? stepId = HordeEnvVars.StepId;
 
 			if (jobId != null && batchId != null && stepId != null)
 			{

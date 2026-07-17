@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using UnrealBuildBase;
 using System.Text.RegularExpressions;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 using static AutomationTool.CommandUtils;
@@ -129,8 +130,8 @@ namespace BuildScripts.Automation
 							Writer.WriteObjectStart();
 							Writer.WriteValue("Change", Change.ToString());
 
-							string JobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
-							string HordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
+							string JobId = HordeEnvVars.JobId;
+							string HordeUrl = HordeEnvVars.HordeUrl?.ToString();
 							if (!String.IsNullOrEmpty(JobId) && !String.IsNullOrEmpty(HordeUrl))
 							{
 								Writer.WriteValue("Url", $"{HordeUrl}job/{JobId}");

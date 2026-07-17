@@ -11,6 +11,7 @@ using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
+using EpicGames.Horde.Utilities;
 using Horde.Common.Rpc;
 using Microsoft.Extensions.Logging;
 
@@ -779,7 +780,7 @@ namespace JobDriver.Utility
 					throw new TempStorageException($"Missing block \"{blockName}\" from node \"{nodeName}\". If running Horde against a 5.4 or earlier version of Unreal Engine, please make sure you have integrated //UE5/Main/Engine/Source/Programs/AutomationTool/BuildGraph/BuildGraph.cs#70.");
 				}
 
-				_ = Int32.TryParse(Environment.GetEnvironmentVariable("UE_HORDE_TEMP_STORAGE_MAX_BATCH_SIZE"), out int maxBatchSize);
+				_ = Int32.TryParse(HordeEnvVars.TempStorageMaxBatchSize, out int maxBatchSize);
 
 				for (int attempt = 0; ; attempt++)
 				{

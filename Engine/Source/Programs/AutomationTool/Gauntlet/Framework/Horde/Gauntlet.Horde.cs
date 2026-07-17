@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EpicGames.Horde.Utilities;
 
 #nullable enable
 
@@ -29,23 +30,7 @@ namespace Gauntlet
 		{
 			get
 			{
-				return Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
-			}
-		}
-
-		static public string? StepId
-		{
-			get
-			{
-				return Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
-			}
-		}
-
-		static public string? StepName
-		{
-			get
-			{
-				return Environment.GetEnvironmentVariable("UE_HORDE_STEPNAME");
+				return HordeEnvVars.JobId;
 			}
 		}
 
@@ -249,7 +234,7 @@ namespace Gauntlet
 
 				if (buildSource != null)
 				{
-					CommandUtils.AddHordeJobMetadata(EpicGames.Horde.Jobs.JobId.Parse(JobId!), null, new Dictionary<string, List<string>> { { StepId!, new List<string> { $"BuildName=${buildSource.BuildName}?display=true" } } }).Wait();
+					CommandUtils.AddHordeJobMetadata(EpicGames.Horde.Jobs.JobId.Parse(HordeEnvVars.JobId!), null, new Dictionary<string, List<string>> { { HordeEnvVars.StepId!, new List<string> { $"BuildName=${buildSource.BuildName}?display=true" } } }).Wait();
 				}
 
 			}
@@ -304,7 +289,7 @@ namespace Gauntlet
 					DirectoryInfo TestDataOutputFolder = new DirectoryInfo(Path.Combine(CommandUtils.CmdEnv.EngineSavedFolder, "TestData"));
 					if (TestDataOutputFolder.Exists && TestDataOutputFolder.GetFiles("*.json", SearchOption.TopDirectoryOnly).Any())
 					{
-						Markdown.AppendLine($"* **Test Results**: [Open report](/test-automation?job={JobId}&step={StepId})");
+						Markdown.AppendLine($"* **Test Results**: [Open report](/test-automation?job={HordeEnvVars.JobId}&step={HordeEnvVars.StepId})");
 					}
 					else
 					{
@@ -371,7 +356,7 @@ namespace Gauntlet
 					{
 						DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
 					};
-					JobSummaryReport report = new JobSummaryReport() { name = $"{StepName} Summary", fileName = MarkdownFilename };
+					JobSummaryReport report = new JobSummaryReport() { name = $"{HordeEnvVars.StepName} Summary", fileName = MarkdownFilename };
 					File.WriteAllText(Path.Combine(LogFolder, "GauntletJobSummary.report.json"), JsonSerializer.Serialize(report, options));
 				}
 				bHasGeneratedJobReport = true;

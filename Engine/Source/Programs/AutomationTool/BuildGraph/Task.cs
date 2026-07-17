@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 using UnrealBuildBase;
@@ -450,23 +451,13 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Name of the environment variable containing cleanup commands
-		/// </summary>
-		public const string CleanupScriptEnvVarName = "UE_HORDE_CLEANUP";
-
-		/// <summary>
-		/// Name of the environment variable containing lease cleanup commands
-		/// </summary>
-		public const string LeaseCleanupScriptEnvVarName = "UE_HORDE_LEASE_CLEANUP";
-
-		/// <summary>
 		/// Add cleanup commands to run after the step completes
 		/// </summary>
 		/// <param name="newLines">Lines to add to the cleanup script</param>
 		/// <param name="lease">Whether to add the commands to run on lease termination</param>
 		public static async Task AddCleanupCommandsAsync(IEnumerable<string> newLines, bool lease = false)
 		{
-			string? cleanupScriptEnvVar = Environment.GetEnvironmentVariable(lease ? LeaseCleanupScriptEnvVarName : CleanupScriptEnvVarName);
+			string? cleanupScriptEnvVar = lease ? HordeEnvVars.LeaseCleanupScriptPath : HordeEnvVars.CleanupScriptPath;
 			if (!String.IsNullOrEmpty(cleanupScriptEnvVar))
 			{
 				FileReference cleanupScript = new FileReference(cleanupScriptEnvVar);
@@ -475,20 +466,15 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Name of the environment variable containing a file to write Horde graph updates to
-		/// </summary>
-		public const string GraphUpdateEnvVarName = "UE_HORDE_GRAPH_UPDATE";
-
-		/// <summary>
 		/// Updates the graph currently used by Horde
 		/// </summary>
 		/// <param name="job">Context for the current job that is being executed</param>
 		public static void UpdateGraphForHorde(JobContext job)
 		{
-			string? exportGraphFile = Environment.GetEnvironmentVariable(GraphUpdateEnvVarName);
+			string? exportGraphFile = HordeEnvVars.GraphUpdatePath;
 			if (String.IsNullOrEmpty(exportGraphFile))
 			{
-				throw new Exception($"Missing environment variable {GraphUpdateEnvVarName}. This is required to update graphs on Horde.");
+				throw new Exception($"Missing environment variable {HordeEnvKeys.GraphUpdatePath}. This is required to update graphs on Horde.");
 			}
 
 			List<string> newParams = new List<string>();

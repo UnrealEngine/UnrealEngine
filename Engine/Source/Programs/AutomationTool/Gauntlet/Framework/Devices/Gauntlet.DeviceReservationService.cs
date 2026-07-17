@@ -5,6 +5,7 @@ using AutomationTool.DeviceReservation;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -133,10 +134,10 @@ namespace Gauntlet
 				try
 				{
 					// Allow these to throw null
-					string JobIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_JOBID")!;
+					string JobIdEnvVar = HordeEnvVars.JobId!;
 					HordeJobId = JobId.Parse(JobIdEnvVar);
 
-					string StepIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STEPID")!;
+					string StepIdEnvVar = HordeEnvVars.StepId!;
 					HordeStepId = JobStepId.Parse(StepIdEnvVar);
 				}
 				catch
@@ -529,7 +530,7 @@ namespace Gauntlet
 			if (Job.Batches == null)
 			{
 				throw new AutomationException("Failed to retrieve the job's batch info because the batch info was null." +
-					"Ensure the UE_HORDE_JOBID is set to an existing job's id that contains relevant batch info");
+					$"Ensure the {HordeEnvKeys.JobId} is set to an existing job's id that contains relevant batch info");
 			}
 
 			return Job.Batches

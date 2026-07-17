@@ -4,6 +4,7 @@ using System.Collections.Specialized;
 using System.Text.RegularExpressions;
 using System.Web;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using JobDriver.Utility;
 using Horde.Common.Rpc;
 using HordeCommon.Rpc.Messages;
@@ -94,7 +95,7 @@ namespace JobDriver.Execution
 			}
 
 			// Execute batch start command if configured via environment variable
-			await ExecuteBatchCommandFromEnvAsync(BatchStartCommandEnvVar, BatchStartCommandTimeoutEnvVar, logger, cancellationToken);
+			await ExecuteBatchCommandFromEnvAsync(HordeEnvKeys.BatchStartCommand, HordeEnvKeys.BatchStartCommandTimeout, logger, cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -119,7 +120,7 @@ namespace JobDriver.Execution
 			DirectoryReference workspaceDir = _workspace.SyncDir;
 
 			// Execute batch end command if configured via environment variable
-			await ExecuteBatchCommandFromEnvAsync(BatchEndCommandEnvVar, BatchEndCommandTimeoutEnvVar, logger, cancellationToken);
+			await ExecuteBatchCommandFromEnvAsync(HordeEnvKeys.BatchEndCommand, HordeEnvKeys.BatchEndCommandTimeout, logger, cancellationToken);
 
 			await ExecuteLeaseCleanupScriptAsync(workspaceDir, logger);
 			await TerminateProcessesAsync(TerminateCondition.AfterBatch, logger);

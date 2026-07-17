@@ -12,6 +12,7 @@ using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -106,7 +107,7 @@ namespace AutomationTool.Tasks
 			}
 
 			// Substitute tokens in the caller-supplied report text.
-			string hordeUrl = (Environment.GetEnvironmentVariable("UE_HORDE_URL") ?? "").TrimEnd('/');
+			string hordeUrl = (HordeEnvVars.HordeUrl?.ToString() ?? "").TrimEnd('/');
 			string text = _summaryParameters.ReportText
 				.Replace("{ArtifactId}", uploadedArtifactid, StringComparison.Ordinal)
 				.Replace("{HordeUrl}", hordeUrl, StringComparison.Ordinal);

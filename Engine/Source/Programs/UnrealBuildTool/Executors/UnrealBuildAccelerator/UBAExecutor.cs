@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using EpicGames.UBA;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -366,12 +367,12 @@ namespace UnrealBuildTool
 			_session = ISessionServer.CreateSessionServer(serverCreateInfo);
 			_trace = _session.GetTrace();
 
-			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
+			string? jobId = HordeEnvVars.JobId;
 			if (jobId != null)
 			{
-				string hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL") ?? "";
-				string stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID") ?? "unknown";
-				string streamId = Environment.GetEnvironmentVariable("UE_HORDE_STREAMID") ?? "unknown-stream";
+				string hordeUrl = HordeEnvVars.HordeUrl?.ToString() ?? "";
+				string stepId = HordeEnvVars.StepId ?? "unknown";
+				string streamId = HordeEnvVars.StreamId ?? "unknown-stream";
 				_sessionHyperlink = $"{hordeUrl}job/{jobId}?step={stepId} ({streamId})";
 
 				_session.AddInfo(_sessionHyperlink);

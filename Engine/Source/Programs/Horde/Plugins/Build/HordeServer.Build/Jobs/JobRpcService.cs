@@ -14,6 +14,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Utilities;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Horde.Common.Rpc;
@@ -431,9 +432,9 @@ namespace HordeServer.Jobs
 					templateName = template != null ? template.Name : templateName;
 				}
 
-				response.EnvVars.Add("UE_HORDE_TEMPLATEID", job.TemplateId.ToString());
-				response.EnvVars.Add("UE_HORDE_TEMPLATENAME", templateName);
-				response.EnvVars.Add("UE_HORDE_STEPNAME", node.Name);
+				response.EnvVars.Add(HordeEnvKeys.TemplateId, job.TemplateId.ToString());
+				response.EnvVars.Add(HordeEnvKeys.TemplateName, templateName);
+				response.EnvVars.Add(HordeEnvKeys.StepName, node.Name);
 
 				foreach (StreamTag tag in streamConfig.StreamTags)
 				{
@@ -448,7 +449,7 @@ namespace HordeServer.Jobs
 				IJobStepRef? lastStep = await _jobStepRefCollection.GetPrevStepForNodeAsync(job.StreamId, job.TemplateId, node.Name, job.CommitId);
 				if (lastStep != null)
 				{
-					response.EnvVars.Add("UE_HORDE_LAST_CL", lastStep.CommitId.ToString());
+					response.EnvVars.Add(HordeEnvKeys.LastChange, lastStep.CommitId.ToString());
 
 					CommitIdWithOrder? lastSuccessCommitId = null;
 					if (lastStep.Outcome == JobStepOutcome.Success)
@@ -494,11 +495,11 @@ namespace HordeServer.Jobs
 
 					if (lastSuccessCommitId != null)
 					{
-						response.EnvVars.Add("UE_HORDE_LAST_SUCCESS_CL", lastSuccessCommitId.ToString());
+						response.EnvVars.Add(HordeEnvKeys.LastSuccessChange, lastSuccessCommitId.ToString());
 					}
 					if (lastWarningCommitId != null)
 					{
-						response.EnvVars.Add("UE_HORDE_LAST_WARNING_CL", lastWarningCommitId.ToString());
+						response.EnvVars.Add(HordeEnvKeys.LastWarningChange, lastWarningCommitId.ToString());
 					}
 				}
 

@@ -15,6 +15,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
+using EpicGames.Horde.Utilities;
 using Grpc.Core;
 using JobDriver.Parser;
 using JobDriver.Utility;
@@ -350,8 +351,6 @@ namespace JobDriver.Execution
 		/// </remarks>
 		internal EventWaitHandle? _abortHandle;
 
-		const string AbortEventKeyName = "UE_HORDE_JOB_EXECUTOR_ABORT_EVENT_NAME";
-
 		readonly PosixSignalRegistration? _sigTermHandler;
 
 		/// <summary>
@@ -377,7 +376,7 @@ namespace JobDriver.Execution
 			Tracer = tracer;
 			Logger = logger;
 
-			(_abortHandle, _sigTermHandler) = CreateAbortEvent(Environment.GetEnvironmentVariable(AbortEventKeyName), SigTermHandler);
+			(_abortHandle, _sigTermHandler) = CreateAbortEvent(HordeEnvVars.JobExecutorAbortEvent, SigTermHandler);
 		}
 
 		private static (EventWaitHandle?, PosixSignalRegistration?) CreateAbortEvent(string? name, Action<PosixSignalContext> handler)
@@ -500,7 +499,7 @@ namespace JobDriver.Execution
 		/// </summary>
 		protected virtual async Task ExecuteInternalAsync(ILogger logger, CancellationToken cancellationToken)
 		{
-			string? cleanupVar = Environment.GetEnvironmentVariable("UE_HORDE_JOB_BATCH_CLEANUP");
+			string? cleanupVar = HordeEnvVars.JobBatchCleanup;
 			if (cleanupVar != null && Int32.TryParse(cleanupVar, out int v) && v != 0)
 			{
 				logger.LogInformation("Cleaning up failed job batch.");
@@ -826,12 +825,12 @@ namespace JobDriver.Execution
 			Batch = batch;
 			JobRpc = await HordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
-			EnvVars[HordeHttpClient.HordeUrlEnvVarName] = HordeClient.ServerUrl.ToString();
+			EnvVars[HordeEnvKeys.HordeUrl] = HordeClient.ServerUrl.ToString();
 
 			string? accessToken = await HordeClient.GetAccessTokenAsync(false, cancellationToken);
 			if (accessToken != null)
 			{
-				EnvVars[HordeHttpClient.HordeTokenEnvVarName] = accessToken;
+				EnvVars[HordeEnvKeys.HordeToken] = accessToken;
 			}
 
 			// Setup the agent type
@@ -1517,7 +1516,7 @@ namespace JobDriver.Execution
 				}
 				catch (Exception ex) when (ex is not OperationCanceledException)
 				{
-					if (Environment.GetEnvironmentVariable("UE_HORDE_LOG_OPTIONAL_INPUT_FAILURE_AS_WARNING") == "1")
+					if (HordeEnvVars.LogOptionalInputFailureAsWarning == "1")
 					{
 						logger.LogWarning(ex, "Failed to read optional input {OptionalInput} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
 					}
@@ -2026,26 +2025,6 @@ namespace JobDriver.Execution
 		}
 
 		/// <summary>
-		/// Environment variable name for a command to execute at the start of a batch
-		/// </summary>
-		protected const string BatchStartCommandEnvVar = "UE_HORDE_BATCH_START_COMMAND";
-
-		/// <summary>
-		/// Environment variable name for a timeout (in seconds) for the batch start command
-		/// </summary>
-		protected const string BatchStartCommandTimeoutEnvVar = "UE_HORDE_BATCH_START_COMMAND_TIMEOUT";
-
-		/// <summary>
-		/// Environment variable name for a command to execute at the end of a batch
-		/// </summary>
-		protected const string BatchEndCommandEnvVar = "UE_HORDE_BATCH_END_COMMAND";
-
-		/// <summary>
-		/// Environment variable name for a timeout (in seconds) for the batch end command
-		/// </summary>
-		protected const string BatchEndCommandTimeoutEnvVar = "UE_HORDE_BATCH_END_COMMAND_TIMEOUT";
-
-		/// <summary>
 		/// Default timeout for batch commands
 		/// </summary>
 		private static readonly TimeSpan s_batchCommandDefaultTimeout = TimeSpan.FromSeconds(60);
@@ -2273,37 +2252,37 @@ namespace JobDriver.Execution
 
 			FileReference graphUpdateFile = FileReference.Combine(workspaceDir, $"{EnginePath}/Saved/Horde/Graph.json");
 			FileUtils.ForceDeleteFile(graphUpdateFile);
-			newEnvVars["UE_HORDE_GRAPH_UPDATE"] = graphUpdateFile.FullName;
+			newEnvVars[HordeEnvKeys.GraphUpdatePath] = graphUpdateFile.FullName;
 
 			try
 			{
 				// TODO: These are AWS specific, this should be extended to handle more clouds or for licensees to be able to set these
-				newEnvVars["UE_HORDE_AVAILABILITY_ZONE"] = Amazon.Util.EC2InstanceMetadata.AvailabilityZone ?? "";
-				newEnvVars["UE_HORDE_REGION"] = Amazon.Util.EC2InstanceMetadata.Region?.DisplayName ?? "";
+				newEnvVars[HordeEnvKeys.AvailabilityZone] = Amazon.Util.EC2InstanceMetadata.AvailabilityZone ?? "";
+				newEnvVars[HordeEnvKeys.Region] = Amazon.Util.EC2InstanceMetadata.Region?.DisplayName ?? "";
 			}
 			catch
 			{
 			}
 
-			newEnvVars["UE_HORDE_LEASEID"] = LeaseId.ToString();
-			newEnvVars["UE_HORDE_JOBID"] = JobId.ToString();
-			newEnvVars["UE_HORDE_BATCHID"] = BatchId.ToString();
-			newEnvVars["UE_HORDE_STEPID"] = step.StepId.ToString();
-			newEnvVars["UE_HORDE_STREAMID"] = Batch.StreamId;
+			newEnvVars[HordeEnvKeys.LeaseId] = LeaseId.ToString();
+			newEnvVars[HordeEnvKeys.JobId] = JobId.ToString();
+			newEnvVars[HordeEnvKeys.BatchId] = BatchId.ToString();
+			newEnvVars[HordeEnvKeys.StepId] = step.StepId.ToString();
+			newEnvVars[HordeEnvKeys.StreamId] = Batch.StreamId;
 
 			// Enable structured logging output
 			newEnvVars["UE_LOG_JSON_TO_STDOUT"] = "1";
 
 			// Pass the location of the cleanup script to the job
 			FileReference cleanupScript = GetCleanupScript(workspaceDir);
-			newEnvVars["UE_HORDE_CLEANUP"] = cleanupScript.FullName;
+			newEnvVars[HordeEnvKeys.CleanupScriptPath] = cleanupScript.FullName;
 
 			// Pass the location of the cleanup script to the job
 			FileReference leaseCleanupScript = GetLeaseCleanupScript(workspaceDir);
-			newEnvVars["UE_HORDE_LEASE_CLEANUP"] = leaseCleanupScript.FullName;
+			newEnvVars[HordeEnvKeys.LeaseCleanupScriptPath] = leaseCleanupScript.FullName;
 
 			// Set up the shared working dir
-			newEnvVars["UE_HORDE_SHARED_DIR"] = DirectoryReference.Combine(WorkingDir, "Saved").FullName;
+			newEnvVars[HordeEnvKeys.SharedDirPath] = DirectoryReference.Combine(WorkingDir, "Saved").FullName;
 
 			// Disable the S3DDC. This is technically a Fortnite-specific setting, but affects a large number of branches and is hard to retrofit. 
 			// Setting here for now, since it's likely to be temporary.
@@ -2314,7 +2293,7 @@ namespace JobDriver.Execution
 
 			// Log all the environment variables to the log
 			HashSet<string> credentialKeys = new HashSet<string>(step.Credentials.Keys.Select(credentialKey => ConformEnvironmentVariableName(credentialKey)), StringComparer.OrdinalIgnoreCase);
-			credentialKeys.Add(ConformEnvironmentVariableName(HordeHttpClient.HordeTokenEnvVarName));
+			credentialKeys.Add(ConformEnvironmentVariableName(HordeEnvKeys.HordeToken));
 
 			foreach (KeyValuePair<string, string> envVar in newEnvVars.OrderBy(x => x.Key))
 			{

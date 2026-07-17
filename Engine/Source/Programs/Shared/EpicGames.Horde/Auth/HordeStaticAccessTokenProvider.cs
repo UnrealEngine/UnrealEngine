@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using EpicGames.Horde.Utilities;
 using EpicGames.OIDC;
 using Microsoft.Extensions.Options;
 
@@ -19,13 +20,13 @@ internal sealed class HordeStaticAccessTokenProvider(IOptionsSnapshot<HordeOptio
 			}
 
 			// Check environment variables for an access token matching the current server
-			string? hordeUrlEnvVar = Environment.GetEnvironmentVariable(HordeHttpClient.HordeUrlEnvVarName);
+			string? hordeUrlEnvVar = HordeEnvVars.HordeUrl?.ToString();
 			if (!String.IsNullOrEmpty(hordeUrlEnvVar))
 			{
 				Uri hordeUrl = new(hordeUrlEnvVar);
 				if (_options.Value.ServerUrl == null || String.Equals(_options.Value.ServerUrl.Host, hordeUrl.Host, StringComparison.OrdinalIgnoreCase))
 				{
-					string? hordeToken = Environment.GetEnvironmentVariable(HordeHttpClient.HordeTokenEnvVarName);
+					string? hordeToken = HordeEnvVars.HordeToken;
 					if (!String.IsNullOrEmpty(hordeToken))
 					{
 						return hordeToken;

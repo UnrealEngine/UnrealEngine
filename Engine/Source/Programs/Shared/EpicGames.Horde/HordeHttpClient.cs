@@ -49,16 +49,6 @@ namespace EpicGames.Horde
 	public sealed class HordeHttpClient : IDisposable
 	{
 		/// <summary>
-		/// Name of an environment variable containing the Horde server URL
-		/// </summary>
-		public const string HordeUrlEnvVarName = "UE_HORDE_URL";
-
-		/// <summary>
-		/// Name of an environment variable containing a token for connecting to the Horde server
-		/// </summary>
-		public const string HordeTokenEnvVarName = "UE_HORDE_TOKEN";
-
-		/// <summary>
 		/// Name of clients created from the http client factory
 		/// </summary>
 		public const string HttpClientName = "HordeHttpClient";

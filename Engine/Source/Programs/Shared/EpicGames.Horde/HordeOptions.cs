@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using EpicGames.Core;
 using EpicGames.Horde.Storage.Bundles;
+using EpicGames.Horde.Utilities;
 using Microsoft.Win32;
 
 namespace EpicGames.Horde
@@ -69,7 +70,7 @@ namespace EpicGames.Horde
 		/// </summary>
 		public static Uri? GetServerUrlFromEnvironment()
 		{
-			string? hordeUrlEnvVar = Environment.GetEnvironmentVariable(HordeHttpClient.HordeUrlEnvVarName);
+			string? hordeUrlEnvVar = HordeEnvVars.HordeUrl?.ToString();
 			if (String.IsNullOrEmpty(hordeUrlEnvVar))
 			{
 				return null;

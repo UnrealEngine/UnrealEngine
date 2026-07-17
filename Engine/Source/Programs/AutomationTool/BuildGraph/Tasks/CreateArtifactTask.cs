@@ -16,6 +16,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Symbols;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -138,12 +139,12 @@ namespace AutomationTool.Tasks
 			List<string> metadata = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			// Add keys for the job that's executing
-			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
+			string? jobId = HordeEnvVars.JobId;
 			if (!String.IsNullOrEmpty(jobId))
 			{
 				keys.Add($"job:{jobId}");
 
-				string? stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+				string? stepId = HordeEnvVars.StepId;
 				if (!String.IsNullOrEmpty(stepId))
 				{
 					keys.Add($"job:{jobId}/step:{stepId}");
@@ -157,14 +158,14 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				string? streamIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STREAMID");
+				string? streamIdEnvVar = HordeEnvVars.StreamId;
 				if (!String.IsNullOrEmpty(streamIdEnvVar))
 				{
 					StreamId = new StreamId(streamIdEnvVar);
 				}
 				else
 				{
-					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
+					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
 				}
 			}
 

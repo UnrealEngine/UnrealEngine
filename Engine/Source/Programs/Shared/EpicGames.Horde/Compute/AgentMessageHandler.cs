@@ -15,6 +15,7 @@ using EpicGames.Horde.Compute.Buffers;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Compute
@@ -307,7 +308,7 @@ namespace EpicGames.Horde.Compute
 
 			await using (WorkerComputeSocketBridge server = await WorkerComputeSocketBridge.CreateAsync(socket, _logger))
 			{
-				newEnvVars[WorkerComputeSocket.IpcEnvVar] = server.BufferName;
+				newEnvVars[HordeEnvKeys.ComputeIpc] = server.BufferName;
 
 				_logger.LogInformation("Launching {Executable} {Arguments}", CommandLineArguments.Quote(executable), CommandLineArguments.Join(arguments));
 
@@ -520,7 +521,7 @@ namespace EpicGames.Horde.Compute
 			// Bind-mount UE_HORDE_SHARED_DIR at the same path inside the container so tools (e.g. UBA)
 			// that consult the env var resolve to a working path. The key is trustworthy here because
 			// ResolveEnvVars enforces the reserved-keys rule, so a client cannot redirect this mount.
-			if (resolvedEnvVars.TryGetValue("UE_HORDE_SHARED_DIR", out string? sharedDirPath) && !String.IsNullOrEmpty(sharedDirPath))
+			if (resolvedEnvVars.TryGetValue(HordeEnvKeys.SharedDirPath, out string? sharedDirPath) && !String.IsNullOrEmpty(sharedDirPath))
 			{
 				// Ensure the directory exists so the container engine does not create a root-owned
 				// empty directory as a side effect of the mount.

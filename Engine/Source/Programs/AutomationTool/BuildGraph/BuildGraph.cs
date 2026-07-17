@@ -12,6 +12,7 @@ using System.Xml;
 using EpicGames.BuildGraph;
 using EpicGames.BuildGraph.Expressions;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using EpicGames.MCP.Automation;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
@@ -1073,13 +1074,13 @@ namespace AutomationTool
 			{
 				_logger = logger;
 
-				string? cleanupScriptEnvVar = Environment.GetEnvironmentVariable(CustomTask.CleanupScriptEnvVarName);
+				string? cleanupScriptEnvVar = HordeEnvVars.CleanupScriptPath;
 				if (String.IsNullOrEmpty(cleanupScriptEnvVar))
 				{
 					string extension = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "bat" : "sh";
 					_scriptFile = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", $"OnExit.{extension}");
 					FileReference.Delete(_scriptFile);
-					Environment.SetEnvironmentVariable(CustomTask.CleanupScriptEnvVarName, _scriptFile.FullName);
+					Environment.SetEnvironmentVariable(HordeEnvKeys.CleanupScriptPath, _scriptFile.FullName);
 				}
 			}
 
@@ -1099,7 +1100,7 @@ namespace AutomationTool
 							CommandUtils.Run(BuildHostPlatform.Current.Shell.FullName, CommandLineArguments.Quote(_scriptFile.FullName));
 						}
 					}
-					Environment.SetEnvironmentVariable(CustomTask.CleanupScriptEnvVarName, null);
+					Environment.SetEnvironmentVariable(HordeEnvKeys.CleanupScriptPath, null);
 				}
 			}
 		}

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Web;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using EpicGames.Perforce;
 using EpicGames.Perforce.Managed;
 using Horde.Common.Rpc;
@@ -169,7 +170,7 @@ namespace JobDriver.Execution
 			}
 
 			// Execute batch start command if configured via environment variable
-			await ExecuteBatchCommandFromEnvAsync(BatchStartCommandEnvVar, BatchStartCommandTimeoutEnvVar, logger, cancellationToken);
+			await ExecuteBatchCommandFromEnvAsync(HordeEnvKeys.BatchStartCommand, HordeEnvKeys.BatchStartCommandTimeout, logger, cancellationToken);
 		}
 
 		internal static void DeleteEngineUserSettings(ILogger logger)
@@ -242,7 +243,7 @@ namespace JobDriver.Execution
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			// Execute batch end command if configured via environment variable
-			await ExecuteBatchCommandFromEnvAsync(BatchEndCommandEnvVar, BatchEndCommandTimeoutEnvVar, logger, cancellationToken);
+			await ExecuteBatchCommandFromEnvAsync(HordeEnvKeys.BatchEndCommand, HordeEnvKeys.BatchEndCommandTimeout, logger, cancellationToken);
 
 			await ExecuteLeaseCleanupScriptAsync(_workspace.WorkspaceDir, logger);
 			await TerminateProcessesAsync(TerminateCondition.AfterBatch, logger);

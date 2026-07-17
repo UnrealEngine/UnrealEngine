@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Core.Telemetry;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -299,7 +300,7 @@ namespace UnrealBuildTool
 #endif
 
 		const string ConfigCategoryPrefix = "StudioTelemetry.";
-		static readonly string? _hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
+		static readonly string? _hordeUrl = HordeEnvVars.HordeUrl?.ToString();
 
 		// Lazy to defer resolution until an event is first sent
 		readonly Lazy<TelemetryMetadata> _metadata = new(() =>
@@ -323,13 +324,13 @@ namespace UnrealBuildTool
 				Get()._descriptor,
 				buildBranchName,
 				Unreal.IsBuildMachine(),
-				Environment.GetEnvironmentVariable("UE_HORDE_BATCHID"),
-				Environment.GetEnvironmentVariable("UE_HORDE_JOBID"),
-				Environment.GetEnvironmentVariable("UE_HORDE_URL"),
-				Environment.GetEnvironmentVariable("UE_HORDE_STEPID"),
-				Environment.GetEnvironmentVariable("UE_HORDE_STEPNAME"),
-				Environment.GetEnvironmentVariable("UE_HORDE_TEMPLATEID"),
-				Environment.GetEnvironmentVariable("UE_HORDE_TEMPLATENAME")
+				HordeEnvVars.BatchId,
+				HordeEnvVars.JobId,
+				HordeEnvVars.HordeUrl?.ToString(),
+				HordeEnvVars.StepId,
+				HordeEnvVars.StepName,
+				HordeEnvVars.TemplateId,
+				HordeEnvVars.TemplateName
 			);
 		});
 

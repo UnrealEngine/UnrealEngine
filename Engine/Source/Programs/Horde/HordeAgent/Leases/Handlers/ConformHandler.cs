@@ -4,6 +4,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Utilities;
 using Google.Protobuf;
 using HordeAgent.Services;
 using HordeCommon.Rpc.Messages;
@@ -40,9 +41,9 @@ namespace HordeAgent.Leases.Handlers
 			FileReference driverAssembly = FileReference.Combine(new DirectoryReference(AppContext.BaseDirectory), "JobDriver", "JobDriver.dll");
 
 			Dictionary<string, string> environment = ManagedProcess.GetCurrentEnvVars();
-			environment["UE_HORDE_JOB_DRIVER_TASK_ARG"] = $"-Task={Convert.ToBase64String(conformTask.ToByteArray())}";
-			environment[HordeHttpClient.HordeUrlEnvVarName] = session.HordeClient.ServerUrl.ToString();
-			environment[HordeHttpClient.HordeTokenEnvVarName] = await session.HordeClient.GetAccessTokenAsync(false, cancellationToken) ?? String.Empty;
+			environment[HordeEnvKeys.JobDriverTaskArg] = $"-Task={Convert.ToBase64String(conformTask.ToByteArray())}";
+			environment[HordeEnvKeys.HordeUrl] = session.HordeClient.ServerUrl.ToString();
+			environment[HordeEnvKeys.HordeToken] = await session.HordeClient.GetAccessTokenAsync(false, cancellationToken) ?? String.Empty;
 			environment["UE_LOG_JSON_TO_STDOUT"] = "1";
 
 			int exitCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, serverLogger, cancellationToken);

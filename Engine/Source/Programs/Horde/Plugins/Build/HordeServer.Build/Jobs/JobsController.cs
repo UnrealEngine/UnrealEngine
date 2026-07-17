@@ -12,6 +12,7 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using EpicGames.Horde.Utilities;
 using HordeServer.Auditing;
 using HordeServer.Acls;
 using HordeServer.Agents;
@@ -178,10 +179,10 @@ namespace HordeServer.Jobs
 					if (shelfInfo!.Tags != null)
 					{
 						string tagList = String.Join(";", shelfInfo.Tags.Select(x => x.ToString()));
-						environment.Add("UE_HORDE_PREFLIGHT_TAGS", tagList);
+						environment.Add(HordeEnvKeys.PreflightTags, tagList);
 					}
 
-					environment.Add("UE_HORDE_PREFLIGHT_CL", preflightChange.Value.ToString());
+					environment.Add(HordeEnvKeys.PreflightChange, preflightChange.Value.ToString());
 				}
 				else
 				{

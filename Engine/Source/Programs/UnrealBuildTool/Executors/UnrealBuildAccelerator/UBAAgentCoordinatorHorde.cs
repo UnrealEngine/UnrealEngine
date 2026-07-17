@@ -6,6 +6,7 @@ using EpicGames.Horde;
 using EpicGames.Horde.Compute;
 using EpicGames.Horde.Compute.Clients;
 using EpicGames.Horde.Server;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -33,7 +34,7 @@ namespace UnrealBuildTool
 
 			if (Unreal.IsBuildMachine())
 			{
-				string? hordeUrl = System.Environment.GetEnvironmentVariable("UE_HORDE_URL");
+				string? hordeUrl = HordeEnvVars.HordeUrl?.ToString();
 				if (!String.IsNullOrEmpty(hordeUrl))
 				{
 					config.HordeServer = hordeUrl;
@@ -107,7 +108,7 @@ namespace UnrealBuildTool
 
 		public DirectoryReference? GetUBARootDir()
 		{
-			DirectoryReference? hordeSharedDir = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_HORDE_SHARED_DIR"));
+			DirectoryReference? hordeSharedDir = DirectoryReference.FromString(HordeEnvVars.SharedDirPath);
 			if (hordeSharedDir != null)
 			{
 				return DirectoryReference.Combine(hordeSharedDir, "UbaHost");

@@ -741,12 +741,12 @@ namespace AutomationTool.Tasks
 			List<string> keys = new List<string>();
 
 			// Add keys for the job that's executing
-			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
+			string? jobId = HordeEnvVars.JobId;
 			if (!String.IsNullOrEmpty(jobId))
 			{
 				keys.Add($"job:{jobId}");
 
-				string? stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+				string? stepId = HordeEnvVars.StepId;
 				if (!String.IsNullOrEmpty(stepId))
 				{
 					keys.Add($"job:{jobId}/step:{stepId}");
