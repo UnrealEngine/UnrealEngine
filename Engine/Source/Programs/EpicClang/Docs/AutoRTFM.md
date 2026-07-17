@@ -808,12 +808,23 @@ by another call to the same pointer with equal or greater size.
 
 #### 8. Magic Prefix Data (`ApplyMagicConstant`)
 
-Every function gets prefix data enabling O(1) open-to-closed lookup at runtime:
+Prefix data enables O(1) open-to-closed lookup at runtime. It is only emitted
+when AutoRTFM instrumentation is enabled for the translation unit (`-fautortfm`).
+A translation unit compiled with EpicClang but without `-fautortfm` receives no
+prefix data on any function, so merely switching a module to EpicClang does not
+bloat the binary with per-function prefix words.
+
+For an instrumented translation unit, `ApplyMagicConstant` runs over every
+function:
 - If the function has a closed variant: stores the closed function pointer (Windows)
   or a relative offset (Linux) with a magic constant in the upper bits.
-- If no closed variant: stores zero.
-- Disabled via `-autortfm-no-magic-prefix` for shared objects where relocations
-  aren't feasible.
+- If the function has no closed variant: no prefix data is attached. The runtime
+  therefore treats the absence of the magic prefix in the bytes preceding an open
+  function as "no closed variant" (see the collision-risk note below).
+- `-autortfm-no-magic-prefix` overrides both cases and stores a zero 64-bit prefix
+  on every function instead. This is used for shared objects where relocating an
+  absolute closed pointer is not feasible, and it reserves space so the prefix can
+  still be updated at runtime without shifting function addresses.
 
 On Windows, the patched `IMAGE_COMDAT_SELECT_ANY` selector in
 `lld/COFF/InputFiles.cpp` (see [Platform Differences](#platform-differences))
@@ -822,6 +833,27 @@ at runtime: when two `linkonce_odr` template instantiations with the same name
 collide, the linker keeps the one whose prefix bytes are non-zero. The Windows
 build therefore skips emitting the global open-to-closed table that the Linux
 build still relies on (see [Global Constructor Injection](#10-global-constructor-injection)).
+
+**Magic constant collision risk.** When closed code calls a function pointer
+whose target has no AutoRTFM prefix, `FunctionMapLookupUsingMagicPrefix` (in
+`Engine/Source/Runtime/AutoRTFM/Private/FunctionMapInlines.h`) still reads the
+eight bytes immediately preceding the entry and inspects the top sixteen bits.
+Because the target is stored little-endian, those sixteen bits are the two bytes
+that physically precede the entry, so a false positive requires the byte at
+`entry-1` to equal `0xA2` and the byte at `entry-2` to be one of `0x71`, `0x72`,
+or `0x73` (see the `MagicPrefix` family in `AutoRTFM/Constants.h`). In practice
+the byte at `entry-1` is either linker alignment padding (`0xCC` on Windows LLD,
+`0x00` or a NOP on ELF) or the last byte of the preceding function's terminating
+instruction (`0xC3` for an x86-64 `ret`, `0xD6` for an AArch64 `ret`, `0x14`
+through `0x17` for an AArch64 tail branch), none of which is `0xA2`, so a
+collision is very unlikely. It is not impossible, because a preceding function
+can abut the entry with no padding and end on an arbitrary immediate or
+displacement byte. A false positive is always a false *positive* rather than a
+missed lookup, since the fast path only ever adds hits; the exhaustive fallback
+in `FunctionMapLookup` recovers the correct answer whenever the magic is absent.
+The high byte `0xA2` is deliberately chosen to avoid the common padding and
+terminator bytes above, and any future change to the constant should preserve
+that property.
 
 #### 9. ICF Defeat (`DefeatTheDreadedICF`)
 

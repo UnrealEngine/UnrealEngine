@@ -1237,13 +1237,6 @@ struct AutoRTFMInstrumentationPassImpl final
                 F.setPrefixData(ConstantExpr::getAdd(PosOffsetMagicPrefix, Offset));
             }
         }
-        else if (!IFM.IsInstrumentedClone(&F))
-        {
-            // Store null as the prefix data when AutoRTFM is disabled
-            // just to help the case where we try and call a function
-            // that should be transactionalized but isn't.
-            F.setPrefixData(Constant::getNullValue(Ty.Int64));
-        }
     }
 
     void Run()
@@ -1314,13 +1307,13 @@ struct AutoRTFMInstrumentationPassImpl final
             RemoveRedundantLookupCalls();
         }
 
-        for (Function& F : M.functions())
-        {
-            ApplyMagicConstant(F);
-        }
-
         if (AutoRTFMEnabled)
         {
+            for (Function& F : M.functions())
+            {
+                ApplyMagicConstant(F);
+            }
+
             DefeatTheDreadedICF();
             InjectConstructor();
         }
