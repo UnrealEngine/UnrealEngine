@@ -602,9 +602,16 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesEOSGS::JoinLobby(FJoinLobby::Params&& I
 			return LeaveLobbyDuringJoin(InAsyncOp, Params.LocalAccountId, LobbyData, MoveTemp(Result.GetErrorValue()));
 		}
 		else
-		{		
+		{
 			return MakeFulfilledPromise<void>().GetFuture();
 		}
+	})
+	// Step 5b. Now that the join succeeded and we have member visibility, refresh member data so pre-existing members are populated.
+	.Then([this](TOnlineAsyncOp<FJoinLobby>& InAsyncOp)
+	{
+		const TSharedRef<FLobbyDataEOS>& LobbyData = GetOpDataChecked<TSharedRef<FLobbyDataEOS>>(InAsyncOp, UE_ONLINE_LOBBY_EOS_KEY_NAME_LOBBY_DATA);
+		const TSharedRef<FLobbyDetailsEOS>& LobbyDetails = GetOpDataChecked<TSharedRef<FLobbyDetailsEOS>>(InAsyncOp, UE_ONLINE_LOBBY_EOS_KEY_NAME_LOBBY_DETAILS);
+		return LobbyData->RefreshFromLobbyDetails(LobbyDetails);
 	})
 	// Step 6. Set member attributes.
 	.Then([this](TOnlineAsyncOp<FJoinLobby>& InAsyncOp)

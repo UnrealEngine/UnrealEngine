@@ -379,6 +379,9 @@ public:
 	 */
 	TSharedPtr<FLobbyDetailsEOS> GetActiveLobbyDetails() const;
 
+	// Refresh client-side member data from an up-to-date, member-visible lobby details handle.
+	TFuture<void> RefreshFromLobbyDetails(const TSharedRef<FLobbyDetailsEOS>& LobbyDetails);
+
 private:
 	template <typename, ESPMode>
 	friend class SharedPointerInternals::TIntrusiveReferenceController;
@@ -387,6 +390,12 @@ private:
 		const TSharedRef<FLobbyClientData>& LobbyClientData,
 		const TSharedRef<FLobbyDetailsInfoEOS>& LobbyDetailsInfo,
 		FUnregisterFn UnregisterFn);
+
+	// Applies a service snapshot (member data + attributes) onto the given client data. Shared by Create and RefreshFromLobbyDetails.
+	static TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>> ApplyServiceSnapshot(
+		const TSharedRef<FLobbyClientData>& LobbyClientData,
+		const TSharedRef<FLobbyDetailsEOS>& LobbyDetails,
+		FLobbyServiceSnapshot&& LobbySnapshot);
 
 	TSharedRef<FLobbyClientData> LobbyClientData;
 	TSharedRef<FLobbyDetailsInfoEOS> LobbyDetailsInfo;

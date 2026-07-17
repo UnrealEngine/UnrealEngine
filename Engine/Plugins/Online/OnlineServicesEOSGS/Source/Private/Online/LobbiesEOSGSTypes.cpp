@@ -28,12 +28,10 @@ EOS_EComparisonOp TranslateSearchComparison(ESchemaAttributeComparisonOp Op)
 	case ESchemaAttributeComparisonOp::LessThan:			return EOS_EComparisonOp::EOS_CO_LESSTHAN;
 	case ESchemaAttributeComparisonOp::LessThanEquals:		return EOS_EComparisonOp::EOS_CO_LESSTHANOREQUAL;
 	case ESchemaAttributeComparisonOp::Near:				return EOS_EComparisonOp::EOS_CO_DISTANCE;
-	case ESchemaAttributeComparisonOp::In:					return EOS_EComparisonOp::EOS_CO_ONEOF;
+	case ESchemaAttributeComparisonOp::In:					return EOS_EComparisonOp::EOS_CO_ANYOF;
 	case ESchemaAttributeComparisonOp::NotIn:				return EOS_EComparisonOp::EOS_CO_NOTANYOF;
 
 	// todo:
-	// EOS_EComparisonOp::EOS_CO_ANYOF
-	// EOS_EComparisonOp::EOS_CO_NOTONEOF
 	// EOS_EComparisonOp::EOS_CO_CONTAINS
 	}
 }
@@ -798,6 +796,35 @@ FLobbyDataEOS::FLobbyDataEOS(
 {
 }
 
+TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>> FLobbyDataEOS::ApplyServiceSnapshot(
+	const TSharedRef<FLobbyClientData>& LobbyClientData,
+	const TSharedRef<FLobbyDetailsEOS>& LobbyDetails,
+	FLobbyServiceSnapshot&& LobbySnapshot)
+{
+	// Fetch member data and apply them to the lobby.
+	TMap<FAccountId, FLobbyMemberServiceSnapshot> MemberSnapshots;
+	for (FAccountId MemberAccountId : LobbySnapshot.Members)
+	{
+		TDefaultErrorResultInternal<FLobbyMemberServiceSnapshot> LobbyMemberSnapshotResult = LobbyDetails->GetLobbyMemberSnapshot(MemberAccountId);
+		if (LobbyMemberSnapshotResult.IsError())
+		{
+			return TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>>(MoveTemp(LobbyMemberSnapshotResult.GetErrorValue()));
+		}
+
+		MemberSnapshots.Emplace(MemberAccountId, MoveTemp(LobbyMemberSnapshotResult.GetOkValue()));
+	}
+
+	TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> PrepareServiceLobbySnapshotResult =
+		LobbyClientData->PrepareServiceSnapshot({ MoveTemp(LobbySnapshot), MoveTemp(MemberSnapshots), {} });
+	if (PrepareServiceLobbySnapshotResult.IsError())
+	{
+		return TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>>(MoveTemp(PrepareServiceLobbySnapshotResult.GetErrorValue()));
+	}
+
+	LobbyClientData->CommitServiceSnapshot({});
+	return TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>>(LobbyClientData);
+}
+
 TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> FLobbyDataEOS::Create(
 	TSharedRef<FLobbyPrerequisitesEOS> Prerequisites,
 	FLobbyId LobbyId,
@@ -806,8 +833,9 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> FLobbyDataEOS::C
 {
 	TPromise<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> Promise;
 	TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> Future = Promise.GetFuture();
-	
-	LobbyDetails->GetLobbySnapshot(false)
+
+	// Copy member data so members are captured when the caller has member visibility; falls back to owner-only otherwise.
+	LobbyDetails->GetLobbySnapshot(true)
 	.Next(
 	[
 		Promise = MoveTemp(Promise),
@@ -826,37 +854,17 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> FLobbyDataEOS::C
 			return;
 		}
 
-		FLobbyServiceSnapshot LobbySnapshot = MoveTemp(Result.GetOkValue());
 		TSharedRef<FLobbyClientData> NewLobbyClientData = MakeShared<FLobbyClientData>(LobbyId, Prerequisites->SchemaRegistry);
 
-		// Fetch member data and apply them to the lobby.
-		TMap<FAccountId, FLobbyMemberServiceSnapshot> MemberSnapshots;
-		for (FAccountId MemberAccountId : LobbySnapshot.Members)
+		TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>> ApplyResult =
+			ApplyServiceSnapshot(NewLobbyClientData, LobbyDetails, MoveTemp(Result.GetOkValue()));
+		if (ApplyResult.IsError())
 		{
-			TDefaultErrorResultInternal<FLobbyMemberServiceSnapshot> LobbyMemberSnapshotResult = LobbyDetails->GetLobbyMemberSnapshot(MemberAccountId);
-			if (LobbyMemberSnapshotResult.IsError())
-			{
-				UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataEOS::Create] FLobbyDetailsEOS::GetLobbyMemberSnapshot Failed: Lobby[%ls], User[%ls], Result[%ls]",
-					*ToLogString(LobbyId), *ToLogString(MemberAccountId), *Result.GetErrorValue().GetLogString());
-				Promise.EmplaceValue(MoveTemp(LobbyMemberSnapshotResult.GetErrorValue()));
-				return;
-			}
-
-			MemberSnapshots.Emplace(MemberAccountId, MoveTemp(LobbyMemberSnapshotResult.GetOkValue()));
-		}
-
-		TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> PrepareServiceLobbySnapshotResult =
-			NewLobbyClientData->PrepareServiceSnapshot({ MoveTemp(LobbySnapshot), MoveTemp(MemberSnapshots), {} });
-
-		if (PrepareServiceLobbySnapshotResult.IsError())
-		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataEOS::Create] FLobbyClientData::PrepareServiceSnapshot Failed: Lobby[%ls], Result[%ls]",
-				*ToLogString(LobbyId), *PrepareServiceLobbySnapshotResult.GetErrorValue().GetLogString());
-			Promise.EmplaceValue(MoveTemp(PrepareServiceLobbySnapshotResult.GetErrorValue()));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataEOS::Create] ApplyServiceSnapshot Failed: Lobby[%ls], Result[%ls]",
+				*ToLogString(LobbyId), *ApplyResult.GetErrorValue().GetLogString());
+			Promise.EmplaceValue(MoveTemp(ApplyResult.GetErrorValue()));
 			return;
 		}
-
-		NewLobbyClientData->CommitServiceSnapshot({});
 
 		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDataEOS::Create] Succeeded: Lobby[%ls]",
 			UTF8_TO_TCHAR(LobbyDetails->GetInfo()->GetLobbyIdEOS()));
@@ -864,6 +872,43 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> FLobbyDataEOS::C
 			NewLobbyClientData,
 			LobbyDetails->GetInfo(),
 			MoveTemp(UnregisterFn)));
+	});
+
+	return Future;
+}
+
+TFuture<void> FLobbyDataEOS::RefreshFromLobbyDetails(const TSharedRef<FLobbyDetailsEOS>& LobbyDetails)
+{
+	TPromise<void> Promise;
+	TFuture<void> Future = Promise.GetFuture();
+
+	// Apply an up-to-date snapshot now that the caller has member visibility; earlier snapshots may have contained only the owner.
+	LobbyDetails->GetLobbySnapshot(true)
+	.Next([Promise = MoveTemp(Promise), StrongThis = AsShared(), LobbyDetails](TDefaultErrorResultInternal<FLobbyServiceSnapshot>&& Result) mutable
+	{
+		if (Result.IsError())
+		{
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataEOS::RefreshFromLobbyDetails] FLobbyDetailsEOS::GetLobbySnapshot Failed: Lobby[%ls], Result[%ls]",
+				*StrongThis->GetLobbyIdString(), *Result.GetErrorValue().GetLogString());
+			Promise.EmplaceValue();
+			return;
+		}
+
+		const int32 PreviousMemberCount = StrongThis->GetLobbyClientData()->GetPublicData().Members.Num();
+
+		TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>> ApplyResult =
+			ApplyServiceSnapshot(StrongThis->GetLobbyClientData(), LobbyDetails, MoveTemp(Result.GetOkValue()));
+		if (ApplyResult.IsError())
+		{
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataEOS::RefreshFromLobbyDetails] ApplyServiceSnapshot Failed: Lobby[%ls], Result[%ls]",
+				*StrongThis->GetLobbyIdString(), *ApplyResult.GetErrorValue().GetLogString());
+			Promise.EmplaceValue();
+			return;
+		}
+
+		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDataEOS::RefreshFromLobbyDetails] Succeeded: Lobby[%ls], Members[%d->%d]",
+			*StrongThis->GetLobbyIdString(), PreviousMemberCount, StrongThis->GetLobbyClientData()->GetPublicData().Members.Num());
+		Promise.EmplaceValue();
 	});
 
 	return Future;
