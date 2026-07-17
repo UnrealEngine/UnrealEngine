@@ -16,6 +16,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Containers/UnrealString.h"
 #include "Sanitizer/RaceDetector.h"
+#include "AutoRTFM.h"
 
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -1308,6 +1309,97 @@ namespace UE { namespace TasksTests
 		CHECK(Slot == &State);
 	}
 
+	// Namespace-scope so the address is stable and never lands on the transaction
+	// stack (FTransaction::Undo asserts the restored address is not on the stack).
+	static int GAutoRTFMRollbackRaceValue = 0;
+
+	// Validates that the race detector observes the memory writes performed by an
+	// AutoRTFM transaction rollback, and flags a data race when another thread
+	// touches the same memory concurrently with that rollback.
+	//
+	// When a transaction aborts, AutoRTFM restores every closed write back to its
+	// pre-transaction value (FTransaction::Undo -> memcpy). That restore is a real
+	// memory write performed on the transaction thread. If another thread accesses
+	// the same address with no happens-before relationship to the rollback, it is a
+	// data race that must be reported.
+	//
+	// The test deliberately isolates the *rollback* write from the (also racy)
+	// closed transactional write:
+	//   - The worker only touches the value after it acquires bReleaseWorker.
+	//   - bReleaseWorker is released from an OnPreAbort handler, which runs after
+	//     the closed write but *before* the memory rollback.
+	// The release/acquire pair orders the closed write before the worker's access
+	// (so that pair is NOT a race), leaving the rollback restore-write as the only
+	// access left unsynchronized with the worker. Any race the detector reports on
+	// &GAutoRTFMRollbackRaceValue is therefore the rollback vs. the worker.
+	TEST_CASE_NAMED(FRaceDetectorAutoRTFMRollbackRaceTest, "System::Core::Sanitizer::RaceDetector::AutoRTFMRollbackRace", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		// Rollback writes only happen when the AutoRTFM runtime is actually enabled.
+		// Otherwise Transact() runs non-transactionally and there is nothing to roll
+		// back, so there would be no rollback write to race against.
+		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("AutoRTFMRollbackRace: AutoRTFM runtime disabled - test skipped"));
+			return;
+		}
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+
+		GAutoRTFMRollbackRaceValue = 0;
+		std::atomic<bool> bReleaseWorker = false;
+
+		ToggleRaceDetection(true);
+
+		// Worker touches the shared value only after the release below, so its access
+		// is ordered after the closed write but concurrent with the rollback write.
+		UE::Tasks::FTask Task = UE::Tasks::Launch(
+			TEXT("AutoRTFMRollbackRaceValue"),
+			[&]()
+			{
+				while (!bReleaseWorker.load(std::memory_order_acquire))
+				{
+					FPlatformProcess::Yield();
+				}
+				GAutoRTFMRollbackRaceValue = 0xBEEF;
+			}
+		);
+
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]()
+		{
+			// Closed write - restored to 0 when we abort. Ordered before the worker's
+			// access via the release in OnPreAbort, so this write is NOT the race the
+			// detector should report.
+			GAutoRTFMRollbackRaceValue = 0x1234;
+
+			// OnPreAbort runs after this closed write but before the memory rollback.
+			// Releasing the worker here leaves the rollback restore-write as the only
+			// access unsynchronized with the worker.
+			AutoRTFM::OnPreAbort([&]()
+			{
+				bReleaseWorker.store(true, std::memory_order_release);
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		while (!Task.IsCompleted())
+		{
+			FPlatformProcess::Yield();
+		}
+		Task.Wait();
+
+		ToggleRaceDetection(false);
+
+		CHECK(GAutoRTFMRollbackRaceValue == 0 || GAutoRTFMRollbackRaceValue == 0xBEEF);
+		CHECK(AutoRTFM::HasAborted(Result));
+
+		// The rollback restore-write races with the worker's concurrent write to the
+		// same address.
+		CHECK(Collector.Contains(&GAutoRTFMRollbackRaceValue));
+	}
 }}
 
 #endif // WITH_TESTS
