@@ -893,7 +893,7 @@ bool UNiagaraDataInterfaceRasterizationGrid3D::InitPerInstanceData(void* PerInst
 
 	if (NumAttribChannelsFound == 0 && !Proxy->GetSourceDIName().IsNone())
 	{
-		UE_LOGF(LogNiagara, Log, "Zero attributes defined on %ls", *Proxy->GetSourceDIName().ToString());
+		UE_LOGF(LogNiagara, Verbose, "Zero attributes defined on %ls", *Proxy->GetSourceDIName().ToString());
 	}
 
 //	check(InstanceData->NumTiles.X > 0);

@@ -388,7 +388,12 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFeedback(UNiagaraSystem* Asset, U
 	TArray<FNiagaraDataInterfaceFeedback>& OutWarnings, TArray<FNiagaraDataInterfaceFeedback>& OutInfo)
 {
 	Super::GetFeedback(Asset, Component, OutErrors, OutWarnings, OutInfo);
-		
+	
+	/*
+	 * 
+	 * Suppressing zero attribute warnings for now
+	 *
+	
 	int32 NumAttribChannelsFound = 0;
 	int32 NumNamedAttribChannelsFound = 0;
 	TArray<FNiagaraVariableBase> Vars;
@@ -404,7 +409,7 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFeedback(UNiagaraSystem* Asset, U
 			LOCTEXT("Grid3DZeroAttrsFmt", "Zero attributes defined on grid"),
 			FNiagaraDataInterfaceFix());
 	}
-
+	*/
 }
 #endif
 #if WITH_EDITORONLY_DATA
@@ -3429,7 +3434,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 	{
 		if (!Proxy->GetSourceDIName().IsNone())
 		{
-			UE_LOGF(LogNiagara, Log, "Zero attributes defined on %ls", *Proxy->GetSourceDIName().ToString());
+			UE_LOGF(LogNiagara, Verbose, "Zero attributes defined on %ls", *Proxy->GetSourceDIName().ToString());
 		}
 
 		// Push Updates to Proxy.
