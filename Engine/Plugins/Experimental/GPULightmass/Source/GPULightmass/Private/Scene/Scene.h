@@ -14,6 +14,7 @@
 #include "GPULightmassSettings.h"
 #include "Templates/UniquePtr.h"
 #include "SceneUniformBuffer.h"
+#include "SceneView.h"
 
 class FGPULightmass;
 
@@ -116,6 +117,7 @@ public:
 	FShaderBindingTableRHIRef SBT;
 
 	FRayTracingPipelineState* RayTracingPipelineState;
+	TUniquePtr<FSceneViewFamily> ReferenceViewFamily;
 	TSharedPtr<FViewInfo> ReferenceView;
 
 	TUniquePtr<FCachedRayTracingSceneData> CachedRayTracingScene;

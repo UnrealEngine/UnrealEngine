@@ -921,11 +921,12 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 	}
 #endif
 
-	FSceneViewFamily ViewFamily(FSceneViewFamily::ConstructionValues(
+	ReferenceViewFamily = MakeUnique<FSceneViewFamily>(FSceneViewFamily::ConstructionValues(
 		nullptr,
 		nullptr,
 		FEngineShowFlags(ESFIM_Game))
 		.SetTime(FGameTime()));
+	FSceneViewFamily& ViewFamily = *ReferenceViewFamily;
 
 	const FIntRect ViewRect(FIntPoint(0, 0), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
 
@@ -1455,6 +1456,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void FSceneRenderState::DestroyRayTracingScene()
 {
 	ReferenceView.Reset();
+	ReferenceViewFamily.Reset();
 	SBT.SafeRelease();
 }
 
