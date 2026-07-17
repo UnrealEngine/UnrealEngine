@@ -270,6 +270,22 @@ static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
 );
 
+/** Experimental */
+int32 GIaxHttpMaxInflightIdle = -1;
+static FAutoConsoleVariableRef CVar_IaxHttpMaxInflightIdle(
+	TEXT("iax.HttpMaxInflightIdle"),
+	GIaxHttpMaxInflightIdle,
+	TEXT("Number of requests to issue at once but only when gameplay is not active")
+);
+
+/** Experimental */
+int32 GIaxHttpMaxInflightGameplay = -1;
+static FAutoConsoleVariableRef CVar_IaxHttpMaxInflightGameplay(
+	TEXT("iax.HttpMaxInflightGameplay"),
+	GIaxHttpMaxInflightGameplay,
+	TEXT("Number of requests to issue at once but only when gameplay is active")
+);
+
 int32 GIaxHttpOneRequestsPerConnection = 1;
 static FAutoConsoleVariableRef CVar_IaxHttpOneRequestsPerConnection(
 	TEXT("iax.Http1RequestPerConnection"),
@@ -391,19 +407,6 @@ static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
 );
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 CalculateRequestQueueLengthMax()
-{
-	// Keeping the loop loaded with work to do is important to cover round-trip
-	// latency and the effect of CDN cache misses. Reducing what is in the queue
-	// DOES NOT have any effect on throughput throttling.
-	int32 ConnNum = (GIaxHttpVersion == 2) ? 1 : GIasHttpConnectionCount;
-	int32 InflightNum = (GIaxHttpVersion == 2) ? GIaxHttpMaxInflight : GIaxHttpOneRequestsPerConnection;
-	int32 Value = FMath::Max((ConnNum * InflightNum) + 2, 1);
-
-	return FMath::Min(Value, int32(HTTP::FEventLoop::MaxActiveTickets));
-}
-
-////////////////////////////////////////////////////////////////////////////////
 
 // TODO: Should be a member of FHttpDispatcher but needs to be global so that we can expose GetHttpRateLimitKiBPerSecond to FOnDemandIoBackendStats for now
 std::atomic<int32> DLBWHttpRateLimitKiBPerSecond = 0;
@@ -420,6 +423,16 @@ int32 GetHttpRateLimitKiBPerSecond()
 	const int32 DLBWRate = DLBWHttpRateLimitKiBPerSecond.load();
 	return (GUseDownlinkBandwidthManager && DLBWRate > 0) ? DLBWRate : GIasHttpRateLimitKiBPerSecond;
 }
+
+#if UE_ENABLE_ONSCREEN_STATISTICS
+
+/**
+ * Used to pass the max number of requests to the statistics system. Would be nice to have a cleaner way
+ * to get this value there but that will have to wait until we get to a proper clean up pass.
+ */
+int32 GHttpRequestQueueLength = 0;
+
+#endif // UE_ENABLE_ONSCREEN_STATISTICS
 
 ////////////////////////////////////////////////////////////////////////////////
 static constexpr int32 GThreadPriorities[5] =
@@ -1700,6 +1713,8 @@ private:
 
 	void							RecomputeRequestPriorities();
 
+	int32							CalculateRequestQueueLengthMax() const;
+
 	void							ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId);
 	void							CompleteCancellationToken(FHttpRequest* RequestChain);
 
@@ -1739,6 +1754,10 @@ private:
 	std::atomic_int32_t						InflightRequestCount{0};
 	
 	UE::BandwidthManager::FServiceHandleID	BandwidthManagerServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+	FDelegateHandle							OnBandwidthPriorityStateChangeHandle;
+
+	/** Tracks the current state of the game, as provided by FDownlinkBandwidthManager */
+	EGameState								GameState = EGameState::Idle;
 
 #if UE_ALLOW_HTTP_PAUSE
 	FConsoleCommandPtr						PauseCommand;
@@ -1895,6 +1914,26 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 			DLBWHttpRateLimitKiBPerSecond = RateLimitKiBPerSecond;
 			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", RateLimitKiBPerSecond);
 		});
+
+	OnBandwidthPriorityStateChangeHandle = DBManager.RegisterPriorityStateChangeCallback(
+		[this](UE::BandwidthManager::EBandwidthDistributionPriorityState PriorityState)
+		{
+			switch (PriorityState)
+			{
+			case UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay:
+				GameState = EGameState::Idle;
+				break;
+			case UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay:
+				GameState = EGameState::Gameplay;
+				break;
+			default:
+				checkNoEntry();
+			}
+
+#if UE_ENABLE_ONSCREEN_STATISTICS
+			FOnDemandIoBackendStats::Get()->OnGameplayStateChanged(GameState);
+#endif // UE_ENABLE_ONSCREEN_STATISTICS
+		});
 }
 
 uint32 FHttpDispatcher::Run()
@@ -1935,6 +1974,8 @@ void FHttpDispatcher::Stop()
 void FHttpDispatcher::Exit()
 {
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+
+	DBManager.UnregisterPriorityStateChangeCallback(OnBandwidthPriorityStateChangeHandle);
 	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
 
 	CVar_DLBWBandwidthOverride->ClearOnChangedCallback();
@@ -2806,6 +2847,36 @@ void FHttpDispatcher::RecomputeRequestPriorities()
 				});
 		}
 	}
+}
+
+int32 FHttpDispatcher::CalculateRequestQueueLengthMax() const
+{
+	// Keeping the loop loaded with work to do is important to cover round-trip
+	// latency and the effect of CDN cache misses. Reducing what is in the queue
+	// DOES NOT have any effect on throughput throttling.
+	int32 ConnNum = (GIaxHttpVersion == 2) ? 1 : GIasHttpConnectionCount;
+	int32 InflightNum = (GIaxHttpVersion == 2) ? GIaxHttpMaxInflight : GIaxHttpOneRequestsPerConnection;
+
+	if (GIaxHttpVersion == 2 && GIaxHttpMaxInflightIdle > 0 && GameState == EGameState::Idle)
+	{
+		InflightNum = GIaxHttpMaxInflightIdle;
+	}
+	else if (GIaxHttpVersion == 2 && GIaxHttpMaxInflightGameplay > 0 && GameState == EGameState::Gameplay)
+	{
+		InflightNum = GIaxHttpMaxInflightGameplay;
+	}
+
+	// Add +2 to the count to avoid under saturation
+	const int32 Total = FMath::Max((ConnNum * InflightNum) + 2, 1);
+
+	// Make sure that the final total is within the valid range. We must allow at least 1 request and cannot exceed the max limit
+	const int32 ClampedTotal = FMath::Clamp(Total, 1, int32(HTTP::FEventLoop::MaxActiveTickets));
+	
+#if UE_ENABLE_ONSCREEN_STATISTICS
+	GHttpRequestQueueLength = ClampedTotal;
+#endif // UE_ENABLE_ONSCREEN_STATISTICS
+
+	return ClampedTotal;
 }
 
 #if UE_ALLOW_HTTP_PAUSE

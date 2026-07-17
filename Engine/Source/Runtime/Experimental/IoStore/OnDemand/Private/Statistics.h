@@ -38,6 +38,7 @@ namespace UE::IoStore
 
 class IAnalyticsRecording;
 enum class EHttpRequestType : uint8;
+enum class EGameState : uint8;
 struct FAvailableEndPoints;
 struct FOnDemandImmediateAnalyticHandler;
 
@@ -108,6 +109,8 @@ public:
 	void OnHttpOnRemovedPending(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpPaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpUnpaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+
+	void OnGameplayStateChanged(EGameState State)  IAS_STATISTICS_IMPL()
 
 	const FBackendStatus* GetBackendStatus() const IAS_STATISTICS_IMPL(nullptr)
 

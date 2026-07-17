@@ -19,6 +19,13 @@ enum class EHttpRequestType : uint8
 	NUM_SOURCES
 };
 
+/** Describes the current state of the game (at least as far as the dispatcher sees it) */
+enum class EGameState : uint8
+{
+	Idle,
+	Gameplay,
+};
+
 class IOnDemandHttpIoDispatcher
 	: public IHttpIoDispatcher
 {
@@ -29,5 +36,18 @@ public:
 TSharedPtr<IOnDemandHttpIoDispatcher> MakeOnDemanHttpIoDispatcher(TUniquePtr<class IIasCache>&& Cache);
 
 } // namespace UE::IoStore
+
+constexpr const TCHAR* LexToString(UE::IoStore::EGameState Value)
+{
+	switch (Value)
+	{
+		case UE::IoStore::EGameState::Idle:
+			return TEXT("Idle");
+		case UE::IoStore::EGameState::Gameplay:
+			return TEXT("Running");
+		default:
+			return TEXT("Unknown");
+	}
+}
 
 #undef UE_API

@@ -31,6 +31,7 @@ namespace UE::IoStore
 bool IsDevModeEnabled();
 
 extern int32 GHttpIoDispatcherMaxRangeKiB;
+extern int32 GHttpRequestQueueLength;
 
 int32 CalculateRequestQueueLengthMax();
 int32 GetHttpRateLimitKiBPerSecond();
@@ -654,6 +655,7 @@ int32 GHttpDurationMsMax[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
 int64 GHttpDurationMsSum[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
 std::atomic<uint32> GHttpNumPausedRequests[(uint8)EHttpRequestType::NUM_SOURCES] = {};
 std::atomic<uint32> GHttpNumConcurrentRequests = 0;
+std::atomic<EGameState> GGameState = EGameState::Idle;
 
 struct FHttpRecentHistoryStatistics
 {
@@ -1385,12 +1387,10 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 		Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
 
 		const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
-		const int32 MaxConcurrentRequests = CalculateRequestQueueLengthMax();
+		const int32 MaxConcurrentRequests = GHttpRequestQueueLength;
 		Builder << TEXT(" - Queue: ") << NumConcurrentRequests << TEXT("/") << MaxConcurrentRequests;
-		if (NumConcurrentRequests > MaxConcurrentRequests)
-		{
-			Builder << TEXT("(saturated)");
-		}
+
+		Builder << TEXT(" (GameState: ") << LexToString(GGameState.load()) << TEXT(")");
 
 		AddInfo(FString(Builder.ToView()));
 	}
@@ -2025,6 +2025,11 @@ void FOnDemandIoBackendStats::OnHttpPaused(EHttpRequestType Type)
 void FOnDemandIoBackendStats::OnHttpUnpaused(EHttpRequestType Type)
 {
 	--GHttpNumPausedRequests[(uint8)Type];
+}
+
+void FOnDemandIoBackendStats::OnGameplayStateChanged(EGameState State)
+{
+	GGameState = State;
 }
 
 void FOnDemandIoBackendStats::OnApplicationResume()
