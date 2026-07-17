@@ -35,6 +35,7 @@
 #include "IAudioProxyInitializer.h"
 #include "IWaveformTransformation.h"
 #include "ISoundWaveCloudStreaming.h"
+#include "Tasks/Task.h"
 #include "Templates/DontCopy.h"
 #include "SoundWave.generated.h"
 
@@ -1127,10 +1128,33 @@ public:
 
 	/** FByteBulkData doesn't currently support read-only access from multiple threads, so we limit access to RawData with a critical section on cook. */
 	mutable FCriticalSection RawDataCriticalSection;
-
 #endif // WITH_EDITORONLY_DATA
+
+protected:
+	/** Begins asynchronous fetches of the compressed audio for the formats that the active target platforms use; a no-op outside the editor. */
+	void BeginGetCompressedDataForActivePlatforms();
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Completes the asynchronous resolve of a legacy placeholder raw-audio payload id into the hash of
+	 * the payload, which must not happen on the game thread; see IsRawPayloadIdReady.
+	 */
+	UE::Tasks::FTask RawPayloadIdResolveTask;
+
+	bool IsRawPayloadIdReady();
+
+	/**
+	 * Begins the streamed or compressed audio build for a target platform. Split from
+	 * BeginCacheForCookedPlatformData so that the deferred re-entry from
+	 * IsCachedCookedPlatformDataLoaded can perform the begin without repeating the
+	 * Super::BeginCacheForCookedPlatformData call, which must run exactly once per external begin.
+	 */
+	void BeginCacheForCookedPlatformDataInternal(const ITargetPlatform* TargetPlatform);
+#endif // WITH_EDITORONLY_DATA
+
+public:
 	/** cooked streaming platform data for this sound */
-	TSortedMap<FString, FStreamedAudioPlatformData*> CookedPlatformData;
+	TMap<FName, TSharedPtr<FStreamedAudioPlatformData>> CookedPlatformData;
 
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;

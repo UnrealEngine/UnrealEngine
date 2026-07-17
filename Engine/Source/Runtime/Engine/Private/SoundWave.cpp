@@ -2531,6 +2531,23 @@ bool USoundWave::HasStreamingChunks() const
 	return !bIsForceInline && bHasChunks;
 }
 
+void USoundWave::BeginGetCompressedDataForActivePlatforms()
+{
+	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+	if (TPM)
+	{
+		const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
+
+		for (const ITargetPlatform* Platform : Platforms)
+		{
+			if (Platform->AllowAudioVisualData())
+			{
+				BeginGetCompressedData(Platform->GetWaveFormat(this), FPlatformCompressionUtilities::GetCookOverrides(*Platform->IniPlatformName()), Platform);
+			}
+		}
+	}
+}
+
 void USoundWave::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
@@ -2683,14 +2700,29 @@ void USoundWave::PostLoad()
 	// Don't anticipate use of compressed data for streamed sound. The CachePlatformData call will request it on demand instead.
 	if (TPM && bShouldLoadCompressedData && !IsStreaming(nullptr))
 	{
-		const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
-
-		for (const ITargetPlatform* Platform : Platforms)
+#if WITH_EDITORONLY_DATA
+		if (!IsRawPayloadIdReady())
 		{
-			if (Platform->AllowAudioVisualData())
-			{
-				BeginGetCompressedData(Platform->GetWaveFormat(this), FPlatformCompressionUtilities::GetCookOverrides(*Platform->IniPlatformName()), Platform);
-			}
+			// The compressed-audio derived data keys include the hash of the raw-audio payload;
+			// computing them must not load the payload on this thread. Re-enter once the asynchronous
+			// payload id resolve has completed.
+			UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[WeakThis = MakeWeakObjectPtr(this)]
+				{
+					AsyncTask(ENamedThreads::GameThread, [WeakThis]
+					{
+						if (USoundWave* Wave = WeakThis.Get())
+						{
+							Wave->BeginGetCompressedDataForActivePlatforms();
+						}
+					});
+				},
+				UE::Tasks::Prerequisites(RawPayloadIdResolveTask));
+		}
+		else
+#endif // WITH_EDITORONLY_DATA
+		{
+			BeginGetCompressedDataForActivePlatforms();
 		}
 	}
 
@@ -2797,6 +2829,22 @@ void USoundWave::GetChunkSizeStats(uint32& OutTotalBytesOfAudioData, uint32& Out
 void USoundWave::BeginDestroy()
 {
 	Super::BeginDestroy();
+
+#if WITH_EDITORONLY_DATA
+	// The payload id resolve reads this wave's bulkdata and must complete before the wave is
+	// destroyed. Copy the handle under the lock that guards its assignment, and wait outside it.
+	{
+		UE::Tasks::FTask ResolveTask;
+		{
+			FScopeLock ResolveLock(&RawDataCriticalSection);
+			ResolveTask = RawPayloadIdResolveTask;
+		}
+		if (ResolveTask.IsValid())
+		{
+			ResolveTask.Wait();
+		}
+	}
+#endif
 
 	{
 		UE::TUniqueLock Lock(SourcesPlayingCs);
