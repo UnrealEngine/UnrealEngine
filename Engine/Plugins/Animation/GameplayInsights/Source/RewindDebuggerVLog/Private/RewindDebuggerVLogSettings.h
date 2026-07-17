@@ -41,8 +41,12 @@ public:
 	TMap<FName, uint8> DisplayCategoryVerbosities;
 
 	/**
-	 * When true (default), live immediate-render only draws shapes whose owner is selected in the RewindDebugger track tree.
-	 * Set to 'false' to render every VLog entry regardless of selection - useful when debugging without first configuring track selection.
+	 * Scopes both replay and live draw to the RewindDebugger's debugged-objects tree.
+	 * When no objects are tracked the live path falls back to drawing everything so the viewport is never empty before any tracks exist.
+	 * The replay path renders nothing in that case (it iterates the tracked set only).
+	 * Live filter is publisher-expanded at push time: any REDIRECT_OBJECT_TO_VLOG child resolving to a tracked parent is included automatically.
+	 * Redirects registered between two pushes are not auto-propagated; clicking a track or toggling this setting forces a refresh.
+	 * Set to 'false' to render every VLog entry regardless of the selection.
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = VisualLogger, meta = (DisplayName = "Selected Objects Only"))
 	bool bSelectedObjectsOnly = true;

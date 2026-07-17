@@ -8,8 +8,6 @@
 
 #include "VisualLogger/VisualLoggerImmediateRenderSink.h"
 
-#define UE_API REWINDDEBUGGERVLOGRUNTIME_API
-
 namespace UE::RewindDebugger::VLog
 {
 
@@ -37,11 +35,6 @@ public:
 	virtual void DrawLabel(const UObject* Owner, const FName& Category, ELogVerbosity::Type Verbosity, const FVector& WorldLocation, FStringView Description, const FColor& Color) override;
 };
 
-/** Returns the sink owned by FRewindDebuggerVLogRuntimeModule, or nullptr if the module is not loaded. */
-UE_API FImmediateRenderSink* GetImmediateRenderSink();
-
 } // UE::RewindDebugger::VLog
-
-#undef UE_API
 
 #endif // UE_DEBUG_RENDERING_ENABLED

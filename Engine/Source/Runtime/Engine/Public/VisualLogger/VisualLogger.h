@@ -874,6 +874,23 @@ public:
 	 * Intended to be driven by the vislog.ImmediateRender.* console commands; safe to call from any thread.
 	 */
 	static UE_API void SetImmediateRenderEnabled(bool bInImmediateRenderEnabled);
+
+	/**
+	 * Per-Owner allow-list for the immediate-render path.
+	 * bEnabled=false (or an empty array) restores the default of drawing every shape.
+	 * The redirect chain is resolved to the terminal owner at push time: every REDIRECT_OBJECT_TO_VLOG child whose resolved parent is in SelectedObjects is added to the published set.
+	 * Intermediate nodes in a multi-hop chain are not covered; the walk stops at the terminal owner (matches the recording-side resolution).
+	 * Staleness: a REDIRECT_OBJECT_TO_VLOG registered AFTER this call is not auto-propagated; the caller must re-push to pick it up.
+	 * Safe to call from any thread.
+	 */
+	static UE_API void SetImmediateRenderObjectFilter(TConstArrayView<TNotNull<const UObject*>> SelectedObjects, bool bEnabled);
+
+	/**
+	 * Predicate consulted by UE_PRIVATE_IMMEDIATE_RENDER for every shape macro.
+	 * Returns true when the filter is off (including nullptr Object), and when Owner's FObjectKey is in the publisher-expanded selection set.
+	 * With the filter on, nullptr Object returns false: null owners can never be selected.
+	 */
+	static UE_API bool ShouldImmediateRenderForOwner(const UObject* Object);
 #else // UE_DEBUG_RENDERING_ENABLED
 	/**
 	 * Constant-false shim so shape-macro dispatch and any *LogfImpl direct-draw guards still compile in recording-only builds.
@@ -881,6 +898,16 @@ public:
 	static constexpr bool IsImmediateRenderEnabled()
 	{
 		return false;
+	}
+
+	static constexpr void SetImmediateRenderEnabled(bool /*bInImmediateRenderEnabled*/)
+	{
+	}
+
+	/** Constant-true shim so the per-Owner gate folds away when rendering is disabled. */
+	static constexpr bool ShouldImmediateRenderForOwner(const UObject* /*Object*/)
+	{
+		return true;
 	}
 
 #endif // UE_DEBUG_RENDERING_ENABLED
@@ -1447,6 +1474,9 @@ private:
 	 * Same threading contract as bUseVerbosityFilterWhenRecordingValue.
 	 */
 	static UE_API std::atomic<bool> bUseVerbosityFilterWhenRenderingValue;
+
+	/** Toggle for the per-Owner immediate-render filter (SetImmediateRenderObjectFilter / ShouldImmediateRenderForOwner). */
+	static UE_API std::atomic<bool> bImmediateRenderSelectedObjectsOnly;
 #endif // UE_DEBUG_RENDERING_ENABLED
 };
 

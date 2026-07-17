@@ -75,6 +75,8 @@ public:
 // LogLines only: shapes go through IVisualLoggerImmediateRenderSink and would double-draw if captured here.
 struct FVLogCanvasEchoPayload
 {
+	// Owner tracked so ShouldImmediateRenderForOwner can filter HUD text against "Selected Objects Only".
+	TWeakObjectPtr<const UObject> Owner;
 	TArray<FVisualLogLine> LogLines;
 };
 
@@ -83,7 +85,7 @@ struct FVLogCanvasEchoPayload
 class FVLogCanvasEchoDevice : public FVisualLogDevice
 {
 public:
-	virtual void Serialize(const UObject*, const FName&, const FName&, const FName&, const FVisualLogEntry& InLogEntry) override
+	virtual void Serialize(const UObject* InOwner, const FName&, const FName&, const FName&, const FVisualLogEntry& InLogEntry) override
 	{
 		// Per-frame reset bounds Queue when OnShowDebugInfo cannot drain it (no primary view, headless context, etc.).
 		// Flush runs once per game-thread frame, so a GFrameCounter delta detected here is sufficient to drop stale entries.
@@ -97,7 +99,9 @@ public:
 		{
 			return;
 		}
-		Queue.Emplace_GetRef().LogLines = InLogEntry.LogLines;
+		FVLogCanvasEchoPayload& Payload = Queue.Emplace_GetRef();
+		Payload.Owner = InOwner;
+		Payload.LogLines = InLogEntry.LogLines;
 	}
 
 	TArray<FVLogCanvasEchoPayload> Queue;
@@ -153,6 +157,12 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 					UFont* Monospace = MonospaceFont.Get();
 					for (const FVLogCanvasEchoPayload& Payload : GCanvasEchoDevice->Queue)
 					{
+						// Same per-Owner gate the shape hot path honors; HUD text scopes with the shape geometry.
+						// In a config with UE_DEBUG_RECORDING_USING_VLOG but not UE_DEBUG_RENDERING_ENABLED, the predicate folds to a constexpr true and this branch compiles away.
+						if (!FVisualLogger::ShouldImmediateRenderForOwner(Payload.Owner.Get()))
+						{
+							continue;
+						}
 						for (const FVisualLogLine& LogLine : Payload.LogLines)
 						{
 							// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both arms consistently.
@@ -206,6 +216,11 @@ FRewindDebuggerVLog::~FRewindDebuggerVLog()
 {
 	using namespace UE::RewindDebugger::VLog;
 	UDebugDrawService::Unregister(DelegateHandle);
+
+#if UE_DEBUG_RENDERING_ENABLED
+	// Clear the engine-side immediate-render filter so a leftover selection from this session does not gate shapes in a later session.
+	FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ false);
+#endif // UE_DEBUG_RENDERING_ENABLED
 
 #if UE_DEBUG_RECORDING_USING_VLOG
 	if (GCanvasEchoDevice.IsValid())
@@ -394,6 +409,11 @@ AVLogRenderingActor* FRewindDebuggerVLog::GetRenderingActor()
 
 void FRewindDebuggerVLog::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 {
+	// Catch bSelectedObjectsOnly toggles between OnTrackListChanged callbacks; no dedicated settings-change hook is available.
+	if (URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly != LastPushedSelectedObjectsOnly)
+	{
+		PushSelectionFilterToVisualLogger();
+	}
 }
 
 void FRewindDebuggerVLog::CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebugObjectInfo>>& Objects)
@@ -412,6 +432,32 @@ void FRewindDebuggerVLog::OnTrackListChanged(IRewindDebugger* RewindDebugger)
 {
 	DebuggedObjectIds.Reset();
 	CollectDebuggedObjectIds(RewindDebugger->GetDebuggedObjects());
+	PushSelectionFilterToVisualLogger();
+}
+
+void FRewindDebuggerVLog::PushSelectionFilterToVisualLogger()
+{
+	const bool bSelectedObjectsOnly = URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly;
+	const bool bFilterActive = bSelectedObjectsOnly && !DebuggedObjectIds.IsEmpty();
+
+	// Resolve trace IDs on the editor side to keep trace coupling out of FVisualLogger.
+	TArray<TNotNull<const UObject*>, TInlineAllocator<16>> SelectedObjects;
+	if (bFilterActive)
+	{
+		SelectedObjects.Reserve(DebuggedObjectIds.Num());
+		for (const uint64 Id : DebuggedObjectIds)
+		{
+			if (const UObject* Resolved = FObjectTrace::GetObjectFromId(Id))
+			{
+				SelectedObjects.Add(Resolved);
+			}
+		}
+	}
+
+#if UE_DEBUG_RENDERING_ENABLED
+	FVisualLogger::SetImmediateRenderObjectFilter(SelectedObjects, bFilterActive);
+#endif // UE_DEBUG_RENDERING_ENABLED
+	LastPushedSelectedObjectsOnly = bSelectedObjectsOnly;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -8,8 +8,6 @@
 #include "DebugDrawLabelPool.h"
 #include "Math/Box.h"
 #include "Math/Transform.h"
-#include "Modules/ModuleManager.h"
-#include "RewindDebuggerVLogRuntimeModule.h"
 #include "VLogShapeHelpers.h"
 
 namespace UE::RewindDebugger::VLog
@@ -212,15 +210,6 @@ void FImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Ca
 	// Push to the DebugDraw plugin's label pool.
 	// Cull/cap/drain run on the game thread inside FDebugDrawModule::OnEndFrame before the text-pool snapshot.
 	UE::DebugDraw::EnqueueLabel(WorldLocation, Color, Description);
-}
-
-FImmediateRenderSink* GetImmediateRenderSink()
-{
-	if (FRewindDebuggerVLogRuntimeModule* Module = FModuleManager::GetModulePtr<FRewindDebuggerVLogRuntimeModule>(TEXT("RewindDebuggerVLogRuntime")))
-	{
-		return &Module->GetImmediateRenderSink();
-	}
-	return nullptr;
 }
 
 } // UE::RewindDebugger::VLog

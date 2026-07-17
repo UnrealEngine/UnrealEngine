@@ -48,6 +48,9 @@ private:
 	void CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebugObjectInfo>>& Objects);
 	void RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas);
 
+	/** Push DebuggedObjectIds into FVisualLogger's immediate-render filter and record the toggle state. */
+	void PushSelectionFilterToVisualLogger();
+
 	AVLogRenderingActor* GetRenderingActor();
 
 	TWeakObjectPtr<AVLogRenderingActor> VLogActor;
@@ -62,4 +65,7 @@ private:
 
 	TArray<uint64> DebuggedObjectIds;
 	TArray<FVisualLogEntry> ImmediateRenderQueue;
+
+	/** Last value of URewindDebuggerVLogSettings::bSelectedObjectsOnly seen by Update; used to detect setting toggles between OnTrackListChanged callbacks. */
+	bool LastPushedSelectedObjectsOnly = false;
 };

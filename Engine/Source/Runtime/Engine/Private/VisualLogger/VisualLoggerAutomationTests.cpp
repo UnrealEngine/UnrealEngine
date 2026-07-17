@@ -614,6 +614,58 @@ bool FVisualLogRedirectionsDeepHierarchyToNewParentTest::RunTest(const FString& 
 	return true;
 }
 
+#if UE_DEBUG_RENDERING_ENABLED
+
+// Covers the API contract of FVisualLogger::SetImmediateRenderObjectFilter / ShouldImmediateRenderForOwner:
+// filter-off draws everything, filter-on scopes to the pushed set + REDIRECT_OBJECT_TO_VLOG descendants, and re-push replaces the prior set.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogImmediateRenderObjectFilterTest, "System.Engine.VisualLogger.ImmediateRender.ObjectFilter", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogImmediateRenderObjectFilterTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GetSimpleEngineAutomationTestWorld(GetTestFlags());
+	CHECK_NOT_NULL(World);
+
+	FVisualLogger& Logger = FVisualLogger::Get();
+	Logger.Cleanup(World);
+
+	const UObject* ObjA = NewObject<AActor>(World->GetCurrentLevel(), TEXT("VLogFilterA"), RF_Transient);
+	const UObject* ObjB = NewObject<AActor>(World->GetCurrentLevel(), TEXT("VLogFilterB"), RF_Transient);
+	const UObject* ObjC = NewObject<AActor>(World->GetCurrentLevel(), TEXT("VLogFilterC"), RF_Transient);
+
+	// Filter disabled: every owner (and nullptr) draws.
+	FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ false);
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjA));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(nullptr));
+
+	// Filter enabled on A only. B and C are unrelated; nullptr is dropped.
+	const TNotNull<const UObject*> Selection[] = { ObjA };
+	FVisualLogger::SetImmediateRenderObjectFilter(MakeArrayView(Selection), /*bEnabled*/ true);
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjA));
+	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
+	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(ObjC));
+	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(nullptr));
+
+	// Redirect chain C -> B -> A: selecting A publisher-expands so B and C both pass.
+	REDIRECT_OBJECT_TO_VLOG(ObjB, ObjA);
+	REDIRECT_OBJECT_TO_VLOG(ObjC, ObjB);
+	FVisualLogger::SetImmediateRenderObjectFilter(MakeArrayView(Selection), /*bEnabled*/ true);
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjA));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjC));
+
+	// Empty allow-set with bEnabled=true collapses to disabled per the setter contract.
+	FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ true);
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjA));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
+
+	// Clean up.
+	FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ false);
+	Logger.Cleanup(World);
+	return true;
+}
+
+#endif // UE_DEBUG_RENDERING_ENABLED
+
 #undef CHECK_SUCCESS
 #undef CHECK_FAIL
 
