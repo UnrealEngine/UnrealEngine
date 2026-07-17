@@ -37,13 +37,18 @@ void UEntityAnimationSequenceImpl::OnSkeletonModifierCreate(TInterfaceInstance<v
 	TArray<FConstStructView, TInlineAllocator<2>> Fragments;
 
 	double DefiniteDuration = std::numeric_limits<float>::infinity();
-	if (TIfNoRuntimeError<TOptional<double>> Result = SkeletalAnimation->GetDuration(verse::FExecutionContext::GetActiveContext()))
+
+	// TODO #jira SOL-9089
+	AutoRTFM::Transact([&]
 	{
-		if (Result.GetValue().IsSet())
+		if (TIfNoRuntimeError<TOptional<double>> Result = SkeletalAnimation->GetDuration(verse::FExecutionContext::GetActiveContext()))
 		{
-			DefiniteDuration = Result.GetValue().GetValue();
+			if (Result.GetValue().IsSet())
+			{
+				DefiniteDuration = Result.GetValue().GetValue();
+			}
 		}
-	}
+	});
 
 	bool bIsLooping = false;
 	if (TIfNoRuntimeError<bool> Result = SkeletalAnimation->GetIsLooping(verse::FExecutionContext::GetActiveContext()))
