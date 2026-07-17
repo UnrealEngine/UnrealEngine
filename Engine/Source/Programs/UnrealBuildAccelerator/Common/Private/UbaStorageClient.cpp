@@ -56,6 +56,8 @@ namespace uba
 	,	m_getProxyBackendUserData(info.getProxyBackendUserData)
 	,	m_startProxyCallback(info.startProxyCallback)
 	,	m_startProxyUserData(info.startProxyUserData)
+	,	m_stopProxyCallback(info.stopProxyCallback)
+	,	m_stopProxyUserData(info.stopProxyUserData)
 	,	m_proxyConnectionCount(info.proxyConnectionCount)
 	,	m_proxyPort(info.proxyPort)
 	,	m_proxyAddress(info.proxyAddress)
@@ -500,7 +502,10 @@ namespace uba
 					if (createProxyClient())
 						continue;
 
-					UBA_ASSERT(!isInProcessClient); // Should never fail to connect to itself
+					// Failing to connect to our own in-process proxy means it is broken (seen when uplink stalls wedge its message workers).
+					// Tell the owner to tear it down; a fresh one is created through m_startProxyCallback if we get re-assigned as proxy.
+					if (isInProcessClient && m_stopProxyCallback)
+						m_stopProxyCallback(m_stopProxyUserData);
 					
 					
 					// If failing to connect to proxy we report it as bad and hopefully get a new one from the server

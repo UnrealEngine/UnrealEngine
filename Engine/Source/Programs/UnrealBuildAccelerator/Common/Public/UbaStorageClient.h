@@ -10,6 +10,7 @@ namespace uba
 	class NetworkClient;
 
 	using StartProxyCallback = bool(void* userData, u16 port, const Guid& storageServerUid);
+	using StopProxyCallback = void(void* userData);
 	using GetProxyBackendCallback = NetworkBackend&(void* userData, const tchar* proxyHost);
 
 	struct StorageClientCreateInfo : StorageCreateInfo
@@ -34,6 +35,8 @@ namespace uba
 		void* getProxyBackendUserData = nullptr;
 		StartProxyCallback* startProxyCallback = nullptr;
 		void* startProxyUserData = nullptr;
+		StopProxyCallback* stopProxyCallback = nullptr; // Called when client fails to talk to its own in-process proxy server
+		void* stopProxyUserData = nullptr;
 	};
 
 
@@ -96,6 +99,8 @@ namespace uba
 		void* m_getProxyBackendUserData = nullptr;
 		StartProxyCallback* m_startProxyCallback = nullptr;
 		void* m_startProxyUserData = nullptr;
+		StopProxyCallback* m_stopProxyCallback = nullptr;
+		void* m_stopProxyUserData = nullptr;
 		u32 m_proxyConnectionCount;
 		u16 m_proxyPort = 0;
 		TString m_proxyAddress;

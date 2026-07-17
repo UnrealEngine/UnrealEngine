@@ -1206,16 +1206,18 @@ namespace uba
 			StorageClient* storageClient = nullptr;
 
 
+			Futex proxyLock; // Guards storageProxy/proxyNetworkServer lifetime transitions
 			StorageProxy* storageProxy = nullptr;
 			Atomic<NetworkServer*> proxyNetworkServer = nullptr;
-			auto psg = MakeGuard([&]() { delete proxyNetworkServer; });
-			auto pg = MakeGuard([&]() { delete storageProxy; });
+			u16 activeProxyPort = 0;
+			auto pg = MakeGuard([&]() { NetworkServer* proxyServer = proxyNetworkServer.exchange(nullptr); delete storageProxy; delete proxyServer; });
 			TString proxyNetworkServerPrefix;
 
 			auto startProxy = [&](u16 proxyPort, const Guid& storageServerUid)
 				{
+					SCOPED_FUTEX(proxyLock, lock);
 					if (proxyNetworkServer.load())
-						return true; // Already running a proxy. Storage server can re-assign us after a bad-proxy report; reuse instead of binding the same port again
+						return true; // Already running a proxy. Storage server can re-send the assignment; reuse instead of binding the same port again
 
 					NetworkServerCreateInfo nsci(g_consoleLogWriter);
 					nsci.workerCount = 192;
@@ -1251,6 +1253,7 @@ namespace uba
 						return false;
 					}
 
+					activeProxyPort = proxyPort;
 					storageProxy = newProxy;
 					proxyNetworkServer = proxyServer;
 					wakeupSessionWait.Set();
@@ -1258,8 +1261,25 @@ namespace uba
 					return true;
 				};
 
+			// Full teardown. A proxy that has lost its uplink must not keep accepting helpers, so stop listening,
+			// kick all clients and destroy. A new proxy is created by startProxy if server re-assigns us
+			auto stopProxy = [&]()
+				{
+					SCOPED_FUTEX(proxyLock, lock);
+					NetworkServer* proxyServer = proxyNetworkServer.exchange(nullptr);
+					if (!proxyServer)
+						return;
+					StorageProxy* proxy = storageProxy;
+					storageProxy = nullptr;
+					networkBackend->StopListen(activeProxyPort);
+					networkBackendMem.StopListen(activeProxyPort);
+					proxyServer->DisconnectClients();
+					delete proxy;
+					delete proxyServer;
+				};
+
 			Atomic<bool> isDisconnected = false;
-			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->DisconnectClients(); });
+			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); SCOPED_FUTEX(proxyLock, lock); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->DisconnectClients(); });
 
 			struct NetworkBackends
 			{
@@ -1284,6 +1304,8 @@ namespace uba
 			storageInfo.allowProxy = allowProxy;
 			storageInfo.startProxyCallback = [](void* userData, u16 proxyPort, const Guid& storageServerUid) { return (*(decltype(startProxy)*)userData)(proxyPort, storageServerUid); };;
 			storageInfo.startProxyUserData = &startProxy;
+			storageInfo.stopProxyCallback = [](void* userData) { (*(decltype(stopProxy)*)userData)(); };
+			storageInfo.stopProxyUserData = &stopProxy;
 			storageInfo.zone = zone.data;
 			storageInfo.proxyPort = proxyPort;
 			storageInfo.proxyAddress = proxyAddr.c_str();
@@ -1369,20 +1391,22 @@ namespace uba
 				storageClient->StopProxy();
 				sessionClient->Stop();
 
-				auto proxyServer = proxyNetworkServer.load();
-				if (proxyServer)
 				{
-					// Let's give the active fetches some time (60 seconds)
-					u32 waitCount = 60*10;
-					while (storageProxy && storageProxy->GetActiveFetchCount())
+					SCOPED_FUTEX(proxyLock, lock);
+					if (proxyNetworkServer.load())
 					{
-						Sleep(100);
-						if (!waitCount--)
-							break;
+						// Let's give the active fetches some time (60 seconds)
+						u32 waitCount = 60*10;
+						while (storageProxy && storageProxy->GetActiveFetchCount())
+						{
+							Sleep(100);
+							if (!waitCount--)
+								break;
+						}
+						proxyNetworkServer.load()->DisconnectClients();
 					}
-					proxyServer->DisconnectClients();
 				}
-				sessionClient->SendSummary([&](Logger& logger) { if (proxyServer) proxyServer->PrintSummary(logger); });
+				sessionClient->SendSummary([&](Logger& logger) { SCOPED_FUTEX(proxyLock, lock); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->PrintSummary(logger); });
 				client->Disconnect();
 
 				loopLogging = false;
@@ -1477,9 +1501,15 @@ namespace uba
 				}
 
 				// If we are the proxy server and have external connections we lower max process count. Note that it will always have one connection which is itself
-				if (auto proxyServer = proxyNetworkServer.load())
+				u32 proxyClientCount = 0;
 				{
-					u32 clientCount = proxyServer->GetClientCount();
+					SCOPED_FUTEX(proxyLock, lock);
+					if (auto proxyServer = proxyNetworkServer.load())
+						proxyClientCount = proxyServer->GetClientCount();
+				}
+				if (proxyClientCount)
+				{
+					u32 clientCount = proxyClientCount;
 					if (clientCount > 1) // when having a proxy the agent itself is always connected to it
 					{
 						if (maxIdleSeconds < 30) // A bit hacky solution.. but we really want to try preventing idling out the proxy if possible when other agents are connected
