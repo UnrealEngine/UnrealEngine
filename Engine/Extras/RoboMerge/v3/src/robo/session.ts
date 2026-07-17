@@ -190,6 +190,11 @@ export class Session {
 		return tags
 	}
 
+	// The configured bot-group -> tag keys, for self-service auth diagnosis.
+	static getBotGroupKeys(): string[] {
+		return [...Session.BOT_GROUPS.keys()]
+	}
+
 	// Short-lived signed envelope for OAuth-handshake state. Uses the same
 	// HMAC primitive as auth cookies but a distinct version tag so a state
 	// cookie can never round-trip through tokenToAuthData and vice versa.

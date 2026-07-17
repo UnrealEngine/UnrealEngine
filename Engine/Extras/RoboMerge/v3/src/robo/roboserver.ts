@@ -33,6 +33,10 @@ const roboserverStartupLogger = new ContextualLogger('Roboserver Startup')
 // counting calls to branches just out of interest
 export let branchesRequests = 0
 
+// Transient, in-memory record of each user's most recent sign-in (raw groups + the
+// mapping result), for self-service diagnosis via /api/whoami
+const lastLoginDiagByUser = new Map<string, any>()
+
 let ENVIRONMENT: {[param: string]: any}
 (() => {
 	const COMMAND_LINE_ARGS: {[param: string]: (Arg<any>)} = {
@@ -703,11 +707,20 @@ class RoboWebApp implements AppInterface {
 		// bot-group -> tag mapping lives in the LDAP config; make sure it's loaded
 		await Session.ensureLdapConfig(this.webAppLogger)
 		const tags = Session.groupsToTags(userInfo.groups)
+
+		lastLoginDiagByUser.set(userInfo.user, {
+			at: new Date().toISOString(),
+			method: 'okta',
+			oktaGroups: userInfo.groups,
+			knownKeys: Session.getBotGroupKeys(),
+			resolvedTags: [...tags]
+		})
+
 		const authToken = Session.authDataToToken({ user: userInfo.user, displayName: userInfo.displayName, tags })
 
 		const authCookie = this.buildAuthCookie(authToken)
 
-		this.webAppLogger.info(`Okta sign-in successful: ${userInfo.user} (tags: ${[...tags].join(',') || 'none'})`)
+		this.webAppLogger.info(`Okta sign-in successful: ${userInfo.user} (${userInfo.groups.length} groups, tags: ${[...tags].join(',') || 'none'})`)
 
 		return {statusCode: 302, message: '', headers: [
 			['Location', stateData.redirect],
@@ -778,6 +791,29 @@ class RoboWebApp implements AppInterface {
 		}
 
 		return await this.sendMessage('setVerbosity', [level.toLowerCase()])
+	}
+
+	// Self-service auth diagnosis: returns only the caller's own identity, resolved
+	// tags, and (from their most recent sign-in) the raw groups vs the configured
+	// keys. Any authenticated user may call it -- no requiredTags -- so a user who
+	// resolved to zero tags can still see why.
+	@SecureHandler('GET', '/api/whoami')
+	async whoami() {
+		if (!this.authData) {
+			throw new Error('Secure call but no auth data?')
+		}
+
+		const data = {
+			user: this.authData.user,
+			displayName: this.authData.displayName,
+			tags: [...this.authData.tags],
+			knownKeys: Session.getBotGroupKeys(),
+			lastLogin: lastLoginDiagByUser.get(this.authData.user) || null
+		}
+
+		return this.wantsHtml()
+			? this.wrapApiHtml(JSON.stringify(data, null, 2), 'Who Am I')
+			: data
 	}
 
 	@SecureHandler('GET', '/api/user/*/workspaces')
