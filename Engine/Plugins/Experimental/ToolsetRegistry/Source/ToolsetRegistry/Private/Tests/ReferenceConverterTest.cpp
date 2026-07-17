@@ -433,6 +433,28 @@ void FToolsetReferenceConverterSpec::Define()
 		TestEqual("RefCheck", TestIn.TestObjectSoft, TestOut.TestObjectSoft);
 	});
 
+	It("Serializes SoftPtr path when target is not loaded", [this]()
+	{
+		// A soft pointer to an unloaded asset must still serialize its path. The
+		// underlying GetObjectPropertyValue returns null for an unloaded target, so
+		// resolving through it would drop the path and emit JSON null instead.
+		const FString UnloadedPath = TEXT("/Game/ToolsetRegistry/DoesNotExist.DoesNotExist");
+		FReferenceConverterTest TestIn;
+		TestIn.TestObjectSoft = TSoftObjectPtr<UReferenceConverterTestObject>(FSoftObjectPath(UnloadedPath));
+		TestTrue("Unloaded", TestIn.TestObjectSoft.Get() == nullptr);
+
+		UStruct* Struct = FReferenceConverterTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestObjectSoft");
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObjectSoft);
+		TestFalse("NotNull", OutJson->IsNull());
+		TestObjectRefData(OutJson->AsObject(), UnloadedPath);
+
+		FReferenceConverterTest TestOut;
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectSoft));
+		TestEqual("RefCheck", TestIn.TestObjectSoft, TestOut.TestObjectSoft);
+	});
+
 	It("Converts WeakPtr property to reference schema", [this]()
 	{
 		UStruct* Struct = FReferenceConverterTest::StaticStruct();

@@ -196,7 +196,21 @@ namespace UE::ToolsetRegistry
 		TNotNull<FProperty*> Property, const void* Value)
 	{
 		FToolsetReference Reference;
-		if (auto MaybeObject = Internal::PropertyValueAsObject<UObject>(Property, Value);
+		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+		{
+			// A soft reference keeps its target path whether or not the asset is loaded.
+			// Read the path straight from the FSoftObjectPtr instead of routing through
+			// PropertyValueAsObject, whose GetObjectPropertyValue returns null for an
+			// unloaded target. That null would collapse the reference to JSON null and
+			// drop the path. Also covers FSoftClassProperty, which derives from this type.
+			const FSoftObjectPtr* SoftObjectPtr = static_cast<const FSoftObjectPtr*>(Value);
+			if (SoftObjectPtr->IsNull())
+			{
+				return MakeShared<FJsonValueNull>();
+			}
+			Reference.RefPath = SoftObjectPtr->ToString();
+		}
+		else if (auto MaybeObject = Internal::PropertyValueAsObject<UObject>(Property, Value);
 			MaybeObject.IsSet())
 		{
 			if (*MaybeObject)
@@ -218,12 +232,12 @@ namespace UE::ToolsetRegistry
 			const UScriptStruct* ScriptStruct = StructProperty->Struct;
 			if (ScriptStruct == FSoftObjectPath::StaticStruct())
 			{
-				const FSoftObjectPath* SoftObjectPath = reinterpret_cast<const FSoftObjectPath*>(Value);
+				const FSoftObjectPath* SoftObjectPath = static_cast<const FSoftObjectPath*>(Value);
 				Reference.RefPath = SoftObjectPath->ToString();
 			}
 			else if (ScriptStruct == FSoftClassPath::StaticStruct())
 			{
-				const FSoftClassPath* SoftClassPath = reinterpret_cast<const FSoftClassPath*>(Value);
+				const FSoftClassPath* SoftClassPath = static_cast<const FSoftClassPath*>(Value);
 				Reference.RefPath = SoftClassPath->ToString();
 			}
 			else
