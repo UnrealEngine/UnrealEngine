@@ -15,7 +15,7 @@
 
 DEFINE_LOG_CATEGORY(LogBink);
 
-TSharedPtr<FBinkMovieStreamer, ESPMode::ThreadSafe> MovieStreamer;
+TSharedPtr<FBinkMovieStreamer, ESPMode::ThreadSafe> GBinkMovieStreamer;
 
 EPixelFormat bink_force_pixel_format = PF_Unknown;
 static bool  bink_initialized        = false;
@@ -164,8 +164,8 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 			printf("Bink Error: %s\n", BinkGetError());
 		}
 
-		MovieStreamer = MakeShareable(new FBinkMovieStreamer);
-		GetMoviePlayer()->RegisterMovieStreamer(MovieStreamer);
+		GBinkMovieStreamer = MakeShareable(new FBinkMovieStreamer);
+		GetMoviePlayer()->RegisterMovieStreamer(GBinkMovieStreamer);
 
 #if BINKPLUGIN_UE4_EDITOR
 		static ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
@@ -194,7 +194,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 				GEngine->GameViewport->OnDrawn().Remove(overlayHook);
 			}
 		}
-		MovieStreamer.Reset();
+		GBinkMovieStreamer.Reset();
 #if BINKPLUGIN_UE4_EDITOR
 		UE::Editor::PIE::OnBegin.RemoveAll(this);
 		UE::Editor::PIE::OnEnd.RemoveAll(this);
