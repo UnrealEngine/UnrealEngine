@@ -1646,13 +1646,9 @@ namespace UE::EntityDetails
 						{
 							Predicate(TNotNull<verse::entity*>(Entity));
 						}
-						if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
+						else if (AEntityProxyActor* EntityProxy = Cast<AEntityProxyActor>(SingleUObjectAdapter->Object))
 						{
-							return;
-						}
-						if (AEntityProxyActor* EntityProxy = Cast<AEntityProxyActor>(SingleUObjectAdapter->Object))
-						{
-							verse::entity* Entity = EntityProxy->GetEntity();
+							Entity = EntityProxy->GetEntity();
 							if (Entity)
 							{
 								Predicate(TNotNull<verse::entity*>(Entity));
@@ -1833,11 +1829,6 @@ namespace UE::EntityDetails
 
 		auto IsCreatePrefabVisible = [GetSelectedEntity, CountSelectedEntities]() -> bool
 		{
-			if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
-			{
-				return false;
-			}
-
 			if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
 			{
 				const int32 Count = CountSelectedEntities();
@@ -1859,10 +1850,6 @@ namespace UE::EntityDetails
 
 		auto CreatePrefabClickedLambda = [GetSelectedEntity]() -> FReply
 		{
-			if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
-			{
-				return FReply::Unhandled();
-			}
 			if (verse::entity* Entity = GetSelectedEntity())
 			{
 				SceneGraphEditorUtil::CreatePrefabFromEntity_UIAction(Entity);
@@ -1873,10 +1860,6 @@ namespace UE::EntityDetails
 
 		auto IsEditVisible = [GetSelectedEntity]() -> bool
 		{
-			if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
-			{
-				return false;
-			}
 			if (verse::entity* Entity = GetSelectedEntity())
 			{
 				return SceneGraphEditorUtil::CanOpenPrefabEditor(Entity);
@@ -1886,10 +1869,6 @@ namespace UE::EntityDetails
 
 		auto IsEditSuperclassVisible = [GetSelectedEntity]() -> bool
 		{
-			if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
-			{
-				return false;
-			}
 			if (verse::entity* Entity = GetSelectedEntity())
 			{
 				return Entity->HasAnyFlags(RF_ClassDefaultObject) && SceneGraphEditorUtil::CanOpenPrefabEditor(Entity);
@@ -1899,10 +1878,6 @@ namespace UE::EntityDetails
 
 		auto EditClickedLambda = [GetSelectedEntity]() -> void
 		{
-			if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
-			{
-				return;
-			}
 			if (verse::entity* Entity = GetSelectedEntity())
 			{
 				SceneGraphEditorUtil::OpenPrefabEditor(Entity);
@@ -2369,32 +2344,29 @@ void FEntityActorDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 
 	TMap<TPair<TNotNull<UClass*>, FName>, TArray<UObject*>> CustomizingObjectsPerClassType;
 
-	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+	for (TWeakObjectPtr<UObject> CustomizingObject : CustomizingObjects)
 	{
-		for (TWeakObjectPtr<UObject> CustomizingObject : CustomizingObjects)
+		if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(CustomizingObject))
 		{
-			if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(CustomizingObject))
+			if (verse::entity* Entity = Proxy->GetEntity())
 			{
-				if (verse::entity* Entity = Proxy->GetEntity())
-				{
-					const TPair<TNotNull<UClass*>, FName> ObjectSetKey(Entity->GetClass(), Verse::Names::UEPropToVerseFName(Entity->GetClass()->GetFName()));
-					CustomizingObjectsPerClassType.FindOrAdd(ObjectSetKey).Add(Entity);
+				const TPair<TNotNull<UClass*>, FName> ObjectSetKey(Entity->GetClass(), Verse::Names::UEPropToVerseFName(Entity->GetClass()->GetFName()));
+				CustomizingObjectsPerClassType.FindOrAdd(ObjectSetKey).Add(Entity);
 
-					FForEachEntityComponentHelper::ForEachComponent(Entity, [&CustomizingObjectsPerClassType](TNotNull<verse::component*> Component)
-					{
-						const TPair<TNotNull<UClass*>, FName> ComponentSetKey(Component->GetClass(), Verse::Names::UEPropToVerseFName(Component->GetFName()));
-						CustomizingObjectsPerClassType.FindOrAdd(ComponentSetKey).Add(Component);
-						return true;
-					});
-				}
-			}
-			else if (UEntityProxyActorComponent* ProxyComp = Cast<UEntityProxyActorComponent>(CustomizingObject))
-			{
-				if (verse::component* Component = ProxyComp->GetEntityComponent())
+				FForEachEntityComponentHelper::ForEachComponent(Entity, [&CustomizingObjectsPerClassType](TNotNull<verse::component*> Component)
 				{
 					const TPair<TNotNull<UClass*>, FName> ComponentSetKey(Component->GetClass(), Verse::Names::UEPropToVerseFName(Component->GetFName()));
 					CustomizingObjectsPerClassType.FindOrAdd(ComponentSetKey).Add(Component);
-				}
+					return true;
+				});
+			}
+		}
+		else if (UEntityProxyActorComponent* ProxyComp = Cast<UEntityProxyActorComponent>(CustomizingObject))
+		{
+			if (verse::component* Component = ProxyComp->GetEntityComponent())
+			{
+				const TPair<TNotNull<UClass*>, FName> ComponentSetKey(Component->GetClass(), Verse::Names::UEPropToVerseFName(Component->GetFName()));
+				CustomizingObjectsPerClassType.FindOrAdd(ComponentSetKey).Add(Component);
 			}
 		}
 	}
@@ -2455,14 +2427,12 @@ void FEntityActorDetailsCustomization::Startup()
 		UE::EntityDetails::OnScriptBuildCompleteHandle = CompilerModule.OnBuildComplete().AddStatic(&UE::EntityDetails::OnScriptCompileCompleted);
 	}
 
-	// Register the details customizer
-	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-	{
-		const FName EntityActorClassName = AEntityProxyActor::StaticClass()->GetFName();
-    	const FName EntityActorComponentClassName = UEntityProxyActorComponent::StaticClass()->GetFName();
-		PropertyEditorModule.RegisterCustomClassLayout(EntityActorClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FEntityActorDetailsCustomization::MakeInstance));
-		PropertyEditorModule.RegisterCustomClassLayout(EntityActorComponentClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FEntityActorDetailsCustomization::MakeInstance));
-	}
+	// Register the details customizer (only used for proxy actors, but we'll register it 
+	//  unconditionally so toggling works)
+	const FName EntityActorClassName = AEntityProxyActor::StaticClass()->GetFName();
+	const FName EntityActorComponentClassName = UEntityProxyActorComponent::StaticClass()->GetFName();
+	PropertyEditorModule.RegisterCustomClassLayout(EntityActorClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FEntityActorDetailsCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomClassLayout(EntityActorComponentClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FEntityActorDetailsCustomization::MakeInstance));
 }
 
 void FEntityActorDetailsCustomization::Shutdown()
@@ -2472,14 +2442,11 @@ void FEntityActorDetailsCustomization::Shutdown()
 		FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
 		if (PropertyEditorModule)
 		{
-			// Unregister the details customizer		
-			if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-			{
-				const FName EntityActorClassName = AEntityProxyActor::StaticClass()->GetFName();
-				const FName EntityActorComponentClassName = UEntityProxyActorComponent::StaticClass()->GetFName();
-				PropertyEditorModule->UnregisterCustomClassLayout(EntityActorComponentClassName);
-				PropertyEditorModule->UnregisterCustomClassLayout(EntityActorClassName);
-			}
+			// Unregister the proxy details customizer
+			const FName EntityActorClassName = AEntityProxyActor::StaticClass()->GetFName();
+			const FName EntityActorComponentClassName = UEntityProxyActorComponent::StaticClass()->GetFName();
+			PropertyEditorModule->UnregisterCustomClassLayout(EntityActorComponentClassName);
+			PropertyEditorModule->UnregisterCustomClassLayout(EntityActorClassName);
 		}
 	}
 
