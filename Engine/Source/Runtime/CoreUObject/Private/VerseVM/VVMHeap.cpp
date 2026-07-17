@@ -134,7 +134,7 @@ void FHeap::Initialize()
 		DestructorSpace = FSubspace::Create();
 		CensusSpace = FSubspace::Create();
 		DestructorAndCensusSpace = FSubspace::Create();
-		EmergentSpace = FSubspace::Create(EmergentAlignment, EmergentReservationSize);
+		EmergentSpace = FSubspace::Create(EmergentTypeAlignment, EmergentTypeReservationSize);
 
 		DestructorIterationSet = FHeapIterationSet::Create();
 		CensusIterationSet = FHeapIterationSet::Create();

@@ -160,7 +160,7 @@ public:
 
 	static uint32 EmergentTypePtrToOffset(const VEmergentType* EmergentType)
 	{
-		uint32 Offset = (BitCast<uint8*>(EmergentType) - BitCast<uint8*>(FHeap::EmergentTypeBase)) / FHeap::EmergentAlignment;
+		uint32 Offset = (BitCast<uint8*>(EmergentType) - BitCast<uint8*>(FHeap::EmergentTypeBase)) / FHeap::EmergentTypeAlignment;
 		checkf(EmergentType == EmergentTypeOffsetToPtr(Offset),
 			TEXT("EmergentType could not be translated to an offset (pointer 0x%p, offset 0x%x => 0x%p)."),
 			EmergentType,
@@ -171,7 +171,7 @@ public:
 
 	static VEmergentType* EmergentTypeOffsetToPtr(uint32 Offset)
 	{
-		return BitCast<VEmergentType*>(BitCast<uint8*>(FHeap::EmergentTypeBase) + static_cast<size_t>(Offset) * FHeap::EmergentAlignment);
+		return BitCast<VEmergentType*>(BitCast<uint8*>(FHeap::EmergentTypeBase) + static_cast<size_t>(Offset) * FHeap::EmergentTypeAlignment);
 	}
 
 	static void ReportAllocatedNativeBytes(ptrdiff_t Bytes)
@@ -410,8 +410,8 @@ private:
 	// Cached value of the base of the EmergentSpace (i.e. EmergentSpace->GetBase()).
 	COREUOBJECT_API static std::byte* EmergentTypeBase;
 
-	static constexpr size_t EmergentAlignment = 16;
-	static constexpr size_t EmergentReservationSize = 16 * 1024 * 1024;
+	static constexpr size_t EmergentTypeAlignment = 16;
+	static constexpr size_t EmergentTypeReservationSize = 1 * 1024 * 1024 * 1024;
 };
 
 } // namespace Verse
