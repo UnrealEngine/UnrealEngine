@@ -352,6 +352,7 @@ namespace UnrealGameSync
 			}
 
 			bool useCrashReportClientEditor = latestProjectConfigFile.GetValue("Options.UseCrashReportClientEditor", false);
+			bool buildUnrealPak = latestProjectConfigFile.GetValue("Options.BuildUnrealPak", false);
 
 			string hostPlatform;
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -377,6 +378,7 @@ namespace UnrealGameSync
 			defaultBuildSteps.Add(new BuildStep(new Guid("{24FFD88C-7901-4899-9696-AE1066B4B6E8}"), 3, "Compile UnrealLightmass", "Compiling UnrealLightmass...", 1, "UnrealLightmass", hostPlatform, "Development", "", !shouldSyncPrecompiledEditor));
 			defaultBuildSteps.Add(new BuildStep(new Guid("{FFF20379-06BF-4205-8A3E-C53427736688}"), 4, "Compile CrashReportClient", "Compiling CrashReportClient...", 1, "CrashReportClient", hostPlatform, "Shipping", "", !shouldSyncPrecompiledEditor && !useCrashReportClientEditor));
 			defaultBuildSteps.Add(new BuildStep(new Guid("{7143D861-58D3-4F83-BADC-BC5DCB2079F6}"), 5, "Compile CrashReportClientEditor", "Compiling CrashReportClientEditor...", 1, "CrashReportClientEditor", hostPlatform, "Shipping", "", !shouldSyncPrecompiledEditor && useCrashReportClientEditor));
+			defaultBuildSteps.Add(new BuildStep(new Guid("{8D5A2F13-6C4B-4E7A-9B21-3F0E7D6C5A48}"), 6, "Compile UnrealPak", "Compiling UnrealPak...", 1, "UnrealPak", hostPlatform, "Development", "", !shouldSyncPrecompiledEditor && buildUnrealPak));
 
 			return defaultBuildSteps.ToDictionary(x => x.UniqueId, x => x.ToConfigObject());
 		}
