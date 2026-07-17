@@ -59,36 +59,66 @@ inline void CheckPresenceAreEqual(const FUserPresence& Presence1, const FUserPre
 	CHECK(Presence1.RichPresenceString == Presence2.RichPresenceString);
 	CHECK(Presence1.Status == Presence2.Status);
 	CHECK(Presence1.StatusString == Presence2.StatusString);
-	CHECK(Presence1.Properties.Num() == Presence2.Properties.Num());
-
-	for (const TPair<FString, FPresenceProperty>& Pair : Presence1.Properties)
-	{
-		CHECK(Presence2.Properties.Contains(Pair.Key));
-		if (Presence2.Properties.Contains(Pair.Key))
-		{
-			// TODO:  Needs operator==
-			//CHECK(Pair.Value == *Presence2.Properties.Find(Pair.Key));
-		}
-	}
+	CHECK(Presence1.Properties == Presence2.Properties);
 }
 
 // don't check user ids here- may be used to check for an update on a specific user
+// presences differ if any single field differs (excluding account id)
 inline void CheckPresencesNotEqual(const FUserPresence& Presence1, const FUserPresence& Presence2)
 {
-	CHECK(Presence1.GameStatus != Presence2.GameStatus);
-	CHECK(Presence1.Joinability != Presence2.Joinability);
-	CHECK(Presence1.RichPresenceString != Presence2.RichPresenceString);
-	CHECK(Presence1.Status != Presence2.Status);
-	CHECK(Presence1.StatusString != Presence2.StatusString);
+	CHECK(((Presence1.GameStatus != Presence2.GameStatus)
+		|| (Presence1.Joinability != Presence2.Joinability)
+		|| (Presence1.RichPresenceString != Presence2.RichPresenceString)
+		|| (Presence1.Status != Presence2.Status)
+		|| (Presence1.StatusString != Presence2.StatusString)
+		|| (Presence1.Properties != Presence2.Properties)));
+}
 
-	for (const TPair<FString, FPresenceProperty>& Pair : Presence1.Properties)
-	{
-		if (Presence2.Properties.Contains(Pair.Key))
-		{
-			// TODO:  Needs operator!=
-			//CHECK(Pair.Value != *Presence2.Properties.Find(Pair.Key));
-		}
-	}
+inline TSharedRef<FUserPresence> GetPresenceWithMultipleProperties(FAccountId AccountId)
+{
+	TSharedRef<FUserPresence> Presence = MakeShared<FUserPresence>();
+
+	Presence->AccountId = AccountId;
+	Presence->GameStatus = EUserPresenceGameStatus::PlayingThisGame;
+	Presence->Joinability = EUserPresenceJoinability::InviteOnly;
+	Presence->RichPresenceString = TEXT("[DEBUGSTR]");
+	Presence->Status = EUserPresenceStatus::Online;
+	Presence->StatusString = TEXT("Online");
+	Presence->Properties.AddVariant(TEXT("[DEBUGKEY1]"), FString(TEXT("[DEBUGVALUE1]")));
+	Presence->Properties.AddVariant(TEXT("[DEBUGKEY2]"), FString(TEXT("[DEBUGVALUE2]")));
+	Presence->Properties.AddVariant(TEXT("[DEBUGKEY3]"), FString(TEXT("[DEBUGVALUE3]")));
+
+	return Presence;
+}
+
+inline FPartialUpdatePresence::Params GetStatusOnlyMutation(FAccountId AccountId, EUserPresenceStatus NewStatus)
+{
+	FPartialUpdatePresence::Params Params;
+	Params.LocalAccountId = AccountId;
+	Params.Mutations.Status = NewStatus;
+	return Params;
+}
+
+inline FPartialUpdatePresence::Params GetRemovePropertyMutation(FAccountId AccountId, const FString& KeyToRemove)
+{
+	FPartialUpdatePresence::Params Params;
+	Params.LocalAccountId = AccountId;
+	Params.Mutations.RemovedProperties.Add(KeyToRemove);
+	return Params;
+}
+
+inline TSharedRef<FUserPresence> GetPresenceWithStatus(FAccountId AccountId, EUserPresenceStatus InStatus)
+{
+	TSharedRef<FUserPresence> Presence = MakeShared<FUserPresence>();
+
+	Presence->AccountId = AccountId;
+	Presence->GameStatus = EUserPresenceGameStatus::PlayingThisGame;
+	Presence->Joinability = EUserPresenceJoinability::InviteOnly;
+	Presence->RichPresenceString = TEXT("[DEBUGSTR]");
+	Presence->Status = InStatus;
+	Presence->StatusString = TEXT("StatusTest");
+
+	return Presence;
 }
 
 // Presence2 is static because this is intended for the first passed in presence to be something queried and the second value to be the static presence taht it is expected to be
