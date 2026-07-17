@@ -24,7 +24,7 @@ public class CascadeNiagaraConverterV2 : ModuleRules
 				"RenderCore",
 				"Slate",
 				"SlateCore",
-				"StandaloneRenderer",
+				"SlateRHIRenderer",
 			}
 		);
 

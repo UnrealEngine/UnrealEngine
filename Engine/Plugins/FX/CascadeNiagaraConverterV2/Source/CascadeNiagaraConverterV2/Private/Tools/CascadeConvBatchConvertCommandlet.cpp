@@ -11,7 +11,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/ARFilter.h"
 #include "Framework/Application/SlateApplication.h"
-#include "StandaloneRenderer.h"
+#include "Interfaces/ISlateRHIRendererModule.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/DirectionalLight.h"
@@ -530,7 +530,11 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 	}
 	if (!FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
+		// Use the engine's RHI-backed Slate renderer (the same one the editor uses) rather than StandaloneRenderer's
+		// standalone D3D/OpenGL renderer. StandaloneRenderer pulls platform GL/D3D symbols into the plugin, which
+		// duplicate-link in game targets and block enabling the plugin in a game .uproject.
+		ISlateRHIRendererModule& SlateRHIRendererModule = FModuleManager::LoadModuleChecked<ISlateRHIRendererModule>("SlateRHIRenderer");
+		FSlateApplication::InitializeAsStandaloneApplication(SlateRHIRendererModule.CreateSlateRHIRenderer());
 	}
 
 	const TArray<FString> AssetPaths = ResolveAssetPaths(Args);
