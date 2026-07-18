@@ -14,7 +14,6 @@ import {
 	buildAuthorizeUrl,
 	buildCallbackUrl,
 	exchangeCodeForTokens,
-	fetchUserInfo,
 	generatePkce,
 	generateStateAndNonce,
 	loadOktaConfig,
@@ -695,32 +694,32 @@ class RoboWebApp implements AppInterface {
 			return {statusCode: 400, message: 'Okta sign-in failed: id_token verification failed'}
 		}
 
-		let userInfo
-		try {
-			userInfo = await fetchUserInfo(cfg, tokens.accessToken)
+		const accessClaims = await validateOktaJwt(tokens.accessToken, cfg.issuer)
+		if (!accessClaims) {
+			this.webAppLogger.warn(`oktaCallback: access token verification failed for ${claims.preferred_username || claims.sub}; proceeding with no groups`)
 		}
-		catch (err) {
-			this.webAppLogger.warn(`oktaCallback: userinfo fetch failed: ${err}`)
-			return {statusCode: 400, message: 'Okta sign-in failed: could not fetch user info'}
-		}
+		const groups = accessClaims?.groups ?? []
+
+		const user = claims.preferred_username || claims.sub
+		const displayName = claims.name || user
 
 		// bot-group -> tag mapping lives in the LDAP config; make sure it's loaded
 		await Session.ensureLdapConfig(this.webAppLogger)
-		const tags = Session.groupsToTags(userInfo.groups)
+		const tags = Session.groupsToTags(groups)
 
-		lastLoginDiagByUser.set(userInfo.user, {
+		lastLoginDiagByUser.set(user, {
 			at: new Date().toISOString(),
 			method: 'okta',
-			oktaGroups: userInfo.groups,
+			oktaGroups: groups,
 			knownKeys: Session.getBotGroupKeys(),
 			resolvedTags: [...tags]
 		})
 
-		const authToken = Session.authDataToToken({ user: userInfo.user, displayName: userInfo.displayName, tags })
+		const authToken = Session.authDataToToken({ user, displayName, tags })
 
 		const authCookie = this.buildAuthCookie(authToken)
 
-		this.webAppLogger.info(`Okta sign-in successful: ${userInfo.user} (${userInfo.groups.length} groups, tags: ${[...tags].join(',') || 'none'})`)
+		this.webAppLogger.info(`Okta sign-in successful: ${user} (${groups.length} groups, tags: ${[...tags].join(',') || 'none'})`)
 
 		return {statusCode: 302, message: '', headers: [
 			['Location', stateData.redirect],

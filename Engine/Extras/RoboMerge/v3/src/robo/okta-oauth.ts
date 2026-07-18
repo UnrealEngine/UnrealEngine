@@ -16,7 +16,7 @@ import { configFilePath, loadConfigFile } from './config-loader'
 
 const logger = new ContextualLogger('OktaOAuth')
 
-const OAUTH_SCOPES = ['openid', 'profile', 'email', 'groups']
+const OAUTH_SCOPES = ['openid', 'profile', 'email']
 
 export interface OktaConfig {
 	clientId: string
