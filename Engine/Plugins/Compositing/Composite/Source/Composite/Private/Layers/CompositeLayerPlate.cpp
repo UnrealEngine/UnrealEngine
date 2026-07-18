@@ -7,6 +7,7 @@
 #include "CompositeAssetUserData.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCVarOverrideManager.h"
+#include "CompositeMediaProfileSource.h"
 #include "CompositeRenderTargetPool.h"
 #include "CompositeWorldSubsystem.h"
 #include "Engine/Texture2D.h"
@@ -19,9 +20,6 @@
 #include "Passes/CompositePassDistortion.h"
 #include "Passes/CompositePassTranslucency.h"
 #include "Passes/CompositePassTransform2D.h"
-#include "Profile/IMediaProfileManager.h"
-#include "Profile/MediaProfile.h"
-#include "Profile/MediaProfilePlaybackManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
@@ -982,39 +980,22 @@ int32 UCompositeLayerPlate::GetValidPassesNum(TArrayView<const TObjectPtr<UCompo
 	return Count;
 }
 
+void UCompositeLayerPlate::GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const
+{
+	if (Texture != nullptr)
+	{
+		OutTextures.Add(Texture);
+	}
+}
+
 void UCompositeLayerPlate::TryOpenMediaProfileSource()
 {
-	UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture);
-	if (!MediaTexture)
-	{
-		return;
-	}
-	
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-	
-	int32 MediaSourceIndex = INDEX_NONE;
-	if (ActiveMediaProfile->GetPlaybackManager()->IsValidSourceMediaTexture(MediaTexture, MediaSourceIndex))
-	{
-		ActiveMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaSourceIndex, this);
-	}
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 }
 
 void UCompositeLayerPlate::TryCloseMediaProfileSource()
 {
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-
-	UMediaProfilePlaybackManager::FCloseSourceArgs Args;
-	Args.Consumer = this;
-				
-	ActiveMediaProfile->GetPlaybackManager()->CloseSourcesForConsumer(Args);
+	UE::Composite::MediaProfileSource::TryClose(this);
 }
 
 bool UCompositeLayerPlate::IsRendering() const

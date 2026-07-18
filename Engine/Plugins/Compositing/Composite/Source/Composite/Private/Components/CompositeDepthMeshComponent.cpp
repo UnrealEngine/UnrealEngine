@@ -2,6 +2,7 @@
 
 #include "Components/CompositeDepthMeshComponent.h"
 
+#include "CompositeMediaProfileSource.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Materials/Material.h"
@@ -125,7 +126,23 @@ void UCompositeDepthMeshComponent::PostLoad()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		UpdateMaterial();
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 	}
+}
+
+void UCompositeDepthMeshComponent::GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const
+{
+	if (DepthTexture != nullptr)
+	{
+		OutTextures.Add(DepthTexture);
+	}
+}
+
+void UCompositeDepthMeshComponent::BeginDestroy()
+{
+	UE::Composite::MediaProfileSource::TryClose(this);
+
+	Super::BeginDestroy();
 }
 
 void UCompositeDepthMeshComponent::OnComponentCreated()
@@ -218,6 +235,11 @@ void UCompositeDepthMeshComponent::PostEditChangeProperty(FPropertyChangedEvent&
 		GenerateGridMesh_Editor();
 	}
 
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DepthTexture))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+	}
+
 	// To be safe, we update the material on any mesh change
 	UpdateMaterial();
 }
@@ -228,6 +250,12 @@ void UCompositeDepthMeshComponent::PostTransacted(const FTransactionObjectEvent&
 
 	if (InTransactionEvent.HasPropertyChanges())
 	{
+		if (InTransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo
+			&& InTransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, DepthTexture)))
+		{
+			UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+		}
+
 		UpdateMaterial();
 	}
 }
