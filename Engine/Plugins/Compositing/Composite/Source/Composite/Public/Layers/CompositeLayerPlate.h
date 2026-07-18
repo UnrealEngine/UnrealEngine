@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositeLayerBase.h"
+#include "CompositeMediaProfileConsumer.h"
 #include "CompositeSpawnableBinding.h"
 #include "Tickable.h"
 
@@ -51,13 +52,17 @@ struct FCompositeMeshPrimitiveReference
  * however, interactions between CG and media in the scene are lost.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Plate"))
-class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject
+class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject, public ICompositeMediaProfileConsumer
 {
 	GENERATED_BODY()
 
 public:
 	/** Composite (media) texture material parameter name. */
 	UE_API static const FLazyName CompositeTextureName;
+
+	//~ Begin ICompositeMediaProfileConsumer interface
+	UE_API virtual void GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const override;
+	//~ End ICompositeMediaProfileConsumer interface
 
 	/** Constructor. */
 	UE_API UCompositeLayerPlate(const FObjectInitializer& ObjectInitializer);
@@ -274,7 +279,7 @@ private:
 	/** Get number of valid passes. */
 	int32 GetValidPassesNum(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
-	/** If Texture is a media profile media texture, attempt to open the associated media source */
+	/** Opens the active Media Profile source for the current Texture, closing any this layer previously opened first. */
 	void TryOpenMediaProfileSource();
 	
 	/** Attempt to close any media profile sources being played for this plate */

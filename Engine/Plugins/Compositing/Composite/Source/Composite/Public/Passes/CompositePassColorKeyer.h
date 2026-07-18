@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositePassBase.h"
+#include "CompositeMediaProfileConsumer.h"
 
 #include "CompositePassColorKeyer.generated.h"
 
@@ -54,24 +55,30 @@ enum class ECompositeKeyerSource : uint8
  * Supports clean-plate differencing, despill and denoising.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Color Keyer"))
-class UCompositePassColorKeyer : public UCompositePassBase
+class UCompositePassColorKeyer : public UCompositePassBase, public ICompositeMediaProfileConsumer
 {
 	GENERATED_BODY()
 
 public:
 	/** Constructor */
 	UE_API UCompositePassColorKeyer(const FObjectInitializer& ObjectInitializer);
-	
+
 	/** Destructor */
 	UE_API ~UCompositePassColorKeyer();
+
+	//~ Begin ICompositeMediaProfileConsumer interface
+	UE_API virtual void GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const override;
+	//~ End ICompositeMediaProfileConsumer interface
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 
 public:

@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "GameFramework/Actor.h"
+#include "CompositeMediaProfileConsumer.h"
 
 #include "CompositeSkySphereActor.generated.h"
 
@@ -20,13 +21,17 @@ class UTexture;
  * based lighting from footage.
  */
 UCLASS(MinimalAPI)
-class ACompositeSkySphereActor : public AActor
+class ACompositeSkySphereActor : public AActor, public ICompositeMediaProfileConsumer
 {
 	GENERATED_BODY()
 
 public:
 	UE_API ACompositeSkySphereActor(const FObjectInitializer& ObjectInitializer);
 	UE_API ~ACompositeSkySphereActor();
+
+	//~ Begin ICompositeMediaProfileConsumer interface
+	UE_API virtual void GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const override;
+	//~ End ICompositeMediaProfileConsumer interface
 
 	//~ Begin AActor Interface
 	UE_API virtual void OnConstruction(const FTransform& Transform) override;
@@ -49,6 +54,7 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 
 private:
@@ -57,7 +63,7 @@ private:
 	/** Updates the sky sphere MID with the current Texture value. */
 	void UpdateMaterial();
 
-	/** If Texture is a MediaTexture from the active Media Profile, registers this actor as a consumer. */
+	/** Opens the active Media Profile source for the current Texture, closing any this actor previously opened first. */
 	void TryOpenMediaProfileSource();
 
 	/** Unregisters this actor as a consumer of any Media Profile source it previously opened. */

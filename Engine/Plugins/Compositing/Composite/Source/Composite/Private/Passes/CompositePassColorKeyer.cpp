@@ -2,6 +2,7 @@
 
 #include "Passes/CompositePassColorKeyer.h"
 
+#include "CompositeMediaProfileSource.h"
 #include "Engine/Texture.h"
 #include "Passes/CompositeCorePassProxy.h"
 #include "PixelShaderUtils.h"
@@ -14,6 +15,7 @@
 
 #if WITH_EDITOR
 #include "Application/ThrottleManager.h"
+#include "Misc/TransactionObjectEvent.h"
 #endif
 
 DECLARE_GPU_STAT_NAMED(FCompositeDenoise, TEXT("Composite.Denoise"));
@@ -250,6 +252,24 @@ void UCompositePassColorKeyer::PostLoad()
 		}
 	}
 #endif
+
+	// Refresh open sources after the KeyerSource migration above so the active-texture query sees the final value.
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+}
+
+void UCompositePassColorKeyer::GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const
+{
+	if (KeyerSource == ECompositeKeyerSource::CleanPlate && CleanPlate != nullptr)
+	{
+		OutTextures.Add(CleanPlate);
+	}
+}
+
+void UCompositePassColorKeyer::BeginDestroy()
+{
+	UE::Composite::MediaProfileSource::TryClose(this);
+
+	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR
@@ -297,7 +317,9 @@ void UCompositePassColorKeyer::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		bEditorThrottleDisabled = false;
 	}
 
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ScreenType))
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ScreenType))
 	{
 		switch (ScreenType)
 		{
@@ -315,6 +337,26 @@ void UCompositePassColorKeyer::PostEditChangeProperty(FPropertyChangedEvent& Pro
 			checkNoEntry();
 			break;
 		}
+	}
+
+	// The clean plate source only plays while the keyer is sourcing from it; refresh on either change.
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CleanPlate)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, KeyerSource))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
+	}
+}
+
+void UCompositePassColorKeyer::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	const TArray<FName>& ChangedProperties = TransactionEvent.GetChangedProperties();
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo
+		&& (ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, CleanPlate))
+			|| ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, KeyerSource))))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 	}
 }
 #endif

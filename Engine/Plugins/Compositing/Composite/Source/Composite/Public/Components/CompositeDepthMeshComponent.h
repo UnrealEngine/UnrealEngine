@@ -4,20 +4,26 @@
 
 #include "CoreTypes.h"
 #include "Components/StaticMeshComponent.h"
+#include "CompositeMediaProfileConsumer.h"
 
 #include "CompositeDepthMeshComponent.generated.h"
 
 #define UE_API COMPOSITE_API
 
 UCLASS(MinimalAPI, ClassGroup = Composite, editinlinenew, HideCategories = (Transform, Tags, Cooking, Physics, LOD, AssetUserData, Navigation), PrioritizeCategories = ("Composite"), meta = (BlueprintSpawnableComponent))
-class UCompositeDepthMeshComponent : public UStaticMeshComponent
+class UCompositeDepthMeshComponent : public UStaticMeshComponent, public ICompositeMediaProfileConsumer
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
+	//~ Begin ICompositeMediaProfileConsumer interface
+	UE_API virtual void GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const override;
+	//~ End ICompositeMediaProfileConsumer interface
+
 	//~ Begin UObject interface
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject interface
 
 	//~ Begin UActorComponent interface
