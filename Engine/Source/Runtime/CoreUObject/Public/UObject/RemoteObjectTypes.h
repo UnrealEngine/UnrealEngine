@@ -158,7 +158,7 @@ private:
 
 	inline FRemoteServerId GetLocalized() const
 	{
-		return (Id == GlobalServerId.Id) ? FRemoteServerId(ERemoteServerIdConstants::Local) : *this;
+		return (Id == GlobalServerId.Id && GlobalServerId.IsValid()) ? FRemoteServerId(ERemoteServerIdConstants::Local) : *this;
 	}
 
 	inline FRemoteServerId GetGlobalized() const
