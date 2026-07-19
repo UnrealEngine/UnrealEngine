@@ -1886,7 +1886,7 @@ bool FWindowsPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FDirecto
 // Forced not inline to reduce stack space usage since IterateDirectoryCommon might be recursive
 FORCENOINLINE HANDLE FWindowsPlatformFile::FindFirstFileWithWildcard(const TCHAR* Directory, WIN32_FIND_DATAW& OutData)
 {
-	return FindFirstFileW(*(FNormalizedFilename(Directory, TEXTVIEW("*.*"))), &OutData);
+	return FindFirstFileExW(*(FNormalizedFilename(Directory, TEXTVIEW("*.*"))), FindExInfoBasic, &OutData, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
 }
 
 bool FWindowsPlatformFile::IterateDirectoryCommon(const TCHAR* Directory, const TFunctionRef<bool(const WIN32_FIND_DATAW&)>& Visitor)
