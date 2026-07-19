@@ -7,56 +7,30 @@ public class EditorSysConfigAssistant : ModuleRules
 	public EditorSysConfigAssistant(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
-		PublicIncludePaths.AddRange(
-			new string[] {
-				// ... add public include paths required here ...
-			}
-			);
-				
-		
-		PrivateIncludePaths.AddRange(
-			new string[] {
-				// ... add other private include paths required here ...
-			}
-			);
-			
-		
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
-				
-				"UnrealEd",
 				"InputCore",
 				"InteractiveToolsFramework",
-				
-				// ... add other public dependencies that you statically link with here ...
+				"UnrealEd",
 			}
-			);
-			
-		
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"CoreUObject",
+				"EditorSubsystem",
 				"Engine",
+				"MainFrame",
+				"Projects",
 				"Slate",
 				"SlateCore",
 				"ToolWidgets",
-				"WorkspaceMenuStructure",
-				
-				"EditorSubsystem",
-				// ... add private dependencies that you statically link with here ...	
+				"TypedElementFramework",
 			}
-			);
-		
-		
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-				// ... add any modules that your module loads dynamically here ...
-			}
-			);
+		);
 	}
 }

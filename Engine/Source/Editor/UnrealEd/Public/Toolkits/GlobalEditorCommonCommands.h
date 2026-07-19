@@ -63,6 +63,9 @@ public:
 	TSharedPtr<FUICommandInfo> OpenEditorPreferences;
 	TSharedPtr<FUICommandInfo> OpenKeyboardShortcuts;
 	TSharedPtr<FUICommandInfo> OpenProjectSettings;
+
+	/** Editor Diagnostics commands */
+	TSharedPtr<FUICommandInfo> OpenEditorDiagnosticsSystemConfig;
 };
 
 #undef UE_API

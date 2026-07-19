@@ -10,36 +10,38 @@ public class EditorPerformance : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"ApplicationCore",
 				"Core",
 				"CoreUObject",
 				"CrashDiagnostics",
-				"Engine",
-				"Slate",
-				"ApplicationCore",
-				"SlateCore",
-				"InputCore",
-				"EditorFramework",
-				"EditorWidgets",
-				"UnrealEd",
-				"ToolMenus",
-				"OutputLog",
-				"EditorSubsystem",
-				"WorkspaceMenuStructure",
-				"MessageLog",
-				"ToolWidgets",
 				"DerivedDataCache",
-				"Virtualization",
-				"StudioTelemetry",
+				"EditorFramework",
+				"EditorSubsystem",
+				"EditorSysConfigAssistant",
+				"EditorWidgets",
+				"Engine",
+				"InputCore",
+				"MainFrame",
+				"MessageLog",
+				"OutputLog",
+				"Slate",
+				"SlateCore",
 				"StallLogSubsystem",
-				"TypedElementFramework"
+				"StudioTelemetry",
+				"ToolMenus",
+				"ToolWidgets",
+				"TypedElementFramework",
+				"UnrealEd",
+				"Virtualization",
+				"WorkspaceMenuStructure",
 			});
 
 		PrivateIncludePathModuleNames.AddRange
 		(
 			new string[]
 			{
-				"WorkspaceMenuStructure",
 				"Settings",
+				"WorkspaceMenuStructure",
 			}
 		);
 

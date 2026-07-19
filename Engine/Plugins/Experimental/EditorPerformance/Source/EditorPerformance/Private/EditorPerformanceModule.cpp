@@ -3,7 +3,9 @@
 #include "EditorPerformanceModule.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "SEditorDiagnosticsTab.h"
 #include "SEditorPerformanceDialogs.h"
 #include "SEditorPerformanceStatusBar.h"
@@ -198,7 +200,18 @@ void FEditorPerformanceModule::InitializeEditor()
 				InSection.AddEntry(FToolMenuEntry::InitWidget("EditorPerformanceStatusBar", SNew(SEditorPerformanceStatusBarWidget), FText::GetEmpty(), true, false));
 			}));
 	}
-	
+
+	// FGlobalEditorCommonCommands declares this command in UnrealEd so a plugin that depends on this module, such as
+	// EditorSysConfigAssistant, can open the diagnostics panel through it without a circular dependency.
+	if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+	{
+		FGlobalEditorCommonCommands::Register();
+		const TSharedRef<FUICommandList>& MainFrameCommandBindings = MainFrameModule->GetMainFrameCommandBindings();
+		MainFrameCommandBindings->MapAction(
+			FGlobalEditorCommonCommands::Get().OpenEditorDiagnosticsSystemConfig,
+			FExecuteAction::CreateRaw(this, &FEditorPerformanceModule::OpenDiagnostics, EEditorDiagnosticsPage::SystemConfig));
+	}
+
 	// Enable any experimental features
 	if (EditorPerformanceSettings && EditorPerformanceSettings->bEnableExperimentalFeatures)
 	{
@@ -231,6 +244,19 @@ void FEditorPerformanceModule::TerminateEditor()
 		GEditor->GetTimerManager()->ClearTimer(HitchSamplerTimerHandle);
 	}
 
+	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
+	{
+		ToolMenus->UnregisterOwner(this);
+	}
+
+	if (FGlobalEditorCommonCommands::IsRegistered())
+	{
+		if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+		{
+			MainFrameModule->GetMainFrameCommandBindings()->UnmapAction(FGlobalEditorCommonCommands::Get().OpenEditorDiagnosticsSystemConfig);
+		}
+	}
+
 	FEditorDiagnosticsCommands::Unregister();
 }
 
@@ -247,6 +273,15 @@ TSharedRef<SDockTab> FEditorPerformanceModule::CreatePerformanceReportTab(const 
 void FEditorPerformanceModule::ShowPerformanceReportTab()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(FTabId(EditorDiagnosticsTabName));
+}
+
+void FEditorPerformanceModule::OpenDiagnostics(EEditorDiagnosticsPage Page)
+{
+	TSharedPtr<SDockTab> Tab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(EditorDiagnosticsTabName));
+	if (Tab.IsValid())
+	{
+		StaticCastSharedPtr<SEditorDiagnosticsTab>(Tab)->ShowPage(Page);
+	}
 }
 
 void FEditorPerformanceModule::InitializeKPIs()

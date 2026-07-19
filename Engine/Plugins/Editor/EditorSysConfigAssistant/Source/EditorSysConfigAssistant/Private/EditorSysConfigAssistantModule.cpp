@@ -3,23 +3,16 @@
 #include "EditorSysConfigAssistantModule.h"
 
 #include "Features/IModularFeatures.h"
-#include "Framework/Docking/TabManager.h"
-#include "Misc/NamePermissionList.h"
-#include "Styling/AppStyle.h"
-#include "Textures/SlateIcon.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "Widgets/SEditorSysConfigAssistant.h"
-#include "WorkspaceMenuStructure.h"
-#include "WorkspaceMenuStructureModule.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Interfaces/IMainFrameModule.h"
+#include "Modules/ModuleManager.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/EditorSysConfigFeatureLastAccessTime.h"
 #include "Windows/EditorSysConfigFeatureSmartAppControl.h"
 #include "Windows/EditorSysConfigFeatureUSNJournal.h"
 #endif
-
-static const FName EditorSysConfigAssistantTabName("EditorSysConfigAssistant");
 
 class FEditorSysConfigAssistantModule : public IEditorSysConfigAssistantModule
 {
@@ -42,24 +35,8 @@ private:
 #endif // PLATFORM_WINDOWS
 };
 
-static TSharedRef<SDockTab> SpawnEditorSysConfigAssistantTab(const FSpawnTabArgs& SpawnTabArgs)
-{
-	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
-		.TabRole(ETabRole::NomadTab);
-
-	DockTab->SetContent(SNew(SEditorSysConfigAssistant, DockTab, SpawnTabArgs.GetOwnerWindow()));
-
-	return DockTab;
-}
-
 void FEditorSysConfigAssistantModule::StartupModule()
 {
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(EditorSysConfigAssistantTabName, FOnSpawnTab::CreateStatic(&SpawnEditorSysConfigAssistantTab))
-		.SetDisplayName(NSLOCTEXT("EditorSysConfigAssistant", "EditorSysConfigAssistantTabTitle", "System Config"))
-		.SetTooltipText(NSLOCTEXT("EditorSysConfigAssistant", "EditorSysConfigAssistantTooltipText", "Open the System Config Assistant."))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorPreferences.TabIcon"))
-		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
-
 #if PLATFORM_WINDOWS
 	IModularFeatures::Get().RegisterModularFeature(LastAccessTimeFeature.GetModularFeatureName(), &LastAccessTimeFeature);
 	IModularFeatures::Get().RegisterModularFeature(SmartAppControlFeature.GetModularFeatureName(), &SmartAppControlFeature);
@@ -78,12 +55,27 @@ void FEditorSysConfigAssistantModule::ShutdownModule()
 
 bool FEditorSysConfigAssistantModule::CanShowSystemConfigAssistant()
 {
-	return FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(EditorSysConfigAssistantTabName);
+	// EditorPerformance binds the command when it wires up the panel, so a missing binding means there is no panel to show.
+	IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame");
+	if (!MainFrameModule)
+	{
+		return false;
+	}
+
+	FGlobalEditorCommonCommands::Register();
+	return MainFrameModule->GetMainFrameCommandBindings()->IsActionMapped(FGlobalEditorCommonCommands::Get().OpenEditorDiagnosticsSystemConfig);
 }
 
 void FEditorSysConfigAssistantModule::ShowSystemConfigAssistant()
 {
-	FGlobalTabmanager::Get()->TryInvokeTab(EditorSysConfigAssistantTabName);
+	// This plugin cannot open the panel directly, so it triggers the command EditorPerformance bound. An unbound
+	// command means the panel is not wired up, so there is deliberately no fallback.
+	if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+	{
+		FGlobalEditorCommonCommands::Register();
+		MainFrameModule->GetMainFrameCommandBindings()->TryExecuteAction(
+			FGlobalEditorCommonCommands::Get().OpenEditorDiagnosticsSystemConfig.ToSharedRef());
+	}
 }
 
 IMPLEMENT_MODULE(FEditorSysConfigAssistantModule, EditorSysConfigAssistant)

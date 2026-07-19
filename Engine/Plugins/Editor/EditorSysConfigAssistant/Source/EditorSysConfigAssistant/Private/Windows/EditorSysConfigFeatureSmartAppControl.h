@@ -4,10 +4,10 @@
 
 #if PLATFORM_WINDOWS
 
-#include "EditorSysConfigFeature.h"
+#include "EditorSysConfigFeatureBase.h"
 #include "Templates/SharedPointer.h"
 
-class FEditorSysConfigFeatureSmartAppControl : public IEditorSysConfigFeature
+class FEditorSysConfigFeatureSmartAppControl : public FEditorSysConfigFeatureBase
 {
 public:
 	virtual ~FEditorSysConfigFeatureSmartAppControl() = default;
@@ -17,8 +17,10 @@ public:
 	virtual FGuid GetVersion() const override;
 	virtual EEditorSysConfigFeatureRemediationFlags GetRemediationFlags() const override;
 
-	virtual void StartSystemCheck() override;
 	virtual void ApplySysConfigChanges(TArray<FString>& OutElevatedCommands) override;
+
+protected:
+	virtual void PerformSystemCheck() override;
 };
 
 #endif // PLATFORM_WINDOWS

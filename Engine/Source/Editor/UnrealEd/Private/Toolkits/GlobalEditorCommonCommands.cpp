@@ -82,6 +82,9 @@ void FGlobalEditorCommonCommands::RegisterCommands()
 	UI_COMMAND(OpenEditorPreferences, "Editor Preferences...", "Configure the behavior and features of the Unreal Editor.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | ModifierKey, EKeys::E));
 	UI_COMMAND(OpenKeyboardShortcuts, "Keyboard Shortcuts...", "Configure the keyboard shortcuts of the Unreal Editor.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | ModifierKey, EKeys::K));
 	UI_COMMAND(OpenProjectSettings, "Project Settings...", "Change the settings of the currently loaded project.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt | ModifierKey, EKeys::P));
+
+	// The action is bound by the EditorPerformance module, not by MapActions below.
+	UI_COMMAND(OpenEditorDiagnosticsSystemConfig, "System Config...", "Opens the Editor Diagnostics panel on the System Config page.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 void FGlobalEditorCommonCommands::MapActions(TSharedRef<FUICommandList>& ToolkitCommands)

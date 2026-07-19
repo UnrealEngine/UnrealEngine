@@ -4,12 +4,14 @@
 
 #include "CrashDiagnosticsModule.h"
 #include "SEditorPerformanceDialogs.h"
+#include "EditorSysConfigAssistantSubsystem.h"
 #include "StallLogSubsystem.h"
 
 #include "Editor/EditorEngine.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -33,6 +35,7 @@ void FEditorDiagnosticsCommands::RegisterCommands()
 	UI_COMMAND(SetShowActivityMonitor, "Activity", "Displays the activity monitor", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SetShowStalls, "Stalls", "Displays the stalls log", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SetShowCrashes, "Crashes", "Displays the crashes log", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(SetShowSystemConfig, "System", "Displays the system config", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 void SEditorDiagnosticsTab::Construct(const FArguments& InArgs)
@@ -41,6 +44,7 @@ void SEditorDiagnosticsTab::Construct(const FArguments& InArgs)
 
 	TSharedRef<SBorder> ContentBorderRef =
 		SNew(SBorder)
+		.Padding(0.f)
 		.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 		.BorderBackgroundColor(FSlateColor(EStyleColor::Panel));
 
@@ -117,15 +121,51 @@ TSharedRef<SWidget> SEditorDiagnosticsTab::CreateToolBar()
 				return SelectedCommand == ShowCrashesCommand ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}));
 
-	constexpr bool bForceSmallIcons = true; 
-	FVerticalToolBarBuilder ToolBarBuilder = FVerticalToolBarBuilder(ToolBarCommandList, FMultiBoxCustomization::None, TSharedPtr<FExtender>(), bForceSmallIcons);
-	ToolBarBuilder.SetLabelVisibility(EVisibility::Visible);
+	// System Config
+	bool bIsSystemConfigAvailable = false;
+	if (UEditorSysConfigAssistantSubsystem* SysConfigSubsystem = GEditor->GetEditorSubsystem<UEditorSysConfigAssistantSubsystem>())
+	{
+		bIsSystemConfigAvailable = true;
 
-	ToolBarBuilder.SetStyle(&FAppStyle::Get(), "CategoryDrivenContentBuilderToolbarWithLabels");
+		TWeakPtr<FUICommandInfo> ShowSystemConfigCommand = FEditorDiagnosticsCommands::Get().SetShowSystemConfig;
+
+		ToolBarCommandList->MapAction(FEditorDiagnosticsCommands::Get().SetShowSystemConfig,
+			FExecuteAction::CreateRaw(this, &SEditorDiagnosticsTab::SetShowSystemConfig),
+			FCanExecuteAction(),
+			FGetActionCheckState::CreateLambda([this, ShowSystemConfigCommand] ()
+				{
+					return SelectedCommand == ShowSystemConfigCommand ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}));
+	}
+
+	constexpr bool bForceSmallIcons = true; 
+	ToolBarBuilder = MakeShared<FVerticalToolBarBuilder>(ToolBarCommandList, FMultiBoxCustomization::None, TSharedPtr<FExtender>(), bForceSmallIcons);
+	ToolBarBuilder->SetLabelVisibility(EVisibility::Visible);
+
+	ToolBarBuilder->SetStyle(&FAppStyle::Get(), "CategoryDrivenContentBuilderToolbarWithLabels");
+
+	ToolBarCommands.Reset();
+	auto AddButton = [this](const TSharedPtr<FUICommandInfo>& Command)
+	{
+		ToolBarBuilder->AddToolBarButton(Command);
+		ToolBarCommands.Add(Command);
+	};
 
 	if (bIsActivityMonitorAvailable)
 	{
-		ToolBarBuilder.AddToolBarButton(FEditorDiagnosticsCommands::Get().SetShowActivityMonitor);
+		AddButton(FEditorDiagnosticsCommands::Get().SetShowActivityMonitor);
+	}
+	AddButton(FEditorDiagnosticsCommands::Get().SetShowStalls);
+	AddButton(FEditorDiagnosticsCommands::Get().SetShowCrashes);
+	if (bIsSystemConfigAvailable)
+	{
+		AddButton(FEditorDiagnosticsCommands::Get().SetShowSystemConfig);
+	}
+
+	TSharedRef<SWidget> ToolBarWidget = ToolBarBuilder->MakeWidget();
+
+	if (bIsActivityMonitorAvailable)
+	{
 		SetShowActivityMonitor();
 	}
 	else
@@ -133,10 +173,15 @@ TSharedRef<SWidget> SEditorDiagnosticsTab::CreateToolBar()
 		SetShowStalls();
 	}
 
-	ToolBarBuilder.AddToolBarButton(FEditorDiagnosticsCommands::Get().SetShowStalls);
-	ToolBarBuilder.AddToolBarButton(FEditorDiagnosticsCommands::Get().SetShowCrashes);
+	return ToolBarWidget;
+}
 
-	return ToolBarBuilder.MakeWidget();
+void SEditorDiagnosticsTab::UpdateSelectedToolBarIndex()
+{
+	if (ToolBarBuilder.IsValid())
+	{
+		ToolBarBuilder->SetLastSelectedCommandIndex(ToolBarCommands.IndexOfByKey(SelectedCommand));
+	}
 }
 
 TSharedRef<SWidget> SEditorDiagnosticsTab::CreateActivityMonitorPanel()
@@ -158,12 +203,24 @@ TSharedRef<SWidget> SEditorDiagnosticsTab::CreateCrashesLogPanel()
 	return CrashDiagnostics.CreateCrashLogPanel();
 }
 
+TSharedRef<SWidget> SEditorDiagnosticsTab::CreateSystemConfigPanel()
+{
+	UEditorSysConfigAssistantSubsystem* SysConfigAssistantSubsystem = GEditor->GetEditorSubsystem<UEditorSysConfigAssistantSubsystem>();
+	if (!IsValid(SysConfigAssistantSubsystem))
+	{
+		// The subsystem is absent in a cooked editor, unattended script, or Slate commandlet, so show an empty panel.
+		return SNullWidget::NullWidget;
+	}
+	return SysConfigAssistantSubsystem->CreateSystemConfigPanel();
+}
+
 void SEditorDiagnosticsTab::SetShowActivityMonitor()
 {
 	if (TSharedPtr<SBorder> BorderWidget = ContentBorder.Pin())
 	{
 		BorderWidget->SetContent(CreateActivityMonitorPanel());
 		SelectedCommand = FEditorDiagnosticsCommands::Get().SetShowActivityMonitor;
+		UpdateSelectedToolBarIndex();
 	}
 }
 
@@ -173,6 +230,7 @@ void SEditorDiagnosticsTab::SetShowStalls()
 	{
 		BorderWidget->SetContent(CreateStallLogPanel());
 		SelectedCommand = FEditorDiagnosticsCommands::Get().SetShowStalls;
+		UpdateSelectedToolBarIndex();
 	}
 }
 
@@ -182,6 +240,36 @@ void SEditorDiagnosticsTab::SetShowCrashes()
 	{
 		BorderWidget->SetContent(CreateCrashesLogPanel());
 		SelectedCommand = FEditorDiagnosticsCommands::Get().SetShowCrashes;
+		UpdateSelectedToolBarIndex();
+	}
+}
+
+void SEditorDiagnosticsTab::SetShowSystemConfig()
+{
+	if (TSharedPtr<SBorder> BorderWidget = ContentBorder.Pin())
+	{
+		BorderWidget->SetContent(CreateSystemConfigPanel());
+		SelectedCommand = FEditorDiagnosticsCommands::Get().SetShowSystemConfig;
+		UpdateSelectedToolBarIndex();
+	}
+}
+
+void SEditorDiagnosticsTab::ShowPage(EEditorDiagnosticsPage Page)
+{
+	switch (Page)
+	{
+	case EEditorDiagnosticsPage::ActivityMonitor:
+		SetShowActivityMonitor();
+		break;
+	case EEditorDiagnosticsPage::Stalls:
+		SetShowStalls();
+		break;
+	case EEditorDiagnosticsPage::Crashes:
+		SetShowCrashes();
+		break;
+	case EEditorDiagnosticsPage::SystemConfig:
+		SetShowSystemConfig();
+		break;
 	}
 }
 

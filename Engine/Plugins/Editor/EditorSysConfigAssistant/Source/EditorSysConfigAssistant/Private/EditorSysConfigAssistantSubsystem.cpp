@@ -3,8 +3,12 @@
 #include "EditorSysConfigAssistantSubsystem.h"
 
 #include "Async/Async.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
 #include "EditorSysConfigAssistantModule.h"
+#include "EditorSysConfigColumns.h"
 #include "EditorSysConfigFeature.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -15,7 +19,10 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Templates/Function.h"
 #include "UnrealEdMisc.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SEditorSysConfigAssistantFeatureGrid.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #if PLATFORM_WINDOWS
@@ -36,6 +43,80 @@ THIRD_PARTY_INCLUDES_END
 static bool IsUsingCookedEditorContent()
 {
 	return FPaths::FileExists(*FPaths::Combine(FPaths::ProjectDir(), TEXT("EditorClientAssetRegistry.bin")));
+}
+
+namespace UE::EditorSysConfigAssistant::Private
+{
+	using namespace UE::Editor::DataStorage;
+
+	/**
+	 * Returns the feature's data storage row, adding one on first request. Returns an invalid row handle when the
+	 * data storage features are not available yet.
+	 */
+	RowHandle GetOrCreateFeatureRow(IEditorSysConfigFeature* Feature)
+	{
+		check(IsInGameThread());
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage || !Feature)
+		{
+			return InvalidRowHandle;
+		}
+
+		const FMapKey Key(Feature->GetVersion().ToString(EGuidFormats::DigitsWithHyphens));
+		const RowHandle ExistingRow = DataStorage->LookupMappedRow(FeatureRowMappingDomain, Key);
+		if (DataStorage->IsRowAvailable(ExistingRow))
+		{
+			return ExistingRow;
+		}
+
+		const TableHandle Table = DataStorage->FindTable(FeatureDataTableName);
+		if (Table == InvalidTableHandle)
+		{
+			// The factory has not registered the table yet
+			return InvalidRowHandle;
+		}
+
+		const RowHandle Row = DataStorage->AddRow(Table);
+		DataStorage->MapRow(FeatureRowMappingDomain, Key, Row);
+		return Row;
+	}
+
+	/** Removes the row backing the feature with this version, if any. */
+	void RemoveFeatureRow(const FGuid& Version)
+	{
+		check(IsInGameThread());
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		const FMapKey Key(Version.ToString(EGuidFormats::DigitsWithHyphens));
+		const RowHandle Row = DataStorage->LookupMappedRow(FeatureRowMappingDomain, Key);
+		if (DataStorage->IsRowAvailable(Row))
+		{
+			DataStorage->RemoveRow(Row);
+			DataStorage->RemoveRowMapping(FeatureRowMappingDomain, Key);
+		}
+	}
+
+	/**
+	 * Runs Work on the game thread, inline when already there and queued otherwise. A modular feature can register
+	 * or unregister on any thread, but the data storage and each feature's check are game thread only.
+	 */
+	void RunOnGameThread(TUniqueFunction<void()>&& Work)
+	{
+		if (IsInGameThread())
+		{
+			Work();
+			return;
+		}
+
+		AsyncTask(ENamedThreads::GameThread, [Work = MoveTemp(Work)]()
+		{
+			Work();
+		});
+	}
 }
 
 bool UEditorSysConfigAssistantSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -64,112 +145,335 @@ void UEditorSysConfigAssistantSubsystem::Initialize(FSubsystemCollectionBase& Co
 void UEditorSysConfigAssistantSubsystem::Deinitialize()
 {
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
+	UE::Editor::DataStorage::OnEditorDataStorageFeaturesEnabled().RemoveAll(this);
+
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		DataStorage->OnUpdate().RemoveAll(this);
+	}
+
 	Super::Deinitialize();
 
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
 	ModularFeatures.OnModularFeatureRegistered().RemoveAll(this);
 	ModularFeatures.OnModularFeatureUnregistered().RemoveAll(this);
-}
 
-void UEditorSysConfigAssistantSubsystem::HandleModularFeatureRegistered(const FName& InFeatureName, IModularFeature* InFeature)
-{
-	if (InFeatureName == IEditorSysConfigFeature::GetModularFeatureName())
+	IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
+	const TArray<IEditorSysConfigFeature*> SysConfigFeatures = ModularFeatures.GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
+	for (IEditorSysConfigFeature* SysConfigFeature : SysConfigFeatures)
 	{
-		IEditorSysConfigFeature* NewSysConfigFeature = static_cast<IEditorSysConfigFeature*>(InFeature);
-		NewSysConfigFeature->StartSystemCheck();
+		SysConfigFeature->OnChanged().RemoveAll(this);
 	}
 }
 
-void UEditorSysConfigAssistantSubsystem::HandleModularFeatureUnregistered(const FName& InFeatureName, IModularFeature* InFeature)
+void UEditorSysConfigAssistantSubsystem::HandleModularFeatureRegistered_AnyThread(const FName& InFeatureName, IModularFeature* InFeature)
 {
-	if (InFeatureName == IEditorSysConfigFeature::GetModularFeatureName())
+	if (InFeatureName != IEditorSysConfigFeature::GetModularFeatureName())
 	{
-		IEditorSysConfigFeature* RemovedSysConfigFeature = static_cast<IEditorSysConfigFeature*>(InFeature);
-		FWriteScopeLock _(IssuesLock);
-		Issues.RemoveAll([RemovedSysConfigFeature](const TSharedPtr<FEditorSysConfigIssue>& Issue)
-			{
-				return Issue->Feature == RemovedSysConfigFeature;
-			});
+		return;
 	}
+
+	const FGuid Version = static_cast<IEditorSysConfigFeature*>(InFeature)->GetVersion();
+	TWeakObjectPtr<UEditorSysConfigAssistantSubsystem> WeakSubsystem(this);
+	UE::EditorSysConfigAssistant::Private::RunOnGameThread([Version, WeakSubsystem]()
+	{
+		// The register broadcast can arrive on any thread, so the feature is resolved on the game thread here
+		IEditorSysConfigFeature* Feature = IEditorSysConfigFeature::FindRegisteredByVersion(Version);
+		if (!Feature || !WeakSubsystem.IsValid())
+		{
+			return;
+		}
+
+		UEditorSysConfigAssistantSubsystem* Subsystem = WeakSubsystem.Get();
+
+		Feature->OnChanged().RemoveAll(Subsystem);
+		Feature->OnChanged().AddUObject(Subsystem, &UEditorSysConfigAssistantSubsystem::HandleFeatureChanged, Feature);
+
+		// Force a recheck in case the feature was re-registered and is stuck in a Pending state
+		Feature->StartSystemCheck(/*bForceRecheck*/ true);
+
+		// Create the row now so the UI shows Pending while the check runs.
+		Subsystem->UpdateFeatureTedsData(Feature);
+	});
+}
+
+void UEditorSysConfigAssistantSubsystem::HandleModularFeatureUnregistered_AnyThread(const FName& InFeatureName, IModularFeature* InFeature)
+{
+	if (InFeatureName != IEditorSysConfigFeature::GetModularFeatureName())
+	{
+		return;
+	}
+
+	const FGuid Version = static_cast<IEditorSysConfigFeature*>(InFeature)->GetVersion();
+	UE::EditorSysConfigAssistant::Private::RunOnGameThread([Version]()
+	{
+		UE::EditorSysConfigAssistant::Private::RemoveFeatureRow(Version);
+	});
 }
 
 void UEditorSysConfigAssistantSubsystem::HandleAssistantInitializationEvent()
 {
-	if (IEditorSysConfigAssistantModule::Get().CanShowSystemConfigAssistant())
-	{
-		IModularFeatures& ModularFeatures = IModularFeatures::Get();
-		IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
-		TArray<IEditorSysConfigFeature*> SysConfigFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
-		for (IEditorSysConfigFeature* SysConfigFeature : SysConfigFeatures)
-		{
-			SysConfigFeature->StartSystemCheck();
-		}
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
+	TArray<IEditorSysConfigFeature*> SysConfigFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
 
-		ModularFeatures.OnModularFeatureRegistered().AddUObject(this, &UEditorSysConfigAssistantSubsystem::HandleModularFeatureRegistered);
-		ModularFeatures.OnModularFeatureUnregistered().AddUObject(this, &UEditorSysConfigAssistantSubsystem::HandleModularFeatureUnregistered);
+	for (IEditorSysConfigFeature* SysConfigFeature : SysConfigFeatures)
+	{
+		SysConfigFeature->OnChanged().AddUObject(this, &UEditorSysConfigAssistantSubsystem::HandleFeatureChanged, SysConfigFeature);
+		SysConfigFeature->StartSystemCheck();
+	}
+
+	ModularFeatures.OnModularFeatureRegistered().AddUObject(this, &UEditorSysConfigAssistantSubsystem::HandleModularFeatureRegistered_AnyThread);
+	ModularFeatures.OnModularFeatureUnregistered().AddUObject(this, &UEditorSysConfigAssistantSubsystem::HandleModularFeatureUnregistered_AnyThread);
+
+	// Rows live in the editor data storage, which may come up after this point; build them once it is ready.
+	using namespace UE::Editor::DataStorage;
+	if (AreEditorDataStorageFeaturesEnabled())
+	{
+		UpdateAllFeatureTedsData();
+	}
+	else
+	{
+		OnEditorDataStorageFeaturesEnabled().AddUObject(this, &UEditorSysConfigAssistantSubsystem::HandleDataStorageFeaturesEnabled);
 	}
 }
 
-void UEditorSysConfigAssistantSubsystem::NotifySystemConfigIssues()
+void UEditorSysConfigAssistantSubsystem::HandleDataStorageFeaturesEnabled()
 {
-	check(IsInGameThread());
-	
-	UEditorSysConfigAssistantSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorSysConfigAssistantSubsystem>();
-	if (!Subsystem)
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
 	{
 		return;
 	}
+
+	// The OnEditorDataStorageFeaturesEnabled broadcast fires before the factory registers the feature table,
+	// so back-fill on the first storage update, which runs after every factory has registered.
+	DataStorage->OnUpdate().AddWeakLambda(this, [this, DataStorage]()
+	{
+		UpdateAllFeatureTedsData();
+		DataStorage->OnUpdate().RemoveAll(this);
+	});
+}
+
+void UEditorSysConfigAssistantSubsystem::RefreshFaultNotification()
+{
+	// Wait until every feature has finished checking so the notification reflects a settled state.
+	if (IsAnyFeaturePending())
+	{
+		return;
+	}
+
+	const TArray<IEditorSysConfigFeature*> Faulted = GatherFaultedFeatures();
+
+	if (Faulted.IsEmpty())
+	{
+		// Nothing is faulted, so clear the tracked state and let the next fault notify from scratch.
+		DismissSystemConfigNotification();
+		NotifiedFaults.Reset();
+		bFaultNotificationDismissed = false;
+		return;
+	}
+
+	TMap<FGuid, EEditorSysConfigStatus> CurrentFaults;
+	CurrentFaults.Reserve(Faulted.Num());
+	for (IEditorSysConfigFeature* Feature : Faulted)
+	{
+		CurrentFaults.Add(Feature->GetVersion(), Feature->GetStatus());
+	}
+
+	if (bFaultNotificationDismissed)
+	{
+		// Stay silent unless a feature the user has not already acknowledged needs attention: a newly faulted one,
+		// or one whose status changed while still faulted. A feature that only recovered is absorbed quietly.
+		bool bHasUnacknowledgedFault = false;
+		for (const TPair<FGuid, EEditorSysConfigStatus>& Fault : CurrentFaults)
+		{
+			const EEditorSysConfigStatus* AcknowledgedStatus = NotifiedFaults.Find(Fault.Key);
+			if (AcknowledgedStatus == nullptr || *AcknowledgedStatus != Fault.Value)
+			{
+				bHasUnacknowledgedFault = true;
+				break;
+			}
+		}
+
+		if (!bHasUnacknowledgedFault)
+		{
+			NotifiedFaults = MoveTemp(CurrentFaults);
+			return;
+		}
+
+		bFaultNotificationDismissed = false;
+	}
+	else if (CurrentFaults.OrderIndependentCompareEqual(NotifiedFaults))
+	{
+		// The visible notification already represents this exact set of faults, so leave it in place.
+		return;
+	}
+
+	ShowFaultNotification(Faulted);
+	NotifiedFaults = MoveTemp(CurrentFaults);
+}
+
+void UEditorSysConfigAssistantSubsystem::ShowFaultNotification(const TArray<IEditorSysConfigFeature*>& Faulted)
+{
+	if (Faulted.Num() >= 2)
+	{
+		ShowMultipleFaultsNotification();
+	}
+	else if (Faulted.Num() == 1)
+	{
+		ShowSingleFaultNotification(Faulted[0]);
+	}
+	else
+	{
+		DismissSystemConfigNotification();
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::ShowMultipleFaultsNotification()
+{
+	check(IsInGameThread());
+
+	// Only one system config notification shows at a time, so replace any current one.
+	DismissSystemConfigNotification();
 
 	FNotificationInfo Info(LOCTEXT("SystemConfigurationIssuesExist", "System configuration is impacting editor experience"));
 	Info.bUseSuccessFailIcons = true;
 	Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Warning"));
 	Info.bFireAndForget = false;
-	Info.bUseThrobber = true;
 	Info.FadeOutDuration = 0.0f;
 	Info.ExpireDuration = 0.0f;
 
-	Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("OpenSysConfig", "System Config"), FText(), FSimpleDelegate::CreateLambda([]() {
-		IEditorSysConfigAssistantModule::Get().ShowSystemConfigAssistant();
-	}),
-		SNotificationItem::ECompletionState::CS_Fail));
-
-
-	Subsystem->IssueNotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
-
-	if (Subsystem->IssueNotificationItem.IsValid())
+	if (IEditorSysConfigAssistantModule::Get().CanShowSystemConfigAssistant())
 	{
-		Subsystem->IssueNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			LOCTEXT("OpenSysConfig", "System Config"),
+			FText(),
+			FSimpleDelegate::CreateWeakLambda(this, [this]()
+			{
+				IEditorSysConfigAssistantModule::Get().ShowSystemConfigAssistant();
+				bFaultNotificationDismissed = true;
+				DismissSystemConfigNotification();
+			}),
+			SNotificationItem::CS_Fail));
+	}
+	Info.ButtonDetails.Add(FNotificationButtonInfo(
+		LOCTEXT("DismissSysConfig", "Dismiss"),
+		FText(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]()
+		{
+			bFaultNotificationDismissed = true;
+			DismissSystemConfigNotification();
+		}),
+		SNotificationItem::CS_Fail));
+
+	FaultNotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+	if (FaultNotificationItem.IsValid())
+	{
+		FaultNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
 	}
 }
 
-void UEditorSysConfigAssistantSubsystem::NotifyRestart(bool bApplicationOnly)
+void UEditorSysConfigAssistantSubsystem::ShowSingleFaultNotification(IEditorSysConfigFeature* Feature)
+{
+	check(IsInGameThread());
+
+	if (!Feature)
+	{
+		return;
+	}
+
+	// Only one system config notification shows at a time, so replace any current one.
+	DismissSystemConfigNotification();
+
+	const FGuid Version = Feature->GetVersion();
+
+	FNotificationInfo Info(Feature->GetDisplayName());
+	Info.SubText = Feature->GetStatusDescription();
+	Info.bUseSuccessFailIcons = true;
+	Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Warning"));
+	Info.bFireAndForget = false;
+	Info.FadeOutDuration = 0.0f;
+	Info.ExpireDuration = 0.0f;
+
+	if (IEditorSysConfigAssistantModule::Get().CanShowSystemConfigAssistant())
+	{
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			LOCTEXT("OpenSysConfig", "System Config"),
+			FText(),
+			FSimpleDelegate::CreateWeakLambda(this, [this]()
+			{
+				IEditorSysConfigAssistantModule::Get().ShowSystemConfigAssistant();
+				bFaultNotificationDismissed = true;
+				DismissSystemConfigNotification();
+			}),
+			SNotificationItem::CS_Fail));
+	}
+	Info.ButtonDetails.Add(FNotificationButtonInfo(
+		LOCTEXT("IgnoreSysConfig", "Ignore"),
+		FText(),
+		FSimpleDelegate::CreateWeakLambda(this, [this, Version]()
+		{
+			IgnoreFeature(Version);
+			DismissSystemConfigNotification();
+		}),
+		SNotificationItem::CS_Fail));
+	Info.ButtonDetails.Add(FNotificationButtonInfo(
+		LOCTEXT("DismissSysConfig", "Dismiss"),
+		FText(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]()
+		{
+			bFaultNotificationDismissed = true;
+			DismissSystemConfigNotification();
+		}),
+		SNotificationItem::CS_Fail));
+
+	FaultNotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+	if (FaultNotificationItem.IsValid())
+	{
+		FaultNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::NotifyRestart(bool bSystemRestart)
 {
 	TSharedPtr<SNotificationItem> NotificationPin = RestartNotificationItem.Pin();
 	if (NotificationPin.IsValid())
 	{
-		return;
+		// A system restart restarts the application too, so it supersedes and replaces a weaker application-only notification.
+		if (!bSystemRestart || bShownRestartIsSystem)
+		{
+			return;
+		}
+		NotificationPin->ExpireAndFadeout();
+		RestartNotificationItem.Reset();
 	}
-	
+
 	FText RestartText;
-	if (bApplicationOnly)
+	if (bSystemRestart)
 	{
-		RestartText = LOCTEXT("ApplicationRestartRequiredTitle", "Application restart required to apply new system configuration");
+		RestartText = LOCTEXT("SystemRestartRequiredTitle", "System restart required to apply new system configuration");
 	}
 	else
 	{
-		RestartText = LOCTEXT("SystemRestartRequiredTitle", "System restart required to apply new system configuration");
+		RestartText = LOCTEXT("ApplicationRestartRequiredTitle", "Application restart required to apply new system configuration");
 	}
 	FNotificationInfo Info(RestartText);
 
 	// Add the buttons with text, tooltip and callback
 	Info.ButtonDetails.Add(FNotificationButtonInfo(
-		LOCTEXT("RestartNow", "Restart Now"), 
-		LOCTEXT("RestartNowToolTip", "Restart now to finish applying your new system configuration."), 
-		FSimpleDelegate::CreateUObject(this, bApplicationOnly ? &UEditorSysConfigAssistantSubsystem::OnApplicationRestartClicked : &UEditorSysConfigAssistantSubsystem::OnSystemRestartClicked))
+		LOCTEXT("RestartNow", "Restart Now"),
+		LOCTEXT("RestartNowToolTip", "Restart now to finish applying your new system configuration."),
+		FSimpleDelegate::CreateUObject(this, bSystemRestart ?
+			&UEditorSysConfigAssistantSubsystem::OnSystemRestartClicked :
+			&UEditorSysConfigAssistantSubsystem::OnApplicationRestartClicked))
 		);
 	Info.ButtonDetails.Add(FNotificationButtonInfo(
 		LOCTEXT("RestartLater", "Restart Later"), 
-		LOCTEXT("RestartLaterToolTip", "Dismiss this notificaton without restarting. Some new system configuration will not be applied."), 
+		LOCTEXT("RestartLaterToolTip", "Dismiss this notification without restarting. Some new system configuration will not be applied."),
 		FSimpleDelegate::CreateUObject(this, &UEditorSysConfigAssistantSubsystem::OnRestartDismissClicked))
 		);
 
@@ -190,6 +494,7 @@ void UEditorSysConfigAssistantSubsystem::NotifyRestart(bool bApplicationOnly)
 	if (NotificationPin.IsValid())
 	{
 		NotificationPin->SetCompletionState(SNotificationItem::CS_Pending);
+		bShownRestartIsSystem = bSystemRestart;
 	}
 }
 
@@ -240,94 +545,21 @@ void UEditorSysConfigAssistantSubsystem::OnRestartDismissClicked()
 }
 
 
-void UEditorSysConfigAssistantSubsystem::AddIssue(const FEditorSysConfigIssue& Issue)
+void UEditorSysConfigAssistantSubsystem::ApplySysConfigChange(IEditorSysConfigFeature* Feature)
 {
-	FWriteScopeLock _(IssuesLock);
-
-	// Drop issues whose feature version has been permanently ignored on this machine.
-	if (Issue.Feature && PermanentlyIgnoredVersions.Contains(Issue.Feature->GetVersion()))
+	if (!Feature || !Feature->IsCurrentStatusFixable())
 	{
 		return;
 	}
 
-	const TSharedPtr<FEditorSysConfigIssue>* ExistingIssue = Issues.FindByPredicate([&Issue](const TSharedPtr<FEditorSysConfigIssue>& ExistingIssue)
-		{
-			return ExistingIssue->Feature == Issue.Feature;
-		});
-
-	bool bIssueAddedOrUpgraded = false;
-	if (ExistingIssue)
+	const EEditorSysConfigFeatureRemediationFlags Flags = Feature->GetRemediationFlags();
+	if (Flags == EEditorSysConfigFeatureRemediationFlags::NoAutomatedRemediation)
 	{
-		if ((*ExistingIssue)->Severity < Issue.Severity)
-		{
-			**ExistingIssue = Issue;
-			bIssueAddedOrUpgraded = true;
-		}
+		return;
 	}
-	else
-	{
-		Issues.Add(MakeShared<FEditorSysConfigIssue>(Issue));
-		bIssueAddedOrUpgraded = true;
-	}
-	if (bIssueAddedOrUpgraded && (Issue.Severity == EEditorSysConfigIssueSeverity::High))
-	{
-		if (IsInGameThread())
-		{
-			NotifySystemConfigIssues();
-		}
-		else
-		{
-			Async(EAsyncExecution::TaskGraphMainThread, NotifySystemConfigIssues);
-		}
-	}
-}
 
-TArray<TSharedPtr<FEditorSysConfigIssue>> UEditorSysConfigAssistantSubsystem::GetIssues()
-{
-	FReadScopeLock _(IssuesLock);
-	return Issues;
-}
-
-void UEditorSysConfigAssistantSubsystem::ApplySysConfigChanges(TArrayView<const TSharedPtr<FEditorSysConfigIssue>> InIssues)
-{
-	TArray<IEditorSysConfigFeature*> FeaturesToRecheck;
 	TArray<FString> ElevatedCommands;
-	EEditorSysConfigFeatureRemediationFlags AccumulatedFlags = EEditorSysConfigFeatureRemediationFlags::NoAutomatedRemediation;
-	for (const TSharedPtr<FEditorSysConfigIssue>& Issue : InIssues)
-	{
-		EEditorSysConfigFeatureRemediationFlags Flags = Issue->Feature->GetRemediationFlags();
-		if (EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::NoAutomatedRemediation))
-		{
-			continue;
-		}
-
-		AccumulatedFlags |= Flags;
-
-		Issue->Feature->ApplySysConfigChanges(ElevatedCommands);
-
-		// Features flagged RequiresManualResolution own their own dismissal.
-		// Leave the issue in the list and skip the recheck, because we can't verify their fix from the editor
-		if (EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresManualResolution))
-		{
-			continue;
-		}
-
-#if PLATFORM_WINDOWS
-		if (!EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresSystemRestart | EEditorSysConfigFeatureRemediationFlags::RequiresApplicationRestart))
-#else
-		if (!EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresApplicationRestart))
-#endif
-		{
-			{
-				FWriteScopeLock _(IssuesLock);
-				Issues.RemoveAll([Issue](const TSharedPtr<FEditorSysConfigIssue>& ExistingIssue)
-					{
-						return ExistingIssue->Feature == Issue->Feature;
-					});
-			}
-			FeaturesToRecheck.Add(Issue->Feature);
-		}
-	}
+	Feature->ApplySysConfigChanges(ElevatedCommands);
 
 	if (!ElevatedCommands.IsEmpty())
 	{
@@ -353,64 +585,142 @@ void UEditorSysConfigAssistantSubsystem::ApplySysConfigChanges(TArrayView<const 
 		FPlatformProcess::ExecElevatedProcess(*URL, *Params, &ExecutionReturnCode);
 	}
 
-	for (IEditorSysConfigFeature* FeatureToRecheck : FeaturesToRecheck)
+	// RequiresManualResolution features own their own dismissal and the editor cannot verify their fix,
+	// so the check is not re-run for them.
+	if (!EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresManualResolution))
 	{
-		FeatureToRecheck->StartSystemCheck();
+#if PLATFORM_WINDOWS
+		if (!EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresSystemRestart | EEditorSysConfigFeatureRemediationFlags::RequiresApplicationRestart))
+#else
+		if (!EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresApplicationRestart))
+#endif
+		{
+			Feature->StartSystemCheck();
+		}
 	}
 
 #if PLATFORM_WINDOWS
-	if (EnumHasAnyFlags(AccumulatedFlags, EEditorSysConfigFeatureRemediationFlags::RequiresSystemRestart))
+	if (EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresSystemRestart))
 	{
-		NotifyRestart(/* bAppplicationOnly */false);
+		NotifyRestart(/* bSystemRestart */true);
 		return;
 	}
 #endif
-	if (EnumHasAnyFlags(AccumulatedFlags, EEditorSysConfigFeatureRemediationFlags::RequiresApplicationRestart))
+	if (EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresApplicationRestart))
 	{
-		NotifyRestart(/* bAppplicationOnly */true);
+		NotifyRestart(/* bSystemRestart */false);
 	}
 }
 
-void UEditorSysConfigAssistantSubsystem::IgnoreIssueForSession(const TSharedPtr<FEditorSysConfigIssue>& Issue)
+void UEditorSysConfigAssistantSubsystem::ApplyAllSysConfigChanges()
 {
-	if (!Issue.IsValid())
+	IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
+	const TArray<IEditorSysConfigFeature*> SysConfigFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
+	for (IEditorSysConfigFeature* SysConfigFeature : SysConfigFeatures)
+	{
+		ApplySysConfigChange(SysConfigFeature);
+	}
+}
+
+
+void UEditorSysConfigAssistantSubsystem::IgnoreFeature(IEditorSysConfigFeature* Feature)
+{
+	if (!Feature)
 	{
 		return;
 	}
 
-	FWriteScopeLock _(IssuesLock);
-	Issues.RemoveAll([&Issue](const TSharedPtr<FEditorSysConfigIssue>& ExistingIssue)
-		{
-			return ExistingIssue->Feature == Issue->Feature;
-		});
-}
-
-void UEditorSysConfigAssistantSubsystem::IgnoreIssueForever(const TSharedPtr<FEditorSysConfigIssue>& Issue)
-{
-	if (!Issue.IsValid() || !Issue->Feature)
-	{
-		return;
-	}
-
-	const FGuid VersionToSuppress = Issue->Feature->GetVersion();
-
-	{
-		FWriteScopeLock _(IssuesLock);
-		PermanentlyIgnoredVersions.Add(VersionToSuppress);
-		Issues.RemoveAll([&Issue](const TSharedPtr<FEditorSysConfigIssue>& ExistingIssue)
-			{
-				return ExistingIssue->Feature == Issue->Feature;
-			});
-	}
+	IgnoredFeatureVersions.Add(Feature->GetVersion());
 
 	SaveIgnoredFeatureVersions();
+
+	UpdateFeatureTedsData(Feature);
+}
+
+void UEditorSysConfigAssistantSubsystem::RestoreIgnoredFeature(IEditorSysConfigFeature* Feature)
+{
+	if (!Feature)
+	{
+		return;
+	}
+
+	IgnoredFeatureVersions.Remove(Feature->GetVersion());
+
+	SaveIgnoredFeatureVersions();
+
+	UpdateFeatureTedsData(Feature);
+}
+
+bool UEditorSysConfigAssistantSubsystem::IsFeatureIgnored(const IEditorSysConfigFeature* Feature)
+{
+	return Feature && IsFeatureIgnored(Feature->GetVersion());
+}
+
+bool UEditorSysConfigAssistantSubsystem::IsFeatureIgnored(const FGuid& FeatureVersion)
+{
+	return IgnoredFeatureVersions.Contains(FeatureVersion);
+}
+
+void UEditorSysConfigAssistantSubsystem::ApplySysConfigChange(const FGuid& FeatureVersion)
+{
+	if (bFaultNotificationDismissed)
+	{
+		// The user chose to fix this feature, so drop it from NotifiedFaults: a dismissed notification will then re-show its next result.
+		NotifiedFaults.Remove(FeatureVersion);
+	}
+
+	if (IEditorSysConfigFeature* Feature = IEditorSysConfigFeature::FindRegisteredByVersion(FeatureVersion))
+	{
+		ApplySysConfigChange(Feature);
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::IgnoreFeature(const FGuid& FeatureVersion)
+{
+	if (IEditorSysConfigFeature* Feature = IEditorSysConfigFeature::FindRegisteredByVersion(FeatureVersion))
+	{
+		IgnoreFeature(Feature);
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::RestoreIgnoredFeature(const FGuid& FeatureVersion)
+{
+	if (IEditorSysConfigFeature* Feature = IEditorSysConfigFeature::FindRegisteredByVersion(FeatureVersion))
+	{
+		RestoreIgnoredFeature(Feature);
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::StartSystemCheck(const FGuid& FeatureVersion)
+{
+	if (bFaultNotificationDismissed)
+	{
+		// The user chose to re-check this feature, so drop it from NotifiedFaults: a dismissed notification will then re-show its next result.
+		NotifiedFaults.Remove(FeatureVersion);
+	}
+
+	if (IEditorSysConfigFeature* Feature = IEditorSysConfigFeature::FindRegisteredByVersion(FeatureVersion))
+	{
+		Feature->StartSystemCheck();
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::StartSystemCheckForAllFeatures()
+{
+	IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
+	const TArray<IEditorSysConfigFeature*> SysConfigFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
+	for (IEditorSysConfigFeature* SysConfigFeature : SysConfigFeatures)
+	{
+		SysConfigFeature->StartSystemCheck();
+	}
 }
 
 void UEditorSysConfigAssistantSubsystem::DismissSystemConfigNotification()
 {
-	if (IssueNotificationItem.IsValid())
+	if (FaultNotificationItem.IsValid())
 	{
-		IssueNotificationItem->ExpireAndFadeout();
+		FaultNotificationItem->ExpireAndFadeout();
+		FaultNotificationItem.Reset();
 	}
 }
 
@@ -427,14 +737,13 @@ void UEditorSysConfigAssistantSubsystem::LoadIgnoredFeatureVersions()
 	TArray<FString> SerializedGuids;
 	GConfig->GetArray(IgnoredVersionsSection, IgnoredVersionsKey, SerializedGuids, GEditorSettingsIni);
 
-	FWriteScopeLock _(IssuesLock);
-	PermanentlyIgnoredVersions.Reset();
+	IgnoredFeatureVersions.Reset();
 	for (const FString& SerializedGuid : SerializedGuids)
 	{
 		FGuid ParsedGuid;
 		if (FGuid::Parse(SerializedGuid, ParsedGuid))
 		{
-			PermanentlyIgnoredVersions.Add(ParsedGuid);
+			IgnoredFeatureVersions.Add(ParsedGuid);
 		}
 	}
 }
@@ -444,17 +753,123 @@ void UEditorSysConfigAssistantSubsystem::SaveIgnoredFeatureVersions()
 	using namespace UE::EditorSysConfigAssistant::Private;
 
 	TArray<FString> SerializedGuids;
+	SerializedGuids.Reserve(IgnoredFeatureVersions.Num());
+	for (const FGuid& IgnoredVersion : IgnoredFeatureVersions)
 	{
-		FReadScopeLock _(IssuesLock);
-		SerializedGuids.Reserve(PermanentlyIgnoredVersions.Num());
-		for (const FGuid& IgnoredVersion : PermanentlyIgnoredVersions)
-		{
-			SerializedGuids.Add(IgnoredVersion.ToString(EGuidFormats::DigitsWithHyphens));
-		}
+		SerializedGuids.Add(IgnoredVersion.ToString(EGuidFormats::DigitsWithHyphens));
 	}
 
 	GConfig->SetArray(IgnoredVersionsSection, IgnoredVersionsKey, SerializedGuids, GEditorSettingsIni);
 	GConfig->Flush(/*bRemoveFromCache*/ false, GEditorSettingsIni);
+}
+
+void UEditorSysConfigAssistantSubsystem::HandleFeatureChanged(IEditorSysConfigFeature* Feature)
+{
+	// A feature can broadcast while unregistered but not yet destroyed. Ignore it in this case
+	if (Feature && IEditorSysConfigFeature::FindRegisteredByVersion(Feature->GetVersion()) == Feature)
+	{
+		UpdateFeatureTedsData(Feature);
+	}
+}
+
+TArray<IEditorSysConfigFeature*> UEditorSysConfigAssistantSubsystem::GatherFaultedFeatures()
+{
+	TArray<IEditorSysConfigFeature*> Faulted;
+	IModularFeatures::FScopedLockModularFeatureList Lock;
+	const TArray<IEditorSysConfigFeature*> Features = IModularFeatures::Get().GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
+	for (IEditorSysConfigFeature* Feature : Features)
+	{
+		const EEditorSysConfigStatus Status = Feature->GetStatus();
+		if ((Status == EEditorSysConfigStatus::Warning || Status == EEditorSysConfigStatus::Fail) && !IsFeatureIgnored(Feature))
+		{
+			Faulted.Add(Feature);
+		}
+	}
+	return Faulted;
+}
+
+bool UEditorSysConfigAssistantSubsystem::IsAnyFeaturePending()
+{
+	IModularFeatures::FScopedLockModularFeatureList Lock;
+	const TArray<IEditorSysConfigFeature*> Features = IModularFeatures::Get().GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
+	for (IEditorSysConfigFeature* Feature : Features)
+	{
+		if (Feature->GetStatus() == EEditorSysConfigStatus::Pending)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UEditorSysConfigAssistantSubsystem::UpdateFeatureRow(IEditorSysConfigFeature* Feature)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Feature)
+	{
+		return;
+	}
+
+	if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		const RowHandle Row = UE::EditorSysConfigAssistant::Private::GetOrCreateFeatureRow(Feature);
+		if (FEditorSysConfigFeatureDataColumn* Data = DataStorage->GetColumn<FEditorSysConfigFeatureDataColumn>(Row))
+		{
+			Data->FeatureVersion = Feature->GetVersion();
+			Data->DisplayName = Feature->GetDisplayName();
+			Data->DisplayDescription = Feature->GetDisplayDescription();
+			Data->DisplayValue = Feature->GetDisplayValue();
+			Data->StatusDescription = Feature->GetStatusDescription();
+			Data->Status = Feature->GetStatus();
+			Data->RemediationFlags = Feature->GetRemediationFlags();
+			Data->bIsCurrentStatusFixable = Feature->IsCurrentStatusFixable();
+			Data->bIsIgnored = IsFeatureIgnored(Feature);
+		}
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::UpdateFeatureTedsData(IEditorSysConfigFeature* Feature)
+{
+	UpdateFeatureRow(Feature);
+	RefreshFaultNotification();
+}
+
+void UEditorSysConfigAssistantSubsystem::UpdateAllFeatureTedsData()
+{
+	IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
+	const TArray<IEditorSysConfigFeature*> SysConfigFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IEditorSysConfigFeature>(IEditorSysConfigFeature::GetModularFeatureName());
+	for (IEditorSysConfigFeature* SysConfigFeature : SysConfigFeatures)
+	{
+		UpdateFeatureRow(SysConfigFeature);
+	}
+	RefreshFaultNotification();
+}
+
+TSharedRef<SWidget> UEditorSysConfigAssistantSubsystem::CreateSystemConfigPanel()
+{
+	return SNew(SBox)
+		.Padding(0.f)
+		.Content()
+		[
+			SNew(SEditorSysConfigAssistantFeatureGrid)
+			.OnApplySysConfigChange(FOnApplySysConfigChange::CreateWeakLambda(this, [this](FGuid Version)
+			{
+				ApplySysConfigChange(Version);
+			}))
+			.OnRefreshSysConfigFeature(FOnRefreshSysConfigFeature::CreateWeakLambda(this, [this](FGuid Version)
+			{
+				StartSystemCheck(Version);
+			}))
+			.OnIgnoreSysConfigFeature(FOnIgnoreSysConfigFeature::CreateWeakLambda(this, [this](FGuid Version)
+			{
+				IgnoreFeature(Version);
+			}))
+			.OnRestoreSysConfigFeature(FOnRestoreSysConfigFeature::CreateWeakLambda(this, [this](FGuid Version)
+			{
+				RestoreIgnoredFeature(Version);
+			}))
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -15,8 +15,15 @@
 class FSpawnTabArgs;
 class SDockTab;
 class SWidget;
-class SWindow;
 struct FTimerHandle;
+
+enum class EEditorDiagnosticsPage : uint8
+{
+	ActivityMonitor,
+	Stalls,
+	Crashes,
+	SystemConfig,
+};
 
 /**
  * The module holding all of the UI related pieces for EditorPerformance
@@ -47,6 +54,8 @@ public:
 
 	UE_API TSharedRef<SWidget> CreateStatusBarWidget();
 	UE_API void ShowPerformanceReportTab();
+
+	UE_API void OpenDiagnostics(EEditorDiagnosticsPage Page);
 
 	UE_API const FKPIRegistry& GetKPIRegistry() const;
 	UE_API const FString& GetKPIProfileName() const;

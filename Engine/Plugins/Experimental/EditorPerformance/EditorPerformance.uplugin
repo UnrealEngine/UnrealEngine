@@ -35,6 +35,10 @@
 		{
 			"Name": "EditorDataStorageFeatures",
 			"Enabled": true
+		},
+		{
+			"Name": "EditorSysConfigAssistant",
+			"Enabled": true
 		}
 	]
 }

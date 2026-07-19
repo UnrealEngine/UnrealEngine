@@ -3,8 +3,6 @@
 #include "EditorSysConfigFeatureLastAccessTime.h"
 
 #include "Async/Async.h"
-#include "Editor/EditorEngine.h"
-#include "EditorSysConfigAssistantSubsystem.h"
 #include "Internationalization/Internationalization.h"
 
 #if PLATFORM_WINDOWS
@@ -17,8 +15,6 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
-extern UNREALED_API UEditorEngine* GEditor;
-
 FText FEditorSysConfigFeatureLastAccessTime::GetDisplayName() const
 {
 	return NSLOCTEXT("EditorSysConfigAssistant", "LastAccessTimeAssistantName", "Last Access Time Tracking");
@@ -27,7 +23,8 @@ FText FEditorSysConfigFeatureLastAccessTime::GetDisplayName() const
 FText FEditorSysConfigFeatureLastAccessTime::GetDisplayDescription() const
 {
 	return NSLOCTEXT("EditorSysConfigAssistant", "LastAccessTimeAssistantDescription",
-		"Last access time tracking is enabled on your system and this can slow down asset registry scans and other operations. It is recommended that you disable last access time tracking machine-wide. Previous versions of Windows have had this disabled by default.");
+		"Windows can record the time each file was last read. When this is enabled, it adds overhead to asset registry scans and other operations.\n"
+		"It is recommended that you disable last access time tracking machine-wide. Previous versions of Windows have had this disabled by default.");
 }
 
 FGuid FEditorSysConfigFeatureLastAccessTime::GetVersion() const
@@ -42,35 +39,51 @@ EEditorSysConfigFeatureRemediationFlags FEditorSysConfigFeatureLastAccessTime::G
 		EEditorSysConfigFeatureRemediationFlags::RequiresElevation;
 }
 
-void FEditorSysConfigFeatureLastAccessTime::StartSystemCheck()
+void FEditorSysConfigFeatureLastAccessTime::PerformSystemCheck()
 {
-	Async(EAsyncExecution::TaskGraph, [this]()
+	CheckStatus = EEditorSysConfigStatus::Pending;
+	BroadcastOnChanged();
+
+	const FGuid Version = GetVersion();
+	Async(EAsyncExecution::TaskGraph, [Version]()
+	{
+		bool bLastAccessDisabled = false;
+		FString LastAccessUpdateValueString;
+		if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SYSTEM\\CurrentControlSet\\Control\\FileSystem"), TEXT("NtfsDisableLastAccessUpdate"), LastAccessUpdateValueString))
 		{
-			UEditorSysConfigAssistantSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorSysConfigAssistantSubsystem>();
-			if (!Subsystem)
+			uint32 KeyValue = 0;
+			LexFromString(KeyValue, *LastAccessUpdateValueString);
+			// Lowest bit being set means last access time updates are disabled.
+			bLastAccessDisabled = (KeyValue & 1) != 0;
+		}
+
+		Async(EAsyncExecution::TaskGraphMainTick, [Version, bLastAccessDisabled]()
+		{
+			// Resolve the feature by version rather than capturing this, so a feature unregistered while the
+			// check ran is dropped instead of written through a stale pointer.
+			IEditorSysConfigFeature* Feature = IEditorSysConfigFeature::FindRegisteredByVersion(Version);
+			if (!Feature)
 			{
 				return;
 			}
+			FEditorSysConfigFeatureLastAccessTime& Self = *static_cast<FEditorSysConfigFeatureLastAccessTime*>(Feature);
 
-			FString LastAccessUpdateValueString;
-			if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SYSTEM\\CurrentControlSet\\Control\\FileSystem"), TEXT("NtfsDisableLastAccessUpdate"), LastAccessUpdateValueString))
+			if (bLastAccessDisabled)
 			{
-				uint32 KeyValue = 0;
-				LexFromString(KeyValue, *LastAccessUpdateValueString);
-				if (KeyValue & 1)
-				{
-					// Lowest bit being set means last access time updates are disabled
-					return;
-				}
+				Self.CheckStatus = EEditorSysConfigStatus::Pass;
+				Self.DisplayValue = NSLOCTEXT("EditorSysConfigAssistant", "LastAccessTimeValueDisabled", "Disabled");
+				Self.StatusDescription = NSLOCTEXT("EditorSysConfigAssistant", "LastAccessTimeStatusPass", "Last access time tracking is already disabled.");
+			}
+			else
+			{
+				Self.CheckStatus = EEditorSysConfigStatus::Fail;
+				Self.DisplayValue = NSLOCTEXT("EditorSysConfigAssistant", "LastAccessTimeValueEnabled", "Enabled");
+				Self.StatusDescription = NSLOCTEXT("EditorSysConfigAssistant", "LastAccessTimeStatusFail", "Last access time tracking is enabled and is slowing asset scans.");
 			}
 
-			FEditorSysConfigIssue NewIssue;
-			NewIssue.Feature = this;
-			// TODO: The severity should only be High if the asset count for the project (as obtained from the Asset Registry) is greater than some threshold
-			//		 so that we're not putting notifications in front of people working on small projects.
-			NewIssue.Severity = EEditorSysConfigIssueSeverity::High;
-			Subsystem->AddIssue(NewIssue);
+			Self.BroadcastOnChanged();
 		});
+	});
 }
 
 void FEditorSysConfigFeatureLastAccessTime::ApplySysConfigChanges(TArray<FString>& OutElevatedCommands)

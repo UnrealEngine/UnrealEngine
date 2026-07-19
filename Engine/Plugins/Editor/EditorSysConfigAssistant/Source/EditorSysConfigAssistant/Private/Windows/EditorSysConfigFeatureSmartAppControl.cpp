@@ -3,8 +3,6 @@
 #include "EditorSysConfigFeatureSmartAppControl.h"
 
 #include "Async/Async.h"
-#include "Editor/EditorEngine.h"
-#include "EditorSysConfigAssistantSubsystem.h"
 #include "HAL/PlatformProcess.h"
 #include "Internationalization/Internationalization.h"
 
@@ -18,8 +16,6 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
-extern UNREALED_API UEditorEngine* GEditor;
-
 FText FEditorSysConfigFeatureSmartAppControl::GetDisplayName() const
 {
 	return NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlAssistantName", "Smart App Control");
@@ -27,14 +23,11 @@ FText FEditorSysConfigFeatureSmartAppControl::GetDisplayName() const
 
 FText FEditorSysConfigFeatureSmartAppControl::GetDisplayDescription() const
 {
-	// Description embeds a rich-text hyperlink consumed by SRichTextBlock in the issue list row.
 	return NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlAssistantDescription",
-		"Smart App Control is enabled on your system. It performs a Microsoft cloud reputation check on every DLL the "
-		"editor loads, which can significantly slow editor startup and module loading throughout a session. It is "
-		"recommended that you turn Smart App Control off via Windows Security. Note that once disabled, Smart App "
-		"Control cannot be turned back on without reinstalling Windows.\n\n"
-		"Press the Apply button to open Windows Settings and then search for 'Smart App Control' to adjust your configuration.\n"
-		"<a id=\"browser\" href=\"https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview\">Learn more about Smart App Control</>");
+		"Smart App Control performs a Microsoft cloud reputation check on every DLL the editor loads, which can "
+		"significantly slow editor startup and module loading throughout a session. Once disabled, it cannot be "
+		"turned back on without reinstalling Windows. "
+		"<a id=\"browser\" href=\"https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview\">Learn more</>");
 }
 
 FGuid FEditorSysConfigFeatureSmartAppControl::GetVersion() const
@@ -46,43 +39,68 @@ FGuid FEditorSysConfigFeatureSmartAppControl::GetVersion() const
 EEditorSysConfigFeatureRemediationFlags FEditorSysConfigFeatureSmartAppControl::GetRemediationFlags() const
 {
 	// ApplySysConfigChanges opens the Windows Settings deep-link directly via LaunchURL and thus RequiresElevation is intentionally NOT set.
-	// RequiresManualResolution: the user has to toggle Smart App Control off inside Windows Security; we cannot verify that from the editor,
-	// so the issue must remain in the list until the user explicitly ignores it.
+	// RequiresManualResolution: the user has to toggle Smart App Control off inside Windows Security. We cannot
+	// verify that from the editor, so the check is not re-run and the feature keeps its status until fixed or ignored.
 	return EEditorSysConfigFeatureRemediationFlags::HasAutomatedRemediation
 		| EEditorSysConfigFeatureRemediationFlags::RequiresManualResolution;
 }
 
-void FEditorSysConfigFeatureSmartAppControl::StartSystemCheck()
+void FEditorSysConfigFeatureSmartAppControl::PerformSystemCheck()
 {
-	Async(EAsyncExecution::TaskGraph, [this]()
+	CheckStatus = EEditorSysConfigStatus::Pending;
+	BroadcastOnChanged();
+
+	const FGuid Version = GetVersion();
+	Async(EAsyncExecution::TaskGraph, [Version]()
+	{
+		// VerifiedAndReputablePolicyState is 0 = Off, 1 = Enforced, 2 = Evaluation. A failed
+		// read means Smart App Control is unavailable on this OS, which we treat the same as Off.
+		FString PolicyStateString;
+		const bool bAvailable = FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SYSTEM\\CurrentControlSet\\Control\\CI\\Policy"), TEXT("VerifiedAndReputablePolicyState"), PolicyStateString);
+
+		uint32 PolicyState = 0;
+		if (bAvailable)
 		{
-			UEditorSysConfigAssistantSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorSysConfigAssistantSubsystem>();
-			if (!Subsystem)
-			{
-				return;
-			}
-
-			FString PolicyStateString;
-			if (!FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SYSTEM\\CurrentControlSet\\Control\\CI\\Policy"), TEXT("VerifiedAndReputablePolicyState"), PolicyStateString))
-			{
-				// Smart App Control is unavailable on this OS (pre-Win11 22H2 or unsupported hardware). Silent no-op per design.
-				return;
-			}
-
-			uint32 PolicyState = 0;
 			LexFromString(PolicyState, *PolicyStateString);
-			// 0 = Off, 1 = Enforced, 2 = Evaluation. 
-			// Both 1 and 2 perform expensive per-DLL reputation checks, so treat both as an issue.
-			if (PolicyState != 1 && PolicyState != 2)
+		}
+
+		Async(EAsyncExecution::TaskGraphMainTick, [Version, bAvailable, PolicyState]()
+		{
+			// Resolve the feature by version rather than capturing this, so a feature unregistered while the
+			// check ran is dropped instead of written through a stale pointer.
+			IEditorSysConfigFeature* Feature = IEditorSysConfigFeature::FindRegisteredByVersion(Version);
+			if (!Feature)
 			{
 				return;
 			}
+			FEditorSysConfigFeatureSmartAppControl& Self = *static_cast<FEditorSysConfigFeatureSmartAppControl*>(Feature);
 
-			FEditorSysConfigIssue NewIssue;
-			NewIssue.Feature = this;
-			NewIssue.Severity = EEditorSysConfigIssueSeverity::High;
-			Subsystem->AddIssue(NewIssue);
+			// Both Enforced and Evaluation run expensive per-DLL reputation checks, so treat both as a failure.
+			if (bAvailable && (PolicyState == 1 || PolicyState == 2))
+			{
+				Self.CheckStatus = EEditorSysConfigStatus::Fail;
+				Self.DisplayValue = NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlValueEnabled", "Enabled");
+				Self.StatusDescription = NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlStatusFail",
+					"Smart App Control is enabled and is slowing module loading. Press Apply to open Windows Security, then turn Smart App Control off.");
+			}
+			else
+			{
+				Self.CheckStatus = EEditorSysConfigStatus::Pass;
+				if (bAvailable)
+				{
+					Self.DisplayValue = NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlValueDisabled", "Disabled");
+					Self.StatusDescription = NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlStatusPass", "Smart App Control is turned off.");
+				}
+				else
+				{
+					Self.DisplayValue = NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlValueUnavailable", "Not applicable");
+					Self.StatusDescription = NSLOCTEXT("EditorSysConfigAssistant", "SmartAppControlStatusUnavailable", "Smart App Control is not available on this system.");
+				}
+			}
+
+			Self.BroadcastOnChanged();
 		});
+	});
 }
 
 void FEditorSysConfigFeatureSmartAppControl::ApplySysConfigChanges(TArray<FString>& OutElevatedCommands)

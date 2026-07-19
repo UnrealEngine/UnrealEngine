@@ -4,10 +4,10 @@
 
 #if PLATFORM_WINDOWS
 
-#include "EditorSysConfigFeature.h"
+#include "EditorSysConfigFeatureBase.h"
 #include "Templates/SharedPointer.h"
 
-class FEditorSysConfigFeatureLastAccessTime : public IEditorSysConfigFeature
+class FEditorSysConfigFeatureLastAccessTime : public FEditorSysConfigFeatureBase
 {
 public:
 	virtual ~FEditorSysConfigFeatureLastAccessTime() = default;
@@ -17,8 +17,10 @@ public:
 	virtual FGuid GetVersion() const override;
 	virtual EEditorSysConfigFeatureRemediationFlags GetRemediationFlags() const override;
 
-	virtual void StartSystemCheck() override;
 	virtual void ApplySysConfigChanges(TArray<FString>& OutElevatedCommands) override;
+
+protected:
+	virtual void PerformSystemCheck() override;
 };
 
 #endif // PLATFORM_WINDOWS

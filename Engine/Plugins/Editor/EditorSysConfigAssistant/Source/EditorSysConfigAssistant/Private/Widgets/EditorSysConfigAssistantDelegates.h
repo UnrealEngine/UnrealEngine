@@ -3,30 +3,16 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
-#include "Templates/SharedPointer.h"
+#include "Misc/Guid.h"
 
-struct FEditorSysConfigIssue;
+/** Delegate type for applying the remediation of the feature with this version GUID. */
+DECLARE_DELEGATE_OneParam(FOnApplySysConfigChange, FGuid)
 
-/**
- * Delegate type for Editor System Configuration Assistant action running.
- *
- * The first parameter is the FEditorSysConfigIssue that you want to resolve issues on.
- */
-DECLARE_DELEGATE_OneParam(FOnApplySysConfigChange, const TSharedPtr<FEditorSysConfigIssue>&)
+/** Delegate type for ignoring the feature with this version GUID on this machine. */
+DECLARE_DELEGATE_OneParam(FOnIgnoreSysConfigFeature, FGuid)
 
-/**
- * Delegate type for dismissing a system configuration issue for the current editor session
- * only. The issue is removed from the active list but will be re-detected next session.
- *
- * The first parameter is the FEditorSysConfigIssue the user wants to ignore.
- */
-DECLARE_DELEGATE_OneParam(FOnIgnoreSysConfigIssueForSession, const TSharedPtr<FEditorSysConfigIssue>&)
+/** Delegate type for restoring the feature with this version GUID, clearing its ignore. */
+DECLARE_DELEGATE_OneParam(FOnRestoreSysConfigFeature, FGuid)
 
-/**
- * Delegate type for permanently dismissing a system configuration issue. The feature's
- * version GUID is persisted to GEditorSettingsIni so the issue stays suppressed across
- * editor sessions on this machine until the feature bumps its GetVersion().
- *
- * The first parameter is the FEditorSysConfigIssue the user wants to ignore permanently.
- */
-DECLARE_DELEGATE_OneParam(FOnIgnoreSysConfigIssueForever, const TSharedPtr<FEditorSysConfigIssue>&)
+/** Delegate type for re-running the check of the feature with this version GUID. */
+DECLARE_DELEGATE_OneParam(FOnRefreshSysConfigFeature, FGuid)

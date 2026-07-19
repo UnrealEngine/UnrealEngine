@@ -1180,6 +1180,7 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set("EditorDiagnostics.SetShowActivityMonitor", new IMAGE_BRUSH_SVG("Starship/Common/Scalability_16", Icon20x20));
 		Set("EditorDiagnostics.SetShowStalls", new IMAGE_BRUSH_SVG("Starship/Common/Stall", Icon20x20));
 		Set("EditorDiagnostics.SetShowCrashes", new IMAGE_BRUSH_SVG("Starship/Common/Debug", Icon20x20));
+		Set("EditorDiagnostics.SetShowSystemConfig", new IMAGE_BRUSH_SVG("Starship/Common/SystemOverview", Icon20x20));
 
 		Set("EditorDiagnostics.StatusBarButton", GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"));
 
