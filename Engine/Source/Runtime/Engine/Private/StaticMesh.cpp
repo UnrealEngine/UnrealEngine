@@ -8858,6 +8858,13 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 	ReleaseAsyncProperty(EStaticMeshAsyncProperties::SectionInfoMap);
 	ReleaseAsyncProperty(EStaticMeshAsyncProperties::OriginalSectionInfoMap);
 
+	// StaticMaterials has no writers past this point in the async post-load (material compaction,
+	// FixupZeroTriangleSections and the UV-density fix above are the last ones; FinishPostLoadInternal's
+	// UpdateUVChannelData runs on the game thread). Release it here instead of in the final release-all:
+	// game-thread readers such as UStaticMesh::GetMaterial otherwise force a full per-mesh
+	// FinishCompilation, which serializes cook world-partition PostLoads behind every mesh's build.
+	ReleaseAsyncProperty(EStaticMeshAsyncProperties::StaticMaterials);
+
 	// Release cached mesh descriptions until they are loaded on demand
 	ClearMeshDescriptions();
 

@@ -528,6 +528,10 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 	// we're not going to modify it anymore
 	ReleaseAsyncProperty(EStaticMeshAsyncProperties::RenderData);
 
+	// UpdateUVChannelData above was the last StaticMaterials writer in the async build; release it early
+	// so game-thread readers such as UStaticMesh::GetMaterial don't force a full FinishCompilation.
+	ReleaseAsyncProperty(EStaticMeshAsyncProperties::StaticMaterials);
+
 	if( GetNumSourceModels() )
 	{
 		// Rescale simple collision if the user changed the mesh build scale
