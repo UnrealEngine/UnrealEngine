@@ -19,6 +19,24 @@
 #include "AssetThumbnail.h"
 #endif
 
+#if WITH_EDITORONLY_DATA
+#include "Materials/Material.h"
+#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionDynamicParameter.h"
+#include "Materials/MaterialExpressionParticleColor.h"
+#include "Materials/MaterialExpressionParticleDirection.h"
+#include "Materials/MaterialExpressionParticleMacroUV.h"
+#include "Materials/MaterialExpressionParticleMotionBlurFade.h"
+#include "Materials/MaterialExpressionParticlePositionWS.h"
+#include "Materials/MaterialExpressionParticleRadius.h"
+#include "Materials/MaterialExpressionParticleRandom.h"
+#include "Materials/MaterialExpressionParticleRelativeTime.h"
+#include "Materials/MaterialExpressionParticleSize.h"
+#include "Materials/MaterialExpressionParticleSpeed.h"
+#include "Materials/MaterialExpressionParticleSpriteRotation.h"
+#include "Materials/MaterialExpressionParticleSubUV.h"
+#endif // WITH_EDITORONLY_DATA
+
 #define LOCTEXT_NAMESPACE "UNiagaraDecalRendererProperties"
 
 namespace NiagaraDecalRendererPropertiesLocal
@@ -54,6 +72,31 @@ namespace NiagaraDecalRendererPropertiesLocal
 		Props->MaterialParameterBinding.SetAllowedObjects({ UMaterialInterface::StaticClass() });
 	#endif
 	}
+
+#if WITH_EDITORONLY_DATA
+	// Particle-based material expressions have no data source in the deferred decal pass, so they resolve to
+	// defaults rather than per-particle data. Paired with the node name shown to the user in the stack warning.
+	static const TArray<TPair<const UClass*, FText>>& GetUnsupportedDecalMaterialExpressions()
+	{
+		static const TArray<TPair<const UClass*, FText>> UnsupportedExpressions =
+		{
+			{ UMaterialExpressionParticleColor::StaticClass(),          LOCTEXT("DecalNodeParticleColor", "Particle Color") },
+			{ UMaterialExpressionParticlePositionWS::StaticClass(),     LOCTEXT("DecalNodeParticlePosition", "Particle Position") },
+			{ UMaterialExpressionDynamicParameter::StaticClass(),       LOCTEXT("DecalNodeDynamicParameter", "Dynamic Parameter") },
+			{ UMaterialExpressionParticleRadius::StaticClass(),         LOCTEXT("DecalNodeParticleRadius", "Particle Radius") },
+			{ UMaterialExpressionParticleSize::StaticClass(),           LOCTEXT("DecalNodeParticleSize", "Particle Size") },
+			{ UMaterialExpressionParticleDirection::StaticClass(),      LOCTEXT("DecalNodeParticleDirection", "Particle Direction") },
+			{ UMaterialExpressionParticleSpeed::StaticClass(),          LOCTEXT("DecalNodeParticleSpeed", "Particle Speed") },
+			{ UMaterialExpressionParticleRandom::StaticClass(),         LOCTEXT("DecalNodeParticleRandom", "Particle Random Value") },
+			{ UMaterialExpressionParticleRelativeTime::StaticClass(),   LOCTEXT("DecalNodeParticleRelativeTime", "Particle Relative Time") },
+			{ UMaterialExpressionParticleMotionBlurFade::StaticClass(), LOCTEXT("DecalNodeParticleMotionBlur", "Particle Motion Blur Fade") },
+			{ UMaterialExpressionParticleMacroUV::StaticClass(),        LOCTEXT("DecalNodeParticleMacroUV", "Particle MacroUV") },
+			{ UMaterialExpressionParticleSubUV::StaticClass(),          LOCTEXT("DecalNodeParticleSubUV", "Particle SubUV") },
+			{ UMaterialExpressionParticleSpriteRotation::StaticClass(), LOCTEXT("DecalNodeParticleSpriteRotation", "Particle Sprite Rotation") },
+		};
+		return UnsupportedExpressions;
+	}
+#endif // WITH_EDITORONLY_DATA
 }
 
 UNiagaraDecalRendererProperties::UNiagaraDecalRendererProperties()
@@ -302,6 +345,40 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
 	OutInfo.Emplace(LOCTEXT("DecalRenderingPreviewSceneInfo", "Decal Rendering does not show in the default preview scene, please modify the Preview Scene Settings to add ground geometry to visualize in preview."));
+
+	// Decals draw through the deferred decal pass, which has no particle vertex factory, so warn if the material samples particle data it cannot provide.
+	if (const UMaterialInterface* MaterialInterface = GetMaterial(nullptr))
+	{
+		if (const UMaterial* BaseMaterial = MaterialInterface->GetMaterial())
+		{
+			TArray<UMaterialExpression*> Expressions;
+			BaseMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
+
+			TArray<FText> UnsupportedNodeNames;
+			for (const TPair<const UClass*, FText>& UnsupportedExpression : NiagaraDecalRendererPropertiesLocal::GetUnsupportedDecalMaterialExpressions())
+			{
+				const bool bIsUsed = Expressions.ContainsByPredicate(
+					[&UnsupportedExpression](const UMaterialExpression* Expression)
+					{
+						return Expression && Expression->IsA(UnsupportedExpression.Key);
+					}
+				);
+				if (bIsUsed)
+				{
+					UnsupportedNodeNames.Add(UnsupportedExpression.Value);
+				}
+			}
+
+			if (UnsupportedNodeNames.Num() > 0)
+			{
+				const FText NodeList = FText::Join(LOCTEXT("DecalNodeListDelimiter", ", "), UnsupportedNodeNames);
+				OutWarnings.Emplace(
+					FText::Format(LOCTEXT("DecalUnsupportedNodesDesc", "The decal material uses particle-based material nodes ({0}) that the Decal Renderer cannot drive. Decals render through the deferred decal pass, which has no access to Niagara particle data, so these nodes evaluate to their defaults. Use the 'Decal Color' node (driven by the Decal Color binding) and the 'Decal Lifetime Opacity' node (driven by the Decal Fade binding) instead."), NodeList),
+					LOCTEXT("DecalUnsupportedNodesSummary", "Decal material uses unsupported particle-based nodes.")
+				);
+			}
+		}
+	}
 
 	if (MaterialParameters.HasAnyBindings())
 	{
