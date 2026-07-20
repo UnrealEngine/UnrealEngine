@@ -192,15 +192,6 @@ struct FMassLookAtFragment : public FMassFragment
 };
 
 /**
- * Special tag to mark an entity that could be tracked by the LookAt
- */
-USTRUCT()
-struct UE_DEPRECATED(5.6, "Use FMassLookAtTargetFragment instead") MASSAIBEHAVIOR_API FMassLookAtTargetTag : public FMassTag
-{
-	GENERATED_BODY()
-};
-
-/**
  * Struct that holds all parameters of a look at request
  */
 USTRUCT()

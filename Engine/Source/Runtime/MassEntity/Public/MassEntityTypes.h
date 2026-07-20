@@ -417,12 +417,6 @@ struct FMassArchetypeSharedFragmentValues
 	 */
 	MASSENTITY_API FConstSharedStruct Add_GetRef(const FConstSharedStruct& Fragment);
 
-	UE_DEPRECATED(5.6, "Use Add or Add_GetRef instead depending on whether you need the return value.")
-		FConstSharedStruct AddConstSharedFragment(const FConstSharedStruct& Fragment)
-	{
-		return Add_GetRef(Fragment);
-	}
-
 	/**
 	 * Adds Fragment to the collection.
 	 * Method will ensure if a fragment of the given FMassSharedFragment subclass has already been added.
@@ -439,12 +433,6 @@ struct FMassArchetypeSharedFragmentValues
 	 * as a NON-CONST shared fragment and if not it will return an empty FSharedStruct.
 	 */
 	MASSENTITY_API FSharedStruct Add_GetRef(const FSharedStruct& Fragment);
-
-	UE_DEPRECATED(5.6, "Use Add or Add_GetRef instead depending on whether you need the return value.")
-	FSharedStruct AddSharedFragment(const FSharedStruct& Fragment)
-	{
-		return Add_GetRef(Fragment);
-	}
 
 	/**
 	 * Finds instances of fragment types given by Fragments and replaces their values with contents of respective

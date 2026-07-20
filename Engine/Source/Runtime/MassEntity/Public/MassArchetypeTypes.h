@@ -199,9 +199,6 @@ public:
 	bool IsEmpty() const;
 	bool IsUpToDate() const;
 
-	UE_DEPRECATED(5.6, "This function is deprecated. Use !IsEmpty() instead.")
-	bool IsSet() const;
-
 	void Reset()
 	{
 		Archetype = FMassArchetypeVersionedHandle();
@@ -479,11 +476,6 @@ inline bool FMassArchetypeEntityCollection::IsEmpty() const
 inline bool FMassArchetypeEntityCollection::IsUpToDate() const
 {
 	return IsEmpty() || Archetype.IsUpToDate();
-}
-
-inline bool FMassArchetypeEntityCollection::IsSet() const
-{
-	return !IsEmpty();
 }
 
 inline bool FMassArchetypeEntityCollection::IsSameArchetype(const FMassArchetypeEntityCollection& Other) const

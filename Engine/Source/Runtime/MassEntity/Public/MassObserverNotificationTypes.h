@@ -393,27 +393,15 @@ namespace UE::Mass
 
 			static UE_API TSharedRef<FCreationContext> DebugCreateDummyCreationContext();
 
-			UE_DEPRECATED(5.6, "Use the other GetEntityCollections flavor insteand")
-			UE_API TConstArrayView<FMassArchetypeEntityCollection> GetEntityCollections() const;
-			UE_DEPRECATED(5.6, "Functionality no longer available")
-			UE_API int32 GetSpawnedNum() const;
-			UE_DEPRECATED(5.6, "Do not use, internal use only")
-			UE_API bool IsDirty() const;
-			UE_DEPRECATED(5.6, "Manually adding entities directly to the creation context is not longer supported and is not taking place automatically")
-			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>);
-			UE_DEPRECATED(5.6, "Manually adding entities directly to the creation context is not longer supported and is not taking place automatically")
-			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>, FMassArchetypeEntityCollection&&);
-
+		private:
 			/**
 			 *	Called in response to composition mutating operation - these operations invalidate stored collections
 			 */
-			UE_DEPRECATED_FORGAME(5.6, "Do not use, internal use only")
 			void MarkDirty()
 			{
 				Lock->MarkCreationNotificationDirty(CreationHandle);
 			}
 
-		private:
 			UE_API FCreationContext();
 
 			FCreationContext(TSharedRef<FObserverLock>&& InLock)

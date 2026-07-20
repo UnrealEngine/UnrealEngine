@@ -339,17 +339,6 @@ private:
 #if WITH_MASSENTITY_DEBUG
 	FString DebugDescription;
 #endif
-
-	//-----------------------------------------------------------------------------
-	// DEPRECATED
-	//-----------------------------------------------------------------------------
-public:
-	UE_DEPRECATED(5.6, "Initialize is deprecated. Override InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&) instead. If you want to call the function, use CallInitialize.")
-	UE_API virtual void Initialize(UObject& Owner) final;
-	UE_DEPRECATED(5.6, "This flavor of ConfigureQueries is deprecated. Override ConfigureQueries(const TSharedRef<FMassEntityManager>&) instead.")
-	virtual void ConfigureQueries() final
-	{
-	};
 };
 
 
@@ -457,13 +446,6 @@ protected:
 		}
 	};
 	TArray<FProcessorCompletion> CompletionStatus;
-
-	//-----------------------------------------------------------------------------
-	// DEPRECATED
-	//-----------------------------------------------------------------------------
-public:
-	UE_DEPRECATED(5.6, "This flavor of SetChildProcessors is deprecated. Please use one of the others.")
-	UE_API void SetChildProcessors(TArray<UMassProcessor*>&& InProcessors);
 };
 
 

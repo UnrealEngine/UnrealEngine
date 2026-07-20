@@ -221,8 +221,6 @@ FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContex
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassExecutor_RunParallel);
 
-	TSharedPtr<FMassEntityManager> EntityManager = ProcessingContext.EntityManager;
-
 	// We need to transfer ProcessingContext's ExecutionContext - otherwise ProcessingContext's destructor will attempt
 	// flushing stored commands.
 	FMassExecutionContext ExecutionContext = MoveTemp(ProcessingContext).GetExecutionContext();
@@ -232,20 +230,10 @@ FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContex
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Dispatch Processors")
 		FGraphEventArray Prerequisites;
 		DispatchEvent  = TGraphTask<FMassExecutorDispatchTask>::CreateTask(&Prerequisites)
-			.ConstructAndDispatchWhenReady(ExecutionContext, EntityManager, Processor, OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), CurrentThread);
+			.ConstructAndDispatchWhenReady(ExecutionContext, ProcessingContext.GetEntityManager(), Processor
+				, OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), CurrentThread);
 	}
 
 	return DispatchEvent;
 }
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-inline FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification
-		, ENamedThreads::Type CurrentThread)
-{
-	FProcessingContext LocalContext = ProcessingContext;
-	return TriggerParallelTasks(Processor, MoveTemp(LocalContext), OnDoneNotification, CurrentThread);
-}
-
 } // namespace UE::Mass::Executor

@@ -41,21 +41,6 @@ struct FProcessorAuxDataBase
 	GENERATED_BODY()
 };
 
-USTRUCT(BlueprintType, meta = (Deprecated = "5.6"))
-struct FMassProcessingContext_DEPRECATED
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	float DeltaSeconds = 0.f;
-
-	UPROPERTY()
-	FInstancedStruct AuxData;
-
-	UPROPERTY()
-	bool bFlushCommandBuffer = true;
-};
-
 namespace UE::Mass
 {
 	struct FProcessingContext;
@@ -150,24 +135,6 @@ public:
 	 * The function will also remove nullptrs, if any, before sorting.
 	 */
 	UE_API void SortByExecutionPriority();
-
-	//-----------------------------------------------------------------------------
-	// DEPRECATED
-	//-----------------------------------------------------------------------------
-	UE_DEPRECATED(5.6, "This flavor of Initialize is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	UE_API void Initialize(UObject& Owner);
-
-	UE_DEPRECATED(5.6, "This flavor of InitializeFromArray is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	UE_API void InitializeFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
-
-	UE_DEPRECATED(5.6, "This flavor of InitializeFromClassArray is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	UE_API void InitializeFromClassArray(TConstArrayView<TSubclassOf<UMassProcessor>> InProcessorClasses, UObject& InOwner);
-
-	UE_DEPRECATED(5.6, "This flavor of AppendUniqueRuntimeProcessorCopies is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	UE_API void AppendUniqueRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
-
-	UE_DEPRECATED(5.6, "This flavor of SetProcessors is deprecated. Please use one of the others.")
-	UE_API void SetProcessors(TArray<UMassProcessor*>&& InProcessors);
 };
 
 UENUM()

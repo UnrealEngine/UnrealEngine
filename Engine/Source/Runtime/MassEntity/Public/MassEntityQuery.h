@@ -365,46 +365,11 @@ public:
 	//-----------------------------------------------------------------------------
 	// DEPRECATED
 	//-----------------------------------------------------------------------------
-	UE_DEPRECATED(5.6, "This type of FMassEntityQuery is no longer supported. Use one of the other constructors instead.")
-	UE_API FMassEntityQuery(std::initializer_list<UScriptStruct*> InitList);
-
-	UE_DEPRECATED(5.6, "This type of FMassEntityQuery is no longer supported. Use one of the other constructors instead.")
-	UE_API FMassEntityQuery(TConstArrayView<const UScriptStruct*> InitList);
-
 	enum EParallelForMode
 	{
 		Default = static_cast<int32>(EParallelExecutionFlags::Default),
 		ForceParallelExecution = static_cast<int32>(EParallelExecutionFlags::Force),
 	};
-
-	UE_DEPRECATED(5.6, "ForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter")
-	UE_API void ForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
-
-	UE_DEPRECATED(5.6, "ForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter")
-	UE_API void ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassEntityManager& EntityManager
-		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
-
-	UE_DEPRECATED(5.6, "ParallelForEachEntityChunk is deprecated. New version doesn't require the FMassEntityManager parameter. Also ParallelMode parameter changed type, usee EParallelExecutionFlags instead.")
-	UE_API void ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
-		, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode = Default);
-
-	UE_DEPRECATED(5.6, "ForEachEntityChunkInCollections is deprecated. New version doesn't require the FMassEntityManager parameter")
-	UE_API void ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, FMassEntityManager& EntityManager
-		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
-
-	UE_DEPRECATED(5.6, "ParallelForEachEntityChunkInCollection is deprecated. New version doesn't require the FMassEntityManager parameter. Also ParallelMode parameter changed type, usee EParallelExecutionFlags instead.")
-	UE_API void ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
-		, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
-		, const EParallelForMode ParallelMode);
-
-	UE_DEPRECATED(5.6, "This flavor of CacheArchetypes is deprecated. EntityQueries are not tied to a specific EntityManager instance and there's no need to pass it in as a parameter")
-	UE_API void CacheArchetypes(const FMassEntityManager& InEntityManager);
-
-	UE_DEPRECATED(5.6, "This flavor of GetNumMatchingEntities is deprecated. EntityQueries are not tied to a specific EntityManager instance and there's no need to pass it in as a parameter")
-	UE_API int32 GetNumMatchingEntities(FMassEntityManager& InEntityManager);
-
-	UE_DEPRECATED(5.6, "This flavor of HasMatchingEntities is deprecated. EntityQueries are not tied to a specific EntityManager instance and there's no need to pass it in as a parameter")
-	UE_API bool HasMatchingEntities(FMassEntityManager& InEntityManager);
 };
 
 ENUM_CLASS_FLAGS(FMassEntityQuery::EParallelExecutionFlags);

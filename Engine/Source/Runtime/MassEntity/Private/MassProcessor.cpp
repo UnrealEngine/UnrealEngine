@@ -813,21 +813,3 @@ UMassCompositeProcessor* UMassCompositeProcessor::FindOrAddGroupProcessor(FName 
 
 	return GroupProcessor;
 }
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-
-void UMassProcessor::Initialize(UObject& Owner)
-{
-	FMassEntityManager* EntityManager = UE::Mass::Utils::GetEntityManager(Owner.GetWorld());
-	if (ensureMsgf(EntityManager, TEXT("Unable to determine the current MassEntityManager")))
-	{
-		InitializeInternal(Owner, EntityManager->AsShared());
-	}
-}
-
-void UMassCompositeProcessor::SetChildProcessors(TArray<UMassProcessor*>&& InProcessors)
-{
-	SetChildProcessors(MakeArrayView(InProcessors.GetData(), InProcessors.Num()));
-}

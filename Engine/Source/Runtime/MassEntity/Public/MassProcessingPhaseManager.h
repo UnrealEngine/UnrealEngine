@@ -139,14 +139,6 @@ struct FMassPhaseProcessorConfigurationHelper
 	EMassProcessingPhase Phase;
 	bool bInitializeCreatedProcessors = true;
 	bool bIsGameRuntime = true;
-
-	//-----------------------------------------------------------------------------
-	// DEPRECATED
-	//-----------------------------------------------------------------------------
-	UE_DEPRECATED(5.6, "This flavor of Configure is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
-	MASSENTITY_API void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
-		, const TSharedPtr<FMassEntityManager>& EntityManager = TSharedPtr<FMassEntityManager>()
-		, FMassProcessorDependencySolver::FResult* OutOptionalResult = nullptr);
 };
 
 /**
@@ -340,10 +332,6 @@ protected:
 	MASSENTITY_API void OnDebugEntityManagerInitialized(const FMassEntityManager&);
 	MASSENTITY_API void OnDebugEntityManagerDeinitialized(const FMassEntityManager&);
 #endif // WITH_MASSENTITY_DEBUG
-
-public:
-	UE_DEPRECATED(5.6, "This flavor of Start is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
-	MASSENTITY_API void Start(const TSharedPtr<FMassEntityManager>& InEntityManager);
 };
 
 //----------------------------------------------------------------------//

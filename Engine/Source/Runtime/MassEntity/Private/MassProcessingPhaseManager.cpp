@@ -758,28 +758,4 @@ void FMassProcessingPhaseManager::OnDebugEntityManagerDeinitialized(const FMassE
 }
 #endif // WITH_MASSENTITY_DEBUG
 
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-UE_DEPRECATED(5.6, "This flavor of Configure is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
-void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
-	, const TSharedPtr<FMassEntityManager>& EntityManager
-	, FMassProcessorDependencySolver::FResult* OutOptionalResult)
-{
-	if (ensureMsgf(EntityManager, TEXT("Configuring processors without a valid EntityManager is no longer supported"))
-		&& OutOptionalResult)
-	{
-		static TArray<TWeakObjectPtr<UMassProcessor>> DummyRemovedDynamicProcessors;
-		Configure(DynamicProcessors, DummyRemovedDynamicProcessors, InWorldExecutionFlags, EntityManager.ToSharedRef(), *OutOptionalResult);
-	}
-}
-
-void FMassProcessingPhaseManager::Start(const TSharedPtr<FMassEntityManager>& InEntityManager)
-{
-	if (InEntityManager)
-	{
-		Start(InEntityManager.ToSharedRef());
-	}
-}
-
 #undef LOCTEXT_NAMESPACE

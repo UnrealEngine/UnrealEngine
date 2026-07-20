@@ -494,22 +494,3 @@ void FMassEntityCreationRequirements::ResolveArchetypes(const FMassEntityManager
 		ArchetypeHandles.Add(const_cast<FMassEntityManager&>(EntityManager).CreateArchetype(FMassArchetypeCompositionDescriptor(Composition)));
 	}
 }
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-FMassFragmentRequirements::FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList)
-{
-	for (const UScriptStruct* FragmentType : InitList)
-	{
-		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
-	}
-}
-
-FMassFragmentRequirements::FMassFragmentRequirements(TConstArrayView<const UScriptStruct*> InitList)
-{
-	for (const UScriptStruct* FragmentType : InitList)
-	{
-		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
-	}
-}

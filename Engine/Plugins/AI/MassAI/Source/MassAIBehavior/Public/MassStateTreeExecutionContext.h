@@ -35,17 +35,6 @@ struct FMassStateTreeExecutionContext : public FStateTreeExecutionContext
 		, FStateTreeInstanceData& InInstanceData
 		, FMassExecutionContext& InContext);
 
-	UE_DEPRECATED(5.6, "Use the other constructor that doesn't require MassEntityManager and MassSignalSubSystem")
-	FMassStateTreeExecutionContext(UObject& InOwner
-		, const UStateTree& InStateTree
-		, FStateTreeInstanceData& InInstanceData
-		, FMassEntityManager& InEntityManager
-		, UMassSignalSubsystem& InSignalSubsystem
-		, FMassExecutionContext& InContext)
-			: FMassStateTreeExecutionContext(InOwner, InStateTree, InInstanceData, InContext)
-	{
-	}
-
 	/** Start executing. */
 	MASSAIBEHAVIOR_API EStateTreeRunStatus Start();
 	MASSAIBEHAVIOR_API EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed = -1);

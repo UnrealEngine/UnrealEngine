@@ -94,14 +94,6 @@ struct FMassSubsystemRequirements
 	UE_DEPRECATED(5.8, "Use the overload taking FMassEntityManager, or call FMassEntityQuery::AddSubsystemRequirement.")
 	MASSENTITY_API FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly);
 
-	UE_DEPRECATED(5.6, "This flavor of FMassSubsystemRequirements::AddSubsystemRequirement is deprecated. Use one of the other flavors, or call FMassEntityQuery::AddSubsystemRequirement if applicable.")
-	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return AddSubsystemRequirement(SubsystemClass, AccessMode, /*bGameThreadOnly=*/true);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	MASSENTITY_API void Reset();
 
 	const FMassSystemBitSet& GetRequiredConstSystems() const;
@@ -887,13 +879,6 @@ private:
 	mutable uint64 CompositionSignature = 0;
 
 	bool bRequiresGameThreadExecution = false;
-
-public:
-	UE_DEPRECATED(5.6, "This type of FMassFragmentRequirements is no longer supported. Use one of the other constructors instead.")
-	MASSENTITY_API FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList);
-
-	UE_DEPRECATED(5.6, "This type of FMassFragmentRequirements is no longer supported. Use one of the other constructors instead.")
-	MASSENTITY_API FMassFragmentRequirements(TConstArrayView<const UScriptStruct*> InitList);
 };
 
 /**
