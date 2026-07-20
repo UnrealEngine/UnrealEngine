@@ -22,6 +22,8 @@
     <Project Path="../Shared/EpicGames.OpenTelemetry.Exporters/EpicGames.OpenTelemetry.Exporters.csproj" />
     <Project Path="../Shared/EpicGames.Perforce/EpicGames.Perforce.csproj" />
     <Project Path="../Shared/EpicGames.Serialization/EpicGames.Serialization.csproj" />
+    <Project Path="../Shared/EpicGames.SourceGenerators/EpicGames.SourceGenerators.csproj" />
+    <Project Path="../Shared/EpicGames.SourceGenerators.Annotations/EpicGames.SourceGenerators.Annotations.csproj" />
     <Project Path="../Shared/EpicGames.UBA/EpicGames.UBA.csproj" />
     <Project Path="../Shared/EpicGames.UHT/EpicGames.UHT.csproj" />
   </Folder>
@@ -33,6 +35,7 @@
     <Project Path="../Shared/EpicGames.LogMatchers.Tests/EpicGames.LogMatchers.Tests.csproj" />
     <Project Path="../Shared/EpicGames.OpenTelemetry.Exporters.Tests/EpicGames.OpenTelemetry.Exporters.Tests.csproj" />
     <Project Path="../Shared/EpicGames.Serialization.Tests/EpicGames.Serialization.Tests.csproj" />
+    <Project Path="../Shared/EpicGames.SourceGenerators.Tests/EpicGames.SourceGenerators.Tests.csproj" />
     <Project Path="../UnrealBuildTool.Tests/UnrealBuildTool.Tests.csproj" />
   </Folder>
   <Project Path="UnrealBuildTool.csproj" />
