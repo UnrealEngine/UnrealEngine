@@ -41,6 +41,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bRecordInWorldSpace = false;
 
+	/** If enabled, map the bound actor/component animated motion into the root bone (baked as root-motion) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bMapSkeletalMotionToRoot = false;
+
 	/** If true we evaluate all other skeletal mesh components under the same actor, this may be needed for example, to get physics to get baked*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export);	
 	bool bEvaluateAllSkeletalMeshComponents = true;

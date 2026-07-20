@@ -82,6 +82,7 @@
 #include "MovieScene.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieSceneColorTrack.h"
+#include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "Tracks/MovieSceneDoubleTrack.h"
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
@@ -2124,6 +2125,7 @@ bool FFbxExporter::ExportLevelSequenceTracks(UMovieSceneSequence* MovieSceneSequ
 
 	// Look for the tracks that we currently support
 	UMovieSceneSkeletalAnimationTrack* SkeletalAnimationTrack = nullptr;
+	UMovieSceneCommonAnimationTrack* CommonAnimationTrack = nullptr;
 	bool IsControlRigTrack = false;
 	for (UMovieSceneTrack* Track : Tracks)
 	{
@@ -2138,6 +2140,10 @@ bool FFbxExporter::ExportLevelSequenceTracks(UMovieSceneSequence* MovieSceneSequ
 		else if (Track->IsA(UMovieSceneSkeletalAnimationTrack::StaticClass()))
 		{
 			SkeletalAnimationTrack = Cast<UMovieSceneSkeletalAnimationTrack>(Track);
+		}
+		else if (Track->IsA(UMovieSceneCommonAnimationTrack::StaticClass()))
+		{
+			CommonAnimationTrack = Cast<UMovieSceneCommonAnimationTrack>(Track);
 		}
 		else if (Track->IsA(UMovieSceneColorTrack::StaticClass()))
 		{
@@ -2167,7 +2173,7 @@ bool FFbxExporter::ExportLevelSequenceTracks(UMovieSceneSequence* MovieSceneSequ
 	}
 
 	// Export all of the skeletal animation components for this actor
-	if (SkeletalMeshComp && (SkeletalAnimationTrack || IsControlRigTrack))
+	if (SkeletalMeshComp && (SkeletalAnimationTrack || CommonAnimationTrack || IsControlRigTrack))
 	{
 		TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
 		SkeletalMeshComp->GetOwner()->GetComponents(SkeletalMeshComponents);

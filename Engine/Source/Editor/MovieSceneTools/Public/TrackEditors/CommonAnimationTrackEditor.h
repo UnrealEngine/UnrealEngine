@@ -190,6 +190,11 @@ public:
 	/** Set up auto-bake recorders for any linked anim sequences on the given bindings. */
 	UE_API static void ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings);
 
+	/** Show a modal dialog for editing animation sequence export options. Returns true if the user confirmed (Export). */
+	UE_API static bool ShowAnimSequenceExportOptionsWindow(UAnimSeqExportOption* const InExportOptions
+		, const FText& InFullPath = FText::GetEmpty()
+		, const bool bInShowMapSkeletalMotionToRoot = false);
+
 	/** Find an empty skeletal animation track on the binding. Used by linked anim track providers. */
 	UE_API UMovieSceneSkeletalAnimationTrack* FindEmptyAnimationTrack(FGuid BindingID);
 

@@ -137,12 +137,14 @@ public:
 		: _ExportOptions(nullptr)
 		, _WidgetWindow()
 		, _FullPath()
+		, _ShowMapSkeletalMotionToRoot(false)
 	{}
 
 	SLATE_ARGUMENT(UAnimSeqExportOption*, ExportOptions)
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, WidgetWindow)
 		SLATE_ARGUMENT(FText, FullPath)
-		SLATE_END_ARGS()
+		SLATE_ARGUMENT(bool, ShowMapSkeletalMotionToRoot)
+	SLATE_END_ARGS()
 
 public:
 	void Construct(const FArguments& InArgs);
@@ -290,6 +292,15 @@ void SAnimSequenceOptionsWindow::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bAllowSearch = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+	const bool bShowMapSkeletalMotionToRoot = InArgs._ShowMapSkeletalMotionToRoot;
+	DetailsView->SetIsPropertyVisibleDelegate(
+		FIsPropertyVisible::CreateLambda([bShowMapSkeletalMotionToRoot](const FPropertyAndParent& InPropertyAndParent)
+			{
+				return bShowMapSkeletalMotionToRoot
+					|| InPropertyAndParent.Property.GetFName() != GET_MEMBER_NAME_CHECKED(UAnimSeqExportOption, bMapSkeletalMotionToRoot);
+			})
+	);
 
 	InspectorBox->SetContent(DetailsView->AsShared());
 
@@ -1903,32 +1914,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 		UAnimSequence* AnimSequence = Cast<UAnimSequence>(NewAssets[0]);
 		if (AnimSequence && GetSequencer().IsValid())
 		{
-			UObject* NewAsset = NewAssets[0];
-			TSharedPtr<SWindow> ParentWindow;
-			if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
-			{
-				IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-				ParentWindow = MainFrame.GetParentWindow();
-			}
-
-			TSharedRef<SWindow> Window = SNew(SWindow)
-				.Title(NSLOCTEXT("UnrealEd", "AnimSeqOpionsTitle", "Animation Sequence Options"))
-				.SizingRule(ESizingRule::UserSized)
-				.AutoCenter(EAutoCenter::PrimaryWorkArea)
-				.ClientSize(FVector2D(500, 445));
-
-			TSharedPtr<SAnimSequenceOptionsWindow> OptionWindow;
-			Window->SetContent
-			(
-				SAssignNew(OptionWindow, SAnimSequenceOptionsWindow)
-				.ExportOptions(AnimSeqExportOption)
-				.WidgetWindow(Window)
-				.FullPath(FText::FromString(NewAssets[0]->GetName()))
-			);
-
-			FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-
-			if (OptionWindow->ShouldExport())
+			if (ShowAnimSequenceExportOptionsWindow(AnimSeqExportOption, FText::FromString(NewAssets[0]->GetName())))
 			{
 				TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
 				UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
@@ -3276,6 +3262,41 @@ FReply FCommonAnimationTrackEditor::OnDrop(const FDragDropEvent& DragDropEvent, 
 	FMovieSceneTrackEditor::EndKeying();
 
 	return bAnyDropped ? FReply::Handled() : FReply::Unhandled();
+}
+
+bool FCommonAnimationTrackEditor::ShowAnimSequenceExportOptionsWindow(UAnimSeqExportOption* const InExportOptions
+	, const FText& InFullPath
+	, const bool bInShowMapSkeletalMotionToRoot)
+{
+	if (!InExportOptions)
+	{
+		return false;
+	}
+
+	TSharedPtr<SWindow> ParentWindow;
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("MainFrame")))
+	{
+		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+		ParentWindow = MainFrame.GetParentWindow();
+	}
+
+	const TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("AnimSequenceOptionsTitle", "Animation Sequence Options"))
+		.SizingRule(ESizingRule::UserSized)
+		.AutoCenter(EAutoCenter::PrimaryWorkArea)
+		.ClientSize(FVector2D(500, 445));
+
+	const TSharedRef<SAnimSequenceOptionsWindow> OptionWindow = SNew(SAnimSequenceOptionsWindow)
+		.ExportOptions(InExportOptions)
+		.WidgetWindow(Window)
+		.FullPath(InFullPath)
+		.ShowMapSkeletalMotionToRoot(bInShowMapSkeletalMotionToRoot);
+
+	Window->SetContent(OptionWindow);
+
+	FSlateApplication::Get().AddModalWindow(Window, ParentWindow);
+
+	return OptionWindow->ShouldExport();
 }
 
 } // namespace UE::Sequencer
