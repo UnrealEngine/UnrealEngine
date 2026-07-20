@@ -30,6 +30,30 @@ struct FTypedElementSlateWidgetReferenceColumn final : public FEditorDataStorage
 	// The actual internal widget
 	TWeakPtr<SWidget> Widget;
 
+	UE_DEPRECATED(6.0, "Use the TedsWidget member in FTedsWidgetDataColumn instead")
+	TWeakPtr<UE::Editor::DataStorage::ITedsWidget> TedsWidget;
+
+	UE_DEPRECATED(6.0, "Use the WidgetConstructor member in FTedsWidgetDataColumn instead")
+	TWeakPtr<FTypedElementWidgetConstructor> WidgetConstructor;
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FTypedElementSlateWidgetReferenceColumn() = default;
+	~FTypedElementSlateWidgetReferenceColumn() = default;
+	FTypedElementSlateWidgetReferenceColumn(const FTypedElementSlateWidgetReferenceColumn&) = default;
+	FTypedElementSlateWidgetReferenceColumn(FTypedElementSlateWidgetReferenceColumn&&) = default;
+	FTypedElementSlateWidgetReferenceColumn& operator=(const FTypedElementSlateWidgetReferenceColumn&) = default;
+	FTypedElementSlateWidgetReferenceColumn& operator=(FTypedElementSlateWidgetReferenceColumn&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+};
+
+/**
+ *  
+ */
+USTRUCT(meta = (DisplayName = "Slate widget reference"))
+struct FTedsWidgetDataColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
 	// Reference to the container widget that holds the internal widget
 	TWeakPtr<UE::Editor::DataStorage::ITedsWidget> TedsWidget;
 

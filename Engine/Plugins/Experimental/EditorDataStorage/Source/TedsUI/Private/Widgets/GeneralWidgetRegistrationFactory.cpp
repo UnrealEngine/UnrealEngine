@@ -37,4 +37,18 @@ void UGeneralWidgetRegistrationFactory::RegisterWidgetPurposes(UE::Editor::DataS
 			LOCTEXT("GeneralHeaderPurpose", "General purpose widget that can be used as a header.")));
 }
 
+void UGeneralWidgetRegistrationFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	
+	DataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = IUiProvider::WidgetScopeRelationName,
+		.Traits = FTedsRelationTraits{
+			.Subject = {.bExclusive = false},
+			.Object = {.bExclusive = true},
+			.HierarchyMode = EHierarchyMode::WalkOnly,
+		},
+	});
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -52,6 +52,8 @@ namespace UE::Editor::DataStorage::Widgets
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 	
 		SLATE_END_ARGS()
+		
+		virtual ~STedsWidget() override;
 
 		void Construct( const FArguments& InArgs );
 	

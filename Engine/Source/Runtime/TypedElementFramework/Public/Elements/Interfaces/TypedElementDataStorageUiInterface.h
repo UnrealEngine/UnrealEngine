@@ -324,7 +324,14 @@ namespace UE::Editor::DataStorage
 	class IUiProvider : public IModularFeature
 	{
 	public:
+		
+		// Mapping domain used for widget purpose rows
 		inline static const FName PurposeMappingDomain = "WidgetPurpose";
+		
+		// Relation between a widget row (subject/child) and the owning scope row (object/parent)
+		// This relation is not setup automatically for widgets, it is the responsibility of the person instantiating the widget to setup
+		// a scope relation on the widget row if required.
+		inline static const FName WidgetScopeRelationName = "SlateWidgetScopeRelation";
 
 		enum class EPurposeType : uint8
 		{
@@ -701,7 +708,7 @@ namespace UE::Editor::DataStorage
 		/** Unregister a function to handle converting a property into a sorter. */
 		template<PropertyClassType PropertyClass>
 		void UnregisterSorterGeneratorForProperty();
-
+		
 		/**
 		 * @section Miscellaneous
 		 */

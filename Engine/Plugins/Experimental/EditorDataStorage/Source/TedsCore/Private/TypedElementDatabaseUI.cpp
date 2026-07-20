@@ -757,7 +757,7 @@ TSharedPtr<SWidget> UEditorDataStorageUi::ConstructWidget(UE::Editor::DataStorag
 	if (TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = CreateContainerTedsWidget(Row))
 	{
 		ContainerWidget->SetContent(InternalWidget.ToSharedRef());
-		Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(Row)->TedsWidget = ContainerWidget;
+		Storage->GetColumn<FTedsWidgetDataColumn>(Row)->TedsWidget = ContainerWidget;
 		return ContainerWidget->AsWidget();
 	}
 
@@ -933,12 +933,12 @@ void UEditorDataStorageUi::CreateStandardArchetypes()
 {
 	using namespace UE::Editor::DataStorage::Ui;
 	
-	WidgetTable = Storage->RegisterTable(MakeArrayView(
-		{
-			FTypedElementSlateWidgetReferenceColumn::StaticStruct(),
-			FTypedElementSlateWidgetReferenceDeletesRowTag::StaticStruct(),
-			FSlateColorColumn::StaticStruct()
-		}), FName(TEXT("Editor_WidgetTable")));
+	ExternalWidgetTable = Storage->RegisterTable<
+		FTypedElementSlateWidgetReferenceColumn, FTypedElementSlateWidgetReferenceDeletesRowTag, FSlateColorColumn>
+	("Editor_ExternalWidgetTable");
+	
+	WidgetTable = Storage->RegisterTable<FTedsWidgetDataColumn>("Editor_WidgetTable", 
+		UE::Editor::DataStorage::FTableRegistrationOptions{ .SourceTable = ExternalWidgetTable });
 
 	WidgetPurposeTable = Storage->RegisterTable(UE::Editor::DataStorage::TTypedElementColumnTypeList<FWidgetPurposeColumn,
 		FWidgetPurposeNameColumn>(), FName("Editor_WidgetPurposeTable"));
@@ -985,14 +985,17 @@ void UEditorDataStorageUi::PostDataStorageUpdate()
 	// For any widgets that need their decorators updated, re-create decorators based on the columns on the widget row
 	for (UE::Editor::DataStorage::RowHandle WidgetRow : WidgetsToUpdateDecorators)
 	{
-		if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow))
+		const FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow);
+		const FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(WidgetRow);
+
+		if (WidgetReferenceColumn && TedsWidgetDataColumn)
 		{
-			if (WidgetReferenceColumn->WidgetConstructor.IsValid())
+			if (TedsWidgetDataColumn->WidgetConstructor.IsValid())
 			{
-				if (TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = WidgetReferenceColumn->TedsWidget.Pin())
+				if (TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = TedsWidgetDataColumn->TedsWidget.Pin())
 				{
 					TSharedPtr<SWidget> InternalWidget = CreateDecoratorWidgets(WidgetRow, WidgetReferenceColumn->Widget.Pin(),
-						*WidgetReferenceColumn->WidgetConstructor.Pin(), UE::Editor::DataStorage::FMetaDataView());
+						*TedsWidgetDataColumn->WidgetConstructor.Pin(), UE::Editor::DataStorage::FMetaDataView());
 
 					// Add the final composite widget that contains all the decorators and the actual widget to the container ITedsWidget
 					ContainerWidget->SetContent(InternalWidget.ToSharedRef());
