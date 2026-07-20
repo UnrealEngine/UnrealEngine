@@ -277,7 +277,10 @@ uint64 FRadianceCacheState::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(ProbeLastTracedFrame, bLogSizes) +
 		GetBufferGPUSizeBytes(ProbeWorldOffset, bLogSizes) +
 		GetBufferGPUSizeBytes(ProbeInterpolationMisses, bLogSizes) +
-		GetBufferGPUSizeBytes(ProbeAdaptiveIndices, bLogSizes);
+		GetBufferGPUSizeBytes(ProbeAdaptiveIndices, bLogSizes) +
+		GetBufferGPUSizeBytes(ProbeValid, bLogSizes) +
+		GetBufferGPUSizeBytes(AllocatedProbeData, bLogSizes) +
+		GetBufferGPUSizeBytes(DispatchAllocatedProbesIndirectArgs, bLogSizes);
 }
 
 uint64 FLumenViewState::GetGPUSizeBytes(bool bLogSizes) const

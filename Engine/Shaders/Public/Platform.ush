@@ -1365,6 +1365,11 @@ uint BitFieldMaskU32(uint MaskWidth, uint MaskLocation)
 }
 #endif
 
+void BitFieldSetU32(inout uint Packed, uint V, uint Size, uint Offset)
+{
+	Packed |= (V & BitFieldMaskU32(Size, 0)) << Offset;
+}
+
 #if !defined(COMPILER_SUPPORTS_24BIT_INTRINSICS)
 #define COMPILER_SUPPORTS_24BIT_INTRINSICS 0
 

@@ -192,11 +192,6 @@ uint2 UnpackTile(uint PackedTile)
 	return uint2(PackedTile & 0xFFFF, PackedTile >> 16);
 }
 
-void BitFieldSetU32(inout uint Packed, uint V, uint Size, uint Offset)
-{
-	Packed |= (V & BitFieldMaskU32(Size, 0)) << Offset;
-}
-
 struct FLightSample
 {
 	uint LocalLightIndex;
