@@ -23,10 +23,7 @@ public:
 		UParticleModuleLocationPrimitiveSphere* Module = CastChecked<UParticleModuleLocationPrimitiveSphere>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptContext* ShapeScript = Emitter->FindOrAddModuleScript(
-			TEXT("ShapeLocation"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_LocationShape)),
-			ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		UCascadeConvScriptContext* ShapeScript = CascadeConvShapeLocation::AddShapeLocationScript(Emitter);
 
 		const bool PX = Module->Positive_X, PY = Module->Positive_Y, PZ = Module->Positive_Z;
 		const bool NX = Module->Negative_X, NY = Module->Negative_Y, NZ = Module->Negative_Z;

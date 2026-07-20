@@ -23,10 +23,7 @@ public:
 		UParticleModuleLocationPrimitiveCylinder* Module = CastChecked<UParticleModuleLocationPrimitiveCylinder>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptContext* ShapeScript = Emitter->FindOrAddModuleScript(
-			TEXT("ShapeLocation"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_LocationShape)),
-			ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		UCascadeConvScriptContext* ShapeScript = CascadeConvShapeLocation::AddShapeLocationScript(Emitter);
 
 		ShapeScript->SetParameter(TEXT("Shape Primitive"), CreateScriptInputEnum(CascadeConvPaths::Enum_ShapePrimitive, TEXT("Cylinder")));
 

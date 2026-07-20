@@ -5,6 +5,28 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+UCascadeConvScriptContext* CascadeConvShapeLocation::AddShapeLocationScript(UCascadeConvEmitterContext* Emitter)
+{
+	using namespace CascadeConv;
+
+	const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("ShapeLocationChain"));
+	const bool bChained = InstanceIndex > 0;
+	const FString ModuleName = bChained ? FString::Printf(TEXT("ShapeLocation_%d"), InstanceIndex) : FString(TEXT("ShapeLocation"));
+
+	UCascadeConvScriptContext* ShapeScript = Emitter->FindOrAddModuleScript(
+		ModuleName,
+		FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_LocationShape)),
+		ECascadeConvScriptExecutionCategory::ParticleSpawn
+	);
+
+	if (bChained)
+	{
+		ShapeScript->SetPreserveStackOrder(true);
+	}
+
+	return ShapeScript;
+}
+
 void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
 {
 	using namespace CascadeConv;
