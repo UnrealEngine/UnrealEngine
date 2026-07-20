@@ -283,9 +283,12 @@ struct FContainerTargetFile
 	TArray<uint8>				PackageHeaderData;
 	EContainerChunkType			ChunkType;
 	bool						bForceUncompressed = false;
-	FIoChunkId					DuplicateOfChunkId = {}; // when valid, is source byte identical to provided chunkid, including alignment requirements
+	/** When valid, is source byte identical to provided chunkid, including alignment requirements. */
+	FIoChunkId					DuplicateOfChunkId = {};
 	TArray<FFileRegion>			FileRegions;
+	/** Can contain updated bulkdata properties created during chunk assigner which need to be patched into the final output. */
 	TArray<FBulkDataMapEntry>	BulkDataMap;
+	/** Describes where to read the source data if it is spread out in one or more IoChunks and cannot be found via the CHunkId. */
 	TArray<FBulkDataSegment>	BulkDataSegments;
 };
 
