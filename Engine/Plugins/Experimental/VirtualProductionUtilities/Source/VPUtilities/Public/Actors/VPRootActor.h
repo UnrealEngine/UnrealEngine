@@ -90,6 +90,15 @@ class UVPWorldAssetUserData : public UAssetUserData
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	TLazyObjectPtr<AVPRootActor> LastSelectedRootActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
 	UPROPERTY(EditAnywhere, Category = "Virtual Production")
-	TLazyObjectPtr<AVPRootActor> LastSelectedRootActor;
+	TSoftObjectPtr<AVPRootActor> LastSelectedRootActorRef;
+
+	virtual void PostLoad() override;
 };

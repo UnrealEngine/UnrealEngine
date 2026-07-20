@@ -18,7 +18,7 @@ AActor* AVPGameMode::ChoosePlayerStart_Implementation(AController* Player)
 		UVPWorldAssetUserData* UserData = CastChecked<UVPWorldAssetUserData>(WorldSetting->GetAssetUserDataOfClass(UVPWorldAssetUserData::StaticClass()), ECastCheckedType::NullAllowed);
 		if (UserData)
 		{
-			RootActor = UserData->LastSelectedRootActor.Get();
+			RootActor = UserData->LastSelectedRootActorRef.Get();
 		}
 	}
 

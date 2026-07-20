@@ -52,7 +52,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FVPBookmarkTypeActions::ActivateBookmark(UVPBookmark* InBookmark, FEditorViewportClient& InViewportClient)
 {
-	if (AActor* BookmarkActorPtr = InBookmark->OwnedActor.Get())
+	if (AActor* BookmarkActorPtr = InBookmark->OwnedActorRef.Get())
 	{
 		FViewportCameraTransform& Transform = InViewportClient.GetViewTransform();
 		const FTransform& ActorTransform = BookmarkActorPtr->GetTransform();
@@ -130,7 +130,7 @@ void FVPBookmarkTypeActions::InitFromViewport(UBookmarkBase* InBookmark, FEditor
 {
 	if (UVPBookmark* VPBookmark = Cast<UVPBookmark>(InBookmark))
 	{
-		if (AActor* BookmarkActorPtr = VPBookmark->OwnedActor.Get())
+		if (AActor* BookmarkActorPtr = VPBookmark->OwnedActorRef.Get())
 		{
 			BookmarkActorPtr->Modify();
 
@@ -268,7 +268,7 @@ AActor* FVPBookmarkTypeActions::SpawnBookmark(FEditorViewportClient& InViewportC
 	SpawnedActor->SetFolderPath(TEXT("Bookmark"));
 
 	// Initialize the bookmark
-	NewBookmark->OwnedActor = SpawnedActor;
+	NewBookmark->OwnedActorRef = SpawnedActor;
 	NewBookmark->CachedViewportData.JumpToOffsetLocation = InOffset;
 	NewBookmark->CachedViewportData.bFlattenRotation = bInFlattenRotation;
 	NewBookmark->CreationContext = InCreationContext;

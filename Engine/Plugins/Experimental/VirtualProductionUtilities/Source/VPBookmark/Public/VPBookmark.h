@@ -51,8 +51,15 @@ private:
 	bool bIsActive;
 
 public:
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
-	TLazyObjectPtr<AActor> OwnedActor;
+	TLazyObjectPtr<AActor> OwnedActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
+	UPROPERTY()
+	TSoftObjectPtr<AActor> OwnedActorRef;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bookmarks")
 	FVPBookmarkCreationContext CreationContext;
