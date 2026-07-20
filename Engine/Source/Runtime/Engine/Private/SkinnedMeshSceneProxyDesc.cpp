@@ -48,7 +48,10 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	DebugDrawColor = InComponent->GetDebugDrawColor();
 #endif
 #if WITH_EDITOR
-	bClothPainting = GetEditorMiscProvider()->IsDebugSkelMeshComponent(InComponent);
+	if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
+	{
+		bClothPainting = MiscProvider->IsDebugSkelMeshComponent(InComponent);
+	}
 #endif
 	if (GetScene())
 	{
