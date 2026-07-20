@@ -310,6 +310,10 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 						}
 						return EPropertyVisitorControlFlow::StepOver;
 					}
+					// SubObject is null — not an owned sub-object of this owner, so it cannot
+					// contribute to AllOverridden.
+					bAllOverridden = false;
+					return EPropertyVisitorControlFlow::StepOver;
 				}
 				else
 				{
