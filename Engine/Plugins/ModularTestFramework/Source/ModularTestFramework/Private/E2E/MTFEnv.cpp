@@ -883,6 +883,11 @@ namespace UE::MTF::E2E
 		return AGameModeBase::StaticClass();
 	}
 
+	static void LogResolvedRoleConfig(const FMTFRoleSpec& Spec, const FMTFResolvedRoleConfig& Resolved, const TCHAR* MapSource, const TCHAR* GameModeSource)
+	{
+		UE_LOGF(LogModularTest, Log, "Resolved role '%ls': Map='%ls' (from %ls), GameMode='%ls' (from %ls)", *Spec.GetRoleName().ToString(), *Resolved.Map, MapSource, *GetNameSafe(Resolved.GameMode), GameModeSource);
+	}
+
 	FMTFResolvedRoleConfig ResolveMTFRoleConfigWithInputs(
 		const FMTFRoleSpec& Spec,
 		const FMTFCmdlineDefaults& Cmdline,
@@ -890,15 +895,19 @@ namespace UE::MTF::E2E
 		const UModularTestFrameworkProjectSettings* ProjectSettings)
 	{
 		FMTFResolvedRoleConfig Resolved;
+		const TCHAR* MapSource = TEXT("framework default");
+		const TCHAR* GameModeSource = TEXT("framework default");
 
 		if (!Spec.GetInitialMap().IsEmpty())
 		{
 			Resolved.Map = Spec.GetInitialMap();
+			MapSource = TEXT("suite spec");
 		}
 
 		if (Spec.GetGameMode() != nullptr)
 		{
 			Resolved.GameMode = Spec.GetGameMode();
+			GameModeSource = TEXT("suite spec");
 		}
 
 		if (Cmdline.bUseFrameworkDefaults)
@@ -911,12 +920,15 @@ namespace UE::MTF::E2E
 			if (Resolved.Map.IsEmpty())
 			{
 				Resolved.Map = GetFrameworkDefaultMap();
+				MapSource = TEXT("MTF.UseFrameworkDefaults");
 			}
 			if (Resolved.GameMode == nullptr)
 			{
 				Resolved.GameMode = GetFrameworkDefaultGameMode();
+				GameModeSource = TEXT("MTF.UseFrameworkDefaults");
 			}
 			Resolved.Map = FPackageName::ObjectPathToPackageName(Resolved.Map);
+			LogResolvedRoleConfig(Spec, Resolved, MapSource, GameModeSource);
 			return Resolved;
 		}
 
@@ -924,6 +936,7 @@ namespace UE::MTF::E2E
 		if (Resolved.Map.IsEmpty() && Cmdline.Map.IsSet())
 		{
 			Resolved.Map = Cmdline.Map.GetValue();
+			MapSource = TEXT("cmdline MTF.DefaultMap");
 		}
 
 		if (Resolved.GameMode == nullptr && Cmdline.GameModePath.IsSet())
@@ -932,6 +945,7 @@ namespace UE::MTF::E2E
 			if (UClass* Loaded = Path.TryLoadClass<AGameModeBase>())
 			{
 				Resolved.GameMode = Loaded;
+				GameModeSource = TEXT("cmdline MTF.DefaultGameMode");
 			}
 			else
 			{
@@ -942,6 +956,7 @@ namespace UE::MTF::E2E
 		if (Resolved.Map.IsEmpty() && Content.Map.IsSet() && !Content.Map.GetValue().IsNull())
 		{
 			Resolved.Map = Content.Map.GetValue().ToString();
+			MapSource = TEXT("content defaults");
 		}
 
 		if (Resolved.GameMode == nullptr && Content.GameMode.IsSet() && !Content.GameMode.GetValue().IsNull())
@@ -949,6 +964,7 @@ namespace UE::MTF::E2E
 			if (UClass* Loaded = Content.GameMode.GetValue().TryLoadClass<AGameModeBase>())
 			{
 				Resolved.GameMode = Loaded;
+				GameModeSource = TEXT("content defaults");
 			}
 			else
 			{
@@ -959,6 +975,7 @@ namespace UE::MTF::E2E
 		if (Resolved.Map.IsEmpty() && ProjectSettings != nullptr && !ProjectSettings->DefaultMap.IsNull())
 		{
 			Resolved.Map = ProjectSettings->DefaultMap.ToString();
+			MapSource = TEXT("project settings");
 		}
 
 		if (Resolved.GameMode == nullptr && ProjectSettings != nullptr && !ProjectSettings->DefaultGameMode.IsNull())
@@ -966,6 +983,7 @@ namespace UE::MTF::E2E
 			if (UClass* Loaded = ProjectSettings->DefaultGameMode.TryLoadClass<AGameModeBase>())
 			{
 				Resolved.GameMode = Loaded;
+				GameModeSource = TEXT("project settings");
 			}
 			else
 			{
@@ -984,6 +1002,8 @@ namespace UE::MTF::E2E
 		}
 
 		Resolved.Map = FPackageName::ObjectPathToPackageName(Resolved.Map);
+
+		LogResolvedRoleConfig(Spec, Resolved, MapSource, GameModeSource);
 
 		return Resolved;
 	}
