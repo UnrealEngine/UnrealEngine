@@ -669,27 +669,6 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 			.MaxWidth(700)
 			.AutoWidth()
 			[
-				SNew(SButton)
-				.ToolTipText(FText::FromString(TEXT("Update the Swarm review description with the current changelist description.")))
-				.Visibility_Lambda([this] { return ModelInterface->HasSwarmReview() ? EVisibility::Visible : EVisibility::Collapsed; })
-				.OnClicked_Lambda([this] { ModelInterface->UpdateSwarmReviewDescription(); return FReply::Handled(); })
-				.IsEnabled_Lambda([this]
-					{
-						return ModelInterface->GetInputEnabled() && ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
-					})
-				[
-					SNew(STextBlock)
-					.MinDesiredWidth(130)
-					.Justification(ETextJustify::Center)
-					.Text(FText::FromString(TEXT("Update Swarm Description")))
-				]
-			]
-		+ SHorizontalBox::Slot()
-			.FillWidth(1.f)
-			.HAlign(HAlign_Right)
-			.MaxWidth(700)
-			.AutoWidth()
-			[
 				SNew(SUniformGridPanel)
 				.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
 				.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
