@@ -56,6 +56,11 @@ public:
 	/** Seek to an absolute time position in seconds. */
 	void Seek(float InSeekTime);
 
+	// ITimeSource looping: wrap RunTimeSeconds within the region and emit ESourceEvent::Loop.
+	virtual bool SupportsLooping() const override { return true; }
+	virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) override;
+	virtual void RequestClearLoop() override;
+
 private:
 
 	double GetDeltaTime() const;
@@ -63,6 +68,10 @@ private:
 	float Speed = 1.0f;
 	double RunTimeSeconds = 0.0;
 	double SeekRequestTime = 0.0;
+
+	double LoopStartSeconds = 0.0;
+	double LoopLengthSeconds = 0.0;
+	bool bLoopEnabled = false;
 	ETransportRequest TransportRequest = ETransportRequest::None;
 	ESourceEvent LatestSourceEvent = ESourceEvent::None;
 	ESourceState CurrentSourceState = ESourceState::Stopped;

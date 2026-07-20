@@ -87,6 +87,17 @@ void Harmonix::FWorldTimeSourceController::Update()
 		{
 			LatestSourceEvent = ESourceEvent::Advance;
 		}
+
+		// Loop only on a plain advance frame, so we never clobber a Start/Seek/Continue event.
+		if (bLoopEnabled && LoopLengthSeconds > 0.0 && LatestSourceEvent == ESourceEvent::Advance)
+		{
+			const double LoopEnd = LoopStartSeconds + LoopLengthSeconds;
+			if (RunTimeSeconds >= LoopEnd)
+			{
+				RunTimeSeconds = LoopStartSeconds + FMath::Fmod(RunTimeSeconds - LoopStartSeconds, LoopLengthSeconds);
+				LatestSourceEvent = ESourceEvent::Loop;
+			}
+		}
 	}
 
 	TransportRequest = ETransportRequest::None;
@@ -151,4 +162,17 @@ void Harmonix::FWorldTimeSourceController::Seek(float InSeekTime)
 {
 	TransportRequest = ETransportRequest::Seek;
 	SeekRequestTime = FMath::Max(InSeekTime, 0.0f);
+}
+
+void Harmonix::FWorldTimeSourceController::RequestSetLoop(float StartSeconds, float LengthSeconds)
+{
+	LoopStartSeconds = FMath::Max(StartSeconds, 0.0f);
+	LoopLengthSeconds = FMath::Max(LengthSeconds, 0.0f);
+	bLoopEnabled = LoopLengthSeconds > 0.0;
+}
+
+void Harmonix::FWorldTimeSourceController::RequestClearLoop()
+{
+	bLoopEnabled = false;
+	LoopLengthSeconds = 0.0;
 }

@@ -33,6 +33,15 @@ namespace HarmonixMetasound::MusicClock::Tests
 			{
 				CurrentTime += DeltaTimeToApply;
 				LatestEvent = Harmonix::ESourceEvent::Advance;
+
+				// The time source owns looping: on a plain advance frame, wrap our own time and
+				// report the Loop event. (Matches FWorldTimeSourceController's guard.)
+				if (bLoopEnabled && LoopLengthSeconds > 0.0 && LatestEvent == Harmonix::ESourceEvent::Advance
+					&& CurrentTime >= LoopStartSeconds + LoopLengthSeconds)
+				{
+					CurrentTime = LoopStartSeconds + FMath::Fmod(CurrentTime - LoopStartSeconds, LoopLengthSeconds);
+					LatestEvent = Harmonix::ESourceEvent::Loop;
+				}
 			}
 			else
 			{
@@ -84,10 +93,76 @@ namespace HarmonixMetasound::MusicClock::Tests
 		virtual void RequestPause() override { Pause(); }
 		virtual void RequestContinue() override { Continue(); }
 
+		virtual bool SupportsLooping() const override { return true; }
+
+		virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) override
+		{
+			LoopStartSeconds = FMath::Max(StartSeconds, 0.f);
+			LoopLengthSeconds = FMath::Max(LengthSeconds, 0.f);
+			bLoopEnabled = LoopLengthSeconds > 0.0;
+		}
+
+		virtual void RequestClearLoop() override
+		{
+			bLoopEnabled = false;
+			LoopLengthSeconds = 0.0;
+		}
+
 		/** Queue a time delta to be applied on the next Update() call. */
 		void AdvanceBy(double Seconds) { DeltaTimeToApply = Seconds; }
 
 		float Speed = 1.0f;
+
+	private:
+		double CurrentTime = 0.0;
+		double DeltaTimeToApply = 0.0;
+		Harmonix::ESourceState State = Harmonix::ESourceState::Stopped;
+		Harmonix::ESourceEvent LatestEvent = Harmonix::ESourceEvent::None;
+
+		double LoopStartSeconds = 0.0;
+		double LoopLengthSeconds = 0.0;
+		bool bLoopEnabled = false;
+	};
+
+	/**
+	 * A manually-driven time source that cannot enforce a loop. It leaves the
+	 * ITimeSource looping hooks (SupportsLooping / RequestSetLoop) at their
+	 * defaults, so a requested loop region is silently dropped and time never
+	 * wraps. Models the media/animation-driven sources RuntimeMusicSource accepts.
+	 */
+	class FNonLoopingTimeSource : public Harmonix::ITimeSource
+	{
+	public:
+		virtual FString GetDisplayName() const override { return TEXT("NonLoopingTimeSource"); }
+		virtual TOptional<FVector> TryGetAudioSourceLocation() const override { return {}; }
+
+		virtual void Update() override
+		{
+			if (State == Harmonix::ESourceState::Running)
+			{
+				CurrentTime += DeltaTimeToApply;
+				LatestEvent = Harmonix::ESourceEvent::Advance;
+			}
+			else
+			{
+				LatestEvent = Harmonix::ESourceEvent::None;
+			}
+			DeltaTimeToApply = 0.0;
+		}
+
+		virtual double GetCurrentTime() const override { return CurrentTime; }
+		virtual float GetSpeed() const override { return 1.0f; }
+		virtual Harmonix::ESourceState GetCurrentSourceState() const override { return State; }
+		virtual Harmonix::ESourceEvent GetLatestSourceEvent() const override { return LatestEvent; }
+
+		void Start()
+		{
+			CurrentTime = 0.0;
+			State = Harmonix::ESourceState::Running;
+			LatestEvent = Harmonix::ESourceEvent::Start;
+		}
+
+		void AdvanceBy(double Seconds) { DeltaTimeToApply = Seconds; }
 
 	private:
 		double CurrentTime = 0.0;
@@ -474,14 +549,55 @@ namespace HarmonixMetasound::MusicClock::Tests
 	}
 
 	// =========================================================================
+	// A RuntimeMusicSource must report its loop state honestly. Loop enforcement
+	// lives on the ITimeSource: it wraps its own time and emits ESourceEvent::Loop.
+	// A time source that cannot enforce a loop leaves RequestSetLoop a no-op, so
+	// its time never wraps. IsLooping() must reflect that — reporting the merely
+	// requested bar region as active would make consumers (e.g. the offset clock)
+	// wrap against a region playback never honors.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FRuntimeMusicSourceNonLoopingSourceTest,
+		"Harmonix.Metasound.MusicClock.URuntimeMusicSource.NonLoopingTimeSourceReportsNotLooping",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FRuntimeMusicSourceNonLoopingSourceTest::RunTest(const FString&)
+	{
+		// At 120bpm 4/4 a 2-bar loop spans 0..4000ms.
+		TSharedRef<FNonLoopingTimeSource> TimeSource = MakeShared<FNonLoopingTimeSource>();
+		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
+		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
+
+		Source->SetLoopRegionByBars(1, 2);
+
+		// The region was requested, but the time source can't enforce it, so the
+		// source must NOT advertise an active loop.
+		UTEST_EQUAL("Source does not report looping when its time source can't loop", Source->IsLooping(), false);
+
+		// Drive time well past the requested loop end and confirm nothing wraps.
+		TimeSource->Start();
+		Source->Update();
+
+		TimeSource->AdvanceBy(6.0); // 6000ms, past the 4000ms loop end
+		Source->Update();
+
+		UTEST_EQUAL("Source did not loop this frame", Source->LoopedThisFrame(), false);
+
+		const float PosMs = Source->GetCurrentSongPos().SecondsIncludingCountIn * 1000.f;
+		UTEST_TRUE("Time ran unbounded past the loop end (no wrap)", PosMs > 4000.f);
+
+		return true;
+	}
+
+	// =========================================================================
 	// Test 9: UMusicClock.OffsetLoopBoundaryWrap
-	// Validates that a clock's negative offset does NOT wrap on the first pass
-	// through a loop, but DOES wrap correctly after the source loops.
-	//
-	// Setup: 2-bar loop at 120bpm 4/4 = 4000ms (0 to 4000ms), offset -100ms
-	//   First pass, source at 50ms  -> Offset = -50ms  -> stays negative (no wrap)
-	//   First pass, source at 200ms -> Offset = 100ms  -> normal (in bounds)
-	//   After loop, source at 50ms  -> Offset = -50ms  -> wraps to 3950ms
+	// A clock with a negative (-100ms) offset trails a looping source. Over a
+	// 2-bar loop at 120bpm 4/4 (region 0..4000ms), driven at realistic frame
+	// pacing, it must:
+	//   - never report a spurious loop before the source itself has looped,
+	//   - stay ~100ms behind the source on the first pass,
+	//   - having wrapped around to near the loop end, report its own loop a frame
+	//     or two AFTER the source loops (it trails, so its own time crosses the
+	//     boundary later).
 	// =========================================================================
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FMusicClockOffsetLoopBoundaryTest,
@@ -517,7 +633,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 			OffsetClock->UpdateForGameFrame();
 		};
 
-		// Start
 		TimeSource->Start();
 		TickAll(0.0); // Process start
 
@@ -525,32 +640,54 @@ namespace HarmonixMetasound::MusicClock::Tests
 		// negative offset (time before the song start) must NOT register as a loop.
 		UTEST_EQUAL("First frame does not report a spurious loop", OffsetClock->LoopedThisFrame(), false);
 
-		// --- First pass: parent at ~50ms, offset = -50ms. Should NOT wrap. ---
-		TickAll(0.05);
-		float OffsetMs1 = OffsetClock->GetSecondsIncludingCountIn() * 1000.f;
-		UTEST_LESS("First pass: negative offset stays before loop start", OffsetMs1, 100.f);
-		UTEST_EQUAL("First pass does not report a loop", OffsetClock->LoopedThisFrame(), false);
+		// Drive ~1.5 laps at a constant 50ms/frame (realistic frame pacing) so the loop
+		// boundary is crossed gradually rather than in one huge jump, recording where each
+		// clock reports a loop discontinuity.
+		const double FrameDelta = 0.05; // 50ms
+		const int32 NumFrames = 120;    // 6s > one 4s lap
 
-		// --- Advance past the offset threshold so offset time goes positive ---
-		TickAll(0.15); // Parent at ~200ms, offset at ~100ms
-		float OffsetMs1b = OffsetClock->GetSecondsIncludingCountIn() * 1000.f;
-		UTEST_GREATER("First pass: offset advances into loop region", OffsetMs1b, 0.f);
+		int32 SourceLoopCount = 0;
+		int32 OffsetLoopCount = 0;
+		int32 FirstSourceLoopFrame = -1;
+		int32 FirstOffsetLoopFrame = -1;
+		bool  bOffsetLoopedBeforeSource = false;
+		float FirstLapTrailMs = -1.f;        // base - offset separation, sampled mid first lap
+		float MaxOffsetMsBeforeWrap = 0.f;   // how close to the loop end the offset reads before wrapping
 
-		// --- Advance to mid-loop ---
-		TickAll(1.8); // Parent at ~2000ms
-		float BaseMs2 = BaseClock->GetSecondsIncludingCountIn() * 1000.f;
-		float OffsetMs2 = OffsetClock->GetSecondsIncludingCountIn() * 1000.f;
-		float Diff2 = BaseMs2 - OffsetMs2;
-		UTEST_NEARLY_EQUAL("Mid-loop: offset is ~100ms behind", Diff2, 100.f, 30.f);
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			TickAll(FrameDelta);
 
-		// --- Cross the loop boundary ---
-		TickAll(2.1); // Parent past 4000ms, loops to ~100ms
-		float OffsetMs3 = OffsetClock->GetSecondsIncludingCountIn() * 1000.f;
-		// After the parent loops, the offset clock should wrap (parent near start
-		// with negative offset → wraps to near loop end)
-		UTEST_GREATER("After loop: offset clock wrapped to near end of loop", OffsetMs3, 3800.f);
-		// Loop should have been detected
-		UTEST_EQUAL("Offset clock detected loop", OffsetClock->LoopedThisFrame(), true);
+			const float BaseMs = BaseClock->GetSecondsIncludingCountIn() * 1000.f;
+			const float OffsetMs = OffsetClock->GetSecondsIncludingCountIn() * 1000.f;
+
+			if (BaseClock->LoopedThisFrame())
+			{
+				++SourceLoopCount;
+				if (FirstSourceLoopFrame < 0) { FirstSourceLoopFrame = Frame; }
+			}
+			if (OffsetClock->LoopedThisFrame())
+			{
+				++OffsetLoopCount;
+				if (FirstOffsetLoopFrame < 0) { FirstOffsetLoopFrame = Frame; }
+				if (FirstSourceLoopFrame < 0) { bOffsetLoopedBeforeSource = true; }
+			}
+
+			// Sample the trailing distance mid first lap (~1000ms in, well past the offset).
+			if (Frame == 20) { FirstLapTrailMs = BaseMs - OffsetMs; }
+
+			// Track how close to the loop end the offset reads before it finally wraps.
+			if (FirstOffsetLoopFrame < 0) { MaxOffsetMsBeforeWrap = FMath::Max(MaxOffsetMsBeforeWrap, OffsetMs); }
+		}
+
+		UTEST_NEARLY_EQUAL("First lap: offset trails the source by ~100ms", FirstLapTrailMs, 100.f, 20.f);
+		UTEST_GREATER("Source looped during the run", SourceLoopCount, 0);
+		UTEST_GREATER("Offset clock looped during the run", OffsetLoopCount, 0);
+		UTEST_FALSE("Offset clock never loops before the source does", bOffsetLoopedBeforeSource);
+		// The offset clock trails the source, so it wraps a frame or two LATER — only once its
+		// own (offset) time crosses the loop boundary, not on the frame the source loops.
+		UTEST_GREATER("Offset clock loops after the source (it trails behind)", FirstOffsetLoopFrame, FirstSourceLoopFrame);
+		UTEST_GREATER("Offset clock reads near the loop end before wrapping", MaxOffsetMsBeforeWrap, 3800.f);
 
 		return true;
 	}

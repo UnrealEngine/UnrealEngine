@@ -105,6 +105,23 @@ namespace Harmonix
 
 		/** Set the playback speed multiplier. Default is no-op. */
 		virtual void RequestSetSpeed(float InSpeed) {}
+
+		// ---- Optional Looping ----
+		// A looping time source wraps its own time within [StartSeconds, StartSeconds + LengthSeconds)
+		// and reports ESourceEvent::Loop on the frame it wraps. The region is expressed in seconds
+		// because a time source has no knowledge of musical bars — callers that think in bars
+		// (e.g. URuntimeMusicSource) convert via song maps first. Default is no-op (no looping).
+
+		/**
+		 * Whether this time source can enforce a loop region. RequestSetLoop is a no-op
+		 * by default, so callers must consult this before reporting an active loop —
+		 * otherwise the reported loop state diverges from playback. Override alongside
+		 * RequestSetLoop in sources that actually wrap their own time.
+		 */
+		virtual bool SupportsLooping() const { return false; }
+
+		virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) {}
+		virtual void RequestClearLoop() {}
 	};
 }
 

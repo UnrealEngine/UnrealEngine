@@ -27,12 +27,18 @@ void URuntimeMusicSource::Initialize(TSharedPtr<Harmonix::ITimeSource> InTimeSou
 		DefaultMaps.GetTempoMap().AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(120.0f), 0);
 		DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, 4, 4);
 	}
+
+	// Re-apply any existing loop region to the (possibly new) time source.
+	RecomputeLoopRegionMs();
 }
 
 void URuntimeMusicSource::InitializeWithMidi(TSharedPtr<Harmonix::ITimeSource> InTimeSource, UMidiFile* InMidiFile)
 {
 	TimeSource = InTimeSource;
 	MidiFile = InMidiFile;
+
+	// Re-apply any existing loop region to the (possibly new) time source.
+	RecomputeLoopRegionMs();
 }
 
 void URuntimeMusicSource::Start()
@@ -123,7 +129,10 @@ bool URuntimeMusicSource::SeekedThisFrame() const
 
 bool URuntimeMusicSource::IsLooping() const
 {
-	return LoopNumBars > 0 && CachedLoopLengthMs > 0.f;
+	// Loop enforcement lives on the time source. Only report an active loop if the
+	// time source can actually wrap its own time — otherwise the reported state
+	// diverges from playback (region requested, but time runs unbounded).
+	return TimeSource.IsValid() && TimeSource->SupportsLooping() && LoopNumBars > 0 && CachedLoopLengthMs > 0.f;
 }
 
 float URuntimeMusicSource::GetLoopStartMs() const
@@ -149,6 +158,10 @@ void URuntimeMusicSource::ClearLoopRegion()
 	LoopNumBars = 0;
 	CachedLoopStartMs = 0.f;
 	CachedLoopLengthMs = 0.f;
+	if (TimeSource)
+	{
+		TimeSource->RequestClearLoop();
+	}
 }
 
 void URuntimeMusicSource::RecomputeLoopRegionMs()
@@ -157,6 +170,10 @@ void URuntimeMusicSource::RecomputeLoopRegionMs()
 	{
 		CachedLoopStartMs = 0.f;
 		CachedLoopLengthMs = 0.f;
+		if (TimeSource)
+		{
+			TimeSource->RequestClearLoop();
+		}
 		return;
 	}
 
@@ -165,17 +182,30 @@ void URuntimeMusicSource::RecomputeLoopRegionMs()
 	{
 		CachedLoopStartMs = 0.f;
 		CachedLoopLengthMs = 0.f;
+		if (TimeSource)
+		{
+			TimeSource->RequestClearLoop();
+		}
 		return;
 	}
 
 	int32 EndBar = LoopStartBar + LoopNumBars;
 
-	// Convert bar numbers to ticks, then to ms
-	float StartTick = Maps->BarIncludingCountInToTick(LoopStartBar);
-	float EndTick = Maps->BarIncludingCountInToTick(EndBar);
+	// LoopStartBar / EndBar are 1-based musical bars, so convert through the music-timestamp
+	// API. Do NOT use BarIncludingCountInToTick here — that takes a 0-based internal bar index
+	// and would place the loop region a bar (or more) off from the requested musical bars.
+	float StartTick = Maps->MusicTimestampToTick(FMusicTimestamp(LoopStartBar, 1.0f));
+	float EndTick = Maps->MusicTimestampToTick(FMusicTimestamp(EndBar, 1.0f));
 
 	CachedLoopStartMs = Maps->TickToMs(StartTick);
 	CachedLoopLengthMs = Maps->TickToMs(EndTick) - CachedLoopStartMs;
+
+	// Looping is enforced by the time source (it wraps its own time and emits the Loop event).
+	// Push the region down in seconds — the time source has no concept of bars.
+	if (TimeSource)
+	{
+		TimeSource->RequestSetLoop(CachedLoopStartMs / 1000.f, CachedLoopLengthMs / 1000.f);
+	}
 }
 
 void URuntimeMusicSource::Seek(const FMusicTimestamp& Timestamp)
@@ -288,18 +318,10 @@ void URuntimeMusicSource::Update()
 
 	PrevPos = CurrentPos;
 
+	// The time source owns loop enforcement. It wraps its own time and emits the Loop event.
+	// so GetCurrentTime() is already within the loop region here. No wrapping needed.
 	double SourceTimeSeconds = TimeSource->GetCurrentTime();
 	float SourceTimeMs = static_cast<float>(SourceTimeSeconds * 1000.0);
-
-	if (LoopNumBars > 0 && CachedLoopLengthMs > 0.f)
-	{
-		float LoopEndMs = CachedLoopStartMs + CachedLoopLengthMs;
-		if (SourceTimeMs >= LoopEndMs)
-		{
-			float Relative = FMath::Fmod(SourceTimeMs - CachedLoopStartMs, CachedLoopLengthMs);
-			SourceTimeMs = CachedLoopStartMs + Relative;
-		}
-	}
 
 	CurrentPos.SetByTime(SourceTimeMs, *Maps);
 }
