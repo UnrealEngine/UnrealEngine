@@ -1200,7 +1200,7 @@ void AActor::SetPhysicsReplicationMode(const EPhysicsReplicationMode Replication
 	}
 }
 
-EPhysicsReplicationMode AActor::GetPhysicsReplicationMode()
+EPhysicsReplicationMode AActor::GetPhysicsReplicationMode() const
 {
 	return PhysicsReplicationMode;
 }

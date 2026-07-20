@@ -925,7 +925,7 @@ public:
 
 	/** Get the physics replication mode of this body, via EPhysicsReplicationMode */
 	UFUNCTION(BlueprintCallable, Category = Replication)
-	ENGINE_API EPhysicsReplicationMode GetPhysicsReplicationMode();
+	ENGINE_API EPhysicsReplicationMode GetPhysicsReplicationMode() const;
 
 	/** Register this actors root components physics object as a focal particle in Physics Repliocation LOD */
 	UFUNCTION(BlueprintCallable, Category = Replication)
