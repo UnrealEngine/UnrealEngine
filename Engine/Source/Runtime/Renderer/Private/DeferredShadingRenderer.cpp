@@ -3975,6 +3975,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			CompositeHeterogeneousVolumes(GraphBuilder, SceneTextures);
 		}
 
+		for (FSceneViewExtensionRef& ViewExtension : ViewFamily.ViewExtensions)
+		{
+			for (int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
+			{
+				FViewInfo& View = Views[ViewIndex];
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				ViewExtension->PreRenderTranslucencyDeferred_RenderThread(GraphBuilder, View);
+			}
+		}
+
 		// Draw translucency.
 		FRDGTextureMSAA TranslucencySharedDepthTexture;
 		if (!bHasRayTracedOverlay && TranslucencyViewsToRender != ETranslucencyView::None)
