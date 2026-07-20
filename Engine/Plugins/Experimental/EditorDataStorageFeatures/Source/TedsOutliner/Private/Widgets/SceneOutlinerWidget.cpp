@@ -367,7 +367,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 	{
 		WeakLevelEditor = LevelEditorModule->GetLevelEditorInstance();
 	}
-	InitOptions.ModifyContextMenu.BindLambda([WeakWorldFilter = WorldFilter.ToWeakPtr(), WeakLevelEditor](FName& OutMenuName, FToolMenuContext& MenuContext)
+	InitOptions.ModifyContextMenu.BindLambda([WeakLevelEditor](FName& OutMenuName, FToolMenuContext& MenuContext)
 	{
 		static const FName ContextMenuName = "LevelEditor.TedsOutliner.ContextMenu";
 		UToolMenus* ToolMenus = UToolMenus::Get();
@@ -382,15 +382,9 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 			{
 				DerivedMenu->AddDynamicSection(
 					"TedsOutlinerSelectionSection",
-					FNewToolMenuDelegate::CreateLambda([WeakWorldFilter](UToolMenu* InMenu)
+					FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 					{
-						TWeakObjectPtr<UWorld> World;
-						if (const TSharedPtr<UE::Editor::Outliner::FTedsSceneOutlinerWorldFilter> WorldFilterPinned = WeakWorldFilter.Pin())
-						{
-							World = WorldFilterPinned->GetRepresentingWorld();
-						}
-
-						UE::Editor::Outliner::Helpers::BuildTedsOutlinerContextMenu(InMenu, World);
+						UE::Editor::Outliner::Helpers::BuildTedsOutlinerContextMenu(InMenu);
 					}));
 			}
 		}

@@ -3,7 +3,10 @@
 #include "TedsOutlinerContextMenuHelpers.h"
 
 #include "ToolMenus.h"
+#include "Editor.h"
 #include "EditorActorFolders.h"
+#include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
 #include "SceneOutlinerFwd.h"
 #include "SSceneOutliner.h"
 #include "Selection.h"
@@ -217,7 +220,7 @@ namespace UE::Editor::Outliner::Helpers
 									"AddChildrenToSelection",
 									LOCTEXT("AddChildrenToSelection", "Immediate Children"),
 									LOCTEXT("AddChildrenToSelection_ToolTip", "Select all immediate children of the selected folders"),
-									FSlateIcon(),
+									FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectImmediateChildren")),
 									FExecuteAction::CreateLambda([SelectedFolderItems, WeakOutliner]()
 										{
 											if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
@@ -231,7 +234,7 @@ namespace UE::Editor::Outliner::Helpers
 									"AddDescendantsToSelection",
 									LOCTEXT("AddDescendantsToSelection", "All Descendants"),
 									LOCTEXT("AddDescendantsToSelection_ToolTip", "Select all descendants of the selected folders"),
-									FSlateIcon(),
+									FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectAllDescendants")),
 									FExecuteAction::CreateLambda([SelectedFolderItems, WeakOutliner]()
 										{
 											if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
@@ -866,6 +869,88 @@ namespace UE::Editor::Outliner::Helpers
 		Private::Folder::AddMoveToSection(InMenu, Selection, Storage, WeakOutliner, World);
 		Private::Folder::AddActorEditorContextSection(InMenu, Selection, Storage, WeakOutliner, World);
 	}
+	
+	static void FillWorldContextMenuSection(
+		UToolMenu* InMenu,
+		const Private::FTedsSelection& Selection,
+		ICoreProvider& Storage,
+		TWeakPtr<SSceneOutliner> WeakOutliner,
+		TWeakObjectPtr<UWorld> World)
+	{
+		if (Selection.Num() == 1)
+		{
+			const int32 NumWorlds = Selection.Count([&Storage](RowHandle Row)
+			{
+				return Storage.IsInTable(Row, "Editor_World");
+			});
+			if (NumWorlds != 1)
+			{
+				return;
+			}
+			
+			FSceneOutlinerTreeItemPtr SelectedItem = Selection.GetItems()[0];
+			
+			FToolMenuSection& Section = InMenu->FindOrAddSection("Section");
+			Section.Label = LOCTEXT("HierarchySectionName", "Hierarchy");
+			
+			const FSlateIcon NewFolderIcon(FAppStyle::GetAppStyleSetName(), "SceneOutliner.NewFolderIcon");
+			Section.AddMenuEntry(
+				"CreateFolder",
+				LOCTEXT("CreateFolder", "Create Folder"),
+				LOCTEXT("CreateFolderTooltip", "Create Folder"),
+				NewFolderIcon,
+				FUIAction(FExecuteAction::CreateLambda([WeakOutliner, World]()
+				{
+					ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+					if (!Storage)
+					{
+						return;
+					}
+					if (!World.IsValid())
+					{
+						return;
+					}
+					if (const TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
+					{
+						CreateFolder(*Storage, *OutlinerPinned, *World);
+					}
+				})));
+
+			const FSlateIcon FindInContentBrowserIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser");
+			Section.AddMenuEntry(
+				"BrowseToWorld", 
+				LOCTEXT("BrowseToWorld", "Browse to Asset"), 
+				FText(), 
+				FindInContentBrowserIcon, 
+				FUIAction(FExecuteAction::CreateLambda([World]()
+					{
+						if (const UWorld* WorldPtr = World.Get())
+						{
+							if (!WorldPtr->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor | PKG_NewlyCreated))
+							{
+								GEditor->SyncBrowserToObject(WorldPtr);
+							}
+						}
+					})));
+	
+			// Open world settings menu entry
+			const FSlateIcon WorldSettingsIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.WorldProperties.Tab");
+			Section.AddMenuEntry(
+				"OpenWorldSettings", 
+				LOCTEXT("OpenWorldSettings", "World Settings"), 
+				FText(), 
+				WorldSettingsIcon, 
+				FExecuteAction::CreateLambda([]()
+					{
+						const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>( TEXT("LevelEditor") );
+						LevelEditorModule.GetLevelEditorTabManager()->TryInvokeTab(FName("WorldSettingsTab"));
+					}));
+
+			// Cleanup Folders menu entry
+			ULevel* Level = World.IsValid() ? World->PersistentLevel.Get() : nullptr;
+			FSceneOutlinerMenuHelper::AddMenuEntryCleanupFolders(Section, Level);
+		}
+	}
 
 	static void FillSourceControlContextMenuSection(
 		UToolMenu* InMenu,
@@ -1104,10 +1189,8 @@ namespace UE::Editor::Outliner::Helpers
 					})));
 		}
 	}
-
 	
-
-	void BuildTedsOutlinerContextMenu(UToolMenu* InMenu, TWeakObjectPtr<UWorld> World)
+	void BuildTedsOutlinerContextMenu(UToolMenu* InMenu)
 	{
 		const UTedsOutlinerMenuContext* TedsContext = InMenu->FindContext<UTedsOutlinerMenuContext>();
 		if (!TedsContext || !TedsContext->OwningSceneOutliner)
@@ -1125,7 +1208,18 @@ namespace UE::Editor::Outliner::Helpers
 		const TArray<FSceneOutlinerTreeItemPtr> Items = Outliner.GetTree().GetSelectedItems();
 		const Private::FTedsSelection Selection(Items);
 		const TWeakPtr<SSceneOutliner> WeakOutliner = StaticCastSharedRef<SSceneOutliner>(Outliner.AsShared());
+		
+		TWeakObjectPtr<UWorld> World;
+		if (const RowHandle OutlinerRow = Storage->LookupMappedRow(MappingDomain, FMapKey(Outliner.GetOutlinerIdentifier())); 
+			Storage->IsRowAvailable(OutlinerRow))
+		{
+			if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(OutlinerRow))
+			{
+				World = WorldColumn->World;
+			}
+		}
 
+		FillWorldContextMenuSection(InMenu, Selection, *Storage, WeakOutliner, World);
 		FillFolderContextMenuSection(InMenu, Selection, *Storage, WeakOutliner, World);
 		FillActorDescContextMenuSection(InMenu, Selection, *Storage, WeakOutliner, World);
 		FillSourceControlContextMenuSection(InMenu, Selection, WeakOutliner);

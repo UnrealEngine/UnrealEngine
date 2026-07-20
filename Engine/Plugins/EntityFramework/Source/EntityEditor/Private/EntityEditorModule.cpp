@@ -89,6 +89,9 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "WorldTreeItem.h"
+#include "SSceneOutliner.h"
+#include "TedsOutlinerItem.h"
+#include "ToolMenus.h"
 #include "Elements/Actor/ActorElementAssetDataInterface.h"
 #include "Elements/Actor/ActorElementCounterInterface.h"
 #include "Elements/Actor/ActorElementData.h"
@@ -747,7 +750,48 @@ void FEntityEditorModule::StartupModule()
 			}
 			return true;
 		});
+	
+	if (UToolMenu* TedsOutlinerMenu = UToolMenus::Get()->ExtendMenu(TEXT("TedsOutlinerContextMenu")))
+	{
+		TedsOutlinerMenu->AddDynamicSection(TEXT("EntityLevelEntitySection"), FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		{
+			using namespace UE::Editor::DataStorage;
 
+			if (const UTedsOutlinerMenuContext* TedsContext = InMenu->FindContext<UTedsOutlinerMenuContext>(); 
+				TedsContext && TedsContext->OwningSceneOutliner)
+			{
+				if (const TArray<FSceneOutlinerTreeItemPtr> Selection = TedsContext->OwningSceneOutliner->GetTree().GetSelectedItems();
+				Selection.Num() == 1)
+				{
+					if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+                	{
+						const UE::Editor::Outliner::FTedsOutlinerTreeItem* TedsItem = Selection[0]->CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>();
+						if (!TedsItem && DataStorage->IsInTable(TedsItem->GetRowHandle(), "Editor_World"))
+						{
+							return;
+						}
+						const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(TedsItem->GetRowHandle());
+						const UWorld* World = ObjectColumn ? Cast<UWorld>(ObjectColumn->Object.Get()) : nullptr;
+						if (!World || !World->PersistentLevel)
+						{
+							return;
+						}
+						
+						if (ALevelEntity* LevelEntity = ALevelEntity::GetLevelEntityActor(World->PersistentLevel))
+						{
+							TNotNull<verse::entity*> RootEntity = LevelEntity->GetContainedEntity();
+							FToolMenuSection& Section = 
+								InMenu->AddSection(
+									RootEntity->GetFName(), 
+									FText::FromString(FName::NameToDisplayString(RootEntity->GetName(),false)), 
+									FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
+							FEntityContextMenu::FillEntityContextMenu(Section, RootEntity);
+						}
+					}
+				}
+			}
+		}));
+	}
 
 	FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
 	EditorWidgetsModule.GetDetailNameAreaObjectFilterRegistry()->RegisterDetailNameAreaObjectFilter(MakeUnique<EntityEditorModuleLocals::FVerseComponentNameAreaObjectFilter>());
