@@ -9,6 +9,7 @@
 #include "NaniteVertexFactory.h"
 #include "RHI.h"
 #include "SceneUtils.h"
+#include "LODHierarchySceneExtension.h"
 #include "ScenePrivate.h"
 #include "SceneTextureParameters.h"
 #include "GPUScene.h"
@@ -4289,7 +4290,7 @@ void FRenderer::AddPass_PrimitiveFilter()
 		return;
 	}
 
-	const bool bHLODActive = Scene.SceneLODHierarchy.IsActive();
+	const bool bHLODActive = Scene.GetExtension<FLODHierarchySceneExtension>().IsActive();
 	const uint32 HiddenHLODPrimitiveCount = bHLODActive && SceneView.ViewState ? SceneView.ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap.CountSetBits() : 0;
 	const uint32 HiddenPrimitiveCount = SceneView.HiddenPrimitives.Num() + HiddenHLODPrimitiveCount;
 	const uint32 ShowOnlyPrimitiveCount = SceneView.ShowOnlyPrimitives.IsSet() ? SceneView.ShowOnlyPrimitives->Num() : 0u;

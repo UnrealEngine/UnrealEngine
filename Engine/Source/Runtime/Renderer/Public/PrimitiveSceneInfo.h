@@ -267,8 +267,9 @@ public:
 	 */
 	FPrimitiveComponentId LightingAttachmentRoot;
 
-	/** 
+	/**
 	 * The component id of the LOD parent if valid.
+	 * Creation-time seed, consumed at scene-add registration; the live value is owned by FLODHierarchySceneExtension.
 	 */
 	FPrimitiveComponentId LODParentComponentId;
 
@@ -383,12 +384,6 @@ public:
 
 	/** Removes the primitive's static meshes from the scene. */
 	void RemoveStaticMeshes();
-
-	/** Set LOD Parent primitive information to the scene. */
-	void LinkLODParentComponent();
-
-	/** clear LOD parent primitive information from the scene. */
-	void UnlinkLODParentComponent();
 
 	/** Adds a request to update GPU scene representation. */
 	RENDERER_API bool RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDirtyState = EPrimitiveDirtyState::ChangedAll);

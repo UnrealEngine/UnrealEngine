@@ -21,6 +21,18 @@ class FRelevancePacket;
 class FVisibilityTaskData;
 class FVirtualTextureUpdater;
 
+extern bool GDistanceCullToSphereEdge;
+
+inline void ComputeDistances(const FPrimitiveBounds& Bounds, const FVector& ViewOriginForDistanceCulling, float& OutClosestDistSq, float& OutFurthestDistSq)
+{
+	float Dist = (Bounds.BoxSphereBounds.Origin - ViewOriginForDistanceCulling).Length();
+	float ClosestDist = Dist - Bounds.BoxSphereBounds.SphereRadius;
+	float FurthestDist = Dist + Bounds.BoxSphereBounds.SphereRadius;
+
+	OutClosestDistSq = Dist >= Bounds.BoxSphereBounds.SphereRadius ? FMath::Square(ClosestDist) : 0;
+	OutFurthestDistSq = FMath::Square(FurthestDist);
+}
+
 /** An async MPSC queue that can schedule serialized tasks onto the render thread or a task thread. When a new command is enqueued into an empty queue, a
  *  task is launched to process all pending elements in the queue as soon as possible. Each command must be reserved with AddNumCommands,
  *  which acts as a reference count on the number of pending commands in the pipe. This is necessary to determine when the pipe is 'done' and

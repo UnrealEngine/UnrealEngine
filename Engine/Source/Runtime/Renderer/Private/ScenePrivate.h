@@ -1257,68 +1257,6 @@ namespace EOcclusionFlags
 	};
 };
 
-class FLODSceneTree
-{
-public:
-	FLODSceneTree(FScene* InScene)
-		: Scene(InScene)
-	{
-	}
-
-	/** Information about the primitives that are attached together. */
-	struct FLODSceneNode
-	{
-		/** Children scene infos. */
-		TArray<FPrimitiveSceneInfo*> ChildrenSceneInfos;
-
-		/** The primitive. */
-		FPrimitiveSceneInfo* SceneInfo;
-
-		FLODSceneNode()
-			: SceneInfo(nullptr)
-		{
-		}
-
-		void AddChild(FPrimitiveSceneInfo* NewChild)
-		{
-			if (NewChild)
-			{
-				ChildrenSceneInfos.AddUnique(NewChild);
-			}
-		}
-
-		void RemoveChild(FPrimitiveSceneInfo* ChildToDelete)
-		{
-			if (ChildToDelete)
-			{
-				ChildrenSceneInfos.Remove(ChildToDelete);
-			}
-		}
-	};
-
-	void AddChildNode(FPrimitiveComponentId ParentId, FPrimitiveSceneInfo* ChildSceneInfo);
-	void RemoveChildNode(FPrimitiveComponentId ParentId, FPrimitiveSceneInfo* ChildSceneInfo);
-
-	void UpdateNodeSceneInfo(FPrimitiveComponentId NodeId, FPrimitiveSceneInfo* SceneInfo);
-	void UpdateVisibilityStates(FViewInfo& View, UE::Tasks::FTaskEvent& FlushCachedShadowsTaskEvent);
-
-	void ClearVisibilityState(FViewInfo& View);
-
-	bool IsActive() const { return (SceneNodes.Num() > 0); }
-
-private:
-
-	/** Scene this Tree belong to */
-	FScene* Scene;
-
-	/** The LOD groups in the scene.  The map key is the current primitive who has children. */
-	TMap<FPrimitiveComponentId, FLODSceneNode> SceneNodes;
-
-	/** Recursive state updates */
-	void ApplyNodeFadingToChildren(FSceneViewState* ViewState, FLODSceneNode& Node, FHLODSceneNodeVisibilityState& NodeVisibility, const bool bIsFading, const bool bIsFadingOut);
-	void HideNodeChildren(FSceneViewState* ViewState, FLODSceneNode& Node);
-};
-
 #if WITH_EDITOR
 class FPixelInspectorData
 {
@@ -1941,9 +1879,6 @@ public:
 
 	/** Uniform buffers for parameter collections with the corresponding Ids. */
 	TMap<FGuid, FUniformBufferRHIRef> ParameterCollections;
-
-	/** LOD Tree Holder for massive LOD system */
-	FLODSceneTree SceneLODHierarchy;
 
 	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
 

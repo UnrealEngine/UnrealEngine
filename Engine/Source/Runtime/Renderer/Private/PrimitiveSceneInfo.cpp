@@ -2082,22 +2082,6 @@ const FInstanceSceneDataBuffers* FPrimitiveSceneInfo::GetInstanceSceneDataBuffer
 	return Scene->PrimitiveData.InstanceData[PersistentIndex].GetDataBuffers(); 
 }
 
-void FPrimitiveSceneInfo::LinkLODParentComponent()
-{
-	if (LODParentComponentId.IsValid())
-	{
-		Scene->SceneLODHierarchy.AddChildNode(LODParentComponentId, this);
-	}
-}
-
-void FPrimitiveSceneInfo::UnlinkLODParentComponent()
-{
-	if(LODParentComponentId.IsValid())
-	{
-		Scene->SceneLODHierarchy.RemoveChildNode(LODParentComponentId, this);
-	}
-}
-
 bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDirtyState)
 {
 	if (Scene && IsIndexValid())
