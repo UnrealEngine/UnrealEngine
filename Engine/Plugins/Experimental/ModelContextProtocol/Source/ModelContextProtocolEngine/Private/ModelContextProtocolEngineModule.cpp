@@ -75,6 +75,9 @@ class FModelContextProtocolEngineModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		// Push the project's tool-search preference into base MCP
+		UE::ModelContextProtocol::SetToolSearchEnabled(GetDefault<UModelContextProtocolSettings>()->bEnableToolSearch);
+
 		// FEngineAnalytics is initialized during post-engine-init, so defer the wiring.
 		// Consumers can override the provider at any time via IModelContextProtocolModule::SetAnalyticsProvider.
 		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()

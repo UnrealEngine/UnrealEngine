@@ -9,12 +9,12 @@ namespace UE::ToolsetRegistry { struct FToolDescriptor; }
 
 namespace UE::ModelContextProtocol::Private
 {
-	MODELCONTEXTPROTOCOLEDITOR_API FModelContextProtocolToolResult MakeMcpResultFromToolsetJson(const FString& JsonString, const FString& ToolName, const TSharedPtr<FJsonObject>& OutputSchema);
+	MODELCONTEXTPROTOCOL_API FModelContextProtocolToolResult MakeMcpResultFromToolsetJson(const FString& JsonString, const FString& ToolName, const TSharedPtr<FJsonObject>& OutputSchema);
 }
 
 /**
  * Adapts a ToolsetRegistry tool to the IModelContextProtocolTool interface.
- * Created by the Editor module to bridge ToolsetRegistry tools into the MCP server.
+ * Bridges ToolsetRegistry tools into the MCP server
  */
 struct FToolsetRegistryToolAdapter : IModelContextProtocolTool
 {
@@ -40,10 +40,9 @@ private:
  */
 struct FToolsetRegistryToolAdapterManager
 {
-	~FToolsetRegistryToolAdapterManager()
-	{
-		DeregisterTools(false);
-	}
+	void Initialize();
+
+	void Shutdown();
 
 	/**
 	 * Enumerates ToolsetRegistry tools and registers them with the MCP module.
@@ -72,4 +71,8 @@ private:
 
 	/** `outputSchema` cache keyed by qualified tool name. Drives `DispatchToolCall`'s media extraction in tool-search mode (where toolset tools aren't in the MCP module's table). */
 	TMap<FString, TSharedPtr<FJsonObject>> CachedOutputSchemas;
+
+	FDelegateHandle OnRefreshToolsHandle;
+	FDelegateHandle OnToolsetRegisteredHandle;
+	FDelegateHandle OnToolSearchEnabledChangedHandle;
 };

@@ -20,5 +20,12 @@ public class ModelContextProtocol : ModuleRules
 				"JsonUtilities",
 				"Json"
 			});
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"ImageWrapper",
+				"ToolsetRegistry"
+			});
 	}
 }

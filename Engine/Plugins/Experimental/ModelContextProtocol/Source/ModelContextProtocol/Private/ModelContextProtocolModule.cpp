@@ -239,11 +239,16 @@ void FModelContextProtocolModule::StartupModule()
 {
 	check(Tools.IsEmpty());
 	check(ResourceProviders.IsEmpty());
+
+	ToolsetRegistryAdapterManager.Initialize();
 }
 
 void FModelContextProtocolModule::ShutdownModule()
 {
 	StopServer();
+
+	ToolsetRegistryAdapterManager.Shutdown();
+
 	Tools.Reset();
 	ResourceProviders.Reset();
 	{

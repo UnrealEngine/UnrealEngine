@@ -77,6 +77,19 @@ namespace UE::ModelContextProtocol
 	UE_API extern bool bAudioResultOggFormat;
 	UE_API extern float ProgressIntervalSeconds;
 	UE_API extern int32 PaginationPageSize;
+
+	// Default for IsToolSearchEnabled() and UModelContextProtocolSettings::bEnableToolSearch.
+	static constexpr bool DefaultToolSearchEnabled = true;
+
+	// Controls how the ToolsetRegistry adapter surfaces toolset tools. When true
+	// (default), the adapter registers only the list_toolsets / describe_toolset /
+	// call_tool meta-tools and dispatches toolset tools on demand through call_tool.
+	// When false, every toolset tool is registered as a native MCP tool at startup.
+	UE_API void SetToolSearchEnabled(bool bEnabled);
+	UE_API bool IsToolSearchEnabled();
+
+	DECLARE_MULTICAST_DELEGATE(FOnToolSearchEnabledChanged);
+	UE_API FOnToolSearchEnabledChanged& OnToolSearchEnabledChanged();
 }
 
 #undef UE_API

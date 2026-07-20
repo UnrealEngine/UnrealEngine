@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IModelContextProtocolModule.h"
+#include "ModelContextProtocolToolsetRegistryAdapter.h"
 
 #include "HAL/CriticalSection.h"
 #include "UObject/GCObject.h"
@@ -60,4 +61,7 @@ protected:
 	mutable FCriticalSection AnalyticsMutex;
 	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
 	FString AnalyticsEventNamespace = TEXT("ModelContextProtocol");
+
+	// Bridges ToolsetRegistry-registered tools into the MCP server
+	FToolsetRegistryToolAdapterManager ToolsetRegistryAdapterManager;
 };

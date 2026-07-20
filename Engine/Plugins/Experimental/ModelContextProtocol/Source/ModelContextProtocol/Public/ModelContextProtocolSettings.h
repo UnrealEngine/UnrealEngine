@@ -44,7 +44,7 @@ public:
 
 	/** If true, tools/list returns only list_toolsets, describe_toolset, and call_tool. The LLM discovers toolset tools on demand and dispatches them through call_tool without ever registering them as native MCP tools. If false, every toolset tool is registered natively at startup. */
 	UPROPERTY(Config, EditAnywhere, Category="Tools")
-	bool bEnableToolSearch = true;
+	bool bEnableToolSearch = UE::ModelContextProtocol::DefaultToolSearchEnabled;
 
 	/** If true, every image and audio block transmitted through the plugin is written to the ModelContextProtocol subdirectory of the project Saved directory as it is base64-encoded into the protocol payload. Clients that consume media as inline content, such as routing images to vision input, do not otherwise persist it, so this is the only way to retrieve the transmitted media from disk. */
 	UPROPERTY(Config, EditAnywhere, Category="Media")

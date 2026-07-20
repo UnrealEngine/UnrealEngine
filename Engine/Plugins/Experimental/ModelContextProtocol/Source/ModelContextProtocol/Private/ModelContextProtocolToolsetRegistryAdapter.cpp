@@ -7,12 +7,10 @@
 #include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolToolSearch.h"
 #include "ModelContextProtocolServer.h"
-#include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolToolResults.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Editor.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonUtils/JsonPointer.h"
 #include "Misc/Guid.h"
@@ -22,7 +20,6 @@
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -402,6 +399,56 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 	return RegisteredCount;
 }
 
+void FToolsetRegistryToolAdapterManager::Initialize()
+{
+	//build bridge for any tools already in the toolset registry
+	RegisterTools();
+
+	//rebuild bridge when mcp refreshes
+	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+	{
+		OnRefreshToolsHandle = Module->OnRefreshTools().AddLambda([this]()
+		{
+			RegisterTools();
+		});
+	}
+
+	//when new tools are added to toolset registry, rebuild bridge
+	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
+	{
+		OnToolsetRegisteredHandle = Registry->OnToolsetRegistered().AddLambda([this]()
+		{
+			RegisterTools();
+		});
+	}
+
+	//when tool-search mode flips, rebuild bridge
+	OnToolSearchEnabledChangedHandle = UE::ModelContextProtocol::OnToolSearchEnabledChanged().AddLambda([this]()
+	{
+		RegisterTools();
+	});
+}
+
+void FToolsetRegistryToolAdapterManager::Shutdown()
+{
+	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+	{
+		Module->OnRefreshTools().Remove(OnRefreshToolsHandle);
+	}
+	OnRefreshToolsHandle.Reset();
+
+	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
+	{
+		Registry->OnToolsetRegistered().Remove(OnToolsetRegisteredHandle);
+	}
+	OnToolsetRegisteredHandle.Reset();
+
+	UE::ModelContextProtocol::OnToolSearchEnabledChanged().Remove(OnToolSearchEnabledChangedHandle);
+	OnToolSearchEnabledChangedHandle.Reset();
+
+	DeregisterTools(/*bBroadcast=*/false);
+}
+
 void FToolsetRegistryToolAdapterManager::RegisterTools()
 {
 	DeregisterTools(false);
@@ -418,7 +465,7 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 		return;
 	}
 
-	const bool bToolSearch = GetDefault<UModelContextProtocolSettings>()->bEnableToolSearch;
+	const bool bToolSearch = UE::ModelContextProtocol::IsToolSearchEnabled();
 
 	// Walk every toolset schema once: cache per-tool `outputSchema` under its qualified name; in eager mode also create + register an MCP adapter per tool.
 	ToolsetRegistry->ForEachToolset([this, bToolSearch](const FString& ToolsetName, const UE::ToolsetRegistry::FToolset& Toolset)

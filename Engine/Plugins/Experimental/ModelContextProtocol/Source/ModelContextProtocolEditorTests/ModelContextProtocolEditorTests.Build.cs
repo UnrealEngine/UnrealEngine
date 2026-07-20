@@ -14,6 +14,10 @@ public class ModelContextProtocolEditorTests : ModuleRules
 		// Access to ModelContextProtocolEditor private headers so tests can reference sentinel name constants and exercise UCommandlet testable entry points.
 		PrivateIncludePaths.Add(System.IO.Path.Combine(PluginDirectory, "Source", "ModelContextProtocolEditor", "Private"));
 
+		// Access to base ModelContextProtocol private headers so editor tests that exercise
+		// the moved ToolsetRegistry adapter / tool search can still include them.
+		PrivateIncludePaths.Add(System.IO.Path.Combine(PluginDirectory, "Source", "ModelContextProtocol", "Private"));
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
