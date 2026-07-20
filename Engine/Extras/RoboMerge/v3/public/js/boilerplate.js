@@ -1108,7 +1108,7 @@ function createNodeRow(nodeData, includeActions, includeCollapseControls=true) {
 
 	// Last Change Column 
 	if (window.showNodeLastChanges) {
-		columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, nodeData.last_cl, nodeData.swarmURL, nodeAPIOp, operationArgs))
+		columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, nodeData.last_cl, nodeData.swarmURL, nodeAPIOp, operationArgs, null, null, null, false, nodeData.serverID))
 	}
 	else {
 		columnArray.push($('<div>').addClass('lastchangecell'))
@@ -1182,7 +1182,7 @@ function createEdgeRow(nodeData, edgeData, includeActions) {
 	// gate chip offers move/remove instead.
 	const allowCreateTempGate = !edgeData.temporaryGateCL
 	columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, edgeData.last_cl, edgeData.swarmURL,
-													edgeAPIOp,operationArgs, catchupText, edgeData.display_name, catchupTooltip, allowCreateTempGate))
+													edgeAPIOp,operationArgs, catchupText, edgeData.display_name, catchupTooltip, allowCreateTempGate, edgeData.serverID))
 	postRenderLastChangeCell_Edge(nodeData.bot, columnArray[columnArray.length - 1], edgeData, edgeAPIOp, operationArgs)
 
 	return columnArray
@@ -2002,7 +2002,7 @@ function renderActionsCell_Edge(actionCell, nodeData, edgeData, conflict=null) {
 }
 
 // Helper function to create last change cell
-function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null, catchupTooltip=null, allowCreateTempGate=false) {
+function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null, catchupTooltip=null, allowCreateTempGate=false, serverId='') {
 	const lastChangeCell = $('<div>').addClass('lastchangecell')
 
 	$(makeClMenuButton(lastCl, swarmURL, {
@@ -2012,7 +2012,8 @@ function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operat
 		allowSetLastCL: true,
 		allowCreateTempGate: allowCreateTempGate,
 		operationFunction: operationFunction,
-		operationArgs: operationArgs
+		operationArgs: operationArgs,
+		serverId: serverId
 	})).appendTo(lastChangeCell)
 	if (catchupText) {
 		const catchupDiv = $('<div>').addClass('catchup').text(catchupText)
@@ -2088,7 +2089,8 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 			prefix: '\u{2713} ',
 			tooltip: tooltip,
 			jobLink: edgeData.lastGoodCLJobLink || '',
-			fileHistoryLink: fileHistoryLink
+			fileHistoryLink: fileHistoryLink,
+			serverId: edgeData.serverID
 		}) })
 	}
 
@@ -2112,7 +2114,8 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 			customClass: 'temp-gate-cl',
 			prefix: '\u{2691} ',
 			tooltip: tooltip,
-			tempReason: edgeData.temporaryGateReason || ''
+			tempReason: edgeData.temporaryGateReason || '',
+			serverId: edgeData.serverID
 		}) })
 	}
 
@@ -2357,9 +2360,13 @@ $(document).on('click', '.cl-menu-button .dropdown-item[data-action="track-chang
 	e.preventDefault();
 	const button = $(this).closest('.btn-group').find('button');
 	const cl = button.data('cl');
+	const serverId = button.data('server-id');
 
-	// Track changes page URL
-	let trackUrl = `/trackchange/${cl}`;
+	// Track changes page URL. Route to the server-specific handler for
+	// cross-server changes so the trace runs on the right P4 server.
+	let trackUrl = serverId
+		? `/trackchange/${encodeURIComponent(serverId)}/${cl}`
+		: `/trackchange/${cl}`;
 
 	// Open in new tab
 	window.open(trackUrl, '_blank');

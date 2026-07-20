@@ -141,6 +141,8 @@ export type NodeStatusFields = BotStatusFields & {
 	conflicts: ConflictStatusFields[]
 	edges: { [key: string]: EdgeStatusFields }
 
+	serverID: string
+
 	tick_count: number
 }
 
