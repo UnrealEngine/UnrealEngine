@@ -1,15 +1,15 @@
 ---
 name: MassEntity
-purpose: 'Core Mass ECS runtime: entity/archetype storage, fragment & tag composition, queries, processors/observers, and the deferred command buffer.'
+purpose: 'Core Mass ECS runtime: entity/archetype storage, fragment & tag composition, queries, processors/observers, entity relations, and the deferred command buffer.'
 status: production
 status_remark: 'foundational types being extracted into MassCore; concurrent storage becoming mandatory'
 ---
 
 ## Status
 
-Foundational element/handle/bitset types and their headers moved to the `MassCore` module under a `Mass/` prefix (e.g. `MassEntityHandle.h` -> `Mass/EntityHandle.h`). Eight `Public/` headers remain as `UE_DEPRECATED_HEADER` forwarders (5.8, except `TypeBitSetBuilder.h` at 5.9) to the MassCore replacements: `MassEntityHandle.h`, `MassEntityElementTypes.h`, `MassEntityFragments.h`, `MassArchetypeGroup.h`, `MassEntityMacros.h`, `MassExternalSubsystemTraits.h`, `MassTestableEnsures.h`, `TypeBitSetBuilder.h`. New code includes the `Mass/`-prefixed MassCore header and depends on `MassCore`, not the shim.
+Foundational element/handle/trait vocabulary and their headers have moved to the `MassCore` module under a `Mass/` prefix (e.g. `MassEntityHandle.h` -> `Mass/EntityHandle.h`). The old `Public/` headers remain only as `UE_DEPRECATED_HEADER` forwarders (deprecated across 5.8-5.9). New code includes the `Mass/`-prefixed MassCore header and depends on `MassCore`, not the shim.
 
-Single-threaded entity storage is being removed. `REQUESTED_MASS_CONCURRENT_RESERVE` / `WITH_MASS_CONCURRENT_RESERVE` are deprecated (5.8); concurrent storage (`IEntityStorageInterface`) is the destination, `REQUESTED_MASS_CONCURRENT_RESERVE=0` will be ignored in a future release, and `WITH_MASS_CONCURRENT_RESERVE` is already forced on whenever `WITH_EDITOR`. New code must not assume single-threaded storage.
+Single-threaded entity storage is being removed. `REQUESTED_MASS_CONCURRENT_RESERVE` / `WITH_MASS_CONCURRENT_RESERVE` are deprecated (5.8); `FConcurrentEntityStorage` (via `IEntityStorageInterface`) is the destination. `REQUESTED_MASS_CONCURRENT_RESERVE=0` (which selects `FSingleThreadedEntityStorage`) will be ignored in a future release, and `WITH_MASS_CONCURRENT_RESERVE` is already forced on whenever `WITH_EDITOR` (the editor does not support single-threaded storage). New code must not assume single-threaded storage.
 
 ## Usage Notes
 
@@ -26,22 +26,21 @@ Single-threaded entity storage is being removed. `REQUESTED_MASS_CONCURRENT_RESE
 
 ## Dependencies
 
-- Public dependencies are `Core`, `CoreUObject`, `Engine`, `DeveloperSettings`, `MassCore`, `TraceLog`. This module sits at the bottom of the Mass stack; a new public dependency widens the surface for every Mass consumer - add deliberately, and never depend on a gameplay/AI Mass module.
-- `UnrealEd`/`EditorSubsystem` are private and gated on `bBuildEditor || bCompileAgainstEditor`; editor-only code must stay behind that gate.
+- This module sits at the bottom of the gameplay Mass stack; a new public dependency widens the surface for every Mass consumer - add deliberately, and never depend on a gameplay/AI Mass module. `MassCore` below it is the correct home for gameplay-agnostic vocabulary types.
+- `UnrealEd`/`EditorSubsystem` are private and gated on `bBuildEditor || bCompileAgainstEditor`; editor-only code must stay behind that gate rather than splitting a module (this ships a single runtime binary across configurations).
 
 ## Adding new code
 
-- Is it a foundational, gameplay-agnostic element/handle/bitset/trait type? It belongs in `MassCore` (under `Public/Mass/`), not here - this module is being thinned toward entity/archetype/query/processor mechanics.
+- Is it a foundational, gameplay-agnostic element/handle/trait type? It belongs in `MassCore` (under `Public/Mass/`), not here - this module is being thinned toward entity/archetype/query/processor/relation mechanics. (The `FMassTag`/`FMassFragment` bitset registry in `MassBitSetRegistry.h` stays here.)
 - Is it gameplay-facing (movement, LOD, representation, spawning)? It belongs in a `MassGameplay`/`MassAI` module, never here.
 - Visible to other modules -> `Public/`. Implementation-only -> `Private/`. Storage internals a specific caller needs -> `Internal/`, matching `MassArchetypeData.h`.
 - Adding entity-mutation API? Provide it on the command-buffer path and check whether it must be safe during processing (it usually must).
-- Editor-only? Gate with the editor build flags rather than splitting a module; this ships a single runtime binary across configurations.
+- Touching entity storage? Target `IEntityStorageInterface`/`FConcurrentEntityStorage`; do not add code that only works on the single-threaded path.
 - Debug-only instrumentation goes behind `WITH_MASSENTITY_DEBUG`; trace points behind the Mass trace macros.
 
 ## Deviations
 
 - `FMassEntityManager` is a `TSharedFromThis` `FGCObject` struct, not a `UObject`, fronted by a thin `UMassEntitySubsystem` for world hosting. Reason: the manager must be usable and outlive subsystem lifetime rules outside a `UWorld`; the subsystem only provides the default per-world instance.
-- `WITH_MASS_CONCURRENT_RESERVE` is forced on under `WITH_EDITOR` regardless of `REQUESTED_MASS_CONCURRENT_RESERVE`. Reason: the editor requires concurrent-capable storage; single-threaded storage is not a supported editor configuration.
 
 ## Performance Expectations
 
@@ -50,5 +49,5 @@ Single-threaded entity storage is being removed. `REQUESTED_MASS_CONCURRENT_RESE
 
 ## See also
 
-- `Engine/Source/Runtime/Mass/MassCore` - foundational Mass types (handles, element/fragment bitsets, archetype groups); destination of the headers being extracted from this module.
+- `Engine/Source/Runtime/Mass/MassCore` - foundational Mass vocabulary types (handles, element types, archetype groups); destination of the headers being extracted from this module.
 - `Engine/Source/Developer/MassEntityTestSuite` - the automation/stress tests for this module.

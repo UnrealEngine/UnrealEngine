@@ -1,34 +1,38 @@
 ---
 name: MassCore
-purpose: 'Foundational Mass vocabulary below MassEntity: the element-type taxonomy (fragments/tags/shared/chunk), the entity handle, type-bitset machinery, and the cross-thread/trait declarations the rest of Mass builds on.'
+purpose: 'Dependency-light Mass vocabulary below MassEntity: the entity handle, the element-type taxonomy (fragment/tag/chunk/shared) and its per-type bitsets, and the external-system dependency-declaration types the rest of the Mass stack builds on.'
 status: production
-status_remark: 'recently extracted from MassEntity'
+status_remark: 'recently extracted from MassEntity; more foundational types still migrating down'
 ---
 
 ## Status
 
-Carved out of `MassEntity` to give Mass a `Core`/`CoreUObject`-only base that other modules can depend on without pulling in the entity manager. The split is recent; expect more foundational types to migrate down from `MassEntity`. The corresponding `Public/` headers in `MassEntity` are deprecated forwarders to the `Mass/`-prefixed headers here.
+Carved out of `MassEntity` to give Mass a `Core`/`CoreUObject`/`TraceLog`-only base that other modules can depend on without pulling in the entity manager. The split is recent and ongoing; expect more foundational types to migrate down. The former `MassEntity` `Public/` headers are now `UE_DEPRECATED_HEADER` forwarders to the `Mass/`-prefixed headers here (e.g. `MassEntityHandle.h` -> `Mass/EntityHandle.h`); new code includes the `Mass/`-prefixed header and depends on `MassCore`, not the shim.
+
+`FMassSystem` / `TMassSystemTraits` (in `MassSystem.h`) is the canonical way to declare an external system as a Mass dependency for thread-safety analysis. The older `TMassExternalSubsystemTraits<USubsystem>` path (`Mass/ExternalSubsystemTraits.h`) still exists and is bridged by the wrapper macros, but is marked legacy.
 
 ## Usage Notes
 
-- This module has no runtime of its own (`FDefaultModuleImpl`). The `FElementBitSet` type registry is initialized and torn down by `MassEntity`'s module startup (`UE::Mass::FElementBitSet::OnModuleInitialized()`), not on this module's load. Code that uses `FElementBitSet`/per-type bit arrays before `MassEntity` has loaded sees them empty.
-- `FMassEntityHandle::AsNumber()` / `FromNumber()` define the canonical `uint64` packing (low 32 = `Index`, high 32 = `SerialNumber`). Code that serializes or networks a handle as an integer must round-trip through these, not `reinterpret_cast`.
-- Subsystems, shared fragments, and non-trivially-copyable fragments opt in by specializing `TMassExternalSubsystemTraits` / `TMassSharedFragmentTraits` / `TMassFragmentTraits`. A subsystem with no specialization defaults to `GameThreadOnly = true`; getting this wrong silently mis-schedules Mass work.
+- This module has no runtime of its own (`FDefaultModuleImpl`). The element-type bitset registry (`UE::Mass::FElementBitSet`, its per-`EElementType` bit arrays) is populated via `FElementBitSet::OnModuleInitialized()`, which a higher-level module (`MassEntity`) drives at its startup - not on this module's load. Code that queries element bitsets before `MassEntity` has loaded sees them empty.
+- Declaring a `USubsystem` as a Mass dependency: put `UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(...)` next to the subsystem's companion `FMassSystem`-derived `USTRUCT` in its header, and `UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(...)` in the subsystem's `.cpp`. The `DEFINE` must live in the `.cpp`: it references the `MassCore` symbol `RegisterStaticSubsystemWrapper`, so emitting it from a header leaks a `MassCore` link dependency onto every module that merely includes the subsystem header.
+- System/subsystem traits default to `GameThreadOnly = true`; a wrapper that gets this wrong silently mis-schedules Mass work across threads rather than failing loudly. Fragments must be trivially copyable unless the author opts out via `TMassFragmentTraits<T>::AuthorAcceptsItsNotTriviallyCopyable = true`.
+- `FMassEntityHandle::AsNumber()` / `FromNumber()` define the canonical `uint64` packing (low 32 = `Index`, high 32 = `SerialNumber`). Serialize or network a handle as an integer only through these, never `reinterpret_cast` - the packing is the contract, not the in-memory layout.
 
 ## Testing
 
-No in-tree tests. These types are exercised through `MassEntityTestSuite`.
+- No in-tree tests; these types are exercised through `MassEntityTestSuite`. The `testableEnsureMsgf` / `testableCheckf` macros (`Mass/TestableEnsures.h`) let those tests drive runtime-validation paths that would otherwise `check`-crash: inside a `UE::Mass::Test::FInProgressTestScope` they log-and-continue.
 
 ## Dependencies
 
-Must stay limited to `Core`, `CoreUObject`, and `TraceLog`. A dependency-light base is the entire point: `MassEntity` and most of the Mass stack depend on MassCore, so a heavier dependency here lands on every consumer. A dependency back on `MassEntity`, `Engine`, or any gameplay/AI Mass module would reintroduce the cycle the split removed.
+Must stay limited to `Core`, `CoreUObject`, and `TraceLog`. A dependency-light base is the entire point of the split: most of the Mass stack depends on `MassCore`, so anything heavier here lands on every consumer. A dependency back on `MassEntity`, `Engine`, or any gameplay/AI Mass module would reintroduce the cycle the split removed.
 
 ## Adding new code
 
-- Is it a shared *type* or trait used across multiple Mass modules with no entity-manager/archetype/query logic? Yes -> here, under `Public/Mass/`. Needs the entity manager, processors, or queries -> it belongs in `MassEntity` or higher.
+- Is it shared Mass vocabulary (a type, trait, or bitset) used across multiple Mass modules with no entity-manager/archetype/query logic? Yes -> here, under `Public/Mass/`. Needs the entity manager, processors, or queries -> it belongs in `MassEntity` or higher.
 - Does it pull a dependency beyond `Core`/`CoreUObject`/`TraceLog`? Then it does not belong here.
-- Adding a new element category? It needs a base `USTRUCT` under `FMassElement`, a matching `EElementType` entry, a `UE::Mass::IsA<>` specialization, and a `DECLARE_NEWTYPEBITSET` line.
-- This module has no `Internal/`; everything shared is `Public/`. If something is needed only by `MassEntity`, prefer adding it there.
+- New public header -> put it under `Public/Mass/` so it is included as `#include "Mass/Foo.h"`. The two headers at the `Public/` root (`MassSystem.h`, `MassCoreTypes.h`) are the exceptions; do not add more.
+- Adding a new element category? A new `FMassElement`-derived `USTRUCT` alone will not be tracked: extend `EElementType`, `FElementBitSet::DetermineElementType`, and the aggregate bitsets built in `FElementBitSet::OnTypeRegistered` together, with a `UE::Mass::IsA<>` specialization and a `DECLARE_NEWTYPEBITSET` line.
+- This module has no `Internal/`; everything shared is `Public/`. If something is needed only by `MassEntity`, add it there instead.
 
 ## Deviations
 
@@ -36,4 +40,4 @@ Must stay limited to `Core`, `CoreUObject`, and `TraceLog`. A dependency-light b
 
 ## See also
 
-- `Engine/Source/Runtime/MassEntity` - the primary consumer; owns the entity manager, archetypes, queries, and processors built on these types, and drives this module's bitset registry lifecycle.
+- `Engine/Source/Runtime/MassEntity` - the primary consumer and source of the migration; owns the entity manager, archetypes, queries, and processors built on these types, and drives this module's `FElementBitSet` registry lifecycle.
