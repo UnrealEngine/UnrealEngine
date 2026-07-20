@@ -169,14 +169,36 @@ FSocketSender::EUpdateResult FSocketSender::Update(const FTimespan& InSocketWait
 				// Leave the packet in the queue to try again.
 				return EUpdateResult::Retry;
 			}
+
+			// SE_EINVAL can be transient (e.g. console network stack reconfiguration), so retry a
+			// bounded number of times before giving up on the packet.
+			if (SocketError == SE_EINVAL && NumEinvalRetries < MaxEinvalRetries)
+			{
+				++NumEinvalRetries;
+				UE_LOGFMT(LogUdpMessaging, Warning,
+					"Sender {Description}: SendTo failed (destination: {Recipient}) ({ErrorStr}), retrying ({Attempt}/{MaxAttempts})",
+					Description, Recipient.ToString(), SocketSubsystem->GetSocketError(SocketError), NumEinvalRetries, MaxEinvalRetries);
+				FPlatformProcess::SleepNoStats(0.001f);
+				return EUpdateResult::Retry;
+			}
 		}
 
 		// Only pop after we've checked for "retry-able" error codes.
 		Packet = nullptr;
 		Queue.Dequeue();
+		NumEinvalRetries = 0;
 
 		if (!bSendResult)
 		{
+			if (SocketError == SE_EINVAL)
+			{
+				// Retries exhausted; drop the packet rather than tearing down the sender.
+				UE_LOGFMT(LogUdpMessaging, Warning,
+					"Sender {Description}: SendTo failed (destination: {Recipient}) ({ErrorStr}), dropping packet after {MaxAttempts} retries",
+					Description, Recipient.ToString(), SocketSubsystem->GetSocketError(SocketError), MaxEinvalRetries);
+				continue;
+			}
+
 			bool bFatalError;
 			switch (SocketError)
 			{

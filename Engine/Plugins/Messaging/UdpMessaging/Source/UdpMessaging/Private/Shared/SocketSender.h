@@ -182,6 +182,12 @@ private:
 
 	/** Token bucket for egress shaping. */
 	FLockFreeTokenBucket TokenBucket;
+
+	/** Maximum send attempts for a packet failing with a transient SE_EINVAL before it is dropped. */
+	static constexpr int32 MaxEinvalRetries = 10;
+
+	/** Consecutive SE_EINVAL send failures for the packet at the head of the queue. */
+	int32 NumEinvalRetries = 0;
 };
 
 } // namespace UE::UdpMessaging

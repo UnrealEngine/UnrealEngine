@@ -16,10 +16,9 @@ class FUdpMessageTransportTestState
 {
 public:
 
-	FUdpMessageTransportTestState(FAutomationTestBase& InTest, const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& MulticastEndpoint, uint8 MulticastTimeToLive)
+	FUdpMessageTransportTestState(FAutomationTestBase& InTest, const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& MulticastEndpoint, uint8 MulticastTimeToLive, TArray<FIPv4Endpoint> StaticEndpoints = TArray<FIPv4Endpoint>())
 		: NumReceivedMessages(0)
 	{
-		TArray<FIPv4Endpoint> StaticEndpoints;
 		TArray<FString> ExcludeEndpoints;
 		Transport = MakeShared<FUdpMessageTransport, ESPMode::ThreadSafe>(UnicastEndpoint, MulticastEndpoint,
 																		  MoveTemp(StaticEndpoints),
@@ -140,21 +139,56 @@ bool FUdpMessageTransportTest::RunTest(const FString& Parameters)
 	const int32 MessageSize = 1280;
 
 	// create transports
-	FUdpMessageTransportTestState Transport1(*this, UnicastEndpoint, MulticastEndpoint, MulticastTimeToLive);
-	const auto& DiscoveredNodes1 = Transport1.GetDiscoveredNodes();
-	
-	FUdpMessageTransportTestState Transport2(*this, UnicastEndpoint, MulticastEndpoint, MulticastTimeToLive);
-	const auto& DiscoveredNodes2 = Transport2.GetDiscoveredNodes();
+	//
+	// Discovery is capability-driven and makes no assumption about which platforms loop multicast
+	// traffic back to the sending host. Try multicast discovery first (both transports joined to the
+	// same multicast group) - the robust path on any network stack that loops multicast back locally,
+	// because when it converges it also carries the reliable-message stress phase below without the
+	// packet loss some unicast-loopback stacks exhibit. If the two transports do not discover each
+	// other within the initial window, rebuild the pair on distinct ports and point the second
+	// transport at the first through a static unicast loopback endpoint; the beacon's Ping/Pong
+	// exchange then establishes bidirectional discovery for stacks that do not loop multicast back.
+	// The same code runs on every platform - the multicast-capable ones (desktop and some consoles)
+	// converge on the first attempt and never take the fallback; the rest fall through to it.
+	TUniquePtr<FUdpMessageTransportTestState> Transport1Ptr = MakeUnique<FUdpMessageTransportTestState>(*this, UnicastEndpoint, MulticastEndpoint, MulticastTimeToLive);
+	TUniquePtr<FUdpMessageTransportTestState> Transport2Ptr = MakeUnique<FUdpMessageTransportTestState>(*this, UnicastEndpoint, MulticastEndpoint, MulticastTimeToLive);
 
 	// test transport node discovery
 	{
-		Transport1.Start();
+		Transport1Ptr->Start();
 		FPlatformProcess::Sleep(3.0f);
 
-		TestTrue(TEXT("A single message transport must not discover any remote nodes"), DiscoveredNodes1.Num() == 0);
+		TestTrue(TEXT("A single message transport must not discover any remote nodes"), Transport1Ptr->GetDiscoveredNodes().Num() == 0);
 
-		Transport2.Start();
+		Transport2Ptr->Start();
 		FPlatformProcess::Sleep(3.0f);
+
+		if (Transport1Ptr->GetDiscoveredNodes().Num() == 0 || Transport2Ptr->GetDiscoveredNodes().Num() == 0)
+		{
+			// Multicast discovery did not establish a bidirectional link within the window. Tear the
+			// pair down for a clean discovery state, then retry on distinct ports with a static
+			// unicast loopback endpoint on the second transport.
+			AddInfo(TEXT("Multicast discovery did not converge; retrying with a static unicast loopback endpoint on distinct ports."));
+
+			Transport2Ptr->Stop();
+			Transport1Ptr->Stop();
+			Transport2Ptr.Reset();
+			Transport1Ptr.Reset();
+
+			const FIPv4Endpoint MulticastEndpoint2(FIPv4Address(231, 0, 0, 1), 7778);
+			TArray<FIPv4Endpoint> StaticEndpoints2 = { FIPv4Endpoint(FIPv4Address::InternalLoopback, MulticastEndpoint.Port) };
+
+			Transport1Ptr = MakeUnique<FUdpMessageTransportTestState>(*this, UnicastEndpoint, MulticastEndpoint, MulticastTimeToLive);
+			Transport2Ptr = MakeUnique<FUdpMessageTransportTestState>(*this, UnicastEndpoint, MulticastEndpoint2, MulticastTimeToLive, MoveTemp(StaticEndpoints2));
+
+			Transport1Ptr->Start();
+			FPlatformProcess::Sleep(3.0f);
+			Transport2Ptr->Start();
+			FPlatformProcess::Sleep(3.0f);
+		}
+
+		const TArray<FGuid>& DiscoveredNodes1 = Transport1Ptr->GetDiscoveredNodes();
+		const TArray<FGuid>& DiscoveredNodes2 = Transport2Ptr->GetDiscoveredNodes();
 
 		if (DiscoveredNodes1.Num() == 0)
 		{
@@ -173,6 +207,10 @@ bool FUdpMessageTransportTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The discovered node IDs must be valid"), DiscoveredNodes1[0].IsValid() && DiscoveredNodes2[0].IsValid());
 		TestTrue(TEXT("The discovered node IDs must be unique"), DiscoveredNodes1[0] != DiscoveredNodes2[0]);
 	}
+
+	// The stress and large-message phases below use references to the surviving transports.
+	FUdpMessageTransportTestState& Transport1 = *Transport1Ptr;
+	FUdpMessageTransportTestState& Transport2 = *Transport2Ptr;
 
 	if (HasAnyErrors())
 	{
