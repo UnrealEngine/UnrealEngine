@@ -18,6 +18,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldDataLayers)
@@ -37,6 +38,16 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "WorldDataLayers"
+
+namespace WorldDataLayersConsoleVariables
+{
+	static float WorldDataLayersStaticReplicationPriority = 20.f;
+	static FAutoConsoleVariableRef CVarWorldDataLayersStaticReplicationPriority(
+		TEXT("wp.Runtime.WorldDataLayersStaticReplicationPriority"),
+		WorldDataLayersStaticReplicationPriority,
+		TEXT("Replication priority to use when replicating world partition data layers"),
+		ECVF_Default);
+}
 
 static FString JoinDataLayerShortNamesFromInstanceNames(AWorldDataLayers* InWorldDataLayers, const TArray<FName>& InDataLayerInstanceNames)
 {
@@ -205,6 +216,16 @@ void AWorldDataLayers::ResetDataLayerRuntimeStates(bool bFlushNet)
 		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveActiveDataLayerNames, Empty);
 		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveLoadedDataLayerNames, Empty);
 	}
+}
+
+void AWorldDataLayers::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
+{
+	using namespace UE::Net;
+
+	Super::OnReplicationStartedForIris(Params);
+
+	// Bump prio of world data layers in order to make sure it replicates really early
+	FReplicationSystemUtil::SetStaticPriority(this, WorldDataLayersConsoleVariables::WorldDataLayersStaticReplicationPriority);
 }
 
 bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InDataLayerInstance, EDataLayerRuntimeState InState, bool bInIsRecursive)

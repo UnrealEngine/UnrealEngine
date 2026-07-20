@@ -175,6 +175,8 @@ protected:
 	ENGINE_API void InitializeDataLayerRuntimeStates();
 	ENGINE_API void ResetDataLayerRuntimeStates(bool bFlushNet = true);
 
+	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
+
 	UFUNCTION()
 	ENGINE_API void OnRep_ActiveDataLayerNames();
 
