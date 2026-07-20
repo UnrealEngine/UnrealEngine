@@ -828,7 +828,7 @@ void GetGroupNodesRecursive(const TArray<UNiagaraNode*>& CurrentStartNodes, UNia
 					{
 						for (UEdGraphPin* InputLinkedPin : InputPin->LinkedTo)
 						{
-							UNiagaraNode* LinkedNode = Cast<UNiagaraNode>(InputLinkedPin->GetOwningNodeUnchecked());
+							UNiagaraNode* LinkedNode = InputLinkedPin ? Cast<UNiagaraNode>(InputLinkedPin->GetOwningNodeUnchecked()) : nullptr;
 							if (LinkedNode != nullptr)
 							{
 								OutAllNodes.AddUnique(LinkedNode);
@@ -848,7 +848,7 @@ void GetGroupNodesRecursive(const TArray<UNiagaraNode*>& CurrentStartNodes, UNia
 				{
 					for (UEdGraphPin* LinkedPin : OutputPin->LinkedTo)
 					{
-						UNiagaraNode* LinkedNode = Cast<UNiagaraNode>(LinkedPin->GetOwningNodeUnchecked());
+						UNiagaraNode* LinkedNode = LinkedPin ? Cast<UNiagaraNode>(LinkedPin->GetOwningNodeUnchecked()) : nullptr;
 						if (LinkedNode != nullptr)
 						{
 							LinkedNodes.Add(LinkedNode);
