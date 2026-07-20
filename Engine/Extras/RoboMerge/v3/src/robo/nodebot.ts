@@ -1846,7 +1846,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		if (event.change.userRequest && this.slackMessages) {
 			let message: string
-			const swarmLink = `<${this.p4.swarmURL}/changes/${event.change.cl}|Change ${event.change.cl}>`
+			const swarmLink = this.p4.swarmURL
+				? `<${this.p4.swarmURL}/changes/${event.change.cl}|Change ${event.change.cl}>`
+				: `Change ${event.change.cl}`
 			if (event.reason === 'no_files') {
 				message = `${swarmLink} contains no files in ${event.change.branch.name} that map to ${event.action.branch.name}. Verify the changelist is from the correct stream.`
 			}
