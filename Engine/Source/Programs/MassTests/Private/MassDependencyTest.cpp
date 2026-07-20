@@ -6,6 +6,7 @@
 #include "MassProcessorDependencySolver.h"
 #include "Mass/EntityLinkFragments.h"
 #include "MassTypeManager.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -14,6 +15,25 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 namespace UE::Mass::LLT
 {
+
+//-----------------------------------------------------------------------------
+// Named-intent RAII log clamps for the dependency-solver negative-path tests
+//-----------------------------------------------------------------------------
+/**
+ * RAII clamps for negative-path tests whose PASS behavior intentionally drives production log output
+ * (which would otherwise flip the Horde step outcome on log severity alone).
+ * Scope one to the exact triggering statement(s) - never to a fixture or a whole test - so that
+ * unexpected Errors/Warnings outside these scopes still fail the step.
+ * (Guarded because the raw FLogScopedVerbosityOverride member form does not compile under NO_LOGGING.)
+ * These are only used here; the shared LogMass clamp lives in MassEntityLLTFixture.h.
+ */
+#if !NO_LOGGING
+struct FExpectSolverErrors   { FLogScopedVerbosityOverride Ovr{&LogMassDependencies, ELogVerbosity::Fatal}; }; // expected output includes Errors (cycle detection)
+struct FExpectSolverWarnings { FLogScopedVerbosityOverride Ovr{&LogMassDependencies, ELogVerbosity::Error}; }; // expected output is Warnings only
+#else
+struct FExpectSolverErrors   { FExpectSolverErrors()   {} };
+struct FExpectSolverWarnings { FExpectSolverWarnings() {} };
+#endif // !NO_LOGGING
 
 template<typename T>
 static FName GetProcessorName()
@@ -335,7 +355,10 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::SingleNu
 	Processors.Reset();
 	Processors.Add(nullptr);
 	// Production code logs UE_LOG(Warning) and skips nullptr entries - no check/ensure fires
-	Solve();
+	{
+		FExpectSolverWarnings ExpectedNullWarnings;
+		Solve();
+	}
 	INFO("Single nullptr input should be handled gracefully");
 	CHECK(Result.Num() == 0);
 }
@@ -347,7 +370,10 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::Multiple
 	Processors.Add(nullptr);
 	Processors.Add(nullptr);
 	// Production code logs UE_LOG(Warning) and skips nullptr entries - no check/ensure fires
-	Solve();
+	{
+		FExpectSolverWarnings ExpectedNullWarnings;
+		Solve();
+	}
 	INFO("Multiple nullptr inputs should be handled gracefully");
 	CHECK(Result.Num() == 0);
 }
@@ -360,7 +386,10 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::NullsMix
 	Processors.Add(nullptr);
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_B>(EntityManager));
 	// Production code logs UE_LOG(Warning) and skips nullptr entries - no check/ensure fires
-	Solve();
+	{
+		FExpectSolverWarnings ExpectedNullWarnings;
+		Solve();
+	}
 	INFO("Mixed nullptr and proper inputs should be handled gracefully");
 	CHECK(Result.Num() == 2);
 }
@@ -372,7 +401,10 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::Duplicat
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_A>(EntityManager));
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_A>(EntityManager));
 	// Production code logs UE_LOG(Warning) for duplicates - no check/ensure fires
-	Solve();
+	{
+		FExpectSolverWarnings ExpectedDuplicateWarnings;
+		Solve();
+	}
 	INFO("Duplicates in input should be handled gracefully");
 	CHECK(Result.Num() == 1);
 }
@@ -438,8 +470,12 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::Circular", "[Mass]
 		Proc->GetMutableExecutionOrder().ExecuteAfter.Add(GetProcessorName<UMassLLTProcessor_C>());
 	}
 
-	// Solve() logs UE_LOG(Error) for circular dependencies - no check/ensure fires
-	Solve();
+	// Solve() logs UE_LOG(Error) for circular dependencies (cycle detection is the behavior under test,
+	// asserted on Result below) plus Warning member-dump lines - no check/ensure fires
+	{
+		FExpectSolverErrors ExpectedCycleErrors;
+		Solve();
+	}
 
 	// every subsequent processor is expected to depend only on the previous one since all the processors use exactly the same resources
 	INFO("The first processor has no dependencies");

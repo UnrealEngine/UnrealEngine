@@ -174,6 +174,8 @@ TEST_CASE_METHOD(FChunkCollectionFixture, "Mass::ArchetypeEntityCollection::Crea
 		EntitiesSubSet.Add(Entities[0]);
 		EntitiesSubSet.Add(FMassEntityHandle());
 
+		// The collection constructor logs a LogMass Warning per invalid handle (the graceful handling under test)
+		FExpectMassWarnings ExpectedInvalidHandleWarnings;
 		FMassArchetypeEntityCollection Collection(FloatsArchetype, EntitiesSubSet, FMassArchetypeEntityCollection::FoldDuplicates);
 
 		INFO("We expect only a single resulting range");
@@ -194,6 +196,8 @@ TEST_CASE_METHOD(FChunkCollectionFixture, "Mass::ArchetypeEntityCollection::Crea
 		EntitiesSubSet.Add(FMassEntityHandle());
 		EntitiesSubSet.Add(Entities[1]);
 
+		// The collection constructor logs a LogMass Warning per invalid handle (the graceful handling under test)
+		FExpectMassWarnings ExpectedInvalidHandleWarnings;
 		FMassArchetypeEntityCollection Collection(FloatsArchetype, EntitiesSubSet, FMassArchetypeEntityCollection::FoldDuplicates);
 
 		INFO("We expect two resulting ranges");

@@ -627,6 +627,8 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::ConstSharedFragments::Add
 		const FConstSharedStruct DifferentConstSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(DifferentFragmentInstance);
 
 		FEnsureScope EnsureScope("Changing shared fragment value of entities is not supported");
+		// The rejected change-value attempt also logs a LogMass Warning
+		FExpectMassWarnings ExpectedChangeValueWarnings;
 		const bool bSuccessfullyAddedConstSharedFragment = EntityManager->AddConstSharedFragmentToEntity(EntityHandle, DifferentConstSharedFragmentInstance);
 		INFO("Adding existing const shared fragment type should fail");
 		CHECK_FALSE(bSuccessfullyAddedConstSharedFragment);
@@ -663,6 +665,8 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::AddToEnt
 		const FSharedStruct DifferentSharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(DifferentFragmentInstance);
 
 		FEnsureScope EnsureScope("Changing shared fragment value of entities is not supported");
+		// The rejected change-value attempt also logs a LogMass Warning
+		FExpectMassWarnings ExpectedChangeValueWarnings;
 		const bool bSuccessfullyAddedSharedFragment = EntityManager->AddSharedFragmentToEntity(EntityHandle, DifferentSharedFragmentInstance);
 		INFO("Adding existing shared fragment type should fail");
 		CHECK_FALSE(bSuccessfullyAddedSharedFragment);
@@ -876,6 +880,8 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::BatchSet
 	// randomized test execution.
 	{
 		FEnsureScope EnsureScope;
+		// The rejected set attempt also logs a LogMass Warning alongside the absorbed ensure
+		FExpectMassWarnings ExpectedSetValueWarnings;
 		EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), SharedIntValues);
 	}
 	{
@@ -884,6 +890,8 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::BatchSet
 		DifferentSharedIntValues.Add(OtherConstSharedFragment);
 
 		FEnsureScope EnsureScope;
+		// The rejected set attempt also logs a LogMass Warning alongside the absorbed ensure
+		FExpectMassWarnings ExpectedSetValueWarnings;
 		EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), DifferentSharedIntValues);
 	}
 

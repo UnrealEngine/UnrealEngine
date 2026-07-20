@@ -1426,7 +1426,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddSparseFragmentInstan
 
 // Invalid entity handles are filtered by the wrapped batch API (logged + skipped) while valid entities keep
 // their correctly-paired payloads - the skip must not shift a payload onto a later valid entity. The skip
-// emits a plain LogMass warning (not an ensure/check), which does not fail an LLT run.
+// emits a plain LogMass warning (not an ensure/check), scoped-suppressed below as intentional output.
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddSparseFragmentInstances::InvalidHandleSkipped", "[Mass][Commands][Debug]")
 {
 	constexpr int32 Count = 4;
@@ -1451,7 +1451,11 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddSparseFragmentInstan
 	EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
 		TConstArrayView<FMassEntityHandle>(Mixed), MoveTemp(Payloads));
 
-	EntityManager->FlushCommands();
+	{
+		// Flushing emits the invalid-handle LogMass Warning (the skip behavior under test)
+		FExpectMassWarnings ExpectedInvalidHandleWarnings;
+		EntityManager->FlushCommands();
+	}
 
 	for (int32 i = 0; i < Count; ++i)
 	{

@@ -1124,7 +1124,11 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::BatchAddInstances
 		ExpectedValid.Add(ValidValue);
 	}
 
-	EntityManager->BatchAddSparseElementInstancesToEntities(AllHandles, MoveTemp(Payload));
+	{
+		// The batch API logs a LogMass Warning per invalid handle (the skip behavior under test)
+		FExpectMassWarnings ExpectedInvalidHandleWarnings;
+		EntityManager->BatchAddSparseElementInstancesToEntities(AllHandles, MoveTemp(Payload));
+	}
 
 	UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
 	INFO("Storage pool count matches valid-entity count (invalids skipped)");

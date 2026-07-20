@@ -10,11 +10,29 @@
 #include "MassEntityLLTTypes.h"
 #include "MassEntityLLTProcessors.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 #include "TestHarness.h"
 
 namespace UE::Mass::LLT
 {
+
+//-----------------------------------------------------------------------------
+// Named-intent RAII log clamp for negative-path tests
+//-----------------------------------------------------------------------------
+/**
+ * RAII clamp for negative-path tests whose PASS behavior intentionally drives production log output
+ * (which would otherwise flip the Horde step outcome on log severity alone).
+ * Scope one to the exact triggering statement(s) - never to a fixture or a whole test - so that
+ * unexpected Errors/Warnings outside these scopes still fail the step.
+ * (Guarded because the raw FLogScopedVerbosityOverride member form does not compile under NO_LOGGING.)
+ * The solver-specific clamps live in MassDependencyTest.cpp (their only user).
+ */
+#if !NO_LOGGING
+struct FExpectMassWarnings   { FLogScopedVerbosityOverride Ovr{&LogMass, ELogVerbosity::Error}; }; // expected output is Warnings only
+#else
+struct FExpectMassWarnings   { FExpectMassWarnings()   {} };
+#endif // !NO_LOGGING
 
 //-----------------------------------------------------------------------------
 // FMassLLTFixture - base fixture: EntityManager only

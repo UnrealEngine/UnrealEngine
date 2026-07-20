@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "Mass"
 
-DEFINE_LOG_CATEGORY_STATIC(LogMassDependencies, Warning, All);
+DEFINE_LOG_CATEGORY(LogMassDependencies);
 
 namespace UE::Mass::Private
 {

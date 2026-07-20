@@ -10,6 +10,9 @@
 
 #define UE_API MASSENTITY_API
 
+// Exported so tests can scope-override the dependency solver's intentional error/warning logging
+// (see MassEntityLLTFixture.h); mirrors LogMass in MassEntityTypes.h.
+MASSENTITY_API DECLARE_LOG_CATEGORY_EXTERN(LogMassDependencies, Warning, All);
 
 class UMassProcessor;
 namespace UE::Mass
