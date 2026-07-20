@@ -126,7 +126,7 @@ public:
 	@param ViewModelName - Desired ViewModel asset name.
 	@param PackagePath - Target path in which the asset should reside
 	@param ParentClass - Class of which the ViewModel should derive. Must derive UMVVMViewModelBase
-	@return newly created ViewModel blueprint.
+	@return newly created view model object.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static UBlueprint* CreateViewModel(const FString& ViewModelName, const FString& PackagePath, UClass* ParentClass);
@@ -138,25 +138,24 @@ public:
 	@param PropertyName - Desired name of the new property
 	@param PropertyType - Desired type of the new property. Corresponds with PinType
 	@param DefaultValue - If a default property is desired, string representation of the value
-	@return True if property was succesfully added.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static bool AddViewModelProperty(UBlueprint* ViewModel, const FString& PropertyName, const FString& PropertyType, const FString& DefaultValue);
+	static void AddViewModelProperty(UBlueprint* ViewModel, const FString& PropertyName, const FString& PropertyType, const FString& DefaultValue);
 
 	/*
 	List all ViewModel under the search path
 
 	@param SearchPath - Mount point search path for ViewModel assets
-	@return List of ViewModel classes.
+	@return all view model assets that match the path filter.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<UClass*> ListViewModels(const FString& SearchPath);
 
 	/*
-	List all ViewModel on the WidgetBlueprint
+	List all view models used by a widget Blueprint
 
-	@param WidgetBlueprint - WidgetBlueprint to use
-	@return List of ViewModel classes.
+	@param WidgetBlueprint - Blueprint to get the view models from
+	@return All the view model classes used by the Blueprint
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<UClass*> ListWidgetViewModels(UWidgetBlueprint* WidgetBlueprint);
@@ -164,8 +163,8 @@ public:
 	/*
 	Adds a ViewModel to the WidgetBlueprint
 
-	@param WidgetBlueprint - WidgetBlueprint to use
-	@param ViewModelClass - ViewModel class to use.
+	@param WidgetBlueprint - Blueprint to use
+	@param ViewModelClass - View model class to use.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static void AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClass* ViewModelClass);
@@ -174,7 +173,7 @@ public:
 	List all view bindings on the WidgetBlueprint
 
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@return List of FMVVMBlueprintViewBinding that describe each available view binding.
+	@return All available view binding on the Blueprint
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FMVVMBlueprintViewBinding> ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint);
@@ -184,10 +183,9 @@ public:
 
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param BindingID - The guid of the binding to remove
-	@return True if binding was removed.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static bool RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID);
+	static void RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID);
 	
 	/* 
 	Changes the enabled and compile flag for an existing widget view binding.
@@ -196,10 +194,9 @@ public:
 	@param BindingID - The guid of the binding to change
 	@param bEnabled - Whether the binding is enabled or disabled by default. The instance may enable the binding at runtime.
 	@param bCompile - If false then the binding is visible in the editor, but is not compiled and cannot be used at runtime.
-	@return True if binding referenced by the guid exists and was updated.
 	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static bool SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, bool bEnabled = true, bool bCompile = true);
+	static void SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, bool bEnabled = true, bool bCompile = true);
 
 	/*
 	Creates a View Binding from the SourceProperty to the Destination property.
@@ -219,7 +216,7 @@ public:
 		- Null: destination property is from the widget blueprint
 	@param DestinationPropertyPath - Property to write data to. Contains a dot '.' separated path to the field (path.subfield)
 	@param ConversionName - Optional parameter, name of a conversion function to use if needed. If none is provided, this will be inferred. See ListConversionFunctions
-	@return Valid FGuid if the binding was created
+	@return Valid FGuid if the binding was created, otherwise returns an invalid zero-guid
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static FGuid CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName);
@@ -236,25 +233,24 @@ public:
 	Returns the MVVM View configuration.
 
 	@param WidgetBlueprint - WidgetBlueprint to read configuration from.
-	@param OutConfiguration - Filled with the current view configuration on success. Untouched on failure.
-	@return True if the configuration was read.
+	@return the current view configuration
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static bool GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, FMVVMViewConfig& OutConfiguration);
+	static FMVVMViewConfig GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint);
 
 	/*
 	Writes the MVVM View configuration on the WidgetBlueprint's View.
 
 	@param WidgetBlueprint - WidgetBlueprint to write configuration to.
 	@param Configuration - New view configuration.
-	@return True if configuration was applied.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static bool SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
+	static void SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
+	
 	/*
 	List all event bindings currently configured on the WidgetBlueprint's View, along with their context information.
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@return the FMVVMViewEventBindingDescription for each existing event binding.
+	@return the descriptions for each existing event binding.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FMVVMViewEventBindingDescription> ListWidgetViewEventBindings(UWidgetBlueprint* WidgetBlueprint);

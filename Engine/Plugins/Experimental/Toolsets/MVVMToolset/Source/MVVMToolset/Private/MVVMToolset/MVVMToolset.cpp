@@ -410,18 +410,18 @@ UBlueprint* UMVVMToolset::CreateViewModel(const FString& ViewModelName, const FS
 	return Blueprint;
 }
 
-bool UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& PropertyName, const FString& PropertyType, const FString& DefaultValue)
+void UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& PropertyName, const FString& PropertyType, const FString& DefaultValue)
 {
 	if (!IsValid(ViewModel))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel property '%s'. Invalid ViewModel."), *PropertyName));
-		return false;
+		return;
 	}
 
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelProperty: Not supported during PIE."));
-		return false;
+		return;
 	}
 
 	FKismetNameValidator Validator(ViewModel);
@@ -430,7 +430,7 @@ bool UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& Pr
 	{
 		const FString ErrorMessage = FKismetNameValidator::GetErrorString(PropertyName, Result);
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel property '%s' on ViewModel '%s'. %s"), *PropertyName, *ViewModel->GetPathName(), *ErrorMessage));
-		return false;
+		return;
 	}
 
 	FName PinTypeCategory = *PropertyType;
@@ -453,19 +453,18 @@ bool UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& Pr
 	if (PinType.PinCategory == UEdGraphSchema_K2::PC_Int && PropertyType != UEdGraphSchema_K2::PC_Int)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel property '%s' on ViewModel '%s'. Unsupported property type '%s'"), *PropertyName, *ViewModel->GetPathName(), *PropertyType));
-		return false;
+		return;
 	}
 
 	if (!FBlueprintEditorUtils::AddMemberVariable(ViewModel, *PropertyName, PinType, DefaultValue))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel property '%s' on ViewModel '%s'."), *PropertyName, *ViewModel->GetPathName()));
-		return false;
+		return;
 	}
 
 	// Mark variable with FieldNotify metadata
 	FBlueprintEditorUtils::SetBlueprintVariableMetaData(ViewModel, *PropertyName, nullptr, FBlueprintMetadata::MD_FieldNotify, TEXT(""));
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(ViewModel);
-	return true;
 }
 
 TArray<UClass*> UMVVMToolset::ListViewModels(const FString& SearchPath)
@@ -570,19 +569,19 @@ TArray<FMVVMBlueprintViewBinding> UMVVMToolset::ListWidgetViewBindings(UWidgetBl
 	return TArray<FMVVMBlueprintViewBinding>(View->GetBindings());
 }
 
-bool UMVVMToolset::RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingId)
+void UMVVMToolset::RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingId)
 {
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidgetViewBinding: Not supported during PIE."));
-		return false;
+		return;
 	}
 
 	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 	if (!IsValid(MVVMEditorSubsystem))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to remove binding. UMVVMEditorSubsystem not loaded.")));
-		return false;
+		return;
 	}
 
 	FString ErrorMessage;
@@ -590,51 +589,53 @@ bool UMVVMToolset::RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, co
 	if (!IsValid(View))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to remove binding. Invalid MVVM View")));
-		return false;
+		return;
 	}
 
 	FMVVMBlueprintViewBinding* Binding = View->GetBinding(BindingId);
 	if (Binding == nullptr)
 	{	
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to remove binding. Invalid BindingId '%s'."), *BindingId.ToString()));
-		return false;
+		return;
 	}
 
 	MVVMEditorSubsystem->RemoveBinding(WidgetBlueprint, *Binding);
-	return View->GetBinding(BindingId) == nullptr;
+	if (View->GetBinding(BindingId) != nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to remove binding due to an unknown reason.")));
+	}
 }
 
-bool UMVVMToolset::SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, bool bEnabled, bool bCompile)
+void UMVVMToolset::SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, bool bEnabled, bool bCompile)
 {
 	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 	if (!IsValid(MVVMEditorSubsystem))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set binding enabled state. UMVVMEditorSubsystem not loaded.")));
-		return false;
+		return;
 	}
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetViewBindingEnabled: Not supported during PIE."));
-		return false;
+		return;
 	}
 
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set binding enabled state. Invalid MVVM View")));
-		return false;
+		return;
 	}
 
 	FMVVMBlueprintViewBinding* Binding = View->GetBinding(BindingID);
 	if (Binding == nullptr)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set binding enabled state. Invalid BindingId '%s'."), *BindingID.ToString()));
-		return false;
+		return;
 	}
 
 	MVVMEditorSubsystem->SetEnabledForBinding(WidgetBlueprint, *Binding, bEnabled);
 	MVVMEditorSubsystem->SetCompileForBinding(WidgetBlueprint, *Binding, bCompile);
-	return true;
 }
 
 FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName)
@@ -689,68 +690,69 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 	return NewBinding.BindingId;
 }
 
-bool UMVVMToolset::GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, FMVVMViewConfig& OutConfiguration)
+FMVVMViewConfig UMVVMToolset::GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint)
 {
+	FMVVMViewConfig OutConfiguration;
 	if (!IsValid(WidgetBlueprint))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to get View Config. Invalid widget blueprint."));
-		return false;
+		return OutConfiguration;
 	}
 
 	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 	if (!IsValid(MVVMEditorSubsystem))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View Config for widget '%s'. UMVVMEditorSubsystem not loaded."), *WidgetBlueprint->GetPathName()));
-		return false;
+		return OutConfiguration;
 	}
 
 	UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View Config for widget '%s'. No MVVM View on the widget blueprint."), *WidgetBlueprint->GetPathName()));
-		return false;
+		return OutConfiguration;
 	}
 
 	UMVVMBlueprintViewSettings* ViewSettings = View->GetSettings();
 	if (!IsValid(ViewSettings))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View Config for widget '%s'. Configuration missing on View."), *WidgetBlueprint->GetPathName()));
-		return false;
+		return OutConfiguration;
 	}
 
 	OutConfiguration.bInitializeSourcesOnConstruct = ViewSettings->bInitializeSourcesOnConstruct;
 	OutConfiguration.bInitializeBindingsOnConstruct = ViewSettings->bInitializeBindingsOnConstruct;
 	OutConfiguration.bInitializeEventsOnConstruct = ViewSettings->bInitializeEventsOnConstruct;
 	OutConfiguration.bCreateViewWithoutBindings = ViewSettings->bCreateViewWithoutBindings;
-	return true;
+	return OutConfiguration;
 }
 
-bool UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration)
+void UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration)
 {
 	if (!IsValid(WidgetBlueprint))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set View Config. Invalid widget blueprint."));
-		return false;
+		return;
 	}
 
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetViewConfig: Not supported during PIE."));
-		return false;
+		return;
 	}
 
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set View Config for widget '%s'. No MVVM View on the widget blueprint."), *WidgetBlueprint->GetPathName()));
-		return false;
+		return;
 	}
 
 	UMVVMBlueprintViewSettings* ViewSettings = View->GetSettings();
 	if (!IsValid(ViewSettings))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set View Config for widget '%s'. Configuration missing on View."), *WidgetBlueprint->GetPathName()));
-		return false;
+		return;
 	}
 
 	// Mirror UMVVMBlueprintViewSettings' EditCondition: Bindings cannot auto-init if Sources won't.
@@ -780,7 +782,6 @@ bool UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const 
 	}
 
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-	return true;
 }
 
 TArray<FMVVMViewConversionFunctionDescription> UMVVMToolset::ListConversionFunctions(UWidgetBlueprint* WidgetBlueprint)
