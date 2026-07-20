@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Hashing;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -92,6 +93,7 @@ namespace EpicGames.MsBuild
 				{ "CustomAfterMicrosoftCommonProps", csharpTargetsFile.FullName },
 				{ "UnrealEngineCSharpTargetsImported", "true" },
 				{ "NoWarn", "$(NoWarn);MSB3026;NETSDK1206".Replace(";", "%3B", StringComparison.Ordinal) },
+				{ "EpicGamesIncludeGauntletPlugins", "false" }, // The Gauntlet plugin-script globs walk the entire Plugins tree during evaluation (8-12s, see Gauntlet.Automation.csproj) and match no files; obsolete as of UE 5.8
 #if DEBUG
 				{ "Configuration", "Debug" },
 #else
@@ -105,10 +107,26 @@ namespace EpicGames.MsBuild
 			}
 
 			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new(hook.ValidBuildRecords);
+
+			// Projects that are invalid only because a referenced project is stale have an unchanged csproj;
+			// reuse their existing build record instead of paying for an msbuild evaluation. They are still
+			// rebuilt below, and their records are refreshed and rewritten after the build.
+			foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> reusable in hook.ReusableBuildRecords)
+			{
+				buildRecords.TryAdd(reusable.Key, reusable.Value);
+			}
+
+			// Projects referenced by reused records must still be considered for evaluation - they are what
+			// invalidated the reused records in the first place and will not be discovered by loading
+			IEnumerable<FileReference> reusableReferences = hook.ReusableBuildRecords.Values
+				.SelectMany(x => x.BuildRecord.ProjectReferencesAndTimes
+					.Select(r => new FileReference(Path.GetFullPath(r.ProjectPath, x.ProjectFile.Directory.FullName))));
+
 			IEnumerable<FileReference> outOfDateProjects = foundProjects.Except(buildRecords.Keys).Distinct();
 
 			using ProjectCollection projectCollection = new(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
+			ConcurrentDictionary<FileReference, string> refAssemblyPaths = new();
 			ConcurrentBag<FileReference> platformSpecificProjects = [];
 			
 			// Projects whose TargetFramework we don't build directly (e.g. netstandard2.0
@@ -123,7 +141,7 @@ namespace EpicGames.MsBuild
 
 			stopwatch.Restart();
 			// Load all found projects
-			IEnumerable<FileReference> toProcess = outOfDateProjects;
+			IEnumerable<FileReference> toProcess = outOfDateProjects.Concat(reusableReferences).Except(buildRecords.Keys).Distinct();
 			while (toProcess.Any())
 			{
 				ConcurrentBag<FileReference> referencedProjects = [];
@@ -241,6 +259,16 @@ namespace EpicGames.MsBuild
 				string targetPath = Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath")));
 
 				FileReference projectPath = new(project.FullPath);
+
+				// Reference assembly location, used to detect whether a rebuild changed the public API surface.
+				// The obj/.../ref copy is only rewritten when the API changes (CopyRefAssembly). The path is
+				// derived here because IntermediateRefAssembly is a target-scope item, not visible at evaluation.
+				string intermediateOutputPath = project.GetPropertyValue("IntermediateOutputPath");
+				string targetName = project.GetPropertyValue("TargetName");
+				if (!String.IsNullOrEmpty(intermediateOutputPath) && !String.IsNullOrEmpty(targetName))
+				{
+					refAssemblyPaths.TryAdd(projectPath, Path.GetFullPath(Path.Combine(intermediateOutputPath, "ref", targetName + ".dll"), project.DirectoryPath));
+				}
 				FileReference buildRecordPath = ConstructBuildRecordPath(hook, projectPath, baseDirectories);
 
 				CsProjBuildRecord buildRecord = new()
@@ -339,10 +367,50 @@ namespace EpicGames.MsBuild
 				{
 					hook.ValidateRecursively(buildRecords.ToDictionary(), project);
 				}
+
+				// Projects whose previously recorded state was invalid must be rebuilt even when their freshly
+				// generated record validates: a fresh record is derived from the current on-disk state and
+				// cannot see that the existing target was built from different sources (e.g. a source file
+				// was deleted, or the target was rewritten after a source change)
+				HashSet<FileReference> overriddenProjects = [];
+				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> invalid in hook.InvalidBuildRecords)
+				{
+					if (buildRecords.TryGetValue(invalid.Key, out CsProjBuildRecordEntry? entry) && entry.Status != CsProjBuildRecordStatus.Invalid)
+					{
+						entry.Status = CsProjBuildRecordStatus.Invalid;
+						entry.InvalidReason = invalid.Value.InvalidReason;
+						overriddenProjects.Add(invalid.Key);
+					}
+				}
+
+				// Dependents validated while an overridden project still looked valid; demote them transitively
+				bool bDemoted = overriddenProjects.Count > 0;
+				while (bDemoted)
+				{
+					bDemoted = false;
+					foreach (CsProjBuildRecordEntry entry in buildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Valid))
+					{
+						foreach (CsProjBuildRecordRef reference in entry.BuildRecord.ProjectReferencesAndTimes)
+						{
+							FileReference referencePath = new(Path.GetFullPath(reference.ProjectPath, entry.ProjectFile.Directory.FullName));
+							if (overriddenProjects.Contains(referencePath))
+							{
+								entry.Status = CsProjBuildRecordStatus.InvalidReference;
+								entry.InvalidReason = $"dependency {referencePath.GetFileName()} is not valid";
+								overriddenProjects.Add(entry.ProjectFile);
+								bDemoted = true;
+								break;
+							}
+						}
+					}
+				}
 				logger.LogDebug("Validate {Count} projects time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
 
-				// Select the projects that have been found to be out of date
-				outOfDateProjects = buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Invalid).Select(x => x.Key);
+				// Select the projects that have been found to be out of date, including reused records that
+				// only need rebuilding because a referenced project changed
+				outOfDateProjects = buildRecords
+					.Where(x => x.Value.Status is CsProjBuildRecordStatus.Invalid or CsProjBuildRecordStatus.InvalidReference)
+					.Select(x => x.Key);
 			}
 
 			// Remove skipped projects from the out of date list. If a project was skipped and
@@ -353,10 +421,59 @@ namespace EpicGames.MsBuild
 
 			if (outOfDateProjects.Any())
 			{
-				logger.LogInformation("Building {Count} projects...", outOfDateProjects.Count());
-
 				IEnumerable<FileReference> singleBuildProjects = outOfDateProjects.Intersect(platformSpecificProjects);
-				bBuildSuccess = RunDotnetBuildAsync(outOfDateProjects.Except(singleBuildProjects), globalProperties, hook, logger, default).Result;
+				List<FileReference> wrapperProjects = [.. outOfDateProjects.Except(singleBuildProjects)];
+				List<FileReference> changedProjects = [.. wrapperProjects.Where(x => buildRecords.TryGetValue(x, out CsProjBuildRecordEntry? entry) && entry.Status == CsProjBuildRecordStatus.Invalid)];
+
+				// The reference-assembly gate below is only sound when every content-changed project is part
+				// of the gated set; changes in skipped frameworks or platform-specific projects can affect
+				// dependents through channels the gate does not observe
+				bool bAllChangesGated = buildRecords.Values
+					.Where(x => x.Status == CsProjBuildRecordStatus.Invalid)
+					.All(x => changedProjects.Contains(x.ProjectFile));
+
+				bBuildSuccess = true;
+				bool bDependentsSkipped = false;
+
+				// Both skip paths reason about validation results, which a forced compile bypasses entirely
+				// (records remain Unknown), so the gate must not run in that case
+				if (bForceCompile)
+				{
+					bAllChangesGated = false;
+				}
+
+				if (bAllChangesGated && changedProjects.Count == 0)
+				{
+					// No project content changed anywhere; every out-of-date project is stale only through
+					// recorded reference timestamps of otherwise valid references. Compiling would be a no-op,
+					// so just refresh the build records below.
+					logger.LogInformation("No project content changed; skipping build of {Count} projects and refreshing their build records", wrapperProjects.Count);
+					bDependentsSkipped = true;
+				}
+				else if (bAllChangesGated && changedProjects.Count < wrapperProjects.Count)
+				{
+					// Stage 1: build only the projects whose own content changed. If none of their reference
+					// assemblies (public API surface) change as a result, msbuild would no-op the dependent
+					// projects anyway, so they can be skipped entirely. Dependents do not need fresh copies of
+					// the rebuilt assemblies: script module dependencies are resolved from the dependency's own
+					// output location at load time, so any stale copy-local duplicates are never loaded.
+					Dictionary<FileReference, ulong?> preBuildRefHashes = changedProjects.ToDictionary(x => x, x => HashFile(refAssemblyPaths.GetValueOrDefault(x)));
+
+					logger.LogInformation("Building {Count} changed projects (of {Total} out-of-date)...", changedProjects.Count, wrapperProjects.Count);
+					bBuildSuccess = RunDotnetBuildAsync(changedProjects, globalProperties, hook, logger, default).Result;
+
+					if (bBuildSuccess && preBuildRefHashes.All(x => x.Value != null && x.Value == HashFile(refAssemblyPaths.GetValueOrDefault(x.Key))))
+					{
+						logger.LogInformation("Reference assemblies unchanged; skipping build of {Count} dependent projects", wrapperProjects.Count - changedProjects.Count);
+						bDependentsSkipped = true;
+					}
+				}
+
+				if (bBuildSuccess && !bDependentsSkipped)
+				{
+					logger.LogInformation("Building {Count} projects...", wrapperProjects.Count);
+					bBuildSuccess = RunDotnetBuildAsync(wrapperProjects, globalProperties, hook, logger, default).Result;
+				}
 
 				// Projects that have a platform specific TargetFramework can't be built using EpicGames.ScriptBuild due to the mismatch
 				foreach (FileReference project in singleBuildProjects)
@@ -369,11 +486,34 @@ namespace EpicGames.MsBuild
 				bBuildSuccess = true;
 			}
 
+			bool bBuildSuccessLocal = bBuildSuccess;
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
-				// Update the target times
+				// Update the target times and hashes
 				FileReference fullPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!);
-				entry.BuildRecord.TargetBuildTime = FileReference.GetLastWriteTime(fullPath);
+				DateTime targetWriteTime = FileReference.GetLastWriteTime(fullPath);
+				if (entry.BuildRecord.TargetHash == null || entry.BuildRecord.TargetBuildTime != targetWriteTime)
+				{
+					// Compute directly rather than through the hook cache, which may hold a pre-build hash
+					entry.BuildRecord.TargetHash = HashFile(fullPath.FullName);
+				}
+				entry.BuildRecord.TargetBuildTime = targetWriteTime;
+
+				// Record content hashes for all dependencies so a future run can accept files whose
+				// timestamp changed but whose content did not (e.g. a re-sync or touch). This must only
+				// happen after a successful build: hashing at evaluation time (or after a failed build)
+				// would make a freshly generated record self-consistent and mask sources that still need
+				// to be compiled.
+				if (bBuildSuccessLocal && entry.BuildRecord.DependencyHashes.Count == 0)
+				{
+					foreach (string dependency in entry.BuildRecord.Dependencies)
+					{
+						if (File.Exists(Path.GetFullPath(dependency, entry.ProjectFile.Directory.FullName)))
+						{
+							entry.BuildRecord.DependencyHashes[dependency] = hook.GetFileHash(entry.ProjectFile.Directory.FullName, dependency);
+						}
+					}
+				}
 			});
 
 			// Update the project reference target times
@@ -385,6 +525,7 @@ namespace EpicGames.MsBuild
 					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
 					{
 						referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;
+						referencedProject.TargetHash = refEntry.BuildRecord.TargetHash;
 					}
 				}
 			});
@@ -404,6 +545,22 @@ namespace EpicGames.MsBuild
 
 			// even if only a subset was built, this function returns the full list of target assembly paths
 			return buildRecords.Where(x => foundProjects.Contains(x.Key)).ToDictionary();
+		}
+
+		/// <summary>
+		/// Content hash (XxHash3) of a file, or null when the path is unknown or the file does not exist.
+		/// A null result disables the reference-assembly gate for that project.
+		/// </summary>
+		private static ulong? HashFile(string? path)
+		{
+			if (path == null || !File.Exists(path))
+			{
+				return null;
+			}
+			using FileStream stream = File.OpenRead(path);
+			XxHash3 hasher = new();
+			hasher.Append(stream);
+			return hasher.GetCurrentHashAsUInt64();
 		}
 
 		// FileMatcher.IsMatch() requires directory separators in glob strings to match the
@@ -487,6 +644,7 @@ namespace EpicGames.MsBuild
 				RedirectStandardError = true,
 			};
 			startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
+			startInfo.EnvironmentVariables["DOTNET_CLI_USE_MSBUILD_SERVER"] = "1"; // keep a persistent MSBuild server between invocations to avoid paying JIT/startup cost on every build
 
 			using LogEventParser parser = new(logger);
 			parser.AddMatchers(Log.EventParser.EnabledMatchers);
@@ -556,6 +714,24 @@ namespace EpicGames.MsBuild
 				.. globalProperties.Select(x => $"\"/p:{x.Key}={x.Value}\""),
 			];
 
+			// Skip the implicit NuGet restore when every project has been restored before; if that
+			// optimistic build fails, retry once with restore enabled
+			bool bAllProjectsRestored = projects.All(x => FileReference.Exists(FileReference.Combine(x.Directory, "obj", "project.assets.json")));
+
+			bool result = await RunDotnetBuildAttemptAsync(bAllProjectsRestored ? [.. arguments, "--no-restore"] : arguments, hook, logger, cancellationToken);
+			if (!result && bAllProjectsRestored)
+			{
+				logger.LogInformation("dotnet build failed without restore. Retrying with restore...");
+				result = await RunDotnetBuildAttemptAsync(arguments, hook, logger, cancellationToken);
+			}
+
+			logger.LogInformation("Build {Count} projects time: {TimeSeconds:0.00} s", projects.Count(), stopwatch.Elapsed.TotalSeconds);
+
+			return result;
+		}
+
+		private static async Task<bool> RunDotnetBuildAttemptAsync(IEnumerable<string> arguments, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
+		{
 			bool result = false;
 			CaptureLogger captureLogger = new();
 
@@ -597,8 +773,6 @@ namespace EpicGames.MsBuild
 				captureLogger.Events.ForEach(x => x.Level = LogLevel.Debug);
 			}
 			captureLogger.RenderTo(logger);
-
-			logger.LogInformation("Build {Count} projects time: {TimeSeconds:0.00} s", projects.Count(), stopwatch.Elapsed.TotalSeconds);
 
 			return result;
 		}

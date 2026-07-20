@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO.Hashing;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -58,8 +59,11 @@ namespace UnrealBuildBase
 		{
 			private ILogger Logger;
 			private ConcurrentDictionary<string, DateTime> WriteTimes = [];
+			private ConcurrentDictionary<string, ulong> FileHashes = [];
 			private string BuildRecordDirectory;
 			private Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = [];
+			private Dictionary<FileReference, CsProjBuildRecordEntry> ReusableBuildRecords = [];
+			private Dictionary<FileReference, CsProjBuildRecordEntry> InvalidBuildRecords = [];
 
 			public Hook(ILogger InLogger, Rules.RulesFileType InRulesFileType)
 			{
@@ -88,6 +92,18 @@ namespace UnrealBuildBase
 				return WriteTimes.GetOrAdd(NormalizedPath, File.GetLastWriteTime);
 			}
 
+			public ulong GetFileHash(string BasePath, string RelativeFilePath)
+			{
+				string NormalizedPath = Path.GetFullPath(RelativeFilePath, BasePath);
+				return FileHashes.GetOrAdd(NormalizedPath, static x =>
+				{
+					using FileStream Stream = File.OpenRead(x);
+					XxHash3 Hasher = new();
+					Hasher.Append(Stream);
+					return Hasher.GetCurrentHashAsUInt64();
+				});
+			}
+
 			public DirectoryReference GetBuildRecordDirectory(DirectoryReference BasePath)
 			{
 				return DirectoryReference.Combine(BasePath, "Intermediate", BuildRecordDirectory);
@@ -101,9 +117,15 @@ namespace UnrealBuildBase
 			public void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> Records)
 			{
 				ValidBuildRecords = new(Records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
+				ReusableBuildRecords = new(Records.Where(x => x.Value.Status == CsProjBuildRecordStatus.InvalidReference));
+				InvalidBuildRecords = new(Records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Invalid));
 			}
 
 			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ValidBuildRecords => ValidBuildRecords;
+
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ReusableBuildRecords => ReusableBuildRecords;
+
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.InvalidBuildRecords => InvalidBuildRecords;
 
 			DirectoryReference CsProjBuildHook.EngineDirectory => Unreal.EngineDirectory;
 
@@ -318,6 +340,7 @@ namespace UnrealBuildBase
 				foreach (CsProjBuildRecordEntry Record in BuildRecords.Values)
 				{
 					Record.Status = CsProjBuildRecordStatus.Invalid;
+					Record.InvalidReason = "build record usage is disabled";
 				}
 				BuildFlags |= BuildFlags.ForceCompile;
 			}
@@ -365,12 +388,13 @@ namespace UnrealBuildBase
 			}
 			else
 			{
-				// when the engine is not installed, delete any build record .json file that is not valid
+				// when the engine is not installed, delete any build record .json file that is not valid.
+				// InvalidReference records are kept: their structure is reused and they are rewritten after the build
 				foreach (CsProjBuildRecordEntry Entry in BuildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Invalid))
 				{
 					if (Entry.BuildRecordFile != null)
 					{
-						Logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\"", Entry.BuildRecordFile);
+						Logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", Entry.BuildRecordFile, Entry.InvalidReason ?? "unknown reason");
 						FileReference.Delete(Entry.BuildRecordFile);
 					}
 				}
@@ -385,7 +409,7 @@ namespace UnrealBuildBase
 					bBuildSuccess = true;
 					return new(ValidBuildRecords.Where(x => FoundProjects.Contains(x.Key)));
 				}
-				Hook.SetValidBuildRecords(ValidBuildRecords);
+				Hook.SetValidBuildRecords(BuildRecords);
 			}
 
 			// Fall back to the slower approach: use msbuild to load csproj files & build as necessary
@@ -513,7 +537,9 @@ namespace UnrealBuildBase
 			// Look for extra files that were found.
 			HashSet<string> newFiles = [.. Files.Values.SelectMany(x => x)];
 			newFiles.ExceptWith(Dependencies);
-			ValidationFailureMessage = newFiles.Count > 0 ? $"Found additional files: {String.Join(Environment.NewLine, newFiles.Order())}" : String.Empty;
+			ValidationFailureMessage = newFiles.Count > 0
+				? $"found {newFiles.Count} additional file(s): {String.Join(", ", newFiles.Order().Take(5))}{(newFiles.Count > 5 ? ", ..." : String.Empty)}"
+				: String.Empty;
 
 			return newFiles.Count == 0;
 		}
@@ -552,9 +578,19 @@ namespace UnrealBuildBase
 			DateTime TargetWriteTime = Hook.GetLastWriteTime(ProjectDirectory, BuildRecord.TargetPath!);
 			if (BuildRecord.TargetBuildTime != TargetWriteTime)
 			{
-				ValidationFailureMessage =
-					$"recorded target build time ({BuildRecord.TargetBuildTime}) does not match {TargetRelativePath} ({TargetWriteTime})";
-				return false;
+				// The target was rewritten; accept it if the content is unchanged (e.g. a re-sync or touch)
+				if (BuildRecord.TargetHash == null)
+				{
+					ValidationFailureMessage =
+						$"recorded target build time ({BuildRecord.TargetBuildTime}) does not match {TargetRelativePath} ({TargetWriteTime}); no recorded content hash";
+					return false;
+				}
+				if (Hook.GetFileHash(ProjectDirectory.FullName, BuildRecord.TargetPath!) != BuildRecord.TargetHash)
+				{
+					ValidationFailureMessage =
+						$"recorded target build time ({BuildRecord.TargetBuildTime}) does not match {TargetRelativePath} ({TargetWriteTime}) and the content hash differs";
+					return false;
+				}
 			}
 
 			foreach (string Dependency in BuildRecord.Dependencies)
@@ -566,10 +602,22 @@ namespace UnrealBuildBase
 					return false;
 				}
 
-				if (Hook.GetLastWriteTime(ProjectDirectory, Dependency) > TargetWriteTime)
+				// Compare against the recorded build time, not the current target write time: when the target
+				// was accepted through its content hash above, the current write time can postdate a real
+				// dependency change and would hide it from this check
+				if (Hook.GetLastWriteTime(ProjectDirectory, Dependency) > BuildRecord.TargetBuildTime)
 				{
-					ValidationFailureMessage = $"{Dependency} is newer than {TargetRelativePath}";
-					return false;
+					// The dependency was rewritten; accept it if the content is unchanged (e.g. a re-sync or touch)
+					if (!BuildRecord.DependencyHashes.TryGetValue(Dependency, out ulong DependencyHash))
+					{
+						ValidationFailureMessage = $"{Dependency} is newer than {TargetRelativePath}; no recorded content hash";
+						return false;
+					}
+					if (Hook.GetFileHash(ProjectDirectory.FullName, Dependency) != DependencyHash)
+					{
+						ValidationFailureMessage = $"{Dependency} is newer than {TargetRelativePath} and the content hash differs";
+						return false;
+					}
 				}
 			}
 
@@ -614,6 +662,7 @@ namespace UnrealBuildBase
 				string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
 				Logger.LogTrace("[{ProjectRelativePath}] {ValidationFailureMessage}", ProjectRelativePath, ValidationFailureMessage);
 				Entry.Status = CsProjBuildRecordStatus.Invalid;
+				Entry.InvalidReason = ValidationFailureMessage;
 				return;
 			}
 
@@ -628,7 +677,10 @@ namespace UnrealBuildBase
 					string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
 					string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
 					Logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} could not be found", ProjectRelativePath, DependencyRelativePath);
+					// Plain Invalid rather than InvalidReference: with no record for the reference this project
+					// must go through a full evaluation and build so that a broken reference surfaces as an error
 					Entry.Status = CsProjBuildRecordStatus.Invalid;
+					Entry.InvalidReason = $"dependency {DependencyRelativePath} could not be found";
 					return;
 				}
 
@@ -637,7 +689,8 @@ namespace UnrealBuildBase
 					string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
 					string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
 					Logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} is not valid", ProjectRelativePath, DependencyRelativePath);
-					Entry.Status = CsProjBuildRecordStatus.Invalid;
+					Entry.Status = CsProjBuildRecordStatus.InvalidReference;
+					Entry.InvalidReason = $"dependency {DependencyRelativePath} is not valid";
 					return;
 				}
 
@@ -649,18 +702,21 @@ namespace UnrealBuildBase
 						string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
 						string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
 						Logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} is newer", ProjectRelativePath, DependencyRelativePath);
-						Entry.Status = CsProjBuildRecordStatus.Invalid;
+						Entry.Status = CsProjBuildRecordStatus.InvalidReference;
+						Entry.InvalidReason = $"dependency {DependencyRelativePath} is newer";
 						return;
 					}
 				}
 				else
 				{
-					if (ReferencedProject.TargetBuildTime != RefEntry.BuildRecord.TargetBuildTime)
+					if (ReferencedProject.TargetBuildTime != RefEntry.BuildRecord.TargetBuildTime
+						&& (ReferencedProject.TargetHash == null || ReferencedProject.TargetHash != RefEntry.BuildRecord.TargetHash))
 					{
 						string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
 						string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
 						Logger.LogTrace("[{ProjectRelativePath}] Existing dependency output time stamp for {DependencyRelativePath} does not match expected value", ProjectRelativePath, DependencyRelativePath);
-						Entry.Status = CsProjBuildRecordStatus.Invalid;
+						Entry.Status = CsProjBuildRecordStatus.InvalidReference;
+						Entry.InvalidReason = $"dependency output time stamp for {DependencyRelativePath} does not match expected value";
 						return;
 					}
 				}

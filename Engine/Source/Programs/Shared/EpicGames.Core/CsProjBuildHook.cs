@@ -34,6 +34,14 @@ namespace EpicGames.Core
 		DateTime GetLastWriteTime(string basePath, string relativeFilePath);
 
 		/// <summary>
+		/// Test the cache for a given file to get the content hash (XxHash3) of the given file
+		/// </summary>
+		/// <param name="basePath">Base path of the file.</param>
+		/// <param name="relativeFilePath">Relative path of the file</param>
+		/// <returns>Content hash of the file.</returns>
+		ulong GetFileHash(string basePath, string relativeFilePath);
+
+		/// <summary>
 		/// Return the build record directory for the given base path (i.e. engine dir or project dir)
 		/// </summary>
 		/// <param name="basePath">The base path for the directory</param>
@@ -57,6 +65,20 @@ namespace EpicGames.Core
 		/// (Optional) Collection of existing build records for projects already been registered as valid, which could be skipped when building
 		/// </summary>
 		IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords { get; }
+
+		/// <summary>
+		/// (Optional) Collection of existing build records that are invalid only because a referenced project
+		/// is not valid; their structure can be reused without evaluating the project, but the project must
+		/// still be rebuilt
+		/// </summary>
+		IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> ReusableBuildRecords { get; }
+
+		/// <summary>
+		/// (Optional) Collection of existing build records that were invalid in their own right. These projects
+		/// must be rebuilt even if a freshly generated record validates, because a fresh record is derived from
+		/// the current on-disk state and cannot see that the existing target was built from different sources
+		/// </summary>
+		IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> InvalidBuildRecords { get; }
 
 		/// <summary>
 		/// Unreal engine directory

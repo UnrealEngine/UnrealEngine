@@ -50,7 +50,7 @@
     </Compile>
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(EpicGamesIncludeGauntletPlugins)' != 'false'">
     <Compile Include="../../../../Platforms/*/Plugins/**/Build/Scripts/Gauntlet/**/*.cs">
       <!-- RecursiveDir metadata expands to [PlatformName]/Source/Programs/[etc]. The Replace() will
       replace everything from the first slash to the end leaving just the platform name. Should the

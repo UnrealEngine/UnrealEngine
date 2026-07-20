@@ -24,6 +24,12 @@ namespace EpicGames.Core
 		/// The time that the target assembly was built (read from the file after the build)
 		/// </summary>
 		public DateTime TargetBuildTime { get; set; } = DateTime.Now;
+
+		/// <summary>
+		/// Content hash (XxHash3) of the referenced project's target assembly, used to accept the
+		/// reference when the build time differs but the assembly is unchanged
+		/// </summary>
+		public ulong? TargetHash { get; set; }
 	}
 
 	/// <summary>
@@ -36,7 +42,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 7;
+		public static readonly int CurrentVersion = 8;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -69,6 +75,12 @@ namespace EpicGames.Core
 		public DateTime TargetBuildTime { get; set; }
 
 		/// <summary>
+		/// Content hash (XxHash3) of the target assembly, used to accept the target when the build
+		/// time differs but the assembly is unchanged
+		/// </summary>
+		public ulong? TargetHash { get; set; }
+
+		/// <summary>
 		/// The build configuration for the target assembly when built
 		/// </summary>
 		public string TargetConfiguration { get; set; } = CurrentConfiguration;
@@ -89,6 +101,12 @@ namespace EpicGames.Core
 		/// file dependencies. Any globs are resolved
 		/// </summary>
 		public HashSet<string> Dependencies { get; set; } = [];
+
+		/// <summary>
+		/// Content hash (XxHash3) per dependency, used to accept a dependency whose timestamp is
+		/// newer than the target but whose content is unchanged (e.g. a re-sync or touch)
+		/// </summary>
+		public Dictionary<string, ulong> DependencyHashes { get; set; } = [];
 
 		/// <summary>
 		/// A glob pattern
@@ -143,6 +161,13 @@ namespace EpicGames.Core
 		/// The build record is invalid
 		/// </summary>
 		Invalid,
+
+		/// <summary>
+		/// The build record is invalid only because a referenced project is not valid; the record's
+		/// own structure (dependencies, globs, target path) is still accurate and can be reused,
+		/// skipping an msbuild evaluation of the project. The project itself must still be rebuilt.
+		/// </summary>
+		InvalidReference,
 	};
 
 	/// <summary>
@@ -172,6 +197,11 @@ namespace EpicGames.Core
 		/// Status of the build record
 		/// </summary>
 		public CsProjBuildRecordStatus Status { get; set; } = CsProjBuildRecordStatus.Unknown;
+
+		/// <summary>
+		/// When the status is invalid, the reason the build record was invalidated
+		/// </summary>
+		public string? InvalidReason { get; set; }
 
 		/// <summary>
 		/// Construct a new entry
