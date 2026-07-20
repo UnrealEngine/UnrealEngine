@@ -32,7 +32,12 @@ FDuplicateDataReader::FDuplicateDataReader(FDuplicatedObjectAnnotation& InDuplic
 	ArPortFlags |= PPF_Duplicate | InPortFlags;
 
 #if USE_STABLE_LOCALIZATION_KEYS
-	if (GIsEditor && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
+	// During cook, keep duplicated texts' authored namespace/key verbatim (no archive namespace => no re-key):
+	// re-keying mints a random FGuid per duplication, which made cooked packages non-deterministic wherever
+	// blueprint components or World Partition cell population duplicated text-bearing objects, and a cook-minted
+	// key also no longer matches what the localization pipeline gathered from the source asset. The re-key only
+	// exists to keep text ids unique for editor loc-gather when content is copied between saved packages.
+	if (GIsEditor && !IsRunningCookCommandlet() && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
 	{
 		SetLocalizationNamespace(TextNamespaceUtil::EnsurePackageNamespace(InDestOuter));
 	}

@@ -17499,7 +17499,10 @@ public:
 		}
 
 #if USE_STABLE_LOCALIZATION_KEYS
-		if (GIsEditor && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
+		// See FDuplicateDataReader: during cook, keep copied texts' authored namespace/key verbatim rather
+		// than re-keying into the destination package (re-keying mints a random guid => non-deterministic
+		// cooked bytes; blueprint reinstancing on load runs through here during cook).
+		if (GIsEditor && !IsRunningCookCommandlet() && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
 		{
 			SetLocalizationNamespace(TextNamespaceUtil::EnsurePackageNamespace(DstObject));
 		}
@@ -17567,7 +17570,8 @@ public:
 		ArIgnoreArchetypeRef = bIgnoreArchetypeRef;
 
 #if USE_STABLE_LOCALIZATION_KEYS
-		if (GIsEditor && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
+		// See FDuplicateDataReader: no re-keying into the destination package during cook (determinism).
+		if (GIsEditor && !IsRunningCookCommandlet() && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
 		{
 			SetLocalizationNamespace(TextNamespaceUtil::EnsurePackageNamespace(Obj));
 		}
@@ -17679,7 +17683,8 @@ public:
 		ArIgnoreClassRef = true;
 
 #if USE_STABLE_LOCALIZATION_KEYS
-		if (GIsEditor && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
+		// See FDuplicateDataReader: no re-keying into the destination package during cook (determinism).
+		if (GIsEditor && !IsRunningCookCommandlet() && !(ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
 		{
 			SetLocalizationNamespace(TextNamespaceUtil::EnsurePackageNamespace(DstObject));
 		}
