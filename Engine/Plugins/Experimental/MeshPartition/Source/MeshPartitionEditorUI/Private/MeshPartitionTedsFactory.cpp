@@ -262,7 +262,7 @@ namespace LocalQueryLogic
 						Context.AddColumns<FIsMegaMeshActiveInOutlinerTag>(Row);
 					}
 
-					FQueryResult Result2 = Context.RunSubquery(1, LayerRow, CreateSubqueryCallbackBinding([Row](ISubqueryContext& SubContext, RowHandle SubqueryRow,
+					FQueryResult Result2 = Context.RunSubquery(0, LayerRow, CreateSubqueryCallbackBinding([Row](ISubqueryContext& SubContext, RowHandle SubqueryRow,
 						FTypedElementRowReferenceColumn& RefRow, FMegaMeshRowParentColumn& MegaMeshChildren)
 						{
 							MegaMeshChildren.ChildrenSet.Add(Row, 0);
@@ -282,66 +282,37 @@ namespace LocalQueryLogic
 		}
 	}
 
-	void HandlePotentialLayerRemoval(IQueryContext& Context, RowHandle Row, FTypedElementUObjectColumn& Object, FMegaMeshReferenceColumn& MeshReference, FMegaMeshLayerNameColumn& LayerNameColumn, FMegaMeshRowParentColumn& Parent)
+	// Remove a modifier row from its parent layer's ChildrenSet in-place and clear the modifier's parent.
+	void DetachModifierFromLayer(IQueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& Parent, const bool bModifierRowBeingRemoved)
 	{
 		if (!Context.IsRowAvailable(Parent.Parent))
 		{
 			return;
 		}
 
-		if (MeshPartition::UModifierComponent* Modifier = Cast<MeshPartition::UModifierComponent>(Object.Object); Modifier != nullptr)
+		const RowHandle LayerRow = Parent.Parent;
+
+		Context.RunSubquery(0, LayerRow,
+			CreateSubqueryCallbackBinding([Row](ISubqueryContext& SubContext, RowHandle SubqueryRow,
+				FTypedElementRowReferenceColumn& RefRow,
+				FMegaMeshRowParentColumn& MegaMeshChildren,
+				FMegaMeshLayerNameColumn& LayerNameColumn)
+			{
+				MegaMeshChildren.ChildrenSet.Remove(Row);
+			}));
+
+		Parent.Parent = InvalidRowHandle;
+		if (!bModifierRowBeingRemoved)
 		{
-			RowHandle LayerRow = Parent.Parent;
-			FMegaMeshRowParentColumn LayerHierarchyColumn;
-
-			FQueryResult Result2 = Context.RunSubquery(1, LayerRow, CreateSubqueryCallbackBinding([&LayerHierarchyColumn](ISubqueryContext& Context, RowHandle SubqueryRow,
-				FTypedElementRowReferenceColumn& RefRow, FMegaMeshRowParentColumn& MegaMeshChildren, FMegaMeshLayerNameColumn& LayerNameColumn)
-				{
-					LayerHierarchyColumn = MegaMeshChildren;
-				}));
-
-			int32 ModifierPriority;
-			LayerHierarchyColumn.ChildrenSet.RemoveAndCopyValue(Row, ModifierPriority);
-			Parent.Parent = InvalidRowHandle;
 			Context.SetParentRow(Row, InvalidRowHandle);
 			Context.AddColumns<FTypedElementSyncBackToWorldTag>(Row);
-
-			if (LayerHierarchyColumn.ChildrenSet.IsEmpty())
-			{
-				RowHandle MeshRow = LayerHierarchyColumn.Parent;
-				if (Context.IsRowAvailable(MeshRow))
-				{
-					FMegaMeshRowParentColumn MeshHierarchyColumn;
-
-					FQueryResult Result = Context.RunSubquery(0, MeshRow, CreateSubqueryCallbackBinding([&MeshHierarchyColumn](ISubqueryContext& Context, RowHandle SubqueryRow,
-						FTypedElementUObjectColumn& MegaMeshObject, FMegaMeshRowParentColumn& MegaMeshChildren)
-						{
-							MeshHierarchyColumn = MegaMeshChildren;
-						}));
-
-					int32 LayerPriority;
-					MeshHierarchyColumn.ChildrenSet.RemoveAndCopyValue(LayerRow, LayerPriority);
-
-					Context.AddColumn<FMegaMeshRowParentColumn>(MeshRow, MoveTemp(MeshHierarchyColumn));
-					Context.AddColumns<FTypedElementSyncBackToWorldTag>(MeshRow);
-
-				}
-				Context.RemoveRow(LayerRow);
-			}
-			else
-			{
-				Context.AddColumn<FMegaMeshRowParentColumn>(LayerRow, MoveTemp(LayerHierarchyColumn));
-				Context.AddColumns<FTypedElementSyncBackToWorldTag>(LayerRow);
-
-			}
-
 		}
 	}
 
 
 	void HandlePotentialLayerAddAndRemoval(IQueryContext& Context, RowHandle Row, FTypedElementUObjectColumn& Object, FMegaMeshReferenceColumn& MeshReference, FMegaMeshLayerNameColumn& LayerNameColumn, FMegaMeshRowParentColumn& Parent)
 	{
-		LocalQueryLogic::HandlePotentialLayerRemoval(Context, Row, Object, MeshReference, LayerNameColumn, Parent);
+		DetachModifierFromLayer(Context, Row, Parent, /*bModifierRowBeingRemoved*/ false);
 		LocalQueryLogic::HandlePotentialLayerAdd(Context, Row, Object, MeshReference, LayerNameColumn);
 
 		Context.RemoveColumns<FMegaMeshLayerUpdatedTag>(Row);
@@ -433,7 +404,7 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Create needed layers when modifier is created."),
+			TEXT("Detach modifier from old layer and attach to new layer when its type changes."),
 			FObserver::OnAdd<FMegaMeshLayerUpdatedTag>(),
 			[](IQueryContext& Context, RowHandle Row, FTypedElementUObjectColumn& Object, FMegaMeshReferenceColumn& MeshReference, FMegaMeshLayerNameColumn& LayerNameColumn, FMegaMeshRowParentColumn& Parent)
 			{
@@ -443,7 +414,22 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.Where()
 		.All<FIsMegaMeshModifierTag>()
 		.DependsOn()
-		.SubQuery(MegaMeshQueryRW)
+		.SubQuery(DefinitionLayerQueryRW)
+		.Compile()
+	);
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Detach modifier from its layer when the modifier row is removed."),
+			FObserver::OnRemove<FIsMegaMeshModifierTag>(),
+			[](IQueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& Parent)
+			{
+				LocalQueryLogic::DetachModifierFromLayer(Context, Row, Parent, /*bModifierRowBeingRemoved*/ true);
+			})
+		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
+		.Where()
+		.All<FIsMegaMeshModifierTag>()
+		.DependsOn()
 		.SubQuery(DefinitionLayerQueryRW)
 		.Compile()
 	);
@@ -532,6 +518,7 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.Compile()
 	);
 
+	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::RemoveEmptyLayerRows);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::ResolveLayerRows);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::ResolveBoundsFiltering);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::GenerateModifierSortKeys);
@@ -1100,6 +1087,45 @@ void UMegaMeshTedsFactory::ResolveBoundsFiltering()
 	}
 }
 
+void UMegaMeshTedsFactory::RemoveEmptyLayerRows()
+{
+	using namespace Editor::DataStorage;
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
+	// Collect layer rows with empty ChildrenSets
+	FRowHandleArray EmptyLayers;
+	DataStorage->RunQuery(DefinitionLayerQueryRO, Queries::CreateDirectQueryCallbackBinding(
+		[DataStorage, &EmptyLayers](IDirectQueryContext& Context, const RowHandle* Rows)
+		{
+			const FRowHandleArrayView AllLayers(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique);
+			for (const RowHandle LayerRow : AllLayers)
+			{
+				const FMegaMeshRowParentColumn* HierarchyColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow);
+				if (HierarchyColumn && HierarchyColumn->ChildrenSet.IsEmpty())
+				{
+					EmptyLayers.Add(LayerRow);
+				}
+			}
+		}));
+
+	for (const RowHandle LayerRow : EmptyLayers.GetRows())
+	{
+		// Remove the layer from its parent mesh's ChildrenSet.
+		const FMegaMeshRowParentColumn* LayerParent = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow);
+		if (LayerParent && DataStorage->IsRowAvailable(LayerParent->Parent))
+		{
+			const RowHandle MeshRow = LayerParent->Parent;
+			FMegaMeshRowParentColumn* MeshHierarchy = DataStorage->GetColumn<FMegaMeshRowParentColumn>(MeshRow);
+			if (MeshHierarchy)
+			{
+				MeshHierarchy->ChildrenSet.Remove(LayerRow);
+				DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(MeshRow);
+			}
+		}
+		DataStorage->RemoveRow(LayerRow);
+	}
+}
+
 void UMegaMeshTedsFactory::ResolveLayerRows()
 {
 	using namespace Editor::DataStorage;
@@ -1168,9 +1194,9 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 			else if (LayerRow != InvalidRowHandle)
 			{
 				// A mapping exists but the row is no longer available (deleted by
-				// HandlePotentialLayerRemoval in an observer context, with mapping
-				// cleanup deferred). Skip this modifier and let it resolve on the
-				// next cycle when the stale mapping has been cleaned up.
+				// RemoveEmptyLayerRows, with mapping cleanup deferred). Skip this
+				// modifier and let it resolve on the next cycle when the stale
+				// mapping has been cleaned up.
 				continue;
 			}
 			else

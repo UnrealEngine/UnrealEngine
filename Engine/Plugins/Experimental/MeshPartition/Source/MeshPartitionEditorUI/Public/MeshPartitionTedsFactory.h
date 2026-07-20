@@ -54,6 +54,7 @@ private:
 	std::atomic<bool> bShouldResolveBoundsFiltering = false;
 
 	void ResolveLayerRows();
+	void RemoveEmptyLayerRows();
 	void GenerateModifierSortKeys();
 	void ResolveBoundsFiltering();
 	void CleanMegaMeshRows(uint32 MapFlags);
