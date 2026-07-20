@@ -1006,6 +1006,14 @@ void verse::material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 			RefreshNestedMaterialLink(FieldProperty);
 		}
 	}
+	// An empty event means an unspecified set of properties changed (e.g. undo/redo via PostEditUndo -> PostEditChange), so push all parameters.
+	else if (MID)
+	{
+		if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID->IsInitialized())
+		{
+			verse::MaterialReflection::SetMaterialParametersFromVerseMaterial(MID, this);
+		}
+	}
 }
 
 void verse::material::ConditionalCreateMID()
