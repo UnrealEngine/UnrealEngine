@@ -402,13 +402,20 @@ void SMemAllocTableTreeView::OnQueryInvalidated()
 
 void SMemAllocTableTreeView::ResetAndStartQuery()
 {
-	// Apply the "Default" or the "Heap" preset.
-	const TArray<TSharedRef<ITableTreeViewPreset>>* ViewPresets = GetAvailableViewPresets();
-	if (ViewPresets && ViewPresets->Num() > 3)
+	// Apply the "Default" or the "Heap" preset, but only when the heap alloc inclusion changes,
+	// so re-running a query in the same window preserves the user's view configuration.
+	const bool bHasHeap = HasHeapAllocs();
+	if (bHasHeap != bLastQueryIncludedHeapAllocs)
 	{
-		constexpr int32 DefaultPresetIndex = 0;
-		constexpr int32 HeapPresetIndex = 2;
-		SelectViewPreset((*ViewPresets)[HasHeapAllocs() ? HeapPresetIndex : DefaultPresetIndex].ToSharedPtr());
+		bLastQueryIncludedHeapAllocs = bHasHeap;
+
+		const TArray<TSharedRef<ITableTreeViewPreset>>* ViewPresets = GetAvailableViewPresets();
+		if (ViewPresets && ViewPresets->Num() > 3)
+		{
+			constexpr int32 DefaultPresetIndex = 0;
+			constexpr int32 HeapPresetIndex = 2;
+			SelectViewPreset((*ViewPresets)[bHasHeap ? HeapPresetIndex : DefaultPresetIndex].ToSharedPtr());
+		}
 	}
 
 	TableRowNodes.Reset();

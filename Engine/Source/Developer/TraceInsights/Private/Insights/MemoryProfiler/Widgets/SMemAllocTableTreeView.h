@@ -196,6 +196,7 @@ private:
 	FText SelectionStatsText;
 	FStopwatch QueryStopwatch;
 	bool bHasPendingQueryReset = false;
+	bool bLastQueryIncludedHeapAllocs = false;
 	bool bIsCallstackGroupingByFunction = true;
 };
 
