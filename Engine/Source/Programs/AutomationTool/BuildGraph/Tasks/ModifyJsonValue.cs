@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace AutomationTool.Tasks
@@ -82,6 +83,8 @@ namespace AutomationTool.Tasks
 
 				string newContents = JsonSerializer.Serialize(paramObj, new JsonSerializerOptions { WriteIndented = true });
 				await File.WriteAllTextAsync(jsonFile, newContents, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+				Logger.LogInformation("ModifyJsonValue: Updated contents of \"{JsonFile}\".", jsonFile);
 			}
 		}
 
