@@ -181,7 +181,7 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 15, DownloadRequired,
 // InstallCacheDefragError. Now a distinct error identity so callers can
 // differentiate hash-consistency failures from the space-related defrag path.
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 16, InstallCacheDefragHashMismatchError,
-	"{CasType CAS} - Install cache defrag aborted due to chunk hash mismatch. ChunkId={ChunkId} Expected={ExpectedHash} Actual={ActualHash}",
+	"{CasType} CAS - Install cache defrag aborted due to chunk hash mismatch. ChunkId={ChunkId} Expected={ExpectedHash} Actual={ActualHash}",
 	(FIoChunkId, ChunkId),
 	(FString, ExpectedHash),
 	(FString, ActualHash),
