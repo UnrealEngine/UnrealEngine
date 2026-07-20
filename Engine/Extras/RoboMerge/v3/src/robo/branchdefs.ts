@@ -32,6 +32,7 @@ export interface BotConfig {
 	badgeUrlOverride: string
 	branchNamesToIgnore: string[]
 	enableBackout: boolean
+	ignoreUnknownTargets: boolean
 
 	macros: { [name: string]: string[] }
 }
@@ -121,6 +122,7 @@ const nodeOptionFieldsPrototype = {
 	graphFilteredEdges: [''],
 	disallowDeadend: false,
 	enableBackout: true,
+	ignoreUnknownTargets: false,
 
 	streamServer: undefined as string | undefined,
 	streamDepot: '',
@@ -334,6 +336,7 @@ export class BranchDefs {
 			aliases: [],
 			branchNamesToIgnore: [],
 			enableBackout: true,
+			ignoreUnknownTargets: false,
 			macros: {},
 			badgeUrlOverride: ''
 		}

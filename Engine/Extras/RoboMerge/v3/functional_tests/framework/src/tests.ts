@@ -46,6 +46,7 @@ import { StompWithAdd } from './tests/stomp-with-add'
 import { StompWithBranch } from './tests/stomp-with-branch'
 import { StompWithDelete } from './tests/stomp-with-delete'
 import { SyntaxErrorOnUnknownBranch } from './tests/syntax-error-on-unknown-branch'
+import { IgnoreUnknownTargetsNode } from './tests/ignore-unknown-targets'
 import { SyntaxErrorPrefixTypo } from './tests/syntax-error-prefix-typo'
 import { SyntaxErrDeferDefaultBot, SyntaxErrDeferNonDefaultBot } from './tests/syntax-error-deferred-multibot'
 import { ManualEdgeMerges } from './tests/manual-edge-merges'
@@ -312,7 +313,8 @@ async function go() {
 		new BackoutSimple(p4),
 		new BackoutRedirectToOriginal(p4),
 		new BackoutDisabledNode(p4),
-		new BackoutMultiFile(p4)
+		new BackoutMultiFile(p4),
+		new IgnoreUnknownTargetsNode(p4) //90
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

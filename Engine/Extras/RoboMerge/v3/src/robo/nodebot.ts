@@ -24,7 +24,7 @@ import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { changelistFilters, computeTargets, descriptionParsers, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changelistFilters, computeTargets, descriptionParsers, ignoreUnknownTargetsFor, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { GraphAPI } from './graph';
 
 /**********************************
@@ -2493,7 +2493,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				return info
 			}
 			if (state === 'no-default-bot' && parsedLines.hasDefaultBotDirective) {
-				if (!RoboArgs.ignoreUnknownTargets) {
+				if (!ignoreUnknownTargetsFor(this.branch)) {
 					info.errors = [`Default bot #ROBOMERGE directive found but this node has no default bot — use #ROBOMERGE[${this.graphBotName}] to target this bot explicitly`]
 					return info
 				}
