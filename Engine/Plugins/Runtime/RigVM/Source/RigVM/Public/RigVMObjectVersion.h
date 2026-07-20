@@ -114,7 +114,11 @@ namespace ERigVMCookVersion
 		// make sure to always serialize it so that we can decide
 		// in code if we want to utilize it.
 		AlwaysSerializeLocalizedRegistry,
-		
+
+		// GetTypeHash(FRigVMFunctionCompilationData) now sorts its map inputs so FunctionHash is a pure
+		// function of the compilation content (cook determinism); rebuild cooked rigs against the new hashes.
+		StableFunctionCompilationHash,
+
 		LatestVersion
 	};
 }

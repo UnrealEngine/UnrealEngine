@@ -1242,13 +1242,31 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				{
 					if (FRigVMGraphFunctionData* FunctionData = ReferenceNode->GetReferencedFunctionHeader().GetFunctionData())
 					{
+						// Cooked output must be deterministic: whether a referenced function's PERSISTED
+						// compilation data is used or the function is recompiled in-session depends on load
+						// order (the dependency-hash check below goes dirty whenever a dependency was already
+						// recompiled in memory), and persisted data authored in a different editor session does
+						// not byte-match an in-cook recompile. Mixing the two sources made the FunctionHash
+						// values serialized into cooked rig bytecode vary run to run. During cook, always
+						// recompile so every value comes from one deterministic source; the editor keeps the
+						// persisted fast-path for iteration speed.
+						if (IsRunningCookCommandlet())
+						{
+							FunctionData->ClearCompilationData();
+						}
+
 						// Clear compilation data if compiled with outdated dependency data
 						if (FunctionData->CompilationData.IsValid())
 						{
 							for (const TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : FunctionData->Header.Dependencies)
 							{
 								bool bDirty = true;
-								if (IRigVMGraphFunctionHost* HostObj = Cast<IRigVMGraphFunctionHost>(Pair.Key.HostObject.ResolveObject()))
+								UObject* HostObject = Pair.Key.HostObject.ResolveObject();
+								if (!HostObject)
+								{
+									HostObject = Pair.Key.HostObject.TryLoad();
+								}
+								if (IRigVMGraphFunctionHost* HostObj = Cast<IRigVMGraphFunctionHost>(HostObject))
 								{
 									if (FRigVMGraphFunctionData* DependencyData = HostObj->GetRigVMGraphFunctionStore()->FindFunction(Pair.Key))
 									{
