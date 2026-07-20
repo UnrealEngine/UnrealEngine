@@ -450,7 +450,7 @@ void SetupCapsuleShadowingParameters(
 	const FIntRect& ScissorRect,
 	int32 DownsampleFactor,
 	float MaxOcclusionDistance,
-	const FScene* Scene,
+	const FScene& Scene,
 	const FViewInfo& View,
 	const uint32 ViewIndex,
 
@@ -528,7 +528,7 @@ void SetupCapsuleShadowingParameters(
 	Parameters.ScissorRectMinAndSize = FIntRect(ScissorRect.Min, ScissorRect.Size());
 	Parameters.DownsampleFactor = DownsampleFactor;
 
-	Parameters.IndirectCapsuleSelfShadowingIntensity = Scene->DynamicIndirectShadowsSelfShadowingIntensity;
+	Parameters.IndirectCapsuleSelfShadowingIntensity = Scene.DynamicIndirectShadowsSelfShadowingIntensity;
 	Parameters.MaxOcclusionDistance = MaxOcclusionDistance;
 
 	Parameters.NumShadowCapsules = NumShadowCapsules;
@@ -541,8 +541,8 @@ void SetupCapsuleShadowingParameters(
 	const float CosFadeStartAngleValue = FMath::Cos(GCapsuleShadowFadeAngleFromVertical);
 	Parameters.CosFadeStartAngle = FVector2f(CosFadeStartAngleValue, 1.0f / (1.0f - CosFadeStartAngleValue));
 
-	Parameters.DFObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene->DistanceFieldSceneData);
-	Parameters.DFAtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, Scene->DistanceFieldSceneData);
+	Parameters.DFObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene.DistanceFieldSceneData);
+	Parameters.DFAtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, Scene.DistanceFieldSceneData);
 }
 
 bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
@@ -553,8 +553,8 @@ bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
 	bool bProjectingForForwardShading)
 {
 	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
-	const FScene* Scene = SceneRenderer.Scene;
-	const FStaticShaderPlatform ShaderPlatform = Scene->GetShaderPlatform();
+	const FScene& Scene = Extension.Scene;
+	const FStaticShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 	const FViewFamilyInfo& ViewFamily = *SceneRenderer.GetViewFamily();
 	TArray<FViewInfo>& Views = SceneRenderer.Views;
 
@@ -605,11 +605,11 @@ bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
 			int32 OriginalCapsuleIndex = CapsuleShapeData.Num();
 
 			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
-			Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(Shadow->GetParentSceneInfo()->GetPersistentIndex(), ShadowGroupPrimitiveIds);
+			Scene.GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(Shadow->GetParentSceneInfo()->GetPersistentIndex(), ShadowGroupPrimitiveIds);
 
 			for (FPersistentPrimitiveIndex ShadowGroupPrimitiveId : ShadowGroupPrimitiveIds)
 			{
-				const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
+				const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
 
 				if (PrimitiveSceneInfo->Proxy->CastsDynamicShadow())
 				{
@@ -854,7 +854,7 @@ struct IndirectCapsuleShadowsResources
 
 static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 	FRDGBuilder& GraphBuilder,
-	const FScene* Scene,
+	const FScene& Scene,
 	const FViewInfo& View, 
 	int32& NumCapsuleShapes, 
 	int32& NumMeshesWithCapsules, 
@@ -868,14 +868,14 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 	Output.IndirectShadowLightDirectionSRV = nullptr;
 
 	const float CosFadeStartAngle = FMath::Cos(GCapsuleShadowFadeAngleFromVertical);
-	const FSkyLightSceneProxy* SkyLight = Scene ? Scene->SkyLight : NULL;
+	const FSkyLightSceneProxy* SkyLight = Scene.SkyLight;
 
 	TArray<FCapsuleShape3f> CapsuleShapeData;
 	TArray<FVector4f> CapsuleLightSourceData;
 	TArray<int32, TInlineAllocator<1>> MeshDistanceFieldCasterIndices;
 	TArray<FVector4f> DistanceFieldCasterLightSourceData;
 
-	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = Scene && (Scene->VolumetricLightmapSceneData.HasData() || (Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled));
+	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = Scene.VolumetricLightmapSceneData.HasData() || (Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled);
 
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < View.IndirectShadowPrimitives.Num(); PrimitiveIndex++)
 	{
@@ -939,11 +939,11 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 			const int32 OriginalNumMeshDistanceFieldCasters = MeshDistanceFieldCasterIndices.Num();
 
 			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
-			Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(PrimitiveSceneInfo->GetPersistentIndex(), ShadowGroupPrimitiveIds);
+			Scene.GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(PrimitiveSceneInfo->GetPersistentIndex(), ShadowGroupPrimitiveIds);
 
 			for (FPersistentPrimitiveIndex ShadowGroupPrimitiveId : ShadowGroupPrimitiveIds)
 			{
-				const FPrimitiveSceneInfo* GroupPrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
+				const FPrimitiveSceneInfo* GroupPrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
 
 				if (GroupPrimitiveSceneInfo->Proxy->CastsDynamicShadow())
 				{
@@ -1028,8 +1028,8 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 
 			TShaderMapRef<FComputeLightDirectionFromVolumetricLightmapCS> ComputeShader(View.ShaderMap);
 
-			uint32 SkyLightMode = Scene->SkyLight && Scene->SkyLight->bWantsStaticShadowing ? 1 : 0;
-			SkyLightMode = Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled ? 2 : SkyLightMode;
+			uint32 SkyLightMode = Scene.SkyLight && Scene.SkyLight->bWantsStaticShadowing ? 1 : 0;
+			SkyLightMode = Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled ? 2 : SkyLightMode;
 
 			const int32 GroupSize = FMath::DivideAndRoundUp(NumLightDataElements, GComputeLightDirectionFromVolumetricLightmapGroupSize);
 
@@ -1059,11 +1059,11 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 void FCapsuleShadowSceneExtensionRenderer::RenderIndirectCapsuleShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
 {
 	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
-	const FScene* Scene = SceneRenderer.Scene;
+	const FScene& Scene = Extension.Scene;
 	const FViewFamilyInfo& ViewFamily = *SceneRenderer.GetViewFamily();
 	TArray<FViewInfo>& Views = SceneRenderer.Views;
 
-	if (!SupportsCapsuleIndirectShadows(Scene->GetShaderPlatform())
+	if (!SupportsCapsuleIndirectShadows(Scene.GetShaderPlatform())
 		|| !ViewFamily.EngineShowFlags.DynamicShadows
 		|| !ViewFamily.EngineShowFlags.CapsuleShadows)
 	{
@@ -1305,10 +1305,10 @@ void FCapsuleShadowSceneExtensionRenderer::RenderCapsuleShadowsForMovableSkyligh
 	FRDGTextureRef& BentNormalOutput)
 {
 	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
-	const FScene* Scene = SceneRenderer.Scene;
+	const FScene& Scene = Extension.Scene;
 	const FViewFamilyInfo& ViewFamily = *SceneRenderer.GetViewFamily();
 
-	if (SupportsCapsuleIndirectShadows(Scene->GetShaderPlatform())
+	if (SupportsCapsuleIndirectShadows(Scene.GetShaderPlatform())
 		&& ViewFamily.EngineShowFlags.CapsuleShadows)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderCapsuleShadowsSkylight);
