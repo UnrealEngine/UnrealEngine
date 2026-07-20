@@ -369,6 +369,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 			FVulkanTexture* Texture = ResourceCast(ColorEntry.RenderTarget);
 			check(Texture);
 			const FRHITextureDesc& TextureDesc = Texture->GetDesc();
+			const bool bIsMemoryless = EnumHasAnyFlags(TextureDesc.Flags, TexCreate_Memoryless);
 
 			VkExtent2D& Extent = RenderingInfo.renderArea.extent;
 			const uint32 ExtentWidth = FMath::Max(1, TextureDesc.Extent.X >> ColorEntry.MipIndex);
@@ -382,8 +383,8 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 
 			AttachmentInfo.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 			AttachmentInfo.loadOp = RenderTargetLoadActionToVulkan(GetLoadAction(ColorEntry.Action));
-			AttachmentInfo.storeOp = RenderTargetStoreActionToVulkan(GetStoreAction(ColorEntry.Action));
-			ensure(!EnumHasAnyFlags(TextureDesc.Flags, TexCreate_Memoryless) || (AttachmentInfo.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE));
+			AttachmentInfo.storeOp = RenderTargetStoreActionToVulkan(GetStoreAction(ColorEntry.Action), bIsMemoryless);
+			ensure(!bIsMemoryless || (AttachmentInfo.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE));
 
 			if (AttachmentInfo.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR)
 			{
@@ -428,6 +429,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		check(Texture);
 		const FRHITextureDesc& TextureDesc = Texture->GetDesc();
 		check(IsDepthOrStencilFormat(TextureDesc.Format));
+		const bool bIsMemoryless = EnumHasAnyFlags(TextureDesc.Flags, TexCreate_Memoryless);
 
 		OutRenderingInfo.PartialDepthAttachmentView = Texture->PartialView;
 
@@ -454,8 +456,8 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 			{
 				DepthAttachmentInfo.imageLayout = CurrentDepthLayout;
 				DepthAttachmentInfo.loadOp = RenderTargetLoadActionToVulkan(GetLoadAction(GetDepthActions(InRenderPassInfo.DepthStencilRenderTarget.Action)));
-				DepthAttachmentInfo.storeOp = RenderTargetStoreActionToVulkan(GetStoreAction(GetDepthActions(InRenderPassInfo.DepthStencilRenderTarget.Action)));
-				ensure(!EnumHasAnyFlags(TextureDesc.Flags, TexCreate_Memoryless) || (DepthAttachmentInfo.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE));
+				DepthAttachmentInfo.storeOp = RenderTargetStoreActionToVulkan(GetStoreAction(GetDepthActions(InRenderPassInfo.DepthStencilRenderTarget.Action)), bIsMemoryless);
+				ensure(!bIsMemoryless || (DepthAttachmentInfo.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE));
 
 				bIsDepthStore = (DepthAttachmentInfo.storeOp == VK_ATTACHMENT_STORE_OP_STORE);
 			}
@@ -485,7 +487,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 			{
 				StencilAttachmentInfo.imageLayout = CurrentStencilLayout;
 				StencilAttachmentInfo.loadOp = RenderTargetLoadActionToVulkan(GetLoadAction(GetStencilActions(InRenderPassInfo.DepthStencilRenderTarget.Action)));
-				StencilAttachmentInfo.storeOp = RenderTargetStoreActionToVulkan(GetStoreAction(GetStencilActions(InRenderPassInfo.DepthStencilRenderTarget.Action)));
+				StencilAttachmentInfo.storeOp = RenderTargetStoreActionToVulkan(GetStoreAction(GetStencilActions(InRenderPassInfo.DepthStencilRenderTarget.Action)), bIsMemoryless);
 
 				bIsStencilStore = (StencilAttachmentInfo.storeOp == VK_ATTACHMENT_STORE_OP_STORE);
 			}
