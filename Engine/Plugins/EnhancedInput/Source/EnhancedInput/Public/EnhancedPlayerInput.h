@@ -230,7 +230,19 @@ public:
 	 * @return true if the key was in the ignored set and was removed; false if it was not present.
 	 */
 	UE_API bool RemoveIgnoredKey(const FKey& Key);
-	
+
+	/**
+	 * Returns true if the given key is currently held, or was pressed earlier in the current frame
+	 * with no matching release yet.
+	 *
+	 * Unlike a raw FKeyState::bDown check, this also accounts for IE_Pressed events that are still
+	 * queued in the key state's event accumulator and have not yet been swapped into bDown by the next
+	 * input-processing tick. The mapping rebuild path uses this so that a key pressed in the same frame
+	 * a mapping context is added is correctly recognized as "pressed" for
+	 * FModifyContextOptions::bIgnoreAllPressedKeysUntilRelease.
+	 */
+	UE_API bool IsKeyDownOrPendingPress(const FKey& Key) const;
+
 protected:
 
 	/**

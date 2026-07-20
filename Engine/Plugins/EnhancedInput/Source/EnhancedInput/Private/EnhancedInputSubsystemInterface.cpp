@@ -50,6 +50,14 @@ static FAutoConsoleVariableRef GCVarTrackKeysForAllActionMappings(
 	TEXT("If true, keep track of ALL keys mapped to each action, regardless of whether that mapping has been configured to consume legacy keys. This is needed for Enhanced Input bindings to respect legacy key consumption.")
 );
 
+static bool bIgnorePressedKeysPendingSwapOnRebuild = true;
+static FAutoConsoleVariableRef CVarIgnorePressedKeysPendingSwapOnRebuild(
+	TEXT("EnhancedInput.IgnorePressedKeysPendingSwapOnRebuild"),
+	bIgnorePressedKeysPendingSwapOnRebuild,
+	TEXT("If true, FModifyContextOptions::bIgnoreAllPressedKeysUntilRelease also honors keys that were pressed earlier in the same frame that the mapping rebuild runs.\n")
+		TEXT("Those presses are still queued in the key state event accumulator and have not yet set FKeyState::bDown, so checking bDown alone misses them and the held key fires immediately on the next tick (UE-373710). This CVar will be removed in a future release.")
+);
+
 template<typename T>
 void DeepCopyPtrArray(const TArray<T*>& From, TArray<T*>& To)
 {
@@ -1077,8 +1085,23 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 				// mappings. Rebuilt mappings preserve trigger state in the scope above
 				if (bIgnoreAllPressedKeysUntilReleaseOnRebuild && Mapping.Action->ValueType == EInputActionValueType::Boolean)
 				{
-					const FKeyState* KeyState = PlayerInput->GetKeyState(Mapping.Key);
-					if (KeyState && KeyState->bDown)
+					// Honor keys pressed earlier this frame, not just keys already swapped into bDown.
+					// AddMappingContext is commonly called synchronously (bForceImmediately) in response
+					// to the same key press that should be ignored; at that point the IE_Pressed event is
+					// still queued in the accumulator and bDown is false, so a raw bDown check misses it
+					// and the action fires immediately - i.e. the option appears to do nothing (UE-373710).
+					bool bKeyConsideredPressed;
+					if (bIgnorePressedKeysPendingSwapOnRebuild)
+					{
+						bKeyConsideredPressed = PlayerInput->IsKeyDownOrPendingPress(Mapping.Key);
+					}
+					else
+					{
+						const FKeyState* KeyState = PlayerInput->GetKeyState(Mapping.Key);
+						bKeyConsideredPressed = (KeyState && KeyState->bDown);
+					}
+
+					if (bKeyConsideredPressed)
 					{
 						PlayerInput->AddIgnoredKey(Mapping.Key, Mapping.Action);
 					}

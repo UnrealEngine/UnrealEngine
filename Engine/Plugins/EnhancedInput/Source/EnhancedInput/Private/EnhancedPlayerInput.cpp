@@ -625,6 +625,33 @@ bool UEnhancedPlayerInput::RemoveIgnoredKey(const FKey& Key)
 	return KeysWithIgnoredMappings.Remove(Key) > 0;
 }
 
+bool UEnhancedPlayerInput::IsKeyDownOrPendingPress(const FKey& Key) const
+{
+	const FKeyState* KeyState = GetKeyState(Key);
+	if (!KeyState)
+	{
+		return false;
+	}
+
+	// Already swapped into bDown by a prior tick's ProcessInputStack.
+	if (KeyState->bDown)
+	{
+		return true;
+	}
+
+	// A key pressed earlier in the same frame has its IE_Pressed event queued in the EventAccumulator
+	// but not yet applied to bDown (UPlayerInput sets bDown only in ProcessNonAxesKeys during the next
+	// input tick). Deliberately exclude EventCounts from this check: EvaluateKeyMapState swaps events
+	// there and ProcessNonAxesKeys folds them into bDown within the same input tick, so bDown already
+	// represents them, and counting them again would let an already-applied release (stale from the
+	// previous tick) cancel out a genuinely pending press - e.g. a key released on tick N and
+	// re-pressed later in the same frame as the rebuild.
+	const int32 PendingPressDelta =
+		KeyState->EventAccumulator[IE_Pressed].Num() - KeyState->EventAccumulator[IE_Released].Num();
+
+	return PendingPressDelta > 0;
+}
+
 void UEnhancedPlayerInput::SetCurrentInputMode(const FGameplayTagContainer& NewMode)
 {
 	CurrentInputMode = NewMode;

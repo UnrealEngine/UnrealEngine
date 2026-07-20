@@ -726,3 +726,164 @@ bool FInputSystemFlushIgnoreClearsOnReleaseTest::RunTest(const FString& Paramete
 
 	return true;
 }
+
+// Shared setup for the UE-373710 tests below: builds a context that maps TestKey -> TestAction
+// (Boolean) with a Pressed trigger and bound listeners, then removes the context so the mapping is
+// absent. Returns with the player set up so the test can press TestKey and add the context back while
+// the press is in flight. Mirrors AnActionIsMappedToAKey but tears the mapping down afterwards so the
+// later AddMappingContext produces a genuinely NEW mapping (the path that consults
+// bIgnoreAllPressedKeysUntilRelease).
+static void GivenAReleasedContextMappingTestKeyToABooleanAction(UControllablePlayer& Data)
+{
+	AnInputContextIsAppliedToAPlayer(Data, TestContext, 0);
+	AnInputAction(Data, TestAction, EInputActionValueType::Boolean);
+	AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey);
+	ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), TestAction);
+
+	AnInputContextIsRemovedFromAPlayer(Data, TestContext);
+	{
+		// Force the removal to take effect now, while no key is held, so the mapping is genuinely gone.
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->RequestRebuildControlMappings(Options);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemAddContextIgnoresKeyPressedSameFrameTest, "Input.System.ContextChange.IgnoresKeyPressedSameFrameAsAdd", BasicSystemTestFlags)
+
+bool FInputSystemAddContextIgnoresKeyPressedSameFrameTest::RunTest(const FString& Parameters)
+{
+	// UE-373710 (MAIN TEST): FModifyContextOptions::bIgnoreAllPressedKeysUntilRelease must suppress a
+	// key that is pressed in the SAME frame the mapping context is added, until the key is released and
+	// re-pressed. The common pattern is to add the IMC synchronously (bForceImmediately) in response to
+	// the very press that opened it - at that moment the IE_Pressed event is still queued in the key
+	// state accumulator and FKeyState::bDown has not been set yet, so the previous bDown-only check
+	// missed the key entirely and the action triggered immediately (option behaved as if always false).
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	GIVEN(GivenAReleasedContextMappingTestKeyToABooleanAction(Data));
+
+	// 1 - Press the key. Crucially we do NOT tick before adding the context, so bDown is still false and
+	// only the pending IE_Pressed accumulator carries the press - the exact UE-373710 condition.
+	WHEN(AKeyIsActuated(Data, TestKey));
+
+	// 2 - Add the context back WHILE the press is in flight. bIgnoreAllPressedKeysUntilRelease defaults
+	// to true. The newly added held mapping must be flagged ignored.
+	{
+		UInputMappingContext* Context = FInputTestHelper::FindContext(Data, TestContext);
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->AddMappingContext(Context, 0, Options);
+	}
+	THEN(Data.PlayerInput->IsKeyIgnored(TestKey, FInputTestHelper::FindAction(Data, TestAction)));
+
+	// 3 - Tick: the action must NOT trigger because the key is ignored until released.
+	WHEN(InputIsTicked(Data));
+	THEN(PressingKeyDoesNotTrigger(Data, TestAction));
+
+	// 4 - Another held tick: still suppressed.
+	WHEN(InputIsTicked(Data));
+	THEN(HoldingKeyDoesNotTrigger(Data, TestAction));
+
+	// 5 - Release the key (clears the ignored state) and tick.
+	WHEN(AKeyIsReleased(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(FInputTestHelper::TestNoTrigger(Data, TestAction));
+
+	// 6 - Re-press: now the action fires normally.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemAddContextHonorsIgnoreDisabledTest, "Input.System.ContextChange.IgnoreDisabledTriggersImmediately", BasicSystemTestFlags)
+
+bool FInputSystemAddContextHonorsIgnoreDisabledTest::RunTest(const FString& Parameters)
+{
+	// UE-373710 (control): with bIgnoreAllPressedKeysUntilRelease explicitly false, a key pressed the
+	// same frame the context is added must trigger immediately on the next tick. Guards against the fix
+	// over-suppressing and proves the option direction is still honored.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	GIVEN(GivenAReleasedContextMappingTestKeyToABooleanAction(Data));
+
+	// 1 - Press the key (no tick yet).
+	WHEN(AKeyIsActuated(Data, TestKey));
+
+	// 2 - Add the context back with the option DISABLED.
+	{
+		UInputMappingContext* Context = FInputTestHelper::FindContext(Data, TestContext);
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Options.bIgnoreAllPressedKeysUntilRelease = false;
+		Data.Subsystem->AddMappingContext(Context, 0, Options);
+	}
+	THEN(!Data.PlayerInput->IsKeyIgnored(TestKey));
+
+	// 3 - Tick: the action must fire immediately because the option is disabled.
+	WHEN(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemKeyDownOrPendingPressTest, "Input.System.KeyState.IsKeyDownOrPendingPress", BasicSystemTestFlags)
+
+bool FInputSystemKeyDownOrPendingPressTest::RunTest(const FString& Parameters)
+{
+	// Unit coverage for the helper underpinning the UE-373710 fix: a key pressed but not yet ticked
+	// (bDown still false, IE_Pressed only in the accumulator) must read as down-or-pending; after a
+	// release with no matching press it must read false.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	// Before any input, the key is neither down nor pending.
+	TestFalse(TEXT("Key is not pending before any input"), Data.PlayerInput->IsKeyDownOrPendingPress(TestKey));
+
+	// Press without ticking: bDown is still false but the pending IE_Pressed must be detected. This is
+	// the exact condition the UE-373710 fix relies on.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	THEN(Data.PlayerInput->IsKeyDownOrPendingPress(TestKey));
+
+	// A release queued in the same pre-tick window with no matching swapped press cancels the pending
+	// state: net pressed events drop to zero and bDown has not been set, so it reads false.
+	WHEN(AKeyIsReleased(Data, TestKey));
+	THEN(!Data.PlayerInput->IsKeyDownOrPendingPress(TestKey));
+
+	// After a clean press + tick the key is genuinely down (bDown set) and reads true.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(Data.PlayerInput->IsKeyDownOrPendingPress(TestKey));
+
+	// Release and tick: the release is swapped into EventCounts and applied to bDown, so it reads false.
+	WHEN(AKeyIsReleased(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(!Data.PlayerInput->IsKeyDownOrPendingPress(TestKey));
+
+	// Double-tap regression: EventCounts still holds the already-applied release from the previous
+	// tick. A fresh pre-tick press must still read as pending - a stale, already-applied release must
+	// not cancel out a genuinely pending press (only the accumulator carries pending state).
+	WHEN(AKeyIsActuated(Data, TestKey));
+	THEN(Data.PlayerInput->IsKeyDownOrPendingPress(TestKey));
+
+	return true;
+}
