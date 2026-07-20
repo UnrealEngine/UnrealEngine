@@ -87,6 +87,7 @@ void STextScroller::ResetScrollState()
 		ActiveState = EActiveState::Start;
 	}
 	SetRenderOpacity(1.0f);
+	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 void STextScroller::StartScrolling()

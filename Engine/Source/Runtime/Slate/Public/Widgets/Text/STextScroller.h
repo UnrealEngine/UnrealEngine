@@ -23,6 +23,14 @@ struct FTextScrollerOptions
 	float FadeOutDelay = 0.0f;
 };
 
+class STextScroller;
+
+template <>
+struct TWidgetTypeTraits<STextScroller>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Utility to wrap a single-line text widget (STextBlock or SRichTextBlock) and provide support for auto-scrolling the text if it's longer than the available space.
  */
