@@ -491,6 +491,15 @@ struct MIR::Internal::FModuleBuilderImpl
 		{
 			// Populate the insight information about this expression pins.
 			PushExpressionConnectionInsights(Emitter.Expression);
+
+			// A Substrate BSDF expression is built only once, but its SubstrateData output may fan out to several operator inputs.
+			// Only the path we just built received its shared local basis (used by parameter blending nodes), so we need to copy it
+			// onto the node's other operator instances.
+			if (Cast<UMaterialExpressionSubstrateBSDF>(Emitter.Expression))
+			{
+				FSubstrateOperator& BuiltOperator = SubstrateTranslatorData.SubstrateCompilationGetOperator(SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId());
+				SubstrateTranslatorData.PropagateSharedLocalBasisToAliasOperators(BuiltOperator.MaterialExpressionGuid, BuiltOperator.BSDFRegisteredSharedLocalBasis, BuiltOperator.Index);
+			}
 		}
 
 		// Take the top expression out of the stack as ready for analysis. Also mark it as built

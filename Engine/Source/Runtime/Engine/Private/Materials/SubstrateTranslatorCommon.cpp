@@ -2544,6 +2544,23 @@ FSubstrateOperator* FSubstrateTranslatorData::SubstrateCompilationGetOperatorFro
 	return &SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators[OperatorIndex];
 }
 
+void FSubstrateTranslatorData::PropagateSharedLocalBasisToAliasOperators(const FGuid& MaterialExpressionGuid, const FSubstrateRegisteredSharedLocalBasis& Basis, int32 SourceOperatorIndex)
+{
+	if (!MaterialExpressionGuid.IsValid())
+	{
+		return;
+	}
+
+	FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[CurrentSubstrateCompilationContext];
+	for (FSubstrateOperator& Operator : SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators)
+	{
+		if (Operator.Index != SourceOperatorIndex && Operator.MaterialExpressionGuid == MaterialExpressionGuid)
+		{
+			Operator.BSDFRegisteredSharedLocalBasis = Basis;
+		}
+	}
+}
+
 int32 FSubstrateTranslatorData::SubstrateThicknessStackPush(UMaterialExpression* Expression, FScalarMaterialInput* Input)
 {
 	// If the input is actually not a constant, reroute it to the Expression overload to that the expression can be traced.

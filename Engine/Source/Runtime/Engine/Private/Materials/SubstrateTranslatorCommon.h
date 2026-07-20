@@ -117,6 +117,12 @@ struct FSubstrateCompilationContext
 
 	TMap<FGuid, int32> SubstrateMaterialExpressionToOperatorIndex;
 	TArray<FSubstrateOperator> SubstrateMaterialExpressionRegisteredOperators;
+
+	/** Tracks promoted operators for each operator index.  A BSDF whose output fans out to multiple operator positions is built once
+	* but must present a distinct MIR::FSubstratePromoteToOperator instance for each unique (non-parameter-blended) operator index.
+	*/
+	TMap<int32, MIR::FValueRef> SubstrateOperatorIndexToPromotedOperator;
+
 	FSubstrateOperator* SubstrateMaterialRootOperator;
 	uint32 SubstrateMaterialEffectiveClosureCount; // Also acts as requested 
 	uint32 SubstrateMaterialRequestedSizeByte;
@@ -303,6 +309,9 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	virtual FSubstrateOperator& SubstrateGetDefaultBSDFOperator(FGuid MaterialExpressionGuid, UMaterialExpression* Parent) override;
 	virtual FSubstrateOperator& SubstrateCompilationGetOperator(FGuid SubstrateExpressionGuid) override;
 	virtual FSubstrateOperator* SubstrateCompilationGetOperatorFromIndex(int32 OperatorIndex) override;
+
+	// Propagate shared local basis to sibling operators originating from the same source expression.
+	void PropagateSharedLocalBasisToAliasOperators(const FGuid& MaterialExpressionGuid, const FSubstrateRegisteredSharedLocalBasis& Basis, int32 SourceOperatorIndex);
 
 	virtual class FMaterialCompiler* GetCompilerLegacy() override;
 	virtual class MIR::FEmitter* GetCompilerNew() override;

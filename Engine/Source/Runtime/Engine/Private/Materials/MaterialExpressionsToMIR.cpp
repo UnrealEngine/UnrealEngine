@@ -7293,6 +7293,65 @@ FValueRef EmitSubstrateSharedLocalBasis(MIR::FEmitter& Em, const FSubstrateRegis
 	return Em.Extern<FSubstrateSharedLocalBasisExtern>({ SharedLocalBasis.GraphSharedLocalBasisIndex, Context });
 }
 
+// Fan out support -- need separate call to SubstratePromoteToOperator for each unique non-parameter-blended (!IsDiscarded())
+// BSDF operator index, as the operator index is a member of MIR::FSubstratePromoteToOperator.
+static void SubstrateEmitAliasPromotions(MIR::FEmitter& Em, const FSubstrateOperator& SourceOperator, FValueRef RawBSDF)
+{
+	if (!SourceOperator.MaterialExpressionGuid.IsValid())
+	{
+		return;
+	}
+
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
+
+	for (FSubstrateOperator& Operator : SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators)
+	{
+		if (Operator.Index != SourceOperator.Index
+			&& Operator.OperatorType == SUBSTRATE_OPERATOR_BSDF
+			&& Operator.BSDFIndex != INDEX_NONE
+			&& !Operator.IsDiscarded()
+			&& Operator.MaterialExpressionGuid == SourceOperator.MaterialExpressionGuid
+			&& !SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Contains(Operator.Index))
+		{
+			FValueRef AliasPromotion = Em.SubstratePromoteToOperator(
+				RawBSDF,
+				Em.ConstantInt(Operator.Index),
+				Em.ConstantInt(Operator.BSDFIndex),
+				Em.ConstantInt(Operator.LayerDepth),
+				Em.ConstantInt(Operator.bIsBottom ? 1 : 0));
+			SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Add(Operator.Index, AliasPromotion);
+		}
+	}
+}
+
+static void SubstrateRecordPromotion(MIR::FEmitter& Em, const FSubstrateOperator& ResolvedOperator, FValueRef PromotedValue, FValueRef RawBSDF)
+{
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
+
+	SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Add(ResolvedOperator.Index, PromotedValue);
+
+	SubstrateEmitAliasPromotions(Em, ResolvedOperator, RawBSDF);
+}
+
+// A promoted (non-parameter-blending) operator needs to read its children by unique operator index, to handle fan out
+// (multiple uses of the underlying slab), taking precedence over DirectValue, which will be the value from the first index.
+static FValueRef SubstrateResolveChildOperand(MIR::FEmitter& Em, int32 ChildOperatorIndex, FValueRef DirectValue)
+{
+	if (ChildOperatorIndex == INDEX_NONE)
+	{
+		return DirectValue;
+	}
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
+	if (FValueRef* Found = SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Find(ChildOperatorIndex))
+	{
+		return *Found;
+	}
+	return DirectValue;
+}
+
 static FValueRef FinalizeBSDFAndPromoteToOperatorIfNeeded(MIR::FEmitter& Em, FSubstrateOperator& SubstrateOperator, FValueRef BSDF)
 {
 	FSubstrateOperator* PromoteToOperator = !SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr;
@@ -7312,9 +7371,19 @@ static FValueRef FinalizeBSDFAndPromoteToOperatorIfNeeded(MIR::FEmitter& Em, FSu
 			Em.ConstantInt(PromoteToOperator->BSDFIndex),
 			Em.ConstantInt(PromoteToOperator->LayerDepth),
 			Em.ConstantInt(PromoteToOperator->bIsBottom ? 1 : 0));
+
+		// Records this promotion, and emits promotions for any fan out sibling operators, so every operator position that
+		// consumes this BSDF gets its own closure (the promoted node is otherwise only built once).
+		SubstrateRecordPromotion(Em, *PromoteToOperator, PromototedSlab, BSDF);
+
 		Em.Output(0, PromototedSlab);
 		return PromototedSlab;
 	}
+
+	// This build resolved to a parameter-blended operator, so the BSDF is consumed by value by the blend function and is
+	// not promoted here.  But the same source expression can fan out to non-parameter-blending operator positions,
+	// so check for aliases.
+	SubstrateEmitAliasPromotions(Em, SubstrateOperator, BSDF);
 
 	Em.Output(0, BSDF);
 	return BSDF;
@@ -8435,8 +8504,8 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 		}
 
 		FValueRef MixedSlabs = Em.SubstrateHorizontalMixing(
-				BackgroundArg,
-				ForegroundArg,
+				SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, BackgroundArg),
+				SubstrateResolveChildOperand(Em, SubstrateOperator.RightIndex, ForegroundArg),
 				HorizontalMixArg,
 				Em.ConstantInt(SubstrateOperator.Index),
 				Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
@@ -8571,8 +8640,8 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 		}
 
 		FValueRef LayeredSlabs = Em.SubstrateVerticalLayering(
-				TopArg,
-				BaseArg,
+				SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, TopArg),
+				SubstrateResolveChildOperand(Em, SubstrateOperator.RightIndex, BaseArg),
 				Em.ConstantInt(SubstrateOperator.Index),
 				Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
 
@@ -8642,7 +8711,7 @@ void UMaterialExpressionSubstrateWeight::Build(MIR::FEmitter& Em)
 	else
 	{
 		FValueRef LayeredSlabs = Em.SubstrateCoverageWeight(
-			AInputArg,
+			SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, AInputArg),
 			WeightArg,
 			Em.ConstantInt(SubstrateOperator.Index),
 			Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
@@ -8777,8 +8846,8 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 		}
 
 		FValueRef AddedSlabs = Em.SubstrateAdd(
-			BArg,
-			AArg,
+			SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, BArg),
+			SubstrateResolveChildOperand(Em, SubstrateOperator.RightIndex, AArg),
 			Em.ConstantInt(SubstrateOperator.Index),
 			Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
 

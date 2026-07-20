@@ -2449,38 +2449,40 @@ struct FEntryPointCodeGen
 	void LowerSubstrateSlab(const MIR::FSubstrateSlab* SubstrateParameter)
 	{
 		Printer << TEXTVIEW("GetSubstrateSlabBSDF");
-		Printer << BeginArgs;
-		Printer << TEXTVIEW("Parameters.SubstratePixelFootprint") << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Normal) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->DiffuseAlbedo) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->F0) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->F90) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Anisotropy) << TEXTVIEW(",");
-		Printer << TEXT("ExtractSubsurfaceProfileInt(") << LowerValue(SubstrateParameter->SSSProfileId) << TEXTVIEW("),");
-		Printer << TEXTVIEW("false") << TEXTVIEW(","); // bSupportDefaultSSSProfile
-		Printer << LowerValue(SubstrateParameter->SSSMFP) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SSSMFPScale) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SSSPhaseAniso) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SSSType) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->EmissiveColor) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SecondRoughness) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SecondRoughnessWeight) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SecondRoughnessAsSimpleClearCoat) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ClearCoatUseSecondNormal) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->ClearCoatBottomNormal) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->FuzzAmount) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->FuzzColor) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->FuzzRoughness) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->GlintValue) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->GlintUV) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->SpecularProfileId) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->Thickness) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->IsThin) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->IsAtBottom) << TEXTVIEW(",");
-		Printer << LowerValue(SubstrateParameter->LocalBasisIndex) << TEXTVIEW(",");
-		Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
-		Printer << EndArgs;
+
+		// This call takes a large number of arguments; pretty-print one named argument per line for readability.
+		FCallArgListPrinter Args(Printer, /*bPrettyPrint*/ true, /*ValueColumn*/ 38);
+		Args.Next();                                             Printer << TEXTVIEW("Parameters.SubstratePixelFootprint");
+		Args.Next(TEXTVIEW("Normal"));                           Printer << LowerValue(SubstrateParameter->Normal);
+		Args.Next(TEXTVIEW("DiffuseAlbedo"));                    Printer << LowerValue(SubstrateParameter->DiffuseAlbedo);
+		Args.Next(TEXTVIEW("F0"));                               Printer << LowerValue(SubstrateParameter->F0);
+		Args.Next(TEXTVIEW("F90"));                              Printer << LowerValue(SubstrateParameter->F90);
+		Args.Next(TEXTVIEW("Roughness"));                        Printer << LowerValue(SubstrateParameter->Roughness);
+		Args.Next(TEXTVIEW("Anisotropy"));                       Printer << LowerValue(SubstrateParameter->Anisotropy);
+		Args.Next(TEXTVIEW("SSSProfileId"));                     Printer << TEXT("ExtractSubsurfaceProfileInt(") << LowerValue(SubstrateParameter->SSSProfileId) << TEXT(")");
+		Args.Next(TEXTVIEW("bSupportDefaultSSSProfile"));        Printer << TEXTVIEW("false");
+		Args.Next(TEXTVIEW("SSSMFP"));                           Printer << LowerValue(SubstrateParameter->SSSMFP);
+		Args.Next(TEXTVIEW("SSSMFPScale"));                      Printer << LowerValue(SubstrateParameter->SSSMFPScale);
+		Args.Next(TEXTVIEW("SSSPhaseAniso"));                    Printer << LowerValue(SubstrateParameter->SSSPhaseAniso);
+		Args.Next(TEXTVIEW("SSSType"));                          Printer << LowerValue(SubstrateParameter->SSSType);
+		Args.Next(TEXTVIEW("EmissiveColor"));                    Printer << LowerValue(SubstrateParameter->EmissiveColor);
+		Args.Next(TEXTVIEW("SecondRoughness"));                  Printer << LowerValue(SubstrateParameter->SecondRoughness);
+		Args.Next(TEXTVIEW("SecondRoughnessWeight"));            Printer << LowerValue(SubstrateParameter->SecondRoughnessWeight);
+		Args.Next(TEXTVIEW("SecondRoughnessAsSimpleClearCoat")); Printer << LowerValue(SubstrateParameter->SecondRoughnessAsSimpleClearCoat);
+		Args.Next(TEXTVIEW("ClearCoatUseSecondNormal"));         Printer << LowerValue(SubstrateParameter->ClearCoatUseSecondNormal);
+		Args.Next(TEXTVIEW("ClearCoatBottomNormal"));            Printer << LowerValue(SubstrateParameter->ClearCoatBottomNormal);
+		Args.Next(TEXTVIEW("FuzzAmount"));                       Printer << LowerValue(SubstrateParameter->FuzzAmount);
+		Args.Next(TEXTVIEW("FuzzColor"));                        Printer << LowerValue(SubstrateParameter->FuzzColor);
+		Args.Next(TEXTVIEW("FuzzRoughness"));                    Printer << LowerValue(SubstrateParameter->FuzzRoughness);
+		Args.Next(TEXTVIEW("GlintValue"));                       Printer << LowerValue(SubstrateParameter->GlintValue);
+		Args.Next(TEXTVIEW("GlintUV"));                          Printer << LowerValue(SubstrateParameter->GlintUV);
+		Args.Next(TEXTVIEW("SpecularProfileId"));                Printer << LowerValue(SubstrateParameter->SpecularProfileId);
+		Args.Next(TEXTVIEW("Thickness"));                        Printer << LowerValue(SubstrateParameter->Thickness);
+		Args.Next(TEXTVIEW("IsThin"));                           Printer << LowerValue(SubstrateParameter->IsThin);
+		Args.Next(TEXTVIEW("IsAtBottom"));                       Printer << LowerValue(SubstrateParameter->IsAtBottom);
+		Args.Next(TEXTVIEW("LocalBasisIndex"));                  Printer << LowerValue(SubstrateParameter->LocalBasisIndex);
+		Args.Next();                                             Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
+		// Args destructor emits the closing ')'.
 	}
 
 	void LowerSubstrateShadingModel(const MIR::FSubstrateShadingModels* SubstrateParameter)
