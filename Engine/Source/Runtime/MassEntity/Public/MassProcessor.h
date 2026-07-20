@@ -364,6 +364,7 @@ public:
 
 	UE_API void SetChildProcessors(TArrayView<UMassProcessor*> InProcessors);
 	UE_API void SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
+	UE_API void RemoveChildProcessor(const TNotNull<const UMassProcessor*> InProcessor);
 
 	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& InEntityManager) override;
 	UE_API virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent = 0) const override;

@@ -507,6 +507,11 @@ void UMassCompositeProcessor::SetChildProcessors(TArray<TObjectPtr<UMassProcesso
 	ChildPipeline.SetProcessors(MoveTemp(InProcessors));
 }
 
+void UMassCompositeProcessor::RemoveChildProcessor(const TNotNull<const UMassProcessor*> InProcessor)
+{
+	ChildPipeline.RemoveProcessor(*InProcessor);
+}
+
 void UMassCompositeProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	// nothing to do here since ConfigureQueries will get independently called for all the processors during their creation
