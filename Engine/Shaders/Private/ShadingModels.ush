@@ -659,7 +659,7 @@ FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 
 	float3 RefracV = refract(V, -N, TransmissionParams.OneOverIOR);
 	float PhaseFunction = ApproximateHG( dot(-AreaLight.DiffuseL, RefracV), TransmissionParams.ScatteringDistribution );
-	Lighting.Transmission = AreaLight.FalloffColor * Profile * (AreaLight.Falloff * PhaseFunction); // TODO: This probably should also include cosine term (NoL)
+	Lighting.Transmission = AreaLight.FalloffColor * Profile * GBuffer.DiffuseColor * (AreaLight.Falloff * PhaseFunction); // TODO: This probably should also include cosine term (NoL)
 
 #else // USE_TRANSMISSION
 
