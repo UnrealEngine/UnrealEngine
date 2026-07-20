@@ -1058,6 +1058,18 @@ TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 	return {};
 }
 
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetMaterialErrorExpressions(UMaterial* Material)
+{
+	// Read the same resource RecompileMaterial reports errors from, so the returned expressions
+	// stay index-aligned with that call's error array.
+	if (const FMaterialResource* Resource = Material ? Material->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr)
+	{
+		return Resource->GetErrorExpressions();
+	}
+
+	return {};
+}
+
 void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, const FOnItemComplete& OnItemComplete)
 {
 	if (Materials.Num() == 0)
