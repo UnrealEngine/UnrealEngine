@@ -335,6 +335,12 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 		return false;
 	}
 
+	// Read visibility caps every verb
+	if (Verb != EAccessVerb::Read && !CheckVprRowAccess(Storage, ScopeRow, TargetRow, EAccessVerb::Read))
+	{
+		return false;
+	}
+
 	EVerseAccessLevel Level;
 
 	switch (Verb)
