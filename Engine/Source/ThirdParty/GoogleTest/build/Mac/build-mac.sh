@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prerequisites:
-#  xcode
-#  cmake 3.5
+#  xcode 12+
+#  cmake 3.19.2+   (required for universal x86_64+arm64 / Apple Silicon)
 
 #####################
 # configuration
@@ -42,7 +42,7 @@ fi
 #####################
 # config cmake project
 pushd $OUTPUT_DIR 
-cmake -D BUILD_SHARED_LIBS:BOOL=$SHAREDLIBS -D CMAKE_OSX_DEPLOYMENT_TARGET=10.9 -G Xcode $GTEST_SDK
+cmake -D BUILD_SHARED_LIBS:BOOL=$SHAREDLIBS -D CMAKE_OSX_ARCHITECTURES="x86_64;arm64" -D CMAKE_OSX_DEPLOYMENT_TARGET=11.0 -D CMAKE_POLICY_VERSION_MINIMUM=3.5 -G Xcode $GTEST_SDK
 popd
 
 
