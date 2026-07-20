@@ -913,40 +913,44 @@ public:
 
 	int32 GetSize() const
 	{
-		if (Size == INDEX_NONE)
+		int16 CachedSize = AtomicLoadRelaxed(Size);
+		if (CachedSize == INDEX_NONE)
 		{
 			checkfSlow(IsValid(), TEXT("Type definition is not valid."));
 			if (ClassStructOrEnum == nullptr || GetClass())
 			{
-				Size = 0;//TODO: sizeof(void*);//If we're a class then we allocate space for the user to instantiate it. This and stopping it being GCd is up to the user.
+				CachedSize = 0;//TODO: sizeof(void*);//If we're a class then we allocate space for the user to instantiate it. This and stopping it being GCd is up to the user.
 			}
 			else
 			{
 				const int32 StructSize = CastChecked<UScriptStruct>(GetStruct())->GetStructureSize();
 				ensure(StructSize <= TNumericLimits<int16>::Max());
-				Size = int16(StructSize);
+				CachedSize = int16(StructSize);
 			}
+			AtomicStoreRelaxed(Size, CachedSize);
 		}
-		return Size;
+		return CachedSize;
 	}
 
 	int32 GetAlignment() const
 	{
-		if (Alignment == INDEX_NONE)
+		int16 CachedAlignment = AtomicLoadRelaxed(Alignment);
+		if (CachedAlignment == INDEX_NONE)
 		{
 			checkfSlow(IsValid(), TEXT("Type definition is not valid."));
 			if (ClassStructOrEnum == nullptr || GetClass())
 			{
-				Alignment = 0;//TODO: sizeof(void*);//If we're a class then we allocate space for the user to instantiate it. This and stopping it being GCd is up to the user.
+				CachedAlignment = 0;//TODO: sizeof(void*);//If we're a class then we allocate space for the user to instantiate it. This and stopping it being GCd is up to the user.
 			}
 			else
 			{
 				const int32 StructAlignment = CastChecked<UScriptStruct>(GetStruct())->GetMinAlignment();
 				ensure(StructAlignment <= TNumericLimits<int16>::Max());
-				Alignment = int16(StructAlignment);
+				CachedAlignment = int16(StructAlignment);
 			}
+			AtomicStoreRelaxed(Alignment, CachedAlignment);
 		}
-		return Alignment;
+		return CachedAlignment;
 	}
 
 	bool IsFloatPrimitive() const
@@ -999,8 +1003,28 @@ private:
 	UPROPERTY(EditAnywhere, Category = Type)
 	uint8 Flags = TF_None;
 
+	// Lazily filled by GetSize()/GetAlignment(); accessed via relaxed atomics because the registry hands out
+	// shared const type defs, so the idempotent first-touch fill can otherwise race across threads.
 	mutable int16 Size = INDEX_NONE;
 	mutable int16 Alignment = INDEX_NONE;
+
+	static int16 AtomicLoadRelaxed(int16& Value)
+	{
+#if defined(__cpp_lib_atomic_ref)
+		return std::atomic_ref<int16>(Value).load(std::memory_order_relaxed);
+#else
+		return FPlatformAtomics::AtomicRead_Relaxed(&Value);
+#endif
+	}
+
+	static void AtomicStoreRelaxed(int16& Value, int16 NewValue)
+	{
+#if defined(__cpp_lib_atomic_ref)
+		std::atomic_ref<int16>(Value).store(NewValue, std::memory_order_relaxed);
+#else
+		FPlatformAtomics::InterlockedExchange(&Value, NewValue);
+#endif
+	}
 
 	mutable int32 RegisteredTypeDefIndex = INDEX_NONE;
 
