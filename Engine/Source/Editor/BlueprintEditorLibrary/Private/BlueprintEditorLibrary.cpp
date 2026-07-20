@@ -1614,6 +1614,59 @@ void UBlueprintEditorLibrary::ListGraphNames(const UBlueprint* Blueprint, TArray
 	}
 }
 
+int64 UBlueprintEditorLibrary::GetSkeletonStructureSignature(const UBlueprint* Blueprint)
+{
+	if (!IsValid(Blueprint) || !Blueprint->SkeletonGeneratedClass)
+	{
+		return 0;
+	}
+
+	const UClass* SkeletonClass = Blueprint->SkeletonGeneratedClass;
+
+	// Inherited members change only when an ancestor changes. Compiling an ancestor re-hashes that
+	// ancestor's CrcLastCompiledSignature but only relinks its descendants, whose CRCs then go
+	// stale, so we read each Blueprint ancestor's own CRC to catch an edit at any depth rather than
+	// trusting the direct parent's. The walk stops at the first native class, whose members are
+	// fixed at runtime; its path stands in for the native tail and changes on a reparent.
+	//
+	// HashCombineFast is order-sensitive, which is fine here: the ancestor chain, the ExcludeSuper
+	// field iteration, and the graph list are each in a stable order for a given structure.
+	uint32 Signature = 0;
+	for (const UClass* Ancestor = Blueprint->ParentClass; Ancestor; Ancestor = Ancestor->GetSuperClass())
+	{
+		if (const UBlueprint* AncestorBlueprint = UBlueprint::GetBlueprintFromClass(Ancestor))
+		{
+			Signature = HashCombineFast(Signature, AncestorBlueprint->CrcLastCompiledSignature);
+		}
+		else
+		{
+			Signature = HashCombineFast(Signature, GetTypeHash(GetPathNameSafe(Ancestor)));
+			break;
+		}
+	}
+
+	// Only the fields this Blueprint itself declares can change during an editing session, so
+	// ExcludeSuper keeps the walk off the static inherited members. Components and dispatchers
+	// reflect as properties.
+	for (TFieldIterator<FProperty> PropIt(SkeletonClass, EFieldIteratorFlags::ExcludeSuper); PropIt; ++PropIt)
+	{
+		Signature = HashCombineFast(Signature, GetTypeHash(PropIt->GetFName()));
+	}
+	for (TFieldIterator<UFunction> FuncIt(SkeletonClass, EFieldIteratorFlags::ExcludeSuper); FuncIt; ++FuncIt)
+	{
+		Signature = HashCombineFast(Signature, GetTypeHash(FuncIt->GetFName()));
+	}
+
+	// Graph names catch additions the class signature does not, such as macro graphs.
+	TArray<FName> GraphNames;
+	ListGraphNames(Blueprint, GraphNames);
+	for (const FName& GraphName : GraphNames)
+	{
+		Signature = HashCombineFast(Signature, GetTypeHash(GraphName));
+	}
+	return static_cast<int64>(Signature);
+}
+
 void UBlueprintEditorLibrary::ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers)
 {
 	if (!IsValid(Blueprint))

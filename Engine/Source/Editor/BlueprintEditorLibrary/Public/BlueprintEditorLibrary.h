@@ -632,6 +632,16 @@ public:
 	static void ListGraphNames(const UBlueprint* Blueprint, TArray<FName>& OutGraphNames);
 
 	/**
+	 * Returns a hash of the Blueprint's structural signature: its parent class, the property and
+	 * function names it declares (not inherited ones), and its graph names. The skeleton is
+	 * regenerated on every structural edit, so the value reflects the current structure without a
+	 * full compile and changes when that structure changes. Returns 0 when the skeleton class is
+	 * unavailable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static int64 GetSkeletonStructureSignature(const UBlueprint* Blueprint);
+
+	/**
 	 * Lists the names of the member variables in the BP. Inherited members will be prefixed with the full path of their declaring class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
