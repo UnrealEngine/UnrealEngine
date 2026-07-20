@@ -61,15 +61,6 @@ void FConversationEditorToolbar::AddDebuggerToolbar(TSharedPtr<FExtender> Extend
 						.Text(ConversationEditorPtr.Get(), &FConversationEditor::GetDebuggerActorDesc )
 					];
 
-				ToolbarBuilder.BeginSection("CachedState");
-				{
-					ToolbarBuilder.AddToolBarButton(FConversationDebuggerCommands::Get().BackOver);
-					ToolbarBuilder.AddToolBarButton(FConversationDebuggerCommands::Get().BackInto);
-					ToolbarBuilder.AddToolBarButton(FConversationDebuggerCommands::Get().ForwardInto);
-					ToolbarBuilder.AddToolBarButton(FConversationDebuggerCommands::Get().ForwardOver);
-					ToolbarBuilder.AddToolBarButton(FConversationDebuggerCommands::Get().StepOut);
-				}
-				ToolbarBuilder.EndSection();
 				ToolbarBuilder.BeginSection("World");
 				{
 					ToolbarBuilder.AddToolBarButton(FConversationDebuggerCommands::Get().PausePlaySession);
@@ -108,12 +99,6 @@ void FConversationEditorToolbar::FillConversationEditorToolbar(FToolBarBuilder& 
 
 	if (!ConversationEditorPtr->IsDebuggerReady() && ConversationEditorPtr->GetCurrentMode() == FConversationEditor::GraphViewMode)
 	{
-// 		ToolbarBuilder.BeginSection("Blackboard");
-// 		{
-// 			ToolbarBuilder.AddToolBarButton(FBTCommonCommands::Get().NewBlackboard);
-// 		}
-// 		ToolbarBuilder.EndSection();
-
 		ToolbarBuilder.BeginSection("Conversation");
 		{
 			ToolbarBuilder.AddComboButton(

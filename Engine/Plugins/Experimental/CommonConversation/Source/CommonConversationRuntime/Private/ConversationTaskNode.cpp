@@ -42,6 +42,14 @@ EConversationRequirementResult UConversationTaskNode::CheckRequirements(const FC
 
 			const EConversationRequirementResult RequirementResult = RequirementNode->IsRequirementSatisfied(Context);
 
+#if USE_CONVERSATION_DEBUGGER
+			// Record each requirement's individual result (before it's merged away) for the debugger
+			if (UConversationInstance* Instance = InContext.GetActiveConversation())
+			{
+				Instance->RecordRequirementResult(RequirementNode, RequirementResult);
+			}
+#endif
+
 			FinalRequirementResult = MergeRequirements(FinalRequirementResult, RequirementResult);
 
 			if (RequirementResult != EConversationRequirementResult::Passed)

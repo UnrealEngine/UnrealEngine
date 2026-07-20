@@ -23,6 +23,13 @@
 UConversationGraphNode::UConversationGraphNode(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	bHasBreakpoint = false;
+	bIsBreakpointEnabled = false;
+	bDebuggerMarkCurrentlyActive = false;
+	bDebuggerMarkPathActive = false;
+	bDebuggerMarkBreakpointTrigger = false;
+	bDebuggerHasRequirementResult = false;
+	DebuggerRequirementResult = EConversationRequirementResult::Passed;
 }
 
 bool UConversationGraphNode::CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const

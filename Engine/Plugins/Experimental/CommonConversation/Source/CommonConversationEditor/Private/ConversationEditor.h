@@ -16,6 +16,7 @@ class FDocumentTracker;
 class IDetailsView;
 class SFindInConversation;
 class UConversation;
+class UConversationInstance;
 class UEdGraph;
 struct Rect;
 class SConversationTreeEditor;
@@ -89,7 +90,7 @@ public:
 	bool IsDebuggerPaused() const;
 
 	TSharedRef<class SWidget> OnGetDebuggerActorsMenu();
-//	void OnDebuggerActorSelected(TWeakObjectPtr<UConversationComponent> InstanceToDebug);
+	void OnDebuggerActorSelected(TWeakObjectPtr<UConversationInstance> InstanceToDebug);
 	FText GetDebuggerActorDesc() const;
 
 	FGraphAppearanceInfo GetGraphAppearance() const;
@@ -130,12 +131,6 @@ public:
 
 	/** Save the graph state for later editing */
 	void SaveEditedObjectState();
-
-	/** Delegate handler for displaying debugger values */
-	FText HandleGetDebugKeyValue(const FName& InKeyName, bool bUseCurrentState) const;
-
-	/** Delegate handler for retrieving timestamp to display */
-	float HandleGetDebugTimeStamp(bool bUseCurrentState) const;
 
 	/** Are we allowed to create new node classes right now? */
 	bool CanCreateNewNodeClasses() const;

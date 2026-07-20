@@ -2,44 +2,30 @@
 
 #include "ConversationDebugger.h"
 
-
-#define USE_CONVERSATION_DEBUGGER 0
-
-// #include "Conversation/BTNode.h"
-// #include "Conversation/BTTaskNode.h"
-// #include "Conversation/BTAuxiliaryNode.h"
-//#include "ConversationGraphNode_CompositeDecorator.h"
+#include "CommonConversationRuntimeLogging.h"
+#include "ConversationDatabase.h"
+#include "ConversationDelegates.h"
 #include "ConversationEditor.h"
+#include "ConversationGraphNode.h"
+#include "ConversationInstance.h"
+#include "ConversationTypes.h"
+#include "EdGraph/EdGraph.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
-#include "Selection.h"
-#include "UnrealEdGlobals.h"
-//#include "ConversationGraphNode_Requirement.h"
-//#include "ConversationGraphNode_Task.h"
-//#include "Conversation/Conversation.h"
-//#include "ConversationDelegates.h"
 #include "Framework/Application/SlateApplication.h"
-#include "ConversationDatabase.h"
+#include "UObject/UObjectIterator.h"
+#include "UnrealEdGlobals.h"
 
 FConversationDebugger::FConversationDebugger()
 {
-	TreeAsset = NULL;
+	ConversationDatabase = NULL;
 	bIsPIEActive = false;
-	bIsCurrentSubtree = false;
-	StepForwardIntoIdx = INDEX_NONE;
-	StepForwardOverIdx = INDEX_NONE;
-	StepBackIntoIdx = INDEX_NONE;
-	StepBackOverIdx = INDEX_NONE;
-	StepOutIdx = INDEX_NONE;
-	SavedTimestamp = 0.0f;
-	CurrentTimestamp = 0.0f;
 
 	UE::Editor::PIE::OnBegin.AddRaw(this, &FConversationDebugger::OnBeginPIE);
 	UE::Editor::PIE::OnEnd.AddRaw(this, &FConversationDebugger::OnEndPIE);
-	UE::Editor::PIE::OnPause.AddRaw(this, &FConversationDebugger::OnPausePIE);
 
 #if USE_CONVERSATION_DEBUGGER
-	UConversationComponent::ActiveDebuggerCounter++;
+	UConversationInstance::ActiveDebuggerCounter++;
 #endif
 }
 
@@ -47,45 +33,30 @@ FConversationDebugger::~FConversationDebugger()
 {
 	UE::Editor::PIE::OnBegin.RemoveAll(this);
 	UE::Editor::PIE::OnEnd.RemoveAll(this);
-	UE::Editor::PIE::OnPause.RemoveAll(this);
-	USelection::SelectObjectEvent.RemoveAll(this);
-// 	FConversationDelegates::OnTreeStarted.RemoveAll(this);
-// 	FConversationDelegates::OnDebugLocked.RemoveAll(this);
-// 	FConversationDelegates::OnDebugSelected.RemoveAll(this);
 
 #if USE_CONVERSATION_DEBUGGER
-	UConversationComponent::ActiveDebuggerCounter--;
-#endif
-}
+	FConversationDelegates::OnConversationStarted.RemoveAll(this);
+	FConversationDelegates::OnConversationProcessingNode.RemoveAll(this);
 
-void FConversationDebugger::CacheRootNode()
-{
-// 	if(RootNode.IsValid() || TreeAsset == nullptr || TreeAsset->BTGraph == nullptr)
-// 	{
-// 		return;
-// 	}
-// 
-// 	for (const auto& Node : TreeAsset->BTGraph->Nodes)
-// 	{
-// 		RootNode = Cast<UConversationGraphNode_Root>(Node);
-// 		if (RootNode.IsValid())
-// 		{
-// 			break;
-// 		}
-// 	}
+	UConversationInstance::ActiveDebuggerCounter--;
+#endif
+
+	if (UConversationInstance* InstanceToResume = SuspendedInstance.Get())
+	{
+		InstanceToResume->DebuggerResumeSuspendedNode();
+	}
+
+	// Unstamp any nodes we highlighted: the flags live on the asset's persistent graph nodes, and a
+	// future debugger for this asset starts with an empty MarkedGraphNodes list so it can't clear them.
+	ClearMarkedGraphNodes();
 }
 
 void FConversationDebugger::Setup(UConversationDatabase* InTreeAsset, TSharedRef<FConversationEditor> InEditorOwner)
 {
 	EditorOwner = InEditorOwner;
-	TreeAsset = InTreeAsset;
-	DebuggerInstanceIndex = INDEX_NONE;
-	ActiveStepIndex = 0;
-	LastValidStepId = INDEX_NONE;
+	ConversationDatabase = InTreeAsset;
 	ActiveBreakpoints.Reset();
-//	KnownInstances.Reset();
-
-	CacheRootNode();
+	KnownInstances.Reset();
 
 #if USE_CONVERSATION_DEBUGGER
 	if (IsPIESimulating())
@@ -99,115 +70,34 @@ void FConversationDebugger::Setup(UConversationDatabase* InTreeAsset, TSharedRef
 
 void FConversationDebugger::Refresh()
 {
-	CacheRootNode();
-
-// 	if (IsPIESimulating() && IsDebuggerReady())
-// 	{
-// 		// make sure is grabs data if currently paused
-// 		if (IsPlaySessionPaused() && TreeInstance.IsValid())
-// 		{
-// 			FindLockedDebugActor(GEditor->PlayWorld);
-// 			
-// 			UpdateDebuggerInstance();
-// 			UpdateAvailableActions();
-// 
-// 			if (DebuggerInstanceIndex != INDEX_NONE)
-// 			{
-// 				UpdateDebuggerViewOnStepChange();
-// 				UpdateDebuggerViewOnTick();
-// 
-// 				const FConversationDebuggerInstance& ShowInstance = TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack[DebuggerInstanceIndex];
-// 				OnActiveNodeChanged(ShowInstance.ActivePath, HasContinuousPrevStep() ?
-// 					TreeInstance->DebuggerSteps[ActiveStepIndex - 1].InstanceStack[DebuggerInstanceIndex].ActivePath :
-// 					TArray<uint16>());
-// 
-// 				UpdateAssetFlags(ShowInstance, RootNode.Get(), ActiveStepIndex);
-// 			}
-// 		}
-// 	}
+	UpdateActiveNodeHighlight();
 }
 
 void FConversationDebugger::Tick(float DeltaTime)
 {
-	if (TreeAsset == NULL || IsPlaySessionPaused())
+	if (ConversationDatabase == NULL || IsPlaySessionPaused())
 	{
 		return;
 	}
 
-// 	if (!TreeInstance.IsValid())
-// 	{
-// 		// clear state when active tree is lost
-// 		if (DebuggerInstanceIndex != INDEX_NONE)
-// 		{
-// 			ClearDebuggerState();
-// 		}
-// 
-// 		return;
-// 	}
-
-#if USE_CONVERSATION_DEBUGGER
-	TArray<uint16> EmptyPath;
-
-	int32 TestStepIndex = 0;
-	for (int32 Idx = TreeInstance->DebuggerSteps.Num() - 1; Idx >= 0; Idx--)
+	// The play session has been resumed while a conversation is still halted on one of our breakpoints then continue
+	if (UConversationInstance* InstanceToResume = SuspendedInstance.Get())
 	{
-		const FConversationExecutionStep& Step = TreeInstance->DebuggerSteps[Idx];
-		if (Step.StepIndex == LastValidStepId)
+		InstanceToResume->DebuggerResumeSuspendedNode();
+
+		// It's possible to hit a second breakpoint during DebuggerResumeSuspendedNode(), in which case we don't want to clear the (new) state.
+		if (!InstanceToResume->IsSuspendedByDebugger())
 		{
-			TestStepIndex = Idx;
-			break;
+			ClearSuspensionState();
 		}
 	}
-
-	// find index of previously displayed state and notify about all changes in between to give breakpoints a chance to trigger
-	for (int32 i = TestStepIndex; i < TreeInstance->DebuggerSteps.Num(); i++)
+	else if (SuspendedInstance.IsStale())
 	{
-		const FConversationExecutionStep& Step = TreeInstance->DebuggerSteps[i];
-		if (Step.StepIndex > DisplayedStepIndex)
-		{
-			ActiveStepIndex = i;
-			LastValidStepId = Step.StepIndex;
-
-			UpdateDebuggerInstance();
-			UpdateAvailableActions();
-
-			if (DebuggerInstanceIndex != INDEX_NONE)
-			{
-				UpdateDebuggerViewOnStepChange();
-
-				const FConversationDebuggerInstance& ShowInstance = TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack[DebuggerInstanceIndex];
-				OnActiveNodeChanged(ShowInstance.ActivePath, HasContinuousPrevStep() ?
-					TreeInstance->DebuggerSteps[ActiveStepIndex - 1].InstanceStack[DebuggerInstanceIndex].ActivePath :
-					EmptyPath);
-			}
-		}
-
-		// skip rest of them if breakpoint hit
-		if (IsPlaySessionPaused())
-		{
-			break;
-		}
+		ClearSuspensionState();
 	}
 
-	UpdateDebuggerInstance();
-	if (DebuggerInstanceIndex != INDEX_NONE)
-	{
-		const FConversationDebuggerInstance& ShowInstance = TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack[DebuggerInstanceIndex];
-
-		if (DisplayedStepIndex != TreeInstance->DebuggerSteps[ActiveStepIndex].StepIndex)
-		{
-			UpdateAssetFlags(ShowInstance, RootNode.Get(), ActiveStepIndex);
-		}
-
-		// collect current runtime descriptions for every node
-		TArray<FString> RuntimeDescriptions;
-		TreeInstance->StoreDebuggerRuntimeValues(RuntimeDescriptions, ShowInstance.RootNode, DebuggerInstanceIndex);
-	
-		UpdateAssetRuntimeDescription(RuntimeDescriptions, RootNode.Get());
-	}
-
-	UpdateDebuggerViewOnTick();
-#endif
+	// Keep the active-node highlight tracking the debugged conversation as it advances.
+	UpdateActiveNodeHighlight();
 }
 
 bool FConversationDebugger::IsTickable() const
@@ -222,22 +112,23 @@ void FConversationDebugger::OnBeginPIE(const bool bIsSimulating)
 	{
 		TSharedPtr<FConversationEditor> EditorOwnerPtr = EditorOwner.Pin();
 		EditorOwnerPtr->RegenerateMenusAndToolbars();
-		//EditorOwnerPtr->DebuggerUpdateGraph();
 	}
 
 	ActiveBreakpoints.Reset();
-	//CollectBreakpointsFromAsset(RootNode.Get());
+	CollectBreakpointsFromAsset();
 
-	FindMatchingTreeInstance();
+	ClearSuspensionState();
 
+	GatherConversationsInProgress();
+
+#if USE_CONVERSATION_DEBUGGER
 	// remove these delegates first as we can get multiple calls to OnBeginPIE()
-	USelection::SelectObjectEvent.RemoveAll(this);
-// 	FConversationDelegates::OnTreeStarted.RemoveAll(this);
-// 	FConversationDelegates::OnDebugSelected.RemoveAll(this);
+	FConversationDelegates::OnConversationStarted.RemoveAll(this);
+	FConversationDelegates::OnConversationProcessingNode.RemoveAll(this);
 
-	USelection::SelectObjectEvent.AddRaw(this, &FConversationDebugger::OnObjectSelected);
-// 	FConversationDelegates::OnTreeStarted.AddRaw(this, &FConversationDebugger::OnTreeStarted);
-// 	FConversationDelegates::OnDebugSelected.AddRaw(this, &FConversationDebugger::OnAIDebugSelected);
+	FConversationDelegates::OnConversationStarted.AddRaw(this, &FConversationDebugger::OnConversationStarted);
+	FConversationDelegates::OnConversationProcessingNode.AddRaw(this, &FConversationDebugger::OnConversationProcessingNode);
+#endif
 }
 
 void FConversationDebugger::OnEndPIE(const bool bIsSimulating)
@@ -248,501 +139,128 @@ void FConversationDebugger::OnEndPIE(const bool bIsSimulating)
 		EditorOwner.Pin()->RegenerateMenusAndToolbars();
 	}
 
-	USelection::SelectObjectEvent.RemoveAll(this);
-// 	FConversationDelegates::OnTreeStarted.RemoveAll(this);
-// 	FConversationDelegates::OnDebugSelected.RemoveAll(this);
+#if USE_CONVERSATION_DEBUGGER
+	FConversationDelegates::OnConversationStarted.RemoveAll(this);
+	FConversationDelegates::OnConversationProcessingNode.RemoveAll(this);
+#endif
 
-	ClearDebuggerState();
 	ActiveBreakpoints.Reset();
 
-//	FConversationDebuggerInstance EmptyData;
-//	UpdateAssetFlags(EmptyData, RootNode.Get(), INDEX_NONE);
-	UpdateDebuggerViewOnInstanceChange();
+	ClearSuspensionState();
+
+	DebuggedInstance.Reset();
+	UpdateActiveNodeHighlight();
 }
 
-void FConversationDebugger::OnPausePIE(const bool bIsSimulating)
+void FConversationDebugger::OnConversationStarted(UConversationInstance* ConversationInstance)
 {
-#if USE_CONVERSATION_DEBUGGER
-	// We might have paused while executing a sub-tree, so make sure that the editor is showing the correct tree
-	TSharedPtr<FConversationEditor> EditorOwnerPin = EditorOwner.Pin();
-	if (EditorOwnerPin.IsValid() && TreeInstance.IsValid() && TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex))
+	KnownInstances.AddUnique(ConversationInstance);
+}
+
+void FConversationDebugger::OnConversationProcessingNode(UConversationInstance* ConversationInstance, bool& bInOutSuspendExecution)
+{
+	if (ConversationInstance == nullptr || ConversationDatabase == nullptr || ActiveBreakpoints.Num() == 0)
 	{
-		const FConversationExecutionStep& StepInfo = TreeInstance->DebuggerSteps[ActiveStepIndex];
-		const int32 LastInstanceIndex = StepInfo.InstanceStack.Num() - 1;
-		if (StepInfo.InstanceStack.IsValidIndex(LastInstanceIndex) && StepInfo.InstanceStack[LastInstanceIndex].TreeAsset != TreeAsset)
+		return;
+	}
+
+	const FGuid NodeGuid = ConversationInstance->GetCurrentNodeHandle().NodeGUID;
+	if (!NodeGuid.IsValid() || !ActiveBreakpoints.Contains(NodeGuid))
+	{
+		return;
+	}
+
+	// The conversation is resuming through the node it stopped on so let it execute this time.
+	if (ConversationInstance == SuspendedInstance.Get() && NodeGuid == StoppedOnBreakpointNodeGuid)
+	{
+		StoppedOnBreakpointNodeGuid.Invalidate();
+		return;
+	}
+
+	// If this is hit there's two instances hitting a breakpoint on the same frame so we just ignore the second.
+	if (UConversationInstance* AlreadySuspended = SuspendedInstance.Get())
+	{
+		if (AlreadySuspended != ConversationInstance && AlreadySuspended->IsSuspendedByDebugger())
 		{
-			EditorOwnerPin->DebuggerSwitchAsset(StepInfo.InstanceStack[LastInstanceIndex].TreeAsset);
+			UE_LOGF(LogCommonConversationRuntime, Log, "Conversation %ls hit breakpoint node %ls but conversation %ls is already suspended on a breakpoint this frame; ignoring the second breakpoint",
+				*ConversationInstance->GetName(), *NodeGuid.ToString(), *AlreadySuspended->GetName());
+			return;
 		}
 	}
-#endif
-}
 
-void FConversationDebugger::OnObjectSelected(UObject* Object)
-{
-// 	if (Object && Object->IsSelected())
-// 	{
-// 		UConversationComponent* InstanceComp = FindInstanceInActor(Cast<AActor>(Object));
-// 		if (InstanceComp)
-// 		{
-// 			ClearDebuggerState();
-// 			TreeInstance = InstanceComp;
-// 
-// 			UpdateDebuggerViewOnInstanceChange();
-// 		}
-// 	}
-}
+	// Breakpoint hit: suspend the conversation on this node (before its side effects run) and pause the play session.
+	// Tick() resumes the conversation once the session is unpaused.
+	bInOutSuspendExecution = true;
+	SuspendedInstance = ConversationInstance;
+	StoppedOnBreakpointNodeGuid = NodeGuid;
+	DebuggedInstance = ConversationInstance;
 
-void FConversationDebugger::OnAIDebugSelected(const APawn* Pawn)
-{
-// 	UConversationComponent* TestComp = FindInstanceInActor((APawn*)Pawn);
-// 	if (TestComp)
-// 	{
-// 		ClearDebuggerState();
-// 		TreeInstance = TestComp;
-// 
-// 		UpdateDebuggerViewOnInstanceChange();
-// 	}
-}
+	UpdateActiveNodeHighlight();
 
-//void FConversationDebugger::OnTreeStarted(const UConversationComponent& OwnerComp, const UConversation& InTreeAsset)
-//{
-// 	// start debugging if tree asset matches, and no other actor was selected
-// 	if (!TreeInstance.IsValid() && TreeAsset && TreeAsset == &InTreeAsset)
-// 	{
-// 		ClearDebuggerState();
-// 		TreeInstance = MakeWeakObjectPtr(const_cast<UConversationComponent*>(&OwnerComp));
-// 
-// 		UpdateDebuggerViewOnInstanceChange();
-// 	}
-// 
-// 	// update known instances
-// 	TWeakObjectPtr<UConversationComponent> KnownComp = const_cast<UConversationComponent*>(&OwnerComp);
-// 	KnownInstances.AddUnique(KnownComp);
-//}
-
-void FConversationDebugger::ClearDebuggerState(bool bKeepSubtree)
-{
-// 	LastValidStepId = bKeepSubtree ? LastValidStepId : INDEX_NONE;
-// 
-// 	DebuggerInstanceIndex = INDEX_NONE;
-// 	ActiveStepIndex = 0;
-// 	DisplayedStepIndex = INDEX_NONE;
-// 
-// 	if (TreeAsset && RootNode.IsValid())
-// 	{
-// 		FConversationDebuggerInstance EmptyData;
-// 		UpdateAssetFlags(EmptyData, RootNode.Get(), INDEX_NONE);
-// 	}
-}
-
-void FConversationDebugger::UpdateDebuggerInstance()
-{
-#if 0
-	int32 PrevStackIndex = DebuggerInstanceIndex;
-	DebuggerInstanceIndex = INDEX_NONE;
-
-	if (TreeInstance.IsValid())
+	if (TSharedPtr<FConversationEditor> EditorOwnerPtr = EditorOwner.Pin())
 	{
-#if USE_CONVERSATION_DEBUGGER
-		if (TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex))
+		EditorOwnerPtr->FocusWindow(ConversationDatabase);
+
+		if (UEdGraphNode* GraphNode = ConversationDatabase->GetSourceGraphNodeFromGuid(NodeGuid))
 		{
-			const FConversationExecutionStep& StepInfo = TreeInstance->DebuggerSteps[ActiveStepIndex];
-			for (int32 i = 0; i < StepInfo.InstanceStack.Num(); i++)
+			EditorOwnerPtr->JumpToNode(GraphNode);
+		}
+	}
+
+	PausePlaySession();
+}
+
+void FConversationDebugger::ClearSuspensionState()
+{
+	SuspendedInstance.Reset();
+	StoppedOnBreakpointNodeGuid.Invalidate();
+}
+
+void FConversationDebugger::ClearMarkedGraphNodes()
+{
+	for (TWeakObjectPtr<UConversationGraphNode>& MarkedNodePtr : MarkedGraphNodes)
+	{
+		if (UConversationGraphNode* MarkedNode = MarkedNodePtr.Get())
+		{
+			MarkedNode->bDebuggerMarkPathActive = false;
+			MarkedNode->bDebuggerMarkCurrentlyActive = false;
+			MarkedNode->bDebuggerMarkBreakpointTrigger = false;
+			MarkedNode->DebuggerSuspendedInstance.Reset();
+			MarkedNode->bDebuggerHasRequirementResult = false;
+		}
+	}
+	MarkedGraphNodes.Reset();
+}
+
+void FConversationDebugger::CollectBreakpointsFromAsset()
+{
+	if (ConversationDatabase == nullptr)
+	{
+		return;
+	}
+
+	// The graph node's NodeGuid is also the compiled runtime node's GUID (see FConversationCompiler),
+	// so it can be compared directly against a running instance's current node handle.
+	for (const TObjectPtr<UEdGraph>& SourceGraph : ConversationDatabase->GetSourceGraphs())
+	{
+		if (SourceGraph == nullptr)
+		{
+			continue;
+		}
+
+		for (UEdGraphNode* GraphNode : SourceGraph->Nodes)
+		{
+			UConversationGraphNode* ConversationNode = Cast<UConversationGraphNode>(GraphNode);
+			if (ConversationNode && ConversationNode->bHasBreakpoint && ConversationNode->bIsBreakpointEnabled)
 			{
-				if (StepInfo.InstanceStack[i].TreeAsset == TreeAsset)
-				{
-					DebuggerInstanceIndex = i;
-					break;
-				}
+				ActiveBreakpoints.Add(ConversationNode->NodeGuid);
 			}
 		}
-#endif
-		UpdateCurrentSubtree();
 	}
-
-	if (DebuggerInstanceIndex != PrevStackIndex)
-	{
-		UpdateDebuggerViewOnInstanceChange();
-	}
-#endif
 }
 
-// void FConversationDebugger::SetNodeFlags(const struct FConversationDebuggerInstance& Data, class UConversationGraphNode* Node, class UBTNode* NodeInstance)
-// {
-// 	const bool bIsNodeActivePath = Data.ActivePath.Contains(NodeInstance->GetExecutionIndex());
-// 	const bool bIsNodeActiveAdditional = Data.AdditionalActiveNodes.Contains(NodeInstance->GetExecutionIndex());
-// 	const bool bIsNodeActive = bIsNodeActivePath || bIsNodeActiveAdditional;
-// 	const bool bIsShowingCurrentState = IsShowingCurrentState();
-// 
-// 	Node->DebuggerUpdateCounter = DisplayedStepIndex;
-// 	Node->bDebuggerMarkCurrentlyActive = bIsNodeActive && bIsShowingCurrentState;
-// 	Node->bDebuggerMarkPreviouslyActive = bIsNodeActive && !bIsShowingCurrentState;
-// 	
-// 	const bool bIsTaskNode = NodeInstance->IsA(UBTTaskNode::StaticClass());
-// 	Node->bDebuggerMarkFlashActive = bIsNodeActivePath && bIsTaskNode && IsPlaySessionRunning();
-// 	Node->bDebuggerMarkSearchTrigger = false;
-// 	Node->bDebuggerMarkSearchFailedTrigger = false;
-// 
-// 	Node->bDebuggerMarkBreakpointTrigger = NodeInstance->GetExecutionIndex() == StoppedOnBreakpointExecutionIndex;
-// 	if (Node->bDebuggerMarkBreakpointTrigger)
-// 	{
-// 		if(EditorOwner.IsValid())
-// 		{
-// 			EditorOwner.Pin()->JumpToNode(Node);
-// 		}
-// 	}
-// 
-// 	int32 SearchPathIdx = INDEX_NONE;
-// 	int32 NumTriggers = 0;
-// 	bool bTriggerOnly = false;
-// 
-// 	for (int32 i = 0; i < Data.PathFromPrevious.Num(); i++)
-// 	{
-// 		const FConversationDebuggerInstance::FNodeFlowData& SearchStep = Data.PathFromPrevious[i];
-// 		const bool bMatchesNodeIndex = (SearchStep.ExecutionIndex == NodeInstance->GetExecutionIndex());
-// 		if (SearchStep.bTrigger || SearchStep.bDiscardedTrigger)
-// 		{
-// 			NumTriggers++;
-// 			if (bMatchesNodeIndex)
-// 			{
-// 				Node->bDebuggerMarkSearchTrigger = SearchStep.bTrigger;
-// 				Node->bDebuggerMarkSearchFailedTrigger = SearchStep.bDiscardedTrigger;
-// 				bTriggerOnly = true;
-// 			}
-// 		}
-// 		else if (bMatchesNodeIndex)
-// 		{
-// 			SearchPathIdx = i;
-// 			bTriggerOnly = false;
-// 		}
-// 	}
-// 
-// 	Node->bDebuggerMarkSearchSucceeded = (SearchPathIdx != INDEX_NONE) && Data.PathFromPrevious[SearchPathIdx].bPassed;
-// 	Node->bDebuggerMarkSearchFailed = (SearchPathIdx != INDEX_NONE) && !Data.PathFromPrevious[SearchPathIdx].bPassed;
-// 	Node->DebuggerSearchPathIndex = bTriggerOnly ? 0 : FMath::Max(-1, SearchPathIdx - NumTriggers);
-// 	Node->DebuggerSearchPathSize = Data.PathFromPrevious.Num() - NumTriggers;
-// }
-
-void FConversationDebugger::SetCompositeDecoratorFlags(const struct FConversationDebuggerInstance& Data, class UConversationGraphNode_CompositeDecorator* Node)
+void FConversationDebugger::GatherConversationsInProgress()
 {
-// 	const bool bIsShowingCurrentState = IsShowingCurrentState();
-// 	bool bIsNodeActive = false;
-// 	for (int32 i = 0; i < Data.AdditionalActiveNodes.Num(); i++)
-// 	{
-// 		if (Node->FirstExecutionIndex <= Data.AdditionalActiveNodes[i] && Node->LastExecutionIndex >= Data.AdditionalActiveNodes[i])
-// 		{
-// 			bIsNodeActive = true;
-// 			break;
-// 		}
-// 	}	
-// 	
-// 	Node->DebuggerUpdateCounter = DisplayedStepIndex;
-// 	Node->bDebuggerMarkCurrentlyActive = bIsNodeActive && bIsShowingCurrentState;
-// 	Node->bDebuggerMarkPreviouslyActive = bIsNodeActive && !bIsShowingCurrentState;
-// 
-// 	Node->bDebuggerMarkFlashActive = false;
-// 	Node->bDebuggerMarkSearchTrigger = false;
-// 	Node->bDebuggerMarkSearchFailedTrigger = false;
-// 
-// 	int32 SearchPathIdx = INDEX_NONE;
-// 	int32 NumTriggers = 0;
-// 	bool bTriggerOnly = false;
-// 	for (int32 i = 0; i < Data.PathFromPrevious.Num(); i++)
-// 	{
-// 		const FConversationDebuggerInstance::FNodeFlowData& SearchStep = Data.PathFromPrevious[i];
-// 		const bool bMatchesNodeIndex = (Node->FirstExecutionIndex <= SearchStep.ExecutionIndex && Node->LastExecutionIndex >= SearchStep.ExecutionIndex);
-// 		if (SearchStep.bTrigger || SearchStep.bDiscardedTrigger)
-// 		{
-// 			NumTriggers++;
-// 			if (bMatchesNodeIndex)
-// 			{
-// 				Node->bDebuggerMarkSearchTrigger = SearchStep.bTrigger;
-// 				Node->bDebuggerMarkSearchFailedTrigger = SearchStep.bDiscardedTrigger;
-// 				bTriggerOnly = true;
-// 			}
-// 		}
-// 		else if (bMatchesNodeIndex)
-// 		{
-// 			SearchPathIdx = i;
-// 			bTriggerOnly = false;
-// 		}
-// 	}
-// 
-// 	Node->bDebuggerMarkSearchSucceeded = (SearchPathIdx != INDEX_NONE) && Data.PathFromPrevious[SearchPathIdx].bPassed;
-// 	Node->bDebuggerMarkSearchFailed = (SearchPathIdx != INDEX_NONE) && !Data.PathFromPrevious[SearchPathIdx].bPassed;
-// 	Node->DebuggerSearchPathIndex = bTriggerOnly ? 0 : FMath::Max(-1, SearchPathIdx - NumTriggers);
-// 	Node->DebuggerSearchPathSize = Data.PathFromPrevious.Num() - NumTriggers;
-}
-
-void FConversationDebugger::UpdateAssetFlags(const struct FConversationDebuggerInstance& Data, class UConversationGraphNode* Node, int32 StepIdx)
-{
-// 	if (Node == NULL)
-// 	{
-// 		return;
-// 	}
-// 
-// 	// special case for marking root when out of nodes
-// 	if (Node == RootNode.Get())
-// 	{
-// 		const bool bIsNodeActive = (Data.ActivePath.Num() == 0) && (StepIdx >= 0);
-// 		const bool bIsShowingCurrentState = IsShowingCurrentState();
-// 
-// 		Node->bDebuggerMarkCurrentlyActive = bIsNodeActive && bIsShowingCurrentState;
-// 		Node->bDebuggerMarkPreviouslyActive = bIsNodeActive && !bIsShowingCurrentState;
-// 		DisplayedStepIndex = StepIdx;
-// 	}
-// 
-// 	for (int32 PinIdx = 0; PinIdx < Node->Pins.Num(); PinIdx++)
-// 	{
-// 		UEdGraphPin* Pin = Node->Pins[PinIdx];
-// 		if (Pin->Direction != EGPD_Output)
-// 		{
-// 			continue;
-// 		}
-// 
-// 		for (int32 i = 0; i < Pin->LinkedTo.Num(); i++)
-// 		{
-// 			UConversationGraphNode* LinkedNode = Cast<UConversationGraphNode>(Pin->LinkedTo[i]->GetOwningNode());
-// 			if (LinkedNode)
-// 			{
-// 				UBTNode* BTNode = Cast<UBTNode>(LinkedNode->NodeInstance);
-// 				if (BTNode)
-// 				{
-// 					SetNodeFlags(Data, LinkedNode, BTNode);
-// 					SetNodeRuntimeDescription(Data.RuntimeDesc, LinkedNode, BTNode);
-// 				}
-// 
-// 				for (int32 iAux = 0; iAux < LinkedNode->Decorators.Num(); iAux++)
-// 				{
-// 					UConversationGraphNode_Decorator* DecoratorNode = Cast<UConversationGraphNode_Decorator>(LinkedNode->Decorators[iAux]);
-// 					UBTAuxiliaryNode* AuxNode = DecoratorNode ? Cast<UBTAuxiliaryNode>(DecoratorNode->NodeInstance) : NULL;
-// 					if (AuxNode)
-// 					{
-// 						SetNodeFlags(Data, DecoratorNode, AuxNode);
-// 						SetNodeRuntimeDescription(Data.RuntimeDesc, DecoratorNode, AuxNode);
-// 
-// 						// pass restart trigger to parent graph node for drawing
-// 						LinkedNode->bDebuggerMarkSearchTrigger |= DecoratorNode->bDebuggerMarkSearchTrigger;
-// 						LinkedNode->bDebuggerMarkSearchFailedTrigger |= DecoratorNode->bDebuggerMarkSearchFailedTrigger;
-// 					}
-// 
-// 					UConversationGraphNode_CompositeDecorator* CompDecoratorNode = Cast<UConversationGraphNode_CompositeDecorator>(LinkedNode->Decorators[iAux]);
-// 					if (CompDecoratorNode)
-// 					{
-// 						SetCompositeDecoratorFlags(Data, CompDecoratorNode);
-// 						SetCompositeDecoratorRuntimeDescription(Data.RuntimeDesc, CompDecoratorNode);
-// 
-// 						// pass restart trigger to parent graph node for drawing
-// 						LinkedNode->bDebuggerMarkSearchTrigger |= CompDecoratorNode->bDebuggerMarkSearchTrigger;
-// 						LinkedNode->bDebuggerMarkSearchFailedTrigger |= CompDecoratorNode->bDebuggerMarkSearchFailedTrigger;
-// 					}
-// 				}
-// 
-// 				for (int32 iAux = 0; iAux < LinkedNode->Services.Num(); iAux++)
-// 				{
-// 					UConversationGraphNode_Service* ServiceNode = Cast<UConversationGraphNode_Service>(LinkedNode->Services[iAux]);
-// 					UBTAuxiliaryNode* AuxNode = ServiceNode ? Cast<UBTAuxiliaryNode>(ServiceNode->NodeInstance) : NULL;
-// 					if (AuxNode)
-// 					{
-// 						SetNodeFlags(Data, ServiceNode, AuxNode);
-// 						SetNodeRuntimeDescription(Data.RuntimeDesc, ServiceNode, AuxNode);
-// 					}
-// 				}
-// 
-// 				UpdateAssetFlags(Data, LinkedNode, StepIdx);
-// 			}
-// 		}
-// 	}
-}
-
-void FConversationDebugger::UpdateAssetRuntimeDescription(const TArray<FString>& RuntimeDescriptions, class UConversationGraphNode* Node)
-{
-// 	if (Node == NULL)
-// 	{
-// 		return;
-// 	}
-// 
-// 	for (int32 PinIdx = 0; PinIdx < Node->Pins.Num(); PinIdx++)
-// 	{
-// 		UEdGraphPin* Pin = Node->Pins[PinIdx];
-// 		if (Pin->Direction != EGPD_Output)
-// 		{
-// 			continue;
-// 		}
-// 
-// 		for (int32 i = 0; i < Pin->LinkedTo.Num(); i++)
-// 		{
-// 			UConversationGraphNode* LinkedNode = Cast<UConversationGraphNode>(Pin->LinkedTo[i]->GetOwningNode());
-// 			if (LinkedNode)
-// 			{
-// 				UBTNode* BTNode = Cast<UBTNode>(LinkedNode->NodeInstance);
-// 				if (BTNode)
-// 				{
-// 					SetNodeRuntimeDescription(RuntimeDescriptions, LinkedNode, BTNode);
-// 				}
-// 
-// 				for (int32 iAux = 0; iAux < LinkedNode->Decorators.Num(); iAux++)
-// 				{
-// 					UConversationGraphNode_Decorator* DecoratorNode = Cast<UConversationGraphNode_Decorator>(LinkedNode->Decorators[iAux]);
-// 					UBTAuxiliaryNode* AuxNode = DecoratorNode ? Cast<UBTAuxiliaryNode>(DecoratorNode->NodeInstance) : NULL;
-// 					if (AuxNode)
-// 					{
-// 						SetNodeRuntimeDescription(RuntimeDescriptions, DecoratorNode, AuxNode);
-// 					}
-// 
-// 					UConversationGraphNode_CompositeDecorator* CompDecoratorNode = Cast<UConversationGraphNode_CompositeDecorator>(LinkedNode->Decorators[iAux]);
-// 					if (CompDecoratorNode)
-// 					{
-// 						SetCompositeDecoratorRuntimeDescription(RuntimeDescriptions, CompDecoratorNode);
-// 					}
-// 				}
-// 
-// 				for (int32 iAux = 0; iAux < LinkedNode->Services.Num(); iAux++)
-// 				{
-// 					UConversationGraphNode_Service* ServiceNode = Cast<UConversationGraphNode_Service>(LinkedNode->Services[iAux]);
-// 					UBTAuxiliaryNode* AuxNode = ServiceNode ? Cast<UBTAuxiliaryNode>(ServiceNode->NodeInstance) : NULL;
-// 					if (AuxNode)
-// 					{
-// 						SetNodeRuntimeDescription(RuntimeDescriptions, ServiceNode, AuxNode);
-// 					}
-// 				}
-// 
-// 				UpdateAssetRuntimeDescription(RuntimeDescriptions, LinkedNode);
-// 			}
-// 		}
-// 	}
-}
-
-// void FConversationDebugger::SetNodeRuntimeDescription(const TArray<FString>& RuntimeDescriptions, class UConversationGraphNode* Node, class UBTNode* NodeInstance)
-// {
-// 	Node->DebuggerRuntimeDescription = RuntimeDescriptions.IsValidIndex(NodeInstance->GetExecutionIndex()) ?
-// 		RuntimeDescriptions[NodeInstance->GetExecutionIndex()] : FString();
-// }
-
-// void FConversationDebugger::SetCompositeDecoratorRuntimeDescription(const TArray<FString>& RuntimeDescriptions, class UConversationGraphNode_CompositeDecorator* Node)
-// {
-// 	Node->DebuggerRuntimeDescription.Empty();
-// 	for (int32 i = Node->FirstExecutionIndex; i <= Node->LastExecutionIndex; i++)
-// 	{
-// 		if (RuntimeDescriptions.IsValidIndex(i) && RuntimeDescriptions[i].Len())
-// 		{
-// 			if (Node->DebuggerRuntimeDescription.Len())
-// 			{
-// 				Node->DebuggerRuntimeDescription.AppendChar(TEXT('\n'));
-// 			}
-// 
-// 			Node->DebuggerRuntimeDescription += FString::Printf(TEXT("[%d] %s"), i, *RuntimeDescriptions[i].Replace(TEXT("\n"), TEXT(", ")));
-// 		}
-// 	}
-// }
-
-void FConversationDebugger::CollectBreakpointsFromAsset(class UConversationGraphNode* Node)
-{
-// 	if (Node == NULL)
-// 	{
-// 		return;
-// 	}
-// 
-// 	for (int32 PinIdx = 0; PinIdx < Node->Pins.Num(); PinIdx++)
-// 	{
-// 		UEdGraphPin* Pin = Node->Pins[PinIdx];
-// 		if (Pin->Direction != EGPD_Output)
-// 		{
-// 			continue;
-// 		}
-// 
-// 		for (int32 i = 0; i < Pin->LinkedTo.Num(); i++)
-// 		{
-// 			UConversationGraphNode* LinkedNode = Cast<UConversationGraphNode>(Pin->LinkedTo[i]->GetOwningNode());
-// 			if (LinkedNode)
-// 			{
-// 				UBTNode* BTNode = Cast<UBTNode>(LinkedNode->NodeInstance);
-// 				if (BTNode && LinkedNode->bHasBreakpoint && LinkedNode->bIsBreakpointEnabled)
-// 				{
-// 					ActiveBreakpoints.Add(BTNode->GetExecutionIndex());
-// 				}
-// 
-// 				CollectBreakpointsFromAsset(LinkedNode);
-// 			}
-// 		}
-// 	}
-}
-
-// int32 FConversationDebugger::FindMatchingDebuggerStack(UConversationComponent& TestInstance) const
-// {
-// #if USE_CONVERSATION_DEBUGGER
-// 	if (TestInstance.DebuggerSteps.Num())
-// 	{
-// 		const FConversationExecutionStep& StepInfo = TestInstance.DebuggerSteps.Last();
-// 		for (int32 i = 0; i < StepInfo.InstanceStack.Num(); i++)
-// 		{
-// 			if (StepInfo.InstanceStack[i].TreeAsset == TreeAsset)
-// 			{
-// 				return i;
-// 			}
-// 		}
-// 	}
-// #endif
-// 
-// 	return INDEX_NONE;
-// }
-// 
-// UConversationComponent* FConversationDebugger::FindInstanceInActor(AActor* TestActor)
-// {
-// 	UConversationComponent* FoundInstance = NULL;
-// 	if (TestActor)
-// 	{
-// 		APawn* TestPawn = Cast<APawn>(TestActor);
-// 		if (TestPawn && TestPawn->GetController())
-// 		{
-// 			FoundInstance = TestPawn->GetController()->FindComponentByClass<UConversationComponent>();
-// 		}
-// 
-// 		if (FoundInstance == NULL)
-// 		{
-// 			FoundInstance = TestActor->FindComponentByClass<UConversationComponent>();
-// 		}
-// 	}
-// 
-// 	return FoundInstance;
-// }
-
-void FConversationDebugger::FindLockedDebugActor(UWorld* World)
-{
-#if 0
-	APlayerController* LocalPC = GEngine->GetFirstLocalPlayerController(World);
-	if (LocalPC && LocalPC->GetHUD() && LocalPC->GetPawnOrSpectator())
-	{
-		APawn* SelectedPawn = NULL;
-#if WITH_ENGINE
-		const UEditorEngine* EEngine = Cast<UEditorEngine>(GEngine);
-		for (FSelectionIterator It = EEngine->GetSelectedActorIterator(); It; ++It)
-		{
-			SelectedPawn = Cast<APawn>(*It);
-			if (SelectedPawn)
-			{
-				break;
-			}
-		}
-#endif //WITH_ENGINE
-
-		UConversationComponent* TestInstance = FindInstanceInActor((APawn*)SelectedPawn);
-		if (TestInstance)
-		{
-			TreeInstance = TestInstance;
-#if USE_CONVERSATION_DEBUGGER
-			ActiveStepIndex = TestInstance->DebuggerSteps.Num() - 1;
-#endif
-		}
-	}
-#endif
-}
-
-void FConversationDebugger::FindMatchingTreeInstance()
-{
-#if 0
-	KnownInstances.Reset();
-
 	// Find the world for the dedicated server if any, otherwise fallback to the PIE world
 	UWorld* PlayWorld = nullptr;
 	for (const FWorldContext& PieContext : GEditor->GetWorldContexts())
@@ -754,91 +272,150 @@ void FConversationDebugger::FindMatchingTreeInstance()
 				PlayWorld = PieContext.World();
 				break;
 			}
-			else if(!PlayWorld)
+			else if (!PlayWorld)
 			{
 				PlayWorld = PieContext.World();
-				// Need to continue to see if their is a dedicated server.
+				// Need to continue to see if there is a dedicated server.
 			}
 		}
 	}
-	 
-	if (PlayWorld == NULL)
+
+	if (PlayWorld == nullptr)
 	{
 		return;
 	}
 
-	UConversationComponent* MatchingComp = NULL;
-	for (FActorIterator It(PlayWorld); It; ++It)
+	for (TObjectIterator<UConversationInstance> It; It; ++It)
 	{
-		AActor* TestActor = *It;
-		UConversationComponent* TestComp = TestActor ? TestActor->FindComponentByClass<UConversationComponent>() : nullptr;
-
-		if (TestComp)
+		UConversationInstance* Instance = *It;
+		if (Instance && !Instance->HasAnyFlags(RF_ClassDefaultObject) && Instance->GetWorld() == PlayWorld)
 		{
-			KnownInstances.Add(TestComp);
-
-			const int32 MatchingIdx = FindMatchingDebuggerStack(*TestComp);
-			if (MatchingIdx != INDEX_NONE)
-			{
-				MatchingComp = TestComp;
-
-				if (TestActor->IsSelected())
-				{
-					TreeInstance = TestComp;
-					return;
-				}
-			}
+			KnownInstances.AddUnique(Instance);
 		}
 	}
-
-	if (MatchingComp != TreeInstance)
-	{
-		TreeInstance = MatchingComp;
-		UpdateDebuggerViewOnInstanceChange();
-	}
-#endif
 }
 
 bool FConversationDebugger::IsDebuggerReady() const
 {
+#if USE_CONVERSATION_DEBUGGER
 	return bIsPIEActive;
+#else
+	return false;
+#endif
+	
 }
 
 bool FConversationDebugger::IsDebuggerRunning() const
 {
-//	return TreeInstance.IsValid() && (ActiveStepIndex != INDEX_NONE);
-	return false;
+	return DebuggedInstance.IsValid();
+}
+
+void FConversationDebugger::UpdateActiveNodeHighlight()
+{
+	UConversationInstance* Instance = DebuggedInstance.Get();
+
+	// Skip the rebuild while nothing that feeds the highlight has changed since the last paint.
+	const uint64 DataVersion = Instance ? Instance->GetDebugDataVersion() : 0;
+	const FGuid CurrentNodeGuid = Instance ? Instance->GetCurrentNodeHandle().NodeGUID : FGuid();
+	const bool bMarkBreakpointTrigger = Instance && Instance == SuspendedInstance.Get() && StoppedOnBreakpointNodeGuid.IsValid();
+	if (DebuggedInstance == LastHighlightInstance &&
+		DataVersion == LastHighlightDataVersion &&
+		CurrentNodeGuid == LastHighlightCurrentNodeGuid &&
+		bMarkBreakpointTrigger == bLastHighlightBreakpointMark)
+	{
+		return;
+	}
+
+	LastHighlightInstance = DebuggedInstance;
+	LastHighlightDataVersion = DataVersion;
+	LastHighlightCurrentNodeGuid = CurrentNodeGuid;
+	bLastHighlightBreakpointMark = bMarkBreakpointTrigger;
+
+	ClearMarkedGraphNodes();
+
+	if (Instance == nullptr || ConversationDatabase == nullptr)
+	{
+		return;
+	}
+
+	const TSet<FGuid>& VisitedNodeGuids = Instance->GetVisitedNodeGuids();
+
+	// Stamp the recorded pass/fail result onto each requirement subnode of a task graph node.
+	const TMap<TWeakObjectPtr<const UConversationNode>, EConversationRequirementResult>& RequirementResults = Instance->GetRequirementResults();
+	auto ApplyRequirementResults = [this, &RequirementResults](UConversationGraphNode* TaskGraphNode)
+	{
+		for (UAIGraphNode* SubNode : TaskGraphNode->SubNodes)
+		{
+			if (UConversationGraphNode* SubGraphNode = Cast<UConversationGraphNode>(SubNode))
+			{
+				const UConversationNode* RuntimeNode = SubGraphNode->GetRuntimeNode<UConversationNode>();
+				if (const EConversationRequirementResult* Result = RequirementResults.Find(RuntimeNode))
+				{
+					SubGraphNode->bDebuggerHasRequirementResult = true;
+					SubGraphNode->DebuggerRequirementResult = *Result;
+					MarkedGraphNodes.Add(SubGraphNode);
+				}
+			}
+		}
+	};
+
+	for (const TObjectPtr<UEdGraph>& SourceGraph : ConversationDatabase->GetSourceGraphs())
+	{
+		if (SourceGraph == nullptr)
+		{
+			continue;
+		}
+
+		for (UEdGraphNode* GraphNode : SourceGraph->Nodes)
+		{
+			UConversationGraphNode* ConversationNode = Cast<UConversationGraphNode>(GraphNode);
+			if (ConversationNode == nullptr)
+			{
+				continue;
+			}
+
+			bool bMarked = false;
+
+			// Nodes on the conversation's recorded path are drawn white.
+			if (VisitedNodeGuids.Contains(ConversationNode->NodeGuid))
+			{
+				ConversationNode->bDebuggerMarkPathActive = true;
+				bMarked = true;
+			}
+
+			// The node the conversation is currently sitting on takes the "current" (yellow) highlight.
+			if (CurrentNodeGuid.IsValid() && ConversationNode->NodeGuid == CurrentNodeGuid)
+			{
+				ConversationNode->bDebuggerMarkCurrentlyActive = true;
+				bMarked = true;
+			}
+
+			// While stopped on a breakpoint, mark the node that triggered it so the graph shows the hit pointer.
+			// The suspended instance is stored on the node so the widget can hide the pointer once it resumes.
+			if (bMarkBreakpointTrigger && ConversationNode->NodeGuid == StoppedOnBreakpointNodeGuid)
+			{
+				ConversationNode->bDebuggerMarkBreakpointTrigger = true;
+				ConversationNode->DebuggerSuspendedInstance = Instance;
+				bMarked = true;
+			}
+
+			if (bMarked)
+			{
+				MarkedGraphNodes.Add(ConversationNode);
+				ApplyRequirementResults(ConversationNode);
+			}
+		}
+	}
 }
 
 bool FConversationDebugger::IsShowingCurrentState() const
 {
-#if USE_CONVERSATION_DEBUGGER
-	if (TreeInstance.IsValid() && TreeInstance->DebuggerSteps.Num())
-	{
-		return (TreeInstance->DebuggerSteps.Num() - 1) == ActiveStepIndex;
-	}
-#endif
-
 	return false;
 }
 
 int32 FConversationDebugger::GetShownStateIndex() const
 {
-#if USE_CONVERSATION_DEBUGGER
-	if (TreeInstance.IsValid())
-	{
-		return (TreeInstance->DebuggerSteps.Num() - 1) - ActiveStepIndex;
-	}
-#endif
-
 	return 0;
-}
-
-void FConversationDebugger::StepForwardInto()
-{
-#if USE_CONVERSATION_DEBUGGER
-	UpdateCurrentStep(ActiveStepIndex, StepForwardIntoIdx);
-#endif
 }
 
 static void ForEachGameWorld(const TFunction<void(UWorld*)>& Func)
@@ -857,180 +434,10 @@ static bool AreAllGameWorldPaused()
 {
 	bool bPaused = true;
 	ForEachGameWorld([&](UWorld* World)
-	{ 
-		bPaused = bPaused && World->bDebugPauseExecution; 
+	{
+		bPaused = bPaused && World->bDebugPauseExecution;
 	});
 	return bPaused;
-}
-
-bool FConversationDebugger::CanStepForwardInto() const
-{
-	return AreAllGameWorldPaused() && (StepForwardIntoIdx != INDEX_NONE);
-}
-
-void FConversationDebugger::StepForwardOver()
-{
-#if USE_CONVERSATION_DEBUGGER
-	UpdateCurrentStep(ActiveStepIndex, StepForwardOverIdx);
-#endif
-}
-
-bool FConversationDebugger::CanStepForwardOver() const
-{
-	return AreAllGameWorldPaused() && (StepForwardOverIdx != INDEX_NONE);
-}
-
-void FConversationDebugger::StepOut()
-{
-#if USE_CONVERSATION_DEBUGGER
-	UpdateCurrentStep(ActiveStepIndex, StepOutIdx);
-#endif
-}
-
-bool FConversationDebugger::CanStepOut() const
-{
-	return AreAllGameWorldPaused() && (StepOutIdx != INDEX_NONE);
-}
-
-void FConversationDebugger::StepBackInto()
-{
-#if USE_CONVERSATION_DEBUGGER
-	UpdateCurrentStep(ActiveStepIndex, StepBackIntoIdx);
-#endif
-}
-
-bool FConversationDebugger::CanStepBackInto() const
-{
-	return AreAllGameWorldPaused() && (StepBackIntoIdx != INDEX_NONE);
-}
-
-void FConversationDebugger::StepBackOver()
-{
-#if USE_CONVERSATION_DEBUGGER
-	UpdateCurrentStep(ActiveStepIndex, StepBackOverIdx);
-#endif
-}
-
-bool FConversationDebugger::CanStepBackOver() const
-{
-	return AreAllGameWorldPaused() && (StepBackOverIdx != INDEX_NONE);
-}
-
-void FConversationDebugger::UpdateCurrentStep(int32 PrevStepIdx, int32 NewStepIdx)
-{
-#if USE_CONVERSATION_DEBUGGER
-	if (TreeInstance.IsValid() && TreeInstance->DebuggerSteps.IsValidIndex(NewStepIdx))
-	{
-		const int32 CurInstaceIdx = FindActiveInstanceIdx(PrevStepIdx);
-		const int32 NewInstanceIdx = FindActiveInstanceIdx(NewStepIdx);
-
-		const FConversationExecutionStep& CurStepInfo = TreeInstance->DebuggerSteps[PrevStepIdx];
-		const FConversationExecutionStep& NewStepInfo = TreeInstance->DebuggerSteps[NewStepIdx];
-
-		ActiveStepIndex = NewStepIdx;
-
-		if (NewInstanceIdx != INDEX_NONE && NewStepInfo.InstanceStack[NewInstanceIdx].TreeAsset != TreeAsset)
-		{
-			if (CurInstaceIdx != NewInstanceIdx || 
-				CurStepInfo.InstanceStack[CurInstaceIdx].TreeAsset != NewStepInfo.InstanceStack[NewInstanceIdx].TreeAsset)
-			{
-				if(EditorOwner.IsValid())
-				{
-					EditorOwner.Pin()->DebuggerSwitchAsset(NewStepInfo.InstanceStack[NewInstanceIdx].TreeAsset);
-				}
-				UpdateCurrentSubtree();
-			}
-		}
-
-		if (NewStepInfo.InstanceStack.IsValidIndex(DebuggerInstanceIndex))
-		{
-			const FConversationDebuggerInstance& ShowInstance = NewStepInfo.InstanceStack[DebuggerInstanceIndex];
-			UpdateAssetFlags(ShowInstance, RootNode.Get(), ActiveStepIndex);
-		}
-		else
-		{
-			ActiveStepIndex = INDEX_NONE;
-
-			FConversationDebuggerInstance EmptyData;
-			UpdateAssetFlags(EmptyData, RootNode.Get(), INDEX_NONE);
-		}
-
-		UpdateDebuggerViewOnStepChange();
-		UpdateAvailableActions();
-	}
-#endif
-}
-
-bool FConversationDebugger::HasContinuousNextStep() const
-{
-#if USE_CONVERSATION_DEBUGGER
-	if (TreeInstance.IsValid() && TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex + 1))
-	{
-		const FConversationExecutionStep& NextStepInfo = TreeInstance->DebuggerSteps[ActiveStepIndex + 1];
-		const FConversationExecutionStep& CurStepInfo = TreeInstance->DebuggerSteps[ActiveStepIndex];
-
-		if (CurStepInfo.InstanceStack.IsValidIndex(DebuggerInstanceIndex) &&
-			CurStepInfo.InstanceStack.Num() == NextStepInfo.InstanceStack.Num() &&
-			CurStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset == NextStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset)
-		{
-			return true;
-		}
-	}
-#endif
-	return false;
-}
-
-bool FConversationDebugger::HasContinuousPrevStep() const
-{
-#if USE_CONVERSATION_DEBUGGER
-	if (TreeInstance.IsValid() && TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex - 1))
-	{
-		const FConversationExecutionStep& PrevStepInfo = TreeInstance->DebuggerSteps[ActiveStepIndex - 1];
-		const FConversationExecutionStep& CurStepInfo = TreeInstance->DebuggerSteps[ActiveStepIndex];
-
-		if (CurStepInfo.InstanceStack.IsValidIndex(DebuggerInstanceIndex) &&
-			CurStepInfo.InstanceStack.Num() == PrevStepInfo.InstanceStack.Num() &&
-			CurStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset == PrevStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset)
-		{
-			return true;
-		}
-	}
-#endif
-	return false;
-}
-
-void FConversationDebugger::OnActiveNodeChanged(const TArray<uint16>& ActivePath, const TArray<uint16>& PrevStepPath)
-{
-	bool bShouldPause = false;
-	StoppedOnBreakpointExecutionIndex = MAX_uint16;
-	
-	// breakpoints: check only nodes, that have changed from previous state
-	// (e.g. breakpoint on sequence, it would break multiple times for every child
-	// but we want only once: when it becomes active)
-
-	for (int32 i = 0; i < ActivePath.Num(); i++)
-	{
-		const uint16 TestExecutionIndex = ActivePath[i];
-		if (!PrevStepPath.Contains(TestExecutionIndex))
-		{
-			if (ActiveBreakpoints.Contains(TestExecutionIndex))
-			{
-				bShouldPause = true;
-				StoppedOnBreakpointExecutionIndex = TestExecutionIndex;
-				break;
-			}
-		}
-	}
-
-	if (bShouldPause)
-	{
-		if (EditorOwner.IsValid())
-		{
-			EditorOwner.Pin()->FocusWindow(TreeAsset);
-		}
-
-		PausePlaySession();
-	}
 }
 
 void FConversationDebugger::StopPlaySession()
@@ -1038,7 +445,7 @@ void FConversationDebugger::StopPlaySession()
 	if (GUnrealEd->PlayWorld)
 	{
 		GEditor->RequestEndPlayMap();
- 
+
 		// @TODO: we need a unified flow to leave debugging mode from the different debuggers to prevent strong coupling between modules.
 		// Each debugger (Blueprint & BehaviorTree for now) could then take the appropriate actions to resume the session.
 		if (FSlateApplication::Get().InKismetDebuggingMode())
@@ -1093,336 +500,90 @@ bool FConversationDebugger::IsPIENotSimulating()
 
 void FConversationDebugger::OnBreakpointAdded(class UConversationGraphNode* Node)
 {
-// 	if (IsDebuggerReady())
-// 	{
-// 		UBTNode* BTNode = Cast<UBTNode>(Node->NodeInstance);
-// 		if (BTNode)
-// 		{
-// 			ActiveBreakpoints.AddUnique(BTNode->GetExecutionIndex());
-// 		}
-// 	}
+	// Keeps breakpoints placed or re-enabled during PIE live; outside PIE the set is rebuilt
+	// from the asset on the next OnBeginPIE anyway.
+	if (IsDebuggerReady() && Node)
+	{
+		ActiveBreakpoints.Add(Node->NodeGuid);
+	}
 }
 
 void FConversationDebugger::OnBreakpointRemoved(class UConversationGraphNode* Node)
 {
-// 	if (IsDebuggerReady())
-// 	{
-// 		UBTNode* BTNode = Cast<UBTNode>(Node->NodeInstance);
-// 		if (BTNode)
-// 		{
-// 			ActiveBreakpoints.RemoveSingleSwap(BTNode->GetExecutionIndex());
-// 		}
-// 	}
-}
-
-void FConversationDebugger::UpdateDebuggerViewOnInstanceChange()
-{
-#if USE_CONVERSATION_DEBUGGER
-	UBlackboardData* BBAsset = EditorOwner.IsValid() ? EditorOwner.Pin()->GetBlackboardData() : nullptr;
-	if (TreeInstance.IsValid() &&
-		TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex) &&
-		TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack.IsValidIndex(DebuggerInstanceIndex))
+	if (IsDebuggerReady() && Node)
 	{
-		const FConversationDebuggerInstance& ShowInstance = TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack[DebuggerInstanceIndex];
-		if (ShowInstance.TreeAsset)
-		{
-			BBAsset = ShowInstance.TreeAsset->BlackboardAsset;
-		}
+		ActiveBreakpoints.Remove(Node->NodeGuid);
 	}
-
-	OnDebuggedBlackboardChangedEvent.Broadcast(BBAsset);
-
-	if (DebuggerInstanceIndex != INDEX_NONE)
-	{
-		Refresh();
-	}
-	else
-	{
-		ClearDebuggerState(/*bKeepSubtreeData=*/true);
-	}
-#endif
-}
-
-void FConversationDebugger::UpdateDebuggerViewOnStepChange()
-{
-#if USE_CONVERSATION_DEBUGGER
-	if (IsDebuggerRunning() &&
-		TreeInstance.IsValid() &&
-		TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex))
-	{
-		const FConversationExecutionStep& ShowStep = TreeInstance->DebuggerSteps[ActiveStepIndex];
-
-		SavedTimestamp = ShowStep.TimeStamp;
-		SavedValues = ShowStep.BlackboardValues;
-	}
-#endif
-}
-
-void FConversationDebugger::UpdateDebuggerViewOnTick()
-{
-#if USE_CONVERSATION_DEBUGGER
-	if (IsDebuggerRunning() && TreeInstance.IsValid())
-	{
-		const float GameTime = GEditor && GEditor->PlayWorld ? GEditor->PlayWorld->GetTimeSeconds() : 0.0f;
-		CurrentTimestamp = GameTime;
-
-		TreeInstance->StoreDebuggerBlackboard(CurrentValues);
-	}
-#endif
-}
-
-FText FConversationDebugger::FindValueForKey(const FName& InKeyName, bool bUseCurrentState) const
-{
-#if USE_CONVERSATION_DEBUGGER
-	if (IsDebuggerRunning() &&
-		TreeInstance.IsValid())
-	{
-		const TMap<FName, FString>* MapToQuery = nullptr;
-		if(bUseCurrentState)
-		{
-			MapToQuery = &CurrentValues;
-		}
-		else if(TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex))
-		{
-			MapToQuery = &TreeInstance->DebuggerSteps[ActiveStepIndex].BlackboardValues;
-		}
-
-		if(MapToQuery != nullptr)
-		{
-			const FString* FindValue = MapToQuery->Find(InKeyName);
-			if(FindValue != nullptr)
-			{
-				return FText::FromString(*FindValue);
-			}	
-		}
-	}
-
-	return FText();
-#endif
-	return FText();
-}
-
-float FConversationDebugger::GetTimeStamp(bool bUseCurrentState) const
-{
-	return bUseCurrentState ? CurrentTimestamp : SavedTimestamp;
 }
 
 FString FConversationDebugger::GetDebuggedInstanceDesc() const
 {
-// 	UConversationComponent* BTComponent = TreeInstance.Get();
-// 	return BTComponent ? DescribeInstance(*BTComponent) : 
-	return NSLOCTEXT("BlueprintEditor", "DebugActorNothingSelected", "No debug object selected").ToString();
+	UConversationInstance* Instance = DebuggedInstance.Get();
+	return Instance ? DescribeInstance(Instance) :
+		NSLOCTEXT("BlueprintEditor", "DebugActorNothingSelected", "No debug object selected").ToString();
 }
 
-// FString FConversationDebugger::DescribeInstance(UConversationComponent& InstanceToDescribe) const
-// {
-// 	FString ActorDesc;
-// 	if (InstanceToDescribe.GetOwner())
-// 	{
-// 		AController* TestController = Cast<AController>(InstanceToDescribe.GetOwner());
-// 		ActorDesc = TestController ?
-// 			TestController->GetName() :
-// 			InstanceToDescribe.GetOwner()->GetActorLabel();
-// 	}
-// 
-// 	return ActorDesc;
-// }
-
-// void FConversationDebugger::OnInstanceSelectedInDropdown(UConversationComponent* SelectedInstance)
-// {
-// 	if (SelectedInstance)
-// 	{
-// 		ClearDebuggerState();
-// 
-// 		AController* OldController = TreeInstance.IsValid() ? Cast<AController>(TreeInstance->GetOwner()) : NULL;
-// 		APawn* OldPawn = OldController != NULL ? OldController->GetPawn() : NULL;
-// 		USelection* SelectedActors = GEditor ? GEditor->GetSelectedActors() : NULL;
-// 		if (SelectedActors)
-// 		{
-// 			SelectedActors->DeselectAll();
-// 		}
-// 
-// 		TreeInstance = SelectedInstance;
-// 
-// 		if (SelectedActors && SelectedInstance && SelectedInstance->GetOwner())
-// 		{
-// 			AController* TestController = Cast<AController>(SelectedInstance->GetOwner());
-// 			APawn* Pawn = TestController != NULL ? TestController->GetPawn() : NULL;
-// 			if (Pawn)
-// 			{
-// 				SelectedActors->Select(Pawn);
-// 			}
-// 		}
-// 
-// 		Refresh();
-// 	}
-// }
-// 
-// void FConversationDebugger::GetMatchingInstances(TArray<UConversationComponent*>& MatchingInstances)
-// {
-// 	for (int32 i = KnownInstances.Num() - 1; i >= 0; i--)
-// 	{
-// 		UConversationComponent* TestInstance = KnownInstances[i].Get();
-// 		if (TestInstance == NULL)
-// 		{
-// 			KnownInstances.RemoveAt(i);
-// 			continue;
-// 		}
-// 
-// 		const int32 StackIdx = FindMatchingDebuggerStack(*TestInstance);
-// 		if (StackIdx != INDEX_NONE)
-// 		{
-// 			MatchingInstances.Add(TestInstance);
-// 		}
-// 	}
-// }
-
-void FConversationDebugger::InitializeFromParent(class FConversationDebugger* ParentDebugger)
+void FConversationDebugger::OnInstanceSelectedInDropdown(UConversationInstance* SelectedInstance)
 {
-	ClearDebuggerState();
+	DebuggedInstance = SelectedInstance;
+	Refresh();
+}
 
-#if USE_CONVERSATION_DEBUGGER
-	TreeInstance = ParentDebugger->TreeInstance;
-	ActiveStepIndex = ParentDebugger->ActiveStepIndex;
-
-	UpdateDebuggerInstance();
-	UpdateAvailableActions();
-
-	if (TreeInstance.IsValid() &&
-		TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex) &&
-		TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack.IsValidIndex(DebuggerInstanceIndex))
+void FConversationDebugger::GetMatchingInstances(TArray<UConversationInstance*>& MatchingInstances)
+{
+	if (!ConversationDatabase)
 	{
-		const FConversationDebuggerInstance& ShowInstance = TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack[DebuggerInstanceIndex];
-		UpdateAssetFlags(ShowInstance, RootNode.Get(), ActiveStepIndex);
+		return;
 	}
-#endif
-}
 
-int32 FConversationDebugger::FindActiveInstanceIdx(int32 StepIdx) const
-{
-#if USE_CONVERSATION_DEBUGGER
-	const FConversationExecutionStep& StepInfo = TreeInstance->DebuggerSteps[StepIdx];
-	for (int32 i = StepInfo.InstanceStack.Num() - 1; i >= 0; i--)
-	{
-		if (StepInfo.InstanceStack[i].IsValid())
-		{
-			return i;
-		}
-	}
-#endif
-
-	return INDEX_NONE;
-}
-
-void FConversationDebugger::UpdateCurrentSubtree()
-{
-	bIsCurrentSubtree = false;
-
-#if USE_CONVERSATION_DEBUGGER
-	if (TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex))
-	{
-		const FConversationExecutionStep& StepInfo = TreeInstance->DebuggerSteps[ActiveStepIndex];
-
-		// assume that top instance is always valid, so it won't take away step buttons when tree is finished as out of nodes
-		// current subtree = no child instances, or child instances are not valid
-		bIsCurrentSubtree = ((DebuggerInstanceIndex == 0) || (StepInfo.InstanceStack.IsValidIndex(DebuggerInstanceIndex) && StepInfo.InstanceStack[DebuggerInstanceIndex].IsValid())) &&
-			(!StepInfo.InstanceStack.IsValidIndex(DebuggerInstanceIndex + 1) || !StepInfo.InstanceStack[DebuggerInstanceIndex + 1].IsValid());
-	}
-#endif
-}
-
-// static int32 GetNumActiveInstances(const FConversationExecutionStep& StepInfo, class UConversationDatabase*& ActiveSubtree)
-// {
-// 	for (int32 Idx = StepInfo.InstanceStack.Num() - 1; Idx >= 0; Idx--)
-// 	{
-// 		//if (StepInfo.InstanceStack[Idx].ActivePath.Num())
-// 		{
-// 			ActiveSubtree = StepInfo.InstanceStack[Idx].TreeAsset;
-// 			return Idx + 1;
-// 		}
-// 	}
-// 
-// 	ActiveSubtree = NULL;
-// 	return 0;
-// }
-
-void FConversationDebugger::UpdateAvailableActions()
-{
-	StepForwardIntoIdx = INDEX_NONE;
-	StepForwardOverIdx = INDEX_NONE;
-	StepBackIntoIdx = INDEX_NONE;
-	StepBackOverIdx = INDEX_NONE;
-	StepOutIdx = INDEX_NONE;
-
-#if USE_CONVERSATION_DEBUGGER
-	UConversationComponent* TreeInstancePtr = TreeInstance.Get();
-	if (TreeInstancePtr && TreeInstancePtr->DebuggerSteps.IsValidIndex(ActiveStepIndex) && DebuggerInstanceIndex >= 0)
-	{
-		const FConversationExecutionStep& CurStepInfo = TreeInstancePtr->DebuggerSteps[ActiveStepIndex];
-
-		if (TreeInstancePtr->DebuggerSteps.IsValidIndex(ActiveStepIndex - 1))
-		{
-			StepBackIntoIdx = ActiveStepIndex - 1;
-		}
-
-		if (TreeInstancePtr->DebuggerSteps.IsValidIndex(ActiveStepIndex + 1))
-		{
-			StepForwardIntoIdx = ActiveStepIndex + 1;
-		}
-
-		UConversationDatabase* CurTree = CurStepInfo.InstanceStack.IsValidIndex(DebuggerInstanceIndex) ?
-			CurStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset : NULL;
-		const int32 CurStepInstances = DebuggerInstanceIndex + 1;
-
-		for (int32 TestStepIndex = ActiveStepIndex - 1; TestStepIndex >= 0; TestStepIndex--)
-		{
-			const FConversationExecutionStep& TestStepInfo = TreeInstancePtr->DebuggerSteps[TestStepIndex];
-			UConversationDatabase* TestTree = NULL;
-			const int32 TestStepInstances = GetNumActiveInstances(TestStepInfo, TestTree);
-
-			StepBackOverIdx = TestStepIndex;
-
-			// keep going only if the execution is moving to a sub-tree
-			if (TestStepInstances <= CurStepInstances ||
-				TestStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset != CurStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset)
+ 	for (int32 Index = KnownInstances.Num() - 1; Index >= 0; Index--)
+ 	{
+ 		if (UConversationInstance* Instance = KnownInstances[Index].Get())
+ 		{
+ 			// Check the current node as it wouldn't have been added to the visited node array yet.
+			if (ConversationDatabase->IsNodeReachable(Instance->GetCurrentNodeHandle()))
 			{
-				break;
+				MatchingInstances.Add(Instance);
+				continue;
 			}
-		}
 
-		for (int32 TestStepIndex = ActiveStepIndex + 1; TestStepIndex < TreeInstancePtr->DebuggerSteps.Num(); TestStepIndex++)
-		{
-			const FConversationExecutionStep& TestStepInfo = TreeInstancePtr->DebuggerSteps[TestStepIndex];
-			UConversationDatabase* TestTree = NULL;
-			int32 TestStepInstances = GetNumActiveInstances(TestStepInfo, TestTree);
-
-			StepForwardOverIdx = TestStepIndex;
-
-			// keep going only if the execution is moving to a sub-tree
-			if (TestStepInstances <= CurStepInstances ||
-				TestStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset != CurStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset)
+			// Match if any node this conversation has visited belongs to the graph we're editing
+			for (const FGuid& VisitedNodeGuid : Instance->GetVisitedNodeGuids())
 			{
-				break;
-			}
-		}
-
-		if (CurStepInfo.InstanceStack.IsValidIndex(DebuggerInstanceIndex) && CurStepInfo.InstanceStack[DebuggerInstanceIndex].ActivePath.Num())
-		{
-			for (int32 TestStepIndex = ActiveStepIndex + 1; TestStepIndex < TreeInstancePtr->DebuggerSteps.Num(); TestStepIndex++)
-			{
-				const FConversationExecutionStep& TestStepInfo = TreeInstancePtr->DebuggerSteps[TestStepIndex];
-				UConversationDatabase* TestTree = NULL;
-				int32 TestStepInstances = GetNumActiveInstances(TestStepInfo, TestTree);
-
-				if (TestStepInstances < CurStepInstances ||
-					TestStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset != CurStepInfo.InstanceStack[DebuggerInstanceIndex].TreeAsset)
+				if (ConversationDatabase->IsNodeReachable(VisitedNodeGuid))
 				{
-					// execution left current subtree
-					StepOutIdx = TestStepIndex;
+					MatchingInstances.Add(Instance);
 					break;
 				}
 			}
+	    }
+	    else
+	    {
+	    	// Stale conversation
+		    KnownInstances.RemoveAt(Index);
+	    }
+ 	}
+}
+
+FString FConversationDebugger::DescribeInstance(UConversationInstance* InstanceToDescribe) const
+{
+	FString ActorDesc;
+	if (InstanceToDescribe)
+	{
+		bool bFirstIteration = true;
+
+		for (const FConversationParticipantEntry& ParticipantEntry : InstanceToDescribe->GetParticipantList())
+		{
+			if (!bFirstIteration)
+			{
+				ActorDesc += " + ";
+			}
+
+			ActorDesc += ParticipantEntry.Actor.GetName();
+
+			bFirstIteration = false;
 		}
 	}
-#endif
+
+	return ActorDesc;
 }

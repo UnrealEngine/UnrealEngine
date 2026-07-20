@@ -26,18 +26,9 @@ class FConversationDebuggerCommands : public TCommands<FConversationDebuggerComm
 public:
 	FConversationDebuggerCommands();
 
-	TSharedPtr<FUICommandInfo> BackInto;
-	TSharedPtr<FUICommandInfo> BackOver;
-	TSharedPtr<FUICommandInfo> ForwardInto;
-	TSharedPtr<FUICommandInfo> ForwardOver;
-	TSharedPtr<FUICommandInfo> StepOut;
-
 	TSharedPtr<FUICommandInfo> PausePlaySession;
 	TSharedPtr<FUICommandInfo> ResumePlaySession;
 	TSharedPtr<FUICommandInfo> StopPlaySession;
-
-	TSharedPtr<FUICommandInfo> CurrentValues;
-	TSharedPtr<FUICommandInfo> SavedValues;
 
 	/** Initialize commands */
 	virtual void RegisterCommands() override;

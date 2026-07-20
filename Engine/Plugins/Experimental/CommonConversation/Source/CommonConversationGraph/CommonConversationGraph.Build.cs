@@ -9,7 +9,8 @@ public class CommonConversationGraph : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Core"
+				"Core",
+				"CommonConversationRuntime"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -23,7 +24,6 @@ public class CommonConversationGraph : ModuleRules
 				"Engine",
 				"Slate",
 				"SlateCore",
-				"CommonConversationRuntime",
 				"GraphEditor",
 				"AIGraph",
 				"AIModule",

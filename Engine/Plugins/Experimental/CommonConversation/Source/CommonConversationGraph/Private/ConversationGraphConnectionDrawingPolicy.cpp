@@ -3,7 +3,46 @@
 #include "ConversationGraphConnectionDrawingPolicy.h"
 #include "ConversationEditorColors.h"
 #include "ConversationGraphNode.h"
+#include "ConversationGraphNode_Knot.h"
 #include "SGraphNode.h"
+
+namespace
+{
+	// True if the conversation node feeding/receiving this pin is on the debugged execution path.
+	static bool IsConnectionEndpointOnPath(UEdGraphPin* Pin)
+	{
+		UEdGraphNode* OwningNode = Pin ? Pin->GetOwningNode() : nullptr;
+
+		if (const UConversationGraphNode* ConversationNode = Cast<UConversationGraphNode>(OwningNode))
+		{
+			return ConversationNode->bDebuggerMarkPathActive || ConversationNode->bDebuggerMarkCurrentlyActive;
+		}
+		
+		// We need to handle Knots, which are the re-route pins you can put on the graph.
+		if (const UConversationGraphNode_Knot* KnotNode = Cast<UConversationGraphNode_Knot>(OwningNode))
+		{
+			TArray<UConversationGraphNode*> RealNodes;
+			if (Pin->Direction == EGPD_Output)
+			{
+				KnotNode->GatherAllInBoundGraphNodes(RealNodes);
+			}
+			else
+			{
+				KnotNode->GatherAllOutBoundGraphNodes(RealNodes);
+			}
+
+			for (const UConversationGraphNode* RealNode : RealNodes)
+			{
+				if (RealNode && (RealNode->bDebuggerMarkPathActive || RealNode->bDebuggerMarkCurrentlyActive))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+}
 
 FConversationGraphConnectionDrawingPolicy::FConversationGraphConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj)
 	: FConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, ZoomFactor, InClippingRect, InDrawElements)
@@ -19,46 +58,12 @@ void FConversationGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin
 
 	Params.WireColor = ConversationEditorColors::Connection::Default;
 
-	UConversationGraphNode* FromNode = OutputPin ? Cast<UConversationGraphNode>(OutputPin->GetOwningNode()) : NULL;
-	UConversationGraphNode* ToNode = InputPin ? Cast<UConversationGraphNode>(InputPin->GetOwningNode()) : NULL;
-	if (ToNode && FromNode)
+	// Highlight connections that link two nodes on the debugged conversation's execution path.
+	if (IsConnectionEndpointOnPath(OutputPin) && IsConnectionEndpointOnPath(InputPin))
 	{
-#ifdef TODO_CONVERSATION_EDITOR //@TODO: CONVERSATION: Find uses of TODO_CONVERSATION_EDITOR
-		if ((ToNode->bDebuggerMarkCurrentlyActive && FromNode->bDebuggerMarkCurrentlyActive) ||
-			(ToNode->bDebuggerMarkPreviouslyActive && FromNode->bDebuggerMarkPreviouslyActive))
-		{
-			Params.WireThickness = 10.0f;
-			Params.bDrawBubbles = true;
-		}
-		else if (FConversationDebugger::IsPlaySessionPaused())
-		{
-			UConversationGraphNode* FirstToNode = ToNode;
-			int32 FirstPathIdx = ToNode->DebuggerSearchPathIndex;
-			for (int32 i = 0; i < ToNode->Decorators.Num(); i++)
-			{
-				UConversationGraphNode* TestNode = ToNode->Decorators[i];
-				if (TestNode->DebuggerSearchPathIndex != INDEX_NONE &&
-					(TestNode->bDebuggerMarkSearchSucceeded || TestNode->bDebuggerMarkSearchFailed))
-				{
-					if (TestNode->DebuggerSearchPathIndex < FirstPathIdx || FirstPathIdx == INDEX_NONE)
-					{
-						FirstPathIdx = TestNode->DebuggerSearchPathIndex;
-						FirstToNode = TestNode;
-					}
-				}
-			}
-
-			if (FirstToNode->bDebuggerMarkSearchSucceeded || FirstToNode->bDebuggerMarkSearchFailed)
-			{
-				Params.WireThickness = 5.0f;
-				Params.WireColor = FirstToNode->bDebuggerMarkSearchSucceeded ? ConversationEditorColors::Debugger::SearchSucceeded :
-					ConversationEditorColors::Debugger::SearchFailed;
-
-				// Use the bUserFlag1 flag to indicate that we need to reverse the direction of connection (used by debugger)
-				Params.bUserFlag1 = true;
-			}
-		}
-#endif
+		Params.WireThickness = 6.0f;
+		Params.WireColor = FLinearColor::White;
+		Params.bDrawBubbles = true;
 	}
 
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;

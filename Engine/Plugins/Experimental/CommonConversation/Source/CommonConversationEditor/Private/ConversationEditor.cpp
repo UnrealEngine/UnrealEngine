@@ -31,8 +31,10 @@
 #include "ConversationEditorTabs.h"
 #include "ConversationEditorUtils.h"
 #include "ConversationCompiler.h"
+#include "ConversationInstance.h"
 
 #include "ClassViewerFilter.h"
+#include "Misc/NotNull.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
@@ -50,11 +52,10 @@ const FName ConversationEditorAppIdentifier("ConversationEditorApp");
 
 //////////////////////////////////////////////////////////////////////////
 
-//@TODO: CONVERSATION: DEBUGGER
-bool HasBreakpoint(UConversationGraphNode* Node) { return false; }
-bool HasEnabledBreakpoint(UConversationGraphNode* Node) { return false; }
-void SetBreakpointEnabled(UConversationGraphNode* Node, bool bNewState) {}
-void RemoveBreakpoint(UConversationGraphNode* Node) {}
+bool HasBreakpoint(TNotNull<UConversationGraphNode*> Node) { return Node->bHasBreakpoint; }
+bool HasEnabledBreakpoint(TNotNull<UConversationGraphNode*> Node) { return Node->bHasBreakpoint && Node->bIsBreakpointEnabled; }
+void SetBreakpointEnabled(TNotNull<UConversationGraphNode*> Node, bool bNewState) { Node->bHasBreakpoint = true; Node->bIsBreakpointEnabled = bNewState; }
+void RemoveBreakpoint(TNotNull<UConversationGraphNode*> Node) { Node->bHasBreakpoint = false; Node->bIsBreakpointEnabled = false; }
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -258,26 +259,6 @@ void FConversationEditor::SaveEditedObjectState()
 
 	// Ask all open documents to save their state, which will update LastEditedDocuments
 	DocumentManager->SaveAllState();
-}
-
-FText FConversationEditor::HandleGetDebugKeyValue(const FName& InKeyName, bool bUseCurrentState) const
-{
-	if(IsDebuggerReady())
-	{
-		return Debugger->FindValueForKey(InKeyName, bUseCurrentState);
-	}
-
-	return FText();
-}
-
-float FConversationEditor::HandleGetDebugTimeStamp(bool bUseCurrentState) const
-{
-	if(IsDebuggerReady())
-	{
-		return Debugger->GetTimeStamp(bUseCurrentState);
-	}
-
-	return 0.0f;
 }
 
 bool FConversationEditor::IsDebuggerReady() const
@@ -537,22 +518,21 @@ TSharedRef<class SWidget> FConversationEditor::OnGetDebuggerActorsMenu()
 
 	if (Debugger.IsValid())
 	{
-// 		TArray<UConversationComponent*> MatchingInstances;
-// 		Debugger->GetMatchingInstances(MatchingInstances);
+ 		TArray<UConversationInstance*> MatchingInstances;
+ 		Debugger->GetMatchingInstances(MatchingInstances);
 
 		// Fill the combo menu with presets of common screen resolutions
-		//@TODO: CONVERSATION: debugging stuff
-// 		for (int32 i = 0; i < MatchingInstances.Num(); i++)
-// 		{
-// 			if (MatchingInstances[i])
-// 			{
-// 				const FText ActorDesc = FText::FromString(Debugger->DescribeInstance(*MatchingInstances[i]));
-// 				TWeakObjectPtr<UConversationComponent> InstancePtr = MatchingInstances[i];
-// 
-// 				FUIAction ItemAction(FExecuteAction::CreateSP(this, &FConversationEditor::OnDebuggerActorSelected, InstancePtr));
-// 				MenuBuilder.AddMenuEntry(ActorDesc, TAttribute<FText>(), FSlateIcon(), ItemAction);
-// 			}
-// 		}
+ 		for (int32 i = 0; i < MatchingInstances.Num(); i++)
+ 		{
+ 			if (MatchingInstances[i])
+ 			{
+ 				const FText ActorDesc = FText::FromString(Debugger->DescribeInstance(MatchingInstances[i]));
+ 				TWeakObjectPtr<UConversationInstance> InstancePtr = MatchingInstances[i];
+ 
+ 				FUIAction ItemAction(FExecuteAction::CreateSP(this, &FConversationEditor::OnDebuggerActorSelected, InstancePtr));
+ 				MenuBuilder.AddMenuEntry(ActorDesc, TAttribute<FText>(), FSlateIcon(), ItemAction);
+ 			}
+ 		}
 
 		// Failsafe when no actor match
 // 		if (MatchingInstances.Num() == 0)
@@ -568,13 +548,13 @@ TSharedRef<class SWidget> FConversationEditor::OnGetDebuggerActorsMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-// void FConversationEditor::OnDebuggerActorSelected(TWeakObjectPtr<UConversationComponent> InstanceToDebug)
-// {
-// 	if (Debugger.IsValid())
-// 	{
-// 		Debugger->OnInstanceSelectedInDropdown(InstanceToDebug.Get());
-// 	}
-//}
+void FConversationEditor::OnDebuggerActorSelected(TWeakObjectPtr<UConversationInstance> InstanceToDebug)
+{
+	if (Debugger.IsValid())
+	{
+		Debugger->OnInstanceSelectedInDropdown(InstanceToDebug.Get());
+	}
+}
 
 FText FConversationEditor::GetDebuggerActorDesc() const
 {
@@ -585,31 +565,6 @@ void FConversationEditor::BindDebuggerToolbarCommands()
 {
 	const FConversationDebuggerCommands& Commands = FConversationDebuggerCommands::Get();
 	TSharedRef<FConversationDebugger> DebuggerOb = Debugger.ToSharedRef();
-
-	ToolkitCommands->MapAction(
-		Commands.BackOver,
-		FExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::StepBackOver),
-		FCanExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::CanStepBackOver));
-
-	ToolkitCommands->MapAction(
-		Commands.BackInto,
-		FExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::StepBackInto),
-		FCanExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::CanStepBackInto));
-
-	ToolkitCommands->MapAction(
-		Commands.ForwardInto,
-		FExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::StepForwardInto),
-		FCanExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::CanStepForwardInto));
-
-	ToolkitCommands->MapAction(
-		Commands.ForwardOver,
-		FExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::StepForwardOver),
-		FCanExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::CanStepForwardOver));
-
-	ToolkitCommands->MapAction(
-		Commands.StepOut,
-		FExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::StepOut),
-		FCanExecuteAction::CreateSP(DebuggerOb, &FConversationDebugger::CanStepOut));
 
 	ToolkitCommands->MapAction(
 		Commands.PausePlaySession,

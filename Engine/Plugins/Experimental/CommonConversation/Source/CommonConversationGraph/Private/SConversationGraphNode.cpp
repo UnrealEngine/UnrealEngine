@@ -15,7 +15,7 @@
 #include "ConversationGraphNode_EntryPoint.h"
 
 #include "Editor.h"
-//#include "ConversationDebugger.h"
+#include "ConversationInstance.h"
 #include "GraphEditorSettings.h"
 #include "SGraphPanel.h"
 #include "SCommentBubble.h"
@@ -215,6 +215,16 @@ FSlateColor SConversationGraphNode::GetBorderBackgroundColor() const
 		return ConversationEditorColors::NodeBorder::Selected;
 	}
 
+	if (ConversationGraphNode && ConversationGraphNode->bDebuggerMarkCurrentlyActive)
+	{
+		return ConversationEditorColors::NodeBorder::ActiveDebugging;
+	}
+
+	if (ConversationGraphNode && ConversationGraphNode->bDebuggerMarkPathActive)
+	{
+		return FLinearColor::White;
+	}
+
 	//@TODO: CONVERSATION: Search highlighting
 // 		if (BTGraphNode->bHighlightInSearchTree)
 // 		{
@@ -239,6 +249,23 @@ FSlateColor SConversationGraphNode::GetBackgroundColor() const
 	if (ConversationNode->HasErrors())
 	{
 		NodeColor = ConversationEditorColors::NodeBody::Error;
+	}
+
+	// Colour requirement subnodes by their last evaluated result (debugger)
+	if (ConversationNode->bDebuggerHasRequirementResult)
+	{
+		switch (ConversationNode->DebuggerRequirementResult)
+		{
+		case EConversationRequirementResult::Passed:
+			NodeColor = FLinearColor::Green;
+			break;
+		case EConversationRequirementResult::FailedButVisible:
+			NodeColor = FLinearColor(1.0f, 0.6f, 0.0f); // amber
+			break;
+		case EConversationRequirementResult::FailedAndHidden:
+			NodeColor = FLinearColor::Red;
+			break;
+		}
 	}
 
 	return (FlashAlpha > 0.0f) ? FMath::Lerp(NodeColor, FlashColor, FlashAlpha) : NodeColor;
@@ -962,62 +989,98 @@ void SConversationGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& 
 {
 	UConversationGraphNode* ConversationGraphNode = CastChecked<UConversationGraphNode>(GraphNode);
 
+	// Draw the breakpoint marker on the node when one has been placed with F9
+	if (ConversationGraphNode->bHasBreakpoint)
+	{
+		FOverlayBrushInfo BreakpointOverlayInfo;
+		BreakpointOverlayInfo.Brush = ConversationGraphNode->bIsBreakpointEnabled ?
+			FAppStyle::GetBrush(TEXT("Kismet.DebuggerOverlay.Breakpoint.EnabledAndValid")) :
+			FAppStyle::GetBrush(TEXT("Kismet.DebuggerOverlay.Breakpoint.Disabled"));
+
+		if (BreakpointOverlayInfo.Brush)
+		{
+			BreakpointOverlayInfo.OverlayOffset -= BreakpointOverlayInfo.Brush->ImageSize / 2.f;
+		}
+
+		Brushes.Add(BreakpointOverlayInfo);
+	}
+
+	// While a breakpoint on this node is holding its conversation suspended, bounce the
+	// instruction-pointer arrow above it. Checking the instance's suspension flag (rather than
+	// whether the play session is paused) keeps the arrow tied to the actual halted conversation.
+	const UConversationInstance* SuspendedInstance = ConversationGraphNode->DebuggerSuspendedInstance.Get();
+	if (ConversationGraphNode->bDebuggerMarkBreakpointTrigger && SuspendedInstance && SuspendedInstance->IsSuspendedByDebugger())
+	{
+		FOverlayBrushInfo IPOverlayInfo;
+
+		IPOverlayInfo.Brush = FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.BreakOnBreakpointPointer"));
+		if (IPOverlayInfo.Brush)
+		{
+			const float Overlap = 10.f;
+			IPOverlayInfo.OverlayOffset.X = (WidgetSize.X / 2.f) - (IPOverlayInfo.Brush->ImageSize.X / 2.f);
+			IPOverlayInfo.OverlayOffset.Y = (Overlap - IPOverlayInfo.Brush->ImageSize.Y);
+		}
+
+		IPOverlayInfo.AnimationEnvelope = FVector2f(0.f, 10.f);
+		Brushes.Add(IPOverlayInfo);
+	}
+
 	//@TODO: CONVERSATION: Debugger
-// 	if (ConversationGraphNode->bHasBreakpoint)
-// 	{
-// 		FOverlayBrushInfo BreakpointOverlayInfo;
-// 		BreakpointOverlayInfo.Brush = BTNode->bIsBreakpointEnabled ?
-// 			FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.Breakpoint.Enabled")) :
-// 			FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.Breakpoint.Disabled"));
-// 
-// 		if (BreakpointOverlayInfo.Brush)
-// 		{
-// 			BreakpointOverlayInfo.OverlayOffset -= BreakpointOverlayInfo.Brush->ImageSize / 2.f;
-// 		}
-// 
-// 		Brushes.Add(BreakpointOverlayInfo);
-// 	}
-// 
-// 	if (FConversationDebugger::IsPlaySessionPaused())
-// 	{
-// 		if (BTNode->bDebuggerMarkBreakpointTrigger || (BTNode->bDebuggerMarkCurrentlyActive && BTNode->IsA(UConversationGraphNode_Task::StaticClass())))
-// 		{
-// 			FOverlayBrushInfo IPOverlayInfo;
-// 
-// 			IPOverlayInfo.Brush = BTNode->bDebuggerMarkBreakpointTrigger ? FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.BreakOnBreakpointPointer")) : 
-// 				FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.ActiveNodePointer"));
-// 			if (IPOverlayInfo.Brush)
-// 			{
-// 				float Overlap = 10.f;
-// 				IPOverlayInfo.OverlayOffset.X = (WidgetSize.X/2.f) - (IPOverlayInfo.Brush->ImageSize.X/2.f);
-// 				IPOverlayInfo.OverlayOffset.Y = (Overlap - IPOverlayInfo.Brush->ImageSize.Y);
-// 			}
-// 
-// 			IPOverlayInfo.AnimationEnvelope = FVector2D(0.f, 10.f);
-// 			Brushes.Add(IPOverlayInfo);
-// 		}
-// 
-// 		if (TriggerOffsets.Num())
-// 		{
-// 			FOverlayBrushInfo IPOverlayInfo;
-// 
-// 			IPOverlayInfo.Brush = FAppStyle::GetBrush(BTNode->bDebuggerMarkSearchTrigger ?
-// 				TEXT("BTEditor.DebuggerOverlay.SearchTriggerPointer") :
-// 				TEXT("BTEditor.DebuggerOverlay.FailedTriggerPointer") );
-// 
-// 			if (IPOverlayInfo.Brush)
-// 			{
-// 				for (int32 i = 0; i < TriggerOffsets.Num(); i++)
-// 				{
-// 					IPOverlayInfo.OverlayOffset.X = -IPOverlayInfo.Brush->ImageSize.X;
-// 					IPOverlayInfo.OverlayOffset.Y = TriggerOffsets[i].Position.Y + TriggerOffsets[i].Size.Y / 2 - IPOverlayInfo.Brush->ImageSize.Y / 2;
-// 
-// 					IPOverlayInfo.AnimationEnvelope = FVector2D(10.f, 0.f);
-// 					Brushes.Add(IPOverlayInfo);
-// 				}
-// 			}
-// 		}
-// 	}
+ 	//if (ConversationGraphNode->bHasBreakpoint)
+ 	//{
+ 	//	foverlaybrushinfo breakpointoverlayinfo;
+ 	//	BreakpointOverlayInfo.Brush = ConversationGraphNode->bIsBreakpointEnabled ?
+ 	//		FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.Breakpoint.Enabled")) :
+ 	//		FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.Breakpoint.Disabled"));
+ //
+ 	//	if (BreakpointOverlayInfo.Brush)
+ 	//	{
+ 	//		BreakpointOverlayInfo.OverlayOffset -= BreakpointOverlayInfo.Brush->ImageSize / 2.f;
+ 	//	}
+ //
+ 	//	Brushes.Add(BreakpointOverlayInfo);
+ 	//}
+	//
+ 	//if (FConversationDebugger::IsPlaySessionPaused())
+ 	//{
+ 	//	if (BTNode->bDebuggerMarkBreakpointTrigger || (BTNode->bDebuggerMarkCurrentlyActive && BTNode->IsA(UConversationGraphNode_Task::StaticClass())))
+ 	//	{
+ 	//		FOverlayBrushInfo IPOverlayInfo;
+ //
+ 	//		IPOverlayInfo.Brush = BTNode->bDebuggerMarkBreakpointTrigger ? FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.BreakOnBreakpointPointer")) : 
+ 	//			FAppStyle::GetBrush(TEXT("BTEditor.DebuggerOverlay.ActiveNodePointer"));
+ 	//		if (IPOverlayInfo.Brush)
+ 	//		{
+ 	//			float Overlap = 10.f;
+ 	//			IPOverlayInfo.OverlayOffset.X = (WidgetSize.X/2.f) - (IPOverlayInfo.Brush->ImageSize.X/2.f);
+ 	//			IPOverlayInfo.OverlayOffset.Y = (Overlap - IPOverlayInfo.Brush->ImageSize.Y);
+ 	//		}
+ //
+ 	//		IPOverlayInfo.AnimationEnvelope = FVector2D(0.f, 10.f);
+ 	//		Brushes.Add(IPOverlayInfo);
+ 	//	}
+ //
+ 	//	if (TriggerOffsets.Num())
+ 	//	{
+ 	//		FOverlayBrushInfo IPOverlayInfo;
+ //
+ 	//		IPOverlayInfo.Brush = FAppStyle::GetBrush(BTNode->bDebuggerMarkSearchTrigger ?
+ 	//			TEXT("BTEditor.DebuggerOverlay.SearchTriggerPointer") :
+ 	//			TEXT("BTEditor.DebuggerOverlay.FailedTriggerPointer") );
+ //
+ 	//		if (IPOverlayInfo.Brush)
+ 	//		{
+ 	//			for (int32 i = 0; i < TriggerOffsets.Num(); i++)
+ 	//			{
+ 	//				IPOverlayInfo.OverlayOffset.X = -IPOverlayInfo.Brush->ImageSize.X;
+ 	//				IPOverlayInfo.OverlayOffset.Y = TriggerOffsets[i].Position.Y + TriggerOffsets[i].Size.Y / 2 - IPOverlayInfo.Brush->ImageSize.Y / 2;
+ //
+ 	//				IPOverlayInfo.AnimationEnvelope = FVector2D(10.f, 0.f);
+ 	//				Brushes.Add(IPOverlayInfo);
+ 	//			}
+ 	//		}
+ 	//	}
+ 	//}
 }
 
 TArray<FOverlayWidgetInfo> SConversationGraphNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const

@@ -108,6 +108,30 @@ public:
 	const FConversationChoiceReference& GetCurrentChoiceReference() const { return CurrentBranchPoint.ClientChoice.ChoiceReference; }
 	const TArray<FClientConversationOptionEntry>& GetCurrentUserConversationChoices() const { return CurrentUserChoices; }
 
+#if USE_CONVERSATION_DEBUGGER
+	const TSet<FGuid>& GetVisitedNodeGuids() const { return VisitedNodeGuids; }
+
+	const TMap<TWeakObjectPtr<const UConversationNode>, EConversationRequirementResult>& GetRequirementResults() const { return RequirementResults; }
+
+	/** Bumped whenever the recorded debug data changes; lets the debugger skip repaints while nothing moved */
+	uint64 GetDebugDataVersion() const { return DebugDataVersion; }
+
+	/** Store the latest evaluated result for a requirement subnode (for the debugger's condition display) */
+	UE_API void RecordRequirementResult(const UConversationNode* RequirementNode, EConversationRequirementResult Result);
+
+	/** True while a debugger breakpoint is holding this conversation on its current node, before that node has executed */
+	bool IsSuspendedByDebugger() const { return bSuspendedByDebugger; }
+
+	/** True while conversation execution should not move forward: suspended on a breakpoint, or the play session is paused */
+	UE_API bool IsExecutionHaltedByDebugger() const;
+
+	/** Resume a conversation halted on a debugger breakpoint by processing the node it stopped on. No-op if not suspended. */
+	UE_API void DebuggerResumeSuspendedNode();
+
+	/** Number of open conversation debuggers; instances only record debug data while at least one is open */
+	static UE_API int32 ActiveDebuggerCounter;
+#endif
+	
 protected:
 	virtual void OnStarted() { }
 	virtual void OnEnded() { }
@@ -141,6 +165,10 @@ private:
 	// Chooses the next branch index. Called when the conversation advanced and the user did not select a choice
 	UE_API int32 ChooseBranchIndex(EConversationNodeBranchOrder BranchOrder, int32 NumBranchIndices);
 #endif //WITH_SERVER_CODE
+	
+#if USE_CONVERSATION_DEBUGGER
+	void RecordVisitedNode();
+#endif
 
 protected:
 	const FGameplayTagContainer& GetCurrentChoiceTags() const { return CurrentBranchPoint.ClientChoice.ChoiceTags; }
@@ -176,6 +204,22 @@ private:
 private:
 #if WITH_SERVER_CODE
 	FConversationMemory InstanceMemory;
+#endif
+
+#if USE_CONVERSATION_DEBUGGER
+	// Every node this conversation has executed. A set (not an ordered log) so a looping conversation
+	// stays bounded by the graph size. Only recorded while a debugger is open (ActiveDebuggerCounter > 0),
+	// so a debugger opened mid-conversation only sees the path from that point on.
+	TSet<FGuid> VisitedNodeGuids;
+
+	// Latest evaluated result per requirement subnode, keyed by the runtime node (subnodes have no GUID).
+	TMap<TWeakObjectPtr<const UConversationNode>, EConversationRequirementResult> RequirementResults;
+
+	// Bumped on every change to the recorded debug data above (and to the current node, which records on execution).
+	uint64 DebugDataVersion = 0;
+
+	// Set when a debugger breakpoint halted this conversation before processing its current node.
+	bool bSuspendedByDebugger = false;
 #endif
 
 private:

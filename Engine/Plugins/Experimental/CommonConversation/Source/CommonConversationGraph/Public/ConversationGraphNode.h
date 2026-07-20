@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AIGraphNode.h"
+#include "ConversationRequirementNode.h"
 #include "ConversationGraphNode.generated.h"
 
 #define UE_API COMMONCONVERSATIONGRAPH_API
@@ -10,6 +11,7 @@
 namespace ENodeTitleType { enum Type : int; }
 
 class UConversationGraphNode_Knot;
+class UConversationInstance;
 
 UCLASS(MinimalAPI)
 class UConversationGraphNode : public UAIGraphNode
@@ -17,7 +19,7 @@ class UConversationGraphNode : public UAIGraphNode
 	GENERATED_UCLASS_BODY()
 
 public:
-
+	
 	//~ Begin UEdGraphNode Interface
 	UE_API virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
 	UE_API virtual void FindDiffs(UEdGraphNode* OtherNode, FDiffResults& Results) override;
@@ -31,7 +33,7 @@ public:
 
 	UE_API virtual FText GetDescription() const override;
 
-	/** check if node can accept breakpoints */
+	/** check if node can accept breakpoints; only nodes the conversation actually executes (tasks) should say yes */
 	virtual bool CanPlaceBreakpoints() const { return false; }
 
 	/** gets icon resource name for title bar */
@@ -45,6 +47,30 @@ public:
 	{
 		return Cast<T>(NodeInstance);
 	}
+	
+	/** Debugger flag: breakpoint exists */
+	uint32 bHasBreakpoint : 1;
+
+	/** Debugger flag: breakpoint is enabled */
+	uint32 bIsBreakpointEnabled : 1;
+
+	/** Debugger flag: node is the current execution point of the debugged conversation */
+	uint32 bDebuggerMarkCurrentlyActive : 1;
+
+	/** Debugger flag: node is somewhere on the debugged conversation's execution path */
+	uint32 bDebuggerMarkPathActive : 1;
+
+	/** Debugger flag: a breakpoint on this node is what paused the debugged conversation */
+	uint32 bDebuggerMarkBreakpointTrigger : 1;
+
+	/** Debugger flag: this requirement subnode has an evaluated result to display */
+	uint32 bDebuggerHasRequirementResult : 1;
+
+	/** Debugger: the last evaluated result of this requirement subnode */
+	EConversationRequirementResult DebuggerRequirementResult;
+	
+	/** Debugger: the conversation a breakpoint on this node suspended. Only set when bDebuggerMarkBreakpointTrigger is true. */
+	TWeakObjectPtr<UConversationInstance> DebuggerSuspendedInstance;
 
 protected:
 	UE_API void RequestRebuildConversation();

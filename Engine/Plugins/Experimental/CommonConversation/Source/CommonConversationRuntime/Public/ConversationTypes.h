@@ -7,6 +7,8 @@
 #include "ConversationNode.h"
 #include "ConversationTypes.generated.h"
 
+#define USE_CONVERSATION_DEBUGGER (1 && WITH_EDITORONLY_DATA)
+
 #define UE_API COMMONCONVERSATIONRUNTIME_API
 
 class UActorComponent;

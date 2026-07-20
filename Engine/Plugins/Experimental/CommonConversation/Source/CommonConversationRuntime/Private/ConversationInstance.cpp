@@ -6,6 +6,8 @@
 #include "ConversationContext.h"
 #include "ConversationTaskNode.h"
 #include "ConversationChoiceNode.h"
+#include "ConversationDelegates.h"
+
 #include "Engine/World.h"
 
 
@@ -36,6 +38,10 @@ namespace UE::ConversationCommon::Private
 //@TODO: CONVERSATION: Assert or otherwise guard all the Server* functions to only execute on the authority
 
 //////////////////////////////////////////////////////////////////////
+
+#if USE_CONVERSATION_DEBUGGER
+int32 UConversationInstance::ActiveDebuggerCounter = 0;
+#endif
 
 UConversationInstance::UConversationInstance()
 {
@@ -148,6 +154,9 @@ void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoi
 
 	bConversationStarted = true;
 	OnAllParticipantsNotifiedOfStart.Broadcast(this);
+#if USE_CONVERSATION_DEBUGGER
+	FConversationDelegates::OnConversationStarted.Broadcast(this);
+#endif
 
 	TryStartingConversation();
 }
@@ -212,6 +221,16 @@ void UConversationInstance::TryStartingConversation()
 
 void UConversationInstance::ServerAdvanceConversation(const FAdvanceConversationRequest& InChoicePicked)
 {
+#if USE_CONVERSATION_DEBUGGER
+	// Halted on a conversation-editor breakpoint or in a paused play session: ignore advance requests
+	// (e.g. a client clicking a choice while the world is frozen) so the conversation can't run on.
+	if (IsExecutionHaltedByDebugger())
+	{
+		UE_LOGF(LogCommonConversationRuntime, Log, "Ignoring ServerAdvanceConversation while halted by the conversation debugger (breakpoint or paused play session)");
+		return;
+	}
+#endif
+
 	if (bConversationStarted && GetCurrentChoiceReference().IsValid())
 	{
 		UE_LOGF(LogCommonConversationRuntime, Verbose, "ServerAdvanceConversation is determining destinations from %ls", *GetCurrentChoiceReference().ToString());
@@ -473,6 +492,16 @@ void UConversationInstance::ServerRefreshTaskChoiceData(const FConversationNodeH
 
 void UConversationInstance::ServerRefreshCurrentConversationNode()
 {
+#if USE_CONVERSATION_DEBUGGER
+	// Re-processing the current node while halted on its breakpoint (or while the play session is
+	// paused) would execute it out from under the debugger; the debugger re-processes the suspended
+	// node itself via DebuggerResumeSuspendedNode.
+	if (IsExecutionHaltedByDebugger())
+	{
+		return;
+	}
+#endif
+
 	ProcessCurrentConversationNode();
 }
 
@@ -486,6 +515,13 @@ void UConversationInstance::ResetConversationProgress()
 	CurrentBranchPoints.Reset();
 	ClientBranchPoints.Reset();
 	CurrentUserChoices.Reset();
+
+#if USE_CONVERSATION_DEBUGGER
+	VisitedNodeGuids.Reset();
+	RequirementResults.Reset();
+	bSuspendedByDebugger = false;
+	++DebugDataVersion;
+#endif
 }
 
 void UConversationInstance::UpdateNextChoices(const FConversationContext& Context)
@@ -577,6 +613,23 @@ void UConversationInstance::ProcessCurrentConversationNode()
 {
 	check(GetCurrentChoiceReference().IsValid());
 
+#if USE_CONVERSATION_DEBUGGER
+	// Give any conversation-editor debugger the chance to halt on a breakpoint before this node's
+	// side effects run. A suspended conversation re-enters here via DebuggerResumeSuspendedNode.
+	{
+		bool bSuspendExecution = false;
+		FConversationDelegates::OnConversationProcessingNode.Broadcast(this, bSuspendExecution);
+		if (bSuspendExecution)
+		{
+			bSuspendedByDebugger = true;
+			return;
+		}
+		bSuspendedByDebugger = false;
+	}
+
+	RecordVisitedNode();
+#endif
+
 	FConversationContext AnonContext = FConversationContext::CreateServerContext(this, nullptr);
 	const UConversationNode* CurrentNode = GetCurrentChoiceReference().NodeReference.TryToResolve(AnonContext);
 	if (const UConversationTaskNode* TaskNode = Cast<UConversationTaskNode>(CurrentNode))
@@ -653,5 +706,58 @@ int32 UConversationInstance::ChooseBranchIndex(EConversationNodeBranchOrder Bran
 		return ConversationRNG.RandRange(0, NumBranchIndices - 1);
 	}
 }
-
 #endif //WITH_SERVER_CODE
+
+#if USE_CONVERSATION_DEBUGGER
+void UConversationInstance::RecordVisitedNode()
+{
+	if (ActiveDebuggerCounter <= 0)
+	{
+		return;
+	}
+
+	const FGuid NodeGuid = GetCurrentNodeHandle().NodeGUID;
+	if (NodeGuid.IsValid())
+	{
+		VisitedNodeGuids.Add(NodeGuid);
+	}
+
+	++DebugDataVersion;
+}
+
+void UConversationInstance::RecordRequirementResult(const UConversationNode* RequirementNode, EConversationRequirementResult Result)
+{
+	if (ActiveDebuggerCounter <= 0)
+	{
+		return;
+	}
+
+	if (RequirementNode)
+	{
+		RequirementResults.Add(RequirementNode, Result);
+		++DebugDataVersion;
+	}
+}
+
+bool UConversationInstance::IsExecutionHaltedByDebugger() const
+{
+	if (bSuspendedByDebugger)
+	{
+		return true;
+	}
+	
+	const UWorld* World = GetWorld();
+	return World && World->bDebugPauseExecution;
+}
+
+void UConversationInstance::DebuggerResumeSuspendedNode()
+{
+#if WITH_SERVER_CODE
+	if (bSuspendedByDebugger)
+	{
+		bSuspendedByDebugger = false;
+		ProcessCurrentConversationNode();
+	}
+#endif
+}
+#endif

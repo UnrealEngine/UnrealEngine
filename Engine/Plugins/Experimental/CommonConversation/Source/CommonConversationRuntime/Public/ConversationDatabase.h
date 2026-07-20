@@ -137,6 +137,8 @@ public:
 	UE_API FGuid GetGuidFromNode(const UConversationNode* NodeToFind) const;
 	UE_API TObjectPtr<class UEdGraphNode> GetSourceGraphNodeFromGuid(FGuid NodeToFind) const;
 
+	const TArray<TObjectPtr<UEdGraph>>& GetSourceGraphs() const { return SourceGraphs; }
+
 	// Info about the graphs we last edited
 	UPROPERTY()
 	TArray<FEditedDocumentInfo> LastEditedDocuments;

@@ -28,7 +28,7 @@ class UConversationGraphNode_Task : public UConversationGraphNode
 	UE_API virtual void GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override;
 	UE_API virtual void ApplyAddRequirementMenu(FMenuBuilder& MenuBuilder, UEdGraph* Graph);
 
-	virtual bool CanPlaceBreakpoints() const override { return true; }
+	UE_API virtual bool CanPlaceBreakpoints() const override;
 };
 
 #undef UE_API
