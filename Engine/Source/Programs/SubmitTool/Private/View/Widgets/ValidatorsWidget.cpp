@@ -270,6 +270,7 @@ public:
 
 		SMultiColumnTableRow<TWeakPtr<const FValidatorBase>>::Construct(
 			FSuperRowType::FArguments()
+			.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
 			.Padding(1.0f),
 			InOwnerTable
 		);
@@ -277,7 +278,9 @@ public:
 	
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
-		TSharedRef<SBorder> box = SNew(SBorder).VAlign(EVerticalAlignment::VAlign_Center);
+		TSharedRef<SBorder> box = SNew(SBorder)
+		.VAlign(EVerticalAlignment::VAlign_Center)
+		.BorderImage(FStyleDefaults::GetNoBrush());
 
 		if(InColumnName == ValidatorsColumns::Name)
 		{
