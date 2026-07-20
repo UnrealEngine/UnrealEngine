@@ -137,7 +137,7 @@ export class Settings {
 
 		if (RoboArgs.useMongo) {
 			// first try to get the bot data from the DB
-			const botRecords = await BotModel.find({botname: botname})
+			const botRecords = await BotModel.find({botname: settings.botname})
 			settings.settingsLogger.info(`Loaded ${botRecords.length} node records`)
 			if (botRecords.length > 1) {
 				// starting with 3.3.0 the individual node records themselves are being persisted/versioned, 
