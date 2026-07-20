@@ -4,6 +4,7 @@
 
 #include "Async/UniqueLock.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
@@ -73,6 +74,13 @@ bool UToolCallAsyncResult::SetError(const FString& InError)
 
 bool UToolCallAsyncResult::BroadcastOnCompletedIfComplete()
 {
+	// During exit-time UObject purge this result may already be destroyed (see MaybeBroadcastCompletion
+	// for the full rationale), so taking a TStrongObjectPtr would trip check(Index >= 0) in AddRef.
+	if (GExitPurge || IsEngineExitRequested())
+	{
+		return false;
+	}
+
 	bool bAlreadyComplete = GetIsComplete();
 	if (bAlreadyComplete)
 	{
@@ -86,6 +94,16 @@ bool UToolCallAsyncResult::BroadcastOnCompletedIfComplete()
 bool UToolCallAsyncResult::MaybeBroadcastCompletion(
 	TFunction<void()>&& SetFinalState)
 {
+	// During exit-time UObject purge, this can be reached from ~UToolCallAsyncResultFutureHandler
+	// force-completing a still-pending future. The result UObject may already have been destroyed in the
+	// same purge pass, so taking a TStrongObjectPtr (which calls UObjectBase::AddRef) would trip
+	// check(Index >= 0) in UObjectArray.h. There is also no main-thread pump left to run the deferred
+	// broadcast. Skip completion during shutdown.
+	if (GExitPurge || IsEngineExitRequested())
+	{
+		return false;
+	}
+
 	if (GetIsComplete())
 	{
 		UE_LOGF(
