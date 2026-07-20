@@ -43,6 +43,87 @@ namespace UnrealToolbox
 		public int MaxQueueLength { get; set; } = ToolboxTelemetryBuffer.DefaultMaxQueueLength;
 	}
 
+	class ToolExtensionsDeploySettings
+	{
+		public List<ToolExtensionHostDeploySettings> Hosts { get; set; } = new List<ToolExtensionHostDeploySettings>();
+		public List<ToolExtensionSourceDeploySettings> Sources { get; set; } = new List<ToolExtensionSourceDeploySettings>();
+	}
+
+	class ToolExtensionSourceDeploySettings
+	{
+		public bool Enabled { get; set; } = true;
+		public string Type { get; set; } = String.Empty;
+		public string Name { get; set; } = String.Empty;
+		public string? DisplayName { get; set; }
+		public string Url { get; set; } = String.Empty;
+		public string Host { get; set; } = String.Empty;
+		public string Kind { get; set; } = String.Empty;
+		public string Policy { get; set; } = "optional";
+		public string Management { get; set; } = "install";
+		public string? Profile { get; set; }
+		public Dictionary<string, string> Parameters { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+	}
+
+	class ToolExtensionHostDeploySettings
+	{
+		public string Host { get; set; } = String.Empty;
+		public List<string>? Aliases { get; set; }
+		public string? DisplayName { get; set; }
+		public string? MissingStatusText { get; set; }
+		public string? InstallActionText { get; set; }
+		public string? SetupUrl { get; set; }
+		public ToolExtensionHostIconDeploySettings? Icon { get; set; }
+		public ToolExtensionHostAdapterDeploySettings? Adapter { get; set; }
+	}
+
+	class ToolExtensionHostIconDeploySettings
+	{
+		public string Type { get; set; } = String.Empty;
+		public string? FileName { get; set; }
+		public List<ToolExtensionCommandCandidateDeploySettings> Commands { get; set; } = new List<ToolExtensionCommandCandidateDeploySettings>();
+	}
+
+	class ToolExtensionHostAdapterDeploySettings
+	{
+		public string Type { get; set; } = String.Empty;
+		public List<string> SupportedKinds { get; set; } = new List<string>();
+		public List<ToolExtensionCommandCandidateDeploySettings> Commands { get; set; } = new List<ToolExtensionCommandCandidateDeploySettings>();
+		public List<ToolExtensionInstallTargetDeploySettings> InstallTargets { get; set; } = new List<ToolExtensionInstallTargetDeploySettings>();
+		public Dictionary<string, string> Parameters { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		public List<string> AllowedParameters { get; set; } = new List<string>();
+		public List<string> ProfileArguments { get; set; } = new List<string>();
+		public ToolExtensionCommandDeploySettings? Query { get; set; }
+		public List<ToolExtensionCommandDeploySettings> PreInstall { get; set; } = new List<ToolExtensionCommandDeploySettings>();
+		public ToolExtensionCommandDeploySettings? Install { get; set; }
+		public ToolExtensionCommandDeploySettings? Uninstall { get; set; }
+	}
+
+	class ToolExtensionCommandCandidateDeploySettings
+	{
+		public string FileName { get; set; } = String.Empty;
+		public List<string> Arguments { get; set; } = new List<string>();
+		public string? Platform { get; set; }
+	}
+
+	class ToolExtensionCommandDeploySettings
+	{
+		public string Name { get; set; } = String.Empty;
+		public List<string> Arguments { get; set; } = new List<string>();
+		public List<int> SuccessExitCodes { get; set; } = new List<int>();
+		public string Parser { get; set; } = String.Empty;
+		public string IdTemplate { get; set; } = String.Empty;
+		public List<string> AlternateIdTemplates { get; set; } = new List<string>();
+		public string IdProperty { get; set; } = "id";
+		public string VersionProperty { get; set; } = "version";
+		public Dictionary<string, string> MatchProperties { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+	}
+
+	class ToolExtensionInstallTargetDeploySettings
+	{
+		public string Kind { get; set; } = String.Empty;
+		public string Template { get; set; } = String.Empty;
+	}
+
 	class DeploySettings
 	{
 		public HordeAgentDeploySettings HordeAgent { get; set; } = new HordeAgentDeploySettings();
@@ -52,5 +133,6 @@ namespace UnrealToolbox
 		public UnrealGameSyncMarketplaceDeploySettings UnrealGameSyncMarketplace { get; set; } = new UnrealGameSyncMarketplaceDeploySettings();
 		public SelfUpdateDeploySettings SelfUpdate { get; set; } = new SelfUpdateDeploySettings();
 		public TelemetryDeploySettings Telemetry { get; set; } = new TelemetryDeploySettings();
+		public ToolExtensionsDeploySettings ToolExtensions { get; set; } = new ToolExtensionsDeploySettings();
 	}
 }

@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealToolbox
+{
+	/// <summary>
+	/// Tool Extension provider.
+	/// </summary>
+	interface IToolExtensionProvider
+	{
+		/// <summary>
+		/// Whether this provider can install the extension.
+		/// </summary>
+		bool CanInstall(ToolExtensionInfo extension);
+
+		/// <summary>
+		/// Whether this provider can uninstall the extension.
+		/// </summary>
+		bool CanUninstall(ToolExtensionInfo extension);
+
+		/// <summary>
+		/// Gets the current state of this extension.
+		/// </summary>
+		Task<ToolExtensionState> GetStateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Invalidates cached state query results.
+		/// </summary>
+		void InvalidateStateCache();
+
+		/// <summary>
+		/// Installs the extension.
+		/// </summary>
+		Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Uninstalls the extension.
+		/// </summary>
+		Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
+	}
+}

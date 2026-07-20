@@ -26,6 +26,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\UnrealToolbox.ToolManifest\UnrealToolbox.ToolManifest.csproj" />
 		<ProjectReference Include="..\UnrealToolbox\UnrealToolbox.csproj" />
 	</ItemGroup>
 

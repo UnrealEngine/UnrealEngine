@@ -35,9 +35,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Horde\HordeAgent\IpcMessages.cs" Link="Plugins\HordeAgent\IpcMessages.cs" />
+    <Compile Remove="Catalog\ToolConfig.cs" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\UnrealToolbox.ToolManifest\UnrealToolbox.ToolManifest.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />

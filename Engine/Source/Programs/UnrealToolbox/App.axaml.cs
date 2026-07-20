@@ -72,6 +72,19 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
 			serviceCollection.AddSingleton<ToolboxDiagnosticsInfoProvider>();
 			serviceCollection.AddSingleton<IHordeClientProvider, HordeClientProvider>();
+			serviceCollection.AddSingleton(deployConfig.Current.ToolExtensions);
+			serviceCollection.AddSingleton(sp => ToolExtensionHostRegistry.Create(sp.GetRequiredService<ToolExtensionsDeploySettings>()));
+			serviceCollection.AddSingleton<IReadOnlyList<ToolExtensionHostInfo>>(sp => sp.GetRequiredService<ToolExtensionHostRegistry>().Hosts);
+			serviceCollection.AddSingleton<IToolExtensionProcessRunner, ToolExtensionProcessRunner>();
+			serviceCollection.AddSingleton<IToolExtensionInstallStateStore>(_ => new JsonToolExtensionInstallStateStore(FileReference.Combine(Program.DataDir, "ToolExtensions.json")));
+			serviceCollection.AddSingleton<ConfiguredToolExtensionProvider>();
+			serviceCollection.AddSingleton<IToolExtensionProvider>(sp => sp.GetRequiredService<ConfiguredToolExtensionProvider>());
+			serviceCollection.AddSingleton<IToolExtensionManager, ToolExtensionManager>();
+			serviceCollection.AddSingleton(sp => new ToolExtensionCatalog(
+				sp.GetRequiredService<ToolExtensionsDeploySettings>(),
+				sp.GetRequiredService<ToolExtensionHostRegistry>(),
+				sp.GetRequiredService<ILoggerFactory>()));
+			serviceCollection.AddSingleton<IToolExtensionCatalog>(sp => sp.GetRequiredService<ToolExtensionCatalog>());
 			if (deployConfig.Current.HordeMarketplace.Enabled)
 			{
 				serviceCollection.AddSingleton<IToolMarketplace, HordeToolMarketplace>();
@@ -185,8 +198,12 @@ namespace UnrealToolbox
 			_errorIcon = (WindowIcon)Resources["StatusError"]!;
 			TrayIcon.GetIcons(this)![0].ToolTipText = TrayIconToolTipTitle;
 
-			RefreshPlugins();
+			ToolExtensionCatalog toolExtensionCatalog = _serviceProvider.GetRequiredService<ToolExtensionCatalog>();
+			toolExtensionCatalog.Start();
+
+			RefreshPlugins(refreshToolExtensions: false);
 			UpdateMenu();
+			UpdateStatusMainThread();
 
 			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
 			toolCatalog.OnItemsChanged += UpdateMenu;
@@ -497,8 +514,13 @@ namespace UnrealToolbox
 			contextMenu.Items.Add(exitMenuItem);
 		}
 
-		private void RefreshPlugins()
+		private void RefreshPlugins(bool refreshToolExtensions = true)
 		{
+			if (refreshToolExtensions)
+			{
+				_serviceProvider.GetRequiredService<ToolExtensionCatalog>().RequestUpdate();
+			}
+
 			bool update = false;
 			foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 			{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using EpicGames.Core;
 using EpicGames.Horde.Tools;
 
 #nullable enable
@@ -26,6 +27,7 @@ namespace UnrealToolbox
 			public int _mainThreadPinOrder;
 			public IReadOnlyList<string> _mainThreadDependencyNames = Array.Empty<string>();
 			public IReadOnlyList<string> _mainThreadRequiredByNames = Array.Empty<string>();
+			public IReadOnlyList<ToolExtensionInfo> _mainThreadToolExtensions = Array.Empty<ToolExtensionInfo>();
 
 			// Public properties only expose main thread data
 			string IToolCatalogItem.Name => _mainThreadState.Name;
@@ -36,6 +38,7 @@ namespace UnrealToolbox
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
 			IReadOnlyList<string> IToolCatalogItem.DependencyNames => _mainThreadDependencyNames;
 			IReadOnlyList<string> IToolCatalogItem.RequiredByNames => _mainThreadRequiredByNames;
+			IReadOnlyList<ToolExtensionInfo> IToolCatalogItem.ToolExtensions => _mainThreadToolExtensions;
 			bool IToolCatalogItem.IsPinned => _mainThreadIsPinned;
 			int IToolCatalogItem.PinOrder => _mainThreadPinOrder;
 
@@ -68,6 +71,73 @@ namespace UnrealToolbox
 				_mainThreadIsPinned = _state.IsPinned;
 				_mainThreadPinOrder = _state.PinOrder;
 				_mainThreadDependencyNames = _state.DependencyNames ?? Array.Empty<string>();
+				_mainThreadToolExtensions = CreateToolExtensionInfos(Id, _state.Name, _state.Current);
+			}
+
+			static IReadOnlyList<ToolExtensionInfo> CreateToolExtensionInfos(ToolId toolId, string toolName, CurrentToolDeploymentInfo? current)
+			{
+				if (current == null)
+				{
+					return Array.Empty<ToolExtensionInfo>();
+				}
+
+				List<ToolExtensionConfig>? configs = current.Config.ToolExtensions;
+				if (configs == null || configs.Count == 0)
+				{
+					return Array.Empty<ToolExtensionInfo>();
+				}
+
+				DirectoryReference toolDir = current.Dir;
+				List<ToolExtensionInfo> extensions = new List<ToolExtensionInfo>();
+				foreach (ToolExtensionConfig config in configs)
+				{
+					string host = config.Host ?? String.Empty;
+					string kind = config.Kind ?? String.Empty;
+					string id = config.Id ?? String.Empty;
+					string displayName = !String.IsNullOrWhiteSpace(config.DisplayName)
+						? config.DisplayName!
+						: (!String.IsNullOrWhiteSpace(id) ? id : "Unnamed extension");
+					string policy = !String.IsNullOrWhiteSpace(config.Policy) ? config.Policy : "optional";
+					string management = !String.IsNullOrWhiteSpace(config.Management) ? config.Management : "informational";
+
+					extensions.Add(new ToolExtensionInfo
+					{
+						ToolId = toolId,
+						ToolName = toolName,
+						ToolDir = toolDir,
+						Host = host,
+						Kind = kind,
+						Id = id,
+						DisplayName = displayName,
+						Description = config.Description,
+						Icon = config.Icon,
+						Policy = policy,
+						Management = management,
+						Version = config.Version,
+						Profile = config.Profile,
+						Parameters = CreateToolExtensionParameters(config.Parameters),
+						SourcePath = config.SourcePath,
+						SetupUrl = config.SetupUrl,
+						SupportUrl = config.SupportUrl,
+					});
+				}
+
+				return extensions;
+			}
+
+			static Dictionary<string, string> CreateToolExtensionParameters(Dictionary<string, string>? parameters)
+			{
+				Dictionary<string, string> result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+				if (parameters == null)
+				{
+					return result;
+				}
+
+				foreach (KeyValuePair<string, string> pair in parameters)
+				{
+					result[pair.Key] = pair.Value;
+				}
+				return result;
 			}
 
 			public void NotifyChanged()

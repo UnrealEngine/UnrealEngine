@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealToolbox
+{
+	/// <summary>
+	/// Coordinates Tool Extension providers.
+	/// </summary>
+	interface IToolExtensionManager
+	{
+		/// <summary>
+		/// Whether this extension can be installed by a registered provider.
+		/// </summary>
+		bool CanInstall(ToolExtensionInfo extension);
+
+		/// <summary>
+		/// Whether this extension can be uninstalled by a registered provider.
+		/// </summary>
+		bool CanUninstall(ToolExtensionInfo extension);
+
+		/// <summary>
+		/// Whether setup can be started for this extension's host.
+		/// </summary>
+		bool CanInstallHost(ToolExtensionInfo extension);
+
+		/// <summary>
+		/// Gets user-facing host metadata, if known.
+		/// </summary>
+		ToolExtensionHostInfo? GetHostInfo(ToolExtensionInfo extension);
+
+		/// <summary>
+		/// Gets the current state of this extension.
+		/// </summary>
+		Task<ToolExtensionState> GetStateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Invalidates cached extension state query results.
+		/// </summary>
+		void InvalidateStateCache();
+
+		/// <summary>
+		/// Installs this extension through the matching provider.
+		/// </summary>
+		Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Uninstalls this extension through the matching provider.
+		/// </summary>
+		Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Starts setup for this extension's host through the matching provider.
+		/// </summary>
+		Task<ToolExtensionInstallResult> InstallHostAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
+	}
+}

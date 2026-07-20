@@ -57,6 +57,11 @@ namespace UnrealToolbox
 		IReadOnlyList<string> RequiredByNames { get; }
 
 		/// <summary>
+		/// Tool extensions declared by the current installed deployment.
+		/// </summary>
+		IReadOnlyList<ToolExtensionInfo> ToolExtensions { get; }
+
+		/// <summary>
 		/// Whether this tool is pinned by the user
 		/// </summary>
 		bool IsPinned { get; }
@@ -138,4 +143,100 @@ namespace UnrealToolbox
 	/// <param name="Deployment">Information about the pending deployment</param>
 	/// <param name="ShowLogLink">Whether to show a link to the log</param>
 	public record class PendingToolDeploymentInfo(bool Failed, string? Message, ToolDeploymentInfo? Deployment, bool ShowLogLink = false);
+
+	/// <summary>
+	/// Tool extension projected from an installed tool's manifest.
+	/// </summary>
+	public record class ToolExtensionInfo
+	{
+		/// <summary>
+		/// Owning tool id.
+		/// </summary>
+		public ToolId ToolId { get; init; }
+
+		/// <summary>
+		/// Owning tool display name.
+		/// </summary>
+		public string ToolName { get; init; } = String.Empty;
+
+		/// <summary>
+		/// Owning tool deployment directory.
+		/// </summary>
+		public DirectoryReference? ToolDir { get; init; }
+
+		/// <summary>
+		/// Remote source name for extensions not declared by an installed local tool.
+		/// </summary>
+		public string? SourceName { get; init; }
+
+		/// <summary>
+		/// External host or runtime.
+		/// </summary>
+		public string Host { get; init; } = String.Empty;
+
+		/// <summary>
+		/// Extension kind within the host.
+		/// </summary>
+		public string Kind { get; init; } = String.Empty;
+
+		/// <summary>
+		/// Stable extension identity within the host and kind.
+		/// </summary>
+		public string Id { get; init; } = String.Empty;
+
+		/// <summary>
+		/// Human-readable extension name.
+		/// </summary>
+		public string DisplayName { get; init; } = String.Empty;
+
+		/// <summary>
+		/// Optional description.
+		/// </summary>
+		public string? Description { get; init; }
+
+		/// <summary>
+		/// Relative icon path, if applicable.
+		/// </summary>
+		public string? Icon { get; init; }
+
+		/// <summary>
+		/// Required, recommended, or optional.
+		/// </summary>
+		public string Policy { get; init; } = "optional";
+
+		/// <summary>
+		/// Toolbox ownership level.
+		/// </summary>
+		public string Management { get; init; } = "informational";
+
+		/// <summary>
+		/// Expected version, if known.
+		/// </summary>
+		public string? Version { get; init; }
+
+		/// <summary>
+		/// Host-specific profile or scope, if applicable.
+		/// </summary>
+		public string? Profile { get; init; }
+
+		/// <summary>
+		/// Host-specific string parameters for configured adapters.
+		/// </summary>
+		public IReadOnlyDictionary<string, string> Parameters { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// Relative packaged source path, if applicable.
+		/// </summary>
+		public string? SourcePath { get; init; }
+
+		/// <summary>
+		/// Optional setup URL.
+		/// </summary>
+		public string? SetupUrl { get; init; }
+
+		/// <summary>
+		/// Optional support URL.
+		/// </summary>
+		public string? SupportUrl { get; init; }
+	}
 }

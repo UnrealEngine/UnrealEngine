@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -25,32 +26,40 @@ namespace UnrealToolbox.Tests
 	public class ToolCatalogTests : IDisposable
 	{
 		readonly SynchronizationContext? _previousSyncContext;
+		readonly DirectoryReference _tempRoot;
+		readonly FileReference _configFile;
 
 		public ToolCatalogTests()
 		{
 			_previousSyncContext = SynchronizationContext.Current;
 			SynchronizationContext.SetSynchronizationContext(null);
+			_tempRoot = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolCatalogTests), Guid.NewGuid().ToString("N")));
+			_configFile = FileReference.Combine(_tempRoot, "Tools.json");
 		}
 
 		public void Dispose()
 		{
 			SynchronizationContext.SetSynchronizationContext(_previousSyncContext);
+			if (DirectoryReference.Exists(_tempRoot))
+			{
+				Directory.Delete(_tempRoot.FullName, recursive: true);
+			}
 		}
 
-		static ToolCatalog CreateCatalog(params IToolMarketplace[] marketplaces)
+		ToolCatalog CreateCatalog(params IToolMarketplace[] marketplaces)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile);
 		}
 
-		static CurrentToolDeploymentInfo MakeCurrent(string version = "1.0")
+		static CurrentToolDeploymentInfo MakeCurrent(string version = "1.0", ToolConfig? config = null)
 		{
 			return new CurrentToolDeploymentInfo(
 				new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
 				version,
 				new DirectoryReference(Path.Combine(Path.GetTempPath(), "ToolCatalogTests")),
-				new ToolConfig());
+				config ?? new ToolConfig());
 		}
 
 		/// <summary>
@@ -60,6 +69,19 @@ namespace UnrealToolbox.Tests
 		{
 			catalog.SetMarketplaceTools(tools);
 			catalog.UpdateMainThread();
+		}
+
+		[Fact]
+		public async Task InjectedStateFileControlsLoadedCatalogState()
+		{
+			// Tests must not read or write the user's catalog under Program.DataDir.
+			DirectoryReference.CreateDirectory(_tempRoot);
+			string state = JsonSerializer.Serialize(new { autoUpdate = false, items = Array.Empty<object>() });
+			FileReference.WriteAllText(_configFile, state);
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			Assert.False(catalog.AutoUpdate);
 		}
 
 		static MarketplaceTool MakeTool(
@@ -394,6 +416,116 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem consumer = ((IToolCatalog)catalog).Items.Single(i => i.Id == consumerId);
 			Assert.Empty(consumer.RequiredByNames);
 			Assert.DoesNotContain(((IToolCatalog)catalog).Items, i => i.Id == unknownId);
+		}
+
+		[Fact]
+		public void ToolConfigDeserializesToolExtensions()
+		{
+			JsonSerializerOptions options = new JsonSerializerOptions
+			{
+				PropertyNameCaseInsensitive = true,
+				AllowTrailingCommas = true,
+				ReadCommentHandling = JsonCommentHandling.Skip,
+			};
+			string json = "{ \"toolExtensions\": [ { \"host\": \"sampleHost\", \"kind\": \"samplePlugin\", \"id\": \"sample-extension\", \"displayName\": \"Sample Extension\", \"policy\": \"recommended\", \"management\": \"informational\" } ] }";
+
+			ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(json, options)!;
+
+			Assert.NotNull(config.ToolExtensions);
+			ToolExtensionConfig extension = Assert.Single(config.ToolExtensions!);
+			Assert.Equal("sampleHost", extension.Host);
+			Assert.Equal("samplePlugin", extension.Kind);
+			Assert.Equal("sample-extension", extension.Id);
+			Assert.Equal("Sample Extension", extension.DisplayName);
+			Assert.Equal("recommended", extension.Policy);
+			Assert.Equal("informational", extension.Management);
+		}
+
+		[Fact]
+		public void SetMarketplaceToolsInstalledToolProjectsToolExtensions()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			ToolId toolId = new ToolId("producer");
+			ToolConfig config = new ToolConfig
+			{
+				ToolExtensions = new List<ToolExtensionConfig>
+				{
+					new ToolExtensionConfig
+					{
+						Host = "sampleHost",
+						Kind = "samplePlugin",
+						Id = "sample-extension",
+						DisplayName = "Sample Extension",
+						Icon = "icons/sample-extension.png",
+						Policy = "recommended",
+						Management = "informational",
+					}
+				},
+			};
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "Producer", current: MakeCurrent(config: config)));
+
+			IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(i => i.Id == toolId);
+			ToolExtensionInfo extension = Assert.Single(item.ToolExtensions);
+			Assert.Equal(toolId, extension.ToolId);
+			Assert.Equal("Producer", extension.ToolName);
+			Assert.NotNull(extension.ToolDir);
+			Assert.Equal(Path.Combine(Path.GetTempPath(), "ToolCatalogTests"), extension.ToolDir.FullName);
+			Assert.Equal("sampleHost", extension.Host);
+			Assert.Equal("samplePlugin", extension.Kind);
+			Assert.Equal("sample-extension", extension.Id);
+			Assert.Equal("Sample Extension", extension.DisplayName);
+			Assert.Equal("icons/sample-extension.png", extension.Icon);
+			Assert.Equal("recommended", extension.Policy);
+			Assert.Equal("informational", extension.Management);
+		}
+
+		[Fact]
+		public void SetMarketplaceToolsToolExtensionParametersTolerateCaseCollisions()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			ToolId toolId = new ToolId("producer");
+			Dictionary<string, string> parameters = new Dictionary<string, string>
+			{
+				["scope"] = "user",
+				["Scope"] = "project",
+			};
+			ToolConfig config = new ToolConfig
+			{
+				ToolExtensions = new List<ToolExtensionConfig>
+				{
+					new ToolExtensionConfig
+					{
+						Host = "sampleHost",
+						Kind = "samplePlugin",
+						Id = "sample-extension",
+						Parameters = parameters,
+					}
+				},
+			};
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "Producer", current: MakeCurrent(config: config)));
+
+			IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(i => i.Id == toolId);
+			ToolExtensionInfo extension = Assert.Single(item.ToolExtensions);
+			Assert.Single(extension.Parameters);
+			Assert.True(extension.Parameters.ContainsKey("scope"));
+			Assert.True(extension.Parameters.ContainsKey("Scope"));
+
+			// The manifest is malformed, so the surviving value is not meaningful. The important behavior is that projection collapses case variants without throwing.
+			Assert.Contains(extension.Parameters["scope"], new[] { "user", "project" });
+		}
+
+		[Fact]
+		public void SetMarketplaceToolsUninstalledToolHasNoToolExtensions()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			ToolId toolId = new ToolId("producer");
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "Producer"));
+
+			IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(i => i.Id == toolId);
+			Assert.Empty(item.ToolExtensions);
 		}
 	}
 }

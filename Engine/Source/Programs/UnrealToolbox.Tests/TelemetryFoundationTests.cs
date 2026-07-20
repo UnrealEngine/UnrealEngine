@@ -111,6 +111,53 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void RedactorKeepsOnlySafeToolExtensionPayloads()
+		{
+			Dictionary<string, object?> properties = new()
+			{
+				["extensionHost"] = "sampleHost",
+				["extensionKind"] = "package",
+				["extensionPolicy"] = "recommended",
+				["extensionManagement"] = "install",
+				["extensionActionKind"] = ToolboxTelemetryToolExtensionAction.ReinstallExtension,
+				["extensionId"] = "publisher.extension",
+				["extensionVersion"] = "1.2.3",
+				["unsafeExtensionHost"] = "sampleHost",
+				["extensionPath"] = @"C:\Users\someone\extension.package",
+			};
+
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
+
+			Assert.Equal("sampleHost", redactedProperties["extensionHost"]);
+			Assert.Equal("package", redactedProperties["extensionKind"]);
+			Assert.Equal("recommended", redactedProperties["extensionPolicy"]);
+			Assert.Equal("install", redactedProperties["extensionManagement"]);
+			Assert.Equal("reinstallExtension", redactedProperties["extensionActionKind"]);
+			Assert.Equal("publisher.extension", redactedProperties["extensionId"]);
+			Assert.Equal("1.2.3", redactedProperties["extensionVersion"]);
+			Assert.False(redactedProperties.ContainsKey("unsafeExtensionHost"));
+			Assert.False(redactedProperties.ContainsKey("extensionPath"));
+		}
+
+		[Fact]
+		public void RedactorDropsUnsafeToolExtensionValues()
+		{
+			Dictionary<string, object?> properties = new()
+			{
+				["extensionHost"] = "Sample Host",
+				["extensionKind"] = "https://example.invalid/kind",
+				["extensionPolicy"] = @"C:\policy",
+				["extensionManagement"] = "install now",
+				["extensionId"] = "publisher/extension",
+				["extensionVersion"] = "user@host",
+			};
+
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
+
+			Assert.Empty(redactedProperties);
+		}
+
+		[Fact]
 		public void RedactorDropsScalarPropertiesWithUnlistedNames()
 		{
 			Dictionary<string, object?> properties = new()

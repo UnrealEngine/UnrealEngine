@@ -42,6 +42,9 @@ namespace UnrealToolbox.Tests
 				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
 				.AddSingleton<IToolboxPluginHost, NullToolboxPluginHost>()
 				.AddSingleton<IToolCatalog, NullToolCatalog>()
+				.AddSingleton<IToolExtensionManager>(_ => NullToolExtensionManager.Instance)
+				.AddSingleton<IToolboxTelemetry>(_ => new NullToolboxTelemetry("smoke-test"))
+				.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, "test", "test"))
 				.AddSingleton<ToolsPlugin>()
 				.AddSingleton<IToolboxPlugin>(sp => sp.GetRequiredService<ToolsPlugin>())
 				.BuildServiceProvider();

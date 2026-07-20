@@ -32,6 +32,8 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
 			Assert.False(settings.Telemetry.Enabled);
 			Assert.Equal(String.Empty, settings.Telemetry.EndpointUrl);
+			Assert.Empty(settings.ToolExtensions.Hosts);
+			Assert.Empty(settings.ToolExtensions.Sources);
 		}
 
 		[Fact]
@@ -54,6 +56,81 @@ namespace UnrealToolbox.Tests
 			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
 			Assert.False(settings.Telemetry.Enabled);
+		}
+
+		[Fact]
+		public void InternalDeployProfileConfiguresToolExtensionHosts()
+		{
+			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "Deploy.json");
+			if (deployProfile == null)
+			{
+				return;
+			}
+
+			string content = File.ReadAllText(deployProfile.FullName);
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(content, s_jsonSerializerOptions)!;
+
+			Assert.NotEmpty(settings.ToolExtensions.Hosts);
+			ToolExtensionHostRegistry registry = ToolExtensionHostRegistry.Create(settings.ToolExtensions);
+			Assert.Equal(settings.ToolExtensions.Hosts.Count, registry.Hosts.Count);
+			foreach (ToolExtensionHostDeploySettings host in settings.ToolExtensions.Hosts)
+			{
+				Assert.False(String.IsNullOrWhiteSpace(host.Host));
+				Assert.False(String.IsNullOrWhiteSpace(host.DisplayName));
+				Assert.NotNull(host.Icon);
+				Assert.False(String.IsNullOrWhiteSpace(host.Icon!.Type));
+				Assert.NotEmpty(host.Icon.Commands);
+				Assert.NotNull(host.Adapter);
+				Assert.Equal("command", host.Adapter!.Type);
+				Assert.NotEmpty(host.Adapter.SupportedKinds);
+				Assert.NotEmpty(host.Adapter.Commands);
+				Assert.NotNull(host.Adapter.Query);
+				Assert.NotNull(host.Adapter.Install);
+				Assert.All(host.Adapter.InstallTargets, target => Assert.Contains(target.Kind, host.Adapter.SupportedKinds));
+			}
+		}
+
+		[Fact]
+		public void InternalDeployProfileConfiguresRemoteToolExtensionSource()
+		{
+			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "Deploy.json");
+			if (deployProfile == null)
+			{
+				return;
+			}
+
+			string content = File.ReadAllText(deployProfile.FullName);
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(content, s_jsonSerializerOptions)!;
+
+			ToolExtensionSourceDeploySettings source = Assert.Single(settings.ToolExtensions.Sources);
+			Assert.True(source.Enabled);
+			Assert.Equal("pluginMarketplaceJson", source.Type);
+			Assert.False(String.IsNullOrWhiteSpace(source.Name));
+			Assert.True(Uri.TryCreate(source.Url, UriKind.Absolute, out Uri? sourceUri));
+			Assert.Equal(Uri.UriSchemeHttps, sourceUri.Scheme);
+			Assert.False(String.IsNullOrWhiteSpace(source.Host));
+			Assert.False(String.IsNullOrWhiteSpace(source.Kind));
+			Assert.Equal("install", source.Management);
+			Assert.Equal(source.Name, source.Parameters["marketplaceName"]);
+			Assert.Equal(source.Url, source.Parameters["marketplaceUrl"]);
+
+			ToolExtensionHostDeploySettings host = Assert.Single(settings.ToolExtensions.Hosts, x => x.Host == source.Host);
+			Assert.NotNull(host.Adapter);
+			Assert.Contains(source.Kind, host.Adapter!.SupportedKinds);
+			Assert.Contains(host.Adapter.InstallTargets, x => x.Kind == source.Kind);
+			Assert.NotNull(host.Adapter.Install);
+			Assert.Equal(source.Parameters["marketplaceUrl"], host.Adapter.Parameters["marketplaceUrl"]);
+		}
+
+		[Fact]
+		public void HordeBuildSignsAllUnrealToolboxAssemblies()
+		{
+			FileInfo? buildGraph = TryFindRepositoryFile("Engine", "Source", "Programs", "Horde", "BuildHorde.xml");
+			Assert.NotNull(buildGraph);
+
+			string content = File.ReadAllText(buildGraph!.FullName);
+
+			Assert.Contains("$(ServerToolsStagingDir_UnrealToolbox)/UnrealToolbox*.dll", content, StringComparison.Ordinal);
 		}
 
 		static FileInfo FindRepositoryFile(params string[] pathParts)

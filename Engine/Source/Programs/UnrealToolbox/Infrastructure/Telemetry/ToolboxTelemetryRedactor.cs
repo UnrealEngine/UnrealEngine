@@ -10,6 +10,11 @@ namespace UnrealToolbox
 		{
 			"authState",
 			"errorKind",
+			"extensionActionKind",
+			"extensionHost",
+			"extensionKind",
+			"extensionManagement",
+			"extensionPolicy",
 			"installKind",
 			"launchKind",
 			"os",
@@ -26,6 +31,8 @@ namespace UnrealToolbox
 		static readonly HashSet<string> s_identifierProperties = new HashSet<string>(StringComparer.Ordinal)
 		{
 			"deploymentId",
+			"extensionId",
+			"extensionVersion",
 			"fromDeploymentId",
 			"fromVersion",
 			"toDeploymentId",

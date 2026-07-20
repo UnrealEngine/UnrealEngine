@@ -33,6 +33,7 @@ namespace UnrealToolbox.Tests
 			public ToolSourceInfo? Source { get; set; }
 			public IReadOnlyList<string> DependencyNames { get; set; } = Array.Empty<string>();
 			public IReadOnlyList<string> RequiredByNames { get; set; } = Array.Empty<string>();
+			public IReadOnlyList<ToolExtensionInfo> ToolExtensions { get; set; } = Array.Empty<ToolExtensionInfo>();
 			public bool IsPinned { get; set; }
 			public int PinOrder { get; set; }
 

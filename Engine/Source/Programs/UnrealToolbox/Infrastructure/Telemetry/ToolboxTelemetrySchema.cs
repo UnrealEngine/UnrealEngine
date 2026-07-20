@@ -89,6 +89,16 @@ namespace UnrealToolbox
 		Unknown,
 	}
 
+	enum ToolboxTelemetryToolExtensionAction
+	{
+		InstallExtension,
+		UpdateExtension,
+		ReinstallExtension,
+		InstallHost,
+		UninstallExtension,
+		Unknown,
+	}
+
 	enum ToolboxTelemetrySelfUpdateStage
 	{
 		Check,

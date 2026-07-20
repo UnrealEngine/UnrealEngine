@@ -3,9 +3,11 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
@@ -13,6 +15,7 @@ namespace UnrealToolbox
 	{
 		readonly IToolCatalog? _catalog;
 		readonly ToolsWindowViewModel? _viewModel;
+		readonly ILogger<ToolsView>? _logger;
 		bool _hasRequestedInitialUpdate;
 
 		public ToolsView()
@@ -26,7 +29,12 @@ namespace UnrealToolbox
 			if (serviceProvider != null)
 			{
 				_catalog = serviceProvider.GetRequiredService<IToolCatalog>();
-				_viewModel = new ToolsWindowViewModel(_catalog);
+				IToolExtensionManager toolExtensionManager = serviceProvider.GetRequiredService<IToolExtensionManager>();
+				IToolExtensionCatalog? toolExtensionCatalog = serviceProvider.GetService<IToolExtensionCatalog>();
+				IToolboxTelemetry telemetry = serviceProvider.GetRequiredService<IToolboxTelemetry>();
+				ToolboxTelemetryEventBuilder telemetryEventBuilder = serviceProvider.GetRequiredService<ToolboxTelemetryEventBuilder>();
+				_logger = serviceProvider.GetService<ILogger<ToolsView>>();
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder);
 				DataContext = _viewModel;
 			}
 
@@ -119,6 +127,62 @@ namespace UnrealToolbox
 			if (_viewModel != null)
 			{
 				_viewModel.IsGridView = true;
+			}
+		}
+
+		void OnRefreshToolExtensionsClick(object? sender, RoutedEventArgs e)
+		{
+			_viewModel?.RefreshToolExtensions();
+		}
+
+		async void OnCopyToolExtensionIdClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (TryGetToolExtensionItem(sender, out ToolExtensionItemViewModel item))
+			{
+				await CopyToClipboardAsync(item.ExtensionIdText);
+			}
+		}
+
+		async void OnCopyToolExtensionLinkClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (TryGetToolExtensionItem(sender, out ToolExtensionItemViewModel item))
+			{
+				await CopyToClipboardAsync(item.CopyLinkText);
+			}
+		}
+
+		static bool TryGetToolExtensionItem(object? sender, out ToolExtensionItemViewModel item)
+		{
+			item = null!;
+			for (Control? control = sender as Control; control != null; control = control.Parent as Control)
+			{
+				if (control.DataContext is ToolExtensionItemViewModel toolExtensionItem)
+				{
+					item = toolExtensionItem;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		async Task CopyToClipboardAsync(string? text)
+		{
+			if (String.IsNullOrWhiteSpace(text))
+			{
+				return;
+			}
+
+			TopLevel? topLevel = TopLevel.GetTopLevel(this);
+			if (topLevel?.Clipboard != null)
+			{
+				try
+				{
+					await topLevel.Clipboard.SetTextAsync(text);
+				}
+				catch (Exception ex)
+				{
+					_logger?.LogWarning(ex, "Failed to copy tool extension text to clipboard: {Message}", ex.Message);
+				}
 			}
 		}
 

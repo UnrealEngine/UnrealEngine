@@ -88,6 +88,28 @@
 			<Setter Property="BorderThickness" Value="0"/>
 		</Style>
 
+		<Style Selector="Button.ManageButton">
+			<Setter Property="Padding" Value="0"/>
+			<Setter Property="MinHeight" Value="0"/>
+			<Setter Property="MinWidth" Value="0"/>
+			<Setter Property="Width" Value="30"/>
+			<Setter Property="Height" Value="30"/>
+			<Setter Property="CornerRadius" Value="15"/>
+			<Setter Property="HorizontalContentAlignment" Value="Center"/>
+			<Setter Property="VerticalContentAlignment" Value="Center"/>
+		</Style>
+
+		<Style Selector="Button.ActionIconButton">
+			<Setter Property="Padding" Value="0"/>
+			<Setter Property="MinHeight" Value="0"/>
+			<Setter Property="MinWidth" Value="0"/>
+			<Setter Property="Width" Value="30"/>
+			<Setter Property="Height" Value="30"/>
+			<Setter Property="CornerRadius" Value="15"/>
+			<Setter Property="HorizontalContentAlignment" Value="Center"/>
+			<Setter Property="VerticalContentAlignment" Value="Center"/>
+		</Style>
+
 		<Style Selector="ToggleButton.InstalledFilterButton">
 			<Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
@@ -116,6 +138,24 @@
 		<Style Selector="ToggleButton.InstalledFilterButton:checked Path.InstalledFilterCheck">
 			<Setter Property="Stroke" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
 		</Style>
+
+		<Style Selector="ListBox.ToolExtensionList">
+			<Setter Property="Background" Value="Transparent"/>
+			<Setter Property="BorderThickness" Value="0"/>
+			<Setter Property="Padding" Value="0"/>
+		</Style>
+		<Style Selector="ListBox.ToolExtensionList ListBoxItem">
+			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+			<Setter Property="Padding" Value="0"/>
+			<Setter Property="Margin" Value="0"/>
+			<Setter Property="Background" Value="Transparent"/>
+		</Style>
+		<Style Selector="ListBox.ToolExtensionList ListBoxItem:pointerover /template/ ContentPresenter">
+			<Setter Property="Background" Value="Transparent"/>
+		</Style>
+		<Style Selector="ListBox.ToolExtensionList ListBoxItem:selected /template/ ContentPresenter">
+			<Setter Property="Background" Value="Transparent"/>
+		</Style>
 	</UserControl.Styles>
 
 	<Grid Margin="20" RowDefinitions="Auto,*,Auto" ClipToBounds="True">
@@ -142,6 +182,38 @@
 						</Canvas>
 					</Viewbox>
 				</ToggleButton>
+				<ItemsControl ItemsSource="{Binding ToolExtensionHostFilters}" IsVisible="{Binding ShowToolExtensionHostButtons}" MaxWidth="168">
+					<ItemsControl.ItemsPanel>
+						<ItemsPanelTemplate>
+							<WrapPanel Orientation="Horizontal"/>
+						</ItemsPanelTemplate>
+					</ItemsControl.ItemsPanel>
+					<ItemsControl.ItemTemplate>
+						<DataTemplate x:DataType="local:ToolExtensionHostFilterItem">
+							<ToggleButton Classes="InstalledFilterButton" Width="34" Height="34" Padding="0" Margin="0 0 8 0" CornerRadius="17"
+								IsChecked="{Binding IsSelected}"
+								AutomationProperties.Name="{Binding Label}"
+								ToolTip.Tip="{Binding Label}">
+								<Grid Width="20" Height="20">
+									<Image Source="{Binding IconImage}" Stretch="Uniform" IsVisible="{Binding ShowIcon}"/>
+									<ui:FASymbolIcon Symbol="Library" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowFallbackIcon}"/>
+								</Grid>
+							</ToggleButton>
+						</DataTemplate>
+					</ItemsControl.ItemTemplate>
+				</ItemsControl>
+				<Button Classes="ActionIconButton" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh extensions" Click="OnRefreshToolExtensionsClick" IsVisible="{Binding ShowToolExtensionHostButtons}">
+					<Viewbox Width="16" Height="16">
+						<Canvas Width="24" Height="24">
+							<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+								StrokeThickness="2"
+								StrokeLineCap="Round"
+								StrokeJoin="Round"
+								Fill="Transparent"
+								Data="M21 12a9 9 0 1 1-2.64-6.36 M21 4v6h-6"/>
+						</Canvas>
+					</Viewbox>
+				</Button>
 				<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
 					<Border Width="1" Height="28" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0 0 6 0"/>
 					<Button Padding="6 4" ToolTip.Tip="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
@@ -170,13 +242,16 @@
 		</Grid>
 
 		<!-- No results -->
-		<DockPanel Grid.Row="1" Margin="0 12 0 0">
-		<TextBlock DockPanel.Dock="Top" Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+		<Grid Grid.Row="1" RowDefinitions="Auto,*" Margin="0 12 0 0">
+		<StackPanel Grid.Row="0">
+			<TextBlock Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+			<TextBlock Text="No matching tool extensions." IsVisible="{Binding ShowNoToolExtensions}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+		</StackPanel>
 
-		<Panel>
+		<Panel Grid.Row="1" IsVisible="{Binding ShowToolList}">
 		<!-- List view -->
-		<ScrollViewer IsVisible="{Binding IsListView}" HorizontalScrollBarVisibility="Disabled">
-			<ItemsControl ItemsSource="{Binding FilteredItems}" Margin="0 0 16 0">
+		<ScrollViewer IsVisible="{Binding IsListView}" HorizontalScrollBarVisibility="Disabled" HorizontalAlignment="Stretch">
+			<ItemsControl ItemsSource="{Binding FilteredItems}" Margin="0 0 16 0" HorizontalAlignment="Stretch">
 				<ItemsControl.Styles>
 					<Style Selector="ItemsControl > ContentPresenter">
 						<Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -184,7 +259,7 @@
 				</ItemsControl.Styles>
 				<ItemsControl.ItemTemplate>
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolCard" Margin="0 4" ClipToBounds="True" Padding="12 20 12 10">
+						<Border Classes="ToolCard" Margin="0 4" ClipToBounds="True" Padding="12 20 12 10" HorizontalAlignment="Stretch">
 							<Panel>
 								<!-- Source line (full-height, left edge) -->
 								<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-12 -20 0 -10"/>
@@ -333,7 +408,199 @@
 			</ItemsControl>
 		</ScrollViewer>
 		</Panel>
-		</DockPanel>
+
+		<!-- Tool Extensions view -->
+		<Panel Grid.Row="1" IsVisible="{Binding ShowToolExtensions}">
+			<ListBox
+				Classes="ToolExtensionList"
+				IsVisible="{Binding IsListView}"
+				ItemsSource="{Binding FilteredToolExtensions}"
+				HorizontalAlignment="Stretch"
+				SelectionMode="Single">
+				<ListBox.ItemTemplate>
+					<DataTemplate x:DataType="local:ToolExtensionItemViewModel">
+						<Border Classes="ToolCard" Margin="0 4" ClipToBounds="True" HorizontalAlignment="Stretch">
+							<Border.ContextFlyout>
+								<MenuFlyout>
+									<MenuItem Header="Install" Command="{Binding InstallAsync}" IsVisible="{Binding ShowManageInstall}"/>
+									<MenuItem Header="Update" Command="{Binding UpdateAsync}" IsVisible="{Binding ShowManageUpdate}"/>
+									<MenuItem Header="Reinstall" Command="{Binding ReinstallAsync}" IsVisible="{Binding ShowManageReinstall}"/>
+									<MenuItem Header="Uninstall" Command="{Binding UninstallAsync}" IsVisible="{Binding ShowManageUninstall}"/>
+									<MenuItem Header="Open setup" Command="{Binding OpenSetupAsync}" IsVisible="{Binding ShowManageOpenSetup}"/>
+									<MenuItem Header="Refresh status" Command="{Binding RefreshStatusAsync}" IsVisible="{Binding ShowManageRefreshStatus}"/>
+									<MenuItem Header="Copy extension ID" Click="OnCopyToolExtensionIdClickAsync"/>
+									<MenuItem Header="Copy link" Click="OnCopyToolExtensionLinkClickAsync" IsVisible="{Binding ShowManageCopyLink}"/>
+								</MenuFlyout>
+							</Border.ContextFlyout>
+							<Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+								<Border Classes="Avatar" Grid.Column="0" Background="Transparent" VerticalAlignment="Center" Margin="4 4 12 4" IsVisible="{Binding ShowAvatar}">
+									<Panel ClipToBounds="True">
+										<Image Source="{Binding IconImage}" Stretch="UniformToFill" IsVisible="{Binding ShowIcon}"/>
+										<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowFallbackIcon}"/>
+									</Panel>
+								</Border>
+								<StackPanel Grid.Column="1" VerticalAlignment="Center">
+									<TextBlock Text="{Binding ExtensionName}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+									<TextBlock Text="{Binding DetailText}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+									<TextBlock Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowVersionText}" HorizontalAlignment="Left" TextAlignment="Left"/>
+								</StackPanel>
+								<StackPanel Grid.Column="2" VerticalAlignment="Center" MinWidth="72" Margin="16 0 0 0" HorizontalAlignment="Right">
+									<Border Width="22" Height="22" CornerRadius="4" ClipToBounds="True" HorizontalAlignment="Right" ToolTip.Tip="{Binding HostLabel}" IsVisible="{Binding ShowHostIcon}">
+										<Image Source="{Binding HostIconImage}" Stretch="Uniform"/>
+									</Border>
+									<TextBlock Text="{Binding HostLabel}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" IsVisible="{Binding ShowHostLabel}"/>
+									<TextBlock Text="{Binding KindLabel}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right"/>
+								</StackPanel>
+								<StackPanel Grid.Column="3" VerticalAlignment="Center" MinWidth="120" Margin="16 0 0 0">
+									<TextBlock Text="{Binding PolicyText}" FontSize="12" HorizontalAlignment="Right"/>
+									<TextBlock Text="{Binding ManagementText}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right"/>
+								</StackPanel>
+								<StackPanel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Right" MinWidth="128" Margin="16 0 0 0">
+									<Border Background="{Binding StatusBrush}" CornerRadius="8" Padding="8 2" HorizontalAlignment="Right" Margin="0 0 0 2">
+										<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+									</Border>
+									<Button Classes="ActionIconButton" IsVisible="{Binding ShowInstallActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+										<Viewbox Width="16" Height="16">
+											<Canvas Width="24" Height="24">
+												<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+													Opacity="0.95"
+													Data="M20 16.25a.75.75 0 0 1 .75.75v2.5a2.25 2.25 0 0 1-2.25 2.25h-13a2.25 2.25 0 0 1-2.25-2.25V17a.75.75 0 0 1 1.5 0v2.5c0 .414.336.75.75.75h13a.75.75 0 0 0 .75-.75V17a.75.75 0 0 1 .75-.75m-8-14a.75.75 0 0 1 .75.75v12.19l2.72-2.72a.75.75 0 1 1 1.06 1.06L12 18.06l-4.53-4.53a.75.75 0 1 1 1.06-1.06l2.72 2.72V3a.75.75 0 0 1 .75-.75"/>
+											</Canvas>
+										</Viewbox>
+									</Button>
+									<Button Classes="ActionIconButton" IsVisible="{Binding ShowUpdateActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+										<Viewbox Width="16" Height="16">
+											<Canvas Width="24" Height="24">
+												<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+													Opacity="0.95"
+													Data="M9 6.25a.75.75 0 0 1 0 1.5H6.5a.75.75 0 0 0-.75.75v10c0 .414.336.75.75.75h10a.75.75 0 0 0 .75-.75V16a.75.75 0 0 1 1.5 0v2.5a2.25 2.25 0 0 1-2.25 2.25h-10a2.25 2.25 0 0 1-2.25-2.25v-10A2.25 2.25 0 0 1 6.5 6.25zM21.75 9a.75.75 0 0 1-1.5 0V5.81l-6.72 6.72a.75.75 0 1 1-1.06-1.06l6.72-6.72H16a.75.75 0 0 1 0-1.5h5.75z"/>
+											</Canvas>
+										</Viewbox>
+									</Button>
+									<Button Content="{Binding ActionText}" IsVisible="{Binding ShowActionText}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" Padding="8 2" MinHeight="0" MinWidth="0" HorizontalAlignment="Right"/>
+								</StackPanel>
+								<Button Grid.Column="5" Classes="ManageButton" ToolTip.Tip="Manage" VerticalAlignment="Center" Margin="8 0 0 0">
+									<Viewbox Width="16" Height="16">
+										<Canvas Width="24" Height="24">
+											<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+												StrokeThickness="2"
+												StrokeLineCap="Round"
+												StrokeJoin="Round"
+												Fill="Transparent"
+												Data="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
+										</Canvas>
+									</Viewbox>
+									<Button.Flyout>
+										<MenuFlyout>
+											<MenuItem Header="Install" Command="{Binding InstallAsync}" IsVisible="{Binding ShowManageInstall}"/>
+											<MenuItem Header="Update" Command="{Binding UpdateAsync}" IsVisible="{Binding ShowManageUpdate}"/>
+											<MenuItem Header="Reinstall" Command="{Binding ReinstallAsync}" IsVisible="{Binding ShowManageReinstall}"/>
+											<MenuItem Header="Uninstall" Command="{Binding UninstallAsync}" IsVisible="{Binding ShowManageUninstall}"/>
+											<MenuItem Header="Open setup" Command="{Binding OpenSetupAsync}" IsVisible="{Binding ShowManageOpenSetup}"/>
+											<MenuItem Header="Refresh status" Command="{Binding RefreshStatusAsync}" IsVisible="{Binding ShowManageRefreshStatus}"/>
+											<MenuItem Header="Copy extension ID" Click="OnCopyToolExtensionIdClickAsync"/>
+											<MenuItem Header="Copy link" Click="OnCopyToolExtensionLinkClickAsync" IsVisible="{Binding ShowManageCopyLink}"/>
+										</MenuFlyout>
+									</Button.Flyout>
+								</Button>
+							</Grid>
+						</Border>
+					</DataTemplate>
+				</ListBox.ItemTemplate>
+			</ListBox>
+			<ScrollViewer IsVisible="{Binding IsGridView}">
+				<ItemsControl ItemsSource="{Binding FilteredToolExtensions}" ClipToBounds="False" Margin="0 8 0 24">
+					<ItemsControl.ItemsPanel>
+						<ItemsPanelTemplate>
+							<WrapPanel Orientation="Horizontal"/>
+						</ItemsPanelTemplate>
+					</ItemsControl.ItemsPanel>
+					<ItemsControl.ItemTemplate>
+						<DataTemplate x:DataType="local:ToolExtensionItemViewModel">
+							<Border Classes="ToolCard" Width="210" Height="164" Margin="4" ClipToBounds="True">
+								<Border.ContextFlyout>
+									<MenuFlyout>
+										<MenuItem Header="Install" Command="{Binding InstallAsync}" IsVisible="{Binding ShowManageInstall}"/>
+										<MenuItem Header="Update" Command="{Binding UpdateAsync}" IsVisible="{Binding ShowManageUpdate}"/>
+										<MenuItem Header="Reinstall" Command="{Binding ReinstallAsync}" IsVisible="{Binding ShowManageReinstall}"/>
+										<MenuItem Header="Uninstall" Command="{Binding UninstallAsync}" IsVisible="{Binding ShowManageUninstall}"/>
+										<MenuItem Header="Open setup" Command="{Binding OpenSetupAsync}" IsVisible="{Binding ShowManageOpenSetup}"/>
+										<MenuItem Header="Refresh status" Command="{Binding RefreshStatusAsync}" IsVisible="{Binding ShowManageRefreshStatus}"/>
+										<MenuItem Header="Copy extension ID" Click="OnCopyToolExtensionIdClickAsync"/>
+										<MenuItem Header="Copy link" Click="OnCopyToolExtensionLinkClickAsync" IsVisible="{Binding ShowManageCopyLink}"/>
+									</MenuFlyout>
+								</Border.ContextFlyout>
+								<Grid RowDefinitions="Auto,*,Auto,Auto">
+									<Grid Grid.Row="0" ColumnDefinitions="Auto,*">
+										<Border Classes="Avatar" Grid.Column="0" Background="Transparent" VerticalAlignment="Top" Margin="0 0 10 0" IsVisible="{Binding ShowAvatar}">
+											<Panel ClipToBounds="True">
+												<Image Source="{Binding IconImage}" Stretch="UniformToFill" IsVisible="{Binding ShowIcon}"/>
+												<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowFallbackIcon}"/>
+											</Panel>
+										</Border>
+										<StackPanel Grid.Column="1" MinWidth="0">
+											<TextBlock Text="{Binding ExtensionName}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
+											<TextBlock Text="{Binding HostLabel}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+										</StackPanel>
+									</Grid>
+									<TextBlock Grid.Row="1" Text="{Binding DetailText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" Margin="0 8 0 2"/>
+									<TextBlock Grid.Row="2" Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowVersionText}" HorizontalAlignment="Left" TextAlignment="Left" Margin="0 0 0 8"/>
+									<Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto">
+										<Border Grid.Column="0" Background="{Binding StatusBrush}" CornerRadius="8" Padding="8 2" HorizontalAlignment="Left" VerticalAlignment="Center">
+											<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+										</Border>
+										<Button Grid.Column="1" Classes="ActionIconButton" IsVisible="{Binding ShowInstallActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+											<Viewbox Width="16" Height="16">
+												<Canvas Width="24" Height="24">
+													<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+														Opacity="0.95"
+														Data="M20 16.25a.75.75 0 0 1 .75.75v2.5a2.25 2.25 0 0 1-2.25 2.25h-13a2.25 2.25 0 0 1-2.25-2.25V17a.75.75 0 0 1 1.5 0v2.5c0 .414.336.75.75.75h13a.75.75 0 0 0 .75-.75V17a.75.75 0 0 1 .75-.75m-8-14a.75.75 0 0 1 .75.75v12.19l2.72-2.72a.75.75 0 1 1 1.06 1.06L12 18.06l-4.53-4.53a.75.75 0 1 1 1.06-1.06l2.72 2.72V3a.75.75 0 0 1 .75-.75"/>
+												</Canvas>
+											</Viewbox>
+										</Button>
+										<Button Grid.Column="1" Classes="ActionIconButton" IsVisible="{Binding ShowUpdateActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+											<Viewbox Width="16" Height="16">
+												<Canvas Width="24" Height="24">
+													<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+														Opacity="0.95"
+														Data="M9 6.25a.75.75 0 0 1 0 1.5H6.5a.75.75 0 0 0-.75.75v10c0 .414.336.75.75.75h10a.75.75 0 0 0 .75-.75V16a.75.75 0 0 1 1.5 0v2.5a2.25 2.25 0 0 1-2.25 2.25h-10a2.25 2.25 0 0 1-2.25-2.25v-10A2.25 2.25 0 0 1 6.5 6.25zM21.75 9a.75.75 0 0 1-1.5 0V5.81l-6.72 6.72a.75.75 0 1 1-1.06-1.06l6.72-6.72H16a.75.75 0 0 1 0-1.5h5.75z"/>
+												</Canvas>
+											</Viewbox>
+										</Button>
+										<Button Grid.Column="1" Content="{Binding ActionText}" IsVisible="{Binding ShowActionText}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" Padding="8 2" MinHeight="0" MinWidth="0" HorizontalAlignment="Right"/>
+										<Button Grid.Column="2" Classes="ManageButton" ToolTip.Tip="Manage" Margin="6 0 0 0">
+											<Viewbox Width="16" Height="16">
+												<Canvas Width="24" Height="24">
+													<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+														StrokeThickness="2"
+														StrokeLineCap="Round"
+														StrokeJoin="Round"
+														Fill="Transparent"
+														Data="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
+												</Canvas>
+											</Viewbox>
+											<Button.Flyout>
+												<MenuFlyout>
+													<MenuItem Header="Install" Command="{Binding InstallAsync}" IsVisible="{Binding ShowManageInstall}"/>
+													<MenuItem Header="Update" Command="{Binding UpdateAsync}" IsVisible="{Binding ShowManageUpdate}"/>
+													<MenuItem Header="Reinstall" Command="{Binding ReinstallAsync}" IsVisible="{Binding ShowManageReinstall}"/>
+													<MenuItem Header="Uninstall" Command="{Binding UninstallAsync}" IsVisible="{Binding ShowManageUninstall}"/>
+													<MenuItem Header="Open setup" Command="{Binding OpenSetupAsync}" IsVisible="{Binding ShowManageOpenSetup}"/>
+													<MenuItem Header="Refresh status" Command="{Binding RefreshStatusAsync}" IsVisible="{Binding ShowManageRefreshStatus}"/>
+													<MenuItem Header="Copy extension ID" Click="OnCopyToolExtensionIdClickAsync"/>
+													<MenuItem Header="Copy link" Click="OnCopyToolExtensionLinkClickAsync" IsVisible="{Binding ShowManageCopyLink}"/>
+												</MenuFlyout>
+											</Button.Flyout>
+										</Button>
+									</Grid>
+								</Grid>
+							</Border>
+						</DataTemplate>
+					</ItemsControl.ItemTemplate>
+				</ItemsControl>
+			</ScrollViewer>
+		</Panel>
+		</Grid>
 	</Grid>
 
 </UserControl>

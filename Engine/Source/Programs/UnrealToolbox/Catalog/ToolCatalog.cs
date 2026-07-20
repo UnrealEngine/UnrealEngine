@@ -22,6 +22,7 @@ namespace UnrealToolbox
 		readonly ILogger _logger;
 		readonly IToolboxTelemetry _telemetry;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
+		readonly FileReference _configFile;
 		readonly object _workerThreadLockObject = new object();
 		readonly AsyncEvent _updateEvent;
 		readonly BackgroundTask _updateTask;
@@ -95,11 +96,17 @@ namespace UnrealToolbox
 		}
 
 		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
+			: this(marketplaces, logger, telemetry, telemetryEventBuilder, GetConfigFile())
+		{
+		}
+
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, FileReference configFile)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
+			_configFile = configFile;
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
 			_cleanupEvent = new AsyncEvent();
@@ -293,7 +300,7 @@ namespace UnrealToolbox
 		{
 			Dictionary<ToolId, Item> items = new Dictionary<ToolId, Item>();
 
-			byte[]? data = FileTransaction.ReadAllBytes(GetConfigFile());
+			byte[]? data = FileTransaction.ReadAllBytes(_configFile);
 			if (data != null)
 			{
 				JsonState? state = JsonSerializer.Deserialize<JsonState>(data, s_jsonSerializerOptions);
@@ -339,8 +346,8 @@ namespace UnrealToolbox
 
 			byte[] data = JsonSerializer.SerializeToUtf8Bytes(state, s_jsonSerializerOptions);
 
-			DirectoryReference.CreateDirectory(GetConfigFile().Directory);
-			await FileTransaction.WriteAllBytesAsync(GetConfigFile(), data, cancellationToken);
+			DirectoryReference.CreateDirectory(_configFile.Directory);
+			await FileTransaction.WriteAllBytesAsync(_configFile, data, cancellationToken);
 		}
 
 		void CancelDeployment(Item item, ToolDeploymentInfo? deployment)

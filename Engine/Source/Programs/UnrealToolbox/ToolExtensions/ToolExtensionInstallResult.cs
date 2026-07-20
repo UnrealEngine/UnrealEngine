@@ -1,0 +1,11 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealToolbox
+{
+	/// <summary>
+	/// Result from a Tool Extension install action.
+	/// </summary>
+	/// <param name="Success">Whether the install completed successfully</param>
+	/// <param name="Message">User-facing result message</param>
+	public record class ToolExtensionInstallResult(bool Success, string Message);
+}

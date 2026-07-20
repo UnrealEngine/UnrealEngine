@@ -15,6 +15,7 @@
     <Project Path="../Shared/EpicGames.Perforce/EpicGames.Perforce.csproj" />
     <Project Path="../Shared/EpicGames.Serialization/EpicGames.Serialization.csproj" />
   </Folder>
+  <Project Path="../UnrealToolbox.ToolManifest/UnrealToolbox.ToolManifest.csproj" />
   <Project Path="UnrealToolbox.csproj" />
   <Project Path="../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj" />
 </Solution>
