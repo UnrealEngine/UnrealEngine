@@ -1101,7 +1101,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (pending.backoutRestoreApplied) {
 			recordBackoutRestoreDecision({
 				target: this.targetBranch.name,
-				sourceCl: info.source_cl,
+				sourceCl: info.cl,
 				newCl: finalCl,
 				outcome: 'restored',
 				fileCount: pending.backoutRestoreFileCount ?? 0,
