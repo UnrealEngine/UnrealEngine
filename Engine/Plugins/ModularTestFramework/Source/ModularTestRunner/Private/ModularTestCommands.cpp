@@ -21,6 +21,9 @@
 //   -ModularTest.Mount=<Plugin>             Mount and register one plugin
 //   -ModularTest.MountAll                   Mount and register all
 //
+// Unmount (console command; unregister a parent's tests and unmount companions no remaining parent needs):
+//   ModularTest.Unmount <P1> [P2 ...]       Unregister the listed parents and drop unneeded companions
+//
 // Debug:
 //   -ModularTest.ListLoadedTests            Log every registered path after Mount/Run finishes
 //                                           (Spec inner paths flagged inline)
@@ -187,6 +190,32 @@ static FAutoConsoleCommand GModularTestMountAllCmd(
 		Params.PluginNames.Reset();
 		ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/true);
 		FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
+	}));
+
+static FAutoConsoleCommand GModularTestUnmountCmd(
+	TEXT("ModularTest.Unmount"),
+	TEXT("Unregister plugin tests and unmount companion plugins no remaining parent needs. Usage: ModularTest.Unmount <PluginName> [PluginName2 ...]"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		TArray<FModularTestUnresolvedPluginRef> ParentRefs;
+		Algo::Transform(Args, ParentRefs, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
+
+		FModularTestRunner::UnmountPlugins(MoveTemp(ParentRefs), [](FModularTestUnmountResult Result)
+		{
+			for (const FModularTestUnmountParentResult& ParentResult : Result.ParentResults)
+			{
+				const TCHAR* Outcome = TEXT("Unknown");
+				switch (ParentResult.Outcome)
+				{
+				case EModularTestUnmountOutcome::Unmounted: Outcome = TEXT("Unmounted"); break;
+				case EModularTestUnmountOutcome::Refused: Outcome = TEXT("Refused"); break;
+				case EModularTestUnmountOutcome::NotRegistered: Outcome = TEXT("NotRegistered"); break;
+				case EModularTestUnmountOutcome::UnmountFailed: Outcome = TEXT("UnmountFailed"); break;
+				}
+
+				UE_LOGF(LogModularTest, Display, "[ModularTest.Unmount] %ls: %ls%ls%ls", *ParentResult.ParentRef.ToString(), Outcome, ParentResult.Reason.IsEmpty() ? TEXT("") : TEXT(" - "), *ParentResult.Reason);
+			}
+		});
 	}));
 
 static FAutoConsoleCommand GModularTestListLoadedTestsCmd(

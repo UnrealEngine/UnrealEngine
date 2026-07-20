@@ -313,6 +313,8 @@ namespace UE::MTF
 
 	MODULARTESTFRAMEWORK_API TArray<FModularTestUnresolvedPluginRef> GetActiveTestCompanionPlugins();
 
+	MODULARTESTFRAMEWORK_API TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> GetActiveTestCompanionPluginHandles();
+
 	MODULARTESTFRAMEWORK_API TArray<FModularTestUnresolvedPluginRef> GetUnresolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins);
 	MODULARTESTFRAMEWORK_API TArray<FString> GetResolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins);
 }

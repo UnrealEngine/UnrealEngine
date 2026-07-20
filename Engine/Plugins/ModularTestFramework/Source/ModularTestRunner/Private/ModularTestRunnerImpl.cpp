@@ -8,6 +8,7 @@
 #include "ModularTestDiscovery.h"
 #include "ModularTestEnvFingerprint.h"
 #include "ModularTestRegistry.h"
+#include "ModularTestConfigRegistry.h"
 #include "ModularTestScheduler.h"
 #include "ModularSpec.h"
 #include "ModularSuiteLifecycleTest.h"
@@ -20,6 +21,8 @@
 #include "IModularTestDiscoveryProvider.h"
 #include "Engine/Engine.h"
 #include "Interfaces/IPluginManager.h"
+#include "ModuleDescriptor.h"
+#include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/AutomationTest.h"
 #include "HAL/IConsoleManager.h"
@@ -43,6 +46,8 @@ struct FDiscoveryState
 static TSharedPtr<FDiscoveryState> GActiveDiscovery;
 
 static TSharedPtr<FModularTestExecutor> GRegisteredExecutor;
+
+static TArray<FModularTestRegisteredParentRecord> GRegisteredParentRecords;
 
 enum class ESortVisitState : uint8
 {
@@ -491,6 +496,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	if (PluginNames.IsEmpty())
 	{
 		UE::MTF::Private::GActiveDiscovery.Reset();
+		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No tests discovered"));
 		if (State->OnComplete)
 		{
@@ -506,6 +512,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	if (AllBuckets.IsEmpty())
 	{
 		UE::MTF::Private::GActiveDiscovery.Reset();
+		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No test buckets built"));
 		if (State->OnComplete)
 		{
@@ -627,6 +634,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	{
 		UE::MTF::Private::GRegisteredExecutor.Reset();
 		UE::MTF::Private::GActiveDiscovery.Reset();
+		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No tests to run after filter"));
 		if (State->OnComplete)
 		{
@@ -650,6 +658,13 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	}
 
 	UE_LOGF(LogModularTest, Display, "[Executor] Registered %d tests with FAutomationTestFramework", TotalTests);
+
+	UE::MTF::Private::GRegisteredParentRecords = FModularTestRunner::BuildRegisteredParentRecords(PluginNames, State->Params.PluginNames,
+		[](const FString& PluginName)
+		{
+			TSharedPtr<IPlugin> FoundPlugin = IPluginManager::Get().FindPlugin(PluginName);
+			return FoundPlugin.IsValid() ? FoundPlugin->GetDescriptor().VersePath : FString();
+		});
 
 	TFunction<void(TArray<FString>)> OnComplete = MoveTemp(State->OnComplete);
 	UE::MTF::Private::GActiveDiscovery.Reset();
@@ -683,6 +698,204 @@ TArray<FString> FModularTestRunner::AssembleRegisteredParents(const TArray<FStri
 	}
 
 	return PluginNames;
+}
+
+TArray<FModularTestRegisteredParentRecord> FModularTestRunner::BuildRegisteredParentRecords(const TArray<FString>& RegisteredParents, const TArray<FModularTestUnresolvedPluginRef>& CallerRefs, TFunctionRef<FString(const FString&)> GetVersePathForPlugin)
+{
+	TArray<FModularTestRegisteredParentRecord> Records;
+	Records.Reserve(RegisteredParents.Num());
+
+	for (const FString& ParentName : RegisteredParents)
+	{
+		const FString VersePath = GetVersePathForPlugin(ParentName);
+
+		const FModularTestUnresolvedPluginRef* MatchedRef = CallerRefs.FindByPredicate(
+			[&ParentName, &VersePath](const FModularTestUnresolvedPluginRef& CallerRef)
+			{
+				return CallerRef.ToString() == ParentName || (!VersePath.IsEmpty() && CallerRef.ToString() == VersePath);
+			});
+
+		FModularTestRegisteredParentRecord& Record = Records.AddDefaulted_GetRef();
+		Record.Ref = MatchedRef ? *MatchedRef : FModularTestUnresolvedPluginRef(ParentName);
+		Record.ParentName = ParentName;
+	}
+
+	return Records;
+}
+
+TArray<FModularTestRegisteredParentRecord> FModularTestRunner::GetRegisteredParentRecords()
+{
+	return UE::MTF::Private::GRegisteredParentRecords;
+}
+
+FModularTestUnmountPlan FModularTestRunner::ComputeUnmountPlan(const TArray<FModularTestUnresolvedPluginRef>& TargetParentRefs, const TArray<FModularTestRegisteredParentRecord>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TArray<FModularTestUnresolvedPluginRef>& ActiveCompanionRefs, TFunctionRef<FModularTestUnmountPluginFacts(const FModularTestUnresolvedPluginRef&)> GetCompanionFacts)
+{
+	FModularTestUnmountPlan Plan;
+
+	auto FindRecord = [&RegisteredParents](const FModularTestUnresolvedPluginRef& TargetRef) -> const FModularTestRegisteredParentRecord*
+	{
+		const FModularTestRegisteredParentRecord* ByRef = RegisteredParents.FindByPredicate([&TargetRef](const FModularTestRegisteredParentRecord& Record) { return Record.Ref == TargetRef; });
+		if (ByRef)
+		{
+			return ByRef;
+		}
+
+		return RegisteredParents.FindByPredicate([&TargetRef](const FModularTestRegisteredParentRecord& Record) { return Record.ParentName == TargetRef.ToString(); });
+	};
+
+	auto CompanionsOfParent = [&ConfigsByParent](const FString& ParentName)
+	{
+		TArray<FModularTestUnresolvedPluginRef> Companions;
+
+		if (const FModularTestConfig* Config = ConfigsByParent.Find(ParentName))
+		{
+			for (const FModularTestConfigEntry& Entry : Config->Entries)
+			{
+				Companions.AddUnique(Entry.TestPlugin);
+			}
+		}
+
+		return Companions;
+	};
+
+	// Resolve targets to records; unmatched targets report NotRegistered and take no further part.
+	TArray<const FModularTestRegisteredParentRecord*> MatchedRecords;
+	TArray<int32> MatchedResultIndices;
+
+	for (const FModularTestUnresolvedPluginRef& TargetRef : TargetParentRefs)
+	{
+		FModularTestUnmountParentResult& Result = Plan.ParentResults.AddDefaulted_GetRef();
+		Result.ParentRef = TargetRef;
+
+		const FModularTestRegisteredParentRecord* Record = FindRecord(TargetRef);
+		if (Record && !MatchedRecords.Contains(Record))
+		{
+			Result.Outcome = EModularTestUnmountOutcome::Unmounted;
+			MatchedRecords.Add(Record);
+			MatchedResultIndices.Add(Plan.ParentResults.Num() - 1);
+		}
+		else if (Record)
+		{
+			Result.Outcome = EModularTestUnmountOutcome::NotRegistered;
+			Result.Reason = TEXT("Duplicate target");
+		}
+		else
+		{
+			Result.Reason = TEXT("Not currently registered");
+		}
+	}
+
+	// A companion is droppable only while no keeper parent (non-target, or refused target) still lists it.
+	auto ComputeDroppable = [&RegisteredParents, &ActiveCompanionRefs, &CompanionsOfParent](const TArray<const FModularTestRegisteredParentRecord*>& AcceptedRecords)
+	{
+		TSet<FModularTestUnresolvedPluginRef> KeeperCompanions;
+		for (const FModularTestRegisteredParentRecord& Record : RegisteredParents)
+		{
+			if (AcceptedRecords.Contains(&Record))
+			{
+				continue;
+			}
+
+			for (const FModularTestUnresolvedPluginRef& Companion : CompanionsOfParent(Record.ParentName))
+			{
+				KeeperCompanions.Add(Companion);
+			}
+		}
+
+		TArray<FModularTestUnresolvedPluginRef> Droppable;
+		for (const FModularTestRegisteredParentRecord* Accepted : AcceptedRecords)
+		{
+			for (const FModularTestUnresolvedPluginRef& Companion : CompanionsOfParent(Accepted->ParentName))
+			{
+				if (!KeeperCompanions.Contains(Companion) && ActiveCompanionRefs.Contains(Companion))
+				{
+					Droppable.AddUnique(Companion);
+				}
+			}
+		}
+
+		return Droppable;
+	};
+
+	// Tentative droppable set assuming every matched target proceeds.
+	const TArray<FModularTestUnresolvedPluginRef> TentativeDroppable = ComputeDroppable(MatchedRecords);
+
+	// Collect violating companions, then refuse every matched target that lists one.
+	TMap<FModularTestUnresolvedPluginRef, FString> ViolationsByCompanion;
+	for (const FModularTestUnresolvedPluginRef& Companion : TentativeDroppable)
+	{
+		const FModularTestUnmountPluginFacts Facts = GetCompanionFacts(Companion);
+
+		if (Facts.bKnown && Facts.bCanContainVerse)
+		{
+			ViolationsByCompanion.Add(Companion, FString::Printf(TEXT("Companion '%s' contains Verse (unmount refused)"), *Companion.ToString()));
+		}
+		else if (Facts.bKnown && !Facts.NonReloadableModule.IsEmpty())
+		{
+			ViolationsByCompanion.Add(Companion, FString::Printf(TEXT("Companion '%s' module '%s' does not support unloading"), *Companion.ToString(), *Facts.NonReloadableModule));
+		}
+		else if (Facts.bKnown && !Facts.bExplicitlyLoaded)
+		{
+			ViolationsByCompanion.Add(Companion, FString::Printf(TEXT("Companion '%s' is not ExplicitlyLoaded"), *Companion.ToString()));
+		}
+	}
+
+	TArray<const FModularTestRegisteredParentRecord*> AcceptedRecords;
+	for (int32 MatchIndex = 0; MatchIndex < MatchedRecords.Num(); ++MatchIndex)
+	{
+		const FModularTestRegisteredParentRecord* Record = MatchedRecords[MatchIndex];
+		FModularTestUnmountParentResult& Result = Plan.ParentResults[MatchedResultIndices[MatchIndex]];
+
+		FString RefusalReason;
+		for (const FModularTestUnresolvedPluginRef& Companion : CompanionsOfParent(Record->ParentName))
+		{
+			if (const FString* Violation = ViolationsByCompanion.Find(Companion))
+			{
+				RefusalReason = *Violation;
+				break;
+			}
+		}
+
+		if (RefusalReason.IsEmpty())
+		{
+			AcceptedRecords.Add(Record);
+		}
+		else
+		{
+			Result.Outcome = EModularTestUnmountOutcome::Refused;
+			Result.Reason = RefusalReason;
+		}
+	}
+
+	// Recompute with accepted targets only; shrinking drops cannot introduce new violations.
+	Plan.DroppableCompanions = ComputeDroppable(AcceptedRecords);
+
+	for (const FModularTestRegisteredParentRecord& Record : RegisteredParents)
+	{
+		if (!AcceptedRecords.Contains(&Record))
+		{
+			Plan.RemainingUnion.Add(Record.Ref);
+		}
+	}
+
+	for (int32 MatchIndex = 0; MatchIndex < MatchedRecords.Num(); ++MatchIndex)
+	{
+		const FModularTestRegisteredParentRecord* Record = MatchedRecords[MatchIndex];
+		if (!AcceptedRecords.Contains(Record))
+		{
+			continue;
+		}
+
+		for (const FModularTestUnresolvedPluginRef& Companion : CompanionsOfParent(Record->ParentName))
+		{
+			if (Plan.DroppableCompanions.Contains(Companion))
+			{
+				Plan.ParentResultIndicesByCompanion.FindOrAdd(Companion.ToString()).Add(MatchedResultIndices[MatchIndex]);
+			}
+		}
+	}
+
+	return Plan;
 }
 
 void FModularTestRunner::RunTests(FModularTestRunParams Params)
@@ -797,6 +1010,7 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 			if (Configs.IsEmpty())
 			{
 				UE::MTF::Private::GActiveDiscovery.Reset();
+				UE::MTF::Private::GRegisteredParentRecords.Reset();
 				MaybeExitOnEmptyTests(State->Params, TEXT("No test companions found"));
 				if (State->OnComplete)
 				{
@@ -827,6 +1041,161 @@ void FModularTestRunner::UnregisterFromAutomation()
 		UE::MTF::Private::GRegisteredExecutor->UnbindOnTestsComplete();
 	}
 	UE::MTF::Private::GRegisteredExecutor.Reset();
+	UE::MTF::Private::GRegisteredParentRecords.Reset();
+}
+
+void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> ParentRefs, TFunction<void(FModularTestUnmountResult)> OnComplete)
+{
+	auto CompleteAllRefused = [&ParentRefs, &OnComplete](const TCHAR* Reason)
+	{
+		FModularTestUnmountResult Result;
+		for (const FModularTestUnresolvedPluginRef& ParentRef : ParentRefs)
+		{
+			FModularTestUnmountParentResult& ParentResult = Result.ParentResults.AddDefaulted_GetRef();
+			ParentResult.ParentRef = ParentRef;
+			ParentResult.Outcome = EModularTestUnmountOutcome::Refused;
+			ParentResult.Reason = Reason;
+		}
+
+		for (const FModularTestRegisteredParentRecord& Record : UE::MTF::Private::GRegisteredParentRecords)
+		{
+			Result.RegisteredParents.Add(Record.ParentName);
+		}
+
+		if (OnComplete)
+		{
+			OnComplete(MoveTemp(Result));
+		}
+	};
+
+	if (IsDiscovering())
+	{
+		CompleteAllRefused(TEXT("Discovery is in flight"));
+		return;
+	}
+
+	if (IsRunning() || UE::MTF::Private::GetActiveMTFTest() != nullptr)
+	{
+		CompleteAllRefused(TEXT("A test run is active"));
+		return;
+	}
+
+	const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> ActiveHandles = UE::MTF::GetActiveTestCompanionPluginHandles();
+
+	TArray<FModularTestUnresolvedPluginRef> ActiveCompanionRefs;
+	ActiveHandles.GetKeys(ActiveCompanionRefs);
+
+	FModularTestConfigRegistry::Get().EnsureBuilt();
+	const TMap<FString, FModularTestConfig> ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
+
+	auto GatherCompanionFacts = [&ActiveHandles](const FModularTestUnresolvedPluginRef& CompanionRef)
+	{
+		FModularTestUnmountPluginFacts Facts;
+
+		const TSharedRef<IModularTestResolvedPluginHandle>* Handle = ActiveHandles.Find(CompanionRef);
+		if (!Handle)
+		{
+			return Facts;
+		}
+
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin((*Handle)->GetResolvedName());
+		if (!Plugin.IsValid())
+		{
+			return Facts;
+		}
+
+		Facts.bKnown = true;
+		Facts.bExplicitlyLoaded = Plugin->GetDescriptor().bExplicitlyLoaded;
+		Facts.bCanContainVerse = Plugin->CanContainVerse();
+
+		FModuleManager& ModuleManager = FModuleManager::Get();
+		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
+		{
+			IModuleInterface* LoadedModule = ModuleManager.GetModule(Module.Name);
+			if (LoadedModule && !LoadedModule->SupportsDynamicReloading())
+			{
+				Facts.NonReloadableModule = Module.Name.ToString();
+				break;
+			}
+		}
+
+		return Facts;
+	};
+
+	FModularTestUnmountPlan Plan = ComputeUnmountPlan(ParentRefs, UE::MTF::Private::GRegisteredParentRecords, ConfigsByParent, ActiveCompanionRefs, GatherCompanionFacts);
+
+	// Retain the droppable companions' handles: both re-register and teardown destroy the active map's refs
+	// before the unmount below runs, and an early release may unpin installed content under a mounted plugin.
+	TMap<FString, TSharedRef<IModularTestResolvedPluginHandle>> RetainedHandles;
+	for (const FModularTestUnresolvedPluginRef& Companion : Plan.DroppableCompanions)
+	{
+		if (const TSharedRef<IModularTestResolvedPluginHandle>* Handle = ActiveHandles.Find(Companion))
+		{
+			RetainedHandles.Add(Companion.ToString(), *Handle);
+		}
+	}
+
+	TSharedRef<FModularTestUnmountPlan> SharedPlan = MakeShared<FModularTestUnmountPlan>(MoveTemp(Plan));
+
+	auto UnmountDroppedAndReport = [SharedPlan, RetainedHandles = MoveTemp(RetainedHandles), OnComplete = MoveTemp(OnComplete)](TArray<FString> RegisteredParents) mutable
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+
+		for (const FModularTestUnresolvedPluginRef& Companion : SharedPlan->DroppableCompanions)
+		{
+			const TSharedRef<IModularTestResolvedPluginHandle>* Handle = RetainedHandles.Find(Companion.ToString());
+			if (!Handle)
+			{
+				continue;
+			}
+
+			const FString ResolvedName = (*Handle)->GetResolvedName();
+
+			FText FailReason;
+			if (PluginManager.UnmountExplicitlyLoadedPlugin(ResolvedName, &FailReason, /*bAllowUnloadCode=*/false))
+			{
+				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Unmounted companion '%ls'.", *ResolvedName);
+				continue;
+			}
+
+			UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Unmount failed for companion '%ls': %ls", *ResolvedName, *FailReason.ToString());
+
+			if (const TArray<int32>* OwnerIndices = SharedPlan->ParentResultIndicesByCompanion.Find(Companion.ToString()))
+			{
+				for (const int32 OwnerIndex : *OwnerIndices)
+				{
+					SharedPlan->ParentResults[OwnerIndex].Outcome = EModularTestUnmountOutcome::UnmountFailed;
+					SharedPlan->ParentResults[OwnerIndex].Reason = FailReason.ToString();
+				}
+			}
+		}
+
+		RetainedHandles.Reset();
+
+		FModularTestUnmountResult Result;
+		Result.ParentResults = MoveTemp(SharedPlan->ParentResults);
+		Result.RegisteredParents = MoveTemp(RegisteredParents);
+
+		if (OnComplete)
+		{
+			OnComplete(MoveTemp(Result));
+		}
+	};
+
+	if (SharedPlan->RemainingUnion.IsEmpty())
+	{
+		FModularTestRegistry::Get().Clear();
+		UE::MTF::ClearActiveTestCompanionPlugins();
+		UnregisterFromAutomation();
+
+		UnmountDroppedAndReport({});
+		return;
+	}
+
+	FModularTestRunParams Params;
+	Params.PluginNames = SharedPlan->RemainingUnion;
+
+	RegisterWithAutomation(MoveTemp(Params), MoveTemp(UnmountDroppedAndReport));
 }
 
 FString FModularTestRunner::ComposeTagFilterForTest(const FString& GlobalTagFilter, const FString& EntryTagFilter)

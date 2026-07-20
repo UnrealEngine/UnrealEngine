@@ -591,6 +591,11 @@ void SModularTestRunnerWindow::OnMountRequested(const TArray<FTestItemPtr>& Item
 	ViewModel->MountPlugins(Items);
 }
 
+void SModularTestRunnerWindow::OnUnmountRequested(const TArray<FTestItemPtr>& Items) const
+{
+	ViewModel->UnmountPlugins(Items);
+}
+
 ECheckBoxState SModularTestRunnerWindow::GetCheckState(FTestItemPtr Item) const
 {
 	return Item ? Item->GetCheckState() : ECheckBoxState::Undetermined;
@@ -834,10 +839,21 @@ TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const
 		}
 	}
 
+	TArray<FTestItemPtr> UnmountableSelection;
+	for (const FTestItemPtr& Selected : TreeView->GetSelectedItems())
+	{
+		if (Selected.IsValid() && Selected->GetType() == FTestItemBase::Plugin && static_cast<FPluginItem&>(*Selected).CanUnmount())
+		{
+			UnmountableSelection.Add(Selected);
+		}
+	}
+
 	return FModularTestRunnerMenu::BuildMenuForItem(
 		TreeView->GetSelectedItems()[0].ToSharedRef(),
 		MountableSelection,
-		FModularTestRunnerMenu::FOnMountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnMountRequested));
+		FModularTestRunnerMenu::FOnMountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnMountRequested),
+		UnmountableSelection,
+		FModularTestRunnerMenu::FOnUnmountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnUnmountRequested));
 }
 
 #undef LOCTEXT_NAMESPACE

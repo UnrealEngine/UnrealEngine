@@ -90,6 +90,50 @@ struct FModularTestRunParams
 	FString TagFilter;
 };
 
+/** One registered parent, paired with the caller ref that produced it. Refs stay in the caller's unresolved space. */
+struct FModularTestRegisteredParentRecord
+{
+	FModularTestUnresolvedPluginRef Ref;
+	FString ParentName;
+};
+
+enum class EModularTestUnmountOutcome : uint8
+{
+	Unmounted,
+	Refused,
+	NotRegistered,
+	UnmountFailed
+};
+
+struct FModularTestUnmountParentResult
+{
+	FModularTestUnresolvedPluginRef ParentRef;
+	EModularTestUnmountOutcome Outcome = EModularTestUnmountOutcome::NotRegistered;
+	FString Reason;
+};
+
+struct FModularTestUnmountPluginFacts
+{
+	bool bKnown = false;
+	bool bExplicitlyLoaded = false;
+	bool bCanContainVerse = false;
+	FString NonReloadableModule;
+};
+
+struct FModularTestUnmountPlan
+{
+	TArray<FModularTestUnmountParentResult> ParentResults;
+	TArray<FModularTestUnresolvedPluginRef> RemainingUnion;
+	TArray<FModularTestUnresolvedPluginRef> DroppableCompanions;
+	TMap<FString, TArray<int32>> ParentResultIndicesByCompanion;
+};
+
+struct FModularTestUnmountResult
+{
+	TArray<FModularTestUnmountParentResult> ParentResults;
+	TArray<FString> RegisteredParents;
+};
+
 /**
  * Top-level runner. All dispatch funnels through FModularTestExecutor via FAutomation.
  *
@@ -163,6 +207,17 @@ struct FModularTestRunner
 
 	/** Every seed name when the union's buckets collectively yield at least one registerable test, none otherwise; tag filters are not applied. */
 	MODULARTESTRUNNER_API static TArray<FString> AssembleRegisteredParents(const TArray<FString>& PluginNames, const TArray<FModularTestBucket>& Buckets, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params);
+
+	/** Pairs each registered parent name with the caller ref that produced it. Name refs match directly, Verse-path refs match through GetVersePathForPlugin, unmatched names synthesize a name ref. */
+	MODULARTESTRUNNER_API static TArray<FModularTestRegisteredParentRecord> BuildRegisteredParentRecords(const TArray<FString>& RegisteredParents, const TArray<FModularTestUnresolvedPluginRef>& CallerRefs, TFunctionRef<FString(const FString&)> GetVersePathForPlugin);
+
+	/** Snapshot of the records captured by the most recent successful registration; empty when nothing is registered. */
+	MODULARTESTRUNNER_API static TArray<FModularTestRegisteredParentRecord> GetRegisteredParentRecords();
+
+	MODULARTESTRUNNER_API static FModularTestUnmountPlan ComputeUnmountPlan(const TArray<FModularTestUnresolvedPluginRef>& TargetParentRefs, const TArray<FModularTestRegisteredParentRecord>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TArray<FModularTestUnresolvedPluginRef>& ActiveCompanionRefs, TFunctionRef<FModularTestUnmountPluginFacts(const FModularTestUnresolvedPluginRef&)> GetCompanionFacts);
+
+	/** Unregisters the targets' tests (rebuilding the remaining union's registration) and content-only-unmounts companions no remaining parent needs. OnComplete fires on the game thread. */
+	MODULARTESTRUNNER_API static void UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> ParentRefs, TFunction<void(FModularTestUnmountResult)> OnComplete = {});
 
 private:
 	static void LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete, TFunction<bool()> IsCancelled = {});

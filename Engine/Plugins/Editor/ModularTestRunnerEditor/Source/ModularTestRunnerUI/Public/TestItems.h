@@ -20,7 +20,9 @@ enum class EPluginMountState : uint8
 	Unmounted,
 	Mounting,
 	Mounted,
-	MountFailed
+	MountFailed,
+	Unmounting,
+	UnmountFailed
 };
 
 struct FTestLogMessage
@@ -91,7 +93,8 @@ public:
 	MODULARTESTRUNNERUI_API void ResetMountStateToPrior();
 	const FModularTestUnresolvedPluginRef& GetRef() const { return Ref; }
 	bool AreAllEntryRefsLocal() const { return bAllEntryRefsLocal; }
-	bool CanMount() const { return MountState == EPluginMountState::Unmounted || MountState == EPluginMountState::MountFailed; }
+	bool CanMount() const { return MountState == EPluginMountState::Unmounted || MountState == EPluginMountState::MountFailed || MountState == EPluginMountState::UnmountFailed; }
+	bool CanUnmount() const { return MountState == EPluginMountState::Mounted; }
 	MODULARTESTRUNNERUI_API void SetCompanionEntries(TArray<FString> InEntries);
 
 private:

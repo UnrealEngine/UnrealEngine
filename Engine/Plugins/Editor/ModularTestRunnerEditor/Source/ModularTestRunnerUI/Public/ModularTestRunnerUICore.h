@@ -82,6 +82,8 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API TArray<FPluginItem*> SelectMountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
 
+	MODULARTESTRUNNERUI_API TArray<FPluginItem*> SelectUnmountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
+
 	MODULARTESTRUNNERUI_API bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs);
 
 	MODULARTESTRUNNERUI_API FPreservedTreeState CapturePreservedState(const TArray<TSharedPtr<FTestItemBase>>& RootItems);

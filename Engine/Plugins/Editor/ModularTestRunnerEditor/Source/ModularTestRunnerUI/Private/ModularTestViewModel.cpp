@@ -272,6 +272,106 @@ void FModularTestViewModel::MountAll()
 	MountPlugins(RootItems);
 }
 
+void FModularTestViewModel::UnmountPlugin(const TSharedPtr<FTestItemBase>& PluginItem)
+{
+	UnmountPlugins({ PluginItem });
+}
+
+void FModularTestViewModel::UnmountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
+{
+	if (IsDispatchBusy())
+	{
+		return;
+	}
+
+	TArray<FPluginItem*> UnmountablePlugins = ModularTestRunnerUICore::SelectUnmountablePlugins(PluginItems);
+	if (UnmountablePlugins.IsEmpty())
+	{
+		return;
+	}
+
+	ResetMountingItems();
+
+	TArray<FModularTestUnresolvedPluginRef> TargetRefs;
+	for (FPluginItem* UnmountablePlugin : UnmountablePlugins)
+	{
+		UnmountablePlugin->SetMountState(EPluginMountState::Unmounting);
+		TargetRefs.Add(UnmountablePlugin->GetRef());
+	}
+
+	OnDataChanged.Broadcast();
+
+	const FText UnmountLabel = UnmountablePlugins.Num() == 1
+		? FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "UnmountingPluginTask", "Unmounting test plugins for {0}..."), FText::FromString(UnmountablePlugins[0]->GetDisplayName()))
+		: FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "UnmountingPluginsTask", "Unmounting test plugins for {0} plugins..."), FText::AsNumber(UnmountablePlugins.Num()));
+
+	FScopedSlowTask SlowTask(1.0f, UnmountLabel);
+	SlowTask.MakeDialog();
+	SlowTask.EnterProgressFrame(1.0f);
+
+	FModularTestRunner::UnmountPlugins(MoveTemp(TargetRefs),
+		[WeakThis = AsWeak()](FModularTestUnmountResult Result)
+		{
+			TSharedPtr<FModularTestViewModel> Self = WeakThis.Pin();
+			if (!Self)
+			{
+				return;
+			}
+
+			TMap<FString, FModularTestUnmountParentResult> FailuresByRefString;
+			for (const FModularTestUnmountParentResult& ParentResult : Result.ParentResults)
+			{
+				// Refused parents stayed registered and keep their ref; everything else left the registration,
+				// including UnmountFailed (tests unregistered, content still mounted - remount restores).
+				if (ParentResult.Outcome != EModularTestUnmountOutcome::Refused)
+				{
+					Self->MountedRefs.Remove(ParentResult.ParentRef);
+				}
+
+				if (ParentResult.Outcome == EModularTestUnmountOutcome::Refused || ParentResult.Outcome == EModularTestUnmountOutcome::UnmountFailed)
+				{
+					FailuresByRefString.Add(ParentResult.ParentRef.ToString(), ParentResult);
+				}
+			}
+
+			const TMap<FString, FString> CompanionSkipReasons = UE::MTF::GetCompanionSkipReasons();
+			Self->RebuildTree(Result.RegisteredParents, CompanionSkipReasons);
+			Self->ApplyUnmountFailures(FailuresByRefString);
+		});
+}
+
+void FModularTestViewModel::ApplyUnmountFailures(const TMap<FString, FModularTestUnmountParentResult>& FailuresByRefString)
+{
+	if (FailuresByRefString.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	{
+		if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
+		{
+			continue;
+		}
+
+		FPluginItem& PluginItem = static_cast<FPluginItem&>(*Root);
+		const FModularTestUnmountParentResult* Failure = FailuresByRefString.Find(PluginItem.GetRef().ToString());
+		if (!Failure)
+		{
+			continue;
+		}
+
+		if (Failure->Outcome == EModularTestUnmountOutcome::UnmountFailed)
+		{
+			PluginItem.SetMountState(EPluginMountState::UnmountFailed);
+		}
+
+		PluginItem.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Unmount: %ls"), *Failure->Reason), EAutomationEventType::Error });
+	}
+
+	OnDataChanged.Broadcast();
+}
+
 bool FModularTestViewModel::IsMountInFlight() const
 {
 	return FModularTestRunner::IsDiscovering();
@@ -317,7 +417,7 @@ void FModularTestViewModel::ResetMountingItems()
 		}
 
 		FPluginItem& Plugin = static_cast<FPluginItem&>(*Root);
-		if (Plugin.GetMountState() == EPluginMountState::Mounting)
+		if (Plugin.GetMountState() == EPluginMountState::Mounting || Plugin.GetMountState() == EPluginMountState::Unmounting)
 		{
 			Plugin.ResetMountStateToPrior();
 		}

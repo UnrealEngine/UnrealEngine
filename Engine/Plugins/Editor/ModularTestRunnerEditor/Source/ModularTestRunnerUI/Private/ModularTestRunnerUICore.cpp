@@ -409,6 +409,26 @@ namespace ModularTestRunnerUICore
 		return MountablePlugins;
 	}
 
+	TArray<FPluginItem*> SelectUnmountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
+	{
+		TArray<FPluginItem*> UnmountablePlugins;
+		for (const TSharedPtr<FTestItemBase>& PluginItem : PluginItems)
+		{
+			if (!PluginItem.IsValid() || PluginItem->GetType() != FTestItemBase::Plugin)
+			{
+				continue;
+			}
+
+			FPluginItem& Plugin = static_cast<FPluginItem&>(*PluginItem);
+			if (Plugin.CanUnmount())
+			{
+				UnmountablePlugins.Add(&Plugin);
+			}
+		}
+
+		return UnmountablePlugins;
+	}
+
 	bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs)
 	{
 		bool bAllEntryRefsLocal = true;
@@ -660,6 +680,10 @@ namespace ModularTestRunnerUICore
 			return LOCTEXT("PluginMountFailed", "(mount failed)");
 		case EPluginMountState::Mounted:
 			return Plugin.GetChildren().IsEmpty() ? LOCTEXT("PluginNoTests", "(no tests)") : FText::GetEmpty();
+		case EPluginMountState::Unmounting:
+			return LOCTEXT("PluginUnmounting", "Unmounting...");
+		case EPluginMountState::UnmountFailed:
+			return LOCTEXT("PluginUnmountFailed", "(unmount failed)");
 		}
 		return FText::GetEmpty();
 	}

@@ -150,6 +150,12 @@ namespace UE::MTF
 		return GetUnresolvedPluginNames(GActiveCompanions);
 	}
 
+	TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> GetActiveTestCompanionPluginHandles()
+	{
+		FScopeLock Lock(&GActiveCompanionsLock);
+		return GActiveCompanions;
+	}
+
 	TArray<FModularTestUnresolvedPluginRef> GetUnresolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins)
 	{
 		TArray<FModularTestUnresolvedPluginRef> UnresolvedPluginNames;

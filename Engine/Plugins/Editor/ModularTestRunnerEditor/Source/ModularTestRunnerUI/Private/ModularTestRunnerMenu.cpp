@@ -90,9 +90,11 @@ namespace
 
 	struct FItemMenuBuilder : ITestItemVisitor
 	{
-		FItemMenuBuilder(const TArray<TSharedPtr<FTestItemBase>>& InMountableSelection, const FModularTestRunnerMenu::FOnMountPlugins& InOnMountPlugins)
+		FItemMenuBuilder(const TArray<TSharedPtr<FTestItemBase>>& InMountableSelection, const FModularTestRunnerMenu::FOnMountPlugins& InOnMountPlugins, const TArray<TSharedPtr<FTestItemBase>>& InUnmountableSelection, const FModularTestRunnerMenu::FOnUnmountPlugins& InOnUnmountPlugins)
 			: MountableSelection(InMountableSelection)
 			, OnMountPlugins(InOnMountPlugins)
+			, UnmountableSelection(InUnmountableSelection)
+			, OnUnmountPlugins(InOnUnmountPlugins)
 			, MenuBuilder(/*bShouldCloseAfterMenuSelection*/ true, nullptr)
 		{
 			MenuBuilder.BeginSection("ModularTestRunnerContextMenu", LOCTEXT("ContextMenuHeading", "Modular Test Framework"));
@@ -100,6 +102,8 @@ namespace
 
 		TArray<TSharedPtr<FTestItemBase>> MountableSelection;
 		FModularTestRunnerMenu::FOnMountPlugins OnMountPlugins;
+		TArray<TSharedPtr<FTestItemBase>> UnmountableSelection;
+		FModularTestRunnerMenu::FOnUnmountPlugins OnUnmountPlugins;
 
 		void Finish()
 		{
@@ -141,6 +145,22 @@ namespace
 					})));
 			}
 
+			if (UnmountableSelection.Num() > 0 && OnUnmountPlugins.IsBound())
+			{
+				const FText UnmountLabel = UnmountableSelection.Num() == 1
+					? LOCTEXT("UnmountPlugin", "Unmount")
+					: FText::Format(LOCTEXT("UnmountPlugins", "Unmount {0} plugins"), FText::AsNumber(UnmountableSelection.Num()));
+
+				MenuBuilder.AddMenuEntry(
+					UnmountLabel,
+					LOCTEXT("UnmountPluginTooltip", "Unregister the selected plugins' tests and unmount their test companions."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([OnUnmount = OnUnmountPlugins, Selection = UnmountableSelection]()
+					{
+						OnUnmount.ExecuteIfBound(Selection);
+					})));
+			}
+
 			AddCopyNameEntry(MenuBuilder, Plugin);
 		}
 
@@ -159,9 +179,9 @@ namespace
 	};
 }
 
-TSharedPtr<SWidget> FModularTestRunnerMenu::BuildMenuForItem(const TSharedRef<FTestItemBase>& Item, const TArray<TSharedPtr<FTestItemBase>>& MountableSelection, const FOnMountPlugins& OnMountPlugins)
+TSharedPtr<SWidget> FModularTestRunnerMenu::BuildMenuForItem(const TSharedRef<FTestItemBase>& Item, const TArray<TSharedPtr<FTestItemBase>>& MountableSelection, const FOnMountPlugins& OnMountPlugins, const TArray<TSharedPtr<FTestItemBase>>& UnmountableSelection, const FOnUnmountPlugins& OnUnmountPlugins)
 {
-	::FItemMenuBuilder Visitor(MountableSelection, OnMountPlugins);
+	::FItemMenuBuilder Visitor(MountableSelection, OnMountPlugins, UnmountableSelection, OnUnmountPlugins);
 	Item->Accept(Visitor);
 	Visitor.Finish();
 	return Visitor.MenuBuilder.MakeWidget();

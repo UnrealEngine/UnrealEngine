@@ -151,6 +151,8 @@ namespace ModularTestItems::Private
 		case EPluginMountState::Mounting: return TEXT("Mounting");
 		case EPluginMountState::Mounted: return TEXT("Mounted");
 		case EPluginMountState::MountFailed: return TEXT("MountFailed");
+		case EPluginMountState::Unmounting: return TEXT("Unmounting");
+		case EPluginMountState::UnmountFailed: return TEXT("UnmountFailed");
 		}
 		return TEXT("Unknown");
 	}

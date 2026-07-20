@@ -7,17 +7,15 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
-#include "ModularTestLog.h"
 #include "ModularTestViewModel.h"
 #include "TestItems.h"
 #include "TestItemDetails.h"
 
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBox.h"
-#include "Framework/MultiBox/MultiBoxDefs.h"
 #include "IDetailsView.h"
 #include "Misc/ScopeExit.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Text/STextBlock.h"
 
 FModularTestViewModel* FModularTestRunnerWindowTestAccessor::GetViewModel(const SModularTestRunnerWindow& Window)
 {
@@ -168,15 +166,36 @@ namespace
 		return nullptr;
 	}
 
-	// Bound Slate attributes stay at their default until a prepass runs the binding, which the null-renderer host never does for these rows.
-	bool IsRowCheckboxEnabled(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
+	void CollectDescendantWidgets(const TSharedRef<SWidget>& Root, const FName WidgetType, TArray<TSharedPtr<SWidget>>& OutWidgets)
+	{
+		if (Root->GetType() == WidgetType)
+		{
+			OutWidgets.Add(Root);
+			return;
+		}
+
+		FChildren* Children = Root->GetChildren();
+		if (Children == nullptr)
+		{
+			return;
+		}
+
+		for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
+		{
+			CollectDescendantWidgets(Children->GetChildAt(ChildIndex), WidgetType, OutWidgets);
+		}
+	}
+
+	// The null-renderer host never runs the prepass that binds Slate attributes, so force one before reading enablement.
+	// Unset return distinguishes a row with no checkbox at all from a checkbox that is present but disabled.
+	TOptional<bool> GetRowCheckboxEnabled(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 	{
 		const TSharedRef<ITableRow> Row = FModularTestRunnerWindowTestAccessor::GenerateItemRow(Window, Item);
 
 		const TSharedPtr<SWidget> CheckBox = FindDescendantWidget(Row->AsWidget(), TEXT("SCheckBox"));
 		if (!CheckBox.IsValid())
 		{
-			return false;
+			return TOptional<bool>();
 		}
 
 		CheckBox->SlatePrepass();
@@ -184,32 +203,38 @@ namespace
 		return CheckBox->IsEnabled();
 	}
 
-	int32 CountContextMenuEntries(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
+	// FMenuEntryBlock keeps its label in a private member with no public getter, so the label is read off each entry widget's own STextBlock.
+	TArray<FString> CollectContextMenuEntryLabels(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 	{
 		FModularTestRunnerWindowTestAccessor::SetTreeSelection(Window, Item);
+
+		TArray<FString> Labels;
 
 		const TSharedPtr<SWidget> Menu = FModularTestRunnerWindowTestAccessor::OnContextMenuOpening(Window);
 		if (!Menu.IsValid())
 		{
-			return -1;
+			return Labels;
 		}
 
 		const TSharedPtr<SWidget> MultiBoxWidget = FindDescendantWidget(Menu.ToSharedRef(), TEXT("SMultiBoxWidget"));
 		if (!MultiBoxWidget.IsValid())
 		{
-			return -1;
+			return Labels;
 		}
 
-		int32 EntryCount = 0;
-		for (const TSharedRef<const FMultiBlock>& Block : StaticCastSharedPtr<SMultiBoxWidget>(MultiBoxWidget)->GetMultiBox()->GetBlocks())
+		TArray<TSharedPtr<SWidget>> EntryWidgets;
+		CollectDescendantWidgets(MultiBoxWidget.ToSharedRef(), TEXT("SMenuEntryBlock"), EntryWidgets);
+
+		for (const TSharedPtr<SWidget>& EntryWidget : EntryWidgets)
 		{
-			if (Block->GetType() == EMultiBlockType::MenuEntry)
+			const TSharedPtr<SWidget> LabelText = FindDescendantWidget(EntryWidget.ToSharedRef(), TEXT("STextBlock"));
+			if (LabelText.IsValid())
 			{
-				++EntryCount;
+				Labels.Add(StaticCastSharedPtr<STextBlock>(LabelText)->GetText().ToString());
 			}
 		}
 
-		return EntryCount;
+		return Labels;
 	}
 }
 
@@ -230,7 +255,13 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized in the editor-context MTF host"), FSlateApplication::IsInitialized());
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
-			ViewModel->Refresh();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			// An unchecked leaf keeps the run-count label at zero while still giving the root filter-visible content.
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Leaf->SetChecked(false);
+			Suite->AddChild(Leaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
 
@@ -247,20 +278,17 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
 			};
 
-			// The -nullrhi host never arranges the window (geometry stays 0x0), so these asserts read handler-mutated state, not pumped layout.
 			const FText CheckedCount = FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner);
-			TEST_ASSERT_EQUAL_STRING(TEXT("Hosted window's run-count handler reads the injected fixture (empty Refresh leaves nothing checked)"), CheckedCount.ToString(), TEXT("0"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The hosted run-count handler reads zero when no test is checked"), CheckedCount.ToString(), TEXT("0"));
 
 			const TArray<FTestItemPtr>& Roots = ViewModel->GetRootItems();
-			if (Roots.Num() > 0)
-			{
-				FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::GetEmpty());
-				FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Roots[0]);
+			TEST_REQUIRE_TRUE(TEXT("Refresh populated at least one registry root"), Roots.Num() > 0);
 
-				const FTestItemPtr Selected = FModularTestRunnerWindowTestAccessor::GetSelectedItem(*Runner);
-				const int32 VisibleRoots = FModularTestRunnerWindowTestAccessor::GetFilteredRootItems(*Runner).Num();
-				UE_LOGF(LogModularTest, Display, "[WidgetHostProbe] roots=%d visibleRoots=%d selectionMatches=%d", Roots.Num(), VisibleRoots, Selected == Roots[0] ? 1 : 0);
-			}
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::GetEmpty());
+			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Roots[0]);
+
+			TEST_ASSERT_TRUE(TEXT("Selection round-trips through the hosted window"), FModularTestRunnerWindowTestAccessor::GetSelectedItem(*Runner) == Roots[0]);
+			TEST_ASSERT_TRUE(TEXT("The empty filter leaves at least one visible root"), FModularTestRunnerWindowTestAccessor::GetFilteredRootItems(*Runner).Num() > 0);
 		});
 	});
 
@@ -345,6 +373,8 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
 			const TSharedPtr<FPluginItem> MountFailedPlugin = MakePlugin(TEXT("MountFailedPlugin"), EPluginMountState::MountFailed);
+			const TSharedPtr<FPluginItem> UnmountingPlugin = MakePlugin(TEXT("UnmountingPlugin"), EPluginMountState::Unmounting);
+			const TSharedPtr<FPluginItem> UnmountFailedPlugin = MakePlugin(TEXT("UnmountFailedPlugin"), EPluginMountState::UnmountFailed);
 
 			const TSharedPtr<FPluginItem> MountedPlugin = MakePlugin(TEXT("MountedPlugin"), EPluginMountState::Mounted);
 			MountedPlugin->AddChild(MakeSuiteItem());
@@ -358,9 +388,25 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
 			};
 
-			TEST_ASSERT_FALSE(TEXT("An unmounted plugin row renders a disabled checkbox"), IsRowCheckboxEnabled(*Runner, UnmountedPlugin));
-			TEST_ASSERT_FALSE(TEXT("A mount-failed plugin row renders a disabled checkbox"), IsRowCheckboxEnabled(*Runner, MountFailedPlugin));
-			TEST_ASSERT_TRUE(TEXT("A mounted plugin with tests renders an enabled checkbox"), IsRowCheckboxEnabled(*Runner, MountedPlugin));
+			const TOptional<bool> UnmountedEnabled = GetRowCheckboxEnabled(*Runner, UnmountedPlugin);
+			TEST_REQUIRE_TRUE(TEXT("The unmounted plugin row has a checkbox"), UnmountedEnabled.IsSet());
+			TEST_ASSERT_FALSE(TEXT("An unmounted plugin row renders a disabled checkbox"), UnmountedEnabled.GetValue());
+
+			const TOptional<bool> MountFailedEnabled = GetRowCheckboxEnabled(*Runner, MountFailedPlugin);
+			TEST_REQUIRE_TRUE(TEXT("The mount-failed plugin row has a checkbox"), MountFailedEnabled.IsSet());
+			TEST_ASSERT_FALSE(TEXT("A mount-failed plugin row renders a disabled checkbox"), MountFailedEnabled.GetValue());
+
+			const TOptional<bool> UnmountingEnabled = GetRowCheckboxEnabled(*Runner, UnmountingPlugin);
+			TEST_REQUIRE_TRUE(TEXT("The unmounting plugin row has a checkbox"), UnmountingEnabled.IsSet());
+			TEST_ASSERT_FALSE(TEXT("A transitional unmounting plugin row renders a disabled checkbox"), UnmountingEnabled.GetValue());
+
+			const TOptional<bool> UnmountFailedEnabled = GetRowCheckboxEnabled(*Runner, UnmountFailedPlugin);
+			TEST_REQUIRE_TRUE(TEXT("The unmount-failed plugin row has a checkbox"), UnmountFailedEnabled.IsSet());
+			TEST_ASSERT_FALSE(TEXT("An unmount-failed plugin row renders a disabled checkbox"), UnmountFailedEnabled.GetValue());
+
+			const TOptional<bool> MountedEnabled = GetRowCheckboxEnabled(*Runner, MountedPlugin);
+			TEST_REQUIRE_TRUE(TEXT("The mounted plugin row has a checkbox"), MountedEnabled.IsSet());
+			TEST_ASSERT_TRUE(TEXT("A mounted plugin with tests renders an enabled checkbox"), MountedEnabled.GetValue());
 		});
 	});
 
@@ -440,6 +486,8 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedPtr<FPluginItem> MountedPlugin = MakePlugin(TEXT("MountedPlugin"), EPluginMountState::Mounted);
 			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
+			const TSharedPtr<FPluginItem> UnmountingPlugin = MakePlugin(TEXT("UnmountingPlugin"), EPluginMountState::Unmounting);
+			const TSharedPtr<FPluginItem> UnmountFailedPlugin = MakePlugin(TEXT("UnmountFailedPlugin"), EPluginMountState::UnmountFailed);
 			const TSharedPtr<FSuiteItem> Suite = MakeSuiteItem();
 			const TSharedPtr<FTestCaseItem> Test = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
 
@@ -452,10 +500,23 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
 			};
 
-			TEST_ASSERT_EQUAL_INT(TEXT("A mounted plugin menu offers copy-name only"), CountContextMenuEntries(*Runner, MountedPlugin), 1);
-			TEST_ASSERT_EQUAL_INT(TEXT("A mountable plugin menu adds a mount entry"), CountContextMenuEntries(*Runner, UnmountedPlugin), 2);
-			TEST_ASSERT_EQUAL_INT(TEXT("A suite menu offers copy-name and open-in-IDE"), CountContextMenuEntries(*Runner, Suite), 2);
-			TEST_ASSERT_EQUAL_INT(TEXT("A test menu offers copy-name, open-in-IDE and copy-command"), CountContextMenuEntries(*Runner, Test), 3);
+			const TArray<FString> MountedLabels = CollectContextMenuEntryLabels(*Runner, MountedPlugin);
+			TEST_ASSERT_TRUE(TEXT("A mounted plugin offers Unmount and Copy Name"), MountedLabels.Num() == 2 && MountedLabels.Contains(TEXT("Unmount")) && MountedLabels.Contains(TEXT("Copy Name")));
+
+			const TArray<FString> UnmountedLabels = CollectContextMenuEntryLabels(*Runner, UnmountedPlugin);
+			TEST_ASSERT_TRUE(TEXT("An unmounted plugin offers Mount and Copy Name"), UnmountedLabels.Num() == 2 && UnmountedLabels.Contains(TEXT("Mount")) && UnmountedLabels.Contains(TEXT("Copy Name")));
+
+			const TArray<FString> UnmountingLabels = CollectContextMenuEntryLabels(*Runner, UnmountingPlugin);
+			TEST_ASSERT_TRUE(TEXT("A transitional unmounting plugin offers only Copy Name"), UnmountingLabels.Num() == 1 && UnmountingLabels.Contains(TEXT("Copy Name")));
+
+			const TArray<FString> UnmountFailedLabels = CollectContextMenuEntryLabels(*Runner, UnmountFailedPlugin);
+			TEST_ASSERT_TRUE(TEXT("An unmount-failed plugin offers Mount and Copy Name"), UnmountFailedLabels.Num() == 2 && UnmountFailedLabels.Contains(TEXT("Mount")) && UnmountFailedLabels.Contains(TEXT("Copy Name")));
+
+			const TArray<FString> SuiteLabels = CollectContextMenuEntryLabels(*Runner, Suite);
+			TEST_ASSERT_TRUE(TEXT("A suite offers Copy Name and Open in IDE"), SuiteLabels.Num() == 2 && SuiteLabels.Contains(TEXT("Copy Name")) && SuiteLabels.Contains(TEXT("Open in IDE")));
+
+			const TArray<FString> TestLabels = CollectContextMenuEntryLabels(*Runner, Test);
+			TEST_ASSERT_TRUE(TEXT("A test offers Copy Name, Open in IDE and Copy command"), TestLabels.Num() == 3 && TestLabels.Contains(TEXT("Copy Name")) && TestLabels.Contains(TEXT("Open in IDE")) && TestLabels.Contains(TEXT("Copy command")));
 		});
 	});
 

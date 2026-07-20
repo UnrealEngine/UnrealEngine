@@ -14,6 +14,7 @@ class UModularTestSuite;
 class UModularTest;
 class FTestItemBase;
 struct FItemDetailsVisitor;
+struct FModularTestUnmountParentResult;
 
 class FModularTestViewModel : public TSharedFromThis<FModularTestViewModel>
 {
@@ -36,6 +37,8 @@ public:
 	void MountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
 	void MountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
 	void MountAll();
+	void UnmountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
+	void UnmountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
 	bool IsMountInFlight() const;
 	bool IsDispatchBusy() const;
 
@@ -56,6 +59,7 @@ private:
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
 	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons);
 	void ResetMountingItems();
+	void ApplyUnmountFailures(const TMap<FString, FModularTestUnmountParentResult>& FailuresByRefString);
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
