@@ -4,6 +4,7 @@
 
 #include "ISourceControlModule.h"
 #include "Columns/SlateHeaderColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TedsRevisionControlColumns.h"
@@ -146,18 +147,22 @@ void UTypedElementSCCWidgetFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 				RowHandle ObjectRowHandle = Target.Row;
 
 				Context.RunSubquery(0, ObjectRowHandle, CreateSubqueryCallbackBinding(
-					[&Context, &Widget](const FTypedElementPackageReference& PackageReference)
+					[&Context, &Widget](ISubqueryContext& ObjectContext, RowHandle, const FTypedElementPackageReference& PackageReference)
 					{
 						RowHandle SCCRowHandle = PackageReference.Row;
-							
+
+						const bool bShouldDisplay =
+							ObjectContext.HasColumn<FTedsPrimaryPackageObjectTag>()
+							|| ObjectContext.HasColumn<UE::Editor::DataStorage::FWorldTag>();
+
 						Context.RunSubquery(1, SCCRowHandle, CreateSubqueryCallbackBinding(
-							[&Widget](ISubqueryContext& Context){
+							[&Widget, bShouldDisplay](ISubqueryContext& Context){
 
 								if (Context.HasColumn<FSccStateDirtyTag>())
 								{
 									UpdateStatusWidget(
 										Widget.Widget.Pin(),
-										Context.GetColumn<FSccStateColumn>()
+										bShouldDisplay ? Context.GetColumn<FSccStateColumn>() : nullptr
 									);
 								}
 							})
@@ -216,10 +221,12 @@ bool FTypedElementSCCWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::
 
 	if (const FTypedElementPackageReference* PackageReference = DataStorage->GetColumn<FTypedElementPackageReference>(ObjectRowHandle))
 	{
-		RowHandle SCCRowHandle = PackageReference->Row;
+		// The "Sync revision control status to widget" processor mirrors this check via its object-row subquery context.
+		const bool bShouldDisplay = DataStorage->HasColumns<FTedsPrimaryPackageObjectTag>(ObjectRowHandle)
+			|| DataStorage->HasColumns<FWorldTag>(ObjectRowHandle);
 		UpdateStatusWidget(
 			Widget,
-			DataStorage->GetColumn<FSccStateColumn>(SCCRowHandle)
+			bShouldDisplay ? DataStorage->GetColumn<FSccStateColumn>(PackageReference->Row) : nullptr
 			);
 	}
 
