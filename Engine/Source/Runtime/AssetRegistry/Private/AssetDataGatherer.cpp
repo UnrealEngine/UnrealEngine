@@ -6960,9 +6960,10 @@ bool DoesPathContainInvalidCharacters(const EGatherableFileType FileType, FStrin
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// Cache write/cleanup only runs when GIsEditor; non-editor contexts never exercise it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCacheRefFileLifecycleTest,
 	"System.AssetRegistry.CacheRefFile.Lifecycle",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter);
 
 bool FCacheRefFileLifecycleTest::RunTest(const FString& Parameters)
 {
