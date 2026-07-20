@@ -135,11 +135,6 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	const backoutDisabledReason = options.backoutDisabledReason || ''
 	const serverId = options.serverId || ''
 
-	// If no swarmURL, return plain text (no menu functionality)
-	if (!swarmURL) {
-		return `<span>${alias}</span>`
-	}
-
 	// Build data attributes for button
 	let dataAttrs = `data-cl="${cl}" data-swarm-url="${swarmURL}" data-botname="${botname}" data-nodename="${nodename}" data-edgename="${edgename}" data-server-id="${serverId}"`
 
@@ -183,10 +178,12 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 		<i class="fas fa-copy"></i> Copy CL to Clipboard
 	</a>`
 
-	// Open CL in Swarm
-	menuItems += `<a class="dropdown-item" href="${swarmURL}/changes/${cl}" target="_blank">
-		<i class="fas fa-external-link-alt"></i> Open CL in Swarm
-	</a>`
+	// Open CL in Swarm (only when this server has Swarm configured)
+	if (swarmURL) {
+		menuItems += `<a class="dropdown-item" href="${swarmURL}/changes/${cl}" target="_blank">
+			<i class="fas fa-external-link-alt"></i> Open CL in Swarm
+		</a>`
+	}
 
 	// Track Changes
 	if (!hideTrackChanges) {
@@ -2069,9 +2066,10 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 		// Determine if gate is settable (only if lastGoodCLPath is a string, not a number)
 		const isGateSettable = typeof edgeData.lastGoodCLPath === 'string'
 
-		// Build file history link if lastGoodCLPath is a string (file path)
+		// Build file history link if lastGoodCLPath is a string (file path).
+		// Needs a Swarm URL to link to; skipped on servers without Swarm.
 		let fileHistoryLink = ''
-		if (typeof edgeData.lastGoodCLPath === 'string') {
+		if (typeof edgeData.lastGoodCLPath === 'string' && edgeData.swarmURL) {
 			// Remove leading '//' from depot path for Swarm URL, same as makeSwarmFileLink
 			const pathForSwarm = edgeData.lastGoodCLPath.startsWith('//')
 				? edgeData.lastGoodCLPath.slice(2)
