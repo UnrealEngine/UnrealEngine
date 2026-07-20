@@ -31,6 +31,7 @@
 #include "Widgets/Text/SRichTextBlock.h"
 #include "StaticMeshResources.h"
 #include "SStaticMeshLODVisualizerWidget.h"
+#include "RayTracingDebugVisualizationMenuCommands.h"
 
 #define HITPROXY_SOCKET	1
 
@@ -1109,6 +1110,11 @@ void SStaticMeshEditorViewport::BindCommands()
 		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E16_9),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E16_9));
+
+	if (IsRayTracingAllowed())
+	{
+		FRayTracingDebugVisualizationMenuCommands::Get().BindCommands(*CommandList, Client);
+	}
 }
 
 void SStaticMeshEditorViewport::OnFocusViewportToSelection()
