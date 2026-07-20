@@ -2261,10 +2261,16 @@ inline CUTF8String PrintVst(const Vst::TNodeRef<Vst::Node>& VstNode)
  * @param Source string to append to
  * @see VstSnippetAsCodeSourceChain(), VstSnippetAsCodeSource(), VstAsCodeSourceAppend()
  **/
+VERSECOMPILER_API void VstAsCodeSourceAppendWithIndent(const Vst::TNodeRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags, CUTF8StringBuilder& Source);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::PrePostCall>& VstNode, CUTF8StringBuilder& OutSource, int32_t FirstChildIndex, int32_t LastChildIndex);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Clause>& VstClause, CUTF8StringBuilder& OutSource, int32_t InitialIndent, CUTF8String const& Separator);
+
+inline CUTF8String PrettyPrintVstWithIndent(const Vst::TNodeRef<Vst::Node>& VstNode)
+{
+    CUTF8StringBuilder Source; VstAsCodeSourceAppendWithIndent(VstNode, Source); return Source.MoveToString();
+}
 
 inline CUTF8String PrettyPrintVst(const Vst::TNodeRef<Vst::Node>& VstNode)
 {

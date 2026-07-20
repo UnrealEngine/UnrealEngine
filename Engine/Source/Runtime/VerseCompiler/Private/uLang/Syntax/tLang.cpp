@@ -1761,6 +1761,12 @@ namespace Verse
 
     };    // PrettyPrintVisitor
 
+    void VstAsCodeSourceAppendWithIndent(const Vst::TNodeRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source)
+    {
+        PrettyPrintVisitor PrettyPrinter(Source, VstNode->Whence().BeginColumn() / 4);
+        PrettyPrinter.PrintElement(VstNode);
+    }
+
     void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, uLang::CUTF8StringBuilder& Source)
     {
         PrettyPrintVisitor prettyPrinter(Source);
