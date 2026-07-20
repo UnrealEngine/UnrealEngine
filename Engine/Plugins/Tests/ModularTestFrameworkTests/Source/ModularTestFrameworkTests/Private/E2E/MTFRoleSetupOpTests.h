@@ -134,3 +134,13 @@ public:
 	virtual FString GetTags_Implementation() const override;
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
 };
+
+UCLASS()
+class UMTFRoleSetupOp_JIPEndTestDrainCompletesInsideReset : public UMTFAcc_InProcessTestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};

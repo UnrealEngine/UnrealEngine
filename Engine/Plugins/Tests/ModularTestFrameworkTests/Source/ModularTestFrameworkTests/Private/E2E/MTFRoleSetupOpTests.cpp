@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "ModularTestSuite.h"
 #include "MTFScopedSuspendErrorCapture.h"
+#include "MTFTimeoutTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MTFRoleSetupOpTests)
 
@@ -568,4 +569,51 @@ void UMTFRoleSetupOp_JIPEndTestKeepsMultiClientBaseline::RunTest_E2E_Implementat
 	TEST_ASSERT_EQUAL_INT(TEXT("EndTest shrinks to baseline width"), Env->GetClientCount(), BaselineCount);
 	TEST_ASSERT_TRUE(TEXT("Baseline client 0 survives EndTest"), Env->GetClient(0) == BaselineClient0);
 	TEST_ASSERT_TRUE(TEXT("Baseline client 1 survives EndTest"), Env->GetClient(1) == BaselineClient1);
+}
+
+FString UMTFRoleSetupOp_JIPEndTestDrainCompletesInsideReset::GetTags_Implementation() const
+{
+	return TEXT("[Slow]");
+}
+
+void UMTFRoleSetupOp_JIPEndTestDrainCompletesInsideReset::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* /*Client*/)
+{
+	TEST_REQUIRE_VALID(TEXT("Env"), Env);
+	TEST_REQUIRE_VALID(TEXT("Server"), Server);
+
+	// The reset skips the departure drain under -MTF.NoTimeouts, so the inside-the-reset invariant does not hold there.
+	if (UE::MTF::AreTimeoutsSuppressed())
+	{
+		return;
+	}
+
+	TEST_REQUIRE_TRUE(TEXT("No connection leaked into this test by an earlier test"), ServerSeesConnectionCount(Env, Server, 1));
+
+	int32 JIPIdx = INDEX_NONE;
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		JIPIdx = Env->RequestAdditionalClient();
+		TEST_REQUIRE_TRUE(TEXT("JIP requested"), JIPIdx != INDEX_NONE);
+		TEST_REQUIRE_TRUE(TEXT("JIP ready"), Env->WaitForAdditionalClientReady(JIPIdx));
+	}
+
+	TEST_ASSERT_TRUE(TEXT("Server sees the extra connection"), ServerSeesConnectionCount(Env, Server, 2));
+
+	int32 ConnectionsWhenEndTestReturned = -1;
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		Env->EndTest();
+
+		ConnectionsWhenEndTestReturned = Server->RunInline(MTF_OP(TEXT("JIPDrainReadConnectionCount")),
+			[](UWorld* ServerWorld) -> int32
+			{
+				UNetDriver* ServerNetDriver = ServerWorld != nullptr ? ServerWorld->GetNetDriver() : nullptr;
+
+				return ServerNetDriver != nullptr ? ServerNetDriver->ClientConnections.Num() : -1;
+			});
+	}
+
+	TEST_ASSERT_EQUAL_INT(TEXT("Server finished processing the departure before EndTest returned"), ConnectionsWhenEndTestReturned, 1);
 }

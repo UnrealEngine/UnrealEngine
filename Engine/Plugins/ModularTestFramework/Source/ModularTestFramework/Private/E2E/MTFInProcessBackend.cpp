@@ -317,6 +317,31 @@ public:
 			}
 		}
 
+		// The server runs its close handling (logout, player controller teardown) a tick after the departing client releases its connection; settling on the client side alone leaks that handling's log spew into the next test's capture window.
+		UWorld* ServerWorld = StagedServer != nullptr ? StagedServer->GetHandlerWorld() : nullptr;
+		UNetDriver* ServerNetDriver = ServerWorld != nullptr ? ServerWorld->GetNetDriver() : nullptr;
+
+		if (ServerNetDriver != nullptr)
+		{
+			int32 ConnectedStagedClients = 0;
+
+			for (const UMTFClientRole_InProcess* Staged : StagedClients)
+			{
+				UWorld* StagedWorld = Staged != nullptr ? Staged->GetHandlerWorld() : nullptr;
+				UNetDriver* StagedNetDriver = StagedWorld != nullptr ? StagedWorld->GetNetDriver() : nullptr;
+
+				if (StagedNetDriver != nullptr && StagedNetDriver->ServerConnection != nullptr)
+				{
+					++ConnectedStagedClients;
+				}
+			}
+
+			if (ServerNetDriver->ClientConnections.Num() > ConnectedStagedClients)
+			{
+				return false;
+			}
+		}
+
 		return true;
 	}
 
@@ -352,8 +377,17 @@ public:
 			const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
 			const double SettleCap = Settings->InProcessStartupSeconds * UE::MTF::GetEffectiveTimeoutScale();
 
-			// Runs inside the owning test's EndTest phase: a failed settle logs into the leaking test's window, never the next test's.
-			if (!TickUntilLambda(TEXT("parked clients settle"), [this]() -> bool { return AreParkedClientsSettled(); }, SettleCap))
+			bool bSettled = false;
+
+			{
+				// The server's departure handling (logout, player controller teardown) spews during the drain; like parked-world noise, that is framework-owned cleanup, never the owning test's failure.
+				[[maybe_unused]] FMTFScopedSuspendErrorCapture SuppressDepartureNoise;
+
+				// Runs inside the owning test's EndTest phase: a failed settle logs into the leaking test's window, never the next test's.
+				bSettled = TickUntilLambda(TEXT("parked clients settle"), [this]() -> bool { return AreParkedClientsSettled(); }, SettleCap);
+			}
+
+			if (!bSettled)
 			{
 				UE_LOGF(LogMTFE2EInProc, Error, "ResetPerTestState: parked clients did not settle within %.0fs; leaked state may bleed into the next test", SettleCap);
 			}
