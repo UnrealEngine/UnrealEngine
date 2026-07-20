@@ -66,6 +66,21 @@ public:
 		return Size;
 	}
 
+	// StreamOut/StreamIn are STREAMABLERENDERASSET_NODEFAULT stubs in the base
+	// class (a LowLevelFatalError). On consoles the tighter streaming pool can
+	// decide to evict mips during UpdateResourceStreaming, driving StreamWantedMips
+	// into StreamOut. Provide no-op overrides (false = no mips (un)loaded) so the
+	// mock never trips the base stub. There are no real render resources to move.
+	virtual bool StreamOut(int32 NewMipCount) override
+	{
+		return false;
+	}
+
+	virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) override
+	{
+		return false;
+	}
+
 	// Set up minimal CachedSRRState so the streaming manager can create a
 	// valid FStreamingRenderAsset for this test asset (needs non-zero mip counts).
 	void SetupFakeStreamingState(int32 NumMips = 10, int32 NumNonStreaming = 1)
