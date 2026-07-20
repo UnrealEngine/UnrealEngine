@@ -261,7 +261,7 @@ void ACompiledSection::GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEdito
 {
 	if (bIsPlaceholder)
 	{
-		OutRuntimeBounds = OutEditorBounds = PlaceholderStreamingBounds;
+		OutRuntimeBounds = OutEditorBounds = PlaceholderBounds;
 	}
 	else
 	{
@@ -496,7 +496,7 @@ bool FCompiledSectionBuildInfo::operator== (const FCompiledSectionBuildInfo& Oth
 		(BuildVariantHash == Other.BuildVariantHash) &&
 		(MegaMeshGUID == Other.MegaMeshGUID) &&
 		(MegaMeshPath == Other.MegaMeshPath) &&
-		(GridCellCoord == Other.GridCellCoord);
+		(SectionDescriptorHash == Other.SectionDescriptorHash);
 }
 
 bool FCompiledSectionBuildInfo::SetMegaMeshDefinition(const UMeshPartitionDefinition* Definition)
@@ -562,49 +562,52 @@ void FCompiledSectionBuildInfo::Serialize(FArchive& Ar)
 #endif // WITH_EDITORONLY_DATA
 	}
 
-	if (Version >= MeshPartition::FCustomVersion::AddedGridCellCoordToBuildInfo)
+	// The following data was deprecated and no longer needs to be serialized in future versions.
+	// To keep binary compatibility with older saved archives when loading just simply discard the values.
+	if (Ar.IsLoading() &&
+		Version >= MeshPartition::FCustomVersion::AddedGridCellCoordToBuildInfo &&
+		Version < MeshPartition::FCustomVersion::SectionDescriptors)
 	{
-		Ar << GridCellCoord.X;
-		Ar << GridCellCoord.Y;
-		Ar << GridCellCoord.Z;
+		float Nothing = 0.;
+		Ar << Nothing;
+		Ar << Nothing;
+		Ar << Nothing;
 
-		// FGridSettings fields are gated per custom-version here -- pre-version fields are reset
-		// explicitly so a reused FCompiledSectionBuildInfo can't leak stale values from an earlier read.
-		Ar << GridSettings.CellSize;
-		
+		// Discard deprecated grid split fields from older serialized build infos.
+		Ar << Nothing;
+
 		if (Version >= MeshPartition::FCustomVersion::Added2DFlagToBuildInfo)
 		{
-			Ar << GridSettings.bIs2D;
+			bool bNothing = false;
+			Ar << bNothing;
 		}
-		else
-		{
-			GridSettings.bIs2D = false;
-		}
-		
+
 		if (Version >= MeshPartition::FCustomVersion::AddedGridOriginToBuildInfo)
 		{
-			Ar << GridSettings.WorldOriginOffset;
+			FVector NoVector = FVector::ZeroVector;
+			Ar << NoVector;
 		}
-		else
-		{
-			GridSettings.WorldOriginOffset = FVector::ZeroVector;
-		}
+	}
+
+	if (Version >= MeshPartition::FCustomVersion::SectionDescriptors)
+	{
+		Ar << SectionDescriptorHash;
+	}
+	else
+	{
+		SectionDescriptorHash = FGuid::NewGuid();
 	}
 }
 
 bool FCompiledSectionBuildInfo::TargetsSameCompiledSectionAs(const FCompiledSectionBuildInfo& Other) const
 {
-	// If either side has an invalid grid coordinate (non-grid section), skip the coordinate check
-	// so non-wp-aligned sections remain compatible with the wp aligned pipeline.
-	const bool bGridCoordMatches = (!HasValidGridCellCoord() || !Other.HasValidGridCellCoord()) || (GridCellCoord == Other.GridCellCoord);
-
 	return (BuildVariantName == Other.BuildVariantName) &&
 		(MegaMeshGUID == Other.MegaMeshGUID) &&
 		(MegaMeshDefinitionPath == Other.MegaMeshDefinitionPath) &&
 		(BaseModifierPaths == Other.BaseModifierPaths) &&
 		// If the path is not valid, it's likely just an old compiled section, default to accept
 		((!MegaMeshPath.IsValid()) || (MegaMeshPath == Other.MegaMeshPath)) &&
-		bGridCoordMatches;
+		(SectionDescriptorHash == Other.SectionDescriptorHash);
 }
 
 #if WITH_EDITOR

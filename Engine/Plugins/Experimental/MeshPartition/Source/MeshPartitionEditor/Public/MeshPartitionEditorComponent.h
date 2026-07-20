@@ -60,20 +60,10 @@ struct FPreviewSectionBuildContext
 /** Parameters for PrepareCompiledSections. */
 struct FPrepareCompiledSectionsParams
 {
-	// Full mesh for this modifier group.
-	const MeshPartition::FMeshData& FullMesh;
-
-	// Grid configuration (CellSize=0 = no grid splitting).
-	// Set by the builder from ResolveGridFromPipeline().
-	MeshPartition::FGridSettings GridSettings;
-
-	// Receives per-cell sub-meshes after the call, keyed by absolute grid coordinate.
-	TMap<FIntVector, MeshPartition::FMeshData> OutCellMeshes;
-
-	// Existing section actor to reuse instead of spawning a new one (single-section only).
+	// Existing section actor to reuse instead of spawning a new one.
 	MeshPartition::ACompiledSection* ReuseSection = nullptr;
 
-	// Mobility for spawned actors (applies to single-section path only; grid always uses static).
+	// Mobility for spawned actors.
 	bool bUseStaticMobility = true;
 };
 
@@ -123,18 +113,11 @@ public:
 	UE_API void BuildMegaMeshPreviewSections(TConstArrayView<const FBox> InBounds);
 
 	/**
-	 * Spawns one or more ACompiledSection actors for a modifier group.
-	 * Dispatches to a grid-aligned split or a single section based on InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid and InParams.GridSettings.IsGridSplit():
-	 *   - Grid path (bSplitSectionsToMatchWorldPartitionRuntimeGrid=true, InParams.GridSettings.IsGridSplit()):
-	 *       Splits FullMesh by GridSettings (honoring bIs2D), spawns one section per intersecting cell,
-	 *       populates OutCellMeshes with the per-cell sub-meshes.
-	 *   - Single path (all other cases):
-	 *       Spawns one section. Warns if bSplitSectionsToMatchWorldPartitionRuntimeGrid=true but GridSettings.IsGridSplit() is false.
-	 * @return Array of spawned/reused sections; never empty on success.
+	 * Spawns or reuses the ACompiledSection actor described by InBuildInfo and initializes its material/build metadata.
+	 * @return Array containing the spawned/reused section; empty on failure.
 	 */
 	UE_API TArray<MeshPartition::ACompiledSection*> PrepareCompiledSections(
 		const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo,
-		const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant,
 		MeshPartition::FPrepareCompiledSectionsParams& InParams) const;
 
 	/**
@@ -155,12 +138,6 @@ public:
 	 * @return If successful, launches the transformer pipeline and returns a new FTransformerContext.
 	 */
 	UE_API TUniquePtr<MeshPartition::FTransformerContext> LaunchTransformers(TArray<MeshPartition::FTransformerUnit>&& InTransformerUnits, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant);
-
-	/**
-	* Builds the collection of textures containing the channel map information and binds it to the compiled section's material.
-	* Modify the UVs of the MeshData for the Section
-	*/
-	UE_API void BuildMegaMeshCompiledSectionTextures(MeshPartition::ACompiledSection* InCompiledSection, const MeshPartition::FModifierGroup& InModifierGroup, FMeshData& InOutBuiltMesh);
 
 	/**
 	* Spawns a Base Modifier using the provided mesh and transform.

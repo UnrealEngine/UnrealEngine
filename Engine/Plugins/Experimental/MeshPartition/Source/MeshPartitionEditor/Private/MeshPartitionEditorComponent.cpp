@@ -489,7 +489,6 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 }
 
 TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareCompiledSections(const MeshPartition::FCompiledSectionBuildInfo&		InBuildInfo,
-																								const MeshPartition::FCompiledSectionBuildVariant&	InBuildVariant,
 																								MeshPartition::FPrepareCompiledSectionsParams&		InOutParams) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::PrepareCompiledSections);
@@ -547,7 +546,11 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 
 		Section->SetBuildInfo(InSectionBuildInfo);
 
-		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(Section->GetPackage(), MakeUniqueObjectName(Section, UMaterialInstanceConstant::StaticClass(), TEXT("CompiledSectionMIC")));
+		// NOTE: the unique-name scope must match the NewObject outer (the actor's package). Scoping it to the
+		// actor instead only works with one-actor-per-package (OFPA editor worlds); in PIE all sections share the
+		// level package, so per-actor names collide and NewObject silently replaces the previous section's MIC,
+		// aliasing one MaterialInstance across every section (last SetChannelTexture wins for all of them).
+		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(Section->GetPackage(), MakeUniqueObjectName(Section->GetPackage(), UMaterialInstanceConstant::StaticClass(), TEXT("CompiledSectionMIC")));
 		MIC->SetParentEditorOnly(BaseMaterial);
 		Section->SetMaterialInstance(MIC);
 
@@ -555,37 +558,10 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 	};
 
 	TArray<MeshPartition::ACompiledSection*> Sections;
-	const bool bIsGridSplitValid = InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && InOutParams.GridSettings.IsGridSplit();
 
-	if (InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && !bIsGridSplitValid && !InOutParams.ReuseSection)
+	if (MeshPartition::ACompiledSection* Section = PrepareSection(InBuildInfo, InOutParams.ReuseSection, InOutParams.bUseStaticMobility))
 	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "bSplitSectionsToMatchWorldPartitionRuntimeGrid is true but GridSettings.CellSize could not be resolved -- falling back to single-section build.");
-	}
-
-	if (bIsGridSplitValid)
-	{
-		InOutParams.OutCellMeshes = MeshPartition::GridHelpers::BuildGridCellMeshes(InOutParams.FullMesh, InOutParams.GridSettings, MeshPartition->GetActorTransform());
-
-		Sections.Reserve(InOutParams.OutCellMeshes.Num());
-
-		for (TPair<FIntVector, MeshPartition::FMeshData>& CellEntry : InOutParams.OutCellMeshes)
-		{
-			MeshPartition::FCompiledSectionBuildInfo CellBuildInfo = InBuildInfo;
-			CellBuildInfo.GridCellCoord = CellEntry.Key;
-			CellBuildInfo.GridSettings = InOutParams.GridSettings;
-
-			if (MeshPartition::ACompiledSection* Section = PrepareSection(CellBuildInfo))
-			{
-				Sections.Add(Section);
-			}
-		}
-	}
-	else
-	{
-		if (MeshPartition::ACompiledSection* Section = PrepareSection(InBuildInfo, InOutParams.ReuseSection, InOutParams.bUseStaticMobility))
-		{
-			Sections.Add(Section);
-		}
+		Sections.Add(Section);
 	}
 
 	return Sections;
@@ -658,35 +634,6 @@ TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::La
 	}
 
 	return TransformersContext;
-}
-
-void UMeshPartitionEditorComponent::BuildMegaMeshCompiledSectionTextures(MeshPartition::ACompiledSection* InCompiledSection, const UE::MeshPartition::FModifierGroup& InModifierGroup, MeshPartition::FMeshData& InOutBuiltMesh)
-{
-	// Build the section texture channel specifically parented to the compiled section
-	FChannelMap ChannelMap;
-	float ChannelTexelSize = 100;
-	float MaterialCacheTexelSize = 1;
-	
-	if (UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
-	{
-		ChannelMap = Definition->GetChannelMap();
-		ChannelTexelSize = Definition->GetChannelTexelSize();
-		MaterialCacheTexelSize = Definition->GetMaterialCacheTexelSize();
-	}
-
-	constexpr bool bDownloadToAsset = true;
-	MeshPartition::FSectionChannels SectionChannelTexture = FChannelTextureRenderer::BuildTextureForSection(InOutBuiltMesh, InCompiledSection, bDownloadToAsset, ChannelMap, ChannelTexelSize).GetResult();
-
-	MeshPartition::ApplyChannels(InCompiledSection, SectionChannelTexture, MaterialCacheTexelSize);
-
-	// Coming out from the ChannelCollection section generation the ChannelTexture is ready to be used and parented to the CompiledSection
-	if (!SectionChannelTexture.Texture)
-	{
-		UE_LOGF(LogMegaMeshEditor, Error, "No channel texture for section (%ls).", *InCompiledSection->GetName());
-	}
-
-	UPackage* ActorPackage = InCompiledSection->GetOutermost(); // get the actor's package
-	ActorPackage->MarkPackageDirty();
 }
 
 AActor* UMeshPartitionEditorComponent::SpawnBaseModifier(FDynamicMesh3&& InMesh, const TArray<UMaterialInterface*>& InMaterials, const FTransform& InTransform, const bool bRegisterModifier)
@@ -789,7 +736,6 @@ void UMeshPartitionEditorComponent::PostBuildSectionMesh(AActor* InSection, cons
 			continue;
 		}
 
-		// When sections are grid-split, a modifier may not overlap this cell — skip it.
 		if (SectionBounds.IsValid && !Modifier->IntersectsAnyBounds({ SectionBounds }))
 		{
 			continue;
@@ -817,7 +763,6 @@ void UMeshPartitionEditorComponent::PostProcessSection(AActor* InSection, TConst
 			continue;
 		}
 
-		// When sections are grid-split, a modifier may not overlap this cell — skip it.
 		if (SectionBounds.IsValid && !Modifier->IntersectsAnyBounds({ SectionBounds }))
 		{
 			continue;
@@ -848,8 +793,8 @@ void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::AComp
 	const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
 
 	// Prepare section (material, build info, reuse existing placeholder actor)
-	MeshPartition::FPrepareCompiledSectionsParams Params{.FullMesh = *InMesh, .ReuseSection = InSection, .bUseStaticMobility = true};
-	TArray<MeshPartition::ACompiledSection*> PreparedSections = PrepareCompiledSections(BuildInfo, BuildVariant, Params);
+	MeshPartition::FPrepareCompiledSectionsParams Params{.ReuseSection = InSection, .bUseStaticMobility = true};
+	TArray<MeshPartition::ACompiledSection*> PreparedSections = PrepareCompiledSections(BuildInfo, Params);
 
 	if (!ensure(!PreparedSections.IsEmpty()))
 	{
@@ -861,7 +806,10 @@ void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::AComp
 
 	if (BuildVariant.bBuildChannelResources && InChannels.IsValid())
 	{
-		MeshPartition::ApplyChannels(InSection, *InChannels, Definition->GetMaterialCacheTexelSize());
+		// PIE sections are transient (never saved) and their channels may come from the shared in-memory
+		// build cache, so the channel texture must stay in the transient package.
+		constexpr bool bClaimTextureOwnership = false;
+		MeshPartition::ApplyChannels(InSection, *InChannels, Definition->GetMaterialCacheTexelSize(), bClaimTextureOwnership);
 	}
 
 	TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = InModifierGroup.AllResolvedModifierPtrs();

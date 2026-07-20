@@ -5,7 +5,6 @@
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionEditorComponent.h" // FModifierDescriptorPair
-#include "MeshPartitionModifierTaskGraph.h"
 #include "Tasks/Task.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionBuilder.h"
@@ -54,10 +53,8 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		Ready,
 		/**	The modifier and base actor are loaded */
 		ActorLoaded,
-		/**	Launched the async process modifier task, but the task has not yet started */
-		LaunchedProcessModifierTask,
-		/**	The task is currently processing the modifiers, building the FDynamicMesh3 */
-		ProcessingModifiers,
+		/**	Launched the async mesh build task, but it has not completed */
+		LaunchedBuildTask,
 		/**	Modifiers are processed. Built mesh data is ready */
 		ModifiersProcessed,
 		/**	The Transformers pipeline is launched and processing. */
@@ -95,13 +92,9 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		// and deallocate it  before destroying the array this view references.
 		TArrayView<const FCompiledSectionDescriptor> OldCompiledSectionDescriptors;
 
-		// Grid configuration for this variant (CellSize=0 = no grid splitting). Set once per variant, before the task loop.
-		MeshPartition::FGridSettings		GridSettings;
-
 		// Results
 		ETaskResult							Result = ETaskResult::None;
 
-		// All compiled sections produced for this group (N per WP grid cell; 1 for single-section path)
 		TArray<MeshPartition::ACompiledSection*>		CompiledSections;
 
 		TArray<FGuid>						ReuseCompiledSectionActorDescGuids;
@@ -110,8 +103,7 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		ETaskState							State = ETaskState::Invalid;
 
 		TUniquePtr<MeshPartition::FTransformerContext> TransformerContext;
-		UE::Tasks::TTask<FMeshData>				ProcessModifierTask;
-		TSharedPtr<MeshPartition::FModifierTaskGraph> 			ModifierTaskGraph;
+		MeshPartition::FBuildTaskHandle BuilderTask;
 
 		TArray<UPackage*>					ModifiedPackages;
 		TSet<AActor*>						ModifierOwners;			// set of actors containing one of our modifier components
@@ -157,8 +149,8 @@ private:
 	bool BuildMeshPartition(const AMeshPartition* InMeshPartition, const FGuid& BuildKey, UE::MeshPartition::FModifierDescriptorCache& DescriptorCache, FSourceControlHelper& InSourceControlHelper);
 
 	/**
-	* Executes and manages all modifier group tasks upon completion.
-	* @Param InModifierGroupTasks The modifier group tasks to execute.
+	* Executes and manages all section build tasks until completion.
+	* @Param InModifierGroupTasks The section build tasks to execute.
 	* @param InWorld The current world.
 	* @param InMeshPartition The AMeshPartition the modifiers belong to.
 	* @param InSourceControlHelper A helper for saving and source control operations.
@@ -175,10 +167,8 @@ private:
 	void AssignSectionToPlatformDataLayers(MeshPartition::ACompiledSection* InCompiledSection) const;
 
 	/**
-	* Gather the set of all package dependencies from the modifiers in the ModifierGroup.
+	* Gathers dependency hashes from the modifiers and build settings for the task.
 	* @param AssetRegistry the asset registry we use to track recursive dependencies.  Must be up to date before calling this function for correct results.
-	* @param ModifierGroup the modifier group to gather dependencies from
-	* @return An array of package names for packages containing dependencies of the modifier group, sorted in a deterministic order.
 	*/
 	void GatherDependenciesAndComputeHashes(FModifierGroupTask& InOutTask, IAssetRegistry& AssetRegistry);
 

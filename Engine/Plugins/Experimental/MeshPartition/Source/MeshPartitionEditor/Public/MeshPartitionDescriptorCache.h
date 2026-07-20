@@ -8,6 +8,7 @@
 #include "MeshPartition.h"
 #include "MeshPartitionDefinition.h"
 
+class UWorld;
 class UWorldPartition;
 class FWorldPartitionActorDescInstance;
 class IAssetRegistry;
@@ -19,24 +20,55 @@ class UModifierComponent;
 struct FCachedDescriptors;
 class ACompiledSection;
 
+struct FSectionDescriptor
+{
+	FBox Bounds = FBox(ForceInit);
+	MeshPartition::FModifierGroup ModifierGroup;
+
+	const FBox& GetWorldBounds() const
+	{
+		return Bounds;
+	}
+
+	FGuid Hash() const
+	{
+		FBlake3 Hasher;
+		auto UpdateHashPODType = []<typename Type> (FBlake3& Hasher, const Type& InData)
+		{
+			Hasher.Update(reinterpret_cast<const uint8*>(&InData), sizeof(Type));
+		};
+		
+		UpdateHashPODType(Hasher, Bounds.IsValid);
+		if (Bounds.IsValid)
+		{
+			UpdateHashPODType(Hasher, Bounds.Min);
+			UpdateHashPODType(Hasher, Bounds.Max);
+		}
+		
+		return FGuid::NewGuidFromHash(Hasher.Finalize());
+	}
+};
+
+MESHPARTITIONEDITOR_API TArray<MeshPartition::FSectionDescriptor> GenerateSectionDescriptorsFromPipeline(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const FModifierGroup& InModifierGroup, const UWorld* InWorld);
+
 struct FModifierGrouping
 {
 	// NOTE: this struct is copy-on-write so it is thread-safe after construction
 	// (and in general won't be deallocated as long as you hold a TSharedPtr to the parent MeshPartition::FCachedDescriptors struct)
 
 public:
-	FModifierGrouping(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UMeshPartitionDefinition& InDefinition, const MeshPartition::FModifierGroup& AllModifiersGroupSorted);
+	FModifierGrouping(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UMeshPartitionDefinition& InDefinition, const MeshPartition::FModifierGroup& AllModifiersGroupSorted, const UWorld* InWorld);
 
 private:
 	FName BuildVariantName;
 
-	// section groups for this build variant
-	TArray<MeshPartition::FModifierGroup> ModifierGroups;
+	// final section descriptors for this build variant
+	TArray<MeshPartition::FSectionDescriptor> SectionDescriptors;
 
 private:
 
 public:
-	TConstArrayView<MeshPartition::FModifierGroup> GetModifierGroups() const { return ModifierGroups; }
+	TConstArrayView<MeshPartition::FSectionDescriptor> GetSectionDescriptors() const { return SectionDescriptors; }
 
 	FName GetBuildVariantName() const { return BuildVariantName; }
 };
@@ -68,7 +100,7 @@ private:
 	// all existing compiled section descriptors
 	TArray<FCompiledSectionDescriptor> CompiledSections;
 
-	// section groups for each build variant
+	// section descriptors for each build variant
 	TMap<FName, MeshPartition::FModifierGrouping> BuildVariants;
 
 public:
@@ -98,14 +130,14 @@ public:
 		return nullptr;
 	}
 
-	TConstArrayView<MeshPartition::FModifierGroup> GetModifierGroups(const MeshPartition::FCompiledSectionBuildVariant& BuildVariant) const
+	TConstArrayView<MeshPartition::FSectionDescriptor> GetSectionDescriptors(const FName& InBuildVariantName) const
 	{
-		if (const MeshPartition::FModifierGrouping* CachedBuildVariant = BuildVariants.Find(BuildVariant.Name))
+		if (const MeshPartition::FModifierGrouping* CachedBuildVariant = BuildVariants.Find(InBuildVariantName))
 		{
-			return CachedBuildVariant->GetModifierGroups();
+			return CachedBuildVariant->GetSectionDescriptors();
 		}
 		// no entry, return empty array
-		return TConstArrayView<MeshPartition::FModifierGroup>();
+		return {};
 	}
 
 	const FSoftObjectPath& GetMeshPartitionPath() const

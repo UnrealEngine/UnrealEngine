@@ -41,6 +41,8 @@ struct FCustomVersion
 		Added2DFlagToBuildInfo = 9,
 		// Added FVector Origin to FCompiledSectionBuildInfo::GridSettings so WP-grid Origin offsets are honored during snap.
 		AddedGridOriginToBuildInfo = 10,
+		// Added SectionDescriptorHash to FCompiledSectionBuildInfo.
+		SectionDescriptors = 11,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

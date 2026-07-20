@@ -10,11 +10,8 @@ namespace UE::MeshPartition
 struct IDependencyInterface;
 
 /**
- * Grid configuration: cell size, 2D-vs-3D mode, and grid origin offset. Used everywhere
- * a mesh is split on a regular grid -- WP-aligned compiled sections, complexity-driven
- * subsection splits, and PIE placeholders. Hashed in field-declaration order via
- * GatherDependencies; new attributes (padding, ...) extend this struct rather than
- * threading parallel parameters.
+ * Grid configuration: cell size, 2D-vs-3D mode, and grid origin offset. Used when
+ * generating WP-aligned section descriptors and regular subsection splits.
  *
  */
 USTRUCT(BlueprintType)
@@ -22,7 +19,7 @@ struct FGridSettings
 {
 	GENERATED_BODY()
 
-	// Cell size in unreal units. 0 means "no grid splitting" (single-section path).
+	// Cell size in unreal units. 0 means "no grid splitting" (single section descriptor).
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	uint32 CellSize = 0;
 
@@ -36,8 +33,8 @@ struct FGridSettings
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FVector WorldOriginOffset = FVector::ZeroVector;
 
-	// True when the grid is configured for grid-aligned splitting (CellSize > 0).
-	// CellSize == 0 means "no grid" (single-section path, or WP grid resolution failed).
+	// True when the grid is configured for grid-aligned section descriptors (CellSize > 0).
+	// CellSize == 0 means "no grid" (single section descriptor, or WP grid resolution failed).
 	bool IsGridSplit() const { return CellSize > 0; }
 
 	MESHPARTITION_API void GatherDependencies(IDependencyInterface& InOutDependencies) const;

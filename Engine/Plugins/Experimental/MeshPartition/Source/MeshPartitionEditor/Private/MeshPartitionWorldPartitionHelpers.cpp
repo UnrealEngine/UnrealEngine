@@ -12,7 +12,6 @@
 #include "MeshPartitionMeshBuilder.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierDescriptors.h"
-#include "MeshPartitionModifierTaskGraph.h"
 #include "MeshPartitionTransformerPipeline.h"
 #include "MeshPartitionWPActorPropertiesTransformer.h"
 #include "Misc/App.h"
@@ -62,9 +61,8 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 				return {};
 			}
 
-			// 2D grids ignore Origin.Z downstream (cell coords are X/Y-only, Z column spans the full input range).
-			// Zero it here so the stored FGridSettings.WorldOriginOffset always equals the effective Origin -- prevents
-			// spurious BuildVariantHash differences when Origin.Z is edited on a 2D grid.
+			// 2D grids ignore Origin.Z downstream (Z spans the full input range).
+			// Zero it here so FGridSettings.WorldOriginOffset matches the effective origin used for section bounds.
 			FVector EffectiveOrigin = Info->Origin;
 
 			if (Info->bIs2D)
@@ -78,7 +76,7 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 
 	MeshPartition::FGridSettings ResolveGridFromPipeline(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UWorld* InWorld)
 	{
-		if (InBuildVariant.TransformerPipeline == nullptr)
+		if (!InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid || InBuildVariant.TransformerPipeline == nullptr)
 		{
 			return {};
 		}
@@ -109,47 +107,13 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 					}
 				}
 
-				UE_LOGF(LogMegaMeshEditor, Warning, "Could not resolve WP grid cell size for grid '%ls' — skipping grid-aligned splitting.", *GridName.ToString());
+				UE_LOGF(LogMegaMeshEditor, Warning, "Could not resolve WP grid cell size for grid '%ls' — using a single section descriptor.", *GridName.ToString());
 
 				return {};
 			}
 		}
 
 		return {};
-	}
-
-	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, const MeshPartition::FGridSettings& InGridSettings, const FTransform& InLocalToWorld)
-	{
-		TArray<FGridCellEstimate> Cells;
-
-		if (!InGridSettings.IsGridSplit() || !InGroupBounds.IsValid)
-		{
-			return Cells;
-		}
-
-		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(InGroupBounds, InGridSettings, InLocalToWorld);
-
-		Cells.Reserve(Grid.TotalCells);
-
-		UE_LOGF(LogMegaMeshEditor, Verbose, "EstimateGridCells: Bounds [%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f] CellSize=%u bIs2D=%d -> %dx%dx%d = %d cells",
-			   InGroupBounds.Min.X, InGroupBounds.Min.Y, InGroupBounds.Min.Z,
-			   InGroupBounds.Max.X, InGroupBounds.Max.Y, InGroupBounds.Max.Z,
-			   InGridSettings.CellSize, InGridSettings.bIs2D ? 1 : 0, Grid.CellNumber.X, Grid.CellNumber.Y, Grid.CellNumber.Z, Grid.TotalCells);
-
-		for (int32 SectionIndex = 0; SectionIndex < Grid.TotalCells; ++SectionIndex)
-		{
-			const int32 IndexX = SectionIndex % Grid.CellNumber.X;
-			const int32 IndexY = (SectionIndex / Grid.CellNumber.X) % Grid.CellNumber.Y;
-			const int32 IndexZ = SectionIndex / (Grid.CellNumber.X * Grid.CellNumber.Y);
-
-			const FIntVector CellCoord = Grid.OriginCoord + FIntVector(IndexX, IndexY, IndexZ);
-			const FVector CellMin = Grid.SnappedMin + FVector(IndexX, IndexY, IndexZ) * Grid.CellExtent;
-			const FVector CellMax = CellMin + Grid.CellExtent;
-
-			Cells.Add({ CellCoord, FBox(CellMin, CellMax) });
-		}
-
-		return Cells;
 	}
 
 	void PinOwningLevelInstanceContainers(UWorld* InWorld, const ULevel* InLoadedLevel, TSet<FWorldPartitionReference>& InOutActorRefs)

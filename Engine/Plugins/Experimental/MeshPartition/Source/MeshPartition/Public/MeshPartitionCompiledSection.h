@@ -105,30 +105,16 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid BuildVariantHash;
 
-	// actor desc GUID of the AMegaMesh actor
+	// actor desc GUID of the AMeshPartition actor
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid MegaMeshGUID;
 
-	// path to the AMegaMesh actor this was built for
+	// path to the AMeshPartition actor this was built for
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FSoftObjectPath MegaMeshPath;
 
-	// Sentinel for sections not produced by a grid-aligned split.
-	static inline const FIntVector InvalidGridCellCoord = FIntVector(MIN_int32, MIN_int32, MIN_int32);
-
-	// Absolute world-space grid coordinate of this section's cell.
-	UPROPERTY(VisibleAnywhere, Category = "MeshPartition", meta = (NoResetToDefault))
-	FIntVector GridCellCoord = InvalidGridCellCoord;
-
-	// Grid configuration that produced this section (CellSize=0 means non-grid section).
-	// Stamped at section creation by the builder or WorldUpdater so consumers (e.g. SeparateWorldBuilder)
-	// don't need to re-resolve from the pipeline.
-	// Not Transient: CPF_Transient causes StaticDuplicateObject to skip the property, which breaks
-	// PIE world duplication (editor -> PIE actor copy). Regular UPROPERTY survives both duplication
-	// and serialization; the default {0, false} is harmless for sections loaded from disk.
-	// Not part of identity or equality comparisons.
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
-	FGridSettings GridSettings;
+	FGuid SectionDescriptorHash;
 
 private:
 	// transient cache of the mega mesh definition pointer (converted from the MegaMeshDefinitionPath)
@@ -140,7 +126,6 @@ public:
 	MESHPARTITION_API bool TargetsSameCompiledSectionAs(const FCompiledSectionBuildInfo& Other) const;
 	MESHPARTITION_API bool SetMegaMeshDefinition(const UMeshPartitionDefinition* Definition);
 	MESHPARTITION_API const UMeshPartitionDefinition* GetMegaMeshDefinition() const;
-	bool HasValidGridCellCoord() const { return GridCellCoord != InvalidGridCellCoord; }
 };
 
 struct FCompiledSectionDescriptor
@@ -158,8 +143,8 @@ struct FCompiledSectionDescriptor
 };
 
 /**
-* This is the equivalent of AMegaMeshPreviewSection but used in the final game client.
-* Sections are built during the cook process, producing assets (StaticMesh, Collisions, MetaData), and are part of the global MegaMesh.
+* This is the equivalent of APreviewSection but used in the final game client.
+* Sections are built during the cook process, producing assets (StaticMesh, Collisions, MetaData), and are part of the MeshPartition.
 */
 UCLASS(MinimalAPI)
 class ACompiledSection : public AActor
@@ -229,7 +214,8 @@ public:
 
 #if WITH_EDITOR
 	void SetIsPlaceholder(bool bInIsPlaceholder) { bIsPlaceholder = bInIsPlaceholder; }
-	void SetPlaceholderStreamingBounds(const FBox& Bounds) { check(bIsPlaceholder); PlaceholderStreamingBounds = Bounds; }
+	void SetPlaceholderBounds(const FBox& Bounds) { check(bIsPlaceholder); PlaceholderBounds = Bounds; }
+	const FBox& GetPlaceholderBounds() const { return PlaceholderBounds; }
 	bool IsPlaceholder() const { return bIsPlaceholder; }
 
 	UE_API bool ShouldBeLoadedForPlatform(const class ITargetPlatform* TargetPlatform) const;
@@ -289,7 +275,7 @@ private:
 	bool bIsPlaceholder = false;
 
 	UPROPERTY()
-	FBox PlaceholderStreamingBounds;
+	FBox PlaceholderBounds;
 #endif // WITH_EDITOR
 };
 } // namespace UE::MeshPartition

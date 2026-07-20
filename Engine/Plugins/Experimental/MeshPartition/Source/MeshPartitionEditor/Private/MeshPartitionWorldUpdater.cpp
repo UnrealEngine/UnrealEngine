@@ -23,9 +23,9 @@ namespace UE::MeshPartition
 	{
 		// Spawns a PIE placeholder section at world Identity (NOT at the parent MeshPartition's
 		// transform) and stores its streaming bounds in world space for World Partition visibility.
-		// The build pipeline produces cell meshes in MeshPartition-local space, so spawning at the
+		// The build pipeline produces section meshes in MeshPartition-local space, so spawning at the
 		// parent's transform would double the offset once those meshes are rendered.
-		ACompiledSection* SpawnPlaceholderSection(UWorld* InWorld, const FActorSpawnParameters& InSpawnParams, const FBox& InStreamingBoundsWorld)
+		ACompiledSection* SpawnPlaceholderSection(UWorld* InWorld, const FActorSpawnParameters& InSpawnParams, const FBox& InSectionBounds)
 		{
 			check(InWorld);
 
@@ -40,7 +40,7 @@ namespace UE::MeshPartition
 			}
 
 			Placeholder->SetIsPlaceholder(true);
-			Placeholder->SetPlaceholderStreamingBounds(InStreamingBoundsWorld);
+			Placeholder->SetPlaceholderBounds(InSectionBounds);
 
 			// Post-condition: we spawned at Identity, so the section's world transform must still
 			// be Identity. Catches any future change that moves the placeholder before we return.
@@ -147,7 +147,7 @@ namespace UE::MeshPartition
 				// add an entry for this mesh partition
 				FMeshPartitionUpdater& MeshPartitionUpdater = MeshPartitionUpdaters.Add(
 					MeshPartitionGUID,
-					FMeshPartitionUpdater(BuildKey, MeshPartition, *MPDefinition, MeshPartitionAllCachedDescriptors, TConstArrayView<FName>(BuildVariantNames), *AssetRegistry, InWorld));
+					FMeshPartitionUpdater(BuildKey, MeshPartition, *MPDefinition, MeshPartitionAllCachedDescriptors, TConstArrayView<FName>(BuildVariantNames), *AssetRegistry));
 
 				// in PIE, we create placeholders for any missing bases.  In cook, we just warn that they are missing.
 				if (UpdateMode == EUpdateMode::ForCook)
@@ -168,15 +168,13 @@ namespace UE::MeshPartition
 		}
 	}
 
-	FMeshPartitionUpdater::FMeshPartitionUpdater(const FGuid& InBuildKey, const AMeshPartition* InMeshPartition, const UMeshPartitionDefinition& InMeshPartitionDefinition, TSharedPtr<MeshPartition::FCachedDescriptors> InMeshPartitionAllCachedDescriptors, TConstArrayView<FName> InTargetBuildVariantNames, IAssetRegistry& InAssetRegistry, const UWorld* InWorld)
+	FMeshPartitionUpdater::FMeshPartitionUpdater(const FGuid& InBuildKey, const AMeshPartition* InMeshPartition, const UMeshPartitionDefinition& InMeshPartitionDefinition, TSharedPtr<MeshPartition::FCachedDescriptors> InMeshPartitionAllCachedDescriptors, TConstArrayView<FName> InTargetBuildVariantNames, IAssetRegistry& InAssetRegistry)
 		: AllCachedDescriptors(InMeshPartitionAllCachedDescriptors)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshPartitionUpdater::FMeshPartitionUpdater);
 
 		check(AllCachedDescriptors.IsValid());
 		check(InMeshPartition != nullptr);
-
-		MeshPartition = InMeshPartition;
 
 		// create an FBuildVariantUpdater for each of the target build variants in the mesh partition
 		for (const FName& TargetBuildVariantName : InTargetBuildVariantNames)
@@ -189,7 +187,7 @@ namespace UE::MeshPartition
 			else
 			{
 				check(TargetGrouping->GetBuildVariantName() == TargetBuildVariantName);
-				BuildVariantUpdaters.Emplace(TargetBuildVariantName, FBuildVariantUpdater(InBuildKey, InMeshPartition, InMeshPartitionDefinition, *TargetGrouping, AllCachedDescriptors, InAssetRegistry, InWorld));
+				BuildVariantUpdaters.Emplace(TargetBuildVariantName, FBuildVariantUpdater(InBuildKey, InMeshPartition, InMeshPartitionDefinition, *TargetGrouping, AllCachedDescriptors, InAssetRegistry));
 			}
 		}
 
@@ -202,19 +200,19 @@ namespace UE::MeshPartition
 			ActorGuidToCompiledSectionIndex.Add(CompiledSectionDesc.ActorDescGuid, CompiledSectionIndex);
 		}
 
-		// let's build the correspondence between the target groups (what we want)
+		// let's build the correspondence between the target sections (what we want)
 		// and the compiled sections (what we have), and check the up to date status.
 		// 
-		// For a compiled section to be an up-to-date match for a target group, we require:
+		// For a compiled section to be an up-to-date match for a target section, we require:
 		// 1) same mesh partition, (GUID, path, definition, build variant)
 		// 2) same set of modifiers (modifier set hash, which is the hash of the modifier paths)
 		// 3) same BuildVariantHash - settings on the definition and build variant have not changed
 		// 4) package hash and class hashes are up to date - the content and code used to build the compiled section have not changed
 		// 
-		// we must also check for duplicates, and ensure we have at most one up to date compiled section per group
+		// we must also check for duplicates, and ensure we have at most one up to date compiled section per section descriptor
 		// 
 
-		// iterate the compiled sections, looking for any that match a target group on our build variants (and then update the compiled section status appropriately)
+		// iterate the compiled sections, looking for any that match a target section on our build variants (and then update the compiled section status appropriately)
 		for (int32 CompiledSectionIndex = 0; CompiledSectionIndex < CompiledSections.Num(); CompiledSectionIndex++)
 		{
 			const FCompiledSectionDescriptor& CompiledSection = CompiledSections[CompiledSectionIndex];
@@ -240,9 +238,9 @@ namespace UE::MeshPartition
 				continue;
 			}
 
-			// figure out which group this compiled section maps to, by looking up its modifier set hash
-			int32 GroupIndex = BuildVariantUpdater->GetTargetGroupIndexFromModifierSetHash(BuildInfo.ModifierSetHash);
-			if (GroupIndex < 0)
+			// figure out which target section this compiled section maps to
+			const int32 SectionIndex = BuildVariantUpdater->GetTargetSectionIndexFromSectionDescriptorHash(FGuid::Combine(BuildInfo.ModifierSetHash, BuildInfo.SectionDescriptorHash));
+			if (SectionIndex < 0)
 			{
 				Status.bMismatchedModifiers = true;
 				continue;
@@ -252,7 +250,7 @@ namespace UE::MeshPartition
 			Status.bPackageHashMatches = UE::MeshPartition::EditorUtils::PackageHashIsUpToDate(BuildInfo, InAssetRegistry);
 			Status.bClassHashMatches = UE::MeshPartition::EditorUtils::ClassHashIsUpToDate(BuildInfo);
 
-			const MeshPartition::FModifierGroup& ModifierGroup = BuildVariantUpdater->GetTargetModifierGroups()[GroupIndex];
+			const MeshPartition::FModifierGroup& ModifierGroup = BuildVariantUpdater->GetTargetSectionDescriptors()[SectionIndex].ModifierGroup;
 
 			// double check that the modifier paths match exactly, because even 128 bit hashes might collide
 			check(ModifierGroup.BaseDescs().Num() == BuildInfo.BaseModifierPaths.Num());
@@ -274,19 +272,17 @@ namespace UE::MeshPartition
 			const bool bUpToDate = bStillExists && Status.bBuildVariantHashMatches && Status.bPackageHashMatches && Status.bClassHashMatches;
 			if (bUpToDate)
 			{
-				// Check for duplicates within the same grid cell (or same non-grid section).
-				// Grid-split sections are keyed by GridCellCoord; non-grid sections use InvalidGridCellCoord.
-				const FIntVector GridCellCoord = BuildInfo.GridCellCoord;
-				TMap<FIntVector, int32>& ReusableIndices = BuildVariantUpdater->ReusableCompiledSectionIndicesForGroup[GroupIndex];
+				// Check for duplicate compiled sections matching the same target section.
+				int32& ExistingCompiledSectionIndex = BuildVariantUpdater->ReusableCompiledSectionIndexForSectionDesc[SectionIndex];
 
-				if (int32* ExistingCompiledSectionIndex = ReusableIndices.Find(GridCellCoord))
+				if (ExistingCompiledSectionIndex != INDEX_NONE)
 				{
-					// there is a previous match for this grid cell -- determine which one to keep
-					MeshPartition::FCompiledSectionStatus& PrevBestStatus = CompiledSectionStatus[*ExistingCompiledSectionIndex];
+					// there is a previous match for this section -- determine which one to keep
+					MeshPartition::FCompiledSectionStatus& PrevBestStatus = CompiledSectionStatus[ExistingCompiledSectionIndex];
 					check(PrevBestStatus.bChecked && PrevBestStatus.bReuse);
 
 					// use an arbitrary deterministic method to determine which one to keep
-					if (CompiledSections[*ExistingCompiledSectionIndex].ActorDescGuid < CompiledSection.ActorDescGuid)
+					if (CompiledSections[ExistingCompiledSectionIndex].ActorDescGuid < CompiledSection.ActorDescGuid)
 					{
 						// use the previous best -- this one is a duplicate
 						Status.bIsDuplicate = true;
@@ -296,13 +292,13 @@ namespace UE::MeshPartition
 						// use this one -- set previous to be a duplicate
 						PrevBestStatus.bIsDuplicate = true;
 						PrevBestStatus.bReuse = false;
-						*ExistingCompiledSectionIndex = CompiledSectionIndex;
+						ExistingCompiledSectionIndex = CompiledSectionIndex;
 					}
 				}
 				else
 				{
-					// no previous match for this grid cell, use this one
-					ReusableIndices.Add(GridCellCoord, CompiledSectionIndex);
+					// no previous match for this section, use this one
+					ExistingCompiledSectionIndex = CompiledSectionIndex;
 					Status.bIsDuplicate = false;
 				}
 
@@ -314,15 +310,15 @@ namespace UE::MeshPartition
 		for (auto& Pair : BuildVariantUpdaters)
 		{
 			FBuildVariantUpdater& BuildVariantUpdater = Pair.Value;
-			for (int32 GroupIndex = 0; GroupIndex < BuildVariantUpdater.GetTargetModifierGroups().Num(); GroupIndex++)
+			for (int32 SectionIndex = 0; SectionIndex < BuildVariantUpdater.GetTargetSectionDescriptors().Num(); SectionIndex++)
 			{
-				const TMap<FIntVector, int32>& ReusableIndices = BuildVariantUpdater.ReusableCompiledSectionIndicesForGroup[GroupIndex];
+				const int32 ReusableIndex = BuildVariantUpdater.ReusableCompiledSectionIndexForSectionDesc[SectionIndex];
 
-				if (ReusableIndices.IsEmpty())
+				if (ReusableIndex == INDEX_NONE)
 				{
-					// this group does not have any reusable compiled sections, and needs to be created.
-					// add all of the target group's base modifiers to the list of those needing to be created
-					const MeshPartition::FModifierGroup& ModifierGroup = BuildVariantUpdater.GetTargetModifierGroups()[GroupIndex];
+					// this section does not have a reusable compiled section, and needs to be created.
+					// add all of the target section's base modifiers to the list of those needing to be created
+					const MeshPartition::FModifierGroup& ModifierGroup = BuildVariantUpdater.GetTargetSectionDescriptors()[SectionIndex].ModifierGroup;
 					for (const MeshPartition::FModifierDesc& ModifierDesc : ModifierGroup.BaseDescs())
 					{
 						BuildVariantUpdater.BaseModifiersNeedingCreation.Add(ModifierDesc.ModifierPath, ModifierDesc);
@@ -330,18 +326,15 @@ namespace UE::MeshPartition
 				}
 				else
 				{
-					// sanity check all reusable sections
-					for (const auto& GridIndexPair : ReusableIndices)
-					{
-						MeshPartition::FCompiledSectionStatus& Status = CompiledSectionStatus[GridIndexPair.Value];
-						check(Status.bChecked && Status.bReuse);
-					}
+					// sanity check reusable section
+					MeshPartition::FCompiledSectionStatus& Status = CompiledSectionStatus[ReusableIndex];
+					check(Status.bChecked && Status.bReuse);
 				}
 			}
 		}
 	}
 
-	FBuildVariantUpdater::FBuildVariantUpdater(	const FGuid& InBuildKey, const AMeshPartition* InMeshPartition, const UMeshPartitionDefinition& InMeshPartitionDefinition, const MeshPartition::FModifierGrouping& InTargetGrouping, TSharedPtr<MeshPartition::FCachedDescriptors> InAllMeshPartitionDescriptors, IAssetRegistry& InAssetRegistry, const UWorld* InWorld)
+	FBuildVariantUpdater::FBuildVariantUpdater(	const FGuid& InBuildKey, const AMeshPartition* InMeshPartition, const UMeshPartitionDefinition& InMeshPartitionDefinition, const MeshPartition::FModifierGrouping& InTargetGrouping, TSharedPtr<MeshPartition::FCachedDescriptors> InAllMeshPartitionDescriptors, IAssetRegistry& InAssetRegistry)
 		: AllMeshPartitionDescriptors(InAllMeshPartitionDescriptors)
 		, TargetGrouping(InTargetGrouping)
 	{
@@ -361,19 +354,9 @@ namespace UE::MeshPartition
 			BuildInfo.MegaMeshGUID = InAllMeshPartitionDescriptors->GetMeshPartitionGUID();
 			BuildInfo.BuildVariantName = InTargetGrouping.GetBuildVariantName();
 			{	// hash the build variant — must match the main builder's hash (WorldPartitionMeshPartitionBuilder.cpp)
-				const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = InMeshPartitionDefinition.GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
-
 				FDependencyHash DependencyHash;
 				InMeshPartition->GatherDependencies(DependencyHash);
 				InMeshPartitionDefinition.GatherDependencies(DependencyHash, BuildInfo.BuildVariantName);
-
-				// Resolve and hash grid configuration to match the main builder
-				if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
-				{
-					GridSettings = WorldPartitionHelpers::ResolveGridFromPipeline(BuildVariant, InWorld);
-					GridSettings.GatherDependencies(DependencyHash);
-				}
-
 				BuildInfo.BuildVariantHash = DependencyHash.GetDependentDataHash();
 			}
 			// Note: get the path from the descriptor ref, because it will be the original path (not the PIE temporary path)
@@ -410,35 +393,24 @@ namespace UE::MeshPartition
 			InAssetRegistry.ScanFilesSynchronous(PackageFilePathsToQuery);
 		}
 
-		TConstArrayView<MeshPartition::FModifierGroup> TargetModifierGroups = InTargetGrouping.GetModifierGroups();
+		TConstArrayView<MeshPartition::FSectionDescriptor> TargetSections = InTargetGrouping.GetSectionDescriptors();
 
-		// init all groups to have no corresponding compiled sections (we will determine the mapping later in the MeshPartition updater)
-		ReusableCompiledSectionIndicesForGroup.SetNum(TargetModifierGroups.Num());
+		// init all sections to have no corresponding compiled sections (we will determine the mapping later in the MeshPartition updater)
+		ReusableCompiledSectionIndexForSectionDesc.Init(INDEX_NONE, TargetSections.Num());
 
-		// build the ModifierSetHashToTargetGroupIndex
-		for (int GroupIndex = 0; GroupIndex < TargetModifierGroups.Num(); GroupIndex++)
+		// build the section descriptor hash lookup
+		for (int SectionIndex = 0; SectionIndex < TargetSections.Num(); SectionIndex++)
 		{
-			const MeshPartition::FModifierGroup& ModifierGroup = TargetModifierGroups[GroupIndex];
+			const MeshPartition::FModifierGroup& ModifierGroup = TargetSections[SectionIndex].ModifierGroup;
 			FGuid ModifierSetHash = ModifierGroup.ComputeModifierSetHash();
-			ModifierSetHashToTargetGroupIndex.Add(ModifierSetHash, GroupIndex);
+			SectionDescriptorHashToTargetSectionIndex.Add(FGuid::Combine(ModifierSetHash, TargetSections[SectionIndex].Hash()), SectionIndex);
 		}
 	}
 
 
-	bool FBuildVariantUpdater::HasReusableCompiledSectionsForGroup(int32 InGroupIndex, const FMeshPartitionUpdater& InMeshPartitionUpdater) const
+	bool FBuildVariantUpdater::HasReusableCompiledSection(int32 InSectionIndex) const
 	{
-		const TMap<FIntVector, int32>& ReusableIndices = ReusableCompiledSectionIndicesForGroup[InGroupIndex];
-
-		for (const auto& Pair : ReusableIndices)
-		{
-			if (const FCompiledSectionStatus* Status = InMeshPartitionUpdater.GetCompiledSectionStatus(Pair.Value))
-			{
-				ensure(Status->bChecked);
-				ensure(Status->bReuse);
-			}
-		}
-
-		return !ReusableIndices.IsEmpty();
+		return ReusableCompiledSectionIndexForSectionDesc[InSectionIndex] != INDEX_NONE;
 	}
 
 	int32 FMeshPartitionWorldUpdater::CreatePlaceholderActors(UWorld* InTargetWorld)
@@ -453,96 +425,55 @@ namespace UE::MeshPartition
 			FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 			MeshPartitionUpdater.ForAllBuildVariants([InTargetWorld, &MeshPartitionUpdater, &PlaceholdersCreated](const FBuildVariantUpdater& BuildVariantUpdater)
 			{
-				TConstArrayView<MeshPartition::FModifierGroup> ModifierGroups = BuildVariantUpdater.GetTargetGrouping().GetModifierGroups();
-				for (int32 GroupIndex = 0; GroupIndex < ModifierGroups.Num(); GroupIndex++)
+				TConstArrayView<MeshPartition::FSectionDescriptor> Sections = BuildVariantUpdater.GetTargetGrouping().GetSectionDescriptors();
+				for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); SectionIndex++)
 				{
-					if (BuildVariantUpdater.HasReusableCompiledSectionsForGroup(GroupIndex, MeshPartitionUpdater))
+					if (BuildVariantUpdater.HasReusableCompiledSection(SectionIndex))
 					{
-						continue; // no need to create placeholders if this group already has reusable sections
+						continue; // no need to create a placeholder if this section already has a reusable compiled section
 					}
 
-					// insert placeholder(s) for this modifier group
-					const MeshPartition::FModifierGroup& ModifierGroup = ModifierGroups[GroupIndex];
-					const MeshPartition::UMeshPartitionDefinition* Definition = BuildVariantUpdater.GetBuildInfo().GetMegaMeshDefinition();
-					const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildVariantUpdater.GetBuildVariantName());
-
-					// Resolve the MeshPartition actor once for this group. WorldToLocal/LocalToWorld
-					// reads its live transform, hoisted out of the per-cell loop below.
-					const AMeshPartition* MeshPartitionActor = MeshPartitionUpdater.MeshPartition.Get();
-					check(MeshPartitionActor);
+					// insert placeholder(s) for this section
+					const MeshPartition::FSectionDescriptor& SectionDesc = Sections[SectionIndex];
+					const MeshPartition::FModifierGroup& ModifierGroup = SectionDesc.ModifierGroup;
 
 					// Build the bases list from the modifier paths
-					FCompiledSectionBuildInfo BaseBuildInfo = BuildVariantUpdater.GetBuildInfo();
-					BaseBuildInfo.BaseModifierPaths.Empty();
-					Algo::Transform(ModifierGroup.BaseDescs(), BaseBuildInfo.BaseModifierPaths, [](const MeshPartition::FModifierDesc& InBaseDescriptor)
+					FCompiledSectionBuildInfo PlaceholderBuildInfo = BuildVariantUpdater.GetBuildInfo();
+					PlaceholderBuildInfo.BaseModifierPaths.Empty();
+					Algo::Transform(ModifierGroup.BaseDescs(), PlaceholderBuildInfo.BaseModifierPaths, [](const MeshPartition::FModifierDesc& InBaseDescriptor)
 						{
 							// the path is taken from the editor world, so it should not need any massaging (unlike PIE world paths)
 							return InBaseDescriptor.ModifierPath;
 						});
-
-					// Compute bounds from base modifiers + growth-flagged non-bases.
-					// ComputeBaseBounds unions BaseDescs bounds, then extends along axes
-					// where non-base modifiers have BaseGrowth set (actual deformations).
-					// This avoids inflating bounds from global modifiers with huge extents.
-					// Result is in WORLD space (descriptor bounds are world-space).
-					const FBox GroupBoundsWorld = ModifierGroup.ComputeBaseBounds();
-
-					// Determine placeholder grid: either N per-cell placeholders or one per group
-					TArray<WorldPartitionHelpers::FGridCellEstimate> PlaceholderCells;
-					const FGridSettings& GridSettings = BuildVariantUpdater.GetGridSettings();
-
-					// The build pipeline produces a mesh in MeshPartition-LOCAL space (BuilderSettings.Transform
-					// is metadata only -- vertices stay local). BuildGridCellMeshes derives cell keys from that
-					// local mesh's bounds, so to make placeholder cell keys match what the build will produce,
-					// estimate cells in local space too. Stream/render with world-space bounds for WP visibility.
-					const FBox GroupBoundsLocal = MeshPartitionActor->WorldToLocal(GroupBoundsWorld);
-
-					if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && GridSettings.IsGridSplit())
-					{
-						// Grid-split: create one placeholder per estimated grid cell
-						PlaceholderCells = WorldPartitionHelpers::EstimateGridCells(GroupBoundsLocal, GridSettings, MeshPartitionActor->GetActorTransform());
-					}
-					else
-					{
-						// Non-grid: single placeholder with full group bounds
-						PlaceholderCells.Add({ FCompiledSectionBuildInfo::InvalidGridCellCoord, GroupBoundsLocal });
-					}
+					PlaceholderBuildInfo.SectionDescriptorHash = SectionDesc.Hash();
 
 					// Note: We don't fill out ModifiersSetHash because we don't have the full set of non-base modifiers
 					// (The placeholder builder will find them when it loads everything)
-					const FString BaseName = TEXT("CompiledSection_") + BuildVariant.Name.ToString() + TEXT("_PIE");
+					const FString BaseName = TEXT("CompiledSection_") + BuildVariantUpdater.GetBuildVariantName().ToString() + TEXT("_PIE");
 
-					for (const WorldPartitionHelpers::FGridCellEstimate& Cell : PlaceholderCells)
-					{
-						FName UniqueName = MakeUniqueObjectName(InTargetWorld, UStaticMesh::StaticClass(), FName(BaseName), EUniqueObjectNameOptions::UniversallyUnique);
+					FName UniqueName = MakeUniqueObjectName(InTargetWorld, UStaticMesh::StaticClass(), FName(BaseName), EUniqueObjectNameOptions::UniversallyUnique);
 
-						FActorSpawnParameters SpawnParams;
-						SpawnParams.Name = UniqueName;
-						SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-						SpawnParams.bNoFail = true;
-						SpawnParams.ObjectFlags = RF_NoFlags;
+					FActorSpawnParameters SpawnParams;
+					SpawnParams.Name = UniqueName;
+					SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					SpawnParams.bNoFail = true;
+					SpawnParams.ObjectFlags = RF_NoFlags;
 
-						// Streaming bounds must be world-space for WP to load the placeholder when the player
-						// enters the cell. Cell.CellBounds is in local space (we passed local bounds to
-						// EstimateGridCells); transform back to world here.
-						const FBox CellBoundsWorld = MeshPartitionActor->LocalToWorld(Cell.CellBounds);
+					const FBox SectionBounds = SectionDesc.GetWorldBounds();
 
-						MeshPartition::ACompiledSection* Placeholder = MeshPartitionWorldUpdaterLocals::SpawnPlaceholderSection(InTargetWorld, SpawnParams, CellBoundsWorld);
+					MeshPartition::ACompiledSection* Placeholder = MeshPartitionWorldUpdaterLocals::SpawnPlaceholderSection(InTargetWorld, SpawnParams, SectionBounds);
 
-						FCompiledSectionBuildInfo PlaceholderBuildInfo = BaseBuildInfo;
-						PlaceholderBuildInfo.GridCellCoord = Cell.GridCellCoord;
-						PlaceholderBuildInfo.GridSettings = GridSettings;
+					Placeholder->SetBuildInfo(PlaceholderBuildInfo);
+					Placeholder->SetActorLabel(BaseName);
 
-						Placeholder->SetBuildInfo(PlaceholderBuildInfo);
-						Placeholder->SetActorLabel(BaseName);
+					// #todo: Drive this property from a refactor of the transformer pipeline so it can "Prepare" sections before we build them.
+					Placeholder->SetIsSpatiallyLoaded(true);
 
-						UE_LOGF(LogMegaMeshEditor, Display, "    ADDED Placeholder %.6ls (%p %ls) GridCell:(%d,%d,%d) CellSize:%u Is2D:%d (for %d bases)",
-							   *Placeholder->GetActorGuid().ToString(), Placeholder, *Placeholder->GetActorNameOrLabel(),
-							   Cell.GridCellCoord.X, Cell.GridCellCoord.Y, Cell.GridCellCoord.Z, GridSettings.CellSize, GridSettings.bIs2D ? 1 : 0, Placeholder->GetBuildInfo().BaseModifierPaths.Num());
+					UE_LOGF(LogMegaMeshEditor, Display, "    ADDED Placeholder %.6ls (%p %ls) (for %d bases)",
+					   *Placeholder->GetActorGuid().ToString(), Placeholder, *Placeholder->GetActorNameOrLabel(), Placeholder->GetBuildInfo().BaseModifierPaths.Num());
 
-						PlaceholdersCreated++;
-						MeshPartitionUpdater.AddedPlaceholderCompiledSections++;
-					}
+					PlaceholdersCreated++;
+					MeshPartitionUpdater.AddedPlaceholderCompiledSections++;
 				}
 				return true; // continue iterating build variants
 			});
@@ -701,17 +632,17 @@ namespace UE::MeshPartition
 			}
 		}
 
-		// also check build variant groups for any groups that do not have a compiled section
+		// also check build variant target sections for any sections that do not have a compiled section
 		for (const TPair<FName, FBuildVariantUpdater>& Pair : BuildVariantUpdaters)
 		{
 			const FBuildVariantUpdater& VariantUpdater = Pair.Value;
 			InOutSummary.TargetBuildVariantCount++;
 
-			// look for any target groups with no corresponding compiled section -- these are missing
-			for (const TMap<FIntVector, int32>& GridCellMap : VariantUpdater.ReusableCompiledSectionIndicesForGroup)
+			// look for any target sections with no corresponding compiled section -- these are missing
+			for (int ReusableIndex : VariantUpdater.ReusableCompiledSectionIndexForSectionDesc)
 			{
 				InOutSummary.GroupCount++;
-				if (GridCellMap.IsEmpty())
+				if (ReusableIndex == INDEX_NONE)
 				{
 					InOutSummary.CompiledSections.Missing++;
 				}
@@ -848,27 +779,17 @@ namespace UE::MeshPartition
 
 				int32 TotalBaseCount = MeshPartitionUpdater.AllCachedDescriptors->GetAllBaseModifiers().Num();
 
-				// first report on the groups that reuse a compiled section (one line per grid cell)
-				TConstArrayView<MeshPartition::FModifierGroup> ModifierGroups = VariantUpdater.GetTargetModifierGroups();
-				for (int32 GroupIndex = 0; GroupIndex < ModifierGroups.Num(); GroupIndex++)
+				// first report on the target sections that reuse a compiled section
+				TConstArrayView<MeshPartition::FSectionDescriptor> SectionDescs = VariantUpdater.GetTargetSectionDescriptors();
+				for (int32 SectionIndex = 0; SectionIndex < SectionDescs.Num(); SectionIndex++)
 				{
-					const MeshPartition::FModifierGroup& Group = ModifierGroups[GroupIndex];
-					const TMap<FIntVector, int32>& GridCellMap = VariantUpdater.GetReusableCompiledSectionIndicesForGroup(GroupIndex);
-					if (GridCellMap.IsEmpty())
+					const MeshPartition::FSectionDescriptor& Section = SectionDescs[SectionIndex];
+					const MeshPartition::FModifierGroup& Group = Section.ModifierGroup;
+					int32 ReusableCompiledSectionIndex = VariantUpdater.GetReusableCompiledSectionIndex(SectionIndex);
+					ReportCompiledSection(ReusableCompiledSectionIndex, Group.BaseDescs().Num(), TotalBaseCount, BuildVariantName);
+					if (ReusableCompiledSectionIndex != INDEX_NONE)
 					{
-						// no compiled section exists for this group at all
-						ReportCompiledSection(-1, Group.BaseDescs().Num(), TotalBaseCount, BuildVariantName);
-					}
-					else
-					{
-						for (const TPair<FIntVector, int32>& CellPair : GridCellMap)
-						{
-							ReportCompiledSection(CellPair.Value, Group.BaseDescs().Num(), TotalBaseCount, BuildVariantName);
-							if (CellPair.Value >= 0)
-							{
-								CompiledSectionIndicesReported.Add(CellPair.Value);
-							}
-						}
+						CompiledSectionIndicesReported.Add(ReusableCompiledSectionIndex);
 					}
 				}
 			}

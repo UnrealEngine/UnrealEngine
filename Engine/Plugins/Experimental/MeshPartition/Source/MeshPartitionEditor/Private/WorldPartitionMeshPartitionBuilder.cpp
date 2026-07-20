@@ -17,7 +17,6 @@
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierDescriptors.h"
-#include "MeshPartitionModifierTaskGraph.h"
 #include "MeshPartitionEditorSubsystem.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -75,7 +74,7 @@ namespace WorldPartitionMeshPartitionBuilderLocals
 		{
 			CachedDescriptors->ForAllBuildVariants([&TotalNumberOfSectionsToBuild](const MeshPartition::FModifierGrouping& BuildVariant)
 			{
-				TotalNumberOfSectionsToBuild += BuildVariant.GetModifierGroups().Num();
+				TotalNumberOfSectionsToBuild += BuildVariant.GetSectionDescriptors().Num();
 				return true;
 			});
 
@@ -414,22 +413,11 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		InMeshPartition->GatherDependencies(DependencyHash);
 		BuildInfo.GetMegaMeshDefinition()->GatherDependencies(DependencyHash, BuildVariant.Name);
 
-		// Resolve grid configuration from the pipeline's WP transformer and hash it into the build variant
-		FGridSettings GridSettings;
-
-		if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
-		{
-			GridSettings = WorldPartitionHelpers::ResolveGridFromPipeline(BuildVariant, World);
-			GridSettings.GatherDependencies(DependencyHash);
-		}
-
 		BuildInfo.BuildVariantHash = DependencyHash.GetDependentDataHash();
 
 		UE_LOGF(LogMegaMeshEditor, Display, "-- %.6ls -- %ls Build Variant", *MeshPartitionGUID.ToString(), *BuildVariant.Name.ToString());
 
-		TArrayView<const MeshPartition::FModifierGroup> ModifierGroups = Descriptors->GetModifierGroups(BuildVariant);
-
-		MeshPartitionEditorComponent->ResetGroupRegistry(ModifierGroups);
+		TConstArrayView<MeshPartition::FSectionDescriptor> SectionDescriptors = Descriptors->GetSectionDescriptors(BuildVariant.Name);
 
 		MeshPartition::FBuilderSettings Settings;
 		Settings.BuildType = MeshPartition::EBuildType::CompiledSection;
@@ -437,26 +425,39 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		Settings.TypePriorities = MeshPartitionDefinition->GetModifierTypePriorities();
 		Settings.MaxSectionComplexity = BuildVariant.MaxSectionComplexity;
 		Settings.bRecomputeNormals = true;
-		Settings.bRecomputeTangents = true;
+		Settings.bRecomputeTangents = false;
+		Settings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::InclusiveCut;
 		Settings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(MeshPartitionDefinition);
 		// If builder is using the FastBoxProject channel UV option (intended for preview only), automatically switch it to a better method for compiled sections
 		if (Settings.TexcoordGenerationOptions->UVLayoutMethod == EChannelCollectionUVLayoutMethod::FastBoxProject)
 		{
 			Settings.TexcoordGenerationOptions->UVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
 		}
+		if (BuildVariant.bBuildChannelResources)
+		{
+			MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
+			ChannelRenderSettings.ChannelMap = MeshPartitionDefinition->GetChannelMap();
+			ChannelRenderSettings.TexelSize = MeshPartitionDefinition->GetChannelTexelSize();
+			// Compiled sections are saved to disk, so the rendered channel texels must be read back into the texture Source.
+			ChannelRenderSettings.bDownloadToAsset = true;
+			Settings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+		}
 
 		// Using an indirect array so that the structures have a stable memory address
 		TIndirectArray<FModifierGroupTask> ModifierGroupTasks;
 
-		// Construct a ModifierGroupTask structure for each modifier group, to track the build state
-		for (const MeshPartition::FModifierGroup& ModifierGroup : ModifierGroups)
+		// Construct a ModifierGroupTask structure for each section descriptor, to track the build state
+		for (const MeshPartition::FSectionDescriptor& SectionDescriptor : SectionDescriptors)
 		{
+			const MeshPartition::FModifierGroup& ModifierGroup = SectionDescriptor.ModifierGroup;
 			BuildInfo.BaseModifierPaths.Empty();
 			Algo::Transform(ModifierGroup.BaseDescs(), BuildInfo.BaseModifierPaths, [](const MeshPartition::FModifierDesc& BaseDescriptor) { return BaseDescriptor.ModifierPath; });
+			BuildInfo.SectionDescriptorHash = SectionDescriptor.Hash();
+			
+			Settings.FilterBounds = { Geometry::FOrientedBox3d(FBox3d(SectionDescriptor.GetWorldBounds())) };
 
 			FModifierGroupTask* ModifierGroupTask = new FModifierGroupTask(ModifierGroup, Settings, BuildInfo, BuildVariant, MeshPartitionEditorComponent, *this, OldCompiledSections);
 
-			ModifierGroupTask->GridSettings = GridSettings;
 			ModifierGroupTasks.Add(ModifierGroupTask);
 			ModifierGroupTask->State = ETaskState::Ready;
 		}
@@ -792,29 +793,6 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 							}
 						}
 
-						// For grid-split groups, reject partial reuse -- all cells must match or none do.
-						if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty() && Task.GridSettings.IsGridSplit())
-						{
-							int32 TotalStructuralMatches = 0;
-							
-							for (const FCompiledSectionDescriptor& Desc : Task.OldCompiledSectionDescriptors)
-							{
-								if (Desc.Info.TargetsSameCompiledSectionAs(Task.BuildInfo) &&
-									Desc.Info.BuildVariantHash == Task.BuildInfo.BuildVariantHash &&
-									Desc.Info.ModifierSetHash == Task.BuildInfo.ModifierSetHash)
-								{
-									TotalStructuralMatches++;
-								}
-							}
-							
-							if (Task.ReuseCompiledSectionActorDescGuids.Num() < TotalStructuralMatches)
-							{
-								UE_LOGF(LogMegaMeshEditor, Warning, "Grid-split reuse: only %d of %d cells have up-to-date hashes, forcing rebuild",
-									Task.ReuseCompiledSectionActorDescGuids.Num(), TotalStructuralMatches);
-								Task.ReuseCompiledSectionActorDescGuids.Empty();
-							}
-						}
-
 						if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty())
 						{
 							Task.Result = ETaskResult::ReuseExisting;
@@ -843,47 +821,56 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 							Task.ModifierGroup.SetBuildType(MeshPartition::EBuildType::CompiledSection);
 							Task.ModifierGroup.ProgressToState(MeshPartition::FModifierGroup::EState::BackgroundOpsCreated);
 
-							Task.ModifierTaskGraph = MakeShared<MeshPartition::FModifierTaskGraph>();
+							MeshPartition::FBuilderSettings Settings = Task.BuilderSettings;
+							Settings.MaxSectionComplexity = TNumericLimits<double>::Max(); // max the complexity so we don't try to re-group.
+							// In-memory caching is not needed for offline builds as each group is only ever built once.
+							Settings.bCacheResult = false;
 
-							Task.State = ETaskState::LaunchedProcessModifierTask;
-							// #todo: this whole processing task should be using the MeshPartition builder system instead of using its own bespoke path.
-							Tasks::FTask ProcessModifiersTask = Tasks::Launch(TEXT("UWorldPartitionMeshPartitionBuilder_ProcessModifiersTask"),
-								[&Task, Group = Task.ModifierGroup.CreateAsyncBuildGroup()]() mutable
-								{
-									TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionMeshPartitionBuilder::ProcessModifiersTask);
+							Task.ModifierGroup.ForAllModifiers([&Settings](MeshPartition::UModifierComponent* Modifier)
+							{
+								Settings.ModifiersToProcess.Add(Modifier);
+								return true;
+							});
 
-									Tasks::FTask ProcessComplete = BuildHelpers::ProcessModifierGroup(Task.BuilderSettings, Group, Task.ModifierTaskGraph);
+							TArray<FBuildTaskHandle> Builds = MeshPartition::Build::LaunchBuilds(Settings);
+							// This should never fail, but if for some reason it does we will ensure and early out of this build.
+							if (!ensure(Builds.Num() == 1))
+							{
+								Task.State = ETaskState::Completed;
+								break;
+							}
+							Task.BuilderTask = Builds[0];
 
-									Tasks::AddNested(ProcessComplete);
-								}
-							);
-
-							Task.ProcessModifierTask = Tasks::Launch(TEXT("UWorldPartitionMeshPartitionMeshBuilder_FinishProcessModifiersTask"),
-								[&Task]() mutable
-								{
-									MeshPartition::FMeshData MeshData = MoveTemp(Task.ModifierTaskGraph->GetResultMesh());
-
-									Task.State = ETaskState::ModifiersProcessed;
-									return MoveTemp(MeshData);
-								},
-								Tasks::Prerequisites(ProcessModifiersTask)
-							);
+							Task.State = ETaskState::LaunchedBuildTask;
 
 							++NumTasksInFlight;
 						}
 					}
 					break;
-								
+				case ETaskState::LaunchedBuildTask:
+					if (Task.BuilderTask.IsCompleted())
+					{
+						Task.State = ETaskState::ModifiersProcessed;
+					}
+					break;
 				case ETaskState::ModifiersProcessed:
 					{
-						MeshPartition::FMeshData& FullMesh = Task.ProcessModifierTask.GetResult();
-						FPrepareCompiledSectionsParams CompiledSectionsParams {.FullMesh = FullMesh, .GridSettings = Task.GridSettings};
+						MeshPartition::FMeshData& FullMesh = *Task.BuilderTask.GetTask()->GetMutableMesh();
+						
+						if (FullMesh.TriangleCount() == 0)
+						{
+							Task.Result = ETaskResult::BuildSuccess;
+							Task.State = ETaskState::Completed;
+							NumTasksInFlight--;
+							break;
+						}
 
-						Task.CompiledSections = Task.MeshPartitionEditorComponent->PrepareCompiledSections(Task.BuildInfo, Task.BuildVariant, CompiledSectionsParams);
+						FPrepareCompiledSectionsParams CompiledSectionsParams;
+						Task.CompiledSections = Task.MeshPartitionEditorComponent->PrepareCompiledSections(Task.BuildInfo, CompiledSectionsParams);
 
 						if (Task.CompiledSections.IsEmpty())
 						{
-							UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections produced no sections for modifier group. Skipping.");
+							UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections produced no section. Skipping.");
 							Task.Result = ETaskResult::BuildFail;
 							Task.State = ETaskState::Completed;
 							NumTasksInFlight--;
@@ -893,37 +880,27 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
 						TArray<MeshPartition::FTransformerUnit> InitialUnits;
 						InitialUnits.Reserve(Task.CompiledSections.Num());
-						
-						// Build UV layout for each section:
-						ParallelFor(Task.CompiledSections.Num(), [&](int CompiledSectionIndex)
-						{
-							MeshPartition::ACompiledSection* Section = Task.CompiledSections[CompiledSectionIndex];
-							MeshPartition::FMeshData* CellMeshPtr = CompiledSectionsParams.OutCellMeshes.Find(Section->GetBuildInfo().GridCellCoord);
-							MeshPartition::FMeshData& SectionMesh = CellMeshPtr ? *CellMeshPtr : FullMesh;
-							
-							if (Task.BuilderSettings.TexcoordGenerationOptions.IsSet())
-							{
-								MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(SectionMesh, Task.BuilderSettings.TexcoordGenerationOptions.GetValue());
-							}
-						});
+
+						TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = Task.BuilderTask.GetTask()->GetSectionChannels();
+
+						MeshPartition::UMeshPartitionDefinition* Definition = Task.MeshPartitionEditorComponent->GetMegaMeshDefinition();
 
 						for (int32 CompiledSectionIndex = 0; CompiledSectionIndex < Task.CompiledSections.Num(); ++CompiledSectionIndex)
 						{
 							MeshPartition::ACompiledSection* Section = Task.CompiledSections[CompiledSectionIndex];
-							MeshPartition::FMeshData* CellMeshPtr = CompiledSectionsParams.OutCellMeshes.Find(Section->GetBuildInfo().GridCellCoord);
-							MeshPartition::FMeshData& SectionMesh = CellMeshPtr ? *CellMeshPtr : FullMesh;
 
 							if (Task.BuildVariant.bBuildChannelResources)
 							{
-								Task.MeshPartitionEditorComponent->BuildMegaMeshCompiledSectionTextures(Section, Task.ModifierGroup, SectionMesh);
+								// The section is saved to disk, so the section must take ownership of the channel texture.
+								constexpr bool bClaimTextureOwnership = true;
+								MeshPartition::ApplyChannels(Section, *SectionChannel, Definition->GetMaterialCacheTexelSize(), bClaimTextureOwnership);
 							}
-							
-							Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Section, SectionMesh, ModifierPtrs);
 
-							InitialUnits.Add(MeshPartition::MakeTransformerUnit(Section, MakeShared<const MeshPartition::FMeshData>(MoveTemp(SectionMesh))));
+							Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Section, FullMesh, ModifierPtrs);
+
+							InitialUnits.Add(MeshPartition::MakeTransformerUnit(Section, MakeShared<const MeshPartition::FMeshData>(MoveTemp(FullMesh))));
 						}
 
-						MeshPartition::UMeshPartitionDefinition* Definition = Task.MeshPartitionEditorComponent->GetMegaMeshDefinition();
 						Task.TransformerContext = Task.MeshPartitionEditorComponent->LaunchTransformers(MoveTemp(InitialUnits), Definition, Task.BuildVariant);
 					}
 

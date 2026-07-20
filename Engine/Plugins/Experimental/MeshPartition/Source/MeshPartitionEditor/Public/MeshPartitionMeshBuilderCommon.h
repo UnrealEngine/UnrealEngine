@@ -27,6 +27,8 @@ enum class EFilterBoundsMode
 	Inclusive,
 	/** Exclude triangles inside filter bounds. */
 	Exclusive,
+	/** Include triangles inside filter bounds and cut triangles crossing the bounds. */
+	InclusiveCut,
 };
 
 struct FBuilderSettings
@@ -44,7 +46,6 @@ struct FBuilderSettings
 
 	/**
 	* Optional bounds to filter the output mesh triangles.
-	* Only triangles fully contained within the bounds will be kept.
 	*/
 	TArray<Geometry::FOrientedBox3d> FilterBounds;
 	
@@ -84,6 +85,10 @@ struct FBuilderSettings
 	{
 		MeshPartition::FChannelMap ChannelMap;
 		float TexelSize;
+
+		// If true, read the rendered channel texels back into the texture's serializable Source data.
+		// Required when rendered data needs to be persisted to disk.
+		bool bDownloadToAsset = false;
 	};
 
 	/** Optional settings which control channel texture rendering. If unset, no channel texture will be produced*/

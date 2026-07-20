@@ -20,6 +20,7 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Spatial/MeshAABBTree3.h"
 #include "Operations/MeshClusterSimplifier.h"
+#include "Operations/MeshPlaneCut.h"
 
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheInterface.h"
@@ -169,9 +170,9 @@ namespace UE::MeshPartition::GridHelpers
 		const FVector LocalAnchor = ComputeLocalAnchor(InGridSettings, InLocalToWorld);
 
 		// Anchor-shifted floor snap: cells lie on multiples of CellSize starting from LocalAnchor, not world zero.
-		// LocalAnchor expresses the WP grid origin in mesh-local space, so MeshPartition cell numbering matches WP
-		// runtime cell coords 1-to-1 for translation-only actor transforms. With WorldOriginOffset=Zero and
-		// InLocalToWorld=Identity, LocalAnchor=Zero, preserving the legacy world-zero-anchored snap.
+		// LocalAnchor expresses the WP grid origin in mesh-local space, so section bounds align with the WP
+		// runtime grid for translation-only actor transforms. With WorldOriginOffset=Zero and InLocalToWorld=Identity,
+		// LocalAnchor=Zero, preserving the legacy world-zero-anchored snap.
 		FVector SnappedMin(FMath::FloorToDouble((InBounds.Min.X - LocalAnchor.X) / CellSize) * CellSize + LocalAnchor.X,
 						   FMath::FloorToDouble((InBounds.Min.Y - LocalAnchor.Y) / CellSize) * CellSize + LocalAnchor.Y,
 						   FMath::FloorToDouble((InBounds.Min.Z - LocalAnchor.Z) / CellSize) * CellSize + LocalAnchor.Z);
@@ -189,10 +190,7 @@ namespace UE::MeshPartition::GridHelpers
 
 		FVector CellExtent(CellSize);
 
-		// 2D grid: collapse Z into a single column. NumZ=1; OriginCoord.Z=0 is a
-		// sentinel (no world-position Z mapping in 2D, so SectionBox.Z is NOT
-		// reconstructible from GridCellCoord alone -- consumers match on the (X,Y,0)
-		// key, never reconstruct geometry from it). SnappedMin.Z keeps the 3D-path
+		// 2D grid: collapse Z into a single column. SnappedMin.Z keeps the 3D-path
 		// floor(Min.Z/CellSize)*CellSize value so the section's Z lower bound stays
 		// grid-aligned and stable against FP jitter in InBounds.Min.Z across builds.
 		if (InGridSettings.bIs2D)
@@ -215,34 +213,6 @@ namespace UE::MeshPartition::GridHelpers
 		check(TotalCells64 > 0 && TotalCells64 <= MAX_int32);
 
 		return { SnappedMin, OriginCoord, { NumX, NumY, NumZ }, CellExtent, static_cast<int32>(TotalCells64) };
-	}
-
-	TMap<FIntVector, MeshPartition::FMeshData> BuildGridCellMeshes(const MeshPartition::FMeshData& InMesh, const MeshPartition::FGridSettings& InGridSettings, const FTransform& InLocalToWorld)
-	{
-		const FGridDimensions Grid = ComputeGridDimensions(FBox(InMesh.GetBounds()), InGridSettings, InLocalToWorld);
-
-		constexpr bool bFilterEmptyMeshes = false;
-		TArray<MeshPartition::FMeshData> FlatCells = BuildHelpers::BuildSections(InMesh, Grid, bFilterEmptyMeshes);
-
-		TMap<FIntVector, MeshPartition::FMeshData> Result;
-		Result.Reserve(Grid.TotalCells);
-
-		for (int32 FlatIndex = 0; FlatIndex < FlatCells.Num(); ++FlatIndex)
-		{
-			if (FlatCells[FlatIndex].VertexCount() == 0)
-			{
-				continue;
-			}
-
-			const int32 LocalX = FlatIndex % Grid.CellNumber.X;
-			const int32 LocalY = (FlatIndex / Grid.CellNumber.X) % Grid.CellNumber.Y;
-			const int32 LocalZ = FlatIndex / (Grid.CellNumber.X * Grid.CellNumber.Y);
-			const FIntVector Coord = Grid.OriginCoord + FIntVector(LocalX, LocalY, LocalZ);
-
-			Result.Add(Coord, MoveTemp(FlatCells[FlatIndex]));
-		}
-
-		return Result;
 	}
 }
 
@@ -302,8 +272,80 @@ namespace UE::MeshPartition::BuildHelpers
 			});
 		}
 
+		void CutDynamicMeshWithPlane(Geometry::FDynamicMesh3& InOutMesh, const FVector3d& InPlaneOrigin, const FVector3d& InPlaneNormal)
+		{
+			Geometry::FMeshPlaneCut Cut(&InOutMesh, InPlaneOrigin, InPlaneNormal);
+			Cut.CutWithoutDelete(/*bSplitVerticesAtPlane=*/false);
+
+			TArray<int32> TrianglesToRemove;
+			for (int32 TriangleID : InOutMesh.TriangleIndicesItr())
+			{
+				const Geometry::FIndex3i Triangle = InOutMesh.GetTriangle(TriangleID);
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					const double SignedDistance = (InOutMesh.GetVertex(Triangle[Index]) - InPlaneOrigin).Dot(InPlaneNormal);
+					if (SignedDistance > Cut.PlaneTolerance)
+					{
+						TrianglesToRemove.Add(TriangleID);
+						break;
+					}
+				}
+			}
+
+			for (int32 TriangleID : TrianglesToRemove)
+			{
+				if (InOutMesh.IsTriangle(TriangleID))
+				{
+					InOutMesh.RemoveTriangle(TriangleID, /*bRemoveIsolatedVertices=*/true, /*bPreserveManifold=*/false);
+				}
+			}
+		}
+
+		void CutMeshToFilterBounds(MeshPartition::FMeshData& InOutMesh, TConstArrayView<Geometry::FOrientedBox3d> InFilterBounds, const FTransform& InTransform)
+		{
+			if (!ensureMsgf(InFilterBounds.Num() == 1, TEXT("IncludeCut filter bounds mode only supports a single filter bounding box.")))
+			{
+				return;
+			}
+
+			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Build::CutMeshToFilterBounds);
+
+			Geometry::FDynamicMesh3 CutMesh;
+			InOutMesh.ConvertToDynamicMesh(CutMesh);
+
+			// Carry per-triangle BaseIDs through the cut as triangle groups
+			CutMesh.EnableTriangleGroups();
+			for (int32 TriangleID : CutMesh.TriangleIndicesItr())
+			{
+				CutMesh.SetTriangleGroup(TriangleID, InOutMesh.GetBaseID(TriangleID));
+			}
+
+			MeshTransforms::ApplyTransform(CutMesh, InTransform, /*bReverseOrientationIfNeeded=*/true);
+
+			const Geometry::FOrientedBox3d& FilterBounds = InFilterBounds[0];
+			const FVector3d BoundsCenter = FilterBounds.Center();
+			for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
+			{
+				FVector3d BoundsAxis = FilterBounds.GetAxis(AxisIndex);
+				const FVector3d BoundsOffset = BoundsAxis * FilterBounds.Extents[AxisIndex];
+
+				CutDynamicMeshWithPlane(CutMesh, BoundsCenter + BoundsOffset, BoundsAxis);
+				CutDynamicMeshWithPlane(CutMesh, BoundsCenter - BoundsOffset, -BoundsAxis);
+			}
+
+			MeshTransforms::ApplyTransformInverse(CutMesh, InTransform, /*bReverseOrientationIfNeeded=*/true);
+
+			InOutMesh.ConvertFromDynamicMesh(CutMesh);
+		}
+
 		void FilterOutOfBoundsTriangles(MeshPartition::FMeshData& InOutMesh, TConstArrayView<Geometry::FOrientedBox3d> InFilterBounds, const FTransform& InTransform, MeshPartition::EFilterBoundsMode InFilterMode)
 		{
+			if (InFilterMode == MeshPartition::EFilterBoundsMode::InclusiveCut)
+			{
+				CutMeshToFilterBounds(InOutMesh, InFilterBounds, InTransform);
+				return;
+			}
+
 			TArray<TArray<int>> TrianglesToRemove;
 
 			{
@@ -484,7 +526,7 @@ namespace UE::MeshPartition::BuildHelpers
 			Hasher.Update(Name.GetData(), Name.Len() * sizeof(TCHAR));
 		};
 
-		static FGuid VersionKey(TEXT("52aea7b1-901b-44d2-9d43-0cd39983c561"));
+		static FGuid VersionKey(TEXT("545f0a8c-154d-47fd-ad0f-983307ae063a"));
 		UpdateHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.
@@ -523,8 +565,6 @@ namespace UE::MeshPartition::BuildHelpers
 		}
 	
 		UpdateHashPODType(Hasher, InSettings.bRecomputeTangents);
-		UpdateHashPODType(Hasher, InSettings.bRecomputeNormals);
-
 		UpdateHashPODType(Hasher, InSettings.bRecomputeNormals);
 	
 		FBlake3Hash GroupHash = InGroup.ComputeGroupBuildHash();
@@ -1519,12 +1559,11 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 	if (InSettings.ChannelRenderSettings.IsSet())
 	{
 		LastTaskInPipeline = Tasks::Launch(TEXT("ProcessModifiers_TextureChannels"),
-			[WeakResult = Result.ToWeakPtr(), ChannelMap = InSettings.ChannelRenderSettings->ChannelMap, TexelSize = InSettings.ChannelRenderSettings->TexelSize]() mutable
+			[WeakResult = Result.ToWeakPtr(), ChannelMap = InSettings.ChannelRenderSettings->ChannelMap, TexelSize = InSettings.ChannelRenderSettings->TexelSize, bDownloadToAsset = InSettings.ChannelRenderSettings->bDownloadToAsset]() mutable
 			{
 				if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
 				{
 					UObject* const Owner = nullptr;
-					constexpr bool bDownloadToAsset = false;
 					Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSection(*Result->Mesh, Owner, bDownloadToAsset, ChannelMap, TexelSize);
 					Result->SectionChannels = MakeShared<MeshPartition::FSectionChannels>(MoveTemp(RenderSectionChannels.GetResult()));
 				}

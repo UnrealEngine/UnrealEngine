@@ -513,6 +513,16 @@ public:
 	MESHPARTITION_API void WeldCoincidentVertices(TConstArrayView<TPair<int, int>> InVertexSourcePairs);
 
 	MESHPARTITION_API void ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) const;
+
+	/**
+	* Rebuilds this mesh from a dynamic mesh produced by ConvertToDynamicMesh, i.e. the inverse conversion.
+	* Expects the attribute layout written by ConvertToDynamicMesh: UV layer 0 holds the channel rendering UVs and
+	* layers [SOURCE_UV_OFFSET..N) hold the source UV channels. Restores primary normals and weight layers (by name),
+	* and, when the dynamic mesh has triangle groups enabled, per-triangle BaseIDs from the group layer.
+	* NOTE: AppendDynamicMesh is NOT this inverse -- it treats every UV layer as a source UV channel and drops
+	* BaseIDs, which is only correct for dynamic meshes that did not originate from ConvertToDynamicMesh.
+	*/
+	MESHPARTITION_API void ConvertFromDynamicMesh(const Geometry::FDynamicMesh3& InDynamicMesh);
 	MESHPARTITION_API void ConvertToMeshDescription(FMeshDescription& OutMeshDescription) const;
 
 	MESHPARTITION_API bool ConvertToTriMeshCollisionData(FTriMeshCollisionData* CollisionData) const;

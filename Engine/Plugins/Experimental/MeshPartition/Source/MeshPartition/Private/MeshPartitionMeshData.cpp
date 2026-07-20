@@ -663,6 +663,100 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 	NormalOverlay->FreeUnusedElements(nullptr);
 }
 
+void FMeshData::ConvertFromDynamicMesh(const Geometry::FDynamicMesh3& InDynamicMesh)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshData::ConvertFromDynamicMesh);
+
+	Reset();
+
+	TArray<int> VertexMap; // FromVID -> ToVID
+	VertexMap.Init(INDEX_NONE, InDynamicMesh.MaxVertexID());
+	ReserveAdditionalVertices(InDynamicMesh.VertexCount());
+	for (int FromVID : InDynamicMesh.VertexIndicesItr())
+	{
+		VertexMap[FromVID] = AppendVertex(InDynamicMesh.GetVertex(FromVID));
+	}
+
+	const bool bHasBaseIDs = InDynamicMesh.HasTriangleGroups();
+
+	ReserveAdditionalTriangles(InDynamicMesh.TriangleCount());
+	for (int FromTID : InDynamicMesh.TriangleIndicesItr())
+	{
+		const Geometry::FIndex3i FromTriangle = InDynamicMesh.GetTriangle(FromTID);
+		const int TriangleID = AppendTriangle(Geometry::FIndex3i(VertexMap[FromTriangle.A], VertexMap[FromTriangle.B], VertexMap[FromTriangle.C]));
+
+		if (bHasBaseIDs)
+		{
+			SetBaseID(TriangleID, InDynamicMesh.GetTriangleGroup(FromTID));
+		}
+	}
+
+	if (const Geometry::FDynamicMeshAttributeSet* Attributes = InDynamicMesh.Attributes())
+	{
+		// Invert the UV layout written by ConvertToDynamicMesh: layer 0 is the channel rendering UVs,
+		// layers [SOURCE_UV_OFFSET..N) are the source UV channels.
+		const int32 NumUVLayers = Attributes->NumUVLayers();
+		if (NumUVLayers > SOURCE_UV_OFFSET)
+		{
+			GrowSourceUVChannelsTo(NumUVLayers - SOURCE_UV_OFFSET);
+		}
+
+		for (int32 UVLayerIdx = 0; UVLayerIdx < NumUVLayers; ++UVLayerIdx)
+		{
+			const Geometry::FDynamicMeshUVOverlay* UVLayer = Attributes->GetUVLayer(UVLayerIdx);
+			if (!UVLayer)
+			{
+				continue;
+			}
+
+			for (int ElementID : UVLayer->ElementIndicesItr())
+			{
+				const int VID = UVLayer->GetParentVertex(ElementID);
+				if (VID == INDEX_NONE)
+				{
+					continue;
+				}
+
+				if (UVLayerIdx < SOURCE_UV_OFFSET)
+				{
+					SetChannelUV(VertexMap[VID], UVLayer->GetElement(ElementID));
+				}
+				else
+				{
+					SetVertexUV(VertexMap[VID], UVLayer->GetElement(ElementID), UVLayerIdx - SOURCE_UV_OFFSET);
+				}
+			}
+		}
+
+		if (const Geometry::FDynamicMeshNormalOverlay* NormalLayer = Attributes->PrimaryNormals())
+		{
+			for (int ElementID : NormalLayer->ElementIndicesItr())
+			{
+				const int VID = NormalLayer->GetParentVertex(ElementID);
+				if (VID != INDEX_NONE)
+				{
+					SetVertexNormal(VertexMap[VID], NormalLayer->GetElement(ElementID));
+				}
+			}
+		}
+
+		for (int WeightLayerIndex = 0; WeightLayerIndex < Attributes->NumWeightLayers(); ++WeightLayerIndex)
+		{
+			const Geometry::FDynamicMeshWeightAttribute* WeightLayer = Attributes->GetWeightLayer(WeightLayerIndex);
+			InitializeWeightLayer(WeightLayer->GetName());
+
+			for (int FromVID : InDynamicMesh.VertexIndicesItr())
+			{
+				float WeightLayerValue = 0.f;
+				WeightLayer->GetValue(FromVID, &WeightLayerValue);
+				SetWeightLayerValue(WeightLayer->GetName(), VertexMap[FromVID], WeightLayerValue);
+			}
+		}
+	}
+
+	SummarizeUVRegion();
+}
+
 void FMeshData::ConvertToMeshDescription(FMeshDescription& OutMeshDescription) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshData::ConvertToMeshDescription);

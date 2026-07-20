@@ -46,9 +46,21 @@
 namespace UE::MeshPartition
 {
 
-void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize)
+void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize, const bool bInClaimTextureOwnership)
 {
-	InSection->SetChannelTexture(InChannels.Texture.Get());
+	UTexture* ChannelTexture = InChannels.Texture.Get();
+
+	// Rename the channel texture out of the transient package so it is outered to the compiled section.
+	// Only textures still owned by the transient package may be renamed: when a build has no active
+	// channel pages the texture is the shared default asset (FChannelTextureRenderer::GetDefaultTexture),
+	// which must never be re-outered to a section.
+	if (bInClaimTextureOwnership && ChannelTexture && ChannelTexture->GetOutermost() == GetTransientPackage())
+	{
+		const FName Name = MakeUniqueObjectName(InSection, UTexture::StaticClass(), TEXT("MeshPartitionChannelTexture"));
+		ChannelTexture->Rename(*Name.ToString(), InSection, REN_NonTransactional);
+	}
+
+	InSection->SetChannelTexture(ChannelTexture);
 	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics, InChannels.TexcoordROIMax);
 
 	if (InChannels.Domain.AreaUV > 0)

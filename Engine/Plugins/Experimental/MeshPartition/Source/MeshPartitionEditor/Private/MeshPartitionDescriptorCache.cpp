@@ -14,9 +14,50 @@
 #include "Algo/AnyOf.h"
 #include "Algo/ForEach.h"
 #include "EngineUtils.h"					// TActorIterator
+#include "MeshPartitionWorldPartitionHelpers.h"
 
 namespace UE::MeshPartition
 {
+
+TArray<MeshPartition::FSectionDescriptor> GenerateSectionDescriptorsFromPipeline(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const FModifierGroup& InModifierGroup, const UWorld* InWorld)
+{
+	const FBox GroupBounds = InModifierGroup.ComputeBaseBounds();
+	const MeshPartition::FGridSettings GridSettings = WorldPartitionHelpers::ResolveGridFromPipeline(InBuildVariant, InWorld);
+
+	MeshPartition::FSectionDescriptor Section;
+	Section.ModifierGroup = InModifierGroup;
+
+	if (!GridSettings.IsGridSplit())
+	{
+		Section.Bounds = GroupBounds;
+		return { Section };
+	}
+
+	const GridHelpers::FGridDimensions GridDimensions = GridHelpers::ComputeGridDimensions(GroupBounds, GridSettings, FTransform::Identity);
+
+	TArray<MeshPartition::FSectionDescriptor> SectionDescriptors;
+	SectionDescriptors.Reserve(GridDimensions.TotalCells);
+
+	for (int32 Z = 0; Z < GridDimensions.CellNumber.Z; ++Z)
+	{
+		for (int32 Y = 0; Y < GridDimensions.CellNumber.Y; ++Y)
+		{
+			for (int32 X = 0; X < GridDimensions.CellNumber.X; ++X)
+			{
+				const FVector CellMin = GridDimensions.SnappedMin + FVector(X, Y, Z) * GridDimensions.CellExtent;
+				const FBox CellBounds = GroupBounds.Overlap(FBox(CellMin, CellMin + GridDimensions.CellExtent));
+
+				if (CellBounds.IsValid)
+				{
+					MeshPartition::FSectionDescriptor& NewSection = SectionDescriptors.Emplace_GetRef(Section);
+					NewSection.Bounds = CellBounds;
+				}
+			}
+		}
+	}
+
+	return SectionDescriptors;
+}
 
 FCachedDescriptors::FCachedDescriptors(const FGuid& InMeshPartitionGUID, const AMeshPartition* InMeshPartitionActor)
 {
@@ -67,11 +108,11 @@ FCachedDescriptors::FCachedDescriptors(const AMeshPartition* InMeshPartition, TC
 	for (const MeshPartition::FCompiledSectionBuildVariant& BuildVariant : BuildVariantArray)
 	{
 		// break the Mesh Partition into groups, using the build variant settings
-		this->BuildVariants.Add(BuildVariant.Name, MeshPartition::FModifierGrouping(BuildVariant, *MeshPartitionDefinition, AllModifiersGroup));
+		this->BuildVariants.Add(BuildVariant.Name, MeshPartition::FModifierGrouping(BuildVariant, *MeshPartitionDefinition, AllModifiersGroup, World));
 	}
 }
 
-FModifierGrouping::FModifierGrouping(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UMeshPartitionDefinition& Definition, const MeshPartition::FModifierGroup& AllModifiersGroupSorted)
+FModifierGrouping::FModifierGrouping(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UMeshPartitionDefinition& Definition, const MeshPartition::FModifierGroup& AllModifiersGroupSorted, const UWorld* InWorld)
 {
 	BuildVariantName = InBuildVariant.Name;
 
@@ -80,7 +121,12 @@ FModifierGrouping::FModifierGrouping(const MeshPartition::FCompiledSectionBuildV
 	BuilderSettings.TypePriorities = Definition.GetModifierTypePriorities();
 	BuilderSettings.MaxSectionComplexity = InBuildVariant.MaxSectionComplexity;
 
-	ModifierGroups = BuildModifierGroups(AllModifiersGroupSorted.AllModifierDescs(), BuilderSettings);
+	TArray<MeshPartition::FModifierGroup> ModifierGroups = BuildModifierGroups(AllModifiersGroupSorted.AllModifierDescs(), BuilderSettings);
+
+	for (MeshPartition::FModifierGroup& Group : ModifierGroups)
+	{
+		SectionDescriptors.Append(MeshPartition::GenerateSectionDescriptorsFromPipeline(InBuildVariant, Group, InWorld));
+	}
 }
 
 MeshPartition::FModifierGroup FCachedDescriptors::BuildModifierGroupForBaseModifierPaths(TConstArrayView<FSoftObjectPath> BaseModifierPaths) const
@@ -156,7 +202,6 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 	UE::MeshPartition::EditorUtils::FPIEPathFixer& PIEPathFixer = UMeshPartitionEditorSubsystem::GetPIEPathFixer();
 	int32 CompiledSections = 0;
 	int32 Modifiers = 0;
-	int32 SectionGroups = 0;
 
 	// check if this is a PIE world
 	bool bIsPIE = InWorld->IsPlayInEditor();
@@ -170,7 +215,6 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 				TArray<MeshPartition::FModifierDesc>& ModifierDescriptors = MeshPartitionsInWorld.FindOrAdd(Descriptor.MegaMeshGuid).Get<0>();
 
 				// TODO: this may not correctly modify a level instanced path.. we may need to strip PIE paths from those individually?
-				FSoftObjectPath ModifierPath = Descriptor.ModifierPath;
 				if (bIsPIE)
 				{
 					// replace the PIE package name with the non-PIE package name
@@ -192,7 +236,7 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 			}
 		});
 
-	// Build the section groups for each mesh partition in the world
+	// Build the section descriptors for each mesh partition in the world
 	// NOTE: this will not gather spatially streaming AMeshPartition actors
 	// (currently only the section actors should be streaming, not the AMeshPartition actor)
 	for (TActorIterator<AMeshPartition> It(InWorld); It; ++It)
@@ -213,7 +257,7 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 			continue;
 		}
 
-		// and try to build the section groups for it
+		// and try to build the section descriptors for it
 		FSoftObjectPath ObjectPath(MeshPartition);
 		TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptors.Find(ObjectPath);
 		TSharedPtr<MeshPartition::FCachedDescriptors> CacheEntry;
@@ -464,7 +508,7 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 			WorldDescriptors->TotalCompiledSections++;
 		});
 
-	// Now iterate our collection of mesh partitions and Build the section groups for each
+	// Now iterate our collection of mesh partitions and build the section descriptors for each
 	for (TSharedPtr<MeshPartition::FCachedDescriptors> Descriptors : WorldDescriptors->AllMeshPartitionsCachedDescriptors)
 	{
 		const FGuid& MeshPartitionGUID = Descriptors->MeshPartitionGUID;
@@ -501,14 +545,14 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 				UE_LOGF(LogMegaMeshEditor, Warning, "Mesh Partition '%ls' (GUID %ls) does not have any base modifiers in the world, the mesh partition will be empty", *MeshPartitionActorPath.ToString(), *MeshPartitionGUID.ToString());
 			}
 
-			// iterate all build variants and build the section grouping for each
+			// iterate all build variants and build the section descriptors for each
 			TConstArrayView<MeshPartition::FCompiledSectionBuildVariant> BuildVariantArray = MeshPartitionDefinition->GetCompiledSectionBuildVariants();
 			check(BuildVariantArray.Num() > 0);
 			for (const MeshPartition::FCompiledSectionBuildVariant& BuildVariant : BuildVariantArray)
 			{
-				FModifierGrouping& NewGroup = Descriptors->BuildVariants.Add(BuildVariant.Name, MeshPartition::FModifierGrouping(BuildVariant, *MeshPartitionDefinition, Descriptors->AllModifiersGroup));
+				FModifierGrouping& NewGroup = Descriptors->BuildVariants.Add(BuildVariant.Name, MeshPartition::FModifierGrouping(BuildVariant, *MeshPartitionDefinition, Descriptors->AllModifiersGroup, InWorld));
 				WorldDescriptors->TotalBuildVariants++;
-				WorldDescriptors->TotalSectionGroups += NewGroup.GetModifierGroups().Num();
+				WorldDescriptors->TotalSectionGroups += NewGroup.GetSectionDescriptors().Num();
 			}
 		}
 	}

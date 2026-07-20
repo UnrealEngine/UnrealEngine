@@ -9,14 +9,11 @@
 namespace UE::MeshPartition
 {
 class ACompiledSection;
-struct FModifierGroupBuildCache;
 
 USTRUCT()
 struct FSeparateWorldBuilder
 {
 	GENERATED_BODY()
-
-	~FSeparateWorldBuilder();
 
 	// Add a compiled section build request to the queue
 	void RequestCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection);
@@ -29,9 +26,7 @@ struct FSeparateWorldBuilder
 
 private:
 	// RAII guard for the BuilderWorld lifecycle. Constructs the BuilderWorld + package
-	// on entry; on exit, clears GroupBuildCache->Entries (cached modifier actor refs)
-	// before tearing the world down so cache entries never outlive the world they
-	// live in. Stack-only, used by Tick().
+	// on entry and tears them down on exit. Stack-only, used by Tick().
 	class FBuilderWorldScope
 	{
 	public:
@@ -57,13 +52,5 @@ private:
 
 	UPROPERTY()
 	TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>> CompiledSectionsToBuild;
-
-	// other state that doesn't hold GC refs
-	TArray<MeshPartition::FBuildTaskHandle> TaskHandles;
-	TArray<FGuid> AllMegaMeshGuidsInWorld;
-
-	// Per-group build cache for grid-split sections (avoids N full mesh rebuilds per group).
-	// Lifetime is enforced by FBuilderWorldScope.
-	TSharedPtr<FModifierGroupBuildCache> GroupBuildCache;
 };
 } // namespace UE::MeshPartition

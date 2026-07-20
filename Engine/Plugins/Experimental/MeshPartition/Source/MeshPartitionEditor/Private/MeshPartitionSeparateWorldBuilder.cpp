@@ -2,7 +2,6 @@
 
 #include "MeshPartitionSeparateWorldBuilder.h"
 
-#include "Algo/IsSorted.h"
 #include "MeshPartition.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCompiledSection.h"
@@ -12,7 +11,6 @@
 #include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionMeshBuilder.h"
 #include "MeshPartitionModifierComponent.h"
-#include "MeshPartitionWorldPartitionHelpers.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
 #include "MaterialCache/MaterialCache.h"
@@ -20,7 +18,6 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionHandle.h"
-#include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionLevelHelper.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "Misc/PackagePath.h"
@@ -43,52 +40,6 @@ static TAutoConsoleVariable<bool> CVarFillModifiersToProcess(
 
 namespace UE::MeshPartition
 {
-
-struct FModifierGroupBuildCacheKey
-{
-	FGuid MeshPartitionGUID;
-	FName BuildVariantName;
-	TArray<FSoftObjectPath> BaseModifierPaths;
-
-	bool operator==(const FModifierGroupBuildCacheKey& InOther) const
-	{
-		return MeshPartitionGUID == InOther.MeshPartitionGUID
-			&& BuildVariantName == InOther.BuildVariantName
-			&& BaseModifierPaths == InOther.BaseModifierPaths;
-	}
-
-	friend uint32 GetTypeHash(const FModifierGroupBuildCacheKey& InKey)
-	{
-		return HashCombine(HashCombine(GetTypeHash(InKey.MeshPartitionGUID), GetTypeHash(InKey.BuildVariantName)), HashBaseModifierPaths(InKey.BaseModifierPaths));
-	}
-
-	// Compute a stable hash from the sorted base modifier paths on the BuildInfo.
-	static uint32 HashBaseModifierPaths(const TArray<FSoftObjectPath>& InBaseModifierPaths)
-	{
-		// HashCombine is order-dependent; paths must be sorted for deterministic results.
-		ensure(Algo::IsSorted(InBaseModifierPaths, [](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.GetAssetPath().Compare(B.GetAssetPath()) < 0; }));
-
-		uint32 Hash = 0;
-		for (const FSoftObjectPath& Path : InBaseModifierPaths)
-		{
-			Hash = HashCombine(Hash, GetTypeHash(Path));
-		}
-		return Hash;
-	}
-};
-
-struct FCachedModifierGroupBuild
-{
-	TSharedPtr<const FSectionChannels> Channels;
-	TMap<FIntVector, TSharedPtr<const FMeshData>> CellMeshes;		// Keyed by absolute world-space grid coordinate
-	FModifierGroup ModifierGroup;
-	FGuid ModifiersHash;										// Computed once on cache miss, reused for subsequent siblings
-};
-
-struct FModifierGroupBuildCache
-{
-	TMap<FModifierGroupBuildCacheKey, FCachedModifierGroupBuild> Entries;
-};
 
 // Resolver that remaps modifier paths from the editor world package to the transient
 // BuilderPackage so that ResolveModifierPtrs finds the instanced actors loaded there.
@@ -119,96 +70,6 @@ private:
 
 namespace MeshPartitionSeparateWorldBuilderLocals
 {
-
-void ApplyGridCellToSection(ACompiledSection*					InCompiledSection,
-							const FCachedModifierGroupBuild&	InCachedBuild,
-							UMeshPartitionEditorComponent*		InEditorComponent,
-							const bool							bInBuildChannelResources)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::ApplyGridCellToSection);
-
-	const FCompiledSectionBuildInfo& BuildInfo = InCompiledSection->GetBuildInfo();
-	const FIntVector& GridCellCoord = BuildInfo.GridCellCoord;
-
-	const TSharedPtr<const FMeshData>* CellMeshPtr = InCachedBuild.CellMeshes.Find(GridCellCoord);
-
-	if (!CellMeshPtr || !*CellMeshPtr)
-	{
-		UE_LOGF(LogMegaMeshEditor, Verbose, "No geometry for grid cell (%d,%d,%d) — leaving as placeholder.", GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z);
-		return;
-	}
-
-	// Channels are only built when the variant opts into channel resources; require them only then.
-	if (bInBuildChannelResources && !ensure(InCachedBuild.Channels.IsValid()))
-	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "No section channels for grid cell (%d,%d,%d) — leaving as placeholder.", GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z);
-		return;
-	}
-
-	InEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, *CellMeshPtr, InCachedBuild.Channels, InCachedBuild.ModifierGroup);
-	InCompiledSection->SetIsPlaceholder(false);
-
-	UE_LOGF(LogMegaMeshEditor, Verbose, "Built grid cell (%d,%d,%d): %p %ls (%d vertices, %d tris)",
-		   GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z, InCompiledSection, *InCompiledSection->GetActorNameOrLabel(),
-		   (*CellMeshPtr)->VertexCount(), (*CellMeshPtr)->TriangleCount());
-}
-
-// Splits the full mesh into grid cells, stores the result in the build cache, and
-// returns a pointer to the cached entry. Returns nullptr if the split could not be
-// performed (caller falls through to single-section path).
-FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInfo&				InBuildInfo,
-												  const FBuildTaskHandle&						InTaskHandle,
-												  FModifierGroup&&								InModifierGroup,
-												  FModifierGroupBuildCache&						InCache)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::SplitAndCacheGridBuild);
-
-	// Read from BuildInfo — set by the WorldUpdater when creating placeholders.
-	// ResolveGridFromPipeline requires access to WP RuntimeHash, which is not
-	// available in the PIE world; the editor world resolved and stamped it at placeholder creation.
-	const FGridSettings& GridSettings = InBuildInfo.GridSettings;
-	TSharedPtr<const FMeshData> ProcessedMesh = InTaskHandle.GetTask()->GetMesh();
-
-	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split build: GridCellCoord=(%d,%d,%d) CellSize=%u bIs2D=%d MeshBounds=[%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f]",
-			InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z, GridSettings.CellSize, GridSettings.bIs2D ? 1 : 0,
-		   ProcessedMesh ? ProcessedMesh->GetBounds().Min.X : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Min.Y : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Min.Z : 0.0,
-		   ProcessedMesh ? ProcessedMesh->GetBounds().Max.X : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Max.Y : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Max.Z : 0.0);
-
-	if (!GridSettings.IsGridSplit() || !ProcessedMesh)
-	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "Grid cell size could not be resolved for grid-split build — falling back to single-section.");
-		return nullptr;
-	}
-
-	// Split the full mesh into grid cells keyed by absolute world-space coordinates.
-	// Absolute coordinates decouple this path from the WorldUpdater's placeholder creation:
-	// both derive cell coordinates from world position and cell size alone, independent of
-	// the bounding box used to enumerate cells. Extra cells (from modifiers growing the mesh
-	// beyond ComputeBaseBounds) simply won't match any placeholder and are harmlessly skipped.
-	// The task's Transform was populated from BuilderSettings.Transform (= MeshPartition actor's LocalToWorld)
-	// when the build task was created -- see MeshPartitionMeshBuilder.cpp:1367. Forwarding it here aligns
-	// grid cells with the WP runtime grid when the actor is translated.
-	const FTransform& LocalToWorld = InTaskHandle.GetTask()->GetTransform();
-	TMap<FIntVector, FMeshData> RawCellMeshes = GridHelpers::BuildGridCellMeshes(*ProcessedMesh, GridSettings, LocalToWorld);
-
-	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split produced %d non-empty cells (GridCellCoord=(%d,%d,%d)).",
-		   RawCellMeshes.Num(), InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z);
-
-	FCachedModifierGroupBuild NewCache;
-	NewCache.Channels = InTaskHandle.GetTask()->GetSectionChannels();
-	NewCache.CellMeshes.Reserve(RawCellMeshes.Num());
-
-	for (TPair<FIntVector, FMeshData>& CellEntry : RawCellMeshes)
-	{
-		NewCache.CellMeshes.Add(CellEntry.Key, MakeShared<const FMeshData>(MoveTemp(CellEntry.Value)));
-	}
-
-	NewCache.ModifierGroup = MoveTemp(InModifierGroup);
-	NewCache.ModifiersHash = InBuildInfo.ModifiersHash;
-
-	FModifierGroupBuildCacheKey CacheKey{InBuildInfo.MegaMeshGUID, InBuildInfo.BuildVariantName, InBuildInfo.BaseModifierPaths};
-	return &InCache.Entries.Add(CacheKey, MoveTemp(NewCache));
-}
 
 // Walks every level-instance child container under InEditorWorldPartition and appends an
 // FWorldPartitionRuntimeCellObjectMapping for each non-ALevelInstance actor desc.
@@ -560,13 +421,6 @@ FSeparateWorldBuilder::FBuilderWorldScope::FBuilderWorldScope(FSeparateWorldBuil
 
 FSeparateWorldBuilder::FBuilderWorldScope::~FBuilderWorldScope()
 {
-	// Cache entries reference modifier actors loaded into BuilderWorld and must be
-	// released before the world holding them is torn down.
-	if (Owner.GroupBuildCache)
-	{
-		Owner.GroupBuildCache->Entries.Empty();
-	}
-
 	check(Owner.BuilderWorld);
 	Owner.BuilderWorld->DestroyWorld(false /*bBroadcastWorldDestroyedEvent*/);
 	GEngine->DestroyWorldContext(Owner.BuilderWorld);
@@ -597,6 +451,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	}
 
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo = InCompiledSection->GetBuildInfo();
+	const FBox& SectionBounds = InCompiledSection->GetPlaceholderBounds();
 
 	// Fix PIE paths early so that all downstream uses (cache keys, modifier group building,
 	// and world naming) operate on consistent editor-world paths.
@@ -670,32 +525,6 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	check(MeshPartitionEditorComponent);
 	check(MeshPartitionEditorComponent->GetWorld() == CompiledSectionWorld);
 
-	// --- Grid-split cache: check for an existing build before doing expensive work ---
-	if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && BuildInfo.GridSettings.IsGridSplit())
-	{
-		if (!GroupBuildCache)
-		{
-			GroupBuildCache = MakeShared<FModifierGroupBuildCache>();
-		}
-
-		FModifierGroupBuildCacheKey CacheKey{BuildInfo.MegaMeshGUID, InBuildVariantName, BuildInfo.BaseModifierPaths};
-
-		if (FCachedModifierGroupBuild* CachedBuild = GroupBuildCache->Entries.Find(CacheKey))
-		{
-			UE_LOGF(LogMegaMeshEditor, Verbose, "Grid build cache hit for group %ls — skipping mesh rebuild.", *BuildInfo.ModifierSetHash.ToString());
-
-			// Stamp the PIE-fixed BuildInfo with the cached ModifiersHash so the section
-			// carries correct metadata (matching what the first sibling received on cache miss).
-			BuildInfo.ModifiersHash = CachedBuild->ModifiersHash;
-			InCompiledSection->SetBuildInfo(BuildInfo);
-
-			MeshPartitionSeparateWorldBuilderLocals::ApplyGridCellToSection(InCompiledSection, *CachedBuild, MeshPartitionEditorComponent, BuildVariant.bBuildChannelResources);
-			return;
-		}
-	}
-
-	// --- Full mesh build (shared between grid miss and non-grid paths) ---
-
 	MeshPartition::FModifierGroup ModifierGroup = Descriptors->BuildModifierGroupForBaseModifierPaths(BuildInfo.BaseModifierPaths);
 
 	if (!ensure(BuildInfo.MegaMeshPath.IsValid()))
@@ -739,8 +568,8 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		}
 
 		BuilderSettings.TypePriorities = Definition->GetModifierTypePriorities();
-		// BuilderSettings.FilterBounds = ;				// optional bounds
-		// BuilderSettings.ModifierFilter = ...;		// Optional filter function for the list of modifiers to process.
+		BuilderSettings.FilterBounds = { Geometry::FOrientedBox3d(FBox3d(SectionBounds)) };
+		BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::InclusiveCut;
 		BuilderSettings.MaxSectionComplexity = BuildVariant.MaxSectionComplexity;
 		BuilderSettings.bRecomputeNormals = false;
 		BuilderSettings.bRecomputeTangents = false;		// not yet supported
@@ -773,25 +602,6 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	check(TaskHandle.IsCompleted());
 
-	// --- Grid-split: split mesh, cache, and apply the requested cell ---
-	if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && BuildInfo.GridSettings.IsGridSplit())
-	{
-		FCachedModifierGroupBuild* CachedBuild = MeshPartitionSeparateWorldBuilderLocals::SplitAndCacheGridBuild(BuildInfo, TaskHandle, MoveTemp(ModifierGroup), *GroupBuildCache);
-
-		if (CachedBuild != nullptr)
-		{
-			MeshPartitionSeparateWorldBuilderLocals::ApplyGridCellToSection(InCompiledSection, *CachedBuild, MeshPartitionEditorComponent, BuildVariant.bBuildChannelResources);
-		}
-		else
-		{
-			UE_LOGF(LogMegaMeshEditor, Warning, "Grid-split build failed for compiled section %ls — section left as placeholder.",
-				    *InCompiledSection->GetActorNameOrLabel());
-		}
-
-		return;
-	}
-
-	// --- Non-grid path (bSplitSectionsToMatchWorldPartitionRuntimeGrid == false) ---
 	TSharedPtr<const FMeshData> ProcessedMesh = TaskHandle.GetTask()->GetMesh();
 	TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = TaskHandle.GetTask()->GetSectionChannels();
 
@@ -800,6 +610,14 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	if (ensure(ProcessedMesh.IsValid()) && bChannelsValidOrSkipped)
 	{
+		if (ProcessedMesh->TriangleCount() == 0)
+		{
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Skipping empty placeholder compiled section: %p %ls (%d bases)",
+				   InCompiledSection, *InCompiledSection->GetActorNameOrLabel(), BuildInfo.BaseModifierPaths.Num());
+			InCompiledSection->Destroy();
+			return;
+		}
+
 		MeshPartitionEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, ProcessedMesh, SectionChannel, ModifierGroup);
 		InCompiledSection->SetIsPlaceholder(false);
 
@@ -830,10 +648,8 @@ void FSeparateWorldBuilder::Tick()
 	TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>> SectionsToBuild;
 	Swap(SectionsToBuild, CompiledSectionsToBuild);
 
-	// Bucket sections by their MeshPartition asset path so the BuilderWorld and
-	// GroupBuildCache lifetimes span every section that may share a cached modifier
-	// group build. Without this, a sibling grid-cell section that hits the cache
-	// would resolve modifier ptrs against a world that was already torn down.
+	// Bucket sections by their MeshPartition asset path so sections for the same
+	// MeshPartition can be built in one transient BuilderWorld.
 	TMap<FSoftObjectPath, TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>>> SectionsByMeshPartition;
 	int32 TotalSections = 0;
 
@@ -868,9 +684,7 @@ void FSeparateWorldBuilder::Tick()
 	int32 SectionIndex = 0;
 
 	// TODO: bucketing collapses world-switch cost within a single Tick, but successive
-	// Ticks that re-process the same MeshPartition still pay full init+teardown each
-	// time. Cross-Tick cache preservation (detaching cached actor refs from the world)
-	// would close the gap; tracked as a follow-up.
+	// Ticks that re-process the same MeshPartition still pay full init+teardown each time.
 	for (const TPair<FSoftObjectPath, TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>>>& Bucket : SectionsByMeshPartition)
 	{
 		FBuilderWorldScope Scope(*this, Bucket.Key.GetAssetPath().GetAssetName().ToString());
@@ -896,11 +710,6 @@ void FSeparateWorldBuilder::Tick()
 void FSeparateWorldBuilder::ClearRequests()
 {
 	CompiledSectionsToBuild.Empty();
-}
-
-FSeparateWorldBuilder::~FSeparateWorldBuilder()
-{
-	// GroupBuildCache is destroyed automatically via TSharedPtr
 }
 
 } // namespace UE::MeshPartition
