@@ -201,7 +201,9 @@ export class AutoBranchUpdater implements Bot {
 				const userMessages = await Promise.all(
 					Array.from(uniqueUsers.entries()).map(async ([username, userInfo]) => {
 						const pingTarget = await slackMessages!.getPingTarget(userInfo.emailPromise, username)
-						const changeList = userInfo.changes.map(change => `<${this.p4.swarmURL}/changes/${change.change}|CL ${change.change}>`).join(', ')
+						const changeList = userInfo.changes.map(change => this.p4.swarmURL
+							? `<${this.p4.swarmURL}/changes/${change.change}|CL ${change.change}>`
+							: `CL ${change.change}`).join(', ')
 						return `${pingTarget} (${changeList})`
 					})
 				)
