@@ -8,6 +8,9 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "EngineLogs.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "UObject/Class.h"
 #include "UAFTestVars.h"
 #include "Variables/AnimNextVariableReference.h"
 
@@ -814,6 +817,9 @@ namespace
 template<typename TOld, typename TNew>
 TNew MismatchRoundTrip(const TOld& OldInstance)
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Fatal);
+	FLogScopedVerbosityOverride ClassLogSuppressor(&LogClass, ELogVerbosity::Error);
+
 	UScriptStruct* OldStruct = TOld::StaticStruct();
 	UScriptStruct* NewStruct = TNew::StaticStruct();
 
@@ -1141,6 +1147,8 @@ TEST_CASE("FBindableEnum.MismatchedTag.Fail.FromBool", "[UAF][unit][MustPass]")
 
 TEST_CASE("FBindableStruct.MismatchedTag.Fail.UnresolvableStruct", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Fatal);
+
     /* Hand-craft a FPropertyTag with a struct type that doesn't exist. */
 	FPropertyTag FakeTag;
 	FakeTag.Type = NAME_StructProperty;
@@ -1169,6 +1177,8 @@ TEST_CASE("FBindableStruct.MismatchedTag.Fail.UnresolvableStruct", "[UAF][unit][
 
 TEST_CASE("FBindableEnum.MismatchedTag.Fail.UnresolvableEnum", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Fatal);
+
     /* Hand-craft a FPropertyTag with an enum type that doesn't exist. */
 	FPropertyTag FakeTag;
 	FakeTag.Type = NAME_EnumProperty;
@@ -1202,6 +1212,8 @@ TEST_CASE("FBindableEnum.MismatchedTag.Fail.UnresolvableEnum", "[UAF][unit][Must
 
 TEST_CASE("FBindableObject.MismatchedTag.Upgrade.UnresolvableClass", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Fatal);
+
 	/* Hand-craft a tag with an object class that doesn't exist.
 	 * The object itself is null, so GetClass() fallback also returns null. */
 	FPropertyTag FakeTag;
