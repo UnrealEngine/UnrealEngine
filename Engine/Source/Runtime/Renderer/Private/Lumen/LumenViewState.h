@@ -268,6 +268,8 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> ProbeInterpolationMisses;
 	TRefCountPtr<FRDGPooledBuffer> ProbeAdaptiveIndices;
 	TRefCountPtr<FRDGPooledBuffer> ProbeValid;
+	TRefCountPtr<FRDGPooledBuffer> AllocatedProbeData;
+	TRefCountPtr<FRDGPooledBuffer> DispatchAllocatedProbesIndirectArgs;
 
 	void ReleaseTextures()
 	{
@@ -288,6 +290,8 @@ public:
 		ProbeInterpolationMisses.SafeRelease();
 		ProbeAdaptiveIndices.SafeRelease();
 		ProbeValid.SafeRelease();
+		AllocatedProbeData.SafeRelease();
+		DispatchAllocatedProbesIndirectArgs.SafeRelease();
 	}
 
 #if WITH_MGPU
@@ -312,6 +316,8 @@ public:
 		TRANSFER_LUMEN_RESOURCE(ProbeInterpolationMisses);
 		TRANSFER_LUMEN_RESOURCE(ProbeAdaptiveIndices);
 		TRANSFER_LUMEN_RESOURCE(ProbeValid);
+		TRANSFER_LUMEN_RESOURCE(AllocatedProbeData);
+		TRANSFER_LUMEN_RESOURCE(DispatchAllocatedProbesIndirectArgs);
 
 		#undef TRANSFER_LUMEN_RESOURCE
 	}
