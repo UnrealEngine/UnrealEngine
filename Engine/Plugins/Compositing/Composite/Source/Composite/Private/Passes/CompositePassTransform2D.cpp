@@ -35,7 +35,7 @@ class FCompositePassTransform2DShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, bCropToFrame)
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(FVector4f, CropInsets)
-		SHADER_PARAMETER(FVector4f, CropSoftnessSides)
+		SHADER_PARAMETER(FVector4f, CropSoftnessPerSide)
 		SHADER_PARAMETER(uint32, CropFalloff)
 		SHADER_PARAMETER(FVector4f, InputUVBilinearBounds)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -64,26 +64,20 @@ namespace UE::Composite::Private
 			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("Transform2DCompositePass"));
 		}
 
-		// Minification anti-aliasing: the input has no mip chain, so a single bilinear tap
-		// undersamples whenever the transform shrinks the image (ScaleUV > 1 = sampling scale
-		// up = image smaller on screen) and detailed content shimmers. Copy the input into a
-		// mipped texture, generate the chain, and sample it anisotropically — the shader's UV
-		// math has valid screen-space derivatives, so the hardware picks the correct mip and
-		// filter footprint, including under rotation and non-uniform scale.
+		// Minification AA: the input has no mip chain, so a single bilinear tap undersamples when the
+		// transform shrinks the image (ScaleUV > 1) and detail shimmers. Copy into a mipped texture and
+		// sample anisotropically; the shader's UVs have valid derivatives so the hardware picks the mip.
 		FScreenPassTexture SampledInput = Input;
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 
-		// The mip path copies the input into a render-targetable, mipped texture and runs GenerateMips.
-		// That requires a format that supports both render-target and mip generation; block-compressed
-		// plates (e.g. PF_DXT1/BC*) do not, and attempting it makes the RHI fail texture allocation
-		// (invalid size) and fatal. Gate the mip path on those capabilities; otherwise fall back to the
-		// plain bilinear sample (no minification AA, but correct and safe).
+		// GenerateMips needs a render-targetable, mip-capable format; block-compressed plates (PF_DXT1/BC*)
+		// aren't, and attempting the copy makes the RHI fatal on texture allocation. Gate on capabilities and
+		// otherwise fall back to the plain bilinear sample (no minification AA, but safe).
 		const EPixelFormat InputFormat = Input.Texture->Desc.Format;
 		const bool bFormatSupportsMipChain = RHIPixelFormatHasCapabilities(
 			InputFormat, EPixelFormatCapabilities::RenderTarget | EPixelFormatCapabilities::TextureMipmaps);
-		// A degenerate (zero-area) ViewRect would make the mip texture 0-sized and FloorLog2(0) ill-defined,
-		// turning the carefully-gated mip path into the very RHI allocation fatal it guards against; require a
-		// real rect and otherwise fall through to the plain bilinear sample (correct, just no minification AA).
+		// A zero-area ViewRect makes the mip texture 0-sized and FloorLog2(0) ill-defined (the same RHI fatal
+		// this path guards against), so require a real rect before taking it.
 		const FIntPoint ViewSize = Input.ViewRect.Size();
 		const bool bMinifying = bMipFilter
 			&& bFormatSupportsMipChain
@@ -91,15 +85,12 @@ namespace UE::Composite::Private
 			&& (ScaleUV.X > 1.0f + UE_KINDA_SMALL_NUMBER || ScaleUV.Y > 1.0f + UE_KINDA_SMALL_NUMBER);
 		if (bMinifying)
 		{
-			// Build the mip chain over the input's ViewRect only, not its full (pooled) extent. The input is
-			// commonly a sub-rect of a larger pooled texture whose out-of-ViewRect region holds stale garbage;
-			// generating mips over the whole extent folds that garbage into the coarse mips and bleeds it back
-			// along the frame edge under minification. Copying just the ViewRect into a tight texture (mip 0 at
-			// the origin) keeps every mip level built purely from valid content, and AM_Clamp then edge-extends
-			// the true content border rather than a neighbouring texel.
+			// Build mips over the ViewRect only: the input is usually a sub-rect of a larger pooled texture whose
+			// surrounding texels are stale garbage, and mipping the full extent folds that into coarse mips and
+			// bleeds it along the frame edge. Copy the ViewRect into a tight texture (mip 0 at origin) instead.
 			const uint8 NumMips = static_cast<uint8>(FMath::FloorLog2(static_cast<uint32>(FMath::Max(ViewSize.X, ViewSize.Y))) + 1);
-			// No TexCreate_UAV: FGenerateMips auto-detects the raster path, which works for any
-			// renderable format (BGRA8 lacks typed-UAV support on some RHIs).
+			// No TexCreate_UAV: FGenerateMips picks the raster path, which any renderable format supports
+			// (BGRA8 lacks typed-UAV support on some RHIs).
 			const FRDGTextureDesc MipChainDesc = FRDGTextureDesc::Create2D(
 				ViewSize, Input.Texture->Desc.Format, FClearValueBinding::Black,
 				TexCreate_ShaderResource | TexCreate_RenderTargetable, NumMips);
@@ -111,7 +102,7 @@ namespace UE::Composite::Private
 			AddCopyTexturePass(GraphBuilder, Input.Texture, MipChain, CopyInfo);
 			FGenerateMips::Execute(GraphBuilder, InView.GetFeatureLevel(), MipChain, FGenerateMipsParams{ SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp });
 
-			// The content now fills the tight texture from its origin, so the sampled ViewRect is the whole texture.
+			// Content fills the tight texture from the origin, so the sampled ViewRect is the whole texture.
 			SampledInput = FScreenPassTexture(MipChain, FIntRect(FIntPoint::ZeroValue, ViewSize));
 			InputSampler = TStaticSamplerState<SF_AnisotropicLinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		}
@@ -123,9 +114,8 @@ namespace UE::Composite::Private
 			FScreenPassTextureViewport(Output),
 			FScreenTransform::ETextureBasis::TexelPosition,
 			FScreenTransform::ETextureBasis::ViewportUV);
-		// Map from the sampled texture, not the original input: the minification path copies the ViewRect into a
-		// tight mip texture at the origin, so its ViewRect/Extent differ from the pooled input. In the non-mip
-		// path SampledInput aliases Input, so this is unchanged there.
+		// Map from the sampled texture, not the original input: the mip path copies the ViewRect into a tight
+		// texture at the origin, so its ViewRect/Extent differ. Non-mip path aliases Input, so it's unchanged.
 		Parameters->OutputViewportUVToInputTextureUV = FScreenTransform::ChangeTextureBasisFromTo(
 			FScreenPassTextureViewport(SampledInput),
 			FScreenTransform::ETextureBasis::ViewportUV,
@@ -138,12 +128,11 @@ namespace UE::Composite::Private
 		Parameters->bCropToFrame = bCropToFrame ? 1u : 0u;
 		Parameters->bInvertedAlpha = Metadata.bInvertedAlpha ? 1u : 0u;
 		Parameters->CropInsets = CropInsets;
-		Parameters->CropSoftnessSides = CropSoftnessSides;
+		Parameters->CropSoftnessPerSide = CropSoftnessPerSide;
 		Parameters->CropFalloff = static_cast<uint32>(CropFalloff);
 
-		// Bilinear-safe UV bounds (half-texel inset of the sampled input's ViewRect). The input is commonly a
-		// sub-rect of a larger pooled texture; the shader clamps the sampled UV to this so the frame-edge tap
-		// can't bleed neighbouring/garbage texels in (a 1px rim, visible once any non-identity transform runs).
+		// Bilinear-safe UV bounds (half-texel inset of the sampled ViewRect). The input is usually a sub-rect of
+		// a pooled texture; the shader clamps to this so the edge tap can't bleed neighbouring texels (a 1px rim).
 		const FScreenPassTextureViewportParameters InputViewportParams =
 			GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(SampledInput));
 		Parameters->InputUVBilinearBounds = FVector4f(
@@ -188,28 +177,12 @@ UCompositePassTransform2D::UCompositePassTransform2D(const FObjectInitializer& O
 {
 }
 
-void UCompositePassTransform2D::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (CropSoftness_DEPRECATED > 0.0f)
-	{
-		CropSoftnessPerSide = FVector4f(CropSoftness_DEPRECATED, CropSoftness_DEPRECATED, CropSoftness_DEPRECATED, CropSoftness_DEPRECATED);
-		CropSoftness_DEPRECATED = 0.0f;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-}
-
 #if WITH_EDITOR
 namespace
 {
-	// Clamp a manual scale so its magnitude stays within [MinManualScale, MaxManualScale] while preserving
-	// sign (a negative value is a mirror/flip). Matches the gizmo's ClampSignedScale, so a details-panel edit
-	// can't produce a 0 — which CalculateScale's SafeDivide would collapse into a blank, hard-to-recover
-	// frame — or a scale outside the band the gizmo itself enforces.
+	// Clamp a manual scale's magnitude to [MinManualScale, MaxManualScale], preserving sign (negative = flip).
+	// Mirrors the gizmo's ClampSignedScale so a details-panel edit can't collapse an axis to 0 (which
+	// CalculateScale's SafeDivide would turn into a blank, hard-to-recover frame).
 	float ClampSignedManualScale(float InValue)
 	{
 		const float Sign = (InValue < 0.0f) ? -1.0f : 1.0f;
@@ -277,7 +250,7 @@ FCompositeCorePassProxy* UCompositePassTransform2D::GetProxy(const UE::Composite
 	Proxy->Pivot = Pivot;
 	Proxy->bCropToFrame = bCropToFrame;
 	Proxy->CropInsets = CropInsets;
-	Proxy->CropSoftnessSides = CropSoftnessPerSide;
+	Proxy->CropSoftnessPerSide = CropSoftnessPerSide;
 	Proxy->CropFalloff = CropFalloff;
 	Proxy->bMipFilter = bMipFilter;
 
