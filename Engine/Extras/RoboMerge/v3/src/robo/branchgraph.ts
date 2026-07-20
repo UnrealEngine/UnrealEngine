@@ -245,7 +245,7 @@ if (botname === '__TEST__') {
 			enabled: !options.disabled,
 			allowDeadend: !options.disallowDeadend,
 			changelistParser: BranchGraph._getConfig(options.changelistParser, this.config.changelistParser) || null,
-			resolver: options.resolver || null,
+			resolver: BranchGraph._getConfig(options.resolver, this.config.resolver) || null,
 			triager: options.triager || null,
 			nagSchedule: options.nagSchedule || null,
 			nagAcknowledgedSchedule: options.nagAcknowledgedSchedule || null,
