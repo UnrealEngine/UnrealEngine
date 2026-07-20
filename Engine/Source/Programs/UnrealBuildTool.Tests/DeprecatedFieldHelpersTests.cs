@@ -2,14 +2,13 @@
 
 using System;
 using EpicGames.Core;
-using JsonExtensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool.Tests
 {
 	[TestClass]
-	public class JsonExtensionsTests
+	public class DeprecatedFieldHelpersTests
 	{
 		public enum TestEnum
 		{

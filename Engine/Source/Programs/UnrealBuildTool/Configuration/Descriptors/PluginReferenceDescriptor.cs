@@ -2,7 +2,6 @@
 
 using System.Diagnostics;
 using EpicGames.Core;
-using JsonExtensions;
 
 namespace UnrealBuildTool
 {
