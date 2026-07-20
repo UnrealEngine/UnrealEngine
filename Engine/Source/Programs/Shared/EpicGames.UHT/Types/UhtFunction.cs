@@ -1056,26 +1056,9 @@ namespace EpicGames.UHT.Types
 				case UhtFunctionType.Delegate:
 				case UhtFunctionType.SparseDelegate:
 
-					// Check for shadowing if requested
-					if (options.HasAnyFlags(UhtValidationOptions.Shadowing))
-					{
-						UhtType? existing = Outer!.FindEngineType(UhtFindOptions.DelegateFunction | UhtFindOptions.SelfOnly, EngineName);
-						if (existing != null && existing != this)
-						{
-							this.LogError($"Can't override delegate signature function '{SourceName}'");
-						}
-					}
-
 					// Disable shadow checks for delegates
 					options &= ~UhtValidationOptions.Shadowing;
 					break;
-			}
-
-			// Make sure this isn't a duplicate type.  In some ways this has already been check above
-			UhtType? existingType = Outer!.FindEngineType(UhtFindOptions.Function | UhtFindOptions.SelfOnly, EngineName);
-			if (existingType != null && existingType != this)
-			{
-				this.LogError($"'{EngineName}' conflicts with '{existingType.FullName}'");
 			}
 
 			// Do a more generic validation of the arguments

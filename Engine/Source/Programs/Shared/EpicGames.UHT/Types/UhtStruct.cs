@@ -221,10 +221,34 @@ namespace EpicGames.UHT.Types
 		{
 			foreach (UhtType type in Children)
 			{
-				_sourceNameTable.Add(type, globalSymbolTable.SourceIndices.Add(type.SourceName));
-				if (type.EngineType.HasEngineName())
+				UhtEngineType engineType = type.EngineType;
 				{
-					_engineNameTable.Add(type, globalSymbolTable.EngineIndices.Add(type.EngineName));
+					int sourceSymbolIndex = globalSymbolTable.SourceIndices.Add(type.SourceName);
+					UhtFindOptions sourceUniqueOptions = engineType.SourceNameLocallyUniqueFindOptions;
+					if (sourceUniqueOptions != UhtFindOptions.None)
+					{
+						UhtValueFastList<UhtType> found = _sourceNameTable.FindTypes(sourceUniqueOptions, sourceSymbolIndex);
+						foreach (UhtType existingType in found)
+						{
+							UhtGlobalSymbolTable.DuplicateSourceNameError(type, existingType);
+						}
+					}
+					_sourceNameTable.Add(type, sourceSymbolIndex);
+				}
+
+				if (engineType.HasEngineName)
+				{
+					int engineSymbolIndex = globalSymbolTable.EngineIndices.Add(type.EngineName);
+					UhtFindOptions engineUniqueOptions = type.EngineType.EngineNameLocallyUniqueFindOptions;
+					if (engineUniqueOptions != UhtFindOptions.None)
+					{
+						UhtValueFastList<UhtType> found = _engineNameTable.FindTypes(engineUniqueOptions, engineSymbolIndex);
+						foreach (UhtType existingType in found)
+						{
+							UhtGlobalSymbolTable.DuplicateEngineNameError(type, existingType);
+						}
+					}
+					_engineNameTable.Add(type, engineSymbolIndex);
 				}
 			}
 			base.PopulateLocalSymbolTable(globalSymbolTable);
@@ -235,7 +259,7 @@ namespace EpicGames.UHT.Types
 		{
 			UhtGlobalSymbolTable globalSymbolTable = newType.Session.GetGlobalSymbolTableNoLock();
 			bool replaced = _sourceNameTable.Replace(oldType, newType, globalSymbolTable.SourceIndices.Find(oldType.SourceName), false);
-			if (oldType.EngineType.HasEngineName())
+			if (oldType.EngineType.HasEngineName)
 			{
 				replaced |= _engineNameTable.Replace(oldType, newType, globalSymbolTable.EngineIndices.Find(oldType.EngineName), false);
 			}

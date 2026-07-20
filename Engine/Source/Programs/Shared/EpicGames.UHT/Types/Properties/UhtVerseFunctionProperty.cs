@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
@@ -90,15 +91,14 @@ namespace EpicGames.UHT.Types
 				case UhtPropertyTextType.VerseMangledType:
 					{
 						builder.Append("tuple(");
-						bool first = true;
-						foreach (UhtType argumentType in SignatureDelegate.ParameterProperties.Span)
+						ReadOnlySpan<UhtType> parameterSpan = SignatureDelegate.ParameterProperties.Span;
+						for (int index = 0; index < parameterSpan.Length; index++)
 						{
-							if (first)
+							if (index != 0)
 							{
 								builder.Append(',');
-								first = false;
 							}
-							UhtProperty argument = (UhtProperty)argumentType;
+							UhtProperty argument = (UhtProperty)parameterSpan[index];
 							builder.AppendPropertyText(argument, textType, false);
 						}
 						builder.Append(")->");
@@ -127,15 +127,15 @@ namespace EpicGames.UHT.Types
 							builder.Append("void");
 						}
 						builder.Append('(');
-						bool first = true;
-						foreach (UhtType argumentType in SignatureDelegate.ParameterProperties.Span)
+
+						ReadOnlySpan<UhtType> parameterSpan = SignatureDelegate.ParameterProperties.Span;
+						for (int index = 0; index < parameterSpan.Length; index++)
 						{
-							if (first)
+							if (index != 0)
 							{
 								builder.Append(',');
-								first = false;
 							}
-							UhtProperty argument = (UhtProperty)argumentType;
+							UhtProperty argument = (UhtProperty)parameterSpan[index];
 							builder.AppendPropertyText(argument, textType, false);
 						}
 						builder.Append(")>");

@@ -95,7 +95,7 @@ namespace EpicGames.UHT.Utils
 		public UhtTypeRef(UhtType type)
 		{
 			Type = type;
-			MatchOptions = type.EngineType.FindOptions();
+			MatchOptions = type.EngineType.ToFindOptions;
 		}
 
 		/// <summary>
@@ -150,7 +150,7 @@ namespace EpicGames.UHT.Utils
 			{
 				throw new UhtIceException("Attempt to replace a type where the name doesn't already exist");
 			}
-			if (!UpdateSymbol(oldType, newType, newType.EngineType.FindOptions(), symbolIndex))
+			if (!UpdateSymbol(oldType, newType, newType.EngineType.ToFindOptions, symbolIndex))
 			{
 				if (throwOnNotFound)
 				{
@@ -448,9 +448,9 @@ namespace EpicGames.UHT.Utils
 				}
 			}
 
-			if (engineExtendedType.FindOptions() != UhtFindOptions.None)
+			if (engineExtendedType.ToFindOptions != UhtFindOptions.None)
 			{
-				if (engineExtendedType.MustNotBeReserved())
+				if (engineExtendedType.MustNotBeReserved)
 				{
 					if (s_reservedNames.Contains(type.EngineName))
 					{
@@ -460,23 +460,45 @@ namespace EpicGames.UHT.Utils
 
 				SourceTypes.Add(type, SourceIndices.Add(type.SourceName));
 
-				if (engineExtendedType.HasEngineName())
+				if (engineExtendedType.HasEngineName)
 				{
 					int caselessSymbolIndex = EngineIndices.Add(type.EngineName);
-					UhtFindOptions uniqueOptions = engineExtendedType.MustBeUniqueFindOptions();
+					UhtFindOptions uniqueOptions = engineExtendedType.EngineNameGloballyUniqueFindOptions;
 					if (uniqueOptions != UhtFindOptions.None)
 					{
-						UhtValueFastList<UhtType> found = EngineTypes.FindTypesInPackage(type.Package, engineExtendedType.MustBeUniqueFindOptions(), caselessSymbolIndex);
+						UhtValueFastList<UhtType> found = EngineTypes.FindTypesInPackage(type.Package, uniqueOptions, caselessSymbolIndex);
 						foreach (UhtType existingType in found)
 						{
-							type.HeaderFile.LogError(type.LineNumber,
-								$"{engineExtendedType.CapitalizedText} '{type.SourceName}' shares engine name '{type.EngineName}' with " +
-								$"{existingType.EngineType.LowercaseText} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
+							DuplicateEngineNameError(type, existingType);
 						}
 					}
 					EngineTypes.Add(type, caselessSymbolIndex);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Generate an error message for a duplicate source name
+		/// </summary>
+		/// <param name="duplicateType"></param>
+		/// <param name="existingType"></param>
+		public static void DuplicateSourceNameError(UhtType duplicateType, UhtType existingType)
+		{
+			duplicateType.HeaderFile.LogError(duplicateType.LineNumber,
+				$"{duplicateType.EngineType.CapitalizedText} '{duplicateType.SourceName}' shares source name with " +
+				$"{existingType.EngineType.LowercaseText} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
+		}
+
+		/// <summary>
+		/// Generate an error message for a duplicate engine name
+		/// </summary>
+		/// <param name="duplicateType"></param>
+		/// <param name="existingType"></param>
+		public static void DuplicateEngineNameError(UhtType duplicateType, UhtType existingType)
+		{
+			duplicateType.HeaderFile.LogError(duplicateType.LineNumber,
+				$"{duplicateType.EngineType.CapitalizedText} '{duplicateType.SourceName}' shares engine name '{duplicateType.EngineName}' with " +
+				$"{existingType.EngineType.LowercaseText} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
 		}
 
 		/// <summary>
@@ -489,7 +511,7 @@ namespace EpicGames.UHT.Utils
 		public void Replace(UhtType oldType, UhtType newType)
 		{
 			SourceTypes.Replace(oldType, newType, SourceIndices.Find(oldType.SourceName), true);
-			if (oldType.EngineType.HasEngineName())
+			if (oldType.EngineType.HasEngineName)
 			{
 				EngineTypes.Replace(oldType, newType, EngineIndices.Find(oldType.EngineName), true);
 			}

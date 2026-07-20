@@ -158,85 +158,82 @@ namespace EpicGames.UHT.Types
 					UhtEngineType.Property => "Property",
 					_ => throw new UhtIceException("Invalid engine extended type"),
 				};
-		}
 
-		/// <summary>
-		/// Find options to be used when attempting to find a duplicate name
-		/// </summary>
-		/// <param name="engineType">Type in question</param>
-		/// <returns>Find options to be used for search</returns>
-		public static UhtFindOptions MustBeUniqueFindOptions(this UhtEngineType engineType)
-		{
-			switch (engineType)
-			{
-				case UhtEngineType.Class:
-				case UhtEngineType.Interface:
-				case UhtEngineType.ScriptStruct:
-				case UhtEngineType.Enum:
-					return UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
+			/// <summary>
+			/// Find options to be used when attempting to find a duplicate engine name within the global symbol table
+			/// </summary>
+			/// <returns>Find options to be used for search</returns>
+			public UhtFindOptions EngineNameGloballyUniqueFindOptions =>
+				engineType switch
+				{
+					UhtEngineType.Class or UhtEngineType.Interface or UhtEngineType.ScriptStruct or UhtEngineType.Enum => UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum,
+					UhtEngineType.NativeInterface => UhtFindOptions.Class,
+					_ => UhtFindOptions.None,
+				};
 
-				case UhtEngineType.NativeInterface:
-					return UhtFindOptions.Class;
+			/// <summary>
+			/// Find options to be used when attempting to find a duplicate source name within a local symbol table
+			/// </summary>
+			/// <returns>Find options to be used for search</returns>
+			public UhtFindOptions SourceNameLocallyUniqueFindOptions =>
+				engineType switch
+				{
+					UhtEngineType.Function => UhtFindOptions.Function,
+					UhtEngineType.Delegate or UhtEngineType.SparseDelegate => UhtFindOptions.DelegateFunction,
+					UhtEngineType.Property => UhtFindOptions.Property,
+					_ => UhtFindOptions.None,
+				};
 
-				default:
-					return UhtFindOptions.None;
-			}
-		}
+			/// <summary>
+			/// Find options to be used when attempting to find a duplicate engine name within a local symbol table
+			/// </summary>
+			/// <returns>Find options to be used for search</returns>
+			public UhtFindOptions EngineNameLocallyUniqueFindOptions =>
+				engineType switch
+				{
+					UhtEngineType.Function => UhtFindOptions.Function,
+					UhtEngineType.Delegate or UhtEngineType.SparseDelegate => UhtFindOptions.DelegateFunction,
+					// NOTE: Engine duplicate checks for properties is done through the shadowing code.
+					_ => UhtFindOptions.None,
+				};
 
-		/// <summary>
-		/// Return true if the type must not be a reserved name.
-		/// </summary>
-		/// <param name="engineType">Type in question</param>
-		/// <returns>True if the type must not have a reserved name.</returns>
-		public static bool MustNotBeReserved(this UhtEngineType engineType)
-		{
-			switch (engineType)
-			{
-				case UhtEngineType.Class:
-				case UhtEngineType.Interface:
-				case UhtEngineType.NativeInterface:
-				case UhtEngineType.ScriptStruct:
-				case UhtEngineType.Enum:
-					return true;
+			/// <summary>
+			/// Return true if the type must not be a reserved name.
+			/// </summary>
+			/// <returns>True if the type must not have a reserved name.</returns>
+			public bool MustNotBeReserved =>
+				engineType switch
+				{
+					UhtEngineType.Class or UhtEngineType.Interface or UhtEngineType.NativeInterface or UhtEngineType.ScriptStruct or UhtEngineType.Enum => true,
+					_ => false,
+				};
 
-				default:
-					return false;
-			}
-		}
+			/// <summary>
+			/// Return true if the type should be added to the engine symbol table
+			/// </summary>
+			/// <returns>True if the type should be added to the symbol table</returns>
+			public bool HasEngineName => engineType != UhtEngineType.NativeInterface;
 
-		/// <summary>
-		/// Return true if the type should be added to the engine symbol table
-		/// </summary>
-		/// <param name="engineType">Type in question</param>
-		/// <returns>True if the type should be added to the symbol table</returns>
-		public static bool HasEngineName(this UhtEngineType engineType)
-		{
-			return engineType != UhtEngineType.NativeInterface;
-		}
-
-		/// <summary>
-		/// Convert the engine type to find options
-		/// </summary>
-		/// <param name="engineType">Engine type</param>
-		/// <returns>Find options</returns>
-		/// <exception cref="UhtIceException">Engine type is invalid</exception>
-		public static UhtFindOptions FindOptions(this UhtEngineType engineType)
-		{
-			switch (engineType)
-			{
-				case UhtEngineType.Package: return 0;
-				case UhtEngineType.Class: return UhtFindOptions.Class;
-				case UhtEngineType.Interface: return UhtFindOptions.Class;
-				case UhtEngineType.NativeInterface: return UhtFindOptions.Class;
-				case UhtEngineType.ScriptStruct: return UhtFindOptions.ScriptStruct;
-				case UhtEngineType.Enum: return UhtFindOptions.Enum;
-				case UhtEngineType.Function: return UhtFindOptions.Function;
-				case UhtEngineType.Delegate: return UhtFindOptions.DelegateFunction;
-				case UhtEngineType.SparseDelegate: return UhtFindOptions.DelegateFunction;
-				case UhtEngineType.Property: return UhtFindOptions.Property;
-				default:
-					throw new UhtIceException("Invalid engine extended type");
-			}
+			/// <summary>
+			/// Convert the engine type to find options
+			/// </summary>
+			/// <returns>Find options</returns>
+			/// <exception cref="UhtIceException">Engine type is invalid</exception>
+			public UhtFindOptions ToFindOptions =>
+				engineType switch
+				{
+					UhtEngineType.Package => 0,
+					UhtEngineType.Class => UhtFindOptions.Class,
+					UhtEngineType.Interface => UhtFindOptions.Class,
+					UhtEngineType.NativeInterface => UhtFindOptions.Class,
+					UhtEngineType.ScriptStruct => UhtFindOptions.ScriptStruct,
+					UhtEngineType.Enum => UhtFindOptions.Enum,
+					UhtEngineType.Function => UhtFindOptions.Function,
+					UhtEngineType.Delegate => UhtFindOptions.DelegateFunction,
+					UhtEngineType.SparseDelegate => UhtFindOptions.DelegateFunction,
+					UhtEngineType.Property => UhtFindOptions.Property,
+					_ => throw new UhtIceException("Invalid engine extended type"),
+				};
 		}
 	}
 

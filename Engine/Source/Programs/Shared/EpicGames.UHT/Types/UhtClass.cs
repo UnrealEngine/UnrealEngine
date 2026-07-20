@@ -939,6 +939,11 @@ namespace EpicGames.UHT.Types
 								}
 							}
 						}
+
+						foreach (UhtClass subInterface in _flattenedVerseInterfaces)
+						{
+							HeaderFile.AddReferencedHeader(subInterface);
+						}
 					}
 
 					switch (ClassType)
