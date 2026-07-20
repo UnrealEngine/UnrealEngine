@@ -11,6 +11,7 @@
 #include "Filters/SFilterSearchBox.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ModularTestRunnerStyle.h"
+#include "ModularTestRunnerUICore.h"
 #include "ModularTestViewModel.h"
 #include "Modules/ModuleManager.h"
 #include "ModularTestRunnerMenu.h"
@@ -39,44 +40,6 @@ namespace ModularTestRunnerWindow::Private
 		default: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.NotRun");
 		}
 	};
-
-	FText GetPluginStatusSuffix(const FTestItemPtr& Item)
-	{
-		if (!Item.IsValid() || Item->GetType() != FTestItemBase::EItemType::Plugin)
-		{
-			return FText::GetEmpty();
-		}
-
-		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
-		switch (Plugin.GetMountState())
-		{
-		case EPluginMountState::Unmounted:
-			return LOCTEXT("PluginNotMounted", "(not mounted)");
-		case EPluginMountState::Mounting:
-			return Plugin.AreAllEntryRefsLocal() ? LOCTEXT("PluginMounting", "Mounting...") : LOCTEXT("PluginResolving", "Resolving (may download)...");
-		case EPluginMountState::MountFailed:
-			return LOCTEXT("PluginMountFailed", "(mount failed)");
-		case EPluginMountState::Mounted:
-			return Plugin.GetChildren().IsEmpty() ? LOCTEXT("PluginNoTests", "(no tests)") : FText::GetEmpty();
-		}
-		return FText::GetEmpty();
-	}
-
-	bool HasRunnableContent(const FTestItemPtr& Item)
-	{
-		if (!Item.IsValid())
-		{
-			return false;
-		}
-
-		if (Item->GetType() != FTestItemBase::EItemType::Plugin)
-		{
-			return true;
-		}
-
-		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
-		return Plugin.GetMountState() == EPluginMountState::Mounted && !Plugin.GetChildren().IsEmpty();
-	}
 
 	TSharedRef<FFilterBase<FTestItemPtr>> CreateContextFilter(EMTFTestContext Context, const FString& InName, const FText& InDisplayName)
 	{
@@ -138,104 +101,6 @@ namespace ModularTestRunnerWindow::Private
 		GConfig->SetArray(ConfigName.GetData(), ExpandedItemsConfig.GetData(), ConfigKeys, GEditorPerProjectIni);
 		GConfig->Flush(false, GEditorPerProjectIni);
 	}
-
-	struct FFilteredItemsBuilder
-	{
-		FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters,
-			const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter)
-			: CustomFilters(CustomFilters), TextFilter(TextFilter)
-		{}
-
-		const TSharedPtr<TFilterCollection<FTestItemPtr>> CustomFilters;
-		const TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;
-		TMap<FTestItemPtr, bool> FilteredItems;
-
-		bool DoesItemPassesFilter(const FTestItemPtr& Item) const
-		{
-			// Childless plugin rows (unmounted, failed, no-tests) have no visible children to show through.
-			if (Item->GetType() == FTestItemBase::Plugin && Item->GetChildren().IsEmpty())
-			{
-				return !TextFilter.IsValid() || TextFilter->PassesFilter(Item);
-			}
-
-			if (Item->GetType() != FTestItemBase::Test)
-			{
-				return false;
-			}
-
-			if (TextFilter && !TextFilter->PassesFilter(Item))
-			{
-				return false;
-			}
-
-			if (!CustomFilters || CustomFilters->Num() <= 0)
-			{
-				return true;
-			}
-
-			for (const TSharedPtr<IFilter<FTestItemPtr>>& Filter : *CustomFilters)
-			{
-				if (Filter && Filter->PassesFilter(Item))
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
-
-		void Build(const TArray<FTestItemPtr>& Items)
-		{
-			for (const FTestItemPtr& Item : Items)
-			{
-				if (!FilteredItems.Contains(Item))
-				{
-					Build(Item->GetChildren());
-
-					bool IsVisible = false;
-					if (DoesItemPassesFilter(Item))
-					{
-						IsVisible = true;
-					}
-					else if (Item->GetChildren().Num() > 0)
-					{
-						for (const FTestItemPtr& Child : Item->GetChildren())
-						{
-							if (FilteredItems[Child])
-							{
-								IsVisible = true;
-								break;
-							}
-						}
-					}
-					FilteredItems.Add(Item, IsVisible);
-				}
-			}
-		}
-	};
-
-	FTestItemPtr FindItemByPathKey(const TArray<FTestItemPtr>& Items, const FName PathKey)
-	{
-		for (const FTestItemPtr& Item : Items)
-		{
-			if (!Item.IsValid())
-			{
-				continue;
-			}
-
-			if (Item->GetPathKey() == PathKey)
-			{
-				return Item;
-			}
-
-			if (FTestItemPtr Found = FindItemByPathKey(Item->GetChildren(), PathKey))
-			{
-				return Found;
-			}
-		}
-
-		return nullptr;
-	}
 }
 
 void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
@@ -266,8 +131,19 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 	const TSharedRef<SWidget> FilterButton = SBasicFilterBar<FTestItemPtr>::MakeAddFilterButton(FilterBar);
 	FilterCollection = FilterBar->GetAllActiveFilters();
 
-	ViewModel = MakeShared<FModularTestViewModel>();
-	ViewModel->Initialize();
+	// The test companion injects a fixture-populated viewmodel.
+	const bool bHasInjectedViewModel = InArgs._InjectedViewModel.IsValid();
+
+	if (bHasInjectedViewModel)
+	{
+		ViewModel = InArgs._InjectedViewModel;
+	}
+	else
+	{
+		ViewModel = MakeShared<FModularTestViewModel>();
+		ViewModel->Initialize();
+	}
+
 	ViewModel->OnDataChanged.AddSP(this, &SModularTestRunnerWindow::OnDataChanged);
 	ViewModel->OnRunStateChanged.AddSP(this, &SModularTestRunnerWindow::OnRunStateChanged);
 
@@ -448,7 +324,10 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 		]
 	];
 
-	ViewModel->Refresh();
+	if (!bHasInjectedViewModel)
+	{
+		ViewModel->Refresh();
+	}
 }
 
 SModularTestRunnerWindow::~SModularTestRunnerWindow()
@@ -492,7 +371,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 		.Padding(2.f, 0.f, 2.f, 0.f)
 		[
 			SNew(SCheckBox)
-			.IsEnabled_Lambda([Item]() { return ModularTestRunnerWindow::Private::HasRunnableContent(Item); })
+			.IsEnabled_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item); })
 			.IsChecked(this, &SModularTestRunnerWindow::GetCheckState, Item)
 			.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnCheckStateChanged, Item)
 		]
@@ -516,7 +395,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 			SNew(STextBlock)
 			.Text(Label)
 			.Font(Font)
-			.ColorAndOpacity_Lambda([Item]() { return ModularTestRunnerWindow::Private::HasRunnableContent(Item) ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
+			.ColorAndOpacity_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item) ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
 			.HighlightText_Lambda([this]() { return TextFilter ? TextFilter->GetRawFilterText() : FText::GetEmpty(); })
 		]
 
@@ -527,7 +406,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 		.Padding(8.f, 0.f, 0.f, 0.f)
 		[
 			SNew(STextBlock)
-			.Text_Lambda([Item]() { return ModularTestRunnerWindow::Private::GetPluginStatusSuffix(Item); })
+			.Text_Lambda([Item]() { return ModularTestRunnerUICore::GetPluginStatusSuffix(Item); })
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 		]
 	];
@@ -719,21 +598,7 @@ ECheckBoxState SModularTestRunnerWindow::GetCheckState(FTestItemPtr Item) const
 
 void SModularTestRunnerWindow::SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters) const
 {
-	if (Item)
-	{
-		// Mirrors the runner's bare-sweep rule: a cascaded parent toggle leaves opt-out tests unchecked; only clicking the test itself force-checks one.
-		const bool bDeclinesCascadedCheck = bIsCascade && bChecked && !Item->IsRunByDefault();
-
-		if (!bDeclinesCascadedCheck && (!bRespectFilters || DoesItemPassesFilters(Item)))
-		{
-			Item->SetChecked(bChecked);
-		}
-
-		for (const FTestItemPtr& Child : Item->GetChildren())
-		{
-			SetCheckState(Child, bChecked, /*bIsCascade=*/true, bRespectFilters);
-		}
-	}
+	ModularTestRunnerUICore::ApplyCheckCascade(Item, bChecked, bIsCascade, bRespectFilters, [this](const FTestItemPtr& CandidateItem) { return DoesItemPassesFilters(CandidateItem); });
 }
 
 void SModularTestRunnerWindow::OnCheckStateChanged(ECheckBoxState NewState, FTestItemPtr Item)
@@ -785,7 +650,7 @@ void SModularTestRunnerWindow::ReselectRebuiltItem()
 	}
 
 	// Rebuilds replace every item, leaving the selection pointing at a discarded copy with pre-rebuild details.
-	const FTestItemPtr Replacement = ModularTestRunnerWindow::Private::FindItemByPathKey(ViewModel->GetRootItems(), SelectedItem->GetPathKey());
+	const FTestItemPtr Replacement = ModularTestRunnerUICore::FindItemByPathKey(ViewModel->GetRootItems(), SelectedItem->GetPathKey());
 	if (Replacement == SelectedItem)
 	{
 		return;
@@ -859,7 +724,7 @@ void SModularTestRunnerWindow::OnFilterTextChanged(const FText& InText)
 
 void SModularTestRunnerWindow::UpdateFilters()
 {
-	ModularTestRunnerWindow::Private::FFilteredItemsBuilder Builder(FilterCollection, TextFilter);
+	ModularTestRunnerUICore::FFilteredItemsBuilder Builder(FilterCollection, TextFilter);
 	Builder.Build(ViewModel->GetRootItems());
 
 	FilteredItems = Builder.FilteredItems;

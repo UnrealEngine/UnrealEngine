@@ -5,6 +5,7 @@
 #include "AutomationState.h"
 #include "CoreMinimal.h"
 #include "ModularTestConfig.h"
+#include "ModularTestRunnerUICore.h"
 #include "Widgets/Input/SCheckBox.h"
 
 #if WITH_MODULAR_TEST_RUNNER
@@ -14,23 +15,17 @@ class UModularTest;
 class FTestItemBase;
 struct FItemDetailsVisitor;
 
-struct FTestLogMessage
-{
-	FString Text;
-	EAutomationEventType Type = EAutomationEventType::Info;
-};
-
 class FModularTestViewModel : public TSharedFromThis<FModularTestViewModel>
 {
 public:
-	FModularTestViewModel();
-	~FModularTestViewModel();
+	MODULARTESTRUNNERUI_API FModularTestViewModel();
+	MODULARTESTRUNNERUI_API ~FModularTestViewModel();
 
 	void Initialize();
-	void Refresh();
+	MODULARTESTRUNNERUI_API void Refresh();
 	const TArray<TSharedPtr<FTestItemBase>>& GetRootItems() const { return RootItems; }
 	int GetCheckedTestItemsCount() const;
-	UObject* GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const;
+	MODULARTESTRUNNERUI_API UObject* GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const;
 
 	void RunCheckedTests();
 	bool IsRunning() const;
@@ -64,11 +59,7 @@ private:
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
-	mutable int32 RunTotal = 0;
-	mutable int32 RunPassed = 0;
-	mutable int32 RunFailed = 0;
-	mutable int32 RunSkipped = 0;
-	mutable TSet<FString> RunPluginNames;
+	mutable ModularTestRunnerUICore::FRunTally RunTally;
 	TArray<TSharedPtr<FTestItemBase>> RootItems;
 	TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
 	TSharedRef<FItemDetailsVisitor> ItemDetailsVisitor;

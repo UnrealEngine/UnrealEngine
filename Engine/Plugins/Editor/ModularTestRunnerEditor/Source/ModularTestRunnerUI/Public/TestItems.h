@@ -4,10 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "AutomationState.h"
+#include "Misc/AutomationEvent.h"
 #include "ModularTestConfig.h"
-#include "ModularTestViewModel.h"
 #include "TestItemDetails.h"
-#include "Widgets/Input/SCheckBox.h"
+#include "Styling/SlateTypes.h"
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -21,6 +21,12 @@ enum class EPluginMountState : uint8
 	Mounting,
 	Mounted,
 	MountFailed
+};
+
+struct FTestLogMessage
+{
+	FString Text;
+	EAutomationEventType Type = EAutomationEventType::Info;
 };
 
 class FTestItemBase : public TSharedFromThis<FTestItemBase>
@@ -43,21 +49,21 @@ public:
 	FString GetDisplayName() const { return DisplayName; }
 	FString GetPluginName() const { return PluginName; }
 	const TArray<TSharedPtr<FTestItemBase>>& GetChildren() const { return Children; }
-	TArray<TSharedRef<FTestLogMessage>> GetMessageLogs() const;
+	MODULARTESTRUNNERUI_API TArray<TSharedRef<FTestLogMessage>> GetMessageLogs() const;
 	EMTFTestContext GetContext() const { return Context; }
-	bool IsValid() const;
+	MODULARTESTRUNNERUI_API bool IsValid() const;
 	bool IsChecked() const { return bChecked; }
-	void SetChecked(bool bNewChecked);
+	MODULARTESTRUNNERUI_API void SetChecked(bool bNewChecked);
 	virtual bool IsRunByDefault() const { return true; }
 
-	void AddChild(const TSharedPtr<FTestItemBase>& Child);
-	void AddMessageLog(const FTestLogMessage& Message);
-	void ClearMessageLog();
+	MODULARTESTRUNNERUI_API void AddChild(const TSharedPtr<FTestItemBase>& Child);
+	MODULARTESTRUNNERUI_API void AddMessageLog(const FTestLogMessage& Message);
+	MODULARTESTRUNNERUI_API void ClearMessageLog();
 
-	virtual EAutomationState GetStatus() const;
+	MODULARTESTRUNNERUI_API virtual EAutomationState GetStatus() const;
 	virtual void SetStatus(EAutomationState NewStatus) {}
-	virtual void ClearResults();
-	virtual ECheckBoxState GetCheckState();
+	MODULARTESTRUNNERUI_API virtual void ClearResults();
+	MODULARTESTRUNNERUI_API virtual ECheckBoxState GetCheckState();
 
 protected:
 	FString DisplayName;
@@ -67,26 +73,26 @@ protected:
 	TArray<TSharedPtr<FTestItemBase>> Children;
 	TArray<TSharedRef<FTestLogMessage>> LogMessages;
 
-	virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const;
+	MODULARTESTRUNNERUI_API virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const;
 };
 
 class FPluginItem : public FTestItemBase
 {
 public:
-	FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal);
+	MODULARTESTRUNNERUI_API FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal);
 
 	virtual EItemType GetType() override { return Plugin; }
-	virtual FName GetPathKey() const override;
-	virtual void Accept(ITestItemVisitor& Visitor) override;
+	MODULARTESTRUNNERUI_API virtual FName GetPathKey() const override;
+	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;
 	FPluginDetails GetDetails() const { return Details; }
 
 	EPluginMountState GetMountState() const { return MountState; }
-	void SetMountState(EPluginMountState NewMountState);
-	void ResetMountStateToPrior();
+	MODULARTESTRUNNERUI_API void SetMountState(EPluginMountState NewMountState);
+	MODULARTESTRUNNERUI_API void ResetMountStateToPrior();
 	const FModularTestUnresolvedPluginRef& GetRef() const { return Ref; }
 	bool AreAllEntryRefsLocal() const { return bAllEntryRefsLocal; }
 	bool CanMount() const { return MountState == EPluginMountState::Unmounted || MountState == EPluginMountState::MountFailed; }
-	void SetCompanionEntries(TArray<FString> InEntries);
+	MODULARTESTRUNNERUI_API void SetCompanionEntries(TArray<FString> InEntries);
 
 private:
 	FPluginDetails Details;
@@ -99,14 +105,14 @@ private:
 class FSuiteItem : public FTestItemBase
 {
 public:
-	FSuiteItem(const FString& InPluginName, const UModularTestSuite* InSuite);
+	MODULARTESTRUNNERUI_API FSuiteItem(const FString& InPluginName, const UModularTestSuite* InSuite);
 
 	virtual EItemType GetType() override { return Suite; }
-	virtual FName GetPathKey() const override;
-	virtual EAutomationState GetStatus() const override;
-	virtual void SetStatus(EAutomationState NewStatus) override;
-	virtual void ClearResults() override;
-	virtual void Accept(ITestItemVisitor& Visitor) override;
+	MODULARTESTRUNNERUI_API virtual FName GetPathKey() const override;
+	MODULARTESTRUNNERUI_API virtual EAutomationState GetStatus() const override;
+	MODULARTESTRUNNERUI_API virtual void SetStatus(EAutomationState NewStatus) override;
+	MODULARTESTRUNNERUI_API virtual void ClearResults() override;
+	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;
 	void ResetLifecycleStatus() { LifecycleStatus = EAutomationState::NotRun; }
 	EAutomationState GetLifecycleStatus() const { return LifecycleStatus; }
 	FSuiteDetails GetDetails() const { return Details; }
@@ -121,23 +127,23 @@ private:
 class FTestCaseItem : public FTestItemBase
 {
 public:
-	FTestCaseItem(const FString& InPluginName, const UModularTestSuite*, const UModularTest* InTest);
+	MODULARTESTRUNNERUI_API FTestCaseItem(const FString& InPluginName, const UModularTestSuite*, const UModularTest* InTest);
 
 	virtual EItemType GetType() override { return Test; }
-	virtual FName GetPathKey() const override;
-	virtual EAutomationState GetStatus() const override;
-	virtual void SetStatus(EAutomationState NewStatus) override;
-	virtual ECheckBoxState GetCheckState() override;
+	MODULARTESTRUNNERUI_API virtual FName GetPathKey() const override;
+	MODULARTESTRUNNERUI_API virtual EAutomationState GetStatus() const override;
+	MODULARTESTRUNNERUI_API virtual void SetStatus(EAutomationState NewStatus) override;
+	MODULARTESTRUNNERUI_API virtual ECheckBoxState GetCheckState() override;
 	virtual bool IsRunByDefault() const override { return bRunByDefault; }
-	virtual void ClearResults() override;
-	virtual void Accept(ITestItemVisitor& Visitor) override;
+	MODULARTESTRUNNERUI_API virtual void ClearResults() override;
+	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;
 	FTestCaseDetails GetDetails() const { return Details; }
 	UClass* GetClass() const { return Class.Get(); }
 	int32 GetRunPathCount() const { return RunPathCount; }
 	void SetRunPathCount(int32 InRunPathCount) { RunPathCount = InRunPathCount; }
 
 protected:
-	virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const override;
+	MODULARTESTRUNNERUI_API virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const override;
 
 private:
 	FTestCaseDetails Details;
@@ -155,9 +161,9 @@ struct ITestItemVisitor
 	virtual void Visit(TSharedRef<FSuiteItem> Item) {}
 	virtual void Visit(TSharedRef<FTestCaseItem> Item) {}
 
-	void VisitAll(const TArray<TSharedPtr<FTestItemBase>>& Items);
-	void VisitRecursive(const TSharedPtr<FTestItemBase>& Item);
-	void VisitRecursive(const TArray<TSharedPtr<FTestItemBase>>& Items);
+	MODULARTESTRUNNERUI_API void VisitAll(const TArray<TSharedPtr<FTestItemBase>>& Items);
+	MODULARTESTRUNNERUI_API void VisitRecursive(const TSharedPtr<FTestItemBase>& Item);
+	MODULARTESTRUNNERUI_API void VisitRecursive(const TArray<TSharedPtr<FTestItemBase>>& Items);
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

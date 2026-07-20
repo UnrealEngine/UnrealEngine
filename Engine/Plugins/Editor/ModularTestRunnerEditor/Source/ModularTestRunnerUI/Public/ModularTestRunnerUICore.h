@@ -1,0 +1,116 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AutomationState.h"
+#include "Containers/VersePath.h"
+#include "CoreMinimal.h"
+#include "Misc/FilterCollection.h"
+#include "Misc/TextFilter.h"
+#include "ModularTestConfig.h"
+#include "Templates/Function.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+class FTestItemBase;
+class FPluginItem;
+class FSuiteItem;
+class FTestCaseItem;
+class FAutomationTestExecutionInfo;
+struct ITestItemVisitor;
+struct FTestLogMessage;
+enum class EPluginMountState : uint8;
+
+namespace ModularTestRunnerUICore
+{
+	struct FRunTally
+	{
+		int32 Total = 0;
+		int32 Passed = 0;
+		int32 Failed = 0;
+		int32 Skipped = 0;
+		TSet<FString> PluginNames;
+	};
+
+	struct FPreservedTestState
+	{
+		bool bChecked = false;
+		EAutomationState Status = EAutomationState::NotRun;
+		TArray<TSharedRef<FTestLogMessage>> LogMessages;
+	};
+
+	struct FPreservedTreeState
+	{
+		TMap<FName, FPreservedTestState> States;
+		TMap<FName, TArray<TSharedRef<FTestLogMessage>>> PluginLogs;
+		TMap<FName, FPreservedTestState> SuiteStates;
+	};
+
+	MODULARTESTRUNNERUI_API FString MakeBroadcastKey(const FString& RegisteredPath);
+
+	MODULARTESTRUNNERUI_API bool HasSkipEntry(const FAutomationTestExecutionInfo& Info);
+
+	MODULARTESTRUNNERUI_API EAutomationState MergeTestStatus(EAutomationState CurrentStatus, EAutomationState NewStatus);
+
+	MODULARTESTRUNNERUI_API TSharedPtr<FTestItemBase> LookupByBroadcastKey(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& FullName);
+
+	MODULARTESTRUNNERUI_API TArray<FTestLogMessage> TranslateExecutionEntries(const FAutomationTestExecutionInfo& Info);
+
+	MODULARTESTRUNNERUI_API TMap<UE::Core::FVersePath, FString> BuildVersePathToPluginNameMap();
+
+	MODULARTESTRUNNERUI_API FString ResolveRefToLocalPluginName(const FModularTestUnresolvedPluginRef& Ref, const TMap<UE::Core::FVersePath, FString>& VersePathToName);
+
+	MODULARTESTRUNNERUI_API bool IsRefLocallyResolvable(const FModularTestUnresolvedPluginRef& Ref, const TMap<UE::Core::FVersePath, FString>& VersePathToName, const TFunction<bool(const FString&)>& IsPluginValid);
+
+	MODULARTESTRUNNERUI_API bool AreAllEntryRefsLocal(const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName, const TFunction<bool(const FString&)>& IsPluginValid);
+
+	MODULARTESTRUNNERUI_API TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion);
+
+	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons);
+
+	MODULARTESTRUNNERUI_API int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
+
+	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey);
+
+	MODULARTESTRUNNERUI_API void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName);
+
+	MODULARTESTRUNNERUI_API bool EmitAndResetSummary(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems);
+
+	MODULARTESTRUNNERUI_API FString MakeRunResultLine(const FString& FullPath, const FString& PluginName, EAutomationState Status, double DurationSeconds);
+
+	MODULARTESTRUNNERUI_API void ResetForRun(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TArray<TSharedPtr<FTestItemBase>>& CheckedTests, const TSet<FString>& CheckedPluginNames);
+
+	MODULARTESTRUNNERUI_API TArray<FPluginItem*> SelectMountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
+
+	MODULARTESTRUNNERUI_API bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs);
+
+	MODULARTESTRUNNERUI_API FPreservedTreeState CapturePreservedState(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
+
+	MODULARTESTRUNNERUI_API void ApplyPreservedState(const TArray<TSharedPtr<FTestItemBase>>& FreshRoots, const FPreservedTreeState& Preserved, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet);
+
+	MODULARTESTRUNNERUI_API bool IsAutomationDispatchBusyForUI();
+
+	using FTestItemPtr = TSharedPtr<FTestItemBase>;
+
+	struct FFilteredItemsBuilder
+	{
+		MODULARTESTRUNNERUI_API FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters, const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter);
+
+		const TSharedPtr<TFilterCollection<FTestItemPtr>> CustomFilters;
+		const TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;
+		TMap<FTestItemPtr, bool> FilteredItems;
+
+		MODULARTESTRUNNERUI_API bool DoesItemPassesFilter(const FTestItemPtr& Item) const;
+		MODULARTESTRUNNERUI_API void Build(const TArray<FTestItemPtr>& Items);
+	};
+
+	MODULARTESTRUNNERUI_API void ApplyCheckCascade(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters, const TFunction<bool(const FTestItemPtr&)>& PassesFilter);
+
+	MODULARTESTRUNNERUI_API FTestItemPtr FindItemByPathKey(const TArray<FTestItemPtr>& Items, const FName PathKey);
+
+	MODULARTESTRUNNERUI_API bool HasRunnableContent(const FTestItemPtr& Item);
+
+	MODULARTESTRUNNERUI_API FText GetPluginStatusSuffix(const FTestItemPtr& Item);
+}
+
+#endif // WITH_MODULAR_TEST_RUNNER

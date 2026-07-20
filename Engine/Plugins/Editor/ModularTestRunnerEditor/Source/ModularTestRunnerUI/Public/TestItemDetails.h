@@ -7,7 +7,7 @@
 #include "MTFTestContext.h"
 #include "TestItemDetails.generated.h"
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FPluginDetails
 {
 	GENERATED_BODY()
@@ -25,7 +25,7 @@ struct FPluginDetails
 	TArray<FString> CompanionEntries;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FSuiteDetails
 {
 	GENERATED_BODY()
@@ -37,7 +37,7 @@ struct FSuiteDetails
 	FString SuiteName;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FTestCaseDetails
 {
 	GENERATED_BODY()
@@ -58,7 +58,7 @@ struct FTestCaseDetails
 	FString Tags;
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UPluginDetailsObject : public UObject
 {
 	GENERATED_BODY()
@@ -68,7 +68,7 @@ public:
 	FPluginDetails Details;
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class USuiteDetailsObject : public UObject
 {
 	GENERATED_BODY()
@@ -78,7 +78,7 @@ public:
 	FSuiteDetails Details;
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UTestCaseDetailsObject : public UObject
 {
 	GENERATED_BODY()

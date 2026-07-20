@@ -22,42 +22,46 @@ class SModularTestRunnerWindow : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SModularTestRunnerWindow) {}
+		SLATE_ARGUMENT(TSharedPtr<FModularTestViewModel>, InjectedViewModel)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SModularTestRunnerWindow() override;
+	MODULARTESTRUNNERUI_API void Construct(const FArguments& InArgs);
+	MODULARTESTRUNNERUI_API virtual ~SModularTestRunnerWindow() override;
 
 private:
-	TSharedRef<ITableRow> OnGenerateRow(FTestItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+	// The editor-context test companion drives these handlers directly.
+	friend class FModularTestRunnerWindowTestAccessor;
+
+	MODULARTESTRUNNERUI_API TSharedRef<ITableRow> OnGenerateRow(FTestItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
 	TSharedRef<ITableRow> OnGenerateRow(TSharedRef<FTestLogMessage> Message, const TSharedRef<STableViewBase>& OwnerTable) const;
 	void OnGetChildren(FTestItemPtr Item, TArray<FTestItemPtr>& OutChildren);
-	void OnSelectionChanged(FTestItemPtr Item, ESelectInfo::Type);
-	void OnItemDoubleClicked(FTestItemPtr Item);
+	MODULARTESTRUNNERUI_API void OnSelectionChanged(FTestItemPtr Item, ESelectInfo::Type);
+	MODULARTESTRUNNERUI_API void OnItemDoubleClicked(FTestItemPtr Item);
 	void OnMountRequested(const TArray<FTestItemPtr>& Items) const;
 
 	void OnCheckStateChanged(ECheckBoxState NewState, FTestItemPtr Item);
 	void OnDataChanged();
 	void ReselectRebuiltItem();
-	FReply OnClickRunButton() const;
+	MODULARTESTRUNNERUI_API FReply OnClickRunButton() const;
 	void OnRunStateChanged() const;
-	void OnFilterTextChanged(const FText& InText);
+	MODULARTESTRUNNERUI_API void OnFilterTextChanged(const FText& InText);
 	void UpdateFilters();
 	void OnFilterChanged();
 
 	TSet<FName> GetExpansionKeys() const;
 	void SetExpansionFromKeys(const TArray<TSharedPtr<FTestItemBase>>& Items, const TSet<FName>& Keys);
-	FText OnGetCheckedTestsCount() const;
+	MODULARTESTRUNNERUI_API FText OnGetCheckedTestsCount() const;
 	FText OnGetLogMessageTitle() const;
-	TSharedPtr<SWidget> OnContextMenuOpening() const;
+	MODULARTESTRUNNERUI_API TSharedPtr<SWidget> OnContextMenuOpening() const;
 
-	ECheckBoxState GetCheckState(FTestItemPtr Item) const;
+	MODULARTESTRUNNERUI_API ECheckBoxState GetCheckState(FTestItemPtr Item) const;
 	void SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade = false, bool bRespectFilters = true) const;
-	void SetCheckStateForAllItems(bool bCheckAllItems);
+	MODULARTESTRUNNERUI_API void SetCheckStateForAllItems(bool bCheckAllItems);
 	const FSlateBrush* GetRunAutomationIcon() const;
 	TSharedRef<SWidget> BuildRunButton() const;
 	TSharedRef<SWidget> BuildRefreshButton() const;
 	void UpdateMessageLogs();
-	bool DoesItemPassesFilters(const FTestItemPtr& Item) const;
+	MODULARTESTRUNNERUI_API bool DoesItemPassesFilters(const FTestItemPtr& Item) const;
 
 	TSharedPtr<FModularTestViewModel> ViewModel;
 	TSharedPtr<STreeView<FTestItemPtr>> TreeView;

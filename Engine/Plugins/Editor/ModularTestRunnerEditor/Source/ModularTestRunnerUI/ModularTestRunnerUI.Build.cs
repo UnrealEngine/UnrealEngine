@@ -8,17 +8,21 @@ public class ModularTestRunnerUI : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PublicDependencyModuleNames.AddRange([
+			"SlateCore",
+			"ModularTestResolver",
+			"ModularTestFramework",
+			"AutomationTest"
+		]);
+
 		PrivateDependencyModuleNames.AddRange([
 			"Core",
 			"CoreUObject",
 			"Engine",
 			"Slate",
-			"SlateCore",
 			"UnrealEd",
 			"InputCore",
-			"ModularTestFramework",
 			"ModularTestRunner",
-			"ModularTestResolver",
 			"AutomationController",
 			"WorkspaceMenuStructure",
 			"Projects",

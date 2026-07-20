@@ -1,0 +1,670 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ModularTestRunnerUICore.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+#include "ModularTestRunner.h"
+#include "TestItems.h"
+
+#include "Containers/VersePath.h"
+#include "IAutomationControllerManager.h"
+#include "IAutomationControllerModule.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/AutomationTest.h"
+#include "Modules/ModuleManager.h"
+
+#define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
+
+namespace ModularTestRunnerUICore::Private
+{
+	struct FPreserveStateVisitor : ITestItemVisitor
+	{
+		TMap<FName, FPreservedTestState> States;
+		TMap<FName, TArray<TSharedRef<FTestLogMessage>>> PluginLogs;
+		TMap<FName, FPreservedTestState> SuiteStates;
+
+		virtual void Visit(TSharedRef<FPluginItem> Item) override
+		{
+			if (Item->GetMountState() == EPluginMountState::Mounted && !Item->GetMessageLogs().IsEmpty())
+			{
+				PluginLogs.Add(Item->GetPathKey(), Item->GetMessageLogs());
+			}
+		}
+
+		virtual void Visit(TSharedRef<FSuiteItem> Item) override
+		{
+			FPreservedTestState State;
+			State.Status = Item->GetLifecycleStatus();
+			State.LogMessages = Item->GetMessageLogs();
+			SuiteStates.Add(Item->GetPathKey(), MoveTemp(State));
+		}
+
+		virtual void Visit(TSharedRef<FTestCaseItem> Item) override
+		{
+			FPreservedTestState State;
+			State.bChecked = Item->IsChecked();
+			State.Status = Item->GetStatus();
+			State.LogMessages = Item->GetMessageLogs();
+			States.Add(Item->GetPathKey(), MoveTemp(State));
+		}
+	};
+}
+
+namespace ModularTestRunnerUICore
+{
+	// The shim's automation name replaces spaces with underscores; lookup keys must match its broadcasts.
+	FString MakeBroadcastKey(const FString& RegisteredPath)
+	{
+		return RegisteredPath.Replace(TEXT(" "), TEXT("_"));
+	}
+
+	// Skips report bSuccessful=true; the executor's skip marker is the Info entry text.
+	bool HasSkipEntry(const FAutomationTestExecutionInfo& Info)
+	{
+		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
+		{
+			if (Entry.Event.Type == EAutomationEventType::Info && (Entry.Event.Message == TEXT("Skipped") || Entry.Event.Message.StartsWith(TEXT("Skipped: "))))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// Specs map every inner path to one item; keep the strongest result (Fail beats Success beats Skipped).
+	EAutomationState MergeTestStatus(EAutomationState CurrentStatus, EAutomationState NewStatus)
+	{
+		const bool bKeepCurrent = CurrentStatus == EAutomationState::Fail || (CurrentStatus == EAutomationState::Success && NewStatus == EAutomationState::Skipped);
+
+		return bKeepCurrent ? CurrentStatus : NewStatus;
+	}
+
+	TSharedPtr<FTestItemBase> LookupByBroadcastKey(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& FullName)
+	{
+		if (const TSharedPtr<FTestItemBase> Test = TestItemsByBroadcastKey.FindRef(FullName))
+		{
+			return Test;
+		}
+		return nullptr;
+	}
+
+	TArray<FTestLogMessage> TranslateExecutionEntries(const FAutomationTestExecutionInfo& Info)
+	{
+		TArray<FTestLogMessage> Messages;
+
+		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
+		{
+			Messages.Add(FTestLogMessage{ Entry.Event.Message, Entry.Event.Type });
+		}
+
+		return Messages;
+	}
+
+	TMap<UE::Core::FVersePath, FString> BuildVersePathToPluginNameMap()
+	{
+		TMap<UE::Core::FVersePath, FString> VersePathToName;
+
+		for (const TSharedRef<IPlugin>& DiscoveredPlugin : IPluginManager::Get().GetDiscoveredPlugins())
+		{
+			const FString& PluginVersePath = DiscoveredPlugin->GetDescriptor().VersePath;
+			if (PluginVersePath.IsEmpty())
+			{
+				continue;
+			}
+
+			if (UE::Core::FVersePath ParsedPath; UE::Core::FVersePath::TryMake(ParsedPath, PluginVersePath) && !VersePathToName.Contains(ParsedPath))
+			{
+				VersePathToName.Add(MoveTemp(ParsedPath), DiscoveredPlugin->GetName());
+			}
+		}
+
+		return VersePathToName;
+	}
+
+	// A parseable Verse path that matches no local plugin must not fall back to raw-name lookup.
+	FString ResolveRefToLocalPluginName(const FModularTestUnresolvedPluginRef& Ref, const TMap<UE::Core::FVersePath, FString>& VersePathToName)
+	{
+		if (UE::Core::FVersePath ParsedPath; UE::Core::FVersePath::TryMake(ParsedPath, FStringView(Ref.ToString())))
+		{
+			if (const FString* FoundName = VersePathToName.Find(ParsedPath))
+			{
+				return *FoundName;
+			}
+
+			return FString();
+		}
+
+		return Ref.ToString();
+	}
+
+	bool IsRefLocallyResolvable(const FModularTestUnresolvedPluginRef& Ref, const TMap<UE::Core::FVersePath, FString>& VersePathToName, const TFunction<bool(const FString&)>& IsPluginValid)
+	{
+		const FString ResolvedName = ResolveRefToLocalPluginName(Ref, VersePathToName);
+		return !ResolvedName.IsEmpty() && IsPluginValid(ResolvedName);
+	}
+
+	bool AreAllEntryRefsLocal(const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName, const TFunction<bool(const FString&)>& IsPluginValid)
+	{
+		for (const FModularTestConfigEntry& Entry : Config.Entries)
+		{
+			if (!IsRefLocallyResolvable(Entry.TestPlugin, VersePathToName, IsPluginValid))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion)
+	{
+		TSet<FString> RegisteredParentSet;
+		for (const FString& RegisteredParent : RegisteredParents)
+		{
+			RegisteredParentSet.Add(RegisteredParent);
+		}
+
+		TMap<FString, EPluginMountState> States;
+
+		for (const FString& RegisteredParent : RegisteredParents)
+		{
+			States.Add(RegisteredParent, EPluginMountState::Mounted);
+		}
+
+		for (const TPair<FString, FModularTestConfig>& Pair : ConfigsByParent)
+		{
+			if (RegisteredParentSet.Contains(Pair.Key))
+			{
+				continue;
+			}
+
+			const FModularTestUnresolvedPluginRef ParentRef(Pair.Key);
+
+			EPluginMountState State = EPluginMountState::Unmounted;
+			if (MountedRefSet.Contains(ParentRef))
+			{
+				// The runner reports the whole union empty when zero tests exist anywhere, so list-absence
+				// alone cannot distinguish "mounted, no tests" from a real failure; the companions say which.
+				State = HasMountedCompanion(Pair.Value) ? EPluginMountState::Mounted : EPluginMountState::MountFailed;
+			}
+
+			States.Add(Pair.Key, State);
+		}
+
+		return States;
+	}
+
+	void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons)
+	{
+		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		{
+			if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
+			{
+				continue;
+			}
+
+			FPluginItem& Plugin = static_cast<FPluginItem&>(*Root);
+			if (!MountedRefSet.Contains(Plugin.GetRef()))
+			{
+				continue;
+			}
+
+			if (const FModularTestConfig* Config = ConfigsByParent.Find(Plugin.GetPluginName()))
+			{
+				for (const FModularTestConfigEntry& Entry : Config->Entries)
+				{
+					if (const FString* Reason = CompanionSkipReasons.Find(Entry.TestPlugin.ToString()))
+					{
+						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' skipped: %s."), *Entry.TestPlugin.ToString(), **Reason), EAutomationEventType::Warning });
+					}
+				}
+			}
+
+			if (Plugin.GetMountState() == EPluginMountState::MountFailed && Plugin.GetMessageLogs().IsEmpty())
+			{
+				Plugin.AddMessageLog(FTestLogMessage{ TEXT("No resolver could load this plugin's test companions."), EAutomationEventType::Error });
+			}
+		}
+	}
+
+	int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
+	{
+		int32 TotalRunPaths = 0;
+		TSet<FString> CountedLifecycleKeys;
+
+		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		{
+			if (!Root.IsValid())
+			{
+				continue;
+			}
+
+			for (const TSharedPtr<FTestItemBase>& SuiteItem : Root->GetChildren())
+			{
+				if (!SuiteItem.IsValid())
+				{
+					continue;
+				}
+
+				int32 CheckedInSuite = 0;
+				for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
+				{
+					if (TestItem.IsValid() && TestItem->GetType() == FTestItemBase::Test && TestItem->IsChecked())
+					{
+						CheckedInSuite += static_cast<const FTestCaseItem&>(*TestItem).GetRunPathCount();
+					}
+				}
+
+				// The executor dispatches SuiteSetup and SuiteTeardown once per suite display name with a checked test,
+				// no matter which of the colliding suites ends up carrying them.
+				if (CheckedInSuite > 0)
+				{
+					bool bLifecycleAlreadyCounted = false;
+					CountedLifecycleKeys.Add(MakeBroadcastKey(SuiteItem->GetPluginName() + TEXT(".") + SuiteItem->GetDisplayName()), &bLifecycleAlreadyCounted);
+
+					TotalRunPaths += CheckedInSuite + (bLifecycleAlreadyCounted ? 0 : 2);
+				}
+			}
+		}
+
+		return TotalRunPaths;
+	}
+
+	TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey)
+	{
+		TSet<FString> CheckedRunPaths;
+		for (const TPair<FString, TSharedPtr<FTestItemBase>>& PathPair : TestItemsByBroadcastKey)
+		{
+			if (PathPair.Value.IsValid() && PathPair.Value->GetType() == FTestItemBase::Test && PathPair.Value->IsChecked())
+			{
+				CheckedRunPaths.Add(PathPair.Key);
+			}
+		}
+
+		return CheckedRunPaths;
+	}
+
+	void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName)
+	{
+		++Tally.Total;
+		if (NewStatus == EAutomationState::Fail)
+		{
+			++Tally.Failed;
+		}
+		else if (NewStatus == EAutomationState::Skipped)
+		{
+			++Tally.Skipped;
+		}
+		else
+		{
+			++Tally.Passed;
+		}
+
+		Tally.PluginNames.Add(PluginName);
+	}
+
+	bool EmitAndResetSummary(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems)
+	{
+		if (Tally.Total == 0)
+		{
+			return false;
+		}
+
+		const FString RunSummary = FString::Printf(TEXT("Run complete: %d total, %d passed, %d failed, %d skipped."), Tally.Total, Tally.Passed, Tally.Failed, Tally.Skipped);
+		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		{
+			if (Root.IsValid() && Tally.PluginNames.Contains(Root->GetPluginName()))
+			{
+				Root->AddMessageLog(FTestLogMessage{ RunSummary, Tally.Failed > 0 ? EAutomationEventType::Error : EAutomationEventType::Info });
+			}
+		}
+
+		// The framework broadcasts this for every automation session, not just ours; spent counters must not re-append.
+		Tally = FRunTally{};
+
+		return true;
+	}
+
+	FString MakeRunResultLine(const FString& FullPath, const FString& PluginName, EAutomationState Status, double DurationSeconds)
+	{
+		FString ResultPath = FullPath;
+		ResultPath.RemoveFromStart(FString::Printf(TEXT("ModularTest.%ls."), *PluginName));
+
+		const TCHAR* StatusLabel = TEXT("Success");
+		if (Status == EAutomationState::Fail)
+		{
+			StatusLabel = TEXT("Fail");
+		}
+		else if (Status == EAutomationState::Skipped)
+		{
+			StatusLabel = TEXT("Skipped");
+		}
+
+		return FString::Printf(TEXT("%ls: %ls (%.2fs)"), *ResultPath, StatusLabel, DurationSeconds);
+	}
+
+	void ResetForRun(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TArray<TSharedPtr<FTestItemBase>>& CheckedTests, const TSet<FString>& CheckedPluginNames)
+	{
+		for (const TSharedPtr<FTestItemBase>& TestItem : CheckedTests)
+		{
+			TestItem->SetStatus(EAutomationState::NotRun);
+			TestItem->ClearMessageLog();
+		}
+
+		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		{
+			if (!Root.IsValid() || !CheckedPluginNames.Contains(Root->GetPluginName()))
+			{
+				continue;
+			}
+
+			Root->ClearMessageLog();
+
+			// Lifecycle failure state is fail-sticky; suites about to re-run must start clean or the new result is refused.
+			for (const TSharedPtr<FTestItemBase>& SuiteItem : Root->GetChildren())
+			{
+				if (!SuiteItem.IsValid() || SuiteItem->GetType() != FTestItemBase::Suite)
+				{
+					continue;
+				}
+
+				bool bHasCheckedChild = false;
+				for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
+				{
+					if (TestItem.IsValid() && TestItem->IsChecked())
+					{
+						bHasCheckedChild = true;
+						break;
+					}
+				}
+
+				if (bHasCheckedChild)
+				{
+					static_cast<FSuiteItem&>(*SuiteItem).ResetLifecycleStatus();
+					SuiteItem->ClearMessageLog();
+				}
+			}
+		}
+
+		Tally = FRunTally{};
+	}
+
+	TArray<FPluginItem*> SelectMountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
+	{
+		TArray<FPluginItem*> MountablePlugins;
+		for (const TSharedPtr<FTestItemBase>& PluginItem : PluginItems)
+		{
+			if (!PluginItem.IsValid() || PluginItem->GetType() != FTestItemBase::Plugin)
+			{
+				continue;
+			}
+
+			FPluginItem& Plugin = static_cast<FPluginItem&>(*PluginItem);
+			if (Plugin.CanMount())
+			{
+				MountablePlugins.Add(&Plugin);
+			}
+		}
+
+		return MountablePlugins;
+	}
+
+	bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs)
+	{
+		bool bAllEntryRefsLocal = true;
+		for (FPluginItem* Plugin : MountablePlugins)
+		{
+			Plugin->SetMountState(EPluginMountState::Mounting);
+			MountedRefs.AddUnique(Plugin->GetRef());
+			bAllEntryRefsLocal &= Plugin->AreAllEntryRefsLocal();
+		}
+
+		return bAllEntryRefsLocal;
+	}
+
+	FPreservedTreeState CapturePreservedState(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
+	{
+		Private::FPreserveStateVisitor Visitor;
+		Visitor.VisitRecursive(RootItems);
+
+		FPreservedTreeState Preserved;
+		Preserved.States = MoveTemp(Visitor.States);
+		Preserved.PluginLogs = MoveTemp(Visitor.PluginLogs);
+		Preserved.SuiteStates = MoveTemp(Visitor.SuiteStates);
+
+		return Preserved;
+	}
+
+	void ApplyPreservedState(const TArray<TSharedPtr<FTestItemBase>>& FreshRoots, const FPreservedTreeState& Preserved, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet)
+	{
+		for (const TSharedPtr<FTestItemBase>& Root : FreshRoots)
+		{
+			if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
+			{
+				continue;
+			}
+
+			FPluginItem& Plugin = static_cast<FPluginItem&>(*Root);
+
+			if (MountedRefSet.Contains(Plugin.GetRef()) && Plugin.GetMountState() == EPluginMountState::Mounted)
+			{
+				if (const TArray<TSharedRef<FTestLogMessage>>* PriorLogs = Preserved.PluginLogs.Find(Plugin.GetPathKey()))
+				{
+					for (const TSharedRef<FTestLogMessage>& Message : *PriorLogs)
+					{
+						Plugin.AddMessageLog(*Message);
+					}
+				}
+			}
+
+			for (const TSharedPtr<FTestItemBase>& SuiteItem : Root->GetChildren())
+			{
+				if (!SuiteItem.IsValid() || SuiteItem->GetType() != FTestItemBase::Suite)
+				{
+					continue;
+				}
+
+				if (const FPreservedTestState* PriorSuite = Preserved.SuiteStates.Find(SuiteItem->GetPathKey()))
+				{
+					SuiteItem->SetStatus(PriorSuite->Status);
+					for (const TSharedRef<FTestLogMessage>& Message : PriorSuite->LogMessages)
+					{
+						SuiteItem->AddMessageLog(*Message);
+					}
+				}
+
+				for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
+				{
+					if (!TestItem.IsValid() || TestItem->GetType() != FTestItemBase::Test)
+					{
+						continue;
+					}
+
+					if (const FPreservedTestState* Prior = Preserved.States.Find(TestItem->GetPathKey()))
+					{
+						TestItem->SetChecked(Prior->bChecked);
+						TestItem->SetStatus(Prior->Status);
+						for (const TSharedRef<FTestLogMessage>& Message : Prior->LogMessages)
+						{
+							TestItem->AddMessageLog(*Message);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	bool IsAutomationDispatchBusyForUI()
+	{
+		if (FModularTestRunner::IsRunning() || FModularTestRunner::IsDiscovering())
+		{
+			return true;
+		}
+
+		if (FAutomationTestFramework::Get().GetCurrentTest() != nullptr)
+		{
+			return true;
+		}
+
+		IAutomationControllerModule* ControllerModule = FModuleManager::GetModulePtr<IAutomationControllerModule>("AutomationController");
+		if (ControllerModule == nullptr)
+		{
+			return false;
+		}
+
+		IAutomationControllerManagerPtr Controller = ControllerModule->GetAutomationController();
+		return Controller.IsValid() && Controller->GetTestState() == EAutomationControllerModuleState::Running;
+	}
+
+	FFilteredItemsBuilder::FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters, const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter)
+		: CustomFilters(CustomFilters), TextFilter(TextFilter)
+	{
+	}
+
+	bool FFilteredItemsBuilder::DoesItemPassesFilter(const FTestItemPtr& Item) const
+	{
+		// Childless plugin rows (unmounted, failed, no-tests) have no visible children to show through.
+		if (Item->GetType() == FTestItemBase::Plugin && Item->GetChildren().IsEmpty())
+		{
+			return !TextFilter.IsValid() || TextFilter->PassesFilter(Item);
+		}
+
+		if (Item->GetType() != FTestItemBase::Test)
+		{
+			return false;
+		}
+
+		if (TextFilter && !TextFilter->PassesFilter(Item))
+		{
+			return false;
+		}
+
+		if (!CustomFilters || CustomFilters->Num() <= 0)
+		{
+			return true;
+		}
+
+		for (const TSharedPtr<IFilter<FTestItemPtr>>& Filter : *CustomFilters)
+		{
+			if (Filter && Filter->PassesFilter(Item))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	void FFilteredItemsBuilder::Build(const TArray<FTestItemPtr>& Items)
+	{
+		for (const FTestItemPtr& Item : Items)
+		{
+			if (!FilteredItems.Contains(Item))
+			{
+				Build(Item->GetChildren());
+
+				bool IsVisible = false;
+				if (DoesItemPassesFilter(Item))
+				{
+					IsVisible = true;
+				}
+				else if (Item->GetChildren().Num() > 0)
+				{
+					for (const FTestItemPtr& Child : Item->GetChildren())
+					{
+						if (FilteredItems[Child])
+						{
+							IsVisible = true;
+							break;
+						}
+					}
+				}
+				FilteredItems.Add(Item, IsVisible);
+			}
+		}
+	}
+
+	void ApplyCheckCascade(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters, const TFunction<bool(const FTestItemPtr&)>& PassesFilter)
+	{
+		if (Item)
+		{
+			// Mirrors the runner's bare-sweep rule: a cascaded parent toggle leaves opt-out tests unchecked; only clicking the test itself force-checks one.
+			const bool bDeclinesCascadedCheck = bIsCascade && bChecked && !Item->IsRunByDefault();
+
+			if (!bDeclinesCascadedCheck && (!bRespectFilters || PassesFilter(Item)))
+			{
+				Item->SetChecked(bChecked);
+			}
+
+			for (const FTestItemPtr& Child : Item->GetChildren())
+			{
+				ApplyCheckCascade(Child, bChecked, /*bIsCascade=*/true, bRespectFilters, PassesFilter);
+			}
+		}
+	}
+
+	FTestItemPtr FindItemByPathKey(const TArray<FTestItemPtr>& Items, const FName PathKey)
+	{
+		for (const FTestItemPtr& Item : Items)
+		{
+			if (!Item.IsValid())
+			{
+				continue;
+			}
+
+			if (Item->GetPathKey() == PathKey)
+			{
+				return Item;
+			}
+
+			if (FTestItemPtr Found = FindItemByPathKey(Item->GetChildren(), PathKey))
+			{
+				return Found;
+			}
+		}
+
+		return nullptr;
+	}
+
+	bool HasRunnableContent(const FTestItemPtr& Item)
+	{
+		if (!Item.IsValid())
+		{
+			return false;
+		}
+
+		if (Item->GetType() != FTestItemBase::EItemType::Plugin)
+		{
+			return true;
+		}
+
+		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
+		return Plugin.GetMountState() == EPluginMountState::Mounted && !Plugin.GetChildren().IsEmpty();
+	}
+
+	FText GetPluginStatusSuffix(const FTestItemPtr& Item)
+	{
+		if (!Item.IsValid() || Item->GetType() != FTestItemBase::EItemType::Plugin)
+		{
+			return FText::GetEmpty();
+		}
+
+		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
+		switch (Plugin.GetMountState())
+		{
+		case EPluginMountState::Unmounted:
+			return LOCTEXT("PluginNotMounted", "(not mounted)");
+		case EPluginMountState::Mounting:
+			return Plugin.AreAllEntryRefsLocal() ? LOCTEXT("PluginMounting", "Mounting...") : LOCTEXT("PluginResolving", "Resolving (may download)...");
+		case EPluginMountState::MountFailed:
+			return LOCTEXT("PluginMountFailed", "(mount failed)");
+		case EPluginMountState::Mounted:
+			return Plugin.GetChildren().IsEmpty() ? LOCTEXT("PluginNoTests", "(no tests)") : FText::GetEmpty();
+		}
+		return FText::GetEmpty();
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
+
+#endif // WITH_MODULAR_TEST_RUNNER
