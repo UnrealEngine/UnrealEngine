@@ -32,14 +32,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
 	static UE_API void RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
-	// Signals that a plugin has finished its RegisterToolsetClass calls for this session.
-	// In editor builds this bakes the plugin's toolset manifest to
-	// /<PluginName>/Generated/ToolsetManifest so cooked builds can load it back through
-	// RegisterToolsetClass's manifest-lookup path. In cooked builds this is a no-op (the
-	// manifest is expected to already be present on disk from a prior editor bake or cook).
-	// Call this once at the end of your plugin's StartupModule.
+	// Opts a plugin into cooked-runtime toolset support. Call this once at the end of the
+	// plugin's StartupModule if the plugin ships toolsets that need to work at cooked
+	// game runtime.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static UE_API void FinalizeToolsetsForPlugin(FName PluginName);
+	static UE_API void EnableCookedRuntimeSupport(FName PluginName);
 
 	// Unregister a Blueprint function library class as a toolset.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
@@ -72,12 +69,8 @@ public:
 
 namespace UE::ToolsetRegistry
 {
-	// Callback slot installed by ToolsetRegistryEditor's StartupModule so
-	// UToolsetRegistry::FinalizeToolsetsForPlugin can hand off to the editor-side
-	// manifest baker without the runtime module compile-time depending on the editor
-	// module. Cooked builds never install a callback; FinalizeToolsetsForPlugin becomes
-	// a no-op there.
-	TOOLSETREGISTRY_API void SetFinalizeToolsetsForPluginCallback(TFunction<void(FName)> Callback);
+	// Callback slot installed by ToolsetRegistryEditor's StartupModule
+	TOOLSETREGISTRY_API void SetEnableCookedRuntimeSupportCallback(TFunction<void(FName)> Callback);
 }
 
 #undef UE_API

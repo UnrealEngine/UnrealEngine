@@ -14,10 +14,11 @@ namespace UE::ToolsetRegistry
 {
 	/// Bakes editor-only toolset metadata for the given plugin into a UToolsetRegistryManifest.
 	///
-	/// Walks the currently-registered toolsets, keeps those whose
-	/// backing UClass lives in one of the plugin's script modules (i.e. /Script/<ModuleName>),
-	/// and captures the JSON schema + the metadata atoms that don't survive cook
-	/// (function/parameter tooltips, parameter defaults, WorldContext param overrides).
+	/// Walks the currently-registered toolsets, keeps those whose backing UClass lives in
+	/// one of the plugin's script modules (i.e. /Script/<ModuleName>) or under the plugin's
+	/// content mount (/<PluginName>/... -- covers Python-generated UClasses), and captures
+	/// the JSON schema + the metadata atoms that don't survive cook (function/parameter
+	/// tooltips, parameter defaults, WorldContext param overrides).
 	///
 	/// Only toolsets explicitly registered via UToolsetRegistry::RegisterToolsetClass at bake
 	/// time are included; unregistered UToolsetDefinition subclasses (e.g. test fixtures that
@@ -29,18 +30,9 @@ namespace UE::ToolsetRegistry
 	UToolsetRegistryManifest* BakeManifestForPlugin(
 		FName PluginName, UObject* Outer);
 
-	/// Bakes a manifest for the given plugin and saves it to a .uasset on disk.
-	///
-	/// Asset path is fixed by convention: /<PluginName>/Generated/ToolsetManifest. The plugin
-	/// must have CanContainContent=true in its .uplugin so its content path is mounted.
-	///
-	/// The saved manifest is filtered to AIRuntimeCallable tools only; AICallable-only entries
-	/// are stripped before SavePackage so the runtime loader never has to filter.
-	///
-	/// Returns the saved manifest on success, nullptr on failure (plugin not found, content
-	/// support disabled, no toolsets registered, no surviving runtime-callable tools, or
-	/// SavePackage error). Failures are logged.
-	UToolsetRegistryManifest* SaveManifestForPlugin(FName PluginName);
+	/// Bakes (or returns cached) per-plugin manifest
+	UToolsetRegistryManifest* GetOrBakeManifestForPlugin(FName PluginName);
+
 
 	/// Strips non-runtime-callable tools from a single entry and rebuilds the entry's catalog
 	/// JSON ("tools" array) to match. The TMap key passed as ToolsetName is the qualified

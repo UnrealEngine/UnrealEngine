@@ -4,6 +4,7 @@
 
 #include "Async/Future.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/PackageName.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
@@ -13,6 +14,7 @@
 #include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
@@ -109,8 +111,8 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 			*ToolsetName, *ModuleName.ToString());
 		return;
 	}
-	const FString ManifestObjectPath = FString::Printf(
-		TEXT("/%s/Generated/ToolsetManifest.ToolsetManifest"), *Plugin->GetName());
+	const FString ManifestObjectPath =
+		UE::ToolsetRegistry::GetCookedManifestObjectPath(FName(*Plugin->GetName()));
 	UToolsetRegistryManifest* Manifest =
 		LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
 	if (!Manifest)
@@ -277,23 +279,23 @@ namespace UE::ToolsetRegistry
 	namespace
 	{
 		// Installed by ToolsetRegistryEditor's StartupModule; empty in cooked builds where
-		// the editor module never loads. FinalizeToolsetsForPlugin fans through this.
-		TFunction<void(FName)>& GetFinalizeToolsetsForPluginCallback()
+		// the editor module never loads. EnableCookedRuntimeSupport fans through this.
+		TFunction<void(FName)>& GetEnableCookedRuntimeSupportCallback()
 		{
 			static TFunction<void(FName)> Callback;
 			return Callback;
 		}
 	}
 
-	void SetFinalizeToolsetsForPluginCallback(TFunction<void(FName)> Callback)
+	void SetEnableCookedRuntimeSupportCallback(TFunction<void(FName)> Callback)
 	{
-		GetFinalizeToolsetsForPluginCallback() = MoveTemp(Callback);
+		GetEnableCookedRuntimeSupportCallback() = MoveTemp(Callback);
 	}
 }
 
-void UToolsetRegistry::FinalizeToolsetsForPlugin(FName PluginName)
+void UToolsetRegistry::EnableCookedRuntimeSupport(FName PluginName)
 {
-	if (const TFunction<void(FName)>& Callback = UE::ToolsetRegistry::GetFinalizeToolsetsForPluginCallback())
+	if (const TFunction<void(FName)>& Callback = UE::ToolsetRegistry::GetEnableCookedRuntimeSupportCallback())
 	{
 		Callback(PluginName);
 	}

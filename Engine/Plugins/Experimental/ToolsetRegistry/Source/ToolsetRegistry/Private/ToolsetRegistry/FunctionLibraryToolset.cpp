@@ -23,7 +23,7 @@ namespace UE::ToolsetRegistry
 		checkf(ResolvedClass,
 			TEXT("FFunctionLibraryToolset: could not resolve UToolsetDefinition class %ls "
 				 "from the baked manifest entry. The manifest does not match the running code; "
-				 "re-bake via ToolsetRegistry.BakeManifest (editor) or the bake commandlet (cook)."),
+				 "re-cook to regenerate."),
 			*Entry.ToolsetClass.ToString());
 		ToolsetClass = ResolvedClass;
 		ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ResolvedClass);

@@ -2,17 +2,14 @@
 
 #include "ToolsetRegistry/PluginManifestBaker.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
-#include "Misc/PackageName.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
 #include "UObject/FieldIterator.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
@@ -28,6 +25,24 @@
 namespace UE::ToolsetRegistry
 {
 
+UToolsetRegistryManifest* GetOrBakeManifestForPlugin(FName PluginName)
+{
+	// Per-plugin cache of unfiltered manifests. The cook splitter uses this to avoid
+	// re-baking a manifest during cook.
+	static TMap<FName, TStrongObjectPtr<UToolsetRegistryManifest>> Cache;
+
+	if (const TStrongObjectPtr<UToolsetRegistryManifest>* Cached = Cache.Find(PluginName))
+	{
+		return Cached->Get();
+	}
+	UToolsetRegistryManifest* Manifest = BakeManifestForPlugin(PluginName, GetTransientPackage());
+	if (Manifest)
+	{
+		Cache.Add(PluginName, TStrongObjectPtr<UToolsetRegistryManifest>(Manifest));
+	}
+	return Manifest;
+}
+
 
 UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer)
 {
@@ -42,11 +57,15 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 		return nullptr;
 	}
 
+	// Classes owned by the plugin live either in its /Script/<Module> packages (C++
+	// UCLASS) or under its content mount /<PluginName>/... (Python-generated UClasses,
+	// e.g. /EditorToolset/Python/editor_toolset/toolsets/actor_PY).
 	TSet<FString> ScriptPackageNames;
 	for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
 	{
 		ScriptPackageNames.Add(FString::Printf(TEXT("/Script/%s"), *Module.Name.ToString()));
 	}
+	const FString PluginContentPrefix = FString::Printf(TEXT("/%s/"), *PluginName.ToString());
 
 	UToolsetRegistryManifest* Manifest =
 		NewObject<UToolsetRegistryManifest>(Outer, NAME_None, RF_Public | RF_Standalone);
@@ -63,7 +82,10 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 		{
 			continue;
 		}
-		if (!ScriptPackageNames.Contains(Class->GetOutermost()->GetName()))
+		const FString OuterName = Class->GetOutermost()->GetName();
+		const bool bInScriptModule = ScriptPackageNames.Contains(OuterName);
+		const bool bInContentMount = OuterName.StartsWith(PluginContentPrefix);
+		if (!bInScriptModule && !bInContentMount)
 		{
 			continue;
 		}
@@ -71,13 +93,13 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 		{
 			continue;
 		}
-		
+
 		FToolsetManifestEntry Entry = BakeEntryForToolsetClass(Class);
 		if (Entry.Tools.IsEmpty())
 		{
 			continue;
 		}
-		
+
 		Manifest->Toolsets.Add(
 			FName(*FFunctionLibraryToolset::GetToolsetClassName(Class)),
 			MoveTemp(Entry));
@@ -152,115 +174,6 @@ void FilterManifestToRuntimeCallable(TNotNull<UToolsetRegistryManifest*> Manifes
 			It.RemoveCurrent();
 		}
 	}
-}
-
-UToolsetRegistryManifest* SaveManifestForPlugin(FName PluginName)
-{
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName.ToString());
-	if (!Plugin)
-	{
-		UE_LOGF(LogToolsetRegistry, Error,
-			"Plugin %ls not found", *PluginName.ToString());
-		return nullptr;
-	}
-
-	if (!Plugin->CanContainContent())
-	{
-		UE_LOGF(LogToolsetRegistry, Error,
-			"Plugin %ls has CanContainContent=false; cannot save manifest under its content path",
-			*PluginName.ToString());
-		return nullptr;
-	}
-
-	const FString PackageName = FString::Printf(
-		TEXT("/%s/Generated/ToolsetManifest"), *PluginName.ToString());
-
-	UPackage* Package = CreatePackage(*PackageName);
-	if (!Package)
-	{
-		UE_LOGF(LogToolsetRegistry, Error,
-			"Failed to create package %ls", *PackageName);
-		return nullptr;
-	}
-
-	// SavePackage rejects packages that aren't fully loaded so it can't clobber unread on-disk
-	// content. We always overwrite from a freshly-baked manifest, so flag the package ready.
-	Package->MarkAsFullyLoaded();
-
-	// On repeat invocations the previous manifest is still attached to the package and would
-	// collide with our rename. Move it out so the name is free.
-	if (UToolsetRegistryManifest* Existing =
-			FindObject<UToolsetRegistryManifest>(Package, TEXT("ToolsetManifest")))
-	{
-		Existing->ClearFlags(RF_Standalone | RF_Public);
-		Existing->Rename(nullptr, GetTransientPackage(),
-			REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
-	}
-
-	UToolsetRegistryManifest* Manifest = BakeManifestForPlugin(PluginName, Package);
-	if (!Manifest)
-	{
-		return nullptr;
-	}
-
-	// Strip editor-only tools from the manifest before it goes to disk so the runtime
-	// loader can register everything it finds without a per-tool filter.
-	FilterManifestToRuntimeCallable(Manifest);
-	if (Manifest->Toolsets.IsEmpty())
-	{
-		UE_LOGF(LogToolsetRegistry, Display,
-			"Plugin %ls has no AIRuntimeCallable tools after filtering; no manifest will be saved.",
-			*PluginName.ToString());
-		// BakeManifestForPlugin created it with RF_Standalone, which would otherwise
-		// keep this discarded manifest alive across GC.
-		Manifest->ClearFlags(RF_Standalone | RF_Public);
-		return nullptr;
-	}
-
-	Manifest->Rename(TEXT("ToolsetManifest"), Package,
-		REN_NonTransactional | REN_DoNotDirty);
-
-	FAssetRegistryModule::AssetCreated(Manifest);
-	Package->MarkPackageDirty();
-
-	const FString FilePath = FPackageName::LongPackageNameToFilename(
-		PackageName, FPackageName::GetAssetPackageExtension());
-
-	FSavePackageArgs SaveArgs;
-	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-
-	if (!UPackage::SavePackage(Package, Manifest, *FilePath, SaveArgs))
-	{
-		UE_LOGF(LogToolsetRegistry, Error,
-			"Failed to save manifest package to %ls (see preceding LogSavePackage / LogPackageName entries for details)",
-			*FilePath);
-		return nullptr;
-	}
-
-	UE_LOGF(LogToolsetRegistry, Display,
-		"Saved toolset manifest for plugin %ls to %ls",
-		*PluginName.ToString(), *FilePath);
-	return Manifest;
-}
-
-namespace
-{
-	FAutoConsoleCommand CommandBakeManifest(
-		TEXT("ToolsetRegistry.BakeManifest"),
-		TEXT("Bakes and saves a toolset manifest for the named plugin. "
-		     "Usage: ToolsetRegistry.BakeManifest <PluginName>"),
-		FConsoleCommandWithArgsDelegate::CreateLambda(
-			[](const TArray<FString>& Args)
-			{
-				if (Args.IsEmpty())
-				{
-					UE_LOGF(LogToolsetRegistry, Warning,
-						"Usage: ToolsetRegistry.BakeManifest <PluginName>");
-					return;
-				}
-				SaveManifestForPlugin(FName(*Args[0]));
-			}),
-		ECVF_Default);
 }
 
 } // namespace UE::ToolsetRegistry

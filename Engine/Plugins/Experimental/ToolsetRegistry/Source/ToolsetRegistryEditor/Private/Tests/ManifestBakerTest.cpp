@@ -5,11 +5,7 @@
 #include "ManifestBakerTest.h"
 
 #include "CoreMinimal.h"
-#include "EditorAssetLibrary.h"
-#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -29,38 +25,6 @@ namespace
 {
 	const FName TestPluginName(TEXT("ToolsetRegistry"));
 	const FName TestToolsetKey(TEXT("ToolsetRegistryEditor.ManifestBakerTestToolset"));
-	const FString SavedManifestPackagePath(TEXT("/ToolsetRegistry/Generated/ToolsetManifest"));
-
-	// Removes the on-disk manifest asset and any orphaned package file. Idempotent so it can
-	// run both before and after each save-spec test, defending against artifacts left behind
-	// by an earlier crashed run.
-	void CleanupSavedManifestArtifact()
-	{
-		// If a manifest package is still loaded and dirty (DeleteAsset doesn't always unload
-		// it, and removing the file underneath leaves the in-memory copy "modified"), the
-		// next "save dirty packages" sweep will prompt. Clear the flag before deletion.
-		if (UPackage* Loaded = FindPackage(nullptr, *SavedManifestPackagePath))
-		{
-			Loaded->SetDirtyFlag(false);
-		}
-		if (UEditorAssetLibrary::DoesAssetExist(SavedManifestPackagePath))
-		{
-			UEditorAssetLibrary::DeleteAsset(SavedManifestPackagePath);
-		}
-		const FString FilePath = FPackageName::LongPackageNameToFilename(
-			SavedManifestPackagePath, FPackageName::GetAssetPackageExtension());
-		if (FPaths::FileExists(FilePath))
-		{
-			IFileManager::Get().Delete(
-				*FilePath, /*RequireExists=*/false, /*EvenReadOnly=*/true);
-		}
-		// Re-check after the file delete in case DeleteAsset reloaded or re-dirtied
-		// the package as part of its bookkeeping.
-		if (UPackage* Loaded = FindPackage(nullptr, *SavedManifestPackagePath))
-		{
-			Loaded->SetDirtyFlag(false);
-		}
-	}
 
 	struct FScopedRegistration
 	{
@@ -350,69 +314,6 @@ void FManifestBakerSpec::Define()
 		});
 	});
 
-	Describe(TEXT("SaveManifestForPlugin"), [this]()
-	{
-		BeforeEach([this]()
-		{
-			CleanupSavedManifestArtifact();
-		});
-
-		AfterEach([this]()
-		{
-			CleanupSavedManifestArtifact();
-		});
-
-		It(TEXT("returns null for an unknown plugin"), [this]()
-		{
-			AddExpectedError(TEXT("Plugin DefinitelyNotAPluginName not found"),
-				EAutomationExpectedErrorFlags::Contains, 1);
-			TestNull(TEXT("Unknown plugin manifest"),
-				SaveManifestForPlugin(TEXT("DefinitelyNotAPluginName")));
-		});
-
-		Describe(TEXT("with the test toolset registered"), [this]()
-		{
-			BeforeEach([this]()
-			{
-				Registration = MakeUnique<FScopedRegistration>(
-					UManifestBakerTestToolset::StaticClass());
-			});
-
-			AfterEach([this]()
-			{
-				Registration.Reset();
-			});
-
-			It(TEXT("writes the manifest asset to disk with the test toolset entry"), [this]()
-			{
-				UToolsetRegistryManifest* Saved = SaveManifestForPlugin(TestPluginName);
-				if (!TestNotNull(TEXT("Saved manifest"), Saved))
-				{
-					return;
-				}
-
-				const FString FilePath = FPackageName::LongPackageNameToFilename(
-					SavedManifestPackagePath, FPackageName::GetAssetPackageExtension());
-				TestTrue(TEXT("File exists on disk"), FPaths::FileExists(FilePath));
-				TestEqual(TEXT("PluginName"), Saved->PluginName, TestPluginName);
-				TestTrue(TEXT("Test toolset entry present"),
-					Saved->Toolsets.Contains(TestToolsetKey));
-			});
-
-			It(TEXT("can be invoked twice without colliding on the existing asset"), [this]()
-			{
-				UToolsetRegistryManifest* First =
-					SaveManifestForPlugin(TestPluginName);
-				if (!TestNotNull(TEXT("First save"), First))
-				{
-					return;
-				}
-				UToolsetRegistryManifest* Second =
-					SaveManifestForPlugin(TestPluginName);
-				TestNotNull(TEXT("Second save"), Second);
-			});
-		});
-	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
