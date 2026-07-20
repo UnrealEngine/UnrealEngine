@@ -25,6 +25,7 @@
 #include "ImageCoreUtils.h"
 #include "TextureResource.h"
 #include "Engine/Texture.h"
+#include "SkinnedAssetCompiler.h"
 
 #include "IO/IoBuffer.h"
 
@@ -538,20 +539,50 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 
 	if (StrongObject.IsValid())
 	{
+#if WITH_EDITOR
+		// Make sure the object is compiled (only for SkeletalMeshes), if not, force the compilation 
+		// to finish in the next GT tick. The same is done for Objects that need a load request, see
+		// below WITH_EDITOR block. 
+		//
+		// Ideally we probably should be polling every frame until the compilation is done and don't block
+		// the GT, but this makes the task management more complicated and for editor builds the hitch
+		// should be tolerable.
+		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(StrongObject.Get());
+		if (SkeletalMesh && SkeletalMesh->IsCompiling())
+		{
+			UE::Tasks::FTaskEvent SkeletalMeshCompilationFinishedEvent{TEXT("SkeletalMeshCompilationFinishedEvent")};
+
+			UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph.
+			AddStandaloneGameThreadTask(TEXT("FinishSkeletalMeshCompilationGameThreadTask"),
+			[
+				StrongObject, 
+				SkeletalMesh,
+				SkeletalMeshCompilationFinishedEvent
+			](float) mutable
+			{
+				MUTABLE_EDITOR_CPUPROFILER_SCOPE(GetLoadedObjectAsync::FinishSkeletalMeshCompilationFastPath)
+				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });	
+				SkeletalMeshCompilationFinishedEvent.Trigger();
+			});
+
+			return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[StrongObject]() -> TStrongObjectPtr<UObject> { return StrongObject; },
+				UE::Tasks::Prerequisites(SkeletalMeshCompilationFinishedEvent),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+#endif
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>(StrongObject);
 	}
 
-	struct FResult 
-	{ 
-		TStrongObjectPtr<UObject> LoadedObject; 
-	};
-
-	TSharedRef<FResult> Result = MakeShared<FResult>();
+	TSharedRef<TStrongObjectPtr<UObject>> Result = MakeShared<TStrongObjectPtr<UObject>>();
 
 	UE::Tasks::FTaskEvent LoadCompletedEvent{ TEXT("AssetLoadCompleted") };
 
-	FMutableTaskGraph& MutableTaskGraph = UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
+	// ReadyMeshEvent mutates when the object needs to wait for compilation, only in editor builds. 
+	UE::Tasks::FTask ReadyMeshEvent = LoadCompletedEvent;
 
+	FMutableTaskGraph& MutableTaskGraph = UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
 	MutableTaskGraph.AddStandaloneGameThreadTask(TEXT("LoadObjectGameThreadTask"),
 		[Result, LoadCompletedEvent, Id, Path = SoftObject->ToSoftObjectPath()](float) mutable
 		{
@@ -569,7 +600,7 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 					LoadCompletedEvent
 				]() mutable
 				{
-					Result->LoadedObject = TStrongObjectPtr<UObject>(Path.ResolveObject());
+					*Result = TStrongObjectPtr<UObject>(Path.ResolveObject());
 					LoadCompletedEvent.Trigger();
 				})
 			);
@@ -591,14 +622,35 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 			}));
 		});
 
-	return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+	
+#if WITH_EDITOR
+		UE::Tasks::FTaskEvent ObjectCompilationFinishedEvent{ TEXT("ObjectCompilationFinished") };
+
+		ReadyMeshEvent = ObjectCompilationFinishedEvent;
+		MutableTaskGraph.AddStandaloneGameThreadTask(TEXT("FinishObjectCompilationGameThread"),
 		[
-			Result
-		]() -> TStrongObjectPtr<UObject> 
-		{ 
-			return Result->LoadedObject; 
+			Result, 
+			ObjectCompilationFinishedEvent
+		](float) mutable
+		{
+			MUTABLE_EDITOR_CPUPROFILER_SCOPE(GetLoadedObjectAsync::FinishSkeletalMeshCompilation)
+
+			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Result->Get()))
+			{
+				if (SkeletalMesh->IsCompiling())
+				{
+					FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
+				}
+			}
+
+			ObjectCompilationFinishedEvent.Trigger();
 		},
-		Prerequisites(LoadCompletedEvent),
+		{LoadCompletedEvent});
+#endif
+
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[Result]() -> TStrongObjectPtr<UObject> { return *Result; },
+		UE::Tasks::Prerequisites(ReadyMeshEvent),
 		UE::Tasks::ETaskPriority::Inherit,
 		UE::Tasks::EExtendedTaskPriority::Inline);
 
