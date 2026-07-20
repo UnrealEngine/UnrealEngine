@@ -6,7 +6,7 @@
 #include "Mass/EntityHandle.h"
 #include "Mass/Element.h"
 #include "StructUtils/StructView.h"
-#include "MassEntityConcepts.h"
+#include "MassCoreConcepts.h"
 #include "UObject/ObjectKey.h"
 #include "StructUtils/StructArrayView.h"
 

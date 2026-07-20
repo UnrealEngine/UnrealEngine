@@ -74,6 +74,37 @@ namespace UE::Mass::Test
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FTypeManager_StaticRegistration_Subsystem, "System.Mass.TypeManager.StaticRegistration.Subsystem");
 
+	/** Verify that registering via the FMassSystem wrapper struct resolves to the associated subsystem class. */
+	struct FTypeManager_Registration_SystemWrapper : FExecutionTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			CA_ASSUME(EntityManager);
+
+			// Static registration via the wrapper struct type
+			FTypeManager::FStaticTypeRegistrationHandle Handle = FTypeManager::RegisterStaticType<FMassSystem_TestWorldSubsystem>();
+			AITEST_TRUE("Handle is valid after registration", Handle.IsValid());
+
+			TSharedRef<FMassEntityManager> TestEntityManager = MakeInitializedEntityManager();
+
+			// The registration is expected to be keyed on the associated subsystem class
+			const FTypeHandle TypeHandle = FTypeManager::MakeTypeHandle(UMassTestWorldSubsystem::StaticClass());
+			const FTypeInfo* TypeInfo = TestEntityManager->GetTypeManager().GetTypeInfo(TypeHandle);
+			AITEST_NOT_NULL("Wrapper-registered subsystem type found in TypeManager", TypeInfo);
+			AITEST_NOT_NULL("TypeInfo has subsystem traits", TypeInfo ? TypeInfo->GetAsSystemTraits() : nullptr);
+
+			// Instance-level registration via the wrapper struct type
+			FTypeManager& TypeManager = TestEntityManager->GetTypeManager();
+			const FTypeHandle InstanceHandle = TypeManager.RegisterType<FMassSystem_TestParallelSubsystem>();
+			const FTypeInfo* InstanceTypeInfo = TypeManager.GetTypeInfo(InstanceHandle);
+			AITEST_NOT_NULL("Wrapper-registered instance type found in TypeManager", InstanceTypeInfo);
+
+			TestEntityManager->Deinitialize();
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FTypeManager_Registration_SystemWrapper, "System.Mass.TypeManager.StaticRegistration.SystemWrapper");
+
 	/** Verify that a statically registered shared fragment type appears in a new TypeManager after RegisterBuiltInTypes. */
 	struct FTypeManager_StaticRegistration_SharedFragment : FExecutionTestBase
 	{

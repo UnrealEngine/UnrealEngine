@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityConcepts.h"
+#include "MassCoreConcepts.h"
 
 class UScriptStruct;
 class AActor;

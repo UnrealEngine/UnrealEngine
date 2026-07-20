@@ -4,8 +4,9 @@
 
 #include "Subsystems/WorldSubsystem.h"
 #include "MassTypeManager.h"
+#include "MassSystem.h"
 #include "Subsystems/SubsystemCollection.h"
-#include "MassEntityConcepts.h"
+#include "MassCoreConcepts.h"
 #include "MassSubsystemBase.generated.h"
 
 #define UE_API MASSENTITY_API
@@ -63,8 +64,28 @@ protected:
 	/**
 	 * Registers given subsystem class as part of Mass type information. Needs to be called as part of Initialize override.
 	 * Note that calling the function is only required if the registered traits differ from the parent class'.
+	 * T can be the USubsystem-derived class itself or its FMassSystem wrapper struct.
 	 */
-	template <UE::Mass::CSubsystem T>
+	template <UE::Mass::CSystem T>
+	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
+	{
+		if constexpr (TIsDerivedFrom<UE::Mass::Clean<T>, FMassSystem>::Value)
+		{
+			static_assert(requires { typename TMassSystemTraits<UE::Mass::Clean<T>>::FSubsystemClass; }
+				, "The given FMassSystem type is not associated with a subsystem class. Declare the association with UE_DECLARE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.");
+			using FSubsystemClass = typename TMassSystemTraits<UE::Mass::Clean<T>>::FSubsystemClass;
+			UE::Mass::Subsystems::RegisterSubsystemType(Collection, FSubsystemClass::StaticClass(), UE::Mass::FSystemTypeTraits::Make<FSubsystemClass>());
+		}
+		else
+		{
+			UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSystemTypeTraits::Make<T>());
+		}
+	}
+
+	/** Back-compat flavor for subsystem types that have no FMassSystem wrapper declared. */
+	template <typename T> requires (TIsDerivedFrom<std::remove_reference_t<T>, USubsystem>::Value && !UE::Mass::CSystem<T>)
+	UE_DEPRECATED(5.9, "Wrapper-less subsystem types are deprecated. Declare a FMassSystem wrapper for the subsystem with "
+		"UE_DECLARE_MASS_SUBSYSTEM_WRAPPER + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.")
 	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
 	{
 		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSystemTypeTraits::Make<T>());
@@ -104,8 +125,28 @@ protected:
 	/**
 	 * Registers given subsystem class as part of Mass type information. Needs to be called as part of Initialize override.
 	 * Note that calling the function is only required if the registered traits differ from the parent class'.
+	 * T can be the USubsystem-derived class itself or its FMassSystem wrapper struct.
 	 */
-	template <UE::Mass::CSubsystem T>
+	template <UE::Mass::CSystem T>
+	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
+	{
+		if constexpr (TIsDerivedFrom<UE::Mass::Clean<T>, FMassSystem>::Value)
+		{
+			static_assert(requires { typename TMassSystemTraits<UE::Mass::Clean<T>>::FSubsystemClass; }
+				, "The given FMassSystem type is not associated with a subsystem class. Declare the association with UE_DECLARE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.");
+			using FSubsystemClass = typename TMassSystemTraits<UE::Mass::Clean<T>>::FSubsystemClass;
+			UE::Mass::Subsystems::RegisterSubsystemType(Collection, FSubsystemClass::StaticClass(), UE::Mass::FSystemTypeTraits::Make<FSubsystemClass>());
+		}
+		else
+		{
+			UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSystemTypeTraits::Make<T>());
+		}
+	}
+
+	/** Back-compat flavor for subsystem types that have no FMassSystem wrapper declared. */
+	template <typename T> requires (TIsDerivedFrom<std::remove_reference_t<T>, USubsystem>::Value && !UE::Mass::CSystem<T>)
+	UE_DEPRECATED(5.9, "Wrapper-less subsystem types are deprecated. Declare a FMassSystem wrapper for the subsystem with "
+		"UE_DECLARE_MASS_SUBSYSTEM_WRAPPER + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.")
 	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
 	{
 		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSystemTypeTraits::Make<T>());

@@ -10,7 +10,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "StructUtils/SharedStruct.h"
-#include "MassEntityConcepts.h"
+#include "MassCoreConcepts.h"
 #include "Mass/TestableEnsures.h"
 #include "Mass/Element.h"
 #include "MassCoreTypes.h"

@@ -7,10 +7,11 @@
 #include "Misc/NotNull.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
-#include "MassEntityConcepts.h"
+#include "MassCoreConcepts.h"
 #include "Subsystems/Subsystem.h"
 #include "MassEntityRelations.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "MassSystem.h"
 
 #define UE_API MASSENTITY_API
 
@@ -200,8 +201,14 @@ namespace UE::Mass
 		template<CSharedFragment T>
 		FTypeHandle RegisterType();
 
-		/** Registration helper for subsystems */
-		template<typename T> requires TIsDerivedFrom<typename TRemoveReference<T>::Type, USubsystem>::Value
+		/** Registration helper for systems. T can be the USubsystem-derived class itself or its FMassSystem wrapper struct. */
+		template<CSystem T>
+		FTypeHandle RegisterType();
+
+		/** Back-compat flavor for subsystem types that have no FMassSystem wrapper declared. */
+		template<typename T> requires (TIsDerivedFrom<std::remove_reference_t<T>, USubsystem>::Value && !CSystem<T>)
+		UE_DEPRECATED(5.9, "Wrapper-less subsystem types are deprecated. Declare a FMassSystem wrapper for the subsystem with "
+			"UE_DECLARE_MASS_SUBSYSTEM_WRAPPER + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.")
 		FTypeHandle RegisterType();
 
 		/**
@@ -256,8 +263,14 @@ namespace UE::Mass
 		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSystemTypeTraits&& TypeTraits);
 		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits);
 
-		/** RAII static registration for subsystem types. T must derive from USubsystem. */
-		template<CSubsystem T>
+		/** RAII static registration for system types. T can be the USubsystem-derived class itself or its FMassSystem wrapper struct. */
+		template<CSystem T>
+		static FStaticTypeRegistrationHandle RegisterStaticType();
+
+		/** Back-compat flavor for subsystem types that have no FMassSystem wrapper declared. */
+		template<typename T> requires (TIsDerivedFrom<std::remove_reference_t<T>, USubsystem>::Value && !CSystem<T>)
+		UE_DEPRECATED(5.9, "Wrapper-less subsystem types are deprecated. Declare a FMassSystem wrapper for the subsystem with "
+			"UE_DECLARE_MASS_SUBSYSTEM_WRAPPER + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.")
 		static FStaticTypeRegistrationHandle RegisterStaticType();
 
 		/** RAII static registration for shared fragment types. T must satisfy CSharedFragment. */
@@ -355,8 +368,23 @@ namespace UE::Mass
 		return RegisterType(T::StaticStruct(), FSharedFragmentTypeTraits::Make<T>());
 	}
 
-	template<typename T>
-	requires TIsDerivedFrom<typename TRemoveReference<T>::Type, USubsystem>::Value
+	template<CSystem T>
+	FTypeHandle FTypeManager::RegisterType()
+	{
+		if constexpr (TIsDerivedFrom<Clean<T>, FMassSystem>::Value)
+		{
+			static_assert(requires { typename TMassSystemTraits<Clean<T>>::FSubsystemClass; }
+				, "The given FMassSystem type is not associated with a subsystem class. Declare the association with UE_DECLARE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.");
+			using FSubsystemClass = typename TMassSystemTraits<Clean<T>>::FSubsystemClass;
+			return RegisterType(FSubsystemClass::StaticClass(), FSystemTypeTraits::Make<FSubsystemClass>());
+		}
+		else
+		{
+			return RegisterType(T::StaticClass(), FSystemTypeTraits::Make<T>());
+		}
+	}
+
+	template<typename T> requires (TIsDerivedFrom<std::remove_reference_t<T>, USubsystem>::Value && !CSystem<T>)
 	FTypeHandle FTypeManager::RegisterType()
 	{
 		return RegisterType(T::StaticClass(), FSystemTypeTraits::Make<T>());
@@ -399,7 +427,23 @@ namespace UE::Mass
 		return FTypeHandle(InTypeKey);
 	}
 
-	template<CSubsystem T>
+	template<CSystem T>
+	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType()
+	{
+		if constexpr (TIsDerivedFrom<Clean<T>, FMassSystem>::Value)
+		{
+			static_assert(requires { typename TMassSystemTraits<Clean<T>>::FSubsystemClass; }
+				, "The given FMassSystem type is not associated with a subsystem class. Declare the association with UE_DECLARE_MASS_SUBSYSTEM_WRAPPER. See MassSystem.h.");
+			using FSubsystemClass = typename TMassSystemTraits<Clean<T>>::FSubsystemClass;
+			return RegisterStaticType(FSubsystemClass::StaticClass(), FSystemTypeTraits::Make<FSubsystemClass>());
+		}
+		else
+		{
+			return RegisterStaticType(T::StaticClass(), FSystemTypeTraits::Make<T>());
+		}
+	}
+
+	template<typename T> requires (TIsDerivedFrom<std::remove_reference_t<T>, USubsystem>::Value && !CSystem<T>)
 	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType()
 	{
 		return RegisterStaticType(T::StaticClass(), FSystemTypeTraits::Make<T>());

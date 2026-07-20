@@ -5,6 +5,7 @@
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Containers/ArrayView.h"
 #include "StructUtils/StructTypeBitSet.h"
+#include "Templates/UnrealTypeTraits.h"
 #include "MassSystem.generated.h"
 
 #define UE_API MASSCORE_API
@@ -102,6 +103,19 @@ struct TMassSystemTraits final
 		ThreadSafeWrite = !GameThreadOnly,
 	};
 };
+
+namespace UE::Mass
+{
+	/**
+	 * Matches types participating in Mass system dependency tracking: FMassSystem-derived wrapper structs,
+	 * and subsystem types with a declared wrapper (i.e. types for which TMassExternalSubsystemTraits<T>::FSystem
+	 * exists, see UE_DECLARE_MASS_SUBSYSTEM_WRAPPER below). Replaces the Engine-bound UE::Mass::CSubsystem
+	 * concept, which accepted any USubsystem type, wrapper or not.
+	 */
+	template<typename T>
+	concept CSystem = TIsDerivedFrom<std::remove_reference_t<T>, FMassSystem>::Value
+		|| requires { typename TMassExternalSubsystemTraits<std::remove_reference_t<T>>::FSystem; };
+} // namespace UE::Mass
 
 /**
  * Specializes TMassSystemTraits for a FMassSystem-derived wrapper struct that represents a USubsystem
