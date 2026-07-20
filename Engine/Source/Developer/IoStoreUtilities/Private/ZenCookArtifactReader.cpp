@@ -105,6 +105,28 @@ IFileHandle* FZenCookArtifactReader::OpenRead(const TCHAR* Filename)
 	return nullptr;
 }
 
+TOptional<FIoHash> FZenCookArtifactReader::GetStorageServerHash(const TCHAR* Filename)
+{
+	TUniquePtr<FArchive> Reader(CreateFileReader(Filename));
+
+	if (!Reader)
+	{
+		return {};
+	}
+
+	int64 TotalSize = Reader->TotalSize();
+	if (TotalSize <= 0)
+	{
+		return {};
+	}
+
+	FIoBuffer FileBuffer(TotalSize);
+	Reader->Serialize(FileBuffer.GetData(), TotalSize);
+	Reader->Close();
+
+	return FIoHash::HashBuffer(FileBuffer.GetData(), FileBuffer.GetSize());
+}
+
 bool FZenCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
 #if !UE_BUILD_SHIPPING

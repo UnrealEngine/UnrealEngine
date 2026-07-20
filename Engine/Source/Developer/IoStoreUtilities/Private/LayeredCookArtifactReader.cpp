@@ -58,6 +58,20 @@ IFileHandle* FLayeredCookArtifactReader::OpenRead(const TCHAR* Filename)
 	return nullptr;
 }
 
+TOptional<FIoHash> FLayeredCookArtifactReader::GetStorageServerHash(const TCHAR* Filename)
+{
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
+	{
+		TOptional<FIoHash> Hash = Layer->GetStorageServerHash(Filename);
+		if (Hash)
+		{
+			return Hash;
+		}
+	}
+
+	return {};
+}
+
 struct FDirectoryEntry
 {
 	FString Name;

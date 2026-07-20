@@ -7,6 +7,8 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "IO/IoHash.h"
+#include "Misc/Optional.h"
 
 class FArchive;
 
@@ -28,6 +30,13 @@ public:
 	virtual bool FileExists(const TCHAR* Filename) = 0;
 	virtual int64 FileSize(const TCHAR* Filename) = 0;
 	virtual IFileHandle* OpenRead(const TCHAR* Filename) = 0;
+
+	// Retrieves the hash of the file if it's read as a Zen attachment, or FIoHash::Zero
+	// if it's read from the filesystem. This is necessary information for when we submit
+	// information about files produced by the cook to Zen - if Zen already knows about the
+	// file, we must provide its hash, but if it's a filesystem file, that is marked by a 
+	// zero hash.
+	virtual TOptional<FIoHash> GetStorageServerHash(const TCHAR* Filename) = 0;
 
 	virtual bool IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor) = 0;
 

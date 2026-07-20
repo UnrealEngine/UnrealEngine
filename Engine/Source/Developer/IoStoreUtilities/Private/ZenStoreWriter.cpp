@@ -215,7 +215,7 @@ FZenStoreWriter::FZenStoreWriter(
 
 	PackageStoreOptimizer->Initialize();
 
-	ZenFileSystemManifest = MakeUnique<FZenFileSystemManifest>(TargetPlatform, OutputPath);
+	ZenFileSystemManifest = MakeUnique<FZenFileSystemManifest>(TargetPlatform, OutputPath, CookArtifactReader.Get());
 #if WITH_EDITOR
 	ZenFileSystemManifest->ConstructReferencedSetClientPath(MetadataDirectoryPath);
 #endif
@@ -1920,7 +1920,22 @@ void FZenStoreWriter::WriteManifestEntryToPackageWriter(FCbPackage& Pkg, FCbWrit
 	{
 		PackageObj.BeginObject();
 		PackageObj << "id" << FileOid;
-		PackageObj << "data" << FIoHash::Zero;
+		PackageObj << "data";
+
+		// If we have a hash for this file already, it's a file we read from Zen rather than
+		// off disk. We need to add it here with 'data' using the type BinaryAttachment, rather than as 
+		// a hash, since otherwise Zen will think it's a loose file - but we don't need to add the data
+		// as an actual attachment, since Zen already has the data stored and will appropriately find
+		// it and reference it as long as the type is correct.
+		if (Entry.FileIoHash != FIoHash::Zero)
+		{
+			PackageObj.AddBinaryAttachment(Entry.FileIoHash);
+		}
+		else
+		{
+			PackageObj << FIoHash::Zero;
+		}
+
 		PackageObj << "serverpath" << Entry.ServerPath;
 		PackageObj << "clientpath" << Entry.ClientPath;
 		PackageObj.EndObject();

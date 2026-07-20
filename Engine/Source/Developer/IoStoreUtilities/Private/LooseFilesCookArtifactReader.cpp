@@ -22,3 +22,13 @@ bool FLooseFilesCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPl
 {
 	return FPlatformFileManager::Get().GetPlatformFile().IterateDirectory(Directory, Visitor);
 }
+
+TOptional<FIoHash> FLooseFilesCookArtifactReader::GetStorageServerHash(const TCHAR* Filename)
+{
+	if (!FileExists(Filename))
+	{
+		return {};
+	}
+
+	return FIoHash::Zero;
+}

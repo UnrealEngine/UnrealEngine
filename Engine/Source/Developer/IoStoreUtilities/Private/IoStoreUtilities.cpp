@@ -82,6 +82,7 @@
 #include "ShaderCodeArchive.h"
 #include "ZenStoreHttpClient.h"
 #include "IPlatformFilePak.h"
+#include "LooseFilesCookArtifactReader.h"
 #include "ZenCookArtifactReader.h"
 #include "ZenStoreWriter.h"
 #include "IO/IoContainerHeader.h"
@@ -9200,7 +9201,9 @@ int32 GenerateZenFileSystemManifest(ITargetPlatform* TargetPlatform)
 	const FString ResolvedRootPath = RootPathSandbox.Replace(TEXT("[Platform]"), *PlatformString);
 	const FString ResolvedMetadataPath = MetadataPathSandbox.Replace(TEXT("[Platform]"), *PlatformString);
 
-	FZenFileSystemManifest ZenFileSystemManifest(*TargetPlatform, ResolvedRootPath);
+	FLooseFilesCookArtifactReader CookArtifactReader;
+
+	FZenFileSystemManifest ZenFileSystemManifest(*TargetPlatform, ResolvedRootPath, CookArtifactReader);
 	ZenFileSystemManifest.Generate(ResolvedMetadataPath);
 	ZenFileSystemManifest.Save(*FPaths::Combine(ResolvedMetadataPath, TEXT("zenfs.manifest")));
 	return 0;

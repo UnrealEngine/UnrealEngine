@@ -18,6 +18,14 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenFileSystemManifest, Display, All);
 
+// There are potential issues with some of the code that uses the cook artifact reader,
+// which allows reading files from Zen as well as from the cook directory. It's possible
+// for a file to be present at the same ClientPath with different ServerPaths, but with
+// the use of CookArtifactReader here, it's not possible for us to distinguish between
+// them, so we perform some deduplication here to avoid conflicts. If the use of this bool
+// causes issues, the followup work needed to allow us to distinguish them is tracked in UE-387262.
+constexpr bool bUseCookArtifactReader = false;
+
 namespace UE::ZenFileSystemManifest
 {
 
@@ -55,7 +63,7 @@ private:
  * A visitor used by FManifestGenerator::AddFilesFromDirectory to receive the results from
  * IPlatformFile::IterateDirectory.
  */
-struct FAddFilesFromDirectoryVisitor
+class FAddFilesFromDirectoryVisitor : public IPlatformFile::FDirectoryVisitor
 {
 public:
 	FAddFilesFromDirectoryVisitor(FManifestGenerator& InGenerator, const FString& InClientRoot,
@@ -66,7 +74,7 @@ public:
 	 * and subdirectories. Kept files are added to Generator.Manifest. Kept subdirectories are added to
 	 * this->DirectoryVisitQueue. Return value is whether IterateDirectory should continue.
 	 */
-	bool VisitorFunction(const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory);
+	bool Visit(const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory);
 
 public:
 	FManifestGenerator& Generator;
@@ -86,7 +94,8 @@ class FManifestGenerator
 {
 public:
 	FManifestGenerator(FZenFileSystemManifest& InManifest,
-		const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins);
+		const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins,
+		UE::Cook::ICookArtifactReader& CookArtifactReader);
 
 	/** FPaths::RootDir, the root of the UnrealEngine tree, parent directory of EngineDir. */
 	const FString& GetUnrealEngineRootDir() const;
@@ -199,6 +208,7 @@ private:
 	FZenFileSystemManifest& Manifest;
 	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins;
 	IPlatformFile& PlatformFile;
+	UE::Cook::ICookArtifactReader& CookArtifactReader;
 	FString UnrealEngineRootDir;
 	FString EngineDir;
 	FString ProjectDir;
@@ -215,9 +225,10 @@ private:
 
 const FZenFileSystemManifestEntry FZenFileSystemManifest::InvalidEntry = FZenFileSystemManifestEntry();
 
-FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory)
+FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory, UE::Cook::ICookArtifactReader& InCookArtifactReader)
 	: TargetPlatform(InTargetPlatform)
 	, CookDirectory(MoveTemp(InCookDirectory))
+	, CookArtifactReader(InCookArtifactReader)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -242,23 +253,9 @@ void FZenFileSystemManifest::SetCookSandbox(UE::Cook::ICookSandbox* InCookSandbo
 }
 #endif
 
-int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
-	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins)
+void FZenFileSystemManifest::AddFilesFromCookedDirectories(UE::ZenFileSystemManifest::FManifestGenerator& Generator, const FString& MetadataDirectoryPath)
 {
 	using namespace UE::ZenFileSystemManifest;
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateStorageServerFileSystemManifest);
-
-	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
-	const int32 PreviousEntryCount = NumEntries();
-
-	FManifestGenerator Generator(*this, ReferencedPlugins);
-
-	Generator.GetBaseFilter()
-		.ExcludeDirectoryLeafName(TEXT("Binaries"))
-		.ExcludeDirectoryLeafName(TEXT("Intermediate"))
-		.ExcludeDirectoryLeafName(TEXT("Saved"))
-		.ExcludeDirectoryLeafName(TEXT("Source"));
 
 	FFileFilter CookedFilter = FFileFilter()
 		.ExcludeDirectoryLeafName(TEXT("Metadata"))
@@ -275,6 +272,30 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 		.ExcludeExtension(TEXT("manifest"));
 	Generator.AddFilesFromDirectory(TEXT("/{project}"), Generator.GetCookedProjectDir(), MetadataDirectoryPath,
 		true, &CookedMetadataFilter);
+}
+
+int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
+	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins)
+{
+	using namespace UE::ZenFileSystemManifest;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateStorageServerFileSystemManifest);
+
+	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
+	const int32 PreviousEntryCount = NumEntries();
+
+	FManifestGenerator Generator(*this, ReferencedPlugins, CookArtifactReader);
+
+	Generator.GetBaseFilter()
+		.ExcludeDirectoryLeafName(TEXT("Binaries"))
+		.ExcludeDirectoryLeafName(TEXT("Intermediate"))
+		.ExcludeDirectoryLeafName(TEXT("Saved"))
+		.ExcludeDirectoryLeafName(TEXT("Source"));
+
+	if constexpr (!bUseCookArtifactReader)
+	{
+		AddFilesFromCookedDirectories(Generator, MetadataDirectoryPath);
+	}
 
 	if (Generator.IsIncludeProject())
 	{
@@ -429,6 +450,26 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 		}
 	}
 
+	if constexpr (bUseCookArtifactReader)
+	{
+		AddFilesFromCookedDirectories(Generator, MetadataDirectoryPath);
+
+		for (FZenFileSystemManifestEntry& Entry : Entries)
+		{
+			FString ServerPath = ServerRootPath() / Entry.ServerPath;
+
+			TOptional<FIoHash> FileIoHash = CookArtifactReader.GetStorageServerHash(*ServerPath);
+			if (FileIoHash.IsSet())
+			{
+				Entry.FileIoHash = FileIoHash.GetValue();
+			}
+			else
+			{
+				UE_LOGF(LogZenFileSystemManifest, Error, "Unable to get storage server hash for %ls", *ServerPath);
+			}
+		}
+	}
+
 	const int32 CurrentEntryCount = NumEntries();
 	return CurrentEntryCount - PreviousEntryCount;
 }
@@ -493,7 +534,9 @@ const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(cons
 		ServerPath.RightChopInline(1);
 	}
 
-	int32& EntryIndex = ServerPathToEntry.FindOrAdd(ServerPath, INDEX_NONE);
+	int32& EntryIndex = bUseCookArtifactReader ? 
+		ClientPathToEntry.FindOrAdd(ClientPath, INDEX_NONE) :
+		ServerPathToEntry.FindOrAdd(ServerPath, INDEX_NONE);
 
 	if (EntryIndex != INDEX_NONE)
 	{
@@ -527,7 +570,7 @@ bool FZenFileSystemManifest::Save(const TCHAR* Filename)
 
 	TArray<FString> CsvLines;
 	CsvLines.Add(FString::Printf(TEXT(";ServerRoot=%s, Platform=%s, CookDirectory=%s"), *ServerRoot, *TargetPlatform.PlatformName(), *CookDirectory));
-	CsvLines.Add(TEXT("FileId, ServerPath, ClientPath"));
+	CsvLines.Add(TEXT("FileId, FileIoHash, ServerPath, ClientPath"));
 
 	TStringBuilder<2048> Sb;
 	TArray<const FZenFileSystemManifestEntry*> SortedEntries;
@@ -541,7 +584,7 @@ bool FZenFileSystemManifest::Save(const TCHAR* Filename)
 	for (const FZenFileSystemManifestEntry* Entry : SortedEntries)
 	{
 		Sb.Reset();
-		Sb << Entry->FileChunkId << TEXT(", ") << Entry->ServerPath << TEXT(", ") << *Entry->ClientPath;
+		Sb << Entry->FileChunkId << TEXT(", ") << Entry->FileIoHash << TEXT(", ") << Entry->ServerPath << TEXT(", ") << *Entry->ClientPath;
 		CsvLines.Add(Sb.ToString());
 	}
 
@@ -553,10 +596,12 @@ namespace UE::ZenFileSystemManifest
 {
 
 FManifestGenerator::FManifestGenerator(FZenFileSystemManifest& InManifest,
-	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins)
+	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins,
+	UE::Cook::ICookArtifactReader& InCookArtifactReader)
 	: Manifest(InManifest)
 	, ReferencedPlugins(InReferencedPlugins)
 	, PlatformFile(FPlatformFileManager::Get().GetPlatformFile())
+	, CookArtifactReader(InCookArtifactReader)
 {
 	UnrealEngineRootDir = FPaths::RootDir();
 	EngineDir = FPaths::EngineDir();
@@ -675,11 +720,18 @@ void FManifestGenerator::AddFilesFromDirectory(const FString& ClientRoot, const 
 	while (!Visitor.DirectoryVisitQueue.IsEmpty())
 	{
 		FString DirectoryToVisit = Visitor.DirectoryVisitQueue.Pop(EAllowShrinking::No);
-		PlatformFile.IterateDirectory(*DirectoryToVisit,
-			[&Visitor](const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory) -> bool
-			{
-				return Visitor.VisitorFunction(InnerFileNameOrDirectory, bIsDirectory);
-			});
+		if constexpr (bUseCookArtifactReader)
+		{
+			CookArtifactReader.IterateDirectory(*DirectoryToVisit, Visitor);
+		}
+		else
+		{
+			PlatformFile.IterateDirectory(*DirectoryToVisit,
+				[&Visitor](const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory) -> bool
+				{
+					return Visitor.Visit(InnerFileNameOrDirectory, bIsDirectory);
+				});
+		}
 	}
 };
 
@@ -1085,7 +1137,7 @@ FAddFilesFromDirectoryVisitor::FAddFilesFromDirectoryVisitor(
 {
 }
 
-bool FAddFilesFromDirectoryVisitor::VisitorFunction(const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory)
+bool FAddFilesFromDirectoryVisitor::Visit(const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory)
 {
 	if (bIsDirectory)
 	{

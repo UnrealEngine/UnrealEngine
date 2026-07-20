@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookArtifactReader.h"
 #include "CoreTypes.h"
 #include "IO/IoDispatcher.h"
 #include "Misc/Optional.h"
@@ -24,12 +25,13 @@ struct FZenFileSystemManifestEntry
 	FString ServerPath;
 	FString ClientPath;
 	FIoChunkId FileChunkId;
+	FIoHash FileIoHash = FIoHash::Zero;
 };
 
 class FZenFileSystemManifest
 {
 public:
-	FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory);
+	FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory, UE::Cook::ICookArtifactReader& InCookArtifactReader);
 	
 #if WITH_EDITOR
 	void ConstructReferencedSetClientPath(const FString& MetadataDirectoryPath);
@@ -81,6 +83,7 @@ private:
 	const ITargetPlatform& TargetPlatform;
 	FString CookDirectory;
 	FString ServerRoot;
+	TMap<FString, int32> ClientPathToEntry;
 	TMap<FString, int32> ServerPathToEntry;
 	TArray<FZenFileSystemManifestEntry> Entries;
 	TOptional<FZenFileSystemManifestEntry> ReferencedSet;
@@ -88,9 +91,12 @@ private:
 	FString ReferencedSetClientPath;
 	UE::Cook::ICookSandbox* CookSandbox = nullptr;
 #endif
+	UE::Cook::ICookArtifactReader& CookArtifactReader;
 
 	static const FZenFileSystemManifestEntry InvalidEntry;
 
 	friend UE::ZenFileSystemManifest::FFileFilter;
 	friend UE::ZenFileSystemManifest::FManifestGenerator;
+
+	void AddFilesFromCookedDirectories(UE::ZenFileSystemManifest::FManifestGenerator& Generator, const FString& MetadataDirectoryPath);
 };
