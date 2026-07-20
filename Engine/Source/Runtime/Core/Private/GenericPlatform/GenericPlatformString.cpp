@@ -910,9 +910,27 @@ namespace UE::Core::Private
 
 			for (;;)
 			{
-				if (IsRangeEmpty(Source, SourceEnd))
+				// Fast path for runs of ASCII characters: they encode 1:1 and cannot begin a surrogate
+				// pair, so skip the per-codepoint machinery. Bounds and return-value semantics match
+				// WriteCodepointToBuffer exactly (write one byte while at least one byte remains).
+				for (;;)
 				{
-					return UE_PTRDIFF_TO_INT32(Dest - DestStartingPosition);
+					if (IsRangeEmpty(Source, SourceEnd))
+					{
+						return UE_PTRDIFF_TO_INT32(Dest - DestStartingPosition);
+					}
+					const uint32 AsciiCodepoint = (uint32)(UnsignedFromType)*Source;
+					if (AsciiCodepoint >= 0x80u)
+					{
+						break;
+					}
+					if (DestLen == 0)
+					{
+						return -1;
+					}
+					*Dest++ = (UTF8CHAR)AsciiCodepoint;
+					--DestLen;
+					PopFront(Source, SourceEnd);
 				}
 
 				uint32 Codepoint = (uint32)(UnsignedFromType)*Source;
