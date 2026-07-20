@@ -219,11 +219,24 @@ struct FValidatorDefinition
 	UPROPERTY()
 	TArray<FString> SkipForbiddenStreams;
 
+	/// 
+	/// Groups this validator belongs to
+	/// 
+	UPROPERTY()
+	TArray<FName> GroupIds;
+
 	///
 	///	List of Validator Ids that needs to succeed before this validator runs
 	/// 
 	UPROPERTY()
 	TArray<FName> DependsOn;
+
+	/// 
+	/// Any group ids specified here will be waited for finish before starting this validator regardless of result
+	/// Use for specifying concurrency incompatibility priority
+	/// 
+	UPROPERTY()
+	TArray<FName> WaitsFor;
 
 	///
 	///	List of execution groups this Validator is part of. Two validators with an execution group in commmon cannot run concurrently

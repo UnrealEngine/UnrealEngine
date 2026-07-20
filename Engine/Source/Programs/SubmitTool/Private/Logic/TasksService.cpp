@@ -54,10 +54,11 @@ void FTasksService::InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& In
 		Tasks.Add(Task->GetValidatorNameId(), Task);
 		CachedTasksArray.Emplace(Task);
 
-		if(Task->Definition->ExecutionBlockGroups.Num() != 0)
+		if (Task->Definition->GroupIds.Num() != 0)
 		{
 			CachedTasksWithGroups.Emplace(Task);
 		}
+
 		
 		for(const FName& Id : Task->Definition->DependsOn)
 		{
@@ -371,18 +372,25 @@ bool FTasksService::Tick(float InDeltaTime)
 	bool bAnyTaskRunningOrQueued = false;
 	bool bTasksStarted = false;
 	TSet<FName> CurrentGroupsInExecution;
+	TSet<FName> CurrentGroupsQueuedOrRunning;
 	
 	for(const TWeakPtr<const FValidatorBase>& Task : CachedTasksWithGroups)
 	{
 		const TSharedPtr<const FValidatorBase> SharedPtrTask = Task.Pin();
-		if(SharedPtrTask->GetIsRunning())
+		if (SharedPtrTask->GetIsRunningOrQueued())
 		{
-			for(const FName& Group : SharedPtrTask->Definition->ExecutionBlockGroups)
+			for (const FName& GroupId : SharedPtrTask->Definition->GroupIds)
 			{
-				CurrentGroupsInExecution.Add(Group);
+				if (SharedPtrTask->GetIsRunning())
+				{
+					CurrentGroupsInExecution.Add(GroupId);
+				}
+
+				CurrentGroupsQueuedOrRunning.Add(GroupId);
 			}
 		}
 	}
+
 
 
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
@@ -420,6 +428,14 @@ bool FTasksService::Tick(float InDeltaTime)
 			for(const FName& Group : CurrentGroupsInExecution)
 			{
 				if(Task->Definition->ExecutionBlockGroups.Contains(Group))
+				{
+					bBlockedByGroup = true;
+				}
+			}
+
+			for (const FName& Group : CurrentGroupsQueuedOrRunning)
+			{
+				if (Task->Definition->WaitsFor.Contains(Group))
 				{
 					bBlockedByGroup = true;
 				}

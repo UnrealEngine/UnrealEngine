@@ -305,11 +305,21 @@ bool FValidatorBase::Activate()
 
 	if (Definition != nullptr)
 	{
+		FValidatorDefinition* ModifiableDefinition = const_cast<FValidatorDefinition*>(Definition.Get());
 		if (!Definition->IncludeFilesInDirectory.IsEmpty())
-		{
-			FValidatorDefinition* ModifiableDefinition = const_cast<FValidatorDefinition*>(Definition.Get());
+		{			
 			ModifiableDefinition->IncludeFilesInDirectory = FConfiguration::SubstituteAndNormalizeDirectory(ModifiableDefinition->IncludeFilesInDirectory);
 		}
+
+		// Backwards Compatibility for GroupIds and ExecutionBlockGroups
+		for (const FName& Group : Definition->ExecutionBlockGroups)
+		{
+			if (!Definition->GroupIds.Contains(Group))
+			{
+				ModifiableDefinition->GroupIds.Add(Group);
+			}
+		}
+
 	}
 	else
 	{
