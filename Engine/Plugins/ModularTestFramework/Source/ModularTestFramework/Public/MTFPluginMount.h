@@ -7,7 +7,9 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "IModularTestResolver.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 
 #ifndef MODULARTESTFRAMEWORK_API
 #define MODULARTESTFRAMEWORK_API
@@ -44,6 +46,8 @@ namespace UE::MTF
 	MODULARTESTFRAMEWORK_API TMap<FString, FString> GetCompanionSkipReasons();
 
 	MODULARTESTFRAMEWORK_API void MountTestCompanions(
-		const TArray<FString>& CompanionNames,
+		const TArray<FModularTestUnresolvedPluginRef>& CompanionNames,
+		TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete,
+		TFunction<bool()> IsCancelled = {},
 		const TCHAR* InLogContextPrefix = TEXT("[ModularTestRunner.Worker]"));
 }

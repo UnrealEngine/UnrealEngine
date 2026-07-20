@@ -9,6 +9,7 @@
 #include "HAL/CriticalSection.h"
 #include "IMessageContext.h"
 #include "MessageEndpoint.h"
+#include "ModularTestConfig.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
@@ -34,7 +35,7 @@ public:
 	static void StartIfRequested(UWorld* InWorld);
 
 	// Brings the worker endpoint up on demand for a claimed process: mounts companions, constructs + Activates against InSessionGuid. No-op if already up; ParentPid 0 skips the orphan watchdog.
-	static void Start(const FGuid& InSessionGuid, FName InRoleTag, const TArray<FString>& Companions, UWorld* InWorld, uint32 InParentPid = 0, bool bInWaitForConfig = false);
+	static void Start(const FGuid& InSessionGuid, FName InRoleTag, const TArray<FModularTestUnresolvedPluginRef>& Companions, UWorld* InWorld, uint32 InParentPid = 0, bool bInWaitForConfig = false);
 
 	// Registers the dormant bootstrap doorbell; self-gates on !FApp::IsStandalone() (a -SessionId placed this process in a controller's session). Idle until that controller sends FMTFWorkerBootstrap.
 	static void StartBootstrapListener();
@@ -80,6 +81,7 @@ private:
 	bool OrphanWatchdogTick(float DeltaTime);
 
 	static TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Instance;
+	static bool bIsStartingInstance;
 
 	FGuid SessionGuid;
 	FName RoleTag;

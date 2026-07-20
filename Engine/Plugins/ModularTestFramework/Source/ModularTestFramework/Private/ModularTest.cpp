@@ -144,11 +144,10 @@ namespace UE::MTF
 		GActiveCompanions.Reset();
 	}
 
-	TArray<FString> GetActiveTestCompanionPlugins()
+	TArray<FModularTestUnresolvedPluginRef> GetActiveTestCompanionPlugins()
 	{
-		// TODO: This should return the unresolved names, but UE::MTF::MountTestCompanions needs updating to handle unresolved names correctly first (probably just needs to call FModularTestRunner::LoadTestCompanions) 
 		FScopeLock Lock(&GActiveCompanionsLock);
-		return GetResolvedPluginNames(GActiveCompanions);
+		return GetUnresolvedPluginNames(GActiveCompanions);
 	}
 
 	TArray<FModularTestUnresolvedPluginRef> GetUnresolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins)

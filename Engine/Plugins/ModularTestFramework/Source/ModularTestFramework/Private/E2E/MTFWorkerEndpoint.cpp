@@ -13,6 +13,7 @@
 #include "E2E/MTFOpMacros.h"
 #include "E2E/MTFOpRegistry.h"
 #include "E2E/MTFWireMessages.h"
+#include "IModularTestResolver.h"
 #include "MTFOpCaptureScope.h"
 #include "MTFPluginMount.h"
 #include "E2E/MTFWireSafety.h"
@@ -107,6 +108,7 @@ private:
 };
 
 TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> FMTFWorkerEndpoint::Instance;
+bool FMTFWorkerEndpoint::bIsStartingInstance = false;
 
 static constexpr float WorkerForcedExitGraceSeconds = 120.0f;
 static constexpr float ParentPollSeconds = 5.0f;
@@ -225,7 +227,14 @@ namespace
 
 			const FGuid SessionGuid = FApp::GetSessionId();
 			const FName RoleTag = *AssignedRole;
-			TArray<FString> Companions = Msg.Companions;
+			TArray<FModularTestUnresolvedPluginRef> CompanionRefs;
+			for (const FString& Name : Msg.Companions)
+			{
+				if (!Name.IsEmpty())
+				{
+					CompanionRefs.Add(FModularTestUnresolvedPluginRef(Name));
+				}
+			}
 
 			// A re-assignment cannot re-role a started endpoint (Start no-ops), so keep reporting the role this worker actually runs.
 			if (WokenRoleTag == NAME_None)
@@ -234,7 +243,7 @@ namespace
 			}
 
 			// FTSTicker not AsyncTask: Start mounts companions and runs ExecPython, which deadlocks against an in-progress GC if AsyncTask drains it inside LoadMap's pre-GC FlushRenderingCommands. The ticker fires at frame start, clear of that window.
-			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Companions, SessionGuid, RoleTag](float) -> bool
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([CompanionRefs, SessionGuid, RoleTag](float) -> bool
 			{
 				// Skip a tearing or mid-travel world so BootMapURL is captured from the stable worker world, not a transient one.
 				UWorld* WorkerWorld = nullptr;
@@ -256,7 +265,7 @@ namespace
 					}
 				}
 
-				FMTFWorkerEndpoint::Start(SessionGuid, RoleTag, Companions, WorkerWorld, /*InParentPid=*/0, /*bInWaitForConfig=*/true);
+				FMTFWorkerEndpoint::Start(SessionGuid, RoleTag, CompanionRefs, WorkerWorld, /*InParentPid=*/0, /*bInWaitForConfig=*/true);
 				return false;
 			}));
 		}
@@ -371,11 +380,16 @@ void FMTFWorkerEndpoint::StartIfRequested(UWorld* InWorld)
 	const bool bWaitForConfig = FParse::Param(FCommandLine::Get(), TEXT("MTF.E2EWorker.WaitForConfig"));
 
 	// Companions are ExplicitlyLoaded=true so -EnablePlugins= doesn't cover them; Start mounts them before endpoint construction so handshake UCLASS lookups resolve.
-	TArray<FString> CompanionNames;
+	TArray<FModularTestUnresolvedPluginRef> CompanionRefs;
 	FString CompanionsRaw;
 	if (FParse::Value(FCommandLine::Get(), TEXT("MTF.E2EWorker.TestCompanions="), CompanionsRaw, /*bShouldStopOnSeparator=*/false) && !CompanionsRaw.IsEmpty())
 	{
+		TArray<FString> CompanionNames;
 		CompanionsRaw.ParseIntoArray(CompanionNames, TEXT(","), /*CullEmpty=*/true);
+		for (const FString& Name : CompanionNames)
+		{
+			CompanionRefs.Add(FModularTestUnresolvedPluginRef(Name));
+		}
 	}
 
 	FName RoleTag;
@@ -390,46 +404,69 @@ void FMTFWorkerEndpoint::StartIfRequested(UWorld* InWorld)
 		RoleTag = UE::MTF::E2E::ClientRoleName(ClientIndex);
 	}
 
-	Start(Guid, RoleTag, CompanionNames, InWorld, ParentPid, bWaitForConfig);
+	Start(Guid, RoleTag, CompanionRefs, InWorld, ParentPid, bWaitForConfig);
 }
 
-void FMTFWorkerEndpoint::Start(const FGuid& InSessionGuid, FName InRoleTag, const TArray<FString>& Companions, UWorld* InWorld, uint32 InParentPid, bool bInWaitForConfig)
+void FMTFWorkerEndpoint::Start(const FGuid& InSessionGuid, FName InRoleTag, const TArray<FModularTestUnresolvedPluginRef>& Companions, UWorld* InWorld, uint32 InParentPid, bool bInWaitForConfig)
 {
 	// Start mutates the static Instance with no lock; the launch path and the bootstrap ticker both call it on the game thread.
 	check(IsInGameThread());
 
-	if (Instance.IsValid())
+	if (Instance.IsValid() || bIsStartingInstance)
 	{
 		return;
 	}
 
-	// Mount before endpoint construction so handshake UCLASS lookups resolve.
-	if (!Companions.IsEmpty())
-	{
-		UE::MTF::MountTestCompanions(Companions);
-	}
-
-	UE_LOGF(LogMTFE2EProc, Log, "FMTFWorkerEndpoint::Start: constructing endpoint (role=%ls parent-pid=%u wait-for-config=%d)", *InRoleTag.ToString(), InParentPid, bInWaitForConfig ? 1 : 0);
-
-	Instance = MakeShareable(new FMTFWorkerEndpoint(InSessionGuid, InRoleTag, InParentPid, bInWaitForConfig, InWorld));
-	Instance->TestCompanionPlugins = Companions;
-
+	// Capture boot map URL now; InWorld may not be valid inside an async resolver callback.
+	FString CapturedBootMapURL;
 	if (InWorld != nullptr)
 	{
-		Instance->BootMapURL = InWorld->GetOutermost()->GetName();
-
+		CapturedBootMapURL = InWorld->GetOutermost()->GetName();
 		if (AGameModeBase* BootGameMode = InWorld->GetAuthGameMode())
 		{
-			Instance->BootMapURL += TEXT("?Game=") + BootGameMode->GetClass()->GetPathName();
+			CapturedBootMapURL += TEXT("?Game=") + BootGameMode->GetClass()->GetPathName();
 		}
 	}
 
-	Instance->Activate();
+	bIsStartingInstance = true;
+
+	// Mount companions before endpoint construction so handshake UCLASS lookups resolve.
+	// LocalModularTestResolver fires OnComplete synchronously so construction and Activate() happen before this function returns.
+	TWeakObjectPtr<UWorld> WeakInWorld(InWorld);
+	UE::MTF::MountTestCompanions(
+		Companions,
+		[InSessionGuid, InRoleTag, InParentPid, bInWaitForConfig, CapturedBootMapURL, WeakInWorld, RequestedCompanions = Companions]
+		(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedCompanions) mutable
+		{
+			check(IsInGameThread());
+			UE_LOGF(LogMTFE2EProc, Log, "FMTFWorkerEndpoint::Start: constructing endpoint (role=%ls parent-pid=%u wait-for-config=%d)", *InRoleTag.ToString(), InParentPid, bInWaitForConfig ? 1 : 0);
+
+			Instance = MakeShareable(new FMTFWorkerEndpoint(InSessionGuid, InRoleTag, InParentPid, bInWaitForConfig, WeakInWorld.Get()));
+
+			for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
+			{
+				Instance->TestCompanionPlugins.AddUnique(Pair.Value->GetResolvedName());
+			}
+
+			for (const FModularTestUnresolvedPluginRef& Requested : RequestedCompanions)
+			{
+				if (!LoadedCompanions.Contains(Requested))
+				{
+					UE_LOGF(LogMTFE2EProc, Warning, "Worker: companion '%ls' not resolved", *Requested.ToString());
+				}
+			}
+
+			Instance->BootMapURL = CapturedBootMapURL;
+			Instance->Activate();
+
+			bIsStartingInstance = false;
+		});
 }
 
 void FMTFWorkerEndpoint::Shutdown()
 {
 	Instance.Reset();
+	bIsStartingInstance = false;
 }
 
 FMTFWorkerEndpoint::FMTFWorkerEndpoint(const FGuid& InSessionGuid, FName InRoleTag, uint32 InParentPid, bool bInWaitForConfig, UWorld* InWorld)
@@ -1286,223 +1323,249 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 		Self->bContentUnavailable = false;
 		Self->MissingContent.Reset();
 
-		UE::MTF::MountTestCompanions(CompanionPlugins);
-
-		// Pre-spawn path: companions arrive over the wire here, not via cmdline, so the Activate() discovery pass found nothing. Re-run now that they are mounted.
-		for (const FString& CompanionName : CompanionPlugins)
+		TArray<FModularTestUnresolvedPluginRef> CompanionRefs;
+		for (const FString& Name : CompanionPlugins)
 		{
-			if (!CompanionName.IsEmpty())
+			if (!Name.IsEmpty())
 			{
-				Self->TestCompanionPlugins.AddUnique(CompanionName);
+				CompanionRefs.Add(FModularTestUnresolvedPluginRef(Name));
 			}
 		}
-		Self->DiscoverContentLanguageHandlers();
 
-		for (const TPair<FString, FString>& Override : CVarOverrides)
+		// Pre-spawn path: companions arrive over the wire here, not via cmdline, so the Activate() discovery pass found nothing.
+		// LocalModularTestResolver fires OnComplete synchronously so all post-mount work happens before MountTestCompanions returns.
+		UE::MTF::MountTestCompanions(CompanionRefs, [WeakSelf, MapURL, CVarOverrides, InitOp, CleanupOp, bRecycleSessionInPlace, CompanionRefs]
+			(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedCompanions) mutable
 		{
-			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Override.Key);
-			if (CVar == nullptr)
+			check(IsInGameThread());
+			TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
+			if (!Self.IsValid())
 			{
-				UE_LOGF(LogMTFE2EProc, Warning, "Worker: HandleConfigure cvar '%ls' not found; skipping", *Override.Key);
-				continue;
+				return;
 			}
 
-			CVar->Set(*Override.Value, ECVF_SetByGameOverride);
-
-			const uint32 OwnerPriority = CVar->GetFlags() & ECVF_SetByMask;
-			if (OwnerPriority > static_cast<uint32>(ECVF_SetByGameOverride))
+			// Re-run discovery now that companions are mounted.
+			for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
 			{
-				UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure cvar '%ls' Set outranked by higher-priority source; wanted='%ls' (try unsetting cmdline / console override)", *Override.Key, *Override.Value);
-				continue;
+				Self->TestCompanionPlugins.AddUnique(Pair.Value->GetResolvedName());
 			}
 
-			Self->AppliedCVarOverrideNames.AddUnique(Override.Key);
-			UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure applied cvar '%ls'='%ls'", *Override.Key, *Override.Value);
-		}
-
-		if (InitOp.IsSet())
-		{
-			TMap<uint64, UE::MTF::FOpHandler>& InitRegistry = InitOp.bServerSide
-				? UE::MTF::GetServerOpRegistry()
-				: UE::MTF::GetClientOpRegistry();
-			UE::MTF::FOpHandler* InitHandler = InitRegistry.Find(static_cast<uint64>(InitOp.OpHash));
-
-			bool bInitFailed = false;
-			FString InitFailureReason;
-
-			if (InitHandler == nullptr || InitHandler->TrampolineFn == nullptr)
+			for (const FModularTestUnresolvedPluginRef& Requested : CompanionRefs)
 			{
-				UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure InitOp hash=%llu not registered in %ls registry", static_cast<uint64>(InitOp.OpHash), InitOp.bServerSide ? TEXT("server") : TEXT("client"));
-				InitFailureReason = FString::Printf(TEXT("InitOp hash=%llu missing on worker"), static_cast<uint64>(InitOp.OpHash));
-				bInitFailed = true;
-			}
-			else
-			{
-				UWorld* InitWorld = nullptr;
+				if (!LoadedCompanions.Contains(Requested))
 				{
-					FScopeLock Lock(&Self->WorldLock);
-					InitWorld = Self->WorkerWorld.Get();
+					UE_LOGF(LogMTFE2EProc, Warning, "Worker: companion '%ls' not resolved", *Requested.ToString());
+				}
+			}
+
+			Self->DiscoverContentLanguageHandlers();
+
+			for (const TPair<FString, FString>& Override : CVarOverrides)
+			{
+				IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Override.Key);
+				if (CVar == nullptr)
+				{
+					UE_LOGF(LogMTFE2EProc, Warning, "Worker: HandleConfigure cvar '%ls' not found; skipping", *Override.Key);
+					continue;
 				}
 
-				FString InitErrorText;
-				TArray<uint8> InitReplyBytes;
-				InitHandler->TrampolineFn(InitWorld, InitOp.MarshalledArgs, InitReplyBytes, InitErrorText);
+				CVar->Set(*Override.Value, ECVF_SetByGameOverride);
 
-				if (!InitErrorText.IsEmpty())
+				const uint32 OwnerPriority = CVar->GetFlags() & ECVF_SetByMask;
+				if (OwnerPriority > static_cast<uint32>(ECVF_SetByGameOverride))
 				{
-					UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure InitOp hash=%llu failed: %ls", static_cast<uint64>(InitOp.OpHash), *InitErrorText);
-					InitFailureReason = MoveTemp(InitErrorText);
+					UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure cvar '%ls' Set outranked by higher-priority source; wanted='%ls' (try unsetting cmdline / console override)", *Override.Key, *Override.Value);
+					continue;
+				}
+
+				Self->AppliedCVarOverrideNames.AddUnique(Override.Key);
+				UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure applied cvar '%ls'='%ls'", *Override.Key, *Override.Value);
+			}
+
+			if (InitOp.IsSet())
+			{
+				TMap<uint64, UE::MTF::FOpHandler>& InitRegistry = InitOp.bServerSide
+					? UE::MTF::GetServerOpRegistry()
+					: UE::MTF::GetClientOpRegistry();
+				UE::MTF::FOpHandler* InitHandler = InitRegistry.Find(static_cast<uint64>(InitOp.OpHash));
+
+				bool bInitFailed = false;
+				FString InitFailureReason;
+
+				if (InitHandler == nullptr || InitHandler->TrampolineFn == nullptr)
+				{
+					UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure InitOp hash=%llu not registered in %ls registry", static_cast<uint64>(InitOp.OpHash), InitOp.bServerSide ? TEXT("server") : TEXT("client"));
+					InitFailureReason = FString::Printf(TEXT("InitOp hash=%llu missing on worker"), static_cast<uint64>(InitOp.OpHash));
 					bInitFailed = true;
 				}
 				else
 				{
-					UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure InitOp hash=%llu dispatched OK", static_cast<uint64>(InitOp.OpHash));
-				}
-			}
-
-			// Unwind the CVars + companions + cache we just installed so a bus message that lands during the RequestExit window sees an honest bConfigured=false slot, not a half-configured one.
-			if (bInitFailed)
-			{
-				{
-					FScopeLock Lock(&Self->ConnectErrorLock);
-					Self->LastConnectError = MoveTemp(InitFailureReason);
-				}
-
-				for (const FString& Name : Self->AppliedCVarOverrideNames)
-				{
-					IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Name);
-					if (CVar != nullptr)
+					UWorld* InitWorld = nullptr;
 					{
-						CVar->Unset(ECVF_SetByGameOverride);
+						FScopeLock Lock(&Self->WorldLock);
+						InitWorld = Self->WorkerWorld.Get();
+					}
+
+					FString InitErrorText;
+					TArray<uint8> InitReplyBytes;
+					InitHandler->TrampolineFn(InitWorld, InitOp.MarshalledArgs, InitReplyBytes, InitErrorText);
+
+					if (!InitErrorText.IsEmpty())
+					{
+						UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure InitOp hash=%llu failed: %ls", static_cast<uint64>(InitOp.OpHash), *InitErrorText);
+						InitFailureReason = MoveTemp(InitErrorText);
+						bInitFailed = true;
+					}
+					else
+					{
+						UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure InitOp hash=%llu dispatched OK", static_cast<uint64>(InitOp.OpHash));
 					}
 				}
-				Self->AppliedCVarOverrideNames.Reset();
 
-				Self->TestCompanionPlugins.Reset();
-
+				// Unwind the CVars + companions + cache we just installed so a bus message that lands during the RequestExit window sees an honest bConfigured=false slot, not a half-configured one.
+				if (bInitFailed)
 				{
-					FScopeLock Lock(&Self->CacheLock);
-					Self->OpHandlerCache.Reset();
+					{
+						FScopeLock Lock(&Self->ConnectErrorLock);
+						Self->LastConnectError = MoveTemp(InitFailureReason);
+					}
+
+					for (const FString& Name : Self->AppliedCVarOverrideNames)
+					{
+						IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Name);
+						if (CVar != nullptr)
+						{
+							CVar->Unset(ECVF_SetByGameOverride);
+						}
+					}
+					Self->AppliedCVarOverrideNames.Reset();
+
+					Self->TestCompanionPlugins.Reset();
+
+					{
+						FScopeLock Lock(&Self->CacheLock);
+						Self->OpHandlerCache.Reset();
+					}
+
+					UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure init failed - requesting exit so the pool replaces this slot");
+					Self->PublishAdvertisement();
+					FPlatformMisc::RequestExit(false);
+					return;
 				}
+			}
 
-				UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleConfigure init failed - requesting exit so the pool replaces this slot");
+			if (CleanupOp.IsSet())
+			{
+				Self->StoredCleanupOp = CleanupOp;
+				Self->bHasStoredCleanupOp = true;
+
+				UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure stored CleanupOp hash=%llu for next Reset", static_cast<uint64>(CleanupOp.OpHash));
+			}
+
+			if (Self->RoleTag != UE::MTF::E2E::NAME_Server || MapURL.IsEmpty())
+			{
+				// Client side: client travel waits for FMTFConnectToServer with the bound port. Server with empty MapURL: stay on current map.
+				Self->bConfigured.store(true, std::memory_order_release);
 				Self->PublishAdvertisement();
-				FPlatformMisc::RequestExit(false);
-				return false;
-			}
-		}
-
-		if (CleanupOp.IsSet())
-		{
-			Self->StoredCleanupOp = CleanupOp;
-			Self->bHasStoredCleanupOp = true;
-
-			UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure stored CleanupOp hash=%llu for next Reset", static_cast<uint64>(CleanupOp.OpHash));
-		}
-
-		if (Self->RoleTag != UE::MTF::E2E::NAME_Server || MapURL.IsEmpty())
-		{
-			// Client side: client travel waits for FMTFConnectToServer with the bound port. Server with empty MapURL: stay on current map.
-			Self->bConfigured.store(true, std::memory_order_release);
-			Self->PublishAdvertisement();
-			return false;
-		}
-
-		// Configure can land mid-travel (warm reuse); tick until a world exists instead of wedging the slot on a transient null.
-		constexpr double WorldWaitDeadlineSeconds = 120.0;
-		const double WorldWaitStartTime = FPlatformTime::Seconds();
-		TWeakPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> TravelWeakSelf = WeakSelf;
-
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([TravelWeakSelf, MapURL, bRecycleSessionInPlace, WorldWaitStartTime](float) -> bool
-		{
-			TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = TravelWeakSelf.Pin();
-			if (!Self.IsValid())
-			{
-				return false;
+				return;
 			}
 
-			UWorld* World = nullptr;
-			{
-				FScopeLock Lock(&Self->WorldLock);
-				World = Self->WorkerWorld.Get();
-			}
+			// Configure can land mid-travel (warm reuse); tick until a world exists instead of wedging the slot on a transient null.
+			constexpr double WorldWaitDeadlineSeconds = 120.0;
+			const double WorldWaitStartTime = FPlatformTime::Seconds();
+			TWeakPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> TravelWeakSelf = WeakSelf;
 
-			if (World == nullptr)
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([TravelWeakSelf, MapURL, bRecycleSessionInPlace, WorldWaitStartTime](float) -> bool
 			{
-				if (FPlatformTime::Seconds() - WorldWaitStartTime > WorldWaitDeadlineSeconds)
+				TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = TravelWeakSelf.Pin();
+				if (!Self.IsValid())
 				{
-					const FString FailureReason = FString::Printf(TEXT("no world available for ServerTravel to '%ls' after %.0fs"), *MapURL, WorldWaitDeadlineSeconds);
-
-					UE_LOGF(LogMTFE2EProc, Error, "Worker: %ls", *FailureReason);
-					FScopeLock Lock(&Self->ConnectErrorLock);
-					Self->LastConnectError = FailureReason;
 					return false;
 				}
 
-				return true;
-			}
+				UWorld* World = nullptr;
+				{
+					FScopeLock Lock(&Self->WorldLock);
+					World = Self->WorkerWorld.Get();
+				}
 
-			// Same-map skip: project GameSession code that re-registers plugins on ServerTravel can crash after a companion mount.
-			// Both sides go through GetShortName so long-name vs short-name returns from GetMapName can't drift.
-			const FString CurrentMapName = FPackageName::GetShortName(World->GetMapName());
+				if (World == nullptr)
+				{
+					if (FPlatformTime::Seconds() - WorldWaitStartTime > WorldWaitDeadlineSeconds)
+					{
+						const FString FailureReason = FString::Printf(TEXT("no world available for ServerTravel to '%ls' after %.0fs"), *MapURL, WorldWaitDeadlineSeconds);
 
-			FString TargetMapName;
-			FString TargetGameModePath;
-			UE::MTF::E2E::ParseServerMapURL(MapURL, TargetMapName, TargetGameModePath);
+						UE_LOGF(LogMTFE2EProc, Error, "Worker: %ls", *FailureReason);
+						FScopeLock Lock(&Self->ConnectErrorLock);
+						Self->LastConnectError = FailureReason;
+						return false;
+					}
 
-			FString CurrentGameModePath;
-			if (AGameModeBase* CurrentGameMode = World->GetAuthGameMode())
-			{
-				CurrentGameModePath = CurrentGameMode->GetClass()->GetPathName();
-			}
+					return true;
+				}
 
-			const bool bMapMatches = CurrentMapName.Equals(TargetMapName, ESearchCase::IgnoreCase);
-			const bool bGameModeMatches = !TargetGameModePath.IsEmpty() && CurrentGameModePath.Equals(TargetGameModePath, ESearchCase::IgnoreCase);
+				// Same-map skip: project GameSession code that re-registers plugins on ServerTravel can crash after a companion mount.
+				// Both sides go through GetShortName so long-name vs short-name returns from GetMapName can't drift.
+				const FString CurrentMapName = FPackageName::GetShortName(World->GetMapName());
 
-			// Recycles must travel when emptied (restart timers armed) or unsettled (only a travel cures leftover loads). A travel queued into a fresh boot load wedges the loader, so fresh boots skip.
-			const bool bWorldSettled = Self->IsSettled();
-			const bool bForceRecycleTravel = bRecycleSessionInPlace && (Self->bSessionEmptiedSinceTravel || !bWorldSettled) && bMapMatches && bGameModeMatches;
+				FString TargetMapName;
+				FString TargetGameModePath;
+				UE::MTF::E2E::ParseServerMapURL(MapURL, TargetMapName, TargetGameModePath);
 
-			UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure ServerTravel CurrentMap='%ls' TargetMap='%ls' CurrentGM='%ls' TargetGM='%ls' recycle=%d emptied=%d settled=%d", *CurrentMapName, *TargetMapName, *CurrentGameModePath, *TargetGameModePath, bRecycleSessionInPlace ? 1 : 0, Self->bSessionEmptiedSinceTravel ? 1 : 0, bWorldSettled ? 1 : 0);
+				FString CurrentGameModePath;
+				if (AGameModeBase* CurrentGameMode = World->GetAuthGameMode())
+				{
+					CurrentGameModePath = CurrentGameMode->GetClass()->GetPathName();
+				}
 
-			if (bMapMatches && bGameModeMatches && !bForceRecycleTravel)
-			{
-				UE_LOGF(LogMTFE2EProc, Log, "Worker: configure target map '%ls' + GameMode '%ls' match current; skipping ServerTravel", *TargetMapName, *TargetGameModePath);
-				Self->bConfigured.store(true, std::memory_order_release);
-				Self->PublishAdvertisement();
+				const bool bMapMatches = CurrentMapName.Equals(TargetMapName, ESearchCase::IgnoreCase);
+				const bool bGameModeMatches = !TargetGameModePath.IsEmpty() && CurrentGameModePath.Equals(TargetGameModePath, ESearchCase::IgnoreCase);
+
+				// Recycles must travel when emptied (restart timers armed) or unsettled (only a travel cures leftover loads). A travel queued into a fresh boot load wedges the loader, so fresh boots skip.
+				const bool bWorldSettled = Self->IsSettled();
+				const bool bForceRecycleTravel = bRecycleSessionInPlace && (Self->bSessionEmptiedSinceTravel || !bWorldSettled) && bMapMatches && bGameModeMatches;
+
+				UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure ServerTravel CurrentMap='%ls' TargetMap='%ls' CurrentGM='%ls' TargetGM='%ls' recycle=%d emptied=%d settled=%d", *CurrentMapName, *TargetMapName, *CurrentGameModePath, *TargetGameModePath, bRecycleSessionInPlace ? 1 : 0, Self->bSessionEmptiedSinceTravel ? 1 : 0, bWorldSettled ? 1 : 0);
+
+				if (bMapMatches && bGameModeMatches && !bForceRecycleTravel)
+				{
+					UE_LOGF(LogMTFE2EProc, Log, "Worker: configure target map '%ls' + GameMode '%ls' match current; skipping ServerTravel", *TargetMapName, *TargetGameModePath);
+					Self->bConfigured.store(true, std::memory_order_release);
+					Self->PublishAdvertisement();
+					return false;
+				}
+
+				FString TravelURL = MapURL;
+				FString TravelTargetMapName = TargetMapName;
+
+				// Recycle: one travel to the CURRENT map gives a fresh GameSession + beacon host so the project's preload re-travel does not stack a second content-load cycle.
+				if (bRecycleSessionInPlace && (!bMapMatches || bForceRecycleTravel))
+				{
+					const FString CurrentMapPackage = World->GetOutermost()->GetName();
+					const FString RecycleGameModePath = !CurrentGameModePath.IsEmpty() ? CurrentGameModePath : TargetGameModePath;
+
+					TravelURL = FString::Printf(TEXT("%ls?listen?Game=%ls?NoSeamlessTravel"), *CurrentMapPackage, *RecycleGameModePath);
+					TravelTargetMapName = CurrentMapName;
+				}
+
+				FString TravelMapPackage;
+				if (!IsTravelMapInCook(TravelURL, TravelMapPackage))
+				{
+					Self->bContentUnavailable = true;
+					Self->MissingContent = FString::Printf(TEXT("map '%ls'"), *TravelMapPackage);
+
+					UE_LOGF(LogMTFE2EProc, Display, "Worker: configure target map '%ls' absent from this cook; skipping ServerTravel, reporting content unavailable", *TravelMapPackage);
+					Self->PublishAdvertisement();
+					return false;
+				}
+
+				World->ServerTravel(TravelURL, /*bAbsolute=*/true);
+				UE_LOGF(LogMTFE2EProc, Log, "Worker: ServerTravel queued url='%ls'", *TravelURL);
+				Self->PendingTravelTargetMapName = TravelTargetMapName;
+				Self->bConfiguredAfterTravel = true;
 				return false;
-			}
-
-			FString TravelURL = MapURL;
-			FString TravelTargetMapName = TargetMapName;
-
-			// Recycle: one travel to the CURRENT map gives a fresh GameSession + beacon host so the project's preload re-travel does not stack a second content-load cycle.
-			if (bRecycleSessionInPlace && (!bMapMatches || bForceRecycleTravel))
-			{
-				const FString CurrentMapPackage = World->GetOutermost()->GetName();
-				const FString RecycleGameModePath = !CurrentGameModePath.IsEmpty() ? CurrentGameModePath : TargetGameModePath;
-
-				TravelURL = FString::Printf(TEXT("%ls?listen?Game=%ls?NoSeamlessTravel"), *CurrentMapPackage, *RecycleGameModePath);
-				TravelTargetMapName = CurrentMapName;
-			}
-
-			FString TravelMapPackage;
-			if (!IsTravelMapInCook(TravelURL, TravelMapPackage))
-			{
-				Self->bContentUnavailable = true;
-				Self->MissingContent = FString::Printf(TEXT("map '%ls'"), *TravelMapPackage);
-
-				UE_LOGF(LogMTFE2EProc, Display, "Worker: configure target map '%ls' absent from this cook; skipping ServerTravel, reporting content unavailable", *TravelMapPackage);
-				Self->PublishAdvertisement();
-				return false;
-			}
-
-			World->ServerTravel(TravelURL, /*bAbsolute=*/true);
-			UE_LOGF(LogMTFE2EProc, Log, "Worker: ServerTravel queued url='%ls'", *TravelURL);
-			Self->PendingTravelTargetMapName = TravelTargetMapName;
-			Self->bConfiguredAfterTravel = true;
-			return false;
-		}), 0.5f);
+			}), 0.5f);
+		}); // close MountTestCompanions OnComplete callback
 
 		return false;
 	}));

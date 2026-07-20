@@ -10,6 +10,7 @@
 #include "ModularTestRegistry.h"
 #include "ModularTest.h"
 #include "MTFPluginMount.h"
+#include "MTFResolverWaterfall.h"
 #include "IModularTestDiscoveryProvider.h"
 #include "IModularTestResolver.h"
 #include "Interfaces/IPluginManager.h"
@@ -22,71 +23,6 @@ TArray<IModularTestDiscoveryProvider*> FModularTestRunner::GetDiscoveryProviders
 	return IModularFeatures::Get().GetModularFeatureImplementations<IModularTestDiscoveryProvider>(
 		IModularTestDiscoveryProvider::FeatureName);
 }
-
-namespace UE::MTF::Private
-{
-
-template <typename HandleType>
-struct TResolverWaterfallState
-{
-	TArray<IModularTestResolver*> Resolvers;
-	int32 CurrentIndex = 0;
-	TArray<FModularTestUnresolvedPluginRef> PendingInputs;
-	TArray<TModularTestResolutionResult<HandleType>> AllResults;
-	TFunction<void(IModularTestResolver*, TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>)> InvokeResolver;
-	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete;
-	TFunction<bool()> IsCancelled;
-};
-
-template <typename HandleType>
-static void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> State)
-{
-	if (State->IsCancelled && State->IsCancelled())
-	{
-		return;
-	}
-
-	if (State->CurrentIndex >= State->Resolvers.Num() || State->PendingInputs.IsEmpty())
-	{
-		State->OnComplete(MoveTemp(State->AllResults));
-		return;
-	}
-
-	IModularTestResolver* Resolver = State->Resolvers[State->CurrentIndex];
-	State->InvokeResolver(Resolver, State->PendingInputs,
-		[State](TArray<TModularTestResolutionResult<HandleType>> Results) mutable
-		{
-			for (TModularTestResolutionResult<HandleType>& Result : Results)
-			{
-				State->PendingInputs.RemoveSwap(Result.UnresolvedName);
-				State->AllResults.Add(MoveTemp(Result));
-			}
-			State->CurrentIndex++;
-			AdvanceResolverWaterfall<HandleType>(State);
-		});
-}
-
-template <typename HandleType>
-static void RunResolverWaterfall(
-	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
-	TFunction<void(IModularTestResolver*, TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>)> InvokeResolver,
-	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete,
-	TFunction<bool()> IsCancelled = {})
-{
-	TArray<IModularTestResolver*> Resolvers = IModularFeatures::Get().GetModularFeatureImplementations<IModularTestResolver>(IModularTestResolver::FeatureName);
-	Resolvers.Sort([](const IModularTestResolver& A, const IModularTestResolver& B) { return A.GetPriority() > B.GetPriority(); });
-
-	TSharedRef<TResolverWaterfallState<HandleType>> State = MakeShared<TResolverWaterfallState<HandleType>>();
-	State->Resolvers = MoveTemp(Resolvers);
-	State->PendingInputs = MoveTemp(PendingInputs);
-	State->InvokeResolver = MoveTemp(InvokeResolver);
-	State->OnComplete = MoveTemp(OnComplete);
-	State->IsCancelled = MoveTemp(IsCancelled);
-
-	AdvanceResolverWaterfall<HandleType>(State);
-}
-
-} // namespace UE::MTF::Private
 
 void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete)
 {
@@ -172,77 +108,18 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 
 void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete, TFunction<bool()> IsCancelled)
 {
-	if (TestCompanionNames.IsEmpty())
-	{
-		OnComplete({});
-		return;
-	}
-
-	// Run all companions through the resolver waterfall in one batch.
-	// Each resolver is responsible for the full loading sequence (dep mounting + plugin mount).
-	// Lower-priority resolvers handle inputs not claimed by higher-priority ones.
-	UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
+	UE::MTF::MountTestCompanions(
 		TestCompanionNames,
-		[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
+		[&InOutResolvedNameCache, OnComplete = MoveTemp(OnComplete)](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedCompanions) mutable
 		{
-			R->ResolvePlugins(Inputs, MoveTemp(Callback));
+			for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
+			{
+				InOutResolvedNameCache.AddResolvedName(Pair.Key, Pair.Value->GetResolvedName());
+			}
+			OnComplete(MoveTemp(LoadedCompanions));
 		},
-		[RequestedNames = TestCompanionNames, &InOutResolvedNameCache, OnComplete = MoveTemp(OnComplete)](TArray<FModularTestResolvedPluginResult> PluginResults) mutable
-		{
-			IPluginManager& PM = IPluginManager::Get();
-			TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedTestCompanions;
-
-			for (FModularTestResolvedPluginResult& Result : PluginResults)
-			{
-				if (!Result.HandleOrError.HasValue())
-				{
-					UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Resolver returned error for '%ls': %ls", *Result.UnresolvedName.ToString(), *Result.HandleOrError.GetError().ToString());
-					continue;
-				}
-
-				TSharedRef<IModularTestResolvedPluginHandle> Handle = Result.HandleOrError.GetValue();
-				const FString& ResolvedName = Handle->GetResolvedName();
-
-				TSharedPtr<IPlugin> Plugin = PM.FindPlugin(ResolvedName);
-				if (!Plugin.IsValid() || !Plugin->IsEnabled() || !Plugin->IsMounted())
-				{
-					UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Resolver claimed success for '%ls' (as '%ls') but plugin is not mounted.", *Result.UnresolvedName.ToString(), *ResolvedName);
-					continue;
-				}
-
-				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Successfully loaded TestCompanion '%ls' (as '%ls').", *Result.UnresolvedName.ToString(), *ResolvedName);
-				InOutResolvedNameCache.AddResolvedName(Result.UnresolvedName, ResolvedName);
-				LoadedTestCompanions.Add(Result.UnresolvedName, Handle);
-			}
-
-			// Log companions that no resolver could handle.
-			for (const FModularTestUnresolvedPluginRef& Unresolved : RequestedNames)
-			{
-				const bool bWasResolved = PluginResults.ContainsByPredicate([&Unresolved](const FModularTestResolvedPluginResult& R) { return R.UnresolvedName == Unresolved; });
-				if (bWasResolved)
-				{
-					continue;
-				}
-
-				// A companion a resolver intentionally skipped is expected, not an error; anything unrecorded is a real failure.
-				FString SkipReason;
-				if (UE::MTF::FindCompanionSkipReason(Unresolved.ToString(), SkipReason))
-				{
-					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Skipping TestCompanion '%ls': %ls.", *Unresolved.ToString(), *SkipReason);
-					continue;
-				}
-
-				UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Failed to resolve TestCompanion '%ls'. Ensure the .uplugin exists and ExplicitlyLoaded is true.", *Unresolved.ToString());
-			}
-
-			if (LoadedTestCompanions.IsEmpty())
-			{
-				UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No test companion plugins could be loaded.");
-			}
-
-			OnComplete(MoveTemp(LoadedTestCompanions));
-		},
-		MoveTemp(IsCancelled));
+		MoveTemp(IsCancelled),
+		TEXT("[ModularTestRunner]"));
 }
 
 void FModularTestRunner::RunDeferredDiscovery(const TMultiMap<FString, FString>& PluginToTestCompanion)

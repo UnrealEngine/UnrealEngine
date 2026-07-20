@@ -311,7 +311,7 @@ namespace UE::MTF
 
 	MODULARTESTFRAMEWORK_API void ClearActiveTestCompanionPlugins();
 
-	MODULARTESTFRAMEWORK_API TArray<FString> GetActiveTestCompanionPlugins();
+	MODULARTESTFRAMEWORK_API TArray<FModularTestUnresolvedPluginRef> GetActiveTestCompanionPlugins();
 
 	MODULARTESTFRAMEWORK_API TArray<FModularTestUnresolvedPluginRef> GetUnresolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins);
 	MODULARTESTFRAMEWORK_API TArray<FString> GetResolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins);

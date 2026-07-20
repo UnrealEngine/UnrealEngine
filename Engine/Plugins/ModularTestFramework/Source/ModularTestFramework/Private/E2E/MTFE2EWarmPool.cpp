@@ -607,7 +607,11 @@ namespace UE::MTF::E2E
 			return;
 		}
 
-		const TArray<FString> Companions = UE::MTF::GetActiveTestCompanionPlugins();
+		TArray<FString> Companions;
+		for (const FModularTestUnresolvedPluginRef& Ref : UE::MTF::GetActiveTestCompanionPlugins())
+		{
+			Companions.Add(Ref.ToString());
+		}
 		WireSession->BroadcastWorkerBootstrap(SessionGuid, Companions, InstanceRoles);
 
 		UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: broadcast worker bootstrap (session=%ls companions=%d roles=%d)", *SessionGuid.ToString(EGuidFormats::Digits), Companions.Num(), InstanceRoles.Num());
@@ -1046,7 +1050,11 @@ namespace UE::MTF::E2E
 
 	void FMTFE2EWarmPool::DispatchConfigureToSlot(FWarmPoolSlot& Slot)
 	{
-		const TArray<FString> CompanionPlugins = UE::MTF::GetActiveTestCompanionPlugins();
+		TArray<FString> CompanionPlugins;
+		for (const FModularTestUnresolvedPluginRef& Ref : UE::MTF::GetActiveTestCompanionPlugins())
+		{
+			CompanionPlugins.Add(Ref.ToString());
+		}
 
 		const FString MapURL = (Slot.RoleTag == UE::MTF::E2E::NAME_Server) ? PendingConfigureURL : FString();
 

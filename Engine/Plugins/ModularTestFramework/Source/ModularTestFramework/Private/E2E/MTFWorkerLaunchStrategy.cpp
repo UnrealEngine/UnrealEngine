@@ -176,7 +176,11 @@ namespace UE::MTF::E2E
 			}
 		}
 
-		const TArray<FString> Companions = UE::MTF::GetActiveTestCompanionPlugins();
+		TArray<FString> Companions;
+		for (const FModularTestUnresolvedPluginRef& Ref : UE::MTF::GetActiveTestCompanionPlugins())
+		{
+			Companions.Add(Ref.ToString());
+		}
 		// FParse::Value stops at unquoted commas; quoting routes through ParseQuotedString so the worker reads the full list.
 		const FString CompanionsArg = Companions.IsEmpty() ? FString() : FString::Printf(TEXT(" -MTF.E2EWorker.TestCompanions=\"%ls\""), *FString::Join(Companions, TEXT(",")));
 

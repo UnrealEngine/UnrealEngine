@@ -11,6 +11,7 @@
 #include "ModularTestLog.h"
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
+#include "MTFResolverWaterfall.h"
 
 namespace UE::MTF
 {
@@ -274,54 +275,82 @@ namespace UE::MTF
 		}
 	}
 
-	void MountTestCompanions(const TArray<FString>& CompanionNames, const TCHAR* InLogContextPrefix)
+	void MountTestCompanions(
+		const TArray<FModularTestUnresolvedPluginRef>& CompanionNames,
+		TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete,
+		TFunction<bool()> IsCancelled,
+		const TCHAR* InLogContextPrefix)
 	{
-		IPluginManager& PluginManager = IPluginManager::Get();
-
-		for (const FString& CompanionName : CompanionNames)
+		if (CompanionNames.IsEmpty())
 		{
-			if (CompanionName.IsEmpty())
-			{
-				continue;
-			}
-
-			TSharedPtr<IPlugin> Existing = PluginManager.FindPlugin(CompanionName);
-			if (!Existing.IsValid())
-			{
-				UE_LOGF(LogModularTest, Display, "%ls Skipping companion '%ls': not present in this process.", InLogContextPrefix, *CompanionName);
-				continue;
-			}
-
-			if (Existing->IsEnabled() && Existing->IsMounted())
-			{
-				continue;
-			}
-
-			FString MissingDependency;
-			if (!AreRequiredPluginsEnabled(CompanionName, &MissingDependency))
-			{
-				UE_LOGF(LogModularTest, Display, "%ls Skipping companion '%ls': required plugin '%ls' is not enabled in this process.", InLogContextPrefix, *CompanionName, *MissingDependency);
-				continue;
-			}
-
-			FString MissingModule;
-			if (!AreRequiredModulesAvailable(CompanionName, &MissingModule))
-			{
-				UE_LOGF(LogModularTest, Display, "%ls Skipping companion '%ls': module '%ls' is not built into this binary.", InLogContextPrefix, *CompanionName, *MissingModule);
-				continue;
-			}
-
-			MountExplicitlyLoadedDependencies(CompanionName, InLogContextPrefix);
-
-			const bool bMounted = PluginManager.MountExplicitlyLoadedPlugin(CompanionName);
-			if (!bMounted)
-			{
-				UE_LOGF(LogModularTest, Error, "%ls Companion plugin mount failed '%ls'.", InLogContextPrefix, *CompanionName);
-			}
-			else
-			{
-				UE_LOGF(LogModularTest, Display, "%ls Companion plugin mounted '%ls'.", InLogContextPrefix, *CompanionName);
-			}
+			OnComplete({});
+			return;
 		}
+
+		// Run all companions through the resolver waterfall in one batch.
+		// Each resolver is responsible for the full loading sequence (dep mounting + plugin mount).
+		// Lower-priority resolvers handle inputs not claimed by higher-priority ones.
+		const FString LogPrefix(InLogContextPrefix);
+		UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
+			CompanionNames,
+			[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
+			{
+				R->ResolvePlugins(Inputs, MoveTemp(Callback));
+			},
+			[RequestedNames = CompanionNames, LogPrefix, OnComplete = MoveTemp(OnComplete)](TArray<FModularTestResolvedPluginResult> PluginResults) mutable
+			{
+				IPluginManager& PM = IPluginManager::Get();
+				TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedTestCompanions;
+
+				for (FModularTestResolvedPluginResult& Result : PluginResults)
+				{
+					if (!Result.HandleOrError.HasValue())
+					{
+						UE_LOGF(LogModularTest, Error, "%ls Resolver returned error for '%ls': %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *Result.HandleOrError.GetError().ToString());
+						continue;
+					}
+
+					TSharedRef<IModularTestResolvedPluginHandle> Handle = Result.HandleOrError.GetValue();
+					const FString& ResolvedName = Handle->GetResolvedName();
+
+					TSharedPtr<IPlugin> Plugin = PM.FindPlugin(ResolvedName);
+					if (!Plugin.IsValid() || !Plugin->IsEnabled() || !Plugin->IsMounted())
+					{
+						UE_LOGF(LogModularTest, Error, "%ls Resolver claimed success for '%ls' (as '%ls') but plugin is not mounted.", *LogPrefix, *Result.UnresolvedName.ToString(), *ResolvedName);
+						continue;
+					}
+
+					UE_LOGF(LogModularTest, Display, "%ls Successfully loaded TestCompanion '%ls' (as '%ls').", *LogPrefix, *Result.UnresolvedName.ToString(), *ResolvedName);
+					LoadedTestCompanions.Add(Result.UnresolvedName, Handle);
+				}
+
+				// Log companions that no resolver could handle.
+				for (const FModularTestUnresolvedPluginRef& Unresolved : RequestedNames)
+				{
+					const bool bWasResolved = PluginResults.ContainsByPredicate([&Unresolved](const FModularTestResolvedPluginResult& R) { return R.UnresolvedName == Unresolved; });
+					if (bWasResolved)
+					{
+						continue;
+					}
+
+					// A companion a resolver intentionally skipped is expected, not an error; anything unrecorded is a real failure.
+					FString SkipReason;
+					if (FindCompanionSkipReason(Unresolved.ToString(), SkipReason))
+					{
+						UE_LOGF(LogModularTest, Display, "%ls Skipping TestCompanion '%ls': %ls.", *LogPrefix, *Unresolved.ToString(), *SkipReason);
+						continue;
+					}
+
+					UE_LOGF(LogModularTest, Error, "%ls Failed to resolve TestCompanion '%ls'. Ensure the .uplugin exists and ExplicitlyLoaded is true.", *LogPrefix, *Unresolved.ToString());
+				}
+
+				if (LoadedTestCompanions.IsEmpty())
+				{
+					UE_LOGF(LogModularTest, Warning, "%ls No test companion plugins could be loaded.", *LogPrefix);
+				}
+
+				OnComplete(MoveTemp(LoadedTestCompanions));
+			},
+			MoveTemp(IsCancelled));
 	}
 }
