@@ -1045,10 +1045,12 @@ bool FCurlHttpRequest::StartThreadedRequest()
 			curl_easy_setopt(EasyHandle, CURLOPT_HTTPHEADER, HeaderList);
 		}
 
-		// Set connection timeout in seconds
-		int32 HttpConnectionTimeout = FHttpModule::Get().GetHttpConnectionTimeout();
-		check(HttpConnectionTimeout > 0);
-		curl_easy_setopt(EasyHandle, CURLOPT_CONNECTTIMEOUT, HttpConnectionTimeout);
+		// Set connection timeout in seconds. Non-positive config values leave libcurl's default connection timeout in effect
+		const int32 HttpConnectionTimeout = FMath::CeilToInt32(FHttpModule::Get().GetHttpConnectionTimeout());
+		if (HttpConnectionTimeout > 0)
+		{
+			curl_easy_setopt(EasyHandle, CURLOPT_CONNECTTIMEOUT, HttpConnectionTimeout);
+		}
 
 		if (FCurlHttpManager::CurlRequestOptions.bAllowSeekFunction && bIsRequestPayloadSeekable)
 		{

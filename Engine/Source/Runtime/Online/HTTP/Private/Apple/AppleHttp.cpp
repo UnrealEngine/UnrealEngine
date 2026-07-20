@@ -733,20 +733,23 @@ bool FAppleHttpRequest::SetupRequest()
 	LastReportedBytesRead = 0;
 	ElapsedTime = 0.0f;
 
-	float HttpConnectionTimeout = FHttpModule::Get().GetHttpConnectionTimeout();
-	check(HttpConnectionTimeout > 0.0f);
-	Request.timeoutInterval = HttpConnectionTimeout;
-	
-	UE_CLOG(
-		HttpConnectionTimeout < GetActivityTimeoutOrDefault(),
-		LogHttp,
-		Warning, 
-		TEXT(
-			"HttpConnectionTimeout can't be less than HttpActivityTimeout, otherwise requests may complete "
-			"unexpectedly with ConnectionError after %.2f(HttpConnectionTimeout) seconds without activity, "
-			"instead of intended %.2f(HttpActivityTimeout) seconds"
-		), 
-		HttpConnectionTimeout, GetActivityTimeoutOrDefault());
+	// Non-positive config values leave the NSURLRequest default timeout interval in effect
+	const float HttpConnectionTimeout = FHttpModule::Get().GetHttpConnectionTimeout();
+	if (HttpConnectionTimeout > 0.0f)
+	{
+		Request.timeoutInterval = HttpConnectionTimeout;
+
+		UE_CLOG(
+			HttpConnectionTimeout < GetActivityTimeoutOrDefault(),
+			LogHttp,
+			Warning,
+			TEXT(
+				"HttpConnectionTimeout can't be less than HttpActivityTimeout, otherwise requests may complete "
+				"unexpectedly with ConnectionError after %.2f(HttpConnectionTimeout) seconds without activity, "
+				"instead of intended %.2f(HttpActivityTimeout) seconds"
+			),
+			HttpConnectionTimeout, GetActivityTimeoutOrDefault());
+	}
 
 	if (NSInputStream *HttpBodyStream = Visit(FAppleHttpStreamFactory{}, StreamedContentSource))
 	{
