@@ -101,9 +101,7 @@ namespace
 	const FLinearColor GlyphHaloColor(0.0f, 0.0f, 0.0f, 0.85f);
 	constexpr float GlyphHaloWidth = 2.4f;   // Outward expansion of the filled-arrowhead halo, local px.
 
-	// Edge handles switch to this rounded blue look while Shift is held, signalling that a drag now
-	// feathers the crop edge (softness) instead of moving it.
-	// Edge diamonds turn saturated blue in softness (Shift) mode to signal feather-edit.
+	// Edge handles turn blue while Shift is held, signalling a drag now feathers the crop edge instead of moving it.
 	const FLinearColor SoftnessColor(0.05f, 0.35f, 1.0f, 0.95f);
 	const FLinearColor SoftnessHoveredColor(0.35f, 0.6f, 1.0f, 1.0f);
 
@@ -147,9 +145,7 @@ namespace
 
 		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 		{
-			// Edge handles, while Shift is held, turn saturated blue to signal that a drag now adjusts
-			// the soft edge (feather) rather than the crop position. (During an active drag the look is
-			// latched to the drag mode so it stays stable even if Shift is released mid-drag.)
+			// During a drag the softness look latches to the drag mode, so it stays put even if Shift is released.
 			const bool bEdge = SCompositeTransform2DGizmo::IsEdgeHandle(Handle);
 			bool bSoftnessMode = false;
 			if (bEdge)
@@ -741,6 +737,10 @@ UCompositePassTransform2D* SCompositeTransform2DGizmo::GetActivePass()
 void SCompositeTransform2DGizmo::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// Catch out-of-band pass changes each frame (details panel, Sequencer, undo/redo, camera); gizmo edits
+	// invalidate via NotifyPropertyChanged.
+	InvalidateTransformCache();
 
 	// Hide the gizmo while the pass is gone or disabled. The root stays SelfHitTestInvisible rather
 	// than Collapsed — collapsed widgets stop ticking, so the gizmo could never bring itself back
@@ -1507,11 +1507,9 @@ void SCompositeTransform2DGizmo::PaintCursorGlyph(FSlateWindowElementList& OutDr
 		FSlateDrawElement::MakeCustomVerts(OutDrawElements, Layer, Handle, Verts, Indices, nullptr, 0, 0);
 	};
 
-	// Solid, sharp-pointed arrowhead: a filled triangle (tip at TipGlyph, pointing DirGlyph in glyph space) with
-	// a dark halo triangle behind it. Shared by the scale and rotate cursors. BaseExtend pushes the filled base
-	// backward (along -Dir) so the white head overlaps the shaft/arc it caps — without it the head's base abuts
-	// the arc edge-to-edge and the arc's black halo shows through the seam as a thin line across the join.
-	// HaloWidth is the (uniform) black outline width on every side.
+	// Filled-triangle arrowhead (tip at TipGlyph, pointing DirGlyph) over a dark halo triangle; shared by the
+	// scale and rotate cursors. BaseExtend pushes the base back along -Dir so the head overlaps the shaft/arc it
+	// caps (otherwise the arc's halo shows through the seam). HaloWidth is the uniform outline width.
 	auto DrawFilledArrow = [&](const FVector2f& TipGlyph, const FVector2f& DirGlyph, float Len, float Half,
 		float BaseExtend = 0.0f, float HaloWidth = GlyphHaloWidth)
 	{
@@ -2020,28 +2018,57 @@ FVector2f SCompositeTransform2DGizmo::GetCornerInputUV(EHandle InHandle)
 	}
 }
 
+FVector2f SCompositeTransform2DGizmo::GetScaleUV() const
+{
+	if (!CachedScaleUV.IsSet())
+	{
+		const UCompositePassTransform2D* PassPtr = Pass.Get();
+		CachedScaleUV = PassPtr ? PassPtr->CalculateScale() : FVector2f::One();
+	}
+	return CachedScaleUV.GetValue();
+}
+
+float SCompositeTransform2DGizmo::GetAspectRatio() const
+{
+	if (!CachedAspectRatio.IsSet())
+	{
+		const UCompositePassTransform2D* PassPtr = Pass.Get();
+		CachedAspectRatio = PassPtr ? PassPtr->CalculatePlateAspectRatio() : 1.0f;
+	}
+	return CachedAspectRatio.GetValue();
+}
+
+void SCompositeTransform2DGizmo::InvalidateTransformCache() const
+{
+	CachedScaleUV.Reset();
+	CachedAspectRatio.Reset();
+}
+
 FVector2f SCompositeTransform2DGizmo::InputUVToOutputUV(const FVector2f& InInputUV) const
 {
 	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	return PassPtr ? InputUVToOutputUV(*PassPtr, InInputUV) : InInputUV;
+	return PassPtr ? InputUVToOutputUV(*PassPtr, InInputUV, GetScaleUV(), GetAspectRatio()) : InInputUV;
 }
 
 FVector2f SCompositeTransform2DGizmo::InputUVToOutputUV(const UCompositePassTransform2D& InPass, const FVector2f& InInputUV)
 {
+	return InputUVToOutputUV(InPass, InInputUV, InPass.CalculateScale(), InPass.CalculatePlateAspectRatio());
+}
+
+FVector2f SCompositeTransform2DGizmo::InputUVToOutputUV(const UCompositePassTransform2D& InPass, const FVector2f& InInputUV, const FVector2f& InScaleUV, float InAspectRatio)
+{
 	// Inverse of the sampling chain in CompositeTransform2D.usf (which maps output UV -> input UV).
-	const FVector2f ScaleUV = InPass.CalculateScale();
-	const float AspectRatio = InPass.CalculatePlateAspectRatio();
 	const float Theta = -FMath::DegreesToRadians(InPass.RotationAngle); // Matches Proxy->RotationRadians.
 	const FVector2f UVPivot(InPass.Pivot.X, 1.0f - InPass.Pivot.Y);
 	const FVector2f UVTranslation(InPass.Translation.X, -InPass.Translation.Y);
 
 	const FVector2f F = InInputUV - UVPivot;
-	const FVector2f E(F.X, F.Y / AspectRatio);
-	const FVector2f D(SafeRatio(E.X, ScaleUV.X, 0.0f), SafeRatio(E.Y, ScaleUV.Y, 0.0f));
+	const FVector2f E(F.X, F.Y / InAspectRatio);
+	const FVector2f D(SafeRatio(E.X, InScaleUV.X, 0.0f), SafeRatio(E.Y, InScaleUV.Y, 0.0f));
 	const float C = FMath::Cos(-Theta);
 	const float S = FMath::Sin(-Theta);
 	const FVector2f R(D.X * C - D.Y * S, D.X * S + D.Y * C);
-	const FVector2f B(R.X, R.Y * AspectRatio);
+	const FVector2f B(R.X, R.Y * InAspectRatio);
 	return B + UVPivot + UVTranslation;
 }
 
@@ -2060,7 +2087,7 @@ FVector2f SCompositeTransform2DGizmo::OutputUVToFrameSpace(const FVector2f& InOu
 	}
 
 	// Forward sampling chain from the shader, stopped just before the scale multiply.
-	const float AspectRatio = PassPtr->CalculatePlateAspectRatio();
+	const float AspectRatio = GetAspectRatio();
 	const float Theta = -FMath::DegreesToRadians(PassPtr->RotationAngle);
 	const FVector2f UVPivot(PassPtr->Pivot.X, 1.0f - PassPtr->Pivot.Y);
 	const FVector2f UVTranslation(InUserTranslation.X, -InUserTranslation.Y);
@@ -2082,7 +2109,7 @@ FVector2f SCompositeTransform2DGizmo::FrameDeltaToOutputDelta(const FVector2f& I
 	}
 
 	// Inverse of the linear part of OutputUVToFrameSpace: rotate back, then re-apply aspect.
-	const float AspectRatio = PassPtr->CalculatePlateAspectRatio();
+	const float AspectRatio = GetAspectRatio();
 	const float Theta = -FMath::DegreesToRadians(PassPtr->RotationAngle);
 	const float C = FMath::Cos(-Theta);
 	const float S = FMath::Sin(-Theta);
@@ -2093,26 +2120,29 @@ FVector2f SCompositeTransform2DGizmo::FrameDeltaToOutputDelta(const FVector2f& I
 FVector2f SCompositeTransform2DGizmo::OutputUVToInputUV(const FVector2f& InOutputUV) const
 {
 	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	return PassPtr ? OutputUVToInputUV(*PassPtr, InOutputUV) : InOutputUV;
+	return PassPtr ? OutputUVToInputUV(*PassPtr, InOutputUV, GetScaleUV(), GetAspectRatio()) : InOutputUV;
 }
 
 FVector2f SCompositeTransform2DGizmo::OutputUVToInputUV(const UCompositePassTransform2D& InPass, const FVector2f& InOutputUV)
 {
+	return OutputUVToInputUV(InPass, InOutputUV, InPass.CalculateScale(), InPass.CalculatePlateAspectRatio());
+}
+
+FVector2f SCompositeTransform2DGizmo::OutputUVToInputUV(const UCompositePassTransform2D& InPass, const FVector2f& InOutputUV, const FVector2f& InScaleUV, float InAspectRatio)
+{
 	// Full forward sampling chain from CompositeTransform2D.usf (output viewport UV -> input frame UV).
-	const FVector2f ScaleUV = InPass.CalculateScale();
-	const float AspectRatio = InPass.CalculatePlateAspectRatio();
 	const float Theta = -FMath::DegreesToRadians(InPass.RotationAngle);
 	const FVector2f UVPivot(InPass.Pivot.X, 1.0f - InPass.Pivot.Y);
 	const FVector2f UVTranslation(InPass.Translation.X, -InPass.Translation.Y);
 
 	const FVector2f A = InOutputUV - UVTranslation;
 	const FVector2f B = A - UVPivot;
-	const FVector2f CVec(B.X, B.Y / AspectRatio);
+	const FVector2f CVec(B.X, B.Y / InAspectRatio);
 	const float C = FMath::Cos(Theta);
 	const float S = FMath::Sin(Theta);
 	const FVector2f D(CVec.X * C - CVec.Y * S, CVec.X * S + CVec.Y * C);
-	const FVector2f E = D * ScaleUV;
-	const FVector2f F(E.X, E.Y * AspectRatio);
+	const FVector2f E = D * InScaleUV;
+	const FVector2f F(E.X, E.Y * InAspectRatio);
 	return F + UVPivot;
 }
 
@@ -2669,6 +2699,9 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 		return;
 	}
 
+	// A prior move this frame may have changed the scale/translation; recompute geometry from current values.
+	InvalidateTransformCache();
+
 	const FVector2f LocalPos(GetTickSpaceGeometry().AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 	// Live modifiers: if Shift/Ctrl/Alt changed since the last move, switch the drag mode and rebaseline
@@ -2824,7 +2857,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 	{
 		const EHandle Edge = ActiveHandle.GetValue();
 		const FVector2f InputUV = OutputUVToInputUV(LocalToOutputUV(LocalPos));
-		const float AspectRatio = PassPtr->CalculatePlateAspectRatio();
+		const float AspectRatio = GetAspectRatio();
 
 		// LTRB component index for the grabbed edge, matching the CropInsets/CropSoftnessPerSide layout.
 		const int32 Component = EdgeToLTRBComponent(Edge);
@@ -3034,6 +3067,7 @@ void SCompositeTransform2DGizmo::ResetTransform()
 	PassPtr->RotationAngle = 0.0f;
 	PassPtr->CropInsets = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	PassPtr->CropSoftnessPerSide = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	PassPtr->CropFalloff = ECompositeCropFalloff::Gaussian;
 
 	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation), /*bInFinal*/ true);
 	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Pivot), /*bInFinal*/ true);
@@ -3043,6 +3077,7 @@ void SCompositeTransform2DGizmo::ResetTransform()
 	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle), /*bInFinal*/ true);
 	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets), /*bInFinal*/ true);
 	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide), /*bInFinal*/ true);
+	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropFalloff), /*bInFinal*/ true);
 }
 
 void SCompositeTransform2DGizmo::ResetRotation()
@@ -3172,7 +3207,7 @@ FVector2f SCompositeTransform2DGizmo::GetEdgeSoftnessLimitUV(EHandle InHandle) c
 
 	const FVector4f& Insets = PassPtr->CropInsets;
 	const FVector4f& Soft = PassPtr->CropSoftnessPerSide;
-	const float AspectRatio = PassPtr->CalculatePlateAspectRatio();
+	const float AspectRatio = GetAspectRatio();
 	const float UMid = (Insets.X + 1.0f - Insets.Z) * 0.5f;
 	const float VMid = (Insets.Y + 1.0f - Insets.W) * 0.5f;
 
@@ -3226,6 +3261,12 @@ void SCompositeTransform2DGizmo::NotifyPropertyChanged(const FName& InPropertyNa
 	FProperty* Property = FindFProperty<FProperty>(UCompositePassTransform2D::StaticClass(), InPropertyName);
 	FPropertyChangedEvent ChangedEvent(Property, bInFinal ? EPropertyChangeType::ValueSet : EPropertyChangeType::Interactive);
 	PassPtr->PostEditChangeProperty(ChangedEvent);
+
+	// The change (plus any clamp PostEditChangeProperty applied) may have altered scale/aspect. Drop the cache so
+	// the next transform-helper read recomputes — this is the gizmo's funnel for every pass mutation, so it also
+	// covers reads that follow a mutation within the same call (e.g. OnHandleDragStarted converts to Manual mode,
+	// then reads the transform to build drag anchors).
+	InvalidateTransformCache();
 
 	// On the final (mouse-up) change, mirror what the Details panel's keyframe handler does and ask any active
 	// Sequencer to key the changed property. The gizmo bypasses the Details panel, so without this a gizmo drag

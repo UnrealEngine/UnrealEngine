@@ -186,20 +186,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Mip Filtering"))
 	bool bMipFilter;
 
-	UE_API virtual void PostLoad() override;
-
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
-
-#if WITH_EDITORONLY_DATA
-private:
-	/** Deprecated uniform softness from prior versions; migrated to CropSoftnessPerSide in PostLoad. */
-	UE_DEPRECATED(5.8, "CropSoftness has been replaced by CropSoftnessPerSide.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CropSoftness has been replaced by CropSoftnessPerSide."))
-	float CropSoftness_DEPRECATED = 0.0f;
-
-public:
 #endif
 
 private:
@@ -251,7 +239,7 @@ namespace UE
 				FVector4f CropInsets = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 
 				/** Per-side crop feather, as a fraction of frame height: X=Left, Y=Top, Z=Right, W=Bottom. 0 = hard anti-aliased edge. */
-				FVector4f CropSoftnessSides = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+				FVector4f CropSoftnessPerSide = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 
 				/** Shape of the feather roll-off (see ECompositeCropFalloff). */
 				ECompositeCropFalloff CropFalloff = ECompositeCropFalloff::Gaussian;

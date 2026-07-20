@@ -206,6 +206,18 @@ private:
 	/** Maps an output viewport UV to source-frame UV — the shader's full sampling chain. */
 	FVector2f OutputUVToInputUV(const FVector2f& InOutputUV) const;
 
+	/** Transform math cores taking the pass's scale and aspect explicitly, so the member overloads can reuse
+	 *  one cached scale/aspect across a paint instead of recomputing both per call. */
+	static FVector2f InputUVToOutputUV(const UCompositePassTransform2D& InPass, const FVector2f& InInputUV, const FVector2f& InScaleUV, float InAspectRatio);
+	static FVector2f OutputUVToInputUV(const UCompositePassTransform2D& InPass, const FVector2f& InOutputUV, const FVector2f& InScaleUV, float InAspectRatio);
+
+	/** Pass scale / plate aspect, cached per frame. Both walk the pass's outer chain and are queried many times per paint. */
+	FVector2f GetScaleUV() const;
+	float GetAspectRatio() const;
+
+	/** Clears the per-frame scale/aspect cache; called each Tick and at drag-handler entry. */
+	void InvalidateTransformCache() const;
+
 	/** Slot position (top-left corner) for a handle widget, in local widget coordinates. */
 	FVector2D GetHandleSlotPosition(EHandle InHandle) const;
 
@@ -458,4 +470,9 @@ private:
 
 	/** Seconds remaining to show the pivot crosshair after the pivot last changed (fades out, so it appears while adjusting Pivot). */
 	float PivotCrosshairFade = 0.0f;
+
+	/** Per-frame cache of the pass's scale/aspect; mutable so the const paint/query paths can populate it.
+	 *  Invalidated each Tick and at OnHandleDragged entry. */
+	mutable TOptional<FVector2f> CachedScaleUV;
+	mutable TOptional<float> CachedAspectRatio;
 };
