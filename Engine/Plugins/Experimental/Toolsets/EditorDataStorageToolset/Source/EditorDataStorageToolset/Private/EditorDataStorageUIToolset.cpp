@@ -430,18 +430,20 @@ namespace UE::Editor::DataStorage::Toolset::Private
 		Entry->SetStringField(TEXT("widgetRow"), HandleToStr(static_cast<uint64>(WidgetRow)));
 
 		// Slate widget reference + constructor info.
-		if (const FTypedElementSlateWidgetReferenceColumn* WidgetCol =
-			Core->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow))
+		const FTypedElementSlateWidgetReferenceColumn* WidgetCol = Core->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow);
+		const FTedsWidgetDataColumn* WidgetDataCol = Core->GetColumn<FTedsWidgetDataColumn>(WidgetRow);
+
+		if (WidgetCol && WidgetDataCol)
 		{
 			Entry->SetBoolField(TEXT("isValid"), WidgetCol->Widget.IsValid());
-			Entry->SetBoolField(TEXT("containerValid"), WidgetCol->TedsWidget.IsValid());
+			Entry->SetBoolField(TEXT("containerValid"), WidgetDataCol->TedsWidget.IsValid());
 
 			TSharedPtr<FJsonObject> CtorBlock = MakeShared<FJsonObject>();
-			const bool bCtorAlive = WidgetCol->WidgetConstructor.IsValid();
+			const bool bCtorAlive = WidgetDataCol->WidgetConstructor.IsValid();
 			CtorBlock->SetBoolField(TEXT("alive"), bCtorAlive);
 			if (bCtorAlive)
 			{
-				if (TSharedPtr<FTypedElementWidgetConstructor> CtorPtr = WidgetCol->WidgetConstructor.Pin())
+				if (TSharedPtr<FTypedElementWidgetConstructor> CtorPtr = WidgetDataCol->WidgetConstructor.Pin())
 				{
 					if (const UScriptStruct* CtorStruct = CtorPtr->GetTypeInfo())
 					{
