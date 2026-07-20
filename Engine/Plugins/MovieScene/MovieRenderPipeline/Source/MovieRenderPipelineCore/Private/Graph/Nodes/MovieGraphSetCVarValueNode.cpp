@@ -19,24 +19,78 @@
 
 namespace UE::MovieGraph::Private
 {
+constexpr TCHAR CompactCVarPropertyPrefix[] = TEXT("CVarId_");
+constexpr TCHAR OverridePropertyPrefix[] = TEXT("bOverride_");
+
 FString GetNormalizedCVarName(const FString& InName)
 {
 	return InName.TrimStartAndEnd();
 }
 
-FName GetCVarPropertyStorageName(const FName& InExposedName)
+bool TryMakeCVarFName(const FString& InName, FName& OutName)
 {
-	// Encode each UTF-16 code unit as an underscore followed by four zero-padded uppercase hex digits (eg, '.' becomes
-	// "_002E"). Encoding every character, including underscores, makes the storage name reversible and collision-free.
+	const FString NormalizedName = GetNormalizedCVarName(InName);
+	if (NormalizedName.IsEmpty() || NormalizedName.Len() >= NAME_SIZE)
+	{
+		OutName = NAME_None;
+		return false;
+	}
+
+	OutName = FName(NormalizedName);
+	return !OutName.IsNone();
+}
+
+EPropertyBagPropertyType GetPropertyBagType(const EMoviePipelineConsoleVariableType InType)
+{
+	switch (InType)
+	{
+	case EMoviePipelineConsoleVariableType::Float:
+		return EPropertyBagPropertyType::Float;
+	case EMoviePipelineConsoleVariableType::Int:
+		return EPropertyBagPropertyType::Int32;
+	case EMoviePipelineConsoleVariableType::Bool:
+		return EPropertyBagPropertyType::Bool;
+	case EMoviePipelineConsoleVariableType::String:
+		return EPropertyBagPropertyType::String;
+	default:
+		checkNoEntry();
+		return EPropertyBagPropertyType::Float;
+	}
+}
+
+EMovieGraphValueType GetMovieGraphValueType(const EMoviePipelineConsoleVariableType InType)
+{
+	return static_cast<EMovieGraphValueType>(GetPropertyBagType(InType));
+}
+
+FName GetCompactCVarPropertyStorageName(const uint64 InId)
+{
+	check(InId != 0);
+	return FName(FString::Printf(TEXT("%s%016llX"), CompactCVarPropertyPrefix, static_cast<unsigned long long>(InId)));
+}
+
+TOptional<FName> GetLegacyCVarPropertyStorageName(const FName& InExposedName)
+{
+	// Legacy storage encoded every UTF-16 code unit as five characters. Check the final size before constructing the
+	// FName so malformed or newly-created long names cannot trigger the FName length assertion during migration.
+	constexpr int32 LegacyPrefixLength = 4; // "CVar"
+	constexpr int32 EncodedCodeUnitLength = 5; // "_XXXX"
+	const FString ExposedName = InExposedName.ToString();
+	if (ExposedName.Len() > (NAME_SIZE - 1 - LegacyPrefixLength) / EncodedCodeUnitLength)
+	{
+		return TOptional<FName>();
+	}
+
 	FString StorageName(TEXT("CVar"));
-	for (const TCHAR Character : InExposedName.ToString())
+	StorageName.Reserve(LegacyPrefixLength + ExposedName.Len() * EncodedCodeUnitLength);
+	for (const TCHAR Character : ExposedName)
 	{
 		StorageName += FString::Printf(TEXT("_%04X"), static_cast<uint16>(Character));
 	}
 	return FName(StorageName);
 }
 
-FName GetCVarPropertyExposedName(const FName& InStorageName)
+FName GetLegacyCVarPropertyExposedName(const FName& InStorageName)
 {
 	FString RemainingName = InStorageName.ToString();
 	if (!RemainingName.RemoveFromStart(TEXT("CVar"), ESearchCase::CaseSensitive))
@@ -119,44 +173,79 @@ TArray<FPropertyBagPropertyDesc> UMovieGraphSetCVarValueNode::GetDynamicProperty
 
 	for (const FMoviePipelineConsoleVariableEntry& Entry : GetConsoleVariablesForEvaluation())
 	{
-		const FName CVarName(UE::MovieGraph::Private::GetNormalizedCVarName(Entry.Name));
-		if (CVarName.IsNone() || AddedNames.Contains(CVarName))
+		FName CVarName;
+		if (!UE::MovieGraph::Private::TryMakeCVarFName(Entry.Name, CVarName) || AddedNames.Contains(CVarName))
 		{
 			continue;
 		}
 
 		AddedNames.Add(CVarName);
 
-		FPropertyBagPropertyDesc ValueDesc(CVarName, EPropertyBagPropertyType::Float);
+		const FMoviePipelineConsoleVariableEntry DefaultEntry = GetDefaultEntryForCVar(CVarName);
+		FPropertyBagPropertyDesc ValueDesc(CVarName, UE::MovieGraph::Private::GetPropertyBagType(DefaultEntry.ValueType));
 #if WITH_EDITOR
 		ValueDesc.MetaData.Add(FPropertyBagPropertyDescMetaData(HideInActiveRenderSettingsMetaDataKey, FString()));
 #endif
 		Descriptions.Add(MoveTemp(ValueDesc));
 
-		Descriptions.Emplace(FName(FString::Printf(TEXT("bOverride_%s"), *CVarName.ToString())), EPropertyBagPropertyType::Bool);
+		// Use the compact name for the internal override descriptor so the paired name always fits in FName. The base
+		// schema conversion maps the suffix back to its exposed name before resolving the final storage name.
+		const FName StorageName = GetDynamicPropertyStorageName(CVarName);
+		Descriptions.Emplace(
+			FName(FString(UE::MovieGraph::Private::OverridePropertyPrefix) + StorageName.ToString()),
+			EPropertyBagPropertyType::Bool);
 	}
 
 	return Descriptions;
 }
 
+uint64 UMovieGraphSetCVarValueNode::FindOrAddCVarPropertyStorageId(const FName CVarName) const
+{
+	if (const uint64* ExistingId = CVarPropertyStorageIds.Find(CVarName))
+	{
+		return *ExistingId;
+	}
+
+	NextCVarPropertyStorageId = FMath::Max<uint64>(NextCVarPropertyStorageId, 1);
+	while (CVarPropertyStorageIds.FindKey(NextCVarPropertyStorageId))
+	{
+		checkf(NextCVarPropertyStorageId != MAX_uint64, TEXT("Exhausted compact CVar property storage IDs."));
+		++NextCVarPropertyStorageId;
+	}
+
+	const uint64 NewId = NextCVarPropertyStorageId++;
+	CVarPropertyStorageIds.Add(CVarName, NewId);
+	return NewId;
+}
+
 FName UMovieGraphSetCVarValueNode::GetDynamicPropertyStorageName(const FName& InExposedName) const
 {
-	return UE::MovieGraph::Private::GetCVarPropertyStorageName(InExposedName);
+	return UE::MovieGraph::Private::GetCompactCVarPropertyStorageName(FindOrAddCVarPropertyStorageId(InExposedName));
 }
 
 FName UMovieGraphSetCVarValueNode::GetDynamicPropertyExposedName(const FName& InStorageName) const
 {
-	return UE::MovieGraph::Private::GetCVarPropertyExposedName(InStorageName);
+	for (const TPair<FName, uint64>& Pair : CVarPropertyStorageIds)
+	{
+		if (UE::MovieGraph::Private::GetCompactCVarPropertyStorageName(Pair.Value) == InStorageName)
+		{
+			return Pair.Key;
+		}
+	}
+
+	// Retain decoding for callers inspecting pre-migration serialized names.
+	return UE::MovieGraph::Private::GetLegacyCVarPropertyExposedName(InStorageName);
 }
 
-float UMovieGraphSetCVarValueNode::GetDefaultValueForCVar(const FName CVarName) const
+FMoviePipelineConsoleVariableEntry UMovieGraphSetCVarValueNode::GetDefaultEntryForCVar(const FName CVarName) const
 {
 	const TArray<FMoviePipelineConsoleVariableEntry> EvaluationConsoleVariables = GetConsoleVariablesForEvaluation();
 	const FMoviePipelineConsoleVariableEntry* LastMatchingEntry = nullptr;
 	for (int32 Index = EvaluationConsoleVariables.Num() - 1; Index >= 0; --Index)
 	{
 		const FMoviePipelineConsoleVariableEntry& Entry = EvaluationConsoleVariables[Index];
-		if (FName(UE::MovieGraph::Private::GetNormalizedCVarName(Entry.Name)) != CVarName)
+		FName EntryName;
+		if (!UE::MovieGraph::Private::TryMakeCVarFName(Entry.Name, EntryName) || EntryName != CVarName)
 		{
 			continue;
 		}
@@ -164,24 +253,24 @@ float UMovieGraphSetCVarValueNode::GetDefaultValueForCVar(const FName CVarName) 
 		LastMatchingEntry = LastMatchingEntry ? LastMatchingEntry : &Entry;
 		if (Entry.bIsEnabled)
 		{
-			return Entry.Value;
+			return Entry;
 		}
 	}
 
 	// Disabled-only names remain exposable; use the last row as their editor/promotion default.
-	return LastMatchingEntry ? LastMatchingEntry->Value : 0.f;
+	return LastMatchingEntry ? *LastMatchingEntry : FMoviePipelineConsoleVariableEntry();
 }
 
 bool UMovieGraphSetCVarValueNode::GetDynamicPropertyValue(const FName PropertyName, FString& OutValue)
 {
 	if (GetDynamicPropertyDescriptions().ContainsByPredicate([PropertyName](const FPropertyBagPropertyDesc& Desc)
-		{ return Desc.Name == PropertyName && Desc.ValueType == EPropertyBagPropertyType::Float; }))
+		{ return Desc.Name == PropertyName; }))
 	{
 		if (IsDynamicPropertyOverridden(PropertyName))
 		{
 			return Super::GetDynamicPropertyValue(PropertyName, OutValue);
 		}
-		OutValue = LexToString(GetDefaultValueForCVar(PropertyName));
+		OutValue = GetDefaultEntryForCVar(PropertyName).GetValueAsString();
 		return true;
 	}
 
@@ -193,7 +282,7 @@ bool UMovieGraphSetCVarValueNode::GetCustomPromotionDefaultValue(
 {
 	if (InPropertyInfo.bIsDynamicProperty)
 	{
-		OutSerializedValue = LexToString(GetDefaultValueForCVar(InPropertyInfo.Name));
+		OutSerializedValue = GetDefaultEntryForCVar(InPropertyInfo.Name).GetValueAsString();
 		return true;
 	}
 
@@ -208,7 +297,31 @@ void UMovieGraphSetCVarValueNode::PrepareForFlattening(const UMovieGraphSettingN
 	{
 		// Dynamic property declarations depend on the array, so prime it before the flattened property bag is initialized.
 		ConsoleVariables = SourceNode->GetConsoleVariablesForEvaluation();
+		CVarPropertyStorageIds = SourceNode->CVarPropertyStorageIds;
+		NextCVarPropertyStorageId = SourceNode->NextCVarPropertyStorageId;
+		ReconcileConsoleVariableTypes();
 	}
+}
+
+bool UMovieGraphSetCVarValueNode::GetNodeValidationErrors(
+	const FName& InBranchName,
+	const UMovieGraphEvaluatedConfig* InEvaluatedConfig,
+	TArray<FText>& OutValidationErrors) const
+{
+	bool bHasValidationErrors = Super::GetNodeValidationErrors(InBranchName, InEvaluatedConfig, OutValidationErrors);
+	for (const FMoviePipelineConsoleVariableEntry& Entry : GetConsoleVariablesForEvaluation())
+	{
+		const FString CVarName = UE::MovieGraph::Private::GetNormalizedCVarName(Entry.Name);
+		if (CVarName.Len() >= NAME_SIZE)
+		{
+			OutValidationErrors.Add(FText::Format(
+				NSLOCTEXT("MovieGraphNodes", "SetCVarNameTooLong", "Console variable name exceeds the maximum supported length of {0} characters."),
+				FText::AsNumber(NAME_SIZE - 1)));
+			bHasValidationErrors = true;
+		}
+	}
+
+	return bHasValidationErrors;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -229,38 +342,177 @@ TArray<TPair<FString, float>> UMovieGraphSetCVarValueNode::GetConsoleVariableVal
 {
 	TArray<TPair<FString, float>> Values;
 
+	for (const FMoviePipelineConsoleVariableEntry& Entry : GetResolvedConsoleVariables())
+	{
+		float NumericValue = 0.f;
+		switch (Entry.ValueType)
+		{
+		case EMoviePipelineConsoleVariableType::Float:
+			NumericValue = Entry.Value;
+			break;
+		case EMoviePipelineConsoleVariableType::Int:
+			NumericValue = static_cast<float>(Entry.IntValue);
+			break;
+		case EMoviePipelineConsoleVariableType::Bool:
+			NumericValue = Entry.bBoolValue ? 1.f : 0.f;
+			break;
+		case EMoviePipelineConsoleVariableType::String:
+			continue;
+		default:
+			checkNoEntry();
+			continue;
+		}
+
+		Values.Emplace(Entry.Name, NumericValue);
+	}
+
+	return Values;
+}
+
+TArray<FMoviePipelineConsoleVariableEntry> UMovieGraphSetCVarValueNode::GetResolvedConsoleVariables() const
+{
+	TArray<FMoviePipelineConsoleVariableEntry> Values;
+
 	for (const FMoviePipelineConsoleVariableEntry& Entry : GetConsoleVariablesForEvaluation())
 	{
 		const FString CVarName = UE::MovieGraph::Private::GetNormalizedCVarName(Entry.Name);
-		if (!Entry.bIsEnabled || CVarName.IsEmpty())
+		FName NormalizedName;
+		if (!Entry.bIsEnabled || !UE::MovieGraph::Private::TryMakeCVarFName(CVarName, NormalizedName))
 		{
 			continue;
 		}
 
-		float ResolvedValue = Entry.Value;
-		const FName PropertyName(CVarName);
-		if (IsDynamicPropertyOverridden(PropertyName))
-		{
-			const TValueOrError<float, EPropertyBagResult> DynamicValue =
-				GetMutableDynamicProperties_Unsafe()->GetValueFloat(GetDynamicPropertyStorageName(PropertyName));
-			if (DynamicValue.IsValid())
+		FMoviePipelineConsoleVariableEntry ResolvedEntry = Entry;
+		ResolvedEntry.Name = CVarName;
+		if (FMoviePipelineConsoleVariableEntry* ExistingValue = Values.FindByPredicate([NormalizedName](const FMoviePipelineConsoleVariableEntry& Pair)
 			{
-				ResolvedValue = DynamicValue.GetValue();
-			}
-		}
-
-		if (TPair<FString, float>* ExistingValue = Values.FindByPredicate([&CVarName](const TPair<FString, float>& Pair)
-			{ return Pair.Key == CVarName; }))
+				FName PairName;
+				return UE::MovieGraph::Private::TryMakeCVarFName(Pair.Name, PairName) && PairName == NormalizedName;
+			}))
 		{
-			ExistingValue->Value = ResolvedValue;
+			*ExistingValue = MoveTemp(ResolvedEntry);
 		}
 		else
 		{
-			Values.Emplace(CVarName, ResolvedValue);
+			Values.Add(MoveTemp(ResolvedEntry));
+		}
+	}
+
+	for (FMoviePipelineConsoleVariableEntry& Entry : Values)
+	{
+		FName PropertyName;
+		if (!UE::MovieGraph::Private::TryMakeCVarFName(Entry.Name, PropertyName))
+		{
+			continue;
+		}
+		if (!IsDynamicPropertyOverridden(PropertyName))
+		{
+			continue;
+		}
+
+		const FName StorageName = GetDynamicPropertyStorageName(PropertyName);
+		switch (Entry.ValueType)
+		{
+		case EMoviePipelineConsoleVariableType::Float:
+			if (const TValueOrError<float, EPropertyBagResult> PropertyValue = GetMutableDynamicProperties_Unsafe()->GetValueFloat(StorageName); PropertyValue.IsValid())
+			{
+				Entry.Value = PropertyValue.GetValue();
+			}
+			break;
+		case EMoviePipelineConsoleVariableType::Int:
+			if (const TValueOrError<int32, EPropertyBagResult> PropertyValue = GetMutableDynamicProperties_Unsafe()->GetValueInt32(StorageName); PropertyValue.IsValid())
+			{
+				Entry.IntValue = PropertyValue.GetValue();
+			}
+			break;
+		case EMoviePipelineConsoleVariableType::Bool:
+			if (const TValueOrError<bool, EPropertyBagResult> PropertyValue = GetMutableDynamicProperties_Unsafe()->GetValueBool(StorageName); PropertyValue.IsValid())
+			{
+				Entry.bBoolValue = PropertyValue.GetValue();
+			}
+			break;
+		case EMoviePipelineConsoleVariableType::String:
+			if (const TValueOrError<FString, EPropertyBagResult> PropertyValue = GetMutableDynamicProperties_Unsafe()->GetValueString(StorageName); PropertyValue.IsValid())
+			{
+				Entry.StringValue = PropertyValue.GetValue();
+			}
+			break;
+		default:
+			checkNoEntry();
+			break;
 		}
 	}
 
 	return Values;
+}
+
+bool UMovieGraphSetCVarValueNode::SetConsoleVariableFloat(const FString& InName, const float InValue, const bool bInIsEnabled)
+{
+	FMoviePipelineConsoleVariableEntry Entry(InName, InValue, bInIsEnabled);
+	return SetConsoleVariableEntry(MoveTemp(Entry));
+}
+
+bool UMovieGraphSetCVarValueNode::SetConsoleVariableInt(const FString& InName, const int32 InValue, const bool bInIsEnabled)
+{
+	FMoviePipelineConsoleVariableEntry Entry(InName, 0.f, bInIsEnabled);
+	Entry.ValueType = EMoviePipelineConsoleVariableType::Int;
+	Entry.IntValue = InValue;
+	return SetConsoleVariableEntry(MoveTemp(Entry));
+}
+
+bool UMovieGraphSetCVarValueNode::SetConsoleVariableBool(const FString& InName, const bool bInValue, const bool bInIsEnabled)
+{
+	FMoviePipelineConsoleVariableEntry Entry(InName, 0.f, bInIsEnabled);
+	Entry.ValueType = EMoviePipelineConsoleVariableType::Bool;
+	Entry.bBoolValue = bInValue;
+	return SetConsoleVariableEntry(MoveTemp(Entry));
+}
+
+bool UMovieGraphSetCVarValueNode::SetConsoleVariableString(const FString& InName, const FString& InValue, const bool bInIsEnabled)
+{
+	FMoviePipelineConsoleVariableEntry Entry(InName, 0.f, bInIsEnabled);
+	Entry.ValueType = EMoviePipelineConsoleVariableType::String;
+	Entry.StringValue = InValue;
+	return SetConsoleVariableEntry(MoveTemp(Entry));
+}
+
+bool UMovieGraphSetCVarValueNode::SetConsoleVariableEntry(FMoviePipelineConsoleVariableEntry&& InEntry)
+{
+	InEntry.Name = UE::MovieGraph::Private::GetNormalizedCVarName(InEntry.Name);
+	FName EntryName;
+	if (!UE::MovieGraph::Private::TryMakeCVarFName(InEntry.Name, EntryName))
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	Modify();
+#endif
+
+	const int32 ExistingIndex = ConsoleVariables.FindLastByPredicate([EntryName](const FMoviePipelineConsoleVariableEntry& Entry)
+	{
+		FName ExistingName;
+		return UE::MovieGraph::Private::TryMakeCVarFName(Entry.Name, ExistingName) && ExistingName == EntryName;
+	});
+	if (ExistingIndex != INDEX_NONE)
+	{
+		ConsoleVariables[ExistingIndex] = MoveTemp(InEntry);
+	}
+	else
+	{
+		ConsoleVariables.Add(MoveTemp(InEntry));
+	}
+
+#if WITH_EDITOR
+	ReconcileConsoleVariableNames(false);
+#endif
+	ReconcileConsoleVariableTypes();
+	RefreshDynamicProperties();
+#if WITH_EDITOR
+	UpdateCachedConsoleVariableNames();
+#endif
+	OnNodeChangedDelegate.Broadcast(this);
+	return true;
 }
 
 void UMovieGraphSetCVarValueNode::Serialize(FArchive& Ar)
@@ -273,8 +525,19 @@ void UMovieGraphSetCVarValueNode::PostLoad()
 {
 	Super::PostLoad();
 
+	const bool bNeedsCompactStorageMigration = !HasAnyFlags(RF_ClassDefaultObject)
+		&& GetLinkerCustomVersion(FMovieRenderPipelineCoreObjectVersion::GUID)
+			< FMovieRenderPipelineCoreObjectVersion::SetCVarNodeUsesCompactPropertyIds;
 	MigrateLegacyProperties();
-	RefreshDynamicProperties();
+	ReconcileConsoleVariableTypes();
+	if (bNeedsCompactStorageMigration)
+	{
+		MigrateLegacyDynamicPropertyStorage();
+	}
+	else
+	{
+		RefreshDynamicProperties();
+	}
 
 #if WITH_EDITOR
 	UpdateCachedConsoleVariableNames();
@@ -292,6 +555,8 @@ void UMovieGraphSetCVarValueNode::MigrateLegacyProperties()
 
 	const FString MigratedName = UE::MovieGraph::Private::GetNormalizedCVarName(Name);
 	const bool bShouldMigrateLegacyEntry = bOverride_Name && !MigratedName.IsEmpty();
+	FName MigratedPropertyName;
+	const bool bCanExposeMigratedEntry = UE::MovieGraph::Private::TryMakeCVarFName(MigratedName, MigratedPropertyName);
 	if (bShouldMigrateLegacyEntry)
 	{
 		ConsoleVariables.Emplace(MigratedName, bOverride_Value ? Value : 0.f, true);
@@ -314,7 +579,7 @@ void UMovieGraphSetCVarValueNode::MigrateLegacyProperties()
 		return Info.Name == TEXT("Value");
 	});
 
-	if (!bShouldMigrateLegacyEntry)
+	if (!bShouldMigrateLegacyEntry || !bCanExposeMigratedEntry)
 	{
 		if (LegacyValuePin)
 		{
@@ -325,7 +590,6 @@ void UMovieGraphSetCVarValueNode::MigrateLegacyProperties()
 	}
 	else if (LegacyValueInfo)
 	{
-		const FName MigratedPropertyName(MigratedName);
 		LegacyValueInfo->Name = MigratedPropertyName;
 		LegacyValueInfo->ContextMenuName = FText::Format(
 			NSLOCTEXT("MovieGraphNodes", "SetCvarValueNode_ValuePromotionContextMenuName", "Value ({0})"), FText::FromName(MigratedPropertyName));
@@ -352,7 +616,7 @@ void UMovieGraphSetCVarValueNode::MigrateLegacyProperties()
 
 		if (UEdGraphPin* LegacyValueEditorPin = GraphNode->FindPin(TEXT("Value"), EGPD_Input))
 		{
-			if (!bShouldMigrateLegacyEntry)
+			if (!bShouldMigrateLegacyEntry || !bCanExposeMigratedEntry)
 			{
 				LegacyValueEditorPin->BreakAllPinLinks();
 				GraphNode->Pins.Remove(LegacyValueEditorPin);
@@ -360,7 +624,7 @@ void UMovieGraphSetCVarValueNode::MigrateLegacyProperties()
 			}
 			else
 			{
-				LegacyValueEditorPin->PinName = FName(MigratedName);
+				LegacyValueEditorPin->PinName = MigratedPropertyName;
 			}
 		}
 	}
@@ -373,19 +637,122 @@ void UMovieGraphSetCVarValueNode::MigrateLegacyProperties()
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+void UMovieGraphSetCVarValueNode::MigrateLegacyDynamicPropertyStorage()
+{
+	const FInstancedPropertyBag LegacyDynamicProperties = DynamicProperties;
+	RefreshDynamicProperties();
+
+	TSet<FName> MigratedNames;
+	for (const FMoviePipelineConsoleVariableEntry& Entry : GetConsoleVariablesForEvaluation())
+	{
+		FName CVarName;
+		if (!UE::MovieGraph::Private::TryMakeCVarFName(Entry.Name, CVarName) || MigratedNames.Contains(CVarName))
+		{
+			continue;
+		}
+		MigratedNames.Add(CVarName);
+
+		const TOptional<FName> LegacyStorageName = UE::MovieGraph::Private::GetLegacyCVarPropertyStorageName(CVarName);
+		if (!LegacyStorageName.IsSet())
+		{
+			continue;
+		}
+
+		const FName CompactStorageName = GetDynamicPropertyStorageName(CVarName);
+		const TValueOrError<FString, EPropertyBagResult> LegacyValue =
+			LegacyDynamicProperties.GetValueSerializedString(LegacyStorageName.GetValue());
+		if (LegacyValue.IsValid())
+		{
+			DynamicProperties.SetValueSerializedString(CompactStorageName, LegacyValue.GetValue());
+		}
+
+		const FString LegacyOverrideName = FString(UE::MovieGraph::Private::OverridePropertyPrefix)
+			+ LegacyStorageName.GetValue().ToString();
+		if (LegacyOverrideName.Len() >= NAME_SIZE)
+		{
+			continue;
+		}
+
+		const TValueOrError<bool, EPropertyBagResult> LegacyOverride =
+			LegacyDynamicProperties.GetValueBool(FName(LegacyOverrideName));
+		if (LegacyOverride.IsValid())
+		{
+			DynamicProperties.SetValueBool(
+				FName(FString(UE::MovieGraph::Private::OverridePropertyPrefix) + CompactStorageName.ToString()),
+				LegacyOverride.GetValue());
+		}
+	}
+}
+
 void UMovieGraphSetCVarValueNode::RefreshDynamicProperties()
 {
 	UpdateDynamicProperties();
 	UpdatePins();
 }
 
+void UMovieGraphSetCVarValueNode::RenameCVarPropertyStorageId(const FName OldName, const FName NewName)
+{
+	if (OldName == NewName)
+	{
+		return;
+	}
+
+	const uint64* OldId = CVarPropertyStorageIds.Find(OldName);
+	if (!OldId)
+	{
+		return;
+	}
+
+	const uint64 IdToTransfer = *OldId;
+	CVarPropertyStorageIds.Remove(OldName);
+	if (!CVarPropertyStorageIds.Contains(NewName))
+	{
+		CVarPropertyStorageIds.Add(NewName, IdToTransfer);
+	}
+}
+
+void UMovieGraphSetCVarValueNode::ReconcileConsoleVariableTypes()
+{
+	for (FMovieGraphPropertyInfo& Info : ExposedPropertyInfo)
+	{
+		if (!Info.bIsDynamicProperty)
+		{
+			continue;
+		}
+
+		const EMovieGraphValueType DesiredType = UE::MovieGraph::Private::GetMovieGraphValueType(GetDefaultEntryForCVar(Info.Name).ValueType);
+		if (Info.ValueType == DesiredType)
+		{
+			continue;
+		}
+
+		if (UMovieGraphPin* Pin = GetInputPin(Info.Name))
+		{
+			Pin->BreakAllEdges();
+		}
+
+#if WITH_EDITOR
+		if (GraphNode)
+		{
+			if (UEdGraphPin* EditorPin = GraphNode->FindPin(Info.Name, EGPD_Input))
+			{
+				EditorPin->BreakAllPinLinks();
+			}
+		}
+#endif
+
+		Info.ValueType = DesiredType;
+		Info.ValueTypeObject = nullptr;
+	}
+}
+
 #if WITH_EDITOR
 FString UMovieGraphSetCVarValueNode::GetNodeInstanceNameForDisplay() const
 {
-	const TArray<TPair<FString, float>> EffectiveValues = GetConsoleVariableValues();
+	const TArray<FMoviePipelineConsoleVariableEntry> EffectiveValues = GetResolvedConsoleVariables();
 	if (EffectiveValues.Num() == 1)
 	{
-		return EffectiveValues[0].Key;
+		return EffectiveValues[0].Name;
 	}
 	if (EffectiveValues.Num() > 1)
 	{
@@ -462,16 +829,18 @@ void UMovieGraphSetCVarValueNode::ReconcileConsoleVariableNames(const bool bAllo
 	TSet<FName> NewUniqueNames;
 	for (const FString& CachedName : CachedConsoleVariableNames)
 	{
-		if (!CachedName.IsEmpty())
+		FName OldName;
+		if (UE::MovieGraph::Private::TryMakeCVarFName(CachedName, OldName))
 		{
-			OldUniqueNames.Add(FName(CachedName));
+			OldUniqueNames.Add(OldName);
 		}
 	}
 	for (const FString& CurrentName : CurrentNames)
 	{
-		if (!CurrentName.IsEmpty())
+		FName NewName;
+		if (UE::MovieGraph::Private::TryMakeCVarFName(CurrentName, NewName))
 		{
-			NewUniqueNames.Add(FName(CurrentName));
+			NewUniqueNames.Add(NewName);
 		}
 	}
 
@@ -480,13 +849,17 @@ void UMovieGraphSetCVarValueNode::ReconcileConsoleVariableNames(const bool bAllo
 	TSet<FName> RenamedOldNames;
 	for (int32 Index = 0; Index < CommonCount; ++Index)
 	{
-		const FName OldName(CachedConsoleVariableNames[Index]);
-		const FName NewName(CurrentNames[Index]);
-		if (OldName.IsNone() || NewName.IsNone() || OldName == NewName || NewUniqueNames.Contains(OldName))
+		FName OldName;
+		FName NewName;
+		if (!UE::MovieGraph::Private::TryMakeCVarFName(CachedConsoleVariableNames[Index], OldName)
+			|| !UE::MovieGraph::Private::TryMakeCVarFName(CurrentNames[Index], NewName)
+			|| OldName == NewName
+			|| NewUniqueNames.Contains(OldName))
 		{
 			continue;
 		}
 
+		RenameCVarPropertyStorageId(OldName, NewName);
 		RenameExposedProperty(OldName, NewName);
 		RenamedOldNames.Add(OldName);
 	}
@@ -495,6 +868,7 @@ void UMovieGraphSetCVarValueNode::ReconcileConsoleVariableNames(const bool bAllo
 	{
 		if (!NewUniqueNames.Contains(OldName) && !RenamedOldNames.Contains(OldName))
 		{
+			CVarPropertyStorageIds.Remove(OldName);
 			RemoveExposedProperty(OldName);
 		}
 	}
@@ -520,7 +894,7 @@ FText UMovieGraphSetCVarValueNode::GetNodeTitle(const bool bGetDescriptive) cons
 		return SetCVarNodeName;
 	}
 
-	const TArray<TPair<FString, float>> EffectiveValues = GetConsoleVariableValues();
+	const TArray<FMoviePipelineConsoleVariableEntry> EffectiveValues = GetResolvedConsoleVariables();
 
 	if (EffectiveValues.Num() >= 2)
 	{
@@ -529,13 +903,18 @@ FText UMovieGraphSetCVarValueNode::GetNodeTitle(const bool bGetDescriptive) cons
 
 	if (EffectiveValues.Num() == 1)
 	{
-		const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
-			.SetUseGrouping(false)
-			.SetMinimumFractionalDigits(0)
-			.SetMaximumFractionalDigits(4);
-		const FString CVarValue = FastDecimalFormat::NumberToString(
-			GetDefaultValueForCVar(FName(EffectiveValues[0].Key)), ExpressionParser::GetLocalizedNumberFormattingRules(), NumberFormattingOptions);
-		return FText::Format(SetCVarNodeDescription, FText::FromString(EffectiveValues[0].Key), FText::FromString(CVarValue));
+		const FMoviePipelineConsoleVariableEntry DisplayEntry = GetDefaultEntryForCVar(FName(EffectiveValues[0].Name));
+		FString CVarValue = DisplayEntry.GetValueAsString();
+		if (DisplayEntry.ValueType == EMoviePipelineConsoleVariableType::Float)
+		{
+			const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
+				.SetUseGrouping(false)
+				.SetMinimumFractionalDigits(0)
+				.SetMaximumFractionalDigits(4);
+			CVarValue = FastDecimalFormat::NumberToString(
+				DisplayEntry.Value, ExpressionParser::GetLocalizedNumberFormattingRules(), NumberFormattingOptions);
+		}
+		return FText::Format(SetCVarNodeDescription, FText::FromString(EffectiveValues[0].Name), FText::FromString(CVarValue));
 	}
 
 	return SetCVarNodeName;
@@ -576,6 +955,7 @@ void UMovieGraphSetCVarValueNode::PostEditChangeProperty(FPropertyChangedEvent& 
 	{
 		const bool bNameWasEdited = PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMoviePipelineConsoleVariableEntry, Name);
 		ReconcileConsoleVariableNames(bNameWasEdited);
+		ReconcileConsoleVariableTypes();
 		RefreshDynamicProperties();
 		UpdateCachedConsoleVariableNames();
 		OnNodeChangedDelegate.Broadcast(this);
@@ -585,6 +965,7 @@ void UMovieGraphSetCVarValueNode::PostEditChangeProperty(FPropertyChangedEvent& 
 void UMovieGraphSetCVarValueNode::PostEditUndo()
 {
 	Super::PostEditUndo();
+	ReconcileConsoleVariableTypes();
 	RefreshDynamicProperties();
 	UpdateCachedConsoleVariableNames();
 	OnNodeChangedDelegate.Broadcast(this);

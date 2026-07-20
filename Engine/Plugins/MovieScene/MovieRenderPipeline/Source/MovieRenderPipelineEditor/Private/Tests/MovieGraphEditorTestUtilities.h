@@ -46,6 +46,39 @@ public:
 	//~ UMovieGraphNode interface
 };
 
+/** Test-only node whose dynamic property schema can be changed at runtime. */
+UCLASS(Hidden, HideDropdown, Deprecated)
+class UDEPRECATED_DummyDynamicPropertiesNode : public UMovieGraphSettingNode
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override
+	{
+		return FText::FromString(TEXT("Dummy Dynamic Properties Node"));
+	}
+
+	virtual FText GetMenuCategory() const override
+	{
+		return FText::FromString(TEXT("Dummy Nodes"));
+	}
+#endif
+
+	void SetDynamicPropertyDescriptions(TArray<FPropertyBagPropertyDesc> InDescriptions)
+	{
+		DynamicPropertyDescriptions = MoveTemp(InDescriptions);
+	}
+
+	virtual TArray<FPropertyBagPropertyDesc> GetDynamicPropertyDescriptions() const override
+	{
+		return DynamicPropertyDescriptions;
+	}
+
+private:
+	TArray<FPropertyBagPropertyDesc> DynamicPropertyDescriptions;
+};
+
 namespace UE::MovieGraph::Private::Tests
 {
 	UMovieGraphConfig* CreateNewMovieGraphConfig(const FName InName = "GraphTestConfig");

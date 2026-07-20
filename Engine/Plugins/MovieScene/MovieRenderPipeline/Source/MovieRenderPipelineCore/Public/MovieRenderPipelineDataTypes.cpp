@@ -37,13 +37,32 @@ FMoviePipelineConsoleVariableEntry::FMoviePipelineConsoleVariableEntry(const FSt
 	: Name(InName)
 	, Value(InValue)
 	, bIsEnabled(bInIsEnabled)
+	, ValueType(EMoviePipelineConsoleVariableType::Float)
 {
 
 }
 
 FMoviePipelineConsoleVariableEntry::FMoviePipelineConsoleVariableEntry()
-	: Value(0), bIsEnabled(true)
+	: Value(0), bIsEnabled(true), ValueType(EMoviePipelineConsoleVariableType::Float)
 {
+}
+
+FString FMoviePipelineConsoleVariableEntry::GetValueAsString() const
+{
+	switch (ValueType)
+	{
+	case EMoviePipelineConsoleVariableType::Float:
+		return LexToString(Value);
+	case EMoviePipelineConsoleVariableType::Int:
+		return LexToString(IntValue);
+	case EMoviePipelineConsoleVariableType::Bool:
+		return LexToString(bBoolValue);
+	case EMoviePipelineConsoleVariableType::String:
+		return StringValue;
+	default:
+		checkNoEntry();
+		return FString();
+	}
 }
 
 void FMoviePipelineCameraCutInfo::SetNextStateAfter(const EMovieRenderShotState InCurrentState)

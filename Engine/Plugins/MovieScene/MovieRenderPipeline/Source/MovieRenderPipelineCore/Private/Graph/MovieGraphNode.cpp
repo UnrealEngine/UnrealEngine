@@ -15,6 +15,67 @@ namespace
 {
 	constexpr TCHAR OverridePropertyPrefix[] = TEXT("bOverride_");
 	constexpr int32 OverridePropertyPrefixLength = UE_ARRAY_COUNT(OverridePropertyPrefix) - 1;
+
+	bool AreDynamicPropertyTypesEquivalent(const FPropertyBagPropertyDesc& First, const FPropertyBagPropertyDesc& Second)
+	{
+		// CompatibleType() is directional for object properties, so both directions are required to detect an actual
+		// schema match rather than merely an assignable value.
+		return First.CompatibleType(Second) && Second.CompatibleType(First);
+	}
+
+	/**
+	 * Returns properties whose existing values can be copied into the desired schema. Type-changed value properties
+	 * and their paired override flags are excluded so both reset together.
+	 */
+	TArray<FName> GetDynamicPropertyNamesToMigrate(
+		const UPropertyBag& ExistingPropertyBag,
+		const TConstArrayView<FPropertyBagPropertyDesc> DesiredDynamicProperties)
+	{
+		TSet<FName> PropertiesToReset;
+		for (const FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
+		{
+			const FString PropertyName = Desc.Name.ToString();
+			if (PropertyName.StartsWith(OverridePropertyPrefix))
+			{
+				continue;
+			}
+
+			if (const FPropertyBagPropertyDesc* ExistingDesc = ExistingPropertyBag.FindPropertyDescByName(Desc.Name))
+			{
+				if (!AreDynamicPropertyTypesEquivalent(*ExistingDesc, Desc))
+				{
+					// A new schema invalidates both the stored value and its paired override state.
+					PropertiesToReset.Add(Desc.Name);
+				}
+			}
+		}
+
+		TArray<FName> PropertiesToMigrate;
+		PropertiesToMigrate.Reserve(DesiredDynamicProperties.Num());
+		for (const FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
+		{
+			const FPropertyBagPropertyDesc* ExistingDesc = ExistingPropertyBag.FindPropertyDescByName(Desc.Name);
+			if (!ExistingDesc || !AreDynamicPropertyTypesEquivalent(*ExistingDesc, Desc))
+			{
+				continue;
+			}
+
+			const FString PropertyName = Desc.Name.ToString();
+			if (PropertyName.StartsWith(OverridePropertyPrefix))
+			{
+				const FName ValuePropertyName(PropertyName.RightChop(OverridePropertyPrefixLength));
+				if (PropertiesToReset.Contains(ValuePropertyName))
+				{
+					continue;
+				}
+			}
+
+			// Preserve values and override state for properties whose schema did not change.
+			PropertiesToMigrate.Add(Desc.Name);
+		}
+
+		return PropertiesToMigrate;
+	}
 }
 
 namespace UE::MovieGraph::Private
@@ -231,6 +292,17 @@ TArray<const FProperty*> UMovieGraphNode::GetAllOverrideableProperties() const
 	{
 		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 		{
+			const FString StoragePropertyName = Desc.Name.ToString();
+			if (StoragePropertyName.StartsWith(OverridePropertyPrefix))
+			{
+				const FName ValueStorageName(StoragePropertyName.RightChop(OverridePropertyPrefixLength));
+				if (PropertyBag->FindPropertyDescByName(ValueStorageName))
+				{
+					// Override flags describe their paired value property; they are not themselves overrideable values.
+					continue;
+				}
+			}
+
 			if (FindOverridePropertyForDynamicProperty(GetDynamicPropertyExposedName(Desc.Name)))
 			{
 				AllProperties.Add(Desc.CachedProperty);
@@ -335,7 +407,8 @@ void UMovieGraphNode::UpdateDynamicProperties()
 		const FString ExposedName = Desc.Name.ToString();
 		if (ExposedName.StartsWith(OverridePropertyPrefix))
 		{
-			const FName ValueExposedName(ExposedName.RightChop(OverridePropertyPrefixLength));
+			const FName ValueStorageOrExposedName(ExposedName.RightChop(OverridePropertyPrefixLength));
+			const FName ValueExposedName = GetDynamicPropertyExposedName(ValueStorageOrExposedName);
 			Desc.Name = FName(FString(OverridePropertyPrefix) + GetDynamicPropertyStorageName(ValueExposedName).ToString());
 		}
 		else
@@ -352,8 +425,8 @@ void UMovieGraphNode::UpdateDynamicProperties()
 		// check, which is to see if every property in the desired list is already inside the property bag.
 		for (const FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
 		{
-			bool bBagContainsProperty = DynamicProperties.FindPropertyDescByName(Desc.Name) != nullptr;
-			if (!bBagContainsProperty)
+			const FPropertyBagPropertyDesc* ExistingDesc = DynamicProperties.FindPropertyDescByName(Desc.Name);
+			if (!ExistingDesc || !AreDynamicPropertyTypesEquivalent(*ExistingDesc, Desc))
 			{
 				bHasAllProperties = false;
 				break;
@@ -365,10 +438,16 @@ void UMovieGraphNode::UpdateDynamicProperties()
 	// layout, and then we have to migrate the existing bag over (so existing, matching, values stay).
 	if (!bHasAllProperties)
 	{
+		TArray<FName> PropertiesToMigrate;
+		if (const UPropertyBag* ExistingPropertyBag = DynamicProperties.GetPropertyBagStruct())
+		{
+			PropertiesToMigrate = GetDynamicPropertyNamesToMigrate(*ExistingPropertyBag, DesiredDynamicProperties);
+		}
+
 		FInstancedPropertyBag NewPropertyBag;
 		NewPropertyBag.AddProperties(DesiredDynamicProperties);
-
-		DynamicProperties.MigrateToNewBagInstance(NewPropertyBag);
+		NewPropertyBag.CopyMatchingValuesByName(DynamicProperties, TConstArrayView<FName>(PropertiesToMigrate));
+		DynamicProperties = MoveTemp(NewPropertyBag);
 	}
 }
 

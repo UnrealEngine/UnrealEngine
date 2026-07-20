@@ -874,8 +874,11 @@ namespace UE::MovieGraph::Private::Tests
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const FName RoundTripCVarName(TEXT("r.Test_Name.With_Underscores"));
+		const FName RoundTripStorageName = Node->GetDynamicPropertyStorageName(RoundTripCVarName);
 		TestEqual(TEXT("CVar property storage names round-trip without collisions"),
-			Node->GetDynamicPropertyExposedName(Node->GetDynamicPropertyStorageName(RoundTripCVarName)), RoundTripCVarName);
+			Node->GetDynamicPropertyExposedName(RoundTripStorageName), RoundTripCVarName);
+		TestTrue(TEXT("CVar property storage names use compact IDs"), RoundTripStorageName.ToString().StartsWith(TEXT("CVarId_")));
+		TestTrue(TEXT("Compact CVar property storage names remain short"), RoundTripStorageName.ToString().Len() < 32);
 
 		Node->ConsoleVariables.Emplace(TEXT("r.Test.First"), 1.f, true);
 		Node->ConsoleVariables.Emplace(TEXT("r.Test.First"), 2.f, false);
@@ -885,6 +888,8 @@ namespace UE::MovieGraph::Private::Tests
 		Node->ConsoleVariables.Emplace(TEXT("  "), 6.f, true);
 		Node->UpdateDynamicProperties();
 		Node->UpdatePins();
+		TestEqual(TEXT("CVar values join the two deprecated native overrideable properties"),
+			Node->GetAllOverrideableProperties().Num(), 5);
 
 		const TArray<FPropertyBagPropertyDesc> DynamicProperties = Node->GetDynamicPropertyDescriptions();
 		TestEqual(TEXT("Unique non-empty names create one value and one override property each"), DynamicProperties.Num(), 6);
@@ -897,15 +902,15 @@ namespace UE::MovieGraph::Private::Tests
 		const FName FirstStorageName = Node->GetDynamicPropertyStorageName(TEXT("r.Test.First"));
 		const FName FirstOverrideStorageName(FString(TEXT("bOverride_")) + FirstStorageName.ToString());
 		const TArray<FName> StorageDynamicPropertyNames = DynamicPropertiesView->GetPropertyNames();
-		TestTrue(TEXT("Dynamic value view enumerates encoded storage names"), StorageDynamicPropertyNames.Contains(FirstStorageName));
-		TestTrue(TEXT("Dynamic value view enumerates encoded override storage names"), StorageDynamicPropertyNames.Contains(FirstOverrideStorageName));
+		TestTrue(TEXT("Dynamic value view enumerates compact storage names"), StorageDynamicPropertyNames.Contains(FirstStorageName));
+		TestTrue(TEXT("Dynamic value view enumerates compact override storage names"), StorageDynamicPropertyNames.Contains(FirstOverrideStorageName));
 		TestFalse(TEXT("Dynamic value view does not expose CVar names"), StorageDynamicPropertyNames.Contains(TEXT("r.Test.First")));
-		TestTrue(TEXT("Dynamic value view finds encoded storage names"), DynamicPropertiesView->HasProperty(FirstStorageName));
-		TestTrue(TEXT("Dynamic value view sets values through encoded storage names"), DynamicPropertiesView->SetValueFloat(FirstStorageName, 8.f));
+		TestTrue(TEXT("Dynamic value view finds compact storage names"), DynamicPropertiesView->HasProperty(FirstStorageName));
+		TestTrue(TEXT("Dynamic value view sets values through compact storage names"), DynamicPropertiesView->SetValueFloat(FirstStorageName, 8.f));
 		float ViewValue = 0.f;
-		TestTrue(TEXT("Dynamic value view gets values through encoded storage names"), DynamicPropertiesView->GetValueFloat(FirstStorageName, ViewValue));
-		TestEqual(TEXT("Dynamic value view round-trips encoded values"), ViewValue, 8.f);
-		TestTrue(TEXT("Encoded value remains available through the unsafe property bag"),
+		TestTrue(TEXT("Dynamic value view gets values through compact storage names"), DynamicPropertiesView->GetValueFloat(FirstStorageName, ViewValue));
+		TestEqual(TEXT("Dynamic value view round-trips compact values"), ViewValue, 8.f);
+		TestTrue(TEXT("Compact value remains available through the unsafe property bag"),
 			Node->GetMutableDynamicProperties_Unsafe()->FindPropertyDescByName(FirstStorageName) != nullptr);
 
 		TArray<TPair<FString, float>> Values = Node->GetConsoleVariableValues();
@@ -948,6 +953,134 @@ namespace UE::MovieGraph::Private::Tests
 		Node->ConsoleVariables[0] = FMoviePipelineConsoleVariableEntry(TEXT("r.Test.First"), 1.25f, true);
 		TestEqual(TEXT("Single CVar title"), Node->GetNodeTitle(true).ToString(), FString(TEXT("Set Console Variable\nr.Test.First (1.25)")));
 		TestEqual(TEXT("Single-CVar display name uses the CVar name"), Node->GetNodeInstanceNameForDisplay(), FString(TEXT("r.Test.First")));
+
+		FMoviePipelineConsoleVariableEntry LegacyEntry(TEXT("r.Test.LegacyFloat"), 2.5f, true);
+		TestEqual(TEXT("Legacy entry constructor defaults to Float"), LegacyEntry.ValueType, EMoviePipelineConsoleVariableType::Float);
+
+		UMovieGraphSetCVarValueNode* TypedNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		TestTrue(TEXT("Float scripting helper succeeds"), TypedNode->SetConsoleVariableFloat(TEXT("r.Test.TypedFloat"), 1.5f));
+		TestTrue(TEXT("Int scripting helper succeeds"), TypedNode->SetConsoleVariableInt(TEXT("r.Test.TypedInt"), MAX_int32));
+		TestTrue(TEXT("Bool scripting helper succeeds"), TypedNode->SetConsoleVariableBool(TEXT("r.Test.TypedBool"), true));
+		TestTrue(TEXT("String scripting helper succeeds"), TypedNode->SetConsoleVariableString(TEXT("r.Test.TypedString"), TEXT("value with spaces")));
+		TestFalse(TEXT("Scripting helpers reject empty names"), TypedNode->SetConsoleVariableString(TEXT("  "), TEXT("ignored")));
+		TestEqual(TEXT("Typed scripting helpers add four rows"), TypedNode->ConsoleVariables.Num(), 4);
+
+		const TArray<FPropertyBagPropertyDesc> TypedDescriptions = TypedNode->GetDynamicPropertyDescriptions();
+		TestTrue(TEXT("Typed float creates a Float property"), TypedDescriptions.ContainsByPredicate([](const FPropertyBagPropertyDesc& Desc)
+		{
+			return Desc.Name == TEXT("r.Test.TypedFloat") && Desc.ValueType == EPropertyBagPropertyType::Float;
+		}));
+		TestTrue(TEXT("Typed int creates an Int32 property"), TypedDescriptions.ContainsByPredicate([](const FPropertyBagPropertyDesc& Desc)
+		{
+			return Desc.Name == TEXT("r.Test.TypedInt") && Desc.ValueType == EPropertyBagPropertyType::Int32;
+		}));
+		TestTrue(TEXT("Typed bool creates a Bool property"), TypedDescriptions.ContainsByPredicate([](const FPropertyBagPropertyDesc& Desc)
+		{
+			return Desc.Name == TEXT("r.Test.TypedBool") && Desc.ValueType == EPropertyBagPropertyType::Bool;
+		}));
+		TestTrue(TEXT("Typed string creates a String property"), TypedDescriptions.ContainsByPredicate([](const FPropertyBagPropertyDesc& Desc)
+		{
+			return Desc.Name == TEXT("r.Test.TypedString") && Desc.ValueType == EPropertyBagPropertyType::String;
+		}));
+
+		UMovieGraphMutableValueView* TypedValuesView = TypedNode->GetDynamicPropertiesView();
+		const FName TypedIntStorageName = TypedNode->GetDynamicPropertyStorageName(TEXT("r.Test.TypedInt"));
+		const FName TypedBoolStorageName = TypedNode->GetDynamicPropertyStorageName(TEXT("r.Test.TypedBool"));
+		const FName TypedStringStorageName = TypedNode->GetDynamicPropertyStorageName(TEXT("r.Test.TypedString"));
+		TestTrue(TEXT("Typed int property accepts an exact int32"), TypedValuesView->SetValueInt32(TypedIntStorageName, MIN_int32));
+		TestTrue(TEXT("Typed bool property accepts a bool"), TypedValuesView->SetValueBool(TypedBoolStorageName, false));
+		TestTrue(TEXT("Typed string property accepts a string"), TypedValuesView->SetValueString(TypedStringStorageName, TEXT("pin value")));
+		TypedNode->SetDynamicPropertyOverridden(TEXT("r.Test.TypedInt"), true);
+		TypedNode->SetDynamicPropertyOverridden(TEXT("r.Test.TypedBool"), true);
+		TypedNode->SetDynamicPropertyOverridden(TEXT("r.Test.TypedString"), true);
+
+		const TArray<FMoviePipelineConsoleVariableEntry> TypedValues = TypedNode->GetResolvedConsoleVariables();
+		const FMoviePipelineConsoleVariableEntry* TypedInt = TypedValues.FindByPredicate([](const FMoviePipelineConsoleVariableEntry& Entry)
+		{
+			return Entry.Name == TEXT("r.Test.TypedInt");
+		});
+		const FMoviePipelineConsoleVariableEntry* TypedBool = TypedValues.FindByPredicate([](const FMoviePipelineConsoleVariableEntry& Entry)
+		{
+			return Entry.Name == TEXT("r.Test.TypedBool");
+		});
+		const FMoviePipelineConsoleVariableEntry* TypedString = TypedValues.FindByPredicate([](const FMoviePipelineConsoleVariableEntry& Entry)
+		{
+			return Entry.Name == TEXT("r.Test.TypedString");
+		});
+		TestTrue(TEXT("Resolved typed int exists"), TypedInt != nullptr);
+		TestTrue(TEXT("Resolved typed bool exists"), TypedBool != nullptr);
+		TestTrue(TEXT("Resolved typed string exists"), TypedString != nullptr);
+		if (TypedInt)
+		{
+			TestEqual(TEXT("Resolved int preserves full int32 precision"), TypedInt->IntValue, MIN_int32);
+		}
+		if (TypedBool)
+		{
+			TestFalse(TEXT("Resolved bool uses its promoted value"), TypedBool->bBoolValue);
+		}
+		if (TypedString)
+		{
+			TestEqual(TEXT("Resolved string uses its promoted value"), TypedString->StringValue, FString(TEXT("pin value")));
+		}
+
+		const TArray<TPair<FString, float>> LegacyNumericProjection = TypedNode->GetConsoleVariableValues();
+		TestEqual(TEXT("Legacy numeric getter omits strings"), LegacyNumericProjection.Num(), 3);
+		TestTrue(TEXT("Typed helper updates the last matching row"), TypedNode->SetConsoleVariableInt(TEXT("r.Test.TypedInt"), 42));
+		TestEqual(TEXT("Updating a typed entry does not add a duplicate"), TypedNode->ConsoleVariables.Num(), 4);
+		TestEqual(TEXT("Updated typed entry keeps its declared type"), TypedNode->ConsoleVariables[1].ValueType, EMoviePipelineConsoleVariableType::Int);
+		TestEqual(TEXT("Updated typed entry stores the new value"), TypedNode->ConsoleVariables[1].IntValue, 42);
+
+		UMovieGraphSetCVarValueNode* FlatteningRegressionNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		TestTrue(TEXT("CVar from the reported flattening failure can be added"),
+			FlatteningRegressionNode->SetConsoleVariableBool(TEXT("ControlRig.Sequencer.AutoGenerateTrack"), true));
+		const TArray<const FProperty*> FlatteningProperties = FlatteningRegressionNode->GetAllOverrideableProperties();
+		TestEqual(TEXT("Flattening enumeration includes one CVar and two deprecated native properties"),
+			FlatteningProperties.Num(), 3);
+		const FName FlatteningStorageName =
+			FlatteningRegressionNode->GetDynamicPropertyStorageName(TEXT("ControlRig.Sequencer.AutoGenerateTrack"));
+		const FName FlatteningOverrideName(FString(TEXT("bOverride_")) + FlatteningStorageName.ToString());
+		TestFalse(TEXT("Flattening enumeration excludes the compact override descriptor"),
+			FlatteningProperties.ContainsByPredicate([FlatteningOverrideName](const FProperty* Property)
+				{ return Property->GetFName() == FlatteningOverrideName; }));
+
+		UMovieGraphSetCVarValueNode* StorageLookingNameNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		TestTrue(TEXT("Source CVar for storage-looking collision test can be added"),
+			StorageLookingNameNode->SetConsoleVariableFloat(TEXT("r.Test.StorageSource"), 1.f));
+		const FName SourceStorageName = StorageLookingNameNode->GetDynamicPropertyStorageName(TEXT("r.Test.StorageSource"));
+		TestTrue(TEXT("A CVar whose exposed name looks like compact storage can be added"),
+			StorageLookingNameNode->SetConsoleVariableInt(SourceStorageName.ToString(), 7));
+		const FName StorageLookingNameStorage = StorageLookingNameNode->GetDynamicPropertyStorageName(SourceStorageName);
+		TestNotEqual(TEXT("Storage-looking exposed names receive a distinct compact ID"),
+			StorageLookingNameStorage, SourceStorageName);
+		TestEqual(TEXT("Storage-looking exposed names round-trip without collisions"),
+			StorageLookingNameNode->GetDynamicPropertyExposedName(StorageLookingNameStorage), SourceStorageName);
+		TestEqual(TEXT("Both storage-looking CVar values remain overrideable"),
+			StorageLookingNameNode->GetAllOverrideableProperties().Num(), 4);
+
+		UMovieGraphSetCVarValueNode* LongNameNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		const FString LongCVarName = FString(TEXT("r.")) + FString::ChrN(998, TEXT('x'));
+		TestEqual(TEXT("Long test CVar has the intended length"), LongCVarName.Len(), 1000);
+		TestTrue(TEXT("FName-compatible long CVar can be added"),
+			LongNameNode->SetConsoleVariableString(LongCVarName, TEXT("long value")));
+		const FName LongExposedName(LongCVarName);
+		const FName LongStorageName = LongNameNode->GetDynamicPropertyStorageName(LongExposedName);
+		TestTrue(TEXT("Long CVar uses a compact storage name"), LongStorageName.ToString().StartsWith(TEXT("CVarId_")));
+		TestTrue(TEXT("Long CVar storage round-trips"),
+			LongNameNode->GetDynamicPropertyExposedName(LongStorageName) == LongExposedName);
+		TestEqual(TEXT("Long CVar remains overrideable alongside deprecated native properties"),
+			LongNameNode->GetAllOverrideableProperties().Num(), 3);
+
+		const FString OversizedCVarName = FString::ChrN(NAME_SIZE, TEXT('x'));
+		TestFalse(TEXT("Scripting rejects CVar names that FName cannot represent"),
+			LongNameNode->SetConsoleVariableFloat(OversizedCVarName, 1.f));
+		UMovieGraphSetCVarValueNode* InvalidNameNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		InvalidNameNode->ConsoleVariables.Emplace(OversizedCVarName, 1.f, true);
+		TestTrue(TEXT("Directly-authored oversized names are omitted from dynamic properties"),
+			InvalidNameNode->GetDynamicPropertyDescriptions().IsEmpty());
+		TArray<FText> ValidationErrors;
+		TestTrue(TEXT("Directly-authored oversized names produce validation errors"),
+			InvalidNameNode->GetNodeValidationErrors(NAME_None, nullptr, ValidationErrors));
+		TestEqual(TEXT("Oversized CVar produces one validation error"), ValidationErrors.Num(), 1);
 
 		return true;
 	}

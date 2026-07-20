@@ -145,8 +145,21 @@ public:
 	FString CameraName;
 };
 
+/** The value types supported by the movie pipeline console variable system. */
+UENUM(BlueprintType)
+enum class EMoviePipelineConsoleVariableType : uint8
+{
+	Float,
+	Int,
+	Bool,
+	String,
+};
+
 /**
  * Represents a console variable override that can be enabled/disabled.
+ *
+ * Value remains the storage for float console variables for backward compatibility. The field corresponding to
+ * ValueType is authoritative for all other types.
  */
 USTRUCT(BlueprintType)
 struct FMoviePipelineConsoleVariableEntry
@@ -156,17 +169,36 @@ struct FMoviePipelineConsoleVariableEntry
 	UE_API FMoviePipelineConsoleVariableEntry(const FString& InName, const float InValue, const bool bInIsEnabled = true);
 	UE_API FMoviePipelineConsoleVariableEntry();
 
+	/** Returns the active typed value in the format accepted by IConsoleVariable. */
+	UE_API FString GetValueAsString() const;
+
 	/* The name of the console variable. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
 	FString Name;
 
-	/* The value of the console variable. */
+	/* The float value. Retained as the legacy value field for backward compatibility. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
 	float Value;
 
 	/* Enable state. If disabled, this cvar entry will be ignored when resolving the final value of the cvar. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
 	bool bIsEnabled;
+
+	/* The type of value stored by this entry. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	EMoviePipelineConsoleVariableType ValueType = EMoviePipelineConsoleVariableType::Float;
+
+	/* The integer value. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	int32 IntValue = 0;
+
+	/* The boolean value. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	bool bBoolValue = false;
+
+	/* The string value. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	FString StringValue;
 };
 
 namespace MoviePipeline
