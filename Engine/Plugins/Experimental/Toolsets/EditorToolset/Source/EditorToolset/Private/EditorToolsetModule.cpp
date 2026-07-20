@@ -6,6 +6,7 @@
 #include "EditorAppToolset.h"
 #include "LogsToolset.h"
 #include "SourceControlToolset.h"
+#include "UndoHistoryToolset.h"
 #include "UserDefinedEnumToolset.h"
 #include "UserDefinedStructToolset.h"
 
@@ -18,6 +19,7 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(ULogsToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(USourceControlToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UUndoHistoryToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUserDefinedStructToolset::StaticClass());
 	}
@@ -26,6 +28,7 @@ class FEditorToolsetModule : public IModuleInterface
 	{
 		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedStructToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UUndoHistoryToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(USourceControlToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(ULogsToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UEditorAppToolset::StaticClass());
