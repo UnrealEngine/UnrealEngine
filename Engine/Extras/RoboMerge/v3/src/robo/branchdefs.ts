@@ -104,9 +104,6 @@ export const commonOptionFieldsPrototype = {
 	// by default, specify when gate catch ups are allowed; can be inverted to disallow
 	integrationWindow: [] as IntegrationWindowPane[],
 	invertIntegrationWindow: false,
-
-	// fake property
-	_comment: ''
 }
 
 export type CommonOptionFields = typeof commonOptionFieldsPrototype
@@ -186,6 +183,10 @@ const edgeOptionFieldsPrototype = {
 }
 
 const edgeOptionFieldNames: ReadonlySet<string> = new Set(Object.keys(edgeOptionFieldsPrototype));
+
+// A key beginning with '_' is treated as a comment and ignored by unknown-key
+// validation at every level of the schema (bot, node, edge).
+const isCommentKey = (key: string) => key.startsWith('_')
 
 type EdgeOptionFields = typeof edgeOptionFieldsPrototype
 export type ApprovalOptions = typeof edgeOptionFieldsPrototype.approval
@@ -398,6 +399,17 @@ export class BranchDefs {
 			}
 		}
 
+		// Reject unrecognized top-level keys
+		const knownTopLevelKeys = new Set<string>([
+			...Object.keys(defaultConfigForWholeBot),
+			'branches', 'edges', 'branchspecs', 'alias',
+		])
+		for (const key of Object.keys(branchGraphRaw)) {
+			if (!isCommentKey(key) && !knownTopLevelKeys.has(key)) {
+				validationErrors.push(`Unknown top-level property '${key}'`)
+			}
+		}
+
 		const namesToIgnore = defaultConfigForWholeBot.branchNamesToIgnore.map(s => s.toUpperCase())
 		defaultConfigForWholeBot.branchNamesToIgnore = namesToIgnore
 
@@ -490,7 +502,7 @@ export class BranchDefs {
 
 			// check all properties are known (could make things case insensitive here)
 			for (const keyName of Object.keys(def)) {
-				if (!nodeOptionFieldNames.has(keyName)) {
+				if (!isCommentKey(keyName) && !nodeOptionFieldNames.has(keyName)) {
 					validationErrors.push(`Unknown property '${keyName}' specified for node ${def.name}`)
 				}
 			}
@@ -512,7 +524,7 @@ export class BranchDefs {
 
 				// check all properties are known (could make things case insensitive here)
 				for (const keyName of Object.keys(edge)) {
-					if (keyName !== 'from' && keyName !== 'to' && !edgeOptionFieldNames.has(keyName)) {
+					if (keyName !== 'from' && keyName !== 'to' && !isCommentKey(keyName) && !edgeOptionFieldNames.has(keyName)) {
 						throw new Error(`Unknown property '${keyName}' specified for edge ${edge.from}->${edge.to}`)
 					}
 				}
