@@ -43,6 +43,11 @@ float3 EvaluateToonProfileEnvDiffuseRamp(in float ToonProfileId, in float NoL)
 	return clamp(EvaluateToonProfileRamp(ToonProfileId, NoL, TOON_PROFILE_ENV_DIFFUSE_RAMP_Y), 0.0f, 1.0f);
 }
 
+float3 EvaluateToonProfileEnvSpecularRamp(in float ToonProfileId, in float NoL)
+{
+	return clamp(EvaluateToonProfileRamp(ToonProfileId, NoL, TOON_PROFILE_ENV_SPECULAR_RAMP_Y), 0.0f, 1.0f);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FToonProfileEvaluateSettings

@@ -171,19 +171,42 @@ FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 struct FSubstrateToonEvaluateEnvLighting
 {
 	float3 DiffuseFactor;
+	float3 SpecularFactor;
 };
 
 FSubstrateToonEvaluateEnvLighting SubstrateToonEvaluateEnvLighting(
-	float ToonProfileId,
-	float NoL)
+	float	ToonProfileId,
+	float	Roughness,
+	float	Anisotropy,
+	float	NoL,
+	float	NoV,
+	float	NoH)
 {
 	FSubstrateToonEvaluateEnvLighting Sample = (FSubstrateToonEvaluateEnvLighting)0;
 
-	// TODO Specular component
+	float RampNoL = NoL * 0.5 + 0.5;
 
 	// Diffuse
-	float RampDiffuseNoL = NoL * 0.5 + 0.5;
-	Sample.DiffuseFactor = EvaluateToonProfileEnvDiffuseRamp(ToonProfileId, RampDiffuseNoL);
+	Sample.DiffuseFactor = EvaluateToonProfileEnvDiffuseRamp(ToonProfileId, RampNoL);
+
+	// Specular
+	const float SafeRoughness	= MakeRoughnessSafe(Roughness, SUBSTRATE_MIN_GGX_ROUGHNESS);
+	float Alpha2				= Pow4(SafeRoughness);
+	float Alpha2Spec			= Alpha2;
+	float D;
+	//if (Anisotropy != 0)
+	//{
+	//	float2 AlphaXY = 0;
+	//	float  Alpha = Square(SafeRoughness);
+	//	GetAnisotropicRoughness(Alpha, Anisotropy, AlphaXY.x, AlphaXY.y);
+	//	D = D_GGXaniso(AlphaXY.x, AlphaXY.y, NoH, XoH, YoH);
+	//}
+	//else
+	{
+		D = D_GGX(Alpha2Spec, NoH);
+	}
+	float Specular = D * GGXMaxEnergyLookup(SafeRoughness, Anisotropy, NoV);
+	Sample.SpecularFactor = EvaluateToonProfileEnvSpecularRamp(ToonProfileId, Specular);
 
 	return Sample;
 }

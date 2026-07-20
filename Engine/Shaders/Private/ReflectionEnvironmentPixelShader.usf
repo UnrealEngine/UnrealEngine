@@ -595,10 +595,19 @@ void ReflectionEnvironmentSkyLighting(
 			if (SubstrateGetBSDFType(SubstrateBSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_TOON)
 			{
 				// Environment lighting ramp.
+				float3 EnvLightVector = View.AtmosphereLightDirection[0].xyz;
+				float3 EnvLightH = normalize(EnvLightVector + V);
+
 				FSubstrateToonEvaluateEnvLighting Sample = SubstrateToonEvaluateEnvLighting(
 					TOON_PROFILEID(SubstrateBSDFContext.BSDF),
-					dot(View.AtmosphereLightDirection[0].xyz, SubstrateBSDFContext.N));
+					TOON_ROUGHNESS(SubstrateBSDFContext.BSDF),
+					TOON_ANISOTROPY(SubstrateBSDFContext.BSDF),
+					dot(EnvLightVector, SubstrateBSDFContext.N),
+					SubstrateBSDFContext.Context.NoV,
+					dot(EnvLightH, SubstrateBSDFContext.N));
+
 				DiffuseLighting *= Sample.DiffuseFactor;
+				SpecularLighting *= Sample.SpecularFactor;
 
 			#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 				BRANCH

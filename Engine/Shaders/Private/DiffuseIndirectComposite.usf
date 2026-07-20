@@ -652,10 +652,19 @@ void MainPS(
 					IndirectLighting.Specular *= ToonProfileGISettings.SpecularIndirectScale;
 
 					// Environment lighting ramp.
+					float3 EnvLightVector = View.AtmosphereLightDirection[0].xyz;
+					float3 EnvLightH = normalize(EnvLightVector + V);
+
 					FSubstrateToonEvaluateEnvLighting Sample = SubstrateToonEvaluateEnvLighting(
 						ToonProfileId,
-						dot(View.AtmosphereLightDirection[0].xyz, N));
+						GBuffer.Roughness,
+						GBuffer.Anisotropy,
+						dot(EnvLightVector, N),
+						NoV,
+						dot(EnvLightH, N));
+
 					IndirectLighting.Diffuse *= Sample.DiffuseFactor;
+					IndirectLighting.Specular *= Sample.SpecularFactor;
 
 				#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 					// Reflection control.

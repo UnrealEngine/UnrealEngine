@@ -50,6 +50,7 @@ Buffer<float4>				DiffuseRampBufferSRV;
 Buffer<float4>				SpecularRampBufferSRV;
 Buffer<float4>				ShadowRampBufferSRV;
 Buffer<float4>				EnvDiffuseRampBufferSRV;
+Buffer<float4>				EnvSpecularRampBufferSRV;
 
 [numthreads(8, 8, 1)]
 void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -77,6 +78,10 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		else if (PixelPos.y == TOON_PROFILE_ENV_DIFFUSE_RAMP_Y)
 		{
 			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = EnvDiffuseRampBufferSRV[PixelPos.x];
+		}
+		else if (PixelPos.y == TOON_PROFILE_ENV_SPECULAR_RAMP_Y)
+		{
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = EnvSpecularRampBufferSRV[PixelPos.x];
 		}
 		else if (PixelPos.y == TOON_PROFILE_PARAMETERS_Y)
 		{
