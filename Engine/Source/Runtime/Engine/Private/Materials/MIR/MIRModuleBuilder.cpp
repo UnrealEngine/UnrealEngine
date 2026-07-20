@@ -1606,6 +1606,14 @@ struct MIR::Internal::FModuleBuilderImpl
 			return;
 		}
 
+		// Virtual texture reads repoint their page table operand onto the owning VT stack's canonical read
+		// before the operand is pushed and counted, so duplicate page table loads for the same stack are
+		// never traversed, linked, or lowered.
+		if (MIR::FTextureRead* TextureRead = MIR::As<MIR::FTextureRead>(TopValue))
+		{
+			ValueAnalyzer.TryMergeVTPageTableRead(TextureRead, Stage);
+		}
+
 		// For each use this value has in current stage, make sure the use components we're interested in
 		// have been analyzed, otherwise push the dependency on the stack and bail out.
 		TConstArrayView<MIR::FValue*> Uses = TopValue->GetUsesInStage(Stage);

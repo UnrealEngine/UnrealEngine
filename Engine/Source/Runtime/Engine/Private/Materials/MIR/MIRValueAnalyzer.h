@@ -58,6 +58,11 @@ struct FValueAnalyzer
 	// call multiple times on the same Value).
 	void MarkLivePreshaderFringe(MIR::FValue* Value);
 
+	// Repoints TextureRead's page table operand to the canonical read of the VT stack it would acquire, if one
+	// exists, so that a single page table load is emitted per VT stack. Must run before the operand is traversed
+	// and counted by the analysis, while the duplicate read has contributed nothing to the user bookkeeping.
+	void TryMergeVTPageTableRead(MIR::FTextureRead* TextureRead, MIR::EStage Stage);
+
 	// Collects every value reachable from the entry-point outputs in forward dependency order (operands before
 	// the values that use them). The result is shared by the backward precision pass (which walks it in reverse)
 	// and the texture-read reconcile pass (which walks it forward). This way the traversal is only built once
@@ -124,6 +129,14 @@ struct FValueAnalyzer
 		int32 PreallocatedStackTextureIndex{ INDEX_NONE };
 		MIR::ETypeKind TypeKind{ MIR::ETypeKind::Poison };
 		MIR::FValue* SourceTextureUniformIndirect{};
+
+		// First page table read acquired for this stack. Texture reads mapping to this stack repoint
+		// their VTPageTable operand here so only one page table load is emitted per stack.
+		MIR::FVTPageTableRead* CanonicalRead{};
+
+		// Distinct texture source values that have reserved a layer on this stack. Used for capacity
+		// checks before layers are actually allocated during texture read analysis.
+		TArray<MIR::FValue const*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>> ReservedTextureSources;
 	};
 
 	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.

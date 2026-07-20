@@ -128,24 +128,52 @@ struct FVTSourceBindingInfo
 	int32 PreallocatedStackTextureIndex = INDEX_NONE;
 };
 
+// Returns the preallocated stack texture index for RVT sources whose layers are baked by the asset,
+// or INDEX_NONE for every other source kind. Unlike the rest of FVTSourceBindingInfo this does not
+// depend on analysis results, so it can be computed before the source value has been analyzed.
+static int32 GetPreallocatedVTStackTextureIndex(FValueAnalyzer& Analyzer, MIR::FValue const* Source)
+{
+	if (Source->IsA(MIR::VK_IndirectVTFromCollection))
+	{
+		return INDEX_NONE;
+	}
+
+	const MIR::ETypeKind SourceKind = Source->Type.GetKind();
+	if (SourceKind != MIR::ETypeKind::RuntimeVirtualTexture && SourceKind != MIR::ETypeKind::AdaptiveRuntimeVirtualTexture)
+	{
+		return INDEX_NONE;
+	}
+
+	MIR::FTextureUniform const* VTUniform = Source->GetTextureUniform();
+	checkf(VTUniform, TEXT("RuntimeVirtualTexture VT source must be an FTextureUniform"));
+	if (VTUniform->VTLayerIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	// Layers are determined by the RVT asset and the stack is preallocated.
+	const int32 PreallocatedStackTextureIndex = Analyzer.MaterialInterface->GetDefaultTextureIdx(VTUniform->Texture);
+	check(PreallocatedStackTextureIndex != INDEX_NONE);
+	return PreallocatedStackTextureIndex;
+}
+
 // Fills FVTSourceBindingInfo from the virtual texture source value based on the source's ETypeKind.
-// For indirect-VT-from-collection samples (TextureUniform is an FIndirectVTFromCollection, not an FTextureUniform),
+// For indirect-VT-from-collection samples (the source is an FIndirectVTFromCollection, not an FTextureUniform),
 // Out is left in its default empty state since there is no per-layer UB texture parameter, and the layer index in
 // TextureVirtualSample is implicitly 0 — the runtime entry value carries the layer.
-static void PopulateVTSourceBindingInfo(const MIR::FVTPageTableRead& VTPageTableRead, FValueAnalyzer& Analyzer, FVTSourceBindingInfo& Out)
+static void PopulateVTSourceBindingInfo(MIR::FValue const* Source, FValueAnalyzer& Analyzer, FVTSourceBindingInfo& Out)
 {
-	if (VTPageTableRead.TextureUniform->IsA(MIR::VK_IndirectVTFromCollection))
+	if (Source->IsA(MIR::VK_IndirectVTFromCollection))
 	{
 		// No texture-uniform binding: the source is an FIndirectVTFromCollection instruction.
 		return;
 	}
 
-	const MIR::FValue* Source = VTPageTableRead.TextureUniform;
 	switch (Source->Type.GetKind())
 	{
 		case MIR::ETypeKind::VirtualTexture:
 		{
-			const MIR::FTextureUniform* TexUniform = Source->GetTextureUniform();
+			MIR::FTextureUniform const* TexUniform = Source->GetTextureUniform();
 			checkf(TexUniform, TEXT("VirtualTexture VT source must be an FTextureUniform"));
 			Out.TextureUniformIndex = TexUniform->Analysis_UniformIndex;
 			break;
@@ -153,17 +181,12 @@ static void PopulateVTSourceBindingInfo(const MIR::FVTPageTableRead& VTPageTable
 		case MIR::ETypeKind::RuntimeVirtualTexture:
 		case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture:
 		{
-			const MIR::FTextureUniform* VTUniform = Source->GetTextureUniform();
+			MIR::FTextureUniform const* VTUniform = Source->GetTextureUniform();
 			checkf(VTUniform, TEXT("RuntimeVirtualTexture VT source must be an FTextureUniform"));
 			Out.TextureUniformIndex = VTUniform->Analysis_UniformIndex;
 			Out.PreknownLayerIndex = VTUniform->VTLayerIndex;
 			Out.PreknownPageTableIndex = VTUniform->VTPageTableIndex;
-			// Layers are determined by the RVT asset and the stack is preallocated.
-			if (VTUniform->VTLayerIndex != INDEX_NONE)
-			{
-				Out.PreallocatedStackTextureIndex = Analyzer.MaterialInterface->GetDefaultTextureIdx(VTUniform->Texture);
-				check(Out.PreallocatedStackTextureIndex != INDEX_NONE);
-			}
+			Out.PreallocatedStackTextureIndex = GetPreallocatedVTStackTextureIndex(Analyzer, Source);
 			break;
 		}
 		case MIR::ETypeKind::MeshPaintVirtualTexture:
@@ -177,24 +200,25 @@ static void PopulateVTSourceBindingInfo(const MIR::FVTPageTableRead& VTPageTable
 	}
 }
 
-static int32 AcquireVTStackIndex(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback, const FVTSourceBindingInfo& BindingInfo)
+// Finds an existing VT stack the given page table read can share, or INDEX_NONE. The match key ignores
+// bGenerateFeedback (feedback is ORed across the stack) and the source texture itself (different textures
+// become layers of the shared stack). Stack acquisition and the pre-analysis merge in TryMergeVTPageTableRead
+// both go through this helper so their notion of "same stack" can never diverge.
+static int32 FindVTStackForPageTableRead(FValueAnalyzer const& Analyzer, MIR::FVTPageTableRead const& VTPageTableRead, const int32 PreallocatedStackTextureIndex)
 {
-	// Try to find matching VT stack entry, ignoring bGenerateFeedback to share stacks.
 	const MIR::ETypeKind SourceTypeKind = VTPageTableRead.TextureUniform->Type.GetKind();
-	
+
 	// Indirect-VT-from-collection sources carry their own per-collection page-table source and unpacking,
 	// so two such samples can only share a stack if they reference the exact same source value.
-	MIR::FValue* SourceIndirect = MIR::As<MIR::FIndirectVTFromCollection>(VTPageTableRead.TextureUniform);
+	MIR::FValue const* SourceIndirect = MIR::As<MIR::FIndirectVTFromCollection>(VTPageTableRead.TextureUniform);
 
 	for (int32 VTStackIndex = 0; VTStackIndex < Analyzer.VTStacks.Num(); ++VTStackIndex)
 	{
-		FValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
+		FValueAnalyzer::FVTStackEntry const& VTStack = Analyzer.VTStacks[VTStackIndex];
 
-		const FMaterialVirtualTextureStack& VTStackData = Analyzer.Module->GetCompilationOutput().UniformExpressionSet.GetVTStack(VTStackIndex);
 		const bool bStackIsFull =
-			BindingInfo.TextureUniformIndex != INDEX_NONE &&
-			VTStackData.AreLayersFull() &&
-			VTStackData.FindLayer(BindingInfo.TextureUniformIndex) == INDEX_NONE;
+			VTStack.ReservedTextureSources.Num() >= VIRTUALTEXTURE_SPACE_MAXLAYERS &&
+			!VTStack.ReservedTextureSources.Contains(VTPageTableRead.TextureUniform);
 
 		// TypeKind check keeps different VT variants (asset VT vs RVT vs adaptive RVT vs mesh-paint) on separate stacks
 		// since they emit different HLSL, env defines, and uniform-buffer layouts.
@@ -208,11 +232,24 @@ static int32 AcquireVTStackIndex(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead
 			VTStack.MipValueMode == VTPageTableRead.MipValueMode &&
 			VTStack.bIsAdaptive == VTPageTableRead.IsAdaptive() &&
 			VTStack.AspectRatio == VTPageTableRead.AspectRatio &&
-			VTStack.PreallocatedStackTextureIndex == BindingInfo.PreallocatedStackTextureIndex)
+			VTStack.PreallocatedStackTextureIndex == PreallocatedStackTextureIndex)
 		{
-			VTStack.bGenerateFeedback |= bGenerateFeedback;
 			return VTStackIndex;
 		}
+	}
+
+	return INDEX_NONE;
+}
+
+static int32 AcquireVTStackIndex(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback, const int32 PreallocatedStackTextureIndex)
+{
+	const int32 ExistingStackIndex = FindVTStackForPageTableRead(Analyzer, VTPageTableRead, PreallocatedStackTextureIndex);
+	if (ExistingStackIndex != INDEX_NONE)
+	{
+		FValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[ExistingStackIndex];
+		VTStack.bGenerateFeedback |= bGenerateFeedback;
+		VTStack.ReservedTextureSources.AddUnique(VTPageTableRead.TextureUniform);
+		return ExistingStackIndex;
 	}
 
 	// Add new VT stack entry
@@ -225,12 +262,14 @@ static int32 AcquireVTStackIndex(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead
 	VTStack.MipValueMode = VTPageTableRead.MipValueMode;
 	VTStack.bIsAdaptive = VTPageTableRead.IsAdaptive();
 	VTStack.AspectRatio = VTPageTableRead.AspectRatio;
-	VTStack.PreallocatedStackTextureIndex = BindingInfo.PreallocatedStackTextureIndex;
-	VTStack.TypeKind = SourceTypeKind;
-	VTStack.SourceTextureUniformIndirect = SourceIndirect;
+	VTStack.PreallocatedStackTextureIndex = PreallocatedStackTextureIndex;
+	VTStack.TypeKind = VTPageTableRead.TextureUniform->Type.GetKind();
+	VTStack.SourceTextureUniformIndirect = MIR::As<MIR::FIndirectVTFromCollection>(VTPageTableRead.TextureUniform);
+	VTStack.CanonicalRead = &VTPageTableRead;
+	VTStack.ReservedTextureSources.Add(VTPageTableRead.TextureUniform);
 
-	const int32 NewStackIndex = Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddVTStack(BindingInfo.PreallocatedStackTextureIndex);
-	Analyzer.Module->AddVTStackTypeKind(SourceTypeKind);
+	const int32 NewStackIndex = Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddVTStack(PreallocatedStackTextureIndex);
+	Analyzer.Module->AddVTStackTypeKind(VTStack.TypeKind);
 	return NewStackIndex;
 }
 
@@ -238,20 +277,43 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 {
 	check(VTPageTableRead->TextureUniform);
 
-	FVTSourceBindingInfo BindingInfo;
-	PopulateVTSourceBindingInfo(*VTPageTableRead, Analyzer, BindingInfo);
-
 	// Only support GPU feedback from pixel shader
 	const bool bGenerateFeedback = VTPageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
 
-	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, bGenerateFeedback, BindingInfo);
+	const int32 PreallocatedStackTextureIndex = GetPreallocatedVTStackTextureIndex(Analyzer, VTPageTableRead->TextureUniform);
+	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, bGenerateFeedback, PreallocatedStackTextureIndex);
 	VTPageTableRead->VTStackIndex = VTStackIndex;
+
+	// Mark the VT stack as used in this stage. The per-layer texture parameter bindings and frequency masks
+	// are pushed by the texture reads that consume this page table result (see TextureRead_AnalyzeInStage),
+	// since multiple reads with different textures may share this one page table read.
+	EShaderFrequencyMask const FrequencyMask = StageToShaderFrequencyMask(Stage);
+	Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddVTStackShaderFrequencyMask(VTStackIndex, FrequencyMask);
+}
+
+static void TextureRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FTextureRead* TextureRead, MIR::EStage Stage)
+{
+	// Only virtual texture reads need per-stage analysis: they bind their physical texture parameter and
+	// claim a layer on the VT stack acquired by their page table read operand.
+	if (!TextureRead->VTPageTable)
+	{
+		return;
+	}
+
+	MIR::FVTPageTableRead const* VTPageTableRead = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
+	check(VTPageTableRead);
+
+	// Binding info comes from this read's own texture, which may differ from the page table read's texture
+	// when multiple reads share one canonical page table read.
+	FVTSourceBindingInfo BindingInfo;
+	PopulateVTSourceBindingInfo(TextureRead->TextureUniform, Analyzer, BindingInfo);
+
+	// Operands are analyzed before the instructions using them, so the page table read's stack index is valid here.
+	const int32 VTStackIndex = VTPageTableRead->VTStackIndex;
 
 	FUniformExpressionSet& UniformExpressionSet = Analyzer.Module->GetCompilationOutput().UniformExpressionSet;
 
-	// Mark the VT stack as used in this stage. Sources that contribute a per-layer texture parameter (asset-VT, RVT) also push a frequency-mask entry on that parameter.
 	EShaderFrequencyMask const FrequencyMask = StageToShaderFrequencyMask(Stage);
-	UniformExpressionSet.AddVTStackShaderFrequencyMask(VTStackIndex, FrequencyMask);
 	if (BindingInfo.TextureUniformIndex != INDEX_NONE)
 	{
 		UniformExpressionSet.AddTextureShaderFrequencyMask(EMaterialTextureParameterType::Virtual, BindingInfo.TextureUniformIndex, FrequencyMask);
@@ -260,7 +322,7 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 	if (BindingInfo.PreknownLayerIndex != INDEX_NONE)
 	{
 		// RVT case: the layer index in the VT stack is pre-baked by the asset.
-		VTPageTableRead->VTPageTableIndex = BindingInfo.PreknownPageTableIndex;
+		TextureRead->VTPageTableIndex = BindingInfo.PreknownPageTableIndex;
 		UniformExpressionSet.SetVTLayer(VTStackIndex, BindingInfo.PreknownLayerIndex, BindingInfo.TextureUniformIndex);
 	}
 	else if (BindingInfo.TextureUniformIndex != INDEX_NONE)
@@ -271,12 +333,61 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 		{
 			AcquiredVTLayerIndex = UniformExpressionSet.AddVTLayer(VTStackIndex, BindingInfo.TextureUniformIndex);
 		}
-		VTPageTableRead->VTPageTableIndex = AcquiredVTLayerIndex;
+		TextureRead->VTPageTableIndex = AcquiredVTLayerIndex;
 	}
 	else
 	{
-		VTPageTableRead->VTPageTableIndex = 0;
+		TextureRead->VTPageTableIndex = 0;
 	}
+}
+
+void FValueAnalyzer::TryMergeVTPageTableRead(MIR::FTextureRead* TextureRead, MIR::EStage Stage)
+{
+	if (!TextureRead->VTPageTable)
+	{
+		return;
+	}
+
+	MIR::FVTPageTableRead* PageTableRead = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
+	check(PageTableRead);
+
+	const int32 PreallocatedStackTextureIndex = GetPreallocatedVTStackTextureIndex(*this, PageTableRead->TextureUniform);
+	const int32 VTStackIndex = FindVTStackForPageTableRead(*this, *PageTableRead, PreallocatedStackTextureIndex);
+	if (VTStackIndex == INDEX_NONE)
+	{
+		// No matching stack with a free slot exists yet, this read will acquire or create one during its own analysis.
+		return;
+	}
+
+	FVTStackEntry& VTStack = VTStacks[VTStackIndex];
+	check(VTStack.CanonicalRead);
+
+	if (PageTableRead == VTStack.CanonicalRead)
+	{
+		// Already canonical. Refresh the stack feedback flag, since merges may have ORed bEnableFeedback
+		// onto this read after the stack flag was last updated in the pixel stage.
+		VTStack.bGenerateFeedback |= PageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
+		return;
+	}
+
+	if ((PageTableRead->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) != MIR::EValueFlags::None)
+	{
+		// This read was already traversed and counted by the analysis, repointing now would corrupt the
+		// NumUsers bookkeeping of its operands. Leave it as an independent read on the shared stack.
+		return;
+	}
+
+	if (PageTableRead->TexCoordDdx != VTStack.CanonicalRead->TexCoordDdx || PageTableRead->TexCoordDdy != VTStack.CanonicalRead->TexCoordDdy)
+	{
+		// The stack match key ignores explicit derivatives, but folding reads with different gradients into
+		// one page table load would change which derivatives drive the mip selection.
+		return;
+	}
+
+	VTStack.ReservedTextureSources.AddUnique(PageTableRead->TextureUniform);
+	VTStack.CanonicalRead->bEnableFeedback |= PageTableRead->bEnableFeedback;
+	VTStack.bGenerateFeedback |= PageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
+	TextureRead->VTPageTable = VTStack.CanonicalRead;
 }
 
 static const MIR::FConstant* GetConstantComponent(const MIR::FValue* Constant, int32 Index)
@@ -1129,6 +1240,7 @@ void FValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage)
 		EXPAND_CASE(TextureUniform);
 		EXPAND_CASE(TextureCollectionUniform);
 		EXPAND_CASE(VTPageTableRead);
+		EXPAND_CASE(TextureRead);
 		default: break;
 	}
 

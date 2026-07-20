@@ -1111,6 +1111,10 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 	// Whether this read requested the automatic view mip bias. For shared sampler source modes this
 	// selects between the view's mip-biased samplers and the material's unbiased group samplers.
 	uint32 bAutomaticViewMipBias : 1;
+
+	// Index of the page table layer assigned to this read's texture within the shared VT stack.
+	// Only used for virtual textures. This is determined in the analysis stage.
+	int32 VTPageTableIndex : 16;
 };
 
 // This instruction reads a virtual texture (VT) page table and is allocated alongside VT sampling instructions.
@@ -1133,9 +1137,6 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 
 	// Index of the virtual texture slot. This is determined in the analysis stage.
 	int32 VTStackIndex : 16;
-
-	// Index of the VT page table. This is determined in the analysis stage.
-	int32 VTPageTableIndex : 16;
 
 	// Texture address mode for U axis.
 	TextureAddress AddressU : 8;

@@ -1908,9 +1908,7 @@ struct FEntryPointCodeGen
 
 	void LowerVirtualTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		checkf(TextureRead->VTPageTable, TEXT("Missing page table for virtual texture read instruction"));
-		const MIR::FVTPageTableRead* VTPageTableResult = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
-		check(VTPageTableResult);
+		checkf(TextureRead->VTPageTable && TextureRead->VTPageTable->As<MIR::FVTPageTableRead>(), TEXT("Missing page table for virtual texture read instruction"));
 
 		// TextureVirtualSample(<physical>, <sampler>, <PageTableResult>, <LayerIndex>, <PackedUniform>)
 		Printer << TEXTVIEW("TextureVirtualSample") << BeginArgs << ListSeparator;
@@ -1968,7 +1966,7 @@ struct FEntryPointCodeGen
 				}
 
 				Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
-					<< ListSeparator << VTPageTableResult->VTPageTableIndex
+					<< ListSeparator << TextureRead->VTPageTableIndex
 					<< ListSeparator
 					<< TEXTVIEW("VTUniform_Unpack(") << UB << TEXTVIEW(".VTPackedUniform[") << N << TEXTVIEW("])");
 				break;
@@ -1977,7 +1975,7 @@ struct FEntryPointCodeGen
 			{
 				Printer << TEXTVIEW("Scene.MeshPaint.PhysicalTexture, View.SharedBilinearClampedSampler")
 					<< ListSeparator << LowerValue(TextureRead->VTPageTable)
-					<< ListSeparator << VTPageTableResult->VTPageTableIndex
+					<< ListSeparator << TextureRead->VTPageTableIndex
 					<< ListSeparator
 					<< TEXTVIEW("VTUniform_Unpack(Scene.MeshPaint.PackedUniform)");
 				break;
