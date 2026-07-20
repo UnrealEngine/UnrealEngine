@@ -2,6 +2,6 @@
 #pragma once
 // HEADER_UNIT_SKIP - Deprecated
 #include "Misc/CoreMiscDefines.h"
-UE_DEPRECATED_HEADER(5.9, "TypeBitSetBuilder.h has moved to the MassCore module and been renamed to Mass/EntityHandle.h. "
-	"Include Mass/EntityHandle.h from MassCore and add a MassCore dependency to your .Build.cs.")
-#include "Mass/EntityHandle.h"
+UE_DEPRECATED_HEADER(5.9, "TypeBitSetBuilder.h has moved to the MassCore module as Mass/TypeBitSetBuilder.h. "
+	"Include Mass/TypeBitSetBuilder.h from MassCore and add a MassCore dependency to your .Build.cs.")
+#include "Mass/TypeBitSetBuilder.h"
