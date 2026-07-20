@@ -167,15 +167,15 @@ namespace UnrealBuildTool
 			Config.bDisableRemote = true;
 
 			// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
-			if (!BuildConfiguration.bAllowUBAExecutor)
+			if (!BuildConfiguration.AllowUBA)
 			{
 				Config.bAllowDetour = false;
 			}
 			LocalExecutor = new UBAExecutor(
 				Config,
 				BuildConfiguration.MaxParallelActions,
-				BuildConfiguration.bAllCores,
-				BuildConfiguration.bCompactOutput,
+				BuildConfiguration.AllCores,
+				BuildConfiguration.CompactOutput,
 				Logger,
 				TargetDescriptors);
 		}

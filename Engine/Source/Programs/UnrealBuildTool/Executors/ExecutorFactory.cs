@@ -22,7 +22,7 @@ internal class ExecutorFactory : IExecutorFactory
 	public ActionExecutor GetExecutor(BuildConfiguration buildConfiguration, int actionCount, IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger)
 	{
 		UnrealBuildAcceleratorConfig config = UBAExecutor.GetAppliedConfig(targetDescriptors);
-		int minActionsForRemote = UBAExecutor.GetDefaultNumParallelProcesses(config, buildConfiguration.MaxParallelActions, buildConfiguration.bAllCores, logger);
+		int minActionsForRemote = UBAExecutor.GetDefaultNumParallelProcesses(config, buildConfiguration.MaxParallelActions, buildConfiguration.AllCores, logger);
 		foreach (string name in buildConfiguration.RemoteExecutorPriority)
 		{
 			ActionExecutor? executor = GetRemoteExecutorByName(name, buildConfiguration, actionCount, minActionsForRemote, targetDescriptors, logger);
@@ -44,7 +44,7 @@ internal class ExecutorFactory : IExecutorFactory
 
 		UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(targetDescriptors);
 		// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
-		if (!buildConfiguration.bAllowUBAExecutor)
+		if (!buildConfiguration.AllowUBA)
 		{
 			Config.bAllowDetour = false;
 		}
@@ -52,8 +52,8 @@ internal class ExecutorFactory : IExecutorFactory
 		return new UBAExecutor(
 			Config,
 			buildConfiguration.MaxParallelActions,
-			buildConfiguration.bAllCores,
-			buildConfiguration.bCompactOutput,
+			buildConfiguration.AllCores,
+			buildConfiguration.CompactOutput,
 			logger,
 			targetDescriptors);
 	}
@@ -65,25 +65,25 @@ internal class ExecutorFactory : IExecutorFactory
 			switch (name)
 			{
 				case XGE.ExecutorName:
-					if (buildConfiguration.bAllowXGE && XGE.IsAvailable(logger))
+					if (buildConfiguration.AllowXGE && XGE.IsAvailable(logger))
 					{
 						return null;
 					}
 					break;
 				case SNDBS.ExecutorName:
-					if (buildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(logger))
+					if (buildConfiguration.AllowSNDBS && SNDBS.IsAvailable(logger))
 					{
 						return null;
 					}
 					break;
 				case FASTBuild.ExecutorName:
-					if (buildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(logger))
+					if (buildConfiguration.AllowFASTBuild && FASTBuild.IsAvailable(logger))
 					{
 						return null;
 					}
 					break;
 				case UBAExecutor.ExecutorName:
-					if (buildConfiguration.bAllowUBAExecutor)
+					if (buildConfiguration.AllowUBA)
 					{
 						return GetUBAExecutor(buildConfiguration, targetDescriptors, logger);
 					}
@@ -106,7 +106,7 @@ internal class ExecutorFactory : IExecutorFactory
 		{
 			case XGE.ExecutorName:
 				{
-					if (actionCount >= minActionsForRemote && buildConfiguration.bAllowXGE && XGE.IsAvailable(logger) && actionCount >= XGE.MinActions)
+					if (actionCount >= minActionsForRemote && buildConfiguration.AllowXGE && XGE.IsAvailable(logger) && actionCount >= XGE.MinActions)
 					{
 						return new XGE(logger);
 					}
@@ -114,7 +114,7 @@ internal class ExecutorFactory : IExecutorFactory
 				}
 			case SNDBS.ExecutorName:
 				{
-					if (actionCount >= minActionsForRemote && buildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(logger))
+					if (actionCount >= minActionsForRemote && buildConfiguration.AllowSNDBS && SNDBS.IsAvailable(logger))
 					{
 						return new SNDBS(targetDescriptors, logger);
 					}
@@ -122,7 +122,7 @@ internal class ExecutorFactory : IExecutorFactory
 				}
 			case FASTBuild.ExecutorName:
 				{
-					if (actionCount >= minActionsForRemote && buildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(logger))
+					if (actionCount >= minActionsForRemote && buildConfiguration.AllowFASTBuild && FASTBuild.IsAvailable(logger))
 					{
 						return new FASTBuild(buildConfiguration, logger, targetDescriptors);
 					}
@@ -131,7 +131,7 @@ internal class ExecutorFactory : IExecutorFactory
 			case UBAExecutor.ExecutorName:
 				{
 					// Intentionally not checking MinActionsForRemote
-					if (buildConfiguration.bAllowUBAExecutor)
+					if (buildConfiguration.AllowUBA)
 					{
 						return GetUBAExecutor(buildConfiguration, targetDescriptors, logger);
 					}

@@ -287,7 +287,7 @@ namespace UnrealBuildTool
 		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments Arguments, BuildConfiguration BuildConfiguration, ILogger Logger)
 		{
 			List<TargetDescriptor> TargetDescriptors = new List<TargetDescriptor>();
-			ParseCommandLine(Arguments, BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, TargetDescriptors, Logger);
+			ParseCommandLine(Arguments, BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, TargetDescriptors, Logger);
 
 			// apply the intermediate environment from the build configuration
 			if (BuildConfiguration.IntermediateEnvironment.HasValue)

@@ -1394,7 +1394,7 @@ namespace UnrealBuildTool
 					}
 
 					// ensure the headers are up to date
-					if (BuildConfiguration.bForceHeaderGeneration)
+					if (BuildConfiguration.ForceHeaderGeneration)
 					{
 						bUHTNeedsToRun = true;
 					}
@@ -1445,7 +1445,7 @@ namespace UnrealBuildTool
 							CmdArgs.Add("-installed");
 						}
 
-						if (BuildConfiguration.bFailIfGeneratedCodeChanges)
+						if (BuildConfiguration.FailIfGeneratedCodeChanges)
 						{
 							CmdArgs.Add("-FailIfGeneratedCodeChanges");
 						}

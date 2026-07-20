@@ -73,8 +73,8 @@ namespace UnrealBuildTool
 			using (await SingleInstanceMutex.AcquireAsync(mutexName))
 			{
 				assembly = ProjectFile != null
-					? RulesCompiler.CreateProjectRulesAssembly(ProjectFile, buildConfiguration.bUsePrecompiled, buildConfiguration.bSkipRulesCompile, buildConfiguration.bForceRulesCompile, logger)
-					: RulesCompiler.CreateEngineRulesAssembly(buildConfiguration.bUsePrecompiled, buildConfiguration.bSkipRulesCompile, buildConfiguration.bForceRulesCompile, logger);
+					? RulesCompiler.CreateProjectRulesAssembly(ProjectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger)
+					: RulesCompiler.CreateEngineRulesAssembly(buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger);
 			}
 
 			// Write information about these targets

@@ -87,7 +87,7 @@ namespace UnrealBuildTool.Modes
 			Arguments.ApplyTo(BuildConfiguration);
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, Logger);
+			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, Logger);
 			foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 			{
 				//Logger.LogInformation("Pip Installer: {TargetDescriptor}", TargetDescriptor);

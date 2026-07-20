@@ -1308,7 +1308,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static UEBuildTarget Create(TargetDescriptor Descriptor, BuildConfiguration BuildConfiguration, ILogger Logger)
 		{
-			return Create(Descriptor, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, BuildConfiguration.bUsePrecompiled, Descriptor.IntermediateEnvironment, Logger);
+			return Create(Descriptor, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, BuildConfiguration.UsePrecompiled, Descriptor.IntermediateEnvironment, Logger);
 		}
 
 		/// <summary>
@@ -2889,11 +2889,10 @@ namespace UnrealBuildTool
 				Makefile.UHTTargetSettings.GenerateEnumMaxValues = true;
 			}
 
-			// Disable input cache on build machines for now
-			bool bEnabledUHTInputCache = BuildConfiguration.bEnableUHTInputCache || Unreal.IsBuildMachine();
-			Makefile.UHTTargetSettings.EnableInputCacheRead = bEnabledUHTInputCache && !BuildConfiguration.bForceHeaderGeneration;
+			bool bEnabledUHTInputCache = BuildConfiguration.EnableUHTInputCache || Unreal.IsBuildMachine();
+			Makefile.UHTTargetSettings.EnableInputCacheRead = bEnabledUHTInputCache && !BuildConfiguration.ForceHeaderGeneration;
 			Makefile.UHTTargetSettings.EnableInputCacheWrite = bEnabledUHTInputCache;
-			Makefile.UHTTargetSettings.EnableOutputCache = BuildConfiguration.bEnableUHTOutputCache || Unreal.IsBuildMachine();
+			Makefile.UHTTargetSettings.EnableOutputCache = BuildConfiguration.EnableUHTOutputCache || Unreal.IsBuildMachine();
 
 			using (UbtTracer.StartActiveSpan("VNIModules"))
 			{

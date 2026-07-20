@@ -88,11 +88,11 @@ namespace UnrealBuildTool
 
 				if (ProjectFile != null)
 				{
-					RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, Logger);
+					RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, Logger);
 				}
 				else
 				{
-					RulesAssembly = RulesCompiler.CreateEngineRulesAssembly(BuildConfiguration.bUsePrecompiled, BuildConfiguration.bSkipRulesCompile, BuildConfiguration.bForceRulesCompile, Logger);
+					RulesAssembly = RulesCompiler.CreateEngineRulesAssembly(BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, Logger);
 				}
 				GenerateMetadataForTestsInAssembly(RulesAssembly, ModuleNames, Logger);
 				if (ProjectFile == null && RulesAssembly.Parent != null)

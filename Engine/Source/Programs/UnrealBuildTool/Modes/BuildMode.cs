@@ -523,7 +523,7 @@ namespace UnrealBuildTool
 				if (ModuleDependencyActions.Count > 0)
 				{
 					ConcurrentDictionary<LinkedAction, bool> PreprocessActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>();
-					ActionGraph.GatherAllOutdatedActions(ModuleDependencyActions, History, PreprocessActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+					ActionGraph.GatherAllOutdatedActions(ModuleDependencyActions, History, PreprocessActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 
 					List<LinkedAction> PreprocessActions = PreprocessActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key).ToList();
 					if (PreprocessActions.Count > 0)
@@ -625,7 +625,7 @@ namespace UnrealBuildTool
 					}
 
 					// Plan the actions to execute for the build. For single file compiles, always rebuild the source file regardless of whether it's out of date.
-					ActionGraph.GatherAllOutdatedActions(PrerequisiteActions, History, ActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+					ActionGraph.GatherAllOutdatedActions(PrerequisiteActions, History, ActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 				}
 
 				// Link the action graph again to sort it
@@ -674,7 +674,7 @@ namespace UnrealBuildTool
 					Logger.LogDebug("Re-evaluating action graph");
 					// Re-check the graph to remove any LiveCoding actions added by PatchActionsForTarget() that are already up to date.
 					ConcurrentDictionary<LinkedAction, bool> LiveActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>(Environment.ProcessorCount, MergedActionsToExecute.Count);
-					ActionGraph.GatherAllOutdatedActions(MergedActionsToExecute, History, LiveActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+					ActionGraph.GatherAllOutdatedActions(MergedActionsToExecute, History, LiveActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 					List<LinkedAction> LiveCodingActionsToExecute = LiveActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key).ToList();
 					ActionGraph.Link(LiveCodingActionsToExecute, Logger);
 					MergedActionsToExecute = LiveCodingActionsToExecute;
@@ -703,9 +703,9 @@ namespace UnrealBuildTool
 				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 				{
 					UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(TargetDescriptor.Platform);
-					BuildConfiguration.bAllowXGE &= BuildPlatform.CanUseXGE();
-					BuildConfiguration.bAllowFASTBuild &= BuildPlatform.CanUseFASTBuild();
-					BuildConfiguration.bAllowSNDBS &= BuildPlatform.CanUseSNDBS();
+					BuildConfiguration.AllowXGE &= BuildPlatform.CanUseXGE();
+					BuildConfiguration.AllowFASTBuild &= BuildPlatform.CanUseFASTBuild();
+					BuildConfiguration.AllowSNDBS &= BuildPlatform.CanUseSNDBS();
 				}
 
 				// Delete produced items that are outdated.
@@ -928,7 +928,7 @@ namespace UnrealBuildTool
 
 					ProducedItems.AddRange(prereqActions.SelectMany(x => x.ProducedItems));
 				}
-				else if (!BuildConfiguration.bIgnoreInvalidFiles)
+				else if (!BuildConfiguration.IgnoreInvalidFiles)
 				{
 					Logger.LogError("ERROR: Failed to find an Action that can be used to build \"{Path}\" (does target use this file?)", SourceFile);
 				}
@@ -1116,7 +1116,7 @@ namespace UnrealBuildTool
 		{
 			List<List<(TargetDescriptor descriptor, TargetMakefile makefile)>> outTargetsPasses = new();
 
-			int helperCount = buildConfiguration.bParallelMakefileGeneration ? -1 : 0;
+			int helperCount = buildConfiguration.ParallelMakefileGeneration ? -1 : 0;
 
 			Dictionary<FileReference, Task<SourceFileMetadataCache>> sourceFileMetadataCaches = [];
 
@@ -1139,9 +1139,9 @@ namespace UnrealBuildTool
 				List<(TargetDescriptor descriptor, TargetMakefile makefile)> outTargets = new();
 
 				int descriptorCount = descriptors.Count;
-				bool skipRulesCompile = buildConfiguration.bSkipRulesCompile;
-				bool forceRulesCompile = buildConfiguration.bForceRulesCompile;
-				bool usePrecompiled = buildConfiguration.bUsePrecompiled;
+				bool skipRulesCompile = buildConfiguration.SkipRulesCompile;
+				bool forceRulesCompile = buildConfiguration.ForceRulesCompile;
+				bool usePrecompiled = buildConfiguration.UsePrecompiled;
 
 				FileReference?[] makefileLocations = new FileReference[descriptorCount];
 				UEBuildTarget[] buildTargets = new UEBuildTarget[descriptorCount];
@@ -1151,7 +1151,7 @@ namespace UnrealBuildTool
 				// Note, there are (very) rare instances of this being the wrong makefile
 				// and that is when target rules change name of target. so there is a tiny chance we will waste some time loading a makefile that is not being used
 				Dictionary<FileReference, Task<(TargetMakefile?, bool)>> preLoadedMakefiles = [];
-				if (buildConfiguration.bUseUBTMakefiles && buildConfiguration.bParallelMakefileGeneration) // Only preload if parallel is enabled to prevent workingSet from being called from multiple threads
+				if (buildConfiguration.ParallelMakefileGeneration) // Only preload if parallel is enabled to prevent workingSet from being called from multiple threads
 				{
 					for (int index = 0; index != descriptorCount; ++index)
 					{

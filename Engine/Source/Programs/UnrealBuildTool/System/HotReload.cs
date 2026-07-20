@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 			{
 				return HotReloadMode.FromEditor;
 			}
-			else if (BuildConfiguration.bAllowHotReloadFromIDE && HotReload.ShouldDoHotReloadFromIDE(BuildConfiguration, TargetDescriptor, Logger))
+			else if (BuildConfiguration.AllowHotReloadFromIDE && HotReload.ShouldDoHotReloadFromIDE(BuildConfiguration, TargetDescriptor, Logger))
 			{
 				return HotReloadMode.FromIDE;
 			}
@@ -264,7 +264,7 @@ namespace UnrealBuildTool
 		public static void CheckForLiveCodingSessionActive(TargetDescriptor TargetDescriptor, TargetMakefile Makefile, BuildConfiguration BuildConfiguration, ILogger Logger)
 		{
 			// Guard against a live coding session for this target being active
-			if (BuildConfiguration.bAllowHotReloadFromIDE && TargetDescriptor.ForeignPlugin == null &&
+			if (BuildConfiguration.AllowHotReloadFromIDE && TargetDescriptor.ForeignPlugin == null &&
 				TargetDescriptor.HotReloadMode != HotReloadMode.LiveCoding && TargetDescriptor.HotReloadMode != HotReloadMode.LiveCodingPassThrough &&
 				HotReload.IsLiveCodingSessionActive(Makefile, Logger))
 			{
@@ -324,7 +324,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			if (!BuildConfiguration.bAllowHotReloadFromIDE)
+			if (!BuildConfiguration.AllowHotReloadFromIDE)
 			{
 				return false;
 			}
@@ -677,14 +677,14 @@ namespace UnrealBuildTool
 
 				// Filter the prerequisite actions down to just the compile actions, then recompute all the actions to execute
 				PrerequisiteActions = new List<LinkedAction>(TargetActionsToExecute.Where(x => IsLiveCodingAction(x)));
-				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 
 				// Update the action graph with these new paths
 				Dictionary<FileReference, FileReference> OriginalFileToPatchedFile = new Dictionary<FileReference, FileReference>();
 				HotReload.PatchActionGraphForLiveCoding(PrerequisiteActions, OriginalFileToPatchedFile, TargetDescriptor.HotReloadMode, Logger);
 
 				// Get a new list of actions to execute now that the graph has been modified
-				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 
 				// Check to see if we exceed the limit for live coding actions
 				if (TargetDescriptor.LiveCodingLimit > 0 && TargetDescriptor.LiveCodingLimit < TargetActionsToExecute.Count)
@@ -778,7 +778,7 @@ namespace UnrealBuildTool
 				Dictionary<FileReference, FileReference> PatchedOldLocationToNewLocation = HotReload.PatchActionGraph(PrerequisiteActions, OldLocationToNewLocation);
 
 				// Get a new list of actions to execute now that the graph has been modified
-				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 
 				// Record all of the updated locations directly associated with actions.
 				if (InitialPatchedOldLocationToNewLocation != null)
