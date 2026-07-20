@@ -159,6 +159,18 @@ export const testViewIcons = new Map<TestViewType, string>([
     [TestViewType.Health, "Health"]
 ]);
 
+export enum TestHealthDetailsType {
+    /// Test Health Trends
+    Trends = "0",
+    /// Test Health Issues
+    Issues = "1"
+}
+
+export const testHealthDetailsIcons = new Map<TestHealthDetailsType, string>([
+    [TestHealthDetailsType.Trends, "Health"],
+    [TestHealthDetailsType.Issues, "Bug"]
+]);
+
 export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
     const optionsWithSelectAll = [...options];

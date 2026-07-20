@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link, IRenderFunction, IDetailsHeaderProps, Sticky, StickyPositionType, ScrollablePane, IContextualMenuProps } from "@fluentui/react";
+import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link, IRenderFunction, IDetailsHeaderProps, Sticky, StickyPositionType, ScrollablePane, IContextualMenuProps, Pivot, PivotItem, mergeStyles } from "@fluentui/react";
 import { MetadataRef, TestDataHandler, TestNameRef, TestSessionResult } from "./testData";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { TestOutcome } from "./api";
-import { DomainNameColors, EditableTextField, getTestUniqueMetaIdentifiers, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors } from "./testAutomationCommon";
+import { DomainNameColors, EditableTextField, getTestUniqueMetaIdentifiers, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons } from "./testAutomationCommon";
 import { TestHistoryGraphWidget } from "./testAutomationSummary";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
@@ -16,6 +16,8 @@ import { GetUserResponse, DeepLinkResponse } from "horde/backend/Api";
 import { errorDialogStore } from "horde/components/error/ErrorStore";
 import backend from "horde/backend";
 import { downloadCsv } from "horde/base/utilities/csvDownload";
+import { testIssueColor, TestIssuesSplitPanel } from "./testAutomationIssue";
+import { testIssueHandler } from "./testIssue";
 
 /// Colors
 const profileColors = new DomainNameColors();
@@ -27,6 +29,9 @@ const harnessColors = new DomainNameColors();
 const healthBadgeBackground = () => dashboard.darktheme? "#67676748" : "#8f8f8f9e";
 const textEmphasisColor = () => dashboard.darktheme? "#ffffff75" : "#00000075";
 const borderCardColor = () => dashboard.darktheme ? "#2D2B29" : "#EDEBE9";
+
+// Makes the Pivot's outer container fill its parent so the tab content (e.g. the Issues DetailsList) can grow to the available height.
+const pivotFillClass = mergeStyles({ display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 0 });
 
 const healthStyles = {
     userTag: {
@@ -68,6 +73,42 @@ const renderTestTitle = (item: TestHealthItem): JSX.Element => {
             </HoverCard>
 }
 
+const onRenderIssuesExplainCard = (item: TestHealthItem): JSX.Element => {
+    return <Stack style={{pointerEvents: 'none', padding: 10}} tokens={{childrenGap: 5}}>
+                {!!item.unacknowledgedIssues.length &&
+                    <Stack style={{padding: '2px 5px', borderRadius: 5, fontWeight: 600, backgroundColor: testIssueColor(true)}} horizontal>
+                        <Stack grow>(*)New &nbsp;</Stack><Stack horizontalAlign="end">{item.unacknowledgedIssues.length}</Stack>
+                    </Stack>
+                }
+                {!!item.knownIssues.length &&
+                    <Stack style={{padding: '2px 5px', borderRadius: 5, fontWeight: 600, backgroundColor: testIssueColor(false)}} horizontal>
+                        <Stack grow>Known &nbsp;</Stack><Stack horizontalAlign="end">{item.knownIssues.length}</Stack>
+                    </Stack>
+                }
+            </Stack>
+}
+
+const renderIssuesBadge = (item: TestHealthItem): JSX.Element => {
+    const totalIssues = item.unacknowledgedIssues.length + item.knownIssues.length;
+    const issuesText = `${totalIssues}${item.unacknowledgedIssues.length > 0 ? '*' : ''}`;
+    const StatusCardProps: IPlainCardProps | undefined = totalIssues > 0? {
+        onRenderPlainCard: onRenderIssuesExplainCard,
+        renderData: item,
+        directionalHint: DirectionalHint.rightCenter,
+        calloutProps: { isBeakVisible: true }
+    } : { onRenderPlainCard: () => null /** empty card */ };
+    return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
+                <Stack
+                    style={{
+                        backgroundColor: totalIssues > 0? testIssueColor(item.unacknowledgedIssues.length > 0) : healthBadgeBackground(),
+                        padding: 3, borderRadius: 4, height: 24, width: 80, cursor: 'inherit'
+                    }}
+                    horizontal verticalAlign="center" horizontalAlign="center" grow>
+                    <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>{issuesText}</Text>
+                </Stack>
+            </HoverCard>
+}
+
 const onRenderExplainCard = (item: TestHealthItem): JSX.Element => {
     const explainData: TestHealthExplain = item.healthExplain!;
     return <Stack style={{pointerEvents: 'none', padding: 10}} tokens={{childrenGap: 5}}>
@@ -104,7 +145,7 @@ const renderHealthBadge = (item: TestHealthItem, width?: number): JSX.Element =>
         calloutProps: { isBeakVisible: true }
     } : { onRenderPlainCard: () => null /** empty card */ };
     return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
-                <Stack style={{backgroundColor: item.underAudit? booleanColors.get(true) : healthBadgeBackground(), padding: 3, borderRadius: 4, width: width, height: 24, cursor: 'inherited'}} horizontal verticalAlign="center" tokens={{childrenGap: 3}} horizontalAlign="center">
+                <Stack style={{backgroundColor: item.underAudit? booleanColors.get(true) : healthBadgeBackground(), padding: 3, borderRadius: 4, width: width, height: 24, cursor: 'inherit'}} horizontal verticalAlign="center" tokens={{childrenGap: 3}} horizontalAlign="center">
                     {new Array(healthStars.get(item.health)).fill(1).map((_, i) => <FontIcon key={`star-${i}`} style={{ fontSize: 11, color: healthColors.get(item.health) }} iconName="Star" />)}
                 </Stack>
             </HoverCard>
@@ -119,7 +160,7 @@ type TestHealthListState = {
     columns: TestHealthColumn[];
 }
 
-const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], onClickItem: (item: TestHealthItem) => void, setListState: (state: TestHealthListState) => void): TestHealthColumn[] => {
+const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], onClickItem: (item: TestHealthItem, subview?: TestHealthDetailsType) => void, setListState: (state: TestHealthListState) => void): TestHealthColumn[] => {
     const innerState: TestHealthListState = {
         items: items,
         columns: []
@@ -162,6 +203,21 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             compare: (a: TestHealthItem, b: TestHealthItem) => a.name.localeCompare(b.name)
         },
         {
+            key: 'issues',
+            name: 'Issues',
+            minWidth: 80,
+            maxWidth: 80,
+            isResizable: true,
+            isCollapsible: true,
+            isSorted: false,
+            isSortedDescending: true,
+            onRender: (item: TestHealthItem) => {
+                return <Stack onClick={() => onClickItem(item, TestHealthDetailsType.Issues)} style={{cursor: 'pointer', width: 80}} horizontal>{renderIssuesBadge(item)}</Stack>
+            },
+            onColumnClick: (_, column) => onClickColumn(column),
+            compare: (a: TestHealthItem, b: TestHealthItem) => (a.knownIssues.length + a.unacknowledgedIssues.length) - (b.knownIssues.length + b.unacknowledgedIssues.length)
+        },
+        {
             key: 'health',
             name: 'Health',
             minWidth: 80,
@@ -170,7 +226,7 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isCollapsible: true,
             isSorted: true,
             isSortedDescending: true,
-            onRender: (item: TestHealthItem) => <Stack onClick={() => onClickItem(item)} style={{cursor: 'pointer'}}>{renderHealthBadge(item)}</Stack>,
+            onRender: (item: TestHealthItem) => <Stack onClick={() => onClickItem(item, TestHealthDetailsType.Trends)} style={{cursor: 'pointer'}}>{renderHealthBadge(item)}</Stack>,
             onColumnClick: (_, column) => onClickColumn(column),
             compare: (a: TestHealthItem, b: TestHealthItem) => healthStars.get(a.health)! - healthStars.get(b.health)!
         },
@@ -367,6 +423,7 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         const testCompleteRunDurations: number[] = [];
         const testCatastrophicDurations: number[] = [];
         const errorFingerprints: Set<string> = new Set<string>();
+        const latestErrorFingerprints: Set<string> = new Set<string>();
         const recipeIds: Set<string> = new Set<string>();
 
         const metaRefs: MetadataRef[] = [];
@@ -381,6 +438,9 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
             if (!session) return;
 
             if (session.recipeId) recipeIds.add(session.recipeId);
+
+            // Latest aggregate: fingerprints from this metadata's most recent session only.
+            session.errorFingerprints?.keys().forEach(fp => latestErrorFingerprints.add(fp));
 
             metaStatus.history.forEach(session => {
                 const outcome = session.outcome;
@@ -497,7 +557,9 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         testHealthItem.cadence = cadenceValue;
         testHealthItem.setLazyDisplayMeta(() => status.sessions.keys().find((meta) => !!meta)?.getCommonValues(testMetaKeys?.get(test.name))?.join(" / "));
         testHealthItem.timings = timings;
+        testHealthItem.errorFingerprints = Array.from(latestErrorFingerprints);
         testHealthItem.linkRecipeIds(recipeIds);
+        testIssueHandler.indexUpdated && testHealthItem.updateIssues();
 
         testHealths.push(testHealthItem);
     });
@@ -597,6 +659,8 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     const [userPicker, setUserPicker] = useState<{target?: UserType, defaultUser?: GetUserResponse}>({});
     const [deepLinkState, setDeepLinkState] = useState<DeepLinkState>({directMessage: {}, notification: {}});
 
+    const view = (handler.getSearchParam("subview") as string | undefined) ?? TestHealthDetailsType.Trends;
+
     // reset deep link notification state when notification changes
     useEffect(() => {
         setDeepLinkState(prev => ({...prev, notification: {}}));
@@ -626,7 +690,8 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     test.subscribeUpdate();
 
     // collecting metadata
-    let metadataSet = new Set(handler.getStatusStream(streams.current)!.tests.get(test.nameRef)!.getMetadata());
+    const testStatus = handler.getStatusStream(streams.current)!.tests.get(test.nameRef)!;
+    let metadataSet = new Set(testStatus.getMetadata());
     if (!!streams.toCompare) {
         const toCompareMetadataList = handler.getStatusStream(streams.toCompare!)?.tests.get(test.nameRef)?.getMetadata();
         if (!!toCompareMetadataList) {
@@ -713,7 +778,10 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
     const tags = useMemo(() => test.nameRef?.tagRefs?.keys().map(t => t.name).toArray().sort(), [test]);
 
-    return <Stack>
+    const totalIssues = useMemo(() => test.knownIssues.length + test.unacknowledgedIssues.length, [test, test.updated]);
+    const issuesTextHeader = useMemo(() => totalIssues? `Latest Issues [${totalIssues}${test.unacknowledgedIssues.length > 0 ? '*' : ''}]` : 'No Issue', [test, totalIssues, test.unacknowledgedIssues.length]);
+
+    return <Stack style={{height: '100%', minHeight: 0}}>
                 {userPicker.target &&
                     <UserPickerModal
                         defaultUser={userPicker.defaultUser}
@@ -734,10 +802,22 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                         onClose={() => setUserPicker({})}
                     />
                 }
-                <Stack tokens={{childrenGap: 16}} style={{position: 'relative'}}>
-                    <Stack tokens={{childrenGap: 16}} style={{padding: 14}}>
+                <Pivot
+                    className={pivotFillClass}
+                    selectedKey={view}
+                    onLinkClick={(item) => {handler.setSearchParam("subview", item?.props?.itemKey ?? TestHealthDetailsType.Trends)}}
+                    styles={{
+                            root: { textAlign: 'center' },
+                            itemContainer: { flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' },
+                            link: { height: 26, lineHeight: 26 }, linkIsSelected: { height: 26, lineHeight: 26 }
+                        }}
+                    >
+                    <PivotItem headerText="Info & Trends" itemKey={TestHealthDetailsType.Trends} itemIcon={testHealthDetailsIcons.get(TestHealthDetailsType.Trends)}>
+
+                <Stack style={{position: 'relative', height: '100%', minHeight: 0}} horizontalAlign="center">
+                    <Stack tokens={{childrenGap: 16}} style={{padding: '14px 14px 0px 14px', maxWidth: 1042}}>
                         <Stack horizontal tokens={{childrenGap: 12}}>
-                            <Stack tokens={{childrenGap: 12}} grow style={{width: '100%'}}>
+                            <Stack tokens={{childrenGap: 12}} grow>
 
                                 <Stack horizontal tokens={{childrenGap: 12}} style={{paddingLeft: 8, backgroundColor: booleanColors.get(false)}}>
                                     <EditableTextField
@@ -795,7 +875,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                 }
 
                             </Stack>
-                            <Stack tokens={{childrenGap: 8}} style={{width: '100%'}}>
+                            <Stack tokens={{childrenGap: 8}} grow>
 
                                 <Stack horizontal verticalAlign="start" tokens={{childrenGap: 6}} style={{cursor: 'default'}}>
                                     <Label style={{whiteSpace: 'nowrap'}}>Degradation Notification: </Label>
@@ -927,58 +1007,59 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                         </Stack>
 
                     </Stack>
-                    <Stack style={{paddingLeft: 16}} tokens={{childrenGap: 16}}>
-                        <Stack style={{paddingLeft: 12}} tokens={{childrenGap: 16}}>
-                            <Stack horizontal tokens={{childrenGap: 12}} verticalAlign="center">
-                                <Stack style={styles.streamBadge} horizontalAlign="center">
-                                    <Text variant="small">{projectStore.streamById(streams.current)?.fullname ?? streams.current}</Text>
+
+                        <Stack tokens={{childrenGap: 16}}>
+                            <Stack style={{paddingLeft: 12}} tokens={{childrenGap: 16}}>
+                                <Stack horizontal tokens={{childrenGap: 12}} verticalAlign="center">
+                                    <Stack style={styles.streamBadge} horizontalAlign="center">
+                                        <Text variant="small">{projectStore.streamById(streams.current)?.fullname ?? streams.current}</Text>
+                                    </Stack>
+                                    <Stack style={{cursor: 'default'}}>{renderHealthBadge(test, 75)}</Stack>
+                                    <Stack style={{...healthStyles.badge, backgroundColor: cadenceColors.get(test.cadence)}} verticalAlign="center">
+                                        <Text title="Cadence">{test.cadence}</Text>
+                                    </Stack>
+                                    {test.timings && <TestHealthTimes test={test} />}
                                 </Stack>
-                                <Stack style={{cursor: 'default'}}>{renderHealthBadge(test, 75)}</Stack>
-                                <Stack style={{...healthStyles.badge, backgroundColor: cadenceColors.get(test.cadence)}} verticalAlign="center">
-                                    <Text title="Cadence">{test.cadence}</Text>
+                                <Stack horizontal tokens={{childrenGap: 16}}>
+                                    <Stack style={{backgroundColor: booleanColors.get(false), width: 6, borderRadius: 3}}></Stack>
+                                    <TestHistoryGraphWidget test={test.nameRef} stream={streams.current} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onDetailsClick} />
                                 </Stack>
-                                {test.timings && <TestHealthTimes test={test} />}
                             </Stack>
-                            <Stack horizontal tokens={{childrenGap: 16}}>
-                                <Stack style={{backgroundColor: booleanColors.get(false), width: 6, borderRadius: 3}}></Stack>
-                                <TestHistoryGraphWidget test={test.nameRef} stream={streams.current} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onDetailsClick} />
+                            <Stack style={{paddingLeft: 12}} tokens={{childrenGap: 16}}>
+                                <Stack horizontal tokens={{childrenGap: 12}} verticalAlign="center">
+                                    <Stack style={{width: 200}}>
+                                        <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
+                                    </Stack>
+                                    {!!testHealthToCompare && <Stack style={{cursor: 'default'}}>{renderHealthBadge(testHealthToCompare, 75)}</Stack>}
+                                    {!!testHealthToCompare && 
+                                        <Stack style={{...healthStyles.badge, backgroundColor: cadenceColors.get(testHealthToCompare.cadence)}} verticalAlign="center">
+                                            <Text title="Cadence">{testHealthToCompare.cadence}</Text>
+                                        </Stack>
+                                    }
+                                    {!!testHealthToCompare && testHealthToCompare.timings && <TestHealthTimes test={testHealthToCompare} />}
+                                </Stack>
+                                <Stack horizontal tokens={{childrenGap: 16}}>
+                                    <Stack style={{backgroundColor: booleanColors.get(false), width: 6, borderRadius: 3}}></Stack>
+                                    {!streams.toCompare && !handler.subQueryLoading &&
+                                        <Stack style={{minHeight: 40}} verticalAlign="center"><Text>select a stream</Text></Stack>
+                                    }
+                                    {!!streams.toCompare && !!testHealthToCompare && 
+                                        <TestHistoryGraphWidget test={test.nameRef} stream={streams.toCompare} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onDetailsClick} />
+                                    }
+                                    {!!streams.toCompare && !testHealthToCompare && 
+                                        <Stack horizontalAlign='center' style={{ padding: 4 }}>
+                                            <Text style={{ fontSize: 12 }}>No Results</Text>
+                                        </Stack>
+                                    }
+                                    {handler.subQueryLoading &&
+                                        <Stack horizontalAlign='center' style={{ padding: 12}} tokens={{ childrenGap: 10 }} horizontal>
+                                            <Text style={{ fontSize: 12 }}>Loading Data</Text>
+                                            <Spinner size={SpinnerSize.small} />
+                                        </Stack>
+                                    }
+                                </Stack>
                             </Stack>
                         </Stack>
-                        <Stack style={{paddingLeft: 12}} tokens={{childrenGap: 16}}>
-                            <Stack horizontal tokens={{childrenGap: 12}} verticalAlign="center">
-                                <Stack style={{width: 200}}>
-                                    <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
-                                </Stack>
-                                {!!testHealthToCompare && <Stack style={{cursor: 'default'}}>{renderHealthBadge(testHealthToCompare, 75)}</Stack>}
-                                {!!testHealthToCompare && 
-                                    <Stack style={{...healthStyles.badge, backgroundColor: cadenceColors.get(testHealthToCompare.cadence)}} verticalAlign="center">
-                                        <Text title="Cadence">{testHealthToCompare.cadence}</Text>
-                                    </Stack>
-                                }
-                                {!!testHealthToCompare && testHealthToCompare.timings && <TestHealthTimes test={testHealthToCompare} />}
-                            </Stack>
-                            <Stack horizontal tokens={{childrenGap: 16}}>
-                                <Stack style={{backgroundColor: booleanColors.get(false), width: 6, borderRadius: 3}}></Stack>
-                                {!streams.toCompare && !handler.subQueryLoading &&
-                                    <Stack style={{minHeight: 40}} verticalAlign="center"><Text>select a stream</Text></Stack>
-                                }
-                                {!!streams.toCompare && !!testHealthToCompare && 
-                                    <TestHistoryGraphWidget test={test.nameRef} stream={streams.toCompare} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onDetailsClick} />
-                                }
-                                {!!streams.toCompare && !testHealthToCompare && 
-                                    <Stack horizontalAlign='center' style={{ padding: 4 }}>
-                                        <Text style={{ fontSize: 12 }}>No Results</Text>
-                                    </Stack>
-                                }
-                                {handler.subQueryLoading &&
-                                    <Stack horizontalAlign='center' style={{ padding: 12}} tokens={{ childrenGap: 10 }} horizontal>
-                                        <Text style={{ fontSize: 12 }}>Loading Data</Text>
-                                        <Spinner size={SpinnerSize.small} />
-                                    </Stack>
-                                }
-                            </Stack>
-                        </Stack>
-                    </Stack>
 
                     { (handler.queryAuditsLoading || handler.queryRecipesLoading) &&
                         <Stack horizontalAlign='center' style={{ width: "100%", position: "absolute", top: 0 }} tokens={{childrenGap: 8}}>
@@ -986,7 +1067,18 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                         </Stack>
                     }
                 </Stack>
-        </Stack>
+
+                    </PivotItem>
+                    <PivotItem headerText={issuesTextHeader} itemKey={TestHealthDetailsType.Issues} itemIcon={testHealthDetailsIcons.get(TestHealthDetailsType.Issues)}
+                        style={{ display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 0 }}>
+
+                <Stack grow style={{width: '100%', minHeight: 0}}>
+                    <TestIssuesSplitPanel handler={handler} status={testStatus}  />
+                </Stack>
+
+                    </PivotItem>
+                </Pivot>
+            </Stack>
 });
 
 const TestHealthDetailsModal: React.FC<{ test: TestHealthItem, handler: TestDataHandler, onDismiss: () => void, onUpdateItem: (item: TestHealthItem) => void }> = observer(({ test, handler, onDismiss, onUpdateItem }) => {
@@ -1006,7 +1098,7 @@ const TestHealthDetailsModal: React.FC<{ test: TestHealthItem, handler: TestData
     let title = test.name;
     if (test.displayMeta) title += ` - ${test.displayMeta}`;
 
-    return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 1134, hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onDismiss()} >
+    return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 4, width: 'calc(100vw - 300px)', hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onDismiss()} >
             <Stack grow>
                 <Stack horizontal verticalAlign="center">
                     <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Health Details - {title}</Text></Stack>
@@ -1078,7 +1170,7 @@ const TestHealthDetailsModal: React.FC<{ test: TestHealthItem, handler: TestData
                         }
                     </Stack>
                 </Stack>
-                <Stack tokens={{ childrenGap: 40 }} style={{ padding: 8, overflow: "auto", maxHeight: 'calc(100vh - 200px)'} }>
+                <Stack style={{ padding: '4px 8px', overflow: "auto", height: 'calc(100vh - 150px)'} }>
                     <TestHealthView test={test} handler={handler} onUpdateItem={onUpdateItem}/>
                 </Stack>
             </Stack>
@@ -1102,6 +1194,9 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
     const [healthDetailsState, setHealthDetailsState] = useState<{test?: TestHealthItem}>({});
     const [healthListState, setHealthListState] = useState<TestHealthListState>({items: [], columns: []});
 
+    const stateRef = useRef(healthListState);
+    stateRef.current = healthListState;
+
     const updateColorDomains = useCallback((items: TestHealthItem[]) => {
         const profiles = new Set(items.map(i => i.profile).filter(i => i) as string[]);
         const teams = new Set(items.map(i => i.team).filter(i => i) as string[]);
@@ -1111,22 +1206,25 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
         harnessColors.setDomain(Array.from(harnesses).sort())
     }, []);
 
-    const initHealthListData = useCallback((): [TestHealthItem[], TestHealthColumn[]] => {
+    const initHealthListData = useCallback(() => {
         const initItems = getTestHealthItems(handler, handler.stream);
-        const initColumns = getHealthColumns(initItems, healthListState.columns, (item) => {
+        const initColumns = getHealthColumns(initItems, stateRef.current.columns, (item, subview) => {
             setHealthDetailsState({test: item});
             handler.setSearchParam('health', item.nameRef.id);
+            if (subview !== undefined) {
+                handler.setSearchParam('subview', subview);
+            }
         }, setHealthListState);
 
         updateColorDomains(initItems);
 
-        setHealthListState({
+        const state = {
             items: initItems,
             columns: initColumns
-        });
-
-        return [initItems, initColumns];
-    }, [handler.searchUpdated]);
+        }
+        setHealthListState(state);
+        stateRef.current = state;
+    }, [handler]);
 
     const forceListRefresh = () => {
         updateColorDomains(healthListState.items);
@@ -1136,29 +1234,33 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
     // initiate data on filtering change
     useEffect(() => {
 
-        const [items, columns] = initHealthListData();
+        initHealthListData();
 
         // load audit async
-        handler.queryAudits(items.map(i => i.nameRef))
-                    .then(() => usersInfoCache.fetchUsersInfo(items.map(i => i.owner).filter(i => !!i) as string[]))
-                    .then((fetchedUsers) => fetchedUsers.length > 0 && setHealthListState({items: items.slice(), columns: columns}));
+        handler.queryAudits(stateRef.current.items.map(i => i.nameRef))
+                .then(() => usersInfoCache.fetchUsersInfo(stateRef.current.items.map(i => i.owner).filter(i => !!i) as string[]))
+                .then((fetchedUsers) => fetchedUsers.length > 0 && setHealthListState((prev) => ({...prev, items: prev.items.slice()})));
 
-    }, [handler.searchUpdated]);
+        // fetch known test issues for the filtered tests, post aggregation
+        if (stateRef.current.items.length) {
+            testIssueHandler.query(stateRef.current.items.filter(i => i.errorFingerprints.length > 0).map(i => i.nameRef));
+        }
+
+    }, [handler.filterUpdated]);
+
+    useEffect(() => {
+        if (testIssueHandler.indexUpdated) {
+            stateRef.current.items.forEach(item => item.updateIssues());
+            setHealthListState((prev) => ({ ...prev, items: prev.items.slice()}));
+        }
+    }, [testIssueHandler.indexUpdated]);
 
     // find health item if not loaded already
     const testId = handler.getSearchParam('health') as string | undefined;
     useEffect(() => {
-        if ((!!testId && !healthDetailsState.test)
-            || (!!healthDetailsState.test && healthDetailsState.test.nameRef.id !== testId)) {
-
-            // if no data were generated for the stream, do it now
-            if (healthListState.items.length === 0) initHealthListData();
-
-            const testHealth = !!testId ? healthListState.items.find(i => i.nameRef.id === testId) : undefined;
-
-            setHealthDetailsState({test: testHealth});
-        }
-    }, [handler.searchUpdated, testId, healthListState.items]);
+        const testHealth = !!testId ? stateRef.current.items.find(i => i.nameRef.id === testId) : undefined;
+        setHealthDetailsState({test: testHealth});
+    }, [handler.searchUpdated, testId]);
 
     return  <Stack grow style={{position: "relative"}}>
                 {!!healthDetailsState.test &&

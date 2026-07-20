@@ -244,6 +244,20 @@ type TestDataState = {
     testmeta?: MetadataFilter;
     weeks?: number;
 }
+const testDataStateToString = (state: TestDataState) => {
+    // Canonical, collision-free key for filter-state equality. JSON quoting removes the
+    // field/in-field delimiter ambiguity of a flat comma-join; sorting makes it order-independent.
+    const mapToCanonical = (m?: MetadataFilter) =>
+        m?.entries().map(([k, v]) => [k, [...v].sort()] as [string, string[]]).toArray().sort((a, b) => a[0].localeCompare(b[0]));
+    return JSON.stringify({
+        stream: state.stream,
+        tests: state.tests ? [...state.tests].sort() : undefined,
+        tags: state.tags ? [...state.tags].sort() : undefined,
+        metadata: mapToCanonical(state.metadata),
+        testmeta: mapToCanonical(state.testmeta),
+        weeks: state.weeks,
+    });
+}
 
 export class TestTagRef {
     constructor(id: string, name: string, version: number) {
@@ -1140,7 +1154,11 @@ export class TestDataHandler {
 
     syncSearchParam(search: string) {
         if (search != this.search.toString()) {
+            const prevFilterState = testDataStateToString(this.filterState);
             this.filterState = this.filterFromSearch(search);
+            if (prevFilterState !== testDataStateToString(this.filterState)) {
+                this.setFilterUpdated();
+            }
             this.setSearchUpdated();
         }
     }

@@ -5,6 +5,7 @@ import { MetadataRef, TestAudit, TestDataHandler, TestNameRef, TestRecipeRef } f
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { getUsersInfo } from "./api";
 import { GetUserResponse } from "horde/backend/Api";
+import { testIssueHandler, TestIssueType } from "./testIssue";
 
 export enum TestHealth {
     Healthy = "Healthy",
@@ -123,6 +124,34 @@ export class TestHealthItem {
 
     healthExplain?: TestHealthExplain;
     timings?: TestHealthTiming;
+
+    // Error fingerprints from the latest filtered sessions.
+    errorFingerprints: string[] = [];
+
+    // Unacknowledged fingerprints from the latest filtered sessions that are not covered by any known issue.
+    unacknowledgedIssues: string[] = [];
+
+    // Known test issues registered for this test; fetched post-aggregation once filtering settles.
+    knownIssues: TestIssueType[] = [];
+
+    updateIssues() {
+        if (this.errorFingerprints.length) {
+            const fetchedKnownIssues = testIssueHandler.getAllIssuesByTestId(this.nameRef.id);
+
+            // keep only the known issues that match the test's current fingerprints
+            const matchedKnownIssues = fetchedKnownIssues.filter(i => i.errorFingerprints.some(f => this.errorFingerprints.includes(f)));
+
+            // prune the aggregated fingerprints of any covered by a matching known issue
+            const knownFingerprints = new Set(matchedKnownIssues.flatMap(i => i.errorFingerprints));
+            const prunedFingerprints = this.errorFingerprints.filter(f => !knownFingerprints.has(f));
+
+            if (this.knownIssues.length !== matchedKnownIssues.length || prunedFingerprints.length !== this.unacknowledgedIssues.length) {
+                this.setUpdated();
+            }
+            this.knownIssues = matchedKnownIssues;
+            this.unacknowledgedIssues = prunedFingerprints;
+        }
+    }
 
     @observable
     updated: number = 0;

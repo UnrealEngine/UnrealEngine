@@ -429,12 +429,12 @@ class TestIssueContext {
 }
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
-    if (!defaultRender) {
+    if (!props || !defaultRender) {
         return null;
     }
     return (
         <Sticky stickyPosition={StickyPositionType.Header}>
-            {defaultRender(props)}
+            {defaultRender({ ...props, styles: { root: { paddingTop: 1 } } })}
         </Sticky>
     );
 }
@@ -667,7 +667,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                         > {state.message} </MessageBar>
                 </Stack>
             }
-            <Stack grow style={{height: '100%', position:'relative', marginTop: 0}}>
+            <Stack grow style={{flex: '1 1 auto', minHeight: 0, position:'relative', marginTop: 0}}>
                 { !!statusContext.knownIssues && !testIssueHandler.queryLoading &&
                     <ScrollablePane>
                         <DetailsList
@@ -698,9 +698,14 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
         </>
 });
 
-export const testIssueColor = () => {
-    const statusColor = dashboard.getStatusColors();
-    return statusColor.get(StatusColor.User2);
+export const testIssueColor = (isUnacknowledged?: boolean) => {
+    if (isUnacknowledged) {
+        const theme = getHordeTheme();
+        return theme.palette.magenta;
+    } else {
+        const statusColor = dashboard.getStatusColors();
+        return statusColor.get(StatusColor.User2);
+    }
 }
 
 export const issueBadgeBackground = (item: TestIssueType, phaseCount?: number) => {
@@ -1790,11 +1795,9 @@ const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: Tes
             </Stack>
 });
 
-export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss: () => void, onFilterChange: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
+export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss?: () => void, onFilterChange?: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
     const [selectedState, setSelectedState] = useState<{issue?: TestIssueType, context?: TestIssueContext}>({});
     const selectedStateRef = useRef(selectedState);
-
-    const title = status.test.name;
 
     // keep ref in sync with latest state
     useEffect(() => {
@@ -1812,7 +1815,31 @@ export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestM
         }
     }, []);
 
-    return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 4, width: 'calc(100vw - 300px)', hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onDismiss()} >
+    return <Stack grow style={{height: '100%', minHeight: 0}}>
+                <Stack grow style={{minHeight: 0}}>
+                    <TestIssuesView status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
+                        onSelect={(issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => {
+                            setSelectedState((current) => {
+                                if (!force && current.issue === issue) return {};
+                                if (issue && !context) console.error("Test Issue Context was not specified!");
+                                return {issue: issue, context: context ?? current.context};
+                            });
+                        }}/>
+                </Stack>
+                <Stack style={!!selectedState.issue ? { height: '60%', marginTop: 6 } : undefined}>
+                    { !!selectedState.issue && !!selectedState.context &&
+                        <TestIssueDetailsPanel issue={selectedState.issue} statusContext={selectedState.context}
+                            onDismiss={() => setSelectedState({})}
+                            onIssueChange={(issue) => setSelectedState({ issue: issue, context: selectedState.context })}
+                        />
+                    }
+                </Stack>
+            </Stack>
+}
+
+export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss: () => void, onFilterChange: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
+    const title = status.test.name;
+    return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 4, width: 'calc(100vw - 300px)', hasBeenOpened: false, top: "80px" } }} onDismiss={() => onDismiss()} >
             <Stack grow>
                 <Stack horizontal verticalAlign="center">
                     <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Test Issues - {title}</Text></Stack>
@@ -1826,24 +1853,7 @@ export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestM
                     </Stack>
                 </Stack>
                 <Stack tokens={{ childrenGap: 1 }} style={{ padding: '4px 8px', overflow: "auto", height: 'calc(100vh - 150px)'} }>
-                    <Stack grow>
-                        <TestIssuesView status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
-                            onSelect={(issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => {
-                                setSelectedState((current) => {
-                                    if (!force && current.issue === issue) return {};
-                                    if (issue && !context) console.error("Test Issue Context was not specified!");
-                                    return {issue: issue, context: context ?? current.context};
-                                });
-                            }}/>
-                    </Stack>
-                    <Stack style={!!selectedState.issue ? { height: '60%', marginTop: 6 } : undefined}>
-                        { !!selectedState.issue && !!selectedState.context &&
-                            <TestIssueDetailsPanel issue={selectedState.issue} statusContext={selectedState.context}
-                                onDismiss={() => setSelectedState({})}
-                                onIssueChange={(issue) => setSelectedState({ issue: issue, context: selectedState.context })}
-                            />
-                        }
-                    </Stack>
+                    <TestIssuesSplitPanel status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}/> 
                 </Stack>
             </Stack>
         </Modal>

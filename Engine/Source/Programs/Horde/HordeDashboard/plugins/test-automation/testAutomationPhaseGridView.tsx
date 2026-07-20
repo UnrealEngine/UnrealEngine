@@ -764,9 +764,20 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
     const interruptedEnabled = !!metaSelectorContext.interruptedCursor?.length;
     const warningEnabled = !!metaSelectorContext.warningCursor?.length;
 
-    const knownIssueCount = useMemo(
-        () => testIssueHandler.getAllIssuesByTestId(testId).filter(i => i.errorFingerprints.some(f => metaSelectorContext.phaseGroups.some(g => g.errorFingerprints?.has(f)))).length
-        , [testId, testIssueHandler.indexUpdated, metaSelectorContext.phaseGroupsUpdated]);
+    const { knownIssueCount, unacknowledgedCount } = useMemo(() => {
+        // union of the error fingerprints across the currently displayed phase groups
+        const allFingerprints = new Set<string>();
+        metaSelectorContext.phaseGroups.forEach(g => g.errorFingerprints?.keys().forEach(f => allFingerprints.add(f)));
+
+        // known issues registered for this test that cover any of those fingerprints
+        const knownIssues = testIssueHandler.getAllIssuesByTestId(testId).filter(i => i.errorFingerprints.some(f => allFingerprints.has(f)));
+
+        // fingerprints not covered by any matching known issue
+        const knownFingerprints = new Set(knownIssues.flatMap(i => i.errorFingerprints));
+        const unacknowledgedCount = Array.from(allFingerprints).filter(f => !knownFingerprints.has(f)).length;
+
+        return { knownIssueCount: knownIssues.length, unacknowledgedCount };
+    }, [testId, testIssueHandler.indexUpdated, metaSelectorContext.phaseGroupsUpdated]);
 
     const localListStyles = useMemo(() => {
         const styles = structuredClone(listStyles);
@@ -890,16 +901,16 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                         {(failureEnabled || interruptedEnabled) &&
                             <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
                                 <Stack horizontal verticalAlign='center' style={{}}>
-                                    <TooltipHost content='Open test issue tracker'>
+                                    <TooltipHost content={`Open test issue tracker (${` ${unacknowledgedCount > 0 ? unacknowledgedCount + ' new ':''}`}${knownIssueCount > 0? knownIssueCount + ' known ':''})`}>
                                         <IconButton
-                                            key={`ts-${knownIssueCount}`}
+                                            key={`ts-${knownIssueCount}-${unacknowledgedCount}`}
                                             className={eventStyles.defaultButton}
-                                            style={{ fontSize: 19, height: 28, width: 'auto', borderRadius: 4, color: failureButtonTextColor, backgroundColor: testIssueColor() }}
+                                            style={{ fontSize: 19, height: 28, width: 'auto', borderRadius: 4, color: failureButtonTextColor, backgroundColor: testIssueColor(unacknowledgedCount > 0) }}
                                             iconProps={{iconName: 'Bug'}}
                                             onClick={() => { handler.setSearchParam('issues', '1') }}
                                         >
-                                            {!!knownIssueCount &&
-                                                <Text style={{fontSize: 12, fontWeight: 800, color: 'inherit'}}>{knownIssueCount}</Text>
+                                            {(!!knownIssueCount || !!unacknowledgedCount) &&
+                                                <Text style={{fontSize: 12, fontWeight: 800, color: 'inherit'}}>{`${(knownIssueCount + unacknowledgedCount)}${unacknowledgedCount > 0? '*' : ''}`}</Text>
                                             }
                                         </IconButton>
                                     </TooltipHost>
