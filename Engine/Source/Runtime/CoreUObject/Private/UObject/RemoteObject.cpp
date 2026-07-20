@@ -352,6 +352,55 @@ void RegisterSharedObject(UObject* Object)
 	MarkAsRemoteReference(Object);
 }
 
+/** Returns the residence of an existing object. Always EResidence::Local when remote object handles are disabled. */
+EResidence GetResidenceInternal(const UObjectBase* Object)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	static_assert(sizeof(EResidence) == sizeof(uint8), "ResidencePrivate must be a single byte for atomics.");
+	EResidence Result = EResidence::Local;
+	// Match the atomic access used for ObjectFlags: ResidencePrivate is a plain member read atomically.
+	UE_AUTORTFM_OPEN
+	{
+		Result = ((std::atomic<EResidence>*)&Object->ResidencePrivate)->load(std::memory_order_relaxed);
+	};
+	return Result;
+#else
+	return EResidence::Local;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+}
+
+/** Sets the residence flag on an existing object. No-op if remote object handles are disabled */
+void SetResidenceInternal(UObjectBase* Object, EResidence InResidence)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// The object-side residence must stay consistent with the EInternalObjectFlags::Remote mirror on the FUObjectItem,
+	// which the sole caller (UE::RemoteObject::Private::SetResidence, a friend) sets/clears before calling us: the flag
+	// is set for EResidence::Remote and clear for every other residence. Assert that invariant so the two representations
+	// (fast object-side read vs. GC-visible internal flag) can never disagree.
+	const FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+	checkf(ObjectItem, TEXT("SetResidence: %s is not present in the global UObject array"), *Object->GetFName().ToString());
+	const bool bInternalRemoteSet = ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote);
+	checkf((InResidence == EResidence::Remote) == bInternalRemoteSet,
+		TEXT("SetResidence(%s): EInternalObjectFlags::Remote is %s, but it must be set only when setting EResidence::Remote"),
+		EnumToString(InResidence), bInternalRemoteSet ? TEXT("set") : TEXT("clear"));
+
+	const EResidence OldResidence = GetResidenceInternal(Object);
+	UE_AUTORTFM_OPEN
+	{
+		// ResidencePrivate is a plain member accessed atomically, matching the ObjectFlags pattern.
+		((std::atomic<EResidence>*)&Object->ResidencePrivate)->store(InResidence, std::memory_order_relaxed);
+	};
+	// Keep residence consistent with the abort-safe internal Remote flag writes if the transaction aborts.
+	AutoRTFM::OnAbort([Object, OldResidence]
+		{
+			UE_AUTORTFM_OPEN
+			{
+				((std::atomic<EResidence>*)&Object->ResidencePrivate)->store(OldResidence, std::memory_order_relaxed);
+			};
+		});
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+}
+
 void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId ResidentServerId)
 {
 	using namespace UE::RemoteObject::Handle;
@@ -369,21 +418,18 @@ void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId Residen
 	switch (Residence)
 	{
 	case EResidence::Local:
-		{
-			ClearFlags = (EInternalObjectFlags::Remote | EInternalObjectFlags::LocalNotReady);
-			SetFlags = EInternalObjectFlags::RemoteReference;
-		}
-		break;
 	case EResidence::LocalNotReady:
 		{
+			// Local and LocalNotReady differ only in the EResidence value stored on the object; at the
+			// FUObjectItem-flag level (which the GC reads) both are non-Remote local objects.
 			ClearFlags = EInternalObjectFlags::Remote;
-			SetFlags = (EInternalObjectFlags::RemoteReference | EInternalObjectFlags::LocalNotReady);
+			SetFlags = EInternalObjectFlags::RemoteReference;
 		}
 		break;
 	case EResidence::Remote:
 		{
-			ClearFlags = (EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference | EInternalObjectFlags::Borrowed | EInternalObjectFlags::LocalNotReady);
-			SetFlags = EInternalObjectFlags::Remote;			
+			ClearFlags = (EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference | EInternalObjectFlags::Borrowed);
+			SetFlags = EInternalObjectFlags::Remote;
 		}
 		break;
 	default:
@@ -394,6 +440,11 @@ void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId Residen
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->ClearFlags(ClearFlags);
 	ObjectItem->SetFlags(SetFlags);
+
+	// Store residence on the object for fast, GUObjectArray-lookup-free reads. The FUObjectItem internal flags were just
+	// updated above; SetResidence() asserts that the EInternalObjectFlags::Remote mirror matches the residence being set
+	// (set only for EResidence::Remote), so the object-side value and the GC-visible flag can never disagree.
+	SetResidenceInternal(Object, Residence);
 	if (FRemoteObjectStub* Stub = ObjectMaps->FindOrAddStub(Object, ResidentServerId)) // FindOrAddStub always needs to be called. It's not only for debugging purposes
 	{
 		UE_LOGF(LogRemoteObject, VeryVerbose, "Setting residence for %ls %ls to %ls", *Stub->Id.ToString(), *GetPathNameSafe(Object), EnumToString(Residence));
@@ -605,7 +656,7 @@ EResidence GetResidence(FRemoteObjectId ObjectId)
 
 	if (UObject* Object = StaticFindObjectFastInternal(ObjectId))
 	{
-		return GetResidence(Object);
+		return GetResidenceInternal(Object);
 	}
 
 	// if a stub exists but we don't have the object's memory (the UObject doesn't exist) then the object must be remote
@@ -629,7 +680,7 @@ EResidence GetResidence(const FRemoteObjectStub* Stub)
 
 	if (UObject* Object = StaticFindObjectFastInternal(Stub->Id))
 	{
-		return GetResidence(Object);
+		return UE::RemoteObject::Private::GetResidenceInternal(Object);
 	}
 
 	// Similar to the above GetResidence(ObjectId): if a stub exists but we don't have the object's memory (the UObject doesn't exist) then the object must be remote
@@ -643,20 +694,7 @@ EResidence GetResidence(const UObject* Object)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Object && ObjectMaps)
 	{
-		const int32 InternalIndex = GUObjectArray.ObjectToIndex(Object);
-		const FUObjectItem* ObjectItem = InternalIndex >= 0 ? GUObjectArray.IndexToObject(InternalIndex) : nullptr;
-		if (ObjectItem && !ObjectItem->HasAnyFlags(EInternalObjectFlags::PendingConstruction))
-		{
-			if (ObjectItem->HasAnyFlags(EInternalObjectFlags::LocalNotReady))
-			{
-				return EResidence::LocalNotReady;
-			}
-			else if (ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
-			{
-				return EResidence::Remote;
-			}
-		}
-		return EResidence::Local;
+		return UE::RemoteObject::Private::GetResidenceInternal(Object);
 	}
 #endif
 	return EResidence::Local;
@@ -853,7 +891,7 @@ UObject* ResolveObject(FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*=
 		return Object;
 	}
 
-	bool bRemoteObject = !Object || GetResidence(Object) == EResidence::Remote;
+	bool bRemoteObject = !Object || GetResidenceInternal(Object) == EResidence::Remote;
 	if (bRemoteObject)
 	{
 		#if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -873,7 +911,7 @@ UObject* ResolveObject(FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*=
 
 		// if running non-transactionally, object migrated immediately, so we just re-resolve
 		Object = StaticFindObjectFastInternal(Stub->Id);
-		bRemoteObject = !Object || GetResidence(Object) == EResidence::Remote;
+		bRemoteObject = !Object || GetResidenceInternal(Object) == EResidence::Remote;
 		checkf(IsSpeculationMode() || !bRemoteObject, TEXT("Failed to resolve remote object %s, either this code is not running in a transaction and should be, or the transaction failed to abort"), *Stub->Id.ToString());
 	}
 
@@ -1046,7 +1084,7 @@ namespace UE::CoreUObject::Private
 		if (ObjectId.IsValid())
 		{
 			Obj = StaticFindObjectFastInternal(ObjectId);
-			if (Obj && !Obj->HasAnyInternalFlags(EInternalObjectFlags::Remote))
+			if (Obj && GetResidenceInternal(Obj) != EResidence::Remote)
 			{
 				return FRemoteObjectHandlePrivate(Obj);
 			}

@@ -130,6 +130,9 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames);
 UObjectBase::UObjectBase( EObjectFlags InFlags )
 :	ObjectFlags			(InFlags)
 ,	InternalIndex		(INDEX_NONE)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+,	ResidencePrivate	(EResidence::Local)
+#endif
 ,	ClassPrivate		(nullptr)
 ,	OuterPrivate		(nullptr)
 {
@@ -156,6 +159,9 @@ UObjectBase::UObjectBase(UClass* InClass,
 	FRemoteObjectId InRemoteId)
 :	ObjectFlags			(InFlags)
 ,	InternalIndex		(INDEX_NONE)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+,	ResidencePrivate	(EResidence::Local)
+#endif
 ,	ClassPrivate		(InClass)
 ,	OuterPrivate		(InOuter)
 {

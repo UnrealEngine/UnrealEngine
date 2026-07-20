@@ -16,6 +16,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Stats/Stats.h"
 #include "UObject/NameTypes.h"
+#include "UObject/RemoteObjectCore.h"
 #include "UObject/RemoteObjectTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
@@ -34,6 +35,13 @@ namespace UE::CoreUObject::Private
 	struct FObjectHandleUtils;
 	struct FPartialClass;
 	class FCompiledInObjectLinker;
+}
+
+namespace UE::RemoteObject::Private
+{
+	// The sole authorized setter and getter of a UObject's residence. 
+	void SetResidenceInternal(UObjectBase* Object, EResidence Residence);
+	EResidence GetResidenceInternal(const UObjectBase* Object);
 }
 
 // IWYU pragma: end_exports
@@ -71,6 +79,8 @@ class UObjectBase
 	friend class FUObjectAllocator; // for access to destructor without revealing it to anyone else
 	friend struct FInternalUObjectBaseUtilityIsValidFlagsChecker; // for access to InternalIndex
 	friend struct UE::CoreUObject::Private::FObjectHandleUtils; // for access to OuterPrivate
+	friend void UE::RemoteObject::Private::SetResidenceInternal(UObjectBase* Object, EResidence Residence); // for access to ResidencePrivate
+	friend EResidence UE::RemoteObject::Private::GetResidenceInternal(const UObjectBase* Object); // for access to ResidencePrivate
 	friend COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease);
 	friend COREUOBJECT_API void InitializePrivateStaticClass(
 		class UClass* (*TClass_StaticClassFn)(),
@@ -110,6 +120,9 @@ public:
 	explicit consteval UObjectBase(UE::CodeGen::ConstInit::FObjectParams InParams)
 		: ObjectFlags(InParams.Flags | RF_MarkAsNative | RF_MarkAsRootSet | RF_NeedInitialization)
 		, InternalIndex(INDEX_NONE)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		, ResidencePrivate(EResidence::Local)
+#endif
 		, ClassPrivate(InParams.Class)
 		, UninitializedNameUTF8(InParams.NameUTF8)
 		, OuterPrivate(InParams.Outer)
@@ -418,6 +431,14 @@ private:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	/** Globally unique id of this object. Owned by the object for its entire lifetime. */
 	FRemoteObjectId					RemoteIdPrivate;
+
+	/** 
+     * Residence of this object (Local / LocalNotReady / Remote). The three states are mutually exclusive,
+	 * so a single value replaces separate flags. Accessed atomically (see GetResidenceInternal/SetResidenceInternal) and
+	 * mirrors EInternalObjectFlags::Remote, which is retained on the FUObjectItem for the Garbage Collector
+	 * and other traversals that must decide residence without dereferencing (possibly freed) UObject memory. 
+	*/
+	EResidence						ResidencePrivate;
 #endif
 
 	/** Class the object belongs to. */

@@ -904,7 +904,7 @@ void AActor::BeginDestroy()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// Remote actors have already gone through the pcoesses of removing from world and by repeating it we'd migrate them back
-	if (!HasAnyInternalFlags(EInternalObjectFlags::Remote))
+	if (UE::RemoteObject::Handle::GetResidence(this) != EResidence::Remote)
 	{
 		UnregisterAllComponents();
 		ULevel* Level = GetLevel();

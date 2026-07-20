@@ -687,15 +687,19 @@ namespace UE::CoreUObject::Private
 		FObjectHandle LocalHandle = Handle;
 		UObject* ResolvedObject = nullptr;
 		bool bUpdateHandle = !RemoteObject::IsPointerOnRemoteHeap(&Handle);
-		if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
+		switch (LocalHandle.ExtractHandleType())
+		{
+		case ERemoteObjectHandleType::RemoteId:
 		{
 			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ToStub());
+			break;
 		}
-		else if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::StubPointer)
+		case ERemoteObjectHandleType::StubPointer:
 		{
 			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ExtractStubPointer());
+			break;
 		}
-		else if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer)
+		case ERemoteObjectHandleType::ObjectPointer:
 		{
 			ResolvedObject = const_cast<UObject*>(LocalHandle.ExtractObjectPointer());
 			if (ResolvedObject != nullptr && UE::RemoteObject::Handle::GetResidence(ResolvedObject) != EResidence::Local)
@@ -706,7 +710,12 @@ namespace UE::CoreUObject::Private
 			{
 				bUpdateHandle = false;
 			}
+			break;
 		}
+		default:
+			checkf(false, TEXT("Unknown handle type: %d"), (int32)LocalHandle.ExtractHandleType());
+			break;
+		};
 
 		// do not overwrite the internal handle if it is on the remote heap, it must
 		// always be stored as a RemoteId
