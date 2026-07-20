@@ -40,28 +40,3 @@ void FPCGSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMesh
 
 	Super::InitComponent(ABMComponent);
 }
-
-int32 FPCGSoftSkinnedMeshComponentDescriptor::GetOrAddAnimationIndex(const FSoftAnimBankItem& BankItem)
-{
-	int32 BankIndex = INDEX_NONE;
-
-	// GW-TODO: 
-#if 0
-	for (int32 ExistingBankIndex = 0; ExistingBankIndex < BankItems.Num(); ++ExistingBankIndex)
-	{
-		if (BankItems[ExistingBankIndex] == BankItem)
-		{
-			BankIndex = ExistingBankIndex;
-			break;
-		}
-	}
-
-	if (BankIndex == INDEX_NONE)
-	{
-		BankIndex = BankItems.Num();
-		BankItems.Emplace(BankItem);
-	}
-#endif
-
-	return BankIndex;
-}

@@ -13,7 +13,6 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "Algo/AnyOf.h"
-#include "Animation/AnimBank.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSelector)
 
@@ -86,19 +85,18 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 	const FPCGAttributePropertyInputSelector MeshAttributeSelector = MeshAttribute.CopyAndFixLast(InPointData);
 	const FName MeshAttributeName = MeshAttributeSelector.GetAttributeName();
 
-	if(!InPointData->Metadata->HasAttribute(MeshAttributeName))
+	// If the per-point mesh attribute is not provided, fall back to the template descriptor skinned asset.
+	bool bUseMeshAttribute = false;
+	if (InPointData->Metadata->HasAttribute(MeshAttributeName))
 	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MeshAttributeNotInMetadata", "Mesh Attribute '{0}' is not in the metadata."), FText::FromName(MeshAttributeName)));
-		return true;
+		const FPCGMetadataAttributeBase* MeshAttributeBase = InPointData->Metadata->GetConstAttribute(MeshAttributeName);
+		check(MeshAttributeBase);
+		bUseMeshAttribute = PCG::Private::IsOfTypes<FSoftObjectPath, FString>(MeshAttributeBase->GetTypeId());
 	}
 
-	const FPCGMetadataAttributeBase* MeshAttributeBase = InPointData->Metadata->GetConstAttribute(MeshAttributeName);
-	check(MeshAttributeBase);
-
-	// Validate that the "mesh" attribute is of the right type
-	if (!PCG::Private::IsOfTypes<FSoftObjectPath, FString>(MeshAttributeBase->GetTypeId()))
+	if (!bUseMeshAttribute && TemplateDescriptor.SkinnedAsset.IsNull())
 	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MeshAttributeInvalidType", "Mesh Attribute '{0}' is not of valid type (must be FString or FSoftObjectPath)."), FText::FromName(MeshAttributeName)));
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MeshAttributeInvalidType", "Mesh Attribute '{0}' is not a valid mesh attribute (must be FString or FSoftObjectPath), and no Skinned Asset is set on the mesh selector descriptor."), FText::FromName(MeshAttributeName)));
 		return true;
 	}
 
@@ -129,8 +127,8 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 		TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrides = Settings->SkinnedMeshComponentPropertyOverrides;
 		const FString SkinnedAssetPropertyString = GET_MEMBER_NAME_CHECKED(FPCGSoftSkinnedMeshComponentDescriptor, SkinnedAsset).ToString();
 
-		// Add the skinned asset override to the list only if not already provided
-		if (!Algo::AnyOf(PropertyOverrides, [&SkinnedAssetPropertyString](const FPCGObjectPropertyOverrideDescription& PropertyOverride) { return PropertyOverride.PropertyTarget == SkinnedAssetPropertyString; }))
+		// Add the skinned asset override to the list only if we have a valid per-point mesh attribute and it isn't already provided.
+		if (bUseMeshAttribute && !Algo::AnyOf(PropertyOverrides, [&SkinnedAssetPropertyString](const FPCGObjectPropertyOverrideDescription& PropertyOverride) { return PropertyOverride.PropertyTarget == SkinnedAssetPropertyString; }))
 		{
 			PropertyOverrides.Emplace(MeshAttribute, SkinnedAssetPropertyString);
 		}
@@ -150,6 +148,20 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 			Context.AttributeOverridePartition = PCGMetadataPartitionCommon::AttributeGenericPartition(InPointData, ValidSelectorOverrides, &Context, Settings->bSilenceOverrideAttributeNotFoundErrors);
 		}
 
+		// When there is nothing to partition on, create a single partition containing all points so the template descriptor is used for every instance.
+		if (Context.AttributeOverridePartition.IsEmpty())
+		{
+			const int32 NumPoints = InPointData->GetPoints().Num();
+
+			TArray<int32>& SinglePartition = Context.AttributeOverridePartition.Emplace_GetRef();
+			SinglePartition.Reserve(NumPoints);
+
+			for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+			{
+				SinglePartition.Add(PointIndex);
+			}
+		}
+
 		// Set the descriptors to match the partition count. Uninitialized, because it will be copied from the template below
 		Context.OverriddenDescriptors.Reserve(Context.AttributeOverridePartition.Num());
 		for (int I = 0; I < Context.AttributeOverridePartition.Num(); ++I)
@@ -162,17 +174,17 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 				continue;
 			}
 
-			// Use the Object Override to map the user's input selector and property to the descriptor
-			Overrides.UpdateTemplateObject(&Descriptor);
+			// Map the user's input selectors onto the descriptor.
+			if (!ValidSelectorOverrides.IsEmpty())
+			{
+				// Use the Object Override to map the user's input selector and property to the descriptor
+				Overrides.UpdateTemplateObject(&Descriptor);
 
-			// Since they are already partitioned and identical, we can just use the value on the first point
-			check(!Context.AttributeOverridePartition[I].IsEmpty());
-			int32 AnyPointIndexOnThisPartition = Context.AttributeOverridePartition[I][0];
-			Overrides.Apply(AnyPointIndexOnThisPartition);
+				// Since they are already partitioned and identical, we can just use the value on the first point
+				int32 AnyPointIndexOnThisPartition = Context.AttributeOverridePartition[I][0];
+				Overrides.Apply(AnyPointIndexOnThisPartition);
+			}
 		}
-
-		Context.PointProviderValues.Reset();
-		Context.PointAnimationValues.Reset();
 
 		// Given partitioning is expensive, check if we're out of time for this frame
 		Context.bPartitionDone = true;
@@ -189,11 +201,23 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries::PushingPointsToInstanceLists);
 
-		if (Context.PointProviderValues.IsEmpty() || Context.PointAnimationValues.IsEmpty())
+		if (!Context.bAnimSelectionExtracted)
 		{
-			// GW-TODO: 
-			// PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, BankAttribute, Context.PointProviderValues, &Context);
-			// PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceIndexAttribute, Context.PointAnimationValues, &Context);
+			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries::ExtractAnimSelection);
+
+			Context.bAnimSelectionExtracted = true;
+
+			// Extract the per-point sequence index that selects which animation each instance plays.
+			const FPCGAttributePropertyInputSelector SequenceSelector = SequenceIndexAttribute.CopyAndFixLast(InPointData);
+			const FName SequenceAttributeName = SequenceSelector.GetAttributeName();
+
+			if (SequenceAttributeName != NAME_None && InPointData->Metadata->HasAttribute(SequenceAttributeName))
+			{
+				if (!PCGAttributeAccessorHelpers::ExtractAllValues(InPointData, SequenceSelector, Context.PointAnimationValues, &Context))
+				{
+					Context.PointAnimationValues.Reset();
+				}
+			}
 		}
 
 		// TODO: Revisit this when attribute partitioning is returned in a more optimized form
@@ -268,15 +292,9 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 							PartitionIndex
 						);
 
-						// GW-TODO: 
-						//FSoftAnimBankItem BankItem;
-						//{
-						//	BankItem.BankAsset = Context.PointBankValues[PointIndex];
-						//	BankItem.SequenceIndex = Context.PointSequenceIndexValues[PointIndex];
-						//}
-
 						FPCGSkinnedMeshInstance Instance;
-						Instance.AnimationIndex = INDEX_NONE;// InstanceList.Descriptor.GetOrAddAnimationIndex(BankItem);
+						// AnimationIndex is the per-point animation sequence index; INDEX_NONE means no explicit selection.
+						Instance.AnimationIndex = Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE;
 						Instance.Transform = Point.Transform;
 
 						InstanceList.Instances.Emplace(Instance);
@@ -310,15 +328,9 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 							continue;
 						}
 
-						FSoftAnimBankItem BankItem;
-						// GW-TODO: 
-						//{
-							//BankItem.BankAsset = Context.PointProviderValues[PointIndex];
-							//BankItem.SequenceIndex = Context.PointAnimationValues[PointIndex];
-						//}
-						
 						FPCGSkinnedMeshInstance Instance;
-						Instance.AnimationIndex = InstanceList.Descriptor.GetOrAddAnimationIndex(BankItem);
+						// AnimationIndex is the per-point animation sequence index; INDEX_NONE means no explicit selection.
+						Instance.AnimationIndex = Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE;
 						Instance.Transform = Point.Transform;
 
 						InstanceList.Instances.Emplace(Instance);

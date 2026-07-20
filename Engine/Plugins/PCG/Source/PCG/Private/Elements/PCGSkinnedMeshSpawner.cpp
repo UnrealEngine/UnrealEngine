@@ -17,6 +17,7 @@
 #include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
+#include "Animation/TransformProviderData.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Materials/MaterialInterface.h"
@@ -311,6 +312,11 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 					ObjectsToLoad.AddUnique(MeshInstanceList.Descriptor.SkinnedAsset.ToSoftObjectPath());
 				}
 
+				if (!MeshInstanceList.Descriptor.TransformProvider.IsNull())
+				{
+					ObjectsToLoad.AddUnique(MeshInstanceList.Descriptor.TransformProvider.ToSoftObjectPath());
+				}
+
 			#if 0 // AB-TODO
 				for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : MeshInstanceList.Descriptor.OverrideMaterials)
 				{
@@ -538,6 +544,22 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	UInstancedSkinnedMeshComponent* ISKMC = MISKMC->GetComponent();
 	check(ISKMC);
 
+	// Resolve the transform provider for this instance list (one provider per component). When absent, instances spawn in ref pose.
+	int32 ProviderSequenceCount = 0;
+	if (!InstanceList.Descriptor.TransformProvider.IsNull())
+	{
+		UTransformProviderData* TransformProvider = InstanceList.Descriptor.TransformProvider.LoadSynchronous();
+		if (TransformProvider)
+		{
+			ProviderSequenceCount = static_cast<int32>(TransformProvider->GetUniqueAnimationCount(InstanceList.Descriptor.SkinnedAsset.Get()));
+			ISKMC->SetTransformProvider(TransformProvider);
+		}
+		else
+		{
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("TransformProviderLoadFailed", "Failed to load transform provider '{0}'; instances on this component will not animate."), FText::FromString(InstanceList.Descriptor.TransformProvider.ToString())));
+		}
+	}
+
 	const int32 PreExistingInstanceCount = ISKMC->GetInstanceCount();
 	const int32 NewInstanceCount = InstanceList.Instances.Num();
 	const int32 NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
@@ -555,7 +577,16 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	for (const FPCGSkinnedMeshInstance& Instance : InstanceList.Instances)
 	{
 		Transforms.Emplace(Instance.Transform);
-		AnimationIndices.Emplace(Instance.AnimationIndex);
+
+		// AnimationIndex is the sequence index into the provider. INDEX_NONE means no explicit selection (renders as sequence 0).
+		// Any explicit index wraps into the available sequence range, so artists can drive it with a random or computed
+		// attribute without needing to know the provider's sequence count up front.
+		int32 AnimationIndex = Instance.AnimationIndex;
+		if (AnimationIndex != INDEX_NONE && ProviderSequenceCount > 0)
+		{
+			AnimationIndex = AnimationIndex % ProviderSequenceCount;
+		}
+		AnimationIndices.Emplace(AnimationIndex);
 	}
 
 	// Populate the instances

@@ -14,4 +14,6 @@ void FPCGSkinnedMeshSpawnerContext::ResetInputIterationData()
 	MeshToValueKey.Reset();
 	AttributeOverridePartition.Reset();
 	OverriddenDescriptors.Reset();
+	PointAnimationValues.Reset();
+	bAnimSelectionExtracted = false;
 }
