@@ -102,9 +102,9 @@ namespace UE::Editor::DataStorage
 				RowReference->Row = InRowHandle;
 			}
 
-			if (FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(UiRowHandle))
+			if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 			{
-				TedsWidgetDataColumn->WidgetConstructor = CellWidgetConstructor;
+				WidgetReferenceColumn->WidgetConstructor = CellWidgetConstructor;
 			}
 
 			if (WidgetRowSetupDelegate)
@@ -138,9 +138,9 @@ namespace UE::Editor::DataStorage
 			// TEDS UI TODO: We can't do this from the Widget Constructor because it is a UStruct and does not have access to AsShared(), so we would
 			// be forced to store a raw pointer instead of a weak pointer which is unsafe. Once the widget construction pipleline is improved this can
 			// probably be moved to a better place
-			if (FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(UiRowHandle))
+			if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 			{
-				TedsWidgetDataColumn->WidgetConstructor = HeaderWidgetConstructor;
+				WidgetReferenceColumn->WidgetConstructor = HeaderWidgetConstructor;
 			}
 
 			Widget = StorageUi->ConstructWidget(UiRowHandle, *HeaderWidgetConstructor,
@@ -349,7 +349,7 @@ namespace UE::Editor::DataStorage
 		}
 
 		// We are looking for widgets that have a row reference
-		TArray<const UScriptStruct*> SelectionColumns({ FTypedElementSlateWidgetReferenceColumn::StaticStruct(), FTedsWidgetDataColumn::StaticStruct(), FTypedElementRowReferenceColumn::StaticStruct() });
+		TArray<const UScriptStruct*> SelectionColumns({ FTypedElementSlateWidgetReferenceColumn::StaticStruct(), FTypedElementRowReferenceColumn::StaticStruct() });
 
 		// Query to get all widgets that were created by this column
 		WidgetQuery = Storage->RegisterQuery(
@@ -433,12 +433,10 @@ namespace UE::Editor::DataStorage
 		for(RowHandle Row : MatchedWidgetRows)
 		{
 			const FTypedElementSlateWidgetReferenceColumn* WidgetColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(Row);
-			const FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(Row);
-
 			const FTypedElementRowReferenceColumn* RowReferenceColumn = Storage->GetColumn<FTypedElementRowReferenceColumn>(Row);
 
-			if(!ensureMsgf(WidgetColumn && RowReferenceColumn && TedsWidgetDataColumn,
-				TEXT("Expected to have the widget reference, row reference and widget data columns since we queried for them")))
+			if(!ensureMsgf(WidgetColumn && RowReferenceColumn,
+				TEXT("Expected to have the widget reference and row reference columns since we queried for them")))
 			{
 				continue;
 			}
@@ -452,14 +450,14 @@ namespace UE::Editor::DataStorage
 			}
 
 			// Check if the container TEDSWidget exists, if not we cannot update this widget
-			const TSharedPtr<ITedsWidget> TedsWidget = TedsWidgetDataColumn->TedsWidget.Pin();
+			const TSharedPtr<ITedsWidget> TedsWidget = WidgetColumn->TedsWidget.Pin();
 			if(!TedsWidget)
 			{
 				continue;
 			}
 
 			// A row has numerous widgets, make sure we only update the one that was created by our column by checking the constructor
-			if(TedsWidgetDataColumn->WidgetConstructor != CellWidgetConstructor)
+			if(WidgetColumn->WidgetConstructor != CellWidgetConstructor)
 			{
 				continue;
 			}

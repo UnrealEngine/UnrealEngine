@@ -22,39 +22,19 @@ namespace UE::Editor::DataStorage::TedsWidget::Private
 
 namespace UE::Editor::DataStorage::Widgets
 {
-	STedsWidget::~STedsWidget()
-	{
-		if (ICoreProvider* Storage = GetStorageIfAvailable())
-		{
-			if (Storage->IsRowAvailable(UiRowHandle))
-			{
-				// If this widget row is marked for deletion when the widget instance is deleted, remove the row
-				if (Storage->HasColumns<FTypedElementSlateWidgetReferenceDeletesRowTag>(UiRowHandle))
-				{
-					Storage->RemoveRow(UiRowHandle);
-				}
-				// Otherwise unlink the widget reference columns
-				else
-				{
-					Storage->RemoveColumns<FTypedElementSlateWidgetReferenceColumn, FTedsWidgetDataColumn>(UiRowHandle);
-				}
-			}
-		}
-	}
-
 	void STedsWidget::Construct(const FArguments& InArgs)
 	{
 		UiRowHandle = InArgs._UiRowHandle;
 
 		// If the Ui row wasn't already registered externally, register it with Teds
-		if (UiRowHandle == InvalidRowHandle)
+		if (UiRowHandle == UE::Editor::DataStorage::InvalidRowHandle)
 		{
 			RegisterTedsWidget(InArgs._Content.Widget);
 		}
 
-		if (TedsWidget::Private::bUseDefaultAttributeBindings)
+		if (UE::Editor::DataStorage::TedsWidget::Private::bUseDefaultAttributeBindings)
 		{
-			FAttributeBinder Binder(UiRowHandle, GetStorageIfAvailable());
+			UE::Editor::DataStorage::FAttributeBinder Binder(UiRowHandle, GetStorageIfAvailable());
 
 			SetColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color, [](const FSlateColor& InColor)
 			{
@@ -101,12 +81,8 @@ namespace UE::Editor::DataStorage::Widgets
 		
 		if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 		{
+			WidgetReferenceColumn->TedsWidget = SharedThis(this);
 			WidgetReferenceColumn->Widget = InContentWidget;
-		}
-		
-		if (FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(UiRowHandle))
-		{
-			TedsWidgetDataColumn->TedsWidget = SharedThis(this);
 		}
 	}
 
@@ -114,15 +90,12 @@ namespace UE::Editor::DataStorage::Widgets
 	{
 		if (ICoreProvider* Storage = GetStorageIfAvailable())
 		{
-			FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle);
-			const FTedsWidgetDataColumn* TedsWidgetDataColumn = Storage->GetColumn<FTedsWidgetDataColumn>(UiRowHandle);
-
-			if (WidgetReferenceColumn && TedsWidgetDataColumn)
+			if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 			{
 				// First we set the widget reference on the column
 				WidgetReferenceColumn->Widget = InContent;
 
-				if (IUiProvider::FWidgetConstructorPtr Constructor = TedsWidgetDataColumn->WidgetConstructor.Pin())
+				if (IUiProvider::FWidgetConstructorPtr Constructor = WidgetReferenceColumn->WidgetConstructor.Pin())
 				{
 					TConstArrayView<const UScriptStruct*> AdditionalColumns = Constructor->GetAdditionalColumnsList();
 					
@@ -152,7 +125,7 @@ namespace UE::Editor::DataStorage::Widgets
 		];
 	}
 
-	RowHandle STedsWidget::GetRowHandle() const
+	UE::Editor::DataStorage::RowHandle STedsWidget::GetRowHandle() const
 	{
 		return UiRowHandle;
 	}

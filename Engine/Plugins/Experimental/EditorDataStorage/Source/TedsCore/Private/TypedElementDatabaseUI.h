@@ -225,9 +225,6 @@ private:
 	TMap<const FFieldClass*, PropertySorterConstructorCallback> PropertySorterConstructors;
 	TMap<const FFieldClass*, PropertySearcherConstructorCallback> PropertySearcherConstructors;
 
-	// Table used to store widgets that were created externally (not by TEDS UI) but registered as rows in TEDS
-	UE::Editor::DataStorage::TableHandle ExternalWidgetTable{ UE::Editor::DataStorage::InvalidTableHandle };
-	// Table used to store widgets that were created by TEDS UI directly
 	UE::Editor::DataStorage::TableHandle WidgetTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle WidgetPurposeTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle WidgetFactoryTable{ UE::Editor::DataStorage::InvalidTableHandle };

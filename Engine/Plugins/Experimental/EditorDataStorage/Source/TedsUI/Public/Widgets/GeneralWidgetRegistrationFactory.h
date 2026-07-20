@@ -21,7 +21,6 @@ public:
 	~UGeneralWidgetRegistrationFactory() override = default;
 
 	UE_API void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
-	UE_API void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };
 
 #undef UE_API

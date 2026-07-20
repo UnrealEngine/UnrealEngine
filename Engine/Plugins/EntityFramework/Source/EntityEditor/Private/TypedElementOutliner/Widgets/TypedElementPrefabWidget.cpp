@@ -155,17 +155,17 @@ void UTypedElementPrefabWidgetFactory::RegisterQueries(UE::Editor::DataStorage::
 			[&DataStorage](
 				IQueryContext& Context,
 				RowHandle WidgetRow,
-				const FTedsWidgetDataColumn& TedsWidgetDataColumn,
+				FTypedElementSlateWidgetReferenceColumn& Widget,
 				const FTypedElementRowReferenceColumn& Target)
 				{
 					RowHandle RowHandle = Target.Row;
 				
 					Context.RunSubquery(0, RowHandle, CreateSubqueryCallbackBinding(
-					[&TedsWidgetDataColumn, RowHandle, &Context, &DataStorage, WidgetRow](const FPrefabColumn& PrefabStatus)
+					[&Widget, RowHandle, &Context, &DataStorage, WidgetRow](const FPrefabColumn& PrefabStatus)
 					{
 						Context.PushCommand(FAddPrefabWidgetCommand{
 							.DataStorage = &DataStorage,
-							.TedsWidget = TedsWidgetDataColumn.TedsWidget,
+							.TedsWidget = Widget.TedsWidget,
 							.DataRow = RowHandle,
 							.WidgetRow = WidgetRow
 						});
