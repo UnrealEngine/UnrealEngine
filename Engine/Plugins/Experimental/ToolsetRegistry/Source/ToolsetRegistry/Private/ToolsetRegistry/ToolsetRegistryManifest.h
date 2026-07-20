@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 
+#include "ToolsetRegistry/ToolAccessMode.h"
+
 #include "ToolsetRegistryManifest.generated.h"
 
 USTRUCT()
@@ -30,6 +32,10 @@ struct FToolsetToolManifestEntry
 	// runtime.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	bool bRuntimeCallable = false;
+
+	// Authority the tool exercises, from meta=(AIAccessMode=...).
+	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
+	EToolAccessMode AccessMode = EToolAccessMode::Execute;
 };
 
 USTRUCT()

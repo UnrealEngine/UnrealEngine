@@ -18,12 +18,13 @@ namespace UE::ModelContextProtocol::Private
  */
 struct FToolsetRegistryToolAdapter : IModelContextProtocolTool
 {
-	FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema = nullptr);
+	FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema = nullptr, TSharedPtr<FJsonObject> InAnnotations = nullptr);
 
 	virtual FString GetName() const override { return ToolName; }
 	virtual FString GetDescription() const override { return Description; }
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override { return InputSchema; }
 	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const override { return OutputSchema; }
+	virtual TSharedPtr<FJsonObject> GetAnnotations() const override { return Annotations; }
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;
 
 private:
@@ -31,6 +32,7 @@ private:
 	FString Description;
 	TSharedPtr<FJsonObject> InputSchema;
 	TSharedPtr<FJsonObject> OutputSchema;
+	TSharedPtr<FJsonObject> Annotations;
 };
 
 /**

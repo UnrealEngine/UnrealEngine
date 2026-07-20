@@ -16,6 +16,7 @@
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/PluginManifestBaker.h"
+#include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -72,6 +73,28 @@ namespace
 				TEXT("Tool entry %s missing"), *ToolName.ToString()));
 		}
 		return Tool;
+	}
+
+	// Reads annotations.accessMode from a tool's per-tool JSON schema string. Adds a test
+	// error and returns empty on any structural problem.
+	FString GetToolAccessModeString(
+		FAutomationTestBase& Test, const FToolsetToolManifestEntry& Tool)
+	{
+		const TSharedPtr<FJsonObject> Schema =
+			UE::ToolsetRegistry::Internal::JsonStringToJsonObject(Tool.JsonSchema);
+		const TSharedPtr<FJsonObject>* Annotations = nullptr;
+		if (!Schema.IsValid() ||
+			!Schema->TryGetObjectField(TEXT("annotations"), Annotations) || !Annotations)
+		{
+			Test.AddError(TEXT("annotations object missing from tool schema"));
+			return FString();
+		}
+		FString AccessMode;
+		if (!(*Annotations)->TryGetStringField(TEXT("accessMode"), AccessMode))
+		{
+			Test.AddError(TEXT("accessMode missing from annotations"));
+		}
+		return AccessMode;
 	}
 }
 
@@ -235,6 +258,81 @@ void FManifestBakerSpec::Define()
 					{
 						TestTrue(TEXT("bRuntimeCallable"), Tool->bRuntimeCallable);
 					}
+				});
+			});
+
+			Describe(TEXT("access mode"), [this]()
+			{
+				It(TEXT("defaults an unannotated tool to Execute"), [this]()
+				{
+					if (FToolsetToolManifestEntry* Tool = FindToolOrError(
+						*this, Manifest.Get(), FName("DocumentedTool")))
+					{
+						TestEqual(TEXT("AccessMode"),
+							Tool->AccessMode, EToolAccessMode::Execute);
+						TestEqual(TEXT("annotations.accessMode"),
+							GetToolAccessModeString(*this, *Tool), FString(TEXT("execute")));
+					}
+				});
+
+				It(TEXT("captures Read from meta"), [this]()
+				{
+					if (FToolsetToolManifestEntry* Tool = FindToolOrError(
+						*this, Manifest.Get(), FName("ReadTool")))
+					{
+						TestEqual(TEXT("AccessMode"),
+							Tool->AccessMode, EToolAccessMode::Read);
+						TestEqual(TEXT("annotations.accessMode"),
+							GetToolAccessModeString(*this, *Tool), FString(TEXT("read")));
+					}
+				});
+
+				It(TEXT("captures Write from meta"), [this]()
+				{
+					if (FToolsetToolManifestEntry* Tool = FindToolOrError(
+						*this, Manifest.Get(), FName("WriteTool")))
+					{
+						TestEqual(TEXT("AccessMode"),
+							Tool->AccessMode, EToolAccessMode::Write);
+						TestEqual(TEXT("annotations.accessMode"),
+							GetToolAccessModeString(*this, *Tool), FString(TEXT("write")));
+					}
+				});
+			});
+
+			Describe(TEXT("an unrecognized access mode"), [this]()
+			{
+				It(TEXT("falls back to Execute and warns"), [this]()
+				{
+					FScopedRegistration BogusRegistration(
+						UBogusAccessModeToolset::StaticClass());
+					AddExpectedMessagePlain(
+						TEXT("is not one of Read/Write/Execute"), ELogVerbosity::Warning);
+					const TStrongObjectPtr<UToolsetRegistryManifest> BogusManifest(
+						BakeManifestForPlugin(TestPluginName, GetTransientPackage()));
+					if (!BogusManifest.IsValid())
+					{
+						AddError(TEXT("Manifest missing"));
+						return;
+					}
+					const FToolsetManifestEntry* Entry = BogusManifest->Toolsets.Find(
+						FName("ToolsetRegistryEditor.BogusAccessModeToolset"));
+					if (!Entry)
+					{
+						AddError(TEXT("Bogus toolset entry missing"));
+						return;
+					}
+					const FToolsetToolManifestEntry* Tool =
+						Entry->Tools.Find(FName("BogusModeTool"));
+					if (!Tool)
+					{
+						AddError(TEXT("BogusModeTool entry missing"));
+						return;
+					}
+					TestEqual(TEXT("AccessMode"),
+						Tool->AccessMode, EToolAccessMode::Execute);
+					TestEqual(TEXT("annotations.accessMode"),
+						GetToolAccessModeString(*this, *Tool), FString(TEXT("execute")));
 				});
 			});
 

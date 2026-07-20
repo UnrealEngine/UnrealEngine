@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Templates/ValueOrError.h"
 
+#include "ToolsetRegistry/ToolAccessMode.h"
+
 #include "ToolsetDefinition.generated.h"
 
 #define UE_API TOOLSETREGISTRY_API
@@ -13,6 +15,10 @@
 // UFunctions that define tools in this class should be static functions and be marked with
 //   meta = (AICallable) or meta = (AIRuntimeCallable). AIRuntimeCallable implies AICallable
 //   and additionally marks the tool as safe to dispatch from a cooked/runtime build.
+// A tool may declare how much authority it exercises with
+//   meta = (AIAccessMode = "Read"|"Write"|"Execute"). This is emitted in the tool's schema as
+//   annotations.accessMode so hosts can decide whether a call needs confirmation. Tools that
+//   declare no mode default to "Execute" (could do just about anything).
 // UFunctions which should be ignored by tools should be marked with meta = (AIIgnore)
 //   in order to silence errors about invalid UFunctions
 UCLASS(BlueprintType, Abstract, MinimalAPI)
@@ -38,6 +44,12 @@ public:
 	// cooked builds). Callers should only invoke this on functions that already passed
 	// IsFunctionAICallable.
 	UE_API static bool IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function);
+
+	// Returns the access mode declared by meta=(AIAccessMode="Read"|"Write"|"Execute").
+	// Defaults to EToolAccessMode::Execute when the function declares no mode or declares an
+	// unrecognized value (in the latter case a warning is logged). Callers should only invoke
+	// this on functions that already passed IsFunctionAICallable.
+	UE_API static EToolAccessMode GetFunctionAccessMode(const TObjectPtr<const UFunction>& Function);
 #endif
 };
 #undef UE_API

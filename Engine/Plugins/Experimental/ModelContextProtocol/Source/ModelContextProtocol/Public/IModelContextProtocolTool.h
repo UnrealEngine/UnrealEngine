@@ -65,7 +65,16 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const { return {}; }
 
 	/**
-	 * Executes this tool, performing the described operations, using Params as input, immediately returning a result. 
+	 * Returns an optional MCP tool annotations object (behavioral hints about the tool), or an
+	 * invalid shared pointer when the tool declares none. When present, it is emitted verbatim
+	 * as the tool's "annotations" field in tools/list. ToolsetRegistry tools populate this with
+	 * {"accessMode": "read"|"write"|"execute"}.
+	 * @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool
+	 */
+	virtual TSharedPtr<FJsonObject> GetAnnotations() const { return {}; }
+
+	/**
+	 * Executes this tool, performing the described operations, using Params as input, immediately returning a result.
 	 * @param Params	Input parameters. If GetInputJsonSchema returns a valid schema object, these parameters *should* adhere to said schema.
 	 *					Note: Schema adherence by MCP clients is assumed, not strictly checked internally.
 	 * @return 

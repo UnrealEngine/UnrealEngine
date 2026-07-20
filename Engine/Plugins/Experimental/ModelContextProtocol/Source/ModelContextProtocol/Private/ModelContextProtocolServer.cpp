@@ -765,6 +765,10 @@ bool FModelContextProtocolServer::ProcessListToolsJsonRpcCall(const FHttpServerR
 		{
 			ToolObject.Set(TEXT("outputSchema"), OutputJsonSchemaObject);
 		}
+		if (const TSharedPtr<FJsonObject> AnnotationsObject = Tool->GetAnnotations())
+		{
+			ToolObject.Set(TEXT("annotations"), AnnotationsObject);
+		}
 		ToolsArray.Add(ToolObject);
 	}
 

@@ -50,6 +50,36 @@ public:
 		return InText;
 	}
 
+	/** Tool that declares read-only access. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = Fake)
+	static FString ReadTool(const FString& InText)
+	{
+		return InText;
+	}
+
+	/** Tool that declares write access. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = Fake)
+	static FString WriteTool(const FString& InText)
+	{
+		return InText;
+	}
+
 	UFUNCTION(meta = (AIIgnore))
 	static void NotATool() {}
+};
+
+/** Fixture toolset whose one tool declares an unrecognized access mode. Kept separate from
+ *  UManifestBakerTestToolset so the fallback warning is isolated to the spec that expects it. */
+UCLASS(Blueprintable, Hidden)
+class UBogusAccessModeToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	/** Declares a bogus access mode; baking should warn and fall back to Execute. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Bogus"), Category = Fake)
+	static FString BogusModeTool(const FString& InText)
+	{
+		return InText;
+	}
 };

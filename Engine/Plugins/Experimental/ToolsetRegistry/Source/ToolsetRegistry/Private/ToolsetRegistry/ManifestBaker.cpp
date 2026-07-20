@@ -12,6 +12,7 @@
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 
@@ -28,6 +29,17 @@ namespace
 		static const FName WorldContextKey(TEXT("WorldContext"));
 
 		OutSchemaObject = Internal::ToolsetJson::StructToJsonSchema(Function);
+
+		// Access mode (annotations.accessMode) is emitted into the schema so hosts can gate
+		// dispatch, and mirrored onto the entry as a typed field. Defaults to Execute.
+		OutEntry.AccessMode = UToolsetDefinition::GetFunctionAccessMode(Function);
+		if (OutSchemaObject)
+		{
+			const TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
+			Annotations->SetStringField(
+				TEXT("accessMode"), ToAccessModeString(OutEntry.AccessMode));
+			OutSchemaObject->SetObjectField(TEXT("annotations"), Annotations);
+		}
 
 		// FName("") doesn't canonicalize to NAME_None in all paths, so an empty value
 		// would bypass the consumer's IsNone() fallback in MaybeSetWorldContextProperty.

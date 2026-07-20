@@ -273,11 +273,12 @@ namespace UE::ModelContextProtocol::Private
 	}
 }
 
-FToolsetRegistryToolAdapter::FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema)
+FToolsetRegistryToolAdapter::FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema, TSharedPtr<FJsonObject> InAnnotations)
 	: ToolName(InToolName)
 	, Description(InDescription)
 	, InputSchema(MoveTemp(InInputSchema))
 	, OutputSchema(MoveTemp(InOutputSchema))
+	, Annotations(MoveTemp(InAnnotations))
 {
 }
 
@@ -388,7 +389,14 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 			InputSchema = *InputSchemaField;
 		}
 
-		TSharedRef<FToolsetRegistryToolAdapter> Adapter = MakeShared<FToolsetRegistryToolAdapter>(ToolName, ToolDescription, InputSchema, OutputSchema);
+		TSharedPtr<FJsonObject> Annotations;
+		const TSharedPtr<FJsonObject>* AnnotationsField = nullptr;
+		if (ToolJsonObject->TryGetObjectField(TEXT("annotations"), AnnotationsField) && AnnotationsField)
+		{
+			Annotations = *AnnotationsField;
+		}
+
+		TSharedRef<FToolsetRegistryToolAdapter> Adapter = MakeShared<FToolsetRegistryToolAdapter>(ToolName, ToolDescription, InputSchema, OutputSchema, Annotations);
 		if (Module->AddTool(Adapter))
 		{
 			RegisteredAdapters.Add(Adapter);
