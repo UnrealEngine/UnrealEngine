@@ -422,10 +422,10 @@ void UModularTestRunnerUIStateSpec::Define()
 
 #if WITH_MODULAR_TEST_RUNNER
 
+using FTestItemPtr = ModularTestRunnerUICore::FTestItemPtr;
+
 namespace
 {
-	using FTestItemPtr = ModularTestRunnerUICore::FTestItemPtr;
-
 	// Fixture items carry no UObject, so display names are empty; the plugin name is the only controllable match string.
 	TSharedRef<TTextFilter<FTestItemPtr>> MakePluginNameTextFilter()
 	{
