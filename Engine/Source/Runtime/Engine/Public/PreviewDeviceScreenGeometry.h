@@ -51,8 +51,6 @@ struct FPreviewDeviceScreenGeometry
 	}
 };
 
-#if !UE_BUILD_SHIPPING
-
 /** Parses the top-level geometry fields of a preview device Json file. Returns false on read/parse failure. */
 ENGINE_API bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreviewDeviceScreenGeometry& OutGeometry);
 
@@ -61,5 +59,3 @@ ENGINE_API bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreview
  * orientation to TargetOrientation (quarter turns from landscape, left edge -> top edge per turn).
  */
 ENGINE_API FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation);
-
-#endif // !UE_BUILD_SHIPPING

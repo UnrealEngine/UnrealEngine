@@ -2,8 +2,6 @@
 
 #include "PreviewDeviceScreenGeometry.h"
 
-#if !UE_BUILD_SHIPPING
-
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
@@ -85,5 +83,3 @@ FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& G
 	}
 	return SafeZone;
 }
-
-#endif // !UE_BUILD_SHIPPING

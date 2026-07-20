@@ -7,8 +7,6 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-#if !UE_BUILD_SHIPPING
-
 /**
  * Draws a preview device's physical screen geometry (rounded corners, camera cutout, safe-area outline) over a viewport:
  * letterboxes to ScreenAspect, rotates the geometry by quarter turns, and paints feathered occlusion fans.
@@ -46,5 +44,3 @@ private:
 	TAttribute<FColor> CornerColor;
 	TAttribute<bool> DrawSafeZoneOutline;
 };
-
-#endif // !UE_BUILD_SHIPPING

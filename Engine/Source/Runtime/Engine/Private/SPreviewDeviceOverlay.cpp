@@ -2,8 +2,6 @@
 
 #include "SPreviewDeviceOverlay.h"
 
-#if !UE_BUILD_SHIPPING
-
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
@@ -18,10 +16,12 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogDevicePreviewOverlay, Log, All);
 
+#if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<bool> CVarPreviewDeviceDebugSafeZoneOutline(
 	TEXT("PreviewDeviceGeometry.DebugSafeZoneOutline"),
 	false,
 	TEXT("Draws the preview device's safe-area outline for debugging. The safe zones themselves apply to the UI regardless."));
+#endif
 
 void SPreviewDeviceOverlay::Construct(const FArguments& InArgs)
 {
@@ -214,6 +214,7 @@ int32 SPreviewDeviceOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	}
 	++Layer;
 
+#if !UE_BUILD_SHIPPING
 	// Safe-area outline (insets are 0..1 fractions of the screen); debug-only, hidden by default.
 	if (DrawSafeZoneOutline.Get() && CVarPreviewDeviceDebugSafeZoneOutline.GetValueOnGameThread())
 	{
@@ -233,10 +234,13 @@ int32 SPreviewDeviceOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		Pts.Add(FVector2D(Q0.X, Q0.Y));
 		FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), Pts, ESlateDrawEffect::None, FLinearColor(0.0f, 0.85f, 1.0f, 1.0f), true, 1.5f);
 	}
+#endif // !UE_BUILD_SHIPPING
 
 	return Layer;
 }
 
+// The bootstrap stays out of Shipping so shipped games cannot activate the overlay from the command line.
+#if !UE_BUILD_SHIPPING
 namespace
 {
 	// Applies the previewed device's safe area and geometry overlay to games launched with -PreviewDeviceGeometryJson.
@@ -353,5 +357,4 @@ namespace
 		GPreviewDeviceOverlayBootstrap.Init();
 	});
 }
-
 #endif // !UE_BUILD_SHIPPING
