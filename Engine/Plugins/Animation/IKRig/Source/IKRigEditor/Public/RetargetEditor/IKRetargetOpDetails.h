@@ -18,6 +18,8 @@
 #include "Retargeter/RetargetOps/ScaleGoalsOp.h"
 #include "IKRetargetOpDetails.generated.h"
 
+#define UE_API IKRIGEDITOR_API
+
 enum class EFKChainRotationMode : uint8;
 class FDetailWidgetRow;
 class IDetailChildrenBuilder;
@@ -34,9 +36,19 @@ public:
 		IPropertyTypeCustomizationUtils& InStructCustomizationUtils) override {};
 	// End IPropertyTypeCustomization
 	
-	bool LoadAndValidateStructToCustomize(
+	UE_API bool LoadAndValidateStructToCustomize(
 		const TSharedRef<IPropertyHandle>& InStructPropertyHandle,
 		const IPropertyTypeCustomizationUtils& InStructCustomizationUtils);
+
+	static UE_API void AddChildPropertiesInCategory(
+		const TSharedRef<IPropertyHandle>& InParentPropertyHandle,
+		IDetailChildrenBuilder& InChildBuilder,
+		const FName& InCategoryName,
+		const TArray<FName>& InPropertiesToIgnore = {});
+
+	static UE_API void AddBaseOpProperties(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder);
 
 	static void AddPropertyToGroup(
 		const TSharedRef<IPropertyHandle>& InPropertyHandle,
@@ -44,16 +56,6 @@ public:
 
 	static void AddChildPropertiesToCategoryGroups(
 		const TSharedRef<IPropertyHandle>& InParentPropertyHandle,
-		IDetailChildrenBuilder& ChildBuilder);
-
-	static void AddChildPropertiesInCategory(
-		const TSharedRef<IPropertyHandle>& InParentPropertyHandle,
-		IDetailChildrenBuilder& InChildBuilder,
-		const FName& InCategoryName,
-		const TArray<FName>& InPropertiesToIgnore = {});
-
-	static void AddBaseOpProperties(
-		TSharedRef<IPropertyHandle> StructPropertyHandle,
 		IDetailChildrenBuilder& ChildBuilder);
 
 protected:
@@ -457,3 +459,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Scale Goals Chain Settings")
 	FIKRetargetScaleGoalsChainSettings Settings;
 };
+
+#undef UE_API

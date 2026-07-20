@@ -13,6 +13,8 @@
 #include "Framework/Commands/UICommandList.h"
 #include "RigEditor/IKRigDetailCustomizations.h"
 
+#define UE_API IKRIGEDITOR_API
+
 class FTextFilterExpressionEvaluator;
 class FIKRigEditorController;
 class SIKRetargetChainMapList;
@@ -130,7 +132,7 @@ public:
 		SLATE_ARGUMENT(FChainMapListConfig, InChainMapListConfig)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	void ClearSelection() const;
 
@@ -185,3 +187,5 @@ private:
 	friend SIKRetargetChainMapRow;
 	friend FIKRetargetEditorController;
 };
+
+#undef UE_API

@@ -11,6 +11,7 @@
 
 #include "IKRigStructViewer.generated.h"
 
+#define UE_API IKRIGEDITOR_API
 
 class UIKRetargeterController;
 
@@ -169,7 +170,7 @@ public:
 	
 	void Initialize(FIKRigStructToView& InStructToWrap, const FName& InWrapperPropertyName);
 
-	void InitializeWithRetargeter(FIKRigStructToView& InStructToWrap, const FName& InWrapperPropertyName, UIKRetargeterController* InRetargeterController);
+	UE_API void InitializeWithRetargeter(FIKRigStructToView& InStructToWrap, const FName& InWrapperPropertyName, UIKRetargeterController* InRetargeterController);
 
 	virtual bool IsValid() const override;
 
@@ -177,7 +178,7 @@ public:
 
 	bool IsPropertyHidden(const FName& InPropertyName) const { return PropertiesToHide.Contains(InPropertyName); };
 
-	void SetPropertyHidden(const FName& InPropertyName, bool bHidden);
+	UE_API void SetPropertyHidden(const FName& InPropertyName, bool bHidden);
 
 	void UpdateWrappedStructWithLatestValues();
 
@@ -291,3 +292,5 @@ private:
 	UPROPERTY(Transient)
 	TMap<TSubclassOf<UIKRigStructWrapperBase>, FIKRigStructWrapperBucket> Pool;
 };
+
+#undef UE_API
