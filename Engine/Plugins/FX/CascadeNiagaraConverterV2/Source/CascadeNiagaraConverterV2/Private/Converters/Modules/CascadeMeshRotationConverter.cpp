@@ -12,9 +12,6 @@
 
 using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
 
-// MakeQuaternion "Quaternion From" mode index that selects the X/Y/Z euler inputs (rotation about X, Y, Z axes).
-static constexpr int32 GMakeQuaternionFromXYZ = 2;
-
 void CascadeConvMeshRotation::ApplyInitialMeshOrientation(UCascadeConvEmitterContext* Emitter, UDistribution* RollPitchYaw, bool bNormalizedAngle, bool bInheritParent)
 {
 	using namespace CascadeConv;
@@ -30,7 +27,7 @@ void CascadeConvMeshRotation::ApplyInitialMeshOrientation(UCascadeConvEmitterCon
 	};
 
 	UCascadeConvScriptContext* QuatScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeQuaternion)));
-	QuatScript->SetParameter(TEXT("Quaternion From"), CreateScriptInputInt(GMakeQuaternionFromXYZ));
+	QuatScript->SetParameter(TEXT("Quaternion From"), CreateScriptInputInt(CascadeConvPaths::MakeQuaternionFromXYZ));
 	QuatScript->SetParameter(TEXT("Angle Type"), CreateScriptInputEnum(CascadeConvPaths::Enum_AngleInput, bNormalizedAngle ? TEXT("Normalized Angle (0-1)") : TEXT("Degrees")));
 	QuatScript->SetParameter(TEXT("X"), Component(EComp::X));
 	QuatScript->SetParameter(TEXT("Y"), Component(EComp::Y));

@@ -64,6 +64,7 @@ namespace CascadeConvPaths
 	inline const TCHAR* const Script_AccelerationForce = TEXT("/Niagara/Modules/Update/Forces/AccelerationForce.AccelerationForce");
 	inline const TCHAR* const Script_AddVelocity = TEXT("/Niagara/Modules/Spawn/Velocity/AddVelocity.AddVelocity");
 	inline const TCHAR* const Script_AddVelocityFromPoint = TEXT("/Niagara/Modules/Spawn/Velocity/AddVelocityFromPoint.AddVelocityFromPoint");
+	inline const TCHAR* const Script_ApplyVectorField = TEXT("/Niagara/VectorFields/ApplyVectorField.ApplyVectorField");
 	inline const TCHAR* const Script_BeamEmitterSetup = TEXT("/Niagara/Modules/Beams/BeamEmitterSetup.BeamEmitterSetup");
 	inline const TCHAR* const Script_CameraOffset = TEXT("/Niagara/Modules/Update/Camera/CameraOffset.CameraOffset");
 	inline const TCHAR* const Script_Collision = TEXT("/Niagara/Modules/Collision/Collision.Collision");
@@ -84,6 +85,7 @@ namespace CascadeConvPaths
 	inline const TCHAR* const Script_ParticleState = TEXT("/Niagara/Modules/Update/Lifetime/ParticleState.ParticleState");
 	inline const TCHAR* const Script_PointAttractor = TEXT("/Niagara/Modules/Update/Forces/PointAttractionForce.PointAttractionForce");
 	inline const TCHAR* const Script_ReceiveLocationEvent = TEXT("/Niagara/Modules/Events/ReceiveLocationEvent.ReceiveLocationEvent");
+	inline const TCHAR* const Script_SampleVectorField = TEXT("/Niagara/VectorFields/SampleVectorField.SampleVectorField");
 	inline const TCHAR* const Script_ScaleColor = TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor");
 	inline const TCHAR* const Script_ScaleMeshSize = TEXT("/Niagara/Modules/Update/Size/ScaleMeshSize.ScaleMeshSize");
 	inline const TCHAR* const Script_ScaleMeshSizeBySpeed = TEXT("/Niagara/Modules/Update/Size/ScaleMeshSizeBySpeed.ScaleMeshSizeBySpeed");
@@ -140,6 +142,10 @@ namespace CascadeConvPaths
 	inline const TCHAR* const Enum_VelocityMode = TEXT("/Niagara/Enums/Utility/ENiagara_VelocityMode.ENiagara_VelocityMode");
 	inline const TCHAR* const Enum_Vector3Channels = TEXT("/Niagara/Enums/ENiagaraVector3_Channels.ENiagaraVector3_Channels");
 	inline const TCHAR* const Enum_WrapClamp = TEXT("/Niagara/Enums/ENiagara_WrapClamp.ENiagara_WrapClamp");
+
+	// Enum values
+	// MakeQuaternion DI "Quaternion From" == build from X/Y/Z Euler angles.
+	inline constexpr int32 MakeQuaternionFromXYZ = 2;
 
 	// Empty emitter template
 	inline const TCHAR* const Template_CompletelyEmpty = TEXT("/Niagara/DefaultAssets/Templates/CascadeConversion/CompletelyEmpty");
