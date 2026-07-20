@@ -943,9 +943,7 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 		bLODDistanceIsValid = false;
 	}
 
-	TotalGPUParamSize = 0;
-	ActiveGPUEmitterCount = 0;
-	GPUParamIncludeInterpolation = false;
+	bHasActiveGPUEmitters = false;
 	// Note: We do not need to update our bounds here as they are still valid
 
 	if (!::IsValid(System) || IsDisabled())
@@ -2686,10 +2684,7 @@ void FNiagaraSystemInstance::Tick_Concurrent(bool bEnqueueGPUTickIfNeeded)
 
 	FNiagaraCrashReporterScope CRScope(this);
 
-	// Reset values that will be accumulated during emitter tick.
-	TotalGPUParamSize = 0;
-	ActiveGPUEmitterCount = 0;
-	GPUParamIncludeInterpolation = false;
+	bHasActiveGPUEmitters = false;
 
 	if (IsComplete() || !::IsValid(System) || CachedDeltaSeconds < SMALL_NUMBER)
 	{
@@ -2731,8 +2726,6 @@ void FNiagaraSystemInstance::Tick_Concurrent(bool bEnqueueGPUTickIfNeeded)
 		}
 	}
 
-	int32 TotalCombinedParamStoreSize = 0;
-
 	// now tick all emitters
 	for (const FNiagaraEmitterExecutionIndex& EmitterExecIdx : EmitterExecutionOrder)
 	{
@@ -2743,35 +2736,17 @@ void FNiagaraSystemInstance::Tick_Concurrent(bool bEnqueueGPUTickIfNeeded)
 		}
 
 		//-TODO:Stateless: Avoid Casting
-		if (!Emitter.IsComplete() && Emitter.GetSimTarget() == ENiagaraSimTarget::GPUComputeSim)
+		if (!bHasActiveGPUEmitters && !Emitter.IsComplete() && Emitter.GetSimTarget() == ENiagaraSimTarget::GPUComputeSim)
 		{
 			if (FNiagaraEmitterInstanceImpl* StatefulEmitter = Emitter.AsStateful())
 			{
-				// Handle edge case where an emitter was set to inactive on the first frame by scalability
-				// Since it will not tick we should not execute a GPU tick for it, this test must be symeterical with FNiagaraGPUSystemTick::Init
 				const bool bIsInactive = (StatefulEmitter->GetExecutionState() == ENiagaraExecutionState::Inactive) || (StatefulEmitter->GetExecutionState() == ENiagaraExecutionState::InactiveClear);
-				if (StatefulEmitter->HasTicked() || !bIsInactive)
+				if ((StatefulEmitter->HasTicked() || !bIsInactive) && StatefulEmitter->GetGPUContext() != nullptr)
 				{
-					if (const FNiagaraComputeExecutionContext* GPUContext = StatefulEmitter->GetGPUContext())
-					{
-						const int32 InterpFactor = GPUContext->HasInterpolationParameters ? 2 : 1;
-
-						TotalCombinedParamStoreSize += InterpFactor * GPUContext->GetConstantBufferSize();
-						GPUParamIncludeInterpolation = GPUContext->HasInterpolationParameters || GPUParamIncludeInterpolation;
-						ActiveGPUEmitterCount++;
-					}
+					bHasActiveGPUEmitters = true;
 				}
 			}
 		}
-	}
-
-	if (ActiveGPUEmitterCount)
-	{
-		const int32 InterpFactor = GPUParamIncludeInterpolation ? 2 : 1;
-
-		TotalGPUParamSize = InterpFactor * (sizeof(FNiagaraGlobalParameters) + sizeof(FNiagaraSystemParameters) + sizeof(FNiagaraOwnerParameters));
-		TotalGPUParamSize += InterpFactor * ActiveGPUEmitterCount * sizeof(FNiagaraEmitterParameters);
-		TotalGPUParamSize += TotalCombinedParamStoreSize;
 	}
 
 	// Update local bounds

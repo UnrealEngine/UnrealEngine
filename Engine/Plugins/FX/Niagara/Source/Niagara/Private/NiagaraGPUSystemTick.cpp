@@ -6,7 +6,7 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystem.h"
 
-namespace NiagaraLoggingCVars
+namespace NiagaraGPUSystemTickPrivate
 {
 	static bool bEmitGPUTickGenErrors = true;
 	static FAutoConsoleVariableRef CVarEmitGPUTickGenErrors(
@@ -15,6 +15,33 @@ namespace NiagaraLoggingCVars
 		TEXT("If true, we will emit errors to the log when Niagara GPU Ticks have critical errors."),
 		ECVF_Default
 	);
+
+	static FNiagaraComputeExecutionContext* GetGPUTickEmitterContext(FNiagaraEmitterInstance& EmitterInstance)
+	{
+		if (EmitterInstance.IsComplete())
+		{
+			return nullptr;
+		}
+
+		FNiagaraEmitterInstanceImpl* EmitterInstanceImpl = EmitterInstance.AsStateful();
+		if (EmitterInstanceImpl == nullptr)
+		{
+			return nullptr;
+		}
+
+		FNiagaraComputeExecutionContext* GPUContext = EmitterInstance.GetGPUContext();
+		if (GPUContext == nullptr || EmitterInstance.GetEmitter() == nullptr || EmitterInstance.GetSimTarget() != ENiagaraSimTarget::GPUComputeSim)
+		{
+			return nullptr;
+		}
+
+		// Never ticked (e.g. inactive on its first frame by scalability), so no GPU state to dispatch yet.
+		if (EmitterInstanceImpl->HasTicked() == false)
+		{
+			return nullptr;
+		}
+		return GPUContext;
+	}
 }
 
 #if NIAGARA_VALIDATE_NDIPROXY_REFS
@@ -83,13 +110,41 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 		}
 	}
 
-	check(MAX_uint32 > InSystemInstance->ActiveGPUEmitterCount);
+	// Determine active emitter count / interpolation / Parameter Store Size
+	const TConstArrayView<FNiagaraEmitterExecutionIndex> EmitterExecutionOrder = InSystemInstance->GetEmitterExecutionOrder();
+
+	uint32 ActiveGPUEmitterCount = 0;
+	bool bIncludeInterpolationParameters = false;
+	uint32 TotalCombinedParamStoreSize = 0;
+	for (const FNiagaraEmitterExecutionIndex& EmiterExecIndex : EmitterExecutionOrder)
+	{
+		FNiagaraEmitterInstance& EmitterInstance = InSystemInstance->GetEmitters()[EmiterExecIndex.EmitterIndex].Get();
+		if (const FNiagaraComputeExecutionContext* GPUContext = NiagaraGPUSystemTickPrivate::GetGPUTickEmitterContext(EmitterInstance))
+		{
+			bIncludeInterpolationParameters |= GPUContext->HasInterpolationParameters;
+			TotalCombinedParamStoreSize += (GPUContext->HasInterpolationParameters ? 2 : 1) * GPUContext->GetConstantBufferSize();
+			++ActiveGPUEmitterCount;
+		}
+	}
+
+	check(MAX_uint32 > ActiveGPUEmitterCount);
+
+	// Skip if ActiveGPUEmitterCount is zero
+	if (ActiveGPUEmitterCount == 0)
+	{
+		InstanceCount = 0;
+		return;
+	}
+
+	const int32 InterpFactor = bIncludeInterpolationParameters ? 2 : 1;
 
 	// Layout our packet.
-	const uint32 PackedDispatchesSize = InSystemInstance->ActiveGPUEmitterCount * sizeof(FNiagaraComputeInstanceData);
+	const uint32 PackedDispatchesSize = ActiveGPUEmitterCount * sizeof(FNiagaraComputeInstanceData);
 	// We want the Params after the instance data to be aligned so we can upload to the gpu.
 	uint32 PackedDispatchesSizeAligned = Align(PackedDispatchesSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
-	uint32 TotalParamSize = InSystemInstance->TotalGPUParamSize;
+	uint32 TotalParamSize = InterpFactor * (sizeof(FNiagaraGlobalParameters) + sizeof(FNiagaraSystemParameters) + sizeof(FNiagaraOwnerParameters));
+	TotalParamSize += InterpFactor * ActiveGPUEmitterCount * sizeof(FNiagaraEmitterParameters);
+	TotalParamSize += TotalCombinedParamStoreSize;
 
 	uint32 TotalPackedBufferSize = PackedDispatchesSizeAligned + TotalParamSize;
 
@@ -97,11 +152,6 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 
 	FNiagaraComputeInstanceData* Instances = (FNiagaraComputeInstanceData*)(InstanceData_ParamData_Packed);
 	uint8* ParamDataBufferPtr = InstanceData_ParamData_Packed + PackedDispatchesSizeAligned;
-
-	// we want to include interpolation parameters (current and previous frame) if any of the emitters in the system
-	// require it
-	const bool bIncludeInterpolationParameters = InSystemInstance->GPUParamIncludeInterpolation;
-	const int32 InterpFactor = bIncludeInterpolationParameters ? 2 : 1;
 
 	GlobalParamData = ParamDataBufferPtr;
 	SystemParamData = GlobalParamData + InterpFactor * sizeof(FNiagaraGlobalParameters);
@@ -127,7 +177,6 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 	uint32 InstanceIndex = 0;
 	bool bStartNewOverlapGroup = false;
 
-	const TConstArrayView<FNiagaraEmitterExecutionIndex> EmitterExecutionOrder = InSystemInstance->GetEmitterExecutionOrder();
 	for (const FNiagaraEmitterExecutionIndex& EmiterExecIndex : EmitterExecutionOrder)
 	{
 		// The dependency resolution code does not consider CPU and GPU emitters separately, so the flag which marks the start of a new overlap group can be set on either
@@ -137,36 +186,9 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 		const uint32 EmitterIdx = EmiterExecIndex.EmitterIndex;
 		if (FNiagaraEmitterInstance* EmitterInstance = &InSystemInstance->GetEmitters()[EmitterIdx].Get())
 		{
-			if ( EmitterInstance->IsComplete() )
+			FNiagaraComputeExecutionContext* GPUContext = NiagaraGPUSystemTickPrivate::GetGPUTickEmitterContext(*EmitterInstance);
+			if (GPUContext == nullptr)
 			{
-				continue;
-			}
-
-			FNiagaraEmitterInstanceImpl* EmitterInstanceImpl = EmitterInstance->AsStateful();
-			if (!EmitterInstanceImpl)
-			{
-				continue;
-			}
-
-			FNiagaraComputeExecutionContext* GPUContext = EmitterInstance->GetGPUContext();
-			if (!EmitterInstance->GetEmitter() || !GPUContext || EmitterInstance->GetSimTarget() != ENiagaraSimTarget::GPUComputeSim)
-			{
-				continue;
-			}
-
-			// Handle edge case where an emitter was set to inactive on the first frame by scalability
-			// In which case it will never have ticked so we should not execute a GPU tick for this until it becomes active
-			// See FNiagaraSystemInstance::Tick_Concurrent for details
-			if (EmitterInstanceImpl->HasTicked() == false)
-			{
-				ensure((EmitterInstance->GetExecutionState() == ENiagaraExecutionState::Inactive) || (EmitterInstance->GetExecutionState() == ENiagaraExecutionState::InactiveClear));
-				continue;
-			}
-
-			// If we require interpolated parameters but the tick was not flagged to include them we can't run this emitter as it will read garbage memory in GetXXXParameters
-			if (GPUContext->HasInterpolationParameters && !bIncludeInterpolationParameters)
-			{
-				UE_LOGF(LogNiagara, Warning, "GPU Context needed interpolated parameters, but the system instance tick didn't think we needed to for simulation (%ls).  Emiiter will be skipped.", GPUContext->GetDebugSimName());
 				continue;
 			}
 
@@ -230,7 +252,7 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 				{
 					bHasErrors = true;
 
-					if(NiagaraLoggingCVars::bEmitGPUTickGenErrors)
+					if(NiagaraGPUSystemTickPrivate::bEmitGPUTickGenErrors)
 					{
 						UE_LOGF(LogNiagara, Error, "Error Generating GPU Tick. Null DI Proxy!\nUse cmd \"fx.Niagara.Logging.EmitGPUGenTickErrors false\" to suppress these errors.\nNiagara System: %ls\nData Interface:%ls", *InSystemInstance->GetSystem()->GetPathName(), DI ? *DI->GetPathName() : TEXT("null DI!"));
 					}
@@ -325,7 +347,7 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 		}
 	}
 
-	ensureMsgf(InSystemInstance->ActiveGPUEmitterCount == InstanceIndex, TEXT("Mismatch in simulation calculated active emitters and tick 'actual' active emitters."));
+	ensureMsgf(ActiveGPUEmitterCount == InstanceIndex, TEXT("GPU tick sizing / fill passes disagreed on active emitter count (%u vs %u)."), ActiveGPUEmitterCount, InstanceIndex);
 	InstanceCount = InstanceIndex;
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	InstanceDataDebuggingOnly = GetInstances();

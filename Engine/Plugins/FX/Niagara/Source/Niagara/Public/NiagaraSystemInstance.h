@@ -299,7 +299,7 @@ public:
 	NIAGARA_API void SetForceSolo(bool bForceSolo);
 	inline bool IsSolo() const { return bSolo; }
 
-	inline bool NeedsGPUTick() const { return ActiveGPUEmitterCount > 0 /*&& Component->IsRegistered()*/ && !IsComplete();}
+	inline bool NeedsGPUTick() const { return bHasActiveGPUEmitters && !IsComplete(); }
 
 	FNiagaraSystemGpuComputeProxy* GetSystemGpuComputeProxy() { return SystemGpuComputeProxy.Get(); }
 
@@ -637,9 +637,6 @@ private:
 	uint8 bNeedsUIResync : 1;
 #endif
 
-public:
-	uint8 GPUParamIncludeInterpolation : 1 = false;
-
 private:
 
 	/** Graph event to track pending concurrent work. */
@@ -682,9 +679,7 @@ public:
 
 	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
-	// Transient data that is accumulated during tick.
-	uint32 TotalGPUParamSize = 0;
-	uint32 ActiveGPUEmitterCount = 0;
+	bool bHasActiveGPUEmitters = false;
 
 	int32 GPUDataInterfaceInstanceDataSize = 0;
 	TArray<TPair<TWeakObjectPtr<UNiagaraDataInterface>, int32>> GPUDataInterfaces;
