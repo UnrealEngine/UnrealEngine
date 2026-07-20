@@ -164,7 +164,7 @@ function createGraph(changes) {
 		const changeDetails = changes[change]
 		let attrs = [
 			['label', `<<b>${getStreamGraphName(changeDetails.streamDisplayName)}</b><br/>${change}>`],
-			['tooltip', `"${changeDetails.swarmLink}"` || `"CL# ${change}"`],
+			['tooltip', changeDetails.swarmLink ? `"${changeDetails.swarmLink}"` : `"CL# ${change}"`],
 			['target', `"_blank"`],
 			['margin', `"0.5,0.1"`],
 			['fontsize', 15],
