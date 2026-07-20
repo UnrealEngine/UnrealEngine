@@ -192,6 +192,8 @@ private:
 	{
 		FRDGTextureRef SkyAtmosphereViewLutTexture = nullptr;
 		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolume = nullptr;
+		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly = nullptr;
+		FRDGTextureRef SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = nullptr;
 	};
 
 	FSceneRenderer* SceneRenderer = nullptr;
