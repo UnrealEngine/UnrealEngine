@@ -1005,7 +1005,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				Sample.TransmissionPathValue	= TransmissionThroughput * PhaseFunction;
 				Sample.TransmissionPDF			= 1.0f / (4.0f * PI);		// SUBSTRATE_TODO this currently match the uniform sphere sampling from SubstrateImportanceSampleBSDF
 
-				Sample.IntegratedDiffuseValue += (ShadowTerms.TransmissionShadow * AreaLight.Falloff) * AreaLight.FalloffColor * Sample.TransmissionPathValue;
+				Sample.IntegratedDiffuseValue += (ShadowTerms.TransmissionShadow * AreaLight.Falloff) * AreaLight.FalloffColor * Sample.TransmissionPathValue * DiffuseColor;
 			}
 			#endif
 			#endif
