@@ -173,6 +173,46 @@ struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and wil
 };
 
 USTRUCT()
+struct FPIEPreviewDeviceRoundedCorner
+{
+	GENERATED_USTRUCT_BODY()
+
+	// Corner index 0..3 (top-left, top-right, bottom-right, bottom-left), matching telemetry "pos".
+	UPROPERTY()
+	int32 Position = 0;
+	UPROPERTY()
+	float Radius = 0.0f;
+	UPROPERTY()
+	float CenterX = 0.0f;
+	UPROPERTY()
+	float CenterY = 0.0f;
+};
+
+USTRUCT()
+struct FPIEPreviewDeviceCutout
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	float Left = 0.0f;
+	UPROPERTY()
+	float Top = 0.0f;
+	UPROPERTY()
+	float Right = 0.0f;
+	UPROPERTY()
+	float Bottom = 0.0f;
+};
+
+namespace PIEPreviewDeviceGeometry
+{
+	/**
+	 * Android DisplayCutout bounding rects run to the display edges, but the physical hole does not. A rect flush with
+	 * exactly one edge and deeper than its tight axis is squared into a punch-hole; anything else keeps a 25% min-dim edge gap.
+	 */
+	PIEPREVIEWDEVICESPECIFICATION_API void NormalizeCutoutRects(TArray<FPIEPreviewDeviceCutout>& InOutCutouts, float DisplayWidth, float DisplayHeight);
+}
+
+USTRUCT()
 struct FPIEPreviewDeviceSpecifications
 {
 	GENERATED_USTRUCT_BODY()
@@ -203,6 +243,13 @@ struct FPIEPreviewDeviceSpecifications
 
 	UPROPERTY()
 	TArray<float> ScaleFactors;
+
+	// Corners and cutouts are pixels in ResolutionX x ResolutionY space, recorded in the device's native orientation.
+	UPROPERTY()
+	TArray<FPIEPreviewDeviceRoundedCorner> RoundedCorners;
+
+	UPROPERTY()
+	TArray<FPIEPreviewDeviceCutout> Cutouts;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY(meta = (DeprecatedProperty))

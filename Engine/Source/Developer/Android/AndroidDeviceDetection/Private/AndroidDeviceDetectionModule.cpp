@@ -780,6 +780,82 @@ private:
 							NewDeviceInfo.InsetsRight = FCString::Atof(*RegexMatcher.GetCaptureGroup(3)) / NewDeviceInfo.ResolutionX;
 							NewDeviceInfo.InsetsBottom = FCString::Atof(*RegexMatcher.GetCaptureGroup(4)) / NewDeviceInfo.ResolutionY;
 						}
+
+						// The same initcutout line carries the cutout bounding rects; unused edges report zero-area rects.
+						const int32 CutoutStart = WindowDisplaysOutput.Find(TEXT("initcutout"));
+						if (CutoutStart != INDEX_NONE)
+						{
+							int32 LineEnd = WindowDisplaysOutput.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromStart, CutoutStart);
+							if (LineEnd == INDEX_NONE)
+							{
+								LineEnd = WindowDisplaysOutput.Len();
+							}
+							const int32 BoundsStart = WindowDisplaysOutput.Find(TEXT("boundingrect"), ESearchCase::CaseSensitive, ESearchDir::FromStart, CutoutStart);
+							if (BoundsStart != INDEX_NONE && BoundsStart < LineEnd)
+							{
+								const FString BoundsSegment = WindowDisplaysOutput.Mid(BoundsStart, LineEnd - BoundsStart);
+								const FRegexPattern RectPattern(TEXT("rect\\((\\d+),\\s*(\\d+)\\s*-\\s*(\\d+),\\s*(\\d+)\\)"));
+								FRegexMatcher RectMatcher(RectPattern, BoundsSegment);
+								while (RectMatcher.FindNext())
+								{
+									FAndroidDeviceCutout Cutout;
+									Cutout.Left = FCString::Atof(*RectMatcher.GetCaptureGroup(1));
+									Cutout.Top = FCString::Atof(*RectMatcher.GetCaptureGroup(2));
+									Cutout.Right = FCString::Atof(*RectMatcher.GetCaptureGroup(3));
+									Cutout.Bottom = FCString::Atof(*RectMatcher.GetCaptureGroup(4));
+									if (Cutout.Right - Cutout.Left > 0.0f && Cutout.Bottom - Cutout.Top > 0.0f)
+									{
+										NewDeviceInfo.Cutouts.Add(Cutout);
+									}
+								}
+							}
+						}
+					}
+
+					// Rounded corners live in the display dump (Android 12+); older devices simply report none.
+					FString DisplayDumpOutput;
+					const FString DisplayDumpCommand = FString::Printf(TEXT("-s %s shell dumpsys display"), *SerialNumber);
+					if (ExecuteAdbCommand(*DisplayDumpCommand, &DisplayDumpOutput))
+					{
+						DisplayDumpOutput = DisplayDumpOutput.ToLower();
+						// Corners for the primary panel only: cut at the second display record so foldable cover panels cannot contribute.
+						const int32 FirstRecord = DisplayDumpOutput.Find(TEXT("displaydeviceinfo"));
+						if (FirstRecord != INDEX_NONE)
+						{
+							const int32 SecondRecord = DisplayDumpOutput.Find(TEXT("displaydeviceinfo"), ESearchCase::CaseSensitive, ESearchDir::FromStart, FirstRecord + 1);
+							if (SecondRecord != INDEX_NONE)
+							{
+								DisplayDumpOutput.LeftInline(SecondRecord);
+							}
+						}
+						const FRegexPattern CornerPattern(TEXT("roundedcorner\\{position=(\\w+),\\s*radius=(\\d+),\\s*center=point\\((\\d+),\\s*(\\d+)\\)\\}"));
+						FRegexMatcher CornerMatcher(CornerPattern, DisplayDumpOutput);
+						int32 SeenPositionsMask = 0;
+						while (CornerMatcher.FindNext())
+						{
+							const FString PositionName = CornerMatcher.GetCaptureGroup(1);
+							int32 Position = INDEX_NONE;
+							if (PositionName == TEXT("topleft")) { Position = 0; }
+							else if (PositionName == TEXT("topright")) { Position = 1; }
+							else if (PositionName == TEXT("bottomright")) { Position = 2; }
+							else if (PositionName == TEXT("bottomleft")) { Position = 3; }
+							// The dump can repeat the block; keep the first valid occurrence per position.
+							if (Position == INDEX_NONE || (SeenPositionsMask & (1 << Position)) != 0)
+							{
+								continue;
+							}
+
+							FAndroidDeviceRoundedCorner Corner;
+							Corner.Position = Position;
+							Corner.Radius = FCString::Atof(*CornerMatcher.GetCaptureGroup(2));
+							Corner.CenterX = FCString::Atof(*CornerMatcher.GetCaptureGroup(3));
+							Corner.CenterY = FCString::Atof(*CornerMatcher.GetCaptureGroup(4));
+							if (Corner.Radius > 0.0f)
+							{
+								SeenPositionsMask |= 1 << Position;
+								NewDeviceInfo.RoundedCorners.Add(Corner);
+							}
+						}
 					}
 				}
 
@@ -1097,6 +1173,25 @@ public:
 			DeviceSpecs.ResolutionYImmersiveMode = 0;
 			DeviceSpecs.PPI = DeviceInfo->DeviceDPI;
 			DeviceSpecs.ScaleFactors = { 0.25f, 0.5f, 0.75f, 1.0f };
+
+			// Physical screen geometry for the preview overlay, when the device reported it.
+			for (const FAndroidDeviceRoundedCorner& Corner : DeviceInfo->RoundedCorners)
+			{
+				FPIEPreviewDeviceRoundedCorner& OutCorner = DeviceSpecs.RoundedCorners.AddDefaulted_GetRef();
+				OutCorner.Position = Corner.Position;
+				OutCorner.Radius = Corner.Radius;
+				OutCorner.CenterX = Corner.CenterX;
+				OutCorner.CenterY = Corner.CenterY;
+			}
+			for (const FAndroidDeviceCutout& Cutout : DeviceInfo->Cutouts)
+			{
+				FPIEPreviewDeviceCutout& OutCutout = DeviceSpecs.Cutouts.AddDefaulted_GetRef();
+				OutCutout.Left = Cutout.Left;
+				OutCutout.Top = Cutout.Top;
+				OutCutout.Right = Cutout.Right;
+				OutCutout.Bottom = Cutout.Bottom;
+			}
+			PIEPreviewDeviceGeometry::NormalizeCutoutRects(DeviceSpecs.Cutouts, (float)DeviceSpecs.ResolutionX, (float)DeviceSpecs.ResolutionY);
 
 			// Android specific values
 			DeviceSpecs.AndroidProperties.Version = ANDROID_DEVICE_PROPERTIES_VERSION;

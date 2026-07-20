@@ -89,7 +89,9 @@ void FLevelViewportCommands::RegisterCommands()
 
 	UI_COMMAND( ToggleCinematicPreview, "Allow Cinematic Control", "If enabled, allows cinematic (Sequencer) previews to play in this viewport", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ToggleAllowConstrainedAspectRatioInPreview, "Constrained Aspect Ratio Preview", "Allows this viewport to have a Constrained Aspect Ratio in Preview", EUserInterfaceActionType::ToggleButton, FInputChord() );
-	UI_COMMAND( ToggleFlipConstrainedAspectRatioInPreview, "Flip Constrained Aspect Ratio Preview", "Flip the Constrained Aspect Ratio in Preview", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ToggleFlipConstrainedAspectRatioInPreview, "Rotate Constrained Aspect Ratio Preview", "Rotates the preview orientation a quarter turn: landscape, portrait, reverse landscape, reverse portrait", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ToggleShowPreviewDeviceGeometryOverlay, "Show Device Geometry", "Draw the preview device's rounded corners and camera cutout over the preview", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ToggleShowPreviewDeviceSafeZones, "Apply Device Safe Zones", "Apply the preview device's safe zones to the UI (outline drawable via PreviewDeviceGeometry.DebugSafeZoneOutline); requires Show Device Geometry", EUserInterfaceActionType::ToggleButton, FInputChord() );
 
 	UI_COMMAND( FindInLevelScriptBlueprint, "Find In Level Script", "Finds references of a selected actor in the level script blueprint", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::K) );
 	UI_COMMAND(

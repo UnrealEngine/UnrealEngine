@@ -323,21 +323,26 @@ void FAndroidDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FStri
 		bNeedPortrait = true;
 	}
 
-	if (bNeedPortrait)
+	// Insets are recorded in the captured orientation; rotate only when it differs from the game's (portrait top -> landscape left).
+	const bool bRecordedPortrait = ResolutionY >= ResolutionX;
+	if (bNeedPortrait == bRecordedPortrait)
 	{
-		SafeZones.X = InsetsLeft;
-		SafeZones.Y = InsetsTop;
-		SafeZones.Z = InsetsRight;
-		SafeZones.W = InsetsBottom;
-		ConstrainedAspectRatio = float(ResolutionX) / float(ResolutionY);
+		SafeZones = FVector4f(InsetsLeft, InsetsTop, InsetsRight, InsetsBottom);
+	}
+	else if (bNeedPortrait)
+	{
+		SafeZones = FVector4f(InsetsBottom, InsetsLeft, InsetsTop, InsetsRight);
 	}
 	else
 	{
-		SafeZones.X = InsetsTop;
-		SafeZones.Y = InsetsRight;
-		SafeZones.Z = InsetsBottom;
-		SafeZones.W = InsetsLeft;
-		ConstrainedAspectRatio = float(ResolutionY) / float(ResolutionX);
+		SafeZones = FVector4f(InsetsTop, InsetsRight, InsetsBottom, InsetsLeft);
+	}
+
+	const float LongAxis = float(FMath::Max(ResolutionX, ResolutionY));
+	const float ShortAxis = float(FMath::Min(ResolutionX, ResolutionY));
+	if (ShortAxis > 0.0f)
+	{
+		ConstrainedAspectRatio = bNeedPortrait ? (ShortAxis / LongAxis) : (LongAxis / ShortAxis);
 	}
 	FAndroidDeviceProfileSelector::SetSelectorProperties(SelectorPropertiesIn);
 }

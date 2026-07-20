@@ -30,6 +30,7 @@
 #include "Templates/PimplPtr.h"
 #include "Templates/UniqueObj.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "PreviewDeviceScreenGeometry.h"
 #include "RHIShaderPlatform.h"
 // FActorLabelUtilities now lives in EditorFramework; forwarded here so existing consumers keep compiling.
 #include "Editor/ActorLabelUtilities.h"
@@ -273,6 +274,9 @@ struct FPreviewPlatformInfo
 	/** Preview Shader Platform Name */
 	FName PreviewShaderPlatformName;
 
+	/** Physical screen geometry of the previewed device (set via "Preview via Json"); drawn by the device geometry overlay. */
+	FPreviewDeviceScreenGeometry PreviewDeviceGeometry;
+
 	/** Checks if two FPreviewPlatformInfos are for the same preview platform. Note, this does NOT compare the bPreviewShaderPlatformActive flag */
 	bool Matches(const FPreviewPlatformInfo& Other) const
 	{
@@ -289,6 +293,12 @@ struct FPreviewPlatformInfo
 	float GetConstrainedAspectRatio()
 	{
 		return ConstrainedAspectRatio;
+	}
+
+	/** Base orientation as quarter turns from landscape: 1 when the constrained aspect is portrait, else 0. */
+	int32 GetPreviewBaseOrientation()
+	{
+		return ConstrainedAspectRatio != 0.0f && ConstrainedAspectRatio < 1.0f ? 1 : 0;
 	}
 
 	/** Return the Safe Zones of the preview platform */
@@ -2411,14 +2421,39 @@ public:
 	UNREALED_API bool GetAllowConstrainedAspectRatioInPreview();
 
 	/**
-	 * Toggle on/off the Editor Flip of the Constrained Aspect Ratio in the preview.
+	 * Advances the preview orientation one quarter turn: landscape -> portrait -> reverse landscape -> reverse portrait.
 	 */
 	UNREALED_API void ToggleFlipConstrainedAspectRatioInPreview();
 
 	/**
-	 * @return  returns if the Editor Flips the Constrained Aspect Ratio in the preview
+	 * @return  returns if the preview orientation is rotated 90 degrees from the game's base orientation (aspect ratio must invert)
 	 */
 	UNREALED_API bool GetFlipConstrainedAspectRatioInPreview();
+
+	/**
+	 * @return  returns the preview orientation as quarter turns (0..3) from the game's base orientation
+	 */
+	UNREALED_API int32 GetPreviewOrientationInPreview();
+
+	/**
+	 * Toggle on/off drawing the preview device geometry (corners, cutout) in the preview.
+	 */
+	UNREALED_API void ToggleShowPreviewDeviceGeometryInPreview();
+
+	/**
+	 * @return  returns if the Editor shows the preview device geometry in the preview
+	 */
+	UNREALED_API bool GetShowPreviewDeviceGeometryInPreview();
+
+	/**
+	 * Toggle on/off drawing the preview device safe-area outline and applying its safe zones in the preview. Only relevant while the device geometry is shown.
+	 */
+	UNREALED_API void ToggleShowPreviewDeviceSafeZonesInPreview();
+
+	/**
+	 * @return  returns if the Editor draws the preview device safe-area outline and applies its safe zones in the preview
+	 */
+	UNREALED_API bool GetShowPreviewDeviceSafeZonesInPreview();
 
 	/** 
 	 * Accesses the array of snap grid position options
@@ -2977,8 +3012,14 @@ private:
 	/** True if we allow Constrained Aspect Ratio in the Preview */
 	bool bAllowConstrainedAspectRatioInPreview;
 
-	/** True if we Flip the Constrained Aspect Ratio in the Preview */
-	bool bFlipConstrainedAspectRatioInPreview;
+	/** Preview orientation as quarter turns from the game's base orientation: 0=landscape, 1=portrait, 2=reverse landscape, 3=reverse portrait */
+	int32 PreviewConstrainedAspectOrientationInPreview;
+
+	/** True if we draw the preview device geometry (corners, cutout) in the Preview */
+	bool bShowPreviewDeviceGeometryInPreview;
+
+	/** True if we draw the preview device safe-area outline and apply its safe zones in the Preview */
+	bool bShowPreviewDeviceSafeZonesInPreview;
 
 	/** List of editors who want to receive undo/redo events */
 	TSet< class FEditorUndoClient* > UndoClients;

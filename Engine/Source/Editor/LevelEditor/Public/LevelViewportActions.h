@@ -115,8 +115,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Allows this viewport to have a Constrained Aspect Ratio in Preview */
 	TSharedPtr< FUICommandInfo > ToggleAllowConstrainedAspectRatioInPreview;
 
-	/** Allows this viewport to flip the Constrained Aspect Ratio in Preview */
+	/** Rotates the Constrained Aspect Ratio preview a quarter turn per press: landscape, portrait, reverse landscape, reverse portrait */
 	TSharedPtr< FUICommandInfo > ToggleFlipConstrainedAspectRatioInPreview;
+
+	/** Toggles drawing the preview device's geometry (rounded corners, camera cutout) over the preview */
+	TSharedPtr< FUICommandInfo > ToggleShowPreviewDeviceGeometryOverlay;
+
+	/** Toggles drawing the preview device's safe-area outline and applying its safe zones in the preview */
+	TSharedPtr< FUICommandInfo > ToggleShowPreviewDeviceSafeZones;
 
 	/** Finds instances of selected object in level script. */ 
 	TSharedPtr< FUICommandInfo > FindInLevelScriptBlueprint;

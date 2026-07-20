@@ -11,6 +11,24 @@
 
 template<typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs> class TMap;
 
+// One rounded display corner as reported by dumpsys display (position 0..3 = TL, TR, BR, BL).
+struct FAndroidDeviceRoundedCorner
+{
+	int32 Position = 0;
+	float Radius = 0.0f;
+	float CenterX = 0.0f;
+	float CenterY = 0.0f;
+};
+
+// One display cutout bounding rect as reported by dumpsys window displays, in native pixels.
+struct FAndroidDeviceCutout
+{
+	float Left = 0.0f;
+	float Top = 0.0f;
+	float Right = 0.0f;
+	float Bottom = 0.0f;
+};
+
 struct FAndroidDeviceInfo
 {
 	FString DeviceId;
@@ -58,6 +76,10 @@ struct FAndroidDeviceInfo
 	// Holds the display resolution for the device
 	int32 ResolutionX = 0;
 	int32 ResolutionY = 0;
+
+	// Physical screen geometry in native pixels (empty when the device does not report it)
+	TArray<FAndroidDeviceRoundedCorner> RoundedCorners;
+	TArray<FAndroidDeviceCutout> Cutouts;
 
 	// Holds the reported OpenGLES version.
 	FString OpenGLVersionString;

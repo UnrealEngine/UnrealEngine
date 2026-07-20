@@ -26,6 +26,7 @@ public:
 	virtual void SetSelectorProperties(const TMap<FString, FString>& InSelectorProperties) override;
 	virtual TMap<FString, FString> GetSelectorProperties() const override;
 	virtual bool GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT) override;
+	virtual void ApplyPreviewDeviceSafeZoneOverrides(FPreviewDeviceScreenGeometry& InOutGeometry, const FString& DeviceProfileName, bool bLandscape) override;
 #endif
 	//~ End IDeviceProfileSelectorModule Interface
 

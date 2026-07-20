@@ -70,7 +70,13 @@ public:
 	 *  @return Safe Zones of the Device
 	 */
 	virtual FVector4f GetSafeZones() { return SafeZones; }
-	
+
+	/**
+	 * Replaces preview safe-area inset fractions with any profile-driven overrides the platform's device runtime
+	 * honors, so previews match the live device. Default: no overrides.
+	 */
+	virtual void ApplyPreviewDeviceSafeZoneOverrides(struct FPreviewDeviceScreenGeometry& InOutGeometry, const FString& DeviceProfileName, bool bLandscape) { }
+
 	/**
 	 * Can we get device parameters from Json
 	 *  @return Wheter we can get device parameters from Json

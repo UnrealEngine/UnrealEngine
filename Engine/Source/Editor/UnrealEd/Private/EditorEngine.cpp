@@ -609,6 +609,9 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	bIsRebuildingAlteredBSP = false;
 	bDisableDeltaModification = false;
 	bAllowConstrainedAspectRatioInPreview = true;
+	PreviewConstrainedAspectOrientationInPreview = 0;
+	bShowPreviewDeviceGeometryInPreview = true;
+	bShowPreviewDeviceSafeZonesInPreview = true;
 	bAllowMultiplePIEWorlds = true;
 	bIsEndingPlay = false;
 	DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;
@@ -7097,13 +7100,20 @@ bool UEditorEngine::SetPreviewPlatformFromDeviceJson(FName PlatformName, FString
 							ConstrainedAspectRatio,
 							DPSelectorModule->GetSafeZones());
 
+						// Read live by the geometry overlay and the Standalone-Game forwarding; overrides mirror the device runtime.
+						if (!ParsePreviewDeviceGeometryJson(JsonFile, PreviewFeatureLevelInfo.PreviewDeviceGeometry) || !PreviewFeatureLevelInfo.PreviewDeviceGeometry.IsSet())
+						{
+							UE_LOGF(LogEditor, Display, "No usable preview device geometry in %ls; the geometry overlay will not draw.", *JsonFile);
+						}
+						DPSelectorModule->ApplyPreviewDeviceSafeZoneOverrides(PreviewFeatureLevelInfo.PreviewDeviceGeometry, DeviceProfileName, PreviewFeatureLevelInfo.GetPreviewBaseOrientation() == 0);
+
 						// Store the Json path before SetPreviewPlatform saves the settings, so the preview can be recreated on restart.
 						UEditorPerProjectUserSettings* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
 						Settings->PreviewDeviceJsonPath = JsonFile;
 
 						// Json previews always start from the saved viewport toggle state (reset to defaults whenever a non-Json preview is entered).
 						bAllowConstrainedAspectRatioInPreview = Settings->bPreviewAllowConstrainedAspectRatio;
-						bFlipConstrainedAspectRatioInPreview = Settings->bPreviewFlipConstrainedAspectRatio;
+						PreviewConstrainedAspectOrientationInPreview = Settings->bPreviewFlipConstrainedAspectRatio ? 1 : 0;
 
 						SetPreviewPlatform(PreviewFeatureLevelInfo, bSaveSettings);
 						return true;

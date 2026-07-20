@@ -10,6 +10,9 @@
 #include "Internationalization/Regex.h"
 #include "Misc/ConfigCacheIni.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "PreviewDeviceScreenGeometry.h"
 #include "Interfaces/IPluginManager.h"
 #if WITH_IOS_DEVICE_DETECTION
 #include "IOSDeviceHelper.h"
@@ -22,11 +25,43 @@ IMPLEMENT_MODULE(FIOSPreviewDeviceProfileSelectorModule, IOSPreviewDeviceProfile
 
 struct FIOSPreviewDeviceSpec
 {
-	float ResX;
-	float ResY;
+	float ResX = 0.f;
+	float ResY = 0.f;
+	// UIKit points-to-native-pixels factor for this panel.
+	float Scale = 0.f;
+	// Optional geometry, landscape-native pixels (ResX x ResY space) with the notch/island on the LEFT edge.
+	FVector4f SafeInsets = FVector4f::Zero();
+	float CornerRadius = 0.f;
+	FVector4f Cutout = FVector4f::Zero();
+	bool bHasGeometry = false;
 };
 
 static TMap<TArray<FString>, FIOSPreviewDeviceSpec> DeviceModelToDeviceSpec;
+
+// Matches a full model id like "iPhone16,1" against the ini's "Major:minor1,minor2|Major2:..." device lists.
+static const FIOSPreviewDeviceSpec* FindDeviceSpecForModel(const FString& DeviceModel)
+{
+	for (const TPair<TArray<FString>, FIOSPreviewDeviceSpec>& Pair : DeviceModelToDeviceSpec)
+	{
+		for (const FString& DeviceModelName : Pair.Key)
+		{
+			FString MajorModelName;
+			FString MinorModelNumberArray;
+			DeviceModelName.Split(":", &MajorModelName, &MinorModelNumberArray);
+
+			TArray<FString> MinorModelNumbers;
+			MinorModelNumberArray.ParseIntoArray(MinorModelNumbers, TEXT(","), true);
+			for (const FString& MinorModelNumber : MinorModelNumbers)
+			{
+				if (DeviceModel == MajorModelName + TEXT(",") + MinorModelNumber)
+				{
+					return &Pair.Value;
+				}
+			}
+		}
+	}
+	return nullptr;
+}
 
 void FIOSPreviewDeviceProfileSelectorModule::StartupModule()
 {
@@ -53,6 +88,38 @@ void FIOSPreviewDeviceProfileSelectorModule::StartupModule()
 				FIOSPreviewDeviceSpec DeviceSpec;
 				DeviceSpec.ResX = FCString::Atof(*RawResXValues);
 				DeviceSpec.ResY = FCString::Atof(*RawResYValues);
+
+				FString RawScale;
+				if (FParse::Value(*Line, TEXT("Scale="), RawScale))
+				{
+					DeviceSpec.Scale = FCString::Atof(*RawScale.TrimQuotes());
+				}
+
+				auto ParseVector4 = [](const FString& Raw, FVector4f& Out) -> bool
+				{
+					TArray<FString> Parts;
+					Raw.TrimQuotes().TrimStartAndEnd().ParseIntoArray(Parts, TEXT(","), true);
+					if (Parts.Num() != 4)
+					{
+						return false;
+					}
+					Out = FVector4f(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]), FCString::Atof(*Parts[2]), FCString::Atof(*Parts[3]));
+					return true;
+				};
+				FString RawSafeInsets, RawCornerRadius, RawCutout;
+				if (FParse::Value(*Line, TEXT("SafeInsets="), RawSafeInsets) && ParseVector4(RawSafeInsets, DeviceSpec.SafeInsets))
+				{
+					DeviceSpec.bHasGeometry = true;
+				}
+				if (FParse::Value(*Line, TEXT("CornerRadius="), RawCornerRadius))
+				{
+					DeviceSpec.CornerRadius = FCString::Atof(*RawCornerRadius.TrimQuotes());
+					DeviceSpec.bHasGeometry = true;
+				}
+				if (FParse::Value(*Line, TEXT("Cutout="), RawCutout) && ParseVector4(RawCutout, DeviceSpec.Cutout))
+				{
+					DeviceSpec.bHasGeometry = true;
+				}
 
 				DeviceModelToDeviceSpec.Add(DeviceModels, DeviceSpec);
 			}
@@ -190,6 +257,41 @@ bool FIOSPreviewDeviceProfileSelectorModule::IsJsonCompatible(const FString& Jso
 }
 
 #if WITH_IOS_DEVICE_DETECTION
+// Bakes the ini-derived geometry into an exported spec. Insets are raw OS values in landscape fractions;
+// profile SafeZone.Landscape.* overrides are applied live at preview time, not baked.
+static void FillDeviceSpecGeometry(const FIOSPreviewDeviceSpec& DeviceSpec, FPIEPreviewDeviceSpecifications& OutDeviceSpecs)
+{
+	OutDeviceSpecs.ResolutionX = (int32)DeviceSpec.ResX;
+	OutDeviceSpecs.ResolutionY = (int32)DeviceSpec.ResY;
+	OutDeviceSpecs.InsetsLeft = DeviceSpec.SafeInsets.X / DeviceSpec.ResX;
+	OutDeviceSpecs.InsetsTop = DeviceSpec.SafeInsets.Y / DeviceSpec.ResY;
+	OutDeviceSpecs.InsetsRight = DeviceSpec.SafeInsets.Z / DeviceSpec.ResX;
+	OutDeviceSpecs.InsetsBottom = DeviceSpec.SafeInsets.W / DeviceSpec.ResY;
+
+	if (DeviceSpec.CornerRadius > 0.f)
+	{
+		// Positions 0..3 = TL, TR, BR, BL with arc centers inset by the radius.
+		const float Radius = DeviceSpec.CornerRadius;
+		const FVector2f Centers[4] = { FVector2f(Radius, Radius), FVector2f(DeviceSpec.ResX - Radius, Radius), FVector2f(DeviceSpec.ResX - Radius, DeviceSpec.ResY - Radius), FVector2f(Radius, DeviceSpec.ResY - Radius) };
+		for (int32 Position = 0; Position < 4; ++Position)
+		{
+			FPIEPreviewDeviceRoundedCorner& Corner = OutDeviceSpecs.RoundedCorners.AddDefaulted_GetRef();
+			Corner.Position = Position;
+			Corner.Radius = Radius;
+			Corner.CenterX = Centers[Position].X;
+			Corner.CenterY = Centers[Position].Y;
+		}
+	}
+	if (DeviceSpec.Cutout != FVector4f::Zero())
+	{
+		FPIEPreviewDeviceCutout& Cutout = OutDeviceSpecs.Cutouts.AddDefaulted_GetRef();
+		Cutout.Left = DeviceSpec.Cutout.X;
+		Cutout.Top = DeviceSpec.Cutout.Y;
+		Cutout.Right = DeviceSpec.Cutout.Z;
+		Cutout.Bottom = DeviceSpec.Cutout.W;
+	}
+}
+
 void ExportDeviceProfile(const FString& OutPath, const FString& DeviceName)
 {
 	// instantiate an FPIEPreviewDeviceSpecifications instance and its values
@@ -197,6 +299,13 @@ void ExportDeviceProfile(const FString& OutPath, const FString& DeviceName)
 	DeviceSpecs.DevicePlatform = EPIEPreviewDeviceType::IOS;
 	DeviceSpecs.IOSProperties.Version = IOS_DEVICE_PROPERTIES_VERSION;
 	DeviceSpecs.IOSProperties.DeviceModel = DeviceName;
+	if (const FIOSPreviewDeviceSpec* FoundSpec = FindDeviceSpecForModel(DeviceName))
+	{
+		if (FoundSpec->bHasGeometry && FoundSpec->ResX > 0.f && FoundSpec->ResY > 0.f)
+		{
+			FillDeviceSpecGeometry(*FoundSpec, DeviceSpecs);
+		}
+	}
 	// create a JSon object from the above structure
 	TSharedPtr<FJsonObject> JsonObject = FJsonObjectConverter::UStructToJsonObject<FPIEPreviewDeviceSpecifications>(DeviceSpecs);
 
@@ -281,6 +390,18 @@ const EShaderPlatform FIOSPreviewDeviceProfileSelectorModule::GetPreviewShaderPl
 
 void FIOSPreviewDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FString, FString>& InSelectorProperties)
 {
+	// Portrait only when the project exclusively supports portrait, mirroring the Android selector.
+	bool bSupportsPortrait = false;
+	bool bSupportsUpsideDown = false;
+	bool bSupportsLandscapeLeft = false;
+	bool bSupportsLandscapeRight = false;
+	const TCHAR* IOSSettingsSection = TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings");
+	GConfig->GetBool(IOSSettingsSection, TEXT("bSupportsPortraitOrientation"), bSupportsPortrait, GEngineIni);
+	GConfig->GetBool(IOSSettingsSection, TEXT("bSupportsUpsideDownOrientation"), bSupportsUpsideDown, GEngineIni);
+	GConfig->GetBool(IOSSettingsSection, TEXT("bSupportsLandscapeLeftOrientation"), bSupportsLandscapeLeft, GEngineIni);
+	GConfig->GetBool(IOSSettingsSection, TEXT("bSupportsLandscapeRightOrientation"), bSupportsLandscapeRight, GEngineIni);
+	const bool bNeedPortrait = (bSupportsPortrait || bSupportsUpsideDown) && !(bSupportsLandscapeLeft || bSupportsLandscapeRight);
+
 	const FString IPhone = TEXT("iPhone");
 	const FString IPad = TEXT("iPad");
 	if (const FString* DeviceModel = InSelectorProperties.Find(TEXT("SRC_DeviceModel")))
@@ -288,37 +409,18 @@ void FIOSPreviewDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FS
 		// Fallbacks if we do not find the model.
 		if (DeviceModel->StartsWith(IPhone))
 		{
-			ConstrainedAspectRatio = 19.5f/9.f;
+			ConstrainedAspectRatio = bNeedPortrait ? 9.f/19.5f : 19.5f/9.f;
 		}
 		else if (DeviceModel->StartsWith(IPad))
 		{
-			ConstrainedAspectRatio = 4.f/3.f;
+			ConstrainedAspectRatio = bNeedPortrait ? 3.f/4.f : 4.f/3.f;
 		}
 
-		FIOSPreviewDeviceSpec DeviceSpec;
-		for (const auto& Pair : DeviceModelToDeviceSpec)
+		if (const FIOSPreviewDeviceSpec* FoundSpec = FindDeviceSpecForModel(*DeviceModel))
 		{
-			for (const FString& DeviceModelName : Pair.Key)
+			if (FoundSpec->ResX != 0.f && FoundSpec->ResY != 0.f)
 			{
-				FString MajorModelName;
-				FString MinorModelNumberArray;
-				DeviceModelName.Split(":", &MajorModelName, &MinorModelNumberArray);
-
-				TArray<FString> MinorModelNumbers;
-				MinorModelNumberArray.ParseIntoArray(MinorModelNumbers, TEXT(","), true);
-				for (const FString& MinorModelNumber : MinorModelNumbers)
-				{
-					FString FullModelNumberToVerify = MajorModelName + TEXT(",") + MinorModelNumber;
-					if (*DeviceModel == FullModelNumberToVerify)
-					{
-						DeviceSpec = Pair.Value;
-						if(DeviceSpec.ResY != 0.f)
-						{
-							ConstrainedAspectRatio = DeviceSpec.ResX / DeviceSpec.ResY;
-						}
-						break;
-					}
-				}
+				ConstrainedAspectRatio = bNeedPortrait ? (FoundSpec->ResY / FoundSpec->ResX) : (FoundSpec->ResX / FoundSpec->ResY);
 			}
 		}
 	}
@@ -328,6 +430,39 @@ void FIOSPreviewDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FS
 TMap<FString, FString> FIOSPreviewDeviceProfileSelectorModule::GetSelectorProperties() const
 {
 	return SelectorProperties;
+}
+
+void FIOSPreviewDeviceProfileSelectorModule::ApplyPreviewDeviceSafeZoneOverrides(FPreviewDeviceScreenGeometry& InOutGeometry, const FString& DeviceProfileName, bool bLandscape)
+{
+	// The device runtime binds SafeZone.Landscape.* only in landscape orientations; portrait uses raw OS insets.
+	if (!bLandscape || !InOutGeometry.IsSet() || DeviceProfileName.IsEmpty())
+	{
+		return;
+	}
+	// The points-to-pixels factor comes from the previewed model's ini spec, not the Json.
+	const FString* DeviceModel = SelectorProperties.Find(TEXT("SRC_DeviceModel"));
+	const FIOSPreviewDeviceSpec* FoundSpec = DeviceModel != nullptr ? FindDeviceSpecForModel(*DeviceModel) : nullptr;
+	if (FoundSpec == nullptr || FoundSpec->Scale <= 0.0f)
+	{
+		return;
+	}
+	UDeviceProfile* Profile = UDeviceProfileManager::Get().FindProfile(DeviceProfileName, false);
+	if (Profile == nullptr)
+	{
+		return;
+	}
+	// Geometry keeps the notch on the LEFT edge, so screen-left takes the "Right" cvar (see IOSApplication::RebuildDisplayMetrics).
+	const TCHAR* CVarNames[4] = { TEXT("SafeZone.Landscape.Right"), TEXT("SafeZone.Landscape.Top"), TEXT("SafeZone.Landscape.Left"), TEXT("SafeZone.Landscape.Bottom") };
+	float* Fractions[4] = { &InOutGeometry.InsetsLeft, &InOutGeometry.InsetsTop, &InOutGeometry.InsetsRight, &InOutGeometry.InsetsBottom };
+	const float AxisLengths[4] = { float(InOutGeometry.ResolutionX), float(InOutGeometry.ResolutionY), float(InOutGeometry.ResolutionX), float(InOutGeometry.ResolutionY) };
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		float PointValue = -1.0f;
+		if (Profile->GetConsolidatedCVarValue(CVarNames[Side], PointValue) && PointValue >= 0.0f)
+		{
+			*Fractions[Side] = PointValue * FoundSpec->Scale / AxisLengths[Side];
+		}
+	}
 }
 
 bool FIOSPreviewDeviceProfileSelectorModule::GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT)

@@ -24,3 +24,57 @@ UPIEPreviewDeviceSpecification::UPIEPreviewDeviceSpecification(const FObjectInit
 	: Super(ObjectInitializer)
 {
 }
+
+void PIEPreviewDeviceGeometry::NormalizeCutoutRects(TArray<FPIEPreviewDeviceCutout>& InOutCutouts, float DisplayWidth, float DisplayHeight)
+{
+	for (FPIEPreviewDeviceCutout& Cutout : InOutCutouts)
+	{
+		const float EdgeEpsilon = 2.0f;
+		const bool bLeftFlush = Cutout.Left <= EdgeEpsilon;
+		const bool bTopFlush = Cutout.Top <= EdgeEpsilon;
+		const bool bRightFlush = Cutout.Right >= DisplayWidth - EdgeEpsilon;
+		const bool bBottomFlush = Cutout.Bottom >= DisplayHeight - EdgeEpsilon;
+		const int32 NumFlush = (bLeftFlush ? 1 : 0) + (bTopFlush ? 1 : 0) + (bRightFlush ? 1 : 0) + (bBottomFlush ? 1 : 0);
+		const float Width = Cutout.Right - Cutout.Left;
+		const float Height = Cutout.Bottom - Cutout.Top;
+
+		// Devices report cutouts as bounding rects stretched to the display edge.
+		// Chop the stretched part off by squaring the rect against its inner side, so it draws as the physical circle.
+		if (NumFlush == 1 && bTopFlush && Height > Width)
+		{
+			Cutout.Top = Cutout.Bottom - Width;
+		}
+		else if (NumFlush == 1 && bBottomFlush && Height > Width)
+		{
+			Cutout.Bottom = Cutout.Top + Width;
+		}
+		else if (NumFlush == 1 && bLeftFlush && Width > Height)
+		{
+			Cutout.Left = Cutout.Right - Height;
+		}
+		else if (NumFlush == 1 && bRightFlush && Width > Height)
+		{
+			Cutout.Right = Cutout.Left + Height;
+		}
+		else
+		{
+			const float EdgeGap = 0.25f * FMath::Max(0.0f, FMath::Min(Width, Height));
+			if (bLeftFlush)
+			{
+				Cutout.Left += EdgeGap;
+			}
+			if (bTopFlush)
+			{
+				Cutout.Top += EdgeGap;
+			}
+			if (bRightFlush)
+			{
+				Cutout.Right -= EdgeGap;
+			}
+			if (bBottomFlush)
+			{
+				Cutout.Bottom -= EdgeGap;
+			}
+		}
+	}
+}

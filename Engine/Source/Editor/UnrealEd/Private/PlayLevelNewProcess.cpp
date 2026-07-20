@@ -11,6 +11,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Net/OnlineEngineInterface.h"
 #include "Misc/StringBuilder.h"
+#include "Editor/EditorPerProjectUserSettings.h"
 
 void UEditorEngine::StartPlayInNewProcessSession(FRequestPlaySessionParams& InRequestParams)
 {
@@ -323,6 +324,28 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 					else
 					{
 						WindowSize.Y = WindowSize.X / PreviewConstrainedAspectRatio;
+					}
+				}
+
+				// Forward the preview-device geometry Json so the launched client can draw the overlay.
+				const FPreviewDeviceScreenGeometry& PreviewGeometry = GEditor->PreviewPlatform.PreviewDeviceGeometry;
+				if (PreviewGeometry.IsSet() && GEditor->GetShowPreviewDeviceGeometryInPreview())
+				{
+					const FString& GeometryJsonPath = GetDefault<UEditorPerProjectUserSettings>()->PreviewDeviceJsonPath;
+					if (!GeometryJsonPath.IsEmpty())
+					{
+						// Effective orientation = quarter turns from landscape (game base orientation + the preview rotation button).
+						const int32 PreviewOrientation = (PreviewPlatform.GetPreviewBaseOrientation() + GEditor->GetPreviewOrientationInPreview()) % 4;
+						CommandLine += FString::Printf(TEXT(" -PreviewDeviceGeometryJson=\"%s\" -PreviewDeviceOrientation=%d"), *GeometryJsonPath, PreviewOrientation);
+						// Insets presence doubles as the safe-zones switch; they carry activation-time profile overrides the Json does not.
+						if (GEditor->GetShowPreviewDeviceSafeZonesInPreview())
+						{
+							CommandLine += FString::Printf(TEXT(" -PreviewDeviceInsets=%f,%f,%f,%f"), PreviewGeometry.InsetsLeft, PreviewGeometry.InsetsTop, PreviewGeometry.InsetsRight, PreviewGeometry.InsetsBottom);
+						}
+					}
+					else
+					{
+						UE_LOGF(LogPlayLevel, Warning, "No preview device Json path recorded; the standalone overlay will be disabled.");
 					}
 				}
 			}

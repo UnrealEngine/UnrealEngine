@@ -5105,6 +5105,8 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set("LevelViewport.ToggleCinematicPreview", new IMAGE_BRUSH_SVG("Starship/Common/Cinematics", Icon16x16));
 		Set("LevelViewport.ToggleAllowConstrainedAspectRatioInPreview", new IMAGE_BRUSH_SVG("Starship/Common/ConstrainedAspectRatio_16", Icon16x16));
 		Set("LevelViewport.ToggleFlipConstrainedAspectRatioInPreview", new IMAGE_BRUSH_SVG("Starship/Common/RotationScreenspace_16", Icon16x16));
+		Set("LevelViewport.ToggleShowPreviewDeviceGeometryOverlay", new IMAGE_BRUSH_SVG("Starship/Common/DeviceGeometry_16", Icon16x16));
+		Set("LevelViewport.ToggleShowPreviewDeviceSafeZones", new IMAGE_BRUSH_SVG("Starship/Common/DeviceSafeZones_16", Icon16x16));
 		Set("LevelViewport.ToggleCameraShakePreview", new IMAGE_BRUSH_SVG("Starship/Common/CameraShake", Icon16x16));
 		Set("LevelViewport.AdvancedSettings", new CORE_IMAGE_BRUSH_SVG("Starship/Common/settings", Icon16x16));
 		Set("LevelViewport.PlaySettings", new CORE_IMAGE_BRUSH_SVG("Starship/Common/settings", Icon16x16));

@@ -2149,6 +2149,10 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 					MenuEntryAllowConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
 					FToolMenuEntry& MenuEntryFlipConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleFlipConstrainedAspectRatioInPreview);
 					MenuEntryFlipConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryShowPreviewDeviceGeometry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleShowPreviewDeviceGeometryOverlay);
+					MenuEntryShowPreviewDeviceGeometry.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryShowPreviewDeviceSafeZones = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleShowPreviewDeviceSafeZones);
+					MenuEntryShowPreviewDeviceSafeZones.SetShowInToolbarTopLevel(true);
 				}
 
 				{
@@ -2192,6 +2196,10 @@ FToolMenuEntry CreatePIEPerformanceAndScalabilitySubmenu()
 					MenuEntryAllowConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
 					FToolMenuEntry& MenuEntryAllowFlipConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleFlipConstrainedAspectRatioInPreview);
 					MenuEntryAllowFlipConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryPIEShowPreviewDeviceGeometry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleShowPreviewDeviceGeometryOverlay);
+					MenuEntryPIEShowPreviewDeviceGeometry.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryPIEShowPreviewDeviceSafeZones = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleShowPreviewDeviceSafeZones);
+					MenuEntryPIEShowPreviewDeviceSafeZones.SetShowInToolbarTopLevel(true);
 
 					UnnamedSection.AddEntry(UE::UnrealEd::CreateResetScalabilitySubmenu());
 				}

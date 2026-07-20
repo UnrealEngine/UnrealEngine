@@ -83,16 +83,46 @@ bool UEditorEngine::GetAllowConstrainedAspectRatioInPreview()
 
 void UEditorEngine::ToggleFlipConstrainedAspectRatioInPreview()
 {
-	bFlipConstrainedAspectRatioInPreview ^= true;
+	// Cycles landscape -> portrait -> reverse landscape -> reverse portrait.
+	PreviewConstrainedAspectOrientationInPreview = (PreviewConstrainedAspectOrientationInPreview + 1) % 4;
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
-	Settings->bPreviewFlipConstrainedAspectRatio = bFlipConstrainedAspectRatioInPreview;
+	// The saved setting only keeps the 90-degree parity; restarts restore landscape/portrait.
+	Settings->bPreviewFlipConstrainedAspectRatio = GetFlipConstrainedAspectRatioInPreview();
 	Settings->SaveConfig();
 	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 }
 
 bool UEditorEngine::GetFlipConstrainedAspectRatioInPreview()
 {
-	return bFlipConstrainedAspectRatioInPreview;
+	// Odd orientations are rotated 90 degrees, which is all the aspect-ratio consumers care about.
+	return (PreviewConstrainedAspectOrientationInPreview & 1) != 0;
+}
+
+int32 UEditorEngine::GetPreviewOrientationInPreview()
+{
+	return PreviewConstrainedAspectOrientationInPreview;
+}
+
+void UEditorEngine::ToggleShowPreviewDeviceGeometryInPreview()
+{
+	bShowPreviewDeviceGeometryInPreview ^= true;
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+}
+
+bool UEditorEngine::GetShowPreviewDeviceGeometryInPreview()
+{
+	return bShowPreviewDeviceGeometryInPreview;
+}
+
+void UEditorEngine::ToggleShowPreviewDeviceSafeZonesInPreview()
+{
+	bShowPreviewDeviceSafeZonesInPreview ^= true;
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+}
+
+bool UEditorEngine::GetShowPreviewDeviceSafeZonesInPreview()
+{
+	return bShowPreviewDeviceSafeZonesInPreview;
 }
 
 const TArray<float>& UEditorEngine::GetCurrentPositionGridArray() const

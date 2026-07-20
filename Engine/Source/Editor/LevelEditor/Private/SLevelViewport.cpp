@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SLevelViewport.h"
+#include "SPreviewDeviceOverlay.h"
+#include "Styling/StyleColors.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/Selection.h"
 #include "Framework/Commands/UIAction.h"
@@ -538,6 +540,50 @@ void SLevelViewport::ConstructViewportOverlayContent()
 	.Padding( 0.f )
 	[
 		SAssignNew(CaptureRegionWidget, SCaptureRegionWidget)
+	];
+
+	// Preview-device geometry overlay; self-hides unless a preview platform is active.
+	ViewportOverlay->AddSlot(SlotIndex)
+	.VAlign( VAlign_Fill )
+	.HAlign( HAlign_Fill )
+	.Padding( 0.f )
+	[
+		SNew(SPreviewDeviceOverlay)
+		.Geometry_Lambda([]() -> const FPreviewDeviceScreenGeometry*
+		{
+			// Only while a preview platform is active, the constrained-aspect preview is allowed, and the toggle is on.
+			if (GEditor == nullptr || !GEditor->GetShowPreviewDeviceGeometryInPreview() || !GEditor->IsPreviewPlatformActive() || !GEditor->GetAllowConstrainedAspectRatioInPreview())
+			{
+				return nullptr;
+			}
+			return &GEditor->PreviewPlatform.PreviewDeviceGeometry;
+		})
+		.ScreenOrientation_Lambda([]()
+		{
+			return GEditor != nullptr ? GEditor->PreviewPlatform.GetPreviewBaseOrientation() + GEditor->GetPreviewOrientationInPreview() : 0;
+		})
+		.ScreenAspect_Lambda([]()
+		{
+			// Letterbox to the constrained aspect ratio, inverted for 90-degree orientations.
+			float TargetAspect = GEditor != nullptr ? GEditor->PreviewPlatform.GetConstrainedAspectRatio() : 0.0f;
+			if (GEditor != nullptr && (GEditor->GetPreviewOrientationInPreview() & 1) != 0 && TargetAspect > 0.0f)
+			{
+				TargetAspect = 1.0f / TargetAspect;
+			}
+			return TargetAspect;
+		})
+		.CornerColor_Lambda([]()
+		{
+			// The constrained-aspect letterbox shows the dock tab's Panel-colored content area; corners take that
+			// color to blend in while the cutout stays black like real hardware.
+			FColor CornerColor = FStyleColors::Panel.GetSpecifiedColor().ToFColor(true);
+			CornerColor.A = 255;
+			return CornerColor;
+		})
+		.DrawSafeZoneOutline_Lambda([]()
+		{
+			return GEditor != nullptr && GEditor->GetShowPreviewDeviceSafeZonesInPreview();
+		})
 	];
 }
 
@@ -1676,7 +1722,23 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 		ViewportActions.ToggleFlipConstrainedAspectRatioInPreview,
 		FExecuteAction::CreateLambda([]() { GEditor->ToggleFlipConstrainedAspectRatioInPreview(); }),
 		FCanExecuteAction::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview(); }),
-		FIsActionChecked::CreateLambda([]() { return GEditor->GetFlipConstrainedAspectRatioInPreview(); }),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsPreviewPlatformActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
+	);
+
+	OutCommandList.MapAction(
+		ViewportActions.ToggleShowPreviewDeviceGeometryOverlay,
+		FExecuteAction::CreateLambda([]() { GEditor->ToggleShowPreviewDeviceGeometryInPreview(); }),
+		FCanExecuteAction::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview(); }),
+		FIsActionChecked::CreateLambda([]() { return GEditor->GetShowPreviewDeviceGeometryInPreview(); }),
+		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsPreviewPlatformActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
+	);
+
+	OutCommandList.MapAction(
+		ViewportActions.ToggleShowPreviewDeviceSafeZones,
+		FExecuteAction::CreateLambda([]() { GEditor->ToggleShowPreviewDeviceSafeZonesInPreview(); }),
+		FCanExecuteAction::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview() && GEditor->GetShowPreviewDeviceGeometryInPreview(); }),
+		FIsActionChecked::CreateLambda([]() { return GEditor->GetShowPreviewDeviceSafeZonesInPreview(); }),
 		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsPreviewPlatformActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
 	);
 
