@@ -20,6 +20,7 @@ public class SemanticSearchEditorIntegrations : ModuleRules
 				"ContentBrowserData",
 				"CoreUObject",
 				"Engine",
+				"PropertyEditor",
 				"SemanticSearch",
 				"Slate",
 				"SlateCore",

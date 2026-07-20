@@ -19,6 +19,13 @@ enum class ESemanticSearchEmbeddingProvider : uint8
 	OpenAI  UMETA(DisplayName = "OpenAI-compatible API")
 };
 
+UENUM()
+enum class ESemanticSearchAudioRegexSource : uint8
+{
+	Default,
+	Custom
+};
+
 UCLASS(config = EditorPerProjectUserSettings, DefaultConfig, MinimalAPI, meta = (DisplayName = "Semantic Search"))
 class USemanticSearchSettings : public UDeveloperSettings
 {
@@ -46,6 +53,17 @@ public:
 		return bAutoIndexUncachedOnStartup && !IsRunningCommandlet();
 	}
 
+	// The built-in exclusion regex used when AudioExclusionRegexSource == Default.
+	static SEMANTICSEARCH_API FString GetDefaultAudioExclusionRegex();
+
+	// Regex actually in effect: the built-in default, or the user's Custom text from config.
+	SEMANTICSEARCH_API FString GetEffectiveAudioExclusionRegex() const
+	{
+		return AudioExclusionRegexSource == ESemanticSearchAudioRegexSource::Custom
+			? AudioExclusionRegexPattern
+			: GetDefaultAudioExclusionRegex();
+	}
+
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "Content browser paths to include in the semantic search index.",
 			ContentDir, LongPackageName, ForceShowEngineContent, ForceShowPluginContent))
@@ -63,6 +81,17 @@ public:
 		meta = (ToolTip = "When true, assets are automatically re-indexed when saved or updated on disk."))
 	bool bAutoIndexOnSave = true;
 
+	UPROPERTY(EditAnywhere, Config, Category = "Indexing|AudioExclusion",
+		meta = (DisplayName="Regex Source",
+	ToolTip = "Default uses the built-in exclusion regex. Custom lets you author your own below."))
+	ESemanticSearchAudioRegexSource AudioExclusionRegexSource = ESemanticSearchAudioRegexSource::Default;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Indexing|AudioExclusion",
+	meta = (DisplayName="Regex Pattern",
+		ToolTip = "Custom regex used to exclude audio paths from captioning.",
+		MultiLine=true,
+		EditCondition = "AudioExclusionRegexSource == ESemanticSearchAudioRegexSource::Custom"))
+	FString AudioExclusionRegexPattern = GetDefaultAudioExclusionRegex();
 	UPROPERTY(EditAnywhere, Config, Category = "Provider",
 		meta = (ToolTip = "Which embedding/captioning backend to use. Changes take effect immediately; the vector index is rebuilt as Flat at the new dimension."))
 	ESemanticSearchEmbeddingProvider Provider = ESemanticSearchEmbeddingProvider::Loci;

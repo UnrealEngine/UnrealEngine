@@ -103,6 +103,30 @@ static TUniquePtr<UE::SemanticSearch::IEmbeddingProvider> CreateConfiguredEmbedd
 	}
 }
 
+FString USemanticSearchSettings::GetDefaultAudioExclusionRegex()
+{
+	return
+	TEXT("(?i)")
+	TEXT("Music|")
+	TEXT("Lobby_(Mix|Loop|Theme|Track)|")
+	TEXT("[/._]MUS_|")
+	TEXT("[/._]MX_|")
+	TEXT("Stinger|")
+	TEXT("Jingle|")
+	TEXT("/MX|")
+	TEXT("DiegeticMus|")
+	TEXT("VO_|")
+	TEXT("/Fort_Human_Barks/(?!SFX/)|")
+	TEXT("^(?=.*/CharIntros/)(?!.*_SFX)|")
+	TEXT("/(CharIntro_|IP_CharIntro_|Char_Intro_|BP_Char_Intro_)[^/]*$|")
+	TEXT("(KillReaction|LaughsChuckles)|")
+	TEXT("/VO/|")
+	TEXT("_VO|")
+	TEXT("L10N|")
+	TEXT("laugh|")
+	TEXT("voice(?!mail)");
+}
+
 void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

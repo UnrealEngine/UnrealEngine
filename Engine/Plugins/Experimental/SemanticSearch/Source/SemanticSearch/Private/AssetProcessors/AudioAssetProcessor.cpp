@@ -2,21 +2,17 @@
 
 #include "AssetProcessors/AudioAssetProcessor.h"
 
-// #include "AITestsCommon.h"
 #include <rapidjson/rapidjson.h>
 
 #include "ImageCore.h"
-#include "LandscapeWeightmapUsage.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "Sound/SoundGenerator.h"
 #include "Sound/SoundWave.h"
-#include "UObject/ReflectedTypeAccessors.h"
 #include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "AudioDevice.h"
-#include "AudioMixerDevice.h"
+
 
 #include "FileHelpers.h"
 #include "Misc/FileHelper.h"
@@ -28,6 +24,9 @@
 #include "DerivedDataRequestOwner.h"
 #include "SemanticSearchModule.h"
 #include "AssetTypeActions/AssetDefinition_SoundBase.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Sound/DialogueWave.h"
+#include "Internationalization/Regex.h"
 
 
 namespace UE::SemanticSearch::Private
@@ -68,6 +67,30 @@ static FString DetectAudioMimeType(const TArrayView<const uint8> Data, ESoundAss
 		default:                                    return TEXT("application/octet-stream");
 	}
 }
+
+bool IsReferencedByDialogueWave(const FAssetData& SoundWaveAsset)
+{
+	IAssetRegistry& AR = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+	TArray<FName> ReferencerPackages;
+	AR.GetReferencers(SoundWaveAsset.PackageName, ReferencerPackages);
+
+	const FTopLevelAssetPath DialogueWaveClass = UDialogueWave::StaticClass()->GetClassPathName();
+
+	for (const FName& Pkg : ReferencerPackages)
+	{
+		TArray<FAssetData> Assets;
+		AR.GetAssetsByPackageName(Pkg, Assets);
+		for (const FAssetData& Asset : Assets)
+		{
+			if (Asset.AssetClassPath == DialogueWaveClass)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}	
 	
 FAudioAssetProcessor::FAudioAssetProcessor()
 {
@@ -127,6 +150,30 @@ void FAudioAssetProcessor::GenerateCaptionRequest(
 		return;
 	}
 
+	// Skip asset paths that match AudioExclusionRegexPattern.
+	{
+	    const FString AssetPath = InAsset->GetObjectPathString();
+		const FString AudioExclusionRegexRaw = USemanticSearchSettings::Get()->GetEffectiveAudioExclusionRegex();
+		if (!AudioExclusionRegexRaw.IsEmpty())
+		{
+			FString AudioExclusionRegex;
+			AudioExclusionRegex.Reserve(AudioExclusionRegexRaw.Len());
+			for (TCHAR Char : AudioExclusionRegexRaw)
+			{
+				if (!FChar::IsWhitespace(Char))
+				{
+					AudioExclusionRegex.AppendChar(Char);
+				}
+			}
+			FRegexPattern SkipPattern(AudioExclusionRegex);
+
+			if (FRegexMatcher(SkipPattern, AssetPath).FindNext())
+			{
+				OnRequestComplete(false, FCaptionRequest(), FString::Printf(TEXT("Skipped: SoundWave path '%s' matches audio exclusion regex pattern"), *AssetPath), EAssetIndexFailureReason::PreProcessor);
+				return;
+			}
+		}
+	}
 	// CanLoadAsset performs AR enumeration which is game-thread-only — wrap the completion in a
 	// shared ref so both the GT pre-load gate and the worker continuation can invoke it.
 	TSharedRef<FOnRequestComplete> SharedOnComplete = MakeShared<FOnRequestComplete>(MoveTemp(OnRequestComplete));
@@ -156,6 +203,7 @@ void FAudioAssetProcessor::GenerateCaptionRequest(
 		CaptionRequest.AssetType = InAsset->AssetClassPath.ToString();
 		CaptionRequest.Metadata  = MoveTemp(Metadata);
 		CaptionRequest.AssetMedia.Add(MoveTemp(Media));
+
 		CaptionRequest.UserPrompt =
 			TEXT("Describe the audio with maximum specificity so that similar sounds naturally cluster together based on your text.\n")
 			TEXT("\n")
@@ -198,6 +246,11 @@ void FAudioAssetProcessor::GenerateCaptionRequest(
 				Snapshot.AssetName = (InAsset->AssetName).ToString();
 				if (USoundWave* SoundWave = Cast<USoundWave>(Asset))
 				{
+					if (IsReferencedByDialogueWave(*InAsset))
+					{
+						(*SharedOnComplete)(false, FCaptionRequest(), TEXT("Skipped: SoundWave file referenced by DialogueWave"), EAssetIndexFailureReason::PreProcessor);
+						return;
+					}
 					// Can be done in AnyBackground Thread
 					Snapshot.SoundType = "SoundWave";
 					if (!SoundWave->GetImportedSoundWaveData(Snapshot.AudioBytes, Snapshot.SampleRate, Snapshot.NumChannels) || Snapshot.AudioBytes.IsEmpty())

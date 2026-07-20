@@ -5,7 +5,10 @@
 #include "ContentBrowserModule.h"
 #include "ContentBrowser/SearchResultScoreStore.h"
 #include "ContentBrowser/SemanticSearchCB.h"
+#include "Details/SemanticSearchSettingsDetails.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "Settings/SemanticSearchSettings.h"
 #include "ToolMenus.h"
 #include "Widgets/SSemanticSearchIndexDialog.h"
 
@@ -30,10 +33,21 @@ namespace UE::SemanticSearch
 
 		UToolMenus::RegisterStartupCallback(
 			FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FSemanticSearchEditorIntegrationsModule::RegisterToolsMenuEntry));
+
+		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.RegisterCustomClassLayout(
+			USemanticSearchSettings::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FSemanticSearchSettingsDetails::MakeInstance));
 	}
 
 	void FSemanticSearchEditorIntegrationsModule::ShutdownModule()
 	{
+		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+		{
+			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			PropertyModule.UnregisterCustomClassLayout(USemanticSearchSettings::StaticClass()->GetFName());
+		}
+
 		ContentBrowser::UnregisterScoreBadgeGenerator();
 		ContentBrowser::UnregisterContentBrowserExtension();
 	}
