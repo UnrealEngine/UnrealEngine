@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <ImplicitUsings>true</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Share the annotation source rather than referencing the assembly. This lets the generator name
+         the attributes via nameof (no drift) while keeping it free of any runtime dependency, so
+         consumers only reference EpicGames.SourceGenerators.Annotations and add this purely as an
+         analyzer (no OutputItemType="Analyzer" gymnastics required for the annotations). -->
+    <Compile Include="..\EpicGames.SourceGenerators.Annotations\ReadOnlyWrapperAttribute.cs" Link="Annotations\ReadOnlyWrapperAttribute.cs" />
+    <Compile Include="..\EpicGames.SourceGenerators.Annotations\ReadOnlyWrapperIgnoreAttribute.cs" Link="Annotations\ReadOnlyWrapperIgnoreAttribute.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<ItemGroup>
+		<!-- Reference the generator as a normal assembly (not OutputItemType="Analyzer") so the tests can
+		     instantiate it and drive it through CSharpGeneratorDriver against in-memory sources. The
+		     generator embeds the annotation source, so the attribute types come from it too - we must not
+		     also reference EpicGames.SourceGenerators.Annotations or the types would be defined twice. -->
+		<ProjectReference Include="..\EpicGames.SourceGenerators\EpicGames.SourceGenerators.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+	</ItemGroup>
+</Project>
