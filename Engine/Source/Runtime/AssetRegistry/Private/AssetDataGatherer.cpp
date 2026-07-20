@@ -6969,8 +6969,13 @@ bool FCacheRefFileLifecycleTest::RunTest(const FString& Parameters)
 	using namespace UE::AssetDataGather::Private;
 
 	// --- Setup: create an isolated temp directory ---
-	const FString TempDir = FPaths::ProjectIntermediateDir() / FString::Printf(TEXT("CacheRefLifecycleTest_%s"), *FGuid::NewGuid().ToString());
-	IFileManager::Get().MakeDirectory(*TempDir, true);
+	// AutomationTransientDir() lives under Saved/ and is guaranteed writable at runtime on every platform.
+	const FString TempDir = FPaths::AutomationTransientDir() / FString::Printf(TEXT("CacheRefLifecycleTest_%s"), *FGuid::NewGuid().ToString());
+	if (!IFileManager::Get().MakeDirectory(*TempDir, true))
+	{
+		AddWarning(FString::Printf(TEXT("Skipping test: scratch directory is not writable (%s)"), *TempDir));
+		return true;
+	}
 	ON_SCOPE_EXIT
 	{
 		IFileManager::Get().DeleteDirectory(*TempDir, false, true);
