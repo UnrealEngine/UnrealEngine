@@ -85,8 +85,14 @@ namespace UE::ModelContextProtocol
 	// (default), the adapter registers only the list_toolsets / describe_toolset /
 	// call_tool meta-tools and dispatches toolset tools on demand through call_tool.
 	// When false, every toolset tool is registered as a native MCP tool at startup.
-	UE_API void SetToolSearchEnabled(bool bEnabled);
+	// Returns DefaultToolSearchEnabled if no provider is installed.
 	UE_API bool IsToolSearchEnabled();
+
+	// Installs a getter consulted by IsToolSearchEnabled(). Downstream modules that own
+	// a live setting (project settings CDO, cvar, etc.) install one so IsToolSearchEnabled
+	// reads the current value on every call instead of a stale snapshot. Pass an empty
+	// TFunction to clear; IsToolSearchEnabled then returns DefaultToolSearchEnabled.
+	UE_API void SetToolSearchEnabledProvider(TFunction<bool()> Provider);
 
 	DECLARE_MULTICAST_DELEGATE(FOnToolSearchEnabledChanged);
 	UE_API FOnToolSearchEnabledChanged& OnToolSearchEnabledChanged();

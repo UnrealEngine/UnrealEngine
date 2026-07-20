@@ -66,24 +66,21 @@ namespace UE::ModelContextProtocol
 		PaginationPageSize,
 		TEXT("Maximum number of items returned per page for list methods (tools/list, resources/list). 0 = disabled (return all items)."));
 
-	// Tool-search config value pushed in by downstream modules that own the project setting
-	static bool bToolSearchEnabled = DefaultToolSearchEnabled;
+	// Fresh-read provider installed by downstream modules that own the project setting.
+	// See SetToolSearchEnabledProvider.
+	static TFunction<bool()> ToolSearchEnabledProvider;
 
 	static FOnToolSearchEnabledChanged OnToolSearchEnabledChangedDelegate;
 
-	void SetToolSearchEnabled(bool bEnabled)
+	void SetToolSearchEnabledProvider(TFunction<bool()> Provider)
 	{
-		if (bToolSearchEnabled == bEnabled)
-		{
-			return;
-		}
-		bToolSearchEnabled = bEnabled;
+		ToolSearchEnabledProvider = MoveTemp(Provider);
 		OnToolSearchEnabledChangedDelegate.Broadcast();
 	}
 
 	bool IsToolSearchEnabled()
 	{
-		return bToolSearchEnabled;
+		return ToolSearchEnabledProvider ? ToolSearchEnabledProvider() : DefaultToolSearchEnabled;
 	}
 
 	FOnToolSearchEnabledChanged& OnToolSearchEnabledChanged()

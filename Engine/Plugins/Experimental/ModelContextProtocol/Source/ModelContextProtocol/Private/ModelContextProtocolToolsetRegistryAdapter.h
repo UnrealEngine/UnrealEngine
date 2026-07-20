@@ -53,6 +53,11 @@ struct FToolsetRegistryToolAdapterManager
 	/** Removes all previously registered adapter tools. Optionally broadcasts tools/list_changed. */
 	void DeregisterTools(bool bBroadcast = true);
 
+	/** True iff Initialize() successfully bound the OnToolsetRegistered subscription. If ToolsetRegistry
+	 *  isn't loaded when Initialize runs, the subscription silently drops and every future toolset
+	 *  registration becomes invisible to MCP -- callers rely on this to guard the load-order invariant. */
+	bool IsToolsetRegistrySubscriptionBound() const { return OnToolsetRegisteredHandle.IsValid(); }
+
 private:
 	/** Parses a toolset schema, caches each tool's `outputSchema` keyed by qualified name, and (when `bRegisterAsAdapter`) creates + registers an `FToolsetRegistryToolAdapter` per tool. Returns the number of adapters registered. */
 	int32 RegisterToolsFromSchema(const FString& ToolsetName, const FString& ToolsetSchemaJson, bool bRegisterAsAdapter);

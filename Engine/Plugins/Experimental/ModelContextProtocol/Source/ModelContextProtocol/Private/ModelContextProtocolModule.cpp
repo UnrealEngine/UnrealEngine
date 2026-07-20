@@ -240,6 +240,8 @@ void FModelContextProtocolModule::StartupModule()
 	check(Tools.IsEmpty());
 	check(ResourceProviders.IsEmpty());
 
+
+	FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
 	ToolsetRegistryAdapterManager.Initialize();
 }
 

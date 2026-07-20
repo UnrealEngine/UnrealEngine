@@ -47,6 +47,10 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 	//~ End FGCObject implementation
+
+	/** See FToolsetRegistryToolAdapterManager::IsToolsetRegistrySubscriptionBound. */
+	bool IsToolsetRegistrySubscriptionBound() const { return ToolsetRegistryAdapterManager.IsToolsetRegistrySubscriptionBound(); }
+
 protected:
 
 	FOnRefreshTools OnRefreshToolsDelegate;

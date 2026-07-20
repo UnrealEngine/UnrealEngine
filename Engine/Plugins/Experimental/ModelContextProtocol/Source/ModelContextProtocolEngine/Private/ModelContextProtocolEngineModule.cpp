@@ -75,8 +75,11 @@ class FModelContextProtocolEngineModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		// Push the project's tool-search preference into base MCP
-		UE::ModelContextProtocol::SetToolSearchEnabled(GetDefault<UModelContextProtocolSettings>()->bEnableToolSearch);
+		// Install a fresh-read provider so callers of IsToolSearchEnabled() see the current
+		// UModelContextProtocolSettings value on every call, not a stale snapshot pushed once
+		// at startup. Automation tests mutate the CDO directly and rely on this.
+		UE::ModelContextProtocol::SetToolSearchEnabledProvider(
+			[]() { return GetDefault<UModelContextProtocolSettings>()->bEnableToolSearch; });
 
 		// FEngineAnalytics is initialized during post-engine-init, so defer the wiring.
 		// Consumers can override the provider at any time via IModelContextProtocolModule::SetAnalyticsProvider.
@@ -88,6 +91,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		UE::ModelContextProtocol::SetToolSearchEnabledProvider({});
+
 		if (PostEngineInitHandle.IsValid())
 		{
 			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
