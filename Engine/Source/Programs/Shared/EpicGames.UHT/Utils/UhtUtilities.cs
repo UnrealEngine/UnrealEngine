@@ -136,11 +136,10 @@ namespace EpicGames.UHT.Utils
 		/// <returns></returns>
 		public static DateTime GetLatestAssemblyDateTime(IEnumerable<string>? plugins)
 		{
-			// Combined time of UBT and UHT
-			DateTime compositeTimestamp = LatestDateTime(
-				new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc,
-				new FileInfo(typeof(UhtSession).Assembly.Location).LastWriteTimeUtc);
+			// Get UHT timestamp
+			DateTime compositeTimestamp = new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc;
 
+			// Get the plugin timestamps
 			if (plugins != null)
 			{
 				foreach (string plugin in plugins)
@@ -149,6 +148,28 @@ namespace EpicGames.UHT.Utils
 				}
 			}
 			return compositeTimestamp;
+		}
+
+		/// <summary>
+		/// Composite hash of the manifest guids for the assemblies we care about
+		/// </summary>
+		/// <param name="assemblies"></param>
+		/// <returns></returns>
+		public static string GetAssemblyHash(List<Assembly> assemblies)
+		{
+			StringBuilder builder = new();
+			builder.AppendLine($"{Assembly.GetExecutingAssembly().ManifestModule.ModuleVersionId}");
+
+			if (assemblies.Count > 0)
+			{
+				List<Assembly> sorted = [.. assemblies];
+				sorted.Sort((x, y) => x.Location.CompareTo(y.Location, StringComparison.Ordinal));
+				foreach (Assembly plugin in sorted)
+				{
+					builder.AppendLine($"{plugin.ManifestModule.ModuleVersionId}");
+				}
+			}
+			return IoHash.Compute(builder.ToString(), Encoding.UTF8).ToString();
 		}
 
 		/// <summary>

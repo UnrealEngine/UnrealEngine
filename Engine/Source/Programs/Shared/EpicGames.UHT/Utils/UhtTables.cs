@@ -528,13 +528,21 @@ namespace EpicGames.UHT.Utils
 		/// Add a collection of plugin assembly file paths
 		/// </summary>
 		/// <param name="pluginAssembliesFilePaths">Collection of plugins to load</param>
-		public void AddPlugins(IEnumerable<string> pluginAssembliesFilePaths)
+		/// <returns>Collection of the loaded assemblies</returns>
+		public List<Assembly> AddPlugins(IEnumerable<string> pluginAssembliesFilePaths)
 		{
+			List<Assembly> loaded = [];
 			foreach (string assemblyFilePath in pluginAssembliesFilePaths)
 			{
-				CheckForAttributes(LoadAssembly(assemblyFilePath));
+				Assembly? assembly = LoadAssembly(assemblyFilePath);
+				if (assembly != null)
+				{
+					loaded.Add(assembly);
+					CheckForAttributes(assembly);
+				}
 			}
 			PerformPostInitialization();
+			return loaded;
 		}
 
 		/// <summary>
@@ -604,17 +612,14 @@ namespace EpicGames.UHT.Utils
 		/// Check for UHT attributes on all types in the given assembly
 		/// </summary>
 		/// <param name="assembly">Assembly to scan</param>
-		private void CheckForAttributes(Assembly? assembly)
+		private void CheckForAttributes(Assembly assembly)
 		{
-			if (assembly != null)
+			foreach (Type type in assembly.SafeGetLoadedTypes())
 			{
-				foreach (Type type in assembly.SafeGetLoadedTypes())
+				CheckForAttributes(type);
+				if (type == typeof(UhtType) || type.IsSubclassOf(typeof(UhtType)))
 				{
-					CheckForAttributes(type);
-					if (type == typeof(UhtType) || type.IsSubclassOf(typeof(UhtType)))
-					{
-						_knownTypes.Add(type);
-					}
+					_knownTypes.Add(type);
 				}
 			}
 		}

@@ -8,6 +8,7 @@ using System.Data;
 using System.IO;
 using System.IO.Enumeration;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -914,6 +915,11 @@ namespace EpicGames.UHT.Utils
 		/// Latest date/time for the main UHT assembly and the plugins
 		/// </summary>
 		public DateTime AssemblyDateTime { get; private set; } = DateTime.MaxValue;
+
+		/// <summary>
+		/// A hash of UBT/UHT and plugin assembly manifest guids.
+		/// </summary>
+		public string AssemblyHash { get; private set; } = Guid.NewGuid().ToString(); // just a GUID as an initial seed
 
 		#region Well known types (only avialable after symbol table is built
 		/// <summary>
@@ -2019,8 +2025,7 @@ namespace EpicGames.UHT.Utils
 					break;
 
 				default:
-					//Log.TraceInformation("{0}", E.StackTrace);
-					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSource, null, 1, $"{e.GetType()} - {e.Message}"));
+					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSource, null, 1, ExceptionUtils.FormatExceptionDetails(e)));
 					break;
 			}
 		}
@@ -2100,11 +2105,12 @@ namespace EpicGames.UHT.Utils
 
 				ManifestFile.Read();
 
+				List<Assembly> loaded = [];
 				if (Tables != null)
 				{
 					if (Manifest != null)
 					{
-						Tables.AddPlugins(Manifest.UhtPlugins);
+						loaded = Tables.AddPlugins(Manifest.UhtPlugins);
 					}
 					if (EnableInputCacheRead || EnableInputCacheWrite)
 					{
@@ -2115,6 +2121,7 @@ namespace EpicGames.UHT.Utils
 				if (Manifest != null)
 				{
 					AssemblyDateTime = UhtUtilities.GetLatestAssemblyDateTime(Manifest.UhtPlugins);
+					AssemblyHash = UhtUtilities.GetAssemblyHash(loaded);
 				}
 				Logger.LogInformation("UHT compiled-in object format {CompiledInObjectFormat}", CompiledInObjectFormat);
 			});

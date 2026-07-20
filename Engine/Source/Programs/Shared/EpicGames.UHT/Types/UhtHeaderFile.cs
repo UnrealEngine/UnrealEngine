@@ -3,7 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using System.Reflection;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -380,7 +380,8 @@ namespace EpicGames.UHT.Types
 				catch (Exception ex)
 				{
 					Session.FilesCacheReadErrors.Increment();
-					Session.Logger.LogInformation(ex, "File {FileName} failed to deserialize from input cache: {Message}", _sourceFile.FilePath, ex.Message);
+					Session.CacheFilesSkippedCorrupted.Increment();
+					Session.Logger.LogInformation(ex, "File {FileName} failed to deserialize from input cache.\n{Message}", _sourceFile.FilePath, ExceptionUtils.FormatExceptionDetails(ex));
 				}
 			}
 			else

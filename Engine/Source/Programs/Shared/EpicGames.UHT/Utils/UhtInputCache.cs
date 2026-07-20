@@ -1045,7 +1045,7 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public class UhtInputCache
 	{
-		private const int CacheVersion = 2;
+		private const int CacheVersion = 3;
 		private readonly Dictionary<string, UhtInputFile> _files = [];
 		private readonly ReadOnlyMemory<byte> _data;
 
@@ -1124,6 +1124,13 @@ namespace EpicGames.UHT.Utils
 					return new();
 				}
 
+				string hash = reader.ReadString();
+				if (hash != module.Session.AssemblyHash)
+				{
+					module.Session.CacheFilesSkippedAssemblyDateTime.Increment();
+					return new();
+				}
+
 				ReadOnlyMemory<byte> cachedConfigData = reader.ReadVariableLengthBytes();
 				if (!cachedConfigData.Span.SequenceEqual(configData))
 				{
@@ -1197,6 +1204,7 @@ namespace EpicGames.UHT.Utils
 
 					using ChunkedMemoryWriter headerWriter = new();
 					headerWriter.WriteInt32(CacheVersion);
+					headerWriter.WriteString(module.Session.AssemblyHash);
 					headerWriter.WriteVariableLengthBytes(configData);
 					headerWriter.WriteList(cachedFiles, (writer, cachedFile) => cachedFile.Write(headerWriter));
 					cacheStream.Write(headerWriter.ToByteArray());
