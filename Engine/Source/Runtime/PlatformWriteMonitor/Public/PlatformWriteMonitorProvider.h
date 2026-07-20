@@ -5,6 +5,13 @@
 #include "CoreMinimal.h"
 #include "Features/IModularFeatures.h"
 
+enum class EPlatformWriteQuota : uint8
+{
+	Normal,
+	Caution,
+	Exceeded,
+};
+
 struct FPlatformWriteInfo
 {
 	// Length of the tracking window in milliseconds.
@@ -30,6 +37,12 @@ struct FPlatformWriteInfo
 
 	// Maximum instantaneous write rate in bytes/second before hitting platform write limits (MAX_uint64 if unconstrained).
 	uint64 MaxWriteRate = MAX_uint64;
+
+	// Byte quota state as judged by the active platform provider (Normal if not tracked by this platform).
+	EPlatformWriteQuota ByteQuota = EPlatformWriteQuota::Normal;
+
+	// Ops quota state as judged by the active platform provider (Normal if not tracked by this platform).
+	EPlatformWriteQuota OpsQuota = EPlatformWriteQuota::Normal;
 
 };
 

@@ -116,7 +116,8 @@ namespace MockWriteMonitor
 			Result.WindowMS = WindowSeconds * 1000ULL;
 			if (ByteLimit > 0)
 			{
-				const double BytesRemainingFraction = 1.0 - FMath::Clamp(GBytesConsumedFraction * Progress, 0.0, 1.0);
+				const double BytesUsedFraction       = GBytesConsumedFraction * Progress;
+				const double BytesRemainingFraction  = 1.0 - FMath::Clamp(BytesUsedFraction, 0.0, 1.0);
 
 				Result.ByteLimit      = ByteLimit;
 				Result.BytesRemaining = (uint64)(ByteLimit * BytesRemainingFraction);
@@ -125,10 +126,16 @@ namespace MockWriteMonitor
 					Result.AdvisedWriteRate = Result.BytesRemaining * 1000 / WindowRemainingMS;
 					Result.MaxWriteRate     = Result.AdvisedWriteRate; // no burst available in the mock provider as there's no real platform feedback
 				}
+
+				const double BytePercentUsed = BytesUsedFraction * 100.0;
+				Result.ByteQuota = (BytePercentUsed > 100.0) ? EPlatformWriteQuota::Exceeded
+				                 : (BytePercentUsed >= 95.0)  ? EPlatformWriteQuota::Caution
+				                 :                              EPlatformWriteQuota::Normal;
 			}
 			if (OpsLimit > 0)
 			{
-				const double OpsRemainingFraction = 1.0 - FMath::Clamp(GOpsConsumedFraction * Progress, 0.0, 1.0);
+				const double OpsUsedFraction      = GOpsConsumedFraction * Progress;
+				const double OpsRemainingFraction = 1.0 - FMath::Clamp(OpsUsedFraction, 0.0, 1.0);
 
 				Result.OpsLimit     = OpsLimit;
 				Result.OpsRemaining = (uint32)(OpsLimit * OpsRemainingFraction);
@@ -136,6 +143,11 @@ namespace MockWriteMonitor
 				{
 					Result.AdvisedOpsRate = (uint32)(Result.OpsRemaining * 60000ULL / WindowRemainingMS);
 				}
+
+				const double OpsPercentUsed = OpsUsedFraction * 100.0;
+				Result.OpsQuota = (OpsPercentUsed > 100.0) ? EPlatformWriteQuota::Exceeded
+				                : (OpsPercentUsed >= 95.0)  ? EPlatformWriteQuota::Caution
+				                :                             EPlatformWriteQuota::Normal;
 			}
 
 			return Result;

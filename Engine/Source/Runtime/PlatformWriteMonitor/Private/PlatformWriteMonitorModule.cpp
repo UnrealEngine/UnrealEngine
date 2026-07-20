@@ -9,6 +9,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -156,6 +157,28 @@ private:
 					CSV_CUSTOM_STAT_DEFINED(OpsRemaining, (int32)Info.OpsRemaining,   ECsvCustomStatOp::Set);
 				}
 			}
+
+#if !UE_BUILD_SHIPPING
+			const float DeltaSeconds = FApp::GetDeltaTime();
+			if (Info.ByteLimit > 0)
+			{
+				switch (Info.ByteQuota)
+				{
+					case EPlatformWriteQuota::Caution:  ByteQuotaCautionSeconds  += DeltaSeconds; break;
+					case EPlatformWriteQuota::Exceeded: ByteQuotaExceededSeconds += DeltaSeconds; break;
+					default: break;
+				}
+			}
+			if (Info.OpsLimit > 0)
+			{
+				switch (Info.OpsQuota)
+				{
+					case EPlatformWriteQuota::Caution:  OpsQuotaCautionSeconds  += DeltaSeconds; break;
+					case EPlatformWriteQuota::Exceeded: OpsQuotaExceededSeconds += DeltaSeconds; break;
+					default: break;
+				}
+			}
+#endif // !UE_BUILD_SHIPPING
 		}
 	}
 
@@ -216,6 +239,7 @@ private:
 
 	double ComputeWriteIntervalSeconds(const FPlatformWriteInfo& Info, double WriteRate, double OpsRate, uint32 Ops, uint32 Bytes) const;
 	static const TCHAR* LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency);
+	static const TCHAR* LexToString(EPlatformWriteQuota Quota);
 	static double GetCappedDeltaTime();
 	static uint32 GetMaxWaitMs();
 	static uint32 GetMinWaitMs();
@@ -237,6 +261,12 @@ private:
 	bool            bShowInfoLines{false};
 	bool            bShowSubscriberLines{false};
 	TUniquePtr<IPlatformWriteMonitorProvider> MockProvider;
+
+	// total time spent at each quota state, for debug display
+	float ByteQuotaCautionSeconds  = 0.0f;
+	float ByteQuotaExceededSeconds = 0.0f;
+	float OpsQuotaCautionSeconds   = 0.0f;
+	float OpsQuotaExceededSeconds  = 0.0f;
 #endif // !UE_BUILD_SHIPPING
 };
 
@@ -295,6 +325,17 @@ const TCHAR* FPlatformWriteMonitorModule::LexToString(IPlatformWriteMonitorModul
 		case IPlatformWriteMonitorModule::EWriteUrgency::Idle:  return TEXT("Idle");
 		case IPlatformWriteMonitorModule::EWriteUrgency::Burst: return TEXT("Burst");
 		default:                                                return TEXT("Normal");
+	}
+}
+
+
+const TCHAR* FPlatformWriteMonitorModule::LexToString(EPlatformWriteQuota Quota)
+{
+	switch (Quota)
+	{
+		case EPlatformWriteQuota::Exceeded: return TEXT("Exceeded");
+		case EPlatformWriteQuota::Caution:  return TEXT("Caution");
+		default:                            return TEXT("Normal");
 	}
 }
 
@@ -727,15 +768,38 @@ void FPlatformWriteMonitorModule::StartDebugTest(int32 NumWrites, float MiBPerWr
 	FTSTicker::GetCoreTicker().AddTicker(TEXT("WriteMonitorTest"), 0.0f, WriteMonitorTest);
 }
 
+
 void FPlatformWriteMonitorModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages)
 {
 	using ESeverity = FCoreDelegates::EOnScreenMessageSeverity;
 
-	auto GetPercentSeverity = [](float Percent)
+	auto GetQuotaSeverity = [](EPlatformWriteQuota Quota)
 	{
-		if (Percent > 75.0f) return ESeverity::Error;
-		if (Percent > 50.0f) return ESeverity::Warning;
-		return ESeverity::Info;
+		switch (Quota)
+		{
+			case EPlatformWriteQuota::Exceeded: return ESeverity::Error;
+			case EPlatformWriteQuota::Caution:  return ESeverity::Warning;
+			default:                            return ESeverity::Info;
+		}
+	};
+
+	auto AppendQuotaText = [](FStringBuilderBase& Message, float CautionSeconds, float ExceededSeconds, EPlatformWriteQuota CurrentQuota)
+	{
+		if (CautionSeconds <= 0.0f && ExceededSeconds <= 0.0f) // don't show quota state unless we've got anything useful
+		{
+			return;
+		}
+
+		Message.Appendf(TEXT("  [Quota %s:"), LexToString(CurrentQuota));
+		if (CautionSeconds > 0.0f)
+		{
+			Message.Appendf(TEXT("  %.*fs cautioned"), (CautionSeconds < 1.0f ? 1 : 0), CautionSeconds);
+		}
+		if (ExceededSeconds > 0.0f)
+		{
+			Message.Appendf(TEXT("  %.*fs exceeded"), (ExceededSeconds < 1.0f ? 1 : 0), ExceededSeconds);
+		}
+		Message.Append(TEXT("]"));
 	};
 
 	IPlatformWriteMonitorProvider* Provider = GetProvider();
@@ -746,14 +810,37 @@ void FPlatformWriteMonitorModule::OnGetOnScreenMessages(FCoreDelegates::FSeverit
 		const float ByteLimitMiB    = Info.ByteLimit / (1024.0f * 1024.0f);
 		const float BytesWrittenMiB = ByteLimitMiB - Info.BytesRemaining / (1024.0f * 1024.0f);
 		const float BytePercent     = BytesWrittenMiB / ByteLimitMiB * 100.0f;
-		const ESeverity Severity    = GetPercentSeverity(BytePercent);
+		const ESeverity Severity    = GetQuotaSeverity(Info.ByteQuota);
 		if (bShowInfoLines || Severity != ESeverity::Info)
 		{
-			const FString AdvisedStr = Info.AdvisedWriteRate == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), Info.AdvisedWriteRate / (1024.0f * 1024.0f));
-			const FString MaxStr     = Info.MaxWriteRate     == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), Info.MaxWriteRate     / (1024.0f * 1024.0f));
-			OutMessages.Add(Severity, FText::FromString(
-				FString::Printf(TEXT("Platform write: %.1f / %.1f MiB (%.1f%%)  Window: %llumin  Advised: %s  Max: %s"),
-					BytesWrittenMiB, ByteLimitMiB, BytePercent, Info.WindowMS / 60000, *AdvisedStr, *MaxStr)));
+			TStringBuilder<256> Message;
+			Message.Appendf(TEXT("Platform write: %.1f / %.1f MiB (%.1f%%)  Window: %llumin  Advised: "), BytesWrittenMiB, ByteLimitMiB, BytePercent, Info.WindowMS / 60000);
+
+			if (Info.AdvisedWriteRate == MAX_uint64)
+			{
+				Message.Append(TEXT("unlimited"));
+			}
+			else
+			{
+				Message.Appendf(TEXT("%.3f MiB/s"), Info.AdvisedWriteRate / (1024.0f * 1024.0f));
+			}
+
+			if (Info.MaxWriteRate != Info.AdvisedWriteRate) // don't show Max if it's not relevant
+			{
+				Message.Append(TEXT("  Max: "));
+				if (Info.MaxWriteRate == MAX_uint64)
+				{
+					Message.Append(TEXT("unlimited"));
+				}
+				else
+				{
+					Message.Appendf(TEXT("%.3f MiB/s"), Info.MaxWriteRate / (1024.0f * 1024.0f));
+				}
+			}
+
+			AppendQuotaText(Message, ByteQuotaCautionSeconds, ByteQuotaExceededSeconds, Info.ByteQuota);
+
+			OutMessages.Add(Severity, FText::FromString(Message.ToString()));
 		}
 	}
 
@@ -761,12 +848,15 @@ void FPlatformWriteMonitorModule::OnGetOnScreenMessages(FCoreDelegates::FSeverit
 	{
 		const uint32 OpsCount    = Info.OpsLimit - FMath::Min(Info.OpsRemaining, Info.OpsLimit);
 		const float OpsPercent   = (float)OpsCount / Info.OpsLimit * 100.0f;
-		const ESeverity Severity = GetPercentSeverity(OpsPercent);
+		const ESeverity Severity = GetQuotaSeverity(Info.OpsQuota);
 		if (bShowInfoLines || Severity != ESeverity::Info)
 		{
-			OutMessages.Add(Severity, FText::FromString(
-				FString::Printf(TEXT("Platform write: %u / %u ops (%.1f%%)  Advised: %u ops/min"),
-					OpsCount, Info.OpsLimit, OpsPercent, Info.AdvisedOpsRate)));
+			TStringBuilder<256> Message;
+			Message.Appendf(TEXT("Platform write: %u / %u ops (%.1f%%)  Advised: %u ops/min"), OpsCount, Info.OpsLimit, OpsPercent, Info.AdvisedOpsRate);
+
+			AppendQuotaText(Message, OpsQuotaCautionSeconds, OpsQuotaExceededSeconds, Info.OpsQuota);
+
+			OutMessages.Add(Severity, FText::FromString(Message.ToString()));
 		}
 	}
 
