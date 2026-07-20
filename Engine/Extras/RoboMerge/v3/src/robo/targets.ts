@@ -63,6 +63,12 @@ export function getNodeBotFullName(botname: string, branchName: string) {
 	return `${botname} ${branchName}`
 }
 
+export function ignoreUnknownTargetsFor(sourceBranch: Branch): boolean {
+	return RoboArgs.ignoreUnknownTargets
+		|| !!sourceBranch.parent.config.ignoreUnknownTargets
+		|| !!sourceBranch.config.ignoreUnknownTargets
+}
+
 export function getNodeBotFullNameForLogging(botname: string, branchName: string) {
 	return `${botname}:${branchName}`
 }
@@ -556,7 +562,7 @@ export function processOtherBotTargets(
 	for (const token of parsedLines.otherBotArguments) {
 		const targetBranchGraph = ubergraph.getBranchGraph(token.bot.toUpperCase() as BotName)
 		if (!targetBranchGraph) {
-			if (!RoboArgs.ignoreUnknownTargets) {
+			if (!ignoreUnknownTargetsFor(sourceBranch)) {
 				errors.push(`Bot '${token.bot}' not found in ubergraph`)
 			}
 			continue
@@ -574,7 +580,7 @@ export function processOtherBotTargets(
 		const target = '!-~'.indexOf(arg[0]) < 0 ? arg : arg.substring(1)
 		const branch = targetBranchGraph.getBranch(target)
 		if (!branch) {
-			if (!RoboArgs.ignoreUnknownTargets &&
+			if (!ignoreUnknownTargetsFor(sourceBranch) &&
 			    !targetBranchGraph.config.macros[target.toLowerCase()] &&
 			    targetBranchGraph.config.branchNamesToIgnore.indexOf(target.toUpperCase()) < 0) {
 				errors.push(`Branch '${target}' not found in ${token.bot}`)
@@ -747,7 +753,7 @@ function computeTargetsImpl(
 	const requestedMergesArray = [
 		...defaultTargets.map(name => [name, 'normal'] as [string, MergeMode]),
 		...ri.integrations.filter(([name, _]) => {
-			if (RoboArgs.ignoreUnknownTargets && !branchGraph.getBranch(name)) {
+			if (ignoreUnknownTargetsFor(sourceBranch) && !branchGraph.getBranch(name)) {
 				return false
 			}
 			if (branchGraph.config.branchNamesToIgnore.indexOf(name.toUpperCase()) >= 0) {

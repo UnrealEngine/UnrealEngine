@@ -176,6 +176,7 @@ type RobomergeBranchOptions = {
 	postMessagesToAdditionalChannelOnly: boolean
 	ignoreBranchspecs: boolean
 	enableBackout: boolean
+	ignoreUnknownTargets: boolean
 	lastGoodCLPath: string
 
 	initialCL: number
