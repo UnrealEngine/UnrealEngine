@@ -260,6 +260,7 @@ public:
 	SLATE_API virtual FReply OnTouchStarted( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
 	SLATE_API virtual FReply OnTouchMoved( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
 	SLATE_API virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
+	SLATE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 
 public:
 
@@ -268,6 +269,8 @@ public:
 	SLATE_API virtual FVector2D GetScrollDistance() override;
 	SLATE_API virtual FVector2D GetScrollDistanceRemaining() override;
 	SLATE_API virtual TSharedRef<class SWidget> GetScrollWidget() override;
+
+	SLATE_API void AllowDragToScroll(bool bInAllowDragToScroll, float InDragToScrollAreaSize = 0.1f, float InDragToScrollMaxSpeed = 600.f);
 
 	SLATE_API void SetShadowBoxStyle(const FScrollBoxStyle* InShadowBoxStyle);
 	const FScrollBoxStyle* GetShadowBoxStyle() const 
@@ -664,6 +667,9 @@ protected:
 	/** Whether the active timer to update the inertial scrolling is currently registered */
 	bool bIsScrollingActiveTimerRegistered;
 
+	/** Active timer that scrolls the view while a drag-and-drop operation hovers near an edge */
+	SLATE_API EActiveTimerReturnType UpdateDragToScroll(double InCurrentTime, float InDeltaTime);
+
 protected:
 
 	FOverscroll Overscroll;
@@ -690,7 +696,19 @@ private:
 
 	/** Whether or not the current scroll is inertial */
 	bool bIsInertialScroll = false;
-	
+
+	/** When true, hovering a drag-drop operation near the edge auto-scrolls the view */
+	bool bAllowDragToScroll = false;
+
+	/** Whether the drag-to-scroll active timer is currently registered */
+	bool bIsDragToScrollActiveTimerRegistered = false;
+
+	/** Size of the edge area that triggers auto-scroll while dragging, as a fraction (0-0.5) of the view's length */
+	float DragToScrollAreaSize = 0.1f;
+
+	/** Maximum scroll speed reached when the cursor is at the very edge while dragging */
+	float DragToScrollMaxSpeed = 600.f;
+
 	/** Construct the vertical shadow box when enabled*/
 	TSharedRef<SWidget> ConstructVerticalShadowBox(TSharedRef<SWidget> Content);
 	

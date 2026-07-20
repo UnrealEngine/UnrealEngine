@@ -56,7 +56,10 @@ namespace UE::Editor::DataStorage
 
 			/** Allows collapsed or temporarily hidden items to still be selected */
 			SLATE_ARGUMENT(bool, AllowInvisibleItemSelection);
-			
+
+			/** Whether dragging over the tree scrolls it (forwarded to the STreeView) */
+			SLATE_ARGUMENT(bool, AllowDragToScroll);
+
 		SLATE_END_ARGS()
 		
 		void Construct( const FArguments& InArgs, const FOnGetParent& InOnGetParent, RowHandle InWidgetRow );

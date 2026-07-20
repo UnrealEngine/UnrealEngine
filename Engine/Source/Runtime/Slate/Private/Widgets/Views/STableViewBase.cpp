@@ -875,6 +875,69 @@ FReply STableViewBase::OnTouchEnded( const FGeometry& MyGeometry, const FPointer
 	}
 }
 
+void STableViewBase::AllowDragToScroll(bool bInAllowDragToScroll, float InDragToScrollAreaSize, float InDragToScrollMaxSpeed)
+{
+	bAllowDragToScroll = bInAllowDragToScroll;
+	DragToScrollAreaSize = InDragToScrollAreaSize;
+	DragToScrollMaxSpeed = InDragToScrollMaxSpeed;
+}
+
+void STableViewBase::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
+{
+	SCompoundWidget::OnDragEnter(MyGeometry, DragDropEvent);
+	
+	if (bAllowDragToScroll && !bIsDragToScrollActiveTimerRegistered)
+	{
+		bIsDragToScrollActiveTimerRegistered = true;
+		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &STableViewBase::UpdateDragToScroll));
+	}
+}
+
+EActiveTimerReturnType STableViewBase::UpdateDragToScroll(double, float InDeltaTime)
+{
+	// Early out if DragToScroll was somehow disabled in between the ticker's cration and execution
+	if (bAllowDragToScroll)
+	{
+		const FSlateApplication& SlateApp = FSlateApplication::Get();
+
+		// Stop when the drag is finished
+		if (!SlateApp.IsDragDropping())
+		{
+			bIsDragToScrollActiveTimerRegistered = false;
+			return EActiveTimerReturnType::Stop;
+		}
+
+		const FGeometry& MyGeometry = GetTickSpaceGeometry();
+		const FTableViewDimensions ViewDimensions(Orientation, MyGeometry.GetLocalSize());
+		const FTableViewDimensions CursorDimensions(Orientation, MyGeometry.AbsoluteToLocal(SlateApp.GetCursorPos()));
+
+		const float ViewLength = ViewDimensions.ScrollAxis;
+		const float CursorOffset = CursorDimensions.ScrollAxis;
+		const float ScrollArea = ViewLength * FMath::Clamp(DragToScrollAreaSize, 0.f, 0.5f);
+
+		float ScrollSpeed = 0.f;
+		if (CursorOffset >= 0.f && CursorOffset < ScrollArea)
+		{
+			// Near the top/left edge
+			ScrollSpeed = -((ScrollArea - CursorOffset) / ScrollArea) * DragToScrollMaxSpeed;
+		}
+		else if (CursorOffset <= ViewLength && CursorOffset > ViewLength - ScrollArea)
+		{
+			// Near the bottom/right edge
+			ScrollSpeed = ((CursorOffset - (ViewLength - ScrollArea)) / ScrollArea) * DragToScrollMaxSpeed;
+		}
+
+		if (!FMath::IsNearlyZero(ScrollSpeed))
+		{
+			ScrollBy(MyGeometry, ScrollSpeed * InDeltaTime, EAllowOverscroll::No);
+		}
+		return EActiveTimerReturnType::Continue;
+	}
+
+	bIsDragToScrollActiveTimerRegistered = false;
+	return EActiveTimerReturnType::Stop;
+}
+
 
 int32 STableViewBase::GetNumGeneratedChildren() const
 {

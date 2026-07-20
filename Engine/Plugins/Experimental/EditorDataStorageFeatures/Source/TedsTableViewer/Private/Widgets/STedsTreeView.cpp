@@ -29,6 +29,7 @@ namespace UE::Editor::DataStorage
 			.SelectionMode(InArgs._SelectionMode)
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
+			.AllowDragToScroll(InArgs._AllowDragToScroll)
 			.OnMouseButtonDoubleClick(Binder.BindEvent(&FWidgetDoubleClickedColumn::OnMouseButtonDoubleClick))
 			.OnGetChildren(this, &STedsTreeView::GetChildren_Internal)
 			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection));

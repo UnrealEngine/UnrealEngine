@@ -105,6 +105,7 @@ namespace UE::Editor::DataStorage
 			.OnGenerateRow(this, &STedsTableViewer::MakeTableRowWidget)
 			.OnSelectionChanged(this, &STedsTableViewer::OnListSelectionChanged)
 			.SelectionMode(InArgs._ListSelectionMode)
+			.AllowDragToScroll(InArgs._AllowDragToScroll)
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
 			.OnMouseButtonDoubleClick(Binder.BindEvent(&FWidgetDoubleClickedColumn::OnMouseButtonDoubleClick));

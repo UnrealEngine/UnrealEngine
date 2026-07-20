@@ -115,7 +115,8 @@ namespace UE::Editor::DataStorage
 			.OnSetExpansionRecursive(this, &SHierarchyViewer::OnSetExpansionRecursive)
 			.OnSelectionChanged(this, &SHierarchyViewer::OnListSelectionChanged)
 			.SelectionMode(InArgs._ListSelectionMode)
-			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection);
+			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection)
+			.AllowDragToScroll(InArgs._AllowDragToScroll);
 
 		CreateInternalWidget();
 		

@@ -1799,6 +1799,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 			.ExpandNewRows(bInitialExpandNewRows)
 			.ListSelectionMode(EntityPrefabToolkitLocals::CVarUseMultiSelectInEntityPrefabEditor->GetBool() ? ESelectionMode::Multi : ESelectionMode::Single)
 			.AllowInvisibleItemSelection(true)
+			.AllowDragToScroll(true)
 			.ShowWires(true));
 
 	HierarchyViewer->SetDropHandler(MakeUnique<EntityPrefabToolkitLocals::FEntityPrefabHierarchyDropHandler>(HierarchyViewer, GetEditorModeManager().GetEditorSelectionSet(), PrefabEditorScopeRow));

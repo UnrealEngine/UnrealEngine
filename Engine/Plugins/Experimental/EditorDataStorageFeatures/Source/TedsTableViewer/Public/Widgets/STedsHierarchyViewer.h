@@ -80,6 +80,7 @@ namespace UE::Editor::DataStorage
 			, _ShowDropIndicator(false)
 			, _ShowHiddenRows(false)
 			, _GenerateRowToolTip(false)
+			, _AllowDragToScroll(false)
 		{
 
 		}
@@ -149,6 +150,9 @@ namespace UE::Editor::DataStorage
 			Slate resolves tooltips per hover: a cell's own SetToolTip wins when hovering that cell, the row tooltip shows when hovering uncovered row space.
 			Cell widget factories can opt out of installing their own tooltip by checking FTedsTableViewerHasTooltipTag on their widget row. */
 		SLATE_ARGUMENT(bool, GenerateRowToolTip)
+
+		// Whether dragging over the tree scrolls it (forwarded to the STreeView)
+		SLATE_ARGUMENT(bool, AllowDragToScroll)
 
 		SLATE_END_ARGS()
 

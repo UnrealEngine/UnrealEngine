@@ -149,6 +149,9 @@ public:
 		, _ScrollbarDragFocusCause(EFocusCause::Mouse)
 		, _ConsumeMouseWheel( EConsumeMouseWheel::WhenScrollingPossible )
 		, _AllowOverscroll(EAllowOverscroll::Yes)
+		, _AllowDragToScroll(false)
+		, _DragToScrollAreaSize(0.1f)
+		, _DragToScrollMaxSpeed(600.f)
 		, _ScrollBarStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"))
 		, _PreventThrottling(false)
 		, _WheelScrollMultiplier(GetGlobalScrollAmount())
@@ -231,7 +234,13 @@ public:
 		SLATE_ARGUMENT( EConsumeMouseWheel, ConsumeMouseWheel );
 		
 		SLATE_ARGUMENT( EAllowOverscroll, AllowOverscroll );
-		
+
+		SLATE_ARGUMENT( bool, AllowDragToScroll );
+
+		SLATE_ARGUMENT( float, DragToScrollAreaSize );
+
+		SLATE_ARGUMENT( float, DragToScrollMaxSpeed );
+
 		SLATE_STYLE_ARGUMENT( FScrollBarStyle, ScrollBarStyle );
 
 		SLATE_ARGUMENT( bool, PreventThrottling )
@@ -299,6 +308,7 @@ public:
 		this->ConsumeMouseWheel = InArgs._ConsumeMouseWheel;
 		this->AllowOverscroll = InArgs._AllowOverscroll;
 		this->ScrollBarPosition = InArgs._ScrollBarPosition;
+		this->AllowDragToScroll(InArgs._AllowDragToScroll, InArgs._DragToScrollAreaSize, InArgs._DragToScrollMaxSpeed);
 
 		this->WheelScrollMultiplier = InArgs._WheelScrollMultiplier;
 

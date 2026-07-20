@@ -342,6 +342,9 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 				// Show the Hierarchy of actors pinned at the top of the tree view
 				.ShouldStackHierarchyHeaders(this, &SSceneOutliner::ShouldStackHierarchyHeaders)
 
+				// Auto-scroll the tree when a drag-and-drop operation hovers near its top/bottom edge
+				.AllowDragToScroll(true)
+
 				// Preserve the selection when the selected item is hidden due to a parent collapsing
 				.AllowInvisibleItemSelection(true)
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
