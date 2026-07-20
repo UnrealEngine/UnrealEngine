@@ -467,11 +467,15 @@ protected:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	UE_API void CountNumNodesPerDepthRec(FBaseTreeNode* InRoot, TArray<int32>& InOutNumNodesPerDepth, int32 InDepth, int32 InMaxDepth, int32 InMaxNodes) const;
 	UE_API void ApplyNodeExpansion(const FTableTreeNodePtr& InNode);
 	UE_API void SetExpandValueForChildGroups(FBaseTreeNode* InRoot, int32 InMaxExpandedNodes, int32 MaxDepthToExpand, bool InValue);
-	UE_API void SetExpandValueForChildGroupsRec(FBaseTreeNode* InRoot, int32 InDepth, int32 InMaxDepth, bool InValue);
+	
+private:
+	UE_API void CountNumNodesPerDepthRec(TArray<int32>& InOutNumNodesPerDepth, FBaseTreeNode& InGroupNode, int32 InDepth, int32 InMaxDepth, int32 InMaxNodes) const;
+	UE_API void SetExpandValueForChildGroupsRec(FBaseTreeNode& InGroupNode, int32 InDepth, int32 InMaxDepth, bool InValue);
+	UE_API void SetPartialExpandValueForChildGroupsRec(FBaseTreeNode& InGroupNode, int32 InDepth, int32& InMaxNodes, int32 InMaxDepth, bool InValue);
 
+protected:
 	virtual void ExtendMenu(TSharedRef<FExtender> Extender) {}
 	virtual void ExtendMenu(FMenuBuilder& Menu) {}
 
@@ -559,6 +563,7 @@ protected:
 	/** A filtered array of group nodes to be displayed in the tree widget. */
 	TArray<FTableTreeNodePtr> FilteredGroupNodes;
 
+	bool bAllowPartialDepthExpansion = false;
 	int32 MaxNodesToAutoExpand = 1000;
 	int32 MaxDepthToAutoExpand = 4;
 	int32 MaxNodesToExpand = 1000000;

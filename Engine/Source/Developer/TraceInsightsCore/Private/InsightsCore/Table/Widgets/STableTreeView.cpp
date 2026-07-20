@@ -3500,17 +3500,17 @@ void STableTreeView::OnPostAsyncUpdate()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STableTreeView::CountNumNodesPerDepthRec(FBaseTreeNode* InRoot, TArray<int32>& InOutNumNodesPerDepth, int32 InDepth, int32 InMaxDepth, int32 InMaxNodes) const
+void STableTreeView::CountNumNodesPerDepthRec(TArray<int32>& InOutNumNodesPerDepth, FBaseTreeNode& InGroupNode, int32 InDepth, int32 InMaxDepth, int32 InMaxNodes) const
 {
-	InOutNumNodesPerDepth[InDepth] += InRoot->GetChildrenCount();
+	InOutNumNodesPerDepth[InDepth] += InGroupNode.GetChildrenCount();
 
 	if (InDepth < InMaxDepth && InOutNumNodesPerDepth[InDepth] < InMaxNodes)
 	{
-		for (const FBaseTreeNodePtr& Node : InRoot->GetChildren())
+		for (const FBaseTreeNodePtr& Node : InGroupNode.GetChildren())
 		{
 			if (Node->IsGroup())
 			{
-				CountNumNodesPerDepthRec(Node.Get(), InOutNumNodesPerDepth, InDepth + 1, InMaxDepth, InMaxNodes);
+				CountNumNodesPerDepthRec(InOutNumNodesPerDepth, *Node, InDepth + 1, InMaxDepth, InMaxNodes);
 			}
 		}
 	}
@@ -3538,6 +3538,34 @@ void STableTreeView::ApplyNodeExpansion(const FTableTreeNodePtr& InNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void STableTreeView::SetPartialExpandValueForChildGroupsRec(FBaseTreeNode& InGroupNode, int32 InDepth, int32& InMaxNodes, int32 InMaxDepth, bool InValue)
+{
+	if (InMaxNodes < InGroupNode.GetChildrenCount())
+	{
+		return;
+	}
+
+	InMaxNodes -= InGroupNode.GetChildrenCount();
+
+	if (InDepth > 0) // skip root
+	{
+		InGroupNode.SetExpansion(InValue);
+	}
+
+	for (const FBaseTreeNodePtr& Node : InGroupNode.GetChildren())
+	{
+		if (Node->IsGroup())
+		{
+			if (InDepth < InMaxDepth)
+			{
+				SetPartialExpandValueForChildGroupsRec(*Node, InDepth + 1, InMaxNodes, InMaxDepth, InValue);
+			}
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STableTreeView::SetExpandValueForChildGroups(FBaseTreeNode* InRoot, int32 InMaxNodesToExpand, int32 InMaxDepthToExpand, bool InValue)
 {
 	if (!InRoot)
@@ -3545,35 +3573,43 @@ void STableTreeView::SetExpandValueForChildGroups(FBaseTreeNode* InRoot, int32 I
 		return;
 	}
 
-	TArray<int32> NumNodesPerDepth;
-	NumNodesPerDepth.AddDefaulted(InMaxDepthToExpand + 1);
-	CountNumNodesPerDepthRec(InRoot, NumNodesPerDepth, 0, InMaxDepthToExpand, InMaxNodesToExpand);
-
-	int32 MaxDepth = 0;
-	for (int32 Depth = 0; Depth <= InMaxDepthToExpand; ++Depth)
+	if (bAllowPartialDepthExpansion)
 	{
-		if (Depth > 0)
-		{
-			NumNodesPerDepth[Depth] += NumNodesPerDepth[Depth - 1];
-		}
-		if (NumNodesPerDepth[Depth] > InMaxNodesToExpand)
-		{
-			break;
-		}
-		MaxDepth = Depth;
+		int32 MaxNodes = InMaxNodesToExpand;
+		SetPartialExpandValueForChildGroupsRec(*InRoot, 0, MaxNodes, InMaxDepthToExpand, InValue);
 	}
-
-	if (MaxDepth > 0)
+	else
 	{
-		SetExpandValueForChildGroupsRec(InRoot, 1, MaxDepth, InValue);
+		TArray<int32> NumNodesPerDepth;
+		NumNodesPerDepth.AddDefaulted(InMaxDepthToExpand + 1);
+		CountNumNodesPerDepthRec(NumNodesPerDepth, *InRoot, 0, InMaxDepthToExpand, InMaxNodesToExpand);
+
+		int32 MaxDepth = 0;
+		for (int32 Depth = 0; Depth <= InMaxDepthToExpand; ++Depth)
+		{
+			if (Depth > 0)
+			{
+				NumNodesPerDepth[Depth] += NumNodesPerDepth[Depth - 1];
+			}
+			if (NumNodesPerDepth[Depth] > InMaxNodesToExpand)
+			{
+				break;
+			}
+			MaxDepth = Depth;
+		}
+
+		if (MaxDepth > 0)
+		{
+			SetExpandValueForChildGroupsRec(*InRoot, 1, MaxDepth, InValue);
+		}
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STableTreeView::SetExpandValueForChildGroupsRec(FBaseTreeNode* InRoot, int32 InDepth, int32 InMaxDepth, bool InValue)
+void STableTreeView::SetExpandValueForChildGroupsRec(FBaseTreeNode& InGroupNode, int32 InDepth, int32 InMaxDepth, bool InValue)
 {
-	for (const FBaseTreeNodePtr& Node : InRoot->GetChildren())
+	for (const FBaseTreeNodePtr& Node : InGroupNode.GetChildren())
 	{
 		if (Node->IsGroup())
 		{
@@ -3581,7 +3617,7 @@ void STableTreeView::SetExpandValueForChildGroupsRec(FBaseTreeNode* InRoot, int3
 
 			if (InDepth < InMaxDepth)
 			{
-				SetExpandValueForChildGroupsRec(Node.Get(), InDepth + 1, InMaxDepth, InValue);
+				SetExpandValueForChildGroupsRec(*Node, InDepth + 1, InMaxDepth, InValue);
 			}
 		}
 	}
