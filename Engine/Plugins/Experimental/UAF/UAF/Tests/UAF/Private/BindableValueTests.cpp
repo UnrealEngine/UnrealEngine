@@ -13,6 +13,8 @@
 #include "Param/ParamType.h"
 #include "UAFTestVars.h"
 #include "UObject/UObjectIterator.h"
+#include "EngineLogs.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -823,6 +825,8 @@ TEST_CASE("FBindableObject.VariableBindingResolvesObject", "[UAF][unit][MustPass
 
 TEST_CASE("FBindableFloat.FunctionBindingFailure_ReturnsConstantValue_NotZero", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	// When a Function binding has a valid (non-None) SourceFunction but resolution fails
 	// (e.g. no RigVM component), the result must be ConstantValue — not zero.
 	// This catches the bug where zero-init of Out leaked through on failed resolution.
@@ -869,6 +873,8 @@ TEST_CASE("FBindableBool.FunctionBindingWithNoneRefFallsBack", "[UAF][unit][Must
 
 TEST_CASE("FBindableBool.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableBool Field;
 	Field.SetConstantValue(true);
 	Field.SetBinding(MakeFunctionPropertyBinding());
@@ -882,6 +888,8 @@ TEST_CASE("FBindableBool.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][Mus
 
 TEST_CASE("FBindableFloat.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableFloat Field;
 	Field.SetConstantValue(42.0f);
 	Field.SetBinding(MakeFunctionPropertyBinding());
@@ -902,6 +910,8 @@ TEST_CASE("FBindableFloat.FunctionBindingWithNullInstanceFallsBack", "[UAF][unit
 
 TEST_CASE("FBindableEnum.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableEnum Field;
 	Field.SetConstantValue((int32)EUAFTestEnum::ValueB);
 	Field.SetEnumClass(StaticEnum<EUAFTestEnum>());
@@ -913,6 +923,8 @@ TEST_CASE("FBindableEnum.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][Mus
 
 TEST_CASE("FBindableStruct.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableStruct Field;
 	FInstancedStruct Tmp;
 	Tmp.InitializeAs<FVector>(FVector(1.0, 2.0, 3.0));
@@ -928,6 +940,8 @@ TEST_CASE("FBindableStruct.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][M
 
 TEST_CASE("FBindableObject.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableObject Field;
 	UObject* TestObj = UObject::StaticClass()->GetDefaultObject();
 	Field.SetConstantValue(TestObj);
