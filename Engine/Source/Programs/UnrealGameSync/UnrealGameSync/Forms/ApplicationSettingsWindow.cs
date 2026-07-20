@@ -162,21 +162,6 @@ namespace UnrealGameSync
 				EnableProtocolHandlerCheckBox.CheckState = CheckState.Indeterminate;
 			}
 
-			// Suppress the default DataGridView error modal. Both flags are required:
-			// ThrowException=false stops WinForms re-raising after the handler; Cancel=true
-			// makes EndEdit() return false so ApplySettings can detect the failed commit.
-			PostSyncStepsGrid.DataError += (s, e) =>
-			{
-				_logger.LogWarning(e.Exception, "PostSyncStepsGrid data error (context={Context})", e.Context);
-				e.ThrowException = false;
-				e.Cancel = true;
-			};
-
-			foreach (UserPostSyncStep step in _settings.Global.PostSyncSteps)
-			{
-				PostSyncStepsGrid.Rows.Add(step.FileName, step.Arguments);
-			}
-
 			if (_toolUpdateStatus.Item1)
 			{
 				List<ToolItem> toolItems = new List<ToolItem>();
@@ -269,23 +254,6 @@ namespace UnrealGameSync
 
 		private void ApplySettings(Result result)
 		{
-			// Commit grid edits BEFORE other persistence runs: ApplySettings writes
-			// launcherSettings/registry/theme as it goes and an early return later would
-			// leave them persisted while losing this dialog's restart prompt. Quit/Restart
-			// paths force-cancel rather than block on a modal mid-shutdown.
-			if (result == Result.Ok)
-			{
-				if (!PostSyncStepsGrid.EndEdit())
-				{
-					MessageBox.Show("A Post-Sync Tools cell could not be committed. Please correct or cancel the edit before saving.", "Post-Sync Tools", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-					return;
-				}
-			}
-			else
-			{
-				PostSyncStepsGrid.CancelEdit();
-			}
-
 			LauncherSettings originalLauncherSettings = new LauncherSettings();
 			originalLauncherSettings.Read();
 
@@ -385,28 +353,6 @@ namespace UnrealGameSync
 				}
 			}
 
-			// Persist rows with a missing FileName intentionally; WorkspaceUpdate reports
-			// that as a hard FailedToSync so the misconfiguration surfaces instead of
-			// silently disappearing. Only fully-empty rows are dropped.
-			List<UserPostSyncStep> newPostSyncSteps = new List<UserPostSyncStep>();
-			foreach (DataGridViewRow row in PostSyncStepsGrid.Rows)
-			{
-				string fileName = (row.Cells[0].Value as string ?? "").Trim();
-				string arguments = (row.Cells[1].Value as string ?? "").Trim();
-				if (fileName.Length == 0 && arguments.Length == 0)
-				{
-					continue;
-				}
-				newPostSyncSteps.Add(new UserPostSyncStep { FileName = fileName, Arguments = arguments });
-			}
-			if (!PostSyncStepsEqual(newPostSyncSteps, _settings.Global.PostSyncSteps))
-			{
-				// PostSyncSteps is init-only (CA2227); mutate in place.
-				_settings.Global.PostSyncSteps.Clear();
-				_settings.Global.PostSyncSteps.AddRange(newPostSyncSteps);
-				_settings.Save(_logger);
-			}
-
 			if (EnableProtocolHandlerCheckBox.CheckState == CheckState.Checked)
 			{
 				if (_initialProtocolHandlerState != ProtocolHandlerState.Installed)
@@ -441,50 +387,6 @@ namespace UnrealGameSync
 		{
 			using PerforceSyncSettingsWindow window = new PerforceSyncSettingsWindow(_settings, _logger);
 			window.ShowDialog();
-		}
-
-		private void AddPostSyncBtn_Click(object sender, EventArgs e)
-		{
-			int newIndex = PostSyncStepsGrid.Rows.Add("", "");
-			PostSyncStepsGrid.ClearSelection();
-			PostSyncStepsGrid.Rows[newIndex].Selected = true;
-			PostSyncStepsGrid.CurrentCell = PostSyncStepsGrid.Rows[newIndex].Cells[0];
-			PostSyncStepsGrid.BeginEdit(true);
-		}
-
-		private void RemovePostSyncBtn_Click(object sender, EventArgs e)
-		{
-			// Rows.Remove on a row mid-edit throws InvalidOperationException. Cancel,
-			// don't commit — the row is about to be removed.
-			PostSyncStepsGrid.CancelEdit();
-			PostSyncStepsGrid.EndEdit();
-
-			// SelectedRows mutates during Remove; snapshot first.
-			List<DataGridViewRow> rowsToRemove = new List<DataGridViewRow>();
-			foreach (DataGridViewRow row in PostSyncStepsGrid.SelectedRows)
-			{
-				rowsToRemove.Add(row);
-			}
-			foreach (DataGridViewRow row in rowsToRemove)
-			{
-				PostSyncStepsGrid.Rows.Remove(row);
-			}
-		}
-
-		private static bool PostSyncStepsEqual(List<UserPostSyncStep> a, List<UserPostSyncStep> b)
-		{
-			if (a.Count != b.Count)
-			{
-				return false;
-			}
-			for (int i = 0; i < a.Count; i++)
-			{
-				if (a[i].FileName != b[i].FileName || a[i].Arguments != b[i].Arguments)
-				{
-					return false;
-				}
-			}
-			return true;
 		}
 
 		bool _recursiveItemCheck = false;

@@ -55,13 +55,6 @@ namespace UnrealGameSync
 			AutomationPortTextBox = new System.Windows.Forms.TextBox();
 			groupBox5 = new System.Windows.Forms.GroupBox();
 			CustomToolsListBox = new System.Windows.Forms.CheckedListBox();
-			groupBox8 = new System.Windows.Forms.GroupBox();
-			PostSyncStepsGrid = new System.Windows.Forms.DataGridView();
-			PostSyncFileNameColumn = new System.Windows.Forms.DataGridViewTextBoxColumn();
-			PostSyncArgumentsColumn = new System.Windows.Forms.DataGridViewTextBoxColumn();
-			AddPostSyncBtn = new System.Windows.Forms.Button();
-			RemovePostSyncBtn = new System.Windows.Forms.Button();
-			PostSyncHelpLabel = new System.Windows.Forms.Label();
 			groupBox7 = new System.Windows.Forms.GroupBox();
 			FilterProjectsByWorkspaceCheckBox = new System.Windows.Forms.CheckBox();
 			groupBox3 = new System.Windows.Forms.GroupBox();
@@ -83,8 +76,6 @@ namespace UnrealGameSync
 			tableLayoutPanel2.SuspendLayout();
 			flowLayoutPanel1.SuspendLayout();
 			groupBox5.SuspendLayout();
-			groupBox8.SuspendLayout();
-			((System.ComponentModel.ISupportInitialize)PostSyncStepsGrid).BeginInit();
 			groupBox7.SuspendLayout();
 			groupBox3.SuspendLayout();
 			tableLayoutPanel4.SuspendLayout();
@@ -217,7 +208,7 @@ namespace UnrealGameSync
 			// OkBtn
 			// 
 			OkBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-			OkBtn.Location = new System.Drawing.Point(655, 901);
+			OkBtn.Location = new System.Drawing.Point(655, 727);
 			OkBtn.Name = "OkBtn";
 			OkBtn.Size = new System.Drawing.Size(89, 27);
 			OkBtn.TabIndex = 2;
@@ -229,7 +220,7 @@ namespace UnrealGameSync
 			// 
 			CancelBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			CancelBtn.Location = new System.Drawing.Point(750, 901);
+			CancelBtn.Location = new System.Drawing.Point(750, 727);
 			CancelBtn.Name = "CancelBtn";
 			CancelBtn.Size = new System.Drawing.Size(89, 27);
 			CancelBtn.TabIndex = 3;
@@ -405,80 +396,6 @@ namespace UnrealGameSync
 			CustomToolsListBox.TabIndex = 0;
 			CustomToolsListBox.ItemCheck += CustomToolsListBox_ItemCheck;
 			//
-			// groupBox8
-			//
-			groupBox8.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-			groupBox8.Controls.Add(PostSyncStepsGrid);
-			groupBox8.Controls.Add(AddPostSyncBtn);
-			groupBox8.Controls.Add(RemovePostSyncBtn);
-			groupBox8.Controls.Add(PostSyncHelpLabel);
-			groupBox8.Location = new System.Drawing.Point(17, 731);
-			groupBox8.Name = "groupBox8";
-			groupBox8.Size = new System.Drawing.Size(822, 155);
-			groupBox8.TabIndex = 11;
-			groupBox8.TabStop = false;
-			groupBox8.Text = "Post-Sync Tools";
-			//
-			// PostSyncStepsGrid
-			//
-			PostSyncStepsGrid.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-			PostSyncStepsGrid.AllowUserToAddRows = false;
-			PostSyncStepsGrid.AllowUserToResizeRows = false;
-			PostSyncStepsGrid.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.Fill;
-			PostSyncStepsGrid.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-			PostSyncStepsGrid.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] { PostSyncFileNameColumn, PostSyncArgumentsColumn });
-			PostSyncStepsGrid.Location = new System.Drawing.Point(18, 23);
-			PostSyncStepsGrid.Name = "PostSyncStepsGrid";
-			PostSyncStepsGrid.RowHeadersWidth = 25;
-			PostSyncStepsGrid.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.RowHeaderSelect;
-			PostSyncStepsGrid.Size = new System.Drawing.Size(660, 95);
-			PostSyncStepsGrid.TabIndex = 0;
-			//
-			// PostSyncFileNameColumn
-			//
-			PostSyncFileNameColumn.FillWeight = 35F;
-			PostSyncFileNameColumn.HeaderText = "File Name";
-			PostSyncFileNameColumn.Name = "PostSyncFileNameColumn";
-			//
-			// PostSyncArgumentsColumn
-			//
-			PostSyncArgumentsColumn.FillWeight = 65F;
-			PostSyncArgumentsColumn.HeaderText = "Arguments";
-			PostSyncArgumentsColumn.Name = "PostSyncArgumentsColumn";
-			//
-			// AddPostSyncBtn
-			//
-			AddPostSyncBtn.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-			AddPostSyncBtn.Location = new System.Drawing.Point(685, 23);
-			AddPostSyncBtn.Name = "AddPostSyncBtn";
-			AddPostSyncBtn.Size = new System.Drawing.Size(120, 27);
-			AddPostSyncBtn.TabIndex = 1;
-			AddPostSyncBtn.Text = "Add";
-			AddPostSyncBtn.UseVisualStyleBackColor = true;
-			AddPostSyncBtn.Click += AddPostSyncBtn_Click;
-			//
-			// RemovePostSyncBtn
-			//
-			RemovePostSyncBtn.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-			RemovePostSyncBtn.Location = new System.Drawing.Point(685, 56);
-			RemovePostSyncBtn.Name = "RemovePostSyncBtn";
-			RemovePostSyncBtn.Size = new System.Drawing.Size(120, 27);
-			RemovePostSyncBtn.TabIndex = 2;
-			RemovePostSyncBtn.Text = "Remove";
-			RemovePostSyncBtn.UseVisualStyleBackColor = true;
-			RemovePostSyncBtn.Click += RemovePostSyncBtn_Click;
-			//
-			// PostSyncHelpLabel
-			//
-			PostSyncHelpLabel.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-			PostSyncHelpLabel.AutoEllipsis = true;
-			PostSyncHelpLabel.ForeColor = System.Drawing.SystemColors.GrayText;
-			PostSyncHelpLabel.Location = new System.Drawing.Point(18, 125);
-			PostSyncHelpLabel.Name = "PostSyncHelpLabel";
-			PostSyncHelpLabel.Size = new System.Drawing.Size(787, 20);
-			PostSyncHelpLabel.TabIndex = 3;
-			PostSyncHelpLabel.Text = "Variables: $(SyncedFileNames), $(ConfigFile), $(GlobalJsonFile), $(WorkspaceSettings), $(ProjectSettings), $(StreamPrefix)";
-			//
 			// groupBox3
 			//
 			groupBox3.Controls.Add(tableLayoutPanel4);
@@ -525,7 +442,7 @@ namespace UnrealGameSync
 			// UpdateSettingsBtn
 			// 
 			UpdateSettingsBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 901);
+			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 727);
 			UpdateSettingsBtn.Name = "UpdateSettingsBtn";
 			UpdateSettingsBtn.Size = new System.Drawing.Size(142, 27);
 			UpdateSettingsBtn.TabIndex = 9;
@@ -588,13 +505,12 @@ namespace UnrealGameSync
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			BackColor = System.Drawing.SystemColors.Control;
 			CancelButton = CancelBtn;
-			ClientSize = new System.Drawing.Size(857, 940);
+			ClientSize = new System.Drawing.Size(857, 766);
 			Controls.Add(groupBox6);
 			Controls.Add(UpdateSettingsBtn);
 			Controls.Add(groupBox3);
 			Controls.Add(groupBox7);
 			Controls.Add(groupBox5);
-			Controls.Add(groupBox8);
 			Controls.Add(groupBox4);
 			Controls.Add(groupBox2);
 			Controls.Add(CancelBtn);
@@ -621,8 +537,6 @@ namespace UnrealGameSync
 			flowLayoutPanel1.ResumeLayout(false);
 			flowLayoutPanel1.PerformLayout();
 			groupBox5.ResumeLayout(false);
-			groupBox8.ResumeLayout(false);
-			((System.ComponentModel.ISupportInitialize)PostSyncStepsGrid).EndInit();
 			groupBox7.ResumeLayout(false);
 			groupBox7.PerformLayout();
 			groupBox3.ResumeLayout(false);
@@ -671,12 +585,5 @@ namespace UnrealGameSync
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel7;
 		private System.Windows.Forms.Label label5;
 		private System.Windows.Forms.ComboBox ThemeComboBox;
-		private System.Windows.Forms.GroupBox groupBox8;
-		private System.Windows.Forms.DataGridView PostSyncStepsGrid;
-		private System.Windows.Forms.DataGridViewTextBoxColumn PostSyncFileNameColumn;
-		private System.Windows.Forms.DataGridViewTextBoxColumn PostSyncArgumentsColumn;
-		private System.Windows.Forms.Button AddPostSyncBtn;
-		private System.Windows.Forms.Button RemovePostSyncBtn;
-		private System.Windows.Forms.Label PostSyncHelpLabel;
 	}
 }

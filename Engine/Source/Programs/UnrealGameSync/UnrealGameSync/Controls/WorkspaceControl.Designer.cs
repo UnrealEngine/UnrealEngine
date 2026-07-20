@@ -38,6 +38,7 @@ namespace UnrealGameSync
 			OptionsContextMenu_PreferSlnx = new ToolStripMenuItem();
 			OptionsContextMenu_SyncFilter = new ToolStripMenuItem();
 			OptionsContextMenu_Presets = new ToolStripMenuItem();
+			OptionsContextMenu_PostSyncTools = new ToolStripMenuItem();
 			toolStripSeparator3 = new ToolStripSeparator();
 			OptionsContextMenu_EditorBuildConfiguration = new ToolStripMenuItem();
 			OptionsContextMenu_BuildConfig_Debug = new ToolStripMenuItem();
@@ -193,7 +194,7 @@ namespace UnrealGameSync
 			// 
 			// OptionsContextMenu
 			// 
-			OptionsContextMenu.Items.AddRange(new ToolStripItem[] { OptionsContextMenu_ApplicationSettings, toolStripSeparator2, OptionsContextMenu_ScheduledSync, OptionsContextMenu_SyncPrecompiledBinaries, OptionsContextMenu_SyncPrecompiledBinariesProjectOverride, OptionsContextMenu_ImportSnapshots, OptionsContextMenu_AutoResolveConflicts, OptionsContextMenu_AlwaysClobberFiles, OptionsContextMenu_AlwaysDeleteFiles, OptionsContextMenu_PreferSolutionFileType, OptionsContextMenu_SyncFilter, OptionsContextMenu_Presets, toolStripSeparator3, OptionsContextMenu_EditorBuildConfiguration, OptionsContextMenu_CustomizeBuildSteps, OptionsContextMenu_EditorArguments, toolStripSeparator5, tabLabelsToolStripMenuItem, showChangesToolStripMenuItem, OptionsContextMenu_TimeZone, toolStripSeparator6, OptionsContextMenu_Diagnostics });
+			OptionsContextMenu.Items.AddRange(new ToolStripItem[] { OptionsContextMenu_ApplicationSettings, toolStripSeparator2, OptionsContextMenu_ScheduledSync, OptionsContextMenu_SyncPrecompiledBinaries, OptionsContextMenu_SyncPrecompiledBinariesProjectOverride, OptionsContextMenu_ImportSnapshots, OptionsContextMenu_AutoResolveConflicts, OptionsContextMenu_AlwaysClobberFiles, OptionsContextMenu_AlwaysDeleteFiles, OptionsContextMenu_PreferSolutionFileType, OptionsContextMenu_SyncFilter, OptionsContextMenu_Presets, OptionsContextMenu_PostSyncTools, toolStripSeparator3, OptionsContextMenu_EditorBuildConfiguration, OptionsContextMenu_CustomizeBuildSteps, OptionsContextMenu_EditorArguments, toolStripSeparator5, tabLabelsToolStripMenuItem, showChangesToolStripMenuItem, OptionsContextMenu_TimeZone, toolStripSeparator6, OptionsContextMenu_Diagnostics });
 			OptionsContextMenu.Name = "ToolsMenuStrip";
 			OptionsContextMenu.Size = new Size(302, 402);
 			// 
@@ -315,7 +316,14 @@ namespace UnrealGameSync
 			OptionsContextMenu_Presets.Size = new Size(301, 22);
 			OptionsContextMenu_Presets.Text = "Presets...";
 			OptionsContextMenu_Presets.Click += OptionsContextMenu_Presets_Click;
-			// 
+			//
+			// OptionsContextMenu_PostSyncTools
+			//
+			OptionsContextMenu_PostSyncTools.Name = "OptionsContextMenu_PostSyncTools";
+			OptionsContextMenu_PostSyncTools.Size = new Size(301, 22);
+			OptionsContextMenu_PostSyncTools.Text = "Post-Sync Tools...";
+			OptionsContextMenu_PostSyncTools.Click += OptionsContextMenu_PostSyncTools_Click;
+			//
 			// toolStripSeparator3
 			// 
 			toolStripSeparator3.Name = "toolStripSeparator3";
@@ -1428,6 +1436,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_Diagnostics;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_SyncFilter;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_Presets;
+		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_PostSyncTools;
 		private System.Windows.Forms.ToolStripMenuItem BuildListContextMenu_SyncOnlyThisChange;
 		private System.Windows.Forms.ContextMenuStrip SyncContextMenu;
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator8;

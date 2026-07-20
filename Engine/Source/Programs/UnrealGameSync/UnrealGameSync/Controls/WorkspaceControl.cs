@@ -7266,6 +7266,12 @@ namespace UnrealGameSync
 			}
 		}
 
+		private void OptionsContextMenu_PostSyncTools_Click(object sender, EventArgs e)
+		{
+			using PostSyncToolsWindow postSyncToolsWindow = new PostSyncToolsWindow(_settings, _logger);
+			postSyncToolsWindow.ShowDialog(this);
+		}
+
 		/// <summary>
 		/// Used to load CustomLatestChangeTypes config data into the windows form.
 		/// </summary>
