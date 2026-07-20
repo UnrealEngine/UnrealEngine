@@ -1344,20 +1344,6 @@ namespace UE::SceneGraphAPI
 	 * @param FinishedLoadingCallback Callback that will be called once the assets for this entity are loaded
 	 */
 	ENTITY_API bool PreloadEntityNative(TNotNull<const verse::entity*> Entity, verse::Assets::EReferencedAssetsFlags AssetFlags, FEntityLoadAsyncDelegate FinishedLoadingCallback);
-	
-#if WITH_EDITOR
-
-	/**
-	* Destroy a placeholder for an entity
-	*/
-	ENTITY_API void DestroyEntityPlaceholder(TNotNull<verse::entity*> ParentEntity, UObject* EntityToRemove);
-
-	/**
-	* Destroy a placeholder for a component
-	*/
-	ENTITY_API void DestroyComponentPlaceholder(TNotNull<verse::entity*> ParentEntity, UObject* Component);
-
-#endif
 }
 
 #if WITH_EDITOR

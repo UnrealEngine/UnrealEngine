@@ -192,40 +192,6 @@ struct FEntitySerializedDataAccess
 		Entity->OwnedEntities.Remove(EntityToRemove);
 	}
 
-#if WITH_EDITOR
-
-	/**
-	 * Remove a component object reference from the serialized components data.
-	 * This version is used for placeholders only - We can't use RemoveComponent because placeholder components don't inherit from verse::component
-	 * So casting would be unsafe if the implementation of RemoveComponent ever decides it needs to do anything with the component other than remove it from the array
-	 *
-	 * @param Entity Reference to the owning entity.
-	 * @param ComponentToRemove Reference to the component object to be removed.
-	 * @param bSkipNullCheck TRUE if NULL entry removal is desirable (e.g. fixup). Otherwise FALSE (default).
-	 */
-	inline static void RemovePlaceholderComponent(TNotNull<verse::entity*> Entity, UObject* ComponentToRemove, bool bSkipNullCheck = false)
-	{
-		check(bSkipNullCheck || ComponentToRemove);
-		Entity->Components.Remove(ComponentToRemove);
-	}
-
-	/**
-	 * Remove an entity object reference from the serialized owned entities data.
-	 * This version is used for placeholders only - We can't use RemoveOwnedEntity because placeholder entities don't inherit from verse::entity
-	 * So casting would be unsafe if the implementation of RemoveOwnedEntity ever decides it needs to do anything with the entity other than remove it from the array
-	 *
-	 * @param Entity Reference to the owning entity.
-	 * @param EntityToRemove Reference to the owned entity object to be removed.
-	 * @param bSkipNullCheck TRUE if NULL entry removal is desirable (e.g. fixup). Otherwise FALSE (default).
-	 */
-	inline static void RemoveOwnedPlaceholderEntity(TNotNull<verse::entity*> Entity, UObject* EntityToRemove, bool bSkipNullCheck = false)
-	{
-		check(bSkipNullCheck || EntityToRemove);
-		Entity->OwnedEntities.Remove(EntityToRemove);
-	}
-
-#endif
-
 	/**
 	 * Iterate over the serialized list of component object instances.
 	 * Note: Does not include any NULL or untyped entries (e.g. placeholders).
