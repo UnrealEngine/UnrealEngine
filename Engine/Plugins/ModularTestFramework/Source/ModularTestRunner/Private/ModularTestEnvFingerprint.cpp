@@ -36,7 +36,76 @@ static bool ShouldReportSection(const FString& SectionName, TConstArrayView<FStr
 	return WatchedSections.Contains(SectionName);
 }
 
-TArray<FString> BuildConfigFingerprintLines(const FConfigFile& UserConfig, TConstArrayView<FString> WatchedSections)
+// Sections the editor rewrites wholesale on save, echoing C++ defaults no config baseline can identify.
+// For these, only keys that can change what automation runs against are reported.
+static const TArray<FName>* FindWatchedKeysForSection(const FString& SectionName)
+{
+	static const TMap<FString, TArray<FName>> WatchedSectionKeys = []()
+	{
+		TMap<FString, TArray<FName>> Map;
+
+		TArray<FName>& PlaySettingsKeys = Map.Add(TEXT("/Script/UnrealEd.LevelEditorPlaySettings"));
+		PlaySettingsKeys.Add(FName(TEXT("AdditionalServerGameOptions")));
+		PlaySettingsKeys.Add(FName(TEXT("AdditionalServerLaunchParameters")));
+		PlaySettingsKeys.Add(FName(TEXT("AdditionalLaunchParameters")));
+		PlaySettingsKeys.Add(FName(TEXT("PlayNumberOfClients")));
+		PlaySettingsKeys.Add(FName(TEXT("PlayNetMode")));
+		PlaySettingsKeys.Add(FName(TEXT("bLaunchSeparateServer")));
+		PlaySettingsKeys.Add(FName(TEXT("RunUnderOneProcess")));
+		PlaySettingsKeys.Add(FName(TEXT("NetworkEmulationSettings")));
+		PlaySettingsKeys.Add(FName(TEXT("ServerMapNameOverride")));
+		PlaySettingsKeys.Add(FName(TEXT("ServerPort")));
+
+		return Map;
+	}();
+
+	return WatchedSectionKeys.Find(SectionName);
+}
+
+static bool BaselineHasNonEmptyValue(const FConfigSection* BaselineSection, const FName Key)
+{
+	if (BaselineSection == nullptr)
+	{
+		return false;
+	}
+
+	TArray<FConfigValue> BaselineValues;
+	BaselineSection->MultiFind(Key, BaselineValues);
+
+	for (const FConfigValue& BaselineValue : BaselineValues)
+	{
+		if (!BaselineValue.GetValue().IsEmpty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool BaselineContainsValue(const FConfigSection* BaselineSection, const FName Key, const FString& Value)
+{
+	if (BaselineSection == nullptr)
+	{
+		return false;
+	}
+
+	TArray<FConfigValue> BaselineValues;
+	BaselineSection->MultiFind(Key, BaselineValues);
+
+	// Case-insensitive so the editor re-serializing a section (true -> True) does not read as a developer change.
+	for (const FConfigValue& BaselineValue : BaselineValues)
+	{
+		if (BaselineValue.GetValue().Equals(Value, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TArray<FString> BuildConfigFingerprintLines(const FConfigFile& UserConfig, const FConfigFile* BaselineConfig, TConstArrayView<FString> WatchedSections)
 {
 	TArray<FString> Lines;
 
@@ -47,9 +116,30 @@ TArray<FString> BuildConfigFingerprintLines(const FConfigFile& UserConfig, TCons
 			continue;
 		}
 
+		const FConfigSection* BaselineSection = BaselineConfig != nullptr ? BaselineConfig->FindSection(Section.Key) : nullptr;
+		const TArray<FName>* WatchedKeys = FindWatchedKeysForSection(Section.Key);
+
 		for (const TPair<FName, FConfigValue>& Pair : Section.Value)
 		{
-			Lines.Add(FString::Printf(TEXT("[%s] %s=%s"), *Section.Key, *Pair.Key.ToString(), *TruncateValueForLog(Pair.Value.GetValue())));
+			if (WatchedKeys != nullptr && !WatchedKeys->Contains(Pair.Key))
+			{
+				continue;
+			}
+
+			const FString Value = Pair.Value.GetValue();
+
+			// An empty value only matters when it clears a non-empty default.
+			if (WatchedKeys != nullptr && Value.IsEmpty() && !BaselineHasNonEmptyValue(BaselineSection, Pair.Key))
+			{
+				continue;
+			}
+
+			if (BaselineContainsValue(BaselineSection, Pair.Key, Value))
+			{
+				continue;
+			}
+
+			Lines.Add(FString::Printf(TEXT("[%s] %s=%s"), *Section.Key, *Pair.Key.ToString(), *TruncateValueForLog(Value)));
 		}
 	}
 
@@ -74,7 +164,27 @@ static TArray<FString> GetWatchedUserConfigSections()
 	return Sections;
 }
 
-static void AppendUserConfigOverrideLines(const TCHAR* FileLabel, const FString& IniPath, TConstArrayView<FString> WatchedSections, TArray<FString>& OutLines)
+static FConfigFile BuildUserSettingsBaseline()
+{
+	FConfigFile Baseline;
+
+	// Combine (not Read) strips the +/- array prefixes so baseline key names match the user layer's.
+	const FString BasePath = FPaths::Combine(FPaths::EngineConfigDir(), TEXT("BaseEditorPerProjectUserSettings.ini"));
+	if (FPaths::FileExists(BasePath))
+	{
+		Baseline.Combine(BasePath);
+	}
+
+	const FString ProjectDefaultPath = FPaths::Combine(FPaths::SourceConfigDir(), TEXT("DefaultEditorPerProjectUserSettings.ini"));
+	if (FPaths::FileExists(ProjectDefaultPath))
+	{
+		Baseline.Combine(ProjectDefaultPath);
+	}
+
+	return Baseline;
+}
+
+static void AppendUserConfigOverrideLines(const TCHAR* FileLabel, const FString& IniPath, const FConfigFile* BaselineConfig, TConstArrayView<FString> WatchedSections, TArray<FString>& OutLines)
 {
 	if (IniPath.IsEmpty() || !FPaths::FileExists(IniPath))
 	{
@@ -84,7 +194,7 @@ static void AppendUserConfigOverrideLines(const TCHAR* FileLabel, const FString&
 	FConfigFile UserConfig;
 	UserConfig.Read(IniPath);
 
-	for (const FString& Line : BuildConfigFingerprintLines(UserConfig, WatchedSections))
+	for (const FString& Line : BuildConfigFingerprintLines(UserConfig, BaselineConfig, WatchedSections))
 	{
 		OutLines.Add(FString::Printf(TEXT("%s %s"), FileLabel, *Line));
 	}
@@ -125,9 +235,11 @@ void LogEnvironmentFingerprint()
 {
 	const TArray<FString> WatchedSections = GetWatchedUserConfigSections();
 
+	const FConfigFile UserSettingsBaseline = BuildUserSettingsBaseline();
+
 	TArray<FString> OverrideLines;
-	AppendUserConfigOverrideLines(TEXT("EditorPerProjectUserSettings"), GEditorPerProjectIni, WatchedSections, OverrideLines);
-	AppendUserConfigOverrideLines(TEXT("Engine"), GEngineIni, WatchedSections, OverrideLines);
+	AppendUserConfigOverrideLines(TEXT("EditorPerProjectUserSettings"), GEditorPerProjectIni, &UserSettingsBaseline, WatchedSections, OverrideLines);
+	AppendUserConfigOverrideLines(TEXT("Engine"), GEngineIni, nullptr, WatchedSections, OverrideLines);
 	AppendStartupCVarOverrideLines(OverrideLines);
 
 	// Sorted so two runs' logs diff line-by-line and identical override sets digest identically regardless of file order.

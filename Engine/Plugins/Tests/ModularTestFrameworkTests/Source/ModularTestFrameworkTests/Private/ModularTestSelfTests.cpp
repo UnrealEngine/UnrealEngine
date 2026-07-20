@@ -995,6 +995,11 @@ void USelfTest_EnvFingerprintLines::RunTest_Implementation(UModularTestSuite* Su
 
 	FConfigSection WatchedSection;
 	WatchedSection.Add(FName(TEXT("PlayNumberOfClients")), FConfigValue(TEXT("2")));
+	WatchedSection.Add(FName(TEXT("RunUnderOneProcess")), FConfigValue(TEXT("True")));
+	WatchedSection.Add(FName(TEXT("PlayNetMode")), FConfigValue(TEXT("PIE_Client")));
+	WatchedSection.Add(FName(TEXT("bAutoCompileBlueprintsOnLaunch")), FConfigValue(TEXT("True")));
+	WatchedSection.Add(FName(TEXT("AdditionalServerGameOptions")), FConfigValue(TEXT("")));
+	WatchedSection.Add(FName(TEXT("AdditionalLaunchParameters")), FConfigValue(TEXT("")));
 
 	FConfigSection UnwatchedSection;
 	UnwatchedSection.Add(FName(TEXT("RecentlyOpenedTab")), FConfigValue(TEXT("Foo")));
@@ -1014,9 +1019,7 @@ void USelfTest_EnvFingerprintLines::RunTest_Implementation(UModularTestSuite* Su
 	TArray<FString> WatchedList;
 	WatchedList.Add(TEXT("/Script/UnrealEd.LevelEditorPlaySettings"));
 
-	const TArray<FString> Lines = UE::MTF::BuildConfigFingerprintLines(UserConfig, WatchedList);
-
-	auto HasLineContaining = [&Lines](const TCHAR* Needle)
+	auto HasLineContaining = [](const TArray<FString>& Lines, const TCHAR* Needle)
 	{
 		for (const FString& Line : Lines)
 		{
@@ -1029,11 +1032,37 @@ void USelfTest_EnvFingerprintLines::RunTest_Implementation(UModularTestSuite* Su
 		return false;
 	};
 
-	AssertEqual_Int(TEXT("Reported line count"), Lines.Num(), 3);
-	AssertTrue(TEXT("DeveloperSettings section reported by suffix"), HasLineContaining(TEXT("SpectatorControllerIndices=(0)")));
-	AssertTrue(TEXT("Watched section reported"), HasLineContaining(TEXT("PlayNumberOfClients=2")));
-	AssertFalse(TEXT("Unwatched section skipped"), HasLineContaining(TEXT("RecentlyOpenedTab")));
-	AssertTrue(TEXT("Oversized value truncated"), HasLineContaining(TEXT("xxx...")));
+	const TArray<FString> UnfilteredLines = UE::MTF::BuildConfigFingerprintLines(UserConfig, nullptr, WatchedList);
+
+	AssertEqual_Int(TEXT("Unfiltered line count"), UnfilteredLines.Num(), 5);
+	AssertTrue(TEXT("DeveloperSettings section reported by suffix"), HasLineContaining(UnfilteredLines, TEXT("SpectatorControllerIndices=(0)")));
+	AssertTrue(TEXT("Watched key reported"), HasLineContaining(UnfilteredLines, TEXT("PlayNumberOfClients=2")));
+	AssertFalse(TEXT("Unwatched section skipped"), HasLineContaining(UnfilteredLines, TEXT("RecentlyOpenedTab")));
+	AssertFalse(TEXT("Unlisted key in key-watched section skipped"), HasLineContaining(UnfilteredLines, TEXT("bAutoCompileBlueprintsOnLaunch")));
+	AssertFalse(TEXT("Empty value without a baseline default skipped"), HasLineContaining(UnfilteredLines, TEXT("AdditionalServerGameOptions")));
+	AssertTrue(TEXT("Oversized value truncated"), HasLineContaining(UnfilteredLines, TEXT("xxx...")));
+
+	FConfigSection BaselineWatchedSection;
+	BaselineWatchedSection.Add(FName(TEXT("PlayNumberOfClients")), FConfigValue(TEXT("1")));
+	BaselineWatchedSection.Add(FName(TEXT("RunUnderOneProcess")), FConfigValue(TEXT("true")));
+	BaselineWatchedSection.Add(FName(TEXT("PlayNetMode")), FConfigValue(TEXT("PIE_Standalone")));
+	BaselineWatchedSection.Add(FName(TEXT("PlayNetMode")), FConfigValue(TEXT("PIE_Client")));
+	BaselineWatchedSection.Add(FName(TEXT("AdditionalLaunchParameters")), FConfigValue(TEXT("-nomcp")));
+
+	TMap<FString, FConfigSection> BaselineSections;
+	BaselineSections.Add(TEXT("/Script/UnrealEd.LevelEditorPlaySettings"), BaselineWatchedSection);
+
+	FConfigFile Baseline;
+	Baseline.Append(MoveTemp(BaselineSections));
+
+	const TArray<FString> FilteredLines = UE::MTF::BuildConfigFingerprintLines(UserConfig, &Baseline, WatchedList);
+
+	AssertTrue(TEXT("Value differing from baseline reported"), HasLineContaining(FilteredLines, TEXT("PlayNumberOfClients=2")));
+	AssertFalse(TEXT("Value equal to baseline up to casing skipped"), HasLineContaining(FilteredLines, TEXT("RunUnderOneProcess")));
+	AssertFalse(TEXT("Value matching any baseline entry of a multi-value key skipped"), HasLineContaining(FilteredLines, TEXT("PlayNetMode")));
+	AssertTrue(TEXT("Empty value clearing a non-empty baseline default reported"), HasLineContaining(FilteredLines, TEXT("AdditionalLaunchParameters=")));
+	AssertFalse(TEXT("Empty value without a baseline default stays skipped"), HasLineContaining(FilteredLines, TEXT("AdditionalServerGameOptions")));
+	AssertTrue(TEXT("Section absent from baseline still reported"), HasLineContaining(FilteredLines, TEXT("SpectatorControllerIndices=(0)")));
 #endif // WITH_MODULAR_TEST_RUNNER
 }
 

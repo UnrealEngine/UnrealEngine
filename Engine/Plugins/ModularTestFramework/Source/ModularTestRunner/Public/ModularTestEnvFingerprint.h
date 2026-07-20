@@ -10,9 +10,11 @@ class FConfigFile;
 
 namespace UE::MTF
 {
-	// One line per key in a reported section of a user-layer config file. A section is reported when its name is in
-	// WatchedSections or ends in "DeveloperSettings" (per-user UDeveloperSettings classes routinely alter PIE behavior).
-	MODULARTESTRUNNER_API TArray<FString> BuildConfigFingerprintLines(const FConfigFile& UserConfig, TConstArrayView<FString> WatchedSections);
+	// One line per reported key of a reported section: sections named in WatchedSections or ending in
+	// "DeveloperSettings" (per-user UDeveloperSettings classes routinely alter PIE behavior). Editor-rewritten
+	// sections report only an allowlisted key subset, so a missing line does not prove the section is default.
+	// BaselineConfig (the default hierarchy the user layer overrides) filters values that merely echo defaults.
+	MODULARTESTRUNNER_API TArray<FString> BuildConfigFingerprintLines(const FConfigFile& UserConfig, const FConfigFile* BaselineConfig, TConstArrayView<FString> WatchedSections);
 
 	// Logs machine-local overrides that can skew a run: user-layer editor and engine config plus ConsoleVariables.ini
 	// startup cvars, closing with an order-independent digest so two runs' environments compare at a glance.
