@@ -434,25 +434,31 @@ export async function analyzeBackout(args: {
 		return { abortReason: `original CL ${xOrig} touches more than ${maxFiles} files (likely a stream populate); too large to analyze for restore`, originalTargetCl: null, entries: [], oversized: true }
 	}
 	let xOrigDesc = xOrigDescResult
-	if (!xOrigDesc || !xOrigDesc.entries || xOrigDesc.entries.length === 0) {
-		return { abortReason: 'X_orig has no file entries', originalTargetCl: null, entries: [] }
-	}
 
-	let isUnderSrcRoot = xOrigDesc.entries.some(e => e.depotFile.startsWith(srcRootTrimmed))
+	// Can we anchor on xOrig (the [Backout] header CL) directly? Only if describe
+	// returned entries AND some land under srcRoot. Otherwise the header CL is not
+	// usable on THIS server: it may reference an upstream CL on another stream, or --
+	// for a backout that cascaded across a server boundary -- a CL number that means
+	// nothing on this server (describe comes back empty, or resolves to an unrelated
+	// change). In every such case, derive the source-side original from the backout
+	// CL's own reverted revisions, which are always local and valid, rather than
+	// blocking on the unusable header CL.
+	const haveXOrigEntries = !!(xOrigDesc && xOrigDesc.entries && xOrigDesc.entries.length > 0)
+	let isUnderSrcRoot = haveXOrigEntries && xOrigDesc.entries.some(e => e.depotFile.startsWith(srcRootTrimmed))
 	if (!isUnderSrcRoot) {
-		// The [Backout] header points at the upstream-most CL (on a different
-		// stream), but the backout CL itself reverts concrete revisions on THIS
-		// stream. Primary: read those reverted revisions to get the source-side
-		// original directly -- robust no matter how many intermediate streams the
-		// change cascaded through (the cause of the live false-positive blocks).
+		// The [Backout] header points at a CL we can't use directly here (upstream
+		// stream, or a cross-server CL number), but the backout CL itself reverts
+		// concrete revisions on THIS stream. Primary: read those reverted revisions to
+		// get the source-side original directly -- robust no matter how many
+		// intermediate streams (or server hops) the change cascaded through.
 		let translated = await deriveSourceOriginalFromBackout(p4Source, srcRootTrimmed, xBack, maxFiles, logger)
 
 		// Fallback: older single-hop translation. Resolve xOrig's upstream stream
 		// root (from the bot's known roots, then the server's full registry, so it
 		// works for a stream another bot manages) and find the srcRoot CL that
-		// integrated xOrig directly from it. Used only when the backout's reverted
-		// revisions don't resolve. Same-server assumption (no cross-server hop).
-		if (translated === null) {
+		// integrated xOrig directly from it. Only possible when we have xOrig's file
+		// paths. Same-server assumption (no cross-server hop).
+		if (translated === null && haveXOrigEntries) {
 			const xOrigPaths = xOrigDesc.entries.map(e => e.depotFile)
 			let upstreamRoot = pickUpstreamRoot(xOrigPaths, knownStreamRoots)
 			if (!upstreamRoot) {
@@ -1190,7 +1196,7 @@ export async function applyBackoutStompRestore(params: BackoutRestoreParams): Pr
 	if (outcome.outcome === 'blocked' || outcome.outcome === 'failed' || outcome.outcome === 'redundant') {
 		recordBackoutRestoreDecision({
 			target: params.tgtName,
-			sourceCl: params.pending.change.source_cl,
+			sourceCl: params.pending.change.cl,
 			newCl: 0,   // nothing submitted on these paths
 			outcome: outcome.outcome,
 			fileCount: 0,

@@ -498,6 +498,61 @@ export async function runTests(parentLogger: ContextualLogger) {
 			`multi-hop root resolution should succeed, got abort: ${a.abortReason}`)
 	}
 
+	// ---------------- header CL not resolvable on this server -> derive from backout
+	// A backout that reached this stream by cascading across a SERVER boundary carries a
+	// [Backout] header CL number from the OTHER server. Describing that number here comes
+	// back empty (or an unrelated change). analyzeBackout must NOT abort on the unusable
+	// header CL -- it derives the real source-side original from the backout CL's own
+	// reverted revisions (always local and valid) and proceeds. Regression for the
+	// cross-server transfer -> same-server downstream edge: without this, the downstream
+	// edge blocks with 'X_orig has no file entries' even though the restore is analyzable.
+	{
+		const HEADER = 555   // header CL: belongs to another server, absent here
+		const DERIVED = 100  // the real source-side original on THIS server
+		const XB = 200       // the backout CL on this server
+		const Y = 150        // where DERIVED was integrated to the target
+		const sf = '//d/A/F', tf = '//d/B/F'
+		const mock = {
+			async describe(cl: number) {
+				if (cl === HEADER) return { description: '', entries: [] }   // not on this server
+				if (cl === XB) return { description: '[Backout]', entries: [{ depotFile: sf, action: 'edit', rev: 3, type: 'text' }] }
+				if (cl === DERIVED) return { description: 'x', entries: [{ depotFile: sf, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					// derive: the rev before the backout's rev carries the CL that introduced the content
+					case `${sf}#2`: return [{ headRev: 2, headAction: 'edit', headChange: DERIVED, headDigest: 'X', headType: 'text' }]
+					case `${sf}@${DERIVED}`:     return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${sf}@${DERIVED - 1}`: return [{ headRev: 1, headAction: 'edit', headDigest: 'v1', headType: 'text' }]
+					case `${tf}#2`: return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${tf}#1`: return [{ headRev: 1, headAction: 'edit', headDigest: 'v1', headType: 'text' }]
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tf) return [{ change: Y, how: 'edit', toFile: tf, fromFile: sf,
+					startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tf && begin === '1' && end === '#head') {
+					return [{ rev0: '2', change0: Y, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
+				}
+				return []
+			},
+		} as any as PerforceContext
+
+		testName = 'analyzeBackout: header CL absent on this server -> derive original from backout CL (no abort)'
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot, tgtRoot, xOrig: HEADER, xBack: XB, maxFiles: 100000, logger })
+		assert(a.abortReason === null,
+			`expected no abort (should derive DERIVED from the backout), got: ${a.abortReason}`, [JSON.stringify(a)])
+		assert(a.originalTargetCl === Y,
+			`expected originalTargetCl=${Y} via the derived original, got ${a.originalTargetCl}`, [JSON.stringify(a)])
+		assert(a.entries.length === 1 && a.entries[0].classification === 'normal',
+			`expected one 'normal' entry (B matched A, no stomp), got ${JSON.stringify(a.entries)}`)
+	}
+
 	// ---------------- lagging integration: original's target CL exceeds xBack ----
 	// Robomerge iscan integrate the original to the target with a CL number HIGHER than 
 	// the backout's source CL (the global counter moved on). findOriginalTargetCl must
