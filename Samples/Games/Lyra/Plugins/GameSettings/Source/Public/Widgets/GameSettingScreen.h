@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CommonActivatableWidget.h"
+#include "Components/SlateWrapperTypes.h"
 #include "GameSettingRegistry.h"
 #include "GameSettingRegistryChangeTracker.h"
 
@@ -13,6 +14,7 @@
 class UGameSetting;
 class UGameSettingCollection;
 class UGameSettingPanel;
+class UGameSettingSearchBox;
 class UObject;
 class UWidget;
 struct FFrame;
@@ -36,9 +38,22 @@ protected:
 
 	UFUNCTION(BlueprintCallable)
 	UE_API void NavigateToSetting(FName SettingDevName);
-	
+
 	UFUNCTION(BlueprintCallable)
 	UE_API void NavigateToSettings(const TArray<FName>& SettingDevNames);
+
+	/**
+	 * Sets the search text used to filter the settings shown on the panel.  A non-empty search shows every
+	 * registered setting (including settings on nested pages) whose name, group, or description matches the
+	 * text.  Clearing the search restores whatever the screen was showing before the search began.
+	 * Bound automatically to Settings_SearchBox when one exists, but callable directly from any text widget.
+	 */
+	UFUNCTION(BlueprintCallable)
+	UE_API void SetSearchText(const FString& InSearchText);
+
+	/** Gets the search text the settings are currently filtered by.  Empty when no search is active. */
+	UFUNCTION(BlueprintCallable)
+	FString GetSearchText() const { return SearchText; }
 
 	UFUNCTION(BlueprintNativeEvent)
 	UE_API void OnSettingsDirtyStateChanged(bool bSettingsDirty);
@@ -74,9 +89,26 @@ protected:
 private:
 	UE_API UGameSettingRegistry* GetOrCreateRegistry();
 
+	UFUNCTION()
+	UE_API void HandleSearchTextChanged(const FText& InSearchText);
+
+	/** The filter applied by the most recent navigation, restored when a search is cleared. */
+	UPROPERTY(Transient)
+	FGameSettingFilterState NavigationFilterState;
+
+	/** The search text the settings are currently filtered by. */
+	FString SearchText;
+
+	/** The search box's authored visibility, reapplied on activation while Lyra.GameSettings.EnableSearch is on. */
+	ESlateVisibility SearchBoxDefaultVisibility = ESlateVisibility::Visible;
+
 private:	// Bound Widgets
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget, BlueprintProtected = true, AllowPrivateAccess = true))
 	TObjectPtr<UGameSettingPanel> Settings_Panel;
+
+	/** Optional search bar.  When bound, typing filters the visible settings live. */
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional, BlueprintProtected = true, AllowPrivateAccess = true))
+	TObjectPtr<UGameSettingSearchBox> Settings_SearchBox;
 
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UGameSettingRegistry> Registry;

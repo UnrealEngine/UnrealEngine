@@ -52,11 +52,17 @@ void UGameSettingCollection::GetSettingsForFilter(const FGameSettingFilterState&
 	for (UGameSetting* ChildSetting : Settings)
 	{
 		// If the child setting is a collection, only add it to the set if it has any visible children.
-		if (Cast<UGameSettingCollectionPage>(ChildSetting))
+		if (UGameSettingCollectionPage* ChildPage = Cast<UGameSettingCollectionPage>(ChildSetting))
 		{
-			if (FilterState.DoesSettingPassFilter(*ChildSetting))
+			if (FilterState.DoesSettingPassFilter(*ChildPage))
 			{
-				InOutSettings.Add(ChildSetting);
+				InOutSettings.Add(ChildPage);
+			}
+
+			// A page's settings normally live on their own screen, but a filter can ask for them (e.g. searching).
+			if (FilterState.bIncludeNestedPages)
+			{
+				ChildPage->GetSettingsForFilter(FilterState, InOutSettings);
 			}
 		}
 		else if (UGameSettingCollection* ChildCollection = Cast<UGameSettingCollection>(ChildSetting))

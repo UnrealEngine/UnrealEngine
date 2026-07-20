@@ -14,6 +14,20 @@ public:
 
 	virtual bool TestBasicStringExpression(const FTextFilterString& InValue, const ETextFilterTextComparisonMode InTextComparisonMode) const override
 	{
+		if (TextFilterUtils::TestBasicStringExpression(Setting.GetDisplayName().ToString(), InValue, InTextComparisonMode))
+		{
+			return true;
+		}
+
+		// Test ancestor names as well, so searching for a category (e.g. "Video") also finds the settings it contains.
+		for (const UGameSetting* Ancestor = Setting.GetSettingParent(); Ancestor; Ancestor = Ancestor->GetSettingParent())
+		{
+			if (TextFilterUtils::TestBasicStringExpression(Ancestor->GetDisplayName().ToString(), InValue, InTextComparisonMode))
+			{
+				return true;
+			}
+		}
+
 		return TextFilterUtils::TestBasicStringExpression(Setting.GetDescriptionPlainText(), InValue, InTextComparisonMode);
 	}
 

@@ -190,12 +190,17 @@ void UGameSettingPanel::RefreshSettingsList()
 				DesiredSelectionPostRefresh = NAME_None;
 			}
 
-			// If the list directly has the focus, instead of a child widget, then it's likely the panel and items
-			// were not yet available when we received focus, so lets go ahead and focus the first item now.
-			//if (HasUserFocus(GetOwningPlayer()))
 			if (bAdjustListViewPostRefresh)
 			{
-				ListView_Settings->NavigateToIndex(IndexToSelect);
+				// Navigating focuses the row once it's generated, so only navigate when this user's focus
+				// is already on the panel (focused before the items were available) or within it (the
+				// focused row is being regenerated). A refresh must never steal focus from unrelated
+				// widgets, e.g. a search box the user is typing into.
+				APlayerController* OwningPlayer = GetOwningPlayer();
+				if (HasUserFocus(OwningPlayer) || HasUserFocusedDescendants(OwningPlayer))
+				{
+					ListView_Settings->NavigateToIndex(IndexToSelect);
+				}
 				ListView_Settings->SetSelectedIndex(IndexToSelect);
 			}
 
