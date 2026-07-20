@@ -738,52 +738,25 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return new EdgeIntegrationDetails('shelved', pending.newCl)			
 		}
 		else if (failures.length == 0) {
-			// Backout-stomp restore pre-pass: same logic as the same-server path,
-			// but target ops route through the cross-server target context.
-			const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending, targetServerP4))
-			if (restorePass.outcome === 'blocked') {
-				return await this.blockBackoutRestore(pending, restorePass, targetServerP4)
+			// Cross-server transfer edges deliberately skip the backout-stomp restore
+			// pre-pass. There is no shared integration history across the server
+			// boundary for the analysis to anchor to -- it can never locate the
+			// original's integration on the target and would always block -- so a
+			// backout transfers like any other change.
+			const result = await this.submitChangelist(pending, 0, targetServerP4)
+			if (result.result !== 'error') {
+				return result
 			}
-			if (restorePass.outcome === 'redundant') {
-				return await this.SkipIntegration(pending, undefined,
-					`Backout of CL ${pending.change.source_cl} already restored on ${this.targetBranch.name}; skipping redundant re-integration`,
-					undefined, targetServerP4)
-			}
-			if (restorePass.outcome === 'failed') {
-				// Analysis or rewrite threw; the pending CL may be in a partially
-				// rewritten state. Revert immediately so we don't leave a half-
-				// restored CL pending on the cross-server target.
-				try {
-					await targetServerP4.revertAndDelete(info.targetWorkspace, pending.newCl)
-					pending.newCl = -1
-				}
-				catch (revertErr) {
-					this.edgeBotLogger.printException(revertErr, `Backout restore: revertAndDelete failed after 'failed' outcome on CL ${pending.newCl}`)
-				}
-				failure = {
-					kind: 'Commit failure',
-					description: `Backout-stomp restore failed: ${restorePass.error.message}`,
-					details: restorePass.error.stack
-				}
-				description = `${failure.kind}: ${failure.description}`
-			}
-			else {
-				// no failures, try to submit
-				const result = await this.submitChangelist(pending, 0, targetServerP4)
-				if (result.result !== 'error') {
-					return result
-				}
 
-				let details: string | undefined
-				const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
-				if (match)
-				{
-					details = match[1].trim()
-				}
-
-				failure = { kind: 'Commit failure', description: result.message, details }
-				description = `${failure.kind}: ${failure.description}`
+			let details: string | undefined
+			const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
+			if (match)
+			{
+				details = match[1].trim()
 			}
+
+			failure = { kind: 'Commit failure', description: result.message, details }
+			description = `${failure.kind}: ${failure.description}`
 		}
 		else {
 			failure  = { kind: 'Transfer error', description }
