@@ -2143,6 +2143,56 @@ FValueRef FEmitter::ConstantAttributeDefault(const FMaterialAggregateAttribute& 
 }
 
 
+FValueRef FEmitter::SubsurfaceColorDefault()
+{
+	// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
+	// TwoSidedFoliage defaults SubsurfaceColor to black (0,0,0) instead of the usual white (1,1,1).
+	// The legacy translator keys this off the *compiled* shading models (what survives static switches).
+	// We do the same when the declared models decide it up front. Otherwise a static switch might compile
+	// TwoSidedFoliage out, which MIR only knows post-analysis, so we defer to a value kind resolved at lower time.
+
+	enum class EDefault { White, Black, Deferred } Default;
+
+	if (!MaterialInterface || !MaterialInterface->IsShadingModelFromMaterialExpression())
+	{
+		// No expression-driven shading model (or no material at all): the declared field is authoritative, so
+		// there is no static-switch ambiguity. Mirror legacy's fallback of the declared models filtered by platform.
+		FMaterialShadingModelField ShadingModels = MaterialInterface ? MaterialInterface->GetShadingModels() : FMaterialShadingModelField();
+		UMaterialInterface::FilterOutPlatformShadingModels(GetShaderPlatform(), ShadingModels);
+		Default = ShadingModels.HasShadingModel(MSM_TwoSidedFoliage) ? EDefault::Black : EDefault::White;
+	}
+	else
+	{
+		// Expression-driven: absent TwoSidedFoliage the hack can never apply; if it is the only declared model it
+		// always applies. Otherwise a static switch might compile it out, which is only known once the graph is
+		// analyzed, so defer the choice to HLSL-lower time when the compiled shading-model set is final.
+		const FMaterialShadingModelField DeclaredModels = MaterialInterface->GetShadingModels();
+		if (!DeclaredModels.HasShadingModel(MSM_TwoSidedFoliage))
+		{
+			Default = EDefault::White;
+		}
+		else
+		{
+			Default = DeclaredModels.CountShadingModels() == 1 ? EDefault::Black : EDefault::Deferred;
+		}
+	}
+
+	switch (Default)
+	{
+		case EDefault::Black:
+			return ConstantFloat3({ 0.0f, 0.0f, 0.0f });
+
+		case EDefault::Deferred:
+		{
+			FSubsurfaceColorDefault Prototype = MakePrototype<FSubsurfaceColorDefault>(FType::MakeFloatVector(3));
+			return EmitPrototype(*this, Prototype);
+		}
+
+		default: // White
+			return ConstantFloat3({ 1.0f, 1.0f, 1.0f });
+	}
+}
+
 // Same as FEmitter::ConstantAttributeDefault but for the MaterialAttributes aggregate, where a few
 // properties have legacy defaults that don't fall out of the attribute's type. Anything not
 // special-cased here falls through to the generic per-type default.
@@ -2176,12 +2226,7 @@ static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterial
 			return Em.ConstantFloat(-1.0f);
 
 		case MP_SubsurfaceColor:
-			// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
-			if (Em.GetMaterialInterface()->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage))
-			{
-				return Em.ConstantFloat3({ 0.0f, 0.0f, 0.0f });
-			}
-			break;
+			return Em.SubsurfaceColorDefault();
 	}
 
 	// Default to generic default values by type.
@@ -5512,6 +5557,7 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 
 		// Finally, these values are uniform (constant) or their differential is not provided, thus their value is always zero.
 		case VK_Constant:
+		case VK_SubsurfaceColorDefault:
 		case VK_PrimitiveUniform:
 		case VK_PreshaderParameter:
 		case VK_PartialDerivative:

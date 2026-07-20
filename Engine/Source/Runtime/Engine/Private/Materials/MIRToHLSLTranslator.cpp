@@ -718,6 +718,7 @@ struct FEntryPointCodeGen
 			switch (Value->Kind)
 			{
 				case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
+				case MIR::VK_SubsurfaceColorDefault: LowerSubsurfaceColorDefault(static_cast<const MIR::FSubsurfaceColorDefault*>(Value)); break;
 				case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 				case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
 				case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
@@ -776,6 +777,15 @@ struct FEntryPointCodeGen
 			default: UE_MIR_UNREACHABLE();
 		}
 		Printer << Code;
+	}
+
+	void LowerSubsurfaceColorDefault(const MIR::FSubsurfaceColorDefault* Value)
+	{
+		// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK: the SubsurfaceColor default is black for TwoSidedFoliage, else white.
+		// Resolved here at lower time because it depends on the material's compiled shading models, which MIR only
+		// finalizes after graph analysis (see FEmitter::SubsurfaceColorDefault).
+		const bool bTwoSidedFoliage = Module->GetCompiledShadingModels().HasShadingModel(MSM_TwoSidedFoliage);
+		Printer << (bTwoSidedFoliage ? TEXTVIEW("float3(0.0, 0.0, 0.0)") : TEXTVIEW("float3(1.0, 1.0, 1.0)"));
 	}
 
 	void LowerMaterialParameterCollection(const MIR::FMaterialParameterCollection* MaterialParameterCollection)

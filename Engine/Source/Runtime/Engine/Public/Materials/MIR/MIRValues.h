@@ -111,6 +111,7 @@ enum EValueKind
 	VK_TextureUniform,
 	VK_TextureCollectionUniform,
 	VK_GetVertexInterpolator,
+	VK_SubsurfaceColorDefault,
 
 	// Instructions
 
@@ -596,6 +597,11 @@ struct FGetVertexInterpolator : TValue<VK_GetVertexInterpolator>
 {
 	// Associated Set- instruction create at the time of emission.
 	struct FSetVertexInterpolator* SetInstr;
+};
+
+// Value for a SubsurfaceColor attribute default which can only be resolved at lower time.
+struct FSubsurfaceColorDefault : TValue<VK_SubsurfaceColorDefault>
+{
 };
 
 /*------------------------------------ Instructions ------------------------------------*/

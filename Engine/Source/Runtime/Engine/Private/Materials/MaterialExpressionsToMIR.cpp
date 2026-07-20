@@ -7193,6 +7193,20 @@ static FValueRef CompileWithDefaultFloat3(MIR::FEmitter& Em, FExpressionInput& I
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
 
+// Like CompileWithDefaultFloat3 but takes a precomputed default value instead of a constant triple, for when the
+// default itself is computed or deferred (e.g. the TwoSidedFoliage SubsurfaceColor default).
+static FValueRef CompileWithDefaultValue(MIR::FEmitter& Em, FExpressionInput& Input, FValueRef DefaultResultArg, const FColorMaterialInput* RootNodeInput = nullptr)
+{
+	if (RootNodeInput && RootNodeInput->UseConstant)
+	{
+		DefaultResultArg = Em.ConstantFloat3(FVector3f(RootNodeInput->Constant.R, RootNodeInput->Constant.G, RootNodeInput->Constant.B));
+	}
+	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
+	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
+	ResultArg = Em.CastToFloat(ResultArg, 3);	// Enforce the advertised width so callers always see a float3
+	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
+}
+
 enum EDefaultDirection
 {
 	EDefaultDirectionNormal,
@@ -7547,12 +7561,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef MetallicArg = CompileWithDefaultFloat1(Em, Metallic, 0.0f, EditorOnlyData ? &EditorOnlyData->Metallic : nullptr);
 	FValueRef RoughnessArg = CompileWithDefaultFloat1(Em, Roughness, 0.5f, EditorOnlyData ? &EditorOnlyData->Roughness : nullptr);
 	FValueRef AnisotropyArg = CompileWithDefaultFloat1(Em, Anisotropy, 0.0f, EditorOnlyData ? &EditorOnlyData->Anisotropy : nullptr);
-	// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
-	// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0) instead of the usual default (1,1,1).
-	const bool bIsTwoSidedFoliage = Em.GetMaterialInterface() && Em.GetMaterialInterface()->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage);
-	FValueRef SubSurfaceColorArg = bIsTwoSidedFoliage
-		? CompileWithDefaultFloat3(Em, SubSurfaceColor, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr)
-		: CompileWithDefaultFloat3(Em, SubSurfaceColor, 1.0f, 1.0f, 1.0f, EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr);
+	FValueRef SubSurfaceColorArg = CompileWithDefaultValue(Em, SubSurfaceColor, Em.SubsurfaceColorDefault(), EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr);
 	FValueRef ClearCoatArg = CompileWithDefaultFloat1(Em, ClearCoat, 1.0f, EditorOnlyData ? &EditorOnlyData->ClearCoat : nullptr);
 	FValueRef ClearCoatRoughnessArg = CompileWithDefaultFloat1(Em, ClearCoatRoughness, 0.1f, EditorOnlyData ? &EditorOnlyData->ClearCoatRoughness : nullptr);
 	FValueRef ThinTranslucentTransmittanceColorArg = CompileWithDefaultFloat3(Em, TransmittanceColor, 1.0f, 1.0f, 1.0f);

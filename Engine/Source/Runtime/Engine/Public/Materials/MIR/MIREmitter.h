@@ -650,6 +650,9 @@ public:
 	// based on the source collection's bIsVirtualCollection flag.
 	UE_API FValueRef TextureCollectionCount(FValueRef Collection);
 
+	// Emits the default SubsurfaceColor. This will be a constant unless shading model is unknown.
+	UE_API FValueRef SubsurfaceColorDefault();
+
 	// Emits a preshader parameter value with given opcode.
 	UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});
 

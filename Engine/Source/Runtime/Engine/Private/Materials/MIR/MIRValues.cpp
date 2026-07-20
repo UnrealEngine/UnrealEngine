@@ -32,6 +32,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_TextureUniform: return TEXT("TextureUniform");
 		case VK_TextureCollectionUniform: return TEXT("TextureCollectionUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
+		case VK_SubsurfaceColorDefault: return TEXT("SubsurfaceColorDefault");
 		case VK_Nop: return TEXT("Nop");
 		case VK_SideEffect: return TEXT("SideEffect");
 		case VK_Composite: return TEXT("Composite");
@@ -136,6 +137,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureUniform: return sizeof(FTextureUniform);
 		case VK_TextureCollectionUniform: return sizeof(FTextureCollectionUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
+		case VK_SubsurfaceColorDefault: return sizeof(FSubsurfaceColorDefault);
 		case VK_Nop: return sizeof(FNop);
 		case VK_SideEffect: return sizeof(FSideEffect);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
