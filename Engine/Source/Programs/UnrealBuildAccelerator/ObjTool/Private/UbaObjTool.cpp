@@ -188,19 +188,19 @@ namespace uba
 						objFilesForImpLib.push_back(name.data);
 					}
 				}
-				else if (name.StartsWith(TC("/D")))
+				else if (name.Equals(TCV("/D")))
 				{
 					if (!checkHasValue())
 						return -1;
 					objFilesDependencies.push_back(value.data);
 				}
-				else if (name.StartsWith(TC("/S")))
+				else if (name.Equals(TCV("/S")))
 				{
 					if (!checkHasValue())
 						return -1;
 					objFilesToExport.push_back(value.data);
 				}
-				else if (name.StartsWith(TC("/O")))
+				else if (name.Equals(TCV("/O")))
 				{
 					if (!checkHasValue())
 						return -1;
@@ -212,25 +212,25 @@ namespace uba
 						return -1;
 					exportsImpLibFile = value.data;
 				}
-				else if (name.StartsWith(TC("/ELF")))
+				else if (name.Equals(TCV("/ELF")))
 				{
 					forceElf = true;
 					if (value.count) // optional /ELF:<machine>
 						elfMachineOverride = (value.Contains(TC("aarch64")) || value.Contains(TC("arm64")) ) ? ElfMachine_Aarch64 : ElfMachine_X86_64;
 				}
-				else if (name.StartsWith(TC("/T")))
+				else if (name.Equals(TCV("/T")))
 				{
 					if (!checkHasValue())
 						return -1;
 					platform = value;
 				}
-				else if (name.StartsWith(TC("/M")))
+				else if (name.Equals(TCV("/M")))
 				{
 					if (!checkHasValue())
 						return -1;
 					moduleName = value.data;
 				}
-				else if (name.StartsWith(TC("/E")))
+				else if (name.Equals(TCV("/E")))
 				{
 					char buffer[512];
 					if (!value.Parse(buffer, sizeof(buffer)))
