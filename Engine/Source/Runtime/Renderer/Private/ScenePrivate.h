@@ -1043,22 +1043,6 @@ public:
 	FIndirectLightingCacheAllocation* Allocation;
 };
 
-/** Information about the primitives that are attached together. */
-class FAttachmentGroupSceneInfo
-{
-public:
-
-	/** The parent primitive, which is the root of the attachment tree. */
-	FPrimitiveSceneInfo* ParentSceneInfo;
-
-	/** The primitives in the attachment group. */
-	TArray<FPrimitiveSceneInfo*> Primitives;
-
-	FAttachmentGroupSceneInfo() :
-		ParentSceneInfo(nullptr)
-	{}
-};
-
 struct FILCUpdatePrimTaskData
 {
 	FGraphEventRef TaskRef;
@@ -1134,7 +1118,7 @@ private:
 	 * And adds an entry to the update lists when an update is needed. 
 	 */
 	void UpdateCachePrimitive(
-		const TMap<FPrimitiveComponentId, FAttachmentGroupSceneInfo>& AttachmentGroups,
+		const class FLightingAttachmentGroupSceneExtension& AttachmentGroups,
 		FPrimitiveSceneInfo* PrimitiveSceneInfo,
 		bool bAllowUnbuiltPreview, 
 		bool bAllowVolumeSample, 
@@ -1920,7 +1904,6 @@ public:
 	TMap<FVertexFactory*, const UStaticMesh*> SpeedTreeVertexFactoryMap;
 
 	/** The attachment groups in the scene.  The map key is the attachment group's root primitive. */
-	TMap<FPrimitiveComponentId,FAttachmentGroupSceneInfo> AttachmentGroups;
 
 	/** Precomputed visibility data for the scene. */
 	const FPrecomputedVisibilityHandler* PrecomputedVisibilityHandler;
@@ -2420,12 +2403,22 @@ public:
 	}
 
 	FORCEINLINE FPersistentPrimitiveIndex GetPersistentPrimitiveIndex(int32 PackedIndex) const
-	{ 
+	{
 		if (PackedToPersistentIndexMap.IsValidIndex(PackedIndex))
 		{
 			return PackedToPersistentIndexMap[PackedIndex];
 		}
 		return FPersistentPrimitiveIndex{};
+	}
+
+	/**
+	 * Translate a primitive component id to the persistent index of the primitive currently registered for it.
+	 * Invalid if no such primitive is in the scene. Intended for add/remove/update paths - runtime lookups should use persistent indices directly.
+	 */
+	FPersistentPrimitiveIndex GetPersistentPrimitiveIndex(FPrimitiveComponentId PrimitiveId) const
+	{
+		FPrimitiveSceneInfo* const* SceneInfo = PrimitiveComponentIdToInfoMap.Find(PrimitiveId);
+		return SceneInfo ? (*SceneInfo)->GetPersistentIndex() : FPersistentPrimitiveIndex{};
 	}
 
 	bool GetForceNoPrecomputedLighting() const

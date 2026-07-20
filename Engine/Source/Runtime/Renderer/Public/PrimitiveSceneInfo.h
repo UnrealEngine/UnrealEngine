@@ -260,9 +260,10 @@ public:
 	 */
 	FPrimitiveComponentId PrimitiveComponentId;
 
-	/** 
+	/**
 	 * The root attachment component id for use with lighting, if valid.
 	 * If the root id is not valid, this is a parent primitive.
+	 * Creation-time seed, consumed at scene-add registration; the live value is owned by FLightingAttachmentGroupSceneExtension.
 	 */
 	FPrimitiveComponentId LightingAttachmentRoot;
 
@@ -389,12 +390,6 @@ public:
 	/** clear LOD parent primitive information from the scene. */
 	void UnlinkLODParentComponent();
 
-	/** Adds the primitive to the scene's attachment groups. */
-	void LinkAttachmentGroup();
-
-	/** Removes the primitive from the scene's attachment groups. */
-	void UnlinkAttachmentGroup();
-
 	/** Adds a request to update GPU scene representation. */
 	RENDERER_API bool RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDirtyState = EPrimitiveDirtyState::ChangedAll);
 
@@ -410,19 +405,6 @@ public:
 
 	/** Update the occlusion flags for this primitive. */
 	void UpdateOcclusionFlags();
-
-	/** 
-	 * Builds an array of all primitive scene info's in this primitive's attachment group. 
-	 * This only works on potential parents (!LightingAttachmentRoot.IsValid()) and will include the current primitive in the output array.
-	 */
-	void GatherLightingAttachmentGroupPrimitives(TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& OutChildSceneInfos);
-	void GatherLightingAttachmentGroupPrimitives(TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator>& OutChildSceneInfos) const;
-
-	/** 
-	 * Builds a cumulative bounding box of this primitive and all the primitives in the same attachment group. 
-	 * This only works on potential parents (!LightingAttachmentRoot.IsValid()).
-	 */
-	FBoxSphereBounds GetAttachmentGroupBounds() const;
 
 	/** Size this class uses in bytes */
 	uint32 GetMemoryFootprint();

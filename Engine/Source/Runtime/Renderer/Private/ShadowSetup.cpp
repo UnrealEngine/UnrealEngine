@@ -11,6 +11,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "CanvasTypes.h"
 #include "CapsuleShadowRendering.h"
+#include "LightingAttachmentGroupSceneExtension.h"
 #include "Components/DirectionalLightSceneProxy.h"
 #include "Containers/AllowShrinking.h"
 #include "Containers/ArrayView.h"
@@ -4012,13 +4013,8 @@ void FSceneRenderer::SetupInteractionShadows(
 	FLightSceneProxy* LightProxy = Interaction->GetLight()->Proxy;
 	extern bool GUseTranslucencyShadowDepths;
 
-	bool bShadowHandledByParent = false;
-
-	if (PrimitiveSceneInfo->LightingAttachmentRoot.IsValid())
-	{
-		FAttachmentGroupSceneInfo& AttachmentGroup = Scene->AttachmentGroups.FindChecked(PrimitiveSceneInfo->LightingAttachmentRoot);
-		bShadowHandledByParent = AttachmentGroup.ParentSceneInfo && AttachmentGroup.ParentSceneInfo->Proxy->LightAttachmentsAsGroup();
-	}
+	// Shadowing for primitives with a registered bLightAttachmentsAsGroup parent will be handled by that parent.
+	const bool bShadowHandledByParent = Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GetLightingAttachment(PrimitiveSceneInfo->GetPersistentIndex()).ParentId.IsValid();
 
 	// Shadowing for primitives with a shadow parent will be handled by that shadow parent
 	if (!bShadowHandledByParent)
@@ -4148,11 +4144,18 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 		return;
 	}
 
+	TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
+	Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(PrimitiveSceneInfo->GetPersistentIndex(), ShadowGroupPrimitiveIds);
+
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> ShadowGroupPrimitives;
-	PrimitiveSceneInfo->GatherLightingAttachmentGroupPrimitives(ShadowGroupPrimitives);
+	ShadowGroupPrimitives.Reserve(ShadowGroupPrimitiveIds.Num());
+	for (FPersistentPrimitiveIndex ShadowGroupPrimitiveId : ShadowGroupPrimitiveIds)
+	{
+		ShadowGroupPrimitives.Add(Scene->GetPrimitiveSceneInfo(ShadowGroupPrimitiveId));
+	}
 
 #if ENABLE_NAN_DIAGNOSTIC
-	// allow for silent failure: only possible if NaN checking is enabled.  
+	// allow for silent failure: only possible if NaN checking is enabled.
 	if (ShadowGroupPrimitives.Num() == 0)
 	{
 		return;
@@ -5728,12 +5731,13 @@ struct FGatherShadowPrimitivesPacket
 
 		// If light attachment root is valid, we're in a group and need to get the flag from the root.
 		// If not in mobile, it is sufficient to only check inset shadow because Inset Shadow = Inset Shadow || CapsuleDirectShadow
-		if (PrimitiveSceneInfo->LightingAttachmentRoot.IsValid())
+		const FScene& Scene = *TaskData.Scene;
+		const FLightingAttachmentGroupSceneExtension::FLightingAttachment Attachment = Scene.GetExtension<FLightingAttachmentGroupSceneExtension>().GetLightingAttachment(PrimitiveSceneInfo->GetPersistentIndex());
+		if (Attachment.RootId.IsValid())
 		{
-			const FAttachmentGroupSceneInfo& AttachmentGroup = PrimitiveSceneInfo->Scene->AttachmentGroups.FindChecked(PrimitiveSceneInfo->LightingAttachmentRoot);
-			if (AttachmentGroup.ParentSceneInfo)
+			if (Attachment.ParentId.IsValid())
 			{
-				bCastsHigherPriorityShadow = AttachmentGroup.ParentSceneInfo->Proxy->CastsInsetShadow();
+				bCastsHigherPriorityShadow = Scene.GetPrimitiveSceneInfo(Attachment.ParentId)->Proxy->CastsInsetShadow();
 			}
 		}
 		else
@@ -5756,12 +5760,11 @@ struct FGatherShadowPrimitivesPacket
 			bool bCastsMobileCapsuleDirectShadow = false;
 			if (bSupportsMobileCapsuleDirectShadows)
 			{
-				if (PrimitiveSceneInfo->LightingAttachmentRoot.IsValid())
+				if (Attachment.RootId.IsValid())
 				{
-					const FAttachmentGroupSceneInfo& AttachmentGroup = PrimitiveSceneInfo->Scene->AttachmentGroups.FindChecked(PrimitiveSceneInfo->LightingAttachmentRoot);
-					if (AttachmentGroup.ParentSceneInfo)
+					if (Attachment.ParentId.IsValid())
 					{
-						bCastsMobileCapsuleDirectShadow = AttachmentGroup.ParentSceneInfo->Proxy->CastsCapsuleDirectShadow();
+						bCastsMobileCapsuleDirectShadow = Scene.GetPrimitiveSceneInfo(Attachment.ParentId)->Proxy->CastsCapsuleDirectShadow();
 					}
 				}
 				else

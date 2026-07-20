@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PersistentPrimitiveIndex.h"
+#include "PrimitiveComponentId.h"
+#include "SceneExtensions.h"
+#include "ScenePrimitiveDataRenderer.h"
+
+class FPrimitiveSceneInfo;
+
+/**
+ * Tracks the lighting attachment groups in the scene: components with bLightAttachmentsAsGroup (group parents)
+ * and their attach children (primitives with a LightingAttachmentRoot). The group is treated as a single unit by
+ * per-object shadow setup, capsule shadows and the indirect lighting cache.
+ * Group lifecycle is driven entirely by the extension updater from the scene change sets; component ids are only
+ * translated at registration time, all runtime queries are keyed by persistent primitive index.
+ */
+class FLightingAttachmentGroupSceneExtension : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FLightingAttachmentGroupSceneExtension);
+
+public:
+	FLightingAttachmentGroupSceneExtension(FScene& InScene);
+
+	static bool ShouldCreateExtension(FScene& InScene) { return true; }
+	virtual ISceneExtensionUpdater* CreateUpdater() override;
+
+	/** Per-primitive attachment state. */
+	struct FLightingAttachment
+	{
+		/** The attachment root component id. Invalid for primitives that are not lighting-attached. */
+		FPrimitiveComponentId RootId;
+
+		/** The group parent primitive. Valid iff a bLightAttachmentsAsGroup parent for RootId is currently registered. */
+		FPersistentPrimitiveIndex ParentId;
+	};
+
+	/** The attachment state of a primitive. Returns defaults for primitives that are not lighting-attached. */
+	FLightingAttachment GetLightingAttachment(FPersistentPrimitiveIndex InPersistentIndex) const;
+
+	/**
+	 * Builds an array of all primitives in the given primitive's attachment group, the primitive itself first.
+	 * Group members are only appended for registered group parents.
+	 */
+	void GatherLightingAttachmentGroupPrimitives(FPersistentPrimitiveIndex InPersistentIndex, TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>& OutPrimitiveIds) const;
+
+	/**
+	 * Cumulative bounds of the given primitive and all primitives in its attachment group.
+	 * For anything but registered group parents this is just the primitive's own bounds.
+	 */
+	FBoxSphereBounds GetAttachmentGroupBounds(FPersistentPrimitiveIndex InPersistentIndex) const;
+
+private:
+	friend class FLightingAttachmentGroupSceneExtensionUpdater;
+
+	/** Per-parent group state. */
+	struct FLightingAttachmentGroup
+	{
+		/** The primitives in the attachment group. Expected to be small. */
+		TArray<FPersistentPrimitiveIndex> Members;
+
+		/** True while the primitive is registered as a group parent. Sparse entries linger until the primitive leaves the scene. */
+		bool bIsGroupParent = false;
+	};
+
+	/** Attachment state for lighting-attached primitives, keyed by the child primitive. */
+	FScenePrimitiveData::TDataArraySparse<FLightingAttachment> Attachments;
+
+	/** Group state, keyed by the group parent primitive. */
+	FScenePrimitiveData::TDataArraySparse<FLightingAttachmentGroup> Groups;
+
+	using FAttachmentsWriteView = decltype(Attachments.GetWriteView());
+	using FGroupsWriteView = decltype(Groups.GetWriteView());
+
+	void LinkPrimitive(FAttachmentsWriteView& AttachmentsRW, FGroupsWriteView& GroupsRW, const FPrimitiveSceneInfo& SceneInfo, FPrimitiveComponentId InAttachmentRootId);
+	void UnlinkPrimitive(FAttachmentsWriteView& AttachmentsRW, FGroupsWriteView& GroupsRW, const FPrimitiveSceneInfo& SceneInfo);
+};

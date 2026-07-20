@@ -42,6 +42,7 @@
 #include "RendererPrivateUtils.h"
 #include "ODSC/ODSCManager.h"
 #include "VirtualTextureEnum.h"
+#include "LightingAttachmentGroupSceneExtension.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
@@ -1666,7 +1667,7 @@ void FPrimitiveSceneInfo::UpdateOcclusionFlags()
 		}
 		if (Proxy->AllowApproximateOcclusion()
 			// Allow approximate occlusion if attached, even if the parent does not have bLightAttachmentsAsGroup enabled
-			|| LightingAttachmentRoot.IsValid())
+			|| Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GetLightingAttachment(GetPersistentIndex()).RootId.IsValid())
 		{
 			OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
 		}
@@ -2097,65 +2098,6 @@ void FPrimitiveSceneInfo::UnlinkLODParentComponent()
 	}
 }
 
-void FPrimitiveSceneInfo::LinkAttachmentGroup()
-{
-	// Add the primitive to its attachment group.
-	if (LightingAttachmentRoot.IsValid())
-	{
-		FAttachmentGroupSceneInfo* AttachmentGroup = Scene->AttachmentGroups.Find(LightingAttachmentRoot);
-
-		if (!AttachmentGroup)
-		{
-			// If this is the first primitive attached that uses this attachment parent, create a new attachment group.
-			AttachmentGroup = &Scene->AttachmentGroups.Add(LightingAttachmentRoot, FAttachmentGroupSceneInfo());
-		}
-
-		AttachmentGroup->Primitives.Add(this);
-	}
-	else if (Proxy->LightAttachmentsAsGroup())
-	{
-		FAttachmentGroupSceneInfo* AttachmentGroup = Scene->AttachmentGroups.Find(PrimitiveComponentId);
-
-		if (!AttachmentGroup)
-		{
-			// Create an empty attachment group 
-			AttachmentGroup = &Scene->AttachmentGroups.Add(PrimitiveComponentId, FAttachmentGroupSceneInfo());
-		}
-
-		AttachmentGroup->ParentSceneInfo = this;
-	}
-}
-
-void FPrimitiveSceneInfo::UnlinkAttachmentGroup()
-{
-	// Remove the primitive from its attachment group.
-	if (LightingAttachmentRoot.IsValid())
-	{
-		FAttachmentGroupSceneInfo& AttachmentGroup = Scene->AttachmentGroups.FindChecked(LightingAttachmentRoot);
-		AttachmentGroup.Primitives.RemoveSwap(this);
-
-		if (AttachmentGroup.Primitives.Num() == 0 && AttachmentGroup.ParentSceneInfo == nullptr)
-		{
-			// If this was the last primitive attached that uses this attachment group and the root has left the building, free the group.
-			Scene->AttachmentGroups.Remove(LightingAttachmentRoot);
-		}
-	}
-	else if (Proxy->LightAttachmentsAsGroup())
-	{
-		FAttachmentGroupSceneInfo* AttachmentGroup = Scene->AttachmentGroups.Find(PrimitiveComponentId);
-		
-		if (AttachmentGroup)
-		{
-			AttachmentGroup->ParentSceneInfo = NULL;
-			if (AttachmentGroup->Primitives.Num() == 0)
-			{
-				// If this was the owner and the group is empty, remove it (otherwise the above will remove when the last attached goes).
-				Scene->AttachmentGroups.Remove(PrimitiveComponentId);
-			}
-		}
-	}
-}
-
 bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDirtyState)
 {
 	if (Scene && IsIndexValid())
@@ -2191,106 +2133,6 @@ void FPrimitiveSceneInfo::RefreshNaniteRasterBins()
 	}
 
 	bNaniteRasterBinsRenderCustomDepth = bShouldRenderCustomDepth;
-}
-
-void FPrimitiveSceneInfo::GatherLightingAttachmentGroupPrimitives(TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& OutChildSceneInfos)
-{
-#if ENABLE_NAN_DIAGNOSTIC
-	// local function that returns full name of object
-	auto GetObjectName = [](const UObject* InPrimitive)->FString
-	{
-		return (InPrimitive) ? InPrimitive->GetFullName() : FString("Unknown Object");
-	};
-
-	// verify that the current object has a valid bbox before adding it
-	const float& BoundsRadius = this->Proxy->GetBounds().SphereRadius;
-	if (ensureMsgf(!FMath::IsNaN(BoundsRadius) && FMath::IsFinite(BoundsRadius),
-		TEXT("%s had an ill-formed bbox and was skipped during shadow setup, contact DavidH."), *GetObjectName(this->PrimitiveComponentInterfaceForDebuggingOnly->GetUObject())))
-	{
-		OutChildSceneInfos.Add(this);
-	}
-	else
-	{
-		// return, leaving the TArray empty
-		return;
-	}
-
-#else 
-	// add self at the head of this queue
-	OutChildSceneInfos.Add(this);
-#endif
-
-	if (!LightingAttachmentRoot.IsValid() && Proxy->LightAttachmentsAsGroup())
-	{
-		const FAttachmentGroupSceneInfo* AttachmentGroup = Scene->AttachmentGroups.Find(PrimitiveComponentId);
-
-		if (AttachmentGroup)
-		{
-			
-			for (int32 ChildIndex = 0, ChildIndexMax = AttachmentGroup->Primitives.Num(); ChildIndex < ChildIndexMax; ChildIndex++)
-			{
-				FPrimitiveSceneInfo* ShadowChild = AttachmentGroup->Primitives[ChildIndex];
-#if ENABLE_NAN_DIAGNOSTIC
-				// Only enqueue objects with valid bounds using the normality of the SphereRaduis as criteria.
-
-				const float& ShadowChildBoundsRadius = ShadowChild->Proxy->GetBounds().SphereRadius;
-
-				if (ensureMsgf(!FMath::IsNaN(ShadowChildBoundsRadius) && FMath::IsFinite(ShadowChildBoundsRadius),
-					TEXT("%s had an ill-formed bbox and was skipped during shadow setup, contact DavidH."), *GetObjectName(ShadowChild->PrimitiveComponentInterfaceForDebuggingOnly->GetUObject())))
-				{
-					checkSlow(!OutChildSceneInfos.Contains(ShadowChild))
-				    OutChildSceneInfos.Add(ShadowChild);
-				}
-#else
-				// enqueue all objects.
-				checkSlow(!OutChildSceneInfos.Contains(ShadowChild))
-			    OutChildSceneInfos.Add(ShadowChild);
-#endif
-			}
-		}
-	}
-}
-
-void FPrimitiveSceneInfo::GatherLightingAttachmentGroupPrimitives(TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator>& OutChildSceneInfos) const
-{
-	OutChildSceneInfos.Add(this);
-
-	if (!LightingAttachmentRoot.IsValid() && Proxy->LightAttachmentsAsGroup())
-	{
-		const FAttachmentGroupSceneInfo* AttachmentGroup = Scene->AttachmentGroups.Find(PrimitiveComponentId);
-
-		if (AttachmentGroup)
-		{
-			for (int32 ChildIndex = 0, ChildIndexMax = AttachmentGroup->Primitives.Num(); ChildIndex < ChildIndexMax; ChildIndex++)
-			{
-				const FPrimitiveSceneInfo* ShadowChild = AttachmentGroup->Primitives[ChildIndex];
-
-				checkSlow(!OutChildSceneInfos.Contains(ShadowChild))
-			    OutChildSceneInfos.Add(ShadowChild);
-			}
-		}
-	}
-}
-
-FBoxSphereBounds FPrimitiveSceneInfo::GetAttachmentGroupBounds() const
-{
-	FBoxSphereBounds Bounds = Proxy->GetBounds();
-
-	if (!LightingAttachmentRoot.IsValid() && Proxy->LightAttachmentsAsGroup())
-	{
-		const FAttachmentGroupSceneInfo* AttachmentGroup = Scene->AttachmentGroups.Find(PrimitiveComponentId);
-
-		if (AttachmentGroup)
-		{
-			for (int32 ChildIndex = 0; ChildIndex < AttachmentGroup->Primitives.Num(); ChildIndex++)
-			{
-				FPrimitiveSceneInfo* AttachmentChild = AttachmentGroup->Primitives[ChildIndex];
-				Bounds = Bounds + AttachmentChild->Proxy->GetBounds();
-			}
-		}
-	}
-
-	return Bounds;
 }
 
 uint32 FPrimitiveSceneInfo::GetMemoryFootprint()

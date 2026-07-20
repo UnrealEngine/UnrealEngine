@@ -5815,9 +5815,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 				PrimitiveComponentIdToInfoMap.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
 
-				// Unlink the primitive from its shadow parent.
-				PrimitiveSceneInfo->UnlinkAttachmentGroup();
-
 				// Unlink the LOD parent info if valid
 				PrimitiveSceneInfo->UnlinkLODParentComponent();
 
@@ -6135,17 +6132,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 
 			CheckPrimitiveArrays();
-
-			for (int32 AddIndex = StartIndex; AddIndex < AddedLocalPrimitiveSceneInfos.Num(); AddIndex++)
-			{
-				FPrimitiveSceneInfo* PrimitiveSceneInfo = AddedLocalPrimitiveSceneInfos[AddIndex];
-				FScopeCycleCounter Context(PrimitiveSceneInfo->Proxy->GetStatId());
-				int32 PrimitiveIndex = PrimitiveSceneInfo->PackedIndex;
-
-				// Add the primitive to its shadow parent's linked list of children.
-				// Note: must happen before AddToScene because AddToScene depends on LightingAttachmentRoot
-				PrimitiveSceneInfo->LinkAttachmentGroup();
-			}
 
 			for (int32 AddIndex = StartIndex; AddIndex < AddedLocalPrimitiveSceneInfos.Num(); AddIndex++)
 			{
@@ -6684,18 +6670,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		SceneLODHierarchy.UpdateNodeSceneInfo(PrimitiveSceneInfo->PrimitiveComponentId, PrimitiveSceneInfo);
 	}
 
-	auto UpdatedAttachmentRoots = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateAttachmentRootData>();
 	auto DistanceFieldSceneDataUpdates = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDistanceFieldSceneData>();
 	auto UpdatedOcclusionBoundsSlacks = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOcclusionBoundsSlacksData>();
 	auto UpdatedDrawDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDrawDistanceData>();
-
-	for (const auto& Item : UpdatedAttachmentRoots)
-	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = Item.SceneInfo;
-		PrimitiveSceneInfo->UnlinkAttachmentGroup();
-		PrimitiveSceneInfo->LightingAttachmentRoot = Item.Payload.Value;
-		PrimitiveSceneInfo->LinkAttachmentGroup();
-	}
 
 	for (const auto& Item : DistanceFieldSceneDataUpdates)
 	{

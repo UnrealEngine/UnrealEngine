@@ -15,6 +15,7 @@
 #include "Math/GenericOctree.h"
 #include "PrimitiveSceneInfo.h"
 #include "DynamicPrimitiveDrawing.h"
+#include "LightingAttachmentGroupSceneExtension.h"
 #include "ScenePrivate.h"
 #include "PrecomputedLightVolume.h"
 #include "RenderCore.h"
@@ -484,7 +485,7 @@ void FIndirectLightingCache::ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& Vi
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
 	const bool bIndirectLightingCacheBufferWasDirty = PrimitiveSceneInfo->NeedsIndirectLightingCacheBufferUpdate();
 	
-	const TMap<FPrimitiveComponentId, FAttachmentGroupSceneInfo>& AttachmentGroups = Scene->AttachmentGroups;
+	const FLightingAttachmentGroupSceneExtension& AttachmentGroups = Scene->GetExtension<FLightingAttachmentGroupSceneExtension>();
 	UpdateCachePrimitive(AttachmentGroups, PrimitiveSceneInfo, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 
 	// If it was already dirty, then the primitive is already in one of the view dirty primitive list at this point.
@@ -499,7 +500,7 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 {
 	SCOPE_CYCLE_COUNTER(STAT_UpdateIndirectLightingCachePrims);
 
-	const TMap<FPrimitiveComponentId, FAttachmentGroupSceneInfo>& AttachmentGroups = Scene->AttachmentGroups;
+	const FLightingAttachmentGroupSceneExtension& AttachmentGroups = Scene->GetExtension<FLightingAttachmentGroupSceneExtension>();
 
 	if (IndirectLightingAllowed(Scene, Renderer))
 	{
@@ -675,7 +676,7 @@ bool FIndirectLightingCache::UpdateCacheAllocation(
 }
 
 void FIndirectLightingCache::UpdateCachePrimitive(
-	const TMap<FPrimitiveComponentId, FAttachmentGroupSceneInfo>& AttachmentGroups,
+	const FLightingAttachmentGroupSceneExtension& AttachmentGroups,
 	FPrimitiveSceneInfo* PrimitiveSceneInfo,
 	bool bAllowUnbuiltPreview,
 	bool bAllowVolumeSample,
@@ -695,14 +696,11 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 	{
 		const FIndirectLightingCacheAllocation* AttachmentParentAllocation = NULL;
 
-		if (PrimitiveSceneInfo->LightingAttachmentRoot.IsValid())
-		{			
-			const FAttachmentGroupSceneInfo& AttachmentGroup = AttachmentGroups.FindChecked(PrimitiveSceneInfo->LightingAttachmentRoot);
-
-			if (AttachmentGroup.ParentSceneInfo && AttachmentGroup.ParentSceneInfo->Proxy->LightAttachmentsAsGroup())
-			{
-				AttachmentParentAllocation = FindPrimitiveAllocation(AttachmentGroup.ParentSceneInfo->PrimitiveComponentId);
-			}
+		const FLightingAttachmentGroupSceneExtension::FLightingAttachment Attachment = AttachmentGroups.GetLightingAttachment(PrimitiveSceneInfo->GetPersistentIndex());
+		if (Attachment.ParentId.IsValid())
+		{
+			// The attachment root id is the group parent's own component id, which keys the shared allocation.
+			AttachmentParentAllocation = FindPrimitiveAllocation(Attachment.RootId);
 		}
 
 		const FIndirectLightingCacheAllocation* OriginalCachedIndirectLightingCacheAllocation = PrimitiveSceneInfo->IndirectLightingCacheAllocation;
@@ -723,7 +721,7 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 			const int32 BlockSize = bPointSample ? 1 : GLightingCacheMovableObjectAllocationSize;
 
 			// Light with the cumulative bounds of the entire attachment group
-			const bool bUpdated = UpdateCacheAllocation(PrimitiveSceneInfo->GetAttachmentGroupBounds(), BlockSize, bPointSample, bUnbuiltPreview, PrimitiveAllocation, BlocksToUpdate, TransitionsOverTimeToUpdate);
+			const bool bUpdated = UpdateCacheAllocation(AttachmentGroups.GetAttachmentGroupBounds(PrimitiveSceneInfo->GetPersistentIndex()), BlockSize, bPointSample, bUnbuiltPreview, PrimitiveAllocation, BlocksToUpdate, TransitionsOverTimeToUpdate);
 
 			// Cache the primitive allocation pointer on the FPrimitiveSceneInfo for base pass rendering
 			PrimitiveSceneInfo->IndirectLightingCacheAllocation = PrimitiveAllocation;

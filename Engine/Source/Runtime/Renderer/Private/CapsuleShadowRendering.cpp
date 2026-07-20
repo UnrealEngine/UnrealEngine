@@ -26,6 +26,7 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingPost.h"
 #include "DistanceFieldLightingShared.h"
+#include "LightingAttachmentGroupSceneExtension.h"
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
 #include "RendererPrivateUtils.h"
@@ -603,12 +604,12 @@ bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
 
 			int32 OriginalCapsuleIndex = CapsuleShapeData.Num();
 
-			TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator> ShadowGroupPrimitives;
-			Shadow->GetParentSceneInfo()->GatherLightingAttachmentGroupPrimitives(ShadowGroupPrimitives);
+			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
+			Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(Shadow->GetParentSceneInfo()->GetPersistentIndex(), ShadowGroupPrimitiveIds);
 
-			for (int32 ChildIndex = 0; ChildIndex < ShadowGroupPrimitives.Num(); ChildIndex++)
+			for (FPersistentPrimitiveIndex ShadowGroupPrimitiveId : ShadowGroupPrimitiveIds)
 			{
-				const FPrimitiveSceneInfo* PrimitiveSceneInfo = ShadowGroupPrimitives[ChildIndex];
+				const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
 
 				if (PrimitiveSceneInfo->Proxy->CastsDynamicShadow())
 				{
@@ -791,11 +792,14 @@ void FCapsuleShadowSceneExtensionRenderer::CreateIndirectCapsuleShadows()
 
 	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
 	TArray<FViewInfo>& Views = SceneRenderer.Views;
+	FScene& Scene = *SceneRenderer.Scene;
 
-	if (!SupportsCapsuleIndirectShadows(SceneRenderer.Scene->GetShaderPlatform()))
+	if (!SupportsCapsuleIndirectShadows(Scene.GetShaderPlatform()))
 	{
 		return;
 	}
+
+	const FLightingAttachmentGroupSceneExtension& AttachmentGroups = Scene.GetExtension<FLightingAttachmentGroupSceneExtension>();
 
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Extension.DynamicIndirectCasterPrimitives)
 	{
@@ -803,15 +807,15 @@ void FCapsuleShadowSceneExtensionRenderer::CreateIndirectCapsuleShadows()
 
 		if (PrimitiveProxy->CastsDynamicShadow() && PrimitiveProxy->CastsDynamicIndirectShadow())
 		{
-			TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> ShadowGroupPrimitives;
-			PrimitiveSceneInfo->GatherLightingAttachmentGroupPrimitives(ShadowGroupPrimitives);
+			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
+			AttachmentGroups.GatherLightingAttachmentGroupPrimitives(PrimitiveSceneInfo->GetPersistentIndex(), ShadowGroupPrimitiveIds);
 
 			// Compute the composite bounds of this group of shadow primitives.
-			FBoxSphereBounds LightingGroupBounds = ShadowGroupPrimitives[0]->Proxy->GetBounds();
+			FBoxSphereBounds LightingGroupBounds = PrimitiveProxy->GetBounds();
 
-			for (int32 ChildIndex = 1; ChildIndex < ShadowGroupPrimitives.Num(); ChildIndex++)
+			for (int32 ChildIndex = 1; ChildIndex < ShadowGroupPrimitiveIds.Num(); ChildIndex++)
 			{
-				const FPrimitiveSceneInfo* ShadowChild = ShadowGroupPrimitives[ChildIndex];
+				const FPrimitiveSceneInfo* ShadowChild = Scene.GetPrimitiveSceneInfo(ShadowGroupPrimitiveIds[ChildIndex]);
 
 				if (ShadowChild->Proxy->CastsDynamicShadow())
 				{
@@ -934,12 +938,12 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 			const int32 OriginalNumCapsuleShapes = CapsuleShapeData.Num();
 			const int32 OriginalNumMeshDistanceFieldCasters = MeshDistanceFieldCasterIndices.Num();
 
-			TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator> ShadowGroupPrimitives;
-			PrimitiveSceneInfo->GatherLightingAttachmentGroupPrimitives(ShadowGroupPrimitives);
+			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
+			Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(PrimitiveSceneInfo->GetPersistentIndex(), ShadowGroupPrimitiveIds);
 
-			for (int32 ChildIndex = 0; ChildIndex < ShadowGroupPrimitives.Num(); ChildIndex++)
+			for (FPersistentPrimitiveIndex ShadowGroupPrimitiveId : ShadowGroupPrimitiveIds)
 			{
-				const FPrimitiveSceneInfo* GroupPrimitiveSceneInfo = ShadowGroupPrimitives[ChildIndex];
+				const FPrimitiveSceneInfo* GroupPrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
 
 				if (GroupPrimitiveSceneInfo->Proxy->CastsDynamicShadow())
 				{
