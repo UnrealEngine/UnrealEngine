@@ -70,7 +70,7 @@ void FCsvTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
 		FString Name = ThreadInfo.GetName();
 		if (!Name.IsEmpty())
 		{
-			CpuProfilerProvider->SetThreadName(ThreadId, Name);
+			CpuProfilerProvider->SetThreadName(ThreadId, *Name);
 		}
 	}
 }

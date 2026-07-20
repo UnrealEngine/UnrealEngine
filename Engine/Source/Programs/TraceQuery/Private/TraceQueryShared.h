@@ -108,7 +108,7 @@ public:
 	const FString* LookupThreadName(uint32 ThreadId) const;
 
 	// Store a thread name (called by FJsonTraceAnalyzer::OnThreadInfo)
-	void SetThreadName(uint32 ThreadId, const FString& Name);
+	void SetThreadName(uint32 ThreadId, const TCHAR* Name);
 
 	// Store the current frame index
 	void SetCurrentFrameNum(uint32 FrameNum);
