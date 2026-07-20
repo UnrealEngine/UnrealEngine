@@ -107,18 +107,17 @@ void FBaseDataArray::EndWrite(uint32 DebugId)
 }
 #endif
 
-FBaseAccessContext::FBaseAccessContext(FDependencyManager& InBuilder)
-	: Builder(InBuilder)
+FBaseAccessContext::FBaseAccessContext(FDependencyManager& InDependencyManager)
+	: DependencyManager(InDependencyManager)
 	, ContextId(1u)
 {
 }
 
-FBaseAccessContext::FBaseAccessContext(FDependencyManager& InBuilder, FChildTag)
-	: Builder(InBuilder)
-	, ContextId(++InBuilder.CurrentContextId)
+FBaseAccessContext::FBaseAccessContext(FDependencyManager& InDependencyManager, FTaskAccessRights& InAccessRights)
+	: DependencyManager(InDependencyManager)
+	, AccessRights(&InAccessRights)
+	, ContextId(++InDependencyManager.CurrentContextId)
 {
-	EnabledReaders.SetNum(Builder.ResourceHeadState.Num(), false);
-	EnabledWriters.SetNum(Builder.ResourceHeadState.Num(), false);
 }
 
 
@@ -126,18 +125,18 @@ void FBaseAccessContext::BeginReadAccess(int32 ResourceId, ESyncMode SyncMode)
 {
 	if (IsRoot())
 	{
-		if (ProcessingStage == EProcessingStage::ReadOnlyUntracked )
+		if (DependencyManager.bAllManagersReadOnlyUntracked)
 		{
 			return;
 		}
-		bool bWaited = Builder.WaitForResoureRead(ResourceId);
-		
+		bool bWaited = DependencyManager.WaitForResoureRead(ResourceId);
+
 		// check that we did not need to wait in a validate-only test
 		checkf(SyncMode == ESyncMode::SyncAndValidate || !bWaited, TEXT("Wait on access incurrect for unsynced access, missing explicit Wait."));
 	}
 	else
 	{
-		check(EnabledReaders[ResourceId] || EnabledWriters[ResourceId]);
+		check(AccessRights->EnabledReaders[ResourceId] || AccessRights->EnabledWriters[ResourceId]);
 	}
 }
 
@@ -145,13 +144,13 @@ void FBaseAccessContext::BeginWriteAccess(int32 ResourceId, ESyncMode SyncMode)
 {
 	if (IsRoot())
 	{
-		bool bWaited = Builder.WaitForResoureWrite(ResourceId);
+		bool bWaited = DependencyManager.WaitForResoureWrite(ResourceId);
 		// check that we did not need to wait in a validate-only test
 		checkf(SyncMode == ESyncMode::SyncAndValidate || !bWaited, TEXT("Wait on access incurrect for unsynced access, missing explicit Wait."));
 	}
 	else
 	{
-		check(EnabledWriters[ResourceId]);
+		check(AccessRights->EnabledWriters[ResourceId]);
 	}
 }
 
@@ -264,13 +263,16 @@ void FDependencyManager::ResetTrackingState()
 	ChildContextStorage.BulkDelete();
 
 	ResourceEvents.Reset();
+	// Resource IDs are stable across frames; re-establish defaulted head state for all allocated IDs.
 	ResourceHeadState.Reset();
+	ResourceHeadState.SetNum(NumResourceIds);
 	Tasks.Reset();
 	CurrentContextId = 1u;
 	ActiveTaskCount = 0;
 }
 
 bool FDependencyManager::bSuppressRootContextValidation = true;
+bool FDependencyManager::bForceParallelTasks = false;
 bool FBaseDataManager::bLogRootContextWaits = false;
 bool FBaseDataManager::bLogOutsideUpdateWrites = false;
 
@@ -379,8 +381,8 @@ void FDependencyManager::ProcessDependencies(
 	FBaseAccessContext& ChildDepCtx,
 	TArray<UE::Tasks::FTask>& Prerequisites,
 	int32 TaskId,
-	const TArray<FParameter>& ReadDeps,
-	const TArray<FParameter>& WriteDeps,
+	TConstArrayView<FParameter> ReadDeps,
+	TConstArrayView<FParameter> WriteDeps,
 	bool bIsRunningAsync)
 {
 	check(IsInRenderingThread());
@@ -395,15 +397,15 @@ void FDependencyManager::ProcessDependencies(
 		}
 	};
 
-	// Reads — depend on the latest writer (parallel readers don't see each other).
+	// Reads — depend on the latest writer (parallel readers don't see each other). The edge to the
+	// last writer must be added regardless of whether the head state is Write or Read: earlier readers
+	// flip the state to Read, but later readers still race the same in-flight writer.
 	for (FParameter Parameter : ReadDeps)
 	{
 		const FResourceState& State = ResourceHeadState[Parameter.ResourceId];
 
-		if (State.WaitState == EWaitState::Write)
+		if (State.WaitState != EWaitState::None && State.LastWriteEventId != INDEX_NONE)
 		{
-			check(State.LastWriteEventId != INDEX_NONE);
-
 			const FResourceEvent& LastWriteEvent = ResourceEvents[State.LastWriteEventId];
 			check(!LastWriteEvent.bReadEvent);
 			AddPrereq(Tasks[LastWriteEvent.TaskId], Parameter.ResourceId, Parameter.AccessFlags);
@@ -449,13 +451,13 @@ void FDependencyManager::ProcessDependencies(
 	// Append new events (after gathering, so a task doesn't depend on itself).
 	for (FParameter Parameter : ReadDeps)
 	{
-		ChildDepCtx.EnabledReaders[Parameter.ResourceId] = true;
+		ChildDepCtx.AccessRights->EnabledReaders[Parameter.ResourceId] = true;
 		AppendReadEvent(Parameter.ResourceId);
 	}
 
 	for (FParameter Parameter : WriteDeps)
 	{
-		ChildDepCtx.EnabledWriters[Parameter.ResourceId] = true;
+		ChildDepCtx.AccessRights->EnabledWriters[Parameter.ResourceId] = true;
 
 		// Add as a read event (to make it _not_ a barrier to subsequent reads)
 		if (EnumHasAnyFlags(Parameter.AccessFlags, EAccessFlags::RecordAsReadEvent))

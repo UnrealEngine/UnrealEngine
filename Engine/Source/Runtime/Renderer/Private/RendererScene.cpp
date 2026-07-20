@@ -237,6 +237,24 @@ static FThreadSafeCounter FSceneViewState_UniqueID;
 static TSet<uint32> FSceneViewState_ActiveUniqueIDs;
 
 /**
+ * Scene-owned SceneData state behind FScene's pimpl: the scene's synchronization domain (one
+ * FDependencyManager shared by every data manager in the scene) and the primitive data manager.
+ * Kept out of ScenePrivate.h so the SceneData internals don't leak into it.
+ */
+class FSceneDataImpl
+{
+public:
+	FSceneDataImpl()
+		: PrimitiveData(DependencyManager)
+	{
+	}
+
+
+	SceneData::FDependencyManager DependencyManager;
+	FScenePrimitiveDataRenderer PrimitiveData;
+};
+
+/**
  * Holds the info to update SpeedTree wind per unique tree object in the scene, instead of per instance
  */
 struct FSpeedTreeWindComputation
@@ -1137,8 +1155,8 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 :	FSceneInterface(InFeatureLevel)
 ,	World(InWorld)
 ,	FXSystem(nullptr)
-,	PrimitiveDataImpl(MakePimpl<FScenePrimitiveDataRenderer>())
-,	PrimitiveData(*PrimitiveDataImpl.Get())
+,	SceneDataImpl(MakePimpl<FSceneDataImpl>())
+,	PrimitiveData(SceneDataImpl->PrimitiveData)
 ,	bCachedShouldRenderSkylightInBasePass(false)
 ,	bCachedSkyLightRealTimeCapture(false)
 ,	bScenesPrimitivesNeedStaticMeshElementUpdate(false)
@@ -1258,6 +1276,9 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	// Make sure we initialize the SceneRenderExtensions last, when the rest of the scene is initialized
 	SceneExtensions.Init(*this);
+
+	// All SceneData managers, arrays and TResources are constructed by now; allocation is closed from here on.
+	SceneDataImpl->DependencyManager.FinalizeRegistration();
 }
 
 FScene::~FScene()
@@ -5531,7 +5552,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	GraphBuilder.AddPostExecuteCallback([this]()
 	{
-		PrimitiveData.GetDepManager().FrameEnd();
+		SceneDataImpl->DependencyManager.FrameEnd();
 	});
 	ON_SCOPE_EXIT
 	{
@@ -6617,11 +6638,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	if (SceneInfosWithStaticDrawListUpdate.Num() > 0)
 	{
-		auto PrimitiveParams = PrimitiveData.MakeParameters()
+		auto Params = PrimitiveData.MakeParameters()
 			.Read(PrimitiveData.InstanceDataAllocations);
 
-		CacheMeshDrawCommandsTask = SceneData::AddSetupTask(GraphBuilder, PrimitiveParams,
-			{ .Prerequisites = { AddStaticMeshesTask, IsMobilePlatform(GetShaderPlatform()) ? CreateLightPrimitiveInteractionsTask : UE::Tasks::FTask() },  .bCondition = bAsyncCacheMeshDrawCommands }, 
+		CacheMeshDrawCommandsTask = SceneData::AddSetupTask(GraphBuilder, Params,
+		{
+			.Prerequisites = { AddStaticMeshesTask, IsMobilePlatform(GetShaderPlatform()) ? CreateLightPrimitiveInteractionsTask : UE::Tasks::FTask() },
+			.bCondition = bAsyncCacheMeshDrawCommands,
+		},
 			[this, &SceneInfosWithStaticDrawListUpdate]
 		{
 			FPrimitiveSceneInfo::CacheMeshDrawCommands(this, SceneInfosWithStaticDrawListUpdate);

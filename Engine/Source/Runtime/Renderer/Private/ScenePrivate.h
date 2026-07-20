@@ -233,6 +233,7 @@ class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 struct FUpdateInstanceCommand;
 class FScenePrimitiveDataRenderer;
+class FSceneDataImpl;
 
 /** Extern GPU stats (used in multiple modules) **/
 DECLARE_GPU_STAT_NAMED_EXTERN(ShadowProjection, TEXT("Shadow Projection"));
@@ -1551,9 +1552,9 @@ public:
 	/** Index into primitive arrays where the always visible partition starts. */
 	uint32 PrimitivesAlwaysVisibleOffset = ~0u;
 
-	// Actual implementation - in order to keep inlcudes out of the header.
-	TPimplPtr<FScenePrimitiveDataRenderer> PrimitiveDataImpl;
-	/** Read/write accessible data interface (Note: this reference is just an alias for PrimitiveDataImpl to make easier to use, and PrimitiveDataImpl might be removed in future cleanup. */
+	// Scene-owned SceneData state (the scene's synchronization domain + primitive data manager) - pimpl to keep the internals out of the header.
+	TPimplPtr<FSceneDataImpl> SceneDataImpl;
+	/** Read/write accessible data interface (alias into SceneDataImpl). */
 	FScenePrimitiveDataRenderer& PrimitiveData;
 
 	/** Packed array of primitives in the scene. */

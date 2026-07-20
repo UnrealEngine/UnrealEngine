@@ -3,8 +3,9 @@
 #include "ScenePrimitiveDataRenderer.h"
 #include "InstanceDataSceneProxy.h"
 
-FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer()
-	: GPUSceneDirty(*this)
+FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer(SceneData::FDependencyManager& InDependencyManager)
+	: FScenePrimitiveDataEngine(InDependencyManager)
+	, GPUSceneDirty(*this)
 	, PrimitiveBounds(*this)
 	, PendingAddStaticMeshes(*this)
 	, InstanceData(*this)
