@@ -766,7 +766,7 @@ void FEntityEditorModule::StartupModule()
 					if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
                 	{
 						const UE::Editor::Outliner::FTedsOutlinerTreeItem* TedsItem = Selection[0]->CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>();
-						if (!TedsItem && DataStorage->IsInTable(TedsItem->GetRowHandle(), "Editor_World"))
+						if (!TedsItem || !DataStorage->IsInTable(TedsItem->GetRowHandle(), "Editor_World"))
 						{
 							return;
 						}
