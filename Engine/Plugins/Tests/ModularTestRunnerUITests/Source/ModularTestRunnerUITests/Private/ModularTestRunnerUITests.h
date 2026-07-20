@@ -1,0 +1,113 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ModularSpec.h"
+#include "ModularTest.h"
+#include "ModularTestSuite.h"
+#include "ModularTestRunnerUITests.generated.h"
+
+UCLASS()
+class UModularTestRunnerUISuite : public UEditorTestSuite
+{
+	GENERATED_BODY()
+};
+
+UCLASS()
+class UModularTestRunnerUISmokeTest : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class UModularTestRunnerUIClassificationSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};
+
+UCLASS()
+class UModularTestRunnerUIStateSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};
+
+UCLASS()
+class UModularTestRunnerUIFilterSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};
+
+UCLASS()
+class UModularTestRunnerUICheckSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};
+
+// Abstract keeps these opt-out fixtures out of test discovery; the specs read them only as CDOs.
+UCLASS(Abstract)
+class UModularTestRunnerUIOptOutTest : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool ShouldRunByDefault_Implementation() const override;
+};
+
+UCLASS(Abstract)
+class UModularTestRunnerUIOptOutSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool ShouldRunByDefault_Implementation() const override;
+};
+
+UCLASS()
+class UModularTestRunnerUIRoutingSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};
+
+UCLASS()
+class UModularTestRunnerUIRunSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};
+
+UCLASS()
+class UModularTestRunnerUILiveSpec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};

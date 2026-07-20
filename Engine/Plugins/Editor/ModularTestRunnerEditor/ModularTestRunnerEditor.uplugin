@@ -43,5 +43,8 @@
 			"Name": "PluginUtils",
 			"Enabled": true
 		}
-	]
+	],
+	"TestConfig": {
+		"TestPlugin": "ModularTestRunnerUITests"
+	}
 }
