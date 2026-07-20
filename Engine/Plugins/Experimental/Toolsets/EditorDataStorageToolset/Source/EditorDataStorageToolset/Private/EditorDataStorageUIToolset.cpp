@@ -1293,7 +1293,7 @@ FString UEditorDataStorageUIToolset::ListWidgetRowsByConstructor(const FString& 
 
 	FQueryDescription Desc =
 		Select()
-			.ReadOnly<FTypedElementSlateWidgetReferenceColumn>()
+			.ReadOnly<FTedsWidgetDataColumn>()
 		.Compile();
 
 	FScopedQuery Q(Core, Core->RegisterQuery(MoveTemp(Desc)));
@@ -1305,9 +1305,9 @@ FString UEditorDataStorageUIToolset::ListWidgetRowsByConstructor(const FString& 
 	TArray<RowHandle> Matches;
 	
 	Core->RunQuery(Q.Handle,
-		CreateDirectQueryCallbackBinding([TargetStruct, &Matches](IDirectQueryContext& Context, RowHandle Row, const FTypedElementSlateWidgetReferenceColumn& WidgetColumn)
+		CreateDirectQueryCallbackBinding([TargetStruct, &Matches](IDirectQueryContext& Context, RowHandle Row, const FTedsWidgetDataColumn& WidgetDataColumn)
 			{
-				if (TSharedPtr<FTypedElementWidgetConstructor> CtorPtr = WidgetColumn.WidgetConstructor.Pin())
+				if (TSharedPtr<FTypedElementWidgetConstructor> CtorPtr = WidgetDataColumn.WidgetConstructor.Pin())
 				{
 					if (CtorPtr->GetTypeInfo() == TargetStruct)
 					{
