@@ -107,6 +107,15 @@ struct FAssetRegistrySerializationOptions
 	 */
 	TMap<FTopLevelAssetPath, TSet<FName>> CookFilterlistTagsByClass;
 
+	/**
+	 * The map of class pathname to a list of tag-name prefixes that are allowed/denied in cooked builds.
+	 * Populated from CookedTagsAllowList/CookedTagsDenyList entries whose Tag value ends in '*'
+	 * (e.g. "UAT.*" stores the prefix "UAT."). A tag matches a rule if it StartsWith any listed prefix.
+	 * This is either an allow list or deny list depending on bUseAssetRegistryTagsAllowListInsteadOfDenyList,
+	 * mirroring CookFilterlistTagsByClass.
+	 */
+	TMap<FTopLevelAssetPath, TArray<FString>> CookFilterlistTagPrefixesByClass;
+
 	/** Tag keys whose values should be stored as FName in cooked builds. */
 	TSet<FName> CookTagsAsName;
 
@@ -701,7 +710,8 @@ private:
 
 	/** Filter a set of tags and output a copy of the filtered set. */
 	static void FilterTags(const FAssetDataTagMapSharedView& InTagsAndValues, FAssetDataTagMap& OutTagsAndValues,
-		const TSet<FName>* ClassSpecificFilterList, const FAssetRegistrySerializationOptions & Options);
+		const TSet<FName>* ClassSpecificFilterList, const TArray<FString>* ClassSpecificTagPrefixList,
+		const FAssetRegistrySerializationOptions & Options);
 
 	/** Filter asset bundles and output a copy of the filtered set or input AssetBundles if nothing was filtered */
 	static TSharedPtr<FAssetBundleData> FilterBundles(const TSharedPtr<FAssetBundleData>& InAssetBundles,
@@ -839,6 +849,7 @@ inline void FAssetRegistrySerializationOptions::DisableFilters()
 	bFilterSearchableNames = false;
 	bUseAssetRegistryTagsAllowListInsteadOfDenyList = false;
 	CookFilterlistTagsByClass.Empty();
+	CookFilterlistTagPrefixesByClass.Empty();
 }
 
 inline void FAssetRegistrySerializationOptions::InitForDevelopment()

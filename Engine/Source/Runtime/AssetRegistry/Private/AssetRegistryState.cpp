@@ -176,9 +176,27 @@ void FAssetRegistryState::Reset()
 }
 
 void FAssetRegistryState::FilterTags(const FAssetDataTagMapSharedView& InTagsAndValues, FAssetDataTagMap& OutTagsAndValues,
-	const TSet<FName>* ClassSpecificFilterList, const FAssetRegistrySerializationOptions& Options)
+	const TSet<FName>* ClassSpecificFilterList, const TArray<FString>* ClassSpecificTagPrefixList,
+	const FAssetRegistrySerializationOptions& Options)
 {
 	const TSet<FName>* AllClassesFilterList = Options.CookFilterlistTagsByClass.Find(UE::AssetRegistry::WildcardPathName);
+	const TArray<FString>* AllClassesTagPrefixList = Options.CookFilterlistTagPrefixesByClass.Find(UE::AssetRegistry::WildcardPathName);
+
+	// Returns true if InTagName begins with any prefix in PrefixList (from trailing-'*' allow/deny rules).
+	auto MatchesAnyTagPrefix = [](const TArray<FString>* PrefixList, FStringView InTagName) -> bool
+	{
+		if (PrefixList)
+		{
+			for (const FString& Prefix : *PrefixList)
+			{
+				if (InTagName.StartsWith(FStringView(Prefix), ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
 
 	TStringBuilder<64> TagNameStr;
 
@@ -197,12 +215,14 @@ void FAssetRegistryState::FilterTags(const FAssetDataTagMapSharedView& InTagsAnd
 		}
 		else
 		{
-			const bool bInAllClassesList = AllClassesFilterList
+			const bool bInAllClassesList = (AllClassesFilterList
 				&& (AllClassesFilterList->Contains(TagPair.Key)
-					|| AllClassesFilterList->Contains(UE::AssetRegistry::WildcardFName));
-			const bool bInClassSpecificList = ClassSpecificFilterList
+					|| AllClassesFilterList->Contains(UE::AssetRegistry::WildcardFName)))
+				|| MatchesAnyTagPrefix(AllClassesTagPrefixList, FStringView(TagNameStr));
+			const bool bInClassSpecificList = (ClassSpecificFilterList
 				&& (ClassSpecificFilterList->Contains(TagPair.Key)
-					|| ClassSpecificFilterList->Contains(UE::AssetRegistry::WildcardFName));
+					|| ClassSpecificFilterList->Contains(UE::AssetRegistry::WildcardFName)))
+				|| MatchesAnyTagPrefix(ClassSpecificTagPrefixList, FStringView(TagNameStr));
 			if (Options.bUseAssetRegistryTagsAllowListInsteadOfDenyList)
 			{
 			// It's an allow list, only include it if it is in the all classes list or in the class specific list
@@ -313,7 +333,8 @@ void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistrySta
 
 		FAssetDataTagMap NewTagsAndValues;
 		FAssetRegistryState::FilterTags(AssetData.TagsAndValues, NewTagsAndValues,
-			Options.CookFilterlistTagsByClass.Find(AssetData.AssetClassPath), Options);
+			Options.CookFilterlistTagsByClass.Find(AssetData.AssetClassPath),
+			Options.CookFilterlistTagPrefixesByClass.Find(AssetData.AssetClassPath), Options);
 
 		FAssetData* NewAssetData = nullptr;
 		if (AssetData.IsTopLevelAsset())
@@ -617,7 +638,8 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 			// Filter asset registry tags now
 			FAssetDataTagMap LocalTagsAndValues;
 			FAssetRegistryState::FilterTags(AssetData.TagsAndValues, LocalTagsAndValues,
-				Options.CookFilterlistTagsByClass.Find(AssetData.AssetClassPath), Options);
+				Options.CookFilterlistTagsByClass.Find(AssetData.AssetClassPath),
+				Options.CookFilterlistTagPrefixesByClass.Find(AssetData.AssetClassPath), Options);
 
 			// Filter AssetBundles separately, LocalAssetBundles will point to the same TaggedAssetBundles if it is not different
 			TSharedPtr<FAssetBundleData> LocalAssetBundles = FAssetRegistryState::FilterBundles(AssetData.TaggedAssetBundles, Options);
@@ -3564,7 +3586,8 @@ void FAssetRegistryState::FilterTags(FAssetData& InOutAssetData, const FAssetReg
 {
 	FAssetDataTagMap LocalTagsAndValues;
 	FilterTags(InOutAssetData.TagsAndValues, LocalTagsAndValues,
-		Options.CookFilterlistTagsByClass.Find(InOutAssetData.AssetClassPath), Options);
+		Options.CookFilterlistTagsByClass.Find(InOutAssetData.AssetClassPath),
+		Options.CookFilterlistTagPrefixesByClass.Find(InOutAssetData.AssetClassPath), Options);
 	if (LocalTagsAndValues != InOutAssetData.TagsAndValues)
 	{
 		InOutAssetData.TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(LocalTagsAndValues));

@@ -1303,6 +1303,31 @@ void UpdateSerializationOptions(
 	if (InOutFilterRules.bContainsAnyUnresolvedRule || (InOutFilterRules.ClassesFingerprint != GetRegisteredNativeClassesVersionNumber()))
 	{
 		InOutOptions.CookFilterlistTagsByClass = ResolveFilterTags(InOutFilterRules, bSuppressWarnings);
+
+		// Split any trailing-'*' tag rules (e.g. "UAT.*") out of the exact-match sets and into prefix rules,
+		// rebuilt in lockstep with CookFilterlistTagsByClass. A prefix rule matches any tag that StartsWith
+		// the value minus the trailing '*'. The bare "*" wildcard (WildcardFName) is length 1 and is left in
+		// the exact set, where FilterTags continues to handle it as the "all tags for this class" case.
+		InOutOptions.CookFilterlistTagPrefixesByClass.Reset();
+		for (TPair<FTopLevelAssetPath, TSet<FName>>& ClassPair : InOutOptions.CookFilterlistTagsByClass)
+		{
+			TArray<FName> PrefixTagsToRemove;
+			for (const FName Tag : ClassPair.Value)
+			{
+				TStringBuilder<128> TagNameBuilder;
+				Tag.ToString(TagNameBuilder);
+				const FStringView TagName = TagNameBuilder.ToView();
+				if (TagName.Len() > 1 && TagName[TagName.Len() - 1] == TEXT('*'))
+				{
+					InOutOptions.CookFilterlistTagPrefixesByClass.FindOrAdd(ClassPair.Key).Emplace(TagName.LeftChop(1));
+					PrefixTagsToRemove.Add(Tag);
+				}
+			}
+			for (const FName Tag : PrefixTagsToRemove)
+			{
+				ClassPair.Value.Remove(Tag);
+			}
+		}
 	}
 }
 
