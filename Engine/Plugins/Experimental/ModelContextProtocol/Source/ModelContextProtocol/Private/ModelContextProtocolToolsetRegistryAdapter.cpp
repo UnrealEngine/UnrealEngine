@@ -421,6 +421,11 @@ void FToolsetRegistryToolAdapterManager::Initialize()
 			RegisterTools();
 		});
 	}
+	else
+	{
+		UE_LOGF(LogModelContextProtocol, Warning,
+			"ToolsetRegistry unavailable during MCP adapter initialization; OnToolsetRegistered subscription not bound, toolset tools will not surface to MCP.");
+	}
 
 	//when tool-search mode flips, rebuild bridge
 	OnToolSearchEnabledChangedHandle = UE::ModelContextProtocol::OnToolSearchEnabledChanged().AddLambda([this]()
