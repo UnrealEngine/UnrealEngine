@@ -436,6 +436,14 @@ input[type="radio"] {
 	        mask-image: var(--arrow-shape-solid);
 }
 
+/* trackchange populate edges are drawn blue dashed (getMergeMethodStyle),
+   so the legend swatch is dashed too. Distinct from default-flow (solid). */
+.populate-arrow {
+	color: #0000ff;
+	-webkit-mask-image: var(--arrow-shape-dashed);
+	        mask-image: var(--arrow-shape-dashed);
+}
+
 .block-assets-arrow {
 	color: #a9a9a9;
 	-webkit-mask-image: var(--arrow-shape-dashed-open-diamond);

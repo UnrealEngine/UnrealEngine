@@ -198,7 +198,7 @@ function createGraph(changes) {
 		automerge:           'auto-merge-arrow',
 		merge_with_conflict: 'red-arrow',
 		manual_merge:        'on-request-arrow',
-		populate:            'default-flow-arrow',
+		populate:            'populate-arrow',
 		transfer:            'gated-auto-merge-arrow'
 	};
 	const keepClasses = new Set();
