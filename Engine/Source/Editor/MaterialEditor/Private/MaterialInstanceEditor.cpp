@@ -1373,6 +1373,12 @@ void FMaterialInstanceEditor::RebuildMaterialInstanceEditor()
 		MaterialEditorInstance->RegenerateArrays();
 		RebuildInheritanceList(); // Required b/c recompiled parent materials result in invalid weak object pointers
 		UpdatePropertyWindow();
+
+		// A parent recompile changes the generated shader code and stats.
+		if (MaterialStatsManager.IsValid())
+		{
+			MaterialStatsManager->SignalMaterialChanged();
+		}
 	}
 }
 
