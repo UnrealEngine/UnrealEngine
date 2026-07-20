@@ -1899,6 +1899,8 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 
 		PendingRDGResources.ViewResources[ViewIndex].SkyAtmosphereViewLutTexture = SkyAtmosphereViewLutTexture;
 		PendingRDGResources.ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolume = SkyAtmosphereCameraAerialPerspectiveVolume;
+		PendingRDGResources.ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly = SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly;
+		PendingRDGResources.ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly;
 	}
 
 	PendingRDGResources.TransmittanceLut = TransmittanceLut;
@@ -1942,6 +1944,14 @@ void FSkyAtmospherePendingRDGResources::CommitToSceneAndViewUniformBuffers(FRDGB
 		FViewInfo& View = SceneRenderer->Views[ViewIndex];
 		View.SkyAtmosphereViewLutTexture = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, ViewResources[ViewIndex].SkyAtmosphereViewLutTexture, ERHIAccess::SRVMask, ERHIPipeline::All);
 		View.SkyAtmosphereCameraAerialPerspectiveVolume = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolume, ERHIAccess::SRVMask, ERHIPipeline::All);
+		if (ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly)
+		{
+			View.SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly, ERHIAccess::SRVMask, ERHIPipeline::All);
+		}
+		if (ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly)
+		{
+			View.SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, ViewResources[ViewIndex].SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly, ERHIAccess::SRVMask, ERHIPipeline::All);
+		}
 	}
 
 	// We always need to run the conversion even if TransmittanceLut has not been written to, as long as RegisterExternalTexture has been called on it. This in order to finish any asynchronous resource transition.
