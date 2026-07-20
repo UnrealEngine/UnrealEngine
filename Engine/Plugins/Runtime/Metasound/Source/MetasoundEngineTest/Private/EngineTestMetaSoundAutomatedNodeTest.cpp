@@ -754,6 +754,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 
+	// Every registered data type auto-generates Input/Output/Literal conversion nodes. For an
+	// abstract polymorphic data type (e.g. the PolyTestBase test fixture) these nodes cannot
+	// instantiate an operator because the base type is abstract, so they can never pass the
+	// automated node sweep. Exclude them here; concrete derived types remain covered.
+	bool IsAbstractPolymorphicDataTypeNode(const Frontend::FMetaSoundClassInfo& InClassInfo)
+	{
+		using namespace Frontend;
+
+		switch (InClassInfo.ClassType)
+		{
+		case EMetasoundFrontendClassType::Input:
+		case EMetasoundFrontendClassType::Output:
+		case EMetasoundFrontendClassType::Literal:
+			break;
+		default:
+			return false;
+		}
+
+		// For data type conversion nodes the class name matches the data type name.
+		FDataTypeRegistryInfo DataTypeInfo;
+		if (IDataTypeRegistry::Get().GetDataTypeInfo(InClassInfo.ClassName.Name, DataTypeInfo))
+		{
+			return DataTypeInfo.bIsPolymorphic && DataTypeInfo.bIsAbstract;
+		}
+
+		return false;
+	}
+
 	void GetAllRegisteredNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)
 	{
 		using namespace Frontend;
@@ -772,7 +800,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.AccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
 			{
-				// Optionally skip deprecated classes. 
+				// Optionally skip deprecated classes.
+				continue;
+			}
+			else if (IsAbstractPolymorphicDataTypeNode(NodeClass))
+			{
+				// Abstract polymorphic data types cannot create operators for their
+				// auto-generated conversion nodes.
 				continue;
 			}
 
@@ -806,6 +840,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.AccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
 			{
 				// Optionally skip deprecated classes.
+				continue;
+			}
+			else if (IsAbstractPolymorphicDataTypeNode(NodeClass))
+			{
+				// Abstract polymorphic data types cannot create operators for their
+				// auto-generated conversion nodes.
 				continue;
 			}
 
