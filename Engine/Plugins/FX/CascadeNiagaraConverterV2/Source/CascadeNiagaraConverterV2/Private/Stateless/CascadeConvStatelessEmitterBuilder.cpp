@@ -150,9 +150,30 @@ namespace
 			State.LoopCount = Loops;
 		}
 
-		if (Duration > 0.0f)
+		if (Required->bEmitterDurationUseRange)
+		{
+			State.LoopDuration.InitRange(Required->EmitterDurationLow, Required->EmitterDuration);
+		}
+		else if (Duration > 0.0f)
 		{
 			State.LoopDuration.InitConstant(Duration);
+		}
+
+		// Recalculate the (ranged) duration each loop, matching Cascade's per-loop duration reroll.
+		State.bRecalculateDurationEachLoop = Required->bDurationRecalcEachLoop;
+
+		// Loop delay: Cascade EmitterDelay -> stateless LoopDelay, enabled only when there's an actual delay.
+		if (Required->bEmitterDelayUseRange)
+		{
+			State.bLoopDelayEnabled = true;
+			State.LoopDelay.InitRange(Required->EmitterDelayLow, Required->EmitterDelay);
+			State.bDelayFirstLoopOnly = Required->bDelayFirstLoopOnly;
+		}
+		else if (Required->EmitterDelay > 0.0f)
+		{
+			State.bLoopDelayEnabled = true;
+			State.LoopDelay.InitConstant(Required->EmitterDelay);
+			State.bDelayFirstLoopOnly = Required->bDelayFirstLoopOnly;
 		}
 
 		StatelessEmitter->SetEmitterState(State);
@@ -372,16 +393,41 @@ namespace
 				{
 					Log(TEXT("Initial size distribution is a curve or parameter; not flattenable to a stateless sprite size (using default)."), ENiagaraMessageSeverity::Warning);
 				}
+
+				// GPU sprites clamp initial size to the emitter max size; reproduce it so an authored Min > Max matches the source.
+				FVector ClampedMin, ClampedMax;
+				if (CascadeConv::GetClampedGpuSpriteStartSize(Lod->TypeDataModule, Size->StartSize, ClampedMin, ClampedMax))
+				{
+					const FVector2f NewMin(static_cast<float>(ClampedMin.X), static_cast<float>(ClampedMin.Y));
+					const FVector2f NewMax(static_cast<float>(ClampedMax.X), static_cast<float>(ClampedMax.Y));
+					if (NewMin.Equals(NewMax))
+					{
+						InitModule->SpriteSizeDistribution.InitConstant(NewMin);
+					}
+					else
+					{
+						InitModule->SpriteSizeDistribution.Mode = ENiagaraDistributionMode::NonUniformRange;
+						InitModule->SpriteSizeDistribution.Min = NewMin;
+						InitModule->SpriteSizeDistribution.Max = NewMax;
+					}
+					Log(TEXT("GPU sprite initial size has a component exceeding the emitter max size; clamped to match the GPU (CPU sprites do not clamp)."), ENiagaraMessageSeverity::Warning);
+				}
+
 				CascadeConvStateless::FlattenToRangeVector3Uniform(Size->StartSize.Distribution, InitModule->MeshScaleDistribution);
 			}
 		}
 	}
 
-	// Route a Cascade size-scale distribution to the correct stateless scale module based on the emitter's renderer:
-	// a mesh emitter uses Scale Mesh Size (Vec3), otherwise Scale Sprite Size (Vec2). Curves are preserved. This mirrors
-	// the stateful converter's renderer-based routing (ScaleMeshSize vs ScaleSpriteSize).
-	void ApplySizeScaleModule(UNiagaraStatelessEmitter* StatelessEmitter, UDistribution* ScaleDistribution, FLogFn Log)
+	// Compose a set of Cascade size-scale distributions into the single stateless scale module for the emitter's renderer:
+	// a mesh emitter uses Scale Mesh Size (Vec3), otherwise Scale Sprite Size (Vec2). Multiple size modules are multiplied
+	// together (rather than the first winning) so e.g. a constant scale and an over-life curve combine. Curves are preserved.
+	void ApplySizeScaleModules(UNiagaraStatelessEmitter* StatelessEmitter, const TArray<UDistribution*>& ScaleDistributions, FLogFn Log)
 	{
+		if (ScaleDistributions.Num() == 0)
+		{
+			return;
+		}
+
 		bool bIsMesh = false;
 		for (UNiagaraRendererProperties* Renderer : StatelessEmitter->GetRenderers())
 		{
@@ -392,27 +438,38 @@ namespace
 			}
 		}
 
-		const TCHAR* ConflictMessage = TEXT("Multiple size-scale modules map to the single stateless scale module; only the first was applied.");
+		bool bComposed = false;
+		bool bLostRangeSpread = false;
 		if (bIsMesh)
 		{
-			if (UNiagaraStatelessModule_ScaleMeshSize* ScaleMeshSize = EnableSingleUseModule<UNiagaraStatelessModule_ScaleMeshSize>(StatelessEmitter, ConflictMessage, Log))
+			if (UNiagaraStatelessModule_ScaleMeshSize* ScaleMeshSize = EnableStatelessModule<UNiagaraStatelessModule_ScaleMeshSize>(StatelessEmitter))
 			{
-				// Cascade mesh scaling is uniform (driven by X), so use a uniform (single-channel) scale/curve.
-				if (!CascadeConvStateless::FlattenToVector3CurveUniform(ScaleDistribution, ScaleMeshSize->ScaleDistribution))
+				bComposed = CascadeConvStateless::ComposeScaleToVector3Uniform(ScaleDistributions, ScaleMeshSize->ScaleDistribution, bLostRangeSpread);
+				if (!bComposed)
 				{
-					Log(TEXT("Size-scale distribution is a parameter; not flattenable to a stateless mesh-size scale (using default)."), ENiagaraMessageSeverity::Warning);
+					Log(TEXT("A size-scale distribution is a parameter; not flattenable to a stateless mesh-size scale (using default)."), ENiagaraMessageSeverity::Warning);
 				}
 			}
 		}
 		else
 		{
-			if (UNiagaraStatelessModule_ScaleSpriteSize* ScaleSpriteSize = EnableSingleUseModule<UNiagaraStatelessModule_ScaleSpriteSize>(StatelessEmitter, ConflictMessage, Log))
+			if (UNiagaraStatelessModule_ScaleSpriteSize* ScaleSpriteSize = EnableStatelessModule<UNiagaraStatelessModule_ScaleSpriteSize>(StatelessEmitter))
 			{
-				if (!CascadeConvStateless::FlattenToVector2Curve(ScaleDistribution, ScaleSpriteSize->ScaleDistribution))
+				bComposed = CascadeConvStateless::ComposeScaleToVector2(ScaleDistributions, ScaleSpriteSize->ScaleDistribution, bLostRangeSpread);
+				if (!bComposed)
 				{
-					Log(TEXT("Size-scale distribution is a parameter; not flattenable to a stateless sprite-size scale (using default)."), ENiagaraMessageSeverity::Warning);
+					Log(TEXT("A size-scale distribution is a parameter; not flattenable to a stateless sprite-size scale (using default)."), ENiagaraMessageSeverity::Warning);
 				}
 			}
+		}
+
+		if (bComposed && ScaleDistributions.Num() > 1)
+		{
+			Log(FString::Printf(TEXT("Combined %d size-scale modules into the single stateless Scale module by multiplying them."), ScaleDistributions.Num()), ENiagaraMessageSeverity::Info);
+		}
+		if (bLostRangeSpread)
+		{
+			Log(TEXT("A size-scale range met an over-life curve; the range was folded to its midpoint (per-particle spread not captured)."), ENiagaraMessageSeverity::Warning);
 		}
 	}
 
@@ -434,6 +491,9 @@ namespace
 	// is deferred with the mesh renderer.
 	void ConfigureModules(UNiagaraStatelessEmitter* StatelessEmitter, UParticleLODLevel* Lod, UParticleModuleRequired* Required, FLogFn Log)
 	{
+		// Size-scale modules all map to the one stateless Scale module; collect them and compose (multiply) once after the loop.
+		TArray<UDistribution*> SizeScaleDistributions;
+
 		for (UParticleModule* Module : Lod->Modules)
 		{
 			if (Module == nullptr || !Module->bEnabled)
@@ -450,39 +510,59 @@ namespace
 
 			if (UParticleModuleVelocity* Velocity = Cast<UParticleModuleVelocity>(Module))
 			{
-				// Stateless has a single Add Velocity module, so multiple velocity modules can't stack. Multiple LINEAR
-				// velocities can be combined by summing; a linear + cone (or a second cone) can't and is skipped with a warning.
+				// Stateless has a single Add Velocity module. Multiple LINEAR velocities combine by summing; radial maps to
+				// the "from point" mode. A linear+radial or linear+cone combination can't share one module, so the extra
+				// contribution is skipped with a warning.
 				UNiagaraStatelessModule_AddVelocity* AddVelocity = const_cast<UNiagaraStatelessModule_AddVelocity*>(StatelessEmitter->GetModule<UNiagaraStatelessModule_AddVelocity>());
 				if (AddVelocity != nullptr)
 				{
 					FNiagaraDistributionRangeVector3 LinearVelocity;
-					if (!CascadeConvStateless::FlattenToRangeVector3(Velocity->StartVelocity.Distribution, LinearVelocity))
+					const bool bLinearFlattened = CascadeConvStateless::FlattenToRangeVector3(Velocity->StartVelocity.Distribution, LinearVelocity);
+					if (!bLinearFlattened)
 					{
 						Log(TEXT("Initial velocity distribution is a curve or parameter; not flattenable to a stateless linear velocity (using default)."), ENiagaraMessageSeverity::Warning);
 					}
-					else if (!AddVelocity->IsModuleEnabled())
+					const bool bHaveLinear = bLinearFlattened && (!LinearVelocity.Min.Equals(FVector3f::ZeroVector) || !LinearVelocity.Max.Equals(FVector3f::ZeroVector));
+
+					FNiagaraDistributionRangeFloat RadialVelocity;
+					const bool bHaveRadial = CascadeConvStateless::FlattenToRangeFloat(Velocity->StartVelocityRadial.Distribution, RadialVelocity) && (RadialVelocity.Min != 0.0f || RadialVelocity.Max != 0.0f);
+
+					// Linear (summed if another linear module already set it).
+					if (bHaveLinear)
 					{
-						AddVelocity->SetIsModuleEnabled(true);
-						AddVelocity->VelocityType = ENSM_VelocityType::Linear;
-						AddVelocity->LinearVelocityDistribution = LinearVelocity;
-					}
-					else if (AddVelocity->VelocityType == ENSM_VelocityType::Linear)
-					{
-						// Combine with the already-set linear velocity by summing the range envelope.
-						FNiagaraDistributionRangeVector3& Existing = AddVelocity->LinearVelocityDistribution;
-						Existing.Min += LinearVelocity.Min;
-						Existing.Max += LinearVelocity.Max;
-						Existing.Mode = Existing.Min.Equals(Existing.Max) ? ENiagaraDistributionMode::NonUniformConstant : ENiagaraDistributionMode::NonUniformRange;
-					}
-					else
-					{
-						Log(TEXT("A linear velocity module cannot combine with the emitter's cone velocity in a single stateless Add Velocity; this velocity was skipped."), ENiagaraMessageSeverity::Warning);
+						if (!AddVelocity->IsModuleEnabled())
+						{
+							AddVelocity->SetIsModuleEnabled(true);
+							AddVelocity->VelocityType = ENSM_VelocityType::Linear;
+							AddVelocity->LinearVelocityDistribution = LinearVelocity;
+						}
+						else if (AddVelocity->VelocityType == ENSM_VelocityType::Linear)
+						{
+							FNiagaraDistributionRangeVector3& Existing = AddVelocity->LinearVelocityDistribution;
+							Existing.Min += LinearVelocity.Min;
+							Existing.Max += LinearVelocity.Max;
+							Existing.Mode = Existing.Min.Equals(Existing.Max) ? ENiagaraDistributionMode::NonUniformConstant : ENiagaraDistributionMode::NonUniformRange;
+						}
+						else
+						{
+							Log(TEXT("A linear velocity cannot combine with the emitter's other velocity in a single stateless Add Velocity; this velocity was skipped."), ENiagaraMessageSeverity::Warning);
+						}
 					}
 
-					FNiagaraDistributionRangeFloat RadialRange;
-					if (CascadeConvStateless::FlattenToRangeFloat(Velocity->StartVelocityRadial.Distribution, RadialRange) && (RadialRange.Min != 0.0f || RadialRange.Max != 0.0f))
+					// Radial -> "from point" (radiate from the emitter origin).
+					if (bHaveRadial)
 					{
-						Log(TEXT("Initial velocity has a radial component; radial velocity is not yet converted to stateless."), ENiagaraMessageSeverity::Warning);
+						if (!AddVelocity->IsModuleEnabled())
+						{
+							AddVelocity->SetIsModuleEnabled(true);
+							AddVelocity->VelocityType = ENSM_VelocityType::FromPoint;
+							AddVelocity->PointOrigin = FVector3f::ZeroVector;
+							AddVelocity->PointVelocityDistribution = RadialVelocity;
+						}
+						else
+						{
+							Log(TEXT("Initial radial velocity cannot combine with the emitter's other velocity in a single stateless Add Velocity; radial was skipped."), ENiagaraMessageSeverity::Warning);
+						}
 					}
 				}
 			}
@@ -722,11 +802,11 @@ namespace
 			}
 			else if (UParticleModuleSizeScale* SizeScale = Cast<UParticleModuleSizeScale>(Module))
 			{
-				ApplySizeScaleModule(StatelessEmitter, SizeScale->SizeScale.Distribution, Log);
+				SizeScaleDistributions.Add(SizeScale->SizeScale.Distribution);
 			}
 			else if (UParticleModuleSizeMultiplyLife* SizeMultiplyLife = Cast<UParticleModuleSizeMultiplyLife>(Module))
 			{
-				ApplySizeScaleModule(StatelessEmitter, SizeMultiplyLife->LifeMultiplier.Distribution, Log);
+				SizeScaleDistributions.Add(SizeMultiplyLife->LifeMultiplier.Distribution);
 			}
 			else if (UParticleModuleParameterDynamic* ParameterDynamic = Cast<UParticleModuleParameterDynamic>(Module))
 			{
@@ -784,9 +864,19 @@ namespace
 			}
 			else if (UParticleModuleMeshRotationRateMultiplyLife* MeshRotationRateMultiplyLife = Cast<UParticleModuleMeshRotationRateMultiplyLife>(Module))
 			{
-				// The over-life multiplier on the mesh rotation rate needs a curve; only the base rate is applied.
-				(void)MeshRotationRateMultiplyLife;
-				Log(TEXT("Mesh rotation-rate over-life multiplier is not applied to the stateless mesh rotation rate (base rate only)."), ENiagaraMessageSeverity::Warning);
+				// Apply the over-life multiplier as the Mesh Rotation Rate module's rate-scale curve. Uses the shared single
+				// instance (don't enable it here — the base-rate case does that); if there's no base rate module the scale is a no-op.
+				if (UNiagaraStatelessModule_MeshRotationRate* MeshRotationRateModule = const_cast<UNiagaraStatelessModule_MeshRotationRate*>(StatelessEmitter->GetModule<UNiagaraStatelessModule_MeshRotationRate>()))
+				{
+					if (CascadeConvStateless::FlattenToCurveVector3(MeshRotationRateMultiplyLife->LifeMultiplier.Distribution, MeshRotationRateModule->RateScaleDistribution))
+					{
+						MeshRotationRateModule->bUseRateScale = true;
+					}
+					else
+					{
+						Log(TEXT("Mesh rotation-rate over-life multiplier is a parameter; not applied (base rate only)."), ENiagaraMessageSeverity::Warning);
+					}
+				}
 			}
 			else if (UParticleModuleMeshRotationRate* MeshRotationRate = Cast<UParticleModuleMeshRotationRate>(Module))
 			{
@@ -867,6 +957,8 @@ namespace
 				Log(FString::Printf(TEXT("No stateless mapping for module \"%ls\"; its effect is omitted from the Lightweight emitter."), *Module->GetClass()->GetName()), ENiagaraMessageSeverity::Warning);
 			}
 		}
+
+		ApplySizeScaleModules(StatelessEmitter, SizeScaleDistributions, Log);
 	}
 }
 

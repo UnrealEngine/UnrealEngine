@@ -26,6 +26,9 @@
 #include "Distributions/DistributionVectorUniformCurve.h"
 #include "Distributions/DistributionVectorParameterBase.h"
 
+#include "Particles/TypeData/ParticleModuleTypeDataBase.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
+
 namespace CascadeConv
 {
 	using EComp = FDistributionConversionOptions::EVectorComponent;
@@ -390,6 +393,49 @@ namespace CascadeConv
 			bOutSuccess = true;
 		}
 		// Parameter distributions report no static range (bOutSuccess stays false).
+	}
+
+	bool GetClampedGpuSpriteStartSize(UParticleModuleTypeDataBase* TypeData, FRawDistributionVector& StartSize, FVector& OutMin, FVector& OutMax)
+	{
+		// Only GPU sprite type data clamps initial size (CPU sprites, mesh, ribbon, etc. do not).
+		if (TypeData == nullptr || !TypeData->IsA<UParticleModuleTypeDataGpu>())
+		{
+			return false;
+		}
+
+		// Only constant/uniform sizes can carry a reversed (Min > Max) component; leave curves/parameters untouched.
+		ECascadeConvDistributionType Type;
+		ECascadeConvDistributionValueType ValueType;
+		GetDistributionType(StartSize.Distribution, Type, ValueType);
+		if (Type != ECascadeConvDistributionType::Const && Type != ECascadeConvDistributionType::Uniform)
+		{
+			return false;
+		}
+
+		bool bSuccess = false;
+		FVector Min, Max;
+		GetDistributionMinMaxValues(StartSize.Distribution, bSuccess, Min, Max);
+		if (!bSuccess)
+		{
+			return false;
+		}
+
+		// MaxSize matches the engine's GPU build: the largest component of the Max vector (honours locked axes / mirror flags).
+		float MinSize = 0.0f;
+		float MaxSize = 0.0f;
+		StartSize.GetOutRange(MinSize, MaxSize);
+
+		auto ClampComponent = [MaxSize](double Value) { return FMath::Clamp(Value, -static_cast<double>(MaxSize), static_cast<double>(MaxSize)); };
+		const FVector ClampedMin(ClampComponent(Min.X), ClampComponent(Min.Y), ClampComponent(Min.Z));
+		const FVector ClampedMax(ClampComponent(Max.X), ClampComponent(Max.Y), ClampComponent(Max.Z));
+		if (ClampedMin.Equals(Min) && ClampedMax.Equals(Max))
+		{
+			return false;
+		}
+
+		OutMin = ClampedMin;
+		OutMax = ClampedMax;
+		return true;
 	}
 
 	int32 ExtractCurveChannels(UDistribution* Distribution, TArray<FRichCurve>& OutChannelCurves)

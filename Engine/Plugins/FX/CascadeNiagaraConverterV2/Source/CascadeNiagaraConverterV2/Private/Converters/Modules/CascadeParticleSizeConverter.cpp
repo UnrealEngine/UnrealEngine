@@ -28,7 +28,7 @@ public:
 
 		if (TypeData == nullptr || TypeData->IsA<UParticleModuleTypeDataGpu>())
 		{
-			ConvertSpriteSize(Module, Args.EmitterContext, Args.RequiredModule);
+			ConvertSpriteSize(Module, Args.EmitterContext, Args.RequiredModule, TypeData);
 		}
 		else if (TypeData->IsA<UParticleModuleTypeDataRibbon>())
 		{
@@ -58,7 +58,7 @@ private:
 			ECascadeConvScriptExecutionCategory::ParticleSpawn);
 	}
 
-	void ConvertSpriteSize(UParticleModuleSize* Module, UCascadeConvEmitterContext* Emitter, UParticleModuleRequired* Required)
+	void ConvertSpriteSize(UParticleModuleSize* Module, UCascadeConvEmitterContext* Emitter, UParticleModuleRequired* Required, UParticleModuleTypeDataBase* TypeData)
 	{
 		using namespace CascadeConv;
 		UCascadeConvScriptContext* InitScript = GetInitializeScript(Emitter);
@@ -72,7 +72,18 @@ private:
 			Options.TargetVectorComponent = FDistributionConversionOptions::EVectorComponent::X;
 		}
 
-		UCascadeConvScriptInput* SizeInput = CreateScriptInputForDistribution(Module->StartSize.Distribution, Options);
+		// GPU sprites clamp initial size to the emitter max size; reproduce it so an authored Min > Max matches the source.
+		UCascadeConvScriptInput* SizeInput = nullptr;
+		FVector ClampedMin, ClampedMax;
+		if (GetClampedGpuSpriteStartSize(TypeData, Module->StartSize, ClampedMin, ClampedMax))
+		{
+			SizeInput = CreateScriptInputRandomRangeVector(ClampedMin, ClampedMax, Options);
+			Emitter->Log(TEXT("GPU sprite initial size has a component exceeding the emitter max size; clamped to match the GPU (CPU sprites do not clamp)."), ENiagaraMessageSeverity::Warning);
+		}
+		else
+		{
+			SizeInput = CreateScriptInputForDistribution(Module->StartSize.Distribution, Options);
+		}
 
 		InitScript->SetParameter(TEXT("Sprite Size Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SizeScaleMode, TEXT("Non-Uniform")));
 		InitScript->SetParameter(TEXT("Sprite Size"), SizeInput, true, true);

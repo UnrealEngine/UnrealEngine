@@ -124,32 +124,6 @@ bool CascadeConvStateless::FlattenToColor(UDistribution* ColorDistribution, UDis
 	return true;
 }
 
-bool CascadeConvStateless::FlattenToConstFloat(UDistribution* Distribution, FNiagaraDistributionFloat& OutFloat, bool& bOutWasConstant)
-{
-	FVector Min, Max;
-	if (!GetFlatMinMax(Distribution, Min, Max))
-	{
-		return false;
-	}
-	bOutWasConstant = FMath::IsNearlyEqual(Min.X, Max.X);
-	OutFloat.InitConstant(static_cast<float>(Min.X));
-	return true;
-}
-
-bool CascadeConvStateless::FlattenToConstVector2(UDistribution* Distribution, FNiagaraDistributionVector2& OutVector, bool& bOutWasConstant)
-{
-	FVector Min, Max;
-	if (!GetFlatMinMax(Distribution, Min, Max))
-	{
-		return false;
-	}
-	const FVector2f MinValue(static_cast<float>(Min.X), static_cast<float>(Min.Y));
-	const FVector2f MaxValue(static_cast<float>(Max.X), static_cast<float>(Max.Y));
-	bOutWasConstant = MinValue.Equals(MaxValue);
-	OutVector.InitConstant(MinValue);
-	return true;
-}
-
 bool CascadeConvStateless::FlattenToConstVector3(UDistribution* Distribution, FNiagaraDistributionVector3& OutVector, bool& bOutWasConstant)
 {
 	FVector Min, Max;
@@ -260,7 +234,7 @@ bool CascadeConvStateless::FlattenToVector2Curve(UDistribution* Distribution, FN
 	return true;
 }
 
-bool CascadeConvStateless::FlattenToVector3Curve(UDistribution* Distribution, FNiagaraDistributionVector3& OutVector)
+bool CascadeConvStateless::FlattenToCurveVector3(UDistribution* Distribution, FNiagaraDistributionCurveVector3& OutCurve)
 {
 	if (Distribution == nullptr)
 	{
@@ -278,19 +252,28 @@ bool CascadeConvStateless::FlattenToVector3Curve(UDistribution* Distribution, FN
 			Vector3Channels.Add(Channels[0]);
 			Vector3Channels.Add(NumChannels >= 2 ? Channels[1] : Channels[0]);
 			Vector3Channels.Add(NumChannels >= 3 ? Channels[2] : Channels[0]);
-			ApplyCurveChannels(OutVector, ENiagaraDistributionMode::NonUniformCurve, MoveTemp(Vector3Channels));
+			ApplyCurveChannels(OutCurve, ENiagaraDistributionMode::NonUniformCurve, MoveTemp(Vector3Channels));
 			return true;
 		}
 	}
-#endif
 
-	FVector Min, Max;
-	if (!GetFlatMinMax(Distribution, Min, Max))
+	// A curve-only distribution has no constant mode, so represent a constant multiplier as a flat curve.
 	{
-		return false;
+		FVector Min, Max;
+		if (!GetFlatMinMax(Distribution, Min, Max))
+		{
+			return false;
+		}
+		TArray<FRichCurve> Vector3Channels;
+		Vector3Channels.Add(MakeConstantChannel(static_cast<float>(Min.X)));
+		Vector3Channels.Add(MakeConstantChannel(static_cast<float>(Min.Y)));
+		Vector3Channels.Add(MakeConstantChannel(static_cast<float>(Min.Z)));
+		ApplyCurveChannels(OutCurve, ENiagaraDistributionMode::NonUniformCurve, MoveTemp(Vector3Channels));
+		return true;
 	}
-	OutVector.InitConstant(FVector3f(static_cast<float>(Min.X), static_cast<float>(Min.Y), static_cast<float>(Min.Z)));
-	return true;
+#else
+	return false;
+#endif
 }
 
 bool CascadeConvStateless::FlattenToRangeVector3Uniform(UDistribution* Distribution, FNiagaraDistributionRangeVector3& OutRange)
@@ -396,5 +379,191 @@ bool CascadeConvStateless::FlattenToColorCurve(UDistribution* ColorDistribution,
 	return true;
 #else
 	return FlattenToColor(ColorDistribution, AlphaDistribution, OutColor);
+#endif
+}
+
+#if WITH_EDITORONLY_DATA
+namespace CascadeConvStateless
+{
+	// One output channel's running product across the size-scale operands. Constants/ranges accumulate into Min/MaxProduct
+	// (a constant multiplies both); curve operands multiply into Curve. The final mode is decided once per vector.
+	struct FChannelProduct
+	{
+		float MinProduct = 1.0f;
+		float MaxProduct = 1.0f;
+		FRichCurve Curve;
+		bool bHasRange = false;
+		bool bHasCurve = false;
+	};
+
+	// Multiply a curve into the channel's running curve product, resampling at the union of both curves' key times.
+	static void MultiplyCurveInto(FChannelProduct& Product, const FRichCurve& Curve)
+	{
+		if (!Product.bHasCurve)
+		{
+			Product.Curve = Curve;
+			Product.bHasCurve = true;
+			return;
+		}
+
+		TArray<float> Times;
+		for (const FRichCurveKey& Key : Product.Curve.Keys)
+		{
+			Times.AddUnique(Key.Time);
+		}
+		for (const FRichCurveKey& Key : Curve.Keys)
+		{
+			Times.AddUnique(Key.Time);
+		}
+		Times.Sort();
+
+		FRichCurve Merged;
+		if (Times.Num() == 0)
+		{
+			Times.Add(0.0f);
+		}
+		for (float Time : Times)
+		{
+			Merged.AddKey(Time, Product.Curve.Eval(Time) * Curve.Eval(Time));
+		}
+		Product.Curve = MoveTemp(Merged);
+	}
+
+	// Fold one Cascade distribution's channel into the running product. Returns false for an unflattenable parameter.
+	static bool AccumulateChannel(UDistribution* Distribution, int32 ChannelIndex, FChannelProduct& Product)
+	{
+		if (IsCurveDistributionType(Distribution))
+		{
+			TArray<FRichCurve> Channels;
+			if (CascadeConv::ExtractCurveChannels(Distribution, Channels) >= 1)
+			{
+				MultiplyCurveInto(Product, Channels[FMath::Min(ChannelIndex, Channels.Num() - 1)]);
+				return true;
+			}
+		}
+
+		FVector Min, Max;
+		if (!GetFlatMinMax(Distribution, Min, Max))
+		{
+			return false;
+		}
+		const float MinC = static_cast<float>(Min[ChannelIndex]);
+		const float MaxC = static_cast<float>(Max[ChannelIndex]);
+		Product.MinProduct *= MinC;
+		Product.MaxProduct *= MaxC;
+		if (!FMath::IsNearlyEqual(MinC, MaxC))
+		{
+			Product.bHasRange = true;
+		}
+		return true;
+	}
+
+	// Accumulate every operand into a channel's product; false if any operand is an unflattenable parameter.
+	static bool AccumulateChannelProduct(const TArray<UDistribution*>& Distributions, int32 ChannelIndex, FChannelProduct& Product)
+	{
+		for (UDistribution* Distribution : Distributions)
+		{
+			if (Distribution != nullptr && !AccumulateChannel(Distribution, ChannelIndex, Product))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Final per-channel curve = curve product (or a flat 1) scaled by the constant/range factor (range folded to midpoint).
+	static FRichCurve BuildChannelCurve(const FChannelProduct& Product, bool& bOutLostRangeSpread)
+	{
+		float Scale = Product.MinProduct;
+		if (Product.bHasRange)
+		{
+			Scale = 0.5f * (Product.MinProduct + Product.MaxProduct);
+			bOutLostRangeSpread = true;
+		}
+
+		FRichCurve Curve = Product.bHasCurve ? Product.Curve : MakeConstantChannel(1.0f);
+		for (FRichCurveKey& Key : Curve.Keys)
+		{
+			Key.Value *= Scale;
+		}
+		return Curve;
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
+bool CascadeConvStateless::ComposeScaleToVector2(const TArray<UDistribution*>& Distributions, FNiagaraDistributionVector2& OutVector, bool& bOutLostRangeSpread)
+{
+	bOutLostRangeSpread = false;
+	if (Distributions.Num() == 0)
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	FChannelProduct ChannelX, ChannelY;
+	if (!AccumulateChannelProduct(Distributions, 0, ChannelX) || !AccumulateChannelProduct(Distributions, 1, ChannelY))
+	{
+		return false;
+	}
+
+	if (ChannelX.bHasCurve || ChannelY.bHasCurve)
+	{
+		TArray<FRichCurve> Channels;
+		Channels.Add(BuildChannelCurve(ChannelX, bOutLostRangeSpread));
+		Channels.Add(BuildChannelCurve(ChannelY, bOutLostRangeSpread));
+		ApplyCurveChannels(OutVector, ENiagaraDistributionMode::NonUniformCurve, MoveTemp(Channels));
+	}
+	else if (ChannelX.bHasRange || ChannelY.bHasRange)
+	{
+		// NonUniformRange layout: all channel mins, then all channel maxes.
+		OutVector.Mode = ENiagaraDistributionMode::NonUniformRange;
+		OutVector.ChannelConstantsAndRanges = { ChannelX.MinProduct, ChannelY.MinProduct, ChannelX.MaxProduct, ChannelY.MaxProduct };
+		OutVector.UpdateValuesFromDistribution();
+	}
+	else
+	{
+		OutVector.InitConstant(FVector2f(ChannelX.MinProduct, ChannelY.MinProduct));
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool CascadeConvStateless::ComposeScaleToVector3Uniform(const TArray<UDistribution*>& Distributions, FNiagaraDistributionVector3& OutVector, bool& bOutLostRangeSpread)
+{
+	bOutLostRangeSpread = false;
+	if (Distributions.Num() == 0)
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	// Cascade mesh scaling is uniform (driven by X), so compose only channel X and mirror it to Y/Z.
+	FChannelProduct ChannelX;
+	if (!AccumulateChannelProduct(Distributions, 0, ChannelX))
+	{
+		return false;
+	}
+
+	if (ChannelX.bHasCurve)
+	{
+		TArray<FRichCurve> Channels;
+		Channels.Add(BuildChannelCurve(ChannelX, bOutLostRangeSpread));
+		ApplyCurveChannels(OutVector, ENiagaraDistributionMode::UniformCurve, MoveTemp(Channels));
+	}
+	else if (ChannelX.bHasRange)
+	{
+		OutVector.Mode = ENiagaraDistributionMode::UniformRange;
+		OutVector.ChannelConstantsAndRanges = { ChannelX.MinProduct, ChannelX.MaxProduct };
+		OutVector.UpdateValuesFromDistribution();
+	}
+	else
+	{
+		OutVector.InitConstant(ChannelX.MinProduct);
+	}
+	return true;
+#else
+	return false;
 #endif
 }

@@ -13,6 +13,7 @@ struct FNiagaraDistributionColor;
 struct FNiagaraDistributionFloat;
 struct FNiagaraDistributionVector2;
 struct FNiagaraDistributionVector3;
+struct FNiagaraDistributionCurveVector3;
 
 namespace CascadeConvStateless
 {
@@ -35,20 +36,18 @@ namespace CascadeConvStateless
 	 */
 	bool FlattenToColorCurve(UDistribution* ColorDistribution, UDistribution* AlphaDistribution, FNiagaraDistributionColor& OutColor);
 
-	/** Flatten to a constant float / vector2 (the curve-capable distribution types used by the scale modules). Over-life
-	 *  variation is not captured — a varying source returns true but uses its first value; the caller warns. */
-	bool FlattenToConstFloat(UDistribution* Distribution, FNiagaraDistributionFloat& OutFloat, bool& bOutWasConstant);
-	bool FlattenToConstVector2(UDistribution* Distribution, FNiagaraDistributionVector2& OutVector, bool& bOutWasConstant);
+	/** Flatten to a constant vector3 (the curve-capable distribution type used by the initial-position module). */
 	bool FlattenToConstVector3(UDistribution* Distribution, FNiagaraDistributionVector3& OutVector, bool& bOutWasConstant);
 
 	/**
-	 * Convert a Cascade distribution to the curve-capable stateless Vector2/Vector3 distributions used by the scale modules.
-	 * A constant/uniform source becomes a constant; a curve source is sampled over normalized age [0,1] into the LUT so
-	 * over-life scaling is preserved (this is what fixes size-by-life being collapsed to a constant).
+	 * Convert a Cascade distribution to the curve-capable stateless distributions used by the scale/parameter modules,
+	 * preserving the original curve keys: a constant/uniform source becomes a constant; a curve source keeps its keys so
+	 * over-life variation is retained.
 	 */
 	bool FlattenToVector2Curve(UDistribution* Distribution, FNiagaraDistributionVector2& OutVector);
-	bool FlattenToVector3Curve(UDistribution* Distribution, FNiagaraDistributionVector3& OutVector);
 	bool FlattenToFloatCurve(UDistribution* Distribution, FNiagaraDistributionFloat& OutFloat);
+	/** Curve-only vector3 (e.g. a mesh rotation-rate scale curve). Constant sources become a flat curve. */
+	bool FlattenToCurveVector3(UDistribution* Distribution, FNiagaraDistributionCurveVector3& OutCurve);
 
 	/**
 	 * Uniform mesh-scale variants: Cascade mesh particles scale uniformly (driven by the X component), so mesh scale must
@@ -57,4 +56,14 @@ namespace CascadeConvStateless
 	 */
 	bool FlattenToRangeVector3Uniform(UDistribution* Distribution, FNiagaraDistributionRangeVector3& OutRange);
 	bool FlattenToVector3CurveUniform(UDistribution* Distribution, FNiagaraDistributionVector3& OutVector);
+
+	/**
+	 * Multiply a set of Cascade size-scale distributions into a single stateless scale distribution so multiple size
+	 * modules compose onto the one stateless Scale module (instead of only the first applying). The result mode follows the
+	 * operands: any curve -> curve, otherwise any range -> range, otherwise constant. Returns false if any operand is an
+	 * unflattenable parameter. bOutLostRangeSpread is set when a per-particle range met a curve and was folded to its midpoint.
+	 */
+	bool ComposeScaleToVector2(const TArray<UDistribution*>& Distributions, FNiagaraDistributionVector2& OutVector, bool& bOutLostRangeSpread);
+	/** Uniform mesh variant of ComposeScaleToVector2 (X drives all axes). */
+	bool ComposeScaleToVector3Uniform(const TArray<UDistribution*>& Distributions, FNiagaraDistributionVector3& OutVector, bool& bOutLostRangeSpread);
 }

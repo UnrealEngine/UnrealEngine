@@ -7,6 +7,8 @@
 
 class UCascadeConvScriptInput;
 class UDistribution;
+class UParticleModuleTypeDataBase;
+struct FRawDistributionVector;
 struct FRichCurve;
 
 namespace CascadeConv
@@ -62,4 +64,13 @@ namespace CascadeConv
 
 	/** Create a Niagara script input mirroring the behaviour of a Cascade distribution. */
 	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, const FDistributionConversionOptions& Options = {});
+
+	/**
+	 * GPU-sprite emitters store initial size normalized to MaxSize (the largest component of StartSize's Max vector) and
+	 * clamp any component that exceeds it; CPU sprites do not. This only applies to GPU sprite type data. For a GPU type-data
+	 * emitter whose StartSize has a component above that cap (e.g. an authored Min > Max), fills OutMin/OutMax with the
+	 * clamped constant/uniform range and returns true. Returns false for non-GPU type data, curves/parameters, or a size
+	 * already within the cap (leave the size unchanged in those cases).
+	 */
+	bool GetClampedGpuSpriteStartSize(UParticleModuleTypeDataBase* TypeData, FRawDistributionVector& StartSize, FVector& OutMin, FVector& OutMax);
 }
