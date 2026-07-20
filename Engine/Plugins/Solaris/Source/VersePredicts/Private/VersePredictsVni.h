@@ -75,6 +75,15 @@ public:
 	UFUNCTION(Verse = (verse_callable))
 	static void PredictsDebugUseReachabilityBasedReplication();
 
+	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugSetClientCallLimits(double TimeoutSeconds, int64 MaxLoopIterations);
+
+	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugSetCircuitBreakerParams(double Capacity, double LeakRate);
+
+	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugSetPredictsEnabledCVar(bool bEnabled);
+
 	UFUNCTION(Verse = (verse_callable, name = "PredictsDebugRegisterFunc(:int,:type{_()<predicts>:void})"))
 	static int64 PredictsDebugRegisterFunc(int64 __0, TVerseFunction<void()> __1);
 
@@ -97,6 +106,6 @@ public:
 	static void PredictsDebugGCUnpinObject(FVerseValue const& __0);
 
 	UFUNCTION(Verse = (verse_callable, decides))
-	static TOptional<EVerseTrue> PredictsDebugCheckClientAbortedContentScopeAndReset();
+	static TOptional<EVerseTrue> PredictsDebugCheckClientAbortedContextAndReset();
 };
 }
