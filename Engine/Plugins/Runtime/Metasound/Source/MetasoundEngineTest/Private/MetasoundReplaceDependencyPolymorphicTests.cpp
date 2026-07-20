@@ -155,8 +155,27 @@ namespace Metasound::Test::PolyConnection
 
 	using FConsumerNodeV1 = TNodeFacade<TConsumerOperator<1>>;
 	using FConsumerNodeV2 = TNodeFacade<TConsumerOperator<2>>;
-	METASOUND_REGISTER_NODE(FConsumerNodeV1)
-	METASOUND_REGISTER_NODE(FConsumerNodeV2)
+
+	// Register the consumer nodes manually (scoped to the test's BEFORE_EACH/AFTER_EACH below)
+	// rather than via METASOUND_REGISTER_NODE. A macro registration would enroll them in the global
+	// AutomatedNodeTest sweep, which they cannot pass: TConsumerOperator is an FNoOpOperator with no
+	// BindInputs override, so the sweep's Bind check fails with "Input vertex does not bind supplied
+	// input data". Mirrors the manual-registration idiom used for the config node in
+	// MetaSoundPolyTestNode.cpp.
+	bool RegisterTestNodes()
+	{
+		const Frontend::FModuleInfo ModuleInfo{ TEXT("Metasound"), TEXT("MetasoundEngineTest") };
+		const bool bRegisteredV1 = Frontend::RegisterNode<FConsumerNodeV1>(TConsumerOperator<1>::GetNodeInfo(), ModuleInfo);
+		const bool bRegisteredV2 = Frontend::RegisterNode<FConsumerNodeV2>(TConsumerOperator<2>::GetNodeInfo(), ModuleInfo);
+		return bRegisteredV1 && bRegisteredV2;
+	}
+
+	void UnregisterTestNodes()
+	{
+		const Frontend::FModuleInfo ModuleInfo{ TEXT("Metasound"), TEXT("MetasoundEngineTest") };
+		Frontend::UnregisterNode(TConsumerOperator<1>::GetNodeInfo(), ModuleInfo);
+		Frontend::UnregisterNode(TConsumerOperator<2>::GetNodeInfo(), ModuleInfo);
+	}
 }
 
 
@@ -165,13 +184,27 @@ TEST_CLASS_WITH_TAGS(
 	"Audio.Metasound.Builder.ReplaceDependencyPolymorphic",
 	"[MustPass]")
 {
+	bool bTestNodesRegistered = false;
+
+	BEFORE_EACH()
+	{
+		bTestNodesRegistered = Metasound::Test::PolyConnection::RegisterTestNodes();
+	}
+
+	AFTER_EACH()
+	{
+		Metasound::Test::PolyConnection::UnregisterTestNodes();
+	}
+
 	// Updating a node to a new class version preserves an existing connection when the source data
-	// type is polymorphically castable to the new data type. 
+	// type is polymorphically castable to the new data type.
 	TEST_METHOD(MaintainsPolymorphicConnection)
 	{
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
 		using namespace Metasound::Test::PolyConnection;
+
+		ASSERT_THAT(IsTrue(bTestNodesRegistered, TEXT("Consumer nodes registered in BEFORE_EACH")));
 
 		const FName DecimalType = GetMetasoundDataTypeName<FPolyTestDecimal>();
 
@@ -238,6 +271,8 @@ TEST_CLASS_WITH_TAGS(
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
 		using namespace Metasound::Test::PolyConnection;
+
+		ASSERT_THAT(IsTrue(bTestNodesRegistered, TEXT("Consumer nodes registered in BEFORE_EACH")));
 
 		EMetaSoundBuilderResult BuilderResult = EMetaSoundBuilderResult::Failed;
 		UMetaSoundPatchBuilder* PatchBuilder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder("PolyLiteralGateTestBuilder", BuilderResult);
