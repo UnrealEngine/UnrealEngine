@@ -1038,10 +1038,10 @@ FField* FField::CreateFromUField(UField* InField)
 	{
 		FObjectProperty* ObjectProperty = new FObjectProperty(InField);
 		NewField = ObjectProperty;
-		if (FLinkerLoad::IsImportLazyLoadEnabled())
-		{
-			ObjectProperty->SetPropertyFlags(CPF_TObjectPtrWrapper);
-		}
+		// The value is an FObjectPtr (object handle); stamp CPF_TObjectPtr so the reflection flags match the
+		// storage rather than treating it as a raw UObject* (mirrors FKismetCompilerUtilities::CreatePrimitiveProperty).
+		// No effect where object handles are compiled out.
+		ObjectProperty->SetPropertyFlags(CPF_TObjectPtrWrapper);
 	}
 	else if (UFieldClass == UWeakObjectProperty::StaticClass())
 	{

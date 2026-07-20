@@ -1307,12 +1307,10 @@ FProperty* FKismetCompilerUtilities::CreatePrimitiveProperty(FFieldVariant Prope
 				else
 				{
 					NewPropertyObj = new FObjectProperty(PropertyScope, ValidatedPropertyName);
-					// If lazy load is enabled make the object property a TObjectPtr property
-					// to allow for unresolved UObjects
-					if (FLinkerLoad::IsImportLazyLoadEnabled())
-					{
-						NewPropertyObj->SetPropertyFlags(CPF_TObjectPtrWrapper);
-					}
+					// An object property's value is an FObjectPtr (object handle); stamp CPF_TObjectPtr so the reflection
+					// flags match that storage and the handle is preserved rather than eagerly resolved to a raw pointer.
+					// No effect where object handles are compiled out.
+					NewPropertyObj->SetPropertyFlags(CPF_TObjectPtrWrapper);
 
 					// Is the property a reference to something that should default to instanced?
 					if (SubType->HasAnyClassFlags(CLASS_DefaultToInstanced))
