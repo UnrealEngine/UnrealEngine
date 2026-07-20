@@ -737,6 +737,7 @@ void UDNA::PostLoad()
 {
 	Super::PostLoad();
 
+#if WITH_EDITOR
 	if (!DNAReader.IsValid())
 	{
 		return;
@@ -750,6 +751,7 @@ void UDNA::PostLoad()
 	{
 		RestoreLegacyUEMHCCompatibility();
 	}
+#endif
 }
 
 #if WITH_EDITOR
