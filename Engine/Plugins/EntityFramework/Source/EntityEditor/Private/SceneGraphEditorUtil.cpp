@@ -1476,6 +1476,11 @@ FString UE::SceneGraphEditorUtil::GetUserFacingPropertyDisplayName(TNotNull<cons
 	{
 		return TEXT("LocalTransform");
 	}
+	// Prefer the authored display name (Verse compiler / VNI binding metadata) — matches the details panel.
+	if (const FString* DisplayName = Property->FindMetaData(TEXT("DisplayName")))
+	{
+		return *DisplayName;
+	}
 	const FString Raw = Property->GetName();
 	return ::Verse::NameToShortName(Raw).Get(Raw);
 }

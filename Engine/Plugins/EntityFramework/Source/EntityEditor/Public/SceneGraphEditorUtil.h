@@ -376,8 +376,8 @@ namespace UE::SceneGraphEditorUtil
 	ENTITYEDITOR_API void GetUserFacingOverrideDescriptors(TNotNull<verse::entity*> Entity, TArray<FOverrideDesc>& OutDescs, int32 MaxCount = 100);
 
 	/**
-	 * User-presentable name for an overridden property: undecorates Verse-mangled names to their authored
-	 * short form, and relabels the internal transform field the way the details panel shows it.
+	 * User-presentable name for an overridden property: uses the authored display name like the details
+	 * panel does, falling back to undecorating Verse-mangled names; relabels the internal transform field.
 	 */
 	ENTITYEDITOR_API FString GetUserFacingPropertyDisplayName(TNotNull<const FProperty*> Property);
 

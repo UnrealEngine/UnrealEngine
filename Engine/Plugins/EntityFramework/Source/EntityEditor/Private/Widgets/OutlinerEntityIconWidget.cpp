@@ -78,11 +78,11 @@ namespace UE::EntityEditor::OutlinerIconTooltip
 		switch (Desc.Operation)
 		{
 		case EOverriddenPropertyOperation::Add:
-			return FText::Format(LOCTEXT("OverrideTooltipAddedFmt", "+ added {0} on {1}"),
+			return FText::Format(LOCTEXT("OverrideTooltipAddedFmt", "Added {0} on {1}"),
 				FText::FromString(GetNameSafe(Desc.SubObject.Get())),
 				FText::FromString(Owner));
 		case EOverriddenPropertyOperation::Remove:
-			return FText::Format(LOCTEXT("OverrideTooltipRemovedFmt", "- removed {0} on {1}"),
+			return FText::Format(LOCTEXT("OverrideTooltipRemovedFmt", "Removed {0} on {1}"),
 				FText::FromString(GetNameSafe(Desc.SubObject.Get())),
 				FText::FromString(Owner));
 		case EOverriddenPropertyOperation::Modified:
