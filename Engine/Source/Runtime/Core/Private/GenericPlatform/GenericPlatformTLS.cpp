@@ -308,8 +308,15 @@ void FSingletonImpl::FreeSlot(uint32 SlotIndex)
 
 FGenericPlatformTLS::FSingleton& FGenericPlatformTLS::GetSingleton()
 {
-	static UE::PlatformTLS::FSingletonImpl Singleton;
-	return Singleton;
+	// Immortal singleton: the singleton owns per-thread TLS backing store that the allocator/LLM and
+	// lingering threads can still touch during process teardown. If ~FSingletonImpl (and its
+	// ~FThreadStorage) ran at static-destruction time via __cxa_atexit, it would free that store out from
+	// under those still-live users, causing a use-after-free. Constructing into static aligned storage and
+	// never destroying it avoids that. No heap allocation, and C++11 guarantees thread-safe initialization
+	// of the function-local static pointer.
+	alignas(UE::PlatformTLS::FSingletonImpl) static uint8 SingletonStorage[sizeof(UE::PlatformTLS::FSingletonImpl)];
+	static UE::PlatformTLS::FSingletonImpl* Singleton = new (SingletonStorage) UE::PlatformTLS::FSingletonImpl();
+	return *Singleton;
 }
 
 void** FGenericPlatformTLS::FSingleton::AllocThreadStorage()
