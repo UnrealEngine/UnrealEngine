@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Widgets/Layout/SBackgroundBlur.h"
+#include "Application/SlateApplicationBase.h"
 #include "HAL/IConsoleManager.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/SlateBrush.h"
@@ -14,7 +15,14 @@ static int32 bDownsampleForBlur = 1;
 static FAutoConsoleVariableRef CVarDownsampleForBlur(TEXT("Slate.BackgroundBlurDownsample"), bDownsampleForBlur, TEXT(""), ECVF_Cheat);
 
 static int32 bForceLowQualityBrushFallback = 0;
-static FAutoConsoleVariableRef CVarForceLowQualityBackgroundBlurOverride(TEXT("Slate.ForceBackgroundBlurLowQualityOverride"), bForceLowQualityBrushFallback, TEXT("Whether or not to force a slate brush to be used instead of actually blurring the background"), ECVF_Scalability);
+static void HandleForceLowQualityBrushFallbackChanged(IConsoleVariable* Variable)
+{
+	if (FSlateApplicationBase::IsInitialized())
+	{
+		FSlateApplicationBase::Get().InvalidateAllWidgets(false);
+	}
+}
+static FAutoConsoleVariableRef CVarForceLowQualityBackgroundBlurOverride(TEXT("Slate.ForceBackgroundBlurLowQualityOverride"), bForceLowQualityBrushFallback, TEXT("Whether or not to force a slate brush to be used instead of actually blurring the background"), FConsoleVariableDelegate::CreateStatic(&HandleForceLowQualityBrushFallbackChanged), ECVF_Scalability);
 
 SLATE_IMPLEMENT_WIDGET(SBackgroundBlur)
 void SBackgroundBlur::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)

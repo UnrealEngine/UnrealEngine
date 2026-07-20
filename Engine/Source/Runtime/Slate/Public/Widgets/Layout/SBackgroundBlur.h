@@ -7,6 +7,15 @@
 #include "Widgets/SWidget.h"
 #include "Layout/Margin.h"
 #include "Widgets/SCompoundWidget.h"
+
+class SBackgroundBlur;
+
+template <>
+struct TWidgetTypeTraits<SBackgroundBlur>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
 * A BackgroundBlur is similar to a Border in that it can be used to contain other widgets.
 * However, instead of surrounding the content with an image, it applies a post-process blur to
@@ -68,10 +77,10 @@ protected:
 	SLATE_API void ComputeEffectiveKernelSize(float Strength, int32& OutKernelSize, int32& OutDownsampleAmount) const;
 
 
-	/** @return an attribute reference of ColorAndOpacity */
+	/** @return an attribute reference of BlurStrength */
 	TSlateAttributeRef<float> GetBlurStrengthAttribute() const { return TSlateAttributeRef<float>{SharedThis(this), BlurStrengthAttribute}; }
 
-	/** @return an attribute reference of ForegroundColor */
+	/** @return an attribute reference of BlurRadius */
 	TSlateAttributeRef<TOptional<int32>> GetBlurRadiusAttribute() const { return TSlateAttributeRef<TOptional<int32>>{SharedThis(this), BlurRadiusAttribute}; }
 
 #if WITH_EDITORONLY_DATA
