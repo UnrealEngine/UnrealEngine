@@ -5,10 +5,12 @@
 #include "Containers/AnsiString.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "VerseContentScope.h"
+#include "Templates/Function.h"
+#include "VersePredictsContext.h"
 #include "VerseFunction.h"
 #include "VerseString.h"
 #include "VerseValue.h"
+#include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_ENGINE
 #include "UnrealEngine.h"
@@ -17,33 +19,6 @@
 #endif
 
 #define PREDICTS_DIE(Message) checkf(false, TEXT("%s"), TEXT(Message))
-
-struct FVersePredictsNode
-{
-	static inline constexpr int32 InvalidID{-1};
-	static inline constexpr int32 ServerID{0};
-
-	static FVersePredictsNode Server() { return FVersePredictsNode{ServerID}; }
-
-	int32 Value{InvalidID};
-
-	FVersePredictsNode() = default;
-	FVersePredictsNode(bool) = delete;
-
-	explicit FVersePredictsNode(int32 InValue) : Value{InValue} {}
-	operator int32() const { return Value; }
-
-	bool operator==(const FVersePredictsNode&) const = default;
-	bool IsValid() const { return Value >= 0; }
-	bool IsServer() const { return FVersePredictsNode::IsServer(Value); }
-	bool IsClient() const { return IsValid() && !IsServer(); }
-	static bool IsServer(int32 Value) { return Value == ServerID; }
-};
-inline uint32 GetTypeHash(const FVersePredictsNode Node)
-{
-	const auto& [A] = Node;
-	return GetTypeHash(A);
-}
 
 struct FVersePredictsTimer
 {
@@ -279,32 +254,38 @@ struct FVersePredictsManagedObjectHandler
 	FString Name;
 };
 
+namespace VersePredictsPrivate
+{
+	VERSEPREDICTS_API void RunClientCall(FVersePredictsNode Node, TFunctionRef<void()> Body);
+}
 
 class FVersePredictsFunction
 {
 public:
 	FVersePredictsFunction() = default;
-	explicit FVersePredictsFunction(const TSharedPtr<verse::FContentScope>& Scope, const FVerseFunction& Func);
+	explicit FVersePredictsFunction(FVersePredictsNode Node, const FVerseFunction& Func);
 
 	template <typename... ArgTypes>
 	void Invoke(ArgTypes&&... Args)
 	{
 #if WITH_VERSE_BPVM
-		if (!(ensure(Scope) && ensure(Func.IsValid())))
+		if (!(ensure(Node.IsClient()) && ensure(Func.IsValid())))
 		{
 			return;
 		}
 
-		verse::FContentScopeGuard ContentScopeGuard{Scope.ToSharedRef()};
-		TVerseFunction<void(ArgTypes...)> F{Func};
-		F(verse::FExecutionContext::GetActiveContext(), ::Forward<ArgTypes>(Args)...);
+		VersePredictsPrivate::RunClientCall(Node, [&]
+		{
+			TVerseFunction<void(ArgTypes...)> F{Func};
+			F(verse::FExecutionContext::GetActiveContext(), ::Forward<ArgTypes>(Args)...);
+		});
 #else
 		PREDICTS_DIE("FVersePredictsFunction is not implemented on VerseVM clients.");
 #endif
 	}
 
 private:
-	TSharedPtr<verse::FContentScope> Scope;
+	FVersePredictsNode Node;
 	FVerseFunction Func{EDefaultConstructVerseFunction::UnsafeDoNotUse};
 };
 
@@ -317,3 +298,12 @@ struct FPredictsFuncRegistration
 };
 
 DECLARE_DELEGATE_OneParam(FClientOnPredictsFuncRegistered, const FPredictsFuncRegistration&);
+
+struct FVersePredictsClientRuntimeError
+{
+	FVersePredictsNode ClientNode;
+	Verse::ERuntimeDiagnostic Diagnostic{};
+	FAnsiString Message;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FServerOnPredictsClientRuntimeErrorReport, const FVersePredictsClientRuntimeError&);

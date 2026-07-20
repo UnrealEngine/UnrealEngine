@@ -11,4 +11,13 @@ VERSENATIVE_API extern TAutoConsoleVariable<bool> CVarCheckWorldContextForVerseT
 VERSENATIVE_API extern TAutoConsoleVariable<bool> CVarCheckAutoRTFMForTaskGroups;
 
 VERSENATIVE_API extern TAutoConsoleVariable<int> CVarPredictsEnabled;
+
+VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsClientCallTimeoutSeconds;
+VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientCallMaxLoopIterations;
+
+VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsCircuitBreakerCapacity;
+VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsCircuitBreakerLeakRate;
+
+VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxUncompressedSize;
+VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxMessageSize;
 }

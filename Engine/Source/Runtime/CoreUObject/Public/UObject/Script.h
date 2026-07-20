@@ -460,6 +460,7 @@ public:
 	static COREUOBJECT_API void ThrowScriptException(const UObject* ActiveObject, struct FFrame& StackFrame, const FBlueprintExceptionInfo& Info);
 	static COREUOBJECT_API void InstrumentScriptEvent(const FScriptInstrumentationSignal& Info);
 	static COREUOBJECT_API void SetScriptMaximumLoopIterations( const int32 MaximumLoopIterations );
+	static COREUOBJECT_API void SwapScriptMaximumLoopIterations(int32& InOutMaximumLoopIterations);
 	static COREUOBJECT_API bool IsDebuggingEnabled();
 };
 

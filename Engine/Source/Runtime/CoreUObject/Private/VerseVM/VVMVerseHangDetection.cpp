@@ -189,6 +189,12 @@ float VerseHangThreshold()
 	return HangThreshold;
 }
 
+void SwapVerseHangThreshold(float& InOutHangThreshold)
+{
+	Swap(GVerseHangDetectionThresholdSeconds, InOutHangThreshold);
+	OnVerseHangDetectionThresholdChanged();
+}
+
 bool ShouldExcludeOverhead()
 {
 	return GVerseHangDetectionExcludeOverhead;

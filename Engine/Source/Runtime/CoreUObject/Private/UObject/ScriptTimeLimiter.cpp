@@ -35,6 +35,12 @@ void UE::FScriptTimeLimiter::StartTimer()
 	NestingDepth++;
 }
 
+void UE::FScriptTimeLimiter::SwapTimerState(double& InOutStartingTime, double& InOutTotalOverheadTime)
+{
+	Swap(StartingTime, InOutStartingTime);
+	Swap(TotalOverheadTime, InOutTotalOverheadTime);
+}
+
 void UE::FScriptTimeLimiter::StopTimer()
 {
 	check(IsInGameThread());

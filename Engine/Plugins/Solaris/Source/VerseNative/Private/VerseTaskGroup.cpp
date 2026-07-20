@@ -7,6 +7,7 @@
 #include "VerseContentScope.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseNativeCVars.h"
+#include "VersePredictsContext.h"
 
 #if STATS
 #include "VerseInteropStats.h"
@@ -189,6 +190,7 @@ task* task_group::TaskMake(const TSharedPtr<FContentScope>& ContentScope, UClass
 	NewTask->_State             = 0;
 	NewTask->_Phase             = task::EPhase::Active;
 	NewTask->_ContentScope		= ContentScope;
+	NewTask->_PredictsClientNodeID = verse::GetTLSPredictsClientContextNodeID();
 	NewTask->_Subtasks.Reset();
 
 #if DO_BLUEPRINT_GUARD
@@ -263,6 +265,7 @@ static void TaskFreeInternal(task* Task)
 
 	// Unlink from ContentScope
 	Task->_ContentScope.Reset();
+	Task->_PredictsClientNodeID = {};
 
 	// Delete user data
 	Task->_UserData.Delete();

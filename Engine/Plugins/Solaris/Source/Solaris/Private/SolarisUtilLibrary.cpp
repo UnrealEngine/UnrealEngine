@@ -316,7 +316,7 @@ bool USolarisUtilLibrary::ValidateInternal(FProperty* Property, const void* Data
 			const TObjectPtr<UObject>& ObjectPtr = *reinterpret_cast<const TObjectPtr<UObject>*>(Data);
 			if (VersePredicts().ClientShouldAbortOnAccessOf(ObjectPtr))
 			{
-				VersePredicts().ClientAbortContentScope();
+				VersePredicts().ClientAbortCurrentPredictsContext();
 				return false;
 			}
 			else if (!ObjectPtr)

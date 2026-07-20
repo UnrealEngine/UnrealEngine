@@ -8,3 +8,5 @@ void PredictsSerializeTopLevelSave(VersePredictsNet::FReplicationContext&);
 void PredictsSerializeTopLevelLoad(VersePredictsNet::FReplicationContext&);
 
 void PredictsSerializeChunkHeader(VersePredictsNet::FChunkHeader&, FArchive&);
+
+bool PredictsSerializeClientErrorReport(VersePredictsNet::FClientErrorReport&, FArchive&);

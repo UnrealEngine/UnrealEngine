@@ -3,6 +3,7 @@
 #include "IVersePredictsModule.h"
 
 #include "Async/TransactionallySafeRecursiveMutex.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/CityHash.h"
 #include "Misc/ScopeExit.h"
@@ -10,11 +11,14 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/Script.h"
 #include "VerseNativeCVars.h"
+#include "VersePredictsContext.h"
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsReplication.h"
 #include "VerseStm.h"
+#include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_ENGINE
 #include "Engine/NetConnection.h"
@@ -38,6 +42,8 @@ namespace TestEnv = Verse::Predicts::Testing;
 #endif
 
 static IVersePredictsModule* GVersePredictsModule;
+
+FServerOnPredictsClientRuntimeErrorReport IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport;
 
 template <typename KeyType, typename ValueType>
 using TWeakObjMap = TMap<TWeakObjectPtr<KeyType>,
@@ -1482,11 +1488,62 @@ static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UOb
 	return Obj;
 }
 
+struct FClientCircuitBreaker
+{
+	bool IsTripped() const { return bTripped; }
+	void Reset() { *this = {}; }
+
+	bool Trip()
+	{
+		if (bTripped)
+		{
+			return false;
+		}
+
+		bTripped = true;
+		return true;
+	}
+
+	bool RecordAbort()
+	{
+		if (bTripped)
+		{
+			return false;
+		}
+
+		const double Capacity = Verse::CVarPredictsCircuitBreakerCapacity.GetValueOnAnyThread();
+		const double LeakRate = Verse::CVarPredictsCircuitBreakerLeakRate.GetValueOnAnyThread();
+		const double Now = FPlatformTime::Seconds();
+		const double Elapsed = Now - LastUpdateTime;
+		if (Elapsed > 0.0)
+		{
+			Level = FMath::Max(0.0, Level - Elapsed * LeakRate);
+		}
+		LastUpdateTime = Now;
+		Level += 1.0;
+
+		if (Level < Capacity)
+		{
+			return false;
+		}
+
+		bTripped = true;
+		return true;
+	}
+
+private:
+	double Level{0.0};
+	double LastUpdateTime{0.0};
+	bool bTripped{false};
+};
+
 struct IVersePredictsModule::FClientState final : public FGCObject
 {
 	explicit FClientState(FVersePredictsNode NodeID, IVersePredictsModule& Module)
 		: Node{NodeID, Module}
 	{
+		_OnScriptExceptionHandle = FBlueprintCoreDelegates::OnScriptException.AddRaw(
+			this, &FClientState::OnScriptException);
 	}
 
 	FClientState(const FClientState&) = delete;
@@ -1496,18 +1553,13 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	~FClientState()
 	{
+		FBlueprintCoreDelegates::OnScriptException.Remove(_OnScriptExceptionHandle);
+
 		if (AVersePredictsClientConnection* Conn = Connection.Get())
 		{
 			Conn->MarkStale();
 		}
 
-		for (auto It = Node.Module._ClientNodeFromContentScope.CreateIterator(); It; ++It)
-		{
-			if (It->Value == Node.NodeID)
-			{
-				It.RemoveCurrent();
-			}
-		}
 		for (auto It = Node.Module._NodeFromObject.CreateIterator(); It; ++It)
 		{
 			if (It->Value == Node.NodeID)
@@ -1533,6 +1585,47 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	TWeakObjectPtr<UObject> WorldContext;
 	TWeakObjectPtr<AVersePredictsClientConnection> Connection;
+
+	FClientCircuitBreaker CircuitBreaker;
+	FDelegateHandle _OnScriptExceptionHandle;
+
+	bool IsCircuitBreakerTripped() const { return CircuitBreaker.IsTripped(); }
+
+	void ResetCircuitBreaker() { CircuitBreaker.Reset(); }
+
+	void OnScriptException(
+		const UObject* Object, const FFrame& Frame, const FBlueprintExceptionInfo& ExceptionInfo)
+	{
+		// InfiniteLoop is a timed-out call; AbortExecution is the unwind of a Verse runtime error.
+		if (ExceptionInfo.GetType() != EBlueprintExceptionType::InfiniteLoop
+			&& ExceptionInfo.GetType() != EBlueprintExceptionType::AbortExecution)
+		{
+			return;
+		}
+		if (verse::GetTLSPredictsClientContextNodeID() != Node.NodeID)
+		{
+			return;
+		}
+#if !WITH_ENGINE
+		TestEnv::bClientAborted = true;
+#endif
+		const bool bJustTripped = ExceptionInfo.GetType() == EBlueprintExceptionType::AbortExecution
+			? CircuitBreaker.Trip()
+			: CircuitBreaker.RecordAbort();
+		if (!bJustTripped)
+		{
+			return;
+		}
+
+		if (AVersePredictsClientConnection* Conn = Connection.Get())
+		{
+			VersePredictsNet::FClientErrorReport Report;
+			// TODO: carry the real diagnostic and more detail (entry point? entire public-verse callstack?)
+			Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_InfiniteLoop;
+			Report.Message = "Client <predicts> call repeatedly timed out or raised runtime errors";
+			Conn->Client_SendRuntimeErrorReport(::MoveTemp(Report));
+		}
+	}
 
 	using FFuncRegListenerDelegate = TMulticastDelegate<void(const FPredictsFuncRegistration&)>;
 	TMap<FVersePredictsID, FFuncRegListenerDelegate> FuncRegListeners;
@@ -1565,17 +1658,6 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		if (!CachedVerseScopeIsValid())
 		{
 			_CachedVerseScope = verse::MakeContentScope(WorldContext.Get());
-
-#if WITH_VERSE_BPVM
-			// on clients, encountering an invalid object within a <predicts> content scope causes a
-			// silent abort instead of a visible runtime error. this behaviour exists because <predicts>
-			// objects may reference other managed or native objects that are not currently relevant to
-			// this client; these objects may have been destroyed or never instantiated by the
-			// replication system.
-			_CachedVerseScope->SetShouldRuntimeErrorOnNullObjectAccess(false);
-#endif
-
-			Node.Module._ClientNodeFromContentScope.Add(_CachedVerseScope.ToSharedRef(), Node.NodeID);
 		}
 
 		return _CachedVerseScope;
@@ -1848,7 +1930,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			FuncName = *ActualFuncName;
 		}
 
-		return {FVersePredictsFunction{VerseScope(), FVerseFunction{Obj, FuncName}}};
+		return {FVersePredictsFunction{Node.NodeID, FVerseFunction{Obj, FuncName}}};
 #else
 		unimplemented();
 		return NullOpt;
@@ -1908,14 +1990,12 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		return FuncIDs ? FuncIDs->Num() : 0;
 	}
 
-	void AbortContentScope()
+	void AbortCurrentContext()
 	{
-		check(_CachedVerseScope.Get());
-
-		PREDICTS_LOG(Verbose, Node.NodeID, TEXT("ClientAbortContentScope() called"));
+		PREDICTS_LOG(Verbose, Node.NodeID, TEXT("ClientAbortCurrentPredictsContext() called"));
 
 #if WITH_ENGINE
-		if (_CachedVerseScope->ShouldExecuteCodeWithThisScope())
+		if (_CachedVerseScope && _CachedVerseScope->ShouldExecuteCodeWithThisScope())
 		{
 			_CachedVerseScope->Terminate();
 		}
@@ -1934,11 +2014,6 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	bool ShouldAbortOnAccessOf(const UObject* Obj)
 	{
-		if (verse::FContentScopeGuard::GetActiveScope() != _CachedVerseScope)
-		{
-			return false;
-		}
-
 		return !IsValidObject(Obj);
 	}
 
@@ -2182,6 +2257,7 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 void IVersePredictsModule::StartupModule()
 {
 	ResetAllDataAndCallbacks();
+	verse::FPredictsContextDelegates::IsRunnable.BindLambda([this] { return IsRunnable(); });
 
 #if !WITH_ENGINE
 	TestEnv::TestingModule(); // to init various testing module state
@@ -2201,6 +2277,7 @@ void IVersePredictsModule::StartupModule()
 
 void IVersePredictsModule::ShutdownModule()
 {
+	verse::FPredictsContextDelegates::IsRunnable.Unbind();
 	GVersePredictsModule = nullptr;
 	_IsVkEditHook = {};
 	ResetAllDataAndCallbacks();
@@ -2269,19 +2346,13 @@ bool IVersePredictsModule::ClientShouldAbortOnAccessOf(const UObject* Obj)
 	{
 		return false;
 	}
-	if (!verse::FContentScopeGuard::IsActive())
+	const FVersePredictsNode Node = verse::GetTLSPredictsClientContextNodeID();
+	if (!Node.IsClient())
 	{
 		return false;
 	}
 
-	const TSharedRef<verse::FContentScope>& ActiveScope = verse::FContentScopeGuard::GetActiveScope();
-	FVersePredictsNode* Node = _ClientNodeFromContentScope.Find(ActiveScope);
-	if (!Node)
-	{
-		return false;
-	}
-
-	FClientState* Client = _Clients.Get(*Node);
+	FClientState* Client = _Clients.Get(Node);
 	if (!Client)
 	{
 		return false;
@@ -2290,22 +2361,48 @@ bool IVersePredictsModule::ClientShouldAbortOnAccessOf(const UObject* Obj)
 	return Client->ShouldAbortOnAccessOf(Obj);
 }
 
-void IVersePredictsModule::ClientAbortContentScope()
+void IVersePredictsModule::ClientResetCircuitBreaker()
+{
+	for (auto& [NodeID, ClientPtr] : _Clients.Nodes)
+	{
+		if (ClientPtr)
+		{
+			ClientPtr->ResetCircuitBreaker();
+		}
+	}
+}
+
+void VersePredictsPrivate::RunClientCall(FVersePredictsNode Node, TFunctionRef<void()> Body)
+{
+	RETURN_UNLESS(VersePredicts().IsRunnable());
+
+	IVersePredictsModule::FClientState* Client = VersePredicts()._Clients.Get(Node);
+	if (!Client)
+	{
+		return;
+	}
+	if (Client->IsCircuitBreakerTripped())
+	{
+		return;
+	}
+
+	verse::FScopedClientPredictsContext PredictsContext{Node};
+	verse::FContentScopeGuard ContentScopeGuard{Client->VerseScope().ToSharedRef()};
+	Body();
+}
+
+void IVersePredictsModule::ClientAbortCurrentPredictsContext()
 {
 	check(Verse::CVarPredictsEnabled.GetValueOnAnyThread());
 	check(!AutoRTFM::IsTransactional());
 
-	check(verse::FContentScopeGuard::IsActive());
-	const TSharedRef<verse::FContentScope>& ActiveScope = verse::FContentScopeGuard::GetActiveScope();
-	FVersePredictsNode* Node = _ClientNodeFromContentScope.Find(ActiveScope);
-	check(Node);
+	const FVersePredictsNode Node = verse::GetTLSPredictsClientContextNodeID();
+	check(Node.IsClient());
 
-	FClientState* Client = _Clients.Get(*Node);
+	FClientState* Client = _Clients.Get(Node);
 	check(Client);
 
-	check(ActiveScope == Client->_CachedVerseScope);
-
-	Client->AbortContentScope();
+	Client->AbortCurrentContext();
 }
 
 FVersePredictsID IVersePredictsModule::ServerRegisterPredictsFuncInternal(FVersePredictsID Context, FVerseFunction Function)
@@ -2581,32 +2678,38 @@ void IVersePredictsModule::WithManagedObjectHandler(
 	checkf(Handler.IsValid(), TEXT("native handler %s is misconfigured"), *Context);
 }
 
-bool IVersePredictsModule::IsNonVkEditClientScope(const TSharedPtr<verse::FContentScope>& Scope)
+bool IVersePredictsModule::IsRunningInNonVkEditClientPredictsContext()
 {
 	if (!IsRunnable())
+	{
+		return false;
+	}
+	if (!IsRunningInClientPredictsContext())
 	{
 		return false;
 	}
 #if WITH_ENGINE
-	if (!IsClientContentScope(Scope))
+	const FVersePredictsNode Node = verse::GetTLSPredictsClientContextNodeID();
+	FClientState* Client = _Clients.Get(Node);
+	if (!Client)
 	{
 		return false;
 	}
-	const UObject* WorldContext = Scope->GetWorldContext();
+	const UObject* WorldContext = Client->WorldContext.Get();
 	return WorldContext && !(_IsVkEditHook && _IsVkEditHook(WorldContext->GetWorld()));
 #else
-	return IsClientContentScope(Scope);
+	return true;
 #endif
 }
 
-bool IVersePredictsModule::IsClientContentScope(const TSharedPtr<verse::FContentScope>& Scope)
+bool IVersePredictsModule::IsRunningInClientPredictsContext()
 {
 	if (!IsRunnable())
 	{
 		return false;
 	}
-	FVersePredictsNode* Node = _ClientNodeFromContentScope.Find(Scope.ToSharedRef());
-	return Node && Node->IsClient();
+	const FVersePredictsNode Node = verse::GetTLSPredictsClientContextNodeID();
+	return Node.IsClient() && _Clients.Get(Node);
 }
 
 void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNodeID, AVersePredictsClientConnection* Connection)
@@ -2642,15 +2745,20 @@ void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNode
 	Client(CallerNodeID)->OnConnectionReady(World, Connection);
 }
 
-FVersePredictsFunction::FVersePredictsFunction(const TSharedPtr<verse::FContentScope>& InScope,
-											   const FVerseFunction& InFunc)
-	: Scope{InScope}, Func{InFunc}
+FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, const FVerseFunction& InFunc)
+	: Node{InNode}, Func{InFunc}
 {
 }
 
 IVersePredictsModule& VersePredicts()
 {
 	return IVersePredictsModule::Get();
+}
+
+void PredictsHooks::ReportClientRuntimeError(FVersePredictsNode ClientNode, VersePredictsNet::FClientErrorReport&& Report)
+{
+	IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport.Broadcast(
+		FVersePredictsClientRuntimeError{ClientNode, Report.Diagnostic, ::MoveTemp(Report.Message)});
 }
 
 void PredictsHooks::OnClientConnectionReady(FVersePredictsNode CallerNode, AVersePredictsClientConnection* Connection)

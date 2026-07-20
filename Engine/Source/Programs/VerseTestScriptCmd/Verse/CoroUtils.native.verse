@@ -13,13 +13,13 @@ CoroUtils<public> := module:
     GetNumActiveCoroutines<native><public>():int
 
     # Coroutine that waits for the specified number of ticks
-    WaitTicks<native><public>(numberOfTicks:int)<suspends>:void
+    WaitTicks<native><public>(numberOfTicks:int)<suspends><predicts>:void
 
     # Returns true if we have an active content scope
     HasActiveContentScope<native><public>()<transacts>:logic
 
     # Method that excecutes the given number of ticks
-    Tick<native><public>(numberOfTicks:int):void
+    Tick<native><public>(numberOfTicks:int)<predicts>:void
 
     # Add a label to the event log string
     LogEvent<native><public>(text:string)<transacts><predicts>:void

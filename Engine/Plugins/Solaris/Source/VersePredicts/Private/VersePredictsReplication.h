@@ -109,6 +109,11 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_ReceiveDataFromServer(const TArray<uint8>& Data);
 
+	UFUNCTION(Server, Reliable)
+	void Server_ReportRuntimeError(int32 UncompressedSize, const TArray<uint8>& CompressedPayload);
+
+	void Client_SendRuntimeErrorReport(VersePredictsNet::FClientErrorReport&& Report);
+
 	virtual void OnRep_Owner() override;
 
 	void Server_SetNodeID(FVersePredictsNode NodeID);

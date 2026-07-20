@@ -21,6 +21,7 @@
 #include "VerseFunctionProperty.h"
 #include "VerseRuntimeTypeProperty.h"
 #include "VerseNativeGameFeatureObserver.h"
+#include "VersePredictsContext.h"
 #include "VerseStm.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
@@ -726,13 +727,13 @@ void FVerseNativeModule::HandleBlueprintException(const UObject* Object, const s
 		return;
 	}
 
-	// If the content scope is configured to silently abort on BP access violations (aka. touching a
-	// !IsValid UObject), abort silently
-	if (ExceptionType == EBlueprintExceptionType::AccessViolation
-		&& verse::FContentScopeGuard::IsActive()
-		&& !verse::FContentScopeGuard::GetActiveScope()->ShouldRuntimeErrorOnNullObjectAccess())
+	if ((ExceptionType == EBlueprintExceptionType::AccessViolation || ExceptionType == EBlueprintExceptionType::InfiniteLoop)
+		&& verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
-		verse::FContentScopeGuard::GetActiveScope()->Terminate();
+		if (verse::FContentScopeGuard::IsActive())
+		{
+			verse::FContentScopeGuard::GetActiveScope()->Terminate();
+		}
 		const_cast<FFrame&>(Frame).bAbortingExecution = true;
 		Verse::Stm::StmRollbackAll();
 		return;

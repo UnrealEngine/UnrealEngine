@@ -16,8 +16,7 @@ namespace verse
 	{
 		void Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color)
 		{
-			if (verse::FContentScopeGuard::IsActive()
-				&& VersePredicts().IsNonVkEditClientScope(verse::FContentScopeGuard::GetActiveScope()))
+			if (VersePredicts().IsRunningInNonVkEditClientPredictsContext())
 			{
 				return;
 			}
@@ -31,8 +30,7 @@ namespace verse
 
 		void Print(TNonNullPtr<verse::message> Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color)
 		{
-			if (verse::FContentScopeGuard::IsActive()
-				&& VersePredicts().IsNonVkEditClientScope(verse::FContentScopeGuard::GetActiveScope()))
+			if (VersePredicts().IsRunningInNonVkEditClientPredictsContext())
 			{
 				return;
 			}

@@ -5,6 +5,7 @@
 
 #include "VerseContentScope.h"
 #include "VerseNativeCVars.h"
+#include "VersePredictsContext.h"
 #include "VerseTaskGroup.h"
 #include "UObject/DynamicallyTypedValue.h"
 #include "UObject/GCObject.h" 
@@ -331,6 +332,13 @@ ECoroutineResult task::Update(int32 State)
 		return ECoroutineResult::Suspend;
 	}
 
+	if (_PredictsClientNodeID.IsClient()
+		&& (!verse::FPredictsContextDelegates::IsRunnable.IsBound() || !verse::FPredictsContextDelegates::IsRunnable.Execute()))
+	{
+		return ECoroutineResult::Suspend;
+	}
+
+	verse::FScopedClientPredictsContext PredictsContext{_PredictsClientNodeID};
 	FContentScopeGuard ContentScopeGuard(_ContentScope.ToSharedRef());
 
 	// Find `Update()` function on this task's class and invoke it (TODO: Cache)

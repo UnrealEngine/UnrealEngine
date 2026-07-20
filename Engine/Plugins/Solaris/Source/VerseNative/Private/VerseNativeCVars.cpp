@@ -14,4 +14,34 @@ TAutoConsoleVariable<int> CVarPredictsEnabled(
 	0,
 	TEXT("Enable <predicts> runtime functionality."));
 
+TAutoConsoleVariable<float> CVarPredictsClientCallTimeoutSeconds(
+	TEXT("Verse.Predicts.ClientCallTimeoutSeconds"),
+	0.010f,
+	TEXT("Wall-clock budget in seconds for each top-level client <predicts> execution, shared by nested calls."));
+
+TAutoConsoleVariable<int32> CVarPredictsClientCallMaxLoopIterations(
+	TEXT("Verse.Predicts.ClientCallMaxLoopIterations"),
+	1000000,
+	TEXT("Script loop-iteration budget for each top-level client <predicts> execution, shared by nested calls."));
+
+TAutoConsoleVariable<float> CVarPredictsCircuitBreakerCapacity(
+	TEXT("Verse.Predicts.CircuitBreakerCapacity"),
+	10.0f,
+	TEXT("Abort bucket level that trips the per-client <predicts> circuit breaker."));
+
+TAutoConsoleVariable<float> CVarPredictsCircuitBreakerLeakRate(
+	TEXT("Verse.Predicts.CircuitBreakerLeakRate"),
+	0.1f,
+	TEXT("Abort bucket level drained per second for the per-client <predicts> circuit breaker."));
+
+TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxUncompressedSize(
+	TEXT("Verse.Predicts.ClientErrorReportMaxUncompressedSize"),
+	256 * 1024,
+	TEXT("Maximum uncompressed size (bytes) accepted for one client <predicts> runtime-error report."));
+
+TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxMessageSize(
+	TEXT("Verse.Predicts.ClientErrorReportMaxMessageSize"),
+	64 * 1024,
+	TEXT("Maximum message size (bytes) accepted for one client <predicts> runtime-error report."));
+
 }

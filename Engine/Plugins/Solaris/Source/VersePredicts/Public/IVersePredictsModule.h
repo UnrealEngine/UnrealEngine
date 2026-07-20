@@ -3,8 +3,6 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
-#include "VerseContentScope.h"
-#include "VerseCoroutine.h"
 #include "VerseFunction.h"
 #include "VerseValue.h"
 
@@ -18,6 +16,8 @@ UE_API class IVersePredictsModule& VersePredicts();
 class IVersePredictsModule : public IModuleInterface
 {
 public:
+	static UE_API FServerOnPredictsClientRuntimeErrorReport ServerOnPredictsClientRuntimeErrorReport;
+
 	UE_API FVersePredictsTimer ClientStartConfirmationTimer(TWeakObjectPtr<UObject> Scope, TFunction<void()> Func);
 	UE_API void ClientCancelTimer(FVersePredictsTimer& Timer);
 
@@ -33,9 +33,9 @@ public:
 		FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody);
 	UE_API int32 ClientNumPredictsFuncsInContext(FVersePredictsID Context);
 
-	/// Fires after a new `<predicts>` function cell is installed on this client with
-	/// `Context == ContextObject`. `ContextObject` must be registered on a client - call
-	/// after (or from within) the managed handler's `ClientSetObjectID` thunk.
+	/// Fires after a new `<predicts>` function cell is installed on this client with `Context ==
+	/// ContextObject`. `ContextObject` must be registered on a client - call after (or from within)
+	/// the managed handler's `ClientSetObjectID` thunk.
 	UE_API FDelegateHandle ClientAddPredictsFuncRegistrationListener(
 		UObject* ContextObject, FClientOnPredictsFuncRegistered Delegate);
 
@@ -57,13 +57,15 @@ public:
 	UE_API void WithManagedObjectHandler(
 		const FString& Context, TFunction<void(FVersePredictsManagedObjectHandler&)> F);
 
-	UE_API bool IsNonVkEditClientScope(const TSharedPtr<verse::FContentScope>& Scope);
-	UE_API bool IsClientContentScope(const TSharedPtr<verse::FContentScope>& Scope);
+	UE_API bool IsRunningInNonVkEditClientPredictsContext();
+	UE_API bool IsRunningInClientPredictsContext();
 
 	// returns `true` whenever `Obj` can't be used in a <predicts> context (eg. if the object
 	// !IsValid, or if it's a managed object and its owning handler deems it unusable).
 	UE_API bool ClientShouldAbortOnAccessOf(const UObject* Obj);
-	UE_API void ClientAbortContentScope();
+	UE_API void ClientAbortCurrentPredictsContext();
+
+	UE_API void ClientResetCircuitBreaker();
 
 	/// UE hookups
 	UE_API void ServerOnPlayerJoined(APlayerController*);
@@ -97,13 +99,12 @@ public:
 	friend struct FClientState;
 	friend struct PredictsHooks;
 
-	/// compiler intrinsic; do not call
 	UE_API FVersePredictsID ServerRegisterObject(UObject* Obj);
 
  private:
-	/// Verse compiler intrinsics
 	friend struct VersePredictsCompilerIntrinsics;
 	friend class FVerseVMEngineEnvironment;
+	friend UE_API void VersePredictsPrivate::RunClientCall(FVersePredictsNode, TFunctionRef<void()>);
 
 	bool IsRunnable(const UObject* WorldContext = nullptr) const;
 
@@ -129,7 +130,6 @@ public:
 	FServerState* _Server{nullptr};
 	TOnePerNode<FClientState*> _Clients;
 	TMap<uint32, FVersePredictsManagedObjectHandler> _ManagedObjectHandlers;
-	TMap<TSharedRef<verse::FContentScope>, FVersePredictsNode> _ClientNodeFromContentScope;
 	TMap<TWeakObjectPtr<UObject>,
 		 FVersePredictsNode,
 		 FDefaultSetAllocator,

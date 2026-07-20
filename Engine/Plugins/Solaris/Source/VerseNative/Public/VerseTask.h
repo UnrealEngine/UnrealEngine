@@ -11,6 +11,7 @@
 #include "VerseValue.h"
 #include "VerseRuntimeType.h"
 #include "VerseAwaitable.h"
+#include "VersePredictsContext.h"
 
 #if STATS
 #include "Stats/Stats.h"
@@ -239,6 +240,7 @@ public:
 	EPhase _Phase;              // Current phase of task: [Free] -> Active -> Completed or [Free] -> Active -> [Canceling] -> Canceled
 	EStorage _Storage;          // Pooled or Heap (big or task object result of `spawn`)
 	TSharedPtr<FContentScope> _ContentScope; // The content scope which this was allocated with -- needed for setting, before entering subsequent script execution
+	FVersePredictsNode _PredictsClientNodeID;
 
 #if DO_BLUEPRINT_GUARD
 	int32 Recurse;              // Task recursion depth, used for runaway tracking

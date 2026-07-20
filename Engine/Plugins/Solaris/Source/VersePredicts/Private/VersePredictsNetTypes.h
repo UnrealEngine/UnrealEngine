@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
 #include "Containers/BitArray.h"
 #include "Net/Core/NetBitArray.h"
 #include "VersePredictsTypes.h"
@@ -41,6 +42,12 @@ namespace VersePredictsNet
 		uint8 bIsLastChunk{false};
 		int32 ChunkOffset{0};
 		int16 ChunkSize{0};
+	};
+
+	struct FClientErrorReport
+	{
+		Verse::ERuntimeDiagnostic Diagnostic{};
+		FAnsiString Message;
 	};
 
 	inline void EnsureNumBits(UE::Net::FNetBitArray& Bits, uint32 RequiredSlot)

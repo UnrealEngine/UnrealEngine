@@ -13,6 +13,7 @@
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "VerseNativeCVars.h"
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsSerialization.h"
@@ -22,7 +23,7 @@
 #endif
 
 static TArray<uint8> LZ4Compress(const TArray<uint8>& InData);
-static TArray<uint8> LZ4Decompress(const TArray<uint8>& CompressedData, int32 CompressedSize, int32 OriginalSize);
+static bool LZ4Decompress(const TArray<uint8>& CompressedData, int32 UncompressedSize, TArray<uint8>& OutData);
 
 using FRepContext = VersePredictsNet::FReplicationContext;
 #if !WITH_ENGINE
@@ -601,7 +602,15 @@ static TArray<uint8> DecompressPayload(VersePredictsNet::FChunk& Pending)
 		return MoveTemp(Pending.Data);
 	}
 
-	return LZ4Decompress(Pending.Data, DataSize, UncompressedSize);
+	Pending.Data.SetNum(DataSize, EAllowShrinking::No);
+
+	TArray<uint8> DecompressedData;
+	const bool bDecompressed = LZ4Decompress(Pending.Data, UncompressedSize, DecompressedData);
+	checkf(bDecompressed,
+		TEXT("unexpected LZ4 decompression failure; (context: CompressedSize %d, Original %d)"),
+		Pending.Data.Num(),
+		UncompressedSize);
+	return DecompressedData;
 }
 
 void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation(const TArray<uint8>& Packet)
@@ -855,6 +864,72 @@ void AVersePredictsClientConnection::Server_OnClientConnectionReady_Implementati
 	PredictsHooks::OnClientConnectionReady(FVersePredictsNode::Server(), this);
 }
 
+void AVersePredictsClientConnection::Client_SendRuntimeErrorReport(VersePredictsNet::FClientErrorReport&& Report)
+{
+	TArray<uint8> Uncompressed;
+	{
+		FMemoryWriter Writer{Uncompressed};
+		if (!PredictsSerializeClientErrorReport(Report, Writer))
+		{
+			return;
+		}
+	}
+
+	const int32 UncompressedSize = Uncompressed.Num();
+	Server_ReportRuntimeError(UncompressedSize, LZ4Compress(Uncompressed));
+}
+
+void AVersePredictsClientConnection::Server_ReportRuntimeError_Implementation(
+	int32 UncompressedSize, const TArray<uint8>& CompressedPayload)
+{
+	// TODO: figure out whether or not we need to do something to cap the total # of bytes we
+	//       read at the socket level (before we even get here), or if the engine already has
+	//       some configurable limit on client->server RPC's, beyond net.MaxConstructedPartialBunchSizeBytes.
+
+	PREDICTS_LOG(Verbose, NodeID(),
+		TEXT("got client runtime error report (CompressedSize=%d, UncompressedSize=%d)"),
+		CompressedPayload.Num(), UncompressedSize);
+
+
+	if (UncompressedSize <= 0)
+	{
+		PREDICTS_LOG(Warning, NodeID(),
+			TEXT("rejecting client runtime error report with invalid UncompressedSize=%d"), UncompressedSize);
+		return;
+	}
+
+	const int32 MaxUncompressedSize = Verse::CVarPredictsClientErrorReportMaxUncompressedSize.GetValueOnAnyThread();
+	if (UncompressedSize > MaxUncompressedSize)
+	{
+		PREDICTS_LOG(Warning, NodeID(),
+			TEXT("rejecting client runtime error report (UncompressedSize=%d, Max=%d)"),
+			UncompressedSize, MaxUncompressedSize);
+		return;
+	}
+
+	TArray<uint8> Decompressed;
+	if (!LZ4Decompress(CompressedPayload, UncompressedSize, Decompressed))
+	{
+		PREDICTS_LOG(Warning, NodeID(),
+			TEXT("rejecting malformed compressed client runtime error report (CompressedSize=%d, UncompressedSize=%d)"),
+			CompressedPayload.Num(), UncompressedSize);
+		return;
+	}
+
+	VersePredictsNet::FClientErrorReport Report;
+	{
+		FMemoryReader Reader{Decompressed};
+		if (!PredictsSerializeClientErrorReport(Report, Reader) || !Reader.AtEnd())
+		{
+			PREDICTS_LOG(Warning, NodeID(),
+				TEXT("rejecting malformed client runtime error report payload (Size=%d)"), Decompressed.Num());
+			return;
+		}
+	}
+
+	PredictsHooks::ReportClientRuntimeError(NodeID(), ::MoveTemp(Report));
+}
+
 static TArray<uint8> LZ4Compress(const TArray<uint8>& InData)
 {
 	const int32 SourceSize = InData.Num();
@@ -864,34 +939,36 @@ static TArray<uint8> LZ4Compress(const TArray<uint8>& InData)
 	TArray<uint8> CompressedData;
 	CompressedData.SetNumUninitialized(MaxCompressedSize);
 
-	const int32 CompressedSize = LZ4_compress_default(reinterpret_cast<const char*>(InData.GetData()),
-													  reinterpret_cast<char*>(CompressedData.GetData()),
-													  SourceSize,
-													  MaxCompressedSize);
+	const int32 CompressedSize = LZ4_compress_default(
+		reinterpret_cast<const char*>(InData.GetData()),
+		reinterpret_cast<char*>(CompressedData.GetData()),
+		SourceSize,
+		MaxCompressedSize);
 	check(CompressedSize > 0);
 
 	CompressedData.SetNum(CompressedSize, EAllowShrinking::No);
-
 	return CompressedData;
 }
 
-static TArray<uint8> LZ4Decompress(const TArray<uint8>& CompressedData, int32 CompressedSize, int32 OriginalSize)
+static bool LZ4Decompress(const TArray<uint8>& CompressedData, int32 UncompressedSize, TArray<uint8>& OutData)
 {
-	check(!CompressedData.IsEmpty());
+	if (CompressedData.IsEmpty() || UncompressedSize <= 0)
+	{
+		return false;
+	}
 
-	TArray<uint8> DecompressedData;
-	DecompressedData.SetNumUninitialized(OriginalSize);
+	OutData.SetNumUninitialized(UncompressedSize);
 
-	const int32 DecompressedSize = LZ4_decompress_safe(reinterpret_cast<const char*>(CompressedData.GetData()),
-													   reinterpret_cast<char*>(DecompressedData.GetData()),
-													   CompressedSize,
-													   DecompressedData.Num());
+	const int32 DecompressedSize = LZ4_decompress_safe(
+		reinterpret_cast<const char*>(CompressedData.GetData()),
+		reinterpret_cast<char*>(OutData.GetData()),
+		CompressedData.Num(),
+		OutData.Num());
 
-	checkf(DecompressedSize == OriginalSize,
-		   TEXT("unexpected DecompressedSize %d; (context: CompressedSize %d, Original %d)"),
-		   DecompressedSize,
-		   CompressedSize,
-		   OriginalSize);
-
-	return DecompressedData;
+	if (DecompressedSize != UncompressedSize)
+	{
+		OutData.Reset();
+		return false;
+	}
+	return true;
 }

@@ -33,6 +33,9 @@ PredictsDebugFindNamedID<epic_internal><native>(Name:string)<transacts><decides>
 
 PredictsDebugReplicateToClients<epic_internal><native>()<transacts>:void
 PredictsDebugUseReachabilityBasedReplication<epic_internal><native>()<transacts>:void
+PredictsDebugSetClientCallLimits<epic_internal><native>(TimeoutSeconds:float, MaxLoopIterations:int)<transacts>:void
+PredictsDebugSetCircuitBreakerParams<epic_internal><native>(Capacity:float, LeakRate:float)<transacts>:void
+PredictsDebugSetPredictsEnabledCVar<epic_internal><native>(Enabled:logic)<transacts>:void
 
 PredictsDebugRegisterFunc<epic_internal><native>(:int, :type{_()<predicts>:void})<transacts>:int
 PredictsDebugUnregisterFunc<epic_internal><native>(:int)<transacts>:void
@@ -44,4 +47,4 @@ PredictsDebugResetAllDataAndCallbacks<epic_internal><native>()<transacts>:void
 PredictsDebugGCPinObject<epic_internal><native>(:any)<transacts>:void
 PredictsDebugGCUnpinObject<epic_internal><native>(:any)<transacts>:void
 
-PredictsDebugCheckClientAbortedContentScopeAndReset<epic_internal><native>()<decides><transacts>:void
+PredictsDebugCheckClientAbortedContextAndReset<epic_internal><native>()<decides><transacts>:void

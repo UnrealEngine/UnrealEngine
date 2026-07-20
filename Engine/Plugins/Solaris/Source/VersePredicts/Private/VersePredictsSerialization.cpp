@@ -3,7 +3,9 @@
 #include "VersePredictsSerialization.h"
 #include "Misc/ScopeExit.h"
 
+#include "VerseNativeCVars.h"
 #include "VersePredictsLogging.h"
+#include "VerseVM/VVMRuntimeError.h"
 
 using FValueRef = VersePredictsNet::FValueRef;
 using FRepContext = VersePredictsNet::FReplicationContext;
@@ -675,4 +677,91 @@ void PredictsSerializeChunkHeader(VersePredictsNet::FChunkHeader& Header, FArchi
 	Ar << Header.bIsLastChunk;
 	Ar << Header.ChunkOffset;
 	Ar << Header.ChunkSize;
+}
+
+static bool IsValidRuntimeDiagnosticCode(uint16 DiagnosticCode)
+{
+	switch (static_cast<Verse::ERuntimeDiagnostic>(DiagnosticCode))
+	{
+#define VISIT_DIAGNOSTIC(Severity, EnumName, Description) case Verse::ERuntimeDiagnostic::EnumName:
+		VERSE_RUNTIME_GLITCH_ENUM_DIAGNOSTICS(VISIT_DIAGNOSTIC)
+#undef VISIT_DIAGNOSTIC
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool PredictsSerializeClientErrorReportLoad(VersePredictsNet::FClientErrorReport& Report, FArchive& Ar)
+{
+	// nb: this deserializer is reading data that's typically sent from client->server; therefore
+	//     the contents of Ar are untrusted.
+
+	uint16 DiagnosticCode{0};
+	Ar << DiagnosticCode;
+
+	int32 MessageSize{0};
+	Ar << MessageSize;
+	if (Ar.IsError())
+	{
+		return false;
+	}
+
+	if (!IsValidRuntimeDiagnosticCode(DiagnosticCode))
+	{
+		Ar.SetError();
+		return false;
+	}
+
+	const int32 MaxMessageSize = Verse::CVarPredictsClientErrorReportMaxMessageSize.GetValueOnAnyThread();
+	if (MessageSize < 0 || MessageSize == TNumericLimits<int32>::Max() || MessageSize > MaxMessageSize)
+	{
+		Ar.SetError();
+		return false;
+	}
+
+	Report.Diagnostic = static_cast<Verse::ERuntimeDiagnostic>(DiagnosticCode);
+	if (MessageSize == 0)
+	{
+		Report.Message = FAnsiString{};
+		return true;
+	}
+
+	FAnsiString Message;
+	TArray<ANSICHAR>& MessageData = Message.GetCharArray();
+	MessageData.SetNumUninitialized(MessageSize + 1);
+	MessageData[MessageSize] = '\0';
+	Ar.Serialize(MessageData.GetData(), MessageSize);
+	if (Ar.IsError())
+	{
+		return false;
+	}
+	Report.Message = ::MoveTemp(Message);
+	return true;
+}
+
+static void PredictsSerializeClientErrorReportSave(VersePredictsNet::FClientErrorReport& Report, FArchive& Ar)
+{
+	uint16 DiagnosticCode = static_cast<uint16>(Report.Diagnostic);
+	Ar << DiagnosticCode;
+
+	const int32 MaxMessageSize = Verse::CVarPredictsClientErrorReportMaxMessageSize.GetValueOnAnyThread();
+	int32 MessageSize = FMath::Min(Report.Message.Len(), MaxMessageSize);
+
+	Ar << MessageSize;
+	if (MessageSize > 0)
+	{
+		const ANSICHAR* MessageData = *Report.Message;
+		Ar.Serialize(const_cast<ANSICHAR*>(MessageData), MessageSize);
+	}
+}
+
+bool PredictsSerializeClientErrorReport(VersePredictsNet::FClientErrorReport& Report, FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		return PredictsSerializeClientErrorReportLoad(Report, Ar);
+	}
+	PredictsSerializeClientErrorReportSave(Report, Ar);
+	return true;
 }

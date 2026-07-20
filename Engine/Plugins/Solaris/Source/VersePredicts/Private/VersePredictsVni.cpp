@@ -4,6 +4,7 @@
 
 #include "IVersePredictsModule.h"
 #include "Modules/ModuleManager.h"
+#include "VerseNativeCVars.h"
 #include "VersePredictsNetTypes.h"
 #include "VerseString.h"
 #include "VerseVM/VVMRuntimeError.h"
@@ -168,10 +169,28 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugUseReachabilityB
 #endif
 }
 
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetClientCallLimits(double TimeoutSeconds, int64 MaxLoopIterations)
+{
+	Verse::CVarPredictsClientCallTimeoutSeconds->Set(static_cast<float>(TimeoutSeconds), ECVF_SetByCode);
+	Verse::CVarPredictsClientCallMaxLoopIterations->Set(static_cast<int32>(MaxLoopIterations), ECVF_SetByCode);
+}
+
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetCircuitBreakerParams(double Capacity, double LeakRate)
+{
+	Verse::CVarPredictsCircuitBreakerCapacity->Set(static_cast<float>(Capacity), ECVF_SetByCode);
+	Verse::CVarPredictsCircuitBreakerLeakRate->Set(static_cast<float>(LeakRate), ECVF_SetByCode);
+}
+
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetPredictsEnabledCVar(bool bEnabled)
+{
+	Verse::CVarPredictsEnabled->Set(bEnabled, ECVF_SetByCode);
+}
+
 void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugReplicateToClients()
 {
 	VersePredicts().DebugReplicateToClients();
 }
+
 
 static TOptional<FVersePredictsID> DebugLookupObjectID(const FVerseValue& SomeValue)
 {
@@ -277,6 +296,19 @@ TOptional<int64> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugFind
 void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndCallbacks()
 {
 	VersePredicts().ResetAllDataAndCallbacks();
+
+	// some <predicts> unit tests change these CVars; reset ordinary tests to run without
+	// the client-call limiter unless they explicitly opt in.
+	auto&& ResetCVarToDefault = [](IConsoleVariable* CVar)
+	{
+		CVar->Set(*CVar->GetDefaultValue(), ECVF_SetByCode);
+	};
+	Verse::CVarPredictsClientCallTimeoutSeconds->Set(9999.0f, ECVF_SetByCode);
+	Verse::CVarPredictsClientCallMaxLoopIterations->Set(INT32_MAX, ECVF_SetByCode);
+	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerCapacity.AsVariable());
+	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerLeakRate.AsVariable());
+	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxUncompressedSize.AsVariable());
+	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxMessageSize.AsVariable());
 }
 
 int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)
@@ -331,7 +363,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGCUnpinObject(co
 	Obj->RemoveFromRoot();
 }
 
-TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugCheckClientAbortedContentScopeAndReset()
+TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugCheckClientAbortedContextAndReset()
 {
 #if WITH_ENGINE
 	unimplemented();

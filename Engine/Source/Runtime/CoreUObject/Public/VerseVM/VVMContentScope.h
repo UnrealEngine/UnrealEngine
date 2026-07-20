@@ -63,14 +63,6 @@ public:
 
 	virtual bool HasContent() const = 0;
 
-#if WITH_VERSE_BPVM
-	bool ShouldRuntimeErrorOnNullObjectAccess()
-	{
-		return bShouldRuntimeErrorOnNullObjectAccess;
-	}
-	void SetShouldRuntimeErrorOnNullObjectAccess(bool bShould) { bShouldRuntimeErrorOnNullObjectAccess = bShould; }
-#endif
-
 	UE_API FString GetCreatorDebugName() const;
 	UE_API void SetCreatorDebugName(const FStringView& InCreatorDebugName);
 	UE_API void SetCreatorDebugNameFromObject(const UObject* Object);
@@ -94,9 +86,6 @@ protected:
 
 	TWeakObjectPtr<const UObject> InstantiationOuter;
 	bool bTerminated = false;
-
-private:
-	bool bShouldRuntimeErrorOnNullObjectAccess{true};
 };
 
 class FContentScopeGuard

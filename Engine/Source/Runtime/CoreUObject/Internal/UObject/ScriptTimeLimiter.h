@@ -21,6 +21,8 @@ public:
 	 */
 	COREUOBJECT_API void StartTimer();
 
+	COREUOBJECT_API void SwapTimerState(double& InOutStartingTime, double& InOutTotalOverheadTime);
+
 	/** 
 	 * The timer is stopped when every call to StartTimer has had a matching StopTimer call.
 	 * At this point, the time limit is reset.

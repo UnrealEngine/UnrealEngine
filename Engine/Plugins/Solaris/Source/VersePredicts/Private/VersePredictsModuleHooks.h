@@ -14,4 +14,5 @@ struct PredictsHooks
 	static void RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes);
 	static void PreReplication(VersePredictsNet::FReplicationContext& RepContext);
 	static void PostReplication(VersePredictsNet::FReplicationContext& RepContext);
+	static void ReportClientRuntimeError(FVersePredictsNode ClientNode, VersePredictsNet::FClientErrorReport&& Report);
 };

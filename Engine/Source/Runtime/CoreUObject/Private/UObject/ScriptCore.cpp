@@ -293,6 +293,11 @@ void FBlueprintCoreDelegates::SetScriptMaximumLoopIterations( const int32 Maximu
 	}
 }
 
+void FBlueprintCoreDelegates::SwapScriptMaximumLoopIterations(int32& InOutMaximumLoopIterations)
+{
+	Swap(GMaximumScriptLoopIterations, InOutMaximumLoopIterations);
+}
+
 bool FBlueprintCoreDelegates::IsDebuggingEnabled()
 {
 #if WITH_EDITORONLY_DATA

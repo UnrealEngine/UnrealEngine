@@ -477,8 +477,7 @@ namespace verse
 		}
 
 		Diagnostics::Utils::FLogLineBuilder MessageBuilder;
-		if (FContentScopeGuard::IsActive()
-			&& VersePredicts().IsClientContentScope(FContentScopeGuard::GetActiveScope()))
+		if (VersePredicts().IsRunningInClientPredictsContext())
 		{
 			MessageBuilder.Append(TEXT("<predicts> "));
 		}
@@ -511,8 +510,7 @@ namespace DiagnosticUtils
 	{
 		verse::Diagnostics::Utils::FLogLineBuilder MessageBuilder;
 
-		if (verse::FContentScopeGuard::IsActive()
-			&& VersePredicts().IsClientContentScope(verse::FContentScopeGuard::GetActiveScope()))
+		if (VersePredicts().IsRunningInClientPredictsContext())
 		{
 			MessageBuilder.Append(TEXT("<predicts> "));
 		}
@@ -538,8 +536,7 @@ namespace DiagnosticUtils
 		FLocalizableMessageProcessor& Processor = ILocalizableMessageModule::Get().GetLocalizableMessageProcessor();
 		FText MessageLocalized = Processor.Localize(LocMessage, LocContext);
 
-		if (verse::FContentScopeGuard::IsActive()
-			&& VersePredicts().IsClientContentScope(verse::FContentScopeGuard::GetActiveScope()))
+		if (VersePredicts().IsRunningInClientPredictsContext())
 		{
 			MessageLocalized = FText::Format(INVTEXT("<predicts> {0}"), MessageLocalized);
 		}

@@ -18,12 +18,14 @@
 #include "TestUtils/TickQueue.h"
 #include "TestUtils/VerseErrorLogs.h"
 #include "ULangUEUtils.h" // for FULangConversionUtils
+#include "UObject/Script.h"
 #include "VVMULangNames.h"
 #include "VerseComputationLimitControl.h"
 #include "VerseContentScope.h"
 #include "VerseExportMetadataInjection.h"
 #include "VerseFunction.h"
 #include "VersePredicts.h"
+#include "VersePredictsContext.h"
 #include "VerseProfilingLibrary.h" // for event delegates
 #include "VerseRuntimeType.h"
 #include "VerseStm.h"
@@ -512,6 +514,27 @@ void ReportSolDiagnostic(const FSolDiagnostic& Diagnostic)
                  GetDiagnosticFromReferenceCode(Diagnostic.Info.ReferenceCode));
 }
 
+bool IsPredictsContextForTest()
+{
+    if (!verse::GetTLSPredictsClientContextNodeID().IsClient())
+    {
+        return false;
+    }
+
+    return true;
+}
+
+void OnTopLevelPredictsContextExited()
+{
+#if WITH_VERSE_BPVM && DO_BLUEPRINT_GUARD
+    FBlueprintContextTracker::Get().ResetRunaway();
+    for (FFrame* Frame = FFrame::GetThreadLocalTopStackFrame(); Frame; Frame = Frame->PreviousTrackingFrame)
+    {
+        Frame->bAbortingExecution = false;
+    }
+#endif
+}
+
 void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
     if (Info.GetType() == EBlueprintExceptionType::Tracepoint)
@@ -523,6 +546,13 @@ void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, co
     if (GState.bExpectRuntimeError ||
         (GState.CurrentAssert && GState.CurrentAssert->_AssertType ==
                                      Cases<EAssertType::AssertRuntimeError, EAssertType::AssertSuccessOrRuntimeError>))
+    {
+        return;
+    }
+
+    if ((Info.GetType() == EBlueprintExceptionType::AccessViolation || Info.GetType() == EBlueprintExceptionType::InfiniteLoop
+            || Info.GetType() == EBlueprintExceptionType::AbortExecution)
+        && IsPredictsContextForTest())
     {
         return;
     }
@@ -4648,6 +4678,7 @@ static bool IsTestDisabled(const CUTF8StringView& SourceFilePath)
         //     disabled. this will change once autortfm support happens on clients.
         bRet |= SourceFilePath.EndsWith("PredictsNetRelevancy.versetest");
         bRet |= SourceFilePath.EndsWith("PredictsMultiplayer.versetest");
+        bRet |= SourceFilePath.EndsWith("PredictsClientCircuitBreaker.versetest");
 #endif
     }
 
@@ -5929,6 +5960,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         // Register VerseTestScriptCmd's BPVM exception handler.
         FBlueprintCoreDelegates::OnScriptException.AddStatic(&uLang::OnScriptException);
+        verse::FPredictsContextDelegates::OnTopLevelPredictsContextExited.AddStatic(&uLang::OnTopLevelPredictsContextExited);
 
         const bool bPrintDisassembly = uLang::CommandLine::Get()._Switches.Contains("-print-disassembly");
         const bool bTestDisassembly =

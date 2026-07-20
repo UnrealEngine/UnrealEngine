@@ -24,7 +24,7 @@ class some_managed_class : public UObject
 
     void CheckContentScopeWorldContext()
     {
-        ULANG_ASSERT(VersePredicts().IsClientContentScope(FContentScopeGuard::GetActiveScope()));
+        ULANG_ASSERT(VersePredicts().IsRunningInClientPredictsContext());
         ULANG_ASSERT(FContentScopeGuard::GetActiveScope()->GetWorldContext() != nullptr);
     }
 
