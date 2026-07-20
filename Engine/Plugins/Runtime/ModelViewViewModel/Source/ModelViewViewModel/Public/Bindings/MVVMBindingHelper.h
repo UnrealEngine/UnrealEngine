@@ -119,6 +119,16 @@ namespace UE::MVVM::BindingHelper
 	/** Are type the same or could be converted at runtime. */
 	[[nodiscard]] MODELVIEWVIEWMODEL_API bool ArePropertiesCompatible(const FProperty* Source, const FProperty* Destination);
 
+	/** Can one of the module's registered implicit converters convert a Source value into a Destination value. */
+	[[nodiscard]] MODELVIEWVIEWMODEL_API bool CanConvertImplicitly(const FProperty* Source, const FProperty* Destination);
+
+	/**
+	 * Converts the value in place using the first registered implicit converter that accepts the property pair.
+	 * Data must contain the Source value on entry and be sized and aligned for both types; it contains the Destination value on return.
+	 * No-op when no converter accepts the pair - test with CanConvertImplicitly first.
+	 */
+	MODELVIEWVIEWMODEL_API void ConvertImplicitly(const FProperty* Source, const FProperty* Destination, void* Data);
+
 	/**
 	 * Returns the "return" property of the function. It can be a none-const ref/out argument.
 	 * int Foo(double) -> returns int

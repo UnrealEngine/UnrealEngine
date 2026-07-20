@@ -512,40 +512,41 @@ namespace UE::MVVM::BindingHelper
 				&& DestinationArrayObjectProperty
 				&& IsObjectPropertyCompatible(SourceArrayObjectProperty->Inner, DestinationArrayObjectProperty->Inner);
 		}
-
-
-		bool CanConvertImplicitly(const FProperty* Source, const FProperty* Destination)
-		{
-			const FModelViewViewModelModule& MVVMModule = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
-			for (const TSharedPtr<FMVVMImplicitConverter>& Converter : MVVMModule.GetImplicitConverters())
-			{
-				if (Converter.IsValid() && Converter->CanConvertImplicitly(Source, Destination))
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
-
-
-		void ConvertImplicitly(const FProperty* Source, const FProperty* Destination, void* Data)
-		{
-			check(Source);
-			check(Destination);
-			check(Data);
-
-			const FModelViewViewModelModule& MVVMModule = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
-			for (const TSharedPtr<FMVVMImplicitConverter>& Converter : MVVMModule.GetImplicitConverters())
-			{
-				if (Converter.IsValid() && Converter->CanConvertImplicitly(Source, Destination))
-				{
-					Converter->ConvertImplicitly(Source, Destination, Data);
-					break;
-				}
-			}
-		}
 	} // namespace
+
+
+	bool CanConvertImplicitly(const FProperty* Source, const FProperty* Destination)
+	{
+		const FModelViewViewModelModule& MVVMModule = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
+		for (const TSharedPtr<FMVVMImplicitConverter>& Converter : MVVMModule.GetImplicitConverters())
+		{
+			if (Converter.IsValid() && Converter->CanConvertImplicitly(Source, Destination))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+
+	void ConvertImplicitly(const FProperty* Source, const FProperty* Destination, void* Data)
+	{
+		check(Source);
+		check(Destination);
+		check(Data);
+
+		const FModelViewViewModelModule& MVVMModule = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
+		for (const TSharedPtr<FMVVMImplicitConverter>& Converter : MVVMModule.GetImplicitConverters())
+		{
+			if (Converter.IsValid() && Converter->CanConvertImplicitly(Source, Destination))
+			{
+				Converter->ConvertImplicitly(Source, Destination, Data);
+				break;
+			}
+		}
+	}
+
 
 	bool ArePropertiesCompatible(const FProperty* Source, const FProperty* Destination)
 	{
@@ -555,7 +556,7 @@ namespace UE::MVVM::BindingHelper
 		}
 
 		return Source->SameType(Destination)
-				|| Private::CanConvertImplicitly(Source, Destination)
+				|| CanConvertImplicitly(Source, Destination)
 				|| Private::IsObjectPropertyCompatible(Source, Destination)
 				|| Private::IsObjectArrayPropertyCompatible(Source, Destination);
 	}
@@ -711,7 +712,7 @@ namespace UE::MVVM::BindingHelper
 			Source.GetObjectVariant().GetUObject()->ProcessEvent(Source.GetFieldVariant().GetFunction(), DataPtr);
 		}
 
-		Private::ConvertImplicitly(GetterType, SetterType, DataPtr);
+		ConvertImplicitly(GetterType, SetterType, DataPtr);
 
 		if (bIsDestinationBindingIsProperty)
 		{
@@ -750,7 +751,7 @@ namespace UE::MVVM::BindingHelper
 			check(SetterType);
 			check(ArePropertiesCompatible(ReturnConversionProperty, SetterType));
 
-			if (Private::CanConvertImplicitly(ReturnConversionProperty, SetterType))
+			if (CanConvertImplicitly(ReturnConversionProperty, SetterType))
 			{
 				// we need to do a copy because we may destroy the ReturnConversionProperty (imagine the return type is a TArray)
 				const int32 AllocationSize = FMath::Max(SetterType->GetSize(), ReturnConversionProperty->GetSize());
@@ -759,7 +760,7 @@ namespace UE::MVVM::BindingHelper
 				SetterType->InitializeValue(SetterDataPtr); // probably not needed since they are double/float
 
 				ReturnConversionProperty->CopyCompleteValue(SetterDataPtr, ReturnConversionProperty->ContainerPtrToValuePtr<void>(ConversionFunctionDataPtr));
-				Private::ConvertImplicitly(ReturnConversionProperty, SetterType, SetterDataPtr);
+				ConvertImplicitly(ReturnConversionProperty, SetterType, SetterDataPtr);
 
 				if (bIsDestinationBindingIsProperty)
 				{
@@ -820,7 +821,7 @@ namespace UE::MVVM::BindingHelper
 			check(GetterType);
 			check(ArePropertiesCompatible(GetterType, ArgumentConversionProperty));
 
-			if (Private::CanConvertImplicitly(GetterType, ArgumentConversionProperty))
+			if (CanConvertImplicitly(GetterType, ArgumentConversionProperty))
 			{
 				// we need to do a copy because we may destroy the ReturnConversionProperty (imagine the return type is a TArray)
 				const int32 AllocationSize = FMath::Max(GetterType->GetSize(), ArgumentConversionProperty->GetSize());
@@ -839,7 +840,7 @@ namespace UE::MVVM::BindingHelper
 					Source.GetObjectVariant().GetUObject()->ProcessEvent(Source.GetFieldVariant().GetFunction(), GetterDataPtr);
 				}
 
-				Private::ConvertImplicitly(GetterType, ArgumentConversionProperty, GetterDataPtr);
+				ConvertImplicitly(GetterType, ArgumentConversionProperty, GetterDataPtr);
 				ArgumentConversionProperty->CopyCompleteValue(ArgumentConversionProperty->ContainerPtrToValuePtr<void>(ConversionFunctionDataPtr), GetterDataPtr);
 
 				GetterType->DestroyValue(GetterDataPtr);
@@ -873,7 +874,7 @@ namespace UE::MVVM::BindingHelper
 			check(SetterType);
 			check(ArePropertiesCompatible(ReturnConversionProperty, SetterType));
 
-			if (Private::CanConvertImplicitly(ReturnConversionProperty, SetterType))
+			if (CanConvertImplicitly(ReturnConversionProperty, SetterType))
 			{
 				// we need to do a copy because we may destroy the ReturnConversionProperty (imagine the return type is a TArray)
 				const int32 AllocationSize = FMath::Max(SetterType->GetSize(), ReturnConversionProperty->GetSize());
@@ -882,7 +883,7 @@ namespace UE::MVVM::BindingHelper
 				SetterType->InitializeValue(SetterDataPtr); // probably not needed since they are double/float
 
 				ReturnConversionProperty->CopyCompleteValue(SetterDataPtr, ReturnConversionProperty->ContainerPtrToValuePtr<void>(ConversionFunctionDataPtr));
-				Private::ConvertImplicitly(ReturnConversionProperty, SetterType, SetterDataPtr);
+				ConvertImplicitly(ReturnConversionProperty, SetterType, SetterDataPtr);
 
 				if (bIsDestinationBindingIsProperty)
 				{
