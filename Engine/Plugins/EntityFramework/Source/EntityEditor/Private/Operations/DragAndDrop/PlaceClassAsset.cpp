@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Operations/DragAndDrop/AssetUtilities.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "Entity.h"
@@ -60,6 +61,22 @@ static TOptional<FResult> PlaceClassAsset(ICoreProvider& Storage, RowHandle Inpu
 
 	if (!SceneGraphUtil::CanParentInstance(TargetEntity, EntityClass, OutDescription))
 	{
+		return {};
+	}
+
+	// Gate construct access against the scope the new entity actually lands in; escalating from the
+	// target row resolves the Edit In Place scope when the target is part of an edited prefab subtree.
+	const RowHandle EditingScopeRow = Scope::GetCurrentScope();
+	const RowHandle TargetEntityRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(TargetEntity));
+	const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingScopeRow, TargetEntityRow);
+
+	if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(Storage, ScopeVerseRow, EntityClass.Get()))
+	{
+		if (OutDescription)
+		{
+			const FString ScopePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(Storage, EditingScopeRow, TargetEntityRow);
+			*OutDescription = FText::Format(LOCTEXT("ConstructAccessDenied", "Cannot place '{0}' here: its Verse construct access does not allow it in scope '{1}'."), EntityClass->GetDisplayNameText(), FText::FromString(ScopePath));
+		}
 		return {};
 	}
 
