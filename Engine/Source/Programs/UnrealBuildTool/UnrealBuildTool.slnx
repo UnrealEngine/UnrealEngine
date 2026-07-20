@@ -36,4 +36,5 @@
     <Project Path="../UnrealBuildTool.Tests/UnrealBuildTool.Tests.csproj" />
   </Folder>
   <Project Path="UnrealBuildTool.csproj" />
+  <Project Path="../UnrealBuildTool.GenerateDocumentation/UnrealBuildTool.GenerateDocumentation.csproj" />
 </Solution>

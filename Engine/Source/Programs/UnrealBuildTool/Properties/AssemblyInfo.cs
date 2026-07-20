@@ -11,6 +11,7 @@ using System.Runtime.CompilerServices;
 [assembly: AssemblyConfiguration("")]
 
 [assembly: InternalsVisibleTo("UnrealBuildTool.Tests")]
+[assembly: InternalsVisibleTo("UnrealBuildTool.GenerateDocumentation")]
 
 // We are not CLS compliant, as we make extensive use of e.g. uint.
 [assembly: CLSCompliant(false)]
