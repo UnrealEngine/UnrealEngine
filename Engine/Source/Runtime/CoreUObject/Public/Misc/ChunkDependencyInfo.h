@@ -87,8 +87,12 @@ private:
 	/** Transfers data from the deprecated location [/Script/UnrealEd.ChunkDependencyInfo] and emits a warning in that case */
 	virtual void PostInitProperties() override;
 
-	/** Fills out the Dependency Tree starting with Node */
-	void AddChildrenRecursive(FChunkDependencyTreeNode& Node, TArray<FChunkDependency>& DepInfo, TSet<int32> Parents);
+	/**
+	 * Fills out the Dependency Tree starting with Node. ParentToChildren indexes the dependency array by
+	 * parent chunk (children in dependency-array order); Parents tracks the ancestors of the current path
+	 * and is restored before returning.
+	 */
+	void AddChildrenRecursive(FChunkDependencyTreeNode& Node, const TMap<int32, TArray<int32>>& ParentToChildren, TSet<int32>& Parents);
 
 	/** Root of tree, this will be valid after calling BuildChunkDependencyGraph */
 	FChunkDependencyTreeNode RootTreeNode;

@@ -93,31 +93,57 @@ const FChunkDependencyTreeNode* UChunkDependencyInfo::BuildChunkDependencyGraph(
 		}
 	}
 	// Add missing links (assumes they parent to chunk zero)
-	for (int32 i = 1; i <= HighestChunk; ++i)
 	{
-		if (!DependencyArray.FindByPredicate([=](const FChunkDependency& RHS){ return i == RHS.ChunkID; }))
+		TSet<int32> ExistingChunkIds;
+		ExistingChunkIds.Reserve(DependencyArray.Num());
+		for (const FChunkDependency& Dep : DependencyArray)
 		{
-			FChunkDependency Dep;
-			Dep.ChunkID = i;
-			Dep.ParentChunkID = 0;
-			DependencyArray.Add(Dep);
+			ExistingChunkIds.Add(Dep.ChunkID);
+		}
+		for (int32 i = 1; i <= HighestChunk; ++i)
+		{
+			if (!ExistingChunkIds.Contains(i))
+			{
+				FChunkDependency Dep;
+				Dep.ChunkID = i;
+				Dep.ParentChunkID = 0;
+				DependencyArray.Add(Dep);
+			}
 		}
 	}
-	// Remove duplicates
+	// Remove duplicates. Single compaction pass; keeps the first element of each run of duplicates like the
+	// previous RemoveAt loop did.
 	DependencyArray.StableSort([](const FChunkDependency& LHS, const FChunkDependency& RHS) { return LHS.ChunkID < RHS.ChunkID; });
-	for (int32 i = 0; i < DependencyArray.Num() - 1;)
 	{
-		if (DependencyArray[i] == DependencyArray[i + 1])
+		int32 WriteIndex = 0;
+		for (int32 ReadIndex = 1; ReadIndex < DependencyArray.Num(); ++ReadIndex)
 		{
-			DependencyArray.RemoveAt(i + 1);
+			if (!(DependencyArray[ReadIndex] == DependencyArray[WriteIndex]))
+			{
+				++WriteIndex;
+				if (WriteIndex != ReadIndex)
+				{
+					DependencyArray[WriteIndex] = DependencyArray[ReadIndex];
+				}
+			}
 		}
-		else
+		if (!DependencyArray.IsEmpty())
 		{
-			++i;
+			DependencyArray.SetNum(WriteIndex + 1);
 		}
 	}
 
-	AddChildrenRecursive(RootTreeNode, DependencyArray, TSet<int32>());
+	// Index the dependencies by parent chunk once (children kept in dependency-array order) so the tree
+	// build looks children up instead of filtering the whole array per node.
+	TMap<int32, TArray<int32>> ParentToChildren;
+	ParentToChildren.Reserve(DependencyArray.Num());
+	for (const FChunkDependency& Dep : DependencyArray)
+	{
+		ParentToChildren.FindOrAdd(Dep.ParentChunkID).Add(Dep.ChunkID);
+	}
+
+	TSet<int32> Parents;
+	AddChildrenRecursive(RootTreeNode, ParentToChildren, Parents);
 	TopologicallySortedChunks = ChunkDependencyInfo::BuildTopologicallySortedArray(&RootTreeNode);
 	return &RootTreeNode;
 }
@@ -150,26 +176,31 @@ void UChunkDependencyInfo::PostInitProperties()
 	}
 }
 
-void UChunkDependencyInfo::AddChildrenRecursive(FChunkDependencyTreeNode& Node, TArray<FChunkDependency>& DepInfo, TSet<int32> Parents)
+void UChunkDependencyInfo::AddChildrenRecursive(FChunkDependencyTreeNode& Node, const TMap<int32, TArray<int32>>& ParentToChildren, TSet<int32>& Parents)
 {
 	if (Parents.Num() > 0)
 	{
 		ChildToParentMap.FindOrAdd(Node.ChunkID).Append(Parents);
 	}
 
-	Parents.Add(Node.ChunkID);
-	auto ChildNodeIndices = DepInfo.FilterByPredicate(
-		[&](const FChunkDependency& RHS) 
+	bool bAlreadyAParent = false;
+	Parents.Add(Node.ChunkID, &bAlreadyAParent);
+	if (const TArray<int32>* ChildChunkIds = ParentToChildren.Find(Node.ChunkID))
+	{
+		Node.ChildNodes.Reserve(ChildChunkIds->Num());
+		for (int32 ChildChunkId : *ChildChunkIds)
 		{
-			return Node.ChunkID == RHS.ParentChunkID;
-		});
-	for (const auto& ChildIndex : ChildNodeIndices)
-	{
-		Node.ChildNodes.Add(FChunkDependencyTreeNode(ChildIndex.ChunkID));
+			Node.ChildNodes.Add(FChunkDependencyTreeNode(ChildChunkId));
+		}
 	}
-	for (auto& Child : Node.ChildNodes) 
+	for (auto& Child : Node.ChildNodes)
 	{
-		AddChildrenRecursive(Child, DepInfo, Parents);
+		AddChildrenRecursive(Child, ParentToChildren, Parents);
+	}
+	// Restore the ancestor set for the caller (it used to be copied per recursion level)
+	if (!bAlreadyAParent)
+	{
+		Parents.Remove(Node.ChunkID);
 	}
 }
 
