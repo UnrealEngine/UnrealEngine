@@ -113,7 +113,10 @@ sleep 15
 # (e.g. running against a Linux EC2 host from a Windows dev box). Instead, create the
 # container, copy vault.json into it, then start it. docker cp creates parent dirs as
 # needed, so /vault doesn't have to exist in the image.
-docker create -p 8877:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name robomerge_functtest --network robomerge_functtest_network \
+# Host-side port for browsing the functional-test instance. Container port stays 8877;
+# only the host publish moves, so a local dev robomerge on 8877 can run alongside the tests.
+FUNCTTEST_WEB_HOST_PORT="${FUNCTTEST_WEB_HOST_PORT:-18877}"
+docker create -p ${FUNCTTEST_WEB_HOST_PORT}:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name robomerge_functtest --network robomerge_functtest_network \
     -e ROBO_DEV_MODE=true  \
     -e ROBO_DEV_MODE_USER=testuser1  \
     -e P4PORT=p4docker:1666  \
