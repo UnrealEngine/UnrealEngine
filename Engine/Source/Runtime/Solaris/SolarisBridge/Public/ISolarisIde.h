@@ -217,7 +217,8 @@ public:
 	/// Re-calculates the asset-specific dependencies for all packages within the current source project.
 	virtual void UpdateUsedAssetDependencies() = 0;
 
-	/// Gets the asset-specific dependencies for all packages within the current source project.
+	/// Gets the last-calculated asset-specific dependencies for all packages within the current source project.
+	/// These are only accurate at the time of a Verse build being performed with the `WithAssetUsage` flag set.
 	virtual bool GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutDependencyMap) = 0;
 
 	virtual bool SetBuildManager(const uLang::TSRef<uLang::CProgramBuildManager>& InBuildManager) = 0;

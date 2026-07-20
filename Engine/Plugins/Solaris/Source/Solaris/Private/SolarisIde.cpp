@@ -138,6 +138,8 @@ struct AUTORTFM_DISABLE FAssetUsageVisitor : public uLang::SAstVisitor
 
 	bool TryPushNewDefinition(const uLang::CUTF8String& PackageName, const uLang::CUTF8StringBuilder& VersePath, const uLang::CAstNode& AstNode)
 	{
+		// TODO: (yiliang.siew) This relies on the asset-reflection specific implementation details and should be revised
+		// to work through transitive function calls.
 		bool bExportAssets = bProcessingUserPackages || AstNode.GetNodeType() != uLang::EAstNodeType::Definition_Function;
 		if (const FVersePathAssetPathMap* VersePathAssetPathMap = PackageToUsedAssets.Find(PackageName))
 		{
@@ -1091,6 +1093,7 @@ bool FAssetUsageInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& S
 	TArray<const uLang::CAstPackage*> SourceUserAssetPackages;
 	TArray<const uLang::CAstPackage*> SourceAPIPackages;
 
+	TSharedPtr<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
 	for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->_AstProject->OrderedCompilationUnits())
 	{
 		for (const uLang::CAstPackage* Package : CompilationUnit->Packages())
@@ -1100,6 +1103,15 @@ bool FAssetUsageInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& S
 			const bool bIsUserPackage = Package->_VerseScope == uLang::EVerseScope::PublicUser || Package->_VerseScope == uLang::EVerseScope::InternalUser;
 			const bool bIsAPIPackage = Package->_VerseScope == uLang::EVerseScope::PublicAPI || Package->_VerseScope == uLang::EVerseScope::InternalAPI;
 			const bool bIsSourcePackage = Package->_Role == uLang::EPackageRole::Source;
+			if (!bIsSourcePackage)
+			{
+				FVersePathAssetPathMap VersePathAssetPathMap;
+				if (SolarisRuntime->GetAssetPackageExports(FULangConversionUtils::ULangStrToFName(Package->_Name), VersePathAssetPathMap))
+				{
+					AddExternalPackageAssetDependencies(Package->_Name, VersePathAssetPathMap);
+				}
+			}
+
 			if (bIsUserPackage)
 			{
 				const bool bIsAssetPackage = Verse::FPackageName::GetPackageType((const UTF8CHAR*)Package->_Name.AsUTF8()) == EVersePackageType::Assets;
@@ -1108,14 +1120,6 @@ bool FAssetUsageInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& S
 					if (bIsSourcePackage)
 					{
 						SourceUserAssetPackages.Add(Package);
-					}
-					else
-					{
-						FVersePathAssetPathMap VersePathAssetPathMap;
-						if (ISolarisModule::Get().GetRuntime()->GetAssetPackageExports(FULangConversionUtils::ULangStrToFName(Package->_Name), VersePathAssetPathMap))
-						{
-							AddExternalPackageAssetDependencies(Package->_Name, VersePathAssetPathMap);
-						}
 					}
 				}
 				else if (bIsSourcePackage && !Package->_bTreatModulesAsImplicit)
@@ -1133,7 +1137,7 @@ bool FAssetUsageInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& S
 				else
 				{
 					FVersePathPreloadPathMap  PreloadAssetsForPath;
-					if (ISolarisModule::Get().GetRuntime()->GetPackagePreloadExports(FULangConversionUtils::ULangStrToFName(Package->_Name), PreloadAssetsForPath))
+					if (SolarisRuntime->GetPackagePreloadExports(FULangConversionUtils::ULangStrToFName(Package->_Name), PreloadAssetsForPath))
 					{
 						AddExternalPackagePreloads(Package->_Name, PreloadAssetsForPath);
 					}
@@ -1369,7 +1373,10 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			// Also update the cached package dependencies at this point since the build has the most up-to-date information.
 			// We can only really do this when the build is performed, since we're calculating the dependencies based on the
 			// actual dependencies used in the source text (and we find that by traversing the AST).
-			UpdateUsedAssetDependencies();
+			if (EnumHasAnyFlags(Config.Flags, ESolIdeFlags::WithAssetUsage))
+			{
+				UpdateUsedAssetDependencies();
+			}
 			UpdateUsedPluginDependencies();
 			UpdateVersePathRegistry();
 			UpdateExportedMetadata();
@@ -1535,11 +1542,15 @@ bool FSolarisIde::GetUsedPluginDependencies(TMap<FString, TArray<FName>>& OutDep
 
 void FSolarisIde::UpdateUsedAssetDependencies()
 {
-	if (!(Config.Flags & ESolIdeFlags::WithAssetUsage))
+	if (!EnumHasAnyFlags(Config.Flags, ESolIdeFlags::WithAssetUsage))	
 	{
+		// TODO: (yiliang.siew) Long-term we should just get rid of the `WithAssetUsage` flag and just have a function to explicitly update the asset dependencies
+		// in the slow-but-acceptable paths.
+		UE_LOGF(LogSolarisIde, Warning, "Updating the used asset dependencies from Verse was requested, but the IDE configuration was not set appropriately!");
 		return;
 	}
 	LLM_SCOPE_BYTAG(SolarisIde_AssetUsage);
+	UE_LOGF(LogSolarisIde, Verbose, "Updating the used asset dependencies for the current Verse project...");
 
 	if (ensureMsgf(TargetRuntime, TEXT("No valid Verse-UE runtime available!")))
 	{
@@ -1562,11 +1573,8 @@ void FSolarisIde::UpdateUsedAssetDependencies()
 			const EVersePackageType PackageType = Verse::FPackageName::GetPackageType((const UTF8CHAR*)Package.GetName().AsUTF8());
 			const FVersePathAssetPathMap* VersePathToAssetPaths = AssetUsageInjection.GetValue()->PackageToUsedAssets.Find(Package.GetName());
 			// Even if we don't have any VersePathToAssetPaths, store the result since the last build might have had a value and some source change has now cleared it
-			if (PackageType == EVersePackageType::Assets)
-			{
-				(*TargetRuntime)->SetAssetPackageExports(PackageFName, VersePathToAssetPaths ? *VersePathToAssetPaths : FVersePathAssetPathMap{});
-			}
-			else
+			(*TargetRuntime)->SetAssetPackageExports(PackageFName, VersePathToAssetPaths ? *VersePathToAssetPaths : FVersePathAssetPathMap{});
+			if (PackageType != EVersePackageType::Assets)
 			{
 				// Flatten the asset dependencies before storing
 				TSet<FName> UsedAssets;
@@ -1625,11 +1633,8 @@ void FSolarisIde::UpdateExportedMetadata()
 
 bool FSolarisIde::GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutAssetDependencyMap)
 {
-	if (!(Config.Flags & ESolIdeFlags::WithAssetUsage))
-	{
-		OutAssetDependencyMap.Reset();
-		return false;
-	}
+	// TODO: (yiliang.siew) Need to account for if someone did a Verse build but didn't set the asset usage flag at the appropriate time.
+	// and then this function runs - it'd give a misleading result.
 
 	if (ensureMsgf(TargetRuntime, TEXT("No valid Verse-UE runtime available!")))
 	{
