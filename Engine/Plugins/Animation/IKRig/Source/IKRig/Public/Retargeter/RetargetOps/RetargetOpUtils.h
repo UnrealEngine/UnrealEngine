@@ -4,6 +4,8 @@
 
 #include "RetargetOpUtils.generated.h"
 
+#define UE_API IKRIG_API
+
 // These are settings for an adaptive first-order low-pass filter based on the "One-Euro" 2012 paper: https://gery.casiez.net/1euro/
 USTRUCT(BlueprintType)
 struct FOneEuroFilterSettings
@@ -34,9 +36,15 @@ struct FOneEuroFilterSettings
 // filter a double over time using the "One Euro" method
 struct FOneEuroScalarFilter
 {
-	double Update(const double InValue, const double InDeltaTime, const FOneEuroFilterSettings& InSettings);
+	UE_API double Update(const double InValue, const double InDeltaTime, const FOneEuroFilterSettings& InSettings);
 
-	void Reset(const double InValue);
+	void Reset(const double InValue)
+	{
+		PrevValue = PrevRawValue = InValue;
+		PrevValueDerivative = 0.0;
+		bIsFirstRun = false;
+	}
+
 	void Reset() { bIsFirstRun = true; }
 
 	static double AlphaFromHz(const double InDeltaTime, const double InFreqCutoffHz);
@@ -56,10 +64,21 @@ private:
 // filter a 3d vector over time using the "One Euro" method
 struct FOneEuroVectorFilter
 {
-	FVector Update(const FVector& InValue, const double InDeltaTime, const FOneEuroFilterSettings& InSettings);
+	UE_API FVector Update(const FVector& InValue, const double InDeltaTime, const FOneEuroFilterSettings& InSettings);
 
-	void Reset(const FVector& StartingValue);
-	void Reset();
+	void Reset(const FVector& StartingValue)
+	{
+		X.Reset(StartingValue.X);
+		Y.Reset(StartingValue.Y);
+		Z.Reset(StartingValue.Z);
+	}
+
+	void Reset()
+	{
+		X.Reset();
+		Y.Reset();
+		Z.Reset();
+	}
 
 private:
 	
@@ -71,7 +90,14 @@ private:
 // filter a quaternion over time using the "One Euro" method
 struct FOneEuroQuatFilter
 {
-	FQuat Update(const FQuat& InTargetRotation, double InDeltaTime, const FOneEuroFilterSettings& InSettings);
+	UE_API FQuat Update(const FQuat& InTargetRotation, double InDeltaTime, const FOneEuroFilterSettings& InSettings);
+
+	void Reset(const FQuat& StartingValue)
+	{
+		PrevFilteredRot = PrevRawTarget = StartingValue;
+		PrevHalfAngVel = FVector::ZeroVector;
+		bIsFirstRun = false;
+	}
 
 	void Reset() { bIsFirstRun = true; };
 
@@ -80,6 +106,7 @@ private:
 	FQuat PrevFilteredRot = FQuat::Identity;
 	FQuat PrevRawTarget = FQuat::Identity;
 	FVector PrevHalfAngVel = FVector::ZeroVector;
-	FVector PrevPhiFilt = FVector::ZeroVector;
 	bool bIsFirstRun = true;
 };
+
+#undef UE_API

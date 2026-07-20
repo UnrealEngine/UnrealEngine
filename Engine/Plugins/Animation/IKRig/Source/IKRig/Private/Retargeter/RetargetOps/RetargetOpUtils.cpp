@@ -41,13 +41,6 @@ double FOneEuroScalarFilter::Update(
 	return Result;
 }
 
-void FOneEuroScalarFilter::Reset(const double InValue)
-{
-	PrevValue = PrevRawValue = InValue;
-	PrevValueDerivative = 0.0;
-	bIsFirstRun = false;
-}
-
 double FOneEuroScalarFilter::AlphaFromHz(const double InDeltaTime, const double InFreqCutoffHz)
 {
 	const double OmegaDt = 2.0 * PI * InFreqCutoffHz * InDeltaTime;
@@ -77,20 +70,6 @@ FVector FOneEuroVectorFilter::Update(const FVector& InValue, const double InDelt
 	const double NewY = Y.Update(InValue.Y, InDeltaTime, InSettings);
 	const double NewZ = Z.Update(InValue.Z, InDeltaTime, InSettings);
 	return FVector(NewX,NewY,NewZ);
-}
-
-void FOneEuroVectorFilter::Reset(const FVector& StartingValue)
-{
-	X.Reset(StartingValue.X);
-	Y.Reset(StartingValue.Y);
-	Z.Reset(StartingValue.Z);
-}
-
-void FOneEuroVectorFilter::Reset()
-{
-	X.Reset();
-	Y.Reset();
-	Z.Reset();
 }
 
 FQuat FOneEuroQuatFilter::Update(
