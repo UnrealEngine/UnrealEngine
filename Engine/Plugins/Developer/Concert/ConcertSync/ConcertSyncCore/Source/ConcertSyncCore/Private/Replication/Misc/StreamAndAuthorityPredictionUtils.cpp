@@ -89,7 +89,7 @@ namespace UE::ConcertSyncCore::Replication
 		)
 	{
 		return Private::BacktrackActivityHistoryGeneric(Activities, IsTargetEndpointFunc, GetReplicationEventFunc, OutStreams, OutAuthority,
-			[&Activities](int32 i){ return Activities[i]; }
+			[&Activities](int32 i) -> const FConcertSyncActivity& { return Activities[i]; }
 		);
 	}
 
@@ -102,7 +102,7 @@ namespace UE::ConcertSyncCore::Replication
 		)
 	{
 		return Private::BacktrackActivityHistoryGeneric(Activities, IsTargetEndpointFunc, GetReplicationEventFunc, OutStreams, OutAuthority,
-			[&Activities](int32 i){ return Activities[i].Activity; }
+			[&Activities](int32 i) -> const FConcertSyncActivity& { return Activities[i].Activity; }
 		);
 	}
 

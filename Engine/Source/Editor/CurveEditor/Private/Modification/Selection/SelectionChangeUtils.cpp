@@ -125,8 +125,8 @@ FSelectionDeltaChange DiffSelection(const FCurveEditorSelection& InOriginal, con
 void ApplySelectionChange(FCurveEditorSelection& InOutChange, const FSelectionDeltaChange& InDeltaChange)
 {
 	SelectionDiffDetail::ModifySelection(InOutChange, InDeltaChange,
-		[](const FCurveSelectionDeltaChange& CurveChange){ return CurveChange.AddedKeys; },
-		[](const FCurveSelectionDeltaChange& CurveChange){ return CurveChange.RemovedKeys; }
+		[](const FCurveSelectionDeltaChange& CurveChange) -> const TArray<TPair<FKeyHandle, ECurvePointType>>& { return CurveChange.AddedKeys; },
+		[](const FCurveSelectionDeltaChange& CurveChange) -> const TArray<TPair<FKeyHandle, ECurvePointType>>& { return CurveChange.RemovedKeys; }
 		);
 
 	SelectionDiffDetail::SetSerialNumberInternal(InOutChange, InDeltaChange.NewSerialNumber);
@@ -136,8 +136,8 @@ void RevertSelectionChange(FCurveEditorSelection& InOutChange, const FSelectionD
 {
 	SelectionDiffDetail::ModifySelection(InOutChange, InDeltaChange,
 		// Swapping added and removed keys here effectively reverts the change.
-		[](const FCurveSelectionDeltaChange& CurveChange){ return CurveChange.RemovedKeys; },
-		[](const FCurveSelectionDeltaChange& CurveChange){ return CurveChange.AddedKeys; }
+		[](const FCurveSelectionDeltaChange& CurveChange) -> const TArray<TPair<FKeyHandle, ECurvePointType>>& { return CurveChange.RemovedKeys; },
+		[](const FCurveSelectionDeltaChange& CurveChange) -> const TArray<TPair<FKeyHandle, ECurvePointType>>& { return CurveChange.AddedKeys; }
 		);
 	
 	SelectionDiffDetail::SetSerialNumberInternal(InOutChange, InDeltaChange.OldSerialNumber);

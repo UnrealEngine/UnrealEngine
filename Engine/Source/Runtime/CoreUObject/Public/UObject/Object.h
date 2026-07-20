@@ -1888,6 +1888,7 @@ private:
 * @param	Test			The object to test
 * @return	Return true if the object is usable: non-null, reachable and not pending kill or garbage
 */
+UE_RETURN_TRUE_IMPLIES_NON_NULL(Test)
 UE_FORCEINLINE_HINT bool IsValid(const UObject *Test)
 {
 	return Test && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Test);
