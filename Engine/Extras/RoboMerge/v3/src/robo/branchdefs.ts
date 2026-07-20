@@ -20,6 +20,7 @@ export interface BotConfig {
 	nagAcknowledgedLeeway: number | null
 	changelistParser: string | null
 	triager: string | null
+	resolver: string | null
 	checkIntervalSecs: number
 	excludeAuthors: string[]
 	excludeDescriptions: string[]
@@ -321,6 +322,7 @@ export class BranchDefs {
 			globalNotify: [],
 			changelistParser: null,
 			triager: null,
+			resolver: null,
 			nagSchedule: null,
 			nagAcknowledgedSchedule: null,
 			nagAcknowledgedLeeway: null,
