@@ -5,6 +5,14 @@
 #include "CoreMinimal.h"
 #include "Widgets/Layout/SScrollBar.h"
 
+class SLinkableScrollBar;
+
+template <>
+struct TWidgetTypeTraits<SLinkableScrollBar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SLinkableScrollBar : public SScrollBar
 {
 public:
