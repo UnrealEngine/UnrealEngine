@@ -71,6 +71,6 @@ private:
 
 	FDynamicWindPushCapsuleParameters BuildParameters() const;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	FDynamicWindPushCapsuleHandle Handle;
 };

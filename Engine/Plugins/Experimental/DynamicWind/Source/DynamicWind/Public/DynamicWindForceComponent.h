@@ -85,6 +85,6 @@ private:
 
 	FDynamicWindForceParameters BuildParameters() const;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	FDynamicWindForceHandle Handle;
 };
