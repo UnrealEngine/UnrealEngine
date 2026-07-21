@@ -2,11 +2,15 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
-#include "Serialization/Archive.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Float32.h"
 #include "Serialization/MemoryLayoutDecl.h"
+
+class FArchive;
 
 template <typename T> struct TCanBulkSerialize;
 
@@ -111,9 +115,17 @@ public:
 	 *
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<(FArchive& Ar, FFloat16& V)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, FFloat16& V)
 	{
 		return Ar << V.Encoded;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FFloat16& V)
+	{
+		static_cast<FArchive&>(Ar) << V;
+		return Ar;
 	}
 };
 template<> struct TCanBulkSerialize<FFloat16> { enum { Value = true }; };
@@ -201,5 +213,6 @@ inline FFloat16 FFloat16::GetClampedFinite() const
 }
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayout.h"
 #endif

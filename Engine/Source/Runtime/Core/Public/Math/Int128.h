@@ -2,8 +2,13 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
-#include "Serialization/Archive.h"
+#include "Misc/AssertionMacros.h"
+
+class FArchive;
 
 class FUInt128
 {
@@ -275,9 +280,17 @@ public:
 	/**
 	 * Serialization
 	 */
-	friend FArchive& operator<<(FArchive& Ar, FUInt128& Value)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, FUInt128& Value)
 	{
 		return Ar << Value.Hi << Value.Lo;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FUInt128& Value)
+	{
+		static_cast<FArchive&>(Ar) << Value;
+		return Ar;
 	}
 
 	/**
@@ -289,3 +302,7 @@ public:
 		return Lo;
 	}
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

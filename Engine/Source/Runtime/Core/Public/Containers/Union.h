@@ -2,16 +2,21 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformCrt.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
-#include "Serialization/Archive.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Trace/Detail/Channel.h"
+
+class FArchive;
 
 
 CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogUnion, Log, All);
@@ -287,7 +292,8 @@ public:
 		return false;
 	}
 
-	void Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	void Serialize(ArchiveType& Ar)
 	{
 		if(Ar.IsLoading())
 		{
@@ -321,6 +327,12 @@ public:
 			default: FatalErrorUndefinedSubtype(); break;
 			};
 		}
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE void Serialize(ArchiveType& Ar)
+	{
+		Serialize(static_cast<FArchive&>(Ar));
 	}
 
 private:
@@ -399,9 +411,14 @@ private:
 	}
 };
 
-template<typename TypeA,typename TypeB,typename TypeC,typename TypeD,typename TypeE,typename TypeF>
-FArchive& operator<<(FArchive& Ar, TUnion<TypeA, TypeB, TypeC, TypeD, TypeE, TypeF>& Union)
+template<typename TypeA,typename TypeB,typename TypeC,typename TypeD,typename TypeE,typename TypeF, UE::CDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+ArchiveType& operator<<(ArchiveType& Ar, TUnion<TypeA, TypeB, TypeC, TypeD, TypeE, TypeF>& Union)
 {
 	Union.Serialize(Ar);
 	return Ar;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif
