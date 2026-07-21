@@ -137,8 +137,12 @@ namespace UE::MovieScene
 
 			check(MixBus);
 
+			// AudioModulationManager is null on a server build, return early in that case
 			AudioModulation::FAudioModulationManager* Manager = UAudioModulationStatics::GetModulation(World);
-			check(Manager);
+			if (!Manager)
+			{
+				return;
+			}
 
 			UMovieSceneAudioControlBusMixSection* BusMixSection = AudioData.Section;
 			if (!ensureMsgf(BusMixSection, TEXT("No valid control bus mix section found in control bus track component data!")))
