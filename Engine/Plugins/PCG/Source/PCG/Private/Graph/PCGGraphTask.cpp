@@ -67,7 +67,12 @@ void FPCGGraphTask::LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMe
 	{
 		const FPCGStack* TaskStack = GetStack();
 		FPCGStack StackWithNode = TaskStack ? FPCGStack(*TaskStack) : FPCGStack();
-		StackWithNode.PushFrame(Node);
+
+		if (Node)
+		{
+			StackWithNode.PushFrame(Node);
+		}
+
 		PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);
 	}
 }

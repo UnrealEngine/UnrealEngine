@@ -1116,7 +1116,11 @@ void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* In
 					if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 					{
 						FPCGStack StackWithNode = *InContext->GetStack();
-						StackWithNode.PushFrame(NodeAndCompileMessages.Get<0>().ResolveObjectPtr());
+
+						if (const UPCGNode* MessageNode = NodeAndCompileMessages.Get<0>().ResolveObjectPtr())
+						{
+							StackWithNode.PushFrame(MessageNode);
+						}
 
 						FText LogText;
 

@@ -204,7 +204,12 @@ namespace PCGComputeHelpers
 			{
 				const FPCGStack* Stack = Context->GetStack();
 				FPCGStack StackWithNode = Stack ? *Stack : FPCGStack();
-				StackWithNode.PushFrame(Settings->GetOuter());
+
+				// @todo_pcg: GetOuter() is unreliable for settings instances, so attribution is lost here. Should get the node from the kernel instead.
+				if (const UObject* SettingsOuter = Settings->GetOuter())
+				{
+					StackWithNode.PushFrame(SettingsOuter);
+				}
 
 				PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Warning, InText);
 			}
@@ -221,7 +226,12 @@ namespace PCGComputeHelpers
 			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
 				FPCGStack StackWithNode = Context->GetStack() ? *Context->GetStack() : FPCGStack();
-				StackWithNode.PushFrame(Settings->GetOuter());
+
+				// @todo_pcg: GetOuter() is unreliable for settings instances, so attribution is lost here. Should get the node from the kernel instead.
+				if (const UObject* SettingsOuter = Settings->GetOuter())
+				{
+					StackWithNode.PushFrame(SettingsOuter);
+				}
 
 				PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Error, InText);
 			}
