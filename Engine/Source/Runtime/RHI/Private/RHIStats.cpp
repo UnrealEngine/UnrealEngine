@@ -6,8 +6,8 @@
 #include "Templates/Atomic.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
-int32 GNumDrawCallsRHI[MAX_NUM_GPUS] = {};
-int32 GNumPrimitivesDrawnRHI[MAX_NUM_GPUS] = {};
+TSAN_ATOMIC(int32) GNumDrawCallsRHI[MAX_NUM_GPUS] = {};
+TSAN_ATOMIC(int32) GNumPrimitivesDrawnRHI[MAX_NUM_GPUS] = {};
 
 // Define counter stats.
 #if HAS_GPU_STATS

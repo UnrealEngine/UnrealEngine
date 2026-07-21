@@ -832,14 +832,14 @@ void FPerformanceTrackingChart::ProcessFrame(const FFrameData& FrameData)
 
 		// Track draw calls
 		// Multi-GPU support : ChartCreation doesn't support MGPU yet
-		MaxDrawCalls = FMath::Max(MaxDrawCalls, GNumDrawCallsRHI[0]);
-		MinDrawCalls = FMath::Min(MinDrawCalls, GNumDrawCallsRHI[0]);
+		MaxDrawCalls = FMath::Max(MaxDrawCalls, (int32)GNumDrawCallsRHI[0]);
+		MinDrawCalls = FMath::Min(MinDrawCalls, (int32)GNumDrawCallsRHI[0]);
 		TotalDrawCalls += GNumDrawCallsRHI[0];
 
 		// Track primitives
 		// Multi-GPU support : ChartCreation doesn't support MGPU yet
-		MaxDrawnPrimitives = FMath::Max(MaxDrawnPrimitives, GNumPrimitivesDrawnRHI[0]);
-		MinDrawnPrimitives = FMath::Min(MinDrawnPrimitives, GNumPrimitivesDrawnRHI[0]);
+		MaxDrawnPrimitives = FMath::Max(MaxDrawnPrimitives, (int32)GNumPrimitivesDrawnRHI[0]);
+		MinDrawnPrimitives = FMath::Min(MinDrawnPrimitives, (int32)GNumPrimitivesDrawnRHI[0]);
 		TotalDrawnPrimitives += GNumPrimitivesDrawnRHI[0];
 
 		// track memory

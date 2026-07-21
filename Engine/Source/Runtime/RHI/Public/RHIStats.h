@@ -67,8 +67,8 @@ struct FTextureMemoryStats
 
 // GPU stats
 
-extern RHI_API int32 GNumDrawCallsRHI[MAX_NUM_GPUS];
-extern RHI_API int32 GNumPrimitivesDrawnRHI[MAX_NUM_GPUS];
+extern RHI_API TSAN_ATOMIC(int32) GNumDrawCallsRHI[MAX_NUM_GPUS];
+extern RHI_API TSAN_ATOMIC(int32) GNumPrimitivesDrawnRHI[MAX_NUM_GPUS];
 
 #if HAS_GPU_STATS
 
