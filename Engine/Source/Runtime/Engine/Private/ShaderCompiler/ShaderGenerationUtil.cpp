@@ -2082,8 +2082,14 @@ void FShaderCompileUtilities::AppendGBufferDDCKey(const EShaderPlatform Platform
 	KeyGen.AppendDebugText(TEXTVIEW(";\n"));
 }
 
-static FGBufferInfo GLastGBufferInfo[SP_NumPlatforms] = {};
-static bool GLastGBufferIsValid[SP_NumPlatforms] = {}; // set to all false
+// Cache of the last computed GBuffer info per shader platform, populated lazily. Stored in a map 
+// so we can allocate only ~7 KB / platform used. Access is serialized by GCriticalSection.
+struct FGBufferInfoCacheEntry
+{
+	bool bIsValid = false;
+	FGBufferInfo Info;
+};
+static TMap<EShaderPlatform, FGBufferInfoCacheEntry> GGBufferInfoCache;
 
 void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlatform, ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::SM5)
 {
@@ -2098,7 +2104,8 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 	// auto-generated GBuffer layout is not used by mobile rendering
 	if (FeatureLevel <= ERHIFeatureLevel::ES3_1)
 	{
-		if (GLastGBufferIsValid[TargetPlatform])
+		FGBufferInfoCacheEntry& CacheEntry = GGBufferInfoCache.FindOrAdd(TargetPlatform);
+		if (CacheEntry.bIsValid)
 		{
 			// We've already ensured the autogen file is removed.
 			return;
@@ -2109,7 +2116,7 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 		{
 			if (PlatformFile.DeleteFile(*AutogenHeaderFilename))
 			{
-				GLastGBufferIsValid[TargetPlatform] = true;
+				CacheEntry.bIsValid = true;
 			}
 			else
 			{
@@ -2118,7 +2125,7 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 		}
 		else
 		{
-			GLastGBufferIsValid[TargetPlatform] = true;
+			CacheEntry.bIsValid = true;
 		}
 		return;
 	}
@@ -2128,17 +2135,18 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 
 	FGBufferInfo DefaultBufferInfo = FetchFullGBufferInfo(DefaultParams);
 
-	if (GLastGBufferIsValid[TargetPlatform])
+	FGBufferInfoCacheEntry& CacheEntry = GGBufferInfoCache.FindOrAdd(TargetPlatform);
+	if (CacheEntry.bIsValid)
 	{
-		const bool bSame = IsGBufferInfoEqual(GLastGBufferInfo[TargetPlatform], DefaultBufferInfo);
+		const bool bSame = IsGBufferInfoEqual(CacheEntry.Info, DefaultBufferInfo);
 		check(bSame);
 	}
 	else
 	{
-		GLastGBufferIsValid[TargetPlatform] = true;
+		CacheEntry.bIsValid = true;
 
 		// should cache this properly, and serialize it, but this is a temporary fix.
-		GLastGBufferInfo[TargetPlatform] = DefaultBufferInfo;
+		CacheEntry.Info = DefaultBufferInfo;
 
 		FString OutputFileData;
 		OutputFileData += TEXT("// Copyright Epic Games, Inc. All Rights Reserved.\n");
