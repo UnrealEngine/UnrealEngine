@@ -46,6 +46,7 @@ class UObject;
 class UWorld;
 class UWorldPartition;
 class UExternalDataLayerAsset;
+class UExternalDataLayerInstance;
 struct FFrame;
 enum class EExternalDataLayerRegistrationState : uint8;
 template<typename TItemType> class IFilter;
@@ -664,6 +665,18 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
 	UE_API void DeleteDataLayer(UDataLayerInstance* DataLayerToDelete);
+
+	/**
+	 * Permanently removes an External Data Layer instance from the current editor world:
+	 * deletes the EDL's actors for this map (including EDL-owned HLOD actors) and the EDL's
+	 * per-level WorldDataLayers, marking those packages for delete in source control. The EDL
+	 * asset, its GameFeaturePlugin, and its presence in other maps are left intact.
+	 *
+	 * @param InExternalDataLayerInstance	The External Data Layer instance to remove from this map.
+	 * @param OutReason						Optional failure reason filled in on failure.
+	 * @return								true on success; false on failure or user cancellation.
+	 */
+	UE_API bool RemoveExternalDataLayerInstanceFromWorld(UExternalDataLayerInstance* InExternalDataLayerInstance, FText* OutReason = nullptr);
 
 	/**
 	 * Returns all Data Layers

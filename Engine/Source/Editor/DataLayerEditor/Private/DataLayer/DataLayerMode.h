@@ -151,6 +151,7 @@ private:
 	bool ShouldExpandDataLayer(const UDataLayerInstance* DataLayer) const;
 	bool ContainsSelectedChildDataLayer(const UDataLayerInstance* DataLayer) const;
 	void DeleteDataLayers(const TArray<UDataLayerInstance*>& InDataLayersToDelete);
+	void RemoveExternalDataLayerInstances(const TArray<UDataLayerInstance*>& InExternalDataLayerInstances);
 	void RefreshSelection();
 	void CacheSelectedItems(const FSceneOutlinerItemSelection& Selection);
 	UWorld* GetOwningWorld() const;

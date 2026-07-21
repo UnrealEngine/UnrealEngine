@@ -39,7 +39,9 @@ public:
 	ENGINE_API virtual bool CanAddActor(AActor* Actor, FText* OutReason = nullptr) const override;
 	ENGINE_API virtual bool CanRemoveActor(AActor* Actor, FText* OutReason = nullptr) const override;
 	ENGINE_API virtual bool CanHaveChildDataLayerInstance(const UDataLayerInstance* DataLayerInstance) const override;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual bool CanBeRemoved() const override { return false; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//~ End UDataLayerInstance Interface
 #endif
 

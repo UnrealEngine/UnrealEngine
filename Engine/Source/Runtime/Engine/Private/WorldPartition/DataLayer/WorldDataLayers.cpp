@@ -28,6 +28,7 @@
 #include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditorSubsystemInterface.h"
+#include "WorldPartition/WorldPartitionActorDeletionScope.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Interfaces/IPluginManager.h"
 #include "Algo/Find.h"
@@ -1511,6 +1512,17 @@ bool AWorldDataLayers::ShouldLevelKeepRefIfExternal() const
 bool AWorldDataLayers::IsEditorOnly() const
 {
 	return IsExternalDataLayerWorldDataLayers();
+}
+
+bool AWorldDataLayers::CanDeleteSelectedActor(FText& OutReason) const
+{
+	// Only an External Data Layer's own WorldDataLayers may be deleted, and only while the External Data Layer
+	// instance removal scope is active.
+	if (IsExternalDataLayerWorldDataLayers() && FScopedAllowNonUserManagedActorDeletion::IsAllowed())
+	{
+		return true;
+	}
+	return Super::CanDeleteSelectedActor(OutReason);
 }
 
 #endif

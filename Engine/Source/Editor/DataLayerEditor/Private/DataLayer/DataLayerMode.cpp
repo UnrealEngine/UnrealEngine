@@ -101,6 +101,8 @@
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "WorldTreeItem.h"
 
 class FWorldPartitionActorDesc;
@@ -460,6 +462,7 @@ void FDataLayerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 void FDataLayerMode::DeleteItems(const TArray<TWeakPtr<ISceneOutlinerTreeItem>>& Items)
 {
 	TArray<UDataLayerInstance*> DataLayersToDelete;
+	TArray<UDataLayerInstance*> ExternalDataLayerInstancesToRemove;
 	TMap<UDataLayerInstance*, TArray<AActor*>> ActorsToRemoveFromDataLayer;
 
 	for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : Items)
@@ -477,7 +480,11 @@ void FDataLayerMode::DeleteItems(const TArray<TWeakPtr<ISceneOutlinerTreeItem>>&
 		{
 			if (UDataLayerInstance* DataLayerInstance = DataLayerItem->GetDataLayer())
 			{
-				if (!DataLayerInstance->IsReadOnly())
+				if (DataLayerInstance->IsA<UExternalDataLayerInstance>())
+				{
+					ExternalDataLayerInstancesToRemove.Add(DataLayerInstance);
+				}
+				else if (!DataLayerInstance->IsReadOnly())
 				{
 					DataLayersToDelete.Add(DataLayerInstance);
 				}
@@ -493,9 +500,19 @@ void FDataLayerMode::DeleteItems(const TArray<TWeakPtr<ISceneOutlinerTreeItem>>&
 			DataLayerEditorSubsystem->RemoveActorsFromDataLayer(ItPair.Value, ItPair.Key);
 		}
 	}
+	else if (!ExternalDataLayerInstancesToRemove.IsEmpty() && !DataLayersToDelete.IsEmpty())
+	{
+		// A selection mixing External Data Layers with regular Data Layers is not actionable: the context menu
+		// disables its entry for mixed selections, so the Delete key does nothing here rather than partially
+		// deleting only the regular Data Layers.
+	}
 	else if (!DataLayersToDelete.IsEmpty())
 	{
 		DeleteDataLayers(DataLayersToDelete);
+	}
+	else if (!ExternalDataLayerInstancesToRemove.IsEmpty())
+	{
+		RemoveExternalDataLayerInstances(ExternalDataLayerInstancesToRemove);
 	}
 }
 
@@ -504,7 +521,8 @@ void FDataLayerMode::DeleteDataLayers(const TArray<UDataLayerInstance*>& InDataL
 	TArray<UDataLayerInstance*> DataLayersToDelete;
 	for (UDataLayerInstance* DataLayerInstance : InDataLayersToDelete)
 	{
-		if (DataLayerInstance->CanBeRemoved())
+		// Skip External Data Layers: they are removed via RemoveExternalDataLayerInstances, not this standard path.
+		if (!DataLayerInstance->IsA<UExternalDataLayerInstance>())
 		{
 			DataLayersToDelete.Add(DataLayerInstance);
 		}
@@ -522,6 +540,32 @@ void FDataLayerMode::DeleteDataLayers(const TArray<UDataLayerInstance*>& InDataL
 	}
 
 	if ((SelectedDataLayersSet.Num() != PrevDeleteCount) && DataLayerBrowser)
+	{
+		DataLayerBrowser->OnSelectionChanged(SelectedDataLayersSet);
+	}
+}
+
+void FDataLayerMode::RemoveExternalDataLayerInstances(const TArray<UDataLayerInstance*>& InExternalDataLayerInstances)
+{
+	for (UDataLayerInstance* DataLayerInstance : InExternalDataLayerInstances)
+	{
+		if (UExternalDataLayerInstance* ExternalDataLayerInstance = Cast<UExternalDataLayerInstance>(DataLayerInstance))
+		{
+			SelectedDataLayersSet.Remove(DataLayerInstance);
+			FText Reason;
+			if (!DataLayerEditorSubsystem->RemoveExternalDataLayerInstanceFromWorld(ExternalDataLayerInstance, &Reason))
+			{
+				if (!Reason.IsEmpty())
+				{
+					FNotificationInfo Info(Reason);
+					Info.ExpireDuration = 6.0f;
+					FSlateNotificationManager::Get().AddNotification(Info);
+				}
+			}
+		}
+	}
+
+	if (DataLayerBrowser)
 	{
 		DataLayerBrowser->OnSelectionChanged(SelectedDataLayersSet);
 	}
@@ -1569,17 +1613,47 @@ void FDataLayerMode::RegisterContextMenu()
 						})
 					), EUserInterfaceActionType::Button, NAME_None, LOCTEXT("F2", "F2"));
 
-				const bool bAllSelectedDataLayersCanBeRemoved = Algo::AllOf(SelectedDataLayers, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->CanBeRemoved(); });
-				Section.AddMenuEntry("DeleteSelectedDataLayers", LOCTEXT("DeleteSelectedDataLayers", "Delete Selected Data Layer(s)"), FText(), FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Delete"),
+				// Check whether a EDL is selected
+				int32 NumExternalDataLayers = 0;
+				for (const UDataLayerInstance* DataLayerInstance : SelectedDataLayers)
+				{
+					if (DataLayerInstance && DataLayerInstance->IsA<UExternalDataLayerInstance>())
+					{
+						++NumExternalDataLayers;
+					}
+				}
+				const bool bAllSelectedAreExternalDataLayers = !SelectedDataLayers.IsEmpty() && (NumExternalDataLayers == SelectedDataLayers.Num());
+				// Don't allow regular and external DLs to be removed in the same operation, as the semantics are different
+				// - Regular DL : delete the DL only, keep actors as regular DLs are essentially just a tag that can be removed
+				// - EDL : delete actor packages in the EDL as well as the EDL itself, as the EDL is their container and not just a tag
+				const bool bSelectionMixesExternalAndRegular = (NumExternalDataLayers > 0) && (NumExternalDataLayers != SelectedDataLayers.Num());
+
+				const FText DeleteLabel = bAllSelectedAreExternalDataLayers
+					? LOCTEXT("DeleteSelectedEDLInstances", "Delete External Data Layer Instance(s) from Map...")
+					: LOCTEXT("DeleteSelectedDataLayers", "Delete Selected Data Layer(s)");
+				const FText DeleteTooltip = bSelectionMixesExternalAndRegular
+					? LOCTEXT("DeleteMixedSelectionTooltip", "Select External Data Layers separately from regular DLs to delete them from the map.")
+					: FText();
+
+				Section.AddMenuEntry("DeleteSelectedDataLayers", DeleteLabel, DeleteTooltip, FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Delete"),
 					FUIAction(
-						FExecuteAction::CreateLambda([Mode, SelectedDataLayers]() 
+						FExecuteAction::CreateLambda([Mode, SelectedDataLayers, bAllSelectedAreExternalDataLayers]()
 						{
 							check(!SelectedDataLayers.IsEmpty());
-							Mode->DeleteDataLayers(SelectedDataLayers);
+							if (bAllSelectedAreExternalDataLayers)
+							{
+								Mode->RemoveExternalDataLayerInstances(SelectedDataLayers);
+							}
+							else
+							{
+								Mode->DeleteDataLayers(SelectedDataLayers);
+							}
 						}),
-						FCanExecuteAction::CreateLambda([SelectedDataLayers, bSelectedDataLayersContainsLocked, bAllSelectedDataLayersCanBeRemoved]
+						FCanExecuteAction::CreateLambda([SelectedDataLayers, bSelectedDataLayersContainsLocked, bSelectionMixesExternalAndRegular]
 						{
-							return !SelectedDataLayers.IsEmpty() && !bSelectedDataLayersContainsLocked && bAllSelectedDataLayersCanBeRemoved;
+							// After excluding empty / locked / mixed selections, what remains is either all External Data
+							// Layers or all regular Data Layers - both are actionable, so the entry is enabled.
+							return !SelectedDataLayers.IsEmpty() && !bSelectedDataLayersContainsLocked && !bSelectionMixesExternalAndRegular;
 						})
 					), EUserInterfaceActionType::Button, NAME_None, LOCTEXT("Delete", "Delete"));
 

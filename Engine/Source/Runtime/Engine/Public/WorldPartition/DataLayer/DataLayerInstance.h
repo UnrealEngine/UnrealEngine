@@ -112,6 +112,7 @@ public:
 	ENGINE_API virtual bool CanAddActor(AActor* Actor, FText* OutReason = nullptr) const;
 	ENGINE_API virtual bool CanRemoveActor(AActor* Actor, FText* OutReason = nullptr) const;
 	ENGINE_API virtual bool CanBeInActorEditorContext() const;
+	UE_DEPRECATED(6.0, "Test IsA<UExternalDataLayerInstance>() directly, or use UDataLayerEditorSubsystem::RemoveExternalDataLayerInstanceFromWorld for EDL removal.")
 	virtual bool CanBeRemoved() const { return true; }
 	virtual bool CanEditDataLayerShortName() const { return false; }
 	virtual bool SupportsActorFilters() const { return false; }

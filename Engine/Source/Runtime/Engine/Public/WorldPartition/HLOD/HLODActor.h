@@ -169,6 +169,7 @@ protected:
 	ENGINE_API virtual void RerunConstructionScripts() override;
 	virtual bool CanEditChange(const FProperty* InProperty) const override { return false; }
 	virtual bool CanEditChangeComponent(const UActorComponent* Component, const FProperty* InProperty) const override { return false; }
+	ENGINE_API virtual bool CanDeleteSelectedActor(FText& OutReason) const override;
 #endif
 	//~ End UObject Interface.
 

@@ -34,6 +34,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
+#include "WorldPartition/WorldPartitionActorDeletionScope.h"
 #include "WorldPartition/HLOD/HLODStats.h"
 #include "WorldPartition/HLOD/HLODUtils.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
@@ -55,6 +56,15 @@ const FName AWorldPartitionHLOD::NAME_HLODHash_AssetTag(TEXT("HLODActor_HLODHash
 FWorldPartitionHLODBuildEventDelegate AWorldPartitionHLOD::HLODBuildEventDelegate;
 FWorldPartitionHLODActorEditorRegisteredDelegate AWorldPartitionHLOD::HLODActorEditorRegisteredDelegate;
 FWorldPartitionHLODActorEditorUnregisteredDelegate AWorldPartitionHLOD::HLODActorEditorUnregisteredDelegate;
+
+bool AWorldPartitionHLOD::CanDeleteSelectedActor(FText& OutReason) const
+{
+	if (FScopedAllowNonUserManagedActorDeletion::IsAllowed())
+	{
+		return true;
+	}
+	return Super::CanDeleteSelectedActor(OutReason);
+}
 #endif
 
 AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitializer)

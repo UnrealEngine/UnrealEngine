@@ -77,6 +77,8 @@ private:
 	// Used in editor
 	UE_API UActorDescContainerInstance* RegisterExternalDataLayerActorDescContainer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
 	UE_API bool UnregisterExternalDataLayerActorDescContainer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	// Returns the registered actor descriptor container instance for the given EDL asset in this world (or nullptr if not injected).
+	UE_API UActorDescContainerInstance* GetActorDescContainerInstance(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
 	UE_API bool ValidateOnActorExternalDataLayerAssetChanged(AActor* InActor);
 	UE_API bool RegisterExternalDataLayerInstance(UExternalDataLayerInstance* InExternalDataLayerInstance);
 	UE_API bool UnregisterExternalDataLayerInstance(UExternalDataLayerInstance* InExternalDataLayerInstance);

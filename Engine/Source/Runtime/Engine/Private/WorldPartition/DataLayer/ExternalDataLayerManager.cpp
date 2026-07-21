@@ -810,6 +810,11 @@ bool UExternalDataLayerManager::UnregisterExternalDataLayerActorDescContainer(co
 	return bSuccess;
 }
 
+UActorDescContainerInstance* UExternalDataLayerManager::GetActorDescContainerInstance(const UExternalDataLayerAsset* InExternalDataLayerAsset) const
+{
+	return EDLContainerMap.FindRef(InExternalDataLayerAsset);
+}
+
 bool UExternalDataLayerManager::UnregisterExternalDataLayerInstance(UExternalDataLayerInstance* InExternalDataLayerInstance)
 {
 	check(InExternalDataLayerInstance);
