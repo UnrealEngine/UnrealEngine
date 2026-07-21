@@ -154,6 +154,9 @@ public:
 	/** True when streaming has been requested on landscape textures. */
 	bool bTextureStreamingRequested = false;
 
+	/** Tracks how many frames we've waited for shader compilation. Used to detect and timeout hung shader compilation. */
+	int32 ShaderCompilationRetryCount = 0;
+
 	/** True when grass map generation has been scheduled on the render thread. */
 	bool bGenerationScheduled = false;
 

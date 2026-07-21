@@ -23,6 +23,7 @@
 #include "LandscapeGrassWeightExporter.h"
 #include "LandscapeProxy.h"
 #include "LandscapeUtils.h"
+#include "Materials/MaterialInstance.h"
 #include "RenderCaptureInterface.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -996,8 +997,25 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 				return true;
 			}
 
-			bAllReady &= LandscapeComponent->IsRegistered();
-			bAllReady &= LandscapeComponent->CanRenderGrassMap();
+			if (!LandscapeComponent->IsRegistered())
+			{
+				bAllReady = false;
+			}
+			else if (!LandscapeComponent->CanRenderGrassMap())
+			{
+#if WITH_EDITOR
+				// Actively submit shader compilation; landscape materials lack callback-based tracking unlike ComputeFramework
+				if (UMaterialInstance* MaterialInstance = LandscapeComponent->GetMaterialInstance(0))
+				{
+					if (FMaterialResource* MaterialResource = MaterialInstance->GetMaterialResource(LandscapeComponent->GetWorld()->GetShaderPlatform()))
+					{
+						// Submit shader compilation jobs at high priority
+						MaterialResource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::High);
+					}
+				}
+#endif
+				bAllReady = false;
+			}
 		}
 
 		if (bAllReady)
@@ -1017,6 +1035,12 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 		
 		if (!bAllReady)
 		{
+			// Warn after 1000 frames to make slow shader compilation visible
+			if (++Context->ShaderCompilationRetryCount == 1000)
+			{
+				UE_LOG(LogPCG, Warning, TEXT("Still waiting for landscape material shaders to compile after 1000 frames"));
+			}
+
 #if UE_ENABLE_DEBUG_DRAWING
 			if (PCGSystemSwitches::CVarPCGDebugDrawGeneratedCells.GetValueOnGameThread())
 			{
