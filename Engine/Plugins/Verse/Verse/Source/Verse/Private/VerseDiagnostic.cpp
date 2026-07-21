@@ -4,9 +4,13 @@
 #include "VerseDiagnosable.h"
 #include "HAL/Platform.h"
 #include "uLang/Common/Text/Unicode.h"
+#if WITH_VERSE_BPVM
+#include "VerseRuntimeType.h"
+#endif
 #include "Verse.Verse.gen.h"
 #include "Verse.diagnosable.gen.ipp"
 #include "Verse.diagnostic.gen.ipp"
+#include "VersePredicts.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -38,6 +42,53 @@ namespace
 	};
 
 	TSharedPtr<FDiagnosablePrintHandler> DiagnosablePrintHandler;
+
+	verse::string GetPredictsDiagnosticString(const FVerseValue& Value)
+	{
+#if WITH_VERSE_BPVM
+		auto&& GetCTypeDiagnosticString = [](const auto& TypedValue)
+		{
+			TUtf8StringBuilder<128> Builder;
+			UE::Verse::Private::AppendDiagnosticStringForCType(Builder, TypedValue, 0);
+			return FUtf8StringViewToVerseString(Builder.ToView());
+		};
+
+		if (!Value.IsInitialized())
+		{
+			return verse::string{"Uninitialized"};
+		}
+		if (Value.Is<bool>())
+		{
+			return GetCTypeDiagnosticString(Value.AsChecked<bool>());
+		}
+		if (Value.Is<int64>())
+		{
+			return GetCTypeDiagnosticString(Value.AsChecked<int64>());
+		}
+		if (Value.Is<double>())
+		{
+			return GetCTypeDiagnosticString(Value.AsChecked<double>());
+		}
+		if (Value.Is<verse::string>())
+		{
+			return GetCTypeDiagnosticString(Value.AsChecked<verse::string>());
+		}
+		if (UObject* Object = Value.ExtractUObject())
+		{
+			if (VersePredicts().ClientShouldAbortOnAccessOf(Object))
+			{
+				return verse::string{"<invalid object>"};
+			}
+
+			return FStringToVerseString(GetFullNameSafe(Object));
+		}
+
+		return verse::string{"<unavailable on clients>"};
+#else
+		unimplemented();
+		return verse::string{};
+#endif
+	}
 }
 
 namespace verse
@@ -54,6 +105,11 @@ namespace verse::Verse
 {
 	TNonNullPtr<diagnostic> ToDiagnostic(FVerseValue const& Value)
 	{
+		if (VersePredicts().IsRunningInClientPredictsContext())
+		{
+			return diagnostic::New(GetPredictsDiagnosticString(Value));
+		}
+
 		return diagnostic::New(Value.GetDiagnosticString());
 	}
 
