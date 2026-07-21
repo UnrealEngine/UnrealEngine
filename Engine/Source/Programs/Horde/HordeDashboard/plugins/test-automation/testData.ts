@@ -1702,7 +1702,7 @@ export class TestDataHandler {
                 const sessionDetails = await fetcherVersion.fetchTestData(testDataId);
                 if (sessionDetails) {
                     this.testTestData.set(testDataId, sessionDetails)
-                    this.query(sessionDetails.streamId).then(() => {
+                    this.query(sessionDetails.streamId, sessionDetails.streamId !== this.stream).then(() => {
                         const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
                         sessionDetails.session = session;
                     });
