@@ -189,6 +189,11 @@ void FRecvStats::Sample(uint32 NowMs, FLoopPerf& Out) const
 
 	// Time to first byte
 	Out.TtfbSamples = TtfbSamples.load(std::memory_order_relaxed);
+
+	// Marker is a one-second bucket count taken straight from the loop clock, so it advances every second whether or
+	// not traffic arrived. A caller diffs it against a prior sample to learn how many buckets elapsed since. Idle
+	// buckets still advance it and read back as zero throughput above.
+	Out.RecvSampleMarker = NowQuantMs / BucketMs;
 }
 
 
@@ -261,6 +266,12 @@ uint32 FLoopPerf::GetTimeToFirstByteMs() const
 		Prev = Value;
 	}
 	return Accumulator >> 3;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FLoopPerf::GetRecvSampleMarker() const
+{
+	return RecvSampleMarker;
 }
 
 
