@@ -654,6 +654,15 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 			TEXT("ComputeDeterministicLightingGuid failed for %s immediately after render data build (missing RenderData or empty DerivedDataKey); LightingGuid may be stale/non-deterministic."),
 			*GetPathName());
 	}
+	else
+	{
+		// Render data was a cache hit (no geometry rebuild), but a change that feeds the lighting guid yet not the
+		// derived data key - LightMapResolution, LightMapCoordinateIndex, or a section's Cast Shadow flag - may
+		// still have occurred. Recompute here, on the build path where the render data is already in hand, so that
+		// callers (PostEditChangeProperty, PostDuplicate) do not have to recompute it themselves and force a
+		// blocking wait on the async build to keep the guid current (which hangs the editor during interactive edits).
+		ComputeDeterministicLightingGuid();
+	}
 
 	return bHasRenderDataChanged;
 }

@@ -3664,27 +3664,6 @@ bool UStaticMesh::ComputeDeterministicLightingGuid()
 }
 #endif // WITH_EDITOR
 
-void UStaticMesh::PostDuplicate(bool bDuplicateForPIE)
-{
-	Super::PostDuplicate(bDuplicateForPIE);
-
-	if (!bDuplicateForPIE)
-	{
-#if WITH_EDITOR
-		// LightingGuid is a deterministic content hash (see ComputeDeterministicLightingGuid).
-		// During cook (e.g. World Partition cell instancing) the duplicate copies a source whose guid is already
-		// a deterministic content hash of the same geometry, so inheriting it is correct and avoids recomputing
-		// before the duplicate's render data is necessarily built. Outside cook, recompute so an editor-duplicated
-		// asset picks up its own build inputs. A false return (render data not built yet) is benign here: the
-		// copied source guid IS the content hash of the identical content, and any later build recomputes.
-		if (!IsRunningCookCommandlet())
-		{
-			ComputeDeterministicLightingGuid();
-		}
-#endif // WITH_EDITOR
-	}
-}
-
 static void SerializeReductionSettingsForDDC(FArchive& Ar, FMeshReductionSettings& ReductionSettings)
 {
 	// Note: this serializer is only used to build the mesh DDC key, no versioning is required
@@ -5848,11 +5827,6 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 	BuildParameters.bInRebuildUVChannelData = true;
 	BuildParameters.bInEnforceLightmapRestrictions = true;
 	Build(BuildParameters);
-
-	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
-	{
-		ComputeDeterministicLightingGuid();
-	}
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UStaticMesh, bHasNavigationData)
 		|| PropertyName == UStaticMesh::GetBodySetupName())
