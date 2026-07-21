@@ -22,17 +22,23 @@ namespace UE::NNE
 namespace UE::NNERuntimeCoreML::Private
 {
 
-template <class InstanceType>
-class FModelInstanceCoreMLBase : public InstanceType
+enum class EComputeDevice : uint8
+{
+	CPU,
+	GPU,
+	NPU
+};
+
+class FModelInstanceCoreML : public NNE::IModelInstanceCPU, public NNE::IModelInstanceGPU, public NNE::IModelInstanceNPU
 {
 public:
-	FModelInstanceCoreMLBase() = default;
-	virtual ~FModelInstanceCoreMLBase();
+	FModelInstanceCoreML();
+	virtual ~FModelInstanceCoreML();
 
 	using ESetInputTensorShapesStatus = UE::NNE::IModelInstanceCPU::ESetInputTensorShapesStatus;
 	using ERunSyncStatus = UE::NNE::IModelInstanceCPU::ERunSyncStatus;
 	
-	bool Init(TConstArrayView64<uint8> ModelData);
+	bool Init(TConstArrayView64<uint8> ModelData, EComputeDevice ComputeDevice);
 
 	virtual TConstArrayView<NNE::FTensorDesc> GetInputTensorDescs() const override;
 	virtual TConstArrayView<NNE::FTensorDesc> GetOutputTensorDescs() const override;
@@ -48,64 +54,23 @@ private:
 	TArray<NNE::FTensorDesc>	OutputTensorDescs;
 	bool bOutputTensorDescsValid = false;
 #if defined(__APPLE__)
-	MLModel *					CoreMLModelInstance;
+	MLModel* CoreMLModelInstance;
 #endif
 };
 
-class FModelInstanceCoreMLCpu : public FModelInstanceCoreMLBase<NNE::IModelInstanceCPU>
+class FModelCoreML : public NNE::IModelCPU, public NNE::IModelGPU, public NNE::IModelNPU
 {
 public:
-	FModelInstanceCoreMLCpu() = default;
-	virtual ~FModelInstanceCoreMLCpu() = default;
-};
-
-class FModelInstanceCoreMLGpu : public FModelInstanceCoreMLBase<NNE::IModelInstanceGPU>
-{
-public:
-	FModelInstanceCoreMLGpu() = default;
-	virtual ~FModelInstanceCoreMLGpu() = default;
-};
-
-class FModelInstanceCoreMLNpu : public FModelInstanceCoreMLBase<NNE::IModelInstanceNPU>
-{
-public:
-	FModelInstanceCoreMLNpu() = default;
-	virtual ~FModelInstanceCoreMLNpu() = default;
-};
-
-class FModelCoreMLCpu : public NNE::IModelCPU
-{
-public:
-	FModelCoreMLCpu(TSharedRef<NNE::FSharedModelData> InModelData);
-	virtual ~FModelCoreMLCpu() = default;
+	FModelCoreML(TSharedRef<NNE::FSharedModelData> InModelData) : ModelData(InModelData) {};
+	virtual ~FModelCoreML() = default;
 
 	virtual TSharedPtr<NNE::IModelInstanceCPU> CreateModelInstanceCPU() override;
-
-private:
-	TSharedRef<NNE::FSharedModelData> ModelData;
-};
-
-class FModelCoreMLGpu : public NNE::IModelGPU
-{
-public:
-	FModelCoreMLGpu(TSharedRef<NNE::FSharedModelData> InModelData);
-	virtual ~FModelCoreMLGpu() = default;
-
 	virtual TSharedPtr<NNE::IModelInstanceGPU> CreateModelInstanceGPU() override;
-
-private:
-	TSharedRef<NNE::FSharedModelData> ModelData;
-};
-
-class FModelCoreMLNpu : public NNE::IModelNPU
-{
-public:
-	FModelCoreMLNpu(TSharedRef<NNE::FSharedModelData> InModelData);
-	virtual ~FModelCoreMLNpu() = default;
-
 	virtual TSharedPtr<NNE::IModelInstanceNPU> CreateModelInstanceNPU() override;
 
 private:
+	TSharedPtr<FModelInstanceCoreML> CreateModelInstance(EComputeDevice ComputeDevice);
+
 	TSharedRef<NNE::FSharedModelData> ModelData;
 };
 	

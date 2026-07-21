@@ -21,9 +21,6 @@ public:
 	virtual ~UNNERuntimeCoreML() = default;
 
 #ifdef WITH_NNE_RUNTIME_COREML
-	static FGuid GUID;
-	static int32 Version;
-
 	//~ Begin INNERuntime Interface
 	virtual FString GetRuntimeName() const override;
 	virtual ECanCreateModelDataStatus CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override;

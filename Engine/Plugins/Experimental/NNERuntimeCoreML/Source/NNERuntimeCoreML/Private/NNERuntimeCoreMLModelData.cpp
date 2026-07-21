@@ -9,10 +9,19 @@ namespace UE::NNERuntimeCoreML
 {
 	bool FModelData::Load(TConstArrayView64<uint8> InData)
 	{
+		uint32 Magic;
+		uint32 Version;
+
 		FMemoryReaderView Reader(InData, /*bIsPersistent*/true);
-		Reader << GUID;
+		Reader << Magic;
 		Reader << Version;
+		if (Reader.IsError() || Magic != FormatMagic || Version != FormatVersion)
+		{
+			return false;
+		}
+
 		Reader << ModelType;
+		Reader << FileId;
 
 		const int64 Offset = Reader.Tell();
 		if (Reader.IsError() || Offset > InData.Num())
@@ -27,17 +36,16 @@ namespace UE::NNERuntimeCoreML
 
 	bool FModelData::Store(TArray64<uint8>& OutData)
 	{
+		uint32 Magic = FormatMagic;
+		uint32 Version = FormatVersion;
+
 		FMemoryWriter64 Writer(OutData, /*bIsPersistent*/true);
-		Writer << GUID;
+		Writer << Magic;
 		Writer << Version;
 		Writer << ModelType;
+		Writer << FileId;
 		Writer.Serialize((void*)FileDataView.GetData(), FileDataView.Num());
 		
 		return !Writer.IsError();
-	}
-
-	bool FModelData::CheckGUIDAndVersion(const FGuid& ReferenceGUID, int32 ReferenceVersion) const
-	{
-		return ReferenceGUID == GUID && ReferenceVersion == Version;
 	}
 }

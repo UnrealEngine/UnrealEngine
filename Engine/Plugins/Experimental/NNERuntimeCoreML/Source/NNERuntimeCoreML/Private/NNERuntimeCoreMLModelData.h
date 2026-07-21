@@ -16,19 +16,21 @@ namespace UE::NNERuntimeCoreML
 	class FModelData
 	{
 	public:
-		FGuid GUID;
 
-		int32 Version = 0;
+		static constexpr uint32 FormatMagic = uint32('C') | (uint32('O') << 8) | (uint32('M') << 16) | (uint32('L') << 24);
+		static constexpr uint32 FormatVersion = 3;
 
 		EModelType ModelType = EModelType::MLModel;
+
+		FGuid FileId;
 		
 		// Non-owning view into file data. On saving, copy of file data is written. When loading, points to source passed to Load().
 		TConstArrayView64<uint8> FileDataView;
 
+		// Tries to load FModelData from serialized buffer.
+		// Returns true if loading was successfull and the serialized buffer was stored with the latest version
 		bool Load(TConstArrayView64<uint8> InData);
 
 		bool Store(TArray64<uint8>& OutData);
-
-		bool CheckGUIDAndVersion(const FGuid& ReferenceGUID, int32 ReferenceVersion) const;
 	};
 }

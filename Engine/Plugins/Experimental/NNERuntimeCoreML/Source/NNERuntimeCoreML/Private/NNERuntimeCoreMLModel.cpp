@@ -54,24 +54,16 @@ namespace Detail
 {
 #if defined(__APPLE__)
 
-	template< typename T > 
-	struct InstanceTypeTrait{ 
-	};
-
-	template<> 
-	struct InstanceTypeTrait<UE::NNE::IModelInstanceCPU>{ 
-		static MLComputeUnits GetComputeUnits() { return MLComputeUnitsCPUOnly; }
-	};
-
-	template<> 
-	struct InstanceTypeTrait<UE::NNE::IModelInstanceGPU>{ 
-		static MLComputeUnits GetComputeUnits() { return MLComputeUnitsCPUAndGPU; }
-	};
-
-	template<> 
-	struct InstanceTypeTrait<UE::NNE::IModelInstanceNPU>{ 
-		static MLComputeUnits GetComputeUnits() { return MLComputeUnitsCPUAndNeuralEngine; }
-	};
+	static MLComputeUnits GetComputeUnits(EComputeDevice ComputeDevice)
+	{
+		switch(ComputeDevice)
+		{
+			case EComputeDevice::CPU: return MLComputeUnitsCPUOnly;
+			case EComputeDevice::GPU: return MLComputeUnitsCPUAndGPU;
+			case EComputeDevice::NPU: return MLComputeUnitsCPUAndNeuralEngine;
+			default: checkNoEntry();  return MLComputeUnitsCPUOnly;
+		}
+	}
 
 	FString GenerateUniqueTempDirPath(const FString& BasePath)
 	{
@@ -189,16 +181,16 @@ namespace Detail
 	bool GetTensorDescFromMLDescription(
 		TArray<NNE::FTensorDesc>& OutTensorDescs,
 		bool& bOutAllTensorDescsValid,
-		const NSDictionary<NSString* ,MLFeatureDescription *>* FeatureDictionary, 
+		const NSDictionary<NSString*, MLFeatureDescription*>* FeatureDictionary, 
 		const bool AreUndefinedShapesAnError, 
 		const FString& Context)
 	{
 		OutTensorDescs.Reset();
 		bOutAllTensorDescsValid = true;
 		
-		if (FeatureDictionary == nullptr)
+		if (FeatureDictionary == nil)
 		{
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Invalid feature dictionary for model %ls. Was nullptr expecting a valid dictionary.", *Context);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Invalid feature dictionary for model %ls. Was nil expecting a valid dictionary.", *Context);
 			return false;
 		}
 
@@ -314,22 +306,26 @@ namespace Detail
 #endif // defined(__APPLE__)
 } // namespace Detail
 
-template <class InstanceType>
-FModelInstanceCoreMLBase<InstanceType>::~FModelInstanceCoreMLBase()
+FModelInstanceCoreML::FModelInstanceCoreML()
+{
+#if defined(__APPLE__)
+	CoreMLModelInstance = nil;
+#endif // defined(__APPLE__)
+}
+
+FModelInstanceCoreML::~FModelInstanceCoreML()
 {
 #if defined(__APPLE__)
 	[CoreMLModelInstance release];
 #endif // defined(__APPLE__)
 }
 
-template <class InstanceType>
-TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLBase<InstanceType>::GetInputTensorDescs() const
+TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreML::GetInputTensorDescs() const
 {
 	return InputTensorDescs;
 }
 
-template <class InstanceType>
-TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLBase<InstanceType>::GetOutputTensorDescs() const
+TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreML::GetOutputTensorDescs() const
 {
 	if(bOutputTensorDescsValid)
 	{
@@ -338,20 +334,17 @@ TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLBase<InstanceType>::GetOut
 	return {};
 }
 
-template <class InstanceType>
-TConstArrayView<NNE::FTensorShape> FModelInstanceCoreMLBase<InstanceType>::GetInputTensorShapes() const
+TConstArrayView<NNE::FTensorShape> FModelInstanceCoreML::GetInputTensorShapes() const
 {
 	return InputTensorShapes;
 }
 
-template <class InstanceType>
-TConstArrayView<NNE::FTensorShape> FModelInstanceCoreMLBase<InstanceType>::GetOutputTensorShapes() const
+TConstArrayView<NNE::FTensorShape> FModelInstanceCoreML::GetOutputTensorShapes() const
 {
 	return OutputTensorShapes;
 }
 
-template <class InstanceType>
-FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<InstanceType>::SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes)
+FModelInstanceCoreML::ESetInputTensorShapesStatus FModelInstanceCoreML::SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes)
 {
 	InputTensorShapes.Reset(InInputShapes.Num());
 	OutputTensorShapes.Reset();
@@ -359,7 +352,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 	if (InInputShapes.Num() != InputTensorDescs.Num())
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Number of input shapes does not match number of input tensors");
-		return FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus::Fail;
+		return ESetInputTensorShapesStatus::Fail;
 	}
 
 	for (int32 i = 0; i < InInputShapes.Num(); ++i)
@@ -368,7 +361,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 		if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
 		{
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Input shape does not match input tensor %ls of index %d", *SymbolicDesc.GetName(), i);
-			return FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus::Fail;
+			return ESetInputTensorShapesStatus::Fail;
 		}
 	}
 		
@@ -388,11 +381,10 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 		OutputTensorShapes.Reset();
 	}
 
-	return FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus::Ok;
+	return ESetInputTensorShapesStatus::Ok;
 }
 
-template <class InstanceType>
-FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::RunSync(TConstArrayView<NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<NNE::FTensorBindingCPU> InOutputBindings)
+FModelInstanceCoreML::ERunSyncStatus FModelInstanceCoreML::RunSync(TConstArrayView<NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<NNE::FTensorBindingCPU> InOutputBindings)
 {
 #if defined(__APPLE__)
 	SCOPED_AUTORELEASE_POOL;
@@ -400,7 +392,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	if (InputTensorShapes.IsEmpty())
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Input shapes are not set, please call SetInputTensorShapes.");
-		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		return ERunSyncStatus::Fail;
 	}
 
 	check(InputTensorDescs.Num() == InputTensorShapes.Num());
@@ -408,13 +400,13 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	if (InInputBindings.Num() != InputTensorDescs.Num())
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Input bindings need to match input tensor descriptor count (got %d, expected %d).", InInputBindings.Num(), InputTensorDescs.Num());
-		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		return ERunSyncStatus::Fail;
 	}
 
 	if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputTensorDescs.Num())
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Output binding can be empty or needs to match output feature count (got %d, expected %d).", InOutputBindings.Num(), OutputTensorDescs.Num());
-		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		return ERunSyncStatus::Fail;
 	}
 	
 	NSMutableDictionary<NSString*, MLFeatureValue*>* InputFeatureValueByNames = [NSMutableDictionary dictionaryWithCapacity:InInputBindings.Num()];
@@ -424,7 +416,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 		if (!InInputBindings[i].Data)
 		{
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Input binding of %ls is null.", *InputTensorDescs[i].GetName());
-			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+			return ERunSyncStatus::Fail;
 		}
 		uint64 MinBufferSize = InputTensorShapes[i].Volume() * NNE::GetTensorDataTypeSizeInBytes(InputTensorDescs[i].GetDataType());
 		if (InInputBindings[i].SizeInBytes < MinBufferSize)
@@ -432,20 +424,20 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 			UE_LOGF(LogNNERuntimeCoreML, Error, 
 				    "Input binding of %ls is to small. Required %lu got %lu.", 
 					*InputTensorDescs[i].GetName(), MinBufferSize, InInputBindings[i].SizeInBytes);
-			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+			return ERunSyncStatus::Fail;
 		}
-		NSError* ErrorCreatingInput = nullptr;
+		NSError* ErrorCreatingInput = nil;
 		MLMultiArray* InputMultiArray = Detail::CreateMLMultiArray(
 			InputTensorShapes[i], 
 			InputTensorDescs[i].GetDataType(), 
 			InInputBindings[i].Data, 
 			ErrorCreatingInput
 		);
-		if (ErrorCreatingInput != nullptr)
+		if (ErrorCreatingInput != nil)
 		{
 			FString Error = [ErrorCreatingInput localizedDescription];
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to create input tensor '%ls' with error: %ls", *InputTensorDescs[i].GetName(), *Error);
-			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+			return ERunSyncStatus::Fail;
 		}
 
 		[InputFeatureValueByNames setObject:[MLFeatureValue featureValueWithMultiArray:InputMultiArray] forKey:[NSString stringWithFString:InputTensorDescs[i].GetName()]];
@@ -455,21 +447,21 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	InputFeatureProvider.featureByNames = InputFeatureValueByNames;
 	
 	// Running inference
-	NSError* ErrorRunningInference = nullptr;
+	NSError* ErrorRunningInference = nil;
 	MLPredictionOptions* PredictionOptions = [[[MLPredictionOptions alloc] init] autorelease];
 	
 	id<MLFeatureProvider> OutFeatureProvider = [CoreMLModelInstance predictionFromFeatures:InputFeatureProvider options:PredictionOptions error:&ErrorRunningInference];
 	
-	if (ErrorRunningInference != nullptr)
+	if (ErrorRunningInference != nil)
 	{
 		FString Error = [ErrorRunningInference localizedDescription];
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to run inference (%ls)", *Error);
-		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		return ERunSyncStatus::Fail;
 	}
 	if (!OutFeatureProvider) 
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "No output feature provider was returned");
-		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+		return ERunSyncStatus::Fail;
 	}
 	
 	OutputTensorShapes.Reset();
@@ -485,7 +477,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 		if (DataType == ENNETensorDataType::None)
 		{
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Output feature '%ls' has unsupported data type", *OutputTensorDescs[i].GetName());
-			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+			return ERunSyncStatus::Fail;
 		}
 		
 		OutputTensorShapes.Emplace(Shape);
@@ -518,13 +510,13 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 					defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
 				if (@available(macOS 15, iOS 18, *))
 				{
-					NSError* ErrorCreatingOutput = nullptr;
+					NSError* ErrorCreatingOutput = nil;
 					MLMultiArray* DenseOutputMultiArray = Detail::CreateMLMultiArray(Shape, DataType, InOutputBindings[i].Data, ErrorCreatingOutput);
-					if (ErrorCreatingOutput != nullptr)
+					if (ErrorCreatingOutput != nil)
 					{
 						FString Error = [ErrorCreatingOutput localizedDescription];
 						UE_LOGF(LogNNERuntimeCoreML, Error, "Output feature '%ls' creation failed with error: %ls", *OutputTensorDescs[i].GetName(), *Error);
-						return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+						return ERunSyncStatus::Fail;
 					}
 					[OutputMultiArray transferToMultiArray:DenseOutputMultiArray];
 					bUseMemcopy = false;
@@ -545,13 +537,13 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 						if (bTensorToSmall)
 						{
 							UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to copy output tensor '%ls' because source buffer is to small", *OutputTensorDescs[i].GetName());
-							return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+							return ERunSyncStatus::Fail;
 						}
 					}
 					else
 					{
 						UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to copy output tensor '%ls' because the values are not contiguous. Use Mac OS 15.0 or later to support none contiguouse output tensors", *OutputTensorDescs[i].GetName());
-						return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+						return ERunSyncStatus::Fail;
 					}
 				}
 			}
@@ -559,14 +551,13 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	}
 	bOutputTensorDescsValid = true;
 	
-	return FModelInstanceCoreMLCpu::ERunSyncStatus::Ok;
+	return ERunSyncStatus::Ok;
 #else // !defined(__APPLE__)
-	return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
+	return ERunSyncStatus::Fail;
 #endif // defined(__APPLE__)
 }
 
-template <class InstanceType>
-bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> ModelData)
+bool FModelInstanceCoreML::Init(TConstArrayView64<uint8> ModelData, EComputeDevice ComputeDevice)
 {
 	SCOPED_NAMED_EVENT_TEXT("FModelInstanceCoreMLBase::Init", FColor::Magenta);
 
@@ -625,9 +616,9 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	
 	// Compile the model with CoreML and cleanup temp directory
 	NSURL* ModelURL = [NSURL fileURLWithPath:[NSString stringWithFString:Filepath]];
-	NSError* ErrorCompilationObj = nullptr;
+	NSError* ErrorCompilationObj = nil;
 	NSURL* CompiledModelURL = [MLModel compileModelAtURL:ModelURL error:&ErrorCompilationObj];
-	if (ErrorCompilationObj != nullptr)
+	if (ErrorCompilationObj != nil)
 	{
 		IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
 		FString Error = [ErrorCompilationObj localizedDescription];
@@ -640,14 +631,14 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	}
 
 	// Create the model instance from the compiled model.
-	NSError* ErrorCreationObj = nullptr;
+	NSError* ErrorCreationObj = nil;
 	MLModelConfiguration* ModelConfiguration = [[[MLModelConfiguration alloc] init] autorelease];
 	
-	ModelConfiguration.computeUnits = Detail::InstanceTypeTrait<InstanceType>::GetComputeUnits();
+	ModelConfiguration.computeUnits = Detail::GetComputeUnits(ComputeDevice);
 	
 	MLModel* ModelInstance = [MLModel modelWithContentsOfURL:CompiledModelURL configuration:ModelConfiguration error:&ErrorCreationObj];
 	
-	if (ErrorCreationObj != nullptr)
+	if (ErrorCreationObj != nil)
 	{
 		FString Error = [ErrorCreationObj localizedDescription];
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to make an instance from compiled model (%ls)", *Error);
@@ -682,61 +673,33 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 #endif // defined(__APPLE__)
 }
 
-TSharedPtr<NNE::IModelInstanceCPU> FModelCoreMLCpu::CreateModelInstanceCPU()
+TSharedPtr<FModelInstanceCoreML> FModelCoreML::CreateModelInstance(EComputeDevice ComputeDevice)
 {
-	TSharedPtr<FModelInstanceCoreMLCpu> ModelInstance = MakeShared<FModelInstanceCoreMLCpu>();
-	bool IsModelInitialized = ModelInstance->Init(ModelData->GetView());
+	TSharedPtr<FModelInstanceCoreML> ModelInstance = MakeShared<FModelInstanceCoreML>();
+	bool IsModelInitialized = ModelInstance->Init(ModelData->GetView(), ComputeDevice);
 	
 	if (!IsModelInitialized)
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot initialize model instance");
-		return TSharedPtr<NNE::IModelInstanceCPU>();
+		return TSharedPtr<FModelInstanceCoreML>();
 	}
 
 	return ModelInstance;
 }
 
-TSharedPtr<NNE::IModelInstanceGPU> FModelCoreMLGpu::CreateModelInstanceGPU()
+TSharedPtr<NNE::IModelInstanceCPU> FModelCoreML::CreateModelInstanceCPU()
 {
-	TSharedPtr<FModelInstanceCoreMLGpu> ModelInstance = MakeShared<FModelInstanceCoreMLGpu>();
-	bool IsModelInitialized = ModelInstance->Init(ModelData->GetView());
-	
-	if (!IsModelInitialized)
-	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot initialize model instance");
-		return TSharedPtr<NNE::IModelInstanceGPU>();
-	}
-
-	return ModelInstance;
+	return CreateModelInstance(EComputeDevice::CPU);
 }
 
-TSharedPtr<NNE::IModelInstanceNPU> FModelCoreMLNpu::CreateModelInstanceNPU()
+TSharedPtr<NNE::IModelInstanceGPU> FModelCoreML::CreateModelInstanceGPU()
 {
-	TSharedPtr<FModelInstanceCoreMLNpu> ModelInstance = MakeShared<FModelInstanceCoreMLNpu>();
-	bool IsModelInitialized = ModelInstance->Init(ModelData->GetView());
-	
-	if (!IsModelInitialized)
-	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot initialize model instance");
-		return TSharedPtr<NNE::IModelInstanceNPU>();
-	}
-
-	return ModelInstance;
+	return CreateModelInstance(EComputeDevice::GPU);
 }
 
-FModelCoreMLCpu::FModelCoreMLCpu(TSharedRef<UE::NNE::FSharedModelData> InModelData) :
-	ModelData(InModelData)
+TSharedPtr<NNE::IModelInstanceNPU> FModelCoreML::CreateModelInstanceNPU()
 {
-}
-
-FModelCoreMLGpu::FModelCoreMLGpu(TSharedRef<UE::NNE::FSharedModelData> InModelData) :
-	ModelData(InModelData)
-{
-}
-
-FModelCoreMLNpu::FModelCoreMLNpu(TSharedRef<UE::NNE::FSharedModelData> InModelData) :
-	ModelData(InModelData)
-{
+	return CreateModelInstance(EComputeDevice::NPU);
 }
 	
 } // namespace UE::NNERuntimeCoreML::Private

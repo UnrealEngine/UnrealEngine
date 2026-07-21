@@ -12,28 +12,46 @@
 #include "NNERuntimeCoreMLModelData.h"
 #include "NNERuntimeCoreMLNPUHelper.h"
 
-FGuid UNNERuntimeCoreML::GUID = FGuid((int32)'C', (int32)'O', (int32)'M', (int32)'L');
-int32 UNNERuntimeCoreML::Version = 0x00000002;
-
 namespace UE::NNERuntimeCoreML::Private::Details
 {
-	template <class CanCreateModelStatus> CanCreateModelStatus CanCreateModel(const TObjectPtr<UNNEModelData> ModelData, const FString& RuntimeName)
+	UE::NNE::EResultStatus CanCreateModel(const TObjectPtr<UNNEModelData> ModelData, const FString& RuntimeName)
 	{
 		check(ModelData != nullptr);
 
 		const TSharedPtr<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(RuntimeName);
 		if (!SharedData.IsValid())
 		{
-			return CanCreateModelStatus::Fail;
+			return UE::NNE::EResultStatus::Fail;
 		}
 
 		FModelData CoreMLModelData;
-		if (!CoreMLModelData.Load(SharedData->GetView()) || !CoreMLModelData.CheckGUIDAndVersion(UNNERuntimeCoreML::GUID, UNNERuntimeCoreML::Version))
+		if (!CoreMLModelData.Load(SharedData->GetView()))
 		{
-			return CanCreateModelStatus::Fail;
+			return UE::NNE::EResultStatus::Fail;
 		}
 
-		return CanCreateModelStatus::Ok;
+		return UE::NNE::EResultStatus::Ok;
+	}
+
+	TSharedPtr<UE::NNERuntimeCoreML::Private::FModelCoreML> CreateModel(const TObjectPtr<UNNEModelData> ModelData, const FString& RuntimeName)
+	{
+		check(ModelData != nullptr);
+
+		const TSharedPtr<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(RuntimeName);
+		if (!SharedData.IsValid())
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a model with id %ls, since GetModelData failed", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+			return {};
+		}
+
+		FModelData CoreMLModelData;
+		if (!CoreMLModelData.Load(SharedData->GetView()))
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a model with id %ls, since loading of shared data failed", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+			return {};
+		}
+
+		return MakeShared<UE::NNERuntimeCoreML::Private::FModelCoreML>(SharedData.ToSharedRef());
 	}
 } // UE::NNERuntimeCoreML::Private::Details
 
@@ -69,9 +87,8 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 	
 	FModelData ModelData
 	{
-		.GUID = UNNERuntimeCoreML::GUID,
-		.Version = UNNERuntimeCoreML::Version,
 		.ModelType = bIsMLModel ? EModelType::MLModel : EModelType::MLPackage,
+		.FileId = FileId,
 		.FileDataView = FileData
 	};
 	
@@ -87,7 +104,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 
 FString UNNERuntimeCoreML::GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
-	return FileId.ToString(EGuidFormats::Digits) + "-" + UNNERuntimeCoreML::GUID.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(UNNERuntimeCoreML::Version);
+	return FileId.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(UE::NNERuntimeCoreML::FModelData::FormatVersion);
 }
 
 FString UNNERuntimeCoreML::GetRuntimeName() const
@@ -97,62 +114,40 @@ FString UNNERuntimeCoreML::GetRuntimeName() const
 
 UNNERuntimeCoreMLCpuGpu::ECanCreateModelCPUStatus UNNERuntimeCoreMLCpuGpu::CanCreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) const
 {
-	return UE::NNERuntimeCoreML::Private::Details::CanCreateModel<UNNERuntimeCoreMLCpuGpu::ECanCreateModelCPUStatus>(ModelData, GetRuntimeName());
+	return UE::NNERuntimeCoreML::Private::Details::CanCreateModel(ModelData, GetRuntimeName());
 }
 
 UNNERuntimeCoreMLCpuGpu::ECanCreateModelGPUStatus UNNERuntimeCoreMLCpuGpu::CanCreateModelGPU(const TObjectPtr<UNNEModelData> ModelData) const
 {
-	return UE::NNERuntimeCoreML::Private::Details::CanCreateModel<UNNERuntimeCoreMLCpuGpu::ECanCreateModelGPUStatus>(ModelData, GetRuntimeName());
+	return UE::NNERuntimeCoreML::Private::Details::CanCreateModel(ModelData, GetRuntimeName());
 }
 
 UNNERuntimeCoreMLCpuGpuNpu::ECanCreateModelNPUStatus UNNERuntimeCoreMLCpuGpuNpu::CanCreateModelNPU(const TObjectPtr<UNNEModelData> ModelData) const
 {
 	if (!UE::NNERuntimeCoreML::Private::IsNPUAvailable())
+	{
 		return UNNERuntimeCoreMLCpuGpuNpu::ECanCreateModelNPUStatus::Fail;
-
-	return UE::NNERuntimeCoreML::Private::Details::CanCreateModel<UNNERuntimeCoreMLCpuGpuNpu::ECanCreateModelNPUStatus>(ModelData, GetRuntimeName());
+	}
+	return UE::NNERuntimeCoreML::Private::Details::CanCreateModel(ModelData, GetRuntimeName());
 }
 
 TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeCoreMLCpuGpu::CreateModelCPU(const TObjectPtr<UNNEModelData> ModelData)
 {
-	check(ModelData != nullptr);
-	if (CanCreateModelCPU(ModelData) != ECanCreateModelCPUStatus::Ok)
-	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a CPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
-		return TSharedPtr<UE::NNE::IModelCPU>();
-	}
-
-	const TSharedRef<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName()).ToSharedRef();
-
-	return MakeShared<UE::NNERuntimeCoreML::Private::FModelCoreMLCpu>(SharedData);
+	return UE::NNERuntimeCoreML::Private::Details::CreateModel(ModelData, GetRuntimeName());
 }
 
 TSharedPtr<UE::NNE::IModelGPU> UNNERuntimeCoreMLCpuGpu::CreateModelGPU(const TObjectPtr<UNNEModelData> ModelData)
 {
-	check(ModelData != nullptr);
-	if (CanCreateModelGPU(ModelData) != ECanCreateModelGPUStatus::Ok)
-	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a GPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
-		return TSharedPtr<UE::NNE::IModelGPU>();
-	}
-
-	const TSharedRef<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName()).ToSharedRef();
-
-	return MakeShared<UE::NNERuntimeCoreML::Private::FModelCoreMLGpu>(SharedData);
+	return UE::NNERuntimeCoreML::Private::Details::CreateModel(ModelData, GetRuntimeName());
 }
 
 TSharedPtr<UE::NNE::IModelNPU> UNNERuntimeCoreMLCpuGpuNpu::CreateModelNPU(const TObjectPtr<UNNEModelData> ModelData)
 {
-	check(ModelData != nullptr);
-	if (CanCreateModelNPU(ModelData) != ECanCreateModelNPUStatus::Ok)
+	if (!UE::NNERuntimeCoreML::Private::IsNPUAvailable())
 	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a NPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
-		return TSharedPtr<UE::NNE::IModelNPU>();
+		return TSharedPtr<UE::NNE::IModelNPU>{};
 	}
-
-	const TSharedRef<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName()).ToSharedRef();
-
-	return MakeShared<UE::NNERuntimeCoreML::Private::FModelCoreMLNpu>(SharedData);
+	return UE::NNERuntimeCoreML::Private::Details::CreateModel(ModelData, GetRuntimeName());
 }
 
 #endif // WITH_NNE_RUNTIME_COREML
