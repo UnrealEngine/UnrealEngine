@@ -44,6 +44,7 @@
 #if WITH_EDITOR
 #include "Editor/IEditorPreviewPlatformProvider.h"
 #include "Editor/IEditorConfigProvider.h"
+#include "PreviewDeviceScreenGeometry.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogPlayerManagement);
@@ -1245,10 +1246,12 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 		FPlane(0,	0,	0,	1));
 
 #if WITH_EDITOR
-	if (GEditorConfigProvider->GetLevelEditorPlaySettingsDeviceToEmulate().IsEmpty())
+	// Null when running -game (e.g. Standalone Game): only editor engine init registers it. Skip entirely so a
+	// custom safe zone applied by the game (preview device geometry overlay) is not reset every frame.
+	IEditorPreviewPlatformProvider* PreviewPlatformProvider = GetEditorPreviewPlatformProvider();
+	if (PreviewPlatformProvider != nullptr && GEditorConfigProvider->GetLevelEditorPlaySettingsDeviceToEmulate().IsEmpty())
 	{
-		IEditorPreviewPlatformProvider* PreviewPlatformProvider = GetEditorPreviewPlatformProvider();
-		if (PreviewPlatformProvider != nullptr && PreviewPlatformProvider->IsPreviewPlatformActive() && PreviewPlatformProvider->GetAllowConstrainedAspectRatioInPreview())
+		if (PreviewPlatformProvider->IsPreviewPlatformActive() && PreviewPlatformProvider->GetAllowConstrainedAspectRatioInPreview())
 		{
 			float PlatformAspectRatio = PreviewPlatformProvider->GetPreviewConstrainedAspectRatio();
 			if (PreviewPlatformProvider->GetFlipConstrainedAspectRatioInPreview() && PlatformAspectRatio != 0.f)
@@ -1258,7 +1261,14 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 
 			FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(PlatformAspectRatio);
 
-			FMargin Safezones(PreviewPlatformProvider->GetPreviewSafeZones());
+			// Turning off either the geometry or the safe-zone toggle releases the padding so the UI can reclaim the full constrained rect.
+			FMargin Safezones;
+			const FPreviewDeviceScreenGeometry& PreviewGeometry = PreviewPlatformProvider->GetPreviewDeviceGeometry();
+			if (PreviewPlatformProvider->GetShowPreviewDeviceGeometryInPreview() && PreviewPlatformProvider->GetShowPreviewDeviceSafeZonesInPreview() && PreviewGeometry.IsSet())
+			{
+				// Same source and rotation convention as the standalone overlay bootstrap.
+				Safezones = ComputePreviewDeviceSafeZoneMargin(PreviewGeometry, (PreviewPlatformProvider->GetPreviewBaseOrientation() + PreviewPlatformProvider->GetPreviewOrientationInPreview()) % 4);
+			}
 			if (Safezones != FSlateApplication::Get().GetCustomSafeZone())
 			{
 				FSlateApplication::Get().SetCustomSafeZone(Safezones);

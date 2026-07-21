@@ -6,6 +6,8 @@
 
 #if WITH_EDITOR
 
+struct FPreviewDeviceScreenGeometry;
+
 /**
  * Editor-side preview-platform operations callable from the runtime Engine module.
  *
@@ -33,6 +35,21 @@ public:
 
 	/** GEditor->PreviewPlatform.GetSafeZones(). */
 	virtual FVector4f GetPreviewSafeZones() const = 0;
+
+	/** GEditor->PreviewPlatform.PreviewDeviceGeometry. */
+	virtual const FPreviewDeviceScreenGeometry& GetPreviewDeviceGeometry() const = 0;
+
+	/** GEditor->PreviewPlatform.GetPreviewBaseOrientation(). */
+	virtual int32 GetPreviewBaseOrientation() const = 0;
+
+	/** GEditor->GetPreviewOrientationInPreview(). */
+	virtual int32 GetPreviewOrientationInPreview() const = 0;
+
+	/** GEditor->GetShowPreviewDeviceGeometryInPreview(). */
+	virtual bool GetShowPreviewDeviceGeometryInPreview() const = 0;
+
+	/** GEditor->GetShowPreviewDeviceSafeZonesInPreview(). */
+	virtual bool GetShowPreviewDeviceSafeZonesInPreview() const = 0;
 
 	/** GEditor->TogglePreviewPlatform(). */
 	virtual void TogglePreviewPlatform() = 0;

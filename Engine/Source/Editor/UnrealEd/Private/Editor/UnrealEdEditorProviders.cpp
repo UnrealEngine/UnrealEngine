@@ -342,6 +342,11 @@ public:
 	virtual bool GetFlipConstrainedAspectRatioInPreview() const override { return GEditor->GetFlipConstrainedAspectRatioInPreview(); }
 	virtual float GetPreviewConstrainedAspectRatio() const override { return GEditor->PreviewPlatform.GetConstrainedAspectRatio(); }
 	virtual FVector4f GetPreviewSafeZones() const override { return GEditor->PreviewPlatform.GetSafeZones(); }
+	virtual const FPreviewDeviceScreenGeometry& GetPreviewDeviceGeometry() const override { return GEditor->PreviewPlatform.PreviewDeviceGeometry; }
+	virtual int32 GetPreviewBaseOrientation() const override { return GEditor->PreviewPlatform.GetPreviewBaseOrientation(); }
+	virtual int32 GetPreviewOrientationInPreview() const override { return GEditor->GetPreviewOrientationInPreview(); }
+	virtual bool GetShowPreviewDeviceGeometryInPreview() const override { return GEditor->GetShowPreviewDeviceGeometryInPreview(); }
+	virtual bool GetShowPreviewDeviceSafeZonesInPreview() const override { return GEditor->GetShowPreviewDeviceSafeZonesInPreview(); }
 	virtual void TogglePreviewPlatform() override { GEditor->TogglePreviewPlatform(); }
 	virtual void BuildReflectionCaptures() override { GEditor->BuildReflectionCaptures(); }
 };
