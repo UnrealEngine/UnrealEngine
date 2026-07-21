@@ -937,6 +937,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _finalClass->AddAttributeClass(_attributeScopeClassMacro);
         _finalClass->AddAttributeClass(_attributeScopeName);
         _finalClass->AddAttributeClass(_attributeScopeSpecifier);
+        _finalClass->AddAttributeClass(_attributeScopeUnion);
     }
     _concreteClass = CreateAttributeClass(VerseModuleBuiltInPart, "concrete", _attributeClass);
     {
@@ -1185,6 +1186,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _persistableClass->AddAttributeClass(_attributeScopeEnum);
         _persistableClass->AddAttributeClass(_attributeScopeEnumMacro);
         _persistableClass->AddAttributeClass(_attributeScopeSpecifier);
+        _persistableClass->AddAttributeClass(_attributeScopeUnion);
     }
 
     _uhtComparableClass = CreateAttributeClass(VerseModuleBuiltInPart, "uht_comparable", _attributeClass, SAccessLevel::EKind::EpicInternal);
