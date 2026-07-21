@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "MovieGraphEditorTestUtilities.h"
 
 #include "Graph/MovieGraphConfig.h"
@@ -329,3 +331,5 @@ bool FSetCVarCompactStorageMigrationTest::RunTest(const FString& Parameters)
 	return true;
 }
 } // namespace UE::MovieGraph::Private::Tests
+
+#endif // WITH_DEV_AUTOMATION_TESTS
