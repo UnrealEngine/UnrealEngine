@@ -8,6 +8,7 @@
 #include "EnhancedInputDeveloperSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "InputTriggers.h"
@@ -48,6 +49,14 @@ static FAutoConsoleVariableRef GCVarTrackKeysForAllActionMappings(
 	TEXT("EnhancedInput.TrackKeysForAllActionMappings"),
 	bTrackKeysForAllActionMappings,
 	TEXT("If true, keep track of ALL keys mapped to each action, regardless of whether that mapping has been configured to consume legacy keys. This is needed for Enhanced Input bindings to respect legacy key consumption.")
+);
+
+static bool bInjectZeroValueOnForcedKeyRemoval = true;
+static FAutoConsoleVariableRef GCVarInjectZeroValueOnForcedKeyRemoval(
+	TEXT("EnhancedInput.InjectZeroValueOnForcedKeyRemoval"),
+	bInjectZeroValueOnForcedKeyRemoval,
+	TEXT("If true, stopping a forced key (Input.-key) injects a zero release value to return the simulated axis to zero.\n")
+	TEXT("If false, it injects the negation of the last injected value, which UPlayerInput accumulates as a negative analog value and is read as movement in the opposite direction (see UE-314968).")
 );
 
 static bool bIgnorePressedKeysPendingSwapOnRebuild = true;
@@ -1248,25 +1257,45 @@ void IEnhancedInputSubsystemInterface::RemoveForcedInput(FKey Key)
 		return;
 	}
 	
-	// Otherwise, we need to inject a release event tos player input
+	// Otherwise, we need to inject a release event to the player input
 	if (UEnhancedPlayerInput* PlayerInput = GetPlayerInput())
 	{
-		// Set the input device id to the platform user's default input device
-		const FPlatformUserId UserId = PlayerInput->GetOwningLocalPlayer()->GetPlatformUserId();
-		const float DeltaTime = PlayerInput->GetWorld()->GetDeltaSeconds();
+		// Resolve the platform user that owns this input so we inject the release on their device.
+		// Prefer the owning player controller (which falls back to PLATFORMUSERID_NONE when there is
+		// no local player) rather than dereferencing GetOwningLocalPlayer() directly - that returns
+		// null whenever the PlayerInput has no owning controller or local player (e.g. a server-side
+		// PlayerController, or a PlayerController that has not been possessed by a ULocalPlayer), which
+		// would otherwise crash here. This mirrors the platform-user resolution in TickForcedInput.
+		APlayerController* OwningController = Cast<APlayerController>(PlayerInput->GetOuter());
+		const FPlatformUserId UserId = OwningController ? OwningController->GetPlatformUserId() : PLATFORMUSERID_NONE;
 
-		// We want to inject the opposite of whatever we were previously injecting for this key
-		// in order to get it back to providing a fake value of zero. For example, if we were injecting (.5,.5)
-		// we want to use a delta of -.5,-.5 to get us back to a zero value. We only want to do this
-		// for analog keys.
+		// GetWorld() is null in the same no-controller configurations (UPlayerInput::GetWorld walks
+		// the outer chain when the outer is not a player controller, which need not reach a world),
+		// so give it the same guarded treatment, falling back to the application frame delta.
+		const UWorld* World = PlayerInput->GetWorld();
+		const float DeltaTime = World ? World->GetDeltaSeconds() : UE_REAL_TO_FLOAT(FApp::GetDeltaTime());
+
+		// We want to return the simulated value for this key to zero so the player stops moving.
 		//
-		// Any digital key we always want a value of zero to ensure it is treated as a release event.
-		const FInputActionValue ValueToInject = Key.IsAnalog() ? -InjectedKeyData->LastInjectedValue.Get<FVector>() : FVector::ZeroVector;
+		// UPlayerInput::InputKey treats injected analog keys as absolute-per-frame values: it
+		// accumulates the raw amount into RawValueAccumulator and ignores the IE_Released event
+		// for analog keys (see UPlayerInput::InputKey, the bTreatAsAnalog branch). Injecting the
+		// negation of the last value therefore does not cancel the injection - it is sampled as an
+		// actual negative axis value, driving the player in the opposite direction (UE-314968).
+		// Injecting a zero value produces the desired release edge with no residual movement,
+		// matching the digital key path below.
+		//
+		// The legacy (negated) behavior is preserved behind a CVar for rollback only.
+		FInputActionValue ValueToInject = FVector::ZeroVector;
+		if (Key.IsAnalog() && !bInjectZeroValueOnForcedKeyRemoval)
+		{
+			ValueToInject = -InjectedKeyData->LastInjectedValue.Get<FVector>();
+		}
 	
 		// Prefer sending the key released event via a player controller if one is available.
-		if (APlayerController* Controller = Cast<APlayerController>(PlayerInput->GetOuter()))
+		if (OwningController)
 		{
-			InjectKey(Controller, Key, ValueToInject, DeltaTime, UserId, IE_Released);
+			InjectKey(OwningController, Key, ValueToInject, DeltaTime, UserId, IE_Released);
 		}
 		else
 		{

@@ -385,3 +385,20 @@ bool FInputTestHelper::HasAppliedInputMappingContext(UControllablePlayer& Data, 
 {
 	return Data.PlayerInput->GetAppliedInputContextData().Contains(FInputTestHelper::FindContext(Data, ContextName));
 }
+
+void FInputTestHelper::ApplyForcedInput(UControllablePlayer& Data, FKey Key, FInputActionValue Value)
+{
+	Data.Subsystem->ApplyForcedInput(Key, Value);
+}
+
+void FInputTestHelper::RemoveForcedInput(UControllablePlayer& Data, FKey Key)
+{
+	Data.Subsystem->RemoveForcedInput(Key);
+}
+
+void FInputTestHelper::TickForcedInput(UControllablePlayer& Data, float Delta)
+{
+	// In production FEnhancedInputModule::Tick drives this for every registered subsystem;
+	// the mocked subsystem is not registered with the module, so tests tick it explicitly.
+	Data.Subsystem->TickForcedInput(Delta);
+}

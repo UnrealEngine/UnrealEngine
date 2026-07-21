@@ -273,6 +273,13 @@ struct FInputTestHelper
 	static const struct FInputActionInstance& GetActionData(UControllablePlayer& Data, FName ActionName);
 
 	static bool HasAppliedInputMappingContext(UControllablePlayer& Data, FName ContextName);
+
+	// Forced-input (console Input.+key / Input.-key) production-path access. These call the private
+	// IEnhancedInputSubsystemInterface forced-key API on the mocked subsystem (FInputTestHelper is a
+	// friend) so tests can cover the real ApplyForcedInput/TickForcedInput/RemoveForcedInput flow.
+	static void ApplyForcedInput(UControllablePlayer& Data, FKey Key, FInputActionValue Value);
+	static void RemoveForcedInput(UControllablePlayer& Data, FKey Key);
+	static void TickForcedInput(UControllablePlayer& Data, float Delta = 1.f / 60.f);
 };
 
 // TODO: Switch to something like Catch2?
