@@ -431,12 +431,14 @@ void SCurveEditorViewContainer::OnMouseCaptureLost(const FCaptureLostEvent& Capt
 	{
 		return;
 	}
+	// Re-check DragOperation inside the deferred callback: the completing drag (mouse up / Escape) can
+	// reset it between scheduling and firing, and dereferencing it unset would assert in GetValue().
 	FTSTicker::GetCoreTicker().AddTicker(TEXT("SCurveEditorViewContainer.OnMouseCaptureLost"), 0.0f,
 		[WeakThis = StaticCastWeakPtr<SCurveEditorViewContainer>(AsWeak())](float) -> bool
 		{
 			if (TSharedPtr<SCurveEditorViewContainer> This = WeakThis.Pin())
 			{
-				if (!This->HasMouseCapture())
+				if (!This->HasMouseCapture() && This->DragOperation.IsSet())
 				{
 					This->DragOperation->Cancel();
 					This->DragOperation.Reset();
