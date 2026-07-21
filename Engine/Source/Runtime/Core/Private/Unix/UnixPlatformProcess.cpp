@@ -1732,6 +1732,8 @@ static FDelegateHandle OnEndFrameHandle;
  * If -WaitAndForkCmdLinePath=Foo is suppled, the command line parameters of the child processes will be filled out with the contents
  *     of files found in the directory referred to by Foo, where the child's "index" is the name of the file to be read in the directory.
  * If -WaitAndForkRequireResponse is on the command line, child processes will not proceed after being spawned until a SIGRTMIN+2 signal is sent to them.
+ * If -WaitAndForkSkipFork is on the command line, fork() is skipped and this process runs the child code path in-process, becoming the
+ *     slot server itself (no child process, no resident parent). Requires -nothreading and a single fork trigger; incompatible with -NumForks.
  */
 FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 {
@@ -1786,6 +1788,14 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 
 	// If we are asked to wait for a response signal, keep track of that here so we can behave differently in children.
 	const bool bRequireResponseSignal = FParse::Param(FCommandLine::Get(), TEXT("WaitAndForkRequireResponse"));
+
+	// -WaitAndForkSkipFork: skip fork() and run the child code path in-process so this process becomes the slot server.
+	const bool bSkipFork = FParse::Param(FCommandLine::Get(), TEXT("WaitAndForkSkipFork"));
+	if (bSkipFork && NumForks > 0)
+	{
+		// Skip-fork becomes a single in-process server; it can't manage or relaunch the N children -NumForks expects.
+		UE_LOGF(LogFork, Fatal, "-WaitAndForkSkipFork is incompatible with -NumForks.");
+	}
 
 	double WaitAndForkResponseTimeout = -1.0;
 	FParse::Value(FCommandLine::Get(), TEXT("-WaitAndForkResponseTimeout="), WaitAndForkResponseTimeout);
@@ -1906,9 +1916,20 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 
 				// This should be the very last thing we do before forking for optimal interaction with GMalloc
 				FForkProcessHelper::LowLevelPreFork();
+
 				// ******** The fork happens here! ********
-				pid_t ChildPID = fork();
-				// ******** The fork happened! This is now either the parent process or the new child process ********
+				// -WaitAndForkSkipFork takes the ChildPID==0 (child) path without forking, so this process
+				// runs the child code path in-process and becomes the slot (mirrors the engine's fake-fork path).
+				pid_t ChildPID;
+				if (bSkipFork)
+				{
+					ChildPID = 0;
+				}
+				else
+				{
+					ChildPID = fork();
+				}
+				// ******** The fork happened (or was skipped): this is now the parent, the new child, or (skip-fork) the in-process child ********
 
 				if (ChildPID == -1)
 				{
