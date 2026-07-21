@@ -396,6 +396,10 @@ void FAnimNode_BlendProfileLayeredBlend::GatherDebugData(FNodeDebugData& DebugDa
 	TObjectPtr<USkeleton> Skeleton = DebugData.AnimInstance->CurrentSkeleton;
 	const bool bBlendProfileValid = Skeleton && BlendProfileAsset && BlendProfileAsset->Type == EBlendProfileStandaloneType::BlendMask && BlendProfileAsset->GetSkeleton() == Skeleton;
 
+	FString DebugLine = DebugData.GetNodeName(this);
+	DebugLine += FString::Printf(TEXT("(BlendWeight: %.1f%%, BlendProfile: %s)"), BlendWeight * 100.f, bBlendProfileValid ? TEXT("Valid") : TEXT("Invalid"));
+	DebugData.AddDebugItem(DebugLine);
+
 	BasePose.GatherDebugData(DebugData.BranchFlow(1.f));
 	BlendPose.GatherDebugData(DebugData.BranchFlow(bBlendProfileValid ? BlendWeight : 0.0f));
 }
