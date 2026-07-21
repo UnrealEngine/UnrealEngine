@@ -6562,6 +6562,11 @@ static bool AreEqualExpressions(int32 A, int32 B, TArray<FShaderCodeChunk> const
 	FShaderCodeChunk const& ChunkA = InCurrentScopeChunks[A];
 	FShaderCodeChunk const& ChunkB = InCurrentScopeChunks[B];
 
+	if (ChunkA.Type == MCT_ShadingModel && ChunkB.Type == MCT_ShadingModel && ChunkA.bInline && ChunkB.bInline)
+	{
+		return ChunkA.Hash == ChunkB.Hash;
+	}
+
 	if (ChunkA.UniformExpression != nullptr && ChunkB.UniformExpression != nullptr)
 	{
 		if (ChunkA.UniformExpression == ChunkB.UniformExpression)
