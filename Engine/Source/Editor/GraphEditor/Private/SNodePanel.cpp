@@ -1304,7 +1304,7 @@ void SNodePanel::FindNodesAffectedByMarquee( FGraphPanelSelectionSet& OutAffecte
 		const FVector2f NodePosition = SomeNodeWidget->GetPosition2f();
 		const FVector2f NodeSize = SomeNodeWidget->GetDesiredSizeForMarquee2f();
 
-		if (NodeSize.X > 0.f && NodeSize.Y > 0.f)
+		if (NodeSize.X > 0.f && NodeSize.Y > 0.f && SomeNodeWidget->GetVisibility() != EVisibility::Collapsed)
 		{
 			const FSlateRect NodeGeometryGraphSpace( NodePosition.X, NodePosition.Y, NodePosition.X + NodeSize.X, NodePosition.Y + NodeSize.Y );
 			const bool bIsInMarqueeRect = FSlateRect::DoRectanglesIntersect( MarqueeSlateRect, NodeGeometryGraphSpace );
