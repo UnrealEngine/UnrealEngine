@@ -190,7 +190,7 @@ public:
 		return GetSpirvCode(SpirvContainer);
 	}
 	
-	FSpirvCode GetPatchedSpirvCode(const FGfxPipelineDesc& Desc, const FVulkanLayout* Layout);
+	FSpirvCode GetPatchedSpirvCode(const FGfxPipelineDesc& Desc);
 
 	TArray<FUniformBufferStaticSlot>& StaticSlots;
 

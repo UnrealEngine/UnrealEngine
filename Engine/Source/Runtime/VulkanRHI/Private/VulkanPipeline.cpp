@@ -289,7 +289,7 @@ void FVulkanGraphicsPipelineState::GetOrCreateShaderModules(TRefCountPtr<FVulkan
 FVulkanShader::FSpirvCode FVulkanGraphicsPipelineState::GetPatchedSpirvCode(FVulkanShader* Shader)
 {
 	check(Shader);
-	return Shader->GetPatchedSpirvCode(Desc, Layout);
+	return Shader->GetPatchedSpirvCode(Desc);
 }
 
 void FVulkanGraphicsPipelineState::PurgeShaderModules(FVulkanShader*const* Shaders)
