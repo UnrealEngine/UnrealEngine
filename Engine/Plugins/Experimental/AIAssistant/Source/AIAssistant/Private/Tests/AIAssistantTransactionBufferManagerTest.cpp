@@ -219,6 +219,54 @@ void FAIAssistantTransactionBufferManagerTest::Define()
 						TEXT("Override should not be active after restoration"),
 						FTransactionBufferManager::IsOverrideActive());
 				});
+
+			It(TEXT("restores the original global buffer after garbage collection"), [this]
+				{
+					// While the override is active the saved global buffer is not
+					// referenced by GEditor->Trans, and the manager's static state
+					// is invisible to the GC. Without an explicit root, any GC
+					// during the override window (e.g. a Blueprint compile inside
+					// an agent capture window) collects the editor's transaction
+					// buffer and restoring it asserts on a stale object handle.
+					UTransactor* OriginalTrans = GEditor->Trans.Get();
+					TObjectPtr<UTransBuffer> Buffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
+					FTransactionBufferManager::SetOverrideBuffer(Buffer);
+
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+					FTransactionBufferManager::RestoreGlobalBuffer();
+					TestTrue(
+						TEXT("Editor Trans should survive GC and be restored"),
+						GEditor->Trans.Get() == OriginalTrans);
+				});
+
+			It(TEXT("keeps a previously rooted saved buffer rooted after restore"), [this]
+				{
+					// GC roots are a flag, not a count: if the saved global
+					// buffer was already rooted by its owner, the restore must
+					// not strip that root when it removes its own.
+					UTransactor* OriginalTrans = GEditor->Trans.Get();
+					TObjectPtr<UTransBuffer> SavedBuffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
+					TObjectPtr<UTransBuffer> OverrideBuffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName2);
+
+					// Registry buffers are rooted at creation, so installing one
+					// as the global buffer simulates an already-rooted save.
+					GEditor->Trans = SavedBuffer;
+					FTransactionBufferManager::SetOverrideBuffer(OverrideBuffer);
+					FTransactionBufferManager::RestoreGlobalBuffer();
+
+					TestTrue(
+						TEXT("Restore must not remove a root it did not add"),
+						SavedBuffer->IsRooted());
+					TestTrue(
+						TEXT("The saved buffer should be restored"),
+						GEditor->Trans.Get() == SavedBuffer.Get());
+
+					GEditor->Trans = OriginalTrans;
+				});
 		});
 
 	Describe("IsOverrideActive", [this]
@@ -358,6 +406,73 @@ void FAIAssistantTransactionBufferManagerTest::Define()
 					TestFalse(
 						TEXT("Should not contain the undone package path"),
 						Filenames.Contains(TEXT("/Temp/AIAssistantUndoTestPackage")));
+				});
+
+			It(TEXT("skips transactions below the start index"), [this]
+				{
+					TObjectPtr<UTransBuffer> Buffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
+
+					UPackage* Package1 = NewObject<UPackage>(
+						nullptr, TEXT("/Temp/AIAssistantStartIndexPackage1"), RF_Transient);
+					UAIAssistantTestObject* Object1 = NewObject<UAIAssistantTestObject>(
+						Package1, TEXT("Object1"), RF_Transactional);
+					UPackage* Package2 = NewObject<UPackage>(
+						nullptr, TEXT("/Temp/AIAssistantStartIndexPackage2"), RF_Transient);
+					UAIAssistantTestObject* Object2 = NewObject<UAIAssistantTestObject>(
+						Package2, TEXT("Object2"), RF_Transactional);
+
+					Buffer->Begin(TEXT("Transaction 1"), FText::GetEmpty());
+					Object1->Modify();
+					Object1->TestValue = 1;
+					Buffer->End();
+
+					Buffer->Begin(TEXT("Transaction 2"), FText::GetEmpty());
+					Object2->Modify();
+					Object2->TestValue = 2;
+					Buffer->End();
+
+					// StartIndex 1 skips the first (older) transaction.
+					TSet<FString> FromIndexOne =
+						FTransactionBufferManager::GetFilenamesFromUndoStack(Buffer, 1);
+					TestFalse(
+						TEXT("Excludes the package below StartIndex"),
+						FromIndexOne.Contains(TEXT("/Temp/AIAssistantStartIndexPackage1")));
+					TestTrue(
+						TEXT("Includes the package at StartIndex"),
+						FromIndexOne.Contains(TEXT("/Temp/AIAssistantStartIndexPackage2")));
+
+					// StartIndex 0 includes both transactions.
+					TSet<FString> FromIndexZero =
+						FTransactionBufferManager::GetFilenamesFromUndoStack(Buffer, 0);
+					TestTrue(
+						TEXT("Zero includes the first package"),
+						FromIndexZero.Contains(TEXT("/Temp/AIAssistantStartIndexPackage1")));
+					TestTrue(
+						TEXT("Zero includes the second package"),
+						FromIndexZero.Contains(TEXT("/Temp/AIAssistantStartIndexPackage2")));
+				});
+
+			It(TEXT("clamps a negative StartIndex to zero"), [this]
+				{
+					TObjectPtr<UTransBuffer> Buffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
+
+					UPackage* TestPackage = NewObject<UPackage>(
+						nullptr, TEXT("/Temp/AIAssistantClampTestPackage"), RF_Transient);
+					UAIAssistantTestObject* TestObject = NewObject<UAIAssistantTestObject>(
+						TestPackage, TEXT("TestObject"), RF_Transactional);
+
+					Buffer->Begin(TEXT("Transaction"), FText::GetEmpty());
+					TestObject->Modify();
+					TestObject->TestValue = 1;
+					Buffer->End();
+
+					TSet<FString> Filenames =
+						FTransactionBufferManager::GetFilenamesFromUndoStack(Buffer, -5);
+					TestTrue(
+						TEXT("Negative StartIndex behaves like zero"),
+						Filenames.Contains(TEXT("/Temp/AIAssistantClampTestPackage")));
 				});
 		});
 }

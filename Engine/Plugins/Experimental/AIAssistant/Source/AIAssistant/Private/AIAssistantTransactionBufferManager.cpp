@@ -19,6 +19,11 @@ namespace
 		// The original global transaction buffer.
 		TObjectPtr<UTransactor> SavedGlobalBuffer;
 
+		// Whether SetOverrideBuffer added the GC root on SavedGlobalBuffer. A
+		// buffer that was already rooted (e.g. one owned by this registry) must
+		// keep its root when the override is restored.
+		bool bSavedGlobalBufferRootAdded = false;
+
 		// Whether an override is currently active.
 		bool bIsOverrideActive = false;
 
@@ -29,6 +34,7 @@ namespace
 		void Reset()
 		{
 			SavedGlobalBuffer = nullptr;
+			bSavedGlobalBufferRootAdded = false;
 			bIsOverrideActive = false;
 			BufferRegistry.Empty();
 		}
@@ -41,6 +47,21 @@ namespace UE::AIAssistant
 {
 
 static constexpr int32 DefaultUndoBufferSizeMb = 256;
+
+// Buffer size used for every plugin-owned transaction buffer. This replicates
+// the behavior of the global undo buffer initialization found in
+// UEditorEngine::CreateTrans().
+static SIZE_T GetConfiguredUndoBufferMaxBytes()
+{
+	check(GConfig);
+	int32 UndoBufferSize = -1;
+	if (!GConfig->GetInt(TEXT("Undo"), TEXT("UndoBufferSize"),
+		UndoBufferSize, GEditorPerProjectIni) || UndoBufferSize < 0)
+	{
+		UndoBufferSize = DefaultUndoBufferSizeMb;
+	}
+	return static_cast<SIZE_T>(UndoBufferSize) * 1024 * 1024;
+}
 
 TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(const FString& BufferName)
 {
@@ -68,18 +89,49 @@ TObjectPtr<UTransBuffer> FTransactionBufferManager::GetOrCreateTransactionBuffer
 	TObjectPtr<UTransBuffer> NewBuffer = NewObject<UTransBuffer>();
 	check(NewBuffer);
 
-	// This replicates the behavior of the global undo buffer initialization found in
-	// UEditorEngine::CreateTrans().
-	int32 UndoBufferSize = -1;
-	if (!GConfig->GetInt(TEXT("Undo"), TEXT("UndoBufferSize"),
-		UndoBufferSize, GEditorPerProjectIni) || UndoBufferSize < 0)
-	{
-		UndoBufferSize = DefaultUndoBufferSizeMb;
-	}
 	NewBuffer->AddToRoot();
-	NewBuffer->Initialize(static_cast<SIZE_T>(UndoBufferSize) * 1024 * 1024);
+	NewBuffer->Initialize(GetConfiguredUndoBufferMaxBytes());
 	TransactionBufferManagerState.BufferRegistry.Add(BufferName, NewBuffer);
 	return NewBuffer;
+}
+
+bool FTransactionBufferManager::RegisterTransactionBuffer(
+	const FString& BufferName, UTransBuffer* Buffer)
+{
+	check(IsInGameThread());
+	check(GConfig);
+
+	if (!Buffer)
+	{
+		UE_LOGF(LogAIAssistant, Warning, "RegisterTransactionBuffer: buffer is null");
+		return false;
+	}
+	if (TransactionBufferManagerState.BufferRegistry.Contains(BufferName))
+	{
+		UE_LOGF(
+			LogAIAssistant, Warning,
+			"RegisterTransactionBuffer: a buffer named '%ls' already exists", *BufferName);
+		return false;
+	}
+	// One buffer under two names would double-Initialize it and let one name's
+	// destroy unroot the other's still-registered entry.
+	for (const TPair<FString, TObjectPtr<UTransBuffer>>& Registered :
+		TransactionBufferManagerState.BufferRegistry)
+	{
+		if (Registered.Value.Get() == Buffer)
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning,
+				"RegisterTransactionBuffer: this buffer is already registered as '%ls'",
+				*Registered.Key);
+			return false;
+		}
+	}
+
+	Buffer->AddToRoot();
+	Buffer->Initialize(GetConfiguredUndoBufferMaxBytes());
+	TransactionBufferManagerState.BufferRegistry.Add(BufferName, Buffer);
+	return true;
 }
 
 bool FTransactionBufferManager::DestroyTransactionBuffer(const FString& BufferName)
@@ -170,6 +222,18 @@ bool FTransactionBufferManager::SetOverrideBuffer(UTransactor* InOverrideBuffer)
 	}
 
 	TransactionBufferManagerState.SavedGlobalBuffer = GEditor->Trans;
+	// While the override is active, nothing GC-visible references the saved
+	// buffer (GEditor->Trans points at the override and this state is a bare
+	// static); root it or any GC during the window collects it. Roots are a
+	// flag, not a count, so only add (and later remove) the root if the buffer
+	// was not already rooted by someone else.
+	TransactionBufferManagerState.bSavedGlobalBufferRootAdded = false;
+	if (TransactionBufferManagerState.SavedGlobalBuffer
+		&& !TransactionBufferManagerState.SavedGlobalBuffer->IsRooted())
+	{
+		TransactionBufferManagerState.SavedGlobalBuffer->AddToRoot();
+		TransactionBufferManagerState.bSavedGlobalBufferRootAdded = true;
+	}
 	TransactionBufferManagerState.bIsOverrideActive = true;
 	GEditor->Trans = InOverrideBuffer;
 	return true;
@@ -188,17 +252,25 @@ void FTransactionBufferManager::RestoreGlobalBuffer()
 		return;
 	}
 
-	if (TransactionBufferManagerState.SavedGlobalBuffer
-		&& !IsValid(TransactionBufferManagerState.SavedGlobalBuffer))
+	UTransactor* SavedBuffer = TransactionBufferManagerState.SavedGlobalBuffer;
+	if (SavedBuffer && !IsValid(SavedBuffer))
 	{
+		// The editor is left with the override as its transaction buffer; if
+		// that is an agent capture buffer, user undo/redo stays refused.
 		UE_LOGF(
-			LogAIAssistant, Warning,
+			LogAIAssistant, Error,
 			"RestoreGlobalBuffer: Saved global buffer was invalid, keeping current buffer");
-		TransactionBufferManagerState.SavedGlobalBuffer = nullptr;
-		TransactionBufferManagerState.bIsOverrideActive = false;
-		return;
 	}
-	GEditor->Trans = TransactionBufferManagerState.SavedGlobalBuffer;
+	else
+	{
+		GEditor->Trans = SavedBuffer;
+	}
+
+	if (SavedBuffer && TransactionBufferManagerState.bSavedGlobalBufferRootAdded)
+	{
+		SavedBuffer->RemoveFromRoot();
+	}
+	TransactionBufferManagerState.bSavedGlobalBufferRootAdded = false;
 	TransactionBufferManagerState.SavedGlobalBuffer = nullptr;
 	TransactionBufferManagerState.bIsOverrideActive = false;
 }
@@ -210,7 +282,8 @@ bool FTransactionBufferManager::IsOverrideActive()
 	return TransactionBufferManagerState.bIsOverrideActive;
 }
 
-TSet<FString> FTransactionBufferManager::GetFilenamesFromUndoStack(const UTransBuffer* UndoStack)
+TSet<FString> FTransactionBufferManager::GetFilenamesFromUndoStack(
+	const UTransBuffer* UndoStack, int32 StartIndex)
 {
 	TSet<FString> Filenames;
 	if (!UndoStack)
@@ -218,9 +291,10 @@ TSet<FString> FTransactionBufferManager::GetFilenamesFromUndoStack(const UTransB
 		return Filenames;
 	}
 
-	// Only look at transactions that haven't been undone (active transactions).
+	// Only look at transactions that haven't been undone (active transactions),
+	// beginning at StartIndex (used to skip everything at/below a saved anchor).
 	const int32 ActiveTransactionCount = UndoStack->GetQueueLength() - UndoStack->GetUndoCount();
-	for (int32 Index = 0; Index < ActiveTransactionCount; ++Index)
+	for (int32 Index = FMath::Max(0, StartIndex); Index < ActiveTransactionCount; ++Index)
 	{
 		const FTransaction* Transaction = UndoStack->GetTransaction(Index);
 		if (Transaction)

@@ -1,0 +1,144 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AIAssistantAgentCaptureTransaction.h"
+
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+
+#include "AIAssistantAgentUndoRecords.h"
+
+namespace UE::AIAssistant
+{
+
+void FAgentCaptureTransaction::SaveObject(UObject* Object)
+{
+	if (RecordStore && Object)
+	{
+		(void)RecordStore->CaptureObject(Object);
+	}
+	FTransaction::SaveObject(Object);
+}
+
+void FAgentCaptureTransaction::SaveArray(
+	UObject* Object, FScriptArray* Array, int32 Index, int32 Count, int32 Oper,
+	int32 ElementSize, uint32 ElementAlignment, STRUCT_DC DefaultConstructor,
+	STRUCT_AR Serializer, STRUCT_DTOR Destructor)
+{
+	if (RecordStore && Object)
+	{
+		(void)RecordStore->CaptureObject(Object);
+	}
+	// Deliberately record the whole object instead of delegating to
+	// FTransaction::SaveArray: an array-delta record stores a raw FScriptArray*
+	// computed as an offset into the live object, which dangles if the object
+	// is reinstanced during the window (the reference remap cannot see it).
+	FTransaction::SaveObject(Object);
+}
+
+void FAgentCaptureTransaction::StoreUndo(UObject* Object, TUniquePtr<FChange> UndoChange)
+{
+	if (RecordStore && Object)
+	{
+		(void)RecordStore->CaptureObject(Object);
+	}
+	FTransaction::StoreUndo(Object, MoveTemp(UndoChange));
+}
+
+// Objects carrying any of these flags are never agent world edits. Checked at
+// creation time to keep the tracked set small (Blueprint compiles and imports
+// create large numbers of transient and loaded objects) and re-checked at
+// flush time in case flags changed during the window.
+static constexpr EObjectFlags AgentIgnoredObjectFlags =
+	RF_Transient | RF_WasLoaded | RF_ClassDefaultObject | RF_ArchetypeObject;
+
+FAgentCreatedObjectTracker::FAgentCreatedObjectTracker()
+{
+	check(IsInGameThread());
+	GUObjectArray.AddUObjectCreateListener(this);
+	bRegistered = true;
+}
+
+FAgentCreatedObjectTracker::~FAgentCreatedObjectTracker()
+{
+	Unregister();
+}
+
+void FAgentCreatedObjectTracker::NotifyUObjectCreated(const UObjectBase* Object, int32 Index)
+{
+	// Off-thread creation is async loading, never an agent world edit.
+	if (!IsInGameThread())
+	{
+		return;
+	}
+	const UObject* CreatedObject = static_cast<const UObject*>(Object);
+	if (CreatedObject->HasAnyFlags(AgentIgnoredObjectFlags))
+	{
+		return;
+	}
+	CreatedObjects.Add(FWeakObjectPtr(CreatedObject));
+}
+
+void FAgentCreatedObjectTracker::OnUObjectArrayShutdown()
+{
+	Unregister();
+}
+
+void FAgentCreatedObjectTracker::HandleObjectsReinstanced(
+	const TMap<UObject*, UObject*>& OldToNewInstances)
+{
+	check(IsInGameThread());
+	for (const TPair<UObject*, UObject*>& OldToNew : OldToNewInstances)
+	{
+		if (!OldToNew.Value)
+		{
+			continue;
+		}
+		const FWeakObjectPtr OldObject(OldToNew.Key);
+		const FWeakObjectPtr NewObject(OldToNew.Value);
+		const bool bOldWasTracked = CreatedObjects.Contains(OldObject);
+
+		// The reinstancer created the replacement, so it is in the tracked set,
+		// but it stands in for an object that may predate the window.
+		CreatedObjects.Remove(NewObject);
+		if (bOldWasTracked)
+		{
+			CreatedObjects.Remove(OldObject);
+			CreatedObjects.Add(NewObject);
+		}
+	}
+}
+
+void FAgentCreatedObjectTracker::FlushTo(FAgentUndoRecordStore& Store)
+{
+	check(IsInGameThread());
+	for (const FWeakObjectPtr& WeakObject : CreatedObjects)
+	{
+		UObject* Object = WeakObject.Get();
+		if (!Object)
+		{
+			// Died during the window; there is nothing to roll back.
+			continue;
+		}
+		if (!Object->HasAnyFlags(RF_Transactional))
+		{
+			continue;
+		}
+		if (Object->HasAnyFlags(AgentIgnoredObjectFlags))
+		{
+			continue;
+		}
+		Store.MarkCreated(Object);
+	}
+	CreatedObjects.Reset();
+}
+
+void FAgentCreatedObjectTracker::Unregister()
+{
+	if (bRegistered)
+	{
+		GUObjectArray.RemoveUObjectCreateListener(this);
+		bRegistered = false;
+	}
+}
+
+} // namespace UE::AIAssistant
