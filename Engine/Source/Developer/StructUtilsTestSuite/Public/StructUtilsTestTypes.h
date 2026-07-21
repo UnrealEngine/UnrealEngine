@@ -4,6 +4,7 @@
 
 #include "Templates/SubclassOf.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtilsTestTypes.generated.h"
 
@@ -307,4 +308,16 @@ public:
 
 	UPROPERTY()
 	FConstSharedStruct OuterConstSharedStruct;
+};
+
+USTRUCT()
+struct FTestStructInstancedStructContainerAndSentinel
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedStructContainer Container;
+
+	UPROPERTY()
+	int32 Sentinel = 0;
 };

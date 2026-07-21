@@ -792,6 +792,7 @@ bool FInstancedStructContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortF
 
 		bFirst = false;
 	}
+	Buffer++;
 
 	*this = RawStructs;
 	return true;
