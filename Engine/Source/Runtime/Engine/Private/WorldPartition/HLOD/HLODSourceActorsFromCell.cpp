@@ -203,10 +203,20 @@ bool UWorldPartitionHLODSourceActorsFromCell::IsHLODRelevant(AActor* InActor) co
 	check(InActor);
 	const FGuid* OverrideGuid = DirtyDuplicateActorsToOriginalGuids.Find(InActor);
 	const FGuid& ActorInstanceGuid = OverrideGuid ? *OverrideGuid : InActor->GetActorInstanceGuid();
-	return !!Actors.FindByPredicate([&ActorInstanceGuid](const FWorldPartitionRuntimeCellObjectMapping& Actor)
+	const FWorldPartitionRuntimeCellObjectMapping* Mapping = Actors.FindByPredicate([&ActorInstanceGuid](const FWorldPartitionRuntimeCellObjectMapping& Actor)
 	{
 		return Actor.ActorInstanceGuid == ActorInstanceGuid;
 	});
+
+	// Relevancy overrides resolved during the HLOD setup step (ex: from actor descriptor mutators) win over the actor's own state
+	if (Mapping && Mapping->HLODRelevancyOverride != EWorldPartitionHLODRelevancyOverride::None)
+	{
+		return Mapping->HLODRelevancyOverride == EWorldPartitionHLODRelevancyOverride::ForcedRelevant;
+	}
+
+	// Everything else follows the actor's current state: source actors modified since the last setup, actors only
+	// loaded as references of the source actors and actors spawned at load time (ex: child actors)
+	return InActor->IsHLODRelevant();
 }
 
 void UWorldPartitionHLODSourceActorsFromCell::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const

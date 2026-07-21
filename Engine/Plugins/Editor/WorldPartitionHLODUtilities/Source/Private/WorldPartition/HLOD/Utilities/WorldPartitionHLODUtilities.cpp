@@ -114,6 +114,12 @@ void AddSourceActor(const FStreamingGenerationActorDescView& ActorDescView, cons
 			ActorInstanceGuid,
 			false);
 
+		// Carry relevancy overrides (ex: from actor descriptor mutators) in the mapping, as the build step can't re-resolve them
+		if (ActorDescView.GetActorIsHLODRelevantOverridden())
+		{
+			ActorMapping.HLODRelevancyOverride = ActorDescView.GetActorIsHLODRelevant() ? EWorldPartitionHLODRelevancyOverride::ForcedRelevant : EWorldPartitionHLODRelevancyOverride::ForcedIrrelevant;
+		}
+
 		// Add its runtime references, recursively
 		const FStreamingGenerationActorDescViewMap& ActorDescViewMap = ActorDescView.GetActorDescViewMap();
 		for (const FGuid& ReferenceGuid : ActorDescView.GetReferences())

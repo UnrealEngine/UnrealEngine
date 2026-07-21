@@ -95,6 +95,7 @@ public:
 	ENGINE_API void SetRuntimeHLODLayer(const FSoftObjectPath& InHLODLayer);
 	ENGINE_API void SetIsHLODRelevant(bool bValue);
 	ENGINE_API void SetForcedHLODIrrelevant();
+	ENGINE_API bool GetActorIsHLODRelevantOverridden() const;
 
 	bool operator==(const FStreamingGenerationActorDescView& Other) const
 	{

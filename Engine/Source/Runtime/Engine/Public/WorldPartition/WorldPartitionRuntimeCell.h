@@ -70,6 +70,15 @@ struct FWorldPartitionRuntimeCellPropertyOverride
 #endif
 };
 
+/** HLOD relevancy resolved from the actor descriptor views during the HLOD setup step, when it differs from the actor's own state (ex: actor descriptor mutators). */
+UENUM()
+enum class EWorldPartitionHLODRelevancyOverride : uint8
+{
+	None,
+	ForcedRelevant,
+	ForcedIrrelevant
+};
+
 USTRUCT()
 struct FWorldPartitionRuntimeCellObjectMapping
 {
@@ -79,6 +88,7 @@ struct FWorldPartitionRuntimeCellObjectMapping
 #if WITH_EDITORONLY_DATA
 		: ContainerTransform(FTransform::Identity)
 		, bIsEditorOnly(false)
+		, HLODRelevancyOverride(EWorldPartitionHLODRelevancyOverride::None)
 #endif
 	{}
 
@@ -108,6 +118,7 @@ struct FWorldPartitionRuntimeCellObjectMapping
 		, ActorInstanceGuid(InActorInstanceGuid)
 		, LoadedPath(InPath)
 		, bIsEditorOnly(bInIsEditorOnly)
+		, HLODRelevancyOverride(EWorldPartitionHLODRelevancyOverride::None)
 #endif
 	{}
 
@@ -185,7 +196,14 @@ struct FWorldPartitionRuntimeCellObjectMapping
 
 	UPROPERTY()
 	bool bIsEditorOnly;
-		
+
+	/**
+	 * HLOD relevancy resolved during the HLOD setup step. The HLOD build step can't re-resolve relevancy overrides
+	 * coming from the streaming generation (ex: actor descriptor mutators), so it must be carried by the mapping.
+	 */
+	UPROPERTY()
+	EWorldPartitionHLODRelevancyOverride HLODRelevancyOverride;
+
 	UPROPERTY()
 	TArray<FWorldPartitionRuntimeCellPropertyOverride> PropertyOverrides;
 

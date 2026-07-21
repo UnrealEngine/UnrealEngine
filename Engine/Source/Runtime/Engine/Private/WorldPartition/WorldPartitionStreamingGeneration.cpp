@@ -565,6 +565,11 @@ void FStreamingGenerationActorDescView::SetIsHLODRelevant(bool bValue)
 	bIsHLODRelevant = bValue;
 }
 
+bool FStreamingGenerationActorDescView::GetActorIsHLODRelevantOverridden() const
+{
+	return bIsForcedHLODIrrelevant || bIsHLODRelevant.IsSet();
+}
+
 const FDataLayerInstanceNames& FStreamingGenerationActorDescView::GetRuntimeDataLayerInstanceNames() const
 {
 	if (!RuntimeDataLayerInstanceNames.IsSet())
