@@ -198,6 +198,25 @@ private:
 	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;
 	static const VkPushConstantRange PushConstantRanges[(uint8)EPushConstantRangeType::Count];
 
+public:
+	// Descriptor Buffer helper function
+	struct FDescriptorBufferDescriptorSetInfos
+	{
+		FDescriptorBufferDescriptorSetInfos() = default;
+		UE_NONCOPYABLE(FDescriptorBufferDescriptorSetInfos)
+
+		VkDescriptorSetLayoutBinding SamplerDescriptorSetLayoutBindings;
+		VkDescriptorSetLayoutBinding ResourceDescriptorSetLayoutBindings;
+		VkDescriptorSetLayoutBinding UBDescriptorSetLayoutBindings[VulkanBindless::MaxUniformBuffersTotal];
+		VkDescriptorBindingFlags DescriptorBindingFlags;
+		VkDescriptorSetLayoutBindingFlagsCreateInfo DescriptorSetLayoutBindingFlagsCreateInfo;
+		VkMutableDescriptorTypeListEXT MutableDescriptorTypeList;
+		VkMutableDescriptorTypeCreateInfoEXT MutableDescriptorTypeCreateInfo;
+		VkDescriptorSetLayoutCreateInfo DescriptorSetLayoutCreateInfo[VulkanBindless::MaxNumSets];
+	};
+	void GetDescriptorSetLayoutCreateInfo(FDescriptorBufferDescriptorSetInfos& OutInfos);
+
+private:
 	// Descriptor Buffer functions
 	void InitDescriptorBuffers();
 	void UpdateDescriptorInternal(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate);

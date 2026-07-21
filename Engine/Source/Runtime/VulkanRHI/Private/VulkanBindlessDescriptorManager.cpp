@@ -688,6 +688,104 @@ uint32 FVulkanBindlessDescriptorManager::GetBindingPushDataOffset(EShaderFrequen
 	return 0;
 }
 
+void FVulkanBindlessDescriptorManager::GetDescriptorSetLayoutCreateInfo(FDescriptorBufferDescriptorSetInfos& OutInfo)
+{
+	check(UseDescriptorBuffers());
+
+	// Common to all
+	OutInfo.DescriptorBindingFlags = 0; // NOTE: Eventually change to VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
+	OutInfo.DescriptorSetLayoutBindingFlagsCreateInfo =
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
+		.pNext = nullptr,
+		.bindingCount = 1,
+		.pBindingFlags = &OutInfo.DescriptorBindingFlags
+	};
+
+	// Fill VulkanBindless::EDescriptorSets::BindlessSamplerSet
+	{
+		OutInfo.SamplerDescriptorSetLayoutBindings =
+		{
+			.binding = 0,
+			.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+			.descriptorCount = (uint32)GVulkanBindlessMaxSamplerDescriptorCount,
+			.stageFlags = VK_SHADER_STAGE_ALL,
+			.pImmutableSamplers = nullptr
+		};
+
+		// NOTE: Eventually add VkDescriptorSetLayoutBindingFlagsCreateInfo to pNext for VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
+		OutInfo.DescriptorSetLayoutCreateInfo[VulkanBindless::EDescriptorSets::BindlessSamplerSet] =
+		{
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+			.pNext = (void*)&OutInfo.DescriptorSetLayoutBindingFlagsCreateInfo,
+			.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
+			.bindingCount = 1,
+			.pBindings = &OutInfo.SamplerDescriptorSetLayoutBindings
+		};
+	}
+
+	// Fill VulkanBindless::EDescriptorSets::BindlessResourceSet
+	{
+		OutInfo.ResourceDescriptorSetLayoutBindings =
+		{
+			.binding = 0,
+			.descriptorType = VK_DESCRIPTOR_TYPE_MUTABLE_EXT,
+			.descriptorCount = (uint32)GVulkanBindlessMaxResourceDescriptorCount,
+			.stageFlags = VK_SHADER_STAGE_ALL,
+			.pImmutableSamplers = nullptr
+		};
+
+		const uint32 MutableTypeCount = ResourceState.DescriptorTypes.Num() - 1;
+		OutInfo.MutableDescriptorTypeList =
+		{
+			.descriptorTypeCount = MutableTypeCount,
+			.pDescriptorTypes = ResourceState.DescriptorTypes.GetData()
+		};
+
+		OutInfo.MutableDescriptorTypeCreateInfo =
+		{
+			.sType = VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT,
+			.pNext = &OutInfo.DescriptorSetLayoutBindingFlagsCreateInfo,
+			.mutableDescriptorTypeListCount = 1,
+			.pMutableDescriptorTypeLists = &OutInfo.MutableDescriptorTypeList
+		};
+
+		// NOTE: Eventually add VkDescriptorSetLayoutBindingFlagsCreateInfo to pNext for VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
+		OutInfo.DescriptorSetLayoutCreateInfo[VulkanBindless::EDescriptorSets::BindlessResourceSet] =
+		{
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+			.pNext = (void*)&OutInfo.MutableDescriptorTypeCreateInfo,
+			.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
+			.bindingCount = 1,
+			.pBindings = &OutInfo.ResourceDescriptorSetLayoutBindings
+		};
+	}
+
+	// Fill VulkanBindless::EDescriptorSets::BindlessSingleUseUniformBufferSet
+	{
+		for (uint32 BindingIndex = 0; BindingIndex < UE_ARRAY_COUNT(OutInfo.UBDescriptorSetLayoutBindings); ++BindingIndex)
+		{
+			OutInfo.UBDescriptorSetLayoutBindings[BindingIndex] =
+			{
+				.binding = BindingIndex,
+				.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+				.descriptorCount = 1,
+				.stageFlags = VK_SHADER_STAGE_ALL,
+				.pImmutableSamplers = nullptr
+			};
+		}
+
+		OutInfo.DescriptorSetLayoutCreateInfo[VulkanBindless::EDescriptorSets::BindlessSingleUseUniformBufferSet] =
+		{
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT | VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+			.bindingCount = UE_ARRAY_COUNT(OutInfo.UBDescriptorSetLayoutBindings),
+			.pBindings = OutInfo.UBDescriptorSetLayoutBindings
+		};
+	}
+}
+
 void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
 {
 	const VkDevice DeviceHandle = Device.GetHandle();
@@ -750,56 +848,10 @@ void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
 
 
 		// Fill the DescriptorSetLayout for a BindlessSetState
-		auto CreateDescriptorSetLayout = [&, &DeviceRef=Device](const BindlessSetState& State)
+		auto CreateDescriptorSetLayout = [&DeviceHandle](const VkDescriptorSetLayoutCreateInfo& DescriptorSetLayoutCreateInfo)
 		{
-			const bool IsSamplerSet = (State.DescriptorTypes[0] == VK_DESCRIPTOR_TYPE_SAMPLER);
-
-			const VkDescriptorSetLayoutBinding DescriptorSetLayoutBindings =
-			{
-				.binding = 0,
-				.descriptorType = IsSamplerSet ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_MUTABLE_EXT,
-				.descriptorCount = (uint32)(IsSamplerSet ? GVulkanBindlessMaxSamplerDescriptorCount : GVulkanBindlessMaxResourceDescriptorCount),
-				.stageFlags = VK_SHADER_STAGE_ALL,
-				.pImmutableSamplers = nullptr
-			};
-
-			const VkDescriptorBindingFlags DescriptorBindingFlags = 0; //NOTE: Eventually change to VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
-			const VkDescriptorSetLayoutBindingFlagsCreateInfo DescriptorSetLayoutBindingFlagsCreateInfo =
-			{
-				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
-				.pNext = nullptr,
-				.bindingCount = 1,
-				.pBindingFlags = &DescriptorBindingFlags
-			};
-
-			const uint32 MutableTypeCount = ResourceState.DescriptorTypes.Num() - 1;
-			const VkMutableDescriptorTypeListEXT MutableDescriptorTypeList =
-			{
-				.descriptorTypeCount = MutableTypeCount,
-				.pDescriptorTypes = ResourceState.DescriptorTypes.GetData()
-			};
-
-			const VkMutableDescriptorTypeCreateInfoEXT MutableDescriptorTypeCreateInfo =
-			{
-				.sType = VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT,
-				.pNext = &DescriptorSetLayoutBindingFlagsCreateInfo,
-				.mutableDescriptorTypeListCount = 1,
-				.pMutableDescriptorTypeLists = &MutableDescriptorTypeList
-			};
-
-			// NOTE: Eventually add VkDescriptorSetLayoutBindingFlagsCreateInfo to pNext for VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT
-			const VkDescriptorSetLayoutCreateInfo DescriptorSetLayoutCreateInfo =
-			{
-				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-				.pNext = IsSamplerSet ? (void*)&DescriptorSetLayoutBindingFlagsCreateInfo : (void*)&MutableDescriptorTypeCreateInfo,
-				.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
-				.bindingCount = 1,
-				.pBindings = &DescriptorSetLayoutBindings
-			};
-
 			VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
 			VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &DescriptorSetLayout));
-			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, DescriptorSetLayout, TEXT("BindlessDescriptorSet(%s)"), IsSamplerSet ? TEXT("Sampler") : TEXT("Resources"));
 
 			// Safe check
 			VkDeviceSize BindingOffset = 0;
@@ -897,38 +949,22 @@ void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
 			GRHIGlobals.DescriptorTypeGroups.Emplace(InOutState.Allocator->GetTypeMask());
 		};
 
-		// Fill in one state for each descriptor type
-		SamplerState.DescriptorSetLayout = CreateDescriptorSetLayout(SamplerState);
-		CreateDescriptorBuffer(SamplerState, BufferBindingInfo[VulkanBindless::BindlessSamplerSet]);
-		ResourceState.DescriptorSetLayout = CreateDescriptorSetLayout(ResourceState);
-		CreateDescriptorBuffer(ResourceState, BufferBindingInfo[VulkanBindless::BindlessResourceSet]);
-
-		// Fill in the state for single-use UB
-		// Uniform buffer descriptor set layout differ from the other resources, we reserve a fixed number of descriptors per stage for each draw/dispatch
+		// Create the descriptor set layouts
 		{
-			// Guaranteed to be min 32 by Vulkan 1.4
-			constexpr uint32 NumTotalBindings = VulkanBindless::MaxUniformBuffersTotal;
+			FDescriptorBufferDescriptorSetInfos Infos;
+			GetDescriptorSetLayoutCreateInfo(Infos);
 
-			TArray<VkDescriptorSetLayoutBinding> DescriptorSetLayoutBindings;
-			DescriptorSetLayoutBindings.SetNumZeroed(NumTotalBindings);
-			for (uint32 BindingIndex = 0; BindingIndex < NumTotalBindings; ++BindingIndex)
-			{
-				DescriptorSetLayoutBindings[BindingIndex].binding = BindingIndex;
-				DescriptorSetLayoutBindings[BindingIndex].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-				DescriptorSetLayoutBindings[BindingIndex].descriptorCount = 1;
-				DescriptorSetLayoutBindings[BindingIndex].stageFlags = VK_SHADER_STAGE_ALL;
-			}
+			SamplerState.DescriptorSetLayout = CreateDescriptorSetLayout(Infos.DescriptorSetLayoutCreateInfo[VulkanBindless::EDescriptorSets::BindlessSamplerSet]);
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, SamplerState.DescriptorSetLayout, TEXT("BindlessDescriptorSet(%s)"), TEXT("Sampler"));
+			CreateDescriptorBuffer(SamplerState, BufferBindingInfo[VulkanBindless::BindlessSamplerSet]);
 
-			VkDescriptorSetLayoutCreateInfo DescriptorSetLayoutCreateInfo;
-			ZeroVulkanStruct(DescriptorSetLayoutCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
-			DescriptorSetLayoutCreateInfo.pBindings = DescriptorSetLayoutBindings.GetData();
-			DescriptorSetLayoutCreateInfo.bindingCount = NumTotalBindings;
-			DescriptorSetLayoutCreateInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT | VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-			DescriptorSetLayoutCreateInfo.pNext = nullptr;
+			ResourceState.DescriptorSetLayout = CreateDescriptorSetLayout(Infos.DescriptorSetLayoutCreateInfo[VulkanBindless::EDescriptorSets::BindlessResourceSet]);
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, ResourceState.DescriptorSetLayout, TEXT("BindlessDescriptorSet(%s)"), TEXT("Resources"));
+			CreateDescriptorBuffer(ResourceState, BufferBindingInfo[VulkanBindless::BindlessResourceSet]);
 
 			checkSlow(SingleUseUBDescriptorSetLayout == VK_NULL_HANDLE);
-			VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &SingleUseUBDescriptorSetLayout));
-			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, SingleUseUBDescriptorSetLayout, TEXT("UBPushDescriptors(%d)"), NumTotalBindings);
+			SingleUseUBDescriptorSetLayout = CreateDescriptorSetLayout(Infos.DescriptorSetLayoutCreateInfo[VulkanBindless::EDescriptorSets::BindlessSingleUseUniformBufferSet]);
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, SingleUseUBDescriptorSetLayout, TEXT("UBPushDescriptors(%d)"), VulkanBindless::MaxUniformBuffersTotal);
 		}
 	}
 
