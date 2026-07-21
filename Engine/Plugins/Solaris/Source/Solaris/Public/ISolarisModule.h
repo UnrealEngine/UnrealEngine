@@ -195,11 +195,41 @@ public:
 		const FString& ProjectFilePath,
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) const = 0;
 
+	enum class EPackageIncrementalOutcome : uint8
+	{
+		// Package will be (re)compiled this build. Reasons: source changed, no prior fingerprint, or fingerprints disabled.
+		WillBeCompiled,
+		// Package marked EPackageRole::External - the package digest substitutes for the source
+		// because the fingerprint matched its last successful build.
+		WillBeSkippedExternal,
+		// Package was loaded from a cooked plugin (EVersePackageCompiled::Loaded). Rebuilding is not possible.
+		WillBeSkippedLoaded,
+		// The package's role was something other than Source (e.g. CompatConstraint). Incrementalize ignores this package.
+		Ignored,
+	};
+
+	/**
+	 * Per-package outcome of IncrementalizeProjectSource.
+	 * Used to specify which packages will be rebuilt vs skipped on incremental builds.
+	 */
+	struct FIncrementalizeOutcome
+	{
+		TMap<FName, EPackageIncrementalOutcome> PackageOutcomes;
+	};
+
 	/**
 	 * Modify the given project such that already compiled packages are marked as external
-	 * return the number of Verse packages that will be rebuilt (= number of non-external packages)
+	 * return the number of Verse packages that will be rebuilt (= number of non-external packages).
+	 * When OutOutcome is non-null, also records the per-package decision for diagnostic use.
 	 */
-	virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode = EBuildMode::Incremental) const = 0;
+	virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode = EBuildMode::Incremental, FIncrementalizeOutcome* OutOutcome = nullptr) const = 0;
+
+	/**
+	* Clears all in-memory incremental compilation state (e.g. compiled package registry).
+	* Primarily useful for testing of incremental compilation. Clearing all incremental state should be only
+	* done under exceptional circumstances otherwise.
+	*/
+	virtual void ResetIncrementalState() = 0;
 
 	virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) = 0;
 

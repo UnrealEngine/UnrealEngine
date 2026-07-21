@@ -35,6 +35,9 @@ struct FCompiledPackageRegistry : FGCObject
 	const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams) const;
 	void SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams);
 
+	// Removes all registered packages in the registry.
+	void Empty();
+
 	// For asset packages, gets the mapping of verse paths to asset paths that a verse path depends on
 	// Returns `true` if exports have been set for the asset package, `false` otherwise.
 	bool GetAssetPackageExports(FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) const;
@@ -192,9 +195,6 @@ private:
 
 	void Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType);
 
-	// All known packages, indexed by AST package name
-	TMap<FName, FCompiledPackage> Packages;
-
 	// FAssetsPackage encapsulates the data generated from the asset reflection process of a package. This data is stored also in UVerseDigest on cook
 	struct FAssetsPackage
 	{
@@ -207,5 +207,8 @@ private:
 	};
 	FAssetsPackage* FindAssetsPackage(FName VersePackageName);
 
+	// All known packages, indexed by AST package name
+	TMap<FName, FCompiledPackage> Packages;
+	// All known asset packages, indexed by AST package name
 	TMap<FName, FAssetsPackage> AssetsPackages;
 };

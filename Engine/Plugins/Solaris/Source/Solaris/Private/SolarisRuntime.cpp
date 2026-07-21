@@ -425,6 +425,12 @@ void FSolarisRuntime::SetLastBuildFingerprint(FName VersePackageName, const uLan
 	CompiledPackageRegistry->SetLastBuildFingerprint(VersePackageName, Fingerprint, BuildParams);
 }
 
+void FSolarisRuntime::ReleaseAllCompiledPackages()
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->Empty();
+}
+
 bool FSolarisRuntime::GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports)
 {
 	EnsureCompiledPackageRegistryExists();

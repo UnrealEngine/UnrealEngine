@@ -131,6 +131,10 @@ public:
 	const uLang::CUTF8String* GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports);
 	const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams);
 	void SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams);
+
+	// Removes all compiled packages from the CompiledPackageRegistry
+	void ReleaseAllCompiledPackages();
+
 #if WITH_VERSE_COMPILER
 	TOptional<FVersionedDigestCode> GetDigestCodeForPackage(FName VersePackageName, EVerseDigestVariant Variant) const;
 	void AllowCookedEpicInternalDigestForPackage(FName VersePackageName);

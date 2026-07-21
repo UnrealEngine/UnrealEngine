@@ -454,6 +454,18 @@ void FCompiledPackageRegistry::SetLastBuildFingerprint(FName VersePackageName, c
 	}
 }
 
+void FCompiledPackageRegistry::Empty()
+{
+	for (TPair<FName, FCompiledPackage>& Pair : Packages)
+	{
+		FName PackageName = Pair.Key;
+		FCompiledPackage& CompiledPackage = Pair.Value;
+		CompiledPackage.ReleaseGeneratedTypes(PackageName);
+	}
+	Packages.Empty();
+	AssetsPackages.Empty();
+}
+
 bool FCompiledPackageRegistry::GetAssetPackageExports(FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) const
 {
 	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))

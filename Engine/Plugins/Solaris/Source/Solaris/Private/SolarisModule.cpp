@@ -669,9 +669,17 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::GetProjectSource(
 #endif // WITH_VERSE_COMPILER
 
 #if WITH_VERSE_COMPILER
-int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, const EBuildMode BuildMode) const
+int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, const EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::IncrementalizeProjectSource);
+
+	auto RecordOutcome = [OutOutcome](FName PackageName, EPackageIncrementalOutcome Outcome)
+		{
+			if (OutOutcome)
+			{
+				OutOutcome->PackageOutcomes.Add(PackageName, Outcome);
+			}
+		};
 
 	TSharedRef<FSolIdeSourceProject> ResolvedProject = Solaris_Private::ResolveIdeSourceProject(SourceProject);
 	uLang::TSRef<uLang::CSourceProject> Project = ResolvedProject->GetProject();
@@ -706,6 +714,7 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 			{
 				// Compiled packages loaded from disk can't be rebuilt
 				bNeedRebuild = false;
+				RecordOutcome(PackageName, EPackageIncrementalOutcome::WillBeSkippedLoaded);
 			}
 			else
 			{
@@ -726,10 +735,9 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 		// Avoid recompiling VNI packages except on load - 
 		// IsCompiled==None means not-yet-deployed (must build to register bindings)
 		const bool bIsVniPackage = SourcePackage->GetSettings()._VniDestDir.IsSet();
-		if (bIsVniPackage
-			&& SolRuntime->IsCompiled(PackageName) != Verse::EVersePackageCompiled::None)
+		if (bIsVniPackage)
 		{
-			bNeedRebuild = false;
+			bNeedRebuild = SolRuntime->IsCompiled(PackageName) == Verse::EVersePackageCompiled::None;
 		}
 
 		// Mark already compiled packages as external so they won't get compiled again
@@ -745,12 +753,18 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 					*FULangConversionUtils::ULangStrToFString(SourcePackage->GetName()),
 					*FULangConversionUtils::ULangStrToFString(CurrentFingerprint.ToCUTF8String()),
 					*FULangConversionUtils::ULangStrToFString(LastBuildFingerprint.ToCUTF8String()));
+				RecordOutcome(PackageName, EPackageIncrementalOutcome::WillBeCompiled);
 			}
 			else
 			{
 				checkf(SourcePackage->_Digest.IsSet(), TEXT("Encountered external Verse package `%s` without a digest."), *PackageName.ToString()); // When we get here there must be a digest
 				SourcePackage->SetRole(uLang::EPackageRole::External);
+				RecordOutcome(PackageName, EPackageIncrementalOutcome::WillBeSkippedExternal);
 			}
+		}
+		else
+		{
+			RecordOutcome(PackageName, EPackageIncrementalOutcome::Ignored);
 		}
 	}
 
@@ -3235,6 +3249,11 @@ void FSolarisModule::SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang
 		FName PackageName(*Package.GetName());
 		SolRuntime->SetLastBuildFingerprint(PackageName, PackageFingerprint, BuildParams);
 	}
+}
+
+void FSolarisModule::ResetIncrementalState()
+{
+	SolRuntime->ReleaseAllCompiledPackages();
 }
 
 bool FSolarisModule::IsPackageExternal(FName VersePackageName, EBuildMode BuildMode) const
