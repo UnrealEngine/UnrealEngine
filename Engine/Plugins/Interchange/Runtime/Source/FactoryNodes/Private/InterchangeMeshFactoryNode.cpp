@@ -251,6 +251,16 @@ bool UInterchangeMeshFactoryNode::SetCustomKeepSectionsSeparate(const bool& Attr
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(KeepSectionsSeparate, bool)
 }
 
+bool UInterchangeMeshFactoryNode::GetCustomRetainPolygons(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(RetainPolygons, bool)
+}
+
+bool UInterchangeMeshFactoryNode::SetCustomRetainPolygons(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(RetainPolygons, bool);
+}
+
 bool UInterchangeMeshFactoryNode::GetCustomImportSockets(bool& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ImportSockets, bool)

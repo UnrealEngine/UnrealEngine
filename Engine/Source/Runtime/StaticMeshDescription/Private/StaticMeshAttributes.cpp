@@ -15,6 +15,7 @@ namespace MeshAttribute
 	const FName Triangle::Normal("Normal");
 	const FName Triangle::Tangent("Tangent");
 	const FName Triangle::Binormal("Binormal");
+	const FName Triangle::PolygonAssociation("PolygonAssociation");
 
 	const FName Polygon::ObjectName("ObjectName");
 

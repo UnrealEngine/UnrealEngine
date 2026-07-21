@@ -102,6 +102,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
 	UE_API bool SetCustomKeepSectionsSeparate(const bool& AttributeValue);
 
+	/** Query whether polygons are retained. If not set, meshes are imported only as fully triangulated. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API bool GetCustomRetainPolygons(bool& AttributeValue) const;
+	
+	/** Set whether polygons are retained. If not set, meshes are imported only as fully triangulated. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API bool SetCustomRetainPolygons(const bool& AttributeValue);
+	
 	/** Query whether the mesh factory should create sockets.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool GetCustomImportSockets(bool& AttributeValue) const;
@@ -281,6 +289,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseFullPrecisionUVs)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseBackwardsCompatibleF16TruncUVs)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(RemoveDegenerates)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(RetainPolygons)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportSockets)
 
 	UE::Interchange::TArrayAttributeHelper<FString> LodDependencies;

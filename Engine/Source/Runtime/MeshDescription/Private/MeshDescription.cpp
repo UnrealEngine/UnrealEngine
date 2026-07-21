@@ -4,6 +4,7 @@
 
 #include "Algo/Copy.h"
 #include "MeshAttributes.h"
+#include "Containers/Deque.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/BulkData.h"
 #include "Serialization/EditorBulkDataReader.h"
@@ -33,6 +34,37 @@ FName FMeshDescription::EdgesName("Edges");
 FName FMeshDescription::TrianglesName("Triangles");
 FName FMeshDescription::PolygonsName("Polygons");
 FName FMeshDescription::PolygonGroupsName("PolygonGroups");
+
+
+/** Returns true if the triangle formed by the specified three positions has a normal that is facing the opposite direction of the reference normal */
+static bool IsTriangleFlipped(const FVector& ReferenceNormal, const FVector& VertexPositionA, const FVector& VertexPositionB, const FVector& VertexPositionC)
+{
+	const FVector TriangleNormal = FVector::CrossProduct(
+		VertexPositionC - VertexPositionA,
+		VertexPositionB - VertexPositionA).GetSafeNormal();
+	return (FVector::DotProduct(ReferenceNormal, TriangleNormal) <= 0.0f);
+}
+
+
+/** Given three direction vectors, indicates if A and B are on the same 'side' of Vec. */
+static bool VectorsOnSameSide(const FVector& Vec, const FVector& A, const FVector& B, const float SameSideDotProductEpsilon)
+{
+	const FVector CrossA = FVector::CrossProduct(Vec, A);
+	const FVector CrossB = FVector::CrossProduct(Vec, B);
+	float DotWithEpsilon = SameSideDotProductEpsilon + FVector::DotProduct(CrossA, CrossB);
+	return !(DotWithEpsilon < 0.0f);
+}
+
+
+/** Util to see if P lies within triangle created by A, B and C. */
+static bool PointInTriangle(const FVector& A, const FVector& B, const FVector& C, const FVector& P, const float InsideTriangleDotProductEpsilon)
+{
+	// Cross product indicates which 'side' of the vector the point is on
+	// If its on the same side as the remaining vert for all edges, then its inside.	
+	return (VectorsOnSameSide(B - A, P - A, C - A, InsideTriangleDotProductEpsilon) &&
+			VectorsOnSameSide(C - B, P - B, A - B, InsideTriangleDotProductEpsilon) &&
+			VectorsOnSameSide(A - C, P - C, B - C, InsideTriangleDotProductEpsilon));
+}
 
 
 FMeshDescription::FMeshDescription()
@@ -753,6 +785,90 @@ void FMeshDescription::DeleteVertexInstance_Internal(const FVertexInstanceID Ver
 	}
 }
 
+void FMeshDescription::ReplaceVertex(
+	const FVertexID OldVertexID, 
+	const FVertexID VertexID, 
+	TArray<FEdgeID>* OutOrphanedEdges,
+	TArray<FTriangleID>* OutDegenerateTriangles
+	)
+{
+	if (OldVertexID == VertexID)
+	{
+		return;
+	}
+	
+	// Find all the vertex instances and edges that reference this vertex. Take a copy, since we'll be modifying the underlying indexes. 
+	TArray<FVertexInstanceID, TInlineAllocator<8>> VertexInstanceIDs{ VertexToVertexInstances.Find<FVertexInstanceID>(OldVertexID) };
+	TArray<FEdgeID, TInlineAllocator<8>> EdgeIDs{ VertexToEdges.Find<FEdgeID>(OldVertexID) };
+	TArray<FTriangleID, TInlineAllocator<8>> TriangleIDs;
+	
+	// Remove all references to the old vertex ID.
+	VertexToVertexInstances.RemoveKey(OldVertexID);
+	VertexToEdges.RemoveKey(OldVertexID);
+	
+	for (FVertexInstanceID VertexInstanceID: VertexInstanceIDs)
+	{
+		VertexInstanceVertices[VertexInstanceID] = VertexID;
+		VertexToVertexInstances.AddReferenceToKey(VertexID, VertexInstanceID);
+	}
+	
+	for (FEdgeID EdgeID: EdgeIDs)
+	{
+		if (OutOrphanedEdges)
+		{
+			OutOrphanedEdges->AddUnique(EdgeID);
+		}
+		
+		TArrayView<FVertexID> EdgeVertexIDs = EdgeVertices[EdgeID];
+		
+		FVertexID EdgeVertexA = EdgeVertexIDs[0] == OldVertexID ? VertexID : EdgeVertexIDs[0];
+		FVertexID EdgeVertexB = EdgeVertexIDs[1] == OldVertexID ? VertexID : EdgeVertexIDs[1];
+		
+		// Do we end up with an existing edge?
+		FEdgeID NewEdgeID = GetVertexPairEdge(EdgeVertexA, EdgeVertexB);
+		if (NewEdgeID == INDEX_NONE)
+		{
+			NewEdgeID = CreateEdge(EdgeVertexA, EdgeVertexB);
+		}
+		
+		// For each triangle sharing this edge, ensure the triangle now points to the new edge, and also update
+		// the triangle->vertex mapping along the way.
+		TriangleIDs = EdgeToTriangles.Find<FTriangleID>(EdgeID);
+		
+		for (FTriangleID TriangleID: TriangleIDs)
+		{
+			TArrayView<FVertexID> TriangleVertexIDs = TriangleVertices[TriangleID];
+			for (int32 Index = 0; Index < TriangleVertexIDs.Num(); ++Index)
+			{
+				if (TriangleVertexIDs[Index] == OldVertexID)
+				{
+					TriangleVertexIDs[Index] = VertexID;
+				}
+			}
+			
+			TArrayView<FEdgeID> TriangleEdgeIDs = TriangleEdges[TriangleID];
+			for (int32 Index = 0; Index < TriangleEdgeIDs.Num(); ++Index)
+			{
+				if (TriangleEdgeIDs[Index] == EdgeID)
+				{
+					TriangleEdgeIDs[Index] = NewEdgeID;
+				}
+			}
+			
+			// If both ends of the edge now point to the same vertex, then we have a degenerate triangle.
+			if (OutDegenerateTriangles && EdgeVertexA == EdgeVertexB)
+			{
+				OutDegenerateTriangles->AddUnique(TriangleID);
+			}
+			
+			EdgeToTriangles.RemoveReferenceFromKey(EdgeID, TriangleID);
+			EdgeToTriangles.AddReferenceToKey(NewEdgeID, TriangleID);
+		}
+		
+		VertexToEdges.AddReferenceToKey(VertexID, NewEdgeID);
+	}
+}
+
 void FMeshDescription::DeleteVertexInstance(const FVertexInstanceID VertexInstanceID, TArray<FVertexID>* InOutOrphanedVerticesPtr)
 {
 	DeleteVertexInstance_Internal<TArray>(VertexInstanceID, InOutOrphanedVerticesPtr);
@@ -987,17 +1103,64 @@ void FMeshDescription::DeleteTriangles(const TArray<FTriangleID>& Triangles)
 	}
 }
 
+
 void FMeshDescription::CreatePolygon_Internal(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArray<FEdgeID>* OutEdgeIDs)
 {
+	TArray<FIntVector3, TInlineAllocator<8>> Triangulation;
+	Triangulation.SetNum(VertexInstanceIDs.Num() - 2);
+	
+	check(PolygonGroupID != INDEX_NONE);
+	PolygonPolygonGroups[PolygonID] = PolygonGroupID;
+	PolygonGroupToPolygons.AddReferenceToKey(PolygonGroupID, PolygonID);
+	
+	ComputePolygonTriangulation_Internal(VertexInstanceIDs, Triangulation);
+	SetPolygonTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, nullptr, OutEdgeIDs);
+}
+
+
+void FMeshDescription::CreatePolygonFromTriangles_Internal(
+	const FPolygonID PolygonID, 
+	const FPolygonGroupID PolygonGroupID,
+	TArrayView<const FVertexInstanceID> VertexInstanceIDs, 
+	TArrayView<const FIntVector3> Triangulation, 
+	TArray<FTriangleID>* OutTriangleIDs,
+	TArray<FEdgeID>* OutEdgeIDs)
+{
+	check(PolygonGroupID != INDEX_NONE);
+	PolygonPolygonGroups[PolygonID] = PolygonGroupID;
+	PolygonGroupToPolygons.AddReferenceToKey(PolygonGroupID, PolygonID);
+	
+	SetPolygonTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, OutTriangleIDs, OutEdgeIDs);
+}
+
+
+void FMeshDescription::SetPolygonTriangles_Internal(
+	const FPolygonID PolygonID, 
+	const FPolygonGroupID PolygonGroupID,
+	TConstArrayView<FVertexInstanceID> VertexInstanceIDs, 
+	TConstArrayView<FIntVector3> Triangulation, 
+	TArray<FTriangleID>* OutTriangleIDs, 
+	TArray<FEdgeID>* OutEdgeIDs
+	)
+{
+	if (OutTriangleIDs)
+	{
+		OutTriangleIDs->Empty();
+	}
+	
 	if (OutEdgeIDs)
 	{
 		OutEdgeIDs->Empty();
 	}
+	
+	// We should have at least one triangle's worth.
+	check(VertexInstanceIDs.Num() >= 3);
 
-	check(PolygonGroupID != INDEX_NONE);
-	PolygonPolygonGroups[PolygonID] = PolygonGroupID;
-	PolygonGroupToPolygons.AddReferenceToKey(PolygonGroupID, PolygonID);
-
+	// The number of triangles should be equal to VertexInstanceIDs.Num() - 2.
+	// E.g. a quad is 2 triangles, a pentagon should be composed of 3 triangles, etc.
+	check(Triangulation.Num() == (VertexInstanceIDs.Num() - 2));
+	
+	// Make sure all the perimeter edges exist.
 	const int32 NumVertices = VertexInstanceIDs.Num();
 	for (int32 Index = 0; Index < NumVertices; ++Index)
 	{
@@ -1018,7 +1181,179 @@ void FMeshDescription::CreatePolygon_Internal(const FPolygonID PolygonID, const 
 		}
 	}
 
-	CreatePolygonTriangles(PolygonID, VertexInstanceIDs);
+	// Go through the given triangulation and generate all the missing triangles, creating edges as needed.
+	for (const FIntVector3& Triangle: Triangulation)
+	{
+		// Add a new triangle
+		const FTriangleID TriangleID = TriangleElements->Get().Add();
+		
+		if (OutTriangleIDs)
+		{
+			OutTriangleIDs->Add(TriangleID);
+		}
+
+		// Fill out triangle vertex instances
+		TArrayView<FVertexInstanceID> TriVertexInstanceIDs = TriangleVertexInstances[TriangleID];
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			TriVertexInstanceIDs[Index] = VertexInstanceIDs[Triangle[Index]];
+		}
+
+		// Fill out triangle polygon group
+		TrianglePolygonGroups[TriangleID] = PolygonGroupID;
+		PolygonGroupToTriangles.AddReferenceToKey(PolygonGroupID, TriangleID);
+
+		// Fill out triangle polygon
+		TrianglePolygons[TriangleID] = PolygonID;
+		PolygonToTriangles.AddReferenceToKey(PolygonID, TriangleID);
+
+		TArrayView<FVertexID> TriVertexIDs = TriangleVertices[TriangleID];
+		TArrayView<FEdgeID> TriEdgeIDs = TriangleEdges[TriangleID];
+
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			const FVertexInstanceID VertexInstanceID = TriVertexInstanceIDs[Index];
+			const FVertexInstanceID NextVertexInstanceID = TriVertexInstanceIDs[(Index == 2) ? 0 : Index + 1];
+
+			const FVertexID ThisVertexID = VertexInstanceVertices[VertexInstanceID];
+			const FVertexID NextVertexID = VertexInstanceVertices[NextVertexInstanceID];
+
+			TriVertexIDs[Index] = ThisVertexID;
+
+			FEdgeID EdgeID = GetVertexPairEdge(ThisVertexID, NextVertexID);
+			if (EdgeID == INDEX_NONE)
+			{
+				// This must be an internal edge (as perimeter edges will already be defined)
+				EdgeID = CreateEdge(ThisVertexID, NextVertexID);
+			}
+			TriEdgeIDs[Index] = EdgeID;
+
+			VertexInstanceToTriangles.AddReferenceToKey(VertexInstanceID, TriangleID);
+			EdgeToTriangles.AddReferenceToKey(EdgeID, TriangleID);
+		}
+	}
+}
+
+
+void FMeshDescription::ComputePolygonTriangulation_Internal(
+	TArrayView<const FVertexInstanceID> VertexInstanceIDs, 
+	TArrayView<FIntVector3> OutTriangulation
+	)
+{
+	// If perimeter only has 3 vertices, just add a single triangle and return
+	if (VertexInstanceIDs.Num() == 3)
+	{
+		OutTriangulation[0] = {0, 1, 2};
+		return;
+	}
+
+	// NOTE: This polygon triangulation code is partially based on the ear cutting algorithm described on
+	//       page 497 of the book "Real-time Collision Detection", published in 2005.
+
+	// @todo mesheditor: Perhaps should always attempt to triangulate by splitting polygons along the shortest edge, for better determinism.
+
+	// First figure out the polygon normal.  We need this to determine which triangles are convex, so that
+	// we can figure out which ears to clip
+	const FVector PolygonNormal = ComputePolygonNormal(VertexInstanceIDs);
+
+	// Make a simple linked list array of the previous and next vertex numbers, for each vertex number
+	// in the polygon.  This will just save us having to iterate later on.
+	TArray<int32> PrevVertexNumbers;
+	TArray<int32> NextVertexNumbers;
+	TArray<FVector3f> PolyVertexPositions;
+	int32 PolygonVertexCount = VertexInstanceIDs.Num();
+	{
+		PrevVertexNumbers.SetNumUninitialized(PolygonVertexCount, EAllowShrinking::No);
+		NextVertexNumbers.SetNumUninitialized(PolygonVertexCount, EAllowShrinking::No);
+		PolyVertexPositions.SetNumUninitialized(PolygonVertexCount, EAllowShrinking::No);
+
+		for (int32 VertexNumber = 0; VertexNumber < PolygonVertexCount; ++VertexNumber)
+		{
+			PrevVertexNumbers[VertexNumber] = VertexNumber - 1;
+			NextVertexNumbers[VertexNumber] = VertexNumber + 1;
+
+			PolyVertexPositions[VertexNumber] = VertexPositions[GetVertexInstanceVertex(VertexInstanceIDs[VertexNumber])];
+		}
+		PrevVertexNumbers[0] = PolygonVertexCount - 1;
+		NextVertexNumbers[PolygonVertexCount - 1] = 0;
+	}
+
+	int32 TriangleIndex = 0;
+	int32 EarVertexNumber = 0;
+	int32 EarTestCount = 0;
+	for (int32 RemainingVertexCount = PolygonVertexCount; RemainingVertexCount >= 3; )
+	{
+		bool bIsEar = true;
+
+		// If we're down to only a triangle, just treat it as an ear.  Also, if we've tried every possible candidate
+		// vertex looking for an ear, go ahead and just treat the current vertex as an ear.  This can happen when 
+		// vertices are colinear or other degenerate cases.
+		if (RemainingVertexCount > 3 && EarTestCount < RemainingVertexCount)
+		{
+			const FVector PrevVertexPosition(PolyVertexPositions[PrevVertexNumbers[EarVertexNumber]]);
+			const FVector EarVertexPosition(PolyVertexPositions[EarVertexNumber]);
+			const FVector NextVertexPosition(PolyVertexPositions[NextVertexNumbers[EarVertexNumber]]);
+
+			// Figure out whether the potential ear triangle is facing the same direction as the polygon
+			// itself.  If it's facing the opposite direction, then we're dealing with a concave triangle
+			// and we'll skip it for now.
+			if (!IsTriangleFlipped(PolygonNormal, PrevVertexPosition, EarVertexPosition, NextVertexPosition))
+			{
+				int32 TestVertexNumber = NextVertexNumbers[NextVertexNumbers[EarVertexNumber]];
+
+				do
+				{
+					// Test every other remaining vertex to make sure that it doesn't lie inside our potential ear
+					// triangle.  If we find a vertex that's inside the triangle, then it cannot actually be an ear.
+					const FVector TestVertexPosition(PolyVertexPositions[TestVertexNumber]);
+					if (PointInTriangle(PrevVertexPosition, EarVertexPosition, NextVertexPosition, TestVertexPosition, SMALL_NUMBER))
+					{
+						bIsEar = false;
+						break;
+					}
+
+					TestVertexNumber = NextVertexNumbers[TestVertexNumber];
+
+				} while (TestVertexNumber != PrevVertexNumbers[EarVertexNumber]);
+			}
+			else
+			{
+				bIsEar = false;
+			}
+		}
+
+		if (bIsEar)
+		{
+			OutTriangulation[TriangleIndex++] = {
+				PrevVertexNumbers[EarVertexNumber], 
+				EarVertexNumber, 
+				NextVertexNumbers[EarVertexNumber]
+			};
+
+			// Update our linked list.  We're effectively cutting off the ear by pointing the ear vertex's neighbors to
+			// point at their next sequential neighbor, and reducing the remaining vertex count by one.
+			{
+				NextVertexNumbers[PrevVertexNumbers[EarVertexNumber]] = NextVertexNumbers[EarVertexNumber];
+				PrevVertexNumbers[NextVertexNumbers[EarVertexNumber]] = PrevVertexNumbers[EarVertexNumber];
+				--RemainingVertexCount;
+			}
+
+			// Move on to the previous vertex in the list, now that this vertex was cut
+			EarVertexNumber = PrevVertexNumbers[EarVertexNumber];
+
+			EarTestCount = 0;
+		}
+		else
+		{
+			// The vertex is not the ear vertex, because it formed a triangle that either had a normal which pointed in the opposite direction
+			// of the polygon, or at least one of the other polygon vertices was found to be inside the triangle.  Move on to the next vertex.
+			EarVertexNumber = NextVertexNumbers[EarVertexNumber];
+
+			// Keep track of how many ear vertices we've tested, so that if we exhaust all remaining vertices, we can
+			// fall back to clipping the triangle and adding it to our mesh anyway.  This is important for degenerate cases.
+			++EarTestCount;
+		}
+	}
 }
 
 template <template <typename...> class TContainer>
@@ -1306,37 +1641,6 @@ FVector FMeshDescription::ComputePolygonNormal(TArrayView<const FVertexInstanceI
 }
 
 
-/** Returns true if the triangle formed by the specified three positions has a normal that is facing the opposite direction of the reference normal */
-static bool IsTriangleFlipped(const FVector ReferenceNormal, const FVector VertexPositionA, const FVector VertexPositionB, const FVector VertexPositionC)
-{
-	const FVector TriangleNormal = FVector::CrossProduct(
-		VertexPositionC - VertexPositionA,
-		VertexPositionB - VertexPositionA).GetSafeNormal();
-	return (FVector::DotProduct(ReferenceNormal, TriangleNormal) <= 0.0f);
-}
-
-
-/** Given three direction vectors, indicates if A and B are on the same 'side' of Vec. */
-static bool VectorsOnSameSide(const FVector& Vec, const FVector& A, const FVector& B, const float SameSideDotProductEpsilon)
-{
-	const FVector CrossA = FVector::CrossProduct(Vec, A);
-	const FVector CrossB = FVector::CrossProduct(Vec, B);
-	float DotWithEpsilon = SameSideDotProductEpsilon + FVector::DotProduct(CrossA, CrossB);
-	return !(DotWithEpsilon < 0.0f);
-}
-
-
-/** Util to see if P lies within triangle created by A, B and C. */
-static bool PointInTriangle(const FVector& A, const FVector& B, const FVector& C, const FVector& P, const float InsideTriangleDotProductEpsilon)
-{
-	// Cross product indicates which 'side' of the vector the point is on
-	// If its on the same side as the remaining vert for all edges, then its inside.	
-	return (VectorsOnSameSide(B - A, P - A, C - A, InsideTriangleDotProductEpsilon) &&
-			VectorsOnSameSide(C - B, P - B, A - B, InsideTriangleDotProductEpsilon) &&
-			VectorsOnSameSide(A - C, P - C, B - C, InsideTriangleDotProductEpsilon));
-}
-
-
 void FMeshDescription::FindPolygonPerimeter(const FPolygonID PolygonID, TArrayView<FEdgeID> Edges) const
 {
 	TArrayView<const FTriangleID> PolygonTris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
@@ -1536,7 +1840,7 @@ void FMeshDescription::ComputePolygonTriangulation(const FPolygonID PolygonID)
 	// Not valid to call this on an untriangulated polygon - an untriangulated polygon is no longer valid at all.
 	check(TriangleIDs.Num() > 0);
 
-	// If polygon was already triangulated, and only has three vertices, no need to do anything here
+	// If polygon was already triangulated and only has three vertices, no need to do anything here
 	if (TriangleIDs.Num() == 1)
 	{
 		return;
@@ -1544,12 +1848,16 @@ void FMeshDescription::ComputePolygonTriangulation(const FPolygonID PolygonID)
 
 	// Get the current perimeter vertex instances
 	TArray<FVertexInstanceID, TInlineAllocator<8>> PolygonVertexInstanceIDs = GetPolygonVertexInstances<TInlineAllocator<8>>(PolygonID);
-
+	
 	// Remove existing triangles
 	RemovePolygonTriangles(PolygonID);
 
 	// Perform the triangulation
-	CreatePolygonTriangles(PolygonID, PolygonVertexInstanceIDs);
+	TArray<FIntVector3, TInlineAllocator<8>> Triangulation;
+	Triangulation.SetNum(PolygonVertexInstanceIDs.Num() - 2);
+	
+	ComputePolygonTriangulation_Internal(PolygonVertexInstanceIDs, Triangulation);
+	SetPolygonTriangles_Internal(PolygonID, PolygonPolygonGroups[PolygonID], PolygonVertexInstanceIDs, Triangulation, nullptr, nullptr);
 }
 
 
@@ -1627,197 +1935,9 @@ void FMeshDescription::SplitPolygon(FPolygonID OriginalPolygonID)
 
 void FMeshDescription::CreatePolygonTriangles(const FPolygonID PolygonID, TArrayView<const FVertexInstanceID> VertexInstanceIDs)
 {
-	FPolygonGroupID PolygonGroupID = PolygonPolygonGroups[PolygonID];
-
-	// If perimeter only has 3 vertices, just add a single triangle and return
-	if (VertexInstanceIDs.Num() == 3)
-	{
-		const FTriangleID TriangleID = TriangleElements->Get().Add();
-
-		// Fill out triangle vertex instances
-		TArrayView<FVertexInstanceID> TriVertexInstanceIDs = TriangleVertexInstances[TriangleID];
-		TriVertexInstanceIDs[0] = VertexInstanceIDs[0];
-		TriVertexInstanceIDs[1] = VertexInstanceIDs[1];
-		TriVertexInstanceIDs[2] = VertexInstanceIDs[2];
-
-		// Fill out triangle polygon group
-		TrianglePolygonGroups[TriangleID] = PolygonGroupID;
-		PolygonGroupToTriangles.AddReferenceToKey(PolygonGroupID, TriangleID);
-
-		// Fill out triangle polygon
-		TrianglePolygons[TriangleID] = PolygonID;
-		PolygonToTriangles.AddReferenceToKey(PolygonID, TriangleID);
-
-		TArrayView<FVertexID> TriVertexIDs = TriangleVertices[TriangleID];
-		TArrayView<FEdgeID> TriEdgeIDs = TriangleEdges[TriangleID];
-
-		for (int32 Index = 0; Index < 3; ++Index)
-		{
-			const FVertexInstanceID VertexInstanceID = TriVertexInstanceIDs[Index];
-			const FVertexInstanceID NextVertexInstanceID = TriVertexInstanceIDs[(Index == 2) ? 0 : Index + 1];
-
-			const FVertexID ThisVertexID = VertexInstanceVertices[VertexInstanceID];
-			const FVertexID NextVertexID = VertexInstanceVertices[NextVertexInstanceID];
-
-			TriVertexIDs[Index] = ThisVertexID;
-
-			FEdgeID EdgeID = GetVertexPairEdge(ThisVertexID, NextVertexID);
-			check(EdgeID != INDEX_NONE);
-			TriEdgeIDs[Index] = EdgeID;
-
-			VertexInstanceToTriangles.AddReferenceToKey(VertexInstanceID, TriangleID);
-			EdgeToTriangles.AddReferenceToKey(EdgeID, TriangleID);
-		}
-
-		return;
-	}
-
-	// NOTE: This polygon triangulation code is partially based on the ear cutting algorithm described on
-	//       page 497 of the book "Real-time Collision Detection", published in 2005.
-
-	// @todo mesheditor: Perhaps should always attempt to triangulate by splitting polygons along the shortest edge, for better determinism.
-
-	// First figure out the polygon normal.  We need this to determine which triangles are convex, so that
-	// we can figure out which ears to clip
-	const FVector PolygonNormal = ComputePolygonNormal(VertexInstanceIDs);
-
-	// Make a simple linked list array of the previous and next vertex numbers, for each vertex number
-	// in the polygon.  This will just save us having to iterate later on.
-	TArray<int32> PrevVertexNumbers;
-	TArray<int32> NextVertexNumbers;
-	TArray<FVector3f> PolyVertexPositions;
-	int32 PolygonVertexCount = VertexInstanceIDs.Num();
-	{
-		PrevVertexNumbers.SetNumUninitialized(PolygonVertexCount, EAllowShrinking::No);
-		NextVertexNumbers.SetNumUninitialized(PolygonVertexCount, EAllowShrinking::No);
-		PolyVertexPositions.SetNumUninitialized(PolygonVertexCount, EAllowShrinking::No);
-
-		for (int32 VertexNumber = 0; VertexNumber < PolygonVertexCount; ++VertexNumber)
-		{
-			PrevVertexNumbers[VertexNumber] = VertexNumber - 1;
-			NextVertexNumbers[VertexNumber] = VertexNumber + 1;
-
-			PolyVertexPositions[VertexNumber] = VertexPositions[GetVertexInstanceVertex(VertexInstanceIDs[VertexNumber])];
-		}
-		PrevVertexNumbers[0] = PolygonVertexCount - 1;
-		NextVertexNumbers[PolygonVertexCount - 1] = 0;
-	}
-
-	int32 EarVertexNumber = 0;
-	int32 EarTestCount = 0;
-	for (int32 RemainingVertexCount = PolygonVertexCount; RemainingVertexCount >= 3; )
-	{
-		bool bIsEar = true;
-
-		// If we're down to only a triangle, just treat it as an ear.  Also, if we've tried every possible candidate
-		// vertex looking for an ear, go ahead and just treat the current vertex as an ear.  This can happen when 
-		// vertices are colinear or other degenerate cases.
-		if (RemainingVertexCount > 3 && EarTestCount < RemainingVertexCount)
-		{
-			const FVector PrevVertexPosition(PolyVertexPositions[PrevVertexNumbers[EarVertexNumber]]);
-			const FVector EarVertexPosition(PolyVertexPositions[EarVertexNumber]);
-			const FVector NextVertexPosition(PolyVertexPositions[NextVertexNumbers[EarVertexNumber]]);
-
-			// Figure out whether the potential ear triangle is facing the same direction as the polygon
-			// itself.  If it's facing the opposite direction, then we're dealing with a concave triangle
-			// and we'll skip it for now.
-			if (!IsTriangleFlipped(PolygonNormal, PrevVertexPosition, EarVertexPosition, NextVertexPosition))
-			{
-				int32 TestVertexNumber = NextVertexNumbers[NextVertexNumbers[EarVertexNumber]];
-
-				do
-				{
-					// Test every other remaining vertex to make sure that it doesn't lie inside our potential ear
-					// triangle.  If we find a vertex that's inside the triangle, then it cannot actually be an ear.
-					const FVector TestVertexPosition(PolyVertexPositions[TestVertexNumber]);
-					if (PointInTriangle(PrevVertexPosition, EarVertexPosition, NextVertexPosition, TestVertexPosition, SMALL_NUMBER))
-					{
-						bIsEar = false;
-						break;
-					}
-
-					TestVertexNumber = NextVertexNumbers[TestVertexNumber];
-
-				} while (TestVertexNumber != PrevVertexNumbers[EarVertexNumber]);
-			}
-			else
-			{
-				bIsEar = false;
-			}
-		}
-
-		if (bIsEar)
-		{
-			// OK, we found an ear!  Let's save this triangle in our output buffer.
-			// This will also create any missing internal edges.
-			{
-				// Add a new triangle
-				const FTriangleID TriangleID = TriangleElements->Get().Add();
-
-				// Fill out triangle vertex instances
-				TArrayView<FVertexInstanceID> TriVertexInstanceIDs = TriangleVertexInstances[TriangleID];
-				TriVertexInstanceIDs[0] = VertexInstanceIDs[PrevVertexNumbers[EarVertexNumber]];
-				TriVertexInstanceIDs[1] = VertexInstanceIDs[EarVertexNumber];
-				TriVertexInstanceIDs[2] = VertexInstanceIDs[NextVertexNumbers[EarVertexNumber]];
-
-				// Fill out triangle polygon group
-				TrianglePolygonGroups[TriangleID] = PolygonGroupID;
-				PolygonGroupToTriangles.AddReferenceToKey(PolygonGroupID, TriangleID);
-
-				// Fill out triangle polygon
-				TrianglePolygons[TriangleID] = PolygonID;
-				PolygonToTriangles.AddReferenceToKey(PolygonID, TriangleID);
-
-				TArrayView<FVertexID> TriVertexIDs = TriangleVertices[TriangleID];
-				TArrayView<FEdgeID> TriEdgeIDs = TriangleEdges[TriangleID];
-
-				for (int32 Index = 0; Index < 3; ++Index)
-				{
-					const FVertexInstanceID VertexInstanceID = TriVertexInstanceIDs[Index];
-					const FVertexInstanceID NextVertexInstanceID = TriVertexInstanceIDs[(Index == 2) ? 0 : Index + 1];
-
-					const FVertexID ThisVertexID = VertexInstanceVertices[VertexInstanceID];
-					const FVertexID NextVertexID = VertexInstanceVertices[NextVertexInstanceID];
-
-					TriVertexIDs[Index] = ThisVertexID;
-
-					FEdgeID EdgeID = GetVertexPairEdge(ThisVertexID, NextVertexID);
-					if (EdgeID == INDEX_NONE)
-					{
-						// This must be an internal edge (as perimeter edges will already be defined)
-						EdgeID = CreateEdge(ThisVertexID, NextVertexID);
-					}
-					TriEdgeIDs[Index] = EdgeID;
-
-					VertexInstanceToTriangles.AddReferenceToKey(VertexInstanceID, TriangleID);
-					EdgeToTriangles.AddReferenceToKey(EdgeID, TriangleID);
-				}
-			}
-
-			// Update our linked list.  We're effectively cutting off the ear by pointing the ear vertex's neighbors to
-			// point at their next sequential neighbor, and reducing the remaining vertex count by one.
-			{
-				NextVertexNumbers[PrevVertexNumbers[EarVertexNumber]] = NextVertexNumbers[EarVertexNumber];
-				PrevVertexNumbers[NextVertexNumbers[EarVertexNumber]] = PrevVertexNumbers[EarVertexNumber];
-				--RemainingVertexCount;
-			}
-
-			// Move on to the previous vertex in the list, now that this vertex was cut
-			EarVertexNumber = PrevVertexNumbers[EarVertexNumber];
-
-			EarTestCount = 0;
-		}
-		else
-		{
-			// The vertex is not the ear vertex, because it formed a triangle that either had a normal which pointed in the opposite direction
-			// of the polygon, or at least one of the other polygon vertices was found to be inside the triangle.  Move on to the next vertex.
-			EarVertexNumber = NextVertexNumbers[EarVertexNumber];
-
-			// Keep track of how many ear vertices we've tested, so that if we exhaust all remaining vertices, we can
-			// fall back to clipping the triangle and adding it to our mesh anyway.  This is important for degenerate cases.
-			++EarTestCount;
-		}
-	}
+	const FPolygonGroupID PolygonGroupID = PolygonPolygonGroups[PolygonID.GetValue()];
+	
+	CreatePolygon_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, nullptr);
 }
 
 
@@ -1861,6 +1981,255 @@ void FMeshDescription::TriangulateMesh()
 	}
 }
 
+void FMeshDescription::PolygonizeMesh(const FName InTrianglePolygonAssociationAttrName)
+{
+	TTriangleAttributesRef<int32> TriangleAssociation = Triangles().GetAttributes().GetAttributesRef<int32>(InTrianglePolygonAssociationAttrName);
+	if (!TriangleAssociation.IsValid())
+	{
+		return;
+	}
+	
+	// Delete all existing polygons and the polygon -> group/triangle mappings.
+	PolygonElements->Get().Reset();
+	PolygonGroupToPolygons.Reset();
+	PolygonToTriangles.Reset();
+	
+	// Set of triangles we've already consumed.
+	TBitArray<> ConsumedTriangleIDs(false, Triangles().GetArraySize());
+	
+	// Set of neighboring triangles being worked on and the edges by which we traveled via to get to them.
+	TDeque<FTriangleID> WorkingQueue;
+	WorkingQueue.Reserve(128);
+	
+	// A lookup set to see which triangles are in the working queue, to avoid pushing the same triangle twice.
+	TSet<FTriangleID> WorkingTriangleIDs;
+	
+	// Rejected triangles for the purpose of building the current polygon. 
+	TSet<FTriangleID> RejectedTriangleIDs;
+	
+	TSet<FTriangleID> PolygonTriangles;
+	TSet<FEdgeID> BoundaryEdges, InteriorEdges;
+	TSet<FVertexID> Vertices;
+	
+	for (const FTriangleID TriangleID: Triangles().GetElementIDs())
+	{
+		if (ConsumedTriangleIDs[TriangleID.GetValue()])
+		{
+			continue;
+		}
+		
+		// Grow a polygon from a single seed triangle. We keep adding triangles as long as these invariants hold:
+		// 1. V - (Ei + Eb) + T = 1
+		// 2. 3T = 2Ei + Eb					
+		// 3. Any boundary edges all connect and form a closed loop (for a closed region, there will be no boundary edges)
+		RejectedTriangleIDs.Reset();
+		WorkingQueue.Reset();
+		WorkingTriangleIDs.Reset();
+		
+		PolygonTriangles.Reset();
+		BoundaryEdges.Reset();
+		InteriorEdges.Reset();
+		Vertices.Reset();
+		
+		const int32 AssociationID = TriangleAssociation.Get(TriangleID);
+		const FPolygonGroupID GroupID = TrianglePolygonGroups[TriangleID.GetValue()];
+
+		auto QueueFromSeedTriangle = [&](const FTriangleID InTriangleID)
+			{
+				// Seed the working queue with the current triangle's edges.
+				for (FEdgeID EdgeID: TriangleEdges[InTriangleID.GetValue()])
+				{
+					TArrayView<const FTriangleID> NeighborTriangles = EdgeToTriangles.Find<FTriangleID>(EdgeID);
+					if (NeighborTriangles.Num() <= 2)
+					{
+						// Only traverse across manifold edges when crawling for triangle islands.
+						for (FTriangleID NeighborTriangleID: NeighborTriangles)
+						{
+							// Don't consider self.
+							if (NeighborTriangleID == InTriangleID)
+							{
+								continue;
+							}
+							
+							// Make sure we don't try to add triangles that are already in the working queue, have been added to the polygon or
+							// have been outright rejected from this polygon's current construction.
+							if (WorkingTriangleIDs.Contains(NeighborTriangleID) || 
+								ConsumedTriangleIDs[NeighborTriangleID.GetValue()] || 
+								RejectedTriangleIDs.Contains(NeighborTriangleID))
+							{
+								continue;
+							}
+							
+							// Is this triangle a part of the same association and polygon group?
+							if (AssociationID != TriangleAssociation.Get(NeighborTriangleID) || GroupID != TrianglePolygonGroups[NeighborTriangleID.GetValue()])
+							{
+								continue;
+							}
+							
+							WorkingQueue.PushLast(NeighborTriangleID);
+							WorkingTriangleIDs.Add(NeighborTriangleID);
+						}
+					}
+					else
+					{
+						// Reject any triangles connected to non-manifold edges since it's not clear how to form a proper polygon with them.
+						for (FTriangleID NeighborTriangleID: NeighborTriangles)
+						{
+							if (NeighborTriangleID != InTriangleID)
+							{
+								RejectedTriangleIDs.Add(NeighborTriangleID);
+							}
+						}
+					}
+				}
+			};
+		
+		// Check if adding the given triangle still results in a simply connected region. 
+		auto MakesValidPolygon = [&](const FTriangleID InTriangleID)
+			{
+				int32 VertexCount = Vertices.Num();
+				
+				// Count up how many unique vertices we will have.
+				for (FVertexID VertexID: TriangleVertices[InTriangleID.GetValue()])
+				{
+					if (!Vertices.Contains(VertexID))
+					{
+						VertexCount++;
+					}
+				}
+				
+				int32 BoundaryEdgeCount = BoundaryEdges.Num();
+				int32 InteriorEdgeCount = InteriorEdges.Num();
+				
+				// Count up the number of unique interior/boundary edges we will end up with.
+				for (FEdgeID EdgeID: TriangleEdges[InTriangleID.GetValue()])
+				{
+					// If the edge is already an interior edge, something has gone wrong, since an interior edge should only be shared by two
+					// triangles.
+					check(!InteriorEdges.Contains(EdgeID));
+					
+					// If it's a part of the boundary edges, it becomes an interior edge. Otherwise, it's a new boundary edge.
+					if (BoundaryEdges.Contains(EdgeID))
+					{
+						BoundaryEdgeCount--;
+						InteriorEdgeCount++;
+					}
+					else
+					{
+						BoundaryEdgeCount++;
+					}
+				}
+				
+				// Check if this new tally still adds up to a simply connected region by checking its Euler number. 
+				const int32 EulerNumber = VertexCount - (InteriorEdgeCount + BoundaryEdgeCount) + (PolygonTriangles.Num() + 1);
+				
+				return EulerNumber == 1;
+			};
+		
+		auto AddTriangle = [&](const FTriangleID InTriangleID)
+			{
+				// Add this triangle to the list of triangles for this polygon.
+				// Any triangle edge that's in the boundary list now becomes an interior edge. Any edges, not already a boundary, become
+				// a boundary edge.
+				Vertices.Append(TriangleVertices[InTriangleID.GetValue()]);
+				ConsumedTriangleIDs[InTriangleID.GetValue()] = true;
+				PolygonTriangles.Add(InTriangleID);
+				
+				for (FEdgeID EdgeID: TriangleEdges[InTriangleID.GetValue()])
+				{
+					if (BoundaryEdges.Contains(EdgeID))
+					{
+						BoundaryEdges.Remove(EdgeID);
+						InteriorEdges.Add(EdgeID);
+					}
+					else
+					{
+						BoundaryEdges.Add(EdgeID);
+					}
+				}
+			};
+		
+		// Add the initial triangle and queue up candidate triangles from the immediate neighbors.
+		AddTriangle(TriangleID);
+		QueueFromSeedTriangle(TriangleID);
+		
+		// Go through all triangle candidates, and try to build a new polygon region. Any triangle that is of the same association and group ID
+		// but results in a non-manifold gets put in the soft rejection set.
+	
+		// For example, given:
+		// +--+--+--+
+		// | 1| 2| 3|
+		// +--+--+--+
+		// | 4| 5| 6|   (Using quads because triangles are hard in ASCII)
+		// +--+--+--+
+		// | 7| 8| 9|
+		// +--+--+--+
+		// 
+		// If a region is formed by walking 1->2->3->6->9->8->7->4, we would immediately detect a hole where 5 is.
+		// In that case 4 is soft-rejected, and put to the back of the queue, and we proceed with forming a region with 5.
+		// If we went through the whole queue without any forward progress, we stop.
+		
+		int32 FailureCount = 0;
+		while (!WorkingQueue.IsEmpty())
+		{
+			// If our failure count is the same as the working set, it means that we have tried all the triangles in the
+			// set but could not process a single one. Time to bail.
+			if (FailureCount >= WorkingQueue.Num())
+			{
+				break;
+			}
+			
+			const FTriangleID NeighborTriangleID = WorkingQueue.First();
+			WorkingQueue.PopFirst();
+			
+			// Was this triangle already rejected from a different direction? Don't reprocess.
+			if (RejectedTriangleIDs.Contains(NeighborTriangleID))
+			{
+				WorkingTriangleIDs.Remove(NeighborTriangleID);
+				FailureCount = 0;
+				continue;
+			}
+			
+			if (MakesValidPolygon(NeighborTriangleID))
+			{
+				// Remove this triangle from the set mirroring the queue, only if this triangle makes a valid polygon, 
+				// so that the QueueFromSeedTriangle() can succeed and we avoid removing/re-adding in case of failure.
+				WorkingTriangleIDs.Remove(NeighborTriangleID);
+				
+				AddTriangle(NeighborTriangleID);
+				QueueFromSeedTriangle(NeighborTriangleID);
+				
+				// Reset the number of days since the last accident.
+				FailureCount = 0;
+			}
+			else
+			{
+				// We could not add this triangle without forming an invalid polygon. Could be that it's impossible to do so, 
+				// or that it formed a polygon with a hole, and we haven't gotten to the hole-filling triangles yet.
+				WorkingQueue.PushLast(NeighborTriangleID);
+				
+				FailureCount++;
+			}
+		}
+		
+		// Create the polygon from the gathered triangles and associate the correct polygon group to it.   
+		const FPolygonID PolygonID = PolygonElements->Get().Add();
+		const FPolygonGroupID PolygonGroupID = TrianglePolygonGroups[TriangleID.GetValue()];
+
+		PolygonPolygonGroups[PolygonID.GetValue()] = PolygonGroupID;
+		PolygonGroupToPolygons.AddReferenceToKey(PolygonGroupID.GetValue(), PolygonID.GetValue());
+		
+		for (FTriangleID PolygonTriangleID: PolygonTriangles)
+		{
+			// Make sure we didn't fail on this invariant.
+			check(TrianglePolygonGroups[PolygonTriangleID] == PolygonGroupID);
+
+			// Fill out triangle polygon
+			TrianglePolygons[PolygonTriangleID] = PolygonID;
+			PolygonToTriangles.AddReferenceToKey(PolygonID.GetValue(), PolygonTriangleID.GetValue());
+		}
+	}
+}
 
 void FMeshDescription::SetNumUVChannels(const int32 NumUVChannels)
 {
@@ -1873,47 +2242,6 @@ void FMeshDescription::SetNumUVChannels(const int32 NumUVChannels)
 		UVElements->Get(Index).GetAttributes().RegisterAttribute(MeshAttribute::UV::UVCoordinate, 1, FVector2f::ZeroVector, EMeshAttributeFlags::Lerpable);
 	}
 }
-
-
-namespace MeshAttribute_
-{
-	namespace Vertex
-	{
-		const FName CornerSharpness("CornerSharpness");
-	}
-
-	namespace VertexInstance
-	{
-		const FName TextureCoordinate("TextureCoordinate");
-		const FName Normal("Normal");
-		const FName Tangent("Tangent");
-		const FName BinormalSign("BinormalSign");
-		const FName Color("Color");
-	}
-
-	namespace Edge
-	{
-		const FName IsHard("IsHard");
-		const FName IsUVSeam("IsUVSeam");
-		const FName CreaseSharpness("CreaseSharpness");
-	}
-
-	namespace Polygon
-	{
-		const FName Normal("Normal");
-		const FName Tangent("Tangent");
-		const FName Binormal("Binormal");
-		const FName Center("Center");
-	}
-
-	namespace PolygonGroup
-	{
-		const FName ImportedMaterialSlotName("ImportedMaterialSlotName");
-		const FName EnableCollision("EnableCollision");
-		const FName CastShadow("CastShadow");
-	}
-}
-
 
 float FMeshDescription::GetPolygonCornerAngleForVertex(const FPolygonID PolygonID, const FVertexID VertexID) const
 {
@@ -1970,6 +2298,48 @@ FBox FMeshDescription::ComputeBoundingBox() const
 	return BoundingBox;
 }
 
+void FMeshDescription::ReplaceTriangleVertexInstance(
+	const FVertexInstanceID OldVertexInstanceID, 
+	const FVertexInstanceID VertexInstanceID,
+	TArray<FTriangleID>* OutDegenerateTriangles
+	)
+{
+	if (OldVertexInstanceID == VertexInstanceID)
+	{
+		return;
+	}
+	
+	TArray<FTriangleID, TInlineAllocator<8>> TriangleIDs{ VertexInstanceToTriangles.Find<FVertexInstanceID>(OldVertexInstanceID) };
+	
+	VertexInstanceToTriangles.RemoveKey(OldVertexInstanceID);
+	
+	for (FTriangleID TriangleID : TriangleIDs)
+	{
+		TArrayView<FVertexInstanceID> VertexInstanceIDs = TriangleVertexInstances[TriangleID];
+		bool bDuplicatedVertexInstance = false;
+		for (FVertexInstanceID& TriangleVertexInstanceID : VertexInstanceIDs)
+		{
+			if (TriangleVertexInstanceID == OldVertexInstanceID)
+			{
+				TriangleVertexInstanceID = VertexInstanceID;
+			}
+			else if (OutDegenerateTriangles && TriangleVertexInstanceID == VertexInstanceID)
+			{
+				// If the triangle was already referencing the new vertex instance, we end up
+				// with duplicates and so this triangle becomes degenerate.
+				bDuplicatedVertexInstance = true;
+			}
+		}
+		
+		if (OutDegenerateTriangles && bDuplicatedVertexInstance)
+		{
+			OutDegenerateTriangles->AddUnique(TriangleID);
+		}
+		
+		VertexInstanceToTriangles.AddReferenceToKey(VertexInstanceID, TriangleID);
+	}
+}
+
 
 void FMeshDescription::ReverseTriangleFacing(const FTriangleID TriangleID)
 {
@@ -2008,7 +2378,10 @@ void FMeshDescription::ReverseAllPolygonFacing()
 
 void FMeshDescription::RemapPolygonGroups(const TMap<FPolygonGroupID, FPolygonGroupID>& Remap)
 {
-	TPolygonGroupAttributesRef<FName> PolygonGroupNames = PolygonGroupAttributes().GetAttributesRef<FName>(MeshAttribute_::PolygonGroup::ImportedMaterialSlotName);
+	// TODO: We should be retaining all PolygonGroup data. This requires a clean way to keep a copy of the original
+	// data. Similar fix should be done in PolygonizeMesh.
+	static const FName ImportedMaterialSlotName("ImportedMaterialSlotName");
+	TPolygonGroupAttributesRef<FName> PolygonGroupNames = PolygonGroupAttributes().GetAttributesRef<FName>(ImportedMaterialSlotName);
 
 	struct FOldPolygonGroupData
 	{

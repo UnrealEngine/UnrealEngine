@@ -233,6 +233,25 @@ public:
 		return VertexElements->Get().IsValid(VertexID);
 	}
 
+	/** Replaces all references to OldVertexID with VertexID. All edges referencing OldVertexID
+	*   will be orphaned. New edges are created as needed -- the old edges are not modified in place.
+	*   Any triangles that becomes degenerate by an edge having the same vertex on both ends, will be 
+	*   added to the list of degenerate triangles.
+	*   
+	*   This function can be used to implement edge collapsing and vertex merging. 
+	*
+	*   @param OldVertexID The vertex ID to replace in all vertex instance and edge references.
+	*   @param VertexID An existing vertex ID to replace it with.
+	*   @param OutOrphanedEdges Edges that are unused after replacement edges were created.
+	*   @param OutDegenerateTriangles Triangles that become degenerate due to now having two of the same vertex.
+	*/
+	MESHDESCRIPTION_API void ReplaceVertex(
+		const FVertexID OldVertexID, 
+		const FVertexID VertexID,
+		TArray<FEdgeID>* OutOrphanedEdges = nullptr,
+		TArray<FTriangleID>* OutDegenerateTriangles = nullptr
+		);
+	
 	/** Reserves space for this number of new vertex instances */
 	void ReserveNewVertexInstances(const int32 NumVertexInstances)
 	{
@@ -381,7 +400,54 @@ public:
 		PolygonElements->Get().Insert(PolygonID);
 		CreatePolygon_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, OutEdgeIDs);
 	}
+	
+	/** Adds a new polygon, given a list of perimeter vertex instances and the specific triangulation of this polygon using those vertices. 
+	 *  The number of triangles should be equal to the number of vertices, less two, to ensure proper triangulation. Other than that constraint, the 
+	 *  triangulation is assumed to fully cover the polygon, with no overlaps.
+	 *  @param PolygonGroupID The id of the polygon group this newly added polygon belongs to.
+	 *  @param VertexInstanceIDs A list of vertex instance ids, defining the perimeter of the polygon.
+	 *  @param Triangulation A list of integer triples, each integer being an index into the VertexInstanceIDs list, defining each triangle of the
+	 *     constructed polygon.
+	 *  @param OutTriangleIDs The list of triangles created. This list is in the same order as the triples in the Triangulation list.
+	 *  @param OutEdgeIDs The list of perimeter edges created. This list is not in any particular order.
+	 *  @return The id of the polygon just added.
+	 */
+	FPolygonID CreatePolygonFromTriangles(
+		const FPolygonGroupID PolygonGroupID, 
+		TArrayView<const FVertexInstanceID> VertexInstanceIDs, 
+		TArrayView<const FIntVector3> Triangulation, 
+		TArray<FTriangleID>* OutTriangleIDs = nullptr, TArray<FEdgeID>* OutEdgeIDs = nullptr
+		)
+	{
+		const FPolygonID PolygonID = PolygonElements->Get().Add();
+		CreatePolygonFromTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, OutTriangleIDs, OutEdgeIDs);
+		return PolygonID;
+	}
 
+	/** Adds a new polygon, with a given polygon ID, given a list of perimeter vertex instances and the specific triangulation of this polygon using  
+	 *  those vertices. The number of triangles should be equal to the number of vertices, less two, to ensure proper triangulation. Other than that  
+	 *  constraint, the triangulation is assumed to fully cover the polygon, with no overlaps.
+	 *  @param PolygonID The id to use for this polygon.
+	 *  @param PolygonGroupID The id of the polygon group this newly added polygon belongs to.
+	 *  @param VertexInstanceIDs A list of vertex instance ids, defining the perimeter of the polygon.
+	 *  @param Triangulation A list of integer triples, each integer being an index into the VertexInstanceIDs list, defining each triangle of the
+	 *     constructed polygon.
+	 *  @param OutTriangleIDs The list of triangles created. This list is in the same order as the triples in the Triangulation list.
+	 *  @param OutEdgeIDs The list of perimeter edges created. This list is not in any particular order.
+	 */
+	void CreatePolygonFromTrianglesWithID(
+		const FPolygonID PolygonID, 
+		const FPolygonGroupID PolygonGroupID, 
+		TArrayView<const FVertexInstanceID> VertexInstanceIDs, 
+		TArrayView<const FIntVector3> Triangulation, 
+		TArray<FTriangleID>* OutTriangleIDs = nullptr, 
+		TArray<FEdgeID>* OutEdgeIDs = nullptr
+		)
+	{
+		PolygonElements->Get().Insert(PolygonID);
+		CreatePolygonFromTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, OutTriangleIDs, OutEdgeIDs);
+	}
+	
 	/** Deletes a polygon from the mesh */
 	MESHDESCRIPTION_API void DeletePolygon(const FPolygonID PolygonID, TArray<FEdgeID>* InOutOrphanedEdgesPtr = nullptr, TArray<FVertexInstanceID>* InOutOrphanedVertexInstancesPtr = nullptr, TArray<FPolygonGroupID>* InOutOrphanedPolygonGroupsPtr = nullptr);
 
@@ -878,9 +944,23 @@ public:
 		return VertexInstanceIDPtr ? *VertexInstanceIDPtr : FVertexInstanceID(INDEX_NONE);
 	}
 
+	/** Replaces all references to OldVertexInstanceID with VertexInstanceID in any triangle.
+	*   Can be used to implement edge collapsing and vertex merging. Any triangles that ends up
+	*   referencing the vertex instance twice will be returned in the list of degenerate triangles.
+	*
+	*   @param OldVertexInstanceID The vertex instance ID to replace in all triangle references.
+	*   @param VertexInstanceID An existing vertex instance ID to replace it with.
+	*   @param OutDegenerateTriangles Triangles that become degenerate due to now having two of the same vertex instance.
+	*/
+	MESHDESCRIPTION_API void ReplaceTriangleVertexInstance(
+		const FVertexInstanceID OldVertexInstanceID, 
+		const FVertexInstanceID VertexInstanceID,
+		TArray<FTriangleID>* OutDegenerateTriangles = nullptr
+		);
+	
 	/** Reverse the winding order of the vertices of this triangle */
 	MESHDESCRIPTION_API void ReverseTriangleFacing(const FTriangleID TriangleID);
-
+	
 	/** Set the UV indices for this triangle */
 	MESHDESCRIPTION_API void SetTriangleUVIndices(const FTriangleID TriangleID, TArrayView<const FUVID> UVIDs, int32 UVChannel = 0);
 
@@ -1131,7 +1211,7 @@ public:
 	/** Set the vertex instance at the given index around the polygon to the new value */
 	MESHDESCRIPTION_API void SetPolygonVertexInstance(const FPolygonID PolygonID, const int32 PerimeterIndex, const FVertexInstanceID VertexInstanceID);
 	MESHDESCRIPTION_API void SetPolygonVertexInstances(const FPolygonID PolygonID, TArrayView<const FVertexInstanceID> VertexInstanceIDs);
-
+	
 	/** Sets the polygon group associated with a polygon */
 	void SetPolygonPolygonGroup(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID)
 	{
@@ -1228,6 +1308,15 @@ public:
 	/** Retriangulates the entire mesh */
 	MESHDESCRIPTION_API void TriangulateMesh();
 
+	/** Re-polygonizes the entire mesh using the given int32 triangle attribute. Each triangle sharing the same integer value from the attribute will be 
+	 *  greedily grouped together into a single polygon, such that this polygon has a single, contiguous perimeter. Any triangle(s) from that set,  
+	 *  that does not form a contiguous polygon, will be grouped off into its/their own polygon. Polygon group associations will also limit how 
+	 *  triangles are grouped together, with triangles belonging to distinct polygon groups forming their own polygon islands.
+	 *  
+	 *  If the attribute doesn't exist, then no polygonization takes place. Otherwise, all existing polygons and polygon attributes will be discarded.
+	 */
+	MESHDESCRIPTION_API void PolygonizeMesh(const FName InTrianglePolygonAssociationAttrName);
+	
 	/** Reverses the winding order of all polygons in the mesh */
 	MESHDESCRIPTION_API void ReverseAllPolygonFacing();
 
@@ -1238,21 +1327,23 @@ public:
 
 private:
 
-	MESHDESCRIPTION_API FPlane ComputePolygonPlane(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
-	MESHDESCRIPTION_API FVector ComputePolygonNormal(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
+	FPlane ComputePolygonPlane(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
+	FVector ComputePolygonNormal(TArrayView<const FVertexInstanceID> PerimeterVertexInstanceIDs) const;
 
-private:
-
-	MESHDESCRIPTION_API void Initialize();
-	MESHDESCRIPTION_API void InitializeIndexers();
-	MESHDESCRIPTION_API void Cache();
+	void Initialize();
+	void InitializeIndexers();
+	void Cache();
 
 	MESHDESCRIPTION_API void CreateVertexInstance_Internal(const FVertexInstanceID VertexInstanceID, const FVertexID VertexID);
 	MESHDESCRIPTION_API void CreateEdge_Internal(const FEdgeID EdgeID, const FVertexID VertexID0, const FVertexID VertexID1);
 	MESHDESCRIPTION_API void CreateTriangle_Internal(const FTriangleID TriangleID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArray<FEdgeID>* OutEdgeIDs);
 	MESHDESCRIPTION_API void CreatePolygon_Internal(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArray<FEdgeID>* OutEdgeIDs);
-	MESHDESCRIPTION_API void CreatePolygonTriangles(const FPolygonID PolygonID, TArrayView<const FVertexInstanceID> VertexInstanceIDs);
-	MESHDESCRIPTION_API void RemovePolygonTriangles(const FPolygonID PolygonID);
+	MESHDESCRIPTION_API void CreatePolygonFromTriangles_Internal(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArrayView<const FIntVector3> Triangulation, TArray<FTriangleID>* OutTriangleIDs, TArray<FEdgeID>* OutEdgeIDs);
+	MESHDESCRIPTION_API void SetPolygonTriangles_Internal(const FPolygonID PolygonID, const FPolygonGroupID PolygonGroupID, TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArrayView<const FIntVector3> Triangulation, TArray<FTriangleID>* OutTriangleIDs, TArray<FEdgeID>* OutEdgeIDs);
+	void ComputePolygonTriangulation_Internal(TArrayView<const FVertexInstanceID> VertexInstanceIDs, TArrayView<FIntVector3> OutTriangulation);
+	
+	void CreatePolygonTriangles(const FPolygonID PolygonID, TArrayView<const FVertexInstanceID> VertexInstanceIDs);
+	void RemovePolygonTriangles(const FPolygonID PolygonID);
 
 	template <template <typename...> class TContainer>
 	void DeleteVertexInstance_Internal(const FVertexInstanceID VertexInstanceID, TContainer<FVertexID>* InOutOrphanedVerticesPtr = nullptr);
@@ -1264,7 +1355,7 @@ private:
 	void DeletePolygon_Internal(const FPolygonID PolygonID, TContainer<FEdgeID>* InOutOrphanedEdgesPtr = nullptr, TContainer<FVertexInstanceID>* InOutOrphanedVertexInstancesPtr = nullptr, TContainer<FPolygonGroupID>* InOutOrphanedPolygonGroupsPtr = nullptr);
 
 	/** Given a set of index remappings, fixes up references to element IDs */
-	MESHDESCRIPTION_API void FixUpElementIDs(const FElementIDRemappings& Remappings);
+	void FixUpElementIDs(const FElementIDRemappings& Remappings);
 
 	template <class T>
 	void AddUnique(TArray<T>& Container, const T& Item)

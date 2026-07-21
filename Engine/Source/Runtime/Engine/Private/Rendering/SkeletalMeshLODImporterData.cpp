@@ -2776,45 +2776,14 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 	SkelMeshImportData.bHasNormals = bHaveValidNormals;
 	SkelMeshImportData.bHasTangents = bHaveValidTangents;
 	
-	SkelMeshImportData.Wedges.SetNumZeroed(InMeshDescription.VertexInstances().GetArraySize());
-	
-	auto FillWedge = [&MeshDescription=InMeshDescription, &SkelMeshImportData, &VertexInstanceColors, &VertexInstanceUVs](const FVertexInstanceID InVertexInstanceID, SkeletalMeshImportData::FVertex& OutWedge)
-	{
-		OutWedge.VertexIndex = static_cast<uint32>(MeshDescription.GetVertexInstanceVertex(InVertexInstanceID).GetValue());
-		OutWedge.MatIndex = 0;			// We set this later -- not that this is actually used by any internal process.
-		
-		constexpr bool bSRGB = false; //avoid linear to srgb conversion
-		const FLinearColor VertexColor = VertexInstanceColors[InVertexInstanceID];
-		if (VertexColor != FLinearColor::Black)
-		{
-			SkelMeshImportData.bHasVertexColors = true;
-		}
-		OutWedge.Color = VertexColor.ToFColor(bSRGB);
-		
-		for (int32 UVChannelIndex = 0; UVChannelIndex < static_cast<int32>(SkelMeshImportData.NumTexCoords); ++UVChannelIndex)
-		{
-			OutWedge.UVs[UVChannelIndex] = VertexInstanceUVs.Get(InVertexInstanceID, UVChannelIndex);
-		}
-	};
-	
-	for (FVertexInstanceID VertexInstanceID: InMeshDescription.VertexInstances().GetElementIDs())
-	{
-		SkeletalMeshImportData::FVertex& Wedge = SkelMeshImportData.Wedges[VertexInstanceID.GetValue()];
-
-		FillWedge(VertexInstanceID, Wedge);
-	}
-	
-	// Keep track of which vertex instance ID has been used already. If it gets used again, make a duplicate, so that
-	// we don't end up with two wedges being used by the same face. Downstream algorithms do not like it.
-	// We have to do ensure that the vertex instances are kept in the same order that they got defined originally, because
-	// there are some models that add externally defined morph targets, and they require that the point order is kept
-	// consistent.
-	TBitArray UsedWedges;
-	UsedWedges.SetNum(InMeshDescription.VertexInstances().GetArraySize(), false);
+	// All wedges are sequential and non-shared, since downstream algorithms seem to rely on this attribute.
+	SkelMeshImportData.Wedges.SetNumZeroed(InMeshDescription.Triangles().Num() * 3);
 	
 	//////////////////////////////////////////////////////////////////////////
 	// Copy the triangles
 	SkelMeshImportData.Faces.SetNumZeroed(InMeshDescription.Triangles().GetArraySize());
+	int32 WedgeIndex = 0;
+	
 	for (FTriangleID TriangleID : InMeshDescription.Triangles().GetElementIDs())
 	{
 		FPolygonGroupID PolygonGroupID = InMeshDescription.GetTrianglePolygonGroup(TriangleID);
@@ -2854,22 +2823,28 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 				Face.TangentY[Corner] = FVector3f::ZeroVector;
 			}
 
-			int32 WedgeIndex = VertexInstanceID.GetValue();
-			if (!UsedWedges[WedgeIndex])
+			Face.WedgeIndex[Corner] = WedgeIndex;
+			
+			SkeletalMeshImportData::FVertex& Wedge = SkelMeshImportData.Wedges[WedgeIndex];
+			Wedge.VertexIndex = static_cast<uint32>(InMeshDescription.GetVertexInstanceVertex(VertexInstanceID).GetValue());
+		
+			// Avoid linear to sRGB conversion
+			constexpr bool bSRGB = false;
+			const FLinearColor VertexColor = VertexInstanceColors[VertexInstanceID];
+			if (VertexColor != FLinearColor::Black)
 			{
-				// This wedge has not been used before, mark it for first use, so that any subsequent use can be
-				// used to form a duplicate.
-				UsedWedges[WedgeIndex] = true;
+				SkelMeshImportData.bHasVertexColors = true;
 			}
-			else
+			Wedge.Color = VertexColor.ToFColor(bSRGB);
+		
+			for (int32 UVChannelIndex = 0; UVChannelIndex < static_cast<int32>(SkelMeshImportData.NumTexCoords); ++UVChannelIndex)
 			{
-				// Create a new, duplicate wedge.
-				WedgeIndex = SkelMeshImportData.Wedges.Num();
-				FillWedge(VertexInstanceID, SkelMeshImportData.Wedges.AddZeroed_GetRef());
+				Wedge.UVs[UVChannelIndex] = VertexInstanceUVs.Get(VertexInstanceID, UVChannelIndex);
 			}
 			
-			Face.WedgeIndex[Corner] = WedgeIndex;
-			SkelMeshImportData.Wedges[WedgeIndex].MatIndex = Face.MatIndex;
+			Wedge.MatIndex = Face.MatIndex;
+			
+			WedgeIndex++;
 		}
 	}
 

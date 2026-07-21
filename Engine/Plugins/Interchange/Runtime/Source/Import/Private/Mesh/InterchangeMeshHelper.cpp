@@ -916,6 +916,56 @@ namespace UE::Interchange::Private::MeshHelper
 		}
 	}
 
+	bool PolygonizeMesh(
+		const FMeshDescription& SourceMesh,
+		FMeshDescription& TargetMesh
+		)
+	{
+		// If there's no polygon association attribute, we do nothing and leave the target mesh as-is.
+		if (!SourceMesh.Triangles().GetAttributes().HasAttributeOfType<int32>(MeshAttribute::Triangle::PolygonAssociation))
+		{
+			return false;
+		}
+		
+		TargetMesh = SourceMesh;
+		
+		// We can't call FMeshDescription::PolygonizeMesh immediately, because it clears all polygon attributes (it does not remove them).
+		// Instead, we stash the attributes we care about (in this case, only object names) by mapping them from the polygons to the underlying 
+		// triangles, and then back again, on a first-hit basis.
+		TArray<FName> ObjectNames;
+		
+		FStaticMeshAttributes Attributes(TargetMesh);
+		if (Attributes.GetPolygonObjectNames().IsValid())
+		{
+			TPolygonAttributesConstRef<FName> ObjectNamesAttr = Attributes.GetPolygonObjectNames();
+			
+			ObjectNames.SetNum(TargetMesh.Triangles().GetArraySize());
+		
+			for (FPolygonID PolygonID : TargetMesh.Polygons().GetElementIDs())
+			{
+				for (FTriangleID TriangleID : TargetMesh.GetPolygonTriangles(PolygonID))
+				{
+					ObjectNames[TriangleID.GetValue()] = ObjectNamesAttr.Get(PolygonID);
+				}
+			}
+		}
+		
+		TargetMesh.PolygonizeMesh(MeshAttribute::Triangle::PolygonAssociation);
+		
+		if (!ObjectNames.IsEmpty())
+		{
+			TPolygonAttributesRef<FName> ObjectNamesAttr = Attributes.GetPolygonObjectNames();
+			
+			for (FPolygonID PolygonID : TargetMesh.Polygons().GetElementIDs())
+			{
+				const FTriangleID FirstTriangleID = TargetMesh.GetPolygonTriangles(PolygonID)[0];
+				ObjectNamesAttr.Set(PolygonID, ObjectNames[FirstTriangleID.GetValue()]);
+			}
+		}
+		
+		return true;
+	}
+
 	void AddSceneNodeGeometricAndPivotToGlobalTransform(FTransform& GlobalTransform, const UInterchangeSceneNode* SceneNode, const bool bBakeMeshes, const bool bBakePivotMeshes)
 	{
 		FTransform SceneNodeGeometricTransform;

@@ -36,6 +36,7 @@ namespace MeshAttribute
 		extern STATICMESHDESCRIPTION_API const FName Normal;
 		extern STATICMESHDESCRIPTION_API const FName Tangent;
 		extern STATICMESHDESCRIPTION_API const FName Binormal;
+		extern STATICMESHDESCRIPTION_API const FName PolygonAssociation;
 	}
 
 	namespace Polygon

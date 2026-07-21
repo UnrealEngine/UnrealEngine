@@ -104,6 +104,17 @@ namespace UE::Interchange::Private::MeshHelper
 		PolygonGroupMap& RemapPolygonGroup
 	);
 
+	/** Attempts to polygonize a triangulated mesh, based on the existence of the "PolygonAssociation" int32 attribute.
+	 *  If the attribute exists and is of the correct type, then SourceMesh is copied into TargetMesh and polygonized.
+	 *  If not, TargetMesh remains as-is and this function returns bool.
+	 *  This function also tries to retain any existing polygon attributes, that existed before polygonizing, since
+	 *  FMeshDescription::PolygonizeMesh obliterates any existing polygon attributes.
+	 */
+	INTERCHANGEIMPORT_API bool PolygonizeMesh(
+		const FMeshDescription& SourceMesh,
+		FMeshDescription& TargetMesh
+		);
+
 	/* return the result of the global transform with the geometric and pivot transform of the scene node. */
 	INTERCHANGEIMPORT_API void AddSceneNodeGeometricAndPivotToGlobalTransform(FTransform& GlobalTransform, const UInterchangeSceneNode* SceneNode, const bool bBakeMeshes, const bool bBakePivotMeshes);
 
