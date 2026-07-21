@@ -239,6 +239,7 @@ void UPCGProceduralISMComponent::InitFromDescriptor(const FPCGProceduralISMCompo
 	DetailMode = InDescriptor.DetailMode;
 	bVisibleInRayTracing = InDescriptor.bVisibleInRayTracing;
 	bVisibleInReflections = InDescriptor.bVisibleInReflections;
+	bSelectable = InDescriptor.bSelectable;
 	RayTracingGroupId = InDescriptor.RayTracingGroupId;
 	RayTracingGroupCullingPriority = InDescriptor.RayTracingGroupCullingPriority;
 }
