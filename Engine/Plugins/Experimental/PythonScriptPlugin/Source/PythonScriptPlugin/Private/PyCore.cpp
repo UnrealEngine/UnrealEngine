@@ -1193,6 +1193,32 @@ PyObject* Log(PyObject* InSelf, PyObject* InArgs)
 	return nullptr;
 }
 
+PyObject* LogVerbose(PyObject* InSelf, PyObject* InArgs)
+{
+	PyObject* PyObj = nullptr;
+	if (PyArg_ParseTuple(InArgs, "O:log_verbose", &PyObj))
+	{
+		// Unlike the other log functions, gate the capture broadcast on the category
+		// verbosity too, so suppressed verbose output doesn't still reach Python log
+		// capture consumers (and the string conversion is skipped when suppressed).
+		if (UE_LOG_ACTIVE(LogPython, Verbose))
+		{
+			const FString LogMessage = PyUtil::PyObjectToUEString(PyObj);
+			if (ShouldLog(LogMessage))
+			{
+				Py_BEGIN_ALLOW_THREADS
+				UE_LOGF(LogPython, Verbose, "%ls", *LogMessage);
+				Py_END_ALLOW_THREADS
+				GetPythonLogCapture().Broadcast(EPythonLogOutputType::Info, *LogMessage);
+			}
+		}
+
+		Py_RETURN_NONE;
+	}
+
+	return nullptr;
+}
+
 PyObject* LogDisplay(PyObject* InSelf, PyObject* InArgs)
 {
 	PyObject* PyObj = nullptr;
@@ -2147,6 +2173,7 @@ PyObject* UnregisterTickerCallback(PyObject* InSelf, PyObject* InArgs)
 //       'o: PyTestObject = unreal.new_object(unreal.PyTestObject.static_class())' must pass type checker and if new_object() was to return Object, it would not be automatically cast down.
 PyMethodDef PyCoreMethods[] = {
 	{ "log", PyCFunctionCast(&Log), METH_VARARGS, "log(arg: Any) -> None -- log the given argument as information in the LogPython category" },
+	{ "log_verbose", PyCFunctionCast(&LogVerbose), METH_VARARGS, "log_verbose(arg: Any) -> None -- log the given argument as verbose information in the LogPython category" },
 	{ "log_display", PyCFunctionCast(&LogDisplay), METH_VARARGS, "log_display(arg: Any) -> None -- similar to log, except it will be displayed in console output" },
 	{ "log_warning", PyCFunctionCast(&LogWarning), METH_VARARGS, "log_warning(arg: Any) -> None -- log the given argument as a warning in the LogPython category" },
 	{ "log_error", PyCFunctionCast(&LogError), METH_VARARGS, "log_error(arg: Any) -> None -- log the given argument as an error in the LogPython category" },
