@@ -118,8 +118,8 @@
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
-#include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #endif
 #include "RHIGPUReadback.h"
@@ -1191,9 +1191,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	DefaultMaxDistanceFieldOcclusionDistance(InWorld->GetWorldSettings()->DefaultMaxDistanceFieldOcclusionDistance)
 ,	GlobalDistanceFieldViewDistance(InWorld->GetWorldSettings()->GlobalDistanceFieldViewDistance)
 ,	DynamicIndirectShadowsSelfShadowingIntensity(FMath::Clamp(InWorld->GetWorldSettings()->DynamicIndirectShadowsSelfShadowingIntensity, 0.0f, 1.0f))
-#if RHI_RAYTRACING
-,	RayTracingDynamicGeometryUpdateManager(nullptr)
-#endif
 ,	PersistentViewStateDebugFlags(0)
 ,	NumVisibleLights_AnyThread(0)
 ,	NumEnabledSkylights_GameThread(0)
@@ -1250,13 +1247,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	SkeletalMeshUpdater = new FSkeletalMeshUpdater(this, GPUSkinCache);
 
 	ComputeSystemInterface::CreateWorkers(this, ComputeTaskWorkers);
-
-#if RHI_RAYTRACING
-	if (IsRayTracingAllowed())
-	{
-		RayTracingDynamicGeometryUpdateManager = new FRayTracingDynamicGeometryUpdateManager();
-	}
-#endif
 
 	World->UpdateParameterCollectionInstances(false, false);
 
@@ -1329,11 +1319,6 @@ FScene::~FScene()
 	SkeletalMeshUpdater = nullptr;
 
 	ComputeSystemInterface::DestroyWorkers(this, ComputeTaskWorkers);
-
-#if RHI_RAYTRACING
-	delete RayTracingDynamicGeometryUpdateManager;
-	RayTracingDynamicGeometryUpdateManager = nullptr;
-#endif // RHI_RAYTRACING
 
 	delete SceneLightInfoUpdates;
 
@@ -4254,6 +4239,12 @@ void FScene::UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy)
 }
 
 #if RHI_RAYTRACING
+
+FRayTracingDynamicGeometryUpdateManager* FScene::GetRayTracingDynamicGeometryUpdateManager()
+{
+	FRayTracingSceneExtension* Extension = GetExtensionPtr<FRayTracingSceneExtension>();
+	return Extension ? Extension->GetDynamicGeometryUpdateManager() : nullptr;
+}
 
 void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState)
 {

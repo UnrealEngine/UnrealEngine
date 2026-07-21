@@ -8,6 +8,7 @@
 #include "RayTracingDefinitions.h"
 #include "RayTracingInstance.h"
 #include "RayTracingInstanceBufferUtil.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "ScenePrivate.h"
 #include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
@@ -48,6 +49,13 @@ namespace HeterogeneousVolumes {
 	}
 
 } // namespace HeterogeneousVolumes
+
+#if RHI_RAYTRACING
+static FRayTracingScene& GetHeterogeneousVolumesRayTracingScene(FScene& Scene)
+{
+	return Scene.GetExtension<FRayTracingSceneExtension>().GetHeterogeneousVolumesRayTracingScene();
+}
+#endif // RHI_RAYTRACING
 
 class FRenderLightingCacheWithPreshadingCS : public FGlobalShader
 {
@@ -916,7 +924,7 @@ void RenderWithInscatteringVolumePipelineWithPreshadingHardwareRayTracing(
 			// Sparse voxel
 			SparseVoxelUniformBuffer,
 			// Ray tracing data
-			Scene->HeterogeneousVolumesRayTracingScene,
+			GetHeterogeneousVolumesRayTracingScene(*Scene),
 			RayTracingGeometries,
 			// Transmittance volume
 			LightingCacheTexture
@@ -953,7 +961,7 @@ void RenderWithInscatteringVolumePipelineWithPreshadingHardwareRayTracing(
 			// Sparse voxel
 			SparseVoxelUniformBuffer,
 			// Ray tracing data
-			Scene->HeterogeneousVolumesRayTracingScene,
+			GetHeterogeneousVolumesRayTracingScene(*Scene),
 			RayTracingGeometries,
 			// Transmittance volume
 			LightingCacheTexture,
@@ -1040,7 +1048,7 @@ void RenderWithTransmittanceVolumePipelineWithPreshadingHardwareRayTracing(
 				// Sparse voxel
 				SparseVoxelUniformBuffer,
 				// Ray tracing data
-				Scene->HeterogeneousVolumesRayTracingScene,
+				GetHeterogeneousVolumesRayTracingScene(*Scene),
 				RayTracingGeometries,
 				// Transmittance volume
 				LightingCacheTexture
@@ -1067,7 +1075,7 @@ void RenderWithTransmittanceVolumePipelineWithPreshadingHardwareRayTracing(
 			// Sparse voxel
 			SparseVoxelUniformBuffer,
 			// Ray tracing data
-			Scene->HeterogeneousVolumesRayTracingScene,
+			GetHeterogeneousVolumesRayTracingScene(*Scene),
 			RayTracingGeometries,
 			// Transmittance volume
 			LightingCacheTexture,
@@ -1132,7 +1140,7 @@ void RenderWithPreshadingHardwareRayTracing(
 			RayTracingGeometries,
 			RayTracingTransforms,
 			// Output
-			Scene->HeterogeneousVolumesRayTracingScene
+			GetHeterogeneousVolumesRayTracingScene(*Scene)
 		);
 	}
 

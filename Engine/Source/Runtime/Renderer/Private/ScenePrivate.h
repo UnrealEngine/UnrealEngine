@@ -1741,7 +1741,6 @@ public:
 #if RHI_RAYTRACING
 	/** Persistently-allocated ray tracing scene data. */
 	FRayTracingScene RayTracingScene;
-	FRayTracingScene HeterogeneousVolumesRayTracingScene;
 
 	FRayTracingMeshCommandStorage CachedRayTracingMeshCommands;
 	
@@ -1892,10 +1891,6 @@ public:
 	/** Editor Pixel inspector */
 	FPixelInspectorData PixelInspectorData;
 #endif //WITH_EDITOR
-
-#if RHI_RAYTRACING
-	class FRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager;
-#endif
 
 	/** Collection of scene render extensions. */
 	FSceneExtensions SceneExtensions;
@@ -2242,10 +2237,7 @@ public:
 	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState) override;
 	using FSceneInterface::UpdateCachedRayTracingState;
 
-	FRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager()
-	{
-		return RayTracingDynamicGeometryUpdateManager;
-	}
+	FRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager();
 #endif
 
 	/**
