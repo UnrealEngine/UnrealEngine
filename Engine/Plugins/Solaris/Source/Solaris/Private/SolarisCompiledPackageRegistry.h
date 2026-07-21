@@ -50,6 +50,29 @@ struct FCompiledPackageRegistry : FGCObject
 	// Returns `true` if the entry was created, `false` otherwise.
 	bool SetPackageAssetDependencies(FName VersePackageName, const TArray<FName>& AssetDependencies);
 
+	// Stores a package's per-definition direct-deps graph (direct assets + definition edges).
+	// Returns `true` if the package existed.
+	bool SetAssetGraph(FName VersePackageName, const FVersePathDepsMap& AssetGraph);
+
+	// Gets one definition's directly-referenced assets and the definitions it directly references.
+	// Returns `false` if the definition has no entry.
+	bool GetVersePathDirectDependencies(FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges) const;
+
+	// Gets the asset packages a definition depends on, up to MaxDepth definition hops (<0 = full closure, 0 = its direct assets only, N = N hops).
+	// Returns `false` if the definition has no entry.
+	bool GetVersePathAssetDependencies(FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages) const;
+
+	// Gets every definition that depends on the given asset package.
+	// Returns `true` if any were found.
+	bool GetVersePathsReferencingAsset(FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths) const;
+
+	// All compiled package names currently in the registry (diagnostics / enumeration).
+	void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const;
+
+	// Gets the asset packages a generated Verse class (UVerseClass) depends on, up to MaxDepth
+	// (as in GetVersePathAssetDependencies). Returns `false` if the class has no matching entry.
+	bool GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages) const;
+
 	// Returns `true` if the entry exists, `false` otherwise.
 	bool GetPackageDependencies(const FName VersePackageName, TArray<FName>& OutPackageDependencies) const;
 
@@ -135,6 +158,9 @@ private:
 
 		// Map of all verse paths which depend on a set of assets
 		FVersePathAssetPathMap AssetExports;
+
+		// Per-definition DIRECT deps (direct assets + definition edges).
+		FVersePathDepsMap AssetGraph;
 
 		// List of assets the package depended on when last compiled
 		TArray<FName> AssetDependencies;

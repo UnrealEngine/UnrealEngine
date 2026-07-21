@@ -449,6 +449,43 @@ bool FSolarisRuntime::SetPackageAssetDependencies(const FName VersePackageName, 
 	return CompiledPackageRegistry->SetPackageAssetDependencies(VersePackageName, AssetDependencies);
 }
 
+bool FSolarisRuntime::SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetAssetGraph(VersePackageName, AssetGraph);
+}
+
+bool FSolarisRuntime::GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetVersePathDirectDependencies(VersePackageName, VerseScopePath, OutDirectAssets, OutDefinitionEdges);
+}
+
+bool FSolarisRuntime::GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetVersePathAssetDependencies(VersePackageName, VerseScopePath, MaxDepth, OutAssetPackages);
+}
+
+bool FSolarisRuntime::GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetVersePathsReferencingAsset(AssetPackageName, MaxDepth, OutVersePaths);
+}
+
+void FSolarisRuntime::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->GetAllCompiledPackageNames(OutPackageNames);
+}
+
+bool FSolarisRuntime::GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetVerseClassAssetDependencies(VerseClass, MaxDepth, OutAssetPackages);
+}
+
+
 bool FSolarisRuntime::GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies)
 {
 	EnsureCompiledPackageRegistryExists();

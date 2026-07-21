@@ -4,6 +4,7 @@
 #include "SolarisCVars.h"
 #include "SolarisRuntime.h"
 #include "UObject/MetaData.h"
+#include "ULangUEUtils.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseDigest.h"
 
@@ -503,6 +504,151 @@ bool FCompiledPackageRegistry::SetPackageAssetDependencies(const FName VersePack
 	}
 	CompiledPackage->AssetDependencies = AssetDependencies;
 	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->AssetGraph = AssetGraph;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		if (const FVersePathDeps* Deps = CompiledPackage->AssetGraph.Find(VerseScopePath))
+		{
+			OutDirectAssets = Deps->DirectAssets;
+			OutDefinitionEdges = Deps->DefinitionEdges;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FCompiledPackageRegistry::GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages) const
+{
+	// BFS over the DAG collecting each definition's DirectAssets (plus any CircularAssets inherited from a
+	// cycle it participates in) at every node reached within MaxDepth edge-hops (MaxDepth<0 = unbounded /
+	// full closure; 0 = the start definition only). A visited-set keys on (package, scopePath) so shared
+	// nodes are visited once and cycles terminate.
+	const FCompiledPackage* StartPackage = Packages.Find(VersePackageName);
+	if (!StartPackage || !StartPackage->AssetGraph.Contains(VerseScopePath))
+	{
+		return false;
+	}
+
+	using FNodeKey = TPair<FName, uLang::CUTF8String>;
+	TSet<FNodeKey> Visited;
+	TArray<FNodeKey> Frontier;
+	const FNodeKey StartKey(VersePackageName, VerseScopePath);
+	Visited.Add(StartKey);
+	Frontier.Add(StartKey);
+
+	const bool bUnbounded = MaxDepth < 0;
+	for (int32 Depth = 0; (bUnbounded || Depth <= MaxDepth) && Frontier.Num() > 0; ++Depth)
+	{
+		TArray<FNodeKey> NextFrontier;
+		for (const FNodeKey& Node : Frontier)
+		{
+			const FCompiledPackage* Pkg = Packages.Find(Node.Key);
+			if (!Pkg)
+			{
+				continue;
+			}
+			const FVersePathDeps* Deps = Pkg->AssetGraph.Find(Node.Value);
+			if (!Deps)
+			{
+				continue;
+			}
+			OutAssetPackages.Append(Deps->DirectAssets);
+			// Cycle-inherited assets are not reachable via DefinitionEdges (the back-edge is not modelled),
+			// so fold them in here to keep the closure equal to the flattened set for cyclic definitions.
+			OutAssetPackages.Append(Deps->CircularAssets);
+
+			// Expand edges unless we've hit the depth budget (never, when unbounded).
+			if (bUnbounded || Depth < MaxDepth)
+			{
+				for (const FNodeKey& Edge : Deps->DefinitionEdges)
+				{
+					bool bAlreadyVisited = false;
+					Visited.Add(Edge, &bAlreadyVisited);
+					if (!bAlreadyVisited)
+					{
+						NextFrontier.Add(Edge);
+					}
+				}
+			}
+		}
+		Frontier = MoveTemp(NextFrontier);
+	}
+	return true;
+}
+
+bool FCompiledPackageRegistry::GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths) const
+{
+	// Precise inverse: a definition references the asset iff the asset is in its DAG closure at MaxDepth --
+	// the same walk the forward query uses, so the two directions agree. Build-on-demand scan of every
+	// definition's graph node (cold editor/query path; no cached reverse index).
+	bool bFound = false;
+	for (const TPair<FName, FCompiledPackage>& PackagePair : Packages)
+	{
+		for (const TPair<uLang::CUTF8String, FVersePathDeps>& NodePair : PackagePair.Value.AssetGraph)
+		{
+			TSet<FName> Closure;
+			if (GetVersePathAssetDependencies(PackagePair.Key, NodePair.Key, MaxDepth, Closure)
+				&& Closure.Contains(AssetPackageName))
+			{
+				OutVersePaths.Emplace(PackagePair.Key, NodePair.Key);
+				bFound = true;
+			}
+		}
+	}
+	return bFound;
+}
+
+void FCompiledPackageRegistry::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const
+{
+	Packages.GetKeys(OutPackageNames);
+}
+
+bool FCompiledPackageRegistry::GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages) const
+{
+	if (!VerseClass)
+	{
+		return false;
+	}
+
+	const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(VerseClass->GetOutermost()->GetFName());
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return false;
+	}
+
+	// GetVersePath() gives "/domain/scope/path"; the graph keys are the compiler's "domain.scope.path". Strip the
+	// leading '/' and swap '/'->'.' to align them. Compare case-insensitively: GetVersePath lowercases the domain
+	// segment (e.g. "unrealengine.com" vs the key's "UnrealEngine.com") while everything after it matches case-exactly.
+	FString ClassScopePath = VerseClass->GetVersePath().ToString();
+	ClassScopePath.RemoveFromStart(TEXT("/"));
+	ClassScopePath.ReplaceInline(TEXT("/"), TEXT("."));
+
+	for (const TPair<uLang::CUTF8String, FVersePathDeps>& Pair : CompiledPackage->AssetGraph)
+	{
+		const FString ScopePath = FULangConversionUtils::ULangStrToFString(Pair.Key);
+		if (ClassScopePath.Equals(ScopePath, ESearchCase::IgnoreCase))
+		{
+			return GetVersePathAssetDependencies(VersePackageName, Pair.Key, MaxDepth, OutAssetPackages);
+		}
+	}
+	return false;
 }
 
 bool FCompiledPackageRegistry::GetPackageDependencies(const FName VersePackageName, TArray<FName>& OutPackageDependencies) const

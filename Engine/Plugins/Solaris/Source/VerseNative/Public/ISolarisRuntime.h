@@ -20,6 +20,18 @@ struct FSolMethodDiagnosticLocus;
 typedef TMap<uLang::CUTF8String, TSet<FName>> FVersePathAssetPathMap;
 typedef TMap<FString, TSet<FPrimaryAssetId>> FVersePathPreloadPathMap;
 
+// One Verse definition's DIRECT (single-hop) dependencies
+struct FVersePathDeps
+{
+	TSet<FName> DirectAssets;
+	// (VersePackageName, VerseScopePath) of each directly-referenced definition.
+	TArray<TPair<FName, uLang::CUTF8String>> DefinitionEdges;
+	// Assets inherited from a circular definition this node participates in.
+	TSet<FName> CircularAssets;
+};
+// scopePath -> its direct deps. Parallel to FVersePathAssetPathMap
+typedef TMap<uLang::CUTF8String, FVersePathDeps> FVersePathDepsMap;
+
 namespace Verse
 {
 struct FDiagnostic;
@@ -119,7 +131,13 @@ public:
 	virtual bool GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) = 0;
 	virtual bool SetAssetPackageExports(const FName VersePackageName, const FVersePathAssetPathMap& AssetExports) = 0;
 	virtual bool GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies) = 0;
-	virtual bool SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& UsedAssets) = 0;
+	virtual bool SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& UsedAssets) = 0;	
+	virtual bool SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph) = 0;
+	virtual bool GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges) = 0;	
+	virtual bool GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages) = 0;
+	virtual bool GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths) = 0;
+	virtual void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) = 0;
+	virtual bool GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages) = 0;
 	virtual bool GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies) = 0;
 	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) = 0;
 	virtual bool GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports) = 0;

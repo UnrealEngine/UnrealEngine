@@ -91,7 +91,7 @@ namespace SolarisIde_Impl
 struct AUTORTFM_DISABLE FAssetUsageVisitor : public uLang::SAstVisitor
 {
 	virtual ~FAssetUsageVisitor() = default;
-	explicit FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& PackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList);
+	explicit FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathDepsMap>& InPackageToDepsGraph, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& PackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList);
 
 	//~ Begin SAstVisitor interface
 	virtual void Visit(const char* FieldName, uLang::CAstNode& AstNode) override
@@ -118,11 +118,19 @@ struct AUTORTFM_DISABLE FAssetUsageVisitor : public uLang::SAstVisitor
 				if (const TSet<FName>* CircularRefAssets = CircularRefPackageAssetPathMap->Find(Pair.Key.VersePath))
 				{
 					const TSet<FName> LocalCircularRefAssets = *CircularRefAssets;
+
 					for (const FPackageVersePath& Dependency : Pair.Value)
 					{
 						FVersePathAssetPathMap& DependencyPackageAssetPathMap = PackageToUsedAssets.FindOrAdd(Dependency.PackageName);
 						TSet<FName>& DependencyPackageAssets = DependencyPackageAssetPathMap.FindOrAdd(Dependency.VersePath);
 						DependencyPackageAssets.Append(LocalCircularRefAssets);
+
+						// These assets are inherited from the cycle origin, NOT direct references of this
+						// dependent definition -- the cycle back-edge is not modelled as a DefinitionEdge. Record them in
+						// the dedicated CircularAssets bucket rather than polluting DirectAssets; the graph walk folds
+						// CircularAssets into the closure, so cyclic definitions still reproduce the flattened set.
+						FVersePathDeps& DependencyDepsNode = PackageToDepsGraph.FindOrAdd(Dependency.PackageName).FindOrAdd(Dependency.VersePath);
+						DependencyDepsNode.CircularAssets.Append(LocalCircularRefAssets);
 					}
 				}
 			}
@@ -260,6 +268,8 @@ private:
 	TArray<uLang::CUTF8String> PreloadScopePathStack;
 	// AssetInjection owned map of all package verse paths + their used asset references per package
 	TMap<uLang::CUTF8String, FVersePathAssetPathMap>& PackageToUsedAssets;
+	// AssetInjection owned additive DAG: per package, per definition, its DIRECT deps (assets + edges)
+	TMap<uLang::CUTF8String, FVersePathDepsMap>& PackageToDepsGraph;
 	// AssetInjection owned map of all assets available for preload per package
 	TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& PackageToPreloadAssets;
 	// AssetInjection owned map of all assets needing preload per package
@@ -272,9 +282,10 @@ private:
 	bool bProcessingUserPackages = false;
 };
 
-FAssetUsageVisitor::FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& InPackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList)
+FAssetUsageVisitor::FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathDepsMap>& InPackageToDepsGraph, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& InPackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList)
 	: SemanticProgram(InSemanticProgram)
 	, PackageToUsedAssets(InPackageToUsedAssets)
+	, PackageToDepsGraph(InPackageToDepsGraph)
 	, PackageToPreloadAssets(InPackageToPreloadAssets)
 	, PackageToPreloadAssetDependencies(InPackageToPreloadDependencies)
 	, PreloadAssetList(InPreloadAssetList)
@@ -446,6 +457,21 @@ void FAssetUsageVisitor::VisitElement(uLang::CAstNode& AstNode)
 		{
 			FVersePathAssetPathMap& VersePathAssetPathMap = PackageToUsedAssets.FindOrAdd(PackageVersePath.PackageName);
 			TSet<FName>& VersePathAssets = VersePathAssetPathMap.FindOrAdd(PackageVersePath.VersePath);
+
+			// Capture this definition's DIRECT (single-hop) deps now, BEFORE the transitive flatten below.
+			{
+				FVersePathDeps& DepsNode = PackageToDepsGraph.FindOrAdd(PackageVersePath.PackageName).FindOrAdd(PackageVersePath.VersePath);
+				DepsNode.DirectAssets.Reserve(AssetStack.Num() - PackageVersePath.AssetStartIndex);
+				for (int32 DirectIndex = PackageVersePath.AssetStartIndex; DirectIndex < AssetStack.Num(); ++DirectIndex)
+				{
+					DepsNode.DirectAssets.Add(AssetStack[DirectIndex]);
+				}
+				DepsNode.DefinitionEdges.Reserve(PackageVersePath.PackageVersePathAssetsToImport.Num());
+				for (const TPair<uLang::CUTF8String, uLang::CUTF8String>& Edge : PackageVersePath.PackageVersePathAssetsToImport)
+				{
+					DepsNode.DefinitionEdges.Emplace(FULangConversionUtils::ULangStrToFName(Edge.Key), Edge.Value);
+				}
+			}
 
 			// The intuition here is to reserve enough space in `VersePathAssets` so that all the items we
 			// want to add from `AssetStack` will fit. EG.
@@ -1038,6 +1064,10 @@ private:
 	// Map of all package + verse path + their used asset references per package
 	TMap<uLang::CUTF8String, FVersePathAssetPathMap> PackageToUsedAssets;
 
+	// Per package, per definition, deps (direct assets + definition edges)
+	// Follows same lifecyle as PackageToUsedAssets
+	TMap<uLang::CUTF8String, FVersePathDepsMap> PackageToDepsGraph;
+
 	// Map of all package + their preload assets available per package
 	TMap<uLang::CUTF8String, FVersePathPreloadPathMap> PackageToPreloadAssets;
 
@@ -1054,6 +1084,7 @@ private:
 void FAssetUsageInjection::Reset()
 {
 	PackageToUsedAssets.Empty();
+	PackageToDepsGraph.Empty();
 	PackageToPreloadAssets.Empty();
 	PackageToPreloadAssetDependencies.Empty();
 	PreloadAssetList.Empty();
@@ -1145,7 +1176,7 @@ bool FAssetUsageInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& S
 			}
 		}
 	}	
-	FAssetUsageVisitor Visitor(SemanticResult, PackageToUsedAssets, PackageToPreloadAssets, PackageToPreloadAssetDependencies, PreloadAssetList);
+	FAssetUsageVisitor Visitor(SemanticResult, PackageToUsedAssets, PackageToDepsGraph, PackageToPreloadAssets, PackageToPreloadAssetDependencies, PreloadAssetList);
 
 	// First walk the API Packages to collect preloads
 	for (const uLang::CAstPackage* Package : SourceAPIPackages)
@@ -1572,8 +1603,14 @@ void FSolarisIde::UpdateUsedAssetDependencies()
 			const FName PackageFName = FULangConversionUtils::ULangStrToFName(Package.GetName());
 			const EVersePackageType PackageType = Verse::FPackageName::GetPackageType((const UTF8CHAR*)Package.GetName().AsUTF8());
 			const FVersePathAssetPathMap* VersePathToAssetPaths = AssetUsageInjection.GetValue()->PackageToUsedAssets.Find(Package.GetName());
-			// Even if we don't have any VersePathToAssetPaths, store the result since the last build might have had a value and some source change has now cleared it
+			// Even if we don't have any VersePathToAssetPaths, store the result since the last build might have had a 
+			// value and some source change has now cleared it.
 			(*TargetRuntime)->SetAssetPackageExports(PackageFName, VersePathToAssetPaths ? *VersePathToAssetPaths : FVersePathAssetPathMap{});
+
+			// Persist the per-definition direct-deps graph (direct assets + edges)
+			const FVersePathDepsMap* VersePathDepsGraph = AssetUsageInjection.GetValue()->PackageToDepsGraph.Find(Package.GetName());
+			(*TargetRuntime)->SetAssetGraph(PackageFName, VersePathDepsGraph ? *VersePathDepsGraph : FVersePathDepsMap{});
+
 			if (PackageType != EVersePackageType::Assets)
 			{
 				// Flatten the asset dependencies before storing
