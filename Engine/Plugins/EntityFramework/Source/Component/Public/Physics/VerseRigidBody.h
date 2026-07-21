@@ -37,6 +37,7 @@ namespace verse
 
 	public:
 		UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+		UE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
 		// TODO: should take verse collision_volumes, not body setup
 		UE_API static FVerseRigidBodySharedPtr Make(TNotNull<component*> InOwner, UBodySetup* BodySetup, IPhysicsBodyInstanceOwner* BodyInstanceOwner);

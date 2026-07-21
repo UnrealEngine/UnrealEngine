@@ -155,6 +155,7 @@ namespace verse
 		UE_API void SetOnCollisionCallback(const TFunction<void(verse::FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData&)>& InOnCollisionCallback);
 
 		UE_API virtual void BeginDestroy() override;
+		UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	protected:
 		UE_API virtual void CreatePhysics();

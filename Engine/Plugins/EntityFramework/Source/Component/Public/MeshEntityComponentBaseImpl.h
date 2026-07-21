@@ -60,6 +60,7 @@ struct FMeshEntityComponentBaseImpl
 #endif // WITH_EDITOR
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) {}
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) {}
 
 	virtual void OnOwnerBeginDestroy() {}
 	virtual bool IsReadyForOwnerFinishDestroy() const { return true; }

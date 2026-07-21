@@ -577,6 +577,18 @@ namespace verse
 		Super::BeginDestroy();
 	}
 
+	void rigid_body::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+	{
+		// TODO update if this is no longer a UObject
+		Super::GetResourceSizeEx(CumulativeResourceSize);
+		if (RigidBody.IsValid())
+		{
+			RigidBody->GetResourceSizeEx(CumulativeResourceSize);
+		}
+
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(OldEntityOverlaps.GetAllocatedSize() + OldOverlaps.GetAllocatedSize());
+	}
+
 	void rigid_body::CreatePhysics()
 	{
 		if (!IsValid(Entity))

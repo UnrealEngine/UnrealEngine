@@ -107,6 +107,7 @@ protected:
 	UE_API virtual bool IsReadyForOwnerFinishDestroy() const override;
 	UE_API virtual void OnOwnerFinishDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override { return this; }
 
 	// IPrimitiveComponent support

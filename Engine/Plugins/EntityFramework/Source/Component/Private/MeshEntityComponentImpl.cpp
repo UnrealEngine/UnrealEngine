@@ -128,6 +128,18 @@ void FMeshEntityComponentImpl::AddReferencedObjects(FReferenceCollector& Collect
 	Collector.AddReferencedObjects(OverrideMaterials);
 }
 
+void FMeshEntityComponentImpl::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FMeshEntityComponentImpl));
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(CustomPrimitiveData.Data.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(OverrideMaterials.GetAllocatedSize());
+
+	if (PrimitiveSceneData.SceneProxy)
+	{
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PrimitiveSceneData.SceneProxy->GetMemoryFootprint());
+	}
+}
+
 void FMeshEntityComponentImpl::RegisterRenderProxyUpdate()
 {
 	UWorldExecutionSubsystem* ExecutionSubSystem = UWorld::GetSubsystem<UWorldExecutionSubsystem>(GetWorldChecked());

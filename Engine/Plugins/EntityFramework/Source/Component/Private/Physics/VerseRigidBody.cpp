@@ -130,6 +130,22 @@ namespace verse
 		}
 	}
 
+	void FVerseRigidBody::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+	{
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FVerseRigidBody));
+		if (SharedBodyInstance.IsValid())
+		{
+			// This appears to never be shared with other instances, modify if that changes
+			CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FBodyInstance) + sizeof(SharedPointerInternals::TReferenceControllerBase<ESPMode::ThreadSafe>));
+			SharedBodyInstance->GetBodyInstanceResourceSizeEx(CumulativeResourceSize);
+		}
+		if (ChaosUserData.IsValid())
+		{
+			// This appears to never be shared with other instances
+			CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FEntityComponentChaosData) + sizeof(SharedPointerInternals::TReferenceControllerBase<ESPMode::ThreadSafe>));
+		}
+	}
+
 	FVerseRigidBodySharedPtr FVerseRigidBody::Make(TNotNull<component*> InOwner, UBodySetup* BodySetup, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
 	{
 		FVerseRigidBody* Body = nullptr;

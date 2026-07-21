@@ -476,6 +476,22 @@ namespace verse {
 		Super::OnEndSimulationInternal();
 	}
 
+	void mesh_component::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+	{
+		Super::GetResourceSizeEx(CumulativeResourceSize);
+
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Materials.GetAllocatedSize() + 
+			CollisionEventDispatcher.GetAllocatedSize() + 
+			OnMaterialsChangedEvent.GetAllocatedSize() + 
+			OnEnabledChangedEvent.GetAllocatedSize());
+
+		if (Impl)
+		{
+			Impl->GetResourceSizeEx(CumulativeResourceSize);
+		}
+		// TODO add rigid body as well once that is not a UObject
+	}
+
 	void mesh_component::OnPredictsClientSetObjectID()
 	{
 		Super::OnPredictsClientSetObjectID();

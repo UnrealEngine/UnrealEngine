@@ -50,6 +50,7 @@ struct FMeshEntityComponentImpl_Static : public FMeshEntityComponentImpl, public
 
 	// FMeshEntityComponentBaseImpl interface
 	virtual void OnOwnerBeginDestroy() override;
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	// FMeshEntityComponentImpl interface
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) override;

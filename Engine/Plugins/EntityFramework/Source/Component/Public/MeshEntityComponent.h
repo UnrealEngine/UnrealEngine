@@ -91,6 +91,7 @@ namespace verse {
 		UE_API virtual void OnRemovingFromSceneInternal() override;
 		UE_API virtual void OnBeginSimulationInternal() override;
 		UE_API virtual void OnEndSimulationInternal() override;
+		UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 		UE_API virtual void OnPredictsClientSetObjectID() override;
 
 		//~Begin IPhysicsBodyInstanceOwnerResolver

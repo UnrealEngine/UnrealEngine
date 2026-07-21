@@ -28,6 +28,16 @@ void FMeshEntityComponentImpl_Static::OnOwnerBeginDestroy()
 #endif
 }
 
+void FMeshEntityComponentImpl_Static::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	FMeshEntityComponentImpl::GetResourceSizeEx(CumulativeResourceSize);
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FMeshEntityComponentImpl_Static) - sizeof(FMeshEntityComponentImpl)); // TODO some better way to do this?
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(LODData.GetAllocatedSize() + 
+		SceneProxyDesc.MaterialSlotsOverlayMaterial.GetAllocatedSize() + 
+		SceneProxyDesc.MaterialCacheTextures.GetAllocatedSize());
+}
+
 void FMeshEntityComponentImpl_Static::InitializeMass(TNotNull<verse::entity*> Entity)
 {
 	UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(FMassStaticMeshFragment(GetStaticMesh())));
