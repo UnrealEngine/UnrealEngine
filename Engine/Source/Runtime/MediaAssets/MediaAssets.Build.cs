@@ -22,8 +22,12 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"RenderCore",
 					"RHI",
-					"Renderer",
 				});
+
+			if (Target.Type != TargetType.Server)
+			{
+				PrivateDependencyModuleNames.Add("Renderer");
+			}
 
 			if (Target.bBuildEditor)
 			{

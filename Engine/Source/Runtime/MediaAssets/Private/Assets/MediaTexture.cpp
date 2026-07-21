@@ -516,8 +516,10 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 		{
 			check(ResourceParam);
 
+#if !UE_SERVER // RectLightAtlas lives in the Renderer module, which we don't want to link to on the dedicated servers.
 			// Lock/Enqueue rect atlas refresh if that texture is used by a rect. light
 			RectLightAtlas::FAtlasTextureInvalidationScope InvalidationScope(TexturePtrNotDeferenced);
+#endif
 
 			if (RenderModeParam == ERenderMode::JustInTime)
 			{
