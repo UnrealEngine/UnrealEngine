@@ -22,7 +22,6 @@ class IRigVMGraphFunctionHost
 
 public:
 	
-	// IRigVMClientHost interface
 	virtual FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() = 0;
 	virtual const FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() const = 0;
 };
@@ -88,6 +87,10 @@ public:
 		return Ar;
 	}
 
+	// Realigns stored functions whose host/library-node paths drifted (asset moved/duplicated without
+	// remapping), logging each repair so the asset gets re-saved. Called from PostLoad and FRigVMClient::PreSave.
+	UE_API void RepairInconsistentSavedPaths();
+
 	void PostLoad()
 	{
 		for(FRigVMGraphFunctionData& Function: PublicFunctions)
@@ -95,6 +98,7 @@ public:
 			Function.PatchSharedArgumentOperandsIfRequired();
 			Function.PatchExternalVariablesToArguments();
 		}
+		RepairInconsistentSavedPaths();
 	}
 
 private:

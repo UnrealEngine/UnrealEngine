@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCore/RigVMGraphFunctionHost.h"
+#include "RigVMModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraphFunctionHost)
 
@@ -27,10 +28,11 @@ const FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunctionImpl(const 
 	{
 		if (bOutIsPublic)
 		{
-			(*bOutIsPublic) = false; 
+			(*bOutIsPublic) = false;
 		}
 		return Info;
 	}
+
 	return nullptr;
 }
 
@@ -42,6 +44,28 @@ const FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunction(const FRig
 FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic)
 {
 	return const_cast<FRigVMGraphFunctionData*>(FindFunctionImpl(InLibraryPointer, bOutIsPublic));
+}
+
+void FRigVMGraphFunctionStore::RepairInconsistentSavedPaths()
+{
+#if WITH_EDITOR
+	auto RepairList = [](TArray<FRigVMGraphFunctionData>& Functions)
+	{
+		for (FRigVMGraphFunctionData& Function : Functions)
+		{
+			FRigVMGraphFunctionIdentifier& LibraryPointer = Function.Header.LibraryPointer;
+			if (LibraryPointer.RepairInconsistentSavedPaths())
+			{
+				const FString FuncName = LibraryPointer.GetFunctionFName().ToString();
+				const FString HostPath = LibraryPointer.GetHostPath().ToString();
+				// Display, not Error/Warning: self-heals, so a louder verbosity would fail cook, automation, and commandlets for an in-memory fix. RE-SAVE to persist.
+				UE_LOG(LogRigVM, Display, TEXT("Repaired corrupted function definition '%s' in '%s': its library-node path named a different asset than the host (asset moved/duplicated without remapping the path). Repaired in memory — RE-SAVE the asset to persist the fix."), *FuncName, *HostPath);
+			}
+		}
+	};
+	RepairList(PublicFunctions);
+	RepairList(PrivateFunctions);
+#endif // WITH_EDITOR
 }
 
 FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunctionByName(const FName& Name, bool* bOutIsPublic)

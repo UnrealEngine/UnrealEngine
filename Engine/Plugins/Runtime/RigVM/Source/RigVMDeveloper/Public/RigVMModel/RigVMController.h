@@ -1075,12 +1075,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API bool MarkExposedPinAsInputVariable(const FName& InPinName, bool bDefinedAsExternalVariable, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 	
+	// Convenience finder for callers holding a host path + name rather than an identifier.
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeaderByName(FString InHostPath, FName InFunctionName) const;
 
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeader(FRigVMGraphFunctionIdentifier InFunctionIdentifier) const;
 
+	// Convenience finder for callers holding a host path + name; returns the resolved header's identifier.
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API FRigVMGraphFunctionIdentifier FindGraphFunctionIdentifier(FString InHostPath, FName InFunctionName) const;
 
@@ -1259,6 +1261,9 @@ public:
 		TArray<int32> PreviousPinsToRemove;
 		TArray<int32> PreviousPinsToOrphan;
 		TArray<int32> PreviousPinsToUpdate;
+		// Root pins matched old->new by stable argument Guid and reconciled as an in-place rename
+		// (preserving links, default value, expansion) rather than remove+add. { prev index, new index }.
+		TArray<TPair<int32, int32>> RenamedRootPins;
 		bool bSetupOrphanPinsForThisNode = false;
 		bool bFollowCoreRedirectors = false;
 		bool bRequirePinStates = false;
@@ -1278,6 +1283,10 @@ public:
 	UE_API bool CorrectExecutePinsOnNode(URigVMNode* InOutNode);
 
 	UE_API void RepopulatePinsOnNode(URigVMNode* InNode, bool bFollowCoreRedirectors = true, bool bSetupOrphanedPins = false, bool bRecreateLinks = false);
+
+	// Renames a root pin in place, preserving its links and UObject identity. Returns true on success.
+	UE_API bool RenameRootPinPreservingLinks(URigVMPin* InPin, const FName& InNewName);
+
 	UE_API bool GenerateNewPinInfos(const FRigVMRegistry& Registry, URigVMNode* InNode, const FRigVMPinInfoArray& PreviousPinInfos, FRigVMPinInfoArray& NewPinInfos, const bool bSetupOrphanPinsForThisNode);
 	UE_API void GenerateRepopulatePinLists(const FRigVMRegistry& Registry, FRepopulatePinsNodeData& NodeData);
 	UE_API void RepopulatePinsOnNode(const FRigVMRegistry& Registry, const FRepopulatePinsNodeData& NodeData);
@@ -1504,7 +1513,10 @@ private:
 	
 	UE_API TArray<FRigVMExternalVariable> GetAllVariables(const bool bIncludeInputArguments = false) const;
 
-	UE_API void RefreshFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, bool bSetupUndoRedo, bool bLoadIfNecessary);
+	// Rebuild every reference node's pin layout from the current function header. bSetupOrphanPins:
+	// when true, a pin whose argument was retyped/removed is preserved as an orphan (keeping its links);
+	// when false (default), rebuilt without orphaning.
+	UE_API void RefreshFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, bool bSetupUndoRedo, bool bLoadIfNecessary, bool bSetupOrphanPins = false);
 	UE_API void PropagateNotificationToFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, ERigVMGraphNotifType InNotifType, UObject* InSubject, bool bLoadIfNecessary);
 	
 	// Mirror of the cross-graph pin layout propagation in ChangeExposedPinType_Internal —

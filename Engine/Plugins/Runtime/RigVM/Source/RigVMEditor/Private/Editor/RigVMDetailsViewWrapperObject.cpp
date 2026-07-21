@@ -360,13 +360,13 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 		// sort the functions to ensure we get the same notation each time
 		Algo::Sort(FunctionIdentifiers, [](const FRigVMGraphFunctionIdentifier& A, const FRigVMGraphFunctionIdentifier& B) -> bool
 		{
-			return A.GetLibraryNodePath() > B.GetLibraryNodePath();
+			return A.GetLibraryNodePathString() > B.GetLibraryNodePathString();
 		});
 
 		TArray<FString> IdentifierStrings;
 		for(const FRigVMGraphFunctionIdentifier& Identifier : FunctionIdentifiers)
 		{
-			IdentifierStrings.Add(Identifier.GetLibraryNodePath());
+			IdentifierStrings.Add(Identifier.GetLibraryNodePathString());
 		}
 		Notation = FString::Printf(TEXT("%s(%s)"), *FString::Join(IdentifierStrings, TEXT("|")), *Notation);
 	}

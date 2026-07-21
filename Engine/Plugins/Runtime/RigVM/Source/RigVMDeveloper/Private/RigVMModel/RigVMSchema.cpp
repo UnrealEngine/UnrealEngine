@@ -238,12 +238,12 @@ bool URigVMSchema::SupportsGraphFunction_NoLock(URigVMController* InController, 
 		if(IRigVMClientHost* ClientHost = Graph->GetImplementingOuter<IRigVMClientHost>())
 		{
 			bool bIsAvailable = ClientHost->GetRigVMClient()->GetFunctionLibrary()->GetFunctionHostObjectPath() ==
-				InGraphFunction->LibraryPointer.HostObject;
+				InGraphFunction->LibraryPointer.GetHostPath();
 			if (!bIsAvailable)
 			{
-				if (IRigVMGraphFunctionHost* Host = Cast<IRigVMGraphFunctionHost>(InGraphFunction->LibraryPointer.HostObject.TryLoad()))
+				if (IRigVMGraphFunctionHost* Host = InGraphFunction->LibraryPointer.ResolveHost(true))
 				{
-					bIsAvailable = Host->GetRigVMGraphFunctionStore()->IsFunctionPublic(InGraphFunction->LibraryPointer);		
+					bIsAvailable = Host->GetRigVMGraphFunctionStore()->IsFunctionPublic(InGraphFunction->LibraryPointer);
 				}
 			}
 			if (!bIsAvailable)
@@ -276,7 +276,7 @@ bool URigVMSchema::SupportsGraphFunction_NoLock(URigVMController* InController, 
 	URigVMLibraryNode* ParentLibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
 	while (ParentLibraryNode)
 	{
-		if (TSoftObjectPtr<UObject>(ParentLibraryNode).ToSoftObjectPath() == InGraphFunction->LibraryPointer.GetNodeSoftPath())
+		if (TSoftObjectPtr<UObject>(ParentLibraryNode).ToSoftObjectPath() == InGraphFunction->LibraryPointer.GetLibraryNodePath())
 		{
 			if (InController)
 			{

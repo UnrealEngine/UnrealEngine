@@ -60,7 +60,14 @@ public:
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables() const;
 	UE_API virtual TMap<FRigVMGraphFunctionIdentifier, uint32> GetDependencies() const;
 
+	// Base stamps the stored paths only, with no identity Guid (a plain library node owns no function
+	// identity). Virtual so derived classes that do own one can stamp it on top.
 	UE_API virtual FRigVMGraphFunctionIdentifier GetFunctionIdentifier() const;
+
+	// Per-argument identity Guid for an exposed pin. Base returns invalid; URigVMCollapseNode overrides.
+	// Stamped into the header by GetFunctionHeader so references resolve arguments by Guid, not name.
+	UE_API virtual FGuid GetArgumentGuidForPin(const URigVMPin* InPin) const;
+
 	UE_API FRigVMGraphFunctionHeader GetFunctionHeader(IRigVMGraphFunctionHost* InHostObject = nullptr) const;
 	
 	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)

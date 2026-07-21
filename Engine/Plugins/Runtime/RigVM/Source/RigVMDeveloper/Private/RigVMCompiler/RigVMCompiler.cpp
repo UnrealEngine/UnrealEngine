@@ -640,7 +640,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 											"(Func='%ls')",
 											*MappedName->ToString(),
 											*RemappedPath,
-											*InHeader.LibraryPointer.GetLibraryNodePath());
+											*InHeader.LibraryPointer.GetLibraryNodePathString());
 										bRemapPathUnsupported = true;
 									}
 									else
@@ -684,7 +684,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 										*LookupName.ToString(),
 										*FunctionSideCPPType,
 										*ParentVMCPPType,
-										*InHeader.LibraryPointer.GetLibraryNodePath());
+										*InHeader.LibraryPointer.GetLibraryNodePathString());
 									FillPlaceholderDescription();
 								}
 							}
@@ -700,7 +700,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 									*MappedName->ToString(),
 									*LookupName.ToString(),
 									VM->GetExternalVariableDefs().Num(),
-									*InHeader.LibraryPointer.GetLibraryNodePath());
+									*InHeader.LibraryPointer.GetLibraryNodePathString());
 								FillPlaceholderDescription();
 							}
 						}
@@ -716,7 +716,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 								"variable name; compiled function data is stale. Falling back to the "
 								"parent VM's variable at the same index. (Func='%ls')",
 								PropertyIndex,
-								*InHeader.LibraryPointer.GetLibraryNodePath());
+								*InHeader.LibraryPointer.GetLibraryNodePathString());
 
 							if (VM->GetExternalVariableDefs().IsValidIndex(PropertyIndex))
 							{
@@ -728,7 +728,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 									"...and the index is out of range in the parent VM (%d external "
 									"variables). (Func='%ls')",
 									VM->GetExternalVariableDefs().Num(),
-									*InHeader.LibraryPointer.GetLibraryNodePath());
+									*InHeader.LibraryPointer.GetLibraryNodePathString());
 								FillPlaceholderDescription();
 							}
 						}
@@ -1136,6 +1136,16 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		return false;;
 	}
 
+	// Compiling mid-remap would bake half-mutated function identities into the VM.
+	if (IRigVMClientHost* ClientHost = InGraphs[0]->GetImplementingOuter<IRigVMClientHost>())
+	{
+		if (FRigVMClient* Client = ClientHost->GetRigVMClient())
+		{
+			ensureMsgf(!Client->IsRemappingFunctionIdentifiers(),
+				TEXT("Compiling '%s' while a function identifier remap is in progress."), *InGraphs[0]->GetPathName());
+		}
+	}
+
 	// also during traverse - find all known execute contexts
 	// for functions / dispatches / templates.
 	// we only allow compatible execute context structs within a VM
@@ -1261,12 +1271,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							for (const TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : FunctionData->Header.Dependencies)
 							{
 								bool bDirty = true;
-								UObject* HostObject = Pair.Key.HostObject.ResolveObject();
-								if (!HostObject)
-								{
-									HostObject = Pair.Key.HostObject.TryLoad();
-								}
-								if (IRigVMGraphFunctionHost* HostObj = Cast<IRigVMGraphFunctionHost>(HostObject))
+								if (IRigVMGraphFunctionHost* HostObj = Pair.Key.ResolveHost(true))
 								{
 									if (FRigVMGraphFunctionData* DependencyData = HostObj->GetRigVMGraphFunctionStore()->FindFunction(Pair.Key))
 									{
@@ -1286,7 +1291,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							bool bSuccessfullCompilation = false;
 							if (!CompilationData->IsValid() || CompilationData->RequiresRecompilation())
 							{
-								if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionData->Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
+								if (URigVMLibraryNode* LibraryNode = FunctionData->Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
 								{
 									IRigVMClientHost* ClientHost = LibraryNode->GetImplementingOuter<IRigVMClientHost>();
 									URigVMController* FunctionController = ClientHost->GetRigVMClient()->GetOrCreateController(LibraryNode->GetLibrary());
@@ -1370,6 +1375,46 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					}
 					else
 					{
+						// The error below only carries the node ("@@"); log full resolution context so a
+						// cook-time failure is self-explanatory. Failure path only, so not log spam.
+						{
+							const FRigVMGraphFunctionHeader& FailedHeader = ReferenceNode->GetReferencedFunctionHeader();
+							const FRigVMGraphFunctionIdentifier& FailedId = FailedHeader.LibraryPointer;
+							const bool bHostLoaded = (FailedId.ResolveHost(false) != nullptr);
+							IRigVMGraphFunctionHost* ResolvedHost = FailedId.ResolveHost(true);
+							const bool bHostExists = (ResolvedHost != nullptr);
+							bool bFunctionPresentInHostByName = false;
+							if (ResolvedHost)
+							{
+								if (FRigVMGraphFunctionStore* HostStore = ResolvedHost->GetRigVMGraphFunctionStore())
+								{
+									bFunctionPresentInHostByName = (HostStore->FindFunctionByName(FailedHeader.Name) != nullptr);
+								}
+							}
+
+							const TCHAR* Diagnosis =
+								!bHostExists ? TEXT("host could not be resolved/loaded (missing dependency or load-order issue)") :
+								!bHostLoaded ? TEXT("host exists on disk but was not loaded at resolution time (cook load-order issue)") :
+								bFunctionPresentInHostByName ? TEXT("host has a function with this name but under a different identity (Guid/path mismatch)") :
+								TEXT("host is loaded but does not contain this function");
+
+							UE_LOG(LogRigVM, Error,
+								TEXT("Could not find graph function data for function reference '%s' (function '%s'). ")
+								TEXT("Likely cause: %s. ")
+								TEXT("Identity Guid=%s (valid=%s). Host='%s' (loaded=%s, exists=%s). LibraryNode='%s'. ")
+								TEXT("FunctionPresentInHostByName=%s. DeterministicIdentitySource='%s'."),
+								*ReferenceNode->GetNodePath(),
+								*FailedHeader.Name.ToString(),
+								Diagnosis,
+								*FailedId.GetGuid().ToString(),
+								FailedId.GetGuid().IsValid() ? TEXT("true") : TEXT("false"),
+								*FailedId.GetHostPath().ToString(),
+								bHostLoaded ? TEXT("true") : TEXT("false"),
+								bHostExists ? TEXT("true") : TEXT("false"),
+								*FailedId.GetLibraryNodePathString(),
+								bFunctionPresentInHostByName ? TEXT("true") : TEXT("false"),
+								*FailedId.GetDeterministicGuidSourceString());
+						}
 						static const FString FunctionCompilationErrorMessage = TEXT("Could not find graph function data for node @@.");
 						Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
 						bEncounteredGraphError = true;
@@ -2861,7 +2906,7 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 				{
 					for(TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : Data->Header.Dependencies)
 					{
-						if (IRigVMGraphFunctionHost* ReferencedFunctionHost = Cast<IRigVMGraphFunctionHost>(Pair.Key.HostObject.ResolveObject()))
+						if (IRigVMGraphFunctionHost* ReferencedFunctionHost = Pair.Key.ResolveHost(false))
 						{
 							if (FRigVMGraphFunctionData* ReferencedData = ReferencedFunctionHost->GetRigVMGraphFunctionStore()->FindFunction(Pair.Key))
 							{
@@ -2938,7 +2983,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 		const FRigVMOperand* ExistingOperandNoOffset = OperandMap.Find(OperandNoOffset);
 		if (!ExistingOperandNoOffset)
 		{
-			checkf(false, TEXT("Missing remapped operand for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePath());
+			checkf(false, TEXT("Missing remapped operand for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePathString());
 			return FRigVMOperand();
 		}
 
@@ -2957,7 +3002,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 			const FRigVMOperand* ExistingOperandJustOffset = OperandMap.Find(OperandJustOffset);
 			if (!ExistingOperandJustOffset)
 			{
-				checkf(false, TEXT("Missing remapped register offset for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePath());
+				checkf(false, TEXT("Missing remapped register offset for callable '%s'"), *InHeader.LibraryPointer.GetLibraryNodePathString());
 				return FRigVMOperand();
 			}
 			NewOperand.RegisterOffset = ExistingOperandJustOffset->RegisterOffset;
@@ -3066,7 +3111,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 		{
 			if (!WorkData.RemapInstructionAt(
 				FunctionInstructions[OldInstructionIndex],
-				InHeader.LibraryPointer.GetLibraryNodePath(),
+				InHeader.LibraryPointer.GetLibraryNodePathString(),
 				InFunctionCompilationData,
 				ByteCode,
 				Instructions,
@@ -4655,7 +4700,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 					// path to fall back to. Fail the compile rather than crash in FindChecked.
 					UE_LOGF(LogRigVMDeveloper, Error,
 						"Nativized callable substitution for function '%ls' succeeded during memory setup but failed during instruction build; cannot fall back to inlining. In package %ls.",
-						*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePath(),
+						*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePathString(),
 						*GetPackage()->GetPathName());
 					return false;
 				}
@@ -4687,7 +4732,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		{
 			UE_LOGF(LogRigVMDeveloper, Error,
 				"Callable lowering could not be performed for function '%ls' and fallback to function-reference inlining is disabled (RigVM.Compiler.AllowCallableFallbackToInlining=0).",
-				*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePath());
+				*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePathString());
 			return false;
 		}
 	}
@@ -4697,7 +4742,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 	const uint32 UniqueHashForReferenceNode = GetTypeHash(FunctionReferenceNode->GetPathName());
 
 	// Bytecode to be inlined should never be aligned
-	checkf(!FunctionByteCode.bByteCodeIsAligned, TEXT("Trying to inline aligned function bytecode %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+	checkf(!FunctionByteCode.bByteCodeIsAligned, TEXT("Trying to inline aligned function bytecode %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 
 	FRigVMByteCode& ByteCode = WorkData.VM->GetByteCode();
 	
@@ -4711,7 +4756,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		if (!ensure(NewCallable != nullptr))
 		{
 			UE_LOGF(LogRigVMDeveloper, Error, "'%ls': Unexpected missing callable '%ls' when inlining function '%ls'.",
-				*GetPackage()->GetPathName(), *OldCallable->Name.ToString(), *Header.LibraryPointer.GetLibraryNodePath());
+				*GetPackage()->GetPathName(), *OldCallable->Name.ToString(), *Header.LibraryPointer.GetLibraryNodePathString());
 			return false;
 		}
 		FirstFunctionInstructionIndex = OldCallable->LastInstruction + 1;
@@ -4812,7 +4857,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 			{
 				break;
 			}
-			checkf(SourceVarExpr, TEXT("Hit nullptr SourceVarExpr, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+			checkf(SourceVarExpr, TEXT("Hit nullptr SourceVarExpr, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 			
 			if(SourceVarExpr->IsExecuteContext())
 			{
@@ -4824,11 +4869,11 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 
 			if ( const FString* SegmentPath = InExpr->SegmentPathForChild.Find(Pin->GetPinIndex()))
 			{
-				checkf(!SegmentPath->IsEmpty(), TEXT("Hit empty segment path, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+				checkf(!SegmentPath->IsEmpty(), TEXT("Hit empty segment path, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 				
 				const FString HeadCPPType = SourceVarExpr->GetPin()->GetCPPType();
 				const int32 RegisterOffsetIndex = WorkData.FindOrAddPropertyPath(InterfaceOperands.Last(), HeadCPPType, *SegmentPath);
-				checkf(RegisterOffsetIndex != INDEX_NONE, TEXT("Hit invalid register offset, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+				checkf(RegisterOffsetIndex != INDEX_NONE, TEXT("Hit invalid register offset, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 				InterfaceOperands.Last().RegisterOffset = static_cast<uint16>(RegisterOffsetIndex);
 			}
 		}
@@ -4851,7 +4896,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				else
 				{
 					FRigVMGraphFunctionIdentifier LibraryPointer = FunctionReferenceNode->GetFunctionIdentifier();
-					const FString& LibraryPackagePath = LibraryPointer.GetNodeSoftPath().GetLongPackageName();
+					const FString LibraryPackagePath = LibraryPointer.GetLibraryNodePackagePath();
 					ensureMsgf(!FunctionReferenceNode->RequiresVariableRemapping(),
 						TEXT("Could not find variable %s in function reference %s variable map, in package %s\n. Library package is %s\n"),
 						*InnerVariableName.ToString(),
@@ -4895,7 +4940,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 					// Operand is internal
 					// Replace with added Operand
 					const FRigVMCompilerWorkData::FFunctionRegisterData Data = {UniqueHashForReferenceNode, NewOperand.GetMemoryType(), NewOperand.GetRegisterIndex()};
-					checkf(WorkData.FunctionRegisterToOperand.Contains(Data), TEXT("hit a missing function operand, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
+					checkf(WorkData.FunctionRegisterToOperand.Contains(Data), TEXT("hit a missing function operand, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(), *GetPackage()->GetPathName());
 					FRigVMOperand RemappedOperand = WorkData.FunctionRegisterToOperand.FindChecked(Data);
 					NewOperand.MemoryType = RemappedOperand.MemoryType;
 					NewOperand.RegisterIndex = RemappedOperand.RegisterIndex;
@@ -4965,7 +5010,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		{
 			WorkData.RemapInstructionAt(
 				FunctionInstructions[FunctionInstructionIndex],
-				FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(),
+				FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString(),
 				FunctionCompilationData,
 				ByteCode,
 				Instructions,

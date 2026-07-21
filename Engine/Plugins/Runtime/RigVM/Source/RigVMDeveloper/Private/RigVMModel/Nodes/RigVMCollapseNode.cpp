@@ -72,3 +72,60 @@ FGuid URigVMCollapseNode::FindPinGuid(const URigVMPin* InPin) const
 	}
 	return FGuid();
 }
+
+FGuid URigVMCollapseNode::GetArgumentGuidForPin(const URigVMPin* InPin) const
+{
+	// PinNameToGuid survives RenameExposedPin, so the argument Guid stays stable across renames.
+	return FindPinGuid(InPin);
+}
+
+FRigVMGraphFunctionIdentifier URigVMCollapseNode::GetFunctionIdentifier() const
+{
+	// Base fills the stored paths; stamp the owned identity Guid on top (invalid for non-function nodes).
+	FRigVMGraphFunctionIdentifier Identifier = Super::GetFunctionIdentifier();
+	FRigVMGraphFunctionIdentifier::SetIdentityGuid(Identifier, FunctionGuid);
+	return Identifier;
+}
+
+void URigVMCollapseNode::BootstrapFunctionGuidIfNeeded()
+{
+	// Already stamped, or a non-function node which must stay Guid-free.
+	if (FunctionGuid.IsValid() || !IsGraphFunctionDefinition())
+	{
+		return;
+	}
+
+	// Same deterministic Guid GetGuid() falls back to, so containers keyed before the stamp still match.
+	const FRigVMGraphFunctionIdentifier Identifier = GetFunctionIdentifier();
+	FunctionGuid = FGuid::NewDeterministicGuid(Identifier.GetDeterministicGuidSourceString());
+
+	// Dirtying is left to the caller: one MarkPackageDirty covers the whole pass, not every Guid-less asset on open.
+}
+
+void URigVMCollapseNode::ReGuidAsDuplicatedFunction(TMap<FGuid, FGuid>& OutFunctionGuidOldToNew, TMap<FGuid, FGuid>& OutArgumentGuidOldToNew)
+{
+	// Only function definitions own a FunctionGuid (valid FunctionGuid <=> function definition).
+	if (!IsGraphFunctionDefinition())
+	{
+		return;
+	}
+
+	// Fresh identity for the duplicate; record old->new so the caller re-aims internal refs. Skip invalid old Guids.
+	const FGuid OldFunctionGuid = FunctionGuid;
+	FunctionGuid = FGuid::NewGuid();
+	if (OldFunctionGuid.IsValid())
+	{
+		OutFunctionGuidOldToNew.Add(OldFunctionGuid, FunctionGuid);
+	}
+
+	// Fresh per-argument identities, reporting old->new so references can refresh their captured Guids.
+	for (TPair<FName, FGuid>& Pair : PinNameToGuid)
+	{
+		const FGuid OldArgumentGuid = Pair.Value;
+		Pair.Value = FGuid::NewGuid();
+		if (OldArgumentGuid.IsValid())
+		{
+			OutArgumentGuidOldToNew.Add(OldArgumentGuid, Pair.Value);
+		}
+	}
+}

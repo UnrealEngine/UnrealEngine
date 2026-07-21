@@ -136,7 +136,7 @@ public:
 	DEFINE_RIGVMTREETOOLKIT_ELEMENT(FRigVMTreeFunctionIdentifierNode, FRigVMTreeNode)
 
 	FRigVMTreeFunctionIdentifierNode(const FRigVMGraphFunctionIdentifier& InIdentifier)
-		: FRigVMTreeNode(InIdentifier.GetLibraryNodePath())
+		: FRigVMTreeNode(InIdentifier.GetLibraryNodePathString())
 		, Identifier(InIdentifier)
 	{
 	}

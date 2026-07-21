@@ -1454,7 +1454,12 @@ FRigVMGraphFunctionHeader FUtils::ResolveFunctionHeader(const FAnimNextFunctionR
 
 	auto MatchHeader = [bHasGuid, &TargetGuid, FallbackName](const FRigVMGraphFunctionHeader& Header) -> bool
 	{
-		return bHasGuid ? (Header.Variant.Guid == TargetGuid) : (Header.Name == FallbackName);
+		if (!bHasGuid)
+		{
+			return Header.Name == FallbackName;
+		}
+		// Variant.Guid is a legacy match: references saved before FromHeader switched to the identity Guid.
+		return Header.LibraryPointer.GetGuid() == TargetGuid || Header.Variant.Guid == TargetGuid;
 	};
 
 	// Asset-scoped lookup first when the reference carries its owning asset.

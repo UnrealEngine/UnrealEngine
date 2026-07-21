@@ -1786,7 +1786,7 @@ void SRigVMExecutionStackView::HandleItemMouseDoubleClick(TSharedPtr<FRigStackEn
 						const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeaderFromHash(Callable->Name.ToString());
 						if (Header.IsValid())
 						{
-							if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
+							if (URigVMLibraryNode* LibraryNode = Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
 							{
 								Subject = LibraryNode->GetEntryNode();
 							}

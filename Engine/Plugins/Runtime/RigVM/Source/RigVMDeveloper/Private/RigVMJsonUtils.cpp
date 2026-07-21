@@ -1210,7 +1210,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 	}
 	else if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(InNode))
 	{
-		FString LibraryNodePath = FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath();
+		FString LibraryNodePath = FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePathString();
 		if (const IRigVMEditorAssetInterface* Asset = FunctionReferenceNode->GetImplementingOuter<IRigVMEditorAssetInterface>())
 		{
 			if (const FRigVMClient* Client = Asset->GetRigVMClient())
