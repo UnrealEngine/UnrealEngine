@@ -195,6 +195,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ProxyDeformer")
 	bool bPreserveRenderTangents = false;
 
+	/**
+	 * Skip building the Cloth Asset's standalone render mesh.
+	 * Use when the asset ships only as a cloth section on a Skeletal Mesh, the asset's own render mesh is unused in that case.
+	 * Warning: this is for the Skeletal Mesh workflow only. The asset shows no preview and any Cloth Component pointing directly at it draws nothing.
+	 */
+	UPROPERTY(EditAnywhere, Category = "ProxyDeformer", Meta = (DataflowInput))
+	bool bStripRenderData = false;
+
 	FChaosClothAssetProxyDeformerNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid(), bool bInPreserveRenderTangents = false);
 
 protected:
@@ -215,7 +223,7 @@ private:
 	UE::Dataflow::TConnectionReference<FString> GetRenderConnectionReference(int32 Index) const;
 	UE::Dataflow::TConnectionReference<FString> GetSimConnectionReference(int32 Index) const;
 
-	static constexpr int32 NumRequiredInputs = 1; // non-filter set inputs
+	static constexpr int32 NumRequiredInputs = 2; // non-filter set inputs
 	static constexpr int32 NumInitialSelectionFilterSets = 1;
 };
 

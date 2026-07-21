@@ -3,6 +3,7 @@
 #include "ChaosClothAsset/ClothCollectionAttribute.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothDataflowTools.h"
+#include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
@@ -12,57 +13,45 @@
 #define LOCTEXT_NAMESPACE "ChaosClothAssetSkinningBlendNode"
 namespace UE::Chaos::ClothAsset::Private
 {
-	struct FSkinningBlendDataGenerator
+	static void GenerateSkinningBlend(
+		const FCollectionClothRenderPatternConstFacade& RenderPatternFacade,
+		TArrayView<float> OutRenderDeformerSkinningBlend,
+		const FPointWeightMap& PointWeightMap,
+		bool bUseSmoothTransition)
 	{
-		FPointWeightMap PointWeightMap;
-		TConstArrayView<TArray<FVector4f>> RenderDeformerPositionBaryCoordsAndDist;
-		TConstArrayView<TArray<FIntVector3>> RenderDeformerSimIndices3D;
-		TConstArrayView<TArray<float>> RenderDeformerWeight;
-		TArrayView<float> RenderDeformerSkinningBlend;
-		void Generate(bool bUseSmoothTransition)
+		// Zero first so a pattern with no deformer mapping leaves a clean map
+		for (float& SkinningBlend : OutRenderDeformerSkinningBlend)
 		{
-			const int32 NumPositions = RenderDeformerPositionBaryCoordsAndDist.Num();
-			const int32 NumInfluences = NumPositions ? RenderDeformerPositionBaryCoordsAndDist[0].Num() : 0;
-			// Rebuild MeshToMeshVertData, only needs PositionBaryCoordsAndDist, SourceMeshVertIndices, and Weight
-			TArray<FMeshToMeshVertData> MeshToMeshVertData;
-			MeshToMeshVertData.Reserve(NumPositions * NumInfluences);
-			for (int32 Index = 0; Index < NumPositions; ++Index)
+			SkinningBlend = 0.f;
+		}
+		const int32 NumPositions = RenderPatternFacade.GetNumRenderVertices();
+		if (!ensure(OutRenderDeformerSkinningBlend.Num() == NumPositions))
+		{
+			return;
+		}
+		TArray<FMeshToMeshVertData> MeshToMeshVertData;
+		if (!FClothGeometryTools::BuildRenderDeformerMapping(RenderPatternFacade, MeshToMeshVertData))
+		{
+			return;
+		}
+		// Re-generate vertex contributions
+		const int32 NumInfluences = RenderPatternFacade.GetRenderDeformerNumInfluences();
+		const bool bUseMultipleInfluences = (NumInfluences > 1);
+		ClothingMeshUtils::ComputeVertexContributions(
+			MeshToMeshVertData,
+			&PointWeightMap,
+			bUseSmoothTransition,
+			bUseMultipleInfluences);
+		// Copy back to the OutRenderDeformerSkinningBlend weight map
+		for (int32 Index = 0; Index < NumPositions; ++Index)
+		{
+			for (int32 Influence = 0; Influence < NumInfluences; ++Influence)
 			{
-				check(RenderDeformerPositionBaryCoordsAndDist[Index].Num() == NumInfluences);
-				check(RenderDeformerSimIndices3D[Index].Num() == NumInfluences);
-				check(RenderDeformerWeight[Index].Num() == NumInfluences);
-				for (int32 Influence = 0; Influence < NumInfluences; ++Influence)
-				{
-					FMeshToMeshVertData MeshToMeshVertDatum;
-					MeshToMeshVertDatum.PositionBaryCoordsAndDist = RenderDeformerPositionBaryCoordsAndDist[Index][Influence];
-					for (int32 Vertex = 0; Vertex < 3; ++Vertex)
-					{
-						MeshToMeshVertDatum.SourceMeshVertIndices[Vertex] = RenderDeformerSimIndices3D[Index][Influence][Vertex];
-					}
-					MeshToMeshVertDatum.Weight = RenderDeformerWeight[Index][Influence];
-
-					MeshToMeshVertData.Emplace(MoveTemp(MeshToMeshVertDatum));
-				}
-			}
-			// Re-generate vertex contributions
-			const bool bUseMultipleInfluences = (NumInfluences > 1);
-			ClothingMeshUtils::ComputeVertexContributions(
-				MeshToMeshVertData,
-				&PointWeightMap,
-				bUseSmoothTransition,
-				bUseMultipleInfluences);
-			// Copy back to the RenderDeformerSkinningBlend weight map
-			for (int32 Index = 0; Index < NumPositions; ++Index)
-			{
-				RenderDeformerSkinningBlend[Index] = 0.f;
-				for (int32 Influence = 0; Influence < NumInfluences; ++Influence)
-				{
-					const FMeshToMeshVertData& MeshToMeshVertDatum = MeshToMeshVertData[Index * NumInfluences + Influence];
-					RenderDeformerSkinningBlend[Index] += MeshToMeshVertDatum.Weight * (float)MeshToMeshVertDatum.SourceMeshVertIndices[3] / (float)TNumericLimits<uint16>::Max();
-				}
+				const FMeshToMeshVertData& MeshToMeshVertDatum = MeshToMeshVertData[Index * NumInfluences + Influence];
+				OutRenderDeformerSkinningBlend[Index] += MeshToMeshVertDatum.Weight * (float)MeshToMeshVertDatum.SourceMeshVertIndices[3] / (float)TNumericLimits<uint16>::Max();
 			}
 		}
-	};
+	}
 	static FPointWeightMap KinematicSelectionToPointWeightMap(const FCollectionClothConstFacade& ClothFacade, const FCollectionClothSelectionConstFacade& SelectionFacade, const FName& KinematicSelectionName)
 	{
 		// Default init to dynamic/selected
@@ -162,16 +151,11 @@ void FChaosClothAssetSkinningBlendNode::Evaluate(UE::Dataflow::FContext& Context
 					KinematicSelectionName = NAME_None;
 				}
 				// Create the render weight map for storing the skinning blend weights pattern per pattern, as the number of influences could vary
+				const FPointWeightMap PointWeightMap = Private::KinematicSelectionToPointWeightMap(ClothFacade, SelectionFacade, KinematicSelectionName);
 				for (int32 RenderPatternIndex = 0; RenderPatternIndex < ClothFacade.GetNumRenderPatterns(); ++RenderPatternIndex)
 				{
 					FCollectionClothRenderPatternFacade RenderPatternFacade = ClothFacade.GetRenderPattern(RenderPatternIndex);
-					Private::FSkinningBlendDataGenerator DeformerMappingDataGenerator;
-					DeformerMappingDataGenerator.PointWeightMap = Private::KinematicSelectionToPointWeightMap(ClothFacade, SelectionFacade, KinematicSelectionName);
-					DeformerMappingDataGenerator.RenderDeformerPositionBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerPositionBaryCoordsAndDist();
-					DeformerMappingDataGenerator.RenderDeformerSimIndices3D = RenderPatternFacade.GetRenderDeformerSimIndices3D();
-					DeformerMappingDataGenerator.RenderDeformerWeight = RenderPatternFacade.GetRenderDeformerWeight();
-					DeformerMappingDataGenerator.RenderDeformerSkinningBlend = RenderPatternFacade.GetRenderDeformerSkinningBlend();
-					DeformerMappingDataGenerator.Generate(bUseSmoothTransition);
+					Private::GenerateSkinningBlend(RenderPatternFacade, RenderPatternFacade.GetRenderDeformerSkinningBlend(), PointWeightMap, bUseSmoothTransition);
 				}
 			}
 		}

@@ -7,13 +7,15 @@
 #define UE_API CHAOSCLOTHASSET_API
 
 struct FManagedArrayCollection;
-namespace UE::Geometry { class FDynamicMesh3; }
 struct FMeshDescription;
+struct FMeshToMeshVertData;
+namespace UE::Geometry { class FDynamicMesh3; }
 
 namespace UE::Chaos::ClothAsset
 {
 	class FCollectionClothFacade;
 	class FCollectionClothConstFacade;
+	class FCollectionClothRenderPatternConstFacade;
 
 	/**
 	 * Geometry tools operating on cloth collections.
@@ -186,6 +188,14 @@ namespace UE::Chaos::ClothAsset
 		 */
 		static UE_API void ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend);
 		static UE_API void ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals);
+
+		/**
+		 * Pack the per-render-vertex deformer attributes of a render pattern into a flat FMeshToMeshVertData array.
+		 * Returns false (and leaves OutMeshToMeshVertData untouched) when the pattern has no deformer data (NumInfluences == 0).
+		 */
+		static UE_API bool BuildRenderDeformerMapping(
+			const FCollectionClothRenderPatternConstFacade& RenderPatternFacade,
+			TArray<FMeshToMeshVertData>& OutMeshToMeshVertData);
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

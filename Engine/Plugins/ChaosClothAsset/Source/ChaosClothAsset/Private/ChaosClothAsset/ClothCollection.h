@@ -135,6 +135,7 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<FString>* GetSkeletalMeshPathName() const { return nullptr; }
 		const TManagedArray<FName>* GetReferenceBoneName() const { return ReferenceBoneName; }
 		const TManagedArray<bool>* GetCopyAllUserAttributesToSimModel() const { return CopyAllUserAttributesToSimModel; }
+		const TManagedArray<bool>* GetStripRenderData() const { return StripRenderData; }
 
 		// ~ Solvers Group
 		const TManagedArray<FVector3f>* GetSolverGravity() const { return SolverGravity; }
@@ -265,6 +266,7 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<FString>* SkeletalMeshPathName;
 		const TManagedArray<FName>* ReferenceBoneName;
 		const TManagedArray<bool>* CopyAllUserAttributesToSimModel;
+		const TManagedArray<bool>* StripRenderData;
 
 		//~ Solvers group
 		const TManagedArray<FVector3f>* SolverGravity;
@@ -427,6 +429,7 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<FString>* GetSkeletalMeshPathName() { return nullptr; }
 		TManagedArray<FName>* GetReferenceBoneName() { return  const_cast<TManagedArray<FName>*>(ReferenceBoneName); }
 		TManagedArray<bool>* GetCopyAllUserAttributesToSimModel() { return const_cast<TManagedArray<bool>*>(CopyAllUserAttributesToSimModel); }
+		TManagedArray<bool>* GetStripRenderData() { return const_cast<TManagedArray<bool>*>(StripRenderData); }
 
 		//~ Solver Group
 		TManagedArray<FVector3f>* GetSolverGravity() { return const_cast<TManagedArray<FVector3f>*>(SolverGravity); }

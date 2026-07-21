@@ -1969,4 +1969,54 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}
+
+	bool FClothGeometryTools::BuildRenderDeformerMapping(
+		const FCollectionClothRenderPatternConstFacade& RenderPatternFacade,
+		TArray<FMeshToMeshVertData>& OutMeshToMeshVertData)
+	{
+		const int32 RenderDeformerNumInfluences = RenderPatternFacade.GetRenderDeformerNumInfluences();
+		if (RenderDeformerNumInfluences <= 0)
+		{
+			return false;
+		}
+
+		const int32 NumVertices = RenderPatternFacade.GetNumRenderVertices();
+		OutMeshToMeshVertData.SetNumUninitialized(RenderDeformerNumInfluences * NumVertices);
+
+		const TConstArrayView<TArray<FVector4f>> RenderDeformerPositionBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerPositionBaryCoordsAndDist();
+		const TConstArrayView<TArray<FVector4f>> RenderDeformerNormalBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerNormalBaryCoordsAndDist();
+		const TConstArrayView<TArray<FVector4f>> RenderDeformerTangentBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerTangentBaryCoordsAndDist();
+		const TConstArrayView<TArray<FIntVector3>> RenderDeformerSimIndices3D = RenderPatternFacade.GetRenderDeformerSimIndices3D();
+		const TConstArrayView<TArray<float>> RenderDeformerWeight = RenderPatternFacade.GetRenderDeformerWeight();
+		const TConstArrayView<float> RenderDeformerSkinningBlend = RenderPatternFacade.GetRenderDeformerSkinningBlend();
+
+		for (int32 Index = 0; Index < NumVertices; ++Index)
+		{
+			const uint16 SkinningBlend = (uint16)(FMath::Clamp(RenderDeformerSkinningBlend[Index], 0.f, 1.f) * (float)TNumericLimits<uint16>::Max());
+
+			check(RenderDeformerPositionBaryCoordsAndDist[Index].Num() == RenderDeformerNumInfluences);
+			check(RenderDeformerNormalBaryCoordsAndDist[Index].Num() == RenderDeformerNumInfluences);
+			check(RenderDeformerTangentBaryCoordsAndDist[Index].Num() == RenderDeformerNumInfluences);
+			check(RenderDeformerSimIndices3D[Index].Num() == RenderDeformerNumInfluences);
+			check(RenderDeformerWeight[Index].Num() == RenderDeformerNumInfluences);
+
+			for (int32 Influence = 0; Influence < RenderDeformerNumInfluences; ++Influence)
+			{
+				const int32 InfluenceIndex = Index * RenderDeformerNumInfluences + Influence;
+
+				OutMeshToMeshVertData[InfluenceIndex].PositionBaryCoordsAndDist = RenderDeformerPositionBaryCoordsAndDist[Index][Influence];
+				OutMeshToMeshVertData[InfluenceIndex].NormalBaryCoordsAndDist = RenderDeformerNormalBaryCoordsAndDist[Index][Influence];
+				OutMeshToMeshVertData[InfluenceIndex].TangentBaryCoordsAndDist = RenderDeformerTangentBaryCoordsAndDist[Index][Influence];
+				OutMeshToMeshVertData[InfluenceIndex].Weight = RenderDeformerWeight[Index][Influence];
+				const FIntVector3& SimIndices3D = RenderDeformerSimIndices3D[Index][Influence];
+				OutMeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[0] = (uint16)SimIndices3D[0];
+				OutMeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[1] = (uint16)SimIndices3D[1];
+				OutMeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[2] = (uint16)SimIndices3D[2];
+				OutMeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[3] = SkinningBlend;
+				OutMeshToMeshVertData[InfluenceIndex].Padding = 0;  // Zeroed, not uninitialized otherwise a cook might no longer be deterministic
+			}
+		}
+
+		return true;
+	}
 }  // End namespace UE::Chaos::ClothAsset

@@ -85,6 +85,8 @@ namespace UE::Chaos::ClothAsset
 		/** Return the reference bone name used for this collection. */
 		UE_API FName GetReferenceBoneName() const;
 		UE_API bool GetCopyAllUserAttributesToSimModel() const;
+		/** Return whether the Cloth Asset's render data resource must be skipped on Build. */
+		UE_API bool GetStripRenderData() const;
 
 		//~ Solver (single per collection) Group
 		/** Return true if the solver group has one element*/
@@ -309,6 +311,8 @@ namespace UE::Chaos::ClothAsset
 		UE_API void SetReferenceBoneName(const FName& BoneName);
 		/** Set whether all attributes should be copied to the FChaosClothSimulationModel (else legacy behavior of skipping unused sets and face int maps will be followed).*/
 		UE_API void SetCopyAllUserAttributesToSimModel(bool bValue);
+		/** Set whether the Cloth Asset's render data resource must be skipped on Build. */
+		UE_API void SetStripRenderData(bool bValue);
 
 		//~ Solver (max 1 per collection) Group
 		/** Set the solver gravity */

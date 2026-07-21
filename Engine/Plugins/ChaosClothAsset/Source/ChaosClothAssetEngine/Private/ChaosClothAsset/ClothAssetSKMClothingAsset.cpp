@@ -10,6 +10,7 @@
 #if WITH_EDITOR
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothEngineTools.h"
+#include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -369,6 +370,11 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 
 	// Set the deformer mappings
 	int32 MatchingDeformerSectionIndex = INDEX_NONE;
+
+	TArray<FSoftSkinVertex> SkelMeshVertices;
+	SkeletalMeshLODModel.GetVertices(SkelMeshVertices);
+	const int32 SkelMeshVertexOffset = SkelMeshSection.BaseVertexIndex;
+
 	if (const FSkeletalMeshRenderData* const AssetRenderData = Asset->GetResourceForRendering())
 	{
 		// Look for a suitable Cloth/Outfit Asset render section to copy the deformer mapping from
@@ -376,10 +382,6 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 		{
 			const FSkeletalMeshLODRenderData& AssetLODRenderData = AssetRenderData->LODRenderData[AssetLodIndex];
 			const FPositionVertexBuffer& AssetPositionVertexBuffer = AssetLODRenderData.StaticVertexBuffers.PositionVertexBuffer;
-
-			TArray<FSoftSkinVertex> SkelMeshVertices;
-			SkeletalMeshLODModel.GetVertices(SkelMeshVertices);
-			const int32 SkelMeshVertexOffset = SkelMeshSection.BaseVertexIndex;
 
 			for (int32 DeformerSectionIndex = 0; DeformerSectionIndex < AssetLODRenderData.RenderSections.Num(); ++DeformerSectionIndex)
 			{
@@ -393,12 +395,9 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 					bool bVertexPositionsMatch = true;
 					for (int32 VertexIndex = 0; VertexIndex < AssetRenderSection.GetNumVertices(); ++VertexIndex)
 					{
-						const int32 SkelMeshVertexIndex = SkelMeshVertexOffset + VertexIndex;
-						const int32 AssetVertexIndex = AssetVertexOffset + VertexIndex;
-
 						if (UE_SMALL_NUMBER < FVector3f::DistSquared(
-							AssetPositionVertexBuffer.VertexPosition(AssetVertexIndex),
-							SkelMeshVertices[SkelMeshVertexIndex].Position))
+							AssetPositionVertexBuffer.VertexPosition(AssetVertexOffset + VertexIndex),
+							SkelMeshVertices[SkelMeshVertexOffset + VertexIndex].Position))
 						{
 							bVertexPositionsMatch = false;
 							break;
@@ -421,6 +420,49 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 					FText::FromString(GetName()),
 					FText::FromName(Asset->GetFName()));
 				WarningNotification(Text);
+			}
+		}
+	}
+	if (MatchingDeformerSectionIndex == INDEX_NONE &&
+		Asset->GetCollections(ClothSimulationModelIndex).IsValidIndex(AssetLodIndex))
+	{
+		// Fallback: the asset's render data resource is absent (e.g. stripped at Build via the Proxy Deformer flag).
+		// Walk the cloth collection's render patterns and pack the Proxy Deformer mapping from there.
+		const TSharedRef<const FManagedArrayCollection>& Collection = Asset->GetCollections(ClothSimulationModelIndex)[AssetLodIndex];
+		FCollectionClothConstFacade ClothFacade(Collection);
+		if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
+		{
+			for (int32 RenderPatternIndex = 0; RenderPatternIndex < ClothFacade.GetNumRenderPatterns(); ++RenderPatternIndex)
+			{
+				const FCollectionClothRenderPatternConstFacade RenderPatternFacade = ClothFacade.GetRenderPattern(RenderPatternIndex);
+				if (RenderPatternFacade.GetRenderDeformerNumInfluences() > 0 &&
+					RenderPatternFacade.GetNumRenderVertices() == SkelMeshSection.GetNumVertices())
+				{
+					const TConstArrayView<FVector3f> RenderPositions = RenderPatternFacade.GetRenderPosition();
+
+					bool bVertexPositionsMatch = true;
+					for (int32 VertexIndex = 0; VertexIndex < RenderPositions.Num(); ++VertexIndex)
+					{
+						if (UE_SMALL_NUMBER < FVector3f::DistSquared(
+							RenderPositions[VertexIndex],
+							SkelMeshVertices[SkelMeshVertexOffset + VertexIndex].Position))
+						{
+							bVertexPositionsMatch = false;
+							break;
+						}
+					}
+					if (bVertexPositionsMatch)
+					{
+						TArray<FMeshToMeshVertData> MeshToMeshVertData;
+						if (FClothGeometryTools::BuildRenderDeformerMapping(RenderPatternFacade, MeshToMeshVertData))
+						{
+							SkelMeshSection.ClothMappingDataLODs.SetNum(1);
+							SkelMeshSection.ClothMappingDataLODs[0] = MoveTemp(MeshToMeshVertData);
+							MatchingDeformerSectionIndex = RenderPatternIndex;
+							break;
+						}
+					}
+				}
 			}
 		}
 	}

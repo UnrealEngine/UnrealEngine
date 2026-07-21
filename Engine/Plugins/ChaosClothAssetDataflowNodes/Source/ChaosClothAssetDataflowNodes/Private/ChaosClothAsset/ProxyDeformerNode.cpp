@@ -239,6 +239,9 @@ FChaosClothAssetProxyDeformerNode_v2::FChaosClothAssetProxyDeformerNode_v2(const
 	RegisterInputConnection(&Collection);
 	RegisterOutputConnection(&Collection)
 		.SetPassthroughInput(&Collection);
+	RegisterInputConnection(&bStripRenderData)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
 
 	// Start with one set of option pins.
 	for (int32 Index = 0; Index < NumInitialSelectionFilterSets; ++Index)
@@ -297,6 +300,8 @@ void FChaosClothAssetProxyDeformerNode_v2::Evaluate(UE::Dataflow::FContext& Cont
 				FCollectionClothRenderPatternFacade RenderPatternFacade = ClothFacade.GetRenderPattern(RenderPatternIndex);
 				RenderPatternFacade.SetRenderDeformerNumInfluences(NumInfluences);
 			}
+
+			ClothFacade.SetStripRenderData(GetValue<bool>(Context, &bStripRenderData));
 		}
 
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);

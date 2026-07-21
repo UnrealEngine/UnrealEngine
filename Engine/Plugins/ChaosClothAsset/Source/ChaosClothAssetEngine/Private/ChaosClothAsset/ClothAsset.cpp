@@ -610,10 +610,28 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	BuildClothSimulationModel(InOutTransitionCache);
 
 #if WITH_EDITOR
-	// Load/save render data from/to DDC
-	ExecuteBuildInternal(Context);
+	// Optional strip flag set by the Proxy Deformer node on the cloth collection.
+	const bool bStripRenderData =
+		GetClothCollectionsInternal().Num() &&
+		FCollectionClothConstFacade(GetClothCollectionsInternal()[0]).GetStripRenderData();
 
-	// Update bounds (must be after render data is built, since CalculateBounds reads the position buffer)
+	if (bStripRenderData)
+	{
+		// Empty render resource, no DDC build.
+		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+
+		// Mark the head as built so cooked save accepts the empty resource as the intended state.
+		const ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		check(RunningPlatform);
+		GetResourceForRendering()->DerivedDataKey = BuildDerivedDataKey(RunningPlatform);
+	}
+	else
+	{
+		// Load/save render data from/to DDC
+		ExecuteBuildInternal(Context);
+	}
+
+	// Bounds come from the render data resource. Empty resource -> zero bounds, by design.
 	CalculateBounds();
 #endif
 

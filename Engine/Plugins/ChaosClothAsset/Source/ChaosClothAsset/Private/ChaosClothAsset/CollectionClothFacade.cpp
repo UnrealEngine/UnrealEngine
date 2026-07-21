@@ -64,6 +64,7 @@ namespace UE::Chaos::ClothAsset
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetSkeletalMeshSoftObjectPathName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetReferenceBoneName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetCopyAllUserAttributesToSimModel()));
+		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetStripRenderData()));
 
 		//~ Solvers Group
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetSolverGravity()));
@@ -216,6 +217,11 @@ namespace UE::Chaos::ClothAsset
 	bool FCollectionClothConstFacade::GetCopyAllUserAttributesToSimModel() const
 	{
 		return ClothCollection->GetCopyAllUserAttributesToSimModel() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetCopyAllUserAttributesToSimModel())[0] : false;
+	}
+
+	bool FCollectionClothConstFacade::GetStripRenderData() const
+	{
+		return ClothCollection->GetStripRenderData() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetStripRenderData())[0] : false;
 	}
 
 	bool FCollectionClothConstFacade::HasSolverElement() const
@@ -784,6 +790,10 @@ namespace UE::Chaos::ClothAsset
 		{
 			SetCopyAllUserAttributesToSimModel(Other.GetCopyAllUserAttributesToSimModel());
 		}
+		if (GetStripRenderData() == false)
+		{
+			SetStripRenderData(Other.GetStripRenderData());
+		}
 
 		const bool bOtherHasResizingData = Other.IsValid(EClothCollectionExtendedSchemas::Resizing);
 		if (bOtherHasResizingData)
@@ -1039,7 +1049,15 @@ namespace UE::Chaos::ClothAsset
 			(*GetClothCollection()->GetCopyAllUserAttributesToSimModel())[0] = bValue;
 		}
 	}
-	
+
+	void FCollectionClothFacade::SetStripRenderData(bool bValue)
+	{
+		if (ClothCollection->GetNumElements(ClothCollectionGroup::Lods) && GetClothCollection()->GetStripRenderData())
+		{
+			(*GetClothCollection()->GetStripRenderData())[0] = bValue;
+		}
+	}
+
 	void FCollectionClothFacade::SetSolverGravity(const FVector3f& SolverGravity)
 	{
 		if (!IsValid(EClothCollectionExtendedSchemas::Solvers))

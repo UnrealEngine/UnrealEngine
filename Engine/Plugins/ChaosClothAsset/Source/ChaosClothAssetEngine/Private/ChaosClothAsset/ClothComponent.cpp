@@ -885,14 +885,19 @@ void UChaosClothComponent::UpdateComponentSpaceTransforms()
 {
 	check(IsRegistered());
 
-	if (!LeaderPoseComponent.IsValid() && GetAsset() && GetAsset()->GetResourceForRendering())
+	if (!LeaderPoseComponent.IsValid() && GetAsset())
 	{
-		FSkeletalMeshLODRenderData& LODData = GetAsset()->GetResourceForRendering()->LODRenderData[GetPredictedLODLevel()];
-		GetAsset()->FillComponentSpaceTransforms(GetAsset()->GetRefSkeleton().GetRefBonePose(), LODData.RequiredBones, GetEditableComponentSpaceTransforms());
+		FSkeletalMeshRenderData* const RenderData = GetAsset()->GetResourceForRendering();
+		const int32 LODIndex = GetPredictedLODLevel();
+		if (RenderData && RenderData->LODRenderData.IsValidIndex(LODIndex))
+		{
+			FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+			GetAsset()->FillComponentSpaceTransforms(GetAsset()->GetRefSkeleton().GetRefBonePose(), LODData.RequiredBones, GetEditableComponentSpaceTransforms());
 
-		bNeedToFlipSpaceBaseBuffers = true; // Have updated space bases so need to flip
-		FlipEditableSpaceBases();
-		bHasValidBoneTransform = true;
+			bNeedToFlipSpaceBaseBuffers = true;  // Have updated space bases so need to flip
+			FlipEditableSpaceBases();
+			bHasValidBoneTransform = true;
+		}
 	}
 }
 

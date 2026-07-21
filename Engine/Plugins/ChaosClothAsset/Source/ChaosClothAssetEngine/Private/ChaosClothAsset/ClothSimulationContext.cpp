@@ -5,6 +5,7 @@
 #include "ChaosClothAsset/ClothComponentAdapter.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -150,7 +151,28 @@ namespace UE::Chaos::ClothAsset
 		}
 		else
 		{
-			ClothComponentAdapter.GetOwnerComponent().GetCurrentRefToLocalMatrices(RefToLocalMatrices, LodIndex, &RequiredExtraBones);
+			const USkinnedMeshComponent& OwnerComponent = ClothComponentAdapter.GetOwnerComponent();
+			const USkinnedAsset* const SkinnedAsset = OwnerComponent.GetSkinnedAsset();
+			const FSkeletalMeshRenderData* const RenderData =
+				SkinnedAsset ? SkinnedAsset->GetResourceForRendering() : nullptr;
+
+			if (RenderData && RenderData->LODRenderData.IsValidIndex(LodIndex))
+			{
+				OwnerComponent.GetCurrentRefToLocalMatrices(RefToLocalMatrices, LodIndex, &RequiredExtraBones);
+			}
+			else if (SkinnedAsset)
+			{
+				// Stripped render data has no render LOD; skin from the bone transforms directly
+				const TArray<FMatrix44f>& RefBasesInvMatrix = SkinnedAsset->GetRefBasesInvMatrix();
+				const int32 NumRefToLocals = RefBasesInvMatrix.Num();
+				RefToLocalMatrices.AddUninitialized(NumRefToLocals);
+				for (int32 BoneIndex = 0; BoneIndex < NumRefToLocals; ++BoneIndex)
+				{
+					RefToLocalMatrices[BoneIndex] = BoneTransforms.IsValidIndex(BoneIndex) ?
+						RefBasesInvMatrix[BoneIndex] * FMatrix44f(BoneTransforms[BoneIndex].ToMatrixWithScale()) :
+						FMatrix44f::Identity;
+				}
+			}
 		}
 		
 		// Update gravity

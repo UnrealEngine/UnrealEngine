@@ -16,6 +16,7 @@ namespace UE::Chaos::ClothAsset
 		inline const FName SkeletalMeshSoftObjectPathName(TEXT("SkeletalMeshSoftObjectPathName"));
 		inline const FName ReferenceBoneName(TEXT("ReferenceBoneName"));
 		inline const FName CopyAllUserAttributesToSimModel(TEXT("CopyAllUserAttributesToSimModel"));
+		inline const FName StripRenderData(TEXT("StripRenderData"));
 
 		// Solvers Group
 		inline const FName SolverGravity(TEXT("SolverGravity"));

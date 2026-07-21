@@ -9,6 +9,7 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothEngineTools.h"
+#include "ChaosClothAsset/ClothGeometryTools.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Engine/RendererSettings.h"
 #include "Engine/SkeletalMesh.h"
@@ -378,48 +379,7 @@ void UChaosClothAsset::FBuilder::BuildLod(FSkeletalMeshLODModel& LODModel, const
 				Section.ClothingData.AssetGuid = ClothAsset.AssetGuid;  // There is only one cloth asset,
 				Section.CorrespondClothAssetIndex = 0;       // this one
 
-				const int32 RenderDeformerNumInfluences = RenderPatternFacade.GetRenderDeformerNumInfluences();
-				if (RenderDeformerNumInfluences > 0)
-				{
-					TArray<FMeshToMeshVertData>& MeshToMeshVertData = Section.ClothMappingDataLODs[0];
-					// Zeroed, not uninitialized: the loop below writes every field except Padding, which is
-					// serialized into the cooked package.
-					MeshToMeshVertData.SetNumZeroed(RenderDeformerNumInfluences * NumVertices);
-
-					const TConstArrayView<TArray<FVector4f>> RenderDeformerPositionBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerPositionBaryCoordsAndDist();
-					const TConstArrayView<TArray<FVector4f>> RenderDeformerNormalBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerNormalBaryCoordsAndDist();
-					const TConstArrayView<TArray<FVector4f>> RenderDeformerTangentBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerTangentBaryCoordsAndDist();
-					const TConstArrayView<TArray<FIntVector3>> RenderDeformerSimIndices3D = RenderPatternFacade.GetRenderDeformerSimIndices3D();
-					const TConstArrayView<TArray<float>> RenderDeformerWeight = RenderPatternFacade.GetRenderDeformerWeight();
-					const TConstArrayView<float> RenderDeformerSkinningBlend = RenderPatternFacade.GetRenderDeformerSkinningBlend();
-
-					for (int32 Index = 0; Index < NumVertices; ++Index)
-					{
-						const uint16 SkinningBlend = (uint16)(FMath::Clamp(RenderDeformerSkinningBlend[Index], 0.f, 1.f) * (float)TNumericLimits<uint16>::Max());
-
-						check(RenderDeformerPositionBaryCoordsAndDist[Index].Num() == RenderDeformerNumInfluences);
-						check(RenderDeformerNormalBaryCoordsAndDist[Index].Num() == RenderDeformerNumInfluences);
-						check(RenderDeformerTangentBaryCoordsAndDist[Index].Num() == RenderDeformerNumInfluences);
-						check(RenderDeformerSimIndices3D[Index].Num() == RenderDeformerNumInfluences);
-						check(RenderDeformerWeight[Index].Num() == RenderDeformerNumInfluences);
-
-						for (int32 Influence = 0; Influence < RenderDeformerNumInfluences; ++Influence)
-						{
-							const int32 InfluenceIndex = Index * RenderDeformerNumInfluences + Influence;
-
-							MeshToMeshVertData[InfluenceIndex].PositionBaryCoordsAndDist = RenderDeformerPositionBaryCoordsAndDist[Index][Influence];
-							MeshToMeshVertData[InfluenceIndex].NormalBaryCoordsAndDist = RenderDeformerNormalBaryCoordsAndDist[Index][Influence];
-							MeshToMeshVertData[InfluenceIndex].TangentBaryCoordsAndDist = RenderDeformerTangentBaryCoordsAndDist[Index][Influence];
-							MeshToMeshVertData[InfluenceIndex].Weight = RenderDeformerWeight[Index][Influence];
-							const FIntVector3& SimIndices3D = RenderDeformerSimIndices3D[Index][Influence];
-							MeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[0] = (uint16)SimIndices3D[0];
-							MeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[1] = (uint16)SimIndices3D[1];
-							MeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[2] = (uint16)SimIndices3D[2];
-							MeshToMeshVertData[InfluenceIndex].SourceMeshVertIndices[3] = SkinningBlend;
-						}
-					}
-				}
-				else
+				if (!FClothGeometryTools::BuildRenderDeformerMapping(RenderPatternFacade, Section.ClothMappingDataLODs[0]))
 				{
 					// No mapping found in the collection, create them from scratch
 					TArray<FVector3f> SectionRenderPositions;
