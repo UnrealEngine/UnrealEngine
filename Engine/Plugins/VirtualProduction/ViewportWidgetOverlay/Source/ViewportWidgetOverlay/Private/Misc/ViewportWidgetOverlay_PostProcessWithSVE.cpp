@@ -13,10 +13,13 @@ bool FViewportWidgetOverlay_PostProcessWithSVE::Display(UWorld* World, UUserWidg
 	bool bOk = CreateRenderer(World, Widget, MoveTemp(InDPIScale));
 	if (bOk && ensureMsgf(WidgetRenderTarget, TEXT("CreateRenderer returned true even though it failed.")))
 	{
+		// The code below would needlessly pull in Renderer module on the server.
+#if !UE_SERVER
 		SceneViewExtension = FSceneViewExtensions::NewExtension<UE::ViewportWidgetOverlay::Private::FPostProcessSceneViewExtension>(
 			*WidgetRenderTarget
 			);
 		SceneViewExtension->IsActiveThisFrameFunctions = MoveTemp(IsActiveFunctorsToRegister);
+#endif // !UE_SERVER
 	}
 	return bOk;
 }

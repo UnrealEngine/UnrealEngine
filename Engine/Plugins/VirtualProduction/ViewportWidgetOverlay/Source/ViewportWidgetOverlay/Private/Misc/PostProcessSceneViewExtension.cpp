@@ -2,6 +2,9 @@
 
 #include "PostProcessSceneViewExtension.h"
 
+// The entirety of this file is about a scene view extension which we can avoid on the server
+#if !UE_SERVER
+
 #include "CommonRenderResources.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "PostProcess/DrawRectangle.h"
@@ -105,3 +108,4 @@ void FPostProcessSceneViewExtension::RenderMaterial_RenderThread(FRDGBuilder& Gr
 		);
 }
 }
+#endif // !UE_SERVER

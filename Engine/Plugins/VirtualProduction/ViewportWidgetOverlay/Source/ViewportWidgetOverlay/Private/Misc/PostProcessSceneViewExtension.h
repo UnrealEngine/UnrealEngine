@@ -5,6 +5,9 @@
 #include "SceneViewExtension.h"
 #include "UObject/WeakObjectPtrFwd.h"
 
+// The entirety of this header is about a scene view extension which we can avoid on the servers
+#if !UE_SERVER
+
 class UMaterialInterface;
 class UTextureRenderTarget2D;
 
@@ -41,3 +44,4 @@ namespace UE::ViewportWidgetOverlay::Private
 	};
 }
 
+#endif // !UE_SERVER

@@ -23,13 +23,18 @@ public class ViewportWidgetOverlay : ModuleRules
 			{
 				"ApplicationCore",
 				"Projects",
-				"Renderer",
 				"RenderCore",
 				"RHI",
 				"Slate",
 				"SlateCore"
 			}
 		);
+
+		if (Target.Type != TargetType.Server)
+		{
+			// Drop the Renderer reference on the server
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
 
 		if (Target.Type == TargetType.Editor)
 		{
