@@ -657,6 +657,12 @@ namespace
 
 		return TestCase;
 	}
+
+	// Count/build Its that don't exercise context exclusion inject this so every checked leaf contributes.
+	bool AllLeavesApplicable(const FTestCaseItem&)
+	{
+		return true;
+	}
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER
@@ -814,7 +820,7 @@ void UModularTestRunnerUICheckSpec::Define()
 			SuiteItem->AddChild(UncheckedTest);
 
 			// 3 + 2 checked run paths plus one +2 suite lifecycle pair; the unchecked 5-path test is excluded.
-			TEST_ASSERT_EQUAL_INT(TEXT("Checked RunPathCounts sum with a single lifecycle pair"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }), 7);
+			TEST_ASSERT_EQUAL_INT(TEXT("Checked RunPathCounts sum with a single lifecycle pair"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 7);
 		});
 
 		It(TEXT("Count_LifecycleOncePerDisplayNameWithCheckedTests"), [this]()
@@ -838,7 +844,58 @@ void UModularTestRunnerUICheckSpec::Define()
 			UncheckedTwin->AddChild(MakeTestCase(Suite, Test, false));
 
 			// Two checked twins add one run path each; the shared display name earns the +2 lifecycle only once.
-			TEST_ASSERT_EQUAL_INT(TEXT("Colliding suite display names count the lifecycle pair once"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }), 4);
+			TEST_ASSERT_EQUAL_INT(TEXT("Colliding suite display names count the lifecycle pair once"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 4);
+		});
+
+		It(TEXT("Count_ContextExcludedLeafDropsRunPaths"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> SuiteItem = MakeSuite(Suite);
+			Plugin->AddChild(SuiteItem);
+
+			TSharedPtr<FTestCaseItem> AppliesLeaf = MakeTestCase(Suite, Test, true);
+			AppliesLeaf->SetRunPathCount(3);
+
+			TSharedPtr<FTestCaseItem> ExcludedLeaf = MakeTestCase(Suite, Test, true);
+			ExcludedLeaf->SetRunPathCount(4);
+
+			SuiteItem->AddChild(AppliesLeaf);
+			SuiteItem->AddChild(ExcludedLeaf);
+
+			const FTestCaseItem* ExcludedLeafPtr = ExcludedLeaf.Get();
+			const TFunction<bool(const FTestCaseItem&)> ExcludesSecondLeaf = [ExcludedLeafPtr](const FTestCaseItem& Leaf)
+			{
+				return &Leaf != ExcludedLeafPtr;
+			};
+
+			// The applicable leaf keeps its 3 run paths and the suite's +2 lifecycle; the excluded 4-path leaf drops out.
+			TEST_ASSERT_EQUAL_INT(TEXT("A context-excluded checked leaf drops its run paths from the count"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesSecondLeaf), 5);
+		});
+
+		It(TEXT("Count_ContextExcludedOnlyLeafDropsSuiteLifecycle"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> SuiteItem = MakeSuite(Suite);
+			Plugin->AddChild(SuiteItem);
+
+			TSharedPtr<FTestCaseItem> OnlyLeaf = MakeTestCase(Suite, Test, true);
+			OnlyLeaf->SetRunPathCount(3);
+			SuiteItem->AddChild(OnlyLeaf);
+
+			const FTestCaseItem* OnlyLeafPtr = OnlyLeaf.Get();
+			const TFunction<bool(const FTestCaseItem&)> ExcludesOnlyLeaf = [OnlyLeafPtr](const FTestCaseItem& Leaf)
+			{
+				return &Leaf != OnlyLeafPtr;
+			};
+
+			// The suite's only checked leaf is excluded, so CheckedInSuite is zero and the +2 lifecycle pair is not counted.
+			TEST_ASSERT_EQUAL_INT(TEXT("Excluding a suite's only checked leaf also drops its lifecycle pair"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesOnlyLeaf), 0);
 		});
 	});
 
@@ -861,12 +918,37 @@ void UModularTestRunnerUICheckSpec::Define()
 			TestItemsByBroadcastKey.Add(TEXT("ModularTest.Plugin.SuiteB.Twin"), UncheckedTwin);
 			TestItemsByBroadcastKey.Add(TEXT("ModularTest.Plugin.SuiteA"), CheckedSuiteRow);
 
-			const TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey);
+			const TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, AllLeavesApplicable);
 
 			TEST_ASSERT_EQUAL_INT(TEXT("Only the checked test leaf yields a run path"), CheckedRunPaths.Num(), 1);
 			TEST_ASSERT_TRUE(TEXT("The checked twin's exact registered path is present"), CheckedRunPaths.Contains(TEXT("ModularTest.Plugin.SuiteA.Twin")));
 			TEST_ASSERT_FALSE(TEXT("The unchecked display-name twin's path does not leak in"), CheckedRunPaths.Contains(TEXT("ModularTest.Plugin.SuiteB.Twin")));
 			TEST_ASSERT_FALSE(TEXT("A checked non-test row is excluded"), CheckedRunPaths.Contains(TEXT("ModularTest.Plugin.SuiteA")));
+		});
+
+		It(TEXT("RunFilter_ContextExcludedLeafDropsFromPaths"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestCaseItem> AppliesLeaf = MakeTestCase(Suite, Test, true);
+			TSharedPtr<FTestCaseItem> ExcludedLeaf = MakeTestCase(Suite, Test, true);
+
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItemsByBroadcastKey;
+			TestItemsByBroadcastKey.Add(TEXT("ModularTest.Plugin.SuiteA.Applies"), AppliesLeaf);
+			TestItemsByBroadcastKey.Add(TEXT("ModularTest.Plugin.SuiteB.Excluded"), ExcludedLeaf);
+
+			const FTestCaseItem* ExcludedLeafPtr = ExcludedLeaf.Get();
+			const TFunction<bool(const FTestCaseItem&)> ExcludesSecondLeaf = [ExcludedLeafPtr](const FTestCaseItem& Leaf)
+			{
+				return &Leaf != ExcludedLeafPtr;
+			};
+
+			const TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, ExcludesSecondLeaf);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the applicable checked leaf yields a run path"), CheckedRunPaths.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The applicable leaf's registered path is present"), CheckedRunPaths.Contains(TEXT("ModularTest.Plugin.SuiteA.Applies")));
+			TEST_ASSERT_FALSE(TEXT("The context-excluded leaf's path is dropped from dispatch"), CheckedRunPaths.Contains(TEXT("ModularTest.Plugin.SuiteB.Excluded")));
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER
@@ -957,6 +1039,24 @@ void UModularTestRunnerUIRoutingSpec::Define()
 			FAutomationTestExecutionInfo NonInfoSkip;
 			NonInfoSkip.AddEvent(FAutomationEvent(EAutomationEventType::Error, TEXT("Skipped")), 0, false);
 			TEST_ASSERT_FALSE(TEXT("A 'Skipped'-texted entry that is not Info-typed does not mark a skip"), ModularTestRunnerUICore::HasSkipEntry(NonInfoSkip));
+		});
+	});
+
+	Describe(TEXT("HasXFailEntry"), [this]()
+	{
+		It(TEXT("XFail_InfoEntryMarkerPrefixMatch"), [this]()
+		{
+			FAutomationTestExecutionInfo XFailInfo;
+			XFailInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("XFAIL: an expected failure")), 0, false);
+			TEST_ASSERT_TRUE(TEXT("An 'XFAIL: ' Info entry marks an expected failure"), ModularTestRunnerUICore::HasXFailEntry(XFailInfo));
+
+			FAutomationTestExecutionInfo NonXFail;
+			NonXFail.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("Completed cleanly")), 0, false);
+			TEST_ASSERT_FALSE(TEXT("A non-xfail Info entry does not mark an expected failure"), ModularTestRunnerUICore::HasXFailEntry(NonXFail));
+
+			FAutomationTestExecutionInfo ErrorTypedXFail;
+			ErrorTypedXFail.AddEvent(FAutomationEvent(EAutomationEventType::Error, TEXT("XFAIL: still an error")), 0, false);
+			TEST_ASSERT_FALSE(TEXT("An 'XFAIL:'-texted entry that is not Info-typed does not mark an expected failure"), ModularTestRunnerUICore::HasXFailEntry(ErrorTypedXFail));
 		});
 	});
 
@@ -1090,14 +1190,15 @@ void UModularTestRunnerUIRunSpec::Define()
 			const TArray<TSharedPtr<FTestItemBase>> RootItems = { ParticipatingRoot, OtherRoot };
 
 			ModularTestRunnerUICore::FRunTally Tally;
-			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Success, TEXT("ParticipatingPlugin"));
-			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Fail, TEXT("ParticipatingPlugin"));
-			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Skipped, TEXT("ParticipatingPlugin"));
+			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Success, TEXT("ParticipatingPlugin"), false);
+			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Fail, TEXT("ParticipatingPlugin"), false);
+			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Skipped, TEXT("ParticipatingPlugin"), false);
 
 			TEST_ASSERT_EQUAL_INT(TEXT("Three ends accumulate into the total"), Tally.Total, 3);
 			TEST_ASSERT_EQUAL_INT(TEXT("One passing end tallies as passed"), Tally.Passed, 1);
 			TEST_ASSERT_EQUAL_INT(TEXT("One failing end tallies as failed"), Tally.Failed, 1);
 			TEST_ASSERT_EQUAL_INT(TEXT("One skipped end tallies as skipped"), Tally.Skipped, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("No expected failure leaves the xfail count zero"), Tally.XFail, 0);
 
 			const bool bEmitted = ModularTestRunnerUICore::EmitAndResetSummary(Tally, RootItems);
 			TEST_ASSERT_TRUE(TEXT("A non-empty tally emits its summary"), bEmitted);
@@ -1106,6 +1207,8 @@ void UModularTestRunnerUIRunSpec::Define()
 			TEST_REQUIRE_EQUAL_INT(TEXT("The participating root gets exactly one summary line"), ParticipatingMessages.Num(), 1);
 			TEST_ASSERT_TRUE(TEXT("A run with a failure logs the summary as an Error"), ParticipatingMessages[0]->Type == EAutomationEventType::Error);
 			TEST_ASSERT_TRUE(TEXT("The summary carries the accumulated counts"), ParticipatingMessages[0]->Text.Contains(TEXT("3 total")) && ParticipatingMessages[0]->Text.Contains(TEXT("1 passed")) && ParticipatingMessages[0]->Text.Contains(TEXT("1 failed")) && ParticipatingMessages[0]->Text.Contains(TEXT("1 skipped")));
+			TEST_ASSERT_TRUE(TEXT("The summary reports the split-out xfail count"), ParticipatingMessages[0]->Text.Contains(TEXT("0 xfail")));
+			TEST_ASSERT_FALSE(TEXT("With nothing excluded the summary omits the excluded tail"), ParticipatingMessages[0]->Text.Contains(TEXT("excluded")));
 
 			TEST_ASSERT_TRUE(TEXT("A root outside the run's plugin set gets no summary"), OtherRoot->GetMessageLogs().IsEmpty());
 
@@ -1114,6 +1217,66 @@ void UModularTestRunnerUIRunSpec::Define()
 			const bool bSecondEmit = ModularTestRunnerUICore::EmitAndResetSummary(Tally, RootItems);
 			TEST_ASSERT_FALSE(TEXT("A spent tally does not re-emit for a foreign session"), bSecondEmit);
 			TEST_ASSERT_EQUAL_INT(TEXT("The second emit appends nothing to the participating root"), ParticipatingRoot->GetMessageLogs().Num(), 1);
+		});
+	});
+
+	Describe(TEXT("RunSummaryReporting"), [this]()
+	{
+		It(TEXT("Summary_ExpectedFailureSplitsFromPassed"), [this]()
+		{
+			TSharedPtr<FTestItemBase> ParticipatingRoot = MakePlugin(TEXT("ParticipatingPlugin"), EPluginMountState::Mounted, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { ParticipatingRoot };
+
+			ModularTestRunnerUICore::FRunTally Tally;
+			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Success, TEXT("ParticipatingPlugin"), false);
+			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Success, TEXT("ParticipatingPlugin"), true);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Both ends count toward the total"), Tally.Total, 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the plain success tallies as passed"), Tally.Passed, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The expected failure tallies as xfail, not passed"), Tally.XFail, 1);
+
+			ModularTestRunnerUICore::EmitAndResetSummary(Tally, RootItems);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = ParticipatingRoot->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("The participating root gets one summary line"), Messages.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The summary splits the expected failure out of passed"), Messages[0]->Text.Contains(TEXT("1 passed")) && Messages[0]->Text.Contains(TEXT("1 xfail")));
+		});
+
+		It(TEXT("Summary_ExcludedTailAppearsWhenPositive"), [this]()
+		{
+			TSharedPtr<FTestItemBase> ParticipatingRoot = MakePlugin(TEXT("ParticipatingPlugin"), EPluginMountState::Mounted, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { ParticipatingRoot };
+
+			ModularTestRunnerUICore::FRunTally Tally;
+			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Success, TEXT("ParticipatingPlugin"), false);
+			Tally.Excluded = 2;
+
+			ModularTestRunnerUICore::EmitAndResetSummary(Tally, RootItems);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = ParticipatingRoot->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("The participating root gets one summary line"), Messages.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("A positive excluded count appends the context-excluded tail"), Messages[0]->Text.Contains(TEXT("2 excluded (context)")));
+		});
+
+		It(TEXT("Summary_AllExcludedRunStillEmits"), [this]()
+		{
+			TSharedPtr<FTestItemBase> ParticipatingRoot = MakePlugin(TEXT("ParticipatingPlugin"), EPluginMountState::Mounted, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { ParticipatingRoot };
+
+			// No test dispatches when every armed leaf is context-excluded, so the summary must still report what was filtered out.
+			ModularTestRunnerUICore::FRunTally Tally;
+			Tally.PluginNames.Add(TEXT("ParticipatingPlugin"));
+			Tally.Excluded = 3;
+
+			const bool bEmitted = ModularTestRunnerUICore::EmitAndResetSummary(Tally, RootItems);
+			TEST_ASSERT_TRUE(TEXT("An all-excluded run still emits its summary"), bEmitted);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = ParticipatingRoot->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("The participating root gets one summary line"), Messages.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The all-excluded summary reports zero total with the context-excluded tail"), Messages[0]->Text.Contains(TEXT("0 total")) && Messages[0]->Text.Contains(TEXT("3 excluded (context)")));
+
+			const bool bSecondEmit = ModularTestRunnerUICore::EmitAndResetSummary(Tally, RootItems);
+			TEST_ASSERT_FALSE(TEXT("The spent all-excluded tally does not re-emit for a foreign session"), bSecondEmit);
 		});
 	});
 
@@ -1170,7 +1333,7 @@ void UModularTestRunnerUIRunSpec::Define()
 			const TSet<FString> CheckedPluginNames = { TEXT("ParticipatingPlugin") };
 
 			ModularTestRunnerUICore::FRunTally Tally;
-			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Fail, TEXT("ParticipatingPlugin"));
+			ModularTestRunnerUICore::AccumulateTestEnd(Tally, EAutomationState::Fail, TEXT("ParticipatingPlugin"), false);
 
 			ModularTestRunnerUICore::ResetForRun(Tally, RootItems, CheckedTests, CheckedPluginNames);
 

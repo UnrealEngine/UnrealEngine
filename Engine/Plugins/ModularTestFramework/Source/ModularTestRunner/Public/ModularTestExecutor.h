@@ -104,6 +104,9 @@ private:
 	 *  Shared by the lazy bucket-swap pre-check and the SuiteSetup lifecycle flow. */
 	bool ShouldSkipEntireBucket(const struct FModularTestBucket& Bucket) const;
 
+	/** Counts tests whose suite can run in this process, mirroring GetTests' per-test filter. Drives the run toast's totals. */
+	int32 CountApplicableTests() const;
+
 	/** Builds and runs the dedicated FControlFlow for a SuiteSetup/SuiteTeardown dispatch. */
 	void ExecuteSuiteLifecycle(const FString& FullTestPath, class UModularSuiteLifecycleTest* LifecycleTest);
 
@@ -192,6 +195,9 @@ private:
 	bool bRunStartTimeSet = false;
 	bool bRunStarted = false;
 	bool bTallyEmitted = false;
+
+	// Applicable (post-context-filter) test count, fixed once at run start so the toast totals match what dispatches.
+	int32 RunApplicableTestCount = 0;
 
 	// Run progress surface: an editor toast, or LogModularTest lines when headless.
 	TUniquePtr<FAsyncTaskNotification> RunNotification;

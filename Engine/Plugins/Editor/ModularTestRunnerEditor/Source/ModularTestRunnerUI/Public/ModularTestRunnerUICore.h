@@ -29,6 +29,8 @@ namespace ModularTestRunnerUICore
 		int32 Passed = 0;
 		int32 Failed = 0;
 		int32 Skipped = 0;
+		int32 XFail = 0;
+		int32 Excluded = 0;
 		TSet<FString> PluginNames;
 	};
 
@@ -50,6 +52,8 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API bool HasSkipEntry(const FAutomationTestExecutionInfo& Info);
 
+	MODULARTESTRUNNERUI_API bool HasXFailEntry(const FAutomationTestExecutionInfo& Info);
+
 	MODULARTESTRUNNERUI_API EAutomationState MergeTestStatus(EAutomationState CurrentStatus, EAutomationState NewStatus);
 
 	MODULARTESTRUNNERUI_API TSharedPtr<FTestItemBase> LookupByBroadcastKey(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& FullName);
@@ -68,11 +72,11 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons);
 
-	MODULARTESTRUNNERUI_API int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
+	MODULARTESTRUNNERUI_API int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable);
 
-	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey);
+	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable);
 
-	MODULARTESTRUNNERUI_API void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName);
+	MODULARTESTRUNNERUI_API void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName, bool bIsExpectedFailure);
 
 	MODULARTESTRUNNERUI_API bool EmitAndResetSummary(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems);
 

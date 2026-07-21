@@ -11,6 +11,7 @@ public class ModularTestRunnerUITests : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ApplicationCore",
 			"Core",
 			"CoreUObject",
 			"Engine",

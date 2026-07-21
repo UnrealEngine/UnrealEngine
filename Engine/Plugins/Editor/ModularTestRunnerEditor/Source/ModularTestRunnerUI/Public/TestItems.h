@@ -53,7 +53,7 @@ public:
 	const TArray<TSharedPtr<FTestItemBase>>& GetChildren() const { return Children; }
 	MODULARTESTRUNNERUI_API TArray<TSharedRef<FTestLogMessage>> GetMessageLogs() const;
 	EMTFTestContext GetContext() const { return Context; }
-	MODULARTESTRUNNERUI_API bool IsValid() const;
+	MODULARTESTRUNNERUI_API virtual bool IsValid() const;
 	bool IsChecked() const { return bChecked; }
 	MODULARTESTRUNNERUI_API void SetChecked(bool bNewChecked);
 	virtual bool IsRunByDefault() const { return true; }
@@ -138,6 +138,7 @@ public:
 	MODULARTESTRUNNERUI_API virtual void SetStatus(EAutomationState NewStatus) override;
 	MODULARTESTRUNNERUI_API virtual ECheckBoxState GetCheckState() override;
 	virtual bool IsRunByDefault() const override { return bRunByDefault; }
+	MODULARTESTRUNNERUI_API virtual bool IsValid() const override;
 	MODULARTESTRUNNERUI_API virtual void ClearResults() override;
 	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;
 	FTestCaseDetails GetDetails() const { return Details; }
@@ -155,6 +156,9 @@ private:
 	TWeakObjectPtr<UClass> Class;
 	bool bRunByDefault = true;
 	int32 RunPathCount = 1;
+
+	// Owning suite's supported contexts, captured at build so IsValid() reproduces the executor's suite-aware decision.
+	EMTFTestContext SuiteContext = EMTFTestContext::None;
 };
 
 struct ITestItemVisitor

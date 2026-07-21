@@ -54,6 +54,9 @@ private:
 	MODULARTESTRUNNERUI_API FText OnGetCheckedTestsCount() const;
 	FText OnGetLogMessageTitle() const;
 	MODULARTESTRUNNERUI_API TSharedPtr<SWidget> OnContextMenuOpening() const;
+	MODULARTESTRUNNERUI_API TSharedPtr<SWidget> OnLogContextMenuOpening() const;
+	MODULARTESTRUNNERUI_API void CopySelectedLogMessages() const;
+	MODULARTESTRUNNERUI_API FReply OnLogListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) const;
 
 	MODULARTESTRUNNERUI_API ECheckBoxState GetCheckState(FTestItemPtr Item) const;
 	void SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade = false, bool bRespectFilters = true) const;

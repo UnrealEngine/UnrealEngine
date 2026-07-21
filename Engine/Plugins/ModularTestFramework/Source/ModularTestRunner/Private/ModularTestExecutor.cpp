@@ -339,6 +339,35 @@ bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Buck
 	return true;
 }
 
+int32 FModularTestExecutor::CountApplicableTests() const
+{
+	const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
+
+	int32 ApplicableCount = 0;
+	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		UModularTest* Test = Pair.Value.Get();
+		if (!Test)
+		{
+			continue;
+		}
+
+		const FString* BucketKeyPtr = TestPathToBucketKey.Find(Pair.Key);
+		const TSharedRef<FModularTestBucket>* BucketPtr = BucketKeyPtr ? Buckets.Find(*BucketKeyPtr) : nullptr;
+		UModularTestSuite* Suite = BucketPtr ? (*BucketPtr)->Suite.Get() : nullptr;
+
+		// Mirror GetTests: a known suite that cannot run here excludes the test; an absent suite falls through to dispatch.
+		if (Suite && !UE::MTF::IsTestApplicable(Test->GetRequiredContext(), Suite->GetSupportedContexts(), ProcessContexts))
+		{
+			continue;
+		}
+
+		++ApplicableCount;
+	}
+
+	return ApplicableCount;
+}
+
 void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 {
 	const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
@@ -367,8 +396,7 @@ void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 		// Drop a test only when its suite is known and cannot run in this process; an absent suite falls through to dispatch.
 		if (Suite)
 		{
-			const EMTFTestContext Effective = Suite->GetSupportedContexts() & ProcessContexts;
-			if (!UE::MTF::Matches(Required, Effective))
+			if (!UE::MTF::IsTestApplicable(Required, Suite->GetSupportedContexts(), ProcessContexts))
 			{
 				++NumExcluded;
 				ExcludedSuites.Add(Suite->GetClass()->GetName());
@@ -450,9 +478,12 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		bRunStartTimeSet = true;
 		RunStartTime = FPlatformTime::Seconds();
 
+		// Post-filter so the toast agrees with the eventual "Run complete" total; context-excluded tests never dispatch.
+		RunApplicableTestCount = CountApplicableTests();
+
 		FAsyncTaskNotificationConfig NotificationConfig;
 		NotificationConfig.TitleText = LOCTEXT("RunTitle", "Modular tests");
-		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), TestPathToTest.Num());
+		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), RunApplicableTestCount);
 #if !NO_LOGGING
 		NotificationConfig.LogCategory = &LogModularTest;
 #endif
@@ -463,7 +494,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	if (RunNotification.IsValid() && !TestPathToLifecycle.Contains(FullTestPath))
 	{
 		const int32 CompletedTests = NumPassed + NumFailed + NumSkipped + NumXFail + NumXPass;
-		const int32 TotalTests = TestPathToTest.Num();
+		const int32 TotalTests = RunApplicableTestCount;
 		RunNotification->SetProgressText(FText::Format(LOCTEXT("RunProgress", "({0}/{1}) {2}"), FMath::Min(CompletedTests + 1, TotalTests), TotalTests, FText::FromString(FullTestPath)));
 	}
 
@@ -496,7 +527,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
 		const EMTFTestContext Effective = SuiteSupported & ProcessContexts;
 
-		if (!UE::MTF::Matches(Required, Effective))
+		if (!UE::MTF::IsTestApplicable(Required, SuiteSupported, ProcessContexts))
 		{
 			UE_LOGF(LogModularTest, Display,
 				"SKIP: %ls - context-mismatch (requires %ls, suite %ls supports %ls)",

@@ -6,6 +6,7 @@
 #include "ModularTest.h"
 
 #if WITH_MODULAR_TEST_RUNNER
+#include "Input/Events.h"
 #include "Input/Reply.h"
 #include "Styling/SlateTypes.h"
 #include "SModularTestRunnerWindow.h"
@@ -39,6 +40,10 @@ public:
 	static TSharedRef<ITableRow> GenerateItemRow(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static void SetTreeSelection(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static TSharedPtr<SWidget> OnContextMenuOpening(const SModularTestRunnerWindow& Window);
+	static void SetLogSelection(SModularTestRunnerWindow& Window, const TSharedRef<FTestLogMessage>& Message);
+	static TSharedPtr<SWidget> OnLogContextMenuOpening(const SModularTestRunnerWindow& Window);
+	static void CopySelectedLogMessages(const SModularTestRunnerWindow& Window);
+	static FReply OnLogListKeyDown(const SModularTestRunnerWindow& Window, const FKeyEvent& KeyEvent);
 
 	// The window destructor cancels the runner via its viewmodel; detach it at teardown so tests do not cancel their own live run.
 	static void ReleaseViewModel(SModularTestRunnerWindow& Window);
@@ -61,4 +66,24 @@ UCLASS(Abstract)
 class UModularTestRunnerUIFilterLeafTest : public UModularTest
 {
 	GENERATED_BODY()
+};
+
+// Abstract keeps this fixture out of test discovery; the spec reads it only as a CDO for a Server-required test the editor host cannot run.
+UCLASS(Abstract)
+class UModularTestRunnerUIServerOnlyTest : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual EMTFTestContext GetRequiredContext_Implementation() const override;
+};
+
+// Abstract keeps this fixture out of test discovery; the spec reads it only as a CDO for a Server-only suite the editor host cannot run.
+UCLASS(Abstract)
+class UModularTestRunnerUIServerOnlySuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual EMTFTestContext GetSupportedContexts_Implementation() const override;
 };

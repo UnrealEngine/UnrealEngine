@@ -67,8 +67,8 @@ bool FTestItemBase::IsValid() const
 		return true;
 	}
 
-	const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
-	return UE::MTF::Matches(ProcessContexts, Context);
+	// Suite/plugin rows have no per-test required context, so they apply only when their supported set overlaps this process.
+	return EnumHasAnyFlags(Context, UE::MTF::GetCurrentProcessContexts());
 }
 
 void FTestItemBase::AddChild(const TSharedPtr<FTestItemBase>& Child)
@@ -267,6 +267,7 @@ FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuit
 		Class = InTest->GetClass();
 		SuiteName = InSuite->GetDisplayName().ToString();
 		Context = InTest->GetRequiredContext();
+		SuiteContext = InSuite->GetSupportedContexts();
 		Details = FTestCaseDetails 
 		{ 
 			.PluginName = InPluginName, 
@@ -278,6 +279,11 @@ FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuit
 		bRunByDefault = InSuite->ShouldRunByDefault() && InTest->ShouldRunByDefault();
 		bChecked = bRunByDefault;
 	}
+}
+
+bool FTestCaseItem::IsValid() const
+{
+	return UE::MTF::IsTestApplicable(Context, SuiteContext, UE::MTF::GetCurrentProcessContexts());
 }
 
 ECheckBoxState FTestCaseItem::GetCheckState()

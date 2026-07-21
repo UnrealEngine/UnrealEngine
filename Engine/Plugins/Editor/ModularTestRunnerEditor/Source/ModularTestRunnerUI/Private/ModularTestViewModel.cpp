@@ -179,7 +179,9 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 			Test->SetStatus(MergedStatus);
 		}
 
-		ModularTestRunnerUICore::AccumulateTestEnd(RunTally, NewStatus, Test->GetPluginName());
+		const bool bIsExpectedFailure = OutInfo.bSuccessful && ModularTestRunnerUICore::HasXFailEntry(OutInfo);
+
+		ModularTestRunnerUICore::AccumulateTestEnd(RunTally, NewStatus, Test->GetPluginName(), bIsExpectedFailure);
 
 		const FText Message = FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "CompletionMessage", "Completed in {0} seconds."), {OutInfo.Duration });
 		Test->AddMessageLog(FTestLogMessage{ Message.ToString(), EAutomationEventType::Info });
@@ -640,7 +642,12 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 
 int FModularTestViewModel::GetCheckedTestItemsCount() const
 {
-	return ModularTestRunnerUICore::CountCheckedRunPaths(RootItems);
+	const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf)
+	{
+		return Leaf.IsValid();
+	};
+
+	return ModularTestRunnerUICore::CountCheckedRunPaths(RootItems, IsApplicable);
 }
 
 TSharedPtr<FTestItemBase> FModularTestViewModel::GetTestByFullName(const FString& TestFullName) const
@@ -715,8 +722,24 @@ void FModularTestViewModel::RunCheckedTests()
 
 	OnRunStateChanged.Broadcast();
 
+	const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf)
+	{
+		return Leaf.IsValid();
+	};
+
+	// Checked-but-context-excluded leaves never dispatch; carry their count so the summary reconciles what was armed.
+	int32 ContextExcludedCount = 0;
+	for (const TSharedPtr<FTestItemBase>& CheckedTest : Visitor.CheckedTests)
+	{
+		if (CheckedTest.IsValid() && !IsApplicable(static_cast<const FTestCaseItem&>(*CheckedTest)))
+		{
+			++ContextExcludedCount;
+		}
+	}
+	RunTally.Excluded = ContextExcludedCount;
+
 	// Filtering by the items' exact registered paths keeps the dispatch identical to the Run button's count.
-	TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItems);
+	TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItems, IsApplicable);
 
 	FModularTestRunParams Params;
 	Params.PluginNames = CheckedPlugins;

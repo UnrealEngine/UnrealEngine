@@ -9,6 +9,9 @@
 #include "Filters/GenericFilter.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Filters/SFilterSearchBox.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "InputCoreTypes.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ModularTestRunnerStyle.h"
 #include "ModularTestRunnerUICore.h"
@@ -317,7 +320,10 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 					[
 						SAssignNew(LogListView, SListView<TSharedRef<FTestLogMessage>>)
 						.ListItemsSource(&MessageLogs)
+						.SelectionMode(ESelectionMode::Multi)
 						.OnGenerateRow(this, &SModularTestRunnerWindow::OnGenerateRow)
+						.OnContextMenuOpening(this, &SModularTestRunnerWindow::OnLogContextMenuOpening)
+						.OnKeyDownHandler(this, &SModularTestRunnerWindow::OnLogListKeyDown)
 					]
 				]
 			]
@@ -395,7 +401,8 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 			SNew(STextBlock)
 			.Text(Label)
 			.Font(Font)
-			.ColorAndOpacity_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item) ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
+			// Context-excluded rows read subdued like no-content rows, matching the row's IsValid-driven disable.
+			.ColorAndOpacity_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item) && Item->IsValid() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
 			.HighlightText_Lambda([this]() { return TextFilter ? TextFilter->GetRawFilterText() : FText::GetEmpty(); })
 		]
 
@@ -854,6 +861,66 @@ TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const
 		FModularTestRunnerMenu::FOnMountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnMountRequested),
 		UnmountableSelection,
 		FModularTestRunnerMenu::FOnUnmountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnUnmountRequested));
+}
+
+void SModularTestRunnerWindow::CopySelectedLogMessages() const
+{
+	if (!LogListView.IsValid())
+	{
+		return;
+	}
+
+	FString SelectedText;
+
+	// Walk the source list, not GetSelectedItems, so copied lines keep on-screen order rather than selection order.
+	for (const TSharedRef<FTestLogMessage>& Message : MessageLogs)
+	{
+		if (LogListView->IsItemSelected(Message))
+		{
+			if (!SelectedText.IsEmpty())
+			{
+				SelectedText += LINE_TERMINATOR;
+			}
+
+			SelectedText += Message->Text;
+		}
+	}
+
+	if (!SelectedText.IsEmpty())
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*SelectedText);
+	}
+}
+
+TSharedPtr<SWidget> SModularTestRunnerWindow::OnLogContextMenuOpening() const
+{
+	if (!LogListView.IsValid() || LogListView->GetNumItemsSelected() <= 0)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FMenuBuilder MenuBuilder(/*bShouldCloseAfterMenuSelection*/ true, nullptr);
+
+	MenuBuilder.BeginSection("ModularTestRunnerLogContextMenu", LOCTEXT("LogContextMenuHeading", "Results"));
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("CopyLog", "Copy"),
+		LOCTEXT("CopyLogTooltip", "Copy the selected result lines to the clipboard."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SModularTestRunnerWindow::CopySelectedLogMessages)));
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+FReply SModularTestRunnerWindow::OnLogListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) const
+{
+	if (InKeyEvent.GetKey() == EKeys::C && InKeyEvent.IsControlDown())
+	{
+		CopySelectedLogMessages();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 #undef LOCTEXT_NAMESPACE

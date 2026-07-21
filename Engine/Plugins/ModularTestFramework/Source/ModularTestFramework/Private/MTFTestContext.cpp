@@ -20,6 +20,11 @@ namespace UE::MTF
 		return Result;
 	}
 
+	bool IsTestApplicable(EMTFTestContext RequiredContext, EMTFTestContext SuiteSupportedContexts, EMTFTestContext ProcessContexts)
+	{
+		return Matches(RequiredContext, SuiteSupportedContexts & ProcessContexts);
+	}
+
 	EAutomationTestFlags ToFAutomationFlags(EMTFTestContext Context)
 	{
 		EAutomationTestFlags Result = EAutomationTestFlags::None;

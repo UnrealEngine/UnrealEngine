@@ -72,6 +72,20 @@ namespace ModularTestRunnerUICore
 		return false;
 	}
 
+	// XFAIL tests report bSuccessful=true; the executor downgrades their errors to Info entries prefixed "XFAIL: ".
+	bool HasXFailEntry(const FAutomationTestExecutionInfo& Info)
+	{
+		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
+		{
+			if (Entry.Event.Type == EAutomationEventType::Info && Entry.Event.Message.StartsWith(TEXT("XFAIL: ")))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	// Specs map every inner path to one item; keep the strongest result (Fail beats Success beats Skipped).
 	EAutomationState MergeTestStatus(EAutomationState CurrentStatus, EAutomationState NewStatus)
 	{
@@ -227,7 +241,7 @@ namespace ModularTestRunnerUICore
 		}
 	}
 
-	int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
+	int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable)
 	{
 		int32 TotalRunPaths = 0;
 		TSet<FString> CountedLifecycleKeys;
@@ -251,7 +265,13 @@ namespace ModularTestRunnerUICore
 				{
 					if (TestItem.IsValid() && TestItem->GetType() == FTestItemBase::Test && TestItem->IsChecked())
 					{
-						CheckedInSuite += static_cast<const FTestCaseItem&>(*TestItem).GetRunPathCount();
+						const FTestCaseItem& TestCase = static_cast<const FTestCaseItem&>(*TestItem);
+
+						// A context-inapplicable leaf never dispatches, so it must not inflate the count or earn its suite a lifecycle pair.
+						if (IsApplicable(TestCase))
+						{
+							CheckedInSuite += TestCase.GetRunPathCount();
+						}
 					}
 				}
 
@@ -270,21 +290,25 @@ namespace ModularTestRunnerUICore
 		return TotalRunPaths;
 	}
 
-	TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey)
+	TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable)
 	{
 		TSet<FString> CheckedRunPaths;
 		for (const TPair<FString, TSharedPtr<FTestItemBase>>& PathPair : TestItemsByBroadcastKey)
 		{
 			if (PathPair.Value.IsValid() && PathPair.Value->GetType() == FTestItemBase::Test && PathPair.Value->IsChecked())
 			{
-				CheckedRunPaths.Add(PathPair.Key);
+				// Keep the dispatch set in lockstep with the run-count: drop leaves the executor would context-exclude.
+				if (IsApplicable(static_cast<const FTestCaseItem&>(*PathPair.Value)))
+				{
+					CheckedRunPaths.Add(PathPair.Key);
+				}
 			}
 		}
 
 		return CheckedRunPaths;
 	}
 
-	void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName)
+	void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName, bool bIsExpectedFailure)
 	{
 		++Tally.Total;
 		if (NewStatus == EAutomationState::Fail)
@@ -294,6 +318,11 @@ namespace ModularTestRunnerUICore
 		else if (NewStatus == EAutomationState::Skipped)
 		{
 			++Tally.Skipped;
+		}
+		else if (bIsExpectedFailure)
+		{
+			// An expected failure passes the executor but must not read as a plain pass.
+			++Tally.XFail;
 		}
 		else
 		{
@@ -305,12 +334,20 @@ namespace ModularTestRunnerUICore
 
 	bool EmitAndResetSummary(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems)
 	{
-		if (Tally.Total == 0)
+		// Emit when tests ran or context excluded some; a foreign session sets neither counter, so it still no-ops here.
+		if (Tally.Total == 0 && Tally.Excluded == 0)
 		{
 			return false;
 		}
 
-		const FString RunSummary = FString::Printf(TEXT("Run complete: %d total, %d passed, %d failed, %d skipped."), Tally.Total, Tally.Passed, Tally.Failed, Tally.Skipped);
+		FString RunSummary = FString::Printf(TEXT("Run complete: %d total, %d passed, %d failed, %d skipped, %d xfail"), Tally.Total, Tally.Passed, Tally.Failed, Tally.Skipped, Tally.XFail);
+		if (Tally.Excluded > 0)
+		{
+			// Context-excluded checked tests never dispatch, so the run total alone would understate what the user armed.
+			RunSummary += FString::Printf(TEXT(", %d excluded (context)"), Tally.Excluded);
+		}
+		RunSummary += TEXT(".");
+
 		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
 		{
 			if (Root.IsValid() && Tally.PluginNames.Contains(Root->GetPluginName()))

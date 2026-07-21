@@ -54,6 +54,10 @@ namespace UE::MTF
 		return Required == EMTFTestContext::None || EnumHasAnyFlags(Required, Supported);
 	}
 
+	/** The executor's per-test applicability decision as one named function so every surface (executor
+	 *  dispatch, runner-UI count, row greying) shares it verbatim instead of re-deriving the intersect. */
+	MODULARTESTFRAMEWORK_API bool IsTestApplicable(EMTFTestContext RequiredContext, EMTFTestContext SuiteSupportedContexts, EMTFTestContext ProcessContexts);
+
 	/** Identity mapping: MTF's bit values match FAutomation's context bits one-for-one
 	 *  (Editor=1, Client=2, Server=4, Commandlet=8). */
 	MODULARTESTFRAMEWORK_API EAutomationTestFlags ToFAutomationFlags(EMTFTestContext Context);

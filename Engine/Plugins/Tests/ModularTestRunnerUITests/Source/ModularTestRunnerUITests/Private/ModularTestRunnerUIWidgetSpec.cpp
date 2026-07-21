@@ -12,7 +12,11 @@
 #include "TestItemDetails.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "IDetailsView.h"
+#include "InputCoreTypes.h"
+#include "Layout/Geometry.h"
+#include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -101,6 +105,26 @@ void FModularTestRunnerWindowTestAccessor::SetTreeSelection(SModularTestRunnerWi
 TSharedPtr<SWidget> FModularTestRunnerWindowTestAccessor::OnContextMenuOpening(const SModularTestRunnerWindow& Window)
 {
 	return Window.OnContextMenuOpening();
+}
+
+void FModularTestRunnerWindowTestAccessor::SetLogSelection(SModularTestRunnerWindow& Window, const TSharedRef<FTestLogMessage>& Message)
+{
+	Window.LogListView->SetItemSelection(Message, true, ESelectInfo::Direct);
+}
+
+TSharedPtr<SWidget> FModularTestRunnerWindowTestAccessor::OnLogContextMenuOpening(const SModularTestRunnerWindow& Window)
+{
+	return Window.OnLogContextMenuOpening();
+}
+
+void FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(const SModularTestRunnerWindow& Window)
+{
+	Window.CopySelectedLogMessages();
+}
+
+FReply FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(const SModularTestRunnerWindow& Window, const FKeyEvent& KeyEvent)
+{
+	return Window.OnLogListKeyDown(FGeometry(), KeyEvent);
 }
 
 void FModularTestRunnerWindowTestAccessor::ReleaseViewModel(SModularTestRunnerWindow& Window)
@@ -203,14 +227,22 @@ namespace
 		return CheckBox->IsEnabled();
 	}
 
-	// FMenuEntryBlock keeps its label in a private member with no public getter, so the label is read off each entry widget's own STextBlock.
-	TArray<FString> CollectContextMenuEntryLabels(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
+	// The row's own enablement is IsValid-driven, so context-excluded rows render disabled; prepass binds the attribute before the read.
+	bool GetRowEnabled(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 	{
-		FModularTestRunnerWindowTestAccessor::SetTreeSelection(Window, Item);
+		const TSharedRef<ITableRow> Row = FModularTestRunnerWindowTestAccessor::GenerateItemRow(Window, Item);
+		const TSharedRef<SWidget> RowWidget = Row->AsWidget();
 
+		RowWidget->SlatePrepass();
+
+		return RowWidget->IsEnabled();
+	}
+
+	// FMenuEntryBlock keeps its label in a private member with no public getter, so the label is read off each entry widget's own STextBlock.
+	TArray<FString> CollectMenuEntryLabels(const TSharedPtr<SWidget>& Menu)
+	{
 		TArray<FString> Labels;
 
-		const TSharedPtr<SWidget> Menu = FModularTestRunnerWindowTestAccessor::OnContextMenuOpening(Window);
 		if (!Menu.IsValid())
 		{
 			return Labels;
@@ -236,9 +268,33 @@ namespace
 
 		return Labels;
 	}
+
+	TArray<FString> CollectContextMenuEntryLabels(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
+	{
+		FModularTestRunnerWindowTestAccessor::SetTreeSelection(Window, Item);
+
+		return CollectMenuEntryLabels(FModularTestRunnerWindowTestAccessor::OnContextMenuOpening(Window));
+	}
+
+	TArray<FString> CollectLogContextMenuEntryLabels(SModularTestRunnerWindow& Window, const TSharedRef<FTestLogMessage>& Message)
+	{
+		FModularTestRunnerWindowTestAccessor::SetLogSelection(Window, Message);
+
+		return CollectMenuEntryLabels(FModularTestRunnerWindowTestAccessor::OnLogContextMenuOpening(Window));
+	}
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER
+
+EMTFTestContext UModularTestRunnerUIServerOnlyTest::GetRequiredContext_Implementation() const
+{
+	return EMTFTestContext::Server;
+}
+
+EMTFTestContext UModularTestRunnerUIServerOnlySuite::GetSupportedContexts_Implementation() const
+{
+	return EMTFTestContext::Server;
+}
 
 TSubclassOf<UModularTestSuite> UModularTestRunnerUIWidgetSpec::GetTestSuite_Implementation() const
 {
@@ -410,6 +466,46 @@ void UModularTestRunnerUIWidgetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("ContextExclusionRendering"), [this]()
+	{
+		It(TEXT("Widget_ContextExcludedCheckedRowRendersDisabled"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			// A Server-required test under the Editor fixture suite cannot run in the editor host, yet arms run-by-default.
+			const TSharedPtr<FTestCaseItem> ExcludedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIServerOnlyTest>());
+			const TSharedPtr<FTestCaseItem> ApplicableLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+
+			TEST_REQUIRE_TRUE(TEXT("The server-only leaf is context-excluded in the editor host"), !ExcludedLeaf->IsValid());
+			TEST_REQUIRE_TRUE(TEXT("The smoke leaf is context-applicable in the editor host"), ApplicableLeaf->IsValid());
+			TEST_ASSERT_TRUE(TEXT("The context-excluded leaf still arms by default, so its row is checked-but-excluded"), ExcludedLeaf->IsChecked());
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_ASSERT_FALSE(TEXT("A context-excluded checked leaf renders a disabled row"), GetRowEnabled(*Runner, ExcludedLeaf));
+			TEST_ASSERT_TRUE(TEXT("A context-applicable checked leaf renders an enabled row"), GetRowEnabled(*Runner, ApplicableLeaf));
+		});
+
+		It(TEXT("SuiteRow_ContextSupportGatesSuiteValidity"), [this]()
+		{
+			// Suite header rows have no per-test required context; they grey purely on whether their supported set overlaps this process.
+			const TSharedPtr<FSuiteItem> ServerOnlySuite = MakeShared<FSuiteItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUIServerOnlySuite>());
+			const TSharedPtr<FSuiteItem> EditorSuite = MakeShared<FSuiteItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISuite>());
+
+			TEST_ASSERT_FALSE(TEXT("A Server-only suite row reads invalid in the editor host"), ServerOnlySuite->IsValid());
+			TEST_ASSERT_TRUE(TEXT("An Editor-supporting suite row reads valid in the editor host"), EditorSuite->IsValid());
+		});
+	});
+
 	Describe(TEXT("OnGetCheckedTestsCount"), [this]()
 	{
 		It(TEXT("Widget_RunCountLabelTracksCheckedState"), [this]()
@@ -517,6 +613,163 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TArray<FString> TestLabels = CollectContextMenuEntryLabels(*Runner, Test);
 			TEST_ASSERT_TRUE(TEXT("A test offers Copy Name, Open in IDE and Copy command"), TestLabels.Num() == 3 && TestLabels.Contains(TEXT("Copy Name")) && TestLabels.Contains(TEXT("Open in IDE")) && TestLabels.Contains(TEXT("Copy command")));
+		});
+	});
+
+	Describe(TEXT("OnLogContextMenuOpening"), [this]()
+	{
+		It(TEXT("Widget_SelectedLogRowsOfferCopy"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("first result line"), EAutomationEventType::Info });
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("second result line"), EAutomationEventType::Info });
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
+
+			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's messages"), Logs.Num(), 2);
+
+			const TArray<FString> Labels = CollectLogContextMenuEntryLabels(*Runner, Logs[0]);
+			TEST_ASSERT_TRUE(TEXT("A selected log row offers Copy"), Labels.Num() == 1 && Labels.Contains(TEXT("Copy")));
+		});
+	});
+
+	Describe(TEXT("CopySelectedLogMessages"), [this]()
+	{
+		It(TEXT("Widget_CopySelectedLogRows_RoundTripsClipboard"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			// Snapshot and restore the user's real clipboard; the round-trip below overwrites it.
+			FString SavedClipboard;
+			FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
+
+			// A headless host may have no clipboard, so probe with a GUID marker and skip the round-trip honestly when it does not survive.
+			const FString ClipboardProbe = FGuid::NewGuid().ToString();
+			FPlatformApplicationMisc::ClipboardCopy(*ClipboardProbe);
+			FString ProbeReadback;
+			FPlatformApplicationMisc::ClipboardPaste(ProbeReadback);
+			const bool bClipboardAvailable = ProbeReadback == ClipboardProbe;
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("first result line"), EAutomationEventType::Info });
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("second result line"), EAutomationEventType::Info });
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("third result line"), EAutomationEventType::Info });
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("fourth result line"), EAutomationEventType::Info });
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
+
+			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's messages"), Logs.Num(), 4);
+
+			if (!bClipboardAvailable)
+			{
+				AddWarning(TEXT("clipboard unavailable in this host"));
+				return;
+			}
+
+			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[3]);
+			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[2]);
+			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[0]);
+
+			FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(*Runner);
+
+			FString Pasted;
+			FPlatformApplicationMisc::ClipboardPaste(Pasted);
+
+			const FString Expected = Logs[0]->Text + LINE_TERMINATOR + Logs[2]->Text + LINE_TERMINATOR + Logs[3]->Text;
+			TEST_ASSERT_EQUAL_STRING(TEXT("Bottom-up subset selection copies in on-screen order, not click order"), Pasted, Expected);
+		});
+	});
+
+	Describe(TEXT("OnLogListKeyDown"), [this]()
+	{
+		It(TEXT("Widget_LogListCtrlC_RoutesToCopy"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			// Snapshot and restore the user's real clipboard; the Ctrl+C path below overwrites it.
+			FString SavedClipboard;
+			FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
+
+			// A headless host may have no clipboard, so probe with a GUID marker and gate the paste assertions honestly when it does not survive.
+			const FString ClipboardProbe = FGuid::NewGuid().ToString();
+			FPlatformApplicationMisc::ClipboardCopy(*ClipboardProbe);
+			FString ProbeReadback;
+			FPlatformApplicationMisc::ClipboardPaste(ProbeReadback);
+			const bool bClipboardAvailable = ProbeReadback == ClipboardProbe;
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("ctrl-c result line"), EAutomationEventType::Info });
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
+
+			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's message"), Logs.Num(), 1);
+			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[0]);
+
+			const FKeyEvent CtrlC(EKeys::C, FModifierKeysState(false, false, true, false, false, false, false, false, false), 0, false, 0, 0);
+			const FReply CtrlCReply = FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(*Runner, CtrlC);
+			TEST_ASSERT_TRUE(TEXT("Ctrl+C over the log list is handled"), CtrlCReply.IsEventHandled());
+
+			if (bClipboardAvailable)
+			{
+				FString PastedAfterCtrlC;
+				FPlatformApplicationMisc::ClipboardPaste(PastedAfterCtrlC);
+				TEST_ASSERT_EQUAL_STRING(TEXT("Ctrl+C routes to copy and writes the selected row"), PastedAfterCtrlC, Logs[0]->Text);
+			}
+			else
+			{
+				AddWarning(TEXT("clipboard unavailable in this host"));
+			}
+
+			const FString Sentinel = FGuid::NewGuid().ToString();
+			FPlatformApplicationMisc::ClipboardCopy(*Sentinel);
+
+			const FKeyEvent PlainC(EKeys::C, FModifierKeysState(), 0, false, 0, 0);
+			const FReply PlainCReply = FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(*Runner, PlainC);
+			TEST_ASSERT_FALSE(TEXT("Plain C without control is not handled"), PlainCReply.IsEventHandled());
+
+			if (bClipboardAvailable)
+			{
+				FString PastedAfterPlainC;
+				FPlatformApplicationMisc::ClipboardPaste(PastedAfterPlainC);
+				TEST_ASSERT_EQUAL_STRING(TEXT("Plain C leaves the clipboard unchanged"), PastedAfterPlainC, Sentinel);
+			}
 		});
 	});
 
