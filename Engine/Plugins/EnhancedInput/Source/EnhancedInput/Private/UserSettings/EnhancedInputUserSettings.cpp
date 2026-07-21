@@ -1601,7 +1601,7 @@ bool UEnhancedInputUserSettings::RegisterInputMappingContexts(const TSet<UInputM
 
 	for (UInputMappingContext* IMC : MappingContexts)
 	{
-		bResult &= RegisterInputMappingContext(IMC);
+		bResult |= RegisterInputMappingContext(IMC);
 	}
 
 	return bResult;
