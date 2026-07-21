@@ -173,26 +173,42 @@ FText FEditorAxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Type Axis)
 	return LOCTEXT("UnsupportedDisplayNameShort", "?");
 }
 
-FLinearColor FEditorAxisDisplayInfo::GetAxisColor(EAxisList::Type Axis)
+FProperty* FEditorAxisDisplayInfo::GetAxisColorProperty(EAxisList::Type Axis) const
 {
+	const bool bIsLUF = GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
 	Axis = MapAxis(Axis);
 
+	FName ColorPropertyName;
 	if (Axis == EAxisList::X || Axis == EAxisList::Forward)
 	{
-		return GetDefault<UEditorStyleSettings>()->XAxisColor;
+		ColorPropertyName = bIsLUF ? GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, ZAxisColor) : GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, XAxisColor);
 	}
 	else if (Axis == EAxisList::Y || Axis == EAxisList::Left)
 	{
-		return GetDefault<UEditorStyleSettings>()->YAxisColor;
+		ColorPropertyName = bIsLUF ? GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, XAxisColor) : GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, YAxisColor);
 	}
 	else if (Axis == EAxisList::Z || Axis == EAxisList::Up)
 	{
-		return GetDefault<UEditorStyleSettings>()->ZAxisColor;
+		ColorPropertyName = bIsLUF ? GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, YAxisColor) : GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, ZAxisColor);
+	}
+	else
+	{
+		ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
+		return nullptr;
 	}
 
-	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
+	return UEditorStyleSettings::StaticClass()->FindPropertyByName(ColorPropertyName);
+}
 
-	return FLinearColor::Black;
+FLinearColor FEditorAxisDisplayInfo::GetAxisColor(EAxisList::Type Axis)
+{
+	const FProperty* ColorProperty = GetAxisColorProperty(Axis);
+	if (!ColorProperty)
+	{
+		return FLinearColor::Black;
+	}
+
+	return *ColorProperty->ContainerPtrToValuePtr<FLinearColor>(GetDefault<UEditorStyleSettings>());
 }
 
 FIntVector4 FEditorAxisDisplayInfo::DefaultAxisComponentDisplaySwizzle() const
@@ -313,20 +329,14 @@ EAxisList::Type FEditorAxisDisplayInfo::MapAxis(EAxisList::Type Axis) const
 
 void FEditorAxisDisplayInfo::InitSettingsInfo(double EditorStartupTime)
 {
-	if (FProperty* XAxisColorProperty = UEditorStyleSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, XAxisColor)))
+	for (const EAxisList::Type Axis : { EAxisList::Forward, EAxisList::Left, EAxisList::Up })
 	{
-		XAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("XAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Forward)).ToString());
-		XAxisColorProperty->SetMetaData(TEXT("ToolTip"), *FText::Format(LOCTEXT("XAxisColorToolTip", "The color used for the {0} axis"), GetAxisDisplayName(EAxisList::Forward)).ToString());
-	}
-	if (FProperty* YAxisColorProperty = UEditorStyleSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, YAxisColor)))
-	{
-		YAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("YAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Left)).ToString());
-		YAxisColorProperty->SetMetaData(TEXT("ToolTip"), *FText::Format(LOCTEXT("YAxisColorToolTip", "The color used for the {0} axis"), GetAxisDisplayName(EAxisList::Left)).ToString());
-	}
-	if (FProperty* ZAxisColorProperty = UEditorStyleSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, ZAxisColor)))
-	{
-		ZAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("ZAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Up)).ToString());
-		ZAxisColorProperty->SetMetaData(TEXT("ToolTip"), *FText::Format(LOCTEXT("ZAxisColorToolTip", "The color used for the {0} axis"), GetAxisDisplayName(EAxisList::Up)).ToString());
+		if (FProperty* ColorProperty = GetAxisColorProperty(Axis))
+		{
+			const FText AxisName = GetAxisDisplayName(Axis);
+			ColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("AxisColorDisplayName", "{0} Axis Color"), AxisName).ToString());
+			ColorProperty->SetMetaData(TEXT("ToolTip"), *FText::Format(LOCTEXT("AxisColorToolTip", "The color used for the {0} axis"), AxisName).ToString());
+		}
 	}
 }
 

@@ -34,6 +34,8 @@ private:
 	// Maps the given axis from FLU -> XYZ if the AxisDisplayCoordinateSystem is XYZ
 	UE_API EAxisList::Type MapAxis(EAxisList::Type Axis) const;
 
+	UE_API FProperty* GetAxisColorProperty(EAxisList::Type Axis) const;
+
 	// Inits info stored in settings, like the axis colors
 	UE_API void InitSettingsInfo(double EditorStartupTime);
 
