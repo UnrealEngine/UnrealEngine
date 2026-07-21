@@ -478,25 +478,27 @@ static bool DeferInit(UObject* InObj)
 		&& (IsInActualLoadingThread() || IsInParallelLoadingThread()))
 	{
 		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		if (SerializeContext != nullptr && SerializeContext->SerializedObject
-			&& SerializeContext->SerializedObject->HasAnyFlags(RF_NeedPostLoad)   // ensures that we'll get a PostLoadInstance call
-			&& Cast<UVerseClass>(SerializeContext->SerializedObject->GetClass())) // ensures that we'll get a UVerseClass::PostLoadInstance call
+		if (SerializeContext && SerializeContext->SerializedObject)
 		{
-			FSerializedVerseObjectAnnotation Annotation = SerializedObjectAnnotations.GetAnnotation(SerializeContext->SerializedObject);
-			Annotation.DeferredInits.Emplace(InObj);
-			SerializedObjectAnnotations.AddAnnotation(SerializeContext->SerializedObject, Annotation);
+			if (SerializeContext->SerializedObject->HasAnyFlags(RF_NeedPostLoad)      // ensures that we'll get a PostLoadInstance call
+				&& Cast<UVerseClass>(SerializeContext->SerializedObject->GetClass())) // ensures that we'll get a UVerseClass::PostLoadInstance call
+			{
+				FSerializedVerseObjectAnnotation Annotation = SerializedObjectAnnotations.GetAnnotation(SerializeContext->SerializedObject);
+				Annotation.DeferredInits.Emplace(InObj);
+				SerializedObjectAnnotations.AddAnnotation(SerializeContext->SerializedObject, Annotation);
+			}
+			else
+			{
+				// Warn in cases if e.g. the serializing object is not a Verse type/instance, or it has already been through PostLoad. While
+				// not a fatal error, init effects cannot be applied since the new Verse object cannot otherwise execute its init functions.
+				// Note: This would likely be an unexpected use case; e.g. - a native serializer that's also constructing a new Verse object.
+				UE_LOGF(LogSolGeneratedClass, Warning,
+					"A new Verse-typed instance (%ls) was natively constructed while serializing a non-Verse-typed export (%ls) on an async load thread.",
+					*GetFullNameSafe(InObj),
+					*GetFullNameSafe(SerializeContext->SerializedObject));
+			}
+			return true;
 		}
-		else
-		{
-			// Warn in cases if e.g. the serializing object is not a Verse type/instance, or it has already been through PostLoad. While
-			// not a fatal error, init effects cannot be applied since the new Verse object cannot otherwise execute its init functions.
-			// Note: This would likely be an unexpected use case; e.g. - a native serializer that's also constructing a new Verse object.
-			UE_LOGF(LogSolGeneratedClass, Warning,
-				"A new Verse-typed instance (%ls) was natively constructed while serializing a non-Verse-typed export (%ls) on an async load thread.",
-				*GetFullNameSafe(InObj),
-				*GetFullNameSafe(SerializeContext->SerializedObject));
-		}
-		return true;
 	}
 	return false;
 }
