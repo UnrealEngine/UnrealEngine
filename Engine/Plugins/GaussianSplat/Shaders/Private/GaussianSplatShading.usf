@@ -68,6 +68,7 @@ RWStructuredBuffer<FPackedShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
 RWBuffer<uint> RWSortKeys;
 RWBuffer<uint> RWSortValues;
 uint SortKeyFrontToBack;
+uint SortKeyBits;
 #endif
 
 #ifndef GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
@@ -77,6 +78,29 @@ uint SortKeyFrontToBack;
 #if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
 RWBuffer<uint> RWSplatCount;
 #endif
+
+uint GetSortKeySentinel()
+{
+	if (SortKeyBits >= 32u)
+	{
+		return 0xFFFFFFFFu;
+	}
+	return (1u << SortKeyBits) - 1u;
+}
+
+uint ComputeSortKey(float4 ClipPosition, float ViewZ)
+{
+	if (SortKeyBits >= 32u)
+	{
+		return SortKeyFrontToBack ? asuint(ViewZ) : ~asuint(ViewZ);
+	}
+
+	const uint MaxValue = GetSortKeySentinel() - 1u;
+	const float DeviceZ = saturate(ClipPosition.z / ClipPosition.w);
+	const float Dist01 = 1.0f - DeviceZ;
+	const uint QuantizedValue = min((uint) (Dist01 * (float) MaxValue + 0.5f), MaxValue);
+	return SortKeyFrontToBack ? QuantizedValue : (MaxValue - QuantizedValue);
+}
 
 FGaussianSplatData UnpackFloatBufferData(int BufferIndex)
 {
@@ -320,7 +344,7 @@ void MainCS(
 		const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
 		RWShadedGaussianSplatBuffer[WriteIndex] = PackedShadedSplatData;
 #if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
-		RWSortKeys[WriteIndex]   = SortKeyFrontToBack ? asuint(PackedShadedSplatData.ViewZ) : ~asuint(PackedShadedSplatData.ViewZ);
+		RWSortKeys[WriteIndex] = ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
 		RWSortValues[WriteIndex] = WriteIndex;
 #endif
 	}
@@ -329,9 +353,9 @@ void MainCS(
 	RWShadedGaussianSplatBuffer[DispatchThreadId] = PackedShadedSplatData;
 #if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
 	// Mark culled splats with sentinel value
-	RWSortKeys[DispatchThreadId]   = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
-		? 0xFFFFFFFFu
-		: (SortKeyFrontToBack ? asuint(PackedShadedSplatData.ViewZ) : ~asuint(PackedShadedSplatData.ViewZ));
+	RWSortKeys[DispatchThreadId] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
+		? GetSortKeySentinel()
+		: ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
 	RWSortValues[DispatchThreadId] = DispatchThreadId;
 #endif
 #endif

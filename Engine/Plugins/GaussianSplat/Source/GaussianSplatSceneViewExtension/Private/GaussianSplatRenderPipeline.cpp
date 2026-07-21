@@ -107,6 +107,16 @@ static TAutoConsoleVariable<float> CVarGaussianSplatExpectedDepthScale(
 	TEXT("The scaling divisor when computing expected depth (default = 100)"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarGaussianSplatSortQuality(
+	TEXT("r.GaussianSplat.SortQuality"),
+	3,
+	TEXT("Depth sort precision, lower bit-count leads to faster sorting with less stability\n")
+	TEXT("0 = Reference, 32-bit precision \n")
+	TEXT("1 = Low, 16-bit precision \n")
+	TEXT("2 = Medium, 20-bit precision\n")
+	TEXT("3 = High, 24-bit precision (default)"),
+	ECVF_RenderThreadSafe);
+
 namespace
 {
 	int32 GetTileSize()
@@ -171,6 +181,40 @@ namespace
 	bool IsFrustumCullingEnabledForShading()
 	{
 		return CVarGaussianSplatShadingFrustumCull.GetValueOnRenderThread() != 0;
+	}
+
+	int32 GetSortKeyBits()
+	{
+		int32 SortKeyBits = 32;
+
+		if (GaussianSplat::IsHardwareRasterization())
+		{
+			int32 SortKeyMode = CVarGaussianSplatSortQuality.GetValueOnRenderThread();
+			switch (SortKeyMode)
+			{
+			case 1:
+				SortKeyBits = 16;
+				break;
+			case 2:
+				SortKeyBits = 20;
+				break;
+			case 3:
+				SortKeyBits = 24;
+				break;
+			//case 0:
+			//default:
+			//	SortKeyBits = 32;
+			}
+		}
+
+		return SortKeyBits;
+	}
+
+	// Bits set in the radix-sort KeyMask (drives GetGPUSortPassCount): low N bits.
+	uint32 GetSortKeyMask()
+	{
+		const int32 Bits = GetSortKeyBits();
+		return (Bits >= 32) ? 0xFFFFFFFFu : ((1u << Bits) - 1u);
 	}
 
 	float GetExpectedDepthScale()
@@ -258,13 +302,19 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSortKeys)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSortValues)
 		SHADER_PARAMETER(uint32, SortKeyFrontToBack)
+		SHADER_PARAMETER(uint32, SortKeyBits)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetThreadGroupSize1D() { return 64; }
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return !IsMobilePlatform(Parameters.Platform);
+		if (IsMobilePlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -807,7 +857,7 @@ void RasterizeHardware(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GPUSortValuesBuffer[1], PF_R32_UINT), 0);
 	}
 
-	const uint32 KeyMask = 0xFFFFFFFF;
+	const uint32 KeyMask = GetSortKeyMask();
 	const int32 SortedBufferIndex = GetGPUSortPassCount(KeyMask) % 2;
 
 	{
@@ -1414,6 +1464,7 @@ static void RenderProxyInternal(
 			PassParameters->RWSortKeys   = bHWRaster ? GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT) : nullptr;
 			PassParameters->RWSortValues = bHWRaster ? GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT) : nullptr;
 			PassParameters->SortKeyFrontToBack = bExpectedDepth ? 1u : 0u;
+			PassParameters->SortKeyBits        = GetSortKeyBits();
 		}
 
 		FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(PassParameters->NumSplats, FShadeGaussianSplatCS::GetThreadGroupSize1D());
