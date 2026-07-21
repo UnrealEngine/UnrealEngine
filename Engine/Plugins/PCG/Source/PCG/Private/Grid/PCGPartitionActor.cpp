@@ -670,6 +670,14 @@ bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
 #endif // !WITH_EDITOR
 
 	Modify(!LocalComponent->IsInPreviewMode());
+
+	// Cancel any in-flight generation for the local component while the local<->original mapping is still valid.
+	// CancelGeneration runs on the game thread and synchronously waits on active worker tasks, so once it returns
+	// no worker thread can be mid-execution resolving this local's Original. Removing the mapping below is then safe.
+	// Without this, a worker-thread task (e.g. a grid linkage retrieve) can resolve a null Original in the window
+	// between the mapping removal and the cancel that CleanupLocalImmediate performs later.
+	LocalComponent->CancelGeneration();
+
 	OriginalToLocal.Remove(OriginalComponent);
 	LocalToOriginal.Remove(LocalComponent);
 
