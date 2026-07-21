@@ -4,11 +4,13 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/VersePath.h"
 #include "Colors/VerseColor.h"
 #include "VerseIndent.h"
 #include "Engine/Texture2D.h"
 #include "InputAction.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "PropertyInterface/PropertyInterface.h" //TODO: to remove at some point, when manifest will be generated from TEDS? (the whole file will likely change)
 #include "SpatialMath/Rotation.h"
 #include "SpatialMath/Vector3.h"
@@ -17,6 +19,7 @@
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
+#include "UObject/SoftObjectPath.h"
 #include "VerseAssetReflection.h"
 #include "VerseAssetsConfig.h"
 
@@ -408,6 +411,50 @@ TOptional<TPair<FString, FString>> FindVersePathAndAsset(FString UE5PathName)
 	VerseClassPath.ReplaceCharInline(TEXT('/'), TEXT('.'));
 
 	return TOptional<TPair<FString, FString>>(TPair<FString, FString>(MoveTemp(VerseClassPath), MoveTemp(VerseClassName)));
+}
+
+TOptional<TPair<FString, FString>> FindCrossModuleImport(const FString& UE5PathName, const uLang::CUTF8String& ContainingModuleVerse)
+{
+	const FString TypePackageName = FSoftObjectPath(UE5PathName).GetLongPackageName();
+	if (TypePackageName.IsEmpty())
+	{
+		return {};
+	}
+
+	FString ResolvedPackageName = TypePackageName;
+	const FSoftObjectPath PrimaryObjectPath(FString::Printf(TEXT("%s.%s"), *TypePackageName, *FPackageName::GetShortName(TypePackageName)));
+	const FSoftObjectPath RedirectedPath = IAssetRegistry::GetChecked().GetRedirectedObjectPath(PrimaryObjectPath);
+	if (RedirectedPath.IsValid())
+	{
+		ResolvedPackageName = RedirectedPath.GetLongPackageName();
+	}
+
+	const UE::Core::FVersePath ModuleVersePath = FPackageName::LongPackagePathToVersePath(FPackageName::GetLongPackagePath(ResolvedPackageName));
+	if (!ModuleVersePath.IsValid())
+	{
+		return {};
+	}
+
+	const FString ModuleVerseStr = ModuleVersePath.ToString();
+	const FString ContainingStr(UTF8_TO_TCHAR(ContainingModuleVerse.AsCString()));
+	const bool bCrossModule = !ModuleVerseStr.IsEmpty()
+		&& ModuleVerseStr != ContainingStr
+		&& !ModuleVerseStr.StartsWith(ContainingStr + TEXT("/"));
+	if (!bCrossModule)
+	{
+		return {};
+	}
+
+	// <mount>/Assets: the first path segment of the resolved package.
+	FString MountRoot = ResolvedPackageName;
+	MountRoot.RemoveFromStart(TEXT("/"));
+	int32 MountSeparator = INDEX_NONE;
+	if (MountRoot.FindChar(TEXT('/'), MountSeparator))
+	{
+		MountRoot.LeftInline(MountSeparator);
+	}
+
+	return TOptional<TPair<FString, FString>>(TPair<FString, FString>(ModuleVerseStr, MountRoot.IsEmpty() ? FString() : MountRoot + TEXT("/Assets")));
 }
 
 TArray<FString> ParseArrayDefaultValues(const FString& DefaultValues, const FString& PreSeparator = "")
@@ -1685,11 +1732,41 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 			TOptional<TPair<FString, FString>> VersePathAndAsset = FindVersePathAndAsset(Tag.TypeUE5Class);
 			if (VersePathAndAsset.IsSet())
 			{
-				ReflectVariableParams.Type = uLang::CUTF8String("(%s:)%s%s%s"
-					, *Input.PackageVersePath
-					, *FULangConversionUtils::FStringToULangStr(VersePathAndAsset->Key)
-					, (FULangConversionUtils::FStringToULangStr(VersePathAndAsset->Key).IsEmpty() ? "" : ".")
-					, *FULangConversionUtils::FStringToULangStr(VersePathAndAsset->Value));
+				uLang::CUTF8String CrossModuleAlias;
+				TOptional<TPair<FString, FString>> CrossModule = FindCrossModuleImport(Tag.TypeUE5Class, Input.PackageVersePath);
+				if (CrossModule.IsSet())
+				{
+					const uLang::CUTF8String ModuleVerse = FULangConversionUtils::FStringToULangStr(CrossModule->Key);
+					if (const FCrossModuleImport* ExistingImport = Dependencies.CrossModuleImports.FindByPredicate(
+						[&ModuleVerse](const FCrossModuleImport& Import){ return Import.ModuleVersePath == ModuleVerse; }))
+					{
+						CrossModuleAlias = ExistingImport->Alias;
+					}
+					else
+					{
+						FCrossModuleImport& NewImport = Dependencies.CrossModuleImports.AddDefaulted_GetRef();
+						NewImport.ModuleVersePath = ModuleVerse;
+						NewImport.Alias = FULangConversionUtils::FStringToULangStr(
+							FString::Printf(TEXT("__VMImport_%s_%d"), *Input.Asset.Data.AssetName.ToString(), Dependencies.CrossModuleImports.Num() - 1));
+						NewImport.DependencyPackage = FULangConversionUtils::FStringToULangStr(CrossModule->Value);
+						CrossModuleAlias = NewImport.Alias;
+					}
+				}
+
+				if (!CrossModuleAlias.IsEmpty())
+				{
+					ReflectVariableParams.Type = uLang::CUTF8String("%s.%s"
+						, *CrossModuleAlias
+						, *FULangConversionUtils::FStringToULangStr(VersePathAndAsset->Value));
+				}
+				else
+				{
+					ReflectVariableParams.Type = uLang::CUTF8String("(%s:)%s%s%s"
+						, *Input.PackageVersePath
+						, *FULangConversionUtils::FStringToULangStr(VersePathAndAsset->Key)
+						, (FULangConversionUtils::FStringToULangStr(VersePathAndAsset->Key).IsEmpty() ? "" : ".")
+						, *FULangConversionUtils::FStringToULangStr(VersePathAndAsset->Value));
+				}
 				Dependencies.bReplication = true;
 				AddDocumentation(ClassStringBuilder, Tag.Description, Input.Indent[1], Dependencies);
 				AddTooltip(ClassStringBuilder, Tag.Tooltip, Input.Indent[1], Dependencies);

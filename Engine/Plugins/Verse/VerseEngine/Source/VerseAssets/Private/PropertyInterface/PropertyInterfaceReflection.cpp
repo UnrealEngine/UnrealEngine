@@ -394,6 +394,27 @@ void FInstancedPropertyInterfaceAssetReflection::ReflectInstancedAsset(FInstance
 										*FullQualifiedPropertyInterfaceClassName);
 	}
 
+	// Emit module-import aliases for cross-module property types (e.g. a viewmodel embedded from
+	// another module) as module-scope siblings immediately before the class, and add their
+	// asset-digest packages as dependencies so the imports link. Populated by GenerateVariable's
+	// Object case; empty (and a no-op) for the common same-module case.
+	if (!Dependencies.CrossModuleImports.IsEmpty())
+	{
+		uLang::CUTF8StringBuilder ImportStringBuilder;
+		for (const FCrossModuleImport& CrossModuleImport : Dependencies.CrossModuleImports)
+		{
+			ImportStringBuilder.AppendFormat("%s%s := import(%s)\n",
+				*Input.Indent,
+				*CrossModuleImport.Alias,
+				*CrossModuleImport.ModuleVersePath);
+			if (!CrossModuleImport.DependencyPackage.IsEmpty())
+			{
+				Output.DependencyPackages.FindOrAdd(CrossModuleImport.DependencyPackage);
+			}
+		}
+		Output.Manifest.Append(ImportStringBuilder);
+	}
+
 	Output.Manifest.Append(ClassStringBuilder);
 	
 	AddDependencies(Dependencies, Output, Input.VerseUploadedAtFNVersion);

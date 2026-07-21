@@ -32,6 +32,7 @@ public class VerseAssets : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetRegistry",
 				"CoreUObject",
 				"Engine",
 				"EnhancedInput",

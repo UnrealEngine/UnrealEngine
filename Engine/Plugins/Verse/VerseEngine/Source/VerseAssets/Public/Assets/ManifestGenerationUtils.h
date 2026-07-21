@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/Utf8String.h"
 #include "HAL/IConsoleManager.h"
 #include "VerseAssetReflection.h"
@@ -12,6 +13,18 @@ struct FPropertyInterface_VariableTag;
 namespace verse::VerseAssetsReflection
 {
 #if WITH_VERSE_COMPILER
+	// A property type (viewmodel) whose class lives in a different Verse module than the class embedding
+	// it. A cross-package submodule qualifier cannot be written directly, so the module is bound to a
+	// module-import alias: the caller emits `Alias := import(ModuleVersePath)` as a module-scope sibling
+	// before the class, references the type as `Alias.Class`, and adds DependencyPackage to
+	// Output.DependencyPackages so the import links.
+	struct FCrossModuleImport
+	{
+		uLang::CUTF8String ModuleVersePath;
+		uLang::CUTF8String Alias;
+		uLang::CUTF8String DependencyPackage;
+	};
+
 	struct FDependencies
 	{
 		bool bReplication = false;
@@ -23,6 +36,7 @@ namespace verse::VerseAssetsReflection
 		bool bSubscribable = false;
 		bool bDocumentation = false;
 		bool bTooltip = false;
+		TArray<FCrossModuleImport> CrossModuleImports;
 	};
 
 	using FGenerateVariablesGetterSetterFunc = TFunction<void(Verse::FIndent/*Indent*/, bool/*bIsGetter*/, const uLang::CUTF8String& /*ShadowVarName*/, uLang::CUTF8StringBuilder& /*ClassStringBuilder*/)>;
