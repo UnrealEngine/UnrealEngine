@@ -166,6 +166,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 		TMap<uint64, TArray<uint8>> ShaderDebugLookup;
 		TSet<FString>               ActiveShaderHashes;
+		FString                     Failure;
+		FString                     Fingerprint;
 		std::atomic_uint32_t        Counter{0};
 	} static CrashIntermediates;
 
@@ -581,6 +583,56 @@ namespace UE::RHICore::Nvidia::Aftermath
 		}
 	}
 
+	// Warp fault names and the dump fingerprint have no bespoke APIs in the Aftermath SDK.
+	// They are only present in the decoder-generated JSON and must be parsed manually.
+	static FString ExtractWarpFaultName(const FString& Json)
+	{
+		FString FaultName;
+		FParse::Value(*Json, TEXT("\"Fault Name\": "), FaultName);
+		return FaultName;
+	}
+
+	static FString ExtractFingerprintHash(const FString& Json)
+	{
+		FString HashString;
+
+		const int32 Pos = Json.Find(TEXT("\"Fingerprint\""), ESearchCase::CaseSensitive);
+		uint64 Hash = 0;
+		if (Pos != INDEX_NONE && FParse::Value(&Json[Pos], TEXT("\"Hash\":"), Hash))
+		{
+			HashString = LexToString(Hash);
+		}
+
+		return HashString;
+	}
+
+	// Assign a GPU failure string from the Aftermath's dump information.
+	// Use the explicit warp fault name if Aftermath, otherwise look at the device status.
+	static void UpdateGpuCrashFailure(GFSDK_Aftermath_Device_Status DeviceStatus, bool bHasPageFaultInfo, const FString& WarpFaultName)
+	{
+		if (!WarpFaultName.IsEmpty())
+		{
+			CrashIntermediates.Failure = WarpFaultName;
+		}
+		else if (bHasPageFaultInfo || DeviceStatus == GFSDK_Aftermath_Device_Status_PageFault)
+		{
+			CrashIntermediates.Failure = TEXT("PageFault");
+		}
+		else
+		{
+			switch (DeviceStatus)
+			{
+			case GFSDK_Aftermath_Device_Status_Timeout    : CrashIntermediates.Failure = TEXT("Hang"       ); break;
+			case GFSDK_Aftermath_Device_Status_OutOfMemory: CrashIntermediates.Failure = TEXT("OutOfMemory"); break;
+			case GFSDK_Aftermath_Device_Status_Reset      : CrashIntermediates.Failure = TEXT("Reset"      ); break;
+			case GFSDK_Aftermath_Device_Status_DmaFault   : CrashIntermediates.Failure = TEXT("DmaFault"   ); break;
+			case GFSDK_Aftermath_Device_Status_Stopped    : CrashIntermediates.Failure = TEXT("Stopped"    ); break;
+			default:
+				break;
+			}
+		}
+	}
+
 	static void ProcessCrashDump(TArray<FCrashResult>& OutResults, const void* GPUCrashDumpData, const uint32_t GPUCrashDumpSize)
 	{
 		FCrashResult& CrashResult = OutResults.Emplace_GetRef();
@@ -623,6 +675,15 @@ namespace UE::RHICore::Nvidia::Aftermath
 			GFSDK_Aftermath_GpuCrashDump_DestroyDecoder(Decoder);
 		};
 
+		GFSDK_Aftermath_Device_Status DeviceStatus = GFSDK_Aftermath_Device_Status_Unknown;
+		bool bHasPageFaultInfo = false;
+		FString WarpFaultName;
+
+		ON_SCOPE_EXIT
+		{
+			UpdateGpuCrashFailure(DeviceStatus, bHasPageFaultInfo, WarpFaultName);
+		};
+
 		// Log the overall device status
 		CrashResult.OutputLog += TEXT("\n\n\tDevice Info:");
 		{
@@ -634,6 +695,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 			else
 			{
+				DeviceStatus = DeviceInfo.status;
+
 				FString StatusStr;
 				switch (DeviceInfo.status)
 				{
@@ -676,6 +739,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 			else
 			{
+				bHasPageFaultInfo = true;
+
 				FString FaultType;
 				switch (FaultInfo.faultType)
 				{
@@ -942,7 +1007,12 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 			else
 			{
-				CrashResult.OutputLog += FString::Printf(TEXT("\n\n%s\n\n"), StringCast<TCHAR>(JsonStr.GetData()).Get());
+				const FString JsonString(StringCast<TCHAR>(JsonStr.GetData()).Get());
+
+				WarpFaultName = ExtractWarpFaultName(JsonString);
+				CrashIntermediates.Fingerprint = ExtractFingerprintHash(JsonString);
+
+				CrashResult.OutputLog += FString::Printf(TEXT("\n\n%s\n\n"), *JsonString);
 			}
 		}
 
@@ -1180,6 +1250,16 @@ namespace UE::RHICore::Nvidia::Aftermath
 			SortedHashes.Sort();
 			FGenericCrashContext::SetEngineData(TEXT("RHI.AftermathActiveShaderHashes"), FString::Join(SortedHashes, TEXT(" ")));
 			FGenericCrashContext::SetEngineData(TEXT("RHI.AftermathActiveShaderHashCount"), LexToString(SortedHashes.Num()));
+		}
+
+		if (!CrashIntermediates.Failure.IsEmpty())
+		{
+			FGenericCrashContext::SetEngineData(TEXT("RHI.AftermathFailure"), CrashIntermediates.Failure);
+		}
+
+		if (!CrashIntermediates.Fingerprint.IsEmpty())
+		{
+			FGenericCrashContext::SetEngineData(TEXT("RHI.AftermathFingerprint"), CrashIntermediates.Fingerprint);
 		}
 
 		// Any valid dump?
