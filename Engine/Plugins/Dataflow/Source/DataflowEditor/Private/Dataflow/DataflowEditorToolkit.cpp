@@ -78,6 +78,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SDataflowSimulationTimeline.h"
 #include "Widgets/DataflowSimulationBinding.h"
+#include "Misc/MessageDialog.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditorToolkit"
 
@@ -1208,50 +1209,6 @@ void FDataflowEditorToolkit::AddDataflowActionWidget(FToolMenuSection& InSection
 {
 	InSection.AddSeparator(TEXT("Dataflow Actions"));
 
-	// Convert to embedded Dataflow button
-	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ConvertToEmbeddedDataflow,
-		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ConvertToEmbeddedDataflow),
-		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow)
-	);
-
-	InSection.AddDynamicEntry("DataflowActionConvertToEmbed", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
-		{
-			DynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-				FDataflowEditorCommands::Get().ConvertToEmbeddedDataflow,
-				TAttribute<FText>(),
-				TAttribute<FText>(),
-				FSlateIcon()
-			));
-		}));
-
-	// Convert to external Dataflow button
-	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ConvertToExternalDataflow,
-		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ConvertToExternalDataflow),
-		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsEmbeddedDataflow),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsEmbeddedDataflow)
-	);
-
-	InSection.AddDynamicEntry("DataflowActionConvertToExternal", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
-		{
-			DynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-				FDataflowEditorCommands::Get().ConvertToExternalDataflow,
-				TAttribute<FText>(),
-				TAttribute<FText>(),
-				FSlateIcon()
-			));
-		}));
-
-	// Lock/Unlock editing button
-	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ToggleDataflowEditingLock,
-		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ToggleDataflowEditingLock),
-		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow),
-		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsEditable),
-		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsEditingLockButtonVisible)
-	);
-
 	InSection.AddDynamicEntry("DataflowActionLockUnlockGraph", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
 		{
 			using namespace UE::Dataflow::Private;
@@ -1333,6 +1290,52 @@ void FDataflowEditorToolkit::AddDataflowActionWidget(FToolMenuSection& InSection
 				));
 			}
 		}));
+
+	InSection.AddSeparator(TEXT("DataflowToolBarActionSeperator"));
+
+	// Convert to embedded Dataflow button
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ConvertToEmbeddedDataflow,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ConvertToEmbeddedDataflow),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow)
+	);
+
+	InSection.AddDynamicEntry("DataflowActionConvertToEmbed", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
+		{
+			DynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+				FDataflowEditorCommands::Get().ConvertToEmbeddedDataflow,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon()
+			));
+		}));
+
+	// Convert to external Dataflow button
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ConvertToExternalDataflow,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ConvertToExternalDataflow),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsEmbeddedDataflow),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsEmbeddedDataflow)
+	);
+
+	InSection.AddDynamicEntry("DataflowActionConvertToExternal", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
+		{
+			DynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+				FDataflowEditorCommands::Get().ConvertToExternalDataflow,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon()
+			));
+		}));
+
+	// Lock/Unlock editing button
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ToggleDataflowEditingLock,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ToggleDataflowEditingLock),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow),
+		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsEditable),
+		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsEditingLockButtonVisible)
+	);
 }
 
 bool FDataflowEditorToolkit::IsEmbeddedDataflow() const
@@ -1399,6 +1402,15 @@ void FDataflowEditorToolkit::ConvertToEmbeddedDataflow()
 {
 	ensure(IsExternalDataflow());
 
+	// confirmation dialog
+	const FText ConfirmTitle = LOCTEXT("ConfirmToEmbedTitle", "Confirmation to Embed the Datflow Graph");
+	const FText ConfirmMessage = LOCTEXT("ConfirmToEmbedMessage", "You are sure you want to embded this Dataflow Graph in the current asset? (The standalone shareable Dataflow asset will remain but will be no longer referenced by this asset)");
+	const EAppReturnType::Type OkToEmbed = FMessageDialog::Open(EAppMsgType::OkCancel, ConfirmMessage, ConfirmTitle);
+	if (OkToEmbed == EAppReturnType::Cancel)
+	{
+		return;
+	}
+
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
 		if (TObjectPtr<UObject> BoundAsset = EditorContent->GetDataflowOwner())
@@ -1425,6 +1437,7 @@ void FDataflowEditorToolkit::ConvertToEmbeddedDataflow()
 void FDataflowEditorToolkit::ConvertToExternalDataflow()
 {
 	ensure(IsEmbeddedDataflow());
+
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
 		if (TObjectPtr<UObject> BoundAsset = EditorContent->GetDataflowOwner())
