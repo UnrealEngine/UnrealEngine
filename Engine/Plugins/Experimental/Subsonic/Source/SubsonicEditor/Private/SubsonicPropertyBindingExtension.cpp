@@ -7,6 +7,7 @@
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "PropertyHandle.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
@@ -62,6 +63,96 @@ namespace UE::Subsonic::Editor
 				}
 			}
 		}
+
+		// Builds the action-relative, dot/bracket-qualified path for a detail-row handle, matching the
+		// form BindingUtils::MakePathName produces and BindingUtils::ResolvePropertyByPath consumes at
+		// runtime: "Sound" for a top-level UPROPERTY, "Context.Sound" for a nested struct field,
+		// "Modifiers[1].Sound" for an array element field, and "Context.SourceParameters.Parameters.Frequency"
+		// for an FInstancedPropertyBag entry. Bindings are keyed by this path everywhere (Bindings map,
+		// runtime GetParameter, stale-binding checks), so the editor must key by it too; the leaf FProperty
+		// name only coincides with the path for top-level action properties.
+		FName ComputeActionRelativePath(const TSharedPtr<IPropertyHandle>& LeafHandle, const UScriptStruct* ActionStruct)
+		{
+			if (!LeafHandle.IsValid() || !ActionStruct)
+			{
+				return NAME_None;
+			}
+
+			auto IsActionTopLevelMember = [ActionStruct](const FProperty* Property)
+			{
+				const UStruct* OwnerStruct = Property ? Property->GetOwnerStruct() : nullptr;
+				return OwnerStruct && ActionStruct->IsChildOf(OwnerStruct);
+			};
+
+			TArray<FString, TInlineAllocator<4>> SegmentsLeafFirst;
+			TSharedPtr<IPropertyHandle> CurrentHandle = LeafHandle;
+			while (CurrentHandle.IsValid())
+			{
+				const int32 IndexInArray = CurrentHandle->GetIndexInArray();
+				if (IndexInArray != INDEX_NONE)
+				{
+					// Array/set/map element: the element's own FProperty is the container's inner, so the
+					// segment name comes from the parent (container) handle's FArrayProperty. The runtime
+					// authors the identical "<ArrayName>[Index]" form (see FSubsonicEventAction_AudioComponentModify).
+					const TSharedPtr<IPropertyHandle> ContainerHandle = CurrentHandle->GetParentHandle();
+					const FProperty* ContainerProperty = ContainerHandle.IsValid() ? ContainerHandle->GetProperty() : nullptr;
+					if (!ContainerProperty)
+					{
+						return NAME_None;
+					}
+
+					SegmentsLeafFirst.Add(FString::Printf(TEXT("%s[%d]"), *ContainerProperty->GetName(), IndexInArray));
+					if (IsActionTopLevelMember(ContainerProperty))
+					{
+						break;
+					}
+
+					// Skip the container node itself; its name is already folded into the segment above.
+					CurrentHandle = ContainerHandle->GetParentHandle();
+					continue;
+				}
+
+				const FProperty* Property = CurrentHandle->GetProperty();
+
+				// Skip UI-only indirection nodes that contribute no runtime path segment: the null-FProperty
+				// FStructurePropertyNode that IPropertyHandle::AddChildStructure inserts to expand an
+				// FInstancedStruct / FInstancedPropertyBag, and the FInstancedPropertyBag's own "Value"
+				// member. ResolvePropertyByPath transitions straight from the bag property to the bag key,
+				// so a bag entry like "Frequency" must follow its bag property "Parameters" with nothing
+				// between -- neither "Value" nor the indirection node appears in the path.
+				if (!Property || Property->GetOwnerStruct() == TBaseStructure<FInstancedPropertyBag>::Get())
+				{
+					CurrentHandle = CurrentHandle->GetParentHandle();
+					continue;
+				}
+
+				SegmentsLeafFirst.Add(Property->GetName());
+				if (IsActionTopLevelMember(Property))
+				{
+					break;
+				}
+
+				CurrentHandle = CurrentHandle->GetParentHandle();
+			}
+
+			// A valid CurrentHandle means the loop stopped on an action-owned member; an invalid one means
+			// the walk ran off the top without finding the action root (not a bindable action property).
+			if (!CurrentHandle.IsValid() || SegmentsLeafFirst.IsEmpty())
+			{
+				return NAME_None;
+			}
+
+			TStringBuilder<256> PathBuilder;
+			for (int32 Index = SegmentsLeafFirst.Num() - 1; Index >= 0; --Index)
+			{
+				if (PathBuilder.Len() > 0)
+				{
+					PathBuilder.AppendChar(TEXT('.'));
+				}
+				PathBuilder.Append(SegmentsLeafFirst[Index]);
+			}
+			return FName(PathBuilder.ToView());
+		}
 	} // namespace BindingExtensionPrivate
 
 	bool FSubsonicPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
@@ -80,18 +171,18 @@ namespace UE::Subsonic::Editor
 		USubsonicEventCollection& Collection,
 		USubsonicEventTreeDetailsView& View,
 		const FProperty* TargetProperty,
+		FName PropertyPath,
 		FDetailWidgetRow& WidgetRow)
 	{
 		using namespace UE::Subsonic::Core;
 
 		check(TargetProperty);
 
-		// Weak refs used inside all delegates to guard against stale pointers.
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(&View);
 
-		// Returns which parameter name (if any) is currently bound to PropertyName.
-		auto GetCurrentBindingParam = [WeakCollection, WeakView, TargetProperty]()
+		// Returns which parameter name (if any) is currently bound to PropertyPath.
+		auto GetCurrentBindingParam = [WeakCollection, WeakView, PropertyPath]()
 		{
 			const USubsonicEventCollection* Collection = WeakCollection.Get();
 			const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
@@ -105,8 +196,7 @@ namespace UE::Subsonic::Editor
 					{
 						if (const FSubsonicEventActionBase* ActionBase = ActionCollection[Index].GetAction().GetPtr())
 						{
-							const FName PropertyName = TargetProperty->GetFName();
-							return ActionBase->GetBoundParameterForProperty(PropertyName);
+							return ActionBase->GetBoundParameterForProperty(PropertyPath);
 						}
 					}
 				}
@@ -146,15 +236,15 @@ namespace UE::Subsonic::Editor
 		Args.BindButtonStyle = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("HoverHintOnly");
 
 		Args.OnGenerateMenu = FOnGetContent::CreateLambda(
-			[this, TargetProperty, GetCurrentBindingParam, WeakCollection, WeakView]()
+			[this, TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView]()
 			{
-				return GenerateBindingMenu(TargetProperty, GetCurrentBindingParam, WeakCollection, WeakView);
+				return GenerateBindingMenu(TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView);
 			});
 
 		Args.OnRemoveBinding = FOnRemoveBinding::CreateLambda(
-			[WeakCollection, WeakView, TargetProperty](FName /*InPropertyName*/)
+			[WeakCollection, WeakView, PropertyPath](FName /*InPropertyName*/)
 			{
-				RemoveBinding(WeakCollection, WeakView, TargetProperty);
+				RemoveBinding(WeakCollection, WeakView, PropertyPath);
 			});
 
 		Args.OnCanRemoveBinding = FOnCanRemoveBinding::CreateLambda([GetCurrentBindingParam](FName)
@@ -177,6 +267,7 @@ namespace UE::Subsonic::Editor
 
 	TSharedRef<SWidget> FSubsonicPropertyBindingExtension::GenerateBindingMenu(
 		const FProperty* TargetProperty,
+		FName PropertyPath,
 		TFunction<FName()> GetCurrentBindingParam,
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView)
@@ -280,13 +371,13 @@ namespace UE::Subsonic::Editor
 							? ECheckBoxState::Checked
 							: ECheckBoxState::Unchecked;
 					})
-					.OnCheckStateChanged_Lambda([WeakCollection, WeakView, TargetProperty, BagProp, GetCurrentBindingParam, BagPropName](ECheckBoxState)
+					.OnCheckStateChanged_Lambda([WeakCollection, WeakView, PropertyPath, BagProp, GetCurrentBindingParam, BagPropName](ECheckBoxState)
 					{
 						// Always close the menu on click (radio button semantics).
 						// Only re-bind if selecting a different parameter to avoid a spurious undo entry.
 						if (GetCurrentBindingParam() != BagPropName)
 						{
-							AddParamBinding(WeakCollection.Get(), WeakView.Get(), TargetProperty->GetFName(), BagProp);
+							AddParamBinding(WeakCollection.Get(), WeakView.Get(), PropertyPath, BagProp);
 						}
 						FSlateApplication::Get().DismissAllMenus();
 					})
@@ -309,9 +400,9 @@ namespace UE::Subsonic::Editor
 				FText::GetEmpty(),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.X"),
 				FUIAction(FExecuteAction::CreateLambda(
-					[WeakCollection, WeakView, TargetProperty]()
+					[WeakCollection, WeakView, PropertyPath]()
 					{
-						RemoveBinding(WeakCollection, WeakView, TargetProperty);
+						RemoveBinding(WeakCollection, WeakView, PropertyPath);
 					})
 				)
 			);
@@ -364,7 +455,7 @@ namespace UE::Subsonic::Editor
 	void FSubsonicPropertyBindingExtension::RemoveBinding(
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
-		const FProperty* TargetProperty)
+		FName PropertyPath)
 	{
 		using namespace UE::Subsonic::Core;
 
@@ -381,8 +472,7 @@ namespace UE::Subsonic::Editor
 				{
 					TransactEventCollection(LOCTEXT("RemoveSubsonicBinding", "Remove Subsonic Parameter Binding"), *Collection, [&](FSubsonicEventCollectionDefinition&)
 					{
-						const FName PropertyName = TargetProperty->GetFName();
-						ActionBase->RemovePropertyBinding(PropertyName);
+						ActionBase->RemovePropertyBinding(PropertyPath);
 					});
 				}
 			}
@@ -459,7 +549,27 @@ namespace UE::Subsonic::Editor
 				}
 			}
 
-			FPropertyBindingWidgetArgs Args = InitWidgetRow(*Collection, *View, TargetProperty, WidgetRow);
+			// Bindings are keyed by the action-relative property path, not the leaf FProperty name, so nested
+			// fields (e.g. "Context.Sound") and array-element fields (e.g. "Modifiers[1].Sound") resolve for
+			// the value copy and at runtime. Resolve the concrete action struct to bound the path walk; skip
+			// extending the row if it does not belong to an action property.
+			const UScriptStruct* ActionStruct = nullptr;
+			if (const FSubsonicEvent* EffectiveEvent = CollectionDef.FindEffectiveEvent(View->Event))
+			{
+				const TArray<FSubsonicEventActionDefinition>& ActionCollection = EffectiveEvent->GetActionCollection();
+				if (ActionCollection.IsValidIndex(View->ActionIndex))
+				{
+					ActionStruct = ActionCollection[View->ActionIndex].GetAction().GetScriptStruct();
+				}
+			}
+
+			const FName PropertyPath = BindingExtensionPrivate::ComputeActionRelativePath(InPropertyHandle, ActionStruct);
+			if (PropertyPath.IsNone())
+			{
+				return;
+			}
+
+			FPropertyBindingWidgetArgs Args = InitWidgetRow(*Collection, *View, TargetProperty, PropertyPath, WidgetRow);
 			IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 			WidgetRow.ExtensionContent()
 			[
@@ -468,7 +578,7 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
-	void FSubsonicPropertyBindingExtension::AddParamBinding(USubsonicEventCollection* Collection, USubsonicEventTreeDetailsView* DetailsView, FName PropertyName, const FProperty* SourceProperty)
+	void FSubsonicPropertyBindingExtension::AddParamBinding(USubsonicEventCollection* Collection, USubsonicEventTreeDetailsView* DetailsView, FName PropertyPath, const FProperty* SourceProperty)
 	{
 		using namespace UE::Subsonic::Core;
 
@@ -495,7 +605,7 @@ namespace UE::Subsonic::Editor
 
 		TransactEventCollection(LOCTEXT("AddSubsonicBinding", "Add Subsonic Parameter Binding"), *Collection, [&](FSubsonicEventCollectionDefinition& CollectionDef)
 		{
-			ActionBase->AddPropertyBinding(SourceParamName, PropertyName);
+			ActionBase->AddPropertyBinding(SourceParamName, PropertyPath);
 
 			// Resolve which bag owns the source parameter by NAME, in precedence order: the event store
 			// first, then the effective collection store (local or inherited ancestor). This is what
@@ -540,7 +650,9 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
-			BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolveProperty(ActionBase, ActionStruct, PropertyName);
+			// ResolvePropertyByPath (not the leaf-only ResolveProperty) so a nested or array-element target
+			// resolves to the same address the runtime resolves; PropertyPath is action-relative.
+			BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(ActionBase, ActionStruct, PropertyPath);
 			if (!Resolved.Property || !Resolved.ValueAddress)
 			{
 				return;
@@ -550,8 +662,10 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
+			// CopyCompatibleValue (not CopyCompleteValue) matches the runtime overlay: a strict memcpy would
+			// corrupt a cross-width pair such as a double-typed bag entry seeded onto a float action field.
 			const void* SrcPtr = BagDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-			Resolved.Property->CopyCompleteValue(const_cast<void*>(Resolved.ValueAddress), SrcPtr);
+			BindingUtils::CopyCompatibleValue(BagDesc->CachedProperty, SrcPtr, Resolved.Property, const_cast<void*>(Resolved.ValueAddress));
 		});
 	}
 

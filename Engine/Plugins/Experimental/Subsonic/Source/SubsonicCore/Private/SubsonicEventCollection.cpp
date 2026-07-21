@@ -212,10 +212,10 @@ namespace UE::Subsonic::Core
 		}
 
 		// Walk the explicit Bindings map for this parameter and resolve each bound action
-		// property path. BoundPropName is a dot- and bracket-qualified path produced by
-		// SubsonicPropertyBindingExtension::ComputePropertyPath (e.g. "Context.Sound",
-		// "Modifiers[0].Sound"), so ResolvePropertyByPath is required to descend through
-		// nested structs, indexed array elements, and FInstancedPropertyBag transitions.
+		// property path. BoundPropName is an action-relative, dot- and bracket-qualified path
+		// (e.g. "Context.Sound", "Modifiers[0].Sound") authored by the editor binding extension,
+		// so ResolvePropertyByPath is required to descend through nested structs, indexed array
+		// elements, and FInstancedPropertyBag transitions.
 		for (FSubsonicEventActionDefinition& ActionDefinition : ActionCollection)
 		{
 			const UScriptStruct* ActionStructType = ActionDefinition.Action.GetScriptStruct();

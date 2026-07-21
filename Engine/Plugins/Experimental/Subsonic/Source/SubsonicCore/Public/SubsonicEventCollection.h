@@ -180,7 +180,7 @@ namespace UE::Subsonic::Core
 			if constexpr (requires { DataType::StaticStruct(); })
 			{
 				// Overlay any inner bindings whose target path is nested under PropertyName
-				// (e.g. "Context.SourceParameters.Volume" while resolving "Context.SourceParameters").
+				// (e.g. "Context.SourceParameters.Parameters.Volume" while resolving "Context.SourceParameters").
 				// The stored binding paths are action-relative, but resolution here happens against
 				// &Result (a DataType copy whose root corresponds to PropertyName on the action);
 				// strip the "PropertyName." prefix from each binding path so the remainder is the

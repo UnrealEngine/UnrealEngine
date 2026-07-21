@@ -183,13 +183,6 @@ namespace UE::Subsonic::Core
 		// Fired when a structural parameter change (type or name change) creates stale editor bindings.
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStaleBindingsDetected, const FStaleBindingsMap&, EStaleBindingResponse&);
 
-		// Resolves a bound property (at action level or underlying referenced bag/struct, value, etc.) name to its
-		// FProperty + writable address on a specific action instance. Searches the action struct's direct UPROPERTYs
-		// first, then descends into nested USTRUCT fields (e.g. FGeneratorSourceParameterStore wrappers) to find any
-		// FInstancedPropertyBag whose runtime bag exposes a property of the given name. Returns the first match;
-		// bag entries are reported with the bag's runtime FProperty.
-		UE_INTERNAL UE_API FResolvedActionProperty ResolveProperty(const void* ContainerPtr, const UScriptStruct* OwningStruct, FName PropertyName);
-
 		// For a stale parameter name, finds a likely rename candidate in the current bags: a parameter
 		// with a compatible type that is not already referenced by any existing binding on the affected
 		// actions. Returns NAME_None if no unique candidate is found.

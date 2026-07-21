@@ -40,46 +40,6 @@ namespace UE::Subsonic::Core::BindingUtils
 
 			return { };
 		}
-
-		// FStructProperty-only recursion. UStruct schemas are inherently acyclic (a struct cannot
-		// contain itself by value), so the traversal terminates naturally at the leaves.
-		FResolvedActionProperty SearchBagsRecursive(const UScriptStruct* Struct, const void* Container, FName PropertyName)
-		{
-			if (!Struct || !Container)
-			{
-				return { };
-			}
-
-			const UScriptStruct* InstancedBagStruct = TBaseStructure<FInstancedPropertyBag>::Get();
-
-			for (TFieldIterator<FProperty> It(Struct); It; ++It)
-			{
-				FStructProperty* StructProp = CastField<FStructProperty>(*It);
-				if (!StructProp)
-				{
-					continue;
-				}
-
-				const void* InnerContainer = StructProp->ContainerPtrToValuePtr<void>(Container);
-
-				if (StructProp->Struct == InstancedBagStruct)
-				{
-					FResolvedActionProperty Resolved = TryResolveInBag(static_cast<const FInstancedPropertyBag*>(InnerContainer), PropertyName);
-					if (Resolved.Property)
-					{
-						return Resolved;
-					}
-					continue;
-				}
-
-				FResolvedActionProperty Recurse = SearchBagsRecursive(StructProp->Struct, InnerContainer, PropertyName);
-				if (Recurse.Property)
-				{
-					return Recurse;
-				}
-			}
-			return { };
-		}
 	} // namespace BindingUtilsPrivate
 
 	FName MakePathName(TConstArrayView<FName> Segments)
@@ -184,27 +144,6 @@ namespace UE::Subsonic::Core::BindingUtils
 		}
 
 		return false;
-	}
-
-	FResolvedActionProperty ResolveProperty(const void* ContainerPtr, const UScriptStruct* OwningStruct, FName PropertyName)
-	{
-		if (!ContainerPtr || !OwningStruct || PropertyName.IsNone())
-		{
-			return { };
-		}
-
-		if (FProperty* Direct = OwningStruct->FindPropertyByName(PropertyName))
-		{
-			return FResolvedActionProperty
-			{
-				.Property = Direct,
-				.ValueAddress = Direct->ContainerPtrToValuePtr<void>(ContainerPtr)
-			};
-		}
-
-		// Property living inside an FInstancedPropertyBag reachable via wrapper structs
-		// (e.g. FGeneratorSourceParameterStore::Parameters, FSubsonicParameterStore::Parameters).
-		return BindingUtilsPrivate::SearchBagsRecursive(OwningStruct, ContainerPtr, PropertyName);
 	}
 
 	FResolvedActionProperty ResolvePropertyByPath(const void* ContainerPtr, const UScriptStruct* OwningStruct, FName PropertyName)
@@ -450,12 +389,11 @@ namespace UE::Subsonic::Core::BindingUtils
 						if (!bNoParamFound)
 						{
 							// const_cast is safe here: ResolvePropertyByPath does not write through
-							// ContainerPtr. Only the returned ValueAddress would permit writes, and
-							// it is discarded. ResolvePropertyByPath is required (not ResolveProperty)
-							// because BoundPropName is a dot- and bracket-qualified path produced by
-							// SubsonicPropertyBindingExtension::ComputePropertyPath (e.g. "Context.Sound",
-							// "Modifiers[0].Sound"); the leaf-only resolver cannot match such paths
-							// and would flag every path-keyed binding as stale.
+							// ContainerPtr. Only the returned ValueAddress would permit writes, and it is
+							// discarded. BoundPropName is an action-relative, dot- and bracket-qualified path
+							// (e.g. "Context.Sound", "Modifiers[0].Sound") authored by the editor binding
+							// extension, so ResolvePropertyByPath is required to descend nested structs and
+							// indexed elements; a top-level name lookup would flag every such binding as stale.
 							FResolvedActionProperty Resolved = ResolvePropertyByPath(const_cast<FSubsonicEventActionBase*>(ActionBase), ActionStructType, BoundPropName);
 							if (Resolved.Property && BagDesc->CachedProperty && ArePropertiesBindingCompatible(BagDesc->CachedProperty, Resolved.Property))
 							{
