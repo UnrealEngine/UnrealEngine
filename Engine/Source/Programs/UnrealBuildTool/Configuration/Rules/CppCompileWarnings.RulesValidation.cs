@@ -114,5 +114,18 @@ namespace UnrealBuildTool
 			set => _unusablePGODataWarningLevel = value;
 		}
 		private WarningLevel _unusablePGODataWarningLevel;
+
+		/// <summary>
+		/// How to treat circular dependencies for modules
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[BasicWarningLevelDefault(WarningLevel.Warning)]
+		public WarningLevel CircularDependencyWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.CircularDependencyWarningLevel, _circularDependencyWarningLevel);
+			set => _circularDependencyWarningLevel = value;
+		}
+		private WarningLevel _circularDependencyWarningLevel;
 	}
 }
