@@ -1696,6 +1696,12 @@ bool FSoftAnimBankItem::operator==(const FSoftAnimBankItem& Other) const
 	return BankAsset == Other.BankAsset && SequenceIndex == Other.SequenceIndex;
 }
 
+bool GSkinnedMeshComponentDescriptorCopiesCanEverAffectNavigation = true;
+static FAutoConsoleVariableRef CVarSkinnedMeshComponentDescriptorCopiesCanEverAffectNavigation(
+	TEXT("SkinnedMesh.ComponentDescriptor.CanEverAffectNavigation"),
+	GSkinnedMeshComponentDescriptorCopiesCanEverAffectNavigation,
+	TEXT("If true CanEverAffectNavigation property will be copied from the skinned mesh component and applied to the instanced skinned mesh component"));
+
 FSkinnedMeshComponentDescriptorBase::FSkinnedMeshComponentDescriptorBase()
 {
 	// Note: should not really be used - prefer using FSkinnedMeshComponentDescriptor or FSoftSkinnedMeshComponentDescriptor
@@ -1745,6 +1751,14 @@ void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshCo
 	NanitePixelProgrammableDistance = Template->NanitePixelProgrammableDistance;
 	DetailMode = Template->DetailMode;
 	PrimitiveBoundsOverride = Template->GetPrimitiveBoundsOverride();
+	bHasCustomNavigableGeometry = Template->bHasCustomNavigableGeometry;
+	bFillCollisionUnderneathForNavmesh = Template->bFillCollisionUnderneathForNavmesh;
+	bRasterizeAsFilledConvexVolume = Template->bRasterizeAsFilledConvexVolume;
+
+	if (GSkinnedMeshComponentDescriptorCopiesCanEverAffectNavigation)
+	{
+		bCanEverAffectNavigation = Template->CanEverAffectNavigation();
+	}
 #if WITH_EDITOR
 	HLODBatchingPolicy = Template->HLODBatchingPolicy;
 	bIncludeInHLOD = Template->bEnableAutoLODGeneration;
@@ -1799,6 +1813,14 @@ void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshCom
 	Component->WorldPositionOffsetDisableDistance = WorldPositionOffsetDisableDistance;
 	Component->NanitePixelProgrammableDistance = NanitePixelProgrammableDistance;
 	Component->DetailMode = DetailMode;
+	Component->bHasCustomNavigableGeometry = bHasCustomNavigableGeometry;
+	Component->bFillCollisionUnderneathForNavmesh = bFillCollisionUnderneathForNavmesh;
+	Component->bRasterizeAsFilledConvexVolume = bRasterizeAsFilledConvexVolume;
+
+	if (GSkinnedMeshComponentDescriptorCopiesCanEverAffectNavigation)
+	{
+		Component->SetCanEverAffectNavigation(bCanEverAffectNavigation);
+	}
 #if WITH_EDITOR
 	Component->HLODBatchingPolicy = HLODBatchingPolicy;
 	Component->bEnableAutoLODGeneration = bIncludeInHLOD;
@@ -1853,6 +1875,10 @@ bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponent
 		WorldPositionOffsetDisableDistance == Other.WorldPositionOffsetDisableDistance &&
 		NanitePixelProgrammableDistance == Other.NanitePixelProgrammableDistance &&
 		DetailMode == Other.DetailMode &&
+		bHasCustomNavigableGeometry == Other.bHasCustomNavigableGeometry &&
+		bCanEverAffectNavigation == Other.bCanEverAffectNavigation &&
+		bFillCollisionUnderneathForNavmesh == Other.bFillCollisionUnderneathForNavmesh &&
+		bRasterizeAsFilledConvexVolume == Other.bRasterizeAsFilledConvexVolume &&
 		BodyInstance.GetCollisionEnabled() == Other.BodyInstance.GetCollisionEnabled() &&
 		BodyInstance.GetCollisionResponse() == Other.BodyInstance.GetCollisionResponse() &&
 		BodyInstance.DoesUseCollisionProfile() == Other.BodyInstance.DoesUseCollisionProfile() &&

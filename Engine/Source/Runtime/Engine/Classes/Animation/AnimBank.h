@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AI/Navigation/NavRelevantInterface.h"
 #include "AnimationAsset.h"
 #include "Animation/TransformProviderData.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
@@ -456,6 +457,18 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bEvaluateWorldPositionOffset : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayName = "Has Custom Navigable Geometry"))
+	TEnumAsByte<EHasCustomNavigableGeometry::Type> bHasCustomNavigableGeometry;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCanEverAffectNavigation : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bFillCollisionUnderneathForNavmesh : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bRasterizeAsFilledConvexVolume : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	FBodyInstance BodyInstance;
