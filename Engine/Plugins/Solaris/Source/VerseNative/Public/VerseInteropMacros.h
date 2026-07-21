@@ -94,6 +94,19 @@
 
 #define _V_AUTO_REGISTER_NAMESPACE_NAME _VerseInterop___
 
+// On COFF platforms the registrar's static data members are imported/exported through the module's API
+// macro. On ELF/Mach-O platforms with merged modules the API macros are empty and the members instead get
+// promoted into the dynamic symbol table when another binary imports them - but that requires the symbols
+// to have default visibility, and -fvisibility-inlines-hidden poisons the instantiation's computed
+// visibility (the BindStruct non-type template argument is an inline member function, and an
+// instantiation's visibility is the minimum across its template arguments). Force default visibility
+// explicitly so cross-binary references can resolve.
+#if defined(_MSC_VER)
+	#define V_AUTOBINDING_MEMBER_VISIBILITY
+#else
+	#define V_AUTOBINDING_MEMBER_VISIBILITY __attribute__((visibility("default")))
+#endif
+
 #define V_DECLARE_AUTOBINDING_REGISTRAR(CppName, APIMacro) \
 	namespace _V_AUTO_REGISTER_NAMESPACE_NAME::CppName \
 	{ \
@@ -102,8 +115,8 @@
 	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
 	struct ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr> \
 	{ \
-		static APIMacro bool bRegistered; \
-		static APIMacro FVniTypeRegistration* Registration; \
+		static APIMacro V_AUTOBINDING_MEMBER_VISIBILITY bool bRegistered; \
+		static APIMacro V_AUTOBINDING_MEMBER_VISIBILITY FVniTypeRegistration* Registration; \
 	};
 
 #define V_IMPLEMENT_AUTOBINDING_REGISTRAR(CppModuleName, CppName, VTypeNameString, UTypeNameString) \
