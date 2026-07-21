@@ -16,12 +16,58 @@
 namespace UE::GameplayDebuggerCategory_EQS::Tweakables
 {
 	float RefreshInterval = 2.0f;
-
+	int32 InputPollRate = 5;
 	FAutoConsoleVariableRef CVars[] =
 	{
 		FAutoConsoleVariableRef(TEXT("ai.debug.EQS.RefreshInterval"), Tweakables::RefreshInterval,
 			TEXT("Interval (in seconds) at which data will be collected.")),
+		FAutoConsoleVariableRef(TEXT("ai.debug.EQS.InputPollRate"), Tweakables::InputPollRate,
+			TEXT("Interval (in frame) at which input will be repeated when held down.")),
 	};
+}
+
+
+namespace UE::GameplayDebuggerCategory_EQS::Helpers
+{
+	int32 ClampSlidingWindowIndex(int32 SlidingWindowIndex, int32 NumberOfItems, int32 WindowSize)
+	{
+		return FMath::Clamp(SlidingWindowIndex, 0, FMath::Max(0, NumberOfItems - WindowSize));
+	}
+}
+
+void FGameplayDebuggerCategory_EQS::FRepeatableInputState::OnInputPressed()
+{
+	bIsInputPressed = true;
+	PressedFrameStamp = GFrameNumber;
+}
+
+void FGameplayDebuggerCategory_EQS::FRepeatableInputState::OnInputReleased()
+{
+	bIsInputPressed = false;
+	PressedFrameStamp = 0;
+}
+
+bool FGameplayDebuggerCategory_EQS::FRepeatableInputState::ShouldRepeatNow() const
+{
+	const uint32 FrameDelta = GFrameNumber - PressedFrameStamp;
+	return bIsInputPressed 
+			&& (FrameDelta > 0) 
+			&& ((FrameDelta % FMath::Max(1, UE::GameplayDebuggerCategory_EQS::Tweakables::InputPollRate)) == 0);
+}
+
+void FGameplayDebuggerCategory_EQS::FRepeatableInputState::Update(bool bAreKeysPressed, TFunctionRef<void()> Impl)
+{
+	if (bAreKeysPressed)
+	{
+		if(ShouldRepeatNow())
+		{
+			Impl();
+		}
+	}
+	else
+	{
+		OnInputReleased();
+	}
 }
 
 FGameplayDebuggerCategory_EQS::FGameplayDebuggerCategory_EQS()
@@ -29,13 +75,24 @@ FGameplayDebuggerCategory_EQS::FGameplayDebuggerCategory_EQS()
 	MaxQueries = 5;
 	MaxItemTableRows = 10;
 	ShownQueryIndex = 0;
+	ShownQueryId = INDEX_NONE;
+	ShownQueryName= {};
+	ItemTableRowStartingIndex = 0;
 	CollectDataInterval = UE::GameplayDebuggerCategory_EQS::Tweakables::RefreshInterval;
 
 	const FGameplayDebuggerInputHandlerConfig CycleConfig(TEXT("CycleQueries"), TEXT("Multiply"));
 	const FGameplayDebuggerInputHandlerConfig DetailsConfig(TEXT("ToggleDetails"), TEXT("Divide"));
+	const FGameplayDebuggerInputHandlerConfig ScrollDetailsUpKeyConfig(TEXT("ScrollUp"), EKeys::Subtract.GetFName(), FGameplayDebuggerInputModifier::Shift);
+	const FGameplayDebuggerInputHandlerConfig ScrollDetailsDownKeyConfig(TEXT("ScrollDown"), EKeys::Add.GetFName(), FGameplayDebuggerInputModifier::Shift);
+	const FGameplayDebuggerInputHandlerConfig ShowMoreDetailsKeyConfig(TEXT("ShowMore"), EKeys::Add.GetFName(), FGameplayDebuggerInputModifier::Ctrl);
+	const FGameplayDebuggerInputHandlerConfig ShowLessDetailsKeyConfig(TEXT("ShowLess"), EKeys::Subtract.GetFName(), FGameplayDebuggerInputModifier::Ctrl);
 
-	BindKeyPress(CycleConfig, this, &FGameplayDebuggerCategory_EQS::CycleShownQueries);
-	BindKeyPress(DetailsConfig, this, &FGameplayDebuggerCategory_EQS::ToggleDetailView);
+	CycleShownQueriesInputState.InputHandlerId = BindKeyPress(CycleConfig, this, &FGameplayDebuggerCategory_EQS::CycleShownQueries);
+	ToggleDetailsInputState.InputHandlerId = BindKeyPress(DetailsConfig, this, &FGameplayDebuggerCategory_EQS::ToggleDetailView);
+	ScrollDetailsUpInputState.InputHandlerId = BindKeyPress(ScrollDetailsUpKeyConfig, this, &FGameplayDebuggerCategory_EQS::ScrollUpItemDetails);
+	ScrollDetailsDownInputState.InputHandlerId = BindKeyPress(ScrollDetailsDownKeyConfig, this, &FGameplayDebuggerCategory_EQS::ScrollDownItemDetails);
+	ShowLessDetailsInputState.InputHandlerId = BindKeyPress(ShowLessDetailsKeyConfig, this, &FGameplayDebuggerCategory_EQS::ShowLessDetails);
+	ShowMoreDetailsInputState.InputHandlerId = BindKeyPress(ShowMoreDetailsKeyConfig, this, &FGameplayDebuggerCategory_EQS::ShowMoreDetails);
 
 #if USE_EQS_DEBUGGER
 	SetDataPackReplication<FRepData>(&DataPack);
@@ -50,6 +107,7 @@ TSharedRef<FGameplayDebuggerCategory> FGameplayDebuggerCategory_EQS::MakeInstanc
 #if USE_EQS_DEBUGGER
 void FGameplayDebuggerCategory_EQS::FRepData::Serialize(FArchive& Ar)
 {
+	UEnvQueryDebugHelpers::SerializeCustomVersions(Ar);
 	Ar << QueryDebugData;
 }
 #endif // USE_EQS_DEBUGGER
@@ -103,13 +161,7 @@ void FGameplayDebuggerCategory_EQS::CollectData(APlayerController* OwnerPC, AAct
 void FGameplayDebuggerCategory_EQS::OnDataPackReplicated(int32 DataPackId)
 {
 	MarkRenderStateDirty();
-
-#if USE_EQS_DEBUGGER
-	if (!DataPack.QueryDebugData.IsValidIndex(ShownQueryIndex))
-	{
-		ShownQueryIndex = 0;
-	}
-#endif
+	UpdateShownQueryAndItems();
 }
 
 FDebugRenderSceneProxy* FGameplayDebuggerCategory_EQS::CreateDebugSceneProxy(const UPrimitiveComponent* InComponent, FDebugDrawDelegateHelper*& OutDelegateHelper)
@@ -142,9 +194,11 @@ void FGameplayDebuggerCategory_EQS::DrawData(APlayerController* OwnerPC, FGamepl
 	{
 		return;
 	}
-
+	
+	UpdateHeldInputs(OwnerPC);
+	
 	const FString HeaderDesc = (DataPack.QueryDebugData.Num() > 1) ?
-		FString::Printf(TEXT("Queries: {yellow}%d{white}, press {yellow}[%s]{white} to cycle through"), DataPack.QueryDebugData.Num(), *GetInputHandlerDescription(0)) :
+		FString::Printf(TEXT("Queries: {yellow}%d{white}, press {yellow}[%s]{white} to cycle through"), DataPack.QueryDebugData.Num(), *GetInputHandlerDescription(CycleShownQueriesInputState.InputHandlerId)) :
 		FString::Printf(TEXT("Queries: {yellow}%d"), DataPack.QueryDebugData.Num());
 
 	CanvasContext.Print(HeaderDesc);
@@ -178,8 +232,8 @@ void FGameplayDebuggerCategory_EQS::DrawData(APlayerController* OwnerPC, FGamepl
 		}
 		CanvasContext.Print(OptionsDesc);
 
-		const int32 DebugItemIdx = DrawLookedAtItem(ShownQueryData, OwnerPC, CanvasContext);
-		DrawDetailedItemTable(ShownQueryData, DebugItemIdx, CanvasContext);
+		const int32 DebugItemRawID = DrawLookedAtItem(ShownQueryData, OwnerPC, CanvasContext);
+		DrawDetailedItemTable(ShownQueryData, CanvasContext, DebugItemRawID);
 	}
 #else // USE_EQS_DEBUGGER
 	CanvasContext.Print(FColor::Red, TEXT("Unable to gather EQS debug data, use build with USE_EQS_DEBUGGER enabled."));
@@ -232,10 +286,9 @@ int32 FGameplayDebuggerCategory_EQS::DrawLookedAtItem(const EQSDebug::FQueryData
 			FCanvasTileItem DescTileItem(FVector2D(0, 0), GWhiteTexture, FVector2D(CanvasContext.Canvas->SizeX, (CanvasContext.GetLineHeight() * 2) + (BackgroundPadding * 2)), FLinearColor(0, 0, 0, 0.6f));
 			DescTileItem.BlendMode = SE_BLEND_Translucent;
 			CanvasContext.DrawItem(DescTileItem, 0, CanvasContext.CursorY - BackgroundPadding);
-
-			CanvasContext.Printf(FColor::Red, TEXT("Selected item (#%d, %s) failed test [%d]: {yellow}%s {LightBlue}(%s)"),
-				BestItemIndex,
-				QueryData.Items.IsValidIndex(BestItemIndex) ? *QueryData.Items[BestItemIndex].Desc : TEXT("INVALID"),
+			
+			CanvasContext.Printf(FColor::Red, TEXT("Selected item (#%d) failed test [%d]: {yellow}%s {LightBlue}(%s)"),
+				DebugHelper.RawId,
 				FailedTestIndex,
 				*QueryData.Tests[FailedTestIndex].ShortName,
 				*QueryData.Tests[FailedTestIndex].Detailed);
@@ -244,12 +297,13 @@ int32 FGameplayDebuggerCategory_EQS::DrawLookedAtItem(const EQSDebug::FQueryData
 		}
 		else
 		{
-			CanvasContext.Printf(TEXT("Selected item: {yellow}%d"), BestItemIndex);
+			CanvasContext.Printf(TEXT("Selected item: {yellow}%d"), DebugHelper.RawId);
 			CanvasContext.MoveToNewLine();
 		}
+		return DebugHelper.RawId;
 	}
 
-	return BestItemIndex;
+	return INDEX_NONE;
 }
 
 namespace FEQSDebugTable
@@ -262,10 +316,19 @@ namespace FEQSDebugTable
 
 void FGameplayDebuggerCategory_EQS::DrawDetailedItemTable(const EQSDebug::FQueryData& QueryData, int32 LookedAtItemIndex, FGameplayDebuggerCanvasContext& CanvasContext) const
 {
-	CanvasContext.Printf(TEXT("Detailed table view: {%s}%s{white}, press {yellow}[%s]{white} to toggle"),
+	DrawDetailedItemTable(QueryData, CanvasContext, LookedAtItemIndex);
+}
+
+void FGameplayDebuggerCategory_EQS::DrawDetailedItemTable(const EQSDebug::FQueryData& QueryData, FGameplayDebuggerCanvasContext& CanvasContext, int32 LookedAtItemRawId) const
+{
+	CanvasContext.Printf(TEXT("Detailed table view: {%s}%s{white}, press {yellow}[%s]{white} to toggle. {yellow}[%s] [%s]{white} to scroll up/down. {yellow}[%s] [%s]{white} to reduce/increase items shown"),
 		bShowDetails ? *FGameplayDebuggerCanvasStrings::ColorNameEnabled : *FGameplayDebuggerCanvasStrings::ColorNameDisabled,
 		bShowDetails ? TEXT("active") : TEXT("disabled"),
-		*GetInputHandlerDescription(1));
+		*GetInputHandlerDescription(ToggleDetailsInputState.InputHandlerId),
+		*GetInputHandlerDescription(ScrollDetailsUpInputState.InputHandlerId),
+		*GetInputHandlerDescription(ScrollDetailsDownInputState.InputHandlerId),
+		*GetInputHandlerDescription(ShowLessDetailsInputState.InputHandlerId),
+		*GetInputHandlerDescription(ShowMoreDetailsInputState.InputHandlerId));
 
 	if (!bShowDetails)
 	{
@@ -287,28 +350,34 @@ void FGameplayDebuggerCategory_EQS::DrawDetailedItemTable(const EQSDebug::FQuery
 		CanvasContext.DrawItem(TileItem, 0, CanvasContext.CursorY);
 		CanvasContext.CursorY += 3.0f;
 
-		CanvasContext.Printf(FColor::Yellow, TEXT("Num items: %d"), QueryData.NumValidItems);
+		const int32 DiscardedCount = FMath::Max(0, QueryData.RenderDebugHelpers.Num() - QueryData.NumValidItems);
+		CanvasContext.Printf(FColor::Yellow, TEXT("Num items: %d | Discarded: %d"), QueryData.NumValidItems, DiscardedCount);
 		return;
 	}
 
 	// find shown items
 	TArray<int32> ShownItems;
-	for (int32 ItemIdx = 0; ItemIdx < MaxShownItems; ItemIdx++)
+	const int32 ShownStartingIndex = FMath::Clamp(ItemTableRowStartingIndex, 0,QueryData.Items.Num() - 1);
+	const int32 ShownEndingIndex = FMath::Min(ShownStartingIndex + MaxShownItems - 1, QueryData.Items.Num() - 1);
+	for (int32 ItemIdx = ShownStartingIndex; ItemIdx <= ShownEndingIndex; ItemIdx++)
 	{
 		ShownItems.Add(ItemIdx);
 	}
 
-	if (LookedAtItemIndex != INDEX_NONE)
+	if (LookedAtItemRawId != INDEX_NONE)
 	{
 		for (int32 ItemIdx = 0; ItemIdx < QueryData.Items.Num(); ItemIdx++)
 		{
-			if (QueryData.Items[ItemIdx].ItemIdx == LookedAtItemIndex)
+			if (QueryData.Items[ItemIdx].RawId == LookedAtItemRawId)
 			{
-				if (ItemIdx >= MaxShownItems)
+				if (ItemIdx >= ShownEndingIndex)
 				{
-					ShownItems[MaxShownItems - 1] = ItemIdx;
+					ShownItems[ShownItems.Num() - 1] = ItemIdx;
 				}
-
+				else if (ItemIdx <= ShownStartingIndex)
+				{
+					ShownItems[0] = ItemIdx;
+				}
 				break;
 			}
 		}
@@ -321,9 +390,9 @@ void FGameplayDebuggerCategory_EQS::DrawDetailedItemTable(const EQSDebug::FQuery
 	for (int32 TestIdx = 0; TestIdx < QueryData.Tests.Num(); TestIdx++)
 	{
 		TestRelevancy.Add(0);
-		for (int32 ItemIdx = 0; ItemIdx < MaxShownItems; ItemIdx++)
+		for (int32 ShownItemIdx = 0; ShownItemIdx < ShownItems.Num(); ShownItemIdx++)
 		{
-			const EQSDebug::FItemData& ItemData = QueryData.Items[ShownItems[ItemIdx]];
+			const EQSDebug::FItemData& ItemData = QueryData.Items[ShownItems[ShownItemIdx]];
 			const float TestScore = ItemData.TestValues.IsValidIndex(TestIdx) ? ItemData.TestScores[TestIdx] : 0.0f;
 
 			const bool bIsRelevant = (TestScore != 0.0f);
@@ -352,7 +421,8 @@ void FGameplayDebuggerCategory_EQS::DrawDetailedItemTable(const EQSDebug::FQuery
 	CanvasContext.DrawItem(TileItem, 0, CanvasContext.CursorY);
 
 	float HeaderX = CanvasContext.CursorX;
-	CanvasContext.PrintfAt(HeaderX, HeaderY, FColor::Yellow, TEXT("Num items: %d"), QueryData.NumValidItems);
+	const int32 DiscardedCount = FMath::Max(0, QueryData.RenderDebugHelpers.Num() - QueryData.NumValidItems);
+	CanvasContext.PrintfAt(HeaderX, HeaderY, FColor::Yellow, TEXT("Num items: %d | Discarded: %d"), QueryData.NumValidItems, DiscardedCount);
 	HeaderX += FEQSDebugTable::ItemDescriptionWidth;
 
 	CanvasContext.PrintAt(HeaderX, HeaderY, FColor::White, TEXT("Score"));
@@ -370,10 +440,10 @@ void FGameplayDebuggerCategory_EQS::DrawDetailedItemTable(const EQSDebug::FQuery
 	CanvasContext.CursorY += FEQSDebugTable::RowHeight;
 
 	// item rows
-	for (int32 Idx = 0; Idx < MaxShownItems; Idx++)
+	for (int32 Idx = 0; Idx < ShownItems.Num(); Idx++)
 	{
 		const int32 ItemIdx = ShownItems[Idx];
-		const bool bIsHighlighted = QueryData.Items[ItemIdx].ItemIdx == LookedAtItemIndex;
+		const bool bIsHighlighted = QueryData.Items[ItemIdx].RawId == LookedAtItemRawId;
 
 		TileItem.SetColor(bIsHighlighted ? ColorHighlighted : ((Idx % 2) ? ColorOdd : ColorEven));
 		CanvasContext.DrawItem(TileItem, 0, CanvasContext.CursorY);
@@ -462,7 +532,11 @@ void FGameplayDebuggerCategory_EQS::DrawDetailedItemRow(const EQSDebug::FItemDat
 			const float ScoreW = ItemData.TestScores[Idx];
 			const float ScoreN = ItemData.TestValues[Idx];
 			const bool bIsIgnoredValue = FMath::IsNearlyZero(ScoreW);
-			const FString DescScoreN = (ScoreN == UEnvQueryTypes::SkippedItemValue) ? TEXT("SKIP") : FString::Printf(TEXT("%.2f"), ScoreN);
+			const FString DescScoreN = (ScoreN == UEnvQueryTypes::SkippedItemValue) 
+										? TEXT("SKIP") 
+										:  ScoreN == FLT_MAX 
+											? TEXT("MAX") 
+											: FString::Printf(TEXT("%.2f"), ScoreN);
 
 			CanvasContext.PrintfAt(PosX, PosY, TEXT("{%s}%.2f {%s}%s"),
 				bIsIgnoredValue ? *IgnoredScoreColor : *RelevantScoreColor, ScoreW,
@@ -478,6 +552,13 @@ void FGameplayDebuggerCategory_EQS::CycleShownQueries()
 {
 #if USE_EQS_DEBUGGER
 	ShownQueryIndex = (DataPack.QueryDebugData.Num() > 0) ? ((ShownQueryIndex + 1) % DataPack.QueryDebugData.Num()) : 0;
+	if (DataPack.QueryDebugData.IsValidIndex(ShownQueryIndex))
+	{
+		ShownQueryId = DataPack.QueryDebugData[ShownQueryIndex].Id;
+		ShownQueryName = DataPack.QueryDebugData[ShownQueryIndex].Name;
+	}
+	
+	ItemTableRowStartingIndex = 0;
 #endif // USE_EQS_DEBUGGER
 	MarkRenderStateDirty();
 }
@@ -487,4 +568,120 @@ void FGameplayDebuggerCategory_EQS::ToggleDetailView()
 	bShowDetails = !bShowDetails;
 }
 
+void FGameplayDebuggerCategory_EQS::ScrollDownItemDetails()
+{
+#if USE_EQS_DEBUGGER
+	if (DataPack.QueryDebugData.IsValidIndex(ShownQueryIndex))
+	{
+		const EQSDebug::FQueryData& ShownQueryData = DataPack.QueryDebugData[ShownQueryIndex];
+		ItemTableRowStartingIndex = UE::GameplayDebuggerCategory_EQS::Helpers::ClampSlidingWindowIndex(ItemTableRowStartingIndex + 1, ShownQueryData.Items.Num(), MaxItemTableRows);
+		ScrollDetailsDownInputState.OnInputPressed();
+	}
+#endif
+}
+
+void FGameplayDebuggerCategory_EQS::ScrollUpItemDetails()
+{
+#if USE_EQS_DEBUGGER
+	if (DataPack.QueryDebugData.IsValidIndex(ShownQueryIndex))
+	{
+		const EQSDebug::FQueryData& ShownQueryData = DataPack.QueryDebugData[ShownQueryIndex];
+		ItemTableRowStartingIndex = UE::GameplayDebuggerCategory_EQS::Helpers::ClampSlidingWindowIndex(ItemTableRowStartingIndex - 1, ShownQueryData.Items.Num(), MaxItemTableRows);
+		ScrollDetailsUpInputState.OnInputPressed();
+	}
+#endif
+}
+
+void FGameplayDebuggerCategory_EQS::ShowMoreDetails()
+{
+#if USE_EQS_DEBUGGER
+	if (DataPack.QueryDebugData.IsValidIndex(ShownQueryIndex))
+	{
+		const EQSDebug::FQueryData& ShownQueryData = DataPack.QueryDebugData[ShownQueryIndex];
+		MaxItemTableRows= FMath::Min(MaxItemTableRows + 1,  FMath::Max(1, DataPack.QueryDebugData[ShownQueryIndex].Items.Num()));
+		ItemTableRowStartingIndex = UE::GameplayDebuggerCategory_EQS::Helpers::ClampSlidingWindowIndex(ItemTableRowStartingIndex, ShownQueryData.Items.Num(), MaxItemTableRows);
+		ShowMoreDetailsInputState.OnInputPressed();
+	}
+#endif
+}
+
+void FGameplayDebuggerCategory_EQS::ShowLessDetails()
+{
+	
+#if USE_EQS_DEBUGGER
+	if (DataPack.QueryDebugData.IsValidIndex(ShownQueryIndex))
+	{
+		MaxItemTableRows = FMath::Max(1, MaxItemTableRows - 1);
+		const EQSDebug::FQueryData& ShownQueryData = DataPack.QueryDebugData[ShownQueryIndex];
+		ItemTableRowStartingIndex = UE::GameplayDebuggerCategory_EQS::Helpers::ClampSlidingWindowIndex(ItemTableRowStartingIndex, ShownQueryData.Items.Num(), MaxItemTableRows);
+		ShowLessDetailsInputState.OnInputPressed();
+	}
+#endif
+}
+
+void FGameplayDebuggerCategory_EQS::UpdateShownQueryAndItems()
+{
+#if USE_EQS_DEBUGGER 
+	if (!DataPack.QueryDebugData.IsValidIndex(ShownQueryIndex))
+	{
+		ShownQueryIndex = 0;
+		ShownQueryId = INDEX_NONE;
+		ShownQueryName.Reset();
+		ItemTableRowStartingIndex = 0;
+	}
+	else
+	{
+		// Find shown query by ID (ie instance)
+		for (int32 i = 0; i < DataPack.QueryDebugData.Num(); i++ )
+		{
+			if (DataPack.QueryDebugData[i].Id != ShownQueryId)
+			{
+				continue;
+			}
+			
+			ShownQueryIndex = i;
+			return;
+		}
+		
+		// Find shown query by name if the instance has been replaced (reevaluated)
+		for (int32 i = 0; i < DataPack.QueryDebugData.Num(); i++ )
+		{
+			if (DataPack.QueryDebugData[i].Name != ShownQueryName)
+			{
+				continue;
+			}
+			
+			ShownQueryIndex = i;
+			
+			// Try to maintain the scrolling in the items details even though the number of items could have changed.
+			ItemTableRowStartingIndex = UE::GameplayDebuggerCategory_EQS::Helpers::ClampSlidingWindowIndex(ItemTableRowStartingIndex, DataPack.QueryDebugData[ShownQueryIndex].Items.Num(), MaxItemTableRows);
+			return;
+		}	
+		
+		// Shown query is gone, but we still have queries in our data.
+		ShownQueryIndex = 0;
+		ShownQueryId = DataPack.QueryDebugData[ShownQueryIndex].Id;
+		ShownQueryName = DataPack.QueryDebugData[ShownQueryIndex].Name;
+		ItemTableRowStartingIndex =  0;
+	}
+#endif
+}
+
+void FGameplayDebuggerCategory_EQS::UpdateHeldInputs(APlayerController* OwnerPC)
+{
+	if (OwnerPC == nullptr)
+	{
+		return;
+	}
+	
+	const bool bShift = OwnerPC->IsInputKeyDown(EKeys::LeftShift) || OwnerPC->IsInputKeyDown(EKeys::RightShift);
+	const bool bCtrl  = OwnerPC->IsInputKeyDown(EKeys::LeftControl) || OwnerPC->IsInputKeyDown(EKeys::RightControl);
+	const bool bMinus = OwnerPC->IsInputKeyDown(EKeys::Subtract);
+	const bool bPlus  = OwnerPC->IsInputKeyDown(EKeys::Add);
+	
+	ScrollDetailsUpInputState.Update(bMinus && bShift, [this]{ScrollUpItemDetails();});
+	ScrollDetailsDownInputState.Update(bPlus  && bShift,[this]{ScrollDownItemDetails();});
+	ShowMoreDetailsInputState.Update(bPlus  && bCtrl, [this]{ShowMoreDetails();});
+	ShowLessDetailsInputState.Update(bMinus && bCtrl, [this]{ShowLessDetails();});
+}
 #endif // WITH_GAMEPLAY_DEBUGGER_MENU

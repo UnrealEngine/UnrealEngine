@@ -12,10 +12,34 @@
 #include "EnvironmentQuery/EnvQueryTypes.h"
 #include "VisualLogger/VisualLogger.h"
 #include "DebugRenderSceneProxy.h"
+#include "Serialization/CustomVersion.h"
 #include "EnvQueryDebugHelpers.generated.h"
 
 class FTestData;
 class UEnvQueryDebugHelpers;
+
+struct FEQSDebugCustomVersion
+{
+	enum Type
+	{
+		BeforeCustomVersionWasAdded = 0,
+		AddedItemRawId,
+		
+		// -- add new versions above --
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+	static const FGuid GUID;
+	static constexpr TCHAR FriendlyName[] = TEXT("EQSDebugVer");
+	FEQSDebugCustomVersion() = delete;
+};
+
+// Marks a versioned stream. Load detection relies on this invariant: an old/un-versioned blob's first
+// serialized field is FQueryData::Items (a TArray count, always >= 0), so it can never equal this sentinel value (-1).
+// Do NOT reorder operator<<(FArchive&, FQueryData&) to lead with a field that can encode -1 (an
+// INDEX_NONE-capable int, or an FString whose negative length prefix flags UTF-16) — that would make old
+// blobs misdetect as versioned and the container read walk off into garbage.
+namespace EQSDebug { static constexpr int32 IsUsingCustomVersionSentinel = INDEX_NONE; }
 
 #if USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 
@@ -28,6 +52,8 @@ namespace EQSDebug
 		FString Desc;
 		int32 ItemIdx;
 		float TotalScore;
+		/** Stable Raw Data ID : raw data offset / Item->GetValueSize()*/
+		int32 RawId;
 
 		TArray<float> TestValues;
 		TArray<float> TestScores;
@@ -42,15 +68,22 @@ namespace EQSDebug
 	// struct filled while collecting data (to store additional debug data needed to display per rendered item)
 	struct FDebugHelper
 	{
-		FDebugHelper() : Location(FVector::ZeroVector), Radius(0), FailedTestIndex(INDEX_NONE){}
-		FDebugHelper(FVector Loc, float R) : Location(Loc), Radius(R), FailedTestIndex(INDEX_NONE) {}
-		FDebugHelper(FVector Loc, float R, const FString& Desc) : Location(Loc), Radius(R), FailedTestIndex(INDEX_NONE), AdditionalInformation(Desc) {}
+		FDebugHelper() : Location(FVector::ZeroVector), Radius(0), FailedTestIndex(INDEX_NONE), RawId(INDEX_NONE){}
+		FDebugHelper(FVector Loc, float R, int32 InRawID) : Location(Loc), Radius(R), FailedTestIndex(INDEX_NONE), RawId(InRawID) {}
+		FDebugHelper(FVector Loc, float R, int32 InRawID, const FString& Desc) : Location(Loc), Radius(R), FailedTestIndex(INDEX_NONE), AdditionalInformation(Desc), RawId(InRawID) {}
+
+		UE_DEPRECATED(5.9, "Use the FDebugHelper constructor that takes a RawId.")
+		FDebugHelper(FVector Loc, float R) : Location(Loc), Radius(R), FailedTestIndex(INDEX_NONE), RawId(INDEX_NONE) {}
+		UE_DEPRECATED(5.9, "Use the FDebugHelper constructor that takes a RawId.")
+		FDebugHelper(FVector Loc, float R, const FString& Desc) : Location(Loc), Radius(R), FailedTestIndex(INDEX_NONE), AdditionalInformation(Desc), RawId(INDEX_NONE) {}
 
 		FVector Location;
 		float Radius;
 		int32 FailedTestIndex;
 		float FailedScore;
 		FString AdditionalInformation;
+		/** Stable Raw Data ID : raw data offset / Item->GetValueSize()*/
+		int32 RawId;
 	};
 
 	struct FQueryData
@@ -121,6 +154,10 @@ FArchive& operator<<(FArchive& Ar, EQSDebug::FItemData& Data)
 	Ar << Data.Desc;
 	Ar << Data.ItemIdx;
 	Ar << Data.TotalScore;
+	if (Ar.CustomVer(FEQSDebugCustomVersion::GUID) >= FEQSDebugCustomVersion::AddedItemRawId)
+	{
+		Ar << Data.RawId;
+	}
 	Ar << Data.TestValues;
 	Ar << Data.TestScores;
 	return Ar;
@@ -141,6 +178,10 @@ FArchive& operator<<(FArchive& Ar, EQSDebug::FDebugHelper& Data)
 	Ar << Data.Radius;
 	Ar << Data.AdditionalInformation;
 	Ar << Data.FailedTestIndex;
+	if (Ar.CustomVer(FEQSDebugCustomVersion::GUID) >= FEQSDebugCustomVersion::AddedItemRawId)
+	{
+		Ar << Data.RawId;
+	}
 	return Ar;
 }
 
@@ -180,6 +221,9 @@ public:
 	static AIMODULE_API void QueryToBlobArray(FEnvQueryInstance& Query, TArray<uint8>& BlobArray, bool bUseCompression = false);
 	static AIMODULE_API void DebugDataToBlobArray(EQSDebug::FQueryData& QueryData, TArray<uint8>& BlobArray, bool bUseCompression = false);
 	static AIMODULE_API void BlobArrayToDebugData(const TArray<uint8>& BlobArray, EQSDebug::FQueryData& EQSLocalData, bool bUseCompression = false);
+	static AIMODULE_API int32 ComputeItemRawId(const FEnvQueryItem& Item, uint16 ItemValueSize);
+	static AIMODULE_API int32 ComputeItemRawId(const FEnvQueryItem& Item, const UEnvQueryItemType& ItemType);
+	static AIMODULE_API void SerializeCustomVersions(FArchive& Ar);
 #endif
 
 #if USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG

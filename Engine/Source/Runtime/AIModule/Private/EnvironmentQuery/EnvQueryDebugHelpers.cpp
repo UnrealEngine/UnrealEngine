@@ -3,6 +3,7 @@
 #include "EnvironmentQuery/EnvQueryDebugHelpers.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/CustomVersion.h"
 #include "EnvironmentQuery/EnvQueryGenerator.h"
 #include "EnvironmentQuery/EnvQueryTest.h"
 #include "VisualLoggerExtension.h"
@@ -11,7 +12,49 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryDebugHelpers)
 
+#if USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
+const FGuid FEQSDebugCustomVersion::GUID(0x64FA9235, 0x71CE422A, 0xA0123B01, 0x1E558029);
+static FCustomVersionRegistration GRegisterEQSDebugCustomVersion(
+	FEQSDebugCustomVersion::GUID, FEQSDebugCustomVersion::LatestVersion, FEQSDebugCustomVersion::FriendlyName);
+#endif
+
 #if USE_EQS_DEBUGGER
+void UEnvQueryDebugHelpers::SerializeCustomVersions(FArchive& Ar)
+{
+	if (Ar.IsSaving())
+	{
+		int32 Sentinel = EQSDebug::IsUsingCustomVersionSentinel;
+		Ar << Sentinel;
+		Ar.SetCustomVersion(FEQSDebugCustomVersion::GUID, FEQSDebugCustomVersion::LatestVersion, FEQSDebugCustomVersion::FriendlyName);
+		FCustomVersionContainer Versions = Ar.GetCustomVersions();
+		Versions.Serialize(Ar);
+	}
+	else
+	{
+		const int64 StartPos = Ar.Tell();
+		int32 Sentinel = 0;
+		Ar << Sentinel;
+		int32 Version = FEQSDebugCustomVersion::BeforeCustomVersionWasAdded;
+		if (Sentinel == EQSDebug::IsUsingCustomVersionSentinel)
+		{
+			FCustomVersionContainer LoadedVersions;
+			LoadedVersions.Serialize(Ar);
+			if (const FCustomVersion* Loaded = LoadedVersions.GetVersion(FEQSDebugCustomVersion::GUID))
+			{
+				Version = Loaded->Version;
+			}
+		}
+		else
+		{
+			// No sentinel => old/un-versioned blob (first field is the Items count, >= 0). Rewind so
+			// the query data reads from the start. Safe only while that leading field can never encode -1
+			// (see IsUsingCustomVersionSentinel);
+			Ar.Seek(StartPos);
+		}
+		Ar.SetCustomVersion(FEQSDebugCustomVersion::GUID, Version, FEQSDebugCustomVersion::FriendlyName);
+	}
+}
+
 void UEnvQueryDebugHelpers::QueryToBlobArray(FEnvQueryInstance& Query, TArray<uint8>& BlobArray, bool bUseCompression)
 {
 	EQSDebug::FQueryData EQSLocalData;
@@ -25,12 +68,14 @@ void UEnvQueryDebugHelpers::DebugDataToBlobArray(EQSDebug::FQueryData& EQSLocalD
 	if (!bUseCompression)
 	{
 		FMemoryWriter ArWriter(BlobArray);
+		SerializeCustomVersions(ArWriter);
 		ArWriter << EQSLocalData;
 	}
 	else
 	{
 		TArray<uint8> UncompressedBuffer;
 		FMemoryWriter ArWriter(UncompressedBuffer);
+		SerializeCustomVersions(ArWriter);
 		ArWriter << EQSLocalData;
 
 		const int32 UncompressedSize = UncompressedBuffer.Num();
@@ -73,9 +118,10 @@ void UEnvQueryDebugHelpers::QueryToDebugData(FEnvQueryInstance& Query, EQSDebug:
 		EQSDebug::FItemData ItemInfo;
 		ItemInfo.ItemIdx = ItemIdx + FirstItemIndex;
 		ItemInfo.TotalScore = Query.Items[ItemInfo.ItemIdx].Score;
-
+		ItemInfo.RawId = UEnvQueryDebugHelpers::ComputeItemRawId(Query.Items[ItemInfo.ItemIdx], *ItemCDO);
+		
 		const uint8* ItemData = Query.RawData.GetData() + Query.Items[ItemInfo.ItemIdx].DataOffset;
-		ItemInfo.Desc = FString::Printf(TEXT("[%d] %s"), ItemInfo.ItemIdx, *ItemCDO->GetDescription(ItemData));
+		ItemInfo.Desc = FString::Printf(TEXT("[%d] %s"), ItemInfo.RawId, *ItemCDO->GetDescription(ItemData));
 
 		ItemInfo.TestValues.Reserve(NumTests);
 		ItemInfo.TestScores.Reserve(NumTests);
@@ -117,6 +163,7 @@ void  UEnvQueryDebugHelpers::BlobArrayToDebugData(const TArray<uint8>& BlobArray
 	if (!bUseCompression)
 	{
 		FMemoryReader ArReader(BlobArray);
+		SerializeCustomVersions(ArReader);
 		ArReader << EQSLocalData;
 	}
 	else
@@ -133,9 +180,20 @@ void  UEnvQueryDebugHelpers::BlobArrayToDebugData(const TArray<uint8>& BlobArray
 
 		FCompression::UncompressMemory(NAME_Zlib, (void*)UncompressedBuffer.GetData(), UncompressedSize, SrcBuffer, CompressedSize);
 		FMemoryReader ArReader(UncompressedBuffer);
-
+		SerializeCustomVersions(ArReader);
 		ArReader << EQSLocalData;
 	}
+}
+
+int32 UEnvQueryDebugHelpers::ComputeItemRawId(const FEnvQueryItem& Item, uint16 ItemValueSize)
+{
+	ensureAlways(ItemValueSize > 0);
+	return Item.DataOffset / FMath::Max(ItemValueSize, static_cast<uint16>(1)); // Guard against bad params (size == 0)
+}
+
+int32 UEnvQueryDebugHelpers::ComputeItemRawId(const FEnvQueryItem& Item, const UEnvQueryItemType& ItemType)
+{
+	return ComputeItemRawId(Item, ItemType.GetValueSize());
 }
 
 #endif // USE_EQS_DEBUGGER

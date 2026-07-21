@@ -158,12 +158,16 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 	const float ScoreNormalizer = bUseMidResults && (MaxScore != MinScore) ? (1.f / (MaxScore - MinScore)) : 1.f;
 	const float HighlightThreshold = (HighlightRangePct < 1.0f) ? (MaxScore * HighlightRangePct) : FLT_MAX;
 
+	const uint16 ItemValueSize = (QueryInstance != nullptr &&  QueryInstance->ItemType.GetDefaultObject() != nullptr) 
+									? QueryInstance->ItemType.GetDefaultObject()->GetValueSize() 
+									: 1;
 	if (bSingleItemResult == false)
 	{
 		for (int32 ItemIndex = 0; ItemIndex < ItemCountLimit; ++ItemIndex)
 		{
 			if (Items[ItemIndex].IsValid())
 			{
+				const int32 RawDataId = UEnvQueryDebugHelpers::ComputeItemRawId(Items[ItemIndex], ItemValueSize);
 				const float NormalizedScore = bNoTestsPerformed ? 1 : (Items[ItemIndex].Score - MinScore) * ScoreNormalizer;
 				const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 				const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
@@ -171,7 +175,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				const FColor Color = !bNoTestsPerformed ? FColor::MakeRedToGreenColorFromScalar(NormalizedScore) : FColor(51, 255, 255, 255);
 				Spheres.Add(FSphere(Radius, Loc, Color));
 
-				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
+				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius, RawDataId));
 
 				if (OutCoordinateSystems)
 				{
@@ -179,7 +183,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 					OutCoordinateSystems->Add(FCoordinateSystem(Loc, Rot, 2*Radius, Color, 1.f));
 				}
 
-				const FString Label = bNoTestsPerformed ? TEXT("") : FString::Printf(TEXT("%.2f"), Items[ItemIndex].Score);
+				const FString Label = bNoTestsPerformed ? TEXT("") : FString::Printf(TEXT("[%d] %.2f"), RawDataId, Items[ItemIndex].Score);
 				Texts.Add(FText3d(Label, Loc, FLinearColor::White));
 			}
 		}
@@ -195,7 +199,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 			const FColor Color = FColor(0, 255, 30, 255);
 			Spheres.Add(FSphere(Radius, Loc, Color));
 
-			DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
+			DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius, UEnvQueryDebugHelpers::ComputeItemRawId(Items[0], ItemValueSize)));
 
 			if (OutCoordinateSystems)
 			{
@@ -211,6 +215,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 		{
 			if (Items[ItemIndex].IsValid())
 			{
+				const int32 RawDataId = UEnvQueryDebugHelpers::ComputeItemRawId(Items[ItemIndex], ItemValueSize);
 				const float Score = bNoTestsPerformed ? 1 : Items[ItemIndex].Score;
 				const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 				const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
@@ -218,7 +223,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				const FColor Color = FColor(0, 51, 7, 255);
 				Spheres.Add(FSphere(Radius, Loc, Color));
 
-				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
+				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius, RawDataId));
 
 				if (OutCoordinateSystems)
 				{
@@ -247,6 +252,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				continue;
 			}
 
+			const int32 RawDataId = UEnvQueryDebugHelpers::ComputeItemRawId(DebugQueryItems[ItemIndex], ItemValueSize);
 			const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 			const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 			const FVector Loc = FEQSRenderingHelper::ExtractLocation(QueryInstance->ItemType, InstanceDebugData.RawData, DebugQueryItems, ItemIndex);
@@ -259,7 +265,7 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				OutCoordinateSystems->Add(FCoordinateSystem(Loc, Rot, 2*Radius, Color, 1.f));
 			}
 
-			auto& DebugHelper = DebugItems[DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius))];
+			auto& DebugHelper = DebugItems[DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius, RawDataId))];
 			DebugHelper.AdditionalInformation = Details[ItemIndex].FailedDescription;
 			if (Details[ItemIndex].FailedTestIndex != INDEX_NONE)
 			{
