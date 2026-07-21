@@ -63,7 +63,8 @@ public:
 		const FIoHash& InKeyHash,
 		TArray<FDynamicWindMeshBoneData>* InTargetData,
 		UDynamicWindSkeletalData& InSkeletalData,
-		const class ITargetPlatform* InTargetPlatform);
+		const class ITargetPlatform* InTargetPlatform,
+		bool bForCook);
 
 	~FDynamicWindMeshBoneDataAsyncCacheTask();
 
@@ -71,6 +72,11 @@ public:
 	bool WaitWithTimeout(float TimeLimitSeconds);
 	bool Poll();
 	void Cancel();
+
+	bool                   WasAbortedWhileCompiling() const;
+	const ITargetPlatform* GetTargetPlatform()         const;
+	bool                   IsForCook()                 const;
+	FIoHash                GetKeyHash()                const;
 
 private:
 	friend class FDynamicWindMeshBoneDataAsyncBuildWorker;

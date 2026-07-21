@@ -368,6 +368,7 @@ public:
 
 	bool IsCompiling() const { return !CacheTasksByKeyHash.IsEmpty(); }
 	bool IsAsyncTaskComplete() const;
+	bool TryFinishOrRetry();
 	bool TryCancelAsyncTasks();
 	bool WaitForAsyncTasks(float TimeLimitSeconds);
 #endif
@@ -385,8 +386,13 @@ private:
 	/** In-flight cache tasks, keyed by their requested hash. */
 	TMap<FIoHash, TPimplPtr<class FDynamicWindMeshBoneDataAsyncCacheTask>> CacheTasksByKeyHash;
 
-	/** Delegate handle for deferred regeneration after the outer mesh finishes its build. */
-	FDelegateHandle OnPostMeshCachedHandle;
+	/** True when a preview bake was deferred because the outer mesh was still
+	 *  compiling at the time of the request.  The compiling manager retries the
+	 *  bake on each tick until the mesh is ready, at which point a task is created
+	 *  and this flag is cleared. */
+	bool bPreviewBakePending = false;
+
+	void DropTargetEntry(const FIoHash& KeyHash);
 
 	friend class FDynamicWindMeshBoneDataAsyncCacheTask;
 	friend class FDynamicWindMeshBoneDataCompilingManager;

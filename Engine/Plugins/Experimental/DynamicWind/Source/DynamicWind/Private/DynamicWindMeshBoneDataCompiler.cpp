@@ -18,6 +18,7 @@
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "ObjectCacheContext.h"
+#include <atomic>
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
@@ -372,7 +373,7 @@ void FDynamicWindMeshBoneDataCompilingManager::ProcessSkeletalDatas(bool bLimitE
 			for (UDynamicWindSkeletalData* SkeletalData : ToProcess)
 			{
 				const bool bHasUpdateLeft = Processed.Num() <= MaxUpdatesPerFrame;
-				if (bHasUpdateLeft && SkeletalData->IsAsyncTaskComplete())
+				if (bHasUpdateLeft && SkeletalData->TryFinishOrRetry())
 				{
 					PostCompilation(SkeletalData);
 					Processed.Add(SkeletalData);
@@ -427,12 +428,14 @@ struct FDynamicWindMeshBoneDataAsyncBuildTask : public FAsyncTask<FDynamicWindMe
 struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
 {
 	FImpl(const FIoHash& InKeyHash, TArray<FDynamicWindMeshBoneData>* InTargetData,
-	      UDynamicWindSkeletalData& InSkeletalData, const ITargetPlatform* InTargetPlatform)
+	      UDynamicWindSkeletalData& InSkeletalData, const ITargetPlatform* InTargetPlatform,
+	      bool bForCook)
 		: TargetData(InTargetData)
 		, WeakSkeletalData(&InSkeletalData)
 		, TargetPlatform(InTargetPlatform)
 		, Owner(UE::DerivedData::EPriority::High)
 		, KeyHash(InKeyHash)
+		, bForCook(bForCook)
 	{
 	}
 
@@ -443,14 +446,37 @@ struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
 	UE::DerivedData::FRequestOwner Owner;
 	TRefCountPtr<IExecutionResource> ExecutionResource;
 	FIoHash KeyHash;
+	std::atomic<bool> bAbortedWhileCompiling { false };
+	bool bForCook = false;
 };
+
+bool FDynamicWindMeshBoneDataAsyncCacheTask::WasAbortedWhileCompiling() const
+{
+	return Impl->bAbortedWhileCompiling.load();
+}
+
+const ITargetPlatform* FDynamicWindMeshBoneDataAsyncCacheTask::GetTargetPlatform() const
+{
+	return Impl->TargetPlatform;
+}
+
+bool FDynamicWindMeshBoneDataAsyncCacheTask::IsForCook() const
+{
+	return Impl->bForCook;
+}
+
+FIoHash FDynamicWindMeshBoneDataAsyncCacheTask::GetKeyHash() const
+{
+	return Impl->KeyHash;
+}
 
 FDynamicWindMeshBoneDataAsyncCacheTask::FDynamicWindMeshBoneDataAsyncCacheTask(
 	const FIoHash& InKeyHash,
 	TArray<FDynamicWindMeshBoneData>* InTargetData,
 	UDynamicWindSkeletalData& InSkeletalData,
-	const ITargetPlatform* InTargetPlatform)
-	: Impl(MakeUnique<FImpl>(InKeyHash, InTargetData, InSkeletalData, InTargetPlatform))
+	const ITargetPlatform* InTargetPlatform,
+	bool bForCook)
+	: Impl(MakeUnique<FImpl>(InKeyHash, InTargetData, InSkeletalData, InTargetPlatform, bForCook))
 {
 	BeginCache(InKeyHash);
 }
@@ -610,6 +636,21 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 
 	if (Impl->Owner.IsCanceled())
 	{
+		return false;
+	}
+
+	// Guard: SourceModels cannot be safely accessed from a worker thread while
+	// the outer mesh is still being asynchronously compiled.  Abort and set the
+	// abort flag so the game thread (TryFinishOrRetry via the compiling manager
+	// tick, or IsCachedCookedPlatformDataLoaded via cook poll) retries the bake
+	// once the mesh is ready.
+	if (OuterMesh->IsCompiling())
+	{
+		Impl->bAbortedWhileCompiling = true;
+		UE_LOG(LogDynamicWindMeshBoneDataCompiler, Verbose,
+			TEXT("Deferring analysis of %s: outer mesh %s is still asynchronously compiling."),
+			*OuterMesh->GetName(), *OuterMesh->GetPathName());
+		*Impl->TargetData = {};
 		return false;
 	}
 
