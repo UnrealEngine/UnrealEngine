@@ -3,13 +3,13 @@
 // Console commands and command-line bootstrap for the Modular Test Framework.
 //
 // Run tests. The host mode is whatever the test under test requires:
-//   -game              game host - most tests
-//   (no -game)         editor host - tests that need the editor world (e.g. UEditorTestSuite)
+//   (no -game)         editor host - the default; loads /Engine/Maps/Entry (InProcess PIE requires the editor)
+//   -game              game host - only for tests that need the project's GameMode, default map, or boot flow
 //   -run=ModularTest   commandlet host - tests that need IsRunningCommandlet() == true
 //                      (e.g. Editor modules that must handle commandlet startup safely)
 //
+//   UnrealEditor-Cmd.exe <Project>.uproject -ModularTest.Run=<Plugin> [options]
 //   UnrealEditor-Cmd.exe <Project>.uproject -game -ModularTest.Run=<Plugin> [options]
-//   UnrealEditor-Cmd.exe <Project>.uproject -game -ModularTest.RunAll [options]
 //   UnrealEditor-Cmd.exe <Project>.uproject -run=ModularTest -ModularTest.Run=<Plugin> [options]
 //
 // Run flags:
@@ -41,8 +41,8 @@
 //   (neither)                               Windowed with GPU
 //
 // Examples:
-//   UnrealEditor-Cmd.exe <Project>.uproject -game -ModularTest.RunAll -RenderOffScreen -NoSound -Unattended -log
-//   UnrealEditor-Cmd.exe <Project>.uproject -game -ModularTest.Run=MyPlugin+OtherPlugin -ModularTest.TestDependencies -log
+//   UnrealEditor-Cmd.exe <Project>.uproject -ModularTest.RunAll -RenderOffScreen -NoSound -Unattended -log
+//   UnrealEditor-Cmd.exe <Project>.uproject -ModularTest.Run=MyPlugin+OtherPlugin -ModularTest.TestDependencies -log
 
 #include "Modules/ModuleManager.h"
 
