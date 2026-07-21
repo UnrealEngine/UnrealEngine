@@ -294,12 +294,24 @@ public:
 	static TArray<FName> GetBlackboardKeyNames(UBlackboardData* Blackboard);
 
 	/**
-	 * Resolves a key selector against a blackboard, filling in the key type and id for its current
-	 * SelectedKeyName (set that first). The selector's own AllowedTypes constrain which keys resolve.
-	 * @param Selector The selector to resolve.
-	 * @param Blackboard The blackboard to resolve against.
-	 * @return The updated selector.
+	 * Returns the blackboard keys a node's key selector accepts, matching the editor's key dropdown:
+	 * the tree blackboard's own keys (and its parents') filtered by the selector's allowed types (an
+	 * empty filter accepts any key).
+	 * @param Node The node instance that owns the selector.
+	 * @param SelectorPropertyName The name of the node's key-selector property (usually "BlackboardKey").
+	 * @return The names of the keys the selector accepts.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
-	static FBlackboardKeySelector ResolveBlackboardKey(FBlackboardKeySelector Selector, UBlackboardData* Blackboard);
+	static TArray<FName> GetAllowedBlackboardKeys(UBTNode* Node, FName SelectorPropertyName);
+
+	/**
+	 * Sets which blackboard key a node's key selector points at, by name, resolving the binding against
+	 * the tree's blackboard. Prefer this over writing the selector's fields directly, since the resolved
+	 * key id is a transient cache derived from the name.
+	 * @param Node The node instance that owns the selector.
+	 * @param SelectorPropertyName The name of the node's key-selector property (usually "BlackboardKey").
+	 * @param KeyName The blackboard key to bind to; None clears the binding.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	static void SetNodeBlackboardKey(UBTNode* Node, FName SelectorPropertyName, FName KeyName);
 };

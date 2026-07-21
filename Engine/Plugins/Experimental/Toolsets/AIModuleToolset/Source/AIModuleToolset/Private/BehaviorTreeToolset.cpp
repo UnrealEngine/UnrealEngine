@@ -35,6 +35,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeToolset)
@@ -280,6 +281,45 @@ namespace
 
 		Owner->RemoveSubNode(SubNode);
 		Owner->InsertSubNodeAt(SubNode, Anchor ? Owner->FindSubNodeDropIndex(Anchor) : 0);
+	}
+
+	// Blackboard-key selector helpers, shared by GetAllowedBlackboardKeys and SetNodeBlackboardKey.
+
+	FStructProperty* FindKeySelectorProperty(const UBTNode* Node, FName SelectorPropertyName)
+	{
+		FStructProperty* Prop = FindFProperty<FStructProperty>(Node->GetClass(), SelectorPropertyName);
+		return (Prop && Prop->Struct == FBlackboardKeySelector::StaticStruct()) ? Prop : nullptr;
+	}
+
+	FString ListKeySelectorNames(const UClass* NodeClass)
+	{
+		TArray<FString> Names;
+		for (TFieldIterator<FStructProperty> It(NodeClass); It; ++It)
+		{
+			if (It->Struct == FBlackboardKeySelector::StaticStruct())
+			{
+				Names.Add(It->GetName());
+			}
+		}
+		return Names.Num() ? FString::Join(Names, TEXT(", ")) : TEXT("none");
+	}
+
+	// Whether a key of KeyType passes the selector's type filter, matching the editor dropdown's rule:
+	// an empty AllowedTypes accepts any key, otherwise the key must satisfy one of the filters.
+	bool IsKeyAllowedBySelector(const FBlackboardKeySelector& Selector, const UBlackboardKeyType& KeyType)
+	{
+		if (Selector.AllowedTypes.Num() == 0)
+		{
+			return true;
+		}
+		for (const TObjectPtr<UBlackboardKeyType>& Filter : Selector.AllowedTypes)
+		{
+			if (Filter && KeyType.IsAllowedByFilter(Filter))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 }
 
@@ -825,12 +865,113 @@ TArray<FName> UBehaviorTreeToolset::GetBlackboardKeyNames(UBlackboardData* Black
 	return Names;
 }
 
-FBlackboardKeySelector UBehaviorTreeToolset::ResolveBlackboardKey(FBlackboardKeySelector Selector, UBlackboardData* Blackboard)
+TArray<FName> UBehaviorTreeToolset::GetAllowedBlackboardKeys(UBTNode* Node, FName SelectorPropertyName)
 {
-	if (Blackboard)
+	TArray<FName> Result;
+	if (!Node)
 	{
-		Selector.InvalidateResolvedKey();
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetAllowedBlackboardKeys: Node is null."));
+		return Result;
+	}
+
+	FStructProperty* SelectorProp = FindKeySelectorProperty(Node, SelectorPropertyName);
+	if (!SelectorProp)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("GetAllowedBlackboardKeys: %s has no blackboard-key selector named '%s'. Available selectors: %s."),
+			*GetNameSafe(Node->GetClass()), *SelectorPropertyName.ToString(), *ListKeySelectorNames(Node->GetClass())));
+		return Result;
+	}
+
+	UBehaviorTree* Tree = Node->GetTypedOuter<UBehaviorTree>();
+	UBlackboardData* Blackboard = Tree ? Tree->GetBlackboardAsset() : nullptr;
+	if (!Blackboard)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetAllowedBlackboardKeys: the node's tree has no blackboard; call SetBlackboard first."));
+		return Result;
+	}
+
+	// Walk the blackboard and its parents, keeping the keys the selector's filter accepts - the same
+	// set the editor's key dropdown offers.
+	const FBlackboardKeySelector& Selector = *SelectorProp->ContainerPtrToValuePtr<FBlackboardKeySelector>(Node);
+	for (const UBlackboardData* It = Blackboard; It; It = It->Parent)
+	{
+		for (const FBlackboardEntry& Entry : It->Keys)
+		{
+			if (Entry.KeyType && IsKeyAllowedBySelector(Selector, *Entry.KeyType))
+			{
+				Result.AddUnique(Entry.EntryName);
+			}
+		}
+	}
+	return Result;
+}
+
+void UBehaviorTreeToolset::SetNodeBlackboardKey(UBTNode* Node, FName SelectorPropertyName, FName KeyName)
+{
+	if (!Node)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetNodeBlackboardKey: Node is null."));
+		return;
+	}
+
+	FStructProperty* SelectorProp = FindKeySelectorProperty(Node, SelectorPropertyName);
+	if (!SelectorProp)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetNodeBlackboardKey: %s has no blackboard-key selector named '%s'. Available selectors: %s."),
+			*GetNameSafe(Node->GetClass()), *SelectorPropertyName.ToString(), *ListKeySelectorNames(Node->GetClass())));
+		return;
+	}
+
+	UBehaviorTree* Tree = Node->GetTypedOuter<UBehaviorTree>();
+	UBlackboardData* Blackboard = Tree ? Tree->GetBlackboardAsset() : nullptr;
+	if (!Blackboard)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetNodeBlackboardKey: the node's tree has no blackboard; call SetBlackboard first."));
+		return;
+	}
+
+	FBlackboardKeySelector& Selector = *SelectorProp->ContainerPtrToValuePtr<FBlackboardKeySelector>(Node);
+
+	// Validate before mutating so a rejected key leaves the selector untouched.
+	if (!KeyName.IsNone())
+	{
+		const FBlackboardEntry* Entry = Blackboard->GetKey(Blackboard->GetKeyID(KeyName));
+		if (!Entry || !Entry->KeyType)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("SetNodeBlackboardKey: key '%s' not found in blackboard '%s'. Call GetBlackboardKeyNames()."),
+				*KeyName.ToString(), *GetNameSafe(Blackboard)));
+			return;
+		}
+		if (!IsKeyAllowedBySelector(Selector, *Entry->KeyType))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("SetNodeBlackboardKey: key '%s' (%s) is not accepted by the '%s' selector. Call GetAllowedBlackboardKeys()."),
+				*KeyName.ToString(), *GetNameSafe(Entry->KeyType->GetClass()), *SelectorPropertyName.ToString()));
+			return;
+		}
+	}
+
+	Node->Modify();
+	// SelectedKeyID/Type are a transient cache derived from the name; resolve from the name rather than
+	// writing a raw id. None clears it.
+	Selector.SelectedKeyName = KeyName;
+	Selector.InvalidateResolvedKey();
+	if (!KeyName.IsNone())
+	{
 		Selector.ResolveSelectedKey(*Blackboard);
 	}
-	return Selector;
+
+#if WITH_EDITOR
+	// Rebuild any cached, name-derived state (e.g. a decorator's description) through the node's normal edit path.
+	if (FProperty* NameProp = FindFProperty<FProperty>(FBlackboardKeySelector::StaticStruct(), GET_MEMBER_NAME_CHECKED(FBlackboardKeySelector, SelectedKeyName)))
+	{
+		FPropertyChangedEvent ChangeEvent(NameProp);
+		Node->PostEditChangeProperty(ChangeEvent);
+	}
+#endif
+
+	Tree->MarkPackageDirty();
 }

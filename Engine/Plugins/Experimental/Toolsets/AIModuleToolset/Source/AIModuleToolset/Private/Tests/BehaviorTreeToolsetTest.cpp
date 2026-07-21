@@ -12,12 +12,15 @@
 #include "BehaviorTree/BehaviorTreeTypes.h"
 #include "BehaviorTree/BlackboardData.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Bool.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
 #include "BehaviorTree/BTCompositeNode.h"
 #include "BehaviorTree/BTTaskNode.h"
 #include "BehaviorTree/Composites/BTComposite_Selector.h"
 #include "BehaviorTree/Composites/BTComposite_Sequence.h"
+#include "BehaviorTree/Decorators/BTDecorator_Blackboard.h"
 #include "BehaviorTree/Decorators/BTDecorator_Cooldown.h"
 #include "BehaviorTree/Services/BTService_DefaultFocus.h"
+#include "BehaviorTree/Tasks/BTTask_MoveTo.h"
 #include "BehaviorTree/Tasks/BTTask_Wait.h"
 
 #include "BehaviorTreeGraphNode.h"
@@ -318,19 +321,112 @@ void FBehaviorTreeToolsetSpec::Define()
 				ExceptionHandler.GetException().Contains(TEXT("key type")));
 		});
 
-		It(TEXT("Resolves a key selector against a blackboard"), [this]()
+		It(TEXT("Sets a decorator's blackboard key by name and resolves it safely"), [this]()
+		{
+			FAssetSandbox Sandbox;
+			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass());
+
+			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
+			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			UBehaviorTreeGraphNode* DecoratorNode = UBehaviorTreeToolset::AddDecorator(Root, UBTDecorator_Blackboard::StaticClass());
+			UBTNode* Decorator = UBehaviorTreeToolset::GetNodeInstance(DecoratorNode);
+
+			// A real key resolves; the description rebuild that used to crash on a raw id now runs clean.
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Decorator]() -> void
+			{
+				UBehaviorTreeToolset::SetNodeBlackboardKey(Decorator, TEXT("BlackboardKey"), TEXT("MyFlag"));
+			});
+			TestTrue(TEXT("Existing key sets without error"), ExceptionHandler.GetException().IsEmpty());
+		});
+
+		It(TEXT("Raises when the key is not on the blackboard"), [this]()
+		{
+			FAssetSandbox Sandbox;
+			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
+			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			UBehaviorTreeGraphNode* DecoratorNode = UBehaviorTreeToolset::AddDecorator(Root, UBTDecorator_Blackboard::StaticClass());
+			UBTNode* Decorator = UBehaviorTreeToolset::GetNodeInstance(DecoratorNode);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Decorator]() -> void
+			{
+				UBehaviorTreeToolset::SetNodeBlackboardKey(Decorator, TEXT("BlackboardKey"), TEXT("Nope"));
+			});
+			TestTrue(TEXT("Unknown key raises 'not found'"),
+				ExceptionHandler.GetException().Contains(TEXT("not found")));
+		});
+
+		It(TEXT("Raises when the node has no such key selector"), [this]()
+		{
+			FAssetSandbox Sandbox;
+			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
+			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			UBTNode* Composite = UBehaviorTreeToolset::GetNodeInstance(Root);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Composite]() -> void
+			{
+				UBehaviorTreeToolset::SetNodeBlackboardKey(Composite, TEXT("BlackboardKey"), TEXT("MyFlag"));
+			});
+			TestTrue(TEXT("Missing selector raises"),
+				ExceptionHandler.GetException().Contains(TEXT("selector")));
+		});
+
+		It(TEXT("Offers all keys for an unfiltered selector"), [this]()
+		{
+			FAssetSandbox Sandbox;
+			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass());
+			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
+			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			UBehaviorTreeGraphNode* DecoratorNode = UBehaviorTreeToolset::AddDecorator(Root, UBTDecorator_Blackboard::StaticClass());
+			UBTNode* Decorator = UBehaviorTreeToolset::GetNodeInstance(DecoratorNode);
+
+			// The blackboard decorator applies no type filter, so every key is offered.
+			TestTrue(TEXT("Unfiltered selector offers the key"),
+				UBehaviorTreeToolset::GetAllowedBlackboardKeys(Decorator, TEXT("BlackboardKey")).Contains(FName(TEXT("MyFlag"))));
+		});
+
+		It(TEXT("Filters allowed keys by type and rejects a disallowed key"), [this]()
 		{
 			FAssetSandbox Sandbox;
 			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
 			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("Flag"), UBlackboardKeyType_Bool::StaticClass());
+			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("Dest"), UBlackboardKeyType_Vector::StaticClass());
 
-			FBlackboardKeySelector Selector;
-			Selector.AllowedTypes.Add(NewObject<UBlackboardKeyType_Bool>(Blackboard));
-			Selector.SelectedKeyName = TEXT("Flag");
+			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
+			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			UBehaviorTreeGraphNode* TaskNode = UBehaviorTreeToolset::AddTask(Root, UBTTask_MoveTo::StaticClass());
+			UBTNode* MoveTo = UBehaviorTreeToolset::GetNodeInstance(TaskNode);
 
-			const FBlackboardKeySelector Resolved = UBehaviorTreeToolset::ResolveBlackboardKey(Selector, Blackboard);
-			TestEqual(TEXT("Selected key name preserved"), Resolved.SelectedKeyName, FName(TEXT("Flag")));
-			TestTrue(TEXT("Selector resolved to a valid key"), Resolved.IsSet());
+			// MoveTo's BlackboardKey accepts Object/Vector, not Bool.
+			const TArray<FName> Allowed = UBehaviorTreeToolset::GetAllowedBlackboardKeys(MoveTo, TEXT("BlackboardKey"));
+			TestTrue(TEXT("Vector key offered"), Allowed.Contains(FName(TEXT("Dest"))));
+			TestFalse(TEXT("Bool key not offered"), Allowed.Contains(FName(TEXT("Flag"))));
+
+			FToolCallExceptionHandler SetHandler;
+			SetHandler.CaptureErrorsIn([MoveTo]() -> void
+			{
+				UBehaviorTreeToolset::SetNodeBlackboardKey(MoveTo, TEXT("BlackboardKey"), TEXT("Dest"));
+			});
+			TestTrue(TEXT("Allowed key sets without error"), SetHandler.GetException().IsEmpty());
+
+			FToolCallExceptionHandler RejectHandler;
+			RejectHandler.CaptureErrorsIn([MoveTo]() -> void
+			{
+				UBehaviorTreeToolset::SetNodeBlackboardKey(MoveTo, TEXT("BlackboardKey"), TEXT("Flag"));
+			});
+			TestTrue(TEXT("Disallowed key raises 'not accepted'"),
+				RejectHandler.GetException().Contains(TEXT("not accepted")));
 		});
 	});
 }
