@@ -34,6 +34,14 @@ static TAutoConsoleVariable<int32> CVarUsingUseNewMaterialTranslatorPrototype(
 	TEXT(" 2: Defaults to on unless overridden by material"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarNewMaterialTranslatorUI(
+	TEXT("r.Material.Translator.EnableNewUI"),
+	0,
+	TEXT("Controls visibility of the new material translator authoring UI.\n")
+	TEXT(" 0: Hide the opt-in toggle and palette nodes (default)\n")
+	TEXT(" 1: Show so a material can opt in to the new translator"),
+	ECVF_ReadOnly);
+
 bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
 {
 	const int32 Mode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();

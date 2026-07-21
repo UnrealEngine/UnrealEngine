@@ -82,7 +82,8 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 	if(!bInitialized)
 	{
 		static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
-		const bool bMaterialTranslatorEnableNew = CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() != 0;
+		static const auto CVarMaterialTranslatorEnableNewUI = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNewUI"));
+		const bool bShowNewTranslatorNodes = CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() != 0 && CVarMaterialTranslatorEnableNewUI->GetValueOnAnyThread() != 0;
 
 		UMaterialEditorOptions* EditorOptions = UMaterialEditorOptions::Get();
 		UClass* BaseType = UMaterialExpression::StaticClass();
@@ -105,7 +106,7 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 							continue;
 						}
 
-						if (!bMaterialTranslatorEnableNew && Class->HasMetaData("NewMaterialTranslator"))
+						if (!bShowNewTranslatorNodes && Class->HasMetaData("NewMaterialTranslator"))
 						{
 							continue;
 						}

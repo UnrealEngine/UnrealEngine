@@ -852,6 +852,7 @@ TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstanc
 static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& MaterialCategory, TSharedRef<IPropertyHandle>& PropertyHandle)
 {
 	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
+	static const auto CVarMaterialTranslatorEnableNewUI = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNewUI"));
 
 	{
 		TArray<TWeakObjectPtr<UObject>> Objects;
@@ -891,8 +892,7 @@ static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& Deta
 		}
 	}
 
-	// If cvar isn't enabled, hide the property instead.
-	if (CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() == 0)
+	if (CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() == 0 || CVarMaterialTranslatorEnableNewUI->GetValueOnAnyThread() == 0)
 	{
 		DetailLayout.HideProperty(PropertyHandle);
 		return;
