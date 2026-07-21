@@ -35,7 +35,7 @@ void UE2EModularTestSuite::SetupTestSuite_Implementation()
 		if (Resolved != Required.GetValue())
 		{
 			const FString Reason = FString::Printf(
-				TEXT("Suite %ls requires backend %ls; runner resolved %ls. Pass -Env.Mode=%ls on cmdline to run this suite."),
+				TEXT("Suite %ls requires backend %ls; runner resolved %ls. Pass -MTF.Backend=%ls on cmdline to run this suite."),
 				*GetClass()->GetName(),
 				LexToString(Required.GetValue()),
 				LexToString(Resolved),

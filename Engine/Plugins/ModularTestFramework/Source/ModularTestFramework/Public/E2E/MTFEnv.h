@@ -298,8 +298,8 @@ public:
 	FMTFOnPostWorldsTicked OnPostWorldsTicked;
 
 public:
-	// Resolves -Env.Mode= cmdline; defaults to InProcess when absent. Discovery-time callers (e.g. ShouldRunByDefault) use this
-	// before any UMTFEnv instance exists. Single source of truth for the cmdline parse.
+	// Resolves -MTF.Backend= (deprecated alias: -Env.Mode=); defaults to InProcess when absent. Discovery-time callers (e.g. ShouldRunByDefault)
+	// use this before any UMTFEnv instance exists. Single source of truth for the cmdline parse.
 	static MODULARTESTFRAMEWORK_API EMTFBackend GetRequestedBackend();
 
 	static MODULARTESTFRAMEWORK_API void SetActiveContentDefaults(

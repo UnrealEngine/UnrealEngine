@@ -681,11 +681,20 @@ namespace UE::MTF::MultiProcess
 
 EMTFBackend UMTFEnv::GetRequestedBackend()
 {
-	FString ModeStr;
-	FParse::Value(FCommandLine::Get(), TEXT("-Env.Mode="), ModeStr);
-	return ModeStr.Equals(TEXT("MultiProcess"), ESearchCase::IgnoreCase)
-		? EMTFBackend::MultiProcess
-		: EMTFBackend::InProcess;
+	static const EMTFBackend RequestedBackend = []()
+	{
+		FString ModeStr;
+		const bool bNewFlagPresent = FParse::Value(FCommandLine::Get(), TEXT("-MTF.Backend="), ModeStr);
+
+		if (!bNewFlagPresent && FParse::Value(FCommandLine::Get(), TEXT("-Env.Mode="), ModeStr))
+		{
+			UE_LOGF(LogModularTest, Warning, "-Env.Mode= is deprecated; use -MTF.Backend=InProcess|MultiProcess.");
+		}
+
+		return ModeStr.Equals(TEXT("MultiProcess"), ESearchCase::IgnoreCase) ? EMTFBackend::MultiProcess : EMTFBackend::InProcess;
+	}();
+
+	return RequestedBackend;
 }
 
 const TCHAR* LexToString(EMTFBackend Backend)
