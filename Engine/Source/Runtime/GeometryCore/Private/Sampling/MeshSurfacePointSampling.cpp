@@ -798,7 +798,7 @@ void FMeshSurfacePointSampling::ComputePoissonSampling(const FDynamicMesh3& Mesh
 		for (int32 k = 0; k < N; ++k)
 		{
 			Mesh.GetTriVertices(TriangleIDs[k], A, B, C);
-			BarycentricCoords[k] = VectorUtil::BarycentricCoords( Samples[k].Origin, A, B, C);
+			BarycentricCoords[k] = VectorUtil::ClosestPointBarycentricCoords(Samples[k].Origin, A, B, C);
 		}
 	}
 

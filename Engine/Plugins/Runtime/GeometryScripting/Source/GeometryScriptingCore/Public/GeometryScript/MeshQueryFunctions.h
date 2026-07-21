@@ -155,7 +155,7 @@ public:
 	 * Compute the barycentric coordinates (A,B,C) of the Point relative to the specified TriangleID of the TargetMesh.
 	 * The properties of barycentric coordinates are such that A,B,C are all positive, A+B+C=1.0, and A*Vertex1 + B*Vertex2 + C*Vertex3 = Point.
 	 * So, the barycentric coordinates can be used to smoothly interpolate/blend any other per-triangle-vertex quantities.
-	 * The Point must lie in the plane of the Triangle, otherwise the coordinates are somewhat meaningless (but clamped to 0-1 range to avoid catastrophic errors)
+	 * If the Point is outside the Triangle or off its plane, the returned coordinates are those of the closest point in the Triangle, so they always form a valid 0-1 blend.
 	 * The Positions of the Triangle Vertices are also returned for convenience (similar to GetTrianglePositions)
 	 * @param bIsValidTriangle will be returned true if TriangleID exists in TargetMesh, and otherwise will be returned false
 	 */

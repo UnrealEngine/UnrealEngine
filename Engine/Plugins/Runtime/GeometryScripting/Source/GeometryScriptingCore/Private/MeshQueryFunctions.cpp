@@ -305,15 +305,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshQueryFunctions::ComputeTriangleBarycent
 		if (bIsValidTriangle)
 		{
 			Mesh.GetTriVertices(TriangleID, Vertex1, Vertex2, Vertex3);
-			if ( VectorUtil::NormalDirection(Vertex1, Vertex2, Vertex3).SquaredLength() > FMathd::ZeroTolerance )
-			{
-				FVector BaryCoords = VectorUtil::BarycentricCoords(Point, Vertex1, Vertex2, Vertex3);
-				// Point may not be inside the triangle in which case the coords are invalid, but we want to return something that won't cause later interpolations to explode...
-				BaryCoords.X = FMathd::Clamp(BaryCoords.X, 0, 1);
-				BaryCoords.Y = FMathd::Clamp(BaryCoords.Y, 0, 1);
-				BaryCoords.Z = FMathd::Clamp(BaryCoords.Z, 0, 1);
-				return BaryCoords;
-			}
+			// Always a valid convex combination, even for points outside the triangle or a degenerate triangle
+			return VectorUtil::ClosestPointBarycentricCoords(Point, Vertex1, Vertex2, Vertex3);
 		}
 		return FVector::Zero();
 	});

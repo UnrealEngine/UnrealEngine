@@ -319,7 +319,7 @@ namespace FPNTrianglesLocals
 			FIndex3i TriVertex = OriginalMesh.GetTriangle(OriginalTriangleID);
 			FIndex3i TriEdges = OriginalMesh.GetTriEdges(OriginalTriangleID);
 
-			FVector3d Bary = VectorUtil::BarycentricCoords(Mesh.GetVertexRef(VertexID), OriginalMesh.GetVertexRef(TriVertex.A),
+			FVector3d Bary = VectorUtil::ClosestPointBarycentricCoords(Mesh.GetVertexRef(VertexID), OriginalMesh.GetVertexRef(TriVertex.A),
 														   OriginalMesh.GetVertexRef(TriVertex.B), OriginalMesh.GetVertexRef(TriVertex.C));
 														   
 			FVector3d BarySquared = Bary*Bary;

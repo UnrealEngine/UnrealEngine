@@ -243,7 +243,7 @@ void FMegaMeshTessellateBackgroundOpBase::PostProcess(FDynamicMesh3& Mesh) const
 							FVector3d Vertex1, Vertex2, Vertex3;
 							OriginalMesh->GetTriVertices(TriangleID, Vertex1, Vertex2, Vertex3);
 
-							FVector3d BaryCoords = VectorUtil::BarycentricCoords(VertexPos, Vertex1, Vertex2, Vertex3);
+							FVector3d BaryCoords = VectorUtil::ClosestPointBarycentricCoords(VertexPos, Vertex1, Vertex2, Vertex3);
 							FVector2d FoundUVs;
 							OriginalMesh->Attributes()->PrimaryUV()->GetTriBaryInterpolate(TriangleID, &BaryCoords[0], &FoundUVs[0]);
 
