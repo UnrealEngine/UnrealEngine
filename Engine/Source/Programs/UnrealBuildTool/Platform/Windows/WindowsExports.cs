@@ -119,5 +119,17 @@ namespace UnrealBuildTool
 		{
 			return MicrosoftPlatformSDK.TryGetToolChainDir(Compiler, CompilerVersion, Architecture, Logger, out OutToolChainVersion, out OutToolChainDir, out OutRedistDir);
 		}
+
+		/// <summary>
+		/// Gets the directory containing the tool binaries (llvm-profdata etc.) for a Clang toolchain directory returned by TryGetToolChainDir
+		/// </summary>
+		/// <param name="Compiler">The compiler the toolchain directory belongs to</param>
+		/// <param name="ClangToolChainDir">Base directory for the Clang toolchain</param>
+		/// <returns>Directory containing the toolchain binaries for the current host architecture</returns>
+		[SupportedOSPlatform("windows")]
+		public static DirectoryReference GetClangToolPath(WindowsCompiler Compiler, DirectoryReference ClangToolChainDir)
+		{
+			return VCEnvironment.GetClangToolPath(Compiler, ClangToolChainDir);
+		}
 	}
 }
