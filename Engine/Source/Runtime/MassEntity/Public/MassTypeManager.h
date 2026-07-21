@@ -8,7 +8,6 @@
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "MassCoreConcepts.h"
-#include "Subsystems/Subsystem.h"
 #include "MassEntityRelations.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassSystem.h"
@@ -16,6 +15,10 @@
 #define UE_API MASSENTITY_API
 
 
+// Deliberately only forward-declared: this header never needs the complete type. The USubsystem-constrained
+// back-compat templates below evaluate their constraints only when instantiated with a concrete (complete) T,
+// which transitively completes USubsystem at those call sites.
+class USubsystem;
 struct FMassEntityManager;
 
 namespace UE::Mass

@@ -134,7 +134,8 @@ public:
 
 	using FMassSubsystemRequirements::AddSubsystemRequirement;
 
-	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode)
+	/** SubsystemClass is expected to be a USubsystem-derived class; TSubclassOf<USubsystem> arguments convert implicitly. */
+	FMassSubsystemRequirements& AddSubsystemRequirement(UClass* SubsystemClass, const EMassFragmentAccess AccessMode)
 	{
 		FMassSubsystemRequirements::AddSubsystemRequirement(SubsystemClass, AccessMode, CachedEntityManager.ToSharedRef());
 		return *this;

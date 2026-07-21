@@ -4,8 +4,10 @@
 
 #include "MassProcessingTypes.h"
 #include "MassArchetypeTypes.h"
+#include "Templates/SharedPointer.h"
 
 class UWorld;
+class USubsystem;
 struct FMassEntityManager;
 struct FMassEntityHandle;
 
@@ -20,6 +22,12 @@ MASSENTITY_API extern EProcessorExecutionFlags DetermineProcessorExecutionFlags(
 
 /** based on the given World (which can be null), the function determines additional level tick types for the processing phases */
 uint8 DetermineProcessorSupportedTickTypes(const UWorld* World);
+
+/**
+ * Checks the Mass system traits registered for the given USubsystem-derived class and reports whether the
+ * subsystem is game-thread-only. Returns true (the safer option) when no traits are registered for the class.
+ */
+MASSENTITY_API extern bool IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
 
 /**
  * Fills OutEntityCollections with per-archetype FMassArchetypeEntityCollection instances.

@@ -63,6 +63,8 @@ struct FMassSubsystemRequirements
 	template<typename T>
 	FMassSubsystemRequirements& AddSubsystemRequirement(const EMassFragmentAccess AccessMode)
 	{
+		static_assert(TIsDerivedFrom<T, USubsystem>::IsDerived
+			, "T must derive from USubsystem. For FMassSystem wrapper types use AddSystemRequirement instead.");
 		if constexpr (requires { typename TMassExternalSubsystemTraits<T>::FSystem; })
 		{
 			return AddSystemRequirement<typename TMassExternalSubsystemTraits<T>::FSystem>(AccessMode);
@@ -81,8 +83,11 @@ struct FMassSubsystemRequirements
 		}
 	}
 
-	/** Runtime non-template overload. Looks up the FMassSystem wrapper via the type manager. */
-	MASSENTITY_API FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager);
+	/** 
+	 *  Runtime non-template overload. Looks up the FMassSystem wrapper via the type manager.
+	 *  SubsystemClass is expected to be a USubsystem-derived class; TSubclassOf<USubsystem> arguments convert implicitly. 
+	 */
+	MASSENTITY_API FMassSubsystemRequirements& AddSubsystemRequirement(UClass* SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	/** Resolves subsystem requirements deferred by the template AddSubsystemRequirement<T>() for subsystems
 	 *  that have no static FMassSystem wrapper, now that an EntityManager (and its type manager) is available.
@@ -130,7 +135,8 @@ struct FMassSubsystemRequirements
 	}
 
 protected:
-	MASSENTITY_API static bool IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_DEPRECATED(5.9, "Use UE::Mass::Utils::IsGameThreadOnlySubsystem from MassEntityUtils.h instead.")
+	MASSENTITY_API static bool IsGameThreadOnlySubsystem(const UClass* SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	FMassSystemBitSet RequiredConstSystems;
 	FMassSystemBitSet RequiredMutableSystems;
@@ -145,18 +151,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 	struct FPendingSubsystemRequirement
 	{
-		TSubclassOf<USubsystem> SubsystemClass;
+		/** 
+		 *  Always a USubsystem-derived class; stored as a plain UClass to keep this header free of USubsystem's definition.
+		 *  A raw pointer is sufficient: entries are only ever populated with T::StaticClass() of natively-declared
+		 *  types (the template AddSubsystemRequirement<T> is the sole producer), and such classes are rooted for the
+		 *  lifetime of the process, so the pointed-at class can never be garbage collected.
+		 */
+		UClass* SubsystemClass = nullptr;
 		EMassFragmentAccess AccessMode = EMassFragmentAccess::ReadWrite;
 	};
-	/** Requirements for subsystems declared without a static FMassSystem wrapper, awaiting runtime resolution
-	 *  in ResolveDeferredSystemRequirements(). */
+	/**
+	 *  Requirements for subsystems declared without a static FMassSystem wrapper, awaiting runtime resolution
+	 *  in ResolveDeferredSystemRequirements(). 
+	 */
 	TArray<FPendingSubsystemRequirement> PendingSubsystemRequirements;
 
-	// Fires a deprecation warning in game/licensee builds (not the engine) when AddSubsystemRequirement<T>() is
-	// used with a subsystem that has no FMassSystem wrapper, mirroring the access-side NotifyLegacySubsystemTraits().
-	// Templated on the (otherwise unused) subsystem type so the deprecated call is type-dependent: it is diagnosed
-	// only when the wrapper-less branch is actually instantiated for a concrete T, not at parse time in every
-	// FORGAME translation unit that merely includes this header.
+	/**
+	 *  Fires a deprecation warning in game/licensee builds (not the engine) when AddSubsystemRequirement<T>() is
+	 *  used with a subsystem that has no FMassSystem wrapper, mirroring the access-side NotifyLegacySubsystemTraits().
+	 *  Templated on the (otherwise unused) subsystem type so the deprecated call is type-dependent: it is diagnosed
+	 *  only when the wrapper-less branch is actually instantiated for a concrete T, not at parse time in every
+	 *  FORGAME translation unit that merely includes this header.
+	 */
 	template<typename T>
 	UE_DEPRECATED_FORGAME(5.8, "TMassExternalSubsystemTraits<T> must define 'using FSystem = ...'. "
 		"Declare it with UE_DECLARE_MASS_SUBSYSTEM_WRAPPER() + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(). See MassSystem.h. "

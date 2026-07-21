@@ -2,6 +2,7 @@
 
 #include "MassRequirements.h"
 #include "MassArchetypeData.h"
+#include "MassEntityUtils.h"
 #include "MassProcessorDependencySolver.h"
 #include "MassTypeManager.h"
 #include "MassEntityManager.h"
@@ -54,7 +55,7 @@ namespace UE::Mass::Private
 //-----------------------------------------------------------------------------
 // FMassSubsystemRequirements
 //-----------------------------------------------------------------------------
-FMassSubsystemRequirements& FMassSubsystemRequirements::AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager)
+FMassSubsystemRequirements& FMassSubsystemRequirements::AddSubsystemRequirement(UClass* SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
 	check(SubsystemClass);
@@ -170,19 +171,9 @@ void FMassSubsystemRequirements::Reset()
 	bRequiresGameThreadExecution = false;
 }
 
-bool FMassSubsystemRequirements::IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager)
+// DEPRECATED
+bool FMassSubsystemRequirements::IsGameThreadOnlySubsystem(const UClass* SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	const UE::Mass::FTypeInfo* TypeInfo = EntityManager->GetTypeManager().GetTypeInfo(SubsystemClass);
-	if (ensureMsgf(TypeInfo, TEXT("Failed to find type information for %s"), *GetNameSafe(SubsystemClass)))
-	{
-		const UE::Mass::FSystemTypeTraits* SystemTraits = TypeInfo->GetAsSystemTraits();
-		if (ensureMsgf(SystemTraits, TEXT("Type information for %s doesn't represent subsystem traits"), *GetNameSafe(SubsystemClass)))
-		{
-			return SystemTraits->bGameThreadOnly;
-		}
-	}
-	// using `true` as default as the safer one of the options
-	// since it's safer to run everything on GT rather than on an arbitrary thread
 	return true;
 }
 

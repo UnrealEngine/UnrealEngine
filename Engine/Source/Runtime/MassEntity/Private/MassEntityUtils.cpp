@@ -5,6 +5,7 @@
 #include "MassArchetypeTypes.h"
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
+#include "MassTypeManager.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #if WITH_EDITOR
@@ -67,6 +68,22 @@ uint8 DetermineProcessorSupportedTickTypes(const UWorld* World)
 	}
 #endif // WITH_EDITOR
 	return (1 << LEVELTICK_All) | (1 << LEVELTICK_TimeOnly);
+}
+
+bool IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	const UE::Mass::FTypeInfo* TypeInfo = EntityManager->GetTypeManager().GetTypeInfo(SubsystemClass);
+	if (ensureMsgf(TypeInfo, TEXT("Failed to find type information for %s"), *GetNameSafe(SubsystemClass)))
+	{
+		const UE::Mass::FSystemTypeTraits* SystemTraits = TypeInfo->GetAsSystemTraits();
+		if (ensureMsgf(SystemTraits, TEXT("Type information for %s doesn't represent subsystem traits"), *GetNameSafe(SubsystemClass)))
+		{
+			return SystemTraits->bGameThreadOnly;
+		}
+	}
+	// using `true` as default as the safer one of the options
+	// since it's safer to run everything on GT rather than on an arbitrary thread
+	return true;
 }
 
 void CreateEntityCollections(const FMassEntityManager& EntityManager, const TConstArrayView<FMassEntityHandle> Entities
