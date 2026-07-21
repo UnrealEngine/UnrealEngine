@@ -47,8 +47,8 @@ void UDirectMeshControlComponent::SendRenderDynamicData_Concurrent()
 	
 	// skinned mesh component override
 	// USkinnedMeshComponent::SendRenderDynamicData_Concurrent();
-
-	if (MeshObject && SkeletalMeshPtr && (bRecentlyRendered || VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones || GIsEditor || !MeshObject->bHasBeenUpdatedAtLeastOnce))
+	
+	if (MeshObject && SkeletalMeshPtr && (bRecentlyRendered || !MeshObject->bHasBeenUpdatedAtLeastOnce))
 	{
 		const int32 MinLodIndex = ComputeMinLOD();
 		const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
