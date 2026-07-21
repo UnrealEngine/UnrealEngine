@@ -339,6 +339,15 @@ void event::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void event::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(SuspendedAwaits.GetAllocatedSize() + 
+		ResumingAwaits.GetAllocatedSize() + 
+		SubscribedCallbacks.GetAllocatedSize() + 
+		OnListenersChanged.GetAllocatedSize());
+}
+
 void event::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);

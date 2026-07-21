@@ -75,6 +75,7 @@ public:
 
 	UE_API virtual void Unsubscribe(TNonNullPtr<event_subscription> Subscription) override;
 	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	UE_API bool HasListeners() const;
 	UE_API int32 GetAwaitCount() const;

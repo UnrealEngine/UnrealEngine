@@ -83,6 +83,7 @@ public:
 	UE_API virtual UClass* GetAssetStaticClass() const;
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate());
 
@@ -236,6 +237,7 @@ public:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	UE_API virtual bool IsNameStableForNetworking() const override;
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UE_API virtual void PostNetReceive() override;

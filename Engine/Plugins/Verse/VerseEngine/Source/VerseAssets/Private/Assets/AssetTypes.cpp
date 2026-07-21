@@ -351,6 +351,12 @@ void UVerseAssetPtr::PostLoad()
 	}
 }
 
+void UVerseAssetPtr::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(NetAdapter.GetAllocatedSize() + OnAssetPathNameReplicated.GetAllocatedSize());
+}
+
 void verse::asset::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
@@ -853,6 +859,12 @@ void verse::material::BeginDestroy()
 	}
 
 	Super::BeginDestroy();
+}
+
+void verse::material::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(NestedMaterialLinks.GetAllocatedSize());
 }
 
 bool verse::material::AllowStableNameForNetworking()

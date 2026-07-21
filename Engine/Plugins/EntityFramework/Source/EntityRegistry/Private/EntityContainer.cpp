@@ -58,6 +58,15 @@ UEntityContainer::~UEntityContainer()
 	}
 }
 
+void UEntityContainer::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(EntityTypeToEntitiesMap.GetAllocatedSize() + 
+		ComponentTypeToEntitiesMap.GetAllocatedSize() + 
+		ComponentClassesOverrideOnReceive.GetAllocatedSize() +
+		EntityToOnReceiveComponentCount.GetAllocatedSize());
+}
+
 void UEntityContainer::RegisterEntity(TNotNull<verse::entity*> Entity)
 {
 	TSet<TNotNull<UClass*>> EntityClasses;

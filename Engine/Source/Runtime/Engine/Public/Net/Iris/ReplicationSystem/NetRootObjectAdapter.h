@@ -159,6 +159,11 @@ public:
 		return bIsNotRouted;
 	}
 
+	SIZE_T GetAllocatedSize() const
+	{
+		return DependentRootObjects.GetAllocatedSize();
+	}
+
 private:
 
 	bool ValidateRootObject();

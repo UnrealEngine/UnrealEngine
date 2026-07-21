@@ -30,6 +30,8 @@ public:
 	UEntityContainer(UEntityContainer&) = delete;
 	UEntityContainer& operator=(UEntityContainer) = delete;
 
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+
 	// Registration
 	UE_API void RegisterEntity(TNotNull<verse::entity*> Entity);
 	UE_API void UnregisterEntity(TNotNull<verse::entity*> Entity);
