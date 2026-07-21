@@ -17,6 +17,7 @@ public class TedsTableViewer : ModuleRules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"MassCore",
 					"TedsQueryStack",
 					"TypedElementFramework",
 					"TedsOperations",

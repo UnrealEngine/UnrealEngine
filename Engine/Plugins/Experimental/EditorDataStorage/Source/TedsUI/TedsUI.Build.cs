@@ -22,13 +22,14 @@ public class TedsUI : ModuleRules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"MassCore",
 					"Slate",
 					"SlateCore",
 					"ToolMenus",
 					"TypedElementFramework",
 					"TedsCore"
 				});
-			
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{

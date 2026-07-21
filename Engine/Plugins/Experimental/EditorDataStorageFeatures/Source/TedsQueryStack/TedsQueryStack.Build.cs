@@ -23,6 +23,7 @@ public class TedsQueryStack : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"MassCore",
 					"TypedElementFramework",
 				});
 

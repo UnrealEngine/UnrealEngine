@@ -27,6 +27,7 @@ public class TedsOutliner : ModuleRules
 					"EditorFramework",
 					"EditorWidgets",
 					"Engine",
+					"MassCore",
 					"SceneOutliner",
 					"Slate",
 					"SlateCore",
