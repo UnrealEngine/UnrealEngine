@@ -3483,6 +3483,16 @@ FVector USplineComponent::GetVectorPropertyAtSplinePoint(int32 Index, FName Prop
 #if UE_ENABLE_DEBUG_DRAWING
 void USplineComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
+	// The line/point materials are editor debug visualization materials, so per the base-class contract only
+	// report them when debug materials are requested (the scene-proxy used-material verification requests them).
+	// Reporting them unconditionally also made cooked output non-deterministic: they load asynchronously, and
+	// UPrimitiveComponent::PreSave's cook-time bHasNoStreamableTextures computation calls GetUsedMaterials
+	// without debug materials - whether these had finished loading by then decided the serialized flag.
+	if (!bGetDebugMaterials)
+	{
+		return;
+	}
+
 	// Report the runtime pointers (the line one is a MID) so they match what FSplineMeshSceneProxy renders with; fall back to the base materials before they finish loading.
 	
 	if (UMaterialInterface* LineMat = LineMaterialLifetimePtr ? LineMaterialLifetimePtr.Get() : LineMaterial.Get())
