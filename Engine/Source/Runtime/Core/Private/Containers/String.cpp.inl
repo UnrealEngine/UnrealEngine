@@ -120,7 +120,7 @@ namespace UE::Core::Private
 	}
 
 	template <typename SrcCharType>
-	void AppendCharacters(TArray<UE_STRING_CHARTYPE>& Out, const SrcCharType* Str, int32 Count)
+	void AppendCharacters(UE_STRING_STORAGE& Out, const SrcCharType* Str, int32 Count)
 	{
 		check(Count >= 0);
 
@@ -171,7 +171,7 @@ namespace UE::Core::Private
 	}
 
 	template <typename SrcCharType>
-	FORCEINLINE void ConstructFromCString(/* Out */ TArray<UE_STRING_CHARTYPE>& Data, const SrcCharType* Src, int32 ExtraSlack)
+	FORCEINLINE void ConstructFromCString(/* Out */ UE_STRING_STORAGE& Data, const SrcCharType* Src, int32 ExtraSlack)
 	{
 		checkf(Src,             TEXT("Unable to construct string from a null pointer"));
 		checkf(ExtraSlack >= 0, TEXT("Unable to construct string with negative slack"));
@@ -192,7 +192,7 @@ namespace UE::Core::Private
 	}
 
 	template <typename SrcCharType>
-	FORCEINLINE void ConstructWithLength(/* Out */ TArray<UE_STRING_CHARTYPE>& Data, const SrcCharType* InSrc, int32 InCount, int32 ExtraSlack)
+	FORCEINLINE void ConstructWithLength(/* Out */ UE_STRING_STORAGE& Data, const SrcCharType* InSrc, int32 InCount, int32 ExtraSlack)
 	{
 		checkf(InSrc || InCount == 0, TEXT("Unable to construct string from a null pointer"));
 		checkf(InCount >= 0,          TEXT("Unable to construct string with a negative size"));
@@ -216,7 +216,7 @@ namespace UE::Core::Private
 	}
 
 	template <typename SrcCharType>
-	FORCEINLINE void ConstructWithSlack(/* Out */ TArray<UE_STRING_CHARTYPE>& Data, const SrcCharType* Src, int32 ExtraSlack)
+	FORCEINLINE void ConstructWithSlack(/* Out */ UE_STRING_STORAGE& Data, const SrcCharType* Src, int32 ExtraSlack)
 	{
 		checkf(Src,             TEXT("Unable to construct string from a null pointer"));
 		checkf(ExtraSlack >= 0, TEXT("Unable to construct string with negative slack"));

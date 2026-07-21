@@ -40,6 +40,12 @@ using FStringFormatOrderedArguments = TArray<FStringFormatArg>;
 [[nodiscard]] const UE_STRING_CHARTYPE* GetData(const UE_STRING_CLASS&);
 [[nodiscard]] int32                     GetNum(const UE_STRING_CLASS& String);
 
+namespace UE::Core::Private
+{
+	// Moves a string's character data (including the trailing null terminator) out into a newly created array, leaving the string empty
+	[[nodiscard]] TArray<UE_STRING_CHARTYPE, TSizedDefaultAllocator<32>> StealBufferFromStringAsArray(UE_STRING_CLASS&& String);
+}
+
 #ifdef __OBJC__
 @class NSString;
 #endif
@@ -68,9 +74,11 @@ public:
 #endif
 
 private:
-	/** Array holding the character data */
-	typedef TArray<ElementType, AllocatorType> DataType;
+	// Either a TArray or a TSmallStringStorage when a small string optimization is set to 1
+	typedef UE_STRING_STORAGE DataType;
 	DataType Data;
+
+	friend TArray<ElementType, AllocatorType> UE::Core::Private::StealBufferFromStringAsArray(UE_STRING_CLASS&& String);
 
 public:
 
@@ -2138,7 +2146,14 @@ public:
 	}
 };
 
-template<> struct TIsZeroConstructType<UE_STRING_CLASS> { enum { Value = true }; };
+template<>
+struct TIsZeroConstructType<UE_STRING_CLASS>
+{
+	enum
+	{
+		Value = TIsZeroConstructType<UE_STRING_STORAGE>::Value
+	};
+};
 
 template<>
 struct TNameOf<UE_STRING_CLASS>
@@ -2162,6 +2177,18 @@ struct TNameOf<UE_STRING_CLASS>
 [[nodiscard]] inline int32 GetNum(const UE_STRING_CLASS& String)
 {
 	return String.Len();
+}
+
+namespace UE::Core::Private
+{
+	[[nodiscard]] inline TArray<UE_STRING_CLASS::ElementType, UE_STRING_CLASS::AllocatorType> StealBufferFromStringAsArray(UE_STRING_CLASS&& String)
+	{
+#if UE_STRING_STORAGE_IS_TARRAY
+		return MoveTemp(String.Data);
+#else
+		return String.Data.MoveToArray();
+#endif
+	}
 }
 
 /** Append bytes as uppercase hex string */

@@ -6,7 +6,9 @@
 #define UE_STRING_CLASS             FAnsiString
 #define UE_STRING_CHARTYPE          ANSICHAR
 #define UE_STRING_CHARTYPE_IS_TCHAR 0
+#define UE_STRING_STORAGE			TArray<UE_STRING_CHARTYPE>
 	#include "Containers/String.cpp.inl"
+#undef UE_STRING_STORAGE
 #undef UE_STRING_CHARTYPE_IS_TCHAR
 #undef UE_STRING_CHARTYPE
 #undef UE_STRING_CLASS

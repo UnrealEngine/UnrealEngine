@@ -8,7 +8,9 @@
 #define UE_STRING_CLASS             FString
 #define UE_STRING_CHARTYPE          TCHAR
 #define UE_STRING_CHARTYPE_IS_TCHAR 1
+#define UE_STRING_STORAGE			TArray<UE_STRING_CHARTYPE>
 	#include "Containers/String.cpp.inl"
+#undef UE_STRING_STORAGE
 #undef UE_STRING_CHARTYPE_IS_TCHAR
 #undef UE_STRING_CHARTYPE
 #undef UE_STRING_CLASS

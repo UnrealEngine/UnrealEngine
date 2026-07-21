@@ -10,7 +10,11 @@
 #define UE_STRING_CHARTYPE_IS_TCHAR            0
 #define UE_STRING_PRINTF_FMT_CHARTYPE          ANSICHAR
 #define UE_STRING_DEPRECATED(Version, Message) UE_DEPRECATED(Version, Message)
+#define UE_STRING_STORAGE					   TArray<UE_STRING_CHARTYPE>
+#define UE_STRING_STORAGE_IS_TARRAY			   1
 	#include "Containers/UnrealString.h.inl" // IWYU pragma: export
+#undef UE_STRING_STORAGE_IS_TARRAY
+#undef UE_STRING_STORAGE
 #undef UE_STRING_DEPRECATED
 #undef UE_STRING_PRINTF_FMT_CHARTYPE
 #undef UE_STRING_CHARTYPE_IS_TCHAR

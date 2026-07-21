@@ -42,8 +42,7 @@ TUniquePtr<FHttpServerResponse> FHttpServerResponse::Create(FUtf8String&& Text, 
 	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
 	Response->Code = EHttpServerResponseCodes::Ok;
 
-	Response->Body = TArray<uint8>(MoveTemp(Text.GetCharArray()));
-	Text.Empty();
+	Response->Body = TArray<uint8>(UE::Core::Private::StealBufferFromStringAsArray(MoveTemp(Text)));
 
 	// exclude null terminator
 	if (!Response->Body.IsEmpty() && Response->Body.Last() == 0)
