@@ -79,6 +79,17 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 	FToolsetManifestEntry Entry;
 
 #if WITH_EDITOR
+	// When GIsEditor is false, python toolsets do not work.
+	// There is a current design decision (bug?) that meta data on renamed objects is orphaned when GIsEditor is false
+	// This means python toolsets do not work (meta data is lost). From what I can tell, this is intentional since it's not really a supported path (-game and very specific commandlets)
+	// As such, the easiest thing to do is just return here silently. Otherwise we get a ton of warning spam about missing meta data.
+	// The other option is to remove the GIsEditor check in Engine/Source/Runtime/CoreUObject/Private/UObject/MetaData.cpp : FMetaDataUtilities::FMoveMetadataHelperContext (but this seems risky)
+	static const FName PythonGeneratedClassName(TEXT("PythonGeneratedClass"));
+	if (!GIsEditor && InToolsetClass->GetClass()->GetFName() == PythonGeneratedClassName)
+	{
+		return;
+	}
+
 	// Editor: bake the entry live from the class's UFunction metadata.
 	Entry = BakeEntryForToolsetClass(InToolsetClass);
 #else
