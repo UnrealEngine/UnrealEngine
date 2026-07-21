@@ -1,36 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkeletonModifierStackCustomization.h"
+#include "ModifierStackCustomization.h"
 
 #include "DetailWidgetRow.h"
-#include "EntitySkeletalAnimation.h"
 #include "IDetailChildrenBuilder.h"
+#include "ModifierCustomization.h"
 #include "PropertyHandle.h"
-#include "VerseModifierStack.h"
-#include "ModifierStack/EntitySkeletonModifierStackImpl.h"
-#include "IContentBrowserSingleton.h"
 #include "ScopedTransaction.h"
-#include "SkeletalAnimationCustomization.h"
 #include "SPositiveActionButton.h"
 #include "SSimpleButton.h"
-#include "TedsQueryNode.h"
-#include "TedsRowArrayNode.h"
-#include "TedsRowFilterNode.h"
-#include "TedsRowQueryResultsNode.h"
-#include "Animation/AnimSequence.h"
-#include "Assets/AssetTypes.h"
-#include "Context/TedsPickerContextUtil.h"
-#include "DataStorage/Features.h"
-#include "Elements/Columns/TedsTypeInfoColumns.h"
-#include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Framework/TypedElementQueryContext.h"
-#include "UObject/OverridableManager.h"
+#include "Styling/AppStyle.h"
+#include "VerseModifierStack.h"
 #include "VerseVM/VVMNames.h"
-#include "Widgets/SEverythingPicker.h"
+#include "Widgets/SBoxPanel.h"
 
-#define LOCTEXT_NAMESPACE "SkeletonModifierStackCustomization"
+#define LOCTEXT_NAMESPACE "ModifierStackCustomization"
 
-void FSkeletonModifierStackCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
+void FModifierStackCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
 	HeaderRow.NameContent()
 	[
@@ -42,7 +28,7 @@ void FSkeletonModifierStackCustomization::CustomizeHeader(TSharedRef<IPropertyHa
 	];
 }
 
-void FSkeletonModifierStackCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+void FModifierStackCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
 	TSharedPtr<IPropertyHandle> ModifierStackHandle = PropertyHandle->GetChildHandle(0);
 	check(ModifierStackHandle.IsValid());
@@ -86,7 +72,17 @@ void FSkeletonModifierStackCustomization::CustomizeChildren(TSharedRef<IProperty
 			.Text(LOCTEXT("AddModifier", "Add Modifier"))
 			.OnGetMenuContent_Lambda([this, StackHandle, ModifierStackHandle]()
 			{
-				return FSkeletalAnimationCustomization::MakeSkeletalAnimationPicker(FOnSkeletalAnimationClassPicked::CreateLambda([StackHandle, ModifierStackHandle](TSubclassOf<verse::skeletal_animation> InClass)
+				// Resolve the implementation class backing this stack so the picker can be built by the
+				// factory registered for that impl type. Use the first object on multi-select.
+				TSubclassOf<UVerseModifierStackImpl> ImplClass = nullptr;
+				ModifierStackHandle->EnumerateConstRawData([&ImplClass](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+				{
+					const verse::modifier_stack* ModifierStack = (const verse::modifier_stack*)RawData;
+					ImplClass = ModifierStack->GetImplClass();
+					return false;
+				});
+
+				return FModifierCustomization::MakeModifierPicker(ImplClass, FOnModifierClassPicked::CreateLambda([StackHandle, ModifierStackHandle](UClass* InClass)
 				{
 					FScopedTransaction Transaction(LOCTEXT("AddModifier", "Add Modifier"));
 

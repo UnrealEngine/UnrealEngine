@@ -22,6 +22,10 @@
 			"Name": "VerseModifier",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "VerseModifierEditor",
+			"Type": "Editor"
 		}
 	],
 	"Plugins": [

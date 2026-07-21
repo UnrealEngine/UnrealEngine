@@ -29,6 +29,7 @@ public class EntitySkeletalAnimationEditor : ModuleRules
 				"Verse",
 				"VerseAssets",
 				"VerseModifier",
+				"VerseModifierEditor",
 				"VerseNative",
 				"EntityModifiers",
 				"Entity",

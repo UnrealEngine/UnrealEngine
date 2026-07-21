@@ -3,32 +3,31 @@
 #include "EntitySkeletalAnimation.h"
 #include "PropertyEditorModule.h"
 #include "SkeletalAnimationCustomization.h"
-#include "SkeletonModifierStackCustomization.h"
-#include "SkeletonModifierStackEntryCustomization.h"
 #include "SkeletalMeshDefaultModifiersCustomization.h"
 #include "PersonaModule.h"
+#include "VerseModifierEditorModule.h"
 #include "VerseModifierStack.h"
 #include "VerseModifierStackEntry.h"
-#include "Modules/ModuleManager.h" 
+#include "ModifierStack/EntitySkeletonModifierStackImpl.h"
+#include "Modules/ModuleManager.h"
 
 class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 {
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		// Register the skeletal-animation picker as the modifier picker for skeleton-backed modifier stacks.
+		FVerseModifierEditorModule& VerseModifierEditorModule = FModuleManager::LoadModuleChecked<FVerseModifierEditorModule>("VerseModifierEditor");
 
-		// Add a temporary details customization to allow choosing implementers of modifier(t).
-		// Currently the verse class information does not include implementers of parametric interfaces
-		ModifierStackClassName = verse::modifier_stack::StaticClass()->GetFName();
-		PropertyModule.RegisterCustomPropertyTypeLayout(ModifierStackClassName,
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FSkeletonModifierStackCustomization>(); }));
-		ModifierStackEntryClassName = verse::modifier_stack_entry::StaticClass()->GetFName();
-		PropertyModule.RegisterCustomPropertyTypeLayout(ModifierStackEntryClassName,
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FSkeletonModifierStackEntryCustomization>(); }));
-		SkeletalAnimationClassName = verse::skeletal_animation::StaticClass()->GetFName();
-		PropertyModule.RegisterCustomPropertyTypeLayout(SkeletalAnimationClassName,
-		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FSkeletalAnimationCustomization>(); }));
+		VerseModifierEditorModule.RegisterModifierPickerFactory(UEntitySkeletonModifierStackImpl::StaticClass(),
+			FOnGetModifierPicker::CreateLambda([](FOnModifierClassPicked OnModifierClassPicked) -> TSharedRef<SWidget>
+			{
+				return FSkeletalAnimationCustomization::MakeSkeletalAnimationPicker(FOnSkeletalAnimationClassPicked::CreateLambda([OnModifierClassPicked](TSubclassOf<verse::skeletal_animation> InClass)
+					{
+						OnModifierClassPicked.ExecuteIfBound(InClass);
+					}));
+			}));
+
 		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 		FPersonaModule::FOnCustomizeMeshDetails MeshDetailsDelegate = FPersonaModule::FOnCustomizeMeshDetails::CreateStatic(&FSkeletalMeshDefaultModifiersCustomization::OnCustomizeMeshDetails);
 		MeshDetailsDelegateHandle = MeshDetailsDelegate.GetHandle();
@@ -43,11 +42,9 @@ class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 				[this](const FPersonaModule::FOnCustomizeMeshDetails& Delegate){ return Delegate.GetHandle() == MeshDetailsDelegateHandle; });
 		}
 
-		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		if (FVerseModifierEditorModule* VerseModifierEditorModule = FModuleManager::GetModulePtr<FVerseModifierEditorModule>("VerseModifierEditor"))
 		{
-			PropertyModule->UnregisterCustomClassLayout(ModifierStackClassName);
-			PropertyModule->UnregisterCustomClassLayout(ModifierStackEntryClassName);
-			PropertyModule->UnregisterCustomClassLayout(SkeletalAnimationClassName);
+			VerseModifierEditorModule->UnregisterModifierPickerFactory(UEntitySkeletonModifierStackImpl::StaticClass());
 		}
 	}
 
