@@ -64,6 +64,7 @@ using FModularTestResolvedConfigResult = TModularTestResolutionResult<IModularTe
  *
  * Multiple resolvers may be registered simultaneously. The framework runs them in descending priority order (a waterfall).
  * Each resolver receives only the inputs not yet handled by a higher-priority resolver.
+ * Resolvers for which IsEnabled() returns false are skipped and never take part in the waterfall.
  */
 class IModularTestResolver : public IModularFeature
 {
@@ -71,6 +72,12 @@ public:
 	static UE_API const FName FeatureName;
 
 	virtual ~IModularTestResolver() = default;
+
+	/**
+	 * Whether this resolver currently participates in the waterfall.
+	 * Disabled resolvers are skipped entirely and never receive inputs.
+	 */
+	virtual bool IsEnabled() const { return true; }
 
 	/**
 	 * Priority of this resolver. Higher values run first in the waterfall.
