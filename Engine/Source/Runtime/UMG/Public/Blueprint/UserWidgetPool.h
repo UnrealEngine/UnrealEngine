@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "Blueprint/UserWidgetVariantSubsystem.h"
-#include "ResolveUserWidgetClassDelegate.h"
 #include "UserWidget.h"
 #include "WidgetTree.h"
 #include "Slate/SObjectWidget.h"
@@ -107,21 +105,10 @@ private:
 			return nullptr;
 		}
 
-		// Pool keying must respect variant substitution for resolver base classes only.
-		UClass* ResolvedClass = WidgetClass.Get();
-		if (FResolveUserWidgetClassDelegate::IsBound()
-			&& UUserWidgetVariantSubsystem::IsVariantResolverClass(WidgetClass))
-		{
-			if (UClass* DelegateResolved = FResolveUserWidgetClassDelegate::Execute(WidgetClass, OwningWorld.Get(), nullptr))
-			{
-				ResolvedClass = DelegateResolved;
-			}
-		}
-
 		UUserWidget* WidgetInstance = nullptr;
 		for (UUserWidget* InactiveWidget : InactiveWidgets)
 		{
-			if (InactiveWidget->GetClass() == ResolvedClass)
+			if (InactiveWidget->GetClass() == WidgetClass)
 			{
 				WidgetInstance = InactiveWidget;
 				InactiveWidgets.RemoveSingleSwap(InactiveWidget);

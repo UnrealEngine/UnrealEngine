@@ -99,16 +99,6 @@ private:
 	UPROPERTY()
 	uint32 bClassRequiresNativeTick :1;
 
-public:
-	/**
-	 * Computed in PostLoad. True iff the WidgetTree archetype contains at least one UUserWidget-derived
-	 * archetype whose class implements IUserWidgetVariantResolver. The Phase 2 archetype-substitution
-	 * pre-pass in UUserWidget::DuplicateAndInitializeFromWidgetTree early-outs when this is false,
-	 * keeping the cost for the 99% case (no substitutable archetypes) at a single bool check.
-	 */
-	UPROPERTY(Transient)
-	uint32 bWidgetTreeContainsSubstitutableArchetypes :1;
-
 #if WITH_EDITORONLY_DATA
 public:
 	UPROPERTY(Transient)

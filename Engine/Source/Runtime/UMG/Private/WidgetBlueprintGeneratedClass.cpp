@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
-#include "Blueprint/UserWidget.h"
-#include "Blueprint/UserWidgetVariantResolver.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
 #include "MovieScene.h"
@@ -131,7 +129,6 @@ namespace
 UWidgetBlueprintGeneratedClass::UWidgetBlueprintGeneratedClass()
 {
 	bCanCallInitializedWithoutPlayerContext = false;
-	bWidgetTreeContainsSubstitutableArchetypes = false;
 #if WITH_EDITORONLY_DATA
 	{
 		static const FAutoRegisterTextReferenceCollectorCallback AutomaticRegistrationOfTextReferenceCollector(UWidgetBlueprintGeneratedClass::StaticClass(), &CollectWidgetBlueprintGeneratedClassTextReferences);
@@ -365,26 +362,6 @@ void UWidgetBlueprintGeneratedClass::PostLoad()
 #if !WITH_EDITOR
 		WidgetTree->AddToCluster(this, true);
 #endif
-
-		// Phase 2 variant-substitution gating: precompute whether any UUserWidget archetype in this
-		// tree implements IUserWidgetVariantResolver. The pre-pass in DuplicateAndInitializeFromWidgetTree
-		// short-circuits when this flag is false, which is the 99% case.
-		bWidgetTreeContainsSubstitutableArchetypes = false;
-		WidgetTree->ForEachWidget([this](UWidget* Widget)
-		{
-			if (bWidgetTreeContainsSubstitutableArchetypes)
-			{
-				return;
-			}
-			if (Widget && Widget->IsA(UUserWidget::StaticClass()))
-			{
-				UClass* WidgetClass = Widget->GetClass();
-				if (WidgetClass && WidgetClass->ImplementsInterface(UUserWidgetVariantResolver::StaticClass()))
-				{
-					bWidgetTreeContainsSubstitutableArchetypes = true;
-				}
-			}
-		});
 	}
 
 #if WITH_EDITOR
