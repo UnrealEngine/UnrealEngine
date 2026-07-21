@@ -1299,7 +1299,7 @@ namespace HordeServer.Jobs.TestData
 					phaseDoc.BuildCommitId = document.CommitId;
 					// outcome and event summary
 					phaseDoc.Outcome = phase.Outcome;
-					phaseDoc.ErrorFingerprint = phase.ErrorFingerprint;
+					phaseDoc.ErrorFingerprint = phase.Outcome != TestPhaseOutcome.Success? phase.ErrorFingerprint : null;
 					phaseDoc.EventStreamPath = phase.EventStreamPath;
 					phaseDoc.HasWarning = phase.HasWarning;
 					// timing
@@ -1315,7 +1315,7 @@ namespace HordeServer.Jobs.TestData
 					// tags
 					phaseDoc.Tags = tags?.Where(tag => phase.Tags?.Contains(tag.Name) ?? false).Select(tag => tag.Id).ToList();
 					// collect any error fingerprint
-					if (phase.ErrorFingerprint != null && errorFingerprints.Count < 50)
+					if (phase.Outcome != TestPhaseOutcome.Success && phase.ErrorFingerprint != null && errorFingerprints.Count < 50)
 					{
 						if (!errorFingerprints.ContainsKey(phase.ErrorFingerprint))
 						{
