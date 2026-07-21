@@ -19,7 +19,7 @@ namespace UE::Private
 		return TGEnum ? TGEnum->GetDisplayNameTextByValue(Group).ToString() : Invalid;
 	};
 
-	static bool bUseTaskSyncManager = false;
+	static bool bUseTaskSyncManager = true;
 	static FAutoConsoleVariableRef CVarUseTaskSyncManager(TEXT("AsyncMessageSystem.UseTaskSyncManager"),
 		bUseTaskSyncManager,
 		TEXT("If true, the TaskSyncManager will be used to control when tick group messages will be processed."));
@@ -36,6 +36,60 @@ namespace UE::Private
 		{ TG_PostPhysics, 		"TG_PostPhysics" 	},
 		{ TG_PostUpdateWork, 	"TG_PostUpdateWork" },
 	};
+
+	/**
+	 * Number of message systems currently relying on the globally-registered sync point descriptions.
+	 *
+	 * Sync point descriptions are registered by name in a single global registry on the task sync manager,
+	 * while message systems are per-world and overlap during level transitions (the outgoing, transition,
+	 * and destination worlds can all be alive at once). The registrations are shared via this refcount so
+	 * that overlapping worlds neither collide on registration nor destroy the descriptions out from under
+	 * each other. Game thread only, like the task sync manager's registration API.
+	 */
+	static int32 SyncPointRegistrationRefCount = 0;
+
+	static void AcquireSyncPointRegistrations(UE::Tick::FTaskSyncManager& SyncMan)
+	{
+		check(IsInGameThread());
+
+		if (SyncPointRegistrationRefCount++ > 0)
+		{
+			return;
+		}
+
+		for (const TPair<ETickingGroup, FName>& Pair : SyncPointTickGroupNames)
+		{
+			UE::Tick::FSyncPointDescription Desc = {};
+			Desc.FirstPossibleTickGroup = Pair.Key;
+			Desc.LastPossibleTickGroup = Pair.Key;
+			Desc.EventType = UE::Tick::ESyncPointEventType::GameThreadTask;
+			Desc.ActivationRules = UE::Tick::ESyncPointActivationRules::WaitForAllWork;
+			Desc.SourceName = AsyncMessageSyncPointDesc;
+			Desc.RegisteredName = Pair.Value;
+
+			SyncMan.RegisterNewSyncPoint(Desc);
+		}
+	}
+
+	static void ReleaseSyncPointRegistrations()
+	{
+		check(IsInGameThread());
+
+		if (!ensure(SyncPointRegistrationRefCount > 0) || --SyncPointRegistrationRefCount > 0)
+		{
+			return;
+		}
+
+		// The manager can be destroyed before the last message system during engine shutdown,
+		// in which case the registrations were already destroyed along with it.
+		if (UE::Tick::FTaskSyncManager* SyncMan = UE::Tick::FTaskSyncManager::Get())
+		{
+			for (const TPair<ETickingGroup, FName>& Pair : SyncPointTickGroupNames)
+			{
+				SyncMan->UnregisterSyncPoint(Pair.Value, AsyncMessageSyncPointDesc);
+			}
+		}
+	}
 }
 
 /**
@@ -149,6 +203,12 @@ void FAsyncGameplayMessageSystem::CreateTickFunctions()
 	using namespace UE::Tick;
 	FTaskSyncManager* SyncMan = UE::Private::bUseTaskSyncManager ? FTaskSyncManager::Get() : nullptr;
 
+	if (SyncMan)
+	{
+		UE::Private::AcquireSyncPointRegistrations(*SyncMan);
+		bAcquiredSyncPointRegistrations = true;
+	}
+
 	// Spawn a tick function for every tick group that we can actually do any work in
 	for (int i = StartingGroup; i <= LastGroup; ++i)
 	{
@@ -166,22 +226,7 @@ void FAsyncGameplayMessageSystem::CreateTickFunctions()
 			if (PreviousTickFunction.IsValid())
 			{
 				Func->AddPrerequisite(TickLevel, *PreviousTickFunction);
-			}	
-		}
-		else
-		{
-			const FName* GroupSyncPointName = UE::Private::SyncPointTickGroupNames.Find(Group);
-			check(GroupSyncPointName);
-			
-			FSyncPointDescription Desc = {};
-			Desc.FirstPossibleTickGroup = Group;
-			Desc.LastPossibleTickGroup = Group;
-			Desc.EventType = ESyncPointEventType::GameThreadTask;
-			Desc.ActivationRules = ESyncPointActivationRules::WaitForAllWork;
-			Desc.SourceName = UE::Private::AsyncMessageSyncPointDesc;
-			Desc.RegisteredName = *GroupSyncPointName;
-			
-			SyncMan->RegisterNewSyncPoint(Desc);
+			}
 		}
 
 		PreviousTickFunction = Func;
@@ -193,25 +238,13 @@ void FAsyncGameplayMessageSystem::CreateTickFunctions()
 
 void FAsyncGameplayMessageSystem::DestroyTickFunctions()
 {
-	using namespace UE::Tick;
-
 	FScopeLock WorkHandleLock(&WorkHandleCreationCS);
-	
-	FTaskSyncManager* SyncMan = UE::Private::bUseTaskSyncManager ? FTaskSyncManager::Get() : nullptr;
-	
+
 	for (TPair<ETickingGroup, TSharedPtr<FTickFunction>>& Pair : TickFunctions)
 	{
 		if (Pair.Value.IsValid())
 		{
 			Pair.Value->UnRegisterTickFunction();
-		}
-		
-		if (SyncMan)
-		{
-			const FName* GroupSyncPointName = UE::Private::SyncPointTickGroupNames.Find(Pair.Key);
-			check(GroupSyncPointName);
-			
-			SyncMan->UnregisterSyncPoint(*GroupSyncPointName, UE::Private::AsyncMessageSyncPointDesc);
 		}
 	}
 
@@ -219,6 +252,14 @@ void FAsyncGameplayMessageSystem::DestroyTickFunctions()
 
 	// The work handle will abandon work if necessary here in its destructor, so we can just empty the map.
 	WorkHandles.Empty();
+
+	// Release based on what this system acquired at startup rather than re-reading the console variable,
+	// which can be toggled during this system's lifetime.
+	if (bAcquiredSyncPointRegistrations)
+	{
+		bAcquiredSyncPointRegistrations = false;
+		UE::Private::ReleaseSyncPointRegistrations();
+	}
 }
 
 void FAsyncGameplayMessageSystem::StartAsyncProcessForBinding(const FAsyncMessageBindingOptions& Options)
@@ -354,7 +395,7 @@ void FAsyncGameplayMessageSystem::ProcessMessagesForTickGroup(const ETickingGrou
 	
 	CurrentTickGroup = TickGroup;
 
-	ensure(CurrentTickGroup >= EarliestSupportedTickGroup || CurrentTickGroup <= LatestSupportedTickGroup);	
+	ensure(CurrentTickGroup >= EarliestSupportedTickGroup && CurrentTickGroup <= LatestSupportedTickGroup);
 
 	// Process the messages for this current tick group
 	FAsyncMessageBindingOptions Options = {};

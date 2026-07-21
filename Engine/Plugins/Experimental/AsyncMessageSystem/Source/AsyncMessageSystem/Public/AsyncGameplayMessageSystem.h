@@ -92,6 +92,14 @@ private:
 	 */
 	TMap<ETickingGroup, UE::Tick::FActiveSyncWorkHandle> WorkHandles;
 
+	/**
+	 * True if this message system acquired the globally-shared sync point registrations on startup.
+	 * The registrations are refcounted across all message system instances because worlds (and their
+	 * message systems) overlap during level transitions. Tracked per-instance so shutdown releases
+	 * exactly what startup acquired, even if the console variable is toggled mid-lifetime.
+	 */
+	bool bAcquiredSyncPointRegistrations = false;
+
 	/***
 	 * The tick group earliest in the frame which this message system supports.
 	 */
