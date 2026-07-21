@@ -9,9 +9,14 @@
 		"enabled": true
 	},
 	"gitHubMarketplace": {
-		"enabled": true
+		"enabled": true,
+		"defaultServerUrl": ""
 	},
 	"unrealGameSyncMarketplace": {
 		"enabled": true
+	},
+	"telemetry": {
+		"enabled": false,
+		"buildChannel": "dev"
 	}
 }

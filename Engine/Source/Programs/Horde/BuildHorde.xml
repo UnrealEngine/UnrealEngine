@@ -138,7 +138,9 @@
 	<Property Name="ServerToolsStagingDir_UnrealToolboxMsi" Value="$(ServerToolsStagingDir)/UnrealToolboxMsi"/>
 	<Property Name="ServerToolsStagingDir_UnrealToolboxPreRelease" Value="$(ServerToolsStagingDir)/UnrealToolboxPreRelease"/>
 	<Property Name="ServerToolsStagingDir_UnrealToolboxPreReleaseMsi" Value="$(ServerToolsStagingDir)/UnrealToolboxPreReleaseMsi"/>
-	<Property Name="InternalUnrealToolboxDeployProfile" Value="$(RootDir)/Engine/Restricted/NotForLicensees/Source/Programs/UnrealToolbox/Deploy.json"/>
+	<Property Name="EpicInternalBuildMarker" Value="Engine/Restricted/NotForLicensees/Build/EpicInternal.txt"/>
+	<Property Name="InternalUnrealToolboxDeployProfile" Value="Engine/Restricted/NotForLicensees/Source/Programs/UnrealToolbox/Deploy.json"/>
+	<Property Name="InternalUnrealToolboxPreReleaseDeployProfile" Value="Engine/Restricted/NotForLicensees/Source/Programs/UnrealToolbox/Deploy.PreRelease.json"/>
 	<Property Name="ServerToolsStagingDir_P4VUtils" Value="$(ServerToolsStagingDir)/P4VUtils"/>
 	<Property Name="ServerToolsStagingDir_UnrealGameSync" Value="$(ServerToolsStagingDir)/UnrealGameSync"/>
 	<Property Name="ServerToolsStagingDir_UnrealGameSyncCmd" Value="$(ServerToolsStagingDir)/UnrealGameSyncCmd"/>
@@ -181,6 +183,7 @@
 	
 	<Agent Name="UnrealToolbox">
 		<Node Name="Build UnrealToolbox" Produces="#UnrealToolboxFiles">
+			<Error Message="Missing internal Unreal Toolbox deploy profile: $(InternalUnrealToolboxDeployProfile)" If="Exists('$(EpicInternalBuildMarker)') And !Exists('$(InternalUnrealToolboxDeployProfile)')"/>
 			<Delete Files="$(ServerToolsStagingDir_UnrealToolbox)/..."/>
 			<DotNet	Arguments="publish &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/UnrealToolbox.csproj&quot; --output &quot;$(ServerToolsStagingDir_UnrealToolbox)&quot; --runtime win-x64 --self-contained $(VersionArguments)" DotNetPath="$(DotNetPath)" />
 			<Copy From="$(InternalUnrealToolboxDeployProfile)" To="$(ServerToolsStagingDir_UnrealToolbox)/Deploy.json" Overwrite="true" ErrorIfNotFound="true" If="Exists('$(InternalUnrealToolboxDeployProfile)')"/>
@@ -189,12 +192,14 @@
 			<Tag Files="$(ServerToolsStagingDir_UnrealToolbox)/..." With="#UnrealToolboxFiles"/>
 		</Node>
 		<Node Name="Build UnrealToolbox Pre-Release" Requires="Build UnrealToolbox" Produces="#UnrealToolboxPreReleaseFiles">
+			<Error Message="Missing internal Unreal Toolbox pre-release deploy profile: $(InternalUnrealToolboxPreReleaseDeployProfile)" If="Exists('$(EpicInternalBuildMarker)') And !Exists('$(InternalUnrealToolboxPreReleaseDeployProfile)')"/>
 			<Delete Files="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/..."/>
 			<Copy From="$(ServerToolsStagingDir_UnrealToolbox)/..." To="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/..."/>
-			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.selfUpdate.toolId" Value="&quot;unreal-toolbox-prerelease&quot;"/>
-			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.telemetry.enabled" Value="true"/>
-			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.telemetry.dryRun" Value="true"/>
-			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.telemetry.buildChannel" Value="&quot;pre-release&quot;"/>
+			<Copy From="$(InternalUnrealToolboxPreReleaseDeployProfile)" To="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Overwrite="true" ErrorIfNotFound="true" If="Exists('$(InternalUnrealToolboxPreReleaseDeployProfile)')"/>
+			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.selfUpdate.toolId" Value="&quot;unreal-toolbox-prerelease&quot;" If="!Exists('$(InternalUnrealToolboxPreReleaseDeployProfile)')"/>
+			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.telemetry.enabled" Value="true" If="!Exists('$(InternalUnrealToolboxPreReleaseDeployProfile)')"/>
+			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.telemetry.dryRun" Value="true" If="!Exists('$(InternalUnrealToolboxPreReleaseDeployProfile)')"/>
+			<WriteJsonValue File="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Deploy.json" Key="$.telemetry.buildChannel" Value="&quot;pre-release&quot;" If="!Exists('$(InternalUnrealToolboxPreReleaseDeployProfile)')"/>
 			<Tag Files="$(ServerToolsStagingDir_UnrealToolboxPreRelease)/..." With="#UnrealToolboxPreReleaseFiles"/>
 		</Node>
 		<Node Name="Build UnrealToolbox Msi" Requires="Build UnrealToolbox" Produces="#UnrealToolboxMsiFiles">

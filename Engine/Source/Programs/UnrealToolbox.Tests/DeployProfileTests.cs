@@ -31,6 +31,7 @@ namespace UnrealToolbox.Tests
 			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
 			Assert.False(settings.Telemetry.Enabled);
+			Assert.Equal("dev", settings.Telemetry.BuildChannel);
 			Assert.Equal(String.Empty, settings.Telemetry.EndpointUrl);
 			Assert.Empty(settings.ToolExtensions.Hosts);
 			Assert.Empty(settings.ToolExtensions.Sources);
@@ -55,7 +56,27 @@ namespace UnrealToolbox.Tests
 			Assert.StartsWith("https://", settings.GitHubMarketplace.DefaultServerUrl, StringComparison.OrdinalIgnoreCase);
 			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
-			Assert.False(settings.Telemetry.Enabled);
+			Assert.True(settings.Telemetry.Enabled);
+			Assert.False(settings.Telemetry.DryRun);
+			Assert.Equal("release", settings.Telemetry.BuildChannel);
+		}
+
+		[Fact]
+		public void InternalPreReleaseDeployProfileUsesPreReleaseChannel()
+		{
+			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "Deploy.PreRelease.json");
+			if (deployProfile == null)
+			{
+				return;
+			}
+
+			string content = File.ReadAllText(deployProfile.FullName);
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(content, s_jsonSerializerOptions)!;
+
+			Assert.Equal("unreal-toolbox-prerelease", settings.SelfUpdate.ToolId);
+			Assert.Equal("pre-release", settings.Telemetry.BuildChannel);
+			Assert.NotEmpty(settings.ToolExtensions.Hosts);
+			Assert.NotEmpty(settings.ToolExtensions.Sources);
 		}
 
 		[Fact]
