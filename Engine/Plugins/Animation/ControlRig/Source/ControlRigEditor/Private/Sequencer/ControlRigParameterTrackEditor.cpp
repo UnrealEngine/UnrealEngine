@@ -579,6 +579,7 @@ FControlRigParameterTrackEditor::~FControlRigParameterTrackEditor()
 
 	UE::ControlRigEditor::Private::ClearTimer(DeactivateModeHandle);
 	UE::ControlRigEditor::Private::ClearTimer(ActivateModeHandle);
+	UE::ControlRigEditor::Private::ClearTimer(UpdateSelectionTimerHandle);
 }
 
 
@@ -811,6 +812,7 @@ void FControlRigParameterTrackEditor::OnRelease()
 	
 	UE::ControlRigEditor::Private::ClearTimer(DeactivateModeHandle);
 	UE::ControlRigEditor::Private::ClearTimer(ActivateModeHandle);
+	UE::ControlRigEditor::Private::ClearTimer(UpdateSelectionTimerHandle);
 }
 
 TSharedRef<ISequencerTrackEditor> FControlRigParameterTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> InSequencer)
