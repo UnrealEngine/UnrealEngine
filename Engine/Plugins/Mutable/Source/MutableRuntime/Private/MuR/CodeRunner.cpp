@@ -302,7 +302,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				UE_LOGF(LogMutableCore, Error, "Trying to load an invalid USkeletaMesh object.");
-				check(false);
 			}
 		}
 		else
@@ -7855,6 +7854,8 @@ namespace UE::Mutable::Private
 					TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 					TManagedPtr<FSkeletalMesh> PassthroughMesh = MakeManaged<FSkeletalMesh>();
+					PassthroughMesh->PassthroughObject = nullptr;
+
 					if (Object)
 					{
 						PassthroughMesh->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(CastChecked<USkeletalMesh>(Object.Get()));
