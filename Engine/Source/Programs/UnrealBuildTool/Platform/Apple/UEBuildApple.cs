@@ -87,10 +87,22 @@ namespace UnrealBuildTool
 		public int MaxNumTlsSlots = 0;
 		
 		/// <summary>
-		/// Max number threads that can use FApplePlatformTLS at one time.
+		/// Max number threads that can use FApplePlatformTLS at one time. A value of 0 or less means no cap.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
-		public int MaxNumThreadsWithTlsSlots = 0;
+		public int ThreadsWithTlsSlotsMax = 0;
+
+		/// <summary>
+		/// Number of threads served from FApplePlatformTLS's statically reserved buffer before falling back to dynamic allocation.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
+		public int ThreadsWithTlsSlotsInitial = 128;
+
+		/// <summary>
+		/// Number of ThreadDatas allocated at a time when FApplePlatformTLS runs out of ThreadData to serve threads.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
+		public int ThreadsWithTlsSlotsBatchSize = 128;
 	}
 
 	/// <summary>
@@ -128,11 +140,13 @@ namespace UnrealBuildTool
 		public bool bEnableContactsManager => Inner.bEnableContactsManager;
 		public bool bUsePortableToolchain => Inner.bUsePortableToolchain;
 		public int MaxNumTlsSlots => Inner.MaxNumTlsSlots;
-		public int MaxNumThreadsWithTlsSlots => Inner.MaxNumThreadsWithTlsSlots;
+		public int ThreadsWithTlsSlotsMax => Inner.ThreadsWithTlsSlotsMax;
+		public int ThreadsWithTlsSlotsInitial => Inner.ThreadsWithTlsSlotsInitial;
+		public int ThreadsWithTlsSlotsBatchSize => Inner.ThreadsWithTlsSlotsBatchSize;
 #pragma warning restore CS1591
 		#endregion
 	}
-	
+
 	/// <summary>
 	/// Architecture config for Apple platforms
 	/// </summary>
@@ -261,8 +275,14 @@ namespace UnrealBuildTool
 			
 			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
 			CompileEnvironment.Definitions.Add("UE_PLATFORM_APPLE=1");
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + Target.MacPlatform.MaxNumTlsSlots.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS=" + Target.MacPlatform.MaxNumThreadsWithTlsSlots.ToString());
+			int ClampedMaxNumTLSSlots = Math.Max(0, Target.MacPlatform.MaxNumTlsSlots);
+			int ClampedThreadsWithTlsSlotsMax = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsMax);
+			int ClampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsInitial);
+			int ClampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsBatchSize);
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + ClampedMaxNumTLSSlots.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + ClampedThreadsWithTlsSlotsMax.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + ClampedThreadsWithTlsSlotsInitial.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + ClampedThreadsWithTlsSlotsBatchSize.ToString());
 
 			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bool bUseSwiftUIMain, out _);
 			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));

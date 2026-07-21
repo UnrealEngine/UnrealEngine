@@ -17,14 +17,20 @@
 namespace GenericPlatformTLS_Private
 {
 	/** A cap to the number of threads. If non-zero, attemping to use more threads than this will fatally assert. */
-	inline constexpr uint32 MaxThreadsToSupport = 0;
+	constexpr uint32 MaxThreadsToSupport = PLATFORM_THREADS_WITH_TLS_SLOTS_MAX;
 	/**
 	 * How many per-thread datas are initially allocated. These are populated via global static memory and do
 	 * not use dynamic allocation.
 	 */
-	inline constexpr uint32 InitialThreadCount = 128;
-	/** How many new datas are allocated whenever we run out of existing ones; this uses dynamic allocation. */
-	inline constexpr uint32 ThreadAllocationBatchSize = 128;
+	constexpr uint32 InitialThreadCount = PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL;
+	/**
+	 * How many new datas are allocated whenever we run out of existing ones; this uses dynamic allocation.
+	 * MinBatchSize is 1 (some callsites assume we get at least one new element). If preventing dynamic allocation
+	 * is desired, set MaxThreadsToSupport == InitialThreadCount, which will cause a fatal assertion about too many
+	 * threads when we run out of InitialThreadCount.
+	 */
+	constexpr uint32 ThreadAllocationBatchSize = (PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE) > 0
+		? (PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE) : 1U;
 }
 
 namespace UE::PlatformTLS

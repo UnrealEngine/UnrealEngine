@@ -9,7 +9,8 @@
 namespace GenericPlatformTLS_Private
 {
 	inline constexpr uint32 MaxSlots = PLATFORM_MAX_NUM_TLS_SLOTS; // how many slots are available
-	inline constexpr uint32 MaxThreads = PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS; // how many threads can use TLS
+	UE_DEPRECATED(6.0, "Thread count no longer requires a static limit. Parameters that control the new algorithm are declared privately in GenericPlatformTLS.cpp.")
+	inline constexpr uint32 MaxThreads = 999999;
 }
 
 #endif

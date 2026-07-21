@@ -749,10 +749,22 @@ namespace UnrealBuildTool
 		public int MaxNumTlsSlots = 0;
 
 		/// <summary>
-		/// Max number threads that can use FWindowsPlatformTLS at one time.
+		/// Max number threads that can use FWindowsPlatformTLS at one time. A value of 0 or less means no cap.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
-		public int MaxNumThreadsWithTlsSlots = 0;
+		public int ThreadsWithTlsSlotsMax = 0;
+
+		/// <summary>
+		/// Number of threads served from FWindowsPlatformTLS's statically reserved buffer before falling back to dynamic allocation.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
+		public int ThreadsWithTlsSlotsInitial = 128;
+
+		/// <summary>
+		/// Number of ThreadDatas allocated at a time when FWindowsPlatformTLS runs out of ThreadData to serve threads.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
+		public int ThreadsWithTlsSlotsBatchSize = 128;
 
 		/// <summary>
 		/// Determines the amount of memory that the compiler allocates to construct precompiled headers (/Zm).
@@ -1163,7 +1175,11 @@ namespace UnrealBuildTool
 
 		public int MaxNumTlsSlots => Inner.MaxNumTlsSlots;
 
-		public int MaxNumThreadsWithTlsSlots => Inner.MaxNumThreadsWithTlsSlots;
+		public int ThreadsWithTlsSlotsMax => Inner.ThreadsWithTlsSlotsMax;
+
+		public int ThreadsWithTlsSlotsInitial => Inner.ThreadsWithTlsSlotsInitial;
+
+		public int ThreadsWithTlsSlotsBatchSize => Inner.ThreadsWithTlsSlotsBatchSize;
 
 #pragma warning restore CS1591
 		#endregion
@@ -2143,8 +2159,14 @@ namespace UnrealBuildTool
 
 			LinkEnvironment.ModuleDefinitionFile = Target.WindowsPlatform.ModuleDefinitionFile;
 
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumTlsSlots.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS=" + Target.WindowsPlatform.MaxNumThreadsWithTlsSlots.ToString());
+			int ClampedMaxNumTLSSlots = Math.Max(0, Target.WindowsPlatform.MaxNumTlsSlots);
+			int ClampedThreadsWithTlsSlotsMax = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsMax);
+			int ClampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsInitial);
+			int ClampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsBatchSize);
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + ClampedMaxNumTLSSlots.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + ClampedThreadsWithTlsSlotsMax.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + ClampedThreadsWithTlsSlotsInitial.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + ClampedThreadsWithTlsSlotsBatchSize.ToString());
 		}
 
 		/// <inheritdoc/>
