@@ -57,8 +57,6 @@ namespace verse {
 	class listenable;
 	class mesh;
 	class material;
-	class player_primitive_data_payload;
-	class player_primitive_data_context;
 	class transform_component;
 	struct overlap_hit;
 	class FVerseRigidBody;
@@ -270,11 +268,11 @@ namespace verse {
 		void SetMeshDrawCommandStatsCategory(FName) {}
 #endif // MESH_DRAW_COMMAND_STATS
 
-		void OnPredictsFuncRegistered(const FPredictsFuncRegistration& Reg);
-		UE_API void RecomputePlayerPrimitiveData(TNonNullPtr<verse::player_primitive_data_payload> UserData);
-
-		TVal<TNonNullPtr<subscribable_event_intrnl>> PlayerPrimitiveDataTransportEvent = EDefaultConstructNonNullPtr::UnsafeDoNotUse;
-		TVal<TInterfaceInstance<verse::listenable>> ComputePlayerPrimitiveDataEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		// Per-player Custom Primitive Data support. player_primitive_data_component (on the same entity) writes the
+		// mesh's CPD through these: GetCustomPrimitiveDataForWrite() returns the live buffer to write into, and
+		// FlushCustomPrimitiveDataToScene() pushes it to the renderer after the per-player callback pass.
+		UE_API FCustomPrimitiveData* GetCustomPrimitiveDataForWrite();
+		UE_API void FlushCustomPrimitiveDataToScene();
 
 	protected:
 		mutable FMeshEntityComponentEvent OnMaterialsChangedEvent;
@@ -337,10 +335,6 @@ namespace verse {
 		UE_API void OnRep_CanAffectNavigationInternal();
 		UE_API void OnRep_QueryableInternal();
 		UE_API void OnRep_VisibleInternal();
-
-		// Listener entries in the predicts module are keyed by the ContextObject (here, PlayerPrimitiveDataTransportEvent) and reaped when that UObject is garbage-collected.
-		// PlayerPrimitiveDataTransportEvent is a sub-object of this component, so we never need an explicit Remove call.
-		FDelegateHandle OnPredictsFuncRegisteredHandle;
 
 		// Handles for the ListenersChanged callbacks registered on the entered/exited overlap events (server-side path,
 		// only used when mesh_component.OverlapUpdateConnector.UpdateOnOverlapSubscriptionChanged is enabled).
