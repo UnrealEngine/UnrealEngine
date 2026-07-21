@@ -44,8 +44,8 @@ struct FLogCategoryFilterRow
 	bool bSnapshotApplied = false;
 
 	/**
-	 * Project PackedState into the "recording verbosity" view shown by the Recording column.
-	 * Returns UnknownVerbosity (ELogVerbosity::NumVerbosity) when the row has not yet been hydrated from a remote response, so the MakeVerbosityCell helper renders the "(unknown)" sentinel correctly.
+	 * Project PackedState into the "recording verbosity" view shown by the Recording verbosity column.
+	 * Returns UnknownVerbosity (ELogVerbosity::NumVerbosity) when the row has not yet been hydrated from a remote response, so the verbosity-combo cell renders the "(unknown)" sentinel correctly.
 	 * Otherwise: NoLogging when recording is off; the recording max verbosity when recording is on.
 	 */
 	ELogVerbosity::Type GetRecordingVerbosity() const
@@ -102,13 +102,34 @@ private:
 	void BuildHeaderRow();
 	void BuildSwitcher();
 
-	/** Build the toolbar row above the category list: primary recording-filter toggle, display-filter toggle, selected-objects toggle, scalability submenu. */
+	/** Build the super-header band above the table: per-group title, "Filter by verbosity" cap toggle, and "Apply verbosity" bulk menu. Widths mirror the columns so it aligns. */
+	[[nodiscard]] TSharedRef<SWidget> BuildGroupBand();
+
+	/** Bulk-apply verbosity dropdown used in the group band; applies OnPick(verbosity) to the enabled filtered rows. */
+	[[nodiscard]] TSharedRef<SWidget> MakeBulkVerbosityMenuButton(const FText& InTooltipText, TFunction<void(ELogVerbosity::Type)> OnPick, TAttribute<bool> bIsEnabled);
+
+	/** Build the toolbar row above the category list: selected-objects toggle, HUD-log-lines toggle, scalability and settings submenus. The verbosity-cap toggles now live in the column group headers. */
 	[[nodiscard]] TSharedRef<SWidget> BuildToolbarRow();
 
 	void OnSearchTextChanged(const FText& InText);
 
 	void MeasureCategoryColumnWidth();
 	FOptionalSize GetTotalWidth() const;
+
+	/** Recording verbosity column width: wide (holds the combo) when the recording cap is on, narrow when off. */
+	float GetRecordingVerbosityColumnWidth() const;
+
+	/** Display verbosity column width: wide when the display cap is on, narrow when off. */
+	float GetDisplayVerbosityColumnWidth() const;
+
+	/** Recording group width: toggle + label + verbosity columns. Drives the band panel + tint band widths. */
+	float GetRecordingGroupWidth() const;
+
+	/** Display group width: toggle + label + verbosity columns. */
+	float GetDisplayGroupWidth() const;
+
+	/** Display band/tint width: fills the remaining panel width so the rightmost group reaches the edge (over the scrollbar strip + MinPanelWidth floor slack). */
+	float GetDisplayBandWidth() const;
 
 	void SetUseVerbosityLevelFiltering(bool bEnable);
 	void SetRecordingColumnVisibility(bool bVisible);
@@ -242,6 +263,12 @@ private:
 	float CategoryColumnWidth = DefaultCategoryColumnWidth;
 
 	bool bUsingVerbosityFilterWhenRecording = false;
+
+	/**
+	 * Tracks the recording columns' shown/hidden state so GetTotalWidth can size the box without re-deriving remote support.
+	 * Recording columns show whenever the remote supports recording (independent of bUsingVerbosityFilterWhenRecording); the verbosity combo hides and the column shrinks when the cap is off.
+	 */
+	bool bRecordingColumnsVisible = false;
 	static constexpr int32 SwitcherSlotIndexForWaitingState = 0;
 	static constexpr int32 SwitcherSlotIndexForReadyState = 1;
 	static constexpr int32 SwitcherSlotIndexForNoConnectionState = 2;

@@ -227,7 +227,7 @@ struct FVisualLoggerFilterSnapshotResponseMessage
 
 	/**
 	 * Mirrors FVisualLogger::bUseVerbosityFilterWhenRendering on the remote at the time of the snapshot.
-	 * Symmetric counterpart of bUseVerbosityFilterWhenRecording for the immediate-render path.
+	 * Symmetric counterpart of bUseVerbosityFilterWhenRecording for the render-side verbosity filter (which gates both live immediate render and trace replay on the consuming process).
 	 * False on remotes built with UE_DEBUG_RENDERING_ENABLED=0 (the atomic does not exist there).
 	 */
 	UPROPERTY()

@@ -357,9 +357,12 @@ public:
 
 #if UE_DEBUG_RENDERING_ENABLED
 	/**
-	 * Immediate-render primary verbosity-filter toggle.
-	 *   false (default): immediate-render ignores the per-category RenderingMaxVerbosity cap and dispatches every verbosity to sinks.
-	 *   true           : immediate-render honors RenderingMaxVerbosity (seeded from FLogCategoryBase::GetVerbosity() at first touch).
+	 * Rendering-side per-category verbosity-filter toggle. Governs both render paths and the HUD log-line text:
+	 *   - Immediate render (live PIE): the per-shape bRender dispatch in ResolveAndCheckFilter, and the HUD log lines echoed via FVLogCanvasEchoDevice.
+	 *   - Trace replay (RewindDebugger / PIE paused): each recorded shape and HUD log line via FVisualLogEntryRenderer::RenderLogEntry and AVLogRenderingActor::MatchCategoryFilters.
+	 *   false (default): the per-category RenderingMaxVerbosity cap is ignored (every verbosity renders); the per-category render enable (bShouldRender) still applies.
+	 *   true           : the cap is honored (seeded from FLogCategoryBase::GetVerbosity() at first touch); bShouldRender still applies.
+	 * Independent of bShouldRender and the legacy block-all/allow-list (those apply in both states). Mirrors the recording-side toggle.
 	 */
 	static UE_API bool IsUsingVerbosityFilterWhenRendering();
 	static UE_API void SetUseVerbosityFilterWhenRenderingState(bool bUse);
@@ -876,8 +879,8 @@ public:
 	static UE_API void SetImmediateRenderEnabled(bool bInImmediateRenderEnabled);
 
 	/**
-	 * Per-Owner allow-list for the immediate-render path.
-	 * bEnabled=false (or an empty array) restores the default of drawing every shape.
+	 * Per-Owner allow-list for the immediate-render path (world-space shapes and the HUD log-lines).
+	 * bEnabled=false (or an empty array) restores the default of drawing everything.
 	 * The redirect chain is resolved to the terminal owner at push time: every REDIRECT_OBJECT_TO_VLOG child whose resolved parent is in SelectedObjects is added to the published set.
 	 * Intermediate nodes in a multi-hop chain are not covered; the walk stops at the terminal owner (matches the recording-side resolution).
 	 * Staleness: a REDIRECT_OBJECT_TO_VLOG registered AFTER this call is not auto-propagated; the caller must re-push to pick it up.

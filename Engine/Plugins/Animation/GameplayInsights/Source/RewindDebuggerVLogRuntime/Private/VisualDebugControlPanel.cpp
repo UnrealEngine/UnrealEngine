@@ -409,8 +409,12 @@ void FVisualDebugControlPanel::ApplyBulkRecordingVerbosity(const int32 Verbosity
 		if (Entries.IsValidIndex(EntryIndex))
 		{
 			FFilterEntry& Entry = Entries[EntryIndex];
-			FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, Verbosity);
-			Entry.RecordingVerbosityIndex = VerbosityIndex;
+			// Verbosity-only, enabled-only: skip categories that are not recording so a disabled category keeps its own verbosity; never flips the enable bit.
+			if (Entry.bShouldRecord)
+			{
+				FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, Verbosity);
+				Entry.RecordingVerbosityIndex = VerbosityIndex;
+			}
 		}
 	}
 }
@@ -425,8 +429,12 @@ void FVisualDebugControlPanel::ApplyBulkRenderingVerbosity(const int32 Verbosity
 		if (Entries.IsValidIndex(EntryIndex))
 		{
 			FFilterEntry& Entry = Entries[EntryIndex];
-			FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, Verbosity);
-			Entry.RenderingVerbosityIndex = VerbosityIndex;
+			// Verbosity-only, enabled-only: skip categories that are not rendering so a disabled category keeps its own verbosity; never flips the enable bit.
+			if (Entry.bShouldRender)
+			{
+				FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, Verbosity);
+				Entry.RenderingVerbosityIndex = VerbosityIndex;
+			}
 		}
 	}
 }
@@ -464,8 +472,12 @@ void FVisualDebugControlPanel::SetAllFilteredRecordLabel(const bool bRecordLabel
 		if (Entries.IsValidIndex(EntryIndex))
 		{
 			FFilterEntry& Entry = Entries[EntryIndex];
-			FVisualLogger::SetCategoryRecordLabel(Entry.CategoryName, bRecordLabel);
-			Entry.bRecordLabel = bRecordLabel;
+			// Enabled-only: a label rides its shape, so only touch categories that are currently recording.
+			if (Entry.bShouldRecord)
+			{
+				FVisualLogger::SetCategoryRecordLabel(Entry.CategoryName, bRecordLabel);
+				Entry.bRecordLabel = bRecordLabel;
+			}
 		}
 	}
 }
@@ -477,8 +489,12 @@ void FVisualDebugControlPanel::SetAllFilteredRenderLabel(const bool bRenderLabel
 		if (Entries.IsValidIndex(EntryIndex))
 		{
 			FFilterEntry& Entry = Entries[EntryIndex];
-			FVisualLogger::SetCategoryRenderLabel(Entry.CategoryName, bRenderLabel);
-			Entry.bRenderLabel = bRenderLabel;
+			// Enabled-only: a label rides its shape, so only touch categories that are currently rendering.
+			if (Entry.bShouldRender)
+			{
+				FVisualLogger::SetCategoryRenderLabel(Entry.CategoryName, bRenderLabel);
+				Entry.bRenderLabel = bRenderLabel;
+			}
 		}
 	}
 }
@@ -946,11 +962,18 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 					SlateIM::Padding(RowOnOffCellPadding);
 					if (SlateIM::CheckBox(Entry.bShouldRecord))
 					{
+						// Enabling a category whose cap is NoLogging would record nothing; promote it to All so the enable is meaningful (mirrors SLogCategoryFilter).
+						if (Entry.bShouldRecord && OptionIndexToVerbosity(Entry.RecordingVerbosityIndex) == ELogVerbosity::NoLogging)
+						{
+							Entry.RecordingVerbosityIndex = static_cast<int32>(ELogVerbosity::All);
+							FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, ELogVerbosity::All);
+						}
 						FVisualLogger::SetCategoryShouldRecord(Entry.CategoryName, Entry.bShouldRecord);
 					}
 
 					{
-						FScopedDisabled DisabledScope(!bRecordingVerbosityActive);
+						// Verbosity picker is live only when the category records AND the recording "Filter by verbosity" toggle is on (the cap is bypassed otherwise, so the picker would be inert). The enable checkbox stays live.
+						FScopedDisabled DisabledScope(!bRecordingVerbosityActive || !Entry.bShouldRecord);
 						LayoutVCenter();
 						SlateIM::MinWidth(VerbosityColumnWidth);
 						if (SlateIM::ComboBox(VerbosityOptions, Entry.RecordingVerbosityIndex, false))
@@ -959,11 +982,15 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 						}
 					}
 
-					LayoutCenter();
-					SlateIM::Padding(RowLabelCellPadding);
-					if (SlateIM::CheckBox(Entry.bRecordLabel))
 					{
-						FVisualLogger::SetCategoryRecordLabel(Entry.CategoryName, Entry.bRecordLabel);
+						// Label checkbox is live only while the category records - the label rides its shape, so it is moot when record is off.
+						FScopedDisabled DisabledScope(!Entry.bShouldRecord);
+						LayoutCenter();
+						SlateIM::Padding(RowLabelCellPadding);
+						if (SlateIM::CheckBox(Entry.bRecordLabel))
+						{
+							FVisualLogger::SetCategoryRecordLabel(Entry.CategoryName, Entry.bRecordLabel);
+						}
 					}
 #endif
 
@@ -972,11 +999,18 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 					SlateIM::Padding(RowOnOffCellPadding);
 					if (SlateIM::CheckBox(Entry.bShouldRender))
 					{
+						// Enabling a category whose cap is NoLogging would render nothing; promote it to All so the enable is meaningful (mirrors SLogCategoryFilter).
+						if (Entry.bShouldRender && OptionIndexToVerbosity(Entry.RenderingVerbosityIndex) == ELogVerbosity::NoLogging)
+						{
+							Entry.RenderingVerbosityIndex = static_cast<int32>(ELogVerbosity::All);
+							FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, ELogVerbosity::All);
+						}
 						FVisualLogger::SetCategoryShouldRender(Entry.CategoryName, Entry.bShouldRender);
 					}
 
 					{
-						FScopedDisabled DisabledScope(!bRenderingVerbosityActive);
+						// Verbosity picker is live only when the category renders AND the display "Filter by verbosity" toggle is on (the cap is bypassed otherwise, so the picker would be inert). The enable checkbox stays live.
+						FScopedDisabled DisabledScope(!bRenderingVerbosityActive || !Entry.bShouldRender);
 						LayoutVCenter();
 						SlateIM::MinWidth(VerbosityColumnWidth);
 						if (SlateIM::ComboBox(VerbosityOptions, Entry.RenderingVerbosityIndex, false))
@@ -985,11 +1019,15 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 						}
 					}
 
-					LayoutCenter();
-					SlateIM::Padding(RowLabelCellPadding);
-					if (SlateIM::CheckBox(Entry.bRenderLabel))
 					{
-						FVisualLogger::SetCategoryRenderLabel(Entry.CategoryName, Entry.bRenderLabel);
+						// Label checkbox is live only while the category renders - the label rides its shape, so it is moot when render is off.
+						FScopedDisabled DisabledScope(!Entry.bShouldRender);
+						LayoutCenter();
+						SlateIM::Padding(RowLabelCellPadding);
+						if (SlateIM::CheckBox(Entry.bRenderLabel))
+						{
+							FVisualLogger::SetCategoryRenderLabel(Entry.CategoryName, Entry.bRenderLabel);
+						}
 					}
 #endif
 				}

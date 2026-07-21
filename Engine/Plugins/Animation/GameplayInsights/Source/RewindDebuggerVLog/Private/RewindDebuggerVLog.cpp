@@ -117,16 +117,15 @@ static TUniquePtr<FVLogCanvasEchoDevice> GCanvasEchoDevice;
 bool MatchCategoryFilters(const FName& CategoryName, const ELogVerbosity::Type Verbosity)
 {
 #if UE_DEBUG_RENDERING_ENABLED
-	// Primary "Use display filters" toggle (FVisualLogger::bUseVerbosityFilterWhenRendering) is the process-wide kill-switch for the display side.
-	// When false, every per-category gate is bypassed and the trace-replay path renders everything
-	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
-	{
-		return true;
-	}
+	// The display "Filter by verbosity" toggle governs only the per-category verbosity cap; the per-category render enable (bShouldRender) always applies.
+	// Matches the immediate path (FVisualLogger::ShouldEmit) so both render paths behave identically.
+	const bool bApplyVerbosityCap = FVisualLogger::IsUsingVerbosityFilterWhenRendering();
+#else
+	constexpr bool bApplyVerbosityCap = false;
 #endif // UE_DEBUG_RENDERING_ENABLED
 	if (const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName))
 	{
-		return State->bShouldRender && Verbosity <= State->GetRenderingMaxVerbosity();
+		return State->bShouldRender && (!bApplyVerbosityCap || Verbosity <= State->GetRenderingMaxVerbosity());
 	}
 	return false;
 }
@@ -165,7 +164,7 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 						}
 						for (const FVisualLogLine& LogLine : Payload.LogLines)
 						{
-							// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both arms consistently.
+							// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both paths consistently.
 							if (!MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
 							{
 								continue;
@@ -299,13 +298,7 @@ void FRewindDebuggerVLog::Initialize()
 // Categories absent from UVisualLoggerUserSettings::DisplayCategoryStates default to no label (matches the "missing-entry = off" semantics used everywhere else in the display side).
 bool ShouldRenderLabelForCategory(const FName& CategoryName)
 {
-#if UE_DEBUG_RENDERING_ENABLED
-	// Same primary-toggle bypass as MatchCategoryFilters: when the display side is disabled wholesale, labels are part of "everything" that gets rendered.
-	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
-	{
-		return true;
-	}
-#endif // UE_DEBUG_RENDERING_ENABLED
+	// The per-category label enable always applies; the display "Filter by verbosity" toggle only affects the verbosity cap (handled in MatchCategoryFilters).
 	const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName);
 	return State != nullptr && State->bRenderLabel;
 }

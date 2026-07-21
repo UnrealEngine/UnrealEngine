@@ -50,16 +50,14 @@ void AVLogRenderingActor::IterateDebugShapes(TFunction<void(const FTimelineDebug
 bool AVLogRenderingActor::MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity) const
 {
 #if UE_DEBUG_RENDERING_ENABLED
-	// See RewindDebuggerVLog.cpp::MatchCategoryFilters - the primary "Use display filters" atomic is the
-	// process-wide kill-switch for the display side; bypass per-category state entirely when it is false.
-	if (!FVisualLogger::IsUsingVerbosityFilterWhenRendering())
-	{
-		return true;
-	}
+	// Matches FRewindDebuggerVLog::MatchCategoryFilters: the display "Filter by verbosity" toggle gates only the verbosity cap; the per-category render enable (bShouldRender) always applies.
+	const bool bApplyVerbosityCap = FVisualLogger::IsUsingVerbosityFilterWhenRendering();
+#else
+	constexpr bool bApplyVerbosityCap = false;
 #endif // UE_DEBUG_RENDERING_ENABLED
 	if (const FVisualLoggerCategoryDisplayState* State = GetDefault<UVisualLoggerUserSettings>()->FindCategoryDisplayState(CategoryName))
 	{
-		return State->bShouldRender && Verbosity <= State->GetRenderingMaxVerbosity();
+		return State->bShouldRender && (!bApplyVerbosityCap || Verbosity <= State->GetRenderingMaxVerbosity());
 	}
 	return false;
 }
