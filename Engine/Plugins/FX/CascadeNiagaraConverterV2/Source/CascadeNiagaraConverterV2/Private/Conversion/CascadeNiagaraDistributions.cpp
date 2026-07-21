@@ -14,6 +14,7 @@
 #include "NiagaraDataInterfaceVector2DCurve.h"
 #include "NiagaraDataInterfaceVectorCurve.h"
 
+#include "Distributions/Distribution.h"
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionFloatConstantCurve.h"
 #include "Distributions/DistributionFloatUniform.h"
@@ -306,6 +307,9 @@ namespace CascadeConv
 
 		// __convert_distribution_locked_axes.
 		UCascadeConvScriptInput* ConvertLockedAxes(UDistribution* Distribution, const FDistributionConversionOptions& O, EDistributionVectorLockFlags LockedAxes);
+
+		// Cascade parameter distribution -> a User.* parameter (registered on the system) with the input->output remap applied.
+		UCascadeConvScriptInput* ConvertParameterDistribution(UDistribution* Distribution, ECascadeConvDistributionValueType ValueType, const FDistributionConversionOptions& O);
 	}
 
 	void GetDistributionType(UDistribution* Distribution, ECascadeConvDistributionType& OutType, ECascadeConvDistributionValueType& OutValueType)
@@ -314,7 +318,10 @@ namespace CascadeConv
 		OutValueType = ECascadeConvDistributionValueType::NONE;
 		if (Distribution == nullptr) { return; }
 
-		if (Distribution->IsA<UDistributionFloatConstant>())			{ OutType = ECascadeConvDistributionType::Const; OutValueType = ECascadeConvDistributionValueType::Float; }
+		// Parameter distributions derive from the Constant types, so they MUST be tested before Const or they'd match it.
+		if (Distribution->IsA<UDistributionFloatParameterBase>())		{ OutType = ECascadeConvDistributionType::Parameter; OutValueType = ECascadeConvDistributionValueType::Float; }
+		else if (Distribution->IsA<UDistributionVectorParameterBase>())	{ OutType = ECascadeConvDistributionType::Parameter; OutValueType = ECascadeConvDistributionValueType::Vector; }
+		else if (Distribution->IsA<UDistributionFloatConstant>())		{ OutType = ECascadeConvDistributionType::Const; OutValueType = ECascadeConvDistributionValueType::Float; }
 		else if (Distribution->IsA<UDistributionVectorConstant>())		{ OutType = ECascadeConvDistributionType::Const; OutValueType = ECascadeConvDistributionValueType::Vector; }
 		else if (Distribution->IsA<UDistributionFloatConstantCurve>())	{ OutType = ECascadeConvDistributionType::ConstCurve; OutValueType = ECascadeConvDistributionValueType::Float; }
 		else if (Distribution->IsA<UDistributionVectorConstantCurve>())	{ OutType = ECascadeConvDistributionType::ConstCurve; OutValueType = ECascadeConvDistributionValueType::Vector; }
@@ -322,8 +329,6 @@ namespace CascadeConv
 		else if (Distribution->IsA<UDistributionVectorUniform>())		{ OutType = ECascadeConvDistributionType::Uniform; OutValueType = ECascadeConvDistributionValueType::Vector; }
 		else if (Distribution->IsA<UDistributionFloatUniformCurve>())	{ OutType = ECascadeConvDistributionType::UniformCurve; OutValueType = ECascadeConvDistributionValueType::Float; }
 		else if (Distribution->IsA<UDistributionVectorUniformCurve>())	{ OutType = ECascadeConvDistributionType::UniformCurve; OutValueType = ECascadeConvDistributionValueType::Vector; }
-		else if (Distribution->IsA<UDistributionFloatParameterBase>())	{ OutType = ECascadeConvDistributionType::Parameter; OutValueType = ECascadeConvDistributionValueType::Float; }
-		else if (Distribution->IsA<UDistributionVectorParameterBase>())	{ OutType = ECascadeConvDistributionType::Parameter; OutValueType = ECascadeConvDistributionValueType::Vector; }
 	}
 
 	void GetDistributionMinMaxValues(UDistribution* Distribution, bool& bOutSuccess, FVector& OutMinValue, FVector& OutMaxValue)
@@ -663,11 +668,7 @@ namespace CascadeConv
 			return ConvertCurve(Distribution, Type, ValueType, Options);
 
 		case ECascadeConvDistributionType::Parameter:
-			if (ValueType == ECascadeConvDistributionValueType::Float)
-			{
-				return CreateScriptInputLinkedParameter(TEXT("User.") + Cast<UDistributionFloatParameterBase>(Distribution)->ParameterName.ToString(), ECascadeConvScriptInputType::Float);
-			}
-			return CreateScriptInputLinkedParameter(TEXT("User.") + Cast<UDistributionVectorParameterBase>(Distribution)->ParameterName.ToString(), ECascadeConvScriptInputType::Vec3);
+			return ConvertParameterDistribution(Distribution, ValueType, Options);
 
 		default:
 			UE_LOG(LogFXConverterV2, Error, TEXT("Unknown distribution type encountered in CreateScriptInputForDistribution."));
@@ -677,6 +678,139 @@ namespace CascadeConv
 
 	namespace
 	{
+		// abs(x) via length((x,0,0)) — Niagara has no scalar-abs dynamic input.
+		UCascadeConvScriptInput* MakeAbsFloat(UCascadeConvScriptInput* Input)
+		{
+			UCascadeConvScriptContext* MakeVec = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeVector)));
+			MakeVec->SetParameter(TEXT("X"), Input);
+			MakeVec->SetParameter(TEXT("Y"), CreateScriptInputFloat(0.0f));
+			MakeVec->SetParameter(TEXT("Z"), CreateScriptInputFloat(0.0f));
+			UCascadeConvScriptContext* Length = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorLengthSafe)));
+			Length->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(MakeVec, ECascadeConvScriptInputType::Vec3));
+			return CreateScriptInputDynamic(Length, ECascadeConvScriptInputType::Float);
+		}
+
+		// Reproduce UDistribution*ParameterBase::GetValue's per-scalar remap: Direct -> raw; else (optional abs) then
+		// clamp to [MinIn,MaxIn] and map linearly to [MinOut,MaxOut] (constant MinOut when MaxIn<=MinIn, gradient 0).
+		UCascadeConvScriptInput* BuildRemappedFloat(UCascadeConvScriptInput* Link, float MinIn, float MaxIn, float MinOut, float MaxOut, DistributionParamMode Mode)
+		{
+			if (Mode == DPM_Direct)
+			{
+				return Link;
+			}
+			if (MaxIn <= MinIn)
+			{
+				return CreateScriptInputFloat(MinOut);
+			}
+
+			auto AddConst = [](UCascadeConvScriptInput* In, float C) -> UCascadeConvScriptInput*
+			{
+				UCascadeConvScriptContext* S = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddFloats)));
+				S->SetParameter(TEXT("A"), In);
+				S->SetParameter(TEXT("B"), CreateScriptInputFloat(C));
+				return CreateScriptInputDynamic(S, ECascadeConvScriptInputType::Float);
+			};
+			auto MulConst = [](UCascadeConvScriptInput* In, float C) -> UCascadeConvScriptInput*
+			{
+				UCascadeConvScriptContext* S = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+				S->SetParameter(TEXT("A"), In);
+				S->SetParameter(TEXT("B"), CreateScriptInputFloat(C));
+				return CreateScriptInputDynamic(S, ECascadeConvScriptInputType::Float);
+			};
+
+			UCascadeConvScriptInput* Cur = (Mode == DPM_Abs) ? MakeAbsFloat(Link) : Link;
+
+			// alpha = clamp((value - MinIn) / (MaxIn - MinIn), 0, 1)
+			if (MinIn != 0.0f) { Cur = AddConst(Cur, -MinIn); }
+			const float InRange = MaxIn - MinIn;
+			if (InRange != 1.0f) { Cur = MulConst(Cur, 1.0f / InRange); }
+			UCascadeConvScriptContext* Clamp = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_ClampFloat)));
+			Clamp->SetParameter(TEXT("Float"), Cur);
+			Clamp->SetParameter(TEXT("Min"), CreateScriptInputFloat(0.0f));
+			Clamp->SetParameter(TEXT("Max"), CreateScriptInputFloat(1.0f));
+			Cur = CreateScriptInputDynamic(Clamp, ECascadeConvScriptInputType::Float);
+
+			// output = MinOut + alpha * (MaxOut - MinOut)
+			const float OutRange = MaxOut - MinOut;
+			if (OutRange != 1.0f) { Cur = MulConst(Cur, OutRange); }
+			if (MinOut != 0.0f) { Cur = AddConst(Cur, MinOut); }
+			return Cur;
+		}
+
+		// Vector remap: per component (ParamModes can differ per axis), extract -> BuildRemappedFloat -> MakeVector.
+		UCascadeConvScriptInput* BuildRemappedVector(const FString& UserName, const FVector& MinIn, const FVector& MaxIn, const FVector& MinOut, const FVector& MaxOut, const TEnumAsByte<DistributionParamMode> Modes[3])
+		{
+			if (Modes[0] == DPM_Direct && Modes[1] == DPM_Direct && Modes[2] == DPM_Direct)
+			{
+				return CreateScriptInputLinkedParameter(UserName, ECascadeConvScriptInputType::Vec3);
+			}
+
+			const TCHAR* Channels[3] = { TEXT("X"), TEXT("Y"), TEXT("Z") };
+			auto Component = [&](int32 Idx) -> UCascadeConvScriptInput*
+			{
+				// A fresh linked input per component (SetParameter takes ownership of the input's clipboard data).
+				UCascadeConvScriptContext* Extract = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
+				Extract->SetParameter(TEXT("Vector"), CreateScriptInputLinkedParameter(UserName, ECascadeConvScriptInputType::Vec3));
+				Extract->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vec3Channel, Channels[Idx]));
+				UCascadeConvScriptInput* Comp = CreateScriptInputDynamic(Extract, ECascadeConvScriptInputType::Float);
+				return BuildRemappedFloat(Comp, (float)MinIn[Idx], (float)MaxIn[Idx], (float)MinOut[Idx], (float)MaxOut[Idx], Modes[Idx]);
+			};
+
+			UCascadeConvScriptContext* Make = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeVector)));
+			Make->SetParameter(TEXT("X"), Component(0));
+			Make->SetParameter(TEXT("Y"), Component(1));
+			Make->SetParameter(TEXT("Z"), Component(2));
+			return CreateScriptInputDynamic(Make, ECascadeConvScriptInputType::Vec3);
+		}
+
+		UCascadeConvScriptInput* ConvertParameterDistribution(UDistribution* Distribution, ECascadeConvDistributionValueType ValueType, const FDistributionConversionOptions& O)
+		{
+			auto Register = [](const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData)
+			{
+				if (UCascadeConvSystemContext* Ctx = GetActiveConversion())
+				{
+					Ctx->RegisterUserParameter(UserName, Type, DefaultData);
+				}
+			};
+
+			if (ValueType == ECascadeConvDistributionValueType::Float)
+			{
+				UDistributionFloatParameterBase* P = Cast<UDistributionFloatParameterBase>(Distribution);
+				if (P == nullptr) { return CreateScriptInputFloat(0.0f); }
+				// No parameter name to link to: fall back to the constant default rather than a broken "User." link.
+				if (P->ParameterName.IsNone()) { return ExpandValueWidth(CreateScriptInputFloat(P->Constant), O.TargetTypeWidth); }
+
+				const FString UserName = TEXT("User.") + P->ParameterName.ToString();
+				const float Default = P->Constant;
+				Register(UserName, FNiagaraTypeDefinition::GetFloatDef(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(float)));
+
+				UCascadeConvScriptInput* Link = CreateScriptInputLinkedParameter(UserName, ECascadeConvScriptInputType::Float);
+				UCascadeConvScriptInput* Result = BuildRemappedFloat(Link, P->MinInput, P->MaxInput, P->MinOutput, P->MaxOutput, P->ParamMode);
+				return ExpandValueWidth(Result, O.TargetTypeWidth);
+			}
+
+			UDistributionVectorParameterBase* V = Cast<UDistributionVectorParameterBase>(Distribution);
+			if (V == nullptr) { return CreateScriptInputVector(FVector::ZeroVector); }
+			if (V->ParameterName.IsNone()) { return MakeConstInput(FVal::Vec(V->Constant), O); }
+
+			const FString UserName = TEXT("User.") + V->ParameterName.ToString();
+			const FVector3f Default(V->Constant);
+			Register(UserName, FNiagaraTypeDefinition::GetVec3Def(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(FVector3f)));
+
+			UCascadeConvScriptInput* Result = BuildRemappedVector(UserName, V->MinInput, V->MaxInput, V->MinOutput, V->MaxOutput, V->ParamModes);
+
+			// Honor a requested single-component extraction, consistent with the other distribution cases.
+			if (O.TargetVectorComponent != EComp::None)
+			{
+				const TCHAR* Ch = (O.TargetVectorComponent == EComp::Y) ? TEXT("Y") : (O.TargetVectorComponent == EComp::Z) ? TEXT("Z") : TEXT("X");
+				UCascadeConvScriptContext* Extract = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
+				Extract->SetParameter(TEXT("Vector"), Result);
+				Extract->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vec3Channel, Ch));
+				return ExpandValueWidth(CreateScriptInputDynamic(Extract, ECascadeConvScriptInputType::Float), O.TargetTypeWidth);
+			}
+			return ExpandValueWidth(Result, O.TargetTypeWidth);
+		}
+
 		UCascadeConvScriptInput* ConvertLockedAxes(UDistribution* Distribution, const FDistributionConversionOptions& O, EDistributionVectorLockFlags LockedAxes)
 		{
 			FDistributionConversionOptions Opt2; // double component

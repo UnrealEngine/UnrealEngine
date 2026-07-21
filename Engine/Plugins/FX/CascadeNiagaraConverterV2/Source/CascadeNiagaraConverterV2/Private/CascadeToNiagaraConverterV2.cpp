@@ -250,13 +250,34 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	FScopedSlowTask EmitterTask(static_cast<float>(NumEmitters + 1), FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmittersFmt", "Converting \"{0}\"..."), FText::FromString(CascadeSystem->GetName())));
 	EmitterTask.MakeDialog();
 
+	// Make this the active conversion so distribution helpers can register User.* parameters (parameter distributions).
+	CascadeConv::FScopedActiveConversion ActiveConversion(SystemCtx);
+
+	bool bKillEmittersOnDeactivate = false;
+	bool bCompleteEmittersOnDeactivate = false;
 	for (UParticleEmitter* CascadeEmitter : CascadeSystem->Emitters)
 	{
-		if (CascadeEmitter != nullptr)
+		if (CascadeEmitter == nullptr)
 		{
-			EmitterTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmitterFmt", "Converting emitter \"{0}\"..."), FText::FromName(CascadeEmitter->GetEmitterName())));
-			ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport, Options);
+			continue;
 		}
+
+		EmitterTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmitterFmt", "Converting emitter \"{0}\"..."), FText::FromName(CascadeEmitter->GetEmitterName())));
+		ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport, Options);
+
+		UParticleLODLevel* Lod = CascadeEmitter->GetLODLevel(0);
+		if (Lod && Lod->RequiredModule)
+		{
+			bKillEmittersOnDeactivate |= Lod->RequiredModule->bKillOnDeactivate;
+			bCompleteEmittersOnDeactivate |= !Lod->RequiredModule->bKillOnDeactivate;
+		}
+	}
+
+	// Cascade bKillOnDeactivate -> Niagara System State "Inactive Response" (Kill vs the default Complete). Niagara has one
+	// system-wide reaction, so if emitters disagree (some kill, some complete) we pick Kill and warn on the system stack.
+	if (bKillEmittersOnDeactivate)
+	{
+		SystemCtx->SetKillOnDeactivate(true, /*bMixed*/ bCompleteEmittersOnDeactivate);
 	}
 
 	EmitterTask.EnterProgressFrame(1.0f, NSLOCTEXT("CascadeConvV2", "FinalizingSystem", "Finalizing (building stacks, compiling)..."));

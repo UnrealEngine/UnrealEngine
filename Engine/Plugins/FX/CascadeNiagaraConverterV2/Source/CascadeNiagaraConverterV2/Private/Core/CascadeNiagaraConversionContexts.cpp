@@ -22,11 +22,130 @@
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "ViewModels/Stack/NiagaraStackEventScriptItemGroup.h"
+#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#include "ViewModels/Stack/NiagaraStackModuleItem.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
+#include "UObject/StructOnScope.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CascadeNiagaraConversionContexts)
+
+namespace CascadeConv
+{
+	// The conversion currently running on this thread; set by FScopedActiveConversion around ConvertSystem's emitter loop.
+	static thread_local UCascadeConvSystemContext* GActiveConversion = nullptr;
+
+	UCascadeConvSystemContext* GetActiveConversion()
+	{
+		return GActiveConversion;
+	}
+
+	FScopedActiveConversion::FScopedActiveConversion(UCascadeConvSystemContext* SystemContext)
+		: Previous(GActiveConversion)
+	{
+		GActiveConversion = SystemContext;
+	}
+
+	FScopedActiveConversion::~FScopedActiveConversion()
+	{
+		GActiveConversion = Previous;
+	}
+}
+
+void UCascadeConvSystemContext::RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData)
+{
+	const FName Key(*UserName);
+	if (FCascadeConvUserParam* Existing = CollectedUserParams.Find(Key))
+	{
+		if (Existing->Type != Type)
+		{
+			UE_LOGF(LogFXConverterV2, Warning, "User parameter \"%ls\" requested as both %ls and %ls; keeping the first.", *UserName, *Existing->Type.GetName(), *Type.GetName());
+		}
+		return;
+	}
+
+	FCascadeConvUserParam& Param = CollectedUserParams.Add(Key);
+	Param.Type = Type;
+	Param.DefaultData = DefaultData;
+}
+
+void UCascadeConvSystemContext::SetKillOnDeactivate(bool bKill, bool bMixed)
+{
+	bSetInactiveResponseToKill = bKill;
+	bWarnMixedInactiveResponse = bMixed;
+}
+
+void UCascadeConvSystemContext::ApplyKillOnDeactivate()
+{
+	if (!bSetInactiveResponseToKill || !SystemViewModel.IsValid())
+	{
+		return;
+	}
+
+	UNiagaraStackViewModel* SystemStack = SystemViewModel->GetSystemStackViewModel();
+	UNiagaraStackEntry* Root = SystemStack ? SystemStack->GetRootEntry() : nullptr;
+	if (Root == nullptr)
+	{
+		return;
+	}
+
+	// The default system's System State module (in System Update) owns the completion reaction ("Inactive Response").
+	const FString SystemStatePath = TEXT("/Niagara/Modules/System/SystemState.SystemState");
+	TArray<UNiagaraStackModuleItem*> ModuleItems;
+	Root->GetUnfilteredChildrenOfType<UNiagaraStackModuleItem>(ModuleItems, /*bRecursive*/ true);
+
+	UNiagaraNodeFunctionCall* SystemStateNode = nullptr;
+	for (UNiagaraStackModuleItem* Item : ModuleItems)
+	{
+		UNiagaraNodeFunctionCall& Node = Item->GetModuleNode();
+		if (Node.FunctionScript == nullptr || Node.FunctionScript->GetPathName() != SystemStatePath)
+		{
+			continue;
+		}
+		SystemStateNode = &Node;
+
+		TArray<UNiagaraStackFunctionInput*> Inputs;
+		Item->GetUnfilteredChildrenOfType<UNiagaraStackFunctionInput>(Inputs, /*bRecursive*/ true);
+		for (UNiagaraStackFunctionInput* Input : Inputs)
+		{
+			if (!Input->GetInputParameterHandle().GetName().ToString().Contains(TEXT("Inactive Response")))
+			{
+				continue;
+			}
+			if (const UStruct* ValueStruct = Input->GetInputType().GetStruct())
+			{
+				TSharedRef<FStructOnScope> Value = MakeShared<FStructOnScope>(ValueStruct);
+				if (Value->GetStructMemory() != nullptr)
+				{
+					// The static-switch enum value is stored as an int32; ENiagaraSystemInactiveResponse: Complete=0, Kill=1.
+					*reinterpret_cast<int32*>(Value->GetStructMemory()) = 1;
+					Input->SetLocalValue(Value);
+				}
+			}
+			break;
+		}
+		break;
+	}
+
+	if (SystemStateNode == nullptr)
+	{
+		UE_LOGF(LogFXConverterV2, Warning, "Could not find the System State module to set the completion reaction to Kill on deactivate.");
+		return;
+	}
+
+	if (bWarnMixedInactiveResponse)
+	{
+		UNiagaraMessageDataText* Message = NewObject<UNiagaraMessageDataText>(System);
+		Message->Init(
+			FText::FromString(TEXT("Source emitters had mixed \"Kill On Deactivate\" settings. Niagara's System State has a single completion reaction; it was set to Kill, so emitters that expected Complete will also be killed on deactivate.")),
+			ENiagaraMessageSeverity::Warning,
+			FCascadeConvMessageTopics::ConversionEventTopicName);
+		SystemViewModel->AddStackMessage(Message, SystemStateNode);
+	}
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // CascadeConv::CreateScriptContext
@@ -839,6 +958,21 @@ void UCascadeConvSystemContext::Finalize()
 		EmitterConversionContextIt.Value()->SetViewModelEnabled(EmitterConversionContextIt.Value()->GetEnabled());
 	}
 	SystemViewModel->SetDeferModelUpdates(false);
+
+	// Expose the User.* parameters gathered from Cascade parameter distributions, with their defaults, before compiling.
+	auto& ExposedParams = System->GetExposedParameters();
+	for (const TPair<FName, FCascadeConvUserParam>& Pair : CollectedUserParams)
+	{
+		const FNiagaraVariable Var(Pair.Value.Type, Pair.Key);
+		ExposedParams.AddParameter(Var, /*bInitialize*/ true);
+		if (Pair.Value.DefaultData.Num() == Var.GetSizeInBytes())
+		{
+			ExposedParams.SetParameterData(Pair.Value.DefaultData.GetData(), Var);
+		}
+	}
+
+	// System-state completion reaction (Cascade bKillOnDeactivate); edits the System State module + warns on mixed mode.
+	ApplyKillOnDeactivate();
 
 	System->RequestCompile(false);
 }

@@ -209,6 +209,13 @@ private:
 	UCascadeConvScriptContext* PrivateFindOrAddModuleScript(const FString& ScriptNameString, const FCascadeConvCreateScriptContextArgs& CreateScriptContextArgs, const FCascadeConvStackEntryID& StackEntryID);
 };
 
+/** A user (User.*) parameter the conversion needs to create on the system, gathered while modules convert. */
+struct FCascadeConvUserParam
+{
+	FNiagaraTypeDefinition Type;
+	TArray<uint8> DefaultData;
+};
+
 /** Wrapper for building a UNiagaraSystem by adding emitters through UCascadeConvEmitterContexts. */
 UCLASS()
 class UCascadeConvSystemContext : public UObject
@@ -221,6 +228,15 @@ public:
 		System = InSystem;
 		SystemViewModel = InSystemViewModel;
 	}
+
+	/** Record a User.* parameter (a Cascade parameter distribution) to expose on the system during Finalize. First
+	 *  registration for a name wins; a later one with a mismatched type is ignored with a verbose warning. */
+	void RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData);
+
+	/** Cascade bKillOnDeactivate -> the System State module's "Inactive Response" (Kill vs the default Complete), applied
+	 *  during Finalize. bMixed==true means emitters disagreed (some kill, some complete); Niagara has one system-wide
+	 *  reaction, so we pick Kill and add a warning to the system stack. */
+	void SetKillOnDeactivate(bool bKill, bool bMixed);
 
 	void Cleanup();
 
@@ -256,6 +272,16 @@ private:
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UCascadeConvEmitterContext>> EmitterNameToConversionContextMap;
+
+	// User.* parameters gathered from parameter distributions during conversion, added to the system in Finalize.
+	TMap<FName, FCascadeConvUserParam> CollectedUserParams;
+
+	// Deferred system-state completion reaction (from Cascade bKillOnDeactivate); applied in Finalize.
+	bool bSetInactiveResponseToKill = false;
+	bool bWarnMixedInactiveResponse = false;
+
+	/** Set the System State module's "Inactive Response" to Kill (and warn on mixed mode) per the deferred flags. */
+	void ApplyKillOnDeactivate();
 };
 
 namespace CascadeConv
@@ -265,4 +291,20 @@ namespace CascadeConv
 
 	/** Create a system conversion context (and its backing system view model) for the supplied Niagara system. */
 	UCascadeConvSystemContext* CreateSystemConversionContext(UNiagaraSystem* InSystem);
+
+	/** The system context for the conversion currently running on this thread (null outside a conversion). Lets the
+	 *  stateless distribution helpers register User.* parameters without threading a context through every call site. */
+	UCascadeConvSystemContext* GetActiveConversion();
+
+	/** RAII: makes SystemContext the active conversion for its scope, restoring the previous one on exit. */
+	struct FScopedActiveConversion
+	{
+		explicit FScopedActiveConversion(UCascadeConvSystemContext* SystemContext);
+		~FScopedActiveConversion();
+		FScopedActiveConversion(const FScopedActiveConversion&) = delete;
+		FScopedActiveConversion& operator=(const FScopedActiveConversion&) = delete;
+
+	private:
+		UCascadeConvSystemContext* Previous = nullptr;
+	};
 }

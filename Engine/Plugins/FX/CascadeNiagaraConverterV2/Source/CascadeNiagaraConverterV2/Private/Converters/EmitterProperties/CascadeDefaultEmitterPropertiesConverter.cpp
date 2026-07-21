@@ -47,7 +47,7 @@ public:
 
 		EmitterStateScript->SetParameter(TEXT("Life Cycle Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_EmitterLifeCycleMode, TEXT("Self")));
 
-		if (Required->bKillOnDeactivate)
+		if (Required->bKillOnCompleted)
 		{
 			EmitterStateScript->SetParameter(TEXT("Inactive Response"), CreateScriptInputEnum(CascadeConvPaths::Enum_InactiveMode, TEXT("Kill (Emitter and Particles Die Immediately)")));
 		}
