@@ -114,10 +114,10 @@ static_assert(offsetof(FStructSchema, Footer) == 17,							"Add binary format ve
 inline uint32 CalculateSize(const FStructSchema& In)
 {
 	static_assert(alignof(FMemberType) == 1);
-	uint32 Out = offsetof(FStructSchema, Footer) + sizeof(FMemberType) * (uint32(In.NumMembers) + In.NumRangeTypes);
+	uint64 Out = offsetof(FStructSchema, Footer) + sizeof(FMemberType) * (uint32(In.NumMembers) + In.NumRangeTypes);
 	Out = Align(Out + In.NumNames() * sizeof(FMemberId), sizeof(FMemberId));
 	Out = Align(Out + (In.NumInnerSchemas) * sizeof(FSchemaId), sizeof(FSchemaId));
-	return Out;
+	return static_cast<uint32>(Out);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -140,7 +140,7 @@ static_assert(offsetof(FEnumSchema, Footer) == 12,						"Add binary format versi
 
 inline uint32 CalculateSize(const FEnumSchema& In)
 {
-	return Align(offsetof(FEnumSchema, Footer) + In.Num * sizeof(In.Footer[0]) + In.ExplicitConstants * In.Num * SizeOf(In.Width), alignof(FEnumSchema));
+	return static_cast<uint32>(Align(offsetof(FEnumSchema, Footer) + In.Num * sizeof(In.Footer[0]) + In.ExplicitConstants * In.Num * SizeOf(In.Width), alignof(FEnumSchema)));
 }
 
 template<typename T>

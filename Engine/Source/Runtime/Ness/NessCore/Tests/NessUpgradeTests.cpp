@@ -846,7 +846,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 			for (TInItems<FInStruct> InSerie : InSeries)
 			{
 				OutStarts << Start;
-				Start += InSerie.Num();
+				Start += static_cast<int32>(InSerie.Num());
 			}
 
 			TFiller<FOutStruct> OutSeries = Out[0].Structs().New(Start, Ctx);
@@ -881,7 +881,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 			TFiller<FOutEnumerator> Cycled = Out[0].Enumerators(3).New(Enums.Num(), Ctx);
 			for (FInEnumerator Enum : Enums)
 			{
-				Cycled << (Enum.GetIndex() + 1) % 3;
+				Cycled << static_cast<uint16>((Enum.GetIndex() + 1) % 3);
 			}
 		});
 
@@ -1224,7 +1224,7 @@ void Record(TChroniclesOf<FOrderInner2> Out)
 		{
 			uint8 A{In[0].OptBool().Get(false)};
 			uint8 B{In[1].OptBool().Get(false)};
-			Out[/*AB*/0].U8() = (A << 1) | B;
+			Out[/*AB*/0].U8() = static_cast<uint8>((A << 1) | B);
 		});
 
 		// This should run last for FOrder1::X, who gets CD injected
@@ -1232,7 +1232,7 @@ void Record(TChroniclesOf<FOrderInner2> Out)
 		{
 			uint8 AB{In[0].OptU8().Get(0)};
 			uint8 CD{In[1].OptU8().Get(0)};
-			Out[/*ABCD*/0].U8() = (AB << 2) | CD;
+			Out[/*ABCD*/0].U8() = static_cast<uint8>((AB << 2) | CD);
 		});
 	});
 	OrderInner1.Rename<R0>({"UE::Ness::Upgrade::Test", "FOrderInner2"});
@@ -1274,7 +1274,7 @@ void Record(TChroniclesOf<FOrder2> Out)
 		FMemberList CD = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FOrderInner1"}, "CD"_U8);
 		Out.Add({"X"_Struct(AB)}, {"Y"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
-			Out[/*X*/0].StructMembers()[/*CD*/0].U8() = In[/*Y*/0].StructMembers()[/*AB*/0].U8();
+			Out[/*X*/0].StructMembers()[/*CD*/0].U8() = static_cast<uint8>(In[/*Y*/0].StructMembers()[/*AB*/0].U8());
 		});
 	});
 	FOrder1.Rename<R0>({"UE::Ness::Upgrade::Test", "FOrder2"});
@@ -1544,7 +1544,7 @@ TEST_CASE_NAMED(FNessUpgradeTest, "System::Ness::Upgrade", "[Ness][SmokeFilter]"
 			CHECK(Inputs.GetType().IsStruct());
 
 			FDeclId InputId = Inputs.GetType().InnermostId.Get().AsStructDeclId();
-			TConstArrayView<FLooseMember> Inners(Inputs.GetValue().Data.Struct.Loose, Inputs.GetValue().Meta.Num);
+			TConstArrayView64<FLooseMember> Inners(Inputs.GetValue().Data.Struct.Loose, Inputs.GetValue().Meta.Num);
 			CHECK(Inners.Num() == 4);
 			CHECK(Batch.ResolveName(InputId, Inners[0]) == "B");
 			CHECK(Batch.ResolveName(InputId, Inners[1]) == "A");

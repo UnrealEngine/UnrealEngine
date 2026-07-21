@@ -1298,7 +1298,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 
 	for (FInstance& Instance : Instances)
 	{
-		uint32 N = 1 + &Instance - Instances.GetData();
+		uint32 N = static_cast<uint32>(1 + &Instance - Instances.GetData());
 		Instance.Base = Instance.Arch ? MakeEmptyInstance(Instance.Orig, FName("Base", N)) : nullptr;
 		if (EnumHasAnyFlags(Options, ERoundtrip::Ness))
 		{
@@ -1381,7 +1381,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 				TpsDiffs.Append(" in ");
 				TpsDiffs.Append(Instance.Orig->GetFullName());
 				TpsDiffs.Append("\n");
-				TpsDiffIdxs.Add(&Instance - &Instances[0]);
+				TpsDiffIdxs.Add(static_cast<int32>(&Instance - &Instances[0]));
 				
 				//FArchivedProperties Tmp;
 				//FPropertyWriter(/* out */ Tmp).WriteProperties(Instance.Orig, Instance.Base);
@@ -1520,7 +1520,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 				UpsDiffs.Append(" in ");
 				UpsDiffs.Append(Instance.Orig->GetFullName());
 				UpsDiffs.Append("\n");	
-				UpsDiffIdxs.Add(&Instance - &Instances[0]);
+				UpsDiffIdxs.Add(static_cast<int32>(&Instance - &Instances[0]));
 			}
 		}
 		GUpsDiff.Str = UpsDiffs.GetData();

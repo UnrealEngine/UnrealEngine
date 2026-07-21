@@ -188,7 +188,7 @@ FNameId FIdIndexerBase::IndexDecimal(uint64 N)
 		*--DigIt = static_cast<char>('0' + (N % 10));
 	} while (N /= 10);
 
-	return IndexLiteral(FAnsiStringView(DigIt, Digits + MaxDigits - DigIt));
+	return IndexLiteral(FAnsiStringView(DigIt, static_cast<int32>(Digits + MaxDigits - DigIt)));
 }
 
 FNumeralSequence FLiteralIndexerBase::IndexMemberNumerals(uint32 N)

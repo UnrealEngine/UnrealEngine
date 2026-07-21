@@ -11,6 +11,8 @@ public class NessUObject : ModuleRules
 
 		CppStandard = CppStandardVersion.Cpp20;
 
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

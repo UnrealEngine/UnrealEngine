@@ -143,10 +143,10 @@ void FEnumDeclarations::Check(FEnumId Id) const
 
 uint32 FStructDeclaration::CalculateSize() const
 {
-	uint32 Out = sizeof(FStructDeclaration) + NumMembers * sizeof(FMemberId);
+	uint64 Out = sizeof(FStructDeclaration) + NumMembers * sizeof(FMemberId);
 	Out = Align(Out + NumInnerIds * sizeof(FInnerId), alignof(FInnerId));
 	Out = Align(Out + (NumMembers + NumInnerRanges) * sizeof(FMemberType), alignof(FMemberType));
-	return Out;
+	return static_cast<uint32>(Out);
 }
 
 bool FStructDeclaration::Release() const

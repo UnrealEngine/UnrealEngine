@@ -230,15 +230,15 @@ TArray<FSensitiveName> ReadStableNames(FByteReader& It)
 {
 	TConstArrayView64<uint8> NameBatch = GrabNumAndArray<uint8>(It);
 	TConstArrayView<int32> NameNumbers = GrabNumAndArray<int32>(It);
-	FMemoryReaderView Ar(MakeArrayView(NameBatch.GetData(), NameBatch.Num()));
+	FMemoryReaderView Ar(MakeArrayView64(NameBatch.GetData(), NameBatch.Num()));
 	TArray<FDisplayNameEntryId> NameEntries = LoadNameBatch(Ar);
 	check(NameEntries.Num() == NameNumbers.Num());
 
 	TArray<FSensitiveName> Names;
 	Names.Reserve(NameEntries.Num());
-	for (int64 Idx = 0, Num = NameEntries.Num(); Idx < Num; ++Idx)
+	for (int32 Idx = 0, Num = NameEntries.Num(); Idx < Num; ++Idx)
 	{
-		Names.Emplace(NameEntries[Idx].ToName(NameNumbers[Idx]));
+		Names.Emplace(NameEntries[Idx].ToName(static_cast<uint32>(NameNumbers[Idx])));
 	}
 	return Names;
 }

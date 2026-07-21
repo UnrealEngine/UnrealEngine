@@ -27,11 +27,11 @@ static_assert((uint8)ELeafType::Unicode		== (uint8)ELeafBindType::Unicode);
 
 uint32 FSchemaBinding::CalculateSize() const
 {
-	uint32 Out = sizeof(FSchemaBinding) + (NumMembers + NumInnerRanges) * sizeof(FMemberBindType);
+	uint64 Out = sizeof(FSchemaBinding) + (NumMembers + NumInnerRanges) * sizeof(FMemberBindType);
 	Out = Align(Out + NumMembers * sizeof(uint32), sizeof(uint32));
 	Out = Align(Out + NumInnerIds * sizeof(FInnerId), sizeof(FInnerId));
 	Out = Align(Out + NumInnerRanges * sizeof(FRangeBinding), sizeof(FRangeBinding));
-	return Out;
+	return static_cast<uint32>(Out);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

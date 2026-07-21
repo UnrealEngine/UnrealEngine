@@ -896,8 +896,8 @@ T PopFirst(TArrayView<T>& View)
 template<class T, typename SizeType>
 TArrayView<T, SizeType> PopFront(TArrayView<T, SizeType>& View, int64 Num)
 {
-	TArrayView<T, SizeType> Out = View.Slice(0, Num);
-	View = TArrayView(Out.GetData() + Num, View.Num() - Num);
+	TArrayView<T, SizeType> Out = View.Slice(0, static_cast<SizeType>(Num));
+	View = TArrayView<T, SizeType>(Out.GetData() + Num, View.Num() - static_cast<SizeType>(Num));
 	return Out;
 }
 
@@ -1128,7 +1128,7 @@ FInstanceUpgrader::FInstanceUpgrader(FBatchContext& InCtx, const FStructUpgrades
 , Info({InStruct.Id, Version})
 , Current(GetVersion(InStruct, Version))
 , NumNames(InStruct.Versions[0]->NumNames)
-, NameToScanIndices(Ctx.Scratch.AllocateArray<uint8>(NumNames, 0))
+, NameToScanIndices(Ctx.Scratch.AllocateArray<uint8>(NumNames, uint8(0)))
 , PartialInputs(AllocateRequiredPartialInputs(Ctx.Scratch, ViewVersionsFrom(InStruct, Version)))
 {}
 
@@ -1137,7 +1137,7 @@ FInstanceUpgrader::FInstanceUpgrader(FBatchContext& InCtx, const FVersionUpgrade
 , Info(Nfo)
 , Current(&Upgrades)
 , NumNames(Upgrades.NumNames)
-, NameToScanIndices(Ctx.Scratch.AllocateArray<uint8>(NumNames, 0))
+, NameToScanIndices(Ctx.Scratch.AllocateArray<uint8>(NumNames, uint8(0)))
 , PartialInputs(AllocatePartialInputs(Ctx.Scratch, HasPolyaryOps(Upgrades) ? Upgrades.NumOps : 0))
 , Extraction(Outer ? CreateExtraction(Ctx.Scratch, Upgrades, *Outer) : nullptr)
 {
@@ -1171,7 +1171,7 @@ static TArrayView<FLooseMember> CreateMembersInNameOrder(TConstArrayView<FLooseP
 	}
 	const int32 Num = MaxNameIdx + 1;
 
-	TArrayView<FLooseMember> Out = CreateUntypedMembers(Num, Ctx);
+	TArrayView<FLooseMember> Out = CreateUntypedMembers(IntCastChecked<uint16>(Num), Ctx);
 	for (FLooseParameter Param : Params)
 	{
 		check(Out[Param.Name.Idx].GetType().CompareAll(Ctx.UnknownType));
@@ -1185,7 +1185,7 @@ void FInstanceUpgrader::Expect(const FLooseSchema* Target)
 {
 	check(!Target || Target->NumMembers <= NumNames);
 	Outcome = Target ? CreateMembersInNameOrder(Target->GetMembers(), Ctx) 
-					 : CreateUntypedMembers(Ctx.LooseIds.Get(Info.Id).Num(), Ctx);
+					 : CreateUntypedMembers(IntCastChecked<uint16>(Ctx.LooseIds.Get(Info.Id).Num()), Ctx);
 	bUntypedOutcome = !Target;
 }
 
@@ -1509,7 +1509,7 @@ public:
 		check(TargetIdx < Split.NumTargets);
 		check(FlatIdx < NumFlat);
 
-		uint8 NumMembers = Targets[TargetIdx].NumMembers;
+		uint16 NumMembers = Targets[TargetIdx].NumMembers;
 		FLooseMetadata Meta = {.IsSet = 1, .Num = NumMembers};
 		FLooseValue*& FlatPart = FlatParts[TargetIdx];
 		if (!FlatPart)
@@ -1527,7 +1527,7 @@ public:
 		{
 			if (!FlatRemains)
 			{
-				FlatRemains = CreateUnsetFlatArray(Remains.Data.Struct.Loose, Remains.Meta.Num);
+				FlatRemains = CreateUnsetFlatArray(Remains.Data.Struct.Loose, IntCastChecked<uint16>(Remains.Meta.Num));
 			}
 			FlatRemains[FlatIdx] = Remains;
 		}
@@ -2049,7 +2049,7 @@ FLooseValue FInstanceUpgrader::Decompose(FStructMember In, const FVersionUpgrade
 	
 	if (!Decomp.Split.LeaveSome)
 	{
-		if (IsAnySet(MakeArrayView(Remains.Data.Loose, Remains.Num)))
+		if (IsAnySet(MakeArrayView(Remains.Data.Loose, IntCastChecked<int32>(Remains.Num))))
 		{
 			// ListMembers/Enumerators/FLags failed to list all members (EAccess::AllMembers)
 			Out.SetFirstMismatch(EMismatch::Unlisted);
@@ -2360,7 +2360,7 @@ FStructMember FInstanceUpgrader::Upgrade(FStructMember In, const FLooseSchema* T
 			break;
 		} 
 		case ELooseState::Loose:
-			Feed(MakeArrayView(In.Data.Loose, In.Num));
+			Feed(MakeArrayView(In.Data.Loose, IntCastChecked<int32>(In.Num)));
 			break;
 		case ELooseState::UpgradedLoose: 
 			checkf(false, TEXT("Already fully upgraded"));
@@ -3070,7 +3070,7 @@ static FEnumLoosener CreateFlagLoosener(const FEnumSchema& Schema, bool bNeeded,
 		{
 			check(FMath::CountBits64(Constants[Idx]) == 1);
 			uint64 BitIdx = FMath::FloorLog2NonZero_64(Constants[Idx]);
-			Out.FlagNames[BitIdx] = Ids.Index(Schema.Footer[Idx]);
+			Out.FlagNames[static_cast<int32>(BitIdx)] = Ids.Index(Schema.Footer[Idx]);
 		}
 	}
 	else
@@ -3512,7 +3512,7 @@ FBuiltRange* FBatchRun::FastenRange(FLooseType Type, FLooseMetadata Meta, FRange
 {
 	if (Type.NumRanges > 1)
 	{
-		return FastenRanges(Type, Meta, MakeArrayView(Data.Ranges, Meta.Num));
+		return FastenRanges(Type, Meta, MakeArrayView64(Data.Ranges, Meta.Num));
 	}
 	else if (Type.InnermostIsStruct())
 	{
@@ -3545,7 +3545,7 @@ FBuiltRange* FBatchRun::FastenRanges(FLooseType Type, FLooseMetadata Meta, TCons
 	{
 		for (FLooseNestedRange Range : Ranges)
 		{
-			*OutIt++ = FastenRanges(ItemType, Meta, MakeArrayView(Range.Data.Ranges, Range.Num));
+			*OutIt++ = FastenRanges(ItemType, Meta, MakeArrayView64(Range.Data.Ranges, Range.Num));
 		}
 	}
 	else if (ItemType.IsStruct())
@@ -3610,7 +3610,7 @@ FBuiltRange* FBatchRun::FastenStructs(FDeclId Id, FLooseMetadata Meta, FStructRa
 			}
 			else
 			{
-				FastenMembers(Tmp, MakeArrayView(Struct.Data.Struct.Loose, Struct.Meta.Num), Names, Declaration);
+				FastenMembers(Tmp, MakeArrayView(Struct.Data.Struct.Loose, IntCastChecked<int32>(Struct.Meta.Num)), Names, Declaration);
 			}
 			*OutIt++ = Tmp.BuildAndReset(Scratch, Declaration, Debug); 
 		}
@@ -4445,7 +4445,7 @@ static void CompileOps(FVersionUpgrades& Out, const FOps& In)
 							.NumRequiredInputs = Op.NumRequiredInputs,
 							.OptionalInputIdx = IntCastChecked<uint16>(OptionalInputIdx - Op.NumOptionalInputs) };
 
-		OutputIdx += NumOutputsFlat;
+		OutputIdx += static_cast<uint32>(NumOutputsFlat);
 	}
 	check(OutputIdx == In.NumOutputsFlat);
 	check(OptionalInputIdx == Out.NumOptionalInputs);
@@ -4508,7 +4508,7 @@ static void CompileVersion(FVersionUpgrades& Out, const FOps& In)
 
 static uint32 CalculateVersionUpgradesSize(const FOps& Ops)
 {
-	uint32 Out = offsetof(FVersionUpgrades, NameMatches) + Ops.OwnerIndexer.Num() * sizeof(FMiniSlice);
+	uint64 Out = offsetof(FVersionUpgrades, NameMatches) + Ops.OwnerIndexer.Num() * sizeof(FMiniSlice);
 	Out = Align(Out + Ops.NumMatches() * sizeof(FMemberMatch), alignof(FMemberMatch));
 	Out = Align(Out + Ops.Ops.Num() * sizeof(FOp), alignof(FOp));
 	Out = Align(Out + Ops.CountDecompositions() * sizeof(FDecompositionPtr), alignof(FDecompositionPtr));
@@ -4517,7 +4517,7 @@ static uint32 CalculateVersionUpgradesSize(const FOps& Ops)
 	Out = Align(Out + Ops.NumRecompositionIds() * sizeof(FEnumeratorId), alignof(FEnumeratorId));
 	static_assert(alignof(FOutParameter) >= alignof(FDecomposedTarget)); // Unlinked ops have no decomposed targets
 	Out = Align(Out + Ops.NumOutputsFlat * sizeof(FOutParameter), alignof(FOutParameter));
-	return Out;
+	return static_cast<uint32>(Out);
 }
 
 static uint32 CalculateVersionUpgradesSize(const FVersionUpgrades& In)
@@ -4562,7 +4562,7 @@ static TArrayView<FOpsPtr> GrabOwnerRange(FOpsPtr*& It, FOpsPtr* End)
 	check(*It != nullptr);
 	FOpsPtr* First = It++;
 	for (FStructId Owner = (**First).Owner; It != End && *It && (**It).Owner == Owner; ++It);
-	int32 Num = It - First;
+	int32 Num = static_cast<int32>(It - First);
 	for (; It != End && *It == nullptr; ++It);
 	return MakeArrayView(First, Num);
 }

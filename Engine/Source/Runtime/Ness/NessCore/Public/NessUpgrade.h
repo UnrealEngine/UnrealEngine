@@ -842,7 +842,7 @@ class FOutBoolIt
 public:
 	FOutBoolIt(FItems Items, uint64 Idx)
 	: Byte(static_cast<uint8*>(Items.Value.Data.Arithmetics.Loose) + Idx / 8)
-	, Mask(1u << (Idx % 8))
+	, Mask(static_cast<uint8>(1u << (Idx % 8)))
 	{}
 
 	FOutBoolItem		operator*() const { return FOutBoolItem(*Byte, Mask); }

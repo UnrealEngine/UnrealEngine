@@ -120,9 +120,11 @@ union FMemberBindTypeInitializer
 template<typename T, typename RangeBinding>
 struct TRangeSerializer
 {
+	static_assert(IntFitsIn<uint16>(CountRangeBindings<RangeBinding>()), "Range nesting depth exceeds the uint16 NumRanges field in TRangeSerializer");
+
 	static constexpr EMemberKind	Kind = EMemberKind::Range;
 	static constexpr bool			bLeafRange = std::is_base_of_v<ILeafRangeBinding, RangeBinding>;
-	static constexpr uint16			NumRanges = CountRangeBindings<RangeBinding>();
+	static constexpr uint16			NumRanges = static_cast<uint16>(CountRangeBindings<RangeBinding>());
 	static constexpr uint16			NumTypes = NumRanges + 1;
 
 	FRangeBinding const* const		Bindings = nullptr;
@@ -169,7 +171,7 @@ struct TRangeSerializer
 
 	void ConstructAndLoadMember(void* Dst, /* in-out */ FMemberLoader& Src) const
 	{
-		static_assert(std::is_default_constructible_v<T>, TEXT("Ranges must be default-constructible"));
+		static_assert(std::is_default_constructible_v<T>, "Ranges must be default-constructible");
 		LoadMember(*new (Dst) T, Src);
 	}
 

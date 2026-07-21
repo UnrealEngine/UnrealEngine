@@ -396,9 +396,9 @@ public:
 	}
 
 	template<typename ItemType>
-	TArrayView<ItemType> Get()
+	TArrayView64<ItemType> Get()
 	{ 
-		return MakeArrayView(reinterpret_cast<ItemType*>(Data), Num);
+		return MakeArrayView64(reinterpret_cast<ItemType*>(Data), Num);
 	}
 
 	inline uint8* GetData()		{ return Data; }

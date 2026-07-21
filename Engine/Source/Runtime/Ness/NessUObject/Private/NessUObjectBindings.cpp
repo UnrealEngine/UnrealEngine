@@ -197,7 +197,7 @@ void FDefaultStructs::ReserveFlags(uint32 Idx)
 {
 	if (Idx >= static_cast<uint32>(Instanced.Num()))
 	{
-		Instanced.SetNum(FMath::RoundUpToPowerOfTwo64(Idx + 1), false);
+		Instanced.SetNum(FMath::RoundUpToPowerOfTwo(Idx + 1), false);
 		Bound.SetNum(Instanced.Num(), false);
 	}
 }
@@ -360,36 +360,36 @@ FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes
 , AnsiStrProperty(						Names.IndexStruct({NoId, Names.MakeTypename("AnsiStrProperty")}))
 , PrimitiveIds()
 {
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FInt8Property)]						= Int8Property;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FByteProperty)]						= ByteProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FIntProperty)]						= IntProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FFloatProperty)]						= FloatProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FUInt64Property)]					= UInt64Property;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FClassProperty)]						= ClassProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FUInt32Property)]					= UInt32Property;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FInterfaceProperty)]					= InterfaceProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FNameProperty)]						= NameProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FStrProperty)]						= StrProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FObjectProperty)]					= ObjectProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FBoolProperty)]						= BoolProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FUInt16Property)]					= UInt16Property;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FStructProperty)]					= StructProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FInt64Property)]						= Int64Property;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FDelegateProperty)]					= DelegateProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FMulticastDelegateProperty)]			= MulticastDelegateProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FWeakObjectProperty)]				= WeakObjectProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FLazyObjectProperty)]				= LazyObjectProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FSoftObjectProperty)]				= SoftObjectProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FTextProperty)]						= TextProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FInt16Property)]						= Int16Property;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FDoubleProperty)]					= DoubleProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FSoftClassProperty)]					= SoftClassProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FMulticastInlineDelegateProperty)]	= MulticastInlineDelegateProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FMulticastSparseDelegateProperty)]	= MulticastSparseDelegateProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FFieldPathProperty)]					= FieldPathProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FLargeWorldCoordinatesRealProperty)]	= DoubleProperty; // FLargeWorldCoordinatesRealProperty is just an alias
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FUtf8StrProperty)]					= Utf8StrProperty;
-	PrimitiveIds[FMath::CountTrailingZeros64(CASTCLASS_FAnsiStrProperty)]					= AnsiStrProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInt8Property))]						= Int8Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FByteProperty))]						= ByteProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FIntProperty))]						= IntProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FFloatProperty))]						= FloatProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUInt64Property))]					= UInt64Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FClassProperty))]						= ClassProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUInt32Property))]					= UInt32Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInterfaceProperty))]					= InterfaceProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FNameProperty))]						= NameProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FStrProperty))]						= StrProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FObjectProperty))]					= ObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FBoolProperty))]						= BoolProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUInt16Property))]					= UInt16Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FStructProperty))]					= StructProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInt64Property))]						= Int64Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FDelegateProperty))]					= DelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FMulticastDelegateProperty))]			= MulticastDelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FWeakObjectProperty))]				= WeakObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FLazyObjectProperty))]				= LazyObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FSoftObjectProperty))]				= SoftObjectProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FTextProperty))]						= TextProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInt16Property))]						= Int16Property;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FDoubleProperty))]					= DoubleProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FSoftClassProperty))]					= SoftClassProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FMulticastInlineDelegateProperty))]	= MulticastInlineDelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FMulticastSparseDelegateProperty))]	= MulticastSparseDelegateProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FFieldPathProperty))]					= FieldPathProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FLargeWorldCoordinatesRealProperty))]	= DoubleProperty; // FLargeWorldCoordinatesRealProperty is just an alias
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUtf8StrProperty))]					= Utf8StrProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FAnsiStrProperty))]					= AnsiStrProperty;
 }
 
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
@@ -1091,7 +1091,7 @@ void FInstancedStructContainerBinding::ReadItems(FSaveRangeContext& Ctx) const
 	const uint64 SliceSize = FMath::Min(MaxSliceSize, Ctx.Items.NumTotal - Ctx.Request.NumRead);
 	for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
 	{
-		new (ScratchViews + ItemIndex) FInstancedStruct(Container[CurrentIndex + ItemIndex]);
+		new (ScratchViews + ItemIndex) FInstancedStruct(Container[static_cast<int32>(CurrentIndex + ItemIndex)]);
 	}
 	Ctx.Items.Slice = { ScratchViews, SliceSize };
 }
@@ -1518,7 +1518,7 @@ struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 	{
 		if (Info.bConstructor)
 		{
-			ConstructValues(Inner, static_cast<uint8*>(Items), Num, Info.ItemSize);
+			ConstructValues(Inner, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Info.ItemSize);
 		}
 		else if (Num)
 		{
@@ -1929,11 +1929,11 @@ inline void InitStridedItems(const InnerPropertyType& Inner, void* Items, uint64
 	{}
 	else if (Inner.bConstruct)
 	{
-		ConstructValues(Inner.Property, static_cast<uint8*>(Items), Num, Stride);
+		ConstructValues(Inner.Property, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
 	}
 	else
 	{
-		MemzeroStrided(static_cast<uint8*>(Items), Num, Inner.Size, Stride);
+		MemzeroStrided(static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Inner.Size, Stride);
 	}
 }
 
@@ -1944,7 +1944,7 @@ inline void DestroyStridedItems(const InnerPropertyType& Inner, void* Items, uin
 	{}
 	else if (Inner.bDestruct)
 	{
-		DestroyValues(Inner.Property, static_cast<uint8*>(Items), Num, Stride);
+		DestroyValues(Inner.Property, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
 	}
 }
 
@@ -2628,7 +2628,7 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 			{
 				uint8* Items = SetNumUninitialized(Set, Layout, NewNum);
 				InitStridedItems(Inner, Items, NewNum, GetStride());
-				Ctx.Items.Set(Items, Ctx.Request.NumTotal(), GetStride());
+				Ctx.Items.Set(Items, Ctx.Request.NumTotal(), static_cast<uint32>(GetStride()));
 				Ctx.Items.RequestFinalCall();
 			}
 		}
@@ -2952,7 +2952,7 @@ struct TMapPropertyItemBinding : IItemRangeBinding
 			if (NewNum)
 			{
 				void* Items = InitMap(Map, NewNum);
-				Ctx.Items.Set(Items, Ctx.Request.NumTotal(), GetStride());
+				Ctx.Items.Set(Items, Ctx.Request.NumTotal(), static_cast<uint32>(GetStride()));
 				Ctx.Items.RequestFinalCall();
 			}
 		}
@@ -3096,7 +3096,7 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		const int32 ValueOffset = Layout.ValueOffset;
 		const SIZE_T Stride = GetStride();
 
-		uint8* It = InitMap(Dst, Src.Num());
+		uint8* It = InitMap(Dst, IntCastChecked<int32>(Src.Num()));
 		
 		if (!Src.IsEmpty())
 		{
@@ -3808,7 +3808,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
 	{
 		const FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
-		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()), GetStride());
+		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()), static_cast<uint32>(GetStride()));
 	}
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
@@ -3818,13 +3818,13 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 		SIZE_T Stride = GetStride();
 
 		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
-		Array.SetNumUninitialized(NewNum, Stride, Layout.AlignmentOfElement);
+		Array.SetNumUninitialized(NewNum, static_cast<int32>(Stride), Layout.AlignmentOfElement);
 		if (NewNum)
 		{
 			FMemory::Memzero(Array.GetData(), NumBytes(NewNum, Stride));
 		}
 
-		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), Stride);
+		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), static_cast<uint32>(Stride));
 	}
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override

@@ -90,12 +90,12 @@ bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 
-	int32 Pos = Archive.Tell();
+	int64 Pos = Archive.Tell();
 	check(Pos == SerializeContext.SerializedObjectScriptStartOffset);
 
 	check(SerializeContext.SerializedObjectScriptStartOffset == Export.SerialOffset + Export.ScriptSerializationStartOffset);
 
-	const int32 ScriptSerializationSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
+	const int64 ScriptSerializationSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
 	check(ScriptSerializationSize >= 0);
 
 	Pos += ScriptSerializationSize;

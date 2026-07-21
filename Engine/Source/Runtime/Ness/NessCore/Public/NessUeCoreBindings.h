@@ -80,8 +80,8 @@ private:
 
 #if UE_FNAME_OUTLINE_NUMBER
 	inline uint32 GetNumber() const { return NAME_NO_NUMBER_INTERNAL; }				// ToName() helper
-	UE_API static uint32 InitValue(FName Name);										// Constructor helper for WITH_CASE_PRESERVING_NAME
-	UE_API static FNameEntryId InitDisplayId(FName Name);							// Constructor helper for !WITH_CASE_PRESERVING_NAME
+	static uint32 InitValue(FName Name);											// Constructor helper for WITH_CASE_PRESERVING_NAME
+	static FNameEntryId InitDisplayId(FName Name);									// Constructor helper for !WITH_CASE_PRESERVING_NAME
 #else
 	int32 Number;
 	inline uint32 GetNumber() const { return Number; }								// ToName() helper
@@ -232,11 +232,11 @@ struct TArrayBinding : IItemRangeBinding
 		ArrayType& Array = Ctx.Request.GetRange<ArrayType>();
 		if constexpr (std::is_default_constructible_v<T>)
 		{
-			Array.SetNum(Ctx.Request.NumTotal());
+			Array.SetNum(IntCastChecked<typename ArrayType::SizeType>(Ctx.Request.NumTotal()));
 		}
 		else
 		{
-			Array.SetNumUninitialized(Ctx.Request.NumTotal());
+			Array.SetNumUninitialized(IntCastChecked<typename ArrayType::SizeType>(Ctx.Request.NumTotal()));
 			Ctx.Items.SetUnconstructed();
 		}
 		
@@ -454,7 +454,7 @@ struct TSetBinding : IItemRangeBinding
 
 			if (uint64 NumRequested = Ctx.Request.NumTotal())
 			{
-				Set.Reserve(NumRequested);
+				Set.Reserve(IntCastChecked<int32>(NumRequested));
 
 				// Create temporary buffer
 				uint64 NumTmp = FMath::Min(MaxItems, NumRequested);
@@ -488,7 +488,7 @@ struct TSetBinding : IItemRangeBinding
 			{
 				// Destroy and free temporaries
 				uint64 NumTmp = FMath::Min(MaxItems, Ctx.Request.NumTotal());
-				for (T& Item : MakeArrayView(Tmp.GetData(), NumTmp))
+				for (T& Item : MakeArrayView(Tmp.GetData(), IntCastChecked<typename decltype(Tmp)::SizeType>(NumTmp)))
 				{
 					Item.~T();
 				}
@@ -920,7 +920,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	template<EOp Op, typename T>
 	void ApplyRanges(SetType& Out, FNestedRangeLoadView Items, const TMemberSerializer<T>& Schema) const
 	{
-		static_assert(std::is_default_constructible_v<T>, TEXT("Ranges must be default-constructible"));
+		static_assert(std::is_default_constructible_v<T>, "Ranges must be default-constructible");
 
 		TConstArrayView<FRangeBinding> Bindings(Schema.Bindings, Schema.NumRanges);
 		for (FRangeLoadView Item : Items)

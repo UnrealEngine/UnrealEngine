@@ -144,7 +144,7 @@ void Print(FUtf8Builder& Out, T Value)
 	char Buf[Size];
 	std::to_chars_result Result = std::to_chars(Buf, Buf + Size, Value);
 	check(Result.ec == std::errc());
-	Out.Append(Buf, Result.ptr - Buf);
+	Out.Append(Buf, static_cast<int32>(Result.ptr - Buf));
 }
 
 template<UnsignedIntegral T>
@@ -161,7 +161,7 @@ void Print(FUtf8Builder& Out, FPrintFormatHex<T> Hex)
 	char Buf[Size];
 	std::to_chars_result Result = std::to_chars(Buf, Buf + Size, Hex.Value, 16);
 	check(Result.ec == std::errc());
-	Out.Append(Buf, Result.ptr - Buf);
+	Out.Append(Buf, static_cast<int32>(Result.ptr - Buf));
 }
 
 template<Arithmetic T> requires (std::is_floating_point_v<T>)
@@ -171,7 +171,7 @@ void Print(FUtf8Builder& Out, T Value)
 	char Buf[Size];
 	std::to_chars_result Result = std::to_chars(Buf, Buf + Size, Value, std::chars_format::general);
 	check(Result.ec == std::errc());
-	Out.Append(Buf, Result.ptr - Buf);
+	Out.Append(Buf, static_cast<int32>(Result.ptr - Buf));
 }
 
 template<>
@@ -355,12 +355,12 @@ static FNameId GetEnumConstantId(const FEnumSchema& Schema, T Value)
 	{
 		if constexpr (bFlagIndexing)
 		{
-			Value = 63 - FMath::CountLeadingZeros64(uint64(Value));
+			Value = static_cast<T>(63 - FMath::CountLeadingZeros64(uint64(Value)));
 		}
 
 		if (Value < ValueType(Names.Num()))
 		{
-			return Names[Value];
+			return Names[static_cast<decltype(Names)::SizeType>(Value)];
 		}
 	}
 

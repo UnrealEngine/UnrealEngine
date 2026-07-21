@@ -76,10 +76,10 @@ static constexpr uint64 ParametricMask = CASTCLASS_FEnumProperty |
 
 static FDualStructId GetPrimitivePropertyBindId(const FField* Property)
 {
-	uint64 Index = FMath::CountTrailingZeros64(Property->GetClass()->GetId());
+	const uint32 Index = static_cast<uint32>(FMath::CountTrailingZeros64(Property->GetClass()->GetId()));
 	checkf(FPlatformMath::CountBits64(Property->GetClass()->GetId()) == 1, TEXT("'%s' (Id=%llx) is invalid"),
 		*Property->GetFullName(), Property->GetClass()->GetId());
-	checkf(GUE.Properties.PrimitiveIds[Index], TEXT("'%s' (Index=%llu) is unbound"), *Property->GetFullName(), Index);
+	checkf(GUE.Properties.PrimitiveIds[Index], TEXT("'%s' (Index=%u) is unbound"), *Property->GetFullName(), Index);
 	return FDualStructId(GUE.Properties.PrimitiveIds[Index].Get());
 }
 

@@ -916,7 +916,7 @@ static bool GrabColonFromLine(FLineInfo& Line)
 
 TOptional<FToken> FYamlTokenizer::GrabTokenInternal()
 {
-	const int32 TokenDepth = ScopeStack.Num();
+	const uint16 TokenDepth = static_cast<uint16>(ScopeStack.Num());
 	TOptional<FToken> ParsedToken;
 	FUtf8StringView Error;
 
@@ -1293,7 +1293,7 @@ TOptional<FToken> FJsonTokenizer::ParseComma()
 	AdvanceData(1);
 
 	FScopeInfo& Last = Scopes.Last();
-	Last.Flags = (Last.Scope == EScope::Range) ? Flag_ExpectValue : Flag_ExpectKey;
+	Last.Flags = static_cast<uint8>((Last.Scope == EScope::Range) ? Flag_ExpectValue : Flag_ExpectKey);
 	Last.Flags |= Flag_HasComma;
 	return {};
 }
@@ -2005,7 +2005,7 @@ bool FMemberParser::AdvanceToNextMember()
 		return false;
 	}
 
-	for (uint16 Idx = MemberIdx, N = MemberNames.Num(); Idx < N; ++Idx)
+	for (uint16 Idx = static_cast<uint16>(MemberIdx), N = static_cast<uint16>(MemberNames.Num()); Idx < N; ++Idx)
 	{
 		if (MemberId == MemberNames[Idx])
 		{

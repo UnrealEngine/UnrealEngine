@@ -727,10 +727,10 @@ private:
 		check(InnerLoadIds.Num() >= Inners.Num());
 
 		// Allocate and init header
-		uint32 Size = Align(offsetof(FCustomLoadPlan, LoadIds) + sizeof(FStructSchemaId) * InnerLoadIds.Num(), alignof(FCustomLoadPlan));
+		uint32 Size = static_cast<uint32>(Align(offsetof(FCustomLoadPlan, LoadIds) + sizeof(FStructSchemaId) * InnerLoadIds.Num(), alignof(FCustomLoadPlan)));
 		int32 Offset = SubsetSchemaData.Num();
 		SubsetSchemaData.AddUninitialized(Size);
-		FCustomLoadPlan Header = {Custom, InnerLoadIds.Num()};
+		FCustomLoadPlan Header = {Custom, static_cast<uint32>(InnerLoadIds.Num())};
 		FCustomLoadPlan* Out = new (&SubsetSchemaData[Offset]) FCustomLoadPlan {Header};
 		FMemory::Memcpy(Out->LoadIds, InnerLoadIds.GetData(), InnerLoadIds.NumBytes());
 		check(IsAligned(Out, alignof(FCustomLoadPlan)));
@@ -751,7 +751,7 @@ private:
 			if (const FMemberId* Name = Algo::Find(ScanNames, Inners[Idx].Name))
 			{
 				// Names must appear in order, limit future searches to later names
-				ScanNames.RightChopInline(1 + Name - &ScanNames[0]);
+				ScanNames.RightChopInline(static_cast<int32>(1 + Name - &ScanNames[0]));
 			}
 			else
 			{
@@ -887,7 +887,7 @@ private:
 
 		// Allocate and init header 
 		bool bSkipSuperSchema = SkipDeclaredSuperSchema(From.Inheritance);
-		FSchemaBinding Header = { To.DeclId, 1, From.NumMembers, From.NumInnerSchemas - NumEnums - static_cast<uint16>(bSkipSuperSchema), From.NumRangeTypes };
+		FSchemaBinding Header = { To.DeclId, 1, From.NumMembers, static_cast<uint16>(From.NumInnerSchemas - NumEnums - static_cast<uint16>(bSkipSuperSchema)), From.NumRangeTypes };
 		int32 Offset = SubsetSchemaData.Num();
 		SubsetSchemaData.AddUninitialized(Header.CalculateSize());
 		FSchemaBinding* Schema = new (&SubsetSchemaData[Offset]) FSchemaBinding {Header};
@@ -1024,7 +1024,7 @@ private:
 				return NullOpt;
 			}
 
-			EndPos += SizeOf(Member.AsLeaf().Width);
+			EndPos += static_cast<uint32>(SizeOf(Member.AsLeaf().Width));
 		}
 
 		return FMemcpyLoadPlan(EndPos - StartPos, StartPos);
@@ -1064,7 +1064,7 @@ void UpdateLoadPlans(FLoadBatch& Batch, const FCustomBindings& Customs, const FS
 inline void SetBit(uint8& Out, uint8 Idx, bool bValue)
 {
 	checkSlow(Idx < 8);
-	uint8 Mask(1 << Idx);
+	uint8 Mask(static_cast<uint8>(1 << Idx));
 	if (bValue)
 	{
 		Out |= Mask;
