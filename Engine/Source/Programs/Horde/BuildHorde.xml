@@ -177,6 +177,9 @@
 			<Delete Files="$(ServerToolsStagingDir_HordeAgentWin64)/appsettings.Local.json"/>
 			<Tag Files="$(ServerToolsStagingDir_HordeAgentWin64)/..." With="#HordeAgentWin64Files"/>
 		</Node>
+	</Agent>
+	
+	<Agent Name="UnrealToolbox">
 		<Node Name="Build UnrealToolbox" Produces="#UnrealToolboxFiles">
 			<Delete Files="$(ServerToolsStagingDir_UnrealToolbox)/..."/>
 			<DotNet	Arguments="publish &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/UnrealToolbox.csproj&quot; --output &quot;$(ServerToolsStagingDir_UnrealToolbox)&quot; --runtime win-x64 --self-contained $(VersionArguments)" DotNetPath="$(DotNetPath)" />
@@ -236,6 +239,9 @@
 			<Copy Files="UnrealToolboxPreRelease.msi" From="$(InstallerDir)/bin" To="$(ServerToolsStagingDir_UnrealToolboxPreReleaseMsi)"/>
 			<Tag Files="$(ServerToolsStagingDir_UnrealToolboxPreReleaseMsi)/..." With="#UnrealToolboxPreReleaseMsiFiles"/>
 		</Node>
+	</Agent>
+	
+	<Agent Name="HordeInstallerTools">
 		<Node Name="Build P4VUtils" Produces="#P4VUtilsFiles">
 			<Delete Files="$(ServerToolsStagingDir_P4VUtils)/..."/>
 			<DotNet Arguments="publish &quot;$(RootDir)/Engine/Extras/P4VUtils/P4VUtils.csproj&quot; --configuration Release --runtime win-x64 --self-contained --output &quot;$(ServerToolsStagingDir_P4VUtils)&quot; /p:IsWindows=true /p:IsOSX=false /p:IsLinux=false /p:WithRestricted=false $(VersionArguments)" DotNetPath="$(DotNetPath)"/>
