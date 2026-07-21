@@ -172,7 +172,9 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 				OnWidgetConstructed = InvalidQueryHandle;
 
 				DataStorage.UnregisterQuery(OnWidgetDestroyed);
-				OnWidgetDestroyed = InvalidQueryHandle;				
+				OnWidgetDestroyed = InvalidQueryHandle;
+
+				PackageWidgetMonitorCounts.Empty();
 
 				DataStorage.UnregisterQuery(TagAllPackagesRequiredQuery);
 				TagAllPackagesRequiredQuery = InvalidQueryHandle;
@@ -308,10 +310,12 @@ void URevisionControlDataStorageFactory::RegisterLazyMonitoringProcessors(UE::Ed
 				TEXT("Start SCC monitoring when an SCC widget is constructed"),
 				FObserver::OnAdd<FSccWidgetTag>()
 				.SetExecutionMode(EExecutionMode::GameThread),
-				[&DataStorage](IQueryContext& Context, const FTypedElementRowReferenceColumn& Target)
+				[this, &DataStorage](IQueryContext& Context, const FTypedElementRowReferenceColumn& Target)
 				{
-					if (DataStorage.GetColumn<FTypedElementPackageReference>(Target.Row))
+					if (const FTypedElementPackageReference* PackageReference = DataStorage.GetColumn<FTypedElementPackageReference>(Target.Row))
 					{
+						// Track one more live widget for this package and (re)start monitoring.
+						PackageWidgetMonitorCounts.FindOrAdd(PackageReference->Row)++;
 						Context.AddColumns<FSCCStatusUpdateRequiredTag>(Target.Row);
 					}
 				})
@@ -325,7 +329,7 @@ void URevisionControlDataStorageFactory::RegisterLazyMonitoringProcessors(UE::Ed
 				TEXT("Stop SCC monitoring when an SCC widget is destroyed"),
 				FObserver::OnRemove<FSccWidgetTag>()
 				.SetExecutionMode(EExecutionMode::GameThread),
-				[&DataStorage](IQueryContext& Context, RowHandle WidgetRow)
+				[this, &DataStorage](IQueryContext& Context, RowHandle WidgetRow)
 				{
 					const FTypedElementRowReferenceColumn* RowReference = DataStorage.GetColumn<FTypedElementRowReferenceColumn>(WidgetRow);
 					if (!RowReference)
@@ -339,7 +343,15 @@ void URevisionControlDataStorageFactory::RegisterLazyMonitoringProcessors(UE::Ed
 						return;
 					}
 
-					Context.AddColumns<FSCCStatusUpdateEndedTag>(PackageReference->Row);
+					// Only stop monitoring once the last SCC widget for this package is gone.
+					if (int32* Count = PackageWidgetMonitorCounts.Find(PackageReference->Row))
+					{
+						if (--(*Count) <= 0)
+						{
+							PackageWidgetMonitorCounts.Remove(PackageReference->Row);
+							Context.AddColumns<FSCCStatusUpdateEndedTag>(PackageReference->Row);
+						}
+					}
 				})
 			.Compile());
 	}
@@ -350,6 +362,9 @@ void URevisionControlDataStorageFactory::RegisterLazyMonitoringProcessors(UE::Ed
 
 		DataStorage.UnregisterQuery(OnWidgetDestroyed);
 		OnWidgetDestroyed = InvalidQueryHandle;
+
+		// The widget-lifecycle observers that maintain the counts are gone; drop stale entries.
+		PackageWidgetMonitorCounts.Empty();
 	}
 }
 

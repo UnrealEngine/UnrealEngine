@@ -73,4 +73,7 @@ private:
 
 	FDelegateHandle ProviderChangedHandle;
 
+	// Number of live SCC widgets referencing each package row (lazy mode only).
+	TMap<UE::Editor::DataStorage::RowHandle, int32> PackageWidgetMonitorCounts;
+
 };
