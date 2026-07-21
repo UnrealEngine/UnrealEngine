@@ -774,6 +774,16 @@ void replication_component::AddReferencedObjects(UObject* InThis, FReferenceColl
 	Collector.AddReferencedObjects(ReplicationComponent->StableChildEntitiesCache, ReplicationComponent);
 }
 
+void replication_component::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(StableComponentClassesRemoved.GetAllocatedSize() +
+		StableComponentsRemovedCache.GetAllocatedSize() + 
+		StableChildEntitiesCache.GetAllocatedSize() +
+		ReplicatedDataRegistry.ChildrenLists.GetAllocatedSize() +
+		ReplicatedDataRegistry.SubObjectToParentMap.GetAllocatedSize());
+}
+
 void replication_component::SetReplicationEnabled(bool InEnable)
 {
 	if (ensureMsgf(!IsInScene().IsSet(), TEXT("%s: Replication cannot be enabled or disabled once the component was added to the scene"), *GetNameSafe(GetEntity())))

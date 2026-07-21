@@ -84,6 +84,12 @@ void transform_component::BeginDestroy()
 	}
 }
 
+void transform_component::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(LastDependentTransformUpdateConnectors.GetAllocatedSize());
+}
+
 void transform_component::OnInitializedInternal()
 {
 	Super::OnInitializedInternal();

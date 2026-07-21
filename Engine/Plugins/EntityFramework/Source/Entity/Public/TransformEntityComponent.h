@@ -24,6 +24,7 @@ public:
 
 	// UObject 
 	virtual void BeginDestroy() override;
+	ENTITY_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	// component interface
 	ENTITY_API virtual void OnInitializedInternal() override;

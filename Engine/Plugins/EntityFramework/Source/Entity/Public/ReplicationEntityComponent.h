@@ -271,6 +271,7 @@ private:
 	
 	// Add garbage collection references via this function.
 	ENTITY_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	ENTITY_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	// component interface
 	ENTITY_API virtual void OnInitializedInternal() override;
