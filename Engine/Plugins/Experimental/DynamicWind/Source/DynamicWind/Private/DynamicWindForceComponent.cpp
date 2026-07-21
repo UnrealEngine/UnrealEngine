@@ -131,11 +131,6 @@ FDynamicWindForceParameters UDynamicWindForceComponent::BuildParameters() const
 
 void UDynamicWindForceComponent::RegisterWithSubsystem()
 {
-	if (Handle.IsValid())
-	{
-		return;
-	}
-
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -153,16 +148,14 @@ void UDynamicWindForceComponent::RegisterWithSubsystem()
 
 void UDynamicWindForceComponent::UnregisterFromSubsystem()
 {
-	if (!Handle.IsValid())
+	if (Handle.IsValid())
 	{
-		return;
-	}
-
-	if (UWorld* World = GetWorld())
-	{
-		if (UDynamicWindSubsystem* Subsystem = World->GetSubsystem<UDynamicWindSubsystem>())
+		if (UWorld* World = GetWorld())
 		{
-			Subsystem->ReleaseForce(Handle);
+			if (UDynamicWindSubsystem* Subsystem = World->GetSubsystem<UDynamicWindSubsystem>())
+			{
+				Subsystem->ReleaseForce(Handle);
+			}
 		}
 	}
 
