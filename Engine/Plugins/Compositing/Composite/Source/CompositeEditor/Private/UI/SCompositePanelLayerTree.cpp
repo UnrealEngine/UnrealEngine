@@ -5,6 +5,7 @@
 #include "ActorFactories/ActorFactory.h"
 #include "CompositeActor.h"
 #include "CompositeEditorCommands.h"
+#include "UI/CompositeEditorPanelWorld.h"
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "Factories.h"
@@ -1053,7 +1054,9 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 	FWorldDelegates::LevelRemovedFromWorld.AddSP(this, &SCompositePanelLayerTree::OnLevelRemoved);
 	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &SCompositePanelLayerTree::OnObjectReplaced);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SCompositePanelLayerTree::OnObjectPropertyChanged);
-	
+	UE::Editor::PIE::OnPostStarted.AddSP(this, &SCompositePanelLayerTree::OnPostPIEStarted);
+	UE::Editor::PIE::OnEnd.AddSP(this, &SCompositePanelLayerTree::OnEndPIE);
+
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
 	
@@ -1246,6 +1249,8 @@ SCompositePanelLayerTree::~SCompositePanelLayerTree()
 	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	if (GEngine)
 	{
@@ -1319,7 +1324,8 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 		return;
 	}
 
-	UWorld* World = GEditor->GetEditorWorldContext().World();
+	// Write the visualization scalar to whichever world the panel currently reflects so the overlay is correct in PIE.
+	UWorld* World = CompositeEditorPanelWorld::ResolvePanelWorld();
 	if (!World)
 	{
 		return;
@@ -1567,7 +1573,8 @@ void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 		return;
 	}
 
-	if (const UWorld* World = GEditor->GetEditorWorldContext().World())
+	// The panel reflects the resolver's target world (editor world by default, PIE world when opted-in during PIE).
+	if (const UWorld* World = CompositeEditorPanelWorld::ResolvePanelWorld())
 	{
 		for (TActorIterator<ACompositeActor> It(World); It; ++It)
 		{
@@ -2271,7 +2278,8 @@ TSharedPtr<SWidget> SCompositePanelLayerTree::CreateTreeContextMenu()
 
 void SCompositePanelLayerTree::AddCompositeActor()
 {
-	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	// Authored actors are always spawned into the editor world, never the transient PIE world (deliberately not the resolver).
+	UWorld* World = CompositeEditorPanelWorld::GetEditorWorld();
 	if (!World)
 	{
 		return;
@@ -2515,6 +2523,47 @@ void SCompositePanelLayerTree::OnLevelAdded(ULevel* InLevel, UWorld* InWorld)
 void SCompositePanelLayerTree::OnLevelRemoved(ULevel* InLevel, UWorld* InWorld)
 {
 	FillCompositeActorTree();
+}
+
+void SCompositePanelLayerTree::OnPostPIEStarted(bool bIsSimulating)
+{
+	// Only react when the user opted into reflecting the PIE world (Composite.Editor.ReflectPIEWorld).
+	if (!CompositeEditorPanelWorld::IsReflectPIEWorldEnabled())
+	{
+		return;
+	}
+
+	constexpr bool bToPIE = true;
+	RebuildForWorldTransition(bToPIE);
+}
+
+void SCompositePanelLayerTree::OnEndPIE(bool bIsSimulating)
+{
+	// Always rebuild back to the editor world on PIE end, even if the setting was toggled off mid-session,
+	// so the tree never lingers on stale PIE actors.
+	constexpr bool bToPIE = false;
+	RebuildForWorldTransition(bToPIE);
+}
+
+void SCompositePanelLayerTree::RebuildForWorldTransition(bool bToPIE)
+{
+	// 1. Capture the currently-selected composite actors (actor-level only; sub-selection is allowed to reset).
+	TArray<ACompositeActor*> PreviousActors;
+	for (UObject* Object : GetSelectedObjects())
+	{
+		if (ACompositeActor* Actor = Cast<ACompositeActor>(Object))
+		{
+			PreviousActors.AddUnique(Actor);
+		}
+	}
+
+	// 2. Rebuild the tree against the now-current resolver world. Do not preserve the tree's internal selection,
+	//    since the underlying actor objects are changing worlds.
+	constexpr bool bPreserveSelection = false;
+	FillCompositeActorTree(bPreserveSelection);
+
+	// 3. Remap the previously-selected actors to their counterpart in the new world and reselect them.
+	SelectCompositeActors(CompositeEditorPanelWorld::RemapCompositeActors(PreviousActors, bToPIE));
 }
 
 void SCompositePanelLayerTree::OnObjectReplaced(const TMap<UObject*, UObject*>& Tuples)
