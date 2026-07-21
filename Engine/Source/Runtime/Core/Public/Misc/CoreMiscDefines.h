@@ -635,6 +635,6 @@ struct FPlatformInputDeviceState
 #endif
 
 #if UE_WITH_DSTM && !defined(RC_INVOKED)
-	static_assert(UE_SERVER && UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM,
-		"UE_WITH_DSTM requires UE_SERVER, UE_WITH_REMOTE_OBJECT_HANDLE and UE_AUTORTFM to all be enabled.");
+	static_assert((UE_SERVER || IS_PROGRAM) && UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM,
+		"UE_WITH_DSTM requires UE_SERVER (or IS_PROGRAM), UE_WITH_REMOTE_OBJECT_HANDLE and UE_AUTORTFM to all be enabled.");
 #endif

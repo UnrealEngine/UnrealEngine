@@ -62,7 +62,7 @@ bool FTimerManagerMigration::BorrowedSetTimer(const void* MigrationOwner, FTimer
 
 	FTimerHandle UpdateLocalHandle;
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_DSTM
 	UpdateLocalHandle = TimerManager->GenerateReservedHandleForTransaction();
 #endif
 
@@ -469,7 +469,7 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_Borrowed(cons
 
 	FTimerHandle UpdatedLocalHandle;
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_DSTM
 	UpdatedLocalHandle = TimerManager->GenerateReservedHandleForTransaction();
 #endif
 
@@ -516,7 +516,7 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_ReturnedLoan(
 	{
 		FTimerHandle UpdatedLocalHandle;
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_DSTM
 		UpdatedLocalHandle = TimerManager->GenerateReservedHandleForTransaction();
 
 		AutoRTFM::OnCommit([this, UpdatedLocalHandle, SerializedRemoteTimer, Delegate]()
@@ -614,7 +614,7 @@ FTimerHandle FTimerManagerMigration::ProcessRemoteTimerHandle_Recv_AssignedOwner
 	// The timer handle on this server for the timer will *NOT* be the same as the timer handle
 	// on the remote server.
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_DSTM
 	UpdatedLocalHandle = TimerManager->GenerateReservedHandleForTransaction();
 
 	AutoRTFM::OnCommit([this, UpdatedLocalHandle, SerializedRemoteTimer, Delegate]()
