@@ -1344,10 +1344,35 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 
 	if (Ar.IsLoading())
 	{
+#if WITH_EDITORONLY_DATA
+		FPackageFileVersion const UEVersion = GetLinkerUEVersion();
+		if (UEVersion < VER_UE4_RENAME_CANBECHARACTERBASE)
+		{
+			CanCharacterStepUpOn = CanBeCharacterBase_DEPRECATED;
+		}
+#endif
+
+		// Make sure cached cull distance is up-to-date.
+		if (LDMaxDrawDistance > 0.f)
+		{
+			// Directly use LD cull distance if cached one is not set.
+			if (CachedMaxDrawDistance == 0.f)
+			{
+				CachedMaxDrawDistance = LDMaxDrawDistance;
+			}
+			// Use min of both if neither is 0. Need to check as 0 has special meaning.
+			else
+			{
+				CachedMaxDrawDistance = FMath::Min(LDMaxDrawDistance, CachedMaxDrawDistance);
+			}
+
+			bool bNeverCull = bNeverDistanceCull || GetLODParentPrimitive();
+			CachedMaxDrawDistance = bNeverCull ? 0.f : CachedMaxDrawDistance;
+		}
+
 		//Reset the CPD arrays in Serialize to avoid a race condition between PostLoad (Game thread) and FObjectInitializer::InitProperties (async loading thread)
 		ResetCustomPrimitiveData();
 	}
-
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1812,8 +1837,6 @@ void UPrimitiveComponent::PostLoad()
 {
 	Super::PostLoad();
 	
-	FPackageFileVersion const UEVersion = GetLinkerUEVersion();
-
 	// as temporary fix for the bug TTP 299926
 	// permanent fix is coming
 	if (!IsTemplate())
@@ -1821,29 +1844,35 @@ void UPrimitiveComponent::PostLoad()
 		BodyInstance.FixupData(this);
 	}
 
-#if WITH_EDITORONLY_DATA
-	if (UEVersion < VER_UE4_RENAME_CANBECHARACTERBASE)
-	{
-		CanCharacterStepUpOn = CanBeCharacterBase_DEPRECATED;
-	}
-#endif
-
 	// Make sure cached cull distance is up-to-date.
 	if( LDMaxDrawDistance > 0.f )
 	{
+		float WantedCachedMaxDrawDistance = CachedMaxDrawDistance;
+
 		// Directly use LD cull distance if cached one is not set.
 		if( CachedMaxDrawDistance == 0.f )
 		{
-			CachedMaxDrawDistance = LDMaxDrawDistance;
+			WantedCachedMaxDrawDistance = LDMaxDrawDistance;
 		}
 		// Use min of both if neither is 0. Need to check as 0 has special meaning.
 		else
 		{
-			CachedMaxDrawDistance = FMath::Min( LDMaxDrawDistance, CachedMaxDrawDistance );
+			WantedCachedMaxDrawDistance = FMath::Min( LDMaxDrawDistance, CachedMaxDrawDistance );
 		}
 
 		bool bNeverCull = bNeverDistanceCull || GetLODParentPrimitive();
-		CachedMaxDrawDistance = bNeverCull ? 0.f : CachedMaxDrawDistance;
+		WantedCachedMaxDrawDistance = bNeverCull ? 0.f : WantedCachedMaxDrawDistance;
+
+		if (WantedCachedMaxDrawDistance != CachedMaxDrawDistance)
+		{
+			CachedMaxDrawDistance = WantedCachedMaxDrawDistance;
+
+			// if this ever happens, it means something changed between the serialization fixups and the postload one.
+			// since we need to understand if and how it happens, forward this ensure to the person/team who added it.
+			// if this doesn't happen for a while, the goal is to remove this chunk of code since the upgrade
+			// has now been moved to the serialize function.
+			ensure(false);
+		}
 	} 
 
 	if (GetLightmapType() == ELightmapType::ForceSurface && GetStaticLightingType() == LMIT_None)
