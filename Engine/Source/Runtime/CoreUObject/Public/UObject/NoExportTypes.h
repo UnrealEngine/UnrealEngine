@@ -2805,7 +2805,7 @@ enum class EDataValidationResult : uint8
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectTypes.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteObjectId
 {
 	GENERATED_BODY()
@@ -2817,7 +2817,7 @@ struct FRemoteObjectId
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectPathName.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FPackedRemoteObjectPathName
 {
 	GENERATED_BODY()
@@ -2832,7 +2832,7 @@ struct FPackedRemoteObjectPathName
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectTransfer.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteObjectBytes
 {
 	UPROPERTY()
@@ -2842,7 +2842,7 @@ struct FRemoteObjectBytes
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectPathName.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteObjectTables
 {
 	UPROPERTY()
@@ -2885,7 +2885,7 @@ struct FPackedRemoteObjectHeader
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectTransfer.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteObjectData
 {
 	GENERATED_BODY()
@@ -2909,7 +2909,7 @@ struct FRemoteObjectData
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectTypes.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteServerId
 {
 	GENERATED_BODY()
@@ -2921,7 +2921,7 @@ struct FRemoteServerId
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteExecutor.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteWorkPriority
 {
 	GENERATED_BODY()
@@ -2933,7 +2933,7 @@ struct FRemoteWorkPriority
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectTransfer.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteObjectReference
 {
 	GENERATED_BODY()
@@ -2948,7 +2948,7 @@ struct FRemoteObjectReference
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteExecutor.h
  */
-USTRUCT(noexport, BlueprintType)
+USTRUCT(noexport)
 struct FRemoteTransactionId
 {
 	GENERATED_BODY()
