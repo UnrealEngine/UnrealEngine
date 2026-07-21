@@ -45,10 +45,16 @@ static int32 ApplyAnimationBatchData(
 	int32 TrackId = INDEX_NONE;
 	if (bAlreadyPresent)
 	{
+		constexpr float PlayRateEpsilon = 0.01f;
 		TrackId = TrackMap.GetByElementId(TrackElementId).Value;
 		if (ASTPDI.GetSequenceIndex(TrackId, 0) != AutoPlayData.SequenceIndex)
 		{
 			ASTPDI.SetAutoPlayData(TrackId, 0, AutoPlayData);
+		}
+		// If the sequence index hasn't changed check the AutoPlayData.PlayRate as this can change at runtime and we need to adjust the ISKM/ASTPD to match. 
+		else if (!FMath::IsNearlyEqual(ASTPDI.GetPlayRate(TrackId, 0), AutoPlayData.PlayRate, PlayRateEpsilon)) 
+		{
+			ASTPDI.SetPlayRate(TrackId, 0, AutoPlayData.PlayRate);
 		}
 	}
 	else
