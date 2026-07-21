@@ -6,6 +6,7 @@
 #if WITH_EDITOR
 #include "HAL/PlatformFile.h"
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
+#include "WorldPartition/WorldPartitionPackageHelper.h"
 #include "WorldPartition/RuntimeSpatialHash/RuntimeSpatialHashGridHelper.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
@@ -633,13 +634,7 @@ bool UWorldPartitionRuntimeSpatialHash::SetupHLODActors(const IStreamingGenerati
 				}
 				else
 				{
-					FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
-					AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor());
-
-					ResetLoaders(HLODActor);
-					WorldPartition->GetWorld()->EditorDestroyActor(HLODActor, /*bShouldModifyLevel=*/false);
-					WorldPartition->OnPackageDeleted(HLODActor->GetPackage());
-					HLODActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+					FWorldPartitionPackageHelper::DeleteLoadedExternalActor(HLODActorPair.Value);
 				}
 			}
 		}

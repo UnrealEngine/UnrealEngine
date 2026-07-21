@@ -8,6 +8,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionPackageHelper.h"
 
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
@@ -695,13 +696,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				}
 				else
 				{
-					FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
-					AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor());
-					
-					ResetLoaders(HLODActor);
-					WorldPartition->GetWorld()->EditorDestroyActor(HLODActor, /*bShouldModifyLevel=*/false);
-					WorldPartition->OnPackageDeleted(HLODActor->GetPackage());
-					HLODActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+					FWorldPartitionPackageHelper::DeleteLoadedExternalActor(HLODActorPair.Value);
 				}
 			}
 		}
@@ -714,6 +709,14 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 		if (ActorHandlesToDelete.Num())
 		{
 			PrivateUtils::DeletePackages(WorldPartition, ActorHandlesToDelete, Params.SourceControlHelper);
+		}
+
+		for (const auto& UnsavedHLODActorPair : HLODCreationContext.UnsavedHLODActors)
+		{
+			if (AActor* UnsavedHLODActor = UnsavedHLODActorPair.Value.Get())
+			{
+				UE_LOGF(LogWorldPartition, Warning, "SetupHLODActors: unsaved HLOD actor '%ls' was not reused by this build and will remain in the level, only HLOD actors with an actor descriptor are deleted", *UnsavedHLODActor->GetPathName());
+			}
 		}
 	}
 
