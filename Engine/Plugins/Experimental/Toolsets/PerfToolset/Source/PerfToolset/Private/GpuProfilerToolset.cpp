@@ -6,9 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#if WITH_EDITOR
 #include "Editor.h"
-#endif
 #include "GPUProfiler.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/UnrealMathUtility.h"
@@ -275,12 +273,10 @@ namespace
 		// in the console: the viewport has focus and is being repainted.
 		void OnEndFrame()
 		{
-#if WITH_EDITOR
 			if (GEditor)
 			{
 				GEditor->RedrawLevelEditingViewports(/*bInvalidateHitProxies=*/false);
 			}
-#endif
 
 			if (--FramesUntilArm > 0)
 			{
