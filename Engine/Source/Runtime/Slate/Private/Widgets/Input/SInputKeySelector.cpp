@@ -30,7 +30,7 @@ void SInputKeySelector::Construct( const FArguments& InArgs )
 			SAssignNew(TextBlock, STextBlock)
 			.Text(this, &SInputKeySelector::GetSelectedKeyText)
 			.TextStyle(InArgs._TextStyle)
-			.Margin(Margin)
+			.Margin(InArgs._Margin)
 			.Justification(ETextJustify::Center)
 		]
 	];
@@ -70,14 +70,12 @@ void SInputKeySelector::SetSelectedKey( TAttribute<FInputChord> InSelectedKey )
 	}
 }
 
-FMargin SInputKeySelector::GetMargin() const
-{
-	return Margin.Get();
-}
-
 void SInputKeySelector::SetMargin( TAttribute<FMargin> InMargin )
 {
-	Margin = InMargin;
+	if (TextBlock.IsValid())
+	{
+		TextBlock->SetMargin(InMargin);
+	}
 }
 
 void SInputKeySelector::SetButtonStyle(const FButtonStyle* ButtonStyle )

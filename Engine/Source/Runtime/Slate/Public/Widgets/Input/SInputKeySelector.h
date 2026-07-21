@@ -20,6 +20,14 @@
 class SButton;
 class STextBlock;
 
+class SInputKeySelector;
+
+template <>
+struct TWidgetTypeTraits<SInputKeySelector>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget for selecting keys or input chords.
  */
@@ -138,22 +146,19 @@ public:
 private:
 
 	/** Gets the display text for the currently selected key. */
-	SLATE_API FText GetSelectedKeyText() const;
-
-	/**  Gets the margin around the text used to display the currently selected key. */
-	SLATE_API FMargin GetMargin() const;
+	FText GetSelectedKeyText() const;
 
 	/** Handles the OnClicked event from the button which enables key selection mode. */
-	SLATE_API FReply OnClicked();
+	FReply OnClicked();
 
 	/** Sets the currently selected key and invokes the associated events. */
-	SLATE_API void SelectKey( FKey Key, bool bShiftDown, bool bControllDown, bool bAltDown, bool bCommandDown );
+	void SelectKey( FKey Key, bool bShiftDown, bool bControllDown, bool bAltDown, bool bCommandDown );
 
 	/** Sets bIsSelectingKey and invokes the associated events. */
-	SLATE_API void SetIsSelectingKey(bool bInIsSelectingKey);
+	void SetIsSelectingKey(bool bInIsSelectingKey);
 
 	/** Returns true, if the key has been specified as an escape key, else false. */
-	SLATE_API bool IsEscapeKey(const FKey& InKey) const;
+	bool IsEscapeKey(const FKey& InKey) const;
 
 private:
 
@@ -162,9 +167,6 @@ private:
 
 	/** The currently selected key chord. */
 	TAttribute<FInputChord> SelectedKey;
-
-	/** The margin around the text used to display the currently selected key. */
-	TAttribute<FMargin> Margin;
 
 	/** The text to display when selecting keys. */
 	FText KeySelectionText;
