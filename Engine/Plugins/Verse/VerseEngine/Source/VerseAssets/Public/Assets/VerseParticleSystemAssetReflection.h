@@ -25,6 +25,7 @@ namespace verse::ParticleReflection
 
 	protected:
 		virtual bool IsReflectionEnabledForAssetClass() const override;
+		virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const override;
 		virtual const FString& GetPropertyAssetClass() const override;
 		virtual void GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const override;
 		virtual void OptionalTypeRemapping(const FInstancedAssetQueryInput& Input, FTypeRemap& OutTypeRemapper) const override;
@@ -32,6 +33,8 @@ namespace verse::ParticleReflection
 		virtual bool GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const override;
 		virtual uLang::CUTF8String GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const override;
 		virtual EMakeAssetType GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const override;
+
+		virtual bool IsVerseClassFinal() const { return false; }
 
 	private:
 		// Fallback when no VCE data is present: scan exposed user parameters into Output.ParametersFound.

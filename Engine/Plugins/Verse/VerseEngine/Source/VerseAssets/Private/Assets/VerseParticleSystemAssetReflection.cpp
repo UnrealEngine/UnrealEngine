@@ -31,7 +31,7 @@ namespace verse::ParticleReflection
 		TEXT("Reflect parameterized particle systems in asset digest (true/false)")
 	);
 
-	bool bUseCommonParticleReflection = false;
+	bool bUseCommonParticleReflection = true;
 	FAutoConsoleVariableRef CVarUseCommonParticleReflection(
 		TEXT("Valkyrie.ParticleReflection.UseCommonReflection"),
 		bUseCommonParticleReflection,
@@ -69,6 +69,7 @@ namespace verse::ParticleReflection
 	{
 		RedirectorType = ERedirectorType::ClassAlias;
 		bPreloadAsset = true;
+		bCanReflectWithoutSceneGraph = FVerseParticleReflectionUtils::ForceEnableReflection();
 
 #if WITH_EDITOR
 		if (INiagaraModule* NiagaraModule = FModuleManager::Get().LoadModulePtr<INiagaraModule>(TEXT("Niagara")))
@@ -96,10 +97,24 @@ namespace verse::ParticleReflection
 		return bParticleReflectionEnableReflection;
 	}
 
+	bool FParticleSystemAssetReflection::CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const
+	{
+		if (Input.bProjectRequiresInternalAPI)
+		{
+			return true;
+		}
+
+		if (const FVerseAssetConfig* FoundConfig = Input.AssetsConfig.GetAssetConfig(GetAssetTypeName()))
+		{
+			return FoundConfig->IsAssetAvailableAtUploadedFNVersion(Input.VerseUploadedAtFNVersion);
+		}
+
+		return false;
+	}
+
 	const FString& FParticleSystemAssetReflection::GetPropertyAssetClass() const
 	{
-		static const FString ParticleSystemClass = verse::particle_system::StaticClass()->GetName();
-		return ParticleSystemClass;
+		return GetAssetTypeName();
 	}
 
 	void FParticleSystemAssetReflection::GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const
