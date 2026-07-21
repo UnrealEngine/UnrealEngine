@@ -163,6 +163,7 @@ namespace verse {
 		UE_API FTransform GetTransform() const;
 
 		UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
+		UE_API void GetBoundedGlobalBoxPredicts(FBoundedBox& OutBoundedBox) const;
 		UE_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
 		
 		UE_API TArray<TNonNullPtr<verse::mesh_part>> GetMeshParts() const;

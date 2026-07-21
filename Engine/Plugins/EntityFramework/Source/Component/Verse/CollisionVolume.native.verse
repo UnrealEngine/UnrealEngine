@@ -8,7 +8,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 @doc("{
 }Collision Volumes represent the collision shapes of meshes. They can be detected {
 }by Overlap and Sweep queries and generate collisions in the physics simulation.")
-collision_volume<public><native> := class<abstract>():
+collision_volume<public><native> := class<abstract><predicts>():
 
     @doc("Enable/disable collision on this volume.")
     var Collidable<public><getter(GetCollidable)><setter(SetCollidable)>:logic = external{}
@@ -83,7 +83,7 @@ collision_volume<public><native> := class<abstract>():
 }when colliding with a mesh, the element will be a collision_triangle, which is a {
 }collision_element and has a single material, rather than a collision_triangle_mesh, {
 }which is not an element and has a material palette.")
-collision_element<public><native> := class<abstract>(collision_volume):
+collision_element<public><native> := class<abstract><predicts>(collision_volume):
 
     @doc("The collision_profile for this volume.")
     var CollisionProfile<public><getter(GetCollisionProfile)><setter(SetCollisionProfile)>:collision_profile = external{}
@@ -161,7 +161,7 @@ collision_capsule<public><native> := class(collision_element):
 
 
 @doc("A collision sphere.")
-collision_sphere<public><native> := class(collision_element):
+collision_sphere<public><native> := class<predicts>(collision_element):
     @doc("The radius of the sphere")
     var Radius<public><getter(GetRadius)><setter(SetRadius)>:float = external{}
 

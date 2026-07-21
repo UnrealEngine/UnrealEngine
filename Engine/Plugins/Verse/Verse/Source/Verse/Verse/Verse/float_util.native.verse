@@ -21,4 +21,4 @@ Int<native><public>(Val:float)<reads><decides>:int
 
 # TODO: Add format specifiers
 @doc("Makes a `string` representation of `Val`.")
-ToString<native><public>(Val:float)<reads>:string
+ToString<native><public>(Val:float)<predicts><reads>:string

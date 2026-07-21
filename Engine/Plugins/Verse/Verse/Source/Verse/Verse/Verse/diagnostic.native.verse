@@ -20,7 +20,7 @@ operator'+'<public>(Lhs:string, Rhs:diagnostic)<computes>:diagnostic=
      diagnostic{String:=Lhs + Rhs.String}
 
 @doc("Converts any Verse value into an opaque diagnostic message.")
-ToDiagnostic<public><native>(Value:any)<reads>:diagnostic
+ToDiagnostic<public><native>(Value:any)<predicts><reads>:diagnostic
 
 @doc("Provides a hook for class-specific ToDiagnostic behavior; ToDiagnostic will call this interface when provided a class that implements it.")
 diagnosable<epic_internal><native> := interface<computes>:

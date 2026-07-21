@@ -6,11 +6,11 @@ using { /Verse.org/Simulation }
 using { /Verse.org/SpatialMath }
 
 # Native implementation for entity.GetPhysicsSceneComponent() extension method
-GetPhysicsSceneForEntity<native><epic_internal>(Entity:entity)<decides><transacts>:physics_scene_component
+GetPhysicsSceneForEntity<native><epic_internal>(Entity:entity)<decides><predicts><transacts>:physics_scene_component
 
 EmptyOverlapHitsGenerator<epic_internal><native>()<transacts>:generator(overlap_hit)
 
-EmptySweepHitsGenerator<epic_internal><native>()<transacts>:generator(sweep_hit)
+EmptySweepHitsGenerator<epic_internal><native>()<predicts><transacts>:generator(sweep_hit)
 
 @doc("Find all objects in the scene that currently overlap this entity.")
 (Entity:entity).FindOverlapHits<public>()<transacts>:generator(overlap_hit) =
@@ -55,6 +55,11 @@ EmptySweepHitsGenerator<epic_internal><native>()<transacts>:generator(sweep_hit)
         return PhysicsScene.FindShapeSweepHits(Volume, StartGlobalTransform, Displacement)
     return EmptySweepHitsGenerator()
 
+(Entity:entity).FindSweepHitsPredicts<epic_internal>(Displacement:vector3, StartGlobalTransform:transform, Volume:collision_volume)<predicts><transacts>:generator(sweep_hit) =
+    if (PhysicsScene := GetPhysicsSceneForEntity[Entity]):
+        return PhysicsScene.FindShapeSweepHitsPredicts(Volume, StartGlobalTransform, Displacement)
+    return EmptySweepHitsGenerator()
+
 
 # The physics scene which owns all physics objects and provides scene query functionality.
 physics_scene_component<native><epic_internal> := class<final><epic_internal><final_super>(component):
@@ -81,6 +86,12 @@ physics_scene_component<native><epic_internal> := class<final><epic_internal><fi
         QueryTransform:transform, 
         QueryTraceVector:vector3
         )<transacts>:generator(sweep_hit)
+
+    FindShapeSweepHitsPredicts<epic_internal><native>(
+        QueryShape:collision_volume,
+        QueryTransform:transform,
+        QueryTraceVector:vector3
+        )<predicts><transacts>:generator(sweep_hit)
 
     # Find overlaps for QueryEntity at QueryTransform
     FindEntityOverlaps<public><native>(

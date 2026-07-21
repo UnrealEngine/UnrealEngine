@@ -25,7 +25,7 @@ vector3<native><public> := struct<concrete><computes><persistable><uht_comparabl
  
 #TODO: Hide until verse supports type based extension functions and verse users can write: vector3.ForwardAxis
 @doc("Makes a unit `vector3` pointing in the positive Forward axis")
-ForwardAxis<epic_internal>()<computes>:vector3 =
+ForwardAxis<epic_internal>()<computes><predicts>:vector3 =
     vector3{Forward:=1.0, Left:=0.0, Up:=0.0}
 
 #TODO: Hide until verse supports type based extension functions and verse users can write: vector3.BackwardAxis
@@ -40,12 +40,12 @@ RightAxis<epic_internal>()<computes>:vector3 =
 
 #TODO: Hide until verse supports type based extension functions and verse users can write: vector3.LeftAxis
 @doc("Makes a unit `vector3` pointing in the positive Left axis")
-LeftAxis<epic_internal>()<computes>:vector3 =
+LeftAxis<epic_internal>()<computes><predicts>:vector3 =
     vector3{Forward:=0.0, Left:=1.0, Up:=0.0}
 
 #TODO: Hide until verse supports type based extension functions and verse users can write: vector3.UpAxis
 @doc("Makes a unit `vector3` pointing in the positive Up axis")
-UpAxis<epic_internal>()<computes>:vector3 =
+UpAxis<epic_internal>()<computes><predicts>:vector3 =
     vector3{Forward:=0.0, Left:=0.0, Up:=1.0}
 
 #TODO: Hide until verse supports type based extension functions and verse users can write: vector3.DownAxis
@@ -69,7 +69,7 @@ ReflectVector<public>(Direction:vector3, SurfaceNormal:vector3)<reads>:vector3=
     Direction - 2 * DotProduct(Direction, Normal) * Normal
     
 @doc("Returns the dot product of `V1` and `V2`.")
-DotProduct<public>(V1:vector3, V2:vector3)<reads>:float=
+DotProduct<public>(V1:vector3, V2:vector3)<predicts><reads>:float=
     V1.Forward * V2.Forward + V1.Left * V2.Left + V1.Up * V2.Up
 
 @doc("Returns the left-handed cross product of `V1` and `V2`.")
@@ -78,7 +78,7 @@ CrossProductLeftHanded<public>(V1:vector3, V2:vector3)<reads>:vector3=
 
 @doc("Returns the right-handed cross product of `V1` and `V2`.")
 @available{MinUploadedAtFNVersion := 3600} # Guarding against function name collision in already published projects. 
-CrossProduct<public>(V1:vector3, V2:vector3)<reads>:vector3=
+CrossProduct<public>(V1:vector3, V2:vector3)<predicts><reads>:vector3=
     vector3{ Forward := V1.Left * V2.Up - V1.Up * V2.Left, Left := V1.Up * V2.Forward - V1.Forward * V2.Up, Up := V1.Forward * V2.Left - V1.Left * V2.Forward }
 
 @doc("Returns the Euclidean distance between `V1` and `V2`.")
@@ -98,19 +98,19 @@ DistanceSquaredForwardLeft<public>(V1:vector3, V2:vector3)<reads>:float=
     (V2 - V1).LengthSquaredForwardLeft()
 
 @doc("Makes a unit length `vector3` pointing in the same direction of `V`.")
-(V:vector3).MakeUnitVector<public>()<reads>:vector3=
+(V:vector3).MakeUnitVector<public>()<predicts><reads>:vector3=
     V / V.Length()
 
 @doc("Makes a `string` representation of `V`.")
-ToString<public>(V:vector3)<reads>:string=
+ToString<public>(V:vector3)<predicts><reads>:string=
     "\{Forward = {V.Forward}, Left = {V.Left}, Up = {V.Up}\}"
     
 @doc("Returns the length of `V`.")
-(V:vector3).Length<public>()<reads>:float=
+(V:vector3).Length<public>()<predicts><reads>:float=
     Sqrt(V.LengthSquared())
 
 @doc("Returns the squared length of `V`.")
-(V:vector3).LengthSquared<public>()<computes>:float=
+(V:vector3).LengthSquared<public>()<computes><predicts>:float=
     (V.Forward*V.Forward + V.Left*V.Left + V.Up*V.Up)
 
 @doc("Returns the length of `V` as if `V.Up = 0.0`.")
@@ -156,7 +156,7 @@ operator'*'<public>(Left:float, Right:vector3)<computes>:vector3 =
     vector3{Forward := Left * Right.Forward, Left := Left * Right.Left, Up := Left * Right.Up}
 
 @doc("Makes a `vector3` by dividing the components of `Left` by `Right`.")
-operator'/'<public>(Left:vector3, Right:float)<computes>:vector3 =
+operator'/'<public>(Left:vector3, Right:float)<computes><predicts>:vector3 =
     vector3{Forward := Left.Forward / Right, Left := Left.Left / Right, Up := Left.Up / Right}
 
 @doc("Makes a `vector3` by component-wise division of `Left` by `Right`.")

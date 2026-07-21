@@ -7,7 +7,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 @doc("An abstract representation of an orientation change in 3d-space.")
 @replicatable
 @import_as("/*.FVRotation")
-rotation<native><public> := struct<concrete><uht_comparable> {}    # Internal structure is opaque
+rotation<native><public> := struct<concrete><predicts><uht_comparable> {}    # Internal structure is opaque
 
 @doc("Makes a `rotation` from `Axis` and `Angle` in radians using a right-handed sign convention (e.g. {
      }a positive rotation around Up takes Forward to Left).")
@@ -44,7 +44,7 @@ MakeRotationFromEulerDegrees<public>(LeftAxisAngle:float, UpAxisAngle:float, For
     MakeRotationFromEulerRadians(DegreesToRadians(LeftAxisAngle), DegreesToRadians(UpAxisAngle), DegreesToRadians(ForwardAxisAngle))
 
 @doc("Makes the identity `rotation`.")
-IdentityRotation<native><public>()<converges>:rotation
+IdentityRotation<native><public>()<converges><predicts>:rotation
 
 @doc("Returns the distance between `Rotation1` and `Rotation2`. The result will be between:\n{
     } * `0.0`, representing equivalent rotations and\n{
@@ -100,7 +100,7 @@ operator'*'<public><native>(PreRotation:rotation, PostRotation:rotation)<reads><
 @doc("Makes a `vector3` from the axis of `rotation` for an right-handed angle.\n{
      }If `rotation` is nearly identity, this will return the +Forward axis. See also `GetAngleRadians`.")
 @vm_no_effect_token
-(Rotation:rotation).GetAxis<native><public>()<reads><converges>:vector3
+(Rotation:rotation).GetAxis<native><public>()<predicts><reads><converges>:vector3
 
 @doc("Returns the radians of right-handed `rotation` around the axis of `rotation`. See also `GetAxis`.")
 @available{MinUploadedAtFNVersion := 3600} # Guarding against function name collision in already published projects. 
@@ -127,7 +127,7 @@ Slerp<native><public>(InitialRotation:rotation, FinalRotation:rotation, Ratio:fl
 
 @doc("Makes a `vector3` by applying `Rotation` to `Vector`.")
 @vm_no_effect_token
-operator'*'<public><native>(Vector:vector3, Rotation:rotation)<reads><converges>:vector3
+operator'*'<public><native>(Vector:vector3, Rotation:rotation)<predicts><reads><converges>:vector3
 
 @doc("Makes a `rotation` by inverting `Rotation` such that `ApplyRotation(Rotation, Rotation.Invert())) = IdentityRotation`.")
 @vm_no_effect_token
@@ -138,17 +138,17 @@ operator'*'<public><native>(Vector:vector3, Rotation:rotation)<reads><converges>
 
 @doc("Makes a unit `vector3` pointing in the *forward* rotated direction.\n{
      }This is equivalent to: `vector3\{Forward:=1.0, Left:=0.0, Up:=0.0\} * Rotation`.")
-(Rotation:rotation).GetForwardAxis<public>()<reads>:vector3 =
+(Rotation:rotation).GetForwardAxis<public>()<predicts><reads>:vector3 =
     ForwardAxis() * Rotation
 
 @doc("Makes a unit `vector3` pointing in the *left* rotated direction.\n{
      }This is equivalent to: `vector3\{Forward:=0.0, Left:=1.0, Up:=0.0\} * Rotation`.")
-(Rotation:rotation).GetLeftAxis<public>()<reads>:vector3=
+(Rotation:rotation).GetLeftAxis<public>()<predicts><reads>:vector3=
     LeftAxis() * Rotation
 
 @doc("Makes a unit `vector3` pointing in the *up* rotated direction.\n{
      }This is equivalent to: `vector3\{Forward:=0.0, Left:=0.0, Up:=1.0\} * Rotation`.")
-(Rotation:rotation).GetUpAxis<public>()<reads>:vector3 =
+(Rotation:rotation).GetUpAxis<public>()<predicts><reads>:vector3 =
     UpAxis() * Rotation
 
 @doc("Makes a `string` representation of `rotation` in axis/degrees format with a right-handed sign convention.\n{

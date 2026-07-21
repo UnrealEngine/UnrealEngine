@@ -31,6 +31,8 @@ using { /Verse.org/SceneGraph }
       }The order of the returned entities is unspecified and subject to change.")
 (InEntity:entity).FindAncestorEntitiesWithComponent<native><public>(component_type:castable_subtype(component))<transacts>:generator(entity)
 
+(InEntity:entity).FindAncestorEntitiesWithComponentPredicts<native><epic_internal>(component_type:castable_subtype(component))<predicts><transacts>:generator(entity)
+
 @doc("Finds all components attached to ancestor entities to `InEntity` of type `component_type`.\n{
       }The order of the returned components is unspecified and subject to change.")
 (InEntity:entity).FindAncestorComponents<native><public>(component_type:castable_subtype(component))<transacts><predicts>:generator(component_type)

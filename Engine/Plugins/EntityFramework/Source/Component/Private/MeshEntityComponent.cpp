@@ -676,6 +676,11 @@ namespace verse {
 		OutBoundedBox = FBoundedBox::FromFBox((Impl && Impl->IsAddedToWorld()) ? Impl->GetBounds().GetBox() : FBoundedBox::ToFBox(CachedLocalBounds.Get()).TransformBy(GetTransform()));
 	}
 
+	void mesh_component::GetBoundedGlobalBoxPredicts(FBoundedBox& OutBoundedBox) const
+	{
+		GetBoundedGlobalBox(OutBoundedBox);
+	}
+
 	void mesh_component::GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const
 	{
 		OutBoundedBox = (Impl && Impl->IsAddedToWorld()) ? FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()) : CachedLocalBounds.Get();

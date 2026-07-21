@@ -301,6 +301,8 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     @doc("Returns the bounded box of this component, in world space.")
     GetBoundedGlobalBox<override><native>()<reads>:bounded_box
 
+    GetBoundedGlobalBoxPredicts<native><epic_internal>()<predicts><reads>:bounded_box
+
     @doc("Returns the bounded box of this component, in local space.")
     GetBoundedLocalBox<override><native>()<reads>:bounded_box
 

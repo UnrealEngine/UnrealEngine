@@ -465,6 +465,11 @@ namespace verse
 			return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType);
 		}
 
+		TArray<TNonNullPtr<verse::entity>> operator_U_2eFindAncestorEntitiesWithComponentPredicts_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
+		{
+			return EntityRegistry::FindAncestorEntitiesWithComponent(InEntity, ComponentType);
+		}
+
 		TArray<TNonNullPtr<verse::component>> operator_U_2eFindAncestorComponents_U(TNonNullPtr<verse::entity> InEntity, verse::castable_subtype<verse::component> ComponentType)
 		{
 			return EntityRegistry::FindAncestorComponents(InEntity, ComponentType);

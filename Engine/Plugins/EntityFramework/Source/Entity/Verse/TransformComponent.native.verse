@@ -159,6 +159,8 @@ transform_component<native><public> := class<final><final_super>(component):
 @doc("Returns the global transform of this entity, in the case the entity does not have a transform_component it will return the transform of the first parent that has a transform")
 (InEntity:entity).GetGlobalTransform<native><public>()<transacts>:transform
 
+(InEntity:entity).GetGlobalTransformPredicts<native><epic_internal>()<predicts><transacts>:transform
+
 @doc("Returns the local transform of this entity, in the case the entity does not have a transform_component it will return identity")
 (InEntity:entity).GetLocalTransform<native><public>()<transacts>:transform
 

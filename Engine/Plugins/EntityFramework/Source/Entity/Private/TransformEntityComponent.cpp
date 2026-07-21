@@ -896,6 +896,11 @@ void SceneGraph::operator_U_2eGetGlobalTransform_U(TNonNullPtr<entity> Entity, F
 	OutGlobalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetGlobalFTransform(Entity));
 }
 
+void SceneGraph::operator_U_2eGetGlobalTransformPredicts_U(TNonNullPtr<entity> Entity, FVTransform& OutGlobalTransform)
+{
+	OutGlobalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetGlobalFTransform(Entity));
+}
+
 void SceneGraph::operator_U_2eGetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform& OutLocalTransform)
 {
 	OutLocalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetLocalFTransform(Entity));

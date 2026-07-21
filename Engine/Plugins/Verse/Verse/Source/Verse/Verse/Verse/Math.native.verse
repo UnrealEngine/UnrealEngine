@@ -39,7 +39,7 @@ Max<public>(X:float, Y:float)<computes>:float := (X > Y) or (X = NaN) or Y
 @rtfm_always_open
 @doc("Returns the square root of `X` if `X >= 0.0`.\n{
      }Returns `NaN` if `X < 0.0`.")
-Sqrt<native><public>(X:float)<reads>:float
+Sqrt<native><public>(X:float)<predicts><reads>:float
 
 @vm_no_effect_token
 @rtfm_always_open
@@ -166,7 +166,7 @@ Log<public>(B:float, X:float)<reads>:float :=
 @doc("Used to linearly interpolate/extrapolate between `From` (when `Parameter = 0.0`) {
      }and `To` (when `Parameter = 1.0`). Expects that all arguments are finite.\n{
      }Returns `From*(1 - Parameter) + To*Parameter`.")
-Lerp<native><public>(From:float, To:float, Parameter:float)<reads>:float
+Lerp<native><public>(From:float, To:float, Parameter:float)<predicts><reads>:float
 
 @doc("Returns the sign of `Val`:\n {
      } * `1` if `Val > 0`\n{
