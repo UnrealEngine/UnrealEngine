@@ -51,7 +51,22 @@ namespace UE::Subsonic
 		// whether a built-in DSP name should route to the DSP handler or be forwarded as a
 		// graph input via the parameter transmitter. Always false on the wave path or when the
 		// graph isn't ready yet.
-		bool HasGraphInput(FName Name) const;
+		template <typename DataType>
+		bool HasGraphInput(FName Name) const
+		{
+			TSharedPtr<Metasound::FMetasoundGenerator, ESPMode::ThreadSafe> MSGen = MetaSoundGeneratorWeak.Pin();
+			if (MSGen.IsValid())
+			{
+				if (bGraphReady.load(std::memory_order_acquire))
+				{
+					FString InputName = Name.ToString();
+					InputName.ReplaceCharInline(TCHAR('_'), TCHAR('.'));
+					return MSGen->GetInputWriteReference<DataType>(*InputName).IsSet();
+				}
+			}
+
+			return false;
+		}
 
 		// Associate a GeneratorSource with this generator, so the generator can be in charge of source state
 		//  (play, stop, pause, etc.)
@@ -81,7 +96,19 @@ namespace UE::Subsonic
 		// Initializes DSP state (filters, resampler) after InnerGenerator is set.
 		void InitDSP();
 
+		// Fetches NumSamples of interleaved audio from InnerGenerator into Dest, reconciling the
+		// caller's arbitrary request size against the inner generator's block size.
+		int32 GenerateFromInner(float* Dest, int32 NumSamples);
+
 		ISoundGeneratorPtr InnerGenerator;
+
+		// Samples fetched from InnerGenerator beyond what a call consumed, drained first on the
+		// next fetch. Always smaller than one inner block. Render thread only.
+		TArray<float> InnerLeftover;
+
+		// Scratch space for rendering a single inner block when satisfying a sub-block remainder.
+		// Render thread only.
+		TArray<float> InnerScratch;
 
 		// Non-null for MetaSound path only.
 		TWeakPtr<Metasound::FMetasoundGenerator, ESPMode::ThreadSafe> MetaSoundGeneratorWeak;

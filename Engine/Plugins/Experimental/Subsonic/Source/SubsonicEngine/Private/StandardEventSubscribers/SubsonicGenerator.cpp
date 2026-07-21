@@ -15,20 +15,6 @@ namespace UE::Subsonic
 {
 	namespace GeneratorPrivate
 	{
-		FName BagDescToMetaSoundInputName(FName BagDescName)
-		{
-			FString NameStr = BagDescName.ToString();
-			NameStr.ReplaceCharInline(TCHAR('_'), TCHAR('.'));
-			return *NameStr;
-		}
-
-		template <typename DataType>
-		bool HasMetaSoundInput(Metasound::FMetasoundGenerator& MSGen, FName Name)
-		{
-			const FName InputName = BagDescToMetaSoundInputName(Name);
-			return MSGen.GetInputWriteReference<DataType>(InputName).IsSet();
-		}
-
 		bool TryGetBagFloat(const FInstancedPropertyBag& InBag, const FPropertyBagPropertyDesc& Desc, float& OutValue)
 		{
 			if (Desc.ValueType == EPropertyBagPropertyType::Float)
@@ -162,33 +148,6 @@ namespace UE::Subsonic
 		}
 	}
 
-	bool FSubsonicGenerator::HasGraphInput(FName Name) const
-	{
-		TSharedPtr<Metasound::FMetasoundGenerator, ESPMode::ThreadSafe> MSGen = MetaSoundGeneratorWeak.Pin();
-		if (!MSGen.IsValid())
-		{
-			return false;
-		}
-
-		// MetaSound input vertex names are derived from bag-descriptor names by
-		// reversing the sanitization done at bind time: GeneratorPrivate::BagDescToMetaSoundInputName
-		// (called via HasMetaSoundInput) replaces underscores with dots so e.g. the
-		// bag-side name "Subsonic_GraphInput_Volume" probes the MetaSound input
-		// "Subsonic.GraphInput.Volume". The generator's input map is populated
-		// post-graph-ready; before that, return false so the bag-split logic routes
-		// the entry to DSP handlers (which is the safer default for built-in names
-		// like "Volume").
-		if (!bGraphReady.load(std::memory_order_acquire))
-		{
-			return false;
-		}
-
-		// Probe for a float input first (covers the built-in DSP names today). Other types
-		// can be added if a MetaSound graph ever overrides one of those names with a non-float
-		// input - not currently expected.
-		return GeneratorPrivate::HasMetaSoundInput<float>(*MSGen, Name);
-	}
-
 	void FSubsonicGenerator::SetVolume(float dB)
 	{
 		VolumeLinear = Audio::ConvertToLinear(dB);
@@ -279,6 +238,79 @@ namespace UE::Subsonic
 		return Source;
 	}
 
+	int32 FSubsonicGenerator::GenerateFromInner(float* Dest, int32 NumSamples)
+	{
+		// Only the MetaSound path renders whole blocks and returns 0 for a sub-block request, so it
+		// needs reconciliation. A valid MetaSoundGeneratorWeak identifies that path and stays valid
+		// for the generator's lifetime because InnerGenerator co-owns the same object. The wave path
+		// satisfies any request in a single call and passes straight through.
+		if (!MetaSoundGeneratorWeak.IsValid())
+		{
+			return InnerGenerator->OnGenerateAudio(Dest, NumSamples);
+		}
+
+		int32 NumWritten = 0;
+
+		// Drain samples carried over from a previous fetch first.
+		if (InnerLeftover.Num() > 0)
+		{
+			const int32 NumFromLeftover = FMath::Min(InnerLeftover.Num(), NumSamples);
+			FMemory::Memcpy(Dest, InnerLeftover.GetData(), NumFromLeftover * sizeof(float));
+			NumWritten += NumFromLeftover;
+
+			const int32 NumLeftoverRemaining = InnerLeftover.Num() - NumFromLeftover;
+			if (NumLeftoverRemaining > 0)
+			{
+				FMemory::Memmove(InnerLeftover.GetData(), InnerLeftover.GetData() + NumFromLeftover, NumLeftoverRemaining * sizeof(float));
+			}
+			InnerLeftover.SetNum(NumLeftoverRemaining, EAllowShrinking::No);
+		}
+
+		// One inner block in samples. Requesting fewer renders nothing and trips the inner
+		// generator's block-size assertion, so never ask for less than this.
+		const int32 BlockSizeSamples = FMath::Max(1, InnerGenerator->GetDesiredNumSamplesToRenderPerCallback());
+
+		while (NumWritten < NumSamples)
+		{
+			const int32 NumNeeded = NumSamples - NumWritten;
+
+			if (NumNeeded >= BlockSizeSamples)
+			{
+				// Render as many whole blocks as fit straight into the destination.
+				const int32 NumBlockAligned = (NumNeeded / BlockSizeSamples) * BlockSizeSamples;
+				const int32 NumProduced = InnerGenerator->OnGenerateAudio(Dest + NumWritten, NumBlockAligned);
+				NumWritten += NumProduced;
+				if (NumProduced < NumBlockAligned)
+				{
+					// Inner generator finished mid-request.
+					break;
+				}
+			}
+			else
+			{
+				// Sub-block remainder: render one whole block into scratch, copy what is needed,
+				// and carry the rest over to the next fetch.
+				InnerScratch.SetNumUninitialized(BlockSizeSamples, EAllowShrinking::No);
+				const int32 NumProduced = InnerGenerator->OnGenerateAudio(InnerScratch.GetData(), BlockSizeSamples);
+				if (NumProduced <= 0)
+				{
+					break;
+				}
+
+				const int32 NumToCopy = FMath::Min(NumNeeded, NumProduced);
+				FMemory::Memcpy(Dest + NumWritten, InnerScratch.GetData(), NumToCopy * sizeof(float));
+				NumWritten += NumToCopy;
+
+				if (NumProduced > NumToCopy)
+				{
+					InnerLeftover.Append(InnerScratch.GetData() + NumToCopy, NumProduced - NumToCopy);
+				}
+			}
+		}
+
+		return NumWritten;
+	}
+
 	int32 FSubsonicGenerator::OnGenerateAudio(float* OutAudio, int32 InNumSamples)
 	{
 		// Apply deferred params once graph becomes ready.
@@ -307,7 +339,7 @@ namespace UE::Subsonic
 			ResampleInputBuffer.SetNumUninitialized(FMath::Max(LeftoverSamples, NumInputSamples));
 			if (NumInputSamples > LeftoverSamples)
 			{
-				NumInputSamples = LeftoverSamples + InnerGenerator->OnGenerateAudio(ResampleInputBuffer.GetData() + LeftoverSamples, NumInputSamples - LeftoverSamples);
+				NumInputSamples = LeftoverSamples + GenerateFromInner(ResampleInputBuffer.GetData() + LeftoverSamples, NumInputSamples - LeftoverSamples);
 			}
 			else
 			{
@@ -332,11 +364,11 @@ namespace UE::Subsonic
 			{
 				FMemory::Memmove(ResampleInputBuffer.GetData(), ResampleInputBuffer.GetData() + InputSamplesConsumed, NewLeftoverSamples * sizeof(float));
 			}
-			ResampleInputBuffer.SetNum(NewLeftoverSamples);
+			ResampleInputBuffer.SetNum(NewLeftoverSamples, EAllowShrinking::No);
 		}
 		else
 		{
-			Result = InnerGenerator->OnGenerateAudio(OutAudio, InNumSamples);
+			Result = GenerateFromInner(OutAudio, InNumSamples);
 		}
 
 		// Apply filters in-place (no-op when disabled).

@@ -160,13 +160,13 @@ namespace UE::Subsonic
 				const FSourceParameterInfo* Info = ParamInfo.Find(Desc.Name);
 				const FName OriginalName = Info ? Info->ParameterName : Desc.Name;
 
-				const bool bIsBuiltInName = IsBuiltInGeneratorParameter(OriginalName);
-				const bool bGraphOverridesName = bIsBuiltInName && Generator.HasGraphInput(OriginalName);
-
-				if (bIsBuiltInName && !bGraphOverridesName)
+				if (IsBuiltInGeneratorParameter(OriginalName))
 				{
-					BuiltInDescs.Add(Desc);
-					continue;
+					if (!Generator.HasGraphInput<float>(OriginalName))
+					{
+						BuiltInDescs.Add(Desc);
+						continue;
+					}
 				}
 
 				FAudioParameter Param;
