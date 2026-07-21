@@ -2129,11 +2129,14 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjectionOnOpaque");
 
+		FShadowMaskTexture ForwardShadowMask {ForwardScreenSpaceShadowMask.Target};
+		FShadowMaskTexture ForwardShadowMaskSubPixel {ForwardScreenSpaceShadowMaskSubPixel.Target};
+
 		// All shadows render with min blending
-		AddClearRenderTargetPass(GraphBuilder, ForwardScreenSpaceShadowMask.Target);
+		ForwardShadowMask.Clear(GraphBuilder);
 		if (bIsHairEnable)
 		{
-			AddClearRenderTargetPass(GraphBuilder, ForwardScreenSpaceShadowMaskSubPixel.Target);
+			ForwardShadowMaskSubPixel.Clear(GraphBuilder);
 		}
 
 		const bool bProjectingForForwardShading = true;
@@ -2154,8 +2157,8 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 				RenderShadowProjections(
 					GraphBuilder,
 					SceneTextures,
-					ForwardScreenSpaceShadowMask.Target,
-					ForwardScreenSpaceShadowMaskSubPixel.Target,
+					ForwardShadowMask,
+					ForwardShadowMaskSubPixel,
 					LightSceneInfo,
 					bProjectingForForwardShading);
 
@@ -2165,7 +2168,7 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 				}
 			}
 
-			GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ForwardScreenSpaceShadowMask.Target, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
+			GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ForwardShadowMask, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
 
 			if (LightSceneInfo->GetDynamicShadowMapChannel() >= 0 && LightSceneInfo->GetDynamicShadowMapChannel() < 4)
 			{

@@ -19,7 +19,10 @@
 #include "../BlueNoise.ush"
 
 int SMRTSamplePerRay;
-uint bSMRTExtrapolateSlope;
+
+uint Flags;
+
+#define IsSMRTExtrapolateSlopeEnabled() ((Flags & FLAG_SMRT_EXTRAPOLATE_SLOPE) != 0u)
 
 #include "VirtualShadowMapPageAccessCommon.ush"
 #include "VirtualShadowMapProjectionCommon.ush"
@@ -250,10 +253,6 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectionalPrefilteredDistan
 
 #endif
 
-uint bPrefilteredDistantClipmap;
-uint bFirstPersonShadow;
-uint bOnePassProjection;
-uint bVisualizeOutput;
 int4 ProjectionRect;
 float SubsurfaceMinSourceRadius;
 
@@ -265,12 +264,14 @@ RWTexture2D< uint4 > OutShadowMaskBits;
 // Single light per pass
 // Light parameters loaded via GetRootLightShaderParameters();
 int LightUniformVirtualShadowMapId;
+// Projection either writes the shadow mask directly into OutDirectShadowMask, 
+// or the intermediate factor into OutShadowFactor. (see bDirectWrite)
+RWTexture2D<float4> OutDirectShadowMask;
 RWTexture2D< float2 > OutShadowFactor;
 #endif
 
 #if VISUALIZE_OUTPUT
 int VisualizeModeId;
-int bVisualizeCachedPagesOnly;
 int VisualizeVirtualShadowMapId;
 RWTexture2D<float4> OutVisualize;
 RWTexture2D<uint4> OutVisualizationPackedDataA;
@@ -285,7 +286,6 @@ int FirstPersonVirtualShadowMapId;
 #define INPUT_TYPE_GBUFFER 0
 #define INPUT_TYPE_HAIRSTRANDS 1
 uint InputType;
-uint bCullBackfacingPixels;
 
 FVirtualShadowMapSampleResult ProjectLight(
 	int VirtualShadowMapId,
@@ -298,8 +298,12 @@ FVirtualShadowMapSampleResult ProjectLight(
 	const float Noise,
 	const FSubsurfaceOpacityMFP SubsurfaceOpacityMFP)
 {
+	const bool bCullBackfacingPixels = ((Flags & FLAG_CULL_BACKFACING_PIXELS) != 0u);
+	const bool bFirstPersonShadow = ((Flags & FLAG_FIRST_PERSON_SHADOW) != 0u);
+	const bool bPrefilteredDistantClipmap = ((Flags & FLAG_PREFILTERED_DISTANT_CLIPMAP) != 0u);
+
 	const bool bIsHairInput = InputType == INPUT_TYPE_HAIRSTRANDS;
-	
+
 	bool bBackfaceCull = (bCullBackfacingPixels > 0) && !bIsHairInput && !ShadingInfo.bDisableBackFaceCulling;
 #if VISUALIZE_OUTPUT
 	// Modes more related to the shadow depth rendering don't want to see the projection culling
@@ -675,8 +679,9 @@ void OutputVisualize(
 	float3 TranslatedWorldPosition,	// Unmodified, raw position before any biasing
 	FVirtualShadowMapSampleResult Result)
 {
-	bool bOneLightVisible = VisualizeVirtualShadowMapId >= 0;
-	bool bShouldVisualizeThisShadowMap = !bOneLightVisible || VisualizeVirtualShadowMapId == VirtualShadowMapId;
+	const bool bOneLightVisible = VisualizeVirtualShadowMapId >= 0;
+	const bool bShouldVisualizeThisShadowMap = !bOneLightVisible || VisualizeVirtualShadowMapId == VirtualShadowMapId;
+	const bool bVisualizeCachedPagesOnly = ((Flags & FLAG_VISUALIZE_CACHED_PAGES_ONLY) != 0u);
 
 	if (!Result.bValid || !bShouldVisualizeThisShadowMap)
 	{
@@ -712,7 +717,7 @@ void OutputVisualize(
 		float4 CachedColorContribution = 0;
 		if (bValidPageAddress)
 		{
-			CachedColorContribution = GetVSMCachedPageColor(pPageMeta.Flags, bVisualizeCachedPagesOnly != 0, bOneLightVisible);
+			CachedColorContribution = GetVSMCachedPageColor(pPageMeta.Flags, bVisualizeCachedPagesOnly, bOneLightVisible);
 		}
 
 		// Accumulate fields that sum across lights.
@@ -751,7 +756,7 @@ void OutputVisualize(
 		In.GeneralDebug = Result.GeneralDebug;
 		In.OccluderDistance = Result.OccluderDistance;
 		In.NaniteOverdrawScale = 0;
-		In.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly != 0;
+		In.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly;
 
 		// Compute page offset for receiver mask lookup.
 		In.PageOffset = (FVSMPageOffset)0;
@@ -774,7 +779,6 @@ void OutputVisualize(
 #endif // VISUALIZE_OUTPUT
 
 #if USE_TILE_LIST
-uint bUseTileList;
 Buffer<uint> TileListData;
 #endif
 
@@ -782,6 +786,7 @@ uint2 GetTileCoord(uint2 GroupId)
 {
 	uint2 Out = GroupId.xy;
 	#if USE_TILE_LIST
+	const bool bUseTileList = ((Flags & FLAG_USE_TILE_LIST) != 0u);
 	IF_UBERSHADER(bUseTileList)
 	{
 		Out = UnpackTileCoord12bits(TileListData.Load(GroupId.x)); // Need to match SingleLayerWater tile encoding
@@ -796,6 +801,11 @@ void VirtualShadowMapProjection(
 	uint	GroupIndex			: SV_GroupIndex,
 	uint3	DispatchThreadId	: SV_DispatchThreadID )
 {
+	const bool bOnePassProjection = ((Flags & FLAG_ONE_PASS_PROJECTION) != 0u);
+	const bool bDirectWrite = ((Flags & FLAG_DIRECT_WRITE) != 0u);
+	const bool bModulateRGB = ((Flags & FLAG_MODULATE_RGB) != 0u);
+	const bool bVisualizeOutput = ((Flags & FLAG_VISUALIZE_OUTPUT) != 0u);
+
 	const uint2 TileCoord = GetTileCoord(GroupId.xy);
 
 	// Morton order within a group so page access/atomics are more coherent and wave-swizzled gradients are possible.
@@ -934,7 +944,23 @@ void VirtualShadowMapProjection(
 			Noise,
 			SubsurfaceOpacityMFP);
 
-		OutShadowFactor[ PixelPos ] = Result.ShadowFactor.xx;
+		BRANCH
+		if (bDirectWrite)
+		{
+			// Replicate what VirtualShadowMapCompositePS + its blend state would produce.
+			float2 ShadowFactor = Result.ShadowFactor.xx;
+			float4 OutShadowMask = bModulateRGB ? ShadowFactor.xxxx : EncodeLightAttenuation(float4(ShadowFactor.x, ShadowFactor.y, ShadowFactor.x, ShadowFactor.y));
+			if (!bModulateRGB)
+			{
+				// CW_RG in the composite blend state would mask BA; replicate by keeping clear value.
+				OutShadowMask.ba = 1.0f;
+			}
+			OutDirectShadowMask[PixelPos] = OutShadowMask;
+		}
+		else
+		{
+			OutShadowFactor[ PixelPos ] = Result.ShadowFactor.xx;
+		}
 
 		#if VISUALIZE_OUTPUT
 		IF_UBERSHADER(bVisualizeOutput)

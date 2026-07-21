@@ -2235,6 +2235,47 @@ private:
 	FSceneUniformBuffer SceneUniforms;
 	FSceneExtensionsRenderers SceneExtensionsRenderers;
 };
+// Wrapper struct that tracks whether the ShadowMask texture is in a known-cleared state or dirty.
+struct FShadowMaskTexture
+{
+public:
+	FShadowMaskTexture() = default;
+	explicit FShadowMaskTexture(FRDGTextureRef InTexture, bool bInIsCleared = false)
+		: Texture(InTexture)
+		, bIsCleared(bInIsCleared)
+	{ }
+
+	// Pass true if you will be writing to this texture; writing invalidates the cleared state.
+	FRDGTextureRef Get(bool bForWrite)
+	{
+		if (bForWrite)
+		{
+			bIsCleared = false;
+		}
+		return Texture;
+	}
+
+	// Clears the entire texture and marks it as cleared.
+	void Clear(FRDGBuilder& GraphBuilder)
+	{
+		AddClearRenderTargetPass(GraphBuilder, Texture);
+		bIsCleared = true;
+	}
+
+	bool IsCleared() const
+	{
+		return bIsCleared;
+	}
+
+	bool IsNull() const
+	{
+		return Texture == nullptr;
+	}
+
+private:
+	FRDGTextureRef Texture = nullptr;
+	bool bIsCleared = false;
+};
 
 /**
  * Used as the scope for scene rendering functions.
@@ -2594,8 +2635,8 @@ protected:
 	void RenderShadowProjections(
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
-		FRDGTextureRef ScreenShadowMaskTexture,
-		FRDGTextureRef ScreenShadowMaskSubPixelTexture,
+		FShadowMaskTexture& ScreenShadowMask,
+		FShadowMaskTexture& ScreenShadowMaskSubPixel,
 		const FLightSceneInfo* LightSceneInfo,
 		bool bProjectingForForwardShading);
 

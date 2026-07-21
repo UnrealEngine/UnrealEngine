@@ -49,7 +49,7 @@ FSMRTResult SMRTRayCast(
 	float SlopeScale = 1;
 #if UBERSHADER
 	NumSteps = SMRTSamplePerRay;
-	SlopeScale = bSMRTExtrapolateSlope ? 1 : 0;
+	SlopeScale = IsSMRTExtrapolateSlopeEnabled() ? 1 : 0;
 #elif SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY >= 0
 	NumSteps = SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY;
 	UNROLL

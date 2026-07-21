@@ -2287,8 +2287,8 @@ void FSceneRenderer::RenderShadowProjections(
 void FSceneRenderer::RenderShadowProjections(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	FRDGTextureRef ScreenShadowMaskTexture,
-	FRDGTextureRef ScreenShadowMaskSubPixelTexture,
+	FShadowMaskTexture& ScreenShadowMask,
+	FShadowMaskTexture& ScreenShadowMaskSubPixel,
 	const FLightSceneInfo* LightSceneInfo,
 	bool bProjectingForForwardShading)
 {
@@ -2321,7 +2321,7 @@ void FSceneRenderer::RenderShadowProjections(
 
 	if (NormalShadows.Num() > 0)
 	{
-		const auto RenderNormalShadows = [&](FRDGTextureRef OutputTexture, bool bSubPixel)
+		const auto RenderNormalShadows = [&](FShadowMaskTexture& OutputTexture, bool bSubPixel)
 		{
 			FString LightNameWithLevel;
 			GetLightNameForDrawEvent(LightSceneProxy, LightNameWithLevel);
@@ -2329,7 +2329,7 @@ void FSceneRenderer::RenderShadowProjections(
 
 			FSceneRenderer::RenderShadowProjections(
 				GraphBuilder,
-				OutputTexture,
+				OutputTexture.Get(/*bForWrite*/ true),
 				SceneTextures,
 				LightSceneProxy,
 				NormalShadows,
@@ -2337,20 +2337,20 @@ void FSceneRenderer::RenderShadowProjections(
 				bProjectingForForwardShading);
 		};
 
-		if (ScreenShadowMaskTexture)
+		if (!ScreenShadowMask.IsNull())
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Shadows");
-			RenderNormalShadows(ScreenShadowMaskTexture, false);
+			RenderNormalShadows(ScreenShadowMask, false);
 		}
 
-		if (ScreenShadowMaskSubPixelTexture)
+		if (!ScreenShadowMaskSubPixel.IsNull())
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "SubPixelShadows");
-			RenderNormalShadows(ScreenShadowMaskSubPixelTexture, true);
+			RenderNormalShadows(ScreenShadowMaskSubPixel, true);
 		}
 	}
 
-	if (ScreenShadowMaskTexture && DistanceFieldShadows.Num() > 0)
+	if (!ScreenShadowMask.IsNull() && DistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DistanceFieldShadows, "DistanceFieldShadows");
 
@@ -2378,7 +2378,7 @@ void FSceneRenderer::RenderShadowProjections(
 						ProjectedShadowInfo->RenderRayTracedDistanceFieldProjection(
 							GraphBuilder,
 							SceneTextures,
-							ScreenShadowMaskTexture,
+							ScreenShadowMask.Get(/*bForWrite*/ true),
 							View,
 							ViewIndex,
 							ScissorRect,
@@ -2494,8 +2494,8 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	const FLightSceneInfo* LightSceneInfo,
-	FRDGTextureRef ScreenShadowMaskTexture,
-	FRDGTextureRef ScreenShadowMaskSubPixelTexture)
+	FShadowMaskTexture& ScreenShadowMaskTexture,
+	FShadowMaskTexture& ScreenShadowMaskSubPixelTexture)
 {
 	CheckShadowDepthRenderCompleted();
 
@@ -2504,12 +2504,13 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjectionOnOpaque");
 
 	const bool bProjectingForForwardShading = false;
-	const bool bIsGBufferInput = ScreenShadowMaskTexture != nullptr;
-	const bool bIsHairInput = ScreenShadowMaskSubPixelTexture != nullptr;
+	const bool bIsGBufferInput = !ScreenShadowMaskTexture.IsNull();
+	const bool bIsHairInput = !ScreenShadowMaskSubPixelTexture.IsNull();
 
 	if (bIsGBufferInput)
 	{
-		RenderShadowProjections(GraphBuilder, SceneTextures, ScreenShadowMaskTexture, nullptr, LightSceneInfo, bProjectingForForwardShading);
+		RenderShadowProjections(GraphBuilder, SceneTextures, ScreenShadowMaskTexture, ScreenShadowMaskSubPixelTexture, LightSceneInfo, bProjectingForForwardShading);
+
 		GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>().ApplyVirtualShadowMapProjectionForLight(GraphBuilder, SceneTextures, LightSceneInfo, EVirtualShadowMapProjectionInputType::GBuffer, ScreenShadowMaskTexture);
 
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
@@ -2526,13 +2527,14 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 			}
 			if (bNeedHairShadowMaskPass)
 			{
-				RenderHairStrandsShadowMask(GraphBuilder, Views, LightSceneInfo, VisibleLightInfos, false /*bForward*/, ScreenShadowMaskTexture);
+				RenderHairStrandsShadowMask(GraphBuilder, Views, LightSceneInfo, VisibleLightInfos, false /*bForward*/, ScreenShadowMaskTexture.Get(/*bForWrite*/ true));
 			}
 		}
 	}
 	else if (bIsHairInput)
 	{
-		RenderShadowProjections(GraphBuilder, SceneTextures, nullptr, ScreenShadowMaskSubPixelTexture, LightSceneInfo, bProjectingForForwardShading);
+		RenderShadowProjections(GraphBuilder, SceneTextures, ScreenShadowMaskTexture, ScreenShadowMaskSubPixelTexture, LightSceneInfo, bProjectingForForwardShading);
+
 		GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>().ApplyVirtualShadowMapProjectionForLight(GraphBuilder, SceneTextures, LightSceneInfo, EVirtualShadowMapProjectionInputType::HairStrands, ScreenShadowMaskSubPixelTexture);
 	}
 }
@@ -2652,7 +2654,10 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 	FRDGTextureRef ScreenShadowMaskTexture = GraphBuilder.CreateTexture(TargetDesc, TEXT("ScreenSpaceShadowMaskTextureMobile"));
 
 	ScreenShadowMaskTexture->EncloseVisualizeExtent(FamilySize);
-	
+
+	FShadowMaskTexture ShadowMask {ScreenShadowMaskTexture};
+	FShadowMaskTexture SubPixelShadowMask {};
+
 	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
 	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
@@ -2667,12 +2672,12 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 		if (LightSceneProxy->GetLightType() == LightType_Directional || LightSceneProxy->GetLightType() == LightType_Point || !IsMobileDeferredShadingEnabled(ShaderPlatform))
 		{
 			RenderShadowProjections(GraphBuilder, SceneTextures,
-				ScreenShadowMaskTexture,
-				nullptr,
+				ShadowMask,
+				SubPixelShadowMask,
 				LightSceneInfo,
 				bProjectingForForwardShading);
 		}
-		GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ScreenShadowMaskTexture, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
+		GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ShadowMask, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
 	}
 
 	return ScreenShadowMaskTexture;

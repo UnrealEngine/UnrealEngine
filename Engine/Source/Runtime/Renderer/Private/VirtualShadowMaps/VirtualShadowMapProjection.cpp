@@ -151,6 +151,17 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 #endif
 	>;
 
+	static constexpr uint32 FlagCullBackfacingPixels      = 1u << 0;
+	static constexpr uint32 FlagOnePassProjection         = 1u << 1;
+	static constexpr uint32 FlagDirectWrite               = 1u << 2;
+	static constexpr uint32 FlagModulateRGB               = 1u << 3;
+	static constexpr uint32 FlagVisualizeOutput           = 1u << 4;
+	static constexpr uint32 FlagVisualizeCachedPagesOnly  = 1u << 5;
+	static constexpr uint32 FlagSMRTExtrapolateSlope      = 1u << 6;
+	static constexpr uint32 FlagUseTileList               = 1u << 7;
+	static constexpr uint32 FlagFirstPersonShadow         = 1u << 8;
+	static constexpr uint32 FlagPrefilteredDistantClipmap = 1u << 9;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, SamplingParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
@@ -162,7 +173,7 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER(FIntVector4, ProjectionRect)
 		SHADER_PARAMETER(float, SubsurfaceMinSourceRadius)
 		SHADER_PARAMETER(uint32, InputType)
-		SHADER_PARAMETER(uint32, bCullBackfacingPixels)
+		SHADER_PARAMETER(uint32, Flags) // See Flag constants above
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPhysicalPageMetaData >, PhysicalPageMetaData)
 		// One pass projection parameters
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
@@ -171,11 +182,12 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
 		SHADER_PARAMETER(int32, LightUniformVirtualShadowMapId)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutShadowFactor)
+		// Direct write output (see FlagDirectWrite)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutDirectShadowMask)
 		// First Person shadow parameters
 		SHADER_PARAMETER(int32, FirstPersonVirtualShadowMapId)		
 		// Visualization output
 		SHADER_PARAMETER(int32, VisualizeModeId)
-		SHADER_PARAMETER(int32, bVisualizeCachedPagesOnly)
 		SHADER_PARAMETER(int32, VisualizeVirtualShadowMapId)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutVisualize)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutVisualizationPackedDataA)
@@ -190,12 +202,6 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER(float, DOFBiasStrength)
 		SHADER_PARAMETER_STRUCT_INCLUDE(DiaphragmDOF::FDOFCocModelShaderParameters, CocModel)
 		SHADER_PARAMETER(int32, SMRTSamplePerRay)
-		SHADER_PARAMETER(uint32, bOnePassProjection)
-		SHADER_PARAMETER(uint32, bVisualizeOutput)
-		SHADER_PARAMETER(uint32, bSMRTExtrapolateSlope)
-		SHADER_PARAMETER(uint32, bUseTileList)
-		SHADER_PARAMETER(uint32, bFirstPersonShadow)
-		SHADER_PARAMETER(uint32, bPrefilteredDistantClipmap)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment( const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment )
@@ -218,6 +224,17 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("WORK_TILE_SIZE"), VSMProjectionWorkTileSize);
 
 		OutEnvironment.SetDefine(TEXT("VSM_WITH_DOF_BIAS"), 1);
+
+		OutEnvironment.SetDefine(TEXT("FLAG_CULL_BACKFACING_PIXELS"),      FlagCullBackfacingPixels);
+		OutEnvironment.SetDefine(TEXT("FLAG_ONE_PASS_PROJECTION"),         FlagOnePassProjection);
+		OutEnvironment.SetDefine(TEXT("FLAG_DIRECT_WRITE"),                FlagDirectWrite);
+		OutEnvironment.SetDefine(TEXT("FLAG_MODULATE_RGB"),                FlagModulateRGB);
+		OutEnvironment.SetDefine(TEXT("FLAG_VISUALIZE_OUTPUT"),            FlagVisualizeOutput);
+		OutEnvironment.SetDefine(TEXT("FLAG_VISUALIZE_CACHED_PAGES_ONLY"), FlagVisualizeCachedPagesOnly);
+		OutEnvironment.SetDefine(TEXT("FLAG_SMRT_EXTRAPOLATE_SLOPE"),      FlagSMRTExtrapolateSlope);
+		OutEnvironment.SetDefine(TEXT("FLAG_USE_TILE_LIST"),               FlagUseTileList);
+		OutEnvironment.SetDefine(TEXT("FLAG_FIRST_PERSON_SHADOW"),         FlagFirstPersonShadow);
+		OutEnvironment.SetDefine(TEXT("FLAG_PREFILTERED_DISTANT_CLIPMAP"), FlagPrefilteredDistantClipmap);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -316,19 +333,27 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapProjectionCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapProjection.usf", "VirtualShadowMapProjection", SF_Compute);
 
-static void RenderVirtualShadowMapProjectionCommon(
+// Dispatches the VSM projection compute shader. The output is written to one of two textures:
+//  - IntermediateVSMMask: receives OutShadowFactor (per-light path) or OutShadowMaskBits (one-pass path).
+//  - FinalShadowMask: receives the encoded shadow directly (DirectWrite path, directional lights only).
+// Returns true if DirectWrite was used (output in FinalShadowMask, no composite needed).
+// Returns false if the standard path was used (output in IntermediateVSMMask, caller must composite).
+static bool RenderVirtualShadowMapProjectionCommon(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	const FViewInfo& View, int32 ViewIndex,
 	FVirtualShadowMapArray& VirtualShadowMapArray,
 	const FIntRect ProjectionRect,
 	EVirtualShadowMapProjectionInputType InputType,
-	FRDGTextureRef OutputTexture,
+	FRDGTextureRef IntermediateVSMMask,
 	const FLightSceneProxy* LightProxy,
 	int32 VirtualShadowMapId,
 	FTiledVSMProjection* TiledVSMProjection,
 	int32 FirstPersonVirtualShadowMapId,
-	bool bPrefilteredDistantClipmap)
+	bool bPrefilteredDistantClipmap,
+	bool bDirectWrite = false,
+	bool bModulateRGB = false,
+	FRDGTextureRef FinalShadowMask = nullptr)
 {
 	check(GRHISupportsWaveOperations);
 
@@ -345,7 +370,8 @@ static void RenderVirtualShadowMapProjectionCommon(
 	PassParameters->ProjectionRect = FIntVector4(ProjectionRect.Min.X, ProjectionRect.Min.Y, ProjectionRect.Max.X, ProjectionRect.Max.Y);
 	PassParameters->SubsurfaceMinSourceRadius = FMath::Sin(0.5f * FMath::DegreesToRadians(CVarSubsurfaceShadowMinSourceAngle.GetValueOnRenderThread()));
 	PassParameters->InputType = uint32(InputType);
-	PassParameters->bCullBackfacingPixels = VirtualShadowMapArray.ShouldCullBackfacingPixels() ? 1 : 0;
+	uint32 Flags = 0;
+	Flags |= VirtualShadowMapArray.ShouldCullBackfacingPixels() ? FVirtualShadowMapProjectionCS::FlagCullBackfacingPixels : 0u;
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	if (bUseTileList)
 	{
@@ -366,15 +392,7 @@ static void RenderVirtualShadowMapProjectionCommon(
 	bool bDirectionalLight = false;
 	bool bOnePassProjection = LightProxy == nullptr;
 	PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-	if (bOnePassProjection)
-	{
-		// These are mutually exclusive in practice, enforce to cut down on permutations
-		check(!bUseTileList);
-
-		// One pass projection
-		PassParameters->OutShadowMaskBits = GraphBuilder.CreateUAV( OutputTexture );
-	}
-	else
+	if (!bOnePassProjection)
 	{
 		// Pass per light
 		bDirectionalLight = LightProxy->GetLightType() == LightType_Directional;
@@ -382,7 +400,6 @@ static void RenderVirtualShadowMapProjectionCommon(
 		LightProxy->GetLightShaderParameters(LightParameters);
 		LightParameters.MakeShaderParameters(View.ViewMatrices, View.GetLastEyeAdaptationExposure(), PassParameters->Light);
 		PassParameters->LightUniformVirtualShadowMapId = VirtualShadowMapId;
-		PassParameters->OutShadowFactor = GraphBuilder.CreateUAV( OutputTexture );
 	}
 
 	DiaphragmDOF::FPhysicalCocModel CocModel;
@@ -405,7 +422,7 @@ static void RenderVirtualShadowMapProjectionCommon(
 
 		bDebugOutput = true;
 		PassParameters->VisualizeModeId = VisualizationData.GetActiveModeID();
-		PassParameters->bVisualizeCachedPagesOnly = GVisualizeCachedPagesOnly;
+		Flags |= GVisualizeCachedPagesOnly ? FVirtualShadowMapProjectionCS::FlagVisualizeCachedPagesOnly : 0u;
 		PassParameters->VisualizeVirtualShadowMapId = VisualizeVirtualShadowMapId;
 
 		if (VSMVisualizeModeNeedsPostPass(VisualizationData.GetActiveModeID()) && Debug.PackedDataA && Debug.PackedDataB)
@@ -466,13 +483,46 @@ static void RenderVirtualShadowMapProjectionCommon(
 	}
 #endif
 
+	// Disable DirectWrite in unsupported configurations
+	bDirectWrite = bDirectWrite
+		&& FinalShadowMask != nullptr
+		&& bDirectionalLight
+		&& !bOnePassProjection
+		&& !bUseTileList;
+
+	if (bOnePassProjection)
+	{
+		// These are mutually exclusive in practice, enforce to cut down on permutations
+		check(!bUseTileList);
+
+		// One pass projection
+		PassParameters->OutShadowMaskBits = GraphBuilder.CreateUAV(IntermediateVSMMask);
+	}
+	else
+	{
+		if (bDirectWrite)
+		{
+			PassParameters->OutDirectShadowMask = GraphBuilder.CreateUAV(FinalShadowMask);
+		}
+		else
+		{
+			PassParameters->OutShadowFactor = GraphBuilder.CreateUAV(IntermediateVSMMask);
+		}
+		Flags |= bModulateRGB ? FVirtualShadowMapProjectionCS::FlagModulateRGB : 0u;
+
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutDirectShadowMask);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutShadowFactor);
+	}
+
 	PassParameters->SMRTSamplePerRay = StaticSamplesPerRay;
-	PassParameters->bOnePassProjection = bOnePassProjection;
-	PassParameters->bVisualizeOutput = bDebugOutput;
-	PassParameters->bSMRTExtrapolateSlope = bSMRTExtrapolateSlope;
-	PassParameters->bUseTileList = bUseTileList;
-	PassParameters->bFirstPersonShadow = bHasFirstPersonShadow;
-	PassParameters->bPrefilteredDistantClipmap = bPrefilteredDistantClipmap;
+	Flags |= bOnePassProjection         ? FVirtualShadowMapProjectionCS::FlagOnePassProjection : 0u;
+	Flags |= bDebugOutput               ? FVirtualShadowMapProjectionCS::FlagVisualizeOutput : 0u;
+	Flags |= bSMRTExtrapolateSlope      ? FVirtualShadowMapProjectionCS::FlagSMRTExtrapolateSlope : 0u;
+	Flags |= bUseTileList               ? FVirtualShadowMapProjectionCS::FlagUseTileList : 0u;
+	Flags |= bHasFirstPersonShadow      ? FVirtualShadowMapProjectionCS::FlagFirstPersonShadow : 0u;
+	Flags |= bPrefilteredDistantClipmap ? FVirtualShadowMapProjectionCS::FlagPrefilteredDistantClipmap : 0u;
+	Flags |= bDirectWrite               ? FVirtualShadowMapProjectionCS::FlagDirectWrite : 0u;
+	PassParameters->Flags = Flags;
 	
 	PermutationVector = FVirtualShadowMapProjectionCS::RemapPermutation(PermutationVector);
 	auto ComputeShader = View.ShaderMap->GetShader< FVirtualShadowMapProjectionCS >( PermutationVector );
@@ -488,6 +538,7 @@ static void RenderVirtualShadowMapProjectionCommon(
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->PrefilteredDistantPhysicalPagePool);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutShadowMaskBits);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutShadowFactor);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutDirectShadowMask);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->TileListData);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->IndirectDispatchArgs);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutStatsBuffer);
@@ -507,9 +558,12 @@ static void RenderVirtualShadowMapProjectionCommon(
 	if (bUseTileList)
 	{
 		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("VirtualShadowMapProjection(Input:%s%s,TileList)",
+			RDG_EVENT_NAME("VirtualShadowMapProjection(Input:%s%s%s%s%s,TileList)",
 				ToString(InputType),
-				bDebugOutput ? TEXT(",Debug") : TEXT("")),
+				bDebugOutput ? TEXT(",Debug") : TEXT(""),
+				bOnePassProjection ? TEXT(",OPP") : TEXT(""),
+				bDirectWrite ? TEXT(",DirectWrite") : TEXT(""),
+				bHasHairStrandsData ? TEXT(",Hair") : TEXT("")),
 			PassParameters,
 			ERDGPassFlags::Compute,
 			[PassParameters, ComputeShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -522,14 +576,19 @@ static void RenderVirtualShadowMapProjectionCommon(
 		const FIntPoint GroupCount = FIntPoint::DivideAndRoundUp(ProjectionRect.Size(), VSMProjectionWorkTileSize);
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("VirtualShadowMapProjection(Input:%s%s)",
+			RDG_EVENT_NAME("VirtualShadowMapProjection(Input:%s%s%s%s%s)",
 				ToString(InputType),
-				bDebugOutput ? TEXT(",Debug") : TEXT("")),
+				bDebugOutput ? TEXT(",Debug") : TEXT(""),
+				bOnePassProjection ? TEXT(",OPP") : TEXT(""),
+				bDirectWrite ? TEXT(",DirectWrite") : TEXT(""),
+				bHasHairStrandsData ? TEXT(",Hair") : TEXT("")),
 			ComputeShader,
 			PassParameters,
 			FIntVector(GroupCount.X, GroupCount.Y, 1)
 		);
 	}
+
+	return bDirectWrite;
 }
 
 FRDGTextureRef CreateVirtualShadowMapMaskBits(
@@ -642,11 +701,12 @@ void RenderVirtualShadowMapProjection(
 	bool bModulateRGB,
 	FTiledVSMProjection* TiledVSMProjection,
 	FRDGTextureRef OutputShadowMaskTexture,
-	const TSharedPtr<FVirtualShadowMapClipmap>& FirstPersonClipmap)
+	const TSharedPtr<FVirtualShadowMapClipmap>& FirstPersonClipmap,
+	bool bDirectWrite)
 {
 	FRDGTextureRef VirtualShadowMaskTexture = CreateShadowMaskTexture(GraphBuilder, View.ViewRect.Max);
 
-	RenderVirtualShadowMapProjectionCommon(
+	const bool bWroteDirectlyToFinalMask = RenderVirtualShadowMapProjectionCommon(
 		GraphBuilder,
 		SceneTextures,
 		View, ViewIndex,
@@ -658,18 +718,22 @@ void RenderVirtualShadowMapProjection(
 		Clipmap->GetVirtualShadowMapId(),
 		TiledVSMProjection,
 		FirstPersonClipmap.IsValid() ? FirstPersonClipmap->GetVirtualShadowMapId() : INDEX_NONE,
-		Clipmap->GetConfig().bHasPrefilteredDistant
-	);
-	
-	CompositeVirtualShadowMapMask(
-		GraphBuilder,
-		View,
-		ScissorRect,
-		VirtualShadowMaskTexture,
-		true,	// bDirectionalLight
-		bModulateRGB,
-		TiledVSMProjection,
+		Clipmap->GetConfig().bHasPrefilteredDistant,
+		bDirectWrite, bModulateRGB,
 		OutputShadowMaskTexture);
+
+	if (!bWroteDirectlyToFinalMask)
+	{
+		CompositeVirtualShadowMapMask(
+			GraphBuilder,
+			View,
+			ScissorRect,
+			VirtualShadowMaskTexture,
+			true,	// bDirectionalLight
+			bModulateRGB,
+			TiledVSMProjection,
+			OutputShadowMaskTexture);
+	}
 }
 
 class FVirtualShadowMapProjectionCompositeTileVS : public FGlobalShader

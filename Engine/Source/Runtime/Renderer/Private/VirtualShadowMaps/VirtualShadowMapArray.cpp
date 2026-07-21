@@ -170,6 +170,16 @@ TAutoConsoleVariable<int32> CVarEnableVirtualShadowMaps(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static int32 GetPhysicalPageCountDeviceMin()
+{
+	return 256;
+}
+
+static int32 GetPhysicalPageCountDeviceMax()
+{
+	return (GetMax2DTextureDimension() * GetMax2DTextureDimension()) / (FVirtualShadowMap::PageSize * FVirtualShadowMap::PageSize);
+}
+
 TAutoConsoleVariable<int32> CVarMaxPhysicalPages(
 	TEXT("r.Shadow.Virtual.MaxPhysicalPages"),
 	2048,
@@ -178,6 +188,16 @@ TAutoConsoleVariable<int32> CVarMaxPhysicalPages(
 	TEXT("Ideally this value is large enough to fit enough pages for all the lights in the scene, but not too large to waste memory.\n")
 	TEXT("Enable 'ShowStats' to see how many pages are allocated in the pool right now.\n")
 	TEXT("For more page pool control, see the 'ResolutionLodBias*' cvars."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar)
+	{
+		int32 Value = CVar->GetInt();
+		const bool bIsValidRange = GetPhysicalPageCountDeviceMin() < GetPhysicalPageCountDeviceMax();
+		const bool bInRange = GetPhysicalPageCountDeviceMin() <= Value && Value <= GetPhysicalPageCountDeviceMax();
+		if (bIsValidRange && !bInRange)
+		{
+			UE_LOGF(LogRenderer, Warning, "MaxPhysicalPages must be between %d and %d. Value will be clamped.", GetPhysicalPageCountDeviceMin(), GetPhysicalPageCountDeviceMax());
+		}
+	}),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -1034,7 +1054,7 @@ void FVirtualShadowMapArray::Initialize(
 		const uint32 UsablePagePoolWidth = IsPrefilteredDistantEnabled() ? (CacheManager->GetPhysicalMaxWidth() / 2u) : CacheManager->GetPhysicalMaxWidth();
 		const uint32 PhysicalPagesX = FMath::DivideAndRoundDown(UsablePagePoolWidth, FVirtualShadowMap::PageSize);
 		check(FMath::IsPowerOfTwo(PhysicalPagesX));
-		const int32 MaxPhysicalPages = CVarMaxPhysicalPages.GetValueOnRenderThread();
+		const int32 MaxPhysicalPages = FMath::Clamp(CVarMaxPhysicalPages.GetValueOnRenderThread(), GetPhysicalPageCountDeviceMin(), GetPhysicalPageCountDeviceMax());
 		uint32 PhysicalPagesY = FMath::DivideAndRoundUp((uint32)FMath::Max(1, MaxPhysicalPages), PhysicalPagesX);	
 
 		UniformParameters.MaxPhysicalPages = PhysicalPagesX * PhysicalPagesY;

@@ -17,6 +17,7 @@ class FLightSceneInfo;
 class FProjectedShadowInfo;
 class FViewInfo;
 struct FSceneTextures;
+struct FShadowMaskTexture;
 
 extern int32 GCapsuleShadows;
 extern int32 GCapsuleDirectShadows;
@@ -64,7 +65,7 @@ public:
 	bool RenderCapsuleDirectShadows(
 		FRDGBuilder& GraphBuilder,
 		const FLightSceneInfo& LightSceneInfo,
-		FRDGTextureRef ScreenShadowMaskTexture,
+		FShadowMaskTexture& ScreenShadowMask,
 		TArrayView<const FProjectedShadowInfo* const> CapsuleShadows,
 		bool bProjectingForForwardShading);
 

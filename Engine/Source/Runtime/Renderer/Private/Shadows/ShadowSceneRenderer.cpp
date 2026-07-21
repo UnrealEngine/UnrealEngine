@@ -1013,7 +1013,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 	const FMinimalSceneTextures& SceneTextures,
 	const FLightSceneInfo* LightSceneInfo,
 	const EVirtualShadowMapProjectionInputType InputType,
-	FRDGTextureRef OutputScreenShadowMaskTexture)
+	FShadowMaskTexture& OutputScreenShadowMask)
 {
 	if (!VirtualShadowMapArray.HasAnyShadowData())
 	{
@@ -1021,7 +1021,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 	}
 
 	// Some lights can elide the screen shadow mask entirely, in which case they will be sampled directly in the lighting shader
-	if (!OutputScreenShadowMaskTexture)
+	if (OutputScreenShadowMask.IsNull())
 	{
 		return;
 	}
@@ -1034,6 +1034,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 	{
 		return;
 	}
+
+	const bool bShadowMaskUntouched = OutputScreenShadowMask.IsCleared();
 	
 	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer.Views.Num(); ++ViewIndex)
 	{
@@ -1062,6 +1064,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 
 				INC_DWORD_STAT(STAT_VSMDirectionalProjectionFull);
 
+				const bool bDirectWrite = bShadowMaskUntouched;
+
 				// Project directional light virtual shadow map
 				::RenderVirtualShadowMapProjection(
 					GraphBuilder,
@@ -1073,8 +1077,9 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 					DirSetup.ClipmapInfos[EVirtualShadowTypeId::Regular].Clipmap,
 					false, // bModulateRGB
 					nullptr, // TiledVSMProjection
-					OutputScreenShadowMaskTexture,
-					DirSetup.ClipmapInfos[EVirtualShadowTypeId::FirstPerson].Clipmap);
+					OutputScreenShadowMask.Get(/*bForWrite*/ true),
+					DirSetup.ClipmapInfos[EVirtualShadowTypeId::FirstPerson].Clipmap,
+					bDirectWrite);
 			}
 			else 
 			{
@@ -1094,7 +1099,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						InputType,
 						LocalLightSetup.PerLightCacheEntry->GetVirtualShadowMapId(),
 						InputType == EVirtualShadowMapProjectionInputType::HairStrands ? VirtualShadowMapMaskBitsHairStrands : VirtualShadowMapMaskBits,
-						OutputScreenShadowMaskTexture);
+						OutputScreenShadowMask.Get(/*bForWrite*/ true));
 				}
 				else
 				{
@@ -1110,7 +1115,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						InputType,
 						*LightSceneInfo,
 						LocalLightSetup.PerLightCacheEntry->GetVirtualShadowMapId(),
-						OutputScreenShadowMaskTexture);
+						OutputScreenShadowMask.Get(/*bForWrite*/ true));
 				}
 			}			
 		}
