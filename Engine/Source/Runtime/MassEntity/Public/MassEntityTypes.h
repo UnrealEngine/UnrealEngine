@@ -7,8 +7,9 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Subsystems/Subsystem.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "Misc/ScopeRWLock.h"
-#include "Misc/TransactionallySafeRWLock.h"
+#include "Async/SharedLock.h"
+#include "Async/TransactionallySafeSharedMutex.h"
+#include "Async/UniqueLock.h"
 #include "StructUtils/SharedStruct.h"
 #include "MassCoreConcepts.h"
 #include "Mass/TestableEnsures.h"
@@ -321,7 +322,7 @@ struct FMassArchetypeSharedFragmentValues
 	{
 		if (this != &Other)
 		{
-			UE::TWriteScopeLock WriteLock{ HashLock };
+			UE::TUniqueLock WriteLock{ HashLock };
 
 			StoredElementsBitSet = Other.StoredElementsBitSet;
 			ConstSharedFragments = Other.ConstSharedFragments;
@@ -336,7 +337,7 @@ struct FMassArchetypeSharedFragmentValues
 	{
 		if (this != &Other)
 		{
-			UE::TWriteScopeLock WriteLock{ HashLock };
+			UE::TUniqueLock WriteLock{ HashLock };
 
 			StoredElementsBitSet = MoveTemp(Other.StoredElementsBitSet);
 			ConstSharedFragments = MoveTemp(Other.ConstSharedFragments);
@@ -563,7 +564,7 @@ struct FMassArchetypeSharedFragmentValues
 
 	inline void DirtyHashCache()
 	{
-		UE::TWriteScopeLock ScopeLock{ HashLock };
+		UE::TUniqueLock ScopeLock{ HashLock };
 		HashCache = UINT32_MAX;
 		// we consider a single shared fragment as being "sorted"
 		bSorted = (SharedFragments.Num() + ConstSharedFragments.Num() <= 1);
@@ -573,7 +574,7 @@ struct FMassArchetypeSharedFragmentValues
 	inline uint32 CacheHash() const
 	{
 		{
-			UE::TReadScopeLock ReadLock{ HashLock };
+			UE::TSharedLock ReadLock{ HashLock };
 			if (HashCache != UINT32_MAX)
 			{
 				return HashCache;
@@ -581,7 +582,7 @@ struct FMassArchetypeSharedFragmentValues
 		}
 
 		{
-			UE::TWriteScopeLock WriteLock{ HashLock };
+			UE::TUniqueLock WriteLock{ HashLock };
 			HashCache = CalculateHash();
 			return HashCache;
 		}
@@ -624,7 +625,7 @@ protected:
 	TArray<FSharedStruct> SharedFragments;
 
 private:
-	mutable FTransactionallySafeRWLock HashLock;
+	mutable UE::FTransactionallySafeSharedMutex HashLock;
 };
 
 struct FMassArchetypeCreationParams
@@ -814,7 +815,7 @@ inline bool FMassArchetypeSharedFragmentValues::IsEmpty() const
 
 inline void FMassArchetypeSharedFragmentValues::Reset()
 {
-	UE::TWriteScopeLock ScopeLock{ HashLock };
+	UE::TUniqueLock ScopeLock{ HashLock };
 
 	HashCache = UINT32_MAX;
 	bSorted = false;
