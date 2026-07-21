@@ -225,9 +225,9 @@ UPCGInteractiveToolSettings_SplineBase::UPCGInteractiveToolSettings_SplineBase()
 
 USplineComponent* UPCGInteractiveToolSettings_SplineBase::GetWorkingSplineComponent(FName DataInstanceIdentifier) const
 {
-	if(const FPCGInteractiveToolWorkingData_Spline* ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Spline>(DataInstanceIdentifier))
+	if (FConstSharedStruct ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Spline>(DataInstanceIdentifier); ToolData.IsValid())
 	{
-		return ToolData->GetSplineComponent();
+		return ToolData.Get<FPCGInteractiveToolWorkingData_Spline>().GetSplineComponent();
 	}
 	
 	return nullptr;

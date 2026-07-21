@@ -145,39 +145,34 @@ FText FPCGInteractiveToolSettingsDetails::GetResetToolDataButtonText() const
 
 FReply FPCGInteractiveToolSettingsDetails::ResetToolData() const
 {
+	FPCGInteractiveToolWorkingDataContext Context;
+	Context.PCGSettings = ToolSettings;
+	Context.InteractiveTool = ToolSettings->GetTypedOuter<UInteractiveTool>();
+	Context.OwningPCGComponent = ToolSettings->GetWorkingPCGComponent();
+	Context.OwningActor = Context.OwningPCGComponent.IsValid() ? Context.OwningPCGComponent->GetOwner() : nullptr;
+	
+	auto Reset = [this, &Context](const FPCGSourceDataStorageKey& Identifier, FPCGInteractiveToolWorkingData& ToolData)
+	{
+		Context.DataInstanceIdentifier = Identifier;
+
+		if (ToolSettings->CanResetToolData(Context.DataInstanceIdentifier.Label))
+		{
+			ToolData.OnResetToolDataRequested(Context);
+		}
+	};
+	
 	if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
 	{
-		FPCGInteractiveToolWorkingDataContext Context;
-		Context.PCGSettings = ToolSettings;
-		Context.InteractiveTool = ToolSettings->GetTypedOuter<UInteractiveTool>();
-		Context.OwningPCGComponent = ToolSettings->GetWorkingPCGComponent();
-		Context.OwningActor = Context.OwningPCGComponent.IsValid() ? Context.OwningPCGComponent->GetOwner() : nullptr;
-		for (const auto& WorkingDataTuple : ToolSettings->GetMutableTypedWorkingDataMap())
+		for (auto& [Identifier, ToolData] : ToolSettings->GetMutableTypedWorkingDataMap())
 		{
-			Context.DataInstanceIdentifier = WorkingDataTuple.Key;
-
-			if(ToolSettings->CanResetToolData(Context.DataInstanceIdentifier))
-			{
-				WorkingDataTuple.Value->OnResetToolDataRequested(Context);
-			}
+			Reset(Identifier, ToolData.Get<FPCGInteractiveToolWorkingData>());
 		}
-		
 	}
 	else
 	{
-		if (FPCGInteractiveToolWorkingData* WorkingData = ToolSettings->GetMutableTypedWorkingData(ToolSettings->DataInstance))
+		if (FSharedStruct WorkingData = ToolSettings->GetMutableTypedWorkingData(ToolSettings->DataInstance); WorkingData.IsValid())
 		{
-			FPCGInteractiveToolWorkingDataContext Context;
-			Context.DataInstanceIdentifier = ToolSettings->DataInstance;
-			Context.PCGSettings = ToolSettings;
-			Context.InteractiveTool = ToolSettings->GetTypedOuter<UInteractiveTool>();
-			Context.OwningPCGComponent = ToolSettings->GetWorkingPCGComponent();
-			Context.OwningActor = Context.OwningPCGComponent.IsValid() ? Context.OwningPCGComponent->GetOwner() : nullptr;
-			
-			if(ToolSettings->CanResetToolData(Context.DataInstanceIdentifier))
-			{
-				WorkingData->OnResetToolDataRequested(Context);
-			}
+			Reset(ToolSettings->DataInstance, WorkingData.Get<FPCGInteractiveToolWorkingData>());
 		}
 	}
 
@@ -191,9 +186,9 @@ EVisibility FPCGInteractiveToolSettingsDetails::IsResetToolDataButtonVisible() c
 		if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
 		{
 			bool bAny = false;
-			for (const auto& WorkingDataTuple : ToolSettings->GetMutableTypedWorkingDataMap())
-			{			
-				if(ToolSettings->CanResetToolData(WorkingDataTuple.Key))
+			for (auto& [Identifier, ToolData] : ToolSettings->GetMutableTypedWorkingDataMap())
+			{	
+				if(ToolSettings->CanResetToolData(Identifier.Label))
 				{
 					bAny = true;
 				}

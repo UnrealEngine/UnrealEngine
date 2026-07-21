@@ -201,9 +201,9 @@ UBrushComponent* FPCGInteractiveToolWorkingData_Volume::FindMatchingBrushCompone
 
 	UBrushComponent* MatchingComponent = nullptr;
 
-	if (!Context.DataInstanceIdentifier.IsNone())
+	if (!Context.DataInstanceIdentifier.Label.IsNone())
 	{
-		AllBrushComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](UBrushComponent* Candidate)
+		AllBrushComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier.Label](UBrushComponent* Candidate)
 		{
 			return !Candidate || !Candidate->ComponentHasTag(DataInstanceIdentifier);
 		});
@@ -241,9 +241,9 @@ UBrushComponent* FPCGInteractiveToolWorkingData_Volume::GenerateMatchingBrushCom
 	// Transient until applied, but always transactional.
 	MatchingBrushComponent->SetFlags(RF_Transient | RF_Transactional);
 
-	if (!Context.DataInstanceIdentifier.IsNone())
+	if (!Context.DataInstanceIdentifier.Label.IsNone())
 	{
-		MatchingBrushComponent->ComponentTags.Add(Context.DataInstanceIdentifier);
+		MatchingBrushComponent->ComponentTags.Add(Context.DataInstanceIdentifier.Label);
 	}
 
 	MatchingBrushComponent->RegisterComponent();
@@ -262,9 +262,9 @@ UBoxComponent* FPCGInteractiveToolWorkingData_Volume::FindBoxComponent(const FPC
 
 	UBoxComponent* MatchingComponent = nullptr;
 
-	if (!Context.DataInstanceIdentifier.IsNone())
+	if (!Context.DataInstanceIdentifier.Label.IsNone())
 	{
-		AllBoxComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](UBoxComponent* Candidate)
+		AllBoxComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier.Label](UBoxComponent* Candidate)
 		{
 			return !Candidate || !Candidate->ComponentHasTag(DataInstanceIdentifier);
 		});

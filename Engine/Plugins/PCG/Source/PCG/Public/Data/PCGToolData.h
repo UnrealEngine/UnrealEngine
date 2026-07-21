@@ -10,6 +10,7 @@
 #include "PCGToolData.generated.h"
 
 class AActor;
+struct FPCGSourceDataContainer;
 class USplineComponent;
 class UPCGPointArrayData;
 class UPCGComponent;
@@ -94,9 +95,16 @@ struct FPCGGraphToolData
 };
 
 USTRUCT(BlueprintType)
-struct FPCGInteractiveToolDataContainer
+struct UE_DEPRECATED(6.0, "Replaced by the FPCGSourceDataContainer") FPCGInteractiveToolDataContainer
 {
 	GENERATED_BODY()
+	
+#if WITH_EDITOR
+	bool HasData() const { return !ToolData.IsEmpty(); }
+
+	// Deprecation function
+	PCG_API void MoveToSourceDataContainer(FPCGSourceDataContainer& OutContainer);
+#endif // WITH_EDITOR
 
 	FPCGInteractiveToolDataContainer() = default;
 	virtual ~FPCGInteractiveToolDataContainer() = default;

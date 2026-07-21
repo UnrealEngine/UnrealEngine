@@ -3,6 +3,8 @@
 #include "Graph/PCGSourceDataContainer.h"
 #include "Tests/PCGTestsCommon.h"
 
+#include "StructUtils/InstancedStruct.h"
+
 #if WITH_EDITOR
 
 // -------------------------------------------------------------------
@@ -368,6 +370,121 @@ bool FPCGSourceDataContainerMoveTest::RunTest(const FString& Parameters)
 		SelfMove = MoveTemp(SelfMove);
 
 		UTEST_EQUAL("Self move preserves num", SelfMove.Num(), 1);
+	}
+
+	return true;
+}
+
+// -------------------------------------------------------------------
+// Emplace — in-place default construction of a given script struct
+// -------------------------------------------------------------------
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSourceDataContainerEmplaceTest, FPCGTestBaseClass, "Plugins.PCG.SourceDataContainer.Emplace", PCGTestsCommon::TestFlags)
+
+bool FPCGSourceDataContainerEmplaceTest::RunTest(const FString& Parameters)
+{
+	const FPCGSourceDataStorageKey Key(TEXT("EmplaceTest"), 42);
+	const FPCGSourceDataStorageKey MutatedPayload(TEXT("Mutated"), 1);
+
+	FPCGSourceDataContainer Container;
+
+	// Emplace returns a valid, default-initialized struct of the requested type
+	FSharedStruct Emplaced = Container.Emplace(Key, FPCGSourceDataStorageKey::StaticStruct());
+	UTEST_TRUE("Emplace result valid", Emplaced.IsValid());
+	UTEST_EQUAL("Num after Emplace", Container.Num(), 1);
+
+	FPCGSourceDataStorageKey* EmplacedPtr = Emplaced.GetPtr<FPCGSourceDataStorageKey>();
+	UTEST_NOT_NULL("Emplaced ptr not null", EmplacedPtr);
+	UTEST_TRUE("Emplaced struct is default-initialized", *EmplacedPtr == FPCGSourceDataStorageKey());
+
+	// The returned shared struct aliases container storage: in-place mutation is visible via Get
+	*EmplacedPtr = MutatedPayload;
+	{
+		const FConstSharedStruct Result = Container.Get<FPCGSourceDataStorageKey>(Key);
+		UTEST_TRUE("Get result valid after Emplace", Result.IsValid());
+
+		const FPCGSourceDataStorageKey* Ptr = Result.GetPtr<FPCGSourceDataStorageKey>();
+		UTEST_NOT_NULL("Get ptr not null", Ptr);
+		UTEST_TRUE("In-place mutation visible via Get", *Ptr == MutatedPayload);
+	}
+
+	// Emplace on an existing key reinitializes the value to defaults
+	FSharedStruct Dummy = Container.Emplace(Key, FPCGSourceDataStorageKey::StaticStruct());
+	UTEST_EQUAL("Num stays 1 after re-Emplace", Container.Num(), 1);
+	{
+		const FConstSharedStruct Result = Container.Get<FPCGSourceDataStorageKey>(Key);
+		UTEST_TRUE("Get result valid after re-Emplace", Result.IsValid());
+
+		const FPCGSourceDataStorageKey* Ptr = Result.GetPtr<FPCGSourceDataStorageKey>();
+		UTEST_NOT_NULL("Re-emplaced ptr not null", Ptr);
+		UTEST_TRUE("Re-Emplace resets to defaults", *Ptr == FPCGSourceDataStorageKey());
+	}
+
+	// Auto-dirty: Emplace increments the generation
+	UTEST_EQUAL("Generation unchanged without auto-dirty", Container.GetDirtyGeneration(), 0u);
+	Container.SetShouldAutoDirty(true);
+	Dummy = Container.Emplace(Key, FPCGSourceDataStorageKey::StaticStruct());
+	UTEST_EQUAL("Generation incremented on Emplace with auto-dirty", Container.GetDirtyGeneration(), 1u);
+
+	return true;
+}
+
+// -------------------------------------------------------------------
+// Store with instanced structs — payload is unwrapped, not stored as the wrapper
+// -------------------------------------------------------------------
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSourceDataContainerStoreInstancedStructTest, FPCGTestBaseClass, "Plugins.PCG.SourceDataContainer.StoreInstancedStruct", PCGTestsCommon::TestFlags)
+
+bool FPCGSourceDataContainerStoreInstancedStructTest::RunTest(const FString& Parameters)
+{
+	const FPCGSourceDataStorageKey KeyPlain(TEXT("PlainWrapper"), 1);
+	const FPCGSourceDataStorageKey KeyTyped(TEXT("TypedWrapper"), 2);
+	const FPCGSourceDataStorageKey PlainPayload(TEXT("PlainPayload"), 100);
+	const FPCGSourceDataStorageKey TypedPayload(TEXT("TypedPayload"), 200);
+
+	FPCGSourceDataContainer Container;
+
+	// FInstancedStruct: the inner struct is stored, not the wrapper
+	FInstancedStruct PlainWrapper = FInstancedStruct::Make(PlainPayload);
+	Container.Store(KeyPlain, PlainWrapper);
+	{
+		const FConstSharedStruct Result = Container.Get<FPCGSourceDataStorageKey>(KeyPlain);
+		UTEST_TRUE("Plain wrapper result valid as inner type", Result.IsValid());
+		UTEST_TRUE("Stored type is the inner struct", Result.GetScriptStruct() == FPCGSourceDataStorageKey::StaticStruct());
+
+		const FPCGSourceDataStorageKey* Ptr = Result.GetPtr<FPCGSourceDataStorageKey>();
+		UTEST_NOT_NULL("Plain wrapper ptr not null", Ptr);
+		UTEST_TRUE("Plain wrapper payload matches", *Ptr == PlainPayload);
+	}
+
+	// Retrieving as the wrapper type must fail: proves no double-wrapping happened
+	AddExpectedError(TEXT("type mismatch"), EAutomationExpectedErrorFlags::Contains, 1);
+	{
+		const FConstSharedStruct WrapperResult = Container.Get<FInstancedStruct>(KeyPlain);
+		UTEST_FALSE("Get as wrapper type returns invalid", WrapperResult.IsValid());
+	}
+
+	// TInstancedStruct: same unwrapping semantics (mirrors the ToolDataContainer migration path)
+	TInstancedStruct<FPCGSourceDataStorageKey> TypedWrapper;
+	TypedWrapper.InitializeAs<FPCGSourceDataStorageKey>(TypedPayload);
+	Container.Store(KeyTyped, TypedWrapper);
+	{
+		const FConstSharedStruct Result = Container.Get<FPCGSourceDataStorageKey>(KeyTyped);
+		UTEST_TRUE("Typed wrapper result valid as inner type", Result.IsValid());
+		UTEST_TRUE("Typed wrapper stored type is the inner struct", Result.GetScriptStruct() == FPCGSourceDataStorageKey::StaticStruct());
+
+		const FPCGSourceDataStorageKey* Ptr = Result.GetPtr<FPCGSourceDataStorageKey>();
+		UTEST_NOT_NULL("Typed wrapper ptr not null", Ptr);
+		UTEST_TRUE("Typed wrapper payload matches", *Ptr == TypedPayload);
+	}
+
+	// Store copies the payload: mutating the wrapper afterwards must not affect stored data
+	TypedWrapper.GetMutable<FPCGSourceDataStorageKey>() = FPCGSourceDataStorageKey(TEXT("MutatedAfterStore"), 999);
+	{
+		const FConstSharedStruct Result = Container.Get<FPCGSourceDataStorageKey>(KeyTyped);
+		const FPCGSourceDataStorageKey* Ptr = Result.GetPtr<FPCGSourceDataStorageKey>();
+		UTEST_NOT_NULL("Ptr not null after wrapper mutation", Ptr);
+		UTEST_TRUE("Stored payload unaffected by wrapper mutation", *Ptr == TypedPayload);
 	}
 
 	return true;

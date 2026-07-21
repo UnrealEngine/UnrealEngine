@@ -144,10 +144,10 @@ USplineComponent* FPCGInteractiveToolWorkingData_Spline::FindMatchingSplineCompo
 	TArray<USplineComponent*> AllSplineComponents;
 	Context.OwningActor->GetComponents<USplineComponent>(AllSplineComponents, false);
 
-	if (!Context.DataInstanceIdentifier.IsNone())
+	if (!Context.DataInstanceIdentifier.Label.IsNone())
 	{
 		// When the DataInstanceIdentifier is set, we only care about the splines with the given tag
-		AllSplineComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](USplineComponent* Candidate)
+		AllSplineComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier.Label](USplineComponent* Candidate)
 			{
 				return Candidate->ComponentHasTag(DataInstanceIdentifier) == false;
 			});
@@ -179,9 +179,9 @@ USplineComponent* FPCGInteractiveToolWorkingData_Spline::GenerateMatchingSplineC
 	// Transient until Applied, but always transactional
 	MatchingSplineComponent->SetFlags(RF_Transient | RF_Transactional);
 
-	if (Context.DataInstanceIdentifier.IsNone() == false)
+	if (Context.DataInstanceIdentifier.Label.IsNone() == false)
 	{
-		MatchingSplineComponent->ComponentTags.Add(Context.DataInstanceIdentifier);
+		MatchingSplineComponent->ComponentTags.Add(Context.DataInstanceIdentifier.Label);
 	}
 
 	MatchingSplineComponent->ClearSplinePoints();
@@ -239,7 +239,7 @@ USplineComponent* FPCGInteractiveToolWorkingData_SplineSurface::FindMatchingSpli
 		});
 
 	USplineComponent* MatchingSplineComponent = nullptr;
-	if (Context.DataInstanceIdentifier.IsNone())
+	if (Context.DataInstanceIdentifier.Label.IsNone())
 	{
 		if (AllClosedSplineComponents.Num() > 0)
 		{
@@ -249,7 +249,7 @@ USplineComponent* FPCGInteractiveToolWorkingData_SplineSurface::FindMatchingSpli
 	else
 	{
 		// When the DataInstanceIdentifier is set, we only care about the closed splines with the given tag
-		AllClosedSplineComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](USplineComponent* Candidate)
+		AllClosedSplineComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier.Label](USplineComponent* Candidate)
 			{
 				return Candidate->ComponentHasTag(DataInstanceIdentifier) == false;
 			});
@@ -277,9 +277,9 @@ USplineComponent* FPCGInteractiveToolWorkingData_SplineSurface::GenerateMatching
 	// Transient until Applied, but always transactional
 	MatchingSplineComponent->SetFlags(RF_Transient | RF_Transactional);
 
-	if (Context.DataInstanceIdentifier.IsNone() == false)
+	if (Context.DataInstanceIdentifier.Label.IsNone() == false)
 	{
-		MatchingSplineComponent->ComponentTags.Add(Context.DataInstanceIdentifier);
+		MatchingSplineComponent->ComponentTags.Add(Context.DataInstanceIdentifier.Label);
 	}
 
 	MatchingSplineComponent->ClearSplinePoints();

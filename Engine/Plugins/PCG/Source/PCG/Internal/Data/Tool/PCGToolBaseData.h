@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Data/PCGToolData.h"
+#include "Graph/PCGSourceDataContainer.h"
 
 #include "PCGToolBaseData.generated.h"
 
@@ -52,11 +53,11 @@ struct FPCGInteractiveToolWorkingDataContext
 	/** An optional DataInstanceIdentifier. Can be used to find or create a specific object, such as a Spline Component with a certain tag.
 	 *  Represents a Data Instance of a tool within a PCG graph.*/
 	UPROPERTY(Transient)
-	FName DataInstanceIdentifier;
+	FPCGSourceDataStorageKey DataInstanceIdentifier;
 
 	/** An optional WorkingDataIdentifier. Takes shape of {ToolTag}.{DataInstanceIdentifier}. Needs to be unique within component storage. */
 	UPROPERTY(Transient)
-	FName WorkingDataIdentifier;
+	FPCGSourceDataStorageKey WorkingDataIdentifier;
 
 	/** The owning actor. The owning PCG component's outer. Should always be valid. Convenience accessor. */
 	UPROPERTY(Transient)

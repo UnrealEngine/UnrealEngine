@@ -3,13 +3,14 @@
 #pragma once
 
 #include "PCGModule.h"
+#include "Concepts/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
 
 #include "PCGSourceDataContainer.generated.h"
 
-// Concept for guaranteeing compatible script struct types for the source data types.
+// Concept for guaranteeing compatible script struct types for the source data types. It can be either a struct, or an instanced struct.
 template <typename T>
-concept CPCGSourceDataCompatibleType = requires { T::StaticStruct(); };
+concept CPCGSourceDataCompatibleType = TModels_V<CStaticStructProvider, T> || UE::CInstancedStruct<T>;
 
 /**
  * This data storage key merges an associated label with a predefined hash to create a unique key.
@@ -28,11 +29,11 @@ struct FPCGSourceDataStorageKey
 	PCG_API friend uint32 GetTypeHash(const FPCGSourceDataStorageKey& Key);
 
 	/** A label associated with this storage key. (Ex. "MyCustomToolData") */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category="NoCategory")
 	FName Label;
 
 	/** An additional hash to associate with a unique identifier. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category="NoCategory")
 	uint64 Hash = 0;
 };
 
@@ -75,9 +76,12 @@ struct FPCGSourceDataContainer
 	bool Serialize(FArchive& Ar);
 
 #if WITH_EDITOR
-	/** Store data of type T within the storage container. */
-	template <CPCGSourceDataCompatibleType T>
+	/** Store data of type T within the storage container. T can also be an instanced struct. */
+	template <typename T> requires (CPCGSourceDataCompatibleType<T> || UE::CInstancedStruct<T>)
 	void Store(const FPCGSourceDataStorageKey& DataKey, const T& Data);
+	
+	/** Emplace data of specified type within the storage container. */
+	PCG_API FSharedStruct Emplace(const FPCGSourceDataStorageKey& DataKey, const UScriptStruct* Struct);
 
 	/** Remove the data attached to a specific Data Key. */
 	PCG_API bool Remove(const FPCGSourceDataStorageKey& DataKey);
@@ -168,13 +172,25 @@ FSharedStruct FPCGSourceDataStorageValue::GetAsMutable()
 }
 
 #if WITH_EDITOR
-template <CPCGSourceDataCompatibleType T>
+template <typename T> requires (CPCGSourceDataCompatibleType<T> || UE::CInstancedStruct<T>)
 void FPCGSourceDataContainer::Store(const FPCGSourceDataStorageKey& DataKey, const T& Data)
 {
 	PCG::TUniqueScopeLock Lock(DataStorageLock);
 
 	FPCGSourceDataStorageValue& Value = DataStorage.FindOrAdd(DataKey);
-	Value.Data = FSharedStruct::Make(Data);
+	
+	if constexpr (CPCGSourceDataCompatibleType<T> && !UE::CInstancedStruct<T>)
+	{
+		Value.Data = FSharedStruct::Make(Data);
+	}
+	else if constexpr (UE::CInstancedStruct<T>)
+	{
+		Value.Data = FSharedStruct::Make(Data.GetScriptStruct(), Data.GetMemory());
+	}
+	else
+	{
+		static_assert(!std::is_same_v<T, T>, "Data can only be a struct or an instanced struct");
+	}
 
 	if (bAutoDirty)
 	{

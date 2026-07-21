@@ -25,9 +25,9 @@ void FPCGInteractiveToolWorkingData_PointArrayData::InitializeInternal(const FPC
 		// Transient until Applied, but always transactional
 		BoxComponent->SetFlags(RF_Transient | RF_Transactional);
 
-		if (!Context.DataInstanceIdentifier.IsNone())
+		if (!Context.DataInstanceIdentifier.Label.IsNone())
 		{
-			BoxComponent->ComponentTags.Add(Context.DataInstanceIdentifier);
+			BoxComponent->ComponentTags.Add(Context.DataInstanceIdentifier.Label);
 		}
 
 		BoxComponent->SetCollisionObjectType(ECC_WorldStatic);

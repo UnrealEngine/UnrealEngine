@@ -3,6 +3,8 @@
 #include "Data/PCGToolData.h"
 
 #include "GameFramework/Actor.h"
+#include "Graph/PCGSourceDataContainer.h"
+#include "StructUtils/SharedStruct.h"
 
 FName FPCGInteractiveToolWorkingBaseData::GetWorkingDataIdentifier() const
 {
@@ -14,6 +16,23 @@ FPCGGraphToolData::FPCGGraphToolData()
 {
 
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITOR
+void FPCGInteractiveToolDataContainer::MoveToSourceDataContainer(FPCGSourceDataContainer& OutContainer)
+{
+	// Copy existing structures into shared structures to be stored in the OutContainer
+	for (const TInstancedStruct<FPCGInteractiveToolWorkingBaseData>& Data : ToolData)
+	{
+		if (const FPCGInteractiveToolWorkingBaseData* DataPtr = Data.GetPtr<FPCGInteractiveToolWorkingBaseData>())
+		{
+			OutContainer.Store(FPCGSourceDataStorageKey{DataPtr->GetWorkingDataIdentifier()}, Data);
+		}
+	}
+	
+	ToolData.Empty();
+}
+#endif // WITH_EDITOR
 
 const TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* FPCGInteractiveToolDataContainer::FindToolDataStruct(FName WorkingDataIdentifier) const
 {
@@ -55,3 +74,4 @@ int32 FPCGInteractiveToolDataContainer::RemoveToolData(FName WorkingDataIdentifi
 
 	return Result;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

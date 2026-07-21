@@ -109,6 +109,7 @@ namespace PCGComponent
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {
@@ -125,6 +126,7 @@ UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 	}
 #endif // WITH_EDITOR
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UPCGComponent::CanPartition() const
 {
@@ -2065,7 +2067,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bDirtyGenerated = PCGSystemSwitches::CVarDirtyLoadAsPreviewOnLoad.GetValueOnAnyThread();
 	}
 
-	// @todo_pcg: Migrate FPCGInteractiveToolDataContainer and runtime generation scheduling data entries into SourceDataContainer her
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ToolDataContainer.HasData())
+	{
+		ToolDataContainer.MoveToSourceDataContainer(SourceDataContainer);
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// @todo_pcg: Migrate Runtime generation scheduling data entries into SourceDataContainer here
 #endif
 
 	if (!IsValid(SchedulingPolicy))

@@ -119,6 +119,7 @@ public:
 	UFUNCTION()
 	bool HasGeneratedPCGComponent() const;
 	
+	IPCGGraphExecutionSource* GetWorkingGraphExecutionSource() const;
 	UPCGComponent* GetWorkingPCGComponent() const;
 	UPCGGraphInstance* GetGraphInstance() const;
 
@@ -137,54 +138,54 @@ public:
 		return Cast<T>(EditActor.Get());
 	}
 
-	FName GetWorkingDataIdentifier(FName DataInstanceIdentifier = NAME_None) const;
+	FPCGSourceDataStorageKey GetWorkingDataIdentifier(FName DataInstanceIdentifier = NAME_None) const;
 	
-	template<typename T = FPCGInteractiveToolWorkingData>
-	T* GetMutableTypedWorkingData(FName DataInstanceIdentifier = NAME_None)
+	/**
+	 * Returns the working data as a shared struct. Will be empty if the key or struct type doesn't match.
+	 * If it is not null, it is guaranteed to point to a valid T struct.
+	 */
+	template <typename T = FPCGInteractiveToolWorkingData> requires std::is_base_of_v<FPCGInteractiveToolWorkingData, T>
+	FSharedStruct GetMutableTypedWorkingData(FName DataInstanceIdentifier = NAME_None) const
 	{
-		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
-
-		FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
+		FPCGSourceDataStorageKey WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
 		
-		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
-		{
-			return PCGComponent->ToolDataContainer.GetMutableTypedWorkingData<T>(WorkingDataIdentifier);
-		}
-
-		return nullptr;
+		IPCGGraphExecutionSource* ExecutionSource = GetWorkingGraphExecutionSource();
+		FPCGSourceDataContainer* SourceDataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+		return SourceDataContainer ? SourceDataContainer->GetMutable<T>(WorkingDataIdentifier) : FSharedStruct{};
 	}
 	
-	template<typename T = FPCGInteractiveToolWorkingData>
-	const T* GetTypedWorkingData(FName DataInstanceIdentifier = NAME_None) const
+	/**
+	 * Returns the working data as a const shared struct. Will be empty if the key or struct type doesn't match.
+	 * If it is not null, it is guaranteed to point to a valid T struct.
+	 */
+	template <typename T = FPCGInteractiveToolWorkingData> requires std::is_base_of_v<FPCGInteractiveToolWorkingData, T>
+	FConstSharedStruct GetTypedWorkingData(FName DataInstanceIdentifier = NAME_None) const
 	{
-		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
-
-		FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
-
-		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
-		{
-			return PCGComponent->ToolDataContainer.GetTypedWorkingData<T>(WorkingDataIdentifier);
-		}
+		FPCGSourceDataStorageKey WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
 		
-		return nullptr;
+		const IPCGGraphExecutionSource* ExecutionSource = GetWorkingGraphExecutionSource();
+		const FPCGSourceDataContainer* SourceDataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+		return SourceDataContainer ? SourceDataContainer->Get<T>(WorkingDataIdentifier) : FSharedStruct{};
 	}
 
-	template<typename T = FPCGInteractiveToolWorkingData>
-	TMap<FName, T*> GetMutableTypedWorkingDataMap() const
+	/**
+	 * Returns all the working data of a given type as a map of shared struct.
+	 * All structs are guaranteed to be valid.
+	 */
+	template <typename T = FPCGInteractiveToolWorkingData> requires std::is_base_of_v<FPCGInteractiveToolWorkingData, T>
+	TMap<FPCGSourceDataStorageKey, FSharedStruct> GetMutableTypedWorkingDataMap() const
 	{
-		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
-
-		TMap<FName, T*> Result;
-
-		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+		TMap<FPCGSourceDataStorageKey, FSharedStruct> Result;
+		IPCGGraphExecutionSource* ExecutionSource = GetWorkingGraphExecutionSource();
+		if (FPCGSourceDataContainer* SourceDataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr)
 		{
-			for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
+			for (const FName& DataInstanceName : GetDataInstanceNamesForGraph())
 			{
-				FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
-			
-				if (T* ToolData = PCGComponent->ToolDataContainer.GetMutableTypedWorkingData<T>(WorkingDataIdentifier))
+				FPCGSourceDataStorageKey WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
+				FSharedStruct ToolData = SourceDataContainer->GetMutable<T>(WorkingDataIdentifier);
+				if (ToolData.IsValid())
 				{
-					Result.Add(WorkingDataIdentifier, ToolData);
+					Result.Add(WorkingDataIdentifier, MoveTemp(ToolData));
 				}
 			}
 		}
@@ -192,22 +193,24 @@ public:
 		return Result;
 	}
 
-	template<typename T = FPCGInteractiveToolWorkingData>
-	TMap<FName, const T*> GetTypedWorkingDataMap() const
+	/**
+	 * Returns all the working data of a given type as a map of const shared struct.
+	 * All structs are guaranteed to be valid.
+	 */
+	template <typename T = FPCGInteractiveToolWorkingData> requires std::is_base_of_v<FPCGInteractiveToolWorkingData, T>
+	TMap<FPCGSourceDataStorageKey, FConstSharedStruct> GetTypedWorkingDataMap() const
 	{
-		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
-
-		TMap<FName, const T*> Result;
-
-		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+		TMap<FPCGSourceDataStorageKey, FConstSharedStruct> Result;
+		const IPCGGraphExecutionSource* ExecutionSource = GetWorkingGraphExecutionSource();
+		if (const FPCGSourceDataContainer* SourceDataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr)
 		{
-			for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
+			for (const FName& DataInstanceName : GetDataInstanceNamesForGraph())
 			{
-				FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
-			
-				if (const T* ToolData = PCGComponent->ToolDataContainer.GetTypedWorkingData<T>(WorkingDataIdentifier))
+				FPCGSourceDataStorageKey WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
+				FConstSharedStruct ToolData = SourceDataContainer->Get<T>(WorkingDataIdentifier);
+				if (ToolData.IsValid())
 				{
-					Result.Add(WorkingDataIdentifier, ToolData);
+					Result.Add(WorkingDataIdentifier, MoveTemp(ToolData));
 				}
 			}
 		}
@@ -289,7 +292,7 @@ public:
 		TWeakObjectPtr<AActor> SpawnedActor;
 		TWeakObjectPtr<UPCGComponent> GeneratedPCGComponent;
 		/** A list of working data identifiers added this tool instantiation. Used to delete data on Cancel. */
-		TArray<FName> AddedWorkingDataIdentifiers;
+		TArray<FPCGSourceDataStorageKey> AddedWorkingDataIdentifiers;
 	};
 	
 	mutable FGeneratedResources GeneratedResources;
@@ -301,7 +304,7 @@ private:
 	TObjectPtr<UPCGGraphInstance> GraphInstanceCache;
 
 	UPROPERTY(Transient, meta = (TransientToolProperty))
-	TSet<FName> WorkingDataToolStartSet;
+	TSet<FPCGSourceDataStorageKey> WorkingDataToolStartSet;
 
 	TWeakObjectPtr<UInteractiveTool> Tool = nullptr;
 };

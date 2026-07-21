@@ -346,9 +346,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
 	TObjectPtr<UPCGSchedulingPolicyBase> SchedulingPolicy;
 
-	/** This stores working data of a tool; runtime property as the PCG Component will rely on the tool's working data to generate properly. */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Tool Data")
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Now stored in the SourceDataContainer")
+	UPROPERTY()
 	FPCGInteractiveToolDataContainer ToolDataContainer;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayName = "Regenerate PCG Volume In Editor", DisplayPriority = 400))

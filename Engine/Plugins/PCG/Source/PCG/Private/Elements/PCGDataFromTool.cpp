@@ -94,9 +94,10 @@ bool FPCGDataFromToolElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGDataFromTool* Settings = Context->GetInputSettings<UPCGDataFromTool>();
 	check(Settings);
 	
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-
-	if (PCGComponent && Settings->ToolTag.IsNone() == false)
+	const IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	const FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+	
+	if (DataContainer && Settings->ToolTag.IsNone() == false)
 	{
 		FNameBuilder Builder(Settings->ToolTag);
 
@@ -107,12 +108,12 @@ bool FPCGDataFromToolElement::ExecuteInternal(FPCGContext* Context) const
 			Builder.Append(Settings->DataInstance.ToString());
 		}
 
-		FName WorkingDataIdentifier = Builder.ToString();
+		FPCGSourceDataStorageKey WorkingDataIdentifier{FName{Builder.ToString()}};
 
-		const FPCGInteractiveToolWorkingData* Data = PCGComponent->ToolDataContainer.GetTypedWorkingData<FPCGInteractiveToolWorkingData>(WorkingDataIdentifier);
-		if (Data && Data->IsValid())
+		FConstSharedStruct Data = DataContainer->Get<FPCGInteractiveToolWorkingData>(WorkingDataIdentifier);
+		if (const FPCGInteractiveToolWorkingData* DataPtr = Data.GetPtr<FPCGInteractiveToolWorkingData>(); DataPtr && DataPtr->IsValid())
 		{
-			Data->InitializeRuntimeElementData(Context);
+			DataPtr->InitializeRuntimeElementData(Context);
 		}
 		// @todo_pcg
 		// If we return false this causes accumulation of generation tasks, but if we return true it won't recognize the data change until we Flush Cache since the dynamic tracking key wasn't actually created yet

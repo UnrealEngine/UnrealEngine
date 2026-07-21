@@ -118,9 +118,9 @@ TOptional<TSubclassOf<AActor>> UPCGInteractiveToolSettings_Volume::GetFallbackAc
 
 AVolume* UPCGInteractiveToolSettings_Volume::GetWorkingVolume(FName DataInstanceIdentifier) const
 {
-	if (const FPCGInteractiveToolWorkingData_Volume* ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Volume>(DataInstanceIdentifier))
+	if (FConstSharedStruct ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Volume>(DataInstanceIdentifier); ToolData.IsValid())
 	{
-		return ToolData->Volume.Get();
+		return ToolData.Get<FPCGInteractiveToolWorkingData_Volume>().Volume.Get();
 	}
 
 	return nullptr;
@@ -128,9 +128,9 @@ AVolume* UPCGInteractiveToolSettings_Volume::GetWorkingVolume(FName DataInstance
 
 UBoxComponent* UPCGInteractiveToolSettings_Volume::GetWorkingBoxComponent(FName DataInstanceIdentifier) const
 {
-	if (const FPCGInteractiveToolWorkingData_Volume* ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Volume>(DataInstanceIdentifier))
+	if (FConstSharedStruct ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Volume>(DataInstanceIdentifier); ToolData.IsValid())
 	{
-		return ToolData->BoxComponent.Get();
+		return ToolData.Get<FPCGInteractiveToolWorkingData_Volume>().BoxComponent.Get();
 	}
 
 	return nullptr;

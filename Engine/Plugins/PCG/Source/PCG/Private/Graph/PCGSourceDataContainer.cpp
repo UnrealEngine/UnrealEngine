@@ -131,6 +131,21 @@ FPCGSourceDataContainer& FPCGSourceDataContainer::operator=(const FPCGSourceData
 }
 
 #if WITH_EDITOR
+FSharedStruct FPCGSourceDataContainer::Emplace(const FPCGSourceDataStorageKey& DataKey, const UScriptStruct* Struct)
+{
+	PCG::TUniqueScopeLock Lock(DataStorageLock);
+
+	FPCGSourceDataStorageValue& Value = DataStorage.FindOrAdd(DataKey);
+	Value.Data.InitializeAs(Struct);
+
+	if (bAutoDirty)
+	{
+		++DirtyGeneration;
+	}
+	
+	return Value.Data;
+}
+
 bool FPCGSourceDataContainer::Remove(const FPCGSourceDataStorageKey& DataKey)
 {
 	PCG::TUniqueScopeLock Lock(DataStorageLock);

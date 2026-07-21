@@ -327,8 +327,8 @@ void UPCGPaintTool::NotifyDataChanged(UPCGData* InData)
 void UPCGPaintTool::AddSinglePointFromBrush()
 {
 	check(ToolSettings);
-	const FPCGInteractiveToolWorkingData_PointArrayData* WorkingData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(ToolSettings->DataInstance);
-	UPCGPointArrayData* PointData = WorkingData ? WorkingData->GetPointArrayData() : nullptr;
+	FConstSharedStruct WorkingData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(ToolSettings->DataInstance);
+	UPCGPointArrayData* PointData = WorkingData.IsValid() ? WorkingData.Get<FPCGInteractiveToolWorkingData_PointArrayData>().GetPointArrayData() : nullptr;
 
 	// If the current layer doesn't exist anymore (from the graph), it's possible the working data has been changed/removed.
 	// @todo_pcg: Preferably this should get caught when the graph changes.
@@ -377,8 +377,8 @@ void UPCGPaintTool::TryDeletePointsFromBrush()
 	auto DeletePointsFromDataInstance = [this](FName DataInstanceName)
 	{
 		check(ToolSettings);
-		const FPCGInteractiveToolWorkingData_PointArrayData* WorkingData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(DataInstanceName);
-		UPCGPointArrayData* PointData = WorkingData ? WorkingData->GetPointArrayData() : nullptr;
+		FConstSharedStruct WorkingData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(DataInstanceName);
+		UPCGPointArrayData* PointData = WorkingData.IsValid() ? WorkingData.Get<FPCGInteractiveToolWorkingData_PointArrayData>().GetPointArrayData() : nullptr;
 
 		if (!PointData)
 		{
