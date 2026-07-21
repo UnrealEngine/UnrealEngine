@@ -492,6 +492,14 @@ bool FSocialUserList::EvaluatePresenceFlag(bool bPresenceValue, ESocialUserState
 // encapsulates UserList sorting comparator and supporting data needed
 struct FUserSortData
 {
+	enum class EOnlineStatusSort : uint8
+	{
+		Online,
+		Away,
+		Offline,
+		Max
+	};
+
 	FUserSortData(USocialUser* InUser, EOnlinePresenceState::Type InStatus, bool InPlayingThisGame, FString InDisplayName, TSharedRef<const TArray<int64>> InSortParams)
 		: User(InUser)
 		, OnlineStatus(InStatus)
@@ -518,7 +526,7 @@ struct FUserSortData
 	bool operator<(const FUserSortData& OtherSortData) const
 	{
 		// Sorts in order of if online, playing this game, custom list of search parameters, then alphabetical
-		if ((OnlineStatus.IsSet() && *OnlineStatus == *OtherSortData.OnlineStatus) || (OnlineStatusV2.IsSet() && *OnlineStatusV2 == *OtherSortData.OnlineStatusV2))
+		if (GetOnlineStatusSortValue() == OtherSortData.GetOnlineStatusSortValue())
 		{
 			if (PlayingThisGame == OtherSortData.PlayingThisGame)
 			{
@@ -549,9 +557,45 @@ struct FUserSortData
 		}
 		else
 		{
-			// @todo StephanJ: note Online < Offline < Away, but it's okay for now since we show offline in a separate list #future
-			return OnlineStatus.IsSet() ? *OnlineStatus < *OtherSortData.OnlineStatus : OnlineStatusV2.IsSet() ? *OnlineStatusV2 < *OtherSortData.OnlineStatusV2 : false;		
+			return GetOnlineStatusSortValue() < OtherSortData.GetOnlineStatusSortValue();
 		}
+	}
+
+	// OnlineStatus order, OnlineStatusV2 order and the expected order are not the same. Use this for custom order Online < Away < Offline
+	EOnlineStatusSort GetOnlineStatusSortValue() const
+	{
+		if (OnlineStatus.IsSet())
+		{
+			switch (OnlineStatus.GetValue())
+			{
+			case EOnlinePresenceState::Online:
+				return EOnlineStatusSort::Online;
+				break;
+			case EOnlinePresenceState::Away:
+				return EOnlineStatusSort::Away;
+				break;
+			case EOnlinePresenceState::Offline:
+				return EOnlineStatusSort::Offline;
+				break;
+			}
+		}
+		else if (OnlineStatusV2.IsSet())
+		{
+			switch (OnlineStatusV2.GetValue())
+			{
+			case UE::Online::EUserPresenceStatus::Online:
+				return EOnlineStatusSort::Online;
+				break;
+			case UE::Online::EUserPresenceStatus::Away:
+				return EOnlineStatusSort::Away;
+				break;
+			case UE::Online::EUserPresenceStatus::Offline:
+				return EOnlineStatusSort::Offline;
+				break;
+			}
+		}
+
+		return EOnlineStatusSort::Max;
 	}
 };
 
