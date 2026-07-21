@@ -334,19 +334,6 @@ void UDynamicWindSkeletalData::PostLoad()
 
 void UDynamicWindSkeletalData::BeginDestroy()
 {
-#if WITH_EDITOR
-	// Unbind from the outer mesh's OnPostMeshCached delegate so the lambda doesn't outlive us.
-	// Without this, every destroyed UDynamicWindSkeletalData that registered a pending listener
-	// leaks a delegate binding on the outer mesh until the mesh itself dies.
-	if (OnPostMeshCachedHandle.IsValid())
-	{
-		if (USkeletalMesh* OuterMesh = Cast<USkeletalMesh>(GetOuter()))
-		{
-			OuterMesh->OnPostMeshCached().Remove(OnPostMeshCachedHandle);
-		}
-		OnPostMeshCachedHandle.Reset();
-	}
-#endif
 	Super::BeginDestroy();
 }
 
@@ -366,6 +353,11 @@ void UDynamicWindSkeletalData::RegenerateMeshBoneDataIfNeeded()
 		// Drop any in-flight cache tasks; they were keyed against the previous-enabled state.
 		TryCancelAsyncTasks();
 		FinishCacheDerivedData();
+
+		// Clear the deferred-preview flag too, otherwise a later TryFinishOrRetry tick
+		// (the asset stays registered with the compiling manager) would see it still set
+		// and re-bake data for an asset the user just disabled.
+		bPreviewBakePending = false;
 
 		MeshBoneData.Reset();
 		MeshBoneDataKeyHash = FIoHash();
@@ -413,6 +405,19 @@ bool UDynamicWindSkeletalData::IsCachedCookedPlatformDataLoaded(const ITargetPla
 	{
 		BeginCacheDerivedData(TargetPlatform, /*bForCook*/ true);
 		return false;
+	}
+
+	// If an in-flight task completed but was aborted because the outer mesh was
+	// compiling when the worker ran, drop its empty entry and signal "not loaded"
+	// so the cooker re-drives the bake on the next poll.
+	if (const TPimplPtr<FDynamicWindMeshBoneDataAsyncCacheTask>* Task = CacheTasksByKeyHash.Find(KeyHash))
+	{
+		if ((*Task)->Poll() && (*Task)->WasAbortedWhileCompiling())
+		{
+			MeshBoneDataByPlatformKeyHash.Remove(KeyHash);
+			EndCacheDerivedData(KeyHash);
+			return false;
+		}
 	}
 
 	if (PollCacheDerivedData(KeyHash))
@@ -490,39 +495,21 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	// listener will re-call us once the mesh build finishes.
 	if (!OuterMesh->HasCachedNaniteAssemblyReferences() || OuterMesh->IsCompiling())
 	{
-		// Interactive/PIE preview requests register a one-shot listener to re-run themselves once the mesh
-		// finishes building -- there is no external poll loop driving them. Cook requests deliberately do
-		// NOT register a listener: the cooker re-drives them through IsCachedCookedPlatformDataLoaded() until
-		// the bake lands, and the preview listener would only regenerate the running platform anyway, never
-		// the cook target's per-platform map entry.
-		if (!bForCook && !OnPostMeshCachedHandle.IsValid())
+		// Preview requests register with the compiling manager, which retries the
+		// bake on every tick via TryFinishOrRetry until the mesh is done building.
+		// Cook requests re-drive through IsCachedCookedPlatformDataLoaded polling.
+		if (!bForCook && !bPreviewBakePending)
 		{
-			TWeakObjectPtr<UDynamicWindSkeletalData> WeakSelf(this);
-			TWeakObjectPtr<USkeletalMesh> WeakOuter(OuterMesh);
-			OnPostMeshCachedHandle = OuterMesh->OnPostMeshCached().AddLambda(
-				[WeakSelf, WeakOuter](USkeletalMesh*)
-				{
-					UDynamicWindSkeletalData* Self = WeakSelf.Get();
-					USkeletalMesh* OuterPin = WeakOuter.Get();
-					if (Self && OuterPin && Self->OnPostMeshCachedHandle.IsValid())
-					{
-						OuterPin->OnPostMeshCached().Remove(Self->OnPostMeshCachedHandle);
-						Self->OnPostMeshCachedHandle.Reset();
-						Self->RegenerateMeshBoneDataIfNeeded();
-					}
-				});
+			bPreviewBakePending = true;
+			FDynamicWindMeshBoneDataCompilingManager::Get().AddSkeletalData(this);
 		}
 		return FIoHash();
 	}
 
-	// Mesh is ready. If a stale pending listener exists from an earlier call when the mesh
-	// state was different, clear it now — we're proceeding synchronously so the listener
-	// would be redundant (and might fire later to no effect).
-	if (OnPostMeshCachedHandle.IsValid())
-	{
-		OuterMesh->OnPostMeshCached().Remove(OnPostMeshCachedHandle);
-		OnPostMeshCachedHandle.Reset();
-	}
+	// Mesh is ready.  A preview-bake pending flag from a prior deferral
+	// is now moot -- we'll create a task below (or return early if the
+	// data is already cached).
+	bPreviewBakePending = false;
 
 	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
@@ -564,7 +551,7 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 
 	CacheTasksByKeyHash.Emplace(
 		KeyHash,
-		MakePimpl<FDynamicWindMeshBoneDataAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform));
+		MakePimpl<FDynamicWindMeshBoneDataAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform, bForCook));
 
 	FDynamicWindMeshBoneDataCompilingManager::Get().AddSkeletalData(this);
 
@@ -610,6 +597,76 @@ void UDynamicWindSkeletalData::EndCacheDerivedData(const FIoHash& KeyHash)
 	{
 		Task->Wait();
 	}
+}
+
+void UDynamicWindSkeletalData::DropTargetEntry(const FIoHash& KeyHash)
+{
+	if (KeyHash == MeshBoneDataKeyHash)
+	{
+		MeshBoneData.Reset();
+		MeshBoneDataKeyHash = FIoHash();
+	}
+	MeshBoneDataByPlatformKeyHash.Remove(KeyHash);
+}
+
+bool UDynamicWindSkeletalData::TryFinishOrRetry()
+{
+	if (!IsAsyncTaskComplete())
+	{
+		return false;
+	}
+
+	USkeletalMesh* Outer = Cast<USkeletalMesh>(GetOuter());
+	const bool bMeshReady = Outer && !Outer->IsCompiling()
+	                        && Outer->HasCachedNaniteAssemblyReferences();
+
+	// Drain completed tasks.  Aborted ones are collected for retry.
+	struct FRetry { const ITargetPlatform* Platform; bool bForCook; };
+	TArray<FRetry> Retries;
+	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+	{
+		FDynamicWindMeshBoneDataAsyncCacheTask& Task = *It->Value;
+		if (Task.WasAbortedWhileCompiling())
+		{
+			Retries.Add({ Task.GetTargetPlatform(), Task.IsForCook() });
+			DropTargetEntry(Task.GetKeyHash());
+		}
+		Task.Wait();
+		It.RemoveCurrent();
+	}
+
+	// Deferred preview: start the first bake now that the mesh may be ready.
+	// BeginCacheDerivedData clears bPreviewBakePending internally in the
+	// "mesh ready" path (or re-sets it if the mesh re-compiles).
+	if (bPreviewBakePending && bMeshReady)
+	{
+		if (ITargetPlatformManagerModule* TPMModule = GetTargetPlatformManager())
+		{
+			if (const ITargetPlatform* RunningPlatform = TPMModule->GetRunningTargetPlatform())
+			{
+				BeginCacheDerivedData(RunningPlatform, /*bForCook*/ false);
+			}
+		}
+	}
+
+	// Re-drive aborted bakes now that the mesh may be ready.
+	for (const FRetry& R : Retries)
+	{
+		if (bMeshReady)
+		{
+			BeginCacheDerivedData(R.Platform, R.bForCook);
+		}
+		else if (!R.bForCook)
+		{
+			// Preview: stay pending for the next manager tick.
+			bPreviewBakePending = true;
+		}
+		// Cook + still compiling: the cooker's poll re-drives.
+	}
+
+	// Keep the asset registered if either a deferred preview needs baking
+	// (bPreviewBakePending set above) or new tasks were spawned.
+	return !bPreviewBakePending && CacheTasksByKeyHash.IsEmpty();
 }
 
 void UDynamicWindSkeletalData::FinishCacheDerivedData()
