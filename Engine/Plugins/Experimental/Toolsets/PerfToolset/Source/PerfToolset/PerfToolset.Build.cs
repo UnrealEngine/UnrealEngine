@@ -24,9 +24,13 @@ public class PerfToolset : ModuleRules
 				"RHI",
 				"RenderCore",
 				"ToolsetRegistry",
-				"ToolsetRegistryEditor",
-				"UnrealEd",
 			}
 			);
+
+		if (Target.bBuildEditor)
+		{
+			// UnrealEd: only needed to work around EDA focus stealing during perf capture
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
 	}
 }

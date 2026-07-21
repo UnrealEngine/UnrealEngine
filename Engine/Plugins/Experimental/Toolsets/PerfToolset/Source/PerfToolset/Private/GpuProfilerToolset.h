@@ -45,7 +45,7 @@ public:
 	 * @return Async result that completes with the captured tree, or an empty
 	 *         array if GPU profiling isn't compiled in.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GpuProfilerToolset")
+	UFUNCTION(meta = (AIRuntimeCallable), Category = "GpuProfilerToolset")
 	static UGpuProfileResult* TriggerGPUProfile(float MinInclusiveMs = 0.05f);
 
 	/**
