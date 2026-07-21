@@ -394,18 +394,27 @@ bool IsDetailGeometry(bool bCacheAsStatic, bool bIsNaniteGeometry, float Instanc
 
 RWStructuredBuffer<uint> OutDirtyPageFlags;
 
+// Flags written to the DirtyPageFlags buffer during rendering and consumed by UpdateAndClearDirtyFlags
+// which processes them into VSM_EXTENDED_FLAG_* bits on the physical page metadata.
 // NOTE: If you add flags here the encoding in PackJob in VirtualShadowMapPhysicalPageManagement.usf may also need to be updated
+// 
+// See VSM_EXTENDED_FLAG_DYNAMIC_DIRTY
 #define VSM_MARK_PAGE_DIRTY_FLAG_DYNAMIC				1
+// See VSM_EXTENDED_FLAG_STATIC_DIRTY
 #define VSM_MARK_PAGE_DIRTY_FLAG_STATIC					2
+// See VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC
 #define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC 	4
+// See VSM_EXTENDED_FLAG_INVALIDATE_STATIC
 #define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC 		8
-#define VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED			16
+// See VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO
+#define VSM_MARK_PAGE_DIRTY_FLAG_CONSIDER_FOR_WPO		16
+// See VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION
 #define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA	32
 
 uint VirtualShadowMapGetMarkPageDirtyFlags(
 	bool bCacheAsStatic,
 	bool bInvalidatePage,
-	bool bWPOAllowed,
+	bool bConsiderForWPO,
 	bool bInvalidateLODDelta)
 {
 	uint Flags = bCacheAsStatic ? VSM_MARK_PAGE_DIRTY_FLAG_STATIC : VSM_MARK_PAGE_DIRTY_FLAG_DYNAMIC;
@@ -413,9 +422,9 @@ uint VirtualShadowMapGetMarkPageDirtyFlags(
 	{
 		Flags |= bCacheAsStatic ? VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC : VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC;
 	}
-	else if (bWPOAllowed)
+	else if (bConsiderForWPO)
 	{
-		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED;
+		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_CONSIDER_FOR_WPO;
 	}
 	if (bInvalidateLODDelta)
 	{
@@ -450,7 +459,7 @@ bool VirtualShadowMapMarkPageDirty(
 		{
 			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 3U) + PhysPageIndex] = 1U;
 		}
-		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_CONSIDER_FOR_WPO)
 		{
 			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 4U) + PhysPageIndex] = 1U;
 		}

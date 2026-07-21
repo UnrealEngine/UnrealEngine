@@ -10,13 +10,15 @@
 #include "/Engine/Shared/VirtualShadowMapDefinitions.h"
 #include "VirtualShadowMapHandle.ush"
 
+// Virtual page flags stored in the PageFlags texture, rebuilt each frame by UpdatePhysicalPages.
 // NOTE: These page flags are combined hierarchically using bitwise *OR*, so plan/negate them appropriately
-// Marks pages that are allocated
-#define VSM_FLAG_ALLOCATED						(1U << 0)
-// Marks pages whose dynamic pages are uncached
-#define VSM_FLAG_DYNAMIC_UNCACHED				(1U << 1)
-// Marks pages whose static pages are uncached
-#define VSM_FLAG_STATIC_UNCACHED				(1U << 2)
+// 
+// Marks virtual pages that have a physical page backing them.
+#define VSM_FLAG_ALLOCATED					(1U << 0)
+// Marks pages whose dynamic cache layer needs rendering this frame.
+#define VSM_FLAG_DYNAMIC_UNCACHED			(1U << 1)
+// Marks pages whose static cache layer needs rendering this frame.
+#define VSM_FLAG_STATIC_UNCACHED			(1U << 2)
 // Marks pages that are _not_ coarse (i.e., "normal" pages) that should include all geometry and conversely to mark geometry that is 
 // "detail geometry" and which can skip rendering to coarse pages
 #define VSM_FLAG_DETAIL_GEOMETRY				(1U << 3)
@@ -38,30 +40,36 @@
 // Flags in this subset are tested exclusively (pass if all in mask are set in flags)
 #define VSM_FLAG_TEST_ALL_MASK (VSM_FLAG_DETAIL_GEOMETRY | VSM_FLAG_PRIMARY_REQUEST | VSM_FLAG_SECONDARY_REQUEST)
 
-// Stored in the physical meta data flags and must be higher than the  VSM_*_FLAG
-// These are *NOT* valid to be used with hierarchical flag lookups!
+// Physical page flags, stored in FPhysicalPageMetaData. Must be higher than the highest VSM_*_FLAG
+// NOTE: These are *NOT* valid to be used with hierarchical flag lookups!
 
 // Set whenever a dynamic page has been initialized; i.e. it is cleared, or has just a copy of the static data
 #define VSM_EXTENDED_FLAG_DYNAMIC_INITIALIZED	(1U << 6)
 // Set whenever a static page has been initialized; i.e. it is cleared with no data in it
 #define VSM_EXTENDED_FLAG_STATIC_INITIALIZED	(1U << 7)
-// Set whenever a static page has something new written into it
+// Set whenever a dynamic page has something new written into it.
+// Used to invalidate data derived from this page, e.g. HZB.
 #define VSM_EXTENDED_FLAG_DYNAMIC_DIRTY			(1U << 8)
 // Set whenever a static page has something new written into it
+// Used to invalidate data derived from this page, e.g. HZB.
 #define VSM_EXTENDED_FLAG_STATIC_DIRTY			(1U << 9)
-// The next time this page is rendered, clear the dynamic portion and re-render
+// The next time this page is updated, this will set VSM_FLAG_DYNAMIC_UNCACHED, which will clear the dynamic portion and re-render.
+// Useful when the page contains content that is expected to change every frame. (e.g. WPO, skinning)
 #define VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC    (1U << 10)
-// The next time this page is rendered, clear the static portion and re-render
+// The next time this page is updated, this will set VSM_FLAG_STATIC_UNCACHED
 #define VSM_EXTENDED_FLAG_INVALIDATE_STATIC     (1U << 11)
-// Propogated from the NaniteView for convenience; allows skipping separate static/dynamic rendering and associated merge
-#define VSM_EXTENDED_FLAG_VIEW_UNCACHED			(1U << 12)
+// Propagated from the NaniteView for convenience
+// Set when the light's cache entry is fully invalidated, e.g. on first frame or after light movement. 
+// Allows skipping separate static/dynamic rendering and associated merge, because an uncached light has no static data
+#define VSM_EXTENDED_FLAG_VIEW_UNCACHED		(1U << 12)
 // Set on physical pages that are unreferenced in the current render pass/frame. We can keep these alive and cached if space permits but otherwise ignore them.
 #define VSM_EXTENDED_FLAG_UNREFERENCED			(1U << 13)
-// A bit messy, but this flag forces a page to be considered cached even if an UNCACHED flag is set.
-// This is currently used so that we still consider these pages during rendering/instance cull (generally for WPO disable/enable purposes)
-// but will not actually clear, draw, or merge them this frame.
-#define VSM_EXTENDED_FLAG_FORCE_CACHED			(1U << 14)
-// Pages marked as deferred invalidation are invalidated in UpdatePhysicalPages usin a per-frame budget (r.Shadow.Virtual.DeferredInvalidationBudget). 
+// Set when a page should be considered for WPO: it is still walked during rendering/instance cull (so a
+// WPO distance disable/enable change gets caught), but is otherwise treated as cached and will not be
+// cleared, drawn, or merged this frame even if an UNCACHED flag is set.
+#define VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO		(1U << 14)
+// Set when the streamed-in Nanite LOD doesn't match the requested LOD.
+// Pages marked as deferred invalidation are invalidated in UpdatePhysicalPages using a per-frame budget (r.Shadow.Virtual.DeferredInvalidationBudget). 
 // The flag is not cleared until processed.
 #define VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION	(1U << 15)
 

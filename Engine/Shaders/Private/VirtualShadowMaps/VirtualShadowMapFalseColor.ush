@@ -149,7 +149,7 @@ float4 GetVSMCachedPageColor(uint PhysicalPageFlags, bool bVisualizeCachedPagesO
 {
 	bool bUncachedDynamic = (PhysicalPageFlags & VSM_FLAG_DYNAMIC_UNCACHED) != 0;
 	bool bUncachedStatic = (PhysicalPageFlags & VSM_FLAG_STATIC_UNCACHED) != 0;
-	bool bForceCached = (PhysicalPageFlags & VSM_EXTENDED_FLAG_FORCE_CACHED) != 0;
+	bool bConsiderForWPO = (PhysicalPageFlags & VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO) != 0;
 
 	float CacheAlpha = bOneLightVisible ? 0.9 : 0.25;
 	float4 CacheColor = float4(0, 0, 0, 0);
@@ -161,7 +161,7 @@ float4 GetVSMCachedPageColor(uint PhysicalPageFlags, bool bVisualizeCachedPagesO
 			CacheColor = bUncachedStatic ? float4(1, 0, 0, CacheAlpha) : float4(0, 0, 1, CacheAlpha);
 		}
 	}
-	else if (bForceCached)
+	else if (bConsiderForWPO)
 	{
 		if (!bVisualizeCachedPagesOnly)
 		{
@@ -238,7 +238,7 @@ float4 GetVSMFalseColorForSample(uint VisualizeModeId, FVSMVisualizationSampleDa
 		float4 CacheColor = GetVSMCachedPageColor(In.PhysicalPageFlags, In.bVisualizeCachedPagesOnly, In.bOneLightVisible);
 
 		// Cached-green branch gets a little page-color tint
-		if (CacheColor.a > 0 && (In.PhysicalPageFlags & (VSM_FLAG_DYNAMIC_UNCACHED | VSM_FLAG_STATIC_UNCACHED | VSM_EXTENDED_FLAG_FORCE_CACHED)) == 0
+		if (CacheColor.a > 0 && (In.PhysicalPageFlags & (VSM_FLAG_DYNAMIC_UNCACHED | VSM_FLAG_STATIC_UNCACHED | VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO)) == 0
 			&& (In.bOneLightVisible || In.bVisualizeCachedPagesOnly))
 		{
 			VPageAlpha = 0.1;

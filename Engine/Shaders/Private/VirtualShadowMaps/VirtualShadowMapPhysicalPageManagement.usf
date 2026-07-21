@@ -431,7 +431,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 						NextPhysicalFlags |= VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION;
 					}
 
-					// If the page is going to be fully cached, but the VSM_EXTENDED_FLAG_FORCE_CACHED flag is on,
+					// If the page is going to be fully cached, but the VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO flag is on,
 					// we want to do something special here. We want to consider this page for any rendering in case
 					// WPO distance disable has changed (which we want to start causing invalidations), but not actually
 					// invalidate or render anything into it. Currently we accomplish this by setitng the DYNAMIC_UNCACHED
@@ -440,7 +440,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 					// This can get significantly cleaned up if/when we free up an additional hierarchical page flag bit.
 					// We do NOT want these details showing up in debug visualizations or cache stats though
 					bool bPageValidForRendering = (NextPageFlags & VSM_FLAG_ANY_UNCACHED) != 0;
-					if (!bSkipDynamicInvalidations && PrevPhysicalFlags & VSM_EXTENDED_FLAG_FORCE_CACHED)
+					if (!bSkipDynamicInvalidations && PrevPhysicalFlags & VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO)
 					{
 						// NOTE: WPO can only ever be dynamic cached
 						NextPageFlags |= VSM_FLAG_DYNAMIC_UNCACHED;
@@ -860,13 +860,13 @@ void SelectPagesToInitializeCS(uint PhysicalPageIndex : SV_DispatchThreadID)
 
 	bool bUnreferenced = (MetaData.Flags & VSM_EXTENDED_FLAG_UNREFERENCED) != 0;
 	bool bFullyCached = (MetaData.Flags & VSM_FLAG_ANY_UNCACHED) == 0;
-	bool bForceCached = (MetaData.Flags & VSM_EXTENDED_FLAG_FORCE_CACHED) != 0;
+	bool bConsiderForWPO = (MetaData.Flags & VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO) != 0;
 
 	if ((MetaData.Flags & VSM_FLAG_ALLOCATED) == 0)
 	{
 		// Page not used, we're done
 	}
-	else if (bUnreferenced || bFullyCached || bForceCached)
+	else if (bUnreferenced || bFullyCached || bConsiderForWPO)
 	{
 		// Page fully cached or unreferenced. Leave the data alone.
 	}
@@ -1583,7 +1583,7 @@ uint UpdateAndClearDirtyFlags(uint PhysicalPageIndex)
 	bool bStaticDirty 		   = DirtyPageFlagsInOut[PhysicalPageIndex + 1U * VirtualShadowMap.MaxPhysicalPages] != 0U;
 	bool bInvalidatesDynamic   = DirtyPageFlagsInOut[PhysicalPageIndex + 2U * VirtualShadowMap.MaxPhysicalPages] != 0U;
 	bool bInvalidatesStatic    = DirtyPageFlagsInOut[PhysicalPageIndex + 3U * VirtualShadowMap.MaxPhysicalPages] != 0U;
-	bool bWPOAllowed           = DirtyPageFlagsInOut[PhysicalPageIndex + 4U * VirtualShadowMap.MaxPhysicalPages] != 0U;
+	bool bConsiderForWPO       = DirtyPageFlagsInOut[PhysicalPageIndex + 4U * VirtualShadowMap.MaxPhysicalPages] != 0U;
 	bool bDeferredInvalidation = DirtyPageFlagsInOut[PhysicalPageIndex + 5U * VirtualShadowMap.MaxPhysicalPages] != 0U;
 
 	// Clear the dirty/invalidation flags
@@ -1614,7 +1614,7 @@ uint UpdateAndClearDirtyFlags(uint PhysicalPageIndex)
 		Flags |=
 			(bInvalidatesDynamic   ? VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC   : 0U) |
 			(bInvalidatesStatic    ? VSM_EXTENDED_FLAG_INVALIDATE_STATIC    : 0U) |
-			(bWPOAllowed           ? VSM_EXTENDED_FLAG_FORCE_CACHED         : 0U) |
+			(bConsiderForWPO       ? VSM_EXTENDED_FLAG_CONSIDER_FOR_WPO     : 0U) |
 			(bDeferredInvalidation ? VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION : 0U);
 
 		// Update the metadata on the page

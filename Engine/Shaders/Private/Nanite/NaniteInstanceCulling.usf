@@ -381,10 +381,10 @@ void InstanceCull(
 			if( Cull.bIsVisible )
 			{
 #if VIRTUAL_TEXTURE_TARGET
-				const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex);
-				Cull.bEnableWPO = Cull.bEnableWPO && bAllowWPO;
-				
-				bCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceId, (NaniteView.Flags & NANITE_VIEW_FLAG_UNCACHED), bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
+				FVirtualShadowMapWPOState WPOState = VirtualShadowMapGetWPOState(PrimitiveData, FVirtualShadowMapHandle::MakeFromId(NaniteView.TargetLayerIndex));
+				Cull.bEnableWPO = Cull.bEnableWPO && WPOState.bWPOAllowed;
+
+				bCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceId, (NaniteView.Flags & NANITE_VIEW_FLAG_UNCACHED), WPOState.bWPOAllowed, NaniteView.SceneRendererPrimaryViewId);
 				// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
 				Cull.SetupCacheDependentState(bCacheAsStatic, InstanceId, NaniteView.SceneRendererPrimaryViewId);
 				

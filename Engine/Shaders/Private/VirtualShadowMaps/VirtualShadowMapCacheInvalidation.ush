@@ -81,8 +81,8 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 
 	if (Cull.bIsVisible)
 	{
-		bool bAllowWPO = VirtualShadowMapIsWPOAllowed(GetPrimitiveData(InstanceSceneData.PrimitiveId), ProjectionData.VirtualShadowMapHandle);
-		bool bShouldCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceSceneData.InstanceId, ProjectionData.bUnCached, bAllowWPO, ProjectionData.SceneRendererPrimaryViewId);
+		FVirtualShadowMapWPOState WPOState = VirtualShadowMapGetWPOState(GetPrimitiveData(InstanceSceneData.PrimitiveId), ProjectionData.VirtualShadowMapHandle);
+		bool bShouldCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceSceneData.InstanceId, ProjectionData.bUnCached, WPOState.bWPOAllowed, ProjectionData.SceneRendererPrimaryViewId);
 		uint InvalidationFlags = (bShouldCacheAsStatic ? VSM_EXTENDED_FLAG_INVALIDATE_STATIC : VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC);
 		if (OverrideInvalidationFlags != 0u)
 		{

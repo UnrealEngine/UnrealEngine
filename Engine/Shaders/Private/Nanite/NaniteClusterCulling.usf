@@ -476,10 +476,12 @@ struct FNaniteTraversalClusterCullCallback
 
 		#if VIRTUAL_TEXTURE_TARGET
 			{
-				// We always need to expand the bounds even if WPO is distance disabled because we still need to
-				// invalidate the whole region in case it starts animating next frame/in the future.
-				const bool bWPOAllowed = VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex);
-				bExpandWPOBounds = ShouldMaterialInvalidateShadowCache(PrimitiveData, bWPOAllowed);
+				// WPO may not be active for this instance (distance-disabled), but the clipmap level is close
+				// enough that it could re-enable.
+				// We need to expand bounds to cover the full WPO displacement region even if WPO is distance-disabled,
+				// because if it starts animating next frame/in the future, then we need to invalidate the whole region.
+				FVirtualShadowMapWPOState WPOState = VirtualShadowMapGetWPOState(PrimitiveData, FVirtualShadowMapHandle::MakeFromId(NaniteView.TargetLayerIndex));
+				bExpandWPOBounds = WPOState.bConsiderForWPO;
 			}
 		#endif
 
@@ -763,19 +765,23 @@ struct FNaniteTraversalClusterCullCallback
 			}
 		}
 
+		// Set when the cluster has WPO enabled (i.e. visible, WPO enabled, close enough to view)
+		// See ProgrammableRasterDistance
 		const bool bEnableWPO = (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0u;
 		bool bExpandWPOBounds = bEnableWPO;
 
 #if VIRTUAL_TEXTURE_TARGET
-		bool bInvalidatePages = ShouldMaterialInvalidateShadowCache(PrimitiveData, bEnableWPO)
-							 || GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
-		const bool bWPOAllowed = ShouldMaterialInvalidateShadowCache(PrimitiveData, VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex));
+		// True when this instance is actively producing frame-varying shadow content (WPO, skinned mesh, ...),
+		// so the page should be re-rendered next frame.
+		FVirtualShadowMapWPOState WPOState = VirtualShadowMapGetWPOState(PrimitiveData, FVirtualShadowMapHandle::MakeFromId(NaniteView.TargetLayerIndex));
+		bool bInvalidatePages = WPOState.InvalidatesPages(bEnableWPO && WPOState.bWPOAllowed) || GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
+		
 		// Throttled LOD-delta invalidation source, kept separate from bInvalidatePages so UpdatePhysicalPages
 		// can rate-limit consumption (see VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA / r.Shadow.Virtual.DeferredInvalidationBudget).
 		bool bInvalidateFromSteamingLODDelta = false;
-		// We always need to expand the bounds even if WPO is distance disabled because we still need to
-		// mark the whole region in case it starts animating next frame/in the future.
-		bExpandWPOBounds = bWPOAllowed;
+		// We need to expand bounds to cover the full WPO displacement region even if WPO is distance-disabled,
+		// because if it starts animating next frame/in the future, then we need to invalidate the whole region.
+		bExpandWPOBounds = WPOState.bConsiderForWPO;
 #endif
 
 		TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, Cluster, (FHierarchyNodeSlice)0, true, bIsAssemblyPartCluster, VisibleCluster.Flags, bExpandWPOBounds, ClusterBounds);
@@ -900,7 +906,7 @@ struct FNaniteTraversalClusterCullCallback
 				}
 #endif
 				FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel);
-				const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bWPOAllowed, bInvalidateFromSteamingLODDelta);
+				const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, WPOState.bConsiderForWPO, bInvalidateFromSteamingLODDelta);
 
 				uint WindowSize = bUseHWRaster ? VSM_RASTER_WINDOW_PAGES : (NANITE_LATE_VSM_PAGE_TRANSLATION ? NANITE_VSM_PAGE_TABLE_CACHE_DIM : 1);
 				for (uint WY = RectPages.y; WY <= RectPages.w; WY += WindowSize)

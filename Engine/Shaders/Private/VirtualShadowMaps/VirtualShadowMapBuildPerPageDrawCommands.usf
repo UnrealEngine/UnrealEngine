@@ -249,9 +249,9 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			bEnableWPO = bEnableWPO && Cull.bEnableWPO;
 			
 			// NOTE: Doing this for just the primary view (not mip views) is fine for current logic
-			const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex);
-			bEnableWPO = bEnableWPO && bAllowWPO;
-			bool bCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceId, (NaniteView.Flags & NANITE_VIEW_FLAG_UNCACHED), bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
+			FVirtualShadowMapWPOState WPOState = VirtualShadowMapGetWPOState(PrimitiveData, FVirtualShadowMapHandle::MakeFromId(NaniteView.TargetLayerIndex));
+			bEnableWPO = bEnableWPO && WPOState.bWPOAllowed;
+			bool bCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceId, (NaniteView.Flags & NANITE_VIEW_FLAG_UNCACHED), WPOState.bWPOAllowed, NaniteView.SceneRendererPrimaryViewId);
 
 			// TODO: Set Cull.bIsStaticGeometry and dynamic depth range culling?
 
@@ -270,8 +270,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 			Cull.GlobalClipPlane();
 
-			bool bInvalidatePages = ShouldMaterialInvalidateShadowCache(PrimitiveData, bEnableWPO)
-					|| GetInstanceViewData(InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
+			bool bInvalidatePages = WPOState.InvalidatesPages(bEnableWPO) || GetInstanceViewData(InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
 			
 			FFrustumCullData FrustumCull = (FFrustumCullData)0;
 			BRANCH
@@ -327,7 +326,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 						uint NumMappedPages = 0U;
 						{
-							const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bAllowWPO, false /*bInvalidateLODDelta*/);
+							const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, WPOState.bConsiderForWPO, false /*bInvalidateLODDelta*/);
 
 							uint2 RectPagesSize = (RectPages.zw + 1u) - RectPages.xy;
 							bool bIsSmallJob = RectPagesSize.x * RectPagesSize.y <= MAX_SINGLE_THREAD_MARKING_AREA;

@@ -28,8 +28,8 @@ FShadowCasterDrawParameters GetShadowCasterDrawParameters(
 	if (bCastShadow)
 	{
 		// TODO: We need to figure out a way to try and better visualize shadow clipmap WPO distances
-		const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, -1);
-		const bool bCastShadowAsStatic = ShouldCacheInstanceAsStatic(InstanceId, false, bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
+		FVirtualShadowMapWPOState WPOState = VirtualShadowMapGetWPOState(PrimitiveData, FVirtualShadowMapHandle::MakeInvalid());
+		const bool bCastShadowAsStatic = ShouldCacheInstanceAsStatic(InstanceId, false, WPOState.bWPOAllowed, NaniteView.SceneRendererPrimaryViewId);
 		const bool bIsDeforming = InstanceViewData.bIsDeforming;
 		if (bCastShadowAsStatic)
 		{
@@ -47,7 +47,7 @@ FShadowCasterDrawParameters GetShadowCasterDrawParameters(
 		else
 		{
 			// Might not actually invalidate if outside WPO range.
-			bool bMayInvalidate = bAllowWPO;
+			bool bMayInvalidate = WPOState.bWPOAllowed;
 			bool bDefinitelyInvalidating = InstanceDynamicData.bHasMoved || bIsDeforming;
 			if (bDefinitelyInvalidating)
 			{
