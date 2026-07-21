@@ -660,7 +660,7 @@ namespace Gauntlet
 		/// </summary>
 		/// 
 		[AutoParam(0)]
-		protected int ScreenshotPeriod { get; set; }
+		public int ScreenshotPeriod { get; set; }
 
 		/// <summary>
 		/// Use a nullrhi for tests
