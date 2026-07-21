@@ -627,11 +627,17 @@ void UShallowWaterSubsystem::UpdateGridMovement()
 				{
 					ShallowWaterNiagaraSimulation->SetVariableVec3(FName("BakedWaterSimLocation"), BakedSim->BakedSimulationData->Position);
 					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("BakedWaterSimSize"), BakedSim->BakedSimulationData->Size);
-					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("BakedWaterSimRes"), 
+					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("BakedWaterSimRes"),
 						FVector2D(BakedSim->BakedSimulationData->NumCells.X, BakedSim->BakedSimulationData->NumCells.Y));
 					ShallowWaterNiagaraSimulation->SetVariableTexture(FName("BakedWaterSimTexture"), BakedSimTex);
 
-					UseBakedSim = true;				
+					// Split height + packed decode: BakedWaterSimTexture is BC7 (R=depth normalized, G/B=velXY biased,
+					// A=foam); height is a separate R16F texture. The sim decodes depth/velocity with these scalars.
+					ShallowWaterNiagaraSimulation->SetVariableTexture(FName("BakedWaterHeightTexture"), BakedSim->BakedSimulationData->BakedHeightTexture.Get());
+					ShallowWaterNiagaraSimulation->SetVariableFloat(FName("BakedWaterDepthMax"), BakedSim->BakedSimulationData->BakedDepthMax);
+					ShallowWaterNiagaraSimulation->SetVariableFloat(FName("BakedWaterVelocityMaxSpeed"), BakedSim->BakedSimulationData->BakedVelocityMaxSpeed);
+
+					UseBakedSim = true;
 				}
 			}
 		}

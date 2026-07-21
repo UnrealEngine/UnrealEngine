@@ -29,9 +29,22 @@ public:
 	UPROPERTY()
 	FVector2D Size;
 	
-	/** Texture for baked water sim data */
+	/** Packed baked water sim data (BC7): R=depth (normalized by BakedDepthMax), G=velX, B=velY (biased by
+	 *  BakedVelocityMaxSpeed), A=foam. Sampled with BakedHeightTexture below. */
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedTexture;
+
+	/** Baked water surface height (R16F, full precision). Companion to the packed BakedTexture above. */
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BakedHeightTexture;
+
+	/** Depth normalization scalar for BakedTexture's R channel (world depth = R * BakedDepthMax). */
+	UPROPERTY()
+	float BakedDepthMax = 0.f;
+
+	/** Velocity de-bias scalar for BakedTexture's G/B channels (velXY = (GB - 0.5) * 2 * BakedVelocityMaxSpeed). */
+	UPROPERTY()
+	float BakedVelocityMaxSpeed = 0.f;
 
 	/** Check for a valid sim domain */
 	bool HasValidData() const

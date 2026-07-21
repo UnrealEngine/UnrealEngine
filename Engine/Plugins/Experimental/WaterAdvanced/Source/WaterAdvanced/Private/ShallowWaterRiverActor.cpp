@@ -35,6 +35,9 @@
 #include "Engine/OverlapResult.h"
 
 #include "TextureResource.h"
+#include "RHIGPUReadback.h"
+#include "ImageCore.h"
+#include "Containers/Ticker.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ShallowWaterCommon.h"
 #include "FFTOceanPatchSubsystem.h"
@@ -205,18 +208,18 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 		}
 	}
 
-	if (BakedFoamTexture != NULL && !BakedFoamTexture->VirtualTextureStreaming && bUseVirtualTextures)
+	if (BakedWaterHeightTexture != NULL && !BakedWaterHeightTexture->VirtualTextureStreaming && bUseVirtualTextures)
 	{
-		InitializeVirtualTexture(BakedFoamTexture);
-		UE_LOGF(LogShallowWater, Warning, "Baked foam texture was not virtual- converting.  Recommended resave.");
+		InitializeVirtualTexture(BakedWaterHeightTexture);
+		UE_LOGF(LogShallowWater, Warning, "Baked water height texture was not virtual- converting.  Recommended resave.");
 
 		HasChanged = true;
 	}
-	else if (BakedFoamTexture != NULL && BakedFoamTexture->VirtualTextureStreaming && 
-		BakedFoamTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+	else if (BakedWaterHeightTexture != NULL && BakedWaterHeightTexture->VirtualTextureStreaming &&
+		BakedWaterHeightTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
 	{
-		InitializeVirtualTexture(BakedFoamTexture);
-		UE_LOGF(LogShallowWater, Warning, "Baked water surface foam texture wrong power of two mode - converting.  Recommended resave.");
+		InitializeVirtualTexture(BakedWaterHeightTexture);
+		UE_LOGF(LogShallowWater, Warning, "Baked water height texture wrong power of two mode - converting.  Recommended resave.");
 
 		HasChanged = true;
 	}
@@ -230,8 +233,32 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 
 void UShallowWaterRiverComponent::PostLoad()
 {
-	Super::PostLoad();	
+	Super::PostLoad();
 
+#if WITH_EDITOR
+	// Migrate legacy single-RGBA16F-surface + separate-foam bakes to the split R16F height + BC7 packed layout,
+	// re-deriving the textures from the serialized sparse sim data (+ legacy foam texture) - no re-bake needed.
+	//
+	// Triggered on the *content state* (has a baked surface texture but no split height texture), not on the
+	// custom version: Serialize() stamps the WaterAdvanced version on every save, so a package saved once by a
+	// versioned build would be marked "migrated" forever - even for a river that never actually converted -
+	// permanently skipping it if we gated on version. The content check is version-independent and self-correcting.
+	//
+	// Deferred to the next tick: building/compressing textures (and the streaming waits / PostEditChange inside
+	// InitializeVirtualTexture) is unsafe to run inline here, since PostLoad executes inside the async loading flush.
+	if (BakedWaterSurfaceTexture != nullptr && BakedWaterHeightTexture == nullptr)
+	{
+		TWeakObjectPtr<UShallowWaterRiverComponent> WeakThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float) -> bool
+		{
+			if (UShallowWaterRiverComponent* StrongThis = WeakThis.Get())
+			{
+				StrongThis->MigrateBakedTexturesToSplitLayout();
+			}
+			return false; // one-shot
+		}));
+	}
+#endif
 
 	// ensure all baked textures are virtual for backwards compatibility
 	ConvertToVirtualTextures();
@@ -963,11 +990,19 @@ void UShallowWaterRiverComponent::Rebuild()
 	RiverSimSystem->SetVariableInt(FName("ExtrapolationHalfWidth"), SmoothingWidth);
 	RiverSimSystem->SetVariableFloat(FName("SmoothingHeightCutoff"), SmoothingCutoff);
 
-	if (BakedWaterSurfaceTexture != nullptr && BakedFoamTexture != nullptr && BakedWaterSurfaceNormalTexture != nullptr)
+	if (BakedWaterHeightTexture != nullptr && BakedWaterSurfaceTexture != nullptr)
 	{
+		// Feed the cached baked textures back as sim inputs. Foam now rides in the packed texture's alpha; the
+		// NS decodes depth/velocity using BakedDepthMax / BakedVelocityMaxSpeed (also set below). The normal
+		// texture is optional (absent when normals are computed at render time).
+		RiverSimSystem->SetVariableTexture(FName("BakedHeightTexture"), BakedWaterHeightTexture);
 		RiverSimSystem->SetVariableTexture(FName("BakedSimTexture"), BakedWaterSurfaceTexture);
-		RiverSimSystem->SetVariableTexture(FName("BakedFoamTexture"), BakedFoamTexture);
-		RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), BakedWaterSurfaceNormalTexture);
+		if (BakedWaterSurfaceNormalTexture != nullptr)
+		{
+			RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), BakedWaterSurfaceNormalTexture);
+		}
+		RiverSimSystem->SetVariableFloat(FName("BakedWaterDepthMax"), BakedDepthMax);
+		RiverSimSystem->SetVariableFloat(FName("BakedWaterVelocityMaxSpeed"), BakedVelocityMaxSpeed);
 	}
 
 	TObjectPtr<UTextureRenderTarget2D>  OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
@@ -1584,6 +1619,220 @@ void UShallowWaterRiverComponent::DestroyHeightfieldPhysicsActor()
 
 #if WITH_EDITOR
 
+bool UShallowWaterRiverComponent::ReadFoamRenderTargetR16F(int32 SizeX, int32 SizeY, TArray<FFloat16>& OutFoamValues) const
+{
+	OutFoamValues.Reset();
+
+	if (SizeX <= 0 || SizeY <= 0)
+	{
+		return false;
+	}
+
+	// Sized (and zero-filled) up front so callers always get a grid-sized array to index, even if the RT read
+	// below fails - foam simply reads as 0 in that case.
+	OutFoamValues.SetNumZeroed(SizeX * SizeY);
+
+	FTextureRenderTargetResource* FoamResource = BakedFoamRT ? BakedFoamRT->GameThread_GetRenderTargetResource() : nullptr;
+	if (FoamResource == nullptr)
+	{
+		return false;
+	}
+
+	// ReadFloat16Pixels hard-requires PF_FloatRGBA (see D3D12RenderTarget.cpp), so the single-channel R16F foam RT
+	// is read raw. The readback staging buffer pads each row to an alignment boundary, hence the per-row copy.
+	ENQUEUE_RENDER_COMMAND(ReadShallowWaterFoamR16F)(
+		[FoamResource, &OutFoamValues, SizeX, SizeY](FRHICommandListImmediate& RHICmdList)
+		{
+			FRHITexture* FoamTexture = FoamResource->GetRenderTargetTexture();
+			if (FoamTexture == nullptr)
+			{
+				return;
+			}
+
+			RHICmdList.Transition(FRHITransitionInfo(FoamTexture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+
+			FRHIGPUTextureReadback Readback(TEXT("ShallowWaterFoamReadback"));
+			Readback.EnqueueCopy(RHICmdList, FoamTexture, FIntVector::ZeroValue, 0, FIntVector(SizeX, SizeY, 1));
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+			int32 SrcRowPitchInPixels = 0;
+			if (const FFloat16* Src = static_cast<const FFloat16*>(Readback.Lock(SrcRowPitchInPixels, nullptr)))
+			{
+				FFloat16* Dst = OutFoamValues.GetData();
+				for (int32 Y = 0; Y < SizeY; ++Y, Dst += SizeX, Src += SrcRowPitchInPixels)
+				{
+					FMemory::Memcpy(Dst, Src, SizeX * sizeof(FFloat16));
+				}
+				Readback.Unlock();
+			}
+
+			RHICmdList.Transition(FRHITransitionInfo(FoamTexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+		});
+	FlushRenderingCommands();
+
+	return true;
+}
+
+void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat16Color>& SimGrid, const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY)
+{
+	const int32 NumTexels = SizeX * SizeY;
+	if (NumTexels <= 0 || SimGrid.Num() != NumTexels)
+	{
+		return;
+	}
+
+	const EObjectFlags TextureObjectFlags = RF_Public;
+
+	// Data-driven encode ranges over the true values. Epsilon-guarded so a degenerate/empty sim never divides by
+	// zero; the water material decodes depth/velocity with these same scalars (serialized on the component).
+	float MaxDepth = 0.f;
+	float MaxSpeed = 0.f;
+	for (const FFloat16Color& Texel : SimGrid)
+	{
+		MaxDepth = FMath::Max(MaxDepth, Texel.G.GetFloat());
+		MaxSpeed = FMath::Max3(MaxSpeed, FMath::Abs(Texel.B.GetFloat()), FMath::Abs(Texel.A.GetFloat()));
+	}
+	BakedDepthMax = FMath::Max(MaxDepth, UE_KINDA_SMALL_NUMBER);
+	BakedVelocityMaxSpeed = FMath::Max(MaxSpeed, UE_KINDA_SMALL_NUMBER);
+
+	// ConstructTexture2D cannot swizzle/merge channels, so the split (R16F height) and repack (BC7 depth/vel/foam)
+	// textures are built from the CPU grid via Source.Init, then compressed by the editor texture build.
+	auto FinalizeBakedTexture = [this](UTexture2D* Texture, TextureCompressionSettings Compression, bool bVirtualTexture)
+	{
+		Texture->SRGB = false;
+		Texture->CompressionSettings = Compression;
+		Texture->UpdateResource();
+		if (bVirtualTexture)
+		{
+			InitializeVirtualTexture(Texture);
+		}
+	};
+
+	// Height: R16F, full precision (this is the surface-displacement channel that most needs it).
+	TArray<FFloat16> HeightSource;
+	HeightSource.SetNumUninitialized(NumTexels);
+	for (int32 Index = 0; Index < NumTexels; ++Index)
+	{
+		HeightSource[Index] = SimGrid[Index].R;
+	}
+
+	// NAME_None (not a fixed name): migration runs during async PostLoad while the legacy same-named subobjects
+	// are still loading, and a fixed name would make NewObject try to replace a not-fully-loaded object (assert).
+	BakedWaterHeightTexture = NewObject<UTexture2D>(this, NAME_None, TextureObjectFlags);
+	BakedWaterHeightTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_R16F, reinterpret_cast<const uint8*>(HeightSource.GetData()));
+	FinalizeBakedTexture(BakedWaterHeightTexture, TC_HalfFloat, bUseVirtualTextures);
+
+	// Packed: BC7 (R=depth normalized, G/B=velXY biased into [0,1], A=foam). Built as a float source so the
+	// BC7 encoder works from full precision rather than a doubly-quantized 8-bit source. Foam is optional
+	// (zero-filled when a matching foam grid isn't supplied).
+	const float InvDepthMax = 1.f / BakedDepthMax;
+	const float VelocityEncodeScale = 0.5f / BakedVelocityMaxSpeed;
+	const bool bHasFoam = FoamValues.Num() == NumTexels;
+	TArray<FFloat16Color> PackedSource;
+	PackedSource.SetNumUninitialized(NumTexels);
+	for (int32 Index = 0; Index < NumTexels; ++Index)
+	{
+		const FFloat16Color& Sim = SimGrid[Index];
+		FFloat16Color& Out = PackedSource[Index];
+		Out.R = Sim.G.GetFloat() * InvDepthMax;                      // depth -> [0,1]
+		Out.G = Sim.B.GetFloat() * VelocityEncodeScale + 0.5f;       // velX -> [0,1]
+		Out.B = Sim.A.GetFloat() * VelocityEncodeScale + 0.5f;       // velY -> [0,1]
+		Out.A = bHasFoam ? FoamValues[Index].GetFloat() : 0.f;       // foam passthrough
+	}
+
+	BakedWaterSurfaceTexture = NewObject<UTexture2D>(this, NAME_None, TextureObjectFlags);
+	BakedWaterSurfaceTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(PackedSource.GetData()));
+	FinalizeBakedTexture(BakedWaterSurfaceTexture, TC_BC7, bUseVirtualTextures);
+}
+
+void UShallowWaterRiverComponent::MigrateBakedTexturesToSplitLayout()
+{
+	// Only migrate a real legacy-format bake: the old single RGBA16F surface texture is present but the new
+	// R16F height texture is not. New/never-baked components (no surface texture) and already-migrated ones
+	// (height texture present) are left alone.
+	if (BakedWaterSurfaceTexture == nullptr || BakedWaterHeightTexture != nullptr)
+	{
+		return;
+	}
+
+	// Height/depth/velocity come from the serialized sparse sim data (true values, no VT/GPU work needed).
+	UShallowWaterSimulationDataBase* Data = BakedSim ? BakedSim->BakedSimulationData : nullptr;
+	if (Data == nullptr || !Data->HasValidData())
+	{
+		UE_LOGF(LogShallowWater, Warning, "%ls has a legacy baked shallow water simulation with no valid sim data to migrate from - please re-bake.", *GetName());
+		return;
+	}
+
+	const FIntVector2 NumCells = Data->NumCells;
+	const int32 SizeX = NumCells.X;
+	const int32 SizeY = NumCells.Y;
+	const int32 NumTexels = SizeX * SizeY;
+
+	TArray<FFloat16Color> SimGrid;
+	SimGrid.SetNumUninitialized(NumTexels);
+	for (int32 Y = 0; Y < SizeY; ++Y)
+	{
+		for (int32 X = 0; X < SizeX; ++X)
+		{
+			// Sparse grid layout matches the texture: X=height, Y=depth, Z=velX, W=velY.
+			const FVector4 Cell = Data->QueryLowLevelGridAtIndex(FIntVector2(X, Y));
+			SimGrid[X + Y * SizeX] = FFloat16Color(FLinearColor(Cell.X, Cell.Y, Cell.Z, Cell.W));
+		}
+	}
+
+	// Foam isn't stored in the sparse data - recover it from the legacy foam texture's editor Source (the
+	// authored, uncompressed pixels) when present and dimensionally matching; otherwise foam migrates as 0.
+	TArray<FFloat16> FoamValues;
+	if (BakedFoamTexture != nullptr && BakedFoamTexture->Source.IsValid())
+	{
+		FImage FoamImage;
+		if (BakedFoamTexture->Source.GetMipImage(FoamImage, 0) && FoamImage.SizeX == SizeX && FoamImage.SizeY == SizeY)
+		{
+			FImage LinearFoam;
+			FoamImage.CopyTo(LinearFoam, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+			TArrayView64<FLinearColor> FoamPixels = LinearFoam.AsRGBA32F();
+			FoamValues.SetNumUninitialized(NumTexels);
+			for (int32 Index = 0; Index < NumTexels; ++Index)
+			{
+				FoamValues[Index] = FoamPixels[Index].R;
+			}
+		}
+	}
+
+	BuildBakedSurfaceTextures(SimGrid, FoamValues, SizeX, SizeY);
+
+	// Point the sim data at the new textures + decode scalars, and drop the now-folded foam texture.
+	Data->BakedTexture = BakedWaterSurfaceTexture;
+	Data->BakedHeightTexture = BakedWaterHeightTexture;
+	Data->BakedDepthMax = BakedDepthMax;
+	Data->BakedVelocityMaxSpeed = BakedVelocityMaxSpeed;
+	BakedFoamTexture = nullptr;
+
+	// Re-bind the sim system's baked texture inputs to the migrated textures. The legacy single surface
+	// texture is still held by an override in RiverSimSystem's OverrideParameters store (serialized from the
+	// old package), which keeps it - and its FloatRGBA VT producer - resident even after the component's own
+	// pointers move to the split textures. SetVariableTexture writes straight to the override store, so
+	// overwriting these entries drops that last reference and lets the old texture GC. The regular bind at
+	// Rebuild() is gated on the height texture being present, so it never fired for a legacy asset at load.
+	if (RiverSimSystem != nullptr)
+	{
+		RiverSimSystem->SetVariableTexture(FName("BakedHeightTexture"), BakedWaterHeightTexture);
+		RiverSimSystem->SetVariableTexture(FName("BakedSimTexture"), BakedWaterSurfaceTexture);
+		RiverSimSystem->SetVariableFloat(FName("BakedWaterDepthMax"), BakedDepthMax);
+		RiverSimSystem->SetVariableFloat(FName("BakedWaterVelocityMaxSpeed"), BakedVelocityMaxSpeed);
+	}
+
+	// Re-bind the water-body materials to the new textures. Without this, the MIDs still hold the legacy
+	// surface texture bound at load-time UpdateRenderState, which keeps it resident (and a FloatRGBA VT
+	// producer) even though the component now points at the split textures. Rebinding drops that last
+	// reference so the old texture can be GC'd.
+	UpdateRenderState();
+
+	// Persist the migration on the next save (in-editor only; cooked builds must ship pre-migrated assets).
+	MarkPackageDirty();
+	UE_LOGF(LogShallowWater, Log, "%ls migrated baked shallow water textures to the split R16F height + BC7 packed layout - resave to persist.", *GetName());
+}
+
 void UShallowWaterRiverComponent::Bake()
 {
 	EObjectFlags TextureObjectFlags = EObjectFlags::RF_Public;
@@ -1637,42 +1886,51 @@ void UShallowWaterRiverComponent::Bake()
 		SimDx = WorldGridSize.Y / ResolutionMaxAxis;
 	}		
 
-	BakedWaterSurfaceTexture = BakedWaterSurfaceRT->ConstructTexture2D(this, "BakedRiverTexture", TextureObjectFlags);
-	
-	if (bUseVirtualTextures)
-	{
-		InitializeVirtualTexture(BakedWaterSurfaceTexture);
-	}
-
-	RiverSimSystem->SetVariableTexture(FName("BakedSimTexture"), BakedWaterSurfaceTexture);
-
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseReadback", "Reading back simulation data..."));
 
-	// Readback to get the river texture values as an array
+	// Read the sim grid back at full precision: RGBA16F (R=height, G=depth, B=velX, A=velY), true signed values.
+	// This single readback feeds the CPU sparse sim (below, unchanged) and the CPU-side encode of the baked
+	// textures - so the sparse sim keeps full precision regardless of the lossy BC7 packing used for rendering.
 	TArray<FFloat16Color> TmpShallowWaterSimArrayValues;
 	BakedWaterSurfaceRT->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(TmpShallowWaterSimArrayValues);
 
-	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseFoamNormal", "Constructing foam & normal textures..."));
+	const int32 SizeX = BakedWaterSurfaceRT->SizeX;
+	const int32 SizeY = BakedWaterSurfaceRT->SizeY;
+	const int32 NumTexels = SizeX * SizeY;
 
-	// bake foam and other data to texture
-	BakedFoamTexture = BakedFoamRT->ConstructTexture2D(this, "BakedFoamTexture", TextureObjectFlags);
-	
-	if (bUseVirtualTextures)
-	{		
-		InitializeVirtualTexture(BakedFoamTexture);
-	}
-	
-	RiverSimSystem->SetVariableTexture(FName("BakedFoamTexture"), BakedFoamTexture);
-	
-	// bake normal to texture
-	BakedWaterSurfaceNormalTexture = BakedWaterSurfaceNormalRT->ConstructTexture2D(this, "BakedWaterSurfaceNormalTexture", TextureObjectFlags);
+	// Foam lives in a single-channel R16F RT; read it back so it can be folded into the packed texture's alpha
+	// (see ReadFoamRenderTargetR16F for why ReadFloat16Pixels can't be used here).
+	TArray<FFloat16> FoamValues;
+	ReadFoamRenderTargetR16F(SizeX, SizeY, FoamValues);
 
-	if (bUseVirtualTextures && bUseNormalMapVirtualTexture)
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseFoamNormal", "Constructing baked textures..."));
+
+	// Encode the readback into the R16F height + BC7 packed textures (shared with the legacy-layout migration).
+	BuildBakedSurfaceTextures(TmpShallowWaterSimArrayValues, FoamValues, SizeX, SizeY);
+
+	// Feed the freshly baked textures back to the sim as cached inputs (the NS reads/decodes these when
+	// ReadCachedSim is set). Height and the packed depth/velocity/foam texture; the material/NS decode using
+	// BakedDepthMax / BakedVelocityMaxSpeed.
+	RiverSimSystem->SetVariableTexture(FName("BakedHeightTexture"), BakedWaterHeightTexture);
+	RiverSimSystem->SetVariableTexture(FName("BakedSimTexture"), BakedWaterSurfaceTexture);
+
+	// Bake the normal to a texture only when requested; otherwise normals are computed at render time and no
+	// normal texture is written out. Routes through the VT or non-VT path per bUseVirtualTextures.
+	if (bUseNormalMapVirtualTexture)
 	{
-		InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
+		BakedWaterSurfaceNormalTexture = BakedWaterSurfaceNormalRT->ConstructTexture2D(this, "BakedWaterSurfaceNormalTexture", TextureObjectFlags);
+
+		if (bUseVirtualTextures)
+		{
+			InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
+		}
+
+		RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), BakedWaterSurfaceNormalTexture);
 	}
-	
-	RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), BakedWaterSurfaceNormalTexture);
+	else
+	{
+		BakedWaterSurfaceNormalTexture = nullptr;
+	}
 
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseSimData", "Building simulation data..."));
 
@@ -1710,6 +1968,9 @@ void UShallowWaterRiverComponent::Bake()
 	BakedSimulationData->Position = SystemPos;
 	BakedSimulationData->Size = WorldGridSize;
 	BakedSimulationData->BakedTexture = BakedWaterSurfaceTexture;
+	BakedSimulationData->BakedHeightTexture = BakedWaterHeightTexture;
+	BakedSimulationData->BakedDepthMax = BakedDepthMax;
+	BakedSimulationData->BakedVelocityMaxSpeed = BakedVelocityMaxSpeed;
 
 	BakedSim->WaterBodies = AllWaterBodies;
 
@@ -2424,11 +2685,14 @@ void UShallowWaterRiverComponent::SetPaused(bool Pause)
 	}
 }
 
-void UShallowWaterRiverComponent::GetBakedWaterSimTextureSampleParameters(FVector& OutSystemPos, FVector2D& OutWorldGridSize, UTexture2D*& OutBakedWaterSurfaceTexture) const
+void UShallowWaterRiverComponent::GetBakedWaterSimTextureSampleParameters(FVector& OutSystemPos, FVector2D& OutWorldGridSize, UTexture2D*& OutBakedWaterHeightTexture, UTexture2D*& OutBakedWaterSurfaceTexture, float& OutDepthMax, float& OutVelocityMaxSpeed) const
 {
 	OutSystemPos = SystemPos;
 	OutWorldGridSize = WorldGridSize;
+	OutBakedWaterHeightTexture = BakedWaterHeightTexture;
 	OutBakedWaterSurfaceTexture = BakedWaterSurfaceTexture;
+	OutDepthMax = BakedDepthMax;
+	OutVelocityMaxSpeed = BakedVelocityMaxSpeed;
 }
 
 void UShallowWaterRiverComponent::SetBakedWaterSimTextureSampleParametersOnMID(UMaterialInstanceDynamic* MID) const
@@ -2439,26 +2703,33 @@ void UShallowWaterRiverComponent::SetBakedWaterSimTextureSampleParametersOnMID(U
 		return;
 	}
 
-	// Write the baked surface texture into the virtual or non-virtual slot to match this component's render path,
-	// clearing the unused slot - mirrors SetWaterMIDParameters().
+	// Write the baked height + packed textures into the virtual or non-virtual slots to match this component's
+	// render path, clearing the unused slots - mirrors SetWaterMIDParameters().
+	UTexture2D* EmptyPtr = nullptr;
 	if (bUseVirtualTextures)
 	{
+		MID->SetTextureParameterValue("BakedWaterHeightTexVT", BakedWaterHeightTexture);
 		MID->SetTextureParameterValue("BakedWaterSimTexVT", BakedWaterSurfaceTexture);
 
-		UTexture2D* EmptyPtr = nullptr;
+		MID->SetTextureParameterValue("BakedWaterHeightTex", EmptyPtr);
 		MID->SetTextureParameterValue("BakedWaterSimTex", EmptyPtr);
 	}
 	else
 	{
+		MID->SetTextureParameterValue("BakedWaterHeightTex", BakedWaterHeightTexture);
 		MID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
 
-		UTexture2D* EmptyPtr = nullptr;
+		MID->SetTextureParameterValue("BakedWaterHeightTexVT", EmptyPtr);
 		MID->SetTextureParameterValue("BakedWaterSimTexVT", EmptyPtr);
 	}
 
 	MID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
 	MID->SetDoubleVectorParameterValue("BakedWaterSimLocationDouble", SystemPos);
 	MID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
+
+	// Packed-texture decode scalars: depth = R * DepthMax; velXY = (GB - 0.5) * 2 * VelocityMaxSpeed.
+	MID->SetScalarParameterValue("BakedWaterDepthMax", BakedDepthMax);
+	MID->SetScalarParameterValue("BakedWaterVelocityMaxSpeed", BakedVelocityMaxSpeed);
 }
 
 void UShallowWaterRiverComponent::UpdateRenderState()
@@ -2574,12 +2845,18 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				UMaterialInstanceDynamic* WaterInfoMID = CurrWaterBodyComponent->GetWaterInfoMaterialInstance();
 				if (WaterInfoMID)
 				{
+					// WaterInfoMID always samples the non-VT slots. Foam now rides in the packed texture's alpha,
+					// so there is no separate foam texture to bind. The normal texture is optional (absent when
+					// normals are computed at render time).
+					UTexture2D* EmptyNormalPtr = nullptr;
+					WaterInfoMID->SetTextureParameterValue("BakedWaterHeightTex", BakedWaterHeightTexture);
 					WaterInfoMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
-					WaterInfoMID->SetTextureParameterValue("FoamTex", BakedFoamTexture);
-					WaterInfoMID->SetTextureParameterValue("BakedWaterSimNormalTex", BakedWaterSurfaceNormalTexture);
+					WaterInfoMID->SetTextureParameterValue("BakedWaterSimNormalTex", bUseNormalMapVirtualTexture ? BakedWaterSurfaceNormalTexture.Get() : EmptyNormalPtr);
 					WaterInfoMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
 					WaterInfoMID->SetDoubleVectorParameterValue("BakedWaterSimLocationDouble", SystemPos);
 					WaterInfoMID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
+					WaterInfoMID->SetScalarParameterValue("BakedWaterDepthMax", BakedDepthMax);
+					WaterInfoMID->SetScalarParameterValue("BakedWaterVelocityMaxSpeed", BakedVelocityMaxSpeed);
 				}
 				else
 				{
@@ -2624,12 +2901,13 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 	{		
 		if (bUseVirtualTextures)
 		{
+			// Foam is packed into BakedWaterSurfaceTexture's alpha - no separate foam texture to bind.
+			WaterMID->SetTextureParameterValue("BakedWaterHeightTexVT", BakedWaterHeightTexture);
 			WaterMID->SetTextureParameterValue("BakedWaterSimTexVT", BakedWaterSurfaceTexture);
-			WaterMID->SetTextureParameterValue("FoamTexVT", BakedFoamTexture);
 
 			UTexture2D *EmptyPtr = nullptr;
+			WaterMID->SetTextureParameterValue("BakedWaterHeightTex", EmptyPtr);
 			WaterMID->SetTextureParameterValue("BakedWaterSimTex", EmptyPtr);
-			WaterMID->SetTextureParameterValue("FoamTex", EmptyPtr);
 
 			if (bUseNormalMapVirtualTexture)
 			{
@@ -2648,18 +2926,24 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 		}
 		else
 		{
-			WaterMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
-			WaterMID->SetTextureParameterValue("FoamTex", BakedFoamTexture);
-			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", BakedWaterSurfaceNormalTexture);
-
 			UTexture2D *EmptyPtr = nullptr;
+
+			WaterMID->SetTextureParameterValue("BakedWaterHeightTex", BakedWaterHeightTexture);
+			WaterMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
+			// Normal texture is optional: bound when baked, cleared when normals are computed at render time.
+			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", bUseNormalMapVirtualTexture ? BakedWaterSurfaceNormalTexture.Get() : EmptyPtr);
+
+			WaterMID->SetTextureParameterValue("BakedWaterHeightTexVT", EmptyPtr);
 			WaterMID->SetTextureParameterValue("BakedWaterSimTexVT", EmptyPtr);
-			WaterMID->SetTextureParameterValue("FoamTexVT", EmptyPtr);
 			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTexVT", EmptyPtr);
 
 			WaterMID->SetTextureParameterValue("MaterialPaintTexture", MaterialPaintTexture);
 			WaterMID->SetTextureParameterValue("MaterialPaintTextureVT", EmptyPtr);
 		}
+
+		// Packed-texture decode scalars: depth = R * DepthMax; velXY = (GB - 0.5) * 2 * VelocityMaxSpeed.
+		WaterMID->SetScalarParameterValue("BakedWaterDepthMax", BakedDepthMax);
+		WaterMID->SetScalarParameterValue("BakedWaterVelocityMaxSpeed", BakedVelocityMaxSpeed);
 
 
 		WaterMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);

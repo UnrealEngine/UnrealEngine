@@ -9,6 +9,8 @@
 #include "BakedShallowWaterSimulationComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
+#include "Math/Float16.h"
+#include "Math/Float16Color.h"
 #include "Chaos/HeightField.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Physics/PhysicsInterfaceCore.h"
@@ -124,7 +126,10 @@ public:
 	UPROPERTY()
 	bool bUseVirtualTextures = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Rendering")
+	/** When true, bake a water-surface normal texture and route it through the VT or non-VT path (per
+	 *  bUseVirtualTextures). When false, no normal texture is written out and normals are computed at render time.
+	 *  (Property kept as bUseNormalMapVirtualTexture for serialization back-compat; editor label is "Use Normal Map Texture".) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Rendering", meta = (DisplayName = "Use Normal Map Texture"))
 	bool bUseNormalMapVirtualTexture = true;
 
 	UPROPERTY()
@@ -133,14 +138,32 @@ public:
 	UPROPERTY()
 	float  SimDx;
 	
+	/** Water surface height, R16F full precision. Sampled alongside the packed texture below. */
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BakedWaterHeightTexture;
+
+	/** Packed sim data, BC7: R=depth (normalized by BakedDepthMax), G=velX, B=velY (biased by BakedVelocityMaxSpeed),
+	 *  A=foam. Decode with the scalars below; foam is passthrough. Formerly a full RGBA16F surface texture plus a
+	 *  separate foam texture - repacked to cut baked VT memory from ~10 to ~3 bytes/texel. */
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedWaterSurfaceTexture;
-	
-	UPROPERTY()
-	TObjectPtr<UTexture2D> BakedFoamTexture;
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedWaterSurfaceNormalTexture;
+
+	/** DEPRECATED: legacy separate foam texture. Foam now rides in BakedWaterSurfaceTexture's alpha; this is
+	 *  retained (same name, no redirect) only so legacy bakes still deserialize and can be migrated to the packed
+	 *  layout - it is read once during migration and then cleared. */
+	UPROPERTY(meta = (DeprecatedProperty))
+	TObjectPtr<UTexture2D> BakedFoamTexture;
+
+	/** Depth normalization scalar for the packed texture's R channel (world depth = R * BakedDepthMax). Computed per bake. */
+	UPROPERTY(VisibleAnywhere, Category = "Shallow Water")
+	float BakedDepthMax = 0.f;
+
+	/** Velocity de-bias scalar for the packed texture's G/B channels (velXY = (GB - 0.5) * 2 * BakedVelocityMaxSpeed). Computed per bake. */
+	UPROPERTY(VisibleAnywhere, Category = "Shallow Water")
+	float BakedVelocityMaxSpeed = 0.f;
 
 	//UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	//TObjectPtr<UTexture2D> SignedDistanceToSplineTexture;
@@ -347,10 +370,13 @@ public:
 	 * Returns the parameters needed to sample the baked water surface simulation texture.
 	 * @param OutSystemPos					World-space reference point of the simulation grid (XY centre, Z bottom).
 	 * @param OutWorldGridSize				World-space size of the simulation grid (X, Y).
-	 * @param OutBakedWaterSurfaceTexture	The baked water surface texture to sample.
+	 * @param OutBakedWaterHeightTexture	R16F surface height texture.
+	 * @param OutBakedWaterSurfaceTexture	Packed BC7 texture (R=depth, G=velX, B=velY, A=foam).
+	 * @param OutDepthMax					Depth normalization scalar (world depth = R * OutDepthMax).
+	 * @param OutVelocityMaxSpeed			Velocity de-bias scalar (velXY = (GB - 0.5) * 2 * OutVelocityMaxSpeed).
 	 */
 	UFUNCTION(BlueprintPure, Category = "Shallow Water River")
-	UE_API void GetBakedWaterSimTextureSampleParameters(FVector& OutSystemPos, FVector2D& OutWorldGridSize, UTexture2D*& OutBakedWaterSurfaceTexture) const;
+	UE_API void GetBakedWaterSimTextureSampleParameters(FVector& OutSystemPos, FVector2D& OutWorldGridSize, UTexture2D*& OutBakedWaterHeightTexture, UTexture2D*& OutBakedWaterSurfaceTexture, float& OutDepthMax, float& OutVelocityMaxSpeed) const;
 
 	/**
 	 * Sets the baked water surface sample parameters (location, size and texture) on the given material
@@ -444,6 +470,21 @@ private:
 	/** RGBA selector for a paint channel (1 in the channel's canvas component, 0 elsewhere): sim Acceleration->R,
 	 *  Drag->G, SplineMatch->B; material NormalMask->R, Foam->G, Custom->B. */
 	static FLinearColor WaterInputPaintChannelMask(EWaterInputPaintChannel Channel);
+
+	/** Read the single-channel R16F foam render target's red channel back to the CPU (for packing into the baked
+	 *  texture's alpha). ReadFloat16Pixels only accepts PF_FloatRGBA, so a raw GPU readback is used. OutFoamValues
+	 *  is always sized SizeX*SizeY when the dimensions are valid (zero-filled if the RT can't be read); returns
+	 *  false if the dimensions are invalid or the render target resource is unavailable. */
+	bool ReadFoamRenderTargetR16F(int32 SizeX, int32 SizeY, TArray<FFloat16>& OutFoamValues) const;
+
+	/** Encode a dense sim grid (R=height, G=depth, B=velX, A=velY) + matching foam grid into the R16F height and
+	 *  BC7 packed baked textures, and compute the BakedDepthMax / BakedVelocityMaxSpeed decode scalars. Shared by
+	 *  Bake() and the legacy-layout migration. Foam is optional (zero-filled if FoamValues size doesn't match). */
+	void BuildBakedSurfaceTextures(const TArray<FFloat16Color>& SimGrid, const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY);
+
+	/** Migrate a legacy single-RGBA16F-surface + separate-foam bake to the split R16F height + BC7 packed layout,
+	 *  re-deriving from the serialized sparse sim data (+ legacy foam texture Source). No re-bake / no VT readback. */
+	void MigrateBakedTexturesToSplitLayout();
 #endif // WITH_EDITOR
 	
 	

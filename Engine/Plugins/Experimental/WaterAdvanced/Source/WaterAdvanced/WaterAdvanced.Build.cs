@@ -30,6 +30,8 @@ public class WaterAdvanced : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"RenderCore",
+				"RHI",
+				"ImageCore",
 				"Niagara",
 				"Water",
 				"Buoyancy",				
