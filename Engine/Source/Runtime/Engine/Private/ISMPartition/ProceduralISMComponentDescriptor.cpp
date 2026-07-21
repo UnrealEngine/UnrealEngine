@@ -44,6 +44,7 @@ FProceduralISMComponentDescriptor& FProceduralISMComponentDescriptor::operator=(
 	bReverseCulling = Other.bReverseCulling;
 	WorldPositionOffsetDisableDistance = Other.WorldPositionOffsetDisableDistance;
 	ShadowCacheInvalidationBehavior = Other.ShadowCacheInvalidationBehavior;
+	NanitePixelProgrammableDistance = Other.NanitePixelProgrammableDistance;
 	DetailMode = Other.DetailMode;
 	bVisibleInRayTracing = Other.bVisibleInRayTracing;
 	bVisibleInReflections = Other.bVisibleInReflections;
@@ -112,6 +113,7 @@ bool FProceduralISMComponentDescriptor::operator==(const FProceduralISMComponent
 		&& bReverseCulling == Other.bReverseCulling
 		&& WorldPositionOffsetDisableDistance == Other.WorldPositionOffsetDisableDistance
 		&& ShadowCacheInvalidationBehavior == Other.ShadowCacheInvalidationBehavior
+		&& NanitePixelProgrammableDistance == Other.NanitePixelProgrammableDistance
 		&& DetailMode == Other.DetailMode
 		&& bVisibleInRayTracing == Other.bVisibleInRayTracing
 		&& bVisibleInReflections == Other.bVisibleInReflections

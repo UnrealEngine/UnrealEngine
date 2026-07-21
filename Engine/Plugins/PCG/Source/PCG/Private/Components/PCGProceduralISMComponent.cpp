@@ -235,6 +235,7 @@ void UPCGProceduralISMComponent::InitFromDescriptor(const FPCGProceduralISMCompo
 	bReverseCulling = InDescriptor.bReverseCulling;
 	WorldPositionOffsetDisableDistance = InDescriptor.WorldPositionOffsetDisableDistance;
 	ShadowCacheInvalidationBehavior = InDescriptor.ShadowCacheInvalidationBehavior;
+	NanitePixelProgrammableDistance = InDescriptor.NanitePixelProgrammableDistance;
 	DetailMode = InDescriptor.DetailMode;
 	bVisibleInRayTracing = InDescriptor.bVisibleInRayTracing;
 	bVisibleInReflections = InDescriptor.bVisibleInReflections;

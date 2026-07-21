@@ -167,5 +167,8 @@ public:
 	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior;
 
 	UPROPERTY()
+	int32 NanitePixelProgrammableDistance;
+
+	UPROPERTY()
 	TEnumAsByte<enum EDetailMode> DetailMode;
 };

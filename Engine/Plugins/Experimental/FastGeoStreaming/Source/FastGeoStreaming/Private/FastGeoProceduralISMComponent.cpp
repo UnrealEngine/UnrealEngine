@@ -58,6 +58,7 @@ void FFastGeoProceduralISMComponent::InitializeFromComponentDescriptor(const FPr
 	SceneProxyDesc.bReverseCulling = InDescriptor.bReverseCulling;
 	SceneProxyDesc.WorldPositionOffsetDisableDistance = InDescriptor.WorldPositionOffsetDisableDistance;
 	SceneProxyDesc.ShadowCacheInvalidationBehavior = InDescriptor.ShadowCacheInvalidationBehavior;
+	SceneProxyDesc.NanitePixelProgrammableDistance = InDescriptor.NanitePixelProgrammableDistance;
 	SceneProxyDesc.bIsInstancedStaticMesh = true;
 }
 
