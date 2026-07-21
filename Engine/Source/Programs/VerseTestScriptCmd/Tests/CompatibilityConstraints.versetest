@@ -139,6 +139,43 @@ assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := enum<open> {   } } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := enum<open> { A } } }
 
+# Discriminated Unions
+
+verse_vm_only
+{
+
+# Identical unions are ok.
+assert_valid:
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { A:int } } }
+
+# Adding a union variant is not ok (can break exhaustive case expressions).
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { A:int, B:int } } }
+
+# Removing a union variant is not ok (caught by the generic removed-definition check via LinkScopeCompatConstraints).
+assert_semantic_error(3643):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int, B:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { A:int } } }
+
+# Renaming a union variant is never allowed (removal of the old name plus addition of the new).
+assert_semantic_error(3643, 3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int, B:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { A:int, C:int } } }
+
+# Reordering union variants is not ok (reorder check enforced for positional tag safety).
+assert_semantic_error(3648):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int, B:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { B:int, A:int } } }
+
+# Changing a variant's payload type is not ok (payload types are invariant).
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { A:string } } }
+
+}
+
 # Changing the kind of a definition is not ok.
 assert_semantic_error(3645):
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { A<public> := class{} } }
