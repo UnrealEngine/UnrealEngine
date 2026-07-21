@@ -80,6 +80,20 @@ static bool IsModularTestRunRequested()
 		|| FParse::Value(FCommandLine::Get(), TEXT("MTF.E2EWorker="), Unused);
 }
 
+static void LogRunRequestedAtStartup()
+{
+	FString RunValue;
+	const bool bRun = FParse::Value(FCommandLine::Get(), CmdRunValueParam, RunValue);
+	const bool bRunAll = FParse::Param(FCommandLine::Get(), CmdRunAll);
+
+	if (!bRun && !bRunAll)
+	{
+		return;
+	}
+
+	UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Run requested: %ls - runner starts after engine init.", bRunAll ? TEXT("RunAll") : *RunValue);
+}
+
 struct FParsedRunOptions
 {
 	FString TestNameFilter;
@@ -226,6 +240,36 @@ static FAutoConsoleCommand GModularTestListLoadedTestsCmd(
 		FModularTestRunner::ListLoadedTests();
 	}));
 
+static void WarnIfMalformedCommandLine(const TCHAR* Cmdline)
+{
+	// Some shells split unquoted dotted flags at the dot (PowerShell notably): -ModularTest.Run=X arrives as "-ModularTest" ".Run=X".
+	// Token-pair match, not substring: quoted values or paths that merely contain the text must not trigger an -Unattended exit.
+	const TCHAR* Cursor = Cmdline;
+	FString PreviousToken;
+	FString Token;
+
+	while (FParse::Token(Cursor, Token, /*bUseEscape=*/false))
+	{
+		const bool bPreviousIsBareMTFPrefix = PreviousToken.Equals(TEXT("-ModularTest"), ESearchCase::IgnoreCase) || PreviousToken.Equals(TEXT("-MTF"), ESearchCase::IgnoreCase);
+
+		if (bPreviousIsBareMTFPrefix && Token.StartsWith(TEXT(".")))
+		{
+			const FString Suggested = PreviousToken + Token;
+
+			UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] Malformed command line: '%ls %ls' - a dotted flag was likely split by the shell (PowerShell does this to unquoted flags); did you mean '%ls'? Quote the flag to fix. cmdline='%ls'", *PreviousToken, *Token, *Suggested, Cmdline);
+
+			if (FParse::Param(Cmdline, TEXT("Unattended")))
+			{
+				FPlatformMisc::RequestExitWithStatus(true, 1);
+			}
+
+			return;
+		}
+
+		PreviousToken = Token;
+	}
+}
+
 static void BootstrapFromCommandLine()
 {
 	check(GEngine);
@@ -312,6 +356,10 @@ static void BootstrapFromCommandLine()
 			ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/true);
 			FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 		}
+		else
+		{
+			WarnIfMalformedCommandLine(Cmdline);
+		}
 	}
 
 	if (FParse::Param(Cmdline, TEXT("ModularTest.ListLoadedTests")))
@@ -328,6 +376,8 @@ public:
 		IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &LocalResolver);
 
 		SetTagFilterFromCommandLine();
+
+		LogRunRequestedAtStartup();
 
 		BootstrapHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&OnPostEngineInitBootstrap);
 	}
