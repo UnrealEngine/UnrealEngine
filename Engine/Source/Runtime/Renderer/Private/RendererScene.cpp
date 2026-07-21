@@ -115,6 +115,7 @@
 #include "RayTracing/RaytracingOptions.h"
 #include "RenderTargetPool.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "LevelCommandSceneExtension.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -4702,10 +4703,7 @@ void FScene::OnLevelAddedToWorld(const FName& InLevelAddedName, UWorld* InWorld,
 	ENQUEUE_RENDER_COMMAND(FLevelAddedToWorld)(
 		[Scene, LevelAddedName] (FRHICommandListBase&)
 		{
-			FLevelCommand Cmd;
-			Cmd.Name = LevelAddedName;
-			Cmd.Op = FLevelCommand::EOp::Add;
-			Scene->LevelCommands.Add(Cmd);
+			Scene->GetExtension<FLevelCommandSceneExtension>().AddLevelCommand(LevelAddedName, FLevelCommandSceneExtension::EOp::Add);
 		});
 }
 
@@ -4721,10 +4719,7 @@ void FScene::OnLevelRemovedFromWorld(const FName& InLevelRemovedName, UWorld* In
 	ENQUEUE_RENDER_COMMAND(FLevelRemovedFromWorld)(
 		[Scene, LevelRemovedName] (FRHICommandListBase&)
 		{
-			FLevelCommand Cmd;
-			Cmd.Name = LevelRemovedName;
-			Cmd.Op = FLevelCommand::EOp::Remove;
-			Scene->LevelCommands.Add(Cmd);
+			Scene->GetExtension<FLevelCommandSceneExtension>().AddLevelCommand(LevelRemovedName, FLevelCommandSceneExtension::EOp::Remove);
 		});
 }
 
@@ -5471,64 +5466,6 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 	return ChangeSet;
 }
 
-void FScene::ProcessLevelCommands(FLevelCommand::EOp OpToProcess)
-{
-	// TODO: Explicit invalidation of various cached systems does not scale & is very error prone. 
-	// In the future this should be changed to use the data manager & a tracked visibility state & any and all down stream systems 
-	// (GPU scene, VSM, Occlusion culling) monitor changes to this.
-	FVirtualShadowMapArrayCacheManager* VirtualShadowMapArrayCacheManager = GetExtensionPtr<FVirtualShadowMapArrayCacheManager>();
-
-	auto FlushCachedShadowMaps = [&](FPrimitiveSceneInfo* PrimitiveSceneInfo)
-	{
-		FLightPrimitiveInteraction* NodeLightList = PrimitiveSceneInfo->LightList;
-		while (NodeLightList)
-		{
-			NodeLightList->FlushCachedShadowMapData();
-			NodeLightList = NodeLightList->GetNextLight();
-		}
-	};
-
-	for (const FLevelCommand& Command : LevelCommands)
-	{
-		if (Command.Op == OpToProcess)
-		{
-			if (const TArray<FPrimitiveSceneInfo*>* LevelPrimitives = PrimitivesNeedingLevelUpdateNotification.Find(Command.Name))
-			{
-				for (FPrimitiveSceneInfo* PrimitiveSceneInfo : *LevelPrimitives)
-				{
-					// Skip primitives pending delete as they need no further action
-					if (!PrimitiveSceneInfo->bPendingDelete)
-					{
-						FPersistentPrimitiveIndex Id = PrimitiveSceneInfo->GetPersistentIndex();
-
-						if (OpToProcess == FLevelCommand::EOp::Add)
-						{
-							PrimitiveSceneInfo->Proxy->OnLevelAddedToWorld_RenderThread();
-						}
-						else
-						{
-							PrimitiveSceneInfo->Proxy->OnLevelRemovedFromWorld_RenderThread();
-						}
-
-						// Force hidden flag has changed, update it's dependent flags.
-						PrimitiveSceneInfo->UpdateOcclusionFlags();
-						PrimitiveFlagsCompact[PrimitiveSceneInfo->GetIndex()] = FPrimitiveFlagsCompact(PrimitiveSceneInfo->Proxy);
-
-						// Note: this works because the explicitly queued invalidations are not filtered by primitive flags (otherwise the bIsForceHidden would kill it).
-						if (VirtualShadowMapArrayCacheManager)
-						{
-							VirtualShadowMapArrayCacheManager->RequestInvalidation(Id);
-						}
-						FlushCachedShadowMaps(PrimitiveSceneInfo);
-
-						GPUScene.AddPrimitiveToUpdate(Id);
-					}
-				}
-			}
-		}		
-	}
-}
-
 void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Parameters)
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
@@ -5631,9 +5568,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	UpdateLights(GraphBuilder, SceneExtensionsUpdaters);
 
-	// Remove ops shoud be processed before scene update to allow scene extensions PreSceneUpdate to handle effects before the scene is changed.
-	// In particular VSM cache invalidation depends on this ordering.
-	ProcessLevelCommands(FLevelCommand::EOp::Remove);
+	FLevelCommandSceneExtension& LevelCommandExtension = GetExtension<FLevelCommandSceneExtension>();
+	LevelCommandExtension.OnPreSceneUpdate();
 
 	// TODO: Convert GPU-Scene to a scene extenion
 	GPUScene.OnPreSceneUpdate(GraphBuilder);
@@ -6438,7 +6374,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		FPrimitiveSceneInfo::AddToScene(this, SceneInfosWithAddToScene);
 	}
 
-	ProcessLevelCommands(FLevelCommand::EOp::Add);
+	LevelCommandExtension.OnPostSceneUpdate();
 
 	SceneUpdateChangeSetStorage.AddedPrimitiveIds.Reserve(AddedPrimitiveSceneInfos.Num());
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : AddedPrimitiveSceneInfos)
@@ -6818,7 +6754,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		InvalidatePathTracedOutput();
 	}
-	LevelCommands.Empty();
 
 	LastUpdateFrameCounter = GFrameCounterRenderThread;
 

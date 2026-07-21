@@ -323,7 +323,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bCachedRayTracingInstanceAllSegmentsDecal(false),
 	bCachedRayTracingInstanceAllSegmentsTranslucent(false),
 #endif
-	LevelUpdateNotificationIndex(INDEX_NONE),
 	LightmapDataOffset(INDEX_NONE),
 	NumLightmapDataEntries(0)
 {
@@ -1858,18 +1857,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 		}
 	}
 
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_LevelNotifyPrimitives, FColor::Blue);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			if (SceneInfo->Proxy->ShouldNotifyOnWorldAddRemove())
-			{
-				TArray<FPrimitiveSceneInfo*>& LevelNotifyPrimitives = Scene->PrimitivesNeedingLevelUpdateNotification.FindOrAdd(SceneInfo->Proxy->GetLevelName());
-				SceneInfo->LevelUpdateNotificationIndex = LevelNotifyPrimitives.Num();
-				LevelNotifyPrimitives.Add(SceneInfo);
-			}
-		}
-	}
 
 #if UE_WITH_PSO_PRECACHING
 	{
@@ -1962,25 +1949,6 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 	{
 		FVirtualTextureSystem::Get().RemoveAllProducerDestroyedCallbacks(this);
 		bRegisteredLightmapVirtualTextureProducerCallback = false;
-	}
-
-	if (Proxy->ShouldNotifyOnWorldAddRemove())
-	{
-		TArray<FPrimitiveSceneInfo*>* LevelNotifyPrimitives = Scene->PrimitivesNeedingLevelUpdateNotification.Find(Proxy->GetLevelName());
-		if (LevelNotifyPrimitives != nullptr)
-		{
-			checkSlow(LevelUpdateNotificationIndex != INDEX_NONE);
-			LevelNotifyPrimitives->RemoveAtSwap(LevelUpdateNotificationIndex, EAllowShrinking::No);
-			if (LevelNotifyPrimitives->Num() == 0)
-			{
-				Scene->PrimitivesNeedingLevelUpdateNotification.Remove(Proxy->GetLevelName());
-			}
-			else if (LevelUpdateNotificationIndex < LevelNotifyPrimitives->Num())
-			{
-				// Update swapped element's LevelUpdateNotificationIndex
-				((*LevelNotifyPrimitives)[LevelUpdateNotificationIndex])->LevelUpdateNotificationIndex = LevelUpdateNotificationIndex;
-			}
-		}
 	}
 }
 

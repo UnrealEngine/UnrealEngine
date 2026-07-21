@@ -649,18 +649,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void FPrimitiveSceneProxy::OnLevelAddedToWorld_RenderThread()
-{
-	check(bShouldNotifyOnWorldAddRemove);
-	SetForceHidden(false);
-}
-
-void FPrimitiveSceneProxy::OnLevelRemovedFromWorld_RenderThread()
-{
-	check(bShouldNotifyOnWorldAddRemove);
-	SetForceHidden(true);
-}
-
 #if WITH_EDITOR
 void FPrimitiveSceneProxy::SetUsedMaterialForVerification(const TArray<UMaterialInterface*>& InUsedMaterialsForVerification)
 {

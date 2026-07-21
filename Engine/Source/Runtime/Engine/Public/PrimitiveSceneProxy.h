@@ -1279,20 +1279,6 @@ protected:
 		OwnerName = InOwnerName;
 	}
 
-	/**
-	 * Called to notify the proxy that the level has been fully added to
-	 * the world and the primitive will now be rendered.
-	 * Only called if bShouldNotifyOnWorldAddRemove is set to true.
-	 */
-	ENGINE_API void OnLevelAddedToWorld_RenderThread();
-
-	/**
-	 * Called to notify the proxy that the level has been fully removed from
-	 * the world and the primitive will not be rendered.
-	 * Only called if bShouldNotifyOnWorldAddRemove is set to true.
-	 */
-	ENGINE_API void OnLevelRemovedFromWorld_RenderThread();
-
 	void SetForceHidden(bool bForceHiddenIn)
 	{
 		if (bForceHidden != bForceHiddenIn)
@@ -1412,6 +1398,8 @@ private:
 	/** Whether the primitive should be treated as part of the background for occlusion purposes. */
 	uint8 bTreatAsBackgroundForOcclusion : 1;
 
+	// TODO: Allows access to SetForceHidden, remove when level visibility becomes SceneData-tracked state that downstream systems monitor, instead of the extension poking the proxy.
+	friend class FLevelCommandSceneExtension;
 	friend class FLightPrimitiveInteraction;
 	friend class FMaterialCacheSceneExtensionUpdater;
 

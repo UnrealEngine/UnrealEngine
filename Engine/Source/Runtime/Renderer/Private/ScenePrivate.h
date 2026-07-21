@@ -1547,8 +1547,6 @@ public:
 	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> PrimitiveRayTracingGroups;
 #endif
 
-	TMap<FName, TArray<FPrimitiveSceneInfo*>> PrimitivesNeedingLevelUpdateNotification;
-
 #if WITH_EDITOR
 	/** Packed bit array of primitives which are selected in the editor. */
 	TBitArray<> PrimitivesSelected;
@@ -2594,25 +2592,7 @@ private:
 
 	void UpdatePrimitiveInstances(FUpdateInstanceCommand& UpdateParams);
 
-	struct FLevelCommand
-	{
-		enum class EOp
-		{
-			Add,
-			Remove
-		};
-
-		FName Name;
-		EOp Op;
-	};
-
-	/**
-	 * Helper function to process level commands during scene update, only process command with the given EOp.
-	 */
-	void ProcessLevelCommands(FLevelCommand::EOp OpToProcess);
-
 	FScenePrimitiveUpdates PrimitiveUpdates;
-	TArray<FLevelCommand> LevelCommands;
 
 	UE::Tasks::FTask CreateLightPrimitiveInteractionsTask;
 	UE::Tasks::FTask GPUSkinUpdateTask;

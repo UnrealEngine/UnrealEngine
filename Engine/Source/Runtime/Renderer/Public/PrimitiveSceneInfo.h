@@ -705,9 +705,6 @@ private:
 #endif // RHI_RAYTRACING
 
 private:
-	/** Index into the scene's PrimitivesNeedingLevelUpdateNotification array for this primitive scene info level. */
-	int32 LevelUpdateNotificationIndex;
-
 	/** Offset into the scene's lightmap data buffer, when GPUScene is enabled. */
 	int32 LightmapDataOffset;
 
