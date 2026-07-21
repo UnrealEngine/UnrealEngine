@@ -10,6 +10,7 @@
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMCVars.h"
@@ -452,6 +453,55 @@ void UVerseClass::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetad
 }
 #endif
 
+namespace VerseClassPrivate
+{
+// Annotation data to assist with deferred init for new Verse objects constructed while serializing Verse exports.
+struct FSerializedVerseObjectAnnotation
+{
+	TArray<TWeakObjectPtr<UObject>> DeferredInits;
+
+	bool IsDefault() const
+	{
+		return DeferredInits.IsEmpty();
+	}
+};
+
+static FUObjectAnnotationSparse<FSerializedVerseObjectAnnotation, /*bAutoRemove =*/true> SerializedObjectAnnotations;
+
+static bool DeferInit(UObject* InObj)
+{
+	// Look for new, non-archetype Verse instances being constructed while an exported Verse object is being serialized on
+	// an async load thread. Executing transactional bytecode will ensure() in this case, so we annotate the serialized object
+	// to defer calling block init functions until the serialized object gets a PostLoadInstance() call invoked later on the GT.
+	if (InObj->HasAnyFlags(RF_NeedInitialization)
+		&& !InObj->HasAnyFlags(RF_ArchetypeObject)
+		&& (IsInActualLoadingThread() || IsInParallelLoadingThread()))
+	{
+		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		if (SerializeContext != nullptr && SerializeContext->SerializedObject
+			&& SerializeContext->SerializedObject->HasAnyFlags(RF_NeedPostLoad)   // ensures that we'll get a PostLoadInstance call
+			&& Cast<UVerseClass>(SerializeContext->SerializedObject->GetClass())) // ensures that we'll get a UVerseClass::PostLoadInstance call
+		{
+			FSerializedVerseObjectAnnotation Annotation = SerializedObjectAnnotations.GetAnnotation(SerializeContext->SerializedObject);
+			Annotation.DeferredInits.Emplace(InObj);
+			SerializedObjectAnnotations.AddAnnotation(SerializeContext->SerializedObject, Annotation);
+		}
+		else
+		{
+			// Warn in cases if e.g. the serializing object is not a Verse type/instance, or it has already been through PostLoad. While
+			// not a fatal error, init effects cannot be applied since the new Verse object cannot otherwise execute its init functions.
+			// Note: This would likely be an unexpected use case; e.g. - a native serializer that's also constructing a new Verse object.
+			UE_LOGF(LogSolGeneratedClass, Warning,
+				"A new Verse-typed instance (%ls) was natively constructed while serializing a non-Verse-typed export (%ls) on an async load thread.",
+				*GetFullNameSafe(InObj),
+				*GetFullNameSafe(SerializeContext->SerializedObject));
+		}
+		return true;
+	}
+	return false;
+}
+} // namespace VerseClassPrivate
+
 static bool NeedsInit(UObject* InObj)
 {
 	if (InObj->HasAnyFlags(RF_NeedPostLoad))
@@ -464,6 +514,10 @@ static bool NeedsInit(UObject* InObj)
 		{
 			return false;
 		}
+	}
+	if (VerseClassPrivate::DeferInit(InObj))
+	{
+		return false;
 	}
 	return true;
 }
@@ -500,6 +554,28 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	CallInitInstanceFunctions(InObj, nullptr);
 #endif
 	AddSessionVars(InObj);
+
+	// Any new Verse instances constructed while loading this object are now safe to finish initializing.
+	{
+		using namespace VerseClassPrivate;
+		FSerializedVerseObjectAnnotation Annotation = SerializedObjectAnnotations.GetAndRemoveAnnotation(InObj);
+		for (TWeakObjectPtr<UObject> DeferredInit : Annotation.DeferredInits)
+		{
+			if (UObject* NewObj = DeferredInit.Get())
+			{
+				UVerseClass* VerseClass = Cast<UVerseClass>(NewObj->GetClass());
+				if (VerseClass && !VerseClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+				{
+					// Block initializer functions deferred from PostInitInstance() during an async load.
+					// Note that we skip the call to AddSessionVars(), as it applies only to Verse modules,
+					// which we generally assume should not have been default-constructed at an inner scope.
+					// Also note that unlike above, this is enabled regardless of VM mode, since this handles
+					// default-constructed objects routed through FObjectInitializer on the ALT in either case.
+					VerseClass->CallInitInstanceFunctions(NewObj, nullptr);
+				}
+			}
+		}
+	}
 }
 
 #if WITH_VERSE_BPVM

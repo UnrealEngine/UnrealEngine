@@ -876,13 +876,6 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 				NewFlags |= ExistingValue->GetMaskedFlags(RF_Load | RF_Transient);
 			}
 			
-			// We might be in the middle of serializing the containing object, so we have to treat the default value as if it were
-			// also being loaded in order to defer any subobject instancing and bytecode execution until after the load is complete.
-			if (SerializeContext && Outer->HasAnyFlags(RF_WasLoaded) && !Outer->HasAnyFlags(RF_LoadCompleted))
-			{
-				NewFlags |= RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects;
-			}
-			
 			if (!Template && Defaults)
 			{
 				Template = GetObjectPropertyValue(Defaults);
@@ -897,13 +890,6 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 			// Existing value may be null in case we were serializing an array of UObjects that failed to load (missing import class). Since the array is first pre-allocated with null values
 			// it will not have any existing objects to instantiate
 			NewDefaultObjectValue = NewObject<UObject>(Outer, NewClass, NewName, NewFlags, Template);
-
-			// Register the new value as a loaded object if necessary to make sure it gets included in the PostLoad phase.
-			if (SerializeContext && NewDefaultObjectValue->HasAnyFlags(RF_NeedLoad))
-			{
-				NewDefaultObjectValue->ClearFlags(RF_NeedLoad);
-				SerializeContext->AddLoadedObject(NewDefaultObjectValue);
-			}
 		}
 	}
 
