@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -160,6 +161,40 @@ namespace HordeServer.VersionControl.Perforce
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 		readonly ITicker _ticker;
+		readonly IClock _clock;
+
+		// Deadline for a single health probe; a server whose probe exceeds it is marked unhealthy.
+		// Must be below the tick interval. Settable by tests.
+		internal TimeSpan _healthCheckTimeout = TimeSpan.FromSeconds(30.0);
+
+		// Deadline for refreshing a single server entry (including DNS resolution) during a tick. Settable by tests.
+		internal TimeSpan _updateServerTimeout = TimeSpan.FromSeconds(10.0);
+
+		// Deadline for an entire tick; backstop so nothing can wedge the shared ticker. The per-operation
+		// deadlines above normally fire long before it. Settable by tests.
+		internal TimeSpan _tickTimeout = TimeSpan.FromMinutes(5.0);
+
+		// Replaces the "p4 info" probe (GetServerHealthViaP4InfoAsync) for tests
+		internal Func<string, CancellationToken, Task<ServerHealth>>? _p4InfoProbeOverride;
+
+		// Replaces DNS resolution (Dns.GetHostEntryAsync) for tests
+		internal Func<string, CancellationToken, Task<IPAddress[]>>? _dnsResolveOverride;
+
+		// Number of still-running probes for one server before it switches to reduced-rate probing. Probes
+		// that ignore cancellation (see UpdateHealthAsync) can outlive their deadline indefinitely; without
+		// this they pile up at one per tick for as long as a server stays unreachable.
+		const int MaxInFlightProbes = 3;
+
+		// How often to retry probing a server at MaxInFlightProbes. Must not depend on the stuck probes ever
+		// terminating (they may never), or a server that recovers in place would stay unhealthy until the
+		// process restarts.
+		internal TimeSpan _cappedProbeRetryInterval = TimeSpan.FromMinutes(5.0);
+
+		// Number of health probes currently running per server (ServerAndPort)
+		readonly ConcurrentDictionary<string, int> _inFlightProbes = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+
+		// Time before which a server at MaxInFlightProbes should not be probed again (ServerAndPort)
+		readonly ConcurrentDictionary<string, DateTime> _probeBackoffUntil = new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
 
 		/// <summary>
 		/// Constructor
@@ -173,6 +208,7 @@ namespace HordeServer.VersionControl.Perforce
 			_buildConfig = buildConfig;
 			_tracer = tracer;
 			_logger = logger;
+			_clock = clock;
 
 			if (mongoService.ReadOnlyMode)
 			{
@@ -207,7 +243,7 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			PerforceServerList serverList = await _serverListSingleton.GetAsync(cancellationToken);
 
-			DateTime minLastUpdateTime = DateTime.UtcNow - TimeSpan.FromMinutes(7.5);
+			DateTime minLastUpdateTime = _clock.UtcNow - TimeSpan.FromMinutes(7.5);
 			foreach (PerforceServerEntry server in serverList.Servers)
 			{
 				if (server.Status == PerforceServerStatus.Healthy && server.LastUpdateTime != null && server.LastUpdateTime.Value < minLastUpdateTime)
@@ -239,7 +275,7 @@ namespace HordeServer.VersionControl.Perforce
 			PerforceServerList serverList = await GetServerListAsync(cancellationToken);
 
 			List<PerforceServerEntry> candidates = serverList.Servers.Where(x => x.Cluster == cluster && x.Status >= PerforceServerStatus.Healthy).ToList();
-			if (candidates.Count == 0)
+			if (candidates.Count > 0)
 			{
 				int idx = _random.Next(0, candidates.Count);
 				return candidates[idx];
@@ -448,24 +484,83 @@ namespace HordeServer.VersionControl.Perforce
 			_logger.LogDebug("Ticking server health status");
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceLoadBalancer)}.{nameof(TickInternalAsync)}");
 
+			// Bound the entire tick. Ticks run sequentially and hold a cluster-wide lock while running, so a
+			// tick that never completes stops health updates on every server pod, and after 7.5 minutes every
+			// server is reported as degraded (see GetServerListAsync).
+			using CancellationTokenSource tickCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			tickCancellationSource.CancelAfter(_tickTimeout);
+
+			try
+			{
+				await TickInternalAsync(span, tickCancellationSource.Token);
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				_logger.LogError("Perforce server health update timed out after {Timeout}; will retry on the next tick", _tickTimeout);
+				await _health.UpdateAsync(HealthStatus.Degraded, $"Perforce server health update timed out after {_tickTimeout}");
+			}
+		}
+
+		/// <summary>
+		/// Refreshes the entries for a single server with a deadline, into a local list so that a hung refresh
+		/// cannot write into shared state after the tick has moved on. Returns null if the refresh failed.
+		/// </summary>
+		async Task<List<PerforceServerEntry>?> RefreshServerGuardedAsync(PerforceCluster cluster, PerforceServer server, CancellationToken cancellationToken)
+		{
+			List<PerforceServerEntry> serverEntries = [];
+			try
+			{
+				using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				timeoutSource.CancelAfter(_updateServerTimeout);
+				await UpdateServerAsync(cluster, server, serverEntries, timeoutSource.Token).WaitAsync(timeoutSource.Token);
+				return serverEntries;
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				_logger.LogWarning("Timed out getting server info for Perforce server {ServerAndPort} after {Timeout}", server.ServerAndPort, _updateServerTimeout);
+				return null;
+			}
+			catch (OperationCanceledException)
+			{
+				// Shutting down, or the tick deadline fired; the tick exits at its next await on this token
+				return null;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Exception while updating Perforce server status");
+				return null;
+			}
+		}
+
+		async Task TickInternalAsync(TelemetrySpan span, CancellationToken cancellationToken)
+		{
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 
-			// Set of new server entries
-			List<PerforceServerEntry> newServers = [];
-
-			// Update the state of all the valid servers
+			// Refresh the entries for all valid servers in parallel; each refresh is bounded so a hung DNS
+			// lookup cannot stall the tick
+			List<(PerforceCluster Cluster, PerforceServer Server, Task<List<PerforceServerEntry>?> RefreshTask)> refreshTasks = [];
 			foreach (PerforceCluster cluster in buildConfig.PerforceClusters)
 			{
 				foreach (PerforceServer server in cluster.Servers)
 				{
-					try
-					{
-						await UpdateServerAsync(cluster, server, newServers, cancellationToken);
-					}
-					catch (Exception ex)
-					{
-						_logger.LogError(ex, "Exception while updating Perforce server status");
-					}
+					refreshTasks.Add((cluster, server, RefreshServerGuardedAsync(cluster, server, cancellationToken)));
+				}
+			}
+
+			// Set of new server entries. A server whose refresh failed keeps its previous entries, so a
+			// transient DNS problem does not remove it from the list (and from selection) for a tick.
+			PerforceServerList previousList = await _serverListSingleton.GetAsync(cancellationToken);
+			List<PerforceServerEntry> newServers = [];
+			foreach ((PerforceCluster cluster, PerforceServer server, Task<List<PerforceServerEntry>?> refreshTask) in refreshTasks)
+			{
+				List<PerforceServerEntry>? serverEntries = await refreshTask;
+				if (serverEntries != null)
+				{
+					newServers.AddRange(serverEntries);
+				}
+				else
+				{
+					newServers.AddRange(previousList.Servers.Where(x => x.Cluster == cluster.Name && x.BaseServerAndPort.Equals(server.ServerAndPort, StringComparison.OrdinalIgnoreCase)));
 				}
 			}
 
@@ -475,8 +570,9 @@ namespace HordeServer.VersionControl.Perforce
 			PerforceServerList list = await _serverListSingleton.UpdateAsync(currentServerList => MergeServerList(currentServerList, newServerEntries), cancellationToken);
 			span.SetAttribute("numServers", list.Servers.Count);
 
-			// Run health checks for all Perforce servers in parallel
-			await Task.WhenAll(list.Servers.Select(server => Task.Run(async () => { await UpdateHealthGuardedAsync(server, cancellationToken); }, cancellationToken)));
+			// Run health checks for all servers in parallel. Each probe has its own deadline (see
+			// UpdateHealthAsync), so one unresponsive server cannot stall the other probes or the tick.
+			await Task.WhenAll(list.Servers.Select(server => UpdateHealthGuardedAsync(server, cancellationToken)));
 
 			// Update Horde's internal health monitor for Perforce subsystem
 			list = await _serverListSingleton.GetAsync(cancellationToken);
@@ -626,7 +722,7 @@ namespace HordeServer.VersionControl.Perforce
 				{
 					healthCheckUrl = $"http://{hostName}:5000/healthcheck";
 				}
-				newServers.Add(new PerforceServerEntry($"{hostName}:{port}", server.ServerAndPort, healthCheckUrl, cluster.Name, cluster.SupportsPartitionedWorkspaces, PerforceServerStatus.Unknown, "", DateTime.UtcNow));
+				newServers.Add(new PerforceServerEntry($"{hostName}:{port}", server.ServerAndPort, healthCheckUrl, cluster.Name, cluster.SupportsPartitionedWorkspaces, PerforceServerStatus.Unknown, "", _clock.UtcNow));
 			}
 		}
 
@@ -638,8 +734,10 @@ namespace HordeServer.VersionControl.Perforce
 		/// <param name="cancellationToken">Cancellation token</param>
 		async Task ResolveDnsHostnameAsync(string hostName, List<string> ipAddresses, CancellationToken cancellationToken)
 		{
-			IPHostEntry entry = await Dns.GetHostEntryAsync(hostName, cancellationToken);
-			foreach (IPAddress address in entry.AddressList)
+			IPAddress[] addresses = (_dnsResolveOverride == null)
+				? (await Dns.GetHostEntryAsync(hostName, cancellationToken)).AddressList
+				: await _dnsResolveOverride(hostName, cancellationToken);
+			foreach (IPAddress address in addresses)
 			{
 				try
 				{
@@ -668,22 +766,72 @@ namespace HordeServer.VersionControl.Perforce
 		}
 
 		/// <summary>
-		/// Checks and updates the health of a Perforce server
+		/// Checks and updates the health of a Perforce server. The probe runs under a deadline so an
+		/// unresponsive server cannot stall the tick, and under a per-server rate limit so probes that
+		/// ignore cancellation cannot pile up for as long as it stays unresponsive.
 		/// </summary>
 		async Task UpdateHealthAsync(PerforceServerEntry entry, CancellationToken cancellationToken)
 		{
-			ServerHealth health = await GetServerHealthViaP4InfoAsync(entry.BaseServerAndPort, _logger, cancellationToken);
-			if (entry.HealthCheckUrl != null)
+			// While MaxInFlightProbes probes for this server are still running, probe it only once per retry
+			// interval: bounds the pile-up against a long-hung server while still detecting recovery even if
+			// the stuck probes never terminate.
+			_inFlightProbes.TryGetValue(entry.ServerAndPort, out int numInFlight);
+			if (numInFlight >= MaxInFlightProbes && _probeBackoffUntil.TryGetValue(entry.ServerAndPort, out DateTime backoffUntil) && _clock.UtcNow < backoffUntil)
 			{
-				ServerHealth http = await GetServerHealthViaHttpAsync(entry.HealthCheckUrl, cancellationToken);
-				if (http.Status != PerforceServerStatus.Unknown && http.Status < health.Status)
-				{
-					// Unhealthy HTTP status will override any p4 info-based status
-					health = new ServerHealth(http.Status, http.Detail);
-				}
+				_logger.LogWarning("{NumProbes} health probes for Perforce server {ServerAndPort} are still in flight; retrying at {RetryTime}", numInFlight, entry.ServerAndPort, backoffUntil);
+				return;
 			}
 
-			await _serverListSingleton.UpdateAsync(x => UpdateHealth(x, entry.ServerAndPort, health.Status, health.Detail, DateTime.UtcNow), cancellationToken);
+			using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeoutSource.CancelAfter(_healthCheckTimeout);
+
+			Task<ServerHealth> probeTask = (_p4InfoProbeOverride == null)
+				? GetServerHealthViaP4InfoAsync(entry.BaseServerAndPort, _logger, timeoutSource.Token)
+				: _p4InfoProbeOverride(entry.BaseServerAndPort, timeoutSource.Token);
+
+			int newNumInFlight = _inFlightProbes.AddOrUpdate(entry.ServerAndPort, 1, (_, value) => value + 1);
+			if (newNumInFlight >= MaxInFlightProbes)
+			{
+				_probeBackoffUntil[entry.ServerAndPort] = _clock.UtcNow + _cappedProbeRetryInterval;
+			}
+
+			// Runs when the probe actually finishes, possibly long after its deadline: restores the normal
+			// probe cadence and observes the exception so an abandoned probe cannot raise an unobserved task
+			// exception.
+			_ = probeTask.ContinueWith(task =>
+			{
+				_ = task.Exception;
+				_inFlightProbes.AddOrUpdate(entry.ServerAndPort, 0, (_, value) => value - 1);
+				_probeBackoffUntil.TryRemove(entry.ServerAndPort, out _);
+			}, TaskScheduler.Default);
+
+			ServerHealth health;
+			try
+			{
+				// WaitAsync is required in addition to the token: the native Perforce client cannot be
+				// interrupted while connecting, so a server that accepts connections but never responds
+				// would otherwise hang the tick indefinitely.
+				health = await probeTask.WaitAsync(timeoutSource.Token);
+
+				if (entry.HealthCheckUrl != null)
+				{
+					ServerHealth http = await GetServerHealthViaHttpAsync(entry.HealthCheckUrl, timeoutSource.Token);
+					if (http.Status != PerforceServerStatus.Unknown && http.Status < health.Status)
+					{
+						// A worse HTTP status overrides the p4 info-based status
+						health = new ServerHealth(http.Status, http.Detail);
+					}
+				}
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				// Mark the server unhealthy so it is excluded from selection. The abandoned probe is only the
+				// p4 call and cannot write a stale status when it eventually completes.
+				_logger.LogWarning("Health check for Perforce server {ServerAndPort} timed out after {Timeout}; marking unhealthy", entry.ServerAndPort, _healthCheckTimeout);
+				health = new ServerHealth(PerforceServerStatus.Unhealthy, $"Health check timed out after {_healthCheckTimeout.TotalSeconds:0} seconds");
+			}
+
+			await _serverListSingleton.UpdateAsync(x => UpdateHealth(x, entry.ServerAndPort, health.Status, health.Detail, _clock.UtcNow), cancellationToken);
 		}
 
 		internal async Task UpdateHealthTestOnlyAsync(string cluster, string serverAndPort, string? healthCheckUrl, CancellationToken cancellationToken)
@@ -693,12 +841,20 @@ namespace HordeServer.VersionControl.Perforce
 			await UpdateHealthAsync(pse, cancellationToken);
 		}
 
+		internal int GetNumInFlightProbesTestOnly(string serverAndPort)
+		{
+			_inFlightProbes.TryGetValue(serverAndPort, out int numInFlight);
+			return numInFlight;
+		}
+
 		static void UpdateHealth(PerforceServerList serverList, string serverAndPort, PerforceServerStatus status, string detail, DateTime? updateTime)
 		{
 			PerforceServerEntry? entry = serverList.Servers.FirstOrDefault(x => x.ServerAndPort.Equals(serverAndPort, StringComparison.Ordinal));
 			if (entry != null)
 			{
-				if (entry.LastUpdateTime == null || updateTime == null || entry.LastUpdateTime.Value < updateTime.Value)
+				// Allow equal timestamps (last writer wins): rejecting them would make updates within the same
+				// clock quantum dependent on the storage layer's timestamp precision
+				if (entry.LastUpdateTime == null || updateTime == null || entry.LastUpdateTime.Value <= updateTime.Value)
 				{
 					entry.Status = status;
 					entry.Detail = detail;
@@ -743,8 +899,8 @@ namespace HordeServer.VersionControl.Perforce
 					}
 				}
 
-				string dataStr = Encoding.UTF8.GetString(data).Substring(0, 200);
-				_logger.LogWarning("Unable to parse health check output. Data {Data} URL {HealthCheckUrl}", dataStr, healthCheckUrl);
+				string dataStr = Encoding.UTF8.GetString(data);
+				_logger.LogWarning("Unable to parse health check output. Data {Data} URL {HealthCheckUrl}", dataStr[..Math.Min(dataStr.Length, 200)], healthCheckUrl);
 				return new ServerHealth(PerforceServerStatus.Unknown, "Unable to parse health check output");
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
