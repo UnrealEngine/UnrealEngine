@@ -88,6 +88,30 @@ void UWaterBodyRiverComponent::OnUpdateBody(bool bWithExclusionVolumes)
 	}
 }
 
+void UWaterBodyRiverComponent::OnPostRegisterAllComponents()
+{
+	Super::OnPostRegisterAllComponents();
+
+	// Cooked runtime never runs UpdateSplineMesh (UpdateAll is editor/dynamic-only).  Apply bExternalCollisionActive to suppress the spline-mesh convex physics.
+	if (bExternalCollisionActive && !GIsEditor)
+	{
+		for (USplineMeshComponent* MeshComp : SplineMeshComponents)
+		{
+			if (MeshComp == nullptr)
+			{
+				continue;
+			}
+
+			// Preserve navmesh contribution before removing collision (mirrors UpdateSplineMesh).
+			MeshComp->SetCustomNavigableGeometry(EHasCustomNavigableGeometry::EvenIfNotCollidable);
+			if (MeshComp->IsPhysicsStateCreated())
+			{
+				MeshComp->DestroyPhysicsState();
+			}
+		}
+	}
+}
+
 // ----------------------------------------------------------------------------------
 
 static void AddVerticesForRiverSplineStep(
