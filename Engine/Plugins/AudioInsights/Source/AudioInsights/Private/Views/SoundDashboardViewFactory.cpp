@@ -2521,6 +2521,9 @@ namespace UE::Audio::Insights
 		{
 			PinnedItemEntries.Reset();
 			bDataReset = true;
+
+			// The provider can empty out while scrubbing outside all sound activity; re-arm the rebuild latch so cached pins are restored when entries return
+			RearmPinnedSectionRebuildIfCached();
 		}
 
 		if (!FullTree.IsEmpty())
@@ -3874,6 +3877,9 @@ namespace UE::Audio::Insights
 			}
 			
 			ClearSelection();
+
+			// No provider update fires while the session is quiet (offline trace, paused cache), so request the tree rebuild explicitly
+			UpdateFilterReason = EProcessReason::FilterUpdated;
 		}
 	}
 
@@ -3900,6 +3906,9 @@ namespace UE::Audio::Insights
 			}
 			
 			ClearSelection();
+
+			// No provider update fires while the session is quiet (offline trace, paused cache), so request the tree rebuild explicitly
+			UpdateFilterReason = EProcessReason::FilterUpdated;
 		}
 	}
 
@@ -4155,6 +4164,15 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FSoundDashboardViewFactory::RearmPinnedSectionRebuildIfCached()
+	{
+		const TSharedPtr<const FSoundTraceProvider> Provider = FindProvider<const FSoundTraceProvider>(false /*bEnsureIfMissing*/);
+		if (Provider.IsValid() && Provider->HasCachedPinnedEntries())
+		{
+			bPinnedSectionNeedsRebuild = true;
+		}
+	}
+
 	void FSoundDashboardViewFactory::UpdatePinnedSection()
 	{
 		if (bPinnedSectionNeedsRebuild)
@@ -4205,13 +4223,7 @@ namespace UE::Audio::Insights
 
 			// Scrub may have temporarily destroyed pinned entries that will reappear when the time marker moves back.
 			// Re-trigger the latch only if the provider still has cached pins to restore; otherwise (e.g. the user just un-pinned everything) leave it cleared.
-			if (const TSharedPtr<const FSoundTraceProvider> Provider = FindProvider<const FSoundTraceProvider>(false /*bEnsureIfMissing*/))
-			{
-				if (Provider->HasCachedPinnedEntries())
-				{
-					bPinnedSectionNeedsRebuild = true;
-				}
-			}
+			RearmPinnedSectionRebuildIfCached();
 		}
 		else
 		{

@@ -395,11 +395,6 @@ namespace UE::Audio::Insights
 			ActiveSoundEntryRef.CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			ActiveSoundEntryRef.ActiveSoundPlayOrder = Msg.ActiveSoundPlayOrder;
 
-			if (PlottingSoundEntries.Contains(ActiveSoundEntryRef.GetEntryID()))
-			{
-				ActiveSoundEntryRef.bIsPlotActive = true;
-			}
-
 			RestoreCachedStateForEntry(ActiveSoundEntryRef);
 
 			ActiveSoundEntryRef.ActorLabel = FText::FromString(*Msg.ActorLabel);
@@ -418,7 +413,8 @@ namespace UE::Audio::Insights
 
 			if (!FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries((*OutActiveSoundEntry)->EntryType))
 			{
-				(*OutActiveSoundEntry)->WaveInstancePlayOrder = Msg.WaveInstancePlayOrder;
+				SetWaveInstancePlayOrderAndRestore(**OutActiveSoundEntry, Msg.WaveInstancePlayOrder);
+
 				return;
 			}
 
@@ -446,11 +442,6 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->ActorLabelStr = Msg.ActorLabel;
 			SoundWaveEntry->AudioComponentName = FText::FromString(*Msg.AudioComponentName);
 			SoundWaveEntry->AudioComponentNameStr = Msg.AudioComponentName;
-
-			if (PlottingSoundEntries.Contains(SoundWaveEntry->GetEntryID()))
-			{
-				SoundWaveEntry->bIsPlotActive = true;
-			}
 
 			RestoreCachedStateForEntry(*SoundWaveEntry);
 
@@ -974,11 +965,6 @@ namespace UE::Audio::Insights
 			OutActiveSoundEntry.AudioComponentName = FText::FromString(*Msg.AudioComponentName);
 			OutActiveSoundEntry.AudioComponentNameStr = Msg.AudioComponentName;
 
-			if (!OutActiveSoundEntry.bIsPlotActive)
-			{
-				OutActiveSoundEntry.bIsPlotActive = PlottingSoundEntries.Contains(OutActiveSoundEntry.GetEntryID());
-			}
-
 			RestoreCachedStateForEntry(OutActiveSoundEntry);
 		};
 
@@ -996,11 +982,6 @@ namespace UE::Audio::Insights
 			ChildEntry->AudioComponentNameStr = Msg.AudioComponentName;
 			ChildEntry->EntryType = Msg.EntryType;
 			ChildEntry->bForceKeepEntryAlive = false;
-
-			if (!ChildEntry->bIsPlotActive)
-			{
-				ChildEntry->bIsPlotActive = PlottingSoundEntries.Contains(ChildEntry->GetEntryID());
-			}
 
 			RestoreCachedStateForEntry(*ChildEntry);
 
@@ -1080,7 +1061,8 @@ namespace UE::Audio::Insights
 
 			if (!FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundEntryReturn->EntryType))
 			{
-				ParentSoundEntryReturn->WaveInstancePlayOrder = SoundWaveStartCachedMessage.WaveInstancePlayOrder;
+				SetWaveInstancePlayOrderAndRestore(*ParentSoundEntryReturn, SoundWaveStartCachedMessage.WaveInstancePlayOrder);
+
 				return;
 			}
 
@@ -1112,8 +1094,15 @@ namespace UE::Audio::Insights
 			TSharedPtr<FSoundDashboardEntry> ParentSoundIsAlivePingEntryReturn = nullptr;
 			GetActiveSoundEntryFromIDs(SoundWaveIsAlivePingCachedMessage.ActiveSoundPlayOrder, ParentSoundIsAlivePingEntryReturn);
 
-			if (ParentSoundIsAlivePingEntryReturn == nullptr || !ParentSoundIsAlivePingEntryReturn->IsValid() || !FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundIsAlivePingEntryReturn->EntryType))
+			if (ParentSoundIsAlivePingEntryReturn == nullptr || !ParentSoundIsAlivePingEntryReturn->IsValid())
 			{
+				return;
+			}
+
+			if (!FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundIsAlivePingEntryReturn->EntryType))
+			{
+				SetWaveInstancePlayOrderAndRestore(*ParentSoundIsAlivePingEntryReturn, SoundWaveIsAlivePingCachedMessage.WaveInstancePlayOrder);
+
 				return;
 			}
 
@@ -1586,9 +1575,21 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FSoundTraceProvider::SetWaveInstancePlayOrderAndRestore(FSoundDashboardEntry& OutEntry, const uint32 InWaveInstancePlayOrder)
+	{
+		// The entry ID depends on WaveInstancePlayOrder, so restore cached state again now that it is set
+		OutEntry.WaveInstancePlayOrder = InWaveInstancePlayOrder;
+		RestoreCachedStateForEntry(OutEntry);
+	}
+
 	void FSoundTraceProvider::RestoreCachedStateForEntry(FSoundDashboardEntry& OutEntry)
 	{
 		const uint64 EntryID = OutEntry.GetEntryID();
+
+		if (!OutEntry.bIsPlotActive)
+		{
+			OutEntry.bIsPlotActive = PlottingSoundEntries.Contains(EntryID);
+		}
 
 		if (const FLinearColor* const CachedColor = PlottingEntryColors.Find(EntryID))
 		{

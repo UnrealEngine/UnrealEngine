@@ -244,6 +244,7 @@ namespace UE::Audio::Insights
 		UE_API void CreatePinnedEntry(TSharedPtr<IDashboardDataTreeViewEntry> Entry);
 		UE_API void UpdatePinnedSection();
 		UE_API void RebuildPinnedSection();
+		void RearmPinnedSectionRebuildIfCached();
 		void SyncPinnedOriginalPlotStates();
 
 #if WITH_EDITOR

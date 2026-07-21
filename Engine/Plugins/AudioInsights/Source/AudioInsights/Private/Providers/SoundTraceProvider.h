@@ -57,6 +57,7 @@ namespace UE::Audio::Insights
 		void ResetDataBuffersRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
 		void RestoreCachedStateForEntry(FSoundDashboardEntry& OutEntry);
+		void SetWaveInstancePlayOrderAndRestore(FSoundDashboardEntry& OutEntry, const uint32 InWaveInstancePlayOrder);
 
 		FSoundMessages TraceMessages;
 
