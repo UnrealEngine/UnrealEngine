@@ -671,9 +671,10 @@ public:
 		return VertexBoneWeights.GetByteCount();
 	}
 
-protected:
+public:
 
-	// interpolation functions; default implementation assumes your attributes can be interpolated as reals
+	// interpolation functions; default implementation assumes your attributes can be interpolated as reals.
+	// Note the target and source slots must already be allocated
 
 	/** Set the value at an Attribute to be a linear interpolation of two other Attributes */
 	void SetBoneWeightsFromLerp(int SetAttribute, int AttributeA, int AttributeB, double Alpha)
