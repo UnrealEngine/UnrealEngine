@@ -52,7 +52,7 @@ namespace Metasound::Editor
 			return nullptr;
 		}
 
-		const UMetasoundEditorGraphNode* MetaSoundNode = Cast<UMetasoundEditorGraphNode>(InPin->GetOwningNode());
+		const UMetasoundEditorGraphNode* MetaSoundNode = Cast<UMetasoundEditorGraphNode>(InPin->GetOwningNodeUnchecked());
 		if (!MetaSoundNode)
 		{
 			return nullptr;
