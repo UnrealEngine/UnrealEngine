@@ -6117,20 +6117,22 @@ void FAudioDevice::RemoveActiveSound(FActiveSound* ActiveSound)
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 	if (bChannelEnabled)
 	{
-		const TObjectPtr<UObject> SoundObjectPtr = Audio::Trace::Util::GetSoundObjectPointer(*ActiveSound);
-		if (SoundObjectPtr)
-		{
-			UE_TRACE_LOG(Audio, SoundStop, AudioChannel)
-				<< SoundStop.DeviceId(ActiveSound->AudioDevice->DeviceID)
-				<< SoundStop.Timestamp(FPlatformTime::Cycles64())
-				<< SoundStop.PlayOrder(ActiveSound->PlayOrder)
-				<< SoundStop.AssetPath(*SoundObjectPtr->GetPathName())
-				<< SoundStop.EventLogName(*Audio::Trace::EventLog::ID::SoundStop)
-				<< SoundStop.SoundClassName(*Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
-				<< SoundStop.ActorLabel(*Audio::Trace::Util::GetOwnerActorLabel(*ActiveSound))
-				<< SoundStop.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*ActiveSound).ToString())
-				<< SoundStop.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(*ActiveSound));
-		}
+		// Always trace the stop even when the asset is unresolvable (e.g. deleted mid-play); the Sound Dashboard retires entries by PlayOrder.
+		const UObject* const SoundObjectPtr = ActiveSound->GetSound();
+
+		const FString AssetPath = SoundObjectPtr ? SoundObjectPtr->GetPathName() : FString();
+		const FString SoundClassName = Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr ? SoundObjectPtr->GetClass() : nullptr);
+
+		UE_TRACE_LOG(Audio, SoundStop, AudioChannel)
+			<< SoundStop.DeviceId(ActiveSound->AudioDevice->DeviceID)
+			<< SoundStop.Timestamp(FPlatformTime::Cycles64())
+			<< SoundStop.PlayOrder(ActiveSound->PlayOrder)
+			<< SoundStop.AssetPath(*AssetPath)
+			<< SoundStop.EventLogName(*Audio::Trace::EventLog::ID::SoundStop)
+			<< SoundStop.SoundClassName(*SoundClassName)
+			<< SoundStop.ActorLabel(*Audio::Trace::Util::GetOwnerActorLabel(*ActiveSound))
+			<< SoundStop.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*ActiveSound).ToString())
+			<< SoundStop.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(*ActiveSound));
 	}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
