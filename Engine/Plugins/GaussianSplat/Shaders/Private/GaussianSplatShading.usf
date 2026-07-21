@@ -69,15 +69,6 @@ RWBuffer<uint> RWSortKeys;
 RWBuffer<uint> RWSortValues;
 uint SortKeyFrontToBack;
 uint SortKeyBits;
-#endif
-
-#ifndef GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
-#define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE 0
-#endif
-
-#if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
-RWBuffer<uint> RWSplatCount;
-#endif
 
 uint GetSortKeySentinel()
 {
@@ -101,6 +92,15 @@ uint ComputeSortKey(float4 ClipPosition, float ViewZ)
 	const uint QuantizedValue = min((uint) (Dist01 * (float) MaxValue + 0.5f), MaxValue);
 	return SortKeyFrontToBack ? QuantizedValue : (MaxValue - QuantizedValue);
 }
+#endif
+
+#ifndef GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
+#define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE 0
+#endif
+
+#if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
+RWBuffer<uint> RWSplatCount;
+#endif
 
 FGaussianSplatData UnpackFloatBufferData(int BufferIndex)
 {
