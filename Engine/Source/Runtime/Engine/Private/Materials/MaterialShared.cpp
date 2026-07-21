@@ -6030,7 +6030,7 @@ static bool RemapParameterLayerIndex(TArrayView<const int32> IndexRemap, const T
 	return false;
 }
 
-void FMaterialParameterInfo::AppendString(FString& Out) const
+void FMaterialParameterInfo::AppendString(FUtf8StringBuilderBase& Out) const
 {
 	FShaderKeyGenerator KeyGen(Out);
 	Append(KeyGen);
@@ -7460,7 +7460,7 @@ FString DescribeShaderParameterDifferences(
 		Result.Appendf(TEXT("FMaterialShaderParametersBase: %d difference(s) between %s and %s."), DiffCount, LabelA, LabelB);
 	}
 
-	return FString(Result.ToView());
+	return FString(Result);
 }
 
 const TArray<TObjectPtr<UObject>>& FEditorMaterialResourceBase::GetMatDefaultTextures() const
@@ -7564,7 +7564,7 @@ public:
 		}
 		else
 		{
-			FString MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(this), GetShaderPlatform(), false);
+			FUtf8String MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(this), GetShaderPlatform(), false);
 			FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, UsedStaticParams, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, nullptr, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
 			EHLSLMaterialTranslatorResult Result = MaterialTranslator.Translate(false);
 

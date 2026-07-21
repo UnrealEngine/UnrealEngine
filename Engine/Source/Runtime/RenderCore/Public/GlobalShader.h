@@ -49,7 +49,7 @@ public:
 	RENDERCORE_API FGlobalShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform);
 
 	/** Append to a string that will be used as a DDC key. */
-	RENDERCORE_API void AppendKeyString(FString& KeyString, const TArray<FShaderTypeDependency>& Dependencies) const;
+	RENDERCORE_API void AppendKeyString(FUtf8StringBuilderBase& KeyString, const TArray<FShaderTypeDependency>& Dependencies) const;
 
 	const TMap<FString, TArray<FShaderTypeDependency>>& GetShaderFilenameToDependeciesMap() const { return ShaderFilenameToDependenciesMap; }
 

@@ -578,7 +578,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 	ERHIFeatureLevel::Type InFeatureLevel,
 	const ITargetPlatform* InTargetPlatform, //if InTargetPlatform is nullptr, we use the current active
 	const FSubstrateCompilationConfig* InSubstrateCompilationConfig,
-	const FString& MaterialTranslationDDCKeyString)
+	const FUtf8String& MaterialTranslationDDCKeyString)
 :	ShaderFrequency(SF_Pixel)
 ,	MaterialProperty(MP_EmissiveColor)
 ,	CurrentScopeChunks(nullptr)
@@ -708,7 +708,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 	EnvironmentDefines.Reset(new FEnvironmentDefines);
 
 	// Hash the DDC key string and store the result for DDC retrieval.
-	DDCKeyHash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(MaterialTranslationDDCKeyString)));
+	DDCKeyHash = FIoHash::HashBuffer(MakeMemoryView(MaterialTranslationDDCKeyString));
 }
 
 FHLSLMaterialTranslator::~FHLSLMaterialTranslator()

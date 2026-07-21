@@ -48,7 +48,7 @@ struct FMaterialLayersFunctionsID
 	void UpdateHash(FXxHash64Builder& HashState) const;
 
 	//TODO: Investigate whether this is really required given it is only used by FMaterialShaderMapId AND that one also uses UpdateHash
-	void AppendKeyString(FString& KeyString) const;
+	void AppendKeyString(FUtf8StringBuilderBase& KeyString) const;
 	void Append(FShaderKeyGenerator& KeyGen) const;
 	#endif
 };

@@ -417,7 +417,7 @@ public:
 	static ENGINE_API void GenerateBrdfHeaders(const EShaderPlatform Platform);
 	static ENGINE_API void GenerateBrdfHeaders(const FName& ShaderFormat);
 	static void ApplyDerivedDefines(FShaderCompilerEnvironment& OutEnvironment, FShaderCompilerEnvironment* SharedEnvironment, const EShaderPlatform Platform);
-	static void AppendGBufferDDCKeyString(const EShaderPlatform Platform, FString& KeyString);
+	static void AppendGBufferDDCKeyString(const EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString);
 	static void AppendGBufferDDCKey(const EShaderPlatform Platform, FShaderKeyGenerator& KeyGen);
 	static ENGINE_API void WriteGBufferInfoAutogen(EShaderPlatform TargetPlatform, ERHIFeatureLevel::Type FeatureLevel);
 

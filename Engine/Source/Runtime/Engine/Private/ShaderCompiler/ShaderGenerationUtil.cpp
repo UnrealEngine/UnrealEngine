@@ -2061,7 +2061,7 @@ void FShaderCompileUtilities::ApplyDerivedDefines(FShaderCompilerEnvironment& Ou
 	}
 }
 
-void FShaderCompileUtilities::AppendGBufferDDCKeyString(const EShaderPlatform Platform, FString& KeyString)
+void FShaderCompileUtilities::AppendGBufferDDCKeyString(const EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString)
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	AppendGBufferDDCKey(Platform, KeyGen);

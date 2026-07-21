@@ -152,7 +152,7 @@ public:
 	static ENGINE_API FGuid GetDefaultID();
 
 	/** Appends a hash of the property map intended for use with the DDC key */
-	static ENGINE_API void AppendDDCKeyString(FString& String);
+	static ENGINE_API void AppendDDCKeyString(FUtf8StringBuilderBase& String);
 	static ENGINE_API void AppendDDCKey(FShaderKeyGenerator& KeyGen);
 
 	/** Appends a new attribute definition to the custom output list */

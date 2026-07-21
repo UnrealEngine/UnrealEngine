@@ -172,7 +172,7 @@ struct FPlatformTypeLayoutParameters
 	 * Since layout parameters are part of e.g. material shadermap ID, they should result in two different DDC entries for two different IDs,
 	 * even if binary layouts happen to be compatible.
 	 */
-	CORE_API void AppendKeyString(FString& KeyString) const;
+	CORE_API void AppendKeyString(FUtf8StringBuilderBase& KeyString) const;
 	CORE_API void Append(FShaderKeyGenerator& KeyGen) const;
 
 private:

@@ -9,6 +9,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/PathViews.h"
+#include "Misc/StringBuilder.h"
 #include "NiagaraCompilationTypes.h"
 #include "NiagaraDigestDatabase.h"
 #include "NiagaraEmitter.h"
@@ -191,19 +192,20 @@ namespace NiagaraCompilationTasksImpl
 
 		FName Format = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
 
-		FString KeyString;
-		KeyString.Reserve(1024);
+		TUtf8StringBuilder<1024> KeyString;
 
-		Format.ToString(KeyString);
-		KeyString.Appendf(TEXT("_%d_"), GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
+		Format.AppendString(KeyString);
+		KeyString << '_';
+		KeyString << GetTargetPlatformManagerRef().ShaderFormatVersion(Format);
+		KeyString << '_';
 		ShaderMapAppendKeyString(ShaderPlatform, KeyString);
 		ShaderMapId.AppendKeyString(KeyString);
-		KeyString.AppendChar(TCHAR('_'));
-		KeyString.Append(ScriptPath);
-		KeyString.AppendChar(TCHAR('_'));
-		KeyString.Append(NIAGARASHADERMAP_DERIVEDDATA_VER);
+		KeyString << '_';
+		KeyString << ScriptPath;
+		KeyString << '_';
+		KeyString << NIAGARASHADERMAP_DERIVEDDATA_VER;
 
-		return { GetNiagaraDDCBucket(), FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
+		return { GetNiagaraDDCBucket(), FIoHash::HashBuffer(MakeMemoryView(KeyString)) };
 	}
 
 	static bool ValidateExecData(const UNiagaraScript* Script, const FNiagaraVMExecutableData& ExecData, FString& ErrorString)

@@ -32,7 +32,7 @@ public:
 	/** Constructor that writes the appended data to a hash function. */
 	inline FShaderKeyGenerator(TUniqueFunction<void(const void* Data, uint64 Size)>&& InResultFunc);
 	/** Constructor that writes the appended data to a long human-readable debug string. */
-	inline FShaderKeyGenerator(FString& InResultString);
+	inline FShaderKeyGenerator(FUtf8StringBuilderBase& InResultBuilder);
 	inline ~FShaderKeyGenerator();
 
 	/**
@@ -46,7 +46,7 @@ public:
 	/** Must not be called unless IsBinary is true. Append data directly to the hash function. */
 	inline void BinaryAppend(const void* Data, uint64 Size);
 	/** Must not be called unless IsText is true. Return a modifiable reference to the string being written. */
-	inline FString& TextGetResultString();
+	inline FUtf8StringBuilderBase& TextGetResultString();
 
 	/** Append arbitrary text to the output string or hash function. */
 	inline void Append(FStringView Value);
@@ -57,17 +57,17 @@ public:
 	inline void Append(const TCHAR* Value);
 	/** Convert the FName to text (case-sensitive) and append it to the output string or hash function. */
 	inline void Append(FName Value);
-	/** Appendf the integer to the output string or pass it as binary data to the hash function. */
+	/** Append the integer to the output string or pass it as binary data to the hash function. */
 	inline void Append(int64 Value);
-	/** Appendf the integer to the output string or pass it as binary data to the hash function. */
+	/** Append the integer to the output string or pass it as binary data to the hash function. */
 	inline void Append(uint64 Value);
-	/** Appendf the integer to the output string or pass it as binary data to the hash function. */
+	/** Append the integer to the output string or pass it as binary data to the hash function. */
 	inline void Append(int32 Value);
-	/** Appendf the integer to the output string or pass it as binary data to the hash function. */
+	/** Append the integer to the output string or pass it as binary data to the hash function. */
 	inline void Append(uint32 Value);
-	/** Appendf the integer to the output string, using %X format, or pass it as binary data to the hash function. */
+	/** Append the integer to the output string, using uppercase hex, or pass it as binary data to the hash function. */
 	inline void AppendHex(uint32 Value);
-	/** Appendf 0 or 1 to the output string or pass a 0 or 1 uint8 the hash function. */
+	/** Append 0 or 1 to the output string or pass a 0 or 1 uint8 the hash function. */
 	inline void AppendBoolInt(bool Value);
 	/** Append Value to the output string (equivalent to LexToString) or pass it as binary data to the hash function. */
 	CORE_API void Append(const FBlake3Hash& Value);
@@ -92,7 +92,7 @@ private:
 
 private:
 	TUniqueFunction<void(const void* Data, uint64 Size)> ResultFunc;
-	FString* ResultString = nullptr;
+	FUtf8StringBuilderBase* ResultString = nullptr;
 	EOutputType OutputType = EOutputType::Text;
 };
 
@@ -130,8 +130,8 @@ inline FShaderKeyGenerator::FShaderKeyGenerator(TUniqueFunction<void(const void*
 {
 }
 
-inline FShaderKeyGenerator::FShaderKeyGenerator(FString& InResultString)
-	: ResultString(&InResultString)
+inline FShaderKeyGenerator::FShaderKeyGenerator(FUtf8StringBuilderBase& InResultBuilder)
+	: ResultString(&InResultBuilder)
 	, OutputType(EOutputType::Text)
 {
 }
@@ -155,10 +155,43 @@ inline void FShaderKeyGenerator::BinaryAppend(const void* Data, uint64 Size)
 	ResultFunc(Data, Size);
 }
 
-inline FString& FShaderKeyGenerator::TextGetResultString()
+inline FUtf8StringBuilderBase& FShaderKeyGenerator::TextGetResultString()
 {
 	check(IsText());
 	return *ResultString;
+}
+
+namespace UE::Shaders::Private
+{
+// Integer/hex appends for the UTF-8 key output. Written directly as ASCII bytes, byte-identical to the
+// %d/%u/%lld/%llu (decimal) and %X (uppercase hex) printf formats previously used.
+inline void AppendDecimal(FUtf8StringBuilderBase& Out, uint64 Value, bool bNegative)
+{
+	UTF8CHAR Buffer[24];
+	int32 Index = UE_ARRAY_COUNT(Buffer);
+	do
+	{
+		Buffer[--Index] = UTF8CHAR('0' + (Value % 10));
+		Value /= 10;
+	} while (Value != 0);
+	if (bNegative)
+	{
+		Buffer[--Index] = UTF8CHAR('-');
+	}
+	Out.Append(FUtf8StringView(Buffer + Index, UE_ARRAY_COUNT(Buffer) - Index));
+}
+inline void AppendHex(FUtf8StringBuilderBase& Out, uint32 Value)
+{
+	// Matches the %X format: uppercase, no padding, "0" for zero.
+	UTF8CHAR Buffer[8];
+	int32 Index = UE_ARRAY_COUNT(Buffer);
+	do
+	{
+		Buffer[--Index] = UTF8CHAR("0123456789ABCDEF"[Value & 0xFu]);
+		Value >>= 4;
+	} while (Value != 0);
+	Out.Append(FUtf8StringView(Buffer + Index, UE_ARRAY_COUNT(Buffer) - Index));
+}
 }
 
 inline void FShaderKeyGenerator::Append(FStringView Value)
@@ -204,7 +237,7 @@ inline void FShaderKeyGenerator::Append(int64 Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->Appendf(TEXT("%" INT64_FMT), Value);
+		UE::Shaders::Private::AppendDecimal(*ResultString, Value < 0 ? uint64(-(Value + 1)) + 1 : uint64(Value), Value < 0);
 		return;
 	case EOutputType::Binary:
 		ResultFunc(&Value, sizeof(Value));
@@ -219,7 +252,7 @@ inline void FShaderKeyGenerator::Append(uint64 Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->Appendf(TEXT("%" UINT64_FMT), Value);
+		UE::Shaders::Private::AppendDecimal(*ResultString, Value, false);
 		return;
 	case EOutputType::Binary:
 		ResultFunc(&Value, sizeof(Value));
@@ -234,7 +267,7 @@ inline void FShaderKeyGenerator::Append(int32 Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->Appendf(TEXT("%d"), Value);
+		UE::Shaders::Private::AppendDecimal(*ResultString, Value < 0 ? uint64(-(int64(Value))) : uint64(Value), Value < 0);
 		return;
 	case EOutputType::Binary:
 		ResultFunc(&Value, sizeof(Value));
@@ -249,7 +282,7 @@ inline void FShaderKeyGenerator::Append(uint32 Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->Appendf(TEXT("%u"), Value);
+		UE::Shaders::Private::AppendDecimal(*ResultString, Value, false);
 		return;
 	case EOutputType::Binary:
 		ResultFunc(&Value, sizeof(Value));
@@ -264,7 +297,7 @@ inline void FShaderKeyGenerator::AppendHex(uint32 Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->Appendf(TEXT("%X"), Value);
+		UE::Shaders::Private::AppendHex(*ResultString, Value);
 		return;
 	case EOutputType::Binary:
 		ResultFunc(&Value, sizeof(Value));
@@ -279,7 +312,7 @@ inline void FShaderKeyGenerator::AppendBoolInt(bool Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->AppendChar(Value ? '1' : '0');
+		ResultString->AppendChar(Value ? UTF8CHAR('1') : UTF8CHAR('0'));
 		return;
 	case EOutputType::Binary:
 	{
@@ -312,7 +345,7 @@ inline void FShaderKeyGenerator::AppendSeparator()
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->AppendChar('_');
+		ResultString->AppendChar(UTF8CHAR('_'));
 		return;
 	case EOutputType::Binary:
 		// Binary output ignores DebugText; Separator is a type of DebugText
@@ -374,4 +407,3 @@ operator<<(FShaderKeyGenerator& KeyGen, const T& Value)
 	Append(KeyGen, Value);
 	return KeyGen;
 }
-

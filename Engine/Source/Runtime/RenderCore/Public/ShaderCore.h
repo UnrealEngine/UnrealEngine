@@ -1744,7 +1744,7 @@ class FVertexFactoryTypeDependency;
 extern RENDERCORE_API void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderTypeDependency> ShaderTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
-	FString& OutKeyString,
+	FUtf8StringBuilderBase& OutKeyString,
 	bool bIncludeSourceHashes = true);
 
 extern RENDERCORE_API void AppendKeyStringShaderDependencies(
@@ -1752,7 +1752,7 @@ extern RENDERCORE_API void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
-	FString& OutKeyString,
+	FUtf8StringBuilderBase& OutKeyString,
 	bool bIncludeSourceHashes = true);
 extern RENDERCORE_API void AppendShaderDependencies(
 	FShaderKeyGenerator& KeyGen,

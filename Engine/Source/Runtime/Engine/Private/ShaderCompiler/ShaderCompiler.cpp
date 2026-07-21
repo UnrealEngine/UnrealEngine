@@ -5696,7 +5696,7 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 
 					if (UNLIKELY(ShouldDumpShaderDDCKeys()))
 					{
-						const FString DataKey = GetGlobalShaderMapKeyString(ShaderMapId, Platform, ShaderFilenameDependencies.Value);
+						const FString DataKey = FString(GetGlobalShaderMapKeyString(ShaderMapId, Platform, ShaderFilenameDependencies.Value));
 						// For global shaders, we dump the key multiple times (once for each shader type) so they will live on disk alongside
 						// other shader debug artifacts.
 						for (const FShaderTypeDependency& ShaderTypeDependency : ShaderFilenameDependencies.Value)

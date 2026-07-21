@@ -1553,7 +1553,7 @@ public:
 	void UpdateFromParameterSet(const FStaticParameterSet& StaticParameters);
 
 	/** Appends string representations of this Id to a key string. */
-	void AppendKeyString(FString& KeyString, bool bIncludeSourceAndMaterialState = true,
+	void AppendKeyString(FUtf8StringBuilderBase& KeyString, bool bIncludeSourceAndMaterialState = true,
 		bool bIncludeKeyStringShaderDependencies = true) const;
 	void RecordAndEmit(FMaterialKeyGeneratorContext& Context);
 

@@ -54,7 +54,7 @@ extern ENGINE_API FString GetShadingModelFieldString(FMaterialShadingModelField 
 extern ENGINE_API FString GetBlendModeString(EBlendMode BlendMode);
 
 #if WITH_EDITOR
-extern ENGINE_API FString GetMaterialShaderMapKeyString(
+extern ENGINE_API FUtf8String GetMaterialShaderMapKeyString(
 	const FMaterialShaderMapId& ShaderMapId,
 	const FConservativeShaderParameters& ShaderParameters,
 	EShaderPlatform Platform,

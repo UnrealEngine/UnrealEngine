@@ -113,7 +113,7 @@ FArchive& FPlatformTypeLayoutParameters::Serialize(FArchive& Ar)
 	return Ar << MaxFieldAlignment << Flags;
 }
 
-void FPlatformTypeLayoutParameters::AppendKeyString(FString& KeyString) const
+void FPlatformTypeLayoutParameters::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	Append(KeyGen);
@@ -130,8 +130,8 @@ void FPlatformTypeLayoutParameters::Append(FShaderKeyGenerator& KeyGen) const
 	}
 	else
 	{
-		KeyGen.TextGetResultString() +=
-			FString::Printf(TEXT("FL_%08x_MFA_%08x_V_" MEMORYIMAGE_DERIVEDDATA_VER_ANSI), Flags, MaxFieldAlignment);
+		KeyGen.TextGetResultString().Appendf(
+			UTF8TEXT("FL_%08x_MFA_%08x_V_" MEMORYIMAGE_DERIVEDDATA_VER_ANSI), Flags, MaxFieldAlignment);
 	}
 }
 

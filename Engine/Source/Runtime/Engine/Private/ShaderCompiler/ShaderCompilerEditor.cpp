@@ -10,6 +10,7 @@
 #include "ShaderCompilerPrivate.h"
 
 #include "CoreMinimal.h"
+#include "Containers/Utf8String.h"
 #include "GlobalShader.h"
 #include "ShaderSymbolExport.h"
 #include "ShaderSymbolsCacheManager.h"
@@ -173,13 +174,21 @@ FShader* FGlobalShaderTypeCompiler::FinishCompileShader(const FGlobalShaderType*
 	return Shader;
 }
 
-FString GetGlobalShaderMapKeyString(const FGlobalShaderMapId& ShaderMapId, EShaderPlatform Platform, TArray<FShaderTypeDependency> const& Dependencies)
+FUtf8String GetGlobalShaderMapKeyString(const FGlobalShaderMapId& ShaderMapId, EShaderPlatform Platform, TArray<FShaderTypeDependency> const& Dependencies)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetGlobalShaderMapKeyString);
 	FName Format = LegacyShaderPlatformToShaderFormat(Platform);
-	FString ShaderMapKeyString = Format.ToString() + TEXT("_") + FString(FString::FromInt(GetTargetPlatformManagerRef().ShaderFormatVersion(Format))) + TEXT("_");
-	ShaderMapAppendKeyString(Platform, ShaderMapKeyString);
-	ShaderMapId.AppendKeyString(ShaderMapKeyString, Dependencies);
+
+	TUtf8StringBuilder<1024> Builder;
+	Builder << UTF8TEXTVIEW("GSM_");
+	GetGlobalShaderMapDDCGuid().AppendString(Builder, EGuidFormats::Digits);
+	Builder << '_';
+	Builder << Format;
+	Builder << '_';
+	Builder << int32(GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
+	Builder << '_';
+	ShaderMapAppendKeyString(Platform, Builder);
+	ShaderMapId.AppendKeyString(Builder, Dependencies);
 
 	const EShaderPermutationFlags PermutationFlags = ShaderMapId.GetShaderPermutationFlags();
 
@@ -203,9 +212,9 @@ FString GetGlobalShaderMapKeyString(const FGlobalShaderMapId& ShaderMapId, EShad
 	TStringBuilder<sizeof(TCHAR) * (sizeof(FBlake3Hash::ByteArray) * 2 + 6)> EnvHashString;
 	EnvHashString << "_EMH_" << Hasher.Finalize() << "_";
 	check(EnvHashString.GetAllocatedSize() == 0);
-	ShaderMapKeyString.Append(EnvHashString.ToView());
+	Builder << EnvHashString.ToView();
 
-	return FString::Printf(TEXT("%s_%s_%s"), TEXT("GSM"), *GetGlobalShaderMapDDCGuid().ToString(), *ShaderMapKeyString);
+	return FUtf8String(Builder);
 }
 
 /** Creates a string key for the derived data cache entry for the global shader map. */
@@ -213,9 +222,9 @@ UE::DerivedData::FCacheKey GetGlobalShaderMapKey(const FGlobalShaderMapId& Shade
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetGlobalShaderMapKey);
 
-	const FString DataKey = GetGlobalShaderMapKeyString(ShaderMapId, Platform, Dependencies);
+	const FUtf8String DataKey = GetGlobalShaderMapKeyString(ShaderMapId, Platform, Dependencies);
 	static const UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("GlobalShaderMap"), TEXTVIEW("GlobalShader"));
-	return {Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(DataKey)))};
+	return {Bucket, FIoHash::HashBuffer(MakeMemoryView(DataKey))};
 }
 
 UE::FSharedString GetGlobalShaderMapName(const FGlobalShaderMapId& ShaderMapId, EShaderPlatform Platform, const FString& Key)

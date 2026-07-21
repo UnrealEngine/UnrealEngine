@@ -50,7 +50,7 @@ public:
 	ENGINE_API FMaterialKeyGeneratorContext(TUniqueFunction<void(const void* Data, uint64 Size)>&& HashFunction,
 		EShaderPlatform InShaderPlatform);
 	/** Construct a Context that is emitting variables into a text-formatted shader DDC key. */
-	ENGINE_API FMaterialKeyGeneratorContext(FString& InResultString, EShaderPlatform InShaderPlatform);
+	ENGINE_API FMaterialKeyGeneratorContext(FUtf8StringBuilderBase& InResultBuilder, EShaderPlatform InShaderPlatform);
 	/** Construct a Context that is saving data to compact binary. */
 	ENGINE_API FMaterialKeyGeneratorContext(FCbWriter& InWriter, EShaderPlatform InShaderPlatform);
 	/** Construct a Context that is loading data from compact binary. */

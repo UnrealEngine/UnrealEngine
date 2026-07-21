@@ -567,7 +567,7 @@ void FShaderParametersMetadata::InitializeAllUniformBufferStructs()
 
 #if WITH_EDITOR
 
-void FShaderParametersMetadata::AppendKeyString(FString& OutKeyString) const
+void FShaderParametersMetadata::AppendKeyString(FUtf8StringBuilderBase& OutKeyString) const
 {
 	FShaderKeyGenerator KeyGen(OutKeyString);
 	Append(KeyGen);

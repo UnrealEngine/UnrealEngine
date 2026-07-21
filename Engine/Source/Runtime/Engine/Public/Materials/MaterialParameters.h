@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/MemoryLayout.h"
 #include "UObject/SoftObjectPtr.h"
@@ -61,13 +62,13 @@ struct FMaterialParameterInfo
 
 	explicit FMaterialParameterInfo(const struct FMemoryImageMaterialParameterInfo& Rhs);
 
-	ENGINE_API void AppendString(FString& Out) const;
+	ENGINE_API void AppendString(FUtf8StringBuilderBase& Out) const;
 	ENGINE_API void Append(FShaderKeyGenerator& KeyGen) const;
 	FString ToString() const
 	{
-		FString Out;
+		TUtf8StringBuilder<256> Out;
 		AppendString(Out);
-		return Out;
+		return FString(Out);
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FMaterialParameterInfo& Ref)

@@ -3930,7 +3930,7 @@ FSHAHash GetShaderTypeLayoutHash(const FTypeLayoutDesc& TypeDesc, FPlatformTypeL
 void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderTypeDependency> ShaderTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
-	FString& OutKeyString,
+	FUtf8StringBuilderBase& OutKeyString,
 	bool bIncludeSourceHashes)
 {
 	// Simplified interface if we only have ShaderTypeDependencies
@@ -3948,7 +3948,7 @@ void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
-	FString& OutKeyString,
+	FUtf8StringBuilderBase& OutKeyString,
 	bool bIncludeSourceHashes)
 {
 	FShaderKeyGenerator KeyGen(OutKeyString);

@@ -13,6 +13,8 @@
 #include "ShaderCompiler.h"
 #include "ShaderCacheSandbox.h"
 #include "ShaderSerialization.h"
+#include "Misc/StringBuilder.h"
+#include "String/BytesToHex.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -135,7 +137,7 @@ bool FOpenColorIOShaderMapId::operator==(const FOpenColorIOShaderMapId& InRefere
 
 #if WITH_EDITOR
 
-void FOpenColorIOShaderMapId::AppendKeyString(FString& OutKeyString) const
+void FOpenColorIOShaderMapId::AppendKeyString(FUtf8StringBuilderBase& OutKeyString) const
 {
 	OutKeyString.Append(ShaderCodeAndConfigHash);
 	OutKeyString.AppendChar('_');
@@ -143,7 +145,7 @@ void FOpenColorIOShaderMapId::AppendKeyString(FString& OutKeyString) const
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FOpenColorIOShaderMapContent>(), LayoutParams);
 		OutKeyString.AppendChar('_');
-		LayoutHash.AppendString(OutKeyString);
+		UE::String::BytesToHex(LayoutHash.Hash, OutKeyString);
 		OutKeyString.AppendChar('_');
 	}
 
@@ -242,26 +244,29 @@ FOpenColorIOShaderMap* FOpenColorIOShaderMap::FindId(const FOpenColorIOShaderMap
 
 #if WITH_EDITOR
 
-void OpenColorIOShaderMapAppendKeyString(EShaderPlatform InPlatform, FString& OutKeyString)
+void OpenColorIOShaderMapAppendKeyString(EShaderPlatform InPlatform, FUtf8StringBuilderBase& OutKeyString)
 {
 	//Keep library version in the DDC key to invalidate it once we move to a new library
-	OutKeyString += TEXT("OCIOVersion");
-	OutKeyString += OpenColorIOWrapper::GetVersion();
-	OutKeyString += TEXT("_");
+	OutKeyString << UTF8TEXTVIEW("OCIOVersion");
+	OutKeyString << OpenColorIOWrapper::GetVersion();
+	OutKeyString << '_';
 }
 
 /** Creates a derived data cache key for the given OCIO shader map id and platform. */
 static UE::DerivedData::FCacheKey GetOpenColorIOShaderMapKey(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
 {
 	const FName Format = LegacyShaderPlatformToShaderFormat(InPlatform);
-	FString ShaderMapKeyString = Format.ToString() + TEXT("_") + FString(FString::FromInt(GetTargetPlatformManagerRef().ShaderFormatVersion(Format))) + TEXT("_");
+
+	TUtf8StringBuilder<1024> ShaderMapKeyString;
+	Format.AppendString(ShaderMapKeyString);
+	ShaderMapKeyString << '_' << GetTargetPlatformManagerRef().ShaderFormatVersion(Format) << '_';
 	OpenColorIOShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
 	ShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
 	InShaderMapId.AppendKeyString(ShaderMapKeyString);
-	ShaderMapKeyString += OPENCOLORIO_DERIVEDDATA_VER;
+	ShaderMapKeyString << OPENCOLORIO_DERIVEDDATA_VER;
 
 	static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("OpenColorIO"));
-	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(ShaderMapKeyString))) };
+	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(ShaderMapKeyString)) };
 }
 
 void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransformResource* InColorTransform, const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform, TRefCountPtr<FOpenColorIOShaderMap>& InOutShaderMap)

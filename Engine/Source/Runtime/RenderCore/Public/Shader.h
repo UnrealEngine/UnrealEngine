@@ -2837,5 +2837,5 @@ extern RENDERCORE_API bool IsUsingEmulatedUniformBuffers(EShaderPlatform Platfor
 extern RENDERCORE_API bool IsDxcEnabledForPlatform(EShaderPlatform Platform, bool bHlslVersion2021 = false);
 
 /** Appends to KeyString for all shaders. */
-extern RENDERCORE_API void ShaderMapAppendKeyString(EShaderPlatform Platform, FString& KeyString);
+extern RENDERCORE_API void ShaderMapAppendKeyString(EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString);
 extern RENDERCORE_API void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen);

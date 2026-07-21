@@ -212,7 +212,7 @@ bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCo
 static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
 	const FMaterialShaderMapId& ShaderMapId = *Params.ShaderMapId;
-	FString DDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(Params.Material), Params.Material->GetShaderPlatform(), false);
+	FUtf8String DDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(Params.Material), Params.Material->GetShaderPlatform(), false);
 	FHLSLMaterialTranslator Translator(Params.Material, OutCompilationOutput, *Params.StaticParameters, Params.Material->GetShaderPlatform(), Params.Material->GetQualityLevel(), ShaderMapId.FeatureLevel, Params.TargetPlatform, &ShaderMapId.SubstrateCompilationConfig, DDCKeyString);
 	EHLSLMaterialTranslatorResult Result = Translator.Translate(false);
 
@@ -264,10 +264,11 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	// Build the DDC key from the shader map key string plus a MIR-specific suffix.
  	// Bumping the local GMaterialIRTranslationDDCVersion invalidates only MIR entries.
 	// Bumping the legacy MaterialTranslationDDCVersion invalidates both.
-	FString DDCKeyString = GetMaterialShaderMapKeyString(*Params.ShaderMapId, FConservativeShaderParameters(Material), ShaderPlatform, false);
-	DDCKeyString += TEXT("_MIR_");
-	DDCKeyString += GMaterialIRTranslationDDCVersion.ToString(EGuidFormats::Digits);
-	FIoHash const DDCKeyHash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(DDCKeyString)));
+	TUtf8StringBuilder<2048> MirKeyBuilder;
+	MirKeyBuilder << GetMaterialShaderMapKeyString(*Params.ShaderMapId, FConservativeShaderParameters(Material), ShaderPlatform, false);
+	MirKeyBuilder << UTF8TEXTVIEW("_MIR_");
+	GMaterialIRTranslationDDCVersion.AppendString(MirKeyBuilder, EGuidFormats::Digits);
+	FIoHash const DDCKeyHash = FIoHash::HashBuffer(MakeMemoryView(MirKeyBuilder));
 	FCacheKey const DDCCacheKey{ GMaterialIRTranslationDDCBucket, DDCKeyHash };
 
 	if (bVerbose)

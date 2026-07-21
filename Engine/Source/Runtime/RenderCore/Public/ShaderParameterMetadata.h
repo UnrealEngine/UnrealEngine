@@ -421,7 +421,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	RENDERCORE_API void AppendKeyString(FString& OutKeyString) const;
+	RENDERCORE_API void AppendKeyString(FUtf8StringBuilderBase& OutKeyString) const;
 	RENDERCORE_API void Append(FShaderKeyGenerator& KeyGen) const;
 #endif
 

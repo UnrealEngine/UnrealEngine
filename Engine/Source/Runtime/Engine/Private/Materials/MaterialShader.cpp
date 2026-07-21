@@ -208,18 +208,16 @@ FString GetBlendModeString(EBlendMode BlendMode)
 
 #if WITH_EDITOR
 /** Creates a string key for the derived data cache given a shader map id. */
-FString GetMaterialShaderMapKeyString(const FMaterialShaderMapId& ShaderMapId,
+FUtf8String GetMaterialShaderMapKeyString(const FMaterialShaderMapId& ShaderMapId,
 	const FConservativeShaderParameters& ShaderParameters, EShaderPlatform Platform,
 	bool bIncludeKeyStringShaderDependencies)
 {
-	FString ShaderMapKeyString;
-	ShaderMapKeyString.Reserve(1024 * 1024 * 2);
-	FMaterialKeyGeneratorContext Context(ShaderMapKeyString, Platform);
+	TUtf8StringBuilder<2048> ShaderMapKeyBuilder;
+	FMaterialKeyGeneratorContext Context(ShaderMapKeyBuilder, Platform);
 	Context.SetFlags(EMaterialKeyInclude::ShaderDependencies, bIncludeKeyStringShaderDependencies);
 	RecordOrEmitMaterialShaderMapKey(Context, ShaderMapId, ShaderParameters);
-	ShaderMapKeyString.Shrink();
 
-	return ShaderMapKeyString;
+	return FUtf8String(ShaderMapKeyBuilder);
 }
 
 void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
@@ -326,10 +324,10 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 	}
 }
 
-static UE::DerivedData::FCacheKey GetMaterialShaderMapKey(const FStringView MaterialShaderMapKey)
+static UE::DerivedData::FCacheKey GetMaterialShaderMapKey(const FUtf8StringView MaterialShaderMapKey)
 {
 	static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("MaterialShaderMap"), TEXTVIEW("MaterialShader"));
-	return {Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(MaterialShaderMapKey)))};
+	return {Bucket, FIoHash::HashBuffer(MakeMemoryView(MaterialShaderMapKey))};
 }
 
 static UE::FSharedString GetMaterialShaderMapName(const FStringView MaterialPath, const FMaterialShaderMapId& ShaderMapId, const EShaderPlatform Platform)
@@ -763,7 +761,7 @@ void UpdateMaterialShaderCompilingStats(const FMaterial* Material)
 	}
 }
 
-void FStaticParameterBase::AppendKeyString(FString& KeyString) const
+void FStaticParameterBase::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	Append(KeyGen);
@@ -776,7 +774,7 @@ void FStaticParameterBase::Append(FShaderKeyGenerator& KeyGen) const
 	KeyGen.Append(ExpressionGUID);
 }
 
-void FStaticSwitchParameter::AppendKeyString(FString& KeyString) const
+void FStaticSwitchParameter::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	Append(KeyGen);
@@ -788,7 +786,7 @@ void FStaticSwitchParameter::Append(FShaderKeyGenerator& KeyGen) const
 	KeyGen.Append(Value);
 }
 
-void FStaticComponentMaskParameter::AppendKeyString(FString& KeyString) const
+void FStaticComponentMaskParameter::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	Append(KeyGen);
@@ -803,7 +801,7 @@ void FStaticComponentMaskParameter::Append(FShaderKeyGenerator& KeyGen) const
 	KeyGen.AppendBoolInt(A);
 }
 
-void FStaticTerrainLayerWeightParameter::AppendKeyString(FString& KeyString) const
+void FStaticTerrainLayerWeightParameter::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	Append(KeyGen);
@@ -1128,10 +1126,10 @@ void FStaticParameterSet::SetStaticComponentMaskParameterValue(const FMaterialPa
 #if WITH_EDITOR
 FString FSubstrateCompilationConfig::GetShaderMapKeyString() const
 {
-	FString SubStrateCompStr;
-	FShaderKeyGenerator KeyGen(SubStrateCompStr);
+	TUtf8StringBuilder<256> SubStrateCompBuilder;
+	FShaderKeyGenerator KeyGen(SubStrateCompBuilder);
 	Append(KeyGen);
-	return SubStrateCompStr;
+	return FString(SubStrateCompBuilder);
 }
 void FSubstrateCompilationConfig::Append(FShaderKeyGenerator& KeyGen) const
 {
@@ -1695,7 +1693,7 @@ void FMaterialShaderMapId::AppendStaticParameters(FShaderKeyGenerator& KeyGen) c
 	}
 }
 
-void FMaterialShaderMapId::AppendKeyString(FString& KeyString, bool bIncludeSourceAndMaterialState, bool bIncludeKeyStringShaderDependencies) const
+void FMaterialShaderMapId::AppendKeyString(FUtf8StringBuilderBase& KeyString, bool bIncludeSourceAndMaterialState, bool bIncludeKeyStringShaderDependencies) const
 {
 	FMaterialKeyGeneratorContext Context(KeyString, EShaderPlatform::SP_NumPlatforms);
 	Context.SetFlags(EMaterialKeyInclude::SourceAndMaterialState, bIncludeSourceAndMaterialState);
@@ -2083,7 +2081,7 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 		, Platform(InPlatform)
 	{}
 
-	FString								DataKey;
+	FUtf8String							DataKey;
 	FShaderCacheLoadContext				LoadContext;
 	EShaderPlatform						Platform;
 	const FMaterial*					Material = nullptr;
@@ -2124,12 +2122,12 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 
 			check(Material != nullptr);
 
-			const FString InDataKey = GetMaterialShaderMapKeyString(ShaderMap->GetShaderMapId(), FConservativeShaderParameters(Material), Platform, true);
+			const FUtf8String InDataKey = GetMaterialShaderMapKeyString(ShaderMap->GetShaderMapId(), FConservativeShaderParameters(Material), Platform, true);
 
 			if (InDataKey != DataKey)
 			{
-				UE_LOGF(LogMaterial, Warning, "Shader map key recomputed from DDC data: %ls", *InDataKey);
-				UE_LOGF(LogMaterial, Warning, "Shader map key from request: %ls", *DataKey);
+				UE_LOGF(LogMaterial, Warning, "Shader map key recomputed from DDC data: %s", *InDataKey);
+				UE_LOGF(LogMaterial, Warning, "Shader map key from request: %s", *DataKey);
 				UE_LOGF(LogMaterial, Warning, "Cached data size %llu", BytesReceived);
 				checkf(false, TEXT("DDC key constructed from deserialized shadermap does not match request key!"));
 			}
@@ -2183,7 +2181,7 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 				(Material->IsDefaultMaterial() && Material->GetMaterialDomain() == EMaterialDomain::MD_Surface) ||
 				UNLIKELY(!DebugDDCKeyAsset.IsEmpty() && Material->GetAssetName().Contains(DebugDDCKeyAsset)))
 			{	
-				DumpShaderDDCKeyToFile(InPlatform, ShaderMapId.LayoutParams.WithEditorOnly(), *Material->GetDebugGroupName(), Result->DataKey);
+				DumpShaderDDCKeyToFile(InPlatform, ShaderMapId.LayoutParams.WithEditorOnly(), *Material->GetDebugGroupName(), FString(Result->DataKey));
 			}
 
 			bool bCheckCache = true;
@@ -2261,14 +2259,14 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 	FShaderCacheSaveContext Ctx(LegacyShaderPlatformToShaderFormat(GetShaderPlatform()));
 	Serialize(Ctx);
 
-	const FString DataKey = GetMaterialShaderMapKeyString(ShaderMapId, ShaderParameters, GetShaderPlatform());
+	const FUtf8String DataKey = GetMaterialShaderMapKeyString(ShaderMapId, ShaderParameters, GetShaderPlatform());
 
 	using namespace UE::DerivedData;
 	FCacheKey Key = GetMaterialShaderMapKey(DataKey);
 
 	UE::FSharedString RequestName = GetMaterialShaderMapName(GetFriendlyName(), ShaderMapId, GetShaderPlatform());
 	UE_LOGF(LogMaterial, Verbose, "Saved shaders for %ls to DDC (key hash: %ls)", *RequestName, *LexToString(Key.Hash));
-	UE_LOGF(LogMaterial, VeryVerbose, "Full DDC data key for %ls: %ls", *RequestName, *DataKey);
+	UE_LOGF(LogMaterial, VeryVerbose, "Full DDC data key for %ls: %s", *RequestName, *DataKey);
 
 	if (!CVarMaterialShaderMapDump->GetString().IsEmpty() && CVarMaterialShaderMapDump->GetString() == GetFriendlyName())
 	{

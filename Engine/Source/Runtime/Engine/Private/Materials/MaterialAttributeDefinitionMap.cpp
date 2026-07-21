@@ -639,7 +639,7 @@ FString FMaterialAttributeDefinitionMap::GetPinNameFromShadingModelFieldInLock(F
 	return OutPinName;
 }
 
-void FMaterialAttributeDefinitionMap::AppendDDCKeyString(FString& String)
+void FMaterialAttributeDefinitionMap::AppendDDCKeyString(FUtf8StringBuilderBase& String)
 {
 	FShaderKeyGenerator KeyGen(String);
 	AppendDDCKey(KeyGen);

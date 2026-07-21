@@ -15,6 +15,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderSerialization.h"
+#include "String/BytesToHex.h"
 #include "Tasks/Task.h"
 
 /** The global shader map. */
@@ -48,7 +49,7 @@ public:
 		}
 	}
 
-	static void AppendKeyString(FString& KeyString, FName ShaderName, int32 PermutationID, FName IniPlatform, EShaderPlatform ShaderPlatform)
+	static void AppendKeyString(FUtf8StringBuilderBase& KeyString, FName ShaderName, int32 PermutationID, FName IniPlatform, EShaderPlatform ShaderPlatform)
 	{
 		FName ShaderFormat;
 		if (const FPlatformInfo* Platform = GetPlatformInfoAndErrorCheck(ShaderPlatform, ShaderFormat))
@@ -81,7 +82,8 @@ public:
 						HashState.Update((const uint8*)&Define.PermutationID, sizeof(Define.PermutationID));
 					}
 
-					KeyString += HashState.Finalize().ToString();
+					const FSHAHash DefinesHash = HashState.Finalize();
+					UE::String::BytesToHex(DefinesHash.Hash, KeyString);
 				}
 			}
 		}
@@ -468,7 +470,7 @@ FGlobalShaderMapId::FGlobalShaderMapId(EShaderPlatform Platform, const ITargetPl
 	}
 }
 
-void FGlobalShaderMapId::AppendKeyString(FString& KeyString, const TArray<FShaderTypeDependency>& Dependencies) const
+void FGlobalShaderMapId::AppendKeyString(FUtf8StringBuilderBase& KeyString, const TArray<FShaderTypeDependency>& Dependencies) const
 {
 #if WITH_EDITOR
 
@@ -476,16 +478,16 @@ void FGlobalShaderMapId::AppendKeyString(FString& KeyString, const TArray<FShade
 
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FGlobalShaderMapContent>(), LayoutParams);
-		KeyString.AppendChar('_');
-		LayoutHash.AppendString(KeyString);
-		KeyString.AppendChar('_');
+		KeyString.AppendChar(UTF8CHAR('_'));
+		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
+		KeyString.AppendChar(UTF8CHAR('_'));
 	}
 
 	const FName PreferredShaderCodeFormat = FDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(ShaderPlatform);
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
-		KeyString.Append(PreferredShaderCodeFormat.ToString());
-		KeyString.AppendChar('_');
+		KeyString << PreferredShaderCodeFormat;
+		KeyString.AppendChar(UTF8CHAR('_'));
 	}
 
 	AppendKeyStringShaderDependencies(Dependencies, ShaderPipelineTypeDependencies, TConstArrayView<FVertexFactoryTypeDependency>(), LayoutParams, KeyString);

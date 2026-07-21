@@ -1698,7 +1698,7 @@ bool IsUsingEmulatedUniformBuffers(EShaderPlatform Platform)
 	return false;
 }
 
-void ShaderMapAppendKeyString(EShaderPlatform Platform, FString& KeyString)
+void ShaderMapAppendKeyString(EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString)
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	ShaderMapAppendKey(Platform, KeyGen);

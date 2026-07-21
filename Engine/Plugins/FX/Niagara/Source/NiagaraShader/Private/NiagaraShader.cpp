@@ -27,6 +27,8 @@
 #include "NiagaraShaderModule.h"
 #include "NiagaraCustomVersion.h"
 #include "Serialization/ShaderKeyGenerator.h"
+#include "Misc/StringBuilder.h"
+#include "String/BytesToHex.h"
 #include "UObject/UObjectThreadContext.h"
 
 IMPLEMENT_SHADER_TYPE(, FNiagaraShader, TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"),TEXT("SimulateMain"), SF_Compute)
@@ -251,23 +253,23 @@ bool FNiagaraShaderMapId::operator==(const FNiagaraShaderMapId& ReferenceSet) co
 }
 
 #if WITH_EDITOR
-void FNiagaraShaderMapId::AppendKeyString(FString& KeyString) const
+void FNiagaraShaderMapId::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
-	BaseCompileHash.AppendString(KeyString);
-	KeyString.AppendChar('_');
+	UE::String::BytesToHex(BaseCompileHash.Hash, KeyString);
+	KeyString << '_';
 
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FNiagaraShaderMapContent>(), LayoutParams);
-		KeyString.AppendChar('_');
-		LayoutHash.AppendString(KeyString);
-		KeyString.AppendChar('_');
+		KeyString << '_';
+		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
+		KeyString << '_';
 	}
 
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FNiagaraShader>(), LayoutParams);
-		KeyString.AppendChar('_');
-		LayoutHash.AppendString(KeyString);
-		KeyString.AppendChar('_');
+		KeyString << '_';
+		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
+		KeyString << '_';
 	}
 
 	// include the LayoutParams to differentiate between the frozen memory layout differences between platforms
@@ -277,41 +279,45 @@ void FNiagaraShaderMapId::AppendKeyString(FString& KeyString) const
 	GetFeatureLevelName(FeatureLevel, FeatureLevelName);
 
 	FeatureLevelName.AppendString(KeyString);
-	KeyString.AppendChar('_');
-	CompilerVersionID.AppendString(KeyString);
-	KeyString.AppendChar('_');
+	KeyString << '_';
+	CompilerVersionID.AppendString(KeyString, EGuidFormats::Digits);
+	KeyString << '_';
 
 	if (bUsesRapidIterationParams)
 	{
-		KeyString += TEXT("USESRI_");
+		KeyString << UTF8TEXTVIEW("USESRI_");
 	}
 	else
 	{
-		KeyString += TEXT("NORI_");
+		KeyString << UTF8TEXTVIEW("NORI_");
 	}
 
 	// Add base parameters structure
-	KeyString.Appendf(TEXT("%08x"), TShaderParameterStructTypeInfo<FNiagaraShader::FParameters>::GetStructMetadata()->GetLayoutHash());
+	{
+		const uint32 StructLayoutHash = TShaderParameterStructTypeInfo<FNiagaraShader::FParameters>::GetStructMetadata()->GetLayoutHash();
+		const uint8 StructLayoutHashBytes[4] = { uint8(StructLayoutHash >> 24), uint8(StructLayoutHash >> 16), uint8(StructLayoutHash >> 8), uint8(StructLayoutHash) };
+		UE::String::BytesToHexLower(StructLayoutHashBytes, KeyString);
+	}
 
 	// Add additional defines
 	for (const FMemoryImageString& Define : AdditionalDefines)
 	{
-		KeyString.AppendChar('_');
-		KeyString.Append(Define);
+		KeyString << '_';
+		KeyString << Define;
 	}
 
 	// Add additional variables
 	for (const FMemoryImageString& Var : AdditionalVariables)
 	{
-		KeyString.AppendChar('_');
-		KeyString.Append(Var);
+		KeyString << '_';
+		KeyString << Var;
 	}
 
 	// Add any referenced top level compile hashes to the key so that we will recompile when they are changed
 	for (const FSHAHash& Hash : ReferencedCompileHashes)
 	{
-		KeyString.AppendChar('_');
-		Hash.AppendString(KeyString);
+		KeyString << '_';
+		UE::String::BytesToHex(Hash.Hash, KeyString);
 	}
 
 	// Add the inputs for any shaders that are stored inline in the shader map
@@ -522,7 +528,7 @@ FNiagaraShaderMap* FNiagaraShaderMap::FindId(const FNiagaraShaderMapId& ShaderMa
 
 #if WITH_EDITOR
 
-void NiagaraShaderMapAppendKeyString(EShaderPlatform Platform, FString& KeyString)
+void NiagaraShaderMapAppendKeyString(EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString)
 {
 	// does nothing at the moment, but needs to append to keystring if runtime options impacting selection of sim shader permutations are added
 	// for example static switches will need to go here
@@ -534,12 +540,16 @@ static FString GetNiagaraShaderMapKeyString(const FNiagaraShaderMapId& ShaderMap
 	static const FString NIAGARASHADERMAP_DERIVEDDATA_VER = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NIAGARASHADERMAP_DERIVEDDATA_VER).ToString(EGuidFormats::DigitsWithHyphens);
 
 	FName Format = LegacyShaderPlatformToShaderFormat(Platform);
-	FString ShaderMapKeyString = Format.ToString() + TEXT("_") + FString(FString::FromInt(GetTargetPlatformManagerRef().ShaderFormatVersion(Format))) + TEXT("_");
+	TUtf8StringBuilder<1024> ShaderMapKeyString;
+	Format.AppendString(ShaderMapKeyString);
+	ShaderMapKeyString << '_';
+	ShaderMapKeyString << GetTargetPlatformManagerRef().ShaderFormatVersion(Format);
+	ShaderMapKeyString << '_';
 	NiagaraShaderMapAppendKeyString(Platform, ShaderMapKeyString);
 	ShaderMapAppendKeyString(Platform, ShaderMapKeyString);
 	ShaderMapId.AppendKeyString(ShaderMapKeyString);
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyNIAGARASM"), TEXTVIEW("NiagaraShader"));
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("NIAGARASM"), *NIAGARASHADERMAP_DERIVEDDATA_VER, *ShaderMapKeyString);
+	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("NIAGARASM"), *NIAGARASHADERMAP_DERIVEDDATA_VER, *FString(ShaderMapKeyString));
 }
 
 void FNiagaraShaderMap::LoadFromDerivedDataCache(const FNiagaraShaderScript* Script, const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform Platform, FNiagaraShaderMapRef& InOutShaderMap)

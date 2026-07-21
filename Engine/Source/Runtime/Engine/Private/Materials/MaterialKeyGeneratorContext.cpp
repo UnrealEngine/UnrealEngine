@@ -18,14 +18,13 @@ FMaterialKeyGeneratorContext::FMaterialKeyGeneratorContext(
 {
 }
 
-FMaterialKeyGeneratorContext::FMaterialKeyGeneratorContext(FString& InResultString, EShaderPlatform InShaderPlatform)
-	: KeyGen(InResultString)
-	, ShaderFormat(InShaderPlatform < EShaderPlatform::SP_NumPlatforms ? 
+FMaterialKeyGeneratorContext::FMaterialKeyGeneratorContext(FUtf8StringBuilderBase& InResultBuilder, EShaderPlatform InShaderPlatform)
+	: KeyGen(InResultBuilder)
+	, ShaderFormat(InShaderPlatform < EShaderPlatform::SP_NumPlatforms ?
 		LegacyShaderPlatformToShaderFormat(InShaderPlatform) : NAME_None)
 	, ShaderPlatform(InShaderPlatform)
 	, Mode(EMode::Emitting)
 {
-	InResultString.Reserve(16384);
 }
 
 FMaterialKeyGeneratorContext::FMaterialKeyGeneratorContext(FCbWriter& InWriter, EShaderPlatform InShaderPlatform)

@@ -78,7 +78,7 @@ struct FStaticParameterBase
 		HashState.Update((const uint8*)&Override, sizeof(Override));
 	}
 
-	ENGINE_API void AppendKeyString(FString& KeyString) const;
+	ENGINE_API void AppendKeyString(FUtf8StringBuilderBase& KeyString) const;
 	ENGINE_API void Append(FShaderKeyGenerator& KeyGen) const;
 };
 
@@ -131,7 +131,7 @@ struct FStaticSwitchParameter : public FStaticParameterBase
 		HashState.Update((const uint8*)&HashValue, sizeof(HashValue));
 	}
 
-	ENGINE_API void AppendKeyString(FString& KeyString) const;
+	ENGINE_API void AppendKeyString(FUtf8StringBuilderBase& KeyString) const;
 	ENGINE_API void Append(FShaderKeyGenerator& KeyGen) const;
 
 	void GetValue(FMaterialParameterMetadata& OutResult) const
@@ -215,7 +215,7 @@ struct FStaticComponentMaskParameter : public FStaticParameterBase
 		HashState.Update((const uint8*)&Values, sizeof(Values));
 	}
 
-	ENGINE_API void AppendKeyString(FString& KeyString) const;
+	ENGINE_API void AppendKeyString(FUtf8StringBuilderBase& KeyString) const;
 	ENGINE_API void Append(FShaderKeyGenerator& KeyGen) const;
 
 	void GetValue(FMaterialParameterMetadata& OutResult) const
@@ -351,7 +351,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		HashState.Update((const uint8*)*LayerNameString, LayerNameString.Len() * sizeof(TCHAR));
 		HashState.Update((const uint8*)&WeightmapIndex, sizeof(WeightmapIndex));
 	}
-	ENGINE_API void AppendKeyString(FString& KeyString) const;
+	ENGINE_API void AppendKeyString(FUtf8StringBuilderBase& KeyString) const;
 	ENGINE_API void Append(FShaderKeyGenerator& KeyGen) const;
 };
 

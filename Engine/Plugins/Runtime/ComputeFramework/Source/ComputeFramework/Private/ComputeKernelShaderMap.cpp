@@ -10,6 +10,8 @@
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataRequestOwner.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/StringBuilder.h"
+#include "String/BytesToHex.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "RHIShaderFormatDefinitions.inl"
@@ -109,15 +111,15 @@ bool FComputeKernelShaderMapId::operator==(const FComputeKernelShaderMapId& InRe
 }
 
 #if WITH_EDITOR
-void FComputeKernelShaderMapId::AppendKeyString(FString& OutKeyString) const
+void FComputeKernelShaderMapId::AppendKeyString(FUtf8StringBuilderBase& OutKeyString) const
 {
-	OutKeyString.Appendf(TEXT("%llX"), ShaderCodeHash);
+	OutKeyString.Appendf(UTF8TEXT("%llX"), ShaderCodeHash);
 	OutKeyString.AppendChar('_');
 
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FComputeKernelShaderMapContent>(), LayoutParams);
 		OutKeyString.AppendChar('_');
-		LayoutHash.AppendString(OutKeyString);
+		UE::String::BytesToHex(LayoutHash.Hash, OutKeyString);
 		OutKeyString.AppendChar('_');
 	}
 
@@ -238,17 +240,15 @@ static UE::DerivedData::FCacheKey GetComputeKernelShaderMapKey(const FComputeKer
 {
 	const FName Format = LegacyShaderPlatformToShaderFormat(InPlatform);
 
-	TStringBuilder<512> KeyBuilder;
+	TUtf8StringBuilder<512> KeyBuilder;
 	Format.AppendString(KeyBuilder);
-	KeyBuilder << TEXT("_") << COMPUTEKERNEL_DERIVEDDATA_VER << TEXT("_") << GetTargetPlatformManagerRef().ShaderFormatVersion(Format) << TEXT("_");
+	KeyBuilder << '_' << COMPUTEKERNEL_DERIVEDDATA_VER << UTF8TEXTVIEW("_") << GetTargetPlatformManagerRef().ShaderFormatVersion(Format) << '_';
 
-	FString CoreShaderMapKey;
-	ShaderMapAppendKeyString(InPlatform, CoreShaderMapKey);
-	InShaderMapId.AppendKeyString(CoreShaderMapKey);
-	KeyBuilder << CoreShaderMapKey;
+	ShaderMapAppendKeyString(InPlatform, KeyBuilder);
+	InShaderMapId.AppendKeyString(KeyBuilder);
 
 	static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("ComputeKernel"));
-	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyBuilder.ToView()))) };
+	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(KeyBuilder)) };
 }
 
 void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResource* InKernel, const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform, TRefCountPtr<FComputeKernelShaderMap>& InOutShaderMap)

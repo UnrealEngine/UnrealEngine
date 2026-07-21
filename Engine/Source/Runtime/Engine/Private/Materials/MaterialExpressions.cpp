@@ -15398,7 +15398,7 @@ void FMaterialLayersFunctionsID::UpdateHash(FXxHash64Builder& HashState) const
 	HashState.Update((const uint8*)LayerStates.GetData(), LayerStates.Num()*LayerStates.GetTypeSize());
 }
 
-void FMaterialLayersFunctionsID::AppendKeyString(FString& KeyString) const
+void FMaterialLayersFunctionsID::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
 	FShaderKeyGenerator KeyGen(KeyString);
 	Append(KeyGen);
@@ -15499,10 +15499,10 @@ const FMaterialLayersFunctionsID FMaterialLayersFunctionsRuntimeData::GetID(cons
 
 FString FMaterialLayersFunctions::GetStaticPermutationString() const
 {
-	FString StaticKeyString;
+	TUtf8StringBuilder<1024> StaticKeyString;
 	FShaderKeyGenerator KeyGen(StaticKeyString);
 	AppendStaticPermutationKey(KeyGen);
-	return StaticKeyString;
+	return FString(StaticKeyString);
 }
 
 void FMaterialLayersFunctions::AppendStaticPermutationKey(FShaderKeyGenerator& KeyGen) const
