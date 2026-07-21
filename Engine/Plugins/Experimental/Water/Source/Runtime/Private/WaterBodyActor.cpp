@@ -721,11 +721,6 @@ void AWaterBody::PostRegisterAllComponents()
 	}
 }
 
-bool AWaterBody::IsHLODRelevant() const
-{
-	return true;
-}
-
 bool AWaterBody::IsComponentRelevantForNavigation(UActorComponent* Component) const
 {
 	// Wait for the whole setup to be completed before making child components relevant to navigation (i.e. PostRegisterAllComponents).

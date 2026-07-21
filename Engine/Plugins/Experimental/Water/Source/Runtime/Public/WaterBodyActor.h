@@ -75,7 +75,6 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostRegisterAllComponents() override;
-	UE_API virtual bool IsHLODRelevant() const override;
 	UE_API virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const override;
 
 #if WITH_EDITOR
