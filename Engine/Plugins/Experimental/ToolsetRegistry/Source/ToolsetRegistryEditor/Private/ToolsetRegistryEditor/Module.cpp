@@ -7,6 +7,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/MessageLog.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
@@ -129,12 +130,30 @@ namespace UE::ToolsetRegistry::Private
 
 namespace UE::ToolsetRegistry::Private
 {
-	
+	// UToolsetRegistrySettings used to declare config=EditorPerProjectUserSettings. It now uses config=Game
+	// so the settings are checked in and honored at cooked runtime. Any existing values in the old file
+	// are silently ignored -- warn once at startup so downstream projects know to migrate.
+	static void WarnOnStaleUserSettingsSection()
+	{
+		static const TCHAR* StaleSection = TEXT("/Script/ToolsetRegistry.ToolsetRegistrySettings");
+		if (const FConfigSection* Section = GConfig->GetSection(StaleSection, /*Force=*/false, GEditorPerProjectIni))
+		{
+			if (Section->Num() > 0)
+			{
+				UE_LOGF(LogToolsetRegistry, Warning,
+					"Found stale [%ls] section in %ls. UToolsetRegistrySettings now uses "
+					"config=Game -- move this section to Config/DefaultGame.ini or the values will be ignored.",
+					StaleSection, *GEditorPerProjectIni);
+			}
+		}
+	}
 }
 
 
 /*virtual*/ void FToolsetRegistryEditorModule::StartupModule()
 {
+	UE::ToolsetRegistry::Private::WarnOnStaleUserSettingsSection();
+
 	UE::ToolsetRegistry::SetEnableCookedRuntimeSupportCallback(&UE::ToolsetRegistry::Private::OnEnableCookedRuntimeSupport);
 
 	//add each runtime plugin's seed to the cook

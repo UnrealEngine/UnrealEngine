@@ -8,7 +8,7 @@
 
 #include "ToolsetRegistrySettings.generated.h"
 
-UCLASS(config=EditorPerProjectUserSettings, defaultconfig, MinimalAPI, meta=(DisplayName="Toolset Registry"))
+UCLASS(config=Game, defaultconfig, MinimalAPI, meta=(DisplayName="Toolset Registry"))
 class UToolsetRegistrySettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
