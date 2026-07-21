@@ -180,6 +180,7 @@ void FSlate3DRenderer::DrawWindowToTarget_RenderThread(FRDGBuilder& GraphBuilder
 			, .ElementsOffset        = FVector2f(ElementsOffset.X, ElementsOffset.Y)
 			, .Time                  = FGameTime::CreateDilated(Context.RealTimeSeconds, Context.DeltaRealTimeSeconds, Context.WorldTimeSeconds, Context.DeltaTimeSeconds)
 			, .bAllowGammaCorrection = bGammaCorrection
+			, .bAllowColorDeficiencyCorrection = bAllowColorDeficiencyCorrection
 		};
 
 		AddSlateDrawElementsPass(GraphBuilder, *RenderTargetPolicy, DrawElementsInputs, BatchData.GetRenderBatches(), BatchData.GetFirstRenderBatchIndex());
