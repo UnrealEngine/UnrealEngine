@@ -105,8 +105,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBinkMediaPlayerMediaEvent);
  * This class is represents a media URL along with a corresponding media player
  * for exposing media playback functionality to the Engine and to Blueprints.
  */
-UCLASS(BlueprintType, hidecategories=(Object))
-class BINKMEDIAPLAYER_API UBinkMediaPlayer : public UObject, public FTickableGameObject 
+UCLASS(BlueprintType, hidecategories=(Object), MinimalAPI)
+class UBinkMediaPlayer : public UObject, public FTickableGameObject 
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -119,7 +119,7 @@ public:
 	 * @see CanPlay, Pause
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool CanPause() const;
+	BINKMEDIAPLAYER_API bool CanPause() const;
 
 	/**
 	 * Checks whether media playback can be started right now.
@@ -128,7 +128,7 @@ public:
 	 * @see CanPause, Play
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool CanPlay() const;
+	BINKMEDIAPLAYER_API bool CanPlay() const;
 
 	/**
 	 * Gets the media's duration.
@@ -137,7 +137,7 @@ public:
 	 * @see GetTime, Seek
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	FTimespan GetDuration() const;
+	BINKMEDIAPLAYER_API FTimespan GetDuration() const;
 
 	/**
 	 * Gets the media's current playback rate.
@@ -146,7 +146,7 @@ public:
 	 * @see SetRate, SupportsRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	float GetRate() const;
+	BINKMEDIAPLAYER_API float GetRate() const;
 
 	/**
 	 * Gets the media's current playback time.
@@ -155,7 +155,7 @@ public:
 	 * @see GetDuration, Seek
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	FTimespan GetTime() const;
+	BINKMEDIAPLAYER_API FTimespan GetTime() const;
 
 	/**
 	 * Gets the URL of the currently loaded media, if any.
@@ -164,7 +164,7 @@ public:
 	 * @see OpenUrl
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	const FString& GetUrl() const;
+	BINKMEDIAPLAYER_API const FString& GetUrl() const;
 
 	/**
 	 * Checks whether playback is looping.
@@ -182,7 +182,7 @@ public:
 	 * @see CanPause, IsPlaying, IsStopped, Pause
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsPaused() const;
+	BINKMEDIAPLAYER_API bool IsPaused() const;
 
 	/**
 	 * Checks whether playback has started.
@@ -200,7 +200,7 @@ public:
 	 * @see IsPaused, IsPlaying, Stop
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsStopped() const;
+	BINKMEDIAPLAYER_API bool IsStopped() const;
 
 	/**
 	 * Checks whether playback is "GoTo'ing".
@@ -219,7 +219,7 @@ public:
 	 * @see GetUrl
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool OpenUrl( const FString& NewUrl );
+	BINKMEDIAPLAYER_API bool OpenUrl( const FString& NewUrl );
 
 	/**
 	 * Closes the specified media URL.
@@ -240,7 +240,7 @@ public:
 	 * @see CanPause, Play, Rewind, Seek, SetRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Pause();
+	BINKMEDIAPLAYER_API bool Pause();
 
 	/**
 	 * Starts media playback.
@@ -251,7 +251,7 @@ public:
 	 * @see CanPlay, Pause, Rewind, Seek, SetRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Play();
+	BINKMEDIAPLAYER_API bool Play();
 
 	/**
 	 * Rewinds the media to the beginning.
@@ -262,7 +262,7 @@ public:
 	 * @see GetTime, Pause, Play, Seek
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Rewind();
+	BINKMEDIAPLAYER_API bool Rewind();
 
 	/**
 	 * Seeks to the specified playback time.
@@ -272,7 +272,7 @@ public:
 	 * @see GetTime, Rewind
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool Seek( const FTimespan& InTime );
+	BINKMEDIAPLAYER_API bool Seek( const FTimespan& InTime );
 
 	/**
 	 * Enables or disables playback looping.
@@ -292,7 +292,7 @@ public:
 	 * @see GetRate, SupportsRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SetRate( float Rate );
+	BINKMEDIAPLAYER_API bool SetRate( float Rate );
 
 	/**
 	 * Changes the media's volume
@@ -328,7 +328,7 @@ public:
 	 * @see SupportsRate, SupportsSeeking
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SupportsScrubbing() const;
+	BINKMEDIAPLAYER_API bool SupportsScrubbing() const;
 
 	/**
 	 * Checks whether the currently loaded media can jump to a certain position.
@@ -337,7 +337,7 @@ public:
 	 * @see SupportsRate, SupportsScrubbing
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SupportsSeeking() const;
+	BINKMEDIAPLAYER_API bool SupportsSeeking() const;
 
 	/**
 	 * Checks whether this player has been initialized with a media source.
@@ -356,7 +356,7 @@ public:
 
 	/** Gets an event delegate that is invoked when media has been opened or closed. */
 	DECLARE_EVENT(UBinkMediaPlayer, FOnMediaChanged)
-	FOnMediaChanged& OnMediaChanged();
+	BINKMEDIAPLAYER_API FOnMediaChanged& OnMediaChanged();
 
 	/** Holds a delegate that is invoked when a media source has been closed. */
 	UPROPERTY(BlueprintAssignable, Category="Media|BinkMediaPlayer")
@@ -390,7 +390,7 @@ public:
 #endif
 
 	/** Initializes the media player. */
-	void InitializePlayer();
+	BINKMEDIAPLAYER_API void InitializePlayer();
 
 	/** Whether playback should loop when it reaches the end. */
 	UPROPERTY(EditAnywhere, Category=Playback)
@@ -472,10 +472,10 @@ public:
 	bool Open(const FString& Url);
 	void Close();
 	bool IsReady() const { return bnk != NULL; }
-	void UpdateTexture(const UTexture* tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr);
+	BINKMEDIAPLAYER_API void UpdateTexture(const UTexture* tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr);
 
 
-	FIntPoint GetDimensions() const;
+	BINKMEDIAPLAYER_API FIntPoint GetDimensions() const;
 	float GetFrameRate() const;
 
 	struct BINK *bnk;              // HBINK handle (struct BINK* as defined in binktiny.h)

@@ -87,7 +87,6 @@ bool UBinkMediaPlayer::CanPause() const { return IsPlaying(); }
 bool UBinkMediaPlayer::CanPlay() const { return IsReady(); }
 bool UBinkMediaPlayer::IsStopped() const { return !IsReady(); }
 const FString& UBinkMediaPlayer::GetUrl() const { return CurrentUrl; }
-UBinkMediaPlayer::FOnMediaChanged& UBinkMediaPlayer::OnMediaChanged() { return MediaChangedEvent; }
 bool UBinkMediaPlayer::Pause() { return SetRate(0.0f); }
 bool UBinkMediaPlayer::Play() { return SetRate(1.0f); }
 bool UBinkMediaPlayer::Rewind() { return Seek(FTimespan::Zero()); }
@@ -95,6 +94,7 @@ bool UBinkMediaPlayer::SupportsRate( float Rate, bool Unthinned ) const { return
 bool UBinkMediaPlayer::SupportsScrubbing() const { return true; }
 bool UBinkMediaPlayer::SupportsSeeking() const { return true; }
 FString UBinkMediaPlayer::GetDesc() { return TEXT("UBinkMediaPlayer"); }
+UBinkMediaPlayer::FOnMediaChanged& UBinkMediaPlayer::OnMediaChanged() { return MediaChangedEvent; }
 
 FTimespan UBinkMediaPlayer::GetDuration() const 
 {
