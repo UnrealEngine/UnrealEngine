@@ -14,6 +14,7 @@
 #include <float.h>
 #include <functional>  // note: introduces additional math overloads
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,48 +82,402 @@ inline void RecordOpenWriteIfNotNull(T* Ptr)
 	}
 }
 
-AUTORTFM_INTERNAL void ThrowErrorFormatContainsPercentN()
+// Aborts the current transaction because the format string combines an 'n'
+// conversion with positional arguments (for example "%2$n"). AutoRTFM records
+// the writes performed by 'n' conversions by walking the variadic arguments in
+// the order they appear in the format string. This is not possible when
+// positional arguments are used, so the transaction is aborted instead.
+AUTORTFM_INTERNAL void AbortUnsupportedPositionalPercentN()
 {
-	AUTORTFM_WARN("AutoRTFM does not support format strings containing '%%n'");
+	AUTORTFM_WARN("AutoRTFM does not support positional arguments in format strings containing '%%n'");
 	FContext* Context = FContext::Get();
 	Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 }
 
-// Throws an error if the format string contains a '%n'.
-AUTORTFM_INTERNAL static void ThrowIfFormatContainsPercentN(const char* Format)
+// Returns true if Ch is a printf conversion specifier. This is the character
+// that terminates a conversion specification, such as 'd', 's' or 'n'. Length
+// modifiers (such as 'l' or 'h') and flags are not conversion specifiers.
+template <typename CharType>
+AUTORTFM_INTERNAL static bool IsPrintfConversion(CharType Ch)
 {
-	for (const char* P = Format; *P != '\0'; ++P)
+	switch (Ch)
 	{
-		if (*P == '%')
-		{
-			switch (*++P)
-			{
-				case 'n':
-					ThrowErrorFormatContainsPercentN();
-					break;
-				case '\0':
-					return;
-			}
-		}
+		case 'd':
+		case 'i':
+		case 'o':
+		case 'u':
+		case 'x':
+		case 'X':
+		case 'e':
+		case 'E':
+		case 'f':
+		case 'F':
+		case 'g':
+		case 'G':
+		case 'a':
+		case 'A':
+		case 'c':
+		case 'C':
+		case 's':
+		case 'S':
+		case 'p':
+		case 'n':
+		case 'b':
+		case 'B':
+			return true;
+		default:
+			return false;
 	}
 }
 
-// Throws an error if the format string contains a '%n'.
-AUTORTFM_INTERNAL static void ThrowIfFormatContainsPercentN(const wchar_t* Format)
+// The result of scanning a format string for 'n' conversions, which write
+// through a pointer argument.
+enum class EFormatWriteScan
 {
-	for (const wchar_t* P = Format; *P != L'\0'; ++P)
+	NoWriteConversion,   // The format contains no 'n' conversion.
+	PercentN,            // The format contains an 'n' conversion.
+	PositionalPercentN,  // The format contains an 'n' conversion and positional arguments.
+};
+
+// Scans Format for 'n' conversions in any of their length-modified forms (for
+// example "%n", "%ln" or "%hhn"), and reports whether the format also uses
+// positional arguments (for example "%2$d").
+template <typename CharType>
+AUTORTFM_INTERNAL static EFormatWriteScan ScanFormatForWriteConversions(const CharType* Format)
+{
+	bool bHasPercentN = false;
+	bool bHasPositional = false;
+
+	for (const CharType* P = Format; *P != '\0'; ++P)
 	{
-		if (*P == L'%')
+		if (*P != '%')
 		{
-			switch (*++P)
+			continue;
+		}
+
+		++P;
+
+		// Advance to the conversion specifier, skipping the flags, field width,
+		// precision and length modifiers. A "%%" sequence is a literal percent and
+		// has no conversion specifier.
+		while (*P != '\0' && *P != '%' && !IsPrintfConversion(*P))
+		{
+			if (*P == '$')
 			{
-				case L'n':
-					ThrowErrorFormatContainsPercentN();
-					break;
-				case L'\0':
-					return;
+				bHasPositional = true;  // e.g. "%2$d"
+			}
+			++P;
+		}
+
+		if (*P == '\0')
+		{
+			break;
+		}
+
+		if (*P == 'n')
+		{
+			bHasPercentN = true;
+		}
+	}
+
+	if (!bHasPercentN)
+	{
+		return EFormatWriteScan::NoWriteConversion;
+	}
+	return bHasPositional ? EFormatWriteScan::PositionalPercentN : EFormatWriteScan::PercentN;
+}
+
+// The length modifier of a printf conversion specification. This determines both
+// the type of the variadic argument consumed by the conversion and, for the 'n'
+// conversion, the size of the integer written through the pointer argument.
+enum class EPrintfLength
+{
+	None,        // (no length modifier)
+	Char,        // hh
+	Short,       // h
+	Long,        // l
+	LongLong,    // ll, q
+	IntMax,      // j
+	Size,        // z
+	PtrDiff,     // t
+	LongDouble,  // L
+	Width,       // I   (MSVC: pointer-width integer)
+	Width32,     // I32 (MSVC: 32-bit integer)
+	Width64,     // I64 (MSVC: 64-bit integer)
+};
+
+// Returns the number of bytes written by an 'n' conversion with the given length
+// modifier.
+AUTORTFM_INTERNAL static size_t PercentNWriteSize(EPrintfLength Length)
+{
+	switch (Length)
+	{
+		case EPrintfLength::Char:
+			return sizeof(signed char);
+		case EPrintfLength::Short:
+			return sizeof(short);
+		case EPrintfLength::Long:
+			return sizeof(long);
+		case EPrintfLength::LongLong:
+			return sizeof(long long);
+		case EPrintfLength::IntMax:
+			return sizeof(intmax_t);
+		case EPrintfLength::Size:
+			return sizeof(size_t);
+		case EPrintfLength::PtrDiff:
+			return sizeof(ptrdiff_t);
+		case EPrintfLength::Width:
+			return sizeof(void*);
+		case EPrintfLength::Width32:
+			return sizeof(int32_t);
+		case EPrintfLength::Width64:
+			return sizeof(int64_t);
+		default:
+			return sizeof(int);
+	}
+}
+
+// Walks ArgList in lock-step with the conversion specifiers of Format, and for
+// each 'n' conversion records a transactional write of the appropriate size to
+// the pointer argument, so that the write can be rolled back if the transaction
+// aborts. All other conversions are parsed only to advance ArgList to the
+// argument consumed by the 'n' conversion. Format must not use positional
+// arguments; callers check for these with ScanFormatForWriteConversions().
+template <typename CharType>
+AUTORTFM_INTERNAL static void RecordPercentNWrites(FContext* Context, const CharType* Format, va_list ArgListIn)
+{
+	va_list ArgList;
+	va_copy(ArgList, ArgListIn);
+
+	for (const CharType* P = Format; *P != '\0'; ++P)
+	{
+		if (*P != '%')
+		{
+			continue;
+		}
+
+		++P;
+		if (*P == '%')
+		{
+			continue;  // literal percent, consumes no argument
+		}
+
+		// Flags.
+		while (*P == '-' || *P == '+' || *P == ' ' || *P == '#' || *P == '0' || *P == '\'')
+		{
+			++P;
+		}
+
+		// Field width. A '*' consumes an int argument; digits are part of the format.
+		if (*P == '*')
+		{
+			(void)va_arg(ArgList, int);
+			++P;
+		}
+		else
+		{
+			while (*P >= '0' && *P <= '9')
+			{
+				++P;
 			}
 		}
+
+		// Precision. A '.' optionally followed by a '*' (which consumes an int
+		// argument) or digits.
+		if (*P == '.')
+		{
+			++P;
+			if (*P == '*')
+			{
+				(void)va_arg(ArgList, int);
+				++P;
+			}
+			else
+			{
+				while (*P >= '0' && *P <= '9')
+				{
+					++P;
+				}
+			}
+		}
+
+		// Length modifier.
+		EPrintfLength Length = EPrintfLength::None;
+		switch (*P)
+		{
+			case 'h':
+				++P;
+				if (*P == 'h')
+				{
+					Length = EPrintfLength::Char;
+					++P;
+				}
+				else
+				{
+					Length = EPrintfLength::Short;
+				}
+				break;
+			case 'l':
+				++P;
+				if (*P == 'l')
+				{
+					Length = EPrintfLength::LongLong;
+					++P;
+				}
+				else
+				{
+					Length = EPrintfLength::Long;
+				}
+				break;
+			case 'j':
+				Length = EPrintfLength::IntMax;
+				++P;
+				break;
+			case 'z':
+				Length = EPrintfLength::Size;
+				++P;
+				break;
+			case 't':
+				Length = EPrintfLength::PtrDiff;
+				++P;
+				break;
+			case 'L':
+				Length = EPrintfLength::LongDouble;
+				++P;
+				break;
+			case 'q':
+				Length = EPrintfLength::LongLong;
+				++P;
+				break;  // BSD extension
+			case 'w':
+				++P;
+				break;  // MSVC wide; argument size is unchanged
+			case 'I':   // MSVC pointer-width, or "I32" / "I64" fixed-width integer
+				++P;
+				if (*P == '3' && *(P + 1) == '2')
+				{
+					Length = EPrintfLength::Width32;
+					P += 2;
+				}
+				else if (*P == '6' && *(P + 1) == '4')
+				{
+					Length = EPrintfLength::Width64;
+					P += 2;
+				}
+				else
+				{
+					Length = EPrintfLength::Width;
+				}
+				break;
+			default:
+				break;
+		}
+
+		// Conversion specifier.
+		switch (*P)
+		{
+			case 'd':
+			case 'i':
+			case 'o':
+			case 'u':
+			case 'x':
+			case 'X':
+			case 'b':
+			case 'B':
+				switch (Length)
+				{
+					case EPrintfLength::Long:
+						(void)va_arg(ArgList, long);
+						break;
+					case EPrintfLength::LongLong:
+					case EPrintfLength::Width64:
+						(void)va_arg(ArgList, long long);
+						break;
+					case EPrintfLength::IntMax:
+						(void)va_arg(ArgList, intmax_t);
+						break;
+					case EPrintfLength::Size:
+						(void)va_arg(ArgList, size_t);
+						break;
+					case EPrintfLength::PtrDiff:
+					case EPrintfLength::Width:
+						(void)va_arg(ArgList, ptrdiff_t);
+						break;
+					default:
+						(void)va_arg(ArgList, int);
+						break;
+				}
+				break;
+
+			case 'e':
+			case 'E':
+			case 'f':
+			case 'F':
+			case 'g':
+			case 'G':
+			case 'a':
+			case 'A':
+				if (Length == EPrintfLength::LongDouble)
+				{
+					(void)va_arg(ArgList, long double);
+				}
+				else
+				{
+					(void)va_arg(ArgList, double);
+				}
+				break;
+
+			case 'c':
+			case 'C':
+				(void)va_arg(ArgList, int);  // char / wchar_t / wint_t (promoted to int)
+				break;
+
+			case 's':
+			case 'S':
+			case 'p':
+				(void)va_arg(ArgList, void*);
+				break;
+
+			case 'n':
+			{
+				void* Ptr = va_arg(ArgList, void*);
+				if (Ptr != nullptr)
+				{
+					Context->RecordWrite(Ptr, PercentNWriteSize(Length));
+				}
+				break;
+			}
+
+			case '\0':
+				va_end(ArgList);
+				return;
+
+			default:
+				break;
+		}
+	}
+
+	va_end(ArgList);
+}
+
+// Called by the closed printf-family handlers before invoking the underlying
+// formatting function. If Format contains an 'n' conversion, the write it
+// performs through its pointer argument is recorded so that it can be rolled back
+// if the transaction aborts. Format strings that combine an 'n' conversion with
+// positional arguments are not supported and abort the transaction.
+template <typename CharType>
+AUTORTFM_INTERNAL static void RecordPrintfWrites(const CharType* Format, va_list ArgList)
+{
+	switch (ScanFormatForWriteConversions(Format))
+	{
+		case EFormatWriteScan::NoWriteConversion:
+			break;
+		case EFormatWriteScan::PositionalPercentN:
+			AbortUnsupportedPositionalPercentN();  // does not return
+			break;
+		case EFormatWriteScan::PercentN:
+			RecordPercentNWrites(FContext::Get(), Format, ArgList);
+			break;
 	}
 }
 
@@ -245,20 +600,18 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void RTFM___std_swap_ranges_trivial
 	}
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___stdio_common_vfprintf(
 	unsigned __int64 Options, FILE* Stream, char const* Format, _locale_t Locale, va_list ArgList)
 {
-	ThrowIfFormatContainsPercentN(Format);
+	RecordPrintfWrites(Format, ArgList);
 
 	return __stdio_common_vfprintf(Options, Stream, Format, Locale, ArgList);
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___stdio_common_vsprintf(
 	unsigned __int64 Options, char* Buffer, size_t BufferCount, char const* Format, _locale_t Locale, va_list ArgList)
 {
-	ThrowIfFormatContainsPercentN(Format);
+	RecordPrintfWrites(Format, ArgList);
 
 	if (nullptr != Buffer && 0 != BufferCount)
 	{
@@ -278,11 +631,10 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___stdio_common_vsprintf(
 	return __stdio_common_vsprintf(Options, Buffer, BufferCount, Format, Locale, ArgList);
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___stdio_common_vswprintf(
 	unsigned __int64 Options, wchar_t* Buffer, size_t BufferCount, wchar_t const* Format, _locale_t Locale, va_list ArgList)
 {
-	ThrowIfFormatContainsPercentN(Format);
+	RecordPrintfWrites(Format, ArgList);
 
 	if (nullptr != Buffer && 0 != BufferCount)
 	{
@@ -302,11 +654,10 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___stdio_common_vswprintf(
 	return __stdio_common_vswprintf(Options, Buffer, BufferCount, Format, Locale, ArgList);
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM___stdio_common_vfwprintf(
 	unsigned __int64 Options, FILE* Stream, wchar_t const* Format, _locale_t Locale, va_list ArgList)
 {
-	ThrowIfFormatContainsPercentN(Format);
+	RecordPrintfWrites(Format, ArgList);
 
 	return __stdio_common_vfwprintf(Options, Stream, Format, Locale, ArgList);
 }
@@ -686,10 +1037,9 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API std::to_chars_result RTFM__ToChars_
 	return std::to_chars(First, Last, Value, Format, Precision);
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList) throw()
 {
-	ThrowIfFormatContainsPercentN(Format);
+	RecordPrintfWrites(Format, ArgList);
 
 	if (nullptr != Str && 0 != Size)
 	{
@@ -709,10 +1059,9 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_vsnprintf(char* Str, size_
 	return vsnprintf(Str, Size, Format, ArgList);
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list ArgList)
 {
-	ThrowIfFormatContainsPercentN(Format);
+	RecordPrintfWrites(Format, ArgList);
 
 	if (nullptr != Str && 0 != Size)
 	{
@@ -740,7 +1089,6 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_vswprintf(wchar_t* Str, si
 	return vswprintf(Str, Size, Format, ArgList);
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_swprintf(wchar_t* Buffer, size_t BufferCount, wchar_t const* Format, ...)
 {
 	va_list ArgList;
@@ -752,7 +1100,6 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_swprintf(wchar_t* Buffer, 
 	return Count;
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_snprintf(char* Str, size_t Size, const char* Format, ...) throw()
 {
 	va_list ArgList;
@@ -764,25 +1111,21 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_snprintf(char* Str, size_t
 	return Count;
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_printf(const char* Format, ...)
 {
-	ThrowIfFormatContainsPercentN(Format);
-
 	va_list ArgList;
 	va_start(ArgList, Format);
+	RecordPrintfWrites(Format, ArgList);
 	int Result = vprintf(Format, ArgList);
 	va_end(ArgList);
 	return Result;
 }
 
-// FIXME: Does not currently support %n format specifiers.
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_wprintf(const wchar_t* Format, ...)
 {
-	ThrowIfFormatContainsPercentN(Format);
-
 	va_list ArgList;
 	va_start(ArgList, Format);
+	RecordPrintfWrites(Format, ArgList);
 	int Result = vwprintf(Format, ArgList);
 	va_end(ArgList);
 	return Result;
