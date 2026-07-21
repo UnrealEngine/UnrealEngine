@@ -341,6 +341,14 @@ FString UEnum::GenerateFullEnumName(const TCHAR* InEnumName) const
 		return InEnumName;
 	}
 
+#if WITH_EDITORONLY_DATA
+	// Handle IDO object name mangling:
+	if (const UE::FPropertyTypeName OriginalType = UE::FindOriginalType(this); !OriginalType.IsEmpty())
+	{
+		return FString::Printf(TEXT("%s::%s"), *WriteToString<128>(OriginalType.GetName()), InEnumName);
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	return FString::Printf(TEXT("%s::%s"), *GetName(), InEnumName);
 }
 
