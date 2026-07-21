@@ -408,30 +408,10 @@ assert_semantic_error(3620):
 # We don't support parametric unions yet
 assert_semantic_error(3502){node(t:type) := class{}; PU(t: type) := union{ P : node(t) }}
 
-# Persistable unions
-assert_valid:
+assert_semantic_error(3662, 3596, 3596):
     u:=union<persistable><final>{V:void}
     persist_class := class<persistable><final>:
-        ValidUnion : u = u.V()
-
-# Can't have non-persistable members in a union
-assert_semantic_error(3662):
-    non_persistable_class := class:
-        Number : int = 4
-
-    u:=union<persistable><final>{V:void, C : non_persistable_class}
-    persist_class := class<persistable><final>:
-        ValidUnion : u = u.V()
-
-# Can't have non-persistable members in a nested union
-assert_semantic_error(3662):
-    non_persistable_class := class:
-        Number : int = 4
-
-    nu:=union<persistable><final>{C : non_persistable_class}
-    u:=union<persistable><final>{V:void, NestedUnion : nu}
-    persist_class := class<persistable><final>:
-        ValidUnion : u = u.V()
+        InvalidUnion : u = u.V()
 
 # You can't use an enum in a union case
 assert_semantic_error(3620, 3618):

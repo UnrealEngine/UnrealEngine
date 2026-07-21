@@ -87,7 +87,7 @@ public:
     using CTypeBase::GetProgram;
     UE_API virtual SmallDefinitionArray FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const override;
     virtual EComparability GetComparability() const override;
-    virtual bool IsPersistable() const override;
+    virtual bool IsPersistable() const override { return false; }
     virtual bool IsExplicitlyCastable() const override { return false; }
     virtual bool IsExplicitlyConcrete() const override { return false; }
     virtual bool CanBeCustomAccessorDataType() const override { return true; }

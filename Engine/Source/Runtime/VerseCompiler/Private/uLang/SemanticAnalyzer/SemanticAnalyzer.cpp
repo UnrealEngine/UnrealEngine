@@ -2152,7 +2152,6 @@ public:
     {
         PublicNonFinalInstanceFunction,
         InstanceData,
-        UnionVariant,
         Other
     };
 
@@ -2194,7 +2193,6 @@ public:
         // Otherwise, only require it to be a subtype.
         switch (Compatibility)
         {
-        case ETypeCompatibility::UnionVariant:
         case ETypeCompatibility::PublicNonFinalInstanceFunction:
         case ETypeCompatibility::InstanceData:
             return SemanticTypeUtils::IsEquivalent(DefinitionType, CompatConstraintDefinitionType, _Context._Package->_UploadedAtFNVersion);
@@ -2754,60 +2752,6 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeCompatConstraints(const CUnion& Union, const CUnion& CompatConstraintUnion)
-    {
-        AnalyzeCompatConstraintScope(CompatConstraintUnion);
-
-        bool bVariantSetChanged = false;
-
-        for (const TSRef<CUnionVariant>& UnionVariant : Union.GetDefinitionsOfKind<CUnionVariant>())
-        {
-            if (!CompatConstraintUnion.FindDefinitions(UnionVariant->GetName()).Num())
-            {
-                AppendGlitch(
-                    *UnionVariant->GetAstNode(),
-                    EDiagnostic::ErrSemantic_CompatibilityRequirementType,
-                    "This union variant is not present in the published definition of the union. Adding union variants is not allowed as it can break exhaustive case expressions.");
-                bVariantSetChanged = true;
-            }
-        }
-
-        if (!bVariantSetChanged && Union.GetVariantCount() == CompatConstraintUnion.GetVariantCount())
-        {
-            TFilteredDefinitionRange<CUnionVariant> NewVariants = Union.GetDefinitionsOfKind<CUnionVariant>();
-            TFilteredDefinitionRange<CUnionVariant> OldVariants = CompatConstraintUnion.GetDefinitionsOfKind<CUnionVariant>();
-            TFilteredDefinitionRange<CUnionVariant>::Iterator NewVariantsIter = NewVariants.begin();
-            TFilteredDefinitionRange<CUnionVariant>::Iterator OldVariantsIter = OldVariants.begin();
-
-            for (; NewVariantsIter != NewVariants.end() && OldVariantsIter != OldVariants.end(); ++NewVariantsIter, ++OldVariantsIter)
-            {
-                const TSRef<CUnionVariant>& NewUnionVariant = *NewVariantsIter;
-                const TSRef<CUnionVariant>& OldUnionVariant = *OldVariantsIter;
-
-                if (!(NewUnionVariant->GetName() == OldUnionVariant->GetName()))
-                {
-                    AppendGlitch(
-                        *NewUnionVariant->GetAstNode(),
-                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
-                        CUTF8String("Reordering union variant values of published union `%s` is not backwards compatible.", Union.AsNameCString()));
-                    break;
-                }
-
-                const CDataDefinition* NewPayload = NewUnionVariant->GetPayloadField().Get();
-                const CDataDefinition* OldPayload = OldUnionVariant->GetPayloadField().Get();
-                if (NewPayload && OldPayload
-                    && !IsCompatibleType(NewPayload->GetType(), OldPayload->GetType(), ETypeCompatibility::UnionVariant))
-                {
-                    AppendGlitch(
-                        *NewUnionVariant->GetAstNode(),
-                        EDiagnostic::ErrSemantic_CompatibilityRequirementType,
-                        CUTF8String("The payload type of union variant `%s` is not equivalent to the published variant's payload type. Union variant payload types are invariant.", NewUnionVariant->AsNameCString()));
-                }
-            }
-        }
-    }
-
-    //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CFunction& Function, const CFunction& CompatConstraintFunction)
     {
         // Require the type to be compatible with the constraint version's type.
@@ -2969,7 +2913,7 @@ public:
         case CDefinition::EKind::TypeAlias:      AnalyzeCompatConstraints(Definition.AsChecked<CTypeAlias      >(), CompatConstraintDefinition.AsChecked<CTypeAlias      >()); break;
         case CDefinition::EKind::TypeVariable: ULANG_ERRORF("Encountered type variable %s", GetQualifiedNameString(Definition).AsCString()); break;
         case CDefinition::EKind::Enumerator: break;
-        case CDefinition::EKind::Union:          AnalyzeCompatConstraints(Definition.AsChecked<CUnion          >(), CompatConstraintDefinition.AsChecked<CUnion          >()); break;
+        case CDefinition::EKind::Union: break;
         case CDefinition::EKind::UnionVariant: break;
         default: ULANG_UNREACHABLE();
         };
@@ -3073,11 +3017,11 @@ public:
         case CDefinition::EKind::ModuleAlias: return RemappedDefinition->AsChecked<CModuleAlias>().Module();
         case CDefinition::EKind::TypeAlias: return RemappedDefinition->AsChecked<CTypeAlias>().GetType();
         case CDefinition::EKind::TypeVariable: return &RemappedDefinition->AsChecked<CTypeVariable>();
-        case CDefinition::EKind::Union: return &RemappedDefinition->AsChecked<CUnion>();
 
         case CDefinition::EKind::Data:
         case CDefinition::EKind::Enumerator:
         case CDefinition::EKind::Function:
+        case CDefinition::EKind::Union:
         case CDefinition::EKind::UnionVariant:
         default:
             return &Type;
@@ -3287,11 +3231,6 @@ public:
             return RemappedTypeDefinitionAsType(Enumeration, RemappedEnumerationDefinition);
         }
         case ETypeKind::Union:
-        {
-            const CUnion& Union = NormalType.AsChecked<CUnion>();
-            const CDefinition* RemappedUnionDefinition = Union.GetConstrainedDefinition();
-            return RemappedTypeDefinitionAsType(Union, RemappedUnionDefinition);
-        }
         default:
              ULANG_UNREACHABLE();
         };
@@ -3504,15 +3443,13 @@ public:
                 case CDefinition::EKind::Function:
                     LinkFunctionCompatConstraints(Definition.AsChecked<CFunction>(), CompatConstraintDefinition->AsChecked<CFunction>(), VisitSet);
                     break;
-                case CDefinition::EKind::Union:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CUnion>(), CompatConstraintDefinition->AsChecked<CUnion>(), VisitSet);
-                    break;
 
                 case CDefinition::EKind::Data:
                 case CDefinition::EKind::ModuleAlias:
                 case CDefinition::EKind::TypeAlias:
                 case CDefinition::EKind::TypeVariable:
                 case CDefinition::EKind::Enumerator:
+                case CDefinition::EKind::Union:
                 case CDefinition::EKind::UnionVariant:
                     break;
                 default:
