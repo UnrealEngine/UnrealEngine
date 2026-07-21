@@ -9,11 +9,11 @@
 #include "Distance/DistLine3Triangle3.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 
-#include "Distance/DistSegment3Triangle3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Generators/MeshShapeGenerator.h"
 #include "Parameterization/DynamicMeshUVEditor.h"
 #include "Sampling/MeshImageBakingCache.h"
+#include "VectorUtil.h"
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 
 #include "Implicit/Solidify.h"
@@ -430,6 +430,15 @@ struct FGeomFlatUVMesh
 		V0 = GetVertex(TriRaw.X);
 		V1 = GetVertex(TriRaw.Y);
 		V2 = GetVertex(TriRaw.Z);
+	}
+
+	inline void GetTriUVs(int TID, FVector2f& UV0, FVector2f& UV1, FVector2f& UV2) const
+	{
+		FIntVector TriRaw = Collection->Indices[TID];
+
+		UV0 = (*CollectionUVs)[TriRaw.X];
+		UV1 = (*CollectionUVs)[TriRaw.Y];
+		UV2 = (*CollectionUVs)[TriRaw.Z];
 	}
 };
 
@@ -1092,10 +1101,10 @@ bool TextureSpecifiedFaces(
 
 				int32 TID = OccupancyMap.TexelQueryTriangle[LinearCoord];
 				FVector2f UV = OccupancyMap.TexelQueryUV[LinearCoord];
-				// Note this is the slowest way to get barycentric coordinates out of a point and a 2D triangle,
-				//   ... but it's the one we currently have that's robust to (and gives good answers on) degenerate triangles
-				FDistPoint3Triangle3d DistQuery = TMeshQueries<FGeomFlatUVMesh>::TriangleDistance(UVMesh, TID, FVector3d(UV.X, UV.Y, 0));
-				FVector3d Bary = DistQuery.TriangleBaryCoords;
+				FVector2f UVTriV0, UVTriV1, UVTriV2;
+				UVMesh.GetTriUVs(TID, UVTriV0, UVTriV1, UVTriV2);
+				FVector3d Bary = VectorUtil::ClosestPointBarycentricCoords(
+					FVector2d(UV), FVector2d(UVTriV0), FVector2d(UVTriV1), FVector2d(UVTriV2));
 				FVector3f Normal(0, 0, 1);
 				bool bNeedsNormal = NormalXIdx > -1 || NormalYIdx > -1 || NormalZIdx > -1 || AmbientIdx > -1;
 				if (bNeedsNormal)

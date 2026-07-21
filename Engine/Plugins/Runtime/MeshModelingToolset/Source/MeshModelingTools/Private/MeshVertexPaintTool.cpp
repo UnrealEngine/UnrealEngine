@@ -15,6 +15,7 @@
 #include "ModelingToolTargetUtil.h"
 #include "MeshWeights.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "VectorUtil.h"
 #include "DynamicMesh/MeshIndexUtil.h"
 #include "DynamicSubmesh3.h"
 #include "Util/BufferUtil.h"
@@ -1934,8 +1935,9 @@ static void CopyVertexColorsToLOD(
 			break;
 		}
 
-		FDistPoint3Triangle3d Dist = TMeshQueries<FDynamicMesh3>::TriangleDistance(FromMesh, NearestTri, ToPos);
-		FVector3f BaryCoords = (FVector3f)Dist.TriangleBaryCoords;
+		FVector3d TriV0, TriV1, TriV2;
+		FromMesh.GetTriVertices(NearestTri, TriV0, TriV1, TriV2);
+		FVector3f BaryCoords = (FVector3f)VectorUtil::ClosestPointBarycentricCoords(ToPos, TriV0, TriV1, TriV2);
 		FVector4f InterpColor;
 		FromColors.GetTriBaryInterpolate<float>(NearestTri, &BaryCoords.X, &InterpColor.X);
 		VertexColors[vid] = InterpColor;

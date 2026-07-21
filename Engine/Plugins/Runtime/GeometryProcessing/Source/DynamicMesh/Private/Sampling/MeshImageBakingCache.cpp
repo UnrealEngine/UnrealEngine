@@ -2,6 +2,8 @@
 
 #include "Sampling/MeshImageBakingCache.h"
 
+#include "VectorUtil.h"
+
 using namespace UE::Geometry;
 
 void FMeshImageBakingCache::SetDetailMesh(const FDynamicMesh3* Mesh, const FDynamicMeshAABBTree3* Spatial)
@@ -193,8 +195,9 @@ static bool GetDetailTrianglePoint_Raycast(
 		if (DetailMesh.IsTriangle(NearestTriID))
 		{
 			DetailTriangleOut = NearestTriID;
-			FDistPoint3Triangle3d DistQuery = TMeshQueries<FDynamicMesh3>::TriangleDistance(DetailMesh, NearestTriID, BasePoint);
-			DetailTriBaryCoords = DistQuery.TriangleBaryCoords;
+			FVector3d TriV0, TriV1, TriV2;
+			DetailMesh.GetTriVertices(NearestTriID, TriV0, TriV1, TriV2);
+			DetailTriBaryCoords = VectorUtil::ClosestPointBarycentricCoords(BasePoint, TriV0, TriV1, TriV2);
 			return true;
 		}
 	}
@@ -216,8 +219,9 @@ static bool GetDetailTrianglePoint_Raycast(
 		if (DetailMesh.IsTriangle(NearestTriID))
 		{
 			DetailTriangleOut = NearestTriID;
-			FDistPoint3Triangle3d DistQuery = TMeshQueries<FDynamicMesh3>::TriangleDistance(DetailMesh, NearestTriID, BasePoint);
-			DetailTriBaryCoords = DistQuery.TriangleBaryCoords;
+			FVector3d TriV0, TriV1, TriV2;
+			DetailMesh.GetTriVertices(NearestTriID, TriV0, TriV1, TriV2);
+			DetailTriBaryCoords = VectorUtil::ClosestPointBarycentricCoords(BasePoint, TriV0, TriV1, TriV2);
 			return true;
 		}
 	}
@@ -244,8 +248,9 @@ static bool GetDetailTrianglePoint_Nearest(
 	if (DetailMesh.IsTriangle(NearestTriID))
 	{
 		DetailTriangleOut = NearestTriID;
-		FDistPoint3Triangle3d DistQuery = TMeshQueries<FDynamicMesh3>::TriangleDistance(DetailMesh, NearestTriID, BasePoint);
-		DetailTriBaryCoords = DistQuery.TriangleBaryCoords;
+		FVector3d TriV0, TriV1, TriV2;
+		DetailMesh.GetTriVertices(NearestTriID, TriV0, TriV1, TriV2);
+		DetailTriBaryCoords = VectorUtil::ClosestPointBarycentricCoords(BasePoint, TriV0, TriV1, TriV2);
 		return true;
 	}
 

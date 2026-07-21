@@ -10,6 +10,7 @@
 #include "Image/ImageBuilder.h"
 #include "MeshCurvature.h"
 #include "MeshMapEvaluator.h"
+#include "VectorUtil.h"
 
 
 namespace UE
@@ -437,8 +438,9 @@ public:
 		TriId = DetailSpatial->FindNearestTriangle(Point, NearestDistSqrOut, Options);
 		if (DetailMesh->IsTriangle(TriId))
 		{
-			const FDistPoint3Triangle3d DistQuery = TMeshQueries<FDynamicMesh3>::TriangleDistance(*DetailMesh, TriId, Point);
-			TriBaryCoords = DistQuery.TriangleBaryCoords;
+			FVector3d TriV0, TriV1, TriV2;
+			DetailMesh->GetTriVertices(TriId, TriV0, TriV1, TriV2);
+			TriBaryCoords = VectorUtil::ClosestPointBarycentricCoords(Point, TriV0, TriV1, TriV2);
 		}
 		return DetailMesh;
 	}

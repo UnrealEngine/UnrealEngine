@@ -13,6 +13,7 @@
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "ModelingOperators.h"
+#include "VectorUtil.h"
 #include "Async/ParallelFor.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "MeshDescription.h"
@@ -1573,9 +1574,10 @@ float UDisplaceMeshTool::WeightMapQuery(const FVector3d& Position, const FIndexe
 	{
 		return 1.0f;
 	}
-	FDistPoint3Triangle3d Distance = TMeshQueries<FDynamicMesh3>::TriangleDistance(OriginalMesh, NearTID, Position);
+	FVector3d TriV0, TriV1, TriV2;
+	OriginalMesh.GetTriVertices(NearTID, TriV0, TriV1, TriV2);
 	FIndex3i Tri = OriginalMesh.GetTriangle(NearTID);
-	return WeightMap.GetInterpValue(Tri, Distance.TriangleBaryCoords);
+	return WeightMap.GetInterpValue(Tri, VectorUtil::ClosestPointBarycentricCoords(Position, TriV0, TriV1, TriV2));
 }
 
 #undef LOCTEXT_NAMESPACE
