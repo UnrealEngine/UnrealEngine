@@ -560,14 +560,10 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 				TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeNaniteComponent::ExportLandscapeAsync - FinalizeOnComponent);
 
-				InStaticMesh->CreateBodySetup();
-				if (UBodySetup* BodySetup = InStaticMesh->GetBodySetup())
-				{
-					BodySetup->DefaultInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-					BodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-					// We won't ever enable collisions (since collisions are handled by ULandscapeHeightfieldCollisionComponent), ensure we don't even cook or load any collision data on this mesh: 
-					BodySetup->bNeverNeedsCookedCollisionData = true;
-				}
+				// Note: the mesh's body setup is created and configured synchronously at mesh creation time
+				// (see ALandscapeProxy::MakeAsyncNaniteBuildData): that state is serialized, so setting it up
+				// here in the async completion callback made the saved bytes of packages containing this mesh
+				// depend on save-vs-callback timing (non-deterministic cooked output).
 
 				Component->SetStaticMesh(InStaticMesh);
 				AsyncBuildData->NaniteStaticMesh.Reset();  // Release the strong pointer.  The component owns it now.

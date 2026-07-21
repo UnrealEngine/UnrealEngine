@@ -77,6 +77,8 @@ LandscapeEdit.cpp: Landscape editing
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorWorldProvider.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Engine/CollisionProfile.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -4053,6 +4055,20 @@ TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ALandscapeProxy::MakeAsyncNan
 		// Create the UStaticMesh in advance, from the game thread.
 		UPackage* Package = GetPackage();
 		AsyncBuildData->NaniteStaticMesh.Reset(NewObject<UStaticMesh>(/*Outer = */Package, MakeUniqueObjectName(/*Parent = */Package, UStaticMesh::StaticClass(), TEXT("LandscapeNaniteMesh"))));
+
+		// Set up the body setup synchronously at creation time rather than in the async build's completion
+		// callback: this state is serialized (DefaultInstance and, via UBodySetup::Serialize's cooked-collision
+		// block, bNeverNeedsCookedCollisionData), so deferring it to an async callback made the saved bytes of
+		// cook-generated packages containing this mesh depend on whether the save ran before or after the
+		// callback.
+		AsyncBuildData->NaniteStaticMesh->CreateBodySetup();
+		if (UBodySetup* NaniteBodySetup = AsyncBuildData->NaniteStaticMesh->GetBodySetup())
+		{
+			NaniteBodySetup->DefaultInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			NaniteBodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+			// We won't ever enable collisions (since collisions are handled by ULandscapeHeightfieldCollisionComponent), ensure we don't even cook or load any collision data on this mesh:
+			NaniteBodySetup->bNeverNeedsCookedCollisionData = true;
+		}
 	}
 
 	return AsyncBuildData;
