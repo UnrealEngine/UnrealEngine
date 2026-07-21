@@ -342,7 +342,7 @@ void UUserDefinedStruct::InitializeStruct(void* Dest, int32 ArrayDim) const
 			FScopedPlaceholderRawContainerTracker TrackStruct(DestStruct);
 			FBlueprintSupport::RegisterDeferredDependenciesInStruct(this, DestStruct);
 #endif
-		}	
+		}
 	}
 }
 
@@ -495,7 +495,42 @@ uint32 UUserDefinedStruct::GetUserDefinedStructTypeHash(const void* Src, const U
 
 const uint8* UUserDefinedStruct::GetDefaultInstance() const
 {
-	if (ensureMsgf(DefaultStructInstance.IsValid(), TEXT("DefaultStructInstance is invalid for '%s'."), *GetPathName()))
+	auto GetLoadStatus = [](const UUserDefinedStruct* Struct) -> FString
+		{
+			FString Result;
+			if (Struct->HasAnyFlags(RF_NeedInitialization))
+			{
+				Result.Append(TEXT(" NeedInitialization"));
+			}
+			if (Struct->HasAnyFlags(RF_NeedLoad))
+			{
+				Result.Append(TEXT(" NeedLoad"));
+			}
+			if (Struct->HasAnyFlags(RF_LoadCompleted))
+			{
+				Result.Append(TEXT(" LoadComplete"));
+			}
+			if (Struct->HasAnyFlags(RF_WasLoaded))
+			{
+				Result.Append(TEXT(" WasLoaded"));
+			}
+			if (Struct->HasAnyFlags(RF_NeedPostLoad))
+			{
+				Result.Append(TEXT(" NeedPostLoad"));
+			}
+			if (Struct->HasAnyFlags(RF_NeedPostLoadSubobjects))
+			{
+				Result.Append(TEXT(" NeedPostLoadSubobjects"));
+			}
+			if (Struct->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+			{
+				Result.Append(TEXT(" Destroyed"));
+			}
+
+			return Result;
+		};
+
+	if (ensureMsgf(DefaultStructInstance.IsValid(), TEXT("DefaultStructInstance is invalid for '%s'. Status:%d. Flags:%s."), *GetPathName(), (int32)Status, *GetLoadStatus(this)))
 	{
 		const UStruct* DefaultStruct = DefaultStructInstance.GetStruct();
 		ensureMsgf(DefaultStruct == this, TEXT("DefaultStructInstance struct mismatch: '%s' vs. '%s'"), *GetPathNameSafe(DefaultStruct),
