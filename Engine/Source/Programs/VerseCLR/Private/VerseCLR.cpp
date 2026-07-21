@@ -402,8 +402,6 @@ void CPrintIrFilter::FilterIr(const uLang::TSRef<uLang::CSemanticProgram>& Progr
 
 CmdRunner::RunResult SolarisMain()
 {
-    AutoRTFM::UnreachableIfClosed();
-
     // Loading the Solaris module initializes the uLang system params for UE integration.
     ISolarisModule& SolarisModule = ISolarisModule::Get();
 

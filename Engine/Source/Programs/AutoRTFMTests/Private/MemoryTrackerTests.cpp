@@ -10,8 +10,6 @@ using FMemoryTracker = AutoRTFM::FMemoryTracker;
 
 TEST_CASE("MemoryTracker")
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	// Convenience lambda to convert a uintptr_t to a void*
 	auto Ptr = [](uintptr_t Address) { return reinterpret_cast<void*>(Address); };
 

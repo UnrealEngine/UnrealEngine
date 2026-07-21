@@ -25,7 +25,6 @@ FSolarisDebuggee::~FSolarisDebuggee()
 
 void FSolarisDebuggee::SetDatabase(TSharedPtr<FSolarisDebugDatabase> InDatabase)
 {
-	AutoRTFM::UnreachableIfClosed();
 	for (const TUniquePtr<FSolarisDebuggeeConnection>& Connection : Connections)
 	{
 		Connection->SetDatabase(InDatabase);
@@ -66,7 +65,6 @@ void FSolarisDebuggee::Configure(ISolarisDebugClients* InClientInterface)
 
 void FSolarisDebuggee::ProcessMessageFromClient(const FSolarisDebugMessage& Message)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
 	int32 ClientIndex = Connections.IndexOfByPredicate([&Message] AUTORTFM_OPEN (const TUniquePtr<FSolarisDebuggeeConnection>& Connection)
 	{
 		return Connection->GetClientId() == Message.ClientId;
@@ -131,8 +129,6 @@ void FSolarisDebuggee::ProcessMessageFromClient(const FSolarisDebugMessage& Mess
 
 void FSolarisDebuggee::OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
-
 	if (Info.GetType() == EBlueprintExceptionType::Breakpoint)
 	{
 		for (const TUniquePtr<FSolarisDebuggeeConnection>& Connection : Connections)

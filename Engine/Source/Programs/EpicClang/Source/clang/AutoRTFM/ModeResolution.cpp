@@ -2132,6 +2132,17 @@ static bool IsOverrideModeValidationSuppressed() {
     return NoValidateOverrideModesOpt.getValue();
 }
 
+// Mirror of NoValidateDisabledCallsOpt above, for the caller-must-be-enabled
+// validator.
+static llvm::cl::opt<bool> NoValidateCallerMustBeEnabledOpt(
+    "autortfm-no-validate-caller-must-be-enabled",
+    llvm::cl::desc("Suppress the AutoRTFM caller-must-be-enabled validator"),
+    llvm::cl::init(false));
+
+static bool IsCallerMustBeEnabledValidationSuppressed() {
+    return NoValidateCallerMustBeEnabledOpt.getValue();
+}
+
 // Emits a note pointing at the location of the AUTORTFM_* attribute that
 // resolved `FD`'s mode. If the attribute lives on an enclosing declaration
 // (e.g. a class with [[clang::autortfm(disable)]]), the note also names
@@ -2560,6 +2571,86 @@ static void ValidateVirtualOverrideModes(Sema& S, ModeTracker::Impl& Impl) {
     }
 }
 
+// Walks every recorded call edge and emits a diagnostic for any call to a
+// function marked [[clang::autortfm_caller_must_be_enabled]] whose caller is
+// *unconditionally* non-enabled (disable, open, or internal). This is the
+// inverse of ValidateDisabledCalls: the constraint is declared on the callee,
+// and it is the caller's mode that must be enable.
+//
+// "Unconditionally" is deliberate. Only a caller whose mode is fixed by an
+// explicit, non-conditional [[clang::autortfm(mode)]] attribute (on the function
+// or an enclosing declaration) is flagged. A caller whose mode is inferred
+// (AUTORTFM_INFER, or the template/std default), or is set only by a conditional
+// attribute (AUTORTFM_DISABLE_IF and friends), is never flagged even if it
+// happens to resolve to disable, because the author did not commit it
+// unconditionally to a non-enabled mode. External-mapping disables are likewise
+// not flagged, since the author cannot annotate the caller.
+//
+// The annotated APIs (AutoRTFM::Open / OnCommit / OnAbort, ...) only behave
+// transactionally when reached from an enabled function's closed clone. From
+// open, disabled, or internal code they silently run immediately or drop the
+// work, so an unconditional such caller is almost always a bug. Call-site guards
+// do not exempt the call, because the caller's mode is a whole-function property
+// and the APIs still no-op even under a runtime guard from non-enabled code.
+static void ValidateCallerMustBeEnabled(Sema& S, ModeTracker::Impl& Impl) {
+    if (IsCallerMustBeEnabledValidationSuppressed()) {
+        return;
+    }
+    DiagnosticsEngine& Diags = S.getDiagnostics();
+    for (const auto& Pair : Impl.CallGraph) {
+        const FunctionDecl* CallerFD = Pair.first;
+        const CallGraphEntry& Entry = Pair.second;
+        if (!CallerFD) {
+            continue;
+        }
+        // Only an unconditionally declared mode counts. Inferred, defaulted,
+        // conditional, and external-mapping modes are all skipped.
+        autortfm_mode CallerMode{};
+        if (!GetUnconditionalAutoRTFMMode(CallerFD, CallerMode)) {
+            continue;
+        }
+        // enable is exactly what these callees require; infer (declared
+        // AUTORTFM_INFER) is a derived mode and is not treated as an
+        // unconditional commitment. Only disable, open, and internal are flagged.
+        if (CallerMode != autortfm_mode_disable &&
+            CallerMode != autortfm_mode_open &&
+            CallerMode != autortfm_mode_internal) {
+            continue;
+        }
+        for (const auto& Edge : Entry.Callees) {
+            if (!Edge.Callee) {
+                continue;
+            }
+            if (!RequiresEnabledCaller(Edge.Callee)) {
+                continue;
+            }
+
+            // Main error at the call site.
+            Diags.Report(Edge.Loc,
+                         diag::err_autortfm_call_requires_enabled_caller)
+                << ClassifyFunctionDecl(Edge.Callee) << Edge.Callee
+                << ClassifyFunctionDecl(CallerFD) << CallerFD
+                << ModeAttributeName(CallerMode);
+
+            // Point at the callee that carries the requirement.
+            Diags.Report(
+                Edge.Callee->getLocation(),
+                diag::note_autortfm_caller_must_be_enabled_declared_here)
+                << ClassifyFunctionDecl(Edge.Callee) << Edge.Callee;
+
+            // Show where the caller's non-enabled mode came from (the attribute
+            // may live on an enclosing class).
+            EmitModeAttributeNote(Diags, CallerFD);
+
+            // Actionable advice followed by a pointer to the docs.
+            Diags.Report(Edge.Loc,
+                         diag::note_autortfm_caller_must_be_enabled_fixit);
+            Diags.Report(Edge.Loc,
+                         diag::note_autortfm_see_modes_and_attributes_doc);
+        }
+    }
+}
+
 // Records the bodies of any implicit (compiler-synthesized) FunctionDecls
 // that are reachable from the existing call graph but haven't been recorded
 // yet. Sema's DefineImplicit {DefaultConstructor, CopyConstructor,
@@ -2631,6 +2722,7 @@ void ModeTracker::Finalize(Sema& S) {
         ValidateDisabledCalls(S, *impl_);
         ValidateInferBodies(S, *impl_);
         ValidateVirtualOverrideModes(S, *impl_);
+        ValidateCallerMustBeEnabled(S, *impl_);
     }
     impl_->Finalized = true;
 }

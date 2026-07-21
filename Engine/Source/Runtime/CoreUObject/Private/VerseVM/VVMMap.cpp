@@ -151,8 +151,6 @@ void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 {
 	if (Visitor.IsLoading())
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		int32 ScratchNumElements = 0;
 		Visitor.Visit(ScratchNumElements, TEXT("NumElements"));
 		Visitor.VisitArray(TEXT("Elements"), [this, Context, &Visitor, ScratchNumElements] {

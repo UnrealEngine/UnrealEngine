@@ -1,60 +1,60 @@
 Subject: AutoRTFM core
 
 ---
- clang/include/clang/AST/ASTContext.h          |  9 +++
+ clang/include/clang/AST/ASTContext.h          |  9 ++
  clang/include/clang/AST/Stmt.h                |  2 +-
- clang/include/clang/Basic/Attr.td             | 39 +++++++++++
- .../include/clang/Basic/DiagnosticASTKinds.td | 22 ++++++
+ clang/include/clang/Basic/Attr.td             | 49 +++++++++++
+ .../include/clang/Basic/DiagnosticASTKinds.td | 22 +++++
  .../clang/Basic/DiagnosticFrontendKinds.td    |  3 +
- .../clang/Basic/DiagnosticSemaKinds.td        | 70 +++++++++++++++++++
+ .../clang/Basic/DiagnosticSemaKinds.td        | 86 +++++++++++++++++++
  clang/include/clang/Basic/Features.def        |  3 +
  clang/include/clang/Basic/LangOptions.def     |  1 +
  clang/include/clang/Basic/LangOptions.h       |  6 ++
  clang/include/clang/Basic/Sanitizers.def      |  3 +
- clang/include/clang/Basic/TokenKinds.def      |  4 ++
+ clang/include/clang/Basic/TokenKinds.def      |  4 +
  clang/include/clang/Driver/Options.td         | 11 +++
- clang/include/clang/Sema/Sema.h               |  9 +++
+ clang/include/clang/Sema/Sema.h               |  9 ++
  clang/lib/AST/CMakeLists.txt                  |  5 ++
  clang/lib/AST/ComputeDependence.cpp           |  2 +
- clang/lib/AST/ExprConstant.cpp                | 13 ++++
- clang/lib/AST/ItaniumMangle.cpp               | 16 +++++
+ clang/lib/AST/ExprConstant.cpp                | 13 +++
+ clang/lib/AST/ItaniumMangle.cpp               | 16 ++++
  clang/lib/Analysis/CFG.cpp                    |  6 +-
- clang/lib/CodeGen/BackendUtil.cpp             | 14 ++++
- clang/lib/CodeGen/CGCall.cpp                  | 33 +++++++++
- clang/lib/CodeGen/CGDeclCXX.cpp               | 20 ++++++
+ clang/lib/CodeGen/BackendUtil.cpp             | 14 +++
+ clang/lib/CodeGen/CGCall.cpp                  | 33 +++++++
+ clang/lib/CodeGen/CGDeclCXX.cpp               | 20 +++++
  clang/lib/CodeGen/CMakeLists.txt              |  2 +
  clang/lib/CodeGen/CodeGenModule.cpp           |  5 ++
  clang/lib/Driver/ToolChain.cpp                |  3 +-
  clang/lib/Driver/ToolChains/Clang.cpp         |  5 ++
  clang/lib/Frontend/InitPreprocessor.cpp       |  3 +
- clang/lib/Parse/ParseExpr.cpp                 | 16 ++++-
- clang/lib/Parse/ParseExprCXX.cpp              | 16 +++--
- clang/lib/Sema/Sema.cpp                       | 18 +++++
- clang/lib/Sema/SemaDecl.cpp                   | 38 ++++++++++
- clang/lib/Sema/SemaDeclAttr.cpp               | 21 ++++++
- clang/lib/Sema/SemaExpr.cpp                   | 16 +++--
+ clang/lib/Parse/ParseExpr.cpp                 | 16 +++-
+ clang/lib/Parse/ParseExprCXX.cpp              | 16 +++-
+ clang/lib/Sema/Sema.cpp                       | 18 ++++
+ clang/lib/Sema/SemaDecl.cpp                   | 54 ++++++++++++
+ clang/lib/Sema/SemaDeclAttr.cpp               | 25 ++++++
+ clang/lib/Sema/SemaExpr.cpp                   | 16 +++-
  clang/lib/Sema/SemaLambda.cpp                 |  7 ++
- clang/lib/Sema/SemaOverload.cpp               |  9 +++
- .../lib/Sema/SemaTemplateInstantiateDecl.cpp  | 49 +++++++++++++
- lld/COFF/InputFiles.cpp                       | 38 +++++++++-
+ clang/lib/Sema/SemaOverload.cpp               |  9 ++
+ .../lib/Sema/SemaTemplateInstantiateDecl.cpp  | 73 ++++++++++++++++
+ lld/COFF/InputFiles.cpp                       | 38 +++++++-
  llvm/include/llvm/Bitcode/LLVMBitCodes.h      |  3 +
- llvm/include/llvm/IR/Attributes.td            |  4 ++
+ llvm/include/llvm/IR/Attributes.td            |  4 +
  llvm/include/llvm/IR/CallingConv.h            |  3 +
- llvm/lib/AsmParser/LLParser.cpp               | 12 ++++
+ llvm/lib/AsmParser/LLParser.cpp               | 12 +++
  llvm/lib/Bitcode/Reader/BitcodeReader.cpp     |  6 ++
- llvm/lib/Bitcode/Writer/BitcodeWriter.cpp     |  4 ++
- .../CodeGen/TargetLoweringObjectFileImpl.cpp  |  9 +++
+ llvm/lib/Bitcode/Writer/BitcodeWriter.cpp     |  4 +
+ .../CodeGen/TargetLoweringObjectFileImpl.cpp  |  9 ++
  .../Orc/TargetProcess/UnwindInfoManager.cpp   |  2 +-
- llvm/lib/IR/Attributes.cpp                    |  8 +++
+ llvm/lib/IR/Attributes.cpp                    |  8 ++
  llvm/lib/Passes/PassBuilder.cpp               |  1 +
  llvm/lib/Passes/PassRegistry.def              |  2 +
  llvm/lib/Target/X86/X86CallingConv.td         |  2 +
- llvm/lib/Target/X86/X86RegisterInfo.cpp       |  4 ++
+ llvm/lib/Target/X86/X86RegisterInfo.cpp       |  4 +
  llvm/lib/Transforms/IPO/FunctionAttrs.cpp     |  4 +-
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  .../Instrumentation/MemorySanitizer.cpp       |  2 +-
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 53 files changed, 596 insertions(+), 20 deletions(-)
+ 53 files changed, 666 insertions(+), 20 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
 index 65be782c1ba4..763c33b33619 100644
@@ -97,10 +97,10 @@ index 405c6166adb1..bbb620ac0d83 100644
      unsigned IsType : 1; // true if operand is a type, false if an expression.
    };
 diff --git a/clang/include/clang/Basic/Attr.td b/clang/include/clang/Basic/Attr.td
-index 2a3a29bd2ee1..afcdb1083858 100644
+index 2a3a29bd2ee1..39f72a6aacd3 100644
 --- a/clang/include/clang/Basic/Attr.td
 +++ b/clang/include/clang/Basic/Attr.td
-@@ -2177,6 +2177,45 @@ def NoConvergent : InheritableAttr {
+@@ -2177,6 +2177,55 @@ def NoConvergent : InheritableAttr {
  
  def : MutualExclusions<[Convergent, NoConvergent]>;
  
@@ -141,6 +141,16 @@ index 2a3a29bd2ee1..afcdb1083858 100644
 +  let Spellings = [CXX11<"clang", "autortfm_override_may_disable">, GCC<"autortfm_override_may_disable">];
 +  let Documentation = [Undocumented];
 +  let Subjects = SubjectList<[Function, Record]>;
++}
++
++def AutoRTFMCallerMustBeEnabled : DeclOrStmtAttr {
++  let Spellings = [CXX11<"clang", "autortfm_caller_must_be_enabled">, GCC<"autortfm_caller_must_be_enabled">];
++  let Args = [ExprArgument<"Condition", /*opt=*/1>];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[Function, Record]>;
++  let LateParsed = LateAttrParseStandard;
++  let TemplateDependent = 1;
++  let PragmaAttributeSupport = 1;
 +}
 +
  def NoInline : DeclOrStmtAttr {
@@ -190,10 +200,10 @@ index f3593f531334..bfd59046d8ae 100644
 +
  }
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-index 7180447e250c..137ebc127031 100644
+index 7180447e250c..42a39a9dc3b6 100644
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-@@ -12908,4 +12908,74 @@ def err_acc_update_as_body
+@@ -12908,4 +12908,90 @@ def err_acc_update_as_body
  // AMDGCN builtins diagnostics
  def err_amdgcn_global_load_lds_size_invalid_value : Error<"invalid size value">;
  def note_amdgcn_global_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 4|1, 2, 4, 12 or 16}0">;
@@ -266,6 +276,22 @@ index 7180447e250c..137ebc127031 100644
 +  "AUTORTFM_DISABLE; (2) change the base virtual to AUTORTFM_DISABLE; or "
 +  "(3) annotate the base virtual with AUTORTFM_OVERRIDE_MAY_DISABLE "
 +  "if every closed-context call site of the base virtual is guarded">;
++
++def err_autortfm_call_requires_enabled_caller : Error<
++  "call to "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 must be made from an AutoRTFM-enabled function, but "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}2 "
++  "%3 has mode %4">;
++def note_autortfm_caller_must_be_enabled_declared_here : Note<
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 requires an AutoRTFM-enabled caller; declared here">;
++def note_autortfm_caller_must_be_enabled_fixit : Note<
++  "to fix, either mark the caller AUTORTFM_ENABLE or do not call this function "
++  "from a AutoRTFM-open or AutoRTFM-disabled function">;
 +
  } // end of sema component.
 diff --git a/clang/include/clang/Basic/Features.def b/clang/include/clang/Basic/Features.def
@@ -869,7 +895,7 @@ index e0eac690e6e6..840dfa5f2ce2 100644
      // If we are building a TU prefix for serialization, it is safe to transfer
      // these over, even though they are not parsed. The end of the TU should be
 diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
-index 41d5f9f2f342..8d915b03a864 100644
+index 41d5f9f2f342..e4cfa8d15fa8 100644
 --- a/clang/lib/Sema/SemaDecl.cpp
 +++ b/clang/lib/Sema/SemaDecl.cpp
 @@ -11,6 +11,7 @@
@@ -880,7 +906,7 @@ index 41d5f9f2f342..8d915b03a864 100644
  #include "clang/AST/ASTConsumer.h"
  #include "clang/AST/ASTContext.h"
  #include "clang/AST/ASTLambda.h"
-@@ -3648,6 +3649,36 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
+@@ -3648,6 +3649,52 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
      }
    }
  
@@ -914,10 +940,26 @@ index 41d5f9f2f342..8d915b03a864 100644
 +    }
 +  }
 +
++  if (auto *E = New->getAttr<AutoRTFMCallerMustBeEnabledAttr>()) {
++    auto *Canon = Old->getCanonicalDecl();
++    if (!Canon->hasAttr<AutoRTFMCallerMustBeEnabledAttr>()) {
++      Diag(E->getLocation(), diag::err_attribute_missing_on_first_decl) << E;
++      Diag(Old->getLocation(), diag::note_previous_declaration);
++      if (OldD->getFriendObjectKind() != Decl::FOK_None)
++        Diag(Old->getLocation(), diag::note_autortfm_first_decl_is_friend) << E;
++      // Error recovery: copy the attribute onto the canonical decl (as
++      // implicit) so the end-of-TU caller-must-be-enabled validator still sees
++      // the requirement even though the user placed it on a later declaration.
++      Canon->addAttr(AutoRTFMCallerMustBeEnabledAttr::CreateImplicit(
++          Context, E->getCondition()));
++      New->dropAttr<AutoRTFMCallerMustBeEnabledAttr>();
++    }
++  }
++
    if (CheckRedeclarationInModule(New, Old))
      return true;
  
-@@ -16426,6 +16457,13 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
+@@ -16426,6 +16473,13 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
    if (FD && !FD->isDeleted())
      checkTypeSupport(FD->getType(), FD->getLocation(), FD);
  
@@ -932,7 +974,7 @@ index 41d5f9f2f342..8d915b03a864 100644
  }
  
 diff --git a/clang/lib/Sema/SemaDeclAttr.cpp b/clang/lib/Sema/SemaDeclAttr.cpp
-index f351663c6824..283ca07ae940 100644
+index f351663c6824..7103f217e0b9 100644
 --- a/clang/lib/Sema/SemaDeclAttr.cpp
 +++ b/clang/lib/Sema/SemaDeclAttr.cpp
 @@ -23,6 +23,7 @@
@@ -943,7 +985,7 @@ index f351663c6824..283ca07ae940 100644
  #include "clang/Basic/CharInfo.h"
  #include "clang/Basic/Cuda.h"
  #include "clang/Basic/DarwinSDKInfo.h"
-@@ -7403,6 +7404,26 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
+@@ -7403,6 +7404,30 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
      handleSimpleAttribute<UsingIfExistsAttr>(S, D, AL);
      break;
  
@@ -965,6 +1007,10 @@ index f351663c6824..283ca07ae940 100644
 +
 +  case ParsedAttr::AT_AutoRTFMOverrideMayDisable:
 +    handleSimpleAttribute<AutoRTFMOverrideMayDisableAttr>(S, D, AL);
++    break;
++
++  case ParsedAttr::AT_AutoRTFMCallerMustBeEnabled:
++    clang::AutoRTFM::handleAutoRTFMCallerMustBeEnabledAttr(S, D, AL);
 +    break;
 +
    case ParsedAttr::AT_TypeNullable:
@@ -1080,7 +1126,7 @@ index 16ecea67aea9..d120ace49723 100644
                 Context.DeclarationNames.getCXXOperatorName(OO_Call), LParenLoc);
    OpLocInfo.setCXXOperatorNameRange(SourceRange(LParenLoc, RParenLoc));
 diff --git a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
-index 0c25b87439a9..2da2ba05f7f3 100644
+index 0c25b87439a9..267fd4dc53da 100644
 --- a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
 +++ b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
 @@ -265,6 +265,28 @@ static Expr *instantiateDependentFunctionAttrCondition(
@@ -1112,7 +1158,7 @@ index 0c25b87439a9..2da2ba05f7f3 100644
  static void instantiateDependentEnableIfAttr(
      Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
      const EnableIfAttr *EIA, const Decl *Tmpl, FunctionDecl *New) {
-@@ -289,6 +311,23 @@ static void instantiateDependentDiagnoseIfAttr(
+@@ -289,6 +311,40 @@ static void instantiateDependentDiagnoseIfAttr(
          DIA->getArgDependent(), New));
  }
  
@@ -1133,10 +1179,27 @@ index 0c25b87439a9..2da2ba05f7f3 100644
 +      S.getASTContext(), *A, A->getMode(), Condition));
 +}
 +
++static void instantiateDependentAutoRTFMCallerMustBeEnabledAttr(
++    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
++    const AutoRTFMCallerMustBeEnabledAttr *A, const Decl *Tmpl, Decl *New) {
++  Expr *Condition = nullptr;
++  if (Expr *const OldCondition = A->getCondition()) {
++    if (FunctionDecl* NewFn = dyn_cast<FunctionDecl>(New)) {
++      Condition = instantiateDependentFunctionAttrCondition(S, TemplateArgs, A, OldCondition, Tmpl, NewFn);
++    } else if (RecordDecl* NewRecord = dyn_cast<RecordDecl>(New)) {
++      Condition = instantiateDependentRecordAttrCondition(S, TemplateArgs, A, OldCondition, Tmpl, NewRecord);
++    } else {
++      S.Diag(A->getLocation(), diag::err_autortfm_condition_not_supported_here) << A;
++    }
++  }
++  New->addAttr(new (S.getASTContext()) AutoRTFMCallerMustBeEnabledAttr(
++      S.getASTContext(), *A, Condition));
++}
++
  // Constructs and adds to New a new instance of CUDALaunchBoundsAttr using
  // template A as the base and arguments from TemplateArgs.
  static void instantiateDependentCUDALaunchBoundsAttr(
-@@ -790,6 +829,16 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
+@@ -790,6 +846,23 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
        continue;
      }
  
@@ -1147,6 +1210,13 @@ index 0c25b87439a9..2da2ba05f7f3 100644
 +
 +    if (isa<AutoRTFMNoSanitizeAttr>(TmplAttr)) {
 +      New->addAttr(AutoRTFMNoSanitizeAttr::CreateImplicit(getASTContext()));
++      continue;
++    }
++
++    if (const auto *AutoRTFMCallerMustBeEnabled =
++            dyn_cast<AutoRTFMCallerMustBeEnabledAttr>(TmplAttr)) {
++      instantiateDependentAutoRTFMCallerMustBeEnabledAttr(
++          *this, TemplateArgs, AutoRTFMCallerMustBeEnabled, Tmpl, New);
 +      continue;
 +    }
 +

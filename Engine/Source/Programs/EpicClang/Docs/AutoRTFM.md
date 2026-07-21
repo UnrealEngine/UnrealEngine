@@ -16,25 +16,42 @@ toolchain, is documented in [EpicTSAN.md](EpicTSAN.md).
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Compilation Model](#compilation-model)
-- [Clang Frontend Changes](#clang-frontend-changes)
-  - [Driver and Language Options](#driver-and-language-options)
-  - [Attributes](#attributes)
-  - [Compile-Time Intrinsics](#compile-time-intrinsics)
-  - [CodeGen Integration](#codegen-integration)
-  - [Mode Region Markers](#mode-region-markers)
-  - [Clangd IDE Integration](#clangd-ide-integration)
-- [LLVM IR Changes](#llvm-ir-changes)
-  - [Function Attribute](#function-attribute)
-  - [Calling Convention](#calling-convention)
-  - [Bitcode Serialization](#bitcode-serialization)
-- [LLVM Passes](#llvm-passes)
-  - [EarlyPass](#earlypass)
-  - [InstrumentationPass](#instrumentationpass)
-- [Out-of-Tree Sources](#out-of-tree-sources)
-- [Naming Conventions](#naming-conventions)
-- [Platform Differences](#platform-differences)
+- [AutoRTFM Compiler Design](#autortfm-compiler-design)
+  - [Table of Contents](#table-of-contents)
+  - [Overview](#overview)
+  - [Compilation Model](#compilation-model)
+  - [Clang Frontend Changes](#clang-frontend-changes)
+    - [Driver and Language Options](#driver-and-language-options)
+    - [Attributes](#attributes)
+    - [Compile-Time Intrinsics](#compile-time-intrinsics)
+    - [CodeGen Integration](#codegen-integration)
+    - [Mode Region Markers](#mode-region-markers)
+    - [Clangd IDE Integration](#clangd-ide-integration)
+  - [LLVM IR Changes](#llvm-ir-changes)
+    - [Function Attribute](#function-attribute)
+    - [Calling Convention](#calling-convention)
+    - [Bitcode Serialization](#bitcode-serialization)
+    - [Other IR Changes](#other-ir-changes)
+  - [LLVM Passes](#llvm-passes)
+    - [EarlyPass](#earlypass)
+      - [1. External Mapping Registration (`RegisterExternalMappings`)](#1-external-mapping-registration-registerexternalmappings)
+      - [2. Sanitizer Calls (`EmitSanitizerCalls`)](#2-sanitizer-calls-emitsanitizercalls)
+    - [InstrumentationPass](#instrumentationpass)
+      - [1. External Mapping Registration](#1-external-mapping-registration)
+      - [2. Function Cloning (`CloneFunctions`)](#2-function-cloning-clonefunctions)
+      - [3. Post-Processing AutoRTFM Runtime Calls (`PostProcessAutoRTFMCalls`)](#3-post-processing-autortfm-runtime-calls-postprocessautortfmcalls)
+      - [4. Closed Instrumentation (`ClosedInstrumentationVisitor`)](#4-closed-instrumentation-closedinstrumentationvisitor)
+      - [5. Function Lookup Generation](#5-function-lookup-generation)
+      - [6. Redundant Store Recording Elimination](#6-redundant-store-recording-elimination)
+      - [7. Redundant Lookup Elimination](#7-redundant-lookup-elimination)
+      - [8. Magic Prefix Data (`ApplyMagicConstant`)](#8-magic-prefix-data-applymagicconstant)
+      - [9. ICF Defeat (`DefeatTheDreadedICF`)](#9-icf-defeat-defeatthedreadedicf)
+      - [10. Global Constructor Injection](#10-global-constructor-injection)
+      - [11. Open Sanitizer (`OpenSanitizerVisitor`)](#11-open-sanitizer-opensanitizervisitor)
+  - [Out-of-Tree Sources](#out-of-tree-sources)
+  - [Naming Conventions](#naming-conventions)
+  - [Platform Differences](#platform-differences)
+  - [Command-Line Options (LLVM Pass)](#command-line-options-llvm-pass)
 
 ---
 
@@ -148,6 +165,8 @@ exist for backward compatibility.
 | `[[clang::autortfm_no_sanitize]]` | Functions, records | Suppresses the AutoRTFM sanitizer for the function body. Orthogonal to the AutoRTFM mode - combine with `[[clang::autortfm(disable)]]` or `[[clang::autortfm(open)]]` as needed. |
 | `[[clang::autortfm_implicit_mode(mode)]]` | Parameters | When a lambda is passed as this parameter, the mode is implicitly applied to the lambda's call operator. |
 | `[[clang::autortfm_override_may_disable]]` | Functions, records | Permits virtual overrides of the annotated virtual to have a disabled mode even when the base virtual is enabled. Propagates through enclosing classes and through the overridden-method chain. |
+| `[[clang::autortfm_caller_must_be_enabled()]]` | Functions, records | Requires every caller to be AutoRTFM-enabled. Calling the annotated function from a function whose resolved mode is `disable`, `open`, or `internal` is a compile error. Orthogonal to the function's own mode. Propagates through enclosing classes. |
+| `[[clang::autortfm_caller_must_be_enabled(condition)]]` | Functions, records | Requires every caller to be AutoRTFM-enabled when `condition` is true. See above. |
 | `[[clang::noautortfm]]` | Functions, statements | **Deprecated.** Equivalent to `[[clang::autortfm(disable)]]`. |
 | `[[clang::autortfm_always_open]]` | Functions | **Deprecated.** Equivalent to `[[clang::autortfm(open)]]`. |
 | `[[clang::autortfm_always_open_no_sanitize]]` | Functions | **Deprecated.** Equivalent to `[[clang::autortfm(open)]] [[clang::autortfm_no_sanitize]]`. |
@@ -372,6 +391,34 @@ in Sema's destructor. It:
   declares. The `-mllvm -autortfm-no-validate-override-modes`
   switch suppresses this validator entirely, independently of the
   disabled-call switch.
+
+- Validates caller-must-be-enabled contracts at the same `Finalize` step
+  (via `ValidateCallerMustBeEnabled`, after the override-mode walk). This is
+  the inverse of the disabled-call validator: the requirement is declared on
+  the callee with `[[clang::autortfm_caller_must_be_enabled]]`
+  (`AUTORTFM_CALLER_MUST_BE_ENABLED`), and it is the caller's mode that must be
+  `enable`. For every recorded call edge whose callee (or an enclosing class,
+  via the same lexical+semantic ancestry walk the mode attributes use) carries
+  the attribute with a condition that is absent or evaluates true, the validator
+  emits `err_autortfm_call_requires_enabled_caller` when the caller is
+  *unconditionally* non-enabled. A caller is unconditionally non-enabled only
+  when its mode is fixed to `disable`, `open`, or `internal` by an explicit,
+  non-conditional `[[clang::autortfm(mode)]]` attribute on the function or an
+  enclosing declaration (`GetUnconditionalAutoRTFMMode`). A caller whose mode is
+  inferred (`AUTORTFM_INFER`, or the template/std default), set only by a
+  conditional attribute (`AUTORTFM_DISABLE_IF` and friends), or set by an
+  external `disable` mapping, is never flagged, even if it resolves to `disable`,
+  because the author did not commit it unconditionally to a non-enabled mode.
+  Unlike the disabled-call validator, call-site guards do not exempt the call,
+  because the caller's mode is a whole-function property and the annotated APIs
+  (`AutoRTFM::Open` / `OnCommit` / `OnAbort`, ...) still silently no-op when
+  reached from non-enabled code even under a runtime guard. The callee's optional
+  condition is template-dependent and re-instantiated per specialization by
+  `instantiateDependentAutoRTFMCallerMustBeEnabledAttr`, so
+  `AutoRTFM::OnCommit<EOpenBehavior::Default>` requires an enabled caller while
+  the `SameAsClosed` instantiation, which is legitimately callable from open
+  code, does not. The `-mllvm -autortfm-no-validate-caller-must-be-enabled`
+  switch suppresses this validator entirely, independently of the other two.
 
 `__autortfm_get_mode` constant-expression evaluation (`AutoRTFM.cpp`'s
 `EvaluateAutoRTFMGetMode`) routes through `ModeTracker::ResolveMode`, so
@@ -1022,4 +1069,5 @@ directives in `llvm/lib/Transforms/Instrumentation/CMakeLists.txt` and
 | `-autortfm-enable-redirection-instrumentation` | off | Enables load/store redirection for non-zero address space pointers |
 | `-autortfm-no-validate-disabled-calls` | off | Disables compile-time validation of enabled functions calling disabled functions |
 | `-autortfm-no-validate-override-modes` | off | Disables compile-time validation that a virtual override's AutoRTFM mode matches its base virtual's mode |
+| `-autortfm-no-validate-caller-must-be-enabled` | off | Disables compile-time validation that `AUTORTFM_CALLER_MUST_BE_ENABLED` functions are called only from AutoRTFM-enabled functions |
 

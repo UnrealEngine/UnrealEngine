@@ -47,7 +47,7 @@ THIRD_PARTY_INCLUDES_END
 #define AUTORTFM_CATCH2_INTERNAL_CATCH_TEST(macroName, resultDisposition, ...) \
     do { /* NOLINT(bugprone-infinite-loop) */ \
         auto Expr = Catch::Decomposer() <= __VA_ARGS__; \
-        AutoRTFM::Open([&] \
+        AutoRTFM::Open<AutoRTFM::EOpenFlags::CallableFromNonEnabled>([&] \
         { \
             /* The expression should not be evaluated, but warnings should hopefully be checked */ \
             CATCH_INTERNAL_IGNORE_BUT_WARN(__VA_ARGS__); \
@@ -67,7 +67,7 @@ THIRD_PARTY_INCLUDES_END
 #define AUTORTFM_CATCH2_INTERNAL_CHECK_THAT( macroName, matcher, resultDisposition, arg ) \
     do { \
         auto Expr = Catch::makeMatchExpr( arg, matcher ); \
-        AutoRTFM::Open([&] \
+        AutoRTFM::Open<AutoRTFM::EOpenFlags::CallableFromNonEnabled>([&] \
         { \
             Catch::AssertionHandler catchAssertionHandler( macroName##_catch_sr, CATCH_INTERNAL_LINEINFO, CATCH_INTERNAL_STRINGIFY(arg) ", " CATCH_INTERNAL_STRINGIFY(matcher), resultDisposition ); \
             INTERNAL_CATCH_TRY { \
@@ -100,7 +100,7 @@ THIRD_PARTY_INCLUDES_END
 
 #define REQUIRE( ... ) AUTORTFM_CATCH2_INTERNAL_CATCH_TEST( "REQUIRE", Catch::ResultDisposition::Normal, __VA_ARGS__ )
 #define REQUIRE_THAT( arg, matcher ) AUTORTFM_CATCH2_INTERNAL_CHECK_THAT( "REQUIRE_THAT", matcher, Catch::ResultDisposition::Normal, arg )
-#define FAIL(...) AutoRTFM::Open([&] { CATCH_FAIL(__VA_ARGS__); })
+#define FAIL(...) AutoRTFM::Open<AutoRTFM::EOpenFlags::CallableFromNonEnabled>([&] { CATCH_FAIL(__VA_ARGS__); })
 #define TEST_CASE(...) AUTORTFM_CATCH_TEST_CASE(INTERNAL_CATCH_UNIQUE_NAME(CATCH2_INTERNAL_TEST_), __VA_ARGS__)
 #define TEMPLATE_TEST_CASE(...) CATCH_TEMPLATE_TEST_CASE(__VA_ARGS__)
 #define BENCHMARK(...) CATCH_BENCHMARK(__VA_ARGS__)

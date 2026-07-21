@@ -240,13 +240,10 @@ FUtf8String VRestValue::ToString(FAllocationContext Context, EValueStringFormat 
 
 FUtf8String VCell::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
-	return AutoRTFM::Open([&] {
-		TUtf8StringBuilder<64> Builder;
-		TSet<const void*> VisitedObjects;
-		AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
-		return FUtf8String(Builder);
-	});
+	TUtf8StringBuilder<64> Builder;
+	TSet<const void*> VisitedObjects;
+	AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
+	return FUtf8String(Builder);
 }
 
 FUtf8String ToString(VCell* Cell, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)

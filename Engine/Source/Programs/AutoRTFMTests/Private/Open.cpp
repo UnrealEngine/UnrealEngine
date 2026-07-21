@@ -130,7 +130,7 @@ TEST_CASE("Open.Atomics")
     REQUIRE(bDidRun);
 }
 
-TEST_CASE("Open.FunctionPtrFromAlwaysOpenFunction")
+TEST_CASE("Open.FunctionPtrFromOpenFunction")
 {
 	FnPtr Func = GetFunctionPointer();
 
@@ -148,24 +148,26 @@ TEST_CASE("Open.FunctionPtrFromAlwaysOpenFunction")
 
 	SECTION("Abort")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		AutoRTFM::Testing::Abort([&]
 		{
 			Func(&Value);
 			REQUIRE(Value == 42);
 			AutoRTFM::AbortTransaction();
 		});
-		REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByRequest);
 		REQUIRE(Value == 0);
 	}
 
 	SECTION("Open")
 	{
-		AutoRTFM::Open([&]
-		{
-			Func(&Value);
-			REQUIRE(Value == 42);
-		});
-		REQUIRE(Value == 42);
+		AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                Func(&Value);
+                REQUIRE(Value == 42);
+            });
+            REQUIRE(Value == 42);
+        });
 	}
 }
 
@@ -809,7 +811,7 @@ TEST_CASE("Open.Collision")
 
                 SafeToAssignTo = 20;
 
-                AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize>([&]{});
+                AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize | AutoRTFM::EOpenFlags::CallableFromNonEnabled>([&]{});
             });
         });
     }
@@ -939,7 +941,7 @@ TEST_CASE("Open.OpenBehavior.OnCommit")
         int Value = 55;
         AutoRTFM::Testing::Commit([&]
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] AUTORTFM_ENABLE /* Enable to allow calling AutoRTFM::OnCommit() */
             {
                 AutoRTFM::OnCommit([&Value]
                 {
@@ -1004,7 +1006,7 @@ TEST_CASE("Open.OpenBehavior.OnPreAbort")
         int Value = 55;
         AutoRTFM::Testing::Abort([&]
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] AUTORTFM_ENABLE /* Enable to allow calling AutoRTFM::OnPreAbort() */
             {
                 AutoRTFM::OnPreAbort([&Value]
                 {
@@ -1059,7 +1061,7 @@ TEST_CASE("Open.OpenBehavior.OnAbort")
         int Value = 55;
         AutoRTFM::Testing::Abort([&]
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] AUTORTFM_ENABLE /* Enable to allow calling AutoRTFM::OnAbort() */
             {
                 AutoRTFM::OnAbort([&Value]
                 {
@@ -1147,7 +1149,7 @@ TEST_CASE("Open.OpenBehavior.OnComplete")
         int Value = 55;
         AutoRTFM::Testing::Commit([&]
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] AUTORTFM_ENABLE /* Enable to allow calling AutoRTFM::OnComplete() */
             {
                 AutoRTFM::OnComplete([&Value]
                 {
@@ -1248,7 +1250,7 @@ TEST_CASE("Open.OpenBehavior.PushOnCommitHandler")
         int Value = 55;
         AutoRTFM::Testing::Commit([&]
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] AUTORTFM_ENABLE /* Enable to allow calling AutoRTFM::PushOnCommitHandler() */
             {
                 AutoRTFM::PushOnCommitHandler(&OpenBehaviorCommitKey, [&Value]
                 {
@@ -1350,7 +1352,7 @@ TEST_CASE("Open.OpenBehavior.PushOnAbortHandler")
         int Value = 55;
         AutoRTFM::Testing::Abort([&]
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] AUTORTFM_ENABLE /* Enable to allow calling AutoRTFM::PushOnAbortHandler() */
             {
                 AutoRTFM::PushOnAbortHandler(&OpenBehaviorAbortKey, [&Value]
                 {

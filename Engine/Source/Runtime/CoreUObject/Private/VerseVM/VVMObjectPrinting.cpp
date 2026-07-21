@@ -203,8 +203,7 @@ TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFo
 			continue; // Don't attempt to serialize methods
 		}
 
-		FOpResult FieldValue = {FOpResult::Error};
-		AutoRTFM::Open([&] { FieldValue = LoadField(Context, *EmergentType, &I->Value); });
+		FOpResult FieldValue = LoadField(Context, *EmergentType, &I->Value);
 
 		if (!FieldValue.IsReturn())
 		{

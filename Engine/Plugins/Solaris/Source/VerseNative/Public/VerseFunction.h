@@ -997,7 +997,6 @@ struct TVerseDecidesFunctionBase : public FVerseFunction
 		Verse::FRunningContext Context = Verse::FRunningContextPromise();
 		Context.TransactThenEnterVM([&]
 		{
-			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 			Result = DecidesInvokeOpen<ReturnType, ParamTypes...>(ExecContext, FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse), {}, ::Forward<ArgTypes>(Args)...);
 		});
 #endif

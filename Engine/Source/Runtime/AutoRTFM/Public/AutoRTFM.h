@@ -546,8 +546,22 @@ enum class EOpenFlags
 	// Default open behavior.
 	Default,
 	// The AutoRTFM sanitizer will be disabled for the scope of this open.
-	NoSanitize,
+	NoSanitize = 0x1,
+	// The compiler will not error if this is called from a function that is not AutoRTFM-enabled.
+	CallableFromNonEnabled = 0x2,
 };
+
+// Returns the intersection of the flags.
+inline constexpr EOpenFlags operator&(EOpenFlags LHS, EOpenFlags RHS)
+{
+	return static_cast<EOpenFlags>(static_cast<int>(LHS) & static_cast<int>(RHS));
+}
+
+// Returns the union of the flags.
+inline constexpr EOpenFlags operator|(EOpenFlags LHS, EOpenFlags RHS)
+{
+	return static_cast<EOpenFlags>(static_cast<int>(LHS) | static_cast<int>(RHS));
+}
 
 // Executes the given code non-transactionally regardless of whether we are in
 // a transaction or not. Returns the value returned by Functor.
@@ -555,6 +569,7 @@ enum class EOpenFlags
 // TAssignFromOpenToClosed must have a specialization for the type that is being returned.
 template <EOpenFlags Flags = EOpenFlags::Default, typename FunctorType = void,
 	typename ReturnType = decltype(std::declval<FunctorType>()())>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF((Flags & EOpenFlags::CallableFromNonEnabled) != EOpenFlags::CallableFromNonEnabled)
 UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(AUTORTFM_IMPLICIT_DISABLE const FunctorType& Functor)
 {
 #if UE_AUTORTFM
@@ -565,17 +580,17 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(AUTORTFM_IMPLICIT_DISABLE const Func
 // Macro filth to either call autortfm_open() or autortfm_open_no_sanitize()
 // depending on Flags. Cannot be done as a lambda or inner class method as
 // any call indirection will break compiler optimizations.
-#define AUTORTFM_INTERNAL_CALL_IN_OPEN(Arg, Function)  \
-	do                                                 \
-	{                                                  \
-		if constexpr (Flags == EOpenFlags::NoSanitize) \
-		{                                              \
-			autortfm_open_no_sanitize(Function, Arg);  \
-		}                                              \
-		else                                           \
-		{                                              \
-			autortfm_open(Function, Arg);              \
-		}                                              \
+#define AUTORTFM_INTERNAL_CALL_IN_OPEN(Arg, Function)                             \
+	do                                                                            \
+	{                                                                             \
+		if constexpr ((Flags & EOpenFlags::NoSanitize) == EOpenFlags::NoSanitize) \
+		{                                                                         \
+			autortfm_open_no_sanitize(Function, Arg);                             \
+		}                                                                         \
+		else                                                                      \
+		{                                                                         \
+			autortfm_open(Function, Arg);                                         \
+		}                                                                         \
 	} while (false)
 
 	if constexpr (std::is_same_v<void, ReturnType>)
@@ -740,6 +755,7 @@ enum class EOpenBehavior
 //     the on-track state, the work is deferred until commit. Otherwise the
 //     work is run immediately.
 template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF(OpenBehavior == EOpenBehavior::Default)
 UE_AUTORTFM_CRITICAL_INLINE void OnCommit(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
 	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
@@ -768,6 +784,7 @@ UE_AUTORTFM_CRITICAL_INLINE void OnCommit(FunctorType&& Work)
 //     the on-track state, the work is deferred and will run on abort.
 //     Otherwise the work is ignored.
 template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF(OpenBehavior == EOpenBehavior::Default)
 UE_AUTORTFM_CRITICAL_INLINE void OnPreAbort(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
 	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
@@ -791,6 +808,7 @@ UE_AUTORTFM_CRITICAL_INLINE void OnPreAbort(FunctorType&&)
 //     the on-track state, the work is deferred and will run on abort.
 //     Otherwise the work is ignored.
 template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF(OpenBehavior == EOpenBehavior::Default)
 UE_AUTORTFM_CRITICAL_INLINE void OnAbort(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
 	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
@@ -816,6 +834,7 @@ UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorType&&)
 //     the on-track state, the work is deferred until completion. Otherwise
 //     the work is ignored.
 template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF(OpenBehavior == EOpenBehavior::Default)
 UE_AUTORTFM_CRITICAL_INLINE void OnComplete(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
 	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
@@ -840,6 +859,7 @@ UE_AUTORTFM_CRITICAL_INLINE void OnComplete(FunctorType&&)
 //     the on-track state, the work is deferred until retry. Otherwise the
 //     work is ignored.
 template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF(OpenBehavior == EOpenBehavior::Default)
 UE_AUTORTFM_CRITICAL_INLINE void OnRetry(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
 	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
@@ -865,6 +885,7 @@ UE_AUTORTFM_CRITICAL_INLINE void OnRetry(FunctorType&&)
 //     the on-track state, the handler is registered. Otherwise the work is
 //     ignored.
 template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF(OpenBehavior == EOpenBehavior::Default)
 UE_AUTORTFM_CRITICAL_INLINE void PushOnCommitHandler(const void* Key, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
 	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
@@ -935,6 +956,7 @@ UE_AUTORTFM_CRITICAL_INLINE void PopAllOnCommitHandlers(const void*)
 //     the on-track state, the handler is registered. Otherwise the work is
 //     ignored.
 template <EOpenBehavior OpenBehavior = EOpenBehavior::Default, typename FunctorType>
+AUTORTFM_CALLER_MUST_BE_ENABLED_IF(OpenBehavior == EOpenBehavior::Default)
 UE_AUTORTFM_CRITICAL_INLINE void PushOnAbortHandler(const void* Key, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
 {
 	if (autortfm_is_closed() || (OpenBehavior == EOpenBehavior::SameAsClosed && IsTransactional()))
@@ -1121,7 +1143,8 @@ UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfT
 }
 
 // If we are running within a closed transaction, call `AutoRTFM::Unreachable`.
-UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfClosed(const char* Message = nullptr)
+AUTORTFM_CALLER_MUST_BE_ENABLED UE_AUTORTFM_INLINED_QUERY UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfClosed(
+	const char* Message = nullptr)
 {
 	if (AutoRTFM::IsClosed())
 	{

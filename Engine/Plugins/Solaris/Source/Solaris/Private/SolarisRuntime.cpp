@@ -311,7 +311,6 @@ void FSolarisRuntime::ReleasePackage(FName VersePackageName)
 		CompiledPackageRegistry->ReleasePackage(VersePackageName);
 	}
 #else
-	AutoRTFM::UnreachableIfClosed();
 	if (Verse::GlobalProgram)
 	{
 		TUtf8StringBuilder<128> VersePackageNameUtf8;

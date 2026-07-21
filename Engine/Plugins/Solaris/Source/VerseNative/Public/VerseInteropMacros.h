@@ -398,7 +398,7 @@
 #define V_THIS ((__VThisClass*)__Self.AsUObject())
 
 #define V_NATIVE_END(bAlwaysOpen) \
-		AutoRTFM::Open([&] \
+		AutoRTFM::Open<AutoRTFM::EOpenFlags::CallableFromNonEnabled>([&] \
 		{ \
 			if (__ControlFlow.Kind == FVerseResult::Return) \
 			{ \

@@ -89,6 +89,25 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 // AutoRTFM-disabled, which can cause runtime failures. Use with caution.
 #define AUTORTFM_OVERRIDE_MAY_DISABLE [[clang::autortfm_override_may_disable]]
 
+// Annotation that can be applied to a function, method or class to require that
+// every caller is AutoRTFM-enabled. Calling an annotated function from a caller
+// that is unconditionally declared non-enabled (AUTORTFM_DISABLE, AUTORTFM_OPEN,
+// or an internal-mode function) is a compile-time error. A caller whose mode is
+// inferred (AUTORTFM_INFER) or set only by a conditional attribute
+// (AUTORTFM_DISABLE_IF and friends) is not flagged, even if it resolves to
+// disabled. Use this on APIs that only behave correctly when reached from within
+// a transaction (for example AutoRTFM::Open / OnCommit / OnAbort), since from
+// open or disabled code they silently run immediately or drop their work instead
+// of participating in the transaction.
+// Applying the annotation to a class is equivalent to applying it to each method
+// of the class.
+#define AUTORTFM_CALLER_MUST_BE_ENABLED [[clang::autortfm_caller_must_be_enabled]]
+
+// Applies the AUTORTFM_CALLER_MUST_BE_ENABLED annotation if the condition
+// argument evaluates to true. The condition may depend on template parameters,
+// so it can gate the requirement per template instantiation.
+#define AUTORTFM_CALLER_MUST_BE_ENABLED_IF(...) [[clang::autortfm_caller_must_be_enabled(__VA_ARGS__)]]
+
 // Annotation that can be applied to function parameters to implicitly set the
 // AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the
 // AutoRTFM mode of the caller function.
@@ -136,6 +155,8 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 #define AUTORTFM_OPEN_NO_VALIDATION
 #define AUTORTFM_OPEN_NO_SANITIZE
 #define AUTORTFM_OVERRIDE_MAY_DISABLE
+#define AUTORTFM_CALLER_MUST_BE_ENABLED
+#define AUTORTFM_CALLER_MUST_BE_ENABLED_IF(...)
 #define AUTORTFM_IMPLICIT_ENABLE
 #define AUTORTFM_IMPLICIT_DISABLE
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable

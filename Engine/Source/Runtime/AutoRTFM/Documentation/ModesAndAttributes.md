@@ -102,6 +102,8 @@ The following attributes can be applied to lambdas, functions, classes and struc
 | `AUTORTFM_OPEN_NO_SANITIZE`             | Applies [AutoRTFM-open](#autortfm-open) and additionally suppresses the AutoRTFM sanitizer for the function (see [no-sanitize](#autortfm-no-sanitize-attribute)). |
 | `AUTORTFM_INFER`                        | Unconditionally applies the [AutoRTFM-inferred](#autortfm-inferred) mode. |
 | `AUTORTFM_OVERRIDE_MAY_DISABLE`         | Applied to a base virtual function (or to a class containing virtual functions), explicitly permits [AutoRTFM-disabled](#autortfm-disabled) overrides of that virtual. See [override-may-disable](#autortfm-override-may-disable-attribute). |
+| `AUTORTFM_CALLER_MUST_BE_ENABLED`       | Requires every caller to be [AutoRTFM-enabled](#autortfm-enabled). See [caller-must-be-enabled](#autortfm-caller-must-be-enabled-attribute). |
+| `AUTORTFM_CALLER_MUST_BE_ENABLED_IF(<cond>)` | Applies [`AUTORTFM_CALLER_MUST_BE_ENABLED`](#autortfm-caller-must-be-enabled-attribute) if `<cond>` evaluates to true, otherwise behaves as if the attribute did not exist. |
 
 ### AutoRTFM no-sanitize attribute
 
@@ -157,6 +159,47 @@ struct Derived : Base
     AUTORTFM_DISABLE void Foo() override; // accepted
     AUTORTFM_DISABLE void Bar() override; // accepted
 };
+```
+
+### AutoRTFM caller-must-be-enabled attribute
+
+`AUTORTFM_CALLER_MUST_BE_ENABLED` is applied to a function, method or class to
+require that every caller is [AutoRTFM-enabled](#autortfm-enabled). Calling an
+annotated function from a function that is *unconditionally* non-enabled is a
+compile-time error.
+
+A caller counts as unconditionally non-enabled only when its mode is fixed to
+[AutoRTFM-disabled](#autortfm-disabled), [AutoRTFM-open](#autortfm-open), or
+[AutoRTFM-internal](#autortfm-internal) by an explicit, non-conditional mode
+attribute (`AUTORTFM_DISABLE`, `AUTORTFM_OPEN`, etc.) on the function or an
+enclosing class. A caller whose mode is
+[inferred](#autortfm-inferred) (`AUTORTFM_INFER`), or is set only by a
+conditional attribute (`AUTORTFM_DISABLE_IF` and friends), is **not** flagged,
+even if it happens to resolve to disabled, because the author did not commit it
+unconditionally to a non-enabled mode.
+
+The requirement is orthogonal to the function's own mode. It exists for APIs that
+only behave as intended when reached from within a transaction, such as
+`AutoRTFM::Open`, `AutoRTFM::OnCommit`, and `AutoRTFM::OnAbort`. From open or
+disabled code those APIs silently run their work immediately or drop it instead
+of registering it with the transaction, which is a common and hard-to-spot bug.
+The attribute turns that mistake into a compile error.
+
+`AUTORTFM_CALLER_MUST_BE_ENABLED` propagates through enclosing classes the same
+way the mode attributes do. The `AUTORTFM_CALLER_MUST_BE_ENABLED_IF(<cond>)`
+variant applies the requirement only when `<cond>` evaluates to true; the
+condition may depend on template parameters, so it can gate the requirement per
+template instantiation. This is how `AutoRTFM::OnCommit` and `AutoRTFM::OnAbort`
+require an enabled caller only for their default `EOpenBehavior`, while their
+`EOpenBehavior::SameAsClosed` overloads, which are legitimately callable from
+open code, do not.
+
+```C++
+AUTORTFM_CALLER_MUST_BE_ENABLED void RequiresEnabled();
+
+void EnabledCaller()             { RequiresEnabled(); } // accepted (enabled)
+AUTORTFM_OPEN void OpenCaller()  { RequiresEnabled(); } // compile-time error
+AUTORTFM_DISABLE void OffCaller(){ RequiresEnabled(); } // compile-time error
 ```
 
 Attributes on functions and methods need to be placed on the declaration (usually in the `.h`) and positioned before the return type (C-declaration style).\

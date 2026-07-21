@@ -756,7 +756,6 @@ class AUTORTFM_DISABLE FInterpreter
 		FString String;
 		const TCHAR* Separator = TEXT("");
 		Op.ForEachOperand([&](EOperandRole Role, auto& OperandOrValue, const TCHAR* Name) {
-			AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
 			if (RolesToPrint.Find(Role) != INDEX_NONE)
 			{
 				String += Separator;
@@ -958,7 +957,6 @@ class AUTORTFM_DISABLE FInterpreter
 			// Given how the interpreter is structured, we know these must be resolved
 			// to placeholders. They can't be pointing to values or we should be using
 			// the value they point to.
-			AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
 			checkSlow(!Left.IsPlaceholder() || Left.Follow().IsPlaceholder());
 			checkSlow(!Right.IsPlaceholder() || Right.Follow().IsPlaceholder());
 
@@ -4603,7 +4601,6 @@ class AUTORTFM_DISABLE FInterpreter
 		// we're not yet done checking for inequality because we need to
 		// check the concrete values.
 		ECompares Cmp = VValue::Equal(Context, LeftSource, RightSource, [&](VValue Left, VValue Right) {
-			AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
 			checkSlow(Left.IsPlaceholder() || Right.IsPlaceholder());
 			if (!ToSuspendOn)
 			{

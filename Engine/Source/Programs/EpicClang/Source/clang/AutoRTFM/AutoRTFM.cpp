@@ -321,6 +321,43 @@ bool GetMode(const Decl* D, autortfm_mode& ModeOut, const Decl** ModeSourceDecl)
   return true;
 }
 
+bool GetUnconditionalAutoRTFMMode(const Decl* D, autortfm_mode& ModeOut) {
+  if (!D) {
+    return false;
+  }
+  ASTContext& Context = D->getASTContext();
+  bool Found = false;
+  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
+    const AutoRTFMAttr* Attr = Cur->getAttr<AutoRTFMAttr>();
+    if (!Attr) {
+      return true;  // keep walking enclosing declarations
+    }
+    if (const Expr* Condition = Attr->getCondition()) {
+      // The mode here comes from a conditional attribute (AUTORTFM_*_IF). A
+      // false condition does not apply, so keep walking to an enclosing
+      // declaration. A true (or non-evaluable) condition means the mode is
+      // established conditionally, which is not "unconditional", so stop
+      // without recording a mode.
+      if (Condition->isValueDependent()) {
+        return false;  // dependent condition: treat as conditional, stop
+      }
+      bool CondResult = false;
+      if (!Condition->EvaluateAsBooleanCondition(CondResult, Context)) {
+        return false;  // cannot evaluate: conservatively conditional, stop
+      }
+      if (!CondResult) {
+        return true;  // condition false: does not apply, keep walking
+      }
+      return false;  // condition true: applicable but conditional, stop
+    }
+    // Unconditional explicit attribute applies.
+    ModeOut = static_cast<autortfm_mode>(Attr->getMode());
+    Found = true;
+    return false;  // stop
+  });
+  return Found;
+}
+
 void handleAutoRTFMAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (!AL.checkAtLeastNumArgs(S, 1) || !AL.checkAtMostNumArgs(S, 2)) {
     return;
@@ -388,6 +425,33 @@ void handleAutoRTFMImplicitModeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   autortfm_mode Mode = static_cast<autortfm_mode>(ModeAsInt);
 
   D->addAttr(::new (S.Context) AutoRTFMImplicitModeAttr(S.Context, AL, Mode));
+}
+
+void handleAutoRTFMCallerMustBeEnabledAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (!AL.checkAtMostNumArgs(S, 1)) {
+    return;
+  }
+
+  Expr *Condition = nullptr;
+  if (AL.getNumArgs() > 0) {
+    Condition = AL.getArgAsExpr(0);
+    if (!Condition->isValueDependent()) {
+      QualType ConditionQT = Condition->getType();
+      if (!(ConditionQT->isBooleanType() || ConditionQT->isIntegerType())) {
+        S.Diag(AL.getLoc(), diag::err_autortfm_condition_not_bool_or_int)
+            << AL << ConditionQT.getAsString();
+        return;
+      }
+    }
+  }
+
+  // Repeating the attribute is redundant; keep the first occurrence rather than
+  // stacking conflicting conditions.
+  if (D->hasAttr<AutoRTFMCallerMustBeEnabledAttr>()) {
+    return;
+  }
+
+  D->addAttr(::new (S.Context) AutoRTFMCallerMustBeEnabledAttr(S.Context, AL, Condition));
 }
 
 const char* ModeAttributeName(autortfm_mode Mode) {
@@ -471,6 +535,50 @@ bool GetNoSanitize(const Decl* D, const Decl** NoSanitizeSourceDecl) {
     *NoSanitizeSourceDecl = SourceDecl;
   }
   return SourceDecl != nullptr;
+}
+
+// Searches for an AutoRTFMCallerMustBeEnabledAttr on the declaration or any
+// enclosing declaration, using the same lexical+semantic ancestry walk as the
+// mode and no-sanitize attributes. An attribute carrying a condition applies
+// only when the condition evaluates to true; a false condition is skipped and
+// the walk continues (an enclosing decl may still carry an applicable one). By
+// end-of-TU validation any template-dependent condition has been re-instantiated
+// to a concrete expression, so it evaluates here.
+bool RequiresEnabledCaller(const Decl* D, const Decl** SourceDecl) {
+  if (SourceDecl) {
+    *SourceDecl = nullptr;
+  }
+  if (!D) {
+    return false;
+  }
+  ASTContext& Context = D->getASTContext();
+  const Decl* FoundOn = nullptr;
+  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
+    const auto* Attr = Cur->getAttr<AutoRTFMCallerMustBeEnabledAttr>();
+    if (!Attr) {
+      return true;  // keep walking enclosing declarations
+    }
+    if (const Expr* Condition = Attr->getCondition()) {
+      // A still-dependent condition means the enclosing template was never
+      // instantiated; be conservative and treat the attribute as not applied.
+      if (Condition->isValueDependent()) {
+        return true;
+      }
+      bool CondResult = false;
+      if (!Condition->EvaluateAsBooleanCondition(CondResult, Context)) {
+        return true;
+      }
+      if (!CondResult) {
+        return true;  // condition false: this attribute does not apply here
+      }
+    }
+    FoundOn = Cur;
+    return false;  // applicable attribute found; stop walking
+  });
+  if (SourceDecl) {
+    *SourceDecl = FoundOn;
+  }
+  return FoundOn != nullptr;
 }
 
 bool EvaluateAutoRTFMGetMode(const ASTContext& Context, const UnaryExprOrTypeTraitExpr *E, autortfm_mode& Result) {

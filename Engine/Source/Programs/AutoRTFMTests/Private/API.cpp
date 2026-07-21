@@ -878,7 +878,7 @@ TEST_CASE("API.Open")
     int Answer = 6 * 9;
 
     // An open call outside a transaction succeeds.
-    AutoRTFM::Open([&]
+    AutoRTFM::Open<AutoRTFM::EOpenFlags::CallableFromNonEnabled>([&]
     {
         Answer = 42;
     });
@@ -1016,7 +1016,7 @@ TEST_CASE("API.OnCommit")
 			AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Open([&]
+        AutoRTFM::Open([&] AUTORTFM_ENABLE /* AUTORTFM_ENABLE to allow calling AutoRTFM::OnCommit() */
         {
             AutoRTFM::OnCommit([&]
             {
@@ -1276,7 +1276,7 @@ TEST_CASE("API.OnAbort")
 			AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Open([&]
+        AutoRTFM::Open([&] AUTORTFM_ENABLE /* AUTORTFM_ENABLE to allow calling AutoRTFM::OnAbort() */
         {
             AutoRTFM::OnAbort([&]
             {
@@ -1360,7 +1360,7 @@ TEST_CASE("API.OnPreAbort")
 			AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Open([&]
+        AutoRTFM::Open([&] AUTORTFM_ENABLE /* AUTORTFM_ENABLE to allow calling AutoRTFM::OnPreAbort() */
         {
             AutoRTFM::OnPreAbort([&]
             {
@@ -1574,7 +1574,10 @@ TEST_CASE("API.OnCompleteIgnoredOutsideTransaction")
 {
 	SECTION("Callback not called outside transaction")
 	{
-		AutoRTFM::OnComplete([&] { FAIL("Unreachable"); });
+		[] AUTORTFM_ENABLE /* AUTORTFM_ENABLE to allow calling AutoRTFM::OnComplete() */
+		{
+			AutoRTFM::OnComplete([&] { FAIL("Unreachable"); });
+		}();
 	}
 }
 

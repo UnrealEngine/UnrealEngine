@@ -328,8 +328,6 @@ protected:
 	AUTORTFM_DISABLE VArrayBase(FAllocationContext Context, uint32 NumValues, InitIndexFunc&& InitFunc, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		SetIsDeeplyMutable();
 
 		if (NumValues)

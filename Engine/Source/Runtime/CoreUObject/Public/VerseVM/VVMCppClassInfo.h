@@ -157,23 +157,20 @@ public:                                                                         
 	DEFINE_BASE_OR_DERIVED_VCPPCLASSINFO(CellType, &CellType::Super::StaticCppClassInfo)                                                                                    \
 	void CellType::VisitInheritedAndNonInheritedReferences(::Verse::FAbstractVisitor& Visitor)                                                                              \
 	{                                                                                                                                                                       \
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8416");                                                                                                                    \
 		Super::VisitInheritedAndNonInheritedReferences(Visitor);                                                                                                            \
 		VisitReferencesImpl(Visitor);                                                                                                                                       \
 	}                                                                                                                                                                       \
                                                                                                                                                                             \
 	void CellType::VisitInheritedAndNonInheritedReferences(::Verse::FMarkStackVisitor& Visitor)                                                                             \
 	{                                                                                                                                                                       \
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8416");                                                                                                                    \
 		Super::VisitInheritedAndNonInheritedReferences(Visitor);                                                                                                            \
 		VisitReferencesImpl(Visitor);                                                                                                                                       \
 	}
 
-#define DEFINE_TRIVIAL_VISIT_REFERENCES(CellType)        \
-	template <typename TVisitor>                         \
-	void CellType::VisitReferencesImpl(TVisitor&)        \
-	{                                                    \
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8416"); \
+#define DEFINE_TRIVIAL_VISIT_REFERENCES(CellType) \
+	template <typename TVisitor>                  \
+	void CellType::VisitReferencesImpl(TVisitor&) \
+	{                                             \
 	}
 
 // C++ information; this is where the "vtable" goes.
