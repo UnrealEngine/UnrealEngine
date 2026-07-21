@@ -8,6 +8,7 @@
 #include "MassProcessor.h"
 #include "Misc/OutputDevice.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
+#include "Subsystems/Subsystem.h"
 #include "TypedElementDatabaseEnvironment.h"
 
 namespace UE::Editor::DataStorage

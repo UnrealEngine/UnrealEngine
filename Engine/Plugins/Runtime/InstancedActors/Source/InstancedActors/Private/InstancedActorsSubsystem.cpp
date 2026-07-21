@@ -24,6 +24,7 @@
 #include <limits>
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "UObject/UObjectIterator.h"

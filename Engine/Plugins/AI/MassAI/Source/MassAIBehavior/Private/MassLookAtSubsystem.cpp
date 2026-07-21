@@ -9,6 +9,8 @@
 #include "MassEntityView.h"
 #include "MassSignalSubsystem.h"
 #include "MassStateTreeTypes.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassLookAtSubsystem)
 

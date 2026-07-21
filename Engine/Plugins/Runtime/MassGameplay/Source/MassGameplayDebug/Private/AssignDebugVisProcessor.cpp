@@ -13,6 +13,7 @@
 #include "MassDebugVisualizationComponent.h"
 #include "MassDebuggerSubsystem.h"
 #include "MassExecutionContext.h"
+#include "Engine/World.h"
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 //----------------------------------------------------------------------//

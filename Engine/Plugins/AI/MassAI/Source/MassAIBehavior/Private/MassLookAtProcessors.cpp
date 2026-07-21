@@ -13,6 +13,7 @@
 #include "MassNavigationFragments.h"
 #include "MassRepresentationTypes.h"
 #include "MassZoneGraphNavigationFragments.h"
+#include "Engine/World.h"
 #include "VisualLogger/VisualLogger.h"
 #include "ZoneGraphQuery.h"
 #include "ZoneGraphSubsystem.h"

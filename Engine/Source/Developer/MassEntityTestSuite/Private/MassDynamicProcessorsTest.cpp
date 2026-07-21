@@ -2,6 +2,7 @@
 
 #include "UObject/UObjectGlobals.h"
 #include "AITestsCommon.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "MassEntityManager.h"
 #include "MassExecutionContext.h"

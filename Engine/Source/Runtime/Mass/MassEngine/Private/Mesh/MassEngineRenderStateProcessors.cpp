@@ -13,6 +13,9 @@
 #include "Mesh/MassEngineMeshFragments.h"
 #include "StaticMeshComponentHelper.h"
 #include "StaticMeshSceneProxyDesc.h"
+#if WITH_EDITOR
+#include "Editor.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEngineRenderStateProcessors)
 

@@ -12,6 +12,7 @@
 #include "Queries/ProcessorContextEnvironment.h"
 #include "Processors/QueryCapabilityImplementationForwarder.h"
 #include "StructUtils/StructTypeBitSet.h"
+#include "Subsystems/Subsystem.h"
 #include "Relations/EditorDataStorageRelationsImplementation.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseEnvironment.h"
