@@ -55,6 +55,11 @@ namespace verse
 			const Chaos::FCollisionEventData& CollisionEventData
 		);
 
+		SIZE_T GetAllocatedSize() const
+		{
+			return PreviousCollidingComponents.GetAllocatedSize();
+		}
+
 	private:
 		TObjectPtr<collision_volume_internal> GetDummyCollisionVolume();
 
