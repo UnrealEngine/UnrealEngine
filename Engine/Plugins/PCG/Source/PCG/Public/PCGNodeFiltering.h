@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGCommon.h"
+
+#include "Containers/ArrayView.h"
+#include "Internationalization/Text.h"
+#include "Templates/SubclassOf.h"
+
+class UPCGGraph;
+class UPCGSettings;
+
+/**
+* Facade for PCG node filtering & validation queries. Both the editor (palette, paste) and the graph compiler consult
+* this logic so that the answers are consistent across all enforcement points.
+*
+* Two query tiers:
+* - IsNodeAllowed: may this node exist and execute in the given graph? Intersection of the host environment
+*   restrictions and the graph context restriction profiles (both on FPCGNodeRestrictions).
+* - IsNodeVisible: should this node appear in the palette/context menus? IsNodeAllowed further intersected with the
+*   user-facing graph customization, which is a preference and never invalidates content. Editor-Only.
+*/
+namespace PCGNodeFiltering
+{
+	enum class EPCGNodeDenialReason : uint8
+	{
+		None,
+		/** Denied by the restriction profile associated with the graph's usage context. */
+		GraphContext,
+		/** Denied by the host environment (class permission list, banned capabilities or host delegates). */
+		HostRestriction
+	};
+
+	struct FPCGNodeDenialInfo
+	{
+		EPCGNodeDenialReason Reason = EPCGNodeDenialReason::None;
+
+		/** Capabilities of the node that caused the denial, when the denial is capability-driven. */
+		EPCGNodeCapabilities OffendingCapabilities = EPCGNodeCapabilities::None;
+
+		/** User-facing description of the denial, suitable for node badges and notifications. */
+		PCG_API FText GetDescription() const;
+	};
+
+	/** May a node with these settings exist and execute in the given graph? Graph can be null to check host restrictions only. */
+	PCG_API bool IsNodeAllowed(TSubclassOf<UPCGSettings> InSettingsClass, const UPCGGraph* InGraph, FPCGNodeDenialInfo* OutDenialInfo = nullptr);
+
+	/**
+	* Batch equivalent of IsNodeAllowed, meant for palette building: clears InOutAllowed entries for settings classes
+	* that may not exist in the given graph. Entries already false are left untouched, and host filter delegates are
+	* invoked once with the whole batch rather than per class. InOutAllowed must have the same size as InSettingsClasses.
+	*/
+	PCG_API void FilterAllowedNodeClasses(TConstArrayView<const UClass*> InSettingsClasses, const UPCGGraph* InGraph, TArrayView<bool> InOutAllowed);
+
+#if WITH_EDITOR
+	/** Should a node with these settings appear in the palette/context menus of the given graph? */
+	PCG_API bool IsNodeVisible(TSubclassOf<UPCGSettings> InSettingsClass, const UPCGGraph* InGraph);
+#endif
+}

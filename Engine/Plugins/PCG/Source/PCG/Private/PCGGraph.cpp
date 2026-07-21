@@ -184,7 +184,9 @@ FText UPCGGraphInterface::GetDisplayName() const
 #if WITH_EDITOR
 bool UPCGGraphInterface::IsStandaloneGraph() const
 {
-	return GetGraphUsage() != EPCGGraphUsage::Standard;
+	// Runtime graphs still run on PCG components; only Asset/Level graphs execute standalone.
+	const EPCGGraphUsage Usage = GetGraphUsage();
+	return Usage == EPCGGraphUsage::Asset || Usage == EPCGGraphUsage::Level;
 }
 
 EPCGGraphUsage UPCGGraphInterface::GetGraphUsage() const
@@ -199,7 +201,8 @@ UObject* UPCGGraphInterface::GetUserParameterHierarchyRoot() const
 
 bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
 {
-	return GetGraphUsage(InAssetData) != EPCGGraphUsage::Standard;
+	const EPCGGraphUsage Usage = GetGraphUsage(InAssetData);
+	return Usage == EPCGGraphUsage::Asset || Usage == EPCGGraphUsage::Level;
 }
 
 EPCGGraphUsage UPCGGraphInterface::GetGraphUsage(const FAssetData& InAssetData)

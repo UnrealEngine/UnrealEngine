@@ -7,8 +7,10 @@
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGNodeFiltering.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
+#include "Elements/IO/PCGLoadAssetElement.h"
 #include "Elements/PCGCollapseElement.h"
 #include "Elements/PCGCreateSurfaceFromSpline.h"
 #include "Elements/PCGExecuteBlueprint.h"
@@ -142,6 +144,57 @@ FPCGActionsFilter::FPCGActionsFilter(const UEdGraph* InEdGraph, EPCGElementType 
 bool FPCGActionsFilter::Accepts(const FText& InCategory) const
 {
 	return Customization.Accepts(InCategory);
+}
+
+bool FPCGActionsFilter::Accepts(TSubclassOf<UPCGSettings> InSettingsClass) const
+{
+	if (!InSettingsClass)
+	{
+		return true;
+	}
+
+	// User level: schema-provided customization (which can differ from the graph's own customization in derived editors).
+	if (Customization.FiltersSettings() && Customization.FilterSettings(InSettingsClass))
+	{
+		return false;
+	}
+
+	// Context + hard restriction levels filtered through the node restrictions 
+	const UPCGGraph* PCGGraph = Graph ? Graph->GetPCGGraph() : nullptr;
+	return PCGNodeFiltering::IsNodeAllowed(InSettingsClass, PCGGraph);
+}
+
+void FPCGActionsFilter::FilterAcceptedClasses(TArray<UClass*>& InOutSettingsClasses) const
+{
+	// User level: schema-provided customization (which can differ from the graph's own customization in derived editors).
+	if (Customization.FiltersSettings())
+	{
+		InOutSettingsClasses.RemoveAll([this](UClass* InSettingsClass) { return Customization.FilterSettings(InSettingsClass); });
+	}
+
+	if (InOutSettingsClasses.IsEmpty())
+	{
+		return;
+	}
+
+	// // Context + hard restriction levels filtered through the node restrictions, batched so host filter delegates run once for the whole palette.
+	const TArray<const UClass*> ConstSettingsClasses(InOutSettingsClasses.GetData(), InOutSettingsClasses.Num());
+	TArray<bool> AllowedMask;
+	AllowedMask.Init(true, InOutSettingsClasses.Num());
+
+	const UPCGGraph* PCGGraph = Graph ? Graph->GetPCGGraph() : nullptr;
+	PCGNodeFiltering::FilterAllowedNodeClasses(ConstSettingsClasses, PCGGraph, AllowedMask);
+
+	int32 WriteIndex = 0;
+	for (int32 ReadIndex = 0; ReadIndex < InOutSettingsClasses.Num(); ++ReadIndex)
+	{
+		if (AllowedMask[ReadIndex])
+		{
+			InOutSettingsClasses[WriteIndex++] = InOutSettingsClasses[ReadIndex];
+		}
+	}
+
+	InOutSettingsClasses.SetNum(WriteIndex);
 }
 
 void UPCGEditorGraphSchema::GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
@@ -501,12 +554,13 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 		}
 
 		if (*Class &&
-			!Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_Hidden) &&
-			(!ActionFilter.Customization.FiltersSettings() || !ActionFilter.Customization.FilterSettings(Class)))
+			!Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_Hidden))
 		{
 			SettingsClasses.Add(Class);
 		}
 	}
+
+	ActionFilter.FilterAcceptedClasses(SettingsClasses);
 
 	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
 	const UPCGPin* PCGPin = nullptr;
@@ -586,9 +640,10 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 
 	// @todo_pcg review usage of the compatible call also for specific subtypes, but might need more info from the user parameters
 	// Add getters only when it's an input pin (or no pin), and if we have filtering, don't show them if the pin isn't compatible with attribute sets.
-	if ((!Pin || Pin->Direction == EGPD_Input) && 
+	if ((!Pin || Pin->Direction == EGPD_Input) &&
 		PCGActionsHelpers::IsCompatibleType(PCGPin, EPCGDataType::Param, CompatibilityMask) &&
-		ActionFilter.Accepts(UserParameterCategory))
+		ActionFilter.Accepts(UserParameterCategory) &&
+		ActionFilter.Accepts(UPCGUserParameterGetSettings::StaticClass()))
 	{
 		const UPCGEditorGraph* Graph = ActionFilter.Graph;
 		const UPCGGraph* PCGGraph = Graph ? const_cast<UPCGEditorGraph*>(Graph)->GetPCGGraph() : nullptr;
@@ -611,6 +666,13 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 
 void UPCGEditorGraphSchema::GetBlueprintElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
+	// If BP are globally disabled, early out.
+	// @todo_pcg We should relax this if we allow some BP classes.
+	if (!ActionFilter.Accepts(UPCGBlueprintSettings::StaticClass()))
+	{
+		return;
+	}
+
 	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
 	const UPCGPin* PCGPin = nullptr;
 	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(Pin, ActionFilter.Graph, PCGPin);
@@ -697,6 +759,11 @@ void UPCGEditorGraphSchema::GetSettingsElementActions(FGraphActionMenuBuilder& A
 		const bool bExposeToLibrary = AssetData.GetTagValueRef<bool>(TEXT("bExposeToLibrary"));
 		if (bExposeToLibrary)
 		{
+			if (!ActionFilter.Accepts(TSubclassOf<UPCGSettings>(AssetData.GetClass())))
+			{
+				return true;
+			}
+
 			FPCGAssetHelpers::FSettingsAssetOutput AssetOutput;
 			if (!FPCGAssetHelpers::GetSettingsAssetRegistryData(AssetData, AssetOutput))
 			{
@@ -748,6 +815,12 @@ void UPCGEditorGraphSchema::GetSettingsElementActions(FGraphActionMenuBuilder& A
 
 void UPCGEditorGraphSchema::GetSubgraphElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
+	// @todo_pcg We should relax this if we allow some Subgraph.
+	if (!ActionFilter.Accepts(GetSubgraphSettingsClass()))
+	{
+		return;
+	}
+
 	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
 	const UPCGPin* PCGPin = nullptr;
 	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(Pin, ActionFilter.Graph, PCGPin);
@@ -823,24 +896,35 @@ void UPCGEditorGraphSchema::GetExtraElementActions(FGraphActionMenuBuilder& Acti
 	}
 
 	// Reroute action
-	const FText RerouteMenuDesc = LOCTEXT("PCGAddRerouteNode", "Add Reroute Node");
-	const FText RerouteDescription = LOCTEXT("PCGAddRerouteNodeTooltip", "Add a reroute node, aka knot.");
+	if (ActionFilter.Accepts(UPCGRerouteSettings::StaticClass()))
+	{
+		const FText RerouteMenuDesc = LOCTEXT("PCGAddRerouteNode", "Add Reroute Node");
+		const FText RerouteDescription = LOCTEXT("PCGAddRerouteNodeTooltip", "Add a reroute node, aka knot.");
 
-	const TSharedPtr<FPCGEditorGraphSchemaAction_NewReroute> NewRerouteAction(new FPCGEditorGraphSchemaAction_NewReroute(NoCategory, RerouteMenuDesc, RerouteDescription, 0));
-	ActionMenuBuilder.AddAction(NewRerouteAction);
+		const TSharedPtr<FPCGEditorGraphSchemaAction_NewReroute> NewRerouteAction(new FPCGEditorGraphSchemaAction_NewReroute(NoCategory, RerouteMenuDesc, RerouteDescription, 0));
+		ActionMenuBuilder.AddAction(NewRerouteAction);
+	}
 
 	// Named reroute declaration action
-	const FText NamedRerouteMenuDesc = LOCTEXT("PCGAddNamedRerouteDeclarationNode", "Add Named Reroute Declaration Node...");
-	const FText NamedRerouteDescription = LOCTEXT("PCGAddNamedRerouteDeclarationNodeTooltip", "Creates a new Named Reroute Declaration from the input.");
+	if (ActionFilter.Accepts(UPCGNamedRerouteDeclarationSettings::StaticClass()))
+	{
+		const FText NamedRerouteMenuDesc = LOCTEXT("PCGAddNamedRerouteDeclarationNode", "Add Named Reroute Declaration Node...");
+		const FText NamedRerouteDescription = LOCTEXT("PCGAddNamedRerouteDeclarationNodeTooltip", "Creates a new Named Reroute Declaration from the input.");
 
-	const TSharedPtr<FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration> NewNamedRerouteDeclarationAction(new FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration(NoCategory, NamedRerouteMenuDesc, NamedRerouteDescription, 0));
-	ActionMenuBuilder.AddAction(NewNamedRerouteDeclarationAction);
+		const TSharedPtr<FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration> NewNamedRerouteDeclarationAction(new FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration(NoCategory, NamedRerouteMenuDesc, NamedRerouteDescription, 0));
+		ActionMenuBuilder.AddAction(NewNamedRerouteDeclarationAction);
+	}
 }
 
 void UPCGEditorGraphSchema::GetNamedRerouteUsageActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
 	// Usage by definition implies that a pin, if one is provided, has to be an input pin.
 	if (ActionMenuBuilder.FromPin && ActionMenuBuilder.FromPin->Direction == EGPD_Output)
+	{
+		return;
+	}
+
+	if (!ActionFilter.Accepts(UPCGNamedRerouteUsageSettings::StaticClass()))
 	{
 		return;
 	}
@@ -929,6 +1013,12 @@ void UPCGEditorGraphSchema::GetDataAssetActions(FGraphActionMenuBuilder& ActionM
 
 			const FSoftClassPath SettingsClassPath = FSoftClassPath(AssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGDataAsset, SettingsClass)));
 			TSubclassOf<UPCGSettings> SettingsClass = SettingsClassPath.TryLoadClass<UPCGSettings>();
+
+			// The action falls back to UPCGLoadDataAssetSettings when no class is provided.
+			if (!ActionFilter.Accepts(SettingsClass ? SettingsClass : TSubclassOf<UPCGSettings>(UPCGLoadDataAssetSettings::StaticClass())))
+			{
+				return true;
+			}
 
 			TSharedPtr<FPCGEditorGraphSchemaAction_NewLoadAssetElement> NewLoadDataAssetAction(new FPCGEditorGraphSchemaAction_NewLoadAssetElement(Category, AssetName.IsEmpty() ? MenuDesc : FText::FromString(AssetName), Description, 0));
 			NewLoadDataAssetAction->Asset = AssetData;

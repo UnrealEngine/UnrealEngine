@@ -565,6 +565,13 @@ public:
 
 	/** Can be overriden by child class to disable debug globally on all settings. */
 	virtual bool ShouldDisplayDebuggingProperties() const { return true; };
+
+	/**
+	* Name of the node restriction profile to apply to this graph (see FPCGNodeRestrictions named profiles).
+	* Domain-specific graph types (e.g. Procedural Vegetation) can override this to select their own profile.
+	* Return NAME_None to use the profile associated with the graph usage context.
+	*/
+	virtual FName GetNodeRestrictionProfileName() const { return NAME_None; }
 	
 	UE_API void DisableNotificationsForEditor();
 	UE_API void EnableNotificationsForEditor();

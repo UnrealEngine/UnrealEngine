@@ -480,6 +480,13 @@ public:
 	/** Convert this owning node into the corresponding target. Returns true upon success. */
 	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) { return false; }
 
+	/**
+	* Self-declared capabilities of this node, used to drive node availability (palette filtering) and validation.
+	* The base implementation derives conservative defaults from existing signals (node type, GPU execution, editor-only status);
+	* override to declare additional capabilities such as external data access or asset writes.
+	*/
+	UE_API virtual EPCGNodeCapabilities GetNodeCapabilities() const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(EditCondition="UseSeed()", EditConditionHides, PCG_Overridable))
 	int Seed = 0xC35A9631; // Default seed is a random prime number, but will be overriden for new settings based on the class type name hash, making each settings class have a different default seed.
 
@@ -643,6 +650,9 @@ protected:
 	
 public:
 	bool HasAnyOverridableHardReferences() const { return bHasAnyOverridableHardReferences; }
+
+	/** Should be overridden by all the nodes that are editor only. */
+	virtual bool IsEditorOnlySettings() const { return false; }
 
 	// GPU section
 public:

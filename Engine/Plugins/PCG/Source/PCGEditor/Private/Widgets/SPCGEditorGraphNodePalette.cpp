@@ -3,6 +3,7 @@
 #include "SPCGEditorGraphNodePalette.h"
 
 #include "PCGGraph.h"
+#include "PCGNodeRestrictions.h"
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
@@ -83,10 +84,14 @@ void SPCGEditorGraphNodePalette::Construct(const FArguments& InArgs, TSharedPtr<
 	AssetRegistryModule.Get().OnAssetRemoved().AddSP(this, &SPCGEditorGraphNodePalette::OnAssetChanged);
 	AssetRegistryModule.Get().OnAssetUpdated().AddSP(this, &SPCGEditorGraphNodePalette::OnAssetChanged); // Todo, evaluate if this triggers too often
 	AssetRegistryModule.Get().OnAssetRenamed().AddSP(this, &SPCGEditorGraphNodePalette::OnAssetRenamed);
+
+	FPCGNodeRestrictions::Get().OnRestrictionsChanged().AddSP(this, &SPCGEditorGraphNodePalette::RequestRefresh);
 }
 
 SPCGEditorGraphNodePalette::~SPCGEditorGraphNodePalette()
 {
+	FPCGNodeRestrictions::Get().OnRestrictionsChanged().RemoveAll(this);
+
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("AssetRegistry")))
 	{
 		IAssetRegistry* AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).TryGet();

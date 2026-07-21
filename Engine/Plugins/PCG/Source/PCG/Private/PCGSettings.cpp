@@ -1170,6 +1170,40 @@ bool UPCGSettings::ShouldExecuteOnGPU() const
 	return bExecuteOnGPU;
 }
 
+EPCGNodeCapabilities UPCGSettings::GetNodeCapabilities() const
+{
+	EPCGNodeCapabilities Capabilities = EPCGNodeCapabilities::None;
+
+	if (IsEditorOnlySettings())
+	{
+		Capabilities |= EPCGNodeCapabilities::EditorOnly;
+	}
+
+	if (bExecuteOnGPU)
+	{
+		Capabilities |= EPCGNodeCapabilities::RequiresGPU;
+	}
+
+#if WITH_EDITOR
+	switch (GetType())
+	{
+	case EPCGSettingsType::Spawner:
+		Capabilities |= EPCGNodeCapabilities::GeneratesArtifacts;
+		break;
+	case EPCGSettingsType::Blueprint:
+		Capabilities |= EPCGNodeCapabilities::ExecutesArbitraryCode;
+		break;
+	case EPCGSettingsType::GPU:
+		Capabilities |= EPCGNodeCapabilities::RequiresGPU;
+		break;
+	default:
+		break;
+	}
+#endif // WITH_EDITOR
+
+	return Capabilities;
+}
+
 void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 {
 	// Don't do it for default object

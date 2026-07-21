@@ -40,6 +40,12 @@ struct FPCGActionsFilter
 
 	bool Accepts(const FText& InCategory) const;
 
+	/** Returns true if nodes with this settings class should be shown, according to the graph customization and the node filtering facade. */
+	bool Accepts(TSubclassOf<UPCGSettings> InSettingsClass) const;
+
+	/** Batch equivalent of Accepts: removes the settings classes that are filtered out by the customization or the node filtering facade. */
+	void FilterAcceptedClasses(TArray<UClass*>& InOutSettingsClasses) const;
+
 	EPCGElementType FilterType = EPCGElementType::All;
 	const UPCGEditorGraph* Graph = nullptr;
 	FPCGGraphEditorCustomization Customization;

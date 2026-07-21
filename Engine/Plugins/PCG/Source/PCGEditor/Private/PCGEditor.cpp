@@ -4801,7 +4801,7 @@ void FPCGEditor::UpdateDefaultExecutionSource()
 		bNeedsRefreshView = true;
 	}
 
-	if (CurrentUsage != EPCGGraphUsage::Standard && !PCGDefaultExecutionSource)
+	if (MainGraph->IsStandaloneGraph() && !PCGDefaultExecutionSource)
 	{
 		if (CurrentUsage == EPCGGraphUsage::Asset)
 		{
