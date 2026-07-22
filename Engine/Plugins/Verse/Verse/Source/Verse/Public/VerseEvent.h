@@ -106,8 +106,13 @@ private:
 	// Currently tracked Await() calls
 	TArray<TVerseCall<FVerseValue>> SuspendedAwaits;
 
-	// Await() calls being resumed
-	TArray<TVerseCall<FVerseValue>> ResumingAwaits;
+	// Await() calls being resumed, as an stack of frames - one entry per active Signal() call. 
+	struct FResumeFrame
+	{
+		TArray<TVerseCall<FVerseValue>> Awaits;
+		FResumeFrame* Previous = nullptr;
+	};
+	FResumeFrame* ResumingAwaits = nullptr;
 
 	FVerseEventCallbackList SubscribedCallbacks;
 
