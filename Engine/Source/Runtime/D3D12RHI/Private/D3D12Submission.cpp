@@ -1232,6 +1232,12 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 								// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
 								uint64& Target = *static_cast<uint64*>(Query.Target);
 
+								if (Target < CurrentQueue.Timing->GPUTimestamp)
+								{
+									// A result behind the calibration point would underflow the unsigned conversion below.
+									Target = CurrentQueue.Timing->GPUTimestamp;
+								}
+
 								uint64 GPUDelta = Target - CurrentQueue.Timing->GPUTimestamp;
 								uint64 CPUDelta = (GPUDelta * CurrentQueue.Timing->CPUFrequency) / CurrentQueue.Timing->GPUFrequency;
 
