@@ -99,6 +99,14 @@ public:
 		{
 			return;
 		}
+
+		// HUD gate + per-Owner selection checked at capture time so gated-off frames skip the LogLines deep copy entirely.
+		// Both can flip between capture and the OnShowDebugInfo drain; one frame of staleness is acceptable for a HUD toggle, and the queue is already frame-scoped.
+		if (!URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD || !FVisualLogger::ShouldImmediateRenderForOwner(InOwner))
+		{
+			return;
+		}
+
 		FVLogCanvasEchoPayload& Payload = Queue.Emplace_GetRef();
 		Payload.Owner = InOwner;
 		Payload.LogLines = InLogEntry.LogLines;
@@ -147,38 +155,26 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 				&& Canvas->SceneView != nullptr
 				&& Canvas->SceneView->ViewActor != nullptr)
 			{
-				// Same HUD-text gate the trace-replay path honors (URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD) so the SLogCategoryFilter toggle covers both live and replay paths.
-				const bool bDrawLogEntriesOnHUD = URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD;
-				if (bDrawLogEntriesOnHUD)
+				// The HUD gate and per-Owner selection filter already ran at capture time (FVLogCanvasEchoDevice::Serialize), so everything queued here renders.
+				constexpr int32 LogTextScreenMarginX = 20;
+				const float InverseDPI = 1.f / Canvas->GetDPIScale();
+				UFont* DefaultFont = GEngine->GetMediumFont();
+				UFont* Monospace = MonospaceFont.Get();
+				for (const FVLogCanvasEchoPayload& Payload : GCanvasEchoDevice->Queue)
 				{
-					const float InverseDPI = 1.f / Canvas->GetDPIScale();
-					UFont* DefaultFont = GEngine->GetMediumFont();
-					UFont* Monospace = MonospaceFont.Get();
-					for (const FVLogCanvasEchoPayload& Payload : GCanvasEchoDevice->Queue)
+					for (const FVisualLogLine& LogLine : Payload.LogLines)
 					{
-						// Same per-Owner gate the shape hot path honors; HUD text scopes with the shape geometry.
-						// In a config with UE_DEBUG_RECORDING_USING_VLOG but not UE_DEBUG_RENDERING_ENABLED, the predicate folds to a constexpr true and this branch compiles away.
-						if (!FVisualLogger::ShouldImmediateRenderForOwner(Payload.Owner.Get()))
+						// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both paths consistently.
+						if (!MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
 						{
 							continue;
 						}
-						for (const FVisualLogLine& LogLine : Payload.LogLines)
-						{
-							// Reuses the same display-side filter the trace-replay path uses on pause, so the SLogCategoryFilter UI gates both paths consistently.
-							if (!MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
-							{
-								continue;
-							}
-							UFont* Font = (LogLine.bMonospace && Monospace != nullptr) ? Monospace : DefaultFont;
-							ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, Font, LogLine.Color) * InverseDPI;
-						}
+						UFont* Font = (LogLine.bMonospace && Monospace != nullptr) ? Monospace : DefaultFont;
+						ScreenTextY += Canvas->Canvas->DrawShadowedString(LogTextScreenMarginX, ScreenTextY, LogLine.Line, Font, LogLine.Color) * InverseDPI;
 					}
 				}
 
-				// Drain on this render pass even if the HUD gate was off, so the queue does not grow until the next gate-on frame.
-				// (FVLogCanvasEchoDevice::Serialize bounds it further via its own GFrameCounter-based reset.)
-				// Consequence: toggling bDrawLogEntriesOnHUD on mid-frame will not display the prior frame's queued entries - they were already dropped here.
-				// Acceptable for a HUD toggle.
+				// Drain per render pass so the queue does not accumulate; FVLogCanvasEchoDevice::Serialize bounds it further via its own GFrameCounter-based reset.
 				GCanvasEchoDevice->Queue.Reset();
 			}
 #endif // UE_DEBUG_RECORDING_USING_VLOG
@@ -202,8 +198,16 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 				{
 					if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
 					{
+						// Frame-constant state resolved once per dispatch; RenderLogEntry runs per entry from the enumeration lambdas.
+						FReplayRenderContext RenderContext;
+						RenderContext.World = RewindDebugger->GetWorldToVisualize();
+						RenderContext.DefaultFont = GEngine->GetMediumFont();
+						RenderContext.MonospaceFont = MonospaceFont.Get();
+						RenderContext.bUseVLogActor = CVarRewindDebuggerVLogRenderUseActor.GetValueOnAnyThread() != 0;
+						RenderContext.bRenderLogLines = URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD;
+
 						TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
-						AddLogEntries(RewindDebugger->GetDebuggedObjects(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas);
+						AddLogEntries(RewindDebugger->GetDebuggedObjects(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas, RenderContext);
 					}
 				}
 			}
@@ -304,10 +308,10 @@ bool ShouldRenderLabelForCategory(const FName& CategoryName)
 	return State != nullptr && State->bRenderLabel;
 }
 
-void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas)
+void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas, const FReplayRenderContext& RenderContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_RenderLogEntry);
-	if (UE::RewindDebugger::VLog::CVarRewindDebuggerVLogRenderUseActor.GetValueOnAnyThread())
+	if (RenderContext.bUseVLogActor)
 	{
 		// old actor based code path
 		if (AVLogRenderingActor* RenderingActor = GetRenderingActor())
@@ -315,11 +319,18 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 			RenderingActor->AddLogEntry(Entry);
 		}
 	}
-	else if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	else
 	{
-		UWorld* World = RewindDebugger->GetWorldToVisualize();
-		const bool bRenderLogLines = URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD;
-		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, &ShouldRenderLabelForCategory, bRenderLogLines, Canvas, GEngine->GetMediumFont(), MonospaceFont.Get(), ScreenTextY);
+		FVisualLogEntryRenderer::RenderLogEntry(
+			RenderContext.World,
+			Entry,
+			&MatchCategoryFilters,
+			&ShouldRenderLabelForCategory,
+			RenderContext.bRenderLogLines,
+			Canvas,
+			RenderContext.DefaultFont,
+			RenderContext.MonospaceFont,
+			ScreenTextY);
 	}
 }
 
@@ -340,23 +351,35 @@ void FRewindDebuggerVLog::ToggleCategory(const FName& Category)
 	VisLogSettings->SetCategoryShouldRender(Category, !bCurrentShouldRender);
 }
 
-void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const IVisualLoggerProvider* VisualLoggerProvider, UCanvas* Canvas)
+void FRewindDebuggerVLog::AddLogEntries(
+	const TArray<TSharedPtr<FDebugObjectInfo>>& Components,
+	const float StartTime,
+	const float EndTime,
+	const IVisualLoggerProvider* VisualLoggerProvider,
+	UCanvas* Canvas,
+	const FReplayRenderContext& RenderContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AddLogEntries);
+
+	auto RenderEntriesInRange = [this, StartTime, EndTime, Canvas, &RenderContext](const IVisualLoggerProvider::VisualLogEntryTimeline& TimelineData)
+	{
+		TimelineData.EnumerateEvents(StartTime, EndTime,
+			[this, StartTime, EndTime, Canvas, &RenderContext](const double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& LogEntry)
+			{
+				if (InStartTime >= StartTime && InStartTime <= EndTime)
+				{
+					RenderLogEntry(LogEntry, Canvas, RenderContext);
+				}
+				return TraceServices::EEventEnumerate::Continue;
+			});
+	};
 
 	// Render all entries when the selection filter is off.
 	if (!URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly)
 	{
-		VisualLoggerProvider->ReadVisualLogEntryTimelines([this, StartTime, EndTime, Canvas](const IVisualLoggerProvider::VisualLogEntryTimeline& TimelineData)
+		VisualLoggerProvider->ReadVisualLogEntryTimelines([&RenderEntriesInRange](const IVisualLoggerProvider::VisualLogEntryTimeline& TimelineData)
 			{
-				TimelineData.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, Canvas](const double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& LogEntry)
-					{
-						if (InStartTime >= StartTime && InStartTime <= EndTime)
-						{
-							RenderLogEntry(LogEntry, Canvas);
-						}
-						return TraceServices::EEventEnumerate::Continue;
-					});
+				RenderEntriesInRange(TimelineData);
 				return TraceServices::EEventEnumerate::Continue;
 			});
 		return;
@@ -369,20 +392,10 @@ void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo
 		if (!ObjectsVisited.Contains(ObjectId))
 		{
 			ObjectsVisited.Add(ObjectId);
-			VisualLoggerProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, Canvas](const IVisualLoggerProvider::VisualLogEntryTimeline& TimelineData)
-				{
-					TimelineData.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, Canvas](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& LogEntry)
-						{
-							if (InStartTime >= StartTime && InStartTime <= EndTime)
-							{
-								RenderLogEntry(LogEntry, Canvas);
-							}
-							return TraceServices::EEventEnumerate::Continue;
-						});
-				});
+			VisualLoggerProvider->ReadVisualLogEntryTimeline(ObjectId, RenderEntriesInRange);
 		}
 
-		AddLogEntries(ComponentInfo->Children, StartTime, EndTime, VisualLoggerProvider, Canvas);
+		AddLogEntries(ComponentInfo->Children, StartTime, EndTime, VisualLoggerProvider, Canvas, RenderContext);
 	}
 }
 

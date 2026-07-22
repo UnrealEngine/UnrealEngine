@@ -44,9 +44,25 @@ protected:
 	virtual void OnTrackListChanged(IRewindDebugger* RewindDebugger) override;
 
 private:
-	void AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const class IVisualLoggerProvider* Provider, UCanvas* Canvas);
+	/** Frame-constant state for one OnShowDebugInfo replay dispatch, resolved once instead of per rendered entry. */
+	struct FReplayRenderContext
+	{
+		UWorld* World = nullptr;
+		UFont* DefaultFont = nullptr;
+		UFont* MonospaceFont = nullptr;
+		bool bUseVLogActor = false;
+		bool bRenderLogLines = false;
+	};
+
+	void AddLogEntries(
+		const TArray<TSharedPtr<FDebugObjectInfo>>& Components,
+		float StartTime,
+		float EndTime,
+		const class IVisualLoggerProvider* Provider,
+		UCanvas* Canvas,
+		const FReplayRenderContext& RenderContext);
 	void CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebugObjectInfo>>& Objects);
-	void RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas);
+	void RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas, const FReplayRenderContext& RenderContext);
 
 	/** Push DebuggedObjectIds into FVisualLogger's immediate-render filter and record the toggle state. */
 	void PushSelectionFilterToVisualLogger();

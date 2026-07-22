@@ -156,13 +156,46 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 
 	const float InverseDPI = 1.f / Canvas->GetDPIScale();
 
+	// Log lines and shape elements overwhelmingly share one category within an entry.
+	// Memoize the last decision of each caller-supplied gate so the per-element settings TMap lookups collapse to one per category run.
+	// The underlying settings only mutate from UI interactions on this same thread, so a decision cannot go stale within this call.
+	FName LastMatchCategory;
+	ELogVerbosity::Type LastMatchVerbosity = ELogVerbosity::NoLogging;
+	bool bLastMatchResult = false;
+	bool bHasLastMatch = false;
+	auto MatchCategoryFiltersCached = [&](const FName& Category, const ELogVerbosity::Type Verbosity)
+	{
+		if (!bHasLastMatch || Category != LastMatchCategory || Verbosity != LastMatchVerbosity)
+		{
+			bLastMatchResult = MatchCategoryFilters(Category, Verbosity);
+			LastMatchCategory = Category;
+			LastMatchVerbosity = Verbosity;
+			bHasLastMatch = true;
+		}
+		return bLastMatchResult;
+	};
+
+	FName LastLabelCategory;
+	bool bLastLabelResult = false;
+	bool bHasLastLabel = false;
+	auto ShouldRenderLabelCached = [&](const FName& Category)
+	{
+		if (!bHasLastLabel || Category != LastLabelCategory)
+		{
+			bLastLabelResult = ShouldRenderLabel(Category);
+			LastLabelCategory = Category;
+			bHasLastLabel = true;
+		}
+		return bLastLabelResult;
+	};
+
 	// The HUD log-line block is opt-in (URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD).
 	// Shape primitives and per-shape descriptions render regardless - this gate covers only the top-left text overlay.
 	if (bRenderLogLines)
 	{
 		for (const FVisualLogLine& LogLine : Entry.LogLines)
 		{
-			if (MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
+			if (MatchCategoryFiltersCached(LogLine.Category, LogLine.Verbosity))
 			{
 				ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, (LogLine.bMonospace && MonospaceFont) ? MonospaceFont : Font, LogLine.Color) * InverseDPI;
 			}
@@ -172,16 +205,20 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 	const FVisualLogShapeElement* ElementToDraw = Entry.ElementsToDraw.GetData();
 	const int32 ElementsCount = Entry.ElementsToDraw.Num();
 
+	// Reused across Polygon / Mesh elements; per-element TArray allocations otherwise recur every frame while scrubbing.
+	TArray<FVector> MeshScratchVertices;
+	TArray<int32> MeshScratchIndices;
+
 	for (int32 ElementIndex = 0; ElementIndex < ElementsCount; ++ElementIndex, ++ElementToDraw)
 	{
-		if (!MatchCategoryFilters(ElementToDraw->Category, ElementToDraw->Verbosity))
+		if (!MatchCategoryFiltersCached(ElementToDraw->Category, ElementToDraw->Verbosity))
 		{
 			continue;
 		}
 
 		// Per-category label gate, computed once per element.
 		// Threaded into every EmitLabel call below so each shape branch passes the same authority for this entry.
-		const bool bShouldRenderLabel = ShouldRenderLabel(ElementToDraw->Category);
+		const bool bShouldRenderLabel = ShouldRenderLabelCached(ElementToDraw->Category);
 
 		// VLog shapes should respect world depth
 		using UE::DebugDraw::EDepthTest;
@@ -227,13 +264,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 			break;
 		case EVisualLoggerShapeElement::Polygon:
 			{
-				TArray<FVector> Vertices;
-				TArray<int32> Indices;
-				GetPolygonMesh(ElementToDraw, Vertices, Indices, CorridorOffset);
+				MeshScratchVertices.Reset();
+				MeshScratchIndices.Reset();
+				GetPolygonMesh(ElementToDraw, MeshScratchVertices, MeshScratchIndices, CorridorOffset);
 				// User-supplied 2D polygon: render double-sided so it's visible from both above
 				// and below regardless of vertex order. WD-Translucent back-face cull would
 				// otherwise hide the polygon from one side.
-				UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, Depth);
+				UE::DebugDraw::MeshDoubleSided(MeshScratchVertices, MeshScratchIndices, Color, Depth);
 
 				// Cyan outline at thickness 2 matching the legacy AVLogRenderingActor path.
 				// The contrasting color makes the polygon edges readable against arbitrary fill colors.
@@ -258,13 +295,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				};
 				const FHeaderData HeaderData(ElementToDraw->Points[0]);
 
-				TArray<FVector> Vertices;
-				TArray<int32> Indices;
+				MeshScratchVertices.Reset();
+				MeshScratchIndices.Reset();
 				int32 StartIndex = 1;
 				int32 EndIndex = StartIndex + HeaderData.VerticesNum;
 				for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
 				{
-					Vertices.Add(ElementToDraw->Points[VIdx]);
+					MeshScratchVertices.Add(ElementToDraw->Points[VIdx]);
 				}
 
 				StartIndex = EndIndex;
@@ -272,13 +309,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
 				{
 					const FVector& CurrentFace = ElementToDraw->Points[VIdx];
-					Indices.Add(static_cast<int32>(CurrentFace.X));
-					Indices.Add(static_cast<int32>(CurrentFace.Y));
-					Indices.Add(static_cast<int32>(CurrentFace.Z));
+					MeshScratchIndices.Add(static_cast<int32>(CurrentFace.X));
+					MeshScratchIndices.Add(static_cast<int32>(CurrentFace.Y));
+					MeshScratchIndices.Add(static_cast<int32>(CurrentFace.Z));
 				}
 				// User-supplied mesh: winding is whatever the caller submitted. Render double-sided
 				// so the WD-Translucent back-face cull does not hide triangles wound the wrong way.
-				UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, Depth);
+				UE::DebugDraw::MeshDoubleSided(MeshScratchVertices, MeshScratchIndices, Color, Depth);
 			}
 			break;
 		case EVisualLoggerShapeElement::Segment:
