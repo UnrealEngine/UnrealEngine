@@ -99,39 +99,37 @@ function addTest(settings: BranchMapSettings, test: FunctionalTest) {
 	settings.macros = {...settings.macros, ...test.getMacros()}
 }
 
+// Every functional test gets its own dedicated bot, so one test's runtime branchmap write
+// (which reloads that bot) can't clobber a sibling test's runtime state on a shared bot.
+// POOL_SIZE must be >= the total test count. run-tests.sh, docker-build.sh and
+// docker-build-horde.sh derive BOTNAME (ft1..ftN) by grepping this constant, so this line is
+// the single source of truth for the bot count -- bump it here and the launch scripts follow.
+const POOL_SIZE = 160
+
 async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTests: FunctionalTest[]) {
 	const rootClient = await getRootDataClient(p4, 'RoboMergeData_BranchMaps')
 
-	const botNames = ['ft1', 'ft2', 'ft3', 'ft4']
+	const allTests = [...tests, ...targetTests]
+	if (allTests.length > POOL_SIZE) {
+		throw new Error(`Too many tests (${allTests.length}) for the bot pool (${POOL_SIZE}). ` +
+			`Bump POOL_SIZE in tests.ts and BOTNAME in run-tests.sh, docker-build.sh and docker-build-horde.sh.`)
+	}
+
+	const botNames = Array.from({length: POOL_SIZE}, (_, i) => 'ft' + (i + 1))
 	const settings: [string, BranchMapSettings][] = botNames.map(n => [n, {branches: [], edges: [], branchspecs: [], macros: {}}])
-	let groupIndex = 0
-	for (const test of tests) {
-		test.botName = botNames[groupIndex].toUpperCase()
 
-		groupIndex = (groupIndex + 1) % botNames.length
-	}
+	// One bot per test. Assign every botName before adding any test: cross-bot tests read a
+	// sibling's botName, so all names must be set first.
+	allTests.forEach((test, i) => { test.botName = botNames[i].toUpperCase() })
 
-	// cross bot tests rely on all bot names being set before tests are added
-	groupIndex = 0
-	for (const test of tests) {
-		addTest(settings[groupIndex][1], test)
+	allTests.forEach((test, i) => {
+		addTest(settings[i][1], test)
 		test.storeNodesAndEdges()
+	})
 
-		groupIndex = (groupIndex + 1) % botNames.length
-	}
-
-	const TARGET_TEST_BOT_NAME = 'targets'
-
-	const targetTestsBranchMapSettings: BranchMapSettings = {branches: [], edges: [], branchspecs: [], macros: {}}
-	settings.push([TARGET_TEST_BOT_NAME, targetTestsBranchMapSettings])
-
-	for (const test of targetTests) {
-		test.botName = TARGET_TEST_BOT_NAME
-		addTest(targetTestsBranchMapSettings, test)
-		test.storeNodesAndEdges()
-	}
-
-	await Promise.all(settings.map(([botName, s]) => 
+	// Every pool bot gets a branchmap file (empty for the unused tail) because the server does a
+	// synchronous read per BOTNAME bot and throws if a file is missing.
+	await Promise.all(settings.map(([botName, s]) =>
 		P4Util.addFile(rootClient, botName + '.branchmap.json', JSON.stringify({...DEFAULT_BOT_SETTINGS, ...s, slackChannel: botName,
 			aliases: [botName + '-alias', botName + '-alias2']}))
 	))
@@ -143,7 +141,7 @@ async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTest
 
 	await retryWithBackoff('Waiting for all branchmaps to load', async () => {
 
-		for (const test of [...tests, ...targetTests]) {
+		for (const test of allTests) {
 			for (const node of test.nodes) {
 				try {
 					await FunctionalTest.getBranchState(test.botName, node)
@@ -242,18 +240,14 @@ async function go() {
 		new ReconsiderConflictMixedPinning(p4),
 
 		new TestGate(p4),
-
-		// these must be consecutive (try to start on a multiple of 4)
 		new ForwardCommands(p4),
 		new ForwardCommands2(p4),
-
 		new CrossBotTest(p4),
 		new CrossBotTest2(p4), 	// 35
 
 		new ComplexCrossBot(p4),
 		new ComplexCrossBot2(p4),
 		new ComplexCrossBot3(p4),
-
 		new TestTerminal(p4),
 		new BlockIgnore(p4), // 40
 
