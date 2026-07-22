@@ -8,7 +8,7 @@
 #include "ChaosMover/ChaosMoverSimulationBehavior.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
-#include "MoveLibrary/MovementMixer.h"
+
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverTypes.h"
 #include "MoverSimulation.h"
@@ -122,7 +122,6 @@ public:
 		FName StartingMovementMode = NAME_None;
 		TWeakObjectPtr<UNullMovementMode> NullMovementMode = nullptr;
 		TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
-		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
 		FTransform TransformOnInit = FTransform::Identity;
 		Chaos::FCharacterGroundConstraintHandle* CharacterGroundConstraintHandle = nullptr;
 		Chaos::FPBDJointConstraintHandle* ActuationConstraintHandle = nullptr;
@@ -238,9 +237,6 @@ protected:
 
 	// Movement mode state machine
 	UE::ChaosMover::FMoverStateMachine StateMachine;
-
-	// Optional movement mixer
-	TWeakObjectPtr<UMovementMixer> MovementMixerWeakPtr = nullptr;
 
 	// Controlled physics object
 	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;

@@ -11,7 +11,7 @@
 struct FLayeredMoveInstance;
 struct FLayeredMoveInstancedData;
 struct FProposedMove;
-class UMovementMixer;
+class FMovementMixer;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
 class UMoverBlackboard;
@@ -35,7 +35,7 @@ struct FLayeredMoveInstanceGroup
 	/** Checks only whether there are matching LayeredMoves, but NOT necessarily identical states of each move */
 	UE_API bool HasSameContents(const FLayeredMoveInstanceGroup& Other) const;
 	
-	UE_API bool GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove);
+	UE_API bool GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove);
 	UE_API void ApplyResidualVelocity(FProposedMove& InOutProposedMove);
 	UE_API void NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSerialize = MAX_uint8);
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;

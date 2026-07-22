@@ -7,6 +7,7 @@
 #include "InstantMovementEffect.h"
 #include "MovementMode.h"
 #include "Templates/SubclassOf.h"
+#include "MoveLibrary/MovementMixer.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 
 class UChaosMoverSimulation;
@@ -44,7 +45,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API void SetModeImmediately(const FMoverTimeStep& TimeStep, FName DesiredModeName, bool bShouldReenter = false);
 		CHAOSMOVER_API void ClearQueuedMode();
 
-		CHAOSMOVER_API void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState);
+		CHAOSMOVER_API void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, FMoverTickEndData& OutputState);
 		CHAOSMOVER_API void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState);
 
 		FName GetCurrentModeName() const
@@ -134,6 +135,9 @@ namespace UE::ChaosMover
 		FMoverTickEndData* WorkingSimTickEndData = nullptr;	// Only valid during OnSimulationTick and null otherwise
 
 		TWeakObjectPtr<UChaosMoverSimulation> Simulation;
+
+		/** Movement mixer owned by this state machine. */
+		FMovementMixer MovementMixer;
 
 		/** Last set of simulation tags that were diffed and emitted. Used to detect tag changes between substeps and on rollback. */
 		FGameplayTagContainer LastKnownGameplayTags;

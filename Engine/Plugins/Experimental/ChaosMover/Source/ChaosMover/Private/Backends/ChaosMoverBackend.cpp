@@ -12,7 +12,6 @@
 #include "Framework/Threading.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PhysicsVolume.h"
-#include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MovementModeStateMachine.h"
 #include "NetworkChaosMoverData.h"
@@ -340,7 +339,7 @@ void UChaosMoverBackendComponent::InitSimulation()
 	{
 		Params.TransitionsToRegister.Add(TWeakObjectPtr<UBaseMovementModeTransition>(Transition.Get()));
 	}
-	Params.MovementMixer = TWeakObjectPtr<UMovementMixer>(MoverComp.MovementMixer.Get());
+
 	Params.ImmediateModeTransition = TWeakObjectPtr<UImmediateMovementModeTransition>(ImmediateModeTransition.Get());
 	Params.NullMovementMode = TWeakObjectPtr<UNullMovementMode>(NullMovementMode.Get());
 	Params.StartingMovementMode = MoverComp.StartingMovementMode;

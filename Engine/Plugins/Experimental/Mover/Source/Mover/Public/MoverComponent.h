@@ -27,7 +27,6 @@ struct FMovementBaseTransformDelta;
 class UAnimInstance;
 class UAnimMontage;
 class UMovementModeStateMachine;
-class UMovementMixer;
 class URollbackBlackboard;
 
 namespace MoverComponentConstants
@@ -237,10 +236,6 @@ public:
 	*/
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> InputProducers;
-
-	/** Optional object for mixing proposed moves.Typically set at BeginPlay time. If not specified, UDefaultMovementMixer will be used. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	TObjectPtr<UMovementMixer> MovementMixer;
 
 	MOVER_API const TArray<TObjectPtr<ULayeredMoveLogic>>* GetRegisteredMoves() const;
 

@@ -19,7 +19,6 @@
 #define USING_PARAMS(ActivationParamsClass) using ActivationParamsType = ActivationParamsClass;
 #define USING_MOVE_DATA(MoveDataClass) using MoveDataType = MoveDataClass;
 
-class UMovementMixer;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
 class UMoverBlackboard;

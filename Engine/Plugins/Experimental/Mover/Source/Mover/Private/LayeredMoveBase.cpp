@@ -5,7 +5,6 @@
 #include "MoverComponent.h"
 #include "MoverSimulationTypes.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
-#include "MoveLibrary/MovementMixer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LayeredMoveBase)
 

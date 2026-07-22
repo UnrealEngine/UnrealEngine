@@ -10,8 +10,6 @@
 #include "DefaultMovementSet/Modes/WalkingMode.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Modes/FlyingMode.h"
-#include "MoveLibrary/MovementMixer.h"
-#include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InputContainerStruct.h"
@@ -313,10 +311,6 @@ void UMoverComponent::BeginPlay()
 		}
 	}
 	
-	if (!MovementMixer)
-	{
-		MovementMixer = NewObject<UMovementMixer>(this, TEXT("Default Movement Mixer"));
-	}
 }
 
 void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)

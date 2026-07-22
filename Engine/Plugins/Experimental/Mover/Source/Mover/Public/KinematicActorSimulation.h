@@ -8,7 +8,6 @@
 #include "KinematicActorSimulation.generated.h"
 
 class UMovementModeStateMachine;
-class UMovementMixer;
 class UMoverComponent;
 class UBaseMovementModeTransition;
 class UBaseMovementMode;
@@ -99,7 +98,6 @@ public:
 		FName StartingMovementMode = NAME_None;
 		//TWeakObjectPtr<UNullMovementMode> NullMovementMode = nullptr;
 		//TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
-		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
 		//FTransform TransformOnInit = FTransform::Identity;
 		UWorld* World = nullptr;
 		TWeakObjectPtr<UMoverComponent> MoverComp = nullptr;

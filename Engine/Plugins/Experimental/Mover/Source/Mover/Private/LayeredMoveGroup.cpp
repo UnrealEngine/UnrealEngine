@@ -96,7 +96,7 @@ void FLayeredMoveInstanceGroup::ApplyResidualVelocity(FProposedMove& ProposedMov
 	}
 	ResetResidualVelocity();
 }
-bool FLayeredMoveInstanceGroup::GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove)
+bool FLayeredMoveInstanceGroup::GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove)
 {
 	// Tick and accumulate all active moves
 	// Gather all proposed moves and distill this into a cumulative movement report. May include separate additive vs override moves.

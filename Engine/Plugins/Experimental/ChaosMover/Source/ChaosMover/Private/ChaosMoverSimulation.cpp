@@ -26,7 +26,6 @@
 #include "Engine/World.h"
 #include "Framework/Threading.h"
 #include "MoveLibrary/FloorQueryUtils.h"
-#include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/RollbackBlackboard.h"
 #include "MoveLibrary/WaterMovementUtils.h"
@@ -131,7 +130,6 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	// Only the Gameplay Thread is allowed to Init the chaos mover simulation
 	Chaos::EnsureIsInGameThreadContext();
 
-	MovementMixerWeakPtr = InitParams.MovementMixer.Get();
 	CharacterGroundConstraintHandle = InitParams.CharacterGroundConstraintHandle;
 	ActuationConstraintHandle = InitParams.ActuationConstraintHandle;
 	ActuationConstraintEndPointParticleHandle = InitParams.ActuationConstraintEndPointParticleHandle;
@@ -664,7 +662,7 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext,
 	FMoverTickStartData TickStartData(InputData.InputCmd, CurrentSyncState, InputData.AuxInputState);
 	FMoverTickEndData TickEndData(&CurrentSyncState, &InputData.AuxInputState);
 
-	StateMachine.OnSimulationTick(SimContext, TimeStep, TickStartData, Blackboard.Get(), MovementMixerWeakPtr.Get(), TickEndData);
+	StateMachine.OnSimulationTick(SimContext, TimeStep, TickStartData, Blackboard.Get(), TickEndData);
 
 	if (const FChaosMoverTrajectoryPredictionInputs* PredInputs = LocalSimInput.FindDataByType<FChaosMoverTrajectoryPredictionInputs>())
 	{

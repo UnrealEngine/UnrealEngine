@@ -515,7 +515,7 @@ namespace UE::ChaosMover
 			*OldTags.ToStringSimple(), *NewTags.ToStringSimple());
 	}
 
-	void FMoverStateMachine::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState)
+	void FMoverStateMachine::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, FMoverTickEndData& OutputState)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(MoverStateMachine_OnSimulationTick);
 
@@ -525,11 +525,6 @@ namespace UE::ChaosMover
 
 		WorkingSimTickEndData = &OutputState;
 		ON_SCOPE_EXIT{ WorkingSimTickEndData = nullptr; };
-
-		if (!ensure(MovementMixer))
-		{
-			return;
-		}
 
 		InternalSimTime = TimeStep;
 
@@ -661,7 +656,7 @@ namespace UE::ChaosMover
 			FProposedMove CombinedLayeredMove;
 			CombinedLayeredMove.MixMode = EMoveMixMode::AdditiveVelocity;
 			bool bHasLayeredMoveContributions = false;
-			MovementMixer->ResetMixerState();
+			MovementMixer.ResetMixerState();
 
 			TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves_Async(SubTimeStep, SimBlackboard);
 
@@ -690,7 +685,7 @@ namespace UE::ChaosMover
 					}
 
 					bHasLayeredMoveContributions = true;
-					MovementMixer->MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
+					MovementMixer.MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
 				}
 			}
 
@@ -711,7 +706,7 @@ namespace UE::ChaosMover
 					}
 
 					bHasLayeredMoveContributions = true;
-					MovementMixer->MixLayeredMove(*ActiveMoveInstance, MoveStep, CombinedLayeredMove);
+					MovementMixer.MixLayeredMove(*ActiveMoveInstance, MoveStep, CombinedLayeredMove);
 				}
 			}
 			
@@ -759,7 +754,7 @@ namespace UE::ChaosMover
 							UpDir = DefaultSimInputs->UpDir;
 						}
 
-						MovementMixer->MixProposedMoves(CombinedLayeredMove, UpDir, CombinedMove);
+						MovementMixer.MixProposedMoves(CombinedLayeredMove, UpDir, CombinedMove);
 					}
 					else if (bHasLayeredMoveContributions && !bHasModeMoveContribution)
 					{

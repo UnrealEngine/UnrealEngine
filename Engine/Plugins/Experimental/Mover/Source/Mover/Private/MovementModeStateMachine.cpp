@@ -222,8 +222,6 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
 
 	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
-	check(MoverComp->MovementMixer);
-
 	// Drain GT-staged queues from the simulation into the state machine.
 	// After this, the state machine works on its own internal queues.
 	if (SimContext.Simulation)
@@ -312,11 +310,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		FProposedMove CombinedLayeredMove;
 		CombinedLayeredMove.MixMode = EMoveMixMode::AdditiveVelocity;
 		bool bHasLayeredMoveContributions = false;
-		MoverComp->MovementMixer->ResetMixerState();
+		MovementMixer.ResetMixerState();
 		
 		TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves(SubTimeStep, MoverComp, SimBlackboard);
 		CurrentActiveLayeredMoves.FlushMoveArrays(SubTimeStep, SimBlackboard);
-		bHasLayeredMoveContributions = CurrentActiveLayeredMoves.GenerateMixedMove(WorkingSubstepStartData, SubTimeStep, *MoverComp->MovementMixer, SimBlackboard, CombinedLayeredMove);
+		bHasLayeredMoveContributions = CurrentActiveLayeredMoves.GenerateMixedMove(WorkingSubstepStartData, SubTimeStep, MovementMixer, SimBlackboard, CombinedLayeredMove);
 
 		// Tick and accumulate all active moves
 		// Gather all proposed moves and distill this into a cumulative movement report. May include separate additive vs override moves.
@@ -343,7 +341,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				}
 				
 				bHasLayeredMoveContributions = true;
-				MoverComp->MovementMixer->MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
+				MovementMixer.MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
 			}
 		}
 
@@ -383,7 +381,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 			if (bHasModeMoveContribution && bHasLayeredMoveContributions)
 			{
-				MoverComp->MovementMixer->MixProposedMoves(CombinedLayeredMove, MoverComp->GetUpDirection(), CombinedMove);
+				MovementMixer.MixProposedMoves(CombinedLayeredMove, MoverComp->GetUpDirection(), CombinedMove);
 			}
 			else if (bHasLayeredMoveContributions && !bHasModeMoveContribution)
 			{
@@ -1111,7 +1109,7 @@ bool UMovementModeStateMachine::UpdateWorkingStateFromSyncState(FMoverSyncState&
 void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents)
 {
 	FMoverSimContext SimContext = GetSimContext();
-	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
+	UMoverComponent* MoverComp = Cast<UMoverComponent>(SimContext.SimulationOwner);
 	
 	for (TSharedPtr<FMoverSimulationEventData> Event : InEvents)
 	{
@@ -1119,10 +1117,13 @@ void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimu
 		{
 			ProcessSimulationEvent(*EventData);
 
+			if (MoverComp)
+			{
 #if !UE_BUILD_SHIPPING
-			ensureMsgf(IsInGameThread(), TEXT("Dispatching an event to the mover component from outside the game thread, this is not thread safe"));
+				ensureMsgf(IsInGameThread(), TEXT("Dispatching an event to the mover component from outside the game thread, this is not thread safe"));
 #endif
-			MoverComp->DispatchSimulationEvent(*EventData);
+				MoverComp->DispatchSimulationEvent(*EventData);
+			}
 		}
 	}
 }
@@ -1140,7 +1141,7 @@ FMoverSimContext UMovementModeStateMachine::GetSimContext() const
 	{
 		SimContext.Simulation = Simulation;
 		SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
-		SimContext.SimulationOwner = CastChecked<UMoverComponent>(Simulation->GetOuter());
+		SimContext.SimulationOwner = Simulation->GetOuter();
 	}
 
 	return SimContext;

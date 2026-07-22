@@ -9,7 +9,6 @@
 
 #define UE_API MOVER_API
 
-class UMovementMixer;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
 struct FMoverTime;
