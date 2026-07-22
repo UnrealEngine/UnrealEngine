@@ -376,11 +376,6 @@ public:
 	uint32 GetPhysicalMaxWidth();
 private:
 
-	/**
-	 * Handle light removal, need to clear out cache entries as the ID may be reused after this.
-	 */
-	void ProcessRemovedLights(const FSceneRendererLightBitArray& RemovedLightMask);
-
 	friend class FVirtualShadowMapInvalidationSceneRenderer;
 	friend FVirtualShadowMapArray;
 

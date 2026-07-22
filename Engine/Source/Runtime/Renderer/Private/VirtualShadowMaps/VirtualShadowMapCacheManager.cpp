@@ -449,48 +449,24 @@ static uint32 EncodeInstanceInvalidationPayload(int32 VirtualShadowMapId, uint32
 	return Payload;
 }
 
+using FVirtualShadowMapCacheEntrySet = TSet<const FVirtualShadowMapPerLightCacheEntry*, DefaultKeyFuncs<const FVirtualShadowMapPerLightCacheEntry*>, SceneRenderingSetAllocator>;
+
 /**
  * Helper to collect primitives that need invalidation, filters out redundant adds and also those that are not yet known to the GPU
  */
 class FInvalidatingPrimitiveCollector
 {
 public:
-	FInvalidatingPrimitiveCollector(FVirtualShadowMapArrayCacheManager& InCacheManager, bool bInPreUpdate = false)
+	FInvalidatingPrimitiveCollector(FVirtualShadowMapArrayCacheManager& InCacheManager, const FVirtualShadowMapCacheEntrySet& InCacheEntriesForInvalidation, bool bInPreUpdate = false)
 		: Scene(InCacheManager.Scene)
 		, Manager(InCacheManager)
+		, CacheEntriesForInvalidation(InCacheEntriesForInvalidation)
 		, bPreUpdate(bInPreUpdate)
 	{
-		SCOPED_NAMED_EVENT(FScene_VirtualShadowCollectVSMsForInvalidation, FColor::Orange);
-
-		// Make a list of VSM IDs that might need invalidation up front so we can use it
-		// for load balancing individual invalidations.
-		// NOTE: We still do this twice redundantly (once for pre, once for post), but TBD
-		for (auto& It : Manager.CacheEntries)
-		{
-			const FVirtualShadowMapPerLightCacheEntry& CacheEntry = *It.Value;
-
-			// We don't need explicit invalidations for force invalidated/uncached lights
-			// TODO: Should this just be an IsDistantLight check instead? Do we care if it has been rendered yet?
-			// TODO: This sort of "is there potentially cached data we need to invalidate" should be
-			// wrapped up into a more explicit function.
-			if (CacheEntry.IsFullyCached() || CacheEntry.IsUncached() || CacheEntry.IsInvalidated())
-			{
-				continue;
-			}
-			int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
-			if (!ensure(VirtualShadowMapId >= 0))
-			{
-				continue;
-			}
-
-			CacheEntriesForInvalidation.Add(&CacheEntry);
-		}
 	}
 	FVirtualShadowMapArrayCacheManager::FInstanceGPULoadBalancer Instances;
 	FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon InvalidationPassCommon;
-	// Temp filtered array of any cache entries that may need invalidation
-	TArray<const FVirtualShadowMapPerLightCacheEntry*, SceneRenderingAllocator> CacheEntriesForInvalidation;
-		
+
 	enum class EInvalidationCause
 	{
 		Added,
@@ -586,6 +562,7 @@ public:
 
 	FScene& Scene;
 	FVirtualShadowMapArrayCacheManager& Manager;
+	const FVirtualShadowMapCacheEntrySet& CacheEntriesForInvalidation;
 	bool bPreUpdate = false;
 };
 
@@ -605,6 +582,7 @@ public:
 
 private:
 	FVirtualShadowMapArrayCacheManager& CacheManager;
+	FVirtualShadowMapCacheEntrySet CacheEntriesForInvalidation;
 	FInvalidatingPrimitiveCollector PreUpdateCollector;
 	FSceneRendererPrimitiveBitArray InvalidatedPrimitives;
 
@@ -1797,18 +1775,6 @@ void FVirtualShadowMapInvalidationSceneUpdater::UpdateCachePrimitiveAsDynamic(FI
 	}
 }
 
-void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const FSceneRendererLightBitArray& RemovedLightMask)
-{
-	for (auto It = CacheEntries.CreateIterator(); It; ++It)
-	{
-		FLightSceneId LightSceneId = It->Key.LightSceneId;
-		if (RemovedLightMask.IsValidIndex(LightSceneId) && RemovedLightMask[LightSceneId])
-		{
-			It.RemoveCurrent();
-		}
-	}
-}
-
 FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArrayCacheManager::GetUniformParametersForInvalidation(FRDGBuilder& GraphBuilder) const
 {
 	// Construct a uniform buffer based on the previous frame data, reimported into this graph builder
@@ -1916,9 +1882,32 @@ FVirtualShadowMapArrayCacheManager::FViewData::FViewData()
 
 FVirtualShadowMapInvalidationSceneUpdater::FVirtualShadowMapInvalidationSceneUpdater(FVirtualShadowMapArrayCacheManager& InCacheManager)
 	: CacheManager(InCacheManager)
-	, PreUpdateCollector(InCacheManager, true)
-
+	, PreUpdateCollector(InCacheManager, CacheEntriesForInvalidation, true)
 {
+	SCOPED_NAMED_EVENT(FScene_VirtualShadowCollectVSMsForInvalidation, FColor::Orange);
+
+	// Make a list of VSM cache entries that might need invalidation up front so we can use it for load balancing individual invalidations.
+	for (auto& It : CacheManager.CacheEntries)
+	{
+		const FVirtualShadowMapPerLightCacheEntry& CacheEntry = *It.Value;
+
+		// We don't need explicit invalidations for force invalidated/uncached lights
+		// TODO: Should this just be an IsDistantLight check instead? Do we care if it has been rendered yet?
+		// TODO: This sort of "is there potentially cached data we need to invalidate" should be
+		// wrapped up into a more explicit function.
+		if (CacheEntry.IsFullyCached() || CacheEntry.IsUncached() || CacheEntry.IsInvalidated())
+		{
+			continue;
+		}
+		int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
+		if (!ensure(VirtualShadowMapId >= 0))
+		{
+			continue;
+		}
+
+		CacheEntriesForInvalidation.Add(&CacheEntry);
+	}
+
 	InvalidatedPrimitives.SetNum(CacheManager.CachePrimitiveAsDynamic.Num(), false);
 }
 
@@ -1926,7 +1915,15 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreLightsUpdate(FRDGBuilder& Gra
 {
 	if (LightSceneChangeSet.RemovedLightIds.Num() > 0)
 	{
-		CacheManager.ProcessRemovedLights(LightSceneChangeSet.RemovedLightsMask);
+		for (auto It = CacheManager.CacheEntries.CreateIterator(); It; ++It)
+		{
+			FLightSceneId LightSceneId = It->Key.LightSceneId;
+			if (LightSceneChangeSet.RemovedLightsMask.IsValidIndex(LightSceneId) && LightSceneChangeSet.RemovedLightsMask[LightSceneId])
+			{
+				CacheEntriesForInvalidation.Remove(It->Value.Get());
+				It.RemoveCurrent();
+			}
+		}
 	}
 }
 
@@ -2042,10 +2039,9 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostSceneUpdate(FRDGBuilder& Gra
 		FScene& Scene = CacheManager.Scene;
 		CacheManager.ForceCachePrimitiveAsStatic.SetNum(Scene.GetMaxPersistentPrimitiveIndex(), false);	
 
-		FInvalidatingPrimitiveCollector InvalidatingPrimitiveCollector(CacheManager);
 		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 
-		// Process any with dirty bounds etc after the update. 
+		// Process any with dirty bounds etc after the update.
 		// Note: Not including added as they are handled in the post update.
 		auto Filter = Scene.PrimitiveData.MakeFilter()
 			.Dirty(Scene.PrimitiveData.PrimitiveBounds)
@@ -2164,7 +2160,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 
 	if (CacheManager.IsCacheDataAvailable())
 	{
-		FInvalidatingPrimitiveCollector PostUpdateInvalidations(CacheManager);
+		FInvalidatingPrimitiveCollector PostUpdateInvalidations(CacheManager, CacheEntriesForInvalidation);
 
 		FScene& Scene = CacheManager.Scene;
 		auto Filter = Scene.PrimitiveData.MakeFilter()
