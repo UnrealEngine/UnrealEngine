@@ -1048,7 +1048,10 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			if (Idx != INDEX_NONE)
 			{
 				// REBUILT MAPPING: This mapping existed before the rebuild with the same
-				// Action, Key, and trigger/modifier types.
+				// Action, Key, and trigger/modifier types, as well as the same Player Mappable
+				// Key settings (SettingBehavior and PlayerMappableKeySettings now participate in
+				// Equals(), so a mapping that overrides its settings is treated as new rather than
+				// being stomped by the old mapping in the MoveTemp below).
 
 				// Fix for UE-270589: Use triggers from the new (potentially higher-priority) IMC,
 				// but transfer runtime state from the old triggers to prevent false transitions.

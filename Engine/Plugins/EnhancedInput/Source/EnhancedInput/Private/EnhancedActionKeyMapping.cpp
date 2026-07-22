@@ -24,6 +24,25 @@ namespace UE::EnhancedInput
 }
 #endif	// WITH_EDITOR
 
+namespace UE::EnhancedInput
+{
+	static bool bIncludeSettingsInMappingEquality = true;
+	static FAutoConsoleVariableRef CVarIncludeSettingsInMappingEquality
+	(
+		TEXT("EnhancedInput.Mappings.bIncludeSettingsInEquality"),
+		bIncludeSettingsInMappingEquality,
+		TEXT("When true (default), FEnhancedActionKeyMapping equality also compares SettingBehavior and ")
+		TEXT("PlayerMappableKeySettings. Disable to restore the legacy comparison that ignored those fields, ")
+		TEXT("which lets RebuildControlMappings revert a mapping that overrides its Player Mappable Key settings."),
+		ECVF_Default
+	);
+
+	bool ShouldIncludeSettingsInMappingEquality()
+	{
+		return bIncludeSettingsInMappingEquality;
+	}
+}
+
 UPlayerMappableKeySettings* FEnhancedActionKeyMapping::GetPlayerMappableKeySettings() const
 {
 	switch (SettingBehavior)
@@ -220,8 +239,14 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 
 bool FEnhancedActionKeyMapping::operator==(const FEnhancedActionKeyMapping& Other) const
 {
+	const bool bSettingsEqual =
+		!UE::EnhancedInput::bIncludeSettingsInMappingEquality ||
+		(SettingBehavior == Other.SettingBehavior &&
+		 PlayerMappableKeySettings == Other.PlayerMappableKeySettings);
+
 	return (Action == Other.Action &&
 			Key == Other.Key &&
+			bSettingsEqual &&
 			Triggers == Other.Triggers &&
 			Modifiers == Other.Modifiers);
 }

@@ -13,6 +13,17 @@ class UInputModifier;
 class UInputTrigger;
 class UPlayerMappableKeySettings;
 
+namespace UE::EnhancedInput
+{
+	/**
+	 * Whether FEnhancedActionKeyMapping equality (Equals / operator==) also compares SettingBehavior and
+	 * PlayerMappableKeySettings. Backed by the EnhancedInput.Mappings.bIncludeSettingsInEquality console
+	 * variable (default true); flip it off to restore the legacy comparison that ignored those fields.
+	 * Declared here so the header-inline Equals template can read the .cpp-owned console variable.
+	 */
+	UE_API bool ShouldIncludeSettingsInMappingEquality();
+}
+
 /**
 * Defines which Player Mappable Key Setting to use for a Action Key Mapping.
 */
@@ -157,6 +168,12 @@ public:
 	 * If the template bIgnoreModifierAndTriggerValues is true, compare to Other ignoring
 	 * different trigger states, like pending activation time, but only accept
 	 * both as equal if the Trigger types are the same and in the same order.
+	 *
+	 * Unless disabled via EnhancedInput.Mappings.bIncludeSettingsInEquality, mappings that differ in
+	 * SettingBehavior or PlayerMappableKeySettings are not equal. RebuildControlMappings pairs a new
+	 * mapping with an old one via Equals() and then moves the old struct over the new one to retain
+	 * trigger state; without these fields in the comparison a mapping overriding its settings would be
+	 * silently reverted to the old mapping's settings.
 	 */
 	template<bool bIgnoreModifierAndTriggerValues = true>
 	bool Equals(const FEnhancedActionKeyMapping& Other) const
@@ -165,6 +182,9 @@ public:
 		{
 			return (Action == Other.Action &&
 					Key == Other.Key &&
+					(!UE::EnhancedInput::ShouldIncludeSettingsInMappingEquality() ||
+						(SettingBehavior == Other.SettingBehavior &&
+						 PlayerMappableKeySettings == Other.PlayerMappableKeySettings)) &&
 					CompareByObjectTypes(Modifiers, Other.Modifiers) &&
 					CompareByObjectTypes(Triggers, Other.Triggers));
 		}

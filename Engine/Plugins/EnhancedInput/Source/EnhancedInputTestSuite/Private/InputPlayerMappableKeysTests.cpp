@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
 #include "InputTestFramework.h"
 #include "Misc/AutomationTest.h"
+#include "PlayerMappableKeySettings.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "Algo/Count.h"
 
@@ -527,6 +529,138 @@ bool FMultipleKeyProfilesTest::RunTest(const FString& Parameters)
 		TestTrue("Profile A is in the map", ProfileMap.Contains(Profile_A_ID));
 		TestTrue("Profile B is in the map", ProfileMap.Contains(Profile_B_Requested_ID));
 	}
+
+	return true;
+}
+
+//////////////////////////////////////////////////////////////
+// Rebuilding control mappings must not stomp an IMC's overridden Player Mappable Key settings
+
+namespace
+{
+	// FEnhancedActionKeyMapping keeps SettingBehavior / PlayerMappableKeySettings protected; its only
+	// friends are UInputMappingContext and the editor customization. This derived helper sets those two
+	// fields on its own instance so the test can copy-assign it back over a live template mapping (the
+	// base copy-assignment operator writes the protected fields) without needing friend access.
+	struct FOverrideSettingsMappingSetter : public FEnhancedActionKeyMapping
+	{
+		void SetOverrideSettings(UPlayerMappableKeySettings* InSettings)
+		{
+			SettingBehavior = EPlayerMappableKeySettingBehaviors::OverrideSettings;
+			PlayerMappableKeySettings = InSettings;
+		}
+	};
+
+	// Applies IMC_A (inherit-from-action settings) mapping TestAction->SpaceBar on a fresh player, then in
+	// a single rebuild removes IMC_A and adds IMC_B, which maps the same action/key but overrides its
+	// Player Mappable Key settings with OverrideName. Returns the name reported by the resulting live
+	// mapping's settings (NAME_None if no live mapping/settings survived the rebuild), so the caller can
+	// assert whether the override was preserved or reverted.
+	FName RunOverrideSettingsSwapAndGetLiveName(FAutomationTestBase& Test, const FName OverrideName)
+	{
+		const FName ContextA = TEXT("OverrideSettingsContextA");
+		const FName ContextB = TEXT("OverrideSettingsContextB");
+		const FKey MappedKey = EKeys::SpaceBar;
+
+		UWorld* World = AnEmptyWorld();
+		UControllablePlayer& Data = AControllablePlayer(World);
+		if (!Data.IsValid())
+		{
+			Test.AddError(TEXT("Controllable Player is not valid"));
+			return NAME_None;
+		}
+
+		// IMC_A maps the action to the key with the default (inherit-from-action) settings behavior.
+		AnInputContextIsAppliedToAPlayer(Data, ContextA, 0);
+		AnInputAction(Data, TestAction, EInputActionValueType::Boolean);
+		AnActionIsMappedToAKey(Data, ContextA, TestAction, MappedKey);
+
+		UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+		if (!Action)
+		{
+			Test.AddError(TEXT("Test action was not created"));
+			return NAME_None;
+		}
+
+		// IMC_B maps the SAME action to the SAME key, but overrides the Player Mappable Key settings. It is
+		// created but not applied yet, so IMC_A's live mapping still exists when IMC_B is added and therefore
+		// lands in the "old mappings" set that RebuildControlMappings tries to reuse.
+		UInputMappingContext* MappingContextB = NewObject<UInputMappingContext>(Data.Player, ContextB);
+		Data.InputContext.Emplace(ContextB, MappingContextB);
+
+		UPlayerMappableKeySettings* OverrideSettings = NewObject<UPlayerMappableKeySettings>(MappingContextB, TEXT("OverrideSettings"));
+		OverrideSettings->Name = OverrideName;
+
+		FEnhancedActionKeyMapping& TemplateMapping = MappingContextB->MapKey(Action, MappedKey);
+		{
+			// Copy the mapping's existing fields (Action, Key, ...) into the helper first so the write-back
+			// preserves them, then apply the override settings and copy the helper over the template mapping.
+			FOverrideSettingsMappingSetter ConfiguredMapping;
+			static_cast<FEnhancedActionKeyMapping&>(ConfiguredMapping) = TemplateMapping;
+			ConfiguredMapping.SetOverrideSettings(OverrideSettings);
+			TemplateMapping = ConfiguredMapping;
+		}
+
+		// Remove IMC_A and add IMC_B, then rebuild once so IMC_A's mapping is the "old" mapping the rebuild
+		// evaluates for reuse against IMC_B's new mapping.
+		AnInputContextIsRemovedFromAPlayer(Data, ContextA);
+		Data.Subsystem->AddMappingContext(MappingContextB, 1);
+		{
+			FModifyContextOptions Options;
+			Options.bForceImmediately = true;
+			Data.Subsystem->RequestRebuildControlMappings(Options);
+		}
+
+		FEnhancedActionKeyMapping* LiveMapping = FInputTestHelper::FindLiveActionMapping(Data, TestAction, MappedKey);
+		if (!LiveMapping)
+		{
+			Test.AddError(TEXT("No live action mapping exists after rebuild"));
+			return NAME_None;
+		}
+
+		UPlayerMappableKeySettings* LiveSettings = LiveMapping->GetPlayerMappableKeySettings();
+		return LiveSettings ? LiveSettings->Name : NAME_None;
+	}
+}
+
+// Regression test for FEnhancedActionKeyMapping::Equals ignoring the settings fields: swapping from an
+// IMC with inherited settings to one that overrides them used to revert the override on rebuild, because
+// Equals() matched the two mappings and RebuildControlMappings moved the old struct over the new one.
+// Also exercises the EnhancedInput.Mappings.bIncludeSettingsInEquality rollback CVar in both states.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputRebuildPreservesOverrideSettingsTest, "Input.PlayerMappableKeys.RebuildPreservesOverrideSettings", BasicPlayerMappableKeysTestFlags)
+bool FInputRebuildPreservesOverrideSettingsTest::RunTest(const FString& Parameters)
+{
+	const FName OverrideName = TEXT("TestOverrideName");
+
+	IConsoleVariable* IncludeSettingsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EnhancedInput.Mappings.bIncludeSettingsInEquality"));
+	TestNotNull(TEXT("EnhancedInput.Mappings.bIncludeSettingsInEquality CVar exists"), IncludeSettingsCVar);
+	if (!IncludeSettingsCVar)
+	{
+		return false;
+	}
+
+	// Force the CVar for the duration of the test so the result is independent of any project override,
+	// then restore it so we don't leak state into other tests in the session.
+	const bool bPreviousValue = IncludeSettingsCVar->GetBool();
+
+	// Enabled (default): the mappings compare unequal, so RebuildControlMappings keeps IMC_B's override.
+	IncludeSettingsCVar->Set(TEXT("1"), ECVF_SetByConsole);
+	REMAPPABLEKEY_SUBTEST("Override preserved when settings participate in equality")
+	{
+		const FName LiveName = RunOverrideSettingsSwapAndGetLiveName(*this, OverrideName);
+		TestEqual(TEXT("Live mapping kept IMC_B's overriding settings"), LiveName, OverrideName);
+	}
+
+	// Disabled (rollback): the mappings compare equal, so the old IMC_A mapping is reused and the live
+	// mapping reverts to the action's inherited settings, whose name is the action's own name.
+	IncludeSettingsCVar->Set(TEXT("0"), ECVF_SetByConsole);
+	REMAPPABLEKEY_SUBTEST("Override reverts to inherited settings when the CVar is disabled")
+	{
+		const FName LiveName = RunOverrideSettingsSwapAndGetLiveName(*this, OverrideName);
+		TestEqual(TEXT("Live mapping reverted to the action's inherited settings"), LiveName, TestAction);
+	}
+
+	IncludeSettingsCVar->Set(bPreviousValue ? TEXT("1") : TEXT("0"), ECVF_SetByConsole);
 
 	return true;
 }
