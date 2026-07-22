@@ -2585,29 +2585,29 @@ namespace uba
 		if (!c.storeBuckets.empty())
 			log.Appendf(TC(" Stored %llu entries to bucket "), c.storeEntryCount).Join(c.storeBuckets, [&](auto& kv) { log.AppendValue(kv.second.index); });
 
-			if (!c.observer)
-			{
-				NetworkServer::ClientStats clientStats;
-				m_server.GetClientStats(clientStats, clientId);
-				ClientHistory history;
-				history.id = clientId;
-				history.clientVersion = c.clientVersion;
-				history.readonly = c.readonly;
-				history.connectDurationMs = TimeToMs(GetTime() - c.connectTime);
-				history.disconnectTime = GetTime();
-				history.storeEntryCount = c.storeEntryCount;
-				history.fetchEntryCount = c.fetchEntryCount;
-				history.fetchEntryHitCount = c.fetchEntryHitCount;
-				history.sendBytes = clientStats.send;
-				history.recvBytes = clientStats.recv;
-				history.peakConnections = clientStats.peakConnectionCount;
-				history.hint = c.hint;
-				history.reason = clientStats.disconnectReason;
-				history.tcpInfo = c.lastTcpInfo; // last sample seen while connected
-				m_clientHistory.insert(m_clientHistory.begin(), history);
-				if (m_clientHistory.size() > MaxClientHistory)
-					m_clientHistory.resize(MaxClientHistory);
-			}
+		if (!c.observer)
+		{
+			NetworkServer::ClientStats clientStats;
+			m_server.GetClientStats(clientStats, clientId);
+			ClientHistory history;
+			history.id = clientId;
+			history.clientVersion = c.clientVersion;
+			history.readonly = c.readonly;
+			history.connectDurationMs = TimeToMs(GetTime() - c.connectTime);
+			history.disconnectTime = GetTime();
+			history.storeEntryCount = c.storeEntryCount;
+			history.fetchEntryCount = c.fetchEntryCount;
+			history.fetchEntryHitCount = c.fetchEntryHitCount;
+			history.sendBytes = clientStats.send;
+			history.recvBytes = clientStats.recv;
+			history.peakConnections = clientStats.peakConnectionCount;
+			history.hint = c.hint;
+			history.reason = clientStats.disconnectReason;
+			history.tcpInfo = c.lastTcpInfo; // last sample seen while connected
+			m_clientHistory.insert(m_clientHistory.begin(), history);
+			if (m_clientHistory.size() > MaxClientHistory)
+				m_clientHistory.resize(MaxClientHistory);
+		}
 
 		lock.Leave();
 
