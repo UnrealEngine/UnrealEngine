@@ -85,14 +85,14 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 	return NewNode;
 }
 
-// *** Dispatch Factory ***
+// *** Template ***
 
-const FSlateBrush* FAnimNextSchemaAction_DispatchFactory::GetIconBrush() const
+const FSlateBrush* FUAFSchemaAction_Template::GetIconBrush() const
 {
 	return FRigVMEditorStyle::Get().GetBrush("RigVM.Template");
 }
 
-UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
+UEdGraphNode* FUAFSchemaAction_Template::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
 	IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
 	if(Host == nullptr)
