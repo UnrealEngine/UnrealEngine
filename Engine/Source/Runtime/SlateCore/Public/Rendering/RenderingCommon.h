@@ -140,7 +140,9 @@ enum class ESlateBatchDrawFlag : uint16
 	/** Reverse gamma correction */
 	ReverseGamma		= 1 << 7,
 	/** Potentially apply to HDR batch when composition is active*/
-	HDR					= 1 << 8
+	HDR					= 1 << 8,
+	/** The batch only erases UI drawn beneath an HDR-composited viewport and can be skipped when nothing was drawn yet */
+	ViewportHoldout		= 1 << 9
 };
 
 ENUM_CLASS_FLAGS(ESlateBatchDrawFlag);

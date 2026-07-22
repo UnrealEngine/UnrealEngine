@@ -36,6 +36,7 @@ float UICompositeEOTFGamma;
 int UICompositeBlend;
 float UICompositeBlendGamma;
 float UICompositeBlendInvGamma;
+uint bUICompositeSkipEmptyPixels;
 
 // Apply "EOTF" on SDR UI for HDR composition.
 float3 LinearizeColor(float3 EncodedColor)
@@ -110,10 +111,9 @@ float3 ApplyColorDeficiency(float3 Rec2020Color)
 // About sRGB_2_Rec2020 in ComputeHDRUIColor/ComputeHDRSceneColor: to get consistent blending between UI and scene color, regardless of the swapchain format choice, we perform blending in the rec2020 color space, and
 // move back to the output device space. Rec2020 is chosen over ScRGB because this is the way blending is currently being done in engine mode, and contains only positive values
 
-float4 ComputeHDRUIColor(float2 InputUV)
+float4 ComputeHDRUIColor(float4 UIColor)
 {
 	const float3x3 sRGB_2_Rec2020 = mul(XYZ_2_Rec2020_MAT, sRGB_2_XYZ_MAT);
-	float4 UIColor = Texture2DSample(UITexture, UISampler, InputUV);
 
 	// Undo premultiplied alpha to apply in HDR blend space
 	UIColor.rgb = (UIColor.a > 0.) ? (UIColor.rgb / UIColor.a) : 0.;
@@ -157,7 +157,7 @@ void Main(
 #endif
 #endif
 
-	float4 UIColor = ComputeHDRUIColor(Input.UV.xy);
+	float4 UIColor = Texture2DSample(UITexture, UISampler, Input.UV.xy);
 #if PLATFORM_SUPPORTS_RENDERTARGET_WRITE_MASK
 	// If the UI texture has a mask of 0, this means the UI color needs to be forced to 0 as it may contain uninitialized data
 	if (CompositeUIMask == 0)
@@ -165,6 +165,20 @@ void Main(
 		UIColor = 0;
 	}
 #endif
+
+#if (APPLY_COLOR_DEFICIENCY == 0)
+	// Composing a fully transparent UI texel leaves the scene color unchanged, so pass the scene through as-is.
+	// This skips the lossy EOTF decode/encode round trip, and the scene may only exist in SceneTexture (when the
+	// composite reads an intermediate scene target instead of a copy of the output).
+	BRANCH
+	if (bUICompositeSkipEmptyPixels != 0 && UIColor.a <= 0.0f)
+	{
+		OutColor = float4(Texture2DSample(SceneTexture, SceneSampler, Input.UV.xy).xyz, 0.0f);
+		return;
+	}
+#endif
+
+	UIColor = ComputeHDRUIColor(UIColor);
 
 	float3 SceneColor = Texture2DSample(SceneTexture, SceneSampler, Input.UV.xy).xyz;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
@@ -212,7 +226,7 @@ void CompositeUICS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	float2 InputUV = InputPosition * SceneTextureDimensions.zw;
 
-	float4 UIColor = ComputeHDRUIColor(InputUV);
+	float4 UIColor = Texture2DSample(UITexture, UISampler, InputUV);
 #if PLATFORM_SUPPORTS_RENDERTARGET_WRITE_MASK
 	// If the UI texture has a mask of 0, this means the UI color needs to be forced to 0 as it may contain uninitialized data
 	if (CompositeUIMask == 0)
@@ -221,6 +235,17 @@ void CompositeUICS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 #endif
 
+#if (APPLY_COLOR_DEFICIENCY == 0)
+	// Composing a fully transparent UI texel leaves the scene color unchanged, so keep the existing scene pixel
+	// and skip the scene read-modify-write and the lossy EOTF decode/encode round trip.
+	BRANCH
+	if (bUICompositeSkipEmptyPixels != 0 && UIColor.a <= 0.0f)
+	{
+		return;
+	}
+#endif
+
+	UIColor = ComputeHDRUIColor(UIColor);
 
 	float3 SceneColor = RWSceneTexture[DispatchThreadId.xy].rgb;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
@@ -252,7 +277,7 @@ float2 UITextureSize;
 
 void CompositeUIForBlur(FScreenVertexOutput Input, out float4 OutColor : SV_Target0)
 {
-	float4 UIColor = ComputeHDRUIColor(Input.UV);
+	float4 UIColor = Texture2DSample(UITexture, UISampler, Input.UV);
 #if PLATFORM_SUPPORTS_RENDERTARGET_WRITE_MASK
 	uint2 RTWriteMaskInputPosition = uint2(Input.UV * UITextureSize);
 	uint CompositeUIMask = DecodeRTWriteMask(RTWriteMaskInputPosition, UIWriteMaskTexture, 1);
@@ -262,6 +287,7 @@ void CompositeUIForBlur(FScreenVertexOutput Input, out float4 OutColor : SV_Targ
 		UIColor = float4(0,0,0,0);
 	}
 #endif
+	UIColor = ComputeHDRUIColor(UIColor);
 
 	float3 SceneColor = Texture2DSample(SceneTexture, UISampler, Input.UV).xyz;
 	SceneColor = ComputeHDRSceneColor(SceneColor);

@@ -391,7 +391,7 @@ private:
 	    viewport backbuffer, taking into account any temporary requirements of head-mounted displays */
 	bool UseSeparateRenderTarget() const override
 	{
-		return bUseSeparateRenderTarget || bForceSeparateRenderTarget;
+		return bUseSeparateRenderTarget || bForceSeparateRenderTarget || bHDRCompositeSeparateRenderTarget;
 	}
 
 	ENGINE_API bool IsStereoscopic3D() const override;
@@ -445,6 +445,8 @@ private:
 	bool bUseSeparateRenderTarget;
 	/** True if we should force use of a separate render target because the HMD needs it. */
 	bool bForceSeparateRenderTarget;
+	/** True if rendering to a separate render target so the HDR UI composite pass can read the scene directly. Updated when the viewport resizes or the display's HDR state changes. */
+	bool bHDRCompositeSeparateRenderTarget;
 	/** Whether or not we are currently resizing */
 	bool bIsResizing;
 	/** Do not resize the RenderTarget when resizing */

@@ -161,8 +161,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	// The viewport interface can render to a separate render target even when the widget requested direct rendering
+	// (e.g. so the HDR UI composite pass can read the scene); the quad is then what delivers the render target to the
+	// window. Stereo viewports are excluded since they present their render target through the stereo device instead.
+	const bool bViewportUsesSeparateRenderTarget = ViewportInterfacePin.IsValid() && ViewportInterfacePin->UseSeparateRenderTarget() && !ViewportInterfacePin->IsStereoscopic3D();
+
 	// Only draw a quad if not rendering directly to the backbuffer
-	if( !ShouldRenderDirectly() )
+	if( !ShouldRenderDirectly() || bViewportUsesSeparateRenderTarget )
 	{
 		if( ViewportInterfacePin.IsValid() && ViewportInterfacePin->GetViewportRenderTargetTexture() != nullptr && !ViewportInterfacePin->GetViewportRenderTargetTexture()->Debug_IsDestroyed())
 		{

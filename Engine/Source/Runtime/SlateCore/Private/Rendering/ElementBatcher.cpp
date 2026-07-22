@@ -2782,7 +2782,7 @@ void FSlateElementBatcher::AddViewportElement( const FSlateViewportElement& Draw
 		// The problem is that in editor mode, there's already a few quads already drawn below the viewport that we actually don't want. If we had an easy way to split
 		// in-game UI from tool UI, we could have prevented this with colorwritemask, but it doesn't seem to be the case. Instead, we force to draw
 		// an alpha=0 quad to allow the scene RT to be composited properly. AFAICT, game UI is rendered on top of it
-		DrawFlags = ESlateBatchDrawFlag::NoBlending;
+		DrawFlags = ESlateBatchDrawFlag::NoBlending | ESlateBatchDrawFlag::ViewportHoldout;
 		const FColor TransparentBlackColor(0, 0, 0, 0);
 		FSlateRenderBatch& RenderBatch2 = CreateRenderBatch(Layer, FShaderParams(), nullptr, ESlateDrawPrimitive::TriangleList, ShaderType, InDrawEffects, DrawFlags, DrawElement);
 		RenderBatch2.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, TopLeft, FVector2f(0.0f, 0.0f), TransparentBlackColor));

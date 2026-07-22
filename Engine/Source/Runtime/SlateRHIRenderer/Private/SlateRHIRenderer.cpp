@@ -139,6 +139,22 @@ static TAutoConsoleVariable<int32> CVarUICompositeMode(
 	TEXT("1: Shader pass to improve HDR blending\n"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarUICompositeSkipEmptyPixels(
+	TEXT("r.HDR.UI.CompositeSkipEmptyPixels"),
+	1,
+	TEXT("When compositing the UI layer with the HDR scene, pass scene pixels the UI left fully transparent through unchanged instead of re-encoding them, ")
+	TEXT("and skip the composite pass entirely when no UI elements were drawn.\n")
+	TEXT("On the pixel-shader composite path, when the scene arrives through HDR Slate elements, the composite reads it directly instead of copying the output: ")
+	TEXT("by sampling the scene viewport render target itself when those elements are exactly a fullscreen blit of it (see r.HDR.UI.CompositeSceneViewportToRenderTarget), or via an intermediate texture."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarUICompositeSampleSceneViewport(
+	TEXT("r.HDR.UI.CompositeSampleSceneViewport"),
+	1,
+	TEXT("When the HDR Slate elements are exactly a fullscreen blit of the scene viewport render target, sample the render target directly in the composite pass and skip the blit.\n")
+	TEXT("0 always renders HDR Slate elements to the intermediate scene texture (useful for debugging that path)."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarCopyBackbufferToSlatePostRenderTargets(
 	TEXT("Slate.CopyBackbufferToSlatePostRenderTargets"),
 	0,
@@ -886,6 +902,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCompositeShaderCommonParameters, )
 	SHADER_PARAMETER(int32, UICompositeBlend)
 	SHADER_PARAMETER(float, UICompositeBlendGamma)
 	SHADER_PARAMETER(float, UICompositeBlendInvGamma)
+	SHADER_PARAMETER(uint32, bUICompositeSkipEmptyPixels)
 	SHADER_PARAMETER(float, ColorVisionDeficiencyType)
 	SHADER_PARAMETER(float, ColorVisionDeficiencySeverity)
 	SHADER_PARAMETER(float, bCorrectDeficiency)
@@ -961,6 +978,108 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FCompositeCS, "/Engine/Private/CompositeUIPixelShader.usf", "CompositeUICS", SF_Compute);
 
+// The HDR elements pass is commonly just a single quad blitting the scene viewport render target over the whole
+// output. The composite pass can sample the render target directly in that case, so the blit to an intermediate
+// scene texture can be skipped entirely.
+static bool IsFullscreenSceneViewportBlit(const FSlateBatchData& BatchDataHDR, FRHITexture* ViewportTextureRHI, FIntPoint OutputExtent, TInterval<int32> LayerRange)
+{
+	if (!ViewportTextureRHI || BatchDataHDR.GetRenderBatches().Num() != 1)
+	{
+		return false;
+	}
+
+	// Point sampling in the composite requires a 1:1 pixel mapping.
+	if (ViewportTextureRHI->GetDesc().Extent != OutputExtent)
+	{
+		return false;
+	}
+
+	const FSlateRenderBatch& RenderBatch = BatchDataHDR.GetRenderBatches()[0];
+
+	if (RenderBatch.ShaderResource == nullptr
+		|| RenderBatch.ShaderResource->GetType() != ESlateShaderResource::NativeTexture
+		|| RenderBatch.CustomDrawer != nullptr
+		|| RenderBatch.InstanceData != nullptr
+		|| RenderBatch.ShaderType != ESlateShader::Default
+		|| RenderBatch.DrawPrimitiveType != ESlateDrawPrimitive::TriangleList
+		|| RenderBatch.NumVertices != 4
+		|| RenderBatch.NumIndices != 6
+		|| !(RenderBatch.ShaderParams == FShaderParams())
+		|| !RenderBatch.DynamicOffset.IsZero()
+		|| RenderBatch.GetLayer() < LayerRange.Min
+		|| (RenderBatch.GetLayer() >= LayerRange.Max && LayerRange.Max != std::numeric_limits<int32>::max()))
+	{
+		return false;
+	}
+
+	// The batch resource is the slate handle captured on the game thread at paint time, while the viewport exposes a
+	// separate render-thread handle, so the two are compared through the RHI texture they wrap.
+	if (((TSlateTexture<FTextureRHIRef>*)RenderBatch.ShaderResource)->GetTypedResource() != ViewportTextureRHI)
+	{
+		return false;
+	}
+
+	// The window and viewport widgets clip the quad, which is benign only when the clip cannot actually cut into it:
+	// an axis-aligned scissor covering the whole output. Anything else (partial scissors, stencil zones) must render.
+	if (const FSlateClippingState* ClippingState = RenderBatch.ClippingState)
+	{
+		if (ClippingState->GetClippingMethod() != EClippingMethod::Scissor)
+		{
+			return false;
+		}
+
+		const FSlateClippingZone& ScissorRect = ClippingState->ScissorRect.GetValue();
+
+		if (!ScissorRect.IsAxisAligned()
+			|| ScissorRect.TopLeft.X > 0.01f
+			|| ScissorRect.TopLeft.Y > 0.01f
+			|| ScissorRect.BottomRight.X < (float)OutputExtent.X - 0.01f
+			|| ScissorRect.BottomRight.Y < (float)OutputExtent.Y - 0.01f)
+		{
+			return false;
+		}
+	}
+
+	// The quad must be an opaque unshaded copy of the texture: overwrite blending and no gamma transform.
+	// NoBlending and NoGamma appear in the draw effects too since the low effect bits mirror into the batch flags.
+	const ESlateBatchDrawFlag AllowedDrawFlags = ESlateBatchDrawFlag::NoBlending | ESlateBatchDrawFlag::NoGamma | ESlateBatchDrawFlag::HDR;
+	const ESlateDrawEffect AllowedDrawEffects = ESlateDrawEffect::NoBlending | ESlateDrawEffect::NoGamma | ESlateDrawEffect::IgnoreTextureAlpha | ESlateDrawEffect::NoPixelSnapping;
+
+	if (!EnumHasAnyFlags(RenderBatch.DrawFlags, ESlateBatchDrawFlag::NoBlending)
+		|| EnumHasAnyFlags(RenderBatch.DrawFlags, ~AllowedDrawFlags)
+		|| !EnumHasAnyFlags(RenderBatch.DrawEffects, ESlateDrawEffect::NoGamma)
+		|| EnumHasAnyFlags(RenderBatch.DrawEffects, ~AllowedDrawEffects))
+	{
+		return false;
+	}
+
+	const FSlateVertexArray& FinalVertices = BatchDataHDR.GetFinalVertexData();
+
+	if (!FinalVertices.IsValidIndex(RenderBatch.VertexOffset) || !FinalVertices.IsValidIndex(RenderBatch.VertexOffset + 3))
+	{
+		return false;
+	}
+
+	// Vertex order and UVs are fixed by AddViewportElement: top-left, top-right, bottom-left, bottom-right.
+	const FVector2f CornerPositions[] = { FVector2f(0.f, 0.f), FVector2f((float)OutputExtent.X, 0.f), FVector2f(0.f, (float)OutputExtent.Y), FVector2f((float)OutputExtent.X, (float)OutputExtent.Y) };
+	const FVector2f CornerUVs[] = { FVector2f(0.f, 0.f), FVector2f(1.f, 0.f), FVector2f(0.f, 1.f), FVector2f(1.f, 1.f) };
+
+	for (int32 CornerIndex = 0; CornerIndex < 4; ++CornerIndex)
+	{
+		const FSlateVertex& Vertex = FinalVertices[RenderBatch.VertexOffset + CornerIndex];
+
+		if (!Vertex.Position.Equals(CornerPositions[CornerIndex], 0.01f)
+			|| !FMath::IsNearlyEqual(Vertex.TexCoords[0], CornerUVs[CornerIndex].X)
+			|| !FMath::IsNearlyEqual(Vertex.TexCoords[1], CornerUVs[CornerIndex].Y)
+			|| Vertex.Color != FColor::White)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	ISlateViewport* SlateViewport, FRDGBuilder& GraphBuilder, const FSlateDrawWindowPassInputs& Inputs,
 	FRHITexture** ViewportTextureRHI, FRHITexture** OutputTextureRHI, FSlateViewportInfo& ViewportInfo,
@@ -997,6 +1116,12 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 
 	const bool bCompositeUIWithSceneHDR = ViewportInfo.IsDisplayFormatHDR() && CompositeUIWithSceneHDR();
 
+	const bool bUICompositeSkipEmptyPixels = CVarUICompositeSkipEmptyPixels.GetValueOnRenderThread() != 0;
+
+	// When no UI elements were drawn, the elements texture is fully transparent and composition leaves the scene
+	// unchanged, so the composite pass (and the elements texture clear, via RDG culling) can be skipped entirely.
+	const bool bRunCompositeUI = bCompositeUIWithSceneHDR && !(bUICompositeSkipEmptyPixels && BatchData.GetRenderBatches().IsEmpty());
+
 	bool bClearElementsTexture = Inputs.bClear || GSlateWireframe;
 
 #if WITH_SLATE_VISUALIZERS
@@ -1028,6 +1153,40 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	const FSlateElementsBuffers SlateElementsBuffers = BuildSlateElementsBuffers(GraphBuilder, BatchData);
 	const FSlateElementsBuffers SlateElementsBuffersHDR = BuildSlateElementsBuffers(GraphBuilder, BatchDataHDR);
 
+	// When HDR render batches exist, the scene reaches the output through them (e.g. a separate render target
+	// viewport drawn as an HDR Slate element), so on the pixel-shader composite path the composite can read the
+	// scene directly instead of copying the output: by sampling the scene viewport render target itself when the
+	// HDR batches are exactly a fullscreen blit of it, or by rendering them to an intermediate texture. Otherwise
+	// the scene was already rendered to the output (e.g. tonemap straight to the backbuffer) and must be copied for
+	// the composite, since a pixel shader cannot read the target it writes.
+	FRDGTexture* SceneTexture = OutputTexture;
+	bool bSkipHDRElementsPass = false;
+
+	if (bRunCompositeUI
+		&& bUICompositeSkipEmptyPixels
+		&& !BatchDataHDR.GetRenderBatches().IsEmpty()
+		&& !FCompositeCS::IsShaderSupported(GMaxRHIShaderPlatform)
+		&& !RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform))
+	{
+		if (!bCompositeStereoToSwapChain && !GSlateWireframe
+			&& CVarUICompositeSampleSceneViewport.GetValueOnRenderThread() != 0
+			&& IsFullscreenSceneViewportBlit(BatchDataHDR, *ViewportTextureRHI, OutputExtent, LayerRange))
+		{
+			SceneTexture = RegisterExternalTexture(GraphBuilder, *ViewportTextureRHI, TEXT("SlateCompositeUISceneViewportTexture"));
+			bSkipHDRElementsPass = true;
+		}
+		else
+		{
+			SceneTexture = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(
+					OutputExtent,
+					OutputTexture->Desc.Format,
+					FClearValueBinding::Transparent,
+					GetSlateTransientRenderTargetFlags()),
+				TEXT("SlateCompositeUISceneTexture"));
+		}
+	}
+
 	FRDGTexture* SlateStencilTexture = nullptr;
 
 	if (BatchData.IsStencilClippingRequired() || BatchDataHDR.IsStencilClippingRequired())
@@ -1037,7 +1196,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	
 	FSlateDrawElementsPassInputs DrawElementsInputs =
 	{
-		  .SceneViewportTexture         = OutputTexture
+		  .SceneViewportTexture         = SceneTexture
 		, .ElementsMatrix               = FMatrix44f(ViewportInfo.ProjectionMatrix)
 		, .SceneViewRect                = Inputs.SceneViewRect
 		, .CursorPosition               = Inputs.CursorPosition
@@ -1062,15 +1221,15 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		// Color deficiency correction is performed inside of the CompositeUI pass instead.
 		DrawElementsInputs.bAllowColorDeficiencyCorrection = false;
 
-		if (!BatchDataHDR.GetRenderBatches().IsEmpty())
+		if (!BatchDataHDR.GetRenderBatches().IsEmpty() && !bSkipHDRElementsPass)
 		{
-			DrawElementsInputs.ElementsTexture = OutputTexture;
+			DrawElementsInputs.ElementsTexture = SceneTexture;
 			DrawElementsInputs.ElementsLoadAction = ERenderTargetLoadAction::EClear;
 			DrawElementsInputs.ElementsBuffers = SlateElementsBuffersHDR;
 			DrawElementsInputs.StencilTexture = BatchDataHDR.IsStencilClippingRequired() ? SlateStencilTexture : nullptr;
 
-			AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs, 
-									 BatchDataHDR.GetRenderBatches(), BatchDataHDR.GetFirstRenderBatchIndex(), 
+			AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs,
+									 BatchDataHDR.GetRenderBatches(), BatchDataHDR.GetFirstRenderBatchIndex(),
 									 LayerRange);
 		}
 
@@ -1086,7 +1245,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 							 BatchData.GetRenderBatches(), BatchData.GetFirstRenderBatchIndex(),
 							 LayerRange);
 
-	if (bCompositeUIWithSceneHDR)
+	if (bRunCompositeUI)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "CompositeUI");
 
@@ -1126,6 +1285,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		const float UICompositeBlendGamma = CVarHDRUICompositeBlendGamma.GetValueOnRenderThread();
 		CommonParameters.UICompositeBlendGamma = UICompositeBlendGamma;
 		CommonParameters.UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
+		CommonParameters.bUICompositeSkipEmptyPixels = bUICompositeSkipEmptyPixels ? 1 : 0;
 		CommonParameters.ColorVisionDeficiencySeverity = (float)GSlateColorDeficiencySeverity;
 		CommonParameters.ColorVisionDeficiencyType = (float)GSlateColorDeficiencyType;
 		CommonParameters.bSimulateCorrectionWithDeficiency = GSlateShowColorDeficiencyCorrectionWithDeficiency ? 1.0f : 0.0f;
@@ -1152,22 +1312,29 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		}
 		else
 		{
-			FRDGTexture* ViewportCopyTexture = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(
-					OutputExtent,
-					OutputTexture->Desc.Format,
-					FClearValueBinding::Transparent,
-					GetSlateTransientRenderTargetFlags()),
-				TEXT("SlateViewportCopyTexture"));
+			FRDGTexture* CompositeSceneTexture = SceneTexture;
 
-			AddCopyTexturePass(GraphBuilder, OutputTexture, ViewportCopyTexture);
-				
+			if (SceneTexture == OutputTexture)
+			{
+				FRDGTexture* ViewportCopyTexture = GraphBuilder.CreateTexture(
+					FRDGTextureDesc::Create2D(
+						OutputExtent,
+						OutputTexture->Desc.Format,
+						FClearValueBinding::Transparent,
+						GetSlateTransientRenderTargetFlags()),
+					TEXT("SlateViewportCopyTexture"));
+
+				AddCopyTexturePass(GraphBuilder, OutputTexture, ViewportCopyTexture);
+
+				CompositeSceneTexture = ViewportCopyTexture;
+			}
+
 			const FScreenPassTextureViewport Viewport(OutputTexture);
 
 			FCompositePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePS::FParameters>();
 			PassParameters->Common = CommonParameters;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ENoAction);
-			PassParameters->SceneTexture = ViewportCopyTexture;
+			PassParameters->SceneTexture = CompositeSceneTexture;
 			PassParameters->SceneSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
 			TShaderMapRef<FCompositePS> PixelShader(ShaderMap, PermutationVector);

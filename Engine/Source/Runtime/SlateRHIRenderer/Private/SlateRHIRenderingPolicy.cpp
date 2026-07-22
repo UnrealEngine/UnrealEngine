@@ -1658,6 +1658,16 @@ void AddSlateDrawElementsPass(
 			continue;
 		}
 
+		// The hole-punch quad under an HDR-composited viewport only erases UI drawn beneath the viewport; if nothing
+		// has been drawn to the still-to-be-cleared elements texture yet, it is a fullscreen no-op. Skipping it also
+		// keeps the render target write mask clean on platforms that use it to skip untouched pixels.
+		if (EnumHasAnyFlags(NextRenderBatch.DrawFlags, ESlateBatchDrawFlag::ViewportHoldout)
+			&& NumRenderBatchOps == 0
+			&& ElementsLoadAction == ERenderTargetLoadAction::EClear)
+		{
+			continue;
+		}
+
 		FSlateRenderBatchParameters* NextPassParameters  = LastPassParameters;
 		const FSlateClippingState*   NextClippingState   = NextRenderBatch.ClippingState;
 		const FSlateClippingOp*      NextClippingOp      = LastClippingOp;

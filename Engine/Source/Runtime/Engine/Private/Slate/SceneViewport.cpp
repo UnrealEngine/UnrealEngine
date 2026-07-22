@@ -28,12 +28,39 @@
 #include "IXRTrackingSystem.h"
 #include "StereoRenderTargetManager.h"
 #include "HDRHelper.h"
+#include "RenderUtils.h"
 #include "StereoRendering.h"
 #include "Slate/SlateViewportProvider.h"
 
 DEFINE_LOG_CATEGORY(LogViewport);
 
 extern EWindowMode::Type GetWindowModeType(EWindowMode::Type WindowMode);
+
+static TAutoConsoleVariable<int32> CVarCompositeSceneViewportToRenderTarget(
+	TEXT("r.HDR.UI.CompositeSceneViewportToRenderTarget"),
+	1,
+	TEXT("When the UI is composited with the HDR scene on the pixel-shader path (r.HDR.UI.CompositeMode), scene viewports render to a separate render target instead of directly to the backbuffer, ")
+	TEXT("so the composite pass can read the scene instead of copying the output.\n")
+	TEXT("Takes effect when the viewport is resized or the display's HDR state changes."),
+	ECVF_RenderThreadSafe);
+
+// The HDR UI composition checks live in SlateRHIRenderer, which this module cannot depend on; mirror them here.
+static bool ShouldUseSeparateRenderTargetForHDRComposite(bool bInIsHDRViewport)
+{
+	static const auto CVarUICompositeMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.CompositeMode"));
+
+	// Only the pixel-shader composite path benefits: platforms that composite in place with a compute shader
+	// (swapchain UAVs) or skip untouched pixels via render target write masks read the scene from the output directly.
+	const EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
+	const bool bUsesPixelShaderComposite = !(RHISupports4ComponentUAVReadWrite(ShaderPlatform) && RHISupportsSwapchainUAVs(ShaderPlatform))
+		&& !RHISupportsRenderTargetWriteMask(ShaderPlatform);
+
+	return bInIsHDRViewport
+		&& bUsesPixelShaderComposite
+		&& GRHISupportsHDROutput
+		&& CVarUICompositeMode && CVarUICompositeMode->GetValueOnAnyThread() != 0
+		&& CVarCompositeSceneViewportToRenderTarget.GetValueOnAnyThread() != 0;
+}
 
 FSceneViewport::FSceneViewport(FViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
 	: FSceneViewport(Widget)
@@ -77,6 +104,7 @@ FSceneViewport::FSceneViewport(const TSharedPtr<SViewport>& InViewportWidget)
 	, bCameraCut( false )
 	, bUseSeparateRenderTarget( InViewportWidget.IsValid() ? !InViewportWidget->ShouldRenderDirectly() : true )
 	, bForceSeparateRenderTarget( false )
+	, bHDRCompositeSeparateRenderTarget( false )
 	, bIsResizing( false )
 	, bForceViewportSize(false)
 	, bPlayInEditorIsSimulate( false )
@@ -527,6 +555,7 @@ TUniquePtr<UE::Slate::FPaintScope> FSceneViewport::Paint(const FGeometry& Allott
 
 		SWindow* PaintWindow = OutDrawElements.GetPaintWindow();
 		bool bHDRStale = (bIsHDREnabled != bHDRViewport);
+		bHDRStale |= bHDRCompositeSeparateRenderTarget != ShouldUseSeparateRenderTargetForHDRComposite(bHDRViewport);
 		if (PaintWindow)
 		{
 			FHDRMetaData OutHDRMetaData;
@@ -545,6 +574,7 @@ TUniquePtr<UE::Slate::FPaintScope> FSceneViewport::Paint(const FGeometry& Allott
 			bHDRStale |= HDRPaperWhiteInNits != OutHDRMetaData.HDRPaperWhiteInNits;
 			bHDRStale |= LimitingColorSpace != OutHDRMetaData.LimitingColorSpace;
 			bHDRStale |= bHDRViewport != OutHDRMetaData.bHDRSupported;
+			bHDRStale |= bHDRCompositeSeparateRenderTarget != ShouldUseSeparateRenderTargetForHDRComposite(OutHDRMetaData.bHDRSupported);
 		}
 
 	    if (GetSizeXY() != DrawSize || bHDRStale)
@@ -2169,6 +2199,7 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 		HDRPaperWhiteInNits = OutHDRMetaData.HDRPaperWhiteInNits;
 		LimitingColorSpace = OutHDRMetaData.LimitingColorSpace;
 		bHDRViewport = OutHDRMetaData.bHDRSupported;
+		bHDRCompositeSeparateRenderTarget = ShouldUseSeparateRenderTargetForHDRComposite(bHDRViewport);
 
 		// Report the game viewport's effective HDR output state to logs, perf captures and crash reports.
 		// The swapchain state here is the truth: an HDR-enabled setting can still resolve to SDR output
