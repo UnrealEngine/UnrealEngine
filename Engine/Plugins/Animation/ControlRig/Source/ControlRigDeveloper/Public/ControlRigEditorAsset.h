@@ -266,6 +266,15 @@ public:
 
 	UE_API virtual void RecompileModularRig();
 
+	// Drive HandlePackageDone() on this modular rig's module dependencies (depth-first) before we recompile
+	// against them. During load OnEndLoadPackage dispatches the whole batch of packages in registration order,
+	// not dependency order, so a modular rig can reach HandlePackageDone (and RecompileModularRig) while its
+	// module generated-classes are loaded but not yet recompiled/finalized - building module instances against
+	// CDOs that then get reinstanced, leaving dangling VM work memory (UE-381080 follow-up). Forcing each
+	// module finalized first makes the recompile build against final CDOs. InOutVisited breaks reference cycles
+	// and avoids re-finalizing a shared module; HasHandledPackageDone() skips modules already done in this batch.
+	UE_API void FinalizeModuleDependenciesFirst(TSet<UObject*>& InOutVisited);
+
 	
 	virtual void SetControlRigType(EControlRigType InType) = 0;
 	virtual EControlRigType GetControlRigType() const = 0;
@@ -391,8 +400,37 @@ private:
 
 public:
 
-	/** Shape libraries to load during package load completed */ 
+	/** Shape libraries to load during package load completed */
 	TArray<FString> ShapeLibrariesToLoadOnPackageLoaded;
+
+	// True once IControlRigEditorAssetInterface::HandlePackageDone() has run for this asset. A modular rig
+	// drives this on its modules before recompiling (FinalizeModuleDependenciesFirst); this flag both lets it
+	// query whether a module still needs finalizing and guards HandlePackageDone against running twice when the
+	// engine's own OnEndLoadPackage dispatch reaches an already-forced module.
+	bool bHasHandledPackageDone = false;
+	bool HasHandledPackageDone() const { return bHasHandledPackageDone; }
+
+	// Set while FinalizeModuleDependenciesFirst is driving this modular rig's modules to completion. Finalizing a
+	// module recompiles its VM, which broadcasts OnVMCompiled/OnModularRigCompiled back to this modular rig and
+	// would re-enter OnModularDependencyChanged -> RefreshModuleConnectors -> hierarchy topology copy while later
+	// modules are still un-finalized (a dangling element key -> corrupt FName crash). While this is set,
+	// OnModularDependencyChanged suppresses that reactive refresh; FinalizeModuleDependenciesFirst runs it once at
+	// the end instead, when every module is finalized. See OnModularDependencyChanged.
+	bool bIsFinalizingModuleDependencies = false;
+
+	// Set when OnModularDependencyChanged was suppressed during finalization, so the outermost
+	// FinalizeModuleDependenciesFirst knows it still owes the single deferred refresh.
+	bool bModuleDependencyChangeWasSuppressed = false;
+
+	// Re-entrancy guard for RecompileModularRig. A recompile broadcasts OnModularRigCompiled / OnVMCompiled
+	// (and runs RequestConstructionOnAllModules), which are wired back to this rig's OnModularDependencyChanged
+	// and trigger another RecompileModularRig. Running that nested recompile while the outer one is mid-flight
+	// tears down and rebuilds the module instances the outer call is still initializing - freeing VM work
+	// memory out from under InstantiateVMFromCDO (UE-381080 crash). The guard coalesces re-entrant requests:
+	// the in-flight recompile sets bIsRecompilingModularRig; any recompile requested while it is set just sets
+	// bModularRigRecompilePending, and the in-flight call loops once more at the end to honor it.
+	bool bIsRecompilingModularRig = false;
+	bool bModularRigRecompilePending = false;
 
 #endif
 

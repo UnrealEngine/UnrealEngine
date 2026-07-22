@@ -103,6 +103,16 @@ public:
 	
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
+	
+#if WITH_EDITORONLY_DATA
+	// Dynamic-import hook (ARO-style static, registered automatically via CppClassStaticFunctions).
+	// Invoked by FLinkerLoad::AddDynamicImports during ProcessPackageSummary for exports of this class
+	// that carry RF_HasDynamicImports - i.e. before the export's Serialize and before dependency loads.
+	// We use it to inject the override owner-struct package(s) as hard imports so the override's
+	// FSoftObjectPath resolves eagerly during Serialize (no defer / no FlushAsyncLoading needed).
+	static UE_API void InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports);
+#endif
+	
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void Initialize(UClass* InEditorOnlyDataClass) override;
 	UE_API virtual URigVMHost* InstantiateObject(UObject* InOuter, FName InName, EObjectFlags InFlags) override;

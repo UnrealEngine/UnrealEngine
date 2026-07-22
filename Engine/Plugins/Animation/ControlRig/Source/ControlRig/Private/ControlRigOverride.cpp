@@ -206,19 +206,17 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 			}
 
 			OwnerStructPath.FixupCoreRedirects();
+			// The owner struct is expected to already be loaded: it is registered as a hard import of
+			// the package (see the IsObjectReferenceCollector branch below, and the generated class's
+			// InjectDynamicImportsFor hook), so a plain ResolveObject() resolves it without a load. If
+			// it still fails the asset predates that machinery / wasn't re-saved - report and skip.
 			OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
 			Ar << TempPath;
-			// Skip the disk-load fallback for a transient owner: its path points into /Engine/Transient,
-			// which can never be loaded from disk, so StaticLoadObject would only fail (and may warn). The
-			// in-memory ResolveObject above already found it if the bag exists this session.
-			if ((!OwnerStruct || !UE::IsSavingPackage()) && !bOwnerStructIsTransient)
+
+			if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct))
 			{
-				StaticLoadObject(UObject::StaticClass(), nullptr, *OwnerStructPath.ToString());
-				OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
-			}
-			if (!OwnerStruct)
-			{
-				ReportError(TempPath.Get(TEXT("Cannot resolve owner.")), OwnerStructPath.ToString());
+				Reset();
+				ReportError(TempPath.Get(TEXT("Unknown path")), TEXT("Path is not valid."));
 			}
 		}
 		else
@@ -396,6 +394,30 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		Ar.Seek(ArchivePositionBeforeData);
 		Ar << DataToSkip;
 		Ar.Seek(ArchivePositionAfterData);
+
+		// The on-disk payload only stores the owner struct as a soft path (above). During reference
+		// collection, however, emit it as a hard reference so the save harvester records the owner
+		// struct as a hard import/dependency of the package. Combined with the Strong trait in
+		// WithSerializerObjectReferences, this guarantees the owner struct is available when the
+		// override deserializes - so the inline ResolveObject() above succeeds without a deferred or
+		// synchronous load. This branch never writes to the actual on-disk payload (reference
+		// collectors don't persist data), so the serialized format is unchanged.
+		if (Ar.IsObjectReferenceCollector() && OwnerStruct)
+		{
+			// Only harvest the owner struct as a hard reference when it is a real on-disk object. A transient
+			// owner (e.g. a module's runtime UPropertyBag, or a module UControlRig sub-object created RF_NoFlags
+			// -> non-public, in a transient/generated-class package) is written soft-only above and must not be
+			// recorded as a hard import: the harvester would emit an import-table entry pointing at a private
+			// object, which fails VerifyImportInner on load ("Failed import for ... [private]"). See UE-381080.
+			const bool bOwnerStructIsTransient = OwnerStruct &&
+				(OwnerStruct->HasAnyFlags(RF_Transient) || OwnerStruct->IsInPackage(GetTransientPackage()));
+
+			if (!bOwnerStructIsTransient &&
+				OwnerStruct->HasAnyFlags(RF_Public))
+			{
+				Ar << OwnerStruct;
+			}
+		}
 	}
 
 	return true;
@@ -705,8 +727,21 @@ void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& C
 	{
 		if (UStruct* OwnerStruct = RootProperty->GetOwnerStruct())
 		{
-			TObjectPtr<UObject> OwnerStructObj = OwnerStruct;
-			Collector.AddReferencedObject(OwnerStructObj);
+			// Mirror the guard in Serialize()'s reference-collector branch: only hand the owner struct to
+			// the collector when it is a real, public on-disk object. A transient owner (a module's runtime
+			// UPropertyBag) or a private module UControlRig sub-object created RF_NoFlags must not be
+			// harvested here either - the save harvester would record it as an import-table entry pointing
+			// at a private object, which fails VerifyImportInner on load ("Failed import for ... [private]").
+			// See UE-381080. Non-transient, public owners (native structs, BP generated classes) keep being
+			// collected so their legitimate hard dependency is still recorded.
+			const bool bOwnerStructIsTransient =
+				OwnerStruct->HasAnyFlags(RF_Transient) || OwnerStruct->IsInPackage(GetTransientPackage());
+
+			if (!bOwnerStructIsTransient && OwnerStruct->HasAnyFlags(RF_Public))
+			{
+				TObjectPtr<UObject> OwnerStructObj = OwnerStruct;
+				Collector.AddReferencedObject(OwnerStructObj);
+			}
 		}
 	}
 	
@@ -774,7 +809,17 @@ void FControlRigOverrideValue::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	{
 		if (UStruct* OwnerStruct = RootProperty->GetOwnerStruct())
 		{
-			OutDeps.Add(OwnerStruct);
+			// Only preload the owner as a hard dependency when it is a real, public on-disk object - the
+			// same gate used by Serialize()'s collector branch and AddStructReferencedObjects. A transient
+			// owner (a module's runtime UPropertyBag) or a private RF_NoFlags module sub-object is resolved
+			// in-memory on load, not preloaded through the linker. See UE-381080.
+			const bool bOwnerStructIsTransient =
+				OwnerStruct->HasAnyFlags(RF_Transient) || OwnerStruct->IsInPackage(GetTransientPackage());
+
+			if (!bOwnerStructIsTransient && OwnerStruct->HasAnyFlags(RF_Public))
+			{
+				OutDeps.Add(OwnerStruct);
+			}
 		}
 	}
 }
@@ -928,6 +973,8 @@ bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, cons
 		}
 		return false;
 	};
+	
+	Properties.Reset();
 
 	// Parse the provided Property path. Path may look like
 	// Settings[2]->Color->R resulting in three segments, the
@@ -1347,6 +1394,42 @@ bool FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* 
 	{
 		if(void* DestPtr = SubjectPtrToValuePtr(InSubjectPtr, true))
 		{
+			// Cached override offsets may have been authored against a larger class layout than the
+			// partially-loaded module class present here, so the computed dest can overrun the subject
+			// and stomp the heap in CopyValue. Reject struct-relative dests that run past the struct.
+			// (A path through a heap array element legitimately lands outside the struct -- not checked.)
+			if(InSubjectStruct != nullptr)
+			{
+				bool bDestIsStructRelative = true;
+				for(const FPropertyInfo& Info : Properties)
+				{
+					if(Info.ArrayIndex != INDEX_NONE)
+					{
+						bDestIsStructRelative = false;
+						break;
+					}
+				}
+
+				if(bDestIsStructRelative)
+				{
+					if(const FProperty* LeafProperty = GetLeafProperty())
+					{
+						const int64 Offset = static_cast<const uint8*>(DestPtr) - static_cast<const uint8*>(InSubjectPtr);
+						const int64 StructSize = InSubjectStruct->GetStructureSize();
+						const int64 LeafSize = LeafProperty->GetSize();
+						if(Offset < 0 || Offset + LeafSize > StructSize)
+						{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+							UE_LOGF(LogControlRig, Warning,
+								"FControlRigOverrideValue::CopyToSubject skipped out-of-bounds copy: path=%ls struct=%ls structSize=%lld offset=%lld leafSize=%lld",
+								*GetPath(), *InSubjectStruct->GetName(), StructSize, Offset, LeafSize);
+#endif
+							return false;
+						}
+					}
+				}
+			}
+
 			CopyValue(DestPtr, SourcePtr);
 			return true;
 		}
