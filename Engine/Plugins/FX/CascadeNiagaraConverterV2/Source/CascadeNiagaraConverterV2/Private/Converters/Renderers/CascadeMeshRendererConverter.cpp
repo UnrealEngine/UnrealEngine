@@ -19,44 +19,6 @@
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "SceneTypes.h"
 
-namespace
-{
-	// Niagara normalizes the mesh-particle tangent basis (FNiagaraMeshVertexFactory uses the unscaled rotation);
-	// Cascade folds particle scale into it. Tangent-space World Position Offset therefore renders at a different
-	// scale in Niagara than Cascade, with no faithful fix inside the converted stack. Flag it so it is obvious.
-	void WarnIfMaterialUsesWorldPositionOffset(UParticleModuleTypeDataMesh* Mesh, UParticleModuleRequired* Required, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc)
-	{
-		TArray<UMaterialInterface*> Materials;
-		if (Mesh->bOverrideMaterial && Required->Material != nullptr)
-		{
-			Materials.Add(Required->Material);
-		}
-		if (Mesh->Mesh != nullptr)
-		{
-			for (const FStaticMaterial& StaticMaterial : Mesh->Mesh->GetStaticMaterials())
-			{
-				if (StaticMaterial.MaterialInterface != nullptr)
-				{
-					Materials.Add(StaticMaterial.MaterialInterface);
-				}
-			}
-		}
-
-		for (UMaterialInterface* Material : Materials)
-		{
-			if (Material->GetCachedExpressionData().IsPropertyConnected(MP_WorldPositionOffset))
-			{
-				const FString Warning = FString::Printf(
-					TEXT("Mesh renderer material \"%s\" uses World Position Offset. Niagara normalizes the mesh-particle tangent basis (Cascade bakes in particle scale), so tangent-space WPO renders at a different scale than Cascade and cannot be corrected within the converted stack. Verify visually; compensating requires multiplying the WPO by particle/object scale in the material. See the Cascade<->Niagara differences reference."),
-					*Material->GetName());
-				LogFunc(Warning, ENiagaraMessageSeverity::Warning);
-				UE_LOG(LogFXConverterV2, Warning, TEXT("%s"), *Warning);
-				return;
-			}
-		}
-	}
-}
-
 // Build mesh renderer properties, independent of any emitter (shared by the stateful and stateless paths).
 UNiagaraMeshRendererProperties* CascadeConvRenderers::BuildMeshRendererProperties(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc)
 {
@@ -64,6 +26,7 @@ UNiagaraMeshRendererProperties* CascadeConvRenderers::BuildMeshRendererPropertie
 
 	UParticleModuleTypeDataMesh* Mesh = CastChecked<UParticleModuleTypeDataMesh>(TypeDataModule);
 	UNiagaraMeshRendererProperties* Props = NewObject<UNiagaraMeshRendererProperties>(InOuter ? InOuter : GetTransientPackage());
+	Props->bUseScaleWithTangentBasis = true;
 
 	// NewObject seeds Meshes with one default (empty) entry via InitBindings; replace the array rather than
 	// appending, or that empty slot survives as a dead entry that stops the renderer from drawing.
@@ -139,8 +102,6 @@ UNiagaraMeshRendererProperties* CascadeConvRenderers::BuildMeshRendererPropertie
 		*MeshAlignEnum->GetNameStringByValue(static_cast<int64>(Mesh->MeshAlignment.GetValue())),
 		*FacingOptEnum->GetNameStringByValue(static_cast<int64>(Mesh->CameraFacingOption.GetValue())),
 		*FacingEnum->GetNameStringByValue(static_cast<int64>(FacingMode))), ENiagaraMessageSeverity::Info);
-
-	WarnIfMaterialUsesWorldPositionOffset(Mesh, Required, LogFunc);
 
 	return Props;
 }

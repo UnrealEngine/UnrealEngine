@@ -209,6 +209,12 @@ struct FVertexFactoryIntermediates
 	FSceneDataIntermediates SceneData;
 };
 
+float3 NiagaraSafeNormalize(float3 v)
+{
+	const float mag = dot(v, v);
+	return mag > 0.0f ? v / sqrt(mag) : v;
+}
+
 FPrimitiveSceneData GetPrimitiveData(FVertexFactoryIntermediates Intermediates)
 {
 	return Intermediates.SceneData.Primitive;
@@ -229,9 +235,9 @@ FDFMatrix GetParticlePrevTransform(FVertexFactoryIntermediates Inters)
 	return DFFromTileOffset(Inters.PrevParticleToWorld);
 }
 
-float3x3 GetParticleRotationNoScale(FVertexFactoryIntermediates Inters)
+float3x3 GetParticleTangentRotation(FVertexFactoryIntermediates Inters)
 {
-	return Inters.ParticleToWorldNoScale;
+	return NiagaraMeshVF.bUseScaleWithTangentBasis ? LWCToFloat3x3(Inters.ParticleToWorld) : Inters.ParticleToWorldNoScale;
 }
 
 float2 GetUV(FVertexFactoryInterpolantsVSToPS Interpolants, int UVIndex)
@@ -441,7 +447,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.Particle.WorldToParticle = Result.InstanceWorldToLocal;
 
 	// Use the particle's unscaled transform for rotating normals to match static mesh
-	Result.TangentToWorld = mul(TangentToLocal, GetParticleRotationNoScale(Intermediates));
+	Result.TangentToWorld = mul(TangentToLocal, GetParticleTangentRotation(Intermediates));
 
 	Result.PrevFrameLocalToWorld = GetParticlePrevTransform(Intermediates);
 
@@ -728,14 +734,19 @@ void CalcTangentToWorld(FVertexFactoryInput Input, FVertexFactoryIntermediates I
 	const float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, Intermediates);
 
 	// Use the particle's unscaled transform for rotating normals to match static mesh
-	const float3x3 TransformNoScale = GetParticleRotationNoScale(Intermediates);
+	const float3x3 TransformNoScale = GetParticleTangentRotation(Intermediates);
 	const float3x3 TangentToWorld = mul(TangentToLocal, TransformNoScale);
 	const float DetSign = Intermediates.SceneData.InstanceData.DeterminantSign;
 
-	// Note: We do not normalize to match localvertexfactory.ush and the above transform does not contain scale
+	// Note: We only normalize if using scale with the tangent basis, as the other path does not contain scale
 	//       If for some reason we need to add the normalize back in you will need to consider UE-195371 as some mesh data is 0,0,0
 	TangentToWorld0 = TangentToWorld[0];
 	TangentToWorld2 = float4(TangentToWorld[2], TangentBias(Intermediates.TangentDeterminant) * DetSign);
+	if ( NiagaraMeshVF.bUseScaleWithTangentBasis )
+	{
+		TangentToWorld0 = NiagaraSafeNormalize(TangentToWorld[0]);
+		TangentToWorld2.xyz = NiagaraSafeNormalize(TangentToWorld[2].xyz);
+	}	
 }
 
 FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, FMaterialVertexParameters VertexParameters)

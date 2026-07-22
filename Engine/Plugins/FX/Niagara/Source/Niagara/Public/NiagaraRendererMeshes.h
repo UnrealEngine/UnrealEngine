@@ -195,6 +195,7 @@ private:
 #endif
 
 	uint32 bSubImageBlend : 1;
+	uint32 bUseScaleWithTangentBasis : 1;
 	FVector2f SubImageSize = FVector2f::ZeroVector;
 
 	FVector3f MeshBoundsScale = FVector3f::OneVector;

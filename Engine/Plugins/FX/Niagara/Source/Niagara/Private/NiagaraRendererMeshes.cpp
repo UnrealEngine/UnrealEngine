@@ -114,6 +114,7 @@ FNiagaraRendererMeshes::FNiagaraRendererMeshes(ERHIFeatureLevel::Type FeatureLev
 	bOverrideMaterials = Properties->bOverrideMaterials;
 	SubImageSize = FVector2f(Properties->SubImageSize);	// LWC_TODO: Precision loss
 	bSubImageBlend = Properties->bSubImageBlend;
+	bUseScaleWithTangentBasis = Properties->bUseScaleWithTangentBasis;
 	bEnableFrustumCulling = Properties->bEnableFrustumCulling;
 	bEnableLODCulling = false;
 	bEnableCulling = bEnableFrustumCulling;
@@ -999,6 +1000,7 @@ FNiagaraMeshUniformBufferRef FNiagaraRendererMeshes::CreateVFUniformBuffer(const
 	Params.MaterialParamValidMask 				= MaterialParamValidMask;
 	Params.SubImageSize 						= FVector4f(SubImageSize.X, SubImageSize.Y, 1.0f / SubImageSize.X, 1.0f / SubImageSize.Y);
 	Params.SubImageBlendMode 					= bSubImageBlend;
+	Params.bUseScaleWithTangentBasis			= bUseScaleWithTangentBasis;
 
 	Params.DefaultNormAge 						= 0.0f;
 	Params.DefaultSubImage 						= 0.0f;

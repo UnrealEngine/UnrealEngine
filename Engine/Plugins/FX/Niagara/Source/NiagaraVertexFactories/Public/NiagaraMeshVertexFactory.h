@@ -107,6 +107,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNiagaraMeshUniformParameters, NIAGARAVERTE
 	SHADER_PARAMETER(FVector4f, DefaultDynamicMaterialParameter3)
 
 	SHADER_PARAMETER(int, SubImageBlendMode)
+	SHADER_PARAMETER(int, bUseScaleWithTangentBasis)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 typedef TUniformBufferRef<FNiagaraMeshUniformParameters> FNiagaraMeshUniformBufferRef;
