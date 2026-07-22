@@ -22,6 +22,14 @@ static FAutoConsoleVariableRef CVarNoRefBiasQualityLevel(
 	TEXT("The quality level for the no-ref mesh streaming LOD bias"),
 	ECVF_Scalability);
 
+
+const TCHAR* GUseStreamableManagerIsFullyStreamedInCVarName = TEXT("r.Streaming.UseStreamableManagerIsFullyStreamedIn");
+static bool GUseStreamableManagerIsFullyStreamedIn = true;
+static FAutoConsoleVariableRef CVarUseStreamableManagerIsFullyStreamedIn(
+	GUseStreamableManagerIsFullyStreamedInCVarName,
+	GUseStreamableManagerIsFullyStreamedIn,
+	TEXT("Forces UStreamableRenderAsset::IsFullyStreamedIn() to use IRenderAssetStreamingManager::IsFullyStreamedIn, which properly handles optional mips"));
+
 namespace StreamableRenderAsset
 {
 #if WITH_EDITOR
@@ -393,7 +401,15 @@ bool UStreamableRenderAsset::IsFullyStreamedIn()
 	{
 		return IStreamingManager::Get().GetRenderAssetStreamingManager().IsFullyStreamedIn(this);
 	}
-#endif	
+#else
+	// In a non-editor build, use IRenderAssetStreamingManager::IsFullyStreamedIn if r.Streaming.UseStreamableManagerIsFullyStreamedIn is true.
+	// This will ensure that a forcing a texture to fully stream in will always allow this test to be valid, excluding optional mips.
+	if (GUseStreamableManagerIsFullyStreamedIn
+		&& IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::None))
+	{
+		return IStreamingManager::Get().GetRenderAssetStreamingManager().IsFullyStreamedIn(this);
+	}
+#endif
 
 	// IsFullyStreamedIn() might be used incorrectly if any logic waits on it to be true.
 	// there could be optional mips which are not available to be loaded, so waiting on IsFullyStreamedIn would never finish
