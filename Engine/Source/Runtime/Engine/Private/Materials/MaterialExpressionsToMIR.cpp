@@ -1757,12 +1757,6 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
-static FValueRef EmitAlmostEquals(MIR::FEmitter& Em, FValueRef A, FValueRef B, float Threshold)
-{
-	// abs(A - B) <= Threshold
-	return Em.LessThanOrEquals(Em.Abs(Em.Subtract(A, B)), Em.ConstantFloat(Threshold));
-}
-
 void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 {
 	FValueRef AValue = Em.InputDefaultFloat(&A, 0.f);
@@ -1771,15 +1765,18 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	FValueRef AEqualsBValue = Em.TryInput(&AEqualsB);
 	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
 
-	// Less than comparison -- if equals value isn't present (see below), AGreaterThanBValue will also be returned for the equal case.
-	FValueRef ALessThanBConditionValue = Em.LessThan(AValue, BValue);
-	FValueRef OutputValue = Em.Branch(ALessThanBConditionValue, ALessThanBValue, AGreaterThanBValue);
+	// Greater/less split, matching the legacy translator: select(A >= B, AGreaterThanB, ALessThanB).
+	// If the equals value isn't present (see below), AGreaterThanBValue also covers the equal case.
+	FValueRef AGreaterOrEqualsBConditionValue = Em.GreaterThanOrEquals(AValue, BValue);
+	FValueRef OutputValue = Em.Branch(AGreaterOrEqualsBConditionValue, AGreaterThanBValue, ALessThanBValue);
 
-	// Equals value is optional -- if present, generate an additional conditional.
+	// Equals value is optional. When present, emit it as the OUTER test with AEqualsB on the false
+	// branch, to match the legacy translator: select(abs(A - B) > Threshold, greater/less, AEqualsB).
+	// Note that a NaN operand makes every comparison false, so it resolves to AEqualsB.
 	if (AEqualsBValue.IsValid())
 	{
-		FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
-		OutputValue = Em.Branch(AEqualsBConditionValue, AEqualsBValue, OutputValue);
+		FValueRef NotAlmostEqualsConditionValue = Em.GreaterThan(Em.Abs(Em.Subtract(AValue, BValue)), Em.ConstantFloat(EqualsThreshold));
+		OutputValue = Em.Branch(NotAlmostEqualsConditionValue, OutputValue, AEqualsBValue);
 	}
 
 	Em.Output(0, OutputValue);
