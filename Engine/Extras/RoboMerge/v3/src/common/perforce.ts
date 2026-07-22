@@ -244,6 +244,7 @@ export interface Change {
 	isUserRequest?: boolean;
 	ignoreExcludedAuthors?: boolean
 	forceCreateAShelf?: boolean
+	skipAfterShelf?: boolean // 'Shelve & Skip': once the shelf is successfully created, skip the conflicting CL and unblock the edge
 	sendNoShelfNotification?: boolean // Used for requesting stomps for internal RM usage, such as stomp changes
 	commandOverride?: string
 	accumulateCommandOverride?: boolean

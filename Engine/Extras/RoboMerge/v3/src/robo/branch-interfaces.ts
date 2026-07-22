@@ -199,6 +199,7 @@ export interface ChangeInfo extends TargetInfo {
 	defer?: boolean
 	propagatingNullMerge: boolean
 	forceCreateAShelf: boolean
+	skipAfterShelf?: boolean // 'Shelve & Skip': skip the conflicting CL once its shelf has been created successfully
 	edgeServerToHostShelf?: EdgeServer
 	targetWorkspace?: string
 	overriddenCommand: string

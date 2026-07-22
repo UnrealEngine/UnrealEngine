@@ -966,7 +966,7 @@ export abstract class FunctionalTest {
 		return { verify: verifyResult, stomp: stompResult }
 	}
 
-	async createShelf(source: string, target: string) {
+	async createShelf(source: string, target: string, skipAfterShelf?: boolean) {
 		const edgeState = await this.getEdgeState(source, target)
 		if (!edgeState.isBlocked()) {
 			this.error('Failed to create shelf')
@@ -985,8 +985,9 @@ export abstract class FunctionalTest {
 			.replace('<bot>', this.botName)
 			.replace('<node>', sourceBranchName)
 			.replace('<op>', 'create_shelf')
+		const skipParam = skipAfterShelf ? '&skipAfterShelf=true' : ''
 		const response = await bent('POST', 'string')
-			(`${endpoint}?cl=${conflictCl}&target=${targetBranchName}&workspace=${targetClient.workspace}`)
+			(`${endpoint}?cl=${conflictCl}&target=${targetBranchName}&workspace=${targetClient.workspace}${skipParam}`)
 
 		if (response !== 'ok') {
 			throw new Error('unexpected response from create_shelf: ' + response)

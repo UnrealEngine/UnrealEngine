@@ -630,6 +630,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (additionalFlags.indexOf('createashelf') !== -1) {
 			change.forceCreateAShelf = true
 		}
+		// 'Shelve & Skip': implies creating a shelf; the skip is performed server-side by the edge
+		// bot only once the shelf has actually been created (see EdgeBot.performSkipAfterShelf).
+		if (additionalFlags.indexOf('skipaftershelf') !== -1) {
+			change.forceCreateAShelf = true
+			change.skipAfterShelf = true
+		}
 		if (additionalFlags.indexOf('sendnoshelfnotification') != -1) {
 			change.sendNoShelfNotification = true
 		}
@@ -792,7 +798,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.queuedChanges.shift()
 	}
 
-	createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string): OperationResult {
+	createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string, skipAfterShelf = false): OperationResult {
 		// Ensure this is a valid request
 		// Parameter validation (should not be blank)
 		if (!owner || !workspace || !changeCl || !targetBranchName) {
@@ -803,6 +809,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		if (!relevantEdge) {
 			return { success: false, message: `${this.fullName}: Cannot find edge for branch "${targetBranchName}"` }
+		}
+
+		// 'Shelve & Skip' also skips the conflict, so reject up-front if skipping is disabled
+		// for this edge.
+		if (skipAfterShelf && relevantEdge.disallowSkip) {
+			return { success: false, message: `Skipping is disabled for ${targetBranchName}, so 'Shelve & Skip' is not available. Create a shelf without skipping instead.` }
 		}
 
 		// Ensure we're paused on a non-manual pause blockage
@@ -828,11 +840,17 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (!computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName }).shelf) {
 			return { success: false, message: `Cannot create a shelf for a '${conflict.kind}' blockage in ${targetBranchName}.` }
 		}
-		
-		// Redo the merge, this time specifying the workspace to place the shelf in
-		this.reconsider(owner, changeCl, {additionalFlags: ['createashelf'], workspace, targetBranchName})
 
-		return { success: true, message: `Requested CL ${changeCl} successfully sent to bot for reconsideration and shelf creation` }
+		// Redo the merge, this time specifying the workspace to place the shelf in. For
+		// 'Shelve & Skip', also tag the change so the edge bot skips the CL once the shelf
+		// has been created successfully (see EdgeBot.performSkipAfterShelf).
+		const additionalFlags = skipAfterShelf ? ['createashelf', 'skipaftershelf'] : ['createashelf']
+		this.reconsider(owner, changeCl, {additionalFlags, workspace, targetBranchName})
+
+		const successMessage = skipAfterShelf
+			? `Requested CL ${changeCl} successfully sent to bot for shelf creation; the merge will be skipped once the shelf is created successfully`
+			: `Requested CL ${changeCl} successfully sent to bot for reconsideration and shelf creation`
+		return { success: true, message: successMessage }
 	}
 
 	private stompFailureResult(message: string): StompVerification {
@@ -1924,6 +1942,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.nodeBotLogger.info(`Sending shelf creation (shelf CL ${pendingChange.newCl}) notification to ${pendingChange.change.owner} for source CL ${pendingChange.change.source_cl}`)
 
 		let showStillBlockedMessage = pendingChange.change.forceCreateAShelf && pendingChange.action.mergeMode !== 'manual'
+			&& !pendingChange.change.skipAfterShelf
 
 		if (this.slackMessages) {
 			let dm: SlackMessage = {
@@ -1947,11 +1966,38 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				`Robomerge created Shelf CL ${pendingChange.newCl} in ${pendingChange.change.targetWorkspaceForShelf}`,
 				`Robomerge has created shelf CL ${pendingChange.newCl} in workspace ${pendingChange.change.targetWorkspaceForShelf} ` +
 					`for merging source CL ${pendingChange.change.source_cl} (${this.fullName}).` +
-				showStillBlockedMessage	?
-					'\n\nCreating a shelf does not skip or unblock robomerge. It is still time sensitive that you resolve the conflict and submit, or skip the conflict.'
-					: '',
+					(showStillBlockedMessage
+					? '\n\nCreating a shelf does not skip or unblock robomerge. It is still time sensitive that you resolve the conflict and submit, or skip the conflict.'
+					: ''),
 				`${pendingChange.change.source_cl}:\n${pendingChange.change.description}`)
 		}
+	}
+
+	// Called by the edge bot when a 'Shelve & Skip' request could not create its shelf. The skip
+	// is deliberately NOT performed (the edge stays blocked) so the user can retry.
+	async notifyShelveAndSkipFailed(pendingChange: PendingChange) {
+		const shelfBranch: Branch = pendingChange.change.branch
+		if (this.branch.name !== shelfBranch.name) {
+			return
+		}
+
+		const owner = pendingChange.change.owner || pendingChange.change.author
+		if (!owner) {
+			this.nodeBotLogger.warn(`Unable to send 'Shelve & Skip' failure notification for source CL ${pendingChange.change.source_cl} in branch ${shelfBranch.name} because there was no owner.`)
+			return
+		}
+
+		const targetName = pendingChange.action.branch.name
+		this.nodeBotLogger.info(`Sending 'Shelve & Skip' failure notification to ${owner} for source CL ${pendingChange.change.source_cl} -> ${targetName}`)
+
+		await this.sendErrorNotificationToUser(
+			owner,
+			pendingChange.change.source_cl,
+			`Robomerge could not Shelve & Skip CL ${pendingChange.change.source_cl} to ${targetName}`,
+			`Robomerge could not create a shelf for source CL ${pendingChange.change.source_cl} merging to *${targetName}* (${this.fullName}), ` +
+			`so the merge was *not* skipped and the edge to ${targetName} remains blocked.\n` +
+			`Please retry, resolve the conflict manually, or contact Robomerge support.`
+		)
 	}
 
 	private async sendErrorNotificationToUser(who: string, cl: number, emailSubject: string, messageText: string) {
@@ -2453,6 +2499,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// By default, we should perform any submit that comes from a change.
 		// If the change is setup to be forcibly shelved, honor it
 		let forceCreateAShelf = !!change.forceCreateAShelf
+		let skipAfterShelf = !!change.skipAfterShelf
 		let sendNoShelfNotification = !!change.sendNoShelfNotification
 
 		let forceStompChanges = !!change.forceStompChanges
@@ -2466,7 +2513,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			source: parsedLines.source,
 			description,
 			propagatingNullMerge: parsedLines.propagatingNullMerge,
-			forceCreateAShelf, sendNoShelfNotification,
+			forceCreateAShelf, skipAfterShelf, sendNoShelfNotification,
 
 			forceStompChanges, additionalDescriptionText,
 			overriddenCommand: commandOverride,

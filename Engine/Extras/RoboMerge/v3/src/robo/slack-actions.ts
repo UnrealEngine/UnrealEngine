@@ -109,6 +109,14 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 			return _openCreateShelfModal(payload.trigger_id, params, who, targetStream, dispatchContext, payload.response_url)
 		}
 
+		case 'shelve_and_skip': {
+			if (!payload.trigger_id) {
+				return { statusCode: 400, message: 'Missing trigger_id for modal' }
+			}
+			// Same workspace-picker modal as create_shelf, tagged so submission also skips the CL.
+			return _openCreateShelfModal(payload.trigger_id, params, who, targetStream, dispatchContext, payload.response_url, true)
+		}
+
 		default:
 			return { statusCode: 400, message: `Unknown action_id: ${action.action_id}` }
 	}
@@ -137,7 +145,7 @@ async function _handleCreateShelfSubmit(payload: SlackInteractivePayload, view: 
 		return { statusCode: 400, message: 'Invalid private_metadata JSON' }
 	}
 
-	const { bot, branch, cl, target, edge } = params
+	const { bot, branch, cl, target, edge, skipAfterShelf } = params
 	const who = payload.user.name
 
 	const values = view.state.values
@@ -161,10 +169,16 @@ async function _handleCreateShelfSubmit(payload: SlackInteractivePayload, view: 
 		}
 	}
 
-	const acknowledgeSelected = ((values['acknowledge_block'] as any)?.['acknowledge_checkbox']?.selected_options as any[] | undefined)
-		?.some((o: any) => o.value === 'acknowledge') ?? false
+	// For Shelve & Skip there is no acknowledge checkbox; skipping unblocks the edge anyway.
+	const acknowledgeSelected = !skipAfterShelf && (((values['acknowledge_block'] as any)?.['acknowledge_checkbox']?.selected_options as any[] | undefined)
+		?.some((o: any) => o.value === 'acknowledge') ?? false)
 
-	const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'create_shelf', { who, cl: String(cl), target, workspace }])
+	const opQuery: any = { who, cl: String(cl), target, workspace }
+	if (skipAfterShelf) {
+		opQuery.skipAfterShelf = 'true'
+	}
+
+	const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'create_shelf', opQuery])
 	if (result && result.statusCode === 200) {
 		if (acknowledgeSelected) {
 			// Mirror the web UI: acknowledge via edge op when an edge is present
@@ -176,7 +190,8 @@ async function _handleCreateShelfSubmit(payload: SlackInteractivePayload, view: 
 		}
 		return { statusCode: 200, message: JSON.stringify({ response_action: 'clear' }), headers: [['Content-Type', 'application/json']] }
 	}
-	return { statusCode: 200, message: JSON.stringify({ response_action: 'errors', errors: { workspace_block: result.message || 'Error creating shelf' } }), headers: [['Content-Type', 'application/json']] }
+	const errorLabel = skipAfterShelf ? 'Error performing Shelve & Skip' : 'Error creating shelf'
+	return { statusCode: 200, message: JSON.stringify({ response_action: 'errors', errors: { workspace_block: result.message || errorLabel } }), headers: [['Content-Type', 'application/json']] }
 }
 
 async function _handleSkipReasonSubmit(payload: SlackInteractivePayload, view: NonNullable<SlackInteractivePayload['view']>, dispatchContext: SlackDispatchContext) {
@@ -339,14 +354,14 @@ async function _openStompConfirmModal(triggerId: string, params: BlockageNodeOpP
 	return result?.ok ? { statusCode: 200, message: '' } : { statusCode: 500, message: `Failed to open modal: ${result?.error}` }
 }
 
-async function _openCreateShelfModal(triggerId: string, params: any, who: string, targetStream: string | undefined, dispatchContext: SlackDispatchContext, responseUrl?: string) {
+async function _openCreateShelfModal(triggerId: string, params: any, who: string, targetStream: string | undefined, dispatchContext: SlackDispatchContext, responseUrl?: string, skipAfterShelf = false) {
 	if (!dispatchContext.botToken || !dispatchContext.slackDomain) {
 		return { statusCode: 500, message: 'Slack not configured for modal' }
 	}
 
 	const { cl, target } = params
 
-	dispatchContext.logger.info(`_openCreateShelfModal: user='${who}', CL=${cl}, target='${target}', targetStream='${targetStream}'`)
+	dispatchContext.logger.info(`_openCreateShelfModal: user='${who}', CL=${cl}, target='${target}', targetStream='${targetStream}', skipAfterShelf=${skipAfterShelf}`)
 
 	const workspacesResult = await dispatchContext.sendMessage('getWorkspaces', [who, ''])
 	const allWorkspaces: Array<{client: string, Stream?: string}> = workspacesResult?.data ?? []
@@ -455,22 +470,27 @@ async function _openCreateShelfModal(triggerId: string, params: any, who: string
 		}
 	}
 
-	const modal = {
-		type: 'modal',
-		callback_id: 'create_shelf_modal',
-		title: { type: 'plain_text', text: 'Create Shelf' },
-		submit: { type: 'plain_text', text: 'Create Shelf' },
-		close: { type: 'plain_text', text: 'Cancel' },
-		private_metadata: JSON.stringify(params),
-		blocks: [{
-			type: 'section',
-			text: { type: 'mrkdwn', text: `Select workspace to create shelf for CL ${cl} → *${target}*` }
-		}, {
-			type: 'input',
-			block_id: 'workspace_block',
-			label: { type: 'plain_text', text: 'Workspace' },
-			element: selectElement
-		}, {
+	// Tag the modal's private_metadata so the submit handler knows to also skip after shelving.
+	const modalParams = skipAfterShelf ? { ...params, skipAfterShelf: true } : params
+
+	const blocks: any[] = [{
+		type: 'section',
+		text: {
+			type: 'mrkdwn',
+			text: skipAfterShelf
+				? `Select workspace to create shelf for CL ${cl} → *${target}*.\nThe merge will be skipped once the shelf is created successfully.`
+				: `Select workspace to create shelf for CL ${cl} → *${target}*`
+		}
+	}, {
+		type: 'input',
+		block_id: 'workspace_block',
+		label: { type: 'plain_text', text: 'Workspace' },
+		element: selectElement
+	}]
+
+	// The acknowledge checkbox is irrelevant for Shelve & Skip; skipping unblocks the edge anyway.
+	if (!skipAfterShelf) {
+		blocks.push({
 			type: 'input',
 			block_id: 'acknowledge_block',
 			optional: true,
@@ -487,7 +507,17 @@ async function _openCreateShelfModal(triggerId: string, params: any, who: string
 					value: 'acknowledge'
 				}]
 			}
-		}]
+		})
+	}
+
+	const modal = {
+		type: 'modal',
+		callback_id: 'create_shelf_modal',
+		title: { type: 'plain_text', text: skipAfterShelf ? 'Shelve & Skip' : 'Create Shelf' },
+		submit: { type: 'plain_text', text: skipAfterShelf ? 'Shelve & Skip' : 'Create Shelf' },
+		close: { type: 'plain_text', text: 'Cancel' },
+		private_metadata: JSON.stringify(modalParams),
+		blocks
 	}
 
 	const slack = new Slack(

@@ -917,7 +917,7 @@ function createActionButton(buttonText, onClick, title) {
 }
 // Helper function to create action dropdown menu items
 function createActionOption(optionText, onClick, title) {
-	let optionLink = $('<a class="dropdown-item" href="#">').append(optionText)
+	let optionLink = $('<a class="dropdown-item" href="#">').text(optionText)
 
 	if (onClick) {
 		optionLink.click(onClick)
@@ -1783,6 +1783,27 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 
 			dropdownEntries.push(shelfOption)
 
+			// Shelve & Skip: only when skip is allowed on the target edge. data is the edge
+			// (edge row) or the node (has .edges); undefined disallowSkip means allowed.
+			const targetEdgeData = data.edges
+				? (conflict.target ? data.edges[conflict.target.toUpperCase()] : null)
+				: data
+			const skipAllowed = !!(targetEdgeData && !targetEdgeData.disallowSkip)
+			// Offer wherever a shelf can be created (ops.shelf, same as Create Shelf) and skip is allowed.
+			if (ops.shelf && skipAllowed) {
+				let shelveAndSkipRequest = '/op/createshelf?' + queryParams + '&' + toQuery({ skipAfterShelf: 'true' })
+				if (conflict.targetStream) {
+					shelveAndSkipRequest += '&' + toQuery({ targetStream: conflict.targetStream })
+				}
+				shelveAndSkipRequest += location.hash
+
+				const shelveAndSkipOption = createActionOption('Shelve on ' + conflict.target + ' and Skip ' + conflict.cl, function() {
+					window.location.href = shelveAndSkipRequest;
+				}, `Create a shelf for ${conflict.cl} in a specified P4 workspace, then skip the merge to ${conflict.target} once the shelf is created successfully`)
+				dropdownEntries.push(shelveAndSkipOption)
+			}
+
+			// Can only perform stomps for merge conflicts
 			if (ops.stomp) {
 				dropdownEntries.push(stompOption)
 			}

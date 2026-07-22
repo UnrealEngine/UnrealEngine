@@ -729,11 +729,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		if (info.forceCreateAShelf) {
 			// the user requested manual merge
-			await this.shelveChangelist(pending, {targetServerP4})
-
-			if (!pending.change.sendNoShelfNotification) {
-				await this.sourceNode.notifyShelfRequester(pending)
-			}
+			await this.shelveNotifyAndSkip(pending, {targetServerP4})
 			
 			return new EdgeIntegrationDetails('shelved', pending.newCl)			
 		}
@@ -851,11 +847,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		if (pending.action.mergeMode === 'manual' || pending.change.forceCreateAShelf) {
 			// the user requested manual merge (~BranchName, #manual flag, or forceCreateAShelf)
-			await this.shelveChangelist(pending)
-
-			if (!pending.change.sendNoShelfNotification) {
-				await this.sourceNode.notifyShelfRequester(pending)
-			}
+			await this.shelveNotifyAndSkip(pending)
 			
 			return new EdgeIntegrationDetails('shelved', pending.newCl)
 		}
@@ -1258,7 +1250,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			pending.newCl = -1
 
-			this.sourceNode.sendErrorEmail(recipients, `Error merging ${pending.change.source_cl} to ${this.targetBranch.name}`, final_desc)
+			// Shelve & Skip sends its own failure notification (notifyShelveAndSkipFailed), so skip
+			// the generic shelve-failure email in that mode to avoid a duplicate.
+			if (!pending.change.skipAfterShelf) {
+				this.sourceNode.sendErrorEmail(recipients, `Error merging ${pending.change.source_cl} to ${this.targetBranch.name}`, final_desc)
+			}
 			return
 		}
 
@@ -1430,6 +1426,79 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.sourceNode.onForcedLastCl(this.displayName, this.targetBranch.upperName, value, prevValue, culprit, reason, isSkip)
 
 		return prevValue
+	}
+
+	// Shelf pipeline tail: create the shelf, perform the gated Shelve & Skip, then best-effort
+	// notify. A shelve exception or a notification failure must not skip on a failed shelf or halt
+	// the bot.
+	private async shelveNotifyAndSkip(pending: PendingChange, shelveOpts?: {targetServerP4?: PerforceContext}) {
+		if (pending.change.skipAfterShelf) {
+			try {
+				await this.shelveChangelist(pending, shelveOpts)
+			}
+			catch (err) {
+				this.edgeBotLogger.printException(err, `Shelve & Skip: shelve threw for CL ${pending.change.source_cl}; leaving edge blocked`)
+				// The shelf may have been created before the throw; best-effort clean it up so no
+				// orphaned shelved CL is left behind.
+				const orphanCl = pending.newCl
+				if (orphanCl > 0) {
+					const p4 = shelveOpts?.targetServerP4 || this.p4
+					const edgeServer = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
+					try {
+						await p4.delete_shelved(pending.change.targetWorkspace, orphanCl)
+						await p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, orphanCl, edgeServer)
+					}
+					catch (cleanupErr) {
+						this.edgeBotLogger.printException(cleanupErr, `Shelve & Skip: failed to clean up orphaned shelf CL ${orphanCl}`)
+					}
+				}
+				pending.newCl = -1
+			}
+		}
+		else {
+			await this.shelveChangelist(pending, shelveOpts)
+		}
+
+		// Skip before notifying so a notification failure cannot prevent it; no-op for non-skip
+		// changes. performSkipAfterShelf notifies the requester when the shelve failed.
+		await this.performSkipAfterShelf(pending)
+
+		const shelveAndSkipFailed = pending.change.skipAfterShelf && pending.newCl <= 0
+		if (!pending.change.sendNoShelfNotification && !shelveAndSkipFailed) {
+			try {
+				await this.sourceNode.notifyShelfRequester(pending)
+			}
+			catch (err) {
+				this.edgeBotLogger.printException(err, `Failed to notify shelf requester for CL ${pending.change.source_cl}`)
+			}
+		}
+	}
+
+	// 'Shelve & Skip' follow-through. Called immediately after a shelf has been created for a
+	// change tagged with skipAfterShelf. The skip is performed here (and ONLY here) so that it
+	// is gated on real shelve success: if shelving failed (newCl <= 0) we leave the edge blocked
+	// and notify the user instead of skipping. On success we perform exactly the same operation
+	// as a standalone skip: advance lastCl past the conflicting CL and unblock the edge.
+	private async performSkipAfterShelf(pending: PendingChange) {
+		if (!pending.change.skipAfterShelf) {
+			return
+		}
+
+		if (pending.newCl <= 0) {
+			this.edgeBotLogger.warn(`'Shelve & Skip' for CL ${pending.change.cl} -> ${this.targetBranch.name}: shelf creation failed, NOT skipping; edge stays blocked.`)
+			try {
+				await this.sourceNode.notifyShelveAndSkipFailed(pending)
+			}
+			catch (err) {
+				this.edgeBotLogger.printException(err, `Failed to notify Shelve & Skip failure for CL ${pending.change.source_cl}`)
+			}
+			return
+		}
+
+		const owner = getIntegrationOwner(pending) || pending.change.author
+		const reason = `Shelve & Skip: shelf CL ${pending.newCl} created, skipping at user request`
+		this.edgeBotLogger.info(`'Shelve & Skip' for CL ${pending.change.cl} -> ${this.targetBranch.name}: shelf CL ${pending.newCl} created, skipping and unblocking.`)
+		this.forceSetLastClWithContext(pending.change.cl, owner, reason, true, true)
 	}
 
 	setGateCl(value: number, culprit: string, reason: string) {
