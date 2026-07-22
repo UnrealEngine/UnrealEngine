@@ -2168,23 +2168,21 @@ APlayerController* UNetworkPhysicsComponent::GetPlayerController() const
 AController* UNetworkPhysicsComponent::GetController() const
 {
 	Chaos::EnsureIsInGameThreadContext();
-	if (AController* Controller = Cast<AController>(GetOwner()))
+	
+	// When we aren't owned by a Pawn, walk the owner chain in search of an owning controller
+	AActor* CurOwner = GetOwner();
+	while (CurOwner)
 	{
-		return Controller;
-	}
-
-	if (const APawn* Pawn = Cast<APawn>(GetOwner()))
-	{
-		if (AController* Controller = Pawn->GetController())
+		if (AController* Controller = Cast<AController>(CurOwner))
 		{
 			return Controller;
 		}
-
-		// In this case the AController can be found as the owner of the pawn
-		if (AController* Controller = Cast<AController>(Pawn->GetOwner()))
+		else if (const APawn* Pawn = Cast<APawn>(CurOwner); Pawn && Pawn->GetController())
 		{
-			return Controller;
+			return Pawn->GetController();
 		}
+		
+		CurOwner = CurOwner->GetOwner();
 	}
 
 	return nullptr;

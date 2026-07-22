@@ -52,6 +52,9 @@ public:
 	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& InPreRollbackTimeStep) override;
 	CHAOSMOVER_API virtual void ResetSimulation() override;
 
+	/** Call to directly establish what the simulation controls (in cases where it's not the MoverComponent's UpdatedComponent) */
+	CHAOSMOVER_API void SetUpdatedObjectOverride(const TScriptInterface<IPhysicsBodyInstanceOwnerResolver>& InUpdatedObjectOverride);
+	
 	CHAOSMOVER_API UChaosMoverSimulation* GetSimulation();
 	CHAOSMOVER_API const UChaosMoverSimulation* GetSimulation() const;
 
@@ -167,6 +170,8 @@ protected:
 	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
 	void InjectLayeredMoveInstancesAsActions(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances);
 
+	IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwner() const;
+	
 private:
 
 	void ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue);
@@ -179,8 +184,12 @@ private:
 
 	// Returns the next unique ID used to prevent multiple application of the same sim command
 	uint8 GetNextUniqueSimCommandID();
-
+	
 	// Unique ID counter for sim commands.
 	// Unique IDs need to be generated because input can be repeated and we need to prevent multiple application of a given command only queued once.
 	uint8 NextUniqueSimCommandID = 0xFF;
+	
+	/** Manually established object for the sim to act on instead of the MoverComp's UpdatedComponent */
+	UPROPERTY(Transient)
+	TScriptInterface<IPhysicsBodyInstanceOwnerResolver> UpdatedObjectOverride;
 };

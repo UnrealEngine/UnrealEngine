@@ -81,7 +81,9 @@ void UChaosMoverBackendComponent::InitializeComponent()
 
 		NullMovementMode = NewObject<UNullMovementMode>(&MoverComp, TEXT("NullMovementMode"), RF_Transient);
 		ImmediateModeTransition = NewObject<UImmediateMovementModeTransition>(&GetMoverComponent(), TEXT("ImmediateModeTransition"), RF_Transient);
-		TransformOnInit = GetMoverComponent().GetUpdatedComponentTransform();
+		
+		const IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner();
+		TransformOnInit = PhysicsBodyInstanceOwner ? PhysicsBodyInstanceOwner->GetPhysicsOwnerTransform() : GetMoverComponent().GetUpdatedComponentTransform();
 
 		// Create NetworkPhysicsComponent
 		if ((World->GetNetMode() != ENetMode::NM_Standalone) && Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() && bIsUsingAsyncPhysics)
@@ -189,36 +191,38 @@ void UChaosMoverBackendComponent::DestroyCharacterGroundConstraint()
 
 void UChaosMoverBackendComponent::CreateActuationConstraint()
 {
-	const UMoverComponent& MoverComp = GetMoverComponent();
-	if (Chaos::FPhysicsObject* PhysicsObject = GetPhysicsObject())
+	if (const IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner())
 	{
-		const FTransform ComponentWorldTransform = MoverComp.GetUpdatedComponent()->GetComponentTransform();
-		// Create the constraint via FChaosEngineInterface directly because it allows jointing a "real" object with a point in space (it creates a dummy particle for us)
-		FPhysicsConstraintHandle Handle = FChaosEngineInterface::CreateConstraint(PhysicsObject, nullptr, FTransform::Identity, FTransform::Identity);
-
-		bool bIsConstraintValid = false;
-		if (Handle.IsValid() && ensure(Handle->IsType(Chaos::EConstraintType::JointConstraintType)))
+		if (Chaos::FPhysicsObject* PhysicsObject = PhysicsBodyInstanceOwner->GetPhysicsObjectById(0))
 		{
-			if (Chaos::FJointConstraint* Constraint = static_cast<Chaos::FJointConstraint*>(Handle.Constraint))
-			{
-				// Since we didn't use the ConstraintInstance to actually create the constraint (it requires both bodies exist, see comment above), link everything up manually
-				ActuationConstraintHandle = Handle;						
-				ActuationConstraintInstance.ConstraintHandle = ActuationConstraintHandle;
-				Constraint->SetUserData(&ActuationConstraintPhysicsUserData/*has a (void*)FConstraintInstanceBase*/);
-				bIsConstraintValid = true;
+			// Create the constraint via FChaosEngineInterface directly because it allows jointing a "real" object with a point in space (it creates a dummy particle for us)
+			FPhysicsConstraintHandle Handle = FChaosEngineInterface::CreateConstraint(PhysicsObject, nullptr, FTransform::Identity, FTransform::Identity);
 
-				if (Chaos::FPBDRigidParticle* EndpointParticle = Constraint->GetPhysicsBodies()[1]->GetParticle<Chaos::EThreadContext::External>()->CastToRigidParticle())
+			bool bIsConstraintValid = false;
+			if (Handle.IsValid() && ensure(Handle->IsType(Chaos::EConstraintType::JointConstraintType)))
+			{
+				if (Chaos::FJointConstraint* Constraint = static_cast<Chaos::FJointConstraint*>(Handle.Constraint))
 				{
-					EndpointParticle->SetX(ComponentWorldTransform.GetLocation());
-					EndpointParticle->SetR(ComponentWorldTransform.GetRotation());
+					// Since we didn't use the ConstraintInstance to actually create the constraint (it requires both bodies exist, see comment above), link everything up manually
+					ActuationConstraintHandle = Handle;						
+					ActuationConstraintInstance.ConstraintHandle = ActuationConstraintHandle;
+					Constraint->SetUserData(&ActuationConstraintPhysicsUserData/*has a (void*)FConstraintInstanceBase*/);
+					bIsConstraintValid = true;
+
+					if (Chaos::FPBDRigidParticle* EndpointParticle = Constraint->GetPhysicsBodies()[1]->GetParticle<Chaos::EThreadContext::External>()->CastToRigidParticle())
+					{
+						const FTransform ComponentWorldTransform = PhysicsBodyInstanceOwner->GetPhysicsOwnerTransform();
+						EndpointParticle->SetX(ComponentWorldTransform.GetLocation());
+						EndpointParticle->SetR(ComponentWorldTransform.GetRotation());
+					}
 				}
 			}
-		}
 
-		if (!bIsConstraintValid)
-		{
-			FChaosEngineInterface::ReleaseConstraint(Handle);
-		}
+			if (!bIsConstraintValid)
+			{
+				FChaosEngineInterface::ReleaseConstraint(Handle);
+			}
+		}	
 	}
 }
 
@@ -273,8 +277,11 @@ UMoverComponent& UChaosMoverBackendComponent::GetMoverComponent() const
 
 Chaos::FPhysicsObject* UChaosMoverBackendComponent::GetPhysicsObject() const
 {
-	IPhysicsComponent* PhysicsComponent = Cast<IPhysicsComponent>(GetMoverComponent().GetUpdatedComponent());
-	return PhysicsComponent ? PhysicsComponent->GetPhysicsObjectByName(NAME_None) : nullptr;
+	if (IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner())
+	{
+		return PhysicsBodyInstanceOwner->GetPhysicsObjectById(0);
+	}
+	return nullptr;
 }
 
 Chaos::FPBDRigidParticle* UChaosMoverBackendComponent::GetControlledParticle() const
@@ -397,6 +404,11 @@ void UChaosMoverBackendComponent::ResetSimulation()
 		bWantsDestroySim = true;
 		bWantsCreateSim = true;
 	}
+}
+
+void UChaosMoverBackendComponent::SetUpdatedObjectOverride(const TScriptInterface<IPhysicsBodyInstanceOwnerResolver>& InUpdatedObjectOverride)
+{
+	UpdatedObjectOverride = InUpdatedObjectOverride;
 }
 
 void UChaosMoverBackendComponent::BeginPlay()
@@ -593,33 +605,45 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		}
 	}
 
-	if (USceneComponent* UpdatedComponent = MoverComp.GetUpdatedComponent())
+	SimInputs.CollisionQueryParams = FCollisionQueryParams(SCENE_QUERY_STAT(ChaosMoverQuery), false, MoverComp.GetOwner());
+	if (const IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner())
 	{
-		if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(UpdatedComponent))
+		SimInputs.PhysicsObject = PhysicsBodyInstanceOwner->GetPhysicsObjectById(0);
+		SimInputs.CollisionChannel = PhysicsBodyInstanceOwner->GetCollisionObjectType();
+		SimInputs.CollisionQueryParams.AddIgnoredSourceObject(PhysicsBodyInstanceOwner->GetSourceObject());
+		
+		if (const FBodyInstance* BodyInstance = PhysicsBodyInstanceOwner->GetBodyInstance())
 		{
-			SimInputs.CollisionQueryParams = FCollisionQueryParams(SCENE_QUERY_STAT(ChaosMoverQuery), false, PrimComp->GetOwner());
-			SimInputs.CollisionQueryParams.bTraceIntoSubComponents = false;
-			SimInputs.CollisionResponseParams = FCollisionResponseParams(ECR_Overlap);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_Vehicle, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_Destructible, ECR_Block);
-			SimInputs.CollisionResponseParams.CollisionResponse.SetResponse(ECC_PhysicsBody, ECR_Block);
-			PrimComp->InitSweepCollisionParams(SimInputs.CollisionQueryParams, SimInputs.CollisionResponseParams);
-
-			SimInputs.CollisionChannel = PrimComp->GetCollisionObjectType();
-			PrimComp->CalcBoundingCylinder(SimInputs.PawnCollisionRadius, SimInputs.PawnCollisionHalfHeight);
-		}
-		if (IPhysicsComponent* PhysComp = Cast<IPhysicsComponent>(UpdatedComponent))
-		{
-			SimInputs.PhysicsObject = PhysComp->GetPhysicsObjectById(0); // Get the root physics object
-		}
-		if (const APhysicsVolume* CurPhysVolume = UpdatedComponent->GetPhysicsVolume())
-		{
-			SimInputs.PhysicsObjectGravity = CurPhysVolume->GetGravityZ();
+			SimInputs.CollisionResponseParams.CollisionResponse = BodyInstance->GetResponseToChannels();
+				
+			const FBox Bounds = BodyInstance->GetBodyBounds();
+			SimInputs.PawnCollisionRadius = FMath::Sqrt( FMath::Square(Bounds.GetExtent().X) + FMath::Square(Bounds.GetExtent().Y) );
+			SimInputs.PawnCollisionHalfHeight = Bounds.GetExtent().Z;
 		}
 	}
 
+	// If there is no explicit override object, set a few inputs based off the UpdatedComponent directly (these have no Verse/SG equivalent thus far)
+	if (!UpdatedObjectOverride)
+	{
+		if (USceneComponent* UpdatedComponent = MoverComp.GetUpdatedComponent())
+		{
+			if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(UpdatedComponent))
+			{	
+				SimInputs.CollisionQueryParams.bTraceIntoSubComponents = false;
+
+				PrimComp->InitSweepCollisionParams(SimInputs.CollisionQueryParams, SimInputs.CollisionResponseParams);
+
+				//@todo DanH: Since this is virtual, it can properly calculate for spheres and capsules. Once SG gets collision_volume support (or something like it), hopefully we can find shared ground for a single path to calculate bounds.
+				PrimComp->CalcBoundingCylinder(SimInputs.PawnCollisionRadius, SimInputs.PawnCollisionHalfHeight);
+			}
+			// TODO NS: not sure we have a good way to grab this yet - even from the IPhysicsBodyInstanceOwner
+			if (const APhysicsVolume* CurPhysVolume = UpdatedComponent->GetPhysicsVolume())
+			{
+				SimInputs.PhysicsObjectGravity = CurPhysVolume->GetGravityZ();
+			}
+		}	
+	}
+	
 	// Flush any pending move registrations/unregistrations before syncing the PT snapshot,
 	// so SetRegisteredMoves always sees the up-to-date RegisteredMoves array.
 	MoverComp.FlushPendingMoveRegistrations();
@@ -912,6 +936,21 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesAsActions(const TArr
 			*Scheduled.SchedulingInfo.ToString(), Scheduled.Move->GetLogicClass() ? *Scheduled.Move->GetLogicClass()->GetName() : TEXT("null"));
 #endif // !UE_BUILD_SHIPPING
 	}
+}
+
+IPhysicsBodyInstanceOwner* UChaosMoverBackendComponent::GetPhysicsBodyInstanceOwner() const
+{
+	IPhysicsBodyInstanceOwnerResolver* Resolver = UpdatedObjectOverride.GetInterface();
+	if (!Resolver)
+	{
+		Resolver = Cast<UPrimitiveComponent>(GetMoverComponent().GetUpdatedComponent());
+	}
+
+	if (Resolver)
+	{
+		return Resolver->ResolvePhysicsBodyInstanceOwner(nullptr);
+	}
+	return nullptr;
 }
 
 void UChaosMoverBackendComponent::CullPastDueLocalSimInputMoves()
