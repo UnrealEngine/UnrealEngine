@@ -6,6 +6,8 @@
 #include "ISolarisModule.h"
 #include "Logging/LogMacros.h"
 #include "Verse/VersePathRegistry.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMPackageTypes.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/TypeAlias.h"
@@ -657,11 +659,30 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 		return /*bHaltCompilation*/false;
 	}
 
+	// The compiler grants epic_internal access under the EpicInternalModulePrefixes
+	FVersePathRegistry& Registry = FVersePathRegistry::Get();
+	for (const uLang::CUTF8String& EpicInternalModulePrefix : SemanticProgram->_EpicInternalModulePrefixes)
+	{
+		FString DomainRoot = FULangConversionUtils::ULangStrToFString(EpicInternalModulePrefix);
+		DomainRoot.RemoveFromEnd(TEXT("/"));
+		Registry.DeclareEpicInternalCapableRoot(DomainRoot);
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathInjection::Ingest);
 	for (const CAstCompilationUnit* CompilationUnit : SemanticProgram->_AstProject->OrderedCompilationUnits())
 	{
 		for (const CAstPackage* Package : CompilationUnit->Packages())
 		{
+			// InternalUser packages grant epic_internal access under their verse path,
+			// regardless of package role
+			if (!Package->_VersePath.IsEmpty()
+				&& Verse::FPackageName::PackageRequiresInternalAPI(
+					Package->_Name.AsCString(), static_cast<EVersePackageScope>(Package->_VerseScope))
+				&& !(Package->_Role == uLang::ConstraintPackageRole))
+			{
+				Registry.DeclareEpicInternalCapableRoot(FULangConversionUtils::ULangStrToFString(Package->_VersePath));
+			}
+
 			// With fingerprints we only rebuild based on package granularity, so capture registry information per source package
 			// so that we may update a package's path tree with what actually changed.
 			const bool bIsSourcePackage = Package->_Role == uLang::EPackageRole::Source;
@@ -672,6 +693,7 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 
 			::TSet<::TPair<FString, FString>> ClassToImportedClassPath;
 			FRegistryBuilder RegistryBuilder(FULangConversionUtils::ULangStrToFString(Package->_Name));
+
 			FVersePathVisitor Visitor(SemanticProgram, ClassToImportedClassPath, RegistryBuilder);
 			Visitor.SetPackage(Package);
 

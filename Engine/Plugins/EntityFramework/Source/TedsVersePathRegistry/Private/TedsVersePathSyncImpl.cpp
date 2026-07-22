@@ -219,6 +219,7 @@ RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
 	}
 	(PathData.IsVar() ? ToAdd : ToRemove).Add(FVersePathIsVarTag::StaticStruct());
 	(PathData.IsAbstract() ? ToAdd : ToRemove).Add(FVersePathIsAbstractTag::StaticStruct());
+	(PathData.IsEpicInternalScope() ? ToAdd : ToRemove).Add(FVersePathEpicInternalTag::StaticStruct());
 	Storage.AddRemoveColumns(Row, ToAdd, ToRemove);
 
 	return Row;
@@ -479,6 +480,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 
 	TArray<RowHandle> IsVarRows;
 	TArray<RowHandle> IsAbstractRows;
+	TArray<RowHandle> IsEpicInternalRows;
 
 	TArray<TPair<RowHandle, FPathData>> InitialRows;
 
@@ -520,6 +522,10 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 			{
 				IsAbstractRows.Add(Row);
 			}
+			if (PathData.IsEpicInternalScope())
+			{
+				IsEpicInternalRows.Add(Row);
+			}
 
 			InitialRows.Emplace(Row, PathData);
 		});
@@ -534,6 +540,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 		};
 	BatchAdd(IsVarRows, FVersePathIsVarTag::StaticStruct());
 	BatchAdd(IsAbstractRows, FVersePathIsAbstractTag::StaticStruct());
+	BatchAdd(IsEpicInternalRows, FVersePathEpicInternalTag::StaticStruct());
 
 	for (TPair<RowHandle, FPathData>& Pair : InitialRows)
 	{

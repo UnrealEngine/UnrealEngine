@@ -134,12 +134,13 @@ const TCHAR* LexToString(EPathKind Kind)
 
 const TCHAR* LexToString(EFlags Flags)
 {
-	static_assert((int32)EFlags::Count == 3, "Missing handling of an EFlags value");
+	static_assert((int32)EFlags::Count == 4, "Missing handling of an EFlags value");
 	switch (Flags)
 	{
 		case EFlags::None: return TEXT("None");
 		case EFlags::Var: return TEXT("Var");
 		case EFlags::Abstract: return TEXT("Abstract");
+		case EFlags::EpicInternalScope: return TEXT("EpicInternalScope");
 	}
 	return TEXT("<Invalid>");
 }
@@ -437,8 +438,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		}
 		case EVerseAccessLevel::EpicInternal:
 		{
-			// Todo: Will check if the target is under a few fixed epic owned modules
-			return false;
+			return EnumHasAnyFlags(PathDatas[ContextIndex].Flags, EFlags::EpicInternalScope);
 		}
 	}
 
@@ -900,7 +900,18 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 		DestParentData.ReadAccess = SrcParentData.ReadAccess;
 		DestParentData.WriteAccess = SrcParentData.WriteAccess;
 		DestParentData.ConstructorAccess = SrcParentData.ConstructorAccess;
-		DestParentData.Flags = SrcParentData.Flags;
+		// Parents are added before children, so checking the parent row covers the whole subtree
+		DestParentData.Flags = SrcParentData.Flags & ~EFlags::EpicInternalScope;
+		bool bEpicInternalScope = EpicInternalCapableRoots.Contains(SrcParentData.Path);
+		if (!bEpicInternalScope && !SrcParentData.Parent.IsEmpty())
+		{
+			const FPathHandle ParentHandle = FindPathNoLock(SrcParentData.Parent);
+			bEpicInternalScope = !ParentHandle.IsNull() && EnumHasAnyFlags(PathDatas[ParentHandle.Index].Flags, EFlags::EpicInternalScope);
+		}
+		if (bEpicInternalScope)
+		{
+			DestParentData.Flags |= EFlags::EpicInternalScope;
+		}
 
 		// We don't know the parent handle yet but we don't want to signal this is a root path either
 		// if the current Parent is Null, so set Parent to an invalid handle (0 index but > 0 generation).
@@ -971,6 +982,12 @@ void FVersePathRegistry::CollectPackageRoots(const FRegistryBuilder& Builder, TS
 		}
 	}
 	OutPackageRoots.Shrink();
+}
+
+void FVersePathRegistry::DeclareEpicInternalCapableRoot(const FStringView RootPath)
+{
+	UE::TWriteScopeLock _(Lock);
+	EpicInternalCapableRoots.Emplace(FString(RootPath));
 }
 
 void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents)
@@ -1362,6 +1379,7 @@ void FVersePathRegistry::Empty()
 	ParentToChildren.Empty();
 	ModuleToRefCount.Empty();
 	PackageToRoots.Empty();
+	EpicInternalCapableRoots.Empty();
 
 	// Reserve 0 as invalid 
 	AllocateHandleNoLock();

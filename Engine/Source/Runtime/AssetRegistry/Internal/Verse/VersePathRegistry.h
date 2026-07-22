@@ -46,8 +46,10 @@ enum class UE_INTERNAL EFlags : uint8
 	None		= 0,
 	Var			= 1 << 0,
 	Abstract	= 1 << 1,
+	// Set on paths at or under a root declared with DeclareEpicInternalCapableRoot
+	EpicInternalScope = 1 << 2,
 
-	Count = 3
+	Count = 4
 };
 ENUM_CLASS_FLAGS(EFlags);
 ASSETREGISTRY_API const TCHAR* LexToString(EFlags Flags);
@@ -103,6 +105,7 @@ struct UE_INTERNAL FPathData
 
 	[[nodiscard]] bool IsVar() const;
 	[[nodiscard]] bool IsAbstract() const;
+	[[nodiscard]] bool IsEpicInternalScope() const;
 private:
 	friend class FVersePathRegistry;
 	uint32 Generation = 0;
@@ -121,7 +124,7 @@ struct UE_INTERNAL FRegistryEvents
 	// This map contains the parent chain of paths to the path that was updated. 
 	// e.g. When updating /Module/Class/Data: /Module, /Module/Class and /Module/Class/Data will be marked as updated.
 	// This map does not include paths whose FPathData FPathHandle members have changed.
-	TMap<FPathHandle, FPathHandle> UpdatedPaths; 
+	TMap<FPathHandle, FPathHandle> UpdatedPaths;
 
 	[[nodiscard]] ASSETREGISTRY_API int32 Num() const;
 	ASSETREGISTRY_API void Reset();
@@ -229,6 +232,13 @@ public:
 	 * The visitor is called under a read lock, so it must not perform any write operations on the registry.
 	 */
 	ASSETREGISTRY_API void ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const;
+
+	/**
+	* Declares a verse-path root whose scopes have Epic-internal capability.
+	* Paths registered at or under the root get EFlags::EpicInternalScope.
+	* Declare roots before registering their paths.
+	*/
+	ASSETREGISTRY_API void DeclareEpicInternalCapableRoot(const FStringView RootPath);
 
 private:
 	friend class ::FSolarisIde;
@@ -342,7 +352,6 @@ private:
 	*/
 	void CollectPackageRoots(const FRegistryBuilder& Builder, TSet<uint32>& OutPackageRoots);
 
-
 	// Consider: we can partition subtrees to avoid contention if necessary
 	mutable FTransactionallySafeRWLock Lock;
 
@@ -360,6 +369,8 @@ private:
 	// Used for package maintenance
 	TMap<FString, int32> ModuleToRefCount;
 	TMap<FString, TSet<uint32>> PackageToRoots;
+	
+	TSet<FString> EpicInternalCapableRoots;
 };
 
 /**
@@ -510,6 +521,11 @@ inline bool FPathData::IsVar() const
 inline bool FPathData::IsAbstract() const
 {
 	return EnumHasAnyFlags(Flags, EFlags::Abstract);
+}
+
+inline bool FPathData::IsEpicInternalScope() const
+{
+	return EnumHasAnyFlags(Flags, EFlags::EpicInternalScope);
 }
 
 inline FOnVersePathRegistryUpdated& FVersePathRegistry::OnRegistryUpdated()

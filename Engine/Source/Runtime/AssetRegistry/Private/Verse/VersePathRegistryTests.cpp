@@ -36,6 +36,7 @@ public:
 
 	void RunBuilderTests();
 	void RunAccessibilityTests();
+	void RunEpicInternalScopeTests();
 };
 
 void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
@@ -85,6 +86,7 @@ void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry
 			TestTrue(TEXT("Expect added path data to match something that was added via builder"), PathsToUpdate.Contains(UpdatedPath.Path));
 		}
 	}
+
 };
 
 void FVersePathRegistryTestsBase::RunBuilderTests()
@@ -1016,12 +1018,143 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 	}
 }
 
+void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
+{
+	using namespace UE::VersePathRegistry;
+
+	const TCHAR* DomainPath = TEXT("/example.com");
+	const TCHAR* RootPath = TEXT("/example.com/Proj");
+	const TCHAR* NestedModulePath = TEXT("/example.com/Proj/Sub");
+	const TCHAR* NestedClassPath = TEXT("/example.com/Proj/Sub/ProjClass");
+	const TCHAR* AssetsModulePath = TEXT("/example.com/Proj/AssetsSub");
+	const TCHAR* AssetsDataPath = TEXT("/example.com/Proj/AssetsSub/ProjAsset");
+
+	// Content package: domain + root + nested module + an EpicInternal-read class.
+	auto MakeContentBuilder = []()
+		{
+			FRegistryBuilder Builder(TEXT("Proj"));
+			Builder.RegisterPath({ .Path = TEXT("/example.com"), .Parent = {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = TEXT("/example.com/Proj"), .Parent = TEXT("/example.com"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = TEXT("/example.com/Proj/Sub"), .Parent = TEXT("/example.com/Proj"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = TEXT("/example.com/Proj/Sub/ProjClass"), .Parent = TEXT("/example.com/Proj/Sub"), .Kind = EPathKind::Class, .ReadAccess = EAccess::EpicInternal });
+			return Builder;
+		};
+
+	// Sibling package sharing the same root (never capable itself, like an asset-reflection package).
+	auto MakeAssetsBuilder = []()
+		{
+			FRegistryBuilder Builder(TEXT("Proj/Assets"));
+			Builder.RegisterPath({ .Path = TEXT("/example.com"), .Parent = {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = TEXT("/example.com/Proj"), .Parent = TEXT("/example.com"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = TEXT("/example.com/Proj/AssetsSub"), .Parent = TEXT("/example.com/Proj"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = TEXT("/example.com/Proj/AssetsSub/ProjAsset"), .Parent = TEXT("/example.com/Proj/AssetsSub"), .Kind = EPathKind::Data, .ReadAccess = EAccess::EpicInternal });
+			return Builder;
+		};
+
+	auto HasFlag = [](const FVersePathRegistry& Registry, const TCHAR* Path)
+		{
+			FPathData PathData;
+			return Registry.TryGetPathData(FStringView(Path), PathData) && PathData.IsEpicInternalScope();
+		};
+
+	// Root declared before the append: the root and every row under it are flagged
+	{
+		FVersePathRegistry Registry;
+		Registry.DeclareEpicInternalCapableRoot(FStringView(RootPath));
+		FRegistryBuilder Content = MakeContentBuilder();
+		Registry.Append(Content);
+
+		TestFalse(TEXT("Domain above the root is not flagged"), HasFlag(Registry, DomainPath));
+		TestTrue(TEXT("Root is flagged"), HasFlag(Registry, RootPath));
+		TestTrue(TEXT("Nested module is flagged"), HasFlag(Registry, NestedModulePath));
+		TestTrue(TEXT("Nested class is flagged"), HasFlag(Registry, NestedClassPath));
+
+		TestTrue(TEXT("EpicInternal target readable from a scope under the root"), Registry.CanRead(FStringView(NestedModulePath), FStringView(NestedClassPath)));
+		TestFalse(TEXT("EpicInternal target not readable from outside the root"), Registry.CanRead(FStringView(DomainPath), FStringView(NestedClassPath)));
+	}
+
+	// No declaration: nothing flagged, EpicInternal denied
+	{
+		FVersePathRegistry Registry;
+		FRegistryBuilder Content = MakeContentBuilder();
+		Registry.Append(Content);
+
+		TestFalse(TEXT("Root not flagged without a declaration"), HasFlag(Registry, RootPath));
+		TestFalse(TEXT("Nested class not flagged without a declaration"), HasFlag(Registry, NestedClassPath));
+		TestFalse(TEXT("EpicInternal denied without a declaration"), Registry.CanRead(FStringView(NestedModulePath), FStringView(NestedClassPath)));
+	}
+
+	// Two packages share the root: rows from both packages are flagged
+	{
+		FVersePathRegistry Registry;
+		Registry.DeclareEpicInternalCapableRoot(FStringView(RootPath));
+		FRegistryBuilder Assets = MakeAssetsBuilder();
+		Registry.Append(Assets);
+
+		TestTrue(TEXT("Shared root is flagged"), HasFlag(Registry, RootPath));
+		TestTrue(TEXT("Sibling package's module is flagged"), HasFlag(Registry, AssetsModulePath));
+		TestTrue(TEXT("Sibling package's EpicInternal data readable from under the root"), Registry.CanRead(FStringView(AssetsModulePath), FStringView(AssetsDataPath)));
+
+		FRegistryBuilder Content = MakeContentBuilder();
+		Registry.Append(Content);
+		TestTrue(TEXT("Shared root stays flagged"), HasFlag(Registry, RootPath));
+		TestTrue(TEXT("Content package rows are flagged"), HasFlag(Registry, NestedClassPath));
+	}
+
+	// Declaring after the rows exist does not update them
+	{
+		FVersePathRegistry Registry;
+		FRegistryBuilder Content = MakeContentBuilder();
+		Registry.Append(Content);
+
+		Registry.DeclareEpicInternalCapableRoot(FStringView(RootPath));
+
+		TestFalse(TEXT("Existing row not flagged by a late declaration"), HasFlag(Registry, RootPath));
+		TestFalse(TEXT("EpicInternal still denied after a late declaration"), Registry.CanRead(FStringView(NestedModulePath), FStringView(NestedClassPath)));
+	}
+
+	// Seeded domain, declared twice: everything under the domain is flagged
+	{
+		FVersePathRegistry Registry;
+		Registry.DeclareEpicInternalCapableRoot(FStringView(DomainPath));
+		Registry.DeclareEpicInternalCapableRoot(FStringView(DomainPath));
+		FRegistryBuilder Content = MakeContentBuilder();
+		Registry.Append(Content);
+
+		TestTrue(TEXT("Seeded domain row is flagged"), HasFlag(Registry, DomainPath));
+		TestTrue(TEXT("Rows under a seeded domain are flagged"), HasFlag(Registry, RootPath));
+		TestTrue(TEXT("EpicInternal readable under a seeded domain"), Registry.CanRead(FStringView(NestedModulePath), FStringView(NestedClassPath)));
+	}
+
+	// Re-appending the same package keeps the flags
+	{
+		FVersePathRegistry Registry;
+		Registry.DeclareEpicInternalCapableRoot(FStringView(RootPath));
+		{
+			FRegistryBuilder Content = MakeContentBuilder();
+			Registry.Append(Content);
+		}
+		const FPathHandle RootHandleBefore = Registry.FindPath(FStringView(RootPath));
+
+		{
+			FRegistryBuilder Content = MakeContentBuilder();
+			Registry.Append(Content);
+		}
+
+		TestTrue(TEXT("Root stays flagged across a re-append"), HasFlag(Registry, RootPath));
+		TestTrue(TEXT("Re-created class row is flagged"), HasFlag(Registry, NestedClassPath));
+		TestEqual(TEXT("Surviving module row keeps its handle"), Registry.FindPath(FStringView(RootPath)), RootHandleBefore);
+		TestTrue(TEXT("EpicInternal still readable after the re-append"), Registry.CanRead(FStringView(NestedModulePath), FStringView(NestedClassPath)));
+	}
+}
+
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FVersePathRegistryBuilderTests, FVersePathRegistryTestsBase, "System.AssetRegistry.VersePathRegistry",
 	EAutomationTestFlags_ApplicationContextMask | TestFilter);
 bool FVersePathRegistryBuilderTests::RunTest(const FString& Parameters)
 {
 	RunBuilderTests();
 	RunAccessibilityTests();
+	RunEpicInternalScopeTests();
 
 	return true;
 }
