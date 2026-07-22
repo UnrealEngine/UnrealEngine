@@ -1806,7 +1806,7 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 							else if (AttrName.Equals(TEXT("DEFAULT")))
 							{
 								FString Temp;
-								if (!Attributes[i].GetValue(Temp, NewVariantPlaylist->VariableSubstitutions) && !(Temp.Equals(TEXT("YES")) || Temp.Equals(TEXT("NO"))))
+								if (!Attributes[i].GetValue(Temp, NewVariantPlaylist->VariableSubstitutions) || !(Temp.Equals(TEXT("YES")) || Temp.Equals(TEXT("NO"))))
 								{
 									LastError = PostError(FString::Printf(TEXT("EXT-X-MEDIA has a bad DEFAULT value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
 									return false;
@@ -1817,7 +1817,7 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 							else if (AttrName.Equals(TEXT("AUTOSELECT")))
 							{
 								FString Temp;
-								if (!Attributes[i].GetValue(Temp, NewVariantPlaylist->VariableSubstitutions) && !(Temp.Equals(TEXT("YES")) || Temp.Equals(TEXT("NO"))))
+								if (!Attributes[i].GetValue(Temp, NewVariantPlaylist->VariableSubstitutions) || !(Temp.Equals(TEXT("YES")) || Temp.Equals(TEXT("NO"))))
 								{
 									LastError = PostError(FString::Printf(TEXT("EXT-X-MEDIA has a bad AUTOSELECT value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
 									return false;
@@ -1828,7 +1828,7 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 							else if (AttrName.Equals(TEXT("FORCED")))
 							{
 								FString Temp;
-								if (!Attributes[i].GetValue(Temp, NewVariantPlaylist->VariableSubstitutions) && !(Temp.Equals(TEXT("YES")) || Temp.Equals(TEXT("NO"))))
+								if (!Attributes[i].GetValue(Temp, NewVariantPlaylist->VariableSubstitutions) || !(Temp.Equals(TEXT("YES")) || Temp.Equals(TEXT("NO"))))
 								{
 									LastError = PostError(FString::Printf(TEXT("EXT-X-MEDIA has a bad FORCED value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
 									return false;
@@ -2646,7 +2646,7 @@ void FPlaylistHandlerHLS::GroupAudioOnlyVariantStreams(TSharedPtr<FMultiVariantP
 				for(int32 k=0,nsMax=sInfs.Num(); k<nsMax; ++k)
 				{
 					FMultiVariantPlaylistHLS::FStreamInf& si2 = sInfs[k];
-					if (si.IndexOfSelfInArray != si2.IndexOfSelfInArray && si2.bReferencesAudioRenditionWithoutCodec && si2.AudioGroup.Equals(si2.AudioGroup))
+					if (si.IndexOfSelfInArray != si2.IndexOfSelfInArray && si2.bReferencesAudioRenditionWithoutCodec && si2.AudioGroup.Equals(si.AudioGroup))
 					{
 						si2.Codecs.Append(si.Codecs);
 						si2.ParsedCodecs.Append(si.ParsedCodecs);

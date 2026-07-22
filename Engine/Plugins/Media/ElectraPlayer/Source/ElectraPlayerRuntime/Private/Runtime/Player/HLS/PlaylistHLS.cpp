@@ -716,7 +716,13 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 			{
 				// This is the case where there are no audio groups but at least one audio-only variant.
 				check(InBuilder->VideoGroupAssociatedAudio.Num());
-				check(InBuilder->SelectedVideoVariantGroup < InBuilder->VideoGroupAssociatedAudio.Num());
+				const int32 UsableGroupOrder = InBuilder->UsableVideoVariantGroupIndices.IndexOfByPredicate([SelGrp = InBuilder->SelectedVideoVariantGroup](const FInternalBuilder::FGroupPrio& e)
+				{
+					return e.GroupIndex == SelGrp; 
+				});
+				check(UsableGroupOrder != INDEX_NONE && UsableGroupOrder < InBuilder->VideoGroupAssociatedAudio.Num());
+				const TArray<FInternalBuilder::FVideoVariantAudio>& AssociatedAudio = InBuilder->VideoGroupAssociatedAudio[UsableGroupOrder];
+				check(AssociatedAudio.Num() == GroupStreamInfs.Num());
 
 				// There can be variant streams that include an audio codec and thus have inband-audio
 				// and others that have no audio codec and thus need to use the audio-only variant.
@@ -724,7 +730,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				TArray<FInternalBuilder::FVideoVariantAudio> va;
 				for(int32 i=0; i<GroupStreamInfs.Num(); ++i)
 				{
-					va.Emplace(InBuilder->VideoGroupAssociatedAudio[InBuilder->SelectedVideoVariantGroup][GroupStreamInfs[i].IndexOfSelfInArray]);
+					va.Emplace(AssociatedAudio[i]);
 					if (va.Last() != va[0])
 					{
 						return CreateError(FString::Printf(TEXT("Variant streams have inconsistent audio")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
@@ -3445,11 +3451,17 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 			{
 				// With a discontinuity we may need to re-adjust the timestamps.
 				SetTimestampAdjustIfNecessary(Segment);
+			/*
+				Do not do this as this works only when both video and audio are taken from the same multiplexed segment.
+				If they are independent then this results in a mismatch of indices and issues in the player facade locating
+				the next sample in the presentation interval.
+
 				// And increase the timestamp index since the times might internally get smaller than before.
 				FPlayerSequenceState seqState;
 				seqState.SetSequenceIndex(Segment->TimestampSequenceIndex);
 				++seqState.PrimaryIndex;
 				Segment->TimestampSequenceIndex = seqState.GetSequenceIndex();
+			*/
 			}
 
 			// Was the request that finished a multiplex?

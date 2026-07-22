@@ -24,7 +24,7 @@ FErrorDetail FPlaylistParserHLS::Parse(const FString& InM3U8, const FString& InE
 			// Look for the starting `#EXTM3U` tag.
 			case EParseState::Begin:
 			{
-				if (It.GetRemainingLength() > 7)
+				if (It.GetRemainingLength() >= 7)
 				{
 					if (FCString::Strncmp(Remainder, TEXT("#EXTM3U"), 7) != 0)
 					{
@@ -36,6 +36,11 @@ FErrorDetail FPlaylistParserHLS::Parse(const FString& InM3U8, const FString& InE
 						State = EParseState::SearchEXT;
 						SkipUntilEOL(It);
 					}
+				}
+				else
+				{
+					Error.SetFacility(Facility::EFacility::HLSParser).SetCode(1).SetMessage(FString::Printf(TEXT("HLS playlist does not start with #EXTM3U")));
+					return Error;
 				}
 				break;
 			}
