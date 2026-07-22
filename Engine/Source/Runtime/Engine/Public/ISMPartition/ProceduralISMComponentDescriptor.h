@@ -125,9 +125,6 @@ public:
 	uint8 bVisibleInReflections : 1;
 
 	UPROPERTY()
-	uint8 bSelectable : 1;
-
-	UPROPERTY()
 	uint8 bCastShadow : 1;
 
 	UPROPERTY()

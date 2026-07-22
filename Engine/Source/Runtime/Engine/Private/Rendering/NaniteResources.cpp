@@ -683,11 +683,10 @@ HHitProxy* FSceneProxyBase::CreateHitProxies(UPrimitiveComponent* Component, TAr
 HHitProxy* FSceneProxyBase::CreateHitProxies(IPrimitiveComponent* ComponentInterface,TArray<TRefCountPtr<HHitProxy> >& OutHitProxies)
 {	
 	// Subclasses will have populated OutHitProxies already - update the hit proxy ID before used by GPUScene
-	const bool bIsSelectable = IsSelectable();
 	HitProxyIds.SetNumUninitialized(OutHitProxies.Num());
 	for (int32 HitProxyId = 0; HitProxyId < HitProxyIds.Num(); ++HitProxyId)
 	{
-		HitProxyIds[HitProxyId] = bIsSelectable ? OutHitProxies[HitProxyId]->Id : FHitProxyId::InvisibleHitProxyId;
+		HitProxyIds[HitProxyId] = OutHitProxies[HitProxyId]->Id;
 	}
 
 	// Create a default hit proxy, but don't add it to our internal list (needed for proper collision mesh selection)
