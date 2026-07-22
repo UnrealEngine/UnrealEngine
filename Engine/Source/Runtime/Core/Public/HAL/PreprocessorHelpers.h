@@ -27,6 +27,15 @@
 // Expands to the parameter list of the macro - used to pass a *potentially* comma-separated identifier to another macro as a single parameter
 #define UE_COMMA_SEPARATED(First, ...) First, ##__VA_ARGS__
 
+// Expands to 1 if the parameter list is empty, 0 otherwise. e.g.
+// #define EMPTY_MACRO
+// #define NON_EMPTY_MACRO 1, 2, 3
+// UE_IS_EMPTY(EMPTY_MACRO) 	=> 1
+// UE_IS_EMPTY(NON_EMPTY_MACRO) => 0
+#define UE_IS_EMPTY(...) UE_PRIVATE_IS_EMPTY(__VA_ARGS__)
+#define UE_PRIVATE_IS_EMPTY(...) UE_PRIVATE_IS_EMPTY_ARG1(__VA_OPT__(,)0,1,) 
+#define UE_PRIVATE_IS_EMPTY_ARG1(A0, A1, ...) A1
+
 // Expands to a number which is the count of variadic arguments passed to it.
 #define UE_VA_ARG_COUNT(...) UE_APPEND_VA_ARG_COUNT(, ##__VA_ARGS__)
 
