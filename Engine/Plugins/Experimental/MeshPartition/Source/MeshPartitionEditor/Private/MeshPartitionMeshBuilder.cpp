@@ -9,7 +9,7 @@
 #include "MeshPartitionModifierTaskGraph.h"
 #include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionModifierGraphCache.h"
-#include "DynamicMesh/MeshTransforms.h"
+#include "MeshPartitionMeshVolumeCut.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionChannelCollection.h"
@@ -20,7 +20,6 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Spatial/MeshAABBTree3.h"
 #include "Operations/MeshClusterSimplifier.h"
-#include "Operations/MeshPlaneCut.h"
 
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheInterface.h"
@@ -272,70 +271,36 @@ namespace UE::MeshPartition::BuildHelpers
 			});
 		}
 
-		void CutDynamicMeshWithPlane(Geometry::FDynamicMesh3& InOutMesh, const FVector3d& InPlaneOrigin, const FVector3d& InPlaneNormal)
-		{
-			Geometry::FMeshPlaneCut Cut(&InOutMesh, InPlaneOrigin, InPlaneNormal);
-			Cut.CutWithoutDelete(/*bSplitVerticesAtPlane=*/false);
-
-			TArray<int32> TrianglesToRemove;
-			for (int32 TriangleID : InOutMesh.TriangleIndicesItr())
-			{
-				const Geometry::FIndex3i Triangle = InOutMesh.GetTriangle(TriangleID);
-				for (int32 Index = 0; Index < 3; ++Index)
-				{
-					const double SignedDistance = (InOutMesh.GetVertex(Triangle[Index]) - InPlaneOrigin).Dot(InPlaneNormal);
-					if (SignedDistance > Cut.PlaneTolerance)
-					{
-						TrianglesToRemove.Add(TriangleID);
-						break;
-					}
-				}
-			}
-
-			for (int32 TriangleID : TrianglesToRemove)
-			{
-				if (InOutMesh.IsTriangle(TriangleID))
-				{
-					InOutMesh.RemoveTriangle(TriangleID, /*bRemoveIsolatedVertices=*/true, /*bPreserveManifold=*/false);
-				}
-			}
-		}
-
 		void CutMeshToFilterBounds(MeshPartition::FMeshData& InOutMesh, TConstArrayView<Geometry::FOrientedBox3d> InFilterBounds, const FTransform& InTransform)
 		{
-			if (!ensureMsgf(InFilterBounds.Num() == 1, TEXT("IncludeCut filter bounds mode only supports a single filter bounding box.")))
+			if (InFilterBounds.IsEmpty())
 			{
 				return;
 			}
 
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Build::CutMeshToFilterBounds);
 
-			Geometry::FDynamicMesh3 CutMesh;
-			InOutMesh.ConvertToDynamicMesh(CutMesh);
-
-			// Carry per-triangle BaseIDs through the cut as triangle groups
-			CutMesh.EnableTriangleGroups();
-			for (int32 TriangleID : CutMesh.TriangleIndicesItr())
+			// Cut mesh with the intersection of all filter bounds, via their bounding planes, in local mesh space
+			TArray<Geometry::FPlane3d> LocalPlanes;
+			LocalPlanes.Reserve(InFilterBounds.Num() * 6);
+			for (const Geometry::FOrientedBox3d& FilterBounds : InFilterBounds)
 			{
-				CutMesh.SetTriangleGroup(TriangleID, InOutMesh.GetBaseID(TriangleID));
+				const FVector3d BoundsCenter = FilterBounds.Center();
+				for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
+				{
+					const FVector3d BoundsAxis = FilterBounds.GetAxis(AxisIndex);
+					const FVector3d BoundsOffset = BoundsAxis * FilterBounds.Extents[AxisIndex];
+
+					Geometry::FPlane3d PositivePlane(BoundsAxis, BoundsCenter + BoundsOffset);
+					Geometry::FPlane3d NegativePlane(-BoundsAxis, BoundsCenter - BoundsOffset);
+					PositivePlane.InverseTransform(InTransform);
+					NegativePlane.InverseTransform(InTransform);
+					LocalPlanes.Add(PositivePlane);
+					LocalPlanes.Add(NegativePlane);
+				}
 			}
 
-			MeshTransforms::ApplyTransform(CutMesh, InTransform, /*bReverseOrientationIfNeeded=*/true);
-
-			const Geometry::FOrientedBox3d& FilterBounds = InFilterBounds[0];
-			const FVector3d BoundsCenter = FilterBounds.Center();
-			for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
-			{
-				FVector3d BoundsAxis = FilterBounds.GetAxis(AxisIndex);
-				const FVector3d BoundsOffset = BoundsAxis * FilterBounds.Extents[AxisIndex];
-
-				CutDynamicMeshWithPlane(CutMesh, BoundsCenter + BoundsOffset, BoundsAxis);
-				CutDynamicMeshWithPlane(CutMesh, BoundsCenter - BoundsOffset, -BoundsAxis);
-			}
-
-			MeshTransforms::ApplyTransformInverse(CutMesh, InTransform, /*bReverseOrientationIfNeeded=*/true);
-
-			InOutMesh.ConvertFromDynamicMesh(CutMesh);
+			MeshPartition::CutMeshDataWithPlanes(InOutMesh, LocalPlanes, Geometry::EMeshConvexVolumeCutSide::KeepInside);
 		}
 
 		void FilterOutOfBoundsTriangles(MeshPartition::FMeshData& InOutMesh, TConstArrayView<Geometry::FOrientedBox3d> InFilterBounds, const FTransform& InTransform, MeshPartition::EFilterBoundsMode InFilterMode)
