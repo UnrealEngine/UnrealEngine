@@ -1429,14 +1429,22 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 	}
 	else if (Value.IsUObject())
 	{
-		UClass* UEClass = Value.AsUObject()->GetClass();
-		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEClass))
+		UClass* Class = Value.AsUObject()->GetClass();
+		for (;;)
 		{
-			InputType = VerseClass->Class.Get();
-		}
-		else
-		{
-			InputType = &GlobalProgram->LookupImport(Context, UEClass)->StaticCast<VClass>();
+			if (VClass* VerseClass = UVerseClass::GetVerseClass(Context, Class))
+			{
+				InputType = VerseClass;
+				break;
+			}
+
+			// This UClass has no VClass. Walk up the hierarchy to look for one that does.
+			// TODO(SOL-8667): Cache this lookup for classes without an @import_as, or just add the relevant @import_as.
+			Class = Class->GetSuperClass();
+			if (!Class)
+			{
+				return false;
+			}
 		}
 	}
 	else
