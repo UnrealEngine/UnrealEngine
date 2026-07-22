@@ -118,7 +118,13 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 	if (!rptr)
 	{
-		fprintf(stderr, "UbaDetours[%d]: Failed to attach comm mapping uid=%llu (err %u)\n", getpid(), comIdUid, GetLastError());
+		u32 err = GetLastError();
+		const char* hint = "";
+		if (IsMemfdHandle(FileMappingHandle::FromU64(comIdUid)) && err == 1) // EPERM
+			hint = " - pidfd_getfd blocked (container seccomp?); give the container CAP_SYS_PTRACE or run the host with UBA_FILE_MAPPING_MEMFD=0";
+		else if (err == 2) // ENOENT
+			hint = " - shm file missing; host and this process disagree on UBA_FILE_MAPPING_DIR/UBA_FILE_MAPPING_MEMFD";
+		fprintf(stderr, "UbaDetours[%d]: Failed to attach comm mapping uid=%llu (err %u)%s\n", getpid(), comIdUid, err, hint);
 		return;
 	}
 

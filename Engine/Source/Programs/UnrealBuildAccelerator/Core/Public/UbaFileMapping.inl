@@ -138,7 +138,8 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		return (d && *d) ? d : nullptr;
 #endif
 	}
-	// memfd mode: wire handle is (pid,fd) via pidfd_getfd, not a uid — host + children must agree.
+	// memfd mode for CREATION only. Attach side dispatches on FileMappingHandle::MemfdFlag — the
+	// creator's mode travels with the handle, so mixed-mode trees still attach correctly.
 	inline bool FmUseMemfd()
 	{
 #if UBA_STUB_BUILD
@@ -453,12 +454,21 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 {
 	if (outEnv && outEnvCap) outEnv[0] = 0;
 #if PLATFORM_LINUX
-	// Already decided by a parent (env inherited)? Honor it — never re-probe/re-decide down the tree.
+	char why[48] = ""; // memfd-unavailable reason, folded into the shm/disk decision line
+
+	// Inherited memfd decision from a parent? Verify it still works from this process before honoring —
+	// a stale UBA_FILE_MAPPING_MEMFD=1 (baked into a container image or CI env) would otherwise make
+	// every mapping created here unattachable ("Failed to attach comm mapping").
 	if (const char* m = getenv("UBA_FILE_MAPPING_MEMFD"); m && *m == '1')
 	{
-		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
-		logger.Info("FileMapping backing: memfd (inherited)");
-		return true;
+		if (FmMemfdProbe(why, sizeof(why)))
+		{
+			if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
+			logger.Info("FileMapping backing: memfd (inherited)");
+			return true;
+		}
+		setenv("UBA_FILE_MAPPING_MEMFD", "0", 1); // sanitize environ so children don't inherit the stale choice
+		logger.Warning("FileMapping backing: ignoring inherited UBA_FILE_MAPPING_MEMFD=1 - memfd does not work in this process (%s)", why);
 	}
 	if (const char* cur = getenv("UBA_FILE_MAPPING_DIR"); cur && *cur)
 	{
@@ -467,14 +477,18 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 		return true; // operator (or a parent) already chose disk-backed
 	}
 
-	char why[48] = ""; // memfd-unavailable reason, folded into the shm/disk decision line
-	if (FmMemfdProbe(why, sizeof(why))) // memfd first — anonymous RAM, no /dev/shm or disk limits
+	if (!why[0] && FmMemfdProbe(why, sizeof(why))) // memfd first — anonymous RAM, no /dev/shm or disk limits
 	{
 		setenv("UBA_FILE_MAPPING_MEMFD", "1", 1);
 		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
 		logger.Info("FileMapping backing: memfd");
 		return true;
 	}
+	// pidfd_getfd EPERM without a blocking config is the container signature (default docker/podman
+	// seccomp gates it behind CAP_SYS_PTRACE) — tell the container owner how to get fast backing back.
+	const char* containerHint = strstr(why, "pidfd_getfd errno=1")
+		? " Container? memfd needs CAP_SYS_PTRACE (or a seccomp profile allowing pidfd_getfd); alternatively raise --shm-size to use /dev/shm."
+		: "";
 
 	// raw statfs avoids needing <sys/vfs.h> across the many .inl includers
 	struct { u64 w[16]; } sf; // kernel struct statfs: all fields 64-bit on x86_64/aarch64
@@ -488,7 +502,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 
 	if (!preferredDirUnix || !*preferredDirUnix)
 	{
-		logger.Info("FileMapping backing: /dev/shm (%lluMB < floor %lluMB, no fallback dir; memfd: %s)", total >> 20, shmFloorBytes >> 20, why);
+		logger.Warning("FileMapping backing: /dev/shm (%lluMB < floor %lluMB, no fallback dir; memfd: %s) - mappings may fail with ENOSPC under load.%s", total >> 20, shmFloorBytes >> 20, why, containerHint);
 		return false;
 	}
 
@@ -502,7 +516,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	RawSyscallDirect(UBA_NR_MKDIRAT, UBA_AT_FDCWD, (long)dir, 0777); // best-effort; EEXIST is fine
 	setenv("UBA_FILE_MAPPING_DIR", dir, 1);
 	if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_DIR=%s", dir);
-	logger.Info("FileMapping backing: disk %s (/dev/shm %lluMB < floor %lluMB; memfd: %s)", dir, total >> 20, shmFloorBytes >> 20, why);
+	logger.Info("FileMapping backing: disk %s (/dev/shm %lluMB < floor %lluMB; memfd: %s) - this works but is slower.%s", dir, total >> 20, shmFloorBytes >> 20, why, containerHint);
 	return true;
 #else
 	(void)logger; (void)preferredDirUnix; (void)shmFloorBytes;
@@ -560,7 +574,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	SetLastError(0);
 	int myPid = (int)RawSyscallDirect(UBA_NR_GETPID, 0, 0, 0).r1;
 	FileMappingHandle h;
-	h.internal = (u64(u32(myPid)) << 32) | u64(u32(shmFd)); // (creatorPid, creatorFd) — recipient does pidfd_open+pidfd_getfd
+	h.internal = FileMappingMemfdFlag | (u64(u32(myPid)) << 32) | u64(u32(shmFd)); // tagged (creatorPid, creatorFd) — recipient does pidfd_open+pidfd_getfd
 	h.shmFd = shmFd;
 	h.lockFd = -1;
 	return h;
@@ -835,7 +849,7 @@ bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 	return ::CloseHandle(AsHANDLE(h));
 #else
 	#if PLATFORM_LINUX
-	if (FmUseMemfd())
+	if (IsMemfdHandle(h))
 	{
 		// memfd: kernel reclaims when last fd ref drops across all processes. No name to unlink.
 		// internal == ~0ull marks a FileMapping_CreateFromFile handle whose fd is caller-owned.
@@ -1007,9 +1021,9 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 	return FileMappingHandle(u64(realHandle));
 #else
 	#if PLATFORM_LINUX
-	if (FmUseMemfd())
+	if (IsMemfdHandle(handle)) // per-handle, not FmUseMemfd(): creator's mode travels with the handle
 	{
-	u32 creatorPid = u32(handle.internal >> 32);
+	u32 creatorPid = u32((handle.internal & ~FileMappingMemfdFlag) >> 32);
 	u32 creatorFd  = u32(handle.internal & 0xffffffffu);
 	auto rp = RawSyscallDirect(UBA_NR_PIDFD_OPEN, (long)creatorPid, 0, 0);
 	int pidfd = (int)rp.r1;
@@ -1076,14 +1090,15 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	return mem;
 #else
 	#if PLATFORM_LINUX
-	if (FmUseMemfd())
+	if (IsMemfdHandle(handle)) // per-handle, not FmUseMemfd(): creator's mode travels with the handle
 	{
-	u32 creatorPid = u32(handle.internal >> 32);
+	u32 creatorPid = u32((handle.internal & ~FileMappingMemfdFlag) >> 32);
 	u32 creatorFd  = u32(handle.internal & 0xffffffffu);
 	auto rp = RawSyscallDirect(UBA_NR_PIDFD_OPEN, (long)creatorPid, 0, 0);
 	int pidfd = (int)rp.r1;
 	if (pidfd < 0)
 	{
+		SetLastError(-pidfd);
 		UBA_ASSERTF(false, "pidfd_open(%u) failed for %s (errno %d)", creatorPid, hint, -pidfd);
 		return nullptr;
 	}
@@ -1092,6 +1107,7 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	RawSyscallDirect(UBA_NR_CLOSE, pidfd, 0, 0);
 	if (shmFd < 0)
 	{
+		SetLastError(-shmFd);
 		UBA_ASSERTF(false, "pidfd_getfd(pid=%u fd=%u) failed for %s (errno %d)", creatorPid, creatorFd, hint, -shmFd);
 		return nullptr;
 	}
@@ -1105,6 +1121,7 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	RawSyscallDirect(UBA_NR_CLOSE, shmFd, 0, 0);
 	if (!UbaSyscallIsErr(rm.r1))
 		return (u8*)rm.r1;
+	SetLastError(-(int)rm.r1);
 	if (targetAddress)
 		return nullptr;
 	UBA_ASSERTF(false, "mmap failed for %s (errno %ld)", hint, -rm.r1);
@@ -1117,6 +1134,8 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	int openFlags = (mapType == MemoryMapType_ReadWrite) ? UBA_O_RDWR : UBA_O_RDONLY;
 	int shmFd = FmShmOpen(uidName, openFlags, 0600);
 	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s", hint, uidName);
+	if (shmFd == -1)
+		return nullptr; // GetLastError() = openat errno (ENOENT typically means creator used a different backing/dir)
 	int prot = UBA_PROT_READ;
 	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
 		prot |= UBA_PROT_WRITE;
@@ -1127,6 +1146,8 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	int openFlags = (mapType == MemoryMapType_ReadWrite) ? O_RDWR : O_RDONLY;
 	int shmFd = FmShmOpen(uidName, openFlags, S_IRUSR | S_IWUSR);
 	UBA_ASSERTF(shmFd != -1, "shm_open failed for %s and handle %s", hint, uidName);
+	if (shmFd == -1)
+		return nullptr;
 	int prot = PROT_READ;
 	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
 		prot |= PROT_WRITE;
