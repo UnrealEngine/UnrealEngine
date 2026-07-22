@@ -8,6 +8,7 @@
 #include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputModule.h"
 #include "EnhancedInputSubsystemInterface.h"
+#include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInputDebugging.h"
 #include "GameFramework/WorldSettings.h"
@@ -50,6 +51,19 @@ namespace UE::Input
 		bIgnoreHeldDigitalActionKeysOnFlush,
 		TEXT("If true, keys that are physically held when FlushPressedKeys is called will be ignored until released and re-pressed. ")
 		TEXT("This prevents triggers like Pressed from re-firing after a flush when auto-reconcile restores the key state. This will be removed in a future release."));
+
+	static bool bApplyForcedInputAtConsumeTime = true;
+	static FAutoConsoleVariableRef CVarApplyForcedInputAtConsumeTime(TEXT("EnhancedInput.ApplyForcedInputAtConsumeTime"),
+		bApplyForcedInputAtConsumeTime,
+		TEXT("If true, continuous/forced input injection is re-asserted at the top of ProcessInputStack so it is evaluated the same frame. ")
+		TEXT("If false, it is ticked from the Enhanced Input module after the world tick (legacy behaviour), which delays every injected input by one frame."));
+
+	// Exposed with external linkage so FEnhancedInputModule (same module) can keep its legacy post-world-tick
+	// path in lockstep with the ProcessInputStack path when the CVar above is toggled.
+	bool ShouldApplyForcedInputAtConsumeTime()
+	{
+		return bApplyForcedInputAtConsumeTime;
+	}
 
 	static bool IsKeyValidForAnyKey(const FKey& Key)
 	{
@@ -655,6 +669,41 @@ bool UEnhancedPlayerInput::IsKeyDownOrPendingPress(const FKey& Key) const
 void UEnhancedPlayerInput::SetCurrentInputMode(const FGameplayTagContainer& NewMode)
 {
 	CurrentInputMode = NewMode;
+}
+
+void UEnhancedPlayerInput::SetOwningInputSubsystem(TScriptInterface<IEnhancedInputSubsystemInterface> InOwningInputSubsystem)
+{
+	WeakOwningInputSubsystem = InOwningInputSubsystem.GetObject();
+}
+
+IEnhancedInputSubsystemInterface* UEnhancedPlayerInput::GetOwningInputSubsystem() const
+{
+	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	{
+		return ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer);
+	}
+
+	return Cast<IEnhancedInputSubsystemInterface>(WeakOwningInputSubsystem.Get());
+}
+
+void UEnhancedPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused)
+{
+	// Re-assert this player input's continuous/forced injection immediately before the stack is consumed,
+	// so it is evaluated this frame. Historically the owning subsystem's forced input was ticked from
+	// FEnhancedInputModule after the world tick -- one frame after ProcessInputStack had already drained
+	// InputsInjectedThisTick -- adding a constant frame of latency to every injected input (the shipping
+	// touch paths that ride continuous injection included). The editor subsystem drives its own forced
+	// input before calling ProcessInputStack and deliberately leaves its back-reference unset, so
+	// GetOwningInputSubsystem returns null and this is a no-op there.
+	if (UE::Input::bApplyForcedInputAtConsumeTime)
+	{
+		if (IEnhancedInputSubsystemInterface* OwningSubsystem = GetOwningInputSubsystem())
+		{
+			OwningSubsystem->TickForcedInput(DeltaTime);
+		}
+	}
+
+	Super::ProcessInputStack(InputComponentStack, DeltaTime, bGamePaused);
 }
 
 void UEnhancedPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool bGamePaused, OUT TArray<TPair<FKey, FKeyState*>>& KeysWithEvents)

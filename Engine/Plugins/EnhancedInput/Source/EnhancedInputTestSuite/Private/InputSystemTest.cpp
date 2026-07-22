@@ -2,6 +2,7 @@
 
 #include "EnhancedActionKeyMapping.h"
 #include "EnhancedPlayerInput.h"
+#include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
 #include "InputTriggers.h"
 #include "Misc/AutomationTest.h"
@@ -192,6 +193,57 @@ bool FInputInjectionTest::RunTest(const FString& Parameters)
 
 
 	// TODO: Held vs pressed vs released.
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputContinuousInjectionSameFrameTest, "Input.System.ContinuousInjectionSameFrame", BasicSystemTestFlags)
+
+bool FInputContinuousInjectionSameFrameTest::RunTest(const FString& Parameters)
+{
+	// Continuous injection is re-asserted at the top of ProcessInputStack (EnhancedInput.ApplyForcedInputAtConsumeTime),
+	// so a change must be reflected the SAME tick it is made -- not one frame later, as it was when the Enhanced
+	// Input module ticked forced input after the world tick. Force the CVar on so the test does not depend on the
+	// ambient value, and restore it afterwards. (With the CVar off there is no module tick in this harness, so
+	// continuous injection would never be applied here at all.)
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EnhancedInput.ApplyForcedInputAtConsumeTime"));
+	const bool bRestoreValue = CVar ? CVar->GetBool() : true;
+	if (CVar)
+	{
+		CVar->Set(true);
+	}
+
+	UControllablePlayer& Data =
+	GIVEN(ABasicSystemTest(this, EInputActionValueType::Axis1D));
+
+	UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+	TestNotNull(TEXT("TestAction exists"), Action);
+
+	// Register the mock as the player input's owning subsystem so ProcessInputStack re-asserts its
+	// continuous injection at consume time -- the runtime path this test exists to cover. The harness
+	// controller has no local player, so without this the override cannot resolve the subsystem. Scoped
+	// to this test: other tests keep driving forced input explicitly via FInputTestHelper::TickForcedInput,
+	// and registering globally would double-apply (once explicitly, once via the override).
+	Data.PlayerInput->SetOwningInputSubsystem(Data.Subsystem.Get());
+
+	// Starting injection is visible the same tick it starts.
+	WHEN(Data.Subsystem->StartContinuousInputInjectionForAction(Action, FInputActionValue(0.5f), {}, {}));
+	AND(InputIsTicked(Data));
+	/*THEN*/(TestEqual(TEXT("Continuous injection applies same tick"), FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<float>(), 0.5f));
+
+	// ...and persists while active.
+	WHEN(InputIsTicked(Data));
+	/*THEN*/(TestEqual(TEXT("Continuous injection persists"), FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<float>(), 0.5f));
+
+	// Stopping injection releases the value the same tick, with no lingering one-frame residue.
+	WHEN(Data.Subsystem->StopContinuousInputInjectionForAction(Action));
+	AND(InputIsTicked(Data));
+	/*THEN*/(TestEqual(TEXT("Continuous injection released same tick"), FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<float>(), 0.0f));
+
+	if (CVar)
+	{
+		CVar->Set(bRestoreValue);
+	}
+
 	return true;
 }
 

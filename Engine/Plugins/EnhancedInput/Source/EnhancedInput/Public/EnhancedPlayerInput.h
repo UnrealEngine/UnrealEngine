@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "InputAction.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/ScriptInterface.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 
@@ -18,6 +19,7 @@ enum class ETriggerEvent : uint8;
 enum class ETriggerState : uint8;
 struct FEnhancedActionKeyMapping;
 class UEnhancedInputUserSettings;
+class IEnhancedInputSubsystemInterface;
 
 // Internal representation containing event variants
 enum class ETriggerEventInternal : uint8;
@@ -127,6 +129,7 @@ public:
 
 	//~ Begin UPlayerInput interface
 	UE_API virtual void FlushPressedKeys() override;
+	UE_API virtual void ProcessInputStack(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused) override;
 	//~ End UPlayerInput interface
 
 	/**
@@ -168,6 +171,14 @@ public:
 
 	// Input simulation via injection. Runs modifiers and triggers delegates as if the input had come through the underlying input system as FKeys. Applies action modifiers and triggers on top.
 	UE_API void InjectInputForAction(TObjectPtr<const UInputAction> Action, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers = {}, const TArray<UInputTrigger*>& Triggers = {});
+
+	/**
+	 * Records the subsystem that owns this player input as a stable subobject (world / editor / test
+	 * subsystems), so ProcessInputStack can re-assert that subsystem's continuous/forced input at consume
+	 * time. The player-controller-owned player input resolves its local player subsystem directly instead,
+	 * so callers there do not need to register — see GetOwningInputSubsystem.
+	 */
+	UE_API void SetOwningInputSubsystem(TScriptInterface<IEnhancedInputSubsystemInterface> InOwningInputSubsystem);
 
 	UE_API virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
@@ -258,6 +269,17 @@ protected:
 	 * This should only be called by the Enhanced Input subsystem interface, and followed up by a call to RequestRebuildControlMappings.
 	 */
 	UE_API FGameplayTagContainer& GetCurrentInputMode();
+
+	/**
+	 * Returns the Enhanced Input subsystem whose continuous/forced input should be re-asserted before this
+	 * player input is consumed, or nullptr if there is none.
+	 *
+	 * When a player controller owns this player input, the local player subsystem is resolved fresh each
+	 * call rather than cached: the controller (not the subsystem) owns the player input and can recreate
+	 * it, so a stored back-reference could dangle. Subsystems that own the player input directly as a
+	 * stable subobject register themselves via SetOwningInputSubsystem instead.
+	 */
+	UE_API IEnhancedInputSubsystemInterface* GetOwningInputSubsystem() const;
 
 	UE_API virtual void EvaluateKeyMapState(const float DeltaTime, const bool bGamePaused, OUT TArray<TPair<FKey, FKeyState*>>& KeysWithEvents) override;
 	UE_API virtual void EvaluateInputDelegates(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents) override;
@@ -434,6 +456,14 @@ private:
 
 	/** Delta seconds between frames calculated with UWorld::GetRealTimeSeconds */
 	float RealTimeDeltaSeconds = 0.0f;
+
+	/**
+	 * The subsystem that owns this player input as a stable subobject (world / editor / test subsystems),
+	 * used by GetOwningInputSubsystem for the non-player-controller paths. Weak so it never keeps the
+	 * owning subsystem alive and reads back null if the subsystem is torn down. Unset for the player
+	 * controller path, which resolves its local player subsystem directly.
+	 */
+	TWeakObjectPtr<UObject> WeakOwningInputSubsystem;
 };
 
 #undef UE_API

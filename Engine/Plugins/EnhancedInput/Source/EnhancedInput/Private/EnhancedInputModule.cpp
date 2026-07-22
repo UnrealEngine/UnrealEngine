@@ -24,6 +24,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 DEFINE_LOG_CATEGORY(LogEnhancedInput);
 
+namespace UE::Input
+{
+	// Defined in EnhancedPlayerInput.cpp; backs the EnhancedInput.ApplyForcedInputAtConsumeTime CVar.
+	bool ShouldApplyForcedInputAtConsumeTime();
+}
+
 class FEnhancedInputModule : public IEnhancedInputModule, public FTickableGameObject
 {
 public:
@@ -320,10 +326,18 @@ void FEnhancedInputModule::Tick(float DeltaTime)
 		}
 	}	
 
-	UEnhancedInputLibrary::ForEachSubsystem([DeltaTime](IEnhancedInputSubsystemInterface* Subsystem)
+	// When forced input is applied at consume time, each player input re-asserts its owning subsystem's
+	// forced input at the top of ProcessInputStack (same frame). Only tick it here -- after the world tick,
+	// one frame late for the player-controller-driven path -- when that behaviour is disabled.
+	const bool bTickForcedInputHere = !UE::Input::ShouldApplyForcedInputAtConsumeTime();
+
+	UEnhancedInputLibrary::ForEachSubsystem([DeltaTime, bTickForcedInputHere](IEnhancedInputSubsystemInterface* Subsystem)
 		{
 			Subsystem->RebuildControlMappings();
-			Subsystem->TickForcedInput(DeltaTime);
+			if (bTickForcedInputHere)
+			{
+				Subsystem->TickForcedInput(DeltaTime);
+			}
 			Subsystem->HandleControlMappingRebuildDelegate();
 		});
 }

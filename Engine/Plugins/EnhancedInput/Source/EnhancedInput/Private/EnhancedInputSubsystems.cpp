@@ -188,8 +188,16 @@ void UEnhancedInputWorldSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 		PlayerInputClass = UEnhancedPlayerInput::StaticClass();
 	}
 		
-	PlayerInput = NewObject<UEnhancedPlayerInput>(this, PlayerInputClass, TEXT("EIWorldSubsystem_PlayerInput0"));	
+	PlayerInput = NewObject<UEnhancedPlayerInput>(this, PlayerInputClass, TEXT("EIWorldSubsystem_PlayerInput0"));
 	ensureMsgf(PlayerInput, TEXT("UEnhancedInputWorldSubsystem::Initialize failed to create PlayerInput! This subsystem will not tick!"));
+
+	// This subsystem owns the player input and drives ProcessInputStack itself, so register as its owner:
+	// the player input re-asserts this subsystem's forced input at consume time (same frame) rather than
+	// relying on the Enhanced Input module's post-world-tick.
+	if (PlayerInput)
+	{
+		PlayerInput->SetOwningInputSubsystem(this);
+	}
 	
 	if (ensure(FSlateApplication::IsInitialized()))
 	{

@@ -104,6 +104,8 @@ class IEnhancedInputSubsystemInterface
 {
 	friend class FEnhancedInputModule;
 
+	friend class UEnhancedPlayerInput;
+
 	// Test-only access to the private forced-input API (Apply/RemoveForcedInput), mirroring the
 	// same test seam on UEnhancedPlayerInput.
 	friend struct FInputTestHelper;
