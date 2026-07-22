@@ -14,6 +14,7 @@
 #include "ISolarisModule.h"
 
 class FArchive;
+class FSolarisClientDebugData;
 class UVerseDebugData;
 struct FSolarisDebugSnippetPath;
 
@@ -31,6 +32,7 @@ public:
 private:
 
 	friend class FSolarisDebugDatabase;
+	friend class FSolarisClientDebugData;
 
 	// A trace point within a given function
 	struct FFunctionTracepoint
@@ -81,6 +83,52 @@ private:
 	// Indices for fast lookup
 	TMap<uLang::CUTF8String, int32> SnippetLookup; // SnippetPath => SnippetIndex
 	TMap<FString, int32> FunctionLookup; // FunctionPathName => FunctionIndex
+};
+
+class FSolarisClientDebugData
+{
+public:
+	using FTracepoint = FSolarisPackageDebugData::FFunctionTracepoint;
+
+	void SerializeFromPackageDebugDataArchive(FArchive& Ar, const TCHAR* OwnerPath);
+	int32 FindFunction(const FString& FunctionPathName) const;
+	int32 GetNumTracepoints(int32 FunctionIndex) const;
+	bool GetTracepoint(int32 FunctionIndex, int32 TracepointIndex, FTracepoint& OutTracepoint) const;
+	const uLang::CUTF8String& GetSnippetPath(int32 SnippetIndex) const;
+
+private:
+	struct FSmallTracepoint
+	{
+		FSmallTracepoint() = default;
+		explicit FSmallTracepoint(const FTracepoint& Tracepoint);
+
+		static bool CanRepresent(const FTracepoint& Tracepoint);
+
+		uint16 ByteCodeOffset;
+		uint16 SnippetIndex;
+		uint16 Row;
+		uint16 Column;
+	};
+
+	struct FFunction
+	{
+		int32 FirstTracepointRef;
+		int32 NumTracepoints;
+	};
+
+	static uint64 GetFunctionPathNameHash(FStringView FunctionPathName);
+	static int32 EncodeTracepointRef(int32 TracepointIndex, bool bLargeTracepoint);
+	static int32 DecodeTracepointIndex(int32 TracepointRef);
+	static bool IsLargeTracepointRef(int32 TracepointRef);
+
+	void LogMemoryStats(const TCHAR* OwnerPath) const;
+
+	TArray<uLang::CUTF8String> SnippetPaths;
+	TArray<FFunction> Functions;
+	TArray<FSmallTracepoint> SmallTracepoints;
+	TArray<FTracepoint> LargeTracepoints;
+	TMap<uint64, int32> FunctionLookup;
+	TMap<FString, int32> CollisionLookup;
 };
 
 using FSolarisDebugDataFactory = TFunction<UVerseDebugData*(FName /*VersePackageName*/)>;

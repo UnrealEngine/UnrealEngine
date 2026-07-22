@@ -5,6 +5,7 @@
 #include "VerseDebugData.generated.h"
 
 class FSolarisPackageDebugData;
+class FSolarisClientDebugData;
 
 /*
  * Container object for the debug database
@@ -16,6 +17,7 @@ class UVerseDebugData : public UObject
 
 public:
 	TSharedPtr<FSolarisPackageDebugData> DebugData;
+	TSharedPtr<FSolarisClientDebugData> ClientDebugData;
 
 protected:
 	//~ Begin UObject interface

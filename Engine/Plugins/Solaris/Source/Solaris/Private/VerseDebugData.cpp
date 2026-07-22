@@ -6,6 +6,7 @@
 #include "SolarisDebugDatabase.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
+#include "Misc/CoreMisc.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
@@ -30,14 +31,30 @@ void UVerseDebugData::Serialize(FArchive& Ar)
 	// Serialize embedded debug data
 	bool bHasDebugData = DebugData.IsValid();
 	Ar << bHasDebugData;
-	if (bHasDebugData)
+	if (!bHasDebugData)
 	{
-		if (!DebugData.IsValid())
-		{
-			DebugData = MakeShared<FSolarisPackageDebugData>();
-		}
-		Ar << *DebugData;
+		return;
 	}
+
+	if (Ar.IsLoading())
+	{
+		if (IsRunningClientOnly())
+		{
+			ClientDebugData = MakeShared<FSolarisClientDebugData>();
+			ClientDebugData->SerializeFromPackageDebugDataArchive(Ar, *GetPathName());
+		}
+		else
+		{
+			if (!DebugData.IsValid())
+			{
+				DebugData = MakeShared<FSolarisPackageDebugData>();
+			}
+			Ar << *DebugData;
+		}
+		return;
+	}
+
+	Ar << *DebugData;
 }
 
 void UVerseDebugData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
