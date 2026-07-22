@@ -784,13 +784,15 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 		if (!ServiceRef.bActiveConnection)
 		{
 			//if not active, then don't distribute bandwidth for it
-			if (ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
+			if (ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps != UE::BandwidthManager::MinimumEnforcementBandwidthKbps)
 			{
-				ServiceRef.AllotedBandwidthKbps = 0;
+				ServiceRef.AllotedBandwidthKbps = UE::BandwidthManager::MinimumEnforcementBandwidthKbps;
 				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
 			}
 			continue;
 		}
+
+		const int32 PrevAllottedBandwidthKbps = ServiceRef.AllotedBandwidthKbps;
 
 		if (UE::BandwidthManager::FPriorityBucket* PriorityBucket = PriorityBucketMapping.Find(GetPriorityValueForService(ServiceRef)))
 		{
@@ -828,10 +830,16 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 				ServiceRef.AllotedBandwidthKbps = BandwidthToUse;
 			}
 
+			// At current we don't want to break services with a 0 value, so we will assign a near-zero value 
+			if (ServiceRef.AllotedBandwidthKbps == 0)
+			{
+				ServiceRef.AllotedBandwidthKbps = UE::BandwidthManager::MinimumEnforcementBandwidthKbps;
+			}
+
 			// reduce total amount by amount distributed
 			BandwidthBudgetBytes -= ServiceRef.AllotedBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
 
-			if (HasValueEnforcementPassed() && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
+			if (HasValueEnforcementPassed() && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps != PrevAllottedBandwidthKbps)
 			{
 				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
 			}

@@ -80,6 +80,9 @@ namespace UE::BandwidthManager
 	// Conversion value for Kb to bytes
 	constexpr int32 KilobitsToBytesConversionValue = 1000 / 8;
 
+	// Smallest value to report back to services when bandwidth is being throttle for gameplay
+	constexpr int32 MinimumEnforcementBandwidthKbps = 1;
+
 	// Callback used when EBandwidthDistributionPriorityState changes.
 	using FOnPriorityStateChange = TFunction<void(UE::BandwidthManager::EBandwidthDistributionPriorityState)>;
 }

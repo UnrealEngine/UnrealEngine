@@ -1911,8 +1911,8 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 			// 1 Kilobyte is equal to (1000 / 1024) kibibytes
 			constexpr float KilobyteToKibibyte = (1000.0f / 1024.0f);
 			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
-			DLBWHttpRateLimitKiBPerSecond = RateLimitKiBPerSecond;
-			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", RateLimitKiBPerSecond);
+			DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthManager::MinimumEnforcementBandwidthKbps, RateLimitKiBPerSecond);
+			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
 		});
 
 	OnBandwidthPriorityStateChangeHandle = DBManager.RegisterPriorityStateChangeCallback(
