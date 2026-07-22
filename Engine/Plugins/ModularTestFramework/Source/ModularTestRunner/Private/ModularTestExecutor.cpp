@@ -433,8 +433,9 @@ void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 //   [SetupNewSuite]       Only on suite swap. Commits CurrentHotBucketKey inside the step.
 //   SkipCheck             Sets bSkipped if suite or test asks to skip.
 //   OnBeforeTest          Hooks error capture to this test + fires suite hook.
-//   Setup / RunTest / Teardown   Each: sync call then PollUntilComplete on its IsXComplete().
-//                                Short-circuits on bSkipped or HasFatalFailure.
+//   Setup / RunTest / EndTest / Teardown   Each: sync call then PollUntilComplete on its IsXComplete().
+//                                Short-circuits on bSkipped or HasFatalFailure, except EndTest (the env
+//                                per-test reset) which still runs after a fatal failure.
 //   OnAfterTest           Fires suite hook + unhooks error capture.
 //   OnFlowComplete        Calls FinishAndReport which builds result + fires OnComplete.
 //
@@ -719,13 +720,14 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	auto QueuePhase = [this, FlowCopy = Flow, StrongTest, WeakNewSuite, PhaseTimeout](
 		const FString& Name,
 		TFunction<void(UModularTest*, UModularTestSuite*)> Execute,
-		TFunction<bool(UModularTest*)> IsComplete)
+		TFunction<bool(UModularTest*)> IsComplete,
+		bool bRunOnFatalFailure = false)
 	{
 		FlowCopy->QueueWait(Name)
-			.BindLambda([this, StrongTest, WeakNewSuite, PhaseTimeout, Execute = MoveTemp(Execute), IsComplete = MoveTemp(IsComplete)](FControlFlowNodeRef FlowHandle)
+			.BindLambda([this, StrongTest, WeakNewSuite, PhaseTimeout, Execute = MoveTemp(Execute), IsComplete = MoveTemp(IsComplete), bRunOnFatalFailure](FControlFlowNodeRef FlowHandle)
 			{
 				UModularTest* Test = StrongTest.Get();
-				if (bSkipped || !Test || Test->HasFatalFailure())
+				if (bSkipped || !Test || (Test->HasFatalFailure() && !bRunOnFatalFailure))
 				{
 					FlowHandle->ContinueFlow();
 					return;
@@ -778,6 +780,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		},
 		[](UModularTest* Test) { return Test->IsTestComplete(); });
 
+	// Framework-owned per-test reset; skipping it after a fatal failure leaks the failed test's state (pending join-in-progress, extra clients) into the next test.
 	QueuePhase(TEXT("EndTest"),
 		[](UModularTest* Test, UModularTestSuite* Suite)
 		{
@@ -787,7 +790,8 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 				Env->EndTest();
 			}
 		},
-		[](UModularTest* Test) { return true; });
+		[](UModularTest* Test) { return true; },
+		/*bRunOnFatalFailure=*/true);
 
 	QueuePhase(TEXT("Teardown"),
 		[](UModularTest* Test, UModularTestSuite* Suite) { Test->Teardown(Suite); },

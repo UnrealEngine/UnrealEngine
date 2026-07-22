@@ -212,8 +212,8 @@ void UMTFAcc_LateJoinClient::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServer
 		LateJoinClientIdx = Env->RequestAdditionalClient();
 		TEST_REQUIRE_TRUE(TEXT("RequestAdditionalClient returned valid index"), LateJoinClientIdx != INDEX_NONE);
 
-		const FMTFWaitOptions LateJoinWait{.MaxSeconds = 180.0};
-		const bool bLateJoinReady = Env->TickUntil(TEXT("late-join client connected"), [Env, LateJoinClientIdx]() { return Env->IsAdditionalClientReady(LateJoinClientIdx); }, LateJoinWait);
+		// Worker boot is budgeted by the backend init ceiling, never per-test.
+		const bool bLateJoinReady = Env->WaitForAdditionalClientReady(LateJoinClientIdx);
 		TEST_REQUIRE_TRUE(TEXT("Late-join client connected"), bLateJoinReady);
 	}
 
