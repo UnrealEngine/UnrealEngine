@@ -154,8 +154,8 @@ public:
 
 	virtual float GetGpuLodInstanceRadius() const override
 	{
-		// Note that StaticMeshBounds.SphereRadius is a better fit, but doesn't match the value on the GPU used for LOD culling.
-		// That's because GPUScene drops the bounds sphere radius and uses the box. So we end up with the sphere encompassing the box, encompassing the sphere :(
+		// Kept on the box half-diagonal: instances with per-instance animation bounds skip the shared sphere on the GPU (see FBoxCull::ScreenSize),
+		// and for shared bounds min(sphere, box half-diagonal) with this value reproduces the box result exactly.
 		return bUseGpuLodSelection ? PreSkinnedLocalBounds.BoxExtent.Length() : 0.0f;
 	}
 

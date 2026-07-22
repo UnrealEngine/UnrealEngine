@@ -54,6 +54,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPrimitiveUniformShaderParameters,ENGINE_AP
 	SHADER_PARAMETER(FVector3f,		InstanceLocalBoundsExtent)
 	SHADER_PARAMETER(uint32,		InstancePayloadDataStride)
 	SHADER_PARAMETER(uint32,		InstancePayloadExtensionSize)
+	SHADER_PARAMETER(float,			InstanceLocalBoundsSphereRadius)						// Sphere radius of the shared instance local bounds; 0 disables the sphere path in GPU instance LOD selection
 	SHADER_PARAMETER(FVector2f,		WireframeAndPrimitiveColor)								// Only needed for editor/development
 	SHADER_PARAMETER(uint32,		PackedNaniteFlags)
 	SHADER_PARAMETER(int32,			PersistentPrimitiveIndex)

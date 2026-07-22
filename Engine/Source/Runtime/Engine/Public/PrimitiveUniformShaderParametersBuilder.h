@@ -91,6 +91,7 @@ public:
 		Parameters.InstancePayloadDataOffset		= INDEX_NONE;
 		Parameters.InstancePayloadDataStride		= 0;
 		Parameters.InstancePayloadExtensionSize		= 0;
+		Parameters.InstanceLocalBoundsSphereRadius	= 0.f;
 
 		Parameters.MeshPaintTextureDescriptor		= FUintVector2(0, 0);
 		Parameters.MaterialCacheDescriptor		    = 0;
@@ -233,6 +234,12 @@ public:
 		bHasInstanceLocalBounds = true;
 		Parameters.InstanceLocalBoundsCenter = InInstanceLocalBounds.GetCenter();
 		Parameters.InstanceLocalBoundsExtent = InInstanceLocalBounds.GetExtent();
+		return *this;
+	}
+
+	inline FPrimitiveUniformShaderParametersBuilder& InstanceLocalBoundsSphereRadius(float InSphereRadius)
+	{
+		Parameters.InstanceLocalBoundsSphereRadius = InSphereRadius;
 		return *this;
 	}
 

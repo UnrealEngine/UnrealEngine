@@ -109,6 +109,7 @@ struct FPrimitiveSceneData
 	uint		InstancePayloadExtensionSize;
 	float3		InstanceLocalBoundsCenter;
 	float3		InstanceLocalBoundsExtent;
+	float		InstanceLocalBoundsSphereRadius; // Sphere radius of the shared instance local bounds; 0 disables the sphere path in GPU instance LOD selection
 	float3		WireframeColor; // TODO: Should refactor out all editor data into a separate buffer
 	float3		PrimitiveColor; // TODO: Should refactor out all editor data into a separate buffer
 	uint		PackedNaniteFlags;
@@ -187,6 +188,7 @@ FPrimitiveSceneData GetPrimitiveDataFromUniformBuffer()
 	PrimitiveData.InstancePayloadExtensionSize		= Primitive.InstancePayloadExtensionSize;
 	PrimitiveData.InstanceLocalBoundsCenter			= Primitive.InstanceLocalBoundsCenter;
 	PrimitiveData.InstanceLocalBoundsExtent			= Primitive.InstanceLocalBoundsExtent;
+	PrimitiveData.InstanceLocalBoundsSphereRadius	= Primitive.InstanceLocalBoundsSphereRadius;
 	PrimitiveData.WireframeColor					= UnpackColorRGB24(Primitive.WireframeAndPrimitiveColor.x);
 	PrimitiveData.PrimitiveColor					= UnpackColorRGB24(Primitive.WireframeAndPrimitiveColor.y);
 	PrimitiveData.PackedNaniteFlags					= Primitive.PackedNaniteFlags;
@@ -461,7 +463,7 @@ FPrimitiveSceneData GetPrimitiveData(uint PrimitiveId)
 	PrimitiveData.WireframeColor						= UnpackColorRGB24(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).x);
 	PrimitiveData.PrimitiveColor						= UnpackColorRGB24(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).y);
 	PrimitiveData.PackedNaniteFlags						= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).z);
-	// 30.w is unused
+	PrimitiveData.InstanceLocalBoundsSphereRadius		= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 30).w;
 	PrimitiveData.InstanceDrawDistanceMinMaxSquared		= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 31).xy;
 	PrimitiveData.InstanceWPODisableDistanceSquared		= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 31).z;
 	PrimitiveData.NaniteRayTracingDataOffset			= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 31).w);

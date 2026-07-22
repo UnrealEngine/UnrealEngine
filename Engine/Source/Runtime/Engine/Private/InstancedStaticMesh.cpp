@@ -94,6 +94,13 @@ TAutoConsoleVariable<int32> CVarGpuLodSelection(
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { FGlobalComponentRecreateRenderStateContext Context; }),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarGpuLodUseSphereRadius(
+	TEXT("r.InstancedStaticMeshes.GpuLod.UseSphereRadius"),
+	1,
+	TEXT("GPU LOD selection uses the mesh bounding sphere radius, matching non-instanced static mesh LOD selection. Disable to use the bounding box half-diagonal."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { FGlobalComponentRecreateRenderStateContext Context; }),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarAllowCreateEmptyISMs(
 	TEXT("r.InstancedStaticMeshes.AllowCreateEmpty"),
 	0,
@@ -1490,9 +1497,19 @@ float FInstancedStaticMeshSceneProxy::GetLodScreenSizeScale() const
 
 float FInstancedStaticMeshSceneProxy::GetGpuLodInstanceRadius() const
 {
-	// Note that StaticMeshBounds.SphereRadius is a better fit, but doesn't match the value on the GPU used for LOD culling.
-	// That's because GPUScene drops the bounds sphere radius and uses the box. So we end up with the sphere encompassing the box, encompassing the sphere :(
-	return bUseGpuLodSelection ? StaticMeshBounds.BoxExtent.Length() : 0.f;
+	if (!bUseGpuLodSelection)
+	{
+		return 0.f;
+	}
+
+	if (CVarGpuLodUseSphereRadius.GetValueOnAnyThread() != 0)
+	{
+		// The sphere radius is the tighter bound and matches non-instanced static mesh LOD selection.
+		// This value also feeds the GPU side, which takes min(sphere, box half-diagonal) of the same bounds, so CPU and GPU selection agree (see FBoxCull::ScreenSize).
+		return FMath::Min(static_cast<float>(StaticMeshBounds.SphereRadius), static_cast<float>(StaticMeshBounds.BoxExtent.Length()));
+	}
+
+	return static_cast<float>(StaticMeshBounds.BoxExtent.Length());
 }
 
 FInstanceDataUpdateTaskInfo *FInstancedStaticMeshSceneProxy::GetInstanceDataUpdateTaskInfo() const

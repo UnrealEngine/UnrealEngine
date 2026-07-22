@@ -881,6 +881,8 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 		{
 			// Getting the static mesh bounds from element 0 should always be valid, even if instance data is GPU-only.
 			Builder.InstanceLocalBounds(InstanceSceneDataBuffers->GetInstanceLocalBounds(0));
+			// Same value the CPU LOD range computation consumes (FPrimitiveSceneInfo::GpuLodInstanceRadius), keeping GPU LOD selection in lockstep with the submitted LOD range.
+			Builder.InstanceLocalBoundsSphereRadius(GetGpuLodInstanceRadius());
 		}
 	}
 

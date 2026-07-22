@@ -235,6 +235,8 @@ struct FBoxCull
 	
 	float3		LocalBoxCenter;
 	float3		LocalBoxExtent;
+	// Optional local-space sphere radius bounding the same content as the box; 0 = unset. When set, ScreenSize() uses the tighter of the sphere and the box half-diagonal.
+	float		LocalSphereRadius;
 
 	float4		NonUniformScale;
 	float4x4	LocalToTranslatedWorld;
@@ -283,10 +285,11 @@ struct FBoxCull
 		const float4x4		InLocalToTranslatedWorld,
 		const float4x4		InPrevLocalToTranslatedWorld )
 	{
-		NaniteView		= InNaniteView;
-		LocalBoxCenter	= InLocalBoxCenter;
-		LocalBoxExtent	= InLocalBoxExtent;
-		NonUniformScale	= InNonUniformScale;
+		NaniteView			= InNaniteView;
+		LocalBoxCenter		= InLocalBoxCenter;
+		LocalBoxExtent		= InLocalBoxExtent;
+		LocalSphereRadius	= 0.;
+		NonUniformScale		= InNonUniformScale;
 
 		LocalToTranslatedWorld		= InLocalToTranslatedWorld;
 		PrevLocalToTranslatedWorld	= InPrevLocalToTranslatedWorld;
@@ -566,7 +569,12 @@ struct FBoxCull
 			// * ScreenMultiple has the inverse LODDistanceScale baked in, and so it doesn't need applying to the ScreenSize.
 			float3 CenterTranslatedWorld = mul(float4(LocalBoxCenter, 1.0f), LocalToTranslatedWorld).xyz;
 			float InstanceDrawDistSq = length2(CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld);
-			const float RadiusSq = length2( LocalBoxExtent * NonUniformScale.xyz );
+			float RadiusSq = length2( LocalBoxExtent * NonUniformScale.xyz );
+			if (LocalSphereRadius > 0.)
+			{
+				// The sphere is never larger than the sphere enclosing the scaled box, and matches what the C++ LOD range computation uses (see GetGpuLodInstanceRadius()).
+				RadiusSq = min(RadiusSq, Square(LocalSphereRadius * NonUniformScale.w));
+			}
 
 #if NANITE_CULLING_ENABLE_MIN_RADIUS_CULL
 			if (bMinScreenRadiusCull)

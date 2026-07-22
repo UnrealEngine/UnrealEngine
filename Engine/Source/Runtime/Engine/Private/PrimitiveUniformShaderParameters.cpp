@@ -164,11 +164,11 @@ void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& P
 	Store4(OutData, 28, PrimitiveUniformShaderParameters.InstanceLocalBoundsCenter, PrimitiveUniformShaderParameters.InstancePayloadDataOffset);
 	Store4(OutData, 29, PrimitiveUniformShaderParameters.InstanceLocalBoundsExtent, (PrimitiveUniformShaderParameters.InstancePayloadDataStride & 0x00FFFFFFu) | (PrimitiveUniformShaderParameters.InstancePayloadExtensionSize << 24u));
 
-	Store4(OutData, 30, 
-		PrimitiveUniformShaderParameters.WireframeAndPrimitiveColor.X, 
-		PrimitiveUniformShaderParameters.WireframeAndPrimitiveColor.Y, 
-		PrimitiveUniformShaderParameters.PackedNaniteFlags, 
-		0u /*unused*/ );
+	Store4(OutData, 30,
+		PrimitiveUniformShaderParameters.WireframeAndPrimitiveColor.X,
+		PrimitiveUniformShaderParameters.WireframeAndPrimitiveColor.Y,
+		PrimitiveUniformShaderParameters.PackedNaniteFlags,
+		PrimitiveUniformShaderParameters.InstanceLocalBoundsSphereRadius);
 
 	Store4(OutData, 31, 
 		PrimitiveUniformShaderParameters.InstanceDrawDistanceMinMaxSquared.X, 

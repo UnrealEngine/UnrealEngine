@@ -208,7 +208,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 		float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
 		float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
-		LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
+		const bool bHasDynamicMeshBounds = LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
 
 #if WITH_SHADERPRINT
 		float4 BoundsColor = all(LocalBoundsCenter == InstanceData.LocalBoundsCenter) ? ColorRed : ColorGreen;
@@ -241,6 +241,12 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 				InstanceData.NonUniformScale,
 				DynamicData.LocalToTranslatedWorld,
 				DynamicData.PrevLocalToTranslatedWorld );
+
+			// The primitive-level sphere radius only bounds the shared instance local bounds
+			if (!bHasDynamicMeshBounds && (InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_LOCAL_BOUNDS) == 0)
+			{
+				Cull.LocalSphereRadius = PrimitiveData.InstanceLocalBoundsSphereRadius;
+			}
 
 			Cull.bSkipWPODisableDistance |= DrawCommandDesc.bMaterialAlwaysEvaluatesWorldPositionOffset;
 

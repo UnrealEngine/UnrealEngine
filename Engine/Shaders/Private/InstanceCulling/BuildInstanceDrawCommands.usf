@@ -144,7 +144,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 
 	float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
 	float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
-	LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
+	const bool bHasDynamicMeshBounds = LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
 
 	uint ViewDataIndex = ViewIds[ViewIdIndex];
 
@@ -161,6 +161,12 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 			InstanceData.NonUniformScale,
 			DynamicData.LocalToTranslatedWorld,
 			DynamicData.PrevLocalToTranslatedWorld );
+
+		// The primitive-level sphere radius only bounds the shared instance local bounds
+		if (!bHasDynamicMeshBounds && (InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_LOCAL_BOUNDS) == 0)
+		{
+			Cull.LocalSphereRadius = PrimitiveData.InstanceLocalBoundsSphereRadius;
+		}
 
 #if !CULL_INSTANCES
 		Cull.bDistanceCull				= false;
