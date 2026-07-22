@@ -2869,7 +2869,8 @@ void FSequencer::NotifyMovieSceneDataChangedInternal()
 
 void FSequencer::NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChangeType )
 {
-	if (!GetFocusedMovieSceneSequence()->GetMovieScene())
+	UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	if (!FocusedSequence || !FocusedSequence->GetMovieScene())
 	{
 		if (RootSequence.IsValid())
 		{
