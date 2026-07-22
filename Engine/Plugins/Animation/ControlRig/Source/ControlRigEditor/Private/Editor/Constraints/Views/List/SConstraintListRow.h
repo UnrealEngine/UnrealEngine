@@ -10,6 +10,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+class SMenuAnchor;
 class STableViewBase;
 class UTickableConstraint;
 
@@ -66,6 +67,9 @@ private:
 	/** The item this row displays. */
 	TSharedPtr<FConstraintListItem> Item;
 	TSharedPtr<FConstraintsListViewModel> ViewModel;
+
+	/** Anchors the right-click context menu to the row so it re-fits on screen as its deferred-sized content grows. */
+	TSharedPtr<SMenuAnchor> ContextMenuAnchor;
 
 	/** Whether this row is selected; forwarded to the relationship widget. */
 	TAttribute<bool> IsSelected;
