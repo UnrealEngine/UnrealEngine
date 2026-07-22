@@ -4,6 +4,7 @@
 #include "Iris/Core/IrisCsv.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/Parse.h"
 
 namespace UE::Net
@@ -17,6 +18,14 @@ static FAutoConsoleVariableRef CVarUseIrisReplicationRef(TEXT("net.Iris.UseIrisR
 
 static bool bScheduleCreationDependenciesFirst = true;
 static FAutoConsoleVariableRef CVarScheduleCreationDependenciesFirst(TEXT("net.Iris.ScheduleCreationDependenciesFirst"), bScheduleCreationDependenciesFirst, TEXT("If enabled we will schedule an objects creation dependencies before the object if they are not confirmed as created."));
+
+#if UE_WITH_DSTM
+static bool bIrisGranularTransactions = true;
+static FAutoConsoleVariableRef CVarIrisGranularTransactions(
+	TEXT("net.Iris.GranularTransactions"),
+	bIrisGranularTransactions,
+	TEXT("If true (default) and bReplicateTransactionally is true, the Iris net update runs in smaller transactions; if false it uses one big transaction."));
+#endif
 
 }
 
@@ -48,8 +57,16 @@ bool IsSchedulingCreationDependenciesFirst()
 	return Private::CVars::bScheduleCreationDependenciesFirst;
 }
 
+bool ShouldReplicateIrisTransactionsGranularly()
+{
+#if UE_WITH_DSTM
+	return Private::CVars::bIrisGranularTransactions;
+#else
+	return true;
+#endif
 }
 
+}
 
 // Enable Iris category by default on servers
 CSV_DEFINE_CATEGORY(Iris, WITH_SERVER_CODE);

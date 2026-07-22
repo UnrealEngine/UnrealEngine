@@ -5,7 +5,10 @@
 #include "Misc/ScopeExit.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/CoreNetTypes.h"
+#include "UObject/RemoteExecutor.h"
+#include "AutoRTFM.h"
 
+#include "Iris/IrisConfig.h"
 #include "Iris/IrisConfigInternal.h"
 
 #include "Iris/Core/IrisCsv.h"
@@ -1901,8 +1904,12 @@ void UObjectReplicationBridge::PreSendUpdate()
 		FNetBitArrayView InitialPollListView(MakeNetBitArrayView(InitialPollList));
 		BuildPollList(InitialPollListView);
 
-		PreUpdate(InitialPollListView);
-		
+		// PreUpdate runs game-side PreReplication (e.g. GatherCurrentMovement), which dereferences the actor's attach-parent
+		// and owner - possibly remote - so run it transactionally when replicating transactionally, so a remote resolve
+		// aborts/retries PreUpdate rather than the whole update. Under the legacy blanket transaction this runs inline.
+		static const FName PreUpdateWorkName("Iris ObjectReplicationBridge::PreUpdate");
+		UE::RemoteExecutor::ConditionalExecuteTransactional(IsReplicatingTransactionally(), PreUpdateWorkName, [this, &InitialPollListView]() { PreUpdate(InitialPollListView); });
+
 		// PreUpdate is allowed to generate new objects, so the netrefhandlemanager bitarrays may have grown.
 		// Limit the size of the NetHandleManager list to the pre-grown array.
 		FNetBitArrayView CachedPollList(LocalNetRefHandleManager.GetPolledObjectsInternalIndices().GetData(), InitialNumBits);
@@ -2238,6 +2245,12 @@ void UObjectReplicationBridge::PollAndCopy(const UE::Net::FNetBitArrayView Objec
 	using namespace UE::Net::Private;
 
 	IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationBridge_PollAndCopy);
+
+#if UE_WITH_DSTM
+	// References in this codepath are FObjectPtr-backed with CPF_TObjectPtr, which can be copied without resolving.
+	checkf(!UE::Net::ShouldReplicateIrisTransactionsGranularly() || !AutoRTFM::IsTransactional(),
+		TEXT("UObjectReplicationBridge::PollAndCopy must run non-transactionally when net.Iris.GranularTransactions is enabled; it was entered while a transaction was active."));
+#endif
 
 	FObjectPoller::FInitParams PollerInitParams;
 	PollerInitParams.ObjectReplicationBridge = this;

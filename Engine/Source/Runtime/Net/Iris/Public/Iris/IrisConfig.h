@@ -23,6 +23,10 @@ IRISCORE_API EReplicationSystem GetUseIrisReplicationCmdlineValue();
 UE_EXPERIMENTAL(5.7, "Experimental and subject for removal.")
 IRISCORE_API bool IsSchedulingCreationDependenciesFirst();
 
+/** Returns whether Iris runs its transactional replication work as granular per-object/per-phase transactions. */
+UE_EXPERIMENTAL(5.9, "Experimental and subject for removal.")
+IRISCORE_API bool ShouldReplicateIrisTransactionsGranularly();
+
 }
 
 /* NetBitStreamReader/Writer validation support */

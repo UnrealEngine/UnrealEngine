@@ -565,34 +565,38 @@ public:
 		// Copy the state data of objects that were dirty this frame.
 		FNetBitArrayView DirtyObjectsToQuantize = NetRefHandleManager.GetDirtyObjectsToQuantize();
 
-		auto QuantizeFunction = [&ChangeMaskWriter, &Cache, &NetRefHandleManager, &QuantizedObjectCount, &SerializationContext](uint32 DirtyIndex)
+		auto QuantizeObject = [&ChangeMaskWriter, &Cache, &NetRefHandleManager, &QuantizedObjectCount, &SerializationContext](uint32 DirtyIndex)
 		{
 			QuantizedObjectCount += FReplicationInstanceOperationsInternal::QuantizeObjectStateData(ChangeMaskWriter, Cache, NetRefHandleManager, SerializationContext, DirtyIndex);
 		};
 
-		DirtyObjectsToQuantize.ForAllSetBits(QuantizeFunction);
-		// DirtyObjectsToQuantize is cleared in ResetObjectStateDirtiness
-
-		const uint32 ReplicationSystemId = ReplicationSystem->GetId();
-		UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystemId, ReplicationSystem.QuantizedObjectCount, QuantizedObjectCount, ENetTraceVerbosity::Trace);
-	}
-
-	void ExecuteQuantizeDirtyStateData(bool bTransact)
-	{
 #if UE_WITH_DSTM
-		if (bTransact && !AutoRTFM::IsTransactional())
+		// Granular path: an object with object references can resolve a (possibly remote) reference while quantizing, so run
+		// each such object as its own transaction via the RemoteExecutor. When the legacy blanket transaction is active IsTransactional()
+		// is true and we fall through to the inline loop.
+		if (ReplicationSystem->IsReplicatingTransactionally() && !AutoRTFM::IsTransactional())
 		{
-			static FName TransactionalWorkName("Iris FReplicationSystemImpl::QuantizeDirtyStateData");
-			UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this]()
-				{
-					QuantizeDirtyStateData();
-				});
+			static const FName QuantizeObjectWorkName("Iris QuantizeObject");
+			DirtyObjectsToQuantize.ForAllSetBits([&NetRefHandleManager, &QuantizeObject](uint32 DirtyIndex)
+			{
+				// Only objects with object references can resolve a (possibly remote) reference, so only they need a
+				// transaction; the rest run non-transactionally. EnqueueWork's bIsTransactional flag expresses both cases.
+				const FReplicationProtocol* Protocol = NetRefHandleManager.GetReplicatedObjectDataNoCheck(DirtyIndex).Protocol;
+				const bool bHasObjectReference = Protocol && EnumHasAnyFlags(Protocol->ProtocolTraits, EReplicationProtocolTraits::HasObjectReference);
+				UE::RemoteExecutor::EnqueueWork(QuantizeObjectWorkName, bHasObjectReference, [DirtyIndex, &QuantizeObject]() { QuantizeObject(DirtyIndex); });
+			});
+
+			UE::RemoteExecutor::ExecutePendingWork();
 		}
 		else
 #endif
 		{
-			QuantizeDirtyStateData();
+			DirtyObjectsToQuantize.ForAllSetBits(QuantizeObject);
 		}
+		// DirtyObjectsToQuantize is cleared in ResetObjectStateDirtiness
+
+		const uint32 ReplicationSystemId = ReplicationSystem->GetId();
+		UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystemId, ReplicationSystem.QuantizedObjectCount, QuantizedObjectCount, ENetTraceVerbosity::Trace);
 	}
 
 	void ResetObjectStateDirtiness()
@@ -1087,7 +1091,9 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 		Impl->UpdateDirtyObjectList();
 
 		// Update world locations. We need this to happen before both filtering and prioritization.
-		Impl->UpdateWorldLocations();
+		// Reads each replicated instance's world position, dereferencing (possibly remote) instance/root-component handles.
+		static const FName WorldLocationsWorkName("Iris UpdateWorldLocations");
+		UE::RemoteExecutor::ConditionalExecuteTransactional(IsReplicatingTransactionally(), WorldLocationsWorkName, [this]() { Impl->UpdateWorldLocations(); });
 
 		// Update filters, reduce the top-level scoped object list and set each connection's scope.
 		Impl->UpdateFiltering();
@@ -1104,8 +1110,8 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 			// Update conditionals
 			Impl->UpdateConditionals();
 
-			// Quantize dirty state data. We need this to happen before both filtering and prioritization
-			Impl->ExecuteQuantizeDirtyStateData(bReplicateTransactionally);
+			// Quantize dirty state data. We need this to happen before both filtering and prioritization.
+			Impl->QuantizeDirtyStateData();
 
 			// We must process all attachments to objects going out of scope before we update the scope
 			Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsGoingOutOfScope);
@@ -1137,7 +1143,9 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 
 	// Destroy objects pending destroy
 	{
-		Impl->UpdateUnresolvableReferenceTracking();
+		// ProcessQueuedBatches resolves queued object references, which can be remote.
+		static const FName UnresolvableReferenceTrackingWorkName("Iris UpdateUnresolvableReferenceTracking");
+		UE::RemoteExecutor::ConditionalExecuteTransactional(IsReplicatingTransactionally(), UnresolvableReferenceTrackingWorkName, [this]() { Impl->UpdateUnresolvableReferenceTracking(); });
 		InternalSys.GetNetRefHandleManager().DestroyObjectsPendingDestroy();
 	}
 }

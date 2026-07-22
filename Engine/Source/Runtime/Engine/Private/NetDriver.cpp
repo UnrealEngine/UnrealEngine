@@ -310,12 +310,14 @@ namespace UE::Net::Private
 		bAllowParallelNetTickAtRuntime,
 		TEXT("If true, NetConnection::Tick can be run in parallel. This is designed as a runtime disable flag to be used alongside config changes. To enable parallel tick, it also requires the NetDriver config bCanUseParallelNetConnectionTick=true and ReplicationSystemConfig bAllowParallelTasks=true."));
 	
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_DSTM
 	bool bServerReplicateActorsGranularTransactions = true;
 	static FAutoConsoleVariableRef CVarServerReplicateActorsGranularTransactions(
 		TEXT("net.ServerReplicateActorsGranularTransactions"),
 		bServerReplicateActorsGranularTransactions,
 		TEXT("If true and bReplicateTransactionally is true, ServerReplicateActors will use a transaction per connection instead of one transaction for the whole function."));
+#else
+	constexpr bool bServerReplicateActorsGranularTransactions = true;
 #endif
 
 	static void DumpActiveNetActors(UWorld* InWorld)
@@ -1129,24 +1131,16 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 		if (ReplicationSystem)
 		{
-			InternalIrisUpdateTransactional(DeltaSeconds);
+			InternalIrisUpdate(DeltaSeconds);
 		}
 		else if (ClientConnections.Num() > 0)
 		{
-#if UE_WITH_DSTM
-			if (bReplicateTransactionally && !UE::Net::Private::bServerReplicateActorsGranularTransactions)
-			{
-				static FName TransactionalWorkName("ServerReplicateActors");
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, DeltaSeconds]()
-				{
-					ServerReplicateActors(DeltaSeconds);
-				});
-			}
-			else
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+			static const FName TransactionalWorkName("UNetDriver::ServerReplicateActors");
+			const bool bExecuteTransactionally = (ShouldReplicateTransactionally() && !UE::Net::Private::bServerReplicateActorsGranularTransactions);
+			UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, TransactionalWorkName, [this, DeltaSeconds]()
 			{
 				ServerReplicateActors(DeltaSeconds);
-			}
+			});
 		}
 #endif // WITH_SERVER_CODE
 	}
@@ -1270,29 +1264,28 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 	UpdateNetworkLagState();
 }
 
-void UNetDriver::InternalIrisUpdateTransactional(float DeltaSeconds)
-{
-#if UE_WITH_DSTM
-	if (bReplicateTransactionally)
-	{
-		const FName TransactionalWorkName("UNetDriver::InternalIrisUpdate");
-		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, DeltaSeconds]()
-			{
-				InternalIrisUpdate(DeltaSeconds);
-			});
-	}
-	else
-#endif
-	{
-		InternalIrisUpdate(DeltaSeconds);
-	}
-}
-
 void UNetDriver::InternalIrisUpdate(float DeltaSeconds)
 {
-	UpdateIrisReplicationViews();
-	SendClientMoveAdjustments();
-	ReplicationSystem->NetUpdate(DeltaSeconds);
+	// Reminder: When not compiling with DSTM (RemoteExecutor) all of the ConditionalExecuteTransactional execute inline.
+	bool bExecuteTransactionally = ShouldReplicateTransactionally();
+
+	// These phases resolve per-connection references, so run them transactionally when replicating transactionally.
+	static const FName UpdateViewsAndMoveAdjustmentsName("UNetDriver::UpdateViewsAndMoveAdjustments");
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, UpdateViewsAndMoveAdjustmentsName, [this]()
+	{
+		UpdateIrisReplicationViews();
+		SendClientMoveAdjustments();
+	});
+
+#if UE_WITH_DSTM
+	bExecuteTransactionally = bExecuteTransactionally && !UE::Net::ShouldReplicateIrisTransactionsGranularly();
+#endif
+
+	static const FName NetUpdateName("UReplicationSystem::NetUpdate");
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, NetUpdateName, [this, DeltaSeconds]()
+	{
+		ReplicationSystem->NetUpdate(DeltaSeconds);
+	});
 }
 
 void UNetDriver::UpdateUnmappedObjects()
@@ -6219,31 +6212,14 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 	ReplicationFrame++;
 
 	int32 Updated = 0;
+	int32 NumClientsToTick = 0;
 
-#if UE_WITH_DSTM
-	const bool bUseGranularTransactions = (ShouldReplicateTransactionally() && UE::Net::Private::bServerReplicateActorsGranularTransactions);
-#else
-	constexpr bool bUseGranularTransactions = false;
-#endif
-
-	const int32 NumClientsToTick = [this, DeltaSeconds, bUseGranularTransactions]()
-		{
-			if (bUseGranularTransactions)
-			{
-				int32 LocalNumClientsToTick = 0;
-				static FName TransactionalWorkName("ServerReplicateActors_PrepConnections");
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, DeltaSeconds, &LocalNumClientsToTick]()
-					{
-						LocalNumClientsToTick = ServerReplicateActors_PrepConnections(DeltaSeconds);
-					});
-				return LocalNumClientsToTick;
-			}
-			else
-			{
-				return ServerReplicateActors_PrepConnections(DeltaSeconds);
-			}
-		}();
-
+	const bool bStartNewTransactions = (ShouldReplicateTransactionally() && !AutoRTFM::IsClosed());
+	static const FName PrepConnectionsName("ServerReplicateActors_PrepConnections");
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bStartNewTransactions, PrepConnectionsName, [this, DeltaSeconds, &NumClientsToTick]()
+	{
+		NumClientsToTick = ServerReplicateActors_PrepConnections(DeltaSeconds);
+	});
 
 	if ( NumClientsToTick == 0 )
 	{
@@ -6275,18 +6251,11 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 	};
 
 	// Build the consider list (actors that are ready to replicate)
-	if (bUseGranularTransactions)
-	{
-		static const FName TransactionalWorkName("ServerReplicateActors_BuildConsiderList");
-		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, ServerTickTime]()
-			{
-				ServerReplicateActors_BuildConsiderList(CurrentConsiderList, ServerTickTime);
-			});
-	}
-	else
+	static const FName BuildConsiderListName("ServerReplicateActors_BuildConsiderList");
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bStartNewTransactions, BuildConsiderListName, [this, ServerTickTime]()
 	{
 		ServerReplicateActors_BuildConsiderList(CurrentConsiderList, ServerTickTime);
-	}
+	});
 
 	TSet<UNetConnection*> ConnectionsToClose;
 
@@ -6357,14 +6326,14 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 				.bCPUSaturated = bCPUSaturated
 			};
 
-			if (bUseGranularTransactions)
+			if (bStartNewTransactions)
 			{
-				static const FName TransactionalWorkName("ServerReplicateActors_ForConnection");
-				UE::RemoteExecutor::EnqueueWork(TransactionalWorkName, true, [this, ConstParams = Params]()
-					{
-						UE::Net::FServerReplicateActors_ForConnectionParams Params = ConstParams;
-						ServerReplicateActors_ForConnection(Params);
-					});
+				static const FName ForConnectionName("ServerReplicateActors_ForConnection");
+				UE::RemoteExecutor::EnqueueWork(ForConnectionName, true, [this, ConstParams = Params]()
+				{
+					UE::Net::FServerReplicateActors_ForConnectionParams Params = ConstParams;
+					ServerReplicateActors_ForConnection(Params);
+				});
 			}
 			else
 			{
@@ -6378,7 +6347,7 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 		}
 	}
 
-	if (bUseGranularTransactions)
+	if (bStartNewTransactions)
 	{
 		UE::RemoteExecutor::ExecutePendingWork();
 	}

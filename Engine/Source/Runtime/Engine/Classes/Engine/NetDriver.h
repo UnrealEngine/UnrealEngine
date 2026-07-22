@@ -2519,7 +2519,6 @@ private:
 	void UpdateIrisReplicationViews() const;
 	void SendClientMoveAdjustments();
 	void PostDispatchSendUpdate();
-	void InternalIrisUpdateTransactional(float DeltaSeconds);
 	void InternalIrisUpdate(float DeltaSeconds);
 
 	/** Tell the registered NetAnalytics to send their analytics via the provider */
