@@ -916,8 +916,9 @@ public:
 	/**
 	 * Enable Copy-on-write for this data array, use in e.g., PreSceneUpdate for data arrays your extension will need previous data for.
 	 */
-	void EnableCopyOnWrite() 
+	void EnableCopyOnWrite()
 	{
+		check(IsInRenderingThread());
 		bEnableCopyOnWrite = true;
 	}
 

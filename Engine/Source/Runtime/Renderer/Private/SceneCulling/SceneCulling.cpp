@@ -2418,9 +2418,6 @@ public:
 		{
 			MarkInstancesForRemoval(Id, InstanceDataAllocations, PrimitiveStates);
 		}
-
-		// Request for use in update where we need both old and new values
-		Scene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
 	}
 
 	void ProcessPostSceneUpdate()
@@ -2788,7 +2785,10 @@ void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 	{
 		SC_DETAILED_LOGGING_SCOPE(SceneCulling.ActiveUpdaterImplementation.Get());
 
-		// Handle all removed primitives 
+		// Request for use in update where we need both old and new values.
+		SceneCulling.Scene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
+
+		// Handle all removed primitives
 		// Step 1. Mark all removed instances
 #if SC_ALLOW_ASYNC_TASKS
 		auto Parameters = SceneCulling.Scene.PrimitiveData.MakeParameters()
