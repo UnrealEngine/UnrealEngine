@@ -4,6 +4,7 @@
 
 #include "Templates/SubclassOf.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/InstancedStructContainer.h"
 #include "StructUtilsTestTypes.generated.h"
 
 USTRUCT()
@@ -257,4 +258,16 @@ struct FTestStructWithSubClassOf
 
 	UPROPERTY()
 	TSoftClassPtr<UBagTestObject1> SoftClassProperty;
+};
+
+USTRUCT()
+struct FTestStructInstancedStructContainerAndSentinel
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedStructContainer Container;
+
+	UPROPERTY()
+	int32 Sentinel = 0;
 };
