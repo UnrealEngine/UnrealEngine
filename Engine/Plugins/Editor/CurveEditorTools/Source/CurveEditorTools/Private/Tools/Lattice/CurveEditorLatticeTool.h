@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CurveModel.h"
 #include "Drag/LatticeDragOp.h"
 #include "Framework/DelayedDrag.h"
 #include "ICurveEditorToolExtension.h"
@@ -9,8 +10,6 @@
 #include "LatticeDeformer2D.h"
 #include "LatticeDeformerState.h"
 #include "LatticeFwd.h"
-#include "Mirror/LatticeEdgeTangentMirrorOp.h"
-#include "Mirror/LatticePointTangentMirrorOp.h"
 #include "Misc/CurveChangeListener.h"
 #include "Misc/CurveViewRebuildListener.h"
 #include "Misc/EnumClassFlags.h"

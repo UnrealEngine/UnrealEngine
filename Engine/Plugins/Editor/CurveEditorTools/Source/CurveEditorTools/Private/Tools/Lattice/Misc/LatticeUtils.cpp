@@ -115,10 +115,11 @@ TArray<FVector2D> GenerateControlPoints(int32 InNumCellsInX, int32 InNumCellsInY
 	const double DeltaY = (InTopRight.Y - InBottomLeft.Y) / static_cast<double>(InNumCellsInY);
 	for (int32 X = 0; X < NumPointsInWidth; ++X)
 	{
-		for (int32 Y = 0; Y < NumPointsInWidth; ++Y)
+		for (int32 Y = 0; Y < NumPointsInHeight; ++Y)
 		{
 			const int32 Index = MatrixIndicesToFlatIndex(X, Y, NumPointsInWidth);
-			const FVector2D ControlPosition(InBottomLeft.X + DeltaX * X, InBottomLeft.Y + DeltaY * Y);
+			const int32 InvertedY = InNumCellsInY - Y; // 0, 0 is the top left in the lattice matrix coords, but we're iterating from bottom-left
+			const FVector2D ControlPosition(InBottomLeft.X + DeltaX * X, InBottomLeft.Y + DeltaY * InvertedY);
 			ControlPoints[Index] = ControlPosition;
 		}
 	}
