@@ -336,7 +336,7 @@ void FTestCacheStore::Get(
 			FCacheRecordBuilder RecordBuilder(Request.Key);
 
 			const ECachePolicy RecordPolicy = Request.Policy.GetRecordPolicy();
-			if (EnumHasAnyFlags(CacheStorePolicy, RecordPolicy & ECachePolicy::Query))
+			if (EnumHasAnyFlags(CacheStorePolicy, RecordPolicy & ECachePolicy::Query) && RecordMap.Contains(Request.Key))
 			{
 				bOk = true;
 

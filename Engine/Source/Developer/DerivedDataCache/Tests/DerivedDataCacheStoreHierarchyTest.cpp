@@ -287,7 +287,7 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialNonDeterministicRecordPropagati
 	}
 }
 
-TEST_CASE("DerivedData::Cache::Hierarchy::StopPutStoreOnWritableStore", "[DerivedData]")
+TEST_CASE("DerivedData::Cache::Hierarchy::StopPutStore", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;
 	TUniquePtr<ICache> Hierarchy(CreateCacheStoreHierarchy(StoreOwner));
@@ -352,6 +352,221 @@ TEST_CASE("DerivedData::Cache::Hierarchy::StopPutStoreOnWritableStore", "[Derive
 		CHECK(Store1->GetTotalRequestCount() == 1);
 		REQUIRE(Store0->GetPutRequests().Num() == 1);
 		REQUIRE(Store1->GetPutRequests().Num() == 1);
+	}
+
+	SECTION("Put probes a read-only StopPutStore store and does not write past a hit")
+	{
+		ITestCacheStore* ReadOnly = CreateTestCacheStore(TEXT("ReadOnly"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::StopPutStore, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Writable = CreateTestCacheStore(TEXT("Writable"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		ReadOnly->AddRecord(Key, {Value0});
+
+		FCacheRecordBuilder RecordBuilder(Key);
+		RecordBuilder.AddValue(Value0);
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->Put({{{TEXTVIEW("StopPutStoreHit")}, RecordBuilder.Build(), ECachePolicy::Default, 12345}}, Owner, [](FCachePutResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+
+		// The put first issues an existence get to the read-only store and does not write to it.
+		CHECK(ReadOnly->GetGetRequests().Num() == 1);
+		CHECK(ReadOnly->GetPutRequests().Num() == 0);
+		CHECK(Writable->GetTotalRequestCount() == 0);
+
+		ReadOnly->ExecuteAsync();
+		Owner.Wait();
+
+		// The record was already present in the read-only store, so the put must not reach the writable store.
+		CHECK(ReadOnly->GetGetRequests().Num() == 1);
+		CHECK(ReadOnly->GetPutRequests().Num() == 0);
+		CHECK(Writable->GetTotalRequestCount() == 0);
+	}
+
+	SECTION("Put propagates past a read-only StopPutStore store on a miss")
+	{
+		// The read-only store does not contain the record, so the existence get misses and the put must proceed to
+		// the writable store.
+		ITestCacheStore* ReadOnly = CreateTestCacheStore(TEXT("ReadOnly"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::StopPutStore, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Writable = CreateTestCacheStore(TEXT("Writable"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		FCacheRecordBuilder RecordBuilder(Key);
+		RecordBuilder.AddValue(Value0);
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->Put({{{TEXTVIEW("StopPutStoreMiss")}, RecordBuilder.Build(), ECachePolicy::Default, 12345}}, Owner, [](FCachePutResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+
+		CHECK(ReadOnly->GetGetRequests().Num() == 1);
+		CHECK(Writable->GetTotalRequestCount() == 0);
+
+		ReadOnly->ExecuteAsync(); // Miss on the read-only store; the put descends to the writable store.
+		Writable->ExecuteAsync();
+		Owner.Wait();
+
+		// The record was not present in the read-only store, so the put must reach the writable store.
+		CHECK(ReadOnly->GetGetRequests().Num() == 1);
+		CHECK(ReadOnly->GetPutRequests().Num() == 0);
+		REQUIRE(Writable->GetPutRequests().Num() == 1);
+	}
+
+	SECTION("PutValue probes a read-only StopPutStore store and does not write past a hit")
+	{
+		// The value path shares the same probe logic as the record path; a hit likewise stops propagation.
+		ITestCacheStore* ReadOnly = CreateTestCacheStore(TEXT("ReadOnly"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::StopPutStore, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Writable = CreateTestCacheStore(TEXT("Writable"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		ReadOnly->AddValue(Key, Value0);
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->PutValue({{{TEXTVIEW("StopPutStoreValueHit")}, Key, Value0, ECachePolicy::Default, 12345}}, Owner, [](FCachePutValueResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+
+		CHECK(ReadOnly->GetGetValueRequests().Num() == 1);
+		CHECK(Writable->GetTotalRequestCount() == 0);
+
+		ReadOnly->ExecuteAsync();
+		Owner.Wait();
+
+		// The value was already present in the read-only store, so the put must not reach the writable store.
+		CHECK(ReadOnly->GetGetValueRequests().Num() == 1);
+		CHECK(ReadOnly->GetPutValueRequests().Num() == 0);
+		CHECK(Writable->GetTotalRequestCount() == 0);
+	}
+}
+
+TEST_CASE("DerivedData::Cache::Hierarchy::StopGetStore", "[DerivedData]")
+{
+	ICacheStoreOwner* StoreOwner = nullptr;
+	TUniquePtr<ICache> Hierarchy(CreateCacheStoreHierarchy(StoreOwner));
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId Value0(Id0, CreateHierarchyTestValue(0));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({3, 4, 5}))};
+
+	// Data retrieved from a store with StopGetStore is never stored to later stores, though it is still back-filled
+	// to earlier stores. Without the flag, a hit is also speculatively stored forward to later local stores (later
+	// remote stores are always skipped).
+
+	SECTION("A record get hit on a StopGetStore store is back-filled but not forwarded")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store | ECacheStoreFlags::StopGetStore, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		Store1->AddRecord(Key, {Value0});
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->Get({{{TEXTVIEW("StopGetStore")}, Key, ECachePolicy::Default, 12345}}, Owner, [](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Record.GetValues().Num() == 1);
+			CHECK(Algo::AllOf(Response.Record.GetValues(), &FValue::HasData));
+		});
+
+		Store0->ExecuteAsync(); // Miss; the get descends to Store1.
+		Store1->ExecuteAsync(); // Hit on the StopGetStore store.
+		Store0->ExecuteAsync(); // Flush the back-fill put to the earlier store.
+		Owner.Wait();
+
+		// The record is back-filled to the earlier store but not forwarded past the StopGetStore store.
+		REQUIRE(Store0->GetPutRequests().Num() == 1);
+		CHECK(Store1->GetGetRequests().Num() == 1);
+		CHECK(Store2->GetTotalRequestCount() == 0);
+	}
+
+	SECTION("A record get hit without StopGetStore is stored to later local stores")
+	{
+		// Sanity check: without StopGetStore on Store1, the retrieved record is stored both back to the earlier
+		// store and forward to the later local store.
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		Store1->AddRecord(Key, {Value0});
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->Get({{{TEXTVIEW("PropagateGetStore")}, Key, ECachePolicy::Default, 12345}}, Owner, [](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+
+		Store0->ExecuteAsync(); // Miss; the get descends to Store1.
+		Store1->ExecuteAsync(); // Hit; the record is queued to store to both the earlier and later stores.
+		Store0->ExecuteAsync(); // Flush the back-fill put to the earlier store.
+		Store2->ExecuteAsync(); // Flush the forward put to the later store.
+		Owner.Wait();
+
+		REQUIRE(Store0->GetPutRequests().Num() == 1);
+		CHECK(Store1->GetGetRequests().Num() == 1);
+		CHECK(Store2->GetGetRequests().Num() == 0);
+		REQUIRE(Store2->GetPutRequests().Num() == 1);
+	}
+
+	SECTION("A value get hit on a StopGetStore store is back-filled but not forwarded")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store | ECacheStoreFlags::StopGetStore, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		Store1->AddValue(Key, Value0);
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->GetValue({{{TEXTVIEW("StopGetStoreValue")}, Key, ECachePolicy::Default, 12345}}, Owner, [](FCacheGetValueResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Value.HasData());
+		});
+
+		Store0->ExecuteAsync(); // Miss; the get descends to Store1.
+		Store1->ExecuteAsync(); // Hit on the StopGetStore store.
+		Store0->ExecuteAsync(); // Flush the back-fill put to the earlier store.
+		Owner.Wait();
+
+		// The value is back-filled to the earlier store but not forwarded past the StopGetStore store.
+		REQUIRE(Store0->GetPutValueRequests().Num() == 1);
+		CHECK(Store1->GetGetValueRequests().Num() == 1);
+		CHECK(Store2->GetTotalRequestCount() == 0);
+	}
+
+	SECTION("A value get hit without StopGetStore is stored to later local stores")
+	{
+		// Sanity check: without StopGetStore on Store1, the retrieved value is stored both back to the earlier
+		// store and forward to the later local store.
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		Store1->AddValue(Key, Value0);
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->GetValue({{{TEXTVIEW("PropagateGetStoreValue")}, Key, ECachePolicy::Default, 12345}}, Owner, [](FCacheGetValueResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+
+		Store0->ExecuteAsync(); // Miss; the get descends to Store1.
+		Store1->ExecuteAsync(); // Hit; the value is queued to store to both the earlier and later stores.
+		Store0->ExecuteAsync(); // Flush the back-fill put to the earlier store.
+		Store2->ExecuteAsync(); // Flush the forward put to the later store.
+		Owner.Wait();
+
+		REQUIRE(Store0->GetPutValueRequests().Num() == 1);
+		CHECK(Store1->GetGetValueRequests().Num() == 1);
+		CHECK(Store2->GetGetValueRequests().Num() == 0);
+		REQUIRE(Store2->GetPutValueRequests().Num() == 1);
 	}
 }
 
