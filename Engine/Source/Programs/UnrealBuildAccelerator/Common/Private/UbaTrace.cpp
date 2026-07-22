@@ -568,16 +568,38 @@ namespace uba
 		writer.WriteLongString(prepared);
 	}
 
-	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs)
+	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs, const Vector<ProcessLogLine>* prevLogLines)
 	{
 		BinaryWriter::PreparedLongString prepared(breadcrumbs, 20);
-		u64 payload = 4 + GetStringWriteSize(reason.data, reason.count) + prevStatsSize + prepared.GetWriteSize();
+		u64 logSize = 0;
+		u32 lineCount = 0;
+		if (prevLogLines)
+			for (auto& line : *prevLogLines)
+			{
+				if (lineCount >= 100)
+					break;
+				++lineCount;
+				logSize += 1 + GetStringWriteSize(line.text.data(), line.text.size());
+			}
+		u64 payload = 4 + GetStringWriteSize(reason.data, reason.count) + 4 + prevStatsSize + prepared.GetWriteSize() + logSize + 1; // trailing 255 terminator
 		BEGIN_TRACE_ENTRY(ProcessEnvironmentUpdated, payload);
 		writer.WriteU32(processId);
 		writer.WriteString(reason);
-		//writer.WriteU32(prevExitCode); // TODO: Add this on next trace version update
+		writer.WriteU32(prevExitCode);
 		writer.WriteBytes(prevStats, prevStatsSize);
 		writer.WriteLongString(prepared);
+
+		u32 emitted = 0;
+		if (prevLogLines)
+			for (auto& line : *prevLogLines)
+			{
+				if (emitted >= lineCount)
+					break;
+				++emitted;
+				writer.WriteByte(line.type);
+				writer.WriteString(line.text);
+			}
+		writer.WriteByte(255);
 	}
 
 	void Trace::ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines)

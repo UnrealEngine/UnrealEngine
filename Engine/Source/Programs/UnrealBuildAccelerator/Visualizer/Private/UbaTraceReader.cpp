@@ -825,6 +825,9 @@ namespace uba
 			reader.ReadString(reason);
 			if (out.version < 15)
 				time = reader.Read7BitEncoded();
+			u32 prevExitCode = 0;
+			if (out.version >= 54)
+				prevExitCode = reader.ReadU32();
 			TraceView::ProcessLocation& active = findIt->second;
 			auto& session = GetSession(out, active.sessionIndex);
 
@@ -867,8 +870,19 @@ namespace uba
 					breadcrumbs = reader.ReadLongString();
 			}
 
+			if (out.version >= 54)
+			{
+				while (true)
+				{
+					auto type = (LogEntryType)reader.ReadByte();
+					if (type == 255)
+						break;
+					process.logLines.emplace_back(reader.ReadString(), type);
+				}
+			}
+
 			process.isReuse = true;
-			process.exitCode = 0u;
+			process.exitCode = prevExitCode;
 			process.stop = time;
 			process.bitmapDirty = true;
 			process.createFilesTime = processStats.createFile.time;
