@@ -80,8 +80,13 @@ void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOu
 	{
 		ENQUEUE_RENDER_COMMAND(BinkClose)([OldBnk, OldTextures](FRHICommandListImmediate& RHICmdList)
 		{
-			if (OldTextures) { OldTextures->Destroy(); }
+			// BinkClose must run BEFORE the texture buffers are freed: the bink async
+			// worker threads decode directly into the CPU buffers registered via
+			// BinkHLRegisterTextureBuffers, and BinkClose is what waits for any
+			// in-flight frame decode to finish. Freeing the buffers first lets the
+			// decoder scribble into freed memory (access violation on BinkTxx threads).
 			if (OldBnk) { BinkClose(OldBnk); }
+			if (OldTextures) { OldTextures->Destroy(); }
 		});
 	}
 }
