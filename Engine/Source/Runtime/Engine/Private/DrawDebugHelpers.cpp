@@ -49,16 +49,16 @@ namespace UE::Private
 #if UE_DEBUG_RENDERING_ENABLED
 	/**
 	 * Opt-in fast path: route one-shot non-persistent DrawDebug* calls through UE::DebugDraw::* instead of ULineBatchComponent.
-	 * Default off until the migration's validation gates pass (see DebugDraw doc, Open work item #2).
-	 * Flip default to true once each shape that backs the IDebugDrawShapeSink interface has been audited for visual parity.
+	 * On by default: every shape backing the IDebugDrawShapeSink interface was audited for visual parity against the legacy LineBatcher before the flip.
+	 * Set DrawDebugHelpers.UseShaderPipeline 0 to force the legacy path.
 	 */
-	static bool bDrawDebugUseShaderPipeline = false;
+	static bool bDrawDebugUseShaderPipeline = true;
 	static FAutoConsoleVariableRef CVarDrawDebugUseShaderPipeline(
 		TEXT("DrawDebugHelpers.UseShaderPipeline"),
 		bDrawDebugUseShaderPipeline,
 		TEXT("If true, one-shot non-persistent DrawDebug* helpers short-circuit into UE::DebugDraw::* (post-tonemap shader pipeline) instead of ULineBatchComponent (pre-PP).\n")
 		TEXT("Persistent / lifetime / dedicated-server / non-rendering-build calls always fall through to the legacy LineBatcher path.\n")
-		TEXT("Default false; flip after each shape's visual parity is validated."),
+		TEXT("Default true (validated for visual parity); set 0 to force the legacy ULineBatchComponent path."),
 		ECVF_Default);
 #endif // UE_DEBUG_RENDERING_ENABLED
 
@@ -669,7 +669,6 @@ void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radi
 
 		// Sign convention (AxisY * -Sin + DirectionNorm * Cos) matches the legacy LineBatcher path below verbatim.
 		// The FQuat overload uses a different basis (AxisX * Cos + AxisY * Sin) and parameterizes a different plane - not equivalent to this one.
-		// Exercised by DebugDrawValidationComponent's DrawDebugCircleArcDir row (the FQuat overload is a separate row).
 		TArray<IDebugDrawShapeSink::FLineSegment, TInlineAllocator<16>> ArcSegments;
 		ArcSegments.Reserve(SegmentCount);
 		float Angle = -AngleWidth;

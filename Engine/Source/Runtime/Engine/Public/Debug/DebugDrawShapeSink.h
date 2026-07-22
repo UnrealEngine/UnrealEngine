@@ -35,7 +35,8 @@ namespace UE::DebugDraw
  * a one-shot, single-frame submission and forward straight to UE::DebugDraw::*.
  *
  * DepthPriority is passed as uint8 (SDPG_World / SDPG_Foreground) so this header stays free of any DebugDraw plugin types.
- * The plugin-side implementation maps SDPG_Foreground to AlwaysOnTop and everything else to WorldDepth.
+ * The plugin-side implementation maps SDPG_World to WorldDepth and everything else to AlwaysOnTop, mirroring the legacy element-level routing (FSimpleElementCollector)
+ * so out-of-enum values from public DrawDebug* callers (e.g. SDPG_MAX) keep their legacy draw-on-top behavior.
  */
 class IDebugDrawShapeSink : public IModularFeature
 {

@@ -24,15 +24,16 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 	static TArray<AVisualLoggerRenderingActorBase*> GTimelineSources;
 	static FDelegateHandle GTimelineDispatchHandle;
 
-	// A/B gate for the SVisualLogger shader-pipeline migration; off until validated against the legacy scene-proxy path.
+	// A/B gate for the SVisualLogger shader-pipeline migration; on by default, validated against the legacy scene-proxy path.
 	// When 1, CreateDebugSceneProxy returns nullptr and the module-level "VisLog" UDebugDrawService callback emits shapes + labels via IDebugDrawShapeSink (-> UE::DebugDraw::* + FLabelPool).
 	// Single toggle: shapes and labels migrate together since the routing change is identical.
 	static TAutoConsoleVariable<int32> CVarUseShaderPipeline(
 		TEXT("vislog.UseShaderPipeline"),
-		0,
+		1,
 		TEXT("SVisualLogger replay routing.\n")
-		TEXT("  0 = scene-proxy path (default; PDI->DrawLine + FMesh for shapes, FDebugDrawDelegateHelper::DrawDebugLabels via UCanvas for labels).\n")
-		TEXT("  1 = shader pipeline (UE::DebugDraw::* via IDebugDrawShapeSink) per-frame submission; labels route through FLabelPool and respect vislog.MaxLabelsPerFrame.\n")
+		TEXT("  0 = scene-proxy path (PDI->DrawLine + FMesh for shapes, FDebugDrawDelegateHelper::DrawDebugLabels via UCanvas for labels).\n")
+		TEXT("  1 = shader pipeline (default; UE::DebugDraw::* via IDebugDrawShapeSink) per-frame submission;\n")
+		TEXT("      labels route through FLabelPool and respect UE.DebugDraw.Label.MaxPerFrame.\n")
 		TEXT("Live; the on-changed callback dirties every UVisualLoggerRenderingComponent so the proxy rebuilds with the new gate value.\n")
 		TEXT("No manual MarkComponentsRenderStateDirty needed.\n")
 		TEXT("Auto-falls back to the scene-proxy path (CVar effectively 0) when no IDebugDrawShapeSink implementation is registered - e.g. the DebugDraw plugin is disabled."),

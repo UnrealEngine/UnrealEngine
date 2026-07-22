@@ -19,17 +19,9 @@ namespace UE::DebugDraw::Private
 {
 	FORCEINLINE EDepthTest TranslateDepthPriority(const uint8 DepthPriority)
 	{
-		switch (DepthPriority)
-		{
-		case SDPG_Foreground:
-			return EDepthTest::AlwaysOnTop;
-		case SDPG_World:
-			return EDepthTest::WorldDepth;
-		default:
-			// Reachable only on a future SDPG_ value that we have not mapped yet; surface the gap in dev builds, fall back to WorldDepth in shipping.
-			checkNoEntry();
-			return EDepthTest::WorldDepth;
-		}
+		// Mirrors the legacy element-level routing (FSimpleElementCollector::DrawLine): SDPG_World depth-tests, everything else draws on top.
+		// DepthPriority arrives from the public DrawDebug* surface and shipping callers do pass out-of-enum values (e.g. SDPG_MAX), so no assert on unmapped input.
+		return DepthPriority == SDPG_World ? EDepthTest::WorldDepth : EDepthTest::AlwaysOnTop;
 	}
 
 	/**

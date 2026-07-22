@@ -118,7 +118,15 @@ FDebugRenderSceneProxy* UVisualLoggerRenderingComponent::CreateDebugSceneProxy()
 			VLogSceneProxy->Circles.Append(Shapes.Circles);
 			VLogSceneProxy->Boxes.Append(Shapes.Boxes);
 			VLogSceneProxy->Meshes.Append(Shapes.Meshes);
-			VLogSceneProxy->Cones.Append(Shapes.Cones);
+			// FTimelineDebugShapes cone angles are radians (UE_VLOG_CONE producers and the shader sink both use radians).
+			// FCone::Draw -> DrawWireCone is the one consumer that reads degrees, so convert at ingestion.
+			VLogSceneProxy->Cones.Reserve(VLogSceneProxy->Cones.Num() + Shapes.Cones.Num());
+			for (FDebugRenderSceneProxy::FCone Cone : Shapes.Cones)
+			{
+				Cone.Angle1 = FMath::RadiansToDegrees(Cone.Angle1);
+				Cone.Angle2 = FMath::RadiansToDegrees(Cone.Angle2);
+				VLogSceneProxy->Cones.Add(Cone);
+			}
 			VLogSceneProxy->Texts.Append(Shapes.Texts);
 			VLogSceneProxy->Cylinders.Append(Shapes.Cylinders);
 			VLogSceneProxy->ArrowLines.Append(Shapes.Arrows);
@@ -243,11 +251,15 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 
 	if (bAddEntryLocationPointer)
 	{
-		constexpr float Length = 100;
+		constexpr float Length = 100.0f;
+		// Radians, like every cone in FTimelineDebugShapes; CreateDebugSceneProxy converts to the scene proxy's degrees convention at ingestion.
+		const float PointerAngle = FMath::DegreesToRadians(5.0f);
 		const FVector DirectionNorm = FVector::UpVector;
-		FVector YAxis, ZAxis;
+		FVector YAxis;
+		FVector ZAxis;
 		DirectionNorm.FindBestAxisVectors(YAxis, ZAxis);
-		DebugShapes.Cones.Add(FDebugRenderSceneProxy::FCone(FScaleMatrix(FVector(Length)) * FMatrix(DirectionNorm, YAxis, ZAxis, Entry->Location), 5, 5, FColor::Red));
+		const FMatrix ConeToWorld = FScaleMatrix(FVector(Length)) * FMatrix(DirectionNorm, YAxis, ZAxis, Entry->Location);
+		DebugShapes.Cones.Add(FDebugRenderSceneProxy::FCone(ConeToWorld, PointerAngle, PointerAngle, FColor::Red));
 	}
 
 	if (DebugShapes.LogEntriesPath.Num())
