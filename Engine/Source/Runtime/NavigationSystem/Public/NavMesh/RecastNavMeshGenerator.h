@@ -1072,12 +1072,41 @@ protected:
 		FNavigationDirtyArea DirtyArea;
 		bool bTileWasAlreadyAdded = false;
 	};
-	
+
 	/** Used internally, when LogNavigationDirtyArea is VeryVerbose, to log the number of tiles a dirty area is requesting. */
 	NAVIGATIONSYSTEM_API void LogDirtyAreas(const UObject& OwnerNav,
 		const TMap<FPendingTileElement, TArray<FNavigationDirtyAreaPerTileDebugInformation>>& DirtyAreasDebuggingInformation) const;
 
-#endif
+	/** Aggregated statistics for a single dirty-area source over this generator's lifetime. */
+	struct FNavigationDirtyAreaSourceStats
+	{
+		/** Description of the source. */
+		FString SourceDescription;
+		/** Number of times the source dirtied the navmesh. */
+		int32 DirtyCount = 0;
+		/** Total number of tile dirty marks triggered by this source. (Note: The same tile re-marked as dirty by overlapping or repeated events is counted each time.) */
+		int32 TotalTileDirtyMarks = 0;
+	};
+
+	/** Per-source dirty-area statistics keyed by NavigationElementHandle  */
+	TMap<FNavigationElementHandle, FNavigationDirtyAreaSourceStats> DirtyAreaSourceStats;
+
+	/** Tile dirty marks count per minute threshold above which a source is included in the LogDirtyAreasSummary warning ; a negative value disables it. */
+	int32 DirtyAreaTileDirtyMarksPerMinuteWarningThreshold = -1;
+
+	/** Minimum game duration in minutes required before LogDirtyAreasSummary logs anything. */
+	float DirtyAreaSummaryMinGameDurationMinutes = 1.f;
+
+	/** The last cached game time in seconds. Used to compute the DirtyAreaTileCount per minute. */
+	double CachedGameTimeSeconds = 0;
+
+	/** Cached name of the owning navmesh, so LogDirtyAreasSummary can report it even when the owner may be gone. */
+	FString CachedNavMeshName;
+
+	/** Logs, per source that caused more dirty tile marks per minute than DirtyAreaTileDirtyMarksPerMinuteWarningThreshold, how many times it dirtied the navmesh and how many tile dirty marks it caused over this generator's lifetime. */
+	NAVIGATIONSYSTEM_API void LogDirtyAreasSummary() const;
+
+#endif // !UE_BUILD_SHIPPING
 	
 protected:
 	friend ARecastNavMesh;

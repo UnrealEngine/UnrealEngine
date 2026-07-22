@@ -753,6 +753,8 @@ UNavigationSystemV1::UNavigationSystemV1(const FObjectInitializer& ObjectInitial
 	, bWholeWorldNavigable(false)
 	, bSkipAgentHeightCheckWhenPickingNavData(false)
 	, DirtyAreaWarningSizeThreshold(-1.0f)
+	, DirtyAreaSummaryMinGameDurationMinutes(1.f)
+	, DirtyAreaTileDirtyMarksPerMinuteWarningThreshold(-1)
 	, GatheringNavModifiersWarningLimitTime(-1.0f)
 	, BuildBounds(EForceInit::ForceInit)
 	, OperationMode(FNavigationSystemRunMode::InvalidMode)

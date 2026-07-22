@@ -410,6 +410,14 @@ protected:
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = NavigationSystem, meta = (ClampMin = "-1.0", UIMin = "-1.0"))
 	float DirtyAreaWarningSizeThreshold;
 
+	/** 1 by default, minimum game duration in minutes required before the dirty area summary is logged at end of game */
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = NavigationSystem, meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float DirtyAreaSummaryMinGameDurationMinutes;
+
+	/** -1 by default, if set to a positive value a per-source summary is logged at end of game for each source that dirtied more tiles per minute than this threshold */
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = NavigationSystem, meta = (ClampMin = "-1", UIMin = "-1"))
+	int32 DirtyAreaTileDirtyMarksPerMinuteWarningThreshold;
+
 	/** -1.0f by default, if set to a positive value, all calls to GetNavigationData will be timed and compared to it. 
 	*	Over the limit calls will be logged as warnings. 
 	*	In seconds. Non-shipping build only.
@@ -994,6 +1002,8 @@ public:
 	NAVIGATIONSYSTEM_API bool HasDirtyAreasQueued() const;
 	NAVIGATIONSYSTEM_API int32 GetNumDirtyAreas() const;
 	float GetDirtyAreaWarningSizeThreshold() const { return DirtyAreaWarningSizeThreshold; }
+	float GetDirtyAreaSummaryMinGameDurationMinutes() const { return DirtyAreaSummaryMinGameDurationMinutes; }
+	int32 GetDirtyAreaTileDirtyMarksPerMinuteWarningThreshold() const { return DirtyAreaTileDirtyMarksPerMinuteWarningThreshold; }
 
 	const FNavigationOctree* GetNavOctree() const { return DefaultOctreeController.GetOctree(); }
 	FNavigationOctree* GetMutableNavOctree() { return DefaultOctreeController.GetMutableOctree(); }

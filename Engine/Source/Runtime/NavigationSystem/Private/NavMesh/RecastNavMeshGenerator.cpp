@@ -5789,6 +5789,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS	// Needed for ActiveTiles
 FRecastNavMeshGenerator::~FRecastNavMeshGenerator()
 {
 	UE_CLOGF(RunningDirtyTiles.Num() > 0, LogNavigation, Log, "Discarding %d build tasks", RunningDirtyTiles.Num());
+#if !UE_BUILD_SHIPPING
+	UE_SUPPRESS(LogNavigationDirtyArea, Warning,
+	{
+		LogDirtyAreasSummary();
+	});
+#endif // !UE_BUILD_SHIPPING
 	CancelBuild();
 	DEC_DWORD_STAT_BY( STAT_NavigationMemory, sizeof(*this) );
 }
@@ -7416,7 +7422,7 @@ void FRecastNavMeshGenerator::LogDirtyAreas(const UObject& OwnerNav,
 	for (const auto& [DirtyArea, NewlyAddedDirtyTiles, TotalDirtyTiles] : DirtyAreaToDirtyTilesCount)
 	{
 		const FVector2D BoundsSize(DirtyArea.Bounds.GetSize());
-		
+
 		UE_LOGF(LogNavigationDirtyArea, VeryVerbose,
 			"(navmesh: %-30ls) Dirty area trying to dirty %2d tiles (out of which %2d are newly added/not pending) | Source = %ls | Bounds size = %ls)",
 			*GetNameSafe(GetOwner()), TotalDirtyTiles, NewlyAddedDirtyTiles, *DirtyArea.GetSourceDescription(), *BoundsSize.ToString());
@@ -7425,7 +7431,35 @@ void FRecastNavMeshGenerator::LogDirtyAreas(const UObject& OwnerNav,
 			TEXT("Tiles %d (new: %d), Source: %s"), TotalDirtyTiles, NewlyAddedDirtyTiles, *DirtyArea.GetSourceDescription());
 	}
 }
-#endif
+
+void FRecastNavMeshGenerator::LogDirtyAreasSummary() const
+{
+	if (DirtyAreaTileDirtyMarksPerMinuteWarningThreshold < 0 || CachedGameTimeSeconds <= 0)
+	{
+		return;
+	}
+
+	const double GameTimeMinutes = CachedGameTimeSeconds / 60.;
+	if (GameTimeMinutes < DirtyAreaSummaryMinGameDurationMinutes)
+	{
+		// Game was too short to draw meaningful conclusions from the per-minute rates.
+		return;
+	}
+
+	for (const TPair<FNavigationElementHandle, FNavigationDirtyAreaSourceStats>& SourceStatsPair : DirtyAreaSourceStats)
+	{
+		// Only report sources that caused more tile dirty marks per minute than the configured threshold.
+		const FNavigationDirtyAreaSourceStats& SourceStats = SourceStatsPair.Value;
+		const double TilesPerMinute = SourceStats.TotalTileDirtyMarks / GameTimeMinutes;
+		if (TilesPerMinute > DirtyAreaTileDirtyMarksPerMinuteWarningThreshold)
+		{
+			UE_LOGF(LogNavigationDirtyArea, Warning,
+				"(navmesh: %-30ls) Source dirtied the navmesh %d time(s) for a total of %d tile dirty mark(s) over %.2f minutes (%.1f tiles/minute, threshold: %d tiles/minute) | Source = %ls",
+				*CachedNavMeshName, SourceStats.DirtyCount, SourceStats.TotalTileDirtyMarks, GameTimeMinutes, TilesPerMinute, DirtyAreaTileDirtyMarksPerMinuteWarningThreshold, *SourceStats.SourceDescription);
+		}
+	}
+}
+#endif // !UE_BUILD_SHIPPING
 
 ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecastTileGenerator& TileGenerator, TArray<FNavTileRef>& OutResultTileRefs)
 {
@@ -7943,6 +7977,31 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 								*GetNameSafe(GetOwner()), PendingTilesMarked, *DirtyArea.GetSourceDescription(),
 								*AdjustedAreaBoundsSize.ToString(), NavSys->GetDirtyAreaWarningSizeThreshold());
 						}
+
+						// Accumulate per-source dirty stats over this generator's lifetime, logged in LogDirtyAreasSummary.
+						if (NavSys && NavSys->GetDirtyAreaTileDirtyMarksPerMinuteWarningThreshold() >= 0 && !NavSys->IsNavigationBuildingLocked())
+						{
+							// Cache the thresholds and game time so LogDirtyAreasSummary can still be called even when World/NavSys may be gone.
+							DirtyAreaTileDirtyMarksPerMinuteWarningThreshold = NavSys->GetDirtyAreaTileDirtyMarksPerMinuteWarningThreshold();
+							DirtyAreaSummaryMinGameDurationMinutes = NavSys->GetDirtyAreaSummaryMinGameDurationMinutes();
+							CachedGameTimeSeconds = GetWorld()->GetTimeSeconds();
+							if (CachedNavMeshName.IsEmpty())
+							{
+								CachedNavMeshName = GetNameSafe(GetOwner());
+							}
+
+							if (const FNavigationElement* SourceElement = DirtyArea.OptionalSourceElement.Get())
+							{
+								FNavigationDirtyAreaSourceStats* SourceStats = DirtyAreaSourceStats.Find(SourceElement->GetHandle());
+								if (SourceStats == nullptr)
+								{
+									SourceStats = &DirtyAreaSourceStats.Add(SourceElement->GetHandle());
+									SourceStats->SourceDescription = SourceElement->GetFullName();
+								}
+								SourceStats->DirtyCount++;
+								SourceStats->TotalTileDirtyMarks += static_cast<int32>(PendingTilesMarked);
+							}
+						}
 					}
 				});
 #endif // !UE_BUILD_SHIPPING
@@ -7950,7 +8009,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 			} // QUICK_SCOPE_CYCLE_COUNTER(STAT_RecastNavMeshGenerator_DirtyArea);
 		}
 	}
-	
+
 	int32 NumTilesMarked = DirtyTiles.Num();
 
 	{
