@@ -294,15 +294,8 @@ namespace UE::MTF::E2E
 				return;
 			}
 
-			if (!UE::MTF::AreTimeoutsSuppressed())
-			{
-				const double LastActivity = FMath::Max(Slot.SpawnTime, GetLastStdoutTime(Slot.RoleTag));
-				if (Now - LastActivity > WorkerSilentSeconds)
-				{
-					KillSlotForSilentTimeout(SlotIndex, WorkerSilentSeconds, TEXT("no stdout activity within"));
-					return;
-				}
-			}
+			// Stdout silence is not death here: the controller's view of worker stdout lags under load while the
+			// worker is alive and progressing. Process exit is caught above; the init ceiling bounds a stuck worker.
 		}
 
 		if (Slot.State == EWarmPoolSlotState::Resetting && WireSession.IsValid())
