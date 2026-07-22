@@ -75,12 +75,6 @@ public class MeshUtilities : ModuleRules
         AddEngineThirdPartyPrivateStaticDependencies(Target, "QuadricMeshReduction");
         AddEngineThirdPartyPrivateStaticDependencies(Target, "MikkTSpace");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "nvTessLib");
-
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-            AddEngineThirdPartyPrivateStaticDependencies(Target, "DX9");
-		}
-
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree");
 	}
 }
