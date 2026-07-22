@@ -8228,30 +8228,37 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 		return false;
 	}
 
+	FActiveFrameID SelectedFrameID = FActiveFrameID::Invalid;
+	bool bIsNewFrame = true;
+
 	// Do we have an existing frame.
 	// Do not use the transition override selection rules. A transition outside the frame should not impact the current frame.
 	const EStateTreeStateSelectionRules StateSelectionRules = LinkStateFrameHandle.GetStateTree()->GetStateSelectionRules();
-	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameHandle, StateSelectionRules);
-	if (SelectedFrame && !SelectedFrame->HasRoot(LinkStateFrameHandle))
+	if (FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameHandle, StateSelectionRules))
 	{
-		if (Args.Behavior == ESelectStateBehavior::Forced)
+		SelectedFrameID = SelectedFrame->FrameID;
+		if (!SelectedFrame->HasRoot(LinkStateFrameHandle))
 		{
-			SelectedFrame = nullptr;
+			if (Args.Behavior == ESelectStateBehavior::Forced)
+			{
+				SelectedFrame = nullptr;
+			}
+			else
+			{
+				STATETREE_LOG(Error, TEXT("%hs: The frame '%s' from '%s' does not have the same root as the active frame. '%s' using StateTree '%s'."),
+					__FUNCTION__,
+					*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
+					*GetStateStatusString(Exec),
+					*Owner.GetName(),
+					*NextStateTree->GetFullName()
+				);
+				return false;
+			}
 		}
-		else
-		{
-			STATETREE_LOG(Error, TEXT("%hs: The frame '%s' from '%s' does not have the same root as the active frame. '%s' using StateTree '%s'."),
-				__FUNCTION__,
-				*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
-				*GetStateStatusString(Exec),
-				*Owner.GetName(),
-				*NextStateTree->GetFullName()
-			);
-			return false;
-		}
+		
+		bIsNewFrame = SelectedFrame == nullptr;
 	}
 
-	const bool bIsNewFrame = SelectedFrame == nullptr;
 	if (bIsNewFrame)
 	{
 		// Collect external data if needed
@@ -8289,11 +8296,10 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 
 		NewFrame.StateParameterDataHandle = NewFrame.StateTree->GetStateFromHandle(NewFrame.RootState)->ParameterDataHandle;
 		NewFrame.StateParameterDataFrameID = NewFrame.FrameID;
-
-		SelectedFrame = &NewFrame;
+		SelectedFrameID = NewFrame.FrameID;
 	}
 
-	OutSelectionResult->SelectedFrames.Add(SelectedFrame->FrameID);
+	OutSelectionResult->SelectedFrames.Add(SelectedFrameID);
 
 	if (bIsNewFrame)
 	{
@@ -8301,8 +8307,8 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 		const FStateTreeExecutionFrame* NextParentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextParentFrame);
 
-		FStateTreeExecutionFrame* NextFrame = FindMutableExecutionFrame(SelectedFrame->FrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
-		check(NextFrame && SelectedFrame == NextFrame);
+		FStateTreeExecutionFrame* NextFrame = FindMutableExecutionFrame(SelectedFrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+		check(NextFrame && SelectedFrameID == NextFrame->FrameID);
 
 		// Start global tasks and evaluators temporarily, so that their data is available already during select.
 		const EStateTreeRunStatus StartResult = StartTemporaryEvaluatorsAndGlobalTasks(NextParentFrame, *NextFrame);
@@ -8317,7 +8323,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 			);
 
 			StopTemporaryEvaluatorsAndGlobalTasks(NextParentFrame, *NextFrame, StartResult);
-			CleanFrame(Exec, SelectedFrame->FrameID);
+			CleanFrame(Exec, SelectedFrameID);
 
 			OutSelectionResult->SelectedFrames.Pop();
 			return false;
@@ -8330,7 +8336,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	NewArgs.SelectionRules = StateSelectionRules;
 	const FSelectStateInternalArguments NewInternalArgs = FSelectStateInternalArguments{
 		.MissingActiveStates = bIsNewFrame ? TArrayView<const FActiveState>() : InternalArgs.MissingActiveStates,
-		.MissingSourceFrameID = SelectedFrame->FrameID,
+		.MissingSourceFrameID = SelectedFrameID,
 		.MissingSourceStates = TArrayView<const FActiveState>(),
 		.MissingStatesToReachTarget = bHasMissingState ? InternalArgs.MissingStatesToReachTarget : MakeConstArrayView(&RootState, 1)
 	};
@@ -8346,7 +8352,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 
 			constexpr EStateTreeRunStatus CompletionStatus = EStateTreeRunStatus::Stopped;
 			StopTemporaryEvaluatorsAndGlobalTasks(NextParentFrame, *NextFrame, CompletionStatus);
-			CleanFrame(Exec, SelectedFrame->FrameID);
+			CleanFrame(Exec, SelectedFrameID);
 		}
 		OutSelectionResult->SelectedFrames.Pop();
 	}
