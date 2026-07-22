@@ -782,8 +782,19 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 				TSharedPtr<SWidget> ValueWidget = DefaultProperty->CreatePropertyValueWidgetWithCustomization(DetailBuilder.GetDetailsViewSharedPtr().Get());
 
+				// Group each variable under the category the user gave it, which lives on the
+				// property as "Category" metadata. The categories in OriginalCategoryNames come
+				// from the compiled class and stay stale until the next recompile, so using them
+				// would leave a re-categorized variable stuck under its old header.
+				// A variable with no category has empty metadata and falls back to the original
+				// class-derived category ("Default").
+				const FString PropertyCategory = Property->GetMetaData(TEXT("Category"));
+				IDetailCategoryBuilder& TargetCategory = PropertyCategory.IsEmpty()
+					? Category
+					: DetailBuilder.EditCategory(FName(*PropertyCategory), FText::FromString(PropertyCategory));
+
 				const bool bShowChildren = true;
-				Category.AddProperty(DefaultProperty).CustomWidget(bShowChildren)
+				TargetCategory.AddProperty(DefaultProperty).CustomWidget(bShowChildren)
 				.NameContent()
 				[
 					DefaultProperty->CreatePropertyNameWidget()
