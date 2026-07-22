@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -43,7 +44,8 @@ namespace UnrealToolbox
 					byte[] data = FileReference.ReadAllBytes(_file);
 					if (!data.SequenceEqual(_data))
 					{
-						_current = JsonSerializer.Deserialize<T>(data, s_jsonSerializerOptions)!;
+						string text = FileReference.ReadAllText(_file, Encoding.UTF8);
+						_current = JsonSerializer.Deserialize<T>(text, s_jsonSerializerOptions)!;
 						_data = data;
 						return true;
 					}

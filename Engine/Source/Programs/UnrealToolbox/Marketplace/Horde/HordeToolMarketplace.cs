@@ -54,8 +54,12 @@ namespace UnrealToolbox
 
 			if (_serverUri != hordeClientRef.Client.ServerUrl)
 			{
+				bool serverChanged = _serverUri != null;
 				_serverUri = hordeClientRef.Client.ServerUrl;
-				return Array.Empty<MarketplaceTool>();
+				if (serverChanged)
+				{
+					return Array.Empty<MarketplaceTool>();
+				}
 			}
 
 			if (!hordeClientRef.Client.HasValidAccessToken())
@@ -87,7 +91,7 @@ namespace UnrealToolbox
 					}
 
 					ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, hordeClientRef.Client.ServerUrl?.Host ?? "Horde");
-				result.Add(new MarketplaceTool(tool.Id, tool.Name, tool.Description, msiProductId, latestDeployment, source));
+					result.Add(new MarketplaceTool(tool.Id, tool.Name, tool.Description, msiProductId, latestDeployment, source));
 				}
 			}
 
