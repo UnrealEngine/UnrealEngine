@@ -6540,7 +6540,9 @@ public:
 		// Add prefab imports to the dependency graph.
 		FString PackageName;
 		FString PackageFilename;
+		TArray<FObjectExport> ExportMap;
 		TArray<FObjectImport> ImportMap;
+		TSet<int32> ExportClassIndices;
 		for (const FTopLevelAssetPath& ImportPath : Imports)
 		{
 			const uLang::CScope* Scope = Exports[ImportPath];
@@ -6557,32 +6559,70 @@ public:
 			{
 				V_DIE("Failed to open @import_as file %s: %s", *PackageFilename, LexToString(OpenPackageResult));
 			}
+			if (!PackageReader.GetExports(ExportMap))
+			{
+				V_DIE("Failed to read exports for @import_as package %s", *PackageName);
+			}
 			if (!PackageReader.GetImports(ImportMap))
 			{
 				V_DIE("Failed to read imports for @import_as package %s", *PackageName);
 			}
 
-			// Any import at the top level of a package may correspond to a Verse class or prefab.
-			// These may or may not be instantiated, but should still be added to the dependency graph,
-			// as they may still use the CDO or lead to further imports in some way. (For example,
-			// Verse tags just import the tag class CDO directly, and prefabs may contain dead imports
-			// of other prefabs.)
-			for (FObjectImport& Import : ImportMap)
+			ExportClassIndices.Empty();
+			for (FObjectExport& Export : ExportMap)
 			{
-				if (!Import.OuterIndex.IsImport())
+				if (Export.ClassIndex.IsImport())
+				{
+					ExportClassIndices.Add(Export.ClassIndex.ToImport());
+				}
+			}
+
+			for (int32 ImportIndex = 0; ImportIndex < ImportMap.Num(); ++ImportIndex)
+			{
+				FObjectImport& ClassImport = ImportMap[ImportIndex];
+				if (!ClassImport.OuterIndex.IsImport())
 				{
 					continue;
 				}
-				FObjectImport& PackageImport = ImportMap[Import.OuterIndex.ToImport()];
+				FObjectImport& PackageImport = ImportMap[ClassImport.OuterIndex.ToImport()];
 				if (!PackageImport.OuterIndex.IsNull())
 				{
 					continue;
 				}
+				const uLang::CScope* const* ImportScope = Exports.Find(FTopLevelAssetPath(PackageImport.ObjectName, ClassImport.ObjectName));
+				if (!ImportScope)
+				{
+					continue;
+				}
 
-				if (const uLang::CScope* const* ImportScope = Exports.Find(FTopLevelAssetPath(PackageImport.ObjectName, Import.ObjectName)))
+				// Exporting an instance of an imported class creates a dependency on its CDO.
+				if (ExportClassIndices.Contains(ImportIndex))
 				{
 					GlobalInitializers.FindOrAdd(Scope).Dependencies.Add(*ImportScope);
+					continue;
 				}
+
+				// Importing a prefab also imports its CDO, even without exporting an instance.
+				if (GlobalInitializers[*ImportScope].ImportPath.IsValid())
+				{
+					GlobalInitializers.FindOrAdd(Scope).Dependencies.Add(*ImportScope);
+					continue;
+				}
+
+				// Tags use a custom serializer, such that importing a tag requires its CDO.
+				// (See FVerseTagTypeInfoContainer and FVerseTagInstanceContainer.)
+				if (const uLang::CClass* TagClass = Config.InProgram._tag_class.Get())
+				{
+					if ((*ImportScope)->GetKind() == uLang::CScope::EKind::Class)
+					{
+						const uLang::CClass* ImportClass = static_cast<const uLang::CClass*>(*ImportScope);
+						if (ImportClass->IsSubtypeOf(*TagClass))
+						{
+							GlobalInitializers.FindOrAdd(Scope).Dependencies.Add(*ImportScope);
+							continue;
+						}
+					}
+ 				}
 			}
 		}
 
