@@ -114,7 +114,13 @@ public:
 				return MakeShareable( new FGatherTextFromMetaDataConfigurationStructCustomization());
 			})
 		);
-			
+		PropertyModule.RegisterCustomPropertyTypeLayout("GatherTextFromVerseConfiguration", FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+			[]() -> TSharedRef<IStructCustomization>
+			{
+				return MakeShareable( new FGatherTextFromVerseConfigurationStructCustomization());
+			})
+		);
+
 		FLocalizationDashboard::Initialize();
 	}
 
@@ -123,6 +129,7 @@ public:
 		FLocalizationDashboard::Terminate();
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextFromVerseConfiguration");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextFromMetaDataConfiguration");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("MetaDataKeyGatherSpecification");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("MetaDataKeyName");

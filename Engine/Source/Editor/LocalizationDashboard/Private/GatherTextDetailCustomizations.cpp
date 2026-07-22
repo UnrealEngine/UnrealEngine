@@ -1108,4 +1108,94 @@ void FGatherTextFromMetaDataConfigurationStructCustomization::CustomizeStructChi
 	}
 }
 
+void FGatherTextFromVerseConfigurationStructCustomization::CustomizeStructHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IStructCustomizationUtils& StructCustomizationUtils )
+{
+	const TSharedPtr<IPropertyHandle> IsEnabledPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGatherTextFromVerseConfiguration, IsEnabled));
+	if (IsEnabledPropertyHandle.IsValid() && IsEnabledPropertyHandle->IsValidHandle())
+	{
+		IsEnabledPropertyHandle->MarkHiddenByCustomization();
+	}
+
+	const auto& GetConfigurationError = [StructPropertyHandle]() -> FText
+	{
+		TArray<const void*> RawData;
+		StructPropertyHandle->AccessRawData(RawData);
+		const FGatherTextFromVerseConfiguration& Struct = *(reinterpret_cast<const FGatherTextFromVerseConfiguration*>(RawData.Top()));
+
+		TArray<UObject*> OuterObjects;
+		StructPropertyHandle->GetOuterObjects(OuterObjects);
+		ULocalizationTarget* const LocalizationTarget = Cast<ULocalizationTarget>(OuterObjects.Top());
+		if (LocalizationTarget)
+		{
+			FText Error;
+			if (!Struct.Validate(LocalizationTarget->IsMemberOfEngineTargetSet(), Error))
+			{
+				return Error;
+			}
+		}
+
+		return FText::GetEmpty();
+	};
+
+	const auto& GetValidityWidgetVisibility = [IsEnabledPropertyHandle]() -> EVisibility
+	{
+		bool Value = false;
+		if (IsEnabledPropertyHandle.IsValid() && IsEnabledPropertyHandle->IsValidHandle())
+		{
+			IsEnabledPropertyHandle->GetValue(Value);
+		}
+		return Value ? EVisibility::Visible : EVisibility::Hidden;
+	};
+
+	HeaderRow
+		.NameContent()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(2.0f, 0.0f)
+			[
+				IsEnabledPropertyHandle.IsValid() && IsEnabledPropertyHandle->IsValidHandle() ? IsEnabledPropertyHandle->CreatePropertyValueWidget() : SNullWidget::NullWidget
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				StructPropertyHandle->CreatePropertyNameWidget()
+			]
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				StructPropertyHandle->CreatePropertyValueWidget()
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SConfigurationValidity)
+				.Visibility_Lambda(GetValidityWidgetVisibility)
+				.ConfigurationError_Lambda(GetConfigurationError)
+			]
+		];
+}
+
+void FGatherTextFromVerseConfigurationStructCustomization::CustomizeStructChildren( TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IStructCustomizationUtils& StructCustomizationUtils )
+{
+	uint32 ChildCount;
+	StructPropertyHandle->GetNumChildren(ChildCount);
+
+	for (uint32 i = 0; i < ChildCount; ++i)
+	{
+		const TSharedPtr<IPropertyHandle> ChildPropertyHandle = StructPropertyHandle->GetChildHandle(i);
+		if (!ChildPropertyHandle->IsCustomized())
+		{
+			ChildBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

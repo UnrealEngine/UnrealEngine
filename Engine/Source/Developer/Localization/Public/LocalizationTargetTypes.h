@@ -292,6 +292,40 @@ struct FGatherTextFromPackagesConfiguration
 };
 
 USTRUCT()
+struct FGatherTextFromVerseConfiguration
+{
+	GENERATED_USTRUCT_BODY()
+
+	FGatherTextFromVerseConfiguration()
+		: IsEnabled(false)
+		, bIncludeCurrentVerseProject(true)
+	{
+	}
+
+	/* If enabled, text from Verse will be gathered according to this configuration. */
+	UPROPERTY(config, EditAnywhere, Category = "Execution")
+	bool IsEnabled;
+
+	/* Verse file pathss matching these wildcard patterns may be processed for gathering. */
+	UPROPERTY(config, EditAnywhere, Category = "Filter")
+	TArray<FGatherTextIncludePath> IncludePathWildcards;
+
+	/* Verse file paths matching these wildcard patterns will be excluded from gathering. */
+	UPROPERTY(config, EditAnywhere, Category = "Filter")
+	TArray<FGatherTextExcludePath> ExcludePathWildcards;
+
+	/* Additional named Verse projects to gather localization from. */
+	UPROPERTY(config, EditAnywhere, Category = "Filter")
+	TArray<FString> VerseProjects;
+
+	/* Should the current Verse project be gathered from in addition to any explicitly listed VerseProjects? */
+	UPROPERTY(config, EditAnywhere, Category = "Filter")
+	bool bIncludeCurrentVerseProject;
+
+	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+};
+
+USTRUCT()
 struct FGatherTextFromMetaDataConfiguration
 {
 	GENERATED_USTRUCT_BODY()
@@ -522,6 +556,10 @@ struct FLocalizationTargetSettings
 	/* Parameters for defining what text is gathered from packages and how. */
 	UPROPERTY(config, EditAnywhere, Category = "Gather Text")
 	FGatherTextFromPackagesConfiguration GatherFromPackages;
+
+	/* Parameters for defining what text is gathered from Verse and how. */
+	UPROPERTY(config, EditAnywhere, Category = "Gather Text")
+	FGatherTextFromVerseConfiguration GatherFromVerse;
 
 	/* Parameters for defining what text is gathered from metadata and how. */
 	UPROPERTY(config, EditAnywhere, Category = "Gather Text")

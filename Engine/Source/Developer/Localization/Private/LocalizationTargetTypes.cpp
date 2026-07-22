@@ -244,6 +244,29 @@ bool FGatherTextFromPackagesConfiguration::Validate(const bool bIsEngineTarget, 
 	return false;
 }
 
+bool FGatherTextFromVerseConfiguration::Validate(const bool bIsEngineTarget, FText& OutError) const
+{
+	const auto& InvalidIncludePathPredicate = [bIsEngineTarget](const FGatherTextIncludePath& Element) -> bool
+	{
+		FText ElementError;
+		return !(Element.Validate(bIsEngineTarget, ElementError));
+	};
+	const auto& InvalidExcludePathPredicate = [bIsEngineTarget](const FGatherTextExcludePath& Element) -> bool
+	{
+		FText ElementError;
+		return !(Element.Validate(bIsEngineTarget, ElementError));
+	};
+
+	if (IncludePathWildcards.Num() > 0 && !IncludePathWildcards.ContainsByPredicate(InvalidIncludePathPredicate) &&
+		!ExcludePathWildcards.ContainsByPredicate(InvalidExcludePathPredicate))
+	{
+		return true;
+	}
+
+	OutError = LOCTEXT("InvalidGatherTextFromVerseConfigurationError", "Must have at least one include path and no invalid settings.");
+	return false;
+}
+
 bool FMetaDataTextKeyPattern::Validate(const bool bIsEngineTarget, FText& OutError) const
 {
 	for (const auto& PossiblePlaceHolder : GetPossiblePlaceHolders())

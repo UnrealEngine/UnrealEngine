@@ -513,6 +513,37 @@ namespace LocalizationConfigurationScript
 			Script.AddGatherTextStep(GatherTextStepIndex++, MoveTemp(ConfigSection));
 		}
 
+		// GatherTextFromVerse
+		if (Target->Settings.GatherFromVerse.IsEnabled)
+		{
+			FConfigSection ConfigSection;
+
+			// CommandletClass
+			ConfigSection.Add( TEXT("CommandletClass"), TEXT("GatherTextFromVerse") );
+
+			// Include Paths
+			for (const auto& IncludePath : Target->Settings.GatherFromVerse.IncludePathWildcards)
+			{
+				ConfigSection.Add( TEXT("IncludePathFilters"), FString::Printf(TEXT("%s%s"), *FLocalizationGatherPathRootUtil::GetResolvedPathRootToken(IncludePath.PathRoot), *IncludePath.Pattern) );
+			}
+
+			// Exclude Paths
+			for (const auto& ExcludePath : Target->Settings.GatherFromVerse.ExcludePathWildcards)
+			{
+				ConfigSection.Add( TEXT("ExcludePathFilters"), FString::Printf(TEXT("%s%s"), *FLocalizationGatherPathRootUtil::GetResolvedPathRootToken(ExcludePath.PathRoot), *ExcludePath.Pattern) );
+			}
+
+			// Verse Projects
+			for (const FString& VerseProject : Target->Settings.GatherFromVerse.VerseProjects)
+			{
+				ConfigSection.Add( TEXT("VerseProjects"), VerseProject );
+			}
+
+			ConfigSection.Add( TEXT("bIncludeCurrentVerseProject"), Target->Settings.GatherFromVerse.bIncludeCurrentVerseProject ? TEXT("true") : TEXT("false") );
+
+			Script.AddGatherTextStep(GatherTextStepIndex++, MoveTemp(ConfigSection));
+		}
+
 		// GenerateGatherManifest
 		{
 			FConfigSection ConfigSection;
