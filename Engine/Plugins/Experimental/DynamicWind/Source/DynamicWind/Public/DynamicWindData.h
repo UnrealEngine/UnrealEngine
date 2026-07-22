@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "DynamicWindSubsystem.h"
 #include "HAL/CriticalSection.h"
+#include "Math/Interval.h"
 #include "Math/Vector.h"
 #include "PrimitiveComponentId.h"
 #include "Shared/DynamicWindCommon.h"
@@ -51,5 +52,6 @@ private:
 	FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = nullptr;
 	const UDynamicWindSkeletalData* SkeletalData = nullptr;
 	class FDynamicWindTransformProvider* TransformProvider = nullptr;
-	uint32 MaxActiveInstances = 0;
+	// Committed-slot range [Min = floor/initial, Max = ceiling], from ResolvePoolBounds.
+	TInterval<uint32> ActiveInstances = TInterval<uint32>(0, 0);
 };

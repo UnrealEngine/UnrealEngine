@@ -782,112 +782,92 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 	}
 }
 
-void FSkinningSceneExtension::SetUniqueAnimationCount(const FSkinningAssetBatchKey& Key, uint32 NewCount)
+void FSkinningSceneExtension::RegisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key, uint32 NewCount)
 {
 	check(IsInRenderingThread());
-	PendingBatchAnimationCountResizes.Add(Key, NewCount);
+	UniqueAnimationCountOverrides.Add(Key, NewCount);
 }
 
-void FSkinningSceneExtension::ProcessPendingBatchAnimationCountResizes(TArray<int32, FSceneRenderingArrayAllocator>& InOutHeaderDataUpdateList)
+void FSkinningSceneExtension::UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key)
 {
-	if (PendingBatchAnimationCountResizes.IsEmpty())
+	check(IsInRenderingThread());
+	UniqueAnimationCountOverrides.Remove(Key);
+}
+
+uint32 FSkinningSceneExtension::GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const
+{
+	check(IsInRenderingThread());
+	// The batch's currently-applied count (what the transform region actually resized to). Absent
+	// until the batch is built; callers gate on this so they never lead the region's resize.
+	if (const FBatchHeaderEntry* Entry = BatchHeaderDatas.Find(Key))
+	{
+		return Entry->HeaderData.UniqueAnimationCount;
+	}
+	return 0u;
+}
+
+void FSkinningSceneExtension::ResizeBatchAnimationCount(FBatchHeaderEntry& Entry, uint32 NewCount)
+{
+	NewCount = FMath::Max(1u, NewCount);
+
+	FHeaderData& BatchHeader = Entry.HeaderData;
+	if (BatchHeader.UniqueAnimationCount == NewCount)
 	{
 		return;
 	}
 
-	for (const TPair<FSkinningAssetBatchKey, uint32>& Pending : PendingBatchAnimationCountResizes)
+	const uint32 NewTransformCount = NewCount * BatchHeader.MaxTransformCount * 2u;
+
+	// Allocate the new range BEFORE freeing the old one. FSpanAllocator::Allocate may run
+	// Consolidate() internally on a free-list miss, which would migrate the just-freed span
+	// into FreeSpans and let it be returned by the second SearchFreeList — producing a
+	// new offset that aliases (or coalesces with) the old range. PreGPUSceneUpdate's copy
+	// pass would then either skip the migration (equality guard) or issue a self-overlapping
+	// Src→Dst copy on the same buffer. Holding both spans live across Allocate makes
+	// disjointness a structural invariant.
+	const uint32 OldOffset = BatchHeader.TransformBufferOffset;
+	const uint32 OldCount  = BatchHeader.TransformBufferCount;
+
+	const uint32 NewOffset = NewTransformCount > 0 ? TransformAllocator.Allocate(NewTransformCount) : INDEX_NONE;
+
+	if (OldCount > 0)
 	{
-		const uint32 NewCount = FMath::Max(1u, Pending.Value);
-
-		FBatchHeaderEntry* Entry = BatchHeaderDatas.Find(Pending.Key);
-		if (Entry != nullptr && Entry->HeaderData.UniqueAnimationCount != NewCount)
-		{
-			FHeaderData& BatchHeader = Entry->HeaderData;
-			const uint32 NewTransformCount = NewCount * BatchHeader.MaxTransformCount * 2u;
-
-			// Allocate the new range BEFORE freeing the old one. FSpanAllocator::Allocate may run
-			// Consolidate() internally on a free-list miss, which would migrate the just-freed span
-			// into FreeSpans and let it be returned by the second SearchFreeList — producing a
-			// new offset that aliases (or coalesces with) the old range. PreGPUSceneUpdate's copy
-			// pass would then either skip the migration (equality guard) or issue a self-overlapping
-			// Src→Dst copy on the same buffer. Holding both spans live across Allocate makes
-			// disjointness a structural invariant.
-			const uint32 OldOffset = BatchHeader.TransformBufferOffset;
-			const uint32 OldCount  = BatchHeader.TransformBufferCount;
-
-			const uint32 NewOffset = NewTransformCount > 0 ? TransformAllocator.Allocate(NewTransformCount) : INDEX_NONE;
-
-			if (OldCount > 0)
-			{
-				TransformAllocator.Free(OldOffset, OldCount);
-			}
-
-			// Stash the existing allocation in Previous* on the batch header. PreGPUSceneUpdate's
-			// copy pass iterates BatchHeaderDatas and migrates the buffer contents from the old
-			// allocation to the new one so motion-vector-relevant prior-frame data survives.
-			if (BatchHeader.PreviousTransformBufferOffset == INDEX_NONE)
-			{
-				BatchHeader.PreviousTransformBufferOffset = OldOffset;
-				BatchHeader.PreviousTransformBufferCount  = OldCount;
-			}
-
-			BatchHeader.TransformBufferOffset = NewOffset;
-			BatchHeader.TransformBufferCount  = NewTransformCount;
-			BatchHeader.UniqueAnimationCount  = NewCount;
-			BatchHeader.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
-
-			// Propagate the new offsets to every primitive in this batch and queue header re-uploads.
-			// Each batched primitive caches a copy of the batch's transform offsets in its own FHeaderData.
-			// We do NOT touch per-primitive Previous* — the copy pass uses the BatchHeader's stash.
-			for (int32 PrimitiveIndex : Entry->PrimitiveIndices)
-			{
-				FHeaderData& Data = HeaderDatas[PrimitiveIndex];
-
-				Data.TransformBufferOffset = BatchHeader.TransformBufferOffset;
-				Data.TransformBufferCount  = BatchHeader.TransformBufferCount;
-				Data.UniqueAnimationCount  = BatchHeader.UniqueAnimationCount;
-				Data.MaxTransformCount     = BatchHeader.MaxTransformCount;
-				Data.DirtyBoneTransforms   = EDirtyBoneTransforms::All;
-
-				InOutHeaderDataUpdateList.Emplace(PrimitiveIndex);
-			}
-		}
-
-		// Sync proxies regardless of whether the batch entry existed (it may have been reset
-		// by defrag earlier in this task; AllocSpaceForPrimitive will rebuild it later, and
-		// it needs to read the new count from the proxy).
-		if (Entry)
-		{
-			for (int32 PrimitiveIndex : Entry->PrimitiveIndices)
-			{
-				FHeaderData& Data = HeaderDatas[PrimitiveIndex];
-				if (Data.Proxy && Data.Proxy->UseInstancing())
-				{
-					static_cast<FInstancedSkinningSceneExtensionProxy*>(Data.Proxy)->SetUniqueAnimationCount(NewCount);
-				}
-			}
-		}
-		else
-		{
-			// Defrag wiped BatchHeaderDatas; fall back to a sweep to find primitives that were
-			// in this batch so their proxies still get the new count.
-			for (TSparseArray<FHeaderData>::TIterator It(HeaderDatas); It; ++It)
-			{
-				FHeaderData& Data = *It;
-				if (!Data.bIsBatched || Data.GetBatchKey() != Pending.Key)
-				{
-					continue;
-				}
-
-				if (Data.Proxy && Data.Proxy->UseInstancing())
-				{
-					static_cast<FInstancedSkinningSceneExtensionProxy*>(Data.Proxy)->SetUniqueAnimationCount(NewCount);
-				}
-			}
-		}
+		TransformAllocator.Free(OldOffset, OldCount);
 	}
 
-	PendingBatchAnimationCountResizes.Reset();
+	// Stash the existing allocation in Previous* on the batch header. PreGPUSceneUpdate's
+	// copy pass iterates BatchHeaderDatas and migrates the buffer contents from the old
+	// allocation to the new one so motion-vector-relevant prior-frame data survives.
+	if (BatchHeader.PreviousTransformBufferOffset == INDEX_NONE)
+	{
+		BatchHeader.PreviousTransformBufferOffset = OldOffset;
+		BatchHeader.PreviousTransformBufferCount  = OldCount;
+	}
+
+	BatchHeader.TransformBufferOffset = NewOffset;
+	BatchHeader.TransformBufferCount  = NewTransformCount;
+	BatchHeader.UniqueAnimationCount  = NewCount;
+	BatchHeader.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
+
+
+	// Propagate the new offsets to every primitive in this batch + sync each proxy's stored count so a
+	// later BatchCreate/AllocSpaceForPrimitive reads the grown size. The caller's batch loop Emplaces
+	// these primitives into the update list, so we don't here.
+	for (int32 PrimitiveIndex : Entry.PrimitiveIndices)
+	{
+		FHeaderData& Data = HeaderDatas[PrimitiveIndex];
+
+		Data.TransformBufferOffset = BatchHeader.TransformBufferOffset;
+		Data.TransformBufferCount  = BatchHeader.TransformBufferCount;
+		Data.UniqueAnimationCount  = BatchHeader.UniqueAnimationCount;
+		Data.MaxTransformCount     = BatchHeader.MaxTransformCount;
+		Data.DirtyBoneTransforms   = EDirtyBoneTransforms::All;
+
+		if (Data.Proxy && Data.Proxy->UseInstancing())
+		{
+			static_cast<FInstancedSkinningSceneExtensionProxy*>(Data.Proxy)->SetUniqueAnimationCount(NewCount);
+		}
+	}
 }
 
 bool FSkinningSceneExtension::ProcessBufferDefragmentation()
@@ -1158,8 +1138,6 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 			bDefragging = SceneData->ProcessBufferDefragmentation();
 			bForceFullUpload |= bDefragging;
-
-			SceneData->ProcessPendingBatchAnimationCountResizes(HeaderDataUpdateList);
 		},
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
@@ -1223,7 +1201,15 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 
 					if (NewHeader.bIsBatched)
 					{
-						NewHeader.BatchKey = static_cast<FInstancedSkinningSceneExtensionProxy*>(Proxy)->GetBatchKey();
+						FInstancedSkinningSceneExtensionProxy* InstancedProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Proxy);
+						NewHeader.BatchKey = InstancedProxy->GetBatchKey();
+
+						if (const uint32* Override = SceneData->UniqueAnimationCountOverrides.Find(NewHeader.BatchKey))
+						{
+							NewHeader.UniqueAnimationCount = *Override;
+							InstancedProxy->SetUniqueAnimationCount(*Override);
+						}
+
 					}
 
 					MeshObject->SkinningSceneExtensionPrivateData.CachedPrimitiveIndex = PersistentIndex;
@@ -1370,6 +1356,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 					if (BatchHeader.UpdateCounter == SceneData->UpdateCounter)
 					{
 						continue;
+					}
+
+					if (const uint32* Override = SceneData->UniqueAnimationCountOverrides.Find(BatchPair.Key))
+					{
+						if (*Override != BatchHeader.UniqueAnimationCount)
+						{
+							SceneData->ResizeBatchAnimationCount(Entry, *Override);
+						}
 					}
 
 					BatchHeader.CurrentTransformSlot = !BatchHeader.CurrentTransformSlot;

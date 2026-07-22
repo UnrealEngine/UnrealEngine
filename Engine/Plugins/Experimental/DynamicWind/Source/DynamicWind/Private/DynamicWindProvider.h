@@ -37,12 +37,10 @@ public:
 	void RegisterProxy(
 		FInstancedSkinningSceneExtensionProxy* ExtensionProxy,
 		const UDynamicWindSkeletalData* InSkeletalData,
-		uint32 MaxActiveInstances = 0);
+		TInterval<uint32> ActiveInstances);
 
 	void UnregisterProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy);
 
-	/** Register a component primitive id against an asset's per-instance state. Render-thread only.
-	 *  No-op if no asset state exists yet for AssetUniqueId. */
 	void AddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
 	void RemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
 
@@ -151,25 +149,35 @@ private:
 	{
 		TRefCountPtr<FRDGPooledBuffer> TrackSlotsBuffer;
 		TRefCountPtr<FRDGPooledBuffer> HashTableBuffer;
-		TRefCountPtr<FRDGPooledBuffer> FreeListBuffer;
+		TRefCountPtr<FRDGPooledBuffer> SlotBitmapBuffer;
 
 		FSpanAllocator SlotPoolAllocator;
-		FSpanAllocator FreeListSpaceAllocator;
+		FSpanAllocator SlotBitmapAllocator;
 		FSpanAllocator HashSpaceAllocator;
+
+		struct FBoneStateChunk
+		{
+			uint32 StartSlot;
+			uint32 BoneStateOffset;
+			uint32 NumElements;
+		};
 
 		struct FAssetStateEntry
 		{
 			FDynamicWindAssetInfo Info;
 			FAssetKey AssetKey;
+			TArray<FBoneStateChunk> BoneStateChunks;
 			uint32 RefCount = 0;
+			uint32 DemandUnmet = 0;
+			uint32 HighWater = INDEX_NONE;
+			uint32 MinCommittedSlots = 0;
+			uint32 Generation = 0;
+			float  TimeBelowTrim = 0.f;
+			FSkinningAssetBatchKey BatchKey;
 		};
 
 		TSparseArray<FAssetStateEntry> AssetStateEntries;
 		TMap<FAssetKey, int32> AssetKeyToIndex;
-
-		/** Component ids registered per asset. Lifetime is independent of FAssetStateEntry:
-		 *  components can register before the render proxy creates the asset state, and the
-		 *  set may outlive the asset state when the last proxy unregisters mid-frame. */
 		TMap<FAssetKey, TSet<FPrimitiveComponentId>> ComponentIdsByAsset;
 
 		using FAssetInfoBuffer = TPersistentStructuredBuffer<FDynamicWindAssetInfo>;
@@ -177,14 +185,18 @@ private:
 		FAssetInfoBuffer AssetInfosBuffer{1, TEXT("DynamicWind.AssetInfos")};
 		TUniquePtr<FAssetInfoUploader> AssetInfoUploader;
 
-		TArray<int32> PendingSeeds;
+		FSpanAllocator BoneBlockMapAllocator;
+		using FBoneBlockMapBuffer = TPersistentStructuredBuffer<uint32>;
+		using FBoneBlockMapUploader = TStructuredBufferScatterUploader<uint32>;
+		FBoneBlockMapBuffer BoneBlockMapBuffer{1, TEXT("DynamicWind.BoneBlockMap")};
+		TUniquePtr<FBoneBlockMapUploader> BoneBlockMapUploader;
 
-		/** Slot ranges that need a GPU-side ALIVE clear before the next Sweep/Reconcile pass.
-		 *  Queued at both register time (fresh asset init) and unregister time (purge stale
-		 *  ALIVE flags before the slot range gets reused). Each entry is (SlotPoolBaseOffset,
-		 *  MaxActiveInstances). Stored as raw ranges rather than asset indices so unregister
-		 *  can queue after the AssetStateEntry is gone. */
+		TArray<int32> PendingSeeds;
 		TArray<TPair<uint32, uint32>> PendingSlotClears;
+		TSet<int32> PendingInfoUploads;
+		TMap<FAssetKey, TPair<uint64, FSkinningAssetBatchKey>> PendingOverrideRemoval;
+
+		uint32 NextGeneration = 0;
 
 		float ShedBandPhase[DYNAMIC_WIND_NUM_SHED_BANDS] = {};
 
@@ -196,6 +208,27 @@ private:
 	DynamicWind::Stats::FState StatsState;
 #endif
 
+	struct FPendingDemandReadback
+	{
+		TUniquePtr<FRHIGPUBufferReadback> Readback;
+		int32 Stride;
+		TArray<uint32> Generations;
+
+		FPendingDemandReadback(TUniquePtr<FRHIGPUBufferReadback>&& InReadback, int32 InStride)
+			: Readback(MoveTemp(InReadback)), Stride(InStride)
+		{}
+	};
+	TArray<FPendingDemandReadback> PendingDemandReadbacks;
+
+	void PerAssetDemandDrainReadbacks();
+	void ProcessPendingOverrideRemovals();
+
+	void AllocCommittedChunks(FState::FAssetStateEntry& Entry, uint32 FromCommitted, uint32 ToCommitted, uint32 NumBones);
+
+	void ReconcileAssetState(float DeltaSeconds);
+
+	void EnqueueDemandReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef PerAssetDemandRDG);
+
 	FDynamicWindParameters WindParameters = {};
 
 	TArray<FDynamicWindForce> Forces;
@@ -203,9 +236,6 @@ private:
 
 	uint64 LastSimulatedFrameNumber = 0u;
 
-	// Resolves per-frame wind speed / amplitude with CVar overrides and rate-of-change
-	// smoothing on the amplitude. State is encapsulated so the smoothing is applied
-	// exactly once per frame regardless of broadcast count.
 	struct FWindParameterResolver
 	{
 		void Resolve(uint64 CurrentFrame, float DeltaSeconds, const FDynamicWindParameters& Parameters, float& OutWindSpeed, float& OutWindAmplitude);

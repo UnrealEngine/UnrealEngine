@@ -140,14 +140,21 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	uint LocalIdx;
-	WaveInterlockedAdd_(HeaderCount[GroupIndex], 1u, LocalIdx);
-
-	const FDynamicWindHeaderEmitDesc Desc  = HeaderEmitDescs[GroupIndex];
-	const FDynamicWindAssetInfo   Asset = AssetInfos[Slot.AssetId];
-
+	const FDynamicWindAssetInfo Asset = AssetInfos[Slot.AssetId];
 	const uint RelativeSlotIndex = SlotIdx - Asset.SlotPoolBaseOffset;
-	const uint SkinningSlot      = DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlotIndex;
+	const uint SkinningSlot = DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlotIndex;
+
+	uint LocalIdx;
+	if (WaveActiveAllEqual(GroupIndex))
+	{
+		WaveInterlockedAdd_(HeaderCount[GroupIndex], 1u, LocalIdx);
+	}
+	else
+	{
+		InterlockedAdd(HeaderCount[GroupIndex], 1u, LocalIdx);
+	}
+
+	const FDynamicWindHeaderEmitDesc Desc = HeaderEmitDescs[GroupIndex];
 
 	const uint HeaderIndex   = Desc.CardinalHeaderBaseIndex + LocalIdx;
 	const uint LocalRotBase  = Desc.CardinalLocalRotationBase + LocalIdx * Desc.NumBones;

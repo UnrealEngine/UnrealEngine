@@ -191,6 +191,9 @@ struct FDynamicWindIntegrateTrackHeader
 #define DYNAMIC_WIND_COUNTER_ALIVE_SLOTS         3
 #define DYNAMIC_WIND_COUNTER_CARDINALS_EMITTED   4
 #define DYNAMIC_WIND_NUM_DISPATCH_COUNTERS       5
+#define DYNAMIC_WIND_PER_ASSET_DEMAND_UNMET      0u
+#define DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE     2u
+#define DYNAMIC_WIND_PER_ASSET_DEMAND_HIGHWATER  1u
 
 struct FDynamicWindTrackSlot
 {
@@ -213,13 +216,13 @@ struct FDynamicWindHashEntry
 struct FDynamicWindAssetInfo
 {
 	uint SlotPoolBaseOffset;
-	uint FreeListBaseOffset;
+	uint SlotBitmapBaseOffset;
 	uint HashBaseOffset;
-	uint BoneStateBaseOffset;
 	uint CardinalStateBase;
 	uint PackedBonesAndLeaf;
 	uint PackedMaxActiveAndHashCap;
-	uint _Pad0;
+	uint BoneBlockMapBase;
+	uint NumCommittedSlots;
 };
 
 struct FDynamicWindVisibleInstance

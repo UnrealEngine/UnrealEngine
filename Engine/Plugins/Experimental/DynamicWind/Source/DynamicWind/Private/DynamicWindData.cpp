@@ -17,6 +17,7 @@
 #include "SkinningSceneExtensionProxy.h"
 
 extern int32 GDynamicWindMaxActiveInstances;
+extern int32 GDynamicWindMinActiveInstances;
 
 namespace
 {
@@ -26,7 +27,12 @@ namespace
 		return SkeletalMesh ? const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>() : nullptr;
 	}
 
-	int32 ResolveMaxActiveInstances(const UDynamicWindSkeletalData* SkeletalData)
+	// Resolve the elastic pool's committed-slot interval [Min = floor, Max = ceiling].
+	// Each honors a per-asset override, else the global CVar. Min semantics:
+	//   < 0 : disable elasticity — Min = Max (static, fully committed).
+	//   = 0 : keep nothing initially (grow entirely on demand).
+	//   > 0 : that many up front, clamped to Max.
+	TInterval<uint32> ResolvePoolBounds(const UDynamicWindSkeletalData* SkeletalData)
 	{
 		int32 MaxActive = 0;
 		if (UDynamicWindSubsystem::IsForceSimulationEnabled())
@@ -35,7 +41,20 @@ namespace
 				? SkeletalData->MaxActiveInstances
 				: GDynamicWindMaxActiveInstances;
 		}
-		return FMath::Clamp(MaxActive, 0, DYNAMIC_WIND_MAX_ACTIVE_INSTANCES_LIMIT);
+		MaxActive = FMath::Clamp(MaxActive, 0, DYNAMIC_WIND_MAX_ACTIVE_INSTANCES_LIMIT);
+
+		int32 MinActive = 0;
+		if (MaxActive > 0)
+		{
+			const int32 MinSource = (SkeletalData && SkeletalData->bOverrideMinActiveInstances)
+				? SkeletalData->MinActiveInstances
+				: GDynamicWindMinActiveInstances;
+			MinActive = (MinSource < 0)
+				? MaxActive
+				: FMath::Min(MinSource, MaxActive);
+		}
+
+		return TInterval<uint32>(uint32(MinActive), uint32(MaxActive));
 	}
 }
 
@@ -57,7 +76,7 @@ bool UDynamicWindData::UsesSkeletonBatching() const
 
 uint32 UDynamicWindData::GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const
 {
-	return DYNAMIC_WIND_DIRECTIONALITY_SLICES + uint32(ResolveMaxActiveInstances(GetDynamicWindSkeletalData(SkinnedAsset)));
+	return DYNAMIC_WIND_DIRECTIONALITY_SLICES + ResolvePoolBounds(GetDynamicWindSkeletalData(SkinnedAsset)).Min;
 }
 
 bool UDynamicWindData::HasAnimationBounds() const
@@ -134,7 +153,7 @@ FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* InData, FIn
 	: SceneExtensionProxy(InSceneExtensionProxy)
 	, SkeletalData(InSkeletalData)
 {
-	MaxActiveInstances = uint32(ResolveMaxActiveInstances(InSkeletalData));
+	ActiveInstances = ResolvePoolBounds(InSkeletalData);
 }
 
 void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene, FRHICommandListBase& RHICmdList)
@@ -142,7 +161,7 @@ void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene
 	TransformProvider = FDynamicWindTransformProvider::FindForScene(&InScene);
 	if (TransformProvider)
 	{
-		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData, MaxActiveInstances);
+		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData, ActiveInstances);
 	}
 }
 

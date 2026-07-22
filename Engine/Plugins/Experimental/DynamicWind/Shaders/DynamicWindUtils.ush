@@ -9,36 +9,50 @@
 #include "/Engine/Private/Hash.ush"
 #include "/Plugin/DynamicWind/Shared/DynamicWindCommon.h"
 
-// --- Free list ----------------------------------------------------------------
+// --- Slot allocator (per-asset occupancy bitmap, lowest-first) ------------------
+//
+// One bit per relative slot (set = occupied). Alloc claims the lowest free bit within
+// [0, CommittedSlots) so live slots stay packed low and the top drains when
+// demand falls (which is what makes tail trimming possible).
 
-// CAS-loop pop. A plain InterlockedAdd-then-check would underflow the counter to
-// 0xFFFFFFFFu under concurrent contention and silently return out-of-bounds slots.
-uint DynamicWindFreeListPop(RWStructuredBuffer<uint> FreeList, uint BaseOffset)
+// Claim the lowest free slot in [0, CommittedSlots). Returns an absolute slot index, or
+// DYNAMIC_WIND_INVALID_SLOT if that range is full (pool exhausted).
+uint DynamicWindSlotAlloc(RWStructuredBuffer<uint> Bitmap, uint BaseOffset, uint SlotPoolBaseOffset, uint CommittedSlots)
 {
-	[loop]
-	[allow_uav_condition]
-	for (uint Spin = 0; Spin < 1024u; ++Spin)
+	const uint NumWords = (CommittedSlots + 31u) / 32u;
+	for (uint Word = 0u; Word < NumWords; ++Word)
 	{
-		const uint Current = FreeList[BaseOffset];
-		if (Current == 0u)
+		const uint SlotsBelow  = Word * 32u;
+		const uint SlotsInWord = min(CommittedSlots - SlotsBelow, 32u);
+		const uint ValidMask   = (SlotsInWord >= 32u) ? 0xFFFFFFFFu : ((1u << SlotsInWord) - 1u);
+
+		[loop]
+		[allow_uav_condition]
+		for (uint Spin = 0u; Spin < 32u; ++Spin)
 		{
-			return DYNAMIC_WIND_INVALID_SLOT;
-		}
-		uint Prev;
-		InterlockedCompareExchange(FreeList[BaseOffset], Current, Current - 1u, Prev);
-		if (Prev == Current)
-		{
-			return FreeList[BaseOffset + Current];
+			const uint Bits     = Bitmap[BaseOffset + Word];
+			const uint FreeBits = (~Bits) & ValidMask;
+			if (FreeBits == 0u)
+			{
+				break; // word full within the valid range — advance to the next word
+			}
+
+			const uint Bit = firstbitlow(FreeBits);
+			uint Prev;
+			InterlockedCompareExchange(Bitmap[BaseOffset + Word], Bits, Bits | (1u << Bit), Prev);
+			if (Prev == Bits)
+			{
+				return SlotPoolBaseOffset + SlotsBelow + Bit;
+			}
 		}
 	}
 	return DYNAMIC_WIND_INVALID_SLOT;
 }
 
-void DynamicWindFreeListPush(RWStructuredBuffer<uint> FreeList, uint BaseOffset, uint Slot)
+// Release a slot (clear its bit). Single atomic — no reserve-then-write hazard.
+void DynamicWindSlotFree(RWStructuredBuffer<uint> Bitmap, uint BaseOffset, uint RelativeSlot)
 {
-	uint PrevCounter;
-	InterlockedAdd(FreeList[BaseOffset], 1u, PrevCounter);
-	FreeList[BaseOffset + PrevCounter + 1u] = Slot;
+	InterlockedAnd(Bitmap[BaseOffset + (RelativeSlot >> 5u)], ~(1u << (RelativeSlot & 31u)));
 }
 
 // --- Hash table ---------------------------------------------------------------

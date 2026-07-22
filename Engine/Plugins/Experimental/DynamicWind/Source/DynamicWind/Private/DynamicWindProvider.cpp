@@ -12,6 +12,7 @@
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "SkinningSceneExtensionProxy.h"
+#include "SkinningSceneExtensionInterface.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
@@ -332,6 +333,26 @@ static FAutoConsoleVariableRef CVarDynamicWindMaxActiveInstances(
 	     "Read at DataInstance creation time; changes recreate render state so "
 	     "ISKMs pick up the new value immediately."),
 	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe | ECVF_Default);
+
+int32 GDynamicWindMinActiveInstances = 0;
+static FAutoConsoleVariableRef CVarDynamicWindMinActiveInstances(
+	TEXT("DynamicWind.MinActiveInstances"),
+	GDynamicWindMinActiveInstances,
+	TEXT("Initial (floor) per-asset committed-slot count for the elastic instance pool.\n"
+	     "Bone-state and transform buffers are sized to this floor at registration and grow on\n"
+	     "demand. 0 (default) keeps nothing initially (grow entirely on demand); <0 disables\n"
+	     "elasticity (floor = MaxActiveInstances, static). Changes recreate render state."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe | ECVF_Default);
+
+float GDynamicWindTrimDecayTime = 0.0f;
+static FAutoConsoleVariableRef CVarDynamicWindTrimDecayTime(
+	TEXT("DynamicWind.TrimDecayTime"),
+	GDynamicWindTrimDecayTime,
+	TEXT("Seconds per-asset demand must stay below the committed pool before the pool shrinks toward\n"
+	     "it. Grow is instant; trim is delayed by this to avoid oscillation. Never shrinks below\n"
+	     "MinActiveInstances; inactive when the pool is static (Min not below Max)."),
 	ECVF_RenderThreadSafe | ECVF_Default);
 
 static bool DynamicWindShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -742,10 +763,267 @@ void FDynamicWindTransformProvider::BuildLeafBonePathData(
 
 	check(LeafIndex == NumLeafBones);
 }
+
+// Max bone-state chunk size in slots; also the linear grow step at/above it. Power of two.
+static constexpr uint32 GDynamicWindMaxChunkSlots = 32;
+
+// Grow appends and trim frees on these boundaries, so chunks stay individually trimmable.
+static uint32 DynamicWindNextChunkBoundary(uint32 Slot)
+{
+	return (Slot < GDynamicWindMaxChunkSlots)
+		? FMath::RoundUpToPowerOfTwo(Slot + 1u)
+		: uint32(Align(Slot + 1u, GDynamicWindMaxChunkSlots));
+}
+
+// Committed count needed to cover a demand of (Occupied + Unmet): doubles below the chunk size, then
+// steps by it above (gentler than power-of-two at large counts), clamped to the ceiling.
+static uint32 DynamicWindComputeTargetCommitted(uint32 Occupied, uint32 Unmet, uint32 Ceiling)
+{
+	const uint32 Wanted = Occupied + Unmet;
+	const uint32 Target = (Wanted == 0u) ? 0u
+		: (Wanted <= GDynamicWindMaxChunkSlots) ? FMath::RoundUpToPowerOfTwo(Wanted)
+		: uint32(Align(Wanted, GDynamicWindMaxChunkSlots));
+	return FMath::Min(Target, Ceiling);
+}
+
+void FDynamicWindTransformProvider::AllocCommittedChunks(FState::FAssetStateEntry& Entry, uint32 FromCommitted, uint32 ToCommitted, uint32 NumBones)
+{
+	for (uint32 Slot = FromCommitted; Slot < ToCommitted; )
+	{
+		const uint32 End       = FMath::Min(DynamicWindNextChunkBoundary(Slot), ToCommitted);
+		const uint32 SlotCount = End - Slot;
+		const uint32 NumElements = SlotCount * NumBones;
+		const uint32 BoneStateOffset = uint32(BoneStateAllocator.Allocate(int32(NumElements)));
+		Entry.BoneStateChunks.Add(FState::FBoneStateChunk{ Slot, BoneStateOffset, NumElements });
+		Slot = End;
+	}
+}
+
+void FDynamicWindTransformProvider::ProcessPendingOverrideRemovals()
+{
+	if (State.PendingOverrideRemoval.IsEmpty())
+	{
+		return;
+	}
+
+	ISkinningSceneExtension* SkinningSceneExtension = Scene.GetSkinningSceneExtension();
+	if (!SkinningSceneExtension)
+	{
+		return;
+	}
+
+	constexpr uint64 OverrideRemovalGraceFrames = 3;
+	const uint64 CurrentRenderFrame = GFrameNumberRenderThread;
+	for (auto It = State.PendingOverrideRemoval.CreateIterator(); It; ++It)
+	{
+		if (State.AssetKeyToIndex.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+
+		if (CurrentRenderFrame - It.Value().Key >= OverrideRemovalGraceFrames)
+		{
+			SkinningSceneExtension->UnregisterUniqueAnimationCountOverride(It.Value().Value);
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void FDynamicWindTransformProvider::PerAssetDemandDrainReadbacks()
+{
+	while (!PendingDemandReadbacks.IsEmpty() && PendingDemandReadbacks[0].Readback->IsReady())
+	{
+		FPendingDemandReadback Done = MoveTemp(PendingDemandReadbacks[0]);
+		PendingDemandReadbacks.RemoveAt(0, EAllowShrinking::No);
+
+		if (Done.Stride <= 0)
+		{
+			continue;
+		}
+
+		const uint32* Data = (const uint32*)Done.Readback->Lock(Done.Stride);
+		if (!Data)
+		{
+			continue;
+		}
+
+		const int32 NumAssets = Done.Stride / (int32(sizeof(uint32)) * int32(DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE));
+		for (int32 Idx = 0; Idx < NumAssets; ++Idx)
+		{
+			if (!State.AssetStateEntries.IsValidIndex(Idx))
+			{
+				continue;
+			}
+
+			// Drop data for an index recycled to a different asset since the readback was enqueued.
+			FState::FAssetStateEntry& Entry = State.AssetStateEntries[Idx];
+			if (Done.Generations.IsValidIndex(Idx) && Done.Generations[Idx] != Entry.Generation)
+			{
+				continue;
+			}
+
+			const uint32 Unmet     = Data[Idx * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE + DYNAMIC_WIND_PER_ASSET_DEMAND_UNMET];
+			const uint32 HighWater = Data[Idx * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE + DYNAMIC_WIND_PER_ASSET_DEMAND_HIGHWATER];
+			if (Unmet > 0)
+			{
+				Entry.DemandUnmet = FMath::Max(Entry.DemandUnmet, Unmet);
+			}
+			Entry.HighWater = HighWater;
+		}
+
+		Done.Readback->Unlock();
+	}
+}
+
+void FDynamicWindTransformProvider::ReconcileAssetState(float DeltaSeconds)
+{
+	ISkinningSceneExtension* SkinningSceneExtension = Scene.GetSkinningSceneExtension();
+	if (!SkinningSceneExtension)
+	{
+		return;
+	}
+
+	for (auto It = State.AssetStateEntries.CreateIterator(); It; ++It)
+	{
+		FState::FAssetStateEntry& Entry = *It;
+		const int32 Index = It.GetIndex();
+
+		const uint32 UniqueAnimationCount = SkinningSceneExtension->GetUniqueAnimationCount(Entry.BatchKey);
+		if (UniqueAnimationCount >= DYNAMIC_WIND_DIRECTIONALITY_SLICES)
+		{
+			const uint32 TargetSlots  = UniqueAnimationCount - DYNAMIC_WIND_DIRECTIONALITY_SLICES;
+			const uint32 CurrentSlots = Entry.Info.NumCommittedSlots;
+			if (TargetSlots != CurrentSlots)
+			{
+				if (TargetSlots > CurrentSlots)
+				{
+					AllocCommittedChunks(Entry, CurrentSlots, TargetSlots, UE::HLSL::GetBonesPerSlot(Entry.Info));
+				}
+				else
+				{
+					// Free chunks lying entirely at/above TargetSlots (boundary-aligned, ascending).
+					while (Entry.BoneStateChunks.Num() > 0 && Entry.BoneStateChunks.Last().StartSlot >= TargetSlots)
+					{
+						const FState::FBoneStateChunk Chunk = Entry.BoneStateChunks.Pop();
+						BoneStateAllocator.Free(int32(Chunk.BoneStateOffset), int32(Chunk.NumElements));
+					}
+				}
+
+				Entry.Info.NumCommittedSlots = TargetSlots;
+				State.PendingInfoUploads.Add(Index);
+			}
+		}
+
+		const uint32 Committed = Entry.Info.NumCommittedSlots;
+		const uint32 Ceiling   = UE::HLSL::GetMaxActiveInstances(Entry.Info);
+		const uint32 Floor      = Entry.MinCommittedSlots;
+		const uint32 Unmet      = Entry.DemandUnmet;
+
+		// HighWater stays INDEX_NONE until a current-generation readback lands; treat that as 0 occupancy for
+		// growth, and block the trim outright so a stale post-recreate sentinel can't shrink a live pool.
+		const uint32 Occupancy  = (Entry.HighWater == INDEX_NONE) ? 0u : Entry.HighWater;
+		const uint32 GrowTarget = FMath::Max(Floor, DynamicWindComputeTargetCommitted(Occupancy, Unmet, Ceiling));
+
+		uint32 Desired = Committed;
+		if (GrowTarget > Committed)
+		{
+			Desired = GrowTarget;
+			Entry.TimeBelowTrim = 0.f;
+		}
+		else if (Entry.HighWater != INDEX_NONE && Unmet == 0u)
+		{
+			const uint32 TrimTarget = FMath::Max(Floor, (Occupancy == 0u) ? 0u : DynamicWindComputeTargetCommitted(Occupancy, 0u, Ceiling));
+			if (TrimTarget < Committed)
+			{
+				Entry.TimeBelowTrim += DeltaSeconds;
+				if (Entry.TimeBelowTrim >= GDynamicWindTrimDecayTime)
+				{
+					Desired = TrimTarget;
+					Entry.TimeBelowTrim = 0.f;
+				}
+			}
+			else
+			{
+				Entry.TimeBelowTrim = 0.f;
+			}
+		}
+		else
+		{
+			Entry.TimeBelowTrim = 0.f;
+		}
+
+		// consume; a fresh readback re-sets it if still exhausted
+		Entry.DemandUnmet = 0;
+
+		if (Desired != Committed)
+		{
+			SkinningSceneExtension->RegisterUniqueAnimationCountOverride(Entry.BatchKey, DYNAMIC_WIND_DIRECTIONALITY_SLICES + Desired);
+		}
+	}
+
+	BoneStateAllocator.Consolidate();
+
+	for (int32 UploadIndex : State.PendingInfoUploads)
+	{
+		if (!State.AssetStateEntries.IsValidIndex(UploadIndex))
+		{
+			continue;
+		}
+
+		FState::FAssetStateEntry& UploadEntry = State.AssetStateEntries[UploadIndex];
+
+		if (!State.AssetInfoUploader)
+		{
+			State.AssetInfoUploader = MakeUnique<FState::FAssetInfoUploader>();
+		}
+
+		TArrayView<FDynamicWindAssetInfo> InfoDst = State.AssetInfoUploader->AddMultiple_GetRef(UploadIndex, 1);
+		InfoDst[0] = UploadEntry.Info;
+
+		const uint32 UploadNumBones = UE::HLSL::GetBonesPerSlot(UploadEntry.Info);
+		for (const FState::FBoneStateChunk& Chunk : UploadEntry.BoneStateChunks)
+		{
+			const uint32 SlotCount = (UploadNumBones > 0u) ? (Chunk.NumElements / UploadNumBones) : 0u;
+			if (!State.BoneBlockMapUploader)
+			{
+				State.BoneBlockMapUploader = MakeUnique<FState::FBoneBlockMapUploader>();
+			}
+
+			TArrayView<uint32> MapDst = State.BoneBlockMapUploader->AddMultiple_GetRef(int32(UploadEntry.Info.BoneBlockMapBase + Chunk.StartSlot), int32(SlotCount));
+
+			for (uint32 Index = 0; Index < SlotCount; ++Index)
+			{
+				MapDst[Index] = Chunk.BoneStateOffset + Index * UploadNumBones;
+			}
+		}
+	}
+	State.PendingInfoUploads.Reset();
+}
+
+void FDynamicWindTransformProvider::EnqueueDemandReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef PerAssetDemandRDG)
+{
+	const uint32 QueueNumEntries = uint32(State.AssetStateEntries.GetMaxIndex());
+	check(QueueNumEntries > 0);
+	const int32 DemandStride = int32(QueueNumEntries) * int32(DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE) * int32(sizeof(uint32));
+
+	auto DemandReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("DynamicWind.PerAssetDemand"));
+	FRHIGPUBufferReadback* DemandReadbackRaw = DemandReadback.Get();
+	FPendingDemandReadback& DemandPending = PendingDemandReadbacks.Emplace_GetRef(MoveTemp(DemandReadback), DemandStride);
+	DemandPending.Generations.SetNumUninitialized(State.AssetStateEntries.GetMaxIndex());
+
+	for (int32 GenerationIndex = 0; GenerationIndex < DemandPending.Generations.Num(); ++GenerationIndex)
+	{
+		DemandPending.Generations[GenerationIndex] = State.AssetStateEntries.IsValidIndex(GenerationIndex) ? State.AssetStateEntries[GenerationIndex].Generation : 0u;
+	}
+
+	AddEnqueueCopyPass(GraphBuilder, DemandReadbackRaw, PerAssetDemandRDG, DemandStride);
+}
+
 void FDynamicWindTransformProvider::RegisterProxy(
 	FInstancedSkinningSceneExtensionProxy* ExtensionProxy,
 	const UDynamicWindSkeletalData* InSkeletalData,
-	uint32 MaxActiveInstances)
+	TInterval<uint32> ActiveInstances)
 {
 	// Pre-conditions enforced by UDynamicWindData::CreateRenderProxy:
 	//   - DynamicWind.Enable is true, so the subsystem exists and Register() ran ⇒ bIsRegistered.
@@ -830,11 +1108,12 @@ void FDynamicWindTransformProvider::RegisterProxy(
 
 	State.Primitives.Add(ExtensionProxy);
 
-	if (MaxActiveInstances == 0)
+	if (ActiveInstances.Max == 0)
 	{
 		return;
 	}
 
+	State.PendingOverrideRemoval.Remove(AssetKey);
 	if (int32* Existing = State.AssetKeyToIndex.Find(AssetKey))
 	{
 		UserData->AssetEntryIndex = *Existing;
@@ -847,30 +1126,27 @@ void FDynamicWindTransformProvider::RegisterProxy(
 
 		const FAssetEntry* AssetEntryPtr = AssetLookup.Find(AssetKey);
 		const uint32 NumLeafBones    = AssetEntryPtr ? AssetEntryPtr->NumLeafBones : 0u;
-		const uint32 HashCapacity    = FMath::RoundUpToPowerOfTwo(MaxActiveInstances * 2u);
-		const uint32 NumStateSlots   = MaxActiveInstances * NumBonesInSkeleton;
+		const uint32 HashCapacity = FMath::RoundUpToPowerOfTwo(ActiveInstances.Max * 2u);
 
-		Entry.Info.SlotPoolBaseOffset    = uint32(State.SlotPoolAllocator.Allocate(int32(MaxActiveInstances)));
-		Entry.Info.FreeListBaseOffset    = uint32(State.FreeListSpaceAllocator.Allocate(int32(MaxActiveInstances) + 1));
-		Entry.Info.HashBaseOffset        = uint32(State.HashSpaceAllocator.Allocate(int32(HashCapacity)));
-		Entry.Info.BoneStateBaseOffset   = uint32(BoneStateAllocator.Allocate(int32(NumStateSlots)));
-		Entry.Info.CardinalStateBase     = AssetEntryPtr ? AssetEntryPtr->CardinalStateBase : 0u;
+		Entry.Info.SlotPoolBaseOffset   = uint32(State.SlotPoolAllocator.Allocate(int32(ActiveInstances.Max)));
+		Entry.Info.SlotBitmapBaseOffset = uint32(State.SlotBitmapAllocator.Allocate(int32(FMath::DivideAndRoundUp(ActiveInstances.Max, 32u))));
+		Entry.Info.HashBaseOffset       = uint32(State.HashSpaceAllocator.Allocate(int32(HashCapacity)));
+		Entry.Info.BoneBlockMapBase     = uint32(State.BoneBlockMapAllocator.Allocate(int32(ActiveInstances.Max)));
+		Entry.Info.CardinalStateBase    = AssetEntryPtr ? AssetEntryPtr->CardinalStateBase : 0u;
+		Entry.Info.NumCommittedSlots    = 0u;
 		UE::HLSL::SetBonesPerSlotAndLeaf(Entry.Info, NumBonesInSkeleton, NumLeafBones);
-		UE::HLSL::SetMaxActiveAndHashCap(Entry.Info, MaxActiveInstances, HashCapacity);
-		Entry.Info._Pad0 = 0;
-		Entry.RefCount = 1;
+		UE::HLSL::SetMaxActiveAndHashCap(Entry.Info, ActiveInstances.Max, HashCapacity);
+
+		Entry.RefCount          = 1;
+		Entry.Generation        = ++State.NextGeneration;
+		Entry.MinCommittedSlots = ActiveInstances.Min;
+		Entry.BatchKey          = ExtensionProxy->GetBatchKey();
 
 		UserData->AssetEntryIndex = State.AssetStateEntries.Add(Entry);
 		State.AssetKeyToIndex.Add(AssetKey, UserData->AssetEntryIndex);
 		State.PendingSeeds.Add(UserData->AssetEntryIndex);
-		State.PendingSlotClears.Emplace(Entry.Info.SlotPoolBaseOffset, MaxActiveInstances);
-
-		if (!State.AssetInfoUploader)
-		{
-			State.AssetInfoUploader = MakeUnique<FState::FAssetInfoUploader>();
-		}
-		TArrayView<FDynamicWindAssetInfo> Dst = State.AssetInfoUploader->AddMultiple_GetRef(UserData->AssetEntryIndex, 1);
-		Dst[0] = Entry.Info;
+		State.PendingSlotClears.Emplace(Entry.Info.SlotPoolBaseOffset, ActiveInstances.Max);
+		State.PendingInfoUploads.Add(UserData->AssetEntryIndex);
 	}
 }
 
@@ -1150,12 +1426,20 @@ void FDynamicWindTransformProvider::UnregisterProxy(FInstancedSkinningSceneExten
 	State.PendingSlotClears.Emplace(Entry.Info.SlotPoolBaseOffset, MaxActiveInstances);
 
 	State.SlotPoolAllocator.Free(int32(Entry.Info.SlotPoolBaseOffset), int32(MaxActiveInstances));
-	State.FreeListSpaceAllocator.Free(int32(Entry.Info.FreeListBaseOffset), int32(MaxActiveInstances) + 1);
+	State.SlotBitmapAllocator.Free(int32(Entry.Info.SlotBitmapBaseOffset), int32(FMath::DivideAndRoundUp(MaxActiveInstances, 32u)));
 	State.HashSpaceAllocator.Free(int32(Entry.Info.HashBaseOffset), int32(HashCapacity));
-	BoneStateAllocator.Free(int32(Entry.Info.BoneStateBaseOffset), int32(MaxActiveInstances * BonesPerSlot));
+	State.BoneBlockMapAllocator.Free(int32(Entry.Info.BoneBlockMapBase), int32(MaxActiveInstances));
+
+	for (const FState::FBoneStateChunk& Chunk : Entry.BoneStateChunks)
+	{
+		BoneStateAllocator.Free(int32(Chunk.BoneStateOffset), int32(Chunk.NumElements));
+	}
+	Entry.BoneStateChunks.Reset();
 
 	State.AssetKeyToIndex.Remove(Entry.AssetKey);
 	State.PendingSeeds.RemoveSingleSwap(Index);
+	State.PendingInfoUploads.Remove(Index);
+	State.PendingOverrideRemoval.Add(Entry.AssetKey, TPair<uint64, FSkinningAssetBatchKey>(GFrameNumberRenderThread, Entry.BatchKey));
 	State.AssetStateEntries.RemoveAt(Index);
 }
 
@@ -1248,24 +1532,43 @@ void FDynamicWindTransformProvider::FlushPendingUploads(
 		: LeafPathBuffer.Register(GraphBuilder);
 }
 
-class FDynamicWindFreeListInitCS : public FGlobalShader
+class FDynamicWindSlotBitmapClearCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FDynamicWindFreeListInitCS);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFreeListInitCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FDynamicWindSlotBitmapClearCS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindSlotBitmapClearCS, FGlobalShader);
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, FreeListBuffer)
-		SHADER_PARAMETER(uint32, FreeListBaseOffset)
-		SHADER_PARAMETER(uint32, SlotPoolBaseOffset)
-		SHADER_PARAMETER(uint32, NumSlots)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SlotBitmapBuffer)
+		SHADER_PARAMETER(uint32, SlotBitmapBaseOffset)
+		SHADER_PARAMETER(uint32, SlotBitmapNumWords)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFreeListInitCS, "/Plugin/DynamicWind/DynamicWindInit.usf", "FreeListInitMain", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindSlotBitmapClearCS, "/Plugin/DynamicWind/DynamicWindInit.usf", "SlotBitmapClearMain", SF_Compute);
+
+// Per-asset high-water scan for elastic trim (one thread per asset over its occupancy bitmap).
+class FDynamicWindHighWaterCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDynamicWindHighWaterCS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindHighWaterCS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+
+	static constexpr uint32 ThreadGroupSize = 64;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindAssetInfo>, HighWaterAssetInfos)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HighWaterBitmap)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, HighWaterOut)
+		SHADER_PARAMETER(uint32, HighWaterNumAssets)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindHighWaterCS, "/Plugin/DynamicWind/DynamicWindInit.usf", "HighWaterMain", SF_Compute);
 
 class FDynamicWindSlotClearInitCS : public FGlobalShader
 {
@@ -1387,15 +1690,17 @@ class FDynamicWindReconcileCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindVisibleInstance>, VisibleInstances)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AssetIndexByPrimitive)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindAssetInfo>, AssetInfos)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, BoneBlockOffsetMap)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindTrackSlot>, TrackSlots)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindHashEntry>, HashTable)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, FreeList)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SlotBitmap)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullSpheres)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindForce>, Forces)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindPushCapsule>, PushCapsules)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindForce>, PerSlotForces)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindPushCapsule>, PerSlotPushCapsules)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchCounters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, PerAssetDemand)
 		SHADER_PARAMETER(uint32, CurrentFrame)
 		SHADER_PARAMETER(uint32, MaxVisibleInstances)
 		SHADER_PARAMETER(uint32, NumForces)
@@ -1428,7 +1733,7 @@ class FDynamicWindSweepCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindAssetInfo>, AssetInfos)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindTrackSlot>, TrackSlots)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindHashEntry>, HashTable)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, FreeList)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SlotBitmap)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchCounters)
 		SHADER_PARAMETER(uint32, NumTrackSlots)
 		SHADER_PARAMETER(float,  DeltaSeconds)
@@ -1474,13 +1779,15 @@ class FDynamicWindEmitTrackHeadersCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindEmitTrackHeadersCS, "/Plugin/DynamicWind/DynamicWindEmit.usf", "EmitTrackHeadersMain", SF_Compute);
 
-
 void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
 	DYNAMICWIND_STATS_DRAIN(StatsState);
 
+	PerAssetDemandDrainReadbacks();
+	ProcessPendingOverrideRemovals();
+
 	// ============================================================
-	// PHASE 1 — Early-out guards
+	// STAGE 1 — Early-out guards
 	// ============================================================
 
 	const uint64 CurrentFrame = Scene.GetFrameNumber();
@@ -1499,7 +1806,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, DynamicWind, "DynamicWind");
 
 	// ============================================================
-	// PHASE 2 — Per-frame constants
+	// STAGE 2 — Per-frame constants
 	// ============================================================
 
 	const float DeltaSeconds = Scene.GetWorld()->GetDeltaSeconds();
@@ -1520,7 +1827,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FGPUSceneWriterParameters GPUSceneWriter;
 
 	// ============================================================
-	// PHASE 3 — Persistent buffer management
+	// STAGE 3 — Reconcile asset allocation state (grow/trim decisions, chunk alloc/free, queue uploads)
+	// ============================================================
+
+	ReconcileAssetState(DeltaSeconds);
+
+	// ============================================================
+	// STAGE 4 — Size persistent GPU buffers to the reconciled allocator state
 	// ============================================================
 
 	const uint32 NumTracks = uint32(State.SlotPoolAllocator.GetMaxSize());
@@ -1544,9 +1857,9 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindHashEntry), FMath::Max(1u, uint32(State.HashSpaceAllocator.GetMaxSize()))),
 		TEXT("DynamicWind.HashTable"));
 
-	FRDGBufferRef FreeListRDG   = ResizeAndClearTail(State.FreeListBuffer,
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1u, uint32(State.FreeListSpaceAllocator.GetMaxSize()))),
-		TEXT("DynamicWind.FreeList"));
+	FRDGBufferRef SlotBitmapRDG = ResizeAndClearTail(State.SlotBitmapBuffer,
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1u, uint32(State.SlotBitmapAllocator.GetMaxSize()))),
+		TEXT("DynamicWind.SlotBitmap"));
 
 	FRDGBufferRef BendStateBufferRDG  = ResizeBufferIfNeeded(GraphBuilder, BendStateBuffer,
 		FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindBendState),  FMath::Max(1u, uint32(BoneStateAllocator.GetMaxSize()))),
@@ -1564,24 +1877,36 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	if (State.AssetInfoUploader.IsValid())
 	{
-		AssetInfosRDG = State.AssetInfoUploader->ResizeAndUploadTo(GraphBuilder, State.AssetInfosBuffer, State.AssetStateEntries.GetMaxIndex());
+		AssetInfosRDG = State.AssetInfoUploader->ResizeAndUploadTo(GraphBuilder, State.AssetInfosBuffer, FMath::Max(1, State.AssetStateEntries.GetMaxIndex()));
 		State.AssetInfoUploader = nullptr;
 	}
 	else
 	{
-		AssetInfosRDG = State.AssetInfosBuffer.ResizeBufferIfNeeded(GraphBuilder, State.AssetStateEntries.GetMaxIndex());
+		AssetInfosRDG = State.AssetInfosBuffer.ResizeBufferIfNeeded(GraphBuilder, FMath::Max(1, State.AssetStateEntries.GetMaxIndex()));
+	}
+
+	FRDGBufferRef BoneBlockMapRDG = nullptr;
+
+	if (State.BoneBlockMapUploader.IsValid())
+	{
+		BoneBlockMapRDG = State.BoneBlockMapUploader->ResizeAndUploadTo(GraphBuilder, State.BoneBlockMapBuffer, FMath::Max(1, State.BoneBlockMapAllocator.GetMaxSize()));
+		State.BoneBlockMapUploader = nullptr;
+	}
+	else
+	{
+		BoneBlockMapRDG = State.BoneBlockMapBuffer.ResizeBufferIfNeeded(GraphBuilder, FMath::Max(1, State.BoneBlockMapAllocator.GetMaxSize()));
 	}
 
 	FSamplerStateRHIRef WindSampler = nullptr;
 	FRDGTextureRef WindTextureRef = RegisterWindTexture(GraphBuilder, WindSampler);
 
 	// ============================================================
-	// PHASE 4 — One-shot init dispatches (per asset, on registration)
+	// STAGE 5 — One-shot init dispatches (per asset, on registration)
 	// ============================================================
 
 	{
-		FRDGBufferUAVRef FreeListUAV = GraphBuilder.CreateUAV(FreeListRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		TShaderMapRef<FDynamicWindFreeListInitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		FRDGBufferUAVRef SlotBitmapUAV = GraphBuilder.CreateUAV(SlotBitmapRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		TShaderMapRef<FDynamicWindSlotBitmapClearCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		for (int32 AssetIndex : State.PendingSeeds)
 		{
@@ -1590,25 +1915,29 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				continue;
 			}
 			const FState::FAssetStateEntry& Entry = State.AssetStateEntries[AssetIndex];
-			const uint32 MaxActiveInstances = UE::HLSL::GetMaxActiveInstances(Entry.Info);
+			const uint32 NumBitmapWords = FMath::DivideAndRoundUp(UE::HLSL::GetMaxActiveInstances(Entry.Info), 32u);
 
-			FDynamicWindFreeListInitCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFreeListInitCS::FParameters>();
-			PassParameters->FreeListBuffer     = FreeListUAV;
-			PassParameters->FreeListBaseOffset = Entry.Info.FreeListBaseOffset;
-			PassParameters->SlotPoolBaseOffset = Entry.Info.SlotPoolBaseOffset;
-			PassParameters->NumSlots           = MaxActiveInstances;
+			if (NumBitmapWords == 0)
+			{
+				continue;
+			}
+
+			FDynamicWindSlotBitmapClearCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindSlotBitmapClearCS::FParameters>();
+			PassParameters->SlotBitmapBuffer     = SlotBitmapUAV;
+			PassParameters->SlotBitmapBaseOffset = Entry.Info.SlotBitmapBaseOffset;
+			PassParameters->SlotBitmapNumWords   = NumBitmapWords;
 
 			FComputeShaderUtils::AddPass(GraphBuilder,
-				RDG_EVENT_NAME("DynamicWind.FreeListInit"),
+				RDG_EVENT_NAME("DynamicWind.SlotBitmapClear"),
 				ComputePassFlags,
 				ComputeShader, PassParameters,
-				FComputeShaderUtils::GetGroupCountWrapped(MaxActiveInstances, FDynamicWindFreeListInitCS::ThreadGroupSize));
+				FComputeShaderUtils::GetGroupCountWrapped(NumBitmapWords, FDynamicWindSlotBitmapClearCS::ThreadGroupSize));
 		}
 		State.PendingSeeds.Reset();
 	}
 
 	{
-		FRDGBufferUAVRef TrackSlotsClearUAV = GraphBuilder.CreateUAV(TrackSlotsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGBufferUAVRef TrackSlotsClearUAV = GraphBuilder.CreateUAV(TrackSlotsRDG);
 		TShaderMapRef<FDynamicWindSlotClearInitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		for (const TPair<uint32, uint32>& Range : State.PendingSlotClears)
@@ -1628,7 +1957,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	}
 
 	// ============================================================
-	// PHASE 5 — CPU data prep
+	// STAGE 6 — CPU data prep
 	// ============================================================
 
 	// Cull spheres: force volumes appended first, then push-capsule bounding spheres.
@@ -1709,15 +2038,15 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		const FAssetEntry* Entry = nullptr;
 		uint32 NumBones = 0;
 		uint32 NumLeafBones = 0;
-		uint32 TrackHeaderBaseIndex = 0;     // first cardinal slot in the header buffer for this group
-		uint32 MaxActiveInstances = 0;       // per-slot header capacity reserved for this asset
+		uint32 TrackHeaderBaseIndex = 0;
+		uint32 NumCommittedSlots = 0;
 		uint32 BatchIndex = INDEX_NONE;
 		uint32 PerSlotHeaderBaseIndex = 0;
 		uint32 LocalRotationBaseIndex = 0;
 		uint32 PerSlotLocalRotationBase = 0;
 		uint32 CurrentTransformOffset = 0;
 		uint32 PreviousTransformOffset = 0;
-		uint32 AssetUniqueId = 0;            // for SkeletonDataIndex lookup in setup task
+		uint32 AssetUniqueId = 0;
 		uint32 MaxBoneTransforms = 0;
 		int32  AssetEntryIndex = INDEX_NONE;
 		bool bFirstFrameAfterClear = false;
@@ -1742,14 +2071,15 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		}
 
 		const int32* FoundEntryIndex = State.AssetKeyToIndex.Find(AssetKey);
-		const uint32 MaxActive = FoundEntryIndex ? UE::HLSL::GetMaxActiveInstances(State.AssetStateEntries[*FoundEntryIndex].Info) : 0u;
+		const uint32 NumCommittedSlots = FoundEntryIndex ? State.AssetStateEntries[*FoundEntryIndex].Info.NumCommittedSlots : 0u;
+
 
 		FDispatchGroup& Group        = DispatchGroups.AddDefaulted_GetRef();
 		Group.Entry                     = Entry;
 		Group.NumBones                  = Entry->NumBones;
 		Group.NumLeafBones              = Entry->NumLeafBones;
 		Group.TrackHeaderBaseIndex      = TotalSlotCount;
-		Group.MaxActiveInstances        = MaxActive;
+		Group.NumCommittedSlots         = NumCommittedSlots;
 		Group.PerSlotHeaderBaseIndex    = TotalSlotCount + DYNAMIC_WIND_DIRECTIONALITY_SLICES;
 		Group.LocalRotationBaseIndex    = LocalRotationCount;
 		Group.PerSlotLocalRotationBase  = LocalRotationCount + DYNAMIC_WIND_DIRECTIONALITY_SLICES * Entry->NumBones;
@@ -1780,7 +2110,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		                                  | (Group.bWritePrevious        ? DYNAMIC_WIND_PACKED_FLAG_WRITE_PREVIOUS : 0u)
 		                                  | (Entry && Entry->bIsNanite   ? DYNAMIC_WIND_PACKED_FLAG_IS_NANITE      : 0u);
 
-		const uint32 GroupSlotCapacity = DYNAMIC_WIND_DIRECTIONALITY_SLICES + MaxActive;
+		const uint32 GroupSlotCapacity = DYNAMIC_WIND_DIRECTIONALITY_SLICES + NumCommittedSlots;
 		TotalSlotCount     += GroupSlotCapacity;
 		LocalRotationCount += GroupSlotCapacity * Entry->NumBones;
 	}
@@ -1820,7 +2150,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	}
 
 	// ============================================================
-	// PHASE 6 — Transient buffer creation
+	// STAGE 7 — Transient buffer creation
 	// ============================================================
 
 	FRDGBufferRef AssetIndexByPrimitiveRDG = CreateStructuredBuffer(GraphBuilder,
@@ -1831,6 +2161,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FRDGBufferRef VisibleInstancesRDG      = nullptr;
 	FRDGBufferRef DispatchCountersRDG      = nullptr;
 	FRDGBufferUAVRef DispatchCountersUAV   = nullptr;
+	FRDGBufferRef PerAssetDemandRDG        = nullptr;
+	FRDGBufferUAVRef PerAssetDemandUAV     = nullptr;
+	bool bDemandBufferValid                = false;
+
 	FRDGBufferRef ChunkWorkQueueRDG        = nullptr;
 	FRDGBufferRef ChunkIndirectArgsRDG     = nullptr;
 	FRDGBufferRef ForceBufferRDG        = nullptr;
@@ -1854,6 +2188,20 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			TEXT("DynamicWind.DispatchCounters"));
 		DispatchCountersUAV = GraphBuilder.CreateUAV(DispatchCountersRDG, PF_R32_UINT);
 		AddClearUAVPass(GraphBuilder, DispatchCountersUAV, 0u, ComputePassFlags);
+
+		const uint32 NumAssetDemandEntries = uint32(State.AssetStateEntries.GetMaxIndex());
+		const uint32 NumAssetDemandElements = FMath::Max(1u, NumAssetDemandEntries * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE);
+
+		PerAssetDemandRDG = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumAssetDemandElements),
+			TEXT("DynamicWind.PerAssetDemand"));
+		PerAssetDemandUAV = GraphBuilder.CreateUAV(PerAssetDemandRDG, PF_R32_UINT);
+
+		if (NumAssetDemandEntries > 0)
+		{
+			AddClearUAVPass(GraphBuilder, PerAssetDemandUAV, 0u, ComputePassFlags);
+			bDemandBufferValid = true;
+		}
 	}
 
 	if (bRunCullAndReconcile)
@@ -1927,7 +2275,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FRDGBufferRef LocalRotationBufferRDG = GraphBuilder.CreateBuffer(LocalRotationDesc, TEXT("DynamicWind.LocalRotation"));
 
 	// ============================================================
-	// PHASE 7 — Setup task: fill SkeletonData, write the 8 cardinal headers per group,
+	// STAGE 8 — Setup task: fill SkeletonData, write the 8 cardinal headers per group,
 	// and patch per-group descriptors with SkeletonDataIndex (only field not known yet).
 	// Runs async on a CPU task; results land in transient buffers before GPU dispatch.
 	// ============================================================
@@ -1967,7 +2315,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	}
 
 	// ============================================================
-	// PHASE 8 — Pipeline dispatches
+	// STAGE 9 — Pipeline dispatches
 	// ============================================================
 
 	if (NumTracks > 0 || bRunCullAndReconcile)
@@ -1993,7 +2341,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		SweepPassParameters->AssetInfos         = GraphBuilder.CreateSRV(AssetInfosRDG);
 		SweepPassParameters->TrackSlots         = GraphBuilder.CreateUAV(TrackSlotsRDG);
 		SweepPassParameters->HashTable          = GraphBuilder.CreateUAV(HashTableRDG);
-		SweepPassParameters->FreeList           = GraphBuilder.CreateUAV(FreeListRDG);
+		SweepPassParameters->SlotBitmap         = GraphBuilder.CreateUAV(SlotBitmapRDG);
 		SweepPassParameters->DispatchCounters   = DispatchCountersUAV;
 		SweepPassParameters->NumTrackSlots      = NumTracks;
 		SweepPassParameters->DeltaSeconds       = DeltaSeconds;
@@ -2084,12 +2432,14 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ReconcilePassParameters->GPUSceneWriter = GPUSceneWriter;
 		ReconcilePassParameters->VisibleInstances        = GraphBuilder.CreateSRV(VisibleInstancesRDG);
 		ReconcilePassParameters->DispatchCounters        = DispatchCountersUAV;
+		ReconcilePassParameters->PerAssetDemand          = PerAssetDemandUAV;
 		ReconcilePassParameters->AssetIndexByPrimitive   = GraphBuilder.CreateSRV(AssetIndexByPrimitiveRDG);
 		ReconcilePassParameters->AssetIndexByPrimitiveSize = AssetIndexByPrimitiveSize;
 		ReconcilePassParameters->AssetInfos              = GraphBuilder.CreateSRV(AssetInfosRDG);
+		ReconcilePassParameters->BoneBlockOffsetMap      = GraphBuilder.CreateSRV(BoneBlockMapRDG);
 		ReconcilePassParameters->TrackSlots           = GraphBuilder.CreateUAV(TrackSlotsRDG);
 		ReconcilePassParameters->HashTable            = GraphBuilder.CreateUAV(HashTableRDG);
-		ReconcilePassParameters->FreeList             = GraphBuilder.CreateUAV(FreeListRDG);
+		ReconcilePassParameters->SlotBitmap           = GraphBuilder.CreateUAV(SlotBitmapRDG);
 		ReconcilePassParameters->CurrentFrame         = uint32(CurrentFrame);
 		ReconcilePassParameters->MaxVisibleInstances  = MaxVisibleInstances;
 		ReconcilePassParameters->CullSpheres          = GraphBuilder.CreateSRV(CullSpheresRDG);
@@ -2108,6 +2458,24 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			ComputePassFlags,
 			ReconcileShader, ReconcilePassParameters,
 			FComputeShaderUtils::GetGroupCountWrapped(MaxVisibleInstances, FDynamicWindReconcileCS::ThreadGroupSize));
+
+	}
+
+	if (bDemandBufferValid && AssetInfosRDG && SlotBitmapRDG)
+	{
+		const uint32 NumHighWaterAssets = uint32(State.AssetStateEntries.GetMaxIndex());
+		FDynamicWindHighWaterCS::FParameters* HighWaterParams = GraphBuilder.AllocParameters<FDynamicWindHighWaterCS::FParameters>();
+		HighWaterParams->HighWaterAssetInfos = GraphBuilder.CreateSRV(AssetInfosRDG);
+		HighWaterParams->HighWaterBitmap     = GraphBuilder.CreateSRV(SlotBitmapRDG);
+		HighWaterParams->HighWaterOut        = PerAssetDemandUAV;
+		HighWaterParams->HighWaterNumAssets  = NumHighWaterAssets;
+
+		TShaderMapRef<FDynamicWindHighWaterCS> HighWaterShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		FComputeShaderUtils::AddPass(GraphBuilder,
+			RDG_EVENT_NAME("DynamicWind.HighWater"),
+			ComputePassFlags,
+			HighWaterShader, HighWaterParams,
+			FComputeShaderUtils::GetGroupCountWrapped(NumHighWaterAssets, FDynamicWindHighWaterCS::ThreadGroupSize));
 	}
 
 	FDynamicWindEmitTrackHeadersCS::FPermutationDomain EmitPermutation;
@@ -2258,10 +2626,15 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	}
 
 	// ============================================================
-	// PHASE 9 — Debug + Stats
+	// STAGE 10 — Debug + Stats
 	// ============================================================
 
 	DYNAMICWIND_STATS_QUEUE(StatsState, GraphBuilder, DispatchCountersRDG);
+
+	if (bDemandBufferValid)
+	{
+		EnqueueDemandReadback(GraphBuilder, PerAssetDemandRDG);
+	}
 
 #if STATS
 	SET_DWORD_STAT(STAT_DynamicWind_ActiveForces,        uint32(Forces.Num()));

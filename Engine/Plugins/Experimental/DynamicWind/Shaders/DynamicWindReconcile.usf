@@ -15,15 +15,17 @@
 StructuredBuffer<FDynamicWindVisibleInstance>	VisibleInstances;
 StructuredBuffer<uint>							AssetIndexByPrimitive;
 StructuredBuffer<FDynamicWindAssetInfo>			AssetInfos;
+StructuredBuffer<uint>							BoneBlockOffsetMap;
 StructuredBuffer<float4>						CullSpheres;
 RWStructuredBuffer<FDynamicWindTrackSlot>		TrackSlots;
 RWStructuredBuffer<FDynamicWindHashEntry>		HashTable;
-RWStructuredBuffer<uint>						FreeList;
+RWStructuredBuffer<uint>						SlotBitmap;
 StructuredBuffer<FDynamicWindForce>				Forces;
 StructuredBuffer<FDynamicWindPushCapsule>		PushCapsules;
 RWStructuredBuffer<FDynamicWindForce>			PerSlotForces;
 RWStructuredBuffer<FDynamicWindPushCapsule>		PerSlotPushCapsules;
 RWBuffer<uint>									DispatchCounters;
+RWBuffer<uint>									PerAssetDemand;
 
 uint CurrentFrame;
 uint MaxVisibleInstances;
@@ -68,10 +70,11 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	if (Slot == DYNAMIC_WIND_INVALID_SLOT)
 	{
-		const uint AllocatedSlot = DynamicWindFreeListPop(FreeList, Asset.FreeListBaseOffset);
+		const uint AllocatedSlot = DynamicWindSlotAlloc(SlotBitmap, Asset.SlotBitmapBaseOffset, Asset.SlotPoolBaseOffset, Asset.NumCommittedSlots);
 		if (AllocatedSlot == DYNAMIC_WIND_INVALID_SLOT)
 		{
-			// Pool exhausted; drop this instance.
+			// Pool exhausted — record unmet demand (drives elastic growth), drop this instance.
+			InterlockedAdd(PerAssetDemand[AssetIndex * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE + DYNAMIC_WIND_PER_ASSET_DEMAND_UNMET], 1u);
 			return;
 		}
 
@@ -79,17 +82,15 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const uint InstalledSlot = DynamicWindHashInsert(HashTable, Asset.HashBaseOffset, GetHashCapacity(Asset), Key, AllocatedSlot);
 		if (InstalledSlot != AllocatedSlot)
 		{
-			DynamicWindFreeListPush(FreeList, Asset.FreeListBaseOffset, AllocatedSlot);
+			DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, AllocatedSlot - Asset.SlotPoolBaseOffset);
 		}
 		else
 		{
 			// Newly-promoted slot — count it (Sweep counts survivors next frame).
 			WaveInterlockedAddScalar(DispatchCounters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS], 1u);
 
-			// Bone-state offset is derived from the slot's position in the asset's
-			// pre-reserved range — no separate allocation needed.
 			const uint RelativeSlot       = AllocatedSlot - Asset.SlotPoolBaseOffset;
-			const uint NewBoneStateOffset = Asset.BoneStateBaseOffset + RelativeSlot * GetBonesPerSlot(Asset);
+			const uint NewBoneStateOffset = BoneBlockOffsetMap[Asset.BoneBlockMapBase + RelativeSlot];
 
 			FDynamicWindTrackSlot NewSlot = (FDynamicWindTrackSlot)0;
 			NewSlot.InstanceKey                = Key;
@@ -113,6 +114,19 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const uint  DirectionalityIndex = GetCardinalDirectionality(InstanceData.LocalToWorld);
 
 		const uint RelativeSlot   = Slot - Asset.SlotPoolBaseOffset;
+
+		// Enforce the committed cap: a slot orphaned by this frame's trim (committed lowered below it)
+		// is demoted immediately — render cardinal, free the slot, and record unmet so the pool re-grows
+		// if still demanded. Keeps GPU occupancy within [0, committed) before anything emits this frame.
+		if (RelativeSlot >= Asset.NumCommittedSlots)
+		{
+			DynamicWindWriteAnimationIndex(SkinningDataOffset, DirectionalityIndex * 2u);
+			DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, RelativeSlot);
+			TrackSlots[Slot].Flags = 0u;
+			InterlockedAdd(PerAssetDemand[AssetIndex * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE + DYNAMIC_WIND_PER_ASSET_DEMAND_UNMET], 1u);
+			return;
+		}
+
 		const uint AnimationIndex = (DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlot) * 2u;
 
 		// OBB data, computed once and reused across all sphere overlap tests below.
