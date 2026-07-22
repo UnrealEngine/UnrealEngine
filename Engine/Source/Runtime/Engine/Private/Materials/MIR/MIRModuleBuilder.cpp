@@ -1067,7 +1067,7 @@ struct MIR::Internal::FModuleBuilderImpl
 				// will have been provided if bUseMaterialAttributes is set on the material).
 				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion(MaterialAttributesValue);
 			}
-			else if ((Property != MP_Normal || Emitter.BaseMaterial->bTangentSpaceNormal) && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property))
+			else if (bIsPropertyActive && (Property != MP_Normal || Emitter.BaseMaterial->bTangentSpaceNormal) && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property))
 			{
 				// If the input is marked to use a constant, assign this output to the specified constant value.
 				// Exception: a world-space Normal (bTangentSpaceNormal == false) ignores the inline constant and
