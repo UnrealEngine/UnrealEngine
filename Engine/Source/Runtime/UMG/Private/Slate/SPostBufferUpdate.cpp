@@ -132,7 +132,19 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 			// Provided output texture is actually the input into our custom post process texture.
 			FScreenPassTexture InputTexture(Inputs.OutputTexture, Inputs.SceneViewRect);
 			FScreenPassTexture OutputTexture(ActivePostBuffer.Texture);
-	
+
+			// In HDR the scene and UI render to separate targets, so the provided input texture (the UI
+			// elements texture) does not yet contain the scene. Provide the HDR scene plus the UI drawn so
+			// far so they can be composited, matching the SDR result.
+			FSlatePostBufferHDRContext HDRContext;
+			if (Inputs.SceneViewportTexture && (Inputs.SceneViewportTexture != Inputs.OutputTexture))
+			{
+				HDRContext.HDRSceneViewportTexture = Inputs.SceneViewportTexture;
+				HDRContext.SDRCompositeUITexture = HasBeenProduced(Inputs.OutputTexture) ? Inputs.OutputTexture : nullptr;
+				HDRContext.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
+				HDRContext.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+			}
+
 			if (ActivePostBuffer.Proxy)
 			{
 				// If we are using the paint geometry instead, then override the input / output view rects.
@@ -157,11 +169,21 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 					const FIntPoint OutputTextureBottomRight = (WorldBottomRight - InputOffset + OutputOffset).IntPoint();
 					OutputTexture.ViewRect = FIntRect(OutputTextureTopLeft, OutputTextureBottomRight.ComponentMax(OutputTextureTopLeft + ViewRectMinimumSize));
 				}
-				ActivePostBuffer.Proxy->PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture);
+
+				ActivePostBuffer.Proxy->PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture, HDRContext);
 			}
 			else
 			{
-				AddSlatePostProcessCopy(GraphBuilder, InputTexture, OutputTexture);
+				FSlatePostProcessSimpleCopyPassInputs CopyInputs;
+				CopyInputs.InputTexture = HDRContext.HDRSceneViewportTexture
+					? FScreenPassTexture(HDRContext.HDRSceneViewportTexture, InputTexture.ViewRect)
+					: InputTexture;
+				CopyInputs.OutputTexture = OutputTexture;
+				CopyInputs.SDRCompositeUITexture = HDRContext.SDRCompositeUITexture;
+				CopyInputs.HDRPaperWhiteInNits = HDRContext.HDRPaperWhiteInNits;
+				CopyInputs.HDRMaximumLuminanceInNits = HDRContext.HDRMaximumLuminanceInNits;
+
+				AddSlatePostProcessCopy(GraphBuilder, CopyInputs);
 			}
 		}
 	}

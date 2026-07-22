@@ -1719,8 +1719,11 @@ void AddSlateDrawElementsPass(
 			DrawInputs.ElementsMatrix = Inputs.ElementsMatrix;
 			DrawInputs.ElementsOffset = Inputs.ElementsOffset;
 			DrawInputs.OutputTexture = ElementsTexture.Texture;
+			DrawInputs.SceneViewportTexture = Inputs.SceneViewportTexture;
 			DrawInputs.SceneViewRect = Inputs.SceneViewRect;
 			DrawInputs.HDRDisplayColorGamut = Inputs.HDRDisplayColorGamut;
+			DrawInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
+			DrawInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
 			DrawInputs.UsedSlatePostBuffers = Inputs.UsedSlatePostBuffers;
 			DrawInputs.bOutputIsHDRDisplay = Inputs.bElementsTextureIsHDRDisplay;
 			DrawInputs.bWireFrame = Inputs.bWireframe;

@@ -52,7 +52,8 @@ void SetSlateClipping(FRHICommandList& RHICmdList, const FSlateClippingOp* Clipp
 
 struct FSlatePostProcessBlurPassInputs
 {
-	// An optional in/out separately composited UI texture that is composited with the input and then the output rect is reset to transparent.
+	// An optional in/out separately composited UI texture that is composited with the input.
+	// When bClearCompositeUITexture is true (the default), the output rect is also reset to transparent.
 	FRDGTexture* SDRCompositeUITexture = nullptr;
 	FRDGTexture* InputTexture = nullptr;
 	FRDGTexture* OutputTexture = nullptr;
@@ -71,6 +72,10 @@ struct FSlatePostProcessBlurPassInputs
 	FVector4f CornerRadius = FVector4f::Zero();
 	float HDRPaperWhiteInNits = 203.f;
 	float HDRMaximumLuminanceInNits = 1000.f;
+
+	// When SDRCompositeUITexture is set, also reset its output rect to transparent ("punch out") on upsample.
+	// Disable this when the composite UI texture must be preserved for later use (e.g. capturing into a post buffer).
+	bool bClearCompositeUITexture = true;
 };
 
 extern ETextureCreateFlags GetSlateTransientRenderTargetFlags();

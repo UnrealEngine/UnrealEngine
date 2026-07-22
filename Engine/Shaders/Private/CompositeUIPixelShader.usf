@@ -291,7 +291,18 @@ void CompositeUIForBlur(FScreenVertexOutput Input, out float4 OutColor : SV_Targ
 
 	float3 SceneColor = Texture2DSample(SceneTexture, UISampler, Input.UV).xyz;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
-	OutColor.xyz = ComposeUIAndScene(SceneColor.xyz, UIColor, UILevel) / UE_SCRGB_WHITE_NITS;
+	OutColor.xyz = ComposeUIAndScene(SceneColor.xyz, UIColor, UILevel);
+#if SRGB_GAMMA
+	OutColor.xyz /= UILuminance;
+	const float3x3 Rec2020_2_sRGB = mul(XYZ_2_sRGB_MAT, Rec2020_2_XYZ_MAT);
+	OutColor.xyz = mul(Rec2020_2_sRGB, OutColor.xyz);
+	OutColor.xyz = max(OutColor.xyz, 0.);
+	OutColor.xyz = UICompositeEOTF
+		? LinearToSrgb(OutColor.xyz)
+		: pow(OutColor.xyz, 1.f / UICompositeEOTFGamma);
+#else
+	OutColor.xyz /= UE_SCRGB_WHITE_NITS;
+#endif
 	OutColor.a = 1;
 }
 

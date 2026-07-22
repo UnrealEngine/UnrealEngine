@@ -17,7 +17,7 @@ class FSlatePostBufferBlurProxy : public FSlateRHIPostBufferProcessorProxy
 public:
 
 	//~ Begin FSlateRHIPostBufferProcessorProxy Interface
-	UE_API virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture) override;
+	UE_API virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture, const FSlatePostBufferHDRContext& HDRContext = FSlatePostBufferHDRContext()) override;
 	UE_API virtual void OnUpdateValuesRenderThread() override;
 	//~ End FSlateRHIPostBufferProcessorProxy Interface
 

@@ -9,9 +9,31 @@ struct FSlatePostProcessSimpleBlurPassInputs
 	FScreenPassTexture InputTexture;
 	FScreenPassTexture OutputTexture;
 	float Strength = 0.0f;
+
+	// Optional separately composited SDR UI texture. When set (HDR), it is composited with the HDR InputTexture
+	// before blurring. The blurred result is written to the post buffer as SDR.
+	FRDGTexture* SDRCompositeUITexture = nullptr;
+
+	// Paper white level used when compositing the SDR UI into the HDR scene.
+	float HDRPaperWhiteInNits = 203.f;
+};
+
+struct FSlatePostProcessSimpleCopyPassInputs
+{
+	FScreenPassTexture InputTexture;
+	FScreenPassTexture OutputTexture;
+
+	// Optional separately composited SDR UI texture. When set (HDR), it is composited with the HDR InputTexture
+	// and the result is written to the post buffer as SDR. Otherwise the input is copied directly.
+	FRDGTexture* SDRCompositeUITexture = nullptr;
+
+	// Paper white level used when compositing the SDR UI into the HDR scene.
+	float HDRPaperWhiteInNits = 203.f;
+	float HDRMaximumLuminanceInNits = 1000.f;
 };
 
 SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input, FScreenPassTexture Output);
+SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleCopyPassInputs& Inputs);
 SLATERHIRENDERER_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleBlurPassInputs& Inputs);
 
 //////////////////////////////////////////////////////////////////////////

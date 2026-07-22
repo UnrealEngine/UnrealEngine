@@ -947,10 +947,13 @@ public:
 	struct FDrawPassInputs
 	{
 		FRDGTexture* OutputTexture = nullptr;
+		FRDGTexture* SceneViewportTexture = nullptr;
 		FIntRect SceneViewRect;
 		FMatrix44f ElementsMatrix;
 		FVector2f ElementsOffset;
 		EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
+		float HDRPaperWhiteInNits = 203.f;
+		float HDRMaximumLuminanceInNits = 1000.f;
 		ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
 		bool bOutputIsHDRDisplay = false;
 		bool bWireFrame = false;

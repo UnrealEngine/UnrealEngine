@@ -90,7 +90,8 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FCompositeHDRForBlurPS, FGlobalShader);
 
 	class FUseSRGBEncoding : SHADER_PERMUTATION_BOOL("SCRGB_ENCODING");
-	using FPermutationDomain = TShaderPermutationDomain<FUseSRGBEncoding>;
+	class FUseSRGBGamma : SHADER_PERMUTATION_BOOL("SRGB_GAMMA");
+	using FPermutationDomain = TShaderPermutationDomain<FUseSRGBEncoding, FUseSRGBGamma>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UITexture)
@@ -130,6 +131,11 @@ struct FSlateCompositeHDRForBlurPassInputs
 	FIntPoint OutputExtent;
 	float HDRPaperWhiteInNits;
 	float HDRMaximumLuminanceInNits;
+	bool bSRGBGamma;
+
+	// Optional: composite directly into this texture (e.g. a post buffer) instead of a transient render target,
+	// in which case OutputExtent is unused.
+	FScreenPassTexture Output;
 };
 
 FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, const FSlateCompositeHDRForBlurPassInputs& Inputs)
@@ -143,17 +149,22 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 		FRenderTargetWriteMask::Decode(GraphBuilder, ShaderMap, MakeArrayView({ Inputs.InputCompositeTexture }), UIWriteMaskTexture, TexCreate_None, TEXT("UIRTWriteMask"));
 	}
 
-	FScreenPassRenderTarget Output(
-		GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(Inputs.OutputExtent, PF_FloatR11G11B10, FClearValueBinding::Black, GetSlateTransientRenderTargetFlags()),
-			TEXT("CompositeHDRUI")),
-		ERenderTargetLoadAction::ENoAction);
+	const bool bSRGBGamma = Inputs.bSRGBGamma;
+	const EPixelFormat OutputFormat = bSRGBGamma ? PF_A2B10G10R10 : PF_FloatR11G11B10;
+	const FScreenPassRenderTarget Output = Inputs.Output.IsValid()
+		? FScreenPassRenderTarget(Inputs.Output, ERenderTargetLoadAction::ELoad)
+		: FScreenPassRenderTarget(
+			GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(Inputs.OutputExtent, OutputFormat, FClearValueBinding::Black, GetSlateTransientRenderTargetFlags()),
+				TEXT("CompositeHDRUI")),
+			ERenderTargetLoadAction::ENoAction);
 
 	const FScreenPassTextureViewport InputViewport = FScreenPassTextureViewport(Inputs.InputCompositeTexture, Inputs.InputRect);
 	const FScreenPassTextureViewport OutputViewport = FScreenPassTextureViewport(Output);
 
 	FCompositeHDRForBlurPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBEncoding>(Inputs.InputTexture->Desc.Format == PF_FloatRGBA);
+	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBGamma>(bSRGBGamma);
 
 	FCompositeHDRForBlurPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeHDRForBlurPS::FParameters>();
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
@@ -323,12 +334,14 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 	
 	ESlatePostProcessUpsampleOutputFormat OutputFormat = ESlatePostProcessUpsampleOutputFormat::SDR;
 
+	// HDR encoding and punching out the composited UI (RT1) only happen on the main backbuffer blur, which writes
+	// back to the HDR display target. Slate post buffers are SDR sRGB and never punch out, so they use the SDR path
+	// even when an HDR scene was composited into the blur input.
 	if (Inputs.OutputTextureToClear)
 	{
 		OutputFormat = Inputs.OutputTexture->Desc.Format == PF_FloatRGBA
 			? ESlatePostProcessUpsampleOutputFormat::HDR_SCRGB
 			: ESlatePostProcessUpsampleOutputFormat::HDR_PQ10;
-
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(Inputs.OutputTextureToClear, ERenderTargetLoadAction::ELoad);
 	}
 
@@ -354,14 +367,26 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 	PassParameters->ShaderParams2 = Inputs.CornerRadius;
 
 	// RT0: overwrite when no rounded corners (skip dst read), alpha blend otherwise
-	// RT1: punch out UI render target by (1 - src.a)
-	FRHIBlendState* const BlendState = (Inputs.CornerRadius == FVector4f::Zero())
-		? TStaticBlendState<
-			CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero,
-			CW_RGBA, BO_Add, BF_Zero, BF_Zero, BO_Add, BF_Zero, BF_Zero>::GetRHI()
-		: TStaticBlendState<
-			CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha,
-			CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
+	// RT1 (punch-out only): reset UI render target by (1 - src.a). Omit the RT1 slot when not punching out so the
+	// blend state matches the bound render targets and the shader's output count.
+	const bool bCornerRadius = Inputs.CornerRadius != FVector4f::Zero();
+	FRHIBlendState* BlendState = nullptr;
+	if (Inputs.OutputTextureToClear)
+	{
+		BlendState = !bCornerRadius
+			? TStaticBlendState<
+				CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero,
+				CW_RGBA, BO_Add, BF_Zero, BF_Zero, BO_Add, BF_Zero, BF_Zero>::GetRHI()
+			: TStaticBlendState<
+				CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha,
+				CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
+	}
+	else
+	{
+		BlendState = !bCornerRadius
+			? TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero>::GetRHI()
+			: TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+	}
 
 	FScreenPassPipelineState PipelineState(VertexShader, PixelShader, BlendState);
 	GetSlateClippingPipelineState(Inputs.ClippingOp, PipelineState.DepthStencilState, PipelineState.StencilRef);
@@ -786,6 +811,8 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 		CompositeInputs.OutputExtent = OutputTextureViewport.Extent;
 		CompositeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 		CompositeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+		// Preserving the composite UI texture implies capture into a post buffer, which is sampled with sRGB gamma; the normal blur path stays in linear HDR.
+		CompositeInputs.bSRGBGamma = !Inputs.bClearCompositeUITexture;
 
 		BlurInputTexture = AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
 	}
@@ -828,7 +855,7 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 
 	FSlatePostProcessUpsampleInputs UpsampleInputs;
 	UpsampleInputs.InputTexture = BlurOutputTexture;
-	UpsampleInputs.OutputTextureToClear = Inputs.SDRCompositeUITexture;
+	UpsampleInputs.OutputTextureToClear = (Inputs.SDRCompositeUITexture && Inputs.bClearCompositeUITexture) ? Inputs.SDRCompositeUITexture : nullptr;
 	UpsampleInputs.OutputTexture = Inputs.OutputTexture;
 	UpsampleInputs.OutputRect = UnscaledRect;
 	UpsampleInputs.ClippingOp = Inputs.ClippingOp;
@@ -862,6 +889,29 @@ void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input
 		Parameters->RenderTargets.MultiViewCount = 1;
 
 		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DrawTexture"), FScreenPassViewInfo(), OutputViewport, InputViewport, PixelShader, Parameters);
+	}
+}
+
+void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleCopyPassInputs& Inputs)
+{
+	// In HDR the scene and UI are separate, so composite them directly into the output (as SDR) instead of copying.
+	if (Inputs.SDRCompositeUITexture)
+	{
+		FSlateCompositeHDRForBlurPassInputs CompositeInputs;
+		CompositeInputs.InputRect = Inputs.InputTexture.ViewRect;
+		CompositeInputs.InputTexture = Inputs.InputTexture.Texture;
+		CompositeInputs.InputCompositeTexture = Inputs.SDRCompositeUITexture;
+		CompositeInputs.OutputExtent = Inputs.OutputTexture.ViewRect.Size();
+		CompositeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
+		CompositeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+		CompositeInputs.bSRGBGamma = true;
+		CompositeInputs.Output = Inputs.OutputTexture;
+
+		AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
+	}
+	else
+	{
+		AddSlatePostProcessCopy(GraphBuilder, Inputs.InputTexture, Inputs.OutputTexture);
 	}
 }
 
@@ -910,6 +960,9 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 	Inputs.KernelSize       = KernelSize;
 	Inputs.Strength         = Strength;
 	Inputs.DownsampleAmount = DownsampleAmount;
+	Inputs.SDRCompositeUITexture    = SimpleInputs.SDRCompositeUITexture;
+	Inputs.HDRPaperWhiteInNits      = SimpleInputs.HDRPaperWhiteInNits;
+	Inputs.bClearCompositeUITexture = false;
 
 	AddSlatePostProcessBlurPass(GraphBuilder, Inputs);
 }
