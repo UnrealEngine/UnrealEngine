@@ -2028,7 +2028,7 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 
 	FPartyMemberJoinInProgressRequest Request;
 	Request.Target = TargetMember.GetPrimaryNetId();
-	Request.Time = FDateTime::UtcNow().ToUnixTimestamp();
+	Request.Time = GetJoinInProgressUnixTimestamp();
 
 	UE_LOGF(LogParty, Log, "RequestJoinInProgress: Sending request Target=%ls Time=%lld", *Request.Target.ToDebugString(), Request.Time);
 	bool bSetJoinInProgressDataRequest = false;
@@ -2128,7 +2128,7 @@ void USocialParty::RespondToJoinInProgressRequest(const FPendingMemberApproval& 
 	FPartyMemberJoinInProgressResponse Response;
 	Response.Requester = RequestingMember->GetPrimaryNetId();
 	Response.RequestTime = PendingApproval.JoinInProgressRequestTime;
-	Response.ResponseTime = FDateTime::UtcNow().ToUnixTimestamp();
+	Response.ResponseTime = GetJoinInProgressUnixTimestamp();
 	Response.DenialReason = static_cast<uint8>(DenialReason);
 
 	UE_LOGF(LogParty, Log, "RespondToJoinInProgressRequest: Sending response Requester=%ls RequestTime=%lld ResponseTime=%lld DenialReason=%ls",
@@ -2197,7 +2197,7 @@ void USocialParty::HandleJoinInProgressDataResponsesChanged(const TArray<FPartyM
 		}
 
 		// Responses are ordered newest first, so use the first one we find.
-		const int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
+		const int64 Now = GetJoinInProgressUnixTimestamp();
 		UE_LOGF(LogParty, Log, "HandleJoinInProgressDataResponsesChanged: Received response Requester=%ls RequestTime=%lld ResponseTime=%lld DenialReason=%ls RTT=%lld",
 			*Response.Requester.ToDebugString(), Response.RequestTime, Response.ResponseTime, ToString(DenialReason), Now - Response.RequestTime);
 		CallJoinInProgressComplete(DenialReason);
@@ -2219,7 +2219,7 @@ void USocialParty::RunJoinInProgressTimer()
 {
 	UE_LOGF(LogParty, VeryVerbose, "RunJoinInProgressTimer: Checking for stale data");
 
-	const int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
+	const int64 Now = GetJoinInProgressUnixTimestamp();
 	int64 NextTimer = 0;
 
 	for (UPartyMember* RequestingMember : GetLocalPartyMembersForJoinInProgress())
@@ -2269,6 +2269,11 @@ void USocialParty::RunJoinInProgressTimer()
 		UE_LOGF(LogParty, Verbose, "RunJoinInProgressTimer: Running again in %lld seconds", NextTimer);
 		GetWorld()->GetTimerManager().SetTimer(JoinInProgressTimerHandle, this, &USocialParty::RunJoinInProgressTimer, static_cast<float>(NextTimer));
 	}
+}
+
+int64 USocialParty::GetJoinInProgressUnixTimestamp() const
+{
+	return FDateTime::UtcNow().ToUnixTimestamp();
 }
 
 namespace UE::OnlineFramework

@@ -509,6 +509,13 @@ private:
 	UE_API void CallJoinInProgressComplete(const EPartyJoinDenialReason DenialReason);
 	UE_API void RunJoinInProgressTimer();
 
+	/**
+	 * Current time (Unix seconds) used to stamp and time out join-in-progress requests/responses.
+	 * Override in child classes to source a server-adjusted clock so stamps stay comparable across
+	 * members with skewed local clocks. The base implementation uses the local clock.
+	 */
+	UE_API virtual int64 GetJoinInProgressUnixTimestamp() const;
+
 	/** Complete delegate for join in progress requests. This should only have one at a time. */
 	TOptional<FOnRequestJoinInProgressComplete> RequestJoinInProgressComplete;
 
