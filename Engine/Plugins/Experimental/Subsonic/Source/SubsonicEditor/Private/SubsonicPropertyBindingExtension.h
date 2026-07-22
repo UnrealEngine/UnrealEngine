@@ -63,12 +63,15 @@ namespace UE::Subsonic
 			// PropertyPath is the action-relative, dot/bracket-qualified path of the row being
 			// extended (e.g. "Sound", "Context.Sound", "Modifiers[1].Sound"). It is the key the
 			// runtime, stale-binding checks, and the Bindings map all resolve against, so the editor
-			// must key by the same path rather than the leaf FProperty name.
+			// must key by the same path rather than the leaf FProperty name. AncestorPaths are the
+			// paths of the row's containing properties; the row's value is read-only while any of them
+			// is bound, so entries of a bound array (or fields of a bound struct) cannot be edited.
 			FPropertyBindingWidgetArgs InitWidgetRow(
 				USubsonicEventCollection& Collection,
 				USubsonicEventTreeDetailsView& View,
 				const FProperty* TargetProperty,
 				FName PropertyPath,
+				const TArray<FName>& AncestorPaths,
 				FDetailWidgetRow& WidgetRow);
 
 			TSharedRef<SWidget> GenerateBindingMenu(

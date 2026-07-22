@@ -153,6 +153,53 @@ namespace UE::Subsonic::Editor
 			}
 			return FName(PathBuilder.ToView());
 		}
+
+		// Returns true when any of Paths is currently bound on the selected action. Used to detect that a
+		// row is a descendant of a bound property (e.g. an element of a bound array): the binding drives
+		// the whole value, so such rows are shown read-only and offer no binding widget of their own.
+		bool IsAnyPathBound(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, const TArray<FName>& Paths)
+		{
+			using namespace UE::Subsonic::Core;
+
+			if (Paths.IsEmpty())
+			{
+				return false;
+			}
+
+			const USubsonicEventCollection* Collection = WeakCollection.Get();
+			const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
+			if (!Collection || !DetailsView)
+			{
+				return false;
+			}
+
+			const FSubsonicEvent* Event = Collection->GetDefinition().FindEvent(DetailsView->Event);
+			if (!Event)
+			{
+				return false;
+			}
+
+			const TArray<FSubsonicEventActionDefinition>& ActionCollection = Event->GetActionCollection();
+			if (!ActionCollection.IsValidIndex(DetailsView->ActionIndex))
+			{
+				return false;
+			}
+
+			const FSubsonicEventActionBase* ActionBase = ActionCollection[DetailsView->ActionIndex].GetAction().GetPtr();
+			if (!ActionBase)
+			{
+				return false;
+			}
+
+			for (const FName& Path : Paths)
+			{
+				if (!ActionBase->GetBoundParameterForProperty(Path).IsNone())
+				{
+					return true;
+				}
+			}
+			return false;
+		}
 	} // namespace BindingExtensionPrivate
 
 	bool FSubsonicPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
@@ -172,6 +219,7 @@ namespace UE::Subsonic::Editor
 		USubsonicEventTreeDetailsView& View,
 		const FProperty* TargetProperty,
 		FName PropertyPath,
+		const TArray<FName>& AncestorPaths,
 		FDetailWidgetRow& WidgetRow)
 	{
 		using namespace UE::Subsonic::Core;
@@ -204,22 +252,36 @@ namespace UE::Subsonic::Editor
 			return FName();
 		};
 
+		// True when a strict ancestor of this row is bound (the row sits inside a bound container, e.g. an
+		// element of a bound array). The binding drives the whole value, so the row is not editable.
+		auto IsAncestorBound = [WeakCollection, WeakView, AncestorPaths]()
+		{
+			return BindingExtensionPrivate::IsAnyPathBound(WeakCollection, WeakView, AncestorPaths);
+		};
+
 		TSharedRef<SWidget> ValueWidget = WidgetRow.ValueContent().Widget;
 		WidgetRow.ValueContent()
 		[
 			SNew(SBox)
-			.IsEnabled_Lambda([GetCurrentBindingParam]()
+			.IsEnabled_Lambda([GetCurrentBindingParam, IsAncestorBound]()
 			{
-				return GetCurrentBindingParam().IsNone();
+				return GetCurrentBindingParam().IsNone() && !IsAncestorBound();
 			})
-			.ToolTip_Lambda([GetCurrentBindingParam, ValueWidget]()
+			.ToolTip_Lambda([GetCurrentBindingParam, IsAncestorBound, ValueWidget]() -> TSharedPtr<IToolTip>
 			{
 				const FName CurrentParam = GetCurrentBindingParam();
-				return CurrentParam.IsNone()
-					? ValueWidget->GetToolTip()
-					: SNew(SToolTip).Text(FText::Format(
+				if (!CurrentParam.IsNone())
+				{
+					return SNew(SToolTip).Text(FText::Format(
 						LOCTEXT("NotEditableWhenBound_Tooltip", "Parameter is currently bound to {0} (Remove binding to directly edit)"),
 						FText::FromName(CurrentParam)));
+				}
+				if (IsAncestorBound())
+				{
+					return SNew(SToolTip).Text(LOCTEXT("NotEditableWhenContainerBound_Tooltip",
+						"Driven by the bound parent parameter. Remove that binding to edit entries directly."));
+				}
+				return ValueWidget->GetToolTip();
 			})
 			[
 				ValueWidget
@@ -515,10 +577,49 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FSubsonicEventCollectionDefinition& CollectionDef = Collection->GetDefinition();
+
+		// Bindings are keyed by the action-relative property path, not the leaf FProperty name, so nested
+		// fields (e.g. "Context.Sound") and array-element fields (e.g. "Modifiers[1].Sound") resolve for
+		// the value copy and at runtime. Resolve the concrete action struct to bound the path walk; skip
+		// extending the row if it does not belong to an action property.
+		const UScriptStruct* ActionStruct = nullptr;
+		if (const FSubsonicEvent* EffectiveEvent = CollectionDef.FindEffectiveEvent(View->Event))
+		{
+			const TArray<FSubsonicEventActionDefinition>& ActionCollection = EffectiveEvent->GetActionCollection();
+			if (ActionCollection.IsValidIndex(View->ActionIndex))
+			{
+				ActionStruct = ActionCollection[View->ActionIndex].GetAction().GetScriptStruct();
+			}
+		}
+
+		const FName PropertyPath = BindingExtensionPrivate::ComputeActionRelativePath(InPropertyHandle, ActionStruct);
+		if (PropertyPath.IsNone())
+		{
+			return;
+		}
+
+		// Collect the action-relative paths of this row's strict ancestors. When one is bound, the row is
+		// a descendant of a bound property (an element of a bound array, or a field of a bound struct):
+		// the binding drives it in full, so it is shown read-only and offers no binding widget of its own.
+		TArray<FName> AncestorPaths;
+		for (TSharedPtr<IPropertyHandle> ParentHandle = InPropertyHandle->GetParentHandle(); ParentHandle.IsValid(); ParentHandle = ParentHandle->GetParentHandle())
+		{
+			const FName ParentPath = BindingExtensionPrivate::ComputeActionRelativePath(ParentHandle, ActionStruct);
+			if (!ParentPath.IsNone())
+			{
+				AncestorPaths.Add(ParentPath);
+			}
+		}
+
+		// Make the value read-only whenever the row's own path or an ancestor path is bound. This runs
+		// regardless of whether a compatible parameter exists for the row itself, so entries of a bound
+		// array are read-only even when their element type is not independently bindable.
+		FPropertyBindingWidgetArgs Args = InitWidgetRow(*Collection, *View, TargetProperty, PropertyPath, AncestorPaths, WidgetRow);
+
 		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
 		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, View->Event, BindingContextStructs);
 
-		// Only show the binding dropdown if at least one compatible parameter exists (local, event,
+		// Only offer the binding dropdown when at least one compatible parameter exists (local, event,
 		// or inherited).
 		const bool bHasCompatibleParam = Algo::AnyOf(BindingContextStructs, [&TargetProperty](const FBindingContextStruct& Context)
 		{
@@ -531,51 +632,45 @@ namespace UE::Subsonic::Editor
 			}
 			return false;
 		});
-		if (bHasCompatibleParam)
+		if (!bHasCompatibleParam)
 		{
-			// Pass the contexts to the binding widget deduplicated by struct: ancestors / local stores
-			// with identical schemas can share an interned UPropertyBag*, and the widget does not expect
-			// duplicate context structs. Our own menu / value resolution key off parameter name, so the
-			// dropped duplicates carry no unique information.
-			TArray<FBindingContextStruct> WidgetContexts;
-			TSet<const UStruct*> SeenStructs;
-			for (const FSubsonicBindingContextStruct& Context : BindingContextStructs)
-			{
-				bool bAlreadySeen = false;
-				SeenStructs.Add(Context.Struct, &bAlreadySeen);
-				if (!bAlreadySeen)
-				{
-					WidgetContexts.Add(Context);
-				}
-			}
+			return;
+		}
 
-			// Bindings are keyed by the action-relative property path, not the leaf FProperty name, so nested
-			// fields (e.g. "Context.Sound") and array-element fields (e.g. "Modifiers[1].Sound") resolve for
-			// the value copy and at runtime. Resolve the concrete action struct to bound the path walk; skip
-			// extending the row if it does not belong to an action property.
-			const UScriptStruct* ActionStruct = nullptr;
-			if (const FSubsonicEvent* EffectiveEvent = CollectionDef.FindEffectiveEvent(View->Event))
+		// Pass the contexts to the binding widget deduplicated by struct: ancestors / local stores with
+		// identical schemas can share an interned UPropertyBag*, and the widget does not expect duplicate
+		// context structs. Our own menu / value resolution key off parameter name, so the dropped
+		// duplicates carry no unique information.
+		TArray<FBindingContextStruct> WidgetContexts;
+		TSet<const UStruct*> SeenStructs;
+		for (const FSubsonicBindingContextStruct& Context : BindingContextStructs)
+		{
+			bool bAlreadySeen = false;
+			SeenStructs.Add(Context.Struct, &bAlreadySeen);
+			if (!bAlreadySeen)
 			{
-				const TArray<FSubsonicEventActionDefinition>& ActionCollection = EffectiveEvent->GetActionCollection();
-				if (ActionCollection.IsValidIndex(View->ActionIndex))
-				{
-					ActionStruct = ActionCollection[View->ActionIndex].GetAction().GetScriptStruct();
-				}
+				WidgetContexts.Add(Context);
 			}
+		}
 
-			const FName PropertyPath = BindingExtensionPrivate::ComputeActionRelativePath(InPropertyHandle, ActionStruct);
-			if (PropertyPath.IsNone())
+		// Hide this row's binding widget while an ancestor is bound so a bound array's entries cannot be
+		// bound individually.
+		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(Collection);
+		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(View);
+		IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
+		WidgetRow.ExtensionContent()
+		[
+			SNew(SBox)
+			.Visibility_Lambda([WeakCollection, WeakView, AncestorPaths]()
 			{
-				return;
-			}
-
-			FPropertyBindingWidgetArgs Args = InitWidgetRow(*Collection, *View, TargetProperty, PropertyPath, WidgetRow);
-			IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
-			WidgetRow.ExtensionContent()
+				return BindingExtensionPrivate::IsAnyPathBound(WeakCollection, WeakView, AncestorPaths)
+					? EVisibility::Collapsed
+					: EVisibility::Visible;
+			})
 			[
 				PropertyAccessEditor.MakePropertyBindingWidget(WidgetContexts, Args)
-			];
-		}
+			]
+		];
 	}
 
 	void FSubsonicPropertyBindingExtension::AddParamBinding(USubsonicEventCollection* Collection, USubsonicEventTreeDetailsView* DetailsView, FName PropertyPath, const FProperty* SourceProperty)
