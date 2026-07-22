@@ -83,24 +83,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Max number of slots FApplePlatformTLS::AllocTlsSlot can allocate.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "MaxNumTlsSlots")]
 		public int MaxNumTlsSlots = 0;
-		
+
 		/// <summary>
 		/// Max number threads that can use FApplePlatformTLS at one time. A value of 0 or less means no cap.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
 		public int ThreadsWithTlsSlotsMax = 0;
 
 		/// <summary>
 		/// Number of threads served from FApplePlatformTLS's statically reserved buffer before falling back to dynamic allocation.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
 		public int ThreadsWithTlsSlotsInitial = 128;
 
 		/// <summary>
 		/// Number of ThreadDatas allocated at a time when FApplePlatformTLS runs out of ThreadData to serve threads.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
 		public int ThreadsWithTlsSlotsBatchSize = 128;
 	}
