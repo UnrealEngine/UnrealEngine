@@ -2021,10 +2021,10 @@ void BuildExpressionParametersGuidsMapRecursive(TConstArrayView<TObjectPtr<UMate
 	for (int32 ExpressionIndex = 0; ExpressionIndex < NumExpressions; ++ExpressionIndex)
 	{
 		UMaterialExpression* ExpressionPtr = InMaterialExpression[ExpressionIndex];
-		if (ExpressionPtr)
+		if (ExpressionPtr && ExpressionPtr->bIsParameterExpression)
 		{
 			const FGuid ExpressionGuid = ExpressionPtr->GetParameterExpressionId();
-			if (ExpressionPtr->bIsParameterExpression && !OutExpressionMap.Contains(ExpressionGuid))
+			if (!OutExpressionMap.Contains(ExpressionGuid))
 			{
 				OutExpressionMap.Add(ExpressionGuid, TObjectPtr<UMaterialExpression>(ExpressionPtr));
 			}
