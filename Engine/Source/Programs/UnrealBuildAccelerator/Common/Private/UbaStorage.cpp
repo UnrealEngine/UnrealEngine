@@ -259,7 +259,7 @@ namespace uba
 			if (ce.beingWritten || ce.refCount)
 			{
 				if (ce.beingWritten)
-					m_logger.Info(TC("Want to delete file that is begin written. We should never end up here"));
+					m_logger.Info(TC("Want to delete file for cas entry %s that is being written. We should never end up here"), CasKeyString(ce.key).data);
 				ce.internalLock.Leave();
 				it = ce.prevAccessed;
 				continue;
@@ -318,6 +318,59 @@ namespace uba
 			ce.verified = true; // Verified to be deleted
 			ce.internalLock.Leave();
 		}
+	}
+
+	void StorageImpl::CollectOldestCasEntries(Vector<CasKey>& out, u64 bytesToCollect)
+	{
+		SCOPED_FUTEX(m_accessLock, lock);
+		for (CasEntry* it = m_oldestAccessed; it && bytesToCollect;)
+		{
+			CasEntry& ce = *it;
+			it = ce.prevAccessed;
+			if (ce.beingWritten)
+				continue;
+			out.push_back(ce.key);
+			bytesToCollect -= Min(bytesToCollect, ce.size);
+		}
+	}
+
+	u32 StorageImpl::DropUnreferencedCasFiles(UnorderedSet<CasKey>& candidates)
+	{
+		Vector<CasKey> toDrop;
+		UnorderedSet<CasKey> newCandidates;
+		{
+			SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
+			for (auto i = m_casLookup.begin(), e = m_casLookup.end(); i != e;)
+			{
+				CasEntry& ce = i->second;
+				if (ce.verified && !ce.exists && ce.refCount == 0 && ce.cacheRefCount == 0 && !ce.memoryHandle.IsValid())
+				{
+					{
+						SCOPED_FUTEX(m_accessLock, accessLock);
+						DetachEntry(ce);
+					}
+					i = m_casLookup.erase(i);
+					e = m_casLookup.end();
+					continue;
+				}
+				if (ce.refCount == 0 && !ce.beingWritten && ce.exists)
+				{
+					// Two-sweep: only drop entries that were already unreferenced last sweep,
+					// so cas uploaded for an entry about to be published is never deleted under it
+					if (candidates.find(i->first) != candidates.end())
+						toDrop.push_back(i->first);
+					else
+						newCandidates.insert(i->first);
+				}
+				++i;
+			}
+		}
+		candidates.swap(newCandidates);
+		u32 dropped = 0;
+		for (auto& key : toDrop)
+			if (DropCasFileIfUnreferenced(key, TC("UnreferencedCas")))
+				++dropped;
+		return dropped;
 	}
 
 	void StorageImpl::CasEntryDeleted(CasEntry& casEntry, u64 size)
@@ -1797,7 +1850,7 @@ namespace uba
 		CasEntry& casEntry = it->second;
 		lookupLock.Leave();
 		CasEntryWriteLock casEntryLock(casEntry);
-		UBA_ASSERTF(casEntry.refCount < 65534, TC("CasEntry %s ref count wraparound?"), CasKeyString(casKey).data);
+		UBA_ASSERTF(casEntry.refCount < 0xfffffffe, TC("CasEntry %s ref count wraparound?"), CasKeyString(casKey).data);
 		bool isOk = casEntry.verified && casEntry.exists;
 		if (!isOk)
 			return false;
@@ -2047,6 +2100,70 @@ namespace uba
 	{
 		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
 		return m_casLookup.find(casKey) != m_casLookup.end();
+	}
+
+	bool StorageImpl::AddCacheRef(const CasKey& casKey)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		auto findIt = m_casLookup.find(casKey);
+		if (findIt == m_casLookup.end())
+			return false;
+		CasEntry& casEntry = findIt->second;
+		lookupLock.Leave();
+
+		CasEntryWriteLock casEntryLock(casEntry); // Must hold internal lock so we can't race DropCasFile's refcount-check-then-delete
+		if (casEntry.dropped || (casEntry.verified && !casEntry.exists))
+			return false;
+		++casEntry.cacheRefCount;
+		return true;
+	}
+
+	bool StorageImpl::ReleaseCacheRef(const CasKey& casKey)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		auto findIt = m_casLookup.find(casKey);
+		if (findIt == m_casLookup.end())
+			return false; // Cas was force-deleted (eviction/bad-cas) while still referenced; refs died with it
+		CasEntry& casEntry = findIt->second;
+		lookupLock.Leave();
+
+		CasEntryWriteLock casEntryLock(casEntry);
+		if (!casEntry.cacheRefCount) // Never wrap; refcounts are rebuilt from cache entries at load so a drifted count self-heals on restart
+		{
+			// Eviction may delete a file despite entry refs (zeroing them); those refs legitimately release as no-ops.
+			// A release hitting zero on a file that still exists is a real bookkeeping bug
+			if (casEntry.exists)
+			{
+				UBA_ASSERTF(false, TC("Releasing cas ref on entry that already has ref count zero (%s)"), CasKeyString(casEntry.key).str);
+				m_logger.Error(TC("Cas entry refcount underflow (%s)"), CasKeyString(casEntry.key).str);
+			}
+			return false;
+		}
+		return --casEntry.cacheRefCount == 0;
+	}
+
+	bool StorageImpl::AddCacheRefNoLock(const CasKey& casKey)
+	{
+		auto findIt = m_casLookup.find(casKey);
+		if (findIt == m_casLookup.end())
+			return false;
+		CasEntry& casEntry = findIt->second;
+		if (casEntry.dropped || (casEntry.verified && !casEntry.exists))
+			return false;
+		++casEntry.cacheRefCount;
+		return true;
+	}
+
+	bool StorageImpl::ReleaseCacheRefNoLock(const CasKey& casKey)
+	{
+		auto findIt = m_casLookup.find(casKey);
+		if (findIt == m_casLookup.end())
+			return false;
+		CasEntry& casEntry = findIt->second;
+		UBA_ASSERTF(casEntry.cacheRefCount > 0 || !casEntry.exists, TC("Releasing cas ref on entry that already has ref count zero (%s)"), CasKeyString(casEntry.key).str);
+		if (!casEntry.cacheRefCount)
+			return false;
+		return --casEntry.cacheRefCount == 0;
 	}
 
 	void StorageImpl::ReleaseCasEntry(CasEntry& casEntry, bool dropIfZero)
@@ -2394,7 +2511,22 @@ namespace uba
 		return m_sharedMemory;
 	}
 
+	bool StorageImpl::DropCasFileIfUnreferenced(const CasKey& casKey, const tchar* hint)
+	{
+		return DropCasFileInternal(casKey, true, hint, false, true, false);
+	}
+
+	bool StorageImpl::DropCasFileEvictReferenced(const CasKey& casKey, const tchar* hint)
+	{
+		return DropCasFileInternal(casKey, true, hint, false, true, true);
+	}
+
 	bool StorageImpl::DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount)
+	{
+		return DropCasFileInternal(casKey, forceDelete, hint, reduceRefCount, false, false);
+	}
+
+	bool StorageImpl::DropCasFileInternal(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount, bool onlyIfUnreferenced, bool evictEntryReferenced)
 	{
 		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
 		auto findIt = m_casLookup.find(casKey);
@@ -2417,8 +2549,10 @@ namespace uba
 		}
 		CasEntry& casEntry = findIt->second;
 		lookupLock.Leave();
-	
+
 		CasEntryWriteLock casEntryLock(casEntry);
+		if (onlyIfUnreferenced && (casEntry.refCount != 0 || (!evictEntryReferenced && casEntry.cacheRefCount != 0)))
+			return false; // Live transfer (or cache entry ref when not evicting); leave entry untouched
 		casEntry.dropped = true;
 
 		if (!forceDelete)
@@ -2433,11 +2567,11 @@ namespace uba
 			--casEntry.refCount;
 		}
 
-		// It could be that this cas is used somewhere and in that case we can't force delete it
+		// It could be that this cas is being read or sent somewhere and in that case we can't force delete it
 		if (casEntry.refCount != 0)
 			return false;//m_logger.Info(TC("Skipped dropping cas %s because refcount was %u and not 0 (%s)"), casFile.data, u32(casEntry.refCount), hint).ToFalse();
 
-		//UBA_ASSERTF(casEntry.refCount == 0, TC("Force deleting cas %s with refcount %u (%s)"), casFile.data, casEntry.refCount, hint);
+		casEntry.cacheRefCount = 0; // File is going away; buckets release their orphaned entry refs as no-ops after consuming the broadcast
 		u64 sizeDeleted = 0;
 
 		if (casEntry.memoryHandle.IsValid())

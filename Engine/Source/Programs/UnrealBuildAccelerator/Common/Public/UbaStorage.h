@@ -218,6 +218,13 @@ namespace uba
 		bool HasBeenSeen(const CasKey& casKey);
 		void ReleaseCasEntry(CasEntry& casEntry, bool dropIfZero);
 		void ReleaseCasEntryNoLock(CasEntry& casEntry, bool dropIfZero);
+		bool AddCacheRef(const CasKey& casKey);
+		bool ReleaseCacheRef(const CasKey& casKey);
+		bool AddCacheRefNoLock(const CasKey& casKey); // Requires m_casLookupLock held and no concurrent DropCasFile - only safe during load
+		bool ReleaseCacheRefNoLock(const CasKey& casKey);
+		bool DropCasFileIfUnreferenced(const CasKey& casKey, const tchar* hint); // Requires both transfer refs and entry refs to be zero
+		bool DropCasFileEvictReferenced(const CasKey& casKey, const tchar* hint); // Deletes despite entry refs (they orphan); fails only on live transfer refs
+		bool DropCasFileInternal(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount, bool onlyIfUnreferenced, bool evictEntryReferenced);
 
 		struct WriteCasResult : WriteResult
 		{
@@ -245,6 +252,8 @@ namespace uba
 		bool CheckAllCasFiles(u64 checkContentOfFilesNewerThanTime = ~u64(0));
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
 		void DeleteOldestCasEntries();
+		void CollectOldestCasEntries(Vector<CasKey>& out, u64 bytesToCollect);
+		u32 DropUnreferencedCasFiles(UnorderedSet<CasKey>& candidates);
 		
 		static MutexHandle GetExclusiveAccess(Logger& logger, const StringView& rootDir, bool reportError);
 		bool DeleteIsRunningFile();
@@ -307,7 +316,8 @@ namespace uba
 			CasEntry* prevAccessed = nullptr;
 			CasEntry* nextAccessed = nullptr;
 			u64 size = 0; // Stored size of cas entry. Can be both compressed or uncompressed
-			Atomic<u16> refCount = 0; // This is set while file is being read or queued to be written over network
+			Atomic<u32> cacheRefCount = 0; // Cache entry references (cache server). Eviction may delete the file despite these; orphaned refs release as no-ops
+			Atomic<u16> refCount = 0; // Transient refs while file is being read or queued to be written over network. File is never deleted while nonzero
 			bool verified = false; // This flag needs to be set for below flags to be reliable. if this is false below flags are assumptions
 			bool exists = false; // File exists on disk
 			bool dropped = false; // This file is not seen anymore. will be deleted when refCount reaches zero or during shutdown

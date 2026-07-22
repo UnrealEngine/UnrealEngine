@@ -20,9 +20,7 @@
 //#include <oodle2.h>
 
 // TODO
-// - Fix so expiration time is set to oldest if overflowing and decreasing time didn't cause any deletes. That way we can make sure next maintenance will delete entries
-// - Sort buckets by last maintenance time to make sure the long ones always get a slot first
-// - Change so save happens when bucket is done in same work to minimize latency for the long ones
+// - Serialize bucket to memory under the maintenance lock and flush to disk after release to shorten the client stall
 
 #define UBA_TRACK_WORK_SCOPE(name) //TrackWorkScope tws(m_server, TCV(name));
 #define UBA_CACHE_SERVER_ADD_HINT(name, start) //wc.tracker.AddHint(TCV(name), start);
@@ -35,7 +33,7 @@
 
 namespace uba
 {
-	static constexpr u32 CacheFileVersion = 9;
+	static constexpr u32 CacheFileVersion = 10; // v10: per-entry inputCasRefs replaces per-key inputsThatAreOutputs
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
@@ -203,7 +201,7 @@ namespace uba
 		u32 clientVersion;
 		UnorderedMap<u64, ConnectionBucket> storeBuckets;
 		u64 storeEntryCount = 0;
-		UnorderedSet<u32> fetchBuckets;
+		UnorderedSet<Bucket*> usedBuckets; // Buckets this client touched (fetch or store); each holds one activeUseCount ref until disconnect
 		u64 fetchEntryCount = 0;
 		u64 fetchEntryHitCount = 0;
 		u64 connectTime = 0;
@@ -240,11 +238,12 @@ namespace uba
 	,	m_server(info.storage.GetServer())
 	,	m_storage(info.storage)
 	{
-		m_checkInputsForDeletedCas = info.checkInputsForDeletedCas;
 		m_bootTime = GetTime();
 
 		m_maintenanceReserveSize = info.maintenanceReserveSize;
 		m_expirationTimeSeconds = info.expirationTimeSeconds;
+		m_bucketMaintenanceIntervalSeconds = info.bucketMaintenanceIntervalSeconds;
+		m_lowDiskEvictionLimit = info.lowDiskEvictionLimit;
 		m_bucketCasTableMaxSize = info.bucketCasTableMaxSize;
 
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
@@ -409,21 +408,91 @@ namespace uba
 		u32 entryLookupCount = reader.ReadU32();
 		m_cacheEntryLookup.reserve(entryLookupCount);
 
+		auto getNormalizedKey = [&](u32 casKeyOffset)
+			{
+				CasKey casKey;
+				m_casKeyTable.GetKey(casKey, casKeyOffset);
+				if (IsExecutable(casKey))
+					casKey = AsExecutable(casKey, false);
+				return casKey;
+			};
+
+		u32 droppedEntryCount = 0;
+
 		while (entryLookupCount--)
 		{
 			auto insres = m_cacheEntryLookup.try_emplace(reader.ReadCasKey());
 			UBA_ASSERT(insres.second);
 			auto& cacheEntries = insres.first->second;
 			cacheEntries.ReadFromDisk(logger, reader, databaseVersion, storage, m_casKeyTable);
-			totalEntryCount += cacheEntries.entries.size();
 
-			for (auto& entry : cacheEntries.entries) // lastUsedTime is not persisted per bucket; rebuild from entry times
+			// One lock for the whole entry list; safe to hold since nothing can drop cas during load
+			SCOPED_READ_LOCK(storage.m_casLookupLock, refLock);
+			for (auto entryIt = cacheEntries.entries.begin(); entryIt != cacheEntries.entries.end();)
 			{
+				auto& entry = *entryIt;
+
+				// Refcounts are not persisted; rebuild them from entry outputs and recorded input refs
+				bool outputMissing = false;
+				Vector<u32> takenOutputs;
+				BinaryReader outputsReader(entry.outputCasKeyOffsets);
+				while (outputsReader.GetLeft())
+				{
+					u32 casKeyOffset = u32(outputsReader.Read7BitEncoded());
+					if (!storage.AddCacheRefNoLock(getNormalizedKey(casKeyOffset)))
+					{
+						outputMissing = true;
+						break;
+					}
+					takenOutputs.push_back(casKeyOffset);
+				}
+
+				if (outputMissing) // Output cas vanished while server was down; entry can never serve a fetch
+				{
+					for (u32 casKeyOffset : takenOutputs) // zero-ref cas is picked up by the periodic gc
+						storage.ReleaseCacheRefNoLock(getNormalizedKey(casKeyOffset));
+					if (entryIt->id == cacheEntries.primaryId)
+						cacheEntries.primaryId = ~0u;
+					entryIt = cacheEntries.entries.erase(entryIt);
+					++droppedEntryCount;
+					hasDeletedEntries = true; // tables now hold unused offsets; first maintenance compacts
+					needsSave = true;
+					continue;
+				}
+
 				u64 used = entry.lastUsedTime ? entry.lastUsedTime : entry.creationTime;
-				if (used > lastUsedTime)
+				if (used > lastUsedTime) // lastUsedTime is not persisted per bucket; rebuild from entry times
 					lastUsedTime = used;
+
+				BinaryReader refsReader(entry.inputCasRefs);
+				Vector<u32> keptOffsets;
+				u64 keptRefsSize = 0;
+				while (refsReader.GetLeft())
+				{
+					u32 casKeyOffset = u32(refsReader.Read7BitEncoded());
+					if (!storage.AddCacheRefNoLock(getNormalizedKey(casKeyOffset)))
+						continue;
+					keptOffsets.push_back(casKeyOffset);
+					keptRefsSize += Get7BitEncodedCount(casKeyOffset);
+				}
+				if (keptRefsSize != entry.inputCasRefs.size()) // some recorded input cas vanished while server was down; rewrite so release stays symmetric
+				{
+					entry.inputCasRefs.resize(keptRefsSize);
+					BinaryWriter keptWriter(entry.inputCasRefs.data(), 0, keptRefsSize);
+					for (u32 casKeyOffset : keptOffsets)
+						keptWriter.Write7BitEncoded(casKeyOffset);
+					needsSave = true;
+				}
+
+				++entryIt;
 			}
+
+			totalEntryCount += cacheEntries.entries.size();
 		}
+
+		if (droppedEntryCount)
+			logger.Detail(TC("  Dropped %u cache entries with missing output cas while loading bucket"), droppedEntryCount);
+
 		outStats.totalCacheEntryCount += totalEntryCount;
 		return true;
 	}
@@ -603,12 +672,12 @@ namespace uba
 
 		Atomic<bool> success = true;
 
-		DeleteEmptyBuckets();
+		// Note: DeleteEmptyBuckets is only safe from the forced maintenance path (bucket nodes must never be erased while clients can hold Bucket references)
 
 		m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&, temp = Vector<u8>()](const WorkContext&, auto& it) mutable
 			{
 				Bucket& bucket = it->second;
-				if (!bucket.needsSave)
+				if (!bucket.needsSave || bucket.m_cacheEntryLookup.empty())
 					return;
 				if (SaveBucket(bucket, temp))
 					bucket.needsSave = false;
@@ -674,7 +743,6 @@ namespace uba
 
 		SCOPED_FUTEX(m_storage.m_accessLock, accessLock);
 		u64 totalCasSize = m_storage.m_casTotalBytes;
-		u64 totalDeletedCount = m_storage.m_trackedDeletes->size();
 		accessLock.Leave();
 
 		SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
@@ -690,8 +758,8 @@ namespace uba
 
 		StringBuffer<> text;
 		text.Appendf(TC("CasFiles: %s (%s) Buckets: %llu Entries: %s MaxPathTable: %s MaxKeyTable: %s%s"), CountToText(totalCasCount).str, BytesToText(totalCasSize).str, bucketCount, CountToText(m_totalEntryCount).str, BytesToText(maxPathTable).str, BytesToText(maxKeyTable).str, additionalInfo);
-		if (totalDeletedCount)
-			text.Appendf(TC(" CasOverflowDeletes: %s"), CountToText(totalDeletedCount).str);
+		if (u64 evictedTotal = m_forceDeletedCasTotal.load())
+			text.Appendf(TC(" EvictedReferencedCas: %s"), CountToText(evictedTotal).str);
 
 		StringKey statusLineKey = ToStringKeyNoCheck(text.data, text.count);
 		if (statusLineKey == m_statusLineKey)
@@ -700,7 +768,915 @@ namespace uba
 		m_logger.Log(LogEntryType_Info, text);
 	}
 
+	CasKey CacheServer::GetNormalizedCasKey(Bucket& bucket, u32 casKeyOffset)
+	{
+		CasKey casKey;
+		bucket.m_casKeyTable.GetKey(casKey, casKeyOffset);
+		if (IsExecutable(casKey))
+			casKey = AsExecutable(casKey, false);
+		return casKey;
+	}
+
+	bool CacheServer::AddCacheEntryRefs(Bucket& bucket, CacheEntries& cacheEntries, CacheEntry& entry, u32 clientId)
+	{
+		// All outputs must be referencable; an entry with a missing output cas can never serve a fetch
+		Vector<u32> takenOutputs;
+		BinaryReader outputsReader(entry.outputCasKeyOffsets);
+		while (outputsReader.GetLeft())
+		{
+			u32 casKeyOffset = u32(outputsReader.Read7BitEncoded());
+			CasKey casKey = GetNormalizedCasKey(bucket, casKeyOffset);
+			if (m_storage.AddCacheRef(casKey))
+			{
+				takenOutputs.push_back(casKeyOffset);
+				continue;
+			}
+			m_logger.Info(TC("Client %u cache entry dropped because output cas %s disappeared before entry was published"), clientId, CasKeyString(casKey).str);
+			Vector<CasKey> zeroRefKeys;
+			for (u32 takenOffset : takenOutputs)
+			{
+				CasKey takenKey = GetNormalizedCasKey(bucket, takenOffset);
+				if (m_storage.ReleaseCacheRef(takenKey))
+					zeroRefKeys.push_back(takenKey);
+			}
+			QueueCasDrops(zeroRefKeys);
+			return false;
+		}
+
+		// Inputs whose cas exists in casdb hold a ref too. Record exactly which offsets took a ref so release stays symmetric
+		StackBinaryWriter<256*1024> refWriter;
+		auto refInputOffset = [&](u32 casKeyOffset)
+			{
+				if (m_storage.AddCacheRef(GetNormalizedCasKey(bucket, casKeyOffset)))
+					refWriter.Write7BitEncoded(casKeyOffset);
+			};
+
+		BinaryReader extraReader(entry.extraInputCasKeyOffsets);
+		while (extraReader.GetLeft())
+			refInputOffset(u32(extraReader.Read7BitEncoded()));
+
+		BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
+		while (rangeReader.GetLeft())
+		{
+			u64 begin = rangeReader.Read7BitEncoded();
+			u64 end = rangeReader.Read7BitEncoded();
+			BinaryReader inputReader(cacheEntries.sharedInputCasKeyOffsets.data(), begin, end);
+			while (inputReader.GetLeft())
+				refInputOffset(u32(inputReader.Read7BitEncoded()));
+		}
+
+		entry.inputCasRefs.resize(refWriter.GetPosition());
+		memcpy(entry.inputCasRefs.data(), refWriter.GetData(), refWriter.GetPosition());
+		return true;
+	}
+
+	void CacheServer::ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys)
+	{
+		auto releaseOffset = [&](u32 casKeyOffset)
+			{
+				CasKey casKey = GetNormalizedCasKey(bucket, casKeyOffset);
+				if (m_storage.ReleaseCacheRef(casKey))
+					outZeroRefKeys.push_back(casKey);
+			};
+		BinaryReader outputsReader(entry.outputCasKeyOffsets);
+		while (outputsReader.GetLeft())
+			releaseOffset(u32(outputsReader.Read7BitEncoded()));
+		BinaryReader refsReader(entry.inputCasRefs);
+		while (refsReader.GetLeft())
+			releaseOffset(u32(refsReader.Read7BitEncoded()));
+	}
+
+	void CacheServer::QueueCasDrops(Vector<CasKey>& zeroRefKeys)
+	{
+		if (zeroRefKeys.empty())
+			return;
+		m_server.AddWork([this, keys = std::move(zeroRefKeys)](const WorkContext&)
+			{
+				for (auto& key : keys)
+					m_storage.DropCasFileIfUnreferenced(key, TC("CasRefZero"));
+			}, 1, TC("DropUnreferencedCas"));
+		zeroRefKeys = {};
+	}
+
+	void CacheServer::AppendForceDeletedCas(const UnorderedSet<CasKey>& keys)
+	{
+		if (keys.empty())
+			return;
+		m_forceDeletedCasTotal += keys.size();
+		SCOPED_FUTEX(m_forceDeletedCasLock, lock);
+		m_forceDeletedCas.insert(m_forceDeletedCas.end(), keys.begin(), keys.end());
+	}
+
+	bool CacheServer::BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime)
+	{
+		// Maintenance must have something to do. The callers guarantee the bucket has zero active clients
+		if (bucket.forceMaintenance) // Explicitly requested from web
+			return true;
+		if (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize) // Overflowing; needs emergency shrink
+			return true;
+		{
+			SCOPED_FUTEX(m_forceDeletedCasLock, lock); // Cas was force-deleted (eviction/bad cas); entries referencing it must be dropped so space can be reclaimed
+			if (bucket.forceDeletedCursor < m_forceDeletedCas.size())
+				return true;
+		}
+		if (bucket.addsSinceMaintenance) // Modified since last run; new entries need an expire/compact/save pass
+			return true;
+		if (m_expirationTimeSeconds && bucket.oldestUsedTime) // Oldest entry passed expiration; rate limited so an idle bucket isn't rescanned every poll
+		{
+			u64 lastMaintenance = bucket.lastMaintenanceTime;
+			u64 secondsSinceMaintenance = lastMaintenance ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastMaintenance)) : ~0ull;
+			if (secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds)
+				if (GetFileTimeAsSeconds(nowFileTime - (m_creationTime + bucket.oldestUsedTime)) > m_expirationTimeSeconds)
+					return true;
+		}
+		return false;
+	}
+
+	void CacheServer::QueueBucketMaintenance(Bucket& bucket)
+	{
+		if (bucket.maintenanceQueued.exchange(true))
+			return;
+		m_server.AddWork([this, &bucket](const WorkContext&)
+			{
+				auto queuedGuard = MakeGuard([&]() { bucket.maintenanceQueued = false; });
+				if (!bucket.activeUseLock.TryEnter()) // Clients came back; next zero-client transition or service loop sweep retriggers
+					return;
+				auto lockGuard = MakeGuard([&]() { bucket.activeUseLock.Leave(); });
+				if (bucket.activeUseCount != 0)
+					return;
+				RunBucketMaintenance(bucket, true, false);
+			}, 1, TC("BucketMaintenance"));
+	}
+
+	// Caller must hold bucket.activeUseLock exclusively (or have all clients kicked in the forced path)
+	bool CacheServer::RunBucketMaintenance(Bucket& bucket, bool allowSave, bool forceAllSteps)
+	{
+		bucket.isRunningMaintenance = true;
+		bucket.forceMaintenance = false;
+		++m_bucketsInMaintenance;
+		auto runningGuard = MakeGuard([&]() { bucket.isRunningMaintenance = false; --m_bucketsInMaintenance; });
+
+		u64 startTime = GetTime();
+		m_lastMaintenance = startTime;
+
+		u32 addsSinceMaintenance = bucket.addsSinceMaintenance;
+		bucket.addsSinceMaintenance = 0;
+
+		// Consume cas keys force-deleted (capacity eviction / bad cas) since this bucket's last maintenance
+		Vector<CasKey> pendingDeletedCas;
+		{
+			SCOPED_FUTEX(m_forceDeletedCasLock, lock);
+			pendingDeletedCas.insert(pendingDeletedCas.end(), m_forceDeletedCas.begin() + bucket.forceDeletedCursor, m_forceDeletedCas.end());
+			bucket.forceDeletedCursor = m_forceDeletedCas.size();
+		}
+
+		u64 now = GetSystemTimeAsFileTime();
+
+		u32 workerCount = m_server.GetWorkerCount();
+		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
+
+		Atomic<u64> deleteEntryCount = 0;
+		Atomic<u64> expiredEntryCount = 0;
+		Atomic<u64> overflowedEntryCount = 0;
+		Atomic<u64> missingOutputEntryCount = 0;
+		Atomic<u64> strippedInputRefCount = 0;
+		Atomic<u64> deletedCasCount = 0;
+
+		Atomic<u64> activeDropCount = 0;
+		auto dropCasGuard = MakeGuard([&]() { while (activeDropCount != 0) Sleep(1); });
+
+		UBA_ASSERT(!bucket.m_maintenanceContext);
+		auto& context = *(bucket.m_maintenanceContext = new Bucket::MaintenanceContext(TC("MaintenanceContext")));
+		auto deleteContext = MakeGuard([&]() { delete bucket.m_maintenanceContext; bucket.m_maintenanceContext = nullptr; });
+		if (!context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, true)) // Try to use large blocks
+			context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
+
+		// Bit table with the caskey offsets that resolve to force-deleted cas keys
+		bool foundDeletedCasKey = false;
+		context.deletedOffsets.Init(context.memoryBlock, bucket.m_casKeyTable.GetSize(), TC("DeletedOffsets"));
+		for (auto& cas : pendingDeletedCas)
+			bucket.m_casKeyTable.TraverseOffsets(cas, [&](u32 casKeyOffset) // There can be multiple offsets since caskey can be the same but path different
+				{
+					foundDeletedCasKey = true;
+					context.deletedOffsets.Set(casKeyOffset);
+				});
+
+		Futex zeroRefKeysLock;
+		Vector<CasKey> zeroRefKeys;
+
+		auto queueDrops = [&]()
+			{
+				if (zeroRefKeys.empty())
+					return;
+				deletedCasCount += zeroRefKeys.size();
+				activeDropCount += zeroRefKeys.size();
+				m_server.AddWork([this, &activeDropCount, k = std::move(zeroRefKeys)](const WorkContext&)
+					{
+						for (auto& key : k)
+							m_storage.DropCasFileIfUnreferenced(key, TC("BucketMaintenance"));
+						activeDropCount -= k.size();
+					}, 1, TC("DropCasKeysBatch"));
+				zeroRefKeys = {};
+			};
+
+		u64 bucketOldest = 0;
+		u32 deleteIteration = 0;
+
+		while (true)
+		{
+			auto& deletedOffsets = context.deletedOffsets;
+
+			// Tighten expiration when caskey table is overflowing so this pass frees table space (recomputed each iteration from updated oldestUsedTime)
+			u64 bucketExpirationTimeSeconds = m_expirationTimeSeconds;
+			u64 lastUseTimeLimit = 0; // Relative to creation of cache database
+			if (m_bucketCasTableMaxSize && bucket.oldestUsedTime && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize)
+			{
+				u64 longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
+				bucketExpirationTimeSeconds = Min(longestUnusedSeconds, bucketExpirationTimeSeconds);
+				if (bucketExpirationTimeSeconds > 60*60)
+					bucketExpirationTimeSeconds -= 60*60;
+				m_logger.Detail(TC("    Set temporary expiration time for bucket %u to %s to reduce cas table size"), bucket.index, TimeToText(MsToTime(bucketExpirationTimeSeconds*1000), true).str);
+			}
+			if (bucketExpirationTimeSeconds)
+			{
+				u64 secondsSinceCreation = GetFileTimeAsSeconds(now - m_creationTime);
+				if (secondsSinceCreation > bucketExpirationTimeSeconds)
+					lastUseTimeLimit = GetSecondsAsFileTime(secondsSinceCreation - bucketExpirationTimeSeconds);
+			}
+
+			Futex bucketLock;
+			Vector<CasKey> keysToErase;
+			bucketOldest = 0;
+			bucket.oldestUsedTime = 0;
+			bucket.totalEntryCount = 0;
+			bucket.totalEntrySize = 0;
+
+			m_server.ParallelFor<100>(workerCountToUse, bucket.m_cacheEntryLookup, [&, localZeroRefKeys = Vector<CasKey>(), keptOffsets = Vector<u32>()](const WorkContext&, auto& li) mutable
+			{
+				UBA_TRACK_WORK_SCOPE("TraverseEntry");
+				CacheEntries& entries = li->second;
+
+				// There is currently no idea keeping more than 256kb worth of entries per lookup key (because that is what fetch max returns).. so let's wipe out
+				// all the entries that overflow that number
+				u64 entriesSize = entries.GetSharedSize();
+				u64 capacityLeft = SendMaxSize - 32 - entriesSize;
+
+				u64 entriesOldestUsed = 0;
+				u64 entriesNewestUsed = 0;
+				u64 entriesOldest = 0;
+
+				localZeroRefKeys.clear();
+
+				for (auto i=entries.entries.begin(), e=entries.entries.end(); i!=e;)
+				{
+					auto& entry = *i;
+					bool deleteEntry = false;
+					u64 neededSize = entries.GetEntrySize(entry, CacheNetworkVersion, false);
+
+					// Check if this entry is outside capacity of network message
+					if (neededSize > capacityLeft)
+					{
+						deleteEntry = true;
+						capacityLeft = 0;
+						++overflowedEntryCount;
+					}
+
+					// Check if entry has expired
+					if (!deleteEntry && entry.creationTime < lastUseTimeLimit && entry.lastUsedTime < lastUseTimeLimit)
+					{
+						deleteEntry = true;
+						++expiredEntryCount;
+					}
+
+					// Check outputs against force-deleted cas (only case where a referenced cas can disappear)
+					if (foundDeletedCasKey && !deleteEntry)
+					{
+						BinaryReader outputsReader(entry.outputCasKeyOffsets);
+						while (outputsReader.GetLeft())
+						{
+							if (!deletedOffsets.IsSet(u32(outputsReader.Read7BitEncoded())))
+								continue;
+							deleteEntry = true;
+							++missingOutputEntryCount;
+							break;
+						}
+						if (!deleteEntry)
+						{
+							// Inputs are only hashes used for matching, so the entry stays valid when an input's cas is
+							// force-deleted. Strip the recorded ref so releases stay symmetric and the cas can be deleted
+							BinaryReader refsReader(entry.inputCasRefs);
+							keptOffsets.clear();
+							u64 keptRefsSize = 0;
+							bool strippedRef = false;
+							while (refsReader.GetLeft())
+							{
+								u32 casKeyOffset = u32(refsReader.Read7BitEncoded());
+								if (deletedOffsets.IsSet(casKeyOffset))
+								{
+									strippedRef = true;
+									++strippedInputRefCount;
+									CasKey casKey = GetNormalizedCasKey(bucket, casKeyOffset);
+									if (m_storage.ReleaseCacheRef(casKey))
+										localZeroRefKeys.push_back(casKey);
+									continue;
+								}
+								keptOffsets.push_back(casKeyOffset);
+								keptRefsSize += Get7BitEncodedCount(casKeyOffset);
+							}
+							if (strippedRef)
+							{
+								entry.inputCasRefs.resize(keptRefsSize);
+								BinaryWriter keptWriter(entry.inputCasRefs.data(), 0, keptRefsSize);
+								for (u32 casKeyOffset : keptOffsets)
+									keptWriter.Write7BitEncoded(casKeyOffset);
+								bucket.needsSave = true;
+							}
+						}
+					}
+
+					if (deleteEntry)
+					{
+						ReleaseCacheEntryRefs(bucket, entry, localZeroRefKeys);
+						if (i->id == entries.primaryId)
+							entries.primaryId = ~0u;
+						bucket.hasDeletedEntries = true;
+						++deleteEntryCount;
+						i = entries.entries.erase(i);
+						e = entries.entries.end();
+						continue;
+					}
+
+					entriesSize += neededSize;
+					capacityLeft -= neededSize;
+
+					u64 lastUsedTime = entry.lastUsedTime;
+					if (!lastUsedTime)
+						lastUsedTime = entry.creationTime;
+					if (!entriesOldestUsed || lastUsedTime < entriesOldestUsed)
+						entriesOldestUsed = lastUsedTime;
+					if (lastUsedTime > entriesNewestUsed)
+						entriesNewestUsed = lastUsedTime;
+					if (!entriesOldest || entry.creationTime < entriesOldest)
+						entriesOldest = entry.creationTime;
+
+					++i;
+				}
+
+				{
+					SCOPED_FUTEX(bucketLock, lock2);
+					if (entriesOldestUsed && (!bucket.oldestUsedTime || entriesOldestUsed < bucket.oldestUsedTime))
+						bucket.oldestUsedTime = entriesOldestUsed;
+					if (entriesNewestUsed > bucket.lastUsedTime) // lastUsedTime is not persisted; self-heal from entry times so web page shows real last use after restart
+						bucket.lastUsedTime = entriesNewestUsed;
+					if (entriesOldest && (!bucketOldest || entriesOldest < bucketOldest))
+						bucketOldest = entriesOldest;
+
+					if (entries.entries.empty())
+						keysToErase.push_back(li->first);
+					else
+					{
+						bucket.totalEntrySize += entriesSize;
+						bucket.totalEntryCount += entries.entries.size();
+					}
+				}
+
+				if (!localZeroRefKeys.empty())
+				{
+					SCOPED_FUTEX(zeroRefKeysLock, lock3);
+					zeroRefKeys.insert(zeroRefKeys.end(), localZeroRefKeys.begin(), localZeroRefKeys.end());
+				}
+			}, TCV("ParallelForEntries1"), WorkPriority_High);
+
+			for (auto& key : keysToErase)
+				bucket.m_cacheEntryLookup.erase(key);
+
+			queueDrops();
+
+			// Compact path table and caskey table (same algorithm as the old global maintenance)
+			if (bucket.hasDeletedEntries || forceAllSteps)
+			{
+				bucket.hasDeletedEntries = false;
+
+				MemoryBlock& memoryBlock = context.memoryBlock;
+
+				BitArray usedCasKeyOffsets;
+				usedCasKeyOffsets.Init(memoryBlock, bucket.m_casKeyTable.GetSize(), TC("UsedCasKeyOffsets"));
+
+				u64 collectUsedCasKeysStart = GetTime();
+
+				// Collect all caskeys that are used by cache entries.
+				for (auto& kv2 : bucket.m_cacheEntryLookup)
+				{
+					auto collectUsedCasKeyOffsets = [&](const Vector<u8>& offsets)
+						{
+							BinaryReader reader2(offsets);
+							while (reader2.GetLeft())
+							{
+								u32 offset = u32(reader2.Read7BitEncoded());
+								usedCasKeyOffsets.Set(offset);
+							}
+						};
+
+					collectUsedCasKeyOffsets(kv2.second.sharedInputCasKeyOffsets);
+					for (auto& entry : kv2.second.entries)
+					{
+						collectUsedCasKeyOffsets(entry.extraInputCasKeyOffsets);
+						collectUsedCasKeyOffsets(entry.outputCasKeyOffsets);
+					}
+				}
+				u64 usedCasKeyOffsetsCount = usedCasKeyOffsets.CountSetBits();
+
+				m_logger.Detail(TC("    Bucket %u Collected %s used caskeys. (%s)"), bucket.index, CountToText(usedCasKeyOffsetsCount).str, TimeToText(GetTime() - collectUsedCasKeysStart).str);
+
+				u64 recreatePathTableStart = GetTime();
+
+				// Traverse all caskeys in caskey table and figure out which ones we can delete
+				BitArray usedPathOffsets;
+				usedPathOffsets.Init(memoryBlock, bucket.m_pathTable.GetSize(), TC("UsedPathOffsets"));
+
+				BinaryReader casKeyTableReader(bucket.m_casKeyTable.GetMemory(), 0, bucket.m_casKeyTable.GetSize());
+				usedCasKeyOffsets.Traverse([&](u32 casKeyOffset)
+					{
+						casKeyTableReader.SetPosition(casKeyOffset);
+						u32 pathOffset = u32(casKeyTableReader.Read7BitEncoded());
+						usedPathOffsets.Set(pathOffset);
+					});
+
+				// Build new path table based on used offsets
+				HashMap2<u32, u32> oldToNewPathOffset;
+				auto& pathTable = bucket.m_pathTable;
+				u32 oldSize = pathTable.GetSize();
+				{
+					u64 pathReserveCount = pathTable.GetPathCount() + 1000; // Add extra reservation space for growth
+					u64 segmentReserveCount = pathTable.GetSegmentCount() + 1000;  // Add extra reservation space for growth
+					CompactPathTable newPathTable(pathTable.GetCaseInsensitive(), pathReserveCount, segmentReserveCount, pathTable.GetVersion());
+					newPathTable.AddCommonStringSegments();
+
+					oldToNewPathOffset.Init(memoryBlock, usedPathOffsets.CountSetBits(), TC("OldToNewPathOffset"));
+
+					CompactPathTable::AddContext context2 { pathTable };
+					usedPathOffsets.Traverse([&](u32 pathOffset)
+					{
+						u32 newPathOffset = newPathTable.AddNoLock(context2, pathOffset);
+						if (pathOffset != newPathOffset)
+							oldToNewPathOffset.Insert(pathOffset) = newPathOffset;
+					});
+					pathTable.Swap(newPathTable);
+				}
+				m_logger.Detail(TC("    Bucket %u Recreated path table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(pathTable.GetSize()).str, TimeToText(GetTime() - recreatePathTableStart).str);
+
+				// Build new caskey table based on used offsets
+				u64 recreateCasKeyTableStart = GetTime();
+				HashMap2<u32, u32> oldToNewCasKeyOffset;
+				auto& casKeyTable = bucket.m_casKeyTable;
+				oldSize = casKeyTable.GetSize();
+				{
+					oldToNewCasKeyOffset.Init(memoryBlock, usedCasKeyOffsetsCount, TC("OldToNewCasKeyOffset"));
+					CompactCasKeyTable newCasKeyTable(usedCasKeyOffsetsCount + Min(usedCasKeyOffsetsCount/2, 10'000ull)); // Add extra reservation space for growth
+					BinaryReader reader2(casKeyTable.GetMemory(), 0, oldSize);
+					usedCasKeyOffsets.Traverse([&](u32 casKeyOffset)
+					{
+						reader2.SetPosition(casKeyOffset);
+						u32 oldPathOffset = u32(reader2.Read7BitEncoded());
+						CasKey casKey = reader2.ReadCasKey();
+						u32 newPathOffset = oldPathOffset;
+						if (auto value = oldToNewPathOffset.Find(oldPathOffset))
+							newPathOffset = *value;
+						u32 newCasKeyOffset = newCasKeyTable.AddNoLock(casKey, newPathOffset);
+						if (casKeyOffset != newCasKeyOffset)
+							oldToNewCasKeyOffset.Insert(casKeyOffset) = newCasKeyOffset;
+					});
+					casKeyTable.Swap(newCasKeyTable);
+				}
+				m_logger.Detail(TC("    Bucket %u Recreated caskey table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(GetTime() - recreateCasKeyTableStart).str);
+
+				if (oldToNewCasKeyOffset.Size() > 0)
+				{
+					// Update all casKeyOffsets (including inputCasRefs)
+					u64 updateEntriesStart = GetTime();
+					m_server.ParallelFor<100>(workerCountToUse, bucket.m_cacheEntryLookup, [&, temp = Vector<u32>(), temp2 = Vector<u8>(), temp3 = Vector<u8>()](const WorkContext&, auto& it) mutable
+						{
+							it->second.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
+						}, TCV("ParallelForEntries2"));
+					m_logger.Detail(TC("    Bucket %u Updated cache entries with new tables (%s)"), bucket.index, TimeToText(GetTime() - updateEntriesStart).str);
+				}
+
+				bucket.needsSave = true;
+			}
+
+			foundDeletedCasKey = false; // Force-deleted keys are fully handled in the first iteration; further iterations only expire
+
+			if (!m_bucketCasTableMaxSize || bucket.m_casKeyTable.GetSize() < m_bucketCasTableMaxSize)
+				break;
+
+			if (!bucket.oldestUsedTime || ++deleteIteration >= 4)
+			{
+				m_bucketIsOverflowing = true; // Give up; all entries recently used or expiry can't shrink table further
+				break;
+			}
+
+			// Still overflowing; reset scratch memory and run another pass with tighter expiration
+			context.memoryBlock.Deinit();
+			if (!context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, true))
+				context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
+		}
+
+		if (allowSave && bucket.needsSave && !bucket.m_cacheEntryLookup.empty())
+		{
+			Vector<u8> temp;
+			if (SaveBucket(bucket, temp))
+				bucket.needsSave = false;
+		}
+
+		// Make sure all queued cas drops are done before finishing
+		dropCasGuard.Execute();
+
+		m_totalEntryCount -= Min(m_totalEntryCount.load(), deleteEntryCount.load());
+
+		bucket.lastMaintenanceTime = GetSystemTimeAsFileTime() - m_creationTime;
+
+		u64 duration = GetTime() - startTime;
+		m_longestMaintenance = Max(m_longestMaintenance.load(), duration);
+
+		if (u64 stripped = strippedInputRefCount.load())
+			m_logger.Detail(TC("    Bucket %u stripped %s input cas refs pointing at force-deleted cas"), bucket.index, CountToText(stripped).str);
+
+		u64 longestUnused = bucket.oldestUsedTime ? GetFileTimeAsTime(now - (m_creationTime + bucket.oldestUsedTime)) : 0;
+		u64 oldestTime = bucketOldest ? GetFileTimeAsTime(now - (m_creationTime + bucketOldest)) : 0;
+
+		m_logger.Info(TC("    Bucket %u maintenance done (%s). CacheEntries: %s (%s) PathTable: %s CasTable: %s LongestUnused: %s DeletedEntries: %s DeletedCas: %s"),
+			bucket.index, TimeToText(duration).str, CountToText(bucket.totalEntryCount).str, BytesToText(bucket.totalEntrySize).str, BytesToText(bucket.m_pathTable.GetSize()).str,
+			BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(longestUnused, true).str, CountToText(deleteEntryCount.load()).str, CountToText(deletedCasCount.load()).str);
+
+		{
+			SCOPED_READ_LOCK(m_storage.m_casLookupLock, lookupLock);
+			u64 casCount = m_storage.m_casLookup.size();
+			lookupLock.Leave();
+			SCOPED_FUTEX(m_storage.m_accessLock, accessLock);
+			u64 casTotalBytes = m_storage.m_casTotalBytes;
+			accessLock.Leave();
+
+			MaintenanceEntry entry;
+			entry.startTime = startTime;
+			entry.durationMs = TimeToMs(duration);
+			entry.bucketId = bucket.m_id;
+			entry.bucketIndex = bucket.index;
+			entry.entriesAdded = addsSinceMaintenance;
+			entry.deletedCasCount = deletedCasCount.load();
+			entry.deletedEntryCount = deleteEntryCount.load();
+			entry.expiredEntryCount = expiredEntryCount.load();
+			entry.casCount = casCount;
+			entry.casTotalBytes = casTotalBytes;
+			entry.totalEntryCount = bucket.totalEntryCount;
+			entry.oldestEntryMs = TimeToMs(oldestTime);
+			entry.longestUnusedMs = TimeToMs(longestUnused);
+			SCOPED_FUTEX(m_maintenanceHistoryLock, historyLock);
+			m_maintenanceHistory.insert(m_maintenanceHistory.begin(), entry);
+			if (m_maintenanceHistory.size() > MaxMaintenanceHistory)
+				m_maintenanceHistory.resize(MaxMaintenanceHistory);
+		}
+
+		return true;
+	}
+
 	bool CacheServer::RunMaintenance(bool force, bool allowSave, const Function<bool()>& shouldExit)
+	{
+		if (m_forceMaintenance)
+		{
+			force = true;
+			m_forceMaintenance = false;
+		}
+
+		u64 now = GetTime();
+		u64 nowFileTime = GetSystemTimeAsFileTime();
+
+		// Sample network throughput peaks (service loop calls this roughly once a second)
+		{
+			u64 sentBytes = m_server.GetTotalSentBytes();
+			u64 recvBytes = m_server.GetTotalRecvBytes();
+			u64 elapsedMs = m_lastRateSampleTime ? TimeToMs(now - m_lastRateSampleTime) : 0;
+			if (elapsedMs >= 500 && sentBytes >= m_lastRateSentBytes && recvBytes >= m_lastRateRecvBytes)
+			{
+				m_peakSendBytesPerSecond = Max(m_peakSendBytesPerSecond.load(), (sentBytes - m_lastRateSentBytes)*1000/elapsedMs);
+				m_peakRecvBytesPerSecond = Max(m_peakRecvBytesPerSecond.load(), (recvBytes - m_lastRateRecvBytes)*1000/elapsedMs);
+			}
+			if (!elapsedMs || elapsedMs >= 500 || sentBytes < m_lastRateSentBytes) // also resync after ResetTotalStats
+			{
+				m_lastRateSampleTime = now;
+				m_lastRateSentBytes = sentBytes;
+				m_lastRateRecvBytes = recvBytes;
+			}
+		}
+
+		// Runtime overflow evictions (DeleteOldestCasEntries) publish keys into m_trackedDeletes; broadcast them to buckets
+		{
+			UnorderedSet<CasKey> trackedDeletes;
+			{
+				SCOPED_FUTEX(m_storage.m_accessLock, accessLock);
+				trackedDeletes.swap(m_trackedDeletes);
+			}
+			AppendForceDeletedCas(trackedDeletes);
+		}
+
+		// Capacity/disk eviction. Unreferenced cas can be dropped directly; referenced cas is broadcast so buckets
+		// drop their entries and release the refs - the file is then deleted when the count reaches zero. Any refs
+		// remaining after entries are gone are in-flight transfers; those drain and the key is retried next pass
+		{
+			u64 bytesToEvict = 0;
+			u64 casTotalBytes = m_storage.GetStorageUsed();
+			if (u64 casCapacityBytes = m_storage.GetStorageCapacity())
+				if (casTotalBytes > casCapacityBytes)
+					bytesToEvict = casTotalBytes - casCapacityBytes;
+
+			if (m_lowDiskEvictionLimit)
+			{
+				u64 diskFreeBytes = GetDiskFreeBytes(m_rootDir.data);
+				if (diskFreeBytes && diskFreeBytes < m_lowDiskEvictionLimit) // disk can run out while cas is under capacity; evict down to the limit
+					bytesToEvict = Max(bytesToEvict, Min(m_lowDiskEvictionLimit - diskFreeBytes, casTotalBytes));
+			}
+
+			if (bytesToEvict)
+			{
+				// Files are deleted immediately (also for entry-referenced cas - the refs orphan and release as no-ops),
+				// so capacity is enforced even while the referencing buckets are busy. The broadcast only drives the
+				// entry cleanup at each bucket's next maintenance. Deleted entries leave the lru so no key repeats;
+				// only candidates with a live transfer are skipped and retried next poll
+				Vector<CasKey> candidates;
+				m_storage.CollectOldestCasEntries(candidates, bytesToEvict);
+				UnorderedSet<CasKey> entryReferenced;
+				u64 unreferencedCount = 0;
+				u64 busyCount = 0;
+				for (auto& key : candidates)
+				{
+					if (m_storage.DropCasFileIfUnreferenced(key, TC("CapacityEviction")))
+						++unreferencedCount;
+					else if (m_storage.DropCasFileEvictReferenced(key, TC("CapacityEviction")))
+						entryReferenced.insert(key);
+					else
+						++busyCount;
+				}
+				if (!candidates.empty())
+					m_logger.Detail(TC("  Evicting %s of cas: %llu unreferenced, %llu entry-referenced (entries cleaned up by buckets), %llu skipped (live transfer)"), BytesToText(bytesToEvict).str, unreferencedCount, u64(entryReferenced.size()), busyCount);
+				AppendForceDeletedCas(entryReferenced);
+			}
+		}
+
+		// Garbage collect cas files no cache entry references (e.g. uploads whose entry was never published)
+		if (now > m_nextStorageGcTime || force)
+		{
+			m_nextStorageGcTime = now + MsToTime(10*60*1000);
+			if (u32 dropped = m_storage.DropUnreferencedCasFiles(m_zeroRefCasCandidates))
+				m_logger.Detail(TC("  Dropped %u unreferenced cas files"), dropped);
+		}
+
+		// Cas validation runs on request; content scan is read-only so clients can stay connected
+		if (m_validateCasRequested)
+		{
+			m_validateCasRequested = false;
+			u64 validateStart = GetTime();
+			Vector<TString> badFiles;
+			m_storage.CheckCasContent(&badFiles); // logs each mismatch and a summary. Normalized cas entries are skipped
+			SCOPED_READ_LOCK(m_storage.m_casLookupLock, lookupLock);
+			u64 totalCasCount = m_storage.m_casLookup.size();
+			lookupLock.Leave();
+			m_lastCasValidationDurationMs = TimeToMs(GetTime() - validateStart);
+			m_lastCasValidationBad = badFiles.size();
+			m_lastCasValidationTotal = totalCasCount;
+			m_lastCasValidationTime = GetTime();
+
+			SCOPED_FUTEX(m_maintenanceHistoryLock, historyLock);
+			m_lastCasValidationBadFiles.clear();
+			for (auto& file : badFiles)
+			{
+				if (m_lastCasValidationBadFiles.size() == 1000)
+					break;
+				m_lastCasValidationBadFiles.push_back(file);
+			}
+		}
+
+		bool hasPendingBucketDeletes;
+		{
+			SCOPED_FUTEX(m_pendingBucketDeletesLock, deleteLock);
+			hasPendingBucketDeletes = !m_pendingBucketDeletes.empty();
+		}
+
+		if (!force && !m_shouldWipe && !hasPendingBucketDeletes)
+		{
+			// Normal operation: sweep buckets and queue maintenance for the idle ones past thresholds
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
+			for (auto& kv : m_buckets)
+			{
+				Bucket& bucket = kv.second;
+				if (bucket.isRunningMaintenance || bucket.maintenanceQueued)
+					continue;
+				if (!BucketNeedsMaintenance(bucket, nowFileTime))
+					continue;
+				if (bucket.activeUseCount == 0)
+				{
+					QueueBucketMaintenance(bucket);
+					continue;
+				}
+				// Overflowing bucket that never reaches zero clients would starve; kick its clients so maintenance can run
+				if (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize)
+				{
+					Vector<u32> toDisconnect;
+					{
+						SCOPED_FUTEX(m_connectionsLock, connectionsLock);
+						for (auto& ckv : m_connections)
+							if (ckv.second.usedBuckets.find(&bucket) != ckv.second.usedBuckets.end())
+								toDisconnect.push_back(ckv.first);
+					}
+					for (u32 clientId : toDisconnect)
+						m_server.DisconnectClient(clientId, TC("Kicked by bucket maintenance"));
+				}
+			}
+			// Trim the force-deleted list once every bucket has consumed it (still under m_bucketsLock; same lock order as BucketNeedsMaintenance)
+			{
+				SCOPED_FUTEX(m_forceDeletedCasLock, lock);
+				if (!m_forceDeletedCas.empty())
+				{
+					u64 minCursor = ~0ull;
+					for (auto& kv : m_buckets)
+						minCursor = Min(minCursor, kv.second.forceDeletedCursor);
+					if (minCursor == ~0ull || minCursor == m_forceDeletedCas.size())
+					{
+						for (auto& kv : m_buckets)
+							kv.second.forceDeletedCursor = 0;
+						m_forceDeletedCas.clear();
+					}
+				}
+			}
+			// Recompute overflow status (web page); RunBucketMaintenance sets it when giving up but only maintenance can shrink tables
+			if (m_bucketIsOverflowing && m_bucketCasTableMaxSize)
+			{
+				bool anyOverflowing = false;
+				for (auto& kv : m_buckets)
+					anyOverflowing |= kv.second.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize;
+				m_bucketIsOverflowing = anyOverflowing;
+			}
+			bucketsLock.Leave();
+
+			// Periodic save of cas table and db file
+			if (allowSave && now > m_nextSaveTime)
+			{
+				m_nextSaveTime = now + MsToTime(5*60*1000);
+				m_storage.SaveCasTable(false, false);
+				SaveDbNoLock();
+			}
+
+			return true;
+		}
+
+		// Forced path (explicit request, wipe, bucket deletes, shutdown): kick all clients and run everything synchronously
+		{
+			SCOPED_FUTEX(m_connectionsLock, lock2);
+			m_isRunningMaintenance = true;
+			bool firstLoop = true;
+			while (true)
+			{
+				u64 blocking = 0;
+				for (auto& kv : m_connections)
+					blocking += kv.second.observer ? 0 : 1;
+				if (!blocking)
+					break;
+				if (firstLoop)
+					m_logger.Info(TC("Waiting for %llu client(s) to disconnect before starting maintenance"), blocking);
+				firstLoop = false;
+				Vector<u32> toDisconnect;
+				for (auto& kv : m_connections)
+					if (!kv.second.observer)
+						toDisconnect.push_back(kv.first);
+				lock2.Leave();
+				for (u32 clientId : toDisconnect)
+					m_server.DisconnectClient(clientId, TC("Kicked by maintenance"));
+				Sleep(200);
+				lock2.Enter();
+			}
+			lock2.Leave();
+		}
+
+		// Drain queued per-bucket maintenance work; after this nothing holds or can take Bucket references, so erasing bucket nodes below is safe
+		m_server.FlushWork();
+
+		PrintContentionSummary(m_logger);
+
+		auto runningMaintenanceGuard = MakeGuard([&]()
+			{
+				SCOPED_FUTEX(m_connectionsLock, lock3);
+				m_isRunningMaintenance = false;
+			});
+
+		{
+			u32 peakConnectionCount = m_peakConnectionCount;
+			m_peakConnectionCount = 0;
+
+			u64 startTime = GetTime();
+			auto& storageStats = m_storage.Stats();
+			u64 hits = m_cacheKeyHitCount;
+			u64 miss = m_cacheKeyFetchCount - hits;
+			m_logger.Info(TC("Stats since boot (%s ago)"), TimeToText(startTime - m_bootTime, true).str);
+			m_logger.Info(TC("  CacheServer %s hits, %s misses"), CountToText(hits).str, CountToText(miss).str);
+			u64 recvCount = storageStats.sendCas.count.load();
+			u64 sendCount = storageStats.recvCas.count.load();
+			m_logger.Info(TC("  StorageServer cas %s (%s) sent, %s (%s) received"), CountToText(recvCount).str, BytesToText(storageStats.sendCasBytesComp).str, CountToText(sendCount).str, BytesToText(storageStats.recvCasBytesComp).str);
+			m_logger.Info(TC("  Peak connection count: %4u"), peakConnectionCount);
+			m_server.ResetTotalStats();
+		}
+
+		if (m_shouldWipe)
+		{
+			m_shouldWipe = false;
+			m_logger.Info(TC("Obliterating database"));
+			m_longestMaintenance = 0;
+			m_buckets.clear(); // Safe: all clients kicked and messages blocked by m_isRunningMaintenance
+			m_creationTime = GetSystemTimeAsFileTime();
+			m_dbfileDirty = true;
+
+			// All cache entry refs died with the buckets; drop every cas file
+			Vector<CasKey> allKeys;
+			{
+				SCOPED_WRITE_LOCK(m_storage.m_casLookupLock, lookupLock);
+				for (auto& kv : m_storage.m_casLookup)
+				{
+					kv.second.cacheRefCount = 0;
+					allKeys.push_back(kv.first);
+				}
+			}
+			for (auto& key : allKeys)
+				m_storage.DropCasFile(key, true, TC("Wipe"));
+			SCOPED_FUTEX(m_forceDeletedCasLock, lock);
+			m_forceDeletedCas.clear();
+		}
+
+		// Handle bucket deletes requested from web. Safe to erase nodes here since no client can hold a Bucket reference
+		{
+			SCOPED_FUTEX(m_pendingBucketDeletesLock, deleteLock);
+			UnorderedSet<u64> pendingDeletes;
+			pendingDeletes.swap(m_pendingBucketDeletes);
+			deleteLock.Leave();
+
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
+			for (u64 id : pendingDeletes)
+			{
+				auto findIt = m_buckets.find(id);
+				if (findIt == m_buckets.end())
+					continue;
+				Bucket& bucket = findIt->second;
+				Vector<CasKey> zeroRefKeys;
+				for (auto& kv2 : bucket.m_cacheEntryLookup)
+					for (auto& entry : kv2.second.entries)
+						ReleaseCacheEntryRefs(bucket, entry, zeroRefKeys);
+				QueueCasDrops(zeroRefKeys);
+				StringBuffer<MaxPath> bucketsFile(m_rootDir);
+				bucketsFile.EnsureEndsWithSlash().Append(TCV("buckets")).EnsureEndsWithSlash().AppendValue(id);
+				DeleteFileW(bucketsFile.data);
+				m_logger.Info(TC("  Bucket %u (%llu) deleted on request"), bucket.index, id);
+				m_buckets.erase(findIt);
+			}
+		}
+
+		bool forceAllSteps = m_forceAllSteps;
+		m_forceAllSteps = false;
+
+		// Take biggest buckets first
+		Vector<Bucket*> sortedBuckets;
+		for (auto& kv : m_buckets)
+			sortedBuckets.push_back(&kv.second);
+		std::sort(sortedBuckets.begin(), sortedBuckets.end(), [](Bucket* a, Bucket* b)
+			{
+				auto aSize = a->m_casKeyTable.GetSize();
+				auto bSize = b->m_casKeyTable.GetSize();
+				if (aSize != bSize)
+					return aSize > bSize;
+				return a->index < b->index;
+			});
+
+		u32 workerCount = m_server.GetWorkerCount();
+		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
+		u32 workerCountToUseForBuckets = Min(workerCountToUse, u32(m_buckets.size()));
+
+		m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](const WorkContext&, auto& it)
+			{
+				Bucket& bucket = **it;
+				if (shouldExit && shouldExit())
+					return;
+				bucket.activeUseLock.Enter();
+				auto lockGuard = MakeGuard([&]() { bucket.activeUseLock.Leave(); });
+				RunBucketMaintenance(bucket, allowSave, forceAllSteps);
+			}, TCV("ParallelForBucket1"), WorkPriority_High);
+
+		if (allowSave)
+		{
+			DeleteEmptyBuckets(); // Safe here for the same reason as bucket deletes above
+			m_storage.SaveCasTable(false, false);
+			SaveDbNoLock();
+		}
+
+		return true;
+	}
+
+#if 0 // Old global maintenance path, replaced by per-bucket maintenance (RunBucketMaintenance). Kept for reference
+	bool CacheServer::RunMaintenanceOld(bool force, bool allowSave, const Function<bool()>& shouldExit)
 	{
 		if (m_forceMaintenance)
 		{
@@ -1566,13 +2542,14 @@ namespace uba
 
 		return true;
 	}
+#endif // Old global maintenance path
 
 	bool CacheServer::ShouldShutdown()
 	{
 		if (!m_shutdownRequested)
 			return false;
 		SCOPED_FUTEX(m_connectionsLock, lock2);
-		if (!m_connections.empty() || m_addsSinceMaintenance)
+		if (!m_connections.empty())
 			return false;
 		return true;
 	}
@@ -1584,15 +2561,29 @@ namespace uba
 
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto it = m_connections.find(clientId);
-		if (it != m_connections.end())
+		if (it == m_connections.end())
 		{
-			u64 activeCount = m_connections.size() - 1;
-			auto& c = it->second;
-			log.Appendf(TC(" after %s (%llu active)."), TimeToText(GetTime() - c.connectTime).str, activeCount);
-			if (!c.fetchBuckets.empty())
-				log.Appendf(TC(" Fetched %llu (%llu hits) entries from bucket "), c.fetchEntryCount, c.fetchEntryHitCount).Join(c.fetchBuckets, [&](auto bucketIndex) { log.AppendValue(bucketIndex); }).Append('.');
-			if (!c.storeBuckets.empty())
-				log.Appendf(TC(" Stored %llu entries to bucket "), c.storeEntryCount).Join(c.storeBuckets, [&](auto& kv) { log.AppendValue(kv.second.index); });
+			m_logger.Log(LogEntryType_Info, log);
+			return;
+		}
+		auto c = std::move(it->second);
+		m_connections.erase(it);
+
+		u64 nowFileTime = GetSystemTimeAsFileTime();
+		for (Bucket* bucket : c.usedBuckets)
+		{
+			u32 count = --bucket->activeUseCount;
+			if (count)
+				continue;
+			if (BucketNeedsMaintenance(*bucket, nowFileTime))
+				QueueBucketMaintenance(*bucket);
+		}
+		u64 activeCount = m_connections.size();
+		log.Appendf(TC(" after %s (%llu active)."), TimeToText(GetTime() - c.connectTime).str, activeCount);
+		if (!c.usedBuckets.empty())
+			log.Appendf(TC(" Fetched %llu (%llu hits) entries from bucket "), c.fetchEntryCount, c.fetchEntryHitCount).Join(c.usedBuckets, [&](Bucket* bucket) { log.AppendValue(bucket->index); }).Append('.');
+		if (!c.storeBuckets.empty())
+			log.Appendf(TC(" Stored %llu entries to bucket "), c.storeEntryCount).Join(c.storeBuckets, [&](auto& kv) { log.AppendValue(kv.second.index); });
 
 			if (!c.observer)
 			{
@@ -1618,8 +2609,6 @@ namespace uba
 					m_clientHistory.resize(MaxClientHistory);
 			}
 
-			m_connections.erase(it);
-		}
 		lock.Leave();
 
 		m_logger.Log(LogEntryType_Info, log);
@@ -1659,6 +2648,22 @@ namespace uba
 		bucket.index = u32(m_buckets.size() - 1);
 		m_logger.Info(TC("Bucket %u created with id %llu and version %u (%s)"), bucket.index, id, bucketVersion, reason);
 		return bucket;
+	}
+
+	void CacheServer::RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize)
+	{
+		(void)haveSize; // Note: haveSize > 0 does NOT mean this connection already registered; a reconnecting client resumes with a cached table
+		bucket.lastClientId = clientId;
+		SCOPED_FUTEX(m_connectionsLock, lock);
+		auto& conn = m_connections[clientId];
+		if (!conn.usedBuckets.insert(&bucket).second)
+			return;
+		++bucket.activeUseCount; // Registered before leaving connections lock so a disconnect always decrements symmetrically
+		lock.Leave();
+
+		// Stall here (without holding the connections lock!) until any running maintenance on this bucket finishes.
+		// The count being already incremented is fine; maintenance rechecks the count under the write lock before starting.
+		SCOPED_READ_LOCK(bucket.activeUseLock, lock2);
 	}
 
 	u32 CacheServer::GetBucketWorkerCount()
@@ -1762,16 +2767,16 @@ namespace uba
 			return HandleStoreEntryDone(connectionInfo, reader);
 
 		case CacheMessageType_FetchPathTable:
-			return HandleFetchPathTable(reader, writer);
+			return HandleFetchPathTable(reader, writer, connectionInfo.GetId());
 
 		case CacheMessageType_FetchPathTable2:
-			return HandleFetchPathTable2(reader, writer);
+			return HandleFetchPathTable2(reader, writer, connectionInfo.GetId());
 
 		case CacheMessageType_FetchCasTable:
-			return HandleFetchCasTable(reader, writer);
+			return HandleFetchCasTable(reader, writer, connectionInfo.GetId());
 
 		case CacheMessageType_FetchCasTable2:
-			return HandleFetchCasTable2(reader, writer);
+			return HandleFetchCasTable2(reader, writer, connectionInfo.GetId());
 
 		case CacheMessageType_FetchEntries:
 			return HandleFetchEntries(reader, writer, connectionInfo.GetId());
@@ -1884,15 +2889,26 @@ namespace uba
 
 	void CacheServer::RequestMaintenance()
 	{
-		m_logger.Info(TC("Maintenance requested from web"));
-		m_forceMaintenance = true;
+		m_logger.Info(TC("Maintenance requested from web. Queueing all buckets (each runs when it has zero active clients)"));
+		SCOPED_FUTEX(m_bucketsLock, lock);
+		for (auto& kv : m_buckets)
+			kv.second.forceMaintenance = true;
+	}
+
+	void CacheServer::RequestBucketMaintenance(u64 bucketId)
+	{
+		SCOPED_FUTEX(m_bucketsLock, lock);
+		auto findIt = m_buckets.find(bucketId);
+		if (findIt == m_buckets.end())
+			return;
+		m_logger.Info(TC("Maintenance of bucket %u (%llu) requested from web"), findIt->second.index, bucketId);
+		findIt->second.forceMaintenance = true;
 	}
 
 	void CacheServer::RequestCasValidation()
 	{
-		m_logger.Info(TC("Cas validation requested from web. Will run in next maintenance"));
+		m_logger.Info(TC("Cas validation requested from web. Will run on next poll"));
 		m_validateCasRequested = true;
-		m_forceMaintenance = true;
 	}
 
 	void CacheServer::RequestBadCasDelete()
@@ -1901,12 +2917,22 @@ namespace uba
 		SCOPED_FUTEX(m_maintenanceHistoryLock, lock);
 		badFiles.swap(m_lastCasValidationBadFiles);
 		lock.Leave();
+		UnorderedSet<CasKey> badKeys;
 		for (auto& file : badFiles)
+		{
 			DeleteFileW(file.c_str());
+			const tchar* name = file.c_str();
+			if (const tchar* lastSep = TStrrchr(name, PathSeparator))
+				name = lastSep + 1;
+			CasKey key = CasKeyFromString(name);
+			if (key == CasKeyZero)
+				continue;
+			m_storage.DropCasFile(key, true, TC("BadCasFile"));
+			badKeys.insert(key);
+		}
+		AppendForceDeletedCas(badKeys); // buckets drop entries referencing the deleted cas at their next maintenance
 		m_logger.Info(TC("Deleted %llu bad cas files requested from web"), u64(badFiles.size()));
 		m_lastCasValidationBad = 0;
-		if (!badFiles.empty())
-			m_forceMaintenance = true; // clean up entries referencing the deleted cas
 	}
 
 	void CacheServer::WriteStatusJson(Vector<char>& out)
@@ -1914,7 +2940,7 @@ namespace uba
 		bool isRunningMaintenance = m_isRunningMaintenance;
 		u64 now = GetTime();
 
-		AppendJson(out, "{\"available\":true,\"statusVersion\":1,\"maintenance\":%s", isRunningMaintenance ? "true" : "false");
+		AppendJson(out, "{\"available\":true,\"statusVersion\":1,\"maintenance\":%s,\"bucketsInMaintenance\":%u", isRunningMaintenance ? "true" : "false", m_bucketsInMaintenance.load());
 
 		char hostname[256] = { 0 };
 		StringBuffer<256> computerName;
@@ -1941,6 +2967,11 @@ namespace uba
 		AppendJson(out, ",\"msSinceLastMaintenance\":%llu,\"longestMaintenanceMs\":%llu,\"expirationTimeSeconds\":%llu",
 			(unsigned long long)(m_lastMaintenance ? TimeToMs(now - m_lastMaintenance) : 0), (unsigned long long)TimeToMs(m_longestMaintenance), (unsigned long long)m_expirationTimeSeconds);
 		AppendJson(out, ",\"peakConnectionCount\":%u,\"totalSentBytes\":%llu,\"totalRecvBytes\":%llu", m_peakConnectionCountSinceBoot.load(), (unsigned long long)m_server.GetTotalSentBytes(), (unsigned long long)m_server.GetTotalRecvBytes());
+		AppendJson(out, ",\"peakSendBytesPerS\":%llu,\"peakRecvBytesPerS\":%llu", (unsigned long long)m_peakSendBytesPerSecond.load(), (unsigned long long)m_peakRecvBytesPerSecond.load());
+		{
+			SCOPED_FUTEX(m_forceDeletedCasLock, fdLock);
+			AppendJson(out, ",\"forceDeletedTotal\":%llu,\"forceDeletedPending\":%llu", (unsigned long long)m_forceDeletedCasTotal.load(), (unsigned long long)m_forceDeletedCas.size());
+		}
 		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u,\"rpcCount\":%llu,\"workerStalls\":%llu,\"workerStallDepth\":%u,\"workerStallDepthPeak\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount(), (unsigned long long)m_server.GetMessageCount(), (unsigned long long)m_server.GetWorkerStallCount(), m_server.GetWorkerStallDepth(), m_server.GetWorkerStallDepthPeak());
 
 		if (u64 validationTime = m_lastCasValidationTime)
@@ -2091,29 +3122,33 @@ namespace uba
 
 	void CacheServer::WriteBucketsJson(Vector<char>& out)
 	{
-		if (m_isRunningMaintenance)
-		{
-			AppendJson(out, "{\"maintenance\":true,\"buckets\":[]}");
-			return;
-		}
-
 		struct BucketSnap
 		{
 			u64 id;
 			u32 index;
-			u32 version;
-			u64 keys;
-			u64 entries;
-			u64 entrySize;
-			u64 pathCount;
-			u64 pathSize;
-			u64 keyCount;
-			u64 keySize;
-			u64 lastUsedAgoMs;
+			u32 version = 0;
+			u64 keys = 0;
+			u64 entries = 0;
+			u64 entrySize = 0;
+			u64 pathCount = 0;
+			u64 pathSize = 0;
+			u64 keyCount = 0;
+			u64 keySize = 0;
+			u64 lastUsedAgoMs = 0;
+			u64 lastMaintenanceAgoMs = 0;
 			u32 used = 0;
+			u32 lastClientId = 0;
+			bool inMaintenance = false;
 		};
 		Vector<BucketSnap> bucketSnaps;
 		u64 nowFileTime = GetSystemTimeAsFileTime();
+
+		auto agoMs = [&](u64 relativeFileTime) -> u64
+			{
+				if (relativeFileTime && m_creationTime + relativeFileTime < nowFileTime)
+					return TimeToMs(GetFileTimeAsTime(nowFileTime - (m_creationTime + relativeFileTime)));
+				return 0;
+			};
 
 		SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
 		bucketSnaps.reserve(m_buckets.size());
@@ -2123,6 +3158,14 @@ namespace uba
 			BucketSnap& snap = bucketSnaps.emplace_back();
 			snap.id = kv.first;
 			snap.index = bucket.index;
+			snap.used = bucket.activeUseCount;
+			snap.lastClientId = bucket.lastClientId;
+			snap.lastMaintenanceAgoMs = agoMs(bucket.lastMaintenanceTime);
+			if (bucket.isRunningMaintenance) // tables may be mid-swap; only stable fields for this row
+			{
+				snap.inMaintenance = true;
+				continue;
+			}
 			snap.version = bucket.m_pathTable.GetVersion();
 			snap.entries = bucket.totalEntryCount;
 			snap.entrySize = bucket.totalEntrySize;
@@ -2137,33 +3180,23 @@ namespace uba
 				snap.lastUsedAgoMs = TimeToMs(GetFileTimeAsTime(nowFileTime - (m_creationTime + lastUsed)));
 			else
 				snap.lastUsedAgoMs = m_creationTime < nowFileTime ? TimeToMs(GetFileTimeAsTime(nowFileTime - m_creationTime)) : 1;
-			SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, entryLock);
-			snap.keys = bucket.m_cacheEntryLookup.size();
+			{
+				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, entryLock);
+				snap.keys = bucket.m_cacheEntryLookup.size();
+			}
+			if (bucket.isRunningMaintenance) // maintenance started while we read; numbers may be torn, show the stable row instead
+				snap.inMaintenance = true;
 		}
 		bucketsLock.Leave();
-
-		SCOPED_FUTEX(m_connectionsLock, connectionsLock);
-		for (auto& kv : m_connections)
-		{
-			auto& connection = kv.second;
-			for (auto& sb : connection.storeBuckets)
-				for (auto& snap : bucketSnaps)
-					if (snap.id == sb.first)
-						{ ++snap.used; break; }
-			for (u32 bucketIndex : connection.fetchBuckets)
-				for (auto& snap : bucketSnaps)
-					if (snap.index == bucketIndex && connection.storeBuckets.find(snap.id) == connection.storeBuckets.end())
-						{ ++snap.used; break; }
-		}
-		connectionsLock.Leave();
 
 		AppendJson(out, "{\"maintenance\":false,\"buckets\":[");
 		bool isFirst = true;
 		for (auto& snap : bucketSnaps)
 		{
-			AppendJson(out, "%s{\"id\":\"%llu\",\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
-			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u}",
+			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
+			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
 				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
+			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"lastClient\":%u,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, snap.lastClientId, snap.inMaintenance ? "true" : "false");
 			isFirst = false;
 		}
 		AppendJson(out, "]}");
@@ -2181,8 +3214,10 @@ namespace uba
 			if (count == maxCount)
 				break;
 			AppendJson(out, "%s{\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u", count ? "," : "", (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded);
-			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"buckets\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",
-				(unsigned long long)entry.deletedCasCount, (unsigned long long)entry.deletedEntryCount, (unsigned long long)entry.expiredEntryCount, (unsigned long long)entry.casCount, (unsigned long long)entry.casTotalBytes, (unsigned long long)entry.bucketCount, (unsigned long long)entry.totalEntryCount, (unsigned long long)entry.oldestEntryMs, (unsigned long long)entry.longestUnusedMs);
+			if (entry.bucketIndex != ~0u)
+				AppendJson(out, ",\"bucket\":%u,\"bucketId\":\"%llu\"", entry.bucketIndex, (unsigned long long)entry.bucketId);
+			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",
+				(unsigned long long)entry.deletedCasCount, (unsigned long long)entry.deletedEntryCount, (unsigned long long)entry.expiredEntryCount, (unsigned long long)entry.casCount, (unsigned long long)entry.casTotalBytes, (unsigned long long)entry.totalEntryCount, (unsigned long long)entry.oldestEntryMs, (unsigned long long)entry.longestUnusedMs);
 			++count;
 		}
 		u64 total = m_maintenanceHistory.size();
@@ -2210,6 +3245,7 @@ namespace uba
 		u64 id = connectionBucket.id;
 		Bucket& bucket = GetBucket(id, TC("StoreEntry"));
 		connectionBucket.index = bucket.index;
+		RegisterBucketUse(bucket, clientId, 0); // Stores mutate the bucket tables so they must gate on bucket maintenance too
 
 		auto corrupt = [&]() -> Logger& { ++m_corruptStoreRejects; m_server.SetClientDisconnectReason(clientId, TC("Sent corrupt data")); return m_logger; };
 
@@ -2362,18 +3398,24 @@ namespace uba
 					path.MakeLower();
 
 				auto findIt = existing.find(path.data);
+				auto eraseMatching = [&]()
+					{
+						Vector<CasKey> zeroRefKeys;
+						ReleaseCacheEntryRefs(bucket, *matchingEntry, zeroRefKeys);
+						QueueCasDrops(zeroRefKeys);
+						cacheEntries.entries.erase(matchingEntry);
+						shouldOverwrite = true;
+					};
 				if (findIt == existing.end())
 				{
 					m_logger.Warning(TC("Client %u sent cache entry that already exists but does not match output. Output file %s did not exist in existing cache entry. OutputCount Old: %u New: %u"), clientId, path.data, u32(existing.size()), outputCount);
-					cacheEntries.entries.erase(matchingEntry);
-					shouldOverwrite = true;
+					eraseMatching();
 					break;
 				}
 				if (findIt->second != casKey)
 				{
 					//m_logger.Warning(TC("Existing cache entry matches input but does not match output (%s has different caskey)"), path.data);
-					cacheEntries.entries.erase(matchingEntry);
-					shouldOverwrite = true;
+					eraseMatching();
 					break;
 				}
 				outputKeys.push_back(Pair{casKey, outputOffset});
@@ -2452,19 +3494,16 @@ namespace uba
 			}
 		}
 
-		// Let's check if any inputs are cas files.. this is an optimization for maintenance...
-		// We never have to check inputs against deleted cas files if they never existed
-		{
-			if (cacheEntries.entries.empty())
-				cacheEntries.PopulateInputsThatAreOutputs(cacheEntries.sharedInputCasKeyOffsets, m_storage, bucket.m_casKeyTable);
-			cacheEntries.PopulateInputsThatAreOutputs(newEntry.extraInputCasKeyOffsets, m_storage, bucket.m_casKeyTable);
-		}
-
 		// If cache server has all content we can put the new cache entry directly in the lookup.. otherwise we'll have to wait until client has uploaded content
 		if (hasAllContent)
 		{
-			cacheEntries.entries.emplace_front(std::move(newEntry));
-			++m_totalEntryCount;
+			// Take cas refs (outputs + inputs present in casdb) before publishing. Can only fail on a race with eviction; entry is then dropped
+			if (AddCacheEntryRefs(bucket, cacheEntries, newEntry, clientId))
+			{
+				cacheEntries.entries.emplace_front(std::move(newEntry));
+				++m_totalEntryCount;
+				++bucket.addsSinceMaintenance;
+			}
 		}
 		else
 		{
@@ -2477,8 +3516,6 @@ namespace uba
 
 		//m_logger.Info(TC("Added new cache entry (%u inputs and %u outputs)"), u32(inputs.size()), outputCount);
 		bucket.needsSave = true;
-
-		++m_addsSinceMaintenance;
 
 		return true;
 	}
@@ -2504,6 +3541,7 @@ namespace uba
 
 		u64 id = connectionBucket.id;
 		Bucket& bucket = GetBucket(id, TC("StoreEntryDone"));
+		RegisterBucketUse(bucket, connectionInfo.GetId(), 0);
 
 		// StoreEntryDone can overtake in-flight StoreSegment messages since they can travel on different
 		// connections. Wait for all output cas stores to finish before publishing the entry, otherwise a
@@ -2536,15 +3574,20 @@ namespace uba
 			if (i->sharedInputCasKeyOffsetRanges == entry.sharedInputCasKeyOffsetRanges && i->extraInputCasKeyOffsets == entry.extraInputCasKeyOffsets)
 				return true;
 
+		if (!AddCacheEntryRefs(bucket, cacheEntries, entry, connectionInfo.GetId()))
+			return true; // Output cas vanished before publish; entry dropped
+
 		cacheEntries.entries.emplace_front(std::move(entry));
 		++m_totalEntryCount;
+		++bucket.addsSinceMaintenance;
 		return true;
 	}
 
-	bool CacheServer::HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer)
+	bool CacheServer::HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchPathTable"));
 		u32 haveSize = reader.ReadU32();
+		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_pathTable.GetSize();
 		writer.WriteU32(size);
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
@@ -2552,20 +3595,22 @@ namespace uba
 		return true;
 	}
 
-	bool CacheServer::HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer)
+	bool CacheServer::HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchPathTable2"));
 		u32 haveSize = reader.ReadU32();
+		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_pathTable.GetSize();
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_pathTable.GetMemory() + haveSize, toSend);
 		return true;
 	}
 
-	bool CacheServer::HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer)
+	bool CacheServer::HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchCasTable"));
 		u32 haveSize = reader.ReadU32();
+		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_casKeyTable.GetSize();
 		writer.WriteU32(size);
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
@@ -2573,10 +3618,11 @@ namespace uba
 		return true;
 	}
 
-	bool CacheServer::HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer)
+	bool CacheServer::HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchCasTable2"));
 		u32 haveSize = reader.ReadU32();
+		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_casKeyTable.GetSize();
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
@@ -2587,12 +3633,12 @@ namespace uba
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchEntries"));
 		CasKey cmdKey = reader.ReadCasKey();
+		RegisterBucketUse(bucket, clientId, 0);
 
 		u32 clientVersion;
 		{
 			SCOPED_FUTEX(m_connectionsLock, lock);
 			auto& conn = m_connections[clientId];
-			conn.fetchBuckets.insert(bucket.index);
 			++conn.fetchEntryCount;
 			clientVersion = conn.clientVersion;
 		}
@@ -2618,6 +3664,7 @@ namespace uba
 		Bucket& bucket = GetBucket(reader, TC("ReportUsedEntry"));
 		CasKey cmdKey = reader.ReadCasKey();
 		u64 entryId = reader.Read7BitEncoded();
+		RegisterBucketUse(bucket, clientId, 0);
 
 		u32 clientVersion;
 		{
@@ -2645,6 +3692,7 @@ namespace uba
 			u64 fileTime = GetSystemTimeAsFileTime() - m_creationTime;
 			entry.lastUsedTime = fileTime;
 			bucket.lastUsedTime = fileTime;
+			bucket.needsSave = true; // Persist recency at the next save opportunity or restart-expiry flushes entries that are in active read use. Does not trigger maintenance by itself
 
 			auto& outputs = entry.outputCasKeyOffsets;
 			BinaryReader outputsReader(outputs);
@@ -2828,18 +3876,6 @@ namespace uba
 					}
 
 					writeLine(line.Clear().Appendf(TC("Key: %s"), CasKeyString(kv2.first).str));
-					if (!entries.inputsThatAreOutputs.empty())
-					{
-						writeLine(line.Clear().Appendf(TC("  InputsThatAreOutputs:")));
-						if (*entries.inputsThatAreOutputs.begin() == ~0u)
-							writeLine(line.Clear().Appendf(TC("   WillCheckAll (~0u)")));
-						else
-						{
-							u32 index = 0;
-							for (u32 offset : entries.inputsThatAreOutputs)
-								writePathFromOffset(bucket, offset, index++);
-						}
-					}
 
 					u32 index = 0;
 					for (auto& entry : entries.entries)
@@ -2858,6 +3894,11 @@ namespace uba
 						writePathsFromOffsets(bucket, temp);
 						writeLine(line.Clear().Append(TCV("   Outputs:")));
 						writePathsFromOffsets(bucket, entry.outputCasKeyOffsets);
+						if (!entry.inputCasRefs.empty())
+						{
+							writeLine(line.Clear().Append(TCV("   InputCasRefs:")));
+							writePathsFromOffsets(bucket, entry.inputCasRefs);
+						}
 						++index;
 					}
 				}
@@ -2914,8 +3955,12 @@ namespace uba
 								++expiredEntryCount;
 						}
 						totalEntryCount += entries.entries.size();
-						if (!entries.inputsThatAreOutputs.empty())
-							++totalCountHasOutputAsInput;
+						for (auto& entry : entries.entries)
+							if (!entry.inputCasRefs.empty())
+							{
+								++totalCountHasOutputAsInput;
+								break;
+							}
 					}
 					lock2.Leave();
 					u64 lastUsedTime = 0;
@@ -3267,13 +4312,12 @@ namespace uba
 		else if (command.Equals(TCV("obliterate")))
 		{
 			m_shouldWipe = true;
-			m_addsSinceMaintenance = 1;
 			writeLine(line.Clear().Appendf(TC("Cache server database obliteration queued!")));
 		}
 		else if (command.Equals(TCV("maintenance")))
 		{
 			m_forceAllSteps = true;
-			m_addsSinceMaintenance = 1;
+			RequestMaintenance();
 			writeLine(line.Clear().Appendf(TC("Cache server maintenance queued!")));
 		}
 		else if (command.Equals(TCV("save")))

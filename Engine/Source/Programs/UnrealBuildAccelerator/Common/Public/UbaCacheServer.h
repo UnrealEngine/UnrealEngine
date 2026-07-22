@@ -35,12 +35,16 @@ namespace uba
 		// Log writer
 		LogWriter& logWriter;
 
-		// Will check cache entry inputs of they depend on cas files that have been deleted
-		bool checkInputsForDeletedCas = true;
-
 		// The time cache entries will stay around after they were last used in hours (defaults to two days)
 		// Set to zero to never expire
 		u64 expirationTimeSeconds = 2*24*60*60;
+
+		// Rate limit for expiration-triggered maintenance of idle buckets. Modified buckets always run
+		// maintenance when they reach zero active clients, regardless of this
+		u64 bucketMaintenanceIntervalSeconds = 60*60;
+
+		// When disk free space drops below this, oldest cas is evicted (via bucket broadcast) even if cas is under capacity. 0 = disabled
+		u64 lowDiskEvictionLimit = 2ull*1024*1024*1024;
 
 		// The amount of reserved memory used per bucket when doing maintenance
 		u64 maintenanceReserveSize = 256ull * 1024 * 1024;
@@ -79,7 +83,8 @@ namespace uba
 		void DisconnectClient(u32 clientId);
 		void RemoveClientHistory(u32 clientId);
 		void RequestBucketDelete(u64 bucketId); // Queued; performed by next maintenance (which is forced)
-		void RequestMaintenance(); // Forces a maintenance run on the next poll
+		void RequestMaintenance(); // Queues maintenance for all buckets; each runs as soon as it has zero active clients
+		void RequestBucketMaintenance(u64 bucketId); // Queues maintenance for one bucket
 		void RequestCasValidation(); // Performed by next maintenance (which is forced). Normalized cas entries are skipped
 		void RequestBadCasDelete(); // Deletes the bad cas files found by the last validation
 
@@ -87,6 +92,14 @@ namespace uba
 		using Bucket = CacheBucket;
 
 		bool RunMaintenanceInternal(const Function<bool()>& shouldExit, bool allowSave);
+		bool RunBucketMaintenance(Bucket& bucket, bool allowSave, bool forceAllSteps);
+		void QueueBucketMaintenance(Bucket& bucket);
+		bool BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime);
+		CasKey GetNormalizedCasKey(Bucket& bucket, u32 casKeyOffset);
+		bool AddCacheEntryRefs(Bucket& bucket, CacheEntries& cacheEntries, CacheEntry& entry, u32 clientId);
+		void ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys);
+		void QueueCasDrops(Vector<CasKey>& zeroRefKeys);
+		void AppendForceDeletedCas(const UnorderedSet<CasKey>& keys);
 		bool SaveBucket(Bucket& bucket, Vector<u8>& temp);
 		bool SaveNoLock();
 		bool SaveDbNoLock();
@@ -100,15 +113,16 @@ namespace uba
 		ConnectionBucket& GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion = nullptr);
 		Bucket& GetBucket(BinaryReader& reader, const tchar* reason);
 		Bucket& GetBucket(u64 id, const tchar* reason, bool addCommon = true);
+		void RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize);
 		u32 GetBucketWorkerCount();
 
 		bool HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool HandleStoreEntry(ConnectionBucket& bucket, BinaryReader& reader, BinaryWriter& writer, u32 clientVersion, u32 clientId);
 		bool HandleStoreEntryDone(const ConnectionInfo& connectionInfo, BinaryReader& reader);
-		bool HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer);
-		bool HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer);
-		bool HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer);
-		bool HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer);
+		bool HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
+		bool HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
+		bool HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
+		bool HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer);
@@ -120,7 +134,6 @@ namespace uba
 
 		StringBuffer<MaxPath> m_rootDir;
 
-		Atomic<u32> m_addsSinceMaintenance = 0;
 		Atomic<u64> m_cacheKeyFetchCount = 0;
 		Atomic<u64> m_cacheKeyHitCount = 0;
 		Atomic<bool> m_isRunningMaintenance = false;
@@ -143,13 +156,14 @@ namespace uba
 		{
 			u64 startTime = 0;
 			u64 durationMs = 0;
+			u64 bucketId = 0; // 0 = forced global run
+			u32 bucketIndex = ~0u;
 			u32 entriesAdded = 0;
 			u64 deletedCasCount = 0;
 			u64 deletedEntryCount = 0;
 			u64 expiredEntryCount = 0;
 			u64 casCount = 0;
 			u64 casTotalBytes = 0;
-			u64 bucketCount = 0;
 			u64 totalEntryCount = 0;
 			u64 oldestEntryMs = 0;
 			u64 longestUnusedMs = 0;
@@ -173,6 +187,23 @@ namespace uba
 
 		UnorderedSet<CasKey> m_trackedDeletes;
 
+		// Cas keys force-deleted while possibly still referenced by cache entries (capacity eviction, bad cas).
+		// Monotonic list; each bucket consumes from its own forceDeletedCursor during maintenance.
+		Futex m_forceDeletedCasLock;
+		Vector<CasKey> m_forceDeletedCas;
+		Atomic<u64> m_forceDeletedCasTotal; // Since boot; shown on web page
+
+		UnorderedSet<CasKey> m_zeroRefCasCandidates; // two-sweep gc of unreferenced cas; only touched by service loop
+		u64 m_nextStorageGcTime = 0;
+		u64 m_nextSaveTime = 0;
+		Atomic<u32> m_bucketsInMaintenance;
+
+		u64 m_lastRateSampleTime = 0; // network throughput peaks, sampled by the service loop
+		u64 m_lastRateSentBytes = 0;
+		u64 m_lastRateRecvBytes = 0;
+		Atomic<u64> m_peakSendBytesPerSecond;
+		Atomic<u64> m_peakRecvBytesPerSecond;
+
 		Atomic<bool> m_shutdownRequested = false;
 		Atomic<u64> m_totalEntryCount = 0;
 
@@ -180,14 +211,14 @@ namespace uba
 		u64 m_bucketCasTableMaxSize = 0;
 		u64 m_creationTime = 0;
 		u64 m_bootTime = 0;
-		u64 m_lastMaintenance = 0;
-		u64 m_longestMaintenance = 0;
+		Atomic<u64> m_lastMaintenance; // written by concurrent bucket maintenance runs
+		Atomic<u64> m_longestMaintenance;
 		u64 m_expirationTimeSeconds = 0;
+		u64 m_bucketMaintenanceIntervalSeconds = 0;
+		u64 m_lowDiskEvictionLimit = 0;
 		u32 m_peakConnectionCount = 0; // reset by every maintenance stats report
 		Atomic<u32> m_peakConnectionCountSinceBoot;
 		bool m_dbfileDirty = false;
-
-		bool m_checkInputsForDeletedCas = true;
 
 		bool m_shouldWipe = false;
 		bool m_forceAllSteps = false;

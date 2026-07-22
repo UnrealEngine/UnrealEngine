@@ -33,6 +33,7 @@ namespace uba
 		Vector<u8> sharedInputCasKeyOffsetRanges;
 		Vector<u8> extraInputCasKeyOffsets;
 		Vector<u8> outputCasKeyOffsets;
+		Vector<u8> inputCasRefs; // Input caskey offsets that hold a ref on their cas entry (inputs whose cas existed in casdb when entry was added)
 		Vector<u8> logLines;
 	};
 
@@ -44,7 +45,6 @@ namespace uba
 		Vector<u8> sharedLogLines;
 		u32 idCounter = 0;
 		u32 primaryId = ~0u; // Id of entry that shared offsets was made from
-		UnorderedSet<u32> inputsThatAreOutputs;
 
 		u64 GetSharedSize();
 		u64 GetEntrySize(CacheEntry& entry, u32 clientVersion, bool toDisk);
@@ -64,7 +64,7 @@ namespace uba
 		template<typename Container>
 		void BuildRangesFromExcludedT(CacheEntry& entry, const Container& sortedExcludedInputs);
 
-		void PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table);
+		void PopulateInputCasRefs(CacheEntry& entry, StorageImpl& storage, CompactCasKeyTable& table);
 	};
 
 

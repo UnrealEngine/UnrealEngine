@@ -33,6 +33,17 @@ namespace uba
 
 		u32 index = ~0u;
 
+		ReaderWriterLock activeUseLock;
+		Atomic<u32> activeUseCount;
+
+		Atomic<u64> lastMaintenanceTime = 0; // In file time from creation of cache database (same base as lastUsedTime)
+		Atomic<u32> addsSinceMaintenance = 0;
+		Atomic<u32> lastClientId = 0; // Last client that touched the bucket; shown on the web page to backtrack what populates what
+		Atomic<bool> maintenanceQueued = false;
+		Atomic<bool> isRunningMaintenance = false;
+		Atomic<bool> forceMaintenance = false; // Requested from web; runs as soon as the bucket has zero active clients
+		u64 forceDeletedCursor = 0; // Index into CacheServer::m_forceDeletedCas of first key not yet consumed by this bucket
+
 		struct MaintenanceContext;
 		MaintenanceContext* m_maintenanceContext = nullptr;
 

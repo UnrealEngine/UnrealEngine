@@ -520,6 +520,7 @@ namespace uba
 		storageInfo.writeReceivedCasFilesToDisk = true;
 		storageInfo.allowDeleteVerified = true;
 		storageInfo.allowDeferredDeletes = false;
+		storageInfo.manuallyHandleOverflow = true; // Cache server maintenance handles capacity (eviction broadcast); with refcounts the runtime eviction can only ever hit in-flight uploads
 		StorageServer storageServer(storageInfo);
 
 		Trace trace(logger.m_writer);
@@ -611,9 +612,10 @@ namespace uba
 			add(TC("Http port"), httpPort ? v.Clear().AppendValue(httpPort).data : TC("disabled"), TC("Port serving this web page and addcrypto/addsession"));
 			add(TC("Capacity"), v.Clear().Appendf(TC("%.1f gb"), storageCapacityGb).data, TC("Max cas storage size. Overflow is deleted by maintenance"));
 			add(TC("Expiration"), expirationTimeSeconds ? TimeToText(MsToTime(u64(expirationTimeSeconds)*1000), true).str : TC("never"), TC("Cache entries unused longer than this are deleted by maintenance"));
+			add(TC("Bucket maintenance interval"), TimeToText(MsToTime(cacheInfo.bucketMaintenanceIntervalSeconds*1000), true).str, TC("Rate limit for expiration-triggered maintenance of idle buckets. Modified buckets always run maintenance when reaching zero clients"));
 			add(TC("Store compressed"), onOff(storeCompressed), TC("Cas files are stored compressed on disk"));
 			add(TC("Maintenance"), onOff(maintenanceEnabled), TC("Periodic maintenance: expiration, overflow handling and save"));
-			add(TC("Full maintenance"), onOff(fullMaintenance), TC("Force all maintenance steps every run"));
+			add(TC("Full maintenance"), onOff(fullMaintenance), TC("Force all maintenance steps (delete pass and table compaction) on the initial maintenance run at startup"));
 			add(TC("Save"), onOff(allowSave), TC("Persist database to disk during maintenance and on shutdown"));
 			add(TC("Requires crypto"), onOff(requiresCrypto), TC("Clients must present a registered crypto key to connect"));
 			add(TC("Max workers"), v.Clear().AppendValue(maxWorkerCount).data, TC("Worker threads serving client messages"));
@@ -813,6 +815,22 @@ namespace uba
 					response.SetBody("{\"ok\":true}");
 					return;
 				}
+				if (strcmp(path, "/api/bucket/maintenance") == 0)
+				{
+					const char* it = query; // comma-separated bucket ids
+					while (*it)
+					{
+						char* end;
+						if (u64 id = strtoull(it, &end, 10))
+							cacheServer.RequestBucketMaintenance(id);
+						if (end == it)
+							break;
+						it = (*end == ',') ? end + 1 : end;
+					}
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
 				response.statusCode = 404;
 				response.SetBody("Not found");
 			};
@@ -969,7 +987,7 @@ namespace uba
 		}
 
 		if (maintenanceEnabled)
-			cacheServer.RunMaintenance(false, allowSave, {});
+			cacheServer.RunMaintenance(true, allowSave, {}); // forced: runs all bucket maintenances and saves everything before shutdown
 
 		storageServer.DeleteIsRunningFile();
 

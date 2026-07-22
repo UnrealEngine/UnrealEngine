@@ -80,6 +80,7 @@ input[type=checkbox] { accent-color: var(--sent); }
   <div class="tile" title="Cache entry lookups that found a match, since boot"><div class="label">Hit rate</div><div class="value" id="hitrate">&mdash;</div><div class="sub" id="hitmiss"></div></div>
   <div class="tile" title="Cached command results across all buckets"><div class="label">Cache entries</div><div class="value" id="entries">&mdash;</div><div class="sub" id="buckets"></div></div>
   <div class="tile" title="Content-addressed storage holding the actual file payloads"><div class="label">CAS storage</div><div class="value" id="cassize">&mdash;</div><div class="sub" id="cascount"></div><div class="sub" id="casvalid"></div></div>
+  <div class="tile" title="Cas force-deleted (capacity/disk eviction or bad content) while cache entries still referenced it. The keys are broadcast to buckets, which drop entries whose outputs are gone and strip refs for inputs; the file is deleted when the last ref is released. Pending = keys not yet consumed by every bucket"><div class="label">Evicted referenced</div><div class="value" id="evictedref">&mdash;</div><div class="sub" id="evictedrefsub"></div></div>
   <div class="tile" title="Connected clients and their tcp connections. Peaks are since boot"><div class="label">Clients</div><div class="value" id="clients">&mdash;</div><div class="sub" id="tcps"></div><div class="sub" id="peak"></div></div>
   <div class="tile"><div class="label">Uptime</div><div class="value" id="uptime">&mdash;</div><div class="sub" id="lastmnt"></div></div>
   <div class="tile" title="Bytes sent over the network since boot"><div class="label">Total sent</div><div class="value" id="sent">&mdash;</div><div class="sub" id="sentrate"></div></div>
@@ -107,7 +108,7 @@ R"UBAHTML(<h2>Throughput</h2>
   <canvas id="hitchart"></canvas>
 </div>
 
-<h2>Clients <select id="histcount" class="act" title="How many disconnected clients to show. Connected clients are always shown"><option value="0" selected>Active only</option><option value="10">Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <select id="clientsrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000" selected>2s</option><option value="5000">5s</option><option value="10000">10s</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
+<h2>Clients <select id="histcount" class="act" title="How many rows to show. Active clients are always shown; remaining rows fill up with the most recently disconnected"><option value="0">Active only</option><option value="10" selected>Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <select id="clientsrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000" selected>2s</option><option value="5000">5s</option><option value="10000">10s</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
 <table id="clientstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
@@ -123,8 +124,8 @@ R"UBAHTML(<h2>Throughput</h2>
 <h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
-    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored since the previous maintenance">Entries added</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
-    <th class="num sort" data-key="casCount" title="Total cas files (and bytes) after the run">Cas files</th><th class="num sort" data-key="buckets" title="Total buckets after the run">Buckets</th><th class="num sort" data-key="entries" title="Total cache entries after the run">Entries</th><th class="num sort" data-key="oldestMs" title="Age of the oldest cache entry (creation time) across all buckets">Oldest</th><th class="num sort" data-key="unusedMs" title="Longest time a cache entry has been unused">Unused</th>
+    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
+    <th class="num sort" data-key="casCount" title="Total cas files (and bytes) after the run">Cas files</th><th class="num sort" data-key="entries" title="Cache entries left in the bucket after the run">Entries</th><th class="num sort" data-key="oldestMs" title="Age of the oldest cache entry (creation time) in the bucket">Oldest</th><th class="num sort" data-key="unusedMs" title="Longest time a cache entry in the bucket has been unused">Unused</th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -134,8 +135,8 @@ R"UBAHTML(<h2>Throughput</h2>
 <table id="bucketstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
-    <th class="num sort" data-key="id" title="Bucket id, derived from the client build environment (platform/branch/config)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="used" title="Connected clients that fetched from or stored to the bucket this session">Active clients</th><th></th><th></th>
+    <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id, derived from the client build environment (platform/branch/config)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance (buckets maintain independently when they reach zero active clients)">Last maintenance</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -208,7 +209,7 @@ function render(s) {
   $('tcps').textContent = 'using ' + s.tcpConnectionCount + ' tcp';
   $('peak').textContent = 'peak ' + s.peakConnectionCount + ' clients, ' + s.tcpPeakConnectionCount + ' tcp';
   $('uptime').textContent = fmtDur(s.uptimeMs);
-  $('lastmnt').textContent = s.msSinceLastMaintenance ? 'maintenance ' + fmtDur(s.msSinceLastMaintenance) + ' ago' : 'no maintenance yet';
+  $('lastmnt').textContent = s.bucketsInMaintenance ? s.bucketsInMaintenance + ' bucket(s) in maintenance' : (s.msSinceLastMaintenance ? 'maintenance ' + fmtDur(s.msSinceLastMaintenance) + ' ago' : 'no maintenance yet');
   $('sent').textContent = fmtBytes(s.totalSentBytes);
   $('recv').textContent = fmtBytes(s.totalRecvBytes);
   if (s.casValidation) {
@@ -228,6 +229,8 @@ function render(s) {
       : 'no failures since boot';
   }
   $('memory').textContent = s.memoryBytes ? fmtBytes(s.memoryBytes) : '—';
+  $('evictedref').textContent = fmtCount(s.forceDeletedTotal || 0);
+  $('evictedrefsub').textContent = s.forceDeletedPending ? fmtCount(s.forceDeletedPending) + ' awaiting bucket consumption' : 'none pending';
   $('diskfree').textContent = s.diskFreeBytes ? fmtBytes(s.diskFreeBytes) : '—';
   $('diskfree').style.color = (s.diskFreeBytes && s.diskFreeBytes < 10 * 1024 * 1024 * 1024) ? 'var(--critical)' : '';
 
@@ -272,8 +275,8 @@ function render(s) {
     if (history.length > MAX_SAMPLES) history.shift();
   }
   prev = s;
-  $('sentrate').textContent = fmtBytes(sentRate) + '/s';
-  $('recvrate').textContent = fmtBytes(recvRate) + '/s';
+  $('sentrate').textContent = fmtBytes(sentRate) + '/s' + (s.peakSendBytesPerS ? ', peak ' + fmtBytes(s.peakSendBytesPerS) + '/s' : '');
+  $('recvrate').textContent = fmtBytes(recvRate) + '/s' + (s.peakRecvBytesPerS ? ', peak ' + fmtBytes(s.peakRecvBytesPerS) + '/s' : '');
   $('rpc').textContent = fmtCount(s.rpcCount || 0);
   $('rpcrate').textContent = Math.round(rpcRate) + ' rpc/s';
   const depth = s.workerStallDepth || 0;
@@ -441,7 +444,7 @@ function renderClients(clients) {
 }
 
 const sortState = {
-  bucketstable: { key: 'id', dir: 1 },
+  bucketstable: { key: 'index', dir: 1 },
   clientstable: { key: null, dir: 1 },
   mainttable: { key: null, dir: 1 }
 };
@@ -492,16 +495,19 @@ R"UBAHTML(function renderBuckets(buckets) {
   for (const b of sorted) {
     const tr = document.createElement('tr');
     appendCheckbox(tr, selBuckets, b.id, updateBucketsBulk);
+    const lastMaint = b.inMaintenance ? 'running now' : (b.lastMaintenanceMs ? fmtDur(b.lastMaintenanceMs) + ' ago' : 'never');
     const vals = [
-      b.id, b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
+      b.index, b.id, b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
       fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
-      fmtDur(b.lastUsedMs) + ' ago', b.used
+      fmtDur(b.lastUsedMs) + ' ago', lastMaint, b.used, b.lastClient || '—'
     ];
     appendCells(tr, [
       ['num', vals[0]], ['num', vals[1]], ['num', vals[2]], ['num', vals[3]], ['num', vals[4]],
-      ['num', vals[5]], ['num', vals[6]], ['num', vals[7]], ['num', vals[8]],
-      ['num', vals[9]], ['num', vals[10]]
+      ['num', vals[5]], ['num', vals[6]], ['num', vals[7]], ['num', vals[8]], ['num', vals[9]],
+      ['num', vals[10]], ['num', vals[11]], ['num', vals[12]], ['num', vals[13]]
     ]);
+    if (b.inMaintenance) tr.style.opacity = '0.6';
+    appendButton(tr, 'Maintain', async () => { await fetch('/api/bucket/maintenance?' + b.id); pollBuckets(); });
     appendButton(tr, 'Download', () => {
       const a = document.createElement('a');
       a.href = '/api/bucket/download?' + b.id;
@@ -511,7 +517,7 @@ R"UBAHTML(function renderBuckets(buckets) {
     appendButton(tr, 'Delete', () => action('/api/bucket/delete?' + b.id, 'Delete bucket ' + b.id + '? This forces maintenance, which disconnects all clients.'));
     tbody.appendChild(tr);
 
-    flashChanged(tr, vals, prevBucketVals.get(b.id), new Set([9]), 1); // last used ticks every poll
+    flashChanged(tr, vals, prevBucketVals.get(b.id), new Set([10, 11]), 1); // last used / last maintenance tick every poll
     newPrev.set(b.id, vals);
   }
   prevBucketVals = newPrev;
@@ -746,9 +752,9 @@ function renderMaintenance(rows) {
   for (const m of sorted) {
     const tr = document.createElement('tr');
     const vals = [
-      fmtWhen(m.agoMs), m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
+      fmtWhen(m.agoMs), m.bucket !== undefined ? m.bucket : 'all', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
       fmtCount(m.entriesAdded), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
-      fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')', m.buckets, fmtCount(m.entries),
+      fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')', fmtCount(m.entries),
       m.oldestMs ? fmtDur(m.oldestMs) : '—', m.unusedMs ? fmtDur(m.unusedMs) : '—'
     ];
     appendCells(tr, vals.map((v, i) => ['num', v]));
@@ -765,7 +771,11 @@ function renderMaintenance(rows) {
 async function pollClients() {
   try {
     const j = await (await fetch('/api/clients?' + $('histcount').value)).json();
-    if (!j.maintenance) renderClients(j.clients);
+    if (j.maintenance) return;
+    // Active clients are always shown; fill the remaining rows up to "Last x" with the most recently disconnected
+    const active = j.clients.filter(c => c.active);
+    const history = j.clients.filter(c => !c.active).slice(0, Math.max(0, ($('histcount').value | 0) - active.length));
+    renderClients(active.concat(history));
   } catch (e) {}
 }
 $('histcount').onchange = () => pollClients();
@@ -782,9 +792,9 @@ async function pollMaintenance() {
   } catch (e) {}
 }
 $('maintcount').onchange = () => pollMaintenance();
-$('runmaint').onclick = () => action('/api/maintenance/run', 'Run maintenance now? This disconnects all clients (proxies stay connected).');
-$('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? This forces maintenance (disconnects all clients) and can take a while on a big cas db. Normalized entries are skipped.');
-$('deletebadcas').onclick = () => action('/api/cas/deletebad', 'Delete the bad cas files found by the last validation? Cache entries referencing them are cleaned up by a forced maintenance.');
+$('runmaint').onclick = () => action('/api/maintenance/run', 'Queue maintenance for all buckets? Idle buckets run right away; buckets in use run as soon as their last client disconnects. No clients are disconnected.');
+$('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? Runs in the background on the next poll; clients stay connected. Can take a while on a big cas db. Normalized entries are skipped.');
+$('deletebadcas').onclick = () => action('/api/cas/deletebad', 'Delete the bad cas files found by the last validation? Cache entries referencing them are cleaned up at each bucket\'s next maintenance.');
 $('downloadcas').onclick = () => {
   const key = prompt('Cas key to download (40 hex chars, compression flag is tried both ways):');
   if (!key) return;

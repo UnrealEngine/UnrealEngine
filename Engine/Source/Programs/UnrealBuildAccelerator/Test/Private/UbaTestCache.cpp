@@ -133,7 +133,6 @@ namespace uba
 				entries.sharedLogLines.clear();
 				entries.idCounter = 0;
 				entries.primaryId = ~0u; // Id of entry that shared offsets was made from
-				entries.inputsThatAreOutputs.clear();
 			};
 
 		#if 0
@@ -648,6 +647,493 @@ namespace uba
 			CacheServerCreateInfo csci(storageServer, rootDir.data, logWriter);
 			CacheServer cacheServer(csci);
 			CHECK_TRUE(cacheServer.Load(false));
+		}
+		return true;
+	}
+
+	UBA_TEST(Cache, RefCount)
+	{
+		LogWriter& logWriter = logger.m_writer;
+		NetworkBackendTcp tcpBackend(logWriter);
+
+		StringBuffer<MaxPath> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
+
+		StringBuffer<MaxPath> inputFile;
+		StringBuffer<MaxPath> outputFile;
+
+		auto countReferencedCas = [](StorageServer& storage)
+			{
+				u32 count = 0;
+				SCOPED_READ_LOCK(storage.m_casLookupLock, lock);
+				for (auto& kv : storage.m_casLookup)
+					if (kv.second.cacheRefCount > 0)
+						++count;
+				return count;
+			};
+
+		{
+			bool ctorSuccess = true;
+			NetworkServer server(ctorSuccess, { logWriter });
+
+			CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+			StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
+			storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+			auto& storageServer = *new StorageServer(storageServerInfo);
+			auto ssg = MakeGuard([&]() { delete &storageServer; });
+
+			CacheServerCreateInfo csci(storageServer, rootDir.data, logWriter);
+			csci.expirationTimeSeconds = 0; // no expiry in this phase
+			CacheServer cacheServer(csci);
+			CHECK_TRUE(cacheServer.Load(false));
+
+			SessionServerCreateInfo sessionInfo(storageServer, server, logWriter);
+			sessionInfo.rootDir = rootDir.data;
+			auto& session = *new SessionServer(sessionInfo);
+			auto sg = MakeGuard([&]() { delete &session; });
+
+			u16 port = 1357;
+			CHECK_TRUE(server.StartListen(tcpBackend, port));
+			auto disconnectServer = MakeGuard([&]() { server.DisconnectClients(); });
+
+			StringBuffer<MaxPath> workingDir;
+			workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
+			CHECK_TRUE(DeleteAllFiles(logger, workingDir.data));
+			CHECK_TRUE(storageServer.CreateDirectory(workingDir.data));
+			CHECK_TRUE(DeleteAllFiles(logger, workingDir.data, false));
+
+			StringBuffer<> testApp;
+			GetTestAppPath(logger, testApp);
+
+			CHECK_TRUE(CreateTestFile(inputFile, logger, workingDir, TCV("Input.txt"), TCV("Foo")));
+			CHECK_TRUE(CreateTestFile(outputFile, logger, workingDir, TCV("Output.bin"), TCV("RefCountedOutputContent")));
+
+			StackBinaryWriter<256> inputs;
+			inputs.WriteString(inputFile);
+			StackBinaryWriter<256> outputs;
+			outputs.WriteString(outputFile);
+			StackBinaryWriter<16> logLines;
+
+			ProcessStartInfo psi;
+			psi.application = testApp.data;
+
+			{
+				NetworkClient client(ctorSuccess, { logWriter });
+				CacheClientCreateInfo ccci(logWriter, storageServer, client, session);
+				ccci.useRoots = false;
+				ccci.useMappingForCreatedCas = false;
+				CacheClient cacheClient(ccci);
+				CHECK_TRUE(client.Connect(tcpBackend, TC("127.0.0.1"), port));
+				auto disconnectClient = MakeGuard([&]() { client.Disconnect(); });
+				CHECK_TRUE(cacheClient.WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), logLines.GetData(), logLines.GetPosition()));
+			}
+
+			// Published cache entry must hold refs on its output cas
+			CHECK_TRUE(countReferencedCas(storageServer) >= 1);
+
+			// Refcounts survive maintenance while entries are alive
+			CHECK_TRUE(cacheServer.RunMaintenance(true, true, []() { return false; }));
+			CHECK_TRUE(countReferencedCas(storageServer) >= 1);
+
+			CHECK_TRUE(cacheServer.Save());
+			CHECK_TRUE(storageServer.SaveCasTable(true));
+		}
+
+		{
+			// Refcounts are rebuilt when loading buckets from disk
+			bool ctorSuccess = true;
+			NetworkServer server(ctorSuccess, { logWriter });
+			StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
+			storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+			StorageServer storageServer(storageServerInfo);
+			storageServer.LoadCasTable();
+
+			CacheServerCreateInfo csci(storageServer, rootDir.data, logWriter);
+			csci.expirationTimeSeconds = 1;
+			CacheServer cacheServer(csci);
+			CHECK_TRUE(cacheServer.Load(false));
+			CHECK_TRUE(countReferencedCas(storageServer) >= 1);
+
+			// Expire everything; entry deletion must release the refs and delete the cas
+			Sleep(2500);
+			CHECK_TRUE(cacheServer.RunMaintenance(true, true, []() { return false; }));
+			SCOPED_READ_LOCK(storageServer.m_casLookupLock, lock);
+			for (auto& kv : storageServer.m_casLookup)
+				CHECK_TRUE(kv.second.cacheRefCount == 0);
+		}
+		return true;
+	}
+
+	// Shared scaffolding for the cache server edge case tests below
+	struct CacheTestServer
+	{
+		CacheTestServer(LoggerWithWriter& log, const StringBufferBase& testRootDir, u16 listenPort, u64 expirationSeconds = 0, u64 casCapacity = 1024ull*1024*1024)
+		:	logger(log)
+		,	logWriter(log.m_writer)
+		,	tcpBackend(logWriter)
+		,	server(ctorSuccess, { logWriter })
+		,	port(listenPort)
+		{
+			rootDir.Append(testRootDir).Append(TCV("Uba"));
+			valid = DeleteAllFiles(logger, rootDir.data);
+
+			StorageServerCreateInfo storageInfo(server, rootDir.data, logWriter);
+			storageInfo.casCapacityBytes = casCapacity;
+			storageInfo.manuallyHandleOverflow = true; // capacity handled by cache server maintenance; keeps eviction deterministic for tests
+			storage = new StorageServer(storageInfo);
+
+			CacheServerCreateInfo cacheInfo(*storage, rootDir.data, logWriter);
+			cacheInfo.expirationTimeSeconds = expirationSeconds;
+			cacheInfo.lowDiskEvictionLimit = 0; // keep eviction capacity-driven so tests are deterministic on low-disk machines
+			cacheServer = new CacheServer(cacheInfo);
+			valid &= cacheServer->Load(false);
+
+			SessionServerCreateInfo sessionInfo(*storage, server, logWriter);
+			sessionInfo.rootDir = rootDir.data;
+			session = new SessionServer(sessionInfo);
+
+			valid &= server.StartListen(tcpBackend, port);
+
+			workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
+			valid &= DeleteAllFiles(logger, workingDir.data);
+			valid &= storage->CreateDirectory(workingDir.data);
+			valid &= DeleteAllFiles(logger, workingDir.data, false);
+		}
+
+		~CacheTestServer()
+		{
+			server.DisconnectClients();
+			delete session;
+			delete cacheServer;
+			delete storage;
+		}
+
+		u32 CountReferencedCas()
+		{
+			u32 count = 0;
+			SCOPED_READ_LOCK(storage->m_casLookupLock, lock);
+			for (auto& kv : storage->m_casLookup)
+				if (kv.second.cacheRefCount > 0)
+					++count;
+			return count;
+		}
+
+		u64 SumCasRefCounts()
+		{
+			u64 sum = 0;
+			SCOPED_READ_LOCK(storage->m_casLookupLock, lock);
+			for (auto& kv : storage->m_casLookup)
+				sum += kv.second.cacheRefCount;
+			return sum;
+		}
+
+		bool WaitForBucketMaintenance(u32 minRuns, u32 timeoutMs = 10000)
+		{
+			for (u32 waited = 0; waited < timeoutMs; waited += 100)
+			{
+				Vector<char> json;
+				cacheServer->WriteMaintenanceJson(json, 100);
+				json.push_back(0);
+				u32 runs = 0;
+				for (const char* p = json.data(); (p = strstr(p, "\"durationMs\"")) != nullptr; ++p)
+					++runs;
+				if (runs >= minRuns)
+					return true;
+				Sleep(100);
+			}
+			return false;
+		}
+
+		LoggerWithWriter& logger;
+		LogWriter& logWriter;
+		NetworkBackendTcp tcpBackend;
+		bool ctorSuccess = true;
+		NetworkServer server;
+		StorageServer* storage = nullptr;
+		CacheServer* cacheServer = nullptr;
+		SessionServer* session = nullptr;
+		StringBuffer<MaxPath> rootDir;
+		StringBuffer<MaxPath> workingDir;
+		u16 port;
+		bool valid = false;
+	};
+
+	struct CacheTestClient
+	{
+		CacheTestClient(CacheTestServer& s)
+		:	server(s)
+		,	client(s.ctorSuccess, { s.logWriter })
+		{
+			CacheClientCreateInfo ccci(s.logWriter, *s.storage, client, *s.session);
+			ccci.useRoots = false;
+			ccci.useMappingForCreatedCas = false;
+			cacheClient = new CacheClient(ccci);
+			connected = client.Connect(s.tcpBackend, TC("127.0.0.1"), s.port);
+		}
+
+		~CacheTestClient()
+		{
+			delete cacheClient;
+			client.Disconnect();
+		}
+
+		bool Store(const tchar* args, const StringBufferBase& inputFile, const StringBufferBase& outputFile)
+		{
+			ProcessStartInfo psi;
+			psi.application = TC("CacheTestApp");
+			psi.arguments = args;
+			StackBinaryWriter<512> inputs;
+			inputs.WriteString(inputFile);
+			StackBinaryWriter<512> outputs;
+			outputs.WriteString(outputFile);
+			return cacheClient->WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), nullptr, 0);
+		}
+
+		bool Fetch(const tchar* args)
+		{
+			ProcessStartInfo psi;
+			psi.application = TC("CacheTestApp");
+			psi.arguments = args;
+			CacheResult result;
+			return cacheClient->FetchFromCache(result, RootPaths(), 0, psi) && result.hit;
+		}
+
+		CacheTestServer& server;
+		NetworkClient client;
+		CacheClient* cacheClient = nullptr;
+		bool connected = false;
+	};
+
+	UBA_TEST(Cache, RefCountSharedOutput)
+	{
+		// Two entries sharing the same output cas; deleting one entry (store overwrite path) must not delete the shared cas
+		CacheTestServer ts(logger, testRootDir, 1358);
+		CHECK_TRUE(ts.valid);
+
+		StringBuffer<MaxPath> inputFile, output1, output2;
+		CHECK_TRUE(CreateTestFile(inputFile, logger, ts.workingDir, TCV("Input.txt"), TCV("SharedInput")));
+		CHECK_TRUE(CreateTestFile(output1, logger, ts.workingDir, TCV("Out1.bin"), TCV("SharedOutputContent")));
+		CHECK_TRUE(CreateTestFile(output2, logger, ts.workingDir, TCV("Out2.bin"), TCV("SharedOutputContent"))); // same content, same cas key
+
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(tc.Store(TC("cmd1"), inputFile, output1));
+			CHECK_TRUE(tc.Store(TC("cmd2"), inputFile, output2));
+
+			// Overwrite cmd1's entry with a different output; the shared cas loses one ref but must survive on cmd2's ref
+			CHECK_TRUE(DeleteFileW(output1.data));
+			CHECK_TRUE(CreateTestFile(output1, logger, ts.workingDir, TCV("Out1.bin"), TCV("DifferentContent")));
+			InvalidateCachedInfo(*ts.storage, output1);
+			CHECK_TRUE(tc.Store(TC("cmd1"), inputFile, output1));
+
+			// cmd2 must still be able to fetch its output from cas
+			CHECK_TRUE(DeleteFileW(output2.data));
+			CHECK_TRUE(tc.Fetch(TC("cmd2")));
+			CHECK_TRUE(FileExists(logger, output2.data));
+			CHECK_TRUE(tc.Fetch(TC("cmd1")));
+		}
+		return true;
+	}
+
+	UBA_TEST(Cache, RefCountCopyStep)
+	{
+		// Copy-step aliasing: a key can be an input of one entry and an output of another. The input only holds a ref
+		// if the cas existed in casdb when the entry was stored; releases must stay symmetric (no ref underflow)
+		CacheTestServer ts(logger, testRootDir, 1359);
+		CHECK_TRUE(ts.valid);
+
+		StringBuffer<MaxPath> aliasedInput, copyInput, copyOutput, otherOutput;
+		StringView aliasedContent(TCV("AliasedCopyContent"));
+		CHECK_TRUE(CreateTestFile(copyInput, logger, ts.workingDir, TCV("CopySrc.txt"), TCV("CopySource")));
+		CHECK_TRUE(CreateTestFile(copyOutput, logger, ts.workingDir, TCV("CopyDst.bin"), aliasedContent));
+		CHECK_TRUE(CreateTestFile(aliasedInput, logger, ts.workingDir, TCV("AliasedInput.bin"), aliasedContent)); // same content as copyOutput
+		CHECK_TRUE(CreateTestFile(otherOutput, logger, ts.workingDir, TCV("Other.bin"), TCV("OtherOutput")));
+
+		// Connections hold transient refs on the cas they touched until disconnect, so each store runs in its own
+		// client scope and refcounts are sampled with no client connected (entry refs only)
+		auto store = [&](const tchar* args, const StringBufferBase& inputFile, const StringBufferBase& outputFile)
+			{
+				CacheTestClient tc(ts);
+				return tc.connected && tc.Store(args, inputFile, outputFile);
+			};
+		auto settledRefSum = [&]()
+			{
+				u64 refs = ts.SumCasRefCounts();
+				for (u32 i = 0; i != 50 && refs != ts.SumCasRefCounts(); ++i) // disconnect release can lag slightly
+				{
+					Sleep(100);
+					refs = ts.SumCasRefCounts();
+				}
+				return refs;
+			};
+
+		// cmdEarly stored while the aliased key is not in casdb; its input takes no ref
+		CHECK_TRUE(store(TC("cmdEarly"), aliasedInput, otherOutput));
+		u64 refsAfterEarly = settledRefSum();
+
+		// cmdCopy publishes the aliased content as an output cas
+		CHECK_TRUE(store(TC("cmdCopy"), copyInput, copyOutput));
+		u64 refsAfterCopy = settledRefSum();
+		CHECK_TRUE(refsAfterCopy == refsAfterEarly + 1);
+
+		// cmdLate's aliased input must hold a ref now (the key is an output of cmdCopy)
+		CHECK_TRUE(store(TC("cmdLate"), aliasedInput, otherOutput));
+		u64 refsAfterLate = settledRefSum();
+		CHECK_TRUE(refsAfterLate == refsAfterCopy + 2); // +1 otherOutput ref, +1 aliased input ref
+
+		// Overwrite cmdCopy's entry; the aliased cas loses its output ref but must survive on cmdLate's input ref.
+		// This is the copy-step hazard: releasing an output ref while input refs are outstanding must not underflow,
+		// and the erased entry must release exactly what the replacement re-adds (ref-neutral overwrite)
+		u32 referencedBefore = ts.CountReferencedCas();
+		CHECK_TRUE(DeleteFileW(copyOutput.data));
+		CHECK_TRUE(CreateTestFile(copyOutput, logger, ts.workingDir, TCV("CopyDst.bin"), TCV("ChangedCopyContent")));
+		InvalidateCachedInfo(*ts.storage, copyOutput);
+		CHECK_TRUE(store(TC("cmdCopy"), copyInput, copyOutput));
+		u64 refsAfterOverwrite = settledRefSum();
+		if (refsAfterOverwrite != refsAfterLate)
+		{
+			logger.Warning(TC("DEBUG refs: early %llu copy %llu late %llu afterOverwrite %llu referencedBefore %u referencedAfter %u"), refsAfterEarly, refsAfterCopy, refsAfterLate, refsAfterOverwrite, referencedBefore, ts.CountReferencedCas());
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, dbg);
+			for (auto& kv : ts.storage->m_casLookup)
+				logger.Warning(TC("DEBUG cas %s refs %u size %llu exists %u verified %u dropped %u"), CasKeyString(kv.first).str, kv.second.cacheRefCount.load(), kv.second.size, u32(kv.second.exists), u32(kv.second.verified), u32(kv.second.dropped));
+		}
+		CHECK_TRUE(refsAfterOverwrite == refsAfterLate); // -1 aliased output ref, +1 ref for the new output cas
+		CHECK_TRUE(ts.CountReferencedCas() == referencedBefore + 1); // new output cas ref'd; aliased cas still referenced
+
+		// All three entries must still be fetchable
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(tc.Fetch(TC("cmdEarly")));
+			CHECK_TRUE(tc.Fetch(TC("cmdCopy")));
+			CHECK_TRUE(tc.Fetch(TC("cmdLate")));
+		}
+		return true;
+	}
+
+	UBA_TEST(Cache, CapacityEvictionBroadcast)
+	{
+		// Cas over capacity gets evicted even while referenced: keys are broadcast, buckets drop their entries and release the refs
+		CacheTestServer ts(logger, testRootDir, 1360, 0, 1); // 1 byte capacity; any stored output overflows
+		CHECK_TRUE(ts.valid);
+
+		StringBuffer<MaxPath> inputFile, outputFile;
+		Vector<tchar> big; // random content so compression can't shrink it under the capacity limit
+		big.resize(sizeof(Guid)*4000);
+		for (u32 i = 0, e = u32(big.size()*sizeof(tchar)/sizeof(Guid)); i != e; ++i)
+			CreateGuid(((Guid*)big.data())[i]);
+		CHECK_TRUE(CreateTestFile(inputFile, logger, ts.workingDir, TCV("Input.txt"), TCV("Foo")));
+		CHECK_TRUE(CreateTestFile(outputFile, logger, ts.workingDir, TCV("Big.bin"), StringView(big.data(), u32(big.size()))));
+
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(tc.Store(TC("cmdBig"), inputFile, outputFile));
+			CHECK_TRUE(ts.CountReferencedCas() >= 1);
+		}
+
+		// Forced maintenance runs eviction, broadcasts the evicted keys and lets the bucket drop its entries
+		CHECK_TRUE(ts.cacheServer->RunMaintenance(true, true, []() { return false; }));
+
+		{
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, lock);
+			for (auto& kv : ts.storage->m_casLookup)
+				CHECK_TRUE(kv.second.cacheRefCount == 0);
+		}
+
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(!tc.Fetch(TC("cmdBig"))); // entry referencing evicted cas must be gone
+		}
+		return true;
+	}
+
+	UBA_TEST(Cache, ForceDeleteInputStrip)
+	{
+		// Force-deleting a cas that an entry references as INPUT must strip the recorded ref, not delete the entry.
+		// Inputs are only hashes used for matching; only a missing OUTPUT invalidates an entry
+		CacheTestServer ts(logger, testRootDir, 1362);
+		CHECK_TRUE(ts.valid);
+
+		StringBuffer<MaxPath> producerInput, producerOutput, consumerInput, consumerOutput;
+		StringView aliasedContent(TCV("AliasedInputStripContent"));
+		CHECK_TRUE(CreateTestFile(producerInput, logger, ts.workingDir, TCV("ProducerIn.txt"), TCV("ProducerInput")));
+		CHECK_TRUE(CreateTestFile(producerOutput, logger, ts.workingDir, TCV("ProducerOut.bin"), aliasedContent));
+		CHECK_TRUE(CreateTestFile(consumerInput, logger, ts.workingDir, TCV("ConsumerIn.bin"), aliasedContent)); // same cas key as producer's output
+		CHECK_TRUE(CreateTestFile(consumerOutput, logger, ts.workingDir, TCV("ConsumerOut.bin"), TCV("ConsumerOutputContent")));
+
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(tc.Store(TC("cmdProducer"), producerInput, producerOutput));
+			CHECK_TRUE(tc.Store(TC("cmdConsumer"), consumerInput, consumerOutput)); // takes an input ref on the aliased key
+		}
+
+		// The aliased key is the only cas with two refs (producer output + consumer input); force-delete it
+		CasKey aliasedKey = CasKeyZero;
+		{
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, lock);
+			for (auto& kv : ts.storage->m_casLookup)
+				if (kv.second.cacheRefCount == 2)
+					aliasedKey = kv.first;
+		}
+		CHECK_TRUE(aliasedKey != CasKeyZero);
+		{
+			SCOPED_FUTEX(ts.storage->m_accessLock, lock);
+			ts.storage->m_trackedDeletes->insert(aliasedKey);
+		}
+
+		// Forced maintenance broadcasts the key; producer entry dies (output gone), consumer entry survives with the ref stripped
+		CHECK_TRUE(ts.cacheServer->RunMaintenance(true, true, []() { return false; }));
+
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(!tc.Fetch(TC("cmdProducer")));
+			CHECK_TRUE(DeleteFileW(consumerOutput.data));
+			CHECK_TRUE(tc.Fetch(TC("cmdConsumer")));
+			CHECK_TRUE(FileExists(logger, consumerOutput.data));
+		}
+
+		// All refs on the aliased key are gone and nothing underflowed
+		{
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, lock);
+			for (auto& kv : ts.storage->m_casLookup)
+				CHECK_TRUE(kv.first != aliasedKey || kv.second.cacheRefCount == 0);
+		}
+		return true;
+	}
+
+	UBA_TEST(Cache, BucketMaintenanceOnDisconnect)
+	{
+		// A bucket runs maintenance on its own when its last client disconnects; entries survive and stay fetchable
+		CacheTestServer ts(logger, testRootDir, 1361);
+		CHECK_TRUE(ts.valid);
+
+		StringBuffer<MaxPath> inputFile, outputFile;
+		CHECK_TRUE(CreateTestFile(inputFile, logger, ts.workingDir, TCV("Input.txt"), TCV("Foo")));
+		CHECK_TRUE(CreateTestFile(outputFile, logger, ts.workingDir, TCV("Out.bin"), TCV("DisconnectTestOutput")));
+
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(tc.Store(TC("cmd1"), inputFile, outputFile));
+		}
+
+		// Disconnect dropped activeUseCount to zero; bucket has never been maintained so a run must be queued
+		CHECK_TRUE(ts.WaitForBucketMaintenance(1));
+
+		// Entries and refs must be intact after the background maintenance
+		CHECK_TRUE(ts.CountReferencedCas() >= 1);
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(DeleteFileW(outputFile.data));
+			CHECK_TRUE(tc.Fetch(TC("cmd1")));
+			CHECK_TRUE(FileExists(logger, outputFile.data));
 		}
 		return true;
 	}

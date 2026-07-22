@@ -23,6 +23,7 @@ namespace uba
 		if (toDisk)
 		{
 			size += Get7BitEncodedCount(entry.creationTime) + Get7BitEncodedCount(entry.lastUsedTime);
+			size += Get7BitEncodedCount(entry.inputCasRefs.size()) + entry.inputCasRefs.size();
 			if (clientVersion >= 5 && entry.logLinesType == LogLinesType_Owned)
 				size += Get7BitEncodedCount(entry.logLines.size()) + entry.logLines.size();
 		}
@@ -50,8 +51,6 @@ namespace uba
 		u64 size = GetSharedSize();
 		for (auto& entry : entries)
 			size += GetEntrySize(entry, clientVersion, toDisk);
-		if (toDisk)
-			size += sizeof(u32) + inputsThatAreOutputs.size()*sizeof(u32);
 		return size;
 	}
 
@@ -137,9 +136,13 @@ namespace uba
 			writer.Write7BitEncoded(outputs.size());
 			writer.WriteBytes(outputs.data(), outputs.size());
 
-			// Log lines are not included in network data.
+			// Input cas refs and log lines are not included in network data.
 			if (toDisk)
 			{
+				auto& inputCasRefs = entry.inputCasRefs;
+				writer.Write7BitEncoded(inputCasRefs.size());
+				writer.WriteBytes(inputCasRefs.data(), inputCasRefs.size());
+
 				writer.WriteByte(entry.logLinesType);
 				if (entry.logLinesType == LogLinesType_Owned)
 				{
@@ -155,12 +158,6 @@ namespace uba
 			++entryCount;
 		}
 
-		if (toDisk)
-		{
-			writer.WriteU32(u32(inputsThatAreOutputs.size()));
-			for (u32 offset : inputsThatAreOutputs)
-				writer.WriteU32(offset);
-		}
 		return true;
 	}
 
@@ -191,6 +188,9 @@ namespace uba
 				cacheEntry.outputCasKeyOffsets.resize(outputSize);
 				reader.ReadBytes(cacheEntry.outputCasKeyOffsets.data(), outputSize);
 			}
+
+			for (auto& entry : entries)
+				PopulateInputCasRefs(entry, storage, table);
 
 			return true;
 		}
@@ -226,6 +226,13 @@ namespace uba
 			entry.outputCasKeyOffsets.resize(outputSize);
 			reader.ReadBytes(entry.outputCasKeyOffsets.data(), outputSize);
 
+			if (databaseVersion >= 10)
+			{
+				u64 inputCasRefsSize = reader.Read7BitEncoded();
+				entry.inputCasRefs.resize(inputCasRefsSize);
+				reader.ReadBytes(entry.inputCasRefs.data(), inputCasRefsSize);
+			}
+
 			if (databaseVersion >= 6)
 			{
 				entry.logLinesType = LogLinesType(reader.ReadByte());
@@ -239,22 +246,18 @@ namespace uba
 
 		}
 
-		if (databaseVersion < 8)
+		if (databaseVersion == 7)
+			reader.ReadBool();
+
+		if (databaseVersion >= 8 && databaseVersion < 10)
 		{
-			if (databaseVersion == 7)
-				reader.ReadBool();
-			PopulateInputsThatAreOutputs(sharedInputCasKeyOffsets, storage, table);
-			for (auto& entry : entries)
-				PopulateInputsThatAreOutputs(entry.extraInputCasKeyOffsets, storage, table);
+			u32 count = reader.ReadU32(); // Discarded inputsThatAreOutputs, replaced by per-entry inputCasRefs
+			reader.Skip(count * sizeof(u32));
 		}
 
-		if (databaseVersion >= 8)
-		{
-			u32 count = reader.ReadU32();
-			inputsThatAreOutputs.reserve(count);
-			while (count--)
-				inputsThatAreOutputs.insert(reader.ReadU32());
-		}
+		if (databaseVersion < 10)
+			for (auto& entry : entries)
+				PopulateInputCasRefs(entry, storage, table);
 
 		return true;
 	}
@@ -511,13 +514,6 @@ namespace uba
 		if (entries.empty())
 			return;
 
-		UnorderedSet<u32> itao(inputsThatAreOutputs.size());
-		for (u32 offset : inputsThatAreOutputs)
-			if (auto o = oldToNewCasKeyOffset.Find(offset))
-				itao.insert(*o);
-		inputsThatAreOutputs.swap(itao);
-
-
 		auto convertOffsets = [&](Vector<u8>& offsets)
 			{
 				temp.clear();
@@ -541,7 +537,10 @@ namespace uba
 			};
 
 		for (auto& entry : entries)
+		{
 			convertOffsets(entry.outputCasKeyOffsets);
+			convertOffsets(entry.inputCasRefs);
+		}
 
 		auto writePrimaryRange = [&](CacheEntry& entry, u64 newSize)
 			{
@@ -721,30 +720,36 @@ namespace uba
 		return true;
 	}
 
-	void CacheEntries::PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table)
+	void CacheEntries::PopulateInputCasRefs(CacheEntry& entry, StorageImpl& storage, CompactCasKeyTable& table)
 	{
-		// one entry that is ~0u is equal to test all inputs
-		if (inputsThatAreOutputs.size() == 1 && *inputsThatAreOutputs.begin() == ~0u)
-			return;
+		StackBinaryWriter<256*1024> refWriter;
 
-		u32 insertCount = 0;
-		BinaryReader inputReader(inputData);
-		while (inputReader.GetLeft())
+		auto handleOffset = [&](u32 casKeyOffset)
+			{
+				CasKey casKey;
+				table.GetKey(casKey, casKeyOffset);
+				if (IsExecutable(casKey))
+					casKey = AsExecutable(casKey, false);
+				if (storage.HasBeenSeen(casKey))
+					refWriter.Write7BitEncoded(casKeyOffset);
+			};
+
+		BinaryReader extraReader(entry.extraInputCasKeyOffsets);
+		while (extraReader.GetLeft())
+			handleOffset(u32(extraReader.Read7BitEncoded()));
+
+		BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
+		while (rangeReader.GetLeft())
 		{
-			u32 casKeyOffset = u32(inputReader.Read7BitEncoded());
-			CasKey casKey;
-			table.GetKey(casKey, casKeyOffset);
-			if (storage.HasBeenSeen(casKey))
-				if (inputsThatAreOutputs.insert(casKeyOffset).second)
-					++insertCount;
+			u64 begin = rangeReader.Read7BitEncoded();
+			u64 end = rangeReader.Read7BitEncoded();
+			BinaryReader inputReader(sharedInputCasKeyOffsets.data(), begin, end);
+			while (inputReader.GetLeft())
+				handleOffset(u32(inputReader.Read7BitEncoded()));
 		}
 
-		// If there are lots of inputs that are outputs this is most likely a link step and we switch to always check inputs
-		if (insertCount > 5)
-		{
-			inputsThatAreOutputs.clear();
-			inputsThatAreOutputs.insert(~0u);
-		}
+		entry.inputCasRefs.resize(refWriter.GetPosition());
+		memcpy(entry.inputCasRefs.data(), refWriter.GetData(), refWriter.GetPosition());
 	}
 
 	void CacheEntries::Flatten(Vector<u8>& out, const CacheEntry& entry)
