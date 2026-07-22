@@ -51,7 +51,11 @@ class IPlatformWriteMonitorProvider : public IModularFeature
 public:
 	virtual ~IPlatformWriteMonitorProvider() = default;
 
+	// get the raw platform-specific snapshot
 	virtual FPlatformWriteInfo GetLatestWriteInfo() = 0;
+
+	// estimate how many real platform write operations a write of this size will cost. Used for ops-budget accounting on supported platforms.
+	virtual uint32 EstimateOpsForWrite(uint64 BytesToWrite) { return 1; }
 
 	// for extending PlatformWrite.DebugShow
 	virtual void GetDebugLines(TArray<FString>& OutLines) {}

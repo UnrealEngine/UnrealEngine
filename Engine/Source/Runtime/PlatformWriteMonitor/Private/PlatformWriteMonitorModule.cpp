@@ -118,8 +118,8 @@ public:
 	virtual FSubscriberHandle RegisterWriteSubscriber(const TCHAR* Name, const FSubscriberConfig& Config) override;
 	virtual void UnregisterWriteSubscriber(FSubscriberHandle& Handle) override;
 	virtual void UpdateDemand(const FSubscriberHandle& Handle, EWriteUrgency Urgency) override;
-	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps = 1) override;
-	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 ActualOps = 1) override;
+	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps = EstimateOpsFromProvider) override;
+	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 RevisedEstimatedOps = EstimateOpsFromProvider) override;
 
 private:
 	void OnEndFrame()
@@ -393,6 +393,12 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	}
 	FWriteSubscriberState* State = StatePtr->Get();
 
+	if (EstimatedOps == EstimateOpsFromProvider)
+	{
+		IPlatformWriteMonitorProvider* Provider = GetProvider();
+		EstimatedOps = Provider ? Provider->EstimateOpsForWrite(MaxBytes) : 1;
+	}
+
 	const FPlatformWriteInfo Info  = GetLatestWriteInfo();
 	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled; // only the ops limit is honored but write rate is ignored. hard byte limits are still applied
 	const bool bByteLimited        = Info.ByteLimit > 0;
@@ -530,7 +536,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 }
 
 
-uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 ActualOps)
+uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 RevisedEstimatedOps)
 {
 	FScopeLock Lock(&SubscribersLock);
 	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
@@ -541,10 +547,16 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 	}
 	FWriteSubscriberState* State = StatePtr->Get();
 
+	if (RevisedEstimatedOps == EstimateOpsFromProvider)
+	{
+		IPlatformWriteMonitorProvider* Provider = GetProvider();
+		RevisedEstimatedOps = Provider ? Provider->EstimateOpsForWrite(ActualBytesWritten) : 1;
+	}
+
 	State->LastWrittenBytes = ActualBytesWritten;
 
 	const FPlatformWriteInfo Info = GetLatestWriteInfo();
-	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(Info, State->LastWriteRate, State->LastOpsRate, ActualOps, ActualBytesWritten);
+	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(Info, State->LastWriteRate, State->LastOpsRate, RevisedEstimatedOps, ActualBytesWritten);
 	const uint32 ActualIntervalMs      = uint32(FMath::Min(ActualIntervalSeconds * 1000.0, double(MAX_uint32)));
 
 	const int64 Cycles = FPlatformTime::Cycles64();
