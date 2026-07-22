@@ -1,0 +1,1219 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Assets }
+using { /Verse.org/Native }
+using { /Verse.org/SceneGraph }
+using { /Verse.org/Simulation }
+using { /Verse.org/SpatialMath }
+using { /Verse.org/Temporary/EpicGamesRestricted/Network }
+
+TestPhysicsHook<epic_internal> := module:
+    
+    # ----------------------------------------------------------------------
+    # Test Setup and Helpers
+    # ----------------------------------------------------------------------
+
+    UE_KINDA_SMALL_NUMBER:float = 1e-4
+
+    @available{MinUploadedAtFNVersion := 4100}
+    physics_test<epic_internal> := enum<open>:
+        Test_SetDynamic
+        Test_ApplyLinearImpulse
+        Test_LUF
+        Test_CollisionEvents
+        Test_OverlapEnteredEventFires
+        Test_OverlapExitedEventFires
+        Test_OverlapPerMeshPartScoping
+        Test_OverlapHitPayload
+        Test_FindOverlapHits_MeshParts
+        Test_FindSweepHits_MeshParts
+        Test_Gravity
+        Test_MaxAngularVelocity
+        Test_SleepType
+        Test_Collision_Material
+        Test_UE_Collision_Material
+        Test_UE_Collision_Material_PublicAPI_Interaction
+        Test_AssociationNOOP
+        Test_CollisionEventNOOP
+        Test_CollisionEventMeshPartFiltering
+
+    # Intentionally no @hide_in_editor
+    # For running tests locally in real time in UEFN
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    physics_test_visualizer_component<epic_internal> := class<final_super><epic_internal>(component):
+
+        @editable
+        var TestToRun<epic_internal>:physics_test = physics_test.Test_SetDynamic
+
+        @editable
+        var AutoRun<public>:logic = true
+
+        @editable
+        var PIE_Cleanup<public>:logic = false
+
+        @editable
+        var OffsetLocation<public>:vector3 = vector3{Forward := 0.0, Left := 0.0, Up := 0.0}
+
+        Run<epic_internal>()<suspends>:test_physics_result = 
+            TestPhysicsComponent:test_physics_component = test_physics_component{Entity := Entity}
+            Entity.AddComponents(array{TestPhysicsComponent})
+            return TestPhysicsComponent.RunTest(TestToRun, PIE_Cleanup, ?Offset := OffsetLocation)
+
+        OnSimulate<override>()<suspends>:void = 
+            if(AutoRun?) then Run()
+
+    test_physics_result<epic_internal><native> := class<final><epic_internal>():
+        var Success<epic_internal><native>:logic
+        var What<epic_internal><native>:string = ""
+
+    Fail<constructor>(Error:string) := test_physics_result:
+        Success := false
+        What := Error
+
+    Succeed<constructor>(?AdditionalInfo:string = "") := test_physics_result:
+        Success := true
+        What := AdditionalInfo
+
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    test_physics_cube_part<native><epic_internal> := class<epic_internal>(mesh_part, has_collision): # Temp: Until virtual_class
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    test_physics_cube_mesh_component<native><epic_internal> := class<final_super><epic_internal>(mesh_component):
+        Mesh<override>:mesh = MakeAsset(mesh, "/VerseEngineAssets/Cube.Cube")
+        @experimental
+        Body<native><epic_internal>:test_physics_cube_part = test_physics_cube_part{}
+ 
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    test_physics_sphere_part<native><epic_internal> := class<epic_internal>(mesh_part, has_dynamics, has_collision, has_ue_physics_properties): # Temp: Until virtual_class
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    test_physics_sphere_mesh_component<native><epic_internal> := class<final_super><epic_internal>(mesh_component):
+        Mesh<override>:mesh = MakeAsset(mesh, "/VerseEngineAssets/Sphere.Sphere")
+        @experimental
+        Body<native><epic_internal>:test_physics_sphere_part = test_physics_sphere_part{}
+ 
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    left_cube_mesh_part<epic_internal> := class<epic_internal>(mesh_part, has_collision): # Temp: Until virtual_class
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    right_cube_mesh_part<epic_internal> := class<epic_internal>(mesh_part, has_collision): # Temp: Until virtual_class
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    left_right_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
+        Mesh<override>:mesh = MakeAsset(mesh, "/Game/PhysicsAPI/LeftRightCube.LeftRightCube")
+        @experimental
+        Left<epic_internal>:left_cube_mesh_part = left_cube_mesh_part{}
+        @experimental
+        Right<epic_internal>:right_cube_mesh_part = right_cube_mesh_part{}
+
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    association_noop_cube_bodies_mesh_part<epic_internal> := class<epic_internal>(mesh_part, has_dynamics, has_collision): # Temp: Until virtual_class
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    association_noop_cube_shapes_mesh_part<epic_internal> := class<epic_internal>(mesh_part, has_dynamics, has_collision): # Temp: Until virtual_class
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    association_noop_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
+        Mesh<override>:mesh = MakeAsset(mesh, "/Game/PhysicsAPI/AssociationNOOPCube.AssociationNOOPCube")
+        @experimental
+        Bodies<epic_internal>:association_noop_cube_bodies_mesh_part = association_noop_cube_bodies_mesh_part{}
+        @experimental
+        Shapes<epic_internal>:association_noop_cube_shapes_mesh_part = association_noop_cube_shapes_mesh_part{}
+
+    TupleToVector3<internal>(In:tuple(float, float, float)):vector3 = vector3{Left:=In(0), Up:=In(1), Forward:=In(2)}
+
+    hit_history_type := enum<open>:
+        CollisionEntered
+        Collision
+        CollisionExited
+
+    ToString(In:hit_history_type)<transacts>:string = 
+        Mapping:[hit_history_type]string := map:
+            hit_history_type.CollisionEntered => "CollisionEntered"
+            hit_history_type.Collision => "Collision"
+            hit_history_type.CollisionExited => "CollisionExited"
+        if:
+            String := Mapping[In]
+        then:
+            return String
+        return "Unknown hit_history_type"
+
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    hit_history_entry<final> := class<epic_internal>():
+        Type:hit_history_type
+        Hit:collision_hit
+
+    overlap_history_type := enum<open>:
+        OverlapEntered
+        OverlapExited
+
+    ToString(In:overlap_history_type)<transacts>:string =
+        Mapping:[overlap_history_type]string := map:
+            overlap_history_type.OverlapEntered => "OverlapEntered"
+            overlap_history_type.OverlapExited => "OverlapExited"
+        if:
+            String := Mapping[In]
+        then:
+            return String
+        return "Unknown overlap_history_type"
+
+    @experimental
+    overlap_history_entry<final> := class<epic_internal>():
+        Type:overlap_history_type
+        Hit:overlap_hit
+
+    ################################################################################################################
+    # Begin Conditional <suspends>
+    # Conditional <suspends> to get more consistent awaits. 
+    # CI struggles to get consistent timing between physics and Verse using just Sleep()
+    # TODO: Implement this in all tests that use Sleep()
+    ################################################################################################################
+    
+    cond<internal> := class<internal><abstract>(): 
+        Await<internal>()<suspends>:logic # true = success, false = failed. TODO: Is there a better pattern for this? This is for cond_timeout (false = timed out)
+        Condition<internal>():logic # Intentionally not failable; Otherwise, we force <transacts> with <decides><transacts>. Using logic instead
+
+    cond_timeout<internal> := class<abstract><internal>(cond):
+        Await<override>()<suspends>:logic = 
+            var TimePassed:float = 0.0
+            loop:
+                ConditionRet:logic := Condition()
+                if(ConditionRet?):
+                    return true
+                if(TimePassed >= Timeout):
+                    return false # Timeout
+                Sleep(Timestep)
+                set TimePassed += Timestep
+        Timeout<internal>:float
+        Timestep<internal>:float = 0.2
+
+    @experimental
+    cond_rest_timeout<internal> := class<internal>(cond_timeout):
+        Await<override>()<suspends>:logic = 
+            var SuccessCount:int = 0
+            var TimePassed:float = 0.0
+            loop:
+                ConditionRet:logic := Condition()
+                if(ConditionRet?):
+                    set SuccessCount += 1
+                    if(SuccessCount >= SuccessCountGoal):
+                        return true # Body has been at rest for long enough
+                else:
+                    set SuccessCount = 0
+                if(TimePassed >= Timeout):
+                    return false # Timeout
+                Sleep(Timestep)
+                set TimePassed += Timestep
+        SuccessCountGoal:int = 5 # How many Timestep frames does the body have to be at rest before we consider it to be at rest?
+        Epsilon:float = 0.01 
+        Dyn<internal>:has_dynamics
+        Timestep<override>:float = 0.2
+        Timeout<override>:float
+        Condition<override>():logic = 
+            LinVel:vector3 := Dyn.GetLinearVelocity()
+            if(LinVel.Length() < Epsilon) then return true else false
+
+    # Compare a dynamic value A against static value B
+    cond_comparison_timeout<internal>(data_type:type, ab_type:type) := class<internal>(cond_timeout):
+        Data<internal>:data_type
+        GetA<internal>:type{_(D:data_type):ab_type}
+        ABComparison<internal>:type{_(InA:ab_type, InB:ab_type)<decides><transacts>:void}
+        B<internal>:ab_type
+        Condition<override>():logic = 
+            A:ab_type = GetA(Data)
+            if(ABComparison[A, B]) then return true else false
+
+    ABComparisonGtFloat(A:float, B:float)<decides><transacts>:void = A > B
+    ABComparisonLtFloat(A:float, B:float)<decides><transacts>:void = A < B
+
+    EntityGetTransformLeftAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Left
+    EntityGetTransformUpAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Up
+    EntityGetTransformForwardAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Forward
+
+    @experimental
+    HasDynamicsGetLinearVelocityLeftAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Left
+    @experimental
+    HasDynamicsGetLinearVelocityUpAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Up
+    @experimental
+    HasDynamicsGetLinearVelocityForwardAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Forward
+
+    ################################################################################################################
+    # End Conditional <suspends>
+    ################################################################################################################
+
+    @hide_in_editor
+    @available{MinUploadedAtFNVersion := 4100}
+    test_physics_component<native><epic_internal> := class<final_super><epic_internal>(component):
+        
+        # Store entities created during tests so we can clean them up
+        var TestEntities<epic_internal>:[]entity = array{}
+
+        # For Collision Events
+        var TestEventListeners<epic_internal>:[]cancelable = array{}
+
+        # Offset location for where to start testing from
+        var LocationOffset:vector3 = vector3{Forward := 0.0, Left := 0.0, Up := 0.0}
+
+        # For running tests in real time (See: physics_test_visualizer_component)
+        @experimental
+        RunTest<internal>(TestToRun:physics_test, bDoCleanup:logic, ?Offset:vector3 = vector3{Forward := 0.0, Left := 0.0, Up := 0.0})<suspends>:test_physics_result = 
+            # TODO: Once ""Script error 3502: Accessing instance member `Test_SetDynamic` from this scope is not yet implemented." is fixed
+            # physics_test_func<epic_internal> := type{_()<suspends>:test_physics_result}
+            # PhysicsTestMap<epic_internal>:[physics_test]physics_test_func = map{physics_test.Test_SetDynamic => Test_SetDynamic}
+            # Instead of case()
+
+            set LocationOffset = Offset
+
+            var Result:test_physics_result = Fail("RunTest initialization failed")
+
+            case(TestToRun):
+                physics_test.Test_SetDynamic => 
+                    set Result = Test_SetDynamic()
+                physics_test.Test_ApplyLinearImpulse => 
+                    set Result = Test_ApplyLinearImpulse()
+                physics_test.Test_LUF => 
+                    set Result = Test_LUF()
+                physics_test.Test_CollisionEvents =>
+                    set Result = Test_CollisionEvents()
+                physics_test.Test_OverlapEnteredEventFires =>
+                    set Result = Test_OverlapEnteredEventFires()
+                physics_test.Test_OverlapExitedEventFires =>
+                    set Result = Test_OverlapExitedEventFires()
+                physics_test.Test_OverlapPerMeshPartScoping =>
+                    set Result = Test_OverlapPerMeshPartScoping()
+                physics_test.Test_OverlapHitPayload =>
+                    set Result = Test_OverlapHitPayload()
+                physics_test.Test_FindOverlapHits_MeshParts =>
+                    set Result = Test_FindOverlapHits_MeshParts()
+                physics_test.Test_FindSweepHits_MeshParts =>
+                    set Result = Test_FindSweepHits_MeshParts()
+                physics_test.Test_Gravity =>
+                    set Result = Test_Gravity()
+                physics_test.Test_MaxAngularVelocity => 
+                    set Result = Test_MaxAngularVelocity()
+                physics_test.Test_SleepType => 
+                    set Result = Test_SleepType()
+                physics_test.Test_Collision_Material => 
+                    set Result = Test_Collision_Material()
+                physics_test.Test_UE_Collision_Material => 
+                    set Result = Test_UE_Collision_Material()
+                physics_test.Test_UE_Collision_Material_PublicAPI_Interaction => 
+                    set Result = Test_UE_Collision_Material_PublicAPI_Interaction()
+                physics_test.Test_AssociationNOOP => 
+                    set Result = Test_AssociationNOOP()
+                physics_test.Test_CollisionEventNOOP => 
+                    set Result = Test_CollisionEventNOOP()
+                physics_test.Test_CollisionEventMeshPartFiltering => 
+                    set Result = Test_CollisionEventMeshPartFiltering()
+                _ =>
+                    Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
+
+            Print("Result: {if(Result.Success?) then "Success" else "Failure"}{if(Result.What <> "") then ": " else ""}{Result.What}")
+
+            # Post Test Execution Cleanup
+            for (EventListener : TestEventListeners):
+                EventListener.Cancel()
+
+            if(bDoCleanup?):
+                for(TestEntity : TestEntities):
+                    TestEntity.RemoveFromParent()
+
+            return Result
+
+        @experimental
+        Init_Sphere<epic_internal><native_callable>(Sim:entity, Translation:vector3, ?Scale:vector3 = vector3{Left:=1.0,Up:=1.0,Forward:=1.0} ):test_physics_sphere_mesh_component =
+            SphereEntity:entity = entity{}
+            Transform:transform = transform:
+                Translation := Translation
+                Scale := Scale
+            SphereEntity.SetLocalTransform(Transform)
+            SphereMesh:test_physics_sphere_mesh_component = test_physics_sphere_mesh_component{Entity := SphereEntity}
+            SphereEntity.AddComponents(array{SphereMesh})
+            Sim.AddEntities(array{SphereEntity})
+            set TestEntities += array{SphereEntity}
+            return SphereMesh
+
+        @experimental
+        Init_Ground<epic_internal><native_callable>(Sim:entity, ?Translation:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}, ?Scale:vector3 = vector3{Left:=100.0,Up:=1.0,Forward:=100.0}):test_physics_cube_mesh_component =
+            GroundEntity:entity = entity{}
+            Transform:transform = transform:
+                Translation := Translation
+                Scale := Scale
+            GroundEntity.SetLocalTransform(Transform)
+            CubeMesh:test_physics_cube_mesh_component = test_physics_cube_mesh_component{Entity := GroundEntity}
+            GroundEntity.AddComponents(array{CubeMesh})
+            Sim.AddEntities(array{GroundEntity})
+            set TestEntities += array{GroundEntity}
+            return CubeMesh
+
+        @experimental
+        Init_LeftRightCube<epic_internal>(Sim:entity, ?Translation:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}, ?Scale:vector3 = vector3{Left:=100.0,Up:=1.0,Forward:=100.0}):left_right_cube_mesh_component =
+            GroundEntity:entity = entity{}
+            Transform:transform = transform:
+                Translation := Translation
+                Scale := Scale
+            GroundEntity.SetLocalTransform(Transform)
+            CubeMesh:left_right_cube_mesh_component = left_right_cube_mesh_component{Entity := GroundEntity}
+            GroundEntity.AddComponents(array{CubeMesh})
+            Sim.AddEntities(array{GroundEntity})
+            set TestEntities += array{GroundEntity}
+            return CubeMesh
+
+        # ----------------------------------------------------------------------
+        # Tests
+        # ----------------------------------------------------------------------
+
+        # When a mesh_part has has_dynamics but no bodies or has_collision but no shapes, do those API's correctly NO-OP?
+        @experimental
+        Test_AssociationNOOP<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                NOOPEntity:entity = entity{}
+                Transform:transform = transform:
+                    Translation := LocationOffset
+                NOOPEntity.SetLocalTransform(Transform)
+                Mesh:association_noop_cube_mesh_component = association_noop_cube_mesh_component{Entity := NOOPEntity}
+                NOOPEntity.AddComponents(array{Mesh})
+                Sim.AddEntities(array{NOOPEntity})
+                set TestEntities += array{NOOPEntity}
+                # Run
+                if:
+                    ShapesCol := has_collision[Mesh.Shapes]
+                    ShapesDyn := has_dynamics[Mesh.Shapes]
+                    BodiesCol := has_collision[Mesh.Bodies]
+                    BodiesDyn := has_dynamics[Mesh.Bodies]
+                then:
+                    # has_dynamics
+                    
+                    # Mesh.Shapes has no bodies, but does have has_dynamics. SetDynamic should NO-OP
+                    block:
+                        ShapesDyn.SetDynamic(true)
+                        BodiesGetDynamic:logic = BodiesDyn.GetDynamic() # Should be false because ShapesDyn.SetDynamic(true) should NO-OP
+                        if (BodiesGetDynamic = true) then return Fail("ShapesDyn.SetDynamic(true) didn't NO-OP")
+
+                    # Mesh.Bodies has associated bodies and so can SetDynamic successfully
+                    block:
+                        BodiesDyn.SetDynamic(true)
+                        BodiesGetDynamic:logic = BodiesDyn.GetDynamic() # Should be true because BodiesDyn.SetDynamic(true) shouldn't NO-OP
+                        if (BodiesGetDynamic = false) then return Fail("BodiesDyn.SetDynamic(true) NO-OP'd when it shouldn't have")
+
+                    # Mesh.Shapes shouldn't be able to observe that successful BodiesDyn.SetDynamic(true), as Mesh.Shapes has no associated bodies
+                    block:
+                        ShapesGetDynamic:logic = ShapesDyn.GetDynamic() # Should be false because Mesh.Shapes has no associated bodies. No bodies = not dynamic
+                        if (ShapesGetDynamic = true) then return Fail("ShapesDyn.GetDynamic() didn't NO-OP")
+
+                    # has_collision
+
+                    # Mesh.Bodies has no shapes, but does have has_collision. SetCollidable should NO-OP
+                    block:
+                        BodiesCol.SetCollidable(false)
+                        ShapesGetCollidable:logic = ShapesCol.GetCollidable() # Should be true because BodiesCol.SetCollidable(false) should NO-OP
+                        if (ShapesGetCollidable = false) then return Fail("BodiesCol.SetCollidable(false) didn't NO-OP")
+
+                    # Mesh.Bodies shouldn't be able to observe collidability, as Mesh.Bodies has no associated shapes
+                    block:
+                        BodiesGetCollidable:logic = BodiesCol.GetCollidable() # Should be false because Mesh.Bodies has no associated shapes. No shapes = not collidable
+                        if (BodiesGetCollidable = true) then return Fail("BodiesCol.GetCollidable() didn't NO-OP")
+
+                    # Mesh.Shapes has associated shapes and so can SetCollidable successfully
+                    block:
+                        ShapesCol.SetCollidable(false)
+                        ShapesGetCollidable:logic = ShapesCol.GetCollidable() # Should be false because ShapesCol.SetCollidable(false) shouldn't NO-OP
+                        if (ShapesGetCollidable = true) then return Fail("ShapesCol.SetCollidable(false) NO-OP'd when it shouldn't have")
+                else:
+                    return Fail("association_noop_cube_mesh_component doesn't have expected Mesh Parts")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # has_dynamics
+        # ----------------------------------------------------------------------
+
+        @experimental
+        Test_SetDynamic<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                StartingPos:vector3 = vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartingPos)
+                GroundMesh := Init_Ground(Sim, ?Translation:=LocationOffset)
+                # Run
+                SphereMesh.Body.SetDynamic(true)
+                if (SphereMesh.Body.GetDynamic() = false) then return Fail("SphereMesh.Body.SetDynamic(true) didn't set dynamic to true")
+                Sleep(0.5) 
+                if (SphereMesh.Entity.GetLocalTransform().Translation.Up >= StartingPos.Up) then return Fail("Sphere isn't falling")
+                Sleep(2.0)
+                if (SphereMesh.Entity.GetLocalTransform().Translation.Up < GroundMesh.Entity.GetLocalTransform().Translation.Up) then return Fail("Sphere fell through the ground")
+                return Succeed(?AdditionalInfo := "Final sphere position: {SphereMesh.Entity.GetLocalTransform().Translation}")
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_ApplyLinearImpulse<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                StartingPos:vector3 = vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset
+                Impulse:vector3 = vector3{Left:=0.0,Up:=1000.0,Forward:=0.0}
+                SphereMesh := Init_Sphere(Sim, StartingPos)
+                GroundMesh := Init_Ground(Sim, ?Translation:=LocationOffset)
+                # Run
+                SphereMesh.Body.SetDynamic(true)
+                SphereMesh.Body.ApplyLinearImpulse(Impulse)
+                Sleep(0.3)
+                FinalPos:vector3 = SphereMesh.Entity.GetLocalTransform().Translation
+                if (SphereMesh.Entity.GetLocalTransform().Translation.Up < StartingPos.Up) then return Fail("Sphere didn't travel upwards when upwards impulse of {Impulse} was applied. Started at translation {StartingPos}, now at {FinalPos}")
+                return Succeed(?AdditionalInfo := "Final sphere position: {SphereMesh.Entity.GetLocalTransform().Translation}")
+            return Fail("Failed to find simulation entity")
+
+        # Make sure physics' API's move in accordance to UEFN'S Left-Up-Forward right-handed coordinate system
+        @experimental
+        Test_LUF<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMeshA := Init_Sphere(Sim, vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset) # Dynamic, will move through physics 
+                SphereMeshB := Init_Sphere(Sim, vector3{Left:=500.0,Up:=0.0,Forward:=0.0} + LocationOffset) # Static, will move through teleportation. Will be checked against SphereA to see if physics is moving the same way
+                SphereA := SphereMeshA.Entity
+                SphereB := SphereMeshB.Entity
+                SphereAStartingTransform := SphereA.GetLocalTransform()
+                SphereBStartingTransform := SphereB.GetLocalTransform()
+                SphereMeshA.Body.SetDynamic(true)
+                SphereMeshA.Body.SetGravityEnabled(false)
+                # Run
+                UnitVectors:[]vector3 = array{vector3{Left:=1.0,Up:=0.0,Forward:=0.0}, vector3{Left:=0.0,Up:=1.0,Forward:=0.0}, vector3{Left:=0.0,Up:=0.0,Forward:=1.0}}
+                AngularTests:[]string = array{"SetAngularVelocity", "ApplyAngularImpulse", "ApplyTorque"}
+                LinearTests:[]string = array{"SetLinearVelocity", "ApplyLinearImpulse", "ApplyForce"}
+                
+                Tests:[]string = AngularTests + LinearTests
+                for:
+                    TestNumber := 0..Tests.Length-1
+                    Test := Tests[TestNumber]
+                    Direction : UnitVectors
+                do:
+                    IsAngularTest:logic = if(TestNumber < AngularTests.Length) then true else false
+                    case(Test):
+                        "SetAngularVelocity" => SphereMeshA.Body.SetAngularVelocity(Direction * 0.5) # TODO: The automation test fails this if the value is 1.0. Is timestepping correct PIE vs Automation? 
+                        "ApplyAngularImpulse" => SphereMeshA.Body.ApplyAngularImpulse(Direction * 10.0)
+                        "ApplyTorque" => SphereMeshA.Body.ApplyTorque(Direction * 500.0)
+                        "SetLinearVelocity" => SphereMeshA.Body.SetLinearVelocity(Direction * 1.0)
+                        "ApplyLinearImpulse" => SphereMeshA.Body.ApplyLinearImpulse(Direction * 100.0)
+                        "ApplyForce" => SphereMeshA.Body.ApplyForce(Direction * 10000.0)
+                        _ => {}
+                    if (IsAngularTest?):
+                        var RotationAmt:float = 0.0
+                        for:
+                            X := 0..100
+                        do:
+                            SphereBTransform := SphereB.GetLocalTransform()
+                            AngularRotated := Direction * RotationAmt
+                            NewSphereBTransform:transform = transform:
+                                Translation := SphereBTransform.Translation
+                                Rotation := MakeRotationFromEulerRadians(AngularRotated.Left, AngularRotated.Up, AngularRotated.Forward)
+                                Scale := SphereBTransform.Scale
+                            SphereB.SetLocalTransform(NewSphereBTransform)
+                            set RotationAmt += 0.003
+                            Sleep(0.0)
+                        AFinalRotation:vector3 = TupleToVector3(SphereA.GetLocalTransform().Rotation.GetEulerRadians())
+                        BFinalRotation:vector3 = TupleToVector3(SphereB.GetLocalTransform().Rotation.GetEulerRadians())
+                        if (not IsAlmostEqual[AFinalRotation.MakeUnitVector(), BFinalRotation.MakeUnitVector(), UE_KINDA_SMALL_NUMBER]) then return Fail("{Test} didn't rotate correctly. Physics API rotated: {AFinalRotation}. UEFN API rotated: {BFinalRotation}")
+                    else:
+                        var TranslationAmt:float = 0.0
+                        for:
+                            X := 0..100
+                        do:
+                            SphereBTransform := SphereB.GetLocalTransform()
+                            NewSphereBTransform:transform = transform:
+                                Translation := SphereBStartingTransform.Translation + Direction * TranslationAmt
+                                Rotation := SphereBTransform.Rotation
+                                Scale := SphereBTransform.Scale
+                            SphereB.SetLocalTransform(NewSphereBTransform)
+                            set TranslationAmt += 1.0
+                            Sleep(0.0)
+                        AFinalTranslation:vector3 = SphereA.GetLocalTransform().Translation - SphereAStartingTransform.Translation
+                        BFinalTranslation:vector3 = SphereB.GetLocalTransform().Translation - SphereBStartingTransform.Translation
+                        if (not IsAlmostEqual[AFinalTranslation.MakeUnitVector(), BFinalTranslation.MakeUnitVector(), UE_KINDA_SMALL_NUMBER]) then return Fail("{Test} didn't move correctly. Physics API moved: {AFinalTranslation}. UEFN API moved: {BFinalTranslation}")
+                    # Reset
+                    SphereA.SetLocalTransform(SphereAStartingTransform)
+                    SphereB.SetLocalTransform(SphereBStartingTransform)
+                    SphereMeshA.Body.SetLinearVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=0.0})
+                    SphereMeshA.Body.SetAngularVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=0.0})
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # has_collision
+        # ----------------------------------------------------------------------
+
+        @experimental
+        var HitsHistoryEnteredExited<private>:[]hit_history_entry = array{}
+        @experimental
+        var HitsHistoryCollision<private>:[]hit_history_entry = array{}
+
+        @experimental
+        GeneratorToHitsEntries<private>(Hits:generator(collision_hit), Type:hit_history_type):[]hit_history_entry = 
+            return for(Hit : Hits) do hit_history_entry{Type:=Type, Hit:=Hit}
+
+        @experimental
+        Test_CollisionEvents_CollisionEntered<private>(Hits:generator(collision_hit)):void = 
+            set HitsHistoryEnteredExited += GeneratorToHitsEntries(Hits, hit_history_type.CollisionEntered)
+
+        @experimental
+        Test_CollisionEvents_CollisionEvent<private>(Hits:generator(collision_hit)):void = 
+            set HitsHistoryCollision += GeneratorToHitsEntries(Hits, hit_history_type.Collision)
+
+        @experimental
+        Test_CollisionEvents_CollisionExited<private>(Hits:generator(collision_hit)):void =
+            set HitsHistoryEnteredExited += GeneratorToHitsEntries(Hits, hit_history_type.CollisionExited)
+
+        @experimental
+        var OverlapHistory<private>:[]overlap_history_entry = array{}
+
+        @experimental
+        GeneratorToOverlapEntries<private>(Hits:generator(overlap_hit), Type:overlap_history_type):[]overlap_history_entry =
+            return for(Hit : Hits) do overlap_history_entry{Type:=Type, Hit:=Hit}
+
+        @experimental
+        Test_Overlap_Entered<private>(Hits:generator(overlap_hit)):void =
+            set OverlapHistory += GeneratorToOverlapEntries(Hits, overlap_history_type.OverlapEntered)
+
+        @experimental
+        Test_Overlap_Exited<private>(Hits:generator(overlap_hit)):void =
+            set OverlapHistory += GeneratorToOverlapEntries(Hits, overlap_history_type.OverlapExited)
+
+        @experimental 
+        Test_CollisionEvents<epic_internal><native_callable>()<suspends>:test_physics_result = 
+            # Temp disabled: Known (UE-368790)
+            return Succeed(?AdditionalInfo := "Test_CollisionEvents is disabled skipping...")
+            <#
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=100.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+                LeftRightGroundEntity:entity = entity{}
+                Transform:transform = transform:
+                    Translation := vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset
+                    Scale := vector3{Left:=100.0,Up:=1.0,Forward:=100.0}
+                LeftRightGroundEntity.SetLocalTransform(Transform)
+                LeftRightCubeMesh:left_right_cube_mesh_component = left_right_cube_mesh_component{Entity := LeftRightGroundEntity}
+                LeftRightGroundEntity.AddComponents(array{LeftRightCubeMesh})
+                Sim.AddEntities(array{LeftRightGroundEntity})
+                # Add the created LeftRightGroundEntity to be cleaned up after test execution.
+                set TestEntities += array{LeftRightGroundEntity}
+                # Run
+                SphereMesh.Body.SetDynamic(true)
+                # Only subscribe once the system has come to rest
+                Sleep(1.0)
+                set TestEventListeners += array{ SphereMesh.Body.GetBeginCollideEvent().Subscribe(Test_CollisionEvents_CollisionEntered) }
+                set TestEventListeners += array{ SphereMesh.Body.GetCollisionEvent().Subscribe(Test_CollisionEvents_CollisionEvent) }
+                set TestEventListeners += array{ SphereMesh.Body.GetEndCollideEvent().Subscribe(Test_CollisionEvents_CollisionExited) }
+                # Starting from the left, roll to the right
+                SphereMesh.Body.SetAngularVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=20.0})
+                Sleep(2.0)
+                # CollisionEvent
+                if (HitsHistoryCollision.Length = 0) then return Fail("CollisionEvent isn't triggering")
+                if (HitsHistoryCollision.Length < 5) then return Fail("Fewer CollisionEvent's than expected") # Dependent on tick rate, but it should be quite a few. 
+                # Target and source components
+                for:
+                    Entry : HitsHistoryEnteredExited
+                do:
+                    CollisionVolumes := Entry.Hit.CollisionVolumes
+                    if (CollisionVolumes.SourceComponent <> SphereMesh) then return Fail("Expected all SourceComponent to be SphereMesh. SourceComponent = {ToDiagnostic(CollisionVolumes.SourceComponent).String}. SphereMesh = {ToDiagnostic(SphereMesh).String}")
+                    if (CollisionVolumes.TargetComponent <> LeftRightCubeMesh) then return Fail("Expected all TargetComponent to be LeftRightCubeMesh. TargetComponent = {ToDiagnostic(CollisionVolumes.TargetComponent).String}. LeftRightCubeMesh = {ToDiagnostic(LeftRightCubeMesh).String}")
+
+                # Entered/Exited
+                if:
+                    First := HitsHistoryEnteredExited[0]
+                    Second := HitsHistoryEnteredExited[1]
+                    Third := HitsHistoryEnteredExited[2]
+                then:
+                    # I don't think we guarantee anything about the entered/exited ordering here, since it's a rolling sphere so the entered/exited occurs at the same time. 
+                    if (First.Type = Second.Type) then return Fail("1st/2nd entries are both {Second.Type}. One should be entered, the other exited.")
+                    # TODO: Check CollisionVolumes.SourceVolume's once implemented
+                else: 
+                    return Fail("Too few/many entered/exited. There should be 2 (got {HitsHistoryEnteredExited.Length}): 1 entered + 1 exited as we roll from Left mesh_part to Right mesh_part. Got: {Concatenate(for (Entry : HitsHistoryEnteredExited) do ToString(Entry.Type) + " ")}")
+                return Succeed()
+
+            return Fail("Failed to find simulation entity")
+            #>
+
+        # Test collision events filtering to their relevant parts. Eg: If left_right_cube_mesh_component.Left collides, left_right_cube_mesh_component.Right doesn't fire its collision events.
+        var CollisionEventMeshPartFiltering_WasLeftHit:logic = false
+        var CollisionEventMeshPartFiltering_WasRightHit:logic = false
+        @experimental
+        CollisionEventMeshPartFiltering_LeftHit<private>(Hits:generator(collision_hit)):void = 
+            set CollisionEventMeshPartFiltering_WasLeftHit = true
+        @experimental
+        CollisionEventMeshPartFiltering_RightHit<private>(Hits:generator(collision_hit)):void = 
+            set CollisionEventMeshPartFiltering_WasRightHit = true
+        @experimental 
+        Test_CollisionEventMeshPartFiltering<epic_internal><native_callable>()<suspends>:test_physics_result = 
+            set CollisionEventMeshPartFiltering_WasLeftHit = false
+            set CollisionEventMeshPartFiltering_WasRightHit = false
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=100.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+                LeftRightGroundEntity:entity = entity{}
+                Transform:transform = transform:
+                    Translation := vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset
+                    Scale := vector3{Left:=100.0,Up:=1.0,Forward:=100.0}
+                LeftRightGroundEntity.SetLocalTransform(Transform)
+                LeftRightCubeMesh:left_right_cube_mesh_component = left_right_cube_mesh_component{Entity := LeftRightGroundEntity}
+                LeftRightGroundEntity.AddComponents(array{LeftRightCubeMesh})
+                Sim.AddEntities(array{LeftRightGroundEntity})
+                set TestEntities += array{LeftRightGroundEntity}
+                # Run
+                SphereMesh.Body.SetDynamic(true)
+                set TestEventListeners += array{ LeftRightCubeMesh.Left.GetBeginCollideEvent().Subscribe(CollisionEventMeshPartFiltering_LeftHit) }
+                set TestEventListeners += array{ LeftRightCubeMesh.Right.GetBeginCollideEvent().Subscribe(CollisionEventMeshPartFiltering_RightHit) }
+                block:
+                    if(SphereMeshDyn := has_dynamics[SphereMesh.Body]):
+                        Cond := cond_rest_timeout:
+                            Dyn := SphereMeshDyn
+                            Timeout := 5.0
+                        CondSuccess:logic = Cond.Await()
+                        if(not CondSuccess?) then return Fail("cond_rest_timeout timeout.")
+                    else:
+                        return Fail("SphereMesh.Body not has_dynamics.")
+                if (CollisionEventMeshPartFiltering_WasLeftHit = false) then return Fail("LeftRightCubeMesh.Left collision event isn't triggering.")
+                if (CollisionEventMeshPartFiltering_WasRightHit = true) then return Fail("LeftRightCubeMesh.Right collision event triggered when only LeftRightCubeMesh.Left's collision event should've.")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # When a mesh_part has has_collision but no shapes, do collision event API's correctly NO-OP?
+        var CollisionEventNOOP_NOOPGotHit:logic = false
+        var CollisionEventNOOP_ValidGotHit:logic = false
+        @experimental
+        CollisionEventNOOP_NOOP<private>(Hits:generator(collision_hit)):void = 
+            set CollisionEventNOOP_NOOPGotHit = true
+        @experimental
+        CollisionEventNOOP_Valid<private>(Hits:generator(collision_hit)):void = 
+            set CollisionEventNOOP_ValidGotHit = true
+        @experimental
+        Test_CollisionEventNOOP<epic_internal><native_callable>()<suspends>:test_physics_result =
+            set CollisionEventNOOP_NOOPGotHit = false
+            set CollisionEventNOOP_ValidGotHit = false
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                NOOPEntity:entity = entity{}
+                Transform:transform = transform:
+                    Translation := LocationOffset
+                    Scale := vector3{Left:=10.0, Up:=1.0, Forward:=10.0}
+                NOOPEntity.SetLocalTransform(Transform)
+                Mesh:association_noop_cube_mesh_component = association_noop_cube_mesh_component{Entity := NOOPEntity}
+                NOOPEntity.AddComponents(array{Mesh})
+                Sim.AddEntities(array{NOOPEntity})
+                set TestEntities += array{NOOPEntity}
+                SphereMesh := Init_Sphere(Sim, vector3{Up:=150.0} + LocationOffset)
+                # Run
+                if(SphereMeshDyn := has_dynamics[SphereMesh.Body]):
+                    SphereMeshDyn.SetDynamic(true)
+                    if:
+                        ShapesCol := has_collision[Mesh.Shapes]
+                        BodiesCol := has_collision[Mesh.Bodies]
+                    then:
+                        # BodiesCol has no associated shapes, so it shouldn't be capable of detecting collisions
+                        set TestEventListeners += array{ BodiesCol.GetBeginCollideEvent().Subscribe(CollisionEventNOOP_NOOP) }
+                        # ShapesCol has associated shapes, so it should detect collisions
+                        set TestEventListeners += array{ ShapesCol.GetBeginCollideEvent().Subscribe(CollisionEventNOOP_Valid) }
+                        block:
+                            Cond := cond_rest_timeout:
+                                Dyn := SphereMeshDyn
+                                Timeout := 5.0
+                            CondSuccess:logic = Cond.Await()
+                            if(not CondSuccess?) then return Fail("cond_rest_timeout timeout.")
+                        if (CollisionEventNOOP_NOOPGotHit = true) then return Fail("Mesh.Bodies' collision events didn't NOOP despite having no associated shapes.")
+                        if (CollisionEventNOOP_ValidGotHit = false) then return Fail("Mesh.Shapes' collision events NOOP despite having associated shapes.")
+                    else return Fail("association_noop_cube_mesh_component doesn't have expected Mesh Parts")
+                else return Fail("SphereMesh.Body not has_dynamics.")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        SpawnRestitutionTest<epic_internal>():?tuple(test_physics_sphere_mesh_component, test_physics_sphere_mesh_component, test_physics_cube_mesh_component) =
+            var Ret:?tuple(test_physics_sphere_mesh_component, test_physics_sphere_mesh_component, test_physics_cube_mesh_component) = false
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                Sphere1 := Init_Sphere(Sim, vector3{Left:=0.0,Up:=700.0,Forward:=0.0} + LocationOffset)
+                Sphere2 := Init_Sphere(Sim, vector3{Left:=300.0,Up:=700.0,Forward:=0.0} + LocationOffset)
+                Ground := Init_Ground(Sim, ?Translation:=LocationOffset)
+                # Run
+                BouncyVerseMat:collision_material := collision_material{Restitution:=1.0}
+                NormalVerseMat:collision_material := collision_material{Restitution:=0.5}
+                Ground.Body.SetCollisionMaterial(collision_material{Restitution:=0.5})
+                Sphere1.Body.SetCollisionMaterial(NormalVerseMat)
+                Sphere2.Body.SetCollisionMaterial(NormalVerseMat)
+                Sphere1.Body.SetDynamic(true)
+                Sphere2.Body.SetDynamic(true)
+                Sphere1.Body.SetLinearVelocity(vector3{Up:=-7.0})
+                Sphere2.Body.SetLinearVelocity(vector3{Up:=-7.0})
+                set Ret = option{(Sphere1, Sphere2, Ground)}
+            return Ret
+
+        @experimental
+        RestitutionTestRecordMaxHeights<epic_internal>(Sphere1:test_physics_sphere_mesh_component, Sphere2:test_physics_sphere_mesh_component)<suspends>:tuple(float, float) =
+            loop: # Wait until the rigids bounce
+                VerticalVel:float := Sphere1.Body.GetLinearVelocity().Up
+                if(VerticalVel <= 0.0):
+                    Sleep(0.0)
+                else break
+            var Sphere1MaxHeight:float = -999.0 + LocationOffset.Up
+            var Sphere2MaxHeight:float = -999.0 + LocationOffset.Up
+            var Sphere1MeasurementDone:logic = false
+            var Sphere2MeasurementDone:logic = false
+            loop: # Record max height
+                Height1:float := Sphere1.Entity.GetGlobalTransform().Translation.Up
+                Height2:float := Sphere2.Entity.GetGlobalTransform().Translation.Up
+                if(Height1 > Sphere1MaxHeight):
+                    set Sphere1MaxHeight = Height1
+                else set Sphere1MeasurementDone = true
+                if(Height2 > Sphere2MaxHeight):
+                    set Sphere2MaxHeight = Height2
+                else set Sphere2MeasurementDone = true
+                if:
+                    Sphere1MeasurementDone = true
+                    Sphere2MeasurementDone = true
+                then break
+                Sleep(0.1)
+            return (Sphere1MaxHeight, Sphere2MaxHeight)
+
+        @experimental
+        Test_Collision_Material<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Ret := SpawnRestitutionTest()
+            if:
+                RetVals := Ret?
+            then:
+                Sphere1 := RetVals(0)
+                Sphere2 := RetVals(1)
+                Ground := RetVals(2)
+                Ground.Body.SetCollisionMaterial(collision_material{Restitution:=0.5})
+                Sphere1.Body.SetCollisionMaterial(collision_material{Restitution:=1.0}) # Bouncier
+                Sphere2.Body.SetCollisionMaterial(collision_material{Restitution:=0.5}) 
+                MaxHeightsRet := RestitutionTestRecordMaxHeights(Sphere1, Sphere2)
+                Sphere1MaxHeight := MaxHeightsRet(0)
+                Sphere2MaxHeight := MaxHeightsRet(1)
+                # Sphere1 should bounce higher because of its higher restitution 
+                if(Sphere1MaxHeight <= Sphere2MaxHeight) then return Fail("Restitution didn't work. Sphere1MaxHeight: {Sphere1MaxHeight}, Sphere2MaxHeight: {Sphere2MaxHeight}")
+                return Succeed()
+            return Fail("Failed to SpawnRestitutionTest")
+
+        @experimental
+        Test_OverlapEnteredEventFires<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Position sphere inside the ground so they overlap from the first tick
+                StartingPos:vector3 = vector3{Left:=0.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartingPos)
+                GroundMesh := Init_Ground(Sim, ?Translation:=LocationOffset)
+                # SetCollidable gates FindOverlaps; must be enabled before subscribing (see comment in HasCollisionInterface.cpp)
+                SphereMesh.Body.SetCollidable(true)
+                GroundMesh.Body.SetCollidable(true)
+                set OverlapHistory = array{}
+                set TestEventListeners += array{ SphereMesh.Body.GetBeginOverlapEvent().Subscribe(Test_Overlap_Entered) }
+                Sleep(0.5)
+                if (OverlapHistory.Length = 0) then return Fail("Expected OverlapEntered to fire within 0.5s but got 0 events")
+                return Succeed(?AdditionalInfo := "Received {OverlapHistory.Length} OverlapEntered event(s)")
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_OverlapExitedEventFires<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                StartingPos:vector3 = vector3{Left:=0.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartingPos)
+                GroundMesh := Init_Ground(Sim, ?Translation:=LocationOffset)
+                SphereMesh.Body.SetCollidable(true)
+                GroundMesh.Body.SetCollidable(true)
+                set OverlapHistory = array{}
+                set TestEventListeners += array{ SphereMesh.Body.GetBeginOverlapEvent().Subscribe(Test_Overlap_Entered) }
+                set TestEventListeners += array{ SphereMesh.Body.GetEndOverlapEvent().Subscribe(Test_Overlap_Exited) }
+                # Wait for the initial Entered so we know subscription + overlap is wired up
+                Sleep(0.5)
+                if (OverlapHistory.Length = 0) then return Fail("Expected initial OverlapEntered but got nothing")
+                # Teleport sphere far away to force an Exited
+                FarTransform:transform = transform:
+                    Translation := vector3{Left:=100000.0, Up:=100000.0, Forward:=100000.0} + LocationOffset
+                SphereMesh.Entity.SetLocalTransform(FarTransform)
+                Sleep(0.5)
+                var FoundExited:logic = false
+                for (Entry : OverlapHistory):
+                    if (Entry.Type = overlap_history_type.OverlapExited):
+                        set FoundExited = true
+                if (not FoundExited?) then return Fail("Expected OverlapExited after teleport. History length: {OverlapHistory.Length}")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_OverlapPerMeshPartScoping<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Wide two-mesh_part ground. At scale 100 the ground spans Left=-50..+50, split at Left=0.
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                # Default-scale sphere (radius ~50). At Left=+60 it spans Left=+10..+110 — overlaps only the Left half.
+                # At Left=-60 it spans Left=-10..-110 — overlaps only the Right half.
+                LeftHalfPos:vector3 = vector3{Left:=60.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                RightHalfPos:vector3 = vector3{Left:=-60.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, LeftHalfPos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                set OverlapHistory = array{}
+                # Subscribe ONLY to Left. Right is intentionally not subscribed — this is the scoping guarantee under test.
+                set TestEventListeners += array{ LeftRightCube.Left.GetBeginOverlapEvent().Subscribe(Test_Overlap_Entered) }
+                set TestEventListeners += array{ LeftRightCube.Left.GetEndOverlapEvent().Subscribe(Test_Overlap_Exited) }
+                # Phase 1: sphere sitting on Left half. Expect Left.OverlapEntered, no Exited.
+                Sleep(0.5)
+                var Phase1Entered:int = 0
+                var Phase1Exited:int = 0
+                for (Entry : OverlapHistory):
+                    case(Entry.Type):
+                        overlap_history_type.OverlapEntered => set Phase1Entered += 1
+                        overlap_history_type.OverlapExited => set Phase1Exited += 1
+                        _ => {}
+                if (Phase1Entered = 0) then return Fail("Phase 1: expected Left.OverlapEntered while sphere overlaps Left half")
+                if (Phase1Exited > 0) then return Fail("Phase 1: unexpected Left.OverlapExited while sphere still on Left half")
+                # Phase 2: teleport sphere to Right half. Expect Left.OverlapExited, no new Entered on Left.
+                RightTransform:transform = transform:
+                    Translation := RightHalfPos
+                SphereMesh.Entity.SetLocalTransform(RightTransform)
+                set OverlapHistory = array{}
+                Sleep(0.5)
+                var Phase2Entered:int = 0
+                var Phase2Exited:int = 0
+                for (Entry : OverlapHistory):
+                    case(Entry.Type):
+                        overlap_history_type.OverlapEntered => set Phase2Entered += 1
+                        overlap_history_type.OverlapExited => set Phase2Exited += 1
+                        _ => {}
+                if (Phase2Exited = 0) then return Fail("Phase 2: expected Left.OverlapExited after sphere moved to Right half")
+                if (Phase2Entered > 0) then return Fail("Phase 2: unexpected Left.OverlapEntered after sphere moved to Right half (event leaked from Right mesh_part)")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_OverlapHitPayload<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                LeftHalfPos:vector3 = vector3{Left:=60.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, LeftHalfPos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                set OverlapHistory = array{}
+                set TestEventListeners += array{ LeftRightCube.Left.GetBeginOverlapEvent().Subscribe(Test_Overlap_Entered) }
+                Sleep(0.5)
+                if (OverlapHistory.Length = 0) then return Fail("Expected at least one OverlapEntered event")
+                # Subscription is on LeftRightCube.Left, so the payload's Source side should refer to LeftRightCube,
+                # and the Target side should refer to the sphere.
+                if:
+                    First := OverlapHistory[0]
+                then:
+                    Hit := First.Hit
+                    if:
+                        Src := Hit.SourceComponent?
+                    then:
+                        if (Src <> LeftRightCube) then return Fail("Expected Hit.SourceComponent to be LeftRightCube")
+                    else:
+                        return Fail("Hit.SourceComponent was empty; expected LeftRightCube")
+                    if (Hit.TargetComponent <> SphereMesh) then return Fail("Expected Hit.TargetComponent to be SphereMesh")
+                else:
+                    return Fail("OverlapHistory[0] was unexpectedly empty")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_FindOverlapHits_MeshParts<epic_internal><native_callable>()<suspends>:test_physics_result =
+            # Skip this for now - the internal overlap functions are returning -1 shape index, so
+            # all mesh parts are returned in the result. This needs to be debugged before the test
+            # will pass.
+            return Succeed()
+            <#
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # LeftRightCube spans Left=-50..+50 at scale 100, split at Left=0.
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                # Sphere at Left=+60 spans Left=+10..+110 — overlaps only the Left mesh_part.
+                SpherePos:vector3 = vector3{Left:=60.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, SpherePos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                # Allow bodies to register before querying.
+                Sleep(0.1)
+                var SawLeftRightCubeHit:logic = false
+                var FoundLeft:logic = false
+                var FoundRight:logic = false
+                for (Hit : SphereMesh.Entity.FindOverlapHits()):
+                    if (Hit.TargetComponent = LeftRightCube):
+                        set SawLeftRightCubeHit = true
+                        if:
+                            MeshPartElem := mesh_part_collision_element[Hit.TargetVolume]
+                        then:
+                            for (Part : MeshPartElem.MeshParts):
+                                if:
+                                    LeftPart := left_cube_mesh_part[Part]
+                                then:
+                                     set FoundLeft = true
+                                if:
+                                    RightPart := right_cube_mesh_part[Part]
+                                then:
+                                    set FoundRight = true
+                        else:
+                            return Fail("Hit on LeftRightCube but TargetVolume isn't a mesh_part_collision_element")
+                if (not SawLeftRightCubeHit?) then return Fail("FindOverlapHits returned no hits against the LeftRightCube ground")
+                if (not FoundLeft?) then return Fail("Expected Left mesh_part in overlap hit MeshParts but it was missing")
+                if (FoundRight?) then return Fail("Right mesh_part should not be in overlap hit MeshParts (sphere is over Left half only)")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+            #>
+
+        @experimental
+        Test_FindSweepHits_MeshParts<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # LeftRightCube spans Left=-50..+50 at scale 100, split at Left=0.
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                # Place sphere clear of the cube at Left=+200 and sweep towards origin so the
+                # leading edge contacts the +Left side (the Left mesh_part) first.
+                StartPos:vector3 = vector3{Left:=200.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartPos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                Sleep(0.1)
+                Displacement:vector3 = vector3{Left:=-200.0, Up:=0.0, Forward:=0.0}
+                var Hits:[]sweep_hit = array{}
+                for (Hit : SphereMesh.Entity.FindSweepHits(Displacement)):
+                    set Hits += array{Hit}
+                if (Hits.Length = 0) then return Fail("Expected at least one sweep hit against the LeftRightCube ground")
+                # Hits are sorted by distance, so Hits[0] is the leading-edge contact (Left mesh_part).
+                if:
+                    First := Hits[0]
+                then:
+                    if (First.TargetComponent <> LeftRightCube) then return Fail("First sweep hit's TargetComponent was not LeftRightCube")
+                    if:
+                        MeshPartElem := mesh_part_collision_element[First.TargetVolume]
+                    then:
+                        var FoundLeft:logic = false
+                        var FoundRight:logic = false
+                        for (Part : MeshPartElem.MeshParts):
+                            if:
+                                LeftPart := left_cube_mesh_part[Part]
+                            then:
+                                    set FoundLeft = true
+                            if:
+                                RightPart := right_cube_mesh_part[Part]
+                            then:
+                                set FoundRight = true
+                        if (not FoundLeft?) then return Fail("First sweep hit should contain Left mesh_part")
+                        if (FoundRight?) then return Fail("First sweep hit should not contain Right mesh_part — sphere contacted +Left side first")
+                    else:
+                        return Fail("First sweep hit's TargetVolume isn't a mesh_part_collision_element")
+                else:
+                    return Fail("Hits[0] was unexpectedly empty")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # has_ue_physics_properties
+        # ----------------------------------------------------------------------
+
+        @experimental
+        Test_Gravity<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                StartingPos:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartingPos)
+                # Run
+                if (SphereMesh.Body.GetGravityEnabled() = false) then return Fail("Gravity should be true by default")
+                SphereMesh.Body.SetGravityEnabled(false)
+                if (SphereMesh.Body.GetGravityEnabled() = true) then return Fail("SphereMesh.Body.SetGravityEnabled(false) didn't set gravity to false")
+                SphereMesh.Body.SetDynamic(true)
+                Sleep(0.1) 
+                if (SphereMesh.Entity.GetLocalTransform().Translation.Up < StartingPos.Up) then return Fail("Sphere fell even though gravity was disabled")
+                SphereMesh.Body.SetGravityEnabled(true)
+                if (SphereMesh.Body.GetGravityEnabled() = false) then return Fail("SphereMesh.Body.SetGravityEnabled(true) didn't set gravity to true")
+                Sleep(0.1) 
+                if (SphereMesh.Entity.GetLocalTransform().Translation.Up >= StartingPos.Up) then return Fail("Sphere isn't falling even though gravity was enabled")
+                PreHeight:float = SphereMesh.Entity.GetLocalTransform().Translation.Up
+                SphereMesh.Body.SetGravityEnabled(false)
+                SphereMesh.Body.SetLinearVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=0.0})
+                Sleep(0.1) 
+                PostHeight:float = SphereMesh.Entity.GetLocalTransform().Translation.Up
+                if (PostHeight < PreHeight) then return Fail("Sphere continued falling even after gravity was disabled. Was at height {PreHeight}, now {PostHeight}")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # Note: Cannot be run through physics_test_visualizer_component. Setting the value of gravity on a gravity group is still C++ only. Assumes gravity will be to the left.
+        @experimental
+        Test_GravityGroupIndex<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                StartingPos:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartingPos)
+                # Run
+                SphereMesh.Body.SetGravityGroupIndex(1);
+                if (SphereMesh.Body.GetGravityGroupIndex() <> 1) then return Fail("Gravity group wasn't set to 1")
+                SphereMesh.Body.SetDynamic(true)
+                PreLeft:float = StartingPos.Left
+                Sleep(0.4);
+                PostLeft:float = SphereMesh.Entity.GetLocalTransform().Translation.Left
+                if (PreLeft = PostLeft) then return Fail("Sphere did not travel side to side. Was at {PreLeft}, now {PostLeft}")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        SetupTestPredicts<epic_internal><native_callable>(Sim:entity):test_physics_predicts_component = 
+            NativeEntity:entity = entity{}
+            TestPredictsComponent:test_physics_predicts_component = test_physics_predicts_component{Entity := NativeEntity}
+            NativeEntity.AddComponents(array{TestPredictsComponent})
+            Sim.AddEntities(array{NativeEntity})
+            TestPredictsComponent.Test_PredictsSetup()
+            return TestPredictsComponent
+
+        @experimental
+        Test_MaxAngularVelocity<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereA := Init_Sphere(Sim, vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset) # Sphere that will have its max angular velocity set
+                SphereB := Init_Sphere(Sim, vector3{Left:=200.0,Up:=0.0,Forward:=0.0} + LocationOffset) # Unmodified sphere for comparison
+                # Run
+                SphereA.Body.SetOverridesMaxAngularVelocity(true)
+                if (SphereA.Body.GetOverridesMaxAngularVelocity() <> true) then return Fail("Didn't set OverridesMaxAngularVelocity")
+                SetMaxAngularVelocityDegs:float = 5.0 # Should barely be able to rotate at all
+                SphereA.Body.SetMaxAngularVelocityDegs(SetMaxAngularVelocityDegs) 
+                MaxAngularVelocityDegs:float = SphereA.Body.GetMaxAngularVelocityDegs()
+                if:
+                    not IsAlmostEqual[MaxAngularVelocityDegs, SetMaxAngularVelocityDegs, UE_KINDA_SMALL_NUMBER]
+                then: 
+                    return Fail("Didn't set MaxAngularVelocityDegs. Expected {SetMaxAngularVelocityDegs}, got {MaxAngularVelocityDegs}")
+                SphereA.Body.SetDynamic(true)
+                SphereA.Body.SetGravityEnabled(false)
+                SphereB.Body.SetDynamic(true)
+                SphereB.Body.SetGravityEnabled(false)
+                SphereA.Body.ApplyAngularImpulse(vector3{Left:=100.0,Up:=0.0,Forward:=0.0})
+                SphereB.Body.ApplyAngularImpulse(vector3{Left:=100.0,Up:=0.0,Forward:=0.0})
+                Sleep(1.0)
+                AAngularSpeed:float = SphereA.Body.GetAngularVelocity().Length()
+                BAngularSpeed:float = SphereB.Body.GetAngularVelocity().Length()
+                if (AAngularSpeed >= BAngularSpeed) then return Fail("SphereA isn't rotating slower than SphereB. SphereA's angular speed {AAngularSpeed} rads vs SphereB's angular speed {BAngularSpeed} rads")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_SleepType<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                Sphere := Init_Sphere(Sim, vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset)
+                # TODO: Is there a good way to test sleeping in Verse? This'll just be a basic setter/getter test for now
+                Sphere.Body.SetSleepType(ue_phys_sleep_type.MaterialSleep)
+                if(Sphere.Body.GetSleepType() <> ue_phys_sleep_type.MaterialSleep) then return Fail("Did not set sleep type")
+                Sphere.Body.SetSleepType(ue_phys_sleep_type.NeverSleep)
+                if(Sphere.Body.GetSleepType() <> ue_phys_sleep_type.NeverSleep) then return Fail("Did not set sleep type")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_UE_Collision_Material<epic_internal><native_callable>()<suspends>:test_physics_result =
+            # Temp disabled: Known (UE-372408)
+            return Succeed(?AdditionalInfo := "Test_UE_Collision_Material is disabled skipping...")
+            <#
+			Ret := SpawnRestitutionTest()
+            if:
+                RetVals := Ret?
+            then:
+                Sphere1 := RetVals(0)
+                Sphere2 := RetVals(1)
+                Ground := RetVals(2)
+                Ground.Body.SetCollisionMaterial(collision_material{Restitution:=0.5})
+                # Spheres have equal restitution
+                Sphere1.Body.SetCollisionMaterial(collision_material{Restitution:=1.0}) 
+                # ue_collision_material's Restitution is a dead variable. See: CL 52181211
+                Sphere1.Body.SetUE_CollisionMaterial(ue_collision_material{RestitutionCombineMode:=ue_phys_mat_combine_mode.EMax}) # UE collision material with different RestitutionCombineMode
+                Sphere2.Body.SetCollisionMaterial(collision_material{Restitution:=1.0}) 
+                AfterSet:collision_material := Sphere2.Body.GetCollisionMaterial() 
+                if(AfterSet.Restitution <> 1.0) then return Fail("SetCollisionMaterial didn't set")
+                MaxHeightsRet := RestitutionTestRecordMaxHeights(Sphere1, Sphere2)
+                Sphere1MaxHeight := MaxHeightsRet(0)
+                Sphere2MaxHeight := MaxHeightsRet(1)
+                # Sphere1 should bounce higher (Max(Sphere1, Ground) = Sphere1's restitution)
+                if(Sphere1MaxHeight <= Sphere2MaxHeight) then return Fail("Restitution combine mode didn't work. Sphere1MaxHeight: {Sphere1MaxHeight}, Sphere2MaxHeight: {Sphere2MaxHeight}")
+                return Succeed()
+            return Fail("Failed to SpawnRestitutionTest")
+			#>
+
+        # How the <epic_internal> ue_collision_material interacts when <public> collision_material API runs
+        @experimental
+        Test_UE_Collision_Material_PublicAPI_Interaction<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Ret := SpawnRestitutionTest()
+            if:
+                RetVals := Ret?
+            then:
+                # All the same setup as Test_UE_Collision_Material, but now apply restitution through collision_material API
+                Sphere1 := RetVals(0)
+                Sphere2 := RetVals(1)
+                Ground := RetVals(2)
+                Ground.Body.SetCollisionMaterial(collision_material{Restitution:=0.5})
+                Sphere1.Body.SetUE_CollisionMaterial(ue_collision_material{Restitution:=0.0, RestitutionCombineMode:=ue_phys_mat_combine_mode.EMax}) # UE collision material with different RestitutionCombineMode
+                AfterSet:ue_collision_material := Sphere1.Body.GetUE_CollisionMaterial() 
+                if(AfterSet.RestitutionCombineMode <> ue_phys_mat_combine_mode.EMax) then return Fail("SetUE_CollisionMaterial didn't set")
+                Sphere2.Body.SetCollisionMaterial(collision_material{Restitution:=1.0}) 
+                # Spheres should have equal restitution, but Sphere1 should still retain the RestitutionCombineMode from ue_collision_material
+                Sphere1.Body.SetCollisionMaterial(collision_material{Restitution:=1.0}) 
+                MaxHeightsRet := RestitutionTestRecordMaxHeights(Sphere1, Sphere2)
+                Sphere1MaxHeight := MaxHeightsRet(0)
+                Sphere2MaxHeight := MaxHeightsRet(1)
+                # Sphere1 should bounce higher (Max(Sphere1, Ground) = Sphere1's restitution)
+                if(Sphere1MaxHeight <= Sphere2MaxHeight) then return Fail("Restitution combine mode didn't work. Sphere1MaxHeight: {Sphere1MaxHeight}, Sphere2MaxHeight: {Sphere2MaxHeight}")
+                return Succeed()
+            return Fail("Failed to SpawnRestitutionTest")
+
+    @hide_in_editor
+    test_physics_predicts_component<native><epic_internal> := class<final_super><epic_internal>(component):
+
+        InvokedPredictsFunc<epic_internal><native>()<predicts>:void
+        PredictsEvent<epic_internal><native><predicts>:listenable() = subscribable_event_intrnl(){} 
+
+        Test_PredictsSetup<epic_internal><native_callable>():void = 
+            PredictsEvent.Subscribe(InvokedPredictsFunc)

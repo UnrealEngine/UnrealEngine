@@ -1,0 +1,425 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Component.h"
+#include "Entity.h"
+#include "UObject/CoreNetTypes.h"
+#include "UObject/ObjectKey.h"
+
+#include "EntityTestSuite.test_replication_component.gen.h"
+#include "EntityTestSuite.test_replication_object.gen.h"
+#include "EntityTestSuite.test_component_dependency_init.gen.h"
+#include "EntityTestSuite.test_component_dependency_auto.gen.h"
+#include "EntityTestSuite.test_stable_entity.gen.h"
+#include "EntityTestSuite.test_base_replicated_component.gen.h"
+#include "EntityTestSuite.test_dynamic_component.gen.h"
+#include "EntityTestSuite.test_stable_component.gen.h"
+#include "EntityTestSuite.test_netculldistance.gen.h"
+#include "EntityTestSuite.test_component_replication_settings.gen.h"
+#include "EntityTestSuite.test_component_never_replicate_condition.gen.h"
+#include "EntityTestSuite.test_component_netgroup_condition.gen.h"
+#include "EntityTestSuite.test_not_replicated_component.gen.h"
+#include "EntityTestSuite.test_entity_creationorder.gen.h"
+#include "EntityTestSuite.test_stable_subobject.gen.h"
+#include "EntityTestSuite.test_subobject_with_subobject.gen.h"
+#include "EntityTestSuite.test_component_creationorder_first.gen.h"
+#include "EntityTestSuite.test_component_creationorder_second.gen.h"
+#include "EntityTestSuite.test_component_creationorder_third.gen.h"
+#include "EntityTestSuite.test_component_creationorder_embedded.gen.h"
+#include "EntityTestSuite.test_entity_with_variables.gen.h"
+#include "EntityReplicationSubObjectTestClasses.h"
+
+#include "EntityTestSuite.test_subobject_runtime_component.gen.h"
+
+namespace verse 
+{
+
+//------------------------------------------------------------------------
+
+class test_replication_component : public component
+{
+	TEST_REPLICATION_COMPONENT_DEF();
+
+public:
+
+	virtual void OnBeginSimulation() override;
+
+public:
+
+	// Replicated float from verse
+	ENTITYTESTSUITE_API void OnRep_VarFloat();
+	verse::TPtr<double> VarFloat;
+
+	// Replicated UObject from verse
+	verse::TPtr<TOptional<TNonNullPtr<verse::test_replication_object>>> TestReplicatedSubObject;
+
+	// OnRep counter
+	uint32 OnRepVarFloatCount = 0;
+
+	// When enabled will cause BeginSimulation to spawn an entity parented to this entity
+	bool bSpawnEntityInBeginSimulation = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<entity> SpawnedEntity = nullptr;
+
+	// Functor triggered inside OnBeginSimulation
+	TFunction<void(component*)> BeginSimulationCallback;
+};
+
+//------------------------------------------------------------------------
+
+class test_replication_object : public UObject
+{
+	TEST_REPLICATION_OBJECT_DEF();
+
+public:
+
+	virtual bool IsSupportedForNetworking() const override
+	{
+		return true;
+	}
+
+	void OnRep_VarFloat()
+	{
+	}
+
+	verse::TPtr<double> VarFloat;
+};
+
+//------------------------------------------------------------------------
+
+class test_component_dependency_init : public component
+{
+	TEST_COMPONENT_DEPENDENCY_INIT_DEF();
+
+public:
+
+	virtual void OnAddedToSceneInternal() override;
+
+public:
+
+	verse::component* GetAutoComponent()
+	{
+		return AutoComponent.Get().GetPtrOrNull() ? AutoComponent.Get().GetPtrOrNull()->Get() : nullptr;
+	}
+
+	void SetAutoComponent(verse::component* InAutoComponent)
+	{
+		AutoComponent = InAutoComponent;
+	}
+
+	int64 GetInt()
+	{
+		return Integer.Get();
+	}
+
+	void SetInt(int64 InValue)
+	{
+		Integer.Set(InValue, this);
+	}
+
+	verse::TPtr<int64> Integer;
+	verse::TPtr<TOptional<TNonNullPtr<verse::component>>> AutoComponent;
+};
+
+//------------------------------------------------------------------------
+
+class test_component_dependency_auto : public component
+{
+	TEST_COMPONENT_DEPENDENCY_AUTO_DEF();
+
+public:
+
+	int64 GetInt()
+	{
+		return Integer.Get();
+	}
+
+	void SetInt(int64 InValue)
+	{
+		Integer.Set(InValue, this);
+	}
+
+	verse::TPtr<int64> Integer;
+
+};
+
+//------------------------------------------------------------------------
+class test_component_replication_settings : public component
+{
+	TEST_COMPONENT_REPLICATION_SETTINGS_DEF();
+
+public:
+
+	virtual void OnInitialized() override;
+	virtual void OnAddedToScene() override;
+
+	// When will force the entity to not be replicated in OnInitialized
+	bool bDoDisableReplication = false;
+};
+
+//------------------------------------------------------------------------
+class test_not_replicated_component : public component
+{
+	TEST_NOT_REPLICATED_COMPONENT_DEF();
+
+public:
+
+	virtual bool IsSupportedForNetworking() const override
+	{
+		// This component class is not replicated
+		return false;
+	}
+};
+
+//------------------------------------------------------------------------
+
+class test_stable_entity : public entity
+{
+	TEST_STABLE_ENTITY_DEF();
+
+public:
+
+	virtual void SetParentInternal(entity* InParent) override;
+
+	virtual bool IsNameStableForNetworking() const override
+	{
+		if (bForceDynamic)
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+	bool bForceDynamic = false;
+};
+
+//------------------------------------------------------------------------
+class test_base_replicated_component : public component
+{
+	TEST_BASE_REPLICATED_COMPONENT_DEF();
+
+public:
+
+	verse::TPtr<int64> ReplicatedInt;
+};
+
+//------------------------------------------------------------------------
+class test_dynamic_component : public test_base_replicated_component
+{
+	TEST_DYNAMIC_COMPONENT_DEF();
+};
+
+//------------------------------------------------------------------------
+class test_stable_component : public test_base_replicated_component
+{
+	TEST_STABLE_COMPONENT_DEF();
+
+public:
+
+	// Set this true to force the component to be dynamic.
+	verse::TPtr<bool> bForceDynamic;
+
+	virtual bool IsNameStableForNetworking() const override
+	{
+		if (bForceDynamic.Get())
+		{
+			return false;
+		}
+		
+		return true;
+	}
+
+	// Replicated property from verse
+	ENTITYTESTSUITE_API void OnRep_VarInt();
+	verse::TPtr<int64> VarInt;
+};
+
+//------------------------------------------------------------------------
+class test_netculldistance : public component
+{
+	TEST_NETCULLDISTANCE_DEF();
+
+public:
+	//todo
+};
+
+//------------------------------------------------------------------------
+class test_component_never_replicate_condition : public component
+{
+	TEST_COMPONENT_NEVER_REPLICATE_CONDITION_DEF();
+
+public:
+	virtual ELifetimeCondition GetReplicationCondition() const override { return COND_Never; }
+};
+
+//------------------------------------------------------------------------
+class test_component_netgroup_condition : public component
+{
+	TEST_COMPONENT_NETGROUP_CONDITION_DEF();
+
+public:
+	virtual ELifetimeCondition GetReplicationCondition() const override { return COND_NetGroup; }
+};
+
+
+//------------------------------------------------------------------------
+class test_entity_creationorder : public entity
+{
+	TEST_ENTITY_CREATIONORDER_DEF();
+public:
+
+	void AddCreatedSubObject(UObject* SubObject);
+	void RemoveCreatedSubObject(UObject* SubObject);
+
+	// Keep track of the subobjects replicated on the client in order of appearance.
+	TArray<FWeakObjectPtr> SubObjectCreationQueue;
+};
+
+//------------------------------------------------------------------------
+// Fake stable subobjects
+class test_stable_subobject : public UObject
+{
+	TEST_STABLE_SUBOBJECT_DEF();
+
+public:
+	
+	virtual bool IsSupportedForNetworking() const override { return true; }
+	virtual bool IsNameStableForNetworking() const override { return true; }
+
+	verse::TPtr<int64> VarInt;
+};
+
+//------------------------------------------------------------------------
+class test_subobject_with_subobject : public UObject
+{
+	TEST_SUBOBJECT_WITH_SUBOBJECT_DEF();
+
+public:
+
+	test_subobject_with_subobject();
+	
+	void Init(verse::component* InOwner);
+	void Uninit();
+
+	void AddSubObject(UObject* SubObject);
+	void RemoveSubObject(UObject* SubObject);
+
+	void SetVarValue(int64 Value);
+
+	virtual bool IsSupportedForNetworking() const override { return true; }
+
+	// Replicated property
+	verse::TPtr<int64> VarInt;
+
+	UPROPERTY(Transient)
+	verse::component* Owner = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<verse::test_stable_subobject> StableSubObject = nullptr;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> DynamicSubObjects;
+};
+
+// These components are all identical and add a replicated stable subobject in OnInitialized and track their order of appearance when added to a test_entity_creationorder entity.
+// Using different classes to bypass the one component by class type rule.
+
+//------------------------------------------------------------------------
+class test_component_creationorder_first : public component
+{
+	TEST_COMPONENT_CREATIONORDER_FIRST_DEF();
+
+public:
+	
+	test_component_creationorder_first();
+
+	virtual void OnInitializedInternal() override;
+	virtual void OnUninitializingInternal() override;
+	virtual void OnBeginSimulationInternal() override;
+	virtual void OnEndSimulationInternal() override;
+
+	UPROPERTY(Transient)
+	TObjectPtr<test_stable_subobject> StableSubObject = nullptr;
+};
+
+//------------------------------------------------------------------------
+class test_component_creationorder_second : public component
+{
+	TEST_COMPONENT_CREATIONORDER_SECOND_DEF();
+
+public:
+	
+	test_component_creationorder_second();
+
+	virtual void OnInitializedInternal() override;
+	virtual void OnUninitializingInternal() override;
+	virtual void OnBeginSimulationInternal() override;
+	virtual void OnEndSimulationInternal() override;
+
+	UPROPERTY(Transient)
+	TObjectPtr<test_stable_subobject> StableSubObject = nullptr;
+};
+
+
+//------------------------------------------------------------------------
+class test_component_creationorder_third : public component
+{
+	TEST_COMPONENT_CREATIONORDER_THIRD_DEF();
+
+public:
+	
+	test_component_creationorder_third();
+
+	virtual void OnInitializedInternal() override;
+	virtual void OnUninitializingInternal() override;
+	virtual void OnBeginSimulationInternal() override;
+	virtual void OnEndSimulationInternal() override;
+
+	UPROPERTY(Transient)
+	TObjectPtr<test_stable_subobject> StableSubObject = nullptr;
+};
+
+//------------------------------------------------------------------------
+class test_component_creationorder_embedded : public component
+{
+	TEST_COMPONENT_CREATIONORDER_EMBEDDED_DEF();
+
+public:
+	
+	test_component_creationorder_embedded();
+
+	virtual void OnInitialized() override;
+	virtual void OnAddedToScene() override;
+	virtual void OnBeginSimulation() override;
+	
+	virtual void OnInitializedInternal() override;
+	virtual void OnUninitializingInternal() override;
+	virtual void OnBeginSimulationInternal() override;
+	virtual void OnEndSimulationInternal() override;
+
+	UPROPERTY(Transient)
+	TObjectPtr<test_stable_subobject> StableSubObject = nullptr;
+};
+
+//------------------------------------------------------------------------
+class test_entity_with_variables : public entity
+{
+	TEST_ENTITY_WITH_VARIABLES_DEF();
+public:
+
+	ENTITYTESTSUITE_API void OnRep_VarInt();
+	verse::TPtr<int64> VarInt;
+
+};
+
+//------------------------------------------------------------------------
+class test_subobject_runtime_component : public test_subobject_base_component
+{
+	TEST_SUBOBJECT_RUNTIME_COMPONENT_DEF();
+};
+
+
+
+} // end namespace verse
