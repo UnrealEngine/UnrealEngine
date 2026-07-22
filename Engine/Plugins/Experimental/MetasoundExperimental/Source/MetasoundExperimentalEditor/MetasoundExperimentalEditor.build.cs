@@ -52,8 +52,10 @@ public class MetasoundExperimentalEditor : ModuleRules
 				"MetasoundGraphCore",
 				"AssetDefinition",
 				"AssetTools",
+				"AssetRegistry",
 				"AudioEditor",
 				"ContentBrowser",
+				"Projects",
 				"ToolMenus",
 			}
 		);

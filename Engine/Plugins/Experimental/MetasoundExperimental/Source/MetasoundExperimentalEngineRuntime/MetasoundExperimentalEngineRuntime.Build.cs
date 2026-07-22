@@ -31,6 +31,7 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Engine",
 				"MetasoundGraphCore",
 				"MetasoundFrontend",

@@ -122,13 +122,13 @@ namespace Metasound
 		}
 
 		FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
-			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, MakeOrderFromSchema(InSchema), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
+			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), MakeOrderFromSchema(InSchema), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Discrete: Unique=%ls\tNumChannels=%d\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tOrder=[%ls]\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				Order.Num(),
 				*InSchema.BaseType.ToString(),
-				*InSchema.FriendlyName,
+				*InSchema.FriendlyName.ToString(),
 				ToCStr(LexToString(InSchema.bIsParentsDefault)),
 				*MakePrettyString(Order),
 				ToCStr(LexToString(InSchema.bIsAbstract)));
@@ -141,12 +141,12 @@ namespace Metasound
 		using Super = FSoundfieldChannelTypeFamily;
 		
 		FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
-			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, InSchema.bIsParentsDefault, InSchema.bIsAbstract)
+			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Soundfield: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tOrder=%d\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),
-				*InSchema.FriendlyName,
+				*InSchema.FriendlyName.ToString(),
 				GetAmbisonicsOrder(),
 				ToCStr(LexToString(InSchema.bIsParentsDefault)),
 				ToCStr(LexToString(InSchema.bIsAbstract)));
@@ -159,12 +159,12 @@ namespace Metasound
 		using Super = FCompositeChannelTypeFamily;
 
 		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
-			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, InSchema.bIsParentsDefault)
+			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), InSchema.bIsParentsDefault)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Composite: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),
-				*InSchema.FriendlyName,
+				*InSchema.FriendlyName.ToString(),
 				ToCStr(LexToString(InSchema.bIsParentsDefault)),
 				ToCStr(LexToString(InSchema.bIsAbstract)));
 		}	
@@ -827,13 +827,18 @@ namespace Metasound
 		return true;
 	}
 	
-	template<typename SchemaType, typename CppChannelType, typename CppDataType>
-	TArray<FName> LoadSchemas(const FString& Path)
+	// Deserializes the loose JSON CAT schemas of one family into structs -- no namespacing, topo-sort,
+	// or registration (that's RegisterCatSchemas' job). Legacy data source, kept for the migration
+	// importer / offline reimport; the production source is the cooked UDataAsset via the provider.
+	template<typename SchemaType, typename CppChannelType>
+	TArray<SchemaType> DeserializeSchemasFromJson(const FString& Path)
 	{
+		TArray<SchemaType> OutSchemas;
+
 		TArray<FString> SchemasFiles;
 		IFileManager::Get().FindFiles(SchemasFiles, *Path, TEXT(".json"));
-		
-		TMap<FName, SchemaType> Schemas;
+
+		OutSchemas.Reserve(SchemasFiles.Num());
 		for (int32 i = 0; i < SchemasFiles.Num(); i++)
 		{
 			const FString File = Path / SchemasFiles[i];
@@ -845,14 +850,31 @@ namespace Metasound
 				if (ensureMsgf(Schema.FamilyType == CppChannelType::GetFamilyTypeName(),
 					TEXT("Failed load schema. File=%s, LastError=%s"), *File, *Backend.GetLastErrorMessage()))
 				{
-					Schema.Name = AddCatNamespaceToName(Schema.Name);
-					Schema.BaseType = AddCatNamespaceToName(Schema.BaseType);
-					ensure(Schemas.Find(Schema.Name) == nullptr);
-					Schemas.Add(Schema.Name, Schema);
+					OutSchemas.Add(MoveTemp(Schema));
 				}
 			}
 		}
-		
+
+		return OutSchemas;
+	}
+
+	// Registers one CAT family: applies the "Cat:" namespace, orders parents before children, and
+	// registers each type -- skipping names already present so multi-source registration never
+	// double-registers (which would trip the DefaultChild / bitmask asserts). Returns what it registered.
+	template<typename SchemaType, typename CppChannelType, typename CppDataType>
+	TArray<FName> RegisterCatSchemaFamily(TConstArrayView<SchemaType> InSchemas)
+	{
+		TMap<FName, SchemaType> Schemas;
+		Schemas.Reserve(InSchemas.Num());
+		for (const SchemaType& InSchema : InSchemas)
+		{
+			SchemaType Schema = InSchema;
+			Schema.Name = AddCatNamespaceToName(Schema.Name);
+			Schema.BaseType = AddCatNamespaceToName(Schema.BaseType);
+			ensure(Schemas.Find(Schema.Name) == nullptr);
+			Schemas.Add(Schema.Name, Schema);
+		}
+
 		TArray<FName> Order;
 		TArray<FName> CyclicNodes;
 		if (FName ProblemNode, ProblemParent; !BuildSchemaLoadOrder(Schemas, Order, ProblemNode, ProblemParent, CyclicNodes))
@@ -887,23 +909,59 @@ namespace Metasound
 
 			return {};
 		}
+
+		TArray<FName> Registered;
+		Registered.Reserve(Order.Num());
 		for (const FName i : Order)
 		{
-			AddCatDataFormat<SchemaType,CppChannelType, CppDataType>(*Schemas.Find(i));
+			// Skip names already registered so multiple data sources / the load-once Ensure path can
+			// call through here without double-registering.
+			if (Audio::GetChannelRegistry().FindChannel(i))
+			{
+				continue;
+			}
+			AddCatDataFormat<SchemaType, CppChannelType, CppDataType>(*Schemas.Find(i));
+			Registered.Add(i);
 		}
 
-		return Order;
+		return Registered;
 	}
-	
+
+	TArray<FName> RegisterCatSchemas(const FCatSchemaSet& InSchemas)
+	{
+		TArray<FName> Registered;
+		// Families register in dependency order (a Composite can reference Discrete/Soundfield bases).
+		Registered.Append(RegisterCatSchemaFamily<FCatDiscreteDataSchema,	FMetasoundDiscreteChannelTypeFamily,	FDiscreteChannelAgnosticType>(	InSchemas.Discrete));
+		Registered.Append(RegisterCatSchemaFamily<FCatSoundfieldDataSchema,	FMetasoundSoundfieldChannelTypeFamily,	FSoundfieldChannelAgnosticType>(InSchemas.Soundfield));
+		Registered.Append(RegisterCatSchemaFamily<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily,	FCompositeChannelAgnosticType>(	InSchemas.Composite));
+		return Registered;
+	}
+
+	void DeserializeCatSchemasFromJson(
+		const FString& InContentPath,
+		TArray<FCatDiscreteDataSchema>& OutDiscrete,
+		TArray<FCatSoundfieldDataSchema>& OutSoundfield,
+		TArray<FCatCompositeDataSchema>& OutComposite)
+	{
+		const FString SchemaPath = InContentPath / TEXT("Schemas") / TEXT("ChannelAgnostic");
+		OutDiscrete		= DeserializeSchemasFromJson<FCatDiscreteDataSchema,		FMetasoundDiscreteChannelTypeFamily>(	SchemaPath / TEXT("Discrete"));
+		OutSoundfield	= DeserializeSchemasFromJson<FCatSoundfieldDataSchema,	FMetasoundSoundfieldChannelTypeFamily>(	SchemaPath / TEXT("Soundfield"));
+		OutComposite	= DeserializeSchemasFromJson<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily>(	SchemaPath / TEXT("Composite"));
+	}
+
 	TArray<FName> LoadChannelAgnosticDataSchemas(const FString& InContentPath)
 	{
-		TArray<FName> LoadedSchemas;
-		const FString SchemaPath = InContentPath / TEXT("Schemas") / TEXT("ChannelAgnostic");
-		LoadedSchemas.Append(LoadSchemas<FCatDiscreteDataSchema,		FMetasoundDiscreteChannelTypeFamily,	FDiscreteChannelAgnosticType>(		SchemaPath / TEXT("Discrete")));
-		LoadedSchemas.Append(LoadSchemas<FCatSoundfieldDataSchema,	FMetasoundSoundfieldChannelTypeFamily,	FSoundfieldChannelAgnosticType>(	SchemaPath / TEXT("Soundfield")));
-		LoadedSchemas.Append(LoadSchemas<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily,	FCompositeChannelAgnosticType>(		SchemaPath / TEXT("Composite")));
-		UE_LOGF(LogMetaSound, Display, "LoadChannelAgosticDataSchemas: Loaded %d schemas from [%ls]",LoadedSchemas.Num(), *SchemaPath);	
-		
+		// Legacy loose-JSON source: deserialize each family, then funnel through the source-agnostic
+		// RegisterCatSchemas keystone (the same path the cooked-asset and test sources use).
+		TArray<FCatDiscreteDataSchema>		Discrete;
+		TArray<FCatSoundfieldDataSchema>	Soundfield;
+		TArray<FCatCompositeDataSchema>		Composite;
+		DeserializeCatSchemasFromJson(InContentPath, Discrete, Soundfield, Composite);
+
+		const FCatSchemaSet SchemaSet{ Discrete, Soundfield, Composite };
+		TArray<FName> LoadedSchemas = RegisterCatSchemas(SchemaSet);
+		UE_LOGF(LogMetaSound, Display, "LoadChannelAgosticDataSchemas: Loaded %d schemas from [%ls]", LoadedSchemas.Num(), *InContentPath);
+
 		return LoadedSchemas;
 	}
 
@@ -918,13 +976,11 @@ namespace Metasound
 
 	namespace ChannelAgnosticDataSchemasPrivate
 	{
-		static bool bSchemasLoaded = false;
-		static TArray<FName> LoadedSchemas;
-
 		// If non-empty, overrides the directory the CAT JSON schemas are loaded from. Point this
 		// at a nonexistent path to simulate the schema content not deploying (which exercises the
 		// hardcoded default-format failsafe in EnsureDefaultTypesRegistered). Used by tests and as
-		// a repro/diagnostic aid for the undeployed-data case.
+		// a repro/diagnostic aid for the undeployed-data case. Stays a free static (and not part of
+		// the load state below) because it is a console-variable binding -- inherently process-global.
 		static FString GSchemaContentPathOverride;
 		static FAutoConsoleVariableRef CVarSchemaContentPathOverride(
 			TEXT("au.metasound.cat.SchemaContentPathOverride"),
@@ -947,36 +1003,84 @@ namespace Metasound
 			// Some targets don't appear to return the plugin, so fall back to this.
 			return FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Runtime/Experimental/MetasoundExperimental/Content"));
 		}
+
+		// Owns the once-only CAT schema load behind a single accessor. The provider crosses the module
+		// boundary: MetasoundFrontend can't load a UDataAsset, so the Engine-aware module installs a
+		// callback supplying the schema data, preferred over the loose-JSON source when present.
+		class FCatSchemaLoadState
+		{
+		public:
+			static FCatSchemaLoadState& Get()
+			{
+				static FCatSchemaLoadState Instance;
+				return Instance;
+			}
+
+			void SetProvider(FCatSchemaProvider InProvider)
+			{
+				Provider = MoveTemp(InProvider);
+			}
+
+			void EnsureLoaded()
+			{
+				// Reached from two places -- the experimental module's StartupModule and the lazy
+				// default-format path (which the loc gather hits early, since it force-loads all plugins).
+				// Load exactly once so neither ordering double-registers the types (tripping the
+				// DefaultChild / bitmask asserts); the flag is set before loading so re-entrant calls no-op.
+				if (bLoaded)
+				{
+					return;
+				}
+				bLoaded = true;
+
+				// Prefer the installed provider (cooked UDataAsset); fall back to loose JSON if none is
+				// installed or it has no data. The Provided* arrays own the data backing the FCatSchemaSet
+				// views (so nothing dangles) and funnel through the same RegisterCatSchemas keystone.
+				TArray<FCatDiscreteDataSchema>		ProvidedDiscrete;
+				TArray<FCatSoundfieldDataSchema>	ProvidedSoundfield;
+				TArray<FCatCompositeDataSchema>		ProvidedComposite;
+				if (Provider && Provider(ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite))
+				{
+					const FCatSchemaSet ProvidedSchemas{ ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite };
+					LoadedNames = RegisterCatSchemas(ProvidedSchemas);
+					UE_LOGF(LogMetaSound, Display, "EnsureChannelAgnosticDataSchemasLoaded: Loaded %d schemas from provider.", LoadedNames.Num());
+				}
+				else
+				{
+					LoadedNames = LoadChannelAgnosticDataSchemas(GetExperimentalPluginContentPath());
+				}
+			}
+
+			void UnloadAll()
+			{
+				if (bLoaded)
+				{
+					UnloadChannelAgnosticDataSchemas(LoadedNames);
+					LoadedNames.Reset();
+					bLoaded = false;
+				}
+			}
+
+		private:
+			bool bLoaded = false;
+			TArray<FName> LoadedNames;
+			FCatSchemaProvider Provider;
+		};
 	}
 
 	void EnsureChannelAgnosticDataSchemasLoaded()
 	{
-		using namespace ChannelAgnosticDataSchemasPrivate;
+		ChannelAgnosticDataSchemasPrivate::FCatSchemaLoadState::Get().EnsureLoaded();
+	}
 
-		// The JSON data schemas are the single source of truth for the concrete CAT formats
-		// (Cat:Mono, Cat:Mono1Dot0, ...). They can be reached from two places: the experimental
-		// module's StartupModule, and the lazy default-format path (EnsureDefaultTypesRegistered,
-		// which the localization gather hits early because it force-loads all plugins). Load them
-		// exactly once so neither ordering double-registers the types (which would trip the
-		// channel-type DefaultChild / bitmask asserts). The flag is set before loading so any
-		// re-entrant call is a no-op.
-		if (!bSchemasLoaded)
-		{
-			bSchemasLoaded = true;
-			LoadedSchemas = LoadChannelAgnosticDataSchemas(GetExperimentalPluginContentPath());
-		}
+	void SetCatSchemaProvider(FCatSchemaProvider InProvider)
+	{
+		ChannelAgnosticDataSchemasPrivate::FCatSchemaLoadState::Get().SetProvider(MoveTemp(InProvider));
 	}
 
 	void UnloadAllChannelAgnosticDataSchemas()
 	{
-		using namespace ChannelAgnosticDataSchemasPrivate;
-
-		if (bSchemasLoaded)
-		{
-			UnloadChannelAgnosticDataSchemas(LoadedSchemas);
-			LoadedSchemas.Reset();
-			bSchemasLoaded = false;
-		}
+		ChannelAgnosticDataSchemasPrivate::FCatSchemaLoadState::Get().UnloadAll();
 	}
 
 	// Put these here for now.
