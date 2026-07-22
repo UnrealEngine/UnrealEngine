@@ -198,7 +198,10 @@ void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamed
 				LODBias += Settings.GlobalMipBias;
 			}
 
-			LODBias += BudgetMipBias;
+			if (!RenderAsset->bIgnoreStreamingMipBias)
+			{
+				LODBias += BudgetMipBias;
+			}
 
 #if PLATFORM_DESKTOP
 			if (GUseMobileLODBiasOnDesktopES31 != 0 && GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
