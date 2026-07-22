@@ -1516,6 +1516,12 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		for (int32 EntryPointIndex : SortedEntryPointIndices)
 		{
+			// Stop crawling further entry points once analysis has failed.
+			if (!Module->IsValid())
+			{
+				break;
+			}
+
 			MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
 			FMemMark MemMark { FMemStack::Get() };
@@ -1599,7 +1605,13 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Refer to the stack top value/component mask.
 		MIR::FValue* TopValue = DependencyStack.Last().Key;
 		MIR::FComponentMask TopMask = DependencyStack.Last().Value;
-		check(!TopValue->IsPoison());
+
+		if (TopValue->IsPoison())
+		{
+			Module->AddError(nullptr, TEXT("Internal translator error: a poison value reached IR-graph analysis. The material could not be translated."));
+			DependencyStack.Reset();
+			return;
+		}
 
 		// Retrieve the mask of components currently visited for current value in this stage.
 		// Note: these were made live in previous iterations on this value.

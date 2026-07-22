@@ -1709,9 +1709,10 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 
 /*------------------------------ Instruction emission ------------------------------*/
 
-// If any of Values is an StageSwitch, returns the StageSwitch of per-stage results from EmitPerStage; an invalid FValueRef otherwise.
+// Hoists EmitPerStage above any StageSwitch argument by invoking it once per stage. 
+// Returns an unset optional when no argument is a StageSwitch, meaning hoisting does not apply and the caller should emit the operation directly. 
 template <typename EmitFn, typename... FValueRefArgs>
-static FValueRef TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerStage, FValueRefArgs... Values)
+static TOptional<FValueRef> TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerStage, FValueRefArgs... Values)
 {
 	static_assert((std::is_convertible_v<FValueRefArgs, FValueRef> && ...), "TryHoistStageSwitch arguments must be FValueRef");
 
@@ -1719,19 +1720,27 @@ static FValueRef TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerStage, FValue
 	const bool bAnyStageSwitch = (... || (Values.IsValid() && As<FStageSwitch>(Values) != nullptr));
 	if (!bAnyStageSwitch)
 	{
-		return FValueRef{};
+		return NullOpt;
 	}
 
 	// Invoke the emit operation on the values for each stage separately and wrap the results into a new StageSwitch.
 	TStaticArray<FValueRef, NumStages> ValuesPerStage;
 	FType ResultType = FType::MakePoison();
+	bool bAllStagesSame = true;
 	for (int32 Stage = 0; Stage < NumStages; ++Stage)
 	{
 		ValuesPerStage[Stage] = EmitPerStage((Values.IsValid() ? Values.To(Values->GetStageValue((MIR::EStage)Stage)) : Values)...);
+		bAllStagesSame &= ValuesPerStage[Stage].Value == ValuesPerStage[0].Value;
 		if (ResultType.IsPoison() && ValuesPerStage[Stage] && !ValuesPerStage[Stage]->Type.IsPoison())
 		{
 			ResultType = ValuesPerStage[Stage]->Type;
 		}
+	}
+
+	// If every stage produced the same result, the operation is stage-invariant: return it directly.
+	if (bAllStagesSame)
+	{
+		return ValuesPerStage[0];
 	}
 
 	return ResultType.IsPoison() ? Em.Poison() : Em.StageSwitch(ResultType, ValuesPerStage);
@@ -2008,7 +2017,7 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 
 	// Push a StageSwitch up through the vector construction so each recursive Vector call
 	// operates on primitive arms. Non-switch args are shared across the per-stage calls.
-	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this](FValueRef AStage, FValueRef BStage, FValueRef CStage, FValueRef DStage)
+	if (TOptional<FValueRef> PushedUp = TryHoistStageSwitch(*this, [this](FValueRef AStage, FValueRef BStage, FValueRef CStage, FValueRef DStage)
 		{
 			return Vector(AStage, BStage, CStage, DStage);
 		}, A, B, C, D))
@@ -2016,9 +2025,9 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 		// Preserve expression-input provenance if all args agree on it.
 		if (A.Input == B.Input && (!C || A.Input == C.Input) && (!D || A.Input == D.Input))
 		{
-			PushedUp.Input = A.Input;
+			PushedUp->Input = A.Input;
 		}
-		return PushedUp;
+		return *PushedUp;
 	}
 
 	// First verify that all given arguments are scalars or vectors
@@ -3813,12 +3822,12 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 	// Push a StageSwitch up through the operator so each recursive Operator call operates on
 	// primitive arms. Non-switch args are shared across the per-stage calls.
-	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Op](FValueRef AStage, FValueRef BStage, FValueRef CStage)
+	if (TOptional<FValueRef> PushedUp = TryHoistStageSwitch(*this, [this, Op](FValueRef AStage, FValueRef BStage, FValueRef CStage)
 		{
 			return Operator(Op, AStage, BStage, CStage);
 		}, A, B, C))
 	{
-		return PushedUp;
+		return *PushedUp;
 	}
 
 	// We need to check that all arguments are double precision before the call to ValidateOperatorAndGetResultType, as that may cast the inputs, changing them.
@@ -3971,12 +3980,12 @@ static FValueRef TryTransformBranch(FEmitter& Em, FValueRef Condition, FValueRef
 	// Push a StageSwitch up through the branch so each stage only pulls in its relevant arg
 	// subgraph. The non-switch arm (if any) is shared across all per-stage Branches, and the
 	// condition is shared unchanged.
-	if (FValueRef PushedUp = TryHoistStageSwitch(Em, [&Em, Condition](FValueRef StageTrue, FValueRef StageFalse)
+	if (TOptional<FValueRef> PushedUp = TryHoistStageSwitch(Em, [&Em, Condition](FValueRef StageTrue, FValueRef StageFalse)
 		{
 			return Em.Branch(Condition, StageTrue, StageFalse);
 		}, True, False))
 	{
-		return PushedUp;
+		return *PushedUp;
 	}
 
 	// Aggregate branches whose arms share components can drop the branch on the shared ones.
@@ -4069,12 +4078,12 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 
 	// Push a StageSwitch up through the subscript so each stage only pulls in the subgraph of
 	// the arg that's actually used for that stage.
-	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Index](FValueRef V)
+	if (TOptional<FValueRef> PushedUp = TryHoistStageSwitch(*this, [this, Index](FValueRef V)
 		{
 			return Subscript(V, Index);
 		}, Value))
 	{
-		return Value.To(PushedUp);
+		return Value.To(*PushedUp);
 	}
 
 	// The final value of the subscript instruction should it be emitted 
@@ -4182,12 +4191,12 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	}
 
 	// Push a StageSwitch up through the swizzle so each recursive call sees primitive args.
-	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Mask](FValueRef V)
+	if (TOptional<FValueRef> PushedUp = TryHoistStageSwitch(*this, [this, Mask](FValueRef V)
 		{
 			return Swizzle(V, Mask);
 		}, Value))
 	{
-		return Value.To(PushedUp);
+		return Value.To(*PushedUp);
 	}
 
 	// We can only swizzle on non-matrix primitive types.
@@ -4254,12 +4263,12 @@ FValueRef FEmitter::Transpose(FValueRef Value)
 	}
 
 	// Push a StageSwitch up through the transpose so each recursive call sees primitive args.
-	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this](FValueRef V)
+	if (TOptional<FValueRef> PushedUp = TryHoistStageSwitch(*this, [this](FValueRef V)
 		{
 			return Transpose(V);
 		}, Value))
 	{
-		return Value.To(PushedUp);
+		return Value.To(*PushedUp);
 	}
 
 	TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive();
@@ -4492,12 +4501,12 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 	}
 
 	// Push a StageSwitch up through the cast so downstream cast logic only sees primitive args.
-	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, TargetType](FValueRef V)
+	if (TOptional<FValueRef> PushedUp = TryHoistStageSwitch(*this, [this, TargetType](FValueRef V)
 		{
 			return Cast(V, TargetType);
 		}, Value))
 	{
-		return Value.To(PushedUp);
+		return Value.To(*PushedUp);
 	}
 
 	// VirtualTexture is compatible with Texture2D.
