@@ -1171,6 +1171,11 @@ void SColorPicker::HandleHexInputTextCommitted(const FText& Text, ETextCommit::T
 		float Blue = Color.B / 255.0f;
 		float Alpha = Color.A / 255.0f;
 
+		if (!bUseAlpha.Get())
+		{
+			Alpha = 1.f;
+		}
+
 		if (HexMode == EColorPickerHexMode::SRGB)
 		{
 			Red = Red <= 0.04045f ? Red / 12.92f : FMath::Pow((Red + 0.055f) / 1.055f, 2.4f);
