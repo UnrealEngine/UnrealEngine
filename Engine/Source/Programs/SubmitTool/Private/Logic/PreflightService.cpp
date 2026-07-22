@@ -45,7 +45,6 @@ FPreflightService::~FPreflightService()
 
 bool FPreflightService::Tick(float DeltaTime)
 {
-	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 	switch(State)
 	{
 		//////////////////////////////////////////////////
@@ -53,14 +52,13 @@ bool FPreflightService::Tick(float DeltaTime)
 			// Do nothing, wait for someone to press the "Start" preflight button
 			break;
 
+		//////////////////////////////////////////////////
 		case EPreflightServiceState::WaitingForShelf:
-			if (ChangelistService->IsShelfReady())
-			{
-				State = EPreflightServiceState::StartPreflight;
-			}
+			// Advanced to StartPreflight by the EnsureShelfIsCurrent continuation registered in
+			// RequestPreflight (delivered on the game thread), so there is nothing to poll for here.
 			break;
 
-			//////////////////////////////////////////////////
+		//////////////////////////////////////////////////
 		case EPreflightServiceState::StartPreflight:
 			StartPreflight(TemplateId);
 			TemplateId.Reset();
@@ -104,8 +102,20 @@ void FPreflightService::RequestPreflight(const FString InTemplate)
 			
 			TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 			
-			ChangelistService->EnsureShelfIsCurrent();
 			State = EPreflightServiceState::WaitingForShelf;
+			ChangelistService->EnsureShelfIsCurrent([this](bool bShelfReady)
+			{
+				if (bShelfReady)
+				{
+					State = EPreflightServiceState::StartPreflight;
+				}
+				else
+				{
+					UE_LOGF(LogSubmitTool, Warning, "Preflight: shelf was not made ready, cancelling request.");
+					TemplateId.Reset();
+					State = EPreflightServiceState::Idle;
+				}
+			});
 		}
 		else
 		{

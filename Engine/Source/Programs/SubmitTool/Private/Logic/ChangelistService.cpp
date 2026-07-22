@@ -956,7 +956,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 	}
 }
 
-void FChangelistService::EnsureShelfIsCurrent(TFunction<void()> OnShelfReady)
+void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::EnsureShelfIsCurrent);
 
@@ -990,12 +990,12 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void()> OnShelfReady)
 
 				if (DialogResult == EDialogFactoryResult::Confirm)
 				{
-					// Fire the continuation only once the re-shelve has actually succeeded
+					// Fire the continuation once the re-shelve completes, signalling whether it succeeded
 					TFunction<void(const FSCCommand&)> OnReshelveComplete = [OnShelfReady](const FSCCommand& InCmd)
 					{
-						if (InCmd.bSuccess && OnShelfReady)
+						if (OnShelfReady)
 						{
-							OnShelfReady();
+							OnShelfReady(InCmd.bSuccess);
 						}
 					};
 
@@ -1015,13 +1015,13 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void()> OnShelfReady)
 				else if (OnShelfReady)
 				{
 					// User declined the refresh - proceed with the existing shelf
-					OnShelfReady();
+					OnShelfReady(true);
 				}
 			}
 			else if (OnShelfReady)
 			{
 				// Shelf already matches local files, nothing to do
-				OnShelfReady();
+				OnShelfReady(true);
 			}});
 			return;
 	}
@@ -1045,15 +1045,17 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void()> OnShelfReady)
 			UE_LOGF(LogSubmitToolP4, Log, "Creating shelf");
 			CreateShelvedFiles([OnShelfReady](const FSCCommand& InCmd)
 				{
-					if (InCmd.bSuccess && OnShelfReady)
+					if (OnShelfReady)
 					{
-						OnShelfReady();
+						OnShelfReady(InCmd.bSuccess);
 					}
 				});
 		}
 		else if (OnShelfReady)
 		{
+			// No shelf exists and the user declined to create one - there is nothing to proceed with
 			UE_LOGF(LogSubmitToolP4, Log, "Shelf creation declined, skipping shelf-ready continuation");
+			OnShelfReady(false);
 		}
 	}
 }

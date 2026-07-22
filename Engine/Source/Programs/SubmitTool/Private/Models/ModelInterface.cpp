@@ -597,9 +597,16 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 		}
 
 		// Shelf exists: if it no longer matches local files, offer to refresh it before creating the review.
-		ChangelistService->EnsureShelfIsCurrent([this, InReviewers]()
+		ChangelistService->EnsureShelfIsCurrent([this, InReviewers](bool bShelfReady)
 			{
-				SwarmService->CreateReview(InReviewers, OnCreateReviewComplete::CreateRaw(this, &FModelInterface::OnSwarmCreateCompleted));
+				if (bShelfReady)
+				{
+					SwarmService->CreateReview(InReviewers, OnCreateReviewComplete::CreateRaw(this, &FModelInterface::OnSwarmCreateCompleted));
+				}
+				else
+				{
+					UE_LOGF(LogSubmitTool, Error, "Shelf is not ready, Swarm Review request is cancelled");
+				}
 			});
 	}
 }

@@ -152,7 +152,7 @@ public:
 	virtual void CreateShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
 	virtual void UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
 	virtual void CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete) override;
-	virtual void EnsureShelfIsCurrent(TFunction<void()> OnShelfReady = nullptr) override;
+	virtual void EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady = nullptr) override;
 	bool P4Tick(float DeltaTime);
 
 	virtual void CancelP4Operations() override;
