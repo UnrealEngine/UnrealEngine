@@ -271,7 +271,7 @@ namespace GlobalShaderCookStats
 
 #if WITH_EDITOR
 /** Blocks until all in-flight async material shader-map DDC key validations complete, asserting on any mismatch. */
-ENGINE_API void WaitForPendingMaterialShaderMapDDCKeyValidations();
+void WaitForPendingMaterialShaderMapDDCKeyValidations();
 #endif
 
 const FGuid& GetGlobalShaderMapDDCGuid()
