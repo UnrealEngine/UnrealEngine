@@ -152,8 +152,13 @@ void FViewModel::DiscardAllChildren()
 {
 	FViewModelHierarchyOperation Operation(SharedData);
 
+	// Copy the children out before detaching so no list iterator remains active over them while
+	// SetParentOnly() runs.
+	TArray<FViewModelPtr> ChildrenToDetach;
+	GetChildren().ToArray(ChildrenToDetach);
+
 	// Remove parent -> child relationships
-	for (TSharedPtr<FViewModel> Child : GetChildren().ToArray())
+	for (const FViewModelPtr& Child : ChildrenToDetach)
 	{
 		Child->SetParentOnly(nullptr);
 	}

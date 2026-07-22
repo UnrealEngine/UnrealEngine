@@ -309,7 +309,12 @@ void FViewModelChildren::MoveChildrenTo(const FViewModelChildren& OutDestination
 		// Since that is all that is necessary to trigger events for the old parent
 		bool bReportChanges = true;
 
-		for (const FViewModelPtr& Child : IterateSubList().ToArray())
+		// Copy the children out before re-parenting so no list iterator remains active over them
+		// while SetParentOnly() runs.
+		TArray<FViewModelPtr> ChildrenToMove;
+		IterateSubList().ToArray(ChildrenToMove);
+
+		for (const FViewModelPtr& Child : ChildrenToMove)
 		{
 			Child->SetParentOnly(OutDestination.Owner, bReportChanges);
 			ListTail = Child;
@@ -356,7 +361,12 @@ void FViewModelChildren::Empty()
 	{
 		FViewModelHierarchyOperation Operation(Owner->GetSharedData());
 
-		for (const FViewModelPtr& Child : IterateSubList().ToArray())
+		// Copy the children out before detaching so no list iterator remains active over them while
+		// SetParentOnly() runs.
+		TArray<FViewModelPtr> ChildrenToDetach;
+		IterateSubList().ToArray(ChildrenToDetach);
+
+		for (const FViewModelPtr& Child : ChildrenToDetach)
 		{
 			Child->SetParentOnly(nullptr);
 		}
