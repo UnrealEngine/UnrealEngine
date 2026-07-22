@@ -110,51 +110,17 @@ void UKinematicActorSimulation::DoSimulationTick(const FMoverTimeStep& InTimeSte
 
 	PrepareStateDataForNewFrame(MoverTimeStep, StartData, OUT EndData);
 
-	if (IsActive())
-	{
-		CheckForExternalChanges(StartData);
+	CheckForExternalChanges(StartData);
 
-		OnPreSimulationAdvance(MoverTimeStep, StartData, OUT EndData);
+	OnPreSimulationAdvance(MoverTimeStep, StartData, OUT EndData);
 
 	
-		// Perform simulation step
-		AdvanceSimulation(MoverTimeStep, StartData, OUT EndData);
+	// Perform simulation step
+	AdvanceSimulation(MoverTimeStep, StartData, OUT EndData);
 
 
-		// Post-simulate
-		OnPostSimulationAdvance(MoverTimeStep, StartData, OUT EndData);
-	}
-	else
-	{
-		// Simulation is disabled. Take the actor's component as the truth of movement.
-		
-		if (USceneComponent* UpdatedComp = InitParams.UpdatedComp.Get())
-		{
-			FMoverDefaultSyncState& OutputSyncState = EndData.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
-			OutputSyncState.MoveDirectionIntent = FVector::ZeroVector;
-
-			// Infer velocity from parent if possible, fall back to component velocity otherwise
-			FVector Velocity;
-
-			if (USceneComponent* ParentComponent = UpdatedComp->GetAttachParent())
-			{
-				Velocity = ParentComponent->ComponentVelocity;
-			}
-			else
-			{
-				Velocity = UpdatedComp->ComponentVelocity;
-			}
-
-			OutputSyncState.SetTransforms_WorldSpace(
-				UpdatedComp->GetComponentLocation(),
-				UpdatedComp->GetComponentRotation(),
-				Velocity,
-				FVector::ZeroVector);	// no angular velocity
-
-			UpdatedComp->ComponentVelocity = OutputSyncState.GetVelocity_WorldSpace();
-		}
-	}
-
+	// Post-simulate
+	OnPostSimulationAdvance(MoverTimeStep, StartData, OUT EndData);
 
 
 	if (MoverTimeStep.ServerFrame > NewestSimTickTimeStep.ServerFrame || MoverTimeStep.BaseSimTimeMs > NewestSimTickTimeStep.BaseSimTimeMs)
@@ -294,7 +260,7 @@ void UKinematicActorSimulation::RegisterGlobalTransitions(const TArray<TWeakObje
 
 void UKinematicActorSimulation::CheckForExternalChanges(const FMoverTickStartData& SimStartingData)
 {
-	if (!MoverComp)
+	if (!MoverComp || (!MoverComp->bWarnOnExternalMovement && !MoverComp->bAcceptExternalMovement))
 	{
 		return;
 	}
@@ -324,12 +290,15 @@ void UKinematicActorSimulation::CheckForExternalChanges(const FMoverTickStartDat
 					*UpdatedComponent->GetComponentLocation().ToCompactString());
 			}
 
-			FMoverDefaultSyncState* MutableSyncState = const_cast<FMoverDefaultSyncState*>(StartingSyncState);
+			if (MoverComp->bAcceptExternalMovement)
+			{
+				FMoverDefaultSyncState* MutableSyncState = const_cast<FMoverDefaultSyncState*>(StartingSyncState);
 
-			MutableSyncState->SetTransforms_WorldSpace(ComponentTransform.GetLocation(),
-				ComponentTransform.GetRotation().Rotator(),
-				MutableSyncState->GetVelocity_WorldSpace(),
-				MutableSyncState->GetAngularVelocityDegrees_WorldSpace());
+				MutableSyncState->SetTransforms_WorldSpace(ComponentTransform.GetLocation(),
+					ComponentTransform.GetRotation().Rotator(),
+					MutableSyncState->GetVelocity_WorldSpace(),
+					MutableSyncState->GetAngularVelocityDegrees_WorldSpace());
+			}
 		}
 	}
 }

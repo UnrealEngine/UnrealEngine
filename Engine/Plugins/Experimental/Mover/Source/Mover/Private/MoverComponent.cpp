@@ -335,7 +335,7 @@ void UMoverComponent::UnbindProcessGeneratedMovement()
 void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
 {
 	Cmd->InputCollection.Empty();
-
+	
 	for (TObjectPtr<UObject> InputProducerComponent : InputProducers)
 	{
 		if (IsValid(InputProducerComponent))
@@ -954,49 +954,46 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 {
 	UpdateCachedFrameState(SyncState, AuxState);
 
-	if (Simulation && Simulation->IsActive())
+	if (FMoverDefaultSyncState* MoverState = const_cast<FMoverDefaultSyncState*>(LastMoverDefaultSyncState))
 	{
-		if (FMoverDefaultSyncState* MoverState = const_cast<FMoverDefaultSyncState*>(LastMoverDefaultSyncState))
+		const bool bShouldRebaseBasedState = bDueToRollback;
+
+		if (bShouldRebaseBasedState && MoverState->GetMovementBase())
 		{
-			const bool bShouldRebaseBasedState = bDueToRollback;
+			// Note that this is modifying our cached mover state from what we received from Network Prediction. We are resampling
+			// the transform of the movement base, in case it has changed as well during the rollback.
+			MoverState->UpdateCurrentMovementBase();
+		}
 
-			if (bShouldRebaseBasedState && MoverState->GetMovementBase())
-			{
-				// Note that this is modifying our cached mover state from what we received from Network Prediction. We are resampling
-				// the transform of the movement base, in case it has changed as well during the rollback.
-				MoverState->UpdateCurrentMovementBase();
-			}
+		// The state's properties are usually worldspace already, but may need to be adjusted to match the current movement base
+		const FVector WorldLocation = MoverState->GetLocation_WorldSpace();
+		const FRotator WorldOrientation = MoverState->GetOrientation_WorldSpace();
+		const FVector WorldVelocity = MoverState->GetVelocity_WorldSpace();
 
-			// The state's properties are usually worldspace already, but may need to be adjusted to match the current movement base
-			const FVector WorldLocation = MoverState->GetLocation_WorldSpace();
-			const FRotator WorldOrientation = MoverState->GetOrientation_WorldSpace();
-			const FVector WorldVelocity = MoverState->GetVelocity_WorldSpace();
+		// Apply the desired transform to the scene component
 
-			// Apply the desired transform to the scene component
+		// For rollbacks, we want any physics objects attached to us to come along for the ride without affecting their local state
+		ETeleportType TeleportType = bDueToRollback ? ETeleportType::TeleportPhysics : ETeleportType::None;
 
-			// For rollbacks, we want any physics objects attached to us to come along for the ride without affecting their local state
-			ETeleportType TeleportType = bDueToRollback ? ETeleportType::TeleportPhysics : ETeleportType::None;
+		// If we can, then we can utilize grouped movement updates to reduce the number of calls to SendPhysicsTransform
+		if (IsUsingDeferredGroupMovement())
+		{
+			// Signal to the USceneComponent that we are moving that this should be in a grouped update
+			// and not apply changes on the worker thread immediately
+			FScopedMovementUpdate MovementUpdate(
+				UpdatedComponent,
+				EScopedUpdate::DeferredGroupUpdates,
+				/*bRequireOverlapsEventFlagToQueueOverlaps*/ true);
 
-			// If we can, then we can utilize grouped movement updates to reduce the number of calls to SendPhysicsTransform
-			if (IsUsingDeferredGroupMovement())
-			{
-				// Signal to the USceneComponent that we are moving that this should be in a grouped update
-				// and not apply changes on the worker thread immediately
-				FScopedMovementUpdate MovementUpdate(
-					UpdatedComponent,
-					EScopedUpdate::DeferredGroupUpdates,
-					/*bRequireOverlapsEventFlagToQueueOverlaps*/ true);
-
-				FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-				UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
-				UpdatedComponent->ComponentVelocity = WorldVelocity;
-			}
-			else
-			{
-				FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-				UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
-				UpdatedComponent->ComponentVelocity = WorldVelocity;
-			}
+			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
+			UpdatedComponent->ComponentVelocity = WorldVelocity;
+		}
+		else
+		{
+			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
+			UpdatedComponent->ComponentVelocity = WorldVelocity;
 		}
 	}
 }
@@ -2331,24 +2328,6 @@ void UMoverComponent::SetUseDeferredGroupMovement(bool bEnable)
 	bUseDeferredGroupMovement = bEnable;
 
 	// TODO update any necessary dependencies as needed
-}
-
-EMoverOperationalMode UMoverComponent::GetOperationalMode() const
-{
-	if (Simulation)
-	{
-		return Simulation->GetOperationalMode();
-	}
-
-	return EMoverOperationalMode::Active;
-}
-
-void UMoverComponent::SetOperationalMode(const EMoverOperationalMode InState)
-{
-	if (Simulation)
-	{
-		Simulation->SetOperationalMode(InState);
-	}
 }
 
 bool UMoverComponent::IsUsingDeferredGroupMovement() const

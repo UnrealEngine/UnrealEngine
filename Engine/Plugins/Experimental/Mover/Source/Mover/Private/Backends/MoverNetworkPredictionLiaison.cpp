@@ -60,26 +60,12 @@ void UMoverNetworkPredictionLiaisonComponent::ProduceInput(const int32 DeltaTime
 
 bool UMoverNetworkPredictionLiaisonComponent::ShouldReconcile(const FMoverSyncState* PredictedState, const FMoverSyncState* AuthorityState) const
 {
-	check(Simulation);
-
-	if (Simulation->CanReconcile())
-	{
-		return PredictedState->ShouldReconcile(*AuthorityState);
-	}
-
-	return false;
+	return PredictedState->ShouldReconcile(*AuthorityState);
 }
 
 bool UMoverNetworkPredictionLiaisonComponent::ShouldReconcile(const FMoverAuxStateContext* PredictedState, const FMoverAuxStateContext* AuthorityState) const
 {
-	check(Simulation);
-
-	if (Simulation->CanReconcile())
-	{
-		return PredictedState->ShouldReconcile(*AuthorityState);
-	}
-
-	return false;
+	return PredictedState->ShouldReconcile(*AuthorityState);
 }
 
 void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)

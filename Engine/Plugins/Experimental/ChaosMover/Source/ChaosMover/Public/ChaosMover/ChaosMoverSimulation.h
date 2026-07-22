@@ -174,9 +174,6 @@ protected:
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& ModeChangedData) override;
 	CHAOSMOVER_API virtual void OnMovementModeChanged(const FMovementModeChangedEventData& ModeChangedData);
 
-	/** Called when the operational mode changes (Active <-> ExternalControl, etc.). */
-	CHAOSMOVER_API virtual void OnOperationalModeChanged(EMoverOperationalMode OldMode, EMoverOperationalMode NewMode) override;
-
 	// Trajectory Prediction
 	CHAOSMOVER_API void BackupState(FChaosMoverPredictionStateBackup& Out) const;
 	CHAOSMOVER_API void RestoreState(const FChaosMoverPredictionStateBackup& In);
@@ -283,7 +280,4 @@ private:
 	// outlives all simulations in the world. nullptr if no subsystem is available.
 	const TArray<FChaosMoverBehaviorEntry>* CachedBehaviors = nullptr;
 	ENetRole OwnerLocalRole = ENetRole::ROLE_None;
-
-	// Keeps track of the replication mode prior to our movement simulation becoming inactive, so it can be restored
-	EPhysicsReplicationMode LastPhysicsRepModeToRestore = EPhysicsReplicationMode::Default;
 };

@@ -59,24 +59,6 @@ enum class EMoverSmoothingMode : uint8
 	VisualComponentOffset,
 };
 
-/** Options for how simulations are driven */
-UENUM(BlueprintType)
-enum class EMoverOperationalMode : uint8
-{
-	/** Default behavior with the movement simulation in control of the actor using server authority + local prediction */
-	Active = 0,
-
-	/** Movement control is ceded to another party, such as a cutscene system. Movement is replicated, but no simulation will run and no corrections will occur */
-	ExternalControl,
-
-	/** Movement is simulated locally, but no corrections will occur. NOT YET IMPLEMENTED. */
-	LocalOnly UMETA(Hidden),
-
-	/** Movement simulation is totally disabled, with no replication. NOT YET IMPLEMENTED. */
-	Disabled UMETA(Hidden),
-};
-
-
 
 // Struct to hold params for when an impact happens. This contains all of the data for impacts including what gets passed to the FMover_OnImpact delegate
 USTRUCT(BlueprintType, meta = (DisplayName = "Impact Data"))

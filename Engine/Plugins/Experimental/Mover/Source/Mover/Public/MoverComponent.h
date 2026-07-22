@@ -925,21 +925,12 @@ public:
 	uint8 bWarnOnExternalMovement : 1 = 1;
 
 	// If enabled, we'll accept any movements from an external system in the next simulation state update
-	UE_DEPRECATED(5.8, "AcceptExternalMovement has been deprecated. External movement will always be accepted. See bWarnOnExternalMovement for detecting when this occurs. See SetOperationalMode for a way to let external systems control movement.")
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover", AdvancedDisplay, meta = (DeprecatedProperty, DeprecationMessage = "External movement will always be accepted. See bWarnOnExternalMovement for detecting when this occurs. See SetOperationalMode for a way to let external systems control movement."))
-	uint8 bAcceptExternalMovement : 1 = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover", AdvancedDisplay)
+	uint8 bAcceptExternalMovement : 1 = 0;
 
 	// If enabled, we'll send inputs along with to sim proxy via the sync state, and they'll be available via GetLastInputCmd. This may be useful for cases where input is used to hint at object state, such as an anim graph. This option is intended to be temporary until all networking backends allow this.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover", AdvancedDisplay, Experimental)
 	uint8 bSyncInputsForSimProxy : 1 = 0;
-
-	/** Returns the current operational mode, indicating how the movement sim drives this object */
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mover")
-	MOVER_API EMoverOperationalMode GetOperationalMode() const;
-
-	/** Sets the operational mode, affecting how the movement sim drives this object. See @EMoverOperationalMode */
-	UFUNCTION(BlueprintCallable, Category = "Mover")
-	MOVER_API void SetOperationalMode(const EMoverOperationalMode InState);
 
 	MOVER_API void SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData);
 
