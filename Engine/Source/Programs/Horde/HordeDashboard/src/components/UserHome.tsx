@@ -24,6 +24,7 @@ import { JobOperationsContextMenu } from "./JobOperationsContextMenu";
 import { PreflightConfigModal } from './preflights/PreflightConfigCheck';
 import { IssueStatusIcon, StepStatusIcon } from "./StatusIcon";
 import { TopNav } from './TopNav';
+import { createJobItemCache } from "../base/utilities/jobItemCache";
 
 type JobItem = {
    key: string;
@@ -60,6 +61,107 @@ const customStyles = mergeStyleSets({
 });
 
 const homeWidth = 1400;
+
+// Stable module-scope objects/caches for the pinned-jobs list so unchanged rows can be memoized
+// (see JobDetailsRow) and Fluent doesn't see fresh prop references each poll. See jobItemCache.
+const getItemKey = (item: JobItem) => item.key;
+const ALWAYS_VIRTUALIZE = () => true;
+const CELL_ABS_STYLE: any = { margin: 0, position: "absolute", top: "50%", left: "50%", msTransform: "translate(-50%, -50%)", transform: "translate(-50%, -50%)" };
+
+// Columns are static (only reference module-scope customStyles), so build once instead of rebuilding
+// and re-decorating them every poll render.
+const buildUserHomeColumns = (): IColumn[] => {
+   let columns: IColumn[] = [
+      { key: 'jobview_column1', name: 'Status', minWidth: 16, maxWidth: 16 },
+      { key: 'jobview_column2', name: 'Change', minWidth: 114, maxWidth: 114 },
+      { key: 'jobview_column3', name: 'Submit', minWidth: 130, maxWidth: 130 },
+      { key: 'jobview_column4', name: 'Labels', minWidth: 320, maxWidth: 320 },
+      { key: 'jobview_column5', name: 'Steps', minWidth: 260, maxWidth: 260 },
+      { key: 'jobview_column6', name: 'StartedBy', minWidth: 140, maxWidth: 140 },
+      { key: 'jobview_column7', name: 'Time', minWidth: 130, maxWidth: 130 },
+      { key: 'jobview_column8', name: 'Dismiss', minWidth: 32, maxWidth: 32 },
+   ];
+
+   return columns.map(c => {
+      c.isResizable = true;
+      c.isPadded = false;
+      c.isMultiline = true;
+      c.isCollapsible = false;
+      c.headerClassName = customStyles.header;
+      c.styles = (props: any): any => {
+         props.cellStyleProps = { ...props.cellStyleProps };
+         props.cellStyleProps.cellLeftPadding = 4;
+         props.cellStyleProps.cellRightPadding = 0;
+      };
+      return c;
+   });
+};
+const userHomeColumns = buildUserHomeColumns();
+
+// Hoisted out of render for a stable component identity across polls (see the JobView note).
+// hordeClasses is passed in since it was captured from render scope.
+const JobLabel: React.FC<{ item: JobItem; label: GetLabelStateResponse; hordeClasses: any }> = React.memo(({ item, label, hordeClasses }) => {
+
+   const defaultLabel = item.job.defaultLabel;
+   const aggregates = item.job.labels;
+
+   // note details may not be loaded here, as only initialized on callout for optimization (details.getLabelIndex(label.Name, label.Category);)
+   const jlabel = aggregates?.find((l, idx) => l.dashboardCategory === label.dashboardCategory && l.dashboardName === label.dashboardName && item.job.labels![idx]?.state !== LabelState.Unspecified);
+   let labelIdx = -1;
+   if (jlabel) {
+      labelIdx = aggregates?.indexOf(jlabel)!;
+   }
+
+   let state: LabelState | undefined;
+   let outcome: LabelOutcome | undefined;
+   if (label === defaultLabel) {
+      state = defaultLabel.state;
+      outcome = defaultLabel.outcome;
+   } else {
+      state = item.job.labels![labelIdx]?.state;
+      outcome = item.job.labels![labelIdx]?.outcome;
+   }
+
+   const color = getLabelColor(state, outcome);
+
+   let url = `/job/${item.job.id}`;
+
+   if (labelIdx >= 0) {
+      url = `/job/${item.job.id}?label=${labelIdx}`;
+   }
+
+   const target = `label_${item.job.id}_${label.dashboardName}_${label.dashboardCategory}`.replace(/ /g, "");
+
+   return <Stack>
+      <div id={target} className="horde-no-darktheme">
+         <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor, fontSize: 9 }} text={label.dashboardName}>
+            {!!color.secondaryColor && <div style={{
+               borderLeft: "10px solid transparent",
+               borderRight: `10px solid ${color.secondaryColor}`,
+               borderBottom: "10px solid transparent",
+               height: 0,
+               width: 0,
+               position: "absolute",
+               right: 0,
+               top: 0,
+               zIndex: 1
+            }} />}
+         </DefaultButton>
+         </Stack>
+         </Link>
+      </div>
+   </Stack>;
+});
+
+// Memoized row wrapper: reference-stable items (per-instance itemCache) let React.memo skip rows
+// whose job didn't change. rowProps identity is ignored; key on the stable item + row background +
+// text color (background parity is visual so it participates in the comparison).
+const JobDetailsRow = React.memo((p: { rowProps: any; item: JobItem; background?: string; textColor: string }) => {
+   const styles = { root: { paddingTop: 8, paddingBottom: 8, backgroundColor: p.background }, cell: { selectors: { "a, a:visited, a:active, a:hover": { color: p.textColor } } } };
+   return <JobOperationsContextMenu job={p.item.job}>
+      <DetailsRow styles={styles} {...p.rowProps} />
+   </JobOperationsContextMenu>;
+}, (a, b) => a.item === b.item && a.background === b.background && a.textColor === b.textColor);
 
 /// Projects
 
@@ -491,6 +593,7 @@ class UserJobsHandler {
 const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ includeOtherPreflights }) => {
 
    const [jobHandler] = useState(new UserJobsHandler())
+   const [itemCache] = useState(() => createJobItemCache<JobItem>())
 
    const { projectStore } = useBackend();
 
@@ -516,7 +619,14 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
 
    let jobs: JobData[] = jobHandler.jobs;
 
-   let jobItems: JobItem[] = jobs.map(j => {
+   // NOTE: unlike the stream views, UserJobsHandler re-fetches EVERY pinned job each poll (getJobsByIds
+   // with no modifiedAfter), so JobData refs are NOT preserved -- these wrappers are rebuilt every poll
+   // and the memoized JobDetailsRow can't skip rows here. This panel's win comes from the static columns
+   // + hoisted JobLabel (no per-poll mergeStyleSets / label remount), not from item reuse. itemCache is
+   // kept for parity with the other views and to hold the array reference stable when the set is
+   // unchanged (e.g. no pinned jobs). `generation` (projectsUpdated) is largely moot given the rebuild.
+   const generation = String(projectStore.projectsUpdated);
+   let jobItems: JobItem[] = itemCache.map(jobs, generation, (j) => {
 
       let startedBy = j.startedByUserInfo?.name ?? "Scheduler";
       if (startedBy.toLowerCase().indexOf("testaccount") !== -1) {
@@ -536,35 +646,7 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
    });
 
 
-   let columns: IColumn[] = [
-      { key: 'jobview_column1', name: 'Status', minWidth: 16, maxWidth: 16 },
-      { key: 'jobview_column2', name: 'Change', minWidth: 114, maxWidth: 114 },
-      { key: 'jobview_column3', name: 'Submit', minWidth: 130, maxWidth: 130 },
-      { key: 'jobview_column4', name: 'Labels', minWidth: 320, maxWidth: 320 },
-      { key: 'jobview_column5', name: 'Steps', minWidth: 260, maxWidth: 260 },
-      { key: 'jobview_column6', name: 'StartedBy', minWidth: 140, maxWidth: 140 },
-      { key: 'jobview_column7', name: 'Time', minWidth: 130, maxWidth: 130 },
-      { key: 'jobview_column8', name: 'Dismiss', minWidth: 32, maxWidth: 32 },
-
-   ];
-
-   columns = columns.map(c => {
-
-      c.isResizable = true;
-      c.isPadded = false;
-      c.isMultiline = true;
-      c.isCollapsible = false;
-      c.headerClassName = customStyles.header;
-
-      c.styles = (props: any): any => {
-         props.cellStyleProps = { ...props.cellStyleProps };
-         props.cellStyleProps.cellLeftPadding = 4;
-         props.cellStyleProps.cellRightPadding = 0;
-      };
-
-      return c;
-
-   })
+   const columns = userHomeColumns;
 
    const renderSteps = (job: JobData) => {
 
@@ -683,14 +765,7 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
 
       const job = item.job;
 
-      const style: any = {
-         margin: 0,
-         position: "absolute",
-         top: "50%",
-         left: "50%",
-         msTransform: "translate(-50%, -50%)",
-         transform: "translate(-50%, -50%)"
-      };
+      const style = CELL_ABS_STYLE;
 
       if (column!.name === "Space") {
          return <div />
@@ -819,9 +894,7 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
             background = dashboard.darktheme ? "#1D2021" : "#FAF9F9";
          }
 
-         return <JobOperationsContextMenu job={item.job}>
-            <DetailsRow styles={{ root: { paddingTop: 8, paddingBottom: 8, backgroundColor: background }, cell: { selectors: { "a, a:visited, a:activem, a:hover": { color: modeColors.text } } } }} {...props} />
-         </JobOperationsContextMenu>
+         return <JobDetailsRow rowProps={props} item={item} background={background} textColor={modeColors.text} />;
       }
       return null;
    };
@@ -837,59 +910,6 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
       return null;
    };
 
-
-   const JobLabel: React.FC<{ item: JobItem; label: GetLabelStateResponse }> = ({ item, label }) => {
-
-      const defaultLabel = item.job.defaultLabel;
-      const aggregates = item.job.labels;
-
-      // note details may not be loaded here, as only initialized on callout for optimization (details.getLabelIndex(label.Name, label.Category);)
-      const jlabel = aggregates?.find((l, idx) => l.dashboardCategory === label.dashboardCategory && l.dashboardName === label.dashboardName && item.job.labels![idx]?.state !== LabelState.Unspecified);
-      let labelIdx = -1;
-      if (jlabel) {
-         labelIdx = aggregates?.indexOf(jlabel)!;
-      }
-
-      let state: LabelState | undefined;
-      let outcome: LabelOutcome | undefined;
-      if (label === defaultLabel) {
-         state = defaultLabel.state;
-         outcome = defaultLabel.outcome;
-      } else {
-         state = item.job.labels![labelIdx]?.state;
-         outcome = item.job.labels![labelIdx]?.outcome;
-      }
-
-      const color = getLabelColor(state, outcome);
-
-      let url = `/job/${item.job.id}`;
-
-      if (labelIdx >= 0) {
-         url = `/job/${item.job.id}?label=${labelIdx}`;
-      }
-
-      const target = `label_${item.job.id}_${label.dashboardName}_${label.dashboardCategory}`.replace(/ /g, "");
-
-      return <Stack>
-         <div id={target} className="horde-no-darktheme">
-            <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor, fontSize: 9 }} text={label.dashboardName}>
-               {!!color.secondaryColor && <div style={{
-                  borderLeft: "10px solid transparent",
-                  borderRight: `10px solid ${color.secondaryColor}`,
-                  borderBottom: "10px solid transparent",
-                  height: 0,
-                  width: 0,
-                  position: "absolute",
-                  right: 0,
-                  top: 0,
-                  zIndex: 1
-               }} />}
-            </DefaultButton>
-            </Stack>
-            </Link>
-         </div>
-      </Stack>;
-   };
 
    const renderLabels = (item: JobItem): JSX.Element => {
 
@@ -927,7 +947,7 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
       const labelStacks = sorted.map(cat => {
 
          const buttons = view.filter(label => label.dashboardCategory === cat).map(label => {
-            return <JobLabel key={`label_${item.job.id}_${label.dashboardName}_${key++}`} item={item} label={label} />;
+            return <JobLabel key={`label_${item.job.id}_${label.dashboardName}_${key++}`} item={item} label={label} hordeClasses={hordeClasses} />;
          });
 
          if (!buttons.length) {
@@ -980,12 +1000,13 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
                      items={jobItems}
                      columns={columns}
                      setKey="set"
+                     getKey={getItemKey}
                      selectionMode={SelectionMode.none}
                      layoutMode={DetailsListLayoutMode.fixedColumns}
                      onRenderDetailsHeader={onRenderDetailsHeader}
                      onRenderItemColumn={renderItem}
                      onRenderRow={renderRow}
-                     onShouldVirtualize={() => true}
+                     onShouldVirtualize={ALWAYS_VIRTUALIZE}
                   />}
                   {!dashboard.pinnedJobsIds.length && <Stack style={{ paddingBottom: 12 }}><Text variant="medium">No jobs are pinned</Text></Stack>}
                </Stack>

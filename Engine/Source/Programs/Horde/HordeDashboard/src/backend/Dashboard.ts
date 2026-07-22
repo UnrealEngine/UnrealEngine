@@ -693,7 +693,7 @@ export class Dashboard {
         if (pref === DashboardPreference.Darktheme) {
             if (value === "true") {
                 localStorage.setItem("horde_darktheme", "true");
-            } else if (value === "true") {
+            } else if (value === "false") {
                 localStorage.setItem("horde_darktheme", "false");
             }
         }

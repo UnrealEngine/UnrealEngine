@@ -18,6 +18,7 @@ import { ChangeButton } from './ChangeButton';
 import { useQuery } from "horde/base/utilities/hooks";
 import { JobOperationsContextMenu } from './JobOperationsContextMenu';
 import { getHordeStyling } from '../styles/Styles';
+import { createJobItemCache, stableArray } from '../base/utilities/jobItemCache';
 
 
 type JobItem = {
@@ -29,6 +30,25 @@ type JobItem = {
 };
 
 let jobItems: JobItem[] = [];
+
+// Stable module-scope objects + caches so unchanged rows can be memoized (see JobDetailsRow) and
+// Fluent's List/DetailsList don't see fresh prop references every poll. See jobItemCache for the
+// reference-stability contract (the poll preserves JobData refs for unchanged jobs).
+const ZERO_MARGIN: any = { margin: 0 };
+const ROW_STACK_STYLE = { marginLeft: 24, marginRight: 24 };
+const ALWAYS_VIRTUALIZE = () => true;
+const getItemKey = (item: JobItem) => item.key;
+const itemCache = createJobItemCache<JobItem>();
+let prevNitems: JobItem[] = [];
+
+// The row styles only vary by modeColors (a process-lifetime singleton), so build once and reuse.
+let jobViewRowStyles: any;
+const getRowStyles = (modeColors: any) => {
+   if (!jobViewRowStyles) {
+      jobViewRowStyles = { root: { paddingTop: 8, paddingBottom: 8, width: "100%" }, cell: { selectors: { "a, a:visited, a:active, a:hover": { color: modeColors.text } } } };
+   }
+   return jobViewRowStyles;
+};
 
 
 type JobGroup = {
@@ -109,6 +129,20 @@ const buildColumns = (jobTab: JobsTabData): IColumn[] => {
 
 };
 
+// Memoize columns by jobTab reference: buildColumns calls mergeStyleSets and allocates fresh IColumn
+// objects; called inline in the DetailsList render it churned merge-styles and bumped the list version
+// every poll. jobTab is stable across data polls.
+let cachedColsTab: JobsTabData | undefined;
+let cachedCols: IColumn[] = [];
+const getColumns = (jobTab: JobsTabData): IColumn[] => {
+   if (cachedColsTab === jobTab) {
+      return cachedCols;
+   }
+   cachedCols = buildColumns(jobTab);
+   cachedColsTab = jobTab;
+   return cachedCols;
+};
+
 let prevGroups: JobGroup[] = [];
 
 const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
@@ -184,11 +218,68 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
 
    prevGroups = groups;
 
+   nitems = stableArray(nitems, prevNitems);
+   prevNitems = nitems;
+
    return [nitems, groups];
 };
 
 const commitCache = new CommitCache();
 const jobHandler = new JobHandler(false, undefined, commitCache);
+
+// Hoisted out of JobList's render so it keeps a stable component identity across polls (defining it
+// inside the observer render created a new type each render → React remounted every label + Fluent
+// restyled from scratch). streamId is passed in since it was captured from render scope.
+const JobLabel: React.FC<{ item: JobItem; column: GetJobsTabLabelColumnResponse; label: GetLabelStateResponse; streamId: string }> = React.memo(({ item, column, label, streamId }) => {
+
+   const defaultLabel = item.job.defaultLabel;
+
+   if (label === defaultLabel && column.category !== "Other" && column.heading !== "Other") {
+      return <div />;
+   }
+
+   const aggregates = item.job.labels;
+
+   // note details may not be loaded here, as only initialized on callout for optimization (details.getLabelIndex(label.Name, label.Category);)
+   const jlabel = aggregates?.find((l, idx) => l.dashboardCategory === label.dashboardCategory && l.dashboardName === label.dashboardName && item.job.labels![idx]?.state !== LabelState.Unspecified);
+   let labelIdx = -1;
+   if (jlabel) {
+      labelIdx = aggregates?.indexOf(jlabel)!;
+   }
+
+   let state: LabelState | undefined;
+   let outcome: LabelOutcome | undefined;
+   if (label === defaultLabel) {
+      state = defaultLabel.state;
+      outcome = defaultLabel.outcome;
+   } else {
+      state = item.job.labels![labelIdx]?.state;
+      outcome = item.job.labels![labelIdx]?.outcome;
+   }
+
+   return <LabelBadge
+      label={{ ...label, state: state!, outcome: outcome! }}
+      jobId={item.job.id}
+      labelIndex={labelIdx}
+      streamId={streamId!}
+      templateId={item.job.templateId!}
+      templateName={item.job.name}
+      change={item.job.change}
+   />;
+
+});
+
+// Memoized row wrapper: the poll re-renders the List, which calls onRenderRow for every visible row,
+// but with reference-stable item objects (itemCache) React.memo short-circuits the whole row subtree
+// for rows whose job did not change. rowProps identity is intentionally ignored (Fluent recreates it
+// each render); we key on the stable item + stable styles. Safe: selectionMode=none, fixedColumns.
+const JobDetailsRow = React.memo((p: { rowProps: any; item: JobItem; styles: any }) => {
+   return <JobOperationsContextMenu job={p.item.job}>
+      <Stack style={ROW_STACK_STYLE}>
+         <DetailsRow styles={p.styles} {...p.rowProps} />
+      </Stack>
+   </JobOperationsContextMenu>;
+}, (a, b) => a.item === b.item && a.styles === b.styles);
 
 const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?: string[] }> = observer(({ tab, filter, aliasTemplates }) => {
 
@@ -257,7 +348,10 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
 
    let jobs = jobHandler.jobs.filter(j => filterJob(j, filter.filterKeyword));
 
-   jobItems = jobs.map(j => {
+   // Reuse wrapper items for unchanged jobs (reference-stable) so the memoized rows can skip
+   // re-rendering on a poll. `generation` covers everything a cell reads that isn't part of `job`.
+   const generation = `${streamId}|${tab}|${jobTab.showNames}|${commitCache.updated}`;
+   jobItems = itemCache.map(jobs, generation, (j) => {
 
       let startedBy = j.startedByUserInfo?.name ?? "Scheduler";
       if (startedBy.toLowerCase().indexOf("testaccount") !== -1) {
@@ -360,54 +454,13 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
 
    };
 
-   const JobLabel: React.FC<{ item: JobItem; column: GetJobsTabLabelColumnResponse; label: GetLabelStateResponse }> = ({ item, column, label }) => {
-
-      const defaultLabel = item.job.defaultLabel;
-
-      if (label === defaultLabel && column.category !== "Other" && column.heading !== "Other") {
-         return <div />;
-      }
-
-      const aggregates = item.job.labels;
-
-      // note details may not be loaded here, as only initialized on callout for optimization (details.getLabelIndex(label.Name, label.Category);)
-      const jlabel = aggregates?.find((l, idx) => l.dashboardCategory === label.dashboardCategory && l.dashboardName === label.dashboardName && item.job.labels![idx]?.state !== LabelState.Unspecified);
-      let labelIdx = -1;
-      if (jlabel) {
-         labelIdx = aggregates?.indexOf(jlabel)!;
-      }
-
-      let state: LabelState | undefined;
-      let outcome: LabelOutcome | undefined;
-      if (label === defaultLabel) {
-         state = defaultLabel.state;
-         outcome = defaultLabel.outcome;
-      } else {
-         state = item.job.labels![labelIdx]?.state;
-         outcome = item.job.labels![labelIdx]?.outcome;
-      }
-
-      return <LabelBadge
-         label={{ ...label, state: state!, outcome: outcome! }}
-         jobId={item.job.id}
-         labelIndex={labelIdx}
-         streamId={streamId!}
-         templateId={item.job.templateId!}
-         templateName={item.job.name}
-         change={item.job.change}
-      />;
-
-   };
-
    function onRenderItemColumnInner(item: JobItem, _index?: number, column?: IColumn) {
 
       const fieldContent = item[column!.fieldName as keyof JobItem] as string;
 
       const jobColumn = item.jobTab?.columns?.find(c => c.heading === column!.key);
 
-      const style: any = {
-         margin: 0,
-      };
+      const style = ZERO_MARGIN;
 
       if (jobColumn?.type === JobsTabColumnType.Parameter) {
          const paramColumn = jobColumn as GetJobsTabParameterColumnResponse;
@@ -531,7 +584,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
                            <JobLabel key={`${item.job.id}_${cat.name}_${label.dashboardName}_${label.dashboardCategory}_${idx}`}
                               item={item}
                               column={labelColumn ?? { heading: "Other", category: "Other" } as GetJobsTabLabelColumnResponse}
-                              label={label} />
+                              label={label} streamId={streamId!} />
                         ))}
                      </div>
                   </React.Fragment>;
@@ -581,11 +634,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
 
          const item = renderItems[props.itemIndex];
 
-         const row = <JobOperationsContextMenu job={item.job}>
-            <Stack style={{ marginLeft: 24, marginRight: 24 }}>
-               <DetailsRow styles={{ root: { paddingTop: 8, paddingBottom: 8, width: "100%" }, cell: { selectors: { "a, a:visited, a:active, a:hover": { color: modeColors.text } } } }} {...props} />
-            </Stack>
-         </JobOperationsContextMenu>;
+         const row = <JobDetailsRow rowProps={props} item={item} styles={getRowStyles(modeColors)} />;
 
          if ((props.itemIndex === renderItems.length - 1) && groups.find(g => !!g.loadJobs)) {
             return <React.Fragment>
@@ -640,13 +689,15 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
                         compact={false}
                         selectionMode={SelectionMode.none}
                         items={renderItems}
-                        columns={buildColumns(jobTab)}
+                        columns={getColumns(jobTab)}
                         layoutMode={DetailsListLayoutMode.fixedColumns}
                         constrainMode={ConstrainMode.unconstrained}
+                        getKey={getItemKey}
+                        setKey="jobView"
                         onRenderRow={onRenderRow}
                         onRenderDetailsHeader={onRenderDetailsHeader}
                         onRenderItemColumn={onRenderItemColumn}
-                        onShouldVirtualize={() => { return true; }}
+                        onShouldVirtualize={ALWAYS_VIRTUALIZE}
                      />
                   </Stack>
                }
