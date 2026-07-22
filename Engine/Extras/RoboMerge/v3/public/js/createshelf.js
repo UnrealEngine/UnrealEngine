@@ -5,7 +5,7 @@ function goHome() {
 }
 
 function shelfVerify() {
-    let queryParams = processQueryParameters(['bot', 'branch', 'cl', 'target'], ['targetStream'])
+    let queryParams = processQueryParameters(['bot', 'branch', 'cl', 'target'], ['targetStream', 'skipAfterShelf'])
     if (!queryParams) return;
 
     let requestedBotName = queryParams["bot"]
@@ -13,6 +13,10 @@ function shelfVerify() {
     let targetBranchName = queryParams["target"]
     let optTargetStreamName = queryParams["targetStream"]
     let requestedBranchCl = parseInt(queryParams["cl"], 10)
+    // 'Shelve & Skip' mode: create the shelf, then skip the merge once the shelf is created
+    // successfully. The skip itself is performed server-side (gated on real shelve success).
+    const skipAfterShelf = queryParams["skipAfterShelf"] === 'true'
+    const actionLabel = skipAfterShelf ? 'Shelve & Skip' : 'Create Shelf'
     
     if (isNaN(requestedBranchCl)) {
         shelfFailure(`CL ${queryParams["cl"]} not a number.`)
@@ -80,7 +84,7 @@ function shelfVerify() {
 
                 workspaceForm.append(
                     clientOptionLabel.prepend(
-                        $(`<input type="radio" class="workspaceRadio" name="workspace" value="${client}">`)
+                        $('<input type="radio" class="workspaceRadio" name="workspace">').attr('value', client)
                     )
                 ).append($('<br>'))
             }
@@ -155,6 +159,11 @@ function shelfVerify() {
                 $('#preview').append(
                     $('<h3 class="centered-text">').text(`Creating shelf in ${targetBranchName}. Please choose one of your workspaces to create the shelf in:`)
                 )
+                if (skipAfterShelf) {
+                    $('#preview').append(
+                        $('<p class="centered-text">').text(`Robomerge will skip the merge of ${requestedBranchCl} to ${targetBranchName} once the shelf is created successfully. You will be notified directly if the shelf cannot be created (the merge will not be skipped).`)
+                    )
+                }
                 if (optTargetStreamName && inexactMatches.length > 0) {
                     // Build the sentence as nodes; optTargetStreamName and
                     // depotPath flow in from URL params and must never reach
@@ -184,20 +193,26 @@ function shelfVerify() {
                     goHome()
                 })
 
-                // Show the acknowledge checkbox option
+                // Acknowledge checkbox is irrelevant for Shelve & Skip (skipping unblocks anyway):
+                // hide it and reword the "What next?" panel in that mode.
                 let acknowledgeCheckbox = $($("input[name='acknowledgeCheckbox']")[0])
-                acknowledgeCheckbox.removeClass('initiallyHidden')
-                // If the conflict is not acknowledged, default to checking this box to acknowledge with creating the shelf
-                acknowledgeCheckbox.prop('checked', !conflictAcknowledged)
+                if (skipAfterShelf) {
+                    acknowledgeCheckbox.prop('checked', false)
+                    $('#acknowledgeCheckboxDiv').addClass('initiallyHidden')
+                    $('#nextStepsDetail').html('Robomerge will run the merge again, create the shelf in the workspace you chose, and then skip the merge so Robomerge can continue. You should receive a notification when the shelf is created. <b>If the shelf cannot be created, the merge will not be skipped and you will be notified directly.</b>')
+                } else {
+                    acknowledgeCheckbox.removeClass('initiallyHidden')
+                    // If the conflict is not acknowledged, default to checking this box to acknowledge with creating the shelf
+                    acknowledgeCheckbox.prop('checked', !conflictAcknowledged)
+                }
 
-                let createShelfButton = $('<button type="button" id="createShelfButton" class="btn btn-lg btn-primary" disabled>').text('Create Shelf').appendTo(buttonDiv)
+                let createShelfButton = $('<button type="button" id="createShelfButton" class="btn btn-lg btn-primary" disabled>').text(actionLabel).appendTo(buttonDiv)
                 workspaceForm.change(function() {
                     // On form change, enable the create shelf button
                     createShelfButton.attr('disabled', false);
                     
                     // Display warning message if the user selects an inexact match for their workspace
-                    const selectedWorkspace = $("input[name='workspace']:checked")[0].value
-                    const selectWorkspaceLabel = $($(`label:contains('${selectedWorkspace}')`)[0])
+                    const selectWorkspaceLabel = $("input[name='workspace']:checked").closest('label')
                     if (selectWorkspaceLabel.hasClass('workspaceInexactMatch')) {
                         $('#inexactWorkspaceWarning').removeClass('initiallyHidden')
                     } else {
@@ -220,7 +235,7 @@ function shelfVerify() {
                         $(radioButton).attr('disabled', true)
                     })
 
-                    createShelfButton.text(`Creating shelf in ${selectedWorkspace}...`)
+                    createShelfButton.text(skipAfterShelf ? `Shelving & skipping in ${selectedWorkspace}...` : `Creating shelf in ${selectedWorkspace}...`)
 
                      // Ensure we still have data since we last verified and displayed the data
                     // (The issue might have been resolved during that time.)
@@ -234,7 +249,7 @@ function shelfVerify() {
                             return
                         }
 
-                        doShelf(data, requestedBranchCl, targetBranchName, selectedWorkspace, acknowledgeWithShelf)
+                        doShelf(data, requestedBranchCl, targetBranchName, selectedWorkspace, acknowledgeWithShelf, skipAfterShelf)
                     })
                 })
             } else {
@@ -287,12 +302,16 @@ function verifyShelfRequest(requestedBotName, requestedBranchName, requestedBran
     return requestedBranch
 }
 
-function doShelf(fullData, branchCl, target, workspace, acknowledgeWithShelf) {
+function doShelf(fullData, branchCl, target, workspace, acknowledgeWithShelf, skipAfterShelf) {
     // Data all verified, time to perform the shelf operation.
     let queryData = {
         cl: branchCl,
         target,
         workspace
+    }
+    // 'Shelve & Skip': the server creates the shelf and, only on success, skips the CL.
+    if (skipAfterShelf) {
+        queryData.skipAfterShelf = 'true'
     }
 
     let branchData = fullData.branch
@@ -304,6 +323,16 @@ function doShelf(fullData, branchCl, target, workspace, acknowledgeWithShelf) {
     let createShelf = nodeAPIOp(botname, branchname, '/create_shelf?' + toQuery(queryData))
     createShelf.done(function(_success) {
         $('#preview').hide()
+
+        // Shelve & Skip: the skip is performed server-side once the shelf is confirmed created,
+        // so there is no separate acknowledge step here.
+        if (skipAfterShelf) {
+            shelfSuccess(`${fullData.user.displayName} successfully queued CL ${branchCl} for shelf creation in workspace "${workspace}". ` +
+                `Robomerge will skip the merge to ${target} once the shelf is created successfully. ` +
+                `If the shelf cannot be created, the merge will not be skipped and you will be notified directly.`)
+            return
+        }
+
         let successMsg = `${fullData.user.displayName} successfully queued CL ${branchCl} for reconsideration. The shelf will appear in workspace "${workspace}"`
         
         // If we're set to acknowledge after the shelf is created, do so now
@@ -322,9 +351,11 @@ function doShelf(fullData, branchCl, target, workspace, acknowledgeWithShelf) {
     }).fail(function(jqXHR, _textStatus, errMsg) {
         $('#preview').hide()
         const errText = `${jqXHR && jqXHR.status ? jqXHR.status + ": " : ""}${jqXHR && jqXHR.responseText ? jqXHR.responseText : errMsg}`
-        let shelfFailureAlert = `An error was encountered reconsidering CL ${branchCl}. No shelf was created. Error message: "${errText}"`
+        let shelfFailureAlert = skipAfterShelf
+            ? `An error was encountered processing the Shelve & Skip of CL ${branchCl}. No shelf was created and the merge was not skipped. Error message: "${errText}"`
+            : `An error was encountered reconsidering CL ${branchCl}. No shelf was created. Error message: "${errText}"`
 
-        if (acknowledgeWithShelf) {
+        if (!skipAfterShelf && acknowledgeWithShelf) {
             shelfFailureAlert += "  Acknowledge operation skipped due to error."
         }
 

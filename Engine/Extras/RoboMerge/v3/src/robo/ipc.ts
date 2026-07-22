@@ -743,8 +743,11 @@ export class IPC {
 				return { statusCode: 400, message: 'No conflicts found.' }
 			}
 
+			// 'Shelve & Skip': once the shelf is created successfully, the edge bot also skips the CL
+			const skipAfterShelf = query.skipAfterShelf === 'true'
+
 			// Attempt to create shelf
-			operationResult = bot.createShelf(query.who, workspace, cl, target)
+			operationResult = bot.createShelf(query.who, workspace, cl, target, skipAfterShelf)
 			if (operationResult.success) {
 				return { statusCode: 200, message: 'ok' }
 			}

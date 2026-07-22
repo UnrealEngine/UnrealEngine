@@ -818,6 +818,11 @@ export class BotNotifications implements BotEventHandler {
 		if (conflictUrls.createShelfUrl) {
 			buttons.push(this.makeInteractiveButton(`Create Shelf in ${targetBranch}`, 'create_shelf', params, 'primary'))
 		}
+		// Shelve & Skip: create a shelf then skip the merge once the shelf is created
+		// successfully. Only offered when both shelving and skipping are available.
+		if (conflictUrls.createShelfUrl && conflictUrls.skipUrl) {
+			buttons.push(this.makeInteractiveButton(`Shelve on ${targetBranch} and Skip`, 'shelve_and_skip', params, 'primary'))
+		}
 		if (conflictUrls.skipUrl) {
 			buttons.push(this.makeInteractiveButton(`Skip Merge to ${targetBranch}`, 'skip', params))
 		}
@@ -1292,6 +1297,12 @@ export class BotNotifications implements BotEventHandler {
 			// Create Shelf (workspace selected via modal)
 			if (conflictUrls.createShelfUrl) {
 				buttons.push(this.makeInteractiveButton(`Create Shelf in ${targetBranch}`, 'create_shelf', params, 'primary'))
+			}
+
+			// Shelve & Skip: create a shelf then skip the merge once the shelf is created
+			// successfully. Only offered when both shelving and skipping are available.
+			if (conflictUrls.createShelfUrl && conflictUrls.skipUrl) {
+				buttons.push(this.makeInteractiveButton(`Shelve on ${targetBranch} and Skip`, 'shelve_and_skip', params, 'primary'))
 			}
 
 			// Skip

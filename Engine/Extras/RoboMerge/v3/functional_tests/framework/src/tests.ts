@@ -51,6 +51,8 @@ import { ReconsiderConflictMixedPinning } from './tests/reconsider-conflict-mixe
 import { RejectTextConflictStomp } from './tests/reject-text-conflict-stomp'
 import { RequestShelf } from './tests/request-shelf'
 import { RequestShelfIndirectTarget } from './tests/request-shelf-indirect-target'
+import { ShelveAndSkip } from './tests/shelve-and-skip'
+import { ShelveAndSkipDisallowed } from './tests/shelve-and-skip-disallowed'
 import { ResolveAfterSkip } from './tests/resolve-after-skip'
 import { RespectStreamPath } from './tests/respect-stream-path'
 import { SkipIfUnchanged } from './tests/skip-if-unchanged'
@@ -222,6 +224,8 @@ async function go() {
 
 		new RequestShelf(p4),
 		new RequestShelfIndirectTarget(p4),
+		new ShelveAndSkip(p4),
+		new ShelveAndSkipDisallowed(p4),
 		new ResolveAfterSkip(p4),
 		new RespectStreamPath(p4),
 		new SyntaxErrorOnUnknownBranch(p4),	// 20
