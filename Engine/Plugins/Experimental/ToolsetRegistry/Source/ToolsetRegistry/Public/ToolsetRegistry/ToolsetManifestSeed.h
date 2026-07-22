@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Engine/DataAsset.h"
+#include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
 #include "ToolsetManifestSeed.generated.h"
@@ -18,14 +18,14 @@
  * sibling package at /<PluginName>/ToolsetManifestSeed/_Generated_/ToolsetManifest.
  *
  * Editor-only toolset plugins that never load in a cooked runtime do NOT need a seed asset.
-*
+ *
  * Not intended to be created through the Content Browser -- ToolsetRegistryEditor auto-creates
  * the asset (unsaved) in the correct location when a plugin registers cooked-runtime toolsets
  * without one. The developer then just needs to save + commit it. See
  * FToolsetRegistryEditorModule::StartupModule for the auto-create logic.
  */
 UCLASS(MinimalAPI)
-class UToolsetManifestSeed : public UDataAsset
+class UToolsetManifestSeed : public UObject
 {
 	GENERATED_BODY()
 };

@@ -14,6 +14,7 @@ class FPerfToolsetModule : public IModuleInterface
 	{
 		UToolsetRegistry::RegisterToolsetClass(UStatsToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UGpuProfilerToolset::StaticClass());
+		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("PerfToolset"));
 	}
 
 	void ShutdownModule()

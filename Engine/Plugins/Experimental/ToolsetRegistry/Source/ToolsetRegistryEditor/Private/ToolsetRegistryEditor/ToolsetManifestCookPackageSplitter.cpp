@@ -53,7 +53,11 @@ public:
 	virtual FGenerationManifest ReportGenerationManifest(const UPackage* OwnerPackage, const UObject* OwnerObject) override
 	{
 		FGenerationManifest Manifest;
-		Manifest.bCookSaveGeneratorPackage = false;
+		// Persist the (empty) seed alongside the generated manifest so downstream cook-output
+		// consumers (validation/moderation containers, headless CLI tools) can resolve
+		// /<PluginName>/ToolsetManifestSeed via FPackageName::DoesPackageExist without needing
+		// source content mounted.
+		Manifest.bCookSaveGeneratorPackage = true;
 
 		const FName PluginName = UE::ToolsetRegistry::Private::GetOwningPluginName(OwnerPackage);
 		if (PluginName.IsNone() || !IPluginManager::Get().FindPlugin(PluginName.ToString()).IsValid())
