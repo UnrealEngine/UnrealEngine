@@ -17,6 +17,19 @@
 #include "UObject/RemoteExecutor.h"
 #endif
 
+// FIX (behind CVar, default off): an override-add array element that actually corresponds to an archetype
+// element (its value's archetype is the next archetype default) must consume that archetype default from the
+// pairing cursor. Otherwise an interior add desyncs the cursor and a following inherited element pairs with -
+// and is instanced against - the add element's archetype template, producing a duplicate instanced subobject
+// and dropping the inherited element. 0 = stock behaviour.
+static int32 GConsumeArchetypeDefaultForCorrespondingAdd = 0;
+static FAutoConsoleVariableRef CVarConsumeArchetypeDefaultForCorrespondingAdd(
+	TEXT("OverridableSerialization.ConsumeArchetypeDefaultForCorrespondingAdd"),
+	GConsumeArchetypeDefaultForCorrespondingAdd,
+	TEXT("When an override-add array element corresponds to an archetype element, consume that archetype default so following inherited elements stay aligned to their own archetype templates (prevents duplicate instanced subobjects). 0 = stock behaviour."),
+	ECVF_Default
+);
+
 namespace PropertyArray_Private
 {
 	/** Returns the override operation of the instance for the given array element. */
@@ -1436,6 +1449,38 @@ void FArrayProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNo
 		{
 			uint8* Value = ArrayHelper.GetRawPtr(ElementIndex);
 			uint8* DefaultValue = nullptr;
+			// FIX: if this override-add element is really an archetype element re-recorded (its value's archetype is
+			// the next archetype default), consume that default now so a following inherited element does not pair
+			// with it and get instanced against this add element's archetype template - which would produce a
+			// duplicate instanced subobject and drop the inherited element. Fail-safe: if the correspondence does
+			// not hold (e.g. a genuine new add, or no archetype), the cursor is left untouched (stock behaviour).
+			if (GConsumeArchetypeDefaultForCorrespondingAdd != 0
+				&& DefaultData
+				&& OverrideOperation != EOverriddenPropertyOperation::Replace
+				&& ElementOverrideOp == EOverriddenPropertyOperation::Add)
+			{
+				if (const FObjectPropertyBase* const AddInnerObjProp = CastField<FObjectPropertyBase>(Inner))
+				{
+					if (UObject* const AddValueObject = AddInnerObjProp->GetObjectPropertyValue(Value))
+					{
+						// Peek the next non-override-removed archetype default (mirrors the consuming walk below).
+						int32 PeekDefaultIndex = DefaultElementIndex;
+						uint8* PeekDefaultValue = nullptr;
+						do
+						{
+							PeekDefaultValue = PeekDefaultIndex < DefaultArrayHelper.Num() ? DefaultArrayHelper.GetRawPtr(PeekDefaultIndex) : nullptr;
+							++PeekDefaultIndex;
+						} while (PeekDefaultValue && GetElementOverride(PeekDefaultValue, Inner, OverrideNode) == EOverriddenPropertyOperation::Remove);
+
+						UObject* const PeekDefaultObject = PeekDefaultValue ? AddInnerObjProp->GetObjectPropertyValue(PeekDefaultValue) : nullptr;
+						if (PeekDefaultObject != nullptr && AddValueObject->GetArchetype() == PeekDefaultObject)
+						{
+							DefaultElementIndex = PeekDefaultIndex;
+						}
+					}
+				}
+			}
+
 			if (DefaultData && OverrideOperation != EOverriddenPropertyOperation::Replace &&
 				GetElementOverride(Value, Inner, OverrideNode) != EOverriddenPropertyOperation::Add)
 			{
