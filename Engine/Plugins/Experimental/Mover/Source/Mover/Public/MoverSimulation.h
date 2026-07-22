@@ -55,6 +55,29 @@ public:
 	virtual bool HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch) const { return false; }
 	virtual void CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch = false) {}
 
+	/** Returns the current operational mode */
+	EMoverOperationalMode GetOperationalMode() const { return OperationalMode; }
+
+	/** Sets the operational mode. Calls OnOperationalModeChanged if the mode changes. */
+	void SetOperationalMode(const EMoverOperationalMode InState)
+	{
+		if (OperationalMode != InState)
+		{
+			const EMoverOperationalMode PrevMode = OperationalMode;
+			OperationalMode = InState;
+			OnOperationalModeChanged(PrevMode, InState);
+		}
+	}
+
+	/** Called when OperationalMode changes. Override to react to mode transitions. */
+	virtual void OnOperationalModeChanged(EMoverOperationalMode OldMode, EMoverOperationalMode NewMode) {}
+
+	/** Returns true if OperationalMode is set to Active */
+	bool IsActive() const { return OperationalMode == EMoverOperationalMode::Active; }
+
+	/** Returns true if this simulation should be considered for reconciliation (corrections) */
+	UE_API virtual bool CanReconcile() const;
+
 	// Registers a new movement mode for use in the simulation.
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (BlueprintThreadSafe))
 	virtual void RegisterMovementMode(FModeRegistrationParams ModeRegisterParams) {}
@@ -126,6 +149,9 @@ protected:
 	TObjectPtr<URollbackBlackboard> RollbackBlackboard = nullptr;
 
 	FRollbackBlackboardSimWrapper RollbackBlackboardSimWrapper;
+
+	/** The current operational mode for this simulation */
+	EMoverOperationalMode OperationalMode = EMoverOperationalMode::Active;
 
 	/** Override to react to simulation events immediately when they are added (e.g. handling mode changes on the sim thread). */
 	virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) {}
