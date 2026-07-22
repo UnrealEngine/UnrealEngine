@@ -88,6 +88,14 @@ class UAnimBoneCompressionCodec_ACLDatabase : public UAnimBoneCompressionCodec_A
 	virtual TUniquePtr<ICompressedAnimData> AllocateAnimData() const override;
 	virtual void ByteSwapIn(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryReader& MemoryStream) const override;
 	virtual void ByteSwapOut(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryWriter& MemoryStream) const override;
+	virtual bool SupportsPoseFormat(EAnimationPoseFormatType FormatType) const override;
 	virtual void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs, TArrayView<FTransform>& OutAtoms) const override;
+	virtual void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const UE::Anim::FAnimPoseDecompressionData& DecompressionData) const override;
 	virtual void DecompressBone(FAnimSequenceDecompressionContext& DecompContext, int32 TrackIndex, FTransform& OutAtom) const override;
+
+	// Indirection functions to support multiple output pose formats
+	using DecompressionSettingsType = UEDefaultDBDecompressionSettings;
+	using AnimDataType = FACLDatabaseCompressedAnimData;
+	ACLPLUGIN_API bool InitializeDecompressionContext(const FACLCompressedAnimDataBase& AnimData, acl::decompression_context<DecompressionSettingsType>& ACLContext) const;
+	static ACLPLUGIN_API FDecompressionFun DecompressionFunMap[NUM_ANIMATION_POSE_FORMAT_TYPES];
 };

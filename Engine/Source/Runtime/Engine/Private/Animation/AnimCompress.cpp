@@ -8,6 +8,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "Misc/MessageDialog.h"
+#include "Animation/AnimBoneDecompressionData.h"
 #include "Animation/AnimSequenceDecompressionContext.h"
 #include "Misc/FeedbackContext.h"
 #include "AnimationUtils.h"
@@ -703,6 +704,12 @@ void UAnimCompress::ByteSwapOut(ICompressedAnimData& AnimData, TArrayView<uint8>
 	static_cast<FUECompressedAnimData&>(AnimData).ByteSwapOut(CompressedData, MemoryStream);
 }
 
+bool UAnimCompress::SupportsPoseFormat(EAnimationPoseFormatType FormatType) const
+{
+	// Legacy engine codecs only support the AnimBP format
+	return FormatType == EAnimationPoseFormatType::AnimBP;
+}
+
 void UAnimCompress::DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs, TArrayView<FTransform>& OutAtoms) const
 {
 	const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
@@ -716,6 +723,26 @@ void UAnimCompress::DecompressPose(FAnimSequenceDecompressionContext& DecompCont
 	if (AnimData.CompressedScaleOffsets.IsValid())
 	{
 		AnimData.ScaleCodec->GetPoseScales(OutAtoms, ScalePairs, DecompContext);
+	}
+}
+
+void UAnimCompress::DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const UE::Anim::FAnimPoseDecompressionData& DecompressionData) const
+{
+	checkf(DecompressionData.GetPoseFormat() == EAnimationPoseFormatType::AnimBP, TEXT("Only the AnimBP pose format is supported."));
+
+	TArrayView<FTransform> OutAtoms = MakeArrayView((FTransform*)DecompressionData.GetPoseBufferData(), DecompressionData.GetNumBones());
+
+	const FUECompressedAnimData& AnimData = static_cast<const FUECompressedAnimData&>(DecompContext.CompressedAnimData);
+
+	AnimData.TranslationCodec->GetPoseTranslations(OutAtoms, DecompressionData.GetTranslationPairs(), DecompContext);
+
+	AnimData.RotationCodec->GetPoseRotations(OutAtoms, DecompressionData.GetRotationPairs(), DecompContext);
+
+	// Scale can be stripped when it is trivial and equal to the bind pose
+	// When this is the case, we assume that the output pose has already been populated with the bind pose
+	if (AnimData.CompressedScaleOffsets.IsValid())
+	{
+		AnimData.ScaleCodec->GetPoseScales(OutAtoms, DecompressionData.GetScalePairs(), DecompContext);
 	}
 }
 
