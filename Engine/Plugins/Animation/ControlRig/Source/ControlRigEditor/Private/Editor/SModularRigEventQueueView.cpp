@@ -15,6 +15,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Dialog/SCustomDialog.h"
 #include "ControlRigEditor.h"
+#include "ControlRigEditorAsset.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 
 #define LOCTEXT_NAMESPACE "SModularRigEventQueueView"
@@ -457,6 +458,7 @@ void SModularRigEventQueueView::HandleModularRigModelModified(EModularRigNotific
 			if (Entry->Module.GetModuleName() == InModuleReference->GetName())
 			{
 				TreeView->SetItemSelection(Entry, true, ESelectInfo::Type::Direct);
+				TreeView->RequestScrollIntoView(Entry);
 			}
 		}
 	}
@@ -467,6 +469,7 @@ void SModularRigEventQueueView::HandleModularRigModelModified(EModularRigNotific
 			if (Entry->Module.GetModuleName() == InModuleReference->GetName())
 			{
 				TreeView->SetItemSelection(Entry, false, ESelectInfo::Type::Direct);
+				TreeView->RequestScrollIntoView(Entry);
 			}
 		}
 	}
@@ -500,12 +503,12 @@ void SModularRigEventQueueView::HandlePreviewHostUpdated(IRigVMEditor* InEditor)
 		OnControlRigExecutedHandle = ModularRig->OnExecuted_AnyThread().AddSP(this, &SModularRigEventQueueView::HandleModularRigExecuted);
 		RefreshTreeView(ModularRig);
 
-		if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(ModularRig->GetClass()->ClassGeneratedBy))
+		if (FControlRigAssetInterfacePtr ControlRigAsset = FControlRigAssetInterfacePtr(InEditor->GetRigVMAssetInterface().GetObject()))
 		{
-			if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
+			if (UModularRigController* Controller = ControlRigAsset->GetModularRigController())
 			{
 				WeakModularRigController = Controller;
-				Controller->OnModified().AddSP(this, &SModularRigEventQueueView::HandleModularRigModelModified);
+				OnModularRigModelModifiedHandle = Controller->OnModified().AddSP(this, &SModularRigEventQueueView::HandleModularRigModelModified);
 			}
 		}
 	}
