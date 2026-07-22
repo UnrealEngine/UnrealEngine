@@ -78,7 +78,7 @@ namespace UE::AIAssistant
 
 		ObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(
 			this, &FAgentUndoManager::HandleObjectsReinstanced);
-		PreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(
+		PreBeginPIEHandle = UE::Editor::PIE::OnPreBegin.AddRaw(
 			this, &FAgentUndoManager::HandlePreBeginPIE);
 		MapChangeHandle = FEditorDelegates::MapChange.AddRaw(
 			this, &FAgentUndoManager::HandleMapChange);
@@ -93,7 +93,7 @@ namespace UE::AIAssistant
 		check(IsInGameThread());
 
 		FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReinstancedHandle);
-		FEditorDelegates::PreBeginPIE.Remove(PreBeginPIEHandle);
+		UE::Editor::PIE::OnPreBegin.Remove(PreBeginPIEHandle);
 		FEditorDelegates::MapChange.Remove(MapChangeHandle);
 		FEditorDelegates::OnMapOpened.Remove(MapOpenedHandle);
 		FCoreUObjectDelegates::OnPackageReloaded.Remove(PackageReloadedHandle);
