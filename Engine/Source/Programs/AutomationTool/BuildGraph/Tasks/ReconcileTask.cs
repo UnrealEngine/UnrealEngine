@@ -36,6 +36,15 @@ namespace AutomationTool.Tasks
 		public string Directories { get; set; }
 
 		/// <summary>
+		/// Optional Perforce-style typemap applied to the reconciled files before submit, so that
+		/// specific paths get a chosen filetype (for example, to set the execute bit on Unix binaries).
+		/// Each entry is "&lt;filetype&gt; &lt;file pattern&gt;"; entries are delimited by ';' or newlines.
+		/// Example: "binary+x //.../bin/...". Later entries take precedence, matching 'p4 typemap'.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string TypeMap { get; set; }
+
+		/// <summary>
 		/// The workspace name. If specified, a new workspace will be created using the given stream and root directory to submit the files. If not, the current workspace will be used.
 		/// </summary>
 		[TaskParameter(Optional=true)]
@@ -164,6 +173,9 @@ namespace AutomationTool.Tasks
 					}
 					else
 					{
+						// Apply the optional typemap (e.g. set binary+x on executables) before submitting.
+						ApplyTypeMap(submitP4, newCL);
+
 						// Submit it
 						submitP4.Submit(newCL, out int submittedCL, Force: _parameters.Force);
 						if (submittedCL <= 0)
@@ -185,6 +197,46 @@ namespace AutomationTool.Tasks
 				throw new AutomationException(ex.ErrorCode, ex, ex.Message) { OutputFormat = AutomationExceptionOutputFormat.Silent };
 			}
 			return Task.CompletedTask;
+		}
+
+		/// <summary>
+		/// Applies a Perforce-style typemap to files already open in the changelist, using
+		/// 'p4 reopen -t' so matching paths get the requested filetype (for example binary+x). Typing
+		/// failures (such as a pattern matching files open for delete) are logged and skipped rather
+		/// than aborting the submit.
+		/// </summary>
+		void ApplyTypeMap(P4Connection p4, int changelist)
+		{
+			if (String.IsNullOrEmpty(_parameters.TypeMap))
+			{
+				return;
+			}
+
+			foreach (string rawEntry in _parameters.TypeMap.Split(';', StringSplitOptions.RemoveEmptyEntries))
+			{
+				string entry = rawEntry.Trim();
+				if (entry.Length == 0)
+				{
+					continue;
+				}
+
+				int split = entry.IndexOf(' ');
+				string fileType = (split < 0) ? entry : entry.Substring(0, split).Trim();
+				string pattern = (split < 0) ? "" : entry.Substring(split + 1).Trim();
+				if (fileType.Length == 0 || pattern.Length == 0)
+				{
+					throw new AutomationException("Invalid TypeMap entry '{0}': expected '<filetype> <file pattern>'.", entry);
+				}
+
+				try
+				{
+					p4.Reopen(changelist, String.Format("-t \"{0}\" \"{1}\"", fileType, pattern), AllowSpew: _parameters.P4Verbose);
+				}
+				catch (P4Exception ex)
+				{
+					Logger.LogWarning("Could not apply typemap entry '{FileType} {Pattern}': {Message}", fileType, pattern, ex.Message);
+				}
+			}
 		}
 
 		/// <summary>

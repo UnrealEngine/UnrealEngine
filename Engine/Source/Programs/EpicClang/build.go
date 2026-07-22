@@ -136,9 +136,12 @@ var (
 		CarefullyRedistLinux: "${CarefullyRedist}/Linux_x64/v25_clang-18.1.0-rockylinux8",
 		VSInclude:            "${CarefullyRedist}/Win64/VS2022/14.38.33130/INCLUDE",
 		WindowsKitInclude:    "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/include/10.0.22621.0",
-		// arm64 import libraries, used only when cross-building the Windows arm64
-		// host toolchain. The VS/Windows-Kit include directories above are
-		// architecture independent and are reused for every Windows host.
+		// Per-architecture import libraries, passed as explicit /libpath: flags so
+		// the link does not depend on an ambient LIB env var. x64 is always
+		// required; arm64 is only needed when cross-building the arm64 host.
+		VSLibX64:               "${CarefullyRedist}/Win64/VS2022/14.38.33130/lib/x64",
+		WindowsKitLibUcrtX64:   "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/lib/10.0.22621.0/ucrt/x64",
+		WindowsKitLibUmX64:     "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/lib/10.0.22621.0/um/x64",
 		VSLibArm64:             "${CarefullyRedist}/Win64/VS2022/14.38.33130/lib/arm64",
 		WindowsKitLibUcrtArm64: "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/lib/10.0.22621.0/ucrt/arm64",
 		WindowsKitLibUmArm64:   "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/lib/10.0.22621.0/um/arm64",
@@ -242,6 +245,9 @@ type RootPaths struct {
 	CarefullyRedistLinux   string
 	VSInclude              string
 	WindowsKitInclude      string
+	VSLibX64               string
+	WindowsKitLibUcrtX64   string
+	WindowsKitLibUmX64     string
 	VSLibArm64             string
 	WindowsKitLibUcrtArm64 string
 	WindowsKitLibUmArm64   string
@@ -328,6 +334,7 @@ flags:
 	buildType := flag.String("build", "RELEASE", "the cmake build type to use (e.g. RELEASE, DEBUG, etc)")
 	llvmVersionsToBuildStr := flag.String("version", "all", "a comma separated list of LLVM versions to build/test/deploy. Possible versions: "+fmt.Sprint(allLLVMVersions))
 	forceDeploy := flag.Bool("force-deploy", false, "deploy even if the build type is not RELEASE")
+	skipP4Reconcile := flag.Bool("skip-p4-reconcile", false, "skip the p4 reconcile and file-type steps in deploy; use when a later step (e.g. the BuildGraph <Reconcile> task) owns p4 submission")
 	flag.Parse()
 
 	// Parse llvmVersionsToBuildStr.
@@ -440,12 +447,13 @@ flags:
 
 	// Construct the builder and build each LLVM version.
 	b := Builder{
-		isVerbose:      *isVerbose,
-		actions:        actions,
-		forceDeploy:    *forceDeploy,
-		tools:          tools,
-		paths:          rootPaths,
-		cmakeBuildType: strings.ToLower(*buildType),
+		isVerbose:       *isVerbose,
+		actions:         actions,
+		forceDeploy:     *forceDeploy,
+		skipP4Reconcile: *skipP4Reconcile,
+		tools:           tools,
+		paths:           rootPaths,
+		cmakeBuildType:  strings.ToLower(*buildType),
 	}
 
 	fmt.Printf("Running actions %v for %v\n", actions, llvmVersionsToBuild)
@@ -496,14 +504,15 @@ func (v Actions) String() string {
 }
 
 type Builder struct {
-	isVerbose      bool
-	actions        Actions
-	forceDeploy    bool
-	tools          Tools
-	paths          RootPaths
-	err            error
-	stepDepth      int
-	cmakeBuildType string // debug, release, etc
+	isVerbose       bool
+	actions         Actions
+	forceDeploy     bool
+	skipP4Reconcile bool
+	tools           Tools
+	paths           RootPaths
+	err             error
+	stepDepth       int
+	cmakeBuildType  string // debug, release, etc
 }
 
 func (v LLVMVersion) name() string   { return fmt.Sprintf("llvm-%d", v.number) }
@@ -1287,6 +1296,9 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		`-DEPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
 		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
 		`-DLLVM_APPEND_VC_REV=OFF`,
+
+		// Pin Python so configure does not rely on one being on PATH.
+		`-DPython3_EXECUTABLE=` + b.tools.python,
 	}
 
 	if target.os == osLinux {
@@ -1335,11 +1347,12 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			` -Xclang -fdebug-prefix-map=` + b.paths.UESdksRoot + `/=sdk/` +
 			` -Xclang -fdebug-prefix-map=` + nativeSdkRoot + `\=sdk/`
 
-		cxxFlags := `/X`
+		sysIncludeFlags := `/X`
 		for _, inc := range b.windowsSystemIncludes() {
-			cxxFlags += ` /imsvc "` + inc + `"`
+			sysIncludeFlags += ` /imsvc "` + inc + `"`
 		}
-		cxxFlags += reproducibleFlags
+		cFlags := sysIncludeFlags + reproducibleFlags
+		cxxFlags := sysIncludeFlags + reproducibleFlags
 		// Reproducible PE timestamps (content hash, not wall-clock time) for both
 		// .exe and .dll outputs, and embed only the PDB basename (rather than the
 		// absolute build path) into the IMAGE_DEBUG directory's RSDS entry.
@@ -1364,7 +1377,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			// compiler).
 			`-DCMAKE_ASM_MASM_COMPILER=${Bootstrap}/bin/llvm-ml.exe`,
 			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
-			`-DCMAKE_C_FLAGS=`+reproducibleFlags,
+			`-DCMAKE_C_FLAGS=`+cFlags,
 			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
 		)
 
@@ -1394,6 +1407,10 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 				`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
 			)
 		} else {
+			// Native x64 target. Pass the x64 import-library paths explicitly.
+			x64LibPaths := b.x64WindowsLibPaths()
+			exeLinkerFlags += x64LibPaths
+			sharedLinkerFlags += x64LibPaths
 			cmakeArgs = append(cmakeArgs, `-DCMAKE_ASM_MASM_FLAGS=-m64`)
 		}
 
@@ -1463,6 +1480,14 @@ func (b *Builder) windowsSystemIncludes() []string {
 		b.paths.WindowsKitInclude + `/um`,
 		b.paths.WindowsKitInclude + `/winrt`,
 	}
+}
+
+// x64WindowsLibPaths returns the lld-link /libpath: flags for the native x64
+// Windows CRT and SDK import libraries. These paths are required for every
+// build and validated up-front in run(), so no point-of-use check is needed.
+func (b *Builder) x64WindowsLibPaths() string {
+	return fmt.Sprintf(` /libpath:"%v" /libpath:"%v" /libpath:"%v"`,
+		b.paths.VSLibX64, b.paths.WindowsKitLibUcrtX64, b.paths.WindowsKitLibUmX64)
 }
 
 // arm64WindowsLibPaths validates that the arm64 Windows import libraries are
@@ -1556,6 +1581,9 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		`-DEPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
 		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
 		`-DLLVM_APPEND_VC_REV=OFF`,
+
+		// Pin Python so configure does not rely on one being on PATH.
+		`-DPython3_EXECUTABLE=` + b.tools.python,
 	}
 	// Cross builds (Linux, and Windows arm64) consume the native LLVM build
 	// tools (tblgen, etc.) from the natively-built Windows x64 clang build.
@@ -1601,11 +1629,14 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		//                                   .obj.
 		reproFlags := `/Brepro -ffile-compilation-dir=. -gno-codeview-command-line`
 
-		cFlags := reproFlags
-		cxxFlags := reproFlags + ` /X`
+		// /X ignores ambient INCLUDE; /imsvc pins the SDK headers. Both C and C++
+		// need it so C sources find system headers on clean agents.
+		sysIncludeFlags := ` /X`
 		for _, inc := range b.windowsSystemIncludes() {
-			cxxFlags += ` /imsvc "` + inc + `"`
+			sysIncludeFlags += ` /imsvc "` + inc + `"`
 		}
+		cFlags := reproFlags + sysIncludeFlags
+		cxxFlags := reproFlags + sysIncludeFlags
 		cxxFlags += " -Wno-microsoft-unqualified-friend"
 		cxxFlags += " -Wno-microsoft-template"
 
@@ -1688,7 +1719,10 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 				`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/arm64/Release/zlibstatic.lib`,
 			)
 		} else {
-			// Native x64 host.
+			// Native x64 host. Pass the x64 import-library paths explicitly.
+			x64LibPaths := b.x64WindowsLibPaths()
+			exeLinkerFlags += x64LibPaths
+			sharedLinkerFlags += x64LibPaths
 			cmakeArgs = append(cmakeArgs,
 				`-DCMAKE_ASM_MASM_FLAGS=-m64`,
 				`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/Release/zlibstatic.lib`,
@@ -2085,28 +2119,32 @@ func (b *Builder) deploy() error {
 		}
 	}
 
-	// Reconcile the deploy directories
-	for _, deployDir := range deployDirs {
-		if err := b.p4Reconcile(deployDir); err != nil {
-			return err
+	// Open and type the deploy dirs in p4 so a manual/local deploy leaves a submittable
+	// changelist. Skipped with -skip-p4-reconcile (e.g. CI), where a BuildGraph <Reconcile> owns it.
+	if !b.skipP4Reconcile {
+		// Reconcile the deploy directories
+		for _, deployDir := range deployDirs {
+			if err := b.p4Reconcile(deployDir); err != nil {
+				return err
+			}
 		}
-	}
 
-	// Set the executable file type on all the deployed host binaries.
-	for _, llvmVersion := range allLLVMVersions {
-		if !llvmVersion.deployToP4 {
-			continue
-		}
-		for _, host := range hostsToBuild {
-			files, err := filepath.Glob(path.Join(b.hostBinDir(host, llvmVersion), "*"))
-			if err != nil {
-				return fmt.Errorf("failed to glob executables:\n%w", err)
+		// Set the executable file type on all the deployed host binaries.
+		for _, llvmVersion := range allLLVMVersions {
+			if !llvmVersion.deployToP4 {
+				continue
 			}
-			if len(files) == 0 {
-				return fmt.Errorf("glob for executables in %v returned no files", b.hostBinDir(host, llvmVersion))
-			}
-			for _, file := range files {
-				b.p4SetFileType(file, "binary+x")
+			for _, host := range hostsToBuild {
+				files, err := filepath.Glob(path.Join(b.hostBinDir(host, llvmVersion), "*"))
+				if err != nil {
+					return fmt.Errorf("failed to glob executables:\n%w", err)
+				}
+				if len(files) == 0 {
+					return fmt.Errorf("glob for executables in %v returned no files", b.hostBinDir(host, llvmVersion))
+				}
+				for _, file := range files {
+					b.p4SetFileType(file, "binary+x")
+				}
 			}
 		}
 	}
