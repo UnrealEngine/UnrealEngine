@@ -3,7 +3,13 @@
 #include "SimulationEntitySubsystem.h"
 
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "SimulationEntity.h"
+
+static bool bDestroySimulationEntityActorOnWorldCleanup = true;
+static FAutoConsoleVariableRef CVarRollbackDestroySimulationEntityActorOnWorldCleanup(
+	TEXT("SceneGraph.DestroySimulationEntityActorOnWorldCleanup"), bDestroySimulationEntityActorOnWorldCleanup,
+	TEXT("When world cleanup deinitializes USimulationEntitySubsystem, rename and destroy its simulation entity actor"));
 
 bool USimulationEntitySubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
 {
@@ -29,5 +35,21 @@ void USimulationEntitySubsystem::PostInitialize()
 #endif
 
 		SimulationEntityActor = World->SpawnActor<ASimulationEntity>(ASimulationEntity::StaticClass(), SpawnParameters);
+	}
+}
+
+void USimulationEntitySubsystem::PreDeinitialize()
+{
+	Super::PreDeinitialize();
+
+	if (bDestroySimulationEntityActorOnWorldCleanup && SimulationEntityActor)
+	{
+		// The actor's name is deterministic (see PostInitialize) and must be free if this world is re-initialized before the next GC purge.
+		const FName TrashName = MakeUniqueObjectName(SimulationEntityActor->GetOuter(), SimulationEntityActor->GetClass(),
+			*FString::Printf(TEXT("TRASH_%s"), *SimulationEntityActor->GetName()));
+		SimulationEntityActor->Rename(*TrashName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+		SimulationEntityActor->Destroy();
+		SimulationEntityActor = nullptr;
 	}
 }

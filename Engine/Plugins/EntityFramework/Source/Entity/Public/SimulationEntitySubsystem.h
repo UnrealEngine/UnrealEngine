@@ -23,6 +23,7 @@ public:
 	//~UWorldSubsystem interface
 	UE_API virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 	UE_API virtual void PostInitialize() override;
+	UE_API virtual void PreDeinitialize() override;
 	//~End of UWorldSubsystem interface
 
 private:
