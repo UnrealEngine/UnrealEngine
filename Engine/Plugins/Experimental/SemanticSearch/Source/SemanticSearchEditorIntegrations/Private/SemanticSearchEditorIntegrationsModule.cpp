@@ -5,6 +5,7 @@
 #include "ContentBrowserModule.h"
 #include "ContentBrowser/SearchResultScoreStore.h"
 #include "ContentBrowser/SemanticSearchCB.h"
+#include "CoreGlobals.h"
 #include "Details/SemanticSearchSettingsDetails.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -42,7 +43,7 @@ namespace UE::SemanticSearch
 
 	void FSemanticSearchEditorIntegrationsModule::ShutdownModule()
 	{
-		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+		if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 		{
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 			PropertyModule.UnregisterCustomClassLayout(USemanticSearchSettings::StaticClass()->GetFName());
