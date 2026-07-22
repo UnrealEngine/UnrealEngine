@@ -195,6 +195,15 @@ private:
 	void OnObjectReplaced(const TMap<UObject*, UObject*>& Tuples);
 	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 
+	/** Rebuilds the tree against the PIE world and remaps the actor selection to PIE counterparts (gated by Composite.Editor.ReflectPIEWorld). */
+	void OnPostPIEStarted(bool bIsSimulating);
+
+	/** Rebuilds the tree against the editor world and remaps the actor selection back to editor counterparts. */
+	void OnEndPIE(bool bIsSimulating);
+
+	/** Shared helper: capture selected composite actors, rebuild the tree, then reselect their counterparts in the new world. */
+	void RebuildForWorldTransition(bool bToPIE);
+
 	/** Generic command callbacks to handle copy, cut, paste, delete, and rename */
 	void CopySelectedItems();
 	bool CanCopySelectedItems();
