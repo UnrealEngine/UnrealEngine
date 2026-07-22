@@ -82,14 +82,12 @@ class ISkinningSceneExtension
 public:
 	virtual ~ISkinningSceneExtension() = default;
 
-	/**
-	 * Queue a request to set the UniqueAnimationCount on the batch identified by Key.
-	 * The new count is applied during the next FreeBufferSpaceTask, before
-	 * allocations are processed. Existing transforms are preserved across the resize
-	 * via the standard PreGPUSceneUpdate copy mechanism.
-	 *
-	 * Render-thread only. Caller is responsible for ENQUEUE_RENDER_COMMAND if
-	 * dispatching from the game thread.
-	 */
-	virtual void SetUniqueAnimationCount(const FSkinningAssetBatchKey& Key, uint32 NewCount) = 0;
+	/** [RenderThread] Register a persistent UniqueAnimationCount override for the given batch key. */
+	virtual void RegisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key, uint32 NewCount) = 0;
+
+	/** [RenderThread] Unregisters the persistent UniqueAnimationCount override for the given batch key.*/
+	virtual void UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key) {}
+
+	/** [RenderThread] Read the batch's latest UniqueAnimationCount applied since the last extension update. */
+	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const { return 0; }
 };

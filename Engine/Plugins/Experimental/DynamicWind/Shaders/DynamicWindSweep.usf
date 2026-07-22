@@ -16,7 +16,7 @@
 StructuredBuffer<FDynamicWindAssetInfo>		AssetInfos;
 RWStructuredBuffer<FDynamicWindTrackSlot>	TrackSlots;
 RWStructuredBuffer<FDynamicWindHashEntry>	HashTable;
-RWStructuredBuffer<uint>					FreeList;
+RWStructuredBuffer<uint>					SlotBitmap;
 RWBuffer<uint>								DispatchCounters;
 
 uint  NumTrackSlots;
@@ -46,17 +46,17 @@ void SweepMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const float NewSecondsSinceLastSeen = Slot.SecondsSinceLastSeen + DeltaSeconds;
 
 	const FDynamicWindAssetInfo Asset = AssetInfos[Slot.AssetId];
+	const uint RelativeSlot = SlotIndex - Asset.SlotPoolBaseOffset;
 
-	if (NewSecondsSinceLastSeen < GracePeriodSeconds)
+	if (RelativeSlot < Asset.NumCommittedSlots && NewSecondsSinceLastSeen < GracePeriodSeconds)
 	{
-		// Surviving slot (including decaying ones still within grace) — count for stats.
+		// Surviving slot (including decaying ones still within grace) — count for the stat.
 		WaveInterlockedAddScalar(DispatchCounters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS], 1u);
 
 		TrackSlots[SlotIndex].SecondsSinceLastSeen = NewSecondsSinceLastSeen;
 
 		// Re-apply AnimationIndex during the grace period: CPU GPU-scene uploads would
 		// otherwise rewrite it back to the cardinal default and produce a visible pop.
-		const uint RelativeSlot   = SlotIndex - Asset.SlotPoolBaseOffset;
 		const uint AnimationIndex = (DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlot) * 2u;
 		DynamicWindWriteAnimationIndex(Slot.SkinningDataOffset, AnimationIndex);
 
@@ -72,7 +72,7 @@ void SweepMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint CardinalIndex = GetSlotDirectionality(Slot.Flags);
 	DynamicWindWriteAnimationIndex(Slot.SkinningDataOffset, CardinalIndex * 2u);
 
-	DynamicWindFreeListPush(FreeList, Asset.FreeListBaseOffset, SlotIndex);
+	DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, SlotIndex - Asset.SlotPoolBaseOffset);
 
 	// Reset the slot. AssetId / PromoteFrame deliberately left intact for post-mortem;
 	// the ALIVE bit is the source of truth.

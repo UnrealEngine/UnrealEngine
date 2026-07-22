@@ -310,6 +310,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(ClampMin="1", ClampMax="1024", EditCondition="bOverrideMaxActiveInstances"))
 	int32 MaxActiveInstances = 256;
 
+	/** Per-mesh override: when true, MinActiveInstances below is used instead of the
+	 *  DynamicWind.MinActiveInstances global default. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
+	bool bOverrideMinActiveInstances = false;
+
+	/** Initial (floor) number of committed wind tracks for ISKMs of this skeletal mesh: allocated up
+	 *  front, then the pool grows on demand toward MaxActiveInstances. Only consulted when
+	 *  bOverrideMinActiveInstances is true; clamped to MaxActiveInstances. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(ClampMin="0", ClampMax="1024", EditCondition="bOverrideMinActiveInstances"))
+	int32 MinActiveInstances = 0;
+
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	TArray<FDynamicWindSimulationGroupData> SimulationGroups;
 	

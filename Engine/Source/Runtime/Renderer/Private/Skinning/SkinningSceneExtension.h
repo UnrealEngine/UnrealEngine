@@ -96,7 +96,9 @@ public:
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
 
 	//~ Begin ISkinningSceneExtension Interface
-	virtual void SetUniqueAnimationCount(const FSkinningAssetBatchKey& Key, uint32 NewCount) override;
+	virtual void RegisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key, uint32 NewCount) override;
+	virtual void UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key) override;
+	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const override;
 	//~ End ISkinningSceneExtension Interface
 
 private:
@@ -227,7 +229,6 @@ private:
 	void ResolveAttachments(FRDGBuilder& GraphBuilder);
 
 	bool ProcessBufferDefragmentation();
-	void ProcessPendingBatchAnimationCountResizes(TArray<int32, FSceneRenderingArrayAllocator>& InOutHeaderDataUpdateList);
 
 	UWorld* GetWorld() const;
 
@@ -257,7 +258,9 @@ private:
 		uint32         BatchIndex = INDEX_NONE;
 	};
 	TMap<FSkinningAssetBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
-	TMap<FSkinningAssetBatchKey, uint32> PendingBatchAnimationCountResizes;
+	TMap<FSkinningAssetBatchKey, uint32> UniqueAnimationCountOverrides;
+
+	void ResizeBatchAnimationCount(FBatchHeaderEntry& Entry, uint32 NewCount);
 
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
