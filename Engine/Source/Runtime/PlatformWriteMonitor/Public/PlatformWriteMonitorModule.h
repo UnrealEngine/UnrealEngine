@@ -33,9 +33,10 @@ public:
 
 	enum class EWriteUrgency : uint8
 	{
-		Idle,   // low demand; smaller writes may not get permission
-		Normal, // generally writes at recommended rate
-		Burst,  // used when a write is critical (i.e. buffer is nearly full)... eligible for a short duration of additional write rate
+		Idle,        // low demand; smaller writes may not get permission
+		Normal,      // generally writes at recommended rate
+		Burst,       // used when a write is critical (i.e. buffer is nearly full)... eligible for a short duration of additional write rate
+		Unthrottled, // use this with great care because it bypasses most write limit guardrails... only ops rate is honored and the byte write rate is ignored
 	};
 
 	struct FSubscriberConfig

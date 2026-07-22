@@ -322,9 +322,10 @@ const TCHAR* FPlatformWriteMonitorModule::LexToString(IPlatformWriteMonitorModul
 {
 	switch (Urgency)
 	{
-		case IPlatformWriteMonitorModule::EWriteUrgency::Idle:  return TEXT("Idle");
-		case IPlatformWriteMonitorModule::EWriteUrgency::Burst: return TEXT("Burst");
-		default:                                                return TEXT("Normal");
+		case IPlatformWriteMonitorModule::EWriteUrgency::Idle:        return TEXT("Idle");
+		case IPlatformWriteMonitorModule::EWriteUrgency::Burst:       return TEXT("Burst");
+		case IPlatformWriteMonitorModule::EWriteUrgency::Unthrottled: return TEXT("Unthrottled");
+		default:                                                      return TEXT("Normal");
 	}
 }
 
@@ -393,13 +394,14 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	FWriteSubscriberState* State = StatePtr->Get();
 
 	const FPlatformWriteInfo Info  = GetLatestWriteInfo();
+	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled; // only the ops limit is honored but write rate is ignored. hard byte limits are still applied
 	const bool bByteLimited        = Info.ByteLimit > 0;
 	const bool bOpsLimited         = Info.OpsLimit > 0;
 
 	// calculate the effective write rate: burst urgency allows writing at Max write rate instead of the Advised
 	double WriteRate = double(MAX_int32);
 	double OpsRate   = double(Info.AdvisedOpsRate);
-	if (Info.AdvisedWriteRate > 0 && Info.AdvisedWriteRate != MAX_uint64)
+	if (!bUnthrottled && Info.AdvisedWriteRate > 0 && Info.AdvisedWriteRate != MAX_uint64)
 	{
 		WriteRate = double(Info.AdvisedWriteRate);
 		if (State->Urgency == EWriteUrgency::Burst && Info.MaxWriteRate > Info.AdvisedWriteRate && Info.MaxWriteRate != MAX_uint64)
@@ -409,7 +411,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	}
 
 	// narrow the advised rates returned to the caller
-	if (bByteLimited && WriteRate < double(MAX_int32))
+	if (!bUnthrottled && bByteLimited && WriteRate < double(MAX_int32))
 	{
 		Result.AdvisedBytesPerSec = uint64(WriteRate);
 	}
