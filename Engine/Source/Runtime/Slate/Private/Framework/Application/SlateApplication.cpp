@@ -1565,19 +1565,30 @@ void FSlateApplication::PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWind
 
 void FSlateApplication::PollGameDeviceState()
 {
+	// Poll devices BEFORE the Platform-channel drain: the poll ticks GameThreadOnly devices whose
+	// SendPlatformInputEvents emits onto the Platform channel (e.g. FWindowsMessageInputDevice flushing
+	// worker-thread raw mouse), and this whole function runs ahead of GEngine->Tick in FEngineLoop::Tick.
+	// Draining after the poll is what gets that input to PlayerInput this frame; draining first would
+	// strand it until TickPlatform, after the world tick — one frame late.
+	const bool bShouldPollDeviceState = ActiveModalWindows.Num() == 0 && !GIntraFrameDebuggingGameThread && (!bRequireFocusForGamepadInput || IsActive());
+
+	if (bShouldPollDeviceState)
+	{
+		PlatformApplication->PollGameDeviceState( GetDeltaTime() );
+	}
+
 	// PLATFORM-channel drain: keyboard/mouse (and any IInputDevice platform input) must reach Slate
 	// regardless of modal/focus/debug state, exactly as they do synchronously during PumpMessages when
-	// the input thread is off. Drain UNCONDITIONALLY here, before the gamepad guard, and before the
-	// world tick (PollGameDeviceState runs ahead of GEngine->Tick in FEngineLoop::Tick) so KBM is not
-	// dispatched a frame phase late versus the input-thread-off baseline. No-op when the input thread is
-	// off (queue empty) or when TickPlatform already drained it this frame (e.g. inside a modal loop).
+	// the input thread is off. Drain UNCONDITIONALLY, before the gamepad guard and before the world
+	// tick, so KBM is not dispatched a frame phase late versus the input-thread-off baseline. No-op
+	// when the input thread is off (queue empty) or when TickPlatform already drained it this frame
+	// (e.g. inside a modal loop).
 	PlatformApplication->ProcessPlatformInputEvents();
 
-	if( ActiveModalWindows.Num() == 0 && !GIntraFrameDebuggingGameThread && (!bRequireFocusForGamepadInput || IsActive()))
+	// *Game*-channel (gamepad) events, by contrast, are processed only when the modal state allows,
+	// and discarded otherwise.
+	if (bShouldPollDeviceState)
 	{
-		// Don't poll when a modal window open or intra frame debugging is happening
-		PlatformApplication->PollGameDeviceState( GetDeltaTime() );
-
 		// Input thread support. If the input thread is on, the above call to PollGameDeviceState
 		// will have pushed a bunch of input events to the queue, and now we will process them.
 		PlatformApplication->ProcessGameInputEvents();

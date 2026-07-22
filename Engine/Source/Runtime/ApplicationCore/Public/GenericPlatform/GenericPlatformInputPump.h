@@ -88,8 +88,13 @@ public:
 	 * into FMultiThreadedInputMessageHandler, which calls EnqueueToAllConsumers() on this pump.
 	 *
 	 * GameThreadOnly devices are polled only when this is called from the game thread;
-	 * InputThreadSafe devices are polled from any thread. No-ops if no application has been
-	 * published via SetApplication.
+	 * InputThreadSafe devices are polled from any thread. When the input thread is running, a
+	 * game-thread call also re-polls InputThreadSafe devices (the pre-drain "top-up",
+	 * input.Thread.GameThreadTopUpPoll) so the frame's drain carries device state no older than
+	 * the call itself. Passes over InputThreadSafe devices are serialized under PollPassLock so the
+	 * two threads never poll one at once; the game-thread top-up only TRIES the lock and is skipped
+	 * for the frame if the input thread is mid-pass (that pass already left fresh state), so the game
+	 * thread never blocks. No-ops if no application has been published via SetApplication.
 	 */
 	APPLICATIONCORE_API void PollAllDevices();
 
@@ -136,4 +141,13 @@ private:
 	// poll devices in the same frame from different threads.
 	FCriticalSection                        DeviceTickStateLock;
 	TMap<IInputDevice*, uint64>             DeviceLastTickCycles;
+
+	// Serializes PollAllDevices passes that poll InputThreadSafe devices, so the input thread's
+	// free-running pass and the game thread's pre-drain top-up never poll one at once (a device is
+	// safe to poll from either thread, but not from two at once — its previous-state tracking is
+	// unsynchronized). The input thread WAITS for it (blocking); the game thread only TRIES it and
+	// skips the top-up when contended, so it never blocks the frame. GameThreadOnly devices are not
+	// touched by the input thread, so they never contend and are polled without it. Held for the
+	// duration of one pass; never taken anywhere else.
+	FCriticalSection                        PollPassLock;
 };

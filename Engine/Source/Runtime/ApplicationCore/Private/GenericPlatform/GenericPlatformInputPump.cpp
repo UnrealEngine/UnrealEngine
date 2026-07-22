@@ -5,11 +5,21 @@
 #include "GenericPlatform/AsyncInputConsumer.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputEvent.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/InputThread.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "IInputDevice.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+
+static TAutoConsoleVariable<int32> CVarInputThreadGameThreadTopUpPoll(
+	TEXT("input.Thread.GameThreadTopUpPoll"),
+	1,
+	TEXT("When the input thread is running, re-poll InputThreadSafe devices once on the game thread immediately before the frame's input drain.\n")
+	TEXT("Closes the window between the input thread's last free-running poll and the drain (up to one thread period, ~8ms at the default 120Hz input.Thread.Hz)\n")
+	TEXT("during which a fresh input edge would miss the current frame and be consumed a frame late. No effect when input.UseInputThread is 0."),
+	ECVF_Default);
 
 FGenericPlatformInputPump& FGenericPlatformInputPump::Get()
 {
@@ -102,11 +112,52 @@ void FGenericPlatformInputPump::PollAllDevices()
 		return;
 	}
 	
-	const bool   bGameThread          = IsInGameThread();
-	const bool   bInputThreadRunning  = FInputThread::IsRunning();
-	const uint64 NowCycles            = FPlatformTime::Cycles64();
+	const bool bGameThread         = IsInGameThread();
+	const bool bInputThreadRunning = FInputThread::IsRunning();
 
-	App->ForEachInputDevice([this, bGameThread, bInputThreadRunning, NowCycles](const TSharedPtr<IInputDevice>& Device)
+	// When the input thread is running, the game thread normally leaves InputThreadSafe devices to it.
+	// But the thread free-runs against the frame: an edge arriving between its last poll and this frame's
+	// drain would sit unsampled in the device until the NEXT thread poll and be consumed a frame late.
+	// The top-up re-polls those devices synchronously here — the game-thread call runs just before the
+	// frame's drain — so the drain always carries device state no older than the call itself.
+	bool bTopUpPoll = bGameThread && bInputThreadRunning && (CVarInputThreadGameThreadTopUpPoll.GetValueOnGameThread() != 0);
+
+	// PollPassLock serializes passes that poll InputThreadSafe devices so the input thread's free-running
+	// pass and the game thread's top-up never poll one at once (a device is safe to poll from either thread,
+	// but not from two at once — its previous-state tracking is unsynchronized). The two callers acquire it
+	// differently:
+	//
+	//  - Input thread: the primary poller, off the frame's critical path, so it WAITS for any pass in
+	//    flight (blocking lock).
+	//  - Game thread: this runs immediately before the frame's input drain (ahead of GEngine->Tick), so it
+	//    must never block the frame waiting on an in-flight poll on the other thread. It only TRIES the
+	//    lock; if the input thread owns the pass, it drops the top-up for this frame — nothing is lost,
+	//    because that pass just left fresh state which the drain right after this call carries. GameThreadOnly
+	//    devices are polled regardless: the input thread never touches them, so they never contend here.
+	bool bHoldingPollPassLock = false;
+	if (!bGameThread)
+	{
+		PollPassLock.Lock();
+		bHoldingPollPassLock = true;
+	}
+	else if (bTopUpPoll)
+	{
+		bHoldingPollPassLock = PollPassLock.TryLock();
+		bTopUpPoll           = bHoldingPollPassLock;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bHoldingPollPassLock)
+		{
+			PollPassLock.Unlock();
+		}
+	};
+
+	// Sampled after the pass lock is settled (i.e. after any wait) so device deltas measure from when the
+	// pass actually ran, not from call entry.
+	const uint64 NowCycles = FPlatformTime::Cycles64();
+
+	App->ForEachInputDevice([this, bGameThread, bInputThreadRunning, bTopUpPoll, NowCycles](const TSharedPtr<IInputDevice>& Device)
 	{
 		const EInputDeviceThreadAffinity Affinity = Device->GetThreadAffinity();
 
@@ -117,7 +168,7 @@ void FGenericPlatformInputPump::PollAllDevices()
 		}
 		else if (bInputThreadRunning)
 		{
-			bAllowedByAffinity = (Affinity == EInputDeviceThreadAffinity::GameThreadOnly);
+			bAllowedByAffinity = (Affinity == EInputDeviceThreadAffinity::GameThreadOnly) || bTopUpPoll;
 		}
 		else
 		{
