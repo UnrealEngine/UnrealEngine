@@ -80,7 +80,7 @@
 #include "IVerseNativeModule.h"
 #include "VerseVM/VVMRuntimeError.h"
 
-#include "FortSolarisDelegates.h"
+#include "SolarisVerseBuildGate.h"
 
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Common.h"
@@ -532,7 +532,8 @@ void FSolarisModule::StartupModule()
 
 	bIsDuplicatingPlugin = false;
 
-	OnKnownLoadBuiltinPluginsCompletedDelegateHandle = FFortSolarisDelegates::OnKnownLoadBuiltinPluginsCompleted.AddLambda([this]()
+	// A batched plugin load finished: drain everything it held into one build.
+	OnAllHoldsReleasedDelegateHandle = FSolarisVerseBuildGate::OnAllHoldsReleased.AddLambda([this]()
 		{
 			TryHandlingDeferredPlugins();
 		});
@@ -558,10 +559,10 @@ void FSolarisModule::ShutdownModule()
 		// TODO: (yiliang.siew) This should be a blocking error message but is temporarily a warning for now. See: https://jira.it.epicgames.com/browse/FORT-896012
 		UE_LOGF(LogSolaris, Warning, "%ls", *ErrMsg);
 	}
-	if (OnKnownLoadBuiltinPluginsCompletedDelegateHandle.IsValid())
+	if (OnAllHoldsReleasedDelegateHandle.IsValid())
 	{
-		FFortSolarisDelegates::OnKnownLoadBuiltinPluginsCompleted.Remove(OnKnownLoadBuiltinPluginsCompletedDelegateHandle);
-		OnKnownLoadBuiltinPluginsCompletedDelegateHandle.Reset();
+		FSolarisVerseBuildGate::OnAllHoldsReleased.Remove(OnAllHoldsReleasedDelegateHandle);
+		OnAllHoldsReleasedDelegateHandle.Reset();
 	}
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
@@ -1754,16 +1755,17 @@ void FSolarisModule::TryHandlingDeferredPlugins(const TSharedPtr<IPlugin>& Maybe
 		}
 		return;
 	}
-	else if (FFortSolarisDelegates::AreBuiltinPluginsLoading())
+	else if (FSolarisVerseBuildGate::IsHeld())
 	{
 		// Performance workaround for SOL-7834
+		// A batched plugin load is in progress; defer so its plugins coalesce into one build (for builtin loads or content pushes). The holder completes before anything consumes the types.
 		if (MaybePlugin.IsValid())
 		{
-			UE_LOGF(LogSolaris, Log, "Cannot process deferred plugin: %ls yet since we are still loading builtin plugins.", *MaybePlugin->GetName());
+			UE_LOGF(LogSolaris, Log, "Cannot process deferred plugin: %ls yet since a batched plugin load is in progress.", *MaybePlugin->GetName());
 		}
 		else
 		{
-			UE_LOGF(LogSolaris, Log, "Cannot process deferred plugins yet since we are still loading builtin plugins.");
+			UE_LOGF(LogSolaris, Log, "Cannot process deferred plugins yet since a batched plugin load is in progress.");
 		}
 		return;
 	}

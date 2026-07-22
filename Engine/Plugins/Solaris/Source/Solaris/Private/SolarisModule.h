@@ -433,8 +433,8 @@ private:
 
 	/// Plugins are frequently loaded in batches. It's much more efficient to compile once for the entire batch. Unfortunately,
 	/// it's not possible to know when *all* batches have been loaded and additional batches can be requested for a variety of reasons
-	/// (e.g., via the hotfix system). When a compilation is requested via TryHandlingDeferredPlugins, we check if a plugin batch load
-	/// is in progress and defer it if so. This delegate is fired by the plugin system when a batch completes (which may happen several
-	/// any number of times).
-	FDelegateHandle OnKnownLoadBuiltinPluginsCompletedDelegateHandle;
+	/// (e.g., via the hotfix system, or a content push). When a compilation is requested via TryHandlingDeferredPlugins, we check the
+	/// FSolarisVerseBuildGate and defer if a batched load is in progress. This delegate fires when the gate fully releases (which may
+	/// happen any number of times) so we can drain the deferred plugins into one build.
+	FDelegateHandle OnAllHoldsReleasedDelegateHandle;
 };
