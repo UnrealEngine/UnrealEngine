@@ -9,6 +9,7 @@ public:
 	FWallClockMusicClockDriver(UObject* WorldContextObj, const FWallClockMusicClockSettings& Settings)
 		: FMusicClockDriverBase(WorldContextObj, Settings)
 		, TempoMapMidi(Settings.TempoMap)
+		, StartPositionSecs(Settings.StartPositionSecs)
 	{}
 
 	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
@@ -30,7 +31,8 @@ public:
 
 private:
 	TWeakObjectPtr<UMidiFile> TempoMapMidi;
+	double StartPositionSecs = 0.0;
 
 	double StartTimeSecs = 0.0;
-	double PauseTimeSecs = 0.0f;
+	double PauseTimeSecs = 0.0;
 };

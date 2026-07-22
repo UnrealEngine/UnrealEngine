@@ -40,6 +40,9 @@ struct FWallClockMusicClockSettings final : public FMusicClockSettingsBase
 	UPROPERTY(EditAnywhere, Category = "MusicClock")
 	TObjectPtr<UMidiFile> TempoMap;
 
+	UPROPERTY(EditAnywhere, Category = "MusicClock")
+	float StartPositionSecs = 0.0f;
+
 	virtual TSharedPtr<FMusicClockDriverBase> MakeInstance(UObject* WorldContextObj) const override;
 };
 

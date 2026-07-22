@@ -124,8 +124,14 @@ bool UMusicClockComponent::ConnectToMetasoundOnAudioComponent(UAudioComponent* I
 
 void UMusicClockComponent::ConnectToWallClockForMidi(UMidiFile* InTempoMap)
 {
+	ConnectToWallClockForMidi(InTempoMap, 0.0f);
+}
+
+void UMusicClockComponent::ConnectToWallClockForMidi(UMidiFile* InTempoMap, float InStartPositionSeconds)
+{
 	DriveMethod = EMusicClockDriveMethod::WallClock;
 	TempoMap = InTempoMap;
+	StartPositionSeconds = InStartPositionSeconds;
 	ConnectToWallClock();
 }
 
@@ -227,6 +233,7 @@ void UMusicClockComponent::ConnectToWallClock()
 	DisconnectFromClockDriver();
 	FWallClockMusicClockSettings WallClockSettings;
 	WallClockSettings.TempoMap = TempoMap;
+	WallClockSettings.StartPositionSecs = StartPositionSeconds;
 	WallClockSettings.DefaultTempo = DefaultTempo;
 	WallClockSettings.DefaultTimeSigNumerator = DefaultTimeSignatureNum;
 	WallClockSettings.DefaultTimeSigDenominator = DefaultTimeSignatureDenom;

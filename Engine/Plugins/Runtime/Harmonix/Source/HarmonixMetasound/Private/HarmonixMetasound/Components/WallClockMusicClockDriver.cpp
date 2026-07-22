@@ -35,7 +35,8 @@ bool FWallClockMusicClockDriver::RefreshCurrentSongPos()
 void FWallClockMusicClockDriver::OnStart()
 {
 	check(IsInGameThread());
-	StartTimeSecs = GetWallClockTime();
+	StartTimeSecs = GetWallClockTime() - StartPositionSecs;
+	
 	PauseTimeSecs = 0.0;
 }
 

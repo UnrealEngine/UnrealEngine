@@ -87,6 +87,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock", EditConditionHides))
 	TObjectPtr<UMidiFile> TempoMap;
 
+	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock", EditConditionHides))
+	float StartPositionSeconds = 0.0f;
+
 	UPROPERTY(EditAnywhere, Category = "MusicClock", NoClear, meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::Custom"))
 	TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings = TInstancedStruct<FMetasoundMusicClockSettings>::Make();
 
@@ -529,6 +532,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	UE_API void ConnectToWallClockForMidi(UMidiFile* InTempoMap);
+	UE_API void ConnectToWallClockForMidi(UMidiFile* InTempoMap, float InStartPositionSeconds);
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	UE_API void ConnectToCustomClockWithSettings(TInstancedStruct<FMusicClockSettingsBase> InMusicClockSettings);
