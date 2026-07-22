@@ -38,4 +38,5 @@ public:
 private:
 	void PostWorldInitialized(UWorld* World, const UWorld::InitializationValues InitializationValues);
 	void OnEndPIE( const bool bIsSimulating );
+	void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
 };

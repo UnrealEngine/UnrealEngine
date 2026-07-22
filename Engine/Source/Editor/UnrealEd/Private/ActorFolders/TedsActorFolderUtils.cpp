@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "Selection.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 
 namespace UE::Editor::DataStorage::ActorFolders
 {
@@ -213,7 +214,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		return Private::TableName;
 	}
 
-	void SetFolderColumns(ICoreProvider* Storage, RowHandle Row, UWorld* World, const FFolder& Folder)
+	void SetFolderColumns(ICoreProvider* Storage, RowHandle Row, UWorld* World, const FFolder& Folder, bool bExpandByDefault)
 	{
 		Storage->AddColumn(Row, FTypedElementWorldColumn{.World = TWeakObjectPtr<UWorld>(World)});
 		
@@ -222,6 +223,12 @@ namespace UE::Editor::DataStorage::ActorFolders
 		if (World->IsPlayInEditor())
 		{
 			Storage->AddColumn<FPieObjectTag>(Row);
+		}
+		
+		// This is overridden by the serialized property in WorldFolders, but if this folder does not run through that, it will follow this value
+		if (!bExpandByDefault)
+		{
+			Storage->RemoveColumns<FExpandedInUITag>(Row);
 		}
 		
 		Storage->AddColumn(Row, FFolderCompatibilityColumn{.Folder = Folder});
@@ -238,7 +245,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		Storage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
 	}
 	
-	RowHandle RegisterFolderInTeds(ICoreProvider* Storage, const FFolder& Folder, UWorld* World, bool bRecursivelyAddParents)
+	RowHandle RegisterFolderInTeds(ICoreProvider* Storage, const FFolder& Folder, UWorld* World, bool bRecursivelyAddParents, bool bExpandByDefault)
 	{
 		// Walk up the parent chain and register parent folders if requested. The hierarchy is setup by a processor so we don't have to do it
 		// here
@@ -246,7 +253,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		{
 			if (FFolder ParentFolder = Folder.GetParent(); !ParentFolder.IsNone())
 			{
-				RegisterFolderInTeds(Storage, ParentFolder, World, bRecursivelyAddParents);
+				RegisterFolderInTeds(Storage, ParentFolder, World, bRecursivelyAddParents, bExpandByDefault);
 			}
 		}
 		
@@ -265,14 +272,15 @@ namespace UE::Editor::DataStorage::ActorFolders
 		
 		if (Storage->IsRowAvailable(FolderRow))
 		{
-			SetFolderColumns(Storage, FolderRow, World, Folder);
+			SetFolderColumns(Storage, FolderRow, World, Folder, bExpandByDefault);
 			return FolderRow;
 		}
 
 		return InvalidRowHandle;
 	}
 
-	void RegisterFolderInTeds(IQueryContext& Context, ICoreProvider* Storage, const FFolder& Folder, TWeakObjectPtr<UWorld> World, bool bRecursivelyAddParents)
+	void RegisterFolderInTeds(IQueryContext& Context, ICoreProvider* Storage, const FFolder& Folder, TWeakObjectPtr<UWorld> World, 
+		bool bRecursivelyAddParents, bool bExpandByDefault)
 	{
 		struct FRegisterFolderCommand
 		{
@@ -280,7 +288,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 			{
 				if (UWorld* World = WorldPtr.Get())
 				{
-					RegisterFolderInTeds(Storage, Folder, World, bRecursivelyAddParents);
+					RegisterFolderInTeds(Storage, Folder, World, bRecursivelyAddParents, bExpandByDefault);
 				}
 			}
 
@@ -288,6 +296,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 			FFolder Folder;
 			TWeakObjectPtr<UWorld> WorldPtr;
 			bool bRecursivelyAddParents;
+			bool bExpandByDefault;
 		};
 
 		FRegisterFolderCommand Command
@@ -295,7 +304,8 @@ namespace UE::Editor::DataStorage::ActorFolders
 			.Storage = Storage,
 			.Folder = Folder,
 			.WorldPtr = World,
-			.bRecursivelyAddParents = bRecursivelyAddParents
+			.bRecursivelyAddParents = bRecursivelyAddParents,
+			.bExpandByDefault = bExpandByDefault
 		};
 		Context.PushCommand(Command);
 	}

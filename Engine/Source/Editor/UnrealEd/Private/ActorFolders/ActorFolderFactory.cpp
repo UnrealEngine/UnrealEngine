@@ -47,6 +47,7 @@ void UTedsActorFolderFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider
 	{
 		FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &UTedsActorFolderFactory::PostWorldInitialized);
 		UE::Editor::PIE::OnEnd.AddUObject( this, &UTedsActorFolderFactory::OnEndPIE );
+		FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UTedsActorFolderFactory::OnLevelRemovedFromWorld);
 	}
 }
 
@@ -62,29 +63,45 @@ void UTedsActorFolderFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProv
 		// an actor's parent folder and adds a row to the UI representing it. To match that behavior for now but make some improvements, we keep that same
 		// mechanism of actors in PIE registering their parent folders recursively but also add them to TEDS (but NOT to UWorldFolders so there's no risk 
 		// of breaking old workflows)
-	
-		InDataStorage.RegisterQuery(
+		const FHierarchyHandle EditorObjectHierarchy = InDataStorage.FindHierarchyByName("EditorObjectHierarchy");
+		if (InDataStorage.IsValidHierarchyHandle(EditorObjectHierarchy))
+		{
+			const UScriptStruct* ChildTag = InDataStorage.GetChildTagType(EditorObjectHierarchy);
+			InDataStorage.RegisterQuery(
 			Select(
-				TEXT("Add PIE actor's owning folder to TEDS"),
-				FObserver::OnAdd<FPieObjectTag>().SetExecutionMode(EExecutionMode::GameThread),
-				[&InDataStorage](IQueryContext& Context, RowHandle RowHandle, const FTypedElementUObjectColumn& ActorColumn, const FTypedElementWorldColumn& WorldColumn)
+				TEXT("Check for actors with no parents for an owning folder and add"),
+				FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
+				[&InDataStorage](IQueryContext& Context, RowHandle RowHandle, const FTypedElementUObjectColumn& ActorColumn, 
+					const FTypedElementWorldColumn& WorldColumn, const FTypedElementLevelColumn& LevelColumn)
 				{
+					bool bExpandByDefault = true;
+					if (const ULevel* Level = LevelColumn.Level.Get(); Level && !Level->IsUsingActorFolders() && !Level->IsPersistentLevel())
+					{
+						bExpandByDefault = false;
+					}
+					else if (!Context.HasColumn<FPieObjectTag>())
+					{
+						// Persistent/actor-folder levels are owned by UWorldFolders and will be handled there
+						return;
+					}
 					if (AActor* Actor = Cast<AActor>(ActorColumn.Object))
 					{
 						FFolder Folder = Actor->GetFolder();
 					
 						if(!Folder.IsNone())
 						{
-							// PIE folders are only registered through this observer and nowhere else, so we need to recurse till we reach the root
 							constexpr bool bRecursivelyAddParents = true;
-							ActorFolders::RegisterFolderInTeds(Context, &InDataStorage, Folder, WorldColumn.World, bRecursivelyAddParents);
+							
+							ActorFolders::RegisterFolderInTeds(Context, &InDataStorage, Folder, WorldColumn.World, 
+								bRecursivelyAddParents, bExpandByDefault);
 						}
 					}
 				})
 			.From("Editor_StandardActorTable") // StandardActorTableName can't be used due to circular dependencies
 			.Where()
-				.None<FHideRowFromUITag>() // We only want folders for actors visible in the UI
+				.None({ChildTag, FHideRowFromUITag::StaticStruct()}) // We only want folders for actors visible in the UI
 			.Compile());
+		}
 	}
 }
 
@@ -95,6 +112,7 @@ void UTedsActorFolderFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider
 	{
 		FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
 		UE::Editor::PIE::OnEnd.RemoveAll(this);
+		FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 	}
 	
 	Super::PreShutdown(InDataStorage);
@@ -121,5 +139,50 @@ void UTedsActorFolderFactory::OnEndPIE(const bool)
 	if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		DataStorage->RemoveAllRowsWithColumns({FPieObjectTag::StaticStruct(), FFolderCompatibilityColumn::StaticStruct()});
+	}
+}
+
+void UTedsActorFolderFactory::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Actor folder levels manage their own rows in TEDS Compat / ULevel::FixupActorFolders, so there is nothing for us to clean up here
+	if (!InLevel || !InWorld || InLevel->IsUsingActorFolders() || InLevel->IsPersistentLevel())
+	{
+		return;
+	}
+
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		TSet<FFolder> FoldersToRemove;
+		
+		// Non-actor folders have no engine-side registry and can only be gotten from the actors within a Level
+		for (const AActor* Actor : InLevel->Actors)
+		{
+			if (Actor)
+			{
+				FFolder Folder = Actor->GetFolder();
+				while (!Folder.IsNone() && !Folder.GetActorFolder())
+				{
+					bool bAlreadyPresent = false;
+					FoldersToRemove.Add(Folder, &bAlreadyPresent);
+					if (bAlreadyPresent)
+					{
+						// This folder (and its ancestors) was already collected via another actor
+						break;
+					}
+					Folder = Folder.GetParent();
+				}
+			}
+		}
+
+		for (const FFolder& Folder : FoldersToRemove)
+		{
+			// Never remove a folder UWorldFolders owns
+			if (!FActorFolders::Get().ContainsFolder(*InWorld, Folder))
+			{
+				ActorFolders::UnregisterFolderFromTeds(Storage, Folder);
+			}
+		}
 	}
 }

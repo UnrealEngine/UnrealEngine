@@ -18,15 +18,17 @@ namespace UE::Editor::DataStorage::ActorFolders
 
 	// Register the given folder in TEDS
 	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
-	UE_API RowHandle RegisterFolderInTeds(ICoreProvider* Storage, const FFolder& Folder, UWorld* World, bool bRecursivelyAddParents = false);
+	UE_API RowHandle RegisterFolderInTeds(ICoreProvider* Storage, const FFolder& Folder, UWorld* World,
+		bool bRecursivelyAddParents = false, bool bExpandByDefault = true);
 
 	// Register the given folder in TEDS from a query callback
 	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
-	UE_API void RegisterFolderInTeds(IQueryContext& Context, ICoreProvider* Storage, const FFolder& Folder, TWeakObjectPtr<UWorld> World, bool bRecursivelyAddParents = false);
+	UE_API void RegisterFolderInTeds(IQueryContext& Context, ICoreProvider* Storage, const FFolder& Folder, TWeakObjectPtr<UWorld> World, 
+		bool bRecursivelyAddParents = false, bool bExpandByDefault = true);
 
 	// Set the default columns (+ data) for a folder row
 	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
-	UE_API void SetFolderColumns(ICoreProvider* Storage, RowHandle Row, UWorld* World, const FFolder& Folder);
+	UE_API void SetFolderColumns(ICoreProvider* Storage, RowHandle Row, UWorld* World, const FFolder& Folder, bool bExpandByDefault = true);
 
 	// Unregister a folder from TEDS by looking up the folder's row
 	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")

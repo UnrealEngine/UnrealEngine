@@ -148,7 +148,7 @@ void UTedsActorFolderSyncFactory::RegisterTypeInfoQueries(UE::Editor::DataStorag
 	InDataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync folder type name to type info display override column"),
-			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::DuringPhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[this, FolderTypeName](IQueryContext& Context, RowHandle RowHandle)
 			{
