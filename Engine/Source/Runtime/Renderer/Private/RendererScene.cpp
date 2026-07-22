@@ -5793,9 +5793,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	const int32 SceneInfosContainerReservedSize = AddedPrimitiveSceneInfos.Num() + UpdatedTransforms.Num() + UpdatedInstances.Num();
 
-	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithAddToScene = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
-	SceneInfosWithAddToScene.Reserve(SceneInfosContainerReservedSize);
 	SceneInfosWithStaticDrawListUpdate.Reserve(SceneInfosContainerReservedSize);
 
 	FRuntimeVirtualTextureSceneExtension* RuntimeVirtualTextureExtension = GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>();
@@ -5808,12 +5806,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	};
 
-	const auto QueueAddToScene = [&](FPrimitiveSceneInfo* SceneInfo) -> bool
+	const auto QueueAddToScene = [&](FPersistentPrimitiveIndex PersistentIndex) -> bool
 	{
-		if (!SceneInfo->bPendingAddToScene)
+		if (!PrimitiveData.PendingAddToScene.IsDirty(PersistentIndex))
 		{
-			SceneInfo->bPendingAddToScene = true;
-			SceneInfosWithAddToScene.Push(SceneInfo);
+			PrimitiveData.PendingAddToScene.MarkDirty(PersistentIndex);
 			return true;
 		}
 		return false;
@@ -6075,6 +6072,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			{
 				FPrimitiveSceneInfo* PrimitiveSceneInfo = AddedLocalPrimitiveSceneInfos[AddIndex];
 				int32 PrimitiveIndex = PrimitiveSceneInfo->PackedIndex;
+				const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
 				FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
 				SceneProxy->CreateUniformBuffer();
 
@@ -6127,7 +6125,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
 #endif
 
-				QueueAddToScene(PrimitiveSceneInfo);
+				PrimitiveData.PendingAddToScene.MarkDirty(PersistentIndex);
 				QueueAddStaticMeshes(PrimitiveSceneInfo);
 			}
 			AddedLocalPrimitiveSceneInfos.RemoveAt(StartIndex, AddedLocalPrimitiveSceneInfos.Num() - StartIndex, EAllowShrinking::No);
@@ -6164,7 +6162,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			const FBoxSphereBounds& LocalBounds = Item.Payload.LocalBounds;
 			const FMatrix& LocalToWorld = Item.Payload.LocalToWorld;
 			const FVector& AttachmentRootPosition = Item.Payload.AttachmentRootPosition;
-
+			const FPersistentPrimitiveIndex PersistentIndex = Item.SceneInfo->GetPersistentIndex();
 			check(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->PackedIndex != INDEX_NONE);
 
 			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
@@ -6172,7 +6170,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 			const bool bUpdateStaticDrawLists = !PrimitiveSceneProxy->StaticElementsAlwaysUseProxyPrimitiveUniformBuffer();
 
-			if (QueueAddToScene(PrimitiveSceneInfo))
+			if (QueueAddToScene(PersistentIndex))
 			{
 				// Remove the primitive from the scene at its old location
 				// (note that the octree update relies on the bounds not being modified yet).
@@ -6184,7 +6182,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				}
 			}
 
-			QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo->GetPersistentIndex());
+			QueueFlushRuntimeVirtualTexture(PersistentIndex);
 
 			if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, GetShaderPlatform()))
 			{
@@ -6246,7 +6244,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				// Re-cache if instance count changed & it is not promising to get instance count from the Scene OR it is Nanite (which does not have MDCs anyway and is GPU-Driven)
 				|| (bInstanceDataAllocationChanged && !PrimitiveSceneProxy->DoesMeshBatchesUseSceneInstanceCount() && !PrimitiveSceneProxy->IsNaniteMesh());
 
-			if (QueueAddToScene(PrimitiveSceneInfo))
+			if (QueueAddToScene(PersistentIndex))
 			{
 				PrimitiveSceneInfo->RemoveFromScene(bUpdateStaticDrawLists);
 			}
@@ -6369,9 +6367,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	// Allocate all instance slots. Needs to happen after the instance data is updated since that may change the counts.
 	GPUScene.AllocateGPUSceneInstances();
 
-	if (SceneInfosWithAddToScene.Num() > 0)
+	if (PrimitiveData.PendingAddToScene.AreAnyDirty())
 	{
-		FPrimitiveSceneInfo::AddToScene(this, SceneInfosWithAddToScene);
+		FPrimitiveSceneInfo::AddToScene(this);
 	}
 
 	LevelCommandExtension.OnPostSceneUpdate();
@@ -6408,7 +6406,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	UE::Tasks::FTask AddStaticMeshesTask = GraphBuilder.AddCommandListSetupTask(
-		[this, AddStaticMeshes = CopyTemp(SceneInfosWithStaticDrawListUpdate), &SceneInfosWithAddToScene]
+		[this, AddStaticMeshes = CopyTemp(SceneInfosWithStaticDrawListUpdate)]
 			(FRHICommandListBase& RHICmdList) mutable
 	{
 		SCOPED_NAMED_EVENT(StaticMeshUpdate, FColor::Emerald);
@@ -6492,26 +6490,34 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
+	{
+	auto LPITaskParameters = PrimitiveData.MakeParameters()
+		.Read(PrimitiveData.PendingAddToScene);
 	// LPI creation needs to launch after the static mesh update as it can call RequestStaticMeshUpdate() which modifies PrimitivesNeedingStaticMeshUpdate.
-	CreateLightPrimitiveInteractionsTask = GraphBuilder.AddSetupTask([this, &SceneInfosWithAddToScene]
+	CreateLightPrimitiveInteractionsTask = SceneData::AddSetupTask(GraphBuilder, LPITaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this]
 	{
 		SCOPED_NAMED_EVENT(CreateLightPrimitiveInteractions, FColor::Emerald);
 
 		bool bSkipNaniteLPIs = ShouldSkipNaniteLPIs(GetShaderPlatform());
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfosWithAddToScene)
+		auto Filter = PrimitiveData.MakeFilter()
+			.Dirty(PrimitiveData.PendingAddToScene);
+
+		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(Filter))
 		{
-			FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
+			FPrimitiveSceneInfo& PrimitiveSceneInfo = GetPrimitiveSceneInfoChecked(Id);
+			FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo.Proxy;
 			if (Proxy->GetLightingChannelMask() != 0)
 			{
 				// Don't create LPIs for Nanite
+				// TODO: reformulate as part of the Filter
 				if (bSkipNaniteLPIs && Proxy->IsNaniteMesh())
 				{
 					continue;
 				}
 
 				const FBoxSphereBounds& Bounds = Proxy->GetBounds();
-				const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(PrimitiveSceneInfo);
+				const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(&PrimitiveSceneInfo);
 
 				if(DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 				{
@@ -6530,7 +6536,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}			
 		}
 
-	}, EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions));
+	});
+	}
 
 	if (bScenesPrimitivesNeedStaticMeshElementUpdate)
 	{

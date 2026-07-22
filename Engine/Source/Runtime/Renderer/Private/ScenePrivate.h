@@ -1947,6 +1947,13 @@ public:
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const final;
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final;
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const final;
+	FPrimitiveSceneInfo& GetPrimitiveSceneInfoChecked(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const
+	{
+		check(PersistentPrimitiveIndex.IsValid());
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = GetPrimitiveSceneInfo(PersistentPrimitiveIndex);
+		check(PrimitiveSceneInfo);
+		return *PrimitiveSceneInfo;
+	}
 	virtual bool GetPreviousLocalToWorld(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMatrix& OutPreviousLocalToWorld) const override;
 	virtual void AddLight(ULightComponent* Light) override;
 	virtual void RemoveLight(ULightComponent* Light) override;

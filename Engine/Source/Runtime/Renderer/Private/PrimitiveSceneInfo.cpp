@@ -313,7 +313,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bIndirectLightingCacheBufferDirty(false),
 	bRegisteredLightmapVirtualTextureProducerCallback(false),
 	bNaniteRasterBinsRenderCustomDepth(false),
-	bPendingAddToScene(false),
 	bShouldRenderInMainPass(InAdapter.SceneProxy->ShouldRenderInMainPass()),
 	bVisibleInRealTimeSkyCapture(InAdapter.SceneProxy->IsVisibleInRealTimeSkyCaptures()),
 #if RHI_RAYTRACING
@@ -1683,10 +1682,25 @@ void FPrimitiveSceneInfo::UpdateOcclusionFlags()
 	}	
 }
 
-void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
+void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 {
 	check(IsInRenderingThread());
 	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene, FColor::Turquoise);
+
+	// Temporary conversion to array of primitive scene infos.
+	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> SceneInfos;
+	{
+		auto Filter = Scene->PrimitiveData.MakeFilter()
+			.Dirty(Scene->PrimitiveData.PendingAddToScene);
+		auto IdView = Scene->PrimitiveData.GetIdView(Filter);
+
+		SceneInfos.Reserve(IdView.GetUpperBoundCount());
+
+		for (FPersistentPrimitiveIndex Id : IdView)
+		{
+			SceneInfos.Add(&Scene->GetPrimitiveSceneInfoChecked(Id));
+		}
+	}
 
 	{
 		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_IndirectLightingCacheUniformBuffer, FColor::Turquoise);
@@ -1714,8 +1728,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 					SceneInfo->IndirectLightingCacheUniformBuffer = TUniformBufferRef<FIndirectLightingCacheUniformParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame, EUniformBufferValidation::None);
 				}
 			}
-
-			SceneInfo->bPendingAddToScene = false;
 		}
 	}
 

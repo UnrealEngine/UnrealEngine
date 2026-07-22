@@ -762,6 +762,12 @@ public:
 				&& DirtyMasks[MemberId][ElementIndex];
 		}
 
+		bool AreAnyDirty(int32 MemberId) const
+		{
+			return DirtyMasks.IsValidIndex(MemberId) 
+				&& !DirtyMasks[MemberId].IsEmpty();
+		}
+
 		void MarkDeleted(int32 ElementIndex)
 		{
 			DeletedMask.SetBit(ElementIndex, Owner->IdAllocator.GetMaxAllocatedIdChunked());
@@ -900,6 +906,11 @@ public:
 	bool IsValidId(FDataManager::FId Id) const
 	{
 		return DataManager.IsValidIndex(Id);
+	}
+
+	bool AreAnyDirty() const
+	{
+		return DataManager.AreAnyDirty(GetRegistrationId());
 	}
 
 	/**
@@ -2534,6 +2545,11 @@ public:
 	{
 		check(ElementId.IsValid());
 		return DirtyState.IsDirty(MemberId, IdToIndex(ElementId));
+	}
+
+	bool AreAnyDirty(int32 MemberId) const
+	{
+		return DirtyState.AreAnyDirty(MemberId);
 	}
 
 	class FDirtyState : public FBaseDirtyState

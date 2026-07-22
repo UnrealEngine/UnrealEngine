@@ -359,7 +359,7 @@ public:
 	~FPrimitiveSceneInfo();
 
 	/** Adds the primitive to the scene. */
-	static void AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
+	static void AddToScene(FScene* Scene);
 
 	/** Removes the primitive from the scene. */
 	void RemoveFromScene(bool bUpdateStaticDrawLists);
@@ -568,9 +568,6 @@ private:
 
 	/** True if the Nanite raster bins were registered with custom depth enabled */
 	bool bNaniteRasterBinsRenderCustomDepth : 1;
-
-	/** True if the primitive is queued for add. */
-	bool bPendingAddToScene : 1;
 
 	/** True if the primitive is queued for deletion. */
 	bool bPendingDelete : 1 = false;

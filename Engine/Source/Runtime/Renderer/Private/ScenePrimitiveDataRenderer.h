@@ -44,6 +44,8 @@ public:
 	FDataArrayDirty PrimitiveBounds;
 	// Primitives queued to have their static meshes (re)built this scene update.
 	FDataArrayDirty PendingAddStaticMeshes;
+	// Primitives queued for FPrimitiveSceneInfo::AddToScene this scene update (added or re-added after transform/instance changes).
+	FDataArrayDirty PendingAddToScene;
 
 	TDataArraySparse<FPrimitiveInstanceData> InstanceData;
 
