@@ -134,6 +134,9 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	// See FRigUnit_HandleNotify_Execute as an example of doing this
 	UE_API void RunTaskOnGameThreadAfterTick(TUniqueFunction<void(void)>&& InFunction);
 
+	// Queues the given task to run at the next BeginExecution, before module components begin.
+	UE_API void QueueTaskNextBeginAnimTick(TUniqueFunction<void(void)>&& InFunction);
+
 	// Get the world type that this module was instantiated within
 	EWorldType::Type GetWorldType() const { return WorldType; }
 
@@ -242,6 +245,9 @@ private:
 
 	// List of tasks to queue onto RunTaskOnGameThread during EndTick
 	TArray<TUniqueFunction<void(void)>> AfterTickGameThreadTasks;
+
+	// List of tasks to run at the next BeginExecution
+	TArray<TUniqueFunction<void(void)>> NextBeginAnimTickTasks;
 
 	// Input event list to be processed on the next update
 	UE::UAF::FTraitEventList InputEventList;

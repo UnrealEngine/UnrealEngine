@@ -106,10 +106,21 @@ void UUAFNotifyHandler::SetStateSwitchBehavior(EUAFNotifyStateSwitchBehavior InS
 
 bool UUAFNotifyHandler::GetShouldPredictNotify() const
 {
-	return bShouldPredictNotify;
+	// Immediate dispatch always consumes the predicted look-ahead.
+	return bShouldPredictNotify || bImmediateNotify;
 }
 
 void UUAFNotifyHandler::SetShouldPredictNotify(bool bInShouldPredictNotify)
 {
 	bShouldPredictNotify = bInShouldPredictNotify;
+}
+
+bool UUAFNotifyHandler::GetIsImmediate() const
+{
+	return bImmediateNotify;
+}
+
+void UUAFNotifyHandler::SetIsImmediate(bool bInImmediateNotify)
+{
+	bImmediateNotify = bInImmediateNotify;
 }

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/RefCounting.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeCluster.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeClusterHandle.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
@@ -379,6 +380,12 @@ namespace UE::UAF
 		if (bHasAddReferencedObjects)
 		{
 			Context.GetGCReferences().RegisterWithGC(this, bHadAddReferencedObjects, &AnimNodeType::AddReferencedObjects);
+		}
+
+		// Nodes deriving IUAFNodeComponentCache / IUAFNodeComponentCaches get their cached component pointers resolved once here
+		if constexpr (requires (AnimNodeType* Node, FUAFAnimGraphUpdateContext& Ctx) { Node->InitializeComponentCache(Ctx); })
+		{
+			static_cast<AnimNodeType*>(this)->InitializeComponentCache(Context);
 		}
 	}
 

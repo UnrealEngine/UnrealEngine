@@ -86,6 +86,8 @@ namespace UE::UAF::Notify
 		UObject* InNotifyInstance, float InWeight, float InDuration, float InDeltaTime,
 		const FAnimNextGraphLODPose* InPose, const USkeleton* InSkeleton)
 	{
+		ensureMsgf(InEventRef.GetNotifyInstanceID() != INDEX_NONE, TEXT("Notify dispatched without an instance id."));
+
 		FUAFNotifyPayload Payload;
 		Payload.SetNotifyStartTime(InEvent.GetTime());
 		Payload.SetNotifyTotalDuration(InDuration);
@@ -128,10 +130,10 @@ namespace UE::UAF::Notify
 		}
 	}
 
-	// True if InSpans holds an entry referencing the same engine notify event as InEvent.
-	static bool ContainsSpan(const TArray<FUAFNotifyDispatchEntry>& InSpans, const FAnimNotifyEvent& InEvent)
+	// Finds the span with the same engine notify event in a prior dispatched set, or null.
+	static const FUAFNotifyDispatchEntry* FindSpan(const TArray<FUAFNotifyDispatchEntry>& InSpans, const FAnimNotifyEvent& InEvent)
 	{
-		return InSpans.ContainsByPredicate([&InEvent](const FUAFNotifyDispatchEntry& InEntry)
+		return InSpans.FindByPredicate([&InEvent](const FUAFNotifyDispatchEntry& InEntry)
 		{
 			const FAnimNotifyEvent* Other = InEntry.Ref.GetNotify();
 			return Other != nullptr && InEvent == *Other;
@@ -167,6 +169,7 @@ bool FUAFNotifyDispatcherComponent::DispatchHandler(FAnimNextModuleInstance& InM
 	}
 
 	InPayload.SetHostComponent(Cast<UUAFComponent>(InModuleInstance.GetObject()));
+	InPayload.SetVariablesOwner(GetAssetInstancePtr());
 
 	if (InHandlerAsset->IsNativeNotifyHandler())
 	{
@@ -308,6 +311,43 @@ void FUAFNotifyDispatcherComponent::GetActiveNotifySpans(const UClass* InNotifyS
 	AppendMatching(InMode == ENotifyQueryMode::Predicted ? PredictedAnimNotifySpans : PreviousAnimNotifySpans);
 }
 
+void FUAFNotifyDispatcherComponent::RequestSpawnModifierNode(FUAFNotifyModifierSpawnRequest&& InRequest)
+{
+	PendingModifierSpawns.Add(MoveTemp(InRequest));
+}
+
+void FUAFNotifyDispatcherComponent::RequestDespawnModifierNode(const FAnimNotifyEventReference& InSpanIdentity)
+{
+	// Spawn handlers are immediate, so their span references always carry a stamped id.
+	const int32 NotifyInstanceId = InSpanIdentity.GetNotifyInstanceID();
+	if (NotifyInstanceId == INDEX_NONE)
+	{
+		return;
+	}
+
+	// If the spawn is still pending, no node was created - cancel it outright, 
+	const int32 NumCancelled = PendingModifierSpawns.RemoveAll([NotifyInstanceId](const FUAFNotifyModifierSpawnRequest& Request)
+	{
+		return Request.SpanIdentity.GetNotifyInstanceID() == NotifyInstanceId;
+	});
+
+	// No pending request cancelled, add onto queue for removal next update when the appropriate update context exists.
+	if (NumCancelled == 0)
+	{
+		PendingModifierDespawns.AddUnique(NotifyInstanceId);
+	}
+}
+
+TArray<FUAFNotifyModifierSpawnRequest>& FUAFNotifyDispatcherComponent::GetPendingModifierSpawns()
+{
+	return PendingModifierSpawns;
+}
+
+TArray<int32>& FUAFNotifyDispatcherComponent::GetPendingModifierDespawns()
+{
+	return PendingModifierDespawns;
+}
+
 void FUAFNotifyDispatcherComponent::HandlePoints(FAnimNextModuleInstance& InModuleInstance, float InDeltaTime)
 {
 	using namespace UE::UAF;
@@ -335,7 +375,7 @@ void FUAFNotifyDispatcherComponent::HandlePoints(FAnimNextModuleInstance& InModu
 		UUAFNotifyHandler* Handler = Cast<UUAFAnimNotify>(NotifyClass->GetDefaultObject())->Handler;
 		for (int32 NotifyIndex : FilterNotifies(PendingPointEntries, NotifyIndices, Handler->GetFilterMode()))
 		{
-			const FUAFNotifyDispatchEntry& Entry = PendingPointEntries[NotifyIndex];
+			FUAFNotifyDispatchEntry& Entry = PendingPointEntries[NotifyIndex];
 			const FAnimNotifyEvent* NotifyEvent = Entry.Ref.GetNotify();
 			UUAFAnimNotify* UAFNotify = Cast<UUAFAnimNotify>(NotifyEvent->Notify);
 
@@ -355,6 +395,9 @@ void FUAFNotifyDispatcherComponent::HandlePoints(FAnimNextModuleInstance& InModu
 				State.LastFiredAnim = Entry.SourceAnim;
 			}
 
+			// Each point fire is its own instance
+			Entry.Ref.SetNotifyInstanceID(++NextNotifyInstanceId);
+
 			// Inline handlers get the live evaluated pose for bone-label reads.
 			FUAFNotifyPayload Payload = BuildPayload(*NotifyEvent, Entry.Ref, UAFNotify, Entry.Weight, NotifyEvent->GetDuration(), InDeltaTime, CurrentEvaluatedPose, CurrentPoseSkeleton);
 			DispatchHandler(InModuleInstance, UAFNotify->Handler, FRigUnit_HandleNotify::EventName, Payload);
@@ -371,7 +414,7 @@ void FUAFNotifyDispatcherComponent::HandleSpans(FAnimNextModuleInstance& InModul
 	TMap<const UClass*, TArray<int32, TInlineAllocator<4>>, TInlineSetAllocator<4>> NotifiesByClass;
 	for (int32 Index = 0; Index < PendingSpanEntries.Num(); ++Index)
 	{
-		const FUAFNotifyDispatchEntry& Entry = PendingSpanEntries[Index];
+		FUAFNotifyDispatchEntry& Entry = PendingSpanEntries[Index];
 		const FAnimNotifyEvent* NotifyEvent = Entry.Ref.GetNotify();
 		const UUAFAnimNotifyState* UAFNotifyState = NotifyEvent ? Cast<UUAFAnimNotifyState>(NotifyEvent->NotifyStateClass.Get()) : nullptr;
 
@@ -412,17 +455,22 @@ void FUAFNotifyDispatcherComponent::HandleSpans(FAnimNextModuleInstance& InModul
 
 		for (int32 NotifyIndex : FilterNotifies(PendingSpanEntries, Group.Value, Handler->GetFilterMode()))
 		{
-			const FUAFNotifyDispatchEntry& Entry = PendingSpanEntries[NotifyIndex];
+			FUAFNotifyDispatchEntry& Entry = PendingSpanEntries[NotifyIndex];
 			const FAnimNotifyEvent* NotifyEvent = Entry.Ref.GetNotify();
 
 			// Within-frame dedup: a span of this class already handled this frame.
-			if (ContainsSpan(CurrentAnimNotifySpans, *NotifyEvent))
+			if (FindSpan(CurrentAnimNotifySpans, *NotifyEvent))
 			{
 				continue;
 			}
 
+			// Reuse this span's id from the previous set if still active, else mint a fresh one.
+			const FUAFNotifyDispatchEntry* PreviousSpan = FindSpan(PreviousAnimNotifySpans, *NotifyEvent);
+			Entry.Ref.SetNotifyInstanceID(PreviousSpan && PreviousSpan->Ref.GetNotifyInstanceID() != INDEX_NONE
+				? PreviousSpan->Ref.GetNotifyInstanceID() : ++NextNotifyInstanceId);
+
 			// Fire Begin based on if span active last frame, and based on StateSwitchBehavior
-			const bool bDispatchBegin = bBeginPerClass ? !PreviousNotifySpanClasses.Contains(NotifyClass) : !ContainsSpan(PreviousAnimNotifySpans, *NotifyEvent);
+			const bool bDispatchBegin = bBeginPerClass ? !PreviousNotifySpanClasses.Contains(NotifyClass) : !FindSpan(PreviousAnimNotifySpans, *NotifyEvent);
 			if (bDispatchBegin)
 			{
 				DispatchSpan(*NotifyEvent, Entry.Ref, Entry.Weight, FRigUnit_HandleNotifyBegin::EventName);
@@ -448,10 +496,12 @@ void FUAFNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 	using namespace UE::UAF;
 
 	// Nothing queued this frame, nothing active now / last frame, and no predicted look-ahead to publish or clear.
-	bool bLegacyNotifiesEmpty = NotifyQueue.AnimNotifies.IsEmpty(); 
+	bool bLegacyNotifiesEmpty = NotifyQueue.AnimNotifies.IsEmpty();
 	bool bNotifySpansEmpty = PreviousAnimNotifySpans.IsEmpty() && CurrentAnimNotifySpans.IsEmpty() && PredictedAnimNotifySpans.IsEmpty();
+	bool bNotifyPointsEmpty = PredictedAnimNotifyPoints.IsEmpty();
 	bool bPredictedNotifiesEmpty = PendingPredictedSpanEntries.IsEmpty() && PendingPredictedPointEntries.IsEmpty();
-	if (bLegacyNotifiesEmpty && bNotifySpansEmpty && bPredictedNotifiesEmpty)
+
+	if (bLegacyNotifiesEmpty && bNotifySpansEmpty && bNotifyPointsEmpty && bPredictedNotifiesEmpty)
 	{
 		return;
 	}
@@ -477,11 +527,10 @@ void FUAFNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 	PreviousNotifySpanClasses = MoveTemp(CurrentNotifySpanClasses);
 	CurrentNotifySpanClasses.Reset();
 
-	// Swap predicted spans for next frame.
+	// Swap predicted spans / points for next frame.
 	PredictedAnimNotifySpans = MoveTemp(PendingPredictedSpanEntries);
 	PendingPredictedSpanEntries.Reset();
-
-	// @TODO: Predicted points have no public API yet, just reset the buffer for now.
+	PredictedAnimNotifyPoints = MoveTemp(PendingPredictedPointEntries);
 	PendingPredictedPointEntries.Reset();
 
 	if (NotifyQueueDispatchEvent.IsValid())
@@ -507,7 +556,11 @@ void FUAFNotifyDispatcherComponent::RouteLegacyNotifies(FAnimNextModuleInstance&
 
 		if (AnimNotifyEvent->NotifyStateClass)
 		{
-			const bool bWasActive = ContainsSpan(PreviousAnimNotifySpans, *AnimNotifyEvent);
+			const FUAFNotifyDispatchEntry* PreviousSpan = FindSpan(PreviousAnimNotifySpans, *AnimNotifyEvent);
+			const bool bWasActive = PreviousSpan != nullptr;
+			NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(PreviousSpan && PreviousSpan->Ref.GetNotifyInstanceID() != INDEX_NONE
+				? PreviousSpan->Ref.GetNotifyInstanceID() : ++NextNotifyInstanceId);
+
 			FUAFNotifyDispatchEntry& NewEntry = CurrentAnimNotifySpans.AddDefaulted_GetRef();
 			NewEntry.Ref = NotifyQueue.AnimNotifies[Index];
 			NewEntry.Ref.SetNotify(AnimNotifyEvent);
@@ -529,6 +582,7 @@ void FUAFNotifyDispatcherComponent::RouteLegacyNotifies(FAnimNextModuleInstance&
 		}
 		else
 		{
+			NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(++NextNotifyInstanceId);
 			HandleNotifyPoint(InDeltaTime, InQueueEvent, NotifyQueue.AnimNotifies[Index]);
 		}
 	}
@@ -559,7 +613,7 @@ void FUAFNotifyDispatcherComponent::HandleSpanEnds(FAnimNextModuleInstance& InMo
 		{
 			continue;
 		}
-		if (ContainsSpan(CurrentAnimNotifySpans, *PrevEvent))
+		if (FindSpan(CurrentAnimNotifySpans, *PrevEvent))
 		{
 			continue;
 		}
@@ -581,6 +635,16 @@ void FUAFNotifyDispatcherComponent::HandleSpanEnds(FAnimNextModuleInstance& InMo
 
 			FUAFNotifyPayload Payload = BuildPayload(*PrevEvent, PrevEntry.Ref, UAFNotifyState, PrevEntry.Weight, PrevEvent->GetDuration(), InDeltaTime, RetainedPose, RetainedSkeleton);
 			DispatchHandler(InModuleInstance, UAFNotifyState->Handler, FRigUnit_HandleNotifyEnd::EventName, Payload);
+
+			// The span is over: retire any spawn request it left unclaimed. 
+			const int32 EndedNotifyInstanceId = PrevEntry.Ref.GetNotifyInstanceID();
+			if (!PendingModifierSpawns.IsEmpty() && EndedNotifyInstanceId != INDEX_NONE)
+			{
+				PendingModifierSpawns.RemoveAll([EndedNotifyInstanceId](const FUAFNotifyModifierSpawnRequest& Request)
+				{
+					return Request.SpanIdentity.GetNotifyInstanceID() == EndedNotifyInstanceId;
+				});
+			}
 		}
 		else if (InQueueEvent != nullptr)
 		{

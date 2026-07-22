@@ -116,3 +116,13 @@ void FUAFNotifyPayload::SetPoseSkeleton(const USkeleton* InPoseSkeleton)
 {
 	PoseSkeleton = InPoseSkeleton;
 }
+
+FUAFAssetInstance* FUAFNotifyPayload::GetVariablesOwner() const
+{
+	return VariablesOwner;
+}
+
+void FUAFNotifyPayload::SetVariablesOwner(FUAFAssetInstance* InVariablesOwner)
+{
+	VariablesOwner = InVariablesOwner;
+}

@@ -34,3 +34,10 @@ bool UE::UAF::Notify::ShouldPredictNotify(const FAnimNotifyEvent& InEvent)
 	return UAFNotifyState != nullptr && UAFNotifyState->Handler != nullptr && UAFNotifyState->Handler->GetShouldPredictNotify();
 }
 
+bool UE::UAF::Notify::IsImmediateNotify(const FAnimNotifyEvent& InEvent)
+{
+	// @TODO: For now only notify states support immediate handling
+	const UUAFAnimNotifyState* UAFNotifyState = Cast<UUAFAnimNotifyState>(InEvent.NotifyStateClass);
+	return UAFNotifyState != nullptr && UAFNotifyState->Handler != nullptr && UAFNotifyState->Handler->GetIsImmediate();
+}
+
