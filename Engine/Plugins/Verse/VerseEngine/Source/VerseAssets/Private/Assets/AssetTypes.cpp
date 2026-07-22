@@ -1211,9 +1211,9 @@ void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>
 	}
 
 	auto GetMaterialInterface =
-		[](UObject* InObject) -> UMaterialInterface*
+		[](material* Material) -> UMaterialInterface*
 		{
-			if (material* Material = Cast<material>(InObject))
+			if (Material)
 			{
 				if (Material->MID && Material->MID->IsInitialized())
 				{
@@ -1228,15 +1228,28 @@ void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>
 	FObjectCacheContextScope ObjectCacheScope;
 	for (const auto& ReplacedPair : OldToNewInstanceMap)
 	{
-		UObject* NewObject = ReplacedPair.Value;
-		UObject* OldObject = ReplacedPair.Key;
-
-		if (UMaterialInterface* NewMaterial = GetMaterialInterface(NewObject))
+		// Track for decal component dirtying
+		// Also ensure we update parameters post reinstancing or they can be left in the archetype state not the object state, see UE-386191
+		if (material* NewVerseMaterial = Cast<material>(ReplacedPair.Value))
 		{
-			NewMaterialInterfaces.Add(NewMaterial);
-			if (UMaterialInterface* OldMaterial = GetMaterialInterface(OldObject))
+			if ( UMaterialInterface* NewMaterialInterface = GetMaterialInterface(NewVerseMaterial) )
 			{
-				for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterial(OldMaterial))
+				NewMaterialInterfaces.Add(NewMaterialInterface);
+			}
+
+			if (NewVerseMaterial->MID && NewVerseMaterial->MID->IsInitialized())
+			{
+				NewVerseMaterial->MID->ClearParameterValues();
+				verse::MaterialReflection::SetMaterialParametersFromVerseMaterial(NewVerseMaterial->MID, NewVerseMaterial);
+			}
+		}
+
+		// Mark dirty any primitives using the old material
+		if (material* OldVerseMaterial = Cast<material>(ReplacedPair.Key))
+		{
+			if (UMaterialInterface* OldMaterialInterface = GetMaterialInterface(OldVerseMaterial))
+			{
+				for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterial(OldMaterialInterface))
 				{
 					PrimitiveComponent->MarkRenderStateDirty();
 				}
