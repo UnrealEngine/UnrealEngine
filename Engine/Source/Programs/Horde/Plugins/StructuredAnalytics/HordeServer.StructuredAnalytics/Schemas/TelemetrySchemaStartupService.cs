@@ -8,9 +8,11 @@ using Microsoft.Extensions.Logging;
 namespace HordeServer.Analytics.Schemas
 {
 	/// <summary>
-	/// Hosted service that scans assemblies at startup to discover and sync telemetry schemas.
+	/// Background service that scans assemblies shortly after startup to discover and sync
+	/// telemetry schemas. Runs off the host startup critical path so a slow or unreachable
+	/// database cannot block boot or trip the health-check grace period.
 	/// </summary>
-	public class TelemetrySchemaStartupService : IHostedService
+	public class TelemetrySchemaStartupService : BackgroundService
 	{
 		readonly TelemetrySchemaService _schemaService;
 		readonly ILogger<TelemetrySchemaStartupService> _logger;
@@ -27,30 +29,24 @@ namespace HordeServer.Analytics.Schemas
 		}
 
 		/// <inheritdoc/>
-		public async Task StartAsync(CancellationToken cancellationToken)
+		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 		{
 			_logger.LogInformation("TelemetrySchemaStartupService: Starting schema sync...");
 
 			try
 			{
-				await ScanAndSyncSchemasAsync(cancellationToken);
+				await ScanAndSyncSchemasAsync(stoppingToken);
 			}
-			catch (OperationCanceledException)
+			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
 			{
-				_logger.LogInformation("TelemetrySchemaStartupService: Startup cancelled");
-				throw;
+				// Application is shutting down - expected, ignore.
+				_logger.LogInformation("TelemetrySchemaStartupService: Schema sync cancelled during shutdown");
 			}
 			catch (Exception ex)
 			{
-				// Log but don't throw - allow server to start even if sync fails
-				_logger.LogError(ex, "TelemetrySchemaStartupService: Failed to sync schemas at startup. The server will continue to operate but schema sync may be incomplete.");
+				// Log but don't throw - allow server to run even if sync fails
+				_logger.LogError(ex, "TelemetrySchemaStartupService: Failed to sync schemas. The server will continue to operate but schema sync may be incomplete.");
 			}
-		}
-
-		/// <inheritdoc/>
-		public Task StopAsync(CancellationToken cancellationToken)
-		{
-			return Task.CompletedTask;
 		}
 
 		/// <summary>
