@@ -316,6 +316,11 @@ namespace AutomationScripts.Oplog
 				IsOnDemand = true
 			};
 
+			int NormalPackages = 0;
+			int SplitPackage = 0;
+			int PayloadsSplitToBase = 0;
+			int PayloadsSplitToOnDemand = 0;
+
 			foreach (PackageNode node in graph.AllNodes)
 			{
 				PackageMetadata meta = graph.GetMetadata(node);
@@ -330,11 +335,15 @@ namespace AutomationScripts.Oplog
 
 				if (!HasOnDemandBulkData(bulkMetas))
 				{
+					NormalPackages++;
+
 					// No OnDemand data so we can just assign the entire thing
 					AssignPackageToContainer(containerToUse, meta);
 				}
 				else
 				{
+					SplitPackage++;
+
 					ContainerChunkFile packageFile = new ContainerChunkFile
 					{
 						ChunkId = packageFileInfo.ChunkId,
@@ -364,11 +373,11 @@ namespace AutomationScripts.Oplog
 					{
 						if (ShouldBeOnDemand(bulkMetaData))
 						{
-							AssignBulkDataToIoChunk(packageFile, onDemandIoChunk, bulkMetaData, Flags, 1);
+							AssignBulkDataToIoChunk(packageFile, onDemandIoChunk, bulkMetaData, Flags, onDemandCookedIndex.Value);
 						}
 						else
 						{
-							AssignBulkDataToIoChunk(packageFile, normalIoChunk, bulkMetaData, Flags, 0);
+							AssignBulkDataToIoChunk(packageFile, normalIoChunk, bulkMetaData, Flags, normalCookedIndex.Value);
 						}
 					}
 
@@ -376,11 +385,13 @@ namespace AutomationScripts.Oplog
 
 					if (normalIoChunk.BulkDataSegments.Count > 0)
 					{
+						PayloadsSplitToBase += normalIoChunk.BulkDataSegments.Count;
 						containerToUse.Files.Add(normalIoChunk);
 					}
 
 					if (onDemandIoChunk.BulkDataSegments.Count > 0)
 					{
+						PayloadsSplitToOnDemand  += onDemandIoChunk.BulkDataSegments.Count;
 						onDemandContainer.Files.Add(onDemandIoChunk);
 					}
 				}
@@ -391,6 +402,14 @@ namespace AutomationScripts.Oplog
 			assignments.ContainerChunks.Add(startupContainer);
 			assignments.ContainerChunks.Add(dataContainer);
 			assignments.ContainerChunks.Add(onDemandContainer);
+
+			Log.Logger.LogInformation("Packages assigned: {TotalCount}", NormalPackages + SplitPackage);
+			Log.Logger.LogInformation("\tNormal: {Count}", NormalPackages);
+			Log.Logger.LogInformation("\tSplit: {Count}", SplitPackage);
+
+			Log.Logger.LogInformation("Payloads split: {TotalCount}", PayloadsSplitToBase + PayloadsSplitToOnDemand);
+			Log.Logger.LogInformation("\tBase: {Count}", PayloadsSplitToBase);
+			Log.Logger.LogInformation("\tOnDemand: {Count}", PayloadsSplitToOnDemand);
 
 			return assignments;
 		}
@@ -469,7 +488,7 @@ namespace AutomationScripts.Oplog
 		{
 			if (bulkMetaData.Tags.TryGetValue("Width", out var tagValue))
 			{
-				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 256)
+				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 128)
 				{
 					return true;
 				}
