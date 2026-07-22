@@ -43,6 +43,7 @@
 #include "ChaosMover/ChaosMoverActionTypes.h"
 #include "Character/ChaosCharacterSimUtils.h"
 #include "Backends/ChaosMoverSubsystem.h"
+#include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
@@ -195,6 +196,8 @@ void UChaosMoverSimulation::SetOwner(const AActor* Owner)
 		OwnerLocalRole = Owner->GetLocalRole();
 		StateMachine.SetOwnerActorName(Owner->GetName());
 		StateMachine.SetOwnerActorLocalNetRole(OwnerLocalRole);
+
+		LastPhysicsRepModeToRestore = Owner->GetPhysicsReplicationMode();
 	}
 }
 
@@ -418,6 +421,48 @@ void UChaosMoverSimulation::OnInit()
 void UChaosMoverSimulation::OnDeinit()
 {
 
+}
+
+void UChaosMoverSimulation::OnOperationalModeChanged(EMoverOperationalMode OldMode, EMoverOperationalMode NewMode)
+{
+	AActor* OwningActor = nullptr;
+	UPrimitiveComponent* OwningPrimComp = nullptr;
+
+	if (PhysicsObject)
+	{
+		if (const IPhysicsProxyBase* Proxy = PhysicsObject->PhysicsProxy())
+		{
+			if (UObject* OwnerAsUObj = Proxy->GetOwner())
+			{
+				OwningPrimComp = Cast<UPrimitiveComponent>(OwnerAsUObj);
+
+				if (OwningPrimComp)
+				{
+					OwningActor = OwningPrimComp->GetOwner();
+				}
+			}
+		}
+	}
+
+	if (OwningActor)
+	{
+		if (IsActive())
+		{
+			if (OwningActor->GetPhysicsReplicationMode() == EPhysicsReplicationMode::None)
+			{
+				// only restore the mode if it hasn't been altered outside of our control
+				OwningActor->SetPhysicsReplicationMode(LastPhysicsRepModeToRestore);
+			}
+
+			OwningPrimComp->SetSimulatePhysics(true);
+		}
+		else
+		{
+			LastPhysicsRepModeToRestore = OwningActor->GetPhysicsReplicationMode();
+			OwningActor->SetPhysicsReplicationMode(EPhysicsReplicationMode::None);
+			OwningPrimComp->SetSimulatePhysics(false);
+		}
+	}
 }
 
 void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)

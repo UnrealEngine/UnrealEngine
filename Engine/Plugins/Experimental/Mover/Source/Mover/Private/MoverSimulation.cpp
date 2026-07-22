@@ -37,6 +37,11 @@ FRollbackBlackboardSimWrapper UMoverSimulation::GetRollbackBlackboardPredictionW
 	return FRollbackBlackboardSimWrapper(*RollbackBlackboard, /*bIsPredictive*/ true);
 }
 
+bool UMoverSimulation::CanReconcile() const
+{
+	return IsActive();
+}
+
 // -----------------------------------------------------------------------------
 // Simulation-level locked queue implementations
 // -----------------------------------------------------------------------------
@@ -100,3 +105,4 @@ TArray<TSharedPtr<FMoverSimulationEventData>> UMoverSimulation::ConsumeEvents()
 	// Moving the array leaves SimEvents empty, draining the accumulator for the next tick.
 	return MoveTemp(SimEvents);
 }
+
