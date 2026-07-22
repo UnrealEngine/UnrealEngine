@@ -125,8 +125,7 @@ function acknowledge() {
 }
 
 function createCreateShelfButton(botname, branchname, changelist, blockage) {
-    // Don't allow shelf creation for syntax error or exclusive checkout blockages
-    if (!blockage.targetBranchName) {
+    if (!blockage.ops || !blockage.ops.shelf) {
         return null
     }
 

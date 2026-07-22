@@ -8,7 +8,7 @@ import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
 import { ApprovalOptions, BotConfig, EdgeOptions, NodeOptions } from './branchdefs'
-import { BlockagePauseInfo, BranchStatus } from './status-types';
+import { BlockagePauseInfo, BranchStatus, computeBlockageOps, FailureKind } from './status-types';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, BranchGraphInterface, ChangeInfo, EditableBranch, EndIntegratingToGateEvent, Failure } from './branch-interfaces';
 import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAction, OperationResult, PendingChange }  from './branch-interfaces';
 import { resolveBranchArg, ResolveResultAdditionalInfo, StompedRevision, StompVerification, StompVerificationFile, UnlockVerification }  from './branch-interfaces';
@@ -822,9 +822,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (!conflict) {
 			return { success: false, message: `Unable to retrieve conflict for CL ${changeCl} merging to ${targetBranchName}. Unable to create a shelf, please contact Robomerge support.` }
 		}
-		if (conflict.kind === 'Exclusive check-out') {
-			return { success: false, message: `Unable to stomp changes over exclusive checkout to files in ${targetBranchName}. ` +
-				`Unable to create a shelf, please revert the locked files in ${targetBranchName} or contact Robomerge support.` }
+		// Authorize against the single source of truth (same check the UI/Slack use to
+		// offer the button), so a stale or hand-crafted request can't create a shelf
+		// for a kind that doesn't support it (e.g. an exclusive checkout).
+		if (!computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName }).shelf) {
+			return { success: false, message: `Cannot create a shelf for a '${conflict.kind}' blockage in ${targetBranchName}.` }
 		}
 		
 		// Redo the merge, this time specifying the workspace to place the shelf in
@@ -1569,6 +1571,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (info.author) {
 			pauseInfo.author = info.author;
 		}
+
+		pauseInfo.ops = computeBlockageOps({ kind: errstr as FailureKind, hasAction: !!pauseInfo.targetBranchName })
+
 		return pauseInfo;
 	}
 
@@ -1752,6 +1757,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	static getBlockageUrls(blockage: Blockage, externalUrl: string, botname: string, branchname: string, cl: string, disallowSkip: boolean, hasSocketMode = false, skipReason?: string) {
 		const actionBranchName = blockage.action ? blockage.action.branch.name : undefined
+		const ops = computeBlockageOps({ kind: blockage.failure.kind, hasAction: !!blockage.action, disallowSkip })
 		let urls : BlockageNodeOpUrls = {
 			acknowledgeUrl: OperationUrlHelper.createAcknowledgeUrl(
 				externalUrl,
@@ -1772,8 +1778,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		if (blockage.action) {
-			// Do not generate create shelf or stomp urls for exclusive checkouts.
-			if (blockage.failure.kind === 'Merge conflict' || blockage.failure.kind === 'Stomp backout restore needed') {
+			if (ops.shelf) {
 				urls.createShelfUrl = OperationUrlHelper.createCreateShelfUrl(
 					externalUrl,
 					botname,
@@ -1784,7 +1789,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				)
 			}
 
-			if (blockage.failure.kind === 'Merge conflict') {
+			if (ops.stomp) {
 				urls.stompUrl = OperationUrlHelper.createStompUrl(
 					externalUrl,
 					botname,
@@ -1794,7 +1799,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				)
 			}
 
-			if (blockage.failure.kind === 'Exclusive check-out') {
+			if (ops.unlock) {
 				urls.unlockUrl = OperationUrlHelper.createUnlockUrl(
 					externalUrl,
 					botname,
@@ -1804,8 +1809,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				)
 			}
 
-			// Do not generate skip urls if this branch is configure to disallow it
-			if (!disallowSkip) {
+			if (ops.skip) {
 				urls.skipUrl = OperationUrlHelper.createSkipUrl(
 					externalUrl,
 					botname,

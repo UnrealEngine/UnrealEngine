@@ -29,6 +29,40 @@ export type FailureKind =
 	'Unit Test error' |
 	'Stomp backout restore needed'
 
+// Which resolution operations are valid for a blockage
+export interface BlockageOps {
+	acknowledge: boolean
+	shelf: boolean
+	stomp: boolean
+	skip: boolean
+	unlock: boolean
+}
+
+// Kinds for which re-running the merge to produce a shelf is meaningful (a
+// mergeable target-side failure). Excludes 'Exclusive check-out' (a file lock,
+// not a merge) and the no-target kinds (syntax errors etc., which have no action).
+const SHELF_KINDS: ReadonlySet<FailureKind> = new Set<FailureKind>([
+	'Merge conflict',
+	'Stomp backout restore needed',
+	'Commit failure',
+	'Transfer error',
+])
+
+export function computeBlockageOps(args: {
+	kind: FailureKind,
+	hasAction: boolean,       // is there an integration target (a MergeAction)?
+	disallowSkip?: boolean,
+}): BlockageOps {
+	const { kind, hasAction } = args
+	return {
+		acknowledge: true,
+		shelf: hasAction && SHELF_KINDS.has(kind),
+		stomp: hasAction && kind === 'Merge conflict',
+		skip: hasAction && !args.disallowSkip,
+		unlock: hasAction && kind === 'Exclusive check-out',
+	}
+}
+
 export enum AvailableTypeEnum {
 	'available'
 }
@@ -72,6 +106,7 @@ export interface BlockagePauseInfo extends BlockagePauseInfoMinimal {
 	sourceCl?: number
 	source?: string
 	additionalInfo?: any
+	ops?: BlockageOps   // server-computed op availability 
 
 	// Set when the Acknowledge button is clicked
 	acknowledger?: string
@@ -186,6 +221,7 @@ export type ConflictStatusFields = {
 	author: string
 	owner: string
 	slackLinks: string[]
+	ops?: BlockageOps 
 }
 
 type GraphBotError = {
