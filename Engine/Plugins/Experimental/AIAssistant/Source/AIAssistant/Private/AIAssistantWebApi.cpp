@@ -103,9 +103,11 @@ try {
 			*WebApiObjectName, TEXT("addMessageToConversation"), Options);
 	}
 
-	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation()
+	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation(
+		const FCreateConversationOptions& Options)
 	{
-		return ExecutionFunctionParseJson<void>(*WebApiObjectName, TEXT("createConversation"));
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("createConversation"), Options);
 	}
 
 	TFuture<TValueOrError<FConversation, FString>> FWebApi::GetConversation(

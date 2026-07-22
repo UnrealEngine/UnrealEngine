@@ -19,6 +19,7 @@
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantTestObject.h"
 
+#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -92,6 +93,25 @@ namespace UE::AIAssistant
 			return Promise.GetFuture();
 		}
 
+		// Recorded CreateConversation calls as (SystemPrompt, DevOptionsJson).
+		TArray<TTuple<FString, FString>> CreateConversationCalls;
+		// When set, CreateConversation returns this promise's future instead of
+		// succeeding immediately, letting tests drive the frontend-completion edge.
+		TSharedPtr<TPromise<TValueOrError<void, FString>>> PendingCreatePromise;
+
+		virtual TFuture<TValueOrError<void, FString>> CreateConversation(
+			const FString& SystemPrompt, const FString& DevOptionsJson) override
+		{
+			CreateConversationCalls.Add(MakeTuple(SystemPrompt, DevOptionsJson));
+			if (PendingCreatePromise.IsValid())
+			{
+				return PendingCreatePromise->GetFuture();
+			}
+			TPromise<TValueOrError<void, FString>> Promise;
+			Promise.SetValue(MakeValue());
+			return Promise.GetFuture();
+		}
+
 		void FireConversationUpdate(
 			const FConversationId& ConvId, EAIAssistantConversationUpdateType UpdateType)
 		{
@@ -136,6 +156,25 @@ namespace UE::AIAssistant
 
 		return Conv;
 	}
+
+	// A single agent turn carrying both a text block and an unfinished tool call,
+	// to mirror the Assistant's pattern of "Now I'll run the script..." before acting.
+	static FConversation MakeInterimToolCallConversation(const FString& InterimText)
+	{
+		FConversation Conv;
+		Conv.Messages.Add(MakeUserTextMessage(/*Index=*/0, TEXT("user prompt")));
+
+		FMessage AgentTurn = MakeAgentTextMessage(/*Index=*/1, InterimText);
+		FMessageContent& ToolCall = AgentTurn.MessageContent.Emplace_GetRef();
+		ToolCall.ContentType = EMessageContentType::ToolCall;
+		ToolCall.bVisibleToUser = false;
+		ToolCall.Content.Emplace<FToolCallContent>(MakeToolCallContent(
+			TEXT("execute_python_in_editor"), TEXT("{}"),
+			/*MessageAndToolCallIndex=*/MakeTuple(1, 1)));
+		Conv.Messages.Add(MoveTemp(AgentTurn));
+
+		return Conv;
+	}
 }
 
 namespace UE::AIAssistant
@@ -163,6 +202,221 @@ namespace UE::AIAssistant
 		{
 			State.Reset();
 			FakeWebApp.Reset();
+		});
+
+		Describe(TEXT("CreateConversation"), [this]()
+		{
+			It(TEXT("should forward the options and resolve with the first novel conversation id"),
+				[this]()
+			{
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
+					State->CreateConversation(
+						TEXT("Be helpful"), TEXT(R"json({"model":"x"})json"));
+
+				if (!TestEqual(
+					TEXT("FrontendCalled"), FakeWebApp->CreateConversationCalls.Num(), 1))
+				{
+					return;
+				}
+				(void)TestEqual(
+					TEXT("SystemPrompt"),
+					FakeWebApp->CreateConversationCalls[0].Get<0>(), TEXT("Be helpful"));
+				(void)TestEqual(
+					TEXT("DevOptionsJson"),
+					FakeWebApp->CreateConversationCalls[0].Get<1>(),
+					TEXT(R"json({"model":"x"})json"));
+				// Frontend call succeeded (fake resolves immediately) but no update
+				// has arrived yet, so the id is still unknown.
+				(void)TestFalse(TEXT("PendingBeforeUpdate"), Result->bIsComplete);
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-created-001")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				(void)TestEqual(TEXT("NoError"), Result->Error, FString());
+				(void)TestEqual(TEXT("Id"), Result->Value, TEXT("conv-created-001"));
+			});
+
+			It(TEXT("should not resolve on updates that arrive before the frontend call succeeds"),
+				[this]()
+			{
+				FakeWebApp->PendingCreatePromise =
+					MakeShared<TPromise<TValueOrError<void, FString>>>();
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
+					State->CreateConversation(TEXT(""), TEXT(""));
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-early-001")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				(void)TestFalse(TEXT("PendingBeforeFrontendSuccess"), Result->bIsComplete);
+
+				FakeWebApp->PendingCreatePromise->SetValue(MakeValue());
+				// The pre-success id has been seen, so it can no longer resolve
+				// the request; only a novel id can.
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-early-001")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				(void)TestFalse(TEXT("KnownIdIgnored"), Result->bIsComplete);
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-novel-001")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				(void)TestEqual(TEXT("Id"), Result->Value, TEXT("conv-novel-001"));
+			});
+
+			It(TEXT("should ignore updates from already-known conversations"), [this]()
+			{
+				// A pre-existing conversation is generating before the create starts.
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-busy-001")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
+					State->CreateConversation(TEXT(""), TEXT(""));
+
+				// A late update from that conversation (e.g. an async tool response
+				// landing mid-creation) must not steal the new conversation's slot.
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-busy-001")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				(void)TestFalse(TEXT("StaleIdIgnored"), Result->bIsComplete);
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-created-002")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				(void)TestEqual(TEXT("Id"), Result->Value, TEXT("conv-created-002"));
+			});
+
+			It(TEXT("should ignore non-MessagesUpdated events when learning the id"), [this]()
+			{
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
+					State->CreateConversation(TEXT(""), TEXT(""));
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-created-003")),
+					EAIAssistantConversationUpdateType::Complete);
+				(void)TestFalse(TEXT("CompleteEventIgnored"), Result->bIsComplete);
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-created-003")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				(void)TestEqual(TEXT("Id"), Result->Value, TEXT("conv-created-003"));
+			});
+
+			It(TEXT("should reject when the frontend call fails"), [this]()
+			{
+				FakeWebApp->PendingCreatePromise =
+					MakeShared<TPromise<TValueOrError<void, FString>>>();
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
+					State->CreateConversation(TEXT(""), TEXT(""));
+
+				FakeWebApp->PendingCreatePromise->SetValue(
+					MakeError(FString(TEXT("frontend exploded"))));
+
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				(void)TestEqual(TEXT("Error"), Result->Error, TEXT("frontend exploded"));
+			});
+
+			It(TEXT("should process queued requests in order with distinct novel ids"), [this]()
+			{
+				TStrongObjectPtr<UToolCallAsyncResultString> First =
+					State->CreateConversation(TEXT("first"), TEXT(""));
+				TStrongObjectPtr<UToolCallAsyncResultString> Second =
+					State->CreateConversation(TEXT("second"), TEXT(""));
+
+				// Only the head request has reached the frontend.
+				(void)TestEqual(
+					TEXT("OnlyHeadStarted"), FakeWebApp->CreateConversationCalls.Num(), 1);
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-fifo-a")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				if (!TestTrue(TEXT("FirstComplete"), First->bIsComplete)) return;
+				(void)TestEqual(TEXT("FirstId"), First->Value, TEXT("conv-fifo-a"));
+				(void)TestFalse(TEXT("SecondStillPending"), Second->bIsComplete);
+				if (!TestEqual(
+					TEXT("SecondStarted"), FakeWebApp->CreateConversationCalls.Num(), 2))
+				{
+					return;
+				}
+				(void)TestEqual(
+					TEXT("SecondPrompt"),
+					FakeWebApp->CreateConversationCalls[1].Get<0>(), TEXT("second"));
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-fifo-b")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				if (!TestTrue(TEXT("SecondComplete"), Second->bIsComplete)) return;
+				(void)TestEqual(TEXT("SecondId"), Second->Value, TEXT("conv-fifo-b"));
+			});
+
+			It(TEXT("should start a request enqueued during another request's resolution exactly once"),
+				[this]()
+			{
+				TStrongObjectPtr<UToolCallAsyncResultString> First =
+					State->CreateConversation(TEXT("first"), TEXT(""));
+
+				// Re-enter CreateConversation from First's completion broadcast.
+				// On the game thread the broadcast runs inline within the update
+				// dispatch below, so Second is enqueued while First's resolution
+				// site is still on the stack -- the shape that must not issue the
+				// new head's frontend call twice.
+				TStrongObjectPtr<UToolCallAsyncResultString> Second;
+				TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler =
+					UToolCallAsyncResultFutureHandler::Create(First.Get());
+				Handler->GetValueAsJson().Next(
+					[this, &Second](const UE::ToolsetRegistry::FJsonValueOrError&)
+					{
+						Second = State->CreateConversation(TEXT("second"), TEXT(""));
+					});
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-reentrant-a")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+
+				if (!TestTrue(TEXT("FirstComplete"), First->bIsComplete)) return;
+				(void)TestEqual(TEXT("FirstId"), First->Value, TEXT("conv-reentrant-a"));
+				if (!TestTrue(TEXT("SecondEnqueued"), Second.IsValid())) return;
+				(void)TestEqual(
+					TEXT("OneFrontendCallPerRequest"),
+					FakeWebApp->CreateConversationCalls.Num(), 2);
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-reentrant-b")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				if (!TestTrue(TEXT("SecondComplete"), Second->bIsComplete)) return;
+				(void)TestEqual(TEXT("SecondNoError"), Second->Error, FString());
+				(void)TestEqual(TEXT("SecondId"), Second->Value, TEXT("conv-reentrant-b"));
+			});
+
+			It(TEXT("should drain pending requests with an error on shutdown"), [this]()
+			{
+				FakeWebApp->PendingCreatePromise =
+					MakeShared<TPromise<TValueOrError<void, FString>>>();
+				TStrongObjectPtr<UToolCallAsyncResultString> First =
+					State->CreateConversation(TEXT(""), TEXT(""));
+				TStrongObjectPtr<UToolCallAsyncResultString> Second =
+					State->CreateConversation(TEXT(""), TEXT(""));
+
+				State->HandleWebApplicationShutdown();
+
+				if (!TestTrue(TEXT("FirstComplete"), First->bIsComplete)) return;
+				(void)TestFalse(TEXT("FirstHasError"), First->Error.IsEmpty());
+				if (!TestTrue(TEXT("SecondComplete"), Second->bIsComplete)) return;
+				(void)TestFalse(TEXT("SecondHasError"), Second->Error.IsEmpty());
+
+				// A late frontend completion and a late update after the drain must
+				// be ignored rather than resolve a dead request or crash.
+				FakeWebApp->PendingCreatePromise->SetValue(MakeValue());
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-late-001")),
+					EAIAssistantConversationUpdateType::MessagesUpdated);
+				(void)TestFalse(TEXT("FirstStillError"), First->Error.IsEmpty());
+			});
 		});
 
 		Describe(TEXT("SendTextMessage"), [this]()
@@ -335,6 +589,52 @@ namespace UE::AIAssistant
 				(void)TestEqual(
 					TEXT("ConversationId"), Parsed.ConversationId, TEXT("conv-stmagr-tool-001"));
 				(void)TestEqual(TEXT("Reply"), Parsed.Reply, TEXT("Done"));
+			});
+
+			It(TEXT("should withhold interim text while the current turn still has a tool call"),
+				[this]()
+			{
+				FakeWebApp->MintedConversationId = TEXT("conv-stmagr-interim-001");
+				FakeWebApp->GetConversationReturn =
+					MakeInterimToolCallConversation(TEXT("Now I'll run the script..."));
+
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
+					State->SendTextMessageAndGetReply(
+						TEXT(""), TEXT("do the thing"), TEXT(""));
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-stmagr-interim-001")),
+					EAIAssistantConversationUpdateType::Complete);
+				// Interim text alongside a pending tool call must keep us waiting,
+				// not resolve with the interim "Now I'll run the script..." message.
+				TestFalse(TEXT("StillPendingWithInterimText"), Result->bIsComplete);
+
+				// After the tool round, the same conversation accumulates the
+				// tool_response and the agent's final text turn. The last User
+				// message is now the tool_response, so the resolved reply must be
+				// the text that follows it, not the interim text before it.
+				FConversation Accumulated =
+					MakeInterimToolCallConversation(TEXT("Now I'll run the script..."));
+				Accumulated.Messages.Add(MakeUserToolResponseMessage(
+					/*Index=*/2,
+					{ MakeToolResponseContent(
+						MakeToolCallId(1, 1), TEXT("execute_python_in_editor"),
+						TEXT(R"json({"value":"ok"})json"),
+						TOptional(true), TOptional<FString>()) }));
+				Accumulated.Messages.Add(MakeAgentTextMessage(/*Index=*/3, TEXT("All done")));
+				FakeWebApp->GetConversationReturn = MoveTemp(Accumulated);
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-stmagr-interim-001")),
+					EAIAssistantConversationUpdateType::Complete);
+
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				TestEqual(TEXT("NoError"), Result->Error, FString());
+				FSendTextMessageReply Parsed;
+				if (!TestTrue(TEXT("ResultParses"), Parsed.FromJson(Result->Value))) return;
+				TestEqual(
+					TEXT("ConversationId"), Parsed.ConversationId,
+					TEXT("conv-stmagr-interim-001"));
+				TestEqual(TEXT("Reply"), Parsed.Reply, TEXT("All done"));
 			});
 
 			It(TEXT("should ignore generation events for other conversations"), [this]()

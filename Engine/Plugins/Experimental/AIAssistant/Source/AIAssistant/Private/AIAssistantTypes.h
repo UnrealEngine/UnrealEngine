@@ -260,6 +260,26 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	// Options for the frontend's createConversation call. A single extendable
+	// struct (mirroring FAddMessageToConversationOptions): add fields here as the
+	// frontend grows new per-conversation creation parameters. Unset/empty fields
+	// are omitted from the serialized object, so an all-empty instance serializes
+	// to "{}".
+	struct FCreateConversationOptions : public FJsonSerializable
+	{
+		// System prompt applied to the whole new conversation.
+		// Unset means not provided (the frontend uses its default).
+		TOptional<FString> SystemPrompt;
+		// Arbitrary development-options JSON object (e.g. model/context
+		// overrides), held as raw JSON. Empty means not provided.
+		FString DevOptionsRawJson;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_OPTIONAL("systemPrompt", SystemPrompt);
+			JSON_SERIALIZE_RAW_JSON_STRING("devOptions", DevOptionsRawJson);
+		END_JSON_SERIALIZER
+	};
+
 	// Status indicating how a file was changed.
 	enum class EPendingFileStatus
 	{

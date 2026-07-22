@@ -70,8 +70,16 @@ namespace UE::AIAssistant
 		// onConversationUpdate callback. Bind and unbind on the game thread.
 		FOnConversationUpdated OnConversationUpdated;
 
-		// Create a new conversation.
-		void CreateConversation();
+		// Create a new conversation with no creation options.
+		TFuture<TValueOrError<void, FString>> CreateConversation();
+
+		// Create a new conversation. SystemPrompt / DevOptionsJson, when non-empty,
+		// are applied to the new conversation. The returned future resolves when the
+		// frontend's createConversation call completes; it does not carry the new
+		// conversation's id, which can be learned from OnConversationUpdated.
+		virtual TFuture<TValueOrError<void, FString>> CreateConversation(
+			const FString& SystemPrompt,
+			const FString& DevOptionsJson);
 
 		// Retrieve the conversation with the given ID as a parsed FConversation.
 		// If ConversationId is unset, the active conversation is used.
@@ -169,6 +177,10 @@ namespace UE::AIAssistant
 
 		// Error message used when an operation fails because the web API is unavailable.
 		static const FString WebApplicationShutDownMessage;
+
+		// Error message used when an operation fails because the application has not
+		// finished loading (distinct from having been shut down).
+		static const FString WebApplicationNotLoadedMessage;
 
 		// Use the web API when the conversation is ready.
 		// IMPORTANT: See caveats in WithWebApi() documentation.

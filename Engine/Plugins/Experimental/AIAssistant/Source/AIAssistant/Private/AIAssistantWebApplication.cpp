@@ -27,6 +27,8 @@
 namespace UE::AIAssistant
 {
 	const FString FWebApplication::WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
+	const FString FWebApplication::WebApplicationNotLoadedMessage =
+		TEXT("WebApplication is not loaded");
 
 	FWebApplication::FWebApplication(
 		TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
@@ -52,30 +54,68 @@ namespace UE::AIAssistant
 		OnShutdown.Broadcast();
 	}
 
-	void FWebApplication::CreateConversation()
+	TFuture<TValueOrError<void, FString>> FWebApplication::CreateConversation()
 	{
-		(void)WithWebApi(
-			[this](FWebApi& WebApi) -> void
+		return CreateConversation(FString(), FString());
+	}
+
+	TFuture<TValueOrError<void, FString>> FWebApplication::CreateConversation(
+		const FString& SystemPrompt, const FString& DevOptionsJson)
+	{
+		FCreateConversationOptions Options;
+		if (!SystemPrompt.IsEmpty())
+		{
+			Options.SystemPrompt = SystemPrompt;
+		}
+		Options.DevOptionsRawJson = DevOptionsJson;
+
+		// The promise is owned by the JS continuation; the unbind broadcast fails
+		// in-flight JS futures on teardown, so it cannot be left unresolved.
+		TSharedPtr<TPromise<TValueOrError<void, FString>>> Promise =
+			MakeShared<TPromise<TValueOrError<void, FString>>>();
+		TFuture<TValueOrError<void, FString>> Future = Promise->GetFuture();
+
+		bool bCalled = WithWebApi(
+			[this, &Options, &Promise](FWebApi& WebApi) -> void
 			{
 				UE_LOGF(LogAIAssistant, Display, "Create conversation...");
-				if (!ConversationReadyExecutor.SetCreatingConversation(true))
+				if (ConversationReadyExecutor.SetCreatingConversation(true))
 				{
-					WebApi.CreateConversation().Next(
-						[WeakThis = SharedThis(this).ToWeakPtr()](
-							const TValueOrError<void, FString>& Result) -> void
-						{
-							auto This = WeakThis.Pin();
-							if (This)
-							{
-								UE_LOGF(
-									LogAIAssistant, Display, "Create conversation %s",
-									Result.HasError() ? "failed" : "succeeded");
-								This->ConversationReadyExecutor.SetCreatingConversation(false);
-								(void)This->HandleErrorResult(TEXT("CreateConversation"), Result);
-							}
-						});
+					// Another creation is already in flight; skip the JS call.
+					Promise->SetValue(MakeError(FString(TEXT(
+						"A conversation is already being created; retry after "
+						"the in-flight creation completes."))));
+					return;
 				}
+				WebApi.CreateConversation(Options).Next(
+					[WeakThis = SharedThis(this).ToWeakPtr(), Promise](
+						const TValueOrError<void, FString>& Result) -> void
+					{
+						auto This = WeakThis.Pin();
+						if (This)
+						{
+							UE_LOGF(
+								LogAIAssistant, Display, "Create conversation %s",
+								Result.HasError() ? "failed" : "succeeded");
+							This->ConversationReadyExecutor.SetCreatingConversation(false);
+							(void)This->HandleErrorResult(TEXT("CreateConversation"), Result);
+						}
+						if (Result.HasError())
+						{
+							Promise->SetValue(MakeError(Result.GetError()));
+						}
+						else
+						{
+							Promise->SetValue(MakeValue());
+						}
+					});
 			});
+
+		if (!bCalled)
+		{
+			Promise->SetValue(MakeError(FString(WebApplicationNotLoadedMessage)));
+		}
+		return Future;
 	}
 
 	TFuture<TValueOrError<FConversation, FString>> FWebApplication::GetConversation(

@@ -43,10 +43,12 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
  * drive sends and conversation fetches; the BlueprintAssignable
  * `OnConversationUpdated` delegate fires per generation round.
  *
- * The AI Assistant has a single active conversation at a time. Conversation
- * creation is implicit: pass an empty ConversationId to start a new
- * conversation; pass a previously-returned ID to continue one. Every send
- * returns the canonical ID the message was bound to.
+ * The AI Assistant has a single active conversation at a time. Conversations
+ * are created two ways: explicitly via `CreateConversation()` (which accepts
+ * creation options and resolves with the new conversation's canonical ID), or
+ * implicitly by passing an empty ConversationId to a send. Pass a
+ * previously-returned ID to continue a conversation. Every send returns the
+ * canonical ID the message was bound to.
  *
  * Python:
  *   inst = unreal.AIAssistantInstance.get()
@@ -74,6 +76,22 @@ public:
 	/** Fires per generation round. See FAIAssistantOnConversationUpdated. */
 	UPROPERTY(BlueprintAssignable, Category = "AIAssistant")
 	FAIAssistantOnConversationUpdated OnConversationUpdated;
+
+	/**
+	 * Create a new conversation and resolve with its canonical id. Pass that id
+	 * as InConversationId on subsequent sends to address the conversation.
+	 * Concurrent calls are queued and processed one at a time.
+	 *
+	 * @param SystemPrompt Optional system prompt applied to the new conversation.
+	 * @param DevOptionsJson Optional dev-options JSON object string (e.g.
+	 *        model/context overrides) applied to the new conversation.
+	 * @return Async result resolving with the new conversation's canonical id
+	 *         string, or an error string on failure.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
+	static UE_API UToolCallAsyncResultString* CreateConversation(
+		const FString& SystemPrompt,
+		const FString& DevOptionsJson);
 
 	/**
 	 * Send a text message and resolve with the canonical conversation ID it was

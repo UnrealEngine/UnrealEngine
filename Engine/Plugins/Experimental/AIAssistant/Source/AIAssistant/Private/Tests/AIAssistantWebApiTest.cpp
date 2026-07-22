@@ -285,9 +285,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedParameters)
 {
 	FFakeWebApiContainer WebApi;
-	auto Result = WebApi->CreateConversation();
+	auto Result = WebApi->CreateConversation(FCreateConversationOptions{});
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, nullptr, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
+		*this, nullptr, TEXT("createConversation"), TEXT("{}"), Result, TEXT(""), false);
 }
 
 BEGIN_DEFINE_SPEC(FAIAssistantWebApiTest, "AIAssistant.Assistant.WebApi", AIAssistantTest::Flags);
@@ -324,7 +324,7 @@ void FAIAssistantWebApiTest::Define()
 			It(TEXT("Should cancel callbacks on broadcast"), [this]
 				{
 					FFakeWebApiContainer WebApi;
-					auto Result = WebApi->CreateConversation();
+					auto Result = WebApi->CreateConversation(FCreateConversationOptions{});
 					WebApi.UnbindDelegate.Broadcast();
 					auto NothingOrError = Result.Consume();
 					if (!TestTrue(TEXT("HasError"), NothingOrError.HasError())) return;
@@ -334,6 +334,46 @@ void FAIAssistantWebApiTest::Define()
 				});
 		}
 	);
+
+	Describe(TEXT("CreateConversation"), [this]
+		{
+			It(TEXT("serializes the system prompt into the options object"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					FCreateConversationOptions Options;
+					Options.SystemPrompt = TEXT("Be helpful");
+					auto Result = WebApi->CreateConversation(Options);
+					(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("createConversation"),
+						TEXT(R"json({"systemPrompt":"Be helpful"})json"),
+						Result, TEXT(""), false);
+				});
+
+			It(TEXT("embeds dev options as raw JSON in the options object"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					FCreateConversationOptions Options;
+					Options.DevOptionsRawJson = TEXT(R"json({"model":"x"})json");
+					auto Result = WebApi->CreateConversation(Options);
+					(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("createConversation"),
+						TEXT(R"json({"devOptions":{"model":"x"}})json"),
+						Result, TEXT(""), false);
+				});
+
+			It(TEXT("serializes both fields with the system prompt first"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					FCreateConversationOptions Options;
+					Options.SystemPrompt = TEXT("Be helpful");
+					Options.DevOptionsRawJson = TEXT(R"json({"model":"x"})json");
+					auto Result = WebApi->CreateConversation(Options);
+					(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("createConversation"),
+						TEXT(R"json({"systemPrompt":"Be helpful","devOptions":{"model":"x"}})json"),
+						Result, TEXT(""), false);
+				});
+		});
 
 	Describe("UpdatePendingFileList", [this]
 	{

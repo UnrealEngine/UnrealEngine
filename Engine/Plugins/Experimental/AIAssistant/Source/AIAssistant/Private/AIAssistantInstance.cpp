@@ -70,6 +70,14 @@ namespace UE::AIAssistant
 		{
 			return {};
 		}
+		// Scan the agent content of the current turn (everything after the last User message, which
+		// is the original prompt or a prior tool_response).The Assistant often emits a `text` block
+		// AND a `tool_use` block in the same turn If this turn still contains a ToolCall, the tool
+		// round is not finished and the real final reply comes after the tool_response. Returning
+		// the text now would resolve mid-thought with an interim message (e.g. "Now I'll run the 
+		// script..."), so wait for the post-tool turn instead.
+		TOptional<FString> LatestText;
+		bool bTurnHasToolCall = false;
 		for (int32 Idx = Conversation.Messages.Num() - 1; Idx > LastUserIdx; --Idx)
 		{
 			const FMessage& Message = Conversation.Messages[Idx];
@@ -79,17 +87,26 @@ namespace UE::AIAssistant
 			}
 			for (const FMessageContent& Content : Message.MessageContent)
 			{
-				if (Content.ContentType != EMessageContentType::Text)
+				if (Content.ContentType == EMessageContentType::ToolCall)
 				{
-					continue;
+					bTurnHasToolCall = true;
 				}
-				if (const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>())
+				else if (Content.ContentType == EMessageContentType::Text && !LatestText.IsSet())
 				{
-					return Text->Text;
+					if (const FTextMessageContent* Text =
+							Content.Content.TryGet<FTextMessageContent>())
+					{
+						LatestText = Text->Text;
+					}
 				}
 			}
 		}
-		return {};
+		if (bTurnHasToolCall)
+		{
+			// Tool round still in progress; wait for the agent's reply after it.
+			return {};
+		}
+		return LatestText;
 	}
 }
 
@@ -297,6 +314,24 @@ namespace UE::AIAssistant
 		bool bCompleted = false;
 	};
 
+	// One queued FAIAssistantInstanceState::CreateConversation request.
+	struct FPendingConversationCreate
+	{
+		// System prompt to apply to the new conversation; empty for none.
+		FString SystemPrompt;
+		// Dev-options JSON object string to apply to the new conversation;
+		// empty for none.
+		FString DevOptionsJson;
+		// Resolves with the new conversation's canonical id, or with an error.
+		TPromise<TValueOrError<FConversationId, FString>> Promise;
+		// Set once StartNextPendingCreate has issued this request's frontend
+		// call, making a second start of the same request a no-op.
+		bool bStarted = false;
+		// Set once the frontend's createConversation call succeeds; the request
+		// then resolves on the next novel-conversation-id MessagesUpdated event.
+		bool bFrontendCallSucceeded = false;
+	};
+
 	FAIAssistantInstanceState::FAIAssistantInstanceState(UAIAssistantInstance* InOwner)
 		: Owner(InOwner)
 	{
@@ -330,6 +365,13 @@ namespace UE::AIAssistant
 		{
 			Session->CancelWithShutdown();
 		}
+		// Same move-out pattern for pending creates: a promise continuation that
+		// re-enters CreateConversation appends to a fresh, empty array.
+		TArray<TSharedPtr<FPendingConversationCreate>> Creates = MoveTemp(PendingCreates);
+		for (const TSharedPtr<FPendingConversationCreate>& Pending : Creates)
+		{
+			Pending->Promise.SetValue(MakeError(AIAssistantShutDownMessage));
+		}
 	}
 
 	void FAIAssistantInstanceState::SetOwner(UAIAssistantInstance* InOwner)
@@ -359,6 +401,89 @@ namespace UE::AIAssistant
 				}
 				return MakeValue(Result.StealValue().Id);
 			}));
+	}
+
+	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::CreateConversation(
+		const FString& SystemPrompt,
+		const FString& DevOptionsJson)
+	{
+		if (!CurrentWebApplication.IsValid())
+		{
+			return MakeImmediateErrorResult(AIAssistantUnavailableMessage);
+		}
+		// Explicit creation exists because the implicit NewConversation path does
+		// not reliably switch the frontend's active conversation, mis-routing tool
+		// responses that arrive later. Requests queue FIFO; only the head is in
+		// flight at a time, because the id is learned from update events and
+		// concurrent creations would be indistinguishable.
+		TSharedPtr<FPendingConversationCreate> Pending =
+			MakeShared<FPendingConversationCreate>();
+		Pending->SystemPrompt = SystemPrompt;
+		Pending->DevOptionsJson = DevOptionsJson;
+		TFuture<TValueOrError<FConversationId, FString>> Future =
+			Pending->Promise.GetFuture();
+		PendingCreates.Add(MoveTemp(Pending));
+		StartNextPendingCreate();
+		return FutureToAsyncResult(MoveTemp(Future).Next(
+			[](TValueOrError<FConversationId, FString> Result) -> TValueOrError<FString, FString>
+			{
+				if (Result.HasError())
+				{
+					return MakeError(Result.StealError());
+				}
+				return MakeValue(Result.StealValue().Id);
+			}));
+	}
+
+	void FAIAssistantInstanceState::StartNextPendingCreate()
+	{
+		if (PendingCreates.IsEmpty() || PendingCreates[0]->bStarted)
+		{
+			return;
+		}
+		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
+		if (!WebApplication)
+		{
+			TArray<TSharedPtr<FPendingConversationCreate>> Drained = MoveTemp(PendingCreates);
+			for (const TSharedPtr<FPendingConversationCreate>& Pending : Drained)
+			{
+				Pending->Promise.SetValue(MakeError(AIAssistantUnavailableMessage));
+			}
+			return;
+		}
+		// The continuation holds its own record weakly: if the queue was drained
+		// (shutdown/rebind) before the frontend call completed, the pin fails and
+		// the stale completion is ignored rather than mistaken for a newer head.
+		FPendingConversationCreate& Head = *PendingCreates[0];
+		Head.bStarted = true;
+		WebApplication->CreateConversation(Head.SystemPrompt, Head.DevOptionsJson).Next(
+			[WeakThis = AsWeak(),
+			 WeakPending = TWeakPtr<FPendingConversationCreate>(PendingCreates[0])](
+				const TValueOrError<void, FString>& Result)
+			{
+				TSharedPtr<FAIAssistantInstanceState> This = WeakThis.Pin();
+				TSharedPtr<FPendingConversationCreate> Pending = WeakPending.Pin();
+				if (!This || !Pending ||
+					This->PendingCreates.IsEmpty() || This->PendingCreates[0] != Pending)
+				{
+					return;
+				}
+				if (Result.HasError())
+				{
+					// Pop before rejecting: the promise continuation runs inline
+					// and may re-enter and enqueue a new request.
+					This->PendingCreates.RemoveAt(0);
+					Pending->Promise.SetValue(MakeError(Result.GetError()));
+					This->StartNextPendingCreate();
+					return;
+				}
+				// Arm the request: OnConversationUpdated resolves it with the
+				// first novel conversation id. The frontend resolves the
+				// createConversation call before emitting events for the new
+				// conversation, and both arrive as discrete game-thread
+				// dispatches, so arming always happens before that first event.
+				Pending->bFrontendCallSucceeded = true;
+			});
 	}
 
 	TStrongObjectPtr<UToolCallAsyncResultString>
@@ -406,6 +531,34 @@ namespace UE::AIAssistant
 	void FAIAssistantInstanceState::OnConversationUpdated(
 		FWebApplication& InWebApplication, const FConversationUpdateEvent& Event)
 	{
+		if (Event.UpdateType == EAIAssistantConversationUpdateType::MessagesUpdated)
+		{
+			// The frontend never returns the new conversation's id directly; the
+			// only place it ever appears is this event stream. So once the
+			// frontend call has succeeded, treat the first MessagesUpdated event
+			// whose conversation id we have not seen before as the created
+			// conversation, and resolve the head request with that id.
+			//
+			// KnownConversationIds defines "seen before": every id observed in a
+			// MessagesUpdated event since this state subscribed. Conversations
+			// that were already emitting events (e.g. another agent mid-turn) are
+			// in the set, so their updates cannot be mistaken for the new
+			// conversation. This check runs before the id is added below, so the
+			// current event's id still counts as unseen.
+			if (!PendingCreates.IsEmpty() &&
+				PendingCreates[0]->bFrontendCallSucceeded &&
+				!KnownConversationIds.Contains(Event.ConversationId.Id))
+			{
+				// Pop before resolving: the promise continuation runs inline and
+				// may re-enter and enqueue a new request.
+				TSharedPtr<FPendingConversationCreate> Resolved = PendingCreates[0];
+				PendingCreates.RemoveAt(0);
+				Resolved->Promise.SetValue(MakeValue(Event.ConversationId));
+				StartNextPendingCreate();
+			}
+			KnownConversationIds.Add(Event.ConversationId.Id);
+		}
+
 		TArray<TSharedRef<FSendAndReplySession>> Snapshot = InFlightSessions;
 		for (const TSharedRef<FSendAndReplySession>& Session : Snapshot)
 		{
@@ -550,6 +703,16 @@ UAIAssistantInstance* UAIAssistantInstance::Get()
 		},
 		[](const FString&) { /* panel unavailable; binding deferred */ });
 	return InstanceSingleton;
+}
+
+UToolCallAsyncResultString* UAIAssistantInstance::CreateConversation(
+	const FString& SystemPrompt, const FString& DevOptionsJson)
+{
+	return WithActiveState(
+		[&SystemPrompt, &DevOptionsJson](FAIAssistantInstanceState& State)
+		{
+			return State.CreateConversation(SystemPrompt, DevOptionsJson);
+		});
 }
 
 UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessage(

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Serialization/JsonSerializable.h"
@@ -16,6 +17,7 @@ class UToolCallAsyncResultString;
 namespace UE::AIAssistant
 {
 	struct FConversationUpdateEvent;
+	struct FPendingConversationCreate;
 	class FSendAndReplySession;
 	class FWebApplication;
 
@@ -46,8 +48,9 @@ namespace UE::AIAssistant
 		explicit FAIAssistantInstanceState(UAIAssistantInstance* InOwner);
 
 		/**
-		 * Resolves every in-flight FSendAndReplySession with a shutdown error.
-		 * Safe to invoke even if InFlightSessions is empty.
+		 * Resolves every in-flight FSendAndReplySession and every pending
+		 * CreateConversation request with a shutdown error (via
+		 * HandleWebApplicationShutdown). Safe to invoke when nothing is in flight.
 		 */
 		~FAIAssistantInstanceState();
 
@@ -66,11 +69,11 @@ namespace UE::AIAssistant
 		void Subscribe(FWebApplication& InWebApplication);
 
 		/**
-		 * Resolve every in-flight FSendAndReplySession with a shutdown error.
-		 * Called when the bound WebApplication signals OnShutdown, when the
-		 * state is rebound to a different WebApplication, and from the
-		 * destructor; safe to invoke when InFlightSessions is empty or has
-		 * already been drained.
+		 * Resolve every in-flight FSendAndReplySession and every pending
+		 * CreateConversation request with a shutdown error. Called when the
+		 * bound WebApplication signals OnShutdown, when the state is rebound to
+		 * a different WebApplication, and from the destructor; safe to invoke
+		 * when there is nothing in flight.
 		 */
 		void HandleWebApplicationShutdown();
 
@@ -87,6 +90,18 @@ namespace UE::AIAssistant
 			const FString& InConversationId,
 			const FString& Message,
 			const FString& HiddenContext);
+
+		/**
+		 * Create a new conversation and resolve with its canonical id. Pass the
+		 * id as the conversation id on subsequent sends to address the new
+		 * conversation. Concurrent calls are queued and processed one at a time.
+		 *
+		 * @param SystemPrompt Optional system prompt for the new conversation.
+		 * @param DevOptionsJson Optional dev-options JSON object string.
+		 */
+		TStrongObjectPtr<UToolCallAsyncResultString> CreateConversation(
+			const FString& SystemPrompt,
+			const FString& DevOptionsJson);
 
 		/**
 		 * Send a user message and resolve with the assistant's reply text once
@@ -136,10 +151,28 @@ namespace UE::AIAssistant
 		 */
 		void OnSessionFinished(FSendAndReplySession& Session);
 
+		/**
+		 * Start the frontend call for the head of PendingCreates. No-op when the
+		 * queue is empty or the head is already in flight, so enqueue and
+		 * resolution paths may call it unconditionally. On frontend failure the
+		 * head is rejected and the next request started; on success the head
+		 * waits for OnConversationUpdated to deliver a novel conversation id.
+		 */
+		void StartNextPendingCreate();
+
 		TWeakObjectPtr<UAIAssistantInstance> Owner;
 		TWeakPtr<FWebApplication> CurrentWebApplication;
 		// Owns sessions; HandleWebApplicationShutdown drains them with a shutdown error.
 		TArray<TSharedRef<FSendAndReplySession>> InFlightSessions;
+		// FIFO of CreateConversation requests; only the head is in flight. Game
+		// thread only, like the rest of this state. Drained with an error on
+		// shutdown.
+		TArray<TSharedPtr<FPendingConversationCreate>> PendingCreates;
+		// Every conversation id observed in a MessagesUpdated event. A pending
+		// create only resolves on an id NOT in this set: the new conversation's id
+		// is novel by definition, so updates from previously observed conversations
+		// (e.g. another agent's in-flight generation) cannot steal the promise.
+		TSet<FString> KnownConversationIds;
 
 		friend class FSendAndReplySession;
 	};

@@ -45,7 +45,8 @@ namespace UE::AIAssistant
 			const FAddMessageToConversationOptions& Options);
 
 		// Create a new conversation.
-		TFuture<TValueOrError<void, FString>> CreateConversation();
+		TFuture<TValueOrError<void, FString>> CreateConversation(
+			const FCreateConversationOptions& Options);
 
 		// Get a conversation by ID.
 		// If no ID is specified, the current conversation should be returned.

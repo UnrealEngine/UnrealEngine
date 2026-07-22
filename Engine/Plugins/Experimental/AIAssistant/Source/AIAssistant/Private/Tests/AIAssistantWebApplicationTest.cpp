@@ -217,7 +217,7 @@ namespace UE::AIAssistant
 		{
 			auto WebApi = GetWebApi();
 			return WebApi && WebApi->TestExpectAsyncFunctionCallAndComplete(
-				TestBase, nullptr, TEXT("createConversation"), TEXT(""), TEXT("{}"), false);
+				TestBase, nullptr, TEXT("createConversation"), TEXT("{}"), TEXT("{}"), false);
 		}
 
 		// Expect a JSON error 
@@ -430,7 +430,7 @@ namespace UE::AIAssistant
 				auto WebApi = Factory();
 				if (!TestTrue(TEXT("FactoryCreatedWebApi"), WebApi.IsValid())) return;
 
-				auto Result = WebApi->CreateConversation();
+				auto Result = WebApi->CreateConversation(FCreateConversationOptions{});
 				UnbindDelegate.Broadcast();
 
 				auto NothingOrError = Result.Consume();
@@ -890,8 +890,62 @@ namespace UE::AIAssistant
 
 		const TCHAR* ErrorJson = FWebApplicationWithTracker::ExpectJavaScriptError(*this);
 		(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-			*this, nullptr, TEXT("createConversation"), TEXT(""), ErrorJson, true);
+			*this, nullptr, TEXT("createConversation"), TEXT("{}"), ErrorJson, true);
 		return true;
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationCreateConversation,
+		"AIAssistant.Assistant.WebApplication.CreateConversation",
+		AIAssistantTest::Flags)
+	END_DEFINE_SPEC(FAIAssistantWebApplicationCreateConversation)
+
+	void FAIAssistantWebApplicationCreateConversation::Define()
+	{
+		It(TEXT("should reject immediately when the application is not loaded"), [this]()
+		{
+			// Before the application is loaded there is no web API, so the JS call
+			// cannot dispatch. The returned future must reject rather than hang.
+			FWebApplicationWithTracker Tracker(*this);
+			auto Future = Tracker.WebApplication->CreateConversation();
+			(void)TestEqual(
+				TEXT("NoWebApis"), Tracker.WebApiTracker.WebApis.Num(), 0);
+			if (!TestTrue(TEXT("RejectedImmediately"), Future.IsReady())) return;
+			(void)TestTrue(TEXT("HasError"), Future.Get().HasError());
+		});
+
+		It(TEXT("should resolve once the frontend call completes"), [this]()
+		{
+			FInitializedSpyWebApplication Spy(*this);
+			if (!TestTrue(TEXT("Initialized"), Spy.EnsureInitialized())) return;
+
+			auto Future = Spy.WebApplication->CreateConversation();
+			(void)TestFalse(TEXT("PendingBeforeJsCompletion"), Future.IsReady());
+			if (!TestTrue(
+				TEXT("JsCallCompleted"), Spy.Tracker.TestExpectCreateConversation()))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("ResolvedAfterJsCompletion"), Future.IsReady())) return;
+			(void)TestTrue(TEXT("HasValue"), Future.Get().HasValue());
+		});
+
+		It(TEXT("should serialize the options into the frontend call"), [this]()
+		{
+			FInitializedSpyWebApplication Spy(*this);
+			if (!TestTrue(TEXT("Initialized"), Spy.EnsureInitialized())) return;
+			auto WebApi = Spy.Tracker.GetWebApi();
+			if (!WebApi) return;
+
+			auto Future = Spy.WebApplication->CreateConversation(
+				TEXT("Be helpful"), TEXT(R"json({"model":"x"})json"));
+			(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("createConversation"),
+				TEXT(R"json({"systemPrompt":"Be helpful","devOptions":{"model":"x"}})json"),
+				TEXT("{}"), false);
+			if (!TestTrue(TEXT("Resolved"), Future.IsReady())) return;
+			(void)TestTrue(TEXT("HasValue"), Future.Get().HasValue());
+		});
 	}
 
 	BEGIN_DEFINE_SPEC(
