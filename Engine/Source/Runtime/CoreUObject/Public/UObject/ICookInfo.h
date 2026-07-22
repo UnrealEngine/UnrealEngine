@@ -324,6 +324,8 @@ public:
 	 * startup behavior, such as registering extra artifacts or collectors.
 	 */
 	static COREUOBJECT_API FCookInfoEvent ConfigureCookSession;
+	/** Called after a prewarming has been finished and cooking is about to start */
+	static COREUOBJECT_API FCookInfoEvent CookPostContentStart;
 	/** Called after a cook session has been initialized and is about to start ticking and loading/saving packages. */
 	static COREUOBJECT_API FCookInfoEvent CookStarted;
 	/** Called at the end of a cook session, after writing all cook artifacts. */

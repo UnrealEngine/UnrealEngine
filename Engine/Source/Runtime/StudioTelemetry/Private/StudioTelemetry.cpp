@@ -375,4 +375,10 @@ TSharedPtr<IAnalyticsSpan> FStudioTelemetry::GetSessionSpan() const
 	return AnalyticsTracer.IsValid() ? AnalyticsTracer->GetSessionSpan() : TSharedPtr<IAnalyticsSpan>();
 }
 
-
+void FStudioTelemetry::RefreshDefaultEventAttributeValues()
+{
+	if (AnalyticsProvider.IsValid())
+	{
+		AnalyticsProvider->RefreshDefaultEventAttributeValues();
+	}
+}

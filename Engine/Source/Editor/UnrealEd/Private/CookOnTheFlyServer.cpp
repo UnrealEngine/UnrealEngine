@@ -11365,6 +11365,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	}
 
 	UE_LOGF(LogCook, Display, "---- Post Content Initialisation: Start ----");
+	UE::Cook::FDelegates::CookPostContentStart.Broadcast(*this);
 	UE_SCOPED_COOKTIMER(StartCookByTheBook);
 	LLM_SCOPE_BYTAG(Cooker);
 	check(IsInGameThread());
@@ -11567,6 +11568,12 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 					else if (Token.StartsWith(TEXTVIEW("-CookIncremental")))
 					{
 						FCommandLine::Append(TEXT(" -CookIncremental"));
+					}
+					else if (Token.StartsWith(TEXTVIEW("-PostContentOptionsFile")))
+					{
+						FString TokenValue = " ";
+						TokenValue.Append(Token);
+						FCommandLine::Append(*TokenValue);
 					}
 					else
 					{

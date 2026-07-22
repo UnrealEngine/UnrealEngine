@@ -931,6 +931,11 @@ void FEditorTelemetry::StartSession()
 			});
 	}
 
+	UE::Cook::FDelegates::CookPostContentStart.AddLambda([](UE::Cook::ICookInfo& CookInfo)
+	{
+		FStudioTelemetry::Get().RefreshDefaultEventAttributeValues();
+	});
+
 	UE::Cook::FDelegates::CookStarted.AddLambda([this](UE::Cook::ICookInfo& CookInfo)
 	{
 		if (CookInfo.GetCookType() != UE::Cook::ECookType::ByTheBook)

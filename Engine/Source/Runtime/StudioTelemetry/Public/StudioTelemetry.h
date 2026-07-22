@@ -94,6 +94,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRecordEvent, const FString&, const TArray<FAnalyticsEventAttribute>&);
 	FOnRecordEvent& GetOnRecordEvent() { return OnRecordEvent; }
 
+	STUDIOTELEMETRY_API void RefreshDefaultEventAttributeValues();
+
 	/** Scoped Session helper class **/
 	class FSessionScope
 	{
