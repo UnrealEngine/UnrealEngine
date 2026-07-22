@@ -90,6 +90,13 @@ public:
 				return true;
 			}
 
+			// Nanite programmable-raster shaders for WPO/displacement preview
+			if (FCString::Stristr(ShaderType->GetName(), TEXT("MicropolyRasterize")) ||
+				FCString::Stristr(ShaderType->GetName(), TEXT("HWRasterize")))
+			{
+				return true;
+			}
+
 			// we only need local vertex factory for the preview static mesh
 			if (VertexFactoryType != FindVertexFactoryType(FName(TEXT("FLocalVertexFactory"), FNAME_Find)) &&
 				VertexFactoryType != FindVertexFactoryType(FName(TEXT("FNaniteVertexFactory"), FNAME_Find)))
