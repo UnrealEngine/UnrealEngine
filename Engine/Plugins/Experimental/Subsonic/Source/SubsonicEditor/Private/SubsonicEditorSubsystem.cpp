@@ -77,6 +77,23 @@ namespace UE::Subsonic
 				}
 			}
 		}
+
+		// Present actions alphabetically by display name -- the label shown in the action picker and the
+		// add-action menu -- so the ordering is stable rather than reflection-iteration order.
+		ActionStructs.Sort([](const TWeakObjectPtr<const UScriptStruct>& Left, const TWeakObjectPtr<const UScriptStruct>& Right)
+		{
+			const UScriptStruct* LeftStruct = Left.Get();
+			const UScriptStruct* RightStruct = Right.Get();
+			if (LeftStruct == nullptr)
+			{
+				return false;
+			}
+			if (RightStruct == nullptr)
+			{
+				return true;
+			}
+			return LeftStruct->GetDisplayNameText().ToString().Compare(RightStruct->GetDisplayNameText().ToString(), ESearchCase::IgnoreCase) < 0;
+		});
 	}
 
 	void USubsonicEditorSubsystem::ForEachActionStruct(TFunctionRef<void(const UScriptStruct& Struct)> StructIter) const
