@@ -4,6 +4,7 @@
 
 #include "Editor.h"
 #include "EditorActorFolders.h"
+#include "LevelEditor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
@@ -359,6 +360,45 @@ void FTedsOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, E
 
 	TedsOutlinerImpl->SetPendingSelectionType(SelectionType);
 	TedsOutlinerImpl->SetSelection(RowHandles);
+}
+
+void FTedsOutlinerMode::OnFilterTextCommited(FSceneOutlinerItemSelection& Selection, ETextCommit::Type CommitType)
+{
+	// Pressing Enter in the search box selects every item that matched the query.
+	// SSceneOutliner has already gathered the filtered-in items into Selection and only calls on ETextCommit::OnEnter.
+	if (CommitType != ETextCommit::OnEnter)
+	{
+		return;
+	}
+	
+	TArray<DataStorage::RowHandle> RowHandles;
+
+	Selection.ForEachItem([&RowHandles](FSceneOutlinerTreeItemPtr& Item)
+	{
+		if (FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>())
+		{
+			RowHandles.Add(TedsItem->GetRowHandle());
+		}
+	});
+
+	TedsOutlinerImpl->SetPendingSelectionType(ESelectInfo::OnKeyPress);
+	TedsOutlinerImpl->SetSelection(RowHandles);
+
+	if (SceneOutliner)
+	{
+		SceneOutliner->SetKeyboardFocus();
+		
+		if (const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+		{
+			if (const TWeakPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance(); LevelEditor.IsValid())
+			{
+				if(TSharedPtr<ILevelEditor> LevelEditorPin = LevelEditor.Pin())
+				{
+					LevelEditorPin->SetMostRecentlyUsedSceneOutliner(SceneOutliner->GetOutlinerIdentifier());
+				}
+			}
+		}
+	}
 }
 
 bool FTedsOutlinerMode::CanInteract(const ISceneOutlinerTreeItem& Item) const
