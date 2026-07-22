@@ -255,22 +255,18 @@ void event::Signal(FVerseValue const& Arguments)
 
 		// Transfer over `Await()` calls so that any new `Await()` calls associated with this event during
 		// this call to `Signal()` are logically separate and not accidentally resumed at the same time.
-		FResumeFrame Frame{ MoveTemp(SuspendedAwaits), ResumingAwaits };
-		ResumingAwaits = &Frame;
+		ResumingAwaits = MoveTemp(SuspendedAwaits);
 
-		// Note that the frame could have other `Await()` tasks removed due to cancels, etc. as
+		// Note that array could have other `Await()` tasks removed due to cancels, etc. as
 		// each `Await()` task resumes
 
-		// Pop `Await()` tasks in FIFO order (so order encountered in code can direct order triggered).
+		// Pop `Await()` tasks in FIFO order (so order encountered in code can direct order triggered)
 		do
 		{
-			TVerseCall<FVerseValue> Awaiter = Frame.Awaits.GetData()[0];
-			Frame.Awaits.RemoveAt(0);
+			TVerseCall<FVerseValue> Awaiter = ResumingAwaits.GetData()[0];
+			ResumingAwaits.RemoveAt(0);
 			Awaiter.Return(ExecContext, Arguments);
-		} while (bDuringSignal && Frame.Awaits.Num() > 0);
-
-		// Pop our frame.
-		ResumingAwaits = Frame.Previous;
+		} while (bDuringSignal && ResumingAwaits.Num());
 	}
 
 	if (SubscribedCallbacks.Num() > 0)
@@ -323,10 +319,7 @@ void event::RemoveAwaitCall(TVerseCall<FVerseValue> Call)
 
 	if (bDuringSignal)
 	{
-		for (FResumeFrame* Frame = ResumingAwaits; Frame != nullptr; Frame = Frame->Previous)
-		{
-			Frame->Awaits.Remove(Call);
-		}
+		ResumingAwaits.Remove(Call);
 	}
 
 	NotifyListenersChanged();
@@ -336,9 +329,10 @@ void event::BeginDestroy()
 {
 	// Destroying an event does not cancel any `Await()` tasks - they just never resume.
 
-	// Clearing bDuringSignal stops any drain that might be in progress.
+	// Might not be possible to destroy event during a call to Signal, though this covers that just in case...
 	bDuringSignal = false;
 
+	ResumingAwaits.Empty();
 	SuspendedAwaits.Empty();
 	SubscribedCallbacks.Empty();
 
@@ -366,12 +360,9 @@ void event::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector
 	{
 		Awaiter.AddReferencedObjects(Collector);
 	}
-	for (FResumeFrame* Frame = Instance->ResumingAwaits; Frame != nullptr; Frame = Frame->Previous)
+	for (auto& Awaiter : Instance->ResumingAwaits)
 	{
-		for (auto& Awaiter : Frame->Awaits)
-		{
-			Awaiter.AddReferencedObjects(Collector);
-		}
+		Awaiter.AddReferencedObjects(Collector);
 	}
 	for (auto& It : Instance->SubscribedCallbacks)
 	{
