@@ -635,13 +635,11 @@ namespace EpicGames.UHT.Types
 		/// <returns>True if the phase should execute multi-threaded</returns>
 		public static bool IsMultiThreadedResolvePhase(this UhtResolvePhase resolvePhase)
 		{
-			switch (resolvePhase)
-			{
-				case UhtResolvePhase.Final:
-					return false;
-				default:
-					return true;
-			}
+			// Final is also safe to run multi-threaded: no Final resolver writes state on a type
+			// outside its own header, and the reentrancy-aware guard in UhtType.Resolve handles
+			// the cyclic on-demand referenced-type resolves (struct/container/delegate properties)
+			// that used to require the phase to be single-threaded.
+			return true;
 		}
 	}
 
@@ -938,6 +936,14 @@ namespace EpicGames.UHT.Types
 		private readonly UhtHeaderFile? _headerFile = null;
 		private int _resolveState = (int)UhtResolvePhase.None * 2;
 
+		/// <summary>
+		/// Managed thread id of the thread currently resolving this type, or 0.  Lets a reentrant
+		/// Resolve call on the resolving thread (a cycle in referenced types) return instead of
+		/// spin-waiting on itself.  Set after winning the resolve CAS, cleared before the resolve
+		/// completion is published.
+		/// </summary>
+		private int _resolvingThreadId;
+
 		#region IUHTMessageSite implementation
 		/// <inheritdoc/>
 		[JsonIgnore]
@@ -1090,18 +1096,23 @@ namespace EpicGames.UHT.Types
 			}
 			else if (currentState == initState)
 			{
-				if (phase.IsMultiThreadedResolvePhase())
+				// If this thread is the one performing the resolve, this is a reentrant call caused
+				// by a cycle in on-demand referenced-type resolves (e.g. mutually referencing
+				// structs).  Waiting would deadlock on ourselves; the outer call finishes the work.
+				if (_resolvingThreadId == Environment.CurrentManagedThreadId)
 				{
-					do
-					{
-						Thread.Yield();
-						currentState = Interlocked.Add(ref _resolveState, 0);
-					} while (currentState == initState);
+					return true;
 				}
+				do
+				{
+					Thread.Yield();
+					currentState = Interlocked.Add(ref _resolveState, 0);
+				} while (currentState == initState);
 				return true;
 			}
 			else
 			{
+				_resolvingThreadId = Environment.CurrentManagedThreadId;
 				bool result = true;
 				try
 				{
@@ -1111,6 +1122,9 @@ namespace EpicGames.UHT.Types
 				}
 				finally
 				{
+					// Clear before publishing completion so a waiter can never observe a stale id
+					// equal to its own thread while the state still reads as in-progress
+					_resolvingThreadId = 0;
 					Interlocked.Increment(ref _resolveState);
 				}
 				return result;
@@ -1231,11 +1245,12 @@ namespace EpicGames.UHT.Types
 		/// For UhtStructs, populate the local symbol table with properties and functions so we don't pollute the symbol table
 		/// </summary>
 		/// <param name="globalSymbolTable">The global symbol table used to get symbol indices</param>
-		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable)
+		/// <param name="parts">Which symbol table families to populate; the two population consumers each pass their own part</param>
+		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, UhtSymbolTableParts parts = UhtSymbolTableParts.All)
 		{
 			foreach (UhtType type in Children)
 			{
-				type.PopulateLocalSymbolTable(globalSymbolTable);
+				type.PopulateLocalSymbolTable(globalSymbolTable, parts);
 			}
 		}
 

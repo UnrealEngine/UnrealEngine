@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
@@ -187,6 +188,16 @@ namespace EpicGames.UHT.Types
 		private readonly UhtSimpleMessageSite _messageSite;
 		private readonly UhtSourceFile _sourceFile;
 		private readonly List<UhtHeaderFile> _referencedHeaders = [];
+
+		/// <summary>
+		/// Set mirror of _referencedHeaders for O(1) duplicate checks in AddReferencedHeader
+		/// </summary>
+		private readonly HashSet<UhtHeaderFile> _referencedHeadersSet = [];
+
+		/// <summary>
+		/// Guards _referencedHeaders/_referencedHeadersSet during parallel parsing
+		/// </summary>
+		private readonly Lock _referencedHeadersLock = new();
 		private readonly List<UhtType> _children = [];
 
 		/// <summary>
@@ -430,15 +441,12 @@ namespace EpicGames.UHT.Types
 				return;
 			}
 
-			lock (_referencedHeaders)
+			lock (_referencedHeadersLock)
 			{
 				// Check for a duplicate
-				foreach (UhtHeaderFile reference in _referencedHeaders)
+				if (!_referencedHeadersSet.Add(headerFile))
 				{
-					if (reference == headerFile)
-					{
-						return;
-					}
+					return;
 				}
 
 				_referencedHeaders.Add(headerFile);
@@ -454,24 +462,6 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public IEnumerable<UhtHeaderFile> ReferencedHeadersNoLock => _referencedHeaders;
-
-		/// <summary>
-		/// Return an enumerator of all current referenced headers under a lock.  This should be used during parsing.
-		/// </summary>
-		[JsonIgnore]
-		public IEnumerable<UhtHeaderFile> ReferencedHeadersLocked
-		{
-			get
-			{
-				lock (_referencedHeaders)
-				{
-					foreach (UhtHeaderFile reference in _referencedHeaders)
-					{
-						yield return reference;
-					}
-				}
-			}
-		}
 
 		/// <summary>
 		/// Write the header to the archive writer things that can be written before types
@@ -495,6 +485,7 @@ namespace EpicGames.UHT.Types
 			_sourceFile.SetSource(source);
 			HeaderFileExportFlags = (UhtHeaderFileExportFlags)reader.ReadUInt64();
 			ReadHeaderFiles(reader, _referencedHeaders);
+			_referencedHeadersSet.UnionWith(_referencedHeaders);
 			ReadHeaderFiles(reader, IncludedHeaders);
 		}
 
@@ -700,6 +691,7 @@ namespace EpicGames.UHT.Types
 		{
 			HeaderFileExportFlags = UhtHeaderFileExportFlags.None;
 			_referencedHeaders.Clear();
+			_referencedHeadersSet.Clear();
 			IncludedHeaders.Clear();
 		}
 

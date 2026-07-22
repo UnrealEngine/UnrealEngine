@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.Intrinsics;
 using System.Text;
+using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
 
@@ -459,6 +460,11 @@ namespace EpicGames.UHT.Utils
 		private readonly Stack<StringBuilder> _stack;
 
 		/// <summary>
+		/// Guards _stack.  System.Threading.Lock is cheaper than Monitor on this very hot path.
+		/// </summary>
+		private readonly Lock _lock = new();
+
+		/// <summary>
 		/// Create a new StringBuilder cache
 		/// </summary>
 		/// <param name="capacity">Maximum number of StringBuilders to cache</param>
@@ -476,7 +482,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns></returns>
 		public StringBuilder Borrow()
 		{
-			lock (_stack)
+			lock (_lock)
 			{
 				if (_stack.Count > 0)
 				{
@@ -502,7 +508,7 @@ namespace EpicGames.UHT.Utils
 			// If we drop the larger buffers, there is a large impact on performance.  50% longer 
 			// code generation time has been observed.
 			builder.Clear();
-			lock (_stack)
+			lock (_lock)
 			{
 				if (_stack.Count < _capacity)
 				{

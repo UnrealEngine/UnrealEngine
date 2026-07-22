@@ -168,7 +168,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// What type of code to generate for compiled-on UObject instances such as UClass instances.
 		/// </summary>
-		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[JsonConverter(typeof(JsonStringEnumConverter<UhtCompiledInObjectFormat>))]
 		public UhtCompiledInObjectFormat CompiledInObjectFormat { get; set; } = UhtCompiledInObjectFormat.Default;
 
 		/// <summary>
@@ -204,9 +204,9 @@ namespace EpicGames.Core
 		public class Module
 		{
 			public string Name { get; set; } = "";
-			[JsonConverter(typeof(JsonStringEnumConverter))]
+			[JsonConverter(typeof(JsonStringEnumConverter<UHTModuleType>))]
 			public UHTModuleType ModuleType { get; set; } = UHTModuleType.Program;
-			[JsonConverter(typeof(JsonStringEnumConverter))]
+			[JsonConverter(typeof(JsonStringEnumConverter<EPackageOverrideType>))]
 			public EPackageOverrideType OverrideModuleType { get; set; } = EPackageOverrideType.None;
 			public string BaseDirectory { get; set; } = String.Empty;
 			public List<string> IncludePaths { get; set; } = []; // The include paths which all UHT-generated includes should be relative to
@@ -221,12 +221,12 @@ namespace EpicGames.Core
 			public List<string> ModuleDependencies { get; set; } = [];
 			public string? GeneratedCPPFilenameBase { get; set; } = null;
 			public bool SaveExportedHeaders { get; set; } = false;
-			[JsonConverter(typeof(JsonStringEnumConverter))]
+			[JsonConverter(typeof(JsonStringEnumConverter<EGeneratedCodeVersion>))]
 			[JsonPropertyName("UHTGeneratedCodeVersion")]
 			public EGeneratedCodeVersion GeneratedCodeVersion { get; set; } = EGeneratedCodeVersion.None;
 			public string VersePath { get; set; } = "";
 			public string VerseModulePublicName { get; set; } = "";
-			[JsonConverter(typeof(JsonStringEnumConverter))]
+			[JsonConverter(typeof(JsonStringEnumConverter<UHTVerseScope>))]
 			public UHTVerseScope VerseScope { get; set; } = UHTVerseScope.PublicAPI;
 			public bool HasVerse { get; set; } = false;
 			public string VerseMountPoint { get; set; } = "";

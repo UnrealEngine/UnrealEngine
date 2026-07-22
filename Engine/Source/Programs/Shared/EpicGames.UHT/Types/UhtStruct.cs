@@ -217,11 +217,12 @@ namespace EpicGames.UHT.Types
 		#region Resolution support
 
 		/// <inheritdoc/>
-		public override void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable)
+		public override void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, UhtSymbolTableParts parts = UhtSymbolTableParts.All)
 		{
 			foreach (UhtType type in Children)
 			{
 				UhtEngineType engineType = type.EngineType;
+				if ((parts & UhtSymbolTableParts.Source) != 0)
 				{
 					int sourceSymbolIndex = globalSymbolTable.SourceIndices.Add(type.SourceName);
 					UhtFindOptions sourceUniqueOptions = engineType.SourceNameLocallyUniqueFindOptions;
@@ -236,7 +237,7 @@ namespace EpicGames.UHT.Types
 					_sourceNameTable.Add(type, sourceSymbolIndex);
 				}
 
-				if (engineType.HasEngineName)
+				if ((parts & UhtSymbolTableParts.Engine) != 0 && type.EngineType.HasEngineName)
 				{
 					int engineSymbolIndex = globalSymbolTable.EngineIndices.Add(type.EngineName);
 					UhtFindOptions engineUniqueOptions = type.EngineType.EngineNameLocallyUniqueFindOptions;
@@ -251,7 +252,7 @@ namespace EpicGames.UHT.Types
 					_engineNameTable.Add(type, engineSymbolIndex);
 				}
 			}
-			base.PopulateLocalSymbolTable(globalSymbolTable);
+			base.PopulateLocalSymbolTable(globalSymbolTable, parts);
 		}
 
 		/// <inheritdoc/>

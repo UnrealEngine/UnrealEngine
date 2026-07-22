@@ -18,6 +18,7 @@ namespace EpicGames.UHT.Types
 	{
 		private readonly List<UhtHeaderFile> _headers = [];
 		private readonly SortedDictionary<string, UhtPackage> _packages = [];
+		private readonly Lock _packagesLock = new();
 		private readonly Lazy<UhtInputCache> _inputCache;
 		private int _headersParsedCount = 0;
 
@@ -79,13 +80,11 @@ namespace EpicGames.UHT.Types
 		{
 			get
 			{
-				yield return ScriptPackage;
-				lock (_packages)
+				// Snapshot under the lock; Lock.Scope can not live across yield boundaries and
+				// holding the lock for the caller's whole enumeration was never desirable anyway.
+				lock (_packagesLock)
 				{
-					foreach (KeyValuePair<string, UhtPackage> kvp in _packages)
-					{
-						yield return kvp.Value;
-					}
+					return [ScriptPackage, .. _packages.Values];
 				}
 			}
 		}
@@ -229,7 +228,7 @@ namespace EpicGames.UHT.Types
 			{
 				return ScriptPackage;
 			}
-			lock (_packages)
+			lock (_packagesLock)
 			{
 				if (_packages.TryGetValue(packageName, out UhtPackage? package))
 				{
@@ -328,7 +327,11 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Counts the number of times a header is parsed and when all are parsed, it does symbol table updates
+		/// Counts the number of times a header is parsed and when all are parsed, migrates the
+		/// module's anonymous types and queues the module for global symbol table population.
+		/// Population runs on a single background consumer (see UhtSession.StepParseHeaders):
+		/// doing it here from the parse workers serialized them all on the global symbol table
+		/// lock, and nothing may read the table until after parsing anyway.
 		/// </summary>
 		public void OnHeaderParsed()
 		{
@@ -337,8 +340,7 @@ namespace EpicGames.UHT.Types
 				// Remove duplicate anonymous types in this module
 				MigrateAnonymousTypes();
 
-				// Populate the symbol tables
-				PopulateSymbolTables();
+				Session.QueueModuleSymbolPopulation(this);
 			}
 		}
 
@@ -387,20 +389,23 @@ namespace EpicGames.UHT.Types
 
 		/// <summary>
 		/// Populate the local symbol tables for all the defined types.  Also add all global types (regardless of namespace)
-		/// to the global symbol table
+		/// to the global symbol table.  The source and engine parts touch fully disjoint state, so the
+		/// two population consumers each call this with their own part concurrently without a lock.
 		/// </summary>
-		private void PopulateSymbolTables()
+		/// <param name="globalSymbolTable">The global symbol table to populate</param>
+		/// <param name="parts">Which symbol table families to populate</param>
+		internal void PopulateSymbolTables(UhtGlobalSymbolTable globalSymbolTable, UhtSymbolTableParts parts)
 		{
 			// Add all the header file children to the symbol table
-			Session.GetGlobalSymbolTableUnderLock(globalSymbolTable =>
+			foreach (UhtHeaderFile headerFile in _headers)
 			{
-				foreach (UhtHeaderFile headerFile in _headers)
+				foreach (UhtType type in headerFile.Children)
 				{
-					foreach (UhtType type in headerFile.Children)
-					{
-						type.PopulateLocalSymbolTable(globalSymbolTable);
-					}
-					foreach (UhtType child in headerFile.Children)
+					type.PopulateLocalSymbolTable(globalSymbolTable, parts);
+				}
+				foreach (UhtType child in headerFile.Children)
+				{
+					if ((parts & UhtSymbolTableParts.Source) != 0)
 					{
 						if (child.Outer is UhtPackage package)
 						{
@@ -410,10 +415,14 @@ namespace EpicGames.UHT.Types
 						{
 							throw new UhtIceException($"Type \"{child.SourceName}\" is a root level type but does not have a package outer");
 						}
-						globalSymbolTable.Add(child);
+						globalSymbolTable.AddSource(child);
+					}
+					if ((parts & UhtSymbolTableParts.Engine) != 0)
+					{
+						globalSymbolTable.AddEngine(child);
 					}
 				}
-			});
+			}
 		}
 	}
 }

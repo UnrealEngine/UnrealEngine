@@ -13,6 +13,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Core.Pools;
@@ -172,6 +173,11 @@ namespace EpicGames.UHT.Utils
 		/// List of export outputs
 		/// </summary>
 		public List<Output> Outputs { get; } = [];
+
+		/// <summary>
+		/// Guards Outputs during parallel exports
+		/// </summary>
+		private readonly Lock _outputsLock = new();
 
 		/// <summary>
 		/// Directory for the reference output
@@ -483,7 +489,7 @@ namespace EpicGames.UHT.Utils
 			}
 
 			// Add this to the list of outputs
-			lock (Outputs)
+			lock (_outputsLock)
 			{
 				Outputs.Add(new Output { FilePath = filePath, TempFilePath = tempFilePath, Saved = save, Written = written || save });
 			}
@@ -921,7 +927,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public string AssemblyHash { get; private set; } = Guid.NewGuid().ToString(); // just a GUID as an initial seed
 
-		#region Well known types (only avialable after symbol table is built
+		#region Well known types (only available after symbol table is built)
 		/// <summary>
 		/// After headers are parsed, returns the UObject class.
 		/// </summary>
@@ -1464,6 +1470,17 @@ namespace EpicGames.UHT.Utils
 				}, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
 			}
 
+			// Speculatively load the output hash cache in the background while the manifest is
+			// parsed.  EnableOutputCache can't be evaluated until the manifest has been read, but
+			// the load is cheap and side-effect free — it just goes unused if the cache turns out
+			// to be disabled for this run.
+			Task? loadCacheTask = null;
+			string speculativeOutputCacheFile = Path.ChangeExtension(manifestFilePath, ".uhtcache");
+			if (FileManager is UhtStdFileManager speculativeFileManager && !NoOutput && !FailIfGeneratedCodeChanges)
+			{
+				loadCacheTask = Task.Run(() => speculativeFileManager.LoadCache(speculativeOutputCacheFile));
+			}
+
 			StepReadManifestFile(manifestFilePath);
 
 			// Create a binary buffer that describes the configuration used for parsing
@@ -1495,12 +1512,13 @@ namespace EpicGames.UHT.Utils
 			string? outputCacheFile = null;
 			if (EnableOutputCache && FileManager is UhtStdFileManager stdFileManager && !NoOutput && !FailIfGeneratedCodeChanges)
 			{
-				outputCacheFile = Path.ChangeExtension(manifestFilePath, ".uhtcache");
+				outputCacheFile = speculativeOutputCacheFile;
+				loadCacheTask?.Wait();
 
 				// When the input cache is active most headers are never read, so don't pre-read them
 				IEnumerable<string> sourceFiles = EnableInputCacheRead ? [] : Manifest!.Modules.SelectMany(m => m.PublicHeaders.Concat(m.PrivateHeaders).Concat(m.ClassesHeaders).Concat(m.InternalHeaders));
 
-				stdFileManager.RegisterSourceAndOutputs(outputCacheFile, sourceFiles, Manifest!.Modules.Select(m => m.OutputDirectory));
+				stdFileManager.RegisterSourceAndOutputs(sourceFiles, Manifest!.Modules.Select(m => m.OutputDirectory));
 			}
 
 			StepPrepareModules();
@@ -1528,10 +1546,12 @@ namespace EpicGames.UHT.Utils
 			Logger.LogTrace("Step - Starting exporters.");
 			StepExport();
 
-			// Save the output hashes so the next run can skip reading unchanged generated files
+			// Save the output hashes so the next run can skip reading unchanged generated files.
+			// Runs in the background so it overlaps the input cache write wait below.
+			Task? saveCacheTask = null;
 			if (outputCacheFile != null && !HasErrors)
 			{
-				(FileManager as UhtStdFileManager)!.SaveCache(outputCacheFile);
+				saveCacheTask = Task.Run(() => (FileManager as UhtStdFileManager)!.SaveCache(outputCacheFile));
 			}
 
 			// If we are writing input cache files, wait for completion
@@ -1540,6 +1560,8 @@ namespace EpicGames.UHT.Utils
 				Logger.LogTrace("Step - Waiting input cache files to be written.");
 				Task.WaitAll(_inputCacheWriteTasks);
 			}
+
+			saveCacheTask?.Wait();
 		}
 
 		/// <summary>
@@ -1757,6 +1779,11 @@ namespace EpicGames.UHT.Utils
 
 		#region IUHTMessageSource implementation
 		private readonly List<UhtMessage> _messages = [];
+
+		/// <summary>
+		/// Guards _messages
+		/// </summary>
+		private readonly Lock _messagesLock = new();
 		private Task? _messageTask = null;
 
 		/// <summary>
@@ -1770,7 +1797,7 @@ namespace EpicGames.UHT.Utils
 				return;
 			}
 
-			lock (_messages)
+			lock (_messagesLock)
 			{
 				_messages.Add(message);
 
@@ -1819,7 +1846,7 @@ namespace EpicGames.UHT.Utils
 		public void LogMessages()
 		{
 			Task? messageTask = null;
-			lock (_messages)
+			lock (_messagesLock)
 			{
 				messageTask = _messageTask;
 			}
@@ -1839,7 +1866,7 @@ namespace EpicGames.UHT.Utils
 			while (true)
 			{
 				UhtMessage[]? messageArray = null;
-				lock (_messages)
+				lock (_messagesLock)
 				{
 					messageArray = [.. _messages];
 					_messages.Clear();
@@ -1920,7 +1947,7 @@ namespace EpicGames.UHT.Utils
 		private IOrderedEnumerable<UhtMessage> FetchOrderedMessages()
 		{
 			List<UhtMessage> messages = [];
-			lock (_messages)
+			lock (_messagesLock)
 			{
 				messages.AddRange(_messages);
 				_messages.Clear();
@@ -2207,6 +2234,28 @@ namespace EpicGames.UHT.Utils
 			}
 
 			Logger.LogDebug("Step - Parse Headers");
+
+			// Populate the symbol tables on background consumers while parsing continues.
+			// Modules are enqueued by OnHeaderParsed as their last header finishes, so population
+			// overlaps the parse phase instead of costing serial time afterwards.  The work splits
+			// into two consumers over fully disjoint state — source-name tables vs engine-name
+			// tables (see UhtSymbolTableParts) — so neither needs a lock.  Nothing may read the
+			// tables until StepPopulateTypeTable (FindType throws before then).
+			_sourceSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+			_engineSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+			Task RunPopulationConsumer(Channel<UhtModule> channel, UhtSymbolTableParts parts)
+			{
+				return Task.Run(async () =>
+				{
+					await foreach (UhtModule module in channel.Reader.ReadAllAsync())
+					{
+						module.PopulateSymbolTables(_globalSymbolTable, parts);
+					}
+				});
+			}
+			Task sourcePopulationTask = RunPopulationConsumer(_sourceSymbolPopulationChannel, UhtSymbolTableParts.Source);
+			Task enginePopulationTask = RunPopulationConsumer(_engineSymbolPopulationChannel, UhtSymbolTableParts.Engine);
+
 			ForEachHeader(headerFile =>
 			{
 				headerFile.ReadFromCache();
@@ -2241,7 +2290,29 @@ namespace EpicGames.UHT.Utils
 				// Notify the module we are done
 				headerFile.Module.OnHeaderParsed();
 			}, true);
+
+			_sourceSymbolPopulationChannel.Writer.Complete();
+			_engineSymbolPopulationChannel.Writer.Complete();
+			Task.WaitAll(sourcePopulationTask, enginePopulationTask);
+			_sourceSymbolPopulationChannel = null;
+			_engineSymbolPopulationChannel = null;
 		}
+
+		/// <summary>
+		/// Queue a module whose headers have all been parsed for global symbol table population.
+		/// </summary>
+		/// <param name="module">Module to populate</param>
+		internal void QueueModuleSymbolPopulation(UhtModule module)
+		{
+			_sourceSymbolPopulationChannel?.Writer.TryWrite(module);
+			_engineSymbolPopulationChannel?.Writer.TryWrite(module);
+		}
+
+		/// <summary>
+		/// Channels feeding the two symbol table population consumers during StepParseHeaders
+		/// </summary>
+		private Channel<UhtModule>? _sourceSymbolPopulationChannel;
+		private Channel<UhtModule>? _engineSymbolPopulationChannel;
 
 		private void StepWriteInputCache()
 		{
@@ -2371,18 +2442,6 @@ namespace EpicGames.UHT.Utils
 		/// Handles the lookup for global symbols
 		/// </summary>
 		private readonly UhtGlobalSymbolTable _globalSymbolTable = new();
-
-		/// <summary>
-		/// Locks the global symbol table and invokes the action with it.
-		/// </summary>
-		/// <param name="action">Action that will contain any code updating the symbol table</param>
-		public void GetGlobalSymbolTableUnderLock(Action<UhtGlobalSymbolTable> action)
-		{
-			lock (_globalSymbolTable)
-			{
-				action(_globalSymbolTable);
-			}
-		}
 
 		/// <summary>
 		/// Return the global symbol table without a global lock
@@ -2562,78 +2621,71 @@ namespace EpicGames.UHT.Utils
 			});
 		}
 
-		private void TopologicalStructVisitChildren(List<TopologicalState> states, UhtHeaderFile visit, List<UhtStruct> structStack)
+		private void TopologicalStructVisitChildren(int[] verified, UhtHeaderFile visit, List<UhtStruct> structStack)
 		{
 			foreach (UhtType child in visit.Children)
 			{
 				if (child is UhtStruct childStruct)
 				{
-					TopologicalStructVisit(states, childStruct, structStack);
+					TopologicalStructVisit(verified, childStruct, structStack);
 				}
 			}
 		}
 
-		private void TopologicalStructVisitChildren(List<TopologicalState> states, UhtType visit, List<UhtStruct> structStack)
+		private void TopologicalStructVisitChildren(int[] verified, UhtType visit, List<UhtStruct> structStack)
 		{
 			foreach (UhtType child in visit.Children)
 			{
 				if (child is UhtStruct childStruct)
 				{
-					TopologicalStructVisit(states, childStruct, structStack);
+					TopologicalStructVisit(verified, childStruct, structStack);
 				}
 			}
 		}
 
-		private void TopologicalStructVisit(List<TopologicalState> states, UhtStruct visit, List<UhtStruct> structStack)
+		private void TopologicalStructVisit(int[] verified, UhtStruct visit, List<UhtStruct> structStack)
 		{
+			// The verified table is shared between the parallel workers but only ever transitions
+			// 0 -> 1 (subtree proven acyclic).  Racing workers can at worst traverse the same
+			// subtree twice; they can never see a false cycle because the on-path state lives in
+			// each worker's own stack rather than the shared table.
+			if (Volatile.Read(ref verified[visit.ObjectTypeIndex]) != 0)
+			{
+				return;
+			}
+
+			int pathIndex = structStack.IndexOf(visit);
 			structStack.Add(visit);
-			switch (states[visit.ObjectTypeIndex])
+			if (pathIndex != -1)
 			{
-				case TopologicalState.Unmarked:
-					states[visit.ObjectTypeIndex] = TopologicalState.Temporary;
-					if (visit.Super != null)
+				visit.LogError("Recursive class/struct definition:");
+				UhtStruct previous = visit;
+				for (int loopIndex = pathIndex + 1; loopIndex < structStack.Count; loopIndex++)
+				{
+					UhtStruct next = structStack[loopIndex];
+					previous.LogError($"'{previous.SourceName}' inherits '{next.SourceName}'");
+					previous = next;
+				}
+			}
+			else
+			{
+				if (visit.Super != null)
+				{
+					TopologicalStructVisit(verified, visit.Super, structStack);
+				}
+				foreach (UhtStruct baseStruct in visit.Bases)
+				{
+					TopologicalStructVisit(verified, baseStruct, structStack);
+				}
+				if (visit is UhtClass classObj)
+				{
+					foreach (UhtStruct verseInterface in classObj.VerseInterfaces)
 					{
-						TopologicalStructVisit(states, visit.Super, structStack);
+						TopologicalStructVisit(verified, verseInterface, structStack);
 					}
-					foreach (UhtStruct baseStruct in visit.Bases)
-					{
-						TopologicalStructVisit(states, baseStruct, structStack);
-					}
-					if (visit is UhtClass classObj)
-					{
-						foreach (UhtStruct verseInterface in classObj.VerseInterfaces)
-						{
-							TopologicalStructVisit(states, verseInterface, structStack);
-						}
-					}
-					TopologicalStructVisitChildren(states, visit, structStack);
-					states[visit.ObjectTypeIndex] = TopologicalState.Permanent;
-					break;
-
-				case TopologicalState.Temporary:
-					{
-						int index = structStack.IndexOf(visit);
-						if (index == -1 || index == structStack.Count - 1)
-						{
-							throw new UhtIceException("Error locating struct loop");
-						}
-						index++;
-						visit.LogError("Recursive class/struct definition:");
-						UhtStruct previous = visit;
-						for (int loopIndex = index; loopIndex < structStack.Count; loopIndex++)
-						{
-							UhtStruct next = structStack[loopIndex];
-							previous.LogError($"'{previous.SourceName}' inherits '{next.SourceName}'");
-							previous = next;
-						}
-					}
-					break;
-
-				case TopologicalState.Permanent:
-					break;
-
-				default:
-					throw new UhtIceException("Unknown topological state");
+				}
+				TopologicalStructVisitChildren(verified, visit, structStack);
+				Volatile.Write(ref verified[visit.ObjectTypeIndex], 1);
 			}
 			structStack.RemoveAt(structStack.Count - 1);
 		}
@@ -2644,18 +2696,12 @@ namespace EpicGames.UHT.Utils
 			{
 				Logger.LogTrace("Step - Check for recursive structs");
 
-				// Initialize a scratch table for topological states
-				List<TopologicalState> states = new(ObjectTypeCount);
-				for (int index = 0; index < ObjectTypeCount; ++index)
+				int[] verified = new int[ObjectTypeCount];
+				ForEachHeader(headerFile =>
 				{
-					states.Add(TopologicalState.Unmarked);
-				}
-
-				List<UhtStruct> structStack = new(32); // arbitrary capacity
-				foreach (UhtHeaderFile headerFile in HeaderFiles)
-				{
-					TopologicalStructVisitChildren(states, headerFile, structStack);
-				}
+					List<UhtStruct> structStack = new(32); // arbitrary capacity
+					TopologicalStructVisitChildren(verified, headerFile, structStack);
+				}, true);
 			});
 		}
 		#endregion
@@ -2754,6 +2800,11 @@ namespace EpicGames.UHT.Utils
 		private readonly HashSet<UhtScriptStruct> _scriptStructsValidForNet = [];
 
 		/// <summary>
+		/// Guards _scriptStructsValidForNet
+		/// </summary>
+		private readonly Lock _scriptStructsValidForNetLock = new();
+
+		/// <summary>
 		/// Validate that the given referenced script structure is valid for network operations.  If the structure
 		/// is valid, then the result will be cached.  It not valid, errors will be generated each time the structure
 		/// is referenced.
@@ -2765,7 +2816,7 @@ namespace EpicGames.UHT.Utils
 		{
 
 			// Check for existing value
-			lock (_scriptStructsValidForNet)
+			lock (_scriptStructsValidForNetLock)
 			{
 				if (_scriptStructsValidForNet.Contains(referencedScriptStruct))
 				{
@@ -2798,7 +2849,7 @@ namespace EpicGames.UHT.Utils
 			// Save the results
 			if (isStructValid)
 			{
-				lock (_scriptStructsValidForNet)
+				lock (_scriptStructsValidForNetLock)
 				{
 					_scriptStructsValidForNet.Add(referencedScriptStruct);
 				}

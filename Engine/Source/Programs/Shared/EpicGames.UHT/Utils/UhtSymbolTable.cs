@@ -30,18 +30,44 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
+	/// Selects which of the two symbol table families an operation applies to.  Symbol table
+	/// population runs the Source and Engine parts on two parallel consumers; the state behind
+	/// each part is fully disjoint so the two never need a lock.
+	/// </summary>
+	[Flags]
+	public enum UhtSymbolTableParts
+	{
+		/// <summary>
+		/// Source-name tables: SourceIndices, SourceTypes, per-struct source name tables, package children
+		/// </summary>
+		Source = 1 << 0,
+
+		/// <summary>
+		/// Engine-name tables: EngineIndices, EngineTypes, per-struct engine name tables, enum value lookups
+		/// </summary>
+		Engine = 1 << 1,
+
+		/// <summary>
+		/// Both families
+		/// </summary>
+		All = Source | Engine,
+	}
+
+	/// <summary>
 	/// Container for mapping between a symbol name and a unique index
 	/// </summary>
 	/// <remarks>
 	/// Create an instance of the symbol dictionary 
 	/// </remarks>
 	/// <param name="comparer">Used to select either cased or caseless</param>
-	public class UhtNameIndices(StringComparer comparer)
+	/// <param name="capacity">Initial dictionary capacity, sized by the global tables to avoid
+	/// repeated rehashes while interning hundreds of thousands of names</param>
+	public class UhtNameIndices(StringComparer comparer, int capacity = 0)
 	{
 		/// <summary>
 		/// Dictionary that maps a cased string to an index
 		/// </summary>
-		private readonly Dictionary<string, int> _dictionary = new(comparer);
+		private readonly Dictionary<string, int> _dictionary = new(capacity, comparer);
 
 		/// <summary>
 		/// Add the given name to the cased symbol table
@@ -116,12 +142,32 @@ namespace EpicGames.UHT.Utils
 	/// <remarks>
 	/// Constructs a new symbol table.
 	/// </remarks>
-	public readonly struct UhtTypeTable()
+	public readonly struct UhtTypeTable
 	{
 		/// <summary>
 		/// Case name lookup table that returns the symbol index and the case index
 		/// </summary>
-		private readonly Dictionary<int, UhtValueFastList<UhtTypeRef>> _dictionary = [];
+		private readonly Dictionary<int, UhtValueFastList<UhtTypeRef>> _dictionary;
+
+		/// <summary>
+		/// Constructs a new symbol table.  The explicit parameterless constructor is required:
+		/// without it, new UhtTypeTable() binds to the struct's implicit zero-initializing
+		/// constructor and _dictionary stays null.
+		/// </summary>
+		public UhtTypeTable()
+		{
+			_dictionary = [];
+		}
+
+		/// <summary>
+		/// Constructs a new symbol table with an initial capacity.  The global tables pass a large
+		/// capacity to avoid ~20 rehashes of a table with hundreds of thousands of entries.
+		/// </summary>
+		/// <param name="capacity">Initial dictionary capacity</param>
+		public UhtTypeTable(int capacity)
+		{
+			_dictionary = new(capacity);
+		}
 
 		/// <summary>
 		/// Add a new type to the symbol table
@@ -367,22 +413,22 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
 		/// </summary>
-		public UhtTypeTable SourceTypes { get; } = new();
+		public UhtTypeTable SourceTypes { get; } = new(1 << 18);
 
 		/// <summary>
 		/// Symbol table for the engine names derived from the source name.  This is case insensitive
 		/// </summary>
-		public UhtTypeTable EngineTypes { get; } = new();
+		public UhtTypeTable EngineTypes { get; } = new(1 << 18);
 
 		/// <summary>
 		/// Dictionary that maps a cased string to an index
 		/// </summary>
-		public UhtNameIndices SourceIndices { get; } = new(StringComparer.Ordinal);
+		public UhtNameIndices SourceIndices { get; } = new(StringComparer.Ordinal, 1 << 18);
 
 		/// <summary>
 		/// Dictionary that maps a caseless string to an index
 		/// </summary>
-		public UhtNameIndices EngineIndices { get; } = new(StringComparer.OrdinalIgnoreCase);
+		public UhtNameIndices EngineIndices { get; } = new(StringComparer.OrdinalIgnoreCase, 1 << 18);
 
 		/// <summary>
 		/// Return the symbol table search structure for source searches
@@ -405,10 +451,26 @@ namespace EpicGames.UHT.Utils
 		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
 
 		/// <summary>
-		/// Add the given type to the global symbol table
+		/// Add the given type to the source-name side of the global symbol table.  Touches only
+		/// SourceTypes/SourceIndices so it can run concurrently with AddEngine for other types.
 		/// </summary>
 		/// <param name="type">The type to be added</param>
-		public void Add(UhtType type)
+		public void AddSource(UhtType type)
+		{
+			UhtEngineType engineExtendedType = type.EngineType;
+			if (engineExtendedType.ToFindOptions != UhtFindOptions.None)
+			{
+				SourceTypes.Add(type, SourceIndices.Add(type.SourceName));
+			}
+		}
+
+		/// <summary>
+		/// Add the given type to the engine-name side of the global symbol table.  Touches only
+		/// EngineTypes/EngineIndices and the enum value lookups so it can run concurrently with
+		/// AddSource for other types.
+		/// </summary>
+		/// <param name="type">The type to be added</param>
+		public void AddEngine(UhtType type)
 		{
 			UhtEngineType engineExtendedType = type.EngineType;
 
@@ -448,7 +510,7 @@ namespace EpicGames.UHT.Utils
 				}
 			}
 
-			if (engineExtendedType.ToFindOptions != UhtFindOptions.None)
+			if (engineExtendedType.ToFindOptions != UhtFindOptions.None && engineExtendedType.HasEngineName)
 			{
 				if (engineExtendedType.MustNotBeReserved)
 				{
@@ -458,22 +520,17 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 
-				SourceTypes.Add(type, SourceIndices.Add(type.SourceName));
-
-				if (engineExtendedType.HasEngineName)
+				int caselessSymbolIndex = EngineIndices.Add(type.EngineName);
+				UhtFindOptions uniqueOptions = engineExtendedType.EngineNameGloballyUniqueFindOptions;
+				if (uniqueOptions != UhtFindOptions.None)
 				{
-					int caselessSymbolIndex = EngineIndices.Add(type.EngineName);
-					UhtFindOptions uniqueOptions = engineExtendedType.EngineNameGloballyUniqueFindOptions;
-					if (uniqueOptions != UhtFindOptions.None)
+					UhtValueFastList<UhtType> found = EngineTypes.FindTypesInPackage(type.Package, uniqueOptions, caselessSymbolIndex);
+					foreach (UhtType existingType in found)
 					{
-						UhtValueFastList<UhtType> found = EngineTypes.FindTypesInPackage(type.Package, uniqueOptions, caselessSymbolIndex);
-						foreach (UhtType existingType in found)
-						{
-							DuplicateEngineNameError(type, existingType);
-						}
+						DuplicateEngineNameError(type, existingType);
 					}
-					EngineTypes.Add(type, caselessSymbolIndex);
 				}
+				EngineTypes.Add(type, caselessSymbolIndex);
 			}
 		}
 

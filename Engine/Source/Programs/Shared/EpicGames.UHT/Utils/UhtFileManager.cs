@@ -319,18 +319,19 @@ namespace EpicGames.UHT.Utils
 
 		/// <summary>
 		/// Register the source files and output directories for the run and start background tasks
-		/// that pre-read the source files and hash the existing output files.  Output file hashes from
-		/// a previous run are loaded from the given cache file and validated by size and timestamp so
-		/// unchanged output files never need to be read back for comparison.
+		/// that pre-read the source files and hash the existing output files.  Output file hashes
+		/// from a previous run are validated by size and timestamp so unchanged output files never
+		/// need to be read back for comparison.  LoadCache must have completed before this is
+		/// called; the session starts it as a background task while the manifest is parsed.
 		/// </summary>
-		/// <param name="cacheFile">Path of the output hash cache file</param>
 		/// <param name="sourceFiles">All source files that will be parsed</param>
 		/// <param name="outputDirectories">All directories that generated files are written to</param>
-		public void RegisterSourceAndOutputs(string cacheFile, IEnumerable<string> sourceFiles, IEnumerable<string> outputDirectories)
+		public void RegisterSourceAndOutputs(IEnumerable<string> sourceFiles, IEnumerable<string> outputDirectories)
 		{
-			LoadCache(cacheFile);
-
-			_channel = Channel.CreateUnbounded<(string, object, FileDirection)>(new UnboundedChannelOptions { SingleReader = false, SingleWriter = false, AllowSynchronousContinuations = true });
+			// AllowSynchronousContinuations must stay false: with it enabled, TryWrite from the
+			// registering thread runs a parked worker's WaitToReadAsync continuation inline, and the
+			// entire pre-read/hash workload executes serially on that thread instead of the pool.
+			_channel = Channel.CreateUnbounded<(string, object, FileDirection)>(new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
 			_activeProducers = 1;
 
 			// The workers are I/O latency bound rather than CPU bound (decode + hash is cheap), so
@@ -453,7 +454,12 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		private void LoadCache(string cacheFile)
+		/// <summary>
+		/// Load the output hash cache from a previous run.  Called on a background task while the
+		/// manifest is parsed; must complete before RegisterSourceAndOutputs.
+		/// </summary>
+		/// <param name="cacheFile">Path of the output hash cache file</param>
+		public void LoadCache(string cacheFile)
 		{
 			try
 			{

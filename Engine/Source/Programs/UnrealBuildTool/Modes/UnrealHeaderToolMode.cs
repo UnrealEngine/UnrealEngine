@@ -648,6 +648,10 @@ namespace UnrealBuildTool.Modes
 				Stopwatch stopwatch = new();
 				stopwatch.Start();
 
+				// Configure the manifest serializer metadata off the critical path; it otherwise
+				// gets built lazily inside the serial manifest read
+				_ = Task.Run(UhtManifestFile.WarmSerializerMetadata);
+
 				// Initialize the attributes
 				UhtTables Tables = new();
 
