@@ -204,8 +204,8 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 				return EHttpConnectionContextState::Continue;
 			}
 		}
-		// Final write of a chunked stream: emit the terminator (`0\r\n\r\n`) once and let the writer
-		// flush it on the next tick. `HasAdditionalWrites` is true on the opening / intermediate
+		// Final write of a chunked stream: emit the terminator (`0\r\n\r\n`) once and flush it below.
+		// `HasAdditionalWrites` is true on the opening / intermediate
 		// responses of a stream (`MultipleWriteStream | HasAdditionalWrites`), so the terminator
 		// only fires when the caller signals "this is the last response" by clearing that flag.
 		// `StreamingBodyQueue` responses that set the flag stay open across queue drains until a
@@ -215,7 +215,18 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 			AppendChunkedTerminator(*Response);
 			bChunkedTerminatorAppended = true;
 			UE_LOGF(LogHttpConnectionResponseWriteContext, Verbose, "Chunked terminator appended (final write)");
-			return EHttpConnectionContextState::Continue;
+			// Flush the terminator on this same tick so a caller that drives one `WriteStream` per
+			// completion signal (queue drained + `StreamingBodyComplete=true`) observes `Done`
+			// immediately. Only stay in `Continue` if the socket back-pressures the terminator.
+			if (!WriteRemainingBytes(Response->Body, BodyBytesWritten))
+			{
+				AddError(UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE);
+				return EHttpConnectionContextState::Error;
+			}
+			if (!IsWriteBodyComplete())
+			{
+				return EHttpConnectionContextState::Continue;
+			}
 		}
 		ensure(BodyBytesWritten+HeaderBytesWritten == HeaderBytes.Num()+Response->Body.Num());
 		return EHttpConnectionContextState::Done;

@@ -547,6 +547,18 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		FTCHARToUTF8 ChunkUtf8(*ChunkStr);
 		Response->Body.Append(reinterpret_cast<const uint8*>(ChunkUtf8.Get()), ChunkUtf8.Length());
 
+		// A SkipHeaderWrite continuation inherits its framing from the response that opened the
+		// stream. Seed that framing with an opener ResetContext (MWS|HAW, empty body) exactly as the
+		// open->mid->final lifecycle does in production; the opener's unsent headers are cleared by
+		// the continuation's ResetContext below, so only the continuation body reaches the wire.
+		{
+			TUniquePtr<FHttpServerResponse> Opener = MakeUnique<FHttpServerResponse>();
+			Opener->Code = EHttpServerResponseCodes::Ok;
+			Opener->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Opener->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			WriteContext.ResetContext(MoveTemp(Opener));
+		}
+
 		WriteContext.ResetContext(MoveTemp(Response));
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("D: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
@@ -844,6 +856,18 @@ bool FHttpServerSSEMidStreamEventTest::RunTest(const FString& Parameters)
 	FTCHARToUTF8 EventUtf8(*EventStr);
 	Response->Body.Append(reinterpret_cast<const uint8*>(EventUtf8.Get()), EventUtf8.Length());
 
+	// A SkipHeaderWrite continuation inherits its framing from the response that opened the
+	// stream. Seed that framing with an opener ResetContext (MWS|HAW, empty body) exactly as the
+	// open->mid->final lifecycle does in production; the opener's unsent headers are cleared by
+	// the continuation's ResetContext below, so only the continuation body reaches the wire.
+	{
+		TUniquePtr<FHttpServerResponse> Opener = MakeUnique<FHttpServerResponse>();
+		Opener->Code = EHttpServerResponseCodes::Ok;
+		Opener->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Opener->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		WriteContext.ResetContext(MoveTemp(Opener));
+	}
+
 	WriteContext.ResetContext(MoveTemp(Response));
 	EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 	TestEqual(TEXT("WriteStream returns Done for mid-stream event"), State, EHttpConnectionContextState::Done);
@@ -880,6 +904,18 @@ bool FHttpServerSSEFinalFrameTest::RunTest(const FString& Parameters)
 	const FString EventStr = TEXT("data: final-chunk\n\n");
 	FTCHARToUTF8 EventUtf8(*EventStr);
 	Response->Body.Append(reinterpret_cast<const uint8*>(EventUtf8.Get()), EventUtf8.Length());
+
+	// A SkipHeaderWrite continuation inherits its framing from the response that opened the
+	// stream. Seed that framing with an opener ResetContext (MWS|HAW, empty body) exactly as the
+	// open->mid->final lifecycle does in production; the opener's unsent headers are cleared by
+	// the continuation's ResetContext below, so only the continuation body reaches the wire.
+	{
+		TUniquePtr<FHttpServerResponse> Opener = MakeUnique<FHttpServerResponse>();
+		Opener->Code = EHttpServerResponseCodes::Ok;
+		Opener->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Opener->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		WriteContext.ResetContext(MoveTemp(Opener));
+	}
 
 	WriteContext.ResetContext(MoveTemp(Response));
 	EHttpConnectionContextState State = DriveWriteStream(WriteContext);
