@@ -114,6 +114,7 @@ const nodeOptionFieldsPrototype = {
 
 	disabled: false,
 	forceAll: false,
+	previousNames: [''],
 	visibility: '' as string[] | string,
 	blockAssetFlow: [''],
 	blockAssetReconsider: [''],
@@ -511,6 +512,45 @@ export class BranchDefs {
 			validationErrors.push(...results.errors)
 			validationWarnings.push(...results.warnings)
 		}))
+
+		// Validate previousNames (historical node names used to migrate persisted
+		// state on rename)
+		const previousNameOwners = new Map<string, string>()
+		for (const def of branchGraph.branches) {
+			const prevNames = def.previousNames
+			if (!prevNames) {
+				continue
+			}
+			if (!Array.isArray(prevNames)) {
+				validationErrors.push(`'${def.name}'.previousNames is not an array`)
+				continue
+			}
+
+			const upperName = def.name!.toUpperCase()
+			for (const prevRaw of prevNames) {
+				const prev = prevRaw.toUpperCase()
+
+				const nameError = BranchDefs.checkName(prev)
+				if (nameError) {
+					validationErrors.push(`'${def.name}'.previousNames: ${nameError}`)
+					continue
+				}
+				if (prev === upperName) {
+					validationErrors.push(`'${def.name}' lists its own name in previousNames`)
+					continue
+				}
+				if (names.has(prev)) {
+					validationErrors.push(`previousName '${prev}' for '${def.name}' collides with an existing branch name or alias`)
+					continue
+				}
+				const existingOwner = previousNameOwners.get(prev)
+				if (existingOwner && existingOwner !== upperName) {
+					validationErrors.push(`previousName '${prev}' claimed by both '${existingOwner}' and '${def.name}'`)
+					continue
+				}
+				previousNameOwners.set(prev, upperName)
+			}
+		}
 
 		// Check edge properties
 		if (branchGraph.edges) {

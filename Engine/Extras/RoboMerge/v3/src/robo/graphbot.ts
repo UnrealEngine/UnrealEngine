@@ -99,7 +99,13 @@ export class GraphBot implements BotEventHandler {
 			await postToRobomergeAlerts(`@here ${msg}`)
 		}
 
-		graphBot._settings = await Settings.CreateAsync(botname, graphBot.botLogger, graphBot.p4)
+		// Former-name -> current-name migrations, applied inside CreateAsync before its
+		// initial persist so there is no race with the startup blanket re-save.
+		const renames = graphBot.branchGraph.branches
+			.filter(branch => branch.config.previousNames && branch.config.previousNames.length > 0)
+			.map(branch => ({ newName: branch.upperName, previousNames: branch.config.previousNames! }))
+
+		graphBot._settings = await Settings.CreateAsync(botname, graphBot.botLogger, graphBot.p4, renames)
 
 		graphBot.externalUrl = externalUrl
 

@@ -106,6 +106,120 @@ function getPersistenceFilepath(botname: string) {
 
 type SavingState = 'Saving' | 'NeedsSave'
 
+export interface NodeRename {
+	newName: string
+	previousNames: string[]
+}
+
+export interface NodeRenameResult {
+	changedNodes: string[]   // current-name records that were mutated and need persisting
+	removedNames: string[]   // former node names that actually existed and were removed (delete their DB record)
+	mutated: boolean         // true if the object changed at all (drives whether we persist)
+}
+
+/** Build the old-upper-name -> current-upper-name map from the declared renames.
+ *  Shared by applyNodeRenames (bots object) and the slackmessages fixup. */
+export function buildRenameMap(renames: NodeRename[]): Map<string, string> {
+	const remap = new Map<string, string>()
+	for (const rename of renames) {
+		const newName = rename.newName.toUpperCase()
+		for (const prevRaw of rename.previousNames) {
+			const prev = prevRaw.toUpperCase()
+			if (prev !== newName) {
+				remap.set(prev, newName)
+			}
+		}
+	}
+	return remap
+}
+
+/**
+ * Migrate persisted state from former node names to their current names, in place.
+ * Pure (no I/O): the caller persists the returned changedNodes and deletes the
+ * per-node DB records for removedNames. Safe to re-run: a node record is only
+ * copied when the current name has no record yet, so leaving previousNames in the
+ * branchmap forever is harmless. All persisted names are upper case, so the target
+ * is always the current upperName; old keys are matched case-insensitively.
+ * Handles the three places an old name is embedded:
+ *   - the top-level node record (keyed by node name)
+ *   - edge sub-records on sibling nodes that target the renamed node
+ *   - conflict blockedBranchName / targetBranchName fields
+ */
+export function applyNodeRenames(object: { [key: string]: any }, renames: NodeRename[],
+	log?: (msg: string) => void): NodeRenameResult {
+
+	// old upper name -> current upper name
+	const remap = buildRenameMap(renames)
+
+	const changedNodes = new Set<string>()
+	const removedNames: string[] = []
+	if (remap.size === 0) {
+		return { changedNodes: [], removedNames, mutated: false }
+	}
+
+	// 1. Move top-level node records from old name to current name.
+	//    Only report an old name for DB deletion if it actually existed (was removed here).
+	for (const [oldName, newName] of remap) {
+		if (object[oldName] !== undefined) {
+			if (object[newName] === undefined) {
+				object[newName] = object[oldName]
+				changedNodes.add(newName)
+				log?.(`Migrated persisted node '${oldName}' -> '${newName}'`)
+			}
+			else {
+				log?.(`Dropped orphaned persisted node '${oldName}'; '${newName}' already has state`)
+			}
+			delete object[oldName]
+			removedNames.push(oldName)
+		}
+	}
+
+	// 2. Remap edge sub-records and rewrite conflict names across every record
+	for (const nodeKey of Object.keys(object)) {
+		if (nodeKey === 'version') {
+			continue
+		}
+		const record = object[nodeKey]
+		if (!record || typeof record !== 'object') {
+			continue
+		}
+
+		const edges = record.edges
+		if (edges) {
+			for (const edgeKey of Object.keys(edges)) {
+				const target = remap.get(edgeKey.toUpperCase())
+				if (!target) {
+					continue
+				}
+				if (edges[target] === undefined) {
+					edges[target] = edges[edgeKey]
+					log?.(`Remapped edge '${edgeKey}' -> '${target}' on node '${nodeKey}'`)
+				}
+				else {
+					log?.(`Dropped orphaned edge '${edgeKey}' on node '${nodeKey}'; '${target}' already present`)
+				}
+				delete edges[edgeKey]
+				changedNodes.add(nodeKey)
+			}
+		}
+
+		for (const conflict of (record.conflicts ?? [])) {
+			const blocked = conflict.blockedBranchName && remap.get(conflict.blockedBranchName.toUpperCase())
+			if (blocked) {
+				conflict.blockedBranchName = blocked
+				changedNodes.add(nodeKey)
+			}
+			const targeted = conflict.targetBranchName && remap.get(conflict.targetBranchName.toUpperCase())
+			if (targeted) {
+				conflict.targetBranchName = targeted
+				changedNodes.add(nodeKey)
+			}
+		}
+	}
+
+	return { changedNodes: [...changedNodes], removedNames, mutated: changedNodes.size > 0 || removedNames.length > 0 }
+}
+
 export class Settings {
 	botname: string
 	enableSave: boolean
@@ -131,7 +245,7 @@ export class Settings {
 		}
 	}
 
-	static async CreateAsync(botname: string, parentLogger: ContextualLogger, p4: PerforceContext) {
+	static async CreateAsync(botname: string, parentLogger: ContextualLogger, p4: PerforceContext, renames: NodeRename[] = []) {
 
 		const settings = new Settings(botname, parentLogger, p4)
 
@@ -228,6 +342,12 @@ export class Settings {
 		 */
 		
 		settings.object.version = VERSION.raw
+
+		// Apply any former-name -> current-name migrations BEFORE the initial persist,
+		// so the old records/keys are already gone from the object when _saveObject
+		// re-saves everything (no race with a lingering blanket re-save resurrecting them).
+		await settings.migrateRenamedNodes(renames)
+
 		settings._saveObject({ensureInP4: true});
 
 		return settings
@@ -235,6 +355,82 @@ export class Settings {
 
 	getContext(name: string) {
 		return new Context(this, name);
+	}
+
+	/**
+	 * Migrate persisted state from former node names to their current names.
+	 * Called on startup (and every branchmap reload) with the renames declared
+	 * via 'previousNames'. Safe to re-run: a node record is only copied when the
+	 * current name has no record yet, so leaving previousNames in the branchmap
+	 * forever is harmless. Handles three places the old name is embedded:
+	 *   - the top-level node record (keyed by node name)
+	 *   - edge sub-records on sibling nodes that target the renamed node
+	 *   - conflict blockedBranchName / targetBranchName fields
+	 */
+	async migrateRenamedNodes(renames: NodeRename[]) {
+		const log = (msg: string) => this.settingsLogger.info(msg)
+		const remap = buildRenameMap(renames)
+		if (remap.size === 0) {
+			return
+		}
+
+		// 1. In-memory rename of the bots object (shared by both persistence modes).
+		const { changedNodes, removedNames, mutated: botsMutated } = applyNodeRenames(this.object, renames, log)
+
+		// NOSAVE: keep the in-memory migration but persist nothing.
+		if (!this.enableSave) {
+			return
+		}
+
+		// 2. slackmessages fixup (Mongo: updateMany on its own collection; file: rewrites
+		//    the in-memory notifications map, persisted by the whole-file write below).
+		//    Deferred require avoids a load-time circular import with persistedmessages.
+		const { renameBranchInPersistedMessages } = require('./persistedmessages')
+		const slackMutated: boolean = await renameBranchInPersistedMessages(this, remap, log)
+
+		// 3. Mongo: verified-write every changed record and confirm it is durable
+		//    BEFORE deleting any old record. If any verification fails, skip ALL deletes
+		//    so we never destroy the only copy of a node's state (next startup retries).
+		if (RoboArgs.useMongo) {
+			let allVerified = true
+			for (const nodeKey of changedNodes) {
+				const details = this.object[nodeKey]
+				details.version = this.object.version
+				try {
+					await BotModel.collection.updateOne(
+						{ botname: this.botname, nodename: nodeKey },
+						{ $set: { botname: this.botname, nodename: nodeKey, details } },
+						{ upsert: true })
+					const readback = await BotModel.collection.findOne({ botname: this.botname, nodename: nodeKey })
+					if (!readback || JSON.stringify(readback.details) !== JSON.stringify(details)) {
+						allVerified = false
+						this.settingsLogger.error(`Rename migration: read-back verification FAILED for '${nodeKey}'; leaving old records in place.`)
+						break
+					}
+				}
+				catch (err) {
+					allVerified = false
+					this.settingsLogger.error(`Rename migration: write FAILED for '${nodeKey}': ${err}; leaving old records in place.`)
+					break
+				}
+			}
+
+			if (allVerified) {
+				for (const oldName of removedNames) {
+					await BotModel.collection.deleteOne({ botname: this.botname, nodename: oldName })
+					log(`Removed migrated old node record '${oldName}'`)
+				}
+			}
+			else {
+				postToRobomergeAlerts(`Rename migration for ${this.botname} could not verify new records; old records left intact. Manual check needed.`)
+			}
+		}
+
+		// 4. File persistence: one whole-file rewrite captures every in-memory change
+		//    (renamed keys, dropped old keys, remapped slack message keys).
+		if ((botsMutated || slackMutated) && RoboArgs.persistSettingsToFile) {
+			this._writeSettingsFile()
+		}
 	}
 
 	private getFilename(purpose: FilePurpose) {
@@ -298,45 +494,54 @@ export class Settings {
 					})
 				}
 			}
-			if (RoboArgs.persistSettingsToFile) {
-				const persistentFile = this.getFilename('PERSISTENCE')
-				const tempFile = this.getFilename('TEMP')
+			this._writeSettingsFile(opts?.ensureInP4)
+		}
+	}
 
-				if (fs.existsSync(persistentFile)) {
-					fs.copyFileSync(persistentFile,this.getFilename('BACKUP'))
-				}
+	/** Rewrite the whole per-bot settings object to the JSON file (with .bak backup
+	 *  and optional P4 backup). No-op unless file persistence is enabled. Splitting
+	 *  this out lets the rename migration force a single whole-file write without
+	 *  also triggering the per-node Mongo save path in _saveObject. */
+	private _writeSettingsFile(ensureInP4?: boolean) {
+		if (!this.enableSave || !RoboArgs.persistSettingsToFile) {
+			return
+		}
+		const persistentFile = this.getFilename('PERSISTENCE')
+		const tempFile = this.getFilename('TEMP')
 
-				let filebits = JSON.stringify(this.object, null, '  ')
-				fs.writeFileSync(tempFile, filebits, "utf8")
+		if (fs.existsSync(persistentFile)) {
+			fs.copyFileSync(persistentFile,this.getFilename('BACKUP'))
+		}
 
-				fs.copyFileSync(tempFile, persistentFile)
+		let filebits = JSON.stringify(this.object, null, '  ')
+		fs.writeFileSync(tempFile, filebits, "utf8")
 
-				if (this.p4backupWorkspace) {
-					if (opts?.ensureInP4) {
-						this.p4.fstat(this.p4backupWorkspace, persistentFile)
-						.then((fstat) => {
-							if (fstat.length == 0 || fstat[0].headAction == 'delete') {
-								this.p4.new_cl(this.p4backupWorkspace!, "Adding persistent backup", [])
-								.then((cl: number) => {
-									this.p4.add(this.p4backupWorkspace!, cl, persistentFile, "text+wS64")
-									.then(() => this.p4.submit(this.p4backupWorkspace!, cl))
-								})
-							}
-						})
-					}
-					else if ((Date.now() - this.lastPersistBackupTime.getTime()) / 60000 >= RoboArgs.args.persistenceBackupFrequency) {
-						this.lastPersistBackupTime = new Date(Date.now())
+		fs.copyFileSync(tempFile, persistentFile)
 
-						this.p4.revertFile(this.p4backupWorkspace, persistentFile, ['-k'])
-						.then(() => this.p4.sync(this.p4backupWorkspace, persistentFile, {opts: ['-k']}))
-						.then(() => this.p4.new_cl(this.p4backupWorkspace!, "Updating persistent backup"))
+		if (this.p4backupWorkspace) {
+			if (ensureInP4) {
+				this.p4.fstat(this.p4backupWorkspace, persistentFile)
+				.then((fstat) => {
+					if (fstat.length == 0 || fstat[0].headAction == 'delete') {
+						this.p4.new_cl(this.p4backupWorkspace!, "Adding persistent backup", [])
 						.then((cl: number) => {
-							this.p4.edit(this.p4backupWorkspace!, cl, persistentFile, ['-k'])
+							this.p4.add(this.p4backupWorkspace!, cl, persistentFile, "text+wS64")
 							.then(() => this.p4.submit(this.p4backupWorkspace!, cl))
 						})
-						
 					}
-				}
+				})
+			}
+			else if ((Date.now() - this.lastPersistBackupTime.getTime()) / 60000 >= RoboArgs.args.persistenceBackupFrequency) {
+				this.lastPersistBackupTime = new Date(Date.now())
+
+				this.p4.revertFile(this.p4backupWorkspace, persistentFile, ['-k'])
+				.then(() => this.p4.sync(this.p4backupWorkspace, persistentFile, {opts: ['-k']}))
+				.then(() => this.p4.new_cl(this.p4backupWorkspace!, "Updating persistent backup"))
+				.then((cl: number) => {
+					this.p4.edit(this.p4backupWorkspace!, cl, persistentFile, ['-k'])
+					.then(() => this.p4.submit(this.p4backupWorkspace!, cl))
+				})
+
 			}
 		}
 	}
