@@ -1090,6 +1090,62 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 			InTaskIdToKernel[TaskId]->Rename(nullptr, ComputeGraph);
 		}
 
+		if (GraphCompiler.IsCooking())
+		{
+			// Assign deterministic names to the compilation-generated subobjects that are serialized into the
+			// cooked package (the kernels, their kernel sources, and the data interfaces). They are created via
+			// NewObject_AnyThread without an explicit name, so MakeUniqueObjectName derives their numeric suffix
+			// from a process-global per-class counter whose value depends on how many objects of that class were
+			// created earlier in the process. Each object is renamed to "<Class>_<array index>", keeping its class
+			// name and made deterministic by the index. Each kind is renamed in two passes: the "<Class>_<index>"
+			// form shares the same name space as the MakeUniqueObjectName auto-names (also "<Class>_<number>"), so
+			// assigning it directly can transiently collide with another not-yet-renamed object of the same class
+			// and hit the "rename on top of an existing object" fatal. Moving every object to a collision-free
+			// temporary name first guarantees the final names are unoccupied.
+			// Kernels and their kernel sources.
+			for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->KernelInvocations.Num(); ++KernelIndex)
+			{
+				if (UComputeKernel* Kernel = ComputeGraph->KernelInvocations[KernelIndex])
+				{
+					Kernel->Rename(*FString::Printf(TEXT("PCGComputeKernelRename_%d"), KernelIndex), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+					if (Kernel->KernelSource)
+					{
+						Kernel->KernelSource->Rename(*FString::Printf(TEXT("PCGComputeKernelSourceRename_%d"), KernelIndex), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+					}
+				}
+			}
+
+			for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->KernelInvocations.Num(); ++KernelIndex)
+			{
+				if (UComputeKernel* Kernel = ComputeGraph->KernelInvocations[KernelIndex])
+				{
+					Kernel->Rename(*FString::Printf(TEXT("%s_%d"), *Kernel->GetClass()->GetName(), KernelIndex), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+					if (Kernel->KernelSource)
+					{
+						Kernel->KernelSource->Rename(*FString::Printf(TEXT("%s_%d"), *Kernel->KernelSource->GetClass()->GetName(), KernelIndex), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+					}
+				}
+			}
+
+			for (int32 DataInterfaceIndex = 0; DataInterfaceIndex < ComputeGraph->DataInterfaces.Num(); ++DataInterfaceIndex)
+			{
+				if (UComputeDataInterface* DataInterface = ComputeGraph->DataInterfaces[DataInterfaceIndex])
+				{
+					DataInterface->Rename(*FString::Printf(TEXT("PCGComputeDIRename_%d"), DataInterfaceIndex), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+				}
+			}
+
+			for (int32 DataInterfaceIndex = 0; DataInterfaceIndex < ComputeGraph->DataInterfaces.Num(); ++DataInterfaceIndex)
+			{
+				if (UComputeDataInterface* DataInterface = ComputeGraph->DataInterfaces[DataInterfaceIndex])
+				{
+					DataInterface->Rename(*FString::Printf(TEXT("%s_%d"), *DataInterface->GetClass()->GetName(), DataInterfaceIndex), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+				}
+			}
+		}
+
 		// Clear out the current static attribute table.
 		InOutContext.SetStaticAttributeTable(nullptr);
 	}
