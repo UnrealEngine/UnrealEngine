@@ -27,7 +27,8 @@ namespace UE::DebugDraw
  * through IModularFeatures and the DebugDraw plugin registers the concrete implementation at engine init.
  *
  * Each DrawDebug<Shape> function that can be migrated gets a method here; phases extend the surface incrementally.
- * Default no-op bodies mean a plugin that ships an older sink does not break the build when new methods are added.
+ * Default no-op bodies mean a plugin that ships an older sink does not break the build when new methods are ADDED.
+ * This protects additions only. Changing an existing method's signature requires deprecation.
  *
  * Fast-path contract (enforced by DrawDebugHelpers.cpp before dispatch): the caller is not on a dedicated server,
  * bPersistentLines is false, LifeTime is <= 0, and DrawDebugHelpers.UseShaderPipeline is on. The sink can assume
@@ -98,8 +99,14 @@ public:
 	/** Wire circle around UpAxis. */
 	virtual void DrawCircle(const FVector& /*Center*/, const FVector& /*UpAxis*/, float /*Radius*/, int32 /*NumSides*/, const FColor& /*Color*/, float /*Thickness*/, uint8 /*DepthPriority*/) {}
 
-	/** Line arrow with arrowhead size Mag at the end; shaft is hairline. Used by both UE_VLOG_ARROW and DrawDebugDirectionalArrow. */
-	virtual void DrawArrow(const FVector& /*Start*/, const FVector& /*End*/, float /*Mag*/, const FColor& /*Color*/, uint8 /*DepthPriority*/) {}
+	/**
+	 * Wire ellipse spanned by the two semi-axis vectors MajorAxis / MinorAxis (radius baked into each), centered at Center, NumSides segments.
+	 * Traces Center + MajorAxis*cos(t) + MinorAxis*sin(t); use for non-uniform-scale rings the scalar-radius DrawCircle cannot represent.
+	 */
+	virtual void DrawEllipse(const FVector& /*Center*/, const FVector& /*MajorAxis*/, const FVector& /*MinorAxis*/, int32 /*NumSides*/, const FColor& /*Color*/, float /*Thickness*/, uint8 /*DepthPriority*/) {}
+
+	/** Line arrow with arrowhead size Mag at the end. Thickness applies to the shaft and head fins; pass 0 for a hairline shaft (the UE_VLOG_ARROW convention). Used by both UE_VLOG_ARROW and DrawDebugDirectionalArrow. */
+	virtual void DrawArrow(const FVector& /*Start*/, const FVector& /*End*/, float /*Mag*/, const FColor& /*Color*/, float /*Thickness*/, uint8 /*DepthPriority*/) {}
 
 	/** Three orthogonal axis lines around Location, oriented by Rotation, scaled by Scale. Red/Green/Blue color convention. */
 	virtual void DrawCoordinateSystem(const FVector& /*Location*/, const FRotator& /*Rotation*/, float /*Scale*/, float /*Thickness*/, uint8 /*DepthPriority*/) {}

@@ -138,6 +138,9 @@ namespace UE::DebugDraw
 	/** Wireframe circle on the plane perpendicular to UpAxis, centered at Center, NumSides line segments. */
 	UE_API void Circle(const FVector& Center, const FVector& UpAxis, float Radius, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
+	/** Wireframe ellipse spanned by the semi-axis vectors MajorAxis / MinorAxis (radius baked in), centered at Center, NumSides line segments: Center + MajorAxis*cos(t) + MinorAxis*sin(t). */
+	UE_API void Ellipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+
 	/** Single point rendered as a 3-axis cross with total arm length Size (each axis spans from -Size/2 to +Size/2). */
 	UE_API void Point(const FVector& Position, float Size, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 

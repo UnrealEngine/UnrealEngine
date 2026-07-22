@@ -1634,6 +1634,27 @@ namespace UE::DebugDraw
 		AddCircleBatched(Sub, Slot, Center, AxisX, AxisY, Radius, Sides, Thickness);
 	}
 
+	void Ellipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, const int32 NumSides, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	{
+		using namespace UE::DebugDraw::Private;
+		if (!IsEnabled())
+		{
+			return;
+		}
+
+		const int32 ScaledSides = ScaleSegments(NumSides, MinCircleSides);
+		const int32 Sides = FMath::Max(ScaledSides, MinHalfCircleSides);
+		FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, Sides);
+		if (BaseSlot == INDEX_NONE)
+		{
+			return;
+		}
+		int32 Slot = BaseSlot;
+		// Radius is baked into MajorAxis / MinorAxis, so pass 1.0: AddCircleBatched traces Center + MajorAxis*cos + MinorAxis*sin.
+		AddCircleBatched(Sub, Slot, Center, MajorAxis, MinorAxis, 1.0f, Sides, Thickness);
+	}
+
 	void Point(const FVector& Position, const float Size, const FColor& Color, const EDepthTest Depth)
 	{
 		using namespace UE::DebugDraw::Private;

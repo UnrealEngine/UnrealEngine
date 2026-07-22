@@ -46,12 +46,6 @@ namespace UE::Private
 
 namespace UE::Private
 {
-	/**
-	 * Tolerance for the "is this FMatrix uniform-scale" gate in DrawDebugCircle / DrawDebug2DDonut.
-	 * |LenY - LenZ| > UniformScaleTolerance * max(LenY, LenZ) -> caller's TransformMatrix has non-uniform Y/Z scale (ellipse), sink falls through to LineBatcher which can render the ellipse.
-	 */
-	constexpr double UniformScaleTolerance = 0.01;
-
 #if UE_DEBUG_RENDERING_ENABLED
 	/**
 	 * Opt-in fast path: route one-shot non-persistent DrawDebug* calls through UE::DebugDraw::* instead of ULineBatchComponent.
@@ -261,15 +255,11 @@ void DrawDebugDirectionalArrow(const UWorld* InWorld, FVector const& LineStart, 
 		ArrowSize = 10.f;
 	}
 
-	// Thickness == 0 routes through the sink; the sink's contract is hairline-only (shared with UE_VLOG_ARROW).
-	// Thick-shaft arrows stay on the LineBatcher path for shaft-thickness parity.
-	if (Thickness <= 0.f)
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
-		if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
-		{
-			Sink->DrawArrow(LineStart, LineEnd, ArrowSize, Color, DepthPriority);
-			return;
-		}
+		// Shaft + head fins render at Thickness (0 = hairline); UE::DebugDraw::Arrow honors it, so thick shafts no longer fall back to the LineBatcher.
+		Sink->DrawArrow(LineStart, LineEnd, ArrowSize, Color, Thickness, DepthPriority);
+		return;
 	}
 
 	// no debug line drawing on dedicated server
@@ -591,35 +581,22 @@ void DrawDebugCircle(const UWorld* InWorld, const FMatrix& TransformMatrix, doub
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
+		// Trace the ring on the matrix's Y/Z axes so non-uniform scale renders the correct ellipse (matches InternalDrawDebugCircle's Center + Radius * (AxisY*cos + AxisZ*sin)).
+		const FVector Center = TransformMatrix.GetOrigin();
 		const FVector AxisY = TransformMatrix.GetScaledAxis(EAxis::Y);
 		const FVector AxisZ = TransformMatrix.GetScaledAxis(EAxis::Z);
-		const double LenY = AxisY.Length();
-		const double LenZ = AxisZ.Length();
-
-		// Decompose the matrix to (Center, UpAxis, EffectiveRadius) for the scalar-radius sink primitive.
-		// The LineBatcher path traces vertices on Center + Radius * (AxisY*cos + AxisZ*sin), so non-uniform Y/Z scales draw an ellipse;
-		// the sink can't represent that, so the fast path is gated on near-uniform |AxisY| / |AxisZ| and falls through otherwise.
-		// Uniform-scale gate: reject ellipses (|LenY - LenZ| / max > 1%) and degenerate axes.
-		if (LenY > UE_KINDA_SMALL_NUMBER && LenZ > UE_KINDA_SMALL_NUMBER
-			&& FMath::Abs(LenY - LenZ) <= UE::Private::UniformScaleTolerance * FMath::Max(LenY, LenZ))
+		Sink->DrawEllipse(Center, Radius * AxisY, Radius * AxisZ, Segments, Color, Thickness, DepthPriority);
+		if (bDrawAxis)
 		{
-			const FVector Center = TransformMatrix.GetOrigin();
-			// Normal to the circle plane; sign is irrelevant to the rendered ring.
-			const FVector UpAxis = FVector::CrossProduct(AxisY, AxisZ).GetSafeNormal();
-			const float EffectiveRadius = static_cast<float>(Radius * LenY);
-			Sink->DrawCircle(Center, UpAxis, EffectiveRadius, Segments, Color, Thickness, DepthPriority);
-			if (bDrawAxis)
+			// Diametral cross-lines along the in-plane axes at the rim's Thickness; batched into one Sink->DrawLines call.
+			const IDebugDrawShapeSink::FLineSegment AxisLines[] =
 			{
-				// Diametral cross-lines along the in-plane axes at the rim's Thickness; batched into one Sink->DrawLines call.
-				const IDebugDrawShapeSink::FLineSegment AxisLines[] =
-				{
-					{Center - Radius * AxisY, Center + Radius * AxisY, Color, Thickness, DepthPriority},
-					{Center - Radius * AxisZ, Center + Radius * AxisZ, Color, Thickness, DepthPriority},
-				};
-				Sink->DrawLines(AxisLines);
-			}
-			return;
+				{Center - Radius * AxisY, Center + Radius * AxisY, Color, Thickness, DepthPriority},
+				{Center - Radius * AxisZ, Center + Radius * AxisZ, Color, Thickness, DepthPriority},
+			};
+			Sink->DrawLines(AxisLines);
 		}
+		return;
 	}
 
 	// no debug line drawing on dedicated server
@@ -692,7 +669,7 @@ void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radi
 
 		// Sign convention (AxisY * -Sin + DirectionNorm * Cos) matches the legacy LineBatcher path below verbatim.
 		// The FQuat overload uses a different basis (AxisX * Cos + AxisY * Sin) and parameterizes a different plane - not equivalent to this one.
-		// Not yet exercised by DebugDrawValidationComponent; add a helper row before flipping DrawDebugHelpers.UseShaderPipeline default to true.
+		// Exercised by DebugDrawValidationComponent's DrawDebugCircleArcDir row (the FQuat overload is a separate row).
 		TArray<IDebugDrawShapeSink::FLineSegment, TInlineAllocator<16>> ArcSegments;
 		ArcSegments.Reserve(SegmentCount);
 		float Angle = -AngleWidth;
@@ -812,34 +789,24 @@ void DrawDebug2DDonut(const UWorld* InWorld, const FMatrix& TransformMatrix, flo
 
 	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
 	{
-		// Two concentric rings + 4 radial connectors. Same uniform-scale gate as DrawDebugCircle
-		// (the scalar-radius sink primitive cannot represent an elliptical ring when |AxisY| != |AxisZ|).
+		// Two concentric rings + 4 radial connectors, traced on the matrix's Y/Z axes so non-uniform scale renders elliptical rings (matches the LineBatcher path).
+		const FVector Center = TransformMatrix.GetOrigin();
 		const FVector AxisY = TransformMatrix.GetScaledAxis(EAxis::Y);
 		const FVector AxisZ = TransformMatrix.GetScaledAxis(EAxis::Z);
-		const double LenY = AxisY.Length();
-		const double LenZ = AxisZ.Length();
-		if (LenY > UE_KINDA_SMALL_NUMBER && LenZ > UE_KINDA_SMALL_NUMBER
-			&& FMath::Abs(LenY - LenZ) <= UE::Private::UniformScaleTolerance * FMath::Max(LenY, LenZ))
+		// Match the LineBatcher path's segment clamp so the two rendering paths produce the same vertex count.
+		const int32 RingSegments = FMath::Max((Segments - 4) / 2, 4);
+		Sink->DrawEllipse(Center, InnerRadius * AxisY, InnerRadius * AxisZ, RingSegments, Color, Thickness, DepthPriority);
+		Sink->DrawEllipse(Center, OuterRadius * AxisY, OuterRadius * AxisZ, RingSegments, Color, Thickness, DepthPriority);
+		// Four radial connectors batched into one Sink->DrawLines call.
+		const IDebugDrawShapeSink::FLineSegment RadialLines[] =
 		{
-			const FVector Center = TransformMatrix.GetOrigin();
-			const FVector UpAxis = FVector::CrossProduct(AxisY, AxisZ).GetSafeNormal();
-			// Match the LineBatcher path's segment clamp so the two rendering paths produce the same vertex count.
-			const int32 RingSegments = FMath::Max((Segments - 4) / 2, 4);
-			const float InnerEffectiveRadius = static_cast<float>(InnerRadius * LenY);
-			const float OuterEffectiveRadius = static_cast<float>(OuterRadius * LenY);
-			Sink->DrawCircle(Center, UpAxis, InnerEffectiveRadius, RingSegments, Color, Thickness, DepthPriority);
-			Sink->DrawCircle(Center, UpAxis, OuterEffectiveRadius, RingSegments, Color, Thickness, DepthPriority);
-			// Four radial connectors batched into one Sink->DrawLines call.
-			const IDebugDrawShapeSink::FLineSegment RadialLines[] =
-			{
-				{Center - OuterRadius * AxisY, Center - InnerRadius * AxisY, Color, Thickness, DepthPriority},
-				{Center + OuterRadius * AxisY, Center + InnerRadius * AxisY, Color, Thickness, DepthPriority},
-				{Center - OuterRadius * AxisZ, Center - InnerRadius * AxisZ, Color, Thickness, DepthPriority},
-				{Center + OuterRadius * AxisZ, Center + InnerRadius * AxisZ, Color, Thickness, DepthPriority},
-			};
-			Sink->DrawLines(RadialLines);
-			return;
-		}
+			{Center - OuterRadius * AxisY, Center - InnerRadius * AxisY, Color, Thickness, DepthPriority},
+			{Center + OuterRadius * AxisY, Center + InnerRadius * AxisY, Color, Thickness, DepthPriority},
+			{Center - OuterRadius * AxisZ, Center - InnerRadius * AxisZ, Color, Thickness, DepthPriority},
+			{Center + OuterRadius * AxisZ, Center + InnerRadius * AxisZ, Color, Thickness, DepthPriority},
+		};
+		Sink->DrawLines(RadialLines);
+		return;
 	}
 
 	// no debug line drawing on dedicated server

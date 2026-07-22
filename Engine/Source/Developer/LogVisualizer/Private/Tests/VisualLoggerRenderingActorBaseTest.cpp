@@ -125,7 +125,7 @@ namespace VisualLoggerTest
 		{
 			++SolidCircleCalls;
 		}
-		virtual void DrawArrow(const FVector& /*Start*/, const FVector& /*End*/, float /*Mag*/, const FColor& /*Color*/, uint8 /*DepthPriority*/) override
+		virtual void DrawArrow(const FVector& /*Start*/, const FVector& /*End*/, float /*Mag*/, const FColor& /*Color*/, float /*Thickness*/, uint8 /*DepthPriority*/) override
 		{
 			++ArrowCalls;
 		}

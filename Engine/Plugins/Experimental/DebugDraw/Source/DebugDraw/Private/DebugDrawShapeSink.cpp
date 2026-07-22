@@ -91,10 +91,15 @@ namespace UE::DebugDraw::Private
 			Circle(Center, UpAxis, Radius, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
-		virtual void DrawArrow(const FVector& Start, const FVector& End, const float Mag, const FColor& Color, const uint8 DepthPriority) override
+		virtual void DrawEllipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, const int32 NumSides, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
 		{
-			// Hairline shaft by convention; Mag is arrowhead size, not shaft thickness.
-			Arrow(Start, End, Mag, Color, /*Thickness=*/0.0f, TranslateDepthPriority(DepthPriority));
+			Ellipse(Center, MajorAxis, MinorAxis, NumSides, Color, Thickness, TranslateDepthPriority(DepthPriority));
+		}
+
+		virtual void DrawArrow(const FVector& Start, const FVector& End, const float Mag, const FColor& Color, const float Thickness, const uint8 DepthPriority) override
+		{
+			// Mag is the arrowhead size; Thickness is the shaft / fin line width (0 = hairline).
+			Arrow(Start, End, Mag, Color, Thickness, TranslateDepthPriority(DepthPriority));
 		}
 
 		virtual void DrawCoordinateSystem(const FVector& Location, const FRotator& Rotation, const float Scale, const float Thickness, const uint8 DepthPriority) override
