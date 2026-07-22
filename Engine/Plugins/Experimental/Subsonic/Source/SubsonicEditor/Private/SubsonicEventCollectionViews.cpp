@@ -6,8 +6,10 @@
 #include "DetailWidgetRow.h"
 #include "IDetailPropertyRow.h"
 #include "IPropertyUtilities.h"
+#include "InstancedStructDetails.h"
 #include "Internationalization/Internationalization.h"
 #include "ScopedTransaction.h"
+#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "Styling/AppStyle.h"
@@ -16,6 +18,7 @@
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicParameterStore.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -37,19 +40,82 @@ namespace UE::Subsonic::Editor
 		{
 			using namespace UE::Subsonic::Core;
 
+			static const FName ShowOnlyInnerPropertiesName(TEXT("ShowOnlyInnerProperties"));
+
 			TSharedRef<IPropertyHandle> ActionEntryHandle = ActionArrayHandle->GetElement(ActionIndex);
-			uint32 NumProperties = INDEX_NONE;
-			if (ActionEntryHandle->GetNumChildren(NumProperties) == FPropertyAccess::Success)
+			uint32 NumDefinitionChildren = 0;
+			if (ActionEntryHandle->GetNumChildren(NumDefinitionChildren) != FPropertyAccess::Success)
 			{
-				for (uint32 Index = 0; Index < NumProperties; ++Index)
+				return;
+			}
+
+			for (uint32 DefinitionChildIndex = 0; DefinitionChildIndex < NumDefinitionChildren; ++DefinitionChildIndex)
+			{
+				TSharedPtr<IPropertyHandle> ActionHandle = ActionEntryHandle->GetChildHandle(DefinitionChildIndex);
+				if (!ActionHandle.IsValid())
 				{
-					TSharedPtr<IPropertyHandle> ChildHandle = ActionEntryHandle->GetChildHandle(Index);
-					if (ChildHandle.IsValid())
+					continue;
+				}
+
+				// Any editable member that is not the action instanced-struct keeps the default single-row layout.
+				const FStructProperty* ActionStructProperty = CastField<FStructProperty>(ActionHandle->GetProperty());
+				if (ActionStructProperty == nullptr || ActionStructProperty->Struct != FInstancedStruct::StaticStruct())
+				{
+					const FName FallbackCategory = ActionHandle->GetDefaultCategoryName();
+					IDetailPropertyRow& FallbackRow = FallbackCategory.IsNone() ? CategoryBuilder.AddProperty(ActionHandle.ToSharedRef()) : LayoutBuilder.EditCategory(FallbackCategory).AddProperty(ActionHandle.ToSharedRef());
+					FallbackRow.IsEnabled(bEnabled);
+					continue;
+				}
+
+				// Render the selected action's own fields directly into the inspector's own category, dropping
+				// the instanced-struct type row, the concrete action's struct-type group, and the action's
+				// "Actions" category grouping, so the inspector reads straight from the action contents down. A
+				// member marked ShowOnlyInnerProperties (a modifier-action shell's embedded modifier) is
+				// flattened one level so its fields sit alongside the action's identifier and access rows rather
+				// than behind an expander. Each field auto-expands.
+				auto AddActionFieldRow = [&CategoryBuilder, bEnabled](const TSharedPtr<IPropertyHandle>& FieldHandle)
+				{
+					if (!FieldHandle.IsValid())
 					{
-						const FName Category = ChildHandle->GetDefaultCategoryName();
-						IDetailPropertyRow& Row = Category.IsNone() ? CategoryBuilder.AddProperty(ChildHandle) : LayoutBuilder.EditCategory(Category).AddProperty(ChildHandle);
-						Row.IsEnabled(bEnabled);
+						return;
 					}
+					IDetailPropertyRow& FieldRow = CategoryBuilder.AddProperty(FieldHandle.ToSharedRef());
+					FieldRow.IsEnabled(bEnabled);
+					FieldRow.ShouldAutoExpand(true);
+				};
+
+				TSharedRef<FInstancedStructProvider> ActionStructProvider = MakeShared<FInstancedStructProvider>(ActionHandle);
+				ActionHandle->RemoveChildren();
+				TArray<TSharedPtr<IPropertyHandle>> ActionMemberHandles = ActionHandle->AddChildStructure(ActionStructProvider);
+
+				TArray<TSharedPtr<IPropertyHandle>> FlattenedShellHandles;
+				for (const TSharedPtr<IPropertyHandle>& MemberHandle : ActionMemberHandles)
+				{
+					if (!MemberHandle.IsValid())
+					{
+						continue;
+					}
+
+					const FProperty* MemberProperty = MemberHandle->GetProperty();
+					if (MemberProperty != nullptr && MemberProperty->HasMetaData(ShowOnlyInnerPropertiesName))
+					{
+						uint32 NumShellInner = 0;
+						if (MemberHandle->GetNumChildren(NumShellInner) == FPropertyAccess::Success)
+						{
+							for (uint32 ShellInnerIndex = 0; ShellInnerIndex < NumShellInner; ++ShellInnerIndex)
+							{
+								FlattenedShellHandles.Add(MemberHandle->GetChildHandle(ShellInnerIndex));
+							}
+						}
+						continue;
+					}
+
+					AddActionFieldRow(MemberHandle);
+				}
+
+				for (const TSharedPtr<IPropertyHandle>& FlattenedHandle : FlattenedShellHandles)
+				{
+					AddActionFieldRow(FlattenedHandle);
 				}
 			}
 		}
