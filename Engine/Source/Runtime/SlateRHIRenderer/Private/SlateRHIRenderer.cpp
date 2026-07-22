@@ -619,6 +619,7 @@ struct FSlateDrawWindowPassInputs
 	FSlateRHIRenderer* Renderer = nullptr;
 	FSlateWindowElementList* WindowElementList = nullptr;
 	SWindow* Window = nullptr;
+	ISlateViewport* WindowViewport = nullptr;
 	FSlateViewportInfo* ViewportInfo = nullptr;
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FIntRect SceneViewRect;
@@ -1429,7 +1430,7 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 		FRHITexture* OutputTextureRHI = nullptr;
 
 		DrawWindowViewport_RenderThread(
-			  Inputs.Window->GetViewport().Get()
+			  Inputs.WindowViewport
 			, GraphBuilder
 			, Inputs
 			, &ViewportTextureRHI
@@ -1722,6 +1723,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 	struct FWindowToRender
 	{
 		SWindow* Window;
+		ISlateViewport* WindowViewport;
 		FSlateWindowElementList* WindowElementList;
 		FSlateViewportInfo* ViewportInfo;
 		FIntPoint ViewportOffset;
@@ -1770,7 +1772,8 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			float ViewportScaleUI = Window->GetViewportScaleUIOverride();
 			bool bCameraCut = false;
 
-			if (ISlateViewport* Viewport = Window->GetViewport().Get())
+			ISlateViewport* const WindowViewport = Window->GetViewport().Get();
+			if (ISlateViewport* Viewport = WindowViewport)
 			{
 				TSharedPtr<SWidget> ViewportWidget = Viewport->GetWidget().Pin();
 
@@ -1825,6 +1828,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				WindowsToRender.Emplace(FWindowToRender
 				{
 					  .Window                    = Window
+					, .WindowViewport            = WindowViewport
 					, .WindowElementList         = WindowElementList
 					, .ViewportInfo              = ViewportInfo
 					, .ViewportOffset            = ViewportOffset
@@ -1906,6 +1910,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				  .Renderer                  = this
 				, .WindowElementList         = WindowToRender.WindowElementList
 				, .Window                    = WindowToRender.Window
+				, .WindowViewport            = WindowToRender.WindowViewport
 				, .ViewportInfo              = WindowToRender.ViewportInfo
 				, .CursorPosition            = WindowToRender.CursorPosition
 				, .SceneViewRect             = WindowToRender.ViewportRect
