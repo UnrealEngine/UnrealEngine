@@ -45,8 +45,8 @@ namespace
 	void CopyCliCommandToClipboard(const TSharedRef<FTestCaseItem> Test)
 	{
 		const FString Command =  FString::Format(
-			TEXT("UnrealEditor-Cmd.exe {0} {1} -ModularTest.Run={2} -RenderOffScreen -NoSound -Unattended -log -ModularTest.Filter={3}"), 
-			{ 
+			TEXT("UnrealEditor-Cmd.exe {0} {1} -ModularTest.Run={2} -RenderOffScreen -NoSound -Unattended -log -ModularTest.Filter=\"{3}\""),
+			{
 				FPaths::GetProjectFilePath(),
 				GetModeFlagsForContext(Test->GetContext()),
 				Test->GetPluginName(),

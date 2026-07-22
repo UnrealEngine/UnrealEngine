@@ -103,6 +103,20 @@ namespace ModularTestRunnerUICore
 		return nullptr;
 	}
 
+	bool TryAddBroadcastKey(TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& RegisteredPath, const TSharedPtr<FTestItemBase>& Item)
+	{
+		const FString Key = MakeBroadcastKey(RegisteredPath);
+
+		// Space-to-underscore normalization can collide distinct authored paths; the first insert must keep its routing.
+		if (TestItemsByBroadcastKey.Contains(Key))
+		{
+			return false;
+		}
+
+		TestItemsByBroadcastKey.Add(Key, Item);
+		return true;
+	}
+
 	TArray<FTestLogMessage> TranslateExecutionEntries(const FAutomationTestExecutionInfo& Info)
 	{
 		TArray<FTestLogMessage> Messages;
@@ -244,7 +258,6 @@ namespace ModularTestRunnerUICore
 	int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable)
 	{
 		int32 TotalRunPaths = 0;
-		TSet<FString> CountedLifecycleKeys;
 
 		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
 		{
@@ -260,29 +273,16 @@ namespace ModularTestRunnerUICore
 					continue;
 				}
 
-				int32 CheckedInSuite = 0;
 				for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
 				{
 					if (TestItem.IsValid() && TestItem->GetType() == FTestItemBase::Test && TestItem->IsChecked())
 					{
-						const FTestCaseItem& TestCase = static_cast<const FTestCaseItem&>(*TestItem);
-
-						// A context-inapplicable leaf never dispatches, so it must not inflate the count or earn its suite a lifecycle pair.
-						if (IsApplicable(TestCase))
+						// A context-inapplicable leaf never dispatches, so it must not inflate the count.
+						if (IsApplicable(static_cast<const FTestCaseItem&>(*TestItem)))
 						{
-							CheckedInSuite += TestCase.GetRunPathCount();
+							++TotalRunPaths;
 						}
 					}
-				}
-
-				// The executor dispatches SuiteSetup and SuiteTeardown once per suite display name with a checked test,
-				// no matter which of the colliding suites ends up carrying them.
-				if (CheckedInSuite > 0)
-				{
-					bool bLifecycleAlreadyCounted = false;
-					CountedLifecycleKeys.Add(MakeBroadcastKey(SuiteItem->GetPluginName() + TEXT(".") + SuiteItem->GetDisplayName()), &bLifecycleAlreadyCounted);
-
-					TotalRunPaths += CheckedInSuite + (bLifecycleAlreadyCounted ? 0 : 2);
 				}
 			}
 		}

@@ -131,6 +131,7 @@ class FTestCaseItem : public FTestItemBase
 {
 public:
 	MODULARTESTRUNNERUI_API FTestCaseItem(const FString& InPluginName, const UModularTestSuite*, const UModularTest* InTest);
+	MODULARTESTRUNNERUI_API FTestCaseItem(const FString& InPluginName, const UModularTestSuite* InSuite, const UModularTest* InTest, const FString& InInnerSpecPath);
 
 	virtual EItemType GetType() override { return Test; }
 	MODULARTESTRUNNERUI_API virtual FName GetPathKey() const override;
@@ -143,8 +144,6 @@ public:
 	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;
 	FTestCaseDetails GetDetails() const { return Details; }
 	UClass* GetClass() const { return Class.Get(); }
-	int32 GetRunPathCount() const { return RunPathCount; }
-	void SetRunPathCount(int32 InRunPathCount) { RunPathCount = InRunPathCount; }
 
 protected:
 	MODULARTESTRUNNERUI_API virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const override;
@@ -155,7 +154,6 @@ private:
 	EAutomationState Status = EAutomationState::NotRun;
 	TWeakObjectPtr<UClass> Class;
 	bool bRunByDefault = true;
-	int32 RunPathCount = 1;
 
 	// Owning suite's supported contexts, captured at build so IsValid() reproduces the executor's suite-aware decision.
 	EMTFTestContext SuiteContext = EMTFTestContext::None;

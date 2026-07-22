@@ -58,6 +58,8 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API TSharedPtr<FTestItemBase> LookupByBroadcastKey(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& FullName);
 
+	MODULARTESTRUNNERUI_API bool TryAddBroadcastKey(TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& RegisteredPath, const TSharedPtr<FTestItemBase>& Item);
+
 	MODULARTESTRUNNERUI_API TArray<FTestLogMessage> TranslateExecutionEntries(const FAutomationTestExecutionInfo& Info);
 
 	MODULARTESTRUNNERUI_API TMap<UE::Core::FVersePath, FString> BuildVersePathToPluginNameMap();

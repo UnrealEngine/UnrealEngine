@@ -8,6 +8,7 @@
 #include "ModularSpec.h"
 #include "ModularTest.h"
 #include "ModularTestExecutor.h"
+#include "ModularTestLog.h"
 #include "ModularTestRunnerUICore.h"
 #include "ModularTestSuite.h"
 #include "TestItemDetails.h"
@@ -181,7 +182,11 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 
 		const bool bIsExpectedFailure = OutInfo.bSuccessful && ModularTestRunnerUICore::HasXFailEntry(OutInfo);
 
-		ModularTestRunnerUICore::AccumulateTestEnd(RunTally, NewStatus, Test->GetPluginName(), bIsExpectedFailure);
+		// Lifecycle ends carry their outcome on the suite row; the run tally promises tests, like the count label.
+		if (Test->GetType() == FTestItemBase::Test)
+		{
+			ModularTestRunnerUICore::AccumulateTestEnd(RunTally, NewStatus, Test->GetPluginName(), bIsExpectedFailure);
+		}
 
 		const FText Message = FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "CompletionMessage", "Completed in {0} seconds."), {OutInfo.Duration });
 		Test->AddMessageLog(FTestLogMessage{ Message.ToString(), EAutomationEventType::Info });
@@ -510,7 +515,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 
 		const FString SuiteDisplayName = Suite->GetDisplayName().ToString();
 
-		TArray<TPair<TSharedPtr<FTestCaseItem>, TArray<FString>>> PassingTests;
+		TArray<TPair<TSharedPtr<FTestCaseItem>, FString>> PassingTests;
 		for (const TStrongObjectPtr<UModularTest>& Test : Bucket.Tests)
 		{
 			if (!Test)
@@ -518,7 +523,6 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 				continue;
 			}
 
-			TArray<FString> RegisteredPaths;
 			if (UModularSpec* Spec = Cast<UModularSpec>(Test.Get()))
 			{
 				TArray<FString> SpecInnerPaths;
@@ -529,7 +533,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 					FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
 					if (!TagAllowedPaths || TagAllowedPaths->Contains(FullPath))
 					{
-						RegisteredPaths.Add(MoveTemp(FullPath));
+						PassingTests.Emplace(MakeShared<FTestCaseItem>(PluginName, Suite.Get(), Test.Get(), InnerPath), MoveTemp(FullPath));
 					}
 				}
 			}
@@ -538,18 +542,9 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *PluginName, *SuiteDisplayName, *Test->GetDisplayName().ToString());
 				if (!TagAllowedPaths || TagAllowedPaths->Contains(FullPath))
 				{
-					RegisteredPaths.Add(MoveTemp(FullPath));
+					PassingTests.Emplace(MakeShared<FTestCaseItem>(PluginName, Suite.Get(), Test.Get()), MoveTemp(FullPath));
 				}
 			}
-
-			if (RegisteredPaths.IsEmpty())
-			{
-				continue;
-			}
-
-			TSharedPtr<FTestCaseItem> TestItem = MakeShared<FTestCaseItem>(PluginName, Suite.Get(), Test.Get());
-			TestItem->SetRunPathCount(RegisteredPaths.Num());
-			PassingTests.Emplace(MoveTemp(TestItem), MoveTemp(RegisteredPaths));
 		}
 
 		if (PassingTests.IsEmpty())
@@ -576,14 +571,14 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 			TestItems.Add(ModularTestRunnerUICore::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteTeardown"), *PluginName, *SuiteDisplayName)), SuiteItem);
 		}
 
-		for (TPair<TSharedPtr<FTestCaseItem>, TArray<FString>>& PassingTest : PassingTests)
+		for (TPair<TSharedPtr<FTestCaseItem>, FString>& PassingTest : PassingTests)
 		{
 			const TSharedPtr<FTestCaseItem>& TestItem = PassingTest.Key;
 			SuiteItem->AddChild(TestItem);
 
-			for (const FString& RegisteredPath : PassingTest.Value)
+			if (!ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, PassingTest.Value, TestItem))
 			{
-				TestItems.Add(ModularTestRunnerUICore::MakeBroadcastKey(RegisteredPath), TestItem);
+				UE_LOGF(LogModularTest, Warning, "Broadcast key collision: '%ls' normalizes onto an already-registered path; its row will not receive results.", *PassingTest.Value);
 			}
 		}
 	}

@@ -281,6 +281,17 @@ FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuit
 	}
 }
 
+FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuite* InSuite, const UModularTest* InTest, const FString& InInnerSpecPath)
+	: FTestCaseItem(InPluginName, InSuite, InTest)
+{
+	if (InTest)
+	{
+		// The registered path uses the class name, not the display name; the row must match what dispatch and results print.
+		DisplayName = InTest->GetClass()->GetName() + TEXT(".") + InInnerSpecPath;
+		Details.TestName = DisplayName;
+	}
+}
+
 bool FTestCaseItem::IsValid() const
 {
 	return UE::MTF::IsTestApplicable(Context, SuiteContext, UE::MTF::GetCurrentProcessContexts());

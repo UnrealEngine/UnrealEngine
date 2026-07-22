@@ -416,6 +416,39 @@ void UModularTestRunnerUIStateSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("Mounted but unreferenced plugin restores nothing"), FreshMountedUnreferenced->GetMessageLogs().IsEmpty());
 			TEST_ASSERT_TRUE(TEXT("Referenced but not Mounted plugin restores nothing"), FreshFailedReferenced->GetMessageLogs().IsEmpty());
 		});
+
+		It(TEXT("Preserve_ItLeavesSurviveIndependentlyByPathKey"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeShared<FPluginItem>(TEXT("Plugin"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("Plugin")), true);
+			TSharedPtr<FTestItemBase> SuiteItem = MakeShared<FSuiteItem>(TEXT("Plugin"), Suite);
+			Plugin->AddChild(SuiteItem);
+
+			const TSharedPtr<FTestCaseItem> FirstIt = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("Group.First case"));
+			const TSharedPtr<FTestCaseItem> SecondIt = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("Group.Second case"));
+			SuiteItem->AddChild(FirstIt);
+			SuiteItem->AddChild(SecondIt);
+
+			FirstIt->SetStatus(EAutomationState::Fail);
+			SecondIt->SetChecked(false);
+
+			const ModularTestRunnerUICore::FPreservedTreeState Preserved = ModularTestRunnerUICore::CapturePreservedState({ Plugin });
+
+			TSharedPtr<FTestItemBase> FreshPlugin = MakeShared<FPluginItem>(TEXT("Plugin"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("Plugin")), true);
+			TSharedPtr<FTestItemBase> FreshSuite = MakeShared<FSuiteItem>(TEXT("Plugin"), Suite);
+			FreshPlugin->AddChild(FreshSuite);
+			const TSharedPtr<FTestCaseItem> FreshFirst = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("Group.First case"));
+			const TSharedPtr<FTestCaseItem> FreshSecond = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("Group.Second case"));
+			FreshSuite->AddChild(FreshFirst);
+			FreshSuite->AddChild(FreshSecond);
+
+			ModularTestRunnerUICore::ApplyPreservedState({ FreshPlugin }, Preserved, {});
+
+			TEST_ASSERT_TRUE(TEXT("The failed It restores its own status by PathKey"), FreshFirst->GetStatus() == EAutomationState::Fail);
+			TEST_ASSERT_TRUE(TEXT("The sibling It restores its own checked state"), !FreshSecond->IsChecked() && FreshFirst->IsChecked());
+		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER
 }
@@ -795,9 +828,26 @@ void UModularTestRunnerUICheckSpec::Define()
 		});
 	});
 
+	Describe(TEXT("SpecItLeafConstruction"), [this]()
+	{
+		It(TEXT("ItLeaf_ClassQualifiedNameAndClassFlags"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* OptOutTest = GetDefault<UModularTestRunnerUIOptOutTest>();
+
+			const FTestCaseItem ItLeaf(TEXT("Plugin"), Suite, OptOutTest, TEXT("Registration.Echoes the parent"));
+
+			const FString ExpectedName = OptOutTest->GetClass()->GetName() + TEXT(".Registration.Echoes the parent");
+			TEST_ASSERT_EQUAL_STRING(TEXT("An It leaf is named by class-qualified inner path"), ItLeaf.GetDisplayName(), ExpectedName);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The details panel shows the per-It name, not the class display name"), ItLeaf.GetDetails().TestName, ExpectedName);
+			TEST_ASSERT_FALSE(TEXT("An It leaf inherits the class opt-out"), ItLeaf.IsRunByDefault());
+			TEST_ASSERT_FALSE(TEXT("Opt-out leaves start unchecked"), ItLeaf.IsChecked());
+		});
+	});
+
 	Describe(TEXT("CountCheckedRunPaths"), [this]()
 	{
-		It(TEXT("Count_SumsRunPathCounts"), [this]()
+		It(TEXT("Count_CountsCheckedApplicableLeaves"), [this]()
 		{
 			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
 			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
@@ -806,48 +856,29 @@ void UModularTestRunnerUICheckSpec::Define()
 			TSharedPtr<FTestItemBase> SuiteItem = MakeSuite(Suite);
 			Plugin->AddChild(SuiteItem);
 
-			TSharedPtr<FTestCaseItem> FirstChecked = MakeTestCase(Suite, Test, true);
-			FirstChecked->SetRunPathCount(3);
+			SuiteItem->AddChild(MakeTestCase(Suite, Test, true));
+			SuiteItem->AddChild(MakeTestCase(Suite, Test, true));
+			SuiteItem->AddChild(MakeTestCase(Suite, Test, false));
 
-			TSharedPtr<FTestCaseItem> SecondChecked = MakeTestCase(Suite, Test, true);
-			SecondChecked->SetRunPathCount(2);
-
-			TSharedPtr<FTestCaseItem> UncheckedTest = MakeTestCase(Suite, Test, false);
-			UncheckedTest->SetRunPathCount(5);
-
-			SuiteItem->AddChild(FirstChecked);
-			SuiteItem->AddChild(SecondChecked);
-			SuiteItem->AddChild(UncheckedTest);
-
-			// 3 + 2 checked run paths plus one +2 suite lifecycle pair; the unchecked 5-path test is excluded.
-			TEST_ASSERT_EQUAL_INT(TEXT("Checked RunPathCounts sum with a single lifecycle pair"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 7);
+			TEST_ASSERT_EQUAL_INT(TEXT("Two checked leaves count 2; the unchecked leaf is excluded"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 2);
 		});
 
-		It(TEXT("Count_LifecycleOncePerDisplayNameWithCheckedTests"), [this]()
+		It(TEXT("Count_LifecyclePairsNeverCounted"), [this]()
 		{
 			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
 			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
 
 			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> SuiteItem = MakeSuite(Suite);
+			Plugin->AddChild(SuiteItem);
 
-			// The same suite class yields the same display name, so all three suite rows collide on one lifecycle key.
-			TSharedPtr<FTestItemBase> FirstTwin = MakeSuite(Suite);
-			TSharedPtr<FTestItemBase> SecondTwin = MakeSuite(Suite);
-			TSharedPtr<FTestItemBase> UncheckedTwin = MakeSuite(Suite);
+			SuiteItem->AddChild(MakeTestCase(Suite, Test, true));
 
-			Plugin->AddChild(FirstTwin);
-			Plugin->AddChild(SecondTwin);
-			Plugin->AddChild(UncheckedTwin);
-
-			FirstTwin->AddChild(MakeTestCase(Suite, Test, true));
-			SecondTwin->AddChild(MakeTestCase(Suite, Test, true));
-			UncheckedTwin->AddChild(MakeTestCase(Suite, Test, false));
-
-			// Two checked twins add one run path each; the shared display name earns the +2 lifecycle only once.
-			TEST_ASSERT_EQUAL_INT(TEXT("Colliding suite display names count the lifecycle pair once"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 4);
+			// The executor still dispatches a SuiteSetup/SuiteTeardown pair, but the label promises tests, not paths.
+			TEST_ASSERT_EQUAL_INT(TEXT("A lone checked leaf counts exactly 1"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 1);
 		});
 
-		It(TEXT("Count_ContextExcludedLeafDropsRunPaths"), [this]()
+		It(TEXT("Count_ContextExcludedLeafNotCounted"), [this]()
 		{
 			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
 			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
@@ -857,10 +888,7 @@ void UModularTestRunnerUICheckSpec::Define()
 			Plugin->AddChild(SuiteItem);
 
 			TSharedPtr<FTestCaseItem> AppliesLeaf = MakeTestCase(Suite, Test, true);
-			AppliesLeaf->SetRunPathCount(3);
-
 			TSharedPtr<FTestCaseItem> ExcludedLeaf = MakeTestCase(Suite, Test, true);
-			ExcludedLeaf->SetRunPathCount(4);
 
 			SuiteItem->AddChild(AppliesLeaf);
 			SuiteItem->AddChild(ExcludedLeaf);
@@ -871,11 +899,11 @@ void UModularTestRunnerUICheckSpec::Define()
 				return &Leaf != ExcludedLeafPtr;
 			};
 
-			// The applicable leaf keeps its 3 run paths and the suite's +2 lifecycle; the excluded 4-path leaf drops out.
-			TEST_ASSERT_EQUAL_INT(TEXT("A context-excluded checked leaf drops its run paths from the count"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesSecondLeaf), 5);
+			// The applicable leaf counts 1; the excluded leaf never dispatches, so it is not counted.
+			TEST_ASSERT_EQUAL_INT(TEXT("A context-excluded checked leaf is not counted"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesSecondLeaf), 1);
 		});
 
-		It(TEXT("Count_ContextExcludedOnlyLeafDropsSuiteLifecycle"), [this]()
+		It(TEXT("Count_ContextExcludedOnlyLeafCountsZero"), [this]()
 		{
 			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
 			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
@@ -885,7 +913,6 @@ void UModularTestRunnerUICheckSpec::Define()
 			Plugin->AddChild(SuiteItem);
 
 			TSharedPtr<FTestCaseItem> OnlyLeaf = MakeTestCase(Suite, Test, true);
-			OnlyLeaf->SetRunPathCount(3);
 			SuiteItem->AddChild(OnlyLeaf);
 
 			const FTestCaseItem* OnlyLeafPtr = OnlyLeaf.Get();
@@ -894,8 +921,7 @@ void UModularTestRunnerUICheckSpec::Define()
 				return &Leaf != OnlyLeafPtr;
 			};
 
-			// The suite's only checked leaf is excluded, so CheckedInSuite is zero and the +2 lifecycle pair is not counted.
-			TEST_ASSERT_EQUAL_INT(TEXT("Excluding a suite's only checked leaf also drops its lifecycle pair"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesOnlyLeaf), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("Excluding a suite's only checked leaf counts zero"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesOnlyLeaf), 0);
 		});
 	});
 
@@ -1007,6 +1033,36 @@ void UModularTestRunnerUIRoutingSpec::Define()
 
 			TEST_ASSERT_TRUE(TEXT("The lookup's raw FindRef misses the un-normalized spaced name"), ModularTestRunnerUICore::LookupByBroadcastKey(TestItemsByBroadcastKey, SpacedFullName) == nullptr);
 			TEST_ASSERT_TRUE(TEXT("The already-underscored broadcast name hits its item"), ModularTestRunnerUICore::LookupByBroadcastKey(TestItemsByBroadcastKey, BroadcastKey) == RoutedItem);
+		});
+
+		It(TEXT("Routing_TwoItLeavesResolveIndependently"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			const TSharedPtr<FTestCaseItem> FirstIt = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("Group.First case"));
+			const TSharedPtr<FTestCaseItem> SecondIt = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("Group.Second case"));
+
+			TMap<FString, TSharedPtr<FTestItemBase>> Map;
+			TEST_ASSERT_TRUE(TEXT("First It path inserts"), ModularTestRunnerUICore::TryAddBroadcastKey(Map, TEXT("ModularTest.Plugin.Suite.Spec.Group.First case"), FirstIt));
+			TEST_ASSERT_TRUE(TEXT("Second It path inserts"), ModularTestRunnerUICore::TryAddBroadcastKey(Map, TEXT("ModularTest.Plugin.Suite.Spec.Group.Second case"), SecondIt));
+
+			const TSharedPtr<FTestItemBase> FirstHit = ModularTestRunnerUICore::LookupByBroadcastKey(Map, TEXT("ModularTest.Plugin.Suite.Spec.Group.First_case"));
+			TEST_ASSERT_TRUE(TEXT("An It broadcast resolves to its own leaf, not a sibling"), FirstHit == FirstIt);
+		});
+
+		It(TEXT("Routing_UnderscoreTwinItPathsCollideDetectably"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			const TSharedPtr<FTestCaseItem> SpacedIt = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("round trip"));
+			const TSharedPtr<FTestCaseItem> UnderscoredIt = MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test, TEXT("round_trip"));
+
+			TMap<FString, TSharedPtr<FTestItemBase>> Map;
+			TEST_ASSERT_TRUE(TEXT("The spaced path inserts"), ModularTestRunnerUICore::TryAddBroadcastKey(Map, TEXT("ModularTest.Plugin.Suite.Spec.round trip"), SpacedIt));
+			TEST_ASSERT_FALSE(TEXT("The underscore twin is rejected, not silently overwritten"), ModularTestRunnerUICore::TryAddBroadcastKey(Map, TEXT("ModularTest.Plugin.Suite.Spec.round_trip"), UnderscoredIt));
+			TEST_ASSERT_TRUE(TEXT("The first leaf keeps its routing"), ModularTestRunnerUICore::LookupByBroadcastKey(Map, TEXT("ModularTest.Plugin.Suite.Spec.round_trip")) == SpacedIt);
 		});
 	});
 

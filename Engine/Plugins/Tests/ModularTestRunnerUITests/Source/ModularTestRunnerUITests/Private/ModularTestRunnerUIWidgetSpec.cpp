@@ -528,14 +528,13 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
 			};
 
-			// One checked test path plus the suite's setup/teardown lifecycle pair.
-			TEST_ASSERT_EQUAL_STRING(TEXT("The count label reflects the checked test and its lifecycle pair"), FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner).ToString(), TEXT("3"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The count label counts the checked test only"), FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner).ToString(), TEXT("1"));
 
 			Leaf->SetChecked(false);
 			TEST_ASSERT_EQUAL_STRING(TEXT("Unchecking the only test zeroes the count label"), FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner).ToString(), TEXT("0"));
 
 			Leaf->SetChecked(true);
-			TEST_ASSERT_EQUAL_STRING(TEXT("Re-checking the test restores the count label"), FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner).ToString(), TEXT("3"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Re-checking the test restores the count label"), FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner).ToString(), TEXT("1"));
 		});
 	});
 
@@ -655,6 +654,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			// Snapshot and restore the user's real clipboard; the round-trip below overwrites it.
 			FString SavedClipboard;
 			FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
+			ON_SCOPE_EXIT
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
+			};
 
 			// A headless host may have no clipboard, so probe with a GUID marker and skip the round-trip honestly when it does not survive.
 			const FString ClipboardProbe = FGuid::NewGuid().ToString();
@@ -677,7 +680,6 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			{
 				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
 			};
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
@@ -685,23 +687,24 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
 			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's messages"), Logs.Num(), 4);
 
-			if (!bClipboardAvailable)
-			{
-				AddWarning(TEXT("clipboard unavailable in this host"));
-				return;
-			}
-
 			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[3]);
 			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[2]);
 			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[0]);
 
 			FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(*Runner);
 
-			FString Pasted;
-			FPlatformApplicationMisc::ClipboardPaste(Pasted);
+			if (bClipboardAvailable)
+			{
+				FString Pasted;
+				FPlatformApplicationMisc::ClipboardPaste(Pasted);
 
-			const FString Expected = Logs[0]->Text + LINE_TERMINATOR + Logs[2]->Text + LINE_TERMINATOR + Logs[3]->Text;
-			TEST_ASSERT_EQUAL_STRING(TEXT("Bottom-up subset selection copies in on-screen order, not click order"), Pasted, Expected);
+				const FString Expected = Logs[0]->Text + LINE_TERMINATOR + Logs[2]->Text + LINE_TERMINATOR + Logs[3]->Text;
+				TEST_ASSERT_EQUAL_STRING(TEXT("Bottom-up subset selection copies in on-screen order, not click order"), Pasted, Expected);
+			}
+			else
+			{
+				AddWarning(TEXT("clipboard unavailable in this host"));
+			}
 		});
 	});
 
@@ -714,6 +717,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			// Snapshot and restore the user's real clipboard; the Ctrl+C path below overwrites it.
 			FString SavedClipboard;
 			FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
+			ON_SCOPE_EXIT
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
+			};
 
 			// A headless host may have no clipboard, so probe with a GUID marker and gate the paste assertions honestly when it does not survive.
 			const FString ClipboardProbe = FGuid::NewGuid().ToString();
@@ -733,7 +740,6 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			{
 				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
 			};
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
