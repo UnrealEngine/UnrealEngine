@@ -22,7 +22,8 @@ public:
 	virtual UClass& GetSupportedClass() const override;
 	virtual bool SupportDerivedClasses() const override;
 	virtual bool SupportsSlowPath() const override { return true; }
-	
+	virtual int32 GetRevision() const override { return 2; }
+
 	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bUseSlowPath, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const override;
 	virtual TSharedPtr<FJsonObject> GetMetadata(const TSharedRef<const FAssetData>& InAsset) const override;
 
