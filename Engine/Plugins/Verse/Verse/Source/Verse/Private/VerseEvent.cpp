@@ -343,7 +343,6 @@ void event::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(SuspendedAwaits.GetAllocatedSize() + 
-		ResumingAwaits.GetAllocatedSize() + 
 		SubscribedCallbacks.GetAllocatedSize() + 
 		OnListenersChanged.GetAllocatedSize());
 }
