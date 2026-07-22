@@ -1088,6 +1088,10 @@ void AActor::Serialize(FArchive& Ar)
 			MigrationFlags |= (bHasFinishedSpawning & 1) << 2;
 			MigrationFlags |= (bActorInitialized & 1) << 3;
 			MigrationFlags |= (bTickFunctionsRegistered & 1) << 4;
+			// bNetStartup is not a UPROPERTY and is set only at map load, so it is lost on the receiver's reconstruct.
+			// AActor::IsNameStableForNetworking() keys on IsNetStartupActor(), so losing it makes a migrated map-placed
+			// actor net-dynamic on the destination, diverging its Iris handle from the origin's and duplicating it on clients.
+			MigrationFlags |= (bNetStartup & 1) << 5;
 		}
 
 		Ar << CreationTime;
@@ -1106,6 +1110,7 @@ void AActor::Serialize(FArchive& Ar)
 			bHasFinishedSpawning = (MigrationFlags >> 2) & 0x1;
 			bActorInitialized = (MigrationFlags >> 3) & 0x1;
 			bTickFunctionsRegistered = (MigrationFlags >> 4) & 0x1;
+			bNetStartup = (MigrationFlags >> 5) & 0x1;
 		}
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
