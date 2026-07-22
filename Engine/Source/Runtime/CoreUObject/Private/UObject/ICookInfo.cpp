@@ -85,6 +85,7 @@ FString FInstigator::ToString() const
 }
 
 FCookInfoEvent FDelegates::ConfigureCookSession;
+FCookInfoEvent FDelegates::CookPostContentStart;
 FCookInfoEvent FDelegates::CookStarted;
 FCookInfoEvent FDelegates::CookFinished;
 FValidateSourcePackage FDelegates::ValidateSourcePackage;
