@@ -42,12 +42,20 @@ public:
 	FBox MiniMapWorldBounds;
 
 	/* UVOffset used to setup Virtual Texture */
-	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap, AdvancedDisplay)
+	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap, AdvancedDisplay, meta = (DisplayName = "Minimap UV Offset"))
 	FBox2D UVOffset;
 
+	/* UVOffset for the non-virtual MiniMapNonVTTexture. */
+	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap, AdvancedDisplay, meta = (DisplayName = "Minimap UV Offset (non-vt)"))
+	FBox2D MiniMapNonVTUVOffset;
+
 	/* MiniMap Texture for displaying on world partition window */
-	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap)
+	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap, meta = (DisplayName = "Minimap Texture"))
 	TObjectPtr<UTexture2D> MiniMapTexture;
+
+	/* Non-virtual, downscaled minimap texture. Used in the editor when the previewed platform's renderer does not stream virtual textures (e.g. mobile preview), where the VT MiniMapTexture would render blank. */
+	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap, meta = (DisplayName = "Minimap Texture (non-vt)"))
+	TObjectPtr<UTexture2D> MiniMapNonVTTexture;
 
 	/* Datalayers included in MiniMap rendering */
 	UPROPERTY(EditAnywhere, Category = WorldPartitionMiniMap)

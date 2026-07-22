@@ -23,6 +23,8 @@
 #include "SEditorViewportToolBarMenu.h"
 #include "Styling/StyleColors.h"
 #include "TextureResource.h"
+#include "RHI.h"
+#include "RenderUtils.h"
 #include "ToolMenus.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -689,11 +691,21 @@ void SWorldPartitionEditorGrid2D::UpdateWorldMiniMapDetails()
 	if (AWorldPartitionMiniMap* WorldMiniMap = FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(GetWorld()))
 	{
 		WorldMiniMapBounds = FBox2D(FVector2D(WorldMiniMap->MiniMapWorldBounds.Min), FVector2D(WorldMiniMap->MiniMapWorldBounds.Max));
-		if (UTexture2D* MiniMapTexture = WorldMiniMap->MiniMapTexture)
+
+		// The minimap virtual texture only streams from a renderer that updates virtual textures. When the editor
+		// previews a platform whose renderer does not (mobile preview with virtual texturing disabled), the VT renders
+		// blank, so fall back to the non-VT companion texture produced by the minimap builder when it exists.
+		const bool bEditorSupportsVirtualTexturing = UseVirtualTexturing(GMaxRHIShaderPlatform);
+		const bool bActiveSupportsVirtualTexturing = GEditor ? UseVirtualTexturing(GEditor->GetActiveShaderPlatform()) : bEditorSupportsVirtualTexturing;
+		const bool bUseNonVTTexture = bEditorSupportsVirtualTexturing && !bActiveSupportsVirtualTexturing && (WorldMiniMap->MiniMapNonVTTexture != nullptr);
+
+		UTexture2D* SelectedTexture = bUseNonVTTexture ? WorldMiniMap->MiniMapNonVTTexture : WorldMiniMap->MiniMapTexture;
+		if (SelectedTexture != nullptr && SelectedTexture != WorldMiniMapBrush.GetResourceObject())
 		{
-			WorldMiniMapBrush.SetUVRegion(WorldMiniMap->UVOffset);
-			WorldMiniMapBrush.SetImageSize(MiniMapTexture->GetImportedSize());
-			WorldMiniMapBrush.SetResourceObject(MiniMapTexture);
+			const FBox2D& SelectedUVOffset = bUseNonVTTexture ? WorldMiniMap->MiniMapNonVTUVOffset : WorldMiniMap->UVOffset;
+			WorldMiniMapBrush.SetUVRegion(SelectedUVOffset);
+			WorldMiniMapBrush.SetImageSize(SelectedTexture->GetImportedSize());
+			WorldMiniMapBrush.SetResourceObject(SelectedTexture);
 		}
 	}
 }
@@ -1445,6 +1457,9 @@ void SWorldPartitionEditorGrid2D::Tick(const FGeometry& AllottedGeometry, const 
 		ShownActorGuids.Add(SelectedActorHandle->GetGuid());
 		SelectedActorGuids.Add(SelectedActorHandle->GetGuid());
 	}
+
+	// Re-evaluate which minimap texture to display; the previewed platform can change while the window is open.
+	UpdateWorldMiniMapDetails();
 }
 
 uint32 SWorldPartitionEditorGrid2D::PaintActors(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, uint32 LayerId) const

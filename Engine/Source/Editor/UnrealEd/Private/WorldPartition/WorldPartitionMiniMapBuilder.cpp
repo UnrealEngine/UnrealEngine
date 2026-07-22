@@ -8,6 +8,7 @@
 
 #include "AssetCompilingManager.h"
 #include "Engine/Texture2D.h"
+#include "ImageCore.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/FileHelper.h"
@@ -221,6 +222,45 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 		WorldMiniMap->UVOffset.Min = FVector2d(0, 0);
 		WorldMiniMap->UVOffset.Max = TexturePOW2ScaleFactor;
 		WorldMiniMap->UVOffset.bIsValid = true;
+	}
+
+	// Generate a smaller, non-virtual companion texture. The VT minimap only streams from a renderer that updates
+	// virtual textures; when the editor previews a platform whose renderer skips that update (mobile preview), the VT
+	// would render blank, so the editor displays this texture instead. It is downsampled from the same capture so the
+	// stored source stays small.
+	{
+		constexpr int32 NonVTMaxDimension = 2048;
+
+		const int32 SrcSizeX = static_cast<int32>(WorldMiniMap->MiniMapTexture->Source.GetSizeX());
+		const int32 SrcSizeY = static_cast<int32>(WorldMiniMap->MiniMapTexture->Source.GetSizeY());
+		const int32 MaxSrcDimension = FMath::Max(SrcSizeX, SrcSizeY);
+
+		const double NonVTScale = (MaxSrcDimension > NonVTMaxDimension) ? ((double)NonVTMaxDimension / (double)MaxSrcDimension) : 1.0;
+		const int32 NonVTSizeX = FMath::Max(1, FMath::RoundToInt(SrcSizeX * NonVTScale));
+		const int32 NonVTSizeY = FMath::Max(1, FMath::RoundToInt(SrcSizeY * NonVTScale));
+
+		FImage SrcImage;
+		const bool bGotSrcImage = WorldMiniMap->MiniMapTexture->Source.GetMipImage(SrcImage, 0);
+		check(bGotSrcImage);
+
+		FImage NonVTImage;
+		SrcImage.ResizeTo(NonVTImage, NonVTSizeX, NonVTSizeY, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+
+		TStrongObjectPtr<UTextureFactory> Factory(NewObject<UTextureFactory>());
+		WorldMiniMap->MiniMapNonVTTexture = Factory->CreateTexture2D(WorldMiniMap, TEXT("MinimapNonVTTexture"), RF_TextExportTransient);
+		WorldMiniMap->MiniMapNonVTTexture->PreEditChange(nullptr);
+		WorldMiniMap->MiniMapNonVTTexture->Source.Init(NonVTImage);
+		WorldMiniMap->MiniMapNonVTTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
+		WorldMiniMap->MiniMapNonVTTexture->AdjustMinAlpha = 1.f;
+		WorldMiniMap->MiniMapNonVTTexture->LODGroup = TEXTUREGROUP_UI;
+		WorldMiniMap->MiniMapNonVTTexture->MipGenSettings = TMGS_SimpleAverage;
+		WorldMiniMap->MiniMapNonVTTexture->VirtualTextureStreaming = false;
+		WorldMiniMap->MiniMapNonVTTexture->PostEditChange();
+
+		const FVector2D NonVTPOW2ScaleFactor((float)NonVTSizeX / FMath::RoundUpToPowerOfTwo(NonVTSizeX), (float)NonVTSizeY / FMath::RoundUpToPowerOfTwo(NonVTSizeY));
+		WorldMiniMap->MiniMapNonVTUVOffset.Min = FVector2D(0, 0);
+		WorldMiniMap->MiniMapNonVTUVOffset.Max = NonVTPOW2ScaleFactor;
+		WorldMiniMap->MiniMapNonVTUVOffset.bIsValid = true;
 	}
 
 	// Make sure the minimap texture is ready before saving
