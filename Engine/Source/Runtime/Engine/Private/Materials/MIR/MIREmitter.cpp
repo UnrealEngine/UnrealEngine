@@ -2558,22 +2558,22 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 
 		/* Binary Arithmetic */
 		case BO_Add:
-			if (A->AreAllNearlyZero())
+			if (A->AreAllExactlyZero())
 			{
 				return B;
 			}
-			else if (B->AreAllNearlyZero())
+			else if (B->AreAllExactlyZero())
 			{
 				return A;
 			}
 			break;
 
 		case BO_Subtract:
-			if (B->AreAllNearlyZero())
+			if (B->AreAllExactlyZero())
 			{
 				return A;
 			}
-			else if (A->AreAllNearlyZero())
+			else if (A->AreAllExactlyZero())
 			{
 				return Emitter.Negate(B);
 			}
@@ -2584,11 +2584,11 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			break;
 
 		case BO_Multiply:
-			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
+			if (A->AreAllExactlyZero() || B->AreAllExactlyOne())
 			{
 				return A;
 			}
-			else if (A->AreAllNearlyOne() || B->AreAllNearlyZero())
+			else if (A->AreAllExactlyOne() || B->AreAllExactlyZero())
 			{
 				return B;
 			}
@@ -2602,7 +2602,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			break;
 
 		case BO_Divide:
-			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
+			if (A->AreAllExactlyZero() || B->AreAllExactlyOne())
 			{
 				return A;
 			}
@@ -2610,7 +2610,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			{
 				return Emitter.ConstantOne(ResultType);
 			}
-			else if (A->AreAllNearlyOne())
+			else if (A->AreAllExactlyOne())
 			{
 				return Emitter.Reciprocal(B);
 			}
@@ -2629,7 +2629,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			}
 
 		case BO_Modulo:
-			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
+			if (A->AreAllExactlyZero() || B->AreAllExactlyOne())
 			{
 				return Emitter.ConstantZero(ResultType);
 			}
@@ -2694,26 +2694,26 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 				check(B->Type.IsScalar());
 				return Emitter.Multiply(A, B);
 			}
-			if (A->AreAllNearlyZero() || B->AreAllNearlyZero())
+			if (A->AreAllExactlyZero() || B->AreAllExactlyZero())
 			{
 				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
 
 		case BO_Cross:
-			if (A->AreAllNearlyZero() || B->AreAllNearlyZero())
+			if (A->AreAllExactlyZero() || B->AreAllExactlyZero())
 			{
 				return Emitter.ConstantZero(ResultType);
 			}
 			break;
 
 		case BO_Pow:
-			if (A->AreAllNearlyZero())
+			if (A->AreAllExactlyZero())
 			{
 				// If the base is 0.
 				return A;
 			}
-			else if (B->AreAllNearlyZero())
+			else if (B->AreAllExactlyZero())
 			{
 				// If the exponent is 0.
 				return Emitter.ConstantOne(ResultType);
@@ -2726,7 +2726,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			break;
 
 		case TO_Clamp:
-			if (B->AreAllNearlyZero() && C->AreAllNearlyOne())
+			if (B->AreAllExactlyZero() && C->AreAllExactlyOne())
 			{
 				return Emitter.Saturate(A);
 			}
@@ -2737,11 +2737,11 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			break;
 
 		case TO_Lerp:
-			if (C->AreAllNearlyZero())
+			if (C->AreAllExactlyZero())
 			{
 				return A;
 			}
-			else if (C->AreAllNearlyOne())
+			else if (C->AreAllExactlyOne())
 			{
 				return B;
 			}
