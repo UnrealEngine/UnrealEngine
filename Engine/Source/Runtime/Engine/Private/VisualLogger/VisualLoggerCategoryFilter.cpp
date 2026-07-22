@@ -8,6 +8,7 @@
 #include "Logging/LogCategory.h"
 #include "Misc/ScopeRWLock.h"
 #include "VisualLogger/VisualLogger.h"
+#include "VisualLogger/VisualLoggerTraceDevice.h"
 
 namespace UE::VisualLogger
 {
@@ -228,6 +229,12 @@ bool FVisualLogger::ResolveAndCheckFilter(const FName& CategoryName, const ELogV
 		// Per-category filter says "this category allows the output"; global state says "the output is currently active". Both must hold.
 		OutFlags.bRecord = OutFlags.bRecord && IsRecording();
 		OutFlags.bRender = OutFlags.bRender && IsImmediateRenderEnabled();
+
+#if UE_DEBUG_RECORDING_ENABLED && !UE_DEBUG_RECORDING_USING_VLOG
+		// Trace-only build: the trace device is the sole recording consumer, so a disabled channel makes the record path pure waste
+		// (entry construction, owner name/world resolution, and the label format would all feed a Serialize that immediately returns).
+		OutFlags.bRecord = OutFlags.bRecord && FVisualLoggerTraceDevice::IsTraceChannelEnabled();
+#endif // UE_DEBUG_RECORDING_ENABLED && !UE_DEBUG_RECORDING_USING_VLOG
 
 		// AND with the legacy block-all + allow-list (BlockAllCategories / AddCategoryToAllowList).
 		// PassesCategoryFilter returns false when the category is blocked AND not in the allow list.

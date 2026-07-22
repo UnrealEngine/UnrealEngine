@@ -18,6 +18,12 @@ class FVisualLoggerTraceDevice : public FVisualLogDevice
 public:
 	static UE_API FVisualLoggerTraceDevice& Get();
 
+	/**
+	 * True when Serialize would actually emit: object tracing is compiled in AND the VisualLogger trace channel is enabled.
+	 * Cheap enough for per-emit gating; trace-only builds fold this into the per-category record gate so a disabled channel skips entry construction entirely.
+	 */
+	static UE_API bool IsTraceChannelEnabled();
+
 	UE_API FVisualLoggerTraceDevice();
 	UE_API virtual void Cleanup(bool bReleaseMemory = false) override;
 	UE_API virtual void StartRecordingToFile(double TimeStamp) override;

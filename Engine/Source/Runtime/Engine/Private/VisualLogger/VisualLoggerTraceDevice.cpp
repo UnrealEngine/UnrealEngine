@@ -91,6 +91,15 @@ void FVisualLoggerTraceDevice::SetFileName(const FString& InFileName)
 {
 }
 
+bool FVisualLoggerTraceDevice::IsTraceChannelEnabled()
+{
+#if OBJECT_TRACE_ENABLED
+	return UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(VisualLoggerChannel);
+#else
+	return false;
+#endif // OBJECT_TRACE_ENABLED
+}
+
 void FVisualLoggerTraceDevice::Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_SerializeEntry);
