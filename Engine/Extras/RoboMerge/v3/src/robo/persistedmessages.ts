@@ -211,6 +211,66 @@ export async function doDBPersistedMessagesHousekeeping() {
 	})
 }
 
+/**
+ * Migrate persisted Slack-message records from former node names to their current
+ * names when a node is renamed. Slack messages are keyed by the conflict's target
+ * branch (branchName), stored upper case (via resolveBranchArg). Mongo: updateMany
+ * on the slackmessages collection. File: rewrite the in-memory notifications map
+ * keys in place (persisted by the caller's whole-file write). Returns whether
+ * anything changed (the file-mode signal the caller uses to decide to persist).
+ */
+export async function renameBranchInPersistedMessages(
+	settings: Settings, remap: Map<string, string>, log?: (msg: string) => void): Promise<boolean> {
+
+	if (remap.size === 0) {
+		return false
+	}
+
+	if (RoboArgs.useMongo) {
+		let changed = false
+		for (const [oldName, newName] of remap) {
+			const res = await SlackMessagesModel.collection.updateMany(
+				{ botname: settings.botname, branchName: oldName },
+				{ $set: { branchName: newName } })
+			if (res.modifiedCount > 0) {
+				changed = true
+				log?.(`Remapped ${res.modifiedCount} Slack message(s) '${oldName}' -> '${newName}'`)
+			}
+		}
+		return changed
+	}
+
+	// File mode: messages live under notifications/slackMessages, keyed `cl:branchName:channel`.
+	const messages: PersistedMessagePersistence | undefined =
+		settings.getContext(NOTIFICATIONS_PERSISTENCE_KEY).get(SLACK_MESSAGES_PERSISTENCE_KEY)
+	if (!messages) {
+		return false
+	}
+	let changed = false
+	for (const key of Object.keys(messages)) {
+		const parts = key.split(':')
+		if (parts.length !== 3) {
+			continue
+		}
+		const [cl, branchName, channel] = parts
+		const newName = remap.get(branchName.toUpperCase())
+		if (!newName || newName === branchName) {
+			continue
+		}
+		const newKey = `${cl}:${newName}:${channel}`
+		if (messages[newKey] === undefined) {
+			messages[newKey] = messages[key]
+			log?.(`Remapped Slack message key '${key}' -> '${newKey}'`)
+		}
+		else {
+			log?.(`Dropped orphaned Slack message key '${key}'; '${newKey}' already present`)
+		}
+		delete messages[key]
+		changed = true
+	}
+	return changed
+}
+
 export async function migrateMessagesToDB(botSettings: Settings) {
 	const filePersistedMessages = botSettings.getContext(NOTIFICATIONS_PERSISTENCE_KEY)?.get(SLACK_MESSAGES_PERSISTENCE_KEY)
 	if (filePersistedMessages) {

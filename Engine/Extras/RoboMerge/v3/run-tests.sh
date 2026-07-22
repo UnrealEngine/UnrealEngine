@@ -81,6 +81,14 @@ fi
 
 echo "Unit tests complete. Return code: $UNIT_TESTS_RETURN_CODE"
 
+echo "Running Mongo migration integration test"
+if ! ./run-mongo-migration-test.sh; then
+    echo Errors encountered during Mongo migration integration test.
+    cleanup
+    exit 1
+fi
+echo "Mongo migration integration test complete."
+
 red() { while read msg; do printf "$RED$msg$NO_COLOUR\n"; done }
 green() { while read msg; do printf "$GREEN$msg$NO_COLOUR\n"; done }
 
