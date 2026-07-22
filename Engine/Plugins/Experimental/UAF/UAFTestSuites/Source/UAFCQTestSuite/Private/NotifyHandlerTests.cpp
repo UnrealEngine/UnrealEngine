@@ -5144,6 +5144,72 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 			});
 	}
 
+	TEST_METHOD(PoseAttribute_AlignSequence_NoBoneWarpsRootMotion)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The align node warps root motion from a request-fulfilled remaining delta (no align bone), then releases it after the window"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				ResetPoseAttributeTestState();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeAlign")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				UClass* AlignNotifyClass = StaticLoadClass(UUAFSpawnModifierNotifyState::StaticClass(), nullptr,
+					TEXT("/Script/UAFWarping.UAFAlignSequenceNotifyState"));
+				ASSERT_THAT(IsNotNull(AlignNotifyClass));
+
+				// No align bone label authored: the op walks back from the authored (identity)
+				// transform by the request-fulfilled remaining root motion.
+				UUAFSpawnModifierNotifyState* NotifyState = NewObject<UUAFSpawnModifierNotifyState>(Sequence, AlignNotifyClass);
+				NotifyState->SiteTag = GetUAFTestInjectionSiteTag();
+				AddUAFNotifyStateToSequence(Sequence, NotifyState, SpanStart, SpanDuration);
+
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> SiteDesc;
+				SiteDesc.InitializeAs<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+				UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc& Site = SiteDesc.GetMutable<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+				Site.SiteTag = GetUAFTestInjectionSiteTag();
+				Site.Base.SetBase(MakeMotionSourceDesc(MakeSequencePlayerDesc(Sequence),
+					/*RootMotionVelocity=*/ FVector(100.0, 0.0, 0.0), FVector::ZeroVector, 0.0f, 0.0f, /*bFulfill=*/ true));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(SiteDesc), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				const TArray<FTransform>& RootMotionPerEval = UE::UAF::FUAFTestMotionProbeAnimOp::RootMotionPerEval;
+				ASSERT_THAT(AreEqual(RootMotionPerEval.Num(), NumFrames));
+
+				// Outside the window the ML-sim delta passes through untouched (+10/frame at 100 u/s).
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(RootMotionPerEval[0].GetTranslation().X, 10.0, 0.1)));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(RootMotionPerEval[NumFrames - 1].GetTranslation().X, 10.0, 0.1)));
+
+				// Inside the window the warp walks back toward the (identity) align target, so the
+				// published root motion flips negative for at least one frame.
+				int32 WarpedFrames = 0;
+				for (const FTransform& RootMotion : RootMotionPerEval)
+				{
+					if (RootMotion.GetTranslation().X < -0.1)
+					{
+						++WarpedFrames;
+					}
+				}
+				ASSERT_THAT(IsTrue(WarpedFrames >= 1 && WarpedFrames <= 5));
+
+				ResetPoseAttributeTestState();
+			});
+	}
+
 };
 
 #endif // WITH_EDITOR
