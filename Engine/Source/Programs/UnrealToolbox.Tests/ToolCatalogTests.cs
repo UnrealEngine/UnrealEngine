@@ -28,6 +28,7 @@ namespace UnrealToolbox.Tests
 		readonly SynchronizationContext? _previousSyncContext;
 		readonly DirectoryReference _tempRoot;
 		readonly FileReference _configFile;
+		readonly DirectoryReference _toolsDir;
 
 		public ToolCatalogTests()
 		{
@@ -35,6 +36,7 @@ namespace UnrealToolbox.Tests
 			SynchronizationContext.SetSynchronizationContext(null);
 			_tempRoot = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolCatalogTests), Guid.NewGuid().ToString("N")));
 			_configFile = FileReference.Combine(_tempRoot, "Tools.json");
+			_toolsDir = DirectoryReference.Combine(_tempRoot, "Tools");
 		}
 
 		public void Dispose()
@@ -50,7 +52,37 @@ namespace UnrealToolbox.Tests
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile, _toolsDir);
+		}
+
+		ToolCatalog CreateCatalog(Action requestCleanup, params IToolMarketplace[] marketplaces)
+		{
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile, _toolsDir, requestCleanup);
+		}
+
+		DirectoryReference WriteInstalledState(ToolId toolId, ToolDeploymentId deploymentId, string? msiProductId = null)
+		{
+			DirectoryReference.CreateDirectory(_tempRoot);
+			string state = JsonSerializer.Serialize(new
+			{
+				autoUpdate = false,
+				items = new[]
+				{
+					new
+					{
+						id = toolId.ToString(),
+						name = "Sample Tool",
+						description = "Test tool",
+						msiProductId,
+						current = new { id = deploymentId.ToString(), version = "1.0.1" },
+						isPinned = true,
+					}
+				}
+			});
+			FileReference.WriteAllText(_configFile, state);
+			return DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
 		}
 
 		static CurrentToolDeploymentInfo MakeCurrent(string version = "1.0", ToolConfig? config = null)
@@ -82,6 +114,85 @@ namespace UnrealToolbox.Tests
 			await using ToolCatalog catalog = CreateCatalog();
 
 			Assert.False(catalog.AutoUpdate);
+		}
+
+		[Fact]
+		public async Task MissingNonMsiDeploymentIsReconciledAsUninstalled()
+		{
+			// Persisted state must not show an extracted tool as installed after its deployment directory disappears.
+			ToolId toolId = new ToolId("sample-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000010"));
+			WriteInstalledState(toolId, deploymentId);
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Null(item.Current);
+		}
+
+		[Fact]
+		public async Task ExistingDeploymentLoadsManifest()
+		{
+			// A deployment with its payload intact remains installed and keeps its declared run action.
+			ToolId toolId = new ToolId("sample-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000011"));
+			DirectoryReference toolDir = WriteInstalledState(toolId, deploymentId);
+			DirectoryReference.CreateDirectory(toolDir);
+			FileReference.WriteAllText(FileReference.Combine(toolDir, "Toolbox.json"), "{ \"runCommand\": { \"fileName\": \"SampleTool.exe\" } }");
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.NotNull(item.Current);
+			Assert.Equal("SampleTool.exe", item.Current.Config.RunCommand?.FileName);
+		}
+
+		[Fact]
+		public async Task MissingMsiDeploymentRetainsInstalledState()
+		{
+			// MSI payloads are installed outside the catalog directory, so a missing cache directory is not proof of removal.
+			ToolId toolId = new ToolId("msi-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000012"));
+			WriteInstalledState(toolId, deploymentId, "00000000-0000-0000-0000-000000000001");
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.NotNull(item.Current);
+		}
+
+		[Fact]
+		public async Task UninstallPersistsClearedStateBeforeCleanupCanBeInterrupted()
+		{
+			// Simulate exit at the cleanup boundary. The catalog must already be durable and the payload can remain for a later cleanup pass.
+			ToolId toolId = new ToolId("sample-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000013"));
+			DirectoryReference toolDir = WriteInstalledState(toolId, deploymentId);
+			DirectoryReference.CreateDirectory(toolDir);
+			FileReference.WriteAllText(FileReference.Combine(toolDir, "Toolbox.json"), "{}");
+
+			TaskCompletionSource<bool> cleanupBoundary = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			await using ToolCatalog catalog = CreateCatalog(() =>
+			{
+				try
+				{
+					byte[] state = FileReference.ReadAllBytes(_configFile);
+					using JsonDocument document = JsonDocument.Parse(state);
+					JsonElement current = document.RootElement.GetProperty("items")[0].GetProperty("current");
+					cleanupBoundary.TrySetResult(current.ValueKind == JsonValueKind.Null);
+				}
+				catch (Exception ex)
+				{
+					cleanupBoundary.TrySetException(ex);
+				}
+				throw new OperationCanceledException();
+			});
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+
+			Assert.True(await cleanupBoundary.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.True(DirectoryReference.Exists(toolDir));
 		}
 
 		static MarketplaceTool MakeTool(

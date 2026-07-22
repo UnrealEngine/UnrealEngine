@@ -23,6 +23,8 @@ namespace UnrealToolbox
 		readonly IToolboxTelemetry _telemetry;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
 		readonly FileReference _configFile;
+		readonly DirectoryReference _toolsDir;
+		readonly Action _requestCleanup;
 		readonly object _workerThreadLockObject = new object();
 		readonly AsyncEvent _updateEvent;
 		readonly BackgroundTask _updateTask;
@@ -100,17 +102,19 @@ namespace UnrealToolbox
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, FileReference configFile)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, FileReference configFile, DirectoryReference? toolsDir = null, Action? requestCleanup = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_configFile = configFile;
+			_toolsDir = toolsDir ?? GetToolsDir();
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
 			_cleanupEvent = new AsyncEvent();
 			_cleanupTask = new BackgroundTask(CleanupAsync);
+			_requestCleanup = requestCleanup ?? _cleanupEvent.Set;
 			_mainThreadSynchronizationContext = SynchronizationContext.Current;
 			_msiSemaphore = new SemaphoreSlim(1);
 
@@ -268,9 +272,9 @@ namespace UnrealToolbox
 			}
 		}
 
-		static DirectoryReference GetToolDir(ToolId toolId, ToolDeploymentId deploymentId)
+		DirectoryReference GetToolDir(ToolId toolId, ToolDeploymentId deploymentId)
 		{
-			return DirectoryReference.Combine(GetToolsDir(), toolId.ToString(), deploymentId.ToString());
+			return DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
 		}
 
 		ToolConfig LoadToolConfig(DirectoryReference toolDir)
@@ -313,8 +317,15 @@ namespace UnrealToolbox
 						if (jsonItem.Current != null)
 						{
 							DirectoryReference toolDir = GetToolDir(jsonItem.Id, jsonItem.Current.Id);
-							ToolConfig toolConfig = LoadToolConfig(toolDir);
-							current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, toolDir, toolConfig);
+							if (String.IsNullOrEmpty(jsonItem.MsiProductId) && !DirectoryReference.Exists(toolDir))
+							{
+								_logger.LogWarning("Ignoring installed state for tool {ToolId} deployment {DeploymentId} because directory {ToolDir} does not exist", jsonItem.Id, jsonItem.Current.Id, toolDir);
+							}
+							else
+							{
+								ToolConfig toolConfig = LoadToolConfig(toolDir);
+								current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, toolDir, toolConfig);
+							}
 						}
 
 						MarketplaceToolDeployment? latestMarketplace = jsonItem.LatestMarketplace?.ToCachedMarketplaceDeployment();
@@ -463,9 +474,8 @@ namespace UnrealToolbox
 			try
 			{
 				await UninstallAsync(item, cancellationToken);
-				_cleanupEvent.Set();
-
 				await SaveStateAsync(cancellationToken);
+				_requestCleanup();
 			}
 			catch (OperationCanceledException)
 			{
@@ -855,7 +865,7 @@ namespace UnrealToolbox
 			List<DirectoryInfo> deleteToolDirs = new List<DirectoryInfo>();
 			List<DirectoryInfo> deleteDeploymentDirs = new List<DirectoryInfo>();
 
-			DirectoryInfo baseDirInfo = GetToolsDir().ToDirectoryInfo();
+			DirectoryInfo baseDirInfo = _toolsDir.ToDirectoryInfo();
 			if (baseDirInfo.Exists)
 			{
 				foreach (DirectoryInfo toolDir in baseDirInfo.EnumerateDirectories())
