@@ -510,7 +510,11 @@ void FInstancedStructDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> 
 			.MinDesiredWidth(250.f)
 			.VAlign(VAlign_Center)
 			[
+				// This customization adds FInstancedStructDataDetails in CustomizeChildren, which regenerates
+				// the struct's child rows when the type changes. So opt out of the picker's full details refresh,
+				// which would otherwise rebuild the whole tree and collapse nested instanced-struct subtrees.
 				SAssignNew(StructPicker, SInstancedStructPicker, StructProperty, PropUtils)
+				.RefreshDetailsOnPick(false)
 			]
 			// Must be re-evaluated every frame: the row can be rebuilt while an unmet edit condition disables the
 			// property, and a constant would keep it disabled after the edit condition is met again.

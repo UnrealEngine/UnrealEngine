@@ -47,10 +47,19 @@ public:
 class SInstancedStructPicker : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SInstancedStructPicker) { }
+	SLATE_BEGIN_ARGS(SInstancedStructPicker)
+		: _RefreshDetailsOnPick(true)
+	{ }
 		SLATE_EVENT(FOnStructPicked, OnStructPicked)
 		SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UScriptStruct>>, AllowedStructs)
 		SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UScriptStruct>>, DisallowedStructs)
+		/**
+		 * Whether picking a new struct type should force a full details-view refresh (IPropertyUtilities::RequestRefresh).
+		 * Defaults to true for standalone use. Owners that already regenerate their own child rows on a type change
+		 * (e.g. FInstancedStructDetails, which pairs the picker with FInstancedStructDataDetails) should set this false:
+		 * the full refresh rebuilds the whole tree and drops the expansion state of nested, structure-backed subtrees.
+		 */
+		SLATE_ARGUMENT(bool, RefreshDetailsOnPick)
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyUtilities> InPropertyUtils);
@@ -71,6 +80,9 @@ private:
 
 	/** Can we change the struct type at all? (controlled by the "StructTypeConst" meta-data) */
 	bool bCanChangeStructType = true;
+
+	/** Whether to force a full details-view refresh when a new struct type is picked (see RefreshDetailsOnPick arg). */
+	bool bRefreshDetailsOnPick = true;
 
 	/** The array of allowed structs (additionally to the meta-data) */
 	TArray<TSoftObjectPtr<const UScriptStruct>> AllowedStructs;
