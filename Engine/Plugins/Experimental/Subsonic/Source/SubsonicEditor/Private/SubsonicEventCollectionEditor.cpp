@@ -1123,7 +1123,7 @@ namespace UE::Subsonic::Editor
 		return RowContent;
 	}
 
-	TSharedRef<SWidget> FEventCollectionEditor::BuildEventCardHeader(const TSharedRef<FHandleVariant>& EventHandleRef)
+	TSharedRef<SWidget> FEventCollectionEditor::BuildEventCardHeader(const TSharedRef<FHandleVariant>& EventHandleRef, const TSharedRef<SWidget>& ParentRow)
 	{
 		const FName EventName = EventHandleRef->GetEvent().EventName;
 		const bool bIsInherited = InheritedEventNames.Contains(EventName);
@@ -1131,8 +1131,9 @@ namespace UE::Subsonic::Editor
 
 		// Leading expand / collapse chevron. Toggles this event's entry in CollapsedEventNames; the card
 		// body SBox visibility is bound to that set, so toggling needs no rebuild.
-		return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
+		TSharedRef<SHorizontalBox> NewCard = SNew(SHorizontalBox);
+
+		NewCard->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(2.0f, 0.0f, 2.0f, 0.0f)
@@ -1164,8 +1165,9 @@ namespace UE::Subsonic::Editor
 				})
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
-		]
-		+ SHorizontalBox::Slot()
+		];
+
+		NewCard->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(2.0f, 0.0f, 4.0f, 0.0f)
@@ -1204,8 +1206,9 @@ namespace UE::Subsonic::Editor
 					}
 				});
 			})
-		]
-		+ SHorizontalBox::Slot()
+		];
+
+		NewCard->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
@@ -1213,34 +1216,19 @@ namespace UE::Subsonic::Editor
 			SNew(SImage)
 			.Image(FAppStyle::Get().GetBrush("GraphEditor.Event_16x"))
 			.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
-		]
-		+ SHorizontalBox::Slot()
+		];
+
+		NewCard->AddSlot()
 		.FillWidth(1.0f)
 		.VAlign(VAlign_Center)
 		[
-			BuildRowContent(EventHandleRef, bIsInherited, bIsOverridden, [](){ return true; })
-// 		]
-// 		+ SHorizontalBox::Slot()
-// 		.AutoWidth()
-// 		.VAlign(VAlign_Center)
-// 		.Padding(2.0f, 0.0f, 2.0f, 0.0f)
-// 		[
-// 			SNew(SComboButton)
-// 			.HasDownArrow(false)
-// 			.ContentPadding(0.0f)
-// 			.IsEnabled(!bIsInherited)
-// 			.ToolTipText(LOCTEXT("EventOverflowMenu_Tooltip", "More options for this event"))
-// 			.OnGetMenuContent_Lambda([this, EventName]()
-// 			{
-// 				return BuildEventOverflowMenu(EventName);
-// 			})
-// 			.ButtonContent()
-// 			[
-// 				SNew(SImage)
-// 				.Image(FAppStyle::Get().GetBrush("Icons.EllipsisVerticalNarrow"))
-// 				.ColorAndOpacity(FSlateColor::UseForeground())
-// 			]
+			BuildRowContent(EventHandleRef, bIsInherited, bIsOverridden, [RowWeak = ParentRow.ToWeakPtr()]()
+			{
+				return RowWeak.IsValid() && RowWeak.Pin()->IsHovered();
+			})
 		];
+
+		return NewCard;
 	}
 
 	TSharedRef<SWidget> FEventCollectionEditor::BuildEventOverflowMenu(FName EventName)
@@ -1464,7 +1452,7 @@ namespace UE::Subsonic::Editor
 			})
 			.HeaderContent()
 			[
-				BuildEventCardHeader(EventHandle.ToSharedRef())
+				BuildEventCardHeader(EventHandle.ToSharedRef(), CardRow)
 			]
 			.BodyContent()
 			[

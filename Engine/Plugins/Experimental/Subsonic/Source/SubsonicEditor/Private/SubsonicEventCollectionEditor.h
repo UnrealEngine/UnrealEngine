@@ -175,10 +175,10 @@ namespace UE::Subsonic
 			void OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo);
 
 			// Builds the widget content shared by an action row and an event card header (name widget,
-			// the event buttons, and the trailing add/remove controls). IsHovered drives hover-revealed
-			// controls; an event card header passes a predicate that is always true.
+			// the event buttons, and the trailing add/remove controls). IsHovered drives visibility of
+			// hover-revealed controls.
 			TSharedRef<SWidget> BuildRowContent(const TSharedRef<FHandleVariant>& HandleRef, bool bIsInherited, bool bIsOverridden, TFunction<bool()> IsHovered);
-			TSharedRef<SWidget> BuildEventCardHeader(const TSharedRef<FHandleVariant>& EventHandleRef);
+			TSharedRef<SWidget> BuildEventCardHeader(const TSharedRef<FHandleVariant>& EventHandleRef, const TSharedRef<SWidget>& ParentRow);
 
 			// Event card 3-dot overflow menu. Currently the favorite toggle item; room for future
 			// per-event card actions.
