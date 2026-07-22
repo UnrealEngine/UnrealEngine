@@ -508,6 +508,7 @@ void UWorldPartition::ShutdownEditorGameWorld()
 		OnShutdownEditorGameWorldForPIE.Broadcast(this);
 		bIsPIE = false;
 	}
+
 }
 
 bool UWorldPartition::CanEditChange(const FProperty* InProperty) const
