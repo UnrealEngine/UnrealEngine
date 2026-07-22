@@ -171,6 +171,10 @@ void FResizeSection::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D Loca
 
 	UE::MovieScene::FScopedSignedObjectModifyDefer DeferMarkAsChanged;
 
+	// This drag notifies the owning track via OnSectionMoved on every tick, so
+	// suppress the duplicate notification a section's range setters would emit.
+	SuppressAutoSectionMovedNotify.Emplace();
+
 	BeginTransaction( Sections, NSLOCTEXT("Sequencer", "DragSectionEdgeTransaction", "Resize section") );
 
 	MouseDownTime = VirtualTrackArea.PixelToFrame(LocalMousePos.X);
@@ -779,6 +783,10 @@ void FMoveKeysAndSections::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2
 	{
 		return;
 	}
+
+	// This drag notifies the owning track via OnSectionMoved itself, so suppress
+	// the duplicate notification a section's range setters would emit.
+	SuppressAutoSectionMovedNotify.Emplace();
 
 	BeginTransaction(Sections, NSLOCTEXT("Sequencer", "MoveKeyAndSectionTransaction", "Move Keys or Sections"));
 

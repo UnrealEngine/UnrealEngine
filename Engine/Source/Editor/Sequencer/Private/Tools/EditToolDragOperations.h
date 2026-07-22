@@ -13,6 +13,7 @@
 #include "Channels/MovieSceneChannelHandle.h"
 #include "MVVM/Extensions/IDraggableTrackAreaExtension.h"
 #include "MVVM/Extensions/ISectionDragOwnerExtension.h"
+#include "MovieSceneTrack.h"
 
 
 class FSequencer;
@@ -151,6 +152,13 @@ private:
 	/** Optional snap field to use when dragging */
 	TOptional<FSequencerSnapField> SnapField;
 
+#if WITH_EDITOR
+	/** Held for the drag's duration. This operation notifies the owning track via
+	 *  OnSectionMoved itself, so it suppresses the duplicate notification that a
+	 *  section's range setters would otherwise emit. */
+	TOptional<UE::MovieScene::FScopedSuppressOnSectionMovedNotify> SuppressAutoSectionMovedNotify;
+#endif
+
 protected:
 	void GetSections(TArray<UMovieSceneSection*>& OutSections) override { OutSections = Sections.Array(); }
 };
@@ -234,6 +242,13 @@ protected:
 
 	/** Cached drag owner track model (computed in AddModel) */
 	TWeakPtr<UE::Sequencer::FViewModel> CachedDragOwnerTrackModel;
+
+#if WITH_EDITOR
+	/** Held for the drag's duration. This operation notifies the owning track via
+	 *  OnSectionMoved itself, so it suppresses the duplicate notification that a
+	 *  section's range setters would otherwise emit. */
+	TOptional<UE::MovieScene::FScopedSuppressOnSectionMovedNotify> SuppressAutoSectionMovedNotify;
+#endif
 
 protected:
 	void GetSections(TArray<UMovieSceneSection*>& OutSections) override { OutSections = Sections.Array(); }
