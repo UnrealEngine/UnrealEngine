@@ -2374,7 +2374,7 @@ FCloudCacheStore::FCloudCacheStore(const FCloudCacheStoreParams& Params, ICacheS
 		Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 		TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 		StoreIndex = StoreOwner.Add(NodeName, this, Flags);
-		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
+		StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
 
 		StoreStats->SetAttribute(TEXTVIEW("Domain"), Domain);
 		StoreStats->SetAttribute(TEXTVIEW("ResolvedDomain"), WriteToString<128>(ResolvedHost));
@@ -2397,7 +2397,7 @@ FCloudCacheStore::~FCloudCacheStore()
 
 	if (StoreStats)
 	{
-		StoreOwner.DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreIndex, StoreStats);
 	}
 
 	if (AnyInstance == this)

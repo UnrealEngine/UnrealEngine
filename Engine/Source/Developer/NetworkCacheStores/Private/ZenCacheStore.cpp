@@ -1855,7 +1855,7 @@ FZenCacheStore::~FZenCacheStore()
 
 	if (StoreStats)
 	{
-		StoreOwner.DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreIndex, StoreStats);
 	}
 }
 
@@ -2040,7 +2040,7 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 
 	StoreIndex = StoreOwner.Add(NodeName, this, Flags);
 	TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
-	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
+	StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXT("Zen"), *Params.Name, Path);
 	bTryEvaluatePerformance = !GIsBuildMachine && (DeactivateAtMs > 0.0f);
 
 	StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
@@ -2171,7 +2171,7 @@ void FZenCacheStore::ActivatePerformanceEvaluationThread()
 
 							if (bDeactivatedForPerformance.load(std::memory_order_relaxed))
 							{
-								StoreOwner.SetFlags(this, OperationalFlags);
+								StoreOwner.SetFlags(StoreIndex, OperationalFlags);
 								UE_LOGF(LogDerivedDataCache, Display,
 									"%ls: Performance has improved and meets minimum performance criteria. "
 										"It will be reactivated now.",
@@ -2266,7 +2266,7 @@ void FZenCacheStore::ConditionalEvaluatePerformance()
 	{
 		if (!bDeactivatedForPerformance.load(std::memory_order_relaxed))
 		{
-			StoreOwner.SetFlags(this, OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query));
+			StoreOwner.SetFlags(StoreIndex, OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query));
 			UE_LOGF(LogDerivedDataCache, Display,
 				"%ls: Performance does not meet minimum criteria. "
 					"It will be deactivated until performance measurements improve. "

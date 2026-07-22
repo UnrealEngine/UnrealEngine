@@ -154,21 +154,21 @@ public:
 
 	// ICacheStoreOwner Interface
 
-	ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
+	ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
 	{
-		ICacheStoreStats* Stats = FCacheStoreProxy::CreateStats(CacheStore, Flags, Type, Name, Path);
+		ICacheStoreStats* Stats = FCacheStoreProxy::CreateStats(StoreIndex, Flags, Type, Name, Path);
 		TUniqueLock Lock(StoreStatsMutex);
 		StoreStats.Add(Stats);
 		return Stats;
 	}
 
-	void DestroyStats(ICacheStoreStats* Stats) final
+	void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) final
 	{
 		{
 			TUniqueLock Lock(StoreStatsMutex);
 			verify(StoreStats.RemoveSingle(Stats) == 1);
 		}
-		FCacheStoreProxy::DestroyStats(Stats);
+		FCacheStoreProxy::DestroyStats(StoreIndex, Stats);
 	}
 
 private:

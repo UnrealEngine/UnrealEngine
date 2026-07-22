@@ -30,10 +30,14 @@ public:
 		return OuterOwner.Add(Name, this, Flags);
 	}
 
-	void SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags) override
+	void SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags) override
 	{
-		check(CacheStore == InnerStore.Get());
-		OuterOwner.SetFlags(this, Flags);
+		OuterOwner.SetFlags(StoreIndex, Flags);
+	}
+
+	ECacheStoreFlags GetFlags(FCacheStoreIndex StoreIndex) const override
+	{
+		return OuterOwner.GetFlags(StoreIndex);
 	}
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const override
@@ -56,15 +60,14 @@ public:
 		return OuterOwner.AddToAsyncTaskCounter(Value);
 	}
 
-	ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) override
+	ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) override
 	{
-		check(CacheStore == InnerStore.Get());
-		return OuterOwner.CreateStats(this, Flags, Type, Name, Path);
+		return OuterOwner.CreateStats(StoreIndex, Flags, Type, Name, Path);
 	}
 
-	void DestroyStats(ICacheStoreStats* Stats) override
+	void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) override
 	{
-		OuterOwner.DestroyStats(Stats);
+		OuterOwner.DestroyStats(StoreIndex, Stats);
 	}
 
 	const FCacheStats& GetCacheStats() const override

@@ -1331,7 +1331,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	StoreIndex = StoreOwner.Add({Params.CacheName}, this, Flags);
 	if (!Params.bDeleteOnly)
 	{
-		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("File System"), Params.CacheName, CachePath);
+		StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXTVIEW("File System"), Params.CacheName, CachePath);
 	}
 
 	UpdateStatus();
@@ -1345,7 +1345,7 @@ FFileSystemCacheStore::~FFileSystemCacheStore()
 {
 	if (StoreStats)
 	{
-		StoreOwner.DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreIndex, StoreStats);
 	}
 
 	TUniqueLock Lock(ActiveStoresMutex);

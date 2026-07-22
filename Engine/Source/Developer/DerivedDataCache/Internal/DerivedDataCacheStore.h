@@ -216,7 +216,8 @@ public:
 	virtual ~ICacheStoreOwner() = default;
 
 	virtual FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
-	virtual void SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
+	virtual void SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags) = 0;
+	virtual ECacheStoreFlags GetFlags(FCacheStoreIndex StoreIndex) const = 0;
 
 	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */
 	virtual bool HasAllFlags(ECacheStoreFlags Flags) const = 0;
@@ -226,8 +227,8 @@ public:
 
 	virtual int32 AddToAsyncTaskCounter(int32 Value) = 0;
 
-	virtual ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
-	virtual void DestroyStats(ICacheStoreStats* Stats) = 0;
+	virtual ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
+	virtual void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) = 0;
 
 	virtual const FCacheStats& GetCacheStats() const = 0;
 

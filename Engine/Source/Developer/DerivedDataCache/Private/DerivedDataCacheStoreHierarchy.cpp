@@ -83,7 +83,8 @@ public:
 	// ICacheStoreOwner Interface
 
 	FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) final;
-	void SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags) final;
+	void SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags) final;
+	ECacheStoreFlags GetFlags(FCacheStoreIndex StoreIndex) const final;
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final;
 
@@ -92,8 +93,8 @@ public:
 
 	int32 AddToAsyncTaskCounter(int32 Value) final;
 
-	ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
-	void DestroyStats(ICacheStoreStats* Stats) final;
+	ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
+	void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) final;
 
 	const FCacheStats& GetCacheStats() const final { return CacheStats; }
 
@@ -470,15 +471,21 @@ FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ICacheStor
 	return {(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, TArray<FCacheStoreStats*>{})};
 }
 
-void FCacheStoreHierarchy::SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags)
+void FCacheStoreHierarchy::SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags)
 {
 	// Doing this as a read lock and relying on atomic access to the Nodes' CacheFlags and the hierarchy's CombinedNodeFlags
 	// to prevent a partial read/write from two concurrent executions.
 	TSharedLock Lock(NodesMutex);
-	FCacheStoreNode* Node = Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache);
-	checkf(!!Node, TEXT("Attempting to set flags on a cache store that is not registered to the hierarchy."));
-	Node->SetCacheFlags(Flags);
+	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to set flags on a cache store that is not registered to the hierarchy."));
+	Nodes[StoreIndex.Index].SetCacheFlags(Flags);
 	UpdateNodeFlags();
+}
+
+ECacheStoreFlags FCacheStoreHierarchy::GetFlags(FCacheStoreIndex StoreIndex) const
+{
+	TSharedLock Lock(NodesMutex);
+	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to get flags on a cache store that is not registered to the hierarchy."));
+	return Nodes[StoreIndex.Index].GetCacheFlags();
 }
 
 bool FCacheStoreHierarchy::HasAllFlags(ECacheStoreFlags Flags) const
@@ -569,43 +576,33 @@ void FCacheStoreHierarchy::UpdateNodeFlags()
 	}
 }
 
-ICacheStoreStats* FCacheStoreHierarchy::CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path)
+ICacheStoreStats* FCacheStoreHierarchy::CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path)
 {
 	TUniqueLock Lock(NodesMutex);
-	for (FCacheStoreNode& Node : Nodes)
-	{
-		if (Node.Cache == CacheStore)
-		{
-			TUniquePtr<FCacheStoreStats> StoreStats(new FCacheStoreStats(CacheStats, Flags, Type, Name, Path));
-			Node.CacheStats.Emplace(StoreStats.Get());
+	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to create stats for a cache store that is not registered to the hierarchy."));
+	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
+	TUniquePtr<FCacheStoreStats> StoreStats(new FCacheStoreStats(CacheStats, Flags, Type, Name, Path));
+	Node.CacheStats.Emplace(StoreStats.Get());
 
-			TUniqueLock StatsLock(CacheStats.Mutex);
-			CacheStats.StoreStats.Emplace(MoveTemp(StoreStats));
+	TUniqueLock StatsLock(CacheStats.Mutex);
+	CacheStats.StoreStats.Emplace(MoveTemp(StoreStats));
 
-			return Node.CacheStats.Last();
-		}
-	}
-	for (;;)
-	{
-		UE_LOGFMT(LogDerivedDataCache, Fatal,
-			"Failed to find {Type} cache store '{Name}' with path '{Path}' when creating stats.", Type, Name, Path);
-	}
+	return Node.CacheStats.Last();
 }
 
-void FCacheStoreHierarchy::DestroyStats(ICacheStoreStats* Stats)
+void FCacheStoreHierarchy::DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats)
 {
 	TUniqueLock Lock(NodesMutex);
-	for (FCacheStoreNode& Node : Nodes)
+	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to destroy stats for a cache store that is not registered to the hierarchy."));
+	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
+	if (Node.CacheStats.RemoveSingle((FCacheStoreStats*)Stats))
 	{
-		if (Node.CacheStats.RemoveSingle((FCacheStoreStats*)Stats))
+		TUniqueLock StatsLock(CacheStats.Mutex);
+		CacheStats.StoreStats.RemoveAll([Stats](TUniquePtr<FCacheStoreStats>& Match)
 		{
-			TUniqueLock StatsLock(CacheStats.Mutex);
-			CacheStats.StoreStats.RemoveAll([Stats](TUniquePtr<FCacheStoreStats>& Match)
-			{
-				return Match.Get() == (FCacheStoreStats*)Stats;
-			});
-			return;
-		}
+			return Match.Get() == (FCacheStoreStats*)Stats;
+		});
+		return;
 	}
 	UE_LOGFMT(LogDerivedDataCache, Fatal,
 		"Failed to find {Type} cache store '{Name}' with path '{Path}' when destroying stats.",

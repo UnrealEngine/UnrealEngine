@@ -1039,7 +1039,7 @@ FS3CacheStore::FS3CacheStore(FStringView InName, const TCHAR* InRootManifestPath
 
 				constexpr ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::StopStore;
 				StoreIndex = StoreOwner.Add({InName}, this, Flags);
-				StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("S3"), InName, BaseUrl);
+				StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXTVIEW("S3"), InName, BaseUrl);
 			}
 
 			Context->EndSlowTask();
@@ -1051,7 +1051,7 @@ FS3CacheStore::~FS3CacheStore()
 {
 	if (StoreStats)
 	{
-		StoreOwner.DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreIndex, StoreStats);
 	}
 }
 

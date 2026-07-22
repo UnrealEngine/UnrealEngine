@@ -159,7 +159,7 @@ FMemoryCacheStore::FMemoryCacheStore(
 
 	if (!Config::HasFlag(InConfig, TEXTVIEW("NoStats")))
 	{
-		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
+		StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXTVIEW("Memory"), Name);
 	}
 }
 
@@ -169,7 +169,7 @@ FMemoryCacheStore::~FMemoryCacheStore()
 	Disable();
 	if (StoreStats)
 	{
-		StoreOwner.DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreIndex, StoreStats);
 	}
 }
 

@@ -327,7 +327,7 @@ FPakFileCacheStore::FPakFileCacheStore(const FStringView InName, const TCHAR* co
 {
 	const ECacheStoreFlags Flags = ECacheStoreFlags::Local | (bInWriting ? ECacheStoreFlags::Store : ECacheStoreFlags::Query | ECacheStoreFlags::StopStore);
 	StoreIndex = StoreOwner.Add({InName}, this, Flags);
-	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Pak File"), InName, CachePath);
+	StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXT("Pak File"), InName, CachePath);
 
 	{
 		TUniqueLock Lock(InstancesMutex);
@@ -342,7 +342,7 @@ FPakFileCacheStore::~FPakFileCacheStore()
 		Instances.Remove(this);
 	}
 	Close();
-	StoreOwner.DestroyStats(StoreStats);
+	StoreOwner.DestroyStats(StoreIndex, StoreStats);
 }
 
 void FPakFileCacheStore::Close()
