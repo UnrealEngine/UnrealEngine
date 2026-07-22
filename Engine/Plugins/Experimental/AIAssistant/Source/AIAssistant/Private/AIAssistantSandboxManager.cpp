@@ -51,7 +51,7 @@ namespace UE::AIAssistant
 	}
 
 	FAgentSandboxManager::FAgentSandboxManager(
-		TFunction<void(FUpdatePendingFileListOptions)> InOnUpdatePendingFileList)
+		FOnUpdatePendingFileList InOnUpdatePendingFileList)
 		: OnUpdatePendingFileList(MoveTemp(InOnUpdatePendingFileList))
 	{
 		using namespace UE::FileSandboxCore;
@@ -122,7 +122,7 @@ namespace UE::AIAssistant
 		check(IsInGameThread());
 		for (const TTuple<FString, FString>& Pair : SandboxNameByConversationId)
 		{
-			if (Pair.Value == SandboxName)
+			if (Pair.Value == SandboxName && OnUpdatePendingFileList)
 			{
 				OnUpdatePendingFileList(BuildPendingFileListOptions(Pair.Key));
 			}
@@ -137,7 +137,7 @@ namespace UE::AIAssistant
 
 		for (const TTuple<FString, FString>& Pair : SandboxNameByConversationId)
 		{
-			if (Pair.Value == *ShuttingDownName)
+			if (Pair.Value == *ShuttingDownName && OnUpdatePendingFileList)
 			{
 				FUpdatePendingFileListOptions ClearOptions;
 				ClearOptions.ConversationId.Emplace(MakeConversationId(Pair.Key));
@@ -200,11 +200,11 @@ namespace UE::AIAssistant
 					TEXT("Cannot enter %s: sandbox '%s' is already active."),
 					EDASandboxName, *ActiveSandboxName));
 			}
-			// Already in the correct sandbox — fall through to snapshot.
+			// Already in the correct sandbox - fall through to snapshot.
 		}
 		else
 		{
-			// No sandbox is currently active — enter the Epic Developer Assistant sandbox.
+			// No sandbox is currently active - enter the Epic Developer Assistant sandbox.
 			if (!EnterSandbox(EDASandboxName, TEXT("AI Assistant agent changes")))
 			{
 				return MakeError(FString::Printf(
@@ -322,8 +322,8 @@ namespace UE::AIAssistant
 		{
 			UE_LOGF(LogAIAssistant, Warning,
 				"Pending file decision for conversation %ls ignored: "
-				"%ls sandbox is no longer active", EDASandboxName,
-				*ConversationId);
+				"%ls sandbox is no longer active", *ConversationId,
+				EDASandboxName);
 		}
 
 		SandboxNameByConversationId.Remove(ConversationId);
