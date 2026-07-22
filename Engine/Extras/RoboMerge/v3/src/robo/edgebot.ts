@@ -738,6 +738,19 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return new EdgeIntegrationDetails('shelved', pending.newCl)			
 		}
 		else if (failures.length == 0) {
+			// Nothing opened on the target: every file mapped outside the target view,
+			// or every op was a no-op (e.g. a delete of a file not on the client)
+			const opened = await targetServerP4.opened(info.targetWorkspace, changenum)
+			if (opened.length === 0) {
+				return await this.SkipIntegration(
+					pending,
+					undefined,
+					`Change ${to_integrate} has no files in ${this.sourceBranch.name} that map to ${this.targetBranch.name}`,
+					'no_files',
+					targetServerP4
+				)
+			}
+
 			// Cross-server transfer edges deliberately skip the backout-stomp restore
 			// pre-pass. There is no shared integration history across the server
 			// boundary for the analysis to anchor to -- it can never locate the

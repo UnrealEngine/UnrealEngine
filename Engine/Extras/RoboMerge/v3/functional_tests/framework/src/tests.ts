@@ -5,14 +5,22 @@ import bent = require('bent')
 import { Perforce } from './test-perforce'
 import { GenericTargetTest } from './GenericTargetTest'
 import { Approval, ApprovalNonBlocking } from './tests/approval'
+import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
 import { BlockIgnore } from './tests/block-ignore'
 import { BranchspecTest } from './tests/branchspec'
-import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile } from './tests/backout'
+import { ChangelistFilterAllowlist } from './tests/changelist-filter-allowlist'
+import { ChangelistFilterPerforceGroup } from './tests/changelist-filter-perforcegroup'
 import { ConfirmBinaryStomp } from './tests/confirm-binary-stomp'
 import { ConfirmTextResolve } from './tests/confirm-text-resolve'
 import { ConfirmTextResolveBinaryStomp } from './tests/confirm-text-resolve-binary-stomp'
+import { CrossBotTest, CrossBotTest2, ComplexCrossBot, ComplexCrossBot2, ComplexCrossBot3 } from './tests/cross-bot'
 import { CrossDepotStreamIntegration } from './tests/cross-depot-stream-integration'
+import { CrossServerTransfer } from './tests/cross-server-transfer'
+import { CrossServerTransferBranchspec } from './tests/cross-server-transfer-branchspec'
+import { CrossServerTransferEmpty } from './tests/cross-server-transfer-empty'
+import { CrossServerTransferMove } from './tests/cross-server-transfer-move'
+import { CrossServerTransferViewExclusion } from './tests/cross-server-transfer-view-exclusion'
 import { EdgeIndependence } from './tests/edge-independence'
 import { EdgeInitialCl } from './tests/edge-initial-cl'
 import { ExclusiveCheckout } from './tests/exclusive-checkout'
@@ -25,57 +33,49 @@ import { ExcludeDescriptionsPerEdge } from './tests/exclude-descriptions-per-edg
 import { ForwardCommands, ForwardCommands2 } from './tests/forward-commands'
 import { Ignore } from './tests/ignore'
 import { ImplicitCommands } from './tests/implicit-commands'
+import { IgnoreBranchspecs } from './tests/ignore-branchspecs'
+import { IgnoreUnknownTargetsNode } from './tests/ignore-unknown-targets'
 import { IncognitoEdge } from './tests/incognito-edge'
 import { IncognitoTest } from './tests/incognito-test'
 import { IndirectTarget } from './tests/indirect-target'
+import { ManualEdgeMerges } from './tests/manual-edge-merges'
+import { ManyFilesBinaryStomp } from './tests/many-files-binary-stomp'
 import { MergeMainRevToMultipleRelease } from './tests/merge-main-rev-to-multiple-release'
 import { MergeMainRevToRelease } from './tests/merge-main-rev-to-release'
 import { MultipleConflicts } from './tests/multiple-conflicts'
 import { MultipleRoutesToSkip } from './tests/multiple-routes-to-skip'
 import { OverriddenCommand } from './tests/overridden-command'
 import { PostToAdditionalChannel } from './tests/post-to-additional-channel'
+import { PostToAdditionalChannelNode } from './tests/post-to-additional-channel-node'
+import { ReconsiderConflictMixedPinning } from './tests/reconsider-conflict-mixed-pinning'
 import { RejectTextConflictStomp } from './tests/reject-text-conflict-stomp'
 import { RequestShelf } from './tests/request-shelf'
 import { RequestShelfIndirectTarget } from './tests/request-shelf-indirect-target'
 import { ResolveAfterSkip } from './tests/resolve-after-skip'
 import { RespectStreamPath } from './tests/respect-stream-path'
 import { SkipIfUnchanged } from './tests/skip-if-unchanged'
-import { ManyFilesBinaryStomp } from './tests/many-files-binary-stomp'
-import { StompForwardingCommands } from './tests/stomp-forwarding-commands'
+import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreOversized, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete } from './tests/stomp-backout-restore'import { StompForwardingCommands } from './tests/stomp-forwarding-commands'
 import { StompWithAdd } from './tests/stomp-with-add'
 import { StompWithBranch } from './tests/stomp-with-branch'
 import { StompWithDelete } from './tests/stomp-with-delete'
-import { SyntaxErrorOnUnknownBranch } from './tests/syntax-error-on-unknown-branch'
-import { IgnoreUnknownTargetsNode } from './tests/ignore-unknown-targets'
-import { SyntaxErrorPrefixTypo } from './tests/syntax-error-prefix-typo'
 import { SyntaxErrDeferDefaultBot, SyntaxErrDeferNonDefaultBot } from './tests/syntax-error-deferred-multibot'
-import { ManualEdgeMerges } from './tests/manual-edge-merges'
+import { SyntaxErrorOnUnknownBranch } from './tests/syntax-error-on-unknown-branch'
+import { SyntaxErrorPrefixTypo } from './tests/syntax-error-prefix-typo'
 import { TestChain } from './tests/test-chain'
+import { TestDisabled } from './tests/test-disabled'
 import { TestEdgeBlockAssetsReconsider } from './tests/test-edge-block-assets-reconsider'
 import { TestEdgeGate } from './tests/test-edge-gate'
 import { TestEdgeReconsider } from './tests/test-edge-reconsider'
-import { ReconsiderConflictMixedPinning } from './tests/reconsider-conflict-mixed-pinning'
 import { TestFlags } from './tests/test-flags'
+import { TestForcePause } from './tests/test-force-pause'
 import { TestGate } from './tests/test-gate'
+import { TestReconsider } from './tests/test-reconsider'
+import { TestRootPath } from './tests/test-root-path'
 import { TestTemporaryGate } from './tests/test-temporary-gate'
 import { TestTemporaryGatePrecedence } from './tests/test-temporary-gate-precedence'
-import { TestReconsider } from './tests/test-reconsider'
 import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
-import { TestDisabled } from './tests/test-disabled'
-import { TestForcePause } from './tests/test-force-pause'
-import { TestRootPath } from './tests/test-root-path'
-import { IgnoreBranchspecs } from './tests/ignore-branchspecs'
-import { PostToAdditionalChannelNode } from './tests/post-to-additional-channel-node'
-import { ChangelistFilterAllowlist } from './tests/changelist-filter-allowlist'
-import { ChangelistFilterPerforceGroup } from './tests/changelist-filter-perforcegroup'
 
-import { CrossBotTest, CrossBotTest2, ComplexCrossBot, ComplexCrossBot2, ComplexCrossBot3 } from './tests/cross-bot'
-import { CrossServerTransfer } from './tests/cross-server-transfer'
-import { CrossServerTransferMove } from './tests/cross-server-transfer-move'
-import { CrossServerTransferViewExclusion } from './tests/cross-server-transfer-view-exclusion'
-import { CrossServerTransferBranchspec } from './tests/cross-server-transfer-branchspec'
-import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreOversized, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete } from './tests/stomp-backout-restore'
 
 const P4_USERS: [string, string][] = [
 	['testuser1', 'RoboMerge TestUser1'],
@@ -286,11 +286,11 @@ async function go() {
 		new IgnoreBranchspecs(p4),
 		new PostToAdditionalChannelNode(p4), // 65
 
-		new ManualEdgeMerges(p4),
 		new CrossServerTransfer(p4, p4b),
 		new CrossServerTransferMove(p4, p4b),
 		new CrossServerTransferViewExclusion(p4, p4b),
-		new ManyFilesBinaryStomp(p4), // 70
+		new CrossServerTransferBranchspec(p4, p4b),
+		new CrossServerTransferEmpty(p4, p4b), //70
 
 		new StompBackoutRestoreBinary(p4),
 		new StompBackoutRestoreManual(p4),
@@ -305,16 +305,18 @@ async function go() {
 		new StompBackoutRestoreOriginalMissing(p4), // 80
 
 		new StompBackoutRestoreReconsiderRevisit(p4),
+		new StompBackoutRestoreOversized(p4),
 		new TestTemporaryGate(p4),
 		new TestTemporaryGatePrecedence(p4),
-		new StompBackoutRestoreOversized(p4),
-		new CrossServerTransferBranchspec(p4, p4b), // 85
+		new ManualEdgeMerges(p4), // 85
 
 		new BackoutSimple(p4),
 		new BackoutRedirectToOriginal(p4),
 		new BackoutDisabledNode(p4),
 		new BackoutMultiFile(p4),
-		new IgnoreUnknownTargetsNode(p4) //90
+		new IgnoreUnknownTargetsNode(p4), //90
+
+		new ManyFilesBinaryStomp(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [
