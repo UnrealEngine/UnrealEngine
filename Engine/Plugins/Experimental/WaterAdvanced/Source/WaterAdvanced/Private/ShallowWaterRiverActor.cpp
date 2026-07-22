@@ -44,6 +44,7 @@
 #include "Engine/World.h"
 #include "Engine/Texture2D.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectThreadContext.h"
 #include "Math/Float16Color.h"
 #include "Kismet/GameplayStatics.h"
 #include "Landscape.h"
@@ -55,6 +56,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "TextureCompiler.h"
 #endif
 
 
@@ -671,12 +673,24 @@ void UShallowWaterRiverComponent::Rebuild()
 	// Derive the sim region (origin, world size, resolution) from ComputeSimTransform so the grid sizing math
 	// lives in one place. CombinedBounds is still used below for the source box Z extent (FinalSourceHeight).
 	FIntPoint SimResolution(ResolutionMaxAxis, ResolutionMaxAxis);
-	
+
+	// Snapshot the domain the current baked input paint lives in BEFORE ComputeSimTransform overwrites SystemPos/
+	// WorldGridSize. The paint textures are UV-space over the sim region; if the bounding box changed they would
+	// otherwise slide/rescale in world space, so we resample them into the new domain below. (SystemPos/
+	// WorldGridSize are written only here, via ComputeSimTransform, so their prior value is exactly the domain the
+	// paint was authored against.)
+	const FVector OldSystemPos = SystemPos;
+	const FVector2D OldWorldGridSize = WorldGridSize;
+
 	if (!ComputeSimTransform(SystemPos, WorldGridSize, SimResolution))
 	{
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Simulation grid has (0,0) size.");
 		return;
-	}	
+	}
+
+	// Keep painted strokes fixed in world space across a bbox-changing rebuild (no-op when the domain is
+	// unchanged or nothing is painted).
+	ResampleInputPaintForNewDomain(OldSystemPos, OldWorldGridSize, SystemPos, WorldGridSize, SimResolution);
 
 	RiverSimSystem = NewObject<UNiagaraComponent>(this, NAME_None, RF_Public);
 	RiverSimSystem->bUseAttachParentBound = false;
@@ -2345,26 +2359,43 @@ void UShallowWaterRiverComponent::ClearInputPaintCanvas(EWaterInputPaintChannel 
 
 void UShallowWaterRiverComponent::BakeInputPaintTextures()
 {
+	BuildPaintTexturesFromRTs(SimPaintRT, MaterialPaintRT);
+}
+
+void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget2D* SimRT, UTextureRenderTarget2D* MaterialRT)
+{
 	const EObjectFlags TextureObjectFlags = RF_Public;
 
-	if (SimPaintRT)
+	// ConstructTexture2D kicks off an async texture build. Changing build settings (compression / VT) and
+	// rebuilding without first draining that build - and without a PreEditChange to gate the edit - re-registers
+	// the texture while its prior build's postcompilation is still running (LogTexture error: "Registering a
+	// texture to the compile manager from inside a texture postcompilation"). So for each texture: drain the
+	// initial build, PreEditChange, apply ALL final settings in one edit, PostEditChange (single rebuild), then
+	// drain again before constructing/mutating the next one.
+	if (SimRT)
 	{
-		SimPaintTexture = SimPaintRT->ConstructTexture2D(this, TEXT("SimPaintTexture"), TextureObjectFlags);
+		SimPaintTexture = SimRT->ConstructTexture2D(this, TEXT("SimPaintTexture"), TextureObjectFlags);
 		if (SimPaintTexture)
 		{
+			FTextureCompilingManager::Get().FinishCompilation({ SimPaintTexture });
+			SimPaintTexture->PreEditChange(nullptr);
 			SimPaintTexture->SRGB = false;
 			SimPaintTexture->CompressionSettings = TC_HDR;
 			SimPaintTexture->MipGenSettings = TMGS_NoMipmaps;
-			SimPaintTexture->UpdateResource();
 			SimPaintTexture->PostEditChange();
+			FTextureCompilingManager::Get().FinishCompilation({ SimPaintTexture });
 		}
 	}
 
-	if (MaterialPaintRT)
+	if (MaterialRT)
 	{
-		MaterialPaintTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintTexture"), TextureObjectFlags);
+		MaterialPaintTexture = MaterialRT->ConstructTexture2D(this, TEXT("MaterialPaintTexture"), TextureObjectFlags);
 		if (MaterialPaintTexture)
 		{
+			FTextureCompilingManager::Get().FinishCompilation({ MaterialPaintTexture });
+			MaterialPaintTexture->Modify();
+			MaterialPaintTexture->PreEditChange(nullptr);
+
 			// The mask packs three independent 0-1 channels (R=normal, G=foam, B=custom) that the water
 			// material samples at render time. Compress as BC7 (LDR, linear) rather than the float RGBA that
 			// ConstructTexture2D derives from the canvas RT: ~8x smaller and VT-streamable via the PF_BC7 pool
@@ -2375,23 +2406,153 @@ void UShallowWaterRiverComponent::BakeInputPaintTextures()
 
 			if (bUseVirtualTextures)
 			{
-				// Sets mip/power-of-two/streaming and rebuilds the resource (picking up the BC7 setting above).
-				InitializeVirtualTexture(MaterialPaintTexture);
+				// Apply the VT settings in the SAME edit as BC7 so there is one rebuild (mirrors
+				// InitializeVirtualTexture, inlined here to avoid a second PreEditChange/PostEditChange cycle and
+				// the reentrant re-registration it caused).
+				MaterialPaintTexture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
+				MaterialPaintTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+				MaterialPaintTexture->VirtualTextureStreaming = true;
+				MaterialPaintTexture->PostEditChange();
+				MaterialPaintTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
+				MaterialPaintTexture->BlockOnAnyAsyncBuild();
+				FTextureCompilingManager::Get().FinishCompilation({ MaterialPaintTexture });
 
 				// A VT can't be Canvas-sampled, so keep an editor-only non-VT copy to re-seed the paint canvas
-				// when re-entering paint after a bake. Left as ConstructTexture2D's float output (no BC7) so the
-				// re-seed stays exact. (Not needed in the non-VT case - MaterialPaintTexture is itself seedable.)
-				MaterialPaintSeedTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
+				// when re-entering paint after a bake (and to source future domain resamples). Left as
+				// ConstructTexture2D's float output (no BC7) so the re-seed stays exact. (Not needed in the non-VT
+				// case - MaterialPaintTexture is itself seedable.)
+				MaterialPaintSeedTexture = MaterialRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
+				if (MaterialPaintSeedTexture)
+				{
+					FTextureCompilingManager::Get().FinishCompilation({ MaterialPaintSeedTexture });
+				}
 			}
 			else
 			{
 				// Non-VT: rebuild so the BC7 setting takes effect; seed directly from MaterialPaintTexture.
-				MaterialPaintTexture->UpdateResource();
 				MaterialPaintTexture->PostEditChange();
+				FTextureCompilingManager::Get().FinishCompilation({ MaterialPaintTexture });
 				MaterialPaintSeedTexture = nullptr;
 			}
 		}
 	}
+}
+
+void UShallowWaterRiverComponent::ResampleInputPaintForNewDomain(const FVector& OldOrigin, const FVector2D& OldWorldSize, const FVector& NewOrigin, const FVector2D& NewWorldSize, const FIntPoint& NewRes)
+{
+	// Nothing painted -> nothing to realign.
+	if (SimPaintTexture == nullptr && MaterialPaintTexture == nullptr)
+	{
+		return;
+	}
+
+	// Rebuilding the textures here runs InitializeVirtualTexture's streaming waits + PostEditChange, which are
+	// unsafe inside the async-loading PostLoad flush (same reason MigrateBakedTexturesToSplitLayout defers). A
+	// cleanly-saved asset always loads with a matching domain, so skipping during PostLoad only skips a resample
+	// that would tolerance-out anyway; genuine domain changes come from interactive edits, well outside load.
+	if (FUObjectThreadContext::Get().IsRoutingPostLoad)
+	{
+		return;
+	}
+
+	// Old domain must be valid to map from (zero on a never-baked / never-rebuilt component), and the new domain
+	// must be non-degenerate to map into.
+	if (OldWorldSize.X < SMALL_NUMBER || OldWorldSize.Y < SMALL_NUMBER ||
+		NewWorldSize.X < SMALL_NUMBER || NewWorldSize.Y < SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// Skip when the domain is effectively unchanged - a plain rebuild (render-state edit, PIE round-trip, etc.)
+	// recomputes an identical box and needs no resample. Tolerance is in world units (cm).
+	constexpr double DomainTolerance = 1.0;
+	if (FMath::Abs(OldOrigin.X - NewOrigin.X) < DomainTolerance &&
+		FMath::Abs(OldOrigin.Y - NewOrigin.Y) < DomainTolerance &&
+		FMath::Abs(OldWorldSize.X - NewWorldSize.X) < DomainTolerance &&
+		FMath::Abs(OldWorldSize.Y - NewWorldSize.Y) < DomainTolerance)
+	{
+		return;
+	}
+
+	// New paint canvas size, matching EnsureInputPaintCanvases (sim resolution * InputPaintResolutionScale).
+	const int32 SizeX = FMath::Max(1, FMath::RoundToInt(NewRes.X * InputPaintResolutionScale));
+	const int32 SizeY = FMath::Max(1, FMath::RoundToInt(NewRes.Y * InputPaintResolutionScale));
+
+	// Where the old domain's [0,1] UV footprint lands in the NEW domain's UV space. World<->UV uses the shared
+	// convention (Origin = region centre, WorldSize = full size): uv = (worldXY - Origin)/WorldSize + 0.5. So a
+	// texel at new-UV u maps to worldXY = NewOrigin + (u-0.5)*NewWorldSize, and the old texture (its own [0,1])
+	// occupies the new-UV rect centred at CentreUV with size QuadUV below.
+	const FVector2D QuadUV(OldWorldSize.X / NewWorldSize.X, OldWorldSize.Y / NewWorldSize.Y);
+	const FVector2D CentreUV(
+		(OldOrigin.X - NewOrigin.X) / NewWorldSize.X + 0.5,
+		(OldOrigin.Y - NewOrigin.Y) / NewWorldSize.Y + 0.5);
+
+	// Report how much painted content the new (clipped) domain drops, so a shrink/shift that loses strokes is
+	// visible rather than silent. Fraction of the old footprint that survives the [0,1] clip.
+	const double OverlapU = FMath::Max(0.0, FMath::Min(CentreUV.X + 0.5 * QuadUV.X, 1.0) - FMath::Max(CentreUV.X - 0.5 * QuadUV.X, 0.0));
+	const double OverlapV = FMath::Max(0.0, FMath::Min(CentreUV.Y + 0.5 * QuadUV.Y, 1.0) - FMath::Max(CentreUV.Y - 0.5 * QuadUV.Y, 0.0));
+	const double RetainedFraction = (QuadUV.X * QuadUV.Y > SMALL_NUMBER) ? (OverlapU * OverlapV) / (QuadUV.X * QuadUV.Y) : 0.0;
+	if (RetainedFraction < 0.999)
+	{
+		UE_LOGF(LogShallowWater, Log, "UShallowWaterRiverComponent::ResampleInputPaintForNewDomain() - sim bbox changed; resampling input paint (%.1f%% of painted area retained, remainder clipped to unpainted)", RetainedFraction * 100.0);
+	}
+
+	// Build a transient RGBA16F canvas (matching EnsureInputPaintCanvases) cleared to zero (fully unpainted),
+	// then draw the old texture into the sub-rect computed above. Canvas bilinear resamples; the cleared
+	// remainder leaves newly-covered / off-old-domain area unpainted.
+	auto MakeCanvas = [this](int32 InSizeX, int32 InSizeY) -> UTextureRenderTarget2D*
+	{
+		UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
+		RT->ClearColor = FLinearColor(0, 0, 0, 0);
+		RT->bAutoGenerateMips = false;
+		RT->InitCustomFormat(InSizeX, InSizeY, PF_FloatRGBA, /*bForceLinearGamma=*/true);
+		RT->UpdateResourceImmediate(true);
+		UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0, 0, 0, 0));
+		return RT;
+	};
+
+	auto ResampleInto = [this, CentreUV, QuadUV](UTextureRenderTarget2D* DstRT, UTexture2D* SrcTex)
+	{
+		if (DstRT == nullptr || SrcTex == nullptr)
+		{
+			return;
+		}
+		const FVector2D DstSizePx(DstRT->SizeX, DstRT->SizeY);
+		const FVector2D TopLeftPx = (CentreUV - QuadUV * 0.5) * DstSizePx;
+		const FVector2D QuadPx = QuadUV * DstSizePx;
+
+		UCanvas* Canvas = nullptr;
+		FVector2D CanvasSize(0, 0);
+		FDrawToRenderTargetContext Context;
+		UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, DstRT, Canvas, CanvasSize, Context);
+		if (Canvas)
+		{
+			Canvas->K2_DrawTexture(SrcTex, TopLeftPx, QuadPx, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Opaque);
+		}
+		UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
+	};
+
+	// SimPaintTexture is always non-VT (TC_HDR), so it is its own Canvas-sampleable source.
+	UTextureRenderTarget2D* SimResampleRT = (SimPaintTexture != nullptr) ? MakeCanvas(SizeX, SizeY) : nullptr;
+	ResampleInto(SimResampleRT, SimPaintTexture);
+
+	// MaterialPaintTexture may be a VT (bUseVirtualTextures), which Canvas cannot sample. Source it from the
+	// non-VT MaterialPaintSeedTexture companion (regenerated on every VT bake) when present, otherwise from
+	// MaterialPaintTexture directly (valid only when it is itself non-VT). If the only copy is a VT with no
+	// companion (a pre-companion legacy bake), skip the material remap rather than corrupt it - re-baking the
+	// paint regenerates the companion. Either way, BuildPaintTexturesFromRTs writes the result back as a VT.
+	UTexture2D* MaterialSource = MaterialPaintSeedTexture ? MaterialPaintSeedTexture.Get() : MaterialPaintTexture.Get();
+	if (MaterialSource != nullptr && MaterialSource->VirtualTextureStreaming)
+	{
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::ResampleInputPaintForNewDomain() - MaterialPaintTexture is a virtual texture with no non-VT companion to resample from; skipping material paint remap. Re-bake the input paint to realign it.");
+		MaterialSource = nullptr;
+	}
+	UTextureRenderTarget2D* MaterialResampleRT = (MaterialSource != nullptr) ? MakeCanvas(SizeX, SizeY) : nullptr;
+	ResampleInto(MaterialResampleRT, MaterialSource);
+
+	// Rebuild the baked textures from the resampled canvases (re-BC7 + re-VT for the material mask). A null
+	// canvas leaves its texture untouched, so an unresampled material mask is preserved as-is.
+	BuildPaintTexturesFromRTs(SimResampleRT, MaterialResampleRT);
 }
 
 bool UShallowWaterRiverComponent::IsPaintableWaterBody(const AActor* HitActor) const

@@ -485,6 +485,21 @@ private:
 	/** Migrate a legacy single-RGBA16F-surface + separate-foam bake to the split R16F height + BC7 packed layout,
 	 *  re-deriving from the serialized sparse sim data (+ legacy foam texture Source). No re-bake / no VT readback. */
 	void MigrateBakedTexturesToSplitLayout();
+
+	/** Rebuild the baked input-paint textures (SimPaintTexture, and MaterialPaintTexture + its non-VT
+	 *  MaterialPaintSeedTexture companion) from the given working canvases, applying the same SRGB/compression/VT
+	 *  settings as a bake. When bUseVirtualTextures is set, MaterialPaintTexture is re-virtualized. A null canvas
+	 *  leaves the corresponding texture untouched. Shared by BakeInputPaintTextures() and the domain resample. */
+	void BuildPaintTexturesFromRTs(UTextureRenderTarget2D* SimRT, UTextureRenderTarget2D* MaterialRT);
+
+	/** Remap the baked input-paint textures from the domain they were authored in (Old*) into a new world-aligned
+	 *  sim domain (New*), so painted strokes stay fixed in world space when a Rebuild changes the bounding box.
+	 *  The textures are UV-space over the sim region, so a bbox change would otherwise slide/rescale them. Both
+	 *  SimPaintTexture and MaterialPaintTexture are remapped; a virtual MaterialPaintTexture is resampled via its
+	 *  non-VT MaterialPaintSeedTexture companion and written back as a VT. Content pushed outside the new domain
+	 *  is clipped to unpainted. No-op when nothing is painted, the old domain is degenerate, or the domain is
+	 *  unchanged within tolerance. */
+	void ResampleInputPaintForNewDomain(const FVector& OldOrigin, const FVector2D& OldWorldSize, const FVector& NewOrigin, const FVector2D& NewWorldSize, const FIntPoint& NewRes);
 #endif // WITH_EDITOR
 	
 	
