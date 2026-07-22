@@ -1806,6 +1806,14 @@ void FNativeInterfaceWriter::WriteFunctionCallable(
 			UhtFunctionBlock << ' ' << VerseName << '(';
 		}
 
+		if (bDecides)
+		{
+			// <native_callable><decides> functions take an FDecidesContext parameter so that the
+			// native caller is required to call FDecidesContext::Transact themselves to obtain one,
+			// ensuring a failure context exists before calling into Verse.
+			DeclWriter << ", FDecidesContext _Verse_Private___DecidesContext";
+		}
+
 		bool bUhtNeedsComma = false;
 		for (const CDataDefinition* Param : Signature.GetParams())
 		{
@@ -1879,6 +1887,10 @@ void FNativeInterfaceWriter::WriteFunctionCallable(
 			FVniBlockWriter::FScopedLine ParamLine = ThunkBlock.MakeScopedLine();
 
 			ThunkBlock << "_V_EXEC_CONTEXT_PARAM_NAME";
+			if (bDecides)
+			{
+				ThunkBlock << ',' << FVniBlockWriter::EndLineAndKeepIndent << "_Verse_Private___DecidesContext";
+			}
 			for (const CDataDefinition* Param : Signature.GetParams())
 			{
 				uLang::CUTF8StringView RemappedParamName = GetRemappedParameterName(*Param);
@@ -1966,8 +1978,8 @@ void FNativeInterfaceWriter::WriteFunctionCallable(
 		}
 		if (bDecides)
 		{
-			// For now, passing in a default-constructed FDecidesContext will suffice
-			InterfaceBlock << ", FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)";
+			// Pass through the caller-provided context obtained via FDecidesContext::Transact
+			InterfaceBlock << ", _Verse_Private___DecidesContext";
 		}
 		if (bNeedsNamedParams)
 		{

@@ -231,10 +231,11 @@ TOptional<int64> stackable_component::MergeIntoInternal(TNonNullPtr<verse::entit
 		FStackableComponentHelpers::ResetBaseClassCheck();
 
 		{
+			// #jira SOL-9701: should `<native`> + `<decides>` methods have an `FDecidesContext` parameter? If so we wouldn't need this `Transact`.
 			TOptional<EVerseTrue> ReturnValue = FDecidesContext::Transact([&](FDecidesContext Context)
 				{
 					UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(GetEntity()));
-					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = CanMergeInto(verse::FExecutionContext::GetActiveContext(), TargetItem);
+					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = CanMergeInto(verse::FExecutionContext::GetActiveContext(), Context, TargetItem);
 					return Result ? *Result : TOptional<EVerseTrue>{};
 				});
 			if (!ReturnValue.IsSet())
@@ -246,11 +247,12 @@ TOptional<int64> stackable_component::MergeIntoInternal(TNonNullPtr<verse::entit
 		if (!FStackableComponentHelpers::WasBaseClassChecked())
 		{
 			UE_LOGF(LogEntity, Warning, "stackable_component subclass %ls: please call (super:)CanMergeInto in overridden method.", *GetNameSafe(this));
-
+			
+			// #jira SOL-9701: should `<native`> + `<decides>` methods have an `FDecidesContext` parameter? If so we wouldn't need this `Transact`.
 			TOptional<EVerseTrue> ReturnValue = FDecidesContext::Transact([&](FDecidesContext Context)
 				{
 					UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(GetEntity()));
-					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = stackable_component::CanMergeInto(verse::FExecutionContext::GetActiveContext(), TargetItem);
+					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = stackable_component::CanMergeInto(verse::FExecutionContext::GetActiveContext(), Context, TargetItem);
 					return Result ? *Result : TOptional<EVerseTrue>{};
 				});
 			if (!ReturnValue.IsSet())
@@ -264,10 +266,11 @@ TOptional<int64> stackable_component::MergeIntoInternal(TNonNullPtr<verse::entit
 		FStackableComponentHelpers::ResetBaseClassCheck();
 
 		{
+			// #jira SOL-9701: should `<native`> + `<decides>` methods have an `FDecidesContext` parameter? If so we wouldn't need this `Transact`.
 			TOptional<EVerseTrue> ReturnValue = FDecidesContext::Transact([&](FDecidesContext Context)
 				{
 					UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(GetEntity()));
-					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = TargetStackableComponent->CanMergeInto(verse::FExecutionContext::GetActiveContext(), GetEntity());
+					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = TargetStackableComponent->CanMergeInto(verse::FExecutionContext::GetActiveContext(), Context, GetEntity());
 					return Result ? *Result : TOptional<EVerseTrue>{};
 				});
 			if (!ReturnValue.IsSet())
@@ -280,10 +283,11 @@ TOptional<int64> stackable_component::MergeIntoInternal(TNonNullPtr<verse::entit
 		{
 			UE_LOGF(LogEntity, Warning, "stackable_component subclass %ls: please call (super:)CanMergeInto in overridden method.", *GetNameSafe(TargetStackableComponent));
 
+			// #jira SOL-9701: should `<native`> + `<decides>` methods have an `FDecidesContext` parameter? If so we wouldn't need this `Transact`.
 			TOptional<EVerseTrue> ReturnValue = FDecidesContext::Transact([&](FDecidesContext Context)
 				{
 					UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(GetEntity()));
-					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = TargetStackableComponent->stackable_component::CanMergeInto(verse::FExecutionContext::GetActiveContext(), GetEntity());
+					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = TargetStackableComponent->stackable_component::CanMergeInto(verse::FExecutionContext::GetActiveContext(), Context, GetEntity());
 					return Result ? *Result : TOptional<EVerseTrue>{};
 				});
 			if (!ReturnValue.IsSet())
@@ -334,7 +338,7 @@ bool stackable_component::CanEntitiesMerge(TNonNullPtr<verse::entity> SourceEnti
 	const TOptional<EVerseTrue> ForwardCheck = FDecidesContext::Transact([&](FDecidesContext Context)
 		{
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(SourceEntity));
-			TIfNoRuntimeError<TOptional<EVerseTrue>> Result = SourceStackable->CanMergeInto(verse::FExecutionContext::GetActiveContext(), TargetEntity);
+			TIfNoRuntimeError<TOptional<EVerseTrue>> Result = SourceStackable->CanMergeInto(verse::FExecutionContext::GetActiveContext(), Context, TargetEntity);
 			return Result ? *Result : TOptional<EVerseTrue>{};
 		});
 	if (!ForwardCheck.IsSet())
@@ -345,7 +349,7 @@ bool stackable_component::CanEntitiesMerge(TNonNullPtr<verse::entity> SourceEnti
 	const TOptional<EVerseTrue> ReverseCheck = FDecidesContext::Transact([&](FDecidesContext Context)
 		{
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(TargetEntity));
-			TIfNoRuntimeError<TOptional<EVerseTrue>> Result = TargetStackable->CanMergeInto(verse::FExecutionContext::GetActiveContext(), SourceEntity);
+			TIfNoRuntimeError<TOptional<EVerseTrue>> Result = TargetStackable->CanMergeInto(verse::FExecutionContext::GetActiveContext(), Context, SourceEntity);
 			return Result ? *Result : TOptional<EVerseTrue>{};
 		});
 	return ReverseCheck.IsSet();
@@ -365,6 +369,7 @@ TOptional<int64> stackable_component::MergeEntities(TNonNullPtr<verse::entity> S
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(SourceEntity));
 			TIfNoRuntimeError<TOptional<EVerseTrue>> MergeResult = SourceStackable->MergeInto(
 				verse::FExecutionContext::GetActiveContext(),
+				Context,
 				TargetEntity,
 				TOptional<TOptional<int64>>(TOptional<int64>(TargetAmount)));
 			return MergeResult ? *MergeResult : TOptional<EVerseTrue>{};
@@ -383,7 +388,7 @@ TOptional<TNonNullPtr<entity>> stackable_component::Split(const int64 Amount)
 	TOptional<TNonNullPtr<entity>> ReturnValue = FDecidesContext::Transact([&](FDecidesContext Context)
 		{
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(GetEntity()));
-			TIfNoRuntimeError<TOptional<TNonNullPtr<entity>>> Result = Split(verse::FExecutionContext::GetActiveContext(), Amount);
+			TIfNoRuntimeError<TOptional<TNonNullPtr<entity>>> Result = Split(verse::FExecutionContext::GetActiveContext(), Context, Amount);
 			return Result ? *Result : TOptional<TNonNullPtr<entity>>{};
 		});
 	if (!ReturnValue.IsSet())

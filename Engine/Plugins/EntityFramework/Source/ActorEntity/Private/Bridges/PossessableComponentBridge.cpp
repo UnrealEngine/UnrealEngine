@@ -23,7 +23,11 @@ void FPossessableComponentBridge::Initialize(TNotNull<UObject*> InObject, TNotNu
 			PossessableComponent = InEntity->GetOrCreateComponentByType<verse::possessable_component>();
 			verse::possessor_component* PossessorComponent = Agent->GetOrCreateComponentByType<verse::possessor_component>();
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Pawn.Get());
-			PossessorComponent->BeginPossess(verse::FExecutionContext::GetActiveContext(), PossessableComponent.Get());
+			FDecidesContext::Transact([&](FDecidesContext DecidesContext)
+				{
+					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = PossessorComponent->BeginPossess(verse::FExecutionContext::GetActiveContext(), DecidesContext, PossessableComponent.Get());
+					return Result ? *Result : TOptional<EVerseTrue>{};
+				});
 		}
 	}
 }
@@ -82,7 +86,11 @@ void FPossessableComponentBridge::HandlePawnControllerChanged(APawn* OwnerPawn, 
 			PossessableComponent = Entity->GetOrCreateComponentByType<verse::possessable_component>();
 			verse::possessor_component* PossessorComponent = NewAgent->GetOrCreateComponentByType<verse::possessor_component>();
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), OwnerPawn);
-			PossessorComponent->BeginPossess(verse::FExecutionContext::GetActiveContext(), PossessableComponent.Get());
+			FDecidesContext::Transact([&](FDecidesContext DecidesContext)
+				{
+					TIfNoRuntimeError<TOptional<EVerseTrue>> Result = PossessorComponent->BeginPossess(verse::FExecutionContext::GetActiveContext(), DecidesContext, PossessableComponent.Get());
+					return Result ? *Result : TOptional<EVerseTrue>{};
+				});
 		}
 	}
 }

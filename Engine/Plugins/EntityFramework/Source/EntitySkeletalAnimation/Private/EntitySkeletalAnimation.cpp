@@ -390,7 +390,13 @@ void skeletal_animation::Stop()
 
 TOptional<TInterfaceInstance<verse::listenable>> skeletal_animation::PreFinishEvent(double Offset)
 {
-	if (TIfNoRuntimeError<TOptional<double>> Result = GetDuration(FExecutionContext::GetActiveContext()))
+	// #jira SOL-9701: should `<native`> + `<decides>` methods have an `FDecidesContext` parameter? If so we wouldn't need this `Transact`.
+	TIfNoRuntimeError<TOptional<double>> Result = FDecidesContext::Transact(
+		[&](FDecidesContext DecidesContext) -> TOptional<TOptional<double>>
+		{
+			return GetDuration(FExecutionContext::GetActiveContext(), DecidesContext);
+		});
+	if (Result)
 	{
 		if (Result.GetValue().IsSet())
 		{

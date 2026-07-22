@@ -21,15 +21,15 @@ TArray<TNonNullPtr<ElementType>> InternalToArray(TInterfaceInstance<IteratorInte
 	TArray<TNonNullPtr<ElementType>> OutElements;
 	while (true)
 	{
-		TIfNoRuntimeError<TOptional<TNonNullPtr<ElementType>>> MaybeMaybeElement = InIterator->NextValue(verse::FExecutionContext::GetActiveContext());
-		if (MaybeMaybeElement.IsSet())
-		{
-			TOptional<TNonNullPtr<ElementType>> MaybeElement = MaybeMaybeElement.GetValue();
-			if (MaybeElement.IsSet())
+		TOptional<TNonNullPtr<ElementType>> MaybeElement = FDecidesContext::Transact([&](FDecidesContext DecidesContext)
 			{
-				OutElements.Add(MaybeElement.GetValue());
-				continue;
-			}
+				TIfNoRuntimeError<TOptional<TNonNullPtr<ElementType>>> MaybeMaybeElement = InIterator->NextValue(verse::FExecutionContext::GetActiveContext(), DecidesContext);
+				return MaybeMaybeElement ? *MaybeMaybeElement : TOptional<TNonNullPtr<ElementType>>{};
+			});
+		if (MaybeElement.IsSet())
+		{
+			OutElements.Add(MaybeElement.GetValue());
+			continue;
 		}
 		break;
 	}
@@ -53,15 +53,15 @@ TSet<TNonNullPtr<ElementType>> InternalToSet(TInterfaceInstance<IteratorInterfac
 	TSet<TNonNullPtr<ElementType>> OutElements;
 	while (true)
 	{
-		TIfNoRuntimeError<TOptional<TNonNullPtr<ElementType>>> MaybeMaybeElement = InIterator->NextValue(verse::FExecutionContext::GetActiveContext());
-		if (MaybeMaybeElement.IsSet())
-		{
-			TOptional<TNonNullPtr<ElementType>> MaybeElement = MaybeMaybeElement.GetValue();
-			if (MaybeElement.IsSet())
+		TOptional<TNonNullPtr<ElementType>> MaybeElement = FDecidesContext::Transact([&](FDecidesContext DecidesContext)
 			{
-				OutElements.Add(MaybeElement.GetValue());
-				continue;
-			}
+				TIfNoRuntimeError<TOptional<TNonNullPtr<ElementType>>> MaybeMaybeElement = InIterator->NextValue(verse::FExecutionContext::GetActiveContext(), DecidesContext);
+				return MaybeMaybeElement ? *MaybeMaybeElement : TOptional<TNonNullPtr<ElementType>>{};
+			});
+		if (MaybeElement.IsSet())
+		{
+			OutElements.Add(MaybeElement.GetValue());
+			continue;
 		}
 		break;
 	}
