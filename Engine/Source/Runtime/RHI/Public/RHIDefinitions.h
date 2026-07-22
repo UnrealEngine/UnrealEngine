@@ -497,6 +497,7 @@ enum EVertexElementType
 	VET_UShort4N,		// 4 X 16 bit word unsigned, normalized 
 	VET_URGB10A2N,		// 10 bit r, g, b and 2 bit a normalized to (value/1023.0f, value/1023.0f, value/1023.0f, value/3.0f)
 	VET_UInt,
+	VET_UInt2,			// 2 X 32 bit unsigned int
 	VET_MAX,
 
 	VET_NumBits = 5,
