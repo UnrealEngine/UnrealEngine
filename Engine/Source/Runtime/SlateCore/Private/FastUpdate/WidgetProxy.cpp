@@ -19,6 +19,15 @@
 
 const FSlateWidgetPersistentState FSlateWidgetPersistentState::NoState;
 
+namespace UE::Slate
+{
+	TAutoConsoleVariable<bool> CVarSlateEnableRenderTransformFastPath(
+		TEXT("Slate.EnableRenderTransformFastPath"),
+		false,
+		TEXT("Used to enable a fast path for render transforms"),
+		ECVF_Default);
+}
+
 FWidgetProxy::FWidgetProxy(SWidget& InWidget)
 #if UE_SLATE_WITH_WIDGETPROXY_WEAKPTR
 	: Widget(InWidget.AsShared())
@@ -169,7 +178,9 @@ void FWidgetProxy::ProcessLayoutInvalidation(FSlateInvalidationWidgetPostHeap& U
 	}
 
 	// If the desired size changed, invalidate the parent if it is visible
-	if (NewDesiredSize != CurrentDesiredSize || bNeedsPostVisibilityUpdate)
+	const bool bRenderTransformFastPathEnabled = UE::Slate::CVarSlateEnableRenderTransformFastPath.GetValueOnGameThread();
+	const bool bForceParentInvalidation = !bRenderTransformFastPathEnabled && EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform);
+	if (NewDesiredSize != CurrentDesiredSize || bNeedsPostVisibilityUpdate || bForceParentInvalidation)
 	{
 		if (ParentIndex != FSlateInvalidationWidgetIndex::Invalid)
 		{
@@ -200,6 +211,7 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 {
 	bool bWidgetNeedsUpdate = false;
 	SWidget* WidgetPtr = GetWidget();
+	const bool bRenderTransformFastPathEnabled = UE::Slate::CVarSlateEnableRenderTransformFastPath.GetValueOnGameThread();
 
 	if (Visibility.IsVisible() && ParentIndex != FSlateInvalidationWidgetIndex::Invalid && !WidgetPtr->bPrepassLayoutScaleMultiplierSet)
 	{
@@ -234,15 +246,27 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 	}
 	else if (EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
 	{
-		// Skip prepass and parent invalidation - geometry hasn't changed, just the transform.
-		if (!WidgetPtr->IsVolatileIndirectly() && Visibility.IsVisible())
+		if (bRenderTransformFastPathEnabled)
 		{
-			// The render-transform fast path recomputes this widget's new accumulated transform from its parent's
-			// geometry. The invalidation list root has no parent in the list, so it can't be fast-pathed and must
-			// take a full repaint instead.
-			WidgetPtr->UpdateFlags |= ParentIndex != FSlateInvalidationWidgetIndex::Invalid ? EWidgetUpdateFlags::NeedsRenderTransform : EWidgetUpdateFlags::NeedsRepaint;
+			// Skip prepass and parent invalidation - geometry hasn't changed, just the transform.
+			if (!WidgetPtr->IsVolatileIndirectly() && Visibility.IsVisible())
+			{
+				// The render-transform fast path recomputes this widget's new accumulated transform from its parent's
+				// geometry. The invalidation list root has no parent in the list, so it can't be fast-pathed and must
+				// take a full repaint instead.
+				WidgetPtr->UpdateFlags |= ParentIndex != FSlateInvalidationWidgetIndex::Invalid
+					? EWidgetUpdateFlags::NeedsRenderTransform
+					: EWidgetUpdateFlags::NeedsRepaint;
+			}
+			bWidgetNeedsUpdate = true;
 		}
-		bWidgetNeedsUpdate = true;
+		else
+		{
+			ProcessLayoutInvalidation(UpdateList, FastWidgetPathList, Root);
+
+			bWidgetNeedsUpdate = true;
+		}
+		
 	}
 
 	return bWidgetNeedsUpdate;
