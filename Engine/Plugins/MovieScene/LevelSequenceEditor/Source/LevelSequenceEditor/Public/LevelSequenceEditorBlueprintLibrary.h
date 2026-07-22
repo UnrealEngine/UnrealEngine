@@ -257,6 +257,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void ForceUpdate();
 
+	/**
+	 * Restore all pre-animated state captured by the current Sequencer, undoing
+	 * transient evaluation side-effects so the affected objects are no longer
+	 * referenced by the evaluation. Editor sequences default to KeepState, so
+	 * closing them leaves things like AnimMixer AnimNext injections active;
+	 * calling this first releases those references (useful before deleting a
+	 * sequence, e.g. in automated tests, so ForceDeleteObjects can unload it).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void RestorePreAnimatedState();
+
 	/** Get the object bound to the given binding ID with the current level sequence editor */
 	UFUNCTION(BlueprintPure, Category="Level Sequence Editor")
 	static UE_API TArray<UObject*> GetBoundObjects(FMovieSceneObjectBindingID ObjectBinding);
@@ -354,6 +365,17 @@ public:
 	 * NOTE: Only to be called by LevelSequenceEditor::Construct.
 	 */
 	static UE_API void SetSequencer(TSharedRef<ISequencer> InSequencer);
+
+	/**
+	 * Return the editor's currently-tracked sequencer, or nullptr if no
+	 * level sequence is open. Counterpart to SetSequencer. Used by
+	 * scripting modules that need to drive the active ISequencer (e.g.
+	 * to evaluate the sequence for bone matching, root-motion baking).
+	 *
+	 * Not a UFUNCTION because ISequencer is not a Blueprint-exposed type;
+	 * intended for native C++ scripting callers.
+	 */
+	static UE_API TSharedPtr<ISequencer> GetCurrentSequencer();
 };
 
 #undef UE_API
