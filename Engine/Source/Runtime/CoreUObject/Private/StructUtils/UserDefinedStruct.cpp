@@ -495,42 +495,11 @@ uint32 UUserDefinedStruct::GetUserDefinedStructTypeHash(const void* Src, const U
 
 const uint8* UUserDefinedStruct::GetDefaultInstance() const
 {
-	auto GetLoadStatus = [](const UUserDefinedStruct* Struct) -> FString
-		{
-			FString Result;
-			if (Struct->HasAnyFlags(RF_NeedInitialization))
-			{
-				Result.Append(TEXT(" NeedInitialization"));
-			}
-			if (Struct->HasAnyFlags(RF_NeedLoad))
-			{
-				Result.Append(TEXT(" NeedLoad"));
-			}
-			if (Struct->HasAnyFlags(RF_LoadCompleted))
-			{
-				Result.Append(TEXT(" LoadComplete"));
-			}
-			if (Struct->HasAnyFlags(RF_WasLoaded))
-			{
-				Result.Append(TEXT(" WasLoaded"));
-			}
-			if (Struct->HasAnyFlags(RF_NeedPostLoad))
-			{
-				Result.Append(TEXT(" NeedPostLoad"));
-			}
-			if (Struct->HasAnyFlags(RF_NeedPostLoadSubobjects))
-			{
-				Result.Append(TEXT(" NeedPostLoadSubobjects"));
-			}
-			if (Struct->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
-			{
-				Result.Append(TEXT(" Destroyed"));
-			}
+	// Another ALT thread can access the data while the UDS is loading.
+	UUserDefinedStruct* MutableThis = const_cast<UUserDefinedStruct*>(this);
+	MutableThis->ConditionalPreload();
 
-			return Result;
-		};
-
-	if (ensureMsgf(DefaultStructInstance.IsValid(), TEXT("DefaultStructInstance is invalid for '%s'. Status:%d. Flags:%s."), *GetPathName(), (int32)Status, *GetLoadStatus(this)))
+	if (ensureMsgf(DefaultStructInstance.IsValid(), TEXT("DefaultStructInstance is invalid for '%s'."), *GetPathName()))
 	{
 		const UStruct* DefaultStruct = DefaultStructInstance.GetStruct();
 		ensureMsgf(DefaultStruct == this, TEXT("DefaultStructInstance struct mismatch: '%s' vs. '%s'"), *GetPathNameSafe(DefaultStruct),
