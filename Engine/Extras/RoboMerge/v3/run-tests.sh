@@ -116,6 +116,10 @@ sleep 15
 # Host-side port for browsing the functional-test instance. Container port stays 8877;
 # only the host publish moves, so a local dev robomerge on 8877 can run alongside the tests.
 FUNCTTEST_WEB_HOST_PORT="${FUNCTTEST_WEB_HOST_PORT:-18877}"
+# One bot per test: derive the bot pool size from tests.ts (single source of truth) so BOTNAME
+# always matches the harness's per-test assignment.
+POOL_SIZE=$(grep -oE 'const POOL_SIZE = [0-9]+' functional_tests/framework/src/tests.ts | grep -oE '[0-9]+')
+[ -n "$POOL_SIZE" ] || die "Could not read POOL_SIZE from functional_tests/framework/src/tests.ts"
 docker create -p ${FUNCTTEST_WEB_HOST_PORT}:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name robomerge_functtest --network robomerge_functtest_network \
     -e ROBO_DEV_MODE=true  \
     -e ROBO_DEV_MODE_USER=testuser1  \
@@ -131,7 +135,7 @@ docker create -p ${FUNCTTEST_WEB_HOST_PORT}:8877 -p 8811:8811 -p 25:25 -h robome
     -e ROBO_EXTERNAL_URL=http://robomerge_functtest:8877  \
     -e ROBO_WEB_SERVER_PORT=8877                          \
     -e ROBO_WATCHDOG_PORT=8877                            \
-    -e BOTNAME=ft1,ft2,ft3,ft4,targets  \
+    -e BOTNAME=$(seq 1 $POOL_SIZE | sed 's/^/ft/' | paste -sd,)  \
     -e ROBO_LOG_LEVEL=info \
     -e ROBO_SLACK_DOMAIN=http://localhost:8811 \
     -e ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN=1 \

@@ -125,8 +125,7 @@ export class CrossBotTest extends FunctionalTest {
 	}
 }
 
-// assuming this comes after CrossBotTest in the tests list, and that that
-// means they live in different bots
+// Each test has its own bot, so CrossBotTest2 always lives on a different bot from CrossBotTest.
 export class CrossBotTest2 extends FunctionalTest {
 	async setup() {
 		crossBot2 = this
