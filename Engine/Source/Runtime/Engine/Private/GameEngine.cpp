@@ -830,7 +830,7 @@ void UGameEngine::OnGPUCrash()
 {
 #if PLATFORM_WINDOWS
 	static IConsoleVariable* ScreenshotOnCrash = IConsoleManager::Get().FindConsoleVariable(TEXT("WindowsPlatformCrashContext.ScreenshotOnGPUCrash"));
-	if (GIsEditor || !ScreenshotOnCrash || !ScreenshotOnCrash->GetBool())
+	if (GIsEditor || !ScreenshotOnCrash || !ScreenshotOnCrash->GetBool() || FWindowsPlatformMisc::IsWine())
 	{
 		return;
 	}
