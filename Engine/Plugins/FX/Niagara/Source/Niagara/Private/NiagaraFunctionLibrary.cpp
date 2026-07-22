@@ -88,6 +88,11 @@ UNiagaraComponent* CreateNiagaraSystem(UNiagaraSystem* SystemTemplate, UWorld* W
 	return NiagaraComponent;
 }
 
+FOnNiagaraComponentSpawned& UNiagaraFunctionLibrary::OnNiagaraComponentSpawned()
+{
+	static FOnNiagaraComponentSpawned Delegate;
+	return Delegate;
+}
 
 UNiagaraComponent* UNiagaraFunctionLibrary::SpawnSystemAtLocation(const UObject* WorldContextObject, UNiagaraSystem* SystemTemplate, FVector SpawnLocation, FRotator SpawnRotation, FVector Scale, bool bAutoDestroy, bool bAutoActivate, ENCPoolMethod PoolingMethod, bool bPreCullCheck)
 {
@@ -150,6 +155,9 @@ UNiagaraComponent* UNiagaraFunctionLibrary::SpawnSystemAtLocationWithParams(cons
 					PSC->SetAbsolute(true, true, true);
 					PSC->SetWorldLocationAndRotation(SpawnParams.Location, SpawnParams.Rotation);
 					PSC->SetRelativeScale3D(SpawnParams.Scale);
+
+					OnNiagaraComponentSpawned().Broadcast(World, PSC);
+
 					if (SpawnParams.bAutoActivate)
 					{
 						PSC->Activate(true);
@@ -293,6 +301,8 @@ UNiagaraComponent* UNiagaraFunctionLibrary::SpawnSystemAttachedWithParams(const 
 							SetupRelativeTransforms();
 							PSC->RegisterComponentWithWorld(World);
 						}
+
+						OnNiagaraComponentSpawned().Broadcast(World, PSC);
 
 						if (SpawnParams.bAutoActivate)
 						{

@@ -17,6 +17,10 @@ class UNiagaraComponent;
 class USceneComponent;
 class UVolumeTexture;
 class UMaterialInterface;
+class UWorld;
+
+/** Delegate fired whenever a Niagara component is spawned, given the world the component is spawned into and the component itself. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNiagaraComponentSpawned, UWorld* /*World*/, UNiagaraComponent* /*Component*/);
 
 USTRUCT(MinimalAPI, BlueprintType)
 struct FNiagaraUserParameterInfo
@@ -84,6 +88,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (Keywords = "niagara System", UnsafeDuringActorConstruction = "true"))
 	static NIAGARA_API UNiagaraComponent* SpawnSystemAttachedWithParams(const FFXSystemSpawnParameters& SpawnParams);
+
+	/** Get the static delegate for when a Niagara component is spawned. Note the component may not yet be active when spawned. */
+	static NIAGARA_API FOnNiagaraComponentSpawned& OnNiagaraComponentSpawned();
 
 	/**
 	* Spawns a Niagara System at the specified world location/rotation
