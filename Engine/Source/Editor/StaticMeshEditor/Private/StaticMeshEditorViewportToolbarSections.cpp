@@ -6,6 +6,7 @@
 #include "StaticMeshEditorActions.h"
 #include "StaticMeshViewportLODCommands.h"
 #include "RayTracingDebugVisualizationMenuCommands.h"
+#include "RenderUtils.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
@@ -249,6 +250,11 @@ void UE::StaticMeshEditor::ExtendViewModesSubmenu(FName InViewModesSubmenuName)
 					if (TSharedPtr<SStaticMeshEditorViewport> StaticMeshEditorViewport =
 						StaticCastSharedPtr<SStaticMeshEditorViewport>(EditorViewportContext->Viewport.Pin()))
 					{
+						if (!IsRayTracingEnabled())
+						{
+							return;
+						}
+
 						FToolMenuSection& Section = InDynamicMenu->FindOrAddSection("ViewMode");
 						Section.AddSubMenu(
 							"RayTracingDebugSubMenu",
