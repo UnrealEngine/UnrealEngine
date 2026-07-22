@@ -77,7 +77,7 @@ bool FContentSteeringHandler::InitialSetup(FContentSteeringHandler::EStreamingPr
 		it stands to reason that in order for this to function as intended the initial "list" will need to
 		be a list and not just a single item.
 		Since it is not really against the spec since one can argue that this is just an authoring issue,
-		we allow this to be a comma or whitespace seperated list.
+		we allow this to be a comma or whitespace separated list.
 	*/
 	InitialParams.InitialDefaultCDN.ParseIntoArrayWS(CurrentCDNPriorities, TEXT(","), true);
 	if (!InitialParams.bAllowAnyPathwayNames)
@@ -811,8 +811,9 @@ void FContentSteeringHandler::AddDynamicDASHClonesToCandidateList(TArray<FSelect
 		// Clone if possible. For this we need to have the reference in the candidate list.
 		// Note: A clone may reference another clone but only if that had already been resolved. This is specified
 		//       in the HLS and DASH specification. Likewise, if the base to clone from is not known the clone is ignored.
-		for(auto& Base : InOutFromCandidates)
+		for(int32 i=0; i<InOutFromCandidates.Num(); ++i)
 		{
+			const FSelectedCandidateURL& Base(InOutFromCandidates[i]);
 			if (CurrentCloneEntries[nC].BaseId.Equals(Base.MediaURL.CDN))
 			{
 				FURL_RFC3986 baseURL;
@@ -829,11 +830,12 @@ void FContentSteeringHandler::AddDynamicDASHClonesToCandidateList(TArray<FSelect
 						baseURL.AddOrUpdateQueryParams(CurrentCloneEntries[nC].Params);
 					}
 					// Add the clone to the end of the list so it itself becomes eligible for cloning.
-					FSelectedCandidateURL& cu = InOutFromCandidates.Emplace_GetRef(Base);
+					FSelectedCandidateURL cu(Base);
 					cu.MediaURL.CDN = CurrentCloneEntries[nC].Id;
 					cu.MediaURL.URL = baseURL.Get();
 					cu.SteeringID = SteeringRequestID;
 					cu.bWasDynamicallyCloned = true;
+					InOutFromCandidates.Emplace(MoveTemp(cu));
 				}
 				break;
 			}

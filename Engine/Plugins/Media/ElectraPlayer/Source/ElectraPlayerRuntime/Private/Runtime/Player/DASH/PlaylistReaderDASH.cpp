@@ -591,7 +591,6 @@ void FPlaylistReaderDASH::EnqueueResourceRetryRequest(FResourceLoadRequestPtr In
 {
 	FScopeLock lock(&RequestsLock);
 	InRequest->ExecuteAtUTC = AtUTCTime;
-	++InRequest->Attempt;
 	PendingRequests.Emplace(MoveTemp(InRequest));
 }
 
@@ -1140,6 +1139,10 @@ FErrorDetail FPlaylistReaderDASH::GetXMLResponseString(FString& OutXMLString, FR
 	if (FromRequest.IsValid() && FromRequest->Request.IsValid())
 	{
 		TSharedPtrTS<FWaitableBuffer> ResponseBuffer = FromRequest->Request->GetResponseBuffer();
+		if (!ResponseBuffer.IsValid())
+		{
+			return CreateErrorAndLog(FString::Printf(TEXT("Invalid response buffer!")), ERRCODE_DASH_MPD_UNSUPPORTED_DOCUMENT_ENCODING);
+		}
 		int32 NumResponseBytes = ResponseBuffer->Num();
 		const uint8* ResponseBytes = (const uint8*)ResponseBuffer->GetLinearReadData();
 		// Check for potential BOMs
@@ -1575,7 +1578,7 @@ void FPlaylistReaderDASH::ManifestUpdateDownloadCompleted(FResourceLoadRequestPt
 
 	if (bSuccess || (Request->GetConnectionInfo() && Request->GetConnectionInfo()->StatusInfo.HTTPStatus == 410))
 	{
-		if (!Request->Request.IsValid() || !Request->Request->GetResponseBuffer().IsValid())
+		if (!Request->Request.IsValid())
 		{
 			return;
 		}
@@ -1720,7 +1723,10 @@ void FPlaylistReaderDASH::InitialMPDXLinkElementDownloadCompleted(FResourceLoadR
 	{
 		FString XML;
 		LastErrorDetail = GetXMLResponseString(XML, Request);
-		LastErrorDetail = ForManifest->ResolveInitialRemoteElementRequest(Request, MoveTemp(XML), bSuccess);
+		if (LastErrorDetail.IsOK())
+		{
+			LastErrorDetail = ForManifest->ResolveInitialRemoteElementRequest(Request, MoveTemp(XML), bSuccess);
+		}
 
 		// Now check if all pending requests have finished
 		if (LastErrorDetail.IsOK())

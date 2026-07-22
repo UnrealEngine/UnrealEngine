@@ -277,11 +277,15 @@ namespace DASHUrlHelpers
 					{
 						nxt.ATOComplete = bu->GetAvailabilityTimeComplete();
 					}
-					else if (!Base[nI].ATOComplete.IsSet() && bu->GetAvailabilityTimeComplete().IsSet() && Base[nI].ATOComplete.Value() != bu->GetAvailabilityTimeComplete().Value())
+					else if (bu->GetAvailabilityTimeComplete().IsSet() && Base[nI].ATOComplete.Value() != bu->GetAvailabilityTimeComplete().Value())
 					{
 						UE_LOGF(LogElectraPlayer, Warning, "Inconsistent @availabilityTimeComplete found on hierarchical <BaseURL> elements while resolving URL");
 						// Use the child element's attribute here.
 						nxt.ATOComplete = bu->GetAvailabilityTimeComplete();
+					}
+					else
+					{
+						nxt.ATOComplete = Base[nI].ATOComplete;
 					}
 				}
 			}
@@ -671,7 +675,7 @@ namespace DASHUrlHelpers
 			else if (uq->GetExtendedUrlInfoType() == FDashMPD_UrlQueryInfoType::EExtendedUrlInfoType::ExtHttpHeaderInfo)
 			{
 				FString FinalHeaderString = FinalQueryString.Replace(TEXT("&"), TEXT(", "), ESearchCase::CaseSensitive);
-				if (FinalHeaderString.Len() && TotalFinalHttpRequestHeader.Len() > 1 && TotalFinalHttpRequestHeader[0] != TCHAR(',') && TotalFinalHttpRequestHeader[1] != TCHAR(' '))
+				if (FinalHeaderString.Len() && TotalFinalHttpRequestHeader.Len() > 1 && !TotalFinalHttpRequestHeader.EndsWith(TEXT(", ")))
 				{
 					TotalFinalHttpRequestHeader.Append(TEXT(", "));
 				}
@@ -1604,13 +1608,18 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 		{
 			for(int32 nEssProp=0; nEssProp<InEssentialProperties.Num(); ++nEssProp)
 			{
+				bool bIsSupported = false;
 				// Check against a fixed list of properties we support internally.
 				for(int32 nSupportedEssProp=0; nSupportedEssProp<UE_ARRAY_COUNT(SupportedEssentialProperties); ++nSupportedEssProp)
 				{
-					if (!InEssentialProperties[nEssProp]->GetSchemeIdUri().Equals(SupportedEssentialProperties[nSupportedEssProp]))
+					if (InEssentialProperties[nEssProp]->GetSchemeIdUri().Equals(SupportedEssentialProperties[nSupportedEssProp]))
 					{
-						return false;
+						bIsSupported = true;
 					}
+				}
+				if (!bIsSupported)
+				{
+					return false;
 				}
 			}
 			return true;
@@ -3104,7 +3113,7 @@ FTimeRange FManifestDASHInternal::GetPlayTimesFromURI(IManifest::EPlaybackRangeT
 				}
 			}
 			// If the named period wasn't found use the first one.
-			if (!FromTo.Start.IsValid())
+			if (!PeriodStart.IsValid())
 			{
 				PeriodStart = Periods[0]->GetStart();
 			}

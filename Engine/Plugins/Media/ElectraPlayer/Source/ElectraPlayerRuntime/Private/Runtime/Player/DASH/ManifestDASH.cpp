@@ -2934,6 +2934,12 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		bIsUsable = false;
 		return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
 	}
+	if (SIDXBox->GetEntries().IsEmpty())
+	{
+		PostError(InPlayerSessionServices, FString::Printf(TEXT("Segment index for Representation \"%s\" is empty!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
+		bIsUsable = false;
+		return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
+	}
 
 	// The search time is period local time, thus starts at zero. In here it is all about media local time, so we need to map
 	// the search time onto the media internal timeline.
@@ -3103,11 +3109,13 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	{
 		if (InSearchOptions.SearchType == IManifest::ESearchType::Closest || InSearchOptions.SearchType == IManifest::ESearchType::Same || InSearchOptions.SearchType == IManifest::ESearchType::Before || InSearchOptions.SearchType == IManifest::ESearchType::StrictlyBefore)
 		{
-			--CurrentN;
-			CurrentD = PreviousD;
-			CurrentT = PreviousT;
-			CurrentOffset -= SIDXBox->GetEntries()[CurrentN].Size;
-			bFound = true;
+			if (--CurrentN >= 0)
+			{
+				CurrentD = PreviousD;
+				CurrentT = PreviousT;
+				CurrentOffset -= SIDXBox->GetEntries()[CurrentN].Size;
+				bFound = true;
+			}
 		}
 	}
 

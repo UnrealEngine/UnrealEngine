@@ -272,6 +272,8 @@ const TCHAR* const Const_##name = TEXT(#name)
 
 DEF_CONSTVAL(true);
 DEF_CONSTVAL(false);
+DEF_CONSTVAL(1);
+DEF_CONSTVAL(0);
 
 const TCHAR* const Scheme_urn_mpeg_dash_urlparam_2014 = TEXT("urn:mpeg:dash:urlparam:2014");
 const TCHAR* const Scheme_urn_mpeg_dash_urlparam_2016 = TEXT("urn:mpeg:dash:urlparam:2016");
@@ -1524,6 +1526,7 @@ int32 FDashMPD_PeriodType::ReplaceChildElementWithRemoteEntities(TSharedPtrTS<ID
 					// having another xlink on it. Also note that this element was brought in remotely.
 					for(int32 j=0; j<NewRootEntities.EventStreams.Num(); ++j)
 					{
+						NewRootEntities.EventStreams[j]->SetParentElement(AsShared());
 						NewRootEntities.EventStreams[j]->GetXLink().LastResolveID = NewResolveID;
 						NewRootEntities.EventStreams[j]->GetXLink().bWasRemoteEntity = true;
 					}
@@ -1547,6 +1550,7 @@ int32 FDashMPD_PeriodType::ReplaceChildElementWithRemoteEntities(TSharedPtrTS<ID
 				// having another xlink on it. Also note that this element was brought in remotely.
 				for(int32 j=0; j<NewRootEntities.SegmentLists.Num(); ++j)
 				{
+					NewRootEntities.SegmentLists[j]->SetParentElement(AsShared());
 					NewRootEntities.SegmentLists[j]->GetXLink().LastResolveID = NewResolveID;
 					NewRootEntities.SegmentLists[j]->GetXLink().bWasRemoteEntity = true;
 				}
@@ -2439,7 +2443,7 @@ bool FDashMPD_PreselectionType::ProcessAttribute(FManifestParserDASH* Builder, c
 	}
 	else if (AttrEquals(order))
 	{
-		return ParseStringAttribute(Language, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+		return ParseStringAttribute(Order, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
 	}
 	else
 	{
@@ -3214,7 +3218,6 @@ static bool RemoveXMLEntities(FManifestParserDASH* Builder, FString& InOutString
 				else
 				{
 					// Decimal.
-					Entity.RightChopInline(1, EAllowShrinking::No);
 					while(Entity.Len() > 1 && Entity[0] == TCHAR('0'))
 					{
 						Entity.RightChopInline(1, EAllowShrinking::No);
@@ -3243,12 +3246,12 @@ static bool ParseStringAttribute(FString& OutValue, FManifestParserDASH* Builder
 
 static bool ParseBooleanAttribute(bool& OutValue, FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue, int32 XmlLineNumber)
 {
-	if (StringHelpers::StringEquals(CONSTVAL(true), AttributeValue))
+	if (StringHelpers::StringEquals(CONSTVAL(true), AttributeValue) || StringHelpers::StringEquals(CONSTVAL(1), AttributeValue))
 	{
 		OutValue = true;
 		return true;
 	}
-	else if (StringHelpers::StringEquals(CONSTVAL(false), AttributeValue))
+	else if (StringHelpers::StringEquals(CONSTVAL(false), AttributeValue) || StringHelpers::StringEquals(CONSTVAL(0), AttributeValue))
 	{
 		OutValue = false;
 		return true;
@@ -3401,14 +3404,20 @@ static bool ParseRatioAttribute(FTimeFraction& OutValue, FManifestParserDASH* Bu
 {
 	FString s(AttributeValue);
 	int32 ColonPos = s.Find(TEXT(":"));
-	if (ColonPos != INDEX_NONE && ColonPos != 0 && ColonPos != s.Len())
+	if (ColonPos != INDEX_NONE)
 	{
 		int64 n=1;
 		uint32 d=1;
-		LexFromString(n, *s.Mid(0, ColonPos));
-		LexFromString(d, *s.Mid(ColonPos+1));
+		if (ColonPos > 0)
+		{
+			LexFromString(n, *s.Mid(0, ColonPos));
+		}
+		if (ColonPos+1 < s.Len())
+		{
+			LexFromString(d, *s.Mid(ColonPos+1));
+		}
 		OutValue.SetFromND(n, d);
-		return true;
+		return d != 0;
 	}
 	return false;
 }
@@ -3420,16 +3429,24 @@ static bool ParseFramerateAttribute(FTimeFraction& OutValue, FManifestParserDASH
 	int32 SlashPos = s.Find(TEXT("/"));
 	if (SlashPos == INDEX_NONE)
 	{
-		int64 n;
+		int64 n=0;
 		LexFromString(n, AttributeValue);
 		OutValue.SetFromND(n, 1);
 	}
 	else
 	{
-		int64 n;
+		if (SlashPos == 0 || SlashPos+1 == s.Len())
+		{
+			return false;
+		}
+		int64 n=0;
 		uint32 d;
 		LexFromString(n, *s.Mid(0, SlashPos));
 		LexFromString(d, *s.Mid(SlashPos+1));
+		if (d == 0)
+		{
+			return false;
+		}
 		OutValue.SetFromND(n, d);
 	}
 	return true;
