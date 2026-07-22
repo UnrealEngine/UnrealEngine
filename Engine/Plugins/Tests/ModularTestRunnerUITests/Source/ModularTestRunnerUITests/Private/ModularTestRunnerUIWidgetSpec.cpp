@@ -36,6 +36,16 @@ FReply FModularTestRunnerWindowTestAccessor::OnClickRunButton(const SModularTest
 	return Window.OnClickRunButton();
 }
 
+FText FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetRunButtonLabel();
+}
+
+bool FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(const SModularTestRunnerWindow& Window)
+{
+	return Window.IsRunButtonEnabled();
+}
+
 ECheckBoxState FModularTestRunnerWindowTestAccessor::GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 {
 	return Window.GetCheckState(Item);
@@ -810,6 +820,75 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
 			TEST_ASSERT_EQUAL_INT(TEXT("The log list grows by the appended message on data change"), Logs.Num(), LogCountBefore + 1);
 			TEST_ASSERT_EQUAL_STRING(TEXT("The appended message is the newest log line"), Logs.Last()->Text, TEXT("appended on data change"));
+		});
+	});
+
+	Describe(TEXT("RunButtonMountMode"), [this]()
+	{
+		It(TEXT("Widget_MountButtonLabelReadsMountForMountableSelection"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A mountable selection morphs the button label"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString(), TEXT("Mount (1)"));
+		});
+
+		It(TEXT("Widget_MountButtonLabelReadsRunCountOtherwise"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(Leaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("No mountable selection keeps the bare run count"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString(), TEXT("1"));
+		});
+
+		It(TEXT("Widget_MountButtonEnabledInMountMode"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
+
+			// The wall lives in MountPlugins' dispatch-busy guard, not the enable; parity with the Mount all button.
+			TEST_ASSERT_TRUE(TEXT("Mount mode enables the button in-host"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

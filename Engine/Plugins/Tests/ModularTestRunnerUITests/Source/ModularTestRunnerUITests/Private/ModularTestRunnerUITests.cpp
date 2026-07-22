@@ -925,6 +925,64 @@ void UModularTestRunnerUICheckSpec::Define()
 		});
 	});
 
+	Describe(TEXT("ComputeRunButtonMode"), [this]()
+	{
+		It(TEXT("RunButtonMode_EmptySelectionIsRunMode"), [this]()
+		{
+			const ModularTestRunnerUICore::FRunButtonMode Mode = ModularTestRunnerUICore::ComputeRunButtonMode({});
+
+			TEST_ASSERT_FALSE(TEXT("An empty selection stays in run mode"), Mode.bMountMode);
+			TEST_ASSERT_EQUAL_INT(TEXT("An empty selection counts zero mountables"), Mode.SelectedMountableCount, 0);
+		});
+
+		It(TEXT("RunButtonMode_SingleMountablePluginIsMountMode"), [this]()
+		{
+			const TSharedPtr<FTestItemBase> UnmountedPlugin = MakeShared<FPluginItem>(TEXT("Plugin"), EPluginMountState::Unmounted, FModularTestUnresolvedPluginRef(TEXT("Plugin")), true);
+
+			const ModularTestRunnerUICore::FRunButtonMode Mode = ModularTestRunnerUICore::ComputeRunButtonMode({ UnmountedPlugin });
+
+			TEST_ASSERT_TRUE(TEXT("A mountable selection flips to mount mode"), Mode.bMountMode);
+			TEST_ASSERT_EQUAL_INT(TEXT("One mountable plugin counts one"), Mode.SelectedMountableCount, 1);
+		});
+
+		It(TEXT("RunButtonMode_CountsOnlySelectedMountablePlugins"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			const TSharedPtr<FTestItemBase> FirstMountable = MakeShared<FPluginItem>(TEXT("FirstPlugin"), EPluginMountState::Unmounted, FModularTestUnresolvedPluginRef(TEXT("FirstPlugin")), true);
+			const TSharedPtr<FTestItemBase> SecondMountable = MakeShared<FPluginItem>(TEXT("SecondPlugin"), EPluginMountState::MountFailed, FModularTestUnresolvedPluginRef(TEXT("SecondPlugin")), true);
+			const TSharedPtr<FTestItemBase> MountedPlugin = MakeMountedPlugin();
+			const TSharedPtr<FTestItemBase> SuiteRow = MakeSuite(Suite);
+			const TSharedPtr<FTestItemBase> TestLeaf = MakeTestCase(Suite, Test, true);
+
+			const ModularTestRunnerUICore::FRunButtonMode Mode = ModularTestRunnerUICore::ComputeRunButtonMode({ FirstMountable, SecondMountable, MountedPlugin, SuiteRow, TestLeaf });
+
+			TEST_ASSERT_TRUE(TEXT("A mixed selection with mountables is mount mode"), Mode.bMountMode);
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the mountable plugins count"), Mode.SelectedMountableCount, 2);
+		});
+
+		It(TEXT("RunButtonMode_NoMountablesIsRunMode"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+
+			const ModularTestRunnerUICore::FRunButtonMode Mode = ModularTestRunnerUICore::ComputeRunButtonMode({ MakeMountedPlugin(), MakeSuite(Suite) });
+
+			TEST_ASSERT_FALSE(TEXT("Mounted plugins and non-plugin rows stay in run mode"), Mode.bMountMode);
+			TEST_ASSERT_EQUAL_INT(TEXT("Nothing mountable counts zero"), Mode.SelectedMountableCount, 0);
+		});
+
+		It(TEXT("RunButtonMode_RunOutranksMountableSelectionWhileRunning"), [this]()
+		{
+			ModularTestRunnerUICore::FRunButtonMode MountableMode;
+			MountableMode.bMountMode = true;
+			MountableMode.SelectedMountableCount = 1;
+
+			TEST_ASSERT_FALSE(TEXT("A live run suppresses mount mode so Stop is never hidden"), ModularTestRunnerUICore::IsEffectiveMountMode(MountableMode, true));
+			TEST_ASSERT_TRUE(TEXT("Mount mode holds when no run is in flight"), ModularTestRunnerUICore::IsEffectiveMountMode(MountableMode, false));
+		});
+	});
+
 	Describe(TEXT("BuildCheckedRunPaths"), [this]()
 	{
 		It(TEXT("RunFilter_PathExactExcludesDisplayNameTwins"), [this]()

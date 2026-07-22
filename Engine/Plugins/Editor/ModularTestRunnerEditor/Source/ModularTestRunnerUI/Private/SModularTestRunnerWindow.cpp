@@ -442,9 +442,9 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(TSharedRef<FTestLo
 TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton() const
 {
 	return SNew( SButton )
-	.ToolTipText( LOCTEXT("StartStopTests", "Start / Stop tests"))
+	.ToolTipText_Lambda([this]() { return IsInMountMode() ? LOCTEXT("MountSelectionTip", "Mount the selected plugins") : LOCTEXT("StartStopTests", "Start / Stop tests"); })
 	.OnClicked(this, &SModularTestRunnerWindow::OnClickRunButton)
-	.IsEnabled_Lambda([this]() { return ViewModel->IsRunning() || ViewModel->CanRun(); })
+	.IsEnabled(this, &SModularTestRunnerWindow::IsRunButtonEnabled)
 	[
 		SNew(SHorizontalBox)
 
@@ -464,7 +464,7 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton() const
 		.Padding(6.f, 0.f, 0.f, 0.f)
 		[
 			SNew(STextBlock)
-			.Text(this, &SModularTestRunnerWindow::OnGetCheckedTestsCount)
+			.Text(this, &SModularTestRunnerWindow::GetRunButtonLabel)
 			.ColorAndOpacity(FSlateColor::UseForeground())
 		]
 	];
@@ -508,6 +508,38 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRefreshButton() const
 FText SModularTestRunnerWindow::OnGetCheckedTestsCount() const
 {
 	return FText::AsNumber(ViewModel->GetCheckedTestItemsCount());
+}
+
+bool SModularTestRunnerWindow::IsInMountMode() const
+{
+	if (!TreeView.IsValid())
+	{
+		return false;
+	}
+
+	const ModularTestRunnerUICore::FRunButtonMode Mode = ModularTestRunnerUICore::ComputeRunButtonMode(TreeView->GetSelectedItems());
+
+	return ModularTestRunnerUICore::IsEffectiveMountMode(Mode, ViewModel->IsRunning());
+}
+
+FText SModularTestRunnerWindow::GetRunButtonLabel() const
+{
+	if (IsInMountMode())
+	{
+		return FText::Format(LOCTEXT("MountSelectionCount", "Mount ({0})"), FText::AsNumber(ModularTestRunnerUICore::ComputeRunButtonMode(TreeView->GetSelectedItems()).SelectedMountableCount));
+	}
+
+	return OnGetCheckedTestsCount();
+}
+
+bool SModularTestRunnerWindow::IsRunButtonEnabled() const
+{
+	if (IsInMountMode())
+	{
+		return !ViewModel->IsRunning() && !ViewModel->IsMountInFlight();
+	}
+
+	return ViewModel->IsRunning() || ViewModel->CanRun();
 }
 
 FText SModularTestRunnerWindow::OnGetLogMessageTitle() const
@@ -702,6 +734,12 @@ void SModularTestRunnerWindow::ReselectRebuiltItem()
 
 FReply SModularTestRunnerWindow::OnClickRunButton() const
 {
+	if (IsInMountMode())
+	{
+		ViewModel->MountPlugins(TreeView->GetSelectedItems());
+		return FReply::Handled();
+	}
+
 	if (ViewModel->IsRunning())
 	{
 		ViewModel->CancelTests();

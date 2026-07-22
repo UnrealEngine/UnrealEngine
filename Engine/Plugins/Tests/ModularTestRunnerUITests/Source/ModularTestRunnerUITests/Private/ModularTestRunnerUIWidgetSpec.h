@@ -25,6 +25,8 @@ public:
 	static FModularTestViewModel* GetViewModel(const SModularTestRunnerWindow& Window);
 	static FText OnGetCheckedTestsCount(const SModularTestRunnerWindow& Window);
 	static FReply OnClickRunButton(const SModularTestRunnerWindow& Window);
+	static FText GetRunButtonLabel(const SModularTestRunnerWindow& Window);
+	static bool IsRunButtonEnabled(const SModularTestRunnerWindow& Window);
 	static ECheckBoxState GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static FTestItemPtr GetSelectedItem(const SModularTestRunnerWindow& Window);
 	static const TArray<FTestItemPtr>& GetFilteredRootItems(const SModularTestRunnerWindow& Window);

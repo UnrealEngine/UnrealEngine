@@ -34,6 +34,16 @@ namespace ModularTestRunnerUICore
 		TSet<FString> PluginNames;
 	};
 
+	struct FRunButtonMode
+	{
+		bool bMountMode = false;
+		int32 SelectedMountableCount = 0;
+	};
+
+	MODULARTESTRUNNERUI_API FRunButtonMode ComputeRunButtonMode(const TArray<TSharedPtr<FTestItemBase>>& SelectedItems);
+
+	MODULARTESTRUNNERUI_API bool IsEffectiveMountMode(const FRunButtonMode& Mode, bool bIsRunning);
+
 	struct FPreservedTestState
 	{
 		bool bChecked = false;

@@ -446,6 +446,22 @@ namespace ModularTestRunnerUICore
 		return MountablePlugins;
 	}
 
+	FRunButtonMode ComputeRunButtonMode(const TArray<TSharedPtr<FTestItemBase>>& SelectedItems)
+	{
+		FRunButtonMode Mode;
+
+		// One definition of "mountable in selection": a second CanMount loop could drift if mount states change.
+		Mode.SelectedMountableCount = SelectMountablePlugins(SelectedItems).Num();
+		Mode.bMountMode = Mode.SelectedMountableCount > 0;
+
+		return Mode;
+	}
+
+	bool IsEffectiveMountMode(const FRunButtonMode& Mode, bool bIsRunning)
+	{
+		return Mode.bMountMode && !bIsRunning;
+	}
+
 	TArray<FPluginItem*> SelectUnmountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
 	{
 		TArray<FPluginItem*> UnmountablePlugins;

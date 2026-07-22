@@ -52,6 +52,9 @@ private:
 	TSet<FName> GetExpansionKeys() const;
 	void SetExpansionFromKeys(const TArray<TSharedPtr<FTestItemBase>>& Items, const TSet<FName>& Keys);
 	MODULARTESTRUNNERUI_API FText OnGetCheckedTestsCount() const;
+	bool IsInMountMode() const;
+	MODULARTESTRUNNERUI_API FText GetRunButtonLabel() const;
+	MODULARTESTRUNNERUI_API bool IsRunButtonEnabled() const;
 	FText OnGetLogMessageTitle() const;
 	MODULARTESTRUNNERUI_API TSharedPtr<SWidget> OnContextMenuOpening() const;
 	MODULARTESTRUNNERUI_API TSharedPtr<SWidget> OnLogContextMenuOpening() const;
