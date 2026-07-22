@@ -39,7 +39,6 @@ public:
 	virtual void FlushEvents() override;
 	
 	virtual void SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&& Attributes)  override;
-	virtual void RefreshDefaultEventAttributeValues()  override;
 	virtual TArray<FAnalyticsEventAttribute> GetDefaultEventAttributesSafe() const override;
 	virtual int32 GetDefaultEventAttributeCount() const  override;
 	virtual FAnalyticsEventAttribute GetDefaultEventAttribute(int AttributeIndex) const  override;

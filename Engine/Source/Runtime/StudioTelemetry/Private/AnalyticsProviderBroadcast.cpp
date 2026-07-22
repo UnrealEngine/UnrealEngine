@@ -208,14 +208,6 @@ void FAnalyticsProviderBroadcast::SetDefaultEventAttributes(TArray<FAnalyticsEve
 	}
 }
 
-void FAnalyticsProviderBroadcast::RefreshDefaultEventAttributeValues()
-{
-	for (TProviders::TConstIterator it(Providers); it; ++it)
-	{
-		(*it).Value->RefreshDefaultEventAttributeValues();
-	}
-}
-
 TArray<FAnalyticsEventAttribute> FAnalyticsProviderBroadcast::GetDefaultEventAttributesSafe() const
 {
 	return DefaultEventAttributes;

@@ -144,12 +144,6 @@ public:
 	virtual void SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&& Attributes) = 0;
 
 	/**
-	* Refreshes the default event attributes if they have changed. This can be used to refresh 
-	* default attributes that are set using environmental variables, config files etc.
-	*/
-	virtual void RefreshDefaultEventAttributeValues() {}
-
-	/**
 	 * @return the current array of default attributes.
 	 */
 	virtual TArray<FAnalyticsEventAttribute> GetDefaultEventAttributesSafe() const = 0;
