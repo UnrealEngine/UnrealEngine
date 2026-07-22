@@ -12,13 +12,14 @@ struct FJiraIssue
 	GENERATED_BODY()
 
 	FJiraIssue() = default;
-	FJiraIssue(const FString& InKey, const FString& InSummary, const FString& InLink, const FString& InDescription, const FString& InPriority, const FString& InStatus, const FString& InIssueType) :
+	FJiraIssue(const FString& InKey, const FString& InSummary, const FString& InLink, const FString& InDescription, const FString& InPriority, const FString& InStatus, const FString& InStatusCategoryKey, const FString& InIssueType) :
 		Key(InKey),
 		Summary(InSummary),
 		Link(InLink),
 		Description(InDescription),
 		Priority(InPriority),
 		Status(InStatus),
+		StatusCategoryKey(InStatusCategoryKey),
 		IssueType(InIssueType)
 	{
 	}
@@ -39,6 +40,9 @@ struct FJiraIssue
 
 	UPROPERTY()
 	FString Status;
+
+	UPROPERTY()
+	FString StatusCategoryKey;
 
 	UPROPERTY()
 	FString IssueType;

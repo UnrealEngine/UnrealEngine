@@ -29,12 +29,6 @@ namespace JiraIssuesColumns
 	static const FName Summary("Summary");
 };
 
-constexpr const TCHAR* FilteredStatus[] = {
-	TEXT("Closed"),
-	TEXT("Done"),
-	TEXT("Work Complete"),
-};
-
 void SJiraWidget::Construct(const FArguments& InArgs)
 {
 	ModelInterface = InArgs._ModelInterface;
@@ -669,18 +663,7 @@ void SJiraWidget::ApplyFilter(const FString& InText)
 	
 	JiraIssuesFiltered = JiraIssues.FilterByPredicate([this](const TSharedPtr<FJiraIssue>& Issue) -> bool
 	{
-		if(!bIncludeClosedJira)
-		{
-			for(const TCHAR* status : FilteredStatus)
-			{
-				if(Issue->Status.Equals(status))
-				{
-					return false;
-				}
-			}
-		}
-
-		if(Issue->Status.Equals("Closed") && !bIncludeClosedJira)
+		if(!bIncludeClosedJira && Issue->StatusCategoryKey.Equals(TEXT("done"), ESearchCase::IgnoreCase))
 		{
 			return false;
 		}

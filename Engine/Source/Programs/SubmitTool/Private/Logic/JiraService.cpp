@@ -277,6 +277,7 @@ bool FJiraService::ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, 
 		FString Description{ "" };
 		FString PriorityName{ "" };
 		FString StatusName{ "" };
+		FString StatusCategoryKey{ "" };
 		FString IssueTypeName{ "" };
 
 		InJsonObject->Get()->TryGetStringField(TEXT("key"), Key);
@@ -304,6 +305,15 @@ bool FJiraService::ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, 
 					if(StatusObject->IsValid())
 					{
 						StatusObject->Get()->TryGetStringField(TEXT("name"), StatusName);
+
+						const TSharedPtr<FJsonObject>* StatusCategoryObject;
+						if(StatusObject->Get()->TryGetObjectField(TEXT("statusCategory"), StatusCategoryObject))
+						{
+							if(StatusCategoryObject->IsValid())
+							{
+								StatusCategoryObject->Get()->TryGetStringField(TEXT("key"), StatusCategoryKey);
+							}
+						}
 					}
 				}
 
@@ -321,14 +331,14 @@ bool FJiraService::ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, 
 		if(!Key.IsEmpty() && !this->JiraIssues.Contains(Key))
 		{
 			FString Link = Definition.ServerAddress + TEXT("/browse/") + Key;
-			OutJiraIssue = FJiraIssue(Key, Summary, Link, Description, PriorityName, StatusName, IssueTypeName);
+			OutJiraIssue = FJiraIssue(Key, Summary, Link, Description, PriorityName, StatusName, StatusCategoryKey, IssueTypeName);
 			return true;
 		}
 	}
 	return false;
 }
 
-constexpr int JiraIssuesDatVersion = 1;
+constexpr int JiraIssuesDatVersion = 2;
 void FJiraService::SaveJiraIssues() const
 {
 	FArchive* File = IFileManager::Get().CreateFileWriter(*GetJiraIssuesFilepath(), EFileWrite::FILEWRITE_EvenIfReadOnly);
