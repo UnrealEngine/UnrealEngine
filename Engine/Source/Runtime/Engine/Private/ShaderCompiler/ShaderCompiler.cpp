@@ -269,6 +269,11 @@ namespace GlobalShaderCookStats
 }
 #endif
 
+#if WITH_EDITOR
+/** Blocks until all in-flight async material shader-map DDC key validations complete, asserting on any mismatch. */
+ENGINE_API void WaitForPendingMaterialShaderMapDDCKeyValidations();
+#endif
+
 const FGuid& GetGlobalShaderMapDDCGuid()
 {
 	static FGuid GlobalShaderMapDDCGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().GLOBALSHADERMAP_DERIVEDDATA_VER);
@@ -2900,6 +2905,11 @@ void FShaderCompilingManager::FinishAllCompilation()
 	const double EndTime = FPlatformTime::Seconds();
 
 	UpdateNumRemainingAssets();
+
+#if WITH_EDITOR
+	// Join any async material shader-map DDC key validations kicked off during DDC loads; asserts on mismatch.
+	WaitForPendingMaterialShaderMapDDCKeyValidations();
+#endif
 
 	UE_LOGF(LogShaders, Verbose, "FinishAllCompilation %.3fs", (float)(EndTime - StartTime));
 }

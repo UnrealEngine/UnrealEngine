@@ -2,6 +2,7 @@
 
 #include "MaterialShader.h"
 
+#include "HAL/PlatformProcess.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "ShaderCacheSandbox.h"
@@ -48,6 +49,7 @@
 #if WITH_EDITOR
 #include "Algo/Sort.h"
 #include "Containers/AnsiString.h"
+#include "Tasks/Task.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
@@ -86,6 +88,21 @@ static TAutoConsoleVariable<FString> CVarShaderCompilerDebugDDCKeyAsset(
 	TEXT("if set, assets containing this name will print their full DDC key hash information when requested"),
 	ECVF_Default
 );
+
+static TAutoConsoleVariable<bool> CVarValidateMaterialShaderMapDDCKeys(
+	TEXT("r.MaterialShaderMap.ValidateDDCKeys"),
+	true,
+	TEXT("If enabled, every material shader map deserialized from the derived data cache has its key recomputed ")
+	TEXT("from the deserialized data and verified against the request key, to catch cache corruption. The recompute ")
+	TEXT("runs asynchronously on a worker task and is joined during FShaderCompilingManager::FinishAllCompilation."),
+	ECVF_Default
+);
+
+namespace MaterialShaderMapKeyValidation
+{
+	static std::atomic<int32> PendingCount = 0;
+	static std::atomic<bool> bMismatchDetected = false;
+}
 #endif // WITH_EDITOR
 
 #if ENABLE_COOK_STATS
@@ -2122,14 +2139,36 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 
 			check(Material != nullptr);
 
-			const FUtf8String InDataKey = GetMaterialShaderMapKeyString(ShaderMap->GetShaderMapId(), FConservativeShaderParameters(Material), Platform, true);
-
-			if (InDataKey != DataKey)
+			if (CVarValidateMaterialShaderMapDDCKeys.GetValueOnAnyThread())
 			{
-				UE_LOGF(LogMaterial, Warning, "Shader map key recomputed from DDC data: %s", *InDataKey);
-				UE_LOGF(LogMaterial, Warning, "Shader map key from request: %s", *DataKey);
-				UE_LOGF(LogMaterial, Warning, "Cached data size %llu", BytesReceived);
-				checkf(false, TEXT("DDC key constructed from deserialized shadermap does not match request key!"));
+				// Recompute the key from the deserialized data and compare it to the request key, to catch cache
+				// corruption. The rebuild (RecordOrEmit / AppendShaderDependencies) is expensive, so snapshot the
+				// inputs by value and run it on a worker task; the result is joined in FinishAllCompilation. All
+				// captures are self-contained values (FConservativeShaderParameters snapshots the material), so the
+				// task touches no live UObject.
+
+				FMaterialShaderMapId ShaderMapIdSnapshot = ShaderMap->GetShaderMapId();
+				FConservativeShaderParameters ParametersSnapshot(Material);
+				const EShaderPlatform PlatformSnapshot = Platform;
+				FUtf8String ExpectedKey = DataKey;
+				FString AssetName = Material->GetAssetName();
+
+				// Launched task tracked only via the atomic PendingCount, joined in FinishAllCompilation.
+
+				MaterialShaderMapKeyValidation::PendingCount.fetch_add(1, std::memory_order_relaxed);
+			
+				UE::Tasks::Launch(UE_SOURCE_LOCATION,
+					[ShaderMapIdSnapshot = MoveTemp(ShaderMapIdSnapshot), ParametersSnapshot = MoveTemp(ParametersSnapshot),
+					 PlatformSnapshot, ExpectedKey = MoveTemp(ExpectedKey), AssetName = MoveTemp(AssetName)]() mutable
+					{
+						const FUtf8String RecomputedKey = GetMaterialShaderMapKeyString(ShaderMapIdSnapshot, ParametersSnapshot, PlatformSnapshot, true);
+						if (RecomputedKey != ExpectedKey)
+						{
+							UE_LOGF(LogMaterial, Error, "DDC key recomputed from deserialized shadermap does not match request key for %ls.\n  Recomputed: %s\n  Request:    %s", *AssetName, *RecomputedKey, *ExpectedKey);
+							MaterialShaderMapKeyValidation::bMismatchDetected.store(true, std::memory_order_relaxed);
+						}
+						MaterialShaderMapKeyValidation::PendingCount.fetch_sub(1, std::memory_order_release);
+					});
 			}
 
 			// Register in the global map
@@ -2152,6 +2191,18 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 		return ShaderMap;
 	}
 };
+
+void WaitForPendingMaterialShaderMapDDCKeyValidations()
+{
+	// Spin until every launched validation task has decremented the count, sleeping briefly so the game
+	// thread yields rather than busy-waits. The acquire load pairs with each task's release decrement, so
+	// on observing zero this thread sees every task's mismatch store.
+	while (MaterialShaderMapKeyValidation::PendingCount.load(std::memory_order_acquire) > 0)
+	{
+		FPlatformProcess::Sleep(0.001f);
+	}
+	checkf(!MaterialShaderMapKeyValidation::bMismatchDetected.load(std::memory_order_relaxed), TEXT("A material shader map DDC key recomputed from deserialized data did not match its request key; see the log for the mismatching asset(s)."));
+}
 
 TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadFromDerivedDataCache(const FMaterial* Material, const FMaterialShaderMapId& ShaderMapId, EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, TRefCountPtr<FMaterialShaderMap>& InShaderMap, FString& OutDDCKeyDesc)
 {
