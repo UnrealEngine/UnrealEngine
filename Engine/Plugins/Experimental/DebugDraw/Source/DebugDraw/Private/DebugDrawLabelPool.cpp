@@ -26,10 +26,10 @@ namespace UE::DebugDraw
  */
 struct FLabelEntry
 {
-	FVector WorldLocation = FVector::ZeroVector;
 	FColor Color = FColor::White;
 	int32 DescriptionLen = 0;
-	// Per-entry footprint ~544 B (24 FVector + 4 FColor + 4 DescriptionLen + 256 * 2 Description; TCHAR is 2 B on all UE platforms - Windows wchar_t and Linux/Mac/Android char16_t via PLATFORM_TCHAR_IS_CHAR16).
+	// Per-entry footprint ~520 B (4 FColor + 4 DescriptionLen + 256 * 2 Description; TCHAR is 2 B on all UE platforms).
+	// The world position lives in FLabelPool::Positions, parallel to Storage, so the cull loop strides 24 B contiguous positions instead of these string-dominated entries.
 	static constexpr int32 InlineDescriptionMax = 256;
 	TCHAR Description[InlineDescriptionMax] = {};
 };
@@ -67,12 +67,16 @@ public:
 
 private:
 	TArray<FLabelEntry> Storage;
+	// Hot cull fields, parallel to Storage: the distance + frustum loop only touches Positions and PreCulledFlags.
+	TArray<FVector> Positions;
 	TArray<uint8> PreCulledFlags;
 	// Cache-line aligned; bOverflowed shares the line (false sharing only on overflow, rare in practice).
 	alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
 	std::atomic<int32> bOverflowed{ 0 };
-	// (DistSq, StorageIndex) pairs: sort moves 16 B records instead of full ~544 B FLabelEntry copies.
+	// (DistSq, StorageIndex) pairs: sort moves 16 B records instead of full ~520 B FLabelEntry copies.
 	TArray<TPair<double, int32>> Staging;
+	// Persistent top-N scratch for EndFrameSnapshot; a local would heap-allocate every frame once MaxLabelsKept exceeds any inline capacity.
+	TArray<TPair<double, int32>> KeptScratch;
 	int32 LastFrameDemand = 0;
 	int32 LastFrameKept = 0;
 };
@@ -111,7 +115,7 @@ namespace Private
 	// Soft minimum so UE.DebugDraw.Label.MaxSlots=0 does not disable labels entirely.
 	constexpr int32 MinPoolSize = 64;
 
-	// Upper bound on auto-grow. Worst-case Storage residency at full clamp ~ 136 MB (256K * ~544 B per entry; TCHAR is 2 B on all UE platforms).
+	// Upper bound on auto-grow. Worst-case residency at full clamp ~ 136 MB (256K * ~545 B per slot across Storage + Positions + PreCulledFlags; TCHAR is 2 B on all UE platforms).
 	constexpr int32 MaxPoolSize = 256 * 1024;
 
 	FLabelPool GLabelPool;
@@ -137,6 +141,7 @@ void FLabelPool::Init(const int32 MaxLabels)
 	const int32 Clamped = FMath::Max(MaxLabels, Private::MinPoolSize);
 	// Zero-init so an AutoRTFM rollback on a never-yet-written slot restores deterministic zeros (DescriptionLen=0 -> Drain reads an empty FStringView) instead of uninitialized memory.
 	Storage.SetNumZeroed(Clamped);
+	Positions.SetNumZeroed(Clamped);
 	PreCulledFlags.SetNumZeroed(Clamped);
 
 	WriteCursor.store(0, std::memory_order_relaxed);
@@ -175,6 +180,7 @@ int32 FLabelPool::AutoGrowIfNeeded(const int32 ObservedDemand)
 		return 0;
 	}
 	Storage.SetNumZeroed(NewCap);
+	Positions.SetNumZeroed(NewCap);
 	PreCulledFlags.SetNumZeroed(NewCap);
 
 	Private::GMaxLabelSlots = NewCap;
@@ -183,7 +189,8 @@ int32 FLabelPool::AutoGrowIfNeeded(const int32 ObservedDemand)
 
 void FLabelPool::Add(const FVector& WorldLocation, const FColor& Color, const FStringView Description, const EFrustumCullPolicy FrustumCullPolicy)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_LabelPool_Add);
+	// No CPU-profiler scope here: this is the any-thread hot path and the per-call scope cost rivals the memcpy of real work.
+	// The batched EndFrameSnapshot / DrainViaShaderText scopes cover the pool in captures.
 
 	// Mirrors UE::DebugDraw::ReserveLineSlots' AutoRTFM pattern: the slot reservation is not rolled back on abort.
 	const int32 Slot = AutoRTFM::Open([this]() -> int32
@@ -204,9 +211,9 @@ void FLabelPool::Add(const FVector& WorldLocation, const FColor& Color, const FS
 	}
 
 	PreCulledFlags[Slot] = (FrustumCullPolicy == EFrustumCullPolicy::Skip) ? 1 : 0;
+	Positions[Slot] = WorldLocation;
 
 	FLabelEntry& Entry = Storage[Slot];
-	Entry.WorldLocation = WorldLocation;
 	Entry.Color = Color;
 
 	const int32 Copy = FMath::Min(Description.Len(), FLabelEntry::InlineDescriptionMax - 1);
@@ -246,13 +253,13 @@ void FLabelPool::EndFrameSnapshot(const FFrameContext& FrameContext, const int32
 	Staging.Reserve(Count);
 	for (int32 Idx = 0; Idx < Count; ++Idx)
 	{
-		const FLabelEntry& Src = Storage[Idx];
-		const double DistSq = FVector::DistSquared(Src.WorldLocation, CameraLocation);
+		const FVector& Position = Positions[Idx];
+		const double DistSq = FVector::DistSquared(Position, CameraLocation);
 		if (MaxDistanceSq > 0.0 && DistSq > MaxDistanceSq)
 		{
 			continue;
 		}
-		if (PreCulledFlags[Idx] == 0 && !FrameContext.IsInFrustum(Src.WorldLocation))
+		if (PreCulledFlags[Idx] == 0 && !FrameContext.IsInFrustum(Position))
 		{
 			continue;
 		}
@@ -268,17 +275,17 @@ void FLabelPool::EndFrameSnapshot(const FFrameContext& FrameContext, const int32
 	{
 		Staging.Heapify(LessByDistSq);
 
-		TArray<TPair<double, int32>, TInlineAllocator<256>> Kept;
-		Kept.Reserve(MaxLabelsKept);
+		KeptScratch.Reset();
+		KeptScratch.Reserve(MaxLabelsKept);
 		for (int32 Idx = 0; Idx < MaxLabelsKept; ++Idx)
 		{
 			TPair<double, int32> Top;
 			Staging.HeapPop(Top, LessByDistSq, EAllowShrinking::No);
-			Kept.Add(MoveTemp(Top));
+			KeptScratch.Add(MoveTemp(Top));
 		}
 
-		Staging.Reset();
-		Staging.Append(Kept);
+		// Swap instead of copy-back: both arrays are persistent members, so capacities stabilize after the first capped frame.
+		Swap(Staging, KeptScratch);
 	}
 	else
 	{
@@ -320,7 +327,7 @@ void FLabelPool::DrainViaShaderText(const float ScreenSizePx)
 			? EFrustumCullPolicy::Skip
 			: EFrustumCullPolicy::Apply;
 		// Fully qualified to disambiguate from any 'Text' symbol the unity build may pull into scope.
-		UE::DebugDraw::Text(Entry.WorldLocation, DescView, Entry.Color, ScreenSizePx, EDepthTest::AlwaysOnTop, FVector2f::ZeroVector, FColor::Black, EntryCullPolicy);
+		UE::DebugDraw::Text(Positions[Pair.Value], DescView, Entry.Color, ScreenSizePx, EDepthTest::AlwaysOnTop, FVector2f::ZeroVector, FColor::Black, EntryCullPolicy);
 	}
 
 	Staging.Reset();
