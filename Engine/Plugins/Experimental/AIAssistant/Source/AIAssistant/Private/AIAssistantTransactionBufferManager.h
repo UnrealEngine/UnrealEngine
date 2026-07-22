@@ -17,14 +17,14 @@ public:
 	//
 	// @param BufferName Name of the transaction buffer to retrieve
 	// @return The transaction buffer if found, nullptr otherwise
-	static TObjectPtr<UTransBuffer> GetTransactionBuffer(const FString& BufferName);
+	static TObjectPtr<UTransBuffer> GetTransactionBuffer(FName BufferName);
 
 	// Create a new transaction buffer with the given name.
 	// If a buffer with this name already exists, returns the existing buffer.
 	//
 	// @param BufferName Unique name for the transaction buffer
 	// @return The created or existing transaction buffer
-	static TObjectPtr<UTransBuffer> GetOrCreateTransactionBuffer(const FString& BufferName);
+	static TObjectPtr<UTransBuffer> GetOrCreateTransactionBuffer(FName BufferName);
 
 	// Register an externally constructed transaction buffer (e.g. a UTransBuffer
 	// subclass) under a name. The buffer is rooted and initialized with the same
@@ -35,15 +35,15 @@ public:
 	// @param Buffer Uninitialized buffer to register
 	// @return True if registered; false for null buffers, taken names, or a
 	//         buffer that is already registered under another name
-	static bool RegisterTransactionBuffer(const FString& BufferName, UTransBuffer* Buffer);
-	
+	static bool RegisterTransactionBuffer(FName BufferName, UTransBuffer* Buffer);
+
 	// Destroy a transaction buffer by name.
 	// Removes it from the registry and releases the root reference.
 	// Cannot destroy a buffer that is currently active as an override.
 	//
 	// @param BufferName Name of the transaction buffer to destroy
 	// @return True if the buffer was destroyed, false if not found or currently active
-	static bool DestroyTransactionBuffer(const FString& BufferName);
+	static bool DestroyTransactionBuffer(FName BufferName);
 
 	// Shutdown and cleanup all transaction buffers.
 	// Should be called during module shutdown.
