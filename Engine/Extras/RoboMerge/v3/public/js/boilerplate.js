@@ -1772,10 +1772,9 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 				window.location.href = unlockFilesRequest;
 			}, `Unlock files blocking ${conflict.cl} in ${conflict.target}`);
 			
-			// Can only create shelves for merge conflicts and commit failures
-			if (conflict.kind !== 'Merge conflict' &&
-				conflict.kind !== 'Commit failure' &&
-				conflict.kind !== 'Transfer error') {
+			const ops = conflict.ops || {}
+
+			if (!ops.shelf) {
 				shelfOption.addClass("disabled")
 				shelfOption.off('click')
 				// Bootstrap magic converts 'title' to 'data-original-title'
@@ -1784,8 +1783,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 
 			dropdownEntries.push(shelfOption)
 
-			// Can only perform stomps for merge conflicts
-			if (conflict.kind === 'Merge conflict') {
+			if (ops.stomp) {
 				dropdownEntries.push(stompOption)
 			}
 			else {
@@ -1794,7 +1792,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 				stompOption.attr('data-original-title', `Stomp not available for ${conflict.kind.toLowerCase()}.`)
 			}
 
-			if (conflict.kind === 'Exclusive check-out') {
+			if (ops.unlock) {
 				dropdownEntries.push(unlockOption)
 			}
 			else {

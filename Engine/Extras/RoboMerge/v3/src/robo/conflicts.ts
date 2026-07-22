@@ -3,7 +3,7 @@
 import { ContextualLogger } from 'common/logger';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, branchesMatch, ExclusiveLockInfo } from './branch-interfaces';
 import { ChangeInfo, ForcedCl, resolveBranchArg } from './branch-interfaces';
-import { ConflictStatusFields } from './status-types';
+import { computeBlockageOps, ConflictStatusFields } from './status-types';
 import { PersistentConflict, PersistentConflictToString, Resolution } from './conflict-interfaces';
 import { EdgeBot } from './edgebot';
 import { BotEventHandler, BotEventTriggers } from './events';
@@ -544,6 +544,7 @@ export class Conflicts {
 			conflictObj.disableStompReason = conflict.disableStompReason
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
+			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName })
 
 			if (slackMessages) {
 				const messages = await slackMessages.findAll(conflict.cl, conflict.targetBranchName || conflict.kind)

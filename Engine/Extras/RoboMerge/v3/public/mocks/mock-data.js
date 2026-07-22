@@ -188,7 +188,8 @@
 				kind: 'Merge conflict',
 				author: 'user.two',
 				owner: 'user.two',
-				slackLinks: ['https://example.slack.com/archives/C123/p1700000000000000']
+				slackLinks: ['https://example.slack.com/archives/C123/p1700000000000000'],
+				ops: { acknowledge: true, shelf: true, stomp: true, skip: true, unlock: false }
 			}],
 			tick_count: 500,
 			edges: {
@@ -231,7 +232,8 @@
 			conflicts: [{
 				cl: 53_730_055, sourceCl: 53_730_055, target: 'Partner',
 				kind: 'Exclusive check-out', author: 'user.three', owner: 'user.three',
-				slackLinks: []
+				slackLinks: [],
+				ops: { acknowledge: true, shelf: false, stomp: false, skip: true, unlock: true }
 			}],
 			tick_count: 410,
 			edges: {
@@ -271,7 +273,8 @@
 			conflicts: [{
 				cl: 52_603_958, sourceCl: 52_603_958,
 				kind: 'Syntax error', author: 'user.five', owner: 'user.five',
-				slackLinks: []
+				slackLinks: [],
+				ops: { acknowledge: true, shelf: false, stomp: false, skip: false, unlock: false }
 			}],
 			tick_count: 380,
 			edges: {}
