@@ -323,7 +323,10 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatusAfterRW()
 			break;
 
 		default:
-			VerifyWinResult(false, TEXT("During UpdateAsyncStatusAfterRW()"), LastError);
+			// Filter drivers can complete pipe IO with arbitrary statuses (including ones that map back to ERROR_SUCCESS); treat any unexpected completion as a lost pipe
+			UE_LOGF(LogWindows, Warning, "Named pipe read/write failed with unexpected error %u, treating the pipe as closed", LastError);
+			State = State_ErrorPipeClosedUnexpectedly;
+			LogInternals("UpdateAsyncStatusAfterRW unexpected error code");
 			break;
 	}
 
@@ -367,9 +370,11 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatus()
 							return false;
 
 						default:
+							// Filter drivers can complete pipe IO with arbitrary statuses (including ones that map back to ERROR_SUCCESS); treat any unexpected completion as a lost pipe
+							UE_LOGF(LogWindows, Warning, "Named pipe overlapped IO failed with unexpected error %u (overlapped status 0x%08llX), treating the pipe as closed", LastError, static_cast<uint64>(Overlapped.Internal));
+							State = State_ErrorPipeClosedUnexpectedly;
 							LogInternals("UpdateAsyncStatus unexpected error code");
-							VerifyWinResult(false, TEXT("During UpdateAsyncStatus()"), LastError);
-							break;
+							return false;
 					}
 				}
 			}
