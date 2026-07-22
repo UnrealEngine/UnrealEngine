@@ -6,7 +6,7 @@
 #include "Styling/AppStyle.h"
 #include "TedsQueryStackInterfaces.h"
 #include "TedsRowMergeNode.h"
-#include "QueryStack/AddParentHierarchyRowsNode.h"
+#include "QueryStack/HierarchyAncestorsNode.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/STedsFilterBar.h"
 #include "Widgets/STedsSearchBox.h"
@@ -416,8 +416,8 @@ namespace UE::Editor::DataStorage
 			if(Storage)
 			{
 				TSharedPtr<QueryStack::IRowNode> HierarchyNode =
-					MakeShared<QueryStack::FAddParentHierarchyRowNode>(
-						Storage,
+					MakeShared<QueryStack::FHierarchyAncestorsNode>(
+						*Storage,
 						HierarchyInterface,
 						*QueryStack);
 				// Merge with a repeating approach with the original query node so we can make sure that we aren't adding back parents 
