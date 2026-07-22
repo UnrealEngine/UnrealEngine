@@ -9217,16 +9217,6 @@ void URigHierarchy::PropagateDirtyFlagsImpl(FRigTransformElement* InTransformEle
 
 void URigHierarchy::CleanupInvalidCaches()
 {
-	// Skip while still loading. Blueprint class regeneration (IControlRigEditorAssetInterface::
-	// OnRegeneratedClass) calls this during FinalizeBlueprint, inside FlushAsyncLoading, before
-	// this hierarchy's PostLoad has run. Copying a not-yet-PostLoaded source reads unfinalized
-	// keys (a dangling key when a dynamic import failed to resolve). PostLoad re-invokes this
-	// after ConditionalPostLoad clears RF_NeedPostLoad, so the cleanup is deferred, not lost.
-	if (HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-	{
-		return;
-	}
-	
 	// create a copy of this hierarchy and pre compute all transforms
 	bool bHierarchyWasCreatedDuringCleanup = false;
 	if(!IsValid(HierarchyForCacheValidation))
