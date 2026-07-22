@@ -53,6 +53,12 @@ namespace UnrealBuildTool
 		public string ToolChainVersion { get; set; }
 
 		/// <summary>
+		/// EpicClang build id, appended to the command version so the local cache invalidates when the build changes even if its version does not.
+		/// Empty for other compilers.
+		/// </summary>
+		public string CompilerBuildId { get; set; } = String.Empty;
+
+		/// <summary>
 		/// Source file to compile
 		/// </summary>
 		public FileItem? SourceFile { get; set; }
@@ -325,9 +331,10 @@ namespace UnrealBuildTool
 
 		/// <inheritdoc/>
 		string IExternalAction.CommandVersion =>
-			CompilerType.IsMSVC()
+			(CompilerType.IsMSVC()
 				? CompilerVersion
-				: $"{CompilerType} {CompilerVersion} MSVC {ToolChainVersion}";
+				: $"{CompilerType} {CompilerVersion} MSVC {ToolChainVersion}")
+			+ (String.IsNullOrEmpty(CompilerBuildId) ? "" : $" {CompilerBuildId}");
 
 		#endregion
 
@@ -341,6 +348,7 @@ namespace UnrealBuildTool
 			CompilerType = environment.Compiler;
 			CompilerVersion = environment.CompilerVersion.ToString();
 			ToolChainVersion = environment.ToolChainVersion.ToString();
+			CompilerBuildId = environment.CompilerBuildId ?? String.Empty;
 
 			RootPaths = new();
 		}
@@ -357,6 +365,7 @@ namespace UnrealBuildTool
 			CompilerType = inAction.CompilerType;
 			CompilerVersion = inAction.CompilerVersion;
 			ToolChainVersion = inAction.ToolChainVersion;
+			CompilerBuildId = inAction.CompilerBuildId;
 			SourceFile = inAction.SourceFile;
 			ObjectFile = inAction.ObjectFile;
 			AssemblyFile = inAction.AssemblyFile;
@@ -403,6 +412,7 @@ namespace UnrealBuildTool
 			CompilerType = (WindowsCompiler)reader.ReadInt();
 			CompilerVersion = reader.ReadString()!;
 			ToolChainVersion = reader.ReadString()!;
+			CompilerBuildId = reader.ReadString()!;
 			SourceFile = reader.ReadFileItem();
 			ObjectFile = reader.ReadFileItem();
 			AssemblyFile = reader.ReadFileItem();
@@ -482,6 +492,7 @@ namespace UnrealBuildTool
 			writer.WriteInt((int)CompilerType);
 			writer.WriteString(CompilerVersion);
 			writer.WriteString(ToolChainVersion);
+			writer.WriteString(CompilerBuildId);
 			writer.WriteFileItem(SourceFile);
 			writer.WriteFileItem(ObjectFile);
 			writer.WriteFileItem(AssemblyFile);

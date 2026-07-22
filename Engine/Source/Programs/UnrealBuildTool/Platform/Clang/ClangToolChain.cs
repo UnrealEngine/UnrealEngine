@@ -152,6 +152,11 @@ namespace UnrealBuildTool
 			public FileReference Clang { get; init; }
 			public FileReference Archiver { get; init; }
 
+			/// <summary>
+			/// EpicClang build id that distinguishes builds reporting the same ClangVersion, folded into the cache keys, or null for other compilers.
+			/// </summary>
+			public string? CompilerBuildId { get; set; }
+
 			public Version ClangVersion => LazyClangVersion.Value;
 			public string ClangVersionString => LazyClangVersionString.Value;
 			public string ArchiverVersionString => LazyArchiverVersionString.Value;
@@ -355,6 +360,10 @@ namespace UnrealBuildTool
 				{
 					string contents = FileReference.ReadAllText(versionFile).ReplaceLineEndings("-").Trim();
 					pathHash = $"{pathHash}-{contents}";
+				}
+				if (LazyInfo.Value.CompilerBuildId != null)
+				{
+					pathHash = $"{pathHash}-{LazyInfo.Value.CompilerBuildId}";
 				}
 				EpicGames.UBA.Utils.RegisterPathHash(LazyInfo.Value.BasePath, pathHash);
 			}
@@ -1523,7 +1532,7 @@ namespace UnrealBuildTool
 
 			CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			CompileAction.CommandPath = Info.Clang;
-			CompileAction.CommandVersion = Info.ClangVersionString;
+			CompileAction.CommandVersion = Info.CompilerBuildId != null ? $"{Info.ClangVersionString} {Info.CompilerBuildId}" : Info.ClangVersionString;
 			if (bAllowUbaCompression)
 			{
 				CompileAction.CommandVersion = $"{CompileAction.CommandVersion} Compressed";

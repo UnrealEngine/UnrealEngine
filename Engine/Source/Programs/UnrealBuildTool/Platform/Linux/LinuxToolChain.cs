@@ -206,6 +206,7 @@ namespace UnrealBuildTool
 
 				// if we have RTFMCompiler enabled switch the compiler but leave the sysroot to use our toolchain
 				// this *shouldnt* cause issues as these compiler should ideally be the same version
+				DirectoryReference? EpicClangVersionDir = null;
 				if (Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
 				{
 					// Use the same clang version as the regular non-instrumented compiler.
@@ -215,6 +216,7 @@ namespace UnrealBuildTool
 					// where hostArch is the running host's architecture ("x64" / "arm64").
 					string HostArch = UnrealArch.Host.Value.bIsX64 ? "x64" : "arm64";
 					DirectoryReference EpicClangRoot = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang", MajorVersion);
+					EpicClangVersionDir = EpicClangRoot;
 					DirectoryReference EpicClangDir = DirectoryReference.Combine(EpicClangRoot, "bin", HostArch);
 					if (!DirectoryReference.Exists(EpicClangDir))
 					{
@@ -242,7 +244,12 @@ namespace UnrealBuildTool
 
 				bIsCrossCompiling = true;
 
-				return new LinuxToolChainInfo(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
+				LinuxToolChainInfo ToolChainInfo = new LinuxToolChainInfo(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
+				if (EpicClangVersionDir != null)
+				{
+					ToolChainInfo.CompilerBuildId = EpicClangVersion.TryReadBuildId(EpicClangVersionDir, ToolChainInfo.ClangVersion.ToString(), "EpicClang", Logger);
+				}
+				return ToolChainInfo;
 			}
 		}
 
@@ -1166,7 +1173,7 @@ namespace UnrealBuildTool
 			}
 
 			// because the logic choosing between lld and ld is somewhat messy atm (lld fails to link .DSO due to bugs), make the name of the linker clear
-			LinkAction.CommandVersion = Info.ClangVersionString;
+			LinkAction.CommandVersion = Info.CompilerBuildId != null ? $"{Info.ClangVersionString} {Info.CompilerBuildId}" : Info.ClangVersionString;
 			LinkAction.StatusDescription = OutputFile.Location.GetFileName();
 			LinkAction.CacheBucket = GetCacheBucket(TargetRules, LinkEnvironment);
 			LinkAction.ArtifactMode = ArtifactMode.Enabled;

@@ -29,6 +29,16 @@ namespace UnrealBuildTool
 		public readonly VersionNumber CompilerVersion;
 
 		/// <summary>
+		/// EpicClang build id that distinguishes builds sharing the same CompilerVersion, or null for other compilers.
+		/// </summary>
+		public readonly string? CompilerBuildId;
+
+		/// <summary>
+		/// The compiler version string used to key build caches.
+		/// </summary>
+		public string CompilerVersionString => CompilerBuildId != null ? $"{CompilerVersion} {CompilerBuildId}" : CompilerVersion.ToString();
+
+		/// <summary>
 		/// The compiler Architecture
 		/// </summary>
 		public readonly UnrealArch Architecture;
@@ -124,6 +134,7 @@ namespace UnrealBuildTool
 			Compiler = Params.Compiler;
 			CompilerDir = Params.CompilerDir;
 			CompilerVersion = Params.CompilerVersion;
+			CompilerBuildId = Params.CompilerBuildId;
 			Architecture = Params.Architecture;
 			ToolChain = Params.ToolChain;
 			ToolChainDir = Params.ToolChainDir;
@@ -489,6 +500,9 @@ namespace UnrealBuildTool
 		/// <summary>The compiler version number</summary>
 		public VersionNumber CompilerVersion;
 
+		/// <summary>EpicClang build id read from the build version file, or null for other compilers</summary>
+		public string? CompilerBuildId;
+
 		/// <summary>The compiler Architecture</summary>
 		public UnrealArch Architecture;
 
@@ -613,6 +627,8 @@ namespace UnrealBuildTool
 			this.Compiler = Compiler;
 			CompilerDir = SelectedCompilerDir;
 			this.CompilerVersion = SelectedCompilerVersion;
+			// Only EpicClang deploys a build version file; reading it yields a build id and throws on a version mismatch.
+			CompilerBuildId = Compiler == WindowsCompiler.EpicClang ? EpicClangVersion.TryReadBuildId(SelectedCompilerDir, SelectedCompilerVersion.ToString(), WindowsPlatform.GetCompilerName(Compiler), Logger) : null;
 			this.Architecture = Architecture;
 			this.ToolChain = ToolChain;
 			ToolChainDir = SelectedToolChainDir;

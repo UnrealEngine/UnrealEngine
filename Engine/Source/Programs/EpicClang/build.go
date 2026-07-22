@@ -154,8 +154,9 @@ var (
 
 	allLLVMVersions = []LLVMVersion{
 		{
-			number:     20,
-			gitTag:     "llvmorg-20.1.8",
+			major:      20,
+			minor:      1,
+			patch:      8,
 			patchDir:   "LLVM20",
 			profdata:   "llvm20-instrumented.profdata",
 			deployToP4: true,
@@ -259,8 +260,9 @@ type RootPaths struct {
 }
 
 type LLVMVersion struct {
-	number     int
-	gitTag     string
+	major      int
+	minor      int
+	patch      int
 	patchDir   string
 	profdata   string
 	deployToP4 bool
@@ -344,7 +346,7 @@ flags:
 	} else {
 		versionsByName := map[string]LLVMVersion{}
 		for _, v := range allLLVMVersions {
-			n := fmt.Sprint(v.number)
+			n := fmt.Sprint(v.major)
 			// add aliases to avoid being picky
 			versionsByName[n] = v
 			versionsByName["llvm"+n] = v
@@ -515,8 +517,23 @@ type Builder struct {
 	cmakeBuildType  string // debug, release, etc
 }
 
-func (v LLVMVersion) name() string   { return fmt.Sprintf("llvm-%d", v.number) }
+func (v LLVMVersion) name() string   { return fmt.Sprintf("llvm-%d", v.major) }
 func (v LLVMVersion) String() string { return v.name() }
+
+// gitTag returns the upstream LLVM release tag this toolchain is built from,
+// derived from the major/minor/patch version (for example 20/1/8 yields
+// "llvmorg-20.1.8"). The build fetches this tag and applies the patch set on top.
+func (v LLVMVersion) gitTag() string {
+	return fmt.Sprintf("llvmorg-%d.%d.%d", v.major, v.minor, v.patch)
+}
+
+// semver returns the semantic version of the upstream Clang this toolchain forks
+// from (for example "20.1.8"). It is written to the deployed build version file,
+// where UnrealBuildTool validates it against the version the compiler
+// independently reports.
+func (v LLVMVersion) semver() string {
+	return fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch)
+}
 
 // builds the specific LLVM version
 func (b *Builder) build(llvmVersion LLVMVersion) error {
@@ -860,7 +877,7 @@ func (b *Builder) realInstallDir(llvmVersion LLVMVersion, target BuildTarget, fl
 // headers under include, and the per-target compiler-rt runtimes under
 // lib/<targetArch>.
 func (b *Builder) deployVersionDir(host HostType, llvmVersion LLVMVersion) string {
-	return path.Join(host.deployRoot(b.paths), strconv.Itoa(llvmVersion.number))
+	return path.Join(host.deployRoot(b.paths), strconv.Itoa(llvmVersion.major))
 }
 
 // hostBinDir returns the deploy directory for a specific host's compiler
@@ -889,6 +906,62 @@ func (b *Builder) deployTargetLibDir(host HostType, llvmVersion LLVMVersion, tar
 // returns the test output directory path for the given LLVM version.
 func (b *Builder) testDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
 	return path.Join(b.intermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "test", flavor)
+}
+
+// buildVersionFileName is the file UnrealBuildTool reads from a deployed EpicClang
+// version directory to recover the version and build id.
+// See Engine/Source/Programs/UnrealBuildTool/Platform/Clang/EpicClangVersion.cs.
+const buildVersionFileName = "Build.version"
+
+// computeBuildId returns a short, deterministic identifier for the EpicClang fork
+// built for llvmVersion. It hashes the upstream tag together with every
+// Epic-controlled input: the CMake configuration, the LLVM patch set for this
+// version, and the AutoRTFM/EpicTSAN source overlays. The synced upstream LLVM
+// tree is intentionally excluded (it is fully pinned by gitTag), as is any
+// generated file, so the id changes exactly when our fork changes and is
+// byte-stable across rebuilds on a given checkout. It is forced into the
+// compiler's version-control revision (so it appears in the version string and
+// in PCH validation) and written to the deployed build version file, so
+// UnrealBuildTool can key its caches on the precise compiler build.
+func (b *Builder) computeBuildId(llvmVersion LLVMVersion) (string, error) {
+	h := sha256.New()
+	fmt.Fprintf(h, "tag\x00%s\x00", llvmVersion.gitTag())
+	for _, dir := range []string{
+		b.paths.CMakeFiles,
+		path.Join(b.paths.PatchDir, llvmVersion.patchDir),
+		path.Join(b.paths.EpicClang, "Source"),
+	} {
+		// Label each root so that identically named files in different roots cannot
+		// hash to the same stream.
+		fmt.Fprintf(h, "root\x00%s\x00", path.Base(dir))
+		if err := hashDirInto(h, dir); err != nil {
+			return "", fmt.Errorf("failed to hash '%v' for build id:\n%w", dir, err)
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))[:16], nil
+}
+
+// writeBuildVersionFile writes the EpicClang build version file into the deploy
+// version directory for the given host OS root (for example
+// Engine/Binaries/Win64/EpicClang/20/Build.version). The file is architecture
+// independent: one per host OS root, alongside the shared include/ and lib/
+// trees. UnrealBuildTool reads it to key its build caches on the exact compiler
+// build and to validate the deployed semantic version.
+func (b *Builder) writeBuildVersionFile(host HostType, llvmVersion LLVMVersion) error {
+	buildId, err := b.computeBuildId(llvmVersion)
+	if err != nil {
+		return err
+	}
+	dir := b.deployVersionDir(host, llvmVersion)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("failed to create '%v'\n%w", dir, err)
+	}
+	file := path.Join(dir, buildVersionFileName)
+	contents := fmt.Sprintf("Version=%s\nBuildId=%s\n", llvmVersion.semver(), buildId)
+	if err := os.WriteFile(file, []byte(contents), 0o644); err != nil {
+		return fmt.Errorf("failed to write '%v'\n%w", file, err)
+	}
+	return nil
 }
 
 // substedCmakeArgs rewrites every reference to the real project root (in
@@ -921,12 +994,12 @@ func (b *Builder) syncLLVMSource(llvmVersion LLVMVersion) error {
 
 	// Ensure the tag is reachable from HEAD.
 	// If the tag is already an ancestor of HEAD, preserve existing commits.
-	if !b.isTagAncestor(sourceDir, llvmVersion.gitTag) {
-		b.do(fmt.Sprintf("fetching llvm revision '%v'", llvmVersion.gitTag), func() error {
-			return b.fetchTag(b.paths.LLVMCleanRepo, llvmGitRepo, llvmVersion.gitTag)
+	if !b.isTagAncestor(sourceDir, llvmVersion.gitTag()) {
+		b.do(fmt.Sprintf("fetching llvm revision '%v'", llvmVersion.gitTag()), func() error {
+			return b.fetchTag(b.paths.LLVMCleanRepo, llvmGitRepo, llvmVersion.gitTag())
 		})
 		b.do("checking out source", func() error {
-			return b.checkoutTag(sourceDir, b.paths.LLVMCleanRepo, llvmVersion.gitTag)
+			return b.checkoutTag(sourceDir, b.paths.LLVMCleanRepo, llvmVersion.gitTag())
 		})
 	}
 
@@ -946,7 +1019,7 @@ func (b *Builder) syncLLVMSource(llvmVersion LLVMVersion) error {
 	// Gather state from both sides.
 	// "source" = git commits on the LLVM checkout above the tag.
 	// "P4 patches" = patch files in the patchDirPath directory.
-	sourcePatches, err := b.generateSourcePatches(sourceDir, llvmVersion.gitTag)
+	sourcePatches, err := b.generateSourcePatches(sourceDir, llvmVersion.gitTag())
 	if err != nil {
 		return err
 	}
@@ -968,7 +1041,7 @@ func (b *Builder) syncLLVMSource(llvmVersion LLVMVersion) error {
 	nMax := max(nSource, nP4, nCached)
 
 	if nSource == 0 && nP4 == 0 {
-		b.verbose("source matches tag '%v', no patches to apply", llvmVersion.gitTag)
+		b.verbose("source matches tag '%v', no patches to apply", llvmVersion.gitTag())
 		return savePatchCache(cachePath, nil)
 	}
 
@@ -1151,7 +1224,7 @@ func (b *Builder) applyAndCachePatches(
 ) error {
 	if needsSourceUpdate {
 		b.do("applying patches to source", func() error {
-			if err := b.cleanToTag(sourceDir, llvmVersion.gitTag); err != nil {
+			if err := b.cleanToTag(sourceDir, llvmVersion.gitTag()); err != nil {
 				return err
 			}
 			for i, m := range patches {
@@ -1761,12 +1834,33 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		cmakeArgs = append(cmakeArgs, "-ULLVM_INTEGRATED_CRT_ALLOC")
 	}
 
-	// We want to register that our Clang is different from other Clang's.
+	// Register that our Clang is different from other Clang's.
 	ClangVendor := "Epic Games, Inc."
 	if cfg.IsPGOInstrumented {
 		ClangVendor = ClangVendor + " INSTRUMENTED DO NOT SHIP"
 	}
 	cmakeArgs = append(cmakeArgs, `-DCLANG_VENDOR=`+ClangVendor)
+
+	// Stamp the build with a deterministic id that changes whenever our fork changes (the upstream LLVM
+	// tag, the patch set, the CMake configuration or the Epic source overlays). It is forced into the
+	// version-control revision, which GenerateVersionFromVCS.cmake writes into VCSVersion.inc. That header
+	// is included only by clang's Version.cpp, so changing the id recompiles just that one file. The id
+	// therefore becomes part of getClangFullRepositoryVersion(), which:
+	//   - is shown in "clang --version" (as the "(EpicClang <id>)" repository suffix),
+	//   - is embedded in every PCH/AST file and validated on load, so a PCH produced by a different
+	//     EpicClang build (or a different Clang variant) is rejected with a hard error
+	//     (err_ast_file_different_branch) instead of being read as subtly-wrong data, and
+	//   - is written to the deployed build version file, letting UnrealBuildTool key its caches on the
+	//     exact compiler build even when the upstream Clang version is unchanged.
+	// The revision is a content hash, not a timestamp or real VC revision, so builds stay reproducible.
+	buildId, buildIdErr := b.computeBuildId(cfg.Version)
+	if buildIdErr != nil {
+		return buildIdErr
+	}
+	cmakeArgs = append(cmakeArgs,
+		`-DLLVM_FORCE_VC_REVISION=`+buildId,
+		`-DLLVM_FORCE_VC_REPOSITORY=EpicClang`,
+	)
 
 	// Apply string expansions to all the arguments, then route every
 	// project-root-relative path through substDrive so cmake's source-tree
@@ -2012,7 +2106,7 @@ func (b *Builder) copySharedResources(cfg ClangBuildConfig) error {
 
 	// clang builtin resource headers -> <root>/include (one copy, shared across
 	// host architectures).
-	includeSrc := path.Join(clangInstall, fmt.Sprintf("lib/clang/%d/include", cfg.Version.number))
+	includeSrc := path.Join(clangInstall, fmt.Sprintf("lib/clang/%d/include", cfg.Version.major))
 	if !isDir(includeSrc) {
 		return fmt.Errorf("directory '%s' does not exist", includeSrc)
 	}
@@ -2115,6 +2209,13 @@ func (b *Builder) deploy() error {
 			return err
 		}
 		if err := b.copySharedResources(ClangBuildConfig{Version: llvmVersion, Host: linuxX64}); err != nil {
+			return err
+		}
+		// Write the build version file once per host OS root, next to the shared resources.
+		if err := b.writeBuildVersionFile(windowsX64, llvmVersion); err != nil {
+			return err
+		}
+		if err := b.writeBuildVersionFile(linuxX64, llvmVersion); err != nil {
 			return err
 		}
 	}
@@ -2760,6 +2861,37 @@ func hash(s string) string {
 	h := sha256.New()
 	h.Write([]byte(s))
 	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// hashDirInto walks dir in a deterministic (lexical) order and folds every file's
+// directory-relative path and content into h. A non-existent directory is skipped
+// so a missing optional overlay does not change the result. Paths are normalized
+// to forward slashes so the hash is independent of the host OS.
+func hashDirInto(h io.Writer, dir string) error {
+	if !isDir(dir) {
+		return nil
+	}
+	return filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		content, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		// Length-prefix the path and content so the boundaries between the path,
+		// the content, and the next file are unambiguous.
+		fmt.Fprintf(h, "file\x00%s\x00%d\x00", filepath.ToSlash(rel), len(content))
+		_, err = h.Write(content)
+		return err
+	})
 }
 
 // PatchCacheEntry stores the filename and normalized content hash of a single patch.

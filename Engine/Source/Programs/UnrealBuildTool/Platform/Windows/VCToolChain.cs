@@ -3905,7 +3905,7 @@ namespace UnrealBuildTool
 
 			// This is used by uba to create one input key for all files under dirs
 			EpicGames.UBA.Utils.RegisterPathHash(EnvVars.WindowsSdkDir, EnvVars.WindowsSdkVersion.ToString());
-			EpicGames.UBA.Utils.RegisterPathHash(EnvVars.CompilerDir, EnvVars.CompilerVersion.ToString());
+			EpicGames.UBA.Utils.RegisterPathHash(EnvVars.CompilerDir, EnvVars.CompilerVersionString);
 			if (EnvVars.Compiler != EnvVars.ToolChain)
 			{
 				EpicGames.UBA.Utils.RegisterPathHash(EnvVars.ToolChainDir, EnvVars.ToolChainVersion.ToString());
