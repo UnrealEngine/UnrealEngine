@@ -198,6 +198,48 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 	});
 }
 
+UMassCharacterServerTransformExtractProcessor::UMassCharacterServerTransformExtractProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Server);
+
+	bAutoRegisterWithProcessingPhases = true;
+
+	// PrePhysics runs entirely before the PostPhysics MassIris sync that commits this fragment to the
+	// wire. Run after SyncWorldToMass so FTransformFragment already reflects this frame's pawn motion.
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
+}
+
+void UMassCharacterServerTransformExtractProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassCharacterReplicatedTransformFragment>(EMassFragmentAccess::ReadWrite);
+}
+
+void UMassCharacterServerTransformExtractProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
+	{
+		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
+		const TArrayView<FMassCharacterReplicatedTransformFragment> ReplicatedTransformList =
+			Context.GetMutableFragmentView<FMassCharacterReplicatedTransformFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			const FTransform& Transform = TransformList[EntityIt].GetTransform();
+			FMassCharacterReplicatedTransformFragment& ReplicatedTransform = ReplicatedTransformList[EntityIt];
+
+			// Location, yaw, and velocity are the wire payload; the client reconstructs interpolation state.
+			ReplicatedTransform.ReplicatedLocation = Transform.GetLocation();
+			ReplicatedTransform.ReplicatedYaw = Transform.GetRotation().Rotator().Yaw;
+			ReplicatedTransform.ReplicatedVelocity = VelocityList[EntityIt].Value;
+		}
+	});
+}
+
 UMassCharacterBufferedInterpTransformProcessor::UMassCharacterBufferedInterpTransformProcessor()
 	: EntityQuery(*this)
 {
@@ -378,7 +420,10 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 				FReplicatedTransformSnapshot Snapshot;
 				Snapshot.Location = ReplicatedTransform.ReplicatedLocation;
 				Snapshot.Yaw = ReplicatedTransform.ReplicatedYaw;
-				Snapshot.Velocity = bTeleported ? FVector::ZeroVector : VelocityFragment.Value;
+				const FVector SnapshotVelocity = ReplicatedTransform.ReplicatedVelocity.IsNearlyZero()
+					? VelocityFragment.Value
+					: ReplicatedTransform.ReplicatedVelocity;
+				Snapshot.Velocity = bTeleported ? FVector::ZeroVector : SnapshotVelocity;
 				Snapshot.ReceiveTime = CurrentWorldTime;
 				BufferedInterp.PushSnapshot(Snapshot);
 				BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
@@ -577,20 +622,18 @@ void UMassCharacterInstanceProcessor::Execute(FMassEntityManager& EntityManager,
 
 			if (!bIsPawnVisualizationReady)
 			{
-				if (!VisualizationFragment.VisualizationHandle.IsValid())
-				{
-					// ISM visualization is set up in FMassCharacterClientBubbleHandler::SetupVisualizationForEntities
-					// when replication data arrives (PostReplicatedAdd/PostReplicatedChange).
-					ActorFragment.ResetAndUpdateHandleMap(ActorSubsystem);
-				}
+				// No ready pawn for this entity, so it renders through Mass and its actor slot must hold
+				// no pawn. This also clears a previously bound pawn when one de-promotes.
+				ActorFragment.ResetAndUpdateHandleMap(ActorSubsystem);
 			}
-			else
+			else if (SpawnedPawn && SpawnedPawn != ActorFragment.Get())
 			{
-				if (SpawnedPawn && SpawnedPawn != ActorFragment.Get())
-				{
-					const FMassEntityHandle Entity = QueryContext.GetEntity(EntityIt);
-					ActorFragment.SetAndUpdateHandleMap(Entity, SpawnedPawn, false);
-				}
+				const FMassEntityHandle Entity = QueryContext.GetEntity(EntityIt);
+
+				// SetAndUpdateHandleMap requires an empty slot, so clear any prior binding (such as a
+				// different pawn from an earlier promotion) before adopting the new pawn.
+				ActorFragment.ResetAndUpdateHandleMap(ActorSubsystem);
+				ActorFragment.SetAndUpdateHandleMap(Entity, SpawnedPawn, false);
 			}
 		}
 	});

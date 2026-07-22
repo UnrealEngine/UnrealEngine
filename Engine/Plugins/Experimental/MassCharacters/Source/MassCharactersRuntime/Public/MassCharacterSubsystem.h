@@ -28,6 +28,7 @@ class UMassSpawnerSubsystem;
 class UMassSimulationSubsystem;
 class ACharacter;
 class UMassCharacterPawnReplicationFilterProcessor;
+class UMassNetGenericProxy;
 
 /**
  *
@@ -93,6 +94,7 @@ protected:
 	// USubsystem BEGIN
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void PostInitialize() override;
+	UE_API virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	UE_API virtual void Deinitialize() override;
 	// USubsystem END
 
@@ -139,7 +141,19 @@ private:
 	TSet<FMassNetworkID> LocallyDisabledVisualizations;
 
 	void HandlePendingInitialization();
-	
+
+	/** Copies the server entity's FMassNetworkIDFragment NetID onto the allocated proxy, which
+	 *  MassIrisReplication then carries to the client in the creation header. */
+	void HandleServerProxyAllocated(FMassEntityHandle EntityHandle, UMassNetGenericProxy* Proxy);
+
+	/** Writes the proxy's replicated NetID into the client entity's FMassNetworkIDFragment so the
+	 *  client pawn/entity correlation keyed on FMassNetworkID (ReplicatedPawns) resolves. */
+	void HandleClientProxyAttached(UMassNetGenericProxy* Proxy);
+
+	// Handle for our subscription to UMassNetServerSubsystem::OnServerProxyAllocated.
+	FDelegateHandle ServerProxyAllocatedHandle;
+	// Handle for our subscription to UMassNetClientSubsystem::OnClientProxyAttached.
+	FDelegateHandle ClientProxyAttachedHandle;
 
 	TArray<FPawnReplicationUpdateInfo> PendingPawnReplicationUpdateInfos;
 

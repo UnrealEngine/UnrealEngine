@@ -212,4 +212,22 @@ protected:
 	FMassCharacterClientConfigBindings ConfigBindings;
 };
 
+/**
+ * Adds FMassNetworkIDFragment so the entity carries a stable per-entity network id. The id is
+ * allocated automatically by MassNetwork's FMassNetworkIDFragmentInitializer observer when the
+ * fragment is added (server-side); this trait only ensures the fragment is present. MassIrisReplication
+ * reads that id into the proxy creation header for actor/entity correlation. The legacy bubble path
+ * uses the same fragment, so both paths share one id with no extra allocation. Add this trait when
+ * replicating via MassIrisReplication without the legacy UMassReplicationTrait (which also adds the
+ * fragment); having both is harmless since the fragment add is idempotent.
+ */
+UCLASS(MinimalAPI, meta = (DisplayName = "Character Network Identity"))
+class UMassCharacterNetIdentityTrait : public UMassEntityTraitBase
+{
+	GENERATED_BODY()
+
+protected:
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+};
+
 #undef UE_API

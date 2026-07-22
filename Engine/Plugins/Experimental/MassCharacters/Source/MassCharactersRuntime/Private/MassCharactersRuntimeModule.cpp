@@ -3,6 +3,7 @@
 #include "MassCharacterClientConfig.h"
 #include "MassCharacterCVarRegistry.h"
 #include "MassCharacterPawnConfigRegistry.h"
+#include "MassCharacterTransformNetSerializer.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
@@ -35,6 +36,8 @@ public:
 
 		// Drop cvars before the module image (owner of FieldName/HelpText literals) unloads.
 		FMassCharacterCVarRegistry::UnregisterAll();
+
+		FMassCharacterTransformNetSerializer::UnregisterIfActive();
 	}
 
 private:

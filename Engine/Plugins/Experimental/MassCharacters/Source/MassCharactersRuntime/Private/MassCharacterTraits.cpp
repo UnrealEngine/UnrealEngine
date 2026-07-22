@@ -11,6 +11,7 @@
 #include "MassEntityTemplateRegistry.h"
 #include "MassMovementFragments.h"
 #include "MassCharacterFragments.h"
+#include "MassNetworkFragments.h"
 #include "MassRepresentationFragments.h"
 #include "MassCharacterTypes.h"
 
@@ -166,6 +167,11 @@ void UMassCharacterVisualizationTrait::SanitizeMeshParams(FMassRepresentationPar
 
 void UMassCharacterVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
+	// This mimics UMassLODCollectorTrait and is needed for the underlying MassRepresentation logic to work, even though
+	// we sidestep actual Mass LOD calculations and force characters to either ISKM or Actor based on the selective replication processor.
+	BuildContext.AddFragment<FMassViewerInfoFragment>();
+	BuildContext.AddTag<FMassCollectLODViewerInfoTag>();
+
 	// TODO: LODRepresentation entries point to EMassRepresentationType::SkinnedMeshInstance but
 	// SkinnedMeshDescHandle is populated at runtime by UMassCharacterInstanceProcessor.
 	// Until that happens, processors that consume SkinnedMeshDescHandle (e.g. UMassConsumeInstancedSkinnedMeshAnimationProcessor,
@@ -299,3 +305,15 @@ void UMassCharacterSelectivePawnReplicationTrait::PostEditChangeProperty(FProper
 	}
 }
 #endif
+
+void UMassCharacterNetIdentityTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
+{
+	// The id value is filled in by MassNetwork's FMassNetworkIDFragmentInitializer observer (server
+	// side) when this fragment is added; we only need to ensure the fragment is present.
+	BuildContext.AddFragment<FMassNetworkIDFragment>();
+
+	// This replication path carries the transform via FMassCharacterReplicatedTransformFragment (the
+	// server extractor writes it and it rides the wire). Require it so a config on this path that
+	// lacks a trait providing it fails at template build rather than silently replicating no transform.
+	BuildContext.RequireFragment<FMassCharacterReplicatedTransformFragment>();
+}

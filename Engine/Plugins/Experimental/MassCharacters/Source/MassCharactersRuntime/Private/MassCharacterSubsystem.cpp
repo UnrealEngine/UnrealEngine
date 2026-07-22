@@ -17,6 +17,10 @@
 #include "MassCharacterSettings.h"
 #include "MassCharacterVisualizationHandler.h"
 #include "MassEntityConfigAsset.h"
+#include "MassNetClientSubsystem.h"
+#include "MassNetProxy.h"
+#include "MassNetServerSubsystem.h"
+#include "MassNetworkFragments.h"
 #include "MassReplicationSubsystem.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
@@ -80,8 +84,39 @@ void UMassCharacterSubsystem::PostInitialize()
 
 }
 
+void UMassCharacterSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+
+	// Subscribe to the MassIrisReplication proxy lifecycle so NetIDs flow between the server entity and
+	// its client proxy entity. The server subsystem exists on server/listen worlds, the client subsystem
+	// on worlds that receive proxies (a listen server has both).
+	if (UMassNetServerSubsystem* ServerSubsystem = UWorld::GetSubsystem<UMassNetServerSubsystem>(&InWorld))
+	{
+		ServerProxyAllocatedHandle = ServerSubsystem->OnServerProxyAllocated.AddUObject(
+			this, &UMassCharacterSubsystem::HandleServerProxyAllocated);
+	}
+	if (UMassNetClientSubsystem* ClientSubsystem = UWorld::GetSubsystem<UMassNetClientSubsystem>(&InWorld))
+	{
+		ClientProxyAttachedHandle = ClientSubsystem->OnClientProxyAttached.AddUObject(
+			this, &UMassCharacterSubsystem::HandleClientProxyAttached);
+	}
+}
+
 void UMassCharacterSubsystem::Deinitialize()
 {
+	if (UWorld* World = GetWorld())
+	{
+		if (UMassNetServerSubsystem* ServerSubsystem = UWorld::GetSubsystem<UMassNetServerSubsystem>(World))
+		{
+			ServerSubsystem->OnServerProxyAllocated.Remove(ServerProxyAllocatedHandle);
+		}
+		if (UMassNetClientSubsystem* ClientSubsystem = UWorld::GetSubsystem<UMassNetClientSubsystem>(World))
+		{
+			ClientSubsystem->OnClientProxyAttached.Remove(ClientProxyAttachedHandle);
+		}
+	}
+
 	UnsubscribeFromReplicationSystem();
 	// The flag is meaningless past teardown, no processor will consume it.
 	bFullResetPending = false;
@@ -90,6 +125,47 @@ void UMassCharacterSubsystem::Deinitialize()
 	PendingReplicationInit.Reset();
 
 	Super::Deinitialize();
+}
+
+void UMassCharacterSubsystem::HandleServerProxyAllocated(FMassEntityHandle EntityHandle, UMassNetGenericProxy* Proxy)
+{
+	// Fires from inside the registration processor's ForEachEntityChunk (read-only entity access only).
+	// Writing Proxy->EntityNetID is a UObject write and safe here; the core factory serializes it into
+	// the creation header for the client.
+	if (Proxy == nullptr || !EntityManager.IsValid())
+	{
+		return;
+	}
+
+	const FMassNetworkIDFragment* NetIDFragment = EntityManager->GetFragmentDataPtr<FMassNetworkIDFragment>(EntityHandle);
+	if (NetIDFragment != nullptr && NetIDFragment->NetID.IsValid())
+	{
+		Proxy->EntityNetID = NetIDFragment->NetID;
+	}
+	else
+	{
+		// The NetID is assigned by UMassNetworkIDFragmentInitializer before the proxy is allocated. Proxy
+		// allocation fires once per entity with no retry, so a miss here permanently leaves the client
+		// entity's NetID unbound and its pawn/entity correlation unresolved; warn so a future ordering
+		// regression is visible rather than silent.
+		UE_LOGF(LogMassCharacters, Warning, "MassCharacter proxy allocated before its FMassNetworkIDFragment NetID was assigned (entity %d); client pawn correlation will not resolve for this entity.", EntityHandle.Index);
+	}
+}
+
+void UMassCharacterSubsystem::HandleClientProxyAttached(UMassNetGenericProxy* Proxy)
+{
+	// Proxy->EntityNetID is populated from the creation header before this fires, so it is valid to read
+	// even though Iris has not yet applied the initial replicated state. Writing it into the client
+	// entity's fragment lets the pawn/entity correlation (ReplicatedPawns) resolve.
+	if (Proxy == nullptr || !Proxy->EntityNetID.IsValid() || !Proxy->ClientEntityHandle.IsValid() || !EntityManager.IsValid())
+	{
+		return;
+	}
+
+	if (FMassNetworkIDFragment* NetIDFragment = EntityManager->GetFragmentDataPtr<FMassNetworkIDFragment>(Proxy->ClientEntityHandle))
+	{
+		NetIDFragment->NetID = Proxy->EntityNetID;
+	}
 }
 
 FMassEntityTemplateID UMassCharacterSubsystem::RegisterCharacterComponent(UMassCharacterComponent* CharacterComponent)

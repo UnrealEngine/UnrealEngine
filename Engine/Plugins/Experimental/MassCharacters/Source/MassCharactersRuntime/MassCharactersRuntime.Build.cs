@@ -21,6 +21,7 @@ public class MassCharactersRuntime : ModuleRules
 				"MassCommon",
 				"MassLOD",
 				"MassReplication",
+				"MassIrisReplication",
 				"MassSimulation",
 				"MassSpawner",
 				"MassNetwork",

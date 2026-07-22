@@ -17,34 +17,42 @@ class UMassCharacterAnimationHandler;
 class UMassCharacterGridFilter;
 class UMassCharacterVisualizationHandler;
 
-/** Stores the last server-authoritative transform received via replication.
- *  Written by the client bubble handler. Read by UMassCharacterSmoothReplicationTransformProcessor
- *  to drive smooth interpolation of FTransformFragment. */
+/** Server-authoritative transform the client interpolation converges toward. FMassCharacterTransformNetSerializer
+ *  quantizes ReplicatedLocation/ReplicatedYaw/ReplicatedVelocity onto the wire; the NotReplicated members are
+ *  client-only interpolation working state. Read by the interpolation processors to produce FTransformFragment. */
 USTRUCT()
 struct FMassCharacterReplicatedTransformFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
+	// Server-authoritative location the interpolation converges toward. On the wire.
 	UPROPERTY(Transient)
 	FVector ReplicatedLocation = FVector::ZeroVector;
 
+	// Server-authoritative velocity (cm/s) the client uses to extrapolate between updates. On the wire.
 	UPROPERTY(Transient)
+	FVector ReplicatedVelocity = FVector::ZeroVector;
+
+	// Client-side interpolation working state below. Never replicated (NotReplicated keeps it
+	// out of the MassIrisReplication schema; the values are reconstructed locally each frame).
+	UPROPERTY(Transient, NotReplicated)
 	FVector ExtrapolatedLocation = FVector::ZeroVector;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	FVector TargetInterpolatedLocation = FVector::ZeroVector;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	float LastMoveSpeed = 0.0f;
-	
-	UPROPERTY(Transient)
+
+	UPROPERTY(Transient, NotReplicated)
 	FTransform CurrentInterpolatedTransform = FTransform::Identity;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	FVector LocalVelocity = FVector::ZeroVector;
 
+	// Server-authoritative yaw (degrees) the interpolation converges toward. On the wire.
 	UPROPERTY(Transient)
-	float ReplicatedYaw = 0.f; // degrees
+	float ReplicatedYaw = 0.f;
 };
 
 USTRUCT()
@@ -89,34 +97,37 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 	static constexpr int32 MaxSnapshots = 4;
 	FReplicatedTransformSnapshot Snapshots[MaxSnapshots];
 
-	UPROPERTY(Transient)
+	// All members are client-side interpolation working state, reconstructed locally each frame.
+	// NotReplicated keeps them out of the MassIrisReplication schema (the fields are POD, so without
+	// it they would be auto-included on the wire).
+	UPROPERTY(Transient, NotReplicated)
 	int32 SnapshotCount = 0;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	int32 WriteIndex = 0;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	FVector LastProcessedReplicatedLocation = FVector::ZeroVector;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	float LastProcessedReplicatedYaw = 0.f;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	FVector LocalVelocity = FVector::ZeroVector;
 
 	// Internal rotation state used as the lerp source. Prevents external modifications
 	// to FTransformFragment (e.g. animation facing offsets) from compounding.
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	FQuat CurrentRotation = FQuat::Identity;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	bool bIsExtrapolating = false;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	bool bInitialized = false;
 
 	// Per-entity adaptive buffer delay (seconds). Only used when adaptive delay is enabled.
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	float AdaptiveDelay = 0.f;
 
 	// Threshold (cm) beyond which a position change is treated as a teleport.
@@ -259,10 +270,12 @@ struct FMassCharacterVisualizationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	UPROPERTY(Transient)
+	// Client-local visualization state; NotReplicated keeps it off the MassIris wire (the schema is
+	// auto-built from replicated UPROPERTY reflection).
+	UPROPERTY(Transient, NotReplicated)
 	FMassCharacterVisualizationKey VisualizationData;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle;
 };
 
@@ -319,8 +332,8 @@ struct FMassCharacterPawnReplicationFilterFragment : public FMassFragment
 	float CapsuleHalfHeight = 0.f;
 	float CapsuleRadius = 0.f;
 
-	// Calculated for this frame
-	UPROPERTY(Transient)
+	// Calculated for this frame (server-only significance input); NotReplicated keeps it off the MassIris wire.
+	UPROPERTY(Transient, NotReplicated)
 	float EntitySignificance = 0.0f;
 };
 

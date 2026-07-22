@@ -47,6 +47,25 @@ protected:
 	FMassEntityQuery EntityQuery;
 };
 
+/** Copies the server-authoritative FTransformFragment location/yaw into the
+ *  FMassCharacterReplicatedTransformFragment members that go on the wire. Runs server-only in
+ *  PrePhysics after SyncWorldToMass (so the transform reflects this frame's motion) and before the
+ *  PostPhysics MassIris sync that commits the fragment for replication. */
+UCLASS(MinimalAPI, meta = (DisplayName = "Character Server Transform Extract"))
+class UMassCharacterServerTransformExtractProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UMassCharacterServerTransformExtractProcessor();
+
+protected:
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
+};
+
 UCLASS(MinimalAPI, meta = (DisplayName = "Character Instance Updater"))
 class UMassCharacterInstanceProcessor : public UMassProcessor
 {
