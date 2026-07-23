@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SpanAllocatorStatsRegistry.h"
+#include "SpanAllocatorStatsRegistration.h"
 
 #if SPAN_ALLOCATOR_STATS
 
@@ -25,20 +26,21 @@ FSpanAllocatorStatsRegistry& FSpanAllocatorStatsRegistry::Get()
 	return Registry;
 }
 
-void FSpanAllocatorStatsRegistry::Register(const FSpanAllocator* Allocator, FName Name, uint32 BytesPerElement, FName Context, bool bIsPrimary)
+void FSpanAllocatorStatsRegistry::Register(const void* Owner, TFunction<FSpanAllocatorStats()> StatsGetter, FName Name, uint32 BytesPerElement, FName Context, bool bIsPrimary)
 {
-	if (Allocator == nullptr)
+	if (Owner == nullptr)
 	{
 		return;
 	}
 
 	FScopeLock Lock(&CriticalSection);
 
-	// Re-registration just refreshes the metadata for the existing address.
+	// Re-registration just refreshes the metadata for the existing owner.
 	for (FEntry& Entry : Entries)
 	{
-		if (Entry.Allocator == Allocator)
+		if (Entry.Owner == Owner)
 		{
+			Entry.StatsGetter = MoveTemp(StatsGetter);
 			Entry.Name = Name;
 			Entry.Context = Context;
 			Entry.BytesPerElement = BytesPerElement;
@@ -48,17 +50,31 @@ void FSpanAllocatorStatsRegistry::Register(const FSpanAllocator* Allocator, FNam
 	}
 
 	FEntry& NewEntry = Entries.AddDefaulted_GetRef();
-	NewEntry.Allocator = Allocator;
+	NewEntry.Owner = Owner;
+	NewEntry.StatsGetter = MoveTemp(StatsGetter);
 	NewEntry.Name = Name;
 	NewEntry.Context = Context;
 	NewEntry.BytesPerElement = BytesPerElement;
 	NewEntry.bIsPrimary = bIsPrimary;
 }
 
-void FSpanAllocatorStatsRegistry::Unregister(const FSpanAllocator* Allocator)
+void FSpanAllocatorStatsRegistry::Unregister(const void* Owner)
 {
 	FScopeLock Lock(&CriticalSection);
-	Entries.RemoveAllSwap([Allocator](const FEntry& Entry) { return Entry.Allocator == Allocator; });
+	Entries.RemoveAllSwap([Owner](const FEntry& Entry) { return Entry.Owner == Owner; });
+}
+
+namespace UE::SpanAllocatorStats
+{
+	void Register(const void* Owner, TFunction<FSpanAllocatorStats()> StatsGetter, FName DebugName, uint32 BytesPerElement, FName Context, bool bIsPrimary)
+	{
+		FSpanAllocatorStatsRegistry::Get().Register(Owner, MoveTemp(StatsGetter), DebugName, BytesPerElement, Context, bIsPrimary);
+	}
+
+	void Unregister(const void* Owner)
+	{
+		FSpanAllocatorStatsRegistry::Get().Unregister(Owner);
+	}
 }
 
 void FSpanAllocatorStatsRegistry::CaptureStats()
@@ -66,7 +82,7 @@ void FSpanAllocatorStatsRegistry::CaptureStats()
 	FScopeLock Lock(&CriticalSection);
 	for (FEntry& Entry : Entries)
 	{
-		Entry.Stats = Entry.Allocator->GetStats();
+		Entry.Stats = Entry.StatsGetter();
 		Entry.Stats.BytesPerElement = Entry.BytesPerElement;
 	}
 }

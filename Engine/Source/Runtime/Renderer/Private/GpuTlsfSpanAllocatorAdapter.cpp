@@ -1,0 +1,249 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GpuTlsfSpanAllocatorAdapter.h"
+#include "SpanAllocatorStatsRegistration.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarGpuTlsfInitialMaxElements(
+	TEXT("r.GPUScene.Tlsf.InitialMaxElements"),
+	256 * 1024,
+	TEXT("Initial element capacity for the TLSF-backed GPUScene allocators. Grows on demand; lower it to force/test growth."),
+	ECVF_RenderThreadSafe);
+
+FGpuTlsfSpanAllocatorAdapter::FGpuTlsfSpanAllocatorAdapter(bool bInGrowOnly, int32 InInitialMaxElements)
+	: InitialMaxElements(FMath::Max(0, InInitialMaxElements))
+	, bGrowOnly(bInGrowOnly)
+{
+}
+
+FGpuTlsfSpanAllocatorAdapter::~FGpuTlsfSpanAllocatorAdapter()
+{
+#if SPAN_ALLOCATOR_STATS
+	if (bRegisteredForStats)
+	{
+		UnregisterFromStats();
+	}
+#endif
+}
+
+void FGpuTlsfSpanAllocatorAdapter::EnsureInitialized(int32 MinElements)
+{
+	if (bInitialized)
+	{
+		return;
+	}
+
+	// Prefer the per-instance initial size when set; otherwise fall back to the shared CVar default.
+	const int32 ConfiguredMax = InitialMaxElements > 0 ? InitialMaxElements : FMath::Max(1, CVarGpuTlsfInitialMaxElements.GetValueOnAnyThread());
+	const uint64 InitialElements = (uint64)FMath::Max(ConfiguredMax, MinElements);
+
+	FGpuTlsfConfig Config;
+	Config.Size = InitialElements * BytesPerElement;
+	Config.MinAlignmentLog2 = AdapterMinAlignmentLog2;
+	Config.DebugName = TEXT("GPUScene.Tlsf");
+	Tlsf.Initialize(Config);
+	bInitialized = true;
+}
+
+bool FGpuTlsfSpanAllocatorAdapter::GrowToFit(uint64 NeededBytes)
+{
+	// FGpuTlsfAllocator caps a pool at UINT32_MAX bytes (its GPU offsets are uint32),
+	// so never request past that — Grow() asserts otherwise. Align the ceiling down
+	// to a whole element.
+	const uint64 MaxPoolBytes = (uint64)TNumericLimits<uint32>::Max() & ~(BytesPerElement - 1);
+	const uint64 Current = Tlsf.GetStats().TotalBytes;
+	if (Current >= MaxPoolBytes)
+	{
+		return false;	// Already at the ceiling; can't grow further.
+	}
+
+	uint64 NewSize = FMath::Max(Current * 2, Current + NeededBytes);
+	NewSize = (NewSize + BytesPerElement - 1) & ~(BytesPerElement - 1);
+	NewSize = FMath::Min(NewSize, MaxPoolBytes);
+	Tlsf.Grow(NewSize);
+	return true;
+}
+
+int32 FGpuTlsfSpanAllocatorAdapter::Allocate(int32 Num)
+{
+	check(Num > 0);
+	EnsureInitialized(Num);
+
+	const uint64 Bytes = (uint64)Num * BytesPerElement;
+	FGpuTlsfAllocation Handle = Tlsf.Allocate(Bytes);
+	// Grow on demand. GrowToFit is in the loop condition (not inside a check) so the
+	// growth still happens in shipping, and it returns false at the 4 GiB ceiling so a
+	// genuine OOM exits the loop instead of overshooting the cap or spinning.
+	while (!Handle.IsValid() && GrowToFit(Bytes))
+	{
+		Handle = Tlsf.Allocate(Bytes);
+	}
+	checkf(Handle.IsValid(),
+		TEXT("FGpuTlsfSpanAllocatorAdapter: out of memory allocating %d elements; the backing pool hit ")
+		TEXT("the 4 GiB FGpuTlsfAllocator cap. Shard the working set across multiple allocators."),
+		Num);
+
+	// The int32 element interface mirrors FSpanAllocator. The 4 GiB byte cap keeps the
+	// byte offset < 2^32, so the element offset is < 2^30 and always fits int32; guard
+	// the invariant in case that cap is ever raised.
+	const uint64 ByteOffset = Tlsf.GetOffset(Handle);
+	checkf((ByteOffset / BytesPerElement) <= (uint64)MAX_int32,
+		TEXT("FGpuTlsfSpanAllocatorAdapter: element offset %llu overflows the int32 interface."),
+		(unsigned long long)(ByteOffset / BytesPerElement));
+	const int32 ElementOffset = (int32)(ByteOffset / BytesPerElement);
+	OffsetToHandle.Add(ElementOffset, Handle);
+
+	HighWaterElements = FMath::Max(HighWaterElements, ElementOffset + Num);
+	PeakElements = FMath::Max(PeakElements, HighWaterElements);
+	return ElementOffset;
+}
+
+void FGpuTlsfSpanAllocatorAdapter::Free(int32 BaseOffset, int32 /*Num*/)
+{
+	FGpuTlsfAllocation Handle;
+	if (OffsetToHandle.RemoveAndCopyValue(BaseOffset, Handle))
+	{
+		Tlsf.Free(Handle);
+	}
+}
+
+void FGpuTlsfSpanAllocatorAdapter::Reset()
+{
+	if (bInitialized)
+	{
+		Tlsf.Shutdown();
+		bInitialized = false;
+	}
+	OffsetToHandle.Reset();
+	HighWaterElements = 0;
+	PeakElements = 0;
+}
+
+void FGpuTlsfSpanAllocatorAdapter::Empty()
+{
+	Reset();
+}
+
+void FGpuTlsfSpanAllocatorAdapter::Consolidate()
+{
+	// Mirror FSpanAllocator's tail-trim: recompute the high-water from the live allocations.
+	if (!bInitialized)
+	{
+		HighWaterElements = 0;
+		return;
+	}
+
+	int32 NewHighWater = 0;
+	Tlsf.Walk([&NewHighWater](uint64 Offset, uint64 Size, bool bUsed, const TCHAR*)
+	{
+		if (bUsed)
+		{
+			NewHighWater = FMath::Max(NewHighWater, (int32)((Offset + Size) / BytesPerElement));
+		}
+	});
+	HighWaterElements = NewHighWater;
+}
+
+int32 FGpuTlsfSpanAllocatorAdapter::GetSparselyAllocatedSize() const
+{
+	return bInitialized ? (int32)(Tlsf.GetStats().UsedBytes / BytesPerElement) : 0;
+}
+
+int32 FGpuTlsfSpanAllocatorAdapter::GetNumFreeSpans() const
+{
+	return bInitialized ? (int32)Tlsf.GetStats().FreeBlocks : 0;
+}
+
+#if DO_CHECK
+bool FGpuTlsfSpanAllocatorAdapter::IsFree(int32 Index) const
+{
+	// Outside the used range is free, matching FSpanAllocator (the allocator can grow at will).
+	if (!bInitialized || Index >= HighWaterElements)
+	{
+		return true;
+	}
+
+	const uint64 ByteOffset = (uint64)Index * BytesPerElement;
+	bool bFree = false;
+	Tlsf.Walk([ByteOffset, &bFree](uint64 Offset, uint64 Size, bool bUsed, const TCHAR*)
+	{
+		if (!bUsed && ByteOffset >= Offset && ByteOffset < Offset + Size)
+		{
+			bFree = true;
+		}
+	});
+	return bFree;
+}
+#endif
+
+FSpanAllocatorStats FGpuTlsfSpanAllocatorAdapter::GetStats() const
+{
+	FSpanAllocatorStats Stats;
+	Stats.CurrentMaxSize = HighWaterElements;
+	Stats.PeakMaxSize = PeakElements;
+	Stats.MaxSize = GetMaxSize();
+	Stats.bGrowOnly = bGrowOnly;
+#if SPAN_ALLOCATOR_STATS
+	Stats.BytesPerElement = StatsBytesPerElement;
+#endif
+
+	if (!bInitialized)
+	{
+		Stats.Utilization = 1.0f;
+		return Stats;
+	}
+
+	const FGpuTlsfStats Tls = Tlsf.GetStats();
+	Stats.AllocatedCount = (int32)(Tls.UsedBytes / BytesPerElement);
+	Stats.FreeCount = Stats.CurrentMaxSize - Stats.AllocatedCount;
+	Stats.BookkeepingBytes = OffsetToHandle.GetAllocatedSize();
+	Stats.Utilization = Stats.CurrentMaxSize > 0 ? (float)Stats.AllocatedCount / (float)Stats.CurrentMaxSize : 1.0f;
+
+	// Holes within [0, HighWater); clip the trailing growable free region, mirroring FSpanAllocator's tail.
+	const int32 HighWater = HighWaterElements;
+	int32 NumHoles = 0;
+	int32 LargestHole = 0;
+	int32 SmallestHole = MAX_int32;
+	Tlsf.Walk([&NumHoles, &LargestHole, &SmallestHole, HighWater](uint64 Offset, uint64 Size, bool bUsed, const TCHAR*)
+	{
+		if (!bUsed)
+		{
+			const int32 StartElement = (int32)(Offset / BytesPerElement);
+			const int32 EndElement = FMath::Min((int32)((Offset + Size) / BytesPerElement), HighWater);
+			if (EndElement > StartElement)
+			{
+				const int32 HoleSize = EndElement - StartElement;
+				++NumHoles;
+				LargestHole = FMath::Max(LargestHole, HoleSize);
+				SmallestHole = FMath::Min(SmallestHole, HoleSize);
+			}
+		}
+	});
+
+	Stats.NumFreeSpans = NumHoles;
+	Stats.LargestFreeSpan = LargestHole;
+	Stats.SmallestFreeSpan = NumHoles > 0 ? SmallestHole : 0;
+	Stats.NumPendingFreeSpans = 0;
+	Stats.ExternalFragmentation = Stats.FreeCount > 0 ? 1.0f - (float)LargestHole / (float)Stats.FreeCount : 0.0f;
+	return Stats;
+}
+
+#if SPAN_ALLOCATOR_STATS
+
+void FGpuTlsfSpanAllocatorAdapter::RegisterForStats(FName InDebugName, uint32 InBytesPerElement, FName InContext, bool bInIsPrimary)
+{
+	StatsDebugName = InDebugName;
+	StatsContext = InContext;
+	StatsBytesPerElement = InBytesPerElement;
+	bRegisteredForStats = true;
+	UE::SpanAllocatorStats::Register(this, [this]() { return GetStats(); }, InDebugName, InBytesPerElement, InContext, bInIsPrimary);
+}
+
+void FGpuTlsfSpanAllocatorAdapter::UnregisterFromStats()
+{
+	UE::SpanAllocatorStats::Unregister(this);
+	bRegisteredForStats = false;
+	StatsDebugName = NAME_None;
+}
+
+#endif // SPAN_ALLOCATOR_STATS

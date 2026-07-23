@@ -73,6 +73,10 @@ struct FUpdateInstanceCommand : public TPrimitiveUpdatePayloadBase<EPrimitiveUpd
 	FPrimitiveSceneProxy* PrimitiveSceneProxy{ nullptr };
 	FBoxSphereBounds WorldBounds;
 	FBoxSphereBounds LocalBounds;
+	// Set by GPUScene defrag (r.GPUScene.Defrag.*) to force a reallocation of the primitive's instance/payload
+	// slots even though its instance count/stride is unchanged, so they pack toward lower offsets. The normal
+	// update path then reconciles every consumer (SceneCulling, Lumen) via the change set.
+	bool bForceReallocate = false;
 };
 
 struct FUpdateInstanceFromComputeCommand : public TPrimitiveUpdatePayloadBase<EPrimitiveUpdateId::UpdateInstanceFromCompute, EPrimitiveUpdateDirtyFlags::CullingBounds | EPrimitiveUpdateDirtyFlags::InstanceData>

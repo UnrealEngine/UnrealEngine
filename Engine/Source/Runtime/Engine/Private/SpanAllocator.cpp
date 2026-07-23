@@ -4,7 +4,7 @@
 #include "CoreGlobals.h"
 
 #if SPAN_ALLOCATOR_STATS
-#include "SpanAllocatorStatsRegistry.h"
+#include "SpanAllocatorStatsRegistration.h"
 #endif
 
 FSpanAllocator::FSpanAllocator(bool bInGrowOnly) 
@@ -243,12 +243,12 @@ void FSpanAllocator::RegisterForStats(FName InDebugName, uint32 InBytesPerElemen
 	StatsBytesPerElement = InBytesPerElement;
 	bStatsIsPrimary = bInIsPrimary;
 	bRegisteredForStats = true;
-	FSpanAllocatorStatsRegistry::Get().Register(this, InDebugName, InBytesPerElement, InContext, bInIsPrimary);
+	UE::SpanAllocatorStats::Register(this, [this]() { return GetStats(); }, InDebugName, InBytesPerElement, InContext, bInIsPrimary);
 }
 
 void FSpanAllocator::UnregisterFromStats()
 {
-	FSpanAllocatorStatsRegistry::Get().Unregister(this);
+	UE::SpanAllocatorStats::Unregister(this);
 	bRegisteredForStats = false;
 	StatsDebugName = NAME_None;
 }

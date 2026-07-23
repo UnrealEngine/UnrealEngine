@@ -11,10 +11,27 @@
 #include "RendererPrivateUtils.h"
 #include "PrimitiveSceneInfo.h"
 
+// Selects the suballocator backing the Nanite material data buffer (and, in editor, the hit-proxy buffer).
+// Set to 0 uses legacy FSpanAllocator
+// Set to 1 uses TLSF adapter (same element-offset interface, grows on demand).
+#ifndef NANITE_MATERIALS_USE_TLSF_ALLOCATOR
+#define NANITE_MATERIALS_USE_TLSF_ALLOCATOR 0
+#endif
+
+#if NANITE_MATERIALS_USE_TLSF_ALLOCATOR
+#include "GpuTlsfSpanAllocatorAdapter.h"
+#endif
+
 class FNaniteMaterialsParameters;
 
 namespace Nanite
 {
+
+#if NANITE_MATERIALS_USE_TLSF_ALLOCATOR
+using FMaterialsSpanAllocator = FGpuTlsfSpanAllocatorAdapter;
+#else
+using FMaterialsSpanAllocator = FSpanAllocator;
+#endif
 
 class FMaterialsSceneExtension : public ISceneExtension
 {
@@ -172,12 +189,12 @@ private:
 	);
 	bool ProcessBufferDefragmentation();
 
-	FSpanAllocator MaterialBufferAllocator;
+	FMaterialsSpanAllocator MaterialBufferAllocator;
 	TSparseArray<FPrimitiveData> PrimitiveData;
 	TUniquePtr<FMaterialBuffers> MaterialBuffers;
 	TUniquePtr<FUploader> MaterialUploader;
 #if WITH_EDITOR
-	FSpanAllocator HitProxyIDAllocator;
+	FMaterialsSpanAllocator HitProxyIDAllocator;
 	TArray<uint32> HitProxyIDs;
 #endif
 #if WITH_DEBUG_VIEW_MODES

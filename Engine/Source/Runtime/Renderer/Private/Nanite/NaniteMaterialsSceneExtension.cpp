@@ -3,6 +3,7 @@
 #include "NaniteMaterialsSceneExtension.h"
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
+#include "SpanAllocatorStatsSceneContext.h"
 
 static TAutoConsoleVariable<int32> CVarNaniteMaterialDataBufferMinSizeBytes(
 	TEXT("r.Nanite.MaterialBuffers.MaterialDataMinSizeBytes"),
@@ -97,9 +98,26 @@ FMaterialsSceneExtension::~FMaterialsSceneExtension()
 
 void FMaterialsSceneExtension::InitExtension(FScene& InScene)
 {
+#if NANITE_MATERIALS_USE_TLSF_ALLOCATOR
+	// Size the TLSF-backed material buffer from the Nanite min-size CVar (dwords) rather than the GPUScene default.
+	MaterialBufferAllocator.SetInitialMaxElements(FMath::Max(1, CVarNaniteMaterialDataBufferMinSizeBytes.GetValueOnAnyThread() / 4));
+#endif
+
 	// Determine if we want to be initially enabled or disabled
 	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
 	SetEnabled(bNaniteEnabled);
+
+#if SPAN_ALLOCATOR_STATS
+	// Surface the material buffer allocator in the SpanAllocator.Stats overlay (1 element = 1 dword). The allocators
+	// are stable members, so they unregister themselves on destruction.
+	FName SceneContext;
+	bool bPrimaryScene = false;
+	SpanAllocatorStats::GetSceneContext(InScene, SceneContext, bPrimaryScene);
+	MaterialBufferAllocator.RegisterForStats(TEXT("Nanite.MaterialData"), sizeof(uint32), SceneContext, bPrimaryScene);
+#if WITH_EDITOR
+	HitProxyIDAllocator.RegisterForStats(TEXT("Nanite.HitProxyID"), sizeof(uint32), SceneContext, bPrimaryScene);
+#endif
+#endif
 }
 
 ISceneExtensionUpdater* FMaterialsSceneExtension::CreateUpdater()

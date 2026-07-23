@@ -18,6 +18,20 @@
 #include "GPUSceneWriter.h"
 #include "RendererPrivateUtils.h"
 
+// Selects the suballocator backing GPUScene's instance/payload/lightmap buffers
+// Set to 0 uses legacy FSpanAllocator
+// Set to 1 uses TLSF-backed adapter (same interface, grows on demand).
+#ifndef GPUSCENE_USE_TLSF_ALLOCATOR
+#define GPUSCENE_USE_TLSF_ALLOCATOR 0
+#endif
+
+#if GPUSCENE_USE_TLSF_ALLOCATOR
+#include "GpuTlsfSpanAllocatorAdapter.h"
+using FGPUSceneSpanAllocator = FGpuTlsfSpanAllocatorAdapter;
+#else
+using FGPUSceneSpanAllocator = FSpanAllocator;
+#endif
+
 class FRDGExternalAccessQueue;
 class FRHICommandList;
 class FScene;
@@ -271,6 +285,9 @@ public:
 	 */
 	void RENDERER_API AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimitiveIndex, EPrimitiveDirtyState DirtyState = EPrimitiveDirtyState::ChangedAll);
 
+	// Throttled: injects force-reallocate instance updates for high-offset primitives so the normal update path
+	// relocates them lower and every extension reconciles. Called from FScene::Update. (r.GPUScene.Defrag.*)
+	void SelectInstanceDefragRelocations(FScenePrimitiveUpdates& PrimitiveUpdates);
 
 	uint32 GetSceneFrameNumber() const { return SceneFrameNumber; }
 
@@ -285,7 +302,7 @@ public:
 	 */
 	uint32 GetInstanceIdUpperBoundGPU() const;
 
-	const FSpanAllocator& GetInstanceSceneDataAllocator() const { return InstanceSceneDataAllocator; }
+	const FGPUSceneSpanAllocator& GetInstanceSceneDataAllocator() const { return InstanceSceneDataAllocator; }
 
 	/**
 	 * Return the GPU scene resource
@@ -328,12 +345,12 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> InstanceSceneDataBuffer;
 	FRDGAsyncScatterUploadBuffer   InstanceSceneUploadBuffer;
 
-	FSpanAllocator                 InstancePayloadDataAllocator;
+	FGPUSceneSpanAllocator         InstancePayloadDataAllocator;
 	TRefCountPtr<FRDGPooledBuffer> InstancePayloadDataBuffer;
 	FRDGAsyncScatterUploadBuffer   InstancePayloadUploadBuffer;
 
 	/** GPU light map data */
-	FSpanAllocator                 LightmapDataAllocator;
+	FGPUSceneSpanAllocator         LightmapDataAllocator;
 	TRefCountPtr<FRDGPooledBuffer> LightmapDataBuffer;
 	FRDGAsyncScatterUploadBuffer   LightmapUploadBuffer;
 
@@ -405,7 +422,9 @@ private:
 
 
 	FScene &Scene;
-	FSpanAllocator		           InstanceSceneDataAllocator;
+	FGPUSceneSpanAllocator         InstanceSceneDataAllocator;
+
+	uint32 DefragFrameCounter = 0;
 
 	FRegisteredBuffers CachedRegisteredBuffers;
 

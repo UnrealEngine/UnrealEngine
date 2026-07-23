@@ -5509,8 +5509,15 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	RDG_EVENT_SCOPE(GraphBuilder, "UpdateAllPrimitiveSceneInfos");
 
+	// Inject GPUScene defrag relocations as force-reallocate instance updates into the live queue, before it is moved
+	// into the change-set storage. The move empties the queue's lookup table (leaving a consume-only snapshot), so the
+	// injection must happen here while the table is intact; the moved commands then flow through the normal update +
+	// change-set path and every scene extension reconciles the new offsets.
+	GPUScene.SelectInstanceDefragRelocations(PrimitiveUpdates);
+
 	// Allocated with render graph lifetime, safe to reference from RDG tasks.
 	FSceneUpdateChangeSetStorage& SceneUpdateChangeSetStorage = *GraphBuilder.AllocObject<FSceneUpdateChangeSetStorage>(MoveTemp(PrimitiveUpdates), Parameters.ViewUpdateChangeSet);
+
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> DeletedPrimitiveSceneInfos;
 	DeletedPrimitiveSceneInfos.Reserve(SceneUpdateChangeSetStorage.PrimitiveUpdates.NumCommands());
 	SceneUpdateChangeSetStorage.AddedPrimitiveSceneInfos.Reserve(SceneUpdateChangeSetStorage.PrimitiveUpdates.NumCommands());
@@ -5872,8 +5879,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				const FInstanceDataBufferHeader& InstanceDataBufferHeader = InstanceDatas[PersistentIndex].GetHeader();
 
 				// Append to queue if not added (if it is also added it will already be queued up)
-				if (InstanceDataAllocation.NumInstanceSceneDataEntries != InstanceDataBufferHeader.NumInstances 
-					|| (InstanceDataBufferHeader.NumInstances > 0 && InstanceDataAllocation.InstancePayloadDataStride != InstanceDataBufferHeader.PayloadDataStride))
+				if (InstanceDataAllocation.NumInstanceSceneDataEntries != InstanceDataBufferHeader.NumInstances
+					|| (InstanceDataBufferHeader.NumInstances > 0 && InstanceDataAllocation.InstancePayloadDataStride != InstanceDataBufferHeader.PayloadDataStride)
+					// GPUScene defrag forces a realloc even when count/stride are unchanged, so the slots pack toward lower offsets.
+					|| UpdateInstance.Payload.bForceReallocate)
 				{
 					// Note: we mark dirty and use that to drive FreeGPUSceneInstances - somewhat overloaderd meaning perhaps
 					PrimitiveData.InstanceDataAllocations.MarkDirty(PersistentIndex);

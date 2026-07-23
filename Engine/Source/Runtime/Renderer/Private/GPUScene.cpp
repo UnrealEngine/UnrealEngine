@@ -1912,9 +1912,92 @@ void FGPUScene::FreeInstancePayloadDataSlots(int32 InstancePayloadDataOffset, in
 	InstancePayloadDataAllocator.Free(InstancePayloadDataOffset, NumInstancePayloadFloat4Entries);
 }
 
-uint32 FGPUScene::GetInstanceIdUpperBoundGPU() const 
-{ 
-	return FMath::Min( uint32(InstanceSceneDataAllocator.GetMaxSize()), MAX_INSTANCE_ID); 
+uint32 FGPUScene::GetInstanceIdUpperBoundGPU() const
+{
+	return FMath::Min( uint32(InstanceSceneDataAllocator.GetMaxSize()), MAX_INSTANCE_ID);
+}
+
+static TAutoConsoleVariable<int32> CVarGPUSceneDefragEnable(
+	TEXT("r.GPUScene.Defrag.Enable"),
+	0,
+	TEXT("Relocate persistent primitives' GPUScene allocations toward lower offsets to reduce fragmentation\n")
+	TEXT("and shrink the buffer high-water mark. 0=off. Most useful with the TLSF allocator."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGPUSceneDefragMaxPrimitivesPerFrame(
+	TEXT("r.GPUScene.Defrag.MaxPrimitivesPerFrame"),
+	4,
+	TEXT("Maximum primitives relocated per defrag step (amortizes cost across frames)."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGPUSceneDefragFramePeriod(
+	TEXT("r.GPUScene.Defrag.FramePeriod"),
+	4,
+	TEXT("Run a defrag step every N GPUScene updates."),
+	ECVF_RenderThreadSafe);
+
+void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& PrimitiveUpdates)
+{
+	if (CVarGPUSceneDefragEnable.GetValueOnRenderThread() == 0)
+	{
+		return;
+	}
+
+	const int32 Period = FMath::Max(1, CVarGPUSceneDefragFramePeriod.GetValueOnRenderThread());
+	if ((DefragFrameCounter++ % uint32(Period)) != 0)
+	{
+		return;
+	}
+
+	const int32 MaxPrimitives = FMath::Max(0, CVarGPUSceneDefragMaxPrimitivesPerFrame.GetValueOnRenderThread());
+	if (MaxPrimitives == 0)
+	{
+		return;
+	}
+
+	// Persistent primitives at/above the packed watermark (can migrate into lower holes) that aren't already in
+	// this update. Dynamic primitives live in the collector, not Scene.Primitives, so they're never touched.
+	const int32 PackedWatermark = InstanceSceneDataAllocator.GetSparselyAllocatedSize();
+
+	TArray<FPrimitiveSceneInfo*, TInlineAllocator<16>> Candidates;
+	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene.Primitives)
+	{
+		if (PrimitiveSceneInfo != nullptr
+			&& PrimitiveSceneInfo->Proxy != nullptr
+			&& PrimitiveSceneInfo->GetNumInstanceSceneDataEntries() > 0
+			&& PrimitiveSceneInfo->GetInstanceSceneDataOffset() != INDEX_NONE
+			&& PrimitiveSceneInfo->GetInstanceSceneDataOffset() >= PackedWatermark
+			&& PrimitiveUpdates.FindCommand(PrimitiveSceneInfo) == nullptr)
+		{
+			Candidates.Add(PrimitiveSceneInfo);
+		}
+	}
+
+	if (Candidates.IsEmpty())
+	{
+		return;
+	}
+
+	// Highest offset first — relocating the topmost primitives shrinks the high-water fastest.
+	Candidates.Sort([](const FPrimitiveSceneInfo& A, const FPrimitiveSceneInfo& B)
+	{
+		return A.GetInstanceSceneDataOffset() > B.GetInstanceSceneDataOffset();
+	});
+
+	// Inject a force-reallocate instance update per primitive. The normal update flow reallocs them lower and
+	// re-uploads, and every extension (SceneCulling, Lumen) reconciles via the change set. Lightmap stays put.
+	const int32 NumToMove = FMath::Min(MaxPrimitives, Candidates.Num());
+	for (int32 Index = 0; Index < NumToMove; ++Index)
+	{
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = Candidates[Index];
+
+		FUpdateInstanceCommand Command;
+		Command.PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
+		Command.WorldBounds = PrimitiveSceneInfo->Proxy->GetBounds();
+		Command.LocalBounds = PrimitiveSceneInfo->Proxy->GetLocalBounds();
+		Command.bForceReallocate = true;
+		PrimitiveUpdates.Enqueue(PrimitiveSceneInfo, MoveTemp(Command));
+	}
 }
 
 struct FPrimitiveSceneDebugNameInfo
