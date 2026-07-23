@@ -254,8 +254,9 @@ void FLabelPool::EndFrameSnapshot(const FFrameContext& FrameContext, const int32
 	for (int32 Idx = 0; Idx < Count; ++Idx)
 	{
 		const FVector& Position = Positions[Idx];
+		// Primary-view distance orders the top-N keep-nearest; the guard uses the nearest published view so a label close to any viewport survives.
 		const double DistSq = FVector::DistSquared(Position, CameraLocation);
-		if (MaxDistanceSq > 0.0 && DistSq > MaxDistanceSq)
+		if (MaxDistanceSq > 0.0 && FrameContext.MinDistSquaredToViews(Position) > MaxDistanceSq)
 		{
 			continue;
 		}

@@ -397,7 +397,21 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 
 	const FFrameData_RT& FrameData = GetFrameData_RT();
 	// FrameData persists across multiple PostRenderViewFamily calls within one frame so multi-window / multi-view-family rendering all sees the same data.
-	// Each call still re-uploads to its own RDG builder because RDG buffers do not survive across builds.
+	// Transient RDG buffers do not survive across builders, so view-order-independent uploads are pooled (ConvertToExternalBuffer)
+	// on the first family of each handoff generation and re-registered by every further family -
+	// the full-snapshot copy runs once per generation instead of once per family.
+	// WD-Translucent under the camera sort is the exception (see the tier loop).
+	if (FrameData.Generation != CachedUploadGeneration_RT)
+	{
+		CachedUploadGeneration_RT = FrameData.Generation;
+		for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
+		{
+			CachedLineBuffers_RT[TierIdx].SafeRelease();
+			CachedTriangleBuffers_RT[TierIdx].SafeRelease();
+			CachedTextGlyphBuffers_RT[TierIdx].SafeRelease();
+			CachedTextRanges_RT[TierIdx].Reset();
+		}
+	}
 
 	bool bAnyPrimitives = false;
 	bool bAnyWorldDepth = false;
@@ -423,11 +437,12 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		}
 	}
 
-	// Publish the view-proj matrix + view origin + active view count for the next frame's GT submission-side
-	// frustum / distance culls. Single-writer (this method runs serially per family on the render thread).
+	// Publish this family's view into the per-frame view set consumed by the GT submission-side frustum / distance culls.
+	// Single-writer (this method runs serially per family on the render thread); the publish unions the families of the
+	// current and previous RT frames so multi-viewport sessions cull against every viewport's frustum.
 	//
 	// For stereo view families InViewFamily.Views[0] is the left eye, not the camera origin.
-	// Today this is benign because IsInFrustum / distance culls bypass themselves whenever ActiveViewCount > 1 (the multi-view branch returns "visible for all").
+	// Today this is benign because a family with Views.Num() != 1 sets the published set's bypass flag (the culls treat everything as visible).
 	// If a future consumer of the published origin starts treating it as the camera position in a stereo / split-screen context, expect a left-eye-biased anchor
 	// and pick a different view source (e.g. ViewFamily.GetSceneViewExtensionContext.) at that point.
 	{
@@ -489,18 +504,26 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
+		// The camera sort makes WD-Translucent content per-family; everything else is identical across families and shares one pooled upload per generation.
+		const bool bViewDependentOrder = bSortTranslucent && TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent);
+
 		const TArray<FGpuLine>& Lines = FrameData.Lines[TierIdx];
 		if (Lines.Num() > 0)
 		{
-			if (bSortTranslucent && TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent))
+			if (bViewDependentOrder)
 			{
 				TArray<FGpuLine, TMemStackAllocator<>> SortedLines(Lines);
 				SortLinesByCameraDistance(SortedLines, PrimaryViewOrigin);
 				FrameLineBuffer_RT[TierIdx] = UploadLineBuffer(GraphBuilder, SortedLines);
 			}
+			else if (CachedLineBuffers_RT[TierIdx].IsValid())
+			{
+				FrameLineBuffer_RT[TierIdx] = GraphBuilder.RegisterExternalBuffer(CachedLineBuffers_RT[TierIdx]);
+			}
 			else
 			{
 				FrameLineBuffer_RT[TierIdx] = UploadLineBuffer(GraphBuilder, Lines);
+				CachedLineBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FrameLineBuffer_RT[TierIdx]);
 			}
 			FrameLineCount_RT[TierIdx] = Lines.Num();
 		}
@@ -508,21 +531,27 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		const TArray<FGpuTriangle>& Triangles = FrameData.Triangles[TierIdx];
 		if (Triangles.Num() > 0)
 		{
-			if (bSortTranslucent && TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent))
+			if (bViewDependentOrder)
 			{
 				TArray<FGpuTriangle, TMemStackAllocator<>> SortedTriangles(Triangles);
 				SortTrianglesByCameraDistance(SortedTriangles, PrimaryViewOrigin);
 				FrameTriangleBuffer_RT[TierIdx] = UploadTriangleBuffer(GraphBuilder, SortedTriangles);
 			}
+			else if (CachedTriangleBuffers_RT[TierIdx].IsValid())
+			{
+				FrameTriangleBuffer_RT[TierIdx] = GraphBuilder.RegisterExternalBuffer(CachedTriangleBuffers_RT[TierIdx]);
+			}
 			else
 			{
 				FrameTriangleBuffer_RT[TierIdx] = UploadTriangleBuffer(GraphBuilder, Triangles);
+				CachedTriangleBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FrameTriangleBuffer_RT[TierIdx]);
 			}
 			FrameTriangleCount_RT[TierIdx] = Triangles.Num();
 		}
 
 		// Text glyphs. WD-Tr above the threshold sorts (DistSq desc, AtlasPage asc) for correct alpha blend + page-bind clustering;
 		// everything else sorts by AtlasPage only. Index sort: 4 B per swap instead of 56 B.
+		// The page-only sort is deterministic on the data, so its result (buffer + page ranges) is shared across families like the line / triangle uploads.
 		const TArray<FGpuTextGlyph>& Glyphs = FrameData.TextGlyphs[TierIdx];
 		if (Glyphs.Num() > 0)
 		{
@@ -530,6 +559,13 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 			const bool bWdTrSort = bSortTranslucent
 				&& TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent)
 				&& Glyphs.Num() >= WdTrThreshold;
+
+			if (!bWdTrSort && CachedTextGlyphBuffers_RT[TierIdx].IsValid())
+			{
+				FrameTextGlyphBuffer_RT[TierIdx] = GraphBuilder.RegisterExternalBuffer(CachedTextGlyphBuffers_RT[TierIdx]);
+				FrameTextRanges_RT[TierIdx] = CachedTextRanges_RT[TierIdx];
+				continue;
+			}
 
 			TArray<int32, TMemStackAllocator<>> SortedIndices;
 			if (bWdTrSort)
@@ -611,6 +647,12 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 			if (RangeCount > 0)
 			{
 				FrameTextRanges_RT[TierIdx].Add({ RangeBase, RangeCount, CurrentPage });
+			}
+
+			if (!bWdTrSort)
+			{
+				CachedTextGlyphBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FrameTextGlyphBuffer_RT[TierIdx]);
+				CachedTextRanges_RT[TierIdx] = FrameTextRanges_RT[TierIdx];
 			}
 		}
 	}

@@ -26,6 +26,7 @@
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
@@ -470,6 +471,72 @@ namespace UE::DebugDraw::Private
 	static FTextGlyphPool GTextGlyphPools[static_cast<int32>(EPoolTier::Count)];
 	static FFrameData_RT GFrameData_RT;
 
+#if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+	// Capacity buffers passed between the game thread and the render thread under the double-buffered handoff:
+	// GT hands off each pool's whole Storage (no copy) and installs a recycled buffer; RT returns displaced buffers here.
+	// Uncapped by design: when the RT lags the GT by N frames, up to N extra buffers circulate transiently
+	// (the acquire side allocates fresh when the list is empty), so peak residency is lag-proportional, not a hard 2x.
+	// The backlog drains one buffer per pool per frame once the RT catches up; ShutdownModule frees whatever remains.
+	template <typename ElementType>
+	struct TRecycledBuffers
+	{
+		FCriticalSection Lock;
+		TArray<TArray<ElementType>> Buffers;
+
+		void Return(TArray<ElementType>& Displaced)
+		{
+			if (Displaced.Max() > 0)
+			{
+				FScopeLock ScopeLock(&Lock);
+				Buffers.Add(MoveTemp(Displaced));
+			}
+		}
+
+		void Empty()
+		{
+			FScopeLock ScopeLock(&Lock);
+			Buffers.Empty();
+		}
+	};
+	static TRecycledBuffers<FGpuLine> GRecycledLineBuffers;
+	static TRecycledBuffers<FGpuTriangle> GRecycledTriangleBuffers;
+	static TRecycledBuffers<FGpuTextGlyph> GRecycledTextGlyphBuffers;
+
+	// Moves the pool's capacity buffer out (trimmed to the live count) for the RT consumer and installs a recycled
+	// (or, on warm-up frames, freshly allocated) buffer as the next write target; trades ~2x pool residency for skipping the live-set copy.
+	template <typename ElementType, typename PoolType>
+	static int32 TakePoolSnapshotBySwap(PoolType& Pool, TArray<ElementType>& OutSnapshot, TRecycledBuffers<ElementType>& Recycled)
+	{
+		const int32 Claimed = Pool.WriteCursor.load(std::memory_order_relaxed);
+		const int32 Capacity = Pool.Storage.Num();
+		const int32 Count = FMath::Min(Claimed, Capacity);
+		if (Count <= 0)
+		{
+			return 0;
+		}
+
+		OutSnapshot = MoveTemp(Pool.Storage);
+		OutSnapshot.SetNum(Count, EAllowShrinking::No);
+		{
+			FScopeLock ScopeLock(&Recycled.Lock);
+			if (Recycled.Buffers.Num() > 0)
+			{
+				Pool.Storage = Recycled.Buffers.Pop(EAllowShrinking::No);
+			}
+		}
+		// Right-size an oversized recycled buffer: SetNumUninitialized never shrinks Max(), so without this a buffer that
+		// circulated while the pools were auto-grown would keep its peak allocation forever, escaping UE.DebugDraw.AutoShrink.
+		if (Pool.Storage.Max() > Capacity)
+		{
+			Pool.Storage.Empty(Capacity);
+		}
+		// Restores the pre-handoff capacity on the recycled buffer (Pass 2 reconciles against the clamped CVars right after);
+		// allocates the second buffer on warm-up frames when nothing has been returned yet.
+		Pool.Storage.SetNumUninitialized(Capacity);
+		return Count;
+	}
+#endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+
 	static EPoolTier RouteTier(const EDepthTest Depth, const FColor& Color)
 	{
 		if (Depth == EDepthTest::AlwaysOnTop)
@@ -582,38 +649,90 @@ namespace UE::DebugDraw::Private
 	// std::atomic<FMatrix44f> at 64 bytes is not lock-free on x64; using it would silently fall back to a mutex.
 	// Two FMatrix44f slots + an atomic int32 index gives tear-free reads/writes without locking.
 
-	static FMatrix44f GCachedViewProjMatrices[2] = { FMatrix44f::Identity, FMatrix44f::Identity };
-	static FVector3f GCachedViewOrigins[2] = { FVector3f::ZeroVector, FVector3f::ZeroVector };
-	static int32 GCachedActiveViewCounts[2] = { 0, 0 };
+	/**
+	 * Published view set: one entry per single-view family, unioned across the current and previous RT frames.
+	 * bBypass covers the shapes the set cannot represent (stereo / split-screen families, more families than the cap).
+	 */
+	struct FPublishedViewSet
+	{
+		FMatrix44f Matrices[FFrameContext::MaxPublishedViews];
+		FVector3f Origins[FFrameContext::MaxPublishedViews];
+		int32 Num = 0;
+		bool bBypass = false;
+	};
+	static FPublishedViewSet GPublishedViewSets[2];
 	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<int32> GCachedViewProjIdx{ 0 };
 
 	void PublishViewProj_RT(const FMatrix44f& NewMatrix, const FVector3f& NewViewOrigin, const int32 ActiveViewCount)
 	{
 		// Writer (render thread). Single-writer assumption: PostRenderViewFamily_RenderThread is serial per family.
+
+		// The GT-side frustum / distance culls run once per frame against a shared glyph set, so they must consider EVERY viewport.
+		// Each single-view family appends its view to a per-frame accumulation; the publish is the union of the previous frame's
+		// complete set and this frame's set so far, so a GT read mid-RT-frame still covers every viewport.
+		// One frame of camera lag results, absorbed by the culls' 10% NDC margin.
+		// Stereo / split-screen families and sessions beyond MaxPublishedViews set bBypass instead;
+		// the culls then treat everything as visible, matching the pre-existing multi-view behavior.
+		static uint64 LastPublishFrame = MAX_uint64;
+		static FPublishedViewSet ThisFrame;
+		static FPublishedViewSet LastFrame;
+		if (GFrameCounterRenderThread != LastPublishFrame)
+		{
+			LastFrame = ThisFrame;
+			ThisFrame.Num = 0;
+			ThisFrame.bBypass = false;
+			LastPublishFrame = GFrameCounterRenderThread;
+		}
+		if (ActiveViewCount != 1 || ThisFrame.Num == FFrameContext::MaxPublishedViews)
+		{
+			ThisFrame.bBypass = true;
+		}
+		else
+		{
+			ThisFrame.Matrices[ThisFrame.Num] = NewMatrix;
+			ThisFrame.Origins[ThisFrame.Num] = NewViewOrigin;
+			++ThisFrame.Num;
+		}
+
 		const int32 WriteIdx = 1 - GCachedViewProjIdx.load(std::memory_order_relaxed);
-		GCachedViewProjMatrices[WriteIdx] = NewMatrix;
-		GCachedViewOrigins[WriteIdx] = NewViewOrigin;
-		GCachedActiveViewCounts[WriteIdx] = ActiveViewCount;
-		// Release publishes the slot writes (matrix + origin + count) before the index swap so acquire-readers always see a consistent triple.
+		FPublishedViewSet& Published = GPublishedViewSets[WriteIdx];
+		Published = ThisFrame;
+		Published.bBypass = ThisFrame.bBypass || LastFrame.bBypass;
+		for (int32 Index = 0; Index < LastFrame.Num && !Published.bBypass; ++Index)
+		{
+			if (Published.Num == FFrameContext::MaxPublishedViews)
+			{
+				Published.bBypass = true;
+				break;
+			}
+			Published.Matrices[Published.Num] = LastFrame.Matrices[Index];
+			Published.Origins[Published.Num] = LastFrame.Origins[Index];
+			++Published.Num;
+		}
+		// Release publishes the slot writes before the index swap so acquire-readers always see a consistent set.
 		GCachedViewProjIdx.store(WriteIdx, std::memory_order_release);
 	}
 
 	FMatrix44f ReadViewProj_GT()
 	{
 		const int32 ReadIdx = GCachedViewProjIdx.load(std::memory_order_acquire);
-		return GCachedViewProjMatrices[ReadIdx];
+		const FPublishedViewSet& Published = GPublishedViewSets[ReadIdx];
+		return Published.Num > 0 ? Published.Matrices[0] : FMatrix44f::Identity;
 	}
 
 	FVector3f ReadViewOrigin_GT()
 	{
 		const int32 ReadIdx = GCachedViewProjIdx.load(std::memory_order_acquire);
-		return GCachedViewOrigins[ReadIdx];
+		const FPublishedViewSet& Published = GPublishedViewSets[ReadIdx];
+		return Published.Num > 0 ? Published.Origins[0] : FVector3f::ZeroVector;
 	}
 
 	int32 ReadActiveViewCount_GT()
 	{
 		const int32 ReadIdx = GCachedViewProjIdx.load(std::memory_order_acquire);
-		return GCachedActiveViewCounts[ReadIdx];
+		const FPublishedViewSet& Published = GPublishedViewSets[ReadIdx];
+		// Legacy accessor semantics: 1 means single-view culls are valid; anything else means bypass.
+		return Published.bBypass ? 0 : Published.Num;
 	}
 
 	int32 GetTextWdTrSortThreshold()
@@ -2349,16 +2468,21 @@ namespace UE::DebugDraw
 		FColor Color = InColor;
 		ApplySubmissionOverrides(Depth, Color);
 
-		// Single acquire-load of the view-cache index so the distance cull's origin and the frustum cull's
-		// matrix+count come from the same RT publish.
+		// Single acquire-load of the view-cache index so the distance and frustum culls read the same published view set.
 		const int32 ViewCacheIdx = GCachedViewProjIdx.load(std::memory_order_acquire);
+		const FPublishedViewSet& PublishedViews = GPublishedViewSets[ViewCacheIdx];
 
-		if (GTextMaxDistance > 0.0f)
+		if (GTextMaxDistance > 0.0f && PublishedViews.Num > 0)
 		{
-			const FVector3f& ViewOrigin = GCachedViewOrigins[ViewCacheIdx];
+			// Nearest published view decides: a label close to ANY viewport survives the distance guard.
 			const FVector3f Anchor(static_cast<float>(WorldPosition.X), static_cast<float>(WorldPosition.Y), static_cast<float>(WorldPosition.Z));
+			float MinDistSq = TNumericLimits<float>::Max();
+			for (int32 ViewIndex = 0; ViewIndex < PublishedViews.Num; ++ViewIndex)
+			{
+				MinDistSq = FMath::Min(MinDistSq, FVector3f::DistSquared(PublishedViews.Origins[ViewIndex], Anchor));
+			}
 			const float MaxDistSq = GTextMaxDistance * GTextMaxDistance;
-			if (FVector3f::DistSquared(ViewOrigin, Anchor) > MaxDistSq)
+			if (MinDistSq > MaxDistSq)
 			{
 				if (bStatsEnabled)
 				{
@@ -2368,31 +2492,38 @@ namespace UE::DebugDraw
 			}
 		}
 
-		// Frustum cull. ActiveViewCount == 0 (no view yet) or > 1 (multi-view) skips: identity-matrix garbage and per-view false negatives respectively.
-		// EFrustumCullPolicy::Skip lets pre-culling callers opt out (avoids the CaptureFrameContext multi-view-family publish race).
-		if (FrustumCullPolicy == EFrustumCullPolicy::Apply && GCachedActiveViewCounts[ViewCacheIdx] == 1)
+		// Frustum cull: outside EVERY published view. An empty set (no view yet) or bBypass (stereo / split-screen, view-count overflow) skips.
+		// EFrustumCullPolicy::Skip lets pre-culling callers opt out.
+		if (FrustumCullPolicy == EFrustumCullPolicy::Apply && !PublishedViews.bBypass && PublishedViews.Num > 0)
 		{
-			const FMatrix44f& ViewProj = GCachedViewProjMatrices[ViewCacheIdx];
-			const FVector4f Clip = ViewProj.TransformFVector4(FVector4f(
+			const FVector4f AnchorH(
 				static_cast<float>(WorldPosition.X),
 				static_cast<float>(WorldPosition.Y),
 				static_cast<float>(WorldPosition.Z),
-				1.0f));
-			if (Clip.W > UE_KINDA_SMALL_NUMBER)
+				1.0f);
+			bool bInsideAnyView = false;
+			for (int32 ViewIndex = 0; ViewIndex < PublishedViews.Num && !bInsideAnyView; ++ViewIndex)
 			{
+				const FVector4f Clip = PublishedViews.Matrices[ViewIndex].TransformFVector4(AnchorH);
+				if (Clip.W <= UE_KINDA_SMALL_NUMBER)
+				{
+					// Clip.W <= 0 for this view: count as visible; the GPU will clip. Matches the pre-set-based behavior.
+					bInsideAnyView = true;
+					break;
+				}
 				const float NdcX = Clip.X / Clip.W;
 				const float NdcY = Clip.Y / Clip.W;
 				// 10% NDC margin absorbs one-frame view-matrix lag.
-				if (FMath::Abs(NdcX) > 1.1f || FMath::Abs(NdcY) > 1.1f)
-				{
-					if (bStatsEnabled)
-					{
-						AutoRTFM::Open([]() { GTextStats.FrustumCulled.fetch_add(1, std::memory_order_relaxed); });
-					}
-					return;
-				}
+				bInsideAnyView = FMath::Abs(NdcX) <= 1.1f && FMath::Abs(NdcY) <= 1.1f;
 			}
-			// Clip.W <= 0: let through; the GPU will clip.
+			if (!bInsideAnyView)
+			{
+				if (bStatsEnabled)
+				{
+					AutoRTFM::Open([]() { GTextStats.FrustumCulled.fetch_add(1, std::memory_order_relaxed); });
+				}
+				return;
+			}
 		}
 
 		// Measure pass: resolve each codepoint's glyph entry, accumulate the cursor, stash per-glyph layout
@@ -2527,32 +2658,60 @@ namespace UE::DebugDraw
 
 	bool FFrameContext::IsInFrustum(const FVector& Anchor) const
 	{
-		if (ActiveViewCount != 1)
+		if (bBypassFrustumCull || NumViews == 0)
 		{
 			return true;
 		}
-		const FVector4f Clip = ViewProj.TransformFVector4(FVector4f(static_cast<float>(Anchor.X), static_cast<float>(Anchor.Y), static_cast<float>(Anchor.Z), 1.0f));
-		if (Clip.W <= UE_KINDA_SMALL_NUMBER)
+		const FVector4f AnchorH(static_cast<float>(Anchor.X), static_cast<float>(Anchor.Y), static_cast<float>(Anchor.Z), 1.0f);
+		for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
 		{
-			// Behind near plane; stricter than Text()'s GT cull which lets W <= 0 through for the GPU to clip.
-			return false;
+			const FVector4f Clip = ViewProjs[ViewIndex].TransformFVector4(AnchorH);
+			if (Clip.W <= UE_KINDA_SMALL_NUMBER)
+			{
+				// Behind this view's near plane; stricter than Text()'s GT cull which lets W <= 0 through for the GPU to clip.
+				continue;
+			}
+			const float NdcX = Clip.X / Clip.W;
+			const float NdcY = Clip.Y / Clip.W;
+			// 10% NDC margin absorbs one-frame view-matrix lag; same constant Text() uses.
+			if (FMath::Abs(NdcX) <= 1.1f && FMath::Abs(NdcY) <= 1.1f)
+			{
+				return true;
+			}
 		}
-		const float NdcX = Clip.X / Clip.W;
-		const float NdcY = Clip.Y / Clip.W;
-		// 10% NDC margin absorbs one-frame view-matrix lag; same constant Text() uses.
-		return FMath::Abs(NdcX) <= 1.1f && FMath::Abs(NdcY) <= 1.1f;
+		return false;
+	}
+
+	double FFrameContext::MinDistSquaredToViews(const FVector& Anchor) const
+	{
+		if (NumViews == 0)
+		{
+			return 0.0;
+		}
+		double MinDistSq = TNumericLimits<double>::Max();
+		for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
+		{
+			MinDistSq = FMath::Min(MinDistSq, FVector::DistSquared(FVector(ViewOrigins[ViewIndex]), Anchor));
+		}
+		return MinDistSq;
 	}
 
 	FFrameContext CaptureFrameContext()
 	{
 		using namespace UE::DebugDraw::Private;
-		// Single acquire-load of the publish index so ViewOrigin / ViewProj / ActiveViewCount all come from the same RT publish.
+		// Single acquire-load of the publish index so the whole view set comes from the same RT publish.
 		// Separate accessor calls used to allow a torn read across the double-buffer slots.
 		const int32 ReadIdx = GCachedViewProjIdx.load(std::memory_order_acquire);
+		const FPublishedViewSet& Published = GPublishedViewSets[ReadIdx];
 		FFrameContext Ctx;
-		Ctx.ViewOrigin = GCachedViewOrigins[ReadIdx];
-		Ctx.ViewProj = GCachedViewProjMatrices[ReadIdx];
-		Ctx.ActiveViewCount = GCachedActiveViewCounts[ReadIdx];
+		Ctx.NumViews = Published.Num;
+		Ctx.bBypassFrustumCull = Published.bBypass;
+		for (int32 ViewIndex = 0; ViewIndex < Published.Num; ++ViewIndex)
+		{
+			Ctx.ViewProjs[ViewIndex] = Published.Matrices[ViewIndex];
+			Ctx.ViewOrigins[ViewIndex] = Published.Origins[ViewIndex];
+		}
+		Ctx.ViewOrigin = Published.Num > 0 ? Published.Origins[0] : FVector3f::ZeroVector;
 		// CVar-backed values (not double-buffered; included for caller ergonomics).
 		Ctx.TextMaxDistance = UE::DebugDraw::Private::GTextMaxDistance;
 		Ctx.TextFontSize = UE::DebugDraw::Private::GTextFontSize;
@@ -2780,9 +2939,15 @@ namespace UE::DebugDraw::Private
 			}
 			FrameMaxTextGlyphDemand = FMath::Max(FrameMaxTextGlyphDemand, TextGlyphDemand);
 
+#if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+			TotalLineCount += TakePoolSnapshotBySwap(LinePool, LineSnapshots[TierIdx], GRecycledLineBuffers);
+			TotalTriangleCount += TakePoolSnapshotBySwap(TrianglePool, TriangleSnapshots[TierIdx], GRecycledTriangleBuffers);
+			TotalTextGlyphCount += TakePoolSnapshotBySwap(TextGlyphPool, TextGlyphSnapshots[TierIdx], GRecycledTextGlyphBuffers);
+#else
 			TotalLineCount += LinePool.Snapshot(LineSnapshots[TierIdx]);
 			TotalTriangleCount += TrianglePool.Snapshot(TriangleSnapshots[TierIdx]);
 			TotalTextGlyphCount += TextGlyphPool.Snapshot(TextGlyphSnapshots[TierIdx]);
+#endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 			LinePool.Reset();
 			TrianglePool.Reset();
 			TextGlyphPool.Reset();
@@ -2892,6 +3057,16 @@ namespace UE::DebugDraw::Private
 			AtlasPagesData = MoveTemp(AtlasPageTexturesSnapshot)](FRHICommandListImmediate&) mutable
 			{
 				FFrameData_RT& FrameData = GetFrameData_RT();
+#if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+				// Return the displaced capacity buffers to the game thread before the assignments free them.
+				// The RT is done with them: this command runs before the frame's PostRenderViewFamily calls, which only read the arrays assigned below.
+				for (int32 TierIdx = 0; TierIdx < static_cast<int32>(EPoolTier::Count); ++TierIdx)
+				{
+					GRecycledLineBuffers.Return(FrameData.Lines[TierIdx]);
+					GRecycledTriangleBuffers.Return(FrameData.Triangles[TierIdx]);
+					GRecycledTextGlyphBuffers.Return(FrameData.TextGlyphs[TierIdx]);
+				}
+#endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 				FrameData.Lines[static_cast<int32>(EPoolTier::AlwaysOnTop)] = MoveTemp(LineDataAOT);
 				FrameData.Lines[static_cast<int32>(EPoolTier::WorldDepthOpaque)] = MoveTemp(LineDataOpaque);
 				FrameData.Lines[static_cast<int32>(EPoolTier::WorldDepthTranslucent)] = MoveTemp(LineDataTransl);
@@ -2902,6 +3077,8 @@ namespace UE::DebugDraw::Private
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::WorldDepthOpaque)] = MoveTemp(TextDataOpaque);
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::WorldDepthTranslucent)] = MoveTemp(TextDataTransl);
 				FrameData.TextAtlasPageTextures = MoveTemp(AtlasPagesData);
+				// New generation: the view extension drops its pooled uploads and the next family re-uploads this data.
+				++FrameData.Generation;
 			});
 	}
 #endif // UE_DEBUG_RENDERING_ENABLED
@@ -2935,6 +3112,14 @@ void FDebugDrawModule::StartupModule()
 		UE_LOGF(LogDebugDraw, Log, "%hs: rendering disabled (CanEverRender == false); DebugDraw pools not allocated.", __FUNCTION__);
 		return;
 	}
+
+	// One-time record of which handoff path this build compiled in, so an investigation knows whether a repro runs the
+	// double-buffered swap (editor targets) or the snapshot-copy path (game / console targets) without checking Build.cs.
+#if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+	UE_LOGF(LogDebugDraw, Log, "%hs: pool handoff mode: double-buffered swap (UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER=1).", __FUNCTION__);
+#else
+	UE_LOGF(LogDebugDraw, Log, "%hs: pool handoff mode: snapshot copy (UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER=0).", __FUNCTION__);
+#endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 
 	// Allocate pools + label pool and wire the per-frame drain synchronously so a Hot Reload re-runs them.
 	// Snapshot of the configured starting allocation; auto-shrink will not drop below these.
@@ -2991,6 +3176,13 @@ void FDebugDrawModule::ShutdownModule()
 	// below there are no surviving FRHITexture refs (in this module OR in GFrameData_RT) that could keep a
 	// texture alive past the RHI teardown.
 	FlushRenderingCommands();
+
+#if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+	// After the flush no handoff command is in flight, so the recycle lists are stable; drop the circulating capacity buffers.
+	GRecycledLineBuffers.Empty();
+	GRecycledTriangleBuffers.Empty();
+	GRecycledTextGlyphBuffers.Empty();
+#endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 
 	// Release the bake-time atlas-page pins so Slate's eviction can run normally during teardown.
 	// The runtime hot path is no longer running at this point (engine shutdown order), so concurrent

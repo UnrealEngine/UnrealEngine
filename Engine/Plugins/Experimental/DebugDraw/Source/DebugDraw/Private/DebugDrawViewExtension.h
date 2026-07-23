@@ -4,6 +4,9 @@
 
 #include "SceneViewExtension.h"
 #include "RenderGraphFwd.h"
+// Complete FRDGPooledBuffer: the TRefCountPtr members below release in whichever TU destroys the extension.
+#include "RenderGraphResources.h"
+#include "Templates/RefCounting.h"
 #include "VisualLogger/VisualLoggerDefines.h"
 
 // The view extension and its global shaders exist only to present the debug-draw pools.
@@ -68,6 +71,20 @@ private:
 
 	/** True if at least one entry of FrameAtlasPageTextures_RT is non-null; used as an early-exit sentinel for the text pass. */
 	bool bAnyAtlasPageValid_RT = false;
+
+	/**
+	 * Pooled uploads shared across the view families of one handoff generation.
+	 * View-order-independent content (AlwaysOnTop, WD-Opaque, and WD-Translucent when its per-family camera sort does not apply)
+	 * is uploaded by the first PostRenderViewFamily after a handoff and re-registered by every further family,
+	 * instead of re-copying the full snapshot into a fresh transient buffer per family.
+	 * WD-Translucent content under the camera sort stays per-family (the sorted order genuinely differs per family).
+	 * Entries persist across frames while the handoff is skipped (empty-empty edge detect), matching the last-known-shapes behavior.
+	 */
+	uint64 CachedUploadGeneration_RT = MAX_uint64;
+	TRefCountPtr<FRDGPooledBuffer> CachedLineBuffers_RT[NumTiers];
+	TRefCountPtr<FRDGPooledBuffer> CachedTriangleBuffers_RT[NumTiers];
+	TRefCountPtr<FRDGPooledBuffer> CachedTextGlyphBuffers_RT[NumTiers];
+	TArray<FTextPageRange, TInlineAllocator<8>> CachedTextRanges_RT[NumTiers];
 };
 
 #endif // UE_DEBUG_RENDERING_ENABLED

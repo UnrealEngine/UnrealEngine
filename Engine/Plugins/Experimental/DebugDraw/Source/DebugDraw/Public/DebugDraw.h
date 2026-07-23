@@ -235,27 +235,34 @@ namespace UE::DebugDraw
 	/**
 	 * Snapshot of the GT-side per-frame state shared by label producers (distance / frustum culls, text sizing).
 	 *
-	 * The double-buffered fields (ViewOrigin, ViewProj, ActiveViewCount) are read from a single acquire-load of
-	 * the publish index; capturing them via CaptureFrameContext() once per frame guarantees all four come from
-	 * the same RT publish and avoids torn reads across separate accessor calls.
+	 * The double-buffered fields (the published view set) are read from a single acquire-load of the publish index;
+	 * capturing them via CaptureFrameContext() once per frame guarantees they all come from the same RT publish and
+	 * avoids torn reads across separate accessor calls.
 	 *
 	 * TextMaxDistance / TextFontSize are CVar-backed (not double-buffered); they ride along for caller ergonomics
 	 * so a typical drain pipeline only needs one FFrameContext value.
 	 *
+	 * The view set carries one entry per single-view family rendered in the current or previous render-thread frame,
+	 * so multi-viewport sessions cull against the union of every viewport's frustum instead of a single view.
 	 * Frustum cull policy:
-	 *   - ActiveViewCount != 1: treat all anchors as visible (no view yet, or multi-view family).
-	 *   - ActiveViewCount == 1: NDC bounds with 10% margin. Clip.W <= 0 is dropped (stricter than Text()'s GT cull, which lets W <= 0 through for the GPU to clip).
+	 *   - bBypassFrustumCull or an empty set: treat all anchors as visible (no view yet, a stereo / split-screen family, or more families than MaxPublishedViews).
+	 *   - otherwise: visible when inside ANY view's NDC bounds with 10% margin. Clip.W <= 0 counts as outside that view (stricter than Text()'s GT cull, which lets W <= 0 through for the GPU to clip).
 	 */
 	struct FFrameContext
 	{
-		/** Cached view origin from the most recently rendered primary view family. FVector::ZeroVector before the first view family renders. */
+		/** Upper bound on the published view set; covers a 4-pane editor layout plus a PIE window across two frames. Sessions beyond it bypass the frustum cull. */
+		static constexpr int32 MaxPublishedViews = 8;
+
+		/** View origin of the primary (first-published) family. Distance ORDERING (e.g. the label pool's top-N keep-nearest) keys off this one; use MinDistSquaredToViews for distance CULLING. */
 		FVector3f ViewOrigin = FVector3f::ZeroVector;
 
-		/** Cached view-projection matrix from the most recent publish. */
-		FMatrix44f ViewProj = FMatrix44f::Identity;
+		/** Per-view view-projection matrices and origins of the published set. */
+		FMatrix44f ViewProjs[MaxPublishedViews];
+		FVector3f ViewOrigins[MaxPublishedViews];
+		int32 NumViews = 0;
 
-		/** Active view count in the most recent view family (split-screen, editor preview). > 1 means single-view culls should be bypassed. */
-		int32 ActiveViewCount = 0;
+		/** True when the frustum cull cannot be represented (stereo / split-screen family, or more families than MaxPublishedViews). */
+		bool bBypassFrustumCull = false;
 
 		/** UE.DebugDraw.Text.MaxDistance value (cm). <= 0 means no distance cull. Shared so upstream label producers reuse the same ceiling Text() applies at submission. */
 		float TextMaxDistance = 0.0f;
@@ -264,6 +271,9 @@ namespace UE::DebugDraw
 		int32 TextFontSize = 9;
 
 		UE_API bool IsInFrustum(const FVector& Anchor) const;
+
+		/** Squared distance from Anchor to the NEAREST published view origin; 0 when the set is empty. Distance culls must use this so a label near any viewport survives. */
+		UE_API double MinDistSquaredToViews(const FVector& Anchor) const;
 	};
 
 	UE_API FFrameContext CaptureFrameContext();
@@ -307,9 +317,10 @@ namespace UE::DebugDraw
 
 	struct FFrameContext
 	{
+		static constexpr int32 MaxPublishedViews = 8;
 		FVector3f ViewOrigin = FVector3f::ZeroVector;
-		FMatrix44f ViewProj = FMatrix44f::Identity;
-		int32 ActiveViewCount = 0;
+		int32 NumViews = 0;
+		bool bBypassFrustumCull = true;
 		float TextMaxDistance = 0.0f;
 		int32 TextFontSize = 9;
 
@@ -318,6 +329,11 @@ namespace UE::DebugDraw
 		FORCEINLINE bool IsInFrustum(const FVector&) const
 		{
 			return true;
+		}
+
+		FORCEINLINE double MinDistSquaredToViews(const FVector&) const
+		{
+			return 0.0;
 		}
 	};
 

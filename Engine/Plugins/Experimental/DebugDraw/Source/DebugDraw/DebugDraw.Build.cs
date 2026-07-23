@@ -6,6 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public DebugDraw(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// Editor targets take the double-buffered pool handoff (no game-thread copy of the live set, ~2x pool residency).
+			// Game targets keep the snapshot-copy path so memory-constrained platforms see no residency change.
+			// A platform extension can override per platform if a devkit profiling workflow wants the fast path.
+			bool bPoolDoubleBuffer = Target.Type == TargetType.Editor;
+			PrivateDefinitions.Add("UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER=" + (bPoolDoubleBuffer ? "1" : "0"));
+
 			PublicDependencyModuleNames.AddRange(new string[]
 			{
 				"Core"

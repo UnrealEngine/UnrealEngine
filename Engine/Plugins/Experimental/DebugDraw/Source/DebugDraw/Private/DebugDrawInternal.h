@@ -161,6 +161,12 @@ namespace UE::DebugDraw::Private
 		TArray<FGpuTriangle> Triangles[(int32)EPoolTier::Count];
 		TArray<FGpuTextGlyph> TextGlyphs[(int32)EPoolTier::Count];
 		TArray<FTextureRHIRef> TextAtlasPageTextures;
+		/**
+		 * Bumped by each handoff.
+		 * The view extension keys its per-frame pooled GPU uploads on this so the first view family after a handoff uploads
+		 * and every further family (same generation) re-registers the pooled buffer.
+		 */
+		uint64 Generation = 0;
 	};
 
 	/** Access the current render-thread frame data (set by the OnEndFrame handoff). */
