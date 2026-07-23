@@ -92,38 +92,6 @@ void FBehaviorTreeToolsetSpec::Define()
 	using namespace BehaviorTreeToolsetTest;
 	using namespace UE::ToolsetRegistry;
 
-	Describe(TEXT("Discovery"), [this]()
-	{
-		It(TEXT("Lists concrete tasks and excludes the abstract base"), [this]()
-		{
-			const TArray<TSubclassOf<UBTTaskNode>> Classes = UBehaviorTreeToolset::GetPlaceableTaskClasses();
-			TestTrue(TEXT("Contains BTTask_Wait"), Classes.Contains(UBTTask_Wait::StaticClass()));
-			TestFalse(TEXT("Excludes abstract UBTTaskNode"), Classes.Contains(UBTTaskNode::StaticClass()));
-		});
-
-		It(TEXT("Lists concrete composites and excludes the abstract base"), [this]()
-		{
-			const TArray<TSubclassOf<UBTCompositeNode>> Classes = UBehaviorTreeToolset::GetPlaceableCompositeClasses();
-			TestTrue(TEXT("Contains BTComposite_Selector"), Classes.Contains(UBTComposite_Selector::StaticClass()));
-			TestFalse(TEXT("Excludes abstract UBTCompositeNode"), Classes.Contains(UBTCompositeNode::StaticClass()));
-		});
-
-		It(TEXT("Lists concrete decorators and services"), [this]()
-		{
-			TestTrue(TEXT("Contains BTDecorator_Cooldown"),
-				UBehaviorTreeToolset::GetPlaceableDecoratorClasses().Contains(UBTDecorator_Cooldown::StaticClass()));
-			TestTrue(TEXT("Contains BTService_DefaultFocus"),
-				UBehaviorTreeToolset::GetPlaceableServiceClasses().Contains(UBTService_DefaultFocus::StaticClass()));
-		});
-
-		It(TEXT("Lists concrete key types and excludes the abstract base"), [this]()
-		{
-			const TArray<TSubclassOf<UBlackboardKeyType>> Classes = UBehaviorTreeToolset::GetBlackboardKeyTypeClasses();
-			TestTrue(TEXT("Contains BlackboardKeyType_Bool"), Classes.Contains(UBlackboardKeyType_Bool::StaticClass()));
-			TestFalse(TEXT("Excludes abstract UBlackboardKeyType"), Classes.Contains(UBlackboardKeyType::StaticClass()));
-		});
-	});
-
 	Describe(TEXT("Edit"), [this]()
 	{
 		It(TEXT("Creates a tree with a root graph node and no children yet"), [this]()

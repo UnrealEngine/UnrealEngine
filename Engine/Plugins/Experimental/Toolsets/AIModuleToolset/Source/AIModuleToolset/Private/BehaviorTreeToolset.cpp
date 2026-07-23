@@ -13,9 +13,6 @@
 #include "BehaviorTree/BTService.h"
 #include "BehaviorTree/BTTaskNode.h"
 #include "BehaviorTree/Composites/BTComposite_SimpleParallel.h"
-#include "BehaviorTree/Decorators/BTDecorator_BlueprintBase.h"
-#include "BehaviorTree/Services/BTService_BlueprintBase.h"
-#include "BehaviorTree/Tasks/BTTask_BlueprintBase.h"
 #include "BehaviorTree/Tasks/BTTask_RunBehavior.h"
 #include "BehaviorTreeFactory.h"
 #include "BehaviorTreeGraph.h"
@@ -43,52 +40,6 @@
 namespace
 {
 	constexpr float ChildXSpacing = 400.0f;
-
-	/** The node-class cache used for discovery, built once and shared. Mirrors the set of observed
-	 *  Blueprint node bases the BehaviorTree editor registers, so results match its New Node menus. */
-	TSharedPtr<FGraphNodeClassHelper> GetClassHelper()
-	{
-		static TSharedPtr<FGraphNodeClassHelper> Helper;
-		if (!Helper.IsValid())
-		{
-			Helper = MakeShareable(new FGraphNodeClassHelper(UBTNode::StaticClass()));
-			FGraphNodeClassHelper::AddObservedBlueprintClasses(UBTTask_BlueprintBase::StaticClass());
-			FGraphNodeClassHelper::AddObservedBlueprintClasses(UBTDecorator_BlueprintBase::StaticClass());
-			FGraphNodeClassHelper::AddObservedBlueprintClasses(UBTService_BlueprintBase::StaticClass());
-			Helper->UpdateAvailableBlueprintClasses();
-		}
-		return Helper;
-	}
-
-	TArray<UClass*> GetPlaceableClasses(const UClass* BaseClass)
-	{
-		TArray<UClass*> Result;
-		if (!BaseClass)
-		{
-			return Result;
-		}
-		TSharedPtr<FGraphNodeClassHelper> Helper = GetClassHelper();
-		if (!Helper.IsValid())
-		{
-			return Result;
-		}
-
-		TArray<FGraphNodeClassData> Classes;
-		Helper->GatherClasses(BaseClass, Classes);
-		Result.Reserve(Classes.Num());
-		for (FGraphNodeClassData& ClassData : Classes)
-		{
-			if (ClassData.IsAbstract() || ClassData.bIsHidden)
-			{
-				continue;
-			}
-			if (UClass* NodeClass = ClassData.GetClass(/*bSilent*/true))
-			{
-				Result.Add(NodeClass);
-			}
-		}
-		return Result;
-	}
 
 	/** A class is placeable when it is a concrete subclass of the expected base; spawning an
 	 *  abstract class would crash in NewObject, so the Add tools gate on this. */
@@ -324,66 +275,6 @@ namespace
 }
 
 // ------------------------------------------------------------------ //
-// Discovery
-// ------------------------------------------------------------------ //
-
-TArray<TSubclassOf<UBTCompositeNode>> UBehaviorTreeToolset::GetPlaceableCompositeClasses()
-{
-	TArray<TSubclassOf<UBTCompositeNode>> Result;
-	for (UClass* NodeClass : GetPlaceableClasses(UBTCompositeNode::StaticClass()))
-	{
-		Result.Add(NodeClass);
-	}
-	return Result;
-}
-
-TArray<TSubclassOf<UBTTaskNode>> UBehaviorTreeToolset::GetPlaceableTaskClasses()
-{
-	TArray<TSubclassOf<UBTTaskNode>> Result;
-	for (UClass* NodeClass : GetPlaceableClasses(UBTTaskNode::StaticClass()))
-	{
-		Result.Add(NodeClass);
-	}
-	return Result;
-}
-
-TArray<TSubclassOf<UBTDecorator>> UBehaviorTreeToolset::GetPlaceableDecoratorClasses()
-{
-	TArray<TSubclassOf<UBTDecorator>> Result;
-	for (UClass* NodeClass : GetPlaceableClasses(UBTDecorator::StaticClass()))
-	{
-		Result.Add(NodeClass);
-	}
-	return Result;
-}
-
-TArray<TSubclassOf<UBTService>> UBehaviorTreeToolset::GetPlaceableServiceClasses()
-{
-	TArray<TSubclassOf<UBTService>> Result;
-	for (UClass* NodeClass : GetPlaceableClasses(UBTService::StaticClass()))
-	{
-		Result.Add(NodeClass);
-	}
-	return Result;
-}
-
-TArray<TSubclassOf<UBlackboardKeyType>> UBehaviorTreeToolset::GetBlackboardKeyTypeClasses()
-{
-	TArray<TSubclassOf<UBlackboardKeyType>> Result;
-	TArray<UClass*> DerivedClasses;
-	GetDerivedClasses(UBlackboardKeyType::StaticClass(), DerivedClasses, /*bRecursive*/true);
-	Result.Reserve(DerivedClasses.Num());
-	for (UClass* KeyTypeClass : DerivedClasses)
-	{
-		if (KeyTypeClass && !KeyTypeClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
-		{
-			Result.Add(KeyTypeClass);
-		}
-	}
-	return Result;
-}
-
-// ------------------------------------------------------------------ //
 // Asset
 // ------------------------------------------------------------------ //
 
@@ -465,7 +356,7 @@ UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddRootComposite(UBehaviorTree* Be
 	if (!IsPlaceableClass(*CompositeClass, UBTCompositeNode::StaticClass()))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddRootComposite: %s is not a placeable composite. Call GetPlaceableCompositeClasses()."),
+			TEXT("AddRootComposite: %s is not a placeable composite; pass a concrete UBTCompositeNode subclass."),
 			*GetNameSafe(*CompositeClass)));
 		return nullptr;
 	}
@@ -493,7 +384,7 @@ UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddComposite(UBehaviorTreeGraphNod
 	if (!IsPlaceableClass(*CompositeClass, UBTCompositeNode::StaticClass()))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddComposite: %s is not a placeable composite. Call GetPlaceableCompositeClasses()."),
+			TEXT("AddComposite: %s is not a placeable composite; pass a concrete UBTCompositeNode subclass."),
 			*GetNameSafe(*CompositeClass)));
 		return nullptr;
 	}
@@ -510,7 +401,7 @@ UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddTask(UBehaviorTreeGraphNode* Pa
 	if (!IsPlaceableClass(*TaskClass, UBTTaskNode::StaticClass()))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddTask: %s is not a placeable task. Call GetPlaceableTaskClasses()."),
+			TEXT("AddTask: %s is not a placeable task; pass a concrete UBTTaskNode subclass."),
 			*GetNameSafe(*TaskClass)));
 		return nullptr;
 	}
@@ -605,7 +496,7 @@ UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddDecorator(UBehaviorTreeGraphNod
 	if (!IsPlaceableClass(*DecoratorClass, UBTDecorator::StaticClass()))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddDecorator: %s is not a placeable decorator. Call GetPlaceableDecoratorClasses()."),
+			TEXT("AddDecorator: %s is not a placeable decorator; pass a concrete UBTDecorator subclass."),
 			*GetNameSafe(*DecoratorClass)));
 		return nullptr;
 	}
@@ -632,7 +523,7 @@ UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddService(UBehaviorTreeGraphNode*
 	if (!IsPlaceableClass(*ServiceClass, UBTService::StaticClass()))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddService: %s is not a placeable service. Call GetPlaceableServiceClasses()."),
+			TEXT("AddService: %s is not a placeable service; pass a concrete UBTService subclass."),
 			*GetNameSafe(*ServiceClass)));
 		return nullptr;
 	}
@@ -659,7 +550,7 @@ UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddRootDecorator(UBehaviorTree* Be
 	if (!IsPlaceableClass(*DecoratorClass, UBTDecorator::StaticClass()))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddRootDecorator: %s is not a placeable decorator. Call GetPlaceableDecoratorClasses()."),
+			TEXT("AddRootDecorator: %s is not a placeable decorator; pass a concrete UBTDecorator subclass."),
 			*GetNameSafe(*DecoratorClass)));
 		return nullptr;
 	}
@@ -802,7 +693,7 @@ UBlackboardKeyType* UBehaviorTreeToolset::AddBlackboardKey(UBlackboardData* Blac
 	if (!Blackboard || KeyName.IsNone() || !*KeyType || KeyType->HasAnyClassFlags(CLASS_Abstract))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddBlackboardKey: need a blackboard, a name, and a concrete key type (got %s). Call GetBlackboardKeyTypeClasses()."),
+			TEXT("AddBlackboardKey: need a blackboard, a name, and a concrete key type (got %s)."),
 			*GetNameSafe(*KeyType)));
 		return nullptr;
 	}

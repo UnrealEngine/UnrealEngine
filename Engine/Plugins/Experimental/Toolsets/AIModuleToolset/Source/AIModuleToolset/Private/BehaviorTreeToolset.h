@@ -31,45 +31,6 @@ class UBehaviorTreeToolset : public UToolsetDefinition
 
 public:
 	// ---------------------------------------------------------------- //
-	// Discovery
-	// ---------------------------------------------------------------- //
-
-	/**
-	 * Returns the concrete composite classes that can be placed (abstract bases excluded).
-	 * @return The placeable composite classes.
-	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
-	static TArray<TSubclassOf<UBTCompositeNode>> GetPlaceableCompositeClasses();
-
-	/**
-	 * Returns the concrete task classes that can be placed (abstract bases excluded).
-	 * @return The placeable task classes.
-	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
-	static TArray<TSubclassOf<UBTTaskNode>> GetPlaceableTaskClasses();
-
-	/**
-	 * Returns the concrete decorator classes that can be placed (abstract bases excluded).
-	 * @return The placeable decorator classes.
-	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
-	static TArray<TSubclassOf<UBTDecorator>> GetPlaceableDecoratorClasses();
-
-	/**
-	 * Returns the concrete service classes that can be placed (abstract bases excluded).
-	 * @return The placeable service classes.
-	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
-	static TArray<TSubclassOf<UBTService>> GetPlaceableServiceClasses();
-
-	/**
-	 * Returns the concrete blackboard key-type classes (Bool, Int, Object, ...).
-	 * @return The placeable key-type classes.
-	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
-	static TArray<TSubclassOf<UBlackboardKeyType>> GetBlackboardKeyTypeClasses();
-
-	// ---------------------------------------------------------------- //
 	// Asset
 	// ---------------------------------------------------------------- //
 
