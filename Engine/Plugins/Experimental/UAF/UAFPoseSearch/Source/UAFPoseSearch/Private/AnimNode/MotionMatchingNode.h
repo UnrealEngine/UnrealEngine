@@ -1,0 +1,201 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AlphaBlend.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "CoreMinimal.h"
+#include "MotionMatchingTraitData.h"
+#include "PoseSearch/PoseSearchDatabase.h"
+#include "PoseSearch/PoseSearchLibrary.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
+#include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
+#include "UAF/AnimNodeCore/UAFTransitionDesc.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFBlendStackNode.h"
+#include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "Variables/AnimNextVariableReference.h"
+
+#include "MotionMatchingNode.generated.h"
+
+namespace UE::UAF
+{
+	struct FMotionMatchingNodeDesc;
+
+	USTRUCT()
+	struct FUAFMotionMatchingWarpAnimOp : public FUAFAnimOp
+	{
+		GENERATED_BODY()
+		UAF_DECLARE_ANIMOP(FUAFMotionMatchingWarpAnimOp)
+
+		FUAFMotionMatchingWarpAnimOp();
+
+		// FUAFAnimOp impl
+		virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+
+		// Per-frame values resolved by the node's PreUpdate
+		bool bEnabled = false;
+		
+		UPROPERTY(Transient)
+		FPoseSearchBlueprintResult SearchResult;
+
+		FTransform ComponentTransform = FTransform::Identity;
+		int32 CurrentResultRoleIndex = INDEX_NONE;
+		bool bWarpUsingRootBone = true;
+		float WarpingRotationRatio = 1.f;
+		float WarpingTranslationRatio = 1.f;
+		FName WarpingRotationCurveName;
+		FName WarpingTranslationCurveName;
+
+#if WITH_EDITORONLY_DATA
+		// Debug Object for VisualLogger
+		UPROPERTY(Transient)
+		TObjectPtr<const UObject> HostObject;
+#endif // WITH_EDITORONLY_DATA
+	};
+
+	// Performs the motion matching search every update and pushes the selected animation onto an owned
+	// blend stack child (the IBlendStack trait dependency becomes an inline FUAFBlendStackNode). The pose
+	// history is read from a variable reference written by an upstream FUAFPoseHistoryNode (the scoped
+	// IPoseHistory trait dependency becomes a variable input). The interaction warp alignment (the IEvaluate
+	// PostEvaluate task) is applied through a PostAnimOp.
+	class FMotionMatchingNode : public FUAFAnimNode
+	{
+	public:
+		FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, const FMotionMatchingNodeDesc& InData);
+
+		// FUAFAnimNode impl
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
+		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
+#if UAF_TRACE_ENABLED
+		virtual FString GetDebugName() const override;
+		virtual UStruct* GetDebugStruct() const override;
+#endif
+
+	private:
+		// Resolves the pose history from the input variable, returns nullptr if not available
+		const UE::PoseSearch::IPoseHistory* GetPoseHistory(FUAFAnimGraphUpdateContext& Context) const;
+
+		// Pushes the currently selected animation onto the blend stack (IBlendStack::PushGraph equivalent)
+		void JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context, float DesiredPlayRate);
+
+		// Writes the search result to the optional output variable(s) (FMotionMatchingTrait::PublishResults)
+		void PublishResults(FUAFAnimGraphUpdateContext& Context) const;
+
+		const FMotionMatchingNodeDesc* Data = nullptr;
+
+		// Persistent motion matching state (FMotionMatchingTrait::FInstanceData::MotionMatchingState)
+		FMotionMatchingState MotionMatchingState;
+
+		// The blend stack this node drives, holding the selected animation graph (IBlendStack dependency)
+		TUAFInlineAnimNode<FUAFBlendStackNode> BlendStack;
+
+		// Warp alignment AnimOp (FMotionMatchingTrait::PostEvaluate task)
+		FUAFMotionMatchingWarpAnimOp WarpAnimOp;
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		TUAFAnimNodeInterfaceCache<IUAFAnimNodeTimeline> CachedTimelineInterface;
+#endif
+	};
+
+	// Anim node shared data for motion matching (FMotionMatchingTraitSharedData equivalent).
+	// Latent trait properties become directly read UPROPERTYs since the node accesses its desc directly.
+	USTRUCT(DisplayName = "Motion Matching")
+	struct FMotionMatchingNodeDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		// todo: this should be some sort of input binding when we build that system
+		// Variable reference to read the pose history from (written by an upstream Pose History node).
+		// Replaces the scoped IPoseHistory trait interface.
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FAnimNextVariableReference PoseHistory;
+
+		UPROPERTY(EditAnywhere, Category = Properties)
+		TArray<FBindableObject> Databases;
+
+		// @todo: add a tunable transition once FUAFBlendStackNode::TransitionTo allows to pass a FUAFAnimNodePtr as transition
+		// How to transition between selected animations on the blend stack
+		UPROPERTY(EditAnywhere, Category = "Default")
+		TInstancedStruct<FUAFTransitionDesc> Transition;
+
+		// Don't jump to poses of the same segment that are within the interval this many seconds away from the continuing pose.
+		UPROPERTY(EditAnywhere, Category = Settings)
+		FFloatInterval PoseJumpThresholdTime = FFloatInterval(0.f, 0.f);
+
+		// Prevent re-selection of poses that have been selected previously within this much time (in seconds) in the past.
+		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0"))
+		FBindableFloat PoseReselectHistory = 0.3f;
+
+		// Minimum amount of time to wait between searching for a new pose segment.
+		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0"))
+		FBindableFloat SearchThrottleTime = 0.f;
+
+		// Effective range of play rate that can be applied to the animations.
+		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.2", ClampMax = "3.0", UIMin = "0.2", UIMax = "3.0"))
+		FFloatInterval PlayRate = FFloatInterval(1.f, 1.f);
+
+		//UPROPERTY(EditAnywhere, Category = Settings)
+		//bool bShouldUseCachedChannelData = false;
+
+		UPROPERTY(EditAnywhere, Category = Settings)
+		FPoseSearchEvent EventToSearch;
+
+		// If set to true, blend space inputs are continuously set based on input values.
+		//UPROPERTY(EditAnywhere, Category = Settings)
+		//bool bUpdateBlendSpaceInputs = false;
+
+		//UPROPERTY(EditAnywhere, Category = Settings)
+		//bool bTrySkipBlendsForBlendSpaces = true;
+
+		//UPROPERTY(EditAnywhere, Category = Settings)
+		//float MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces = 0.1f;
+
+		// Applied on the next update to control the continuing pose search evaluation.
+		UPROPERTY(EditAnywhere, Category = Settings)
+		EPoseSearchInterruptMode NextUpdateInterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+
+		// If set, the motion matching result will be written to this variable
+		UPROPERTY(EditAnywhere, Category = Settings)
+		FName MotionMatchingResultVariableName = NAME_None;
+
+		UPROPERTY(EditAnywhere, Category = Settings)
+		FName AlignmentTransformVariableName;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		TArray<FPoseSearchInteractionAvailability> Availabilities;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		bool bValidateResultAgainstAvailabilities = true;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		bool bKeepInteractionAlive = false;
+
+		// Experimental, this feature might be removed without warning, not for production use.
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		bool bEnableWarp = false;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		bool bWarpUsingRootBone = true;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		float WarpingRotationRatio = 1.f;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		float WarpingTranslationRatio = 1.f;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		FName WarpingRotationCurveName;
+
+		UPROPERTY(EditAnywhere, Category = Interaction)
+		FName WarpingTranslationCurveName;
+
+		// FUAFAnimNodeDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	};
+}
