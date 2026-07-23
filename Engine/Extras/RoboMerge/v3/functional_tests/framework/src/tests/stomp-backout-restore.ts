@@ -1097,11 +1097,14 @@ export class StompBackoutRestoreFollowupMerge extends FunctionalTest {
 }
 
 // ============================================================================
-// Q1: a [Backout] whose original we cannot locate on this target must BLOCK for
-// human review -- we can't tell whether it was stomped, so we don't let it slide
-// through. The original edit is tagged to DevB only (never reaches DevC); DevC
-// has diverged (Y). The backout arrives on DevC, analyzeBackout finds no
-// integration of the original, and blocks with 'Stomp backout restore needed'.
+// Q1: a [Backout] whose original we cannot locate on this target must NOT be
+// turned into a fabricated 'Stomp backout restore needed' block -- we can't tell
+// whether a stomp happened, so we accept the incoming change and hand it to
+// normal integration. The original edit is tagged to DevB only (never reaches
+// DevC); DevC has diverged (Y). The backout arrives on DevC, analyzeBackout finds
+// no integration of the original, and proceeds. The plain backout integration
+// then genuinely conflicts with DevC's divergence, so the edge blocks as a normal
+// 'Merge conflict' (not our fabricated restore block) and DevC keeps Y untouched.
 // ============================================================================
 
 export class StompBackoutRestoreOriginalMissing extends FunctionalTest {
@@ -1151,18 +1154,19 @@ export class StompBackoutRestoreOriginalMissing extends FunctionalTest {
 	}
 
 	async verify() {
-		// We can't locate the original on DevC, so backout-restore blocks for human
-		// review rather than integrating the backed-out content unchecked.
+		// We can't locate the original on DevC, so backout-restore no longer
+		// fabricates a 'Stomp backout restore needed' block: it accepts the incoming
+		// change. The plain backout integration then genuinely conflicts with DevC's
+		// divergence, so the edge blocks as an ordinary 'Merge conflict'.
 		const edgeState = await this.getEdgeState('DevB', 'DevC')
 		if (!edgeState.isBlocked()) {
-			throw new Error(`DevB -> DevC should be blocked (backout original missing) but isn't`)
+			throw new Error(`DevB -> DevC should be blocked (genuine merge conflict) but isn't`)
 		}
 		const kind = edgeState.getBlockageKind()
-		if (kind !== 'Stomp backout restore needed') {
-			throw new Error(`Expected blockage kind 'Stomp backout restore needed', got '${kind}'`)
+		if (kind !== 'Merge conflict') {
+			throw new Error(`Expected a normal 'Merge conflict' (not a fabricated restore block), got '${kind}'`)
 		}
-		// DevC must be untouched (still its divergence) -- the backed-out content
-		// must not have landed.
+		// DevC must be untouched (still its divergence) -- nothing landed.
 		const client = this.getClient('DevC')
 		await client.sync().catch(() => {})
 		const got = await P4Util.readFile(client, TEXT_FILENAME)
@@ -1251,10 +1255,11 @@ export class StompBackoutRestoreReconsiderRevisit extends FunctionalTest {
 // Oversized original: the change a backout reverses is too large to analyze
 // (in production this was a stream populate the multi-hop walk landed on -- p4
 // describe of it built a >512MB string and crashed the node). The bounded
-// describe must instead BLOCK for human review, not crash. The functional
+// describe must not crash AND must not block: we can't establish a stomp, so we
+// accept the incoming change and let the plain backout integrate. The functional
 // server runs with ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES set low (see
 // run-tests.sh), so a multi-file original trips the guard; the first edge to
-// process the backout (Main -> DevB) blocks.
+// process the backout (Main -> DevB) proceeds and the revert lands.
 // ============================================================================
 
 export class StompBackoutRestoreOversized extends FunctionalTest {
@@ -1287,7 +1292,8 @@ export class StompBackoutRestoreOversized extends FunctionalTest {
 		await this.waitForRobomergeIdle()
 
 		// Backout of that multi-file edit. backout-restore on Main -> DevB
-		// describes the original (more files than the cap) and must block.
+		// describes the original (more files than the cap), can't analyze it, and
+		// accepts the incoming change -- the revert integrates cleanly.
 		for (const f of StompBackoutRestoreOversized.FILES) {
 			await P4Util.editFile(this.mainClient, f, 'v1')
 		}
@@ -1301,19 +1307,18 @@ export class StompBackoutRestoreOversized extends FunctionalTest {
 	}
 
 	async verify() {
-		// Main -> DevB must block because the original is too large to analyze.
-		const edgeState = await this.getEdgeState('Main', 'DevB')
-		if (!edgeState.isBlocked()) {
-			throw new Error(`Main -> DevB should be blocked (oversized original) but isn't`)
-		}
-		const kind = edgeState.getBlockageKind()
-		if (kind !== 'Stomp backout restore needed') {
-			throw new Error(`Expected blockage kind 'Stomp backout restore needed', got '${kind}'`)
-		}
-		// Confirm it's specifically the oversized guard, not some other block.
-		const message = edgeState.getBlockageMessage() || ''
-		if (message.indexOf('too large') < 0) {
-			throw new Error(`Expected oversized blockage message to mention 'too large', got '${message}'`)
+		// Main -> DevB must NOT block: the oversized original is un-analyzable, so
+		// robomerge accepts the incoming backout instead of blocking a human.
+		await this.ensureNotBlocked('Main', 'DevB')
+
+		// And the revert must have landed on DevB: every file back to v1.
+		const devBClient = this.getClient('DevB')
+		await devBClient.sync().catch(() => {})
+		for (const f of StompBackoutRestoreOversized.FILES) {
+			const got = await P4Util.readFile(devBClient, f)
+			if (got !== 'v1') {
+				throw new Error(`Expected DevB/${f} = 'v1' after backout, got '${got}'`)
+			}
 		}
 	}
 }

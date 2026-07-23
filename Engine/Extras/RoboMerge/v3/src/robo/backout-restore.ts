@@ -1072,42 +1072,26 @@ export async function classifyBackoutRestore(
 
 		if (analysis.oversized) {
 			// The original (or its translated form) touches more files than we will
-			// analyze -- almost always a stream populate or branch-wide CL. We can't
-			// safely compute a per-file restore against it (and describing it in full
-			// would overflow V8's string limit and crash the node), so block for a
-			// human rather than attempt the restore.
-			logger.info(sanitizeError(`Backout restore: original of backout CL ${xOrig} on ${tgtName} is too large to analyze (${analysis.abortReason}); blocking`))
-			const description = `Backout of CL ${xOrig} on ${tgtName}: the original change is too large to auto-restore (${analysis.abortReason}); blocking for human review`
-			const details =
-				`Backout of CL ${xOrig} (via ${xBack}) arrived on ${tgtName}, but the original change it backs out ` +
-				`touches more files than robomerge will analyze for a stomp restore (likely a stream populate or ` +
-				`branch-wide change). Auto-restore is skipped; resolve the backout manually.\n`
-			const failure: Failure = {
-				kind: 'Stomp backout restore needed',
-				description,
-				details,
-				additionalInfo: { xOrig, xBack, abortReason: analysis.abortReason },
-			}
-			const shortMessage = `Backout of CL ${xOrig} to ${tgtName}: original too large to auto-restore`
-			return { outcome: 'blocked', failure, shortMessage }
+			// analyze -- almost always a stream populate or branch-wide CL (the case
+			// that hits freshly-created branches, whose content traces back to the
+			// populate that made them). We can't establish whether a stomp happened,
+			// and on a new branch there's no pre-stomp history to restore anyway. So
+			// accept the incoming change: let the plain backout integrate. We only
+			// ever block when we CONFIRM a stomp that auto-restore can't fix safely.
+			logger.info(sanitizeError(`Backout restore: original of backout CL ${xOrig} on ${tgtName} is too large to analyze (${analysis.abortReason}); cannot determine a stomp, accepting the incoming backout`))
+			return { outcome: 'proceed' }
 		}
 
 		if (analysis.abortReason) {
-			// Confirmed [Backout] but we could not locate the original it backs out
-			// on this branch, so we can't tell whether a stomp happened. 
-			logger.info(sanitizeError(`Backout restore: cannot locate original of backout CL ${xOrig} on ${tgtName} (${analysis.abortReason}); blocking`))
-			const description = `Backout of CL ${xOrig} on ${tgtName}: cannot locate the original it backs out (${analysis.abortReason}); blocking for human review`
-			const details =
-				`Backout of CL ${xOrig} (via ${xBack}) arrived on ${tgtName}, but robomerge could not find where ` +
-				`CL ${xOrig} was integrated to this branch (${analysis.abortReason}).\n`
-			const failure: Failure = {
-				kind: 'Stomp backout restore needed',
-				description,
-				details,
-				additionalInfo: { xOrig, xBack, abortReason: analysis.abortReason },
-			}
-			const shortMessage = `Backout of CL ${xOrig} to ${tgtName}: cannot find the change it backs out`
-			return { outcome: 'blocked', failure, shortMessage }
+			// Confirmed [Backout] but we could not locate the original it backs out on
+			// this branch, so we can't tell whether a stomp happened here. Common on a
+			// freshly-populated branch (the original predates the branch or lives on
+			// another server). Accept the incoming change rather than block: if we
+			// can't establish a stomp, the plain backout integration is the right
+			// default. A genuine content divergence still surfaces as a normal merge
+			// conflict from the integrate itself, not as a fabricated restore block.
+			logger.info(sanitizeError(`Backout restore: cannot locate original of backout CL ${xOrig} on ${tgtName} (${analysis.abortReason}); cannot determine a stomp, accepting the incoming backout`))
+			return { outcome: 'proceed' }
 		}
 
 		const counts = analysis.entries.reduce((m, e) => {
