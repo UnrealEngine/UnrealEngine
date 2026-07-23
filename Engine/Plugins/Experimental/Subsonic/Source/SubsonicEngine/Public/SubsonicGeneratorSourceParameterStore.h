@@ -44,6 +44,12 @@ namespace UE::Subsonic
 		// Sort key for UI ordering within a group.
 		UPROPERTY(Transient)
 		int32 SortOrderIndex = 0;
+
+		// For object parameters, true when the MetaSound DataType is explicit (ex. WaveAsset), so the
+		// asset picker must reject subclasses. Editor-derived from the registry; consumed by the
+		// details customization to configure the object picker's class filter.
+		UPROPERTY(Transient)
+		bool bExactClass = false;
 #endif // WITH_EDITORONLY_DATA
 	};
 
@@ -135,19 +141,20 @@ namespace UE::Subsonic
 		TMap<FName, FSourceParameterInfo> ParameterInfo;
 	};
 
-	// Pairs a USoundWave with the parameter store consumed by the generator-source action.
+	// USoundWave with assigned, acceptable parameters.
 	USTRUCT(BlueprintType)
 	struct FGeneratorSourceContext
 	{
 		GENERATED_BODY()
 
-		// SoundWave to play. May be a plain USoundWave or a UMetaSoundSource.
+		// Sound to set parameters on. Default, built-in source parameters are
+		// assigned for any sound type (eg. Volume, PitchShift, HighpassCutoff,
+		// LowpassCutoff, and FadeOutTime). Additional parameters supported by
+		// the given sound are available for reflection at edit-time.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundWave> Sound;
 
-		// Opt-in parameter store: the always-on "Default" built-in source parameters plus any
-		// parameters exposed by the referenced Sound. Both are classified solely by the
-		// parameter name's namespace prefix (or NAME_None for namespaceless entries).
+		// Parameters to be set on the given sound.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		FGeneratorSourceParameterStore SourceParameters;
 

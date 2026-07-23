@@ -2,8 +2,11 @@
 
 #include "SubsonicGeneratorSourceContextCustomization.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AudioParameter.h"
+#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
@@ -12,6 +15,7 @@
 #include "Input/Reply.h"
 #include "Misc/Attribute.h"
 #include "PropertyBagDetails.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "SGeneratorSourceParameterMenu.h"
@@ -19,6 +23,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "UObject/NameTypes.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -116,6 +121,229 @@ namespace UE::Subsonic::Editor
 
 			return false;
 		}
+
+		// Returns the referenced class of a single-object property handle, or nullptr when the handle
+		// is not object-typed.
+		static const UClass* GetSingleObjectClass(const TSharedPtr<IPropertyHandle>& Handle)
+		{
+			if (Handle.IsValid())
+			{
+				if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Handle->GetProperty()))
+				{
+					return ObjectProperty->PropertyClass;
+				}
+			}
+			return nullptr;
+		}
+
+		// Returns the element class of an object-array property handle, or nullptr when the handle is
+		// not an array of objects.
+		static const UClass* GetArrayElementObjectClass(const TSharedPtr<IPropertyHandle>& Handle)
+		{
+			if (Handle.IsValid())
+			{
+				if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Handle->GetProperty()))
+				{
+					if (const FObjectPropertyBase* InnerObject = CastField<FObjectPropertyBase>(ArrayProperty->Inner))
+					{
+						return InnerObject->PropertyClass;
+					}
+				}
+			}
+			return nullptr;
+		}
+
+		// Removes parameters named in the Context property's "HiddenSourceParameters" metadata (a
+		// comma-separated list of unsanitized names) from the Add-Parameter candidate set, dropping any
+		// group left empty.
+		static TMap<FName, TArray<FAvailableSourceParameter>> FilterHiddenParameters(const TSharedPtr<IPropertyHandle>& StructHandle, TMap<FName, TArray<FAvailableSourceParameter>> Available)
+		{
+			if (!StructHandle.IsValid())
+			{
+				return Available;
+			}
+
+			const FString HiddenMeta = StructHandle->GetMetaData(TEXT("HiddenSourceParameters"));
+			if (HiddenMeta.IsEmpty())
+			{
+				return Available;
+			}
+
+			TArray<FString> HiddenNames;
+			HiddenMeta.ParseIntoArray(HiddenNames, TEXT(","));
+
+			TSet<FName> Hidden;
+			Hidden.Reserve(HiddenNames.Num());
+			for (const FString& HiddenName : HiddenNames)
+			{
+				Hidden.Add(FName(*HiddenName.TrimStartAndEnd()));
+			}
+
+			for (TMap<FName, TArray<FAvailableSourceParameter>>::TIterator GroupIt = Available.CreateIterator(); GroupIt; ++GroupIt)
+			{
+				GroupIt->Value.RemoveAll([&Hidden](const FAvailableSourceParameter& Candidate)
+				{
+					return Hidden.Contains(Candidate.Info.ParameterName);
+				});
+
+				if (GroupIt->Value.IsEmpty())
+				{
+					GroupIt.RemoveCurrent();
+				}
+			}
+
+			return Available;
+		}
+
+		// Builds an asset picker for an object parameter constrained to CompatibleClass. The default
+		// property picker filters only by IsChildOf, which admits subclasses (ex. a source bus or a
+		// MetaSound for a WaveAsset input); this picker applies an explicit filter. When bExactClass
+		// is set (an explicit MetaSound type such as WaveAsset), subclasses are rejected and asset
+		// creation is hidden, matching the MetaSound node editor's object-pin constraint.
+		static TSharedRef<SWidget> MakeFilteredObjectPicker(TSharedRef<IPropertyHandle> ObjectHandle, const UClass* CompatibleClass, bool bExactClass)
+		{
+			const UClass* FilterClass = CompatibleClass ? CompatibleClass : UObject::StaticClass();
+			return SNew(SObjectPropertyEntryBox)
+				.PropertyHandle(ObjectHandle)
+				.AllowedClass(FilterClass)
+				.AllowClear(true)
+				.AllowCreate(!bExactClass)
+				.DisplayBrowse(true)
+				.DisplayThumbnail(true)
+				.DisplayUseSelected(true)
+				.OnShouldFilterAsset(FOnShouldFilterAsset::CreateLambda([FilterClass, bExactClass](const FAssetData& AssetData)
+				{
+					// Returning true hides the asset from the picker.
+					const UClass* AssetClass = AssetData.GetClass();
+					if (AssetClass == nullptr)
+					{
+						return true;
+					}
+					return bExactClass ? (AssetClass != FilterClass) : !AssetClass->IsChildOf(FilterClass);
+				}));
+		}
+
+		// Array builder for an object-array parameter. Replaces each element's default object picker
+		// with a class-filtered one (rejecting subclasses for explicit MetaSound types) and surfaces
+		// the per-parameter options drop-down (Remove Parameter) next to the array name, matching the
+		// single-parameter rows.
+		class FSubsonicParameterArrayBuilder : public FDetailArrayBuilder
+		{
+		public:
+			FSubsonicParameterArrayBuilder(
+				TSharedRef<IPropertyHandle> InArrayHandle,
+				const UClass* InElementClass,
+				bool bInExactClass,
+				FName InSanitizedBagName,
+				FText InDisplayName,
+				FText InTooltip,
+				TWeakPtr<FGeneratorSourceContextCustomization> InCustomizationWeak)
+				: FDetailArrayBuilder(InArrayHandle, /*InGenerateHeader=*/true, /*InDisplayResetToDefault=*/false, /*InDisplayElementNum=*/true)
+				, ArrayHandle(InArrayHandle)
+				, ElementClass(InElementClass)
+				, bExactClass(bInExactClass)
+				, SanitizedBagName(InSanitizedBagName)
+				, DisplayName(MoveTemp(InDisplayName))
+				, Tooltip(MoveTemp(InTooltip))
+				, CustomizationWeak(InCustomizationWeak)
+			{
+				OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateRaw(this, &FSubsonicParameterArrayBuilder::GenerateElementWidget));
+			}
+
+			virtual FName GetName() const override
+			{
+				return SanitizedBagName;
+			}
+
+			virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override
+			{
+				const TWeakPtr<FGeneratorSourceContextCustomization> WeakCustomization = CustomizationWeak;
+				const FName BagName = SanitizedBagName;
+
+				NodeRow
+					.FilterString(DisplayName)
+					.NameContent()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+								.Text(DisplayName)
+								.ToolTipText(Tooltip)
+							]
+						+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+							[
+								SNew(SComboButton)
+								.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+								.HasDownArrow(true)
+								.ContentPadding(0.0f)
+								.ToolTipText(LOCTEXT("ParameterOptionsTooltip", "Parameter options"))
+								.OnGetMenuContent(FOnGetContent::CreateLambda([WeakCustomization, BagName]()
+								{
+									FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+									MenuBuilder.AddMenuEntry(
+										LOCTEXT("RemoveParameterLabel", "Remove Parameter"),
+										LOCTEXT("RemoveParameterTooltip", "Remove this parameter from the set"),
+										FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+										FUIAction(FExecuteAction::CreateLambda([WeakCustomization, BagName]()
+										{
+											if (const TSharedPtr<FGeneratorSourceContextCustomization> Customization = WeakCustomization.Pin())
+											{
+												Customization->OnRemoveParameterClicked(BagName);
+											}
+										})));
+									return MenuBuilder.MakeWidget();
+								}))
+							]
+					]
+					.ValueContent()
+					[
+						ArrayHandle->CreatePropertyValueWidget()
+					];
+
+				if (const TSharedPtr<FGeneratorSourceContextCustomization> Customization = CustomizationWeak.Pin())
+				{
+					NodeRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
+						FIsResetToDefaultVisible::CreateSP(
+							Customization.ToSharedRef(),
+							&FGeneratorSourceContextCustomization::IsResetToDefaultVisible,
+							SanitizedBagName),
+						FResetToDefaultHandler::CreateSP(
+							Customization.ToSharedRef(),
+							&FGeneratorSourceContextCustomization::OnResetToDefault,
+							SanitizedBagName)));
+				}
+			}
+
+			void GenerateElementWidget(TSharedRef<IPropertyHandle> ElementHandle, int32 ElementIndex, IDetailChildrenBuilder& ChildrenBuilder)
+			{
+				ChildrenBuilder.AddProperty(ElementHandle)
+					.CustomWidget(/*bShowChildren=*/false)
+					.NameContent()
+					[
+						ElementHandle->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					[
+						MakeFilteredObjectPicker(ElementHandle, ElementClass, bExactClass)
+					];
+			}
+
+		private:
+			TSharedRef<IPropertyHandle> ArrayHandle;
+			const UClass* ElementClass;
+			bool bExactClass;
+			FName SanitizedBagName;
+			FText DisplayName;
+			FText Tooltip;
+			TWeakPtr<FGeneratorSourceContextCustomization> CustomizationWeak;
+		};
 
 		// Node builder for the FGeneratorSourceParameterStore::Parameters bag. Doubles as the
 		// "Set Parameter" collapsible header: GenerateHeaderRowContent emits the label + combo
@@ -242,7 +470,7 @@ namespace UE::Subsonic::Editor
 				// and trash-icon overrides. Shared by the flat-group and interface-group code paths.
 				// SanitizedBagName comes from the child handle's FProperty FName and is the same
 				// identifier used to key into ParameterInfo and the bag.
-				auto DecorateRow = [&Customization](IDetailPropertyRow& Row, FName SanitizedBagName, const FSourceParameterInfo& Info)
+				auto DecorateRow = [&Customization](IDetailPropertyRow& Row, const TSharedPtr<IPropertyHandle>& ParamHandle, FName SanitizedBagName, const FSourceParameterInfo& Info)
 				{
 					const FText DisplayName = Info.DisplayName.IsEmpty()
 						? FText::FromName(Info.ParameterName)
@@ -261,46 +489,64 @@ namespace UE::Subsonic::Editor
 							&FGeneratorSourceContextCustomization::OnResetToDefault,
 							SanitizedBagName)));
 
-					// Preserve the default name/value widgets and place the trash button directly
-					// beside the value. The row's ExtensionContent slot is not rendered in every
-					// container, so inlining the button in ValueContent guarantees it shows up.
+					// Keep the default value widget and place a per-parameter options dropdown beside the
+					// name rather than a trash button beside the value: an array entry already carries its
+					// own add / remove-element icons, so a second inline trash there is ambiguous. The
+					// dropdown mirrors how property-bag rows surface per-property options.
 					TSharedPtr<SWidget> NameWidget;
 					TSharedPtr<SWidget> ValueWidget;
 					Row.GetDefaultWidgets(NameWidget, ValueWidget);
 
+					// For a single-object parameter, replace the default picker (which admits any
+					// subclass of the element type) with a class-filtered one. Array parameters are
+					// routed through FSubsonicParameterArrayBuilder instead and never reach this row.
+					if (const UClass* ObjectClass = GetSingleObjectClass(ParamHandle))
+					{
+						ValueWidget = MakeFilteredObjectPicker(ParamHandle.ToSharedRef(), ObjectClass, Info.bExactClass);
+					}
+
+					TWeakPtr<FGeneratorSourceContextCustomization> WeakCustomization = Customization;
 					Row.CustomWidget(/*bShowChildren=*/true)
 						.NameContent()
-						[
-							NameWidget.ToSharedRef()
-						]
-						.ValueContent()
 						[
 							SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot()
 								.FillWidth(1.0f)
 								.VAlign(VAlign_Center)
 								[
-									ValueWidget.ToSharedRef()
+									NameWidget.ToSharedRef()
 								]
 							+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.VAlign(VAlign_Center)
 								.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
 								[
-									SNew(SButton)
-									.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-									.ToolTipText(LOCTEXT("RemoveParamTooltip", "Remove this parameter"))
-									.OnClicked(FOnClicked::CreateSP(
-										Customization.ToSharedRef(),
-										&FGeneratorSourceContextCustomization::OnRemoveParameterClicked,
-										SanitizedBagName))
+									SNew(SComboButton)
+									.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+									.HasDownArrow(true)
 									.ContentPadding(0.0f)
-									[
-										SNew(SImage)
-										.Image(FAppStyle::GetBrush("Icons.Delete"))
-										.ColorAndOpacity(FSlateColor::UseForeground())
-									]
+									.ToolTipText(LOCTEXT("ParameterOptionsTooltip", "Parameter options"))
+									.OnGetMenuContent(FOnGetContent::CreateLambda([WeakCustomization, SanitizedBagName]()
+									{
+										FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+										MenuBuilder.AddMenuEntry(
+											LOCTEXT("RemoveParameterLabel", "Remove Parameter"),
+											LOCTEXT("RemoveParameterTooltip", "Remove this parameter from the set"),
+											FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+											FUIAction(FExecuteAction::CreateLambda([WeakCustomization, SanitizedBagName]()
+											{
+												if (const TSharedPtr<FGeneratorSourceContextCustomization> Customization = WeakCustomization.Pin())
+												{
+													Customization->OnRemoveParameterClicked(SanitizedBagName);
+												}
+											})));
+										return MenuBuilder.MakeWidget();
+									}))
 								]
+						]
+						.ValueContent()
+						[
+							ValueWidget.ToSharedRef()
 						];
 				};
 
@@ -368,30 +614,80 @@ namespace UE::Subsonic::Editor
 							{
 								continue;
 							}
-							DecorateRow(ChildBuilder.AddProperty(ParamHandle.ToSharedRef()), SanitizedBagName, *Info);
+
+							// Object arrays use a dedicated builder so each element picker can be
+							// class-filtered; the default array UI admits any subclass of the element type.
+							if (const UClass* ElementClass = GetArrayElementObjectClass(ParamHandle))
+							{
+								const FText ArrayDisplayName = Info->DisplayName.IsEmpty()
+									? FText::FromName(Info->ParameterName)
+									: Info->DisplayName;
+								ChildBuilder.AddCustomBuilder(MakeShared<FSubsonicParameterArrayBuilder>(
+									ParamHandle.ToSharedRef(),
+									ElementClass,
+									Info->bExactClass,
+									SanitizedBagName,
+									ArrayDisplayName,
+									Info->Description,
+									Customization));
+								continue;
+							}
+
+							DecorateRow(ChildBuilder.AddProperty(ParamHandle.ToSharedRef()), ParamHandle, SanitizedBagName, *Info);
 						}
 						continue;
 					}
 
 					// Namespaced groups split on '.' into a nested IDetailGroup chain so a
 					// parameter like "Damage.Sample.Small" renders as Damage -> Sample -> Small
-					// rather than as a single flat "Damage.Sample" expander.
-					IDetailGroup* DeepestGroup = GetOrCreateNestedGroup(GroupName);
-					if (DeepestGroup == nullptr)
-					{
-						continue;
-					}
-
+					// rather than as a single flat "Damage.Sample" expander. The group is created
+					// lazily so a namespace holding only object arrays (which cannot live inside an
+					// IDetailGroup) does not emit an empty header.
+					IDetailGroup* DeepestGroup = nullptr;
 					for (const TSharedPtr<IPropertyHandle>& ParamHandle : Handles)
 					{
-						if (ParamHandle.IsValid())
+						if (!ParamHandle.IsValid())
 						{
-							const FName SanitizedBagName = ParamHandle->GetProperty()->GetFName();
-							if (const FSourceParameterInfo* Info = ParamInfo.Find(SanitizedBagName))
+							continue;
+						}
+
+						const FName SanitizedBagName = ParamHandle->GetProperty()->GetFName();
+						const FSourceParameterInfo* Info = ParamInfo.Find(SanitizedBagName);
+						if (Info == nullptr)
+						{
+							continue;
+						}
+
+						// Object arrays use the class-filtered builder so each element picker rejects
+						// incompatible subclasses, matching the flat path. An IDetailGroup cannot host a
+						// custom builder (that requires an IDetailChildrenBuilder), so a namespaced object
+						// array renders at the parameter-list level rather than nested under its group.
+						if (const UClass* ElementClass = GetArrayElementObjectClass(ParamHandle))
+						{
+							const FText ArrayDisplayName = Info->DisplayName.IsEmpty()
+								? FText::FromName(Info->ParameterName)
+								: Info->DisplayName;
+							ChildBuilder.AddCustomBuilder(MakeShared<FSubsonicParameterArrayBuilder>(
+								ParamHandle.ToSharedRef(),
+								ElementClass,
+								Info->bExactClass,
+								SanitizedBagName,
+								ArrayDisplayName,
+								Info->Description,
+								Customization));
+							continue;
+						}
+
+						if (DeepestGroup == nullptr)
+						{
+							DeepestGroup = GetOrCreateNestedGroup(GroupName);
+							if (DeepestGroup == nullptr)
 							{
-								DecorateRow(DeepestGroup->AddPropertyRow(ParamHandle.ToSharedRef()), SanitizedBagName, *Info);
+								continue;
 							}
 						}
+
+						DecorateRow(DeepestGroup->AddPropertyRow(ParamHandle.ToSharedRef()), ParamHandle, SanitizedBagName, *Info);
 					}
 				}
 			}
@@ -465,7 +761,7 @@ namespace UE::Subsonic::Editor
 
 	TSharedRef<SWidget> FGeneratorSourceContextCustomization::BuildSetParameterMenu()
 	{
-		if (!StructPropertyHandle.IsValid())
+		if (!StructPropertyHandle.IsValid() || !StructPropertyHandle->IsValidHandle())
 		{
 			return SNullWidget::NullWidget;
 		}
@@ -479,14 +775,18 @@ namespace UE::Subsonic::Editor
 		const FGeneratorSourceContext* Context = static_cast<const FGeneratorSourceContext*>(RawPtr);
 
 		return SNew(SGeneratorSourceParameterMenu)
-			.GroupedCandidates(Context->GetAvailableParameters())
+			.GroupedCandidates(GeneratorSourceContextPrivate::FilterHiddenParameters(StructPropertyHandle, Context->GetAvailableParameters()))
 			.OnParameterSelected(SGeneratorSourceParameterMenu::FOnParameterSelected::CreateSP(
 				this, &FGeneratorSourceContextCustomization::OnSetParameter));
 	}
 
 	bool FGeneratorSourceContextCustomization::CanSetParameter()
 	{
-		if (!StructPropertyHandle.IsValid())
+		// This runs every frame as the combo button's enabled attribute. A cached child handle can
+		// outlive its property node when the referenced Sound recompiles and the enclosing
+		// instanced-struct rebuilds its rows; IsValid() only reports the shared pointer, so
+		// IsValidHandle() is required before GetValueData to avoid dereferencing a freed context.
+		if (!StructPropertyHandle.IsValid() || !StructPropertyHandle->IsValidHandle())
 		{
 			return false;
 		}
@@ -498,7 +798,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FGeneratorSourceContext* Context = static_cast<const FGeneratorSourceContext*>(RawPtr);
-		return !Context->GetAvailableParameters().IsEmpty();
+		return !GeneratorSourceContextPrivate::FilterHiddenParameters(StructPropertyHandle, Context->GetAvailableParameters()).IsEmpty();
 	}
 
 	void FGeneratorSourceContextCustomization::OnSoundChanged()

@@ -16,6 +16,7 @@
 #include "Sound/SoundBase.h"
 #include "StandardEventSubscribers/SubsonicRelay.h"
 #include "StructUtils/PropertyBag.h"
+#include "SubsonicAudioParameterConversion.h"
 #include "SubsonicBuiltInParameters.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicGenerator.h"
@@ -47,91 +48,6 @@ namespace UE::Subsonic
 				|| Name == BuiltInParameters::HighpassCutoff
 				|| Name == BuiltInParameters::LowpassCutoff
 				|| Name == BuiltInParameters::FadeOutTime;
-		}
-
-		// Reconstructs an FAudioParameter from a property-bag descriptor + value. ParamName is
-		// the unsanitized name the MetaSound side expects; bag descriptors hold sanitized names,
-		// so the caller passes the original name through.
-		static bool BagEntryToAudioParameter(
-			const FInstancedPropertyBag& Bag,
-			const FPropertyBagPropertyDesc& Desc,
-			FName UnsanitizedName,
-			FAudioParameter& OutParam)
-		{
-			OutParam = FAudioParameter{ };
-			OutParam.ParamName = UnsanitizedName;
-
-			switch (Desc.ValueType)
-			{
-			case EPropertyBagPropertyType::Float:
-			{
-				TValueOrError<float, EPropertyBagResult> Value = Bag.GetValueFloat(Desc);
-				if (!Value.IsValid())
-				{
-					return false;
-				}
-				OutParam.ParamType = EAudioParameterType::Float;
-				OutParam.FloatParam = Value.GetValue();
-				return true;
-			}
-			case EPropertyBagPropertyType::Double:
-			{
-				TValueOrError<double, EPropertyBagResult> Value = Bag.GetValueDouble(Desc);
-				if (!Value.IsValid())
-				{
-					return false;
-				}
-				OutParam.ParamType = EAudioParameterType::Float;
-				OutParam.FloatParam = static_cast<float>(Value.GetValue());
-				return true;
-			}
-			case EPropertyBagPropertyType::Int32:
-			{
-				TValueOrError<int32, EPropertyBagResult> Value = Bag.GetValueInt32(Desc);
-				if (!Value.IsValid())
-				{
-					return false;
-				}
-				OutParam.ParamType = EAudioParameterType::Integer;
-				OutParam.IntParam = Value.GetValue();
-				return true;
-			}
-			case EPropertyBagPropertyType::Bool:
-			{
-				TValueOrError<bool, EPropertyBagResult> Value = Bag.GetValueBool(Desc);
-				if (!Value.IsValid())
-				{
-					return false;
-				}
-				OutParam.ParamType = EAudioParameterType::Boolean;
-				OutParam.BoolParam = Value.GetValue();
-				return true;
-			}
-			case EPropertyBagPropertyType::String:
-			{
-				TValueOrError<FString, EPropertyBagResult> Value = Bag.GetValueString(Desc);
-				if (!Value.IsValid())
-				{
-					return false;
-				}
-				OutParam.ParamType = EAudioParameterType::String;
-				OutParam.StringParam = Value.GetValue();
-				return true;
-			}
-			case EPropertyBagPropertyType::Object:
-			{
-				TValueOrError<UObject*, EPropertyBagResult> Value = Bag.GetValueObject(Desc);
-				if (!Value.IsValid())
-				{
-					return false;
-				}
-				OutParam.ParamType = EAudioParameterType::Object;
-				OutParam.ObjectParam = Value.GetValue();
-				return true;
-			}
-			default:
-				return false;
-			}
 		}
 
 		// Splits ParameterStore into isolated generator parameters (for the render-thread relay)

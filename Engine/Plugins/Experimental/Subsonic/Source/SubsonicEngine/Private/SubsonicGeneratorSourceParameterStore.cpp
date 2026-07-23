@@ -21,88 +21,166 @@ namespace UE::Subsonic
 		// Group name for the always-on built-in source parameters.
 		static const FLazyName DefaultGroup("Default");
 
-		static EPropertyBagPropertyType MapAudioParamTypeToBagType(EAudioParameterType InType)
+		struct FResolvedBagType
+		{
+			EPropertyBagContainerType Container = EPropertyBagContainerType::None;
+			EPropertyBagPropertyType Value = EPropertyBagPropertyType::None;
+
+			bool IsArray() const { return Container == EPropertyBagContainerType::Array; }
+			bool IsValid() const { return Value != EPropertyBagPropertyType::None; }
+		};
+
+		FPropertyBagPropertyDesc MakeBagDesc(FName SanitizedName, const FResolvedBagType& Type, const UObject* ValueClass)
+		{
+			if (Type.IsArray())
+			{
+				return FPropertyBagPropertyDesc(SanitizedName, EPropertyBagContainerType::Array, Type.Value, ValueClass);
+			}
+			return FPropertyBagPropertyDesc(SanitizedName, Type.Value, ValueClass);
+		}
+
+		FResolvedBagType MapAudioParamTypeToBagType(EAudioParameterType InType)
 		{
 			switch (InType)
 			{
-				case EAudioParameterType::Float:   return EPropertyBagPropertyType::Float;
-				case EAudioParameterType::Integer: return EPropertyBagPropertyType::Int32;
-				case EAudioParameterType::Boolean: return EPropertyBagPropertyType::Bool;
-				case EAudioParameterType::String:  return EPropertyBagPropertyType::String;
-				case EAudioParameterType::Object:  return EPropertyBagPropertyType::Object;
+				case EAudioParameterType::Float: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Float };
+				case EAudioParameterType::Integer: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Int32 };
+				case EAudioParameterType::Boolean: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Bool };
+				case EAudioParameterType::String: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::String };
+				case EAudioParameterType::Object: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Object };
+				case EAudioParameterType::FloatArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Float };
+				case EAudioParameterType::IntegerArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Int32 };
+				case EAudioParameterType::BooleanArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Bool };
+				case EAudioParameterType::StringArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::String };
+				case EAudioParameterType::ObjectArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Object };
 				case EAudioParameterType::None:
-				default:                           return EPropertyBagPropertyType::None;
+				default: return { };
 			}
 		}
 
-		// Maps a MetaSound DataType's PreferredLiteralType to the matching property-bag value
-		// type. This is the canonical mapping for interface inputs - the registry knows the
-		// real type of "Int32", "Bool", "WaveAsset", etc., regardless of whether the interface
-		// declared a populated InitValue. Returns None for types we don't surface yet (arrays,
-		// enums, Trigger, Invalid).
-		static EPropertyBagPropertyType MapMetasoundLiteralTypeToBagType(Metasound::ELiteralType InType)
+		// Maps a MetaSound DataType's PreferredLiteralType to the matching property-bag shape.
+		// This is the canonical mapping for interface inputs - the registry knows the real type of
+		// "Int32", "Bool", "WaveAsset", "Float:Array", etc., regardless of whether the interface
+		// declared a populated InitValue. Returns an invalid result for types not surfaced (enums,
+		// Trigger, NoneArray, Invalid).
+		static FResolvedBagType MapMetasoundLiteralTypeToBagType(Metasound::ELiteralType InType)
 		{
 			using namespace Metasound;
 			switch (InType)
 			{
-				case ELiteralType::Boolean:      return EPropertyBagPropertyType::Bool;
-				case ELiteralType::Integer:      return EPropertyBagPropertyType::Int32;
-				case ELiteralType::Float:        return EPropertyBagPropertyType::Float;
-				case ELiteralType::String:       return EPropertyBagPropertyType::String;
-				case ELiteralType::UObjectProxy: return EPropertyBagPropertyType::Object;
-				case ELiteralType::None:         return EPropertyBagPropertyType::Float;
-				default:                         return EPropertyBagPropertyType::None;
+				case ELiteralType::Boolean: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Bool };
+				case ELiteralType::Integer: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Int32 };
+				case ELiteralType::Float: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Float };
+				case ELiteralType::String: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::String };
+				case ELiteralType::UObjectProxy: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Object };
+				case ELiteralType::None: return { EPropertyBagContainerType::None,  EPropertyBagPropertyType::Float };
+				case ELiteralType::BooleanArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Bool };
+				case ELiteralType::IntegerArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Int32 };
+				case ELiteralType::FloatArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Float };
+				case ELiteralType::StringArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::String };
+				case ELiteralType::UObjectProxyArray: return { EPropertyBagContainerType::Array, EPropertyBagPropertyType::Object };
+				default: return { };
 			}
 		}
 
-		// Returns the bag type for an interface input. Prefers the MetaSound DataType registry's
-		// PreferredLiteralType (canonical: knows the real type of "Int32", "Bool", "WaveAsset"
-		// regardless of how InitValue was populated) and falls back to the FAudioParameter's
-		// EAudioParameterType only when the registry can't supply a mapping.
-		static EPropertyBagPropertyType ResolveInterfaceBagType(const Audio::FParameterInterface::FInput& Input)
+		static FResolvedBagType ResolveBagTypeFromDataType(FName DataType, EAudioParameterType FallbackParamType)
 		{
 			Metasound::Frontend::FDataTypeRegistryInfo Info;
-			if (!Input.DataType.IsNone()
-				&& Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(Input.DataType, Info))
+			if (!DataType.IsNone()
+				&& Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info))
 			{
-				const EPropertyBagPropertyType FromRegistry = MapMetasoundLiteralTypeToBagType(Info.PreferredLiteralType);
-				if (FromRegistry != EPropertyBagPropertyType::None)
+				const FResolvedBagType FromRegistry = MapMetasoundLiteralTypeToBagType(Info.PreferredLiteralType);
+				if (FromRegistry.IsValid())
 				{
 					return FromRegistry;
 				}
 			}
-			return MapAudioParamTypeToBagType(Input.InitValue.ParamType);
+			return MapAudioParamTypeToBagType(FallbackParamType);
 		}
 
-		// Returns the UClass to use when constructing an Object-typed FPropertyBagPropertyDesc
-		// for a parameter whose MetaSound DataType is DataType. Falls back to UObject when the
-		// DataType isn't registered or doesn't carry a proxy generator class.
-		static const UObject* ResolveObjectDescriptorClass(FName DataType)
+		static FResolvedBagType ResolveInterfaceBagType(const Audio::FParameterInterface::FInput& Input)
+		{
+			return ResolveBagTypeFromDataType(Input.DataType, Input.InitValue.ParamType);
+		}
+
+		struct FResolvedObjectClass
+		{
+			const UObject* Class = nullptr;
+			bool bExactClass = false;
+		};
+
+		static FResolvedObjectClass ResolveObjectDescriptorClass(FName DataType)
 		{
 			Metasound::Frontend::FDataTypeRegistryInfo Info;
 			if (!DataType.IsNone()
 				&& Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info)
 				&& Info.ProxyGeneratorClass)
 			{
-				return Info.ProxyGeneratorClass;
+				return { Info.ProxyGeneratorClass, Info.bIsExplicit };
 			}
-			return UObject::StaticClass();
+			return { UObject::StaticClass(), false };
 		}
 
-		// Maps an EAudioParameterType to the MetaSound DataType FName the editor menu uses for
-		// icon/color lookup. Returns NAME_None for types that don't have a registered MetaSound
-		// data type counterpart (Object, *Array, etc.); the editor falls back to a generic icon.
-		static FName MapAudioParamTypeToMetasoundDataType(EAudioParameterType InType)
+		FName MapAudioParamTypeToMetasoundDataType(EAudioParameterType InType)
 		{
+			using namespace Metasound;
+
 			switch (InType)
 			{
-				case EAudioParameterType::Float:   return Metasound::GetMetasoundDataTypeName<float>();
-				case EAudioParameterType::Integer: return Metasound::GetMetasoundDataTypeName<int32>();
-				case EAudioParameterType::Boolean: return Metasound::GetMetasoundDataTypeName<bool>();
-				case EAudioParameterType::String:  return Metasound::GetMetasoundDataTypeName<FString>();
-				case EAudioParameterType::Trigger: return Metasound::GetMetasoundDataTypeName<Metasound::FTrigger>();
-				case EAudioParameterType::None:    return Metasound::GetMetasoundDataTypeName<float>();
-				default:                           return NAME_None;
+				case EAudioParameterType::Float:
+				{
+					return GetMetasoundDataTypeName<float>();
+				}
+				
+				case EAudioParameterType::Integer:
+				{
+					return GetMetasoundDataTypeName<int32>();
+				}
+				
+				case EAudioParameterType::Boolean:
+				{
+					return GetMetasoundDataTypeName<bool>();
+				}
+				
+				case EAudioParameterType::String:
+				{
+					return GetMetasoundDataTypeName<FString>();
+				}
+				
+				case EAudioParameterType::Trigger:
+				{
+					return GetMetasoundDataTypeName<FTrigger>();
+				}
+				
+				case EAudioParameterType::None:
+				{
+					return GetMetasoundDataTypeName<float>();
+				}
+				
+				case EAudioParameterType::FloatArray:
+				{
+					return CreateArrayTypeNameFromElementTypeName(GetMetasoundDataTypeName<float>());
+				}
+				
+				case EAudioParameterType::IntegerArray:
+				{
+					return CreateArrayTypeNameFromElementTypeName(GetMetasoundDataTypeName<int32>());
+				}
+				
+				case EAudioParameterType::BooleanArray:
+				{
+					return CreateArrayTypeNameFromElementTypeName(GetMetasoundDataTypeName<bool>());
+				}
+				
+				case EAudioParameterType::StringArray: 
+				{
+					return CreateArrayTypeNameFromElementTypeName(Metasound::GetMetasoundDataTypeName<FString>());
+				}
+				
+				default:
+				{
+					return NAME_None;
+				}
 			}
 		}
 
@@ -113,15 +191,33 @@ namespace UE::Subsonic
 			{
 				return TArray<FAudioParameter>
 				{
-					FAudioParameter(BuiltInParameters::Volume,         0.0f),
-					FAudioParameter(BuiltInParameters::PitchShift,     0.0f),
+					FAudioParameter(BuiltInParameters::Volume, 0.0f),
+					FAudioParameter(BuiltInParameters::PitchShift, 0.0f),
 					FAudioParameter(BuiltInParameters::HighpassCutoff, 0.0f),
-					FAudioParameter(BuiltInParameters::LowpassCutoff,  0.0f),
-					FAudioParameter(BuiltInParameters::FadeOutTime,    0.0f),
+					FAudioParameter(BuiltInParameters::LowpassCutoff, 0.0f),
+					FAudioParameter(BuiltInParameters::FadeOutTime, 0.0f),
 				};
 			};
 			static TArray<FAudioParameter> DefaultParams = MakeSignature();
 			return DefaultParams;
+		}
+
+		template <typename ElementType, typename SetterType>
+		static void SeedBagArray(FInstancedPropertyBag& OutBag, FName PropertyName, const TArray<ElementType>& SourceArray, SetterType Setter)
+		{
+			TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> ArrayResult = OutBag.GetMutableArrayRef(PropertyName);
+			if (!ArrayResult.IsValid())
+			{
+				return;
+			}
+
+			FPropertyBagArrayRef& ArrayRef = ArrayResult.GetValue();
+			ArrayRef.EmptyValues();
+			for (const ElementType& Element : SourceArray)
+			{
+				const int32 NewIndex = ArrayRef.AddValue();
+				Setter(ArrayRef, NewIndex, Element);
+			}
 		}
 
 		static void SetDefaultValue(FName PropertyName, const FAudioParameter& Param, FInstancedPropertyBag& OutBag)
@@ -143,6 +239,26 @@ namespace UE::Subsonic
 				break;
 			case EAudioParameterType::Object:
 				OutBag.SetValueObject(PropertyName, Param.ObjectParam);
+				break;
+			case EAudioParameterType::FloatArray:
+				SeedBagArray(OutBag, PropertyName, Param.ArrayFloatParam,
+					[](FPropertyBagArrayRef& ArrayRef, int32 Index, float Element) { ArrayRef.SetValueFloat(Index, Element); });
+				break;
+			case EAudioParameterType::IntegerArray:
+				SeedBagArray(OutBag, PropertyName, Param.ArrayIntParam,
+					[](FPropertyBagArrayRef& ArrayRef, int32 Index, int32 Element) { ArrayRef.SetValueInt32(Index, Element); });
+				break;
+			case EAudioParameterType::BooleanArray:
+				SeedBagArray(OutBag, PropertyName, Param.ArrayBoolParam,
+					[](FPropertyBagArrayRef& ArrayRef, int32 Index, bool Element) { ArrayRef.SetValueBool(Index, Element); });
+				break;
+			case EAudioParameterType::StringArray:
+				SeedBagArray(OutBag, PropertyName, Param.ArrayStringParam,
+					[](FPropertyBagArrayRef& ArrayRef, int32 Index, const FString& Element) { ArrayRef.SetValueString(Index, Element); });
+				break;
+			case EAudioParameterType::ObjectArray:
+				SeedBagArray(OutBag, PropertyName, Param.ArrayObjectParam,
+					[](FPropertyBagArrayRef& ArrayRef, int32 Index, const TObjectPtr<UObject>& Element) { ArrayRef.SetValueObject(Index, Element.Get()); });
 				break;
 			default:
 				break;
@@ -194,8 +310,8 @@ namespace UE::Subsonic
 						continue;
 					}
 
-					const EPropertyBagPropertyType BagType = MapAudioParamTypeToBagType(Param.ParamType);
-					if (BagType == EPropertyBagPropertyType::None)
+					const FResolvedBagType BagType = MapAudioParamTypeToBagType(Param.ParamType);
+					if (!BagType.IsValid())
 					{
 						++DeclarationOrder;
 						continue;
@@ -212,9 +328,11 @@ namespace UE::Subsonic
 #endif // WITH_EDITORONLY_DATA
 
 					Entry.InitValue = Param;
-					Entry.BagDesc = FPropertyBagPropertyDesc(
+					// The Default group is always scalar, so no Object element class applies.
+					Entry.BagDesc = MakeBagDesc(
 						FInstancedPropertyBag::SanitizePropertyName(ParamName),
-						BagType);
+						BagType,
+						nullptr);
 					Entry.DataType = MapAudioParamTypeToMetasoundDataType(Param.ParamType);
 					const FName SanitizedKey = Entry.BagDesc.Name;
 					Result.Add(SanitizedKey, MoveTemp(Entry));
@@ -256,23 +374,43 @@ namespace UE::Subsonic
 				FName ParamName,
 				const FAudioParameter& InitValue,
 				const Audio::FParameterInterface::FInput* RegistryInput,
-				EPropertyBagPropertyType BagType,
+				FResolvedBagType BagType,
 				int32 FallbackSortOrder) -> FAvailableSourceParameter
 			{
 				FName Namespace;
 				FName LeafName;
 				Audio::FParameterPath::SplitName(ParamName, Namespace, LeafName);
 
-				// Object descriptors carry the proxy generator class so the asset picker
-				// filters to compatible UObject subclasses (e.g. USoundWave for a WaveAsset
-				// input). Fall back to UObject when no registry entry is available, which
-				// shows all UObjects in the picker (still functional, just unfiltered).
+				// Object descriptors carry the proxy generator class so the asset picker filters to
+				// the compatible class (e.g. USoundWave for a WaveAsset input). Resolve from the
+				// declared vertex type: the registry input's DataType when present, else the
+				// parameter's own TypeName. An array type is reduced to its element type so an object
+				// array filters by element class. Falls back to UObject when the type is unresolved.
 				const UObject* ValueClass = nullptr;
-				if (BagType == EPropertyBagPropertyType::Object)
+#if WITH_EDITORONLY_DATA
+				bool bExactClass = false;
+#endif // WITH_EDITORONLY_DATA
+				if (BagType.Value == EPropertyBagPropertyType::Object)
 				{
-					ValueClass = (RegistryInput && !RegistryInput->DataType.IsNone())
-						? ResolveObjectDescriptorClass(RegistryInput->DataType)
-						: UObject::StaticClass();
+					FName ObjectDataType = (RegistryInput && !RegistryInput->DataType.IsNone())
+						? RegistryInput->DataType
+						: InitValue.TypeName;
+					if (BagType.IsArray() && !ObjectDataType.IsNone())
+					{
+						ObjectDataType = Metasound::CreateElementTypeNameFromArrayTypeName(ObjectDataType);
+					}
+					if (ObjectDataType.IsNone())
+					{
+						ValueClass = UObject::StaticClass();
+					}
+					else
+					{
+						const FResolvedObjectClass Resolved = ResolveObjectDescriptorClass(ObjectDataType);
+						ValueClass = Resolved.Class;
+#if WITH_EDITORONLY_DATA
+						bExactClass = Resolved.bExactClass;
+#endif // WITH_EDITORONLY_DATA
+					}
 				}
 
 				FAvailableSourceParameter Entry;
@@ -283,20 +421,23 @@ namespace UE::Subsonic
 				Entry.Info.DisplayName = FText::FromName(LeafName);
 				Entry.Info.Description = RegistryInput ? RegistryInput->Description : FText::GetEmpty();
 				Entry.Info.SortOrderIndex = RegistryInput ? RegistryInput->SortOrderIndex : FallbackSortOrder;
+				Entry.Info.bExactClass = bExactClass;
 #endif // WITH_EDITORONLY_DATA
 
 				Entry.InitValue = InitValue;
-				Entry.BagDesc = FPropertyBagPropertyDesc(
+				Entry.BagDesc = MakeBagDesc(
 					FInstancedPropertyBag::SanitizePropertyName(ParamName),
 					BagType,
 					ValueClass);
-				// Prefer the registry's exact MetaSound DataType FName for icon lookup; fall
-				// back to the generic mapping when no registry entry exists or it didn't
-				// declare a DataType (older interfaces, or types that share an
-				// EAudioParameterType across registrations).
+				// Prefer the exact MetaSound DataType FName for icon lookup: the registry input's
+				// DataType when present, else the parameter's own declared vertex TypeName (correct
+				// even for arrays and objects whose default value is unset). Fall back to the coarse
+				// EAudioParameterType mapping only when neither is available.
 				Entry.DataType = (RegistryInput && !RegistryInput->DataType.IsNone())
 					? RegistryInput->DataType
-					: MapAudioParamTypeToMetasoundDataType(InitValue.ParamType);
+					: (!InitValue.TypeName.IsNone()
+						? InitValue.TypeName
+						: MapAudioParamTypeToMetasoundDataType(InitValue.ParamType));
 				return Entry;
 			};
 
@@ -324,10 +465,10 @@ namespace UE::Subsonic
 				const Audio::FParameterInterface::FInput* const* RegistryFound = RegistryByName.Find(ParamName);
 				const Audio::FParameterInterface::FInput* RegistryInput = RegistryFound ? *RegistryFound : nullptr;
 
-				const EPropertyBagPropertyType BagType = RegistryInput
+				const FResolvedBagType BagType = RegistryInput
 					? ResolveInterfaceBagType(*RegistryInput)
-					: MapAudioParamTypeToBagType(SoundParam.ParamType);
-				if (BagType == EPropertyBagPropertyType::None)
+					: ResolveBagTypeFromDataType(SoundParam.TypeName, SoundParam.ParamType);
+				if (!BagType.IsValid())
 				{
 					++DeclarationOrder;
 					continue;
@@ -349,8 +490,8 @@ namespace UE::Subsonic
 				{
 					continue;
 				}
-				const EPropertyBagPropertyType BagType = ResolveInterfaceBagType(*Pair.Value);
-				if (BagType == EPropertyBagPropertyType::None)
+				const FResolvedBagType BagType = ResolveInterfaceBagType(*Pair.Value);
+				if (!BagType.IsValid())
 				{
 					continue;
 				}
@@ -368,8 +509,11 @@ namespace UE::Subsonic
 		// Both ParameterInfo and Available are keyed by the bag's sanitized property name,
 		// so the survive/drop comparison is a direct sanitized-key lookup.
 		TArray<FName> ToRemove;
+		TArray<FPropertyBagPropertyDesc> ToRewrite;
 		TMap<FName, FSourceParameterInfo> RefreshedInfo;
 		RefreshedInfo.Reserve(ParameterInfo.Num());
+
+		const UPropertyBag* BagStruct = Parameters.GetPropertyBagStruct();
 
 #if WITH_EDITORONLY_DATA
 		bool bMetadataChanged = false;
@@ -394,6 +538,25 @@ namespace UE::Subsonic
 				}
 #endif // WITH_EDITORONLY_DATA
 				RefreshedInfo.Add(Existing.Key, MoveTemp(Info));
+
+				// Reconcile the stored bag descriptor against the freshly resolved type. A descriptor
+				// persisted by an earlier revision can carry a coarser type than the Sound's current
+				// vertex declares (ex. an object entry whose element class serialized as UObject),
+				// which leaves the asset picker unconstrained. Queue such entries for overwrite; the
+				// overwrite migrates the stored value by name, dropping a value incompatible with the
+				// corrected type.
+				if (BagStruct)
+				{
+					if (const FPropertyBagPropertyDesc* StoredDesc = BagStruct->FindPropertyDescByName(Existing.Key))
+					{
+						if (StoredDesc->ValueType != Current->BagDesc.ValueType
+							|| StoredDesc->ContainerTypes != Current->BagDesc.ContainerTypes
+							|| StoredDesc->ValueTypeObject != Current->BagDesc.ValueTypeObject)
+						{
+							ToRewrite.Add(Current->BagDesc);
+						}
+					}
+				}
 			}
 			else
 			{
@@ -401,7 +564,7 @@ namespace UE::Subsonic
 			}
 		}
 
-		if (ToRemove.IsEmpty()
+		if (ToRemove.IsEmpty() && ToRewrite.IsEmpty()
 #if WITH_EDITORONLY_DATA
 			&& !bMetadataChanged
 #endif // WITH_EDITORONLY_DATA
@@ -416,6 +579,13 @@ namespace UE::Subsonic
 		if (!ToRemove.IsEmpty())
 		{
 			Parameters.RemovePropertiesByName(ToRemove);
+		}
+
+		// Repair entries whose type drifted from the Sound's current declaration. Overwrite keeps
+		// each property's identity and migrates values by name for the unaffected entries.
+		if (!ToRewrite.IsEmpty())
+		{
+			Parameters.AddProperties(ToRewrite, /*bOverwrite=*/true);
 		}
 
 		ParameterInfo = MoveTemp(RefreshedInfo);
@@ -464,7 +634,7 @@ namespace UE::Subsonic
 
 		// ParameterName persists in serialized data, so this pass only refreshes the
 		// editor-only metadata fields (DisplayName / Description / SortOrderIndex /
-		// ParameterGroup) against the Sound's current interface surface.
+		// ParameterGroup / bExactClass) against the Sound's current interface surface.
 		const TMap<FName, FAvailableSourceParameter> Available = CollectAvailableParameters(Sound);
 
 		TMap<FName, FSourceParameterInfo> Refreshed = SourceParameters.GetParameterInfo();
@@ -476,6 +646,7 @@ namespace UE::Subsonic
 				Pair.Value.DisplayName = Match->Info.DisplayName;
 				Pair.Value.Description = Match->Info.Description;
 				Pair.Value.SortOrderIndex = Match->Info.SortOrderIndex;
+				Pair.Value.bExactClass = Match->Info.bExactClass;
 			}
 		}
 
