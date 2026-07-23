@@ -784,6 +784,9 @@ void FMoveKeysAndSections::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2
 		return;
 	}
 
+	// Remember which track area's coordinate space the drag started in so the drop preview paints there.
+	DragVirtualTrackArea.Emplace(VirtualTrackArea);
+
 	// This drag notifies the owning track via OnSectionMoved itself, so suppress
 	// the duplicate notification a section's range setters would emit.
 	SuppressAutoSectionMovedNotify.Emplace();
@@ -873,7 +876,10 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	{
 		return;
 	}
-	
+
+	// Keep the drop-preview coordinate space in sync with the track area the drag is currently over.
+	DragVirtualTrackArea.Emplace(VirtualTrackArea);
+
 	// Convert the current mouse position to a time
 	FVector2D  VirtualMousePos = VirtualTrackArea.PhysicalToVirtual(LocalMousePos);
 	FFrameTime MouseTime = VirtualTrackArea.PixelToFrame(LocalMousePos.X);
@@ -1080,9 +1086,10 @@ int32 FMoveKeysAndSections::OnPaint(const FGeometry& AllottedGeometry, const FSl
 	// Let drag owners paint their drop indicators
 	if (bAllowVerticalMovement && Sections.Num() > 0)
 	{
-		// Get the VirtualTrackArea for coordinate conversion
+		// Use the track area captured during the drag so previews draw in the correct coordinate
+		// space (pinned or main); fall back to the main track area if a drag isn't in progress yet.
 		TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
-		FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea();
+		FVirtualTrackArea VirtualTrackArea = DragVirtualTrackArea.IsSet() ? DragVirtualTrackArea.GetValue() : SequencerWidget->GetVirtualTrackArea();
 
 		FSectionModelStorageExtension* SectionStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
 		if (SectionStorage)
@@ -1239,11 +1246,12 @@ bool FMoveKeysAndSections::HandleSectionMovement(FFrameTime MouseTime, FVector2D
 	for (UMovieSceneSection* Section : Sections)
 	{
 		UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
-		if (!LowestRowIndex.IsSet() || LowestRowIndex.GetValue() < Section->GetRowIndex())
+		// Lowest = topmost (smallest) row index, Highest = bottommost (largest) row index.
+		if (!LowestRowIndex.IsSet() || Section->GetRowIndex() < LowestRowIndex.GetValue())
 		{
 			LowestRowIndex = Section->GetRowIndex();
 		}
-		if (!HighestRowIndex.IsSet() || HighestRowIndex.GetValue() > Section->GetRowIndex())
+		if (!HighestRowIndex.IsSet() || Section->GetRowIndex() > HighestRowIndex.GetValue())
 		{
 			HighestRowIndex = Section->GetRowIndex();
 		}
