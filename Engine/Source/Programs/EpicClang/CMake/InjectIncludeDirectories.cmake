@@ -17,3 +17,12 @@ include_directories("${EPIC_CLANG_PROJECT_ROOT}/Engine/Source/Runtime/AutoRTFM/P
 add_compile_definitions(LLVM_HAS_AUTORTFM)
 
 list(APPEND CMAKE_MODULE_PATH "${EPIC_CLANG_DIR}/CMake")
+
+# Run llvm-rc directly instead of "cmake -E cmake_llvm_rc", which captures the
+# preprocessor's stdout into <OBJECT>.pp. UBA strips the cmd.exe wrapper and
+# drops that redirection, leaving .pp empty and the .res without FileVersion.
+if(CMAKE_RC_COMPILE_OBJECT MATCHES "cmake_llvm_rc")
+	set(CMAKE_RC_COMPILE_OBJECT "<CMAKE_RC_COMPILER> <DEFINES> -I <SOURCE_DIR> <INCLUDES> <FLAGS> /fo<OBJECT> <SOURCE>")
+	set(CMAKE_DEPFILE_FLAGS_RC "")
+	set(CMAKE_NINJA_DEP_TYPE_RC "")
+endif()
