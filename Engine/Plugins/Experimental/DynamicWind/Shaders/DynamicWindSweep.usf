@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 //
 // Sweep / decay pass for DynamicWind. One thread per TrackSlot.
-// Slots untouched by Reconcile this frame age toward GracePeriodSeconds. Surviving
-// slots are re-inserted into this frame's freshly-cleared HashTable; demoted slots
-// simply aren't re-added, so they disappear from the table next frame. Demote also
-// returns the slot to the free list and rewrites the instance's payload to a cardinal.
+// Slots untouched by Reconcile this frame age through a three-phase lifecycle:
+//   Grace  — slot survives, AnimationIndex stays per-instance, forces active.
+//   Fading — Grace expired; forces zeroed, output blends toward cardinal over
+//            DemoteFadeDuration seconds. Slot stays alive in the hash table.
+//   Demote — Fade complete; slot freed, AnimationIndex swapped to shared
+//            cardinal slice. Slot removed from the hash table.
+// Surviving slots (grace + fading) are re-inserted into the freshly-cleared
+// HashTable. Demoted slots disappear from the table next frame.
 
 #define USE_GPU_SCENE_DATA_RW 1
 
@@ -14,14 +18,17 @@
 #include "/Plugin/DynamicWind/DynamicWindUtils.ush"
 
 StructuredBuffer<FDynamicWindAssetInfo>		AssetInfos;
+StructuredBuffer<uint>						AssetToGroupMap;
 RWStructuredBuffer<FDynamicWindTrackSlot>	TrackSlots;
 RWStructuredBuffer<FDynamicWindHashEntry>	HashTable;
 RWStructuredBuffer<uint>					SlotBitmap;
 RWBuffer<uint>								DispatchCounters;
+RWStructuredBuffer<uint>					CardinalDemandMask;
 
 uint  NumTrackSlots;
 float DeltaSeconds;
 float GracePeriodSeconds;
+float FadeDurationSeconds;
 
 [numthreads(64, 1, 1)]
 void SweepMain(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -47,13 +54,16 @@ void SweepMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	const FDynamicWindAssetInfo Asset = AssetInfos[Slot.AssetId];
 	const uint RelativeSlot = SlotIndex - Asset.SlotPoolBaseOffset;
+	const float FadeStart = GracePeriodSeconds;
 
-	if (RelativeSlot < Asset.NumCommittedSlots && NewSecondsSinceLastSeen < GracePeriodSeconds)
+	if (RelativeSlot < Asset.NumCommittedSlots && NewSecondsSinceLastSeen < FadeStart)
 	{
-		// Surviving slot (including decaying ones still within grace) — count for the stat.
+		// Surviving slot — within grace. Also clear any stale FADING flag from a prior
+		// fade that was interrupted by Reconcile resetting SecondsSinceLastSeen.
 		WaveInterlockedAddScalar(DispatchCounters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS], 1u);
 
 		TrackSlots[SlotIndex].SecondsSinceLastSeen = NewSecondsSinceLastSeen;
+		TrackSlots[SlotIndex].Flags &= ~DYNAMIC_WIND_SLOT_FLAG_FADING;
 
 		// Re-apply AnimationIndex during the grace period: CPU GPU-scene uploads would
 		// otherwise rewrite it back to the cardinal default and produce a visible pop.
@@ -66,20 +76,67 @@ void SweepMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	// Demote: rewrite the instance's payload to the cardinal slice for its last-known
-	// yaw. Uses the directionality + payload offset Reconcile cached into the slot so
-	// we don't need to touch InstanceSceneData here.
-	const uint CardinalIndex = GetSlotDirectionality(Slot.Flags);
-	DynamicWindWriteAnimationIndex(Slot.SkinningDataOffset, CardinalIndex * 2u);
+	// ═══ FADING / DEMOTE ═══
+	// Past grace: enter fade phase (committed slots only; trimmed slots demote immediately).
+	// Forces are already zeroed (PackedRanges cleared above). The slot stays alive and
+	// keeps its per-instance AnimationIndex while we blend toward cardinal over
+	// FadeDurationSeconds. After that, the slot is freed and the AnimationIndex
+	// swapped to the shared cardinal slice.
 
-	DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, SlotIndex - Asset.SlotPoolBaseOffset);
+	// Trimmed slots (outside committed cap) skip the fade — instant demote.
+	if (RelativeSlot >= Asset.NumCommittedSlots)
+	{
+		DynamicWindDemoteSlot(SlotIndex, TrackSlots, SlotBitmap, Asset, RelativeSlot);
+		return;
+	}
 
-	// Reset the slot. AssetId / PromoteFrame deliberately left intact for post-mortem;
-	// the ALIVE bit is the source of truth.
-	TrackSlots[SlotIndex].InstanceKey          = 0u;
-	TrackSlots[SlotIndex].BoneStateOffset      = 0u;
-	TrackSlots[SlotIndex].SecondsSinceLastSeen = 0.0f;
-	TrackSlots[SlotIndex].Flags                = 0u;
-	TrackSlots[SlotIndex].SkinningDataOffset   = INVALID_INSTANCE_PAYLOAD_OFFSET;
-	TrackSlots[SlotIndex].PackedRanges         = 0u;
+	// FadeDurationSeconds == 0: skip the fade entirely for backward compatibility.
+	if (FadeDurationSeconds <= 0.0f)
+	{
+		DynamicWindDemoteSlot(SlotIndex, TrackSlots, SlotBitmap, Asset, RelativeSlot);
+		return;
+	}
+
+	if (Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_FADING)
+	{
+		// Already fading — check for completion.
+		const float FadeElapsed = NewSecondsSinceLastSeen - FadeStart;
+		if (FadeElapsed >= FadeDurationSeconds)
+		{
+			// DEMOTE: swap to cardinal and free the slot.
+			DynamicWindDemoteSlot(SlotIndex, TrackSlots, SlotBitmap, Asset, RelativeSlot);
+			return;
+		}
+	}
+	else
+	{
+		// First frame past grace — enter fade phase.
+		TrackSlots[SlotIndex].Flags |= DYNAMIC_WIND_SLOT_FLAG_FADING;
+	}
+
+	// Common path for both fading and new-fade: keep alive, re-apply AnimationIndex, re-insert hash.
+	WaveInterlockedAddScalar(DispatchCounters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS], 1u);
+
+	// Mark this slot's cardinal directionality as needed, so Emit's cardinal cull
+	// fires integrate even when no cardinal-rendered instance exists for this slice.
+	// Without this, the cardinal bend state goes stale and fading slots blending
+	// toward it read frozen data.
+	{
+		const uint GroupIdx = AssetToGroupMap[Slot.AssetId];
+		if (GroupIdx != 0xFFFFFFFFu)
+		{
+			const uint DemandBit = 1u << GetSlotDirectionality(Slot.Flags);
+			InterlockedOr(CardinalDemandMask[GroupIdx], DemandBit);
+		}
+	}
+
+	TrackSlots[SlotIndex].SecondsSinceLastSeen = NewSecondsSinceLastSeen;
+
+	const float FadeAlpha = saturate((NewSecondsSinceLastSeen - FadeStart) * (1.0f / FadeDurationSeconds));
+	TrackSlots[SlotIndex].PackedRanges = asuint(FadeAlpha);
+
+	const uint AnimationIndex = (DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlot) * 2u;
+	DynamicWindWriteAnimationIndex(Slot.SkinningDataOffset, AnimationIndex);
+
+	DynamicWindHashInsert(HashTable, Asset.HashBaseOffset, GetHashCapacity(Asset), Slot.InstanceKey, SlotIndex);
 }

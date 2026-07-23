@@ -171,7 +171,7 @@ struct FDynamicWindIntegrateTrackHeader
 	uint PackedForceRange;
 	uint PackedPushCapsuleRange;
 	uint PackedFlags;
-	uint _Padding;
+	uint PackedFadeAlpha;
 };
 
 #define DYNAMIC_WIND_HASH_EMPTY                  0u
@@ -179,6 +179,7 @@ struct FDynamicWindIntegrateTrackHeader
 
 #define DYNAMIC_WIND_SLOT_FLAG_ALIVE             (1u << 0)
 #define DYNAMIC_WIND_SLOT_FLAG_NEEDS_SEED        (1u << 1)
+#define DYNAMIC_WIND_SLOT_FLAG_FADING            (1u << 5)
 #define DYNAMIC_WIND_SLOT_DIRECTIONALITY_SHIFT   2u
 #define DYNAMIC_WIND_SLOT_DIRECTIONALITY_MASK    (0x7u << DYNAMIC_WIND_SLOT_DIRECTIONALITY_SHIFT)
 
@@ -309,6 +310,7 @@ inline void SetIntegratePushCapsuleOffset(FDynamicWindIntegrateTrackHeader& H, u
 inline void SetIntegratePushCapsuleCount(FDynamicWindIntegrateTrackHeader& H, uint32 V)  { H.PackedPushCapsuleRange = (H.PackedPushCapsuleRange & 0x0000FFFFu) | ((V & 0xFFFFu) << 16); }
 inline void SetIntegrateIsCardinal(FDynamicWindIntegrateTrackHeader& H, uint32 V)        { H.PackedFlags            = (H.PackedFlags            & ~1u)        | (V & 1u); }
 inline void SetIntegrateIsNewlyActivated(FDynamicWindIntegrateTrackHeader& H, uint32 V)  { H.PackedFlags            = (H.PackedFlags            & ~2u)        | ((V & 1u) << 1); }
+inline void SetIntegrateFadeAlpha(FDynamicWindIntegrateTrackHeader& H, float V) { H.PackedFadeAlpha = FMath::AsUInt(V); }
 
 // Packed layout: ParentIndex (16) | bIsTrunkBone (1) | SimulationGroupIndex (7). Bits 24-31 unused.
 inline void SetBoneParentIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~0xFFFFu) | (V & 0xFFFFu); }
@@ -370,6 +372,7 @@ uint GetIntegratePushCapsuleOffset(FDynamicWindIntegrateTrackHeader H) { return 
 uint GetIntegratePushCapsuleCount(FDynamicWindIntegrateTrackHeader H)  { return  H.PackedPushCapsuleRange >> 16; }
 uint GetIntegrateIsCardinal(FDynamicWindIntegrateTrackHeader H)        { return  H.PackedFlags            & 1u; }
 uint GetIntegrateIsNewlyActivated(FDynamicWindIntegrateTrackHeader H)  { return (H.PackedFlags >> 1)      & 1u; }
+float GetIntegrateFadeAlpha(FDynamicWindIntegrateTrackHeader H) { return asfloat(H.PackedFadeAlpha); }
 
 // Mutable setters for header packed flag fields. Used by the GPU header-emit passes.
 void SetLeafIsCardinalInPlace      (inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~1u)        | (V & 1u); }

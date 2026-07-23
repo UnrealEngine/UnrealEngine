@@ -37,16 +37,17 @@ float  WindAmplitude;
 float3 WindDirection;
 float4 Debug;
 uint   bIsFirstFrameAfterClear;
-float  ShedBandFmin;            // shed phase bank: low frequency edge (Hz)
-float  ShedBandFmax;            // shed phase bank: high frequency edge (Hz)
-float  FlutterWindRampStart;    // wind speed (m/s) at which the flutter wind-ramp begins.
-float  FlutterWindRampEnd;      // wind speed (m/s) at which the flutter wind-ramp reaches its End values.
-float  FlutterFrequencyScaleStart;   // freq multiplier (×natural×group) at/below WindRampStart.
-float  FlutterFrequencyScaleEnd;     // freq multiplier (×natural×group) at/above WindRampEnd.
-float  LogFlutterFrequencyRange;     // precomputed log2(End/Start): geometric (log) frequency ramp.
+float  ShedBandFmin;               // shed phase bank: low frequency edge (Hz)
+float  ShedBandFmax;               // shed phase bank: high frequency edge (Hz)
+float  FlutterWindRampStart;       // wind speed (m/s) at which the flutter wind-ramp begins.
+float  FlutterWindRampEnd;         // wind speed (m/s) at which the flutter wind-ramp reaches its End values.
+float  FlutterFrequencyScaleStart; // freq multiplier (×natural×group) at/below WindRampStart.
+float  FlutterFrequencyScaleEnd;   // freq multiplier (×natural×group) at/above WindRampEnd.
+float  LogFlutterFrequencyRange;   // precomputed log2(End/Start): geometric (log) frequency ramp.
 float  FlutterAmplitudeScaleStart; // intensity multiplier on the shedding force at/below WindRampStart.
 float  FlutterAmplitudeScaleEnd;   // intensity multiplier on the shedding force at/above WindRampEnd.
-uint   FlutterDebugIsolate;     // debug: 1 = output flutter (mode H) only, suppress sway; 2 = sway only.
+uint   FlutterDebugIsolate;        // debug: 1 = output flutter (mode H) only, suppress sway; 2 = sway only.
+float  FadeStagger;                // binary trunk/branch fade duration split.
 uint   NumBones;
 uint   TrackHeaderBaseIndex;
 
@@ -945,6 +946,25 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		if (FlutterDebugIsolate == 1u)      { OutputBendDir = BendDirH; }
 		else if (FlutterDebugIsolate == 2u) { OutputBendDir = BendDir; }
 		else                                { OutputBendDir = BendDir + BendDirH; }
+
+		const float FadeAlpha = asfloat(Header.PackedFadeAlpha);
+		if (FadeAlpha > 0.0f && !bIsCardinal)
+		{
+			const uint bIsTrunk = GetBoneIsTrunkBone(BoneData);
+			const float BoneAlpha = bIsTrunk
+				? FadeAlpha
+				: saturate(FadeAlpha / max(1.0f - FadeStagger, 1e-6f));
+
+			const uint CardinalIdx = SkeletonData.CardinalStateBase
+				+ Header.DirectionalityIndex * SkeletonData.NumBones
+				+ BoneIndex;
+			const FDynamicWindBendState CardinalBend = BendStateBufferUAV[CardinalIdx];
+			const float3 CardinalDirs =
+				DYNAMIC_WIND_UNPACK_BEND3(CardinalBend.PackedBendDir) +
+				DYNAMIC_WIND_UNPACK_BEND3(CardinalBend.PackedBendDirH);
+			OutputBendDir = lerp(OutputBendDir, CardinalDirs, BoneAlpha);
+		}
+
 		const float  BendMagSq = dot(OutputBendDir, OutputBendDir);
 		if (BendMagSq > 1e-8f)
 		{
