@@ -18,7 +18,7 @@ namespace UE::UAF
 	 * Base struct for anim node shared data description.
 	 * Node data must live at least as long as node instances that use it.
 	 */
-	USTRUCT()
+	USTRUCT(meta=(ShowTooltip=true))
 	struct FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
