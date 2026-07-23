@@ -59,6 +59,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "LiveCodingToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MCPClientToolset",
 			"Enabled": true
 		},
