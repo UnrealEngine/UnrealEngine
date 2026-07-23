@@ -71,13 +71,13 @@ public:
 	 * Adds a new gameplay tag to the project.
 	 * This should ONLY be called after getting explicit direction or permission from the user.
 	 * @param TagName The fully-qualified name of the tag to add, e.g. "Character.State.Dead".
-	 * @param Comment An optional developer comment describing the tag's purpose.
+	 * @param DevComment An optional developer comment describing the tag's purpose.
 	 * @param TagSource The INI source to add the tag to. When empty, behavior is controlled
 	 *   by the Gameplay Tags Toolset project setting "EmptySourcePolicy": either falls back
 	 *   to the GameplayTagsManager's default source, or rejects the call.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
-	static void AddTag(const FString& TagName, const FString& Comment, const FString& TagSource);
+	static void AddTag(const FString& TagName, const FString& DevComment, const FString& TagSource);
 
 	/**
 	 * Removes a gameplay tag from the project.

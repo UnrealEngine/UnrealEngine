@@ -106,7 +106,7 @@ FGameplayTagInfo UGameplayTagsToolset::GetTagInfo(const FString& TagName)
 }
 
 void UGameplayTagsToolset::AddTag(
-	const FString& TagName, const FString& Comment, const FString& TagSource)
+	const FString& TagName, const FString& DevComment, const FString& TagSource)
 {
 	if (TagName.IsEmpty())
 	{
@@ -133,7 +133,7 @@ void UGameplayTagsToolset::AddTag(
 	}
 
 	TArray<FText> Errors;
-	if (!GetModule().AddNewGameplayTagToINI(TagName, Comment, SourceName, false, true, &Errors))
+	if (!GetModule().AddNewGameplayTagToINI(TagName, DevComment, SourceName, false, true, &Errors))
 	{
 		RaiseScriptErrorFromModule(Errors,
 			FString::Printf(TEXT("Failed to add gameplay tag '%s'."), *TagName));
