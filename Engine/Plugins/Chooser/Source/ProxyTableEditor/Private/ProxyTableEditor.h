@@ -166,7 +166,7 @@ namespace UE::ProxyTableEditor
 		// Walks an inherited table and appends its entries to the visible row list.
 		// Inherited entries whose GUID matches an Own entry render in-place as InheritedOverridden
 		// (display backed by EditingTable->Entries[OwnIndex]); others render as InheritedReadOnly.
-		void AddInheritedRows(UProxyTable* InheritedTable, UProxyTable* EditingTable, const TMap<FGuid, int32>& OwnEntryByGuid);
+		void AddInheritedRows(UProxyTable* InheritedTable, UProxyTable* EditingTable, const TMap<FGuid, int32>& OwnEntryByGuid, TFunctionRef<bool(const FProxyEntry&)> InPassesFilter);
 		void SelectRootProperties();
 		void RegisterToolbar();
 		void BindCommands();
@@ -227,7 +227,9 @@ namespace UE::ProxyTableEditor
 		// inside CanPasteRows() (which runs as an FCanExecuteAction delegate).
 		mutable uint32 CachedClipboardHash = 0;
 		mutable bool bCachedCanPaste = false;
-		
+
+		FString SearchText;
+
 	public:
 		TMap<UProxyTable*, bool> ImportedTablesExpansionState;
 		TSet<FProxyEntry> ReferencedProxyEntries;
