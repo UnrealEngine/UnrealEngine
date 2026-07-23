@@ -25,6 +25,7 @@ namespace AutoRTFM
 
 std::atomic<FContext::FPools*> FContext::GlobalPools = nullptr;
 std::atomic<FContext*> FContext::Active = nullptr;
+FThreadID FContext::ActiveThreadId;
 
 void FContext::Initialize()
 {
@@ -408,15 +409,22 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	{
 		// Nested transaction
 		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-		AUTORTFM_ASSERT(CurrentThreadId == FThreadID::GetCurrent());
+		AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent());
 	}
 	else
 	{
 		// Outer-most transaction
-		AUTORTFM_ASSERT(CurrentThreadId == FThreadID::Invalid);
 		AUTORTFM_ASSERT(Status == EContextStatus::Idle);
 		AUTORTFM_ASSERT(Stack == FStackRange{});
-		CurrentThreadId = FThreadID::GetCurrent();
+		if (Parent == nullptr)
+		{
+			AUTORTFM_ASSERT(ActiveThreadId == FThreadID::Invalid);
+			ActiveThreadId = FThreadID::GetCurrent();
+		}
+		else
+		{
+			AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent());
+		}
 		Stack = GetThreadStackRange();
 	}
 
@@ -552,9 +560,18 @@ void FContext::CallCompletionTasks()
 
 void FContext::Reset()
 {
-	AUTORTFM_ASSERT(CurrentThreadId == FThreadID::GetCurrent() || CurrentThreadId == FThreadID::Invalid);
+	if (Parent == nullptr)
+	{
+		AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent() || ActiveThreadId == FThreadID::Invalid);
+		ActiveThreadId = FThreadID::Invalid;
+	}
+	else
+	{
+		// A nested context is being reset; the base context still owns the nest,
+		// so ownership must remain published and name this thread.
+		AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent());
+	}
 
-	CurrentThreadId = FThreadID::Invalid;
 	Stack = {};
 	CurrentMaterializedTransaction = nullptr;
 	CurrentNest = nullptr;

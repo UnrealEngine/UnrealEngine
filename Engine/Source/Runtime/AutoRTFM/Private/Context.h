@@ -131,7 +131,7 @@ public:
 	// with the transaction stack.
 	AUTORTFM_ENABLE inline bool IsContextThread() const
 	{
-		return CurrentThreadId == FThreadID::GetCurrent();
+		return ActiveThreadId == FThreadID::GetCurrent();
 	}
 
 	AUTORTFM_ENABLE inline EContextStatus GetStatus() const
@@ -195,6 +195,11 @@ private:
 	struct FPools;
 
 	UE_AUTORTFM_API static std::atomic<FContext*> Active;
+
+	// The identifier of the thread that currently owns the active transaction
+	// nest, or FThreadID::Invalid when no transaction is in flight.
+	UE_AUTORTFM_API static FThreadID ActiveThreadId;
+
 	UE_AUTORTFM_API static std::atomic<FPools*> GlobalPools;
 
 	friend FContextPool;  // So the pool can call the private ctor / dtor
@@ -252,7 +257,6 @@ private:
 
 	FStackRange Stack;
 	EContextStatus Status{EContextStatus::Idle};
-	FThreadID CurrentThreadId;
 	uint32_t StackLocalInitializerDepth = 0;
 
 	TTaskArray<TTask<void()>> CompletionTasks;
