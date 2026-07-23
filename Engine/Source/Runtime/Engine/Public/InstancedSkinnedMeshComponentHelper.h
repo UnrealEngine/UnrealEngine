@@ -36,7 +36,7 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	ComponentDesc.PrimitiveMaterialDesc = FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(InComponent, ShaderPlatform);
 
 	FInstanceDataFlags Flags;
-	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;
+	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom || ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasDitheredLODTransition;
 	Flags.bHasPerInstanceCustomData = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData && InComponent.NumCustomDataFloats != 0;
 #if WITH_EDITOR
 	if constexpr (bSupportHitProxies)
@@ -86,6 +86,15 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 		bHasPerInstanceLocalBounds = Flags.bHasPerInstanceLocalBounds
 	] (FInstanceUpdateChangeSet& ChangeSet)
 	{
+		if (ChangeSet.Flags.bHasPerInstanceRandom)
+		{
+			ChangeSet.GeneratePerInstanceRandomIds =
+				[&InComponent](TArray<float>& OutRandomIDs)
+				{
+					InComponent.GenerateStableInstanceRandomIDs(OutRandomIDs);
+				};
+		}
+
 		// publish data
 		ChangeSet.GetTransformWriter().Gather([&InComponent](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
 
