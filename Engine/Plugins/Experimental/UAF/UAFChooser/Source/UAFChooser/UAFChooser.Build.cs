@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"ControlRig",
 					"Engine",
 					"Chooser",
+					"ProxyTable",
 					"UAFAnimGraph",
 					"UAFAnimNode", 
 					"UAFMirroring",
