@@ -1337,73 +1337,9 @@ namespace UE::DebugDraw
 		}
 	}
 
-	// Note: Circle, SolidCircle, and SolidSphere/SolidCylinder/SolidCapsule/SolidCone scale their segment counts via ScaleSegments() at the entry of their bodies.
-	// The wireframe Sphere / Cylinder / Cone / Capsule already do the same.
-	// Box is unaffected (12 fixed edges).
-	void Sphere(const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const float Thickness, const EDepthTest Depth)
-	{
-		using namespace UE::DebugDraw::Private;
-
-		if (!IsEnabled())
-		{
-			return;
-		}
-
-		// UV-grid wireframe: NumSegments parallels x NumSegments meridians, 2 lines per cell.
-		// NumSegments is capped at GSphereMaxSides (UE.DebugDraw.SphereMaxSides) so the per-sphere line count stays bounded when callers pass large Segments.
-		// The cap is applied AFTER ScaleSegments so the multiplier and the cap compose as expected (multiplier first, then ceiling).
-		// Cap is itself clamped to >= MinCircleSides at use so a misconfigured value cannot produce degenerate geometry.
-		const int32 SphereMaxSides = FMath::Max(GSphereMaxSides, MinCircleSides);
-		const int32 NumSegments = FMath::Min(ScaleSegments(Segments, MinCircleSides), SphereMaxSides);
-
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
-		const int32 NumLines = NumSegments * NumSegments * 2;
-		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
-		if (BaseSlot == INDEX_NONE)
-		{
-			return;
-		}
-
-		// PhiRing covers the full longitude circle (2pi / NumSegments step).
-		// ThetaRing covers latitudes [0, pi] - encoded by treating (2 * NumSegments) as the segment count so theta_i = (2*pi / (2 * NumSegments)) * i = pi * i / NumSegments.
-		// Mirrors the SolidSphere parameterization above.
-		// Without the half-sweep latitude (i.e., reusing the same 2pi Ring table for both axes) the loop traces the sphere TWICE.
-		// Bands at LatIdx=k and LatIdx=N-k share the same Z altitude but opposite XY orientation, producing two parallels per altitude.
-		const TConstArrayView<FVector2f> PhiRing = GetUnitCircleTable(NumSegments);
-		const TConstArrayView<FVector2f> ThetaRing = GetUnitCircleTable(2 * NumSegments);
-
-		int32 Slot = BaseSlot;
-		for (int32 LatIdx = 0; LatIdx < NumSegments; ++LatIdx)
-		{
-			const float CosY1 = ThetaRing[LatIdx].X;
-			const float SinY1 = ThetaRing[LatIdx].Y;
-			const float CosY2 = ThetaRing[LatIdx + 1].X;
-			const float SinY2 = ThetaRing[LatIdx + 1].Y;
-
-			// V1 / V3 start at longitude 0 (PhiRing[0] = (1, 0)), on the +X meridian of their respective latitude bands.
-			FVector V1(Center.X + Radius * SinY1, Center.Y, Center.Z + Radius * CosY1);
-			FVector V3(Center.X + Radius * SinY2, Center.Y, Center.Z + Radius * CosY2);
-
-			for (int32 LonIdx = 1; LonIdx <= NumSegments; ++LonIdx)
-			{
-				const float CosX = PhiRing[LonIdx].X;
-				const float SinX = PhiRing[LonIdx].Y;
-				const FVector V2(Center.X + Radius * (CosX * SinY1), Center.Y + Radius * (SinX * SinY1), Center.Z + Radius * CosY1);
-				const FVector V4(Center.X + Radius * (CosX * SinY2), Center.Y + Radius * (SinX * SinY2), Center.Z + Radius * CosY2);
-
-				// Parallel (V1 -> V2, same latitude) and meridian (V1 -> V3, same longitude). 2 lines per (LatIdx, LonIdx) cell.
-				WriteLineSlot(*Sub.Pool, Slot++, V1, V2, Thickness, Sub.PackedColor);
-				WriteLineSlot(*Sub.Pool, Slot++, V1, V3, Thickness, Sub.PackedColor);
-
-				V1 = V2;
-				V3 = V4;
-			}
-		}
-	}
-
 	namespace Private
 	{
-		// Helpers used by Capsule and Circle.
+		// Slot-writing helpers used by Ellipse and the wire emission bodies below.
 		// Each writes its lines into a pre-reserved slot range in Sub.Pool, advancing OutSlot in place.
 		// Caller is responsible for reserving at least the matching number of slots (NumSides for AddCircle, NumSides/2 for AddHalfCircle)
 		// and for ensuring Sub.PackedColor + Thickness are correct.
@@ -1453,6 +1389,202 @@ namespace UE::DebugDraw
 				LastVertex = Vertex;
 			}
 		}
+
+		// Post-preamble wire emission bodies shared by the public wire shapes and the Solid* auto-outline path.
+		// Each helper reserves its own line-pool slots from the already-resolved FLineRouting and writes the full decomposition.
+		// The caller owns the preamble (IsEnabled, segment scaling, axis / basis setup, ResolveLineRouting) so the Solid*
+		// functions can reuse the setup they already computed instead of re-running it through the public wire entry points.
+		// The FLineRouting must be resolved on the OUTLINE color (alpha-clamped for Solid*), never reused from the fill's
+		// triangle resolve - fill alpha and line alpha can route to different tiers.
+
+		static void AddSphereWireBatched(const FLineRouting& Sub, const FVector& Center, const float Radius, const int32 NumSegments, const float Thickness)
+		{
+			const int32 NumLines = NumSegments * NumSegments * 2;
+			const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
+			if (BaseSlot == INDEX_NONE)
+			{
+				return;
+			}
+
+			// PhiRing covers the full longitude circle (2pi / NumSegments step).
+			// ThetaRing covers latitudes [0, pi] - encoded by treating (2 * NumSegments) as the segment count so theta_i = (2*pi / (2 * NumSegments)) * i = pi * i / NumSegments.
+			// Mirrors the SolidSphere parameterization.
+			// Without the half-sweep latitude (i.e., reusing the same 2pi Ring table for both axes) the loop traces the sphere TWICE.
+			// Bands at LatIdx=k and LatIdx=N-k share the same Z altitude but opposite XY orientation, producing two parallels per altitude.
+			const TConstArrayView<FVector2f> PhiRing = GetUnitCircleTable(NumSegments);
+			const TConstArrayView<FVector2f> ThetaRing = GetUnitCircleTable(2 * NumSegments);
+
+			int32 Slot = BaseSlot;
+			for (int32 LatIdx = 0; LatIdx < NumSegments; ++LatIdx)
+			{
+				const float CosY1 = ThetaRing[LatIdx].X;
+				const float SinY1 = ThetaRing[LatIdx].Y;
+				const float CosY2 = ThetaRing[LatIdx + 1].X;
+				const float SinY2 = ThetaRing[LatIdx + 1].Y;
+
+				// V1 / V3 start at longitude 0 (PhiRing[0] = (1, 0)), on the +X meridian of their respective latitude bands.
+				FVector V1(Center.X + Radius * SinY1, Center.Y, Center.Z + Radius * CosY1);
+				FVector V3(Center.X + Radius * SinY2, Center.Y, Center.Z + Radius * CosY2);
+
+				for (int32 LonIdx = 1; LonIdx <= NumSegments; ++LonIdx)
+				{
+					const float CosX = PhiRing[LonIdx].X;
+					const float SinX = PhiRing[LonIdx].Y;
+					const FVector V2(Center.X + Radius * (CosX * SinY1), Center.Y + Radius * (SinX * SinY1), Center.Z + Radius * CosY1);
+					const FVector V4(Center.X + Radius * (CosX * SinY2), Center.Y + Radius * (SinX * SinY2), Center.Z + Radius * CosY2);
+
+					// Parallel (V1 -> V2, same latitude) and meridian (V1 -> V3, same longitude). 2 lines per (LatIdx, LonIdx) cell.
+					WriteLineSlot(*Sub.Pool, Slot++, V1, V2, Thickness, Sub.PackedColor);
+					WriteLineSlot(*Sub.Pool, Slot++, V1, V3, Thickness, Sub.PackedColor);
+
+					V1 = V2;
+					V3 = V4;
+				}
+			}
+		}
+
+		// 3 lines per segment: vertical, bottom arc, top arc.
+		static void AddCylinderWireBatched(const FLineRouting& Sub,
+			const FVector& Start,
+			const FVector& End,
+			const float Radius,
+			const int32 Segments,
+			const FVector& Perp1,
+			const FVector& Perp2,
+			const float Thickness)
+		{
+			const int32 NumLines = Segments * 3;
+			const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
+			if (BaseSlot == INDEX_NONE)
+			{
+				return;
+			}
+
+			// Cached unit-circle table replaces per-iteration FMath::SinCos in the hot ring loop.
+			// Hoist Perp1 * Radius / Perp2 * Radius out of the loop so each segment is just two FVector muls + adds.
+			const TConstArrayView<FVector2f> Ring = GetUnitCircleTable(Segments);
+			const FVector Perp1Scaled = Perp1 * Radius;
+			const FVector Perp2Scaled = Perp2 * Radius;
+			FVector P1 = Start + Perp1Scaled;
+			FVector P3 = End + Perp1Scaled;
+			int32 Slot = BaseSlot;
+			for (int32 i = 0; i < Segments; ++i)
+			{
+				const FVector R2 = Perp1Scaled * Ring[i + 1].X + Perp2Scaled * Ring[i + 1].Y;
+				const FVector P2 = Start + R2;
+				const FVector P4 = End + R2;
+
+				WriteLineSlot(*Sub.Pool, Slot++, P2, P4, Thickness, Sub.PackedColor); // vertical
+				WriteLineSlot(*Sub.Pool, Slot++, P1, P2, Thickness, Sub.PackedColor); // bottom arc
+				WriteLineSlot(*Sub.Pool, Slot++, P3, P4, Thickness, Sub.PackedColor); // top arc
+
+				P1 = P2;
+				P3 = P4;
+			}
+		}
+
+		static void AddCapsuleWireBatched(const FLineRouting& Sub,
+			const FVector& TopEnd,
+			const FVector& BottomEnd,
+			const float Radius,
+			const FVector& XAxis,
+			const FVector& YAxis,
+			const FVector& ZAxis,
+			const int32 NumSides,
+			const float Thickness)
+		{
+			// Single batched reservation for all sub-shapes:
+			//   2 full circles (top, bottom)            : 2 * Sides
+			//   4 half circles (top YZ, top XZ, bot YZ, bot XZ): 4 * (Sides / 2)
+			//   4 vertical lines (cyl wall)             : 4
+			const int32 Sides = FMath::Max(NumSides, MinHalfCircleSides);
+			const int32 NumLines = (Sides * 2) + ((Sides / 2) * 4) + 4;
+
+			const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
+			if (BaseSlot == INDEX_NONE)
+			{
+				return;
+			}
+			int32 Slot = BaseSlot;
+
+			AddCircleBatched(Sub, Slot, TopEnd, XAxis, YAxis, Radius, Sides, Thickness);
+			AddCircleBatched(Sub, Slot, BottomEnd, XAxis, YAxis, Radius, Sides, Thickness);
+
+			AddHalfCircleBatched(Sub, Slot, TopEnd, YAxis, ZAxis, Radius, Sides, Thickness);
+			AddHalfCircleBatched(Sub, Slot, TopEnd, XAxis, ZAxis, Radius, Sides, Thickness);
+
+			const FVector NegZAxis = -ZAxis;
+			AddHalfCircleBatched(Sub, Slot, BottomEnd, YAxis, NegZAxis, Radius, Sides, Thickness);
+			AddHalfCircleBatched(Sub, Slot, BottomEnd, XAxis, NegZAxis, Radius, Sides, Thickness);
+
+			WriteLineSlot(*Sub.Pool, Slot++, TopEnd + Radius * XAxis, BottomEnd + Radius * XAxis, Thickness, Sub.PackedColor);
+			WriteLineSlot(*Sub.Pool, Slot++, TopEnd - Radius * XAxis, BottomEnd - Radius * XAxis, Thickness, Sub.PackedColor);
+			WriteLineSlot(*Sub.Pool, Slot++, TopEnd + Radius * YAxis, BottomEnd + Radius * YAxis, Thickness, Sub.PackedColor);
+			WriteLineSlot(*Sub.Pool, Slot++, TopEnd - Radius * YAxis, BottomEnd - Radius * YAxis, Thickness, Sub.PackedColor);
+		}
+
+		// 2*N lines: N apex-to-rim + N rim segments.
+		// Rim must hold the world-space rim vertices; both Cone() and SolidCone() already transform them, so the helper never re-runs the rim parameterization.
+		static void AddConeWireBatched(const FLineRouting& Sub, const FVector& Apex, const TArrayView<const FVector> Rim, const float Thickness)
+		{
+			const int32 NumLines = Rim.Num() * 2;
+			const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
+			if (BaseSlot == INDEX_NONE)
+			{
+				return;
+			}
+
+			int32 Slot = BaseSlot;
+			for (int32 i = 0; i < Rim.Num(); ++i)
+			{
+				WriteLineSlot(*Sub.Pool, Slot++, Apex, Rim[i], Thickness, Sub.PackedColor);
+				if (i > 0)
+				{
+					WriteLineSlot(*Sub.Pool, Slot++, Rim[i - 1], Rim[i], Thickness, Sub.PackedColor);
+				}
+			}
+			WriteLineSlot(*Sub.Pool, Slot, Rim[Rim.Num() - 1], Rim[0], Thickness, Sub.PackedColor);
+		}
+
+		static void AddCircleWireBatched(const FLineRouting& Sub,
+			const FVector& Center,
+			const FVector& AxisX,
+			const FVector& AxisY,
+			const float Radius,
+			const int32 Sides,
+			const float Thickness)
+		{
+			const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, Sides);
+			if (BaseSlot == INDEX_NONE)
+			{
+				return;
+			}
+			int32 Slot = BaseSlot;
+			AddCircleBatched(Sub, Slot, Center, AxisX, AxisY, Radius, Sides, Thickness);
+		}
+	}
+
+	// Note: Circle, SolidCircle, and SolidSphere/SolidCylinder/SolidCapsule/SolidCone scale their segment counts via ScaleSegments() at the entry of their bodies.
+	// The wireframe Sphere / Cylinder / Cone / Capsule already do the same.
+	// Box is unaffected (12 fixed edges).
+	void Sphere(const FVector& Center, const float Radius, const int32 Segments, const FColor& Color, const float Thickness, const EDepthTest Depth)
+	{
+		using namespace UE::DebugDraw::Private;
+
+		if (!IsEnabled())
+		{
+			return;
+		}
+
+		// UV-grid wireframe: NumSegments parallels x NumSegments meridians, 2 lines per cell.
+		// NumSegments is capped at GSphereMaxSides (UE.DebugDraw.SphereMaxSides) so the per-sphere line count stays bounded when callers pass large Segments.
+		// The cap is applied AFTER ScaleSegments so the multiplier and the cap compose as expected (multiplier first, then ceiling).
+		// Cap is itself clamped to >= MinCircleSides at use so a misconfigured value cannot produce degenerate geometry.
+		const int32 SphereMaxSides = FMath::Max(GSphereMaxSides, MinCircleSides);
+		const int32 NumSegments = FMath::Min(ScaleSegments(Segments, MinCircleSides), SphereMaxSides);
+
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		AddSphereWireBatched(Sub, Center, Radius, NumSegments, Thickness);
 	}
 
 	void Arrow(const FVector& Start, const FVector& End, const float ArrowSize, const FColor& Color, const float Thickness, const EDepthTest Depth)
@@ -1557,35 +1689,8 @@ namespace UE::DebugDraw
 		const FVector TopEnd = Center + HalfAxis * ZAxis;
 		const FVector BottomEnd = Center - HalfAxis * ZAxis;
 
-		// Single batched reservation for all sub-shapes:
-		//   2 full circles (top, bottom)            : 2 * Sides
-		//   4 half circles (top YZ, top XZ, bot YZ, bot XZ): 4 * (Sides / 2)
-		//   4 vertical lines (cyl wall)             : 4
-		const int32 Sides = FMath::Max(DrawCollisionSides, MinHalfCircleSides);
-		const int32 NumLines = (Sides * 2) + ((Sides / 2) * 4) + 4;
-
-		FLineRouting Sub = ResolveLineRouting(Color, Depth);
-		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
-		if (BaseSlot == INDEX_NONE)
-		{
-			return;
-		}
-		int32 Slot = BaseSlot;
-
-		AddCircleBatched(Sub, Slot, TopEnd,    XAxis, YAxis, Radius, Sides, Thickness);
-		AddCircleBatched(Sub, Slot, BottomEnd, XAxis, YAxis, Radius, Sides, Thickness);
-
-		AddHalfCircleBatched(Sub, Slot, TopEnd, YAxis, ZAxis, Radius, Sides, Thickness);
-		AddHalfCircleBatched(Sub, Slot, TopEnd, XAxis, ZAxis, Radius, Sides, Thickness);
-
-		const FVector NegZAxis = -ZAxis;
-		AddHalfCircleBatched(Sub, Slot, BottomEnd, YAxis, NegZAxis, Radius, Sides, Thickness);
-		AddHalfCircleBatched(Sub, Slot, BottomEnd, XAxis, NegZAxis, Radius, Sides, Thickness);
-
-		WriteLineSlot(*Sub.Pool, Slot++, TopEnd + Radius * XAxis, BottomEnd + Radius * XAxis, Thickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, Slot++, TopEnd - Radius * XAxis, BottomEnd - Radius * XAxis, Thickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, Slot++, TopEnd + Radius * YAxis, BottomEnd + Radius * YAxis, Thickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, Slot++, TopEnd - Radius * YAxis, BottomEnd - Radius * YAxis, Thickness, Sub.PackedColor);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		AddCapsuleWireBatched(Sub, TopEnd, BottomEnd, Radius, XAxis, YAxis, ZAxis, DrawCollisionSides, Thickness);
 	}
 
 	void Cone(const FVector& Origin,
@@ -1642,36 +1747,16 @@ namespace UE::DebugDraw
 		const FMatrix ConeToWorld = FScaleMatrix(FVector(Length)) * FMatrix(DirectionNorm, YAxis, ZAxis, Origin);
 		const FVector Apex = ConeToWorld.GetOrigin();
 
-		// 2*N apex-to-rim + rim segments.
-		// Single batched reservation.
-		const int32 NumLines = NumSides * 2;
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
-		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
-		if (BaseSlot == INDEX_NONE)
-		{
-			return;
-		}
-
-		FVector CurrentPoint = FVector::ZeroVector;
-		FVector PrevPoint = FVector::ZeroVector;
-		FVector FirstPoint = FVector::ZeroVector;
-		int32 Slot = BaseSlot;
+		// Transform the rim into world space once; the emission helper reads it directly.
+		TArray<FVector, TInlineAllocator<64>> WorldRim;
+		WorldRim.AddUninitialized(NumSides);
 		for (int32 i = 0; i < NumSides; ++i)
 		{
-			CurrentPoint = ConeToWorld.TransformPosition(ConeVerts[i]);
-			WriteLineSlot(*Sub.Pool, Slot++, Apex, CurrentPoint, Thickness, Sub.PackedColor);
-
-			if (i > 0)
-			{
-				WriteLineSlot(*Sub.Pool, Slot++, PrevPoint, CurrentPoint, Thickness, Sub.PackedColor);
-			}
-			else
-			{
-				FirstPoint = CurrentPoint;
-			}
-			PrevPoint = CurrentPoint;
+			WorldRim[i] = ConeToWorld.TransformPosition(ConeVerts[i]);
 		}
-		WriteLineSlot(*Sub.Pool, Slot, CurrentPoint, FirstPoint, Thickness, Sub.PackedColor);
+
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		AddConeWireBatched(Sub, Apex, WorldRim, Thickness);
 	}
 
 	void Cylinder(const FVector& Start, const FVector& End, const float Radius, int32 Segments, const FColor& Color, const float Thickness, const EDepthTest Depth)
@@ -1693,36 +1778,8 @@ namespace UE::DebugDraw
 		FVector Perp1, Perp2;
 		Axis.FindBestAxisVectors(Perp1, Perp2);
 
-		// 3 lines per segment: vertical, bottom arc, top arc.
-		const int32 NumLines = Segments * 3;
 		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
-		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
-		if (BaseSlot == INDEX_NONE)
-		{
-			return;
-		}
-
-		// Cached unit-circle table replaces per-iteration FMath::SinCos in the hot ring loop.
-		// Hoist Perp1 * Radius / Perp2 * Radius out of the loop so each segment is just two FVector muls + adds.
-		const TConstArrayView<FVector2f> Ring = GetUnitCircleTable(Segments);
-		const FVector Perp1Scaled = Perp1 * Radius;
-		const FVector Perp2Scaled = Perp2 * Radius;
-		FVector P1 = Start + Perp1Scaled;
-		FVector P3 = End + Perp1Scaled;
-		int32 Slot = BaseSlot;
-		for (int32 i = 0; i < Segments; ++i)
-		{
-			const FVector R2 = Perp1Scaled * Ring[i + 1].X + Perp2Scaled * Ring[i + 1].Y;
-			const FVector P2 = Start + R2;
-			const FVector P4 = End + R2;
-
-			WriteLineSlot(*Sub.Pool, Slot++, P2, P4, Thickness, Sub.PackedColor); // vertical
-			WriteLineSlot(*Sub.Pool, Slot++, P1, P2, Thickness, Sub.PackedColor); // bottom arc
-			WriteLineSlot(*Sub.Pool, Slot++, P3, P4, Thickness, Sub.PackedColor); // top arc
-
-			P1 = P2;
-			P3 = P4;
-		}
+		AddCylinderWireBatched(Sub, Start, End, Radius, Segments, Perp1, Perp2, Thickness);
 	}
 
 	void Circle(const FVector& Center, const FVector& UpAxis, const float Radius, const int32 NumSides, const FColor& Color, const float Thickness, const EDepthTest Depth)
@@ -1743,14 +1800,8 @@ namespace UE::DebugDraw
 		AxisZ.FindBestAxisVectors(AxisX, AxisY);
 
 		const int32 Sides = FMath::Max(ScaledSides, MinHalfCircleSides);
-		FLineRouting Sub = ResolveLineRouting(Color, Depth);
-		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, Sides);
-		if (BaseSlot == INDEX_NONE)
-		{
-			return;
-		}
-		int32 Slot = BaseSlot;
-		AddCircleBatched(Sub, Slot, Center, AxisX, AxisY, Radius, Sides, Thickness);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		AddCircleWireBatched(Sub, Center, AxisX, AxisY, Radius, Sides, Thickness);
 	}
 
 	void Ellipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, const int32 NumSides, const FColor& Color, const float Thickness, const EDepthTest Depth)
@@ -2033,12 +2084,14 @@ namespace UE::DebugDraw
 
 		// Outline = UV-grid wireframe (the same wireframe Sphere() emits), alpha clamped opaque to match SolidBox semantics.
 		// Gated by UE.DebugDraw.SolidOutline.
-		// Pass the original `Segments` (not scaled NumLon) so that Sphere() applies SegmentMultiplier exactly once, matching the fill segment count.
+		// NumLon is exactly the segment count Sphere() computes for `Segments` (SegmentMultiplier first, then the SphereMaxSides ceiling), so reuse it.
+		// The line routing is resolved on the opaque outline color; the fill's triangle routing is not reusable (fill alpha can route translucent).
 		if (GSolidOutline != 0)
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			Sphere(Center, Radius, Segments, OutlineColor, HairlineThickness, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			AddSphereWireBatched(LineSub, Center, Radius, NumLon, HairlineThickness);
 		}
 	}
 
@@ -2102,12 +2155,13 @@ namespace UE::DebugDraw
 		}
 
 		// Gated by UE.DebugDraw.SolidOutline.
-		// Pass the original `Segments` so Cylinder() applies SegmentMultiplier exactly once.
+		// Reuse the fill's NumSegments / Perp1 / Perp2 so SegmentMultiplier and the axis basis are computed exactly once for fill and outline.
 		if (GSolidOutline != 0)
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			Cylinder(Start, End, Radius, Segments, OutlineColor, HairlineThickness, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			AddCylinderWireBatched(LineSub, Start, End, Radius, NumSegments, Perp1, Perp2, HairlineThickness);
 		}
 	}
 
@@ -2217,11 +2271,13 @@ namespace UE::DebugDraw
 		}
 
 		// Gated by UE.DebugDraw.SolidOutline.
+		// Reuse the fill's NumSides / axes / end points; the wireframe Capsule computes the identical values.
 		if (GSolidOutline != 0)
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			Capsule(Center, HalfHeight, Radius, Rotation, OutlineColor, HairlineThickness, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			AddCapsuleWireBatched(LineSub, TopEnd, BottomEnd, Radius, AxisX, AxisY, AxisZ, NumSides, HairlineThickness);
 		}
 	}
 
@@ -2242,7 +2298,7 @@ namespace UE::DebugDraw
 
 		// Same vertex parameterization as the wireframe Cone - rim points lie on a unit sphere bounded by the
 		// elliptical solid angle (full cone angles AngleWidth/AngleHeight); FMath::Sin(0.5f * Angle) halves them for the rim math.
-		// NumSides stays the user-facing value; ScaledSides feeds fill geometry so the outline call below re-applies SegmentMultiplier exactly once via Cone().
+		// ScaledSides feeds both the fill geometry and the outline emission below, so SegmentMultiplier applies exactly once.
 		const int32 ScaledSides = ScaleSegments(NumSides, MinCircleSides);
 		const float Angle1 = FMath::Clamp<float>(AngleHeight, UE_KINDA_SMALL_NUMBER, (UE_PI - UE_KINDA_SMALL_NUMBER));
 		const float Angle2 = FMath::Clamp<float>(AngleWidth, UE_KINDA_SMALL_NUMBER, (UE_PI - UE_KINDA_SMALL_NUMBER));
@@ -2322,12 +2378,13 @@ namespace UE::DebugDraw
 
 		// Wireframe outline matching SolidBox/etc semantics: alpha clamped opaque so a translucent caller still gets a readable cone silhouette.
 		// Gated by UE.DebugDraw.SolidOutline.
-		// Pass the original `NumSides` (not ScaledSides) so Cone() applies SegmentMultiplier exactly once.
+		// Reuse the already-transformed WorldRim + Apex; re-running Cone() would redo the rim parameterization (Atan2 / SinCos per side) and the world transform.
 		if (GSolidOutline != 0)
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			Cone(Origin, Direction, Length, AngleWidth, AngleHeight, NumSides, OutlineColor, HairlineThickness, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			AddConeWireBatched(LineSub, Apex, WorldRim, HairlineThickness);
 		}
 	}
 
@@ -2373,12 +2430,15 @@ namespace UE::DebugDraw
 		}
 
 		// Gated by UE.DebugDraw.SolidOutline.
-		// Pass the original `NumSides` so Circle() applies SegmentMultiplier exactly once, matching the fill segment count.
+		// The fill's NumSegments floors at MinSphereLatBands while the wire Circle floors at MinCircleSides (then MinHalfCircleSides),
+		// so only the axis basis is shared and the outline side count is recomputed with the wire floors to stay identical to Circle().
 		if (GSolidOutline != 0)
 		{
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			Circle(Center, UpAxis, Radius, NumSides, OutlineColor, HairlineThickness, Depth);
+			const int32 OutlineSides = FMath::Max(ScaleSegments(NumSides, MinCircleSides), MinHalfCircleSides);
+			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
+			AddCircleWireBatched(LineSub, Center, AxisX, AxisY, Radius, OutlineSides, HairlineThickness);
 		}
 	}
 
