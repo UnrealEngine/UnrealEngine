@@ -1962,7 +1962,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	}
 
 	{
-		FRDGBufferUAVRef TrackSlotsClearUAV = GraphBuilder.CreateUAV(TrackSlotsRDG);
+		FRDGBufferUAVRef TrackSlotsClearUAV = GraphBuilder.CreateUAV(TrackSlotsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		TShaderMapRef<FDynamicWindSlotClearInitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		for (const TPair<uint32, uint32>& Range : State.PendingSlotClears)
