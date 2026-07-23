@@ -1294,7 +1294,7 @@ FVulkanTiming::FVulkanTiming(FVulkanQueue& InQueue)
 {
 }
 
-void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
+void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgsWithStats& PresentArgs)
 {
 	//
 	// Make sure all prior graphics and async compute work has been submitted. This is necessary because Vulkan RHI handles the present from inside the below lambda.

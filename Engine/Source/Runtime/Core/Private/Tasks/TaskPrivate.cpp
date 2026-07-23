@@ -13,6 +13,23 @@ static FAutoConsoleVariableRef CVarTaskGraphAlwaysWaitWithNamedThreadSupport(
 	ECVF_ReadOnly
 );
 
+#if UE_TASK_TIMING_ENABLE
+namespace FramePacing
+{
+	UE_TRACE_CHANNEL_DEFINE(FramePacingChannel, "@todo task timing - channel description");
+
+	UE_TRACE_EVENT_BEGIN(FramePacing, Frame)
+		UE_TRACE_EVENT_FIELD(uint64, FrameNumber)
+	UE_TRACE_EVENT_END()
+
+	UE_TRACE_EVENT_BEGIN(FramePacing, Event)
+		UE_TRACE_EVENT_FIELD(uint64, StartTimestamp)
+		UE_TRACE_EVENT_FIELD(uint64, EndTimestamp)
+		UE_TRACE_EVENT_FIELD(bool, IsSlack)
+	UE_TRACE_EVENT_END()
+}
+#endif
+
 namespace UE::Tasks
 {
 	namespace Private
@@ -68,6 +85,11 @@ namespace UE::Tasks
 
 		bool FTaskBase::TryRetractAndExecute(FTimeout Timeout, uint32 RecursionDepth/* = 0*/)
 		{
+		#if UE_TASK_TIMING_ENABLE
+			// @todo task timing - fix DAG build when task retraction is enabled
+			return false;
+		#else
+
 			if (IsCompleted() || Timeout.IsExpired())
 			{
 				return IsCompleted();
@@ -129,6 +151,10 @@ namespace UE::Tasks
 				// this can be potentially improved by using a different container for prerequisites
 				for (FTaskBase* Prerequisite : Prerequisites.PopAll())
 				{
+				#if UE_TASK_TIMING_ENABLE
+					Timing_AddPrerequisite(*Prerequisite);
+				#endif
+
 					// ignore if retraction failed, as this thread still can try to help with other prerequisites instead of being blocked in waiting
 					Prerequisite->TryRetractAndExecute(Timeout, RecursionDepth);
 					Prerequisite->Release();
@@ -176,6 +202,10 @@ namespace UE::Tasks
 				// this can be potentially improved by using a different container for prerequisites
 				for (FTaskBase* Prerequisite : Prerequisites.PopAll())
 				{
+				#if UE_TASK_TIMING_ENABLE
+					Timing_AddPrerequisite(*Prerequisite);
+				#endif
+
 					if (!Prerequisite->TryRetractAndExecute(Timeout, RecursionDepth))
 					{
 						bSucceeded = false;
@@ -192,6 +222,7 @@ namespace UE::Tasks
 			// at this point the task is executed and has no pending nested tasks, but still can be "not completed" (nested tasks can be 
 			// in the process of completing it (setting the flag) concurrently), so the caller still has to wait for completion
 			return true;
+		#endif
 		}
 
 		bool FTaskBase::Wait(FTimeout Timeout)
@@ -245,6 +276,17 @@ namespace UE::Tasks
 
 		bool FTaskBase::WaitImpl(FTimeout Timeout)
 		{
+		#if UE_TASK_TIMING_ENABLE
+			bool bWasInTask = Timing::WaitForTaskBegin();
+			ON_SCOPE_EXIT
+			{
+				if (bWasInTask)
+				{
+					Timing::WaitForTaskEnd(TimingNode);
+				}
+			};
+		#endif
+
 			while (true)
 			{
 				// ignore the result as we still have to make sure the task is completed upon returning from this function call
@@ -326,6 +368,19 @@ namespace UE::Tasks
 			// This saves us the cost of going to the global queue and performing a wake-up.
 			// But if we're a task event, always wake up new workers because the current task could continue executing for a long time after the trigger.
 			bool bWakeUpWorker = ExtendedPriority == EExtendedTaskPriority::TaskEvent;
+
+		#if UE_TASK_TIMING_ENABLE
+			//
+			// If this task had nested tasks, we need a separate timing node to join all the nested tasks with its parent,
+			// so that the final timing node for this task represents the completion of all tasks (the parent and all nested tasks).
+			// 
+			// Do this before closing the subsequents array, so that the TimingNode field does not mutate once the task is marked complete.
+			//
+			if (TimingNode && bHasNestedTasks)
+			{
+				Timing::SplitTask(TimingNode);
+			}
+		#endif
 
 			auto LocalSubsequents = Subsequents.Close();
 
@@ -708,4 +763,988 @@ namespace UE::Tasks
 	{
 		return Private::CancellationToken;
 	}
+
+#if UE_TASK_TIMING_ENABLE
+	namespace Timing
+	{
+		namespace Private
+		{
+			struct FNodeBlock
+			{
+				static constexpr size_t BlockSize = 16 * 1024;
+				static constexpr size_t NumDataBytes = BlockSize - sizeof(FNodeBlock*);
+
+				FNodeBlock* Next = nullptr;
+				uint8 Data[NumDataBytes];
+			};
+			static_assert(sizeof(FNodeBlock) == FNodeBlock::BlockSize, "Unexpected size of FNodeBlock");
+
+			// Process-global free-list of recycled blocks (mutex-guarded; only touched on the slow path
+			// and at frame teardown, so contention is negligible). Capped so a single huge frame does
+			// not permanently inflate the resident pool.
+			static FCriticalSection GNodeBlockPoolCS;
+			static FNodeBlock* GNodeBlockPoolHead = nullptr;
+
+			// Per-thread linear allocator cursor
+			struct FNodeCursor
+			{
+				uint8* Cur = nullptr;
+				uint8* End = nullptr;
+			};
+
+			// Source of unique, monotonic allocator serials. Serial 0 is reserved as "no allocator".
+			static std::atomic<uint64> GNextAllocatorSerial{ 0 };
+
+			// Data held by each node allocator for each thread
+			struct FNodeAllocator::FTLSData
+			{
+				// Raw pointer. The field is owned by the allocator instance, so a ref point
+				// would cause a circular reference that means the allocator never gets freed.
+				FNode* PreviousNode = nullptr;
+				FNodeCursor Cursor;
+			};
+
+			// Data held by each thread
+			struct FTLSState
+			{
+				TArray<FNodeRef*> TaskStack;
+				TArray<TArray<FNodeRef*>> BackupStacks;
+
+				// A unique ID for this TLS state instance. Used to find TLS slots in node allocators.
+				static std::atomic<uint64> NextThreadID;
+				uint64 const ThreadID = NextThreadID++;
+
+				// The ID of the last used allocator, and the corresponding TLS slot we retrieved.
+				uint64 AllocatorSerial = 0;
+				FNodeAllocator::FTLSData* AllocatorTLSSlot = nullptr;
+
+				FNodeAllocator::FTLSData& GetSlot(FNodeAllocator* Allocator)
+				{
+					if (AllocatorSerial != Allocator->GetSerial())
+					{
+						AllocatorSerial = Allocator->GetSerial();
+						AllocatorTLSSlot = &Allocator->GetTLSDataForThread(ThreadID);
+					}
+
+					return *AllocatorTLSSlot;
+				}
+
+				void SetPreviousNode(FNode* Node);
+				FNode* GetPreviousNode(Private::FNodeAllocator* Allocator);
+
+				FNode* GetCurrentNode() const;
+
+				void StartTask(FNodeRef& NewNode, uint64 TimeNow = FPlatformTime::Cycles64());
+				void EndTask(FNodeRef& EndingNode, uint64 TimeNow = FPlatformTime::Cycles64());
+
+				void PauseTask(FNodeRef& TaskNode);
+				void SplitTask(FNodeRef& TaskNode);
+				void LaunchTask(FNodeRef& TaskNode);
+
+				bool WaitForTaskBegin();
+				void WaitForTaskEnd(FNode* TaskToWaitFor);
+
+				// Suballocate raw memory from the specified allocator.
+				void* Allocate(FNodeAllocator* Allocator, size_t Size, uint32 Alignment)
+				{
+					FNodeCursor& Cursor = GetSlot(Allocator).Cursor;
+
+					uint8* Aligned = Align(Cursor.Cur, Alignment);
+					if (Aligned + Size <= Cursor.End)
+					{
+						// Fast path: linear allocator within this thread's current block. No atomics.
+						Cursor.Cur = Aligned + Size;
+						return Aligned;
+					}
+
+					// Slow path: this thread has no (live) block for this allocator, or the block is full. Grab a
+					// fresh block and publish it onto this allocator's list so it is freed on destruction.
+					
+					// Using the Serial (not the allocator pointer) as the cursor key means a recycled
+					// allocator address can never alias a stale cursor.
+
+					FNodeBlock* Block = Allocator->AllocateBlock();
+
+					uint8* BlockEnd = Block->Data + FNodeBlock::NumDataBytes;
+
+					Aligned = Align(Block->Data, Alignment);
+					checkf(Aligned + Size <= BlockEnd, TEXT("FNodeAllocator allocation exceeds block size"));
+
+					Cursor.Cur = Aligned + Size;
+					Cursor.End = BlockEnd;
+
+					return Aligned;
+				}
+
+				template <typename TType, typename... TArgs>
+				TType* Allocate(FNodeAllocator* Allocator, TArgs&&... Args)
+				{
+					static_assert(std::is_trivially_destructible_v<TType>, "Type must be trivially destructible so arena blocks can be bulk-freed without per-object destruction");
+					void* Mem = Allocate(Allocator, sizeof(TType), alignof(TType));
+					return new (Mem) TType(Forward<TArgs>(Args)...);
+				}
+			};
+
+			std::atomic<uint64> FTLSState::NextThreadID{ 0 };
+
+			FNode* FTLSState::GetCurrentNode() const
+			{
+				return TaskStack.Num()
+					? TaskStack.Top()->Get()
+					: nullptr;
+			}
+
+			void FTLSState::SetPreviousNode(FNode* Node)
+			{
+				GetSlot(Node->Allocator).PreviousNode = Node;
+			}
+
+			FNode* FTLSState::GetPreviousNode(Private::FNodeAllocator* Allocator)
+			{
+				return GetSlot(Allocator).PreviousNode;
+			}
+
+			void FTLSState::StartTask(FNodeRef& NewNode, uint64 TimeNow)
+			{
+				//check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
+
+				if (TaskStack.Num())
+				{
+					// A task node already exists on this thread. Starting a nested task.
+					// To start the new task, we need to split the current task into two halves, with the second half being resumed when the new task completes.
+					FNode* CurrentNode = *TaskStack.Top();
+					CurrentNode->SetEndTime(TimeNow);
+					SetPreviousNode(CurrentNode);
+
+					if (!NewNode)
+					{
+						// New task does not yet have a node
+						NewNode = CurrentNode->Allocator->CreateNode();
+					}
+
+					NewNode->AddPrerequisite(GetPreviousNode(CurrentNode->Allocator));
+					NewNode->SetStartTime(TimeNow);
+
+					TaskStack.Push(&NewNode);
+				}
+				else
+				{
+					// No task nodes on this thread yet (e.g. TaskGraph worker thread).
+					// The task may have been launched.
+					if (NewNode)
+					{
+						if (FNode* PreviousNode = GetPreviousNode(NewNode->Allocator))
+						{
+							NewNode->AddPrerequisite(PreviousNode);
+						}
+						NewNode->SetStartTime(TimeNow);
+
+						TaskStack.Push(&NewNode);
+					}
+					else
+					{
+						// Task was created on a non-tracked thread.
+						// Nothing to do.
+						//check(BackupStacks.Num() == 0);
+					}
+				}
+			}
+
+			void FTLSState::EndTask(FNodeRef& EndingNode, uint64 TimeNow)
+			{
+				//check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
+
+				if (EndingNode)
+				{
+					check(TaskStack.Num());
+					check(*TaskStack.Top() == EndingNode);
+
+					// Remove the current task from the stack
+					TaskStack.Pop();
+
+					EndingNode->SetEndTime(TimeNow);
+					SetPreviousNode(EndingNode);
+
+					if (TaskStack.Num())
+					{
+						//
+						// Resume the next task on the stack.
+						// 
+						// Update the pointer to the task node held by the parent task.
+						// This makes the new node visible to subsequent tasks, rather than it still pointing to the first half of the split.
+						//
+						FNodeRef& ParentNode = *TaskStack.Top();
+
+						ParentNode = EndingNode->Allocator->CreateNode();
+						ParentNode->AddPrerequisite(EndingNode);
+						ParentNode->SetStartTime(TimeNow);
+					}
+				}
+				else
+				{
+					return;
+				}
+			}
+
+			void FTLSState::PauseTask(FNodeRef& TaskNode)
+			{
+				check(TaskNode);
+				check(TaskStack.Num());
+				check(*TaskStack.Top() == TaskNode);
+
+				// Remove the current task from the stack
+				TaskStack.Pop();
+
+				uint64 TimeNow = FPlatformTime::Cycles64();
+				TaskNode->SetEndTime(TimeNow);
+				FNode* Prev = TaskNode;
+				SetPreviousNode(Prev);
+
+				// Create a continuation node
+				TaskNode = TaskNode->Allocator->CreateNode();
+				TaskNode->AddPrerequisite(Prev);
+			}
+
+			void FTLSState::SplitTask(FNodeRef& TaskNode)
+			{
+				check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
+
+				check(TaskNode);
+				
+				uint64 TimeNow = FPlatformTime::Cycles64();
+
+				FNode* NewNode = TaskNode->Allocator->CreateNode();
+				NewNode->SetStartTime(TimeNow);
+				NewNode->SetEndTime(TimeNow);
+
+				NewNode->AddPrerequisite(TaskNode);
+				TaskNode = NewNode;
+			}
+
+			void FTLSState::LaunchTask(FNodeRef& TaskNode)
+			{
+				//check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
+
+				if (TaskStack.IsEmpty())
+				{
+					// Launching a task from an untracked thread. Nothing to do here.
+					return;
+				}
+
+				uint64 TimeNow = FPlatformTime::Cycles64();
+
+				FNodeRef& CurrentNode = *TaskStack.Top();
+				check(CurrentNode);
+
+				// Split the current node
+				CurrentNode->SetEndTime(TimeNow);
+				SetPreviousNode(CurrentNode);
+				
+				check(TaskNode == nullptr);
+				TaskNode = CurrentNode->Allocator->CreateNode();
+				TaskNode->AddPrerequisite(CurrentNode);
+
+				FNode* ContinuationNode = CurrentNode->Allocator->CreateNode();
+				ContinuationNode->AddPrerequisite(CurrentNode);
+				ContinuationNode->SetStartTime(TimeNow);
+
+				CurrentNode = ContinuationNode;
+			}
+
+			bool FTLSState::WaitForTaskBegin()
+			{
+				if (TaskStack.IsEmpty())
+				{
+					// Waiting on a task from an untracked thread. Nothing to do here.
+					return false;
+				}
+
+				uint64 TimeNow = FPlatformTime::Cycles64();
+
+				FNode* CurrentNode = *TaskStack.Top();
+				CurrentNode->SetEndTime(TimeNow);
+				SetPreviousNode(CurrentNode);
+
+				// Backup the current stack, then empty it.
+				// During a wait, the thread behaves like a free worker thread, with no root task.
+				BackupStacks.Push(MoveTemp(TaskStack));
+
+				return true;
+			}
+
+			void FTLSState::WaitForTaskEnd(FNode* TaskToWaitFor)
+			{
+				check(BackupStacks.Num());
+				check(TaskStack.IsEmpty());
+
+				// Restore the stack from when the wait started.
+				TaskStack = BackupStacks.Pop();
+
+				FNodeRef& CurrentNode = *TaskStack.Top();
+
+				uint64 TimeNow = FPlatformTime::Cycles64();
+
+				FNode* ContinuationNode = CurrentNode->Allocator->CreateNode();
+				FNode* Prev = GetPreviousNode(CurrentNode->Allocator);
+				ContinuationNode->AddPrerequisite(Prev);
+				ContinuationNode->SetStartTime(TimeNow);
+
+				if (Prev != CurrentNode)
+				{
+					// Link the continuation to the original wait node, so that a path exists between 
+					// the two, in case nodes from a different frame were inserted during the wait.
+					ContinuationNode->AddPrerequisite(CurrentNode);
+				}
+
+				if (TaskToWaitFor)
+				{
+					uint64 EndTime = TaskToWaitFor->GetEndTime();
+					check(EndTime != 0);
+
+					ContinuationNode->AddPrerequisite(TaskToWaitFor);
+				}
+
+				CurrentNode = ContinuationNode;
+			}
+
+			thread_local FTLSState TLSState;
+		}
+
+		void FNode::AddPrerequisite(FNode* Node)
+		{
+			check(Node);
+			check(Node != this);
+
+			//Prerequisites.AddUnique(Node);
+
+			if (Node->Allocator == Allocator)
+			{
+				FPrerequisiteLink* Link = Private::TLSState.Allocate<FPrerequisiteLink>(Allocator);
+				Link->Next = PrereqHead;
+				PrereqHead = Link;
+				Link->Node = Node;
+			}
+			else
+			{
+			#if UE_TASK_TIMING_DEBUG
+				// @todo remove this
+		
+				SkippedPrerequisites.AddUnique(Node);
+			#endif
+			}
+		}
+
+		std::atomic<uint64> NextID { 1 };
+
+		FNode::FNode(Private::FNodeAllocator* Allocator)
+			: Allocator(Allocator)
+		#if UE_TASK_TIMING_DEBUG
+			, ID(NextID.fetch_add(1))
+		#endif
+		{
+			check(Allocator);
+
+		#if UE_TASK_TIMING_DEBUG
+			FPlatformStackWalk::CaptureStackBackTrace((uint64*)ConstructBacktrace, UE_ARRAY_COUNT(ConstructBacktrace));
+
+			FScopeLock Lock(&Allocator->AllNodesCS);
+			Allocator->AllNodes.Add(this);
+		#endif
+		}
+
+		void FNode::SetStartTime(uint64 Cycles)
+		{
+		#if UE_TASK_TIMING_DEBUG
+			check(!bStarted);
+			bStarted = true;
+			FPlatformStackWalk::CaptureStackBackTrace((uint64*)StartBacktrace, UE_ARRAY_COUNT(StartBacktrace));
+		#endif
+			StartCycles = Cycles;
+		}
+
+		void FNode::SetEndTime(uint64 Cycles)
+		{
+		#if UE_TASK_TIMING_DEBUG
+			check(!bEnded);
+			bEnded = true;
+			FPlatformStackWalk::CaptureStackBackTrace((uint64*)EndBacktrace, UE_ARRAY_COUNT(EndBacktrace));
+		#endif
+
+			EndCycles = Cycles;
+		}
+
+		Private::FNodeAllocator::FNodeAllocator(uint64 FrameNumber)
+			: FrameNumber(FrameNumber)
+			, Serial(GNextAllocatorSerial.fetch_add(1, std::memory_order_relaxed) + 1)
+		{
+			check(IsInGameThread());
+
+			// Create the root node
+			RootNode = CreateNode();
+		}
+
+		Private::FNodeAllocator::~FNodeAllocator()
+		{
+			// Return every block this allocator owns to the global pool. The reference count has reached
+			// zero, so no more allocations can occur and the list is walked single-threaded here.
+			if (FNodeBlock* Block = BlockListHead.exchange(nullptr, std::memory_order_acquire))
+			{
+				FScopeLock Lock(&GNodeBlockPoolCS);
+
+				while (Block)
+				{
+					FNodeBlock* Next = Block->Next;
+
+					Block->Next = GNodeBlockPoolHead;
+					GNodeBlockPoolHead = Block;
+
+					Block = Next;
+				}
+			}
+		}
+
+		Private::FNodeBlock* Private::FNodeAllocator::AllocateBlock()
+		{
+			FNodeBlock* Block = nullptr;
+			{
+				FScopeLock Lock(&GNodeBlockPoolCS);
+				if (GNodeBlockPoolHead)
+				{
+					Block = GNodeBlockPoolHead;
+					GNodeBlockPoolHead = Block->Next;
+				}
+			}
+
+			if (!Block)
+			{
+				Block = new FNodeBlock;
+			}
+
+			FNodeBlock* Head = BlockListHead.load(std::memory_order_relaxed);
+			do
+			{
+				Block->Next = Head;
+			} while (!BlockListHead.compare_exchange_weak(Head, Block, std::memory_order_release, std::memory_order_relaxed));
+
+			return Block;
+		}
+
+		FNode* Private::FNodeAllocator::CreateNode()
+		{
+			return Private::TLSState.Allocate<FNode>(this, this);
+		}
+
+		Private::FNodeAllocator::FTLSData& Private::FNodeAllocator::GetTLSDataForThread(uint64 ThreadID)
+		{
+			FScopeLock Lock(&TLSMapCS);
+			TUniquePtr<FTLSData>& Ptr = TLSMap.FindOrAdd(ThreadID);
+			
+			if (!Ptr)
+			{
+				Ptr = MakeUnique<FTLSData>();
+			}
+
+			return *Ptr.Get();
+		}
+
+		void LaunchTask(FNodeRef& TaskNode)
+		{
+			Private::TLSState.LaunchTask(TaskNode);
+		}
+
+		void StartTask(FNodeRef& TaskNode)
+		{
+			Private::TLSState.StartTask(TaskNode);
+		}
+
+		void EndTask(FNodeRef& TaskNode)
+		{
+			Private::TLSState.EndTask(TaskNode);
+		}
+
+		void PauseTask(FNodeRef& TaskNode)
+		{
+			Private::TLSState.PauseTask(TaskNode);
+		}
+
+		void SplitTask(FNodeRef& TaskNode)
+		{
+			Private::TLSState.SplitTask(TaskNode);
+		}
+
+		bool WaitForTaskBegin()
+		{
+			return Private::TLSState.WaitForTaskBegin();
+		}
+
+		void WaitForTaskEnd(FNode* TaskToWaitFor)
+		{
+			Private::TLSState.WaitForTaskEnd(TaskToWaitFor);
+		}
+
+		FNodeRef GameThreadNode;
+		void SetFrameCounter(uint64 FrameCounter)
+		{
+			check(IsInGameThread());
+
+			if (GameThreadNode)
+			{
+				Private::TLSState.EndTask(GameThreadNode);
+			}
+
+			// Allocator is kept alive via FNodeRef references, and destroyed when all references are released.
+			GameThreadNode = (new Private::FNodeAllocator(FrameCounter))->GetRootNode();
+			Private::TLSState.StartTask(GameThreadNode);
+		}
+
+		TOptional<uint64> GetFrameCounter()
+		{
+			if (FNode* Node = Private::TLSState.GetCurrentNode())
+			{
+				return Node->GetFrameNumber();
+			}
+
+			return {};
+		}
+
+		void AssertHasNode()
+		{
+			check(Private::TLSState.GetCurrentNode());
+		}
+
+		struct FEdge
+		{
+			FNode* Node = nullptr;
+			int64 Weight = 0;
+		};
+
+		static constexpr int64 Unreachable = TNumericLimits<int64>::Max();
+
+		int64 ComputeShortestPath(
+			TArray<FNode*> const& AllNodes,
+			TMap<FNode*, TArray<FEdge>> const& Edges,
+			FNode* StartNode,
+			FNode* EndNode,
+			TArray<FNode*>& OutPath)
+		{
+			OutPath.Reset();
+
+			TMap<FNode*, int64> Distance;
+			TMap<FNode*, FNode*> Predecessor;
+			Distance.Reserve(AllNodes.Num());
+			Predecessor.Reserve(AllNodes.Num());
+			for (FNode* Node : AllNodes)
+			{
+				Distance.Add(Node, Unreachable);
+				Predecessor.Add(Node, nullptr);
+			}
+
+			int64* StartDist = Distance.Find(StartNode);
+			if (!StartDist || !Distance.Contains(EndNode))
+			{
+				return Unreachable;
+			}
+			*StartDist = 0;
+
+			for (FNode* Node : AllNodes)
+			{
+				int64 const CurrentDist = Distance[Node];
+				if (CurrentDist == Unreachable)
+				{
+					continue;
+				}
+
+				TArray<FEdge> const* OutEdges = Edges.Find(Node);
+				if (!OutEdges)
+				{
+					continue;
+				}
+
+				for (FEdge const& Edge : *OutEdges)
+				{
+					int64 const NewDist = CurrentDist + Edge.Weight;
+
+					int64* ExistingDist = Distance.Find(Edge.Node);
+					if (ExistingDist && NewDist < *ExistingDist)
+					{
+						*ExistingDist = NewDist;
+						Predecessor[Edge.Node] = Node;
+					}
+				}
+			}
+
+			int64 const EndDist = Distance[EndNode];
+			if (EndDist == Unreachable)
+			{
+				return Unreachable;
+			}
+
+			// Walk predecessors from end back to start, then reverse.
+			for (FNode* Cursor = EndNode; Cursor != nullptr; Cursor = Predecessor[Cursor])
+			{
+				OutPath.Add(Cursor);
+				if (Cursor == StartNode)
+				{
+					break;
+				}
+			}
+			Algo::Reverse(OutPath);
+
+			return EndDist;
+		}
+
+	#if UE_TASK_TIMING_DEBUG
+		bool IsValidTopologicalSort(const TArray<FNode*>& TopologicalSort)
+		{
+			TSet<FNode*> Seen;
+			Seen.Reserve(TopologicalSort.Num());
+
+			for (FNode* Node : TopologicalSort)
+			{
+				for (FNode* Prereq : Node->Prerequisites)
+				{
+					if (!Seen.Contains(Prereq))
+					{
+						return false;
+					}
+				}
+				Seen.Add(Node);
+			}
+
+			return true;
+		}
+
+		bool CheckReachable(FNode* RootNode, FNode* SinkNode, bool bIncludeSkipped)
+		{
+			TSet<FNode*> Seen;
+			TArray<FNode*> Stack;
+			Stack.Push(SinkNode);
+
+			while (Stack.Num())
+			{
+				FNode* Current = Stack.Pop();
+				Seen.Add(Current);
+
+				for (FNode* Prereq : Current->Prerequisites)
+				{
+					if (!Seen.Contains(Prereq))
+					{
+						Stack.Push(Prereq);
+					}
+				}
+
+				if (bIncludeSkipped)
+				{
+					for (FNode* Prereq : Current->SkippedPrerequisites)
+					{
+						if (!Seen.Contains(Prereq))
+						{
+							Stack.Push(Prereq);
+						}
+					}
+				}
+
+				if (Current == RootNode)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		// Walk Prerequisites backward from sink; nodes with empty Prerequisites are chain terminators
+		// (the reason root is unreachable). Symbolicate each terminator's construction backtrace so the
+		// launch site is visible in the log. Rate-limited so a recurring failure does not spam.
+		static void DumpDisconnectedFrontier(FNode* RootNode, FNode* SinkNode, uint64 FrameNumber)
+		{
+			static std::atomic<int32> DumpCount{ 0 };
+			constexpr int32 MaxDumps = 5;
+			if (DumpCount.fetch_add(1, std::memory_order_relaxed) >= MaxDumps)
+			{
+				return;
+			}
+
+			UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Disconnected DAG on frame %llu: root %p not reachable from sink %p. Walking Prerequisites to find chain terminators."),
+				(unsigned long long)FrameNumber, RootNode, SinkNode);
+
+			TSet<FNode*> Seen;
+			TArray<FNode*> Stack;
+			TArray<FNode*> Frontier;
+			Stack.Push(SinkNode);
+			Seen.Add(SinkNode);
+
+			while (Stack.Num())
+			{
+				FNode* Current = Stack.Pop();
+
+				if (Current->Prerequisites.Num() == 0 && Current != RootNode)
+				{
+					Frontier.Add(Current);
+					continue;
+				}
+
+				for (FNode* Prereq : Current->Prerequisites)
+				{
+					bool bAlreadyIn = false;
+					Seen.Add(Prereq, &bAlreadyIn);
+					if (!bAlreadyIn)
+					{
+						Stack.Push(Prereq);
+					}
+				}
+			}
+
+			UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Visited %d node(s); %d frontier node(s) terminate the chain."),
+				Seen.Num(), Frontier.Num());
+
+			constexpr int32 MaxFrontierToDump = 16;
+			int32 Dumped = 0;
+			FProgramCounterSymbolInfo SymbolInfo;
+
+			for (FNode* Node : Frontier)
+			{
+				if (Dumped >= MaxFrontierToDump)
+				{
+					UE_LOG(LogTemp, Warning, TEXT("[FramePacing]   (%d more frontier nodes suppressed)"), Frontier.Num() - Dumped);
+					break;
+				}
+
+				const bool bSameFrame = (Node->Allocator == RootNode->Allocator);
+				UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Frontier[%d] node=%p allocator=%p (%s) skipped=%d start=%llu end=%llu"),
+					Dumped,
+					Node,
+					Node->Allocator,
+					bSameFrame ? TEXT("same-frame") : TEXT("CROSS-FRAME"),
+					Node->SkippedPrerequisites.Num(),
+					(unsigned long long)Node->GetStartTime(),
+					(unsigned long long)Node->GetEndTime());
+
+				for (int32 i = 0; i < UE_ARRAY_COUNT(Node->ConstructBacktrace); ++i)
+				{
+					const uint64 PC = (uint64)Node->ConstructBacktrace[i];
+					if (PC == 0)
+					{
+						break;
+					}
+
+					FMemory::Memzero(SymbolInfo);
+					FPlatformStackWalk::ProgramCounterToSymbolInfo(PC, SymbolInfo);
+					UE_LOG(LogTemp, Warning, TEXT("[FramePacing]   [%2d] 0x%016llx %hs (%hs:%d)"),
+						i,
+						(unsigned long long)PC,
+						SymbolInfo.FunctionName,
+						SymbolInfo.Filename,
+						SymbolInfo.LineNumber);
+				}
+
+				// Walk one level into the frontier's SkippedPrerequisites to identify the cross-frame
+				// parent: which allocator/frame it came from and where it was constructed.
+				for (int32 SkipIdx = 0; SkipIdx < Node->SkippedPrerequisites.Num(); ++SkipIdx)
+				{
+					FNode* Skipped = Node->SkippedPrerequisites[SkipIdx];
+					const uint64 SkippedFrameNumber = Skipped->Allocator ? Skipped->Allocator->GetFrameNumber() : 0;
+
+					UE_LOG(LogTemp, Warning, TEXT("[FramePacing]   skipped[%d] node=%p allocator=%p frame=%llu prereqs=%d skipped=%d start=%llu end=%llu"),
+						SkipIdx,
+						Skipped,
+						Skipped->Allocator,
+						(unsigned long long)SkippedFrameNumber,
+						Skipped->Prerequisites.Num(),
+						Skipped->SkippedPrerequisites.Num(),
+						(unsigned long long)Skipped->GetStartTime(),
+						(unsigned long long)Skipped->GetEndTime());
+
+					constexpr int32 MaxSkippedBacktraceFrames = 24;
+					for (int32 i = 0; i < UE_ARRAY_COUNT(Skipped->ConstructBacktrace) && i < MaxSkippedBacktraceFrames; ++i)
+					{
+						const uint64 PC = (uint64)Skipped->ConstructBacktrace[i];
+						if (PC == 0)
+						{
+							break;
+						}
+
+						FMemory::Memzero(SymbolInfo);
+						FPlatformStackWalk::ProgramCounterToSymbolInfo(PC, SymbolInfo);
+						UE_LOG(LogTemp, Warning, TEXT("[FramePacing]     [%2d] 0x%016llx %hs (%hs:%d)"),
+							i,
+							(unsigned long long)PC,
+							SymbolInfo.FunctionName,
+							SymbolInfo.Filename,
+							SymbolInfo.LineNumber);
+					}
+				}
+
+				++Dumped;
+			}
+		}
+	#endif
+
+		FFrameResult::FResult FFrameResult::ComputeSlackAndWorkCycles() const
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ComputeSlackCycles);
+
+			if (!SinkNode)
+			{
+				return {};
+			}
+
+			check(RootNode);
+
+		#if UE_TASK_TIMING_DEBUG
+			TArray<FNode*> AllNodes;
+			TArray<FNode*> NodesWithoutPrereqs;
+
+			// Make a copy of the AllNodes array
+			{
+				FScopeLock Lock(&Allocator->AllNodesCS);
+				AllNodes = Allocator->AllNodes;
+			}
+
+			// Find nodes without prereqs
+			for (FNode* Node : AllNodes)
+			{
+				if (Node->Prerequisites.Num() == 0)
+				{
+					NodesWithoutPrereqs.Add(Node);
+				}
+			}
+		#endif
+
+			TMap<FNode*, TArray<FEdge>> NodesToChildren;
+			TArray<FNode*> TopologicalSort;
+
+			constexpr uint64 Inf = TNumericLimits<uint64>::Max();
+
+			struct FStackFrame
+			{
+				FNode* Current;
+				FNode* Child;
+				bool bPostProcess;
+			};
+			TArray<FStackFrame> Stack;
+			Stack.Push({ SinkNode, nullptr, false });
+
+			while (Stack.Num())
+			{
+				FStackFrame Frame = Stack.Pop(EAllowShrinking::No);
+
+				if (Frame.bPostProcess)
+				{
+					TopologicalSort.Add(Frame.Current);
+				}
+				else
+				{
+					bool bSeen = true;
+					TArray<FEdge>* ChildrenPtr;
+					if (!(ChildrenPtr = NodesToChildren.Find(Frame.Current)))
+					{
+						ChildrenPtr = &NodesToChildren.Add(Frame.Current);
+						bSeen = false;
+					}
+
+					if (Frame.Child)
+					{
+						int64 Slack = int64(Frame.Child->GetStartTime()) - Frame.Current->GetEndTime();
+						check(Slack >= 0);
+						
+						if (Slack < 0)
+						{
+							Slack = 0;
+						}
+
+						ChildrenPtr->Add({ Frame.Child, Slack });
+					}
+
+					if (!bSeen)
+					{
+						// Post-process marker is pushed first so it runs after all prereqs finish.
+						Stack.Push({ Frame.Current, nullptr, true });
+
+						for (FNode* Prereq : Frame.Current->EnumeratePrerequisites())
+						{
+							Stack.Push({ Prereq, Frame.Current, false });
+						}
+					}
+				}
+			}
+
+		#if UE_TASK_TIMING_DEBUG
+			check(IsValidTopologicalSort(TopologicalSort));
+
+			bool bReachable = CheckReachable(Allocator->RootNode, SinkNode, false);
+
+			if (!NodesToChildren.Find(Allocator->RootNode))
+			{
+				// Cannot find root node.
+				check(!bReachable);
+
+				bool bWithSkipped = CheckReachable(Allocator->RootNode, SinkNode, true);
+
+				DumpDisconnectedFrontier(Allocator->RootNode, SinkNode, Allocator->FrameNumber);
+
+				if (bWithSkipped)
+				{
+					UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Sink reachable from root via SkippedPrerequisites only — disconnect is cross-frame routing (category #3)."));
+				}
+				else
+				{
+					UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Sink not reachable from root even via SkippedPrerequisites — genuine missing edge (category #1 or #2)."));
+				}
+
+				return {};
+			}
+
+			check(bReachable);
+		#endif
+
+			TArray<FNode*> ChosenPath;
+			uint64 ShortestPathDistance = ComputeShortestPath(TopologicalSort, NodesToChildren, RootNode, SinkNode, ChosenPath);
+			check(ShortestPathDistance != Unreachable);
+
+			FResult Result;
+			Result.Slack = ShortestPathDistance;
+			Result.Work = 0;
+
+			for (FNode* Current : ChosenPath)
+			{
+				check(Current->GetEndTime() >= Current->GetStartTime());
+				Result.Work += Current->GetEndTime() - Current->GetStartTime();
+			}
+
+			using namespace FramePacing;
+			if (UE_TRACE_CHANNELEXPR_IS_ENABLED(FramePacingChannel))
+			{
+				UE_TRACE_LOG(FramePacing, Frame, FramePacingChannel)
+					<< Frame.FrameNumber(RootNode->GetFrameNumber());
+
+				FNode* Prev = nullptr;
+				for (FNode* Node : ChosenPath)
+				{
+					if (Prev)
+					{
+						UE_TRACE_LOG(FramePacing, Event, FramePacingChannel)
+							<< Event.StartTimestamp(Prev->GetEndTime())
+							<< Event.EndTimestamp(Node->GetStartTime())
+							<< Event.IsSlack(true);
+					}
+
+					// The sink node won't have ended yet
+					uint64 EndTime = Node == SinkNode
+						? Node->GetStartTime()
+						: Node->GetEndTime();
+
+					UE_TRACE_LOG(FramePacing, Event, FramePacingChannel)
+						<< Event.StartTimestamp(Node->GetStartTime())
+						<< Event.EndTimestamp(EndTime)
+						<< Event.IsSlack(false);
+
+					Prev = Node;
+				}
+			}
+
+			return Result;
+		}
+	}
+#endif
 }

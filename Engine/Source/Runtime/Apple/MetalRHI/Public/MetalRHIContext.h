@@ -80,7 +80,7 @@ public:
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	
-	void EndDrawingViewport(FMetalViewport* Viewport, const FRHIPresentArgs& InPresentArgs);
+	void EndDrawingViewport(FMetalViewport* Viewport, const FRHIPresentArgsWithStats& InPresentArgs);
 
 	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 

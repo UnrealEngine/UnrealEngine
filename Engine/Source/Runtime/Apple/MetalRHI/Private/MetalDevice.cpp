@@ -428,7 +428,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 #endif
 }
 
-void FMetalDevice::EndDrawingViewport(const FRHIPresentArgs& InPresentArgs)
+void FMetalDevice::EndDrawingViewport(const FRHIPresentArgsWithStats& InPresentArgs)
 {
 	// We may be limiting our framerate to the display link
 	if( FrameReadyEvent != nullptr  )

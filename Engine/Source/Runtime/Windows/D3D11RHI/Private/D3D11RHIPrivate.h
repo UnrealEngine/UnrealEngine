@@ -327,7 +327,7 @@ public:
 	D3D11RHI_API virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	D3D11RHI_API virtual void RHIEndRenderQuery  (FRHIRenderQuery* RenderQuery) final override;
 
-	D3D11RHI_API virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override;
+	D3D11RHI_API virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgsWithStats& PresentArgs) final override;
 	D3D11RHI_API virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 	D3D11RHI_API virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 	D3D11RHI_API virtual void RHISetRasterizerState(FRHIRasterizerState* NewState) final override;

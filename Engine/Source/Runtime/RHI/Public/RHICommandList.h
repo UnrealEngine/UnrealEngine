@@ -4405,15 +4405,19 @@ enum class ERHISubmitFlags
 	// When combined with EndFrame, triggers a GPU profile on the following frame.
 	ProfileNextFrame = 1 << 4,
 
+	// Closes the dispatch, translate and submit RHI task pipes to ensure future tasks are not appended to existing chains.
+	// Necessary to ensure separation of tasks across frame boundaries to prevent use of the wrong timing contexts.
+	ClosePipes = 1 << 5,
+
 #if CAN_TOGGLE_COMMAND_LIST_BYPASS
 	// Used when toggling RHI command bypass.
-	EnableBypass  = 1 << 5,
-	DisableBypass = 1 << 6,
+	EnableBypass  = 1 << 6,
+	DisableBypass = 1 << 7,
 #endif
 
 #if WITH_RHI_BREADCRUMBS
-	EnableDrawEvents  = 1 << 7,
-	DisableDrawEvents = 1 << 8
+	EnableDrawEvents  = 1 << 8,
+	DisableDrawEvents = 1 << 9
 #endif
 };
 
@@ -4448,13 +4452,15 @@ public:
 		return static_cast<FRHICommandListImmediate&>(RHICmdList);
 	}
 
+	RHI_API void SetInputSampleTime(uint64 Cycles);
+
 	UE_DEPRECATED(5.7, "FRHICommandListImmediate::BeginDrawingViewport is deprecated. Calls to this function are unnecessary and can be removed. There is no replacement.")
 	inline void BeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI) {}
 
 	UE_DEPRECATED(5.7, "FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) is deprecated. Use FRHIPresentArgs to pass the parameters needed.")
 	inline void EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync)
 	{
-		EndDrawingViewport(Viewport, FRHIPresentArgs(0, bPresent, bLockToVsync));
+		EndDrawingViewport(Viewport, FRHIPresentArgs(bPresent, bLockToVsync));
 	}
 	RHI_API void EndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs);
 
@@ -5322,6 +5328,8 @@ private:
 
 	// Counts the number of calls to RHIEndFrame, and is used in GPU profiler frame boundary events.
 	uint32 FrameNumber = 0;
+
+	uint64 InputSampleCycles = 0;
 
 	bool AllowParallel() const;
 };

@@ -1603,11 +1603,6 @@ namespace AppLifetimeEventCapture
 }
 #endif //WITH_ENGINE
 
-static void UpdateGInputTime()
-{
-	GInputTime = FPlatformTime::Cycles64();
-}
-
 static TArray<FString> TokenizeCommandline(const TCHAR* CmdLine, bool bRetainQuotes)
 {
 	TArray<FString> TokenArray;
@@ -1891,7 +1886,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #if WITH_ENGINE
 	FCoreUObjectDelegates::PostGarbageCollectConditionalBeginDestroy.AddStatic(DeferredPhysResourceCleanup);
 #endif
-	FCoreDelegates::OnSamplingInput.AddStatic(UpdateGInputTime);
 
 #if defined(WITH_LAUNCHERCHECK) && WITH_LAUNCHERCHECK && !WITH_EDITOR
 	if (ILauncherCheckModule::Get().WasRanFromLauncher() == false)
@@ -4549,6 +4543,10 @@ int32 FEngineLoop::PreInit(const TCHAR* CmdLine)
 #endif
 
 	FBootProfiling::InitCounters();
+
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::SetFrameCounter(0);
+#endif
 
 	int32 Return = PreInitPreStartupScreen(CmdLine);
 	if (Return == 0)

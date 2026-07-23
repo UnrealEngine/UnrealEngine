@@ -2951,6 +2951,11 @@ void UEngine::SetInputSampleLatencyMarker(uint64 FrameNumber)
 
 	RHIFrameInfoSetInputSampleMarker(FrameNumber);
 
+	ENQUEUE_RENDER_COMMAND(SetInputSampleMarker)([Cycles = FPlatformTime::Cycles64()](FRHICommandListImmediate& RHICmdList)
+	{
+		RHICmdList.SetInputSampleTime(Cycles);
+	});
+
 	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
 	{
 		LatencyMarkerModule->SetInputSampleLatencyMarker(FrameNumber);

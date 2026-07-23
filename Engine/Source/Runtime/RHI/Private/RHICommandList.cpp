@@ -847,6 +847,10 @@ FRHICommandListExecutor::FTranslateState::FTranslateState(const FSubmitState& Su
 
 void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHICommandListBase* CmdList)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	SCOPED_NAMED_EVENT(RHI_Dispatch, FColor::Yellow);
 
 	check(CmdList->DispatchEvent->IsComplete());
@@ -969,6 +973,10 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 
 FGraphEventRef FRHICommandListExecutor::FSubmitState::Dispatch_CloseTranslateChain(bool bLastChainInSubmission, uint32 RTSubmissionID)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	// Tell the current chain there will be no more command lists. This finalizes the RHI contexts.
 	FTaskPipe* TranslatePipe = TranslateJobs.Current->EnqueueTranslateTask({},
 		[Job = TranslateJobs.Current](FTaskPipe::ITask&)
@@ -1063,6 +1071,10 @@ FGraphEventRef FRHICommandListExecutor::FSubmitState::Dispatch_CloseTranslateCha
 
 void FRHICommandListExecutor::FSubmitState::Dispatch_CloseSubmission(TOptional<int64> LocalStatsFrame, uint32 RTSubmissionID)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	SCOPED_NAMED_EVENT(RHI_Dispatch_CloseSubmission, FColor::Purple);
 
 	// We still have a translate chain open. Close it.
@@ -1091,6 +1103,10 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_CloseSubmission(TOptional<i
 
 void FRHICommandListExecutor::FSubmitState::Dispatch_PrepareBreadcrumbs(FRHICommandListBase* CmdList)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 #if WITH_RHI_BREADCRUMBS
 	CmdList->CPUBreadcrumbState.bEmitBreadcrumbs = bEmitBreadcrumbs;
 
@@ -1182,6 +1198,10 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_PrepareBreadcrumbs(FRHIComm
 
 void FRHICommandListExecutor::FTranslateState::Translate_ExecuteCommandList(FRHICommandListBase* CmdList)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	SCOPED_NAMED_EVENT(RHI_Translate, FColor::Orange);
 
 	IF_RENDER_TRACING_ENABLED(RenderTracing::BeginTranslateCommandList(this, *CmdList));
@@ -1273,6 +1293,10 @@ void FRHICommandListExecutor::FTranslateState::Translate_ExecuteCommandList(FRHI
 
 void FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	SCOPED_NAMED_EVENT(RHI_CloseChain, FColor::Magenta);
 
 	FDynamicRHI::FRHICloseTranslateChainArgs CloseChainArgs;
@@ -1305,6 +1329,10 @@ void FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 
 void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* First, FTaskPipe::ITask& Task, uint64 TracingSubmissionID)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	SCOPED_NAMED_EVENT(RHI_SubmitToGPU, FColor::Purple);
 
 	// Coalesce finalized platform command lists into a single array,
@@ -1412,6 +1440,10 @@ void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* 
 
 void FRHICommandListExecutor::FSubmitState::Submit_Close(const FCloseArgs& Args)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	SCOPED_NAMED_EVENT(RHI_SubmitClose, FColor::Red);
 
 	{
@@ -1468,6 +1500,10 @@ void FRHICommandListExecutor::FSubmitState::Submit_Close(const FCloseArgs& Args)
 
 RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHICommandListBase*> AdditionalCommandLists, ERHISubmitFlags SubmitFlags)
 {
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	check(IsInRenderingThread());
 	SCOPED_NAMED_EVENT(RHICmdList_Submit, FColor::Green);
 
@@ -1638,6 +1674,16 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 			});
 
 		SubmitState = nullptr;
+	}
+
+	if (EnumHasAnyFlags(SubmitFlags, ERHISubmitFlags::ClosePipes))
+	{
+		EnqueueDispatchTask({}, [](FTaskPipe::ITask&)
+		{
+			GRHICommandList.SingleTranslatePipe.Close();
+			GRHICommandList.SubmitPipe.Close();
+		});
+		DispatchPipe.Close();
 	}
 
 	// Optionally wait for the RHI thread (and pipeline) to complete all outstanding work
@@ -2047,11 +2093,20 @@ void FRHICommandListImmediate::UnStallRHIThread()
 	}
 }
 
+void FRHICommandListImmediate::SetInputSampleTime(uint64 Cycles)
+{
+	GRHICommandList.InputSampleCycles = Cycles;
+}
+
 void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs)
 {
 	RHI_BREADCRUMB_EVENT(*this, "EndDrawingViewport");
 	
-	GDynamicRHI->RHIEndDrawingViewport(*this, Viewport, InPresentArgs);
+	GDynamicRHI->RHIEndDrawingViewport(*this, Viewport, FRHIPresentArgsWithStats(
+		InPresentArgs,
+		GFrameCounterRenderThread,
+		GRHICommandList.InputSampleCycles
+	));
 
 	// Dispatch to ensure any swapchain present commands enqueued by the platform RHI above are executed in a timely manner.
 	ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);

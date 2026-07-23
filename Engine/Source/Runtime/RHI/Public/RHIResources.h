@@ -2530,21 +2530,31 @@ inline FRHIPooledRenderQuery::~FRHIPooledRenderQuery()
 
 struct FRHIPresentArgs
 {
-	FRHIPresentArgs(uint64 InFrameCounter, bool bInPresent, bool bInLockToVsync):
-		FrameCounter(InFrameCounter),
-		bPresent((uint8)bInPresent),
-		bLockToVsync((uint8)bInLockToVsync)
+	FRHIPresentArgs(bool bInPresent, bool bInLockToVsync)
+		: bPresent    ((uint8)bInPresent)
+		, bLockToVsync((uint8)bInLockToVsync)
 	{ }
 
+	/** true if the Engine should call Present the frame to the display */
+	uint8 bPresent : 1;
+
+	/** true if the Engine should sync the frame presentation to the display vsync*/
+	uint8 bLockToVsync : 1;
+};
+
+struct FRHIPresentArgsWithStats : public FRHIPresentArgs
+{
+	FRHIPresentArgsWithStats(const FRHIPresentArgs& InPresentArgs, uint64 InFrameCounter, uint64 InInputCycles)
+		: FRHIPresentArgs(InPresentArgs)
+		, FrameCounter   (InFrameCounter)
+		, InputCycles    (InInputCycles)
+	{}
 
 	/** Frame index that is going to Presented. */
 	uint64 FrameCounter;
 
-	/** true if the Engine should call Present the frame to the display */
-	uint8 bPresent:1;
-
-	/** true if the Engine should sync the frame presentation to the display vsync*/
-	uint8 bLockToVsync:1;
+	/** The platform time in cycles when input was sampled for this frame. */
+	uint64 InputCycles;
 };
 
 class FRHIViewport : public FRHIResource 

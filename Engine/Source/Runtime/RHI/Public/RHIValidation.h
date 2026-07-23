@@ -748,7 +748,7 @@ public:
 		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
 	}
 
-	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) override final
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgsWithStats& PresentArgs) override final
 	{
 		RHI->RHIEndDrawingViewport(RHICmdList, Viewport, PresentArgs);
 	}

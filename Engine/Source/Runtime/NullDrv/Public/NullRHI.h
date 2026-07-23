@@ -409,7 +409,7 @@ public:
 		return true; 
 	}
 
-	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgsWithStats& PresentArgs) final override
 	{
 	}
 

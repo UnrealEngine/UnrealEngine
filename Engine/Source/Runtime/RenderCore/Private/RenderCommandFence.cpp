@@ -130,6 +130,10 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 	{
 		SCOPE_CYCLE_COUNTER(STAT_GameIdleTime);
 		{
+		#if UE_TASK_TIMING_ENABLE
+			// @todo task timing - fix task DAG build when task retraction is enabled
+			Task.Wait();
+		#else
 			static int32 NumRecursiveCalls = 0;
 
 			// Check for recursion. It's not completely safe but because we pump messages while 
@@ -212,6 +216,7 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 			} while (!bDone);
 
 			NumRecursiveCalls--;
+		#endif
 		}
 	}
 }
@@ -360,30 +365,38 @@ void FRenderCommandFence::BeginFence(ESyncDepth SyncDepth)
 		}
 	}
 
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::AssertHasNode();
+#endif
+
 	ENQUEUE_RENDER_COMMAND(BeginFence)([Event, SyncDepth](FRHICommandListImmediate& RHICmdList) mutable
+	{
+	#if UE_TASK_TIMING_ENABLE
+		UE::Tasks::Timing::AssertHasNode();
+	#endif
+
+		if (SyncDepth == ESyncDepth::Swapchain)
 		{
-			if (SyncDepth == ESyncDepth::Swapchain)
-			{
-				UE::Tasks::FTaskEvent SwapchainEvent{ UE_SOURCE_LOCATION };
-				Event.AddPrerequisites(SwapchainEvent);
+			UE::Tasks::FTaskEvent SwapchainEvent{ UE_SOURCE_LOCATION };
+			Event.AddPrerequisites(SwapchainEvent);
 
-				RHICmdList.EnqueueLambda([SyncDepth, SwapchainEvent](FRHICommandListImmediate&) mutable
-					{
-						// This command runs *after* a present has happened, so the counter has already been incremented.
-						// Subtracting 1 gives us the index of the frame that has *just* been presented.
-						RHITriggerTaskEventOnFlip(GRHIPresentCounter - 1, SwapchainEvent);
-					});
+			RHICmdList.EnqueueLambda([SyncDepth, SwapchainEvent](FRHICommandListImmediate&) mutable
+				{
+					// This command runs *after* a present has happened, so the counter has already been incremented.
+					// Subtracting 1 gives us the index of the frame that has *just* been presented.
+					RHITriggerTaskEventOnFlip(GRHIPresentCounter - 1, SwapchainEvent);
+				});
 
-				RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-			}
-			else if (SyncDepth == ESyncDepth::RHIThread)
-			{
-				Event.AddPrerequisites(GRHICommandList.Submit({}, ERHISubmitFlags::SubmitToGPU));
-			}
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+		}
+		else if (SyncDepth == ESyncDepth::RHIThread)
+		{
+			Event.AddPrerequisites(GRHICommandList.Submit({}, ERHISubmitFlags::SubmitToGPU));
+		}
 
-			TRACE_CPUPROFILER_EVENT_SCOPE(SyncTrigger_RenderThread);
-			Event.Trigger();
-		});
+		TRACE_CPUPROFILER_EVENT_SCOPE(SyncTrigger_RenderThread);
+		Event.Trigger();
+	});
 
 	CompletionTask = MoveTemp(Event);
 }

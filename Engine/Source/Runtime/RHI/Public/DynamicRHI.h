@@ -685,7 +685,7 @@ public:
 	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;
 
 	// Enqueues the presentation of the given viewport, and advances the viewport's swapchain to the next available back buffer.
-	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, FRHIPresentArgs const& PresentArgs) = 0;
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, FRHIPresentArgsWithStats const& PresentArgs) = 0;
 
 	virtual void RHIHandleDisplayChange() {}
 

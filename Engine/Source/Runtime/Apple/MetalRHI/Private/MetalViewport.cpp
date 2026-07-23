@@ -1287,7 +1287,7 @@ void FMetalDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FMetalRHICommandContext::EndDrawingViewport(FMetalViewport* Viewport, const FRHIPresentArgs& InPresentArgs)
+void FMetalRHICommandContext::EndDrawingViewport(FMetalViewport* Viewport, const FRHIPresentArgsWithStats& InPresentArgs)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 
@@ -1341,7 +1341,7 @@ void FMetalRHICommandContext::EndDrawingViewport(FMetalViewport* Viewport, const
 	Viewport->ReleaseDrawable();
 }
 
-void FMetalDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
+void FMetalDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgsWithStats& PresentArgs)
 {
 	//
 	// Make sure all prior graphics and async compute work has been submitted. This is necessary because Metal RHI handles the present from inside the below lambda.

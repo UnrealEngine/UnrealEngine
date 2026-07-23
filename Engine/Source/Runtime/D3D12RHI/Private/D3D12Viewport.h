@@ -48,7 +48,7 @@ public:
 	/** Schedule Present from the RHI Thread to the Submission Thread
 	* Returns true if Present was correctly setup.
 	*/
-	bool SchedulePresent(class FD3D12CommandContextBase* BaseContext, const FRHIPresentArgs& InPresentArgs);
+	bool SchedulePresent(class FD3D12CommandContextBase* BaseContext, const FRHIPresentArgsWithStats& InPresentArgs);
 	
 	/** Presents the swap chain on the Submission Thread
 	*/
@@ -65,7 +65,7 @@ public:
 	/** Presents the swap chain.
 	 * Returns true if Present was done by Engine.
 	 */
-	bool EndRendering(class FD3D12CommandContextBase& Context, const FRHIPresentArgs& InPresentArgs);
+	bool EndRendering(class FD3D12CommandContextBase& Context, const FRHIPresentArgsWithStats& InPresentArgs);
 
 	// Accessors.
 	FIntPoint GetSizeXY() const

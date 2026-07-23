@@ -600,7 +600,7 @@ UE_TRACE_EVENT_FIELD(uint64, FrameCounter)
 UE_TRACE_EVENT_END()
 
 
-bool FD3D12Viewport::SchedulePresent(FD3D12CommandContextBase* BaseContext, const FRHIPresentArgs& InPresentArgs)
+bool FD3D12Viewport::SchedulePresent(FD3D12CommandContextBase* BaseContext, const FRHIPresentArgsWithStats& InPresentArgs)
 {	
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, SchedulePresent, CpuChannel)
@@ -707,7 +707,7 @@ void FD3D12Viewport::WaitForLastPresent() const
 	
 }
 
-bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const FRHIPresentArgs& InPresentArgs)
+bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const FRHIPresentArgsWithStats& InPresentArgs)
 {
 	if (!IsPresentAllowed() || !InPresentArgs.bPresent )
 	{
@@ -868,7 +868,7 @@ void FD3D12DynamicRHI::RHITick(float DeltaTime)
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
+void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgsWithStats& PresentArgs)
 {
 	//
 	// Make sure all prior graphics and async compute work has been submitted. This is necessary because D3D12 RHI handles the present from inside the below lambda.

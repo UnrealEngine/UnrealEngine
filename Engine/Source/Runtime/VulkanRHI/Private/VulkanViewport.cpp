@@ -712,7 +712,7 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext& Context, FVu
 	}
 }
 
-bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPresentArgs& InPresentArgs)
+bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPresentArgsWithStats& InPresentArgs)
 {
 	check(Context.IsImmediate());
 

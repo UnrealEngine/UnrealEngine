@@ -70,7 +70,7 @@ public:
 
 	void CheckSwapChain();
 	
-	bool Present(FVulkanCommandListContext& Context, const FRHIPresentArgs& InPresentArgs);
+	bool Present(FVulkanCommandListContext& Context, const FRHIPresentArgsWithStats& InPresentArgs);
 
 	inline uint32 GetPresentCount() const
 	{
