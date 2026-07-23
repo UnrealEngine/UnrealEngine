@@ -503,7 +503,7 @@ namespace UE::UAF::Editor
 
 					if (DragDropOp.IsValid())
 					{
-						const FScopedTransaction Transaction(LOCTEXT("BindAttributeToLabel", "Bind Attribute to Label"));
+						const FScopedTransaction Transaction(LOCTEXT("BindAttributeToLabelOnDrop", "Bind Attribute to Label"));
 
 						DragDropOp->LabelBinding->UnbindAttribute(Binding.Label);
 						const bool bSuccess = DragDropOp->LabelBinding->BindAttribute(Binding.Label, DragDropOp->AttributeName);
