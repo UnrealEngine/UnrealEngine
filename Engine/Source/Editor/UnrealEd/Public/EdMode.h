@@ -24,6 +24,7 @@ class FViewport;
 class UTexture2D;
 struct FConvexVolume;
 struct FViewportClick;
+struct FTypedElementHandle;
 
 enum EModeTools : int8;
 class FEditorViewportClient;
@@ -204,8 +205,10 @@ public:
 	/** Handling SelectActor */
 	virtual bool Select( AActor* InActor, bool bInSelected ) { return 0; }
 
-	/** Check to see if an actor can be selected in this mode - no side effects */
+	UE_DEPRECATED(5.9, "Override the FTypedElementHandle overload of IsSelectionAllowed instead.")
 	virtual bool IsSelectionAllowed( AActor* InActor, bool bInSelection ) const { return true; }
+	// See comment in UEdMode
+	UNREALED_API virtual bool IsSelectionAllowed( const FTypedElementHandle& InHandle, bool bInSelection ) const;
 
 	/** Returns the editor mode identifier. */
 	FEditorModeID GetID() const { return Info.ID; }
@@ -281,6 +284,9 @@ private:
 	UNREALED_API void OnModeUnregistered(FEditorModeID ModeID);
 
 protected:
+	// See comments in UEdMode
+	UNREALED_API AActor* GetActorFromHandleSpeculative( const FTypedElementHandle& InHandle ) const;
+
 	/** Optional array of tools for this mode. */
 	TArray<FModeTool*> Tools;
 

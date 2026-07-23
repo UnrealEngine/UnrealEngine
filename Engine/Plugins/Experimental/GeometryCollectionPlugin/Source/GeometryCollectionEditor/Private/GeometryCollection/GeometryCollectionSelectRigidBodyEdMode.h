@@ -43,7 +43,7 @@ public:
 	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) override;
 	virtual bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y) override;
 
-	virtual bool IsSelectionAllowed(AActor* /*InActor*/, bool /*bInSelection */) const override { return false; }
+	virtual bool IsSelectionAllowed(const FTypedElementHandle& /*InHandle*/, bool /*bInSelection*/) const override { return false; }
 
 private:
 	void EnableTransformSelectionMode(bool bEnable);

@@ -22,7 +22,7 @@ public:
 	ULidarEditorMode();
 
 	virtual void Enter() override;
-	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
+	virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 	virtual void CreateToolkit() override;
 	virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
 	virtual TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> GetModeCommands() const override;

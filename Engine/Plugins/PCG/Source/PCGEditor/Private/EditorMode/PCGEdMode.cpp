@@ -391,11 +391,17 @@ FBox UPCGEditorMode::ComputeCustomViewportFocus() const
 	return FBox();
 }
 
-bool UPCGEditorMode::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+bool UPCGEditorMode::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const
 {
 	if (!bIsToolActive)
 	{
 		return true;
+	}
+
+	AActor* InActor = GetActorFromHandleSpeculative(InHandle);
+	if (!InActor)
+	{
+		return false;
 	}
 
 	if (const UPCGInteractiveToolBaseSettings* ToolSettings = GetCurrentToolSettings())

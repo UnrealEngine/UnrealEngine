@@ -4,8 +4,10 @@
 
 #include "EditorModeManager.h"
 #include "EditorModes.h"
+#include "Elements/Actor/ActorElementData.h"
 #include "Toolkits/BaseToolkit.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "Tools/ModeUtils.h"
 #include "Toolkits/ToolkitManager.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolQueryInterfaces.h"
@@ -350,4 +352,41 @@ FBox UEdMode::ComputeCustomViewportFocus() const
 	return GetFocusBoxFromActiveToolFocusAPI();
 }
 
+AActor* UEdMode::GetActorFromHandleSpeculative(const FTypedElementHandle& InHandle) const
+{
+	return ActorElementDataUtil::GetActorFromHandle(InHandle, /*bSilent*/ true);
+}
 
+bool UEdMode::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const
+{
+	if (AActor* Actor = GetActorFromHandleSpeculative(InHandle))
+	{
+		// Forward to the deprecated actor overload to keep modes that have not yet migrated working.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsSelectionAllowed(Actor, bInSelection);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	if (!bInSelection)
+	{
+		// Always allow deselection.
+		return true;
+	}
+	return UE::Editor::ModeUtils::AllowNonActorSelectionByDefault();
+}
+
+bool UEdMode::IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const
+{
+	if (AActor* Actor = GetActorFromHandleSpeculative(InHandle))
+	{
+		// Forward to the deprecated actor overload to keep modes that have not yet migrated working.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsSelectionDisallowed(Actor, bInSelection);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	if (!bInSelection)
+	{
+		// Always allow deselection.
+		return false;
+	}
+	return !UE::Editor::ModeUtils::AllowNonActorSelectionByDefault();
+}

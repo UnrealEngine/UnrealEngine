@@ -51,9 +51,14 @@ void ULidarEditorMode::Enter()
 	GetToolManager()->ActivateTool(EToolSide::Mouse);
 }
 
-bool ULidarEditorMode::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+bool ULidarEditorMode::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const
 {
-	return InActor && (InActor->IsA(ALidarPointCloudActor::StaticClass()) || InActor->IsA(ALidarClippingVolume::StaticClass()));
+	AActor* InActor = GetActorFromHandleSpeculative(InHandle);
+	if (!InActor)
+	{
+		return false;
+	}
+	return InActor->IsA(ALidarPointCloudActor::StaticClass()) || InActor->IsA(ALidarClippingVolume::StaticClass());
 }
 
 void ULidarEditorMode::CreateToolkit()

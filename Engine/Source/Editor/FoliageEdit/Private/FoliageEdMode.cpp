@@ -3819,9 +3819,14 @@ void FEdModeFoliage::DrawHUD(FEditorViewportClient* ViewportClient, FViewport* V
 {
 }
 
-/** FEdMode: Check to see if an actor can be selected in this mode - no side effects */
-bool FEdModeFoliage::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+/** FEdMode: Check to see if an element can be selected in this mode - no side effects */
+bool FEdModeFoliage::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const
 {
+	AActor* InActor = GetActorFromHandleSpeculative(InHandle);
+	if (!InActor)
+	{
+		return false;
+	}
 	return FFoliageHelper::IsOwnedByFoliage(InActor);
 }
 

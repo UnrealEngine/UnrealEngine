@@ -8,6 +8,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "SceneView.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Engine/Texture2D.h"
 #include "EditorViewportClient.h"
 #include "EditorModes.h"
@@ -3339,7 +3340,7 @@ bool FEdModeLandscape::Select(AActor* InActor, bool bInSelected)
 		}
 	}
 
-	if (IsSelectionAllowed(InActor, bInSelected))
+	if (IsSelectionAllowed(UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor, /*bAllowCreate*/ true), bInSelected))
 	{
 		// false means "we haven't handled the selection", which allows the editor to perform the selection
 		// so false means "allow"
@@ -3351,13 +3352,19 @@ bool FEdModeLandscape::Select(AActor* InActor, bool bInSelected)
 	return true;
 }
 
-/** FEdMode: Check to see if an actor can be selected in this mode - no side effects */
-bool FEdModeLandscape::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+/** FEdMode: Check to see if an element can be selected in this mode - no side effects */
+bool FEdModeLandscape::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const
 {
 	if (!bInSelection)
 	{
 		// always allow de-selection
 		return true;
+	}
+
+	AActor* InActor = GetActorFromHandleSpeculative(InHandle);
+	if (!InActor)
+	{
+		return false;
 	}
 
 	if (!IsEditingEnabled())

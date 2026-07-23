@@ -314,13 +314,19 @@ void ULevelInstanceEditorMode::BindCommands()
 
 bool ULevelInstanceEditorMode::IsEditingDisallowed(AActor* InActor) const
 {
-	return IsSelectionDisallowed(InActor, true);
+	return IsSelectionDisallowed(UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor, /*bAllowCreate*/ true), true);
 }
 
-bool ULevelInstanceEditorMode::IsSelectionDisallowed(AActor* InActor, bool bInSelection) const
+bool ULevelInstanceEditorMode::IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const
 {
-	UWorld* World = InActor->GetWorld();
+	AActor* InActor = GetActorFromHandleSpeculative(InHandle);
+	UWorld* World = InActor ? InActor->GetWorld() : GetWorld();
 	const bool bRestrict = bInSelection && IsContextRestrictedForWorld(World);
+
+	if (!InActor)
+	{
+		return bRestrict;
+	}
 
 	if (bRestrict)
 	{

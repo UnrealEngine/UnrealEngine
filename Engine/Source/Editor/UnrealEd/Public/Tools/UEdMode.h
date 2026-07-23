@@ -11,6 +11,7 @@
 
 class FEditorModeTools;
 class FModeToolkit;
+struct FTypedElementHandle;
 class UEditorInteractiveToolsContext;
 class UModeManagerInteractiveToolsContext;
 class UEdModeInteractiveToolsContext;
@@ -200,11 +201,26 @@ public:
 	/** Handling SelectActor */
 	virtual bool Select(AActor* InActor, bool bInSelected) { return 0; }
 
-	/** Check to see if an actor can be selected in this mode - no side effects */
+	UE_DEPRECATED(5.9, "Override the FTypedElementHandle overload of IsSelectionAllowed instead.")
 	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const { return true; }
+	/**
+	 * Check to see if an element can be selected in this mode - no side effects.
+	 * The base implementation forwards to the deprecated actor overload when the element resolves to an actor,
+	 *  to avoid breaking modes until the actor overload is removed (non-actor elements in this case would return 
+	 *  Editor.ModesAllowNonActorSelectionByDefault)
+	 */
+	UNREALED_API virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const;
 
-	/** Check to see if an actor selection is exclusively disallowed by a mode -- no side effects */
+	UE_DEPRECATED(5.9, "Override the FTypedElementHandle overload of IsSelectionDisallowed instead.")
 	virtual bool IsSelectionDisallowed(AActor* InActor, bool bInSelection) const { return false; }
+
+	/**
+	 * Check to see if an element selection is exclusively disallowed by a mode -- no side effects.
+	 * The base implementation forwards to the deprecated actor overload when the element resolves to an actor,
+	 *  to avoid breaking modes until the actor overload is removed (non-actor elements in this case would return 
+	 *  inverse of Editor.ModesAllowNonActorSelectionByDefault)
+	 */
+	UNREALED_API virtual bool IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const;
 
 	/** Check to see if an actor edit is exclusively disallowed by a mode */
 	virtual bool IsEditingDisallowed(AActor* InActor) const { return false; }
@@ -289,6 +305,9 @@ protected:
 	virtual void ActivateDefaultTool() {}
 	UNREALED_API virtual void BindCommands();
 	UNREALED_API void OnModeActivated(const FEditorModeID& InID, bool bIsActive);
+
+	/** Helper to resolve an actor from the given handle if the handle is indeed an actor. */
+	UNREALED_API AActor* GetActorFromHandleSpeculative(const FTypedElementHandle& InHandle) const;
 
 private:
 

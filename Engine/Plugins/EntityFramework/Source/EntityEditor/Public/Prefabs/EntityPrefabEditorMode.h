@@ -111,8 +111,8 @@ public:
 	UE_API virtual void Exit() override;
 	UE_API virtual void CreateToolkit() override;
 	UE_API virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
-	UE_API virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
-	UE_API virtual bool IsSelectionDisallowed(AActor* InActor, bool bInSelection) const override;
+	UE_API virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
+	UE_API virtual bool IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 	UE_API virtual bool IsEditingDisallowed(AActor* InActor) const override;
 	UE_API virtual bool IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const override;
 	// End UEdMode
@@ -191,6 +191,7 @@ protected:
 
 private:
 	void UpdateEngineShowFlags();
+	bool IsEntitySelectionAllowed(verse::entity* Entity) const;
 
 	/** Pushes a scope row carrying the prefab's escalated verse scope under the level editors root (anchor) scope */
 	void PushPrefabScope();

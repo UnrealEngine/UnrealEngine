@@ -167,7 +167,7 @@ bool FActorElementLevelEditorSelectionCustomization::CanSelectActorElement(const
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
 	{
 		// Allow active modes to determine whether the selection is allowed
-		return ToolkitHostPtr->GetEditorModeManager().IsSelectionAllowed(Actor, /*bInSelected*/true);
+		return ToolkitHostPtr->GetEditorModeManager().IsSelectionAllowed(InActorSelectionHandle, /*bInSelected*/true);
 	}
 
 	return true;
@@ -196,7 +196,7 @@ bool FActorElementLevelEditorSelectionCustomization::CanDeselectActorElement(con
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
 	{
 		// Allow active modes to determine whether the deselection is allowed
-		return ToolkitHostPtr->GetEditorModeManager().IsSelectionAllowed(Actor, /*bInSelected*/false);
+		return ToolkitHostPtr->GetEditorModeManager().IsSelectionAllowed(InActorSelectionHandle, /*bInSelected*/false);
 	}
 
 	return true;

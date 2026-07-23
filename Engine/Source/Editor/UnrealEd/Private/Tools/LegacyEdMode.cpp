@@ -31,9 +31,16 @@ void ULegacyEdModeWrapper::Initialize()
 	Info = LegacyEditorMode->GetModeInfo();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool ULegacyEdModeWrapper::IsSelectionAllowed(AActor* InActor, bool bInSelected) const
 {
 	return LegacyEditorMode->IsSelectionAllowed(InActor, bInSelected);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool ULegacyEdModeWrapper::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelected) const
+{
+	return LegacyEditorMode->IsSelectionAllowed(InHandle, bInSelected);
 }
 
 bool ULegacyEdModeWrapper::Select(AActor* InActor, bool bInSelected)

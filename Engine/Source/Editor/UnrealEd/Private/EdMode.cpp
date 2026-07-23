@@ -3,6 +3,8 @@
 #include "EdMode.h"
 #include "EditorModeTools.h"
 #include "EditorViewportClient.h"
+#include "Elements/Actor/ActorElementData.h"
+#include "Tools/ModeUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "CanvasItem.h"
 #include "Engine/StaticMeshActor.h"
@@ -27,6 +29,28 @@ FEdMode::FEdMode()
 
 FEdMode::~FEdMode()
 {
+}
+
+AActor* FEdMode::GetActorFromHandleSpeculative(const FTypedElementHandle& InHandle) const
+{
+	return ActorElementDataUtil::GetActorFromHandle(InHandle, /*bSilent*/ true);
+}
+
+bool FEdMode::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const
+{
+	if (AActor* Actor = GetActorFromHandleSpeculative(InHandle))
+	{
+		// Forward to the deprecated actor overload to keep modes that have not yet migrated working.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsSelectionAllowed(Actor, bInSelection);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	if (!bInSelection)
+	{
+		// Always allow deselection.
+		return true;
+	}
+	return UE::Editor::ModeUtils::AllowNonActorSelectionByDefault();
 }
 
 void FEdMode::OnModeUnregistered( FEditorModeID ModeID )

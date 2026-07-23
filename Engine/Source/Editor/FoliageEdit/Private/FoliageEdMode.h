@@ -403,8 +403,8 @@ public:
 	/** FEdMode: Handling SelectActor */
 	virtual bool Select(AActor* InActor, bool bInSelected) override;
 
-	/** FEdMode: Check to see if an actor can be selected in this mode - no side effects */
-	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
+	/** FEdMode: Check to see if an element can be selected in this mode - no side effects */
+	virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 
 	/** FEdMode: Called when the currently selected actor has changed */
 	virtual void ActorSelectionChangeNotify() override;

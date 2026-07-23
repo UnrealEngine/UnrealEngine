@@ -39,7 +39,7 @@ public:
 	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
 	virtual bool HasCustomViewportFocus() const override;
 	virtual FBox ComputeCustomViewportFocus() const override;
-	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
+	virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 	virtual void ModeTick(float DeltaTime) override;
 	//~End UEdMode interface
 

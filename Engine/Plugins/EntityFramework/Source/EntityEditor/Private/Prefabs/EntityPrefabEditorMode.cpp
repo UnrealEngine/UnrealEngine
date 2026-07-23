@@ -14,6 +14,7 @@
 #include "Editor/Transactor.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "EntityPrefab.h"
 #include "EntityProxyActor.h"
@@ -730,24 +731,8 @@ bool UEntityPrefabEditorMode::IsCompatibleWith(FEditorModeID OtherModeID) const
 	return OtherModeID != FBuiltinEditorModes::EM_Foliage && OtherModeID != FBuiltinEditorModes::EM_Landscape;
 }
 
-bool UEntityPrefabEditorMode::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+bool UEntityPrefabEditorMode::IsEntitySelectionAllowed(verse::entity* Entity) const
 {
-	checkf(InActor != nullptr, TEXT("Expected input to be valid."));
-
-	if (!bInSelection)
-	{
-		// Always allow deselection.
-		return true;
-	}
-
-	// Only allow selection of Entities.
-	AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(InActor);
-	if (!Proxy)
-	{
-		return false;
-	}
-
-	verse::entity* Entity = Proxy->GetEntity();
 	if (!Entity)
 	{
 		return false;
@@ -758,19 +743,47 @@ bool UEntityPrefabEditorMode::IsSelectionAllowed(AActor* InActor, bool bInSelect
 		// If we are editing, only allow selection of descendants of the current Archetype.
 		return Entity == Current || FForEachEntityHelper::IsAncestor(Entity, Current);
 	}
-	
+
 	// Otherwise only allowed editable prefabs.
 	return FindPotentiallyEditablePrefab(Entity).IsSet();
 }
 
-bool UEntityPrefabEditorMode::IsSelectionDisallowed(AActor* InActor, bool bInSelection) const
+bool UEntityPrefabEditorMode::IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const
 {
-	return !IsSelectionAllowed(InActor, bInSelection);
+	if (!bInSelection)
+	{
+		// Always allow deselection.
+		return true;
+	}
+
+	if (AActor* Actor = GetActorFromHandleSpeculative(InHandle))
+	{
+		// Only allow selection of Entities.
+		AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(Actor);
+		if (!Proxy)
+		{
+			return false;
+		}
+
+		return IsEntitySelectionAllowed(Proxy->GetEntity());
+	}
+
+	if (!UE::EntityTypedElementSupport::IsEntityHandle(InHandle))
+	{
+		return false;
+	}
+
+	return IsEntitySelectionAllowed(UE::EntityTypedElementSupport::GetEntity(InHandle));
+}
+
+bool UEntityPrefabEditorMode::IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const
+{
+	return !IsSelectionAllowed(InHandle, bInSelection);
 }
 
 bool UEntityPrefabEditorMode::IsEditingDisallowed(AActor* InActor) const
 {
-	return !IsSelectionAllowed(InActor, true);
+	return !IsSelectionAllowed(UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor, /*bAllowCreate*/ true), true);
 }
 
 bool UEntityPrefabEditorMode::IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const

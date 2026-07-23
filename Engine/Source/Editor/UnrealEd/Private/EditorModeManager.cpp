@@ -43,6 +43,7 @@
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Subsystems/EditorElementSubsystem.h"
 
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "TextureResource.h"
 #include "EditorGizmos/EditorGizmoStateTarget.h"
@@ -389,17 +390,24 @@ bool FEditorModeTools::IsEditingDisallowed(AActor* InActor) const
 
 bool FEditorModeTools::IsSelectionAllowed(AActor* InActor, const bool bInSelected) const
 {
+	return IsSelectionAllowed(
+		UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor, /*bAllowCreate*/ true), 
+		bInSelected);
+}
+
+bool FEditorModeTools::IsSelectionAllowed(const FTypedElementHandle& Handle, const bool bInSelected) const
+{
 	bool bSelectionAllowed = (ActiveScriptableModes.Num() == 0);
 
 	for (const UEdMode* Mode : ActiveScriptableModes)
 	{
 		// Exclusive ability for a mode to disable selection
-		if (Mode->IsSelectionDisallowed(InActor, bInSelected))
+		if (Mode->IsSelectionDisallowed(Handle, bInSelected))
 		{
 			return false;
 		}
-				
-		bSelectionAllowed |= Mode->IsSelectionAllowed(InActor, bInSelected);		
+
+		bSelectionAllowed |= Mode->IsSelectionAllowed(Handle, bInSelected);
 	}
 
 	return bSelectionAllowed;

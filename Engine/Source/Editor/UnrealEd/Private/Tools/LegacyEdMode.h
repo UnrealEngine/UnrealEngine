@@ -31,7 +31,10 @@ public:
 
 	// Begin UEdMode overrides
 	UNREALED_API virtual void Initialize() override;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UNREALED_API virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelected) const override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UNREALED_API virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelected) const override;
 	UNREALED_API virtual bool Select(AActor* InActor, bool bInSelected) override;
 	UNREALED_API virtual bool ProcessEditDuplicate() override;
 	UNREALED_API virtual bool ProcessEditDelete() override;

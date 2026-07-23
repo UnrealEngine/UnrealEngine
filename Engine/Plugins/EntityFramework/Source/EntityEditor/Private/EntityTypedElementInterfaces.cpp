@@ -211,15 +211,9 @@ bool FEntityElementLevelEditorSelectionCustomization::CanSelectElement(const TTy
 	// Allow active modes to determine whether the selection is allowed.
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
 	{
-		if (ALevelEntity* LevelEntity = ALevelEntity::GetLevelEntityActor(Level))
+		if (!ToolkitHostPtr->GetEditorModeManager().IsSelectionAllowed(InElementSelectionHandle, true))
 		{
-			if (AActor* Actor = LevelEntity->GetEntityProxyFromEntity(Entity))
-			{
-				if (!ToolkitHostPtr->GetEditorModeManager().IsSelectionAllowed(Actor, true))
-				{
-					return false;
-				}
-			}
+			return false;
 		}
 	}
 	

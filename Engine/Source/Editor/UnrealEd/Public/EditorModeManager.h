@@ -529,7 +529,9 @@ public:
 	UNREALED_API bool SelectionHasSceneComponent() const;
 	UNREALED_API void SetSelectionHasSceneComponent(bool bHasSceneComponent);
 
+	UE_DEPRECATED(5.9, "Use the FTypedElementHandle overload of IsSelectionAllowed instead.")
 	UNREALED_API bool IsSelectionAllowed(AActor* InActor, const bool bInSelected) const;
+	UNREALED_API bool IsSelectionAllowed(const FTypedElementHandle& Handle, const bool bInSelected) const;
 
 	UNREALED_API bool IsSelectionHandled(AActor* InActor, const bool bInSelected) const;
 

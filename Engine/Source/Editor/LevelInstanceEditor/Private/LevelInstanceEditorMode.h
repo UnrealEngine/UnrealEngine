@@ -44,8 +44,8 @@ public:
 	
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
 
-	/** Check to see if an actor can be selected in this mode - no side effects */
-	virtual bool IsSelectionDisallowed(AActor* InActor, bool bInSelection) const override;
+	/** Check to see if an element can be selected in this mode - no side effects */
+	virtual bool IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 	virtual bool IsEditingDisallowed(AActor* InActor) const override;
 	/** Only accept saving on current asset */
 	virtual bool IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const { return InOperation == EAssetOperation::Save; }
