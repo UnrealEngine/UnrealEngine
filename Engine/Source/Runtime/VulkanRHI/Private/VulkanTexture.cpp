@@ -130,11 +130,11 @@ static VkImageLayout ChooseVRSLayout()
 	return VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
-static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bIsDepthStencilTarget, bool bSupportReadOnlyOptimal)
+static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bIsDepthStencilTarget, bool bSupportReadOnlyOptimal, bool bSupportsLocalRead)
 {
 	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::RTV))
 	{
-		return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		return bSupportsLocalRead ? VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	}
 
 	if (RHIAccess == ERHIAccess::Present)
@@ -181,6 +181,12 @@ static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bI
 	return VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
+bool FVulkanTexture::SupportsRenderingLocalRead() const
+{
+	return VKHasAnyFlags(ImageUsageFlags, VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) &&
+		Device->GetOptionalExtensions().HasKHRDynamicRendering;
+}
+
 static void UpdateVulkanTextureStats(const FRHITextureDesc& TextureDesc, uint64 TextureSize, bool bAllocating)
 {
 	const bool bOnlyStreamableTexturesInTexturePool = false;
@@ -220,7 +226,7 @@ void FVulkanTexture::InternalLockWrite(FVulkanContextCommon& Context, FVulkanTex
 	{
 		const bool bIsTargetable = EnumHasAnyFlags(Surface->GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
 		const ERHIAccess DefaultAccess = RHIGetDefaultResourceState(Surface->GetDesc().Flags, false);
-		const VkImageLayout DestLayout = GetInitialLayoutFromRHIAccess(DefaultAccess, bIsTargetable && Surface->IsDepthOrStencilAspect(), Surface->SupportsSampling());
+		const VkImageLayout DestLayout = GetInitialLayoutFromRHIAccess(DefaultAccess, bIsTargetable && Surface->IsDepthOrStencilAspect(), Surface->SupportsSampling(), Surface->SupportsRenderingLocalRead());
 
 		FVulkanPipelineBarrier Barrier;
 		Barrier.AddImageLayoutTransition(Surface->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, DestLayout, SubresourceRange);
@@ -664,7 +670,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 		const VkImageSubresourceRange FullSubresourceRange = FVulkanPipelineBarrier::MakeSubresourceRange(FullAspectMask);
 
 		const ERHIAccess OriginalAccess = GetTrackedAccess_Unsafe();
-		const VkImageLayout OriginalLayout = GetInitialLayoutFromRHIAccess(OriginalAccess, IsDepthOrStencilAspect(), SupportsSampling());
+		const VkImageLayout OriginalLayout = GetInitialLayoutFromRHIAccess(OriginalAccess, IsDepthOrStencilAspect(), SupportsSampling(), SupportsRenderingLocalRead());
 
 		// Transition to copying layouts
 		{
@@ -1188,7 +1194,7 @@ FVulkanDynamicRHI::FCreateTextureResult FVulkanDynamicRHI::BeginCreateTextureInt
 
 	FCreateTextureResult Result{};
 	Result.Texture = Texture;
-	Result.DefaultLayout = GetInitialLayoutFromRHIAccess(CreateDesc.InitialState, bIsTargetable && Texture->IsDepthOrStencilAspect(), Texture->SupportsSampling());
+	Result.DefaultLayout = GetInitialLayoutFromRHIAccess(CreateDesc.InitialState, bIsTargetable && Texture->IsDepthOrStencilAspect(), Texture->SupportsSampling(), Texture->SupportsRenderingLocalRead());
 	Result.bTransientResource = bIsTransientResource;
 	Result.bClear = bDoInitialClear;
 

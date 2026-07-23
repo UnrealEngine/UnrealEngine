@@ -780,6 +780,9 @@ public:
 			((ImageUsageFlags & VK_IMAGE_USAGE_SAMPLED_BIT) != 0);
 	}
 
+	// True when this texture should stay in VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ while used as a color/depth attachment
+	bool SupportsRenderingLocalRead() const;
+
 	VULKANRHI_API VkDeviceMemory GetAllocationHandle() const;
 	VULKANRHI_API uint64 GetAllocationOffset() const;
 

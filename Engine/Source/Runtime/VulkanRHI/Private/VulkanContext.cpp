@@ -381,7 +381,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 
 			NumLayers = TextureDesc.Depth;
 
-			AttachmentInfo.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			AttachmentInfo.imageLayout = Texture->SupportsRenderingLocalRead() ? VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 			AttachmentInfo.loadOp = RenderTargetLoadActionToVulkan(GetLoadAction(ColorEntry.Action));
 			AttachmentInfo.storeOp = RenderTargetStoreActionToVulkan(GetStoreAction(ColorEntry.Action), bIsMemoryless);
 			ensure(!bIsMemoryless || (AttachmentInfo.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE));
@@ -410,7 +410,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 				if (FVulkanView* ResolveView = FVulkanFramebuffer::GetColorResolveTargetViewDesc(ResolveTexture, MipIndex, ColorEntry.ArraySlice))
 				{
 					AttachmentInfo.resolveMode = IsInteger(TextureDesc.Format) ? VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : VK_RESOLVE_MODE_AVERAGE_BIT;
-					AttachmentInfo.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+					AttachmentInfo.resolveImageLayout = ResolveTexture->SupportsRenderingLocalRead() ? VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 					AttachmentInfo.resolveImageView = ResolveView->GetTextureView().View;
 				}
 			}

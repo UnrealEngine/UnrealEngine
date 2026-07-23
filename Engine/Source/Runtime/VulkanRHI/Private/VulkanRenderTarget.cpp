@@ -686,10 +686,19 @@ void FVulkanCommandListContext::RHINextSubpass()
 {
 	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 	{
-		// :todo: Need to properly handle local_read (VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ)
-		VkMemoryBarrier Barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT };
-		VulkanRHI::vkCmdPipelineBarrier(GetCommandBuffer().GetHandle(), 
-			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 
+		// Attachments read as input attachments stay in VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ for the whole render
+		// pass instance, so the subpass dependency reduces to an in-rendering memory barrier from attachment writes
+		// to input attachment reads 
+		VkAccessFlags DstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+		if (GVulkanInputAttachmentShaderRead == 1)
+		{
+			DstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
+		}
+		const VkMemoryBarrier Barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr,
+			VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, DstAccessMask };
+		VulkanRHI::vkCmdPipelineBarrier(GetCommandBuffer().GetHandle(),
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 			VK_DEPENDENCY_BY_REGION_BIT, 1, &Barrier, 0, nullptr, 0, nullptr);
 	}
 	else

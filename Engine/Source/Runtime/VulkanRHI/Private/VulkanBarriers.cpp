@@ -47,7 +47,7 @@ static FAutoConsoleVariableRef CVarVulkanAllowSplitBarriers(
 // They are not used for the transitions requested through the public API (RHICreate/Begin/EndTransition)
 // unless the initial state in ERHIAccess::Unknown, in which case the tracking code kicks in.
 //
-static VkAccessFlags GetVkAccessMaskForLayout(const VkImageLayout Layout)
+static VkAccessFlags GetVkAccessMaskForLayout(const VkImageLayout Layout, bool bIsDepthOrStencil)
 {
 	VkAccessFlags Flags = 0;
 
@@ -61,6 +61,12 @@ static VkAccessFlags GetVkAccessMaskForLayout(const VkImageLayout Layout)
 			break;
 		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
 			Flags = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			break;
+
+		case VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ:
+			Flags = bIsDepthOrStencil ? 
+				(VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_INPUT_ATTACHMENT_READ_BIT) :
+				(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_INPUT_ATTACHMENT_READ_BIT);
 			break;
 
 		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
@@ -120,7 +126,7 @@ static VkAccessFlags GetVkAccessMaskForLayout(const VkImageLayout Layout)
 	return Flags;
 }
 
-static VkPipelineStageFlags GetVkStageFlagsForLayout(VkImageLayout Layout)
+static VkPipelineStageFlags GetVkStageFlagsForLayout(VkImageLayout Layout, bool bIsDepthOrStencil)
 {
 	VkPipelineStageFlags Flags = 0;
 
@@ -136,6 +142,12 @@ static VkPipelineStageFlags GetVkStageFlagsForLayout(VkImageLayout Layout)
 
 		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
 			Flags = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+			break;
+
+		case VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ:
+			Flags = bIsDepthOrStencil ? 
+				(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT) :
+				(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 			break;
 
 		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
@@ -194,7 +206,7 @@ static VkPipelineStageFlags GetVkStageFlagsForLayout(VkImageLayout Layout)
 //
 // Get the Vulkan stage flags, access flags and image layout (if relevant) corresponding to an ERHIAccess value from the public API.
 //
-static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::EType ResourceType, uint32 UsageFlags, bool bIsDepthStencil, bool bSupportsReadOnlyOptimal, VkPipelineStageFlags& StageFlags, VkAccessFlags& AccessFlags, VkImageLayout& Layout, bool bIsSourceState)
+static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::EType ResourceType, uint32 UsageFlags, bool bIsDepthStencil, bool bSupportsReadOnlyOptimal, bool bSupportsLocalRead, VkPipelineStageFlags& StageFlags, VkAccessFlags& AccessFlags, VkImageLayout& Layout, bool bIsSourceState)
 {
 	// From Vulkan's point of view, when performing a multisample resolve via a render pass attachment, resolve targets are the same as render targets .
 	// The caller signals this situation by setting both the RTV and ResolveDst flags, and we simply remove ResolveDst in that case,
@@ -258,7 +270,18 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 		case ERHIAccess::RTV:
 			StageFlags = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 			AccessFlags = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-			Layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			if (bSupportsLocalRead)
+			{
+				// Input-attachment-readable targets stay in the local read layout for the whole render pass
+				// instance so they can be read while still attached (VK_KHR_dynamic_rendering_local_read).
+				StageFlags |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+				AccessFlags |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+				Layout = VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ;
+			}
+			else
+			{
+				Layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			}
 			return;
 
 		case ERHIAccess::CopyDest:
@@ -861,9 +884,10 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 		{
 			
 			const bool bSupportsReadOnlyOptimal = (Texture == nullptr) || Texture->SupportsSampling();
+			const bool bSupportsLocalRead = Texture && Texture->SupportsRenderingLocalRead();
 
-			GetVkStageAndAccessFlags(ResourceState.AccessBefore, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, SrcStageMask, SrcAccessFlags, SrcLayout, true);
-			GetVkStageAndAccessFlags(ResourceState.AccessAfter, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, DstStageMask, DstAccessFlags, DstLayout, false);
+			GetVkStageAndAccessFlags(ResourceState.AccessBefore, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, bSupportsLocalRead, SrcStageMask, SrcAccessFlags, SrcLayout, true);
+			GetVkStageAndAccessFlags(ResourceState.AccessAfter, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, bSupportsLocalRead, DstStageMask, DstAccessFlags, DstLayout, false);
 
 			// Keep this hack around until we know we can always be running with UseDedicatedNonPixelAccess
 			if (!GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
@@ -1710,11 +1734,13 @@ void FVulkanPipelineBarrier::AddMemoryBarrier(VkAccessFlags InSrcAccessFlags, Vk
 
 void FVulkanPipelineBarrier::AddFullImageLayoutTransition(const FVulkanTexture& Texture, VkImageLayout SrcLayout, VkImageLayout DstLayout)
 {
-	const VkPipelineStageFlags SrcStageMask = GetVkStageFlagsForLayout(SrcLayout);
-	const VkPipelineStageFlags DstStageMask = GetVkStageFlagsForLayout(DstLayout);
+	const bool bIsDepthOrStencil = Texture.IsDepthOrStencilAspect();
 
-	const VkAccessFlags SrcAccessFlags = GetVkAccessMaskForLayout(SrcLayout);
-	const VkAccessFlags DstAccessFlags = GetVkAccessMaskForLayout(DstLayout);
+	const VkPipelineStageFlags SrcStageMask = GetVkStageFlagsForLayout(SrcLayout, bIsDepthOrStencil);
+	const VkPipelineStageFlags DstStageMask = GetVkStageFlagsForLayout(DstLayout, bIsDepthOrStencil);
+
+	const VkAccessFlags SrcAccessFlags = GetVkAccessMaskForLayout(SrcLayout, bIsDepthOrStencil);
+	const VkAccessFlags DstAccessFlags = GetVkAccessMaskForLayout(DstLayout, bIsDepthOrStencil);
 
 	const VkImageSubresourceRange SubresourceRange = MakeSubresourceRange(Texture.GetFullAspectMask());
 	if (Texture.IsDepthOrStencilAspect())
@@ -1729,54 +1755,16 @@ void FVulkanPipelineBarrier::AddFullImageLayoutTransition(const FVulkanTexture& 
 
 void FVulkanPipelineBarrier::AddImageLayoutTransition(VkImage Image, VkImageLayout SrcLayout, VkImageLayout DstLayout, const VkImageSubresourceRange& SubresourceRange)
 {
-	const VkPipelineStageFlags SrcStageMask = GetVkStageFlagsForLayout(SrcLayout);
-	const VkPipelineStageFlags DstStageMask = GetVkStageFlagsForLayout(DstLayout);
+	const bool bIsDepthOrStencil = VKHasAnyFlags(SubresourceRange.aspectMask, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
 
-	const VkAccessFlags SrcAccessFlags = GetVkAccessMaskForLayout(SrcLayout);
-	const VkAccessFlags DstAccessFlags = GetVkAccessMaskForLayout(DstLayout);
+	const VkPipelineStageFlags SrcStageMask = GetVkStageFlagsForLayout(SrcLayout, bIsDepthOrStencil);
+	const VkPipelineStageFlags DstStageMask = GetVkStageFlagsForLayout(DstLayout, bIsDepthOrStencil);
+
+	const VkAccessFlags SrcAccessFlags = GetVkAccessMaskForLayout(SrcLayout, bIsDepthOrStencil);
+	const VkAccessFlags DstAccessFlags = GetVkAccessMaskForLayout(DstLayout, bIsDepthOrStencil);
 
 	VkImageMemoryBarrier2& ImgBarrier = ImageBarriers.AddDefaulted_GetRef();
 	SetupImageBarrier(ImgBarrier, Image, SrcStageMask, DstStageMask, SrcAccessFlags, DstAccessFlags, SrcLayout, DstLayout, SubresourceRange);
-}
-
-void FVulkanPipelineBarrier::AddImageAccessTransition(const FVulkanTexture& Surface, ERHIAccess SrcAccess, ERHIAccess DstAccess, const VkImageSubresourceRange& SubresourceRange, VkImageLayout& InOutLayout)
-{
-	// This function should only be used for known states.
-	check(DstAccess != ERHIAccess::Unknown);
-	const bool bIsDepthStencil = Surface.IsDepthOrStencilAspect();
-	const bool bSupportsReadOnlyOptimal = Surface.SupportsSampling();
-
-	VkPipelineStageFlags ImgSrcStage, ImgDstStage;
-	VkAccessFlags SrcAccessFlags, DstAccessFlags;
-	VkImageLayout SrcLayout, DstLayout;
-	GetVkStageAndAccessFlags(SrcAccess, FRHITransitionInfo::EType::Texture, 0, bIsDepthStencil, bSupportsReadOnlyOptimal, ImgSrcStage, SrcAccessFlags, SrcLayout, true);
-	GetVkStageAndAccessFlags(DstAccess, FRHITransitionInfo::EType::Texture, 0, bIsDepthStencil, bSupportsReadOnlyOptimal, ImgDstStage, DstAccessFlags, DstLayout, false);
-
-	// If not compute, remove vertex pipeline bits as only compute updates vertex buffers
-	if (!(ImgSrcStage & VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
-	{
-		ImgDstStage &= ~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT | VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT);
-	}
-
-	if (SrcLayout == VK_IMAGE_LAYOUT_UNDEFINED)
-	{
-		SrcLayout = InOutLayout;
-		SrcAccessFlags = GetVkAccessMaskForLayout(SrcLayout);
-	}
-	else
-	{
-		ensure(SrcLayout == InOutLayout);
-	}
-
-	if (DstLayout == VK_IMAGE_LAYOUT_UNDEFINED)
-	{
-		DstLayout = VK_IMAGE_LAYOUT_GENERAL;
-	}
-
-	VkImageMemoryBarrier2& ImgBarrier = ImageBarriers.AddDefaulted_GetRef();
-	SetupImageBarrier(ImgBarrier, Surface.Image, ImgSrcStage, ImgDstStage, SrcAccessFlags, DstAccessFlags, SrcLayout, DstLayout, SubresourceRange);
-
-	InOutLayout = DstLayout;
 }
 
 void FVulkanPipelineBarrier::Execute(VkCommandBuffer CmdBuffer)

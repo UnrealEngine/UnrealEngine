@@ -896,7 +896,10 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanCommandListContext& C
 				}
 
 				checkf(ColorView, TEXT("Missing view pointer for color attachment %d."), ColorIndex);
-				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, ColorView->GetTextureView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+				// The descriptor layout must match the layout the attachment is in while the pass executes:
+				// local read under dynamic rendering, the input attachment reference layout otherwise.
+				const VkImageLayout ColorInputLayout = bHasDynamicRendering ? VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, ColorView->GetTextureView(), ColorInputLayout);
 			}
 			break;
 			case FVulkanShaderHeader::EAttachmentType::Depth:
