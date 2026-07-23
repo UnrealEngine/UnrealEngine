@@ -96,9 +96,11 @@ void FMassCharacterTransformNetSerializer::Pack(const void* Fragment, void* Slot
 	uint8* Out = static_cast<uint8*>(SlotBytes);
 
 	// Position: 22/22/20 signed cm biased to unsigned and packed into one uint64.
-	const uint64 UX = static_cast<uint64>(QuantizePosAxis(Frag->ReplicatedLocation.X, PosMinXY, PosMaxXY) + PosBiasXY);
-	const uint64 UY = static_cast<uint64>(QuantizePosAxis(Frag->ReplicatedLocation.Y, PosMinXY, PosMaxXY) + PosBiasXY);
-	const uint64 UZ = static_cast<uint64>(QuantizePosAxis(Frag->ReplicatedLocation.Z, PosMinZ, PosMaxZ) + PosBiasZ);
+	// Bias in the signed 64-bit domain before the unsigned cast: the quantized axis can be negative, and
+	// widening the operands (not just the result) keeps the add out of 32-bit range.
+	const uint64 UX = static_cast<uint64>(static_cast<int64>(QuantizePosAxis(Frag->ReplicatedLocation.X, PosMinXY, PosMaxXY)) + PosBiasXY);
+	const uint64 UY = static_cast<uint64>(static_cast<int64>(QuantizePosAxis(Frag->ReplicatedLocation.Y, PosMinXY, PosMaxXY)) + PosBiasXY);
+	const uint64 UZ = static_cast<uint64>(static_cast<int64>(QuantizePosAxis(Frag->ReplicatedLocation.Z, PosMinZ, PosMaxZ)) + PosBiasZ);
 	WriteUInt64LE(UX | (UY << 22) | (UZ << 44), Out);
 
 	// Non-finite yaw maps to 0, matching the position/velocity quantizers.
