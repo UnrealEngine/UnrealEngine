@@ -360,7 +360,7 @@ namespace UE::UAF::Editor
 				{
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					const TSharedPtr<Editor::FSetBindingEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetBindingEditor_SetDragDropOp>();
+					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
@@ -370,13 +370,13 @@ namespace UE::UAF::Editor
 				})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FListItemPtr TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<Editor::FSetBindingEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetBindingEditor_SetDragDropOp>();
+					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
 
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 						
-						SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->SetGuid);
+						SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->Sets[0].SetGuid);
 					
 						return FReply::Handled();
 					}

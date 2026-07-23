@@ -211,6 +211,49 @@ bool UAbstractSkeletonSetCollection::ReparentSet(const FUAFSetGuid& SetGuid, con
 	return true;
 }
 
+bool UAbstractSkeletonSetCollection::ReorderSiblingSets(const FUAFSetGuid& SetA, EOrdering Ordering, const FUAFSetGuid& SetB)
+{
+	if (!HasSet(SetA) || !HasSet(SetB))
+	{
+		return false;
+	}
+
+	if (!IsSiblingOf(SetA, SetB))
+	{
+		return false;
+	}
+
+	const int32 IndexA = GetSetIndex(SetA);
+	const int32 IndexB = GetSetIndex(SetB);
+
+	Modify();
+
+	// Remove SetA from its current position, adjusting SetB's index if needed
+	const FUAFSet SetACopy = Sets[IndexA];
+	Sets.RemoveAt(IndexA);
+
+	const int32 AdjustedIndexB = (IndexA < IndexB) ? IndexB - 1 : IndexB;
+
+	if (Ordering == EOrdering::Before)
+	{
+		Sets.Insert(SetACopy, AdjustedIndexB);
+	}
+	else
+	{
+		Sets.Insert(SetACopy, AdjustedIndexB + 1);
+	}
+
+	// SortSetHierarchy uses the relative order of siblings in Sets to determine
+	// children order, so this will correctly rebuild the full topological order
+	SortSetHierarchy();
+
+#if WITH_EDITOR
+	OnSetsChanged.Broadcast();
+#endif
+
+	return true;
+}
+
 const TArrayView<const FUAFSet> UAbstractSkeletonSetCollection::GetSetHierarchy() const
 {
 	return Sets;
@@ -286,6 +329,20 @@ bool UAbstractSkeletonSetCollection::IsDescendantOf(const FUAFSetGuid& SetGuid, 
 	}
 
 	return false;
+}
+
+bool UAbstractSkeletonSetCollection::IsSiblingOf(const FUAFSetGuid& SetGuid, const FUAFSetGuid& SiblingSetGuid) const
+{
+	if (SetGuid == SiblingSetGuid)
+	{
+		return false;
+	}
+
+	const FUAFSet* Set = FindSet(SetGuid);
+	const FUAFSet* SiblingSet = FindSet(SiblingSetGuid);
+	check(Set && SiblingSet); // Guids are not owned by this set collection
+
+	return Set->ParentGuid == SiblingSet->ParentGuid;
 }
 
 FName UAbstractSkeletonSetCollection::FindSetName(const FUAFSetGuid& SetGuid) const
