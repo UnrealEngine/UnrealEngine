@@ -45,6 +45,7 @@
 #include "Engine/Texture2D.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/ObjectSaveContext.h"
 #include "Math/Float16Color.h"
 #include "Kismet/GameplayStatics.h"
 #include "Landscape.h"
@@ -262,6 +263,23 @@ void UShallowWaterRiverComponent::PostLoad()
 	}
 #endif
 
+#if WITH_EDITOR
+	// Render-time normal path: drop a baked normal texture left over from an earlier bake made with
+	// "Use Normal Map Texture" enabled. Nothing samples it when bUseNormalMapVirtualTexture is false
+	// (the render bindings pass an empty texture), so it is dead weight that still cooks until cleared.
+	// It is referenced from two places that both cook: this property, and RiverSimSystem's persistent
+	// override store (bound by an earlier Bake()/Rebuild() and re-saved with the RF_Public sim, since a
+	// baked-state river does not Rebuild on load). Clear both so a resave - and any cook - drops it.
+	if (!bUseNormalMapVirtualTexture)
+	{
+		if (RiverSimSystem != nullptr)
+		{
+			RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), nullptr);
+		}
+		BakedWaterSurfaceNormalTexture = nullptr;
+	}
+#endif
+
 	// ensure all baked textures are virtual for backwards compatibility
 	ConvertToVirtualTextures();
 
@@ -426,6 +444,38 @@ void UShallowWaterRiverComponent::OnUnregister()
 }
 
 #if WITH_EDITOR
+
+void UShallowWaterRiverComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// Keep editor/live-sim-only data out of cooked packages. RiverSimSystem is RF_Public (it must exist
+	// at runtime for secondary effects), so its OverrideParameters store cooks - and every UObject it
+	// references is harvested into the package. Clear the refs that must not ship.
+	if (ObjectSaveContext.IsCooking())
+	{
+		if (RiverSimSystem != nullptr)
+		{
+			// SimPaintTexture is the editor-only painted sim input, bound into the sim's override store by
+			// Rebuild() for the live editor sim. The component is inactive during cook, so SetVariableTexture
+			// writes to the persistent store - nulling it overwrites the harvested ref. Rebuild() re-binds it
+			// on the next edit, so this is cook-only.
+			RiverSimSystem->SetVariableTexture(FName("SimPaintTexture"), nullptr);
+		}
+
+		// Un-resaved assets on the render-time normal path can still carry a stale baked normal (PostLoad
+		// clears it, but only takes effect on the next resave). Drop it here - property and sim override
+		// both - so it never cooks even when the asset hasn't been resaved.
+		if (!bUseNormalMapVirtualTexture)
+		{
+			if (RiverSimSystem != nullptr)
+			{
+				RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), nullptr);
+			}
+			BakedWaterSurfaceNormalTexture = nullptr;
+		}
+	}
+}
 
 void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

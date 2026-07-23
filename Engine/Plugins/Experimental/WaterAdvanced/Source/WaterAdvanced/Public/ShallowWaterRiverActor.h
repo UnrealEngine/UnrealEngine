@@ -357,6 +357,9 @@ public:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
+	/** Strip editor/live-sim-only data (painted sim input, stale render-time-path normal) from cooked packages. */
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+
 	UFUNCTION()
 	UE_API void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
 
