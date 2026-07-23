@@ -145,7 +145,7 @@ namespace uba
 		TString depsDumpFile;
 		TString timingsDumpFile;
 		bool rebuild = false;
-		bool checkUpToDate = false; // TEMPORARY: up-to-date check disabled
+		bool checkUpToDate = true;
 		bool verbose = false;
 		bool noShowIncludes = true;
 		bool toolCommands = false;
