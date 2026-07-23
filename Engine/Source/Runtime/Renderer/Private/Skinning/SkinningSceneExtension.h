@@ -271,10 +271,10 @@ private:
 private:
 	bool GetHeaderFromMeshObject(const FSkeletalMeshObject* MeshObject, FHeaderData*& OutHeaderData, int32& OutPrimitiveIndex);
 
-	FSpanAllocator BoneMapAllocator;
-	FSpanAllocator BoneHierarchyAllocator;
-	FSpanAllocator ObjectSpaceAllocator;
-	FSpanAllocator TransformAllocator;
+	FSkinningSpanAllocator BoneMapAllocator;
+	FSkinningSpanAllocator BoneHierarchyAllocator;
+	FSkinningSpanAllocator ObjectSpaceAllocator;
+	FSkinningSpanAllocator TransformAllocator;
 	FSpanAllocator BatchIndexAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
 	TSet<int32> AllocatedHeaderDataIndices;

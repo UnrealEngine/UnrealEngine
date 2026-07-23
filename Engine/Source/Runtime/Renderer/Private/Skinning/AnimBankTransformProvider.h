@@ -183,7 +183,7 @@ private:
 	TArray<FSequence*> SequencesToUpload;
 	TArray<FMapping*> MappingsToUpload;
 
-	FSpanAllocator SequenceTransformAllocator;
+	FSkinningSpanAllocator SequenceTransformAllocator;
 	FRDGAsyncScatterUploadBuffer SequenceTransformUploadBuffer;
 	TPersistentByteAddressBuffer<FSequenceTransform> SequenceTransformPersistentBuffer;
 	

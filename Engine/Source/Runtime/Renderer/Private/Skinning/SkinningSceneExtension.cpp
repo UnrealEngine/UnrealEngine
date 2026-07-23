@@ -918,7 +918,7 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	if (!bForceDefrag)
 	{
 		// Check to force a defrag for fragmented buffers that have primitives that failed to allocate from them
-		auto BufferHasHoles = [](const FSpanAllocator& Allocator) { return Allocator.GetNumFreeSpans() > 0; };
+		auto BufferHasHoles = [](const FSkinningSpanAllocator& Allocator) { return Allocator.GetNumFreeSpans() > 0; };
 		bForceDefrag =
 			(EnumHasAnyFlags(OverflowedSinceLastUpdate, ESkinningBufferOverflow::ObjectSpace) && BufferHasHoles(ObjectSpaceAllocator)) ||
 			(EnumHasAnyFlags(OverflowedSinceLastUpdate, ESkinningBufferOverflow::Hierarchy)   && BufferHasHoles(BoneHierarchyAllocator)) ||

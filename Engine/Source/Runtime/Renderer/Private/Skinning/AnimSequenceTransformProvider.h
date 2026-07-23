@@ -445,19 +445,19 @@ private:
 	TSet<FAnimCompactBoneTable*> AnimCompactBoneTablesToUpload;
 	TSet<FProxyUserData*> ProxyUserDatasToUpload;
 
-	FSpanAllocator SequenceTransformAllocator;
+	FSkinningSpanAllocator SequenceTransformAllocator;
 	FRDGAsyncScatterUploadBuffer SequenceTransformUploadBuffer;
 	TPersistentStructuredBuffer<FVector4f> SequenceTransformPersistentBuffer;
 
-	FSpanAllocator RetargetingDataAllocator;
+	FSkinningSpanAllocator RetargetingDataAllocator;
 	FRDGAsyncScatterUploadBuffer RetargetingDataUploadBuffer;
 	TPersistentByteAddressBuffer<UE::HLSL::FBoneRetargetingData> RetargetingDataPersistentBuffer;
 
-	FSpanAllocator BoneHierarchyAllocator;
+	FSkinningSpanAllocator BoneHierarchyAllocator;
 	FRDGAsyncScatterUploadBuffer BoneHierarchyUploadBuffer;
 	TPersistentByteAddressBuffer<UE::HLSL::FBoneHierarchyData> BoneHierarchyPersistentBuffer;
 
-	FSpanAllocator BoneMaskAllocator;
+	FSkinningSpanAllocator BoneMaskAllocator;
 	TPersistentByteAddressBuffer<float> BoneMaskPersistentBuffer;
 	FRDGAsyncScatterUploadBuffer BoneMaskUploadBuffer;
 
