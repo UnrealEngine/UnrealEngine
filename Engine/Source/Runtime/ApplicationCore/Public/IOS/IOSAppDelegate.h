@@ -70,6 +70,10 @@ public:
 	/** Remove a previously processed push notification filter */
 	static void RemovePushNotificationFilter(FDelegateHandle Handle);
 
+	/* Broadcast when a Remote Notification is received */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRemoteNotificationReceived, NSDictionary*);
+	static FOnRemoteNotificationReceived OnRemoteNotificationReceived;
+
 	/** INTERNAL - check if a push notification payload passes all registered filters */
 	static bool PassesPushNotificationFilters(NSDictionary* Payload);
 

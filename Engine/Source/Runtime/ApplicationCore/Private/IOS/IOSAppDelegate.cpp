@@ -72,6 +72,7 @@ extern bool GShowSplashScreen;
 FIOSCoreDelegates::FOnOpenURL FIOSCoreDelegates::OnOpenURL;
 FIOSCoreDelegates::FOnWillResignActive FIOSCoreDelegates::OnWillResignActive;
 FIOSCoreDelegates::FOnDidBecomeActive FIOSCoreDelegates::OnDidBecomeActive;
+FIOSCoreDelegates::FOnRemoteNotificationReceived FIOSCoreDelegates::OnRemoteNotificationReceived;
 TArray<FIOSCoreDelegates::FFilterDelegateAndHandle> FIOSCoreDelegates::PushNotificationFilters;
 
 static uint GEnabledAudioFeatures[(uint8)EAudioFeature::NumFeatures];
@@ -2058,7 +2059,8 @@ extern double GCStartTime;
 -(void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
 {
 	UE_LOGF(LogTemp, Display, "Received RemoteNotification");
-	completionHandler(UIBackgroundFetchResultNoData);
+	FIOSCoreDelegates::OnRemoteNotificationReceived.Broadcast(userInfo);
+	completionHandler(UIBackgroundFetchResultNewData);
 }
 
 - (void)application:(UIApplication *)application didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken
