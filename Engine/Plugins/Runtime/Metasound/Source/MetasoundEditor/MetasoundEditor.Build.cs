@@ -48,6 +48,7 @@ namespace UnrealBuildTool.Rules
 					"AudioEditor",
 					"AudioMixer",
 					"AudioWidgets",
+					"AudioWidgetsCore",
 					"AssetDefinition",
 					"ClassViewer",
 					"ContentBrowser",

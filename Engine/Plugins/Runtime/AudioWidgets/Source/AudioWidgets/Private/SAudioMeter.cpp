@@ -60,6 +60,11 @@ bool SAudioMeter::ComputeVolatility() const
 	return AudioMeterWidget->ComputeVolatility();
 }
 
+FReply SAudioMeter::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return AudioMeterWidget->OnMouseButtonUp(MyGeometry, MouseEvent);
+}
+
 void SAudioMeter::SetMeterChannelInfo(const TAttribute<TArray<FMeterChannelInfo>>& InMeterChannelInfo)
 {
     AudioMeterWidget->SetMeterChannelInfo(SAudioMeterPrivate::ConvertMeterChannelInfoAttribute(InMeterChannelInfo));
@@ -108,4 +113,19 @@ void SAudioMeter::SetMeterScaleColor(FSlateColor InMeterScaleColor)
 void SAudioMeter::SetMeterScaleLabelColor(FSlateColor InMeterScaleLabelColor)
 {
 	AudioMeterWidget->SetMeterScaleLabelColor(InMeterScaleLabelColor);
+}
+
+void SAudioMeter::SetDisplayOptions(const FAudioMeterDisplayOptions& InDisplayOptions)
+{
+	AudioMeterWidget->SetDisplayOptions(InDisplayOptions);
+}
+
+void SAudioMeter::SetEnableContextMenu(const bool bInEnableContextMenu)
+{
+	AudioMeterWidget->SetEnableContextMenu(bInEnableContextMenu);
+}
+
+void SAudioMeter::SetOnDisplayOptionsChanged(const SAudioMeterWidget::FOnDisplayOptionsChanged& InOnDisplayOptionsChanged)
+{
+	AudioMeterWidget->SetOnDisplayOptionsChanged(InOnDisplayOptionsChanged);
 }

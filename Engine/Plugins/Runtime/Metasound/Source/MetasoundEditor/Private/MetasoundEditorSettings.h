@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioMeterDisplayOptions.h"
 #include "AudioSpectrogram.h"
 #include "AudioSpectrumAnalyzer.h"
 #include "LoudnessMeterRackUnitSettings.h"
@@ -271,6 +272,10 @@ public:
 	/** Settings for metasound output loudness meter widget */
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ShowOnlyInnerProperties))
 	FLoudnessMeterRackUnitSettings LoudnessMeterSettings;
+
+	// Settings for metasound output meter widget
+	UPROPERTY(EditAnywhere, config, Category = Meter, meta = (ShowOnlyInnerProperties))
+	FAudioMeterDisplayOptions MeterSettings;
 
 	/** Widget type to show on input nodes by default */
 	UPROPERTY(EditAnywhere, config, Category = General)

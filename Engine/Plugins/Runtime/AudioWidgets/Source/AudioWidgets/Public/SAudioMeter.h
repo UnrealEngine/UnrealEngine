@@ -5,6 +5,7 @@
 #include "AudioMeterStyle.h"
 #include "AudioMeterTypes.h"
 #include "AudioWidgetsStyle.h"
+#include "SAudioMeterWidget.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -111,6 +112,10 @@ public:
 	UE_API void SetMeterScaleColor(FSlateColor InMeterScaleColor);
 	UE_API void SetMeterScaleLabelColor(FSlateColor InMeterScaleLabelColor);
 
+	UE_API void SetDisplayOptions(const FAudioMeterDisplayOptions& InDisplayOptions);
+	UE_API void SetEnableContextMenu(bool bInEnableContextMenu);
+	UE_API void SetOnDisplayOptionsChanged(const SAudioMeterWidget::FOnDisplayOptionsChanged& InOnDisplayOptionsChanged);
+
 public:
 
 	// SWidget overrides
@@ -118,6 +123,7 @@ public:
 	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	UE_API virtual bool ComputeVolatility() const override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 protected:
 	

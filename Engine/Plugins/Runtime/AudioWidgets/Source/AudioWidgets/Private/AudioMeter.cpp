@@ -2,8 +2,10 @@
 
 #include "AudioMeter.h"
 
+#include "AudioAnalyzerRackUnitSettingsHelper.h"
 #include "AudioBusSubsystem.h"
 #include "AudioMaterialSlate/SAudioMaterialMeter.h"
+#include "AudioMeterDisplayOptions.h"
 #include "AudioMixerDevice.h"
 #include "AudioWidgetsStyle.h"
 #include "Engine/Engine.h"
@@ -340,7 +342,29 @@ namespace AudioWidgets
 		else
 		{
 			const FAudioMeterDefaultColorStyle& MeterDefaultColorStyle = Params.StyleSet->GetWidgetStyle<FAudioMeterDefaultColorStyle>("AudioMeter.DefaultColorStyle");
-			return MakeShared<FAudioMeter>(Params.AudioBusInfo.GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, Params.AudioBusInfo.AudioBus, &MeterDefaultColorStyle);
+			const TSharedRef<FAudioMeter> AudioMeterRackUnit = MakeShared<FAudioMeter>(Params.AudioBusInfo.GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, Params.AudioBusInfo.AudioBus, &MeterDefaultColorStyle);
+
+			const TSharedRef<SAudioMeter> MeterWidget = AudioMeterRackUnit->GetWidget();
+			MeterWidget->SetEnableContextMenu(true);
+
+			// Bind display options persistence when the host editor settings class provides a "MeterSettings" property; without one the menu still works but does not persist
+			if (Params.EditorSettingsClass)
+			{
+				const FStructProperty* const MeterSettingsProperty = CastField<FStructProperty>(Params.EditorSettingsClass->FindPropertyByName("MeterSettings"));
+				if (MeterSettingsProperty && MeterSettingsProperty->Struct == StaticStruct<FAudioMeterDisplayOptions>())
+				{
+					const TRackUnitSettingsHelper<FAudioMeterDisplayOptions> SettingsHelper(*MeterSettingsProperty);
+
+					MeterWidget->SetDisplayOptions(SettingsHelper.GetRackUnitSettings());
+					MeterWidget->SetOnDisplayOptionsChanged(SAudioMeterWidget::FOnDisplayOptionsChanged::CreateLambda([SettingsHelper](const FAudioMeterDisplayOptions& InDisplayOptions)
+					{
+						SettingsHelper.GetRackUnitSettings() = InDisplayOptions;
+						SettingsHelper.SaveConfig();
+					}));
+				}
+			}
+
+			return AudioMeterRackUnit;
 		}
 	}
 } // namespace AudioWidgets
