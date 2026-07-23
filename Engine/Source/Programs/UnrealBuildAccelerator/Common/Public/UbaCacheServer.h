@@ -95,6 +95,7 @@ namespace uba
 		bool RunBucketMaintenance(Bucket& bucket, bool allowSave, bool forceAllSteps);
 		void QueueBucketMaintenance(Bucket& bucket);
 		bool BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime);
+		void RebuildBucketCasRefs(Bucket& bucket); // Parallel refcount rebuild after bucket deserialize
 		CasKey GetNormalizedCasKey(Bucket& bucket, u32 casKeyOffset);
 		bool AddCacheEntryRefs(Bucket& bucket, CacheEntries& cacheEntries, CacheEntry& entry, u32 clientId);
 		void ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys);

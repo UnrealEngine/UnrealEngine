@@ -161,7 +161,7 @@ namespace uba
 		return true;
 	}
 
-	bool CacheEntries::ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion, StorageImpl& storage, CompactCasKeyTable& table)
+	bool CacheEntries::ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion)
 	{
 		if (databaseVersion == 3)
 		{
@@ -188,9 +188,6 @@ namespace uba
 				cacheEntry.outputCasKeyOffsets.resize(outputSize);
 				reader.ReadBytes(cacheEntry.outputCasKeyOffsets.data(), outputSize);
 			}
-
-			for (auto& entry : entries)
-				PopulateInputCasRefs(entry, storage, table);
 
 			return true;
 		}
@@ -255,9 +252,8 @@ namespace uba
 			reader.Skip(count * sizeof(u32));
 		}
 
-		if (databaseVersion < 10)
-			for (auto& entry : entries)
-				PopulateInputCasRefs(entry, storage, table);
+		// Pre-v10 entries keep an empty input ref ledger. That is safe - refs are release-symmetry bookkeeping
+		// and inputs never need the cas content; entries stored from now on record their refs
 
 		return true;
 	}
@@ -718,38 +714,6 @@ namespace uba
 			}
 		}
 		return true;
-	}
-
-	void CacheEntries::PopulateInputCasRefs(CacheEntry& entry, StorageImpl& storage, CompactCasKeyTable& table)
-	{
-		StackBinaryWriter<256*1024> refWriter;
-
-		auto handleOffset = [&](u32 casKeyOffset)
-			{
-				CasKey casKey;
-				table.GetKey(casKey, casKeyOffset);
-				if (IsExecutable(casKey))
-					casKey = AsExecutable(casKey, false);
-				if (storage.HasBeenSeen(casKey))
-					refWriter.Write7BitEncoded(casKeyOffset);
-			};
-
-		BinaryReader extraReader(entry.extraInputCasKeyOffsets);
-		while (extraReader.GetLeft())
-			handleOffset(u32(extraReader.Read7BitEncoded()));
-
-		BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
-		while (rangeReader.GetLeft())
-		{
-			u64 begin = rangeReader.Read7BitEncoded();
-			u64 end = rangeReader.Read7BitEncoded();
-			BinaryReader inputReader(sharedInputCasKeyOffsets.data(), begin, end);
-			while (inputReader.GetLeft())
-				handleOffset(u32(inputReader.Read7BitEncoded()));
-		}
-
-		entry.inputCasRefs.resize(refWriter.GetPosition());
-		memcpy(entry.inputCasRefs.data(), refWriter.GetData(), refWriter.GetPosition());
 	}
 
 	void CacheEntries::Flatten(Vector<u8>& out, const CacheEntry& entry)

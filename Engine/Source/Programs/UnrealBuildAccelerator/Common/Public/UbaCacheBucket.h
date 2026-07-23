@@ -54,7 +54,7 @@ namespace uba
 			Atomic<u64> totalCacheEntryCount;
 		};
 
-		bool Load(Logger& logger, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats, StorageServer& storage);
+		bool Load(Logger& logger, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats);
 		bool Validate(Logger& logger, WorkManager& workManager);
 	};
 }

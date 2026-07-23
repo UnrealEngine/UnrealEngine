@@ -315,7 +315,8 @@ namespace uba
 			while (bucketCount--)
 			{
 				Bucket& bucket = GetBucket(reader.ReadU64(), TC("Loading"));
-				bucket.Load(m_logger, reader, databaseVersion, stats, m_storage);
+				if (bucket.Load(m_logger, reader, databaseVersion, stats))
+					RebuildBucketCasRefs(bucket);
 			}
 		}
 		else
@@ -351,9 +352,12 @@ namespace uba
 					BinaryReader reader(bucketFile.GetData(), 0, bucketFile.GetSize());
 					u32 bucketVersion = reader.ReadU32();
 
-					if (bucket.Load(m_logger, reader, bucketVersion, stats, m_storage))
+					if (bucket.Load(m_logger, reader, bucketVersion, stats))
 						if (!validateBuckets || bucket.Validate(m_logger, m_server))
+						{
+							RebuildBucketCasRefs(bucket);
 							return;
+						}
 
 					bucketFile.Close();
 
@@ -369,6 +373,11 @@ namespace uba
 
 		}
 
+		u64 totalEntries = 0;
+		for (auto& kv : m_buckets)
+			totalEntries += kv.second.totalEntryCount;
+		m_totalEntryCount = totalEntries;
+
 		u64 duration = GetTime() - startTime;
 		m_logger.Detail(TC("Database loaded from %s (v%u)  in %s (%llu bucket(s) containing %s paths, %s keys, %s cache entries)"), fileName.data, databaseVersion, TimeToText(duration).str, m_buckets.size(), BytesToText(stats.totalPathTableSize).str, BytesToText(stats.totalCasKeyTableSize).str, CountToText(stats.totalCacheEntryCount.load()).str);
 		return true;
@@ -376,7 +385,7 @@ namespace uba
 
 	CacheBucket::CacheBucket(u64 id, u32 version) : m_pathTable(IsCaseInsensitive(id), 0, 0, version), m_id(id) {}
 
-	bool CacheBucket::Load(Logger& logger, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats, StorageServer& storage)
+	bool CacheBucket::Load(Logger& logger, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats)
 	{
 		if (databaseVersion != CacheFileVersion)
 			needsSave = true;
@@ -408,38 +417,57 @@ namespace uba
 		u32 entryLookupCount = reader.ReadU32();
 		m_cacheEntryLookup.reserve(entryLookupCount);
 
-		auto getNormalizedKey = [&](u32 casKeyOffset)
-			{
-				CasKey casKey;
-				m_casKeyTable.GetKey(casKey, casKeyOffset);
-				if (IsExecutable(casKey))
-					casKey = AsExecutable(casKey, false);
-				return casKey;
-			};
-
-		u32 droppedEntryCount = 0;
-
 		while (entryLookupCount--)
 		{
 			auto insres = m_cacheEntryLookup.try_emplace(reader.ReadCasKey());
 			UBA_ASSERT(insres.second);
 			auto& cacheEntries = insres.first->second;
-			cacheEntries.ReadFromDisk(logger, reader, databaseVersion, storage, m_casKeyTable);
+			cacheEntries.ReadFromDisk(logger, reader, databaseVersion);
 
-			// One lock for the whole entry list; safe to hold since nothing can drop cas during load
-			SCOPED_READ_LOCK(storage.m_casLookupLock, refLock);
+			for (auto& entry : cacheEntries.entries)
+			{
+				u64 used = entry.lastUsedTime ? entry.lastUsedTime : entry.creationTime;
+				if (used > lastUsedTime) // lastUsedTime is not persisted per bucket; rebuild from entry times
+					lastUsedTime = used;
+			}
+			totalEntryCount += cacheEntries.entries.size();
+		}
+
+		outStats.totalCacheEntryCount += totalEntryCount;
+		return true;
+	}
+
+	// Refcounts are not persisted; rebuilt from entry outputs and recorded input refs after deserialize.
+	// Runs a parallel pass over the entry lookup since large buckets have millions of entries
+	void CacheServer::RebuildBucketCasRefs(Bucket& bucket)
+	{
+		Atomic<u64> droppedEntryCount;
+		m_server.ParallelFor<100>(m_server.GetWorkerCount(), bucket.m_cacheEntryLookup, [&, keptOffsets = Vector<u32>(), takenOutputs = Vector<u32>()](const WorkContext&, auto& li) mutable
+		{
+			auto getNormalizedKey = [&](u32 casKeyOffset)
+				{
+					CasKey casKey;
+					bucket.m_casKeyTable.GetKey(casKey, casKeyOffset);
+					if (IsExecutable(casKey))
+						casKey = AsExecutable(casKey, false);
+					return casKey;
+				};
+
+			CacheEntries& cacheEntries = li->second;
+
+			// One lock per entry list; shared with the other workers. Safe to hold since nothing can drop cas during load
+			SCOPED_READ_LOCK(m_storage.m_casLookupLock, refLock);
 			for (auto entryIt = cacheEntries.entries.begin(); entryIt != cacheEntries.entries.end();)
 			{
 				auto& entry = *entryIt;
 
-				// Refcounts are not persisted; rebuild them from entry outputs and recorded input refs
 				bool outputMissing = false;
-				Vector<u32> takenOutputs;
+				takenOutputs.clear();
 				BinaryReader outputsReader(entry.outputCasKeyOffsets);
 				while (outputsReader.GetLeft())
 				{
 					u32 casKeyOffset = u32(outputsReader.Read7BitEncoded());
-					if (!storage.AddCacheRefNoLock(getNormalizedKey(casKeyOffset)))
+					if (!m_storage.AddCacheRefNoLock(getNormalizedKey(casKeyOffset)))
 					{
 						outputMissing = true;
 						break;
@@ -450,27 +478,23 @@ namespace uba
 				if (outputMissing) // Output cas vanished while server was down; entry can never serve a fetch
 				{
 					for (u32 casKeyOffset : takenOutputs) // zero-ref cas is picked up by the periodic gc
-						storage.ReleaseCacheRefNoLock(getNormalizedKey(casKeyOffset));
+						m_storage.ReleaseCacheRefNoLock(getNormalizedKey(casKeyOffset));
 					if (entryIt->id == cacheEntries.primaryId)
 						cacheEntries.primaryId = ~0u;
 					entryIt = cacheEntries.entries.erase(entryIt);
 					++droppedEntryCount;
-					hasDeletedEntries = true; // tables now hold unused offsets; first maintenance compacts
-					needsSave = true;
+					bucket.hasDeletedEntries = true; // tables now hold unused offsets; first maintenance compacts
+					bucket.needsSave = true;
 					continue;
 				}
 
-				u64 used = entry.lastUsedTime ? entry.lastUsedTime : entry.creationTime;
-				if (used > lastUsedTime) // lastUsedTime is not persisted per bucket; rebuild from entry times
-					lastUsedTime = used;
-
 				BinaryReader refsReader(entry.inputCasRefs);
-				Vector<u32> keptOffsets;
+				keptOffsets.clear();
 				u64 keptRefsSize = 0;
 				while (refsReader.GetLeft())
 				{
 					u32 casKeyOffset = u32(refsReader.Read7BitEncoded());
-					if (!storage.AddCacheRefNoLock(getNormalizedKey(casKeyOffset)))
+					if (!m_storage.AddCacheRefNoLock(getNormalizedKey(casKeyOffset)))
 						continue;
 					keptOffsets.push_back(casKeyOffset);
 					keptRefsSize += Get7BitEncodedCount(casKeyOffset);
@@ -481,20 +505,18 @@ namespace uba
 					BinaryWriter keptWriter(entry.inputCasRefs.data(), 0, keptRefsSize);
 					for (u32 casKeyOffset : keptOffsets)
 						keptWriter.Write7BitEncoded(casKeyOffset);
-					needsSave = true;
+					bucket.needsSave = true;
 				}
 
 				++entryIt;
 			}
+		}, TCV("RebuildCasRefs"));
 
-			totalEntryCount += cacheEntries.entries.size();
+		if (u64 dropped = droppedEntryCount.load())
+		{
+			bucket.totalEntryCount -= Min(bucket.totalEntryCount, dropped);
+			m_logger.Detail(TC("  Bucket %u dropped %llu cache entries with missing output cas while loading"), bucket.index, dropped);
 		}
-
-		if (droppedEntryCount)
-			logger.Detail(TC("  Dropped %u cache entries with missing output cas while loading bucket"), droppedEntryCount);
-
-		outStats.totalCacheEntryCount += totalEntryCount;
-		return true;
 	}
 
 	bool CacheBucket::Validate(Logger& logger, WorkManager& workManager)

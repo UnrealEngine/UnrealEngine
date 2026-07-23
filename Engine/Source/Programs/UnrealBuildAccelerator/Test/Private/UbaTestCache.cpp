@@ -145,7 +145,7 @@ namespace uba
 		#endif
 		fa.OpenMemoryRead();
 		BinaryReader fileReader(fa.GetData(), 0, fa.GetSize());
-		entries.ReadFromDisk(logger, fileReader, 9, *storageImpl, *cckt);
+		entries.ReadFromDisk(logger, fileReader, 9);
 		fa.Close();
 		//UpdateEntries(0);
 		for (auto& entry : entries.entries)

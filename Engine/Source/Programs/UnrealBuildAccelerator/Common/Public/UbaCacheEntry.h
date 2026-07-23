@@ -50,7 +50,7 @@ namespace uba
 		u64 GetEntrySize(CacheEntry& entry, u32 clientVersion, bool toDisk);
 		u64 GetTotalSize(u32 clientVersion, bool toDisk);
 		bool Write(BinaryWriter& writer, u32 clientVersion, bool toDisk);
-		bool ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion, StorageImpl& storage, CompactCasKeyTable& table);
+		bool ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion);
 		void BuildInputs(CacheEntry& entry, const Set<u32>& inputs);
 		void UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3);
 		bool Validate(Logger& logger);
@@ -64,7 +64,6 @@ namespace uba
 		template<typename Container>
 		void BuildRangesFromExcludedT(CacheEntry& entry, const Container& sortedExcludedInputs);
 
-		void PopulateInputCasRefs(CacheEntry& entry, StorageImpl& storage, CompactCasKeyTable& table);
 	};
 
 
