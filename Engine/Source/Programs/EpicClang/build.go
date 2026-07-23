@@ -147,6 +147,7 @@ var (
 		WindowsKitLibUmArm64:   "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/lib/10.0.22621.0/um/arm64",
 		CMakeBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/CMake/bin",
 		NinjaBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/ninja-build",
+		UbaBin:                 "${ProjectRoot}/Engine/Binaries/Win64/UnrealBuildAccelerator/x64",
 		PythonBin:              "${ProjectRoot}/Engine/Binaries/ThirdParty/Python3/Win64",
 		LinuxDeployDir:         "${ProjectRoot}/Engine/Binaries/Linux/EpicClang",
 		WindowsDeployDir:       "${ProjectRoot}/Engine/Binaries/Win64/EpicClang",
@@ -254,6 +255,7 @@ type RootPaths struct {
 	WindowsKitLibUmArm64   string
 	CMakeBin               string
 	NinjaBin               string
+	UbaBin                 string
 	PythonBin              string
 	LinuxDeployDir         string
 	WindowsDeployDir       string
@@ -337,6 +339,7 @@ flags:
 	llvmVersionsToBuildStr := flag.String("version", "all", "a comma separated list of LLVM versions to build/test/deploy. Possible versions: "+fmt.Sprint(allLLVMVersions))
 	forceDeploy := flag.Bool("force-deploy", false, "deploy even if the build type is not RELEASE")
 	skipP4Reconcile := flag.Bool("skip-p4-reconcile", false, "skip the p4 reconcile and file-type steps in deploy; use when a later step (e.g. the BuildGraph <Reconcile> task) owns p4 submission")
+	useUBA := flag.Bool("uba", false, "distribute the ninja build/install step via UbaNinja.exe")
 	flag.Parse()
 
 	// Parse llvmVersionsToBuildStr.
@@ -421,14 +424,16 @@ flags:
 		}
 	}
 
-	// Paths that are only needed for a specific host toolchain and so must not
-	// gate a build that does not target that host. These are validated lazily
-	// by the build step that consumes them (see buildClang's Windows arm64
-	// branch) rather than being required to exist for every invocation.
+	// Paths that are only needed for a specific mode or host toolchain and so must
+	// not gate a build that does not use them. These are validated lazily by the
+	// step that consumes them (see buildClang's Windows arm64 branch, and the -uba
+	// UbaNinja.exe check below) rather than being required to exist for every
+	// invocation.
 	optionalPaths := map[string]bool{
 		"VSLibArm64":             true,
 		"WindowsKitLibUcrtArm64": true,
 		"WindowsKitLibUmArm64":   true,
+		"UbaBin":                 true,
 	}
 
 	// Check all paths use forward slashes and that the required ones exist.
@@ -447,12 +452,19 @@ flags:
 		return err
 	}
 
+	// Validate UbaNinja.exe only when -uba is requested, so the binary being
+	// absent never blocks a normal local build.
+	if *useUBA && !isFile(tools.ubaNinja) {
+		return fmt.Errorf("-uba requested but UbaNinja.exe not found at '%v'", tools.ubaNinja)
+	}
+
 	// Construct the builder and build each LLVM version.
 	b := Builder{
 		isVerbose:       *isVerbose,
 		actions:         actions,
 		forceDeploy:     *forceDeploy,
 		skipP4Reconcile: *skipP4Reconcile,
+		useUBA:          *useUBA,
 		tools:           tools,
 		paths:           rootPaths,
 		cmakeBuildType:  strings.ToLower(*buildType),
@@ -510,6 +522,7 @@ type Builder struct {
 	actions         Actions
 	forceDeploy     bool
 	skipP4Reconcile bool
+	useUBA          bool
 	tools           Tools
 	paths           RootPaths
 	err             error
@@ -517,7 +530,18 @@ type Builder struct {
 	cmakeBuildType  string // debug, release, etc
 }
 
-func (v LLVMVersion) name() string   { return fmt.Sprintf("llvm-%d", v.major) }
+func (v LLVMVersion) name() string { return fmt.Sprintf("llvm-%d", v.major) }
+
+// buildNinja returns the ninja executable used to build the `all` target:
+// UbaNinja.exe (distributed via Horde) when -uba is set, otherwise local ninja.
+// The cmake configure and install steps always run locally, not via UbaNinja.
+func (b *Builder) buildNinja() string {
+	if b.useUBA {
+		return b.tools.ubaNinja
+	}
+	return b.tools.ninja
+}
+
 func (v LLVMVersion) String() string { return v.name() }
 
 // gitTag returns the upstream LLVM release tag this toolchain is built from,
@@ -1519,7 +1543,11 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 
 	if b.actions.Build {
 		b.do("building", func() error {
-			_, err := b.invoke(b.tools.ninja, buildDir, "install")
+			_, err := b.invoke(b.buildNinja(), buildDir, "all")
+			return err
+		})
+		b.do("installing", func() error {
+			_, err := b.invoke(b.tools.cmake, buildDir, "-P", "cmake_install.cmake")
 			return err
 		})
 	}
@@ -1889,7 +1917,11 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 	if (b.actions.GenPGO && cfg.IsPGOInstrumented) ||
 		(b.actions.Build && !cfg.IsPGOInstrumented) {
 		b.do("building", func() error {
-			_, err := b.invoke(b.tools.ninja, buildDir, "install")
+			_, err := b.invoke(b.buildNinja(), buildDir, "all")
+			return err
+		})
+		b.do("installing", func() error {
+			_, err := b.invoke(b.tools.cmake, buildDir, "-P", "cmake_install.cmake")
 			return err
 		})
 	}
@@ -2255,30 +2287,33 @@ func (b *Builder) deploy() error {
 
 // tools used by the build script
 type Tools struct {
-	cmake  string
-	git    string
-	ninja  string
-	p4     string
-	python string
+	cmake    string
+	git      string
+	ninja    string
+	p4       string
+	python   string
+	ubaNinja string
 }
 
 // finds all the executable tools from rootPaths or on PATH
 func findTools(rootPaths RootPaths) (Tools, error) {
 	tools := Tools{}
 	for _, tool := range []struct {
-		name string
-		dir  string
-		path *string
+		name     string
+		dir      string
+		path     *string
+		optional bool
 	}{
 		{name: "cmake", path: &tools.cmake, dir: rootPaths.CMakeBin},
 		{name: "git", path: &tools.git},
 		{name: "ninja", path: &tools.ninja, dir: rootPaths.NinjaBin},
 		{name: "p4", path: &tools.p4},
 		{name: "python", path: &tools.python, dir: rootPaths.PythonBin},
+		{name: "UbaNinja", path: &tools.ubaNinja, dir: rootPaths.UbaBin, optional: true},
 	} {
 		if tool.dir != "" {
 			path := path.Join(tool.dir, tool.name+".exe")
-			if !isFile(path) {
+			if !tool.optional && !isFile(path) {
 				return Tools{}, fmt.Errorf("could not '%v' at '%v'", tool.name, path)
 			}
 			*tool.path = path
@@ -2290,6 +2325,7 @@ func findTools(rootPaths RootPaths) (Tools, error) {
 			*tool.path = path
 		}
 	}
+
 	return tools, nil
 }
 
