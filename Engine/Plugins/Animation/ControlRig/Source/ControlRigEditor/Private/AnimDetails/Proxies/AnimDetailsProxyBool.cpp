@@ -136,7 +136,7 @@ void UAnimDetailsProxyBool::SetSequencerBindingValueFromCurrent(const FRigContro
 	{
 		if (FProperty* Property = Binding->GetProperty(*BoundObject))
 		{
-			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, *Property);
+			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, Binding->GetPropertyPath(), *Property);
 
 			Binding->SetCurrentValue<bool>(*BoundObject, Bool.Bool);
 		}
