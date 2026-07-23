@@ -29,8 +29,8 @@ class FSequencerTrackFilter_ControlRigControlsCommands
 public:
 	FSequencerTrackFilter_ControlRigControlsCommands()
 		: TCommands<FSequencerTrackFilter_ControlRigControlsCommands>(
-			TEXT("FSequencerTrackFilter_ControlRigControls"),
-			LOCTEXT("FSequencerTrackFilter_ControlRigControls", "Control Rig Filters"),
+			TEXT("SequencerTrackFilter_ControlRigControls"),
+			LOCTEXT("SequencerTrackFilter_ControlRigControls", "Sequencer Track Filter - Control Rig Controls"),
 			NAME_None,
 			FAppStyle::GetAppStyleSetName())
 	{}
@@ -120,8 +120,8 @@ class FSequencerTrackFilter_ControlRigSelectedControlsCommands
 public:
 	FSequencerTrackFilter_ControlRigSelectedControlsCommands()
 		: TCommands<FSequencerTrackFilter_ControlRigSelectedControlsCommands>(
-			TEXT("FSequencerTrackFilter_ControlRigSelectedControls"),
-			LOCTEXT("FSequencerTrackFilter_ControlRigSelectedControls", "Control Rig Selected Control Filters"),
+			TEXT("SequencerTrackFilter_ControlRigSelectedControls"),
+			LOCTEXT("SequencerTrackFilter_ControlRigSelectedControls", "Sequencer Track Filter - Control Rig Selected Controls"),
 			NAME_None,
 			FAppStyle::GetAppStyleSetName())
 	{}
