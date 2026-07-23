@@ -359,11 +359,9 @@ void MobileRadialLightPS(
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
 	FDeferredLightData LightData = InitDeferredLightFromLightParameters(GetRootLightShaderParameters(), RADIAL_LIGHT_TYPE);
 
-#if !SIMPLE_LIGHT
 	// Affect the light color by any other shadow/transmittance before the lighting is evaluated
 	half Attenuation = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 	LightData.Color *= Attenuation;
-#endif
 
 	half Shadow = 1.0;
 #if SUPPORT_SPOTLIGHTS_SHADOW
@@ -406,18 +404,6 @@ void MobileRadialLightPS(
 	}
 #endif
 
-#if SIMPLE_LIGHT
-	FSimpleDeferredLightData SimpleLightData = (FSimpleDeferredLightData)0;
-	SimpleLightData.TranslatedWorldPosition = LightData.TranslatedWorldPosition;
-	SimpleLightData.InvRadius = LightData.InvRadius;
-	SimpleLightData.Color = LightData.Color;
-	SimpleLightData.FalloffExponent = LightData.FalloffExponent;
-	SimpleLightData.bInverseSquared = LightData.bInverseSquared;
-	half3 Color = GetSimpleDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer.WorldNormal, 1.0, 
-		GBuffer.DiffuseColor * LightData.DiffuseScale, 
-		GBuffer.SpecularColor * LightData.SpecularScale,
-		GBuffer.Roughness, SimpleLightData);
-#else
 #if SUPPORT_POINTLIGHTS_SHADOW
 	half4 LightAttenuation = SampleScreenSpaceShadowMask(ScreenUV, EyeIndex);
 #else
@@ -428,12 +414,240 @@ void MobileRadialLightPS(
 	const float Dither = InterleavedGradientNoise(SVPos.xy, View.StateFrameIndexMod8);
 	DirectLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, Dither, uint2(0, 0), SurfaceShadow);
 	half3 Color = DirectLighting.TotalLight * ComputeLightFunctionMultiplier(TranslatedWorldPosition);
-#endif
 
 	// MobileHDR applies PreExposure in tonemapper
 	Color *= View.PreExposure;
 	Color = SafeGetOutColor(Color);
 
+#if USE_GLES_FBF_DEFERRED
+	OutProxyAdditive.rgb = Color;
+#else
+	OutColor.rgb = Color;
+	OutColor.a = 1;
+#endif
+}
+
+float InstancedSphereRadiusScale;
+
+float3 GenerateSpotConeVertex(uint VertexId, float SphereRadius, float CosOuter)
+{
+	const int   NumSides  = INSTANCED_CONE_NUM_SIDES;
+	const int   NumSlices = INSTANCED_CONE_NUM_SLICES;
+	const float InvCosPerSide = 1.0f / cos(PI / (float)NumSides); // grow the N-gon so it contains the circle
+	const float CosT = clamp(CosOuter, -1.0f, 1.0f);
+	const float SinT = sqrt(saturate(1.0f - CosT * CosT));
+	const float ZRadius   = SphereRadius * CosT;                  // axial distance to the cone/sphere junction
+	const float JunctionR = SphereRadius * SinT;                  // junction ring radius
+	const uint  CapStart  = NumSides * NumSlices;
+
+	uint Local = (VertexId < CapStart) ? VertexId : VertexId - CapStart;
+	uint Slice = Local / NumSides;
+	uint Side  = Local % NumSides;
+	float A = (float)Side * (2.0f * PI / (float)NumSides);
+	float SinA, CosA;
+	sincos(A, SinA, CosA);
+
+	float x, r;
+	if (VertexId < CapStart)
+	{
+		// Straight cone: linear from apex (t=0) to the junction ring (t=1).
+		float t = (float)Slice / (float)(NumSlices - 1);
+		x = ZRadius * t;
+		r = JunctionR * InvCosPerSide * t;
+	}
+	else
+	{
+		// Spherical cap: ring radius from 0 (pole, on axis at SphereRadius) out to the junction
+		float ur = JunctionR * (float)Slice / (float)(NumSlices - 1);
+		r = ur * InvCosPerSide;
+		x = sqrt(max(0.0f, SphereRadius * SphereRadius - ur * ur));
+	}
+	return float3(x, r * SinA, r * CosA);
+}
+
+void MobileInstancedLocalLightVS(
+	in float3 InPosition : ATTRIBUTE0,		
+	in uint InVertexId : SV_VertexID,		
+#if RADIAL_LIGHT_TYPE == LIGHT_TYPE_SPOT
+	in float4 InTransform0 : ATTRIBUTE1,	// row 0 (world X): xyz unit orientation basis, w apex translation
+	in float4 InTransform1 : ATTRIBUTE2,	// row 1 (world Y)
+	in float4 InTransform2 : ATTRIBUTE3,	// row 2 (world Z)
+	in float4 InLight0 : ATTRIBUTE4,		// xyz TranslatedWorldPosition, w InvRadius
+	in float4 InLight1 : ATTRIBUTE5,		// xyz Color, w FalloffExponent
+	in float4 InLight2 : ATTRIBUTE6,		// xyz Direction, w SpecularScale
+	in float4 InLight3 : ATTRIBUTE7,		// xy SpotAngles, z DiffuseScale, w VolumeRadiusScale
+#else
+	in float4 InLight0 : ATTRIBUTE1,		// xyz TranslatedWorldPosition, w InvRadius
+	in float4 InLight1 : ATTRIBUTE2,		// xyz Color, w FalloffExponent
+	in float4 InLight2 : ATTRIBUTE3,		// xyz Direction, w SpecularScale
+	in float4 InLight3 : ATTRIBUTE4,		// xy SpotAngles, z DiffuseScale, w VolumeRadiusScale
+#endif
+	out float4 OutScreenPosition : TEXCOORD0,
+	nointerpolation out float4 OutLight0 : TEXCOORD1,
+	nointerpolation out float4 OutLight1 : TEXCOORD2,
+	nointerpolation out float4 OutLight2 : TEXCOORD3,
+	nointerpolation out float4 OutLight3 : TEXCOORD4,
+	out float4 OutPosition : SV_POSITION
+	)
+{
+	float3 TranslatedWorldPosition;
+#if RADIAL_LIGHT_TYPE == LIGHT_TYPE_SPOT
+	// InstancedSphereRadiusScale conservatively extends the cap (matching the point sphere) so the volume boundary,
+	// and thus the tightening cutoff, lands at the same dim contribution as the point tier rather than at MinLum.
+	const float Radius = (1.0f / InLight0.w) * InstancedSphereRadiusScale * InLight3.w;
+	float3 LocalPos = GenerateSpotConeVertex(InVertexId, Radius, InLight3.x);
+	TranslatedWorldPosition.x = dot(InTransform0.xyz, LocalPos) + InTransform0.w;
+	TranslatedWorldPosition.y = dot(InTransform1.xyz, LocalPos) + InTransform1.w;
+	TranslatedWorldPosition.z = dot(InTransform2.xyz, LocalPos) + InTransform2.w;
+#else
+	const float Radius = (1.0f / InLight0.w) * InstancedSphereRadiusScale * InLight3.w;
+	TranslatedWorldPosition = InPosition * Radius + InLight0.xyz;
+#endif
+
+	OutScreenPosition = OutPosition = mul(float4(TranslatedWorldPosition, 1), View.TranslatedWorldToClip);
+	OutLight0 = InLight0;
+	OutLight1 = InLight1;
+	OutLight2 = InLight2;
+	OutLight3 = InLight3;
+}
+
+#ifndef INSTANCED_LIGHT_FAR
+#define INSTANCED_LIGHT_FAR 0
+#endif
+
+FDeferredLightData InitInstancedLightData(float4 L0, float4 L1, float4 L2, float4 L3)
+{
+	FDeferredLightData Out = (FDeferredLightData)0;
+	Out.TranslatedWorldPosition	= L0.xyz;
+	Out.InvRadius				= L0.w;
+	Out.Color					= L1.xyz;
+	Out.FalloffExponent			= L1.w;
+	Out.Direction				= L2.xyz;
+	Out.SpecularScale			= L2.w;
+	Out.SpotAngles				= L3.xy;
+	Out.DiffuseScale			= L3.z;
+	Out.bInverseSquared			= L1.w == 0;
+	Out.bRadialLight			= true;
+	Out.bSpotLight				= (RADIAL_LIGHT_TYPE == LIGHT_TYPE_SPOT);
+	Out.bRectLight				= false;
+	Out.HairTransmittance		= InitHairTransmittanceData();
+	return Out;
+}
+
+// Instanced local light shading for the medium and far tiers
+void MobileInstancedLocalLightPS(
+	float4 InScreenPosition : TEXCOORD0,
+	nointerpolation float4 InLight0 : TEXCOORD1,
+	nointerpolation float4 InLight1 : TEXCOORD2,
+	nointerpolation float4 InLight2 : TEXCOORD3,
+	nointerpolation float4 InLight3 : TEXCOORD4,
+#if MOBILE_MULTI_VIEW
+	in nointerpolation uint ViewId : SV_ViewID,
+#endif
+	float4 SVPos			: SV_POSITION,
+#if USE_GLES_FBF_DEFERRED
+	out HALF4_TYPE OutProxyAdditive : SV_Target0,
+	out HALF4_TYPE OutGBufferA : SV_Target1,
+	out HALF4_TYPE OutGBufferB : SV_Target2,
+	out HALF4_TYPE OutGBufferC : SV_Target3
+#else
+	out HALF4_TYPE OutColor : SV_Target0
+#endif
+)
+{
+#if MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(ViewId);
+#else
+	ResolvedView = ResolveView();
+#endif
+
+	float2 ScreenUV = InScreenPosition.xy / InScreenPosition.w * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz;
+	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(ScreenUV, SVPos.xy);
+	float2 ClipPosition = GetScreenPositionForProjectionType(InScreenPosition.xy / InScreenPosition.w, GBuffer.Depth);
+	float3 TranslatedWorldPosition = mul(float4(ClipPosition, GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	half3 CameraVector = normalize(TranslatedWorldPosition);
+
+	FDeferredLightData LightData = InitInstancedLightData(InLight0, InLight1, InLight2, InLight3);
+
+	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
+	float DistanceSqr = dot(ToLight, ToLight);
+	float3 L = ToLight * rsqrt(DistanceSqr);
+	half3 N = GBuffer.WorldNormal;
+	half NoL = saturate(dot(N, L));
+
+	float DistanceAttenuation;
+	if (LightData.bInverseSquared)
+	{
+		DistanceAttenuation = 1.0f / (DistanceSqr + 1.0f);
+		DistanceAttenuation *= Square(saturate(1 - Square(DistanceSqr * Square(LightData.InvRadius))));
+	}
+	else
+	{
+		DistanceAttenuation = RadialAttenuation(ToLight * LightData.InvRadius, LightData.FalloffExponent);
+	}
+
+	if (LightData.bSpotLight)
+	{ 
+		DistanceAttenuation *= SpotAttenuation(L, -LightData.Direction, LightData.SpotAngles);
+	}
+	
+	half3 Color = 0;
+	BRANCH
+	if (DistanceAttenuation > 0)
+	{
+	#if INSTANCED_LIGHT_FAR
+		// Far tier: diffuse only, no specular
+		Color = LightData.Color * (NoL * DistanceAttenuation) * Diffuse_Lambert(GBuffer.DiffuseColor * LightData.DiffuseScale);
+	#else
+		// Medium tier: cheap diffuse + specular, no fresnel
+		half3 V = -CameraVector;
+		Color = LightData.Color * (NoL * DistanceAttenuation) * SimpleShading(GBuffer.DiffuseColor * LightData.DiffuseScale, GBuffer.SpecularColor * LightData.SpecularScale, max(GBuffer.Roughness, 0.04f), L, V, N);
+	#endif
+	}
+
+	Color *= View.PreExposure;
+	Color = SafeGetOutColor(Color);
+
+#if USE_GLES_FBF_DEFERRED
+	OutProxyAdditive.rgb = Color;
+#else
+	OutColor.rgb = Color;
+	OutColor.a = 1;
+#endif
+}
+
+float3 VisualizeTierColor;
+
+void MobileVisualizeLightTierPS(
+	float4 InScreenPosition : TEXCOORD0,
+#if VISUALIZE_INSTANCED_INTERPOLANTS
+	nointerpolation float4 InLight0 : TEXCOORD1,
+	nointerpolation float4 InLight1 : TEXCOORD2,
+	nointerpolation float4 InLight2 : TEXCOORD3,
+	nointerpolation float4 InLight3 : TEXCOORD4,
+#endif
+#if MOBILE_MULTI_VIEW
+	in nointerpolation uint ViewId : SV_ViewID,
+#endif
+	float4 SVPos			: SV_POSITION,
+#if USE_GLES_FBF_DEFERRED
+	out HALF4_TYPE OutProxyAdditive : SV_Target0,
+	out HALF4_TYPE OutGBufferA : SV_Target1,
+	out HALF4_TYPE OutGBufferB : SV_Target2,
+	out HALF4_TYPE OutGBufferC : SV_Target3
+#else
+	out HALF4_TYPE OutColor : SV_Target0
+#endif
+)
+{
+#if MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(ViewId);
+#else
+	ResolvedView = ResolveView();
+#endif
+
+	// Flat per-tier color, pre-exposed so it reads consistently over the tonemapped scene.
+	half3 Color = VisualizeTierColor * View.PreExposure;
 #if USE_GLES_FBF_DEFERRED
 	OutProxyAdditive.rgb = Color;
 #else

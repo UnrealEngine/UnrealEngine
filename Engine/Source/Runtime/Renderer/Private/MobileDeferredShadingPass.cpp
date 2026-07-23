@@ -9,9 +9,11 @@
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PipelineStateCache.h"
+#include "RHIResourceUtils.h"
 #include "PlanarReflectionRendering.h"
 #include "LightFunctionRendering.h"
 #include "LightRendering.h"
+#include "MobileLightRendering.h"
 #include "LocalLightSceneProxy.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MobileSSR.h"
@@ -239,8 +241,7 @@ public:
 	class FIESProfileDim					: SHADER_PERMUTATION_BOOL("USE_IES_PROFILE");
 	class FSupportRadialLightShadowDim		: SHADER_PERMUTATION_BOOL("SUPPORT_RADIAL_LIGHT_SHADOW");
 	class FCapsuleLightDim					: SHADER_PERMUTATION_BOOL("MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT");
-	class FSimpleLightDim					: SHADER_PERMUTATION_BOOL("SIMPLE_LIGHT");
-	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim, FSimpleLightDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
@@ -258,12 +259,6 @@ public:
 		}
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		
-		if (PermutationVector.Get<FSimpleLightDim>() == true && !Parameters.MaterialParameters.bIsDefaultMaterial)
-		{
-			return false;
-		}
-				
 		// Compile out the shader if this permutation gets remapped.
 		if (RemapPermutationVector(PermutationVector, Parameters.Platform) != PermutationVector)
 		{
@@ -290,15 +285,6 @@ public:
 		if (!MobileUsesGBufferCustomData(Platform))
 		{
 			PermutationVector.Set<FEnableShadingModelSupport>(false);
-		}
-
-		if (PermutationVector.Get<FSimpleLightDim>() == true)
-		{
-			PermutationVector.Set<FEnableShadingModelSupport>(false);
-			PermutationVector.Set<FRadialLightTypeDim>(LIGHT_TYPE_POINT);
-			PermutationVector.Set<FIESProfileDim>(false);
-			PermutationVector.Set<FSupportRadialLightShadowDim>(false);
-			PermutationVector.Set<FCapsuleLightDim>(false);
 		}
 
 		if (PermutationVector.Get<FRadialLightTypeDim>() == LIGHT_TYPE_RECT)
@@ -1107,78 +1093,6 @@ static void RenderLocalLightCommands(
 	}
 }
 
-static void RenderSimpleLights(
-	FRHICommandList& RHICmdList, 
-	const FScene& Scene, 
-	int32 ViewIndex,
-	int32 NumViews,
-	const FViewInfo& View,
-	const FSortedLightSetSceneInfo &SortedLightSet, 
-	const FCachedLightMaterial& DefaultMaterial)
-{
-	const FSimpleLightArray& SimpleLights = SortedLightSet.SimpleLights;
-	if (SimpleLights.InstanceData.Num() == 0)
-	{
-		return;
-	}
-
-	SCOPED_DRAW_EVENT(RHICmdList, SimpleLights);
-
-	FDeferredLightVS::FPermutationDomain PermutationVectorVS;
-	PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(true);
-	TShaderMapRef<FDeferredLightVS> VertexShader(View.ShaderMap, PermutationVectorVS);
-
-	FGraphicsPipelineStateInitializer GraphicsPSOLight;
-	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOLight);
-	// Use additive blending for color
-	GraphicsPSOLight.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-	GraphicsPSOLight.PrimitiveType = PT_TriangleList;
-	GraphicsPSOLight.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
-	GraphicsPSOLight.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-	GraphicsPSOLight.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
-	GraphicsPSOLight.DepthStencilState = TStaticDepthStencilState<
-		false, CF_DepthNearOrEqual,
-		true, CF_NotEqual, SO_Keep, SO_Keep, SO_Keep, // Render where ShadingModel Mask is not zero
-		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-		GET_STENCIL_MOBILE_SM_MASK(0xff), 0x00>::GetRHI();
-
-	TShaderRef<FMobileRadialLightFunctionPS> PixelShader;
-	FMobileRadialLightFunctionPS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FMobileRadialLightFunctionPS::FSimpleLightDim>(true);
-	{
-		FCachedLightMaterial LightMaterial;
-		GetLightMaterial(DefaultMaterial, nullptr, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader);
-	}
-	GraphicsPSOLight.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-	const uint8 StencilRef = 0;
-	SetGraphicsPipelineState(RHICmdList, GraphicsPSOLight, StencilRef);
-
-	if (NumViews > 1)
-	{
-		// set viewports only we we have more than one 
-		// otherwise it is set at the start of the pass
-		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-	}
-	
-	for (int32 LightIndex = 0; LightIndex < SimpleLights.InstanceData.Num(); LightIndex++)
-	{
-		const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[LightIndex];
-		const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(LightIndex, ViewIndex, NumViews);
-		const FSphere LightBounds(SimpleLightPerViewData.Position, SimpleLight.Radius);
-		FDeferredLightVS::FParameters ParametersVS = FDeferredLightVS::GetParameters(View, LightBounds);
-
-		// Render light
-		FMobileRadialLightFunctionPS::FParameters ParametersPS;
-		ParametersPS.Light = GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData).LightParameters;
-		SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
-		SetShaderParametersMixedPS(RHICmdList, PixelShader, ParametersPS, View, DefaultMaterial.MaterialProxy, *DefaultMaterial.Material);
-
-		// Apply the point or spot light with some approximately bounding geometry,
-		// So we can get speedups from depth testing and not processing pixels outside of the light's influence.
-		StencilingGeometry::DrawSphere(RHICmdList);
-	}
-}
-
 void MobileDeferredRenderLocalLight(
 	FRHICommandList& RHICmdList,
 	const FScene& Scene,
@@ -1225,10 +1139,24 @@ void MobileDeferredShadingPass(
 	
 	EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 	const bool bMobileUseClusteredDeferredShading = UseClusteredDeferredShading(ShaderPlatform) && NumDirLights > 0;
+
+	const bool bScalableLocalLights = IsMobileScalableLocalLightsEnabled();
+	const bool bAllowCapsuleLights = CVarMobileAllowCapsuleLights.GetValueOnRenderThread() != 0;
+	FMobileInstancedLightBuckets InstancedBuckets;
+
 	if (!bMobileUseClusteredDeferredShading)
 	{
-		// Render non-clustered simple lights
-		RenderSimpleLights(RHICmdList, Scene, ViewIndex, NumViews, View, SortedLightSet, DefaultMaterial);
+		const FSimpleLightArray& SimpleLights = SortedLightSet.SimpleLights;
+		for (int32 SimpleLightIndex = 0; SimpleLightIndex < SimpleLights.InstanceData.Num(); ++SimpleLightIndex)
+		{
+			const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[SimpleLightIndex];
+			const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, NumViews);
+
+			const FMobileLocalLightClassification Classification = ClassifyMobileSimpleLight(View, SimpleLightPerViewData.Position, SimpleLight.Radius);
+			const FLightShaderParameters LightParameters = GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData).LightParameters;
+			AddMobileSimpleLightInstance(Classification.Tier, LightParameters, Classification.SpecularScale, View.PreExposure, InstancedBuckets);
+
+		}
 	}
 
 	// Render non-clustered local lights
@@ -1246,11 +1174,34 @@ void MobileDeferredShadingPass(
 	TArray<FMobileLocalLightDrawCommand> LocalLightCommands;
 	LocalLightCommands.Reserve(NumLights - StandardDeferredStart);
 
+	const bool bVisualizeLightShape = IsMobileVisualizeLightShapeEnabled();
+	TArray<const FLightSceneInfo*, SceneRenderingAllocator> NearVizLights;
+
 	// Draw non-shadowed non-light function lights
 	for (int32 LightIdx = StandardDeferredStart; LightIdx < UnbatchedLightStart; ++LightIdx)
 	{
 		const FSortedLightSceneInfo& SortedLight = SortedLightSet.SortedLights[LightIdx];
 		const FLightSceneInfo& LightSceneInfo = *SortedLight.LightSceneInfo;
+
+		const FMobileLocalLightClassification Classification = bScalableLocalLights ? ClassifyMobileLocalLight(View, SortedLight) : FMobileLocalLightClassification{};
+		if (Classification.Tier != EMobileLocalLightTier::Near)
+		{
+			if (!LightSceneInfo.ShouldRenderLight(View))
+			{
+				continue;
+			}
+
+			const FLightShaderParameters LightParameters = GetDeferredLightParameters(View, LightSceneInfo).LightParameters;
+			if (AddMobileLocalLightInstance(Classification.Tier, LightSceneInfo, LightParameters, bAllowCapsuleLights, Classification.SpecularScale, View.PreExposure, InstancedBuckets))
+			{
+				continue;
+			}
+		}
+
+		if (bVisualizeLightShape)
+		{
+			NearVizLights.Add(&LightSceneInfo);
+		}
 		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, LocalLightCommands);
 	}
 
@@ -1258,6 +1209,12 @@ void MobileDeferredShadingPass(
 	{
 		const FSortedLightSceneInfo& SortedLight = SortedLightSet.SortedLights[LightIdx];
 		const FLightSceneInfo& LightSceneInfo = *SortedLight.LightSceneInfo;
+
+		// Shadowed / light-function lights are always near tier, record them for the overlay too.
+		if (bVisualizeLightShape)
+		{
+			NearVizLights.Add(&LightSceneInfo);
+		}
 
 		if (LightSceneInfo.IsAValidShadowPointLight(View, VisibleLightInfos, ShaderPlatform))
 		{
@@ -1269,7 +1226,14 @@ void MobileDeferredShadingPass(
 		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, LocalLightCommands);
 	}
 
+	if (NumViews > 1)
+	{
+		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+	}
+
 	RenderLocalLightCommands(RHICmdList, View, LocalLightCommands, NumLocalLightPasses);
+	RenderInstancedLocalLights(RHICmdList, View, InstancedBuckets);
+	VisualizeMobileLightShapes(RHICmdList, View, InstancedBuckets, NearVizLights);
 }
 
 class FDeferredMobileLightMaterialPSOCollector : public IPSOCollector

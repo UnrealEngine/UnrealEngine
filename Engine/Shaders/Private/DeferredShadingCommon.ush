@@ -663,18 +663,19 @@ void MobileEncodeGBuffer(
 #endif
 		OutGBufferA.a = GBuffer.PerObjectGBufferData;		
 
-		OutGBufferB.r = GBuffer.Metallic;
+#if ALLOW_STATIC_LIGHTING
+		OutGBufferB.r = GBuffer.PrecomputedShadowFactors.x;
+#else
+		OutGBufferB.r = GBuffer.GBufferAO;
+#endif
 		OutGBufferB.g = GBuffer.Specular;
 		// GBuffer can be overwritten by decals and others. See MobileBasePassPixelShader.usf for this clamp
 		OutGBufferB.b = max(0.015625, GBuffer.Roughness);
 		OutGBufferB.a = GBuffer.ShadingModelID / 255.0;
 
-		OutGBufferC.rgb = EncodeBaseColor( GBuffer.BaseColor );
-#if ALLOW_STATIC_LIGHTING
-		OutGBufferC.a = GBuffer.PrecomputedShadowFactors.x;
-#else
-		OutGBufferC.a = GBuffer.GBufferAO;
-#endif
+		OutGBufferC.rgb = EncodeBaseColor(GBuffer.BaseColor);
+		OutGBufferC.a = GBuffer.Metallic;
+
 		OutGBufferD = GBuffer.CustomData;
 
 #if MOBILE_SHADINGMODEL_SUPPORT
@@ -688,7 +689,7 @@ void MobileEncodeGBuffer(
 		{
 			// Anisotropy in place of GBufferAO, otherwise not allowed when allowing static lighting.
 		#if !ALLOW_STATIC_LIGHTING
-			OutGBufferC.a = MobileEncodeAnisotropy(GBuffer.Anisotropy);
+			OutGBufferB.r = MobileEncodeAnisotropy(GBuffer.Anisotropy);
 		#endif
 
 			// Similar to CalculateAnisotropyTangent, see AnisotropyPassShader.usf.
@@ -714,21 +715,21 @@ void MobileEncodeGBuffer(
 			// encode 4 bits for shading model
 			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, 0, true);
 			OutGBufferB.a = GBuffer.CustomData.x; // ClearCoat
-			OutGBufferC.a = GBuffer.CustomData.y; // ClearCoatRoughness
+			OutGBufferB.r = GBuffer.CustomData.y; // ClearCoatRoughness
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
 		{
 			// encode Opacity into 6 bits and 4 bits for shading model
 			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, GBuffer.CustomData.a, true);
 			OutGBufferB.a = GBuffer.CustomData.r; // SubsurfaceProfile
-			OutGBufferC.a = GBuffer.Curvature; // Curvature
+			OutGBufferB.r = GBuffer.Curvature; // Curvature
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
 		{
 			// encode Backlit into 6 bits and 4 bits for shading model
 			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, GBuffer.CustomData.z, true);
 			OutGBufferB.a = GBuffer.CustomData.x; // 
-			OutGBufferC.a = GBuffer.CustomData.y; // 
+			OutGBufferB.r = GBuffer.CustomData.y; // 
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
 		{
@@ -752,13 +753,13 @@ void MobileEncodeGBuffer(
 			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, GBuffer.CustomData.w, true);
 			// encode Curvature into 5 bits and 3 bits for SubsurfaceProfile 
 			OutGBufferB.a = MobileEncodeIdAndColorChannel(GBuffer.CustomData.x, GBuffer.Curvature, false);
-			OutGBufferC.a = GBuffer.CustomData.y; // IrisNormal_Oct.x
+			OutGBufferB.r = GBuffer.CustomData.y; // IrisNormal_Oct.x
 			OutGBufferB.g = GBuffer.CustomData.z; // IrisNormal_Oct.y
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
 		{
 			// This is the toon profile index.
-			OutGBufferC.a = GBuffer.CustomData.a;
+			OutGBufferB.r = GBuffer.CustomData.a;
 			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile when extended GBuffer is not available.
 
 			// Shading model ID and anisotropy.
@@ -795,7 +796,13 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 #endif
 	GBuffer.PerObjectGBufferData = InGBufferA.a;
 
-	GBuffer.Metallic	= InGBufferB.r;
+#if ALLOW_STATIC_LIGHTING
+	GBuffer.GBufferAO = 1;
+	GBuffer.PrecomputedShadowFactors = half4(InGBufferB.r, 1, 1, 1);
+#else
+	GBuffer.GBufferAO = InGBufferB.r;
+	GBuffer.PrecomputedShadowFactors = 1.0;
+#endif
 	GBuffer.Specular	= InGBufferB.g;
 	GBuffer.Roughness	= InGBufferB.b;
 	// Note: must match GetShadingModelId standalone function logic
@@ -804,13 +811,7 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 	GBuffer.ShadingModelID = MOBILE_SHADINGMODEL_SUPPORT ? (uint)round(InGBufferB.a * 255.0f) : SHADINGMODELID_DEFAULT_LIT;
 	GBuffer.SelectiveOutputMask = 0;
 	GBuffer.BaseColor = DecodeBaseColor(InGBufferC.rgb);
-#if ALLOW_STATIC_LIGHTING
-	GBuffer.GBufferAO = 1;
-	GBuffer.PrecomputedShadowFactors = half4(InGBufferC.a, 1, 1, 1);
-#else
-	GBuffer.GBufferAO = InGBufferC.a;
-	GBuffer.PrecomputedShadowFactors = 1.0;
-#endif
+	GBuffer.Metallic = InGBufferC.a;
 
 	GBuffer.StoredBaseColor = GBuffer.BaseColor;
 	GBuffer.StoredMetallic = GBuffer.Metallic;
@@ -827,7 +828,7 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		{
 			// Shading model ID and anisotropy.
 		#if !ALLOW_STATIC_LIGHTING
-			GBuffer.Anisotropy = MobileDecodeAnisotropy(InGBufferC.a);
+			GBuffer.Anisotropy = MobileDecodeAnisotropy(InGBufferB.r);
 		#endif
 
 			GBuffer.WorldTangent = normalize(GBuffer.CustomData.rgb * 2.0f - 1.0f);
@@ -850,21 +851,21 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 		{
 			GBuffer.CustomData.x = InGBufferB.a; // ClearCoat
-			GBuffer.CustomData.y = InGBufferC.a; // ClearCoatRoughness
+			GBuffer.CustomData.y = InGBufferB.r; // ClearCoatRoughness
 			GBuffer.GBufferAO = 1;	// no space for AO
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
 		{
 			GBuffer.CustomData.a = MobileDecodeColorChannel(InGBufferA.b, true); // Opacity
 			GBuffer.CustomData.r = InGBufferB.a; // SubsurfaceProfile
-			GBuffer.Curvature = InGBufferC.a; // Curvature
+			GBuffer.Curvature = InGBufferB.r; // Curvature
 			GBuffer.GBufferAO = 1;	// no space for AO
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
 		{
 			GBuffer.CustomData.z = MobileDecodeColorChannel(InGBufferA.b, true); // Backlit
 			GBuffer.CustomData.x = InGBufferB.a; // 
-			GBuffer.CustomData.y = InGBufferC.a; //
+			GBuffer.CustomData.y = InGBufferB.r; //
 			GBuffer.GBufferAO = 1;	// no space for AO
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
@@ -888,7 +889,7 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		{
 			GBuffer.CustomData.w = MobileDecodeColorChannel(InGBufferA.b, true); // IrisMask
 			GBuffer.CustomData.x = MobileDecodeId(InGBufferB.a, false); // SubsurfaceProfile
-			GBuffer.CustomData.y = InGBufferC.a; // IrisNormal_Oct.x
+			GBuffer.CustomData.y = InGBufferB.r; // IrisNormal_Oct.x
 			GBuffer.CustomData.z = InGBufferB.g; // IrisNormal_Oct.y
 			GBuffer.Curvature = MobileDecodeColorChannel(InGBufferB.a, false); // Curvature
 			
@@ -898,7 +899,7 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
 		{
 			// This is the toon profile index.
-			GBuffer.CustomData.a = InGBufferC.a;
+			GBuffer.CustomData.a = InGBufferB.r;
 			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
 			GBuffer.CustomData.rgb = 0.0f.xxx;
 
