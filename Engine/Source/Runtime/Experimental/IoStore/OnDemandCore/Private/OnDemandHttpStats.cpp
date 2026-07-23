@@ -40,5 +40,10 @@ int32 FOnDemandHttpStats::GetRateLimitKiBPerSecond() const
 	return Internal.IsValid() ? Internal->GetRateLimitKiBPerSecond() : 0;
 }
 
+uint32 FOnDemandHttpStats::GetRecvSampleMarker() const
+{
+	return Internal.IsValid() ? Internal->GetRecvSampleMarker() : 0;
+}
+
 } // namespace IoStore
 } // namespace UE

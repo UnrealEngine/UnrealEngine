@@ -9,7 +9,6 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformTime.h"
 #include "PersistentCVarSettings.h"
 
 namespace UE::IoStore
@@ -494,8 +493,6 @@ static void DrawStatLines(
 
 FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 {
-	LastThroughputPollTime = FPlatformTime::Seconds();
-
 	HudSettings = MakeUnique<FPersistentCVarSettings>(
 		TEXT("IoStoreOnDemand.DebugHud"),
 		GHudPersistentCVarNames,
@@ -529,7 +526,7 @@ void FIoStoreOnDemandHudPanel::OnDebugDraw(UCanvas* Canvas, APlayerController*)
 	OnDraw(Canvas);
 }
 
-FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThroughputHistory(double Now)
+FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThroughputHistory()
 {
 	FOnDemandHttpStats HttpStats;
 	if (const IOnDemandIoStore* Store = TryGetOnDemandIoStore())
@@ -541,28 +538,42 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 	HttpStats.GetRecvKiBps(ThroughputSamples);
 
 	const int32 MaxSamples = FMath::Max(GIaxHudDataRateSampleCount, 1);
+	const int32 CurrentCapKiBps = HttpStats.GetRateLimitKiBPerSecond();
 
-	// Push one stabilized sample per second on a wall-clock timer, matching the API's one-second sample buckets.
-	// We deliberately do not react to the API snapshot changing: that snapshot is refreshed by the HTTP event
-	// loop on its own I/O-driven schedule, so pushing on change made the graph stall then jump several
-	// samples at once. A steady one-second cadence keeps the bars advancing at a uniform rate and keeps the
-	// graph animating when downloads have stopped. The history grows up to MaxSamples; once full the oldest
-	// sample is dropped off the back, like a ring buffer.
-	const double SampleIntervalSeconds = 1.0;
-	if ((Now - LastThroughputPollTime) >= SampleIntervalSeconds)
+	// The marker counts one-second buckets on the loop clock and advances even while idle, so its delta since the last
+	// poll is exactly how many buckets to push - no timer needed here. Idle buckets read back as zero throughput.
+	const uint32 Marker = HttpStats.GetRecvSampleMarker();
+	if (!bHasThroughputBaseline)
 	{
-		// Advance by exactly one interval to hold a stable phase. If we have fallen more than one interval
-		// behind (the first frame, or after a hitch), resync to now rather than pushing a catch-up burst.
-		LastThroughputPollTime += SampleIntervalSeconds;
-		if ((Now - LastThroughputPollTime) >= SampleIntervalSeconds)
+		// Seed the marker without pushing, so buckets that predate the hud opening are not treated as a catch-up burst.
+		LastRecvSampleMarker = Marker;
+		bHasThroughputBaseline = true;
+	}
+
+	const uint32 Delta = Marker - LastRecvSampleMarker;
+	LastRecvSampleMarker = Marker;
+
+	if (Delta > 0)
+	{
+		// Index 0 is the still-settling live second, so only SAMPLE_COUNT - 1 settled values can be recovered. Buckets
+		// beyond that scrolled out of the ring and are pushed as zero. No point pushing more than the graph displays.
+		const uint32 RecoverableCount = FOnDemandHttpStats::SAMPLE_COUNT - 1;
+		const uint32 InsertCount = FMath::Min(Delta, uint32(MaxSamples));
+
+		// Insert oldest first so the newest bucket ends up at the front. Offset doubles as the snapshot index.
+		for (uint32 Offset = InsertCount; Offset > 0; --Offset)
 		{
-			LastThroughputPollTime = Now;
+			const uint32 SampleValue = (Offset <= RecoverableCount) ? ThroughputSamples[Offset] : 0;
+			ThroughputHistory.Insert(SampleValue, 0);
+			RateLimitHistory.Insert(CurrentCapKiBps, 0);
 		}
 
-		// ThroughputSamples[1] is the sample that has settled out of the newest slot, so it is stable. The rate
-		// limit cap in effect now is recorded alongside it, one cap per throughput sample.
-		ThroughputHistory.Insert(ThroughputSamples[1], 0);
-		RateLimitHistory.Insert(HttpStats.GetRateLimitKiBPerSecond(), 0);
+		if (Delta > RecoverableCount)
+		{
+			UE_LOG(LogIas, Warning,
+				TEXT("IAX debug hud sampled too late. %u buckets elapsed since the last poll but only %u are still in the ring. %u bucket(s) could not be recovered."),
+				Delta, RecoverableCount, Delta - RecoverableCount);
+		}
 	}
 
 	// Enforce the history cap. Trimming on read also handles iax.HudDataRateSampleCount shrinking at runtime.
@@ -581,7 +592,7 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 
 	FThroughputReadout Readout;
 	Readout.CurrentThroughputKiBps = ThroughputSamples[0];
-	Readout.CurrentCapKiBps = HttpStats.GetRateLimitKiBPerSecond();
+	Readout.CurrentCapKiBps = CurrentCapKiBps;
 
 	// Round the peak up to a nicer scale so the Y-axis labels read as round numbers.
 	Readout.NicePeak = RoundUpToNiceScale(PeakThroughputKiBps);
@@ -670,7 +681,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 	if (GIaxHudShowDataRate)
 	{
-		const FThroughputReadout Readout = UpdateThroughputHistory(FPlatformTime::Seconds());
+		const FThroughputReadout Readout = UpdateThroughputHistory();
 
 		// Reserve room next to the plot for the Y-axis scale labels at each horizontal line.
 		// Width is sized from NicePeak since it produces the widest label text.

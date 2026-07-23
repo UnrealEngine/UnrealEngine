@@ -44,8 +44,8 @@ private:
 		int32 MaxSamples = 0;
 	};
 
-	/** Samples the HTTP throughput, advances the once-per-second history ring buffer, and returns this frame's readout. */
-	FThroughputReadout UpdateThroughputHistory(double Now);
+	/** Samples the HTTP throughput, advances the history by the sample-marker delta (buckets elapsed since the last poll), and returns this frame's readout. */
+	FThroughputReadout UpdateThroughputHistory();
 
 	FDelegateHandle DebugDrawDelegateHandle;
 
@@ -53,16 +53,20 @@ private:
 	TUniquePtr<FPersistentCVarSettings> HudSettings;
 
 	/**
-	 * Stabilized throughput samples, newest first. Once per second the value that has settled out of the newest API
-	 * slot is pushed onto the front. The buffer is capped at iax.HudDataRateSampleCount; when full, the oldest
-	 * sample is dropped off the back.
+	 * Stabilized throughput samples, newest first. One entry is pushed per sample bucket reported by the marker delta,
+	 * so the graph scrolls in lockstep with the HTTP loop clock (idle buckets read back as zero). The buffer is capped
+	 * at iax.HudDataRateSampleCount; when full, the oldest sample is dropped off the back.
 	 */
 	TArray<uint32> ThroughputHistory;
 
 	/** HTTP rate limit cap recorded for each entry in ThroughputHistory, kept in lockstep. A non-positive value means uncapped. */
 	TArray<int32> RateLimitHistory;
 
-	double LastThroughputPollTime = 0.0;
+	/** Sample marker read at the previous poll. The delta against the current marker is how many buckets to push. */
+	uint32 LastRecvSampleMarker = 0;
+
+	/** False until the first poll seeds LastRecvSampleMarker, so the pre-existing backlog is not treated as a catch-up burst. */
+	bool bHasThroughputBaseline = false;
 };
 
 } // namespace UE::IoStore

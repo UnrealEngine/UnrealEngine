@@ -616,6 +616,8 @@ public:
 	UE_API uint32 GetTimeToFirstByteMs() const;
 	/** Current HTTP receive rate limit in KiB/s. Returns 0 (or negative) when uncapped. */
 	UE_API int32 GetRateLimitKiBPerSecond() const;
+	/** Monotonic count of one-second sample buckets on the HTTP loop clock. Advances every second even with no traffic. Compare against a prior value to learn how many buckets elapsed since. */
+	UE_API uint32 GetRecvSampleMarker() const;
 
 private:
 	friend class FMultiEndpointHttpClient;

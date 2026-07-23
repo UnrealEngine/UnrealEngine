@@ -98,6 +98,7 @@ public:
 	virtual uint32 GetTotalRecvKiB() const = 0;
 	virtual uint32 GetTimeToFirstByteMs() const = 0;
 	virtual int32 GetRateLimitKiBPerSecond() const = 0;
+	virtual uint32 GetRecvSampleMarker() const = 0;
 };
 
 } // namespace UE::IoStore
