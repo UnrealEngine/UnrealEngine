@@ -654,12 +654,12 @@ void FToolsetReferenceConverterSpec::Define()
 		// CaptureErrorsIn sets up a stack frame so RaiseScriptError is observable; without it
 		// JsonDataToProperty's RaiseScriptError calls are silent.
 		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool ImportResult = true;
+		bool bImportResult = true;
 		Handler.CaptureErrorsIn([&]()
 		{
-			ImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
 		});
-		TestFalse("Import reports failure", ImportResult);
+		TestFalse("Import reports failure", bImportResult);
 		TestNull("No instance created", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
 		TestTrue("Raises a validation error",
 			Handler.GetException().Contains(TEXT("is not a valid object path"))
@@ -676,12 +676,12 @@ void FToolsetReferenceConverterSpec::Define()
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), UObject::StaticClass()->GetPathName());
 		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool ImportResult = true;
+		bool bImportResult = true;
 		Handler.CaptureErrorsIn([&]()
 		{
-			ImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
 		});
-		TestFalse("Import reports failure", ImportResult);
+		TestFalse("Import reports failure", bImportResult);
 		TestNull("No instance created", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
 		TestTrue("Raises subclass validation error",
 			Handler.GetException().Contains(TEXT("is not a valid subclass of")));
@@ -699,12 +699,12 @@ void FToolsetReferenceConverterSpec::Define()
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), Foreign->GetPathName());
 		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool ImportResult = true;
+		bool bImportResult = true;
 		Handler.CaptureErrorsIn([&]()
 		{
-			ImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
 		});
-		TestFalse("Import reports failure", ImportResult);
+		TestFalse("Import reports failure", bImportResult);
 		TestNull("Foreign object not assigned", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
 		TestTrue("Raises subobject validation error",
 			Handler.GetException().Contains(TEXT("is not a subobject of the property owner")));
@@ -762,6 +762,172 @@ void FToolsetReferenceConverterSpec::Define()
 		if (!TestNotNull("Element created", Created)) return;
 		TestTrue("Correct class", Created->IsA(UReferenceConverterTestObject::StaticClass()));
 		TestEqual("Correct outer", Created->GetOuter(), static_cast<UObject*>(Outer.Get()));
+	});
+
+	It("Applies inline fields when creating an instanced array element", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedArray"));
+		if (!TestNotNull("TestInstancedArray property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> ElemJson = MakeShared<FJsonObject>();
+		ElemJson->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
+		ElemJson->SetNumberField(TEXT("testValue"), 42);
+		TArray<TSharedPtr<FJsonValue>> ArrayValues;
+		ArrayValues.Add(MakeShared<FJsonValueObject>(ElemJson));
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueArray>(ArrayValues), Property, PropPtr, Outer.Get()));
+
+		if (!TestEqual("Array size", Outer->TestInstancedArray.Num(), 1))
+		{
+			return;
+		}
+		UReferenceConverterTestObject* Created = Outer->TestInstancedArray[0].Get();
+		if (!TestNotNull("Element created", Created))
+		{
+			return;
+		}
+		TestEqual("Inline field applied", Created->TestValue, 42);
+	});
+
+	It("Applies inline fields when creating a scalar instanced object", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
+		Json->SetNumberField(TEXT("testValue"), 7);
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+
+		UReferenceConverterTestObject* Created = Outer->TestInstancedObject.Get();
+		if (!TestNotNull("Object created", Created))
+		{
+			return;
+		}
+		TestEqual("Inline field applied", Created->TestValue, 7);
+	});
+
+	It("Rejects an instanced object with no refPath", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedArray"));
+		if (!TestNotNull("TestInstancedArray property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// Object element carrying fields but no "refPath" — used to silently drop to null.
+		TSharedPtr<FJsonObject> ElemJson = MakeShared<FJsonObject>();
+		ElemJson->SetNumberField(TEXT("testValue"), 5);
+		TArray<TSharedPtr<FJsonValue>> ArrayValues;
+		ArrayValues.Add(MakeShared<FJsonValueObject>(ElemJson));
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueArray>(ArrayValues), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", bImportResult);
+		TestTrue("Names the required refPath", Handler.GetException().Contains(TEXT("refPath")));
+		TestTrue("Names the base class", Handler.GetException().Contains(TEXT("ReferenceConverterTestObject")));
+	});
+
+	It("Allows explicit null for an instanced object property", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueNull>(), Property, PropPtr, Outer.Get()));
+		TestNull("Cleared to null", Outer->TestInstancedObject.Get());
+	});
+
+	It("Applies inline fields to a reused instanced object", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Sub->TestValue = 1;
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// Same class as the existing instance, so it is reused rather than recreated.
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
+		Json->SetNumberField(TEXT("testValue"), 9);
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+
+		TestEqual("Reused same instance", Outer->TestInstancedObject.Get(), Sub.Get());
+		TestEqual("Inline field applied", Sub->TestValue, 9);
+	});
+
+	It("Clears an instanced object from a null-ish refPath with no other fields", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("refPath"), TEXT(""));
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+		TestNull("Cleared to null", Outer->TestInstancedObject.Get());
+	});
+
+	It("Rejects an instanced object whose null-ish refPath carries fields", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// Empty refPath (no class) alongside config fields that would be silently dropped.
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("refPath"), TEXT(""));
+		Json->SetNumberField(TEXT("testValue"), 42);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", bImportResult);
+		TestTrue("Names the required refPath", Handler.GetException().Contains(TEXT("refPath")));
+		TestTrue("Names the base class", Handler.GetException().Contains(TEXT("ReferenceConverterTestObject")));
+		TestNull("No instance created", Outer->TestInstancedObject.Get());
 	});
 
 	It("Can read null default for object reference", [this]()

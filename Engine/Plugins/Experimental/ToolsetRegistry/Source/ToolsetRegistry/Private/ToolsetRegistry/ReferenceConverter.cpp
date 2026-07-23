@@ -277,6 +277,28 @@ namespace UE::ToolsetRegistry
 
 		if (IsNull)
 		{
+			// An instanced object property handed a JSON object that carries config fields but no usable
+			// "refPath" (absent, or an explicit null/empty/"None") is almost always an attempt to author
+			// an inline sub-object without naming its class. Those fields would otherwise fall through as
+			// a silent null-clear, so reject with the shape the converter expects. A bare {} or a lone
+			// null-ish "refPath" with no other fields is left alone as a legitimate null-clear.
+			if (const FObjectProperty* InstancedProperty = CastField<const FObjectProperty>(Property);
+				InstancedProperty && InstancedProperty->HasAnyPropertyFlags(CPF_PersistentInstance) &&
+				JsonValue->Type == EJson::Object)
+			{
+				const TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+				const bool bHasConfigFields =
+					JsonObject->Values.Num() > (JsonObject->HasField(TEXT("refPath")) ? 1 : 0);
+				if (bHasConfigFields)
+				{
+					return RejectWith(FString::Printf(
+						TEXT("instanced property '%s' needs a \"refPath\" naming the class to create ")
+						TEXT("(e.g. {\"refPath\": \"/Script/Module.ClassName\", ...}); the given object sets ")
+						TEXT("other fields but has no class to apply them to. Valid classes derive from %s."),
+						*GetPropertyDisplayName(Property), *InstancedProperty->PropertyClass->GetPathName()));
+				}
+			}
+
 			// Raise error if null property is a function param and is not either 1) explicitly a
 			// FOptionalProperty, or 2) a reference with a default value of null.
 
@@ -404,10 +426,38 @@ namespace UE::ToolsetRegistry
 							*GetPropertyDisplayName(Property)));
 					}
 					UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
-					if (!Existing || Existing->GetClass() != SubClass)
+					const bool bCreateNew = !Existing || Existing->GetClass() != SubClass;
+					UObject* Target = bCreateNew ? NewObject<UObject>(ImportOuter, SubClass) : Existing;
+
+					// Apply any remaining fields (everything but "refPath") to the instance so callers
+					// can create and configure a sub-object in a single write. "refPath" is the class
+					// selector, not a member, so it is stripped to avoid a spurious unmatched-key error.
+					// This configures one level deep: ToolsetJsonDataToStruct runs with a null outer, so
+					// a nested field that is itself an instanced object needing a new instance cannot be
+					// created here — set such nested sub-objects in a follow-up write.
+					if (JsonValue->Type == EJson::Object)
 					{
-						Existing = NewObject<UObject>(ImportOuter, SubClass);
-						ObjectProperty->SetObjectPropertyValue(OutValue, Existing);
+						TSharedRef<FJsonObject> InlineFields = MakeShared<FJsonObject>();
+						InlineFields->Values = JsonValue->AsObject()->Values;
+						InlineFields->Values.Remove(TEXT("refPath"));
+						if (InlineFields->Values.Num() > 0 &&
+							!ToolsetJsonDataToStruct(InlineFields, SubClass, Target, Context.OutDiagnostics))
+						{
+							// On failure the property is left untouched, so a freshly created instance
+							// is now unreferenced — mark it garbage rather than orphan it under the
+							// outer. A reused instance is the property's live value, so leave it.
+							if (bCreateNew)
+							{
+								Target->MarkAsGarbage();
+							}
+							return false;
+						}
+					}
+
+					// Publish a newly created instance only after its inline fields applied cleanly.
+					if (bCreateNew)
+					{
+						ObjectProperty->SetObjectPropertyValue(OutValue, Target);
 					}
 					return true;
 				}
