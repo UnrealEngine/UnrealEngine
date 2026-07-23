@@ -398,6 +398,8 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 		}
 	}
 
+	RelativeTransform.NormalizeRotation();
+
 	RootMotionAttribute->Value = RelativeTransform;
 }
 
