@@ -26,60 +26,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogPackageStoreOptimizer, Log, All);
 
-// modified copy from SavePackage
-EObjectMark GetExcludedObjectMarksForTargetPlatform(const ITargetPlatform* TargetPlatform)
-{
-	EObjectMark Marks = OBJECTMARK_NotForTargetPlatform;
-	if (!TargetPlatform->AllowsEditorObjects())
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_EditorOnly);
-	}
-	if (TargetPlatform->IsServerOnly())
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_NotForServer);
-	}
-	if (TargetPlatform->IsClientOnly())
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_NotForClient);
-	}
-	return Marks;
-}
-
-// modified copy from SavePackage
-EObjectMark GetExcludedObjectMarksForObject(const UObject* Object, const ITargetPlatform* TargetPlatform)
-{
-	EObjectMark Marks = OBJECTMARK_NOMARKS;
-	if (!Object->NeedsLoadForClient())
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_NotForClient);
-	}
-	if (!Object->NeedsLoadForServer())
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_NotForServer);
-	}
-#if WITH_ENGINE
-	// NotForServer && NotForClient implies EditorOnly
-	const bool bIsEditorOnlyObject = (Marks & OBJECTMARK_NotForServer) && (Marks & OBJECTMARK_NotForClient);
-	const bool bTargetAllowsEditorObjects = TargetPlatform->AllowsEditorObjects();
-
-	// no need to query the target platform if the object is editoronly and the targetplatform doesn't allow editor objects 
-	const bool bCheckTargetPlatform = !bIsEditorOnlyObject || bTargetAllowsEditorObjects;
-	if (bCheckTargetPlatform && (!Object->NeedsLoadForTargetPlatform(TargetPlatform) || !TargetPlatform->AllowObject(Object)))
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_NotForTargetPlatform);
-	}
-#endif
-	if (Object->IsEditorOnly())
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_EditorOnly);
-	}
-	if ((Marks & OBJECTMARK_NotForClient) && (Marks & OBJECTMARK_NotForServer))
-	{
-		Marks = (EObjectMark)(Marks | OBJECTMARK_EditorOnly);
-	}
-	return Marks;
-}
-
 void FPackageStoreOptimizer::Initialize()
 {
 	FindScriptObjects();

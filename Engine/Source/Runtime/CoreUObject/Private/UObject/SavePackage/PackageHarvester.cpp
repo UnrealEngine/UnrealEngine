@@ -408,12 +408,38 @@ FPackageHarvester::FHarvestScope FPackageHarvester::EnterNewExportOnlyScope(UObj
 }
 
 FPackageHarvester::FHarvestScope FPackageHarvester::EnterNotExcludedScope(TObjectPtr<UObject> Object,
-	UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
+	UE::SavePackageUtilities::FObjectStatus& ObjectStatus, bool bValidateEditorOnlyExclusion)
 {
 	FHarvestScope Scope(*this);
-	CurrentExportHarvestingRealms.RemoveAllSwap([this, Object, &ObjectStatus](ESaveRealm HarvestingRealm)
+	CurrentExportHarvestingRealms.RemoveAllSwap(
+		[this, Object, &ObjectStatus, bValidateEditorOnlyExclusion](ESaveRealm HarvestingRealm)
 		{
-			return ConditionallyExcludeObjectForRealm(SaveContext, Object, ObjectStatus, HarvestingRealm);
+			bool bShouldExclude = ConditionallyExcludeObjectForRealm(SaveContext, Object, ObjectStatus, HarvestingRealm);
+#if WITH_EDITORONLY_DATA
+			if (bValidateEditorOnlyExclusion && HarvestingRealm == ESaveRealm::Game)
+			{
+				// Validate that exclusion from the game realm is a superset of IsEditorOnly, for non-editor platforms.
+				// Validating a superset means we only need to confirm implication:
+				// bShouldExcludeDueToEditorOnly -> (implies) -> bShouldExclude.
+				// This is already confirmed if (bShouldExclude), so we only need to continue if (!bShouldExclude).
+				if (!bShouldExclude &&
+					(!SaveContext.GetTargetPlatform() || !SaveContext.GetTargetPlatform()->AllowsEditorObjects()))
+				{
+					bool bIsEditorOnlyObject = UE::SavePackageUtilities::IsEditorOnlyObjectInternal(Object,
+						SaveContext.GetEditorOnlyObjectFlags(),
+						SaveContext.GetFunctorReadCachedEditorOnlyObject(),
+						SaveContext.GetFunctorWriteCachedEditorOnlyObject());
+					bool bShouldExcludeDueToEditorOnly = bIsEditorOnlyObject
+						&& !Object->HasNonEditorOnlyReferences()
+						&& UE::SavePackageUtilities::CanStripEditorOnlyImportsAndExports();
+
+					ensureMsgf(/* bShouldExclude (already checked above) || */ !bShouldExcludeDueToEditorOnly,
+						TEXT("SavePackage logic error: During Save, EnterNotExcludedScope kept an object for the game realm, but EnterConditionalEditorOnlyScope excluded it. Object == %ls."),
+						*Object->GetPathName());
+				}
+			}
+#endif
+			return bShouldExclude;
 		}, EAllowShrinking::No);
 	return Scope;
 }
@@ -750,18 +776,6 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePack
 	// Switch to the Optional Realm if the Object is optional
 	FHarvestScope OptionalObjectScope = EnterConditionalOptionalObjectScope(InObject);
 
-#if WITH_EDITORONLY_DATA
-	// Remove the Game realm if the object is editoronly and does not override it with HasNonEditorOnlyReferences
-	bool bIsEditorOnlyObject = UE::SavePackageUtilities::IsEditorOnlyObjectInternal(InObject,
-		SaveContext.GetEditorOnlyObjectFlags(),
-		SaveContext.GetFunctorReadCachedEditorOnlyObject(),
-		SaveContext.GetFunctorWriteCachedEditorOnlyObject());
-	bool bStrippableEditorOnlyObject = bIsEditorOnlyObject
-		&& !InObject->HasNonEditorOnlyReferences()
-		&& UE::SavePackageUtilities::CanStripEditorOnlyImportsAndExports();
-	FHarvestScope EditorOnlyScope = EnterConditionalEditorOnlyScope(bStrippableEditorOnlyObject);
-#endif
-
 	// Remove realms for which we have already harvested the export
 	FHarvestScope NewExportOnlyScope = EnterNewExportOnlyScope(InObject);
 	if (NewExportOnlyScope.IsEmpty())
@@ -777,7 +791,8 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePack
 	}
 
 	// Filter out any realms in which the export is excluded
-	FHarvestScope NotExcludedScope = EnterNotExcludedScope(InObject, ObjectStatus);
+	FHarvestScope NotExcludedScope = EnterNotExcludedScope(InObject, ObjectStatus, 
+		true /* bValidateEditorOnlyExclusion */);
 	if (NotExcludedScope.IsEmpty())
 	{
 		return;
@@ -870,7 +885,8 @@ void FPackageHarvester::TryHarvestImport(TObjectPtr<UObject> InObject, UE::SaveP
 	}
 
 	// Filter out any realms in which the import is excluded
-	FHarvestScope NotExcludedScope = EnterNotExcludedScope(InObject, ObjectStatus);
+	FHarvestScope NotExcludedScope = EnterNotExcludedScope(InObject, ObjectStatus,
+		false /* bValidateEditorOnlyExclusion */);
 	if (NotExcludedScope.IsEmpty())
 	{
 		return;

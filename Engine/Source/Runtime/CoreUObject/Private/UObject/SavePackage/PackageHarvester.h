@@ -183,7 +183,7 @@ private:
 	FHarvestScope EnterNewExportOnlyScope(UObject* Export);
 	/** Remove CurrentExportHarvestingRealms that return false for ConditionallyExcludeObjectForRealm(Object). */
 	FHarvestScope EnterNotExcludedScope(TObjectPtr<UObject> Object,
-		UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
+		UE::SavePackageUtilities::FObjectStatus& ObjectStatus, bool bValidateEditorOnlyExclusion);
 	/** Remove CurrentExportHarvestingRealms that return true for IsExcluded(Object). */
 	FHarvestScope EnterNotPreviouslyExcludedScope(TObjectPtr<UObject> Object);
 	/** Remove CurrentExportHarvestingRealms that return false for IsIncluded(Object). */
