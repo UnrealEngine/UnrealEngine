@@ -17,6 +17,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
+#include "Templates/UniquePtr.h"
 #endif
 
 namespace UE::DerivedDataTest::Private
@@ -298,8 +299,12 @@ TEST_CASE("CoreUObject::Serialization::DerivedData", "[CoreUObject][Serializatio
 		FCacheRecordBuilder RecordBuilder(Key);
 		RecordBuilder.AddValue(ValueId, Value);
 
+		// Run against an isolated in-memory cache rather than the global GetCache().
+		TUniquePtr<ICache> Cache(CreateCache(TEXTVIEW("(Memory=(Type=Memory))")));
+		REQUIRE(Cache);
+
 		FRequestOwner PutOwner(EPriority::Blocking);
-		GetCache().Put({{{TEXTVIEW("CacheRecord")}, RecordBuilder.Build()}}, PutOwner);
+		Cache->Put({{{TEXTVIEW("CacheRecord")}, RecordBuilder.Build()}}, PutOwner);
 		PutOwner.Wait();
 
 		const FDerivedData DerivedData(TEXTVIEW("CacheRecord"), Key, ValueId);
@@ -321,6 +326,7 @@ TEST_CASE("CoreUObject::Serialization::DerivedData", "[CoreUObject][Serializatio
 		TArray<FDerivedDataIoRequest, TInlineAllocator<7>> Requests;
 		{
 			FDerivedDataIoBatch Batch;
+			Batch.SetCache(*Cache);
 			Requests.Add(Batch.Read(DerivedData, {}));
 			Requests.Add(Batch.Cache(DerivedData, {}));
 			Requests.Add(Batch.Exists(DerivedData, {}));
@@ -398,8 +404,12 @@ TEST_CASE("CoreUObject::Serialization::DerivedData", "[CoreUObject][Serializatio
 		const FValue Value = FValue::Compress(RawValue, HalfSize);
 		const FCacheKey Key{FCacheBucket(ANSITEXTVIEW("Test")), Value.GetRawHash()};
 
+		// Run against an isolated in-memory cache rather than the global GetCache().
+		TUniquePtr<ICache> Cache(CreateCache(TEXTVIEW("(Memory=(Type=Memory))")));
+		REQUIRE(Cache);
+
 		FRequestOwner PutOwner(EPriority::Blocking);
-		GetCache().PutValue({{{TEXTVIEW("CacheValue")}, Key, Value}}, PutOwner);
+		Cache->PutValue({{{TEXTVIEW("CacheValue")}, Key, Value}}, PutOwner);
 		PutOwner.Wait();
 
 		const FDerivedData DerivedData(TEXTVIEW("CacheValue"), Key);
@@ -421,6 +431,7 @@ TEST_CASE("CoreUObject::Serialization::DerivedData", "[CoreUObject][Serializatio
 		TArray<FDerivedDataIoRequest, TInlineAllocator<7>> Requests;
 		{
 			FDerivedDataIoBatch Batch;
+			Batch.SetCache(*Cache);
 			Requests.Add(Batch.Read(DerivedData, {}));
 			Requests.Add(Batch.Cache(DerivedData, {}));
 			Requests.Add(Batch.Exists(DerivedData, {}));

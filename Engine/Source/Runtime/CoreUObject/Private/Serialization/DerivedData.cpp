@@ -558,6 +558,10 @@ public:
 		return Self && Self->Requests.IsValidIndex(Handle.Index) ? &Self->Requests[Handle.Index] : nullptr;
 	}
 
+#if WITH_EDITORONLY_DATA
+	static void SetCache(TPimplPtr<FIoResponse>& Self, ICache& Cache);
+#endif
+
 	~FIoResponse();
 
 	void SetPriority(FDerivedDataIoPriority Priority);
@@ -572,6 +576,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	FRequestOwner Owner{EPriority::Normal};
+	ICache* Cache = nullptr;
 #endif
 	TArray<FIoRequestState> Requests;
 	std::atomic<uint32> RemainingRequests = 0;
@@ -644,6 +649,17 @@ FDerivedDataIoRequest FIoResponse::Queue(
 
 	return Handle;
 }
+
+#if WITH_EDITORONLY_DATA
+void FIoResponse::SetCache(TPimplPtr<FIoResponse>& Self, ICache& Cache)
+{
+	if (!Self)
+	{
+		Self = MakePimpl<FIoResponse>();
+	}
+	Self->Cache = &Cache;
+}
+#endif
 
 void FIoResponse::Dispatch(
 	TPimplPtr<FIoResponse>& InResponse,
@@ -788,9 +804,11 @@ void FIoResponseDispatcher::Dispatch(FIoResponse& Response, FDerivedDataIoPriori
 	Dispatcher.Batch.Issue();
 
 #if WITH_EDITORONLY_DATA
+	ICache& Cache = Response.Cache ? *Response.Cache : GetCache();
+
 	if (!Dispatcher.CacheRecordRequests.IsEmpty())
 	{
-		GetCache().Get(Dispatcher.CacheRecordRequests, Response.Owner,
+		Cache.Get(Dispatcher.CacheRecordRequests, Response.Owner,
 			[Response = &Response](FCacheGetResponse&& CacheResponse)
 			{
 				OnCacheRecordRequestComplete(*Response, MoveTemp(CacheResponse));
@@ -799,7 +817,7 @@ void FIoResponseDispatcher::Dispatch(FIoResponse& Response, FDerivedDataIoPriori
 
 	if (!Dispatcher.CacheValueRequests.IsEmpty())
 	{
-		GetCache().GetValue(Dispatcher.CacheValueRequests, Response.Owner,
+		Cache.GetValue(Dispatcher.CacheValueRequests, Response.Owner,
 			[Response = &Response](FCacheGetValueResponse&& CacheResponse)
 			{
 				OnCacheValueRequestComplete(*Response, MoveTemp(CacheResponse));
@@ -808,7 +826,7 @@ void FIoResponseDispatcher::Dispatch(FIoResponse& Response, FDerivedDataIoPriori
 
 	if (!Dispatcher.CacheChunkRequests.IsEmpty())
 	{
-		GetCache().GetChunks(Dispatcher.CacheChunkRequests, Response.Owner,
+		Cache.GetChunks(Dispatcher.CacheChunkRequests, Response.Owner,
 			[Response = &Response](FCacheGetChunkResponse&& CacheResponse)
 			{
 				OnCacheChunkRequestComplete(*Response, MoveTemp(CacheResponse));
@@ -1309,6 +1327,12 @@ FDerivedDataIoRequest FDerivedDataIoBatch::Compress(const FDerivedData& Data)
 {
 	using namespace DerivedData::Private;
 	return FIoResponse::Queue(Response, Data, {}, EIoRequestType::Compress);
+}
+
+void FDerivedDataIoBatch::SetCache(UE::DerivedData::ICache& Cache)
+{
+	using namespace DerivedData::Private;
+	FIoResponse::SetCache(Response, Cache);
 }
 #endif // WITH_EDITORONLY_DATA
 

@@ -18,6 +18,7 @@ class UObject;
 struct FIoHash;
 template <typename FuncType> class TUniqueFunction;
 
+namespace UE::DerivedData { class ICache; }
 namespace UE::DerivedData { struct FCacheKey; }
 namespace UE::DerivedData { struct FValueId; }
 namespace UE::DerivedData::Private { class FCookedData; }
@@ -400,6 +401,14 @@ public:
 	 * @return A request to query the response with. May be discarded by the caller if not needed.
 	 */
 	UE_API FDerivedDataIoRequest Compress(const FDerivedData& Data);
+
+	/**
+	 * Overrides the cache used to service cache-backed references dispatched by this batch.
+	 *
+	 * When unset, the batch uses the global cache from UE::DerivedData::GetCache().
+	 * Provided for testing and tooling that needs to run against an isolated cache.
+	 */
+	UE_INTERNAL UE_API void SetCache(UE::DerivedData::ICache& Cache);
 #endif // WITH_EDITORONLY_DATA
 
 	/**
