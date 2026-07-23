@@ -206,8 +206,11 @@ static TMap<FString, EGameFeaturePluginState> CollectDependencies(const FString&
 			CurrentPluginRequiredState = *CurrentPluginState;
 		}
 
-		FGameFeaturePluginDetails PluginDetails;
-		GameFeatures.GetGameFeaturePluginDetails(CurrentPluginURL, PluginDetails);
+		TSharedPtr<const FGameFeaturePluginDetails> PluginDetails = GameFeatures.GetGameFeaturePluginDetails(CurrentPluginURL);
+		if (!PluginDetails)
+		{
+			continue;
+		}
 
 		// For our current plugin, iterate over its depends
 		//   if our current plugin is set to be active and the depends has bShouldActivate
@@ -217,16 +220,15 @@ static TMap<FString, EGameFeaturePluginState> CollectDependencies(const FString&
 		//
 		// We need to check if our Depends is already in our OutDepends, and if its new minimual required state is higher
 		// then the one stored in our Out, due to the current plugin has a higher required state we need to update our minimual required state
-		for (const FGameFeaturePluginReferenceDetails& Dependency : PluginDetails.PluginDependencies)
+		for (const FGameFeaturePluginReferenceDetails& Dependency : PluginDetails->PluginDependencies)
 		{
 			FString DependsPluginURL;
 			if (GameFeatures.GetPluginURLByName(Dependency.PluginName, DependsPluginURL))
 			{
-				FGameFeaturePluginDetails DependsPluginDetails;
-				if (GameFeatures.GetGameFeaturePluginDetails(DependsPluginURL, DependsPluginDetails))
+				if (TSharedPtr<const FGameFeaturePluginDetails> DependsPluginDetails = GameFeatures.GetGameFeaturePluginDetails(DependsPluginURL))
 				{
 					// Lets assume our AutoState as our plugins minimal state, if we are installed as an AutoState we are Registered here since we our parent here is at least registered
-					EGameFeaturePluginState DependsMinimualRequiredState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(DependsPluginDetails.BuiltInAutoState);
+					EGameFeaturePluginState DependsMinimualRequiredState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(DependsPluginDetails->BuiltInAutoState);
 					if (DependsMinimualRequiredState <= EGameFeaturePluginState::Registered)
 					{
 						DependsMinimualRequiredState = EGameFeaturePluginState::Registered;
@@ -369,10 +371,9 @@ bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const 
 			return false;
 		}
 
-		FGameFeaturePluginDetails PluginDetails;
-		if (GameFeatures.GetGameFeaturePluginDetails(PluginURL, PluginDetails))
+		if (TSharedPtr<const FGameFeaturePluginDetails> PluginDetails = GameFeatures.GetGameFeaturePluginDetails(PluginURL))
 		{
-			OutTransitionState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(PluginDetails.BuiltInAutoState);
+			OutTransitionState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(PluginDetails->BuiltInAutoState);
 			UE_LOGF(LogGameFeatureStateHandle, Verbose, "   depends '%ls' has no references left and was a builtin -> (%ls)", *GetPluginNameFromURL(PluginURL), *UE::GameFeatures::ToString(OutTransitionState));
 
 			return true;
@@ -383,10 +384,9 @@ bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const 
 		// if we were loaded builtin, dont let us downgrade past our builtin state
 		if (GameFeatures.WasGameFeaturePluginLoadedAsBuiltIn(PluginURL))
 		{
-			FGameFeaturePluginDetails PluginDetails;
-			if (GameFeatures.GetGameFeaturePluginDetails(PluginURL, PluginDetails))
+			if (TSharedPtr<const FGameFeaturePluginDetails> PluginDetails = GameFeatures.GetGameFeaturePluginDetails(PluginURL))
 			{
-				EGameFeaturePluginState BuiltinState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(PluginDetails.BuiltInAutoState);
+				EGameFeaturePluginState BuiltinState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(PluginDetails->BuiltInAutoState);
 				if (BuiltinState > OutTransitionState)
 				{
 					OutTransitionState = BuiltinState;
