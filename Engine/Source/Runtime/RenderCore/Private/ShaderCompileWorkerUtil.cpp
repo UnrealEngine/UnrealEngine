@@ -698,16 +698,23 @@ void FShaderCompileWorkerUtil::DumpDebugCompileInput(FShaderCommonCompileJob& Jo
 				// (and Job == SingleJob), or it's a pipeline job and we want to export a single input file for all jobs and reference it for each stage directory
 				SingleJobArray.Add(&Job);
 				CreatedInput = JobInput;
-				FArchive* DebugWorkerInputFileWriter = IFileManager::Get().CreateFileWriter(*CreatedInput, FILEWRITE_NoFail);
-				WriteTasks(
-					SingleJobArray,
-					*DebugWorkerInputFileWriter,
-					// Always compress the debug input files; they are rather large so this saves some disk space
-					EWriteTasksFlags::CompressTaskFile |
-					// Do not include source code in the debug files; this will be read from the debug usf to maintain readability and save disk space
-					EWriteTasksFlags::SkipSource);
-				DebugWorkerInputFileWriter->Close();
-				delete DebugWorkerInputFileWriter;
+				FArchive* DebugWorkerInputFileWriter = IFileManager::Get().CreateFileWriter(*CreatedInput);
+				if (DebugWorkerInputFileWriter)
+				{
+					WriteTasks(
+						SingleJobArray,
+						*DebugWorkerInputFileWriter,
+						// Always compress the debug input files; they are rather large so this saves some disk space
+						EWriteTasksFlags::CompressTaskFile |
+						// Do not include source code in the debug files; this will be read from the debug usf to maintain readability and save disk space
+						EWriteTasksFlags::SkipSource);
+					DebugWorkerInputFileWriter->Close();
+					delete DebugWorkerInputFileWriter;
+				}
+				else
+				{
+					UE_LOGF(LogShaders, Error, "Failed to create shader debug compile input file '%ls'; skipping debug .in file dump for this job.", *CreatedInput);
+				}
 			}
 
 			// Always write out the DebugCompileArgs.txt for every stage; this will always run the full pipeline compile for pipeline jobs,
