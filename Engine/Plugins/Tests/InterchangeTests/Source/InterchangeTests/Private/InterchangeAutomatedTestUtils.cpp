@@ -2,22 +2,18 @@
 #include "InterchangeAutomatedTestUtils.h"
 
 #include "AssetCompilingManager.h"
-#include "AssetRegistry/ARFilter.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AutomationBlueprintFunctionLibrary.h"
-#include "Camera/CameraActor.h"
+#include "ComponentRecreateRenderStateContext.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
-#include "EngineUtils.h"
 #include "HAL/FileManager.h"
-#include "InterchangeHelper.h"
+#include "RenderingThread.h"
 #include "InterchangeImportTestData.h"
 #include "InterchangeImportTestPlan.h"
 #include "InterchangeImportTestStepBase.h"
 #include "InterchangeImportTestStepImport.h"
 #include "InterchangeImportTestStepReimport.h"
 #include "Misc/AutomationTest.h"
-#include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 
@@ -474,8 +470,51 @@ bool FInterchangeTestCleanUpCommand::Update()
 		}
 	}
 
-	constexpr bool bShowConfirmation = false;
-	ObjectTools::ForceDeleteObjects(ObjectsToDelete, bShowConfirmation);
+	// Purge the imported assets rather than deleting them dependency-tier by dependency-tier. Marking every
+	// object as garbage up front means ObjectTools::ForceReplaceReferences skips any referencer that is already
+	// garbage (see its IsValidChecked guard), so a material referencing a texture that is also being deleted is
+	// never notified and never recompiles with a nulled-out texture. That recompile would otherwise emit
+	// "Failed to compile Material for platform %s, Default Material will be used in game." in the best case, or
+	// crash in the worst case. This makes the purge order-independent (no need to sort materials before textures).
+	TArray<UObject*> PublicObjectsToPurge;
+	PublicObjectsToPurge.Reserve(ObjectsToDelete.Num());
+
+	for (UObject* Object : ObjectsToDelete)
+	{
+		if (!Object)
+		{
+			continue;
+		}
+
+		// Emulate the editor delete workflow: public objects need their references nulled before collection.
+		if (Object->HasAnyFlags(RF_Public))
+		{
+			PublicObjectsToPurge.Add(Object);
+		}
+
+		if (Object->IsRooted())
+		{
+			Object->RemoveFromRoot();
+		}
+
+		Object->ClearFlags(RF_Public | RF_Standalone);
+		Object->MarkAsGarbage();
+	}
+
+	if (!PublicObjectsToPurge.IsEmpty())
+	{
+		// Recreate render state so render proxies don't hold dangling pointers to the assets while they are
+		// collected, then null out all references before the garbage collection pass.
+		FGlobalComponentRecreateRenderStateContext RecreateRenderState;
+		ObjectTools::ForceReplaceReferences(nullptr, PublicObjectsToPurge);
+		FlushRenderingCommands();
+	}
+
+	if (!ObjectsToDelete.IsEmpty())
+	{
+		FlushRenderingCommands();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
 
 	// Destroy Transient World or reload the custom level
 	TestStepData->TestPlanData.TestPlan->CleanupLevel();

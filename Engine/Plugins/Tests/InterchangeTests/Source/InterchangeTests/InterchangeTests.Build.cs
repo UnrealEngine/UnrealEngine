@@ -30,6 +30,7 @@ namespace UnrealBuildTool.Rules
 					"LevelSequence",
 					"MeshDescription",
 					"MovieScene",
+					"RenderCore",
 					"StaticMeshDescription",
 					"SkeletalMeshDescription",
 					"UnrealEd",
