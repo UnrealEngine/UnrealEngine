@@ -49,6 +49,8 @@ enum class ETransitionRequestQueueMode : uint8;
 enum class ETransitionRequestOverwriteMode : uint8;
 class UAnimMontage;
 
+extern template class TSubclassOf<UAnimInstance>;
+
 typedef TArray<FTransform> FTransformArrayA2;
 
 namespace UE::Anim
