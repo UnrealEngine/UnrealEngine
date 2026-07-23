@@ -7275,7 +7275,7 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 
 					if (bSetupUndoRedo)
 					{
-						GetActionStack()->AddAction(FRigVMMarkFunctionPublicAction(this, LibraryNode->GetFName(), true));
+						GetActionStack()->AddAction(FRigVMMarkFunctionPublicAction(this, LibraryNode->GetFName(), false /* post-removal state; Undo applies !bIsPublic to restore public */));
 					}
 				}
 
@@ -15429,7 +15429,9 @@ bool URigVMController::MarkFunctionAsPublic(const FName& InFunctionName, bool bI
 	}
 
 	URigVMNode* Node = Graph->FindNode(InFunctionName.ToString());
-	if (!Node)
+	// During an undo/redo replay the function node may not be re-added yet (a separate action restores it). The public-name
+	// membership is name-keyed and doesn't need the node, so while transacting proceed and skip the node-based notify below.
+	if (!Node && !bIsTransacting)
 	{
 		ReportErrorf(TEXT("Could not find function called '%s'."), *InFunctionName.ToString());
 		return false;
@@ -15437,7 +15439,7 @@ bool URigVMController::MarkFunctionAsPublic(const FName& InFunctionName, bool bI
 
 	if (URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(Graph))
 	{
-		bool bOldIsPublic = FunctionLibrary->PublicFunctionNames.Contains(InFunctionName); 
+		bool bOldIsPublic = FunctionLibrary->PublicFunctionNames.Contains(InFunctionName);
 		if ((bInIsPublic && bOldIsPublic) || (!bInIsPublic && !bOldIsPublic))
 		{
 			return true;
@@ -15462,7 +15464,11 @@ bool URigVMController::MarkFunctionAsPublic(const FName& InFunctionName, bool bI
 		}
 	}
 
-	Notify(ERigVMGraphNotifType::FunctionAccessChanged, Node);
+	// Node can be null during an undo/redo replay (see above); the post-undo graph refresh covers the UI in that case.
+	if (Node)
+	{
+		Notify(ERigVMGraphNotifType::FunctionAccessChanged, Node);
+	}
 
 	if (!bSuspendNotifications)
 	{
@@ -15471,7 +15477,7 @@ bool URigVMController::MarkFunctionAsPublic(const FName& InFunctionName, bool bI
 
 	if (bPrintPythonCommand)
 	{
-		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
 			FString::Printf(TEXT("library_controller.mark_function_as_public('%s', %s)"),
 				*GetSchema()->GetSanitizedNodeName(InFunctionName.ToString()),
 				(bInIsPublic) ? TEXT("True") : TEXT("False")));
