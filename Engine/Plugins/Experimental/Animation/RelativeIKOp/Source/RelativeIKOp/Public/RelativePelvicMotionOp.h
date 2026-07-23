@@ -115,10 +115,6 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	// Restrict the solve to floor constraints only (for diagnosing pelvic-motion issues)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bOnlyFloorConstraints = false;
-
-	// Deprecated when the op moved to the new solver backend
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TargetPelvicBone was removed and now always uses GetPelvisBone() internally"))
-	FName TargetPelvicBone_DEPRECATED = NAME_None;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvic Motion"))
@@ -262,19 +258,19 @@ private:
 
 /* The blueprint/python API for editing a Relative Pelvic Motion Op */
 UCLASS(MinimalAPI, BlueprintType)
-class UIKRetargetRelativePelvicMotionController : public UIKRetargetOpControllerBase
+class UIKRetargetPelvicMotionController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 
 public:
 
 	/* Get the current op settings as a struct.
-	 * @return FIKRetargetRelativePelvicMotionOpSettings struct with the current settings used by the op. */
+	 * @return FIKRetargetPelvicMotionOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API FIKRetargetRelativePelvicMotionOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
-	 * @param InSettings a FIKRetargetRelativePelvicMotionOpSettings struct containing all the settings to apply to this op */
+	 * @param InSettings a FIKRetargetPelvicMotionOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetRelativePelvicMotionOpSettings InSettings);
 };
