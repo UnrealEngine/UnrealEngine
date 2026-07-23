@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CommandBar, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, ICommandBarItemProps, IconButton, IContextualMenuItem, IDetailsHeaderProps, IDetailsRowProps, IPlainCardProps, IRenderFunction, Label, Link, List, mergeStyles, mergeStyleSets, MessageBar, MessageBarType, Modal, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, Text, TextField } from "@fluentui/react";
+import { CommandBar, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, ICommandBarItemProps, IconButton, IContextualMenuItem, IDetailsHeaderProps, IDetailsRowProps, IPage, IPlainCardProps, IRenderFunction, Label, Link, List, mergeStyles, mergeStyleSets, MessageBar, MessageBarType, Modal, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, Text, TextField } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
@@ -18,6 +18,7 @@ import { PhaseEventsPane } from "./testAutomationEvents";
 import { JobContext } from "./phaseCompare";
 import { ChangeButton } from "horde/components/ChangeButton";
 
+const issueListHeaderHeight = 42;
 const maxNumberOfErrorEvents = 5;
 const maxSizeOfErrorEvent = 300;
 const maxDays = defaultQueryWeeks * 7;
@@ -28,7 +29,7 @@ const issueStyles = {
     linkTag: {
         backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
         borderLeft: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
-        padding: '3px 7px',
+        padding: '2px 7px',
         borderRadius: 3,
         selectors: {
             '&.highlighted' : {
@@ -113,6 +114,31 @@ const getCustomClasses = () => {
             },
             '.ms-Button--commandBar': {
                backgroundColor: background
+            },
+         }
+      },
+      actionBarAlt: {
+         backgroundColor: background,
+         fontSize: "12px !important",
+         ':hover': {
+            filter: dashboard.darktheme ? undefined : "brightness(95%)",
+         },
+         selectors: {
+            '.ms-Button': {
+               minWidth: 64,
+               height: 32
+            },
+            '.ms-Icon': {
+               fontSize: "12px !important"
+            },
+            '.ms-Button:hover': {
+               backgroundColor: dashboard.darktheme ? theme.palette.neutralLight : undefined
+            },
+            '.ms-CommandBar': {
+               backgroundColor: background
+            },
+            '.ms-Button--commandBar': {
+               backgroundColor: dashboard.darktheme ? theme.palette.neutralLighter : theme.palette.neutralQuaternaryAlt
             },
          }
       },
@@ -387,6 +413,15 @@ class TestIssueContext {
     }
 
     get phases() { return this.testStatus.test.phases }
+
+    getExpectedPhaseNames(issue: TestIssueType): string[] {
+        const refs = this.phases;
+        return (issue.phases ?? []).map(p => {
+            let name: string | undefined;
+            refs?.forEach(ref => { if (ref.id === p.phaseId) name = ref.name; });
+            return name ?? p.phaseId;
+        });
+    }
     get latestSessions() { return this._latestSessions }
     get selectedSession() { return this._selectedSession }
     get errorFingerprints() { return this._errorFingerprintsMap }
@@ -411,6 +446,8 @@ class TestIssueContext {
 
     get phaseQueryLoading() { return this._dataHandler.phaseQueryLoading }
     get testDataQueryLoading() { return this._dataHandler.testDataQueryLoading }
+    get queryLoading() { return this._dataHandler.queryLoading }
+    get subQueryLoading() { return this._dataHandler.subQueryLoading }
 
     testStatus: TestMetaStatus;
 
@@ -439,7 +476,22 @@ const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defa
     );
 }
 
-const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIssueType) => void) => {
+// Find the nearest scrollable ancestor of `from` (up to and including `boundary`). Avoids depending on
+// Fluent's internal ScrollablePane class names, which aren't exposed through its public ref interface.
+const findScrollableAncestor = (from: HTMLElement, boundary: HTMLElement): HTMLElement | null => {
+    let el: HTMLElement | null = from.parentElement;
+    while (el) {
+        const overflowY = getComputedStyle(el).overflowY;
+        if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight) {
+            return el;
+        }
+        if (el === boundary) break;
+        el = el.parentElement;
+    }
+    return null;
+};
+
+const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIssueType) => void, registerRow?: (key: string, el: HTMLElement | null) => void) => {
     const onRenderRow: IRenderFunction<IDetailsRowProps> = (props, defaultRender) => {
         if (!props || !defaultRender) {
             return null;
@@ -449,23 +501,25 @@ const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIss
         const theme = getHordeTheme();
         const highlightColor = isAlt? theme.palette.neutralLighter:theme.palette.themeLight;
         return (
-            <Stack onClick={(ev: React.MouseEvent) => {
-                const el = ev.target as HTMLElement;
-                const isCheckbox = !!el.closest('[data-selection-toggle="true"]');
-                if (isCheckbox) return;
-                onClick?.(item);
-            }} styles={{
-                root: {
-                    marginBottom: 6,
-                    borderLeft: `3px solid ${highlightColor}`,
-                    borderRadius: 3,
-                    selectors: {
-                        ':has(.is-selected)' : {borderLeft: `3px solid ${theme.palette.neutralDark}`}
+            <div ref={(el) => { registerRow?.(item.key, el); }}>
+                <Stack onClick={(ev: React.MouseEvent) => {
+                    const el = ev.target as HTMLElement;
+                    const isCheckbox = !!el.closest('[data-selection-toggle="true"]');
+                    if (isCheckbox) return;
+                    onClick?.(item);
+                }} styles={{
+                    root: {
+                        marginBottom: 6,
+                        borderLeft: `3px solid ${highlightColor}`,
+                        borderRadius: 3,
+                        selectors: {
+                            ':has(.is-selected)' : {borderLeft: `3px solid ${theme.palette.neutralDark}`}
+                        }
                     }
-                }
-            }}>
-                {defaultRender(props)}
-            </Stack>
+                }}>
+                    {defaultRender(props)}
+                </Stack>
+            </div>
         );
     }
 
@@ -478,25 +532,104 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     const [state, setState] = useState<{ message?: string, type?: MessageBarType, submitting?: boolean }>({});
     const [externalAssociationFor, setExternalAssociationFor] = useState<TestIssueType | undefined>();
     const listRef = useRef<List>();
+    const listBoundaryRef = useRef<HTMLDivElement | null>(null);
+    const listResizeObserver = useRef<ResizeObserver | null>(null);
+    const rowRefs = useRef<Map<string, HTMLElement | null>>(new Map());
+    // pending scroll target: the issue we still need to bring into view
+    const focusIssueRef = useRef<string | undefined>(undefined);
+    // keep honoring the focus target until this time, so a post-select split-screen resize can still recover the scroll
+    const focusUntilRef = useRef<number>(0);
 
     statusContext.setOnFilterChangeCallback(onFilterChange);
     statusContext.setOnDismissCallback(onDismiss);
 
+    const registerRow = useCallback((key: string, el: HTMLElement | null) => {
+        if (el) rowRefs.current.set(key, el);
+        else rowRefs.current.delete(key);
+    }, []);
+
+    // Scroll the pending focus target into view if it isn't already. Keeps the target set until the
+    // post-select settle window elapses, so a split-screen resize triggered by onSelect can still recover it.
+    const applyFocusScroll = useCallback(() => {
+        const key = focusIssueRef.current;
+        if (!key) return;
+        const boundary = listBoundaryRef.current;
+        if (!boundary) return;
+
+        const rowEl = rowRefs.current.get(key);
+        if (!rowEl) {
+            if (Date.now() >= focusUntilRef.current) {
+                focusIssueRef.current = undefined;
+                return;
+            }
+            // Row isn't paged in yet: use scrollToIndex to force the list to load the page containing it.
+            // Once it renders, onPagesUpdated re-invokes this and we position it precisely below.
+            const index = statusContext.allIssues.findIndex(i => i.key === key);
+            if (index !== -1) listRef.current?.scrollToIndex(index, undefined, ScrollToMode.top);
+            return;
+        }
+
+        // Row is rendered, so we can position it from live geometry rather than relying on the List's
+        // page-height estimates, which go stale when the container is resized without a window resize.
+        const rowRect = rowEl.getBoundingClientRect();
+        const listRect = boundary.getBoundingClientRect();
+        const topLimit = listRect.top + issueListHeaderHeight;
+
+        // 1px tolerance so a row aligned exactly to the header edge still counts as visible.
+        if (rowRect.top >= topLimit - 1 && rowRect.bottom <= listRect.bottom + 1) {
+            focusIssueRef.current = undefined;
+            return;
+        }
+
+        if (Date.now() >= focusUntilRef.current) {
+            focusIssueRef.current = undefined;
+            return;
+        }
+
+        const scroller = findScrollableAncestor(rowEl, boundary);
+        if (scroller) {
+            scroller.scrollTop += rowRect.top - topLimit;
+        } else {
+            rowEl.scrollIntoView({ block: 'start' });
+        }
+    }, [statusContext]);
+
     const scrollToIssue = useCallback((item: TestIssueType) => {
+        focusIssueRef.current = item.key;
+        focusUntilRef.current = Date.now() + 750; // settle window covering the onSelect-driven resize
         // Reschedule to append after onSelect trigger
         requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                listRef.current?.scrollToIndex(statusContext.allIssues.indexOf(item), undefined, ScrollToMode.top);
-            });
+            requestAnimationFrame(() => applyFocusScroll());
         });
-    }, [statusContext]);
+    }, [applyFocusScroll]);
+
+    // Virtualized rows page in asynchronously; retry the scroll on each page load until the target is visible.
+    const onPagesUpdated = useCallback((pages: IPage<TestIssueType>[]) => {
+        const loaded = pages.filter(page => page.items && !page.isSpacer).flatMap(page => page.items ?? []);
+        if (loaded.length === 0) return;
+        applyFocusScroll();
+    }, [applyFocusScroll]);
+
+    // The list shrinks when onSelect opens the split view; re-run the scroll once the new size settles.
+    const setListBoundary = useCallback((el: HTMLDivElement | null) => {
+        listBoundaryRef.current = el;
+        listResizeObserver.current?.disconnect();
+        listResizeObserver.current = null;
+        if (el && typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(() => {
+                if (!focusIssueRef.current) return;
+                requestAnimationFrame(() => applyFocusScroll());
+            });
+            observer.observe(el);
+            listResizeObserver.current = observer;
+        }
+    }, [applyFocusScroll]);
 
     useEffect(() => {
         testIssueHandler.query([status.test])
             .then(() => {
-                const fingerprints = new Set(statusContext.errorFingerprints.entries().map(([fingerprint, ]) => fingerprint));
                 const allTestIssues = testIssueHandler.getAllIssuesByTestId(status.test.id);
-                statusContext.setKnownIssues(allTestIssues.filter(i => i.errorFingerprints.some(f => fingerprints.has(f))));
+                statusContext.setKnownIssues(allTestIssues);
             });
     }, [status, statusContext, statusContext.phasesWithError]);
 
@@ -606,7 +739,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
 
     const onFilterPhases = useCallback(() => {
         const fingerprints = new Set(selection.getSelection().flatMap(i => i.errorFingerprints));
-        statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, fingerprints.values().toArray());
+        statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, fingerprints.values().map(f => `!${f}`).toArray());
         statusContext.triggerOnDismissCallback();
     }, [statusContext]);
 
@@ -626,7 +759,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     const onRenderRow = useMemo(() => onRenderRowFactory(statusContext, (item?: TestIssueType) => {
         onSelect?.(item, statusContext);
         item && scrollToIssue(item);
-    }), [statusContext, selection, scrollToIssue, onSelect]);
+    }, registerRow), [statusContext, selection, scrollToIssue, onSelect, registerRow]);
 
     const customClasses = getCustomClasses();
 
@@ -669,24 +802,27 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
             }
             <Stack grow style={{flex: '1 1 auto', minHeight: 0, position:'relative', marginTop: 0}}>
                 { !!statusContext.knownIssues && !testIssueHandler.queryLoading &&
-                    <ScrollablePane>
-                        <DetailsList
-                            styles={{ root: {overflowX: 'hidden !important'}}}
-                            items={issues}
-                            getKey={(item, index) => `issue-${item.key}-${index}`}
-                            compact={true}
-                            columns={columns}
-                            isHeaderVisible={true}
-                            selectionMode={SelectionMode.multiple}
-                            selection={selection}
-                            layoutMode={DetailsListLayoutMode.justified}
-                            onRenderDetailsHeader={onRenderDetailsHeader}
-                            onRenderRow={onRenderRow}
-                            listProps={{
-                                componentRef: (list: List) => { listRef.current = list; }
-                            }}
-                        />
-                    </ScrollablePane>
+                    <div ref={setListBoundary} style={{ height: '100%' }}>
+                        <ScrollablePane>
+                            <DetailsList
+                                styles={{ root: {overflowX: 'hidden !important'}}}
+                                items={issues}
+                                getKey={(item, index) => `issue-${item.key}-${index}`}
+                                compact={true}
+                                columns={columns}
+                                isHeaderVisible={true}
+                                selectionMode={SelectionMode.multiple}
+                                selection={selection}
+                                layoutMode={DetailsListLayoutMode.justified}
+                                onRenderDetailsHeader={onRenderDetailsHeader}
+                                onRenderRow={onRenderRow}
+                                listProps={{
+                                    componentRef: (list: List) => { listRef.current = list; },
+                                    onPagesUpdated: onPagesUpdated
+                                }}
+                            />
+                        </ScrollablePane>
+                    </div>
                 }
                 { testIssueHandler.queryLoading &&
                     <Stack horizontalAlign='center' style={{ width: "100%", position: "absolute", top: 24 }} tokens={{childrenGap: 8}}>
@@ -746,7 +882,6 @@ export const TestIssueStatus: React.FC<{ issue: TestIssueType, statusContext?: T
             </Stack>
 });
 
-
 export const TestIssueDisplayNameSimple: React.FC<{ issue: TestIssueType }> = observer(({ issue }) => {
 
     issue.subscribeUpdated();
@@ -799,7 +934,7 @@ const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContext: Test
                     {!!outcome && <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={outcome === TestPhaseOutcome.Interrupted? "IncidentTriangle":"TriangleShapeSolid"} />}
                 </Stack>
                 {!externalIssueUrl && textNode }
-                {!!externalIssueUrl && <Link href={externalIssueUrl} target="_blank">{textNode}</Link>}
+                {!!externalIssueUrl && <Link href={externalIssueUrl} target="_blank" style={{fontSize: 11}}>{textNode}</Link>}
             </Stack>
 });
 
@@ -918,7 +1053,7 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
         {
             key: 'external_items',
             text: dashboard.externalIssueService?.name ?? "???",
-            style: { height: 19 },
+            style: { height: 19, fontSize: 11 },
             iconProps: { iconName: "Tag" },
             subMenuProps: {
                 items: externalList
@@ -928,7 +1063,14 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
 
     return <Stack verticalFill>
             <Stack verticalAlign="start" verticalFill>
-                {externalAssociationShown && <AssociateExternalIssueModal issue={issue} statusContext={statusContext} onClose={() => { setExternalAssociationShown(false) }} />}
+                {externalAssociationShown &&
+                    <AssociateExternalIssueModal
+                        issue={issue}
+                        statusContext={statusContext}
+                        onClose={() => { setExternalAssociationShown(false) }}
+                        onAcknowledge={(issue) => onIssueChange?.(issue)}
+                    />
+                }
                 {confirmDisbandShown &&
                     <ConfirmChangeIssueModal
                         title='Disband Issue'
@@ -953,18 +1095,18 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                             <TestIssueStatus issue={issue} statusContext={statusContext}/>
                         </Stack>
                         <CommandBar styles={{ root: { height: 19, padding: 0, backgroundColor: "unset" } }}
-                            className={customClasses.actionBar}
+                            className={customClasses.actionBarAlt}
                             items={statusItems}
                             key={`s-${issue.key}-${issue.id}`}
                             onReduceData={() => undefined} />
                     </Stack>
-                    <Stack horizontal tokens={{childrenGap: 4}}>
-                        <Stack style={{ width: 80 }}>
+                    <Stack horizontal tokens={{childrenGap: 10}}>
+                        <Stack style={{ width: 80, height: 19 }}>
                             <TestIssueDisplayName issue={issue} statusContext={statusContext} isAlt/>
                         </Stack>
                         {!!externalItems.length &&
                             <CommandBar styles={{ root: { height: 19, padding: 0, backgroundColor: "unset" } }}
-                                className={customClasses.actionBar}
+                                className={customClasses.actionBarAlt}
                                 key={`s-${issue.updated}`}
                                 items={externalItems}
                                 onReduceData={() => undefined} />
@@ -1009,7 +1151,7 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
                 <Link style={{position: 'relative', cursor: 'pointer'}}
                     title="Filter phases"
                     onClick={() => {
-                        statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, issue.errorFingerprints);
+                        statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, issue.errorFingerprints.map(f => `!${f}`));
                         statusContext.triggerOnDismissCallback();
                     }}
                 >
@@ -1145,6 +1287,74 @@ const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext: TestIs
             </>
 });
 
+const horizontalScrollTrackClass = mergeStyles({
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    whiteSpace: 'nowrap',
+    scrollbarWidth: 'none',
+    selectors: {
+        '&::-webkit-scrollbar': { display: 'none' }
+    }
+});
+
+const HorizontalScrollStack: React.FC<{ fadeColor: string, minWidth?: number, children: React.ReactNode }> = ({ fadeColor, minWidth, children }) => {
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const [atStart, setAtStart] = useState(true);
+    const [atEnd, setAtEnd] = useState(true);
+    const scrollBy = (delta: number) => scrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+
+    const updateEdges = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        // 1px tolerance to absorb sub-pixel rounding.
+        setAtStart(el.scrollLeft <= 1);
+        setAtEnd(el.scrollLeft >= el.scrollWidth - el.clientWidth - 1);
+    }, []);
+
+    // Create the observer once; `children` identity changes every render, so keying the observer on it
+    // would needlessly tear it down and rebuild it each render.
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(() => updateEdges());
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [updateEdges]);
+
+    // Re-evaluate edges when the item count changes: content width can change without the container resizing.
+    const childCount = React.Children.count(children);
+    useEffect(() => {
+        updateEdges();
+    }, [updateEdges, childCount]);
+
+    // The fade must end on an opaque color to be visible over the chips; the bar keeps its translucent tint.
+    const edgeColor = dashboard.darktheme ? getHordeStyling().modeColors.background : "#FAF9F9";
+    return (
+        <Stack horizontal verticalAlign="center"
+            style={{ position: 'relative', minWidth: minWidth, padding: 2, borderRadius: 4, marginBottom: 4, backgroundColor: fadeColor }}>
+            <IconButton
+                iconProps={{ iconName: 'ChevronLeft', styles: { root: { fontSize: 12 } } }}
+                disabled={atStart} onClick={() => scrollBy(-200)}
+                styles={{ root: { zIndex: 2, width: 20, height: 'auto', alignSelf: 'stretch', borderRadius: 10 }, rootDisabled: { backgroundColor: 'transparent' } }}
+            />
+            <Stack.Item grow style={{ position: 'relative', overflow: 'hidden', minWidth: 0 }}>
+                {!atStart && <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 28, pointerEvents: 'none', zIndex: 1, background: `linear-gradient(to right, ${edgeColor}, transparent)` }} />}
+                <div ref={scrollRef} className={horizontalScrollTrackClass} onScroll={updateEdges}>
+                    <div style={{ display: 'flex', gap: 5, width: 'max-content', alignItems: 'center', padding: '2px 0' }}>
+                        {children}
+                    </div>
+                </div>
+                {!atEnd && <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 28, pointerEvents: 'none', zIndex: 1, background: `linear-gradient(to left, ${edgeColor}, transparent)` }} />}
+            </Stack.Item>
+            <IconButton
+                iconProps={{ iconName: 'ChevronRight', styles: { root: { fontSize: 12 } } }}
+                disabled={atEnd} onClick={() => scrollBy(200)}
+                styles={{ root: { zIndex: 2, width: 20, height: 'auto', alignSelf: 'stretch', borderRadius: 10 }, rootDisabled: { backgroundColor: 'transparent' } }}
+            />
+        </Stack>
+    );
+};
+
 const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
     const [phaseGroups, setPhaseGroups] = useState<TestPhaseStatus[][] | undefined>();
     const [confirmForkingShown, setConfirmForkingShown] = useState<TestPhaseStatus | undefined>(undefined);
@@ -1186,6 +1396,7 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
 
     issue.subscribeUpdated();
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
+    statusContext.subscribeUpdate();
 
     const onForkingIssue = useCallback(async (phase: TestPhaseStatus) => {
         forkingState.error = undefined;
@@ -1287,7 +1498,7 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                     />
                 }
                 <Stack><Label>Fingerprints:</Label></Stack>
-                <Stack grow wrap style={{minWidth: 600, padding: 3, borderRadius: 4, marginBottom: 4, backgroundColor: sectionTitleBackground()}} horizontal verticalAlign="start" tokens={{childrenGap: 5}}>
+                <HorizontalScrollStack fadeColor={sectionTitleBackground()} minWidth={600}>
                     {
                         issue.errorFingerprints.map(fingerprint =>
                             <TestIssueFingerprint key={`f-${fingerprint}`} issue={issue} statusContext={statusContext}
@@ -1297,8 +1508,8 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                             />
                         )
                     }
-                </Stack>
-                {!!forkingState.error &&
+                </HorizontalScrollStack>
+                { !!forkingState.error &&
                     <MessageBar
                         messageBarType={MessageBarType.error}
                         onDismiss={() => setForkingState({})}
@@ -1329,13 +1540,50 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                                         />
                             })
                         }
-                        {!phaseGroups.length && <Stack horizontalAlign="center" style={{padding: 5}}><Text>no phase result found</Text></Stack>}
+                        { !phaseGroups.length &&
+                            (() => {
+                                const expectedPhaseNames = statusContext.getExpectedPhaseNames(issue);
+                                return <Stack style={{padding: 5}} tokens={{childrenGap: 4}}>
+                                            <Text>No phase result found. Expected failing phases:</Text>
+                                            <Stack style={{paddingLeft: 8}} tokens={{childrenGap: 5}}>
+                                                {expectedPhaseNames.length
+                                                    ? expectedPhaseNames.map((name, idx) =>
+                                                    {
+                                                        const iconColor = getPhaseOutcomeColor(TestPhaseOutcome.Unknown);
+                                                        return <Stack key={`ep-${idx}`}
+                                                                style={{...issueStyles.phaseTag}}
+                                                                horizontal horizontalAlign="start" verticalAlign="center" tokens={{childrenGap: 5}}
+                                                            >
+                                                                <Stack style={{ marginRight: 2, borderRadius: 3, background: iconColor }}>
+                                                                    <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={"SquareShapeSolid"} />
+                                                                </Stack>
+                                                                <Text
+                                                                    style={{maxWidth: 'calc(100vw - 500px)', fontSize: 12, fontWeight: 800, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
+                                                                    title={name}>{name}</Text>
+                                                                <Stack grow horizontalAlign="end">
+                                                                    { statusContext.hasOnFilterChangeCallback &&
+                                                                        <Link style={{position: 'relative', cursor: 'pointer'}}
+                                                                            title="Filter phase"
+                                                                            onClick={() => {
+                                                                                statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, [`@${name}`]);
+                                                                                statusContext.triggerOnDismissCallback();
+                                                                            }}
+                                                                        ><FontIcon iconName="Filter" style={{fontSize: 14, paddingLeft: 6}}/></Link>
+                                                                    }
+                                                                </Stack>
+                                                            </Stack>
+                                                    })
+                                                    : <Text>none</Text>}
+                                            </Stack>
+                                        </Stack>
+                            })()
+                        }
                     </Stack>
                 }
             </Stack>
 });
 
-const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatus, phases: TestPhaseStatus[], isSelectedStream?: boolean, context: TestIssueContext, onSelectPhase?: (phase: TestPhaseStatus) => void }> = ({streamId, selected, phases, isSelectedStream, context, onSelectPhase}) => {
+const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatus, phases: TestPhaseStatus[], isSelectedStream?: boolean, context: TestIssueContext, onSelectPhase?: (phase: TestPhaseStatus) => void }> = observer(({streamId, selected, phases, isSelectedStream, context, onSelectPhase}) => {
     const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(phases.map(p => p.testMetadata).filter(m => !!m)), [phases]);
     const isSamePlatform = useMemo(() => !!commonKeys?.includes('Platform'), [commonKeys]);
     const byStreamId = useMemo(() => phases.reduce((map, phase) => {
@@ -1350,7 +1598,11 @@ const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatu
     const theme = getHordeTheme();
     const streamName = projectStore.streamById(streamId)?.name ?? streamId;
 
-    if (!streamId) return null;
+    if (!streamId) {
+        return (context.queryLoading || context.subQueryLoading)
+            ? <Stack horizontal verticalAlign="center" style={{paddingLeft: 10}} tokens={{childrenGap: 8}}><Spinner size={SpinnerSize.small} /></Stack>
+            : null;
+    }
 
     return <Stack horizontal verticalAlign="center" style={isSelectedStream? issueStyles.selectGutter : {paddingLeft: 10}} tokens={{childrenGap: 8}}>
             <Stack style={{...issueStyles.linkTagSmall, marginTop: 2, marginBottom: 2, paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(projectStore.streamById(streamId)?.project?.name ?? "")}}>
@@ -1377,11 +1629,19 @@ const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatu
                 })
             }
         </Stack>
-}
+})
 
 const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, context: TestIssueContext, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = observer(({phases, issue, context, expanded, onClick, onFork}) => {
     const [eventExpanded, setEventExpanded] = useState<boolean>(!!expanded);
     const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.find(p => p.testSession? p.testSession.streamId === context.stream : true) ?? phases.at(0)!);
+
+    // Re-pick once a query/subquery settles, since phases' streamId may only resolve after loading.
+    useEffect(() => {
+        // defer it to let other dependencies to have a change to be updated
+        requestAnimationFrame(() => {
+            setSelectedMeta(phases.find(p => p.testSession? p.testSession.streamId === context.stream : true) ?? phases.at(0)!);
+        });
+    }, [context.queryLoading, context.subQueryLoading]);
 
     const jobContext : JobContext | undefined = !!selectedMeta.testSession? {
         job: { id: selectedMeta.testSession.jobId, streamId: selectedMeta.testSession.streamId, change: selectedMeta.testSession.commitOrder },
@@ -1427,10 +1687,10 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                     <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={"SquareShapeSolid"} />
                 </Stack>
                 <Text
-                    style={{maxWidth: 'calc(100vw - 500px)', fontSize: 12, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
-                    title={selectedMeta.name}>{selectedMeta.name}</Text>
+                    style={{maxWidth: 'calc(100vw - 500px)', cursor: 'text', fontSize: 12, fontWeight: 800, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
+                    title={selectedMeta.name} onClick={(ev) => ev.stopPropagation()}>{selectedMeta.name}</Text>
                     <Stack horizontal grow horizontalAlign="end" style={{ overflow: 'hidden' }} tokens={{childrenGap: 3}}>
-                        {streams.length > 1 &&
+                        {streams.length > 0 &&
                             streamsByProject.map(([projectName, projectStreams]) => (
                                 <Stack key={`p-${projectName}`} className={mergeStyles(issueStyles.linkTagSmall)}
                                         style={{padding: '2px 1px', borderColor: context.projectStreamColors.get(projectName)}}>
@@ -1453,7 +1713,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                     </Stack>
             </Stack>
             {eventExpanded && 
-                <Stack style={{maxHeight: 338, paddingTop: 5, paddingLeft: 10, paddingRight: 10}}>
+                <Stack style={{paddingTop: 5, paddingLeft: 10, paddingRight: 10}}>
                     <Stack horizontal tokens={{childrenGap:6}} style={{margin: '1px 0px'}} className={mergeStyles(issueStyles.metaTag)}>
                         <StreamPhaseSelector streamId={selectedMeta.testSession?.streamId} selected={selectedMeta} phases={phases} context={context} onSelectPhase={(phase) => setSelectedMeta(phase)}/>
                         {streams.length > 1 && 
@@ -1462,7 +1722,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                             </HoverCard>
                         }
                     </Stack>
-                    <Stack style={{marginLeft: 8, marginTop: 10}}>
+                    <Stack style={{maxHeight: 300, marginLeft: 8, marginTop: 10}}>
                         <Stack horizontal tokens={{childrenGap: 6}}>
                             <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
                                 <ChangeButton job={jobContext?.job} />
@@ -1578,7 +1838,7 @@ const ConfirmChangeIssueModal: React.FC<{ title: string, text: string, textButto
 
 }
 
-const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onClose: () => void, useSkip?: boolean }> = ({ issue, statusContext, onClose, useSkip }) => {
+const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onClose: () => void, onAcknowledge?: (issue: TestIssueProxy) => void, useSkip?: boolean }> = ({ issue, statusContext, onClose, onAcknowledge, useSkip }) => {
 
     const [state, setState] = useState<{ error?: string, issueKey?: string, submitting?: boolean }>({ issueKey: issue.externalIssueKey });
     const { hordeClasses } = getHordeStyling();
@@ -1642,7 +1902,8 @@ const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContex
                 if (issue.isProxy) {
                     await issue.commit();
                 } else {
-                    await statusContext.acknowledgeIssue(issue as TestIssue);
+                    const newIssue = await statusContext.acknowledgeIssue(issue as TestIssue);
+                    if (newIssue) onAcknowledge?.(newIssue);
                 }
                 close();
 

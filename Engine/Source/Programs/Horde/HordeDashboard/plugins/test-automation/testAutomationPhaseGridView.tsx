@@ -806,7 +806,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                             status={testStatus}
                             onDismiss={() => handler.removeSearchParam('issues', true)}
                             onFilterChange={(testId: string, filters: string[]) => {
-                                phaseFiltersContext.setFilteredFingerprints(testId, filters);
+                                phaseFiltersContext.setFilteredNames(testId, filters);
                                 metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
                                 phaseFiltersContext.forceRefresh();
                             }}
