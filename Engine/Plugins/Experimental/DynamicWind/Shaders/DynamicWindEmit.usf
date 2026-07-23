@@ -36,6 +36,7 @@ StructuredBuffer<FDynamicWindAssetInfo>           AssetInfos;
 StructuredBuffer<FDynamicWindHeaderEmitDesc>         HeaderEmitDescs;
 #if DIM_CARDINAL_CULL
 StructuredBuffer<uint>                               BatchAnimSlotUsage;
+StructuredBuffer<uint>                               CardinalDemandMask;
 RWBuffer<uint>                                       DispatchCounters;
 #endif
 
@@ -46,6 +47,8 @@ RWBuffer<uint>                                       IndirectArgs;
 
 uint NumTracks;
 uint NumGroups;
+float GracePeriodSeconds;
+float FadeDurationSeconds;
 
 [numthreads(64, 1, 1)]
 void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -70,7 +73,12 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 #if DIM_CARDINAL_CULL
 		const bool bIsNanite = (Desc.PackedFlags & DYNAMIC_WIND_PACKED_FLAG_IS_NANITE) != 0u;
-		const bool bWanted = !bIsNanite || ((BatchAnimSlotUsage[Desc.BatchIndex] & (1u << CardinalIndex)) != 0u);
+		// A cardinal slice is wanted if it's rendered directly (BatchAnimSlotUsage) OR if a
+		// fading slot is blending toward it this frame (CardinalDemandMask, set by Sweep).
+		// The latter keeps the cardinal integrating so fade targets stay live, not frozen.
+		const bool bRendered = (BatchAnimSlotUsage[Desc.BatchIndex] & (1u << CardinalIndex)) != 0u;
+		const bool bFadeDemand = (CardinalDemandMask[GroupIndex] & (1u << CardinalIndex)) != 0u;
+		const bool bWanted = !bIsNanite || bRendered || bFadeDemand;
 		if (!bWanted)
 		{
 			return;
@@ -188,8 +196,18 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 	Integrate.LocalRotationBaseIndex = LocalRotBase;
 	Integrate.DirectionalityIndex    = DirectionalityIndex;
 
-	Integrate.PackedForceRange       = WidenSlotForceRangeToHeader  (Slot.PackedRanges);
-	Integrate.PackedPushCapsuleRange = WidenSlotCapsuleRangeToHeader(Slot.PackedRanges);
+	if (Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_FADING)
+	{
+		Integrate.PackedForceRange       = 0;
+		Integrate.PackedPushCapsuleRange = 0;
+		Integrate.PackedFadeAlpha        = Slot.PackedRanges;
+	}
+	else
+	{
+		Integrate.PackedForceRange       = WidenSlotForceRangeToHeader  (Slot.PackedRanges);
+		Integrate.PackedPushCapsuleRange = WidenSlotCapsuleRangeToHeader(Slot.PackedRanges);
+		Integrate.PackedFadeAlpha        = asuint(0.0f);
+	}
 
 	SetIntegrateIsCardinalInPlace      (Integrate, 0);
 	SetIntegrateIsNewlyActivatedInPlace(Integrate, bNeedsSeed);

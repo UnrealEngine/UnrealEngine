@@ -259,12 +259,21 @@ TAutoConsoleVariable<float> CVarDynamicWindBranchDragCoefficient(
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
-TAutoConsoleVariable<float> CVarDynamicWindTrackGracePeriod(
-	TEXT("DynamicWind.TrackGracePeriod"),
+TAutoConsoleVariable<float> CVarDynamicWindDemoteGracePeriod(
+	TEXT("DynamicWind.DemoteGracePeriod"),
 	3.0f,
 	TEXT("How many seconds a per-instance track survives after the last frame it was touched ")
 	TEXT("by a wind force before being demoted to the shared cardinal slice. Tune to balance ")
 	TEXT("pop-on-demote (low values) vs slot pool pressure (high values)."),
+	ECVF_Default);
+
+TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeDuration(
+	TEXT("DynamicWind.DemoteFadeDuration"),
+	0.4f,
+	TEXT("How many seconds a per-instance slot spends blending toward the cardinal slice ")
+	TEXT("before being fully demoted. Higher values reduce pop-at-demote at the cost of ")
+	TEXT("keeping the per-instance slot alive for longer, increasing pool pressure. ")
+	TEXT("Set to 0 for instant demotion (previous behavior)."),
 	ECVF_Default);
 
 TAutoConsoleVariable<int32> CVarDynamicWindFlutterDebugIsolate(
@@ -273,6 +282,14 @@ TAutoConsoleVariable<int32> CVarDynamicWindFlutterDebugIsolate(
 	TEXT("Debug visualization: 0 = normal (sway + flutter composed), 1 = flutter mode only ")
 	TEXT("(suppress sway), 2 = sway mode only (suppress flutter). Use 1 to isolate and verify ")
 	TEXT("the flutter oscillator in isolation."),
+	ECVF_Default);
+
+TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeStagger(
+	TEXT("DynamicWind.DemoteFadeStagger"),
+	2.0f / 3.0f,
+	TEXT("Binary trunk/branch fade duration split: 0 = all bones use the full window. ")
+	TEXT("Higher values make branch bones converge faster than trunk bones. ")
+	TEXT("s=2/3 means branches converge in 1/3 of the fade window; trunk uses the full window."),
 	ECVF_Default);
 
 template <typename TParams>
@@ -467,6 +484,7 @@ private:
 		SHADER_PARAMETER(float, FlutterAmplitudeScaleStart)
 		SHADER_PARAMETER(float, FlutterAmplitudeScaleEnd)
 		SHADER_PARAMETER(uint32, FlutterDebugIsolate)
+		SHADER_PARAMETER(float, FadeStagger)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, ShedBandPhaseBuffer)
 		SHADER_PARAMETER(float, ShedBandFmin)
 		SHADER_PARAMETER(float, ShedBandFmax)
@@ -1735,9 +1753,12 @@ class FDynamicWindSweepCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindHashEntry>, HashTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SlotBitmap)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchCounters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AssetToGroupMap)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, CardinalDemandMask)
 		SHADER_PARAMETER(uint32, NumTrackSlots)
 		SHADER_PARAMETER(float,  DeltaSeconds)
 		SHADER_PARAMETER(float,  GracePeriodSeconds)
+		SHADER_PARAMETER(float,  FadeDurationSeconds)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1771,9 +1792,12 @@ class FDynamicWindEmitTrackHeadersCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindIntegrateTrackHeader>, OutIntegrateHeaders)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, IndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, BatchAnimSlotUsage)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardinalDemandMask)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchCounters)
 		SHADER_PARAMETER(uint32, NumTracks)
 		SHADER_PARAMETER(uint32, NumGroups)
+		SHADER_PARAMETER(float,  GracePeriodSeconds)
+		SHADER_PARAMETER(float,  FadeDurationSeconds)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -1812,7 +1836,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	const float DeltaSeconds = Scene.GetWorld()->GetDeltaSeconds();
 	const float TimeSeconds  = Scene.GetWorld()->GetTimeSeconds();
 
-	const float GracePeriodSeconds = FMath::Max(CVarDynamicWindTrackGracePeriod.GetValueOnAnyThread(), 0.0f);
+	const float GracePeriodSeconds  = FMath::Max(CVarDynamicWindDemoteGracePeriod.GetValueOnAnyThread(), 0.0f);
+	const float FadeDurationSeconds = FMath::Max(CVarDynamicWindDemoteFadeDuration.GetValueOnAnyThread(), 0.0f);
 
 	float WindSpeed = 0.0f;
 	float WindAmplitude = 0.0f;
@@ -2268,6 +2293,15 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FRDGBufferUAVRef LiveSlotCountsUAV = GraphBuilder.CreateUAV(LiveSlotCountsRDG);
 	AddClearUAVPass(GraphBuilder, LiveSlotCountsUAV, 0u, ComputePassFlags);
 
+	// Per-group cardinal demand: one uint per group, one bit per directionality slice.
+	// Sweep sets a slice's bit when a slot is fading toward it, so Emit's cardinal cull
+	// keeps that cardinal integrating (fading slots blend toward the live cardinal state).
+	FRDGBufferRef CardinalDemandMaskRDG = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(NumGroups, 1u)),
+		TEXT("DynamicWind.CardinalDemandMask"));
+	FRDGBufferUAVRef CardinalDemandMaskUAV = GraphBuilder.CreateUAV(CardinalDemandMaskRDG);
+	AddClearUAVPass(GraphBuilder, CardinalDemandMaskUAV, 0u, ComputePassFlags);
+
 	FRDGBufferRef IndirectArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4u, FMath::Max(NumGroups * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS, DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS)), TEXT("DynamicWind.IndirectArgs"));
 	GraphBuilder.QueueBufferUpload(IndirectArgsRDG, InitialIndirectArgs.GetData(), InitialIndirectArgs.Num() * sizeof(uint32), ERDGInitialDataFlags::NoCopy);
 
@@ -2343,9 +2377,12 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		SweepPassParameters->HashTable          = GraphBuilder.CreateUAV(HashTableRDG);
 		SweepPassParameters->SlotBitmap         = GraphBuilder.CreateUAV(SlotBitmapRDG);
 		SweepPassParameters->DispatchCounters   = DispatchCountersUAV;
+		SweepPassParameters->AssetToGroupMap    = GraphBuilder.CreateSRV(AssetToGroupMapRDG);
+		SweepPassParameters->CardinalDemandMask = CardinalDemandMaskUAV;
 		SweepPassParameters->NumTrackSlots      = NumTracks;
 		SweepPassParameters->DeltaSeconds       = DeltaSeconds;
-		SweepPassParameters->GracePeriodSeconds = GracePeriodSeconds;
+		SweepPassParameters->GracePeriodSeconds  = GracePeriodSeconds;
+		SweepPassParameters->FadeDurationSeconds = FadeDurationSeconds;
 
 		TShaderMapRef<FDynamicWindSweepCS> SweepShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		FComputeShaderUtils::AddPass(GraphBuilder,
@@ -2495,7 +2532,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		PassParameters->IndirectArgs        = GraphBuilder.CreateUAV(IndirectArgsRDG, PF_R32_UINT);
 		PassParameters->NumTracks           = NumTracks;
 		PassParameters->NumGroups           = NumGroups;
+		PassParameters->GracePeriodSeconds  = GracePeriodSeconds;
+		PassParameters->FadeDurationSeconds = FadeDurationSeconds;
 		PassParameters->BatchAnimSlotUsage  = Context.BatchAnimSlotUsageSRV;
+		PassParameters->CardinalDemandMask  = GraphBuilder.CreateSRV(CardinalDemandMaskRDG);
 		PassParameters->DispatchCounters = bCardinalCull ? DispatchCountersUAV : nullptr;
 
 		TShaderMapRef<FDynamicWindEmitTrackHeadersCS> Shader(EmitShader);
@@ -2552,6 +2592,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->WindSpeed              = WindSpeed;
 			PassParameters->WindAmplitude          = WindAmplitude;
 			SetDynamicWindSheddingFlutterParams(PassParameters, WindParameters, ShedBandPhaseSRV, ShedBandFmin, ShedBandFmax);
+			PassParameters->FadeStagger            = FMath::Clamp(CVarDynamicWindDemoteFadeStagger.GetValueOnAnyThread(), 0.0f, 0.999f);
 			PassParameters->WindDirection          = FVector3f(WindParameters.WindDirection);
 			PassParameters->Debug                  = WindParameters.DebugModulation;
 			PassParameters->IndirectArgsBuffer     = IndirectArgsRDG;

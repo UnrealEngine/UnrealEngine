@@ -229,7 +229,7 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 		}
 
-		const uint CurrentFlags = TrackSlots[Slot].Flags;
+		const uint CurrentFlags = TrackSlots[Slot].Flags & ~DYNAMIC_WIND_SLOT_FLAG_FADING;
 		TrackSlots[Slot].Flags                = SetSlotDirectionality(CurrentFlags, DirectionalityIndex);
 		TrackSlots[Slot].PackedFrameCounters  = PackFrameCounters(CurrentFrame, GetSlotPromoteFrame(TrackSlots[Slot].PackedFrameCounters));
 		TrackSlots[Slot].SecondsSinceLastSeen = 0.0f;
