@@ -151,7 +151,7 @@ public:
 private:
 	// Which type of data this layer stack should create. 
 	UPROPERTY(EditAnywhere, Category = "LayerStack")
-	UE::UAF::Layering::ELayerDataGenerationMode GenerationMode = UE::UAF::Layering::ELayerDataGenerationMode::TraitOnly;
+	UE::UAF::Layering::ELayerDataGenerationMode GenerationMode = UE::UAF::Layering::ELayerDataGenerationMode::AnimNodeOnly;
 	
 	UPROPERTY(Instanced, VisibleAnywhere, Category = "LayerStack")
 	TObjectPtr<UUAFBaseLayer> BaseLayer;
