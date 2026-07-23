@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "UObject/PrimaryAssetId.h"
+#include "UObject/SoftObjectPath.h"
 #include "VerseDigest.generated.h"
 
 UENUM()
@@ -12,24 +14,14 @@ enum class EVerseDigestVariant : uint8
 	PublicOnly = 1,
 };
 
-USTRUCT()
 struct FManifestDependency
 {
-	GENERATED_BODY()
-
-	UPROPERTY()
 	TArray<uint8> Dependency;
 };
 
-USTRUCT()
 struct FPreloadAssetSet
 {
-	GENERATED_BODY()
-
-	UPROPERTY()
 	FString VersePath;
-
-	UPROPERTY()
 	TSet<FPrimaryAssetId> PreloadAssets;
 };
 
@@ -43,18 +35,6 @@ class UVerseDigest : public UObject
 
 public:
 
-	UPROPERTY()
-	TArray<uint8> DigestCode;
-
-	UPROPERTY()
-	TArray<uint8> ManifestCode;
-
-	UPROPERTY()
-	TArray<FManifestDependency> DependencyPackages;
-
-	UPROPERTY()
-	TSet<FSoftObjectPath> ClassImports;
-
 	// The project this digest belongs to
 	// (for determining the local file path of the digest)
 	UPROPERTY()
@@ -66,11 +46,18 @@ public:
 	UPROPERTY()
 	uint32 VerseVersion;
 
-	UPROPERTY()
+	// Deliberately NOT UPROPERTYs - serialized by hand in Serialize, and skipped
+	// entirely when loading in a client-only process. Digests feed Verse compilation and
+	// cook/staging, which only run in editor, commandlet, or server processes.
+	TArray<uint8> DigestCode;
+	TArray<uint8> ManifestCode;
+	TArray<FManifestDependency> DependencyPackages;
+	TSet<FSoftObjectPath> ClassImports;
 	TArray<FName> DigestDependencyPackageNames;
-
-	UPROPERTY()
 	TArray<FPreloadAssetSet> PreloadableAssets;
+
+	virtual void Serialize(FArchive& Ar) override;
+
 private:
 	SOLARIS_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 };
