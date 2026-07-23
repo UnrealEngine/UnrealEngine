@@ -275,10 +275,28 @@ public:
 		}
 		int32 InitialNum = ResultsOut.Num();
 
-		FVector3i min_idx = Indexer.ToGrid(QueryPoint - Radius * TVector<RealType>::One());
-		FVector3i max_idx = Indexer.ToGrid(QueryPoint + Radius * TVector<RealType>::One());
+		const RealType RadiusSquared = Radius * Radius;
+		const TVector<RealType> Extent = Radius * TVector<RealType>::One();
 
-		RealType RadiusSquared = Radius * Radius;
+		auto ProcessPoint = [&ResultsOut, &DistanceSqFunc, &IgnoreFunc, RadiusSquared](const PointDataType& Value)
+		{
+			if (!IgnoreFunc(Value) && DistanceSqFunc(Value) < RadiusSquared)
+			{
+				ResultsOut.Add(Value);
+			}
+		};
+
+		if (ShouldScanAllPoints(QueryPoint - Extent, QueryPoint + Extent))
+		{
+			for (typename TMultiMap<FVector3i, PointDataType>::TConstIterator It(Hash); It; ++It)
+			{
+				ProcessPoint(It.Value());
+			}
+			return ResultsOut.Num() - InitialNum;
+		}
+
+		FVector3i min_idx = Indexer.ToGrid(QueryPoint - Extent);
+		FVector3i max_idx = Indexer.ToGrid(QueryPoint + Extent);
 
 		for (int zi = min_idx.Z; zi <= max_idx.Z; zi++)
 		{
@@ -289,16 +307,7 @@ public:
 					FVector3i idx(xi, yi, zi);
 					for (typename TMultiMap<FVector3i, PointDataType>::TConstKeyIterator It = Hash.CreateConstKeyIterator(idx); It; ++It)
 					{
-						const PointDataType& Value = It.Value();
-						if (IgnoreFunc(Value))
-						{
-							continue;
-						}
-						RealType distsq = DistanceSqFunc(Value);
-						if (distsq < RadiusSquared)
-						{
-							ResultsOut.Add(Value);
-						}
+						ProcessPoint(It.Value());
 					}
 				}
 			}
@@ -327,10 +336,34 @@ public:
 			return;
 		}
 
-		FVector3i min_idx = Indexer.ToGrid(QueryPoint - Radius * TVector<RealType>::One());
-		FVector3i max_idx = Indexer.ToGrid(QueryPoint + Radius * TVector<RealType>::One());
+		const RealType RadiusSquared = Radius * Radius;
+		const TVector<RealType> Extent = Radius * TVector<RealType>::One();
 
-		RealType RadiusSquared = Radius * Radius;
+		// @return true when enumeration should stop (ProcessPointFunc returned false for an in-range point)
+		auto ProcessPoint = [&DistanceSqFunc, &IgnoreFunc, &ProcessPointFunc, RadiusSquared](const PointDataType& Value) -> bool
+		{
+			if (IgnoreFunc(Value))
+			{
+				return false;
+			}
+			RealType DistSq = DistanceSqFunc(Value);
+			return DistSq <= RadiusSquared && !ProcessPointFunc(Value, DistSq);
+		};
+
+		if (ShouldScanAllPoints(QueryPoint - Extent, QueryPoint + Extent))
+		{
+			for (typename TMultiMap<FVector3i, PointDataType>::TConstIterator It(Hash); It; ++It)
+			{
+				if (ProcessPoint(It.Value()))
+				{
+					return;
+				}
+			}
+			return;
+		}
+
+		FVector3i min_idx = Indexer.ToGrid(QueryPoint - Extent);
+		FVector3i max_idx = Indexer.ToGrid(QueryPoint + Extent);
 
 		for (int zi = min_idx.Z; zi <= max_idx.Z; zi++)
 		{
@@ -341,18 +374,9 @@ public:
 					FVector3i idx(xi, yi, zi);
 					for (typename TMultiMap<FVector3i, PointDataType>::TConstKeyIterator It = Hash.CreateConstKeyIterator(idx); It; ++It)
 					{
-						const PointDataType& Value = It.Value();
-						if (IgnoreFunc(Value))
+						if (ProcessPoint(It.Value()))
 						{
-							continue;
-						}
-						RealType DistSq = DistanceSqFunc(Value);
-						if (DistSq <= RadiusSquared)
-						{
-							if (!ProcessPointFunc(Value, DistSq))
-							{
-								return;
-							}
+							return;
 						}
 					}
 				}
@@ -361,6 +385,18 @@ public:
 	}
 
 private:
+	// @return true when the query ball spans ~ more grid cells than there are points, so a single pass over all points beats iterating the cells.
+	bool ShouldScanAllPoints(const TVector<RealType>& RealMin, const TVector<RealType>& RealMax) const
+	{
+		const double InvCellSize = 1.0 / static_cast<double>(Indexer.CellSize);
+		
+		// Note: Approximated in double precision for simplicity and to avoid the case where indexer wrap-around could under-estimate the spans.
+		const double SpanX = static_cast<double>(RealMax.X - RealMin.X) * InvCellSize + 1.0;
+		const double SpanY = static_cast<double>(RealMax.Y - RealMin.Y) * InvCellSize + 1.0;
+		const double SpanZ = static_cast<double>(RealMax.Z - RealMin.Z) * InvCellSize + 1.0;
+		return SpanX * SpanY * SpanZ > static_cast<double>(Hash.Num());
+	}
+
 	template<bool bEarlyOut = false>
 	TPair<PointDataType, RealType> FindInRadiusHelper(
 		const TVector<RealType>& QueryPoint, RealType Radius,
@@ -375,25 +411,35 @@ private:
 		RealType MinDistSq = Radius * Radius;
 		PointDataType Nearest = GetInvalidValue();
 
-		auto SearchCell = [this, &Nearest, &MinDistSq, &DistanceSqFunc, &IgnoreFunc](FVector3i CellIdx)
+		// @return true when Value becomes the new nearest (the caller stops early if bEarlyOut)
+		auto ProcessPoint = [&Nearest, &MinDistSq, &DistanceSqFunc, &IgnoreFunc](const PointDataType& Value) -> bool
+		{
+			if (IgnoreFunc(Value))
+			{
+				return false;
+			}
+			RealType DistSq = DistanceSqFunc(Value);
+			if (DistSq < MinDistSq)
+			{
+				Nearest = Value;
+				MinDistSq = DistSq;
+				return true;
+			}
+			return false;
+		};
+
+		auto SearchCell = [this, &ProcessPoint](FVector3i CellIdx)
 		{
 			bool bFound = false;
 			for (typename TMultiMap<FVector3i, PointDataType>::TConstKeyIterator It = Hash.CreateConstKeyIterator(CellIdx); It; ++It)
 			{
-				const PointDataType& Value = It.Value();
-				if (IgnoreFunc(Value))
+				if (ProcessPoint(It.Value()))
 				{
-					continue;
-				}
-				RealType DistSq = DistanceSqFunc(Value);
-				if (DistSq < MinDistSq)
-				{
-					Nearest = Value;
-					MinDistSq = DistSq;
-					if (bEarlyOut) {
+					bFound = true;
+					if (bEarlyOut)
+					{
 						return true;
 					}
-					bFound = true;
 				}
 			}
 			return bFound;
@@ -411,17 +457,32 @@ private:
 			SearchRadius = FMath::Sqrt(MinDistSq);
 		}
 
-		Indexer.IterateAcrossBounds(
-			QueryPoint - SearchRadius * TVector<RealType>::One(),
-			QueryPoint + SearchRadius * TVector<RealType>::One(), [&CenterIdx, &SearchCell](const FVector3i& Idx)
+		const TVector<RealType> Extent = SearchRadius * TVector<RealType>::One();
+		if (ShouldScanAllPoints(QueryPoint - Extent, QueryPoint + Extent))
 		{
-			if (Idx == CenterIdx)
+			// Note we do re-search the CenterIdx cell in this path (as we expect typically it will waste less work then re-checking every entry vs CenterIdx)
+			for (typename TMultiMap<FVector3i, PointDataType>::TConstIterator It(Hash); It; ++It)
 			{
-				return true; // continue
+				if (ProcessPoint(It.Value()) && bEarlyOut)
+				{
+					break;
+				}
 			}
-			bool bFound = SearchCell(Idx);
-			return !(bEarlyOut && bFound);
-		});
+		}
+		else
+		{
+			Indexer.IterateAcrossBounds(
+				QueryPoint - Extent,
+				QueryPoint + Extent, [&CenterIdx, &SearchCell](const FVector3i& Idx)
+			{
+				if (Idx == CenterIdx)
+				{
+					return true; // continue
+				}
+				bool bFound = SearchCell(Idx);
+				return !(bEarlyOut && bFound);
+			});
+		}
 
 		if (Nearest == GetInvalidValue())
 		{
