@@ -1,0 +1,157 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+//
+// GPU TLSF defragmentation copy shader.
+//
+// Each thread group processes one "sub-op" — a contiguous (Src,Dst,Size) range
+// produced by the CPU when it expanded the FGpuTlsfCopyOp list (see
+// GpuTlsfCopyPass.cpp). The same buffer is both read and written.
+//
+// Contract (must match ExpandOpToSubOps on the CPU):
+//   - Disjoint sub-op (bForwardCopy == 0): the source and destination ranges do
+//     not overlap, so ordering is irrelevant. The CPU bounds these to
+//     GPU_TLSF_COPY_CHUNK_SIZE and every thread in the group strides across the
+//     range in parallel. Groups may run in any order.
+//   - Overlapping sub-op (bForwardCopy != 0): left-compaction defrag produces
+//     copies whose ranges overlap but always slide toward lower addresses, so
+//     DstOffset <= SrcOffset is guaranteed (a dst > src overlap is rejected on
+//     the CPU). Such a copy is only correct as a strictly ascending ("forward")
+//     byte copy: writing address i can only alias a source byte at a lower
+//     address that was already consumed. We guarantee that ordering by NOT
+//     chunking the op (one group owns it, so there is no cross-group race) and
+//     by copying it window-by-window in ascending address order, with a
+//     device-memory barrier separating each window's loads from its stores so
+//     the whole group can participate without racing the overlap region.
+
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"	// GetUnWrappedDispatchGroupId
+
+// One uint4 per thread per iteration → 16 bytes of copy per thread step.
+#define GPU_TLSF_COPY_GROUP_SIZE 64
+#define GPU_TLSF_BYTES_PER_THREAD_STEP 16
+#define GPU_TLSF_BYTES_PER_GROUP_STEP (GPU_TLSF_COPY_GROUP_SIZE * GPU_TLSF_BYTES_PER_THREAD_STEP)
+
+// Sub-op descriptor matching FCopySubOp on the CPU. SrcOffset / DstOffset are
+// byte offsets into the bound RWByteAddressBuffer. Size is in bytes. bForwardCopy
+// selects the overlap-safe serial path described in the file header.
+struct FCopySubOp
+{
+	uint SrcOffset;
+	uint DstOffset;
+	uint Size;
+	uint bForwardCopy;
+};
+
+StructuredBuffer<FCopySubOp> SubOps;
+RWByteAddressBuffer          PoolBuffer;
+uint                         NumSubOps;
+
+[numthreads(GPU_TLSF_COPY_GROUP_SIZE, 1, 1)]
+void GpuTlsfCopyCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID)
+{
+	// The dispatch group count is wrapped into 2D/3D (GetGroupCountWrapped) so a
+	// large disjoint op's sub-op count can exceed the 65535 per-dimension limit;
+	// unwrap back to the linear sub-op index. Wrapping over-allocates groups, so
+	// the early-out below is required (JobIndex may exceed NumSubOps).
+	const uint JobIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (JobIndex >= NumSubOps)
+	{
+		return;
+	}
+
+	const FCopySubOp Op = SubOps[JobIndex];
+	const uint Tid = GroupThreadId.x;
+
+	if (Op.bForwardCopy != 0)
+	{
+		// Overlapping range with dst <= src — correct only as a forward (ascending)
+		// copy. One group owns the whole op (never chunked, which would race the
+		// overlap); all lanes cooperate per window: load uint4, device-memory
+		// barrier, store. All reads in a window precede any store, and later windows
+		// only touch higher addresses than earlier writes, so no lane clobbers a
+		// source byte still needed.
+		const uint AlignedEnd = (Op.Size / GPU_TLSF_BYTES_PER_THREAD_STEP) * GPU_TLSF_BYTES_PER_THREAD_STEP;
+
+		// The window advance is guarded (not done in the for-increment): for a
+		// near-4 GiB op AlignedEnd approaches 2^32, and 'Base += STEP' would land on
+		// exactly 2^32 (a multiple of STEP), wrapping Base to 0 and looping forever.
+		[loop]
+		for (uint Base = 0; Base < AlignedEnd; )
+		{
+			const uint Offset = Base + Tid * GPU_TLSF_BYTES_PER_THREAD_STEP;
+			const bool bActive = Offset < AlignedEnd;
+
+			uint4 Data = uint4(0, 0, 0, 0);
+			if (bActive)
+			{
+				Data = PoolBuffer.Load4(Op.SrcOffset + Offset);
+			}
+
+			// All loads must retire before any store lands. Barriers sit outside
+			// the divergent guard so every lane reaches them uniformly.
+			DeviceMemoryBarrierWithGroupSync();
+
+			if (bActive)
+			{
+				PoolBuffer.Store4(Op.DstOffset + Offset, Data);
+			}
+
+			// Publish this window's stores before the next window's loads.
+			DeviceMemoryBarrierWithGroupSync();
+
+			// Stop before the increment can overflow. AlignedEnd - Base is safe
+			// (Base < AlignedEnd); once it fits in one step this was the last window,
+			// and otherwise Base + STEP stays below AlignedEnd < 2^32.
+			if (AlignedEnd - Base <= GPU_TLSF_BYTES_PER_GROUP_STEP)
+			{
+				break;
+			}
+			Base += GPU_TLSF_BYTES_PER_GROUP_STEP;
+		}
+
+		// Scalar tail for a < 16-byte remainder (only when MinAlignmentLog2 < 4
+		// leaves Size not a multiple of 16). These are the highest addresses in
+		// the range, so copying them last stays forward-safe; tiny, so one lane
+		// handles it after the cooperative loop has fully drained.
+		if (Tid == 0)
+		{
+			[loop]
+			for (uint Offset = AlignedEnd; Offset < Op.Size && (Op.Size - Offset) >= 4; Offset += 4)
+			{
+				const uint Data = PoolBuffer.Load(Op.SrcOffset + Offset);
+				PoolBuffer.Store(Op.DstOffset + Offset, Data);
+			}
+		}
+		return;
+	}
+
+	// Disjoint sub-op: ranges do not overlap, so every thread strides across the
+	// range in lockstep doing 16-byte copies. MinBlockSize >= 16 in the allocator
+	// normally makes both endpoints 16-byte aligned with Size a multiple of 16, so
+	// the fast loop copies whole uint4s; the scalar tail below covers any
+	// remainder from sub-16 alignment configs.
+	const uint Stride = GPU_TLSF_BYTES_PER_GROUP_STEP;
+	uint Offset = Tid * GPU_TLSF_BYTES_PER_THREAD_STEP;
+	[loop]
+	while (Offset < Op.Size && (Op.Size - Offset) >= GPU_TLSF_BYTES_PER_THREAD_STEP)
+	{
+		const uint4 Data = PoolBuffer.Load4(Op.SrcOffset + Offset);
+		PoolBuffer.Store4(Op.DstOffset + Offset, Data);
+		Offset += Stride;
+	}
+
+	// Tail: bytes below the last whole uint4 boundary, all lanes bounds-checked.
+	// AlignedEnd is what the fast loop covered, so no double-copy and no gap.
+	const uint AlignedEnd = (Op.Size / GPU_TLSF_BYTES_PER_THREAD_STEP) * GPU_TLSF_BYTES_PER_THREAD_STEP;
+	uint TailOffset = AlignedEnd;
+	[loop]
+	while (TailOffset < Op.Size)
+	{
+		const uint LocalOffset = TailOffset + Tid * 4;
+		if (LocalOffset < Op.Size)
+		{
+			const uint Data = PoolBuffer.Load(Op.SrcOffset + LocalOffset);
+			PoolBuffer.Store(Op.DstOffset + LocalOffset, Data);
+		}
+		TailOffset += 4 * GPU_TLSF_COPY_GROUP_SIZE;
+	}
+}
