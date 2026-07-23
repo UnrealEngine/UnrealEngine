@@ -711,6 +711,9 @@ void CaptureSceneToScratchCubemap(
 	// Render the scene normally for one face of the cubemap
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
+	// Release shadow RT references so the next face can reuse them
+	SceneRenderer->SortedShadowsForShadowDepthPass.Release();
+
 	AddPass(GraphBuilder, RDG_EVENT_NAME("FlushGPU"), [](FRHICommandListImmediate& InRHICmdList)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_CaptureSceneToScratchCubemap_Flush);
