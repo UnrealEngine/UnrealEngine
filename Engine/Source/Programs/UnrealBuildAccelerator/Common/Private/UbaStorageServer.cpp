@@ -861,6 +861,7 @@ namespace uba
 					u32 toRead = u32(Min(left, BufferSlotSize));
  					if (!ReadFile(m_logger, casFile.data, readFileHandle, buffer, toRead))
 					{
+						m_bufferSlots.Push(buffer);
 						UBA_ASSERT(false); // Implement
 						return m_logger.Error(TC("Failed to read file %s (%s) (2)"), casFile.data, LastErrorToText().data);
 					}
