@@ -15,6 +15,8 @@ namespace UE::UAF
 
 	void FUAFBlendAccumulateAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		SCOPED_NAMED_EVENT(AnimOp_BlendAccumulate, FColor::Blue);
+
 		// Pop our inputs
 		FPoseValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();

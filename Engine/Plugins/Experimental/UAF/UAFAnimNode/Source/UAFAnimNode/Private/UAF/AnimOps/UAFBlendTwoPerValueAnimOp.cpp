@@ -72,6 +72,8 @@ namespace UE::UAF
 
 	void FUAFBlendTwoPerValueAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		SCOPED_NAMED_EVENT(AnimOp_BlendTwoPerValue, FColor::Blue);
+
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		// Pop our inputs

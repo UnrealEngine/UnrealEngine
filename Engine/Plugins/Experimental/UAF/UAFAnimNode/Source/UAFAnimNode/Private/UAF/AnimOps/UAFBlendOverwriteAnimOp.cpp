@@ -15,6 +15,8 @@ namespace UE::UAF
 
 	void FUAFBlendOverwriteAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		SCOPED_NAMED_EVENT(AnimOp_BlendOverwrite, FColor::Blue);
+
 		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
 		FPoseValueBundle& Input = InputRef->GetMutable();
 

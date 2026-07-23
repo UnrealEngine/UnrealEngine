@@ -19,6 +19,8 @@ namespace UE::UAF
 
 	void FUAFMakeDynamicAdditiveAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		SCOPED_NAMED_EVENT(AnimOp_MakeAdditive, FColor::Blue);
+
 		// Stack order: Base (bottom), Source (top)
 		// Pop Source first (top of stack), then Base (underneath)
 		FPoseValueBundleCoWRef SourceInput = Evaluator.GetEvaluationStack().Pop();
