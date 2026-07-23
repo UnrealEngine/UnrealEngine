@@ -57,6 +57,9 @@ namespace UE::UAF
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
+		UE_API virtual bool GetChildIsBlendingOut(int32 ChildIndex) const override;
+
 		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 

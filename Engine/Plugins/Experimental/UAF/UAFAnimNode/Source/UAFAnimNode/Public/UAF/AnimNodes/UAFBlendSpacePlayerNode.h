@@ -70,6 +70,7 @@ namespace UE::UAF
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
 
 		// IUAFAnimNodeTimeline
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;

@@ -54,6 +54,7 @@ namespace UE::UAF::Layering
 		
 		UE_API virtual void ResetBlendState() override;
 		UE_API virtual bool IsFullyBlendedOut() const override;
+		UE_API virtual bool IsLayerBlendingOut() const override;
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

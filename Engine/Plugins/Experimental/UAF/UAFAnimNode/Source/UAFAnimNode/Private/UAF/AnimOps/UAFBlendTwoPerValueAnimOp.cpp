@@ -43,6 +43,11 @@ namespace UE::UAF
 		GlobalLinearWeightB = FMath::Clamp(InInterpolationAlpha, 0.0f, 1.0f);
 	}
 
+	float FUAFBlendTwoPerValueAnimOp::GetLinearWeightB() const
+	{
+		return GlobalLinearWeightB;
+	}
+
 	void FUAFBlendTwoPerValueAnimOp::SetBlendOption(EAlphaBlendOption InBlendOption)
 	{
 		// Blend profiles use the blend option when calculating per-value weights, blend masks do not.

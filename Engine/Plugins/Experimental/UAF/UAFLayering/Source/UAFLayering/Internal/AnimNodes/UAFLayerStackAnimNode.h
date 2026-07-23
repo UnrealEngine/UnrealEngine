@@ -71,6 +71,7 @@ namespace UE::UAF::Layering
 	{
 		bool bActive = false;
 		bool bPendingPrune = false;
+		bool bBlendingOut = false;
 		int32 ChildIndex = INDEX_NONE;
 	};
 	
@@ -91,6 +92,7 @@ namespace UE::UAF::Layering
 	public:
 		UE_API FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers);
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+		UE_API virtual bool GetChildIsBlendingOut(int32 ChildIndex) const override;
 		
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

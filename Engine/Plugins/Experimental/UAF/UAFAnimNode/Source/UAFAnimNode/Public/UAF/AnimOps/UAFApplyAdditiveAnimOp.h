@@ -28,6 +28,7 @@ namespace UE::UAF
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 		
 		UE_API void SetAdditiveWeight(float InWeight);
+		UE_API float GetAdditiveWeight() const;
 		UE_API void SetBlendMask(const TObjectPtr<UUAFBlendMask> InBlendMask);
 		
 	private:

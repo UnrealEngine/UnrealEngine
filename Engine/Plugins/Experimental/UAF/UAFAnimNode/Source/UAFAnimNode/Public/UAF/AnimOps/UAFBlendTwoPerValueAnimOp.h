@@ -48,6 +48,8 @@ namespace UE::UAF
 
 		UE_API void SetLinearWeightB(float InterpolationAlpha);
 
+		UE_API float GetLinearWeightB() const;
+
 		UE_API void SetBlendOption(EAlphaBlendOption InBlendOption);
 
 		// Sets the blend profile to use and clears the blend mask if one is set.

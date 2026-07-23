@@ -85,6 +85,9 @@ namespace UE::UAF
 		// Returns the currently applied play rate when computing the delta time
 		[[nodiscard]] float GetPlayRate() const;
 
+		// Returns the total blend weight of the node currently updating 
+		[[nodiscard]] float GetTotalWeight() const;
+
 		// Pushes a new play rate scale on top of the stack
 		// Nodes must only push during their PreUpdate but the context owner can push at any time
 		UE_API void PushPlayRate(float PlayRate);
@@ -173,6 +176,14 @@ namespace UE::UAF
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
 
+		// Push weight onto weight stack, multiplicative with prior weight. Access via GetTotalWeight.
+		// Private as only the update pass (friended) should be able to push weights.
+		UE_API void PushWeight(float ChildWeight);
+
+		// Pop weight from weight stack
+		// Private as only the update pass (friended) should be able to pop weights.
+		UE_API void PopWeight();
+
 		struct FScopedTypeStackEntry
 		{
 			// The scoped type id
@@ -214,6 +225,24 @@ namespace UE::UAF
 
 		// A stack that tracks play rate scaling as nodes push/pop scale factors
 		FPlayRateStackEntry PlayRateStackTop;
+
+		struct FWeightStackEntry
+		{
+			// The accumulated total blend weight (product of all ancestor blend weights) at push time
+			float Weight = 1.0f;
+
+			// The previous entry below this one on the stack
+			FWeightStackEntry* PrevStackEntry = nullptr;
+
+#if DO_CHECK
+			// The node whose traversal entry pushed this stack entry (for balanced push/pop validation)
+			FUAFAnimNode* Owner = nullptr;
+#endif
+		};
+
+		// A stack tracking the total node weight as the traversal descends/ascends weighted blend children.
+		// Single-child passthrough chains never push, so they cost nothing and read the inherited top.
+		FWeightStackEntry WeightStackTop;
 
 		struct FTargetPhaseState
 		{
@@ -484,6 +513,11 @@ namespace UE::UAF
 
 			StackEntry = StackEntry->PrevStackEntry;
 		}
+	}
+
+	inline float FUAFAnimGraphUpdateContext::GetTotalWeight() const
+	{
+		return WeightStackTop.Weight;
 	}
 
 	inline FUAFStackAllocator& FUAFAnimGraphUpdateContext::GetStackAllocator()

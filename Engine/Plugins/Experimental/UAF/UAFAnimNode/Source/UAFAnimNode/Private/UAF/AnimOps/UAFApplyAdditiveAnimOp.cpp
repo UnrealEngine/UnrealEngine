@@ -99,6 +99,11 @@ namespace UE::UAF
 		AdditiveWeight = InWeight;
 	}
 
+	float FUAFApplyAdditiveAnimOp::GetAdditiveWeight() const
+	{
+		return AdditiveWeight;
+	}
+
 	void FUAFApplyAdditiveAnimOp::SetBlendMask(const TObjectPtr<UUAFBlendMask> InBlendMask)
 	{
 		OptionalBlendMask = InBlendMask;

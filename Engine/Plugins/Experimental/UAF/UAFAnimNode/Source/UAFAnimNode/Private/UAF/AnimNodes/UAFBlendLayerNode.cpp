@@ -41,6 +41,13 @@ namespace UE::UAF
 
 		AnimOp.SetLinearWeightB(LayerNodeWeight);
 	}
+
+	float FUAFBlendLayerNode::GetChildBlendWeight(int32 ChildIndex) const
+	{
+		// Use layer weight as the per bone mask weight doesn't reduce to a single value. 
+		// @TODO: Consider using Modifier Stack Weight design if more precision needed, current impl matches ABP lack of precision here.
+		return (ChildIndex == LayerChildIndex) ? AnimOp.GetLinearWeightB() : 1.0f;
+	}
 	
 	void* FUAFBlendLayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
