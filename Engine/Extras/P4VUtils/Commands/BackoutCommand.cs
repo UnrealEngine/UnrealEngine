@@ -140,7 +140,7 @@ namespace P4VUtils.Commands
 				if (VersionFileRegex.IsMatch(DescFileRec.DepotFile))
 				{
 					Logger.LogError("In CL {Change}, the file below affects asset versioning,\ntherefore it isn't safe to back it out.\n\n{FileName}", Change, DescFileRec.DepotFile);
-					Result.Errors.Add($"In CL {Change}, the file below affects asset versioning, therefore it isn't safe to back it out.\n\n{DescFileRec.DepotFile}");
+					Result.Errors.Add($"You should not proceed with this backout unless you are absolutely certain.\n\nIn CL {Change}, the file below affects asset versioning, therefore it isn't safe to back it out.\n\n{DescFileRec.DepotFile}");
 				}
 
 				// binary files need another round of validation later
