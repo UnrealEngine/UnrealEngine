@@ -108,7 +108,18 @@ void FUAFAlignSequencePostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 
 	const FTransform RootMotionOffset = AccumulatedTimeRootMotion.GetRelativeTransform(EndTimeRootMotion);
 
-	const FTransform CurrentRootBoneTransform = RootMotionOffset * OffsettedAlignBoneTransform;
+	FTransform CurrentRootBoneTransform = RootMotionOffset * OffsettedAlignBoneTransform;
+
+	// @todo: implemnent a proper skew warp / precomputed warp
+	float Alpha = 0.f;
+	const float TotalTime = EndTime - StartTime;
+	if (TotalTime > 0.f)
+	{
+		const float DeltaTime = AccumulatedTime - StartTime;
+		Alpha = 1.f - FMath::Clamp(DeltaTime / TotalTime, 0.f, 1.f);
+	}
+	// @todo: make a frame rate independent smooth transition 
+	CurrentRootBoneTransform.BlendWith(RootBoneTransform, Alpha);
 
 	RootMotionTransform = CurrentRootBoneTransform.GetRelativeTransform(RootBoneTransform);
 
