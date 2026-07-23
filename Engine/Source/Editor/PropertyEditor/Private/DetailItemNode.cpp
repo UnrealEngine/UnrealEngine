@@ -7,6 +7,7 @@
 #include "DetailGroup.h"
 #include "DetailPropertyRow.h"
 #include "IDetailKeyframeHandler.h"
+#include "IDetailsViewPrivate.h"
 #include "ObjectPropertyNode.h"
 #include "PropertyHandleImpl.h"
 #include "PropertyPermissionList.h"
@@ -452,6 +453,15 @@ void FDetailItemNode::GenerateChildren( bool bUpdateFilteredNodes )
 		return;
 	}
 
+	// A custom builder (e.g. FInstancedStructDataDetails) recreates its child property nodes from scratch when it
+	// regenerates. Rows nested inside those children - for example an array or struct living inside an
+	// FInstancedStruct, exposed via IPropertyHandle::AddChildStructure - are not external root nodes, so unlike
+	// top-level object properties they get no restore-at-creation and come back collapsed; the subsequent tree
+	// refresh then saves that collapsed state, clobbering the previously-expanded state. Their expansion IS tracked
+	// under the top-level (object) expansion key via the main-root walk, so after regenerating we restore from the
+	// top-most property node (same key, full property paths) before the refresh's save/restore pass runs.
+	const TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr();
+
 	// Make sure to remove the root properties referenced by the old children, otherwise they will leak.
 	for (TSharedRef<FDetailTreeNode> OldChild : OldChildren)
 	{
@@ -469,6 +479,29 @@ void FDetailItemNode::GenerateChildren( bool bUpdateFilteredNodes )
 	else if( Customization.HasCustomBuilder() )
 	{
 		Customization.CustomBuilderRow->OnGenerateChildren( Children );
+
+		// Restore expansion from the top-most (object) root - matching the key/path the main-root walk saved it
+		// under - before the tree refresh's save pass captures (and would otherwise persist) the collapsed state.
+		if (DetailsView.IsValid())
+		{
+			TSharedPtr<FPropertyNode> RootPropertyNode;
+			for (const TSharedRef<FDetailTreeNode>& Child : Children)
+			{
+				if (const TSharedPtr<FPropertyNode> ChildPropertyNode = Child->GetPropertyNode())
+				{
+					RootPropertyNode = ChildPropertyNode;
+					while (const TSharedPtr<FPropertyNode> ParentPropertyNode = RootPropertyNode->GetParentNodeSharedPtr())
+					{
+						RootPropertyNode = ParentPropertyNode;
+					}
+					break;
+				}
+			}
+			if (RootPropertyNode.IsValid())
+			{
+				DetailsView->RestoreExpandedItems(RootPropertyNode.ToSharedRef());
+			}
+		}
 
 		// Need to refresh the tree for custom builders as we could be regenerating children at any point
 		ParentCategory.Pin()->RefreshTree( bUpdateFilteredNodes );
