@@ -14,7 +14,7 @@ FMassLookAtPriorityInfoDetails::~FMassLookAtPriorityInfoDetails()
 
 TSharedRef<IPropertyTypeCustomization> FMassLookAtPriorityInfoDetails::MakeInstance()
 {
-	return MakeShareable(new FMassLookAtPriorityInfoDetails);
+	return MakeShared<FMassLookAtPriorityInfoDetails>();
 }
 
 void FMassLookAtPriorityInfoDetails::CustomizeHeader(const TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)

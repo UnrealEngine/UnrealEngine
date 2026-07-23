@@ -18,7 +18,7 @@
 
 TSharedRef<IPropertyTypeCustomization> FMassMovementStyleRefDetails::MakeInstance()
 {
-	return MakeShareable(new FMassMovementStyleRefDetails);
+	return MakeShared<FMassMovementStyleRefDetails>();
 }
 
 void FMassMovementStyleRefDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)

@@ -269,7 +269,7 @@ void FGameplayDebuggerCategory_Mass::PickEntity(const FVector& ViewLocation, con
 
 TSharedRef<FGameplayDebuggerCategory> FGameplayDebuggerCategory_Mass::MakeInstance()
 {
-	return MakeShareable(new FGameplayDebuggerCategory_Mass());
+	return MakeShared<FGameplayDebuggerCategory_Mass>();
 }
 
 void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AActor* DebugActor)

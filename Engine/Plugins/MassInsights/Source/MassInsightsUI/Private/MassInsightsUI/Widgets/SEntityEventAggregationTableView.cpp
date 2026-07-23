@@ -71,7 +71,7 @@ namespace MassInsights
 	template <typename MemberPtr>
 	constexpr auto SEntityEventAggregationTableView::MakeAccessor(MemberPtr Ptr)
 	{
-		return MakeShareable(new TAggregationRecordMemberAccessor<MemberPtr>(Ptr, EventAggregationRecords));
+		return MakeShared<TAggregationRecordMemberAccessor<MemberPtr>>(Ptr, EventAggregationRecords);
 	}
 
 	void SEntityEventAggregationTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)

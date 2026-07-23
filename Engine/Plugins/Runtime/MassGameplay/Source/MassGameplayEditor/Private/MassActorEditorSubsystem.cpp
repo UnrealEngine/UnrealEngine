@@ -17,7 +17,7 @@ void UMassActorEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UMassEntityEditorSubsystem* MassEditorEditorSubsystem = UMassEntityEditorSubsystem::Get();
 	check(MassEditorEditorSubsystem);
 	TSharedRef<FMassEntityManager> MassEntityManager = MassEditorEditorSubsystem->GetMutableEntityManager();
-	ActorManager = MakeShareable(new FMassActorManager(MassEntityManager));
+	ActorManager = MakeShared<FMassActorManager>(MassEntityManager);
 
 	Super::Initialize(Collection);
 }

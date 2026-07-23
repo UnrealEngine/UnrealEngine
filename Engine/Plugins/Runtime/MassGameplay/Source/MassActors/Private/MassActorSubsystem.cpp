@@ -101,7 +101,7 @@ void UMassActorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	
 	if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(GetWorld()))
 	{
-		ActorManager = MakeShareable(new FMassActorManager(EntitySubsystem->GetMutableEntityManager().AsShared()));
+		ActorManager = MakeShared<FMassActorManager>(EntitySubsystem->GetMutableEntityManager().AsShared());
 	}
 
 	OverrideSubsystemTraits<UMassActorSubsystem>(Collection);

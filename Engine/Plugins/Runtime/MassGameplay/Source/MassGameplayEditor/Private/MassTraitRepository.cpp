@@ -151,7 +151,7 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 					// the rest will become inactive (the FFixToken tokens will become grayed out and non-clickable).
 					// @todo at the moment FMutuallyExclusiveFixSet doesn't care whether fixing was successful. 
 					//		Should be relatively easy to address but needs to be coordinated with the author
-					TSharedRef<UE::DataValidation::FMutuallyExclusiveFixSet> FixController = MakeShareable(new UE::DataValidation::FMutuallyExclusiveFixSet());
+					TSharedRef<UE::DataValidation::FMutuallyExclusiveFixSet> FixController = MakeShared<UE::DataValidation::FMutuallyExclusiveFixSet>();
 
 					IntroMessage->AddText(FText::FormatOrdered(LOCTEXT("MissingElementSuggestionOptions"
 						, "has unsatisfied dependency of {0}. The following actions can address it:")

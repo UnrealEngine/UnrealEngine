@@ -196,7 +196,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 				return;
 			}
 
-			TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
+			TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShared<FMassCommandBuffer>();
 			if (bCreateRequest)
 			{
 				// Create requests for all entities with a MassLookAtFragment
@@ -268,7 +268,7 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtPositionRequest(
 	FTransform TargetTransform(TargetLocation);
 
 	// Push command to create a new entity representing a LookAt target along with a request to look at it
-	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
+	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShared<FMassCommandBuffer>();
 	CommandBuffer->PushCommand<FMassDeferredCreateCommand>(
 		[
 			TargetArchetype = TargetArchetype
@@ -349,7 +349,7 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(
 	FMassEntityHandle RequestEntity = EntityManager.ReserveEntity();
 
 	// Push command to create a new entity representing a LookAt target along with a request to look at it
-	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
+	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShared<FMassCommandBuffer>();
 	CommandBuffer->PushCommand<FMassDeferredCreateCommand>(
 		[
 			RequestArchetype = RequestArchetype
@@ -403,7 +403,7 @@ void UMassLookAtSubsystem::DeleteRequest(const FMassLookAtRequestHandle RequestH
 		return;
 	}
 
-	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
+	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShared<FMassCommandBuffer>();
 	CommandBuffer->PushCommand<FMassDeferredDestroyCommand>([RequestHandle](FMassEntityManager& InEntityManager)
 		{
 			if (RequestHandle.bTargetEntityOwnedByRequest)
