@@ -55,6 +55,7 @@ bool FSoundWaveProxyPlayer::SetSoundWave(const TSharedRef<const FSoundWaveData>&
 	ConvertDeinterleaveParams.MonoUpmixMethod = Settings.MonoUpmixMethod;
 	ConvertDeinterleave = Audio::IConvertDeinterleave::Create(ConvertDeinterleaveParams);
 
+	bHasGeneratedRealAudio = false;
 	Chan0SamplesSinceQueuedSubtitles = 0;
 
 	return true;
@@ -136,6 +137,7 @@ void FSoundWaveProxyPlayer::Reset(const FSettings& NewSettings)
 	DurationSeconds = -1.0f;
 	SortedCuePoints.Reset();
 
+	bHasGeneratedRealAudio = false;
 	Chan0SamplesSinceQueuedSubtitles = 0;
 }
 
@@ -368,8 +370,9 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(const Audio::FMultichannelBu
 	constexpr static float kSubtitleDisplayDuration = 0.125f;				// Subtitle display duration, in seconds
 	constexpr static float kSubtitleRequeueDuration = 0.1f;					// How long in seconds to wait before queueing again, slightly shorter than the display duration.
 
+	// Only queue once real (non-silent) frames have decoded, so subtitles don't start during the initial silent stall.
 	// Uses the first channel to count samples, so check that there's a channel there first.
-	if (SoundWaveDataPtr->HasSubtitleAssetUserData() && NumChannels > 0)
+	if (SoundWaveDataPtr->HasSubtitleAssetUserData() && NumChannels > 0 && bHasGeneratedRealAudio)
 	{
 		Chan0SamplesSinceQueuedSubtitles += OutMultiChannelAudio[0].Num();
 		check(Settings.OutputSampleRate > 0);
@@ -493,6 +496,13 @@ int32 FSoundWaveProxyPlayer::GenerateSourceAudioInternal(TArrayView<float> OutAu
 		FMemory::Memset(OutAudio.GetData() + SampleOffset, 0, (OutAudio.Num() - SampleOffset) * sizeof(float));
 	}
 	int32 NumFramesGenerated = NumFramesTotal - NumFramesRemaining;
+
+	// Latch once the decoder has actually produced samples, so subtitles don't start during the initial silent stall.
+	if (NumFramesGenerated > 0)
+	{
+		bHasGeneratedRealAudio = true;
+	}
+
 	SourceFrameIndex = FMath::Min(SourceFrameIndex + NumFramesGenerated, NumFramesInWave);
 	AudioSyncFrameIndex = FMath::Min(AudioSyncFrameIndex + NumFramesTotal, NumFramesInWave);
 	return NumFramesGenerated;
@@ -614,6 +624,11 @@ bool FSoundWaveProxyPlayer::IsFinished() const
 	}
 	
 	return SourceFrameIndex >= NumFramesInWave;
+}
+
+bool FSoundWaveProxyPlayer::HasGeneratedRealAudio() const
+{
+	return bHasGeneratedRealAudio;
 }
 
 float FSoundWaveProxyPlayer::GetCurrentPlaybackTimeSeconds() const

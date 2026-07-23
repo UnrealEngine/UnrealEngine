@@ -905,6 +905,17 @@ void FSoundSource::GetChannelLocations(FVector& Left, FVector&Right) const
 
 void FSoundSource::NotifyPlaybackData()
 {
+	// Notify subsystems the first time this source has actually decoded audio (GetNumFramesPlayed() only
+	// advances on real samples). Above the AudioComponentID gate so it covers sounds with no audio component.
+	if (!WaveInstance->ActiveSound->bHasStartedPlayingAudio && GetNumFramesPlayed() > 0)
+	{
+		WaveInstance->ActiveSound->bHasStartedPlayingAudio = true;
+		if (AudioDevice)
+		{
+			AudioDevice->NotifySubsystemsActiveSoundStartedPlaying(*WaveInstance->ActiveSound);
+		}
+	}
+
 	const uint64 AudioComponentID = WaveInstance->ActiveSound->GetAudioComponentID();
 	if (AudioComponentID > 0)
 	{

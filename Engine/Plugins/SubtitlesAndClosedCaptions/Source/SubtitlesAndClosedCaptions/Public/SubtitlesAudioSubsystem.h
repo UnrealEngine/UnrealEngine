@@ -30,7 +30,7 @@ public:
 	//~ End USubsystem Interface
 
 	//~ Begin IActiveSoundUpdateInterface
-	virtual void NotifyActiveSoundCreated(FActiveSound& ActiveSound) override;
+	virtual void NotifyActiveSoundStartedPlaying(FActiveSound& ActiveSound) override;
 	virtual void NotifyActiveSoundDeleting(const FActiveSound& ActiveSound) override;
 	//~ End IActiveSoundUpdateInterface
 

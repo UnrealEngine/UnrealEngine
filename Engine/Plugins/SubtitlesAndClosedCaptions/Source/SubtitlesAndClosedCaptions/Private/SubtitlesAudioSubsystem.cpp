@@ -22,7 +22,7 @@ void USubtitlesAudioSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSound)
+void USubtitlesAudioSubsystem::NotifyActiveSoundStartedPlaying(FActiveSound& ActiveSound)
 {
 	USoundBase* Sound = ActiveSound.GetSound();
 

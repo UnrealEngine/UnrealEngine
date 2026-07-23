@@ -43,6 +43,7 @@ namespace Metasound
 		METASOUND_PARAM(OutputLoopRatio, "Loop Percent", "Returns the current playback location as a ratio of the loop (0-1) if looping is enabled.")
 		METASOUND_PARAM(OutputPlaybackLocation, "Playback Location", "Returns the absolute position of the wave playback as a ratio of wave duration (0-1).")
 		METASOUND_PARAM(OutputPlaybackTime, "Playback Time", "Returns the current absolute playback time of the wave.")
+		METASOUND_PARAM(OutputIsPlayingAudio, "Is Playing Audio", "True while the wave is producing decoded, non-silent audio (after the initial decode stall, until finished).")
 		METASOUND_PARAM(OutputAudioMono, "Out Mono", "The mono channel audio output.")
 		METASOUND_PARAM(OutputAudioLeft, "Out Left", "The left channel audio output.")
 		METASOUND_PARAM(OutputAudioRight, "Out Right", "The right channel audio output.")
@@ -127,7 +128,8 @@ namespace Metasound
 					TOutputDataVertex<FString>(METASOUND_GET_PARAM_NAME(OutputCuePointLabel), OutputCuePointLabelMetaData),
 					TOutputDataVertex<float>(METASOUND_GET_PARAM_NAME(OutputLoopRatio), OutputLoopRatioMetadata),
 					TOutputDataVertex<float>(METASOUND_GET_PARAM_NAME(OutputPlaybackLocation), OutputPlaybackLocationMetaData),
-					TOutputDataVertex<FTime>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputPlaybackTime))
+					TOutputDataVertex<FTime>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputPlaybackTime)),
+					TOutputDataVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputIsPlayingAudio))
 				)
 			);
 
@@ -205,6 +207,7 @@ namespace Metasound
 			, LoopPercent(FFloatWriteRef::CreateNew(0.0f))
 			, PlaybackLocation(FFloatWriteRef::CreateNew(0.0f))
 			, PlaybackTime(FTimeWriteRef::CreateNew(0.0))
+			, IsPlayingAudio(FBoolWriteRef::CreateNew(false))
 		{
 			for (const FOutputDataVertex& OutputAudioVertex : InArgs.OutputAudioVertices)
 			{
@@ -256,6 +259,7 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputLoopRatio), LoopPercent);
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputPlaybackLocation), PlaybackLocation);
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputPlaybackTime), PlaybackTime);
+			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputIsPlayingAudio), IsPlayingAudio);
 
 			check(OutputAudioBuffers.Num() == OutputAudioBufferVertexNames.Num());
 
@@ -314,12 +318,15 @@ namespace Metasound
 				*LoopPercent = ProxyPlayer->GetLoopProgress();
 				*PlaybackLocation = ProxyPlayer->GetPlaybackProgress();
 				*PlaybackTime = FTime::FromSeconds(ProxyPlayer->GetCurrentPlaybackTimeSeconds());
+				// True only once real frames have decoded, until finished.
+				*IsPlayingAudio = bIsPlaying && ProxyPlayer->HasGeneratedRealAudio() && !ProxyPlayer->IsFinished();
 			}
 			else
 			{
 				*LoopPercent = 0.0f;
 				*PlaybackLocation = 0.0f;
 				*PlaybackTime = FTime::FromSeconds(0.0f);
+				*IsPlayingAudio = false;
 				ZeroFrameRange(0, OperatorSettings.GetNumFramesPerBlock());
 			}
 
@@ -345,6 +352,7 @@ namespace Metasound
 			*LoopPercent = 0.0f;
 			*PlaybackLocation = 0.0f;
 			*PlaybackTime = FTime(0.0);
+			*IsPlayingAudio = false;
 			for (const FAudioBufferWriteRef& BufferRef : OutputAudioBuffers)
 			{
 				BufferRef->Zero();
@@ -574,6 +582,7 @@ namespace Metasound
 		FFloatWriteRef LoopPercent;
 		FFloatWriteRef PlaybackLocation;
 		FTimeWriteRef PlaybackTime;
+		FBoolWriteRef IsPlayingAudio;
 		TArray<FAudioBufferWriteRef> OutputAudioBuffers;
 		TArray<FName> OutputAudioBufferVertexNames;
 

@@ -136,6 +136,7 @@ FActiveSound::FActiveSound()
 	, bUpdateMultiEnvelopeValue(false)
 	, bUpdatePlaybackTime(false)
 	, bIsPlayingAudio(false)
+	, bHasStartedPlayingAudio(false)
 	, bIsStopping(false)
 	, bHasActiveBusSendRoutingOverride(false)
 	, bHasActiveMainSubmixOutputOverride(false)
@@ -217,6 +218,7 @@ FActiveSound* FActiveSound::CreateVirtualCopy(const FActiveSound& InActiveSoundT
 	ActiveSound->bHasVirtualized = true;
 	ActiveSound->bIsPlayingAudio = false;
 	ActiveSound->bShouldStopDueToMaxConcurrency = false;
+	ActiveSound->bHasStartedPlayingAudio = false;
 	ActiveSound->AudioDevice = &InAudioDevice;
 	ActiveSound->PlaybackTimeNonVirtualized = 0.0f;
 

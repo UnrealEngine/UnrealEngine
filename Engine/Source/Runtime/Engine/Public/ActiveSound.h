@@ -546,6 +546,9 @@ public:
 	/** Whether or not this active sound is playing audio, as in making audible sounds. */
 	uint8 bIsPlayingAudio:1;
 
+	/** Whether or not this active sound's source has produced its first valid decoded audio frame. Latched once; drives NotifyActiveSoundStartedPlaying. */
+	uint8 bHasStartedPlayingAudio:1;
+
 	/** Whether or not the active sound is stopping. */
 	uint8 bIsStopping:1;
 

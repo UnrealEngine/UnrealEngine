@@ -80,6 +80,14 @@ public:
 	virtual void NotifyActiveSoundCreated(FActiveSound& ActiveSound) {}
 
 	/**
+	 * Called once, on the AudioThread, when an active sound's source produces its first valid decoded audio frame
+	 * (e.g. after a streamed wave has decoded its first buffer), rather than when the sound is first created.
+	 *
+	 * @param ActiveSound	The active sound that has started producing audio
+	 */
+	virtual void NotifyActiveSoundStartedPlaying(FActiveSound& ActiveSound) {}
+
+	/**
 	 * Called when an active sound has just been removed from the audio engine, by being stopped or virtualized.
 	 * In either case, the referenced ActiveSound object is about to be deleted; any pointers to it should be discarded.
 	 * 

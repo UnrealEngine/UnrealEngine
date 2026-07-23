@@ -869,6 +869,12 @@ protected:
 	ENGINE_API void NotifySubsystemsActiveSoundCreated(FActiveSound& ActiveSound) const;
 
 	/**
+	 * Notifies subsystems an active sound's source has produced its first valid decoded audio frame (called on audio thread).
+	 * Fired at most once per active sound, after real samples first exist rather than when the sound was created.
+	 */
+	ENGINE_API void NotifySubsystemsActiveSoundStartedPlaying(FActiveSound& ActiveSound) const;
+
+	/**
 	 * Notifies subsystems an active sound is about to be deleted (called on audio thread).
 	 * Called when a sound is either stopped or virtualized. In either case,
 	 * the referenced ActiveSound object no longer exists after this call; any pointers to it should be discarded.

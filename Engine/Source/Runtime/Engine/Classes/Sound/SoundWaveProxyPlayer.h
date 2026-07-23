@@ -238,6 +238,12 @@ public:
 	UE_API bool IsFinished() const;
 	
 	/**
+	 * @return true once a real (non-silent) frame has been decoded for the current wave. Latched;
+	 * cleared on (re)set. Combine with !IsFinished() for "currently producing audio".
+	 */
+	UE_API bool HasGeneratedRealAudio() const;
+
+	/**
 	 * Returns the current playback position into the Source 
 	 *
 	 * @return Current Playback Position in Seconds
@@ -390,6 +396,10 @@ private:
 	static constexpr float MaxSpeed = 100.0f;
 	
 	bool bFallbackSeekMethodWarningLogged = false;
+
+	// Whether the decoder has produced at least one valid (non-silent) frame. Subtitles only start queueing
+	// once this is set, so they don't begin during the initial silent stall while a streamed wave decodes.
+	bool bHasGeneratedRealAudio = false;
 
 	// Track how many samples played before queueing another subtitle chunk.
 	int64 Chan0SamplesSinceQueuedSubtitles = 0;

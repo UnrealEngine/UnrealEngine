@@ -3696,6 +3696,15 @@ void FAudioDevice::NotifySubsystemsActiveSoundCreated(FActiveSound& ActiveSound)
 	});
 }
 
+void FAudioDevice::NotifySubsystemsActiveSoundStartedPlaying(FActiveSound& ActiveSound) const
+{
+	SubsystemCollection.ForEachSubsystem<IActiveSoundUpdateInterface>([&ActiveSound](IActiveSoundUpdateInterface* ActiveSoundUpdate)
+	{
+		ActiveSoundUpdate->NotifyActiveSoundStartedPlaying(ActiveSound);
+		return true;
+	});
+}
+
 void FAudioDevice::NotifySubsystemsActiveSoundDeleting(FActiveSound& ActiveSound) const
 {
 	SubsystemCollection.ForEachSubsystem<IActiveSoundUpdateInterface>([&ActiveSound](IActiveSoundUpdateInterface* ActiveSoundUpdate)
