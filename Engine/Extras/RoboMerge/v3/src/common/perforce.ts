@@ -1575,6 +1575,8 @@ export class PerforceContext {
 				return ["already_integrated", []];
 			}
 			else if (output.match(/already integrated in pending changelist\./)) {
+				const wsName = coercePerforceWorkspace(roboWorkspace)?.name || String(roboWorkspace)
+				this.logger.warn(sanitizeError(`integrate hit 'already integrated in pending changelist' for CL ${opts.changelist} on client ${wsName} -- a prior integration is still open on this client (likely a stranded changelist). p4 output: ${('' + output).trim()}`))
 				return ["integration_already_in_progress", []];
 			}
 			else if (output.match(/No file\(s\) at that changelist number\.\n/)) {
