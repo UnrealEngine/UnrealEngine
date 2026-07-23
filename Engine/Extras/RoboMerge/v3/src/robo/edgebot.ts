@@ -576,6 +576,33 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return workspaceName
 	}
 
+	// Which of these asset types actually map onto this edge's route? Preview integrate per type.
+	async assetsWouldIntegrate(cl: number, exts: string[]): Promise<boolean> {
+		// cross-server can't preview the target view; transfer() blocks on what actually lands
+		if (this.targetBranch.config.streamServer !== this.sourceBranch.config.streamServer) {
+			return false
+		}
+
+		const workspace = await this.getWorkspace()
+		const branchSpecToTarget = this.sourceBranch.branchspec.get(this.targetBranch.upperName)
+		const previews = await Promise.all(exts.map(ext => {
+			const source: IntegrationSource = {
+				branchspec: branchSpecToTarget,
+				changelist: cl,
+				depot: this.sourceBranch.depot,
+				path_from: this.sourceBranch.rootPath,
+				stream: this.sourceBranch.stream
+			}
+			const target: IntegrationTarget = {
+				depot: this.targetBranch.depot,
+				path_to: this.targetBranch.rootPath + '.' + ext,
+				stream: this.targetBranch.stream
+			}
+			return this.p4.integrate(workspace, source, target, {preview: true, maxFiles: 1})
+		}))
+		return previews.some(([mode, files]) => mode === 'integrated' && files.length > 0)
+	}
+
 	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string, reason?: AlreadyIntegrated['reason'], targetServerP4?: PerforceContext) {
 		const event: AlreadyIntegrated = {change: pending.change, action: pending.action, reason}
 		this.sourceNode.onAlreadyIntegrated(event)
@@ -643,7 +670,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			this.currentIntegrationStartTimestamp = Date.now()
 			await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
-			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, changenum, integTarget, {edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
+			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, integTarget, {changelist: changenum, edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
 
 			const pending: PendingChange = {change: info, action: target, newCl: changenum}
 
@@ -764,6 +791,21 @@ class EdgeBotImpl extends PerforceStatefulBot {
 						'no_files',
 						targetServerP4
 					)
+				}
+
+				// disallowed files: cross-server can't preview, so check what actually opened
+				const blockType = this.sourceBranch.blockAssetTargets.get(this.targetBranch.upperName)
+				const assetBlock = !!blockType && target.mergeMode === 'normal' && !target.flags.has('disregardassetblock')
+					&& (blockType === 'all' || (info.userRequest && !info.forceStompChanges && !info.forceCreateAShelf))
+				if (assetBlock && opened.some(f => /\.(uasset|umap)$/i.test(f.depotFile))) {
+					await targetServerP4.revertAndDelete(info.targetWorkspace, changenum)
+					pending.newCl = -1
+					const assetFailure: Failure = {kind: 'Disallowed files', description: 'Changelist contains assets which are not allowed on this route'}
+					if (!info.userRequest) {
+						this.block(this.createEdgeBlockageInfo(assetFailure, pending), FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+					}
+					await this.sourceNode.handleMergeFailure(assetFailure, pending)
+					return new EdgeIntegrationDetails('error', `${assetFailure.kind}: ${assetFailure.description}`)
 				}
 
 				// Cross-server transfer edges deliberately skip the backout-stomp restore
@@ -1710,6 +1752,10 @@ export class EdgeBot
 
 	getWorkspace(edgeServer?: EdgeServer) {
 		return this.impl.getWorkspace(edgeServer)
+	}
+
+	assetsWouldIntegrate(cl: number, exts: string[]): Promise<boolean> {
+		return this.impl.assetsWouldIntegrate(cl, exts)
 	}
 
 	/* Mirrored Variables */

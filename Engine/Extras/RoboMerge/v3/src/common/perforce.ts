@@ -321,8 +321,11 @@ export interface EditChangeOpts {
 
 export interface IntegrateOpts {
 	edgeServerAddress?: string
-	virtual?: boolean
 	nullMerge?: boolean
+	changelist?: number	// destination CL the opened files go into; omit for a preview (-n opens nothing)
+	maxFiles?: number	// -m: stop after this many files (with preview, a cheap "does anything map" probe)
+	preview?: boolean	// -n: report what would integrate without opening files
+	virtual?: boolean       // -v: do the integrate as virtual
 }
 
 export interface IntegratedOpts {
@@ -1489,7 +1492,7 @@ export class PerforceContext {
 	// integrate a CL from source to destination, resolve, and place the results in a new CL
 	// output format is true if the integration resolved or false if the integration wasn't necessary (still considered a success)
 	// failure to resolve is treated as an error condition
-	async integrate(roboWorkspace: RoboWorkspace, source: IntegrationSource, dest_changelist: number, target: IntegrationTarget, opts?: IntegrateOpts)
+	async integrate(roboWorkspace: RoboWorkspace, source: IntegrationSource, target: IntegrationTarget, opts?: IntegrateOpts)
 		: Promise<[string, (Change | string)[]]> {
 
 		opts = opts || {};
@@ -1498,9 +1501,17 @@ export class PerforceContext {
 		let cmdList = [
 			"integrate",
 			"-Ob",
-			"-Or",
-			"-c" + dest_changelist
+			"-Or"
 		];
+		if (opts.preview) {
+			cmdList.push("-n")
+		}
+		else if (opts.changelist !== undefined) {
+			cmdList.push("-c" + opts.changelist)
+		}
+		if (opts.maxFiles) {
+			cmdList.push("-m", opts.maxFiles.toString())
+		}
 		const range = `@${source.changelist},${source.changelist}`
 
 		if (opts.virtual) {
