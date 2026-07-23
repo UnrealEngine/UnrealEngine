@@ -220,6 +220,13 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
+	disableIntegrationCollisionSwallow: {
+		match: /^(-disableIntegrationCollisionSwallow)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_DISABLE_INTEGRATION_COLLISION_SWALLOW',
+		dflt: false
+	},
+
 	helpPageURL: {
 		match: /^-helpPageURL=(.+)$/,
 		env: 'HELP_PAGE_URL',

@@ -978,6 +978,11 @@ class RoboWebApp implements AppInterface {
 		return (await this.sendMessage('getBackoutRestoreLog')).data
 	}
 
+	@SecureHandler('GET', '/api/admin/integration-collision-log', {requiredTags: ['admin']})
+	async getIntegrationCollisionLog() {
+		return (await this.sendMessage('getIntegrationCollisionLog')).data
+	}
+
 	@SecureHandler('POST', '/api/crashserver', {requiredTags: ['admin']})
 	async crashServer() {
 		if (!this.authData) {

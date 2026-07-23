@@ -94,6 +94,27 @@
 		<tbody id="backoutLogBody"></tbody>
 	</table>
 
+	<h2 style="margin-top: 2em;">Recent swallowed integration collisions</h2>
+	<p>'Already integrated in pending changelist' collisions that RoboMerge swallowed:
+	it reclaimed the stranded changelist and let the merge retry, instead of raising a
+	false "Integration error" block and paging people. Watch this after a deploy --
+	repeated entries for the same edge mean a stranded changelist keeps being created
+	and warrant investigation. In-memory; resets on restart.</p>
+	<table class="table" id="collisionLogTable">
+		<thead>
+			<tr>
+				<th>Time</th>
+				<th>Edge</th>
+				<th>Source CL</th>
+				<th>Colliding CL</th>
+				<th>Files</th>
+				<th>Outcome</th>
+				<th>Detail</th>
+			</tr>
+		</thead>
+		<tbody id="collisionLogBody"></tbody>
+	</table>
+
 	<button id="returnbutton" class="btn btn-lg btn-block btn-info" style="margin-top: 2em;" onclick="window.location.href='/'">Return to RoboMerge homepage</button>
 </div>
 

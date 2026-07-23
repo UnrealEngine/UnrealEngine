@@ -9,6 +9,7 @@ import { getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExec
 import { VersionReader } from "../common/version";
 import { applyBackoutStompRestore, BackoutRestoreParams } from "./backout-restore";
 import { recordBackoutRestoreDecision } from "./backout-restore-log";
+import { recordIntegrationCollision } from "./integration-collision-log";
 import { EdgeBotInterface, IPCControls, ReconsiderArgs } from "./bot-interfaces";
 import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, Failure, GetStompVerificationResult, MergeAction, MergeConflictAdditionalInformation, PendingChange, ResolveResultAdditionalInfo } from "./branch-interfaces";
 import { EdgeOptions, IntegrationMethod } from "./branchdefs";
@@ -659,6 +660,56 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
+	// Reclaim stranded pending changelists on this edge's client -- the cause of an
+	// 'already integrated in pending changelist' collision. Revert+delete each (other
+	// than our own current attempt CL, cleaned up separately) so the merge can re-run
+	// cleanly next tick, and record each to the admin collision audit so the swallow is
+	// visible and investigable. Best-effort; never throws.
+	private async reclaimStrandedIntegrationCls(pending: PendingChange, edgeServerAddress?: string) {
+		const workspace = pending.change.targetWorkspace
+		if (!workspace) {
+			return
+		}
+		let strandedCls: Change[] = []
+		try {
+			strandedCls = await this.p4.get_pending_changes(workspace, edgeServerAddress) as Change[]
+		}
+		catch (err) {
+			this.edgeBotLogger.printException(err, sanitizeError(`Could not enumerate stranded changelists on ${workspace} while swallowing an integration collision`))
+			return
+		}
+		for (const cl of strandedCls) {
+			if (cl.change === pending.newCl) {
+				continue // our own just-created attempt CL; cleaned up by the caller
+			}
+			let fileCount = -1
+			try {
+				fileCount = (await this.p4.opened(workspace, cl.change)).length
+			}
+			catch (openErr) { /* count is best-effort */ }
+
+			let outcome: 'reclaimed-retry-pending' | 'reclaim-failed' = 'reclaimed-retry-pending'
+			try {
+				await this.p4.revertAndDelete(workspace, cl.change, edgeServerAddress)
+				this.edgeBotLogger.warn(sanitizeError(`Reclaimed stranded CL ${cl.change} (${fileCount} open file(s)) that was wedging ${this.sourceBranch.name} -> ${this.targetBranch.name}; merge of CL ${pending.change.cl} will retry`))
+			}
+			catch (revertErr) {
+				outcome = 'reclaim-failed'
+				this.edgeBotLogger.printException(revertErr, sanitizeError(`Failed to reclaim stranded CL ${cl.change} on ${workspace}`))
+			}
+
+			recordIntegrationCollision({
+				edge: `${this.sourceBranch.name} -> ${this.targetBranch.name}`,
+				sourceCl: pending.change.cl,
+				collidingCl: cl.change,
+				fileCount,
+				outcome,
+				detail: ('' + (cl.desc || '')).split('\n')[0],
+				swarmURL: this.p4.swarmURL,
+			})
+		}
+	}
+
 	private async integrate(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
 		const to_integrate = info.cl
 		this._log_action(`Integrating CL ${to_integrate} to ${this.targetBranch.name}`)
@@ -724,10 +775,23 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					)
 			}
 
-			// Diagnostic: 'integration_already_in_progress' is what produces the empty
-			// "Integration error" block. Capture the stranded changelist causing it, at
-			// the moment it happens, so a recurrence is diagnosable from the log.
+			// 'integration_already_in_progress': a prior integration is still OPEN in a
+			// pending changelist on this client (a stranded CL) 
+			// By default, swallow it: reclaim the stranded CL(s)
+			// and retry next tick instead of blocking and paging people over a false
+			// positive. Each swallow is recorded to the admin collision audit so it is
+			// visible, never silent. Returning 'skipped' (not 'nothing to do') leaves
+			// lastCl unadvanced, so the change re-integrates next tick rather than being
+			// dropped. Kill switch: disableIntegrationCollisionSwallow reverts to blocking.
 			if (mode === 'integration_already_in_progress') {
+				if (!RoboArgs.disableIntegrationCollisionSwallow) {
+					await this.reclaimStrandedIntegrationCls(pending, edgeServerAddress)
+					// abandon our own (empty) attempt CL; the change re-integrates next tick
+					await this.cleanupIntegrationCl(info.targetWorkspace, changenum, edgeServerAddress)
+					return new EdgeIntegrationDetails('skipped')
+				}
+				// Swallow disabled: fall through to the block path below, but still capture
+				// the stranded changelist so the (now user-facing) block is diagnosable.
 				await this.logPendingClDiagnostic(info.targetWorkspace, this.p4,
 					`integrate CL ${to_integrate} -> ${this.targetBranch.name} hit 'already integrated in pending changelist'`)
 			}

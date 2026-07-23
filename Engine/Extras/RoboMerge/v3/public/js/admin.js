@@ -163,7 +163,33 @@ function loadBackoutLog() {
 		.fail(xhr => showAdminMessage('Failed to load backout-restore log: ' + (xhr.responseText || xhr.statusText), true));
 }
 
+function renderCollisionLog(list) {
+	const $body = $('#collisionLogBody').empty();
+	if (!list || list.length === 0) {
+		$('<tr>').append($('<td colspan="7">').addClass('text-muted').text('No collisions swallowed since startup.')).appendTo($body);
+		return;
+	}
+	list.forEach(e => {
+		const $row = $('<tr>');
+		$('<td>').text(new Date(e.time).toLocaleString()).appendTo($row);
+		$('<td>').text(e.edge).appendTo($row);
+		backoutClCell(e.sourceCl, e.swarmURL).appendTo($row);
+		backoutClCell(e.collidingCl, e.swarmURL).appendTo($row);
+		$('<td>').text(e.fileCount).appendTo($row);
+		$('<td>').text(e.outcome).appendTo($row);
+		$('<td>').text(e.detail || '').appendTo($row);
+		$body.append($row);
+	});
+}
+
+function loadCollisionLog() {
+	$.get('/api/admin/integration-collision-log')
+		.done(data => renderCollisionLog(data))
+		.fail(xhr => showAdminMessage('Failed to load integration-collision log: ' + (xhr.responseText || xhr.statusText), true));
+}
+
 $(function() {
 	loadTweakables();
 	loadBackoutLog();
+	loadCollisionLog();
 });
