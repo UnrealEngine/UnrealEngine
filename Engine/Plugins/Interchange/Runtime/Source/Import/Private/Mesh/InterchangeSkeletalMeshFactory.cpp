@@ -4,44 +4,34 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Async.h"
-#include "Async/ParallelFor.h"
 #include "BoneWeights.h"
 #include "ClothingAsset.h"
-#include "Components.h"
 #include "CoreGlobals.h"
-#include "Engine/NaniteAssemblyData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
-#include "GPUSkinPublicDefs.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
-#include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeMeshUtilities.h"
-#include "InterchangeSceneComponentNodes.h"
 #include "InterchangeBoneNode.h"
-#include "InterchangeSceneNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
 #include "InterchangeSkeletonHelper.h"
 #include "InterchangeSourceData.h"
-#include "InterchangeTranslatorBase.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Mesh/InterchangeMeshHelper.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
-#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
-#include "Misc/ScopedSlowTask.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
@@ -51,7 +41,6 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshOperations.h"
-#include "SkinnedAssetCompiler.h"
 
 #if WITH_EDITOR
 #include "LODUtilities.h"
@@ -2033,8 +2022,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 
 	if (!ImportAssetObjectData.bIsReImport)
 	{
-		/** Apply all SkeletalMeshFactoryNode custom attributes to the skeletal mesh asset */
+		// Apply all SkeletalMeshFactoryNode custom attributes to the skeletal mesh asset
 		SkeletalMeshFactoryNode->ApplyAllCustomAttributeToObject(SkeletalMesh);
+
+		// Let the Used Group preset's build settings take precedence over the node attributes applied above.
+		UInterchangeMeshUtilities::ApplySkeletalMeshBuildSettings(*SkeletalMesh, Arguments);
 
 		bool bCreatePhysicsAsset = false;
 		SkeletalMeshFactoryNode->GetCustomCreatePhysicsAsset(bCreatePhysicsAsset);

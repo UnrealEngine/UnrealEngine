@@ -3,16 +3,10 @@
 #pragma once
 
 #include "AssetDefinitionDefault.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetTypeActions_Base.h"
-#include "ClassViewerFilter.h"
 #include "Factories/Factory.h"
 #include "IDetailCustomization.h"
 #include "IDetailCustomNodeBuilder.h"
-#include "IDetailGroup.h"
-#include "IPropertyTypeCustomization.h"
 #include "PropertyCustomizationHelpers.h"
-#include "UObject/WeakObjectPtr.h"
 
 #include "InterchangeImportPresetCustomizations.generated.h"
 
@@ -87,6 +81,65 @@ namespace UE::Interchange::PresetAsset
 		FString DefaultPipelineJson;
 
 		bool bPipelineModified = false;
+	};
+
+	/**
+	 * Custom node builder for the BuildSettings TMap<FSoftClassPath, FInstancedStruct>.
+	 * Each entry shows its class-path key plus an Edit button that opens a window to edit the
+	 * FInstancedStruct value, instead of expanding the struct inline.
+	 */
+	class FBuildSettingsDetailMapBuilder : public IDetailCustomNodeBuilder, public TSharedFromThis<FBuildSettingsDetailMapBuilder>
+	{
+	public:
+		explicit FBuildSettingsDetailMapBuilder(const TSharedRef<IPropertyHandle>& InMapPropertyHandle);
+		virtual ~FBuildSettingsDetailMapBuilder();
+
+		/** IDetailCustomNodeBuilder interface */
+		virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
+		virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+		virtual void SetOnRebuildChildren(FSimpleDelegate InOnRebuildChildren) override;
+		virtual bool InitiallyCollapsed() const override { return false; }
+		virtual FName GetName() const override { return TEXT("BuildSettings"); }
+		/** End IDetailCustomNodeBuilder interface */
+
+	private:
+		void EditButton_OnClick(TSharedRef<IPropertyHandle> ValueHandle, FText KeyDisplayText);
+		void OnNumElementsChanged();
+
+		TSharedRef<IPropertyHandle> MapPropertyHandle;
+		FSimpleDelegate OnRebuildChildren;
+		FDelegateHandle OnNumElementsChangedHandle;
+	};
+
+	/**
+	 * Windows that allows to edit an FInstancedStruct from UInterchangeImportPresetAsset::BuildSettings;
+	 * Only the allowed class is visible in the Window (no class picker)
+	 */
+	class SBuildSettingsEditDialog : public SWindow
+	{
+	public:
+		SLATE_BEGIN_ARGS(SBuildSettingsEditDialog)
+			{
+				_AccessibleParams = FAccessibleWidgetData(EAccessibleBehavior::Auto);
+			}
+
+			/** Provides default values for SWindow::FArguments not overridden by SBuildSettingsEditDialog. */
+			SLATE_ARGUMENT(SWindow::FArguments, WindowArguments)
+			SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, ValueHandle)
+			SLATE_ARGUMENT(FText, KeyDisplayText)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs);
+
+		// Show a modal dialog. Will block until an input is received.
+		void ShowModal();
+
+	private:
+		TSharedPtr<IPropertyHandle> ValueHandle;
+		TSharedPtr<FStructOnScope> StructScope;
+		TSharedPtr<class IStructureDetailsView> StructureDetailsView;
+
+		bool bModified = false;
 	};
 
 	void ConvertProjectStacksToPresets();

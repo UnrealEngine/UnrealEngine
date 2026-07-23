@@ -13,6 +13,7 @@
 
 class UInterchangeSourceData;
 class USkeletalMesh;
+class UStaticMesh;
 
 class FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask : public FInterchangePostImportTask
 {
@@ -51,7 +52,7 @@ public:
 	 * @Return - return true if the users successfully pick a file, false if something went wrong or the user cancel.
 	 *
 	 */
-	static INTERCHANGEENGINE_API bool ShowMeshFilePicker(FString& OutFilename, const FText& Title);
+	static UE_API bool ShowMeshFilePicker(FString& OutFilename, const FText& Title);
 
 	/**
 	 * This function import a mesh from the source data and add/replace the MeshObject LOD (at LodIndex) with the imported mesh LOD data.
@@ -63,7 +64,7 @@ public:
 	 * @Return - return future boolean which will be true if it successfully add or replace the MeshObject LOD at LodIndex with the imported data.
 	 *
 	 */
-	static INTERCHANGEENGINE_API TFuture<bool> ImportCustomLod(UObject* MeshObject, const int32 LodIndex, const UInterchangeSourceData* SourceData, bool bAsync);
+	static UE_API TFuture<bool> ImportCustomLod(UObject* MeshObject, const int32 LodIndex, const UInterchangeSourceData* SourceData, bool bAsync);
 
 	/**
 	 * This function import a morph target from the source data and add/replace the skeletal mesh morph target.
@@ -76,7 +77,7 @@ public:
 	 * @Return - return future boolean which will be true if it successfully add or replace the skeletal mesh morph target at LodIndex with the imported data.
 	 *
 	 */
-	static INTERCHANGEENGINE_API TFuture<bool> ImportMorphTarget(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const UInterchangeSourceData* SourceData, bool bAsync, const FString& MorphTargetName);
+	static UE_API TFuture<bool> ImportMorphTarget(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const UInterchangeSourceData* SourceData, bool bAsync, const FString& MorphTargetName);
 
 	/**
 	 * This function import a morph target from the source data and add/replace the skeletal mesh morph target.
@@ -95,6 +96,19 @@ public:
 		return ImportMorphTarget(SkeletalMesh, LodIndex, SourceData, bAsyncFalse, MorphTargetName).Get();
 	}
 
+	/**
+	 * Apply the Build Settings for a StaticMesh using the Preset from the InterchangePresetProjectSettings based on the Translator set in Params
+	 * @Param StaticMesh - The target mesh to apply the BuildSettings to
+	 * @Param Params - The settings containing the Translator and the type of import (scene or asset) to retrieve the Preset
+	 */
+	static UE_API void ApplyStaticMeshBuildSettings(UStaticMesh& StaticMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params);
+
+	/**
+	 * Apply the Build Settings for a SkeletalMesh using the Preset from the InterchangePresetProjectSettings based on the Translator set in Params
+	 * @Param SkeletalMesh - The target mesh to apply the BuildSettings to
+	 * @Param Params - The settings containing the Translator and the type of import (scene or asset) to retrieve the Preset
+	 */
+	static UE_API void ApplySkeletalMeshBuildSettings(USkeletalMesh& SkeletalMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params);
 
 private:
 

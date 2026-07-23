@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
-#include "Engine/EngineTypes.h"
 #include "InterchangeFilePickerBase.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangePipelineConfigurationBase.h"
@@ -285,17 +284,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Groups")
 	void SetUsedGroupName(const FName& InUsedGroupName);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Groups")
+	const FName& GetUsedPresetGroupName() const { return UsedPresetGroupName; }
+
 	void UpdateUsedGroupName();
+
+	/** Defaults UsedPresetGroupName to the Default profile from UInterchangePresetProjectSettings when it is unset or no longer valid. */
+	void UpdateUsedPresetGroupName();
 
 private:
 	UPROPERTY(EditAnywhere, Transient, Category = "Group Used", meta = (GetOptions = "GetSelectableItems", AllowPrivateAccess = "true"))
 	FName UsedGroupName;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Group Used", meta = (GetOptions = "GetSelectablePresetItems", AllowPrivateAccess = "true"))
+	FName UsedPresetGroupName;
 
 	UPROPERTY(EditAnywhere, Category = "Group Used", config, meta = (IgnoreForMemberInitializationTest, EditCondition = "false", EditConditionHides))
 	FGuid UsedGroupUID;
 
 	UFUNCTION()
 	TArray<FName> GetSelectableItems() const;
+
+	UFUNCTION()
+	TArray<FName> GetSelectablePresetItems() const;
 
 	void UpdateUsedGroupUIDFromGroupName();
 

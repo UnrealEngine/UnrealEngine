@@ -4,7 +4,6 @@
 
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetDataTagMap.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #if WITH_EDITOR
@@ -12,19 +11,16 @@
 #endif
 #include "Async/Async.h"
 #include "CoreGlobals.h"
-#include "CoreMinimal.h"
 #include "Engine/Blueprint.h"
-#include "Engine/World.h"
-#include "EngineUtils.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeEditorUtilitiesBase.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
-#include "InterchangeHelper.h"
 #include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeProjectSettings.h"
+#include "InterchangePresetProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
 #include "InterchangeSceneImportAsset.h"
 #include "InterchangeSourceData.h"
@@ -50,7 +46,6 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/ReflectedTypeAccessors.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -62,6 +57,13 @@ static FAutoConsoleVariableRef CCvarInterchangeImportEnable(
 	TEXT("Interchange.FeatureFlags.Import.Enable"),
 	GInterchangeImportEnable,
 	TEXT("Whether Interchange import is enabled."),
+	ECVF_Default);
+
+static bool GInterchangeImportPresetEnable = false;
+static FAutoConsoleVariableRef CCvarInterchangeImportPresetEnable(
+	TEXT("Interchange.FeatureFlags.ImportPreset.Enable"),
+	GInterchangeImportPresetEnable,
+	TEXT("Whether Interchange import preset is enabled."),
 	ECVF_Default);
 
 bool UInterchangeManager::bIsCreatingSingleton = false;
@@ -1755,8 +1757,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("SourceExtension"), FPaths::GetExtension(SourceData->GetFilename())));
 
 	bool bImportScene = ImportType == UE::Interchange::EImportType::ImportType_Scene;
-	const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportScene);
 	
+	const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportScene);
 	if (InterchangeImportSettings.PipelineStacks.Num() == 0)
 	{
 		UE_LOGF(LogInterchangeEngine, Error, "Cannot import file. There is no pipeline stack defined for the %ls import type.", bImportScene ? TEXT("scene") : TEXT("content"));
@@ -2289,6 +2291,20 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 					UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Cannot find any valid stack, canceling import.");
 					bImportCanceled = true;
 				}
+			}
+		}
+
+		if (GInterchangeImportPresetEnable && !bImportCanceled && AsyncTranslator)
+		{
+			const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+			TArray<UInterchangePipelineBase*> PresetPipelines;
+			if (PresetProjectSettings && PresetProjectSettings->ResolvePipelinesFromTranslator(AsyncTranslator, bImportScene, PresetPipelines))
+			{
+				for (UInterchangePipelineBase* PresetPipeline : PresetPipelines)
+				{
+					AdjustPipelineSettingForContext(PresetPipeline);
+				}
+				OutPipelines = MoveTemp(PresetPipelines);
 			}
 		}
 

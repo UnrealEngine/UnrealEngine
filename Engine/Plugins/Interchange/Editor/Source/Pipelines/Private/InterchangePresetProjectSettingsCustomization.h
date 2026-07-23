@@ -1,0 +1,94 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "IDetailCustomization.h"
+#include "InterchangePresetProjectSettings.h"
+#include "Styling/SlateTypes.h"
+#include "Widgets/Views/SListView.h"
+
+class FInterchangePresetSettingsCustomization : public IDetailCustomization
+{
+public:
+
+	~FInterchangePresetSettingsCustomization();
+
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+
+private:
+
+	// This function avoid calling an expensive and unresponsive ForceRefreshDetails on the DetailLayoutBuilder
+	void RefreshProfileBar();
+
+	// Refreshes the cached widgets when the settings object is reloaded from config (e.g. Reset to Defaults).
+	void HandleSettingsReloaded();
+
+	TSharedRef<SWidget> BuildProfileBar();
+	TSharedRef<SWidget> CreateProfileTab(int32 Index);
+	TSharedRef<SWidget> BuildPresetWidget();
+
+private:
+
+	// Pointer given by GetDefault/GetMutableDefault that will always outlive this customization class
+	TObjectPtr<UInterchangePresetProjectSettings> SettingsCDO;
+	TSharedPtr<SHorizontalBox> ProfileBar;
+	TSharedPtr<SListView<int32>> PresetListView;
+	TSharedPtr<class SInterchangePresetList> PresetWidget;
+
+	// Handle to the Profiles array property in order for the settings editor to write them to config files
+	TSharedPtr<class IPropertyHandle> ProfilesHandle;
+
+	// Handle to the DefaultProfile property so edits to the Default profile are notified and persisted the
+	// same way Profiles entries are (it is a separate property from the Profiles array).
+	TSharedPtr<class IPropertyHandle> DefaultProfileHandle;
+
+	// Tint "SegmentedCombo.Right" with the same Primary colors as the active left segment uses.
+	FComboButtonStyle ActiveTabComboStyle;
+	bool bActiveTabComboStyleInitialized = false;
+};
+
+class SInterchangePresetList : public SCompoundWidget
+{
+public:
+
+	SLATE_BEGIN_ARGS(SInterchangePresetList){}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, UInterchangePresetProjectSettings* InSettings, TSharedPtr<class IPropertyHandle> InProfilesHandle, TSharedPtr<class IPropertyHandle> InDefaultProfileHandle);
+
+	void Refresh();
+	private:
+
+	// Returns the property handle that owns the active profile (DefaultProfile when the Default profile is
+	// active, otherwise the Profiles array) so preset edits notify and persist the correct property.
+	TSharedPtr<class IPropertyHandle> GetActiveProfileHandle() const;
+
+	struct FRowItem
+	{
+		// Index into the active profile's PresetAssets array. 
+		int32 Index = INDEX_NONE;
+	};
+
+	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FRowItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	void OnAddClicked();
+	void OnEmptyClicked();
+	void BuildSource();
+
+	// Resolves a PresetAsset for a row index, or null if out of range
+	// (e.g. after "Reset to Defaults" reallocates/shrinks the array).
+	// Never returns a stale pointer.
+	FInterchangeImportPresetAssetSettings* ResolveAsset(int32 Index) const;
+
+private:
+
+	UInterchangePresetProjectSettings* SettingsCDO;
+	TSharedPtr<class IPropertyHandle> ProfilesHandle;
+	TSharedPtr<class IPropertyHandle> DefaultProfileHandle;
+	TSharedPtr<SListView<TSharedPtr<FRowItem>>> ListView;
+	TArray<TSharedPtr<FRowItem>> Items;
+	TArray<TSharedPtr<EInterchangeImportPreset>> EnumOptions;
+	TSharedPtr<class SSearchBox> SearchBox;
+	FText SearchText;
+};

@@ -2,19 +2,16 @@
 
 #include "InterchangeImportPresetAsset.h"
 
-#include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeCustomVersion.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangePipelineUtilities.h"
 #include "InterchangeImportPresetUtilities.h"
-#include "InterchangeManager.h"
 #include "InterchangePipelineBase.h"
-#include "InterchangePythonPipelineBase.h"
 #include "InterchangeTranslatorBase.h"
-#include "JsonObjectConverter.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectSaveContext.h"
-#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportPresetAsset)
 
@@ -148,6 +145,8 @@ bool UInterchangeImportPresetAsset::SetTranslatorClass(TSubclassOf<UInterchangeT
 			UInterchangeTranslatorBase* TempTranslator = NewObject<UInterchangeTranslatorBase>(GetTransientPackageAsObject(), TranslatorClass);
 			
 			TranslatorAssetType = TempTranslator->GetSupportedAssetTypes();
+
+			InitializeBuildSettings();
 
 			if (TempTranslator->GetSettings())
 			{
@@ -487,6 +486,8 @@ void UInterchangeImportPresetAsset::PostLoad()
 		return;
 	}
 
+	InitializeBuildSettings();
+
 	bWasLoaded = true;
 	LoadedStatus = ELoadedStatus::NotLoaded;
 }
@@ -552,6 +553,30 @@ void UInterchangeImportPresetAsset::ProcessCaches()
 	}
 
 	LoadPipelinesFromCache();
+}
+
+void UInterchangeImportPresetAsset::InitializeBuildSettings()
+{
+	// TranslatorAssetType is only set by SetTranslatorClass, which does not run on load, so a loaded asset
+	// can still have it as None. Derive it from the (reliably serialized) TranslatorClassPath in that case.
+	if (TranslatorAssetType == EInterchangeTranslatorAssetType::None && TranslatorClassPath.IsValid())
+	{
+		if (UClass* ResolvedTranslatorClass = UE::Interchange::PresetAsset::LoadClass<UInterchangeTranslatorBase>(TranslatorClassPath))
+		{
+			if (!ResolvedTranslatorClass->HasAnyClassFlags(CLASS_Abstract))
+			{
+				UInterchangeTranslatorBase* TempTranslator = NewObject<UInterchangeTranslatorBase>(GetTransientPackageAsObject(), ResolvedTranslatorClass);
+				TranslatorAssetType = TempTranslator->GetSupportedAssetTypes();
+				TempTranslator->MarkAsGarbage();
+			}
+		}
+	}
+
+	if (EnumHasAnyFlags(TranslatorAssetType, EInterchangeTranslatorAssetType::Meshes))
+	{
+		BuildSettings.FindOrAdd(UStaticMesh::StaticClass(), FInstancedStruct::Make(FMeshBuildSettings{}));
+		BuildSettings.FindOrAdd(USkeletalMesh::StaticClass(), FInstancedStruct::Make(FSkeletalMeshBuildSettings{}));
+	}
 }
 
 void UInterchangeImportPresetAsset::PreSave(FObjectPreSaveContext SaveContext)

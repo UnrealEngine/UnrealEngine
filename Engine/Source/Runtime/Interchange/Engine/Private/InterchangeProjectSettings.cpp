@@ -2,6 +2,7 @@
 #include "InterchangeProjectSettings.h"
 
 #include "InterchangeManager.h"
+#include "InterchangePresetProjectSettings.h"
 #include "InterchangeSourceData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeProjectSettings)
@@ -380,6 +381,42 @@ void UInterchangeEditorSettings::UpdateUsedGroupName()
 	}
 }
 
+TArray<FName> UInterchangeEditorSettings::GetSelectablePresetItems() const
+{
+	TArray<FName> GroupNames;
+	const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+	if (!PresetProjectSettings)
+	{
+		return GroupNames;
+	}
+
+	GroupNames.Emplace(PresetProjectSettings->DefaultProfile.ProfileName);
+	for (int32 Index = 0; Index < PresetProjectSettings->Profiles.Num(); ++Index)
+	{
+		const FInterchangeImportPresetProfile& Profile = PresetProjectSettings->Profiles[Index];
+		GroupNames.Emplace(Profile.ProfileName);
+	}
+
+	return GroupNames;
+}
+
+void UInterchangeEditorSettings::UpdateUsedPresetGroupName()
+{
+	const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+	if (!PresetProjectSettings)
+	{
+		return;
+	}
+
+	// When the user hasn't picked a group in the dropdown (or picked one that no longer exists),
+	// fall back to the Default profile from the preset project settings.
+	const FName DefaultProfileName(PresetProjectSettings->DefaultProfile.ProfileName);
+	if (UsedPresetGroupName.IsNone() || !GetSelectablePresetItems().Contains(UsedPresetGroupName))
+	{
+		UsedPresetGroupName = DefaultProfileName;
+	}
+}
+
 void UInterchangeEditorSettings::UpdateUsedGroupUIDFromGroupName()
 {
 	UsedGroupUID = FGuid();
@@ -415,6 +452,7 @@ void UInterchangeEditorSettings::PostInitProperties()
 	Super::PostInitProperties();
 
 	UpdateUsedGroupName();
+	UpdateUsedPresetGroupName();
 }
 
 #endif

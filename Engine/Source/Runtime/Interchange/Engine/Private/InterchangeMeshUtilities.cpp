@@ -15,13 +15,13 @@
 #include "InterchangeFilePickerBase.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeManager.h"
+#include "InterchangePresetProjectSettings.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
 #include "InterchangeSourceData.h"
 #include "Logging/LogMacros.h"
 #include "MeshDescription.h"
 #include "Misc/ScopedSlowTask.h"
-#include "Rendering/SkeletalMeshLODImporterData.h"
 #include "SkeletalMeshAttributes.h"
 #include "StaticMeshAttributes.h"
 #include "UObject/Class.h"
@@ -174,6 +174,68 @@ TFuture<bool> UInterchangeMeshUtilities::ImportCustomLod(UObject* MeshObject, co
 	TSharedPtr<TPromise<bool>> Promise = MakeShared<TPromise<bool>>();
 	
 	return InternalImportCustomLod(Promise, MeshObject, LodIndex, SourceData, bAsync);
+}
+
+namespace
+{
+	bool IsImportPresetEnable()
+	{
+		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.ImportPreset.Enable"));
+		return CVar && CVar->GetBool();
+	}
+}
+
+void UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(UStaticMesh& StaticMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params)
+{
+#if WITH_EDITOR
+	if (!IsImportPresetEnable())
+	{
+		return;
+	}
+
+	const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+	FMeshBuildSettings PresetBuildSettings;
+	if (!PresetProjectSettings || !PresetProjectSettings->ResolveStaticMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, PresetBuildSettings))
+	{
+		return;
+	}
+
+	for (int32 LodIndex = 0; LodIndex < StaticMesh.GetNumSourceModels(); ++LodIndex)
+	{
+		if (StaticMesh.IsSourceModelValid(LodIndex))
+		{
+			FStaticMeshSourceModel& SrcModel = StaticMesh.GetSourceModel(LodIndex);
+			const int32 PreservedDstLightmapIndex = SrcModel.BuildSettings.DstLightmapIndex;
+			SrcModel.BuildSettings = PresetBuildSettings;
+			SrcModel.BuildSettings.DstLightmapIndex = PreservedDstLightmapIndex;
+		}
+	}
+#endif
+}
+
+void UInterchangeMeshUtilities::ApplySkeletalMeshBuildSettings(USkeletalMesh& SkeletalMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params)
+{
+	if (!IsImportPresetEnable())
+	{
+		return;
+	}
+
+	const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+	FSkeletalMeshBuildSettings PresetBuildSettings;
+	if (!PresetProjectSettings || !PresetProjectSettings->ResolveSkeletalMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, PresetBuildSettings))
+	{
+		return;
+	}
+
+	for (int32 LodIndex = 0; LodIndex < SkeletalMesh.GetLODNum(); ++LodIndex)
+	{
+		if(FSkeletalMeshLODInfo* SkeletalMeshLODInfo = SkeletalMesh.GetLODInfo(LodIndex))
+		{
+			SkeletalMeshLODInfo->BuildSettings = PresetBuildSettings;
+		}
+	}
+
+	return;
 }
 
 TFuture<bool> UInterchangeMeshUtilities::InternalImportCustomLod(TSharedPtr<TPromise<bool>> Promise, UObject* MeshObject, const int32 LodIndex, const UInterchangeSourceData* SourceData, bool bAsync)

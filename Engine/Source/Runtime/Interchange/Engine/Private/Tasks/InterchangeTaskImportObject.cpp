@@ -2,12 +2,11 @@
 #include "InterchangeTaskImportObject.h"
 
 #include "AssetCompilingManager.h"
-#include "Async/TaskGraphInterfaces.h"
-#include "CoreMinimal.h"
 #include "Engine/World.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
+#include "InterchangeHelper.h"
 #include "InterchangeImportCommon.h"
 #include "InterchangeManager.h"
 #include "InterchangeResult.h"
@@ -18,14 +17,11 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
 #include "PackageUtils/PackageUtils.h"
-#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
-#include "UObject/UObjectGlobals.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectRedirector.h"
-#include "UObject/WeakObjectPtrTemplates.h"
-#include "InterchangeHelper.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::Interchange::Private
 {
@@ -256,6 +252,7 @@ namespace UE::Interchange::Private
 				CreateAssetParams.NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
 			}
 			CreateAssetParams.ReimportObject = ObjectToReimport;
+			CreateAssetParams.bImportScene = AsyncHelper->TaskData.ImportType == EImportType::ImportType_Scene;
 
 			return FactoryOperationLambda(CreateAssetParams);
 		}

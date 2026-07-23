@@ -10,19 +10,17 @@
 #include "InterchangeImportPresetAsset.h"
 #include "InterchangeImportPresetCustomizations.h"
 #include "InterchangeImportPresetUtilities.h"
-#include "InterchangeManager.h"
 #include "InterchangeMaterialXPipeline.h"
 #include "InterchangeMaterialXPipelineCustomizations.h"
 #include "InterchangeglTFPipeline.h"
 #include "InterchangeGLTFPipelineCustomizations.h"
 #include "InterchangePipelineBase.h"
-#include "InterchangePipelineFactories.h"
+#include "InterchangePresetProjectSettingsCustomization.h"
+#include "Engine/Engine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/NamePermissionList.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "PropertyEditorModule.h"
-
-#include "InterchangeImportPresetUtilities.h"
-#include "InterchangePipelineConfigurationGeneric.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeEditorPipelines"
 
@@ -71,6 +69,7 @@ private:
 	FDelegateHandle PreExitHandle;
 	FDelegateHandle OnPostEngineInitHandle;
 	FDelegateHandle OnScanEndedHandle;
+	FDelegateHandle ModuleCompleteHandle;
 };
 
 IMPLEMENT_MODULE(FInterchangeEditorPipelinesModule, InterchangeEditorPipelines)
@@ -117,6 +116,9 @@ void FInterchangeEditorPipelinesModule::StartupModule()
 	ClassesToUnregisterOnShutdown.Add(UInterchangeImportPresetAsset::StaticClass()->GetFName());
 	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FImportPresetCustomization::MakeInstance));
 
+	ClassesToUnregisterOnShutdown.Add(UInterchangePresetProjectSettings::StaticClass()->GetFName());
+	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FInterchangePresetSettingsCustomization::MakeInstance));
+
 	if (!InterchangeEditorPipelineStyle.IsValid())
 	{
 		InterchangeEditorPipelineStyle = MakeShared<FInterchangeEditorPipelineStyle>();
@@ -130,6 +132,19 @@ void FInterchangeEditorPipelinesModule::StartupModule()
 	PreExitHandle = FCoreDelegates::OnPreExit.AddLambda([this]()
 		{
 			ReleaseResources();
+		});
+
+	ModuleCompleteHandle = FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda(
+		[]()
+		{
+			if (UInterchangePresetProjectSettings* PresetProjectSettings = GetMutableDefault<UInterchangePresetProjectSettings>())
+			{
+				PresetProjectSettings->DefaultProfile.RemoveDuplicates();
+				for (FInterchangeImportPresetProfile& Profile : PresetProjectSettings->Profiles)
+				{
+					Profile.RemoveDuplicates();
+				}
+			}
 		});
 }
 
@@ -176,6 +191,11 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 				AssetRegistry->OnScanEnded().Remove(OnScanEndedHandle);
 			}
 		}
+	}
+
+	if (ModuleCompleteHandle.IsValid())
+	{
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.Remove(ModuleCompleteHandle);
 	}
 
 	if(FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))

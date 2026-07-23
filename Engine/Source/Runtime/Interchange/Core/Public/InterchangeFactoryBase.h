@@ -115,6 +115,9 @@ public:
 		 * the asset we want to reimport. The reimport should just change the source data and not any asset settings.
 		 */
 		UObject* ReimportObject = nullptr;
+
+		/** True if the import is a scene import (Import into Level) rather than an asset import in the content browser. */
+		bool bImportScene = false;
 	};
 
 	struct FImportAssetResult

@@ -2,23 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
-#include "InterchangeResult.h"
-#include "InterchangeResultsContainer.h"
-#include "InterchangeSourceData.h"
 #include "InterchangeTranslatorBase.h"
-#include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "Containers/Array.h"
-#include "Containers/UnrealString.h"
-#include "CoreTypes.h"
-#include "Misc/AssertionMacros.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
-#include "UObject/UObjectGlobals.h"
 
 #include "InterchangeImportPresetAsset.generated.h"
 
@@ -319,7 +310,11 @@ private:
 		return CachedPipelines.Num() == PipelineCount && ImportPipelines.Num() == PipelineCount;
 	}
 
+	void InitializeBuildSettings();
+
 private:
+	friend class UInterchangePresetProjectSettings;
+
 	UPROPERTY(VisibleAnywhere, Category = "ImportPresetAsset", NoClear, meta = (EditCondition = "false"))
 	FSoftClassPath TranslatorClassPath;
 
@@ -340,6 +335,9 @@ private:
 	/** Array of transient in-memory pipeline objects */
 	UPROPERTY(EditAnywhere, Category = "ImportPresetAsset", Transient)
 	TArray<TObjectPtr<UObject>> ImportPipelines;
+
+	UPROPERTY(EditAnywhere, Category = "ImportPresetAsset", EditFixedSize)
+	TMap<FSoftClassPath, FInstancedStruct> BuildSettings;
 
 	// Indicates whether PostLoad was called or not
 	// The RF_WasLoaded flag cannot be used as it is set on save

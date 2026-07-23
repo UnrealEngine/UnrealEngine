@@ -1,0 +1,298 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "InterchangePresetProjectSettings.h"
+#include "InterchangeProjectSettings.h"
+#include "InterchangeImportPresetAsset.h"
+#include "InterchangeEngineLogPrivate.h"
+#include "InterchangePipelineBase.h"
+#include "InterchangePipelineUtilities.h"
+#include "InterchangeTranslatorBase.h"
+
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangePresetProjectSettings)
+
+FInterchangeImportPresetAssetSettings::FInterchangeImportPresetAssetSettings()
+	: TimeStamp{ FDateTime::UtcNow() }
+{
+}
+
+FInterchangeImportPresetAssetSettings::FInterchangeImportPresetAssetSettings(const FSoftObjectPath& ObjectPath, EInterchangeImportPreset Value)
+	: PresetAsset{ ObjectPath }
+	, TimeStamp{ FDateTime::UtcNow() }
+	, ShowDialogOn{ Value }
+{
+}
+
+const FSoftObjectPath& FInterchangeImportPresetAssetSettings::GetPresetAsset() const
+{
+	return PresetAsset;
+}
+
+void FInterchangeImportPresetAssetSettings::SetPresetAsset(const FSoftObjectPath& Path)
+{
+	if (PresetAsset == Path)
+	{
+		return;
+	}
+	PresetAsset = Path;
+	TimeStamp = FDateTime::UtcNow();
+}
+
+EInterchangeImportPreset FInterchangeImportPresetAssetSettings::GetShowDialogOn() const
+{
+	return ShowDialogOn;
+}
+
+void FInterchangeImportPresetAssetSettings::SetShowDialogOn(EInterchangeImportPreset Value)
+{
+	if (ShowDialogOn == Value)
+	{
+		return;
+	}
+	ShowDialogOn = Value;
+	TimeStamp = FDateTime::UtcNow();
+}
+
+FName UInterchangePresetProjectSettings::GetContainerName() const
+{
+	return TEXT("Project");
+}
+
+void UInterchangePresetProjectSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+	OnSettingsReloadedDelegate.Broadcast();
+}
+
+UInterchangePresetProjectSettings::FOnSettingsReloaded& UInterchangePresetProjectSettings::OnSettingsReloaded()
+{
+	return OnSettingsReloadedDelegate;
+}
+
+bool UInterchangePresetProjectSettings::IsValidProfileIndex(int32 Index) const
+{
+	return Index == INDEX_NONE || Profiles.IsValidIndex(Index);
+}
+
+bool UInterchangePresetProjectSettings::IsProfileActive(int32 Index) const
+{
+	return ActiveProfileIndex == Index;
+}
+
+FInterchangeImportPresetProfile& UInterchangePresetProjectSettings::GetProfile(int32 Index)
+{
+	return Profiles.IsValidIndex(Index) ? Profiles[Index] : DefaultProfile;
+}
+
+const FInterchangeImportPresetProfile& UInterchangePresetProjectSettings::GetProfile(int32 Index) const
+{
+	return Profiles.IsValidIndex(Index) ? Profiles[Index] : DefaultProfile;
+}
+
+FInterchangeImportPresetProfile& UInterchangePresetProjectSettings::GetProfile(const FString& Name)
+{
+	return const_cast<FInterchangeImportPresetProfile&>(std::as_const(*this).GetProfile(Name));
+}
+
+const FInterchangeImportPresetProfile& UInterchangePresetProjectSettings::GetProfile(const FString& Name) const
+{
+	for (const FInterchangeImportPresetProfile& Profile : Profiles)
+	{
+		if (Profile.ProfileName == Name)
+		{
+			return Profile;
+		}
+	}
+
+	return DefaultProfile;
+}
+
+FInterchangeImportPresetProfile& UInterchangePresetProjectSettings::GetActiveProfile()
+{
+	return GetProfile(ActiveProfileIndex);
+}
+
+const FInterchangeImportPresetProfile& UInterchangePresetProjectSettings::GetActiveProfile() const
+{
+	return GetProfile(ActiveProfileIndex);
+}
+
+void UInterchangePresetProjectSettings::SetActiveProfile(int32 Index)
+{
+	ActiveProfileIndex = IsValidProfileIndex(Index) ? Index : INDEX_NONE;
+}
+
+void UInterchangePresetProjectSettings::AddPresetToDefault(const FInterchangeImportPresetAssetSettings& Preset)
+{
+	DefaultProfile.PresetAssets.Emplace(Preset);
+}
+
+bool UInterchangePresetProjectSettings::AddPresetToProfile(const FInterchangeImportPresetAssetSettings& Preset, int32 Index)
+{
+	int32 Result = INDEX_NONE;
+	if (Profiles.IsValidIndex(Index))
+	{
+		Result = Profiles[Index].PresetAssets.Emplace(Preset);
+	}
+	return Result != INDEX_NONE;
+}
+
+bool UInterchangePresetProjectSettings::ResolvePipelinesFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TArray<UInterchangePipelineBase*>& OutPresetPipelines) const
+{
+	const UInterchangeEditorSettings* EditorSettings = GetDefault<UInterchangeEditorSettings>();
+	if (!EditorSettings || !Translator)
+	{
+		return false;
+	}
+
+	const FInterchangeImportPresetProfile& UsedProfile = GetProfile(EditorSettings->GetUsedPresetGroupName().ToString());
+	const EImportPresetType ImportType = bImportScene ? EImportPresetType::LevelImport : EImportPresetType::AssetImport;
+
+	for (const FInterchangeImportPresetAssetSettings& PresetAssetSettings : UsedProfile.PresetAssets)
+	{
+		UInterchangeImportPresetAsset* PresetAsset = Cast<UInterchangeImportPresetAsset>(PresetAssetSettings.GetPresetAsset().TryLoad());
+		if (!PresetAsset || !PresetAsset->IsEditable())
+		{
+			continue;
+		}
+
+		// Only consider presets that target this import type.
+		if (!EnumHasAnyFlags(PresetAsset->ImportType, ImportType))
+		{
+			continue;
+		}
+
+		// If the preset declares a translator class, make sure it matches the one we're importing with.
+		if (UClass* PresetTranslatorClass = PresetAsset->GetTranslatorClassPath().TryLoadClass<UInterchangeTranslatorBase>())
+		{
+			if (!Translator->IsA(PresetTranslatorClass))
+			{
+				continue;
+			}
+		}
+
+		TArray<UObject*> PresetPipelineObjects;
+		if (!PresetAsset->GetPipelineObjects(PresetPipelineObjects))
+		{
+			continue;
+		}
+
+		for (UObject* PresetPipelineObject : PresetPipelineObjects)
+		{
+			if (UInterchangePipelineBase* PresetPipelineBase = UE::Interchange::FInterchangePipelineUtilities::GetPipelineBase(PresetPipelineObject))
+			{
+				if (UInterchangePipelineBase* GeneratedPipeline = DuplicateObject<UInterchangePipelineBase>(PresetPipelineBase, GetTransientPackage()))
+				{
+					OutPresetPipelines.Add(GeneratedPipeline);
+				}
+			}
+		}
+
+		if (!OutPresetPipelines.IsEmpty())
+		{
+			return true;
+		}
+	}
+
+	UE_LOG(LogInterchangeEngine, Warning, TEXT("Couldn't resolve Pipelines for the Profile %s."), *UsedProfile.ProfileName);
+	return false;
+}
+
+bool UInterchangePresetProjectSettings::ResolveBuildSettingsFromTranslatorInternal(const UInterchangeTranslatorBase* Translator, UClass* Class, bool bImportScene, FInstancedStruct& OutBuildSettings) const
+{
+	const UInterchangeEditorSettings* EditorSettings = GetDefault<UInterchangeEditorSettings>();
+	if (!EditorSettings || !Translator || !Class)
+	{
+		return false;
+	}
+
+	const FInterchangeImportPresetProfile& UsedProfile = GetProfile(EditorSettings->GetUsedPresetGroupName().ToString());
+	const EImportPresetType ImportType = bImportScene ? EImportPresetType::LevelImport : EImportPresetType::AssetImport;
+
+	for (const FInterchangeImportPresetAssetSettings& PresetAssetSettings : UsedProfile.PresetAssets)
+	{
+		UInterchangeImportPresetAsset* PresetAsset = Cast<UInterchangeImportPresetAsset>(PresetAssetSettings.GetPresetAsset().TryLoad());
+		if (!PresetAsset || !PresetAsset->IsEditable())
+		{
+			continue;
+		}
+
+		// Only consider presets that target this import type.
+		if (!EnumHasAnyFlags(PresetAsset->ImportType, ImportType))
+		{
+			continue;
+		}
+
+		// If the preset declares a translator class, make sure it matches the one we're importing with.
+		if (UClass* PresetTranslatorClass = PresetAsset->GetTranslatorClassPath().TryLoadClass<UInterchangeTranslatorBase>())
+		{
+			if (!Translator->IsA(PresetTranslatorClass))
+			{
+				continue;
+			}
+		}
+
+		if (FInstancedStruct* BuildSettingsStruct = PresetAsset->BuildSettings.Find(Class))
+		{
+			OutBuildSettings = *BuildSettingsStruct;
+			return true;
+		}
+	}
+
+	UE_LOG(LogInterchangeEngine, Warning, TEXT("Couldn't resolve BuildSettings for the Profile %s."), *UsedProfile.ProfileName);
+	return false;
+}
+
+bool UInterchangePresetProjectSettings::ResolveStaticMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FMeshBuildSettings& OutBuildSettings) const
+{
+	if (FInstancedStruct InstancedStruct; ResolveBuildSettingsFromTranslatorInternal(Translator, UStaticMesh::StaticClass(), bImportScene, InstancedStruct))
+	{
+		if (FMeshBuildSettings* BuildSettingsPtr = InstancedStruct.GetMutablePtr<FMeshBuildSettings>())
+		{
+			OutBuildSettings = *BuildSettingsPtr;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UInterchangePresetProjectSettings::ResolveSkeletalMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FSkeletalMeshBuildSettings& OutBuildSettings) const
+{
+	if (FInstancedStruct InstancedStruct; ResolveBuildSettingsFromTranslatorInternal(Translator, USkeletalMesh::StaticClass(), bImportScene, InstancedStruct))
+	{
+		if (FSkeletalMeshBuildSettings* BuildSettingsPtr = InstancedStruct.GetMutablePtr<FSkeletalMeshBuildSettings>())
+		{
+			OutBuildSettings = *BuildSettingsPtr;
+			return true;
+		}
+	}
+	return false;
+}
+
+void FInterchangeImportPresetProfile::RemoveDuplicates()
+{
+	TMap<FSoftObjectPath, int32> PathToIndexMap;
+	PathToIndexMap.Reserve(PresetAssets.Num());
+
+	for (int32 Index = 0; Index < PresetAssets.Num(); ++Index)
+	{
+		int32& ExistingIndex = PathToIndexMap.FindOrAdd(PresetAssets[Index].GetPresetAsset(), Index);
+		if (PresetAssets[Index].TimeStamp > PresetAssets[ExistingIndex].TimeStamp)
+		{
+			ExistingIndex = Index;
+		}
+	}
+
+	// RemoveAll visits each element once, in order, so the running index matches
+	// the position used when picking the winners above.
+	int32 Index = 0;
+	PresetAssets.RemoveAll(
+		[&PathToIndexMap, &Index](const FInterchangeImportPresetAssetSettings& Asset)
+		{
+			return PathToIndexMap.FindRef(Asset.GetPresetAsset()) != Index++;
+		});
+
+	PresetAssets.Shrink();
+}

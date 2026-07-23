@@ -7,25 +7,19 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
-#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeSceneComponentNodes.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeMeshUtilities.h"
+#include "InterchangePresetProjectSettings.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
-#include "InterchangeTranslatorBase.h"
 #include "Mesh/InterchangeMeshHelper.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
-#include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
-#include "Nodes/InterchangeSourceNode.h"
 
-#include "Components.h"
 #include "Engine/StaticMesh.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialInterface.h"
 #include "MeshBudgetProjectSettings.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BoxElem.h"
@@ -33,7 +27,6 @@
 #include "PhysicsEngine/SphereElem.h"
 #include "PhysicsEngine/SphylElem.h"
 #include "StaticMeshAttributes.h"
-#include "StaticMeshCompiler.h"
 #include "StaticMeshOperations.h"
 #include "StaticMeshResources.h"
 #if WITH_EDITOR
@@ -729,6 +722,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 	{
 		// Apply all StaticMeshFactoryNode custom attributes to the static mesh asset
 		StaticMeshFactoryNode->ApplyAllCustomAttributeToObject(StaticMesh);
+
+		// Let the Used Group preset's build settings take precedence over the node attributes applied above.
+		UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(*StaticMesh, Arguments);
 	}
 #if WITH_EDITOR
 	else

@@ -14,8 +14,6 @@
 #include "InterchangeProjectSettings.h"
 #include "InterchangeTranslatorBase.h"
 
-#include "Fbx/InterchangeFbxTranslator.h"
-
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
@@ -23,21 +21,22 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
+#include "IStructureDetailsView.h"
 #include "Kismet2/SClassPickerDialog.h"
 #include "Logging/LogCategory.h"
-#include "Misc/FileHelper.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"
+#include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
-#include "SPositiveActionButton.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/StructOnScope.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
-#include "UObject/SoftObjectPath.h"
-#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportPresetCustomizations)
 
@@ -193,11 +192,34 @@ namespace UE::Interchange::PresetAsset
 
 		{
 			static const FName ImportPipelinesPropName = GET_MEMBER_NAME_CHECKED(UInterchangeImportPresetAsset, ImportPipelines);
-			
+
 			if (TSharedPtr<IPropertyHandle> PropertyHandle = DetailBuilder.GetProperty(ImportPipelinesPropName))
 			{
 				TSharedRef<FDetailArrayBuilder> ArrayBuilder = MakeShareable(new FPipelinesDetailArrayBuilder(PropertyHandle.ToSharedRef(), *ImportPreset));
 				CategoryBuilder.AddCustomBuilder(ArrayBuilder);
+			}
+		}
+
+		{
+			static const FName BuildSettingsPropName = GET_MEMBER_NAME_CHECKED(UInterchangeImportPresetAsset, BuildSettings);
+
+			if (TSharedPtr<IPropertyHandle> PropertyHandle = DetailBuilder.GetProperty(BuildSettingsPropName))
+			{
+				// Hide the default map UI (which expands each FInstancedStruct inline) and replace it with a
+				// builder that edits each value through a separate window.
+				DetailBuilder.HideProperty(PropertyHandle);
+				
+				// Do not show the Build Settings for Presets that don't support them
+				if (TSharedPtr<IPropertyHandleMap> PropertyHandleMap = PropertyHandle->AsMap())
+				{
+					uint32 NumElements;
+					PropertyHandleMap->GetNumElements(NumElements);
+					if (NumElements > 0)
+					{
+						TSharedRef<FBuildSettingsDetailMapBuilder> MapBuilder = MakeShareable(new FBuildSettingsDetailMapBuilder(PropertyHandle.ToSharedRef()));
+						CategoryBuilder.AddCustomBuilder(MapBuilder);
+					}
+				}
 			}
 		}
 	}
@@ -683,6 +705,314 @@ namespace UE::Interchange::PresetAsset
 		}
 
 		return bPipelineModified;
+	}
+
+	FBuildSettingsDetailMapBuilder::FBuildSettingsDetailMapBuilder(const TSharedRef<IPropertyHandle>& InMapPropertyHandle)
+		: MapPropertyHandle(InMapPropertyHandle)
+	{
+		// Rebuild the rows whenever entries are added or removed.
+		if (TSharedPtr<IPropertyHandleMap> MapHandle = MapPropertyHandle->AsMap())
+		{
+			OnNumElementsChangedHandle = MapHandle->SetOnNumElementsChanged(FSimpleDelegate::CreateRaw(this, &FBuildSettingsDetailMapBuilder::OnNumElementsChanged));
+		}
+	}
+
+	FBuildSettingsDetailMapBuilder::~FBuildSettingsDetailMapBuilder()
+	{
+		if (OnNumElementsChangedHandle.IsValid())
+		{
+			if (TSharedPtr<IPropertyHandleMap> MapHandle = MapPropertyHandle->AsMap())
+			{
+				MapHandle->UnregisterOnNumElementsChanged(OnNumElementsChangedHandle);
+			}
+		}
+	}
+
+	void FBuildSettingsDetailMapBuilder::OnNumElementsChanged()
+	{
+		OnRebuildChildren.ExecuteIfBound();
+	}
+
+	void FBuildSettingsDetailMapBuilder::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
+	{
+		NodeRow
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("BuildSettings_HeaderName", "Build Settings"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+	}
+
+	void FBuildSettingsDetailMapBuilder::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
+	{
+		TSharedPtr<IPropertyHandleMap> MapHandle = MapPropertyHandle->AsMap();
+		if (!ensure(MapHandle.IsValid()))
+		{
+			return;
+		}
+
+		uint32 NumElements = 0;
+		MapHandle->GetNumElements(NumElements);
+
+		for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+		{
+			TSharedRef<IPropertyHandle> ValueHandle = MapHandle->GetElement(static_cast<int32>(ElementIndex));
+			TSharedPtr<IPropertyHandle> KeyHandle = ValueHandle->GetKeyHandle();
+			
+			// Display the Class name of the FSoftClassPath key (e.g: Static Mesh)
+			FText KeyDisplayText = LOCTEXT("BuildSettings_UnsetKey", "Unset Class");
+			if (KeyHandle.IsValid())
+			{
+				FString FormattedString, ClassName;
+				KeyHandle->GetValueAsFormattedString(FormattedString);				
+				FormattedString.Split(TEXT("."), nullptr, &ClassName, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+				KeyDisplayText = FText::FromString(FName::NameToDisplayString(ClassName, false));
+			}
+
+			// Add the value row but hide its children so the FInstancedStruct is not expanded inline.
+			IDetailPropertyRow& Row = ChildrenBuilder.AddProperty(ValueHandle);
+			Row.ShowPropertyButtons(false);
+
+			// Reset-to-default resets the struct's members to the type's defaults while keeping the entry.
+			// Without this, reset would diff against the (empty) CDO map and remove the key entirely.
+			Row.OverrideResetToDefault(FResetToDefaultOverride::Create(
+				FIsResetToDefaultVisible::CreateLambda([](TSharedPtr<IPropertyHandle> Handle) -> bool
+				{
+					if (!Handle.IsValid())
+					{
+						return false;
+					}
+
+					TArray<const void*> RawData;
+					Handle->AccessRawData(RawData);
+					for (const void* Data : RawData)
+					{
+						if (const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(Data))
+						{
+							if (const UScriptStruct* ScriptStruct = InstancedStruct->GetScriptStruct())
+							{
+								// Show the arrow when the value differs from a freshly-constructed default of the same type.
+								FInstancedStruct DefaultStruct;
+								DefaultStruct.InitializeAs(ScriptStruct);
+								if (!ScriptStruct->CompareScriptStruct(InstancedStruct->GetMemory(), DefaultStruct.GetMemory(), PPF_None))
+								{
+									return true;
+								}
+							}
+						}
+					}
+
+					return false;
+				}),
+				FResetToDefaultHandler::CreateLambda([](TSharedPtr<IPropertyHandle> Handle)
+				{
+					if (!Handle.IsValid())
+					{
+						return;
+					}
+
+					Handle->NotifyPreChange();
+
+					TArray<void*> RawData;
+					Handle->AccessRawData(RawData);
+					for (void* Data : RawData)
+					{
+						FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(Data);
+						if (InstancedStruct)
+						{
+							if (const UScriptStruct* ScriptStruct = InstancedStruct->GetScriptStruct())
+							{
+								// Re-initialize to a default instance of the same type: resets members, keeps the key/type.
+								InstancedStruct->InitializeAs(ScriptStruct);
+							}
+						}
+					}
+
+					Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
+					Handle->NotifyFinishedChangingProperties();
+				})));
+
+			FDetailWidgetRow& WidgetRow = Row.CustomWidget(/*bShowChildren*/false);
+
+			TSharedRef<SWidget> EditButton = PropertyCustomizationHelpers::MakeEditButton(
+				FSimpleDelegate::CreateSP(this, &FBuildSettingsDetailMapBuilder::EditButton_OnClick, ValueHandle, KeyDisplayText));
+
+			WidgetRow
+			.NameContent()
+			[
+				// Fixed map: the key is fixed, so it is shown read-only rather than as an editable picker.
+				SNew(STextBlock)
+				.Text(KeyDisplayText)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(2.0f)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					EditButton
+				]
+			];
+		}
+	}
+
+	void FBuildSettingsDetailMapBuilder::SetOnRebuildChildren(FSimpleDelegate InOnRebuildChildren)
+	{
+		OnRebuildChildren = InOnRebuildChildren;
+	}
+
+	void FBuildSettingsDetailMapBuilder::EditButton_OnClick(TSharedRef<IPropertyHandle> ValueHandle, FText KeyDisplayText)
+	{
+		TSharedRef<SBuildSettingsEditDialog> EditDialog =
+			SNew(SBuildSettingsEditDialog)
+			.WindowArguments(SWindow::FArguments()
+				.IsTopmostWindow(false)
+				.MinWidth(600)
+				.MinHeight(400)
+				.ClientSize(FVector2f{ 600, 400 })
+				.SizingRule(ESizingRule::UserSized))
+			.ValueHandle(ValueHandle)
+			.KeyDisplayText(KeyDisplayText);
+
+		EditDialog->ShowModal();
+	}
+
+	void SBuildSettingsEditDialog::Construct(const FArguments& InArgs)
+	{
+		ValueHandle = InArgs._ValueHandle;
+
+		// Copy the FInstancedStruct's *inner* concrete struct into a scope. Editing the inner struct
+		// (rather than the FInstancedStruct property) is what removes the type-picker dropdown, and a
+		// structure details view shows the members with no category header.
+		if (ValueHandle.IsValid())
+		{
+			TArray<const void*> RawData;
+			ValueHandle->AccessRawData(RawData);
+
+			// This dialog edits a single map element of a single preset asset,
+			// so exactly one raw entry is expected.
+			if (ensure(RawData.Num() == 1) && RawData[0])
+			{
+				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(RawData[0]);
+				if (const UScriptStruct* ScriptStruct = InstancedStruct->GetScriptStruct())
+				{
+					StructScope = MakeShared<FStructOnScope>(ScriptStruct);
+					ScriptStruct->CopyScriptStruct(StructScope->GetStructMemory(), InstancedStruct->GetMemory());
+				}
+			}
+		}
+
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		FDetailsViewArgs DetailsViewArgs;
+		DetailsViewArgs.bAllowSearch = true;
+		DetailsViewArgs.bShowPropertyMatrixButton = false;
+		DetailsViewArgs.bShowSectionSelector = false;
+		DetailsViewArgs.bShowModifiedPropertiesOption = false;
+		DetailsViewArgs.bShowKeyablePropertiesOption = false;
+		DetailsViewArgs.bShowAnimatedPropertiesOption = false;
+		DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+		FStructureDetailsViewArgs StructureViewArgs;
+		StructureDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, StructScope);
+
+		StructureDetailsView->GetOnFinishedChangingPropertiesDelegate().AddLambda([this](const FPropertyChangedEvent&)
+			{
+				bModified = true;
+			});
+
+		const FText TitleText = FText::Format(LOCTEXT("BuildSettingsEditDialog_Title", "Build Settings - {0}"), InArgs._KeyDisplayText);
+
+		SWindow::Construct(SWindow::FArguments(InArgs._WindowArguments)
+		.Title(TitleText)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					StructureDetailsView->GetWidget().ToSharedRef()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
+						.AutoWidth()
+						[
+							SNew(SButton)
+							.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+							.Text(LOCTEXT("BuildSettingsEditDialog_Apply", "Apply"))
+							.IsEnabled_Lambda([this]()
+								{
+									return bModified;
+								})
+							.OnClicked_Lambda([this]()
+							{
+								if (ValueHandle.IsValid() && StructScope.IsValid() && StructScope->IsValid())
+								{
+									// Write the edited inner struct back through the handle so the property
+									// system handles the transaction and marks the asset dirty. The type is
+									// unchanged (we copied from it), so re-initialize each instance with it.
+									const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructScope->GetStruct());
+
+									ValueHandle->NotifyPreChange();
+
+									TArray<void*> RawData;
+									ValueHandle->AccessRawData(RawData);
+
+									// Exactly one entry expected (single map element of a single preset asset).
+									if (ensure(RawData.Num() == 1) && RawData[0] && ScriptStruct)
+									{
+										static_cast<FInstancedStruct*>(RawData[0])->InitializeAs(ScriptStruct, StructScope->GetStructMemory());
+									}
+
+									ValueHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+									ValueHandle->NotifyFinishedChangingProperties();
+								}
+
+								RequestDestroyWindow();
+								return FReply::Handled();
+							})
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
+						.AutoWidth()
+						[
+							SNew(SButton)
+							.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+							.Text(LOCTEXT("BuildSettingsEditDialog_Cancel", "Cancel"))
+							.OnClicked_Lambda([this]()
+							{
+								RequestDestroyWindow();
+								return FReply::Handled();
+							})
+						]
+					]
+				]
+			]
+		]);
+	}
+
+	void SBuildSettingsEditDialog::ShowModal()
+	{
+		FSlateApplication::Get().AddModalWindow(StaticCastSharedRef<SWindow>(this->AsShared()), FGlobalTabmanager::Get()->GetRootWindow());
 	}
 
 	void ConvertProjectStacksToPresets()
