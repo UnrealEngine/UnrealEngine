@@ -134,7 +134,13 @@ half2 SunConstDepthMaskScaleBias()
 
 half4 SampleMultiViewTexture(Texture2DMultiView Texture, SamplerState Sampler, float2 SceneUV, float ArrayIndex)
 {
-#if MOBILE_MULTI_VIEW
+#if COMPUTESHADER
+	#if MOBILE_MULTI_VIEW
+		return Texture.SampleLevel(Sampler, float3(SceneUV.xy,ArrayIndex), 0);
+	#else
+		return Texture.SampleLevel(Sampler, SceneUV, 0);
+	#endif
+#elif MOBILE_MULTI_VIEW
 	return Texture.Sample(Sampler, float3(SceneUV.xy,ArrayIndex));
 #else
 	return Texture.Sample(Sampler, SceneUV);
@@ -491,14 +497,8 @@ void BloomDownVS_Mobile(
 float4 InputViewportRect;     // xy = Min, zw = Size
 float4 TextureSizeAndInvSize; // xy = TextureSize, zw = 1/TextureSize
 
-void BloomDownPS_Mobile(
-	float2 InUV : TEXCOORD0,
-	in FStereoPSInput StereoInput,
-	out HALF4_TYPE OutColor : SV_Target0
-	)
+half4 BloomDownFilter(float2 InUV, float EyeIndex)
 {
-	const uint EyeIndex = GetEyeIndex(StereoInput);
-
 	const float2 UVMin = (InputViewportRect.xy + 0.5f) * TextureSizeAndInvSize.zw;
 	const float2 UVMax = (InputViewportRect.xy + InputViewportRect.zw - 0.5f) * TextureSizeAndInvSize.zw;
 
@@ -538,12 +538,23 @@ void BloomDownPS_Mobile(
 	half4 N14 = SampleBloomDown(clamp(InUV + Offset13, UVMin, UVMax), EyeIndex);
 
 	float W = 1.0 / 15.0;
+	half4 OutColor;
 	OutColor.rgb =
 		(N0 * W) + (N1 * W) + (N2 * W) + (N3 * W) + 
 		(N4 * W) + (N5 * W) + (N6 * W) + (N7 * W) + 
 		(N8 * W) + (N9 * W) + (N10 * W) + (N11 * W) + 
 		(N12 * W) + (N13 * W) + (N14 * W);
 	OutColor.a = 0;
+	return OutColor;
+}
+
+void BloomDownPS_Mobile(
+	float2 InUV : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
+	)
+{
+	OutColor = BloomDownFilter(InUV, GetEyeIndex(StereoInput));
 }
 
 
@@ -575,14 +586,8 @@ float4 ViewportBRect;           // xy = Min, zw = Size)
 float4 TextureASizeAndInvSize;  // xy = TextureSize, zw = 1/TextureSize
 float4 TextureBSizeAndInvSize;  // xy = TextureSize, zw = 1/TextureSize
 
-void BloomUpPS_Mobile(
-	float2 InUV : TEXCOORD0,
-	in FStereoPSInput StereoInput,
-	out HALF4_TYPE OutColor : SV_Target0
-	)
+half4 BloomUpFilter(float2 InUV, float EyeIndex)
 {
-	const uint EyeIndex = GetEyeIndex(StereoInput);
-
 	const float2 ViewportAUVScale = ViewportARect.zw * TextureASizeAndInvSize.zw;
 	const float2 ViewportBUVScale = ViewportBRect.zw * TextureBSizeAndInvSize.zw;
 
@@ -637,11 +642,66 @@ void BloomUpPS_Mobile(
 	// B is the upsampled source.
 	const half3 WB = BloomTintB.rgb;
 
+	half4 OutColor;
 	OutColor.rgb =
 		A0 * WA + A1 * WA + A2 * WA + A3 * WA + A4 * WA + A5 * WA + A6 * WA + A7 * WA +
 		B0 * WB + B1 * WB + B2 * WB + B3 * WB + B4 * WB + B5 * WB + B6 * WB + B7 * WB;
 	OutColor.a = 0;
+	return OutColor;
 }
+
+void BloomUpPS_Mobile(
+	float2 InUV : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
+	)
+{
+	OutColor = BloomUpFilter(InUV, GetEyeIndex(StereoInput));
+}
+
+#if COMPUTESHADER
+
+//
+// Bloom Compute, non-multiview only
+//
+
+float4 BloomComputeOutputSizeAndInvSize; // xy = output view size, zw = 1 / output view size
+RWTexture2D<float3> BloomComputeOutTexture;
+
+[numthreads(8, 8, 1)]
+void BloomDownCS_Mobile(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PixelPos = DispatchThreadId.xy;
+
+	// Zero outside the viewport so bilinear taps at the edge never read uninitialized texels.
+	if (any(PixelPos >= uint2(BloomComputeOutputSizeAndInvSize.xy)))
+	{
+		BloomComputeOutTexture[PixelPos] = 0;
+		return;
+	}
+
+	const float2 InUV = (float2(PixelPos) + 0.5f) * BloomComputeOutputSizeAndInvSize.zw * (InputViewportRect.zw * TextureSizeAndInvSize.zw);
+
+	BloomComputeOutTexture[PixelPos] = BloomDownFilter(InUV, 0).rgb;
+}
+
+[numthreads(8, 8, 1)]
+void BloomUpCS_Mobile(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PixelPos = DispatchThreadId.xy;
+
+	if (any(PixelPos >= uint2(BloomComputeOutputSizeAndInvSize.xy)))
+	{
+		BloomComputeOutTexture[PixelPos] = 0;
+		return;
+	}
+
+	const float2 InUV = (float2(PixelPos) + 0.5f) * BloomComputeOutputSizeAndInvSize.zw;
+
+	BloomComputeOutTexture[PixelPos] = BloomUpFilter(InUV, 0).rgb;
+}
+
+#endif // COMPUTESHADER
 
 
 // 
