@@ -302,33 +302,13 @@ FText FProxyTableEditor::GetBaseToolkitName() const
 
 void FProxyTableEditor::PostUndo(bool bSuccess)
 {
-	// Snapshot selected row GUIDs before the rebuild wipes the shared pointers.
-	TArray<FGuid> SelectedGuids;
-	for (const TObjectPtr<UProxyRowDetails>& Row : SelectedRows)
-	{
-		if (Row && Row->ProxyTable && Row->ProxyTable->Entries.IsValidIndex(Row->Row))
-		{
-			SelectedGuids.Add(Row->ProxyTable->Entries[Row->Row].GetGuid());
-		}
-	}
-
+	// UpdateTableRows automatically snapshots and restores selection by GUID on rebuild.
 	UpdateTableRows(/*bForceRebuild=*/true);
-	SelectByGuids(SelectedGuids);
 }
 
 void FProxyTableEditor::PostRedo(bool bSuccess)
 {
-	TArray<FGuid> SelectedGuids;
-	for (const TObjectPtr<UProxyRowDetails>& Row : SelectedRows)
-	{
-		if (Row && Row->ProxyTable && Row->ProxyTable->Entries.IsValidIndex(Row->Row))
-		{
-			SelectedGuids.Add(Row->ProxyTable->Entries[Row->Row].GetGuid());
-		}
-	}
-
 	UpdateTableRows(/*bForceRebuild=*/true);
-	SelectByGuids(SelectedGuids);
 }
 
 	
@@ -630,14 +610,15 @@ public:
 
 	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
-		// Mirror SChooserRowHandle: only arm a drag when the handle of an already-selected
-		// row is clicked with the primary button and no modifiers. Everything else falls
-		// through to the base class so the tree's native selection / context-menu / multi-
-		// select logic owns the interaction.
 		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
-			&& !MouseEvent.IsControlDown() && !MouseEvent.IsShiftDown()
-			&& ProxyEditor->IsRowSelected(Row))
+			&& !MouseEvent.IsControlDown() && !MouseEvent.IsShiftDown())
 		{
+			// If the row isn't already selected, select it before arming the drag
+			// so the user doesn't have to click twice.
+			if (!ProxyEditor->IsRowSelected(Row))
+			{
+				ProxyEditor->SelectRow(Row);
+			}
 			return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 		}
 		return SCompoundWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
@@ -1263,7 +1244,7 @@ public:
 			AdjustedTarget = FMath::Clamp(AdjustedTarget, 0, TargetTable->Entries.Num());
 
 			TargetTable->Entries.Insert(Operation->Entries, AdjustedTarget);
-			Editor->UpdateTableRows();
+			Editor->UpdateTableRows(/*bForceRebuild=*/true);
 			Editor->SelectInsertedRange(AdjustedTarget, InsertCount);
 		}
 		else
@@ -1274,7 +1255,7 @@ public:
 
 			const int32 ClampedTarget = FMath::Clamp(TargetIndex, 0, TargetTable->Entries.Num());
 			TargetTable->Entries.Insert(Operation->Entries, ClampedTarget);
-			Editor->UpdateTableRows();
+			Editor->UpdateTableRows(/*bForceRebuild=*/true);
 			Editor->SelectInsertedRange(ClampedTarget, InsertCount);
 		}
 
@@ -2395,7 +2376,27 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 	}
 	else if (TableView.IsValid())
 	{
+		// Snapshot selected row GUIDs before the rebuild wipes the shared pointers,
+		// so we can restore the selection afterward.
+		TArray<FGuid> PreviousSelectionGuids;
+		for (const TObjectPtr<UProxyRowDetails>& Row : SelectedRows)
+		{
+			if (Row && Row->ProxyTable && Row->ProxyTable->Entries.IsValidIndex(Row->Row))
+			{
+				const FGuid Guid = Row->ProxyTable->Entries[Row->Row].GetGuid();
+				if (Guid.IsValid())
+				{
+					PreviousSelectionGuids.AddUnique(Guid);
+				}
+			}
+		}
+
 		TableView->RebuildList();
+
+		if (PreviousSelectionGuids.Num() > 0)
+		{
+			SelectByGuids(PreviousSelectionGuids);
+		}
 	}
 }
 
@@ -2405,7 +2406,10 @@ void FProxyTableEditor::OnObjectTransacted(UObject* InObject, const FTransaction
 	{
 		if (ReferencedProxyTables.Contains(ModifiedProxyTable))
 		{
-			UpdateTableRows();
+			// Force rebuild: undo/redo of a row move restores the old Entries array which
+			// shuffles data while keeping the same row count and sequential indices, making
+			// the SameShape optimisation incorrectly reuse stale cell widgets.
+			UpdateTableRows(/*bForceRebuild=*/true);
 
 			// If the modified table is the one being edited, refresh the property bags
 			// so external edits (or undo/redo of bag writes) propagate back into the details panel.
