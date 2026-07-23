@@ -182,7 +182,9 @@ private:
 	static FString BuildAuthHeader(const FString& AccessToken, const FString& ApiKey);
 
 	// LLM-visible toolset description; falls back to a generic line naming the server when empty.
-	static FString BuildToolsetDescription(const FString& Description, const FString& Name);
+	// When Instructions is non-empty, appends it (blank-line separated) so the server's
+	// cross-tool preamble rides along in the description the agent sees.
+	static FString BuildToolsetDescription(const FString& Description, const FString& Name, const FString& Instructions = FString());
 
 	// Build an RFC 6749 Authorization Code + PKCE authorize URL. Shared by the browser launch and the
 	// pre-redirect client-validation probe so both send an identically-shaped request.
@@ -208,7 +210,7 @@ private:
 
 	// Build the ToolsetRegistry schema envelope; qualifies tool names and strips backend-rejected fields.
 	static FString BuildSchemaFromMCPTools(
-		const FString& Name, const FString& Description,
+		const FString& Name, const FString& Description, const FString& Instructions,
 		const TArray<TSharedPtr<FJsonValue>>& Tools);
 
 	// SHA-256 digest of Msg into OutHash[32]; self-contained because FPlatformMisc::GetSHA256Signature isn't on every platform.
@@ -303,6 +305,10 @@ private:
 	// ---- Config / capabilities ----
 	FConfig Config;
 	FString ServerVersion;
+	// Cross-tool instructions preamble from the server's initialize result (MCP
+	// InitializeResult.instructions); folded into the toolset description so the
+	// driving agent sees it. Empty when the server sends none. (UE-387783)
+	FString ServerInstructions;
 
 	// ---- SSE state ----
 	struct FSSEStreamState

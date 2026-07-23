@@ -698,7 +698,7 @@ FString FMCPClientToolset::GetToolsetVersion() const
 
 FString FMCPClientToolset::GetToolsetDescription() const
 {
-	return BuildToolsetDescription(Config.Description, Config.Name);
+	return BuildToolsetDescription(Config.Description, Config.Name, ServerInstructions);
 }
 
 FString FMCPClientToolset::GetJsonSchemaInternal() const
@@ -803,13 +803,18 @@ FString FMCPClientToolset::BuildAuthHeader(const FString& AccessToken, const FSt
 	return FString();
 }
 
-FString FMCPClientToolset::BuildToolsetDescription(const FString& Description, const FString& Name)
+FString FMCPClientToolset::BuildToolsetDescription(const FString& Description, const FString& Name, const FString& Instructions)
 {
-	if (!Description.IsEmpty())
+	FString Result = Description.IsEmpty()
+		? FString::Printf(TEXT("Tools provided by the '%s' MCP server."), *Name)
+		: Description;
+	// Fold the server's cross-tool instructions preamble into the description the
+	// agent sees (blank-line separated), when the server sent one.
+	if (!Instructions.IsEmpty())
 	{
-		return Description;
+		Result += TEXT("\n\n") + Instructions;
 	}
-	return FString::Printf(TEXT("Tools provided by the '%s' MCP server."), *Name);
+	return Result;
 }
 
 FString FMCPClientToolset::BuildAuthorizeUrl(
@@ -1063,6 +1068,8 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 						{
 							(*ServerInfoObj)->TryGetStringField(TEXT("version"), StrongThis->ServerVersion);
 						}
+						// UE-387783: also capture the server's cross-tool instructions preamble (sibling of serverInfo under result).
+						(*ResultObj)->TryGetStringField(TEXT("instructions"), StrongThis->ServerInstructions);
 					}
 				}
 
@@ -1129,7 +1136,8 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 
 						// ---- Step 5: build schema and resolve Create() ----
 						StrongThis2->CachedSchemaJson = BuildSchemaFromMCPTools(
-								StrongThis2->Config.Name, StrongThis2->Config.Description, Tools);
+								StrongThis2->Config.Name, StrongThis2->Config.Description,
+								StrongThis2->ServerInstructions, Tools);
 
 						UE_LOGF(LogMCPClientToolset, Log,
 							"MCPClientToolset '%ls': registered %d tool(s)",
@@ -1299,14 +1307,14 @@ void FMCPClientToolset::FireSSERequest(
 }
 
 FString FMCPClientToolset::BuildSchemaFromMCPTools(
-	const FString& Name, const FString& Description,
+	const FString& Name, const FString& Description, const FString& Instructions,
 	const TArray<TSharedPtr<FJsonValue>>& Tools)
 {
 	// Wrap the MCP tools array in the ToolsetRegistry envelope.
 	// "description" is required by the backend; "version" is conventional.
 	TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 	Schema->SetStringField(TEXT("name"),        Name);
-	Schema->SetStringField(TEXT("description"), BuildToolsetDescription(Description, Name));
+	Schema->SetStringField(TEXT("description"), BuildToolsetDescription(Description, Name, Instructions));
 	Schema->SetStringField(TEXT("version"),     TEXT("1.0"));
 
 	TArray<TSharedPtr<FJsonValue>> ToolsArray;
@@ -1481,6 +1489,8 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 					{
 						(*ServerInfoObj)->TryGetStringField(TEXT("version"), StrongThis->ServerVersion);
 					}
+					// UE-387783: also capture the server's cross-tool instructions preamble (sibling of serverInfo under result).
+					(*ResultObj)->TryGetStringField(TEXT("instructions"), StrongThis->ServerInstructions);
 				}
 			}
 
@@ -1550,7 +1560,8 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 					}
 
 					StrongThis2->CachedSchemaJson = BuildSchemaFromMCPTools(
-								StrongThis2->Config.Name, StrongThis2->Config.Description, Tools);
+								StrongThis2->Config.Name, StrongThis2->Config.Description,
+								StrongThis2->ServerInstructions, Tools);
 
 					UE_LOGF(LogMCPClientToolset, Log,
 						"MCPClientToolset '%ls': registered %d tool(s)",
@@ -2117,6 +2128,8 @@ void FMCPClientToolset::StartStdioHandshake()
 					{
 						(*ServerInfoObj)->TryGetStringField(TEXT("version"), StrongThis->ServerVersion);
 					}
+					// UE-387783: also capture the server's cross-tool instructions preamble (sibling of serverInfo under result).
+					(*ResultObj)->TryGetStringField(TEXT("instructions"), StrongThis->ServerInstructions);
 				}
 			}
 
@@ -2153,7 +2166,8 @@ void FMCPClientToolset::StartStdioHandshake()
 					}
 
 					StrongThis2->CachedSchemaJson = BuildSchemaFromMCPTools(
-							StrongThis2->Config.Name, StrongThis2->Config.Description, Tools);
+							StrongThis2->Config.Name, StrongThis2->Config.Description,
+								StrongThis2->ServerInstructions, Tools);
 
 					UE_LOGF(LogMCPClientToolset, Log,
 						"MCPClientToolset '%ls': registered %d tool(s) over stdio",

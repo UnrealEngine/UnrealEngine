@@ -379,6 +379,19 @@ void FMCPClientToolsetSpec::Define()
 			TestFalse(TEXT("non-empty fallback"), Out.IsEmpty());
 			TestTrue (TEXT("names the server"),  Out.Contains(TEXT("Jira")));
 		});
+
+		It(TEXT("returns the base unchanged when instructions are empty"), [this]()
+		{
+			TestEqual(TEXT("unchanged"),
+				FMCP::BuildToolsetDescription(TEXT("Base."), TEXT("Svc"), FString()), TEXT("Base."));
+		});
+
+		It(TEXT("appends the instructions preamble blank-line-separated when present"), [this]()
+		{
+			TestEqual(TEXT("composed"),
+				FMCP::BuildToolsetDescription(TEXT("Base."), TEXT("Svc"), TEXT("Rules.")),
+				TEXT("Base.\n\nRules."));
+		});
 	});
 
 	// -------------------------------------------------------------------------
@@ -610,7 +623,6 @@ void FMCPClientToolsetSpec::Define()
 		});
 	});
 
-	// -------------------------------------------------------------------------
 	// Schema-envelope construction. Tool-name qualification is dispatch-critical;
 	// the field-stripping is silent-failure territory if a field slips through.
 	// -------------------------------------------------------------------------
@@ -622,7 +634,7 @@ void FMCPClientToolsetSpec::Define()
 			Tools.Add(MakeToolWithSchemaExtras(TEXT("do_thing")));
 
 			const TSharedPtr<FJsonObject> Parsed = ParseObject(
-				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), Tools));
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools));
 			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
 
 			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
@@ -642,7 +654,7 @@ void FMCPClientToolsetSpec::Define()
 		{
 			TArray<TSharedPtr<FJsonValue>> Tools;
 			const TSharedPtr<FJsonObject> Parsed = ParseObject(
-				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), FString(), Tools));
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), FString(), FString(), Tools));
 			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
 
 			FString Desc;
@@ -651,13 +663,26 @@ void FMCPClientToolsetSpec::Define()
 				Desc, FMCP::BuildToolsetDescription(FString(), TEXT("MyMCP")));
 		});
 
+		It(TEXT("appends the server instructions preamble to the schema description"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("Base desc."), TEXT("Rule 1. Rule 2."), Tools));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			FString Desc;
+			TestTrue(TEXT("description string"),        Parsed->TryGetStringField(TEXT("description"), Desc));
+			TestTrue(TEXT("base description retained"), Desc.Contains(TEXT("Base desc.")));
+			TestTrue(TEXT("instructions appended"),     Desc.Contains(TEXT("Rule 1. Rule 2.")));
+		});
+
 		It(TEXT("strips fields the backend rejects: execution, title, $schema, additionalProperties"), [this]()
 		{
 			TArray<TSharedPtr<FJsonValue>> Tools;
 			Tools.Add(MakeToolWithSchemaExtras(TEXT("do_thing")));
 
 			const TSharedPtr<FJsonObject> Parsed = ParseObject(
-				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), Tools));
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools));
 			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
 
 			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
@@ -684,7 +709,7 @@ void FMCPClientToolsetSpec::Define()
 			Tools.Add(MakeToolWithSchemaExtras(TEXT("real")));
 
 			const TSharedPtr<FJsonObject> Parsed = ParseObject(
-				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), Tools));
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools));
 			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
 
 			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
