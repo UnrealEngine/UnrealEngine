@@ -25,7 +25,9 @@ FAnimNextFindTabSummoner::FAnimNextFindTabSummoner(TSharedPtr<UE::Workspace::IWo
 	ViewMenuTooltip = LOCTEXT("UAFFindTabToolTip", "Search contents of currently selected UAF Asset.");
 	bIsSingleton = true;
 
-	AnimNextFindResultsWidget = SNew(SFindInAnimNextRigVMAsset, InHostingApp);
+	// UAF opens results on double-click; a single click only selects the row.
+	AnimNextFindResultsWidget = SNew(SFindInAnimNextRigVMAsset, InHostingApp)
+		.bJumpToResultOnSingleClick(false);
 }
 
 TSharedRef<SWidget> FAnimNextFindTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
