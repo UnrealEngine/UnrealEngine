@@ -13,6 +13,32 @@ FMaterialXOpenPBRSurfaceShader::FMaterialXOpenPBRSurfaceShader(UInterchangeBaseN
 	NodeDefinition = mx::NodeDefinition::OpenPBRSurface;
 }
 
+FMaterialXOpenPBRSurfaceShader::FSubsurfaceTransmissionInputs FMaterialXOpenPBRSurfaceShader::GetSubsurfaceTransmissionInputs() const
+{
+	using namespace UE::Interchange::Materials;
+
+	return
+	{
+		.BaseWeight = OpenPBRSurface::Parameters::BaseWeight,
+		.BaseColor = OpenPBRSurface::Parameters::BaseColor,
+
+		.TransmissionWeight = OpenPBRSurface::Parameters::TransmissionWeight,
+		.TransmissionColor = OpenPBRSurface::Parameters::TransmissionColor,
+		.TransmissionDepth = OpenPBRSurface::Parameters::TransmissionDepth,
+		.TransmissionDispersionAbbeNumber = OpenPBRSurface::Parameters::TransmissionDispersionAbbeNumber,
+		.TransmissionDispersionScale = OpenPBRSurface::Parameters::TransmissionDispersionScale,
+		.TransmissionScatter = OpenPBRSurface::Parameters::TransmissionScatter,
+		.TransmissionScatterAnisotropy = OpenPBRSurface::Parameters::TransmissionScatterAnisotropy,
+
+		.SubsurfaceWeight = OpenPBRSurface::Parameters::SubsurfaceWeight,
+		.SubsurfaceColor = OpenPBRSurface::Parameters::SubsurfaceColor,
+		.SubsurfaceRadiusScale = OpenPBRSurface::Parameters::SubsurfaceRadius,
+
+		.FrontMaterialOpaque = OpenPBRSurface::SubstrateMaterial::Outputs::FrontMaterial,
+		.FrontMaterialTranslucent = OpenPBRSurface::SubstrateMaterial::Outputs::FrontMaterial,
+	};
+}
+
 TSharedRef<FMaterialXBase> FMaterialXOpenPBRSurfaceShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
 	TSharedRef<FMaterialXOpenPBRSurfaceShader> Result = MakeShared<FMaterialXOpenPBRSurfaceShader>(BaseNodeContainer);
@@ -54,11 +80,7 @@ UInterchangeBaseNode* FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodeP
 			MTLX_LOG("MaterialXOpenPBRSurfaceShader", "OpenPBR material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
 		}
 
-		bSubsurfaceWithTransmission = ConnectSubsurfaceTransmissionToSurfaceShader(OpenPBRSurfaceShaderNode, EInterchangeMaterialXShaders::OpenPBRSurface
-			, OpenPBRSurface::Parameters::BaseWeight, OpenPBRSurface::Parameters::BaseColor
-			, OpenPBRSurface::Parameters::TransmissionWeight, OpenPBRSurface::Parameters::TransmissionColor, OpenPBRSurface::Parameters::TransmissionDepth, OpenPBRSurface::Parameters::TransmissionDispersionAbbeNumber, OpenPBRSurface::Parameters::TransmissionDispersionScale, OpenPBRSurface::Parameters::TransmissionScatter, OpenPBRSurface::Parameters::TransmissionScatterAnisotropy
-			, OpenPBRSurface::Parameters::SubsurfaceWeight, OpenPBRSurface::Parameters::SubsurfaceColor, OpenPBRSurface::Parameters::SubsurfaceRadiusScale
-			, OpenPBRSurface::SubstrateMaterial::Outputs::FrontMaterial, OpenPBRSurface::SubstrateMaterial::Outputs::FrontMaterial);
+		bSubsurfaceWithTransmission = ConnectSubsurfaceTransmissionToSurfaceShader(OpenPBRSurfaceShaderNode, OpenPBRShaderType);
 
 		if(!bSubsurfaceWithTransmission)
 		{
@@ -108,19 +130,15 @@ UInterchangeBaseNode* FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodeP
 	}
 
 	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("OpenPBR"));
-	
-	// this analytic can also be set in ConnectSubsurfaceTransmissionToSurfaceShader, we don't want to set it twice
-	if (!bSubsurfaceWithTransmission)
+
+	switch (OpenPBRShaderType)
 	{
-		switch (OpenPBRShaderType)
-		{
-		case EInterchangeMaterialXShaders::OpenPBRSurfaceTransmission:
-			AnalyticsAttributes.Emplace(TEXT("OpenPBR"), TEXT("Transmission"));
-			break;
-		default:
-			AnalyticsAttributes.Emplace(TEXT("OpenPBR"), TEXT("Opaque"));
-			break;
-		}
+	case EInterchangeMaterialXShaders::OpenPBRSurfaceTransmission:
+		AnalyticsAttributes.Emplace(TEXT("OpenPBR"), TEXT("Transmission"));
+		break;
+	default:
+		AnalyticsAttributes.Emplace(TEXT("OpenPBR"), TEXT("Opaque"));
+		break;
 	}
 
 	return OpenPBRSurfaceShaderNode;

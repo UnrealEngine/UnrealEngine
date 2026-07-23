@@ -32,23 +32,7 @@ protected:
 
 	friend class FMaterialXSurfaceMaterial;
 	friend class FMaterialXVolumeMaterial;
-
-	struct FConnectNode
-	{
-		// The MaterialX node of a given type used to create the appropriate shader node.
-		MaterialX::NodePtr UpstreamNode;
-
-		// The shader node to connect to.
-		UInterchangeShaderNode* ParentShaderNode;
-
-		// The input of the ParentShaderNode to connect to.
-		FString InputChannelName;
-
-		// The output name of the MaterialX node that we need to connect to.
-		// This is the active output (e.g: the output given by an input connecting 2 nodes)
-		// The default name is 'out' as stated by the standard library. (not necessarily always the case though)
-		FString OutputName{ DefaultOutput };
-	};
+	struct FConnectNode;
 		
 	DECLARE_DELEGATE_OneParam(FOnConnectNodeOutputToInput, const FConnectNode&);
 
@@ -349,13 +333,19 @@ protected:
 	void ConnectFractalInputToOutput(const FConnectNode& Connect);
 	/** End Connect MaterialX nodes*/
 
-	/** Function used only by both Standard Surface and OpenPBR to have both Subsurface and Transmission*/
+	virtual EInterchangeMaterialXShaders OpaqueShaderType() const { return EInterchangeMaterialXShaders::MaxShaderCount; }
+
+	virtual EInterchangeMaterialXShaders TranslucentShaderType() const { return EInterchangeMaterialXShaders::MaxShaderCount; }
+
+	/** Indicates that a surface shader can handle both Subsurface and Transmission */
+	virtual bool CanConnectSubsurfaceTransmissionToSurfaceShader() const { return false; };
+
+	struct FSubsurfaceTransmissionInputs;
+	virtual struct FSubsurfaceTransmissionInputs GetSubsurfaceTransmissionInputs() const { return {}; };
+
+	/** Function used by Surface Shaders that can support Subsurface and Transmission at the same time*/
 	[[nodiscard]]
-	bool ConnectSubsurfaceTransmissionToSurfaceShader(UInterchangeShaderNode* OpenPbrStandarSurfaceShaderNode, EInterchangeMaterialXShaders SurfaceShaderType													  
-													  , const FName& BaseWeight, const FName& BaseColor
-													  , const FName& TransmissionWeight, const FName& TransmissionColor, const FName& TransmissionDepth, const FName& TransmissionDispersionAbbeNumber, const FName& TransmissionDispersionScale, const FName& TransmissionScatter, const FName& TransmissionScatterAnisotropy
-													  , const FName& SubsurfaceWeight, const FName& SubsurfaceColor, const FName& SubsurfaceRadiusScale
-													  , const FName & FrontMaterialOpaque, const FName & FrontMaterialTranslucent);
+	bool ConnectSubsurfaceTransmissionToSurfaceShader(UInterchangeShaderNode* InSurfaceShaderNode, EInterchangeMaterialXShaders& InOutSurfaceShaderType);
 
 	/**
 	 * Create a ComponentMask shader node.
@@ -612,6 +602,45 @@ private:
 	UInterchangeShaderNode* ConnectNoise2DInputToOutput(const FConnectNode& Connect, const FString& ShaderType, EVectorNoiseFunction NoiseFunction, uint8 Mask);
 	void ConnectLogicalInputToOutput(const FConnectNode& Connect, const FString& LogicalMaterialFunction);
 protected:
+
+	struct FConnectNode
+	{
+		// The MaterialX node of a given type used to create the appropriate shader node.
+		MaterialX::NodePtr UpstreamNode;
+
+		// The shader node to connect to.
+		UInterchangeShaderNode* ParentShaderNode;
+
+		// The input of the ParentShaderNode to connect to.
+		FString InputChannelName;
+
+		// The output name of the MaterialX node that we need to connect to.
+		// This is the active output (e.g: the output given by an input connecting 2 nodes)
+		// The default name is 'out' as stated by the standard library. (not necessarily always the case though)
+		FString OutputName{ DefaultOutput };
+	};
+
+	/** Struct used by Surface shaders that can support Subsurface and Transmission that allows having both at the same time*/
+	struct FSubsurfaceTransmissionInputs
+	{
+		FName BaseWeight;
+		FName BaseColor;
+
+		FName TransmissionWeight;
+		FName TransmissionColor;
+		FName TransmissionDepth;
+		FName TransmissionDispersionAbbeNumber;
+		FName TransmissionDispersionScale;
+		FName TransmissionScatter;
+		FName TransmissionScatterAnisotropy;
+
+		FName SubsurfaceWeight;
+		FName SubsurfaceColor;
+		FName SubsurfaceRadiusScale;
+
+		FName FrontMaterialOpaque;
+		FName FrontMaterialTranslucent;
+	};
 
 	/** 
 	 * @param Get<0>: node

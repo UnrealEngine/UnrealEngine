@@ -12,6 +12,32 @@ FMaterialXStandardSurfaceShader::FMaterialXStandardSurfaceShader(UInterchangeBas
 	NodeDefinition = mx::NodeDefinition::StandardSurface;
 }
 
+FMaterialXStandardSurfaceShader::FSubsurfaceTransmissionInputs FMaterialXStandardSurfaceShader::GetSubsurfaceTransmissionInputs() const
+{
+	using namespace UE::Interchange::Materials;
+
+	return
+	{
+		.BaseWeight = StandardSurface::Parameters::Base,
+		.BaseColor = StandardSurface::Parameters::BaseColor,
+		
+		.TransmissionWeight = StandardSurface::Parameters::Transmission,
+		.TransmissionColor = StandardSurface::Parameters::TransmissionColor,
+		.TransmissionDepth = StandardSurface::Parameters::TransmissionDepth,
+		.TransmissionDispersionAbbeNumber = StandardSurface::Parameters::TransmissionExtraRoughness,
+		.TransmissionDispersionScale = StandardSurface::Parameters::TransmissionDispersion,
+		.TransmissionScatter = StandardSurface::Parameters::TransmissionScatter,
+		.TransmissionScatterAnisotropy = StandardSurface::Parameters::TransmissionScatterAnisotropy,
+		
+		.SubsurfaceWeight = StandardSurface::Parameters::Subsurface,
+		.SubsurfaceColor = StandardSurface::Parameters::SubsurfaceColor,
+		.SubsurfaceRadiusScale = StandardSurface::Parameters::SubsurfaceRadius,
+
+		.FrontMaterialOpaque = StandardSurface::SubstrateMaterial::Outputs::Opaque,
+		.FrontMaterialTranslucent = StandardSurface::SubstrateMaterial::Outputs::Translucent,
+	};
+}
+
 TSharedRef<FMaterialXBase> FMaterialXStandardSurfaceShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
 	TSharedRef<FMaterialXStandardSurfaceShader> Result= MakeShared<FMaterialXStandardSurfaceShader>(BaseNodeContainer);
@@ -43,7 +69,7 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 	{
 		StandardSurfaceShaderType = EInterchangeMaterialXShaders::StandardSurfaceTransmission;
 		StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumType, IndexSurfaceShaders);
-		StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumValue, int32(EInterchangeMaterialXShaders::StandardSurfaceTransmission));
+		StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumValue, int32(StandardSurfaceShaderType));
 	}
 
 	bool bSubsurfaceWithTransmission = false;
@@ -54,11 +80,7 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 			MTLX_LOG("MaterialXStandardSurfaceShader", "Standard Surface material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
 		}
 
-		bSubsurfaceWithTransmission = ConnectSubsurfaceTransmissionToSurfaceShader(StandardSurfaceShaderNode, EInterchangeMaterialXShaders::StandardSurface
-			, StandardSurface::Parameters::Base, StandardSurface::Parameters::BaseColor
-			, StandardSurface::Parameters::Transmission, StandardSurface::Parameters::TransmissionColor, StandardSurface::Parameters::TransmissionDepth, StandardSurface::Parameters::TransmissionExtraRoughness, StandardSurface::Parameters::TransmissionDispersion, StandardSurface::Parameters::TransmissionScatter, StandardSurface::Parameters::TransmissionScatterAnisotropy
-			, StandardSurface::Parameters::Subsurface, StandardSurface::Parameters::SubsurfaceColor, StandardSurface::Parameters::SubsurfaceRadius
-			, StandardSurface::SubstrateMaterial::Outputs::Opaque, StandardSurface::SubstrateMaterial::Outputs::Translucent);
+		bSubsurfaceWithTransmission = ConnectSubsurfaceTransmissionToSurfaceShader(StandardSurfaceShaderNode, StandardSurfaceShaderType);
 
 		if (!bSubsurfaceWithTransmission)
 		{
@@ -126,18 +148,14 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 
 	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Standard Surface"));
 
-	// this analytic can also be set in ConnectSubsurfaceTransmissionToSurfaceShader, we don't want to set it twice
-	if (!bSubsurfaceWithTransmission)
+	switch (StandardSurfaceShaderType)
 	{
-		switch (StandardSurfaceShaderType)
-		{
-		case EInterchangeMaterialXShaders::StandardSurfaceTransmission:
-			AnalyticsAttributes.Emplace(TEXT("StandardSurface"), TEXT("Transmission"));
-			break;
-		default:
-			AnalyticsAttributes.Emplace(TEXT("StandardSurface"), TEXT("Opaque"));
-			break;
-		}
+	case EInterchangeMaterialXShaders::StandardSurfaceTransmission:
+		AnalyticsAttributes.Emplace(TEXT("StandardSurface"), TEXT("Transmission"));
+		break;
+	default:
+		AnalyticsAttributes.Emplace(TEXT("StandardSurface"), TEXT("Opaque"));
+		break;
 	}
 
 	return StandardSurfaceShaderNode;

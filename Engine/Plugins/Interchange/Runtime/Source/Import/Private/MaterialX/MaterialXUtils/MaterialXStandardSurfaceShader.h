@@ -14,6 +14,14 @@ protected:
 
 	FMaterialXStandardSurfaceShader(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
+	virtual bool CanConnectSubsurfaceTransmissionToSurfaceShader() const override { return true; };
+
+	virtual EInterchangeMaterialXShaders OpaqueShaderType() const override{return EInterchangeMaterialXShaders::StandardSurface; }
+
+	virtual EInterchangeMaterialXShaders TranslucentShaderType() const override{return EInterchangeMaterialXShaders::StandardSurfaceTransmission; }
+
+	virtual FSubsurfaceTransmissionInputs GetSubsurfaceTransmissionInputs() const override;
+
 public:
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
