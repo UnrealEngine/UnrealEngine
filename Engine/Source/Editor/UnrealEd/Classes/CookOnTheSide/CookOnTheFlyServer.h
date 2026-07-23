@@ -47,6 +47,7 @@ namespace UE::Cook { void CalculateGlobalDependenciesHash(const ITargetPlatform*
 namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
 struct FBeginCookContext;
 struct FCrashContextExtendedWriter;
+struct FEDLCookChecker;
 struct FGenericMemoryStats;
 struct FPropertyChangedEvent;
 struct FResourceSizeEx;
@@ -1760,6 +1761,7 @@ private:
 	TUniquePtr<UE::Cook::FStallDetector> StallDetector;
 
 	friend FAssetRegistryGenerator;
+	friend FEDLCookChecker;
 	friend FIncrementalValidatePackageWriter;
 	friend UE::Cook::FAssetRegistryMPCollector;
 	friend UE::Cook::FBeginCookConfigSettings;

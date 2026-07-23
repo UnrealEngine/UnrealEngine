@@ -593,13 +593,11 @@ void UCookCommandlet::RunCookByTheBookCook(UCookOnTheFlyServer* CookOnTheFlyServ
 		});
 	FLowLevelMemTracker::Get().UpdateStatsPerFrame();
 #endif
-	bool bShouldVerifyEDLCookInfo = false;
 	do
 	{
 		{
 			COOK_STAT(FScopedDurationTimer StartCookByTheBookTimer(DetailedCookStats::StartCookByTheBookTimeSec));
 			CookOnTheFlyServer->StartCookByTheBook(StartupOptions);
-			bShouldVerifyEDLCookInfo = CookOnTheFlyServer->ShouldVerifyEDLCookInfo();
 		}
 		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("CookByTheBook.MainLoop"), STAT_CookByTheBook_MainLoop, STATGROUP_LoadTime);
 		while (CookOnTheFlyServer->IsInSession())
@@ -613,24 +611,6 @@ void UCookCommandlet::RunCookByTheBookCook(UCookOnTheFlyServer* CookOnTheFlyServ
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FLowLevelMemTracker::Get().UpdateStatsPerFrame();
 #endif
-
-	if (bShouldVerifyEDLCookInfo)
-	{
-		bool bFullReferencesExpected = !(CookOptions & ECookByTheBookOptions::SkipHardReferences);
-		auto WriteLogRecord = [](UE::FLogRecord&& Record)
-			{
-#if !NO_LOGGING
-				Record.SetCategory(LogCook.GetCategoryName());
-				UE::DispatchDynamicLogRecord(Record);
-#endif
-			};
-		auto GetInstigatorChain = [CookOnTheFlyServer](FName PackageName)
-			{
-				return UE::Cook::InstigatorChainToString(
-					CookOnTheFlyServer->GetInstigatorChain(PackageName), PackageName.ToString());
-			};
-		FEDLCookChecker::Verify(WriteLogRecord, GetInstigatorChain, bFullReferencesExpected);
-	}
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FCoreDelegates::OnAsyncLoadingFlushUpdate.Remove(FlushUpdateHandle);

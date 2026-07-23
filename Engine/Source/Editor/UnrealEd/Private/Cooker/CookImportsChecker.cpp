@@ -4,15 +4,23 @@
 
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
+#include "Cooker/CookPackageData.h"
+#include "Cooker/CookPlatformManager.h"
+#include "Cooker/PackageTracker.h"
+#include "CookOnTheSide/CookLog.h"
+#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Engine/AssetManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -705,9 +713,7 @@ FEDLCookChecker FEDLCookChecker::AccumulateAndClear()
 	return Accumulator;
 }
 
-void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& MessageCallback,
-	const TFunction<FString(FName PackageName)>& GetInstigatorChain,
-	bool bFullReferencesExpected)
+void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, bool bFullReferencesExpected)
 {
 	LLM_SCOPE_BYTAG(EDLCookChecker);
 
@@ -717,6 +723,18 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 	FString SeverityStr;
 	GConfig->GetString(TEXT("CookSettings"), TEXT("CookContentMissingSeverity"), SeverityStr, GEditorIni);
 	ELogVerbosity::Type MissingContentSeverity = ParseLogVerbosityFromString(SeverityStr);
+	const ITargetPlatform* TargetPlatform = COTFS.PlatformManager->GetNumSessionPlatforms() == 0 ?
+		nullptr : COTFS.PlatformManager->GetSessionPlatforms()[0];
+	if (!TargetPlatform)
+	{
+		return;
+	}
+	TSet<FName>* PlatformSpecificNeverCook = COTFS.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform);
+
+	double LoadDuration = 0.0;
+	double LoadDurationSinceGC = 0.0;
+	constexpr double LoadDurationMax = 60.;
+	constexpr double LoadDurationBeforeGC = 20.;
 
 	if (Accumulator.bIsActive)
 	{
@@ -761,15 +779,61 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 				}
 				else
 				{
-					ReasonExportIsMissing = TEXT("the target package was marked NeverCook or is not cookable for the target platform");
+					UE::Cook::FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
+						NodeDataOfExportPackage->Name);
+					if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == UE::Cook::ECookResult::Failed)
+					{
+						ReasonExportIsMissing = TEXT("the target package was not cookable for the target platform");
+					}
+					else if (COTFS.PackageTracker->NeverCookPackageList.Contains(NodeDataOfExportPackage->Name))
+					{
+						ReasonExportIsMissing = TEXT("the target package was marked NeverCook");
+					}
+					else if (PlatformSpecificNeverCook && PlatformSpecificNeverCook->Contains(NodeDataOfExportPackage->Name))
+					{
+						ReasonExportIsMissing = TEXT("the target package was marked NeverCook for the target platform");
+					}
+					else
+					{
+						bool bAllowedToLoadTargetPackage = LoadDuration < LoadDurationMax;
+						UPackage* TargetPackage = nullptr;
+						if (bAllowedToLoadTargetPackage)
+						{
+							if (LoadDurationSinceGC > LoadDurationBeforeGC)
+							{
+								CollectGarbage(RF_NoFlags);
+								LoadDurationSinceGC = 0.;
+							}
+
+							double PackageLoadTime = 0.0;
+							{
+								FScopedDurationTimer Timer(PackageLoadTime);
+								TargetPackage = LoadPackage(nullptr,
+									FPackagePath::FromPackageNameChecked(NodeDataOfExportPackage->Name), LOAD_Quiet);
+							}
+							LoadDurationSinceGC += PackageLoadTime;
+							LoadDuration += PackageLoadTime;
+						}
+
+						if (TargetPackage && !UAssetManager::Get().ShouldCookForPlatform(TargetPackage, TargetPlatform))
+						{
+							ReasonExportIsMissing = TEXT("UAssetManager.ShouldCookForPlatform returns false for the target package");
+						}
+						else
+						{
+							ReasonExportIsMissing = TEXT("the target package was not cooked");
+						}
+					}
 				}
 
+#if !NO_LOGGING
 				for (FName PackageName : NodeData.ImportingPackagesSorted)
 				{
+					FString SourceInstigator = UE::Cook::InstigatorChainToString(
+						COTFS.GetInstigatorChain(PackageName), PackageName.ToString());
+
 					UE::FLogRecord Record;
-#if !NO_LOGGING
 					Record.SetCategory(LogSavePackage.GetCategoryName());
-#endif
 					Record.SetVerbosity(MissingContentSeverity);
 					Record.SetTime(UE::FLogTime::Now());
 					Record.SetFormat(UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
@@ -789,14 +853,17 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 							NodeData.AppendPathName(Accumulator, ReferencedObjectStr);
 							Writer << "ReferencedObject" << ReferencedObjectStr;
 						}
-						Writer << "SourceInstigator" << GetInstigatorChain(PackageName);
+						Writer << "SourceInstigator" << SourceInstigator;
 						Writer.EndObject();
 						Record.SetFields(Writer.Save().AsObject());
 					}
 					Record.SetFile(__FILE__);
 					Record.SetLine(__LINE__);
-					MessageCallback(MoveTemp(Record));
+
+					Record.SetCategory(LogCook.GetCategoryName());
+					UE::DispatchDynamicLogRecord(Record);
 				}
+#endif
 			}
 		}
 

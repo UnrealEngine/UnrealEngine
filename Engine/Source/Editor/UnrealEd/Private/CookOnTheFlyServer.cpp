@@ -10019,6 +10019,12 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		}
 	}
 
+	if (ShouldVerifyEDLCookInfo())
+	{
+		bool bFullReferencesExpected = !(CookByTheBookOptions->StartupOptions & ECookByTheBookOptions::SkipHardReferences);
+		FEDLCookChecker::Verify(*this, bFullReferencesExpected);
+	}
+
 	UE_LOGF(LogCookStatus, Display, "FinishedInternal: Done");
 }
 
