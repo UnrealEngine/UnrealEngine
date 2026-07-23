@@ -136,11 +136,14 @@ FRigUnit_RunAnimNode_v2_Execute()
 
 		UAF_TRACE_ANIMOPS(AnimOpList, ModuleInstance, ModuleInstance.GetObject());
 
+		const USkeleton* EvaluatedSkeleton = nullptr;
+
 		// Use AnimOps to compute our pose
 		{
 			// Note that the skeletal mesh and skeleton can be null
 			USkeletalMesh* SkeletalMesh = OutputComponent.GetSkeletalMesh();
 			USkeleton* Skeleton = SkeletalMesh != nullptr ? SkeletalMesh->GetSkeleton() : nullptr;
+			EvaluatedSkeleton = Skeleton;
 
 			if (Skeleton != nullptr)
 			{
@@ -166,18 +169,25 @@ FRigUnit_RunAnimNode_v2_Execute()
 		
 		// Use AnimOps to evaluate our notifies
 		{
-			TArray<FAnimNotifyEventReference> Notifies = EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList);
-			if (!Notifies.IsEmpty())
+			FUAFNotifyDispatcherComponent& Dispatcher = ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
+
+			TArray<FUAFNotifyDispatchEntry> NotifyEntries = EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList);
+			if (!NotifyEntries.IsEmpty())
 			{
-				// Ensure we have a handler component on the module
-				(void)ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
-
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-				NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
-				NotifyDispatchEvent->Weight = 1.0f;
+				NotifyDispatchEvent->Notifies = MoveTemp(NotifyEntries);
 
-				ModuleInstance.QueueOutputTraitEvent(NotifyDispatchEvent);
+				// Populate PendingPointEntries & PendingSpanEntries now before we handle notifies within this anim node update
+				Dispatcher.OnTraitEvent(*NotifyDispatchEvent);
 			}
+
+			// Expose the live pose for bone-label bindings. Guards clear it on return.
+			TGuardValue<FAnimNextGraphLODPose*> PoseGuard(Dispatcher.CurrentEvaluatedPose, &GraphPose);
+			TGuardValue<const USkeleton*> SkeletonGuard(Dispatcher.CurrentPoseSkeleton, EvaluatedSkeleton);
+
+			// Always have the Dispatcher handle notifies. This is how we achieve notify span end events.
+			const float DeltaTime = ExecuteContext.GetDeltaTime<float>();
+			Dispatcher.HandleNotifies(DeltaTime);
 		}
 
 		// Evaluate sync contributors now while the AnimOps are ready, they will be used in the next update

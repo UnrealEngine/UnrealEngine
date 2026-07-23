@@ -147,15 +147,14 @@ FRigUnit_RunAnimNode_v1_Execute()
 		
 		// Use AnimOps to evaluate our notifies
 		{
-			TArray<FAnimNotifyEventReference> Notifies = EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList);
-			if (!Notifies.IsEmpty())
+			TArray<FUAFNotifyDispatchEntry> NotifyEntries = EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList);
+			if (!NotifyEntries.IsEmpty())
 			{
 				// Ensure we have a handler component on the module
 				(void)ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-				NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
-				NotifyDispatchEvent->Weight = 1.0f;
+				NotifyDispatchEvent->Notifies = MoveTemp(NotifyEntries);
 
 				ModuleInstance.QueueOutputTraitEvent(NotifyDispatchEvent);
 			}

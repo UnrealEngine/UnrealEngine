@@ -37,6 +37,7 @@ class UAnimNextEventGraphEntry : public UUAFRigVMAssetEntry, public IUAFRigVMGra
 	friend class UUAFRigVMAssetEditorData;
 	friend class UUAFSystem_EditorData;
 	friend class UUAFSystemFactory;
+	friend class UUAFNotifyHandlerFactory;
 	friend class UE::UAF::Tests::FEditor_Variables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
 	friend class UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;

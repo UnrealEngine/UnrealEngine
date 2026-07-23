@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "UAFAnimNotify.generated.h"
+
+#define UE_API UAF_API
+
+class UUAFNotifyHandler;
+
+/** 
+ * UAF point-notify. ABP UAnimNotify plus a UAF Notify Handler reference.
+ * Properties added to this will get automatically reflected in the Handler's RigVM events.
+ * BP-Event implementations here will not get fired by UAF. Create a Notify Handler for that.
+ */
+UCLASS(MinimalAPI, Blueprintable, Const, hidecategories=Object, collapsecategories)
+class UUAFAnimNotify : public UAnimNotify
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UUAFAnimNotify(const FObjectInitializer& ObjectInitializer);
+
+	// Handler to associate with this notify by default.
+	UPROPERTY(EditDefaultsOnly, Category="Notify Handler")
+	TObjectPtr<UUAFNotifyHandler> Handler;
+
+	// Timeline label is the handler asset's name (falls back to class name).
+	UE_API virtual FString GetNotifyName_Implementation() const override;
+};
+
+
+/**
+ * UAF span-notify. ABP UAnimNotifyState plus a UAF Notify Handler reference.
+ * Properties added to this will get automatically reflected in the Handler's RigVM events.
+ * BP-Event implementations here will not get fired by UAF. Create a Notify Handler for that.
+ */
+UCLASS(MinimalAPI, Blueprintable, Const, hidecategories=Object, collapsecategories)
+class UUAFAnimNotifyState : public UAnimNotifyState
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UUAFAnimNotifyState(const FObjectInitializer& ObjectInitializer);
+
+	// Handler to associate with this notify by default.
+	UPROPERTY(EditDefaultsOnly, Category="Notify Handler")
+	TObjectPtr<UUAFNotifyHandler> Handler;
+
+	// Timeline label is the handler asset's name (falls back to class name).
+	UE_API virtual FString GetNotifyName_Implementation() const override;
+};
+
+#undef UE_API

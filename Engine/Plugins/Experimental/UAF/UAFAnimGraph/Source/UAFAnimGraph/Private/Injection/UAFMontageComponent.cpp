@@ -41,8 +41,13 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 		if (WeakAnimInstance->NotifyQueue.AnimNotifies.Num() > 0)
 		{
 			TSharedPtr<UE::UAF::FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<UE::UAF::FNotifyDispatchEvent>();
-			NotifyDispatchEvent->Notifies = WeakAnimInstance->NotifyQueue.AnimNotifies;
-			NotifyDispatchEvent->Weight = 1.0f;
+
+			const TArray<FAnimNotifyEventReference>& SourceNotifies = WeakAnimInstance->NotifyQueue.AnimNotifies;
+			NotifyDispatchEvent->Notifies.Reserve(SourceNotifies.Num());
+			for (const FAnimNotifyEventReference& Ref : SourceNotifies)
+			{
+				NotifyDispatchEvent->Notifies.AddDefaulted_GetRef().Ref = Ref;
+			}
 			ModuleInstance->QueueOutputTraitEvent(NotifyDispatchEvent);
 		}
 	}

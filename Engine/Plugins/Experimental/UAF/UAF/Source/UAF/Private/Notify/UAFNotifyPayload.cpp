@@ -1,0 +1,118 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Notify/UAFNotifyPayload.h"
+
+#include "Animation/AnimSequenceBase.h"
+#include "Component/AnimNextComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFNotifyPayload)
+
+float FUAFNotifyPayload::GetNotifyStartTime() const
+{
+	return NotifyStartTime;
+}
+
+void FUAFNotifyPayload::SetNotifyStartTime(float InNotifyStartTime)
+{
+	NotifyStartTime = InNotifyStartTime;
+}
+
+float FUAFNotifyPayload::GetNotifyTotalDuration() const
+{
+	return NotifyTotalDuration;
+}
+
+void FUAFNotifyPayload::SetNotifyTotalDuration(float InNotifyTotalDuration)
+{
+	NotifyTotalDuration = InNotifyTotalDuration;
+}
+
+float FUAFNotifyPayload::GetNotifyActiveTime() const
+{
+	return NotifyActiveTime;
+}
+
+void FUAFNotifyPayload::SetNotifyActiveTime(float InNotifyActiveTime)
+{
+	NotifyActiveTime = InNotifyActiveTime;
+}
+
+float FUAFNotifyPayload::GetCurrentWeight() const
+{
+	return CurrentWeight;
+}
+
+void FUAFNotifyPayload::SetCurrentWeight(float InCurrentWeight)
+{
+	CurrentWeight = InCurrentWeight;
+}
+
+float FUAFNotifyPayload::GetDeltaTime() const
+{
+	return DeltaTime;
+}
+
+void FUAFNotifyPayload::SetDeltaTime(float InDeltaTime)
+{
+	DeltaTime = InDeltaTime;
+}
+
+UAnimSequenceBase* FUAFNotifyPayload::GetAnimation() const
+{
+	return Animation;
+}
+
+void FUAFNotifyPayload::SetAnimation(UAnimSequenceBase* InAnimation)
+{
+	Animation = InAnimation;
+}
+
+UObject* FUAFNotifyPayload::GetNotifyInstance() const
+{
+	return NotifyInstance;
+}
+
+void FUAFNotifyPayload::SetNotifyInstance(UObject* InNotifyInstance)
+{
+	NotifyInstance = InNotifyInstance;
+}
+
+const FAnimNotifyEventReference& FUAFNotifyPayload::GetEventReference() const
+{
+	return EventReference;
+}
+
+void FUAFNotifyPayload::SetEventReference(const FAnimNotifyEventReference& InEventReference)
+{
+	EventReference = InEventReference;
+}
+
+UUAFComponent* FUAFNotifyPayload::GetHostComponent() const
+{
+	return HostComponent;
+}
+
+void FUAFNotifyPayload::SetHostComponent(UUAFComponent* InHostComponent)
+{
+	HostComponent = InHostComponent;
+}
+
+FAnimNextGraphLODPose* FUAFNotifyPayload::GetEvaluatedPose() const
+{
+	return EvaluatedPose;
+}
+
+void FUAFNotifyPayload::SetEvaluatedPose(FAnimNextGraphLODPose* InEvaluatedPose)
+{
+	EvaluatedPose = InEvaluatedPose;
+}
+
+const USkeleton* FUAFNotifyPayload::GetPoseSkeleton() const
+{
+	return PoseSkeleton;
+}
+
+void FUAFNotifyPayload::SetPoseSkeleton(const USkeleton* InPoseSkeleton)
+{
+	PoseSkeleton = InPoseSkeleton;
+}

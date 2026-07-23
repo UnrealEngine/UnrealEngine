@@ -12,6 +12,10 @@
 #include "Param/ParamType.h"
 
 class URigVMLibraryNode;
+class URigVMGraph;
+class URigVMVariableNode;
+class URigVMFunctionReferenceNode;
+class UUAFRigVMAssetEntry;
 
 namespace UAFTestsUtilities
 {
@@ -123,6 +127,71 @@ namespace UAFTestsUtilities
 	 * @return A pointer to the pin instance for the collapse node, or nullptr otherwise.
 	 */
 	URigVMCollapseNode* CollapseNodes(UUAFRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames, const FString& InCollapseNodeName = TEXT(""), bool InCollapseToFunction = false);
+
+	/**
+	 * Adds a getter variable node inside an arbitrary contained graph (e.g. a function library node's body).
+	 *
+	 * @param InAnimNextAsset  Asset that owns the contained graph.
+	 * @param InContainedGraph  The contained graph to add the node to.
+	 * @param InVariableName  Name of the asset variable to read.
+	 * @param InCPPType  CPP type string (e.g. "float", "bool", "FTransform").
+	 * @param InCPPTypeObject  Type object for struct types (nullptr for POD).
+	 * @return The created variable node, or nullptr on failure.
+	 */
+	URigVMVariableNode* AddVariableGetterNode(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject = nullptr);
+
+	/**
+	 * Adds a link between two pins inside an arbitrary contained graph.
+	 *
+	 * @param InAnimNextAsset  Asset that owns the contained graph.
+	 * @param InContainedGraph  The contained graph to add the link to.
+	 * @param InOutputPinPath  Output pin path.
+	 * @param InInputPinPath  Input pin path.
+	 * @return True if the link was added successfully.
+	 */
+	bool LinkPinsInGraph(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, const FString& InOutputPinPath, const FString& InInputPinPath);
+
+	/**
+	 * Adds an external function reference node inside a contained graph (function defined in a different asset).
+	 *
+	 * @param InAnimNextAsset  Asset that owns the contained graph (the caller).
+	 * @param InContainedGraph  The contained graph to add the function reference node to.
+	 * @param InHostAsset  The asset that defines the target function. The host path is resolved from its function library.
+	 * @param InFunctionName  Name of the function on the host.
+	 * @return The created function reference node, or nullptr on failure.
+	 */
+	URigVMFunctionReferenceNode* AddExternalFunctionRefInGraph(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, UUAFRigVMAsset* InHostAsset, const FName& InFunctionName);
+
+	/**
+	 * Finds an entry by name in the supplied asset.
+	 */
+	UUAFRigVMAssetEntry* FindEntryByName(UUAFRigVMAsset* InAnimNextAsset, const FName& InEntryName);
+
+	/**
+	 * Removes an entry by name from the asset, with undo/redo enabled. Caller must own an FScopedTransaction.
+	 *
+	 * @return True if an entry was found and removed.
+	 */
+	bool RemoveEntryByName(UUAFRigVMAsset* InAnimNextAsset, const FName& InEntryName);
+
+	/**
+	 * Finds a function in the asset's local function library.
+	 */
+	URigVMLibraryNode* FindFunctionInLibrary(UUAFRigVMAsset* InAnimNextAsset, const FName& InFunctionName);
+
+	/**
+	 * Removes a function from the asset's local function library, with undo/redo enabled. Caller must own an FScopedTransaction.
+	 *
+	 * @return True if removal succeeded.
+	 */
+	bool RemoveFunctionByName(UUAFRigVMAsset* InAnimNextAsset, const FName& InFunctionName);
+
+	/**
+	 * Removes a node by name from a contained graph, with undo/redo enabled.
+	 *
+	 * @return True if removal succeeded.
+	 */
+	bool RemoveNodeInGraph(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, const FName& InNodeName);
 }
 
 #endif // WITH_EDITOR

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
 #include "LODPose.h"
+#include "Notify/UAFNotifyDispatchEntry.h"
 #include "UAFAnimNodeTrace.h"
 #include "UAF/UAFStackAllocator.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
@@ -402,7 +403,7 @@ namespace UE::UAF
 	UE_API void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues);
 
 	// Evaluates the specified AnimOps to produce a list of notifies
-	UE_API TArray<FAnimNotifyEventReference> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps);
+	UE_API TArray<FUAFNotifyDispatchEntry> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps);
 
 	// Encapsulates a phase synchronization contributor
 	struct FUAFSyncContributor

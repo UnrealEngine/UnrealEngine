@@ -107,9 +107,9 @@ namespace UE::UAF
 			return;
 		}
 		
-		for (FAnimNotifyEventReference& NotifyRef : Evaluator.GetNotifies())
+		for (FUAFNotifyDispatchEntry& NotifyEntry : Evaluator.GetNotifies())
 		{
-			NotifyRef.SetMirrorDataTable(MirrorDataTable);
+			NotifyEntry.Ref.SetMirrorDataTable(MirrorDataTable);
 		}
 	}
 

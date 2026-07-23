@@ -71,8 +71,12 @@ namespace UE::UAF
 				}
 
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-				NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
-				NotifyDispatchEvent->Weight = 1.0f;
+
+				NotifyDispatchEvent->Notifies.Reserve(Notifies.Num());
+				for (const FAnimNotifyEventReference& Ref : Notifies)
+				{
+					NotifyDispatchEvent->Notifies.AddDefaulted_GetRef().Ref = Ref;
+				}
 				Context.RaiseOutputTraitEvent(NotifyDispatchEvent);
 			}
 		}
