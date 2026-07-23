@@ -790,6 +790,7 @@ void FGlobalShaderMap::Empty()
 	for (const auto& It : SectionMap)
 	{
 		It.Value->GetMutableContent()->Empty();
+		It.Value->GetResourceCode()->Empty();
 	}
 }
 
@@ -823,12 +824,17 @@ FShaderPipeline* FGlobalShaderMap::FindOrAddShaderPipeline(const FShaderPipeline
 	return Section->GetMutableContent()->FindOrAddShaderPipeline(ShaderPipeline);
 }
 
-void FGlobalShaderMap::RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId)
+void FGlobalShaderMap::RemoveShaderTypePermutation(const FShaderType* Type, int32 PermutationId)
 {
 	FGlobalShaderMapSection** Section = SectionMap.Find(Type->GetHashedShaderFilename());
 	if (Section)
 	{
-		(*Section)->GetMutableContent()->RemoveShaderTypePermutaion(Type->GetHashedName(), PermutationId);
+		TSet<FShaderHash> RemovedShaders = (*Section)->GetMutableContent()->RemoveShaderTypePermutation(Type->GetHashedName(), PermutationId);
+
+		for (const FShaderHash& RemovedShader : RemovedShaders)
+		{
+			(*Section)->GetResourceCode()->RemoveShader(RemovedShader);
+		}
 	}
 }
 
