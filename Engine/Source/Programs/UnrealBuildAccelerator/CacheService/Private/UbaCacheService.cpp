@@ -2,6 +2,7 @@
 
 #include "UbaCacheServer.h"
 #include "UbaApplication.h"
+#include "UbaCompactTables.h"
 #include "UbaConfig.h"
 #include "UbaCrypto.h"
 #include "UbaDirectoryIterator.h"
@@ -592,9 +593,9 @@ namespace uba
 			networkServer.RegisterCryptoKey(permanentCrypto, ~0llu, 0);
 		}
 
-		char settingsUtf8[4096] = { 0 };
+		char settingsUtf8[8192] = { 0 };
 		{
-			StringBuffer<4096> json;
+			StringBuffer<8192> json;
 			json.Append(TCV("{\"settings\":["));
 			bool isFirst = true;
 			auto add = [&](const tchar* name, const tchar* value, const tchar* desc)
@@ -613,6 +614,9 @@ namespace uba
 			add(TC("Capacity"), v.Clear().Appendf(TC("%.1f gb"), storageCapacityGb).data, TC("Max cas storage size. Overflow is deleted by maintenance"));
 			add(TC("Expiration"), expirationTimeSeconds ? TimeToText(MsToTime(u64(expirationTimeSeconds)*1000), true).str : TC("never"), TC("Cache entries unused longer than this are deleted by maintenance"));
 			add(TC("Bucket maintenance interval"), TimeToText(MsToTime(cacheInfo.bucketMaintenanceIntervalSeconds*1000), true).str, TC("Rate limit for expiration-triggered maintenance of idle buckets. Modified buckets always run maintenance when reaching zero clients"));
+			StringBuffer<512> tableDesc;
+			tableDesc.Appendf(TC("When a bucket's cas key table reaches this, maintenance reduces that bucket's expiration until the table shrinks (see Expiration column in buckets table). The hard limit is the absolute size the table cannot grow past (path table hard limit is %s)"), BytesToText(PathTableMaxSize).str);
+			add(TC("Bucket key table max"), v.Clear().Appendf(TC("%s (hard limit %s)"), BytesToText(cacheInfo.bucketCasTableMaxSize).str, BytesToText(CasKeyTableMaxSize).str).data, tableDesc.data);
 			add(TC("Store compressed"), onOff(storeCompressed), TC("Cas files are stored compressed on disk"));
 			add(TC("Maintenance"), onOff(maintenanceEnabled), TC("Periodic maintenance: expiration, overflow handling and save"));
 			add(TC("Full maintenance"), onOff(fullMaintenance), TC("Force all maintenance steps (delete pass and table compaction) on the initial maintenance run at startup"));
@@ -621,6 +625,14 @@ namespace uba
 			add(TC("Max workers"), v.Clear().AppendValue(maxWorkerCount).data, TC("Worker threads serving client messages"));
 			add(TC("Report interval"), v.Clear().Appendf(TC("%us"), reportIntervalSeconds).data, TC("How often status is written to the log"));
 			add(TC("Trace"), onOff(writeTrace), TC("Write a trace file when the service exits"));
+
+			json.Append(TCV("],\"environment\":["));
+			isFirst = true;
+
+			u64 memAvail = 0, memTotal = 0;
+			if (GetMemoryInfo(logger, memAvail, memTotal))
+				add(TC("Memory"), v.Clear().Appendf(TC("%s (%s available)"), BytesToText(memTotal, true).str, BytesToText(memAvail, true).str).data, TC("Physical ram on the machine"));
+			add(TC("Processors"), v.Clear().AppendValue(GetLogicalProcessorCount()).data, TC("Logical processor count"));
 
 			u32 maxMtu = GetMaxNicMtu();
 			if (maxMtu)
@@ -642,6 +654,16 @@ namespace uba
 			{
 				add(TC("TCP read window max"), v.Clear().Append(BytesToText(tcp.readMax, true).str).data, TC("Receive window auto-tuning ceiling. 4-16 MiB recommended for high-throughput links"));
 				add(TC("TCP write window max"), v.Clear().Append(BytesToText(tcp.writeMax, true).str).data, TC("Send window auto-tuning ceiling. 4-16 MiB recommended for high-throughput links"));
+			}
+
+			u64 mapCount = 0, mapMax = 0;
+			if (GetMemoryMapCounts(mapCount, mapMax) && mapMax)
+			{
+				constexpr u64 recommendedMapMax = 1048576;
+				v.Clear().AppendValue(mapMax);
+				if (mapMax < recommendedMapMax)
+					v.Appendf(TC(" (low, recommend %llu)"), (unsigned long long)recommendedMapMax);
+				add(TC("Max memory maps"), v.data, TC("vm.max_map_count. Every mapped cas file consumes one mapping and mmap fails with out-of-memory at the limit regardless of free ram. Raise with sysctl -w vm.max_map_count=1048576 (persist in /etc/sysctl.d)"));
 			}
 			json.Append(TCV("]}"));
 

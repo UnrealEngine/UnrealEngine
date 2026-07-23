@@ -1081,6 +1081,7 @@ namespace uba
 					aliasedKey = kv.first;
 		}
 		CHECK_TRUE(aliasedKey != CasKeyZero);
+		CHECK_TRUE(ts.storage->DropCasFileEvictReferenced(aliasedKey, TC("Test"))); // delete the file like real eviction does; broadcast consumption skips keys whose cas still exists
 		{
 			SCOPED_FUTEX(ts.storage->m_accessLock, lock);
 			ts.storage->m_trackedDeletes->insert(aliasedKey);

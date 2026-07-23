@@ -110,7 +110,7 @@ namespace uba
 	private:
 		u32* InternalAdd(const CasKey& casKey, u64 stringOffset, bool& outAdded);
 
-		Futex m_lock;
+		mutable Futex m_lock;
 		MemoryBlock m_casKeyTableMem;
 
 		struct StringAndKey
@@ -152,6 +152,7 @@ namespace uba
 	template<typename Func>
 	void CompactCasKeyTable::TraverseOffsets(const CasKey& casKey, const Func& func) const
 	{
+		SCOPED_FUTEX_READ(m_lock, lock); // excludes Add (hashmap rehash + Value union promotion); traverses can run concurrently
 		const Value* valuePtr = m_offsets.Find(casKey);
 		if (!valuePtr)
 			return;

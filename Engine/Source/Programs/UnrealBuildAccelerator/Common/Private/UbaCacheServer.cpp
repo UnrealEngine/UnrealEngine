@@ -17,6 +17,12 @@
 #include <x86intrin.h>
 #endif
 
+#if PLATFORM_WINDOWS
+#include <psapi.h>
+#elif PLATFORM_LINUX
+#include <unistd.h>
+#endif
+
 //#include <oodle2.h>
 
 // TODO
@@ -56,10 +62,23 @@ namespace uba
 
 	u64 GetProcessMemoryUsage(Logger& logger)
 	{
-		u64 available;
-		u64 total;
-		GetMemoryInfo(logger, available, total);
-		return total - available;
+		// Actual process working set/rss. Note system-wide numbers (GetMemoryInfo) are useless inside containers
+#if PLATFORM_WINDOWS
+		PROCESS_MEMORY_COUNTERS pmc;
+		if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
+			return pmc.WorkingSetSize;
+#elif PLATFORM_LINUX
+		if (FILE* f = fopen("/proc/self/statm", "r"))
+		{
+			unsigned long long sizePages = 0, rssPages = 0;
+			int res = fscanf(f, "%llu %llu", &sizePages, &rssPages);
+			fclose(f);
+			if (res == 2)
+				return u64(rssPages) * u64(getpagesize());
+		}
+#endif
+		(void)logger;
+		return 0;
 	}
 
 	void AppendJsonEscaped(Vector<char>& out, const char* str)
@@ -734,6 +753,7 @@ namespace uba
 
 	bool CacheServer::DeleteEmptyBuckets()
 	{
+		SCOPED_FUTEX(m_bucketsLock, bucketsLock); // clients are kicked in the forced path but http status/buckets json readers iterate m_buckets any time
 		for (auto it=m_buckets.begin(); it!=m_buckets.end();)
 		{
 			Bucket& bucket = it->second;
@@ -842,6 +862,24 @@ namespace uba
 		{
 			u64 begin = rangeReader.Read7BitEncoded();
 			u64 end = rangeReader.Read7BitEncoded();
+			if (end > cacheEntries.sharedInputCasKeyOffsets.size()) // entry's ranges don't match the shared offsets it was built against; drop instead of reading out of bounds
+			{
+				m_logger.Error(TC("Client %u cache entry dropped because its shared input offsets are out of range (%llu > %llu)"), clientId, (unsigned long long)end, (unsigned long long)cacheEntries.sharedInputCasKeyOffsets.size());
+				Vector<CasKey> zeroRefKeys;
+				auto releaseTaken = [&](u32 takenOffset)
+					{
+						CasKey takenKey = GetNormalizedCasKey(bucket, takenOffset);
+						if (m_storage.ReleaseCacheRef(takenKey))
+							zeroRefKeys.push_back(takenKey);
+					};
+				for (u32 takenOffset : takenOutputs)
+					releaseTaken(takenOffset);
+				BinaryReader takenInputsReader(refWriter.GetData(), 0, refWriter.GetPosition());
+				while (takenInputsReader.GetLeft())
+					releaseTaken(u32(takenInputsReader.Read7BitEncoded()));
+				QueueCasDrops(zeroRefKeys);
+				return false;
+			}
 			BinaryReader inputReader(cacheEntries.sharedInputCasKeyOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 				refInputOffset(u32(inputReader.Read7BitEncoded()));
@@ -921,19 +959,18 @@ namespace uba
 		m_server.AddWork([this, &bucket](const WorkContext&)
 			{
 				auto queuedGuard = MakeGuard([&]() { bucket.maintenanceQueued = false; });
-				if (!bucket.activeUseLock.TryEnter()) // Clients came back; next zero-client transition or service loop sweep retriggers
-					return;
-				auto lockGuard = MakeGuard([&]() { bucket.activeUseLock.Leave(); });
-				if (bucket.activeUseCount != 0)
-					return;
 				RunBucketMaintenance(bucket, true, false);
 			}, 1, TC("BucketMaintenance"));
 	}
 
-	// Caller must hold bucket.activeUseLock exclusively (or have all clients kicked in the forced path)
+	// Safe to run while clients are using the bucket: the delete pass takes the same per-cache-key locks as
+	// fetch/store, so hot buckets that never reach zero clients still expire entries, consume force-deleted
+	// broadcasts and release refs. Table compaction and save require exclusivity; they run only if the bucket
+	// can be taken idle and otherwise wait for the next idle maintenance
 	bool CacheServer::RunBucketMaintenance(Bucket& bucket, bool allowSave, bool forceAllSteps)
 	{
-		bucket.isRunningMaintenance = true;
+		if (bucket.isRunningMaintenance.exchange(true))
+			return true;
 		bucket.forceMaintenance = false;
 		++m_bucketsInMaintenance;
 		auto runningGuard = MakeGuard([&]() { bucket.isRunningMaintenance = false; --m_bucketsInMaintenance; });
@@ -943,6 +980,8 @@ namespace uba
 
 		u32 addsSinceMaintenance = bucket.addsSinceMaintenance;
 		bucket.addsSinceMaintenance = 0;
+		u32 overwrittenSinceMaintenance = bucket.overwrittenSinceMaintenance;
+		bucket.overwrittenSinceMaintenance = 0;
 
 		// Consume cas keys force-deleted (capacity eviction / bad cas) since this bucket's last maintenance
 		Vector<CasKey> pendingDeletedCas;
@@ -975,13 +1014,20 @@ namespace uba
 
 		// Bit table with the caskey offsets that resolve to force-deleted cas keys
 		bool foundDeletedCasKey = false;
-		context.deletedOffsets.Init(context.memoryBlock, bucket.m_casKeyTable.GetSize(), TC("DeletedOffsets"));
+		u32 deletedOffsetsCapacity = bucket.m_casKeyTable.GetSize(); // entries stored while the pass runs can reference offsets past this; those are never force-deleted
+		context.deletedOffsets.Init(context.memoryBlock, deletedOffsetsCapacity, TC("DeletedOffsets"));
 		for (auto& cas : pendingDeletedCas)
+		{
+			if (m_storage.CasEntryExists(cas)) // cas was re-stored after eviction; content-addressed, so entries referencing it are valid again
+				continue;
 			bucket.m_casKeyTable.TraverseOffsets(cas, [&](u32 casKeyOffset) // There can be multiple offsets since caskey can be the same but path different
 				{
+					if (casKeyOffset >= deletedOffsetsCapacity) // appended by a concurrent store; refers to live re-stored cas
+						return;
 					foundDeletedCasKey = true;
 					context.deletedOffsets.Set(casKeyOffset);
 				});
+		}
 
 		Futex zeroRefKeysLock;
 		Vector<CasKey> zeroRefKeys;
@@ -1004,9 +1050,25 @@ namespace uba
 		u64 bucketOldest = 0;
 		u32 deleteIteration = 0;
 
+		bool exclusive = false;
+		auto exclusiveGuard = MakeGuard([&]() { if (exclusive) bucket.activeUseLock.Leave(); });
+
+		struct EntryListRef { CasKey key; CacheEntries* entries; };
+		Vector<EntryListRef> entryLists;
+
 		while (true)
 		{
 			auto& deletedOffsets = context.deletedOffsets;
+
+			// Snapshot the lookups so the delete pass can run while stores insert new cache keys.
+			// CacheEntries nodes are stable in the map and only erased further down in this function
+			entryLists.clear();
+			{
+				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lookupLock);
+				entryLists.reserve(bucket.m_cacheEntryLookup.size());
+				for (auto& kv : bucket.m_cacheEntryLookup)
+					entryLists.push_back({kv.first, &kv.second});
+			}
 
 			// Tighten expiration when caskey table is overflowing so this pass frees table space (recomputed each iteration from updated oldestUsedTime)
 			u64 bucketExpirationTimeSeconds = m_expirationTimeSeconds;
@@ -1019,6 +1081,7 @@ namespace uba
 					bucketExpirationTimeSeconds -= 60*60;
 				m_logger.Detail(TC("    Set temporary expiration time for bucket %u to %s to reduce cas table size"), bucket.index, TimeToText(MsToTime(bucketExpirationTimeSeconds*1000), true).str);
 			}
+			bucket.lastExpirationSeconds = bucketExpirationTimeSeconds; // shown on web page to spot buckets forced below configured expiration
 			if (bucketExpirationTimeSeconds)
 			{
 				u64 secondsSinceCreation = GetFileTimeAsSeconds(now - m_creationTime);
@@ -1033,10 +1096,11 @@ namespace uba
 			bucket.totalEntryCount = 0;
 			bucket.totalEntrySize = 0;
 
-			m_server.ParallelFor<100>(workerCountToUse, bucket.m_cacheEntryLookup, [&, localZeroRefKeys = Vector<CasKey>(), keptOffsets = Vector<u32>()](const WorkContext&, auto& li) mutable
+			m_server.ParallelFor<100>(workerCountToUse, entryLists, [&, localZeroRefKeys = Vector<CasKey>(), keptOffsets = Vector<u32>()](const WorkContext&, auto& li) mutable
 			{
 				UBA_TRACK_WORK_SCOPE("TraverseEntry");
-				CacheEntries& entries = li->second;
+				CacheEntries& entries = *li->entries;
+				SCOPED_WRITE_LOCK(entries.lock, entriesLock); // same lock as fetch/store; keeps the pass safe on buckets in active use
 
 				// There is currently no idea keeping more than 256kb worth of entries per lookup key (because that is what fetch max returns).. so let's wipe out
 				// all the entries that overflow that number
@@ -1076,7 +1140,8 @@ namespace uba
 						BinaryReader outputsReader(entry.outputCasKeyOffsets);
 						while (outputsReader.GetLeft())
 						{
-							if (!deletedOffsets.IsSet(u32(outputsReader.Read7BitEncoded())))
+							u32 casKeyOffset = u32(outputsReader.Read7BitEncoded());
+							if (casKeyOffset >= deletedOffsetsCapacity || !deletedOffsets.IsSet(casKeyOffset))
 								continue;
 							deleteEntry = true;
 							++missingOutputEntryCount;
@@ -1093,7 +1158,7 @@ namespace uba
 							while (refsReader.GetLeft())
 							{
 								u32 casKeyOffset = u32(refsReader.Read7BitEncoded());
-								if (deletedOffsets.IsSet(casKeyOffset))
+								if (casKeyOffset < deletedOffsetsCapacity && deletedOffsets.IsSet(casKeyOffset))
 								{
 									strippedRef = true;
 									++strippedInputRefCount;
@@ -1154,7 +1219,7 @@ namespace uba
 						bucketOldest = entriesOldest;
 
 					if (entries.entries.empty())
-						keysToErase.push_back(li->first);
+						keysToErase.push_back(li->key);
 					else
 					{
 						bucket.totalEntrySize += entriesSize;
@@ -1169,10 +1234,35 @@ namespace uba
 				}
 			}, TCV("ParallelForEntries1"), WorkPriority_High);
 
-			for (auto& key : keysToErase)
-				bucket.m_cacheEntryLookup.erase(key);
-
 			queueDrops();
+
+			// Compaction, save and erasing emptied lookup nodes need the bucket exclusively. A bucket in use skips
+			// them; entries are already deleted and refs released, the rest happens on the next maintenance that
+			// catches the bucket idle. Note lookup nodes MUST NOT be erased while clients are attached - a client
+			// with a deferred store (content still uploading) publishes into the CacheEntries it stored against,
+			// and recreating the node would leave its shared input offsets dangling
+			if (!exclusive)
+			{
+				exclusive = bucket.activeUseLock.TryEnter();
+				if (exclusive && bucket.activeUseCount != 0)
+				{
+					bucket.activeUseLock.Leave();
+					exclusive = false;
+				}
+			}
+			if (!exclusive)
+				break;
+
+			if (!keysToErase.empty())
+			{
+				SCOPED_WRITE_LOCK(bucket.m_cacheEntryLookupLock, lookupLock);
+				for (auto& key : keysToErase)
+				{
+					auto findIt = bucket.m_cacheEntryLookup.find(key);
+					if (findIt != bucket.m_cacheEntryLookup.end() && findIt->second.entries.empty())
+						bucket.m_cacheEntryLookup.erase(findIt);
+				}
+			}
 
 			// Compact path table and caskey table (same algorithm as the old global maintenance)
 			if (bucket.hasDeletedEntries || forceAllSteps)
@@ -1303,7 +1393,7 @@ namespace uba
 				context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
 		}
 
-		if (allowSave && bucket.needsSave && !bucket.m_cacheEntryLookup.empty())
+		if (exclusive && allowSave && bucket.needsSave && !bucket.m_cacheEntryLookup.empty())
 		{
 			Vector<u8> temp;
 			if (SaveBucket(bucket, temp))
@@ -1344,6 +1434,7 @@ namespace uba
 			entry.bucketId = bucket.m_id;
 			entry.bucketIndex = bucket.index;
 			entry.entriesAdded = addsSinceMaintenance;
+			entry.overwrittenCount = overwrittenSinceMaintenance;
 			entry.deletedCasCount = deletedCasCount.load();
 			entry.deletedEntryCount = deleteEntryCount.load();
 			entry.expiredEntryCount = expiredEntryCount.load();
@@ -1498,6 +1589,15 @@ namespace uba
 					QueueBucketMaintenance(bucket);
 					continue;
 				}
+				// Bucket in use (clients hold their bucket registration for the whole session even when idle in it).
+				// Run the lock-free delete pass anyway, paced by the interval; compaction waits for an idle moment
+				u64 lastMaintenance = bucket.lastMaintenanceTime;
+				u64 secondsSinceMaintenance = lastMaintenance ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastMaintenance)) : ~0ull;
+				if (secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds)
+				{
+					QueueBucketMaintenance(bucket);
+					continue;
+				}
 				// Overflowing bucket that never reaches zero clients would starve; kick its clients so maintenance can run
 				if (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize)
 				{
@@ -1610,7 +1710,10 @@ namespace uba
 			m_shouldWipe = false;
 			m_logger.Info(TC("Obliterating database"));
 			m_longestMaintenance = 0;
-			m_buckets.clear(); // Safe: all clients kicked and messages blocked by m_isRunningMaintenance
+			{
+				SCOPED_FUTEX(m_bucketsLock, bucketsLock); // clients are kicked but http status/buckets json readers iterate m_buckets any time
+				m_buckets.clear();
+			}
 			m_creationTime = GetSystemTimeAsFileTime();
 			m_dbfileDirty = true;
 
@@ -1682,9 +1785,7 @@ namespace uba
 				Bucket& bucket = **it;
 				if (shouldExit && shouldExit())
 					return;
-				bucket.activeUseLock.Enter();
-				auto lockGuard = MakeGuard([&]() { bucket.activeUseLock.Leave(); });
-				RunBucketMaintenance(bucket, allowSave, forceAllSteps);
+				RunBucketMaintenance(bucket, allowSave, forceAllSteps); // takes the bucket exclusive itself; clients are kicked so compaction/save always run
 			}, TCV("ParallelForBucket1"), WorkPriority_High);
 
 		if (allowSave)
@@ -2674,7 +2775,7 @@ namespace uba
 
 	void CacheServer::RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize)
 	{
-		(void)haveSize; // Note: haveSize > 0 does NOT mean this connection already registered; a reconnecting client resumes with a cached table
+		(void)haveSize; // Note: haveSize > 0 does NOT mean this client already registered; incremental table fetches later in a session also carry it, so always register
 		bucket.lastClientId = clientId;
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto& conn = m_connections[clientId];
@@ -3004,6 +3105,10 @@ namespace uba
 			(unsigned long long)m_server.GetMessageErrorCount(), (unsigned long long)m_server.GetTimeoutCount(), (unsigned long long)m_corruptStoreRejects.load(), (unsigned long long)m_versionMismatchCount.load(), (unsigned long long)m_storage.m_fetchFailCount.load(), (unsigned long long)m_server.GetCryptoMismatchCount());
 		AppendJson(out, ",\"memoryBytes\":%llu,\"diskFreeBytes\":%llu", (unsigned long long)GetProcessMemoryUsage(m_logger), (unsigned long long)GetDiskFreeBytes(m_rootDir.data));
 
+		u64 mapCount = 0, mapCountMax = 0;
+		if (GetMemoryMapCounts(mapCount, mapCountMax))
+			AppendJson(out, ",\"memoryMapCount\":%llu,\"memoryMapMax\":%llu", (unsigned long long)mapCount, (unsigned long long)mapCountMax);
+
 		u64 cpuTotal = 0, cpuIdle = 0, cpuIoWait = ~0ull;
 		if (GetCpuTime(cpuTotal, cpuIdle, &cpuIoWait))
 		{
@@ -3158,6 +3263,7 @@ namespace uba
 			u64 keySize = 0;
 			u64 lastUsedAgoMs = 0;
 			u64 lastMaintenanceAgoMs = 0;
+			u64 lastExpirationSeconds = 0;
 			u32 used = 0;
 			u32 lastClientId = 0;
 			bool inMaintenance = false;
@@ -3183,6 +3289,7 @@ namespace uba
 			snap.used = bucket.activeUseCount;
 			snap.lastClientId = bucket.lastClientId;
 			snap.lastMaintenanceAgoMs = agoMs(bucket.lastMaintenanceTime);
+			snap.lastExpirationSeconds = bucket.lastExpirationSeconds;
 			if (bucket.isRunningMaintenance) // tables may be mid-swap; only stable fields for this row
 			{
 				snap.inMaintenance = true;
@@ -3218,7 +3325,7 @@ namespace uba
 			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
 			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
 				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
-			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"lastClient\":%u,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, snap.lastClientId, snap.inMaintenance ? "true" : "false");
+			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, snap.inMaintenance ? "true" : "false");
 			isFirst = false;
 		}
 		AppendJson(out, "]}");
@@ -3235,7 +3342,7 @@ namespace uba
 		{
 			if (count == maxCount)
 				break;
-			AppendJson(out, "%s{\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u", count ? "," : "", (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded);
+			AppendJson(out, "%s{\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u,\"overwritten\":%u", count ? "," : "", (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded, entry.overwrittenCount);
 			if (entry.bucketIndex != ~0u)
 				AppendJson(out, ",\"bucket\":%u,\"bucketId\":\"%llu\"", entry.bucketIndex, (unsigned long long)entry.bucketId);
 			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",
@@ -3427,6 +3534,8 @@ namespace uba
 						QueueCasDrops(zeroRefKeys);
 						cacheEntries.entries.erase(matchingEntry);
 						shouldOverwrite = true;
+						++bucket.overwrittenSinceMaintenance; // store-time deletes are otherwise invisible in the maintenance history
+						bucket.hasDeletedEntries = true; // old entry's table offsets are unused now; compaction reclaims them
 					};
 				if (findIt == existing.end())
 				{
@@ -3532,7 +3641,7 @@ namespace uba
 			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock3);
 			auto& deferredEntry = connectionBucket.deferredCacheEntryLookup[cmdKey];
 			if (deferredEntry.id != 0)
-				return m_logger.Warning(TC("Client %u %s adding deferred entry that already exists"), clientId);
+				return m_logger.Warning(TC("Client %u adding deferred entry that already exists"), clientId);
 			deferredEntry = std::move(newEntry);
 		}
 
@@ -3612,6 +3721,7 @@ namespace uba
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_pathTable.GetSize();
 		writer.WriteU32(size);
+		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_pathTable.GetMemory() + haveSize, toSend);
 		return true;
@@ -3623,6 +3733,7 @@ namespace uba
 		u32 haveSize = reader.ReadU32();
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_pathTable.GetSize();
+		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_pathTable.GetMemory() + haveSize, toSend);
 		return true;
@@ -3635,6 +3746,7 @@ namespace uba
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_casKeyTable.GetSize();
 		writer.WriteU32(size);
+		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
 		return true;
@@ -3646,6 +3758,7 @@ namespace uba
 		u32 haveSize = reader.ReadU32();
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_casKeyTable.GetSize();
+		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
 		return true;
@@ -3857,6 +3970,8 @@ namespace uba
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
+				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				Bucket& bucket = kv.second;
 				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
 
@@ -3939,6 +4054,8 @@ namespace uba
 				SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 				for (auto& kv : m_buckets)
 				{
+					kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+					auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 					Bucket& bucket = kv.second;
 					SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
 					u64 mostEntries = 0;
@@ -4016,6 +4133,8 @@ namespace uba
 				SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 				for (auto& kv : m_buckets)
 				{
+					kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+					auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 					bool printInvalid = true;
 					bool printLargestDiff = false;
 					u32 largestDiff = 0;
@@ -4182,6 +4301,8 @@ namespace uba
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
+				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				Bucket& bucket = kv.second;
 				for (auto& kv2 : bucket.m_cacheEntryLookup)
 				{
@@ -4197,6 +4318,8 @@ namespace uba
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
+				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				Bucket& bucket = kv.second;
 				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
 
@@ -4219,6 +4342,8 @@ namespace uba
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
+				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				Bucket& bucket = kv.second;
 				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
 
@@ -4245,6 +4370,8 @@ namespace uba
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
+				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				UnorderedMap<u32, u32> segments;
 
 				Bucket& bucket = kv.second;
@@ -4290,6 +4417,8 @@ namespace uba
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
+				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				Bucket& bucket = kv.second;
 				for (auto& kv2 : bucket.m_cacheEntryLookup)
 				{
@@ -4314,6 +4443,8 @@ namespace uba
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
+				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
+				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				Bucket& bucket = kv.second;
 				for (auto& kv2 : bucket.m_cacheEntryLookup)
 				{

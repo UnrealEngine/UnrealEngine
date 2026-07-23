@@ -37,7 +37,9 @@ namespace uba
 		Atomic<u32> activeUseCount;
 
 		Atomic<u64> lastMaintenanceTime = 0; // In file time from creation of cache database (same base as lastUsedTime)
+		Atomic<u64> lastExpirationSeconds = 0; // Effective expiration used by last maintenance; lower than configured when the caskey table is overflowing
 		Atomic<u32> addsSinceMaintenance = 0;
+		Atomic<u32> overwrittenSinceMaintenance = 0; // Entries erased at store time because same inputs produced new outputs
 		Atomic<u32> lastClientId = 0; // Last client that touched the bucket; shown on the web page to backtrack what populates what
 		Atomic<bool> maintenanceQueued = false;
 		Atomic<bool> isRunningMaintenance = false;

@@ -53,7 +53,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
 .stale { opacity: 0.45; }
 #empty, #bucketsempty, #maintempty { color: var(--muted); padding: 10px 12px; }
-#settingstable td:last-child { color: var(--muted); }
+#settingstable td:last-child, #envtable td:last-child { color: var(--muted); }
 h2 button.act, h2 select.act { margin-left: 14px; text-transform: none; letter-spacing: normal; }
 tr.old td { opacity: 0.45; }
 tr.old td:last-child { opacity: 1; }
@@ -88,6 +88,7 @@ input[type=checkbox] { accent-color: var(--sent); }
   <div class="tile" title="Messages handled since boot, across all clients. Stalls = messages that had to wait for a free worker - the server is cpu/network/io bound when this grows"><div class="label">RPC</div><div class="value" id="rpc">&mdash;</div><div class="sub" id="rpcrate"></div><div class="sub" id="rpcstalls"></div></div>
   <div class="tile" title="Failures since boot: failed message handling (msg), connection timeouts, corrupt store rejects, failed cas fetches, network version mismatches and crypto handshake mismatches"><div class="label">Errors</div><div class="value" id="errors">&mdash;</div><div class="sub" id="errordetail"></div></div>
   <div class="tile" title="Process memory usage (working set)"><div class="label">Memory</div><div class="value" id="memory">&mdash;</div><div class="sub"></div></div>
+  <div class="tile" id="mmaptile" style="display:none" title="Process memory mappings (vmas) vs the kernel limit (vm.max_map_count). Every mapped cas file consumes one. mmap fails with ENOMEM at the limit regardless of free ram - stores/fetches pause and retry while exhausted. Raise the sysctl if this trends toward the limit"><div class="label">Memory maps</div><div class="value" id="mmaps">&mdash;</div><div class="sub" id="mmapsub"></div></div>
   <div class="tile" title="System-wide cpu usage. Combine with RPC stalls: stalls + high cpu = cpu bound"><div class="label">CPU</div><div class="value" id="cpu">&mdash;</div><div class="sub" id="cpucores"></div></div>
   <div class="tile" title="Cpu time spent idle waiting for I/O (iowait, linux only). Combine with RPC stalls: stalls + high iowait = disk bound"><div class="label">I/O wait</div><div class="value" id="iowait">&mdash;</div><div class="sub">of total cpu time</div></div>
   <div class="tile" title="Free disk space on the volume holding the cache root directory"><div class="label">Disk free</div><div class="value" id="diskfree">&mdash;</div><div class="sub" id="diskdir"></div></div>
@@ -124,7 +125,7 @@ R"UBAHTML(<h2>Throughput</h2>
 <h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
-    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
+    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="overwritten" title="Entries erased at store time since the previous maintenance because the same inputs produced new outputs (rebuild churn). Entries added minus overwritten is roughly the net entry growth">Overwritten</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
     <th class="num sort" data-key="casCount" title="Total cas files (and bytes) after the run">Cas files</th><th class="num sort" data-key="entries" title="Cache entries left in the bucket after the run">Entries</th><th class="num sort" data-key="oldestMs" title="Age of the oldest cache entry (creation time) in the bucket">Oldest</th><th class="num sort" data-key="unusedMs" title="Longest time a cache entry in the bucket has been unused">Unused</th>
   </tr></thead>
   <tbody></tbody>
@@ -135,8 +136,8 @@ R"UBAHTML(<h2>Throughput</h2>
 <table id="bucketstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
-    <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id, derived from the client build environment (platform/branch/config)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance (buckets maintain independently when they reach zero active clients)">Last maintenance</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance (buckets maintain independently when they reach zero active clients)">Last maintenance</th><th class="num sort" data-key="expirationS" title="Effective expiration used by the last maintenance run. Lower than the configured expiration when the bucket's caskey table is overflowing and maintenance had to expire more to shrink it - a signal the bucket should be split or its max table size raised">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -145,6 +146,12 @@ R"UBAHTML(<h2>Throughput</h2>
 <h2>Settings</h2>
 <table id="settingstable">
   <thead><tr><th>Setting</th><th>Value</th><th>Description</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>Environment</h2>
+<table id="envtable">
+  <thead><tr><th>Property</th><th>Value</th><th>Description</th></tr></thead>
   <tbody></tbody>
 </table>
 
@@ -229,6 +236,13 @@ function render(s) {
       : 'no failures since boot';
   }
   $('memory').textContent = s.memoryBytes ? fmtBytes(s.memoryBytes) : '—';
+  if (s.memoryMapCount) {
+    $('mmaptile').style.display = '';
+    $('mmaps').textContent = fmtCount(s.memoryMapCount);
+    const mapFill = s.memoryMapMax ? 100 * s.memoryMapCount / s.memoryMapMax : 0;
+    $('mmapsub').textContent = s.memoryMapMax ? Math.round(mapFill) + '% of ' + fmtCount(s.memoryMapMax) + ' (vm.max_map_count)' : 'limit unknown';
+    $('mmaps').style.color = mapFill > 90 ? 'var(--critical)' : (mapFill > 75 ? 'var(--warning)' : '');
+  }
   $('evictedref').textContent = fmtCount(s.forceDeletedTotal || 0);
   $('evictedrefsub').textContent = s.forceDeletedPending ? fmtCount(s.forceDeletedPending) + ' awaiting bucket consumption' : 'none pending';
   $('diskfree').textContent = s.diskFreeBytes ? fmtBytes(s.diskFreeBytes) : '—';
@@ -240,6 +254,7 @@ function render(s) {
     $('cascount').textContent = fmtCount(s.details.casCount) + ' files, ' + fill + '% of ' + fmtBytes(s.details.casCapacityBytes);
     $('cassize').style.color = fill >= 90 ? 'var(--critical)' : '';
     $('buckets').textContent = s.details.bucketCount + ' buckets · ' + (s.expirationTimeSeconds ? 'expire after ' + fmtDur(s.expirationTimeSeconds * 1000) : 'never expire');
+    globalExpirationS = s.expirationTimeSeconds || 0;
   } else {
     $('cassize').textContent = '—';
     $('cascount').textContent = '';
@@ -443,6 +458,8 @@ function renderClients(clients) {
   updateClientsBulk();
 }
 
+let globalExpirationS = 0; // configured expiration from status; buckets forced below it get a highlighted Expiration cell
+
 const sortState = {
   bucketstable: { key: 'index', dir: 1 },
   clientstable: { key: null, dir: 1 },
@@ -496,16 +513,18 @@ R"UBAHTML(function renderBuckets(buckets) {
     const tr = document.createElement('tr');
     appendCheckbox(tr, selBuckets, b.id, updateBucketsBulk);
     const lastMaint = b.inMaintenance ? 'running now' : (b.lastMaintenanceMs ? fmtDur(b.lastMaintenanceMs) + ' ago' : 'never');
+    const expirationReduced = b.expirationS && globalExpirationS && b.expirationS < globalExpirationS;
     const vals = [
-      b.index, b.id, b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
+      b.index, b.id + ' (' + (Number(b.id) % 4294967296) + ')', b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
       fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
-      fmtDur(b.lastUsedMs) + ' ago', lastMaint, b.used, b.lastClient || '—'
+      fmtDur(b.lastUsedMs) + ' ago', lastMaint, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, b.lastClient || '—'
     ];
     appendCells(tr, [
       ['num', vals[0]], ['num', vals[1]], ['num', vals[2]], ['num', vals[3]], ['num', vals[4]],
       ['num', vals[5]], ['num', vals[6]], ['num', vals[7]], ['num', vals[8]], ['num', vals[9]],
-      ['num', vals[10]], ['num', vals[11]], ['num', vals[12]], ['num', vals[13]]
+      ['num', vals[10]], ['num', vals[11]], ['num', vals[12]], ['num', vals[13]], ['num', vals[14]]
     ]);
+    if (expirationReduced) tr.cells[13].style.color = 'var(--warning)'; // cell 0 is the checkbox
     if (b.inMaintenance) tr.style.opacity = '0.6';
     appendButton(tr, 'Maintain', async () => { await fetch('/api/bucket/maintenance?' + b.id); pollBuckets(); });
     appendButton(tr, 'Download', () => {
@@ -518,6 +537,7 @@ R"UBAHTML(function renderBuckets(buckets) {
     tbody.appendChild(tr);
 
     flashChanged(tr, vals, prevBucketVals.get(b.id), new Set([10, 11]), 1); // last used / last maintenance tick every poll
+
     newPrev.set(b.id, vals);
   }
   prevBucketVals = newPrev;
@@ -753,7 +773,7 @@ function renderMaintenance(rows) {
     const tr = document.createElement('tr');
     const vals = [
       fmtWhen(m.agoMs), m.bucket !== undefined ? m.bucket : 'all', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
-      fmtCount(m.entriesAdded), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
+      fmtCount(m.entriesAdded), fmtCount(m.overwritten || 0), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
       fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')', fmtCount(m.entries),
       m.oldestMs ? fmtDur(m.oldestMs) : '—', m.unusedMs ? fmtDur(m.unusedMs) : '—'
     ];
@@ -813,13 +833,17 @@ $('deletecas').onclick = async () => {
 async function loadSettings() { // static; fetched once
   try {
     const j = await (await fetch('/api/settings')).json();
-    const tbody = $('settingstable').querySelector('tbody');
-    tbody.innerHTML = '';
-    for (const s of j.settings) {
-      const tr = document.createElement('tr');
-      appendCells(tr, [['', s.name], ['', s.value], ['', s.desc]]);
-      tbody.appendChild(tr);
-    }
+    const fill = (tableId, rows) => {
+      const tbody = $(tableId).querySelector('tbody');
+      tbody.innerHTML = '';
+      for (const s of rows || []) {
+        const tr = document.createElement('tr');
+        appendCells(tr, [['', s.name], ['', s.value], ['', s.desc]]);
+        tbody.appendChild(tr);
+      }
+    };
+    fill('settingstable', j.settings);
+    fill('envtable', j.environment);
   } catch (e) {}
 }
 loadSettings();

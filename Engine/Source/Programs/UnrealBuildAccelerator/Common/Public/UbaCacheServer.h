@@ -160,6 +160,7 @@ namespace uba
 			u64 bucketId = 0; // 0 = forced global run
 			u32 bucketIndex = ~0u;
 			u32 entriesAdded = 0;
+			u32 overwrittenCount = 0;
 			u64 deletedCasCount = 0;
 			u64 deletedEntryCount = 0;
 			u64 expiredEntryCount = 0;
