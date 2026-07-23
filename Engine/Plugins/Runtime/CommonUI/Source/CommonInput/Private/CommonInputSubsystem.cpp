@@ -570,7 +570,7 @@ bool UCommonInputSubsystem::PlatformSupportsHardwareCursor() const
 #endif
 }
 
-void UCommonInputSubsystem::SetCursorPosition(FVector2D NewPosition, bool bForce)
+void UCommonInputSubsystem::SetCursorPosition(FVector2D NewPosition, bool bForce, bool bIsRecordedInteraction)
 {
 	if (CommonInputPreprocessor)
 	{
@@ -580,11 +580,11 @@ void UCommonInputSubsystem::SetCursorPosition(FVector2D NewPosition, bool bForce
 	ULocalPlayer* LocalPlayer = GetLocalPlayerChecked();
 	if (TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : nullptr)
 	{
-		UpdateCursorPosition(SlateUser.ToSharedRef(), NewPosition, bForce);
+		UpdateCursorPosition(SlateUser.ToSharedRef(), NewPosition, bForce, bIsRecordedInteraction);
 	}
 }
 
-void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce)
+void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce, bool bIsRecordedInteraction)
 {
 	const FVector2D ClampedNewPosition = ClampPositionToViewport(NewPosition);
 
@@ -625,7 +625,7 @@ void UCommonInputSubsystem::UpdateCursorPosition(TSharedRef<FSlateUser> SlateUse
 		);
 
 		//process the event
-		SlateApp.ProcessMouseMoveEvent(MouseEvent);
+		SlateApp.ProcessMouseMoveEvent(MouseEvent, /*bIsSynthetic*/ false, bIsRecordedInteraction);
 	}
 }
 

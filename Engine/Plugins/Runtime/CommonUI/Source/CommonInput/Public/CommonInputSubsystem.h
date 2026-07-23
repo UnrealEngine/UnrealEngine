@@ -85,9 +85,9 @@ public:
 	/** Returns true if the current platform supports a hardware cursor */
 	UE_API bool PlatformSupportsHardwareCursor() const;
 
-	UE_API void SetCursorPosition(FVector2D NewPosition, bool bForce);
+	UE_API void SetCursorPosition(FVector2D NewPosition, bool bForce, bool bIsRecordedInteraction = true);
 
-	UE_API void UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce = false);
+	UE_API void UpdateCursorPosition(TSharedRef<FSlateUser> SlateUser, const FVector2D& NewPosition, bool bForce = false, bool bIsRecordedInteraction = true);
 
 	/** Getter */
 	UE_API bool GetIsGamepadSimulatedClick() const;

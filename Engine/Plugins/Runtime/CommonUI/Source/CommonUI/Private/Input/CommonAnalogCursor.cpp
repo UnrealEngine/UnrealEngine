@@ -45,6 +45,11 @@ static const TAutoConsoleVariable<bool> CVarShouldRouteOffscreenMouseButton(
 	false,
 	TEXT("Controls if we should directly route mouse events to offscreen widgets."));
 
+static const TAutoConsoleVariable<bool> CVarShouldRecordControllerFocusRecordCursorInteraction(
+	TEXT("CommonUI.ShouldRecordControllerFocusRecordCursorInteraction"),
+	false,
+	TEXT("When true, changing focus on controller will make the cursor move count as a user interaction"));
+
 #if !UE_BUILD_SHIPPING
 static const TAutoConsoleVariable<bool> CVarToggleAnalogMovementEnabledOnFourShoulderButtonPress(
 	TEXT("CommonUI.ToggleAnalogMovementEnabledOnFourShoulderButtonPress"),
@@ -288,7 +293,7 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 						// Use SetCursorPosition rather than SlateUser->SetCursorPosition directly so that
 						// bIgnoreNextMove is set on the input preprocessor, preventing the OS WM_MOUSEMOVE
 						// echo from flipping the input type to KBM (UE-355615).
-						ActionRouter.GetInputSubsystem().SetCursorPosition(AbsoluteWidgetCenter, false);
+						ActionRouter.GetInputSubsystem().SetCursorPosition(AbsoluteWidgetCenter, false /*bForce*/, CVarShouldRecordControllerFocusRecordCursorInteraction.GetValueOnGameThread());
 
 						UE_LOGF(LogCommonUI, Verbose, "User[%d] moving cursor to target [%ls] @ (%d, %d)", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
 					}

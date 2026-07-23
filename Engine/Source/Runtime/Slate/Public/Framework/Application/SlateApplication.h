@@ -1299,9 +1299,10 @@ public:
 	 *
 	 * @param  InMouseEvent  Mouse event
 	 * @param  bIsSynthetic  True when the even is synthesized by slate.
+	 * @param  bIsRecordedInteraction  True when event should be recorded as an interaction.
 	 * @return  Was this event handled by the Slate application?
 	 */
-	SLATE_API bool ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, bool bIsSynthetic = false );
+	SLATE_API bool ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, bool bIsSynthetic = false, bool bIsRecordedInteraction = true );
 
 	/**
 	 * Called by the native application in response to a mouse button press. Routs the event to Slate Widgets.

@@ -6486,7 +6486,7 @@ bool FSlateApplication::OnRawMouseMove( const int32 X, const int32 Y )
 	return true;
 }
 
-bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, bool bIsSynthetic )
+bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, bool bIsSynthetic, bool bIsRecordedInteraction  )
 {
 	SCOPE_CYCLE_COUNTER(STAT_ProcessMouseMove);
 
@@ -6508,7 +6508,10 @@ bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, 
 		}
 
 		// Guard against synthesized mouse moves and only track user interaction if the cursor pos changed
-		SetLastUserInteractionTime(this->GetCurrentTime());
+		if (bIsRecordedInteraction)
+		{
+			SetLastUserInteractionTime(this->GetCurrentTime());
+		}
 	}
 
 	// When the event came from the OS, we are guaranteed to be over a slate window.
