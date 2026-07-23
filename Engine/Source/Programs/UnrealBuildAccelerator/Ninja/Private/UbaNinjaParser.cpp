@@ -789,6 +789,15 @@ namespace uba
 			}
 		}
 
+		{
+			auto it = edge.variables.find(m_restatId);
+			if (it != edge.variables.end())
+			{
+				const char* v = m_stringPool.GetCStr(it->second);
+				edge.restat = (strcmp(v, "1") == 0 || strcmp(v, "true") == 0);
+			}
+		}
+
 		// Phase 1 fires callback inline; phase 2 fires it during merge.
 		if (ctx.outputs.edges == &m_edges)
 		{

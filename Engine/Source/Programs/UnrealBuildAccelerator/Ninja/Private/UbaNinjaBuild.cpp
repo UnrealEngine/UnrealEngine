@@ -316,11 +316,11 @@ namespace uba
 				// not rewrite all outputs every run (e.g. lld-link's import
 				// .lib). For these, use the log's recorded mtime as reference
 				// rather than the (possibly-stale) on-disk output mtime.
-				bool restatRule = false;
+				bool restatRule = edge.restat;
 				{
 					auto rmIt = parser.GetRuleMap().find(edge.ruleName);
 					if (rmIt != parser.GetRuleMap().end())
-						restatRule = parser.GetRules()[rmIt->second].restat;
+						restatRule = restatRule || parser.GetRules()[rmIt->second].restat;
 				}
 				// AOSP phony_output=true: virtual outputs not on disk.
 				// Same treatment as restat — log mtime is reference, skip stat-existence.
@@ -2161,11 +2161,11 @@ namespace uba
 				// Heap payload owned/freed by exitedFunc.
 				if (state.exitCallback && !primaryOutAbs.empty())
 				{
-					bool restatRule = false;
+					bool restatRule = edge.restat;
 					{
 						auto rmIt = parser.GetRuleMap().find(edge.ruleName);
 						if (rmIt != parser.GetRuleMap().end())
-							restatRule = parser.GetRules()[rmIt->second].restat;
+							restatRule = restatRule || parser.GetRules()[rmIt->second].restat;
 					}
 					const bool useWallClockMtime = restatRule || edge.phonyOutput;
 

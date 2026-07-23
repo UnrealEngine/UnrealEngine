@@ -67,6 +67,8 @@ namespace uba
 		// AOSP extension: `phony_output = true` marks virtual outputs not
 		// on disk. Treated like restat for freshness; stat-existence skipped.
 		bool phonyOutput = false;
+		// Per-edge `restat = 1` binding
+		bool restat = false;
 	};
 
 	// Pre-expanded $in / $out / $rspfile views for ExpandVariables. O(1)
