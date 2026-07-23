@@ -496,9 +496,10 @@ namespace uba
 		}
 
 		if (shouldWriteToDisk)
+		{
 			TraceWrittenFile(process.m_id, file.name, writtenSize);
-
-		RegisterCreateFileForWrite(StringKeyZero, file.name, writtenSize, file.lastWriteTime, file.attributes, false, true);
+			RegisterCreateFileForWrite(StringKeyZero, file.name, writtenSize, file.lastWriteTime, file.attributes, false, true);
+		}
 
 		#if UBA_DEBUG_TRACK_WRITES
 		allFilesSize += fileSize;

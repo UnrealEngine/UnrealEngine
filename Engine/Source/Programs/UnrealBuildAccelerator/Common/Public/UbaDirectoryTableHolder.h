@@ -90,6 +90,7 @@ namespace uba
 		virtual void InvalidateCachedFileInfo(const StringKey& filePathKey);
 
 		bool WriteDirectoryTableToFile(StringView filePath);
+		bool WriteDirectoryTableJournalToFile(StringView filePath);
 
 		#if UBA_DEBUG_LOGGER
 		void CreateDebugLogger(const tchar* outputFile);

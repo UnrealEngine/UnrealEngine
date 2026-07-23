@@ -571,6 +571,14 @@ extern "C"
 	{
 		return server->RegisterNewDirectory(directoryPath, true);
 	}
+	bool SessionServer_WriteDirectoryTableToFile(uba::SessionServer* server, const uba::tchar* filePath)
+	{
+		return server->WriteDirectoryTableToFile(uba::ToView(filePath));
+	}
+	bool SessionServer_WriteDirectoryTableJournalToFile(uba::SessionServer* server, const uba::tchar* filePath)
+	{
+		return server->WriteDirectoryTableJournalToFile(uba::ToView(filePath));
+	}
 	bool SessionServer_RegisterVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const uba::tchar* sourceFile, uba::u64 sourceOffset, uba::u64 sourceSize)
 	{
 		return server->RegisterVirtualFile(filename, sourceFile, sourceOffset, sourceSize);

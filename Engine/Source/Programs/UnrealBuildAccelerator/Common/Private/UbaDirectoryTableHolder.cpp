@@ -1385,23 +1385,187 @@ namespace uba
 	{
 	}
 
+	// Walks all records in table memory in append (chronological) order.
+	// itemFunc is (StringKey dirKey, bool isFirstRecord, StringBufferBase& fileName, u32 attributes, u64 size)
+	template<typename ItemFunc>
+	static void WalkDirTableRecords(const u8* mem, u32 memorySize, const ItemFunc& itemFunc)
+	{
+		BinaryReader reader(mem, 0, memorySize);
+		while (reader.GetPosition() < memorySize)
+		{
+			u64 storageSize = reader.Read7BitEncoded();
+			u64 recordEnd = reader.GetPosition() + storageSize; // storageSize covers everything after its own field
+			StringKey dirKey = reader.ReadStringKey();
+			bool isFirst = u32(reader.Read7BitEncoded()) == InvalidTableOffset;
+			if (isFirst && reader.ReadFileAttributes())
+			{
+				reader.ReadVolumeSerial();
+				reader.ReadFileIndex();
+			}
+			u64 itemCount = reader.GetPosition() < recordEnd ? reader.Read7BitEncoded() : 0;
+			for (u64 i=0; i!=itemCount; ++i)
+			{
+				StringBuffer<> name;
+				reader.ReadString(name);
+				u32 attr = reader.ReadFileAttributes();
+				reader.ReadVolumeSerial();
+				reader.ReadFileIndex();
+
+				#if UBA_SUPPORT_SYMLINKS
+				if (IsSymlink(attr))
+					reader.SkipString();
+				#endif
+
+				u64 size = 0;
+				if (!IsDirectory(attr)) // Deleted entries (attr==0) also carry time+size, matching PopulateDirectoryWithFiles
+				{
+					reader.ReadFileTime();
+					size = reader.ReadFileSize();
+				}
+				itemFunc(dirKey, isFirst, name, attr, size);
+			}
+			UBA_ASSERTF(reader.GetPosition() == recordEnd, TC("Dir table record parse mismatch (pos: %llu, expected: %llu)"), reader.GetPosition(), recordEnd);
+			reader.SetPosition(recordEnd);
+		}
+	}
+
+	// Records only store the dir key. Paths are learned chronologically: directory items teach their
+	// child dir's path (parents always precede children in the table), starting from the root seeds.
+	struct DirPathResolver
+	{
+		DirPathResolver()
+		{
+			#if PLATFORM_WINDOWS
+			for (tchar l='a'; l<='z'; ++l)
+			{
+				StringBuffer<4> drive;
+				drive.Append(l).Append(':');
+				paths.try_emplace(ToStringKeyLower(ToView(drive)), drive.data, drive.count);
+			}
+			#else
+			paths.try_emplace(ToStringKey(TCV("/")), TC("/"));
+			paths.try_emplace(ToStringKey(TCV("")), TC(""));
+			#endif
+		}
+
+		const TString* Find(StringKey dirKey) // Stable across Learn (node-based map)
+		{
+			auto it = paths.find(dirKey);
+			return it != paths.end() ? &it->second : nullptr;
+		}
+
+		void Learn(const TString* dirPath, const StringBufferBase& name, u32 attr)
+		{
+			if (!dirPath || !attr || !IsDirectory(attr))
+				return;
+			StringBuffer<MaxPath> childPath;
+			childPath.Append(*dirPath).Append(PathSeparator).Append(name);
+			paths.try_emplace(CaseInsensitiveFs ? ToStringKeyLower(ToView(childPath)) : ToStringKey(ToView(childPath)), childPath.data, childPath.count);
+		}
+
+		void AppendPath(StringBufferBase& out, const TString* dirPath, StringKey dirKey)
+		{
+			if (dirPath)
+				out.Append(*dirPath);
+			else
+				out.Appendf(TC("<%016llx%016llx>"), dirKey.a, dirKey.b);
+		}
+
+		UnorderedMap<StringKey, TString> paths;
+	};
+
+	static StringKey NameKey(const StringBufferBase& name)
+	{
+		return CaseInsensitiveFs ? ToStringKeyLower(ToView(name)) : ToStringKey(ToView(name));
+	}
+
 	bool DirectoryTableHolder::WriteDirectoryTableToFile(StringView filePath)
 	{
 		FileAccessor fa(m_logger, filePath.CheckTerminated());
 		if (!fa.CreateWrite())
 			return false;
 
-		MemoryBlock memoryBlock(TC("WriteDirTableToFile"));
-		DirectoryTable dirTable(memoryBlock);
-		dirTable.Init(m_directoryTableMem, u32(m_directoryTable.m_lookup.size()), u32(m_directoryTable.m_memorySize));
-		dirTable.TraverseAllFilesNoLock([&](const DirectoryTable::EntryInformation& info, StringView fileName, DirTableOffset fileOffset)
+		// Reconstruct final state from the records (last record wins) instead of traversing from the
+		// roots — includes subtrees unreachable from drive roots (e.g. children of forced-empty dirs)
+		DirPathResolver resolver;
+		struct Entry { TString name; u32 attr = 0; u64 size = 0; };
+		UnorderedMap<StringKey, UnorderedMap<StringKey, Entry>> dirs;
+		WalkDirTableRecords(m_directoryTableMem, m_directoryTable.m_memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
 			{
-				char buf[512];
-				u32 len = fileName.Parse(buf, sizeof(buf));
+				resolver.Learn(resolver.Find(dirKey), name, attr);
+				Entry& e = dirs.try_emplace(dirKey).first->second.try_emplace(NameKey(name)).first->second;
+				e.name.assign(name.data, name.count);
+				e.attr = attr;
+				e.size = size;
+			});
+
+		char buf[1024];
+		StringBuffer<> line;
+		for (auto& dirKv : dirs)
+		{
+			const TString* dirPath = resolver.Find(dirKv.first);
+			for (auto& fileKv : dirKv.second)
+			{
+				Entry& e = fileKv.second;
+				if (!e.attr)
+					continue; // Deleted
+				line.Clear();
+				resolver.AppendPath(line, dirPath, dirKv.first);
+				line.Append(PathSeparator).Append(e.name);
+				u32 len = line.Parse(buf, sizeof(buf));
 				UBA_ASSERT(len);
 				buf[len-1] = '\n';
 				fa.Write(buf, len);
+			}
+		}
+		return fa.Close();
+	}
+
+	bool DirectoryTableHolder::WriteDirectoryTableJournalToFile(StringView filePath)
+	{
+		FileAccessor fa(m_logger, filePath.CheckTerminated());
+		if (!fa.CreateWrite())
+			return false;
+
+		u32 memorySize = m_directoryTable.m_memorySize;
+
+		char buf[1024];
+		StringBuffer<> line;
+		auto writeLine = [&]()
+			{
+				u32 len = line.Parse(buf, sizeof(buf));
+				UBA_ASSERT(len);
+				buf[len-1] = '\n';
+				fa.Write(buf, len);
+			};
+
+		DirPathResolver resolver;
+		UnorderedMap<StringKey, UnorderedSet<StringKey>> seen; // dirKey -> file name keys from earlier records; classifies add vs update
+		u64 adds = 0, updates = 0, deletes = 0;
+
+		WalkDirTableRecords(m_directoryTableMem, memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
+			{
+				const TString* dirPath = resolver.Find(dirKey);
+				resolver.Learn(dirPath, name, attr);
+				bool isNew = seen.try_emplace(dirKey).first->second.insert(NameKey(name)).second;
+
+				const tchar* op;
+				if (!attr) { op = TC("-"); ++deletes; }
+				else if (isNew) { op = TC("+"); ++adds; }
+				else { op = TC("~"); ++updates; }
+
+				line.Clear().Append(op).Append(' ');
+				resolver.AppendPath(line, dirPath, dirKey);
+				line.Append(PathSeparator).Append(name);
+				if (attr && IsDirectory(attr))
+					line.Append(PathSeparator);
+				else if (attr)
+					line.Appendf(TC(" size=%llu"), size);
+				writeLine();
 			});
+
+		line.Clear().Appendf(TC("=== adds=%llu updates=%llu deletes=%llu tableSize=%u"), adds, updates, deletes, memorySize);
+		writeLine();
 		return fa.Close();
 	}
 
