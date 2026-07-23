@@ -5085,13 +5085,26 @@ Trace.beginSection("UI Building");
 			PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
 			int status = powerManager.getCurrentThermalStatus();
 
-			Log.debug("=== Setting initial thermal status to " + status);			
+			java.util.function.IntFunction<String> thermalStatusDescription = (int s) -> {
+				switch (s)
+				{
+				case PowerManager.THERMAL_STATUS_NONE: return s + "/Normal";
+				case PowerManager.THERMAL_STATUS_LIGHT: return s + "/Light";
+				case PowerManager.THERMAL_STATUS_MODERATE: return s + "/Moderate";
+				case PowerManager.THERMAL_STATUS_SEVERE: return s + "/Severe";
+				case PowerManager.THERMAL_STATUS_CRITICAL: return s + "/Critical";
+				case PowerManager.THERMAL_STATUS_EMERGENCY: return s + "/Emergency";
+				default: return s + "/Unknown";
+				}
+			};
+
+			Log.debug("=== Setting initial thermal status to " + thermalStatusDescription.apply(status));
 			nativeOnThermalStatusChangedListener(status);
 			powerManager.addThermalStatusListener(getMainExecutor(), new PowerManager.OnThermalStatusChangedListener() {
-				@Override 
-				public void onThermalStatusChanged(int status) 
+				@Override
+				public void onThermalStatusChanged(int status)
 				{
-					Log.debug("=== Thermal status changed to " + status);
+					Log.debug("=== Thermal status changed to " + thermalStatusDescription.apply(status));
 					nativeOnThermalStatusChangedListener(status);
 				}
 			});
