@@ -38,21 +38,33 @@ void FActorPickerModeModule::ShutdownModule()
 	FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_ActorPicker);
 }
 
-void FActorPickerModeModule::BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const
+FEdModeActorPicker* FActorPickerModeModule::ActivatePickerMode() const
 {
 	if (FEditorModeTools* ModeTools = GetLevelEditorModeManager())
 	{
-		// Activate the mode
 		ModeTools->ActivateMode(FBuiltinEditorModes::EM_ActorPicker);
-
-		// Set the required delegates
 		FEdModeActorPicker* Mode = ModeTools->GetActiveModeTyped<FEdModeActorPicker>(FBuiltinEditorModes::EM_ActorPicker);
-		if (ensure(Mode))
-		{
-			Mode->OnActorSelected = InOnActorSelected;
-			Mode->OnGetAllowedClasses = InOnGetAllowedClasses;
-			Mode->OnShouldFilterActor = InOnShouldFilterActor;
-		}
+		ensure(Mode);
+		return Mode;
+	}
+	return nullptr;
+}
+
+void FActorPickerModeModule::BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const
+{
+	if (FEdModeActorPicker* Mode = ActivatePickerMode())
+	{
+		Mode->OnActorSelected = InOnActorSelected;
+		Mode->OnGetAllowedClasses = InOnGetAllowedClasses;
+		Mode->OnShouldFilterActor = InOnShouldFilterActor;
+	}
+}
+
+void FActorPickerModeModule::BeginElementPickingMode(FOnElementSelected InOnElementSelected) const
+{
+	if (FEdModeActorPicker* Mode = ActivatePickerMode())
+	{
+		Mode->OnElementSelected = InOnElementSelected;
 	}
 }
 

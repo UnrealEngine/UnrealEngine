@@ -10,6 +10,7 @@
 
 class AActor;
 class FEditorModeTools;
+class FEdModeActorPicker;
 
 /**
  * Actor picker mode module
@@ -30,6 +31,13 @@ public:
 	 */
 	UE_API virtual void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const override;
 
+	/**
+	 * Enter element picking mode.
+	 * Unlike BeginActorPickingMode, the callback receives a FTypedElementHandle which works with both actors and entities.
+	 * @param	InOnElementSelected		Delegate to call when a valid element is picked
+	 */
+	UE_API virtual void BeginElementPickingMode(FOnElementSelected InOnElementSelected) const override;
+
 	/** Exit actor picking mode */
 	UE_API virtual void EndActorPickingMode() const override;
 
@@ -42,6 +50,9 @@ private:
 	UE_API void OnApplicationDeactivated(const bool IsActive) const;
 
 	static UE_API FEditorModeTools* GetLevelEditorModeManager();
+
+	/** Activate the actor picker editor mode and return the mode instance, or nullptr on failure. */
+	UE_API FEdModeActorPicker* ActivatePickerMode() const;
 
 private:
 	FDelegateHandle OnApplicationDeactivatedHandle;

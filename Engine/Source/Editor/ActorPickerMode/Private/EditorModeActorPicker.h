@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Elements/Framework/TypedElementHandle.h"
 #include "InputCoreTypes.h"
 #include "EdMode.h"
 #include "ActorPickerMode.h"
@@ -59,6 +60,12 @@ public:
 	/** Flag for display state */
 	TWeakObjectPtr<AActor> HoveredActor;
 
+	/** The element handle of the hovered element (used for non-actor elements like entities) */
+	FTypedElementHandle HoveredElementHandle;
+
+	/** Display name for a hovered non-actor element */
+	FText HoveredElementDisplayName;
+
 	/** Flag for display state */
 	EPickState::Type PickState;
 
@@ -69,6 +76,9 @@ public:
 	FOnActorSelected OnActorSelected;
 	FOnGetAllowedClasses OnGetAllowedClasses;
 	FOnShouldFilterActor OnShouldFilterActor;
+
+	/** Delegate used to pick typed elements (actors or entities) */
+	FOnElementSelected OnElementSelected;
 
 private:
 

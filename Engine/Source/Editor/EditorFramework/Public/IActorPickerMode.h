@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
+#include "Elements/Framework/TypedElementHandle.h"
 
 class AActor;
 class UClass;
@@ -11,6 +12,7 @@ class UClass;
 DECLARE_DELEGATE_OneParam( FOnGetAllowedClasses, TArray<const UClass*>& );
 DECLARE_DELEGATE_OneParam( FOnActorSelected, AActor* );
 DECLARE_DELEGATE_RetVal_OneParam( bool, FOnShouldFilterActor, const AActor* );
+DECLARE_DELEGATE_OneParam( FOnElementSelected, const FTypedElementHandle& );
 
 /**
  * Interface to the actor picking (eyedropper) viewport mode, implemented by the ActorPickerMode module.
@@ -28,6 +30,14 @@ public:
 	 * @param	InOnActorSelected		Delegate to call when a valid actor is selected
 	 */
 	virtual void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const = 0;
+
+	/**
+	 * Enter element picking mode (note: will cancel any current picking)
+	 * Unlike BeginActorPickingMode, the callback receives a FTypedElementHandle which works with both actors and entities.
+	 * @param	InOnElementSelected		Delegate to call when a valid element is picked
+	 */
+	// Default no-op: override to support TypedElement picking (actors and entities).
+	virtual void BeginElementPickingMode(FOnElementSelected InOnElementSelected) const {}
 
 	/** Exit actor picking mode */
 	virtual void EndActorPickingMode() const = 0;

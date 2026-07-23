@@ -4,13 +4,16 @@
 
 #include "ActorPickerViewportInteraction.h"
 #include "EditorModeManager.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Widgets/SToolTip.h"
-#include "EngineUtils.h"
-#include "LevelEditorViewport.h"
 #include "EditorModes.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
+#include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
+#include "LevelEditorViewport.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/SWindow.h"
 
 #define LOCTEXT_NAMESPACE "PropertyPicker"
@@ -48,6 +51,7 @@ bool FEdModeActorPicker::MouseEnter(FEditorViewportClient* ViewportClient, FView
 {
 	PickState = EPickState::OverViewport;
 	HoveredActor.Reset();
+	HoveredElementHandle.Release();
 	UpdateWidgetVisibility(WidgetVisibilityState::StoreAndHide, ViewportClient);
 	return FEdMode::MouseEnter(ViewportClient, Viewport, x, y);
 }
@@ -56,6 +60,7 @@ bool FEdModeActorPicker::MouseLeave(FEditorViewportClient* ViewportClient, FView
 {
 	PickState = EPickState::NotOverViewport;
 	HoveredActor.Reset();
+	HoveredElementHandle.Release();
 	UpdateWidgetVisibility(WidgetVisibilityState::Restore);
 	return FEdMode::MouseLeave(ViewportClient, Viewport);
 }
@@ -77,6 +82,7 @@ bool FEdModeActorPicker::MouseMove(FEditorViewportClient* ViewportClient, FViewp
 	{
 		PickState = EPickState::NotOverViewport;
 		HoveredActor.Reset();
+		HoveredElementHandle.Release();
 	}
 
 	return true;
@@ -125,7 +131,7 @@ bool FEdModeActorPicker::InputKey(FEditorViewportClient* ViewportClient, FViewpo
 
 bool FEdModeActorPicker::GetCursor(EMouseCursor::Type& OutCursor) const
 {
-	if(HoveredActor.IsValid() && PickState == EPickState::OverActor)
+	if((HoveredActor.IsValid() || HoveredElementHandle.IsSet()) && PickState == EPickState::OverActor)
 	{
 		OutCursor = EMouseCursor::EyeDropper;
 	}
@@ -151,6 +157,7 @@ bool FEdModeActorPicker::IsCompatibleWith(FEditorModeID OtherModeID) const
 void FEdModeActorPicker::Exit()
 {
 	OnActorSelected = FOnActorSelected();
+	OnElementSelected = FOnElementSelected();
 	OnGetAllowedClasses = FOnGetAllowedClasses();
 	OnShouldFilterActor = FOnShouldFilterActor();
 
@@ -161,6 +168,7 @@ void FEdModeActorPicker::Exit()
 	}
 
 	HoveredActor.Reset();
+	HoveredElementHandle.Release();
 	PickState = EPickState::NotOverViewport;
 
 	UpdateWidgetVisibility(WidgetVisibilityState::Restore);
@@ -188,6 +196,12 @@ FText FEdModeActorPicker::GetCursorDecoratorText() const
 				Arguments.Add(TEXT("Actor"), FText::FromString(HoveredActor.Get()->GetActorNameOrLabel()));
 				return FText::Format(LOCTEXT("PickActor_OverIncompatibleActor", "{Actor} is incompatible"), Arguments);
 			}
+			else if (HoveredElementHandle.IsSet())
+			{
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Element"), HoveredElementDisplayName);
+				return FText::Format(LOCTEXT("PickElement_OverIncompatibleElement", "{Element} is incompatible"), Arguments);
+			}
 			else
 			{
 				return LOCTEXT("PickActor_NotOverActor", "Pick an actor by clicking on it");
@@ -201,6 +215,12 @@ FText FEdModeActorPicker::GetCursorDecoratorText() const
 				Arguments.Add(TEXT("Actor"), FText::FromString(HoveredActor.Get()->GetActorNameOrLabel()));
 				return FText::Format(LOCTEXT("PickActor_OverActor", "Pick {Actor}"), Arguments);
 			}
+			else if (HoveredElementHandle.IsSet())
+			{
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Element"), HoveredElementDisplayName);
+				return FText::Format(LOCTEXT("PickActor_OverElement", "Pick {Element}"), Arguments);
+			}
 			else
 			{
 				return LOCTEXT("PickActor_NotOverActor", "Pick an actor by clicking on it");
@@ -211,33 +231,108 @@ FText FEdModeActorPicker::GetCursorDecoratorText() const
 
 void FEdModeActorPicker::UpdateHoveredActor(const HHitProxy* HitProxy)
 {
-	if (HitProxy && HitProxy->IsA(HActor::StaticGetType()))
+	if (HitProxy)
 	{
-		const HActor* ActorHit = static_cast<const HActor*>(HitProxy);
-		if (ActorHit->Actor)
+		// Try the actor-based path first (HActor hit proxy)
+		if (HitProxy->IsA(HActor::StaticGetType()))
 		{
-			AActor* Actor = ActorHit->Actor;
-			if (Actor->IsSelectionChild())
+			const HActor* ActorHit = static_cast<const HActor*>(HitProxy);
+			if (ActorHit->Actor)
 			{
-				Actor = Actor->GetRootSelectionParent();
+				AActor* Actor = ActorHit->Actor;
+				if (Actor->IsSelectionChild())
+				{
+					Actor = Actor->GetRootSelectionParent();
+				}
+				HoveredActor = Actor;
+				HoveredElementHandle.Release();
+				PickState = IsActorValid(Actor) ? EPickState::OverActor : EPickState::OverIncompatibleActor;
+
+				return;
 			}
-			HoveredActor = Actor;
-			PickState = IsActorValid(Actor) ? EPickState::OverActor : EPickState::OverIncompatibleActor;
-			
-			return;
+		}
+
+		// Fall back to element-based path via GetElementHandle() (supports entities and other non-actor elements).
+		// Only attempt this when a caller has opted in via BeginElementPickingMode.
+		if (OnElementSelected.IsBound())
+		{
+			FTypedElementHandle ElementHandle = HitProxy->GetElementHandle();
+			if (ElementHandle.IsSet())
+			{
+				if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+				{
+					if (TTypedElement<ITypedElementWorldInterface> WorldElement =
+						Registry->GetElement<ITypedElementWorldInterface>(ElementHandle))
+					{
+						FTransform ElementTransform;
+						if (WorldElement.GetWorldTransform(ElementTransform))
+						{
+							HoveredActor.Reset();
+							HoveredElementHandle = MoveTemp(ElementHandle);
+							// TODO: retrieve a meaningful display name from the element (no generic API exists yet)
+							HoveredElementDisplayName = LOCTEXT("PickElement_Element", "Element");
+							PickState = EPickState::OverActor;
+
+							return;
+						}
+					}
+				}
+			}
 		}
 	}
-	
+
 	HoveredActor.Reset();
+	HoveredElementHandle.Release();
 	PickState = EPickState::OverViewport;
 }
 
 void FEdModeActorPicker::OnTrySelectActor(const HHitProxy* HitProxy)
 {
 	UpdateHoveredActor(HitProxy);
-	if (HoveredActor.IsValid() && PickState == EPickState::OverActor)
+
+	if (PickState != EPickState::OverActor)
 	{
+		return;
+	}
+
+	bool bSelected = false;
+
+	// OnElementSelected and OnActorSelected are mutually exclusive — when OnElementSelected is bound
+	// (via BeginElementPickingMode), it takes priority and OnActorSelected is not invoked.
+	if (OnElementSelected.IsBound())
+	{
+		// Element-based path: works for both actors and entities
+		FTypedElementHandle ElementToSelect;
+		if (HoveredElementHandle.IsSet())
+		{
+			ElementToSelect = MoveTemp(HoveredElementHandle);
+		}
+		else if (HoveredActor.IsValid())
+		{
+			// Actor was hovered via HActor proxy — get its element handle
+			AActor* Actor = HoveredActor.Get();
+			ElementToSelect = UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor);
+			if (!ElementToSelect.IsSet())
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ActorPicker: Failed to acquire element handle for actor '%s'"), *Actor->GetActorNameOrLabel());
+			}
+		}
+
+		if (ElementToSelect.IsSet())
+		{
+			OnElementSelected.Execute(ElementToSelect);
+			bSelected = true;
+		}
+	}
+	else if (HoveredActor.IsValid())
+	{
+		// Legacy actor-based path
 		OnActorSelected.ExecuteIfBound(HoveredActor.Get());
+		bSelected = true;
+	}
+
+	if (bSelected)
+	{
 		UpdateWidgetVisibility(WidgetVisibilityState::Restore);
 		RequestDeletion();
 	}
