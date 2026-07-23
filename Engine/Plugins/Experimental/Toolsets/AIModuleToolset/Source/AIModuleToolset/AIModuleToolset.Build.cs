@@ -26,6 +26,7 @@ public class AIModuleToolset : ModuleRules
 				"AssetTools",
 				"BehaviorTreeEditor",
 				"BlueprintGraph",
+				"EnvironmentQueryEditor",
 				"UnrealEd",
 			}
 		);

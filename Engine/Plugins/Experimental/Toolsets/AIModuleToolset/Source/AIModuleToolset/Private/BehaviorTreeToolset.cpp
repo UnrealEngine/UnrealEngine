@@ -3,6 +3,7 @@
 #include "BehaviorTreeToolset.h"
 
 #include "AIGraphTypes.h"
+#include "AIToolsetUtils.h"
 #include "AssetToolsModule.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType.h"
@@ -37,33 +38,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeToolset)
 
+using namespace UE::AIModuleToolset::Graph;
+
 namespace
 {
 	constexpr float ChildXSpacing = 400.0f;
-
-	/** A class is placeable when it is a concrete subclass of the expected base; spawning an
-	 *  abstract class would crash in NewObject, so the Add tools gate on this. */
-	bool IsPlaceableClass(const UClass* NodeClass, const UClass* BaseClass)
-	{
-		return NodeClass && BaseClass && NodeClass->IsChildOf(BaseClass)
-			&& !NodeClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists);
-	}
-
-	UEdGraphPin* FindPin(UEdGraphNode* Node, EEdGraphPinDirection Dir)
-	{
-		if (!Node)
-		{
-			return nullptr;
-		}
-		for (UEdGraphPin* Pin : Node->Pins)
-		{
-			if (Pin && Pin->Direction == Dir)
-			{
-				return Pin;
-			}
-		}
-		return nullptr;
-	}
 
 	UBehaviorTreeGraph* GetBTGraph(UBehaviorTree* BehaviorTree)
 	{
