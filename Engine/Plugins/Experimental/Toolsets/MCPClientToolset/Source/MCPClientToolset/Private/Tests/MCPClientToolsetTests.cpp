@@ -592,7 +592,7 @@ void FMCPClientToolsetSpec::Define()
 			}
 		});
 
-		It(TEXT("joins multiple text items with LF and skips non-text items"), [this]()
+		It(TEXT("joins text with LF and forwards a well-formed image into content"), [this]()
 		{
 			auto MakeText = [](const TCHAR* Body)
 			{
@@ -602,24 +602,91 @@ void FMCPClientToolsetSpec::Define()
 				return MakeShared<FJsonValueObject>(Item);
 			};
 			TSharedPtr<FJsonObject> ImageItem = MakeShared<FJsonObject>();
-			ImageItem->SetStringField(TEXT("type"), TEXT("image"));
-			ImageItem->SetStringField(TEXT("data"), TEXT("base64..."));
+			ImageItem->SetStringField(TEXT("type"),     TEXT("image"));
+			ImageItem->SetStringField(TEXT("mimeType"), TEXT("image/webp"));
+			ImageItem->SetStringField(TEXT("data"),     TEXT("QUJD")); // base64 "ABC"
 
 			TArray<TSharedPtr<FJsonValue>> Content;
 			Content.Add(MakeText(TEXT("alpha")));
-			Content.Add(MakeShared<FJsonValueObject>(ImageItem)); // skipped
+			Content.Add(MakeShared<FJsonValueObject>(ImageItem));
 			Content.Add(MakeText(TEXT("beta")));
 
 			TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
 			Result->SetArrayField(TEXT("content"), Content);
 
 			const TSharedPtr<FJsonObject> Parsed = ParseObject(FMCP::MCPResultToString(Result));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
 			FString Text;
-			if (TestTrue(TEXT("parsed"), Parsed.IsValid()))
+			TestTrue (TEXT("text field present"), Parsed->TryGetStringField(TEXT("text"), Text));
+			TestEqual(TEXT("text joined with LF"), Text, TEXT("alpha\nbeta"));
+
+			const TArray<TSharedPtr<FJsonValue>>* Images = nullptr;
+			if (TestTrue(TEXT("content array present"), Parsed->TryGetArrayField(TEXT("content"), Images))
+				&& TestEqual(TEXT("one image"), Images->Num(), 1))
 			{
-				TestTrue (TEXT("text field present"), Parsed->TryGetStringField(TEXT("text"), Text));
-				TestEqual(TEXT("joined with LF, image skipped"), Text, TEXT("alpha\nbeta"));
+				const TSharedPtr<FJsonObject> Img = (*Images)[0]->AsObject();
+				FString T, M, D;
+				TestTrue (TEXT("type present"),     Img->TryGetStringField(TEXT("type"), T));
+				TestEqual(TEXT("type == image"),    T, TEXT("image"));
+				TestTrue (TEXT("mimeType present"), Img->TryGetStringField(TEXT("mimeType"), M));
+				TestEqual(TEXT("mimeType"),         M, TEXT("image/webp"));
+				TestTrue (TEXT("data present"),     Img->TryGetStringField(TEXT("data"), D));
+				TestEqual(TEXT("data (base64)"),    D, TEXT("QUJD"));
 			}
+		});
+
+		It(TEXT("preserves an image-only result into content (empty text)"), [this]()
+		{
+			TSharedPtr<FJsonObject> ImageItem = MakeShared<FJsonObject>();
+			ImageItem->SetStringField(TEXT("type"),     TEXT("image"));
+			ImageItem->SetStringField(TEXT("mimeType"), TEXT("image/png"));
+			ImageItem->SetStringField(TEXT("data"),     TEXT("QUJD"));
+
+			TArray<TSharedPtr<FJsonValue>> Content;
+			Content.Add(MakeShared<FJsonValueObject>(ImageItem));
+
+			TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+			Result->SetArrayField(TEXT("content"), Content);
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(FMCP::MCPResultToString(Result));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			FString Text;
+			TestTrue (TEXT("text field present"), Parsed->TryGetStringField(TEXT("text"), Text));
+			TestEqual(TEXT("text is empty"),      Text, FString());
+
+			const TArray<TSharedPtr<FJsonValue>>* Images = nullptr;
+			if (TestTrue(TEXT("content array present"), Parsed->TryGetArrayField(TEXT("content"), Images)))
+			{
+				TestEqual(TEXT("one image"), Images->Num(), 1);
+			}
+		});
+
+		It(TEXT("skips a malformed image missing data or mimeType (defensive)"), [this]()
+		{
+			TSharedPtr<FJsonObject> NoMime = MakeShared<FJsonObject>();
+			NoMime->SetStringField(TEXT("type"), TEXT("image"));
+			NoMime->SetStringField(TEXT("data"), TEXT("QUJD")); // missing mimeType
+
+			TSharedPtr<FJsonObject> NoData = MakeShared<FJsonObject>();
+			NoData->SetStringField(TEXT("type"),     TEXT("image"));
+			NoData->SetStringField(TEXT("mimeType"), TEXT("image/png")); // missing data
+
+			TArray<TSharedPtr<FJsonValue>> Content;
+			Content.Add(MakeShared<FJsonValueObject>(NoMime));
+			Content.Add(MakeShared<FJsonValueObject>(NoData));
+
+			TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+			Result->SetArrayField(TEXT("content"), Content);
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(FMCP::MCPResultToString(Result));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			// Both images are malformed and skipped, so no content array is emitted.
+			const TArray<TSharedPtr<FJsonValue>>* Images = nullptr;
+			TestFalse(TEXT("no content array for malformed images"),
+				Parsed->TryGetArrayField(TEXT("content"), Images));
 		});
 	});
 

@@ -1380,7 +1380,8 @@ FString FMCPClientToolset::MCPResultToString(TSharedPtr<FJsonObject> Result)
 		return TEXT("{}");
 	}
 
-	// MCP content items: [{ "type": "text", "text": "..." }, ...]
+	// MCP content items: [{ "type": "text", "text": "..." },
+	//                     { "type": "image", "mimeType": "...", "data": "<base64>" }, ...]
 	const TArray<TSharedPtr<FJsonValue>>* ContentArray = nullptr;
 	if (!Result->TryGetArrayField(TEXT("content"), ContentArray) || !ContentArray)
 	{
@@ -1392,6 +1393,7 @@ FString FMCPClientToolset::MCPResultToString(TSharedPtr<FJsonObject> Result)
 	}
 
 	TArray<FString> TextParts;
+	TArray<TSharedPtr<FJsonValue>> ImageParts; // preserved MCP ImageContent blocks
 	for (const TSharedPtr<FJsonValue>& Item : *ContentArray)
 	{
 		const TSharedPtr<FJsonObject>* ItemObj = nullptr;
@@ -1410,11 +1412,34 @@ FString FMCPClientToolset::MCPResultToString(TSharedPtr<FJsonObject> Result)
 				TextParts.Add(Text);
 			}
 		}
+		else if (Type == TEXT("image"))
+		{
+			// Preserve the MCP ImageContent block ({type, mimeType, data}) so the
+			// image is forwarded to the agent instead of dropped (UE-387920).
+			// Defensive: skip a malformed block missing its base64 data or mimeType.
+			FString Data, MimeType;
+			if ((*ItemObj)->TryGetStringField(TEXT("data"), Data) && !Data.IsEmpty()
+				&& (*ItemObj)->TryGetStringField(TEXT("mimeType"), MimeType) && !MimeType.IsEmpty())
+			{
+				TSharedPtr<FJsonObject> ImageObj = MakeShared<FJsonObject>();
+				ImageObj->SetStringField(TEXT("type"),     TEXT("image"));
+				ImageObj->SetStringField(TEXT("mimeType"), MimeType);
+				ImageObj->SetStringField(TEXT("data"),     Data);
+				ImageParts.Add(MakeShared<FJsonValueObject>(ImageObj));
+			}
+		}
 	}
 
 	// Wrap the joined text in an object so the backend receives a dict.
 	TSharedPtr<FJsonObject> Response = MakeShared<FJsonObject>();
 	Response->SetStringField(TEXT("text"), FString::Join(TextParts, TEXT("\n")));
+
+	// Forward any preserved image blocks as an MCP-style content array. Only added
+	// when present, so text-only results keep their existing { "text": ... } shape.
+	if (ImageParts.Num() > 0)
+	{
+		Response->SetArrayField(TEXT("content"), ImageParts);
+	}
 
 	FString ResponseStr;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ResponseStr);
