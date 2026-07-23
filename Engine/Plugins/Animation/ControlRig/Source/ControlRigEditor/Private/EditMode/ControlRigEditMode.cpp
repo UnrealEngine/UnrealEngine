@@ -7578,16 +7578,11 @@ EPropertyKeyedStatus FDetailKeyFrameCacheAndHandler::GetPropertyKeyedStatus(cons
 	if (WeakSequencer.IsValid() == false)
 	{
 		return EPropertyKeyedStatus::NotKeyed;
-	}		
+	}
 
 	if (const EPropertyKeyedStatus* ExistingKeyedStatus = CachedPropertyKeyedStatusMap.Find(&PropertyHandle))
 	{
 		return *ExistingKeyedStatus;
-	}
-	//hack so we can get the reset cache state updated, use ToggleEditable state
-	{
-		IPropertyHandle* NotConst = const_cast<IPropertyHandle*>(&PropertyHandle);
-		NotConst->NotifyPostChange(EPropertyChangeType::ToggleEditable);
 	}
 
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();

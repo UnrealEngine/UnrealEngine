@@ -85,7 +85,7 @@ namespace UE::ControlRigEditor
 			DetailsViewArgs.bCustomNameAreaLocation = true;
 			DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 			DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
-			DetailsViewArgs.bShowScrollBar = false;
+			DetailsViewArgs.bShowScrollBar = true;
 		}
 		
 		const TSharedPtr<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);

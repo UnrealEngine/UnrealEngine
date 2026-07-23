@@ -42,6 +42,12 @@ namespace UE::ControlRigEditor
 		/** Returns the current enum index */
 		int32 GetEnumIndex() const;
 
+		/** Returns true if the enum's reset to default button is visible, that is the enum index differs from the control's default */
+		bool IsResetToDefaultVisible() const;
+
+		/** Resets the enum index to the control's default and propagates it, replacing the standard cached reset path */
+		void OnResetToDefaultClicked();
+
 		/** Property handle for the EnumIndex property */
 		TSharedPtr<IPropertyHandle> EnumIndexPropertyHandle;
 	};
