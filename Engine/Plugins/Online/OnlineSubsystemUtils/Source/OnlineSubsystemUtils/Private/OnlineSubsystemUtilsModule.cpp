@@ -25,6 +25,28 @@ static bool HasAuthCommandLineStatic()
 }
 #endif
 
+#if WITH_EDITOR
+static bool IsAnyLocalUserLoggedIn()
+{
+	IOnlineIdentityPtr Identity = Online::GetIdentityInterface();
+
+	if (!Identity.IsValid())
+	{
+		return false;
+	}
+
+	for (int32 LocalUserNum = 0; LocalUserNum < MAX_LOCAL_PLAYERS; ++LocalUserNum)
+	{
+		if (Identity->GetLoginStatus(LocalUserNum) == ELoginStatus::LoggedIn)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif
+
 /**
  * Concrete implementation of IOnlineSubsystemUtils interface
  */
@@ -147,6 +169,12 @@ public:
 		if (bShouldTryOnlinePIE != bShouldTry)
 		{
 			bShouldTryOnlinePIE = bShouldTry;
+
+			if (IsAnyLocalUserLoggedIn())
+			{
+				UE_LOGF(LogOnline, Log, "SetShouldTryOnlinePIE: a local user is logged in; skipping the default online subsystem reload that would destroy the live login.");
+				return;
+			}
 
 			// This will swap it back to the null subsystem if needed
 			IOnlineSubsystem::ReloadDefaultSubsystem();
