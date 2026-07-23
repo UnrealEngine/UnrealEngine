@@ -1682,9 +1682,9 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 	// Set Particle Input Buffer
 	if ( (SimStageData.Source != nullptr) && (SimStageData.Source->GetNumInstancesAllocated() > 0) )
 	{
-		DispatchParameters->InputFloat = SimStageData.Source->GetGPUBufferFloat().SRV;
-		DispatchParameters->InputHalf = SimStageData.Source->GetGPUBufferHalf().SRV;
-		DispatchParameters->InputInt = SimStageData.Source->GetGPUBufferInt().SRV;
+		DispatchParameters->InputFloat = FNiagaraRenderer::GetSrvOrDefaultFloat(SimStageData.Source->GetGPUBufferFloat());
+		DispatchParameters->InputHalf = FNiagaraRenderer::GetSrvOrDefaultHalf(SimStageData.Source->GetGPUBufferHalf());
+		DispatchParameters->InputInt = FNiagaraRenderer::GetSrvOrDefaultInt(SimStageData.Source->GetGPUBufferInt());
 		DispatchParameters->ComponentBufferSizeRead = SimStageData.Source->GetFloatStride() / sizeof(float);
 	}
 	else
