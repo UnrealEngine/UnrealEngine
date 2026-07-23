@@ -854,9 +854,12 @@ void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
 			VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &DescriptorSetLayout));
 
 			// Safe check
-			VkDeviceSize BindingOffset = 0;
-			VulkanRHI::vkGetDescriptorSetLayoutBindingOffsetEXT(DeviceHandle, DescriptorSetLayout, 0u, &BindingOffset);
-			check(BindingOffset == 0);
+			if (!VKHasAnyFlags(DescriptorSetLayoutCreateInfo.flags, VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR))
+			{
+				VkDeviceSize BindingOffset = 0;
+				VulkanRHI::vkGetDescriptorSetLayoutBindingOffsetEXT(DeviceHandle, DescriptorSetLayout, 0u, &BindingOffset);
+				check(BindingOffset == 0);
+			}
 
 			return DescriptorSetLayout;
 		};
