@@ -8,7 +8,6 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "IContentBrowserSingleton.h"
 #include "Materials/MaterialInstance.h"
@@ -18,6 +17,7 @@
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraSystem.h"
+#include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
@@ -27,7 +27,7 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -43,15 +43,52 @@
 
 namespace NiagaraFindAndReplaceMaterialBindingLocal
 {
-	static bool ParameterNameMatches(FName BindingName, const FString& Pattern)
+	static bool ParameterNameMatches(FName BindingName, const FString& Pattern, ENiagaraMaterialBindingMatchMode Mode)
 	{
 		if (Pattern.IsEmpty()) { return true; }
 		const FString BindingStr = BindingName.ToString();
-		if (Pattern.Contains(TEXT("*")) || Pattern.Contains(TEXT("?")))
+		switch (Mode)
 		{
-			return BindingStr.MatchesWildcard(Pattern, ESearchCase::IgnoreCase);
+		case ENiagaraMaterialBindingMatchMode::Substring:
+		{
+			TArray<FString> Tokens;
+			Pattern.ParseIntoArrayWS(Tokens);
+			for (const FString& Token : Tokens)
+			{
+				if (!BindingStr.Contains(Token, ESearchCase::IgnoreCase))
+				{
+					return false;
+				}
+			}
+			return true;
 		}
-		return BindingStr.Equals(Pattern, ESearchCase::IgnoreCase);
+		case ENiagaraMaterialBindingMatchMode::Wildcard:
+			return BindingStr.MatchesWildcard(Pattern, ESearchCase::IgnoreCase);
+		case ENiagaraMaterialBindingMatchMode::Exact:
+		default:
+			return BindingStr.Equals(Pattern, ESearchCase::IgnoreCase);
+		}
+	}
+
+	// Drop candidate paths whose package isn't under one of the supplied roots. Empty roots = keep all.
+	static void FilterPathsBySearchRoots(TArray<FSoftObjectPath>& Paths, const TArray<FString>& SearchRoots)
+	{
+		if (SearchRoots.IsEmpty())
+		{
+			return;
+		}
+		Paths.RemoveAll([&SearchRoots](const FSoftObjectPath& Path)
+		{
+			const FString PackageName = Path.GetLongPackageName();
+			for (const FString& Root : SearchRoots)
+			{
+				if (PackageName == Root || PackageName.StartsWith(Root + TEXT("/")))
+				{
+					return false;
+				}
+			}
+			return true;
+		});
 	}
 
 	// True when the renderer material is the target itself or any UMaterialInstance ancestor chain leads to it.
@@ -127,7 +164,7 @@ namespace NiagaraFindAndReplaceMaterialBindingLocal
 		for (int32 Index = 0; Index < Params->AttributeBindings.Num(); ++Index)
 		{
 			const FNiagaraMaterialAttributeBinding& Binding = Params->AttributeBindings[Index];
-			if (!ParameterNameMatches(Binding.MaterialParameterName, Criteria.OldParameterNamePattern))
+			if (!ParameterNameMatches(Binding.MaterialParameterName, Criteria.OldParameterNamePattern, Criteria.MatchMode))
 			{
 				continue;
 			}
@@ -284,24 +321,27 @@ TArray<FSoftObjectPath> FNiagaraFindAndReplaceMaterialBinding::CollectAssetPaths
 	if (const UMaterialInterface* TargetMaterial = Criteria.TargetMaterial.Get())
 	{
 		NiagaraFindAndReplaceMaterialBindingLocal::CollectNiagaraReferencersOfMaterialChain(AssetRegistry, TargetMaterial, Criteria.bIncludeSystems, Criteria.bIncludeEmitters, Paths);
-		return Paths;
+	}
+	else
+	{
+		// Untargeted: the whole Niagara asset set is the candidate set.
+		TArray<FAssetData> AssetDatas;
+		if (Criteria.bIncludeSystems)
+		{
+			AssetRegistry.GetAssetsByClass(UNiagaraSystem::StaticClass()->GetClassPathName(), AssetDatas);
+		}
+		if (Criteria.bIncludeEmitters)
+		{
+			AssetRegistry.GetAssetsByClass(UNiagaraEmitter::StaticClass()->GetClassPathName(), AssetDatas);
+		}
+		Paths.Reserve(AssetDatas.Num());
+		for (const FAssetData& Data : AssetDatas)
+		{
+			Paths.Add(Data.GetSoftObjectPath());
+		}
 	}
 
-	// Untargeted: the whole Niagara asset set is the candidate set.
-	TArray<FAssetData> AssetDatas;
-	if (Criteria.bIncludeSystems)
-	{
-		AssetRegistry.GetAssetsByClass(UNiagaraSystem::StaticClass()->GetClassPathName(), AssetDatas);
-	}
-	if (Criteria.bIncludeEmitters)
-	{
-		AssetRegistry.GetAssetsByClass(UNiagaraEmitter::StaticClass()->GetClassPathName(), AssetDatas);
-	}
-	Paths.Reserve(AssetDatas.Num());
-	for (const FAssetData& Data : AssetDatas)
-	{
-		Paths.Add(Data.GetSoftObjectPath());
-	}
+	NiagaraFindAndReplaceMaterialBindingLocal::FilterPathsBySearchRoots(Paths, Criteria.SearchPaths);
 	return Paths;
 }
 
@@ -539,7 +579,7 @@ namespace NiagaraFindAndReplaceMaterialBindingUI
 void SNiagaraFindAndReplaceMaterialBinding::Construct(const FArguments& InArgs)
 {
 	TargetMaterial = InArgs._InitialTargetMaterial;
-	StatusText = LOCTEXT("StatusIdle", "Press Scan. Leave the old name blank to find every binding; supports * and ? wildcards.");
+	StatusText = LOCTEXT("StatusIdle", "Press Scan. Leave the old name blank to find every binding; choose how it's matched with the dropdown.");
 
 	ChildSlot
 	[
@@ -557,13 +597,27 @@ void SNiagaraFindAndReplaceMaterialBinding::Construct(const FArguments& InArgs)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				[ SNew(STextBlock).Text(LOCTEXT("SearchPathsLabel", "Search paths (optional):")) ]
+				+ SHorizontalBox::Slot().FillWidth(1.0f)
+				[
+					SNew(SEditableTextBox).HintText(LOCTEXT("SearchPathsHint", "/Game/FX, /Game/Foo — comma-separated; empty searches everything"))
+					.OnTextChanged(this, &SNiagaraFindAndReplaceMaterialBinding::OnSearchPathsChanged)
+					.OnTextCommitted(this, &SNiagaraFindAndReplaceMaterialBinding::OnSearchPathsCommitted)
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 8.0f, 0.0f)
 				[ SNew(STextBlock).Text(LOCTEXT("OldNameLabel", "Old parameter name:")) ]
 				+ SHorizontalBox::Slot().FillWidth(1.0f)
 				[
-					SAssignNew(OldNameBox, SSearchBox).HintText(LOCTEXT("OldNameHint", "ParamA — empty matches all, * / ? wildcards"))
+					SAssignNew(OldNameBox, SSearchBox).HintText(LOCTEXT("OldNameHint", "ParamA — empty matches all"))
 					.OnTextCommitted(this, &SNiagaraFindAndReplaceMaterialBinding::OnOldNameCommitted)
 					.OnTextChanged(this, &SNiagaraFindAndReplaceMaterialBinding::OnOldNameChanged)
 				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.0f, 0.0f, 0.0f, 0.0f)
+				[ MakeMatchModeCombo() ]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
 			[
@@ -654,29 +708,27 @@ void SNiagaraFindAndReplaceMaterialBinding::Construct(const FArguments& InArgs)
 
 TSharedRef<SWidget> SNiagaraFindAndReplaceMaterialBinding::MakeTargetMaterialPicker()
 {
-	return SNew(SComboButton).OnGetMenuContent(this, &SNiagaraFindAndReplaceMaterialBinding::MakeAssetPickerMenu)
-		.ButtonContent()
-		[ SNew(STextBlock).Text(this, &SNiagaraFindAndReplaceMaterialBinding::GetTargetMaterialDisplayName) ];
+	return SNew(SObjectPropertyEntryBox)
+		.AllowedClass(UMaterialInterface::StaticClass())
+		.ObjectPath(this, &SNiagaraFindAndReplaceMaterialBinding::GetTargetMaterialObjectPath)
+		.AllowClear(true)
+		.DisplayBrowse(true)
+		.DisplayUseSelected(true)
+		.DisplayThumbnail(true)
+		.EnableContentPicker(true)
+		.OnObjectChanged(this, &SNiagaraFindAndReplaceMaterialBinding::OnTargetMaterialSelected);
 }
 
-TSharedRef<SWidget> SNiagaraFindAndReplaceMaterialBinding::MakeAssetPickerMenu()
+FString SNiagaraFindAndReplaceMaterialBinding::GetTargetMaterialObjectPath() const
 {
-	FContentBrowserModule& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	FAssetPickerConfig Config;
-	Config.Filter.ClassPaths.Add(UMaterialInterface::StaticClass()->GetClassPathName());
-	Config.Filter.bRecursiveClasses = true;
-	Config.SelectionMode = ESelectionMode::Single;
-	Config.InitialAssetViewType = EAssetViewType::List;
-	Config.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SNiagaraFindAndReplaceMaterialBinding::OnTargetMaterialSelected);
-	Config.bAllowNullSelection = true;
-	return SNew(SBox).WidthOverride(360.0f).HeightOverride(480.0f) [ ContentBrowser.Get().CreateAssetPicker(Config) ];
+	const UMaterialInterface* Material = TargetMaterial.Get();
+	return Material != nullptr ? Material->GetPathName() : FString();
 }
 
 void SNiagaraFindAndReplaceMaterialBinding::OnTargetMaterialSelected(const FAssetData& AssetData)
 {
 	TargetMaterial = Cast<UMaterialInterface>(AssetData.GetAsset());
 	RebuildMaterialParameterCache();
-	FSlateApplication::Get().DismissAllMenus();
 }
 
 void SNiagaraFindAndReplaceMaterialBinding::RebuildMaterialParameterCache()
@@ -747,15 +799,71 @@ void SNiagaraFindAndReplaceMaterialBinding::OnShowingParameterSuggestions(const 
 	}
 }
 
-FText SNiagaraFindAndReplaceMaterialBinding::GetTargetMaterialDisplayName() const
-{
-	const UMaterialInterface* Material = TargetMaterial.Get();
-	return Material != nullptr ? FText::FromString(Material->GetName()) : LOCTEXT("NoTargetMaterial", "(any material)");
-}
-
 FText SNiagaraFindAndReplaceMaterialBinding::GetStatusText() const
 {
 	return StatusText;
+}
+
+namespace NiagaraFindAndReplaceMaterialBindingLocal
+{
+	static FText GetMatchModeLabel(ENiagaraMaterialBindingMatchMode Mode)
+	{
+		switch (Mode)
+		{
+		case ENiagaraMaterialBindingMatchMode::Substring:
+			return LOCTEXT("MatchModeSubstring", "Substring Match");
+		case ENiagaraMaterialBindingMatchMode::Wildcard:
+			return LOCTEXT("MatchModeWildcard", "Wildcard Match");
+		case ENiagaraMaterialBindingMatchMode::Exact:
+		default:
+			return LOCTEXT("MatchModeExact", "Exact Match");
+		}
+	}
+}
+
+TSharedRef<SWidget> SNiagaraFindAndReplaceMaterialBinding::MakeMatchModeCombo()
+{
+	if (MatchModeOptions.IsEmpty())
+	{
+		MatchModeOptions.Add(MakeShared<ENiagaraMaterialBindingMatchMode>(ENiagaraMaterialBindingMatchMode::Exact));
+		MatchModeOptions.Add(MakeShared<ENiagaraMaterialBindingMatchMode>(ENiagaraMaterialBindingMatchMode::Substring));
+		MatchModeOptions.Add(MakeShared<ENiagaraMaterialBindingMatchMode>(ENiagaraMaterialBindingMatchMode::Wildcard));
+	}
+
+	return SNew(SComboBox<TSharedPtr<ENiagaraMaterialBindingMatchMode>>)
+		.OptionsSource(&MatchModeOptions)
+		.InitiallySelectedItem(MatchModeOptions[0])
+		.OnGenerateWidget_Lambda([](TSharedPtr<ENiagaraMaterialBindingMatchMode> Item)
+		{
+			return SNew(STextBlock).Text(NiagaraFindAndReplaceMaterialBindingLocal::GetMatchModeLabel(*Item));
+		})
+		.OnSelectionChanged(this, &SNiagaraFindAndReplaceMaterialBinding::OnMatchModeChanged)
+		[
+			SNew(STextBlock).Text(this, &SNiagaraFindAndReplaceMaterialBinding::GetMatchModeLabelText)
+		];
+}
+
+FText SNiagaraFindAndReplaceMaterialBinding::GetMatchModeLabelText() const
+{
+	return NiagaraFindAndReplaceMaterialBindingLocal::GetMatchModeLabel(MatchMode);
+}
+
+void SNiagaraFindAndReplaceMaterialBinding::OnMatchModeChanged(TSharedPtr<ENiagaraMaterialBindingMatchMode> NewMode, ESelectInfo::Type)
+{
+	if (NewMode.IsValid())
+	{
+		MatchMode = *NewMode;
+	}
+}
+
+void SNiagaraFindAndReplaceMaterialBinding::OnSearchPathsChanged(const FText& NewText)
+{
+	SearchPaths = NewText.ToString().TrimStartAndEnd();
+}
+
+void SNiagaraFindAndReplaceMaterialBinding::OnSearchPathsCommitted(const FText& NewText, ETextCommit::Type)
+{
+	SearchPaths = NewText.ToString().TrimStartAndEnd();
 }
 
 void SNiagaraFindAndReplaceMaterialBinding::OnOldNameCommitted(const FText& NewText, ETextCommit::Type)
@@ -771,11 +879,6 @@ void SNiagaraFindAndReplaceMaterialBinding::OnOldNameChanged(const FText& NewTex
 FText SNiagaraFindAndReplaceMaterialBinding::GetOldNameText() const
 {
 	return FText::FromString(OldName);
-}
-
-bool SNiagaraFindAndReplaceMaterialBinding::OldNameHasWildcards() const
-{
-	return OldName.Contains(TEXT("*")) || OldName.Contains(TEXT("?"));
 }
 
 void SNiagaraFindAndReplaceMaterialBinding::OnNewNameCommitted(const FText& NewText, ETextCommit::Type)
@@ -822,12 +925,12 @@ bool SNiagaraFindAndReplaceMaterialBinding::IsScanReady() const
 
 bool SNiagaraFindAndReplaceMaterialBinding::IsApplyReady() const
 {
-	if (SearchTask.IsActive() || Hits.Num() == 0 || NewName.IsNone() || OldNameHasWildcards())
+	if (SearchTask.IsActive() || Hits.Num() == 0 || NewName.IsNone() || MatchMode != ENiagaraMaterialBindingMatchMode::Exact)
 	{
 		return false;
 	}
-	// Apply on a literal-equal old/new would be a no-op; rename across wildcard matches would fold many distinct names
-	// into one, which is almost certainly not intended — that's why wildcard scans are find-only.
+	// Apply on a literal-equal old/new would be a no-op; renaming across phrase/wildcard matches would fold many distinct
+	// names into one, which is almost certainly not intended — that's why those modes are find-only.
 	if (!OldName.IsEmpty() && FName(*OldName) == NewName)
 	{
 		return false;
@@ -874,8 +977,22 @@ void SNiagaraFindAndReplaceMaterialBinding::StartAsyncScan()
 	PendingCriteria = FNiagaraMaterialBindingScanCriteria();
 	PendingCriteria.TargetMaterial = TargetMaterial;
 	PendingCriteria.OldParameterNamePattern = OldName;
+	PendingCriteria.MatchMode = MatchMode;
 	PendingCriteria.bIncludeSystems = bIncludeSystems;
 	PendingCriteria.bIncludeEmitters = bIncludeEmitters;
+
+	// Normalize the comma-separated roots: trim, drop trailing slash, skip empties.
+	TArray<FString> PathTokens;
+	SearchPaths.ParseIntoArray(PathTokens, TEXT(","), true);
+	for (FString& Token : PathTokens)
+	{
+		Token.TrimStartAndEndInline();
+		while (Token.RemoveFromEnd(TEXT("/"))) {}
+		if (!Token.IsEmpty())
+		{
+			PendingCriteria.SearchPaths.Add(MoveTemp(Token));
+		}
+	}
 
 	Hits.Reset();
 	Rows.Reset();

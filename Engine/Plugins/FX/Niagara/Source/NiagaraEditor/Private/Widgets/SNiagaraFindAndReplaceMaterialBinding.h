@@ -42,14 +42,30 @@ struct FNiagaraMaterialBindingHit
 	}
 };
 
+/** How OldParameterNamePattern is matched against a binding's material-parameter name. */
+enum class ENiagaraMaterialBindingMatchMode : uint8
+{
+	// Whole name equals the pattern.
+	Exact,
+	// Name contains every whitespace-separated token in the pattern (any order).
+	Substring,
+	// Name matches the pattern with * and ? wildcards.
+	Wildcard,
+};
+
 /** Inputs to a binding scan. */
 struct FNiagaraMaterialBindingScanCriteria
 {
 	// If set, only hits whose renderer references this material (or a MIC chain to it) are returned.
 	TWeakObjectPtr<UMaterialInterface> TargetMaterial;
 
-	// Case-insensitive match on MaterialParameterName. Empty matches all; supports * and ? wildcards.
+	// Case-insensitive match on MaterialParameterName. Empty matches all.
 	FString OldParameterNamePattern;
+
+	ENiagaraMaterialBindingMatchMode MatchMode = ENiagaraMaterialBindingMatchMode::Exact;
+
+	// Package-path roots to restrict the scan to (e.g. "/Game/FX"). Empty scans everything.
+	TArray<FString> SearchPaths;
 
 	bool bIncludeSystems = true;
 	bool bIncludeEmitters = true;
@@ -116,10 +132,9 @@ private:
 	EVisibility GetCancelButtonVisibility() const;
 
 	TSharedRef<SWidget> MakeTargetMaterialPicker();
-	TSharedRef<SWidget> MakeAssetPickerMenu();
+	FString GetTargetMaterialObjectPath() const;
 	void OnTargetMaterialSelected(const FAssetData& AssetData);
 
-	FText GetTargetMaterialDisplayName() const;
 	FText GetStatusText() const;
 
 	void OnOldNameCommitted(const FText& NewText, ETextCommit::Type CommitType);
@@ -128,6 +143,13 @@ private:
 	void OnNewNameChanged(const FText& NewText);
 	FText GetOldNameText() const;
 	FText GetNewNameText() const;
+
+	TSharedRef<SWidget> MakeMatchModeCombo();
+	FText GetMatchModeLabelText() const;
+	void OnMatchModeChanged(TSharedPtr<ENiagaraMaterialBindingMatchMode> NewMode, ESelectInfo::Type SelectInfo);
+
+	void OnSearchPathsChanged(const FText& NewText);
+	void OnSearchPathsCommitted(const FText& NewText, ETextCommit::Type CommitType);
 
 	ECheckBoxState GetIncludeSystemsState() const;
 	void OnIncludeSystemsChanged(ECheckBoxState NewState);
@@ -142,10 +164,10 @@ private:
 	TWeakObjectPtr<UMaterialInterface> TargetMaterial;
 	FString OldName;
 	FName NewName;
+	ENiagaraMaterialBindingMatchMode MatchMode = ENiagaraMaterialBindingMatchMode::Exact;
+	FString SearchPaths;
 	bool bIncludeSystems = true;
 	bool bIncludeEmitters = true;
-
-	bool OldNameHasWildcards() const;
 
 	TArray<FNiagaraMaterialBindingHit> Hits;
 	TArray<TSharedPtr<FHitRow>> Rows;
@@ -153,6 +175,7 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FHitRow>>> ListView;
 	TSharedPtr<SSearchBox> OldNameBox;
 	TSharedPtr<SSearchBox> NewNameBox;
+	TArray<TSharedPtr<ENiagaraMaterialBindingMatchMode>> MatchModeOptions;
 
 	TArray<FString> CachedMaterialParameterNames;
 
