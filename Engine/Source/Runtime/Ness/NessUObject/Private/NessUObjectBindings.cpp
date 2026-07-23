@@ -2183,8 +2183,8 @@ inline void ReadSparseItems(FExistingItems& Dst, const FScriptSparseArray& Src, 
 		// Continue partial response
 		int64 PriorBytesRead = static_cast<const uint8*>(LastRead.Data) - Data;
 		check(PriorBytesRead % Layout.Size == 0);
-		int32 LastIdx = PriorBytesRead / Layout.Size;
-		int32 NextIdx = LastIdx + LastRead.Num + /* skip one known invalid */ 1;
+		int32 LastIdx = (int32)(PriorBytesRead / Layout.Size);
+		int32 NextIdx = (int32)(LastIdx + LastRead.Num + /* skip one known invalid */ 1);
 		check(NextIdx < Src.GetMaxIndex());
 		Dst.Slice = GetContiguousSlice(NextIdx, Src, Data, Layout.Size);
 	}
